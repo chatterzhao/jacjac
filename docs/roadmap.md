@@ -2,6 +2,9 @@
 
 > 上游文档：[README.md](README.md)、[architecture.md](architecture.md)、[protocol.md](protocol.md)
 > 状态标记：`[原稿]` / `[补充]` 同 overview.md
+>
+> ⚠️ **本文阶段划分正在评审修订中**，结论与修订后的阶段见
+> [roadmap-review.md](roadmap-review.md)（2026-09-09）。下方表格保留原稿以便对照。
 
 ## 1. 里程碑与红线 `[原稿]`
 
