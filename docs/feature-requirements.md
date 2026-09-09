@@ -1,0 +1,106 @@
+# 功能需求：对标业界手机控制端
+
+> 调研时间 2026-09-09。对标 Claude Code Remote Control / Dispatch / Agent View、OpenAI Codex Remote + Cloud、
+> Cursor iOS、GitHub Copilot coding agent、Devin、Replit Agent 4、Google Jules、Amp、Factory，
+> 以及第三方「通用管道」生态（Happy、Paseo、VibeTunnel、purplemux、MobileCLI、OpenACP 等）。
+> 上游：[overview.md](overview.md)、[architecture.md](architecture.md)、[protocol.md](protocol.md)、[roadmap-review.md](roadmap-review.md)
+
+## 1. 一句话结论
+
+**手机控制端的核心不是「把终端搬到手机上」，而是「结构化事件 + 审批 + 通知」。**
+我们文档目前的骨架偏终端渲染，恰恰把这三件最重要的事写得最薄。
+
+## 2. 行业共识：合格产品都有的八件事
+
+| # | 能力 | 谁在做 | 我们的文档 |
+|---|---|---|---|
+| 1 | **扫码/免端口转发配对**（出站中继或 E2E 隧道） | Claude Code、Codex(QR)、Cursor、Happy、Factory | ✅ ADR-5 已写 |
+| 2 | **推送通知**：需输入 / 完成 / 失败，且能**深链回会话** | 几乎全部 | ❌ **完全没有** |
+| 3 | **远程批准/拒绝**工具调用与命令 | 全部（含第三方管道） | ⚠️ 仅作为帧类型提及（protocol §2），无交互设计 |
+| 4 | 发指令 / 中途干预 / 回答追问 | 全部 | ⚠️ 有「Prompt」帧，追问无设计 |
+| 5 | **看结果**：diff、文件改动、终端输出、截图 | 全部（深度差异大） | ⚠️ 终端✅、截图✅、**diff/文件无**（overview 明确「大段 Diff 属于桌面」） |
+| 6 | **会话列表 + 挂接已有会话**（不是只能新建） | 全部 | ⚠️ protocol §2 有「会话队列」快照帧，无功能设计；G4 推到 Phase 2 |
+| 7 | 实时进度 | 全部 | ✅ 流式渲染（protocol §5） |
+| 8 | 锁屏/切网后重连 | 全部 | ✅ 已实现（protocol §4.1-4.3，本轮已落地） |
+
+## 3. 差异化：有它才「好用」
+
+| # | 能力 | 代表 | 价值 |
+|---|---|---|---|
+| 1 | **通知里直接带 Approve/Deny 按钮** | MobileCLI、purplemux、OpenACP | 人不在电脑前时，通知本身就是操作入口 |
+| 2 | **批准前能看到完整命令/diff**（可展开，不截断） | Copilot/Cursor 原生 diff；Claude Code iOS 截断到 ~100 字符是公认痛点 | 盲批 = 安全漏洞 |
+| 3 | 多会话 / 多机器切换 | Codex(hosts+chats)、Claude Code(device cards, capacity 32)、Happy | 一机多脑、多机并存 |
+| 4 | 任务队列 / 看板 | Copilot Agents tab、Replit Agent 4、Vibe Kanban | 「一屏看所有在跑的东西」 |
+| 5 | **计划审批门**（先批计划再写码） | Devin、Jules、Cursor Plan Mode | 大任务先对齐再动手 |
+| 6 | 成本 / token / 用量可见 | VibeTunnel、Codex `turn/completed`、OpenACP | 自主 agent 否则是张空白支票 |
+| 7 | 每会话 worktree 隔离 | Claude Code、Conductor、Paseo | 并行 agent 不互相踩 |
+| 8 | 笔记本休眠后的云端逃生舱 | Cursor local↔cloud、Codex cloud、Claude Code web | 厂商独占，第三方只能驱动 |
+| 9 | 自动批准规则 / 允许清单 | Copilot firewall、Claude Code hooks、Happy `--permission-mode` | 减少卡壳 |
+| 10 | 文件浏览 / 裸终端逃生口 | 第三方管道普遍有；Claude Code 官方移动端只有聊天 | 兜底 |
+
+**新兴**：语音（Happy/Paseo/Replit）、图片附件入会话（Claude Code/Cursor）、Live Activities 锁屏状态（Replit/Cursor/Copilot）、多人协作（Amp/Devin）、定时/触发器（Amp/Devin/Paseo）、编排 agent（Devin/Amp）。
+
+## 4. 最要紧的一条：行业走的是「结构化协议」，不是「抓终端」
+
+调研里对 PTY/tmux 抓屏的评价很直接：
+
+> *"PTY/tmux wrapping — the fallback when there's no protocol: attach to the terminal, parse ANSI, inject keystrokes.
+> Works universally, **breaks on TUI changes, gives no structured diff or cost data**."*
+
+而业界正在收敛到**带审批语义的协议**：
+
+| 协议/接缝 | 关键能力 |
+|---|---|
+| **ACP（Agent Client Protocol）** | JSON-RPC 2.0，`session/request_permission` 审批；**Streamable HTTP + WebSocket 传输 RFD 已 Active**，明确面向远程/移动端，支持 `session/load` 恢复。约 37 个 agent 实现 |
+| **Codex `app-server`** | JSON-RPC over stdio/WS，`execCommandApproval` / `applyPatchApproval` **不答就挂起**——第三方客户端的标准接缝 |
+| **Claude Code hooks** | `PreToolUse`（allow/deny/ask）、`PermissionRequest`、`Notification`（`permission_prompt`/`idle_prompt`/`elicitation_dialog`）、`Stop` |
+
+**对我们的直接冲击**：
+1. 我们文档的 `SSH + tmux + xterm.js` 是**兜底层**，不是主线；主线应该是「能协议化就协议化，协议不到再抓终端」。
+2. **审批**在协议里是**一等公民**（`session/request_permission`），而我们只把它当一种帧类型。
+3. **成本/token** 只有协议层才拿得到；抓终端永远拿不到。
+4. 我们自称的差异化「换脑机制兼容任意 CLI」**已被削弱**：ACP 已覆盖 37 个 agent、Paseo 号称 30+，通用管道生态本身就是「换脑」。
+
+## 5. 差距清单（按重要性排序，对应第 3 节排名）
+
+| 优先级 | 缺什么 | 现状 | 建议落点 |
+|---|---|---|---|
+| P0 | **通知**（需输入/完成/失败 + 深链） | 文档零提及 | 新增「感知」阶段（见 roadmap-review 第 4 节），**Phase 1** |
+| P0 | **审批交互**（批准/拒绝，带完整命令/diff） | 仅帧类型 | **Phase 1**，与协议化接入一起做 |
+| P0 | **协议化接入**（ACP / app-server / hooks）+ PTY 兜底 | 架构只有 PTY | **Phase 1 决策 spike**（与 ADR-1 合并评估） |
+| P1 | 追问回答（elicitation） | 无 | Phase 1（与审批同一套交互） |
+| P1 | 会话列表 / 挂接已有会话 / 多机器 | 推到 Phase 2 | **提前到 Phase 1** |
+| P1 | 成本 / token 可见 | 无 | Phase 2（协议化后自然可得） |
+| P2 | diff / 文件浏览 | 明确排除 | Phase 2 |
+| P2 | 自动批准规则 / 允许清单 | 无 | Phase 2 |
+| P2 | 计划审批门 | 无 | Phase 2 |
+| P3 | 语音、图片附件、Live Activities | 无 | Phase 3+ |
+
+## 6. 对我们的三条红线的影响
+
+| 红线 | 冲击 | 处置建议 |
+|---|---|---|
+| 管道与水源（不造 Agent） | 不变，但「管道」要会**说协议**，不能只会抓屏 | 保留红线，升级管道能力 |
+| Vibe 化操作（去 SSH 化） | 得到强验证：业界全是「通知 + 一键批准」，不是敲终端 | 强化，审批交互是主界面 |
+| 知情即控制（流量透明） | 业界把「成本/token 可见」当作刚需，我们只统计链路流量 | **扩展为「流量 + 成本」双透明** |
+
+## 7. 差异化要重新定义
+
+原差异化「任意 CLI + 终端级透明渲染」被行业追平/削弱后，可守的点变成：
+
+1. **协议化 + 抓终端双模**：能协议的走结构化审批，不能协议的仍能用（业界多数只做其一）；
+2. **真·多 CLI 换脑**：不是「支持 30 个 agent 的列表」，而是**同一会话里热切换大脑**（业界没有）；
+3. **执行端自持**：不依赖厂商云（Codex/Cursor/Jules 的云端能力是厂商独占，我们做不到，但也不受其限）；
+4. **成本 + 流量双透明**：比「只显示 token」更贴「知情即控制」。
+
+---
+
+## 附：主要来源
+
+- Claude Code：[mobile](https://code.claude.com/docs/en/mobile)、[remote-control](https://code.claude.com/docs/en/remote-control)、[agent-view](https://code.claude.com/docs/en/agent-view)、[hooks](https://code.claude.com/docs/en/hooks)
+- Codex：[remote-connections](https://learn.chatgpt.com/docs/remote-connections)、[cloud](https://learn.chatgpt.com/docs/cloud)
+- Cursor：[iOS changelog](https://cursor.com/changelog/ios-mobile-app)
+- Copilot：[cloud agent on mobile](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-on-mobile)、[firewall](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/coding-agent/customize-the-agent-firewall)
+- Devin：[Slack](https://docs.devin.ai/integrations/slack)
+- ACP：[Streamable HTTP + WebSocket transport RFD](https://agentclientprotocol.com/rfds/streamable-http-websocket-transport)
+- 第三方管道：[Happy](https://github.com/slopus/happy)、[Paseo](https://github.com/getpaseo/paseo)、[VibeTunnel](https://docs.vibetunnel.sh/docs/spec)、[purplemux](https://subicura.com/purplemux/docs/permission-prompts/)、[OpenACP](https://www.npmjs.com/package/@openacp/cli)
