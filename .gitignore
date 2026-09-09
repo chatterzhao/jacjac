@@ -1,5 +1,10 @@
 # 参考资料源码不入库（仅本地阅读）
 references/
 
+# Gradle
+.gradle/
+.kotlin/
+build/
+
 # macOS
 .DS_Store
