@@ -22,7 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** 会话状态；Phase 0 不做自动重连（Phase 2 落地，见 protocol.md 第 4 节）。 */
@@ -37,9 +36,6 @@ enum class SessionState { CONNECTING, READY, CLOSED }
  * 回调一律切回 [Dispatchers.Main]，UI 层可直接改 observable。
  */
 class AirSession(
-    private val host: String,
-    private val port: Int,
-    private val pin: String,
     private val clientName: String = "aircontrol-app",
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -53,11 +49,15 @@ class AirSession(
 
     private var pendingScreenshot: CompletableDeferred<String?>? = null
 
-    fun connect() {
+    /** 连接参数由调用方传入：模拟器用 `10.0.2.2`，真机用 daemon 机器的 Tailscale IP。 */
+    fun connect(host: String, port: Int, pin: String) {
         scope.launch {
             notifyState(SessionState.CONNECTING, "连接中 $host:$port …")
             try {
-                val http = HttpClient { install(WebSockets) }
+                // 截图帧是几百 KB 的 base64，必须放开默认帧上限（默认 64KB）
+                val http = HttpClient {
+                    install(WebSockets) { maxFrameSize = Long.MAX_VALUE }
+                }
                 client = http
                 val s = http.webSocketSession("ws://$host:$port/ws")
                 ws = s
@@ -144,17 +144,15 @@ class AirSession(
         s.send(Frame.Text(text))
     }
 
-    private suspend fun notifyState(state: SessionState, detail: String) =
-        withContext(Dispatchers.Main) { onState?.invoke(state, detail) }
+    // 回调在调用方线程直接触发；切回 Kuikly 线程由 UI 层负责
+    // （Kuikly 的 UI 线程不是 Android 主线程，见 kuikly-coroutines-threading skill）
+    private fun notifyState(state: SessionState, detail: String) = onState?.invoke(state, detail)
 
-    private suspend fun notifyOutput(data: String) =
-        withContext(Dispatchers.Main) { onOutput?.invoke(data) }
+    private fun notifyOutput(data: String) = onOutput?.invoke(data)
 
-    private suspend fun notifyScreenshot(b64: String) =
-        withContext(Dispatchers.Main) { onScreenshot?.invoke(b64) }
+    private fun notifyScreenshot(b64: String) = onScreenshot?.invoke(b64)
 
-    private suspend fun notifyError(message: String) =
-        withContext(Dispatchers.Main) { onError?.invoke(message) }
+    private fun notifyError(message: String) = onError?.invoke(message)
 
     private companion object {
         const val AUTH_GRACE_MS = 1_000L

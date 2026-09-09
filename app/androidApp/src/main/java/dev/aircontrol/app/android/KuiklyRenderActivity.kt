@@ -3,6 +3,7 @@ package dev.aircontrol.app.android
 import android.os.Bundle
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
+import com.tencent.kuikly.core.render.android.adapter.KuiklyRenderAdapterManager
 import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegator
 import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegatorDelegate
 
@@ -17,6 +18,8 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 必须先于 onAttach：截图是 base64 data URI，默认适配器不认
+        KuiklyRenderAdapterManager.krImageAdapter = AirImageAdapter()
         setContentView(R.layout.activity_main)
         container = findViewById(R.id.hr_container)
         delegator.onAttach(container, "", PAGE_NAME, mapOf("appId" to 1))

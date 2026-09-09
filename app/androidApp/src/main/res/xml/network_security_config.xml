@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Phase 0 走明文 ws://（Tailscale/局域网内），Android 9+ 默认禁止，需显式放行。
+  Phase 1 接入 wss 后应收紧为按域名放行。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

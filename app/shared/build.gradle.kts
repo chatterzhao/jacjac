@@ -40,7 +40,9 @@ kotlin {
         }
         val androidMain by getting {
             dependencies {
-                implementation("io.ktor:ktor-client-okhttp:3.0.3")
+                // 用 CIO 而非 OkHttp：OkHttp 引擎不支持 maxFrameSize 切换，
+                // 而截图帧是几百 KB 的 base64，超过默认 64KB 上限
+                implementation("io.ktor:ktor-client-cio:3.0.3")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
             }
         }

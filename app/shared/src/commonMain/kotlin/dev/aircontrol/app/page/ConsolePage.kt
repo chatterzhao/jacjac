@@ -7,6 +7,7 @@ import com.tencent.kuikly.core.base.ViewContainer
 import com.tencent.kuikly.core.directives.vif
 import com.tencent.kuikly.core.pager.Pager
 import com.tencent.kuikly.core.reactive.handler.observable
+import com.tencent.kuikly.core.timer.setTimeout
 import com.tencent.kuikly.core.views.Image
 import com.tencent.kuikly.core.views.Input
 import com.tencent.kuikly.core.views.Scroller
@@ -14,18 +15,24 @@ import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.session.AirSession
 import dev.aircontrol.app.session.SessionState
+import dev.aircontrol.app.util.stripAnsi
 
 /**
- * Phase 0 控制台页：状态 / 终端 / 截图 / 输入。
+ * Phase 0 控制台页：连接参数 / 状态 / 终端 / 截图 / 命令输入。
  *
  * 终端渲染走参考项目验证过的路线——等宽 [Text] 套 [Scroller]，
- * 不引 xterm.js、不嵌 WebView（见 docs/kuikly-h5-feasibility.md 第 4 节）。
+ * 不引 xterm.js、不嵌 WebView（见 docs/app-client.md 第 3 节）。
  * 截图用 `data:image/png;base64,` 的 [Image.src]（参考项目 ImageAdapterBenchmarks 同款）。
  */
 @Page("console")
 internal class ConsolePage : Pager() {
 
-    private val ctx = ConsoleCtx()
+    private lateinit var ctx: ConsoleCtx
+
+    override fun created() {
+        super.created()
+        ctx = ConsoleCtx(pagerId)
+    }
 
     override fun pageWillDestroy() {
         super.pageWillDestroy()
@@ -52,7 +59,21 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // 终端：等宽文本 + 滚动
+                // 连接参数：模拟器用 10.0.2.2，真机改成 daemon 机器的 Tailscale IP
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                    field("主机", ctx.host, flex = 2f) { ctx.host = it }
+                    field("端口", ctx.portText, flex = 1f) { ctx.portText = it }
+                }
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                    field("PIN", ctx.pinText, flex = 1f) { ctx.pinText = it }
+                    actionButton("连接", Color(0xFF2F6FEB)) { ctx.connect() }
+                    actionButton("截图", Color(0xFF39424A)) { ctx.requestScreenshot() }
+                    actionButton("心跳", Color(0xFF39424A)) { ctx.session.ping() }
+                }
+
+                // 终端
                 Scroller {
                     attr {
                         flex(1f)
@@ -84,13 +105,9 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // 输入行
+                // 命令输入
                 View {
-                    attr {
-                        flexDirectionRow()
-                        alignItemsCenter()
-                        marginTop(8f)
-                    }
+                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
                     Input {
                         attr {
                             flex(1f)
@@ -102,17 +119,9 @@ internal class ConsolePage : Pager() {
                             borderRadius(6f)
                             height(44f)
                         }
-                        event { textDidChange { ctx.inputText = it.text } }
+                        event { textDidChange { ctx.command = it.text } }
                     }
-                    actionButton("发送", Color(0xFF2F6FEB)) { ctx.sendPrompt() }
-                }
-
-                // 操作行
-                View {
-                    attr { flexDirectionRow(); marginTop(8f) }
-                    actionButton("连接", Color(0xFF2F6FEB)) { ctx.session.connect() }
-                    actionButton("截图", Color(0xFF39424A)) { ctx.session.requestScreenshot() }
-                    actionButton("心跳", Color(0xFF39424A)) { ctx.session.ping() }
+                    actionButton("发送", Color(0xFF2F6FEB)) { ctx.sendCommand() }
                 }
             }
         }
@@ -120,37 +129,89 @@ internal class ConsolePage : Pager() {
 }
 
 /** 页面状态与副作用集中在这里，避免 DSL builder 的隐式接收者遮蔽页面成员。 */
-internal class ConsoleCtx {
+internal class ConsoleCtx(private val pagerId: String) {
     var status by observable("未连接")
     var terminal by observable("")
     var screenshotUri by observable("")
-    var inputText by observable("")
+    var command by observable("")
+    var host by observable(DEFAULT_HOST)
+    var portText by observable("8080")
+    var pinText by observable("1234")
     var connected by observable(false)
 
-    val session = AirSession(host = HOST, port = PORT, pin = PIN)
+    val session = AirSession()
 
     init {
         session.onState = { state, detail ->
-            status = detail
-            connected = state == SessionState.READY
+            onKuiklyThread {
+                status = detail
+                connected = state == SessionState.READY
+            }
         }
-        session.onOutput = { pane -> terminal = pane }
-        session.onScreenshot = { b64 -> screenshotUri = "data:image/png;base64,$b64" }
-        session.onError = { message -> status = message }
+        // daemon 推的是带 ANSI 的全量画面，Phase 0 先剥掉再喂等宽 Text
+        session.onOutput = { pane -> onKuiklyThread { terminal = stripAnsi(pane) } }
+        session.onScreenshot = { b64 ->
+            onKuiklyThread {
+                screenshotUri = "data:image/png;base64,$b64"
+                status = "截图已收到（${b64.length} 字符）"
+            }
+        }
+        session.onError = { message -> onKuiklyThread { status = message } }
     }
 
-    fun sendPrompt() {
-        val cmd = inputText.trim()
+    /** Kuikly 的 UI 操作只能在 Kuikly 线程；setTimeout 是零依赖的回线程方式。 */
+    private fun onKuiklyThread(block: () -> Unit) {
+        setTimeout(pagerId, 0) { block() }
+    }
+
+    fun connect() {
+        val port = portText.trim().toIntOrNull()
+        if (port == null) {
+            status = "端口不合法：$portText"
+            return
+        }
+        session.connect(host.trim(), port, pinText.trim())
+    }
+
+    fun requestScreenshot() {
+        status = "请求截图中…"
+        session.requestScreenshot()
+    }
+
+    fun sendCommand() {
+        val cmd = command.trim()
         if (cmd.isEmpty()) return
         session.sendPrompt(cmd)
-        inputText = ""
+        command = ""
     }
 
     private companion object {
-        // Phase 0 硬编码（roadmap.md：两端装 Tailscale，硬编码 Tailscale IP，不做自动发现）
-        const val HOST = "127.0.0.1"
-        const val PORT = 8080
-        const val PIN = "1234"
+        // 模拟器里 10.0.2.2 是宿主机回环；真机改成 daemon 机器的 Tailscale IP
+        const val DEFAULT_HOST = "10.0.2.2"
+    }
+}
+
+/** 带占位符的输入框。 */
+private fun ViewContainer<*, *>.field(
+    placeholder: String,
+    value: String,
+    flex: Float,
+    onChange: (String) -> Unit,
+) {
+    Input {
+        attr {
+            flex(flex)
+            fontSize(13f)
+            color(Color(0xFFE6E6E6))
+            placeholder(placeholder)
+            placeholderColor(Color(0xFF6B7280))
+            backgroundColor(Color(0xFF1F2429))
+            borderRadius(6f)
+            marginRight(6f)
+            height(42f)
+        }
+        ref { it.view?.setText(value) }
+        event { textDidChange { onChange(it.text) } }
     }
 }
 
@@ -162,7 +223,7 @@ private fun ViewContainer<*, *>.actionButton(
 ) {
     View {
         attr {
-            marginLeft(8f)
+            marginLeft(6f)
             padding(10f)
             borderRadius(6f)
             backgroundColor(bg)
