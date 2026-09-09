@@ -1,0 +1,108 @@
+# AirControl 开发环境（deck）
+
+> 上游：[README.md](README.md)、[roadmap.md](roadmap.md) Phase 0、[architecture.md](architecture.md) 第 3 节
+> 工具：[deck](https://gitee.com/zhaoquan/deck) —— 容器化开发环境 CLI，本机已安装（`deck --help`）。
+
+## 1. 为什么用 deck
+
+Phase 0 的跨端验收要求「另拿一台 Linux 测试机（或 Docker 容器）验证纯终端连通性，
+确保架构不为单机绑死」。deck 用 `.deck/` 三层配置把这套环境固化进仓库，
+一条命令即可重建同样的 Linux 执行端环境。
+
+## 2. 三层目录
+
+| 目录 | 作用 | 入库 |
+|---|---|---|
+| `.deck/templates/` | 官方模板，`deck start` 每次从 gitee 覆盖 | 忽略 |
+| `.deck/custom/` | 本项目自定义模板，**唯一事实源** | **入库** |
+| `.deck/images/` | 构建记录（custom 的副本 + 环境改写） | 忽略 |
+| `.deck/config.json` | 模板仓库地址 | 入库 |
+
+改配置只改 `custom/`；`templates/` 会被覆盖，`images/` 是产物。
+
+## 3. 本项目模板：`aircontrol-linux`
+
+`.deck/custom/aircontrol-linux/`，从官方 `ubuntu` 模板派生，差异：
+
+| 项 | 官方 `ubuntu` | `aircontrol-linux` |
+|---|---|---|
+| 依赖 | git/curl/wget/ssh/build-essential | 加 **tmux**（daemon 会话管理）+ **openjdk-17-jre-headless**（daemon 运行时） |
+| 端口 | 无 | `DAEMON_PORT`（默认 18080）发布到宿主机 |
+| 基础镜像 | docker.io | `docker.1ms.run`（本机代理劫持 docker.io 的 TLS） |
+| apt 源 | archive.ubuntu.com | 阿里云（默认源在国内会卡死） |
+
+## 4. 前置
+
+```bash
+podman machine start    # deck 依赖 podman；本机 podman machine 已存在
+deck doctor             # 可选：系统体检
+```
+
+## 5. 启动
+
+```bash
+# deck start 是交互式的：选 1 (aircontrol-linux) → 选 1 (开发环境)
+deck start
+```
+
+非交互（脚本/CI）用管道喂答案：
+
+```bash
+printf '1\n1\n' | deck start
+```
+
+> ⚠️ `deck start` 在 stdin 为 EOF 时**不会退出，会无限重问**。非交互调用必须喂够答案。
+
+首次构建要 apt 安装 tmux + JRE，约 2–4 分钟。容器名形如
+`aircontrol-linux-<yyyyMMdd>-<HHmm>-dev`，用 `deck ps` 查。
+
+## 6. 跨端验证（Phase 0 验收项）
+
+```bash
+# 1) 宿主机产出 daemon / client 发行版
+./gradlew :daemon:installDist :client:installDist
+
+# 2) 容器内起 daemon（项目根已挂到 /workspace）
+podman exec -d <容器名> bash -lc \
+  "cd /workspace && nohup ./daemon/build/install/daemon/bin/daemon \
+     --ws-port 18080 --pin 1234 --session aircontrol-linux > /tmp/daemon.log 2>&1 &"
+
+# 3) 宿主机跑冒烟客户端，走真实跨 OS 链路
+./client/build/install/client/bin/client \
+  --host 127.0.0.1 --port 18080 --pin 1234 --prompt 'echo cross-os-hello'
+```
+
+预期输出（实测）：
+
+```text
+[poc] connected: Ready
+[poc] terminal after prompt:
+root@aircontrol-linux-20260908-2318-dev:/workspace# echo cross-os-hello
+cross-os-hello
+root@aircontrol-linux-20260908-2318-dev:/workspace#
+[poc] WARN screenshot unavailable (E_SCREENSHOT / timeout) — 无桌面环境属预期降级
+```
+
+无头容器没有桌面，截图按 [architecture.md](architecture.md) 第 3 节屏幕捕获矩阵
+降级为 `E_SCREENSHOT`；终端链路不受影响。
+
+## 7. 常用命令
+
+```bash
+deck ps                  # 本项目容器
+deck shell <容器名>       # 进容器
+deck stop <容器名>        # 停
+deck rm <容器名>          # 删
+deck images list         # 三层资源总览（配置 + 镜像 + 容器）
+deck clean               # 交互式三层清理
+```
+
+## 8. 踩坑记录
+
+| 现象 | 原因 | 处置 |
+|---|---|---|
+| `deck templates update` 报 `Permission denied (publickey)` | 默认仓库地址是 `git@gitee.com:`，本机 gitee key 只挂在 `~/.ssh/config` 的 `gitee-zhaoquan` 别名上 | `.deck/config.json` 改 HTTPS |
+| 构建卡在 `apt-get update` 不动 | 默认 `archive.ubuntu.com` 国内不可达 | Dockerfile 里 sed 换阿里云源 |
+| 拉基础镜像报证书错误（`*.nhmfc.gov.ph`） | 本机代理劫持 docker.io 的 TLS | `.env` 的 `DOCKER_REGISTRY` 指向镜像站 |
+| 改了 `custom/` 但构建没生效 | `deck start` 复用 `.deck/images/<name>` 里的副本 | 删掉该 images 目录再 `deck start` |
+| 非交互调用 `deck start` 卡死 | EOF 时无限重问 | `printf '1\n1\n' \| deck start` |

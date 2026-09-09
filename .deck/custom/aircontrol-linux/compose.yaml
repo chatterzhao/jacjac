@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  aircontrol:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        DOCKER_REGISTRY: ${DOCKER_REGISTRY:-docker.m.daocloud.io}
+        UBUNTU_VERSION: ${UBUNTU_VERSION:-22.04}
+        UBUNTU_NAME: ${UBUNTU_NAME:-2204}
+        DEPENDENCIES: ${DEPENDENCIES:-"curl git wget ssh ca-certificates tmux openjdk-17-jre-headless"}
+    image: localhost/aircontrol-linux:${UBUNTU_VERSION:-22.04}
+    container_name: ${PROJECT_NAME:-aircontrol-linux}
+    hostname: ${PROJECT_NAME:-aircontrol-linux}
+    volumes:
+      # 项目根挂到 /workspace：容器里直接跑 /workspace/daemon/build/install/daemon/bin/daemon
+      - ../../../:${WORKSPACE_PATH:-/workspace}
+      # APT 缓存卷，加速重建
+      - type: volume
+        source: apt-cache
+        target: /var/cache/apt
+      - type: volume
+        source: apt-lib-cache
+        target: /var/lib/apt
+    env_file:
+      - .env
+    environment:
+      - PROJECT_NAME=${PROJECT_NAME:-aircontrol-linux}
+    # daemon 端口发布到宿主机，供宿主机的 PocSmoke 连接（跨 OS 链路）
+    ports:
+      - "${DAEMON_PORT:-18080}:${DAEMON_PORT:-18080}"
+    working_dir: ${WORKSPACE_PATH:-/workspace}
+    command: dev-info bash
+    stdin_open: true
+    tty: true
+    deploy:
+      resources:
+        limits:
+          memory: ${MEMORY_LIMIT:-2g}
+          cpus: '${CPU_LIMIT:-2}'
+        reservations:
+          memory: 512m
+          cpus: '0.5'
+    shm_size: ${SHM_SIZE:-512m}
+    network_mode: bridge
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    restart: unless-stopped
+
+volumes:
+  apt-cache:
+    driver: local
+  apt-lib-cache:
+    driver: local

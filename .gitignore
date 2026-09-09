@@ -8,3 +8,9 @@ build/
 
 # macOS
 .DS_Store
+
+# Deck 开发环境管理工具
+.deck/templates/
+.deck/images/
+.deck/**/backups/
+# 保留 .deck/custom/ 用于版本控制

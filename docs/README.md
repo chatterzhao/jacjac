@@ -11,6 +11,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [protocol.md](protocol.md) | 通信协议 IDL、错误码字典、连接与重连状态机 | 开发者 |
 | [roadmap.md](roadmap.md) | 开发里程碑、各阶段红线、Non-Goals、验收口径 | 所有人 |
 | [references.md](references.md) | 外部参考项目（DSH Mobile 等）的精读结论与借鉴清单 | 开发者 |
+| [dev-environment.md](dev-environment.md) | deck 容器化开发环境：Linux 执行端模板、跨端验证步骤、踩坑记录 | 开发者 |
 | [archive/raw-talk.md](archive/raw-talk.md) | 原始讨论稿存档（代号 JacJac，未加工） | 历史追溯 |
 
 ## 命名约定

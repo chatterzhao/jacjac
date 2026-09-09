@@ -1,0 +1,8 @@
+{
+  "remoteTemplates": {
+    "repository": "https://gitee.com/zhaoquan/deck.git",
+    "branch": "main",
+    "cacheTtl": "24h",
+    "autoUpdate": true
+  }
+}
