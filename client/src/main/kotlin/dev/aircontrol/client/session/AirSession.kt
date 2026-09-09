@@ -17,7 +17,12 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,11 +35,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** 会话状态机：Connecting → Authenticating → Ready → Closed(reason)。 */
+/**
+ * 会话状态机：Connecting → Authenticating → Ready ⇄ Reconnecting → Closed。
+ * 断线按 [protocol.md](../../../../../../../docs/protocol.md) 第 4 节自动重连；
+ * 认证失败是永久错误，直接 Closed 不重试。
+ */
 sealed interface SessionState {
     data object Connecting : SessionState
     data object Authenticating : SessionState
     data object Ready : SessionState
+    data class Reconnecting(val attempt: Int, val reason: String) : SessionState
     data class Closed(val reason: String) : SessionState
 }
 
@@ -65,15 +75,27 @@ fun encodeMessage(message: AirMessage, json: Json = airMessageJson): String =
     json.encodeToString(AirMessage.serializer(), message)
 
 /**
- * Phase 0 client 共享逻辑层：WS 会话状态机。
- * PoC 不做自动重连；任何失败落到 Closed(reason)，Phase 2 再议恢复。
+ * 控制端会话：WS 建连 + pin 握手 + 终端帧 / 截图 + 断线重连。
+ *
+ * 重连语义（protocol.md 第 4 节）：
+ * - 每次建连 `generation++`，旧世代的读取循环不再写入状态；
+ * - 断线后在途请求以 null 作废（对应 E006 GENERATION_CANCELLED 的语义）；
+ * - 重连后 daemon 会重新推送当前画面，**不重发用户 Prompt**（adopt 现有会话流）。
  */
 class AirSession(
     private val host: String,
     private val port: Int,
     private val pin: String,
     private val clientName: String = "aircontrol-client",
+    private val reconnectBaseDelayMs: Long = 1_000L,
+    private val reconnectMaxDelayMs: Long = 10_000L,
+    private val maxReconnectAttempts: Int = Int.MAX_VALUE,
 ) {
+    // 连接被硬切断时 Ktor 内部可能抛出清理异常；兜底吞掉，不让它冒到全局
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, _ -> },
+    )
+
     private val _state = MutableStateFlow<SessionState>(SessionState.Connecting)
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
@@ -84,32 +106,28 @@ class AirSession(
 
     private var client: HttpClient? = null
     private var ws: DefaultClientWebSocketSession? = null
-    private val closedByUs = AtomicBoolean(false)
-    private val authOutcome = CompletableDeferred<Unit>()
+
+    /** 会话被主动关闭或认证失败——两者都不再重连。 */
+    private val terminated = AtomicBoolean(false)
+
+    /** 世代号：每次建连 +1，旧世代的异步回调不得写入新世代状态。 */
+    private var generation = 0
+
+    /** 当前世代的握手结果；认证失败时以异常完成。 */
+    private var authOutcome = CompletableDeferred<Unit>()
+
+    /** 当前世代断开后完成，供重连循环等待。 */
+    private var sessionEnded: CompletableDeferred<String>? = null
 
     // PoC 单客户端串行请求，挂起中的截图应答只可能有一个
     @Volatile
     private var pendingScreenshot: CompletableDeferred<String?>? = null
 
-    /** 建连并完成 hello 握手；任何失败 → Closed(reason) + AirSessionException。 */
+    /** 建连并完成 hello 握手；失败 → Closed + AirSessionException。之后由后台循环负责重连。 */
     suspend fun connect() {
         check(_state.value is SessionState.Connecting) { "session already used" }
         try {
-            // 截图帧是几百 KB 的 base64，必须放开默认帧上限（默认 64KB）
-            val http = HttpClient {
-                install(WebSockets) { maxFrameSize = Long.MAX_VALUE }
-            }
-            client = http
-            val s = withTimeout(HANDSHAKE_TIMEOUT_MS) {
-                http.webSocketSession(host = host, port = port, path = "/ws")
-            }
-            ws = s
-            s.launch { readLoop(s) }
-            _state.value = SessionState.Authenticating
-            s.send(Frame.Text(encodeMessage(Hello(pin, clientName))))
-            // 正确 pin 时 daemon 静默；E_AUTH/断链经 authOutcome 异常路径在此抛出
-            withTimeoutOrNull(AUTH_GRACE_MS) { authOutcome.await() }
-            if (_state.value is SessionState.Authenticating) _state.value = SessionState.Ready
+            open()
         } catch (e: TimeoutCancellationException) {
             fail("handshake timeout after 10s")
         } catch (e: CancellationException) {
@@ -118,6 +136,7 @@ class AirSession(
         } catch (e: Exception) {
             fail(e.message ?: "connect failed")
         }
+        scope.launch { supervise() }
     }
 
     suspend fun sendPrompt(text: String) {
@@ -125,7 +144,7 @@ class AirSession(
         send(encodeMessage(Prompt(text)))
     }
 
-    /** 返回 base64 截图；null 表示失败（Error 帧或超时）。 */
+    /** 返回 base64 截图；null 表示失败（Error 帧 / 超时 / 断线作废）。 */
     suspend fun requestScreenshot(): String? {
         ensureReady()
         val reply = CompletableDeferred<String?>()
@@ -144,25 +163,97 @@ class AirSession(
     }
 
     suspend fun close() {
-        if (!closedByUs.compareAndSet(false, true)) return
+        if (!terminated.compareAndSet(false, true)) return
         _state.value = SessionState.Closed("closed by client")
         runCatching { ws?.close(CloseReason(CloseReason.Codes.NORMAL, "client closing")) }
         client?.close()
     }
 
-    // ---- internals ----
+    // ---- 建连 ----
 
-    private suspend fun readLoop(s: DefaultClientWebSocketSession) {
+    /** 建立一条新连接并完成握手；成功即 Ready。失败抛异常，由调用方决定是否重连。 */
+    private suspend fun open() {
+        val gen = ++generation
+        val http = HttpClient { install(WebSockets) }
+        client = http
+        val s = withTimeout(HANDSHAKE_TIMEOUT_MS) {
+            http.webSocketSession(host = host, port = port, path = "/ws")
+        }
+        ws = s
+        val outcome = CompletableDeferred<Unit>()
+        authOutcome = outcome
+        val ended = CompletableDeferred<String>()
+        sessionEnded = ended
+        s.launch { readLoop(gen, http, s, ended) }
+        _state.value = SessionState.Authenticating
+        s.send(Frame.Text(encodeMessage(Hello(pin, clientName))))
+        // 正确 pin 时 daemon 静默；E_AUTH/断链经 authOutcome 异常路径在此抛出
+        withTimeoutOrNull(AUTH_GRACE_MS) { outcome.await() }
+        if (_state.value is SessionState.Authenticating) _state.value = SessionState.Ready
+    }
+
+    /** 重连循环：等当前世代断开 → 退避 → 重连。认证失败/主动关闭则终止。 */
+    private suspend fun supervise() {
+        var attempt = 0
+        while (!terminated.get()) {
+            val ended = sessionEnded ?: return
+            val reason = ended.await()
+            if (terminated.get()) return
+
+            attempt++
+            if (attempt > maxReconnectAttempts) {
+                _state.value = SessionState.Closed("重连失败（$attempt 次）：$reason")
+                return
+            }
+            _state.value = SessionState.Reconnecting(attempt, reason)
+            delay(backoffMs(attempt))
+            if (terminated.get()) return
+
+            try {
+                open()
+                attempt = 0
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 认证失败会置 terminated，循环条件会退出；其余错误继续下一轮
+                if (terminated.get()) return
+            }
+        }
+    }
+
+    private fun backoffMs(attempt: Int): Long =
+        minOf(reconnectMaxDelayMs, reconnectBaseDelayMs shl minOf(attempt - 1, 10))
+
+    // ---- 读循环 ----
+
+    private suspend fun readLoop(
+        gen: Int,
+        http: HttpClient,
+        s: DefaultClientWebSocketSession,
+        ended: CompletableDeferred<String>,
+    ) {
+        var reason = "connection closed"
         try {
             for (frame in s.incoming) {
-                val text = (frame as? Frame.Text)?.readText()
-                if (text != null) dispatch(text)
+                // 旧世代的残留帧直接丢弃
+                if (gen != generation) return
+                val text = (frame as? Frame.Text)?.readText() ?: continue
+                dispatch(text)
             }
-            if (!closedByUs.get()) handleFailure("connection closed by daemon")
+            if (!terminated.get()) reason = "connection closed by daemon"
         } catch (e: CancellationException) {
+            ended.complete("cancelled")
             throw e
         } catch (e: Exception) {
-            if (!closedByUs.get()) handleFailure(e.message ?: "read loop failed")
+            reason = e.message ?: "read loop failed"
+        } finally {
+            // 每一代的 HttpClient 都要关掉，否则断线重连会漏连接与 Ktor 内部协程
+            runCatching { http.close() }
+            if (gen == generation) {
+                // 在途请求随世代作废（E006 语义）
+                pendingScreenshot?.complete(null)
+                ended.complete(reason)
+            }
         }
     }
 
@@ -172,7 +263,11 @@ class AirSession(
             null -> Unit
             is ProtocolError ->
                 if (_state.value is SessionState.Authenticating && msg.code == "E_AUTH") {
-                    handleFailure("auth failed: ${msg.message}")
+                    // 认证失败是永久错误：终止会话，不重连
+                    terminated.set(true)
+                    authOutcome.completeExceptionally(AirSessionException("auth failed: ${msg.message}"))
+                    _state.value = SessionState.Closed("auth failed: ${msg.message}")
+                    runCatching { ws?.close(CloseReason(CloseReason.Codes.NORMAL, "auth failed")) }
                 } else {
                     pendingScreenshot?.complete(null)
                     _messages.tryEmit(msg)
@@ -203,11 +298,12 @@ class AirSession(
         }
     }
 
-    /** 幂等失败落点：置 Closed、回传握手结果、拆链。 */
+    /** 幂等失败落点：置 Closed、回传握手结果、拆链（不重连）。 */
     private suspend fun handleFailure(reason: String) {
         if (_state.value is SessionState.Closed) return
         _state.value = SessionState.Closed(reason)
         if (!authOutcome.isCompleted) authOutcome.completeExceptionally(AirSessionException(reason))
+        sessionEnded?.complete(reason)
         runCatching { ws?.close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, reason)) }
         client?.close()
     }

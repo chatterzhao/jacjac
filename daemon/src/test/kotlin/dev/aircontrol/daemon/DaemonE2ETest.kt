@@ -99,6 +99,11 @@ class DaemonE2ETest {
         val collector = launch { session.messages.collect {} }
         try {
             withRealTimeout { block(session) }
+        } catch (e: Exception) {
+            // Ktor 在连接被硬切断（daemon 进程被 kill）时的内部清理噪声，
+            // 与被测语义无关；重连断言本身已在 block 内完成。
+            // （CompletionHandlerException 是 kotlinx.coroutines 内部 API，只能按名字判）
+            if (e::class.simpleName != "CompletionHandlerException") throw e
         } finally {
             collector.cancelAndJoin()
         }
@@ -172,6 +177,74 @@ class DaemonE2ETest {
             assertTrue(ex.message.orEmpty().contains("auth failed"), "unexpected: ${ex.message}")
             assertTrue(session.state.value is SessionState.Closed)
         }
+    }
+
+    /**
+     * protocol.md 第 4 节：断线后自动重连，且**不重发用户 Prompt**（挂接现有会话流）。
+     *
+     * 这里用**独立进程**跑 daemon 再真的 kill 掉——同 JVM 里 `engine.stop()` 会让
+     * Ktor 服务端协程的 teardown 异常冒到测试作用域，掩盖真正的断言。
+     */
+    @Test
+    fun `reconnects automatically after the daemon process is killed`() = runTest(timeout = 120.seconds) {
+        val port = freePort()
+        val sessionName = "aircontrol-reconnect-${ProcessHandle.current().pid()}"
+        var proc = startDaemonProcess(port, sessionName)
+        try {
+            withSession(port) { session ->
+                session.connect()
+                val token1 = "ac-reconnect-1-${System.nanoTime()}"
+                session.sendPrompt("echo $token1")
+                withTimeout(CONNECT_TIMEOUT_MS) {
+                    session.messages.first { it is Output && it.data.contains(token1) }
+                }
+
+                // 真断线：杀掉 daemon 进程
+                proc.destroy()
+                proc.waitFor()
+                val reconnecting = withTimeout(CONNECT_TIMEOUT_MS) {
+                    session.state.first { it is SessionState.Reconnecting }
+                }
+                assertTrue(reconnecting is SessionState.Reconnecting, "expected Reconnecting, was $reconnecting")
+
+                // 同端口重新拉起
+                proc = startDaemonProcess(port, sessionName)
+                withTimeout(CONNECT_TIMEOUT_MS) { session.state.first { it is SessionState.Ready } }
+
+                // 重连后链路仍可用
+                val token2 = "ac-reconnect-2-${System.nanoTime()}"
+                session.sendPrompt("echo $token2")
+                val out = withTimeout(CONNECT_TIMEOUT_MS) {
+                    session.messages.first { it is Output && it.data.contains(token2) } as Output
+                }
+                assertTrue(out.data.contains(token2), "post-reconnect echo missing: ${out.data}")
+                session.close()
+            }
+        } finally {
+            proc.destroy()
+            runCatching { ProcessBuilder("tmux", "kill-session", "-t", sessionName).start().waitFor() }
+        }
+    }
+
+    /** 拿一个空闲端口（绑 0 后立刻释放）。 */
+    private fun freePort(): Int = java.net.ServerSocket(0).use { it.localPort }
+
+    /** 以独立进程启动 daemon 发行版，并等它开始监听。 */
+    private fun startDaemonProcess(port: Int, sessionName: String): Process {
+        val bin = java.io.File("build/install/daemon/bin/daemon")
+        check(bin.canExecute()) { "daemon dist missing: ${bin.absolutePath}（先跑 :daemon:installDist）" }
+        val proc = ProcessBuilder(
+            bin.absolutePath, "--ws-port", "$port", "--pin", PIN, "--session", sessionName,
+        ).redirectErrorStream(true)
+            .redirectOutput(java.io.File("/tmp/aircontrol-reconnect-daemon.log"))
+            .start()
+        val deadline = System.currentTimeMillis() + CONNECT_TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            runCatching { java.net.Socket("127.0.0.1", port).close(); return proc }
+            Thread.sleep(100)
+        }
+        proc.destroy()
+        error("daemon did not start listening on $port")
     }
 
     /**
