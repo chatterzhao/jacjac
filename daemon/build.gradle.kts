@@ -11,6 +11,12 @@ dependencies {
     implementation("io.ktor:ktor-server-netty:2.3.12")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     testImplementation(kotlin("test"))
+    // 真实链路 E2E：daemon 起真服务，用 client 的 AirSession 驱动
+    testImplementation(project(":client"))
+    testImplementation("io.ktor:ktor-client-core:2.3.12")
+    testImplementation("io.ktor:ktor-client-cio:2.3.12")
+    testImplementation("io.ktor:ktor-client-websockets:2.3.12")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.1")
 }
 
 kotlin {

@@ -9,9 +9,12 @@ import dev.aircontrol.daemon.protocol.Pong
 import dev.aircontrol.daemon.protocol.Prompt
 import dev.aircontrol.daemon.protocol.Screenshot
 import dev.aircontrol.daemon.protocol.ScreenshotReq
+import dev.aircontrol.daemon.protocol.decodeMessageOrNull
+import dev.aircontrol.daemon.protocol.encodeMessage
 import dev.aircontrol.daemon.screenshot.ScreenCapture
 import dev.aircontrol.daemon.terminal.TmuxSession
 import io.ktor.server.application.install
+import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.routing.routing
@@ -26,15 +29,7 @@ import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicReference
-
-val json = Json {
-    // sealed 多态：由 @Serializable 的判别符自动注册，无需手写 polymorphic 块
-    classDiscriminator = "type"
-    ignoreUnknownKeys = true
-    encodeDefaults = true
-}
 
 /**
  * Phase 0 daemon：单客户端 WS 服务。
@@ -48,12 +43,17 @@ class DaemonServer(
     /** PoC 只允许一个客户端；null 表示无连接。 */
     private val client = AtomicReference<WebSocketSession?>(null)
 
-    fun start() = embeddedServer(Netty, port = port) {
-        install(WebSockets)
-        routing {
-            webSocket("/ws") { handleClient() }
+    /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
+    fun start(wait: Boolean = true): ApplicationEngine {
+        val engine = embeddedServer(Netty, port = port) {
+            install(WebSockets)
+            routing {
+                webSocket("/ws") { handleClient() }
+            }
         }
-    }.start(wait = true)
+        engine.start(wait = wait)
+        return engine
+    }
 
     private suspend fun WebSocketSession.handleClient() {
         if (!client.compareAndSet(null, this)) {
@@ -81,12 +81,16 @@ class DaemonServer(
             frame as? Frame.Text ?: throw IllegalArgumentException("binary frame")
         } ?: throw IllegalArgumentException("auth timeout")
 
-        when (val msg = json.decodeFromString(AirMessage.serializer(), first.readText())) {
+        when (val msg = decodeMessageOrNull(first.readText())) {
             is Hello ->
                 if (msg.pin != pin) {
                     sendJson(Error("E_AUTH", "pin mismatch"))
                     throw IllegalArgumentException("pin mismatch")
                 }
+            null -> {
+                sendJson(Error("E_BAD_FRAME", "malformed hello"))
+                throw IllegalArgumentException("malformed hello")
+            }
             else -> throw IllegalArgumentException("expected hello, got ${msg::class.simpleName}")
         }
     }
@@ -107,24 +111,28 @@ class DaemonServer(
     /** 接收循环：prompt / screenshot / ping。 */
     private suspend fun WebSocketSession.incomingLoop() {
         for (frame in incoming) {
-            println("[daemon] frame received: ${frame::class.simpleName}")
             if (frame !is Frame.Text) continue
             val text = frame.readText()
-            println("[daemon] text: ${text.take(60)}")
-            when (val msg = json.decodeFromString(AirMessage.serializer(), text)) {
+            // 容错：坏帧 / 未知 type 记日志跳过，绝不中断整条事件流（protocol.md 第 1 节）
+            val msg = decodeMessageOrNull(text)
+            if (msg == null) {
+                println("[daemon] dropping undecodable frame: ${text.take(80)}")
+                continue
+            }
+            when (msg) {
                 is Prompt -> tmux.sendLine(msg.text)
                 is ScreenshotReq -> {
-                    println("[daemon] screenshot requested, capturing on IO...")
                     // 截图含 AWT/权限副作用，放 Dispatchers.IO，失败降级为 error 消息而不是断链
                     val shot = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         runCatching { ScreenCapture.capturePngBase64() }
                     }
-                    println("[daemon] capture done, success=${shot.isSuccess} len=${shot.getOrNull()?.length}")
                     shot.fold(
                         onSuccess = { sendJson(Screenshot(it)) },
-                        onFailure = { sendJson(Error("E_SCREENSHOT", it.message ?: "capture failed")) },
+                        onFailure = {
+                            println("[daemon] screenshot failed: $it")
+                            sendJson(Error("E_SCREENSHOT", it.message ?: "capture failed"))
+                        },
                     )
-                    println("[daemon] screenshot sent")
                 }
                 is Ping -> sendJson(Pong(msg.ts))
                 else -> sendJson(Error("E_UNSUPPORTED", "unexpected message"))
@@ -133,15 +141,17 @@ class DaemonServer(
     }
 
     private suspend fun WebSocketSession.sendJson(message: AirMessage) =
-        send(Frame.Text(json.encodeToString(AirMessage.serializer(), message)))
+        send(Frame.Text(encodeMessage(message)))
 }
 
 fun main(args: Array<String>) {
     val port = args.getOption("--ws-port")?.toIntOrNull() ?: 8080
     val pin = args.getOption("--pin") ?: error("missing --pin")
+    // 会话名可覆盖，避免撞上开发机已有的 tmux 会话
+    val session = args.getOption("--session") ?: "aircontrol"
     // 必须在 Netty 协程启动前，用普通线程把 AWT Toolkit 初始化好
     ScreenCapture.warmUp()
-    DaemonServer(port = port, pin = pin).start()
+    DaemonServer(port = port, pin = pin, tmux = TmuxSession(session)).start()
 }
 
 private fun Array<String>.getOption(name: String): String? {
