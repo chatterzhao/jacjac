@@ -9,6 +9,9 @@ build/
 # macOS
 .DS_Store
 
+# Android SDK 路径是机器相关的
+local.properties
+
 # Deck 开发环境管理工具
 .deck/templates/
 .deck/images/

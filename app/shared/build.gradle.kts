@@ -1,0 +1,68 @@
+buildscript {
+    repositories {
+        maven("https://maven.aliyun.com/repository/gradle-plugin")
+        maven("https://maven.aliyun.com/repository/public")
+        maven("https://maven.aliyun.com/repository/google")
+        maven("https://mirrors.tencent.com/nexus/repository/maven-tencent/")
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        // Kuikly 插件不在 plugin portal，走 buildscript classpath
+        classpath("com.tencent.kuikly-open:core-gradle-plugin:2.24.0-2.1.21")
+    }
+}
+
+plugins {
+    kotlin("multiplatform")
+    kotlin("plugin.serialization")
+    id("com.android.library")
+    id("com.google.devtools.ksp")
+}
+
+apply(plugin = "com.tencent.kuikly-open.kuikly")
+
+val kuiklyVersion = "2.24.0-2.1.21"
+
+kotlin {
+    androidTarget()
+
+    sourceSets {
+        val commonMain by getting {
+            dependencies {
+                implementation("com.tencent.kuikly-open:core:$kuiklyVersion")
+                implementation("com.tencent.kuikly-open:core-annotations:$kuiklyVersion")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.1")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
+                implementation("io.ktor:ktor-client-core:3.0.3")
+                implementation("io.ktor:ktor-client-websockets:3.0.3")
+            }
+        }
+        val androidMain by getting {
+            dependencies {
+                implementation("io.ktor:ktor-client-okhttp:3.0.3")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
+            }
+        }
+    }
+}
+
+android {
+    namespace = "dev.aircontrol.app"
+    compileSdk = 34
+
+    defaultConfig {
+        minSdk = 24
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // KSP 处理器：@Page 页面注册
+    add("kspAndroid", "com.tencent.kuikly-open:core-ksp:$kuiklyVersion")
+    add("compileOnly", "com.tencent.kuikly-open:core-ksp:$kuiklyVersion")
+}

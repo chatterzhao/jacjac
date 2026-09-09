@@ -1,0 +1,64 @@
+package dev.aircontrol.app.protocol
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * Phase 0 线协议（与 daemon 对齐，判别字段 type）。
+ * Phase 1 抽公共模块后由 daemon / client / app 共用。
+ */
+@Serializable
+sealed interface AirMessage
+
+/** 客户端→daemon 首条消息；pin 不符即断开。 */
+@Serializable
+@SerialName("hello")
+data class Hello(val pin: String, val clientName: String) : AirMessage
+
+/** 客户端→daemon：向 tmux 会话输入一行。 */
+@Serializable
+@SerialName("prompt")
+data class Prompt(val text: String) : AirMessage
+
+/** daemon→客户端：终端全量画面（含 ANSI 转义），内容变化才推送。 */
+@Serializable
+@SerialName("output")
+data class Output(val data: String) : AirMessage
+
+/** 客户端→daemon：请求一张屏幕截图。 */
+@Serializable
+@SerialName("screenshot_req")
+data object ScreenshotReq : AirMessage
+
+/** daemon→客户端：屏幕截图 PNG 的 Base64。 */
+@Serializable
+@SerialName("screenshot")
+data class Screenshot(val dataBase64: String) : AirMessage
+
+/** daemon→客户端：协议级错误。 */
+@Serializable
+@SerialName("error")
+data class Error(val code: String, val message: String) : AirMessage
+
+@Serializable
+@SerialName("ping")
+data class Ping(val ts: Long) : AirMessage
+
+@Serializable
+@SerialName("pong")
+data class Pong(val ts: Long) : AirMessage
+
+/** 与 daemon 保持一致的 JSON 配置。 */
+val airJson: Json = Json {
+    classDiscriminator = "type"
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
+
+/** 容错解码：坏帧 / 未知 type 一律返回 null，不得中断事件流（protocol.md 第 1 节）。 */
+fun decodeMessageOrNull(text: String): AirMessage? =
+    runCatching { airJson.decodeFromString(AirMessage.serializer(), text) }.getOrNull()
+
+fun encodeMessage(message: AirMessage): String =
+    airJson.encodeToString(AirMessage.serializer(), message)
