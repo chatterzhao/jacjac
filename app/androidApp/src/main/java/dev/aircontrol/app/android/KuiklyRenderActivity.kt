@@ -1,0 +1,44 @@
+package dev.aircontrol.app.android
+
+import android.os.Bundle
+import android.view.ViewGroup
+import androidx.appcompat.app.AppCompatActivity
+import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegator
+import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegatorDelegate
+
+/**
+ * Phase 0 宿主壳：只负责把一个容器交给 Kuikly renderView，页面逻辑全在 shared 的 Kuikly 代码里。
+ * 对标参考项目 DshMobile 的 KuiklyRenderActivity。
+ */
+class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorDelegate {
+
+    private lateinit var container: ViewGroup
+    private val delegator = KuiklyRenderViewBaseDelegator(this)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        container = findViewById(R.id.hr_container)
+        delegator.onAttach(container, "", PAGE_NAME, mapOf("appId" to 1))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        delegator.onResume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        delegator.onPause()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        delegator.onDetach()
+    }
+
+    private companion object {
+        /** 与 shared 里 @Page("console") 对应。 */
+        const val PAGE_NAME = "console"
+    }
+}

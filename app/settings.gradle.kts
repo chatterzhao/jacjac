@@ -23,3 +23,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "aircontrol-app"
 include(":shared")
+include(":androidApp")

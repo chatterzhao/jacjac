@@ -18,14 +18,20 @@ app/                          # 独立 Gradle 构建（Kotlin 2.1.21）
 ├── build.gradle.kts          # 插件版本统一在这里
 ├── gradle.properties
 ├── local.properties          # sdk.dir=…（不入库）
-└── shared/                   # 单模块 KMP，androidTarget
-    ├── build.gradle.kts      # Kuikly 插件走 buildscript classpath
-    └── src/
-        ├── commonMain/kotlin/dev/aircontrol/app/
-        │   ├── protocol/AirMessage.kt    # 线协议（与 daemon 对齐）
-        │   ├── session/AirSession.kt     # WS 会话（Ktor client）
-        │   └── page/ConsolePage.kt       # @Page("console") 控制台页
-        └── androidMain/kotlin/dev/aircontrol/app/session/Platform.android.kt
+├── shared/                   # KMP 业务模块（androidTarget）
+│   ├── build.gradle.kts      # Kuikly 插件走 buildscript classpath
+│   └── src/
+│       ├── commonMain/kotlin/dev/aircontrol/app/
+│       │   ├── protocol/AirMessage.kt    # 线协议（与 daemon 对齐）
+│       │   ├── session/AirSession.kt     # WS 会话（Ktor client）
+│       │   └── page/ConsolePage.kt       # @Page("console") 控制台页
+│       └── androidMain/kotlin/dev/aircontrol/app/session/Platform.android.kt
+└── androidApp/               # 宿主壳：可安装 APK
+    ├── build.gradle.kts
+    └── src/main/
+        ├── AndroidManifest.xml
+        ├── java/…/KuiklyRenderActivity.kt   # 只做 onAttach(container, pageName)
+        └── res/layout/activity_main.xml     # hr_container
 ```
 
 **为什么独立构建**：主构建（daemon/client）锁在 Kotlin 2.0.21，
@@ -51,14 +57,17 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 
 ./gradlew :shared:compileDebugKotlinAndroid   # 编译
 ./gradlew :shared:assembleDebug               # 出 AAR
+./gradlew :androidApp:assembleDebug           # 出可安装 APK
 ```
 
 实测（2026-09-09）：
 
 - `compileDebugKotlinAndroid` ✅
-- `assembleDebug` ✅ → `app/shared/build/outputs/aar/shared-debug.aar`（84K）
+- `:shared:assembleDebug` ✅ → `shared-debug.aar`（84K）
+- `:androidApp:assembleDebug` ✅ → `androidApp-debug.apk`（5.8M，包名 `dev.aircontrol.app`）
 - KSP 生成 `KuiklyCoreEntry.kt`：
   `BridgeManager.registerPageRouter("console") { dev.aircontrol.app.page.ConsolePage() }`
+- dex 抽查：`ConsolePage` 已打进 `classes4.dex` / `classes5.dex`
 
 **未验证**：运行时行为——本机没有真机也没有模拟器（磁盘装不下系统镜像）。
 要跑起来需要：一台 Android 真机（`adb install`）或一台能装模拟器镜像的机器。
@@ -77,7 +86,7 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 
 ## 6. 下一步
 
-1. 加 `androidApp` 宿主壳（`KuiklyRenderActivity` + `hr_container` 布局），
-   才能出可安装的 APK（当前 `shared` 只是 AAR）；
-2. 真机验证：连 daemon 跑「一条命令回显 + 一张截图」；
-3. Phase 1 再把 WS 换成自定义 `Module` + 原生实现（若需要原生桥能力）。
+1. **真机验证**（当前唯一缺口）：`adb install androidApp-debug.apk`，
+   把 `ConsoleCtx` 里的 `HOST` 改成 daemon 所在机器的 Tailscale IP，
+   跑「一条命令回显 + 一张截图」；
+2. Phase 1 再把 WS 换成自定义 `Module` + 原生实现（若需要原生桥能力）。
