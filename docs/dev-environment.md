@@ -97,7 +97,35 @@ deck images list         # 三层资源总览（配置 + 镜像 + 容器）
 deck clean               # 交互式三层清理
 ```
 
-## 8. 踩坑记录
+## 8. 镜像清理与磁盘回收
+
+> ⚠️ deck 的清理命令目前是**未实现的桩**：
+> `deck images clean` 菜单能选，执行后是「清理功能暂未完整实现，删除 0 个资源」；
+> `deck clean` 是「Clean 命令功能正在开发中」，只打印统计。
+> 所以清理要用 podman，且**删完必须 fstrim**，否则宿主磁盘一点都不会释放。
+
+```bash
+# 1) 盘点（deck images list 只能看当前项目；跨项目用 podman 看）
+podman ps -a --format "{{.Names}}|{{.Image}}|{{.Created}}"
+podman images --format "{{.ID}}|{{.Repository}}:{{.Tag}}|{{.Size}}"
+
+# 2) 删容器 → 删镜像 → 清孤儿卷
+podman rm <容器名…>
+podman rmi <镜像…>
+podman image prune -f && podman volume prune -f
+
+# 3) 关键：回收宿主磁盘
+#    podman VM 的 raw 是稀疏文件，在 VM 里删数据不会让宿主文件自动缩小
+podman machine ssh "sudo fstrim -av"
+```
+
+> buildah 遗留的 `*-working-container` 会占住镜像不放（`podman ps -a --external` 可见），
+> `podman rmi -f` 强删即可。
+
+实测（2026-09-09）：删掉 15 个 12–13 个月前的容器 + `dotnet90`/`deck-dev`/`ubuntu2204` 镜像 +
+60 个缓存卷，`fstrim` 把 raw 从 12G 缩到 3.4G，宿主磁盘从 3.1Gi 释放到 11Gi。
+
+## 9. 踩坑记录
 
 | 现象 | 原因 | 处置 |
 |---|---|---|
@@ -106,3 +134,5 @@ deck clean               # 交互式三层清理
 | 拉基础镜像报证书错误（`*.nhmfc.gov.ph`） | 本机代理劫持 docker.io 的 TLS | `.env` 的 `DOCKER_REGISTRY` 指向镜像站 |
 | 改了 `custom/` 但构建没生效 | `deck start` 复用 `.deck/images/<name>` 里的副本 | 删掉该 images 目录再 `deck start` |
 | 非交互调用 `deck start` 卡死 | EOF 时无限重问 | `printf '1\n1\n' \| deck start` |
+| 删了镜像但磁盘没变化 | podman VM 的 raw 是稀疏文件，不会自动缩 | `podman machine ssh "sudo fstrim -av"` |
+| `podman rmi` 报 image in use 但 `podman ps -a` 是空的 | buildah 遗留的 `*-working-container` | `podman ps -a --external` 找出来，`podman rmi -f` |
