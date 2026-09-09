@@ -1,5 +1,8 @@
 # Kuikly H5 可行性验证（Phase 0 控制端）
 
+> ⛔ **本路径已否决，不是产品路线。** 控制端走 Android 目标，见 [app-client.md](app-client.md)。
+> 本文仅作 spike 存档：记录了当时的环境 workaround 与卡点，供后人查证。
+>
 > 上游：[roadmap.md](roadmap.md) Phase 0、[architecture.md](architecture.md) 第 2 节
 > 验证时间：2026-09-08，一次性 spike（`/tmp/kuikly-spike`，未入库）
 

@@ -1,0 +1,83 @@
+# Kuikly 控制端客户端（`app/`）
+
+> 上游：[roadmap.md](roadmap.md) Phase 0、[architecture.md](architecture.md) 第 2 节、
+> [protocol.md](protocol.md)、[references.md](references.md)
+> 实现模式对标 `references/deepseek-harness-mobile`（DSH Mobile）。
+
+## 1. 定位
+
+Phase 0 的控制端：手机 App 连 daemon，发命令、看终端、看截图。
+技术栈 **Kuikly + Kotlin（KMP）**，目标端 **Android**。
+（`docs/kuikly-h5-feasibility.md` 记录的是被否决的 H5 验证路径，不是产品路线。）
+
+## 2. 结构
+
+```text
+app/                          # 独立 Gradle 构建（Kotlin 2.1.21）
+├── settings.gradle.kts       # 镜像前置（代理劫持 repo.maven.apache.org 的 TLS）
+├── build.gradle.kts          # 插件版本统一在这里
+├── gradle.properties
+├── local.properties          # sdk.dir=…（不入库）
+└── shared/                   # 单模块 KMP，androidTarget
+    ├── build.gradle.kts      # Kuikly 插件走 buildscript classpath
+    └── src/
+        ├── commonMain/kotlin/dev/aircontrol/app/
+        │   ├── protocol/AirMessage.kt    # 线协议（与 daemon 对齐）
+        │   ├── session/AirSession.kt     # WS 会话（Ktor client）
+        │   └── page/ConsolePage.kt       # @Page("console") 控制台页
+        └── androidMain/kotlin/dev/aircontrol/app/session/Platform.android.kt
+```
+
+**为什么独立构建**：主构建（daemon/client）锁在 Kotlin 2.0.21，
+Kuikly 2.24.0-2.1.21 要求 Kotlin 2.1.21。两者隔离，互不牵制。
+
+## 3. 关键设计（都来自参考项目）
+
+| 点 | 做法 | 出处 |
+|---|---|---|
+| 页面 | `@Page("console") class ConsolePage : Pager()`，KSP 自动注册 | 参考项目全部页面 |
+| 终端渲染 | 等宽 `Text` 套 `Scroller`，**不用 xterm.js** | `DshWebComponents.kt:180-266` |
+| 截图 | `Image { attr { src("data:image/png;base64,…") } }` | `ImageAdapterBenchmarks.kt:116` |
+| 传输 | 共享层用 Ktor client，平台侧换 engine | `DshSseModule` + `DshSseKtorBackend` |
+| 回调 | marshal 回 `Dispatchers.Main` 再改 observable | `KRDshWebSocketModule.kt:37` |
+| 状态 | 集中在 `ConsoleCtx`，DSL 里 `val ctx = this.ctx` 取局部引用 | `DshConnectionSetupPage.kt:97` |
+
+## 4. 构建与验证
+
+```bash
+cd app
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+
+./gradlew :shared:compileDebugKotlinAndroid   # 编译
+./gradlew :shared:assembleDebug               # 出 AAR
+```
+
+实测（2026-09-09）：
+
+- `compileDebugKotlinAndroid` ✅
+- `assembleDebug` ✅ → `app/shared/build/outputs/aar/shared-debug.aar`（84K）
+- KSP 生成 `KuiklyCoreEntry.kt`：
+  `BridgeManager.registerPageRouter("console") { dev.aircontrol.app.page.ConsolePage() }`
+
+**未验证**：运行时行为——本机没有真机也没有模拟器（磁盘装不下系统镜像）。
+要跑起来需要：一台 Android 真机（`adb install`）或一台能装模拟器镜像的机器。
+
+## 5. 环境前置
+
+| 依赖 | 位置/说明 |
+|---|---|
+| JDK 17 | `/opt/homebrew/opt/openjdk@17/…`（`JAVA_HOME` 默认未设） |
+| Android SDK | `/opt/homebrew/share/android-commandlinetools`（brew cask `android-commandlinetools` + sdkmanager 装 platform-tools / platforms;android-34 / build-tools;34.0.0） |
+| Kuikly 制品 | 腾讯镜像 `mirrors.tencent.com/nexus/repository/maven-tencent/` |
+| Kuikly 插件 | 不在 plugin portal，走 `buildscript classpath` |
+
+> Kuikly 插件会传递依赖 AGP，但**不需要**在 plugin portal 里找它；
+> `settings.gradle.kts` 的阿里云 google 镜像足够。
+
+## 6. 下一步
+
+1. 加 `androidApp` 宿主壳（`KuiklyRenderActivity` + `hr_container` 布局），
+   才能出可安装的 APK（当前 `shared` 只是 AAR）；
+2. 真机验证：连 daemon 跑「一条命令回显 + 一张截图」；
+3. Phase 1 再把 WS 换成自定义 `Module` + 原生实现（若需要原生桥能力）。
