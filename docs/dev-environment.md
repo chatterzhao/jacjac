@@ -125,7 +125,37 @@ podman machine ssh "sudo fstrim -av"
 实测（2026-09-09）：删掉 15 个 12–13 个月前的容器 + `dotnet90`/`deck-dev`/`ubuntu2204` 镜像 +
 60 个缓存卷，`fstrim` 把 raw 从 12G 缩到 3.4G，宿主磁盘从 3.1Gi 释放到 11Gi。
 
-## 9. 踩坑记录
+## 9. Android 模拟器（客户端联调）
+
+客户端联调用 AVD，不依赖真机。工具链在
+`/opt/homebrew/share/android-commandlinetools`（`ANDROID_HOME`）。
+
+```bash
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+
+# 启动（无窗口，软件渲染）
+emulator -avd aircontrol -no-window -no-audio -no-boot-anim \
+  -gpu swiftshader_indirect -no-snapshot
+adb wait-for-device
+
+# 装客户端并起 daemon（daemon 在宿主机，模拟器里用 10.0.2.2 连回来）
+adb install -r app/androidApp/build/outputs/apk/debug/androidApp-debug.apk
+./daemon/build/install/daemon/bin/daemon --ws-port 8080 --pin 1234 --session aircontrol-emu
+```
+
+**模拟器里 `10.0.2.2` 是宿主机的回环地址**，`127.0.0.1` 指向模拟器自己。
+
+装机踩的坑（sdkmanager 走代理会截断，只能手动来）：
+
+| 现象 | 处置 |
+|---|---|
+| `sdkmanager` 报 `Error reading Zip content from a SeekableByteChannel` | 代理截断大包。从 `dl.google.com/android/repository/repository2-3.xml`（emulator）和 `sys-img/android/sys-img2-3.xml`（系统镜像）里取直链，用 `curl -C -` 断点续传重试 |
+| `avdmanager` 报 `"emulator" package must be installed` / 找不到 devices.xml | 手动解压的包没有 SDK 元数据。直接手写 `~/.android/avd/aircontrol.ini` + `aircontrol.avd/config.ini`（关键项 `image.sysdir.1`、`abi.type`、`hw.gpu.mode`） |
+| 启动 FATAL：`Not enough space to create userdata partition` | 模拟器默认要 6GB 数据分区。先清出 ≥8GB（`podman machine ssh "sudo fstrim -av"` 最有效） |
+| 应用连不上、报 `CLEARTEXT communication not permitted` | Android 9+ 默认禁明文。加 `network_security_config.xml` 放行（Phase 1 换 wss 后收紧） |
+
+## 10. 踩坑记录
 
 | 现象 | 原因 | 处置 |
 |---|---|---|

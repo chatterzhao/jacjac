@@ -69,6 +69,17 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
   `BridgeManager.registerPageRouter("console") { dev.aircontrol.app.page.ConsolePage() }`
 - dex 抽查：`ConsolePage` 已打进 `classes4.dex` / `classes5.dex`
 
+**模拟器实测（2026-09-09，emulator-5554 / android-34 arm64）**：
+
+- 连接：`10.0.2.2:8080` + PIN → 状态「已连接」，终端显示真实 tmux 提示符
+- 命令回显：输入 `echo hello-from-emulator` → 终端显示
+  `hello-from-emulator`（真 tmux 执行）
+- 截图：点「截图」→ 手机显示 daemon 所在 Mac 的真实桌面截图
+
+联调中修掉的坑（都记在上面的设计里）：Kuikly UI 线程≠主线程、
+OkHttp 不支持 maxFrameSize（换 CIO）、Android 9+ 禁 ws:// 明文、
+默认图片适配器不认 base64。
+
 **未验证**：运行时行为——本机没有真机也没有模拟器（磁盘装不下系统镜像）。
 要跑起来需要：一台 Android 真机（`adb install`）或一台能装模拟器镜像的机器。
 
@@ -86,7 +97,7 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 
 ## 6. 下一步
 
-1. **真机验证**（当前唯一缺口）：`adb install androidApp-debug.apk`，
-   把 `ConsoleCtx` 里的 `HOST` 改成 daemon 所在机器的 Tailscale IP，
-   跑「一条命令回显 + 一张截图」；
-2. Phase 1 再把 WS 换成自定义 `Module` + 原生实现（若需要原生桥能力）。
+1. **真机验证**：`adb install androidApp-debug.apk`，把主机改成 daemon 所在机器的
+   Tailscale IP（模拟器用 `10.0.2.2`）；
+2. Phase 1 再把 WS 换成自定义 `Module` + 原生实现（若需要原生桥能力），
+   并把明文 `ws://` 收紧为 `wss://`。
