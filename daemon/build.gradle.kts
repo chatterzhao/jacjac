@@ -29,4 +29,6 @@ application {
 
 tasks.test {
     useJUnitPlatform()
+    // Gradle 默认给测试 JVM 加 -Djava.awt.headless=true，Robot 截图会失败
+    systemProperty("java.awt.headless", "false")
 }

@@ -25,11 +25,16 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicReference
+
+/** 单次截图的上限；超时按 E_SCREENSHOT 降级（见 incomingLoop）。 */
+private const val CAPTURE_TIMEOUT_MS = 5_000L
 
 /**
  * Phase 0 daemon：单客户端 WS 服务。
@@ -46,7 +51,8 @@ class DaemonServer(
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
     fun start(wait: Boolean = true): ApplicationEngine {
         val engine = embeddedServer(Netty, port = port) {
-            install(WebSockets)
+            // 截图帧是几百 KB 的 base64，必须放开默认帧上限（默认 64KB）
+            install(WebSockets) { maxFrameSize = Long.MAX_VALUE }
             routing {
                 webSocket("/ws") { handleClient() }
             }
@@ -61,7 +67,7 @@ class DaemonServer(
             return
         }
         try {
-            authenticate()
+            if (!authenticate()) return
             tmux.ensureSession()
             // 推送与接收各占一个协程，WS 全双工
             val pushJob = launch { pushLoop() }
@@ -74,8 +80,13 @@ class DaemonServer(
         }
     }
 
-    /** 首条消息必须是 Hello 且 pin 正确，否则断开。 */
-    private suspend fun WebSocketSession.authenticate() {
+    /**
+     * 首条消息必须是 Hello 且 pin 正确，否则断开。
+     *
+     * 失败时先发错误帧再**显式正常关闭**（而不是抛异常让 Ktor 带着缓冲帧硬关），
+     * 否则客户端可能先看到断开、拿不到 E_AUTH。
+     */
+    private suspend fun WebSocketSession.authenticate(): Boolean {
         val first = withTimeoutOrNull(10_000) {
             val frame = incoming.receive()
             frame as? Frame.Text ?: throw IllegalArgumentException("binary frame")
@@ -85,14 +96,17 @@ class DaemonServer(
             is Hello ->
                 if (msg.pin != pin) {
                     sendJson(Error("E_AUTH", "pin mismatch"))
-                    throw IllegalArgumentException("pin mismatch")
+                    close(CloseReason(CloseReason.Codes.NORMAL, "pin mismatch"))
+                    return false
                 }
             null -> {
                 sendJson(Error("E_BAD_FRAME", "malformed hello"))
-                throw IllegalArgumentException("malformed hello")
+                close(CloseReason(CloseReason.Codes.NORMAL, "malformed hello"))
+                return false
             }
             else -> throw IllegalArgumentException("expected hello, got ${msg::class.simpleName}")
         }
+        return true
     }
 
     /** 输出推送循环：全量画面 diff（内容变化才发）。 */
@@ -119,20 +133,28 @@ class DaemonServer(
                 println("[daemon] dropping undecodable frame: ${text.take(80)}")
                 continue
             }
+            // Output 帧很频繁，只记非输出帧便于排障
+            if (msg !is Output) println("[daemon] <- ${msg::class.simpleName}")
             when (msg) {
                 is Prompt -> tmux.sendLine(msg.text)
                 is ScreenshotReq -> {
-                    // 截图含 AWT/权限副作用，放 Dispatchers.IO，失败降级为 error 消息而不是断链
-                    val shot = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching { ScreenCapture.capturePngBase64() }
+                    // 截图含 AWT/权限副作用：放 IO 线程 + 超时兜底。
+                    // Robot 在无 WindowServer 访问的进程里会永久阻塞，超时后降级为
+                    // E_SCREENSHOT，绝不让接收循环被拖死。
+                    val shot = withTimeoutOrNull(CAPTURE_TIMEOUT_MS) {
+                        withContext(Dispatchers.IO) { runCatching { ScreenCapture.capturePngBase64() } }
                     }
-                    shot.fold(
-                        onSuccess = { sendJson(Screenshot(it)) },
-                        onFailure = {
-                            println("[daemon] screenshot failed: $it")
-                            sendJson(Error("E_SCREENSHOT", it.message ?: "capture failed"))
-                        },
-                    )
+                    when {
+                        shot == null -> {
+                            println("[daemon] screenshot timed out after ${CAPTURE_TIMEOUT_MS}ms")
+                            sendJson(Error("E_SCREENSHOT", "capture timed out"))
+                        }
+                        shot.isSuccess -> sendJson(Screenshot(shot.getOrThrow()))
+                        else -> {
+                            println("[daemon] screenshot failed: ${shot.exceptionOrNull()}")
+                            sendJson(Error("E_SCREENSHOT", shot.exceptionOrNull()?.message ?: "capture failed"))
+                        }
+                    }
                 }
                 is Ping -> sendJson(Pong(msg.ts))
                 else -> sendJson(Error("E_UNSUPPORTED", "unexpected message"))

@@ -95,7 +95,10 @@ class AirSession(
     suspend fun connect() {
         check(_state.value is SessionState.Connecting) { "session already used" }
         try {
-            val http = HttpClient { install(WebSockets) }
+            // 截图帧是几百 KB 的 base64，必须放开默认帧上限（默认 64KB）
+            val http = HttpClient {
+                install(WebSockets) { maxFrameSize = Long.MAX_VALUE }
+            }
             client = http
             val s = withTimeout(HANDSHAKE_TIMEOUT_MS) {
                 http.webSocketSession(host = host, port = port, path = "/ws")
