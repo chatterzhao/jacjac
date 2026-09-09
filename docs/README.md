@@ -1,0 +1,20 @@
+# AirControl 文档体系
+
+AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器是主机，AI 是手**。手机通过 Remote Control 模式连接算力节点，指挥跑在其上的任意 AI CLI，本人不做 AI。
+
+## 文档地图
+
+| 文档 | 内容 | 读者 |
+|---|---|---|
+| [overview.md](overview.md) | 产品定位、哲学、场景、术语表 | 所有人，先读这篇 |
+| [architecture.md](architecture.md) | 系统拓扑、端职责、跨 OS 适配矩阵、关键技术决策（ADR） | 开发者 |
+| [protocol.md](protocol.md) | 通信协议 IDL、错误码字典、连接与重连状态机 | 开发者 |
+| [roadmap.md](roadmap.md) | 开发里程碑、各阶段红线、Non-Goals、验收口径 | 所有人 |
+| [references.md](references.md) | 外部参考项目（DSH Mobile 等）的精读结论与借鉴清单 | 开发者 |
+| [archive/raw-talk.md](archive/raw-talk.md) | 原始讨论稿存档（代号 JacJac，未加工） | 历史追溯 |
+
+## 命名约定
+
+- 应用名：**AirControl**（目录名 `aircontrol/`，协议 URI scheme `aircontrol://`，tmux 会话前缀 `aircontrol_`）。
+- 控制模式：手机 App 指挥远端 AI CLI 的产品模式统称 **Remote Control**（借鉴 DSH Mobile / Cursor Remote Control 的行业命名）。
+- 历史代号 JacJac 与 aircmd 仅存在于 `archive/raw-talk.md` 与 git 历史中，正式文档一律不用。

@@ -1,0 +1,124 @@
+# AirControl 系统架构
+
+> 上游文档：[README.md](README.md)（文档地图）、[overview.md](overview.md)（术语表）
+> 状态标记：`[原稿]` / `[补充]` 同 overview.md
+
+## 1. 总体拓扑
+
+`[补充]` 讨论稿“技术架构选型”章节只有标题（“纯血 Kotlin 全栈铁三角”）没有内容，以下由各章节决策推导，需评审确认。
+
+```text
+┌─────────────┐   SSH(终端流)    ┌──────────────────────────┐
+│  控制端 App  │ ───────────────▶ │  执行端 Daemon (JVM)      │
+│  Kuikly+KMP │   WebSocket      │  ├─ Mina SSHD (内嵌)      │
+│  ├─ 终端渲染 │ ◀─────────────── │  ├─ tmux 会话管理         │
+│  ├─ 桌面渲染 │   (控制/文件/截图) │  ├─ AI CLI 生命周期       │
+│  └─ 流量统计 │                  │  ├─ 屏幕捕获 (JNA)        │
+└─────────────┘                  │  └─ 跨 OS 命令分发        │
+                                 └──────────────────────────┘
+                    虚拟局域网：Tailscale / ZeroTier
+```
+
+铁三角 `[补充]`：KMP（共享逻辑）+ Kuikly（控制端 UI）+ JVM Daemon（执行端），全栈 Kotlin。
+
+## 2. 端职责 `[原稿]`
+
+| 端 | 形态 | 职责 |
+|---|---|---|
+| 控制端 | 纯 Kuikly Kotlin DSL UI + KMP 逻辑 | 发号施令、渲染终端、显示画面、统计流量 |
+| 执行端 | 无 GUI 常驻后台 Kotlin/JVM Daemon | 内置 SSH Server、管理 tmux 会话、调用本地 AI CLI、屏幕捕获、文件操作 |
+
+模块边界原则 `[补充]`：平台差异下沉到最底层 Module 接口，共享层保持业务统一——DSH Mobile 用 1.3 万行 commonMain 覆盖三端业务、三端宿主各 3-4 千行只接系统能力，证明该分层可支撑同量级产品（见 [references.md](references.md) 第 3 节）。控制端对 WebSocket、扫码、SSH 隧道等系统能力统一在 commonMain 定义 Module 接口，三端各自实现。
+
+## 3. 跨 OS 适配矩阵 `[原稿]`
+
+一套核心 Kotlin 代码跑在 JVM 上，通过 `System.getProperty("os.name")` 分发不同系统命令。差异收敛为三张表：
+
+**终端会话管理**
+
+| 环境 | 策略 |
+|---|---|
+| Linux / macOS | `tmux new-session -A -s aircontrol_<cli>` |
+| Windows（无 WSL） | 降级直接调用 `powershell.exe`，不支持断线重连 |
+
+**文件 @ 模糊搜索**
+
+| 环境 | 策略 |
+|---|---|
+| 检测到 `fd` | 全平台统一执行 `fd <keyword>` |
+| 无 `fd`（Mac/Linux） | 降级 `find` |
+| 无 `fd`（Windows） | 降级 `Get-ChildItem` |
+
+**屏幕捕获**
+
+| 环境 | 策略 |
+|---|---|
+| Windows / macOS / 带桌面 Linux | 支持捕获 |
+| 无桌面 Linux / 云容器 | Daemon 返回 `CAP_SCREEN_UNSUPPORTED`，控制端隐藏桌面按钮 |
+
+## 4. 关键技术决策（ADR）
+
+### ADR-1 执行端内嵌 SSH Server（Apache Mina SSHD），禁止依赖系统 OpenSSH `[原稿]`
+
+- **零侵入零提权**：不碰系统 `sshd_config`，不需要 root，普通用户双击即跑，不破坏用户原有服务。
+- **跨平台一致**：JVM 起来，SSH 服务就起来，契合 Docker/Sealos 等云原生环境。
+- **绝对路由控制**：代码层拦截认证，动态决定连接路由到哪个 tmux 会话——这是“换脑”机制的前提。
+
+### ADR-2 SSH 登录即强制绑定 tmux，拒绝默认 Shell `[原稿]`
+
+SSH 强制登录即执行 `tmux -f ~/.tmux.aircontrol.conf attach`，确保环境严格绑定特定 AI 工具，同时获得断线保持能力。
+
+### ADR-3 双通道并行 + 统一设备 Token `[原稿]`
+
+控制端后台同步建立 SSH（终端数据流）与 WebSocket（控制/文件/截图流），通过统一设备 Token 关联。
+
+`[补充]` 通道内再按生命周期拆分消费：会话内事件（终端输出、工具状态、审批请求）与全局事件（设备上下线、会话增删）分开，各自独立处理——DSH Mobile 用 `events.mux` / `events.host` 两条流验证了该拆法能避免会话正文与全局状态互相阻塞。
+
+### ADR-4 远程桌面：WebP 单帧流，不做视频硬编解码 `[原稿]`
+
+- PoC：拉一张系统截图显示，验证通道。
+- MVP：JNA 调 DXGI(Win) / ScreenCaptureKit(Mac) / X11(Linux) 捕获，内存压缩为高质量 WebP 单帧推送，控制端直接渲染。画质佳、工程量可控。
+- 画面右上角实时显示 `链路流量: ↓ 15.4 MB`，用户自发控制开关（知情即控制）。
+
+### ADR-5 部署：一键拉起，扫码即连 `[原稿]` + `[补充]` 修订
+
+放弃手动输入 IP 和 PIN 码。
+
+```text
+安装：curl -fsSL https://aircontrol.dev/install.sh | bash
+脚本职责：
+  1. 环境自检（无 JRE 则自动下载/内置）
+  2. 静默检测并配置 ZeroTier/Tailscale，加入虚拟局域网
+  3. 取虚拟 IP + PIN 码 + 公钥指纹，拼装 URI：
+     aircontrol://connect?ip=100.x.x.x&pin=1234&fp=8A3F
+  4. 终端输出字符画二维码（Win/Mac 弹小窗显示）
+控制端：首页只有"扫码连接设备"，扫码后后台静默握手，无感配对
+```
+
+`[补充]` 参考实现的踩坑教训必须吸收（细节见 [references.md](references.md) 第 4 节）：
+
+- 二维码是**短期会话凭证**而非长期配置：码内地址在生成时刻写死，网络环境变化即失效，须重新扫码；
+- 双地址分离：执行端出站连接地址（relay 地址）与二维码内的入站地址是两个独立配置，仅公网部署时合一；
+- 密钥放二维码 URL fragment（`#` 后），HTTP 请求不会把它发到网络；
+- 手机端不持有 AI 服务的秘密（API Key 等只配在执行端）。
+
+### ADR-6 容错：“甩锅机制” `[原稿]`
+
+- 通过检查 tmux pane 的进程 PID 检测 AI 进程异常退出，手机顶部亮黄灯。
+- 提示框提供“切换至 Aider 重试”——把多 CLI 切换做成产品亮点。
+
+### ADR-7 流式渲染与重连为共享层统一状态机 `[补充]`
+
+从 DSH Mobile 直接吸收（实现细节见 [protocol.md](protocol.md) 第 4 节）：
+
+- 重连状态机（世代号、请求取消、就绪顺序、`adoptLiveStream` 式恢复）放 KMP 共享层，三端同一套补齐顺序；
+- 流式 Markdown/终端输出按“冻结已封口块、只解析尾部”的增量策略渲染，16ms 合帧。
+
+## 5. 原稿缺口与处置 `[补充]`
+
+| # | 缺口 | 影响 | 处置 |
+|---|---|---|---|
+| G1 | 讨论稿“技术架构选型”只有标题 | 模块划分无正式定义 | 以本文第 1 节推导拓扑为基线评审转正 |
+| G2 | 安全设计只有 PIN + 指纹缩略图 | host key 管理、Token 生命周期未定义 | ADR-5 修订已吸收扫码侧；Token 过期/吊销在 [protocol.md](protocol.md) 定义 |
+| G3 | 错误码仅 4 个 | 覆盖不了断连/CLI 退出码等 | 已按分段扩容，见 [protocol.md](protocol.md) 第 3 节 |
+| G4 | 多设备/多会话管理未定义 | 一机多脑、多机并存行为未约定 | Phase 2 折叠面板设计时定义会话模型（见 [roadmap.md](roadmap.md)） |

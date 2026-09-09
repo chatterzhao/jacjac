@@ -1,0 +1,5 @@
+# 参考资料源码不入库（仅本地阅读）
+references/
+
+# macOS
+.DS_Store
