@@ -107,6 +107,17 @@ SSH 强制登录即执行 `tmux -f ~/.tmux.aircontrol.conf attach`，确保环�
 - 通过检查 tmux pane 的进程 PID 检测 AI 进程异常退出，手机顶部亮黄灯。
 - 提示框提供“切换至 Aider 重试”——把多 CLI 切换做成产品亮点。
 
+### ADR-8 接入分层：协议优先、终端兜底、能力级降级 `[补充]`
+
+接入 AI CLI 不是选一个协议，而是**按环境自动决策的一个阶梯**：
+ACP（L1）→ CLI 自带机制如 Claude Code hooks / Codex app-server（L2）→ 结构化输出只读（L3）→
+PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验证的层不自动启用。
+
+两条硬约束：兜底层是不变量（任何情况下不弱于今天，这是「任意 AI CLI 都能被指挥」的保障）；
+降级**按能力**而非按产品（有结构化审批但没有成本上报时，只降成本那一项）。
+
+细节见 [integration-strategy.md](integration-strategy.md)。
+
 ### ADR-7 流式渲染与重连为共享层统一状态机 `[补充]`
 
 从 DSH Mobile 直接吸收（实现细节见 [protocol.md](protocol.md) 第 4 节）：

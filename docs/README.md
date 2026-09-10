@@ -13,6 +13,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [references.md](references.md) | 外部参考项目（DSH Mobile 等）的精读结论与借鉴清单 | 开发者 |
 | [dev-environment.md](dev-environment.md) | deck 容器化开发环境：Linux 执行端模板、跨端验证步骤、踩坑记录 | 开发者 |
 | [scope-and-differentiation.md](scope-and-differentiation.md) | **边界与差异化：我们做什么、不做什么**（取舍准绳） | 所有人 |
+| [integration-strategy.md](integration-strategy.md) | 接入策略：ACP → CLI 自带 → PTY 的能力阶梯与能力级降级（ADR-8） | 开发者 |
 | [feature-requirements.md](feature-requirements.md) | 对标业界手机控制端的功能需求与差距清单（2026-09-09） | 所有人 |
 | [roadmap-review.md](roadmap-review.md) | 路线图评审：阶段排序的问题与修订后的阶段（2026-09-09） | 所有人 |
 | [phase0-acceptance.md](phase0-acceptance.md) | Phase 0 验收报告：链路矩阵、逐项对照、复现步骤 | 所有人 |
