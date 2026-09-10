@@ -4,6 +4,9 @@
 > Cursor iOS、GitHub Copilot coding agent、Devin、Replit Agent 4、Google Jules、Amp、Factory，
 > 以及第三方「通用管道」生态（Happy、Paseo、VibeTunnel、purplemux、MobileCLI、OpenACP 等）。
 > 上游：[overview.md](overview.md)、[architecture.md](architecture.md)、[protocol.md](protocol.md)、[roadmap-review.md](roadmap-review.md)
+> ⚠️ 本文第 2–4 节是「业界有什么」的客观调研；**要不要做，以
+> [scope-and-differentiation.md](scope-and-differentiation.md)（我们是管道）为准**。
+> 第 5 节已按该边界过滤。
 
 ## 1. 一句话结论
 
@@ -61,20 +64,43 @@
 3. **成本/token** 只有协议层才拿得到；抓终端永远拿不到。
 4. 我们自称的差异化「换脑机制兼容任意 CLI」**已被削弱**：ACP 已覆盖 37 个 agent、Paseo 号称 30+，通用管道生态本身就是「换脑」。
 
-## 5. 差距清单（按重要性排序，对应第 3 节排名）
+## 5. 差距清单（已按「是不是管道的活」过滤）
+
+> ⚠️ 上一版这里把「业界有什么」直接当成「我们要做什么」，偏离了管道定位。
+> 现按 [scope-and-differentiation.md](scope-and-differentiation.md) 第 4 节重新过滤。
+
+### 5.1 管道的活 —— 要补的（按优先级）
 
 | 优先级 | 缺什么 | 现状 | 建议落点 |
 |---|---|---|---|
-| P0 | **通知**（需输入/完成/失败 + 深链） | 文档零提及 | 新增「感知」阶段（见 roadmap-review 第 4 节），**Phase 1** |
-| P0 | **审批交互**（批准/拒绝，带完整命令/diff） | 仅帧类型 | **Phase 1**，与协议化接入一起做 |
-| P0 | **协议化接入**（ACP / app-server / hooks）+ PTY 兜底 | 架构只有 PTY | **Phase 1 决策 spike**（与 ADR-1 合并评估） |
-| P1 | 追问回答（elicitation） | 无 | Phase 1（与审批同一套交互） |
+| P0 | **通知**（CLI 在等输入/跑完/异常退出 → 摇醒人） | 文档零提及 | **Phase 1**（前台服务 + 本地通知即可，不必先上 FCM） |
+| P0 | **审批转达**（把 CLI 抛出的批准请求原样送到手机，把回答送回去，**带完整命令文本**） | 仅当作一种帧类型 | **Phase 1** |
+| P0 | **协议化接入**（ACP / Codex app-server / Claude Code hooks）+ PTY 兜底 | 架构只有 PTY 一条路 | **Phase 1 决策 spike**（与 ADR-1 合并） |
+| P1 | **追问转达**（elicitation / AskUserQuestion） | 无 | Phase 1（与审批同一套交互） |
 | P1 | 会话列表 / 挂接已有会话 / 多机器 | 推到 Phase 2 | **提前到 Phase 1** |
-| P1 | 成本 / token 可见 | 无 | Phase 2（协议化后自然可得） |
-| P2 | diff / 文件浏览 | 明确排除 | Phase 2 |
-| P2 | 自动批准规则 / 允许清单 | 无 | Phase 2 |
-| P2 | 计划审批门 | 无 | Phase 2 |
-| P3 | 语音、图片附件、Live Activities | 无 | Phase 3+ |
+| P1 | 成本/token **显示**（照实显示 CLI 报的数） | 无 | Phase 2（协议化后自然可得） |
+| P2 | 语音、图片附件 | 无 | Phase 3+ |
+
+> 说明：**不为移动端私增上游协议之外的 RPC**（roadmap §4.5、protocol §6）——
+> 协议化接入走的正是 CLI 自身协议（ACP / app-server / hooks），与该条 Non-Goal 同向，不是违逆。
+
+### 5.2 只是「转达」——CLI 有就暴露，我们不实现
+
+| 能力 | 我们的位置 |
+|---|---|
+| 计划审批门 | CLI 有 → 转达成手机上的一个动作 |
+| 自动批准规则 / 允许清单 | 把 CLI 的开关暴露成手机上的开关，**裁决在 CLI** |
+
+### 5.3 划掉 —— 不是管道的活
+
+| 能力 | 归属 |
+|---|---|
+| 云端沙箱执行、draft PR、CI 流水线 | 厂商（Codex Cloud / Copilot / Jules）——我们只驱动本地/自有算力节点 |
+| 每会话 worktree 隔离 | CLI 自身（Claude Code `--spawn worktree`） |
+| diff 深度解析与在线编辑 | 桌面（overview §5 明确） |
+| 成本/token 计算与限额 | CLI 的账——我们只显示 |
+| 多人协作 / 编排 agent / 定时触发 | Agent 层 |
+| OS 级 Live Activities | 平台壳；我们做到本地通知 + 深链即可 |
 
 ## 6. 对我们的三条红线的影响
 
