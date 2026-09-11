@@ -13,6 +13,7 @@ import com.tencent.kuikly.core.views.Input
 import com.tencent.kuikly.core.views.Scroller
 import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
+import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.session.AirSession
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.util.stripAnsi
@@ -50,12 +51,54 @@ internal class ConsolePage : Pager() {
                     padding(12f)
                 }
 
-                // 状态行
+                // 状态行：接入层对用户可见（ADR-8）
                 Text {
                     attr {
-                        text(ctx.status)
+                        text(if (ctx.integration.isEmpty()) ctx.status else "${ctx.status} · ${ctx.integration}")
                         fontSize(13f)
                         color(if (ctx.connected) Color(0xFF5DD37C) else Color(0xFF8AB4F8))
+                    }
+                }
+
+                // 待批准的请求：完整命令/diff 不截断——盲批等于安全漏洞
+                vif({ ctx.pendingApproval != null }) {
+                    View {
+                        attr {
+                            backgroundColor(Color(0xFF3A2A12))
+                            borderRadius(6f)
+                            padding(10f)
+                            marginTop(8f)
+                        }
+                        Text {
+                            attr {
+                                text("大脑请求批准：${ctx.pendingApproval?.tool ?: ""}")
+                                fontSize(13f)
+                                color(Color(0xFFFFC107))
+                            }
+                        }
+                        Scroller {
+                            attr {
+                                height(140f)
+                                marginTop(6f)
+                                backgroundColor(Color(0xFF241A0C))
+                                borderRadius(4f)
+                                padding(6f)
+                            }
+                            Text {
+                                attr {
+                                    text(ctx.pendingApproval?.detail ?: "")
+                                    fontFamily("monospace")
+                                    fontSize(11f)
+                                    lineHeight(16f)
+                                    color(Color(0xFFE6E6E6))
+                                }
+                            }
+                        }
+                        View {
+                            attr { flexDirectionRow(); marginTop(8f) }
+                            actionButton("拒绝", Color(0xFF8B3A3A)) { ctx.deny() }
+                            actionButton("批准", Color(0xFF2E7D32)) { ctx.approve() }
+                        }
                     }
                 }
 
@@ -139,9 +182,23 @@ internal class ConsoleCtx(private val pagerId: String) {
     var pinText by observable("1234")
     var connected by observable(false)
 
+    /** 当前接入层（如 claude-hooks / pty），对用户可见——否则「批准按钮怎么没了」无法自解。 */
+    var integration by observable("")
+    var approvalsSupported by observable(false)
+
+    /** 待人工决定的批准请求；daemon 侧正阻塞等着它。 */
+    var pendingApproval by observable<ApprovalRequest?>(null)
+
     val session = AirSession()
 
     init {
+        session.onCapabilities = { caps ->
+            onKuiklyThread {
+                integration = caps.integration
+                approvalsSupported = caps.approvals == "structured"
+            }
+        }
+        session.onApprovalRequest = { req -> onKuiklyThread { pendingApproval = req } }
         session.onState = { state, detail ->
             onKuiklyThread {
                 status = detail
@@ -171,6 +228,17 @@ internal class ConsoleCtx(private val pagerId: String) {
             return
         }
         session.connect(host.trim(), port, pinText.trim())
+    }
+
+    fun approve() = decideOnApproval(allow = true)
+
+    fun deny() = decideOnApproval(allow = false)
+
+    private fun decideOnApproval(allow: Boolean) {
+        val req = pendingApproval ?: return
+        session.decideApproval(req.id, allow)
+        pendingApproval = null
+        status = if (allow) "已批准，大脑继续" else "已拒绝"
     }
 
     fun requestScreenshot() {

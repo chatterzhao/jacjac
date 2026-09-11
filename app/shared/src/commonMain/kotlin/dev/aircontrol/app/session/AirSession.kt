@@ -1,6 +1,9 @@
 package dev.aircontrol.app.session
 
 import dev.aircontrol.app.protocol.AirMessage
+import dev.aircontrol.app.protocol.ApprovalDecision
+import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.Error as ProtocolError
 import dev.aircontrol.app.protocol.Hello
 import dev.aircontrol.app.protocol.Ping
@@ -63,6 +66,12 @@ class AirSession(
     var onScreenshot: ((String) -> Unit)? = null
     var onError: ((String) -> Unit)? = null
 
+    /** 本机大脑的接入能力；连上后由 daemon 推送，UI 据此决定显示哪些入口（ADR-8）。 */
+    var onCapabilities: ((Capabilities) -> Unit)? = null
+
+    /** 有一个待人工决定的批准请求（daemon 侧阻塞中）。 */
+    var onApprovalRequest: ((ApprovalRequest) -> Unit)? = null
+
     private var host = ""
     private var port = 0
     private var pin = ""
@@ -119,6 +128,17 @@ class AirSession(
 
     fun ping() {
         scope.launch { runCatching { send(encodeMessage(Ping(nowMillis()))) } }
+    }
+
+    /**
+     * 对某个待决审批给出决定。
+     * daemon 侧阻塞等这个回答；超时或断线时它会交还给 CLI 自己的确认流程。
+     */
+    fun decideApproval(id: String, allow: Boolean) {
+        scope.launch {
+            runCatching { send(encodeMessage(ApprovalDecision(id, allow))) }
+                .onFailure { notifyError("审批回传失败：${it.message}") }
+        }
     }
 
     fun close() {
@@ -221,6 +241,8 @@ class AirSession(
                     notifyError("${msg.code}: ${msg.message}")
                 }
             is Screenshot -> pendingScreenshot?.complete(msg.dataBase64)
+            is Capabilities -> onCapabilities?.invoke(msg)
+            is ApprovalRequest -> onApprovalRequest?.invoke(msg)
             is dev.aircontrol.app.protocol.Output -> notifyOutput(msg.data)
             else -> Unit
         }
