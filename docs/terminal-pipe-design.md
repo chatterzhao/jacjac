@@ -209,6 +209,29 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 
 > 无论选哪条，**daemon 侧完全一样**（`/term` 端点已经做完）。这个决定只影响手机端。
 
+### 6.6.1 决策与落地（2026-09-10）
+
+**选 C。** 已引入 Termux 终端模拟器核心（`vendor/termux-terminal-emulator/`，Apache-2.0），
+新增 `:term` 模块作为**两端共享**的源码目录，`TerminalScreen` 是共用封装。
+
+**落地成本比预期低得多**：Termux 那份核心只依赖**一个** Android 类
+（`android.util.Base64.decode`，OSC 52 用），加上 `KeyHandler` 需要的按键码常量，
+补两个垫片就能在 JVM 上原样跑起来——**未改一行 vendored 代码**。
+垫片只在 JVM 构建挂，Android 构建挂同一份源码 + 系统真类。
+
+**已验证**（`TerminalScreenTest`，真 PTY 跑 vim）：
+
+```text
+~                              VIM - Vi IMproved
+~                               version 9.1.1752
+~                type  :q<Enter>               to exit
+```
+
+退出 vim 后备用屏正确恢复。全程零逐 CLI 代码。
+
+**下一步（Stage 2）**：给 Kuikly 写一个自定义 View 渲染这张网格
+（`kuikly-expand-view` 模式），接上 `/term` 的 WebSocket。做完手机上就能跑 vim。
+
 ## 7. 开源对照：直接能用什么、抄什么、别碰什么
 
 > 2026-09-10 调研。**许可那栏决定我们能用多少**，别只看功能。
