@@ -32,6 +32,7 @@ Phase 1 引入（见 [integration-strategy.md](integration-strategy.md) ADR-8）
 | `capabilities` | daemon→客户端 | 认证通过后立即推送：`integration` / `verified` / `approvals` / `cost`。手机**按能力适配 UI** |
 | `approval_request` | daemon→客户端 | 一个等待人工决定的批准请求，daemon 侧**阻塞**中。`detail` 必须是完整命令/改动文本，**不截断** |
 | `approval_decision` | 客户端→daemon | 对该请求的批准/拒绝 |
+| `brain_state` | daemon→客户端 | 大脑起落：`running` / `command` / `atMs`。由 true 变 false 即「跑完或异常退出」——**只报事实，不判断成败** |
 
 三条约定：
 

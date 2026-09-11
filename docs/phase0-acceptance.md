@@ -62,6 +62,19 @@ Phase 0 验收之后，按 [integration-strategy.md](integration-strategy.md) �
 
 安装方式见 [daemon/hooks/README.md](../daemon/hooks/README.md)。
 
+### 6.1 通知 + 前台保活（2026-09-10）
+
+| 能力 | 结果 |
+|---|---|
+| App 在后台（按了 Home）时，审批请求仍能**推送到通知栏** | ✅ 实测 |
+| 点通知**深链**回 App，且**连接与待批审批都还在** | ✅ 实测 |
+| 大脑退出时通知（`brain_state`，ADR-6 进程观测） | ✅ 自动化用例 |
+| 前台服务保住进程（`isForeground=true`） | ✅ 实测 |
+
+联调挖出并修掉两个真问题：前台服务的通知通道未建就 `startForeground`
+（系统判「坏通知」直接崩）；**会话归页面持有**——Activity 被系统回收再回来
+就断连，已提到应用级（`AirClient`），页面只做订阅者。后者正是保活的实质。
+
 ## 7. 复现步骤
 
 ```bash
