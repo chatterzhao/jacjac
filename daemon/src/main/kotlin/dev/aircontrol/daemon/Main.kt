@@ -56,6 +56,9 @@ private const val CAPTURE_TIMEOUT_MS = 5_000L
 /** 钩子桥：没有手机在线/迟迟不答复时交还给 CLI 自己的确认流程。 */
 private const val HOOK_DEFER = "{}"
 
+/** 接入层重估周期。换脑是低频事件，2s 足够，不必跟着 300ms 的推送节奏跑。 */
+private const val WATCH_INTERVAL_MS = 2_000L
+
 /**
  * Phase 0/1 daemon：单客户端 WS 服务 + AI CLI 接入阶梯（ADR-8）。
  *
@@ -68,11 +71,19 @@ class DaemonServer(
     private val port: Int,
     private val pin: String,
     private val tmux: TmuxSession = TmuxSession(),
-    private val integration: BrainIntegration = BrainIntegration.PTY,
+    /** `auto` 或具体接入层 id（`--integration`），见 [IntegrationSelector]。 */
+    private val requestedIntegration: String = "auto",
     private val broker: ApprovalBroker = ApprovalBroker(),
 ) {
     /** PoC 只允许一个客户端；null 表示无连接。 */
     private val client = AtomicReference<WebSocketSession?>(null)
+
+    /**
+     * 当前接入层。它是**大脑**的属性，会随换脑变化（ADR-8），
+     * 所以不是启动时算一次就完——[watchLoop] 会持续重估并推送变化。
+     */
+    @Volatile
+    private var integration: BrainIntegration = BrainIntegration.PTY
 
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
     fun start(wait: Boolean = true): ApplicationEngine {
@@ -97,13 +108,17 @@ class DaemonServer(
         }
         try {
             if (!authenticate()) return
+            // 会话要先建出来，接入层才探测得到 pane 里跑的是什么大脑
             tmux.ensureSession()
+            refreshIntegration()
             // 先告诉手机「本机大脑能提供什么」，UI 据此适配（ADR-8）
             sendJson(integration.toCapabilities())
-            // 推送与接收各占一个协程，WS 全双工
+            // 推送、重估、接收各占一个协程，WS 全双工
             val pushJob = launch { pushLoop() }
+            val watchJob = launch { watchLoop() }
             incomingLoop()
             pushJob.cancel()
+            watchJob.cancel()
         } catch (_: ClosedReceiveChannelException) {
             // 客户端正常断开
         } finally {
@@ -139,6 +154,30 @@ class DaemonServer(
             }
             else -> throw IllegalArgumentException("expected hello, got ${msg::class.simpleName}")
         }
+        return true
+    }
+
+    /**
+     * 接入层重估循环。换脑（同会话切 CLI）后能力会变，手机 UI 要跟着变——
+     * 探测到变化就重推 [dev.aircontrol.daemon.protocol.Capabilities]。
+     */
+    private suspend fun WebSocketSession.watchLoop() {
+        while (true) {
+            delay(WATCH_INTERVAL_MS)
+            if (refreshIntegration()) sendJson(integration.toCapabilities())
+        }
+    }
+
+    /**
+     * 重估接入层。
+     * @return 是否发生变化
+     */
+    private fun refreshIntegration(): Boolean {
+        val selection = IntegrationSelector.select(requestedIntegration, tmux)
+        val next = selection.integration
+        if (next == integration) return false
+        integration = next
+        println("[daemon] 接入层切换为 ${next.id}：${selection.reason}")
         return true
     }
 
@@ -219,8 +258,25 @@ class DaemonServer(
      * 把批准请求递给手机并**阻塞**等待；拿到决定就回灌 hook 响应，
      * 超时/无客户端则返回 `{}`（没意见），由 Claude Code 自己的确认流程接管。
      */
+    /** 供 main 打印启动时的接入层选择。 */
+    fun initialIntegration(): IntegrationSelector.Selection =
+        IntegrationSelector.select(requestedIntegration, tmux)
+
+    /**
+     * 钩子被调用是**最有说服力的探测**：调用方必然会讲 hooks 协议。
+     * pane 名探测拿不准时（例如大脑是 node/bun 起的二进制），以这个为准。
+     * 显式 `--integration` 优先级更高，不受此影响。
+     */
+    private suspend fun upgradeToHookedIfAuto() {
+        if (requestedIntegration != "auto" || integration == BrainIntegration.CLAUDE_HOOKS) return
+        integration = BrainIntegration.CLAUDE_HOOKS
+        println("[daemon] 接入层切换为 ${BrainIntegration.CLAUDE_HOOKS.id}：收到钩子调用（自证）")
+        pushToClient(integration.toCapabilities())
+    }
+
     private suspend fun ApplicationCall.handleHookRequest() {
         val body = runCatching { receiveText() }.getOrDefault("")
+        upgradeToHookedIfAuto()
         if (client.get() == null) {
             // 没有手机在线：不拦，交还 CLI 自己的确认流程
             respondText(HOOK_DEFER, ContentType.Application.Json)
@@ -275,10 +331,12 @@ fun main(args: Array<String>) {
     val requested = args.getOption("--integration") ?: "auto"
     // 必须在 Netty 协程启动前，用普通线程把 AWT Toolkit 初始化好
     ScreenCapture.warmUp()
-    val tmux = TmuxSession(session)
-    val selection = IntegrationSelector.select(requested, tmux)
-    println("[daemon] 接入层 ${selection.integration.id}：${selection.reason}")
-    DaemonServer(port = port, pin = pin, tmux = tmux, integration = selection.integration).start()
+    val server = DaemonServer(port = port, pin = pin, tmux = TmuxSession(session), requestedIntegration = requested)
+    // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定
+    val initial = server.initialIntegration()
+    println("[daemon] 接入层初始 ${initial.integration.id}：${initial.reason}")
+    println("[daemon] 会话 '$session'，钩子端点 POST /hook/permission，--integration=$requested")
+    server.start()
 }
 
 private fun Array<String>.getOption(name: String): String? {

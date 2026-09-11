@@ -68,7 +68,7 @@ class ApprovalRoundTripTest {
             port = 0,
             pin = PIN,
             tmux = TmuxSession(tmuxSessionName),
-            integration = BrainIntegration.CLAUDE_HOOKS,
+            requestedIntegration = BrainIntegration.CLAUDE_HOOKS.id,
         ).start(wait = false)
         engine = e
         return runBlocking { e.resolvedConnectors().first().port }
