@@ -13,9 +13,11 @@ import com.termux.terminal.TerminalSessionClient
  * daemon 只搬运字节，字节里全是**指令**（`ESC[2J` 清屏、`ESC[3;5H` 定位…），
  * 必须有人执行它们、维护一张 (行,列) 网格——就是本类。
  *
- * **同一份实现对两端都适用**：
- * - 执行端（JVM）：维护权威屏幕，用于无 tmux 时的重连重绘、以及脏行差量推送
- * - 控制端（Android）：渲染手机屏幕
+ * **职责边界（见 docs/terminal-pipe-design.md §5.1）**：
+ * 屏幕的权威只有一处——有 tmux 时是 tmux，daemon 只搬字节、**不维护第二份屏幕**。
+ * 本类的主使用者是**控制端**（手机渲染）；daemon 只在测试里用它核对管道。
+ * 只有走 E004 降级（无 tmux、裸 Shell）时，daemon 才可能自己保屏——
+ * 那是**替代** tmux，不是叠加。
  *
  * 底层是 vendored 的 Termux 终端模拟器（Apache-2.0），我们只做封装。
  */

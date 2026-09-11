@@ -19,11 +19,22 @@ Termux 主仓是 GPLv3，但仓库根目录的 `LICENSE.md` 明确列出例外�
 
 ## 我们改了什么
 
-**没有改一行代码。** 原样引入，只在构建侧补了一个垫片：
+**没有改一行代码。** 原样引入，只在**构建侧**补了两处（都在 `term/src/jvmShim/`，
+**只在 JVM 构建挂**；Android 构建挂同一份源码 + android.jar 里的真类）：
 
-| 需要的东西 | 为什么 |
+| 垫片 | 为什么 |
 |---|---|
-| `android.util.Base64.decode` | 核心代码里**唯一**的 Android 依赖（OSC 52 剪贴板）。JVM 构建用 `term/src/main/java/android/util/Base64.java` 补上；Android 构建用系统真类 |
+| `android/util/Base64.java` | 核心代码里**唯一**的 Android 类依赖（OSC 52 剪贴板），只用到 `decode` |
+| `android/view/KeyEvent.java` | `KeyHandler` 需要的按键码常量（取 AOSP 真值，不能改） |
+
+另在 `compat/java/` 放了一个 `TerminalSession` 空壳——上游 `TerminalSessionClient`
+的方法签名带着它，而那是 PTY 生命周期类（Android + JNI），我们不要。
+
+## 谁在用
+
+**控制端 App**（手机渲染）。daemon **不用**它——
+屏幕的权威在 tmux，daemon 只搬字节，不该维护第二份屏幕（见
+{docs/terminal-pipe-design.md §5.1}）。daemon 只在测试里用它核对管道。
 
 ## 为什么是这几个文件
 

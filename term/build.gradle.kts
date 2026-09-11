@@ -4,10 +4,9 @@
  * 源码来自 Termux `terminal-emulator` 模块，**Apache-2.0**（见 vendor/…/README.md）。
  * 它是纯 Java 的 VT 模拟器：把 PTY 的字节流执行成字符网格。
  *
- * 为什么要一份独立的共享源码目录：**同一份核心要跑在两端**——
- * - 执行端 daemon（JVM）：维护权威屏幕状态，用于重连重绘与脏行差量推送
- * - 控制端 App（Android）：渲染手机屏幕
- * 见 docs/terminal-pipe-design.md §6.6。
+ * 主使用者是**控制端 App**（把字节渲染成手机屏幕）。
+ * daemon 在生产路径上**不用它**——屏幕的权威在 tmux，daemon 只搬字节；
+ * 它只在测试里被用来核对管道（见 docs/terminal-pipe-design.md §5.1 职责边界）。
  */
 plugins {
     kotlin("jvm")

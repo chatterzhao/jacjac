@@ -15,7 +15,9 @@ dependencies {
     testImplementation(kotlin("test"))
     // 真实链路 E2E：daemon 起真服务，用 client 的 AirSession 驱动
     testImplementation(project(":client"))
-    implementation(project(":term"))
+    // 终端模拟器核心：daemon 生产路径**不需要**它（屏幕权威在 tmux，daemon 只搬字节）
+    // 只在测试里用来把字节渲染出来核对管道是否通畅
+    testImplementation(project(":term"))
     testImplementation("io.ktor:ktor-client-core:2.3.12")
     testImplementation("io.ktor:ktor-client-cio:2.3.12")
     testImplementation("io.ktor:ktor-client-websockets:2.3.12")
