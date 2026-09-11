@@ -176,6 +176,39 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 - **`InputStream.available()` 对 PTY 流不可靠**（返回 0），必须后台线程持续抽干。
 - **tmux 的状态栏占一行**：pane 的行数比客户端少 1，写断言时别硬编码。
 
+## 6.6 手机侧渲染器：三条路，推荐第三条
+
+调研（含许可证逐一核实）后，客户端渲染有三个选项——**结论和直觉相反**：
+
+| | 方案 | 核心许可 | 代价 |
+|---|---|---|---|
+| A | WebView 里跑 xterm.js | MIT | 无 WebView ↔ 无 IME 噩梦，但要处理 WebGL/`hardwareAccelerated`、键盘遮挡、JS 桥 |
+| B | Kotlin 收字节桥给 JS | MIT | 字节过两遍，xterm.js 的 addon 全用不上 |
+| **C** | **在 App 里直接跑 Java/Kotlin 终端模拟器** | **Apache-2.0** | 需要按「自定义 View」模式接入 Kuikly |
+
+**推荐 C**，因为有两个许可友好、久经考验的 Java 实现：
+
+| 候选 | 许可（**已逐一核实**） | 说明 |
+|---|---|---|
+| **Termux `terminal-emulator`** | **Apache-2.0**（仓库 `LICENSE.md` 明确例外；主仓是 GPLv3 但这两个模块不是） | **~8 个纯 Java 文件 + 4 个一行 shim**（`Base64`/`Color`/`Log`/`KeyEvent` 常量）。**同一份核心能同时跑在 Android 和 JVM 上**——这正是我们「全栈 Kotlin」要的。含 Unicode 15 wcwidth、鼠标、备用屏、OSC 52 |
+| **JediTerm `jediterm-core`** | **`LGPL-3.0-only OR Apache-2.0`，可选 Apache**（README 明写；2021 年从 LGPL 重授权） | 100 文件 / 12.7k LOC，**零 `java.awt`/`javax.swing` 依赖**，驱动所有 JetBrains IDE。⚠️ 从 GitHub 源码 vendoring，**别用 jar**（POM 仍写 LGPL） |
+
+**为什么 C 比 A 好**：
+
+1. **同一份模拟器核心能同时跑在两端**——daemon 侧可以维护权威屏幕状态
+   （VS Code 就是这么干的：pty host 里跑 headless xterm 作为权威状态，
+   用 serialize 做会话恢复）。这样**连 tmux 都可以不要**，且能做脏行差量推送。
+2. **绕开 Android WebView 的 IME 泥潭**：xterm.js 维护者自己说 *"Android's IME doesn't play nicely"*，
+   已知问题包括退格穿越 shell 历史、首字被吞、组合输入错乱。原生模拟器用 `InputConnection`
+   按 Termux/ConnectBot 验证过的路子走，稳妥得多。
+3. **xterm.js 6.0 删掉了 canvas 渲染器**，回退链只剩 WebGL → DOM；
+   而 Android WebView 的 WebGL 依赖 `hardwareAccelerated`，拿不到就**静默失败**。
+
+**代价**：要给 Kuikly 写一个自定义 View（`kuikly-expand-view` 模式）——
+但参考项目已经这么接过 `KRWebView`，是走通过的路。
+
+> 无论选哪条，**daemon 侧完全一样**（`/term` 端点已经做完）。这个决定只影响手机端。
+
 ## 7. 开源对照：直接能用什么、抄什么、别碰什么
 
 > 2026-09-10 调研。**许可那栏决定我们能用多少**，别只看功能。
