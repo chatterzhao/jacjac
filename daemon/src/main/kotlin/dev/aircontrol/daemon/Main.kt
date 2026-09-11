@@ -3,6 +3,7 @@ package dev.aircontrol.daemon
 import dev.aircontrol.daemon.approval.ApprovalBroker
 import dev.aircontrol.daemon.integration.BrainIntegration
 import dev.aircontrol.daemon.integration.IntegrationSelector
+import dev.aircontrol.daemon.pairing.PairingQr
 import dev.aircontrol.daemon.protocol.AirMessage
 import dev.aircontrol.daemon.protocol.ApprovalDecision
 import dev.aircontrol.daemon.protocol.ApprovalRequest
@@ -549,7 +550,23 @@ fun main(args: Array<String>) {
     val initial = server.initialIntegration()
     println("[daemon] 接入层初始 ${initial.integration.id}：${initial.reason}")
     println("[daemon] 会话 '$session'，钩子端点 POST /hook/permission，--integration=$requested")
+    printPairingQr(port, pin)
     server.start()
+}
+
+/**
+ * 启动时打印配对二维码——**手机扫一下就配好了，不用手输 IP / 端口 / PIN**（ADR-5）。
+ *
+ * 码里写的是「此刻这台机器在这个网络里的地址」：换网络后旧码失效，重启 daemon 生成新的即可。
+ */
+private fun printPairingQr(port: Int, pin: String) {
+    val host = PairingQr.advertiseHost()
+    val uri = PairingQr.connectUri(host, port, pin)
+    println()
+    println("[daemon] 手机扫码即连：")
+    println(PairingQr.renderAscii(uri))
+    println("[daemon] $uri")
+    println()
 }
 
 private fun Array<String>.getOption(name: String): String? {

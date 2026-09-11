@@ -12,6 +12,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     // PTY：终端管道的正确底座（ADR-9）。EPL-1.0，Linux/macOS/Windows 一套 API
     implementation("org.jetbrains.pty4j:pty4j:0.13.12")
+    // 配对二维码（ADR-5）。Apache-2.0；只用编码端
+    implementation("com.google.zxing:core:3.5.4")
     testImplementation(kotlin("test"))
     // 真实链路 E2E：daemon 起真服务，用 client 的 AirSession 驱动
     testImplementation(project(":client"))
@@ -22,6 +24,8 @@ dependencies {
     testImplementation("io.ktor:ktor-client-cio:2.3.12")
     testImplementation("io.ktor:ktor-client-websockets:2.3.12")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.1")
+    // 测试里要把生成的二维码**解回来**验证（javase 提供 BufferedImage 桥接）
+    testImplementation("com.google.zxing:javase:3.5.4")
 }
 
 kotlin {

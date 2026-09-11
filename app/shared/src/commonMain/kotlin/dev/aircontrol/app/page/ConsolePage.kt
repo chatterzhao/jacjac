@@ -16,6 +16,7 @@ import com.tencent.kuikly.core.views.Scroller
 import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.client.AirClient
+import dev.aircontrol.app.pairing.parseConnectUri
 import dev.aircontrol.app.client.Device
 import dev.aircontrol.app.client.DeviceSession
 import dev.aircontrol.app.protocol.ApprovalRequest
@@ -69,6 +70,17 @@ internal class ConsolePage : Pager() {
                         fontSize(13f)
                         color(if (ctx.connected) Color(0xFF5DD37C) else Color(0xFF8AB4F8))
                     }
+                }
+
+                // 配对：粘贴（或扫码得到的）连接串，一步连上——不手输 IP/PIN（ADR-5）
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                    // 用统一封装的 field()：它会用 ref 把外部改值同步回控件，
+                    // 否则配对成功清空 pairingText 后，框里还留着旧串
+                    field("粘贴连接串 aircontrol://connect?…", ctx.pairingText, flex = 1f) {
+                        ctx.pairingText = it
+                    }
+                    actionButton("配对", Color(0xFF2E7D32)) { ctx.pair() }
                 }
 
                 // 设备条（多机器）：一台手机连多台执行端；点一下切焦点。
@@ -240,6 +252,8 @@ internal class ConsoleCtx(private val pagerId: String) {
     var terminal by observable("")
     var screenshotUri by observable("")
     var command by observable("")
+    /** 配对连接串（扫码/粘贴来的）；填了它就不用手输地址、端口、PIN。 */
+    var pairingText by observable("")
     var host by observable(DEFAULT_HOST)
     var portText by observable("8080")
     var pinText by observable("1234")
@@ -366,6 +380,28 @@ internal class ConsoleCtx(private val pagerId: String) {
                 pin = p,
             ),
         )
+    }
+
+    /**
+     * 配对：从连接串里解析出地址/端口/PIN，直接连过去——**不手输**。
+     * 解析失败就提示，不抛。
+     */
+    fun pair() {
+        val info = parseConnectUri(pairingText)
+        if (info == null) {
+            status = "连接串认不出来，应为 aircontrol://connect?host=…&port=…#pin=…"
+            return
+        }
+        // 回填到输入框，让人看得见「连的是哪儿」
+        host = info.host
+        portText = info.port.toString()
+        pinText = info.pin
+        AirClient.addDevice(
+            Device(id = info.deviceId, name = info.host, host = info.host, port = info.port, pin = info.pin),
+        )
+        // 故意不清空输入框：Kuikly 的 Input 不会同步外部改值（ref {} 只在创建时执行一次），
+        // 清了状态反而会让「框里有串、状态是空」对不上。留着也正好让人看见刚才连的是哪儿。
+        // 重复点「配对」是幂等的（addDevice 对同一 host:port 直接切焦点）。
     }
 
     /** 切到某台设备：只切焦点，其它设备连接不断（它们是活的通知来源）。 */
