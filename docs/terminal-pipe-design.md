@@ -138,6 +138,38 @@ PC 侧
 我们的 Phase 3（ADR-4 的 WebP 单帧流）只是「看画面」，**不等于远程桌面**——
 真正的远程桌面还需要增量更新与输入注入，那是独立的一块工程。
 
-## 7. 参考项目
+## 7. 开源对照：直接能用什么、抄什么、别碰什么
 
-见下节（待补：开源生态调研结论）。
+> 2026-09-10 调研。**许可那栏决定我们能用多少**，别只看功能。
+
+### 7.1 终端这条线（我们的主线）
+
+| 项目 | 语言 | 许可 | 从它拿什么 |
+|---|---|---|---|
+| **pty4j**（JetBrains） | Java + JNA | **EPL-1.0** | **PC 侧伪终端，直接用**。Linux/macOS/Windows/FreeBSD 一套 API，Windows 走 WinPTY/ConPTY；Maven Central `org.jetbrains.pty4j:pty4j`；自带 `WinSize` 设终端尺寸。IntelliJ 的终端就是它 |
+| **xterm.js**（`@xterm/xterm`） | TypeScript | **MIT** | **手机侧终端模拟器，直接用**（`KuiklyWebview` 加载）。注意老包名 `xterm` 已废弃。支持 curses、鼠标、Unicode/IME、VT 序列 |
+| `@xterm/addon-fit` / `-webgl` / `-attach` | TS | MIT | 尺寸自适应 / GPU 渲染 / WS 直连。**`-fit` 是「尺寸由手机决定」的现成实现** |
+| `@xterm/headless` + `-addon-serialize` | TS | MIT | 无 DOM 的终端状态机。**「不用 tmux 也能重绘」的正解**：服务端跑 headless 跟踪屏幕，重连时 serialize 给客户端还原 |
+| **Termux `terminal-emulator` / `terminal-view`** | Java | **Apache-2.0** | 不想用 WebView 时的备选：Java 实现的 xterm 模拟器 + View，可直接嵌 Android App（源自 `jackpal/Android-Terminal-Emulator`）。注意 Termux 主仓是 GPLv3，但**这两个模块明确是 Apache-2.0 例外** |
+| **ttyd** | C | MIT | **架构照抄对象**：PTY → WebSocket → xterm.js，和我们要做的事一模一样。CJK/IME 支持、`--check-origin` 等细节值得看 |
+| **WeTTY** | Node | MIT | 同上，另一个实现参考 |
+| GoTTY | Go | 未确认 | **反面教材**：不做窗口自适应，终端固定小窗，用户抱怨最多 |
+
+### 7.2 远程桌面这条线（另一件事，别混）
+
+| 项目 | 许可 | 从它拿什么 |
+|---|---|---|
+| **Apache Guacamole** | **Apache-2.0** | **架构最值得抄**。它和我们完全同构：`guacd` 把 RDP/VNC/SSH 统一翻译成 Guacamole 协议 → WebSocket → 浏览器。`guacamole-common-js` 是 Apache-2.0 的**完整 JS 客户端，可复用**。这基本是「管道」这个定位的产品化样板 |
+| **noVNC** | **MPL-2.0** | 浏览器里的 VNC 客户端（RFB over WebSocket）。MPL 是**文件级** copyleft——可以集成进闭源项目，只要不改它的文件。移动浏览器可用 |
+| websockify | LGPL-3.0 | VNC 的 TCP ↔ WebSocket 桥；若复用现成 VNC 服务端就需要它 |
+| **RustDesk** | **AGPL-3.0** | **学架构，别抄代码**：ID/rendezvous（hbbs）与中继（hbbr）分离、P2P 打洞优先、中继只见密文（E2E）。AGPL 有传染性，抄进闭源产品会出事 |
+
+> Guacamole 的分层对我们尤其有参考价值：**执行端只做「协议 → 统一指令流」的翻译，控制端只做渲染**，
+> 中间走 WebSocket。这正是 [scope-and-differentiation.md](scope-and-differentiation.md) 里「我们是管道」的工程化表达。
+
+### 7.3 一句话选型
+
+- **终端**：`pty4j`（PC）+ `@xterm/xterm` + `addon-fit`（手机）。两个都用现成的，我们只写搬运和适配。
+- **重连重绘**：优先用 tmux；若要去掉 tmux 依赖，用 `@xterm/headless` + `serialize` 在服务端保屏
+  （但我们的 daemon 是 JVM，跑不了 Node —— 所以 **Phase 1 继续用 tmux 是务实选择**）。
+- **远程桌面**：远期照 Guacamole 的分层做；短期不碰 RustDesk（AGPL）。
