@@ -53,6 +53,43 @@ data class Error(
     val message: String,
 ) : AirMessage
 
+/**
+ * daemon→客户端：本机大脑的接入能力（认证通过后立即推送）。
+ *
+ * 手机端**按能力适配 UI**，而不是整体退回终端（ADR-8）：
+ * `approvals == "structured"` 才显示批准按钮，`cost == "none"` 就不显示成本区。
+ * 接入模式必须对用户可见，否则「批准按钮怎么没了」无法自解。
+ */
+@Serializable
+@SerialName("capabilities")
+data class Capabilities(
+    val integration: String,
+    val verified: Boolean,
+    val approvals: String,
+    val cost: String,
+) : AirMessage
+
+/**
+ * daemon→客户端：一个等待人工决定的批准请求，daemon 侧**阻塞**中。
+ * [detail] 必须是完整的命令/改动文本，不截断——盲批等于安全漏洞。
+ */
+@Serializable
+@SerialName("approval_request")
+data class ApprovalRequest(
+    val id: String,
+    val tool: String,
+    val detail: String,
+    val deadlineMs: Long,
+) : AirMessage
+
+/** 客户端→daemon：对某个批准请求的决定。 */
+@Serializable
+@SerialName("approval_decision")
+data class ApprovalDecision(
+    val id: String,
+    val allow: Boolean,
+) : AirMessage
+
 /** 双向心跳。 */
 @Serializable
 @SerialName("ping")

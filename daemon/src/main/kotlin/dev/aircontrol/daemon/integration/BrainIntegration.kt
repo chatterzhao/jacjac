@@ -1,0 +1,58 @@
+package dev.aircontrol.daemon.integration
+
+import dev.aircontrol.daemon.protocol.Capabilities
+
+/**
+ * 接入层（architecture.md ADR-8 / docs/integration-strategy.md）。
+ *
+ * 在**已验证**的层里取能力最强的一层；未验证的层不自动启用。
+ * L4（[PTY]）是**兜底不变量**——任何情况下不弱于今天，这是
+ * 「任意 AI CLI 都能被手机指挥」这条核心承诺的保障。
+ */
+enum class BrainIntegration(
+    val id: String,
+    val approvals: ApprovalMode,
+    val cost: CostMode,
+    val verified: Boolean = true,
+) {
+    /**
+     * L2：Claude Code hooks。走 CLI 自身协议（PreToolUse / PermissionRequest），
+     * 拿到**结构化审批**——批准前能看到完整命令文本。
+     */
+    CLAUDE_HOOKS("claude-hooks", ApprovalMode.STRUCTURED, CostMode.NONE),
+
+    /**
+     * L4：PTY + tmux 兜底。任意 CLI 可用，但审批只能靠往终端注入按键，
+     * 手机端无法呈现可点的批准入口。
+     */
+    PTY("pty", ApprovalMode.KEYSTROKE, CostMode.NONE),
+    ;
+
+    fun toCapabilities(): Capabilities = Capabilities(
+        integration = id,
+        verified = verified,
+        approvals = approvals.wire,
+        cost = cost.wire,
+    )
+}
+
+/** 审批能力的形态；手机据此决定是否显示批准按钮。 */
+enum class ApprovalMode(val wire: String) {
+    /** 结构化：手机可以直接批准/拒绝，且能拿到完整请求内容。 */
+    STRUCTURED("structured"),
+
+    /** 只能注入按键：手机要提示用户「请在终端里确认」。 */
+    KEYSTROKE("keystroke"),
+
+    /** 完全不可用。 */
+    NONE("none"),
+}
+
+/** 成本/token 可见性。 */
+enum class CostMode(val wire: String) {
+    /** CLI 自己上报，我们照实显示。 */
+    REPORTED("reported"),
+
+    /** 拿不到——不显示，而不是显示 0。 */
+    NONE("none"),
+}

@@ -1,0 +1,203 @@
+package dev.aircontrol.daemon
+
+import dev.aircontrol.client.protocol.ApprovalRequest
+import dev.aircontrol.client.protocol.Capabilities
+import dev.aircontrol.client.session.AirSession
+import dev.aircontrol.daemon.approval.ApprovalBroker
+import dev.aircontrol.daemon.integration.BrainIntegration
+import dev.aircontrol.daemon.terminal.TmuxSession
+import io.ktor.server.engine.ApplicationEngine
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * 审批往返 E2E：模拟 Claude Code 的 `PreToolUse` hook 打到 daemon，
+ * 请求被**递到手机**，手机决定后回灌 CLI —— 这正是「协议 + 终端双模」里协议那一端的验收。
+ *
+ * 用 HTTP 直接模拟 hook（Claude Code 就是这么调 hook 命令的），
+ * 不依赖本机装有 Claude Code。
+ */
+class ApprovalRoundTripTest {
+
+    private companion object {
+        const val PIN = "424242"
+        const val TIMEOUT_MS = 20_000L
+
+        /** Claude Code 传给 PreToolUse hook 的报文（tool_name + tool_input）。 */
+        fun hookPayload(command: String) = """
+            {"session_id":"test-session","transcript_path":"/tmp/t.jsonl","cwd":"/tmp",
+             "hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"$command"}}
+        """.trimIndent()
+    }
+
+    private var engine: ApplicationEngine? = null
+    private var tmuxSessionName: String = ""
+
+    @AfterTest
+    fun tearDown() {
+        engine?.stop(100, 500)
+        engine = null
+        if (tmuxSessionName.isNotEmpty()) {
+            runCatching { ProcessBuilder("tmux", "kill-session", "-t", tmuxSessionName).start().waitFor() }
+        }
+    }
+
+    private fun startHookedDaemon(): Int {
+        tmuxSessionName = "aircontrol-approval-${ProcessHandle.current().pid()}-${System.nanoTime()}"
+        val e = DaemonServer(
+            port = 0,
+            pin = PIN,
+            tmux = TmuxSession(tmuxSessionName),
+            integration = BrainIntegration.CLAUDE_HOOKS,
+        ).start(wait = false)
+        engine = e
+        return runBlocking { e.resolvedConnectors().first().port }
+    }
+
+    /** 模拟 Claude Code 调用 hook：POST 过去并等它返回（会阻塞，直到手机给出决定）。 */
+    private suspend fun callHook(port: Int, command: String): String = withContext(Dispatchers.IO) {
+        val client = HttpClient.newHttpClient()
+        val request = HttpRequest.newBuilder(URI("http://127.0.0.1:$port/hook/permission"))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(hookPayload(command)))
+            .build()
+        client.send(request, HttpResponse.BodyHandlers.ofString()).body()
+    }
+
+    private fun CoroutineScope.collectMessages(session: AirSession): Job =
+        launch { session.messages.collect {} }
+
+    @Test
+    fun `daemon advertises structured approvals when hooked`() = runTest(timeout = 60.seconds) {
+        val port = startHookedDaemon()
+        withRealTimeout {
+            val session = AirSession("127.0.0.1", port, PIN)
+            val collector = collectMessages(session)
+            try {
+                session.connect()
+                val caps = withTimeout(TIMEOUT_MS) { session.capabilities.first { it != null } }
+                assertNotNull(caps)
+                assertEquals(BrainIntegration.CLAUDE_HOOKS.id, caps.integration)
+                assertTrue(caps.verified, "接入层应标记为已验证")
+                assertEquals("structured", caps.approvals, "有 hooks 就该给出结构化审批")
+                session.close()
+            } finally {
+                collector.cancelAndJoin()
+            }
+        }
+    }
+
+    @Test
+    fun `approving on the phone lets the hook through`() = runTest(timeout = 60.seconds) {
+        val port = startHookedDaemon()
+        withRealTimeout {
+            val session = AirSession("127.0.0.1", port, PIN)
+            val collector = collectMessages(session)
+            try {
+                session.connect()
+                // hook 会阻塞，放到独立协程里
+                val hookResult = async { callHook(port, "rm -rf /tmp/aircontrol-approval-test") }
+
+                val request = withTimeout(TIMEOUT_MS) {
+                    session.messages.first { it is ApprovalRequest } as ApprovalRequest
+                }
+                assertEquals("Bash", request.tool)
+                assertEquals(
+                    "rm -rf /tmp/aircontrol-approval-test",
+                    request.detail,
+                    "批准前必须能拿到完整命令，不能截断",
+                )
+
+                session.decideApproval(request.id, allow = true)
+
+                val body = withTimeout(TIMEOUT_MS) { hookResult.await() }
+                assertTrue(body.contains("\"permissionDecision\":\"allow\""), "hook 应拿到 allow：$body")
+                session.close()
+            } finally {
+                collector.cancelAndJoin()
+            }
+        }
+    }
+
+    @Test
+    fun `denying on the phone blocks the hook`() = runTest(timeout = 60.seconds) {
+        val port = startHookedDaemon()
+        withRealTimeout {
+            val session = AirSession("127.0.0.1", port, PIN)
+            val collector = collectMessages(session)
+            try {
+                session.connect()
+                val hookResult = async { callHook(port, "sudo rm -rf /") }
+
+                val request = withTimeout(TIMEOUT_MS) {
+                    session.messages.first { it is ApprovalRequest } as ApprovalRequest
+                }
+                session.decideApproval(request.id, allow = false)
+
+                val body = withTimeout(TIMEOUT_MS) { hookResult.await() }
+                assertTrue(body.contains("\"permissionDecision\":\"deny\""), "hook 应拿到 deny：$body")
+                session.close()
+            } finally {
+                collector.cancelAndJoin()
+            }
+        }
+    }
+
+    /**
+     * 没有手机在线时，管道**不替 CLI 裁决**——返回「没意见」，交还 CLI 自己的确认流程。
+     * 这是边界纪律（scope-and-differentiation.md §4.2）。
+     */
+    @Test
+    fun `without a phone the daemon defers instead of deciding`() = runTest(timeout = 60.seconds) {
+        val port = startHookedDaemon()
+        withRealTimeout {
+            val body = callHook(port, "echo no-phone-online")
+            assertEquals("{}", body.trim(), "无客户端时应交还 CLI，而不是自己批准或拒绝")
+        }
+    }
+
+    /** 断线时在途审批作废，同样交还 CLI（对应 E006 语义）。 */
+    @Test
+    fun `pending approval is voided when the phone disconnects`() = runTest(timeout = 60.seconds) {
+        val port = startHookedDaemon()
+        withRealTimeout {
+            val session = AirSession("127.0.0.1", port, PIN)
+            val collector = collectMessages(session)
+            try {
+                session.connect()
+                val hookResult = async { callHook(port, "echo disconnect-me") }
+                withTimeout(TIMEOUT_MS) { session.messages.first { it is ApprovalRequest } }
+
+                // 手机走人，且**不给决定**
+                session.close()
+                val body = withTimeout(TIMEOUT_MS) { hookResult.await() }
+                assertEquals("{}", body.trim(), "断线后应作废在途审批并交还 CLI")
+            } finally {
+                collector.cancelAndJoin()
+            }
+        }
+    }
+
+    private suspend fun <T> withRealTimeout(block: suspend () -> T): T =
+        withContext(Dispatchers.Default) { block() }
+}

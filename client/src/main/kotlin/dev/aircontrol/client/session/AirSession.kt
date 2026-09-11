@@ -1,6 +1,9 @@
 package dev.aircontrol.client.session
 
 import dev.aircontrol.client.protocol.AirMessage
+import dev.aircontrol.client.protocol.ApprovalDecision
+import dev.aircontrol.client.protocol.ApprovalRequest
+import dev.aircontrol.client.protocol.Capabilities
 import dev.aircontrol.client.protocol.Error as ProtocolError
 import dev.aircontrol.client.protocol.Hello
 import dev.aircontrol.client.protocol.Ping
@@ -101,8 +104,13 @@ class AirSession(
 
     private val _messages = MutableSharedFlow<AirMessage>(extraBufferCapacity = 64)
 
-    /** daemon 输出帧（Output/Pong/Screenshot/Error）；无 replay，UI 侧需在 connect 前订阅。 */
+    /** daemon 输出帧（Output/Pong/Screenshot/Error/ApprovalRequest）；无 replay，UI 侧需在 connect 前订阅。 */
     val messages: SharedFlow<AirMessage> = _messages.asSharedFlow()
+
+    private val _capabilities = MutableStateFlow<Capabilities?>(null)
+
+    /** 本机大脑的接入能力；连上后由 daemon 推送，UI 据此决定显示哪些入口（ADR-8）。 */
+    val capabilities: StateFlow<Capabilities?> = _capabilities.asStateFlow()
 
     private var client: HttpClient? = null
     private var ws: DefaultClientWebSocketSession? = null
@@ -160,6 +168,15 @@ class AirSession(
     suspend fun ping() {
         ensureReady()
         send(encodeMessage(Ping(System.currentTimeMillis())))
+    }
+
+    /**
+     * 对某个待决审批给出决定。
+     * daemon 侧阻塞等这个回答；超时或断线时它会交还给 CLI 自己的确认流程。
+     */
+    suspend fun decideApproval(id: String, allow: Boolean) {
+        ensureReady()
+        send(encodeMessage(ApprovalDecision(id, allow)))
     }
 
     suspend fun close() {
@@ -276,6 +293,11 @@ class AirSession(
                 pendingScreenshot?.complete(msg.dataBase64)
                 _messages.tryEmit(msg)
             }
+            is Capabilities -> {
+                _capabilities.value = msg
+                _messages.tryEmit(msg)
+            }
+            is ApprovalRequest -> _messages.tryEmit(msg)
             else -> {
                 // daemon 对正确 pin 静默：Auth 阶段出现任何非 Error 帧即视为握手通过
                 if (_state.value is SessionState.Authenticating) authOutcome.complete(Unit)

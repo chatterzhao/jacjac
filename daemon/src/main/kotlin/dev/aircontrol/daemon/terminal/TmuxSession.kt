@@ -25,6 +25,15 @@ class TmuxSession(
         return result.stdout
     }
 
+    /**
+     * 当前 pane 里跑的是什么命令——用于接入层探测（ADR-8）。
+     * 拿不到时返回 null，调用方按最保守的 L4 处理。
+     */
+    fun currentCommand(): String? {
+        val result = run("tmux", "display-message", "-p", "-t", sessionName, "#{pane_current_command}")
+        return if (result.exitCode == 0) result.stdout.trim().ifEmpty { null } else null
+    }
+
     /** 注入一行命令并回车；shell 元数据由 tmux 侧负责转义。 */
     fun sendLine(line: String) {
         // send-keys 的 -l 表示 literal，避免 tmux 解释按键名；换行单独发

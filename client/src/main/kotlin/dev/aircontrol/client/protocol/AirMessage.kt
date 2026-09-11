@@ -53,6 +53,34 @@ data class Error(
     val message: String,
 ) : AirMessage
 
+/** daemon→客户端：本机大脑的接入能力（认证通过后立即推送）。UI 据此适配。 */
+@Serializable
+@SerialName("capabilities")
+data class Capabilities(
+    val integration: String,
+    val verified: Boolean,
+    val approvals: String,
+    val cost: String,
+) : AirMessage
+
+/** daemon→客户端：等待人工决定的批准请求，daemon 侧阻塞中。[detail] 不截断。 */
+@Serializable
+@SerialName("approval_request")
+data class ApprovalRequest(
+    val id: String,
+    val tool: String,
+    val detail: String,
+    val deadlineMs: Long,
+) : AirMessage
+
+/** 客户端→daemon：对某个批准请求的决定。 */
+@Serializable
+@SerialName("approval_decision")
+data class ApprovalDecision(
+    val id: String,
+    val allow: Boolean,
+) : AirMessage
+
 /** 双向心跳。 */
 @Serializable
 @SerialName("ping")
