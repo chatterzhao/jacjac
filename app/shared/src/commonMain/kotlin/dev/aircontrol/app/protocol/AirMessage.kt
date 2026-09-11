@@ -49,6 +49,8 @@ data class Capabilities(
     val verified: Boolean,
     val approvals: String,
     val cost: String,
+    /** 本机名——多机器时用来区分是哪一台。 */
+    val host: String = "",
 ) : AirMessage
 
 /** daemon→客户端：等待人工决定的批准请求，daemon 侧阻塞中。[detail] 不截断。 */

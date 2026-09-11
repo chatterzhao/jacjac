@@ -16,6 +16,8 @@ import com.tencent.kuikly.core.views.Scroller
 import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.client.AirClient
+import dev.aircontrol.app.client.Device
+import dev.aircontrol.app.client.DeviceSession
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.BrainOption
 import dev.aircontrol.app.protocol.SessionInfo
@@ -66,6 +68,20 @@ internal class ConsolePage : Pager() {
                         text(if (ctx.integration.isEmpty()) ctx.status else "${ctx.status} · ${ctx.integration}")
                         fontSize(13f)
                         color(if (ctx.connected) Color(0xFF5DD37C) else Color(0xFF8AB4F8))
+                    }
+                }
+
+                // 设备条（多机器）：一台手机连多台执行端；点一下切焦点。
+                // 切换只改焦点，**其它设备的连接不断**——它们是活的通知来源。
+                vif({ ctx.devices.size > 1 }) {
+                    View {
+                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
+                        Text {
+                            attr { text("设备"); fontSize(12f); color(Color(0xFF8AB4F8)); marginRight(6f) }
+                        }
+                        for (device in ctx.devices) {
+                            deviceChip(device, ctx)
+                        }
                     }
                 }
 
@@ -155,9 +171,10 @@ internal class ConsolePage : Pager() {
                     attr {
                         flex(1f)
                         marginTop(8f)
-                        host(ctx.host)
-                        port(ctx.portText.trim().toIntOrNull() ?: 8080)
-                        pin(ctx.pinText)
+                        // 跟着**当前设备**走：切设备即换一条终端连接
+                        host(ctx.activeHost)
+                        port(ctx.activePort)
+                        pin(ctx.activePin)
                     }
                     event {
                         status { ctx.status = it }
@@ -238,6 +255,17 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 大脑是否在跑（ADR-6 的进程观测）。 */
     var brainRunning by observable(false)
 
+    /** 设备清单：一台手机对多台执行端。 */
+    var devices by observableList<DeviceSession>()
+
+    /** 当前设备的连接参数——终端控件跟着它走，切设备即换终端。 */
+    var activeHost by observable(DEFAULT_HOST)
+    var activePort by observable(8080)
+    var activePin by observable("")
+
+    /** 当前设备是否已连接（区别于「本页是否已发起连接」）。 */
+    var deviceConnected by observable(false)
+
     /** 会话清单（快照帧）。对用户是「会话」，不是 tmux 窗口。 */
     var sessions by observableList<SessionInfo>()
 
@@ -285,31 +313,66 @@ internal class ConsoleCtx(private val pagerId: String) {
         AirClient.removeListener(refresh)
     }
 
-    /** 把应用级会话的当前状态拉进页面可观察字段。 */
+    /**
+     * 把**当前设备**的状态拉进页面可观察字段。
+     * 设备清单本身也镜像过来，页面据此渲染设备条。
+     */
     private fun mirror() {
-        status = AirClient.status
-        connected = AirClient.state == SessionState.READY
-        terminal = AirClient.terminal
-        screenshotUri = AirClient.screenshotUri
-        pendingApproval = AirClient.pendingApproval
-        brainRunning = AirClient.brainRunning
+        devices.clear()
+        devices.addAll(AirClient.devices)
+
+        val device = AirClient.active
+        if (device == null) {
+            connected = false
+            return
+        }
+        // 终端控件跟着当前设备走：换了设备就换一条终端连接
+        activeHost = device.device.host
+        activePort = device.device.port
+        activePin = device.device.pin
+
+        status = device.status
+        connected = device.state == SessionState.READY
+        deviceConnected = connected
+        terminal = device.terminal
+        screenshotUri = device.screenshotUri
+        pendingApproval = device.pendingApproval
+        brainRunning = device.brainRunning
         sessions.clear()
-        sessions.addAll(AirClient.sessions)
+        sessions.addAll(device.sessions)
         brains.clear()
-        brains.addAll(AirClient.brains)
-        currentBrain = AirClient.currentBrain
-        integration = AirClient.capabilities?.integration ?: ""
-        approvalsSupported = AirClient.capabilities?.approvals == "structured"
+        brains.addAll(device.brains)
+        currentBrain = device.currentBrain
+        integration = device.capabilities?.integration ?: ""
+        approvalsSupported = device.capabilities?.approvals == "structured"
     }
 
+    /** 连接：把当前填写的参数作为**一台设备**加进注册表（已存在则切过去）。 */
     fun connect() {
         val port = portText.trim().toIntOrNull()
         if (port == null) {
             status = "端口不合法：$portText"
             return
         }
-        AirClient.connect(host.trim(), port, pinText.trim())
+        val h = host.trim()
+        val p = pinText.trim()
+        AirClient.addDevice(
+            Device(
+                // 同一 host:port 视为同一台设备——重复连接是幂等的
+                id = "$h:$port",
+                name = h,
+                host = h,
+                port = port,
+                pin = p,
+            ),
+        )
     }
+
+    /** 切到某台设备：只切焦点，其它设备连接不断（它们是活的通知来源）。 */
+    fun selectDevice(id: String) = AirClient.setActive(id)
+
+    /** 移除某台设备。 */
+    fun removeDevice(id: String) = AirClient.removeDevice(id)
 
     fun decideApproval(allow: Boolean) {
         AirClient.decideApproval(allow)
@@ -370,6 +433,31 @@ private fun ViewContainer<*, *>.sessionChip(session: SessionInfo, ctx: ConsoleCt
             }
         }
         event { click { ctx.switchSession(session.index) } }
+    }
+}
+
+/** 设备芯片：显示设备名与连接状态；当前设备高亮，点一下切焦点。 */
+private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCtx) {
+    val isActive = device.device.id == AirClient.activeId
+    View {
+        attr {
+            marginRight(6f)
+            padding(left = 10f, top = 8f, right = 10f, bottom = 8f)
+            borderRadius(4f)
+            backgroundColor(if (isActive) Color(0xFF2F6FEB) else Color(0xFF2A3138))
+        }
+        Text {
+            attr {
+                // 对端自报的主机名（拿不到就退回地址）+ 端口 + 连接状态点
+                text(
+                    "${device.remoteName.ifEmpty { device.device.host }}:${device.device.port} " +
+                        if (device.state == SessionState.READY) "●" else "○",
+                )
+                fontSize(12f)
+                color(if (isActive) Color.WHITE else Color(0xFFB0B8C0))
+            }
+        }
+        event { click { ctx.selectDevice(device.device.id) } }
     }
 }
 

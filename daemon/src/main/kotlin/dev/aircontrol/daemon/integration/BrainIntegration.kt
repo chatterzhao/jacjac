@@ -33,7 +33,16 @@ enum class BrainIntegration(
         verified = verified,
         approvals = approvals.wire,
         cost = cost.wire,
+        host = localHostName(),
     )
+
+    /** 宿主名：多机器时手机靠它区分是哪一台（用户可读，比 IP 友好）。 */
+    private fun localHostName(): String =
+        runCatching { java.net.InetAddress.getLocalHost().hostName }
+            .getOrNull()
+            ?.substringBefore('.')   // 去掉 .local / .lan 之类后缀
+            ?.takeIf { it.isNotBlank() }
+            ?: System.getenv("HOSTNAME").orEmpty()
 }
 
 /** 审批能力的形态；手机据此决定是否显示批准按钮。 */

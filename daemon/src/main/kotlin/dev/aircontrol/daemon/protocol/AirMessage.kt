@@ -67,6 +67,8 @@ data class Capabilities(
     val verified: Boolean,
     val approvals: String,
     val cost: String,
+    /** 本机名——多机器时用来区分是哪一台。 */
+    val host: String = "",
 ) : AirMessage
 
 /**

@@ -186,8 +186,32 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     private var connected = false
 
+    /** 当前这条终端连接连的是谁；变了就得换一条。 */
+    private var connectedEndpoint = ""
+
     private fun maybeConnect() {
-        if (connected || host.isBlank() || pin.isBlank()) return
+        if (host.isBlank() || pin.isBlank()) return
+        val endpoint = "$host:$port"
+        if (connected && endpoint == connectedEndpoint) return
+        if (connected) reconnect(endpoint) else connect(endpoint)
+    }
+
+    /** 切设备：断开旧终端，连新的。 */
+    private fun reconnect(endpoint: String) {
+        val old = socket
+        val oldClient = client
+        socket = null
+        client = null
+        connected = false
+        scope?.launch {
+            runCatching { old?.close() }
+            runCatching { oldClient?.close() }
+        }
+        connect(endpoint)
+    }
+
+    private fun connect(endpoint: String) {
+        connectedEndpoint = endpoint
         connected = true
         val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = s

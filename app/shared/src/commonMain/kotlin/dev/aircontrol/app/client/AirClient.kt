@@ -1,64 +1,33 @@
 package dev.aircontrol.app.client
 
-import dev.aircontrol.app.notify.postApprovalNotification
-import dev.aircontrol.app.notify.postBrainExitedNotification
-import dev.aircontrol.app.notify.startKeepAlive
-import dev.aircontrol.app.notify.stopKeepAlive
-import dev.aircontrol.app.protocol.ApprovalRequest
-import dev.aircontrol.app.protocol.BrainOption
-import dev.aircontrol.app.protocol.Brains
-import dev.aircontrol.app.protocol.Capabilities
-import dev.aircontrol.app.protocol.Output
-import dev.aircontrol.app.protocol.SessionInfo
-import dev.aircontrol.app.session.AirSession
-import dev.aircontrol.app.session.SessionState
-import dev.aircontrol.app.util.stripAnsi
-
 /**
- * 应用级会话持有者。
+ * 设备注册表：一台手机对多台执行端。
  *
- * **为什么不能放在页面里**：Android 可以销毁 Activity 而保留进程
- * （前台服务还在跑）。会话若归页面所有，用户切后台再回来就会发现连接没了——
- * 面板重建、终端清空、待批的审批消失。保活的实质就是这个：
- * **连接的生命周期属于应用，不属于某个页面**。
+ * 两个层次的模型，别混：
+ * - **设备**（本类）：一台跑着 daemon 的电脑。多台设备**同时**保持连接——
+ *   这样 A 机器上的大脑跑完了，你正在看 B 机器，照样会被通知摇醒。
+ * - **会话**（[DeviceSession.sessions]）：某台设备上的一个大脑（复用同一 tmux 会话的窗口）。
  *
- * 页面只是订阅者：创建时 [addListener] 并拉一次快照，销毁时 [removeListener]，
- * 但**不关闭会话**。
+ * 页面只订阅「当前设备」的细节（终端、面板），但通知来自全部设备。
  *
- * 通知也从这里发——页面不在时，通知是唯一的通道。
+ * 注：设备清单目前只在内存里——重启 App 会丢。持久化留给下一步
+ * （Kuikly 的 SP 模块，或各端宿主实现）。
  */
 object AirClient {
 
-    val session = AirSession()
+    private val _devices = mutableListOf<DeviceSession>()
 
-    var state: SessionState = SessionState.CLOSED
-        private set
-    var status: String = "未连接"
-        private set
-    var capabilities: Capabilities? = null
-        private set
-    var pendingApproval: ApprovalRequest? = null
-        private set
-    var brainRunning: Boolean = false
+    /** 全部设备（含未连接/已断开的）。 */
+    val devices: List<DeviceSession> get() = _devices
+
+    /** 当前聚焦的设备 id；页面与终端都跟着它走。 */
+    var activeId: String? = null
         private set
 
-    /** 会话清单（快照帧，整体覆盖）。对用户是「会话」，不是 tmux 窗口。 */
-    var sessions: List<SessionInfo> = emptyList()
-        private set
-
-    /** 本机可用的大脑清单（快照帧）。 */
-    var brains: List<BrainOption> = emptyList()
-        private set
-    var currentBrain: String = ""
-        private set
-    var terminal: String = ""
-        private set
-    var screenshotUri: String = ""
-        private set
+    val active: DeviceSession? get() = _devices.firstOrNull { it.device.id == activeId }
 
     private val listeners = mutableListOf<() -> Unit>()
 
-    /** 页面订阅变化；返回的 lambda 用于退订。 */
     fun addListener(listener: () -> Unit) {
         listeners += listener
     }
@@ -67,102 +36,69 @@ object AirClient {
         listeners -= listener
     }
 
+    /** 任一设备有变化都会广播——页面据此刷新（它只读当前设备，但需要知道整体）。 */
     private fun changed() {
         listeners.toList().forEach { runCatching { it() } }
     }
 
-    init {
-        session.onState = { next, detail ->
-            state = next
-            status = detail
-            when (next) {
-                SessionState.READY -> startKeepAlive("已连接 $host:$port")
-                SessionState.CLOSED -> stopKeepAlive()
-                else -> Unit
-            }
-            changed()
+    /**
+     * 添加并连接一台设备。已在清单里就直接切过去（幂等，重复扫同一个码不会建立两条连接）。
+     */
+    fun addDevice(device: Device): DeviceSession {
+        val existing = _devices.firstOrNull { it.device.id == device.id }
+        if (existing != null) {
+            setActive(device.id)
+            return existing
         }
-        session.onCapabilities = { caps ->
-            capabilities = caps
-            changed()
-        }
-        session.onApprovalRequest = { req ->
-            // 摇醒人：手机在口袋里也该知道大脑卡住了
-            postApprovalNotification(req.tool, req.detail)
-            pendingApproval = req
-            changed()
-        }
-        session.onBrains = { snapshot ->
-            brains = snapshot.available
-            currentBrain = snapshot.current
-            changed()
-        }
-        session.onSessions = { snapshot ->
-            sessions = snapshot.items
-            changed()
-        }
-        session.onBrainState = { brain ->
-            // 只在**由有变无**这个转换上通知。
-            // daemon 首次观测必报一次状态（否则客户端不知道起点），
-            // 那不是「退出」——一开始就没有大脑，不该弹通知。
-            val wasRunning = brainRunning
-            brainRunning = brain.running
-            if (wasRunning && !brain.running) postBrainExitedNotification(brain.command)
-            changed()
-        }
-        // daemon 推的是带 ANSI 的全量画面；等宽 Text 显示前先剥掉
-        session.onOutput = { pane ->
-            terminal = stripAnsi(pane)
-            changed()
-        }
-        session.onScreenshot = { b64 ->
-            screenshotUri = "data:image/png;base64,$b64"
-            status = "截图已收到（${b64.length} 字符）"
-            changed()
-        }
-        session.onError = { message ->
-            status = message
-            changed()
-        }
-    }
-
-    private var host: String = ""
-    private var port: Int = 0
-
-    fun connect(host: String, port: Int, pin: String) {
-        this.host = host
-        this.port = port
-        status = "连接中 $host:$port …"
+        val session = DeviceSession(device).apply { onChanged = ::changed }
+        _devices += session
+        // 新设备成为当前焦点
+        activeId = device.id
+        session.connect()
         changed()
-        session.connect(host, port, pin)
+        return session
     }
 
-    fun sendPrompt(text: String) = session.sendPrompt(text)
+    /** 切到某台设备：**只切换焦点，不断开其它设备**——它们是活的通知来源。 */
+    fun setActive(id: String) {
+        if (activeId == id) return
+        activeId = id
+        changed()
+    }
 
-    fun requestScreenshot() = session.requestScreenshot()
+    /** 移除一台设备：断连并从清单里删掉。 */
+    fun removeDevice(id: String) {
+        val target = _devices.firstOrNull { it.device.id == id } ?: return
+        target.disconnect()
+        _devices.remove(target)
+        if (activeId == id) activeId = _devices.firstOrNull()?.device?.id
+        changed()
+    }
 
-    fun ping() = session.ping()
+    // ---- 当前设备的便捷入口（页面用）----
+
+    fun sendPrompt(text: String) = active?.session?.sendPrompt(text)
+
+    fun requestScreenshot() = active?.session?.requestScreenshot()
+
+    fun ping() = active?.session?.ping()
 
     /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
     fun switchBrain(command: String) {
-        status = "换脑中：$command …"
-        changed()
-        session.switchBrain(command)
+        active?.let {
+            it.status = "换脑中：$command …"
+            changed()
+            it.session.switchBrain(command)
+        }
     }
 
-    /** 切到某个会话。 */
-    fun switchSession(index: Int) = session.switchSession(index)
+    /** 切到某个会话（一机多脑）。 */
+    fun switchSession(index: Int) = active?.session?.switchSession(index)
 
     fun decideApproval(allow: Boolean) {
-        val req = pendingApproval ?: return
-        session.decideApproval(req.id, allow)
-        status = if (allow) "已批准，大脑继续" else "已拒绝"
-        pendingApproval = null
+        val target = active ?: return
+        val req = target.pendingApproval ?: return
+        target.session.decideApproval(req.id, allow)
         changed()
-    }
-
-    /** 只在用户明确断开时调用；页面销毁**不应**调这个。 */
-    fun disconnect() {
-        session.close()
     }
 }
