@@ -85,6 +85,13 @@ class DaemonServer(
     @Volatile
     private var integration: BrainIntegration = BrainIntegration.PTY
 
+    /**
+     * 是否收到过钩子调用。这是**自证证据**：会调钩子的调用方必然会讲 hooks 协议。
+     * pane 名会被大脑的启动方式骗到，所以一旦拿到自证证据就不再降级（见 [IntegrationSelector]）。
+     */
+    @Volatile
+    private var hookEvidence = false
+
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
     fun start(wait: Boolean = true): ApplicationEngine {
         val engine = embeddedServer(Netty, port = port) {
@@ -173,7 +180,7 @@ class DaemonServer(
      * @return 是否发生变化
      */
     private fun refreshIntegration(): Boolean {
-        val selection = IntegrationSelector.select(requestedIntegration, tmux)
+        val selection = IntegrationSelector.select(requestedIntegration, tmux, hookEvidence)
         val next = selection.integration
         if (next == integration) return false
         integration = next
@@ -268,7 +275,9 @@ class DaemonServer(
      * 显式 `--integration` 优先级更高，不受此影响。
      */
     private suspend fun upgradeToHookedIfAuto() {
-        if (requestedIntegration != "auto" || integration == BrainIntegration.CLAUDE_HOOKS) return
+        if (requestedIntegration != "auto" || hookEvidence) return
+        hookEvidence = true
+        if (integration == BrainIntegration.CLAUDE_HOOKS) return
         integration = BrainIntegration.CLAUDE_HOOKS
         println("[daemon] 接入层切换为 ${BrainIntegration.CLAUDE_HOOKS.id}：收到钩子调用（自证）")
         pushToClient(integration.toCapabilities())

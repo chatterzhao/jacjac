@@ -23,9 +23,10 @@ object IntegrationSelector {
 
     /**
      * @param requested `auto` / 具体层 id；非法值回落到 auto 并记明理由
+     * @param hookEvidence 是否收到过钩子调用——**比 pane 名可靠**，见下
      */
-    fun select(requested: String, tmux: TmuxSession): Selection {
-        // 1) 显式指定
+    fun select(requested: String, tmux: TmuxSession, hookEvidence: Boolean = false): Selection {
+        // 1) 显式指定（排障逃生口，优先级最高）
         if (requested != "auto") {
             val explicit = BrainIntegration.entries.firstOrNull { it.id == requested }
             return if (explicit != null) {
@@ -35,14 +36,20 @@ object IntegrationSelector {
             }
         }
 
-        // 2) 大脑探测
+        // 2) 自证证据：钩子被调用过，调用方必然会讲 hooks 协议。
+        //    pane 名会被大脑的启动方式骗到（claude 常由 node/bun 起的二进制，
+        //    pane_current_command 未必报 'claude'），所以自证证据优先于 pane 探测；
+        //    否则 2s 后的重估会把刚升上去的层又打回来。
+        if (hookEvidence) return Selection(BrainIntegration.CLAUDE_HOOKS, "收到过钩子调用（自证）")
+
+        // 3) 大脑探测
         val command = runCatching { tmux.currentCommand() }.getOrNull()
             ?: return Selection(BrainIntegration.PTY, "探测不到 pane 当前命令，回落 L4 兜底")
 
         val probe = HOOK_CAPABLE[command.substringBeforeLast('.').lowercase()]
             ?: return Selection(BrainIntegration.PTY, "pane 当前命令 '$command' 无已知结构化接入，用 L4")
 
-        // 3) 已验证矩阵：Phase 1 只把 Claude Code hooks 标为已验证
+        // 4) 已验证矩阵：Phase 1 只把 Claude Code hooks 标为已验证
         return Selection(probe, "探测到大脑 '$command'，选 ${probe.id}")
     }
 }

@@ -62,17 +62,20 @@ class ApprovalRoundTripTest {
         }
     }
 
-    private fun startHookedDaemon(): Int {
+    private fun startDaemon(requested: String): Int {
         tmuxSessionName = "aircontrol-approval-${ProcessHandle.current().pid()}-${System.nanoTime()}"
         val e = DaemonServer(
             port = 0,
             pin = PIN,
             tmux = TmuxSession(tmuxSessionName),
-            requestedIntegration = BrainIntegration.CLAUDE_HOOKS.id,
+            requestedIntegration = requested,
         ).start(wait = false)
         engine = e
         return runBlocking { e.resolvedConnectors().first().port }
     }
+
+    /** 显式指定 hooks 层（多数用例用它，绕过探测）。 */
+    private fun startHookedDaemon(): Int = startDaemon(BrainIntegration.CLAUDE_HOOKS.id)
 
     /** 模拟 Claude Code 调用 hook：POST 过去并等它返回（会阻塞，直到手机给出决定）。 */
     private suspend fun callHook(port: Int, command: String): String = withContext(Dispatchers.IO) {
@@ -156,6 +159,46 @@ class ApprovalRoundTripTest {
 
                 val body = withTimeout(TIMEOUT_MS) { hookResult.await() }
                 assertTrue(body.contains("\"permissionDecision\":\"deny\""), "hook 应拿到 deny：$body")
+                session.close()
+            } finally {
+                collector.cancelAndJoin()
+            }
+        }
+    }
+
+    /**
+     * 回归：`--integration=auto` 下，**自证证据必须压过 pane 探测**。
+     *
+     * 线上踩到的坑：钩子调用把接入层升到 claude-hooks，2s 后的重估按 pane 名
+     * （测试会话里是 shell）又把它打回 pty，能力描述符在两种状态间反复横跳。
+     */
+    @Test
+    fun `hook evidence outranks the pane probe and never downgrades`() = runTest(timeout = 90.seconds) {
+        val port = startDaemon("auto")
+        withRealTimeout {
+            val session = AirSession("127.0.0.1", port, PIN)
+            val collector = collectMessages(session)
+            try {
+                session.connect()
+                // 会话里跑的是 shell，探测必然先给 pty
+                val initial = withTimeout(TIMEOUT_MS) { session.capabilities.first { it != null } }
+                assertNotNull(initial)
+                assertEquals(BrainIntegration.PTY.id, initial.integration)
+
+                val hookResult = async { callHook(port, "echo upgrade-me") }
+                val request = withTimeout(TIMEOUT_MS) {
+                    session.messages.first { it is ApprovalRequest } as ApprovalRequest
+                }
+                session.decideApproval(request.id, allow = true)
+                withTimeout(TIMEOUT_MS) { hookResult.await() }
+
+                // 等超过一个重估周期（2s），确认没有被 pane 探测打回 pty
+                withRealTimeout { kotlinx.coroutines.delay(3_500) }
+                assertEquals(
+                    BrainIntegration.CLAUDE_HOOKS.id,
+                    session.capabilities.value?.integration,
+                    "自证证据不应被 pane 探测降级",
+                )
                 session.close()
             } finally {
                 collector.cancelAndJoin()
