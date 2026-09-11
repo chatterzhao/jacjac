@@ -44,6 +44,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     private var pin = ""
 
     private var statusCallback: KuiklyRenderCallback? = null
+    private var modifiersCallback: KuiklyRenderCallback? = null
     private var scope: CoroutineScope? = null
     private var client: HttpClient? = null
     private var socket: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession? = null
@@ -94,11 +95,89 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             statusCallback = propValue as KuiklyRenderCallback
             true
         }
+        "modifiers" -> {
+            modifiersCallback = propValue as KuiklyRenderCallback
+            true
+        }
         else -> super.setProp(propKey, propValue)
     }
 
     override fun call(method: String, params: String?, callback: KuiklyRenderCallback?): Any? =
-        super.call(method, params, callback)
+        when (method) {
+            "key" -> {
+                sendSpecialKey(org.json.JSONObject(params ?: "{}").optString("name"))
+                null
+            }
+            "modifier" -> {
+                val obj = org.json.JSONObject(params ?: "{}")
+                toggleModifier(obj.optString("name"), obj.optString("mode", "tap"))
+                null
+            }
+            else -> super.call(method, params, callback)
+        }
+
+    // ---- 粘滞修饰键（Termux 那套：轻点=一次性，长按=锁定）----
+
+    private var ctrlActive = false
+    private var altActive = false
+    private var shiftActive = false
+    private var ctrlLocked = false
+    private var altLocked = false
+    private var shiftLocked = false
+
+    private fun toggleModifier(name: String, mode: String) {
+        val lock = mode == "lock"
+        when (name.lowercase()) {
+            "ctrl" -> {
+                ctrlLocked = if (lock) !ctrlLocked else false
+                ctrlActive = ctrlLocked || !ctrlActive
+            }
+            "alt" -> {
+                altLocked = if (lock) !altLocked else false
+                altActive = altLocked || !altActive
+            }
+            "shift" -> {
+                shiftLocked = if (lock) !shiftLocked else false
+                shiftActive = shiftLocked || !shiftActive
+            }
+        }
+        notifyModifiers()
+    }
+
+    /** 一次性修饰键用过即清；锁定的保持。 */
+    private fun consumeSticky() {
+        if (!ctrlLocked) ctrlActive = false
+        if (!altLocked) altActive = false
+        if (!shiftLocked) shiftActive = false
+        notifyModifiers()
+    }
+
+    private fun notifyModifiers() {
+        modifiersCallback?.invoke(
+            mapOf("ctrl" to (ctrlActive || ctrlLocked), "alt" to (altActive || altLocked), "shift" to (shiftActive || shiftLocked)),
+        )
+    }
+
+    private fun stickyMask(): Int =
+        (if (shiftActive || shiftLocked) 1 else 0) or
+            (if (altActive || altLocked) 2 else 0) or
+            (if (ctrlActive || ctrlLocked) 4 else 0)
+
+    /**
+     * 特殊键 → 终端字节。**翻译用 vendored 的按键表**，并按 DECCKM 决定方向键编码——
+     * 手写一张表迟早会和终端模式脱节。
+     */
+    private fun sendSpecialKey(name: String) {
+        val keyCode = SPECIAL_KEYS[name.uppercase()] ?: return
+        val code = com.termux.terminal.KeyHandler.getCode(
+            keyCode,
+            stickyMask(),
+            screen.cursorKeysApplicationMode,
+            screen.keypadApplicationMode,
+        ) ?: return
+        sendBytes(code.toByteArray())
+        consumeSticky()
+    }
 
     // ---- 连接与字节搬运 ----
 
@@ -282,18 +361,28 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
      *    而是发带 unicodeChar 的按键事件（Gboard 等的行为）。
      */
     private fun handleKeyCode(event: KeyEvent): Boolean {
-        val mod = (if (event.isShiftPressed) 1 else 0) or
+        val mod = stickyMask() or
+            (if (event.isShiftPressed) 1 else 0) or
             (if (event.isAltPressed) 2 else 0) or
             (if (event.isCtrlPressed) 4 else 0)
+        val ctrl = event.isCtrlPressed || (mod and 4) != 0
+        val alt = event.isAltPressed || (mod and 2) != 0
 
-        com.termux.terminal.KeyHandler.getCode(event.keyCode, mod, false, false)?.let {
+        com.termux.terminal.KeyHandler.getCode(
+            event.keyCode,
+            mod,
+            screen.cursorKeysApplicationMode,
+            screen.keypadApplicationMode,
+        )?.let {
             sendBytes(it.toByteArray())
+            consumeSticky()
             return true
         }
 
         val cp = event.unicodeChar
         if (cp != 0) {
-            sendBytes(encodeChar(cp, event.isCtrlPressed, event.isAltPressed))
+            sendBytes(encodeChar(cp, ctrl, alt))
+            consumeSticky()
             return true
         }
         return false
@@ -329,6 +418,27 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     }
 
     private companion object {
+        /** 常用键条用的键名 → Android 按键码；编码交给 vendored 的 KeyHandler。 */
+        val SPECIAL_KEYS = mapOf(
+            "ESC" to KeyEvent.KEYCODE_ESCAPE,
+            "TAB" to KeyEvent.KEYCODE_TAB,
+            "ENTER" to KeyEvent.KEYCODE_ENTER,
+            "UP" to KeyEvent.KEYCODE_DPAD_UP,
+            "DOWN" to KeyEvent.KEYCODE_DPAD_DOWN,
+            "LEFT" to KeyEvent.KEYCODE_DPAD_LEFT,
+            "RIGHT" to KeyEvent.KEYCODE_DPAD_RIGHT,
+            "HOME" to KeyEvent.KEYCODE_MOVE_HOME,
+            "END" to KeyEvent.KEYCODE_MOVE_END,
+            "PGUP" to KeyEvent.KEYCODE_PAGE_UP,
+            "PGDN" to KeyEvent.KEYCODE_PAGE_DOWN,
+            "DEL" to KeyEvent.KEYCODE_FORWARD_DEL,
+            "BS" to KeyEvent.KEYCODE_DEL,
+            "F1" to KeyEvent.KEYCODE_F1,
+            "F2" to KeyEvent.KEYCODE_F2,
+            "F3" to KeyEvent.KEYCODE_F3,
+            "F4" to KeyEvent.KEYCODE_F4,
+        )
+
         const val DEFAULT_COLS = 80
         const val DEFAULT_ROWS = 24
         const val DEFAULT_BG = 0xFF14171A.toInt()

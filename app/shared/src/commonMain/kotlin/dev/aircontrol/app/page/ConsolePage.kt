@@ -4,6 +4,7 @@ import com.tencent.kuikly.core.annotations.Page
 import com.tencent.kuikly.core.base.Color
 import com.tencent.kuikly.core.base.ViewBuilder
 import com.tencent.kuikly.core.base.ViewContainer
+import com.tencent.kuikly.core.base.ViewRef
 import com.tencent.kuikly.core.directives.vif
 import com.tencent.kuikly.core.pager.Pager
 import com.tencent.kuikly.core.reactive.handler.observable
@@ -17,6 +18,7 @@ import dev.aircontrol.app.client.AirClient
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.view.AirTerminal
+import dev.aircontrol.app.view.AirTerminalView
 
 /**
  * Phase 1 控制台页：连接参数 / 状态 / 终端 / 截图 / 命令输入 / 审批。
@@ -123,6 +125,7 @@ internal class ConsolePage : Pager() {
                 // 真终端：字节流 + 终端模拟器渲染（见 docs/terminal-pipe-design.md）。
                 // 之前的等宽 Text 只能「看」，这个能「用」——vim/htop 这类 TUI 靠它。
                 AirTerminal {
+                    ref { ctx.terminalRef = it }
                     attr {
                         flex(1f)
                         marginTop(8f)
@@ -130,7 +133,24 @@ internal class ConsolePage : Pager() {
                         port(ctx.portText.trim().toIntOrNull() ?: 8080)
                         pin(ctx.pinText)
                     }
-                    event { status { ctx.status = it } }
+                    event {
+                        status { ctx.status = it }
+                        modifiers { ctx.ctrlOn = it.ctrl; ctx.altOn = it.alt }
+                    }
+                }
+
+                // 常用键条：软键盘打不出 Esc/Tab/Ctrl/方向键，没有它 vim/htop 没法用。
+                // 修饰键是粘滞的——轻点一次性、长按锁定（Termux 验证过的交互）。
+                View {
+                    attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
+                    keyButton("Esc", ctx, "ESC")
+                    keyButton("Tab", ctx, "TAB")
+                    modifierButton("Ctrl", ctx.ctrlOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("ctrl") }
+                    modifierButton("Alt", ctx.altOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("alt") }
+                    keyButton("←", ctx, "LEFT")
+                    keyButton("↑", ctx, "UP")
+                    keyButton("↓", ctx, "DOWN")
+                    keyButton("→", ctx, "RIGHT")
                 }
 
                 // 截图
@@ -191,6 +211,23 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 大脑是否在跑（ADR-6 的进程观测）。 */
     var brainRunning by observable(false)
+
+    /** 粘滞修饰键的显示状态（权威在原生侧，由 modifiers 事件同步过来）。 */
+    var ctrlOn by observable(false)
+    var altOn by observable(false)
+
+    /** 终端控件引用；由 `ref { }` 在渲染时注入。 */
+    var terminalRef: ViewRef<AirTerminalView>? = null
+
+    /** 轻点=一次性，长按=锁定；重复点同一个键则取消。 */
+    fun toggleModifier(name: String, lock: Boolean = false) {
+        terminalRef?.view?.setModifier(name, if (lock) "lock" else "tap")
+    }
+
+    /** 常用键条：把特殊键送进终端。 */
+    fun onKey(key: String) {
+        terminalRef?.view?.sendKey(key)
+    }
 
     /** 页面存活标记：销毁后退订，避免往已死的 pager 里塞更新。 */
     private var alive = true
@@ -269,6 +306,40 @@ private fun ViewContainer<*, *>.field(
         }
         ref { it.view?.setText(value) }
         event { textDidChange { onChange(it.text) } }
+    }
+}
+
+/** 常用键：点一下就往终端送一个特殊键。 */
+private fun ViewContainer<*, *>.keyButton(label: String, ctx: ConsoleCtx, key: String) {
+    View {
+        attr {
+            marginRight(6f)
+            padding(8f)
+            borderRadius(4f)
+            backgroundColor(Color(0xFF2A3138))
+        }
+        Text { attr { text(label); fontSize(12f); color(Color(0xFFD0D0D0)) } }
+        event { click { ctx.onKey(key) } }
+    }
+}
+
+/** 修饰键：高亮表示生效中。 */
+private fun ViewContainer<*, *>.modifierButton(
+    label: String,
+    active: Boolean,
+    activeColor: Color,
+    ctx: ConsoleCtx,
+    onClick: () -> Unit,
+) {
+    View {
+        attr {
+            marginRight(6f)
+            padding(8f)
+            borderRadius(4f)
+            backgroundColor(if (active) activeColor else Color(0xFF2A3138))
+        }
+        Text { attr { text(label); fontSize(12f); color(if (active) Color.WHITE else Color(0xFFD0D0D0)) } }
+        event { click { onClick() } }
     }
 }
 

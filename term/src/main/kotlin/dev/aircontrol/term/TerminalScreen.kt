@@ -57,6 +57,15 @@ class TerminalScreen(
 
     val title: String? get() = emulator.title
 
+    /**
+     * 方向键/Home/End 的编码取决于这个模式：关闭时发 `CSI A`，开启时发 `SS3 A`。
+     * 合成按键（常用键条）必须按它来编码，否则 vim 里方向键会失灵。
+     */
+    val cursorKeysApplicationMode: Boolean get() = emulator.isCursorKeysApplicationMode
+
+    /** 小键盘模式（DECKPAM），同上。 */
+    val keypadApplicationMode: Boolean get() = emulator.isKeypadApplicationMode
+
     /** 吃进 PTY 的原始字节。这是唯一的输入口——不需要按 CLI 区分。 */
     fun feed(bytes: ByteArray, length: Int = bytes.size) {
         emulator.append(bytes, length)

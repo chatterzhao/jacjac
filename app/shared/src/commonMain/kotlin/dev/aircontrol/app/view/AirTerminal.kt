@@ -24,6 +24,26 @@ class AirTerminalView : DeclarativeBaseView<AirTerminalAttr, AirTerminalEvent>()
 
     override fun viewName(): String = VIEW_NAME
 
+    /**
+     * 发一个「特殊键」。软键盘打不出来的键（Esc/Tab/Ctrl/方向键）靠它——
+     * 没有这一条，vim / htop 在手机上根本没法用。
+     */
+    fun sendKey(name: String) {
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("key", """{"name":"$name"}""")
+        }
+    }
+
+    /**
+     * 切换粘滞修饰键。[mode] 为 `"tap"`（一次性，用过即清）或 `"lock"`（长按锁定）。
+     * 状态由原生侧持有——它才是翻译按键的人。
+     */
+    fun setModifier(name: String, mode: String = "tap") {
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("modifier", """{"name":"$name","mode":"$mode"}""")
+        }
+    }
+
     companion object {
         /** 必须与原生侧注册名完全一致。 */
         const val VIEW_NAME = "AirTerminal"
@@ -49,7 +69,7 @@ class AirTerminalAttr : Attr() {
     }
 }
 
-/** 终端事件：目前只上报连接状态，供页面显示。 */
+/** 终端事件：连接状态 + 粘滞修饰键状态。 */
 class AirTerminalEvent : Event() {
 
     /** 事件回调的参数必须是 JSONObject（Kuikly 的事件通道会按 JSON 解析）。 */
@@ -59,9 +79,29 @@ class AirTerminalEvent : Event() {
         }
     }
 
+    /** 粘滞修饰键状态变化（原生侧是权威，页面据此高亮）。 */
+    fun modifiers(handler: (ModifierState) -> Unit) {
+        register(EVENT_MODIFIERS) {
+            val obj = it as? JSONObject
+            handler(
+                ModifierState(
+                    ctrl = obj?.optBoolean("ctrl") ?: false,
+                    alt = obj?.optBoolean("alt") ?: false,
+                    shift = obj?.optBoolean("shift") ?: false,
+                ),
+            )
+        }
+    }
+
     companion object {
         const val EVENT_STATUS = "status"
+        const val EVENT_MODIFIERS = "modifiers"
     }
+}
+
+/** 粘滞修饰键的当前状态。 */
+data class ModifierState(val ctrl: Boolean, val alt: Boolean, val shift: Boolean) {
+    val any: Boolean get() = ctrl || alt || shift
 }
 
 /** 声明式用法：`AirTerminal { attr { size(w, h); host(...) } }` */
