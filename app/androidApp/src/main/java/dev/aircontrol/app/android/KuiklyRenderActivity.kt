@@ -1,5 +1,8 @@
 package dev.aircontrol.app.android
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
@@ -22,7 +25,15 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         KuiklyRenderAdapterManager.krImageAdapter = AirImageAdapter()
         setContentView(R.layout.activity_main)
         container = findViewById(R.id.hr_container)
+        requestNotificationPermission()
         delegator.onAttach(container, "", PAGE_NAME, mapOf("appId" to 1))
+    }
+
+    /** Android 13+ 起通知要运行时授权；不给就没有「摇醒人」的能力。 */
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
     }
 
     override fun onResume() {
@@ -43,5 +54,6 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
     private companion object {
         /** 与 shared 里 @Page("console") 对应。 */
         const val PAGE_NAME = "console"
+        const val REQUEST_NOTIFICATIONS = 100
     }
 }

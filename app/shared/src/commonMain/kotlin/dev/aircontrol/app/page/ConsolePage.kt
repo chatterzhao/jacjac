@@ -13,17 +13,19 @@ import com.tencent.kuikly.core.views.Input
 import com.tencent.kuikly.core.views.Scroller
 import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
+import dev.aircontrol.app.client.AirClient
 import dev.aircontrol.app.protocol.ApprovalRequest
-import dev.aircontrol.app.session.AirSession
 import dev.aircontrol.app.session.SessionState
-import dev.aircontrol.app.util.stripAnsi
 
 /**
- * Phase 0 控制台页：连接参数 / 状态 / 终端 / 截图 / 命令输入。
+ * Phase 1 控制台页：连接参数 / 状态 / 终端 / 截图 / 命令输入 / 审批。
  *
  * 终端渲染走参考项目验证过的路线——等宽 [Text] 套 [Scroller]，
  * 不引 xterm.js、不嵌 WebView（见 docs/app-client.md 第 3 节）。
- * 截图用 `data:image/png;base64,` 的 [Image.src]（参考项目 ImageAdapterBenchmarks 同款）。
+ * 截图用 `data:image/png;base64,` 的 [Image.src]。
+ *
+ * **页面不持有会话**：会话在 [AirClient]（应用级），页面只是订阅者。
+ * 这样 Activity 被系统回收再回来，连接、终端、待批审批都还在。
  */
 @Page("console")
 internal class ConsolePage : Pager() {
@@ -37,7 +39,8 @@ internal class ConsolePage : Pager() {
 
     override fun pageWillDestroy() {
         super.pageWillDestroy()
-        ctx.session.close()
+        // 只退订，**不关连接**——连接的生命周期属于应用，不属于页面
+        ctx.detach()
     }
 
     override fun body(): ViewBuilder {
@@ -96,8 +99,8 @@ internal class ConsolePage : Pager() {
                         }
                         View {
                             attr { flexDirectionRow(); marginTop(8f) }
-                            actionButton("拒绝", Color(0xFF8B3A3A)) { ctx.deny() }
-                            actionButton("批准", Color(0xFF2E7D32)) { ctx.approve() }
+                            actionButton("拒绝", Color(0xFF8B3A3A)) { ctx.decideApproval(allow = false) }
+                            actionButton("批准", Color(0xFF2E7D32)) { ctx.decideApproval(allow = true) }
                         }
                     }
                 }
@@ -112,8 +115,8 @@ internal class ConsolePage : Pager() {
                     attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
                     field("PIN", ctx.pinText, flex = 1f) { ctx.pinText = it }
                     actionButton("连接", Color(0xFF2F6FEB)) { ctx.connect() }
-                    actionButton("截图", Color(0xFF39424A)) { ctx.requestScreenshot() }
-                    actionButton("心跳", Color(0xFF39424A)) { ctx.session.ping() }
+                    actionButton("截图", Color(0xFF39424A)) { AirClient.requestScreenshot() }
+                    actionButton("心跳", Color(0xFF39424A)) { AirClient.ping() }
                 }
 
                 // 终端
@@ -171,7 +174,10 @@ internal class ConsolePage : Pager() {
     }
 }
 
-/** 页面状态与副作用集中在这里，避免 DSL builder 的隐式接收者遮蔽页面成员。 */
+/**
+ * 页面状态：**从 [AirClient] 镜像过来**，加上页面本地的输入框。
+ * 避免 DSL builder 的隐式接收者遮蔽页面成员，故独立成类。
+ */
 internal class ConsoleCtx(private val pagerId: String) {
     var status by observable("未连接")
     var terminal by observable("")
@@ -189,36 +195,36 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 待人工决定的批准请求；daemon 侧正阻塞等着它。 */
     var pendingApproval by observable<ApprovalRequest?>(null)
 
-    val session = AirSession()
+    /** 大脑是否在跑（ADR-6 的进程观测）。 */
+    var brainRunning by observable(false)
 
-    init {
-        session.onCapabilities = { caps ->
-            onKuiklyThread {
-                integration = caps.integration
-                approvalsSupported = caps.approvals == "structured"
-            }
-        }
-        session.onApprovalRequest = { req -> onKuiklyThread { pendingApproval = req } }
-        session.onState = { state, detail ->
-            onKuiklyThread {
-                status = detail
-                connected = state == SessionState.READY
-            }
-        }
-        // daemon 推的是带 ANSI 的全量画面，Phase 0 先剥掉再喂等宽 Text
-        session.onOutput = { pane -> onKuiklyThread { terminal = stripAnsi(pane) } }
-        session.onScreenshot = { b64 ->
-            onKuiklyThread {
-                screenshotUri = "data:image/png;base64,$b64"
-                status = "截图已收到（${b64.length} 字符）"
-            }
-        }
-        session.onError = { message -> onKuiklyThread { status = message } }
+    /** 页面存活标记：销毁后退订，避免往已死的 pager 里塞更新。 */
+    private var alive = true
+
+    private val refresh: () -> Unit = {
+        if (alive) setTimeout(pagerId, 0) { mirror() }
     }
 
-    /** Kuikly 的 UI 操作只能在 Kuikly 线程；setTimeout 是零依赖的回线程方式。 */
-    private fun onKuiklyThread(block: () -> Unit) {
-        setTimeout(pagerId, 0) { block() }
+    init {
+        AirClient.addListener(refresh)
+        mirror()
+    }
+
+    fun detach() {
+        alive = false
+        AirClient.removeListener(refresh)
+    }
+
+    /** 把应用级会话的当前状态拉进页面可观察字段。 */
+    private fun mirror() {
+        status = AirClient.status
+        connected = AirClient.state == SessionState.READY
+        terminal = AirClient.terminal
+        screenshotUri = AirClient.screenshotUri
+        pendingApproval = AirClient.pendingApproval
+        brainRunning = AirClient.brainRunning
+        integration = AirClient.capabilities?.integration ?: ""
+        approvalsSupported = AirClient.capabilities?.approvals == "structured"
     }
 
     fun connect() {
@@ -227,29 +233,18 @@ internal class ConsoleCtx(private val pagerId: String) {
             status = "端口不合法：$portText"
             return
         }
-        session.connect(host.trim(), port, pinText.trim())
+        AirClient.connect(host.trim(), port, pinText.trim())
     }
 
-    fun approve() = decideOnApproval(allow = true)
-
-    fun deny() = decideOnApproval(allow = false)
-
-    private fun decideOnApproval(allow: Boolean) {
-        val req = pendingApproval ?: return
-        session.decideApproval(req.id, allow)
-        pendingApproval = null
-        status = if (allow) "已批准，大脑继续" else "已拒绝"
-    }
-
-    fun requestScreenshot() {
-        status = "请求截图中…"
-        session.requestScreenshot()
+    fun decideApproval(allow: Boolean) {
+        AirClient.decideApproval(allow)
+        mirror()
     }
 
     fun sendCommand() {
         val cmd = command.trim()
         if (cmd.isEmpty()) return
-        session.sendPrompt(cmd)
+        AirClient.sendPrompt(cmd)
         command = ""
     }
 

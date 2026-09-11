@@ -69,6 +69,15 @@ data class ApprovalDecision(
     val allow: Boolean,
 ) : AirMessage
 
+/** daemon→客户端：大脑（AI CLI）的运行状态变化；running 由 true 变 false 即「跑完/退出」。 */
+@Serializable
+@SerialName("brain_state")
+data class BrainState(
+    val running: Boolean,
+    val command: String,
+    val atMs: Long,
+) : AirMessage
+
 @Serializable
 @SerialName("ping")
 data class Ping(val ts: Long) : AirMessage

@@ -3,6 +3,7 @@ package dev.aircontrol.app.session
 import dev.aircontrol.app.protocol.AirMessage
 import dev.aircontrol.app.protocol.ApprovalDecision
 import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.BrainState
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.Error as ProtocolError
 import dev.aircontrol.app.protocol.Hello
@@ -71,6 +72,9 @@ class AirSession(
 
     /** 有一个待人工决定的批准请求（daemon 侧阻塞中）。 */
     var onApprovalRequest: ((ApprovalRequest) -> Unit)? = null
+
+    /** 大脑起落（跑起来了 / 退出了）。退出即「跑完或异常」——只报事实。 */
+    var onBrainState: ((BrainState) -> Unit)? = null
 
     private var host = ""
     private var port = 0
@@ -243,6 +247,7 @@ class AirSession(
             is Screenshot -> pendingScreenshot?.complete(msg.dataBase64)
             is Capabilities -> onCapabilities?.invoke(msg)
             is ApprovalRequest -> onApprovalRequest?.invoke(msg)
+            is BrainState -> onBrainState?.invoke(msg)
             is dev.aircontrol.app.protocol.Output -> notifyOutput(msg.data)
             else -> Unit
         }
