@@ -138,6 +138,44 @@ PC 侧
 我们的 Phase 3（ADR-4 的 WebP 单帧流）只是「看画面」，**不等于远程桌面**——
 真正的远程桌面还需要增量更新与输入注入，那是独立的一块工程。
 
+## 6.5 验证：已在本机跑通（2026-09-10）
+
+用 `pty4j` 落地了 [PtySession](../daemon/src/main/kotlin/dev/aircontrol/daemon/terminal/PtySession.kt)，
+并把字节流交给 `@xterm/headless` 渲染。结论：**上述分析成立，且零逐 CLI 代码。**
+
+### 6.5.1 自动化断言（`PtySessionTest`，7/7 通过）
+
+守的都是快照模型**在原理上表达不了**的东西：
+
+| 断言 | 说明 |
+|---|---|
+| PTY 里 `isatty` 为真 | CLI 因此启用交互模式、颜色、行编辑 |
+| vim 进入备用屏 `ESC[?1049h`、退出还原 `ESC[?1049l` | vim/htop/less/claude 的 TUI 基础 |
+| Ctrl-C（字节 `0x03`）触发 SIGINT | 由内核行规程翻译，**管道不需要理解按键语义** |
+| `stty size` 从 `24 80` 变 `22 46` | 尺寸由客户端决定（TIOCSWINSZ + SIGWINCH） |
+| tmux attach 后 pane 尺寸跟随客户端 | tmux 作为持久化层可继续用 |
+| 字节 → 终端模拟器 → 屏幕 | 手机侧要做的正是这件事 |
+
+### 6.5.2 实测渲染结果
+
+抓取 PTY 字节再渲染（`./gradlew :daemon:ptyCapture -Pcmd=vim` + `tools/xterm-render.mjs`）：
+
+```text
+vim：2713 字节 → 完整还原                 top：2036 字节 → 完整还原
+~                                        Processes: 464 total, 4 running …
+~        VIM - Vi IMproved                Load Avg: 3.67, 4.32, 4.28  CPU: 9.70% user
+~         version 9.1.1752                PhysMem: 7459M used …
+~   type  :q<Enter>     to exit           PID    COMMAND    %CPU TIME     #TH
+```
+
+**两个完全不同的 TUI 程序，零逐 CLI 代码**——这就是「不限制到任何终端」的证明。
+
+### 6.5.3 踩到的坑（写给后面的人）
+
+- **PTY 处于 raw 模式，回车是 `\r` 不是 `\n`**（行规程不翻译）。发 `\n` 给 vim 是没反应的。
+- **`InputStream.available()` 对 PTY 流不可靠**（返回 0），必须后台线程持续抽干。
+- **tmux 的状态栏占一行**：pane 的行数比客户端少 1，写断言时别硬编码。
+
 ## 7. 开源对照：直接能用什么、抄什么、别碰什么
 
 > 2026-09-10 调研。**许可那栏决定我们能用多少**，别只看功能。
