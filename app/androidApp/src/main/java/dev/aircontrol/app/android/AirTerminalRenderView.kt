@@ -70,6 +70,9 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     private var rowChars = CharArray(0)
 
     init {
+        // 模拟器会生成要回灌给 PTY 的字节（光标位置查询的应答、鼠标事件…），
+        // 不接上这条就全丢了——远端会一直等不到应答。
+        screen.onWriteToPty = { sendBytes(it) }
         setBackgroundColor(DEFAULT_BG)
         isFocusable = true
         isFocusableInTouchMode = true
@@ -203,6 +206,8 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                         // 模拟器非线程安全；喂字节与绘制都在主线程串行
                         withContext(Dispatchers.Main) {
                             screen.feed(bytes)
+                            // 翻历史时来了新输出，别把用户弹回底部；只夹紧边界
+                            if (scrollOffset > screen.scrollbackRows) scrollOffset = screen.scrollbackRows
                             invalidate()
                         }
                     }
@@ -225,16 +230,103 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         scope?.launch { runCatching { ws.send(Frame.Binary(true, bytes)) } }
     }
 
-    // ---- 触摸：点了终端就把焦点和软键盘拿过来 ----
+    // ---- 触摸：单指点按取焦；两指上下滑 = 滚动 ----
+
+    /** 往上翻多少行（0 = 停在底部）。 */
+    private var scrollOffset = 0
+    private var scrolling = false
+    private var lastScrollY = 0f
+    private var downY = 0f
+
+    /** 攒不够一行的滑动余量，见 scrollBy。 */
+    private var pendingScroll = 0f
+
+    /** 最近一次触摸位置：发鼠标事件时要带上坐标。 */
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+
+    /** 超过这个位移才当滚动，避免把点按误判成滑动（单位：像素）。 */
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (event.action == android.view.MotionEvent.ACTION_DOWN) {
-            requestFocus()
-            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
-                as? android.view.inputmethod.InputMethodManager
-            imm?.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downY = event.getY()
+                lastScrollY = downY
+                lastTouchX = event.getX()
+                lastTouchY = event.getY()
+                scrolling = false
+                requestFocus()
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
+                    as? android.view.inputmethod.InputMethodManager
+                imm?.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+            // 两指也算滚动（手持时更稳），单指拖动同样可以
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount >= 2) {
+                scrolling = true
+                lastScrollY = event.getY(0)
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (!scrolling && kotlin.math.abs(event.getY() - downY) > touchSlop) scrolling = true
+                if (scrolling) {
+                    // 手指下滑 = 内容下拉 = 看更早的内容（与所有滚动视图一致）
+                    val dy = event.getY(0) - lastScrollY
+                    lastScrollY = event.getY(0)
+                    lastTouchX = event.getX(0)
+                    lastTouchY = event.getY(0)
+                    scrollBy(dy)
+                }
+            }
+            android.view.MotionEvent.ACTION_POINTER_UP,
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL,
+            -> scrolling = false
         }
         return true
+    }
+
+    /**
+     * 滚动的三层语义（这是终端滚动的标准做法）：
+     * 1. **备用屏**（vim/less/htop）没有回滚缓冲 → 转成方向键发给程序——这正是
+     *    `less`/`man` 在手机上的滚动方式；
+     * 2. 主屏 → 翻本地回滚缓冲；
+     * 3. 到边界就不动，不做无谓的重绘。
+     *
+     * [dyPixels] 为正表示「想看更早的内容」（手指下滑）。
+     */
+    private fun scrollBy(dyPixels: Float) {
+        if (cellH <= 0f) return
+        // 滑动是一连串小位移，每次都不足一行；必须把余量攒起来，
+        // 否则「每帧取整」会把所有零头丢掉，表现为**完全滚不动**。
+        pendingScroll += dyPixels
+        val lines = (pendingScroll / cellH).toInt()
+        if (lines == 0) return
+        pendingScroll -= lines * cellH
+
+        // 分层：谁能滚就让谁滚（见 docs/terminal-pipe-design.md §5.1 的职责边界）
+        // 1) 远端开着鼠标上报（tmux `mouse on` 就会，且它会切到备用屏，
+        //    本地根本没有回滚缓冲）→ 发滚轮事件，让 tmux/程序自己滚；
+        // 2) 有本地回滚缓冲 → 自己翻；
+        // 3) 备用屏且无鼠标上报（vim/less 的默认态）→ 发方向键。
+        if (screen.isMouseTrackingActive) {
+            val col = (lastTouchX / cellW).toInt().coerceAtLeast(0) + 1
+            val row = (lastTouchY / cellH).toInt().coerceAtLeast(0) + 1
+            repeat(kotlin.math.abs(lines)) { screen.sendMouseWheel(up = lines > 0, col = col, row = row) }
+            return
+        }
+
+        if (screen.isAlternateBuffer) {
+            repeat(kotlin.math.abs(lines)) {
+                sendSpecialKey(if (lines > 0) "UP" else "DOWN")
+            }
+            return
+        }
+
+        val next = (scrollOffset + lines).coerceIn(0, screen.scrollbackRows)
+        if (next != scrollOffset) {
+            scrollOffset = next
+            invalidate()
+        }
     }
 
     // ---- 尺寸：网格由控件大小决定（这正是 capture-pane 做不到的）----
@@ -272,10 +364,12 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         val baselineOffset = cellH * 0.78f
 
         for (y in 0 until rows) {
+            // 画布位置用 y；缓冲行号用 y - scrollOffset（负数即回滚缓冲）
+            val bufferRow = y - scrollOffset
             var x = 0
             while (x < cols) {
-                val range = screen.cellCharRange(y, x)
-                val style = screen.cellStyle(y, x)
+                val range = screen.cellCharRange(bufferRow, x)
+                val style = screen.cellStyle(bufferRow, x)
                 val fg = colorOf(TextStyle.decodeForeColor(style))
                 val bg = colorOf(TextStyle.decodeBackColor(style))
 
@@ -289,7 +383,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                     canvas.drawRect(x * cellW, y * cellH, (x + range.count()) * cellW, (y + 1) * cellH, paint)
                 }
 
-                val text = String(rowText(y), range.first, range.count())
+                val text = String(rowText(bufferRow), range.first, range.count())
                 if (text.isNotBlank()) {
                     paint.color = fg
                     paint.isFakeBoldText = (TextStyle.decodeEffect(style) and TextStyle.CHARACTER_ATTRIBUTE_BOLD) != 0

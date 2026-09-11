@@ -76,6 +76,26 @@ class TerminalScreen(
     /** 客户端把屏幕网格尺寸告诉模拟器；内核侧由 PTY 的 TIOCSWINSZ 负责。 */
     fun resize(cols: Int, rows: Int) = emulator.resize(cols, rows)
 
+    /**
+     * 远端程序是否开着鼠标上报（DECSET 1000/1002）。
+     * tmux 配 `mouse on` 后就会开——这时**滚动应该发滚轮事件让它自己滚**，
+     * 因为 tmux 把屏幕切到了备用屏（本地没有回滚缓冲）。
+     */
+    val isMouseTrackingActive: Boolean get() = emulator.isMouseTrackingActive
+
+    /**
+     * 发一个滚轮事件。**编码交给模拟器**（它会按协商好的 SGR/X10 模式生成），
+     * 我们只表达「向上/向下滚」。
+     */
+    fun sendMouseWheel(up: Boolean, col: Int = 1, row: Int = 1) {
+        emulator.sendMouseEvent(
+            if (up) TerminalEmulator.MOUSE_WHEELUP_BUTTON else TerminalEmulator.MOUSE_WHEELDOWN_BUTTON,
+            col,
+            row,
+            true,
+        )
+    }
+
     private val buffer: TerminalBuffer get() = emulator.screen
 
     /** 第 [y] 行（0 起，屏幕内）的文本，去掉行尾空白。 */
@@ -88,32 +108,48 @@ class TerminalScreen(
     /** 含回滚缓冲的全文。 */
     fun transcript(): String = buffer.transcriptText
 
+    /**
+     * 回滚缓冲里有多少行可看。
+     *
+     * ⚠️ **备用屏（vim/less/htop 的 TUI）没有回滚缓冲**——滚动得靠发方向键，
+     * 见 [TerminalEmulator] 的使用约定与 docs/terminal-pipe-design.md。
+     */
+    val scrollbackRows: Int get() = if (isAlternateBuffer) 0 else buffer.activeTranscriptRows
+
     fun reset() = emulator.reset()
 
     // ---- 渲染用：逐格访问（不再分配对象，供 View 每帧调用）----
+
+    /**
+     * 行号换算：`row` 是「屏幕相对」的——0 是当前可见区的第一行，
+     * **负数表示回滚缓冲**（-1 是上一行）。越界时返回 null。
+     */
+    private fun rowOrNull(row: Int): com.termux.terminal.TerminalRow? =
+        if (row < -scrollbackRows || row >= screenRows) null else runCatching { buffer.getRow(row) }.getOrNull()
 
     /**
      * 写进渲染缓冲：把第 [row] 行的字符拷进 [dest]，返回实际字符数。
      * 复用同一个 `CharArray` 可以避免每帧分配。
      */
     fun copyRowChars(row: Int, dest: CharArray): Int {
-        val line = buffer.getRow(row)
+        val line = rowOrNull(row) ?: return 0
         val n = minOf(line.spaceUsed, dest.size)
         System.arraycopy(line.mText, 0, dest, 0, n)
         return n
     }
 
     /** 第 [row] 行第 [col] 列对应的字符在行字符数组里的起始下标（宽字符会占两列）。 */
-    fun cellStartIndex(row: Int, col: Int): Int = buffer.getRow(row).findStartOfColumn(col)
+    fun cellStartIndex(row: Int, col: Int): Int = rowOrNull(row)?.findStartOfColumn(col) ?: 0
 
     /** 第 [row] 行第 [col] 列这个**格子**的起止字符下标；空区间表示这是宽字符的延续列。 */
     fun cellCharRange(row: Int, col: Int): IntRange {
+        if (rowOrNull(row) == null) return IntRange.EMPTY
         val start = cellStartIndex(row, col)
         val end = cellStartIndex(row, col + 1)
         return start until end
     }
 
-    fun cellStyle(row: Int, col: Int): Long = buffer.getRow(row).getStyle(col)
+    fun cellStyle(row: Int, col: Int): Long = rowOrNull(row)?.getStyle(col) ?: 0L
 
     companion object {
         const val DEFAULT_TRANSCRIPT_ROWS = 1000

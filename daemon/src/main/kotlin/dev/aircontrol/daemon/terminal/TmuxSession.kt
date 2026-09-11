@@ -16,6 +16,12 @@ class TmuxSession(
             val code = run("tmux", "new-session", "-d", "-s", sessionName).exitCode
             check(code == 0) { "failed to create tmux session '$sessionName'" }
         }
+        // 显式开会话级鼠标上报，**不依赖用户的 tmux 全局配置**。
+        //
+        // 为什么需要：tmux attach 会把终端切到备用屏，本地因此没有回滚缓冲；
+        // 开了鼠标上报后，客户端的滚轮事件会命中 tmux 的 WheelUpPane 绑定，
+        // 由 tmux 进 copy-mode 滚动——**屏幕归 tmux 管，滚动也就归它管**。
+        run("tmux", "set-option", "-t", sessionName, "mouse", "on")
     }
 
     /** 全量画面（含 ANSI 颜色转义），直接喂给 xterm.js。 */
