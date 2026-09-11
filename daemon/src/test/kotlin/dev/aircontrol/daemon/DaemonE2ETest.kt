@@ -1,5 +1,6 @@
 package dev.aircontrol.daemon
 
+import dev.aircontrol.client.protocol.BrainState
 import dev.aircontrol.client.protocol.Output
 import dev.aircontrol.client.protocol.Pong
 import dev.aircontrol.client.session.AirSession
@@ -245,6 +246,37 @@ class DaemonE2ETest {
         }
         proc.destroy()
         error("daemon did not start listening on $port")
+    }
+
+    /**
+     * ADR-6 的进程观测：pane 里跑起非 shell 进程 → 大脑算「在跑」；
+     * 它退出后 → 算「跑完/退出」。这是「完成」通知的信号源。
+     *
+     * 用 `sleep 5` 当替身大脑：它自己会退出，不用按键中断。
+     */
+    @Test
+    fun `brain_state reports a non-shell process starting and exiting`() = runTest(timeout = 120.seconds) {
+        val port = startDaemon(PIN)
+        withSession(port) { session ->
+            session.connect()
+            val token = "ac-brain-${System.nanoTime()}"
+            session.sendPrompt("echo $token && sleep 5")
+
+            val started = withTimeout(CONNECT_TIMEOUT_MS) {
+                session.messages.first { it is BrainState && it.running } as BrainState
+            }
+            assertTrue(
+                started.command == "sleep" || started.command == "sh" || started.command == "zsh",
+                "unexpected brain command: ${started.command}",
+            )
+
+            // 等它退出——重估周期 2s，给足窗口
+            val exited = withTimeout(30_000) {
+                session.messages.first { it is BrainState && !it.running } as BrainState
+            }
+            assertTrue(exited.atMs >= started.atMs, "退出事件应晚于启动事件")
+            session.close()
+        }
     }
 
     /**

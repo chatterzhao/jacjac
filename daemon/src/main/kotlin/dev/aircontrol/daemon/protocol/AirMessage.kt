@@ -90,6 +90,21 @@ data class ApprovalDecision(
     val allow: Boolean,
 ) : AirMessage
 
+/**
+ * daemon→客户端：大脑（AI CLI）的运行状态变化。
+ *
+ * 信号源是 tmux pane 的进程观测（ADR-6）：pane 里跑的是 shell 就没有大脑，
+ * 跑别的就有。[running] 由 true 变 false 即「跑完或异常退出」——
+ * 管道只报告事实，不判断成功失败（那是大脑的事）。
+ */
+@Serializable
+@SerialName("brain_state")
+data class BrainState(
+    val running: Boolean,
+    val command: String,
+    val atMs: Long,
+) : AirMessage
+
 /** 双向心跳。 */
 @Serializable
 @SerialName("ping")

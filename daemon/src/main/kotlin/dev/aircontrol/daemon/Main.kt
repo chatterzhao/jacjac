@@ -6,6 +6,7 @@ import dev.aircontrol.daemon.integration.IntegrationSelector
 import dev.aircontrol.daemon.protocol.AirMessage
 import dev.aircontrol.daemon.protocol.ApprovalDecision
 import dev.aircontrol.daemon.protocol.ApprovalRequest
+import dev.aircontrol.daemon.protocol.BrainState
 import dev.aircontrol.daemon.protocol.Error
 import dev.aircontrol.daemon.protocol.Hello
 import dev.aircontrol.daemon.protocol.Output
@@ -60,6 +61,14 @@ private const val HOOK_DEFER = "{}"
 private const val WATCH_INTERVAL_MS = 2_000L
 
 /**
+ * 视为「没有大脑」的交互式 shell。pane 里跑这些就说明大脑没起来或已退出。
+ * 进程名不在此列的（claude / codex / aider / node / python …）一律当作大脑在跑。
+ */
+private val SHELL_COMMANDS = setOf(
+    "zsh", "bash", "sh", "dash", "ksh", "fish", "nu", "pwsh", "powershell", "cmd", "cmd.exe", "login",
+)
+
+/**
  * Phase 0/1 daemon：单客户端 WS 服务 + AI CLI 接入阶梯（ADR-8）。
  *
  * - WS：终端推送与命令接收
@@ -91,6 +100,12 @@ class DaemonServer(
      */
     @Volatile
     private var hookEvidence = false
+
+    /** 大脑观测状态（ADR-6）：pane 里有没有非 shell 的进程在跑。 */
+    @Volatile
+    private var brainRunning = false
+    @Volatile
+    private var lastBrainCommand = ""
 
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
     fun start(wait: Boolean = true): ApplicationEngine {
@@ -172,7 +187,24 @@ class DaemonServer(
         while (true) {
             delay(WATCH_INTERVAL_MS)
             if (refreshIntegration()) sendJson(integration.toCapabilities())
+            observeBrain()
         }
+    }
+
+    /**
+     * 观测大脑起落（ADR-6 的进程观测）。pane 里跑的是 shell 就没有大脑；跑别的就有。
+     * 由「有」变「无」即「跑完或异常退出」——**只报告事实，不判断成败**（那是大脑的事）。
+     */
+    private suspend fun WebSocketSession.observeBrain() {
+        val command = runCatching { tmux.currentCommand() }.getOrNull() ?: return
+        val running = command.lowercase() !in SHELL_COMMANDS
+        if (running == brainRunning && (!running || command == lastBrainCommand)) return
+        val wasRunning = brainRunning
+        brainRunning = running
+        lastBrainCommand = command
+        if (wasRunning && !running) println("[daemon] 大脑已退出（原命令 '$command'）")
+        if (!wasRunning && running) println("[daemon] 大脑已启动（'$command'）")
+        sendJson(BrainState(running = running, command = command, atMs = System.currentTimeMillis()))
     }
 
     /**
