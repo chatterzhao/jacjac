@@ -24,10 +24,11 @@ Phase 0 的实现是 daemon 每 300ms `tmux capture-pane -p -e` 拉一次**全�
 - 输入延迟最坏 300ms+；
 - 光标定位、全屏 TUI（vim/htop/claude 的交互界面）全废——因为快照抹掉了光标语义。
 
-**Phase 1 必须回到 xterm.js 路线**（[roadmap.md](roadmap.md) 原稿的直觉是对的）。
-代价是客户端要嵌一个真正的终端模拟器：`KuiklyWebview` 加载 xterm.js，
-WS 直接把 PTY 字节流灌进去。Phase 0 的等宽 Text 方案保留为「降级显示」的备选，
-不作为主线。
+**Phase 1 必须回到「PTY + 终端模拟器」路线**（[roadmap.md](roadmap.md) 原稿的直觉是对的，
+只是当时只说了 xterm.js，没说清 PC 侧要换成 PTY）。
+完整分析见 [terminal-pipe-design.md](terminal-pipe-design.md)：daemon 只搬运字节，
+手机侧嵌一个真正的终端模拟器把字节执行成字符网格。Phase 0 的等宽 Text 方案
+保留为「降级显示」的备选，不作为主线。
 
 > 附带结论：这条路决定之后，**daemon 侧要换成 PTY 字节流**（`tmux pipe-pane` 或 pty4j），
 > 不再用 `capture-pane` 轮询。

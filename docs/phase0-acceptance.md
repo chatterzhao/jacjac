@@ -25,7 +25,7 @@ Linux 端无桌面，截图按 [architecture.md](architecture.md) 第 3 节屏�
 | Phase 0 要求 | 状态 | 说明 |
 |---|---|---|
 | 硬编码 IP 打通（不搞自动发现） | ✅ | 客户端连接参数（主机/端口/PIN）可输入，模拟器用 `10.0.2.2`、真机填 Tailscale IP |
-| Kuikly 终端渲染 | ✅ | **等宽 `Text` 套 `Scroller`**，非 xterm.js（见 [app-client.md](app-client.md) 第 3 节：参考项目验证过的路线，且省掉 WebView 线程通信） |
+| Kuikly 终端渲染 | ⚠️ 达标但**底座要换** | 当前是**等宽 `Text` 套 `Scroller`**——能「看」，不能「用」。Phase 1 必须换成 PTY 字节流 + 真终端模拟器，分析见 [terminal-pipe-design.md](terminal-pipe-design.md) |
 | Robot 截图 → Base64 → Image 显示 | ✅ | daemon 截 PNG → base64 → 客户端 `Image.src("data:image/png;base64,…")` |
 | 另拿 Linux/容器验证纯终端连通 | ✅ | 用**真实客户端**验证（见上表第 2 行） |
 

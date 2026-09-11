@@ -3,6 +3,10 @@
 > 上游：[roadmap.md](roadmap.md) Phase 0、[architecture.md](architecture.md) 第 2 节、
 > [protocol.md](protocol.md)、[references.md](references.md)
 > 实现模式对标 `references/deepseek-harness-mobile`（DSH Mobile）。
+>
+> ⚠️ **本文第 3 节的「终端用等宽 Text」结论已推翻**：
+> 参考项目接的是 RPC 事件流，本来就不是终端；我们承诺的是终端级透明渲染，
+> 必须走 PTY + 真终端模拟器。分析见 [terminal-pipe-design.md](terminal-pipe-design.md)。
 
 ## 1. 定位
 
@@ -42,7 +46,7 @@ Kuikly 2.24.0-2.1.21 要求 Kotlin 2.1.21。两者隔离，互不牵制。
 | 点 | 做法 | 出处 |
 |---|---|---|
 | 页面 | `@Page("console") class ConsolePage : Pager()`，KSP 自动注册 | 参考项目全部页面 |
-| 终端渲染 | 等宽 `Text` 套 `Scroller`，**不用 xterm.js** | `DshWebComponents.kt:180-266` |
+| 终端渲染 | 等宽 `Text` 套 `Scroller`，**不用 xterm.js** ⚠️ **已否决，见 [terminal-pipe-design.md](terminal-pipe-design.md)** | `DshWebComponents.kt:180-266` |
 | 截图 | `Image { attr { src("data:image/png;base64,…") } }` | `ImageAdapterBenchmarks.kt:116` |
 | 传输 | 共享层用 Ktor client，平台侧换 engine | `DshSseModule` + `DshSseKtorBackend` |
 | 回调 | marshal 回 `Dispatchers.Main` 再改 observable | `KRDshWebSocketModule.kt:37` |
