@@ -4,7 +4,9 @@ import dev.aircontrol.app.protocol.AirMessage
 import dev.aircontrol.app.protocol.ApprovalDecision
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.BrainState
+import dev.aircontrol.app.protocol.Brains
 import dev.aircontrol.app.protocol.Capabilities
+import dev.aircontrol.app.protocol.SwitchBrain
 import dev.aircontrol.app.protocol.Error as ProtocolError
 import dev.aircontrol.app.protocol.Hello
 import dev.aircontrol.app.protocol.Ping
@@ -81,6 +83,9 @@ class AirSession(
     /** 会话清单（快照帧，整体覆盖）。 */
     var onSessions: ((Sessions) -> Unit)? = null
 
+    /** 本机可用的大脑清单（快照帧）。 */
+    var onBrains: ((Brains) -> Unit)? = null
+
     private var host = ""
     private var port = 0
     private var pin = ""
@@ -137,6 +142,14 @@ class AirSession(
 
     fun ping() {
         scope.launch { runCatching { send(encodeMessage(Ping(nowMillis()))) } }
+    }
+
+    /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
+    fun switchBrain(command: String) {
+        scope.launch {
+            runCatching { send(encodeMessage(SwitchBrain(command))) }
+                .onFailure { notifyError("换脑失败：${it.message}") }
+        }
     }
 
     /** 切到某个会话——一机多脑。 */
@@ -262,6 +275,7 @@ class AirSession(
             is ApprovalRequest -> onApprovalRequest?.invoke(msg)
             is BrainState -> onBrainState?.invoke(msg)
             is Sessions -> onSessions?.invoke(msg)
+            is Brains -> onBrains?.invoke(msg)
             is dev.aircontrol.app.protocol.Output -> notifyOutput(msg.data)
             else -> Unit
         }

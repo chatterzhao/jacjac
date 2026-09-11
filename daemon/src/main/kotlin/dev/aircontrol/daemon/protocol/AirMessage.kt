@@ -121,6 +121,37 @@ data class SwitchSession(
 ) : AirMessage
 
 /**
+ * daemon→客户端：本机**可用的大脑**清单（快照帧）。
+ *
+ * 「换脑」的前提——先让用户看见这台机器上装了哪些 AI CLI。
+ * 探测方式是查可执行文件，不改动任何配置。
+ */
+@Serializable
+@SerialName("brains")
+data class Brains(
+    val available: List<BrainOption>,
+    val current: String,
+) : AirMessage
+
+/** 一个可选的大脑。 */
+@Serializable
+data class BrainOption(
+    val command: String,
+    val label: String,
+)
+
+/**
+ * 客户端→daemon：换脑——终止当前 CLI，在**同一个会话里**换上另一个。
+ *
+ * 这是 [overview.md] 里「水源出问题靠换脑解决」的那一下。
+ */
+@Serializable
+@SerialName("switch_brain")
+data class SwitchBrain(
+    val command: String,
+) : AirMessage
+
+/**
  * daemon→客户端：大脑（AI CLI）的运行状态变化。
  *
  * 信号源是 tmux pane 的进程观测（ADR-6）：pane 里跑的是 shell 就没有大脑，

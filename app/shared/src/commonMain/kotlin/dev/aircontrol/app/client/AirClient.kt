@@ -5,6 +5,8 @@ import dev.aircontrol.app.notify.postBrainExitedNotification
 import dev.aircontrol.app.notify.startKeepAlive
 import dev.aircontrol.app.notify.stopKeepAlive
 import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.BrainOption
+import dev.aircontrol.app.protocol.Brains
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.Output
 import dev.aircontrol.app.protocol.SessionInfo
@@ -42,6 +44,12 @@ object AirClient {
 
     /** 会话清单（快照帧，整体覆盖）。对用户是「会话」，不是 tmux 窗口。 */
     var sessions: List<SessionInfo> = emptyList()
+        private set
+
+    /** 本机可用的大脑清单（快照帧）。 */
+    var brains: List<BrainOption> = emptyList()
+        private set
+    var currentBrain: String = ""
         private set
     var terminal: String = ""
         private set
@@ -84,13 +92,22 @@ object AirClient {
             pendingApproval = req
             changed()
         }
+        session.onBrains = { snapshot ->
+            brains = snapshot.available
+            currentBrain = snapshot.current
+            changed()
+        }
         session.onSessions = { snapshot ->
             sessions = snapshot.items
             changed()
         }
         session.onBrainState = { brain ->
-            if (!brain.running) postBrainExitedNotification(brain.command)
+            // 只在**由有变无**这个转换上通知。
+            // daemon 首次观测必报一次状态（否则客户端不知道起点），
+            // 那不是「退出」——一开始就没有大脑，不该弹通知。
+            val wasRunning = brainRunning
             brainRunning = brain.running
+            if (wasRunning && !brain.running) postBrainExitedNotification(brain.command)
             changed()
         }
         // daemon 推的是带 ANSI 的全量画面；等宽 Text 显示前先剥掉
@@ -125,6 +142,13 @@ object AirClient {
     fun requestScreenshot() = session.requestScreenshot()
 
     fun ping() = session.ping()
+
+    /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
+    fun switchBrain(command: String) {
+        status = "换脑中：$command …"
+        changed()
+        session.switchBrain(command)
+    }
 
     /** 切到某个会话。 */
     fun switchSession(index: Int) = session.switchSession(index)

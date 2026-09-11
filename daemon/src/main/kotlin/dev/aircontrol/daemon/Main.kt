@@ -6,7 +6,9 @@ import dev.aircontrol.daemon.integration.IntegrationSelector
 import dev.aircontrol.daemon.protocol.AirMessage
 import dev.aircontrol.daemon.protocol.ApprovalDecision
 import dev.aircontrol.daemon.protocol.ApprovalRequest
+import dev.aircontrol.daemon.protocol.BrainOption
 import dev.aircontrol.daemon.protocol.BrainState
+import dev.aircontrol.daemon.protocol.Brains
 import dev.aircontrol.daemon.protocol.Error
 import dev.aircontrol.daemon.protocol.Hello
 import dev.aircontrol.daemon.protocol.Output
@@ -17,6 +19,7 @@ import dev.aircontrol.daemon.protocol.Screenshot
 import dev.aircontrol.daemon.protocol.ScreenshotReq
 import dev.aircontrol.daemon.protocol.SessionInfo
 import dev.aircontrol.daemon.protocol.Sessions
+import dev.aircontrol.daemon.protocol.SwitchBrain
 import dev.aircontrol.daemon.protocol.SwitchSession
 import dev.aircontrol.daemon.protocol.airMessageJson
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
@@ -55,6 +58,23 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * 我们认识其启动命令的 AI CLI。
+ * 只用于「本机装了哪些」的探测与展示——**不认识 CLI 也能用**（终端是通用的），
+ * 这只是换脑的便利清单。
+ */
+private val KNOWN_BRAINS = listOf(
+    "claude" to "Claude Code",
+    "codex" to "Codex",
+    "aider" to "Aider",
+    "gemini" to "Gemini CLI",
+    "opencode" to "OpenCode",
+    "amp" to "Amp",
+)
+
+/** 换脑时等旧 CLI 收尸的时间；太短会把新命令喂给正在退出的程序。 */
+private const val BRAIN_SWITCH_SETTLE_MS = 600L
 
 /** 单次截图的上限；超时按 E_SCREENSHOT 降级（见 incomingLoop）。 */
 private const val CAPTURE_TIMEOUT_MS = 5_000L
@@ -112,6 +132,9 @@ class DaemonServer(
     @Volatile
     private var lastBrainCommand = ""
 
+    /** 是否已经报过一次大脑状态：首次观测必报，见 observeBrain。 */
+    private var reportedBrainOnce = false
+
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
     fun start(wait: Boolean = true): ApplicationEngine {
         val engine = embeddedServer(Netty, port = port) {
@@ -144,6 +167,7 @@ class DaemonServer(
             sendJson(integration.toCapabilities())
             // 会话清单是快照帧（protocol.md §2）：整体覆盖，不靠回放
             pushSessions()
+            sendJson(brainSnapshot())
             // 推送、重估、接收各占一个协程，WS 全双工
             val pushJob = launch { pushLoop() }
             val watchJob = launch { watchLoop() }
@@ -208,7 +232,10 @@ class DaemonServer(
     private suspend fun WebSocketSession.observeBrain() {
         val command = runCatching { tmux.currentCommand() }.getOrNull() ?: return
         val running = command.lowercase() !in SHELL_COMMANDS
-        if (running == brainRunning && (!running || command == lastBrainCommand)) return
+        // 第一次观测必须报——否则客户端一开始就不知道「现在有没有大脑」，
+        // 只能等状态变化，换脑这类操作就无从判断起点。
+        if (reportedBrainOnce && running == brainRunning && (!running || command == lastBrainCommand)) return
+        reportedBrainOnce = true
         val wasRunning = brainRunning
         brainRunning = running
         lastBrainCommand = command
@@ -319,6 +346,44 @@ class DaemonServer(
         return now != lastSessionsSignature
     }
 
+    // ---- 换脑（overview.md 的「水源出问题靠换脑解决」）----
+
+    /**
+     * 探测本机装了哪些 AI CLI。
+     *
+     * 只查可执行文件，不改任何配置——**管道不碰用户环境**（Neo-Goal 里
+     * 「不破坏用户原有服务」的延伸）。
+     */
+    private fun brainSnapshot(): Brains {
+        val available = KNOWN_BRAINS.mapNotNull { (command, label) ->
+            if (whichSucceeds(command)) BrainOption(command = command, label = label) else null
+        }
+        return Brains(available = available, current = tmux.currentCommand().orEmpty())
+    }
+
+    private fun whichSucceeds(command: String): Boolean =
+        runCatching {
+            ProcessBuilder("which", command)
+                .redirectErrorStream(true)
+                .start()
+                .waitFor() == 0
+        }.getOrDefault(false)
+
+    /**
+     * 换脑：**先请当前大脑退位，再让新大脑上朝**，复用同一个 tmux 会话。
+     *
+     * 退位用 Ctrl-C——由内核行规程翻成 SIGINT，我们不需要知道跑的是什么。
+     * 换完之后大脑起落由 [observeBrain] 照常观测并推给手机。
+     */
+    private suspend fun WebSocketSession.switchBrain(command: String) {
+        if (command.isBlank()) return
+        println("[daemon] 换脑 -> $command")
+        tmux.interruptForeground()
+        // 给 CLI 一点时间收尸；否则新命令会被当成旧程序的输入
+        delay(BRAIN_SWITCH_SETTLE_MS)
+        tmux.typeLine(command)
+    }
+
     /** 输出推送循环：全量画面 diff（内容变化才发）。 */
     private suspend fun WebSocketSession.pushLoop() {
         var lastScreen = ""
@@ -360,6 +425,7 @@ class DaemonServer(
                     // tmux 切窗口后会整屏重绘，终端画面由字节流自己更新，这里只需更新清单
                     pushSessions()
                 }
+                is SwitchBrain -> switchBrain(msg.command)
                 is Ping -> sendJson(Pong(msg.ts))
                 else -> sendJson(Error("E_UNSUPPORTED", "unexpected message"))
             }

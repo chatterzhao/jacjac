@@ -88,6 +88,20 @@ data class SessionInfo(
 @SerialName("switch_session")
 data class SwitchSession(val index: Int) : AirMessage
 
+/** daemon→客户端：本机可用的大脑清单（快照帧）。换脑的前提是先看见有哪些。 */
+@Serializable
+@SerialName("brains")
+data class Brains(val available: List<BrainOption>, val current: String) : AirMessage
+
+/** 一个可选的大脑。 */
+@Serializable
+data class BrainOption(val command: String, val label: String)
+
+/** 客户端→daemon：换脑——终止当前 CLI，在同一会话里换上另一个。 */
+@Serializable
+@SerialName("switch_brain")
+data class SwitchBrain(val command: String) : AirMessage
+
 /** daemon→客户端：大脑（AI CLI）的运行状态变化；running 由 true 变 false 即「跑完/退出」。 */
 @Serializable
 @SerialName("brain_state")

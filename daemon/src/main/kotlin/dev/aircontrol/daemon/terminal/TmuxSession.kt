@@ -51,6 +51,23 @@ class TmuxSession(
         }
     }
 
+    /**
+     * 给 pane 里正在跑的程序发 Ctrl-C（`0x03`）。
+     *
+     * 换脑的第一步：**先请当前大脑退位**。由内核行规程翻成 SIGINT，
+     * 我们不需要知道跑的是什么。
+     */
+    fun interruptForeground(): Boolean =
+        run("tmux", "send-keys", "-t", sessionName, "C-c").exitCode == 0
+
+    /**
+     * 在 pane 里敲一行命令（换脑的第二步：新大脑上朝）。
+     * 与 [sendLine] 的区别是这里**不**默认补回车之外的语义，单纯注入一行。
+     */
+    fun typeLine(line: String): Boolean =
+        run("tmux", "send-keys", "-t", sessionName, "-l", line).exitCode == 0 &&
+            run("tmux", "send-keys", "-t", sessionName, "Enter").exitCode == 0
+
     /** 切到某个窗口——这就是「一机多脑」的切换动作。 */
     fun selectWindow(index: Int): Boolean =
         run("tmux", "select-window", "-t", "$sessionName:$index").exitCode == 0

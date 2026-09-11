@@ -17,6 +17,7 @@ import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.client.AirClient
 import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.BrainOption
 import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.view.AirTerminal
@@ -74,6 +75,19 @@ internal class ConsolePage : Pager() {
                         attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
                         for (session in ctx.sessions) {
                             sessionChip(session, ctx)
+                        }
+                    }
+                }
+
+                // 换脑：这台机器上有哪些大脑可选；点一下就换（会终止当前 CLI）
+                vif({ ctx.brains.size > 0 }) {
+                    View {
+                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
+                        Text {
+                            attr { text("换脑"); fontSize(12f); color(Color(0xFF8AB4F8)); marginRight(6f) }
+                        }
+                        for (brain in ctx.brains) {
+                            brainChip(brain, ctx)
                         }
                     }
                 }
@@ -227,6 +241,10 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 会话清单（快照帧）。对用户是「会话」，不是 tmux 窗口。 */
     var sessions by observableList<SessionInfo>()
 
+    /** 本机可用的大脑（快照帧）。换脑的前提是先看见有哪些。 */
+    var brains by observableList<BrainOption>()
+    var currentBrain by observable("")
+
     /** 粘滞修饰键的显示状态（权威在原生侧，由 modifiers 事件同步过来）。 */
     var ctrlOn by observable(false)
     var altOn by observable(false)
@@ -238,6 +256,9 @@ internal class ConsoleCtx(private val pagerId: String) {
     fun toggleModifier(name: String, lock: Boolean = false) {
         terminalRef?.view?.setModifier(name, if (lock) "lock" else "tap")
     }
+
+    /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
+    fun switchBrain(command: String) = AirClient.switchBrain(command)
 
     /** 切到某个会话（一机多脑）。 */
     fun switchSession(index: Int) = AirClient.switchSession(index)
@@ -274,6 +295,9 @@ internal class ConsoleCtx(private val pagerId: String) {
         brainRunning = AirClient.brainRunning
         sessions.clear()
         sessions.addAll(AirClient.sessions)
+        brains.clear()
+        brains.addAll(AirClient.brains)
+        currentBrain = AirClient.currentBrain
         integration = AirClient.capabilities?.integration ?: ""
         approvalsSupported = AirClient.capabilities?.approvals == "structured"
     }
@@ -346,6 +370,26 @@ private fun ViewContainer<*, *>.sessionChip(session: SessionInfo, ctx: ConsoleCt
             }
         }
         event { click { ctx.switchSession(session.index) } }
+    }
+}
+
+/** 换脑芯片：这颗大脑正在跑就高亮；点一下换过去。 */
+private fun ViewContainer<*, *>.brainChip(brain: BrainOption, ctx: ConsoleCtx) {
+    View {
+        attr {
+            marginRight(6f)
+            padding(left = 10f, top = 8f, right = 10f, bottom = 8f)
+            borderRadius(4f)
+            backgroundColor(if (brain.command == ctx.currentBrain) Color(0xFF7A5C1E) else Color(0xFF2A3138))
+        }
+        Text {
+            attr {
+                text(brain.label)
+                fontSize(12f)
+                color(if (brain.command == ctx.currentBrain) Color(0xFFFFD479) else Color(0xFFB0B8C0))
+            }
+        }
+        event { click { ctx.switchBrain(brain.command) } }
     }
 }
 
