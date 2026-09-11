@@ -177,6 +177,15 @@ public final class TerminalBuffer {
         return (internalRow < 0) ? (mTotalRows + internalRow) : (internalRow % mTotalRows);
     }
 
+    // ===== AirControl 增补（纯新增，不改动任何现有行为）=====
+    // 渲染需要逐格取「字符 + 样式」：TerminalRow.mText / getStyle / findStartOfColumn 都是 public，
+    // 唯独 mLines 是包内可见，缺一个从 Buffer 取行的入口。这里补上。
+    // 升级上游时需重新套用（见同目录 README「我们对上游做的唯一增补」）。
+    public TerminalRow getRow(int externalRow) {
+        return mLines[externalToInternalRow(externalRow)];
+    }
+    // ===== AirControl 增补结束 =====
+
     public void setLineWrap(int row) {
         mLines[externalToInternalRow(row)].mLineWrap = true;
     }

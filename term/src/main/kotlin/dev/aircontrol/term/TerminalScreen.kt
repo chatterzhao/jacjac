@@ -81,6 +81,31 @@ class TerminalScreen(
 
     fun reset() = emulator.reset()
 
+    // ---- 渲染用：逐格访问（不再分配对象，供 View 每帧调用）----
+
+    /**
+     * 写进渲染缓冲：把第 [row] 行的字符拷进 [dest]，返回实际字符数。
+     * 复用同一个 `CharArray` 可以避免每帧分配。
+     */
+    fun copyRowChars(row: Int, dest: CharArray): Int {
+        val line = buffer.getRow(row)
+        val n = minOf(line.spaceUsed, dest.size)
+        System.arraycopy(line.mText, 0, dest, 0, n)
+        return n
+    }
+
+    /** 第 [row] 行第 [col] 列对应的字符在行字符数组里的起始下标（宽字符会占两列）。 */
+    fun cellStartIndex(row: Int, col: Int): Int = buffer.getRow(row).findStartOfColumn(col)
+
+    /** 第 [row] 行第 [col] 列这个**格子**的起止字符下标；空区间表示这是宽字符的延续列。 */
+    fun cellCharRange(row: Int, col: Int): IntRange {
+        val start = cellStartIndex(row, col)
+        val end = cellStartIndex(row, col + 1)
+        return start until end
+    }
+
+    fun cellStyle(row: Int, col: Int): Long = buffer.getRow(row).getStyle(col)
+
     companion object {
         const val DEFAULT_TRANSCRIPT_ROWS = 1000
 

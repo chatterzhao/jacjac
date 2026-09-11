@@ -16,6 +16,7 @@ import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.client.AirClient
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.session.SessionState
+import dev.aircontrol.app.view.AirTerminal
 
 /**
  * Phase 1 控制台页：连接参数 / 状态 / 终端 / 截图 / 命令输入 / 审批。
@@ -119,24 +120,17 @@ internal class ConsolePage : Pager() {
                     actionButton("心跳", Color(0xFF39424A)) { AirClient.ping() }
                 }
 
-                // 终端
-                Scroller {
+                // 真终端：字节流 + 终端模拟器渲染（见 docs/terminal-pipe-design.md）。
+                // 之前的等宽 Text 只能「看」，这个能「用」——vim/htop 这类 TUI 靠它。
+                AirTerminal {
                     attr {
                         flex(1f)
                         marginTop(8f)
-                        backgroundColor(Color(0xFF0B0E11))
-                        borderRadius(6f)
-                        padding(8f)
+                        host(ctx.host)
+                        port(ctx.portText.trim().toIntOrNull() ?: 8080)
+                        pin(ctx.pinText)
                     }
-                    Text {
-                        attr {
-                            text(ctx.terminal.ifEmpty { "（终端暂无输出）" })
-                            fontFamily("monospace")
-                            fontSize(11f)
-                            lineHeight(16f)
-                            color(Color(0xFFD0D0D0))
-                        }
-                    }
+                    event { status { ctx.status = it } }
                 }
 
                 // 截图

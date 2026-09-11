@@ -19,8 +19,22 @@ Termux 主仓是 GPLv3，但仓库根目录的 `LICENSE.md` 明确列出例外�
 
 ## 我们改了什么
 
-**没有改一行代码。** 原样引入，只在**构建侧**补了两处（都在 `term/src/jvmShim/`，
-**只在 JVM 构建挂**；Android 构建挂同一份源码 + android.jar 里的真类）：
+## 我们对上游做的唯一增补
+
+渲染要逐格取「字符 + 样式」。`TerminalRow.mText` / `getStyle(col)` / `findStartOfColumn(col)`
+都是 public，唯独 `TerminalBuffer.mLines` 是包内可见——**只缺一个从 Buffer 取行的入口**。
+所以在 `TerminalBuffer` 里加了**一个纯新增方法**（不改动任何现有行为，位置有显眼注释）：
+
+```java
+public TerminalRow getRow(int externalRow) { return mLines[externalToInternalRow(externalRow)]; }
+```
+
+升级上游版本时需重新套用这一处。
+
+## 构建侧的两个垫片
+
+除上面那一处增补外，**没有改任何代码**。垫片都在 `term/src/jvmShim/`，
+**只在 JVM 构建挂**；Android 构建挂同一份源码 + android.jar 里的真类：
 
 | 垫片 | 为什么 |
 |---|---|

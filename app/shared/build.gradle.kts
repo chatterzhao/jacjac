@@ -39,6 +39,10 @@ kotlin {
             }
         }
         val androidMain by getting {
+            // 终端模拟器核心：与 daemon 侧共用同一份源码（见 docs/terminal-pipe-design.md）
+            // — vendored 的 Termux 实现（Apache-2.0）+ 我们的 Kotlin 封装 TerminalScreen。
+            // Android 上不需要 JVM 垫片：android.jar 里有真的 Base64 / KeyEvent。
+            kotlin.srcDir("../../term/src/main/kotlin")
             dependencies {
                 // 用 CIO 而非 OkHttp：OkHttp 引擎不支持 maxFrameSize 切换，
                 // 而截图帧是几百 KB 的 base64，超过默认 64KB 上限
@@ -54,6 +58,12 @@ kotlin {
 android {
     namespace = "dev.aircontrol.app"
     compileSdk = 34
+
+    // 同一份 vendored 源码（Android 用系统真的 Base64/KeyEvent，不挂 JVM 垫片）
+    sourceSets["main"].java.srcDirs(
+        "../../vendor/termux-terminal-emulator/java",
+        "../../vendor/termux-terminal-emulator/compat/java",
+    )
 
     defaultConfig {
         minSdk = 24

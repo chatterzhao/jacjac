@@ -7,8 +7,10 @@ import android.os.Bundle
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import com.tencent.kuikly.core.render.android.adapter.KuiklyRenderAdapterManager
+import com.tencent.kuikly.core.render.android.IKuiklyRenderExport
 import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegator
 import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegatorDelegate
+import dev.aircontrol.app.view.AirTerminalView
 
 /**
  * Phase 0 宿主壳：只负责把一个容器交给 Kuikly renderView，页面逻辑全在 shared 的 Kuikly 代码里。
@@ -49,6 +51,18 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
     override fun onDestroy() {
         super.onDestroy()
         delegator.onDetach()
+    }
+
+    /** 注册自定义 View：名字必须与 Kuikly 侧 `viewName()` 完全一致。 */
+    override fun registerExternalRenderView(kuiklyRenderExport: IKuiklyRenderExport) {
+        super.registerExternalRenderView(kuiklyRenderExport)
+        with(kuiklyRenderExport) {
+            renderViewExport(
+                AirTerminalView.VIEW_NAME,
+                { context -> AirTerminalRenderView(context) },
+                null,
+            )
+        }
     }
 
     private companion object {

@@ -1,0 +1,336 @@
+package dev.aircontrol.app.android
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import com.termux.terminal.TerminalColors
+import com.termux.terminal.TextStyle
+import com.tencent.kuikly.core.render.android.export.IKuiklyRenderViewExport
+import com.tencent.kuikly.core.render.android.export.KuiklyRenderCallback
+import dev.aircontrol.term.TerminalScreen
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.websocket.Frame
+import io.ktor.websocket.close
+import io.ktor.websocket.readBytes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 真终端控件（Kuikly 自定义 View 的 Android 实现）。
+ *
+ * 自持到 daemon `/term` 的 WebSocket——**字节不走 Kuikly 的属性/方法通道**
+ * （那条通道不支持二进制）。这也是 ttyd 的模型：终端组件自己管自己的 socket。
+ *
+ * 职责边界（docs/terminal-pipe-design.md §5.1）：
+ * 屏幕的权威在 tmux，daemon 只搬字节，本控件把字节**执行**成可渲染的网格。
+ */
+class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderViewExport {
+
+    private var host = ""
+    private var port = 8080
+    private var pin = ""
+
+    private var statusCallback: KuiklyRenderCallback? = null
+    private var scope: CoroutineScope? = null
+    private var client: HttpClient? = null
+    private var socket: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession? = null
+
+    /** 终端模拟器：字节进，字符网格出。与 daemon 侧共用同一份实现。 */
+    private val screen = TerminalScreen(cols = DEFAULT_COLS, rows = DEFAULT_ROWS)
+
+    private var cols = DEFAULT_COLS
+    private var rows = DEFAULT_ROWS
+
+    // ---- 渲染 ----
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        textSize = 28f
+    }
+
+    /** 一格的实际像素宽高，按当前字号量出来。 */
+    private var cellW = 0f
+    private var cellH = 0f
+
+    /** 每行字符的复用缓冲，避免每帧分配。 */
+    private var rowChars = CharArray(0)
+
+    init {
+        setBackgroundColor(DEFAULT_BG)
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    override fun setProp(propKey: String, propValue: Any): Boolean = when (propKey) {
+        "host" -> {
+            host = propValue as? String ?: ""
+            maybeConnect()
+            true
+        }
+        "port" -> {
+            port = (propValue as? Number)?.toInt() ?: 8080
+            maybeConnect()
+            true
+        }
+        "pin" -> {
+            pin = propValue as? String ?: ""
+            maybeConnect()
+            true
+        }
+        "status" -> {
+            statusCallback = propValue as KuiklyRenderCallback
+            true
+        }
+        else -> super.setProp(propKey, propValue)
+    }
+
+    override fun call(method: String, params: String?, callback: KuiklyRenderCallback?): Any? =
+        super.call(method, params, callback)
+
+    // ---- 连接与字节搬运 ----
+
+    private var connected = false
+
+    private fun maybeConnect() {
+        if (connected || host.isBlank() || pin.isBlank()) return
+        connected = true
+        val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope = s
+        s.launch {
+            try {
+                val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
+                client = http
+                val ws = http.webSocketSession(
+                    "ws://$host:$port/term?pin=$pin&cols=$cols&rows=$rows",
+                )
+                socket = ws
+                notifyStatus("终端已连接 $host:$port")
+                for (frame in ws.incoming) {
+                    if (frame is Frame.Binary) {
+                        val bytes = frame.readBytes()
+                        // 模拟器非线程安全；喂字节与绘制都在主线程串行
+                        withContext(Dispatchers.Main) {
+                            screen.feed(bytes)
+                            invalidate()
+                        }
+                    }
+                }
+                notifyStatus("终端已断开")
+            } catch (e: Exception) {
+                notifyStatus("终端连接失败：${e.message}")
+            }
+        }
+    }
+
+    private fun notifyStatus(text: String) {
+        // Kuikly 的事件通道按 JSON 解析参数，必须传 Map/JSONObject 而非裸字符串
+        statusCallback?.invoke(mapOf("text" to text))
+    }
+
+    /** 把按键/输入字节送回 daemon——**daemon 不理解语义，原样写进 PTY**。 */
+    private fun sendBytes(bytes: ByteArray) {
+        val ws = socket ?: return
+        scope?.launch { runCatching { ws.send(Frame.Binary(true, bytes)) } }
+    }
+
+    // ---- 触摸：点了终端就把焦点和软键盘拿过来 ----
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.action == android.view.MotionEvent.ACTION_DOWN) {
+            requestFocus()
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
+                as? android.view.inputmethod.InputMethodManager
+            imm?.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+        return true
+    }
+
+    // ---- 尺寸：网格由控件大小决定（这正是 capture-pane 做不到的）----
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w <= 0 || h <= 0) return
+        // 用字号反推一行能放多少格；字号按屏宽自适应，保证 40 列左右可读
+        val targetCols = (w / (paint.textSize * 0.62f)).toInt().coerceAtLeast(20)
+        cellW = w.toFloat() / targetCols
+        cellH = paint.textSize * 1.35f
+        val newCols = targetCols
+        val newRows = (h / cellH).toInt().coerceAtLeast(5)
+        if (newCols == cols && newRows == rows) return
+        cols = newCols
+        rows = newRows
+        screen.resize(cols, rows)
+        if (rowChars.size < cols * 2) rowChars = CharArray(cols * 2)
+        sendControl("""{"type":"resize","cols":$cols,"rows":$rows}""")
+        invalidate()
+    }
+
+    private fun sendControl(json: String) {
+        val ws = socket ?: return
+        scope?.launch { runCatching { ws.send(Frame.Text(json)) } }
+    }
+
+    // ---- 绘制 ----
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val defaultFg = TerminalColors.COLOR_SCHEME.mDefaultColors[TextStyle.COLOR_INDEX_FOREGROUND]
+        val defaultBg = TerminalColors.COLOR_SCHEME.mDefaultColors[TextStyle.COLOR_INDEX_BACKGROUND]
+        paint.textSize = cellH / 1.35f
+        val baselineOffset = cellH * 0.78f
+
+        for (y in 0 until rows) {
+            var x = 0
+            while (x < cols) {
+                val range = screen.cellCharRange(y, x)
+                val style = screen.cellStyle(y, x)
+                val fg = colorOf(TextStyle.decodeForeColor(style))
+                val bg = colorOf(TextStyle.decodeBackColor(style))
+
+                // 背景：每个格子都画（宽字符的延续列 range 为空，跳过即可）
+                if (range.isEmpty()) {
+                    x++
+                    continue
+                }
+                if (bg != defaultBg) {
+                    paint.color = bg
+                    canvas.drawRect(x * cellW, y * cellH, (x + range.count()) * cellW, (y + 1) * cellH, paint)
+                }
+
+                val text = String(rowText(y), range.first, range.count())
+                if (text.isNotBlank()) {
+                    paint.color = fg
+                    paint.isFakeBoldText = (TextStyle.decodeEffect(style) and TextStyle.CHARACTER_ATTRIBUTE_BOLD) != 0
+                    paint.isUnderlineText = (TextStyle.decodeEffect(style) and TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE) != 0
+                    canvas.drawText(text, x * cellW, y * cellH + baselineOffset, paint)
+                }
+                x += range.count()
+            }
+        }
+    }
+
+    /** 取第 y 行的字符（复用缓冲，避免每帧分配）。 */
+    private fun rowText(y: Int): CharArray {
+        val n = screen.copyRowChars(y, rowChars)
+        return rowChars
+    }
+
+    /**
+     * `decodeForeColor/decodeBackColor` 的返回值有两种可能：
+     * - **调色板索引**：0..NUM_INDEXED_COLORS-1，要去查表；
+     * - **真彩色**：`0xff000000 | rgb`，作为 Int 是负数，直接用。
+     *
+     * （TRUECOLOR 标志位在 TextStyle 里是 private，所以按取值范围区分。）
+     */
+    private fun colorOf(value: Int): Int =
+        if (value in 0 until TextStyle.NUM_INDEXED_COLORS) {
+            TerminalColors.COLOR_SCHEME.mDefaultColors.getOrElse(value) { value }
+        } else {
+            value
+        }
+
+    // ---- 输入 ----
+
+    /**
+     * 软键盘：文字走 InputConnection 的提交回调，转成 UTF-8 字节发走。
+     * 硬件键走 [onKeyDown]，用终端模拟器的按键表翻译成转义序列。
+     */
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+        // 关掉联想/自动纠错：终端里这些会污染输入
+        outAttrs.inputType = InputType.TYPE_NULL
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_ACTION_NONE
+        return object : BaseInputConnection(this, true) {
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                text?.toString()?.let { sendBytes(it.toByteArray()) }
+                return true
+            }
+
+            override fun sendKeyEvent(event: KeyEvent?): Boolean {
+                if (event?.action == KeyEvent.ACTION_DOWN) handleKeyCode(event)
+                return true
+            }
+
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                repeat(beforeLength.coerceAtMost(64)) { sendBytes(byteArrayOf(0x7f)) }
+                return true
+            }
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (handleKeyCode(event)) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    /**
+     * 按键 → 终端字节。两条路径都要走：
+     * 1. 特殊键（方向键/F1/Tab/回车…）走 vendored 的按键表，翻译成转义序列；
+     * 2. **普通字符走 `unicodeChar`**——`inputType = TYPE_NULL` 时软键盘不发 commitText，
+     *    而是发带 unicodeChar 的按键事件（Gboard 等的行为）。
+     */
+    private fun handleKeyCode(event: KeyEvent): Boolean {
+        val mod = (if (event.isShiftPressed) 1 else 0) or
+            (if (event.isAltPressed) 2 else 0) or
+            (if (event.isCtrlPressed) 4 else 0)
+
+        com.termux.terminal.KeyHandler.getCode(event.keyCode, mod, false, false)?.let {
+            sendBytes(it.toByteArray())
+            return true
+        }
+
+        val cp = event.unicodeChar
+        if (cp != 0) {
+            sendBytes(encodeChar(cp, event.isCtrlPressed, event.isAltPressed))
+            return true
+        }
+        return false
+    }
+
+    /** 普通字符 → UTF-8 字节；Ctrl/Alt 修饰按终端的惯例处理。 */
+    private fun encodeChar(codePoint: Int, ctrl: Boolean, alt: Boolean): ByteArray {
+        if (ctrl) {
+            val lower = Character.toLowerCase(codePoint)
+            val c = if (lower in 'a'.code..'z'.code) lower - 'a'.code + 1 else codePoint and 0x1f
+            return byteArrayOf(c.toByte())
+        }
+        val bytes = String(Character.toChars(codePoint)).toByteArray()
+        // Alt 在终端里就是前缀一个 ESC
+        return if (alt) byteArrayOf(0x1b) + bytes else bytes
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        val s = scope
+        val ws = socket
+        val http = client
+        scope = null
+        socket = null
+        client = null
+        connected = false
+        // close 是挂起的，得在协程里收尾
+        s?.launch {
+            runCatching { ws?.close() }
+            runCatching { http?.close() }
+        }
+        s?.cancel()
+    }
+
+    private companion object {
+        const val DEFAULT_COLS = 80
+        const val DEFAULT_ROWS = 24
+        const val DEFAULT_BG = 0xFF14171A.toInt()
+    }
+}
