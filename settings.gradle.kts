@@ -18,3 +18,4 @@ dependencyResolutionManagement {
 rootProject.name = "aircontrol"
 include(":daemon")
 include(":client")
+include(":term")

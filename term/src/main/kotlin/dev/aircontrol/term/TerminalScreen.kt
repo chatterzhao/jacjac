@@ -1,0 +1,105 @@
+package dev.aircontrol.term
+
+import com.termux.terminal.TerminalBuffer
+import com.termux.terminal.TerminalEmulator
+import com.termux.terminal.TerminalOutput
+import com.termux.terminal.TerminalSession
+import com.termux.terminal.TerminalSessionClient
+
+/**
+ * 终端屏幕：把 PTY 的**原始字节**执行成字符网格。
+ *
+ * 这是「终端管道」的另一半（见 [docs/terminal-pipe-design.md]）：
+ * daemon 只搬运字节，字节里全是**指令**（`ESC[2J` 清屏、`ESC[3;5H` 定位…），
+ * 必须有人执行它们、维护一张 (行,列) 网格——就是本类。
+ *
+ * **同一份实现对两端都适用**：
+ * - 执行端（JVM）：维护权威屏幕，用于无 tmux 时的重连重绘、以及脏行差量推送
+ * - 控制端（Android）：渲染手机屏幕
+ *
+ * 底层是 vendored 的 Termux 终端模拟器（Apache-2.0），我们只做封装。
+ */
+class TerminalScreen(
+    cols: Int,
+    rows: Int,
+    transcriptRows: Int = DEFAULT_TRANSCRIPT_ROWS,
+) {
+    /** 模拟器回调出来的「要写回 PTY 的字节」——比如它自己生成的应答序列。 */
+    var onWriteToPty: ((ByteArray) -> Unit)? = null
+
+    private val emulator: TerminalEmulator
+
+    init {
+        val output = object : TerminalOutput() {
+            override fun write(data: ByteArray, offset: Int, count: Int) {
+                onWriteToPty?.invoke(data.copyOfRange(offset, offset + count))
+            }
+
+            override fun titleChanged(oldTitle: String?, newTitle: String?) = Unit
+            override fun onCopyTextToClipboard(text: String?) = Unit
+            override fun onPasteTextFromClipboard() = Unit
+            override fun onBell() = Unit
+            override fun onColorsChanged() = Unit
+        }
+        emulator = TerminalEmulator(output, cols, rows, transcriptRows, NO_OP_CLIENT)
+    }
+
+    val columns: Int get() = emulator.mColumns
+    val screenRows: Int get() = emulator.mRows
+
+    /** 备用屏（vim/htop/less 的 TUI 跑在这上面）。 */
+    val isAlternateBuffer: Boolean get() = emulator.isAlternateBufferActive
+
+    val cursorRow: Int get() = emulator.cursorRow
+    val cursorCol: Int get() = emulator.cursorCol
+
+    val title: String? get() = emulator.title
+
+    /** 吃进 PTY 的原始字节。这是唯一的输入口——不需要按 CLI 区分。 */
+    fun feed(bytes: ByteArray, length: Int = bytes.size) {
+        emulator.append(bytes, length)
+    }
+
+    fun feed(text: String) = feed(text.toByteArray())
+
+    /** 客户端把屏幕网格尺寸告诉模拟器；内核侧由 PTY 的 TIOCSWINSZ 负责。 */
+    fun resize(cols: Int, rows: Int) = emulator.resize(cols, rows)
+
+    private val buffer: TerminalBuffer get() = emulator.screen
+
+    /** 第 [y] 行（0 起，屏幕内）的文本，去掉行尾空白。 */
+    fun line(y: Int): String =
+        buffer.getSelectedText(0, y, columns, y).trimEnd()
+
+    /** 当前可见屏幕的全部行。 */
+    fun lines(): List<String> = (0 until screenRows).map(::line)
+
+    /** 含回滚缓冲的全文。 */
+    fun transcript(): String = buffer.transcriptText
+
+    fun reset() = emulator.reset()
+
+    companion object {
+        const val DEFAULT_TRANSCRIPT_ROWS = 1000
+
+        /** 模拟器要的客户端回调里，我们只关心「屏幕变了」和日志；其余用不上。 */
+        private val NO_OP_CLIENT = object : TerminalSessionClient {
+            override fun onTextChanged(changedSession: TerminalSession?) = Unit
+            override fun onTitleChanged(changedSession: TerminalSession?) = Unit
+            override fun onSessionFinished(finishedSession: TerminalSession?) = Unit
+            override fun onCopyTextToClipboard(session: TerminalSession?, text: String?) = Unit
+            override fun onPasteTextFromClipboard(session: TerminalSession?) = Unit
+            override fun onBell(session: TerminalSession?) = Unit
+            override fun onColorsChanged(session: TerminalSession?) = Unit
+            override fun onTerminalCursorStateChange(state: Boolean) = Unit
+            override fun getTerminalCursorStyle(): Int? = null
+            override fun logError(tag: String?, message: String?) = Unit
+            override fun logWarn(tag: String?, message: String?) = Unit
+            override fun logInfo(tag: String?, message: String?) = Unit
+            override fun logDebug(tag: String?, message: String?) = Unit
+            override fun logVerbose(tag: String?, message: String?) = Unit
+            override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) = Unit
+            override fun logStackTrace(tag: String?, e: Exception?) = Unit
+        }
+    }
+}

@@ -15,6 +15,7 @@ dependencies {
     testImplementation(kotlin("test"))
     // 真实链路 E2E：daemon 起真服务，用 client 的 AirSession 驱动
     testImplementation(project(":client"))
+    implementation(project(":term"))
     testImplementation("io.ktor:ktor-client-core:2.3.12")
     testImplementation("io.ktor:ktor-client-cio:2.3.12")
     testImplementation("io.ktor:ktor-client-websockets:2.3.12")

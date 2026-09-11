@@ -1,0 +1,49 @@
+# vendored: Termux `terminal-emulator`
+
+终端模拟器核心，来自 [termux/termux-app](https://github.com/termux/termux-app) 的
+`terminal-emulator` 模块，固定 tag **v0.118.0**。
+
+## 许可证：Apache-2.0
+
+Termux 主仓是 GPLv3，但仓库根目录的 `LICENSE.md` 明确列出例外：
+
+> The `termux/termux-app` repository is released under [GPLv3 only] license.
+> **Exceptions**: [Terminal Emulator for Android] code is used which is released under
+> [Apache 2.0] license. Check `terminal-view` and `terminal-emulator` libraries.
+
+`terminal-emulator` 源自 `jackpal/Android-Terminal-Emulator`（Apache-2.0）。
+**本目录下的代码按 Apache-2.0 使用。**
+
+> ⚠️ JitPack 上的 POM 把 license 写成 `Other`，自动扫描工具会报警。
+> 我们的依据是上面这段仓库例外声明 + jackpal 的上游许可。
+
+## 我们改了什么
+
+**没有改一行代码。** 原样引入，只在构建侧补了一个垫片：
+
+| 需要的东西 | 为什么 |
+|---|---|
+| `android.util.Base64.decode` | 核心代码里**唯一**的 Android 依赖（OSC 52 剪贴板）。JVM 构建用 `term/src/main/java/android/util/Base64.java` 补上；Android 构建用系统真类 |
+
+## 为什么是这几个文件
+
+只取了模拟器核心，**没有取** `TerminalSession` / `JNI`（那是 PTY 生命周期 + 原生代码，
+我们已经有 `pty4j` 了）：
+
+| 文件 | 作用 |
+|---|---|
+| `TerminalEmulator.java` | VT 模拟器本体：`append(byte[], int)` 吃字节，维护屏幕 |
+| `TerminalBuffer.java` / `TerminalRow.java` | 字符网格 + 回滚缓冲 |
+| `TextStyle.java` | 单元格样式（颜色、粗体…） |
+| `WcWidth.java` | Unicode 15 宽字符表（CJK/emoji 对齐） |
+| `TerminalOutput.java` | 输出回调接口（我们要实现的） |
+| `TerminalColors.java` / `TerminalColorScheme.java` | 调色板 |
+| `ByteQueue.java` | 输入字节队列 |
+
+## 怎么用
+
+```java
+TerminalEmulator emulator = new TerminalEmulator(output, 80, 24, 1000, client);
+emulator.append(bytesFromPty, bytesFromPty.length);   // 字节进去
+TerminalBuffer screen = emulator.getScreen();          // 字符网格出来
+```
