@@ -24,6 +24,37 @@ class TmuxSession(
         run("tmux", "set-option", "-t", sessionName, "mouse", "on")
     }
 
+    /**
+     * 列出一个窗口的信息：索引、名字、pane 里在跑什么、是不是当前窗口。
+     * 用 `|` 当分隔符——窗口名里可能有空格。
+     */
+    data class WindowInfo(val index: Int, val name: String, val command: String, val active: Boolean)
+
+    /**
+     * 本会话下的全部窗口。
+     *
+     * 对用户的说法是「**会话**」（一个会话 = 一个在跑的大脑），
+     * 「窗口」是实现细节——[docs/scope-and-differentiation.md] 要求去 SSH 化，
+     * 界面不该暴露 tmux 的概念。
+     */
+    fun listWindows(): List<WindowInfo> {
+        val result = run(
+            "tmux", "list-windows", "-t", sessionName,
+            "-F", "#{window_index}|#{window_name}|#{pane_current_command}|#{window_active}",
+        )
+        if (result.exitCode != 0) return emptyList()
+        return result.stdout.lines().mapNotNull { line ->
+            val parts = line.split('|')
+            if (parts.size < 4) return@mapNotNull null
+            val index = parts[0].toIntOrNull() ?: return@mapNotNull null
+            WindowInfo(index = index, name = parts[1], command = parts[2], active = parts[3] == "1")
+        }
+    }
+
+    /** 切到某个窗口——这就是「一机多脑」的切换动作。 */
+    fun selectWindow(index: Int): Boolean =
+        run("tmux", "select-window", "-t", "$sessionName:$index").exitCode == 0
+
     /** 全量画面（含 ANSI 颜色转义），直接喂给 xterm.js。 */
     fun captureScreen(): String {
         val result = run("tmux", "capture-pane", "-p", "-e", "-t", sessionName)

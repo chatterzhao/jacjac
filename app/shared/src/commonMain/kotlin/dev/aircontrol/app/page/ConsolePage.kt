@@ -8,6 +8,7 @@ import com.tencent.kuikly.core.base.ViewRef
 import com.tencent.kuikly.core.directives.vif
 import com.tencent.kuikly.core.pager.Pager
 import com.tencent.kuikly.core.reactive.handler.observable
+import com.tencent.kuikly.core.reactive.handler.observableList
 import com.tencent.kuikly.core.timer.setTimeout
 import com.tencent.kuikly.core.views.Image
 import com.tencent.kuikly.core.views.Input
@@ -16,6 +17,7 @@ import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.client.AirClient
 import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.view.AirTerminal
 import dev.aircontrol.app.view.AirTerminalView
@@ -63,6 +65,16 @@ internal class ConsolePage : Pager() {
                         text(if (ctx.integration.isEmpty()) ctx.status else "${ctx.status} · ${ctx.integration}")
                         fontSize(13f)
                         color(if (ctx.connected) Color(0xFF5DD37C) else Color(0xFF8AB4F8))
+                    }
+                }
+
+                // 会话切换条（一机多脑）：这里对用户说是「会话」，不是 tmux 窗口
+                vif({ ctx.sessions.size > 1 }) {
+                    View {
+                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
+                        for (session in ctx.sessions) {
+                            sessionChip(session, ctx)
+                        }
                     }
                 }
 
@@ -212,6 +224,9 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 大脑是否在跑（ADR-6 的进程观测）。 */
     var brainRunning by observable(false)
 
+    /** 会话清单（快照帧）。对用户是「会话」，不是 tmux 窗口。 */
+    var sessions by observableList<SessionInfo>()
+
     /** 粘滞修饰键的显示状态（权威在原生侧，由 modifiers 事件同步过来）。 */
     var ctrlOn by observable(false)
     var altOn by observable(false)
@@ -223,6 +238,9 @@ internal class ConsoleCtx(private val pagerId: String) {
     fun toggleModifier(name: String, lock: Boolean = false) {
         terminalRef?.view?.setModifier(name, if (lock) "lock" else "tap")
     }
+
+    /** 切到某个会话（一机多脑）。 */
+    fun switchSession(index: Int) = AirClient.switchSession(index)
 
     /** 常用键条：把特殊键送进终端。 */
     fun onKey(key: String) {
@@ -254,6 +272,8 @@ internal class ConsoleCtx(private val pagerId: String) {
         screenshotUri = AirClient.screenshotUri
         pendingApproval = AirClient.pendingApproval
         brainRunning = AirClient.brainRunning
+        sessions.clear()
+        sessions.addAll(AirClient.sessions)
         integration = AirClient.capabilities?.integration ?: ""
         approvalsSupported = AirClient.capabilities?.approvals == "structured"
     }
@@ -306,6 +326,26 @@ private fun ViewContainer<*, *>.field(
         }
         ref { it.view?.setText(value) }
         event { textDidChange { onChange(it.text) } }
+    }
+}
+
+/** 会话芯片：显示这个会话里跑的是什么大脑，当前会话高亮；点一下切过去。 */
+private fun ViewContainer<*, *>.sessionChip(session: SessionInfo, ctx: ConsoleCtx) {
+    View {
+        attr {
+            marginRight(6f)
+            padding(8f)
+            borderRadius(4f)
+            backgroundColor(if (session.active) Color(0xFF2F6FEB) else Color(0xFF2A3138))
+        }
+        Text {
+            attr {
+                text(session.command.ifBlank { session.name })
+                fontSize(12f)
+                color(if (session.active) Color.WHITE else Color(0xFFB0B8C0))
+            }
+        }
+        event { click { ctx.switchSession(session.index) } }
     }
 }
 

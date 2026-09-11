@@ -69,6 +69,25 @@ data class ApprovalDecision(
     val allow: Boolean,
 ) : AirMessage
 
+/** daemon→客户端：会话清单（**快照帧**，整体覆盖，不靠回放）。 */
+@Serializable
+@SerialName("sessions")
+data class Sessions(val items: List<SessionInfo>) : AirMessage
+
+/** 一个会话（一个大脑）。 */
+@Serializable
+data class SessionInfo(
+    val index: Int,
+    val name: String,
+    val command: String,
+    val active: Boolean,
+)
+
+/** 客户端→daemon：切换到某个会话（一机多脑的切换）。 */
+@Serializable
+@SerialName("switch_session")
+data class SwitchSession(val index: Int) : AirMessage
+
 /** daemon→客户端：大脑（AI CLI）的运行状态变化；running 由 true 变 false 即「跑完/退出」。 */
 @Serializable
 @SerialName("brain_state")

@@ -7,6 +7,7 @@ import dev.aircontrol.app.notify.stopKeepAlive
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.Output
+import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.AirSession
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.util.stripAnsi
@@ -37,6 +38,10 @@ object AirClient {
     var pendingApproval: ApprovalRequest? = null
         private set
     var brainRunning: Boolean = false
+        private set
+
+    /** 会话清单（快照帧，整体覆盖）。对用户是「会话」，不是 tmux 窗口。 */
+    var sessions: List<SessionInfo> = emptyList()
         private set
     var terminal: String = ""
         private set
@@ -79,6 +84,10 @@ object AirClient {
             pendingApproval = req
             changed()
         }
+        session.onSessions = { snapshot ->
+            sessions = snapshot.items
+            changed()
+        }
         session.onBrainState = { brain ->
             if (!brain.running) postBrainExitedNotification(brain.command)
             brainRunning = brain.running
@@ -116,6 +125,9 @@ object AirClient {
     fun requestScreenshot() = session.requestScreenshot()
 
     fun ping() = session.ping()
+
+    /** 切到某个会话。 */
+    fun switchSession(index: Int) = session.switchSession(index)
 
     fun decideApproval(allow: Boolean) {
         val req = pendingApproval ?: return

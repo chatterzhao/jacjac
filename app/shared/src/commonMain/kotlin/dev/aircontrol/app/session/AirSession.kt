@@ -11,6 +11,8 @@ import dev.aircontrol.app.protocol.Ping
 import dev.aircontrol.app.protocol.Prompt
 import dev.aircontrol.app.protocol.Screenshot
 import dev.aircontrol.app.protocol.ScreenshotReq
+import dev.aircontrol.app.protocol.Sessions
+import dev.aircontrol.app.protocol.SwitchSession
 import dev.aircontrol.app.protocol.decodeMessageOrNull
 import dev.aircontrol.app.protocol.encodeMessage
 import io.ktor.client.HttpClient
@@ -76,6 +78,9 @@ class AirSession(
     /** 大脑起落（跑起来了 / 退出了）。退出即「跑完或异常」——只报事实。 */
     var onBrainState: ((BrainState) -> Unit)? = null
 
+    /** 会话清单（快照帧，整体覆盖）。 */
+    var onSessions: ((Sessions) -> Unit)? = null
+
     private var host = ""
     private var port = 0
     private var pin = ""
@@ -132,6 +137,14 @@ class AirSession(
 
     fun ping() {
         scope.launch { runCatching { send(encodeMessage(Ping(nowMillis()))) } }
+    }
+
+    /** 切到某个会话——一机多脑。 */
+    fun switchSession(index: Int) {
+        scope.launch {
+            runCatching { send(encodeMessage(SwitchSession(index))) }
+                .onFailure { notifyError("切换会话失败：${it.message}") }
+        }
     }
 
     /**
@@ -248,6 +261,7 @@ class AirSession(
             is Capabilities -> onCapabilities?.invoke(msg)
             is ApprovalRequest -> onApprovalRequest?.invoke(msg)
             is BrainState -> onBrainState?.invoke(msg)
+            is Sessions -> onSessions?.invoke(msg)
             is dev.aircontrol.app.protocol.Output -> notifyOutput(msg.data)
             else -> Unit
         }

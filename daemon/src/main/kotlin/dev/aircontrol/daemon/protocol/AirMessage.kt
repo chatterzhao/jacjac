@@ -91,6 +91,36 @@ data class ApprovalDecision(
 ) : AirMessage
 
 /**
+ * daemon→客户端：会话清单（**快照帧**）。
+ *
+ * 按 protocol.md 第 2 节，快照帧整体覆盖本地状态、**不进事件日志**——
+ * 所以它每次都是全量，客户端重连后拿到最新的即可，不靠回放。
+ *
+ * 对用户的说法是「会话」（= 一个在跑的大脑），不是 tmux 窗口。
+ */
+@Serializable
+@SerialName("sessions")
+data class Sessions(
+    val items: List<SessionInfo>,
+) : AirMessage
+
+/** 一个会话（一个大脑）。 */
+@Serializable
+data class SessionInfo(
+    val index: Int,
+    val name: String,
+    val command: String,
+    val active: Boolean,
+)
+
+/** 客户端→daemon：切换到某个会话（一机多脑的切换）。 */
+@Serializable
+@SerialName("switch_session")
+data class SwitchSession(
+    val index: Int,
+) : AirMessage
+
+/**
  * daemon→客户端：大脑（AI CLI）的运行状态变化。
  *
  * 信号源是 tmux pane 的进程观测（ADR-6）：pane 里跑的是 shell 就没有大脑，

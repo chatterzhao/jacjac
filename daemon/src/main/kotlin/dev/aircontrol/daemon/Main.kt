@@ -15,6 +15,9 @@ import dev.aircontrol.daemon.protocol.Pong
 import dev.aircontrol.daemon.protocol.Prompt
 import dev.aircontrol.daemon.protocol.Screenshot
 import dev.aircontrol.daemon.protocol.ScreenshotReq
+import dev.aircontrol.daemon.protocol.SessionInfo
+import dev.aircontrol.daemon.protocol.Sessions
+import dev.aircontrol.daemon.protocol.SwitchSession
 import dev.aircontrol.daemon.protocol.airMessageJson
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
 import dev.aircontrol.daemon.protocol.encodeMessage
@@ -139,6 +142,8 @@ class DaemonServer(
             refreshIntegration()
             // 先告诉手机「本机大脑能提供什么」，UI 据此适配（ADR-8）
             sendJson(integration.toCapabilities())
+            // 会话清单是快照帧（protocol.md §2）：整体覆盖，不靠回放
+            pushSessions()
             // 推送、重估、接收各占一个协程，WS 全双工
             val pushJob = launch { pushLoop() }
             val watchJob = launch { watchLoop() }
@@ -191,6 +196,7 @@ class DaemonServer(
         while (true) {
             delay(WATCH_INTERVAL_MS)
             if (refreshIntegration()) sendJson(integration.toCapabilities())
+            if (sessionsChanged()) pushSessions()
             observeBrain()
         }
     }
@@ -290,6 +296,29 @@ class DaemonServer(
         }
     }
 
+    // ---- 会话清单（快照帧）----
+
+    /** 上一次推给客户端的清单签名，用于「变了才推」。 */
+    @Volatile
+    private var lastSessionsSignature = ""
+
+    private fun sessionSnapshot(): Sessions = Sessions(
+        items = tmux.listWindows().map {
+            SessionInfo(index = it.index, name = it.name, command = it.command, active = it.active)
+        },
+    )
+
+    private suspend fun WebSocketSession.pushSessions() {
+        val snapshot = sessionSnapshot()
+        lastSessionsSignature = snapshot.items.joinToString("|") { "${it.index}:${it.name}:${it.command}:${it.active}" }
+        sendJson(snapshot)
+    }
+
+    private fun sessionsChanged(): Boolean {
+        val now = tmux.listWindows().joinToString("|") { "${it.index}:${it.name}:${it.command}:${it.active}" }
+        return now != lastSessionsSignature
+    }
+
     /** 输出推送循环：全量画面 diff（内容变化才发）。 */
     private suspend fun WebSocketSession.pushLoop() {
         var lastScreen = ""
@@ -323,6 +352,13 @@ class DaemonServer(
                     if (!broker.decide(msg.id, msg.allow)) {
                         sendJson(Error("E_APPROVAL_STALE", "该审批已失效或已被处理"))
                     }
+                }
+                is SwitchSession -> {
+                    if (!tmux.selectWindow(msg.index)) {
+                        sendJson(Error("E_SESSION_NOT_FOUND", "找不到该会话：${msg.index}"))
+                    }
+                    // tmux 切窗口后会整屏重绘，终端画面由字节流自己更新，这里只需更新清单
+                    pushSessions()
                 }
                 is Ping -> sendJson(Pong(msg.ts))
                 else -> sendJson(Error("E_UNSUPPORTED", "unexpected message"))
