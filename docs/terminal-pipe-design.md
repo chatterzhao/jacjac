@@ -250,8 +250,27 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 
 退出 vim 后备用屏正确恢复。全程零逐 CLI 代码。
 
-**下一步（Stage 2）**：给 Kuikly 写一个自定义 View 渲染这张网格
-（`kuikly-expand-view` 模式），接上 `/term` 的 WebSocket。做完手机上就能跑 vim。
+### 6.6.2 Stage 2 完成：手机端真终端（2026-09-10）
+
+手机侧已把 `/term` 的字节流**执行**成字符网格并逐格绘制：
+
+| 件 | 位置 | 职责 |
+|---|---|---|
+| `AirTerminalView` | app/shared（Kuikly 侧） | 只是「在哪儿放一个终端、连哪台机器」 |
+| `AirTerminalRenderView` | app/androidApp | 自持 WebSocket、喂字节、逐格画、翻译按键 |
+
+**实测**（emulator-5554 → macOS daemon，真 tmux）：
+
+1. 连上即显示真 shell 提示符，tmux 状态栏**带颜色**（绿底会话名、蓝底窗口号）→ 颜色渲染对
+2. 手机键盘输入 `vim` + 回车 → 手机上完整渲染 VIM 启动屏，`~` 是蓝色
+3. `:q!` → **备用屏正确复原**，状态栏回到 `0:zsh`
+
+**这一屏就是「能用」与「能看」的分界**：等宽 Text 永远做不出第 3 步。
+
+三个踩到的坑（写下来免得重踩）：
+- **Kuikly 事件回调的参数必须是 JSONObject**——传裸 String 会直接把 App 打崩
+- **`inputType = TYPE_NULL` 下软键盘不发 `commitText`**，字符在 `unicodeChar` 里，两条路径都要走
+- 自定义 View 要主动 `requestFocus()`，否则输入会跑到别处（我们的第一次尝试把 `vim` 打进了主机输入框）
 
 ## 7. 开源对照：直接能用什么、抄什么、别碰什么
 
