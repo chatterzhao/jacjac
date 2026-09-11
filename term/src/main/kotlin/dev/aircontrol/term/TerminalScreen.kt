@@ -96,6 +96,17 @@ class TerminalScreen(
         )
     }
 
+    /**
+     * 一次「点击」：按下 + 抬起。
+     *
+     * 远端开了鼠标上报时才有意义——tmux 的鼠标选中、vim 的 `:set mouse=a` 都靠它。
+     * 坐标是**终端格**（1 起），不是像素。
+     */
+    fun sendMouseClick(col: Int, row: Int) {
+        emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, col, row, true)
+        emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, col, row, false)
+    }
+
     private val buffer: TerminalBuffer get() = emulator.screen
 
     /** 第 [y] 行（0 起，屏幕内）的文本，去掉行尾空白。 */

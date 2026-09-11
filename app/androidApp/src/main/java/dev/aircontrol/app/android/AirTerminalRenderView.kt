@@ -277,12 +277,26 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                     scrollBy(dy)
                 }
             }
+            android.view.MotionEvent.ACTION_UP -> {
+                // 没越过阈值的「点按」= 鼠标点击（远端开了鼠标上报才有意义）
+                if (!scrolling) sendTapAt(event.getX(), event.getY())
+                scrolling = false
+            }
             android.view.MotionEvent.ACTION_POINTER_UP,
-            android.view.MotionEvent.ACTION_UP,
             android.view.MotionEvent.ACTION_CANCEL,
             -> scrolling = false
         }
         return true
+    }
+
+    /** 把点按位置换算成终端格并送出一次点击。 */
+    private fun sendTapAt(x: Float, y: Float) {
+        if (cellW <= 0f || cellH <= 0f) return
+        if (!screen.isMouseTrackingActive) return
+        // 屏幕上显示的是「第 bufferRow 行」，点击要落在同一行上
+        val col = (x / cellW).toInt().coerceIn(0, cols - 1) + 1
+        val row = (y / cellH).toInt().coerceIn(0, rows - 1) + 1
+        screen.sendMouseClick(col, row)
     }
 
     /**
