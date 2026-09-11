@@ -1,0 +1,168 @@
+package dev.aircontrol.daemon
+
+import dev.aircontrol.daemon.terminal.TmuxSession
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.server.engine.ApplicationEngine
+import io.ktor.websocket.Frame
+import io.ktor.websocket.close
+import io.ktor.websocket.readText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.io.ByteArrayOutputStream
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * `/term` 端点的验收：**终端字节流真的能从网络那头送出去**。
+ *
+ * 这是 docs/terminal-pipe-design.md 里「daemon 只搬运字节」那半边的自动化证明；
+ * 渲染那半由 tools/term-client-check.mjs 人工核对（它同时是手机侧客户端的原型）。
+ */
+class TerminalStreamTest {
+
+    private companion object {
+        const val PIN = "424242"
+        const val TIMEOUT_MS = 20_000L
+    }
+
+    private var engine: ApplicationEngine? = null
+    private var sessionName: String = ""
+
+    @AfterTest
+    fun tearDown() {
+        engine?.stop(100, 500)
+        engine = null
+        if (sessionName.isNotEmpty()) {
+            runCatching { ProcessBuilder("tmux", "kill-session", "-t", sessionName).start().waitFor() }
+        }
+    }
+
+    private fun startDaemon(): Int {
+        sessionName = "aircontrol-term-${ProcessHandle.current().pid()}-${System.nanoTime()}"
+        val e = DaemonServer(port = 0, pin = PIN, tmux = TmuxSession(sessionName)).start(wait = false)
+        engine = e
+        return runBlocking { e.resolvedConnectors().first().port }
+    }
+
+    /** 裸 WS 客户端：只关心二进制帧里的字节。 */
+    private class TermClient(private val ws: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession) {
+        private val collected = ByteArrayOutputStream()
+
+        suspend fun keys(text: String) = ws.send(Frame.Binary(true, text.toByteArray()))
+
+        suspend fun resize(cols: Int, rows: Int) =
+            ws.send(Frame.Text("""{"type":"resize","cols":$cols,"rows":$rows}"""))
+
+        /** 抽干收到的二进制帧直到出现某段文本或超时。 */
+        suspend fun awaitText(needle: String, timeoutMs: Long = TIMEOUT_MS): Boolean =
+            withTimeout(timeoutMs) {
+                while (true) {
+                    when (val frame = ws.incoming.receive()) {
+                        is Frame.Binary -> {
+                            collected.write(frame.data)
+                            if (text().contains(needle)) return@withTimeout true
+                        }
+                        is Frame.Text -> Unit
+                        is Frame.Close -> return@withTimeout false
+                        else -> Unit
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE") false
+            }
+
+        fun text(): String = collected.toString(Charsets.ISO_8859_1.name())
+    }
+
+    /** 建连并跑一段交互。 */
+    private suspend fun withTerm(
+        port: Int,
+        pin: String = PIN,
+        cols: Int = 80,
+        rows: Int = 24,
+        block: suspend (TermClient) -> Unit,
+    ) {
+        val http = HttpClient { install(WebSockets) }
+        try {
+            val ws = http.webSocketSession("ws://127.0.0.1:$port/term?pin=$pin&cols=$cols&rows=$rows")
+            try {
+                block(TermClient(ws))
+            } finally {
+                runCatching { ws.close() }
+            }
+        } finally {
+            http.close()
+        }
+    }
+
+    /** pin 不对必须直接拒绝——终端通道不能裸奔。 */
+    @Test
+    fun `wrong pin is rejected`() = runTest(timeout = 60.seconds) {
+        val port = startDaemon()
+        withRealTimeout {
+            withTerm(port, pin = "000000") { client ->
+                // 连接应被服务端关掉，读不到任何字节
+                val got = runCatching { client.awaitText("", timeoutMs = 3_000) }.getOrDefault(false)
+                assertTrue(!got || client.text().isEmpty(), "错 pin 不应收到任何终端字节")
+            }
+        }
+    }
+
+    /**
+     * 核心：字节流可达，且**尺寸由客户端决定**。
+     *
+     * tmux 状态栏占一行，所以 pane 行数 = 客户端行数 - 1；
+     * 列数不受影响，直接反映客户端设置——用它做断言最干净。
+     */
+    @Test
+    fun `streams raw bytes and follows the client's terminal size`() = runTest(timeout = 90.seconds) {
+        val port = startDaemon()
+        withRealTimeout {
+            withTerm(port, cols = 80, rows = 24) { client ->
+                client.keys("stty size\r")
+                assertTrue(
+                    client.awaitText("80"),
+                    "attach 后应拿到 pane 尺寸（含列数 80）；实际：\n${client.text().takeLast(600)}",
+                )
+
+                // 手机把网格改成 46x22
+                client.resize(46, 22)
+                Thread.sleep(800)
+                client.keys("stty size\r")
+
+                assertTrue(
+                    client.awaitText("46", timeoutMs = 15_000),
+                    "resize 后应看到列数 46；实际：\n${client.text().takeLast(600)}",
+                )
+            }
+        }
+    }
+
+    /** 备用屏：在真终端里起 vim，字节流里应出现 `ESC[?1049h`。 */
+    @Test
+    fun `a TUI program's alternate screen reaches the client`() = runTest(timeout = 90.seconds) {
+        val port = startDaemon()
+        withRealTimeout {
+            withTerm(port) { client ->
+                client.keys("vim\r")
+                assertTrue(
+                    client.awaitText("[?1049h", timeoutMs = 20_000),
+                    "vim 应进入备用屏并把序列发到客户端；实际：\n${client.text().takeLast(600)}",
+                )
+            }
+        }
+    }
+
+    private suspend fun <T> withRealTimeout(block: suspend () -> T): T =
+        withContext(Dispatchers.Default) { block() }
+}

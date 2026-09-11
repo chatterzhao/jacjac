@@ -19,6 +19,7 @@ import dev.aircontrol.daemon.protocol.airMessageJson
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
 import dev.aircontrol.daemon.protocol.encodeMessage
 import dev.aircontrol.daemon.screenshot.ScreenCapture
+import dev.aircontrol.daemon.terminal.PtySession
 import dev.aircontrol.daemon.terminal.TmuxSession
 import io.ktor.http.ContentType
 import io.ktor.server.application.ApplicationCall
@@ -32,6 +33,7 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
@@ -114,6 +116,8 @@ class DaemonServer(
             install(WebSockets) { maxFrameSize = Long.MAX_VALUE }
             routing {
                 webSocket("/ws") { handleClient() }
+                // 终端字节流通道：二进制帧 = 原始字节，见 handleTerminal
+                webSocket("/term") { handleTerminal() }
                 post("/hook/permission") { call.handleHookRequest() }
             }
         }
@@ -218,6 +222,72 @@ class DaemonServer(
         integration = next
         println("[daemon] 接入层切换为 ${next.id}：${selection.reason}")
         return true
+    }
+
+    // ---- 终端字节流通道（终端管道的正确底座，见 docs/terminal-pipe-design.md）----
+
+    /**
+     * `/term`：把 PTY 的原始字节流灌给客户端。
+     *
+     * 协议：
+     * - 服务端 → 客户端：**二进制帧** = PTY 吐出的原始字节（含全部转义序列）
+     * - 客户端 → 服务端：**二进制帧** = 按键字节（客户端翻译好的，daemon 不理解语义）
+     * - 客户端 → 服务端：**文本帧** = 控制 JSON，目前只有 `{"type":"resize","cols":..,"rows":..}`
+     *
+     * 每个连接一条 [PtySession]。因为默认挂在同一个 tmux 会话上，
+     * **重连 = 重新 attach，tmux 会自动重绘整屏**——这正是 protocol.md §4.3 的挂接语义。
+     */
+    private suspend fun DefaultWebSocketServerSession.handleTerminal() {
+        val params = call.request.queryParameters
+        if (params["pin"] != pin) {
+            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
+            return
+        }
+        val cols = params["cols"]?.toIntOrNull()?.coerceIn(20, 500) ?: PtySession.DEFAULT_COLS
+        val rows = params["rows"]?.toIntOrNull()?.coerceIn(5, 200) ?: PtySession.DEFAULT_ROWS
+
+        val pty = PtySession(sessionName = tmux.sessionName, initialCols = cols, initialRows = rows)
+        println("[daemon] /term attach（${cols}x$rows）")
+        try {
+            // PTY → 客户端：原样搬运，不做任何解析
+            val pump = launch {
+                val chunk = ByteArray(8192)
+                while (true) {
+                    val n = runCatching { withContext(Dispatchers.IO) { pty.output.read(chunk) } }
+                        .getOrDefault(-1)
+                    if (n <= 0) break
+                    send(Frame.Binary(true, chunk.copyOf(n)))
+                }
+            }
+
+            // 客户端 → PTY：按键字节原样写；文本帧当控制指令
+            for (frame in incoming) {
+                when (frame) {
+                    is Frame.Binary -> pty.write(frame.data)
+                    is Frame.Text -> handleTerminalControl(frame.readText(), pty)
+                    else -> Unit
+                }
+            }
+            pump.cancel()
+        } catch (_: ClosedReceiveChannelException) {
+            // 客户端正常断开
+        } finally {
+            runCatching { pty.close() }
+            println("[daemon] /term detach")
+        }
+    }
+
+    /** `/term` 的控制指令：目前只有 resize。 */
+    private fun handleTerminalControl(text: String, pty: PtySession) {
+        val obj = runCatching { airMessageJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+        when (obj["type"]?.jsonPrimitive?.contentOrNull) {
+            "resize" -> {
+                val cols = obj["cols"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return
+                val rows = obj["rows"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return
+                // 手机把网格尺寸告诉我们，内核据此发 SIGWINCH，CLI 重排布局
+                pty.resize(cols, rows)
+            }
+        }
     }
 
     /** 输出推送循环：全量画面 diff（内容变化才发）。 */

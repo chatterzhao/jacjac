@@ -7,7 +7,7 @@ import java.io.IOException
  * PoC 约束：单会话、单客户端，会话名固定。
  */
 class TmuxSession(
-    private val sessionName: String = "aircontrol",
+    val sessionName: String = "aircontrol",
 ) {
     /** 首次接入时确保会话存在；已存在则挂接（重连语义）。 */
     fun ensureSession() {
