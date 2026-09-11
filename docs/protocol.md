@@ -22,6 +22,23 @@ data class AirControlMessage(
 
 `[补充]` 宽类型容错原则：`payload` 的内部结构由各业务包负责，解析端**不得假设所有帧严格符合固定 data class**——保留未知字段，解析失败时降级（记日志、跳过该帧），绝不让整条事件流中断。
 
+### 1.1 接入能力与审批帧 `[补充]`
+
+Phase 1 引入（见 [integration-strategy.md](integration-strategy.md) ADR-8）。实际线协议用 sealed + `type` 判别符，
+下列为帧语义：
+
+| 帧 | 方向 | 语义 |
+|---|---|---|
+| `capabilities` | daemon→客户端 | 认证通过后立即推送：`integration` / `verified` / `approvals` / `cost`。手机**按能力适配 UI** |
+| `approval_request` | daemon→客户端 | 一个等待人工决定的批准请求，daemon 侧**阻塞**中。`detail` 必须是完整命令/改动文本，**不截断** |
+| `approval_decision` | 客户端→daemon | 对该请求的批准/拒绝 |
+
+三条约定：
+
+- **裁决权在 CLI**：daemon 只负责把请求递到人面前、把回答送回去。超时、无客户端、断线一律返回「没意见」，交还 CLI 自身策略；
+- **待决审批是快照帧**：重连后客户端必须立刻知道「有一个审批在等我」，这不能靠回放增量帧得到（见第 2 节）；
+- **接入层是大脑的属性**：换脑后能力会变，daemon 持续重估并**重推 `capabilities`**。
+
 ## 2. 通道与快照/增量分流 `[补充]`
 
 双通道（SSH + WebSocket）之上，帧按语义分两类：

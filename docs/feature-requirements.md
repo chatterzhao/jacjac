@@ -73,13 +73,27 @@
 
 | 优先级 | 缺什么 | 现状 | 建议落点 |
 |---|---|---|---|
-| P0 | **通知**（CLI 在等输入/跑完/异常退出 → 摇醒人） | 文档零提及 | **Phase 1**（前台服务 + 本地通知即可，不必先上 FCM） |
-| P0 | **审批转达**（把 CLI 抛出的批准请求原样送到手机，把回答送回去，**带完整命令文本**） | 仅当作一种帧类型 | **Phase 1** |
-| P0 | **协议化接入**（ACP / Codex app-server / Claude Code hooks）+ PTY 兜底 | 架构只有 PTY 一条路 | **Phase 1 决策 spike**（与 ADR-1 合并） |
+| P0 | ~~**通知**（CLI 在等输入/跑完/异常退出 → 摇醒人）~~ | 文档零提及 | **Phase 1**（前台服务 + 本地通知即可，不必先上 FCM） |
+| P0 | ~~**审批转达**（带完整命令文本）~~ | ✅ **已实现** | 见下 |
+| P0 | ~~**协议化接入** + PTY 兜底~~ | ✅ **L2 已打通** | 见下 |
 | P1 | **追问转达**（elicitation / AskUserQuestion） | 无 | Phase 1（与审批同一套交互） |
 | P1 | 会话列表 / 挂接已有会话 / 多机器 | 推到 Phase 2 | **提前到 Phase 1** |
 | P1 | 成本/token **显示**（照实显示 CLI 报的数） | 无 | Phase 2（协议化后自然可得） |
 | P2 | 语音、图片附件 | 无 | Phase 3+ |
+
+### 5.1.1 已完成：审批转达 + 协议化接入（2026-09-10）
+
+阶梯（[integration-strategy.md](integration-strategy.md)）已落地到**两端**并真机验证：
+
+- **L2 已打通**：Claude Code `PreToolUse` 钩子 → daemon `/hook/permission` → 手机弹出的审批卡片（带**完整命令文本**）→ 点批准 → 钩子拿到 `permissionDecision: allow`；
+- **L4 兜底不弱于今天**：原有终端链路 29 个用例全绿，任何情况下不弱于实施前；
+- **能力级降级**：daemon 下发 `capabilities`，手机按 `approvals` 决定是否显示批准入口；
+- **接入层对用户可见**：状态栏显示 `已连接 · claude-hooks` / `· pty`；
+- **不替 CLI 裁决**：无手机、断线、超时一律返回 `{}`（没意见），交还 CLI 自身策略；
+- 依赖探测未完成的部分（ACP、Codex app-server）仍在阶梯上方待接。
+
+> 真机实测：emulator-5554 上点「批准」，钩子返回
+> `{"hookSpecificOutput":{"permissionDecision":"allow",...}}`。
 
 > 说明：**不为移动端私增上游协议之外的 RPC**（roadmap §4.5、protocol §6）——
 > 协议化接入走的正是 CLI 自身协议（ACP / app-server / hooks），与该条 Non-Goal 同向，不是违逆。

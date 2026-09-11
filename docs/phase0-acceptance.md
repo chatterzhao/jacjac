@@ -48,7 +48,21 @@ cd app && ./gradlew :androidApp:assembleDebug   # APK 5.8M
 - **无自动重连**：断线落 `Closed`，重连状态机属 Phase 2（[protocol.md](protocol.md) 第 4 节）。
 - **明文 `ws://`**：Phase 0 走 Tailscale/局域网，Android 侧已放行；Phase 1 收紧为 `wss://`。
 
-## 6. 复现步骤
+## 6. Phase 1 增量：审批往返（2026-09-10）
+
+Phase 0 验收之后，按 [integration-strategy.md](integration-strategy.md) 落地了接入阶梯的**两端**：
+
+| 链路 | 结果 | 证据 |
+|---|---|---|
+| Claude Code `PreToolUse` 钩子 → daemon → **手机审批卡片**（完整命令文本）→ 点批准 → 钩子拿到 `allow` | ✅ | emulator-5554 实测 + 6 个自动化用例 |
+| 手机点拒绝 → 钩子拿到 `deny` | ✅ | 自动化用例 |
+| 无手机 / 断线 / 超时 → 返回 `{}`（没意见），交还 CLI | ✅ | 自动化用例 + 钩子脚本实测 |
+| L4 兜底不弱于实施前 | ✅ | 29 个用例全绿 |
+| 接入层对用户可见、按能力适配 | ✅ | 状态栏 `已连接 · claude-hooks` |
+
+安装方式见 [daemon/hooks/README.md](../daemon/hooks/README.md)。
+
+## 7. 复现步骤
 
 ```bash
 # 执行端（二选一）
