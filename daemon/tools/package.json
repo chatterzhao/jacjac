@@ -1,0 +1,9 @@
+{
+  "name": "aircontrol-daemon-tools",
+  "private": true,
+  "type": "module",
+  "description": "验证工具：把 PTY 字节流用终端模拟器渲染成屏幕，证明「字节 + 模拟器 = 屏幕」",
+  "dependencies": {
+    "@xterm/headless": "^5.5.0"
+  }
+}

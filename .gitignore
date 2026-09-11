@@ -17,3 +17,6 @@ local.properties
 .deck/images/
 .deck/**/backups/
 # 保留 .deck/custom/ 用于版本控制
+
+# 验证工具的依赖（daemon/tools）
+node_modules/
