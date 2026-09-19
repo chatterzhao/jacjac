@@ -1,0 +1,189 @@
+name: Release
+
+# 打 tag 即在 GitHub 上构建并发布（不在本地构建）。
+#
+# 为什么放 GitHub 而不是本地：
+#   - 四个服务端平台的产物必须**在各自系统上**编（macOS 的原生采集 shim 只有 mac 编得出来）
+#   - 本地机器是 arm64 mac，编不出 Windows / Linux / Intel mac 的包
+#   - CI 构建可复现、有记录，产物不会被"我本地那份和发布那份不一样"污染
+#
+# 触发：push tag `v*`（如 v0.1.0）；也可以在 Actions 页面手动触发。
+#
+# ⚠️ 发布到公开仓需要一个**跨仓令牌**（私有仓的 GITHUB_TOKEN 写不了别的仓）。
+#    配置见 docs/distribution.md「发布令牌」一节。没配的话 publish 会明确报错。
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（不含 v），如 0.1.0"
+        required: true
+      publish:
+        description: "是否发布到公开仓"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  PUBLIC_REPO: ${{ vars.PUBLIC_REPO || 'chatterzhao/aircontrol' }}
+
+jobs:
+  # ── 解析版本号，给下游用 ──
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - id: v
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            V="${{ inputs.version }}"; T="v${{ inputs.version }}"
+          else
+            T="$GITHUB_REF_NAME"; V="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=$T" >> "$GITHUB_OUTPUT"
+          echo "版本：$V（tag $T）"
+
+  # ── 服务端：四个平台 ──
+  server:
+    needs: meta
+    name: 服务端 ${{ matrix.slug }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest # Apple 芯片
+            slug: macos-arm64
+          - os: macos-13 # Intel
+            slug: macos-x64
+          - os: ubuntu-latest
+            slug: linux-x64
+          - os: windows-latest
+            slug: windows-x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 构建（:daemon:installDist）
+        shell: bash
+        run: ./gradlew :daemon:installDist --console=plain
+
+      - name: 核对 macOS 原生库在包里
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          test -f daemon/build/install/daemon/lib/libaircontrol_capture.dylib \
+            || { echo "::error::发行包里缺 libaircontrol_capture.dylib，屏幕功能会静默降级"; exit 1; }
+
+      - name: 打包（Unix）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cd daemon/build/install
+          zip -qr "$GITHUB_WORKSPACE/aircontrol-daemon-${{ matrix.slug }}-${{ needs.meta.outputs.version }}.zip" daemon
+
+      - name: 打包（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path daemon/build/install/daemon `
+            -DestinationPath "aircontrol-daemon-${{ matrix.slug }}-${{ needs.meta.outputs.version }}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daemon-${{ matrix.slug }}
+          path: aircontrol-daemon-${{ matrix.slug }}-*.zip
+          if-no-files-found: error
+
+  # ── 控制端：Android ──
+  #
+  # ⚠️ 目前只有 Android 宿主。iOS / 鸿蒙宿主**尚未实现**（app/shared 只有 androidTarget()），
+  #    所以这里没有对应的 job——不是漏了，是代码还不存在。
+  #    加宿主时在这里平行加 job，并把产物一并交给下面的 publish。
+  app-android:
+    needs: meta
+    name: 控制端 Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 写 local.properties（CI 上没有这个文件）
+        run: echo "sdk.dir=$ANDROID_SDK_ROOT" > app/local.properties
+
+      - name: 构建 APK
+        working-directory: app
+        run: ./gradlew :androidApp:assembleDebug --console=plain
+
+      - name: 改名
+        run: |
+          mv app/androidApp/build/outputs/apk/debug/androidApp-debug.apk \
+             "aircontrol-app-android-${{ needs.meta.outputs.version }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-android
+          path: aircontrol-app-android-*.apk
+          if-no-files-found: error
+
+  # ── 汇总校验和 + 发布到公开仓 ──
+  publish:
+    needs: [meta, server, app-android]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检查发布令牌
+        env:
+          TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::没有配置 PUBLIC_REPO_TOKEN，无法发布到 $PUBLIC_REPO。"
+            echo "::error::私有仓的 GITHUB_TOKEN 写不了别的仓——需要一个能写公开仓 Release 的令牌。"
+            echo "::error::配置步骤见 docs/distribution.md「发布令牌」一节。"
+            echo "::error::（产物已作为 Actions artifact 产出，可从本次运行页面手动下载后上传。）"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 生成 SHA-256
+        working-directory: dist
+        run: |
+          ls -la
+          sha256sum ./* > SHA-256SUMS
+          cat SHA-256SUMS
+
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+        run: |
+          TAG="${{ needs.meta.outputs.tag }}"
+          if gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在，追加产物"
+            gh release upload "$TAG" --repo "$PUBLIC_REPO" --clobber dist/*
+          else
+            gh release create "$TAG" --repo "$PUBLIC_REPO" \
+              --title "$TAG" --generate-notes dist/*
+          fi
+          gh release view "$TAG" --repo "$PUBLIC_REPO" --json url,assets \
+            --jq '"发布完成：" + .url, (.assets[] | "  - " + .name + "  " + (.size|tostring) + " B")'

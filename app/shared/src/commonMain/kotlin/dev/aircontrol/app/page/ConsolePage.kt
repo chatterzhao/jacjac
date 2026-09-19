@@ -21,6 +21,8 @@ import dev.aircontrol.app.client.Device
 import dev.aircontrol.app.client.DeviceSession
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.BrainOption
+import dev.aircontrol.app.protocol.Capabilities
+import dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION
 import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.store.ConnEntry
@@ -86,6 +88,19 @@ internal class ConsolePage : Pager() {
                         text(if (ctx.integration.isEmpty()) ctx.status else "${ctx.status} · ${ctx.integration}")
                         fontSize(13f)
                         color(if (ctx.connected) Color(0xFF5DD37C) else Color(0xFF8AB4F8))
+                    }
+                }
+
+                // 版本错配提示：两端能独立升级，错配是常态不是异常。
+                // 不写这句，用户只会觉得「这 App 今天怎么怪怪的」，然后去猜。
+                vif({ ctx.compatNote.isNotEmpty() }) {
+                    Text {
+                        attr {
+                            text("⚠️ ${ctx.compatNote}")
+                            fontSize(12f)
+                            color(Color(0xFFE0A030))
+                            marginTop(4f)
+                        }
                     }
                 }
 
@@ -462,6 +477,14 @@ internal class ConsoleCtx(private val pagerId: String) {
     var integration by observable("")
     var approvalsSupported by observable(false)
 
+    /**
+     * 版本兼容提示（空串＝没问题）。
+     *
+     * 两端能独立升级，现场必然出现版本错配。与其让用户对着一个行为诡异的界面猜，
+     * 不如当场说清楚是哪一边该升级。
+     */
+    var compatNote by observable("")
+
     /** 待人工决定的批准请求；daemon 侧正阻塞等着它。 */
     var pendingApproval by observable<ApprovalRequest?>(null)
 
@@ -602,6 +625,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         currentBrain = device.currentBrain
         integration = device.capabilities?.integration ?: ""
         approvalsSupported = device.capabilities?.approvals == "structured"
+        compatNote = compatOf(device.capabilities)
     }
 
     /** 连接：把当前填写的参数作为**一台设备**加进注册表（已存在则切过去）。 */
@@ -950,6 +974,25 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
             Text { attr { text("✕"); fontSize(15f); color(Color(0xFFD9A0A0)) } }
             event { click { ctx.forgetConnection(entry) } }
         }
+    }
+}
+
+/**
+ * 判定与执行端的版本兼容性。空串＝没问题。
+ *
+ * 两端能独立升级，错配是常态而不是异常，所以要把话说清楚：
+ * 1. 本 App 的协议**低于**执行端要求的下限 → 必须升级 App（继续用会出错）
+ * 2. 执行端的协议**高于**本 App 认识的 → 执行端较新，建议升级 App
+ * 3. 其余 → 没问题（能力协商会处理细节差异）
+ */
+private fun compatOf(caps: Capabilities?): String {
+    if (caps == null) return ""
+    return when {
+        CLIENT_PROTOCOL_VERSION < caps.minClient ->
+            "执行端要求更新的 App（需要协议 ${caps.minClient}，本机 $CLIENT_PROTOCOL_VERSION）"
+        caps.protocol > CLIENT_PROTOCOL_VERSION ->
+            "执行端较新（协议 ${caps.protocol}），建议升级 App"
+        else -> ""
     }
 }
 

@@ -12,6 +12,7 @@ import dev.aircontrol.daemon.protocol.BrainState
 import dev.aircontrol.daemon.protocol.Brains
 import dev.aircontrol.daemon.protocol.Error
 import dev.aircontrol.daemon.protocol.Hello
+import dev.aircontrol.daemon.protocol.MIN_SUPPORTED_CLIENT_PROTOCOL
 import dev.aircontrol.daemon.protocol.Output
 import dev.aircontrol.daemon.protocol.Ping
 import dev.aircontrol.daemon.protocol.Pong
@@ -211,12 +212,32 @@ class DaemonServer(
         } ?: throw IllegalArgumentException("auth timeout")
 
         when (val msg = decodeMessageOrNull(first.readText())) {
-            is Hello ->
+            is Hello -> {
                 if (msg.pin != pin) {
                     sendJson(Error("E_AUTH", "pin mismatch"))
                     close(CloseReason(CloseReason.Codes.NORMAL, "pin mismatch"))
                     return false
                 }
+                // 版本兼容：两端独立升级，现场必然出现错配。
+                // 低于能接受的线就别硬撑——与其让用户对着一个行为诡异的 App 猜，
+                // 不如连上就说清「该升级 App 了」。
+                // 老客户端不带 protocol（缺省 0）也走这条，所以**升级执行端不会
+                // 把比自己还老的 App 悄悄打死**，而是给一句能看懂的话。
+                if (msg.protocol < MIN_SUPPORTED_CLIENT_PROTOCOL) {
+                    println(
+                        "[daemon] 拒绝连接：客户端协议 ${msg.protocol}" +
+                            "（${msg.version.ifBlank { "未知版本" }}）< 最低要求 $MIN_SUPPORTED_CLIENT_PROTOCOL",
+                    )
+                    sendJson(
+                        Error(
+                            "E_CLIENT_TOO_OLD",
+                            "App 版本过旧（协议 ${msg.protocol}，本机要求至少 $MIN_SUPPORTED_CLIENT_PROTOCOL），请更新 App",
+                        ),
+                    )
+                    close(CloseReason(CloseReason.Codes.NORMAL, "client too old"))
+                    return false
+                }
+            }
             null -> {
                 sendJson(Error("E_BAD_FRAME", "malformed hello"))
                 close(CloseReason(CloseReason.Codes.NORMAL, "malformed hello"))

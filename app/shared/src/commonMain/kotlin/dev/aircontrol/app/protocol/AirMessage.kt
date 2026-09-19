@@ -11,10 +11,32 @@ import kotlinx.serialization.json.Json
 @Serializable
 sealed interface AirMessage
 
-/** 客户端→daemon 首条消息；pin 不符即断开。 */
+/**
+ * 线协议版本。**只在出现破坏性改动时 +1**，与 daemon 侧保持一致。
+ *
+ * 单独有它而不复用应用版本：应用版本每次发版都变，协议版本只在
+ * 「老客户端会解析失败」时才动。混用会让兼容判断过松或过严。
+ */
+const val CLIENT_PROTOCOL_VERSION: Int = 1
+
+/** 控制端应用版本。**发版时改这里**（CI 会核对它与 tag 一致）。 */
+const val CLIENT_VERSION: String = "0.1.0"
+
+/**
+ * 客户端→daemon 首条消息；pin 不符即断开。
+ *
+ * 带上协议版本与应用版本：执行端据此判断能不能跟这个 App 讲得通。
+ * **缺省值不是摆设**——老版本 App 不带这些字段也能连上（按 0 处理），
+ * 不会因为执行端升级就突然全体失联。
+ */
 @Serializable
 @SerialName("hello")
-data class Hello(val pin: String, val clientName: String) : AirMessage
+data class Hello(
+    val pin: String,
+    val clientName: String,
+    val protocol: Int = CLIENT_PROTOCOL_VERSION,
+    val version: String = CLIENT_VERSION,
+) : AirMessage
 
 /** 客户端→daemon：向 tmux 会话输入一行。 */
 @Serializable
@@ -51,6 +73,15 @@ data class Capabilities(
     val cost: String,
     /** 本机名——多机器时用来区分是哪一台。 */
     val host: String = "",
+    /** 执行端应用版本；用来提示「执行端有新版本」。 */
+    val version: String = "",
+    /** 执行端讲的协议版本。 */
+    val protocol: Int = 0,
+    /**
+     * 执行端要求客户端**至少**达到的协议版本。
+     * 本 App 的 [CLIENT_PROTOCOL_VERSION] 低于它 → 必须提示升级 App。
+     */
+    val minClient: Int = 0,
 ) : AirMessage
 
 /** daemon→客户端：等待人工决定的批准请求，daemon 侧阻塞中。[detail] 不截断。 */

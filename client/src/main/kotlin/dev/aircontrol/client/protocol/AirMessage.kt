@@ -11,12 +11,30 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface AirMessage
 
-/** 客户端→daemon 首条消息；pin 不符即断开。 */
+/**
+ * 线协议版本。**只在出现破坏性改动时 +1。**
+ *
+ * ⚠️ 协议有**三份副本**（daemon / client / app），必须同步改。
+ * 这一份最容易漏——漏了的表现是「所有用例突然全挂，报客户端版本过旧」，
+ * 因为执行端会把这个不带 protocol 的 hello 按 0 处理然后拒掉。
+ */
+const val CLIENT_PROTOCOL_VERSION: Int = 1
+
+/** 客户端应用版本；测试客户端跟主版本走即可。 */
+const val CLIENT_VERSION: String = "0.1.0"
+
+/**
+ * 客户端→daemon 首条消息；pin 不符即断开。
+ *
+ * 必须带上协议版本：执行端据此判断能不能跟这个客户端讲得通。
+ */
 @Serializable
 @SerialName("hello")
 data class Hello(
     val pin: String,
     val clientName: String,
+    val protocol: Int = CLIENT_PROTOCOL_VERSION,
+    val version: String = CLIENT_VERSION,
 ) : AirMessage
 
 /** 客户端→daemon：向 tmux 会话输入一行。 */
@@ -63,6 +81,10 @@ data class Capabilities(
     val cost: String,
     /** 本机名——多机器时用来区分是哪一台。 */
     val host: String = "",
+    /** 执行端应用版本 / 它讲的协议版本 / 它要求的最低客户端协议版本。 */
+    val version: String = "",
+    val protocol: Int = 0,
+    val minClient: Int = 0,
 ) : AirMessage
 
 /** daemon→客户端：等待人工决定的批准请求，daemon 侧阻塞中。[detail] 不截断。 */

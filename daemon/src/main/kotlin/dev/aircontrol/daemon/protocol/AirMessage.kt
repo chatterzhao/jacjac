@@ -11,12 +11,48 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface AirMessage
 
-/** 客户端→daemon 首条消息；pin 不符即断开。 */
+/**
+ * 线协议版本。**只在出现破坏性改动时 +1。**
+ *
+ * 为什么不复用应用版本号：应用版本每次发版都变（改句文案也算），
+ * 协议版本只在「老客户端会解析失败」时才动。混用会让兼容判断要么过松、要么过严。
+ */
+const val PROTOCOL_VERSION: Int = 1
+
+/**
+ * 执行端能接受的**最老**客户端协议版本。
+ *
+ * 为什么要有这个：两端独立升级，现场必然出现版本错配。低于这条线就别硬撑——
+ * 与其让用户对着一个行为诡异的 App 猜半天，不如连上就明说「你该升级 App 了」。
+ */
+const val MIN_SUPPORTED_CLIENT_PROTOCOL: Int = 1
+
+/**
+ * 执行端应用版本。**发版时改这里。**
+ *
+ * CI 会核对它与 git tag 一致，不一致直接让发布失败——防止出现
+ * 「tag 是 0.2.0、程序里却报 0.1.0」这种查起来最烦的漂移。
+ */
+const val DAEMON_VERSION: String = "0.1.0"
+
+/**
+ * 客户端→daemon 首条消息；pin 不符即断开。
+ *
+ * 两个版本字段都给了默认值，让老客户端不带它们时**不会解析失败**（按 0 处理）。
+ *
+ * ⚠️ 但**默认值只保证「不炸」，不保证「放行」**——能不能连由
+ * [MIN_SUPPORTED_CLIENT_PROTOCOL] 决定。把默认值当成兼容承诺是很容易犯的错：
+ * 以为「反正有默认值，老客户端没事」，实际上 `minClient > 0` 时它们照样被拒。
+ */
 @Serializable
 @SerialName("hello")
 data class Hello(
     val pin: String,
     val clientName: String,
+    /** 客户端讲的协议版本；老客户端不带，按 0 处理。 */
+    val protocol: Int = 0,
+    /** 客户端应用版本，仅用于展示与提示。 */
+    val version: String = "",
 ) : AirMessage
 
 /** 客户端→daemon：向 tmux 会话输入一行。 */
@@ -69,6 +105,15 @@ data class Capabilities(
     val cost: String,
     /** 本机名——多机器时用来区分是哪一台。 */
     val host: String = "",
+    /** 执行端应用版本，用于「执行端有新版本」的提示。 */
+    val version: String = DAEMON_VERSION,
+    /** 执行端讲的协议版本。 */
+    val protocol: Int = PROTOCOL_VERSION,
+    /**
+     * 执行端要求客户端**至少**达到的协议版本。
+     * 客户端的协议版本低于它 → 明确提示升级 App，而不是带着错配硬跑。
+     */
+    val minClient: Int = MIN_SUPPORTED_CLIENT_PROTOCOL,
 ) : AirMessage
 
 /**

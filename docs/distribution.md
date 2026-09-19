@@ -1,0 +1,195 @@
+# 分发：构建、发布与版本兼容
+
+> 上游：[architecture.md](architecture.md) ADR-5、[security.md](security.md)、[device-debugging.md](device-debugging.md)
+> 状态：`[补充]`，需评审转正。
+> 本文配套脚本：`scripts/release.sh`（本地预演）、`.github/workflows/release.yml`（正式构建）。
+
+## 0. 一句话
+
+**私有仓构建 → 公开仓分发**。公开仓只放**用户文档 + 安装包**，不含一行代码。
+
+```
+私有仓 chatterzhao/jacjac（代码）
+   └─ 打 tag v0.1.0 ──▶ GitHub Actions 构建四平台 + Android APK
+                          │
+                          ▼  需要跨仓令牌（见 §3）
+公开仓 chatterzhao/aircontrol（只有文档 + Release）
+   └─ README / CHANGELOG / docs/install-*.md
+   └─ Release: daemon ×4 + app ×1 + SHA-256SUMS
+```
+
+## 1. 为什么不在本地构建
+
+`scripts/release.sh` 能构建，但**只当预演用**。正式发版走 GitHub：
+
+| | 本地 | GitHub Actions |
+|---|---|---|
+| 四平台 | ❌ 一台机器只能编一个平台 | ✅ matrix |
+| macOS 原生采集 shim | 只有 mac 编得出来 | ✅ mac runner |
+| 可复现 | ❌ 「我本地那份和发布那份不一样」 | ✅ 有记录 |
+| 依赖本机环境 | 是 | 否 |
+
+**触发方式**：打 tag（`git tag v0.1.0 && git push origin v0.1.0`），
+或在 Actions 页面手动跑。
+
+## 2. 产物清单
+
+| 产物 | 平台 | 说明 |
+|---|---|---|
+| `aircontrol-daemon-macos-arm64-<ver>.zip` | macOS Apple 芯片 | **含** `libaircontrol_capture.dylib` |
+| `aircontrol-daemon-macos-x64-<ver>.zip` | macOS Intel | 同上 |
+| `aircontrol-daemon-linux-x64-<ver>.zip` | Linux x64 | 屏幕捕获走降级方案 |
+| `aircontrol-daemon-windows-x64-<ver>.zip` | Windows 10+ | 同上 |
+| `aircontrol-app-android-<ver>.apk` | Android | ⚠️ 当前是 **debug** 包，需要签名 release 包 |
+| `SHA-256SUMS` | — | 用户校验用 |
+
+每个 zip 解压出来是 `daemon/bin/` + `daemon/lib/`，跑 `bin/daemon`（Windows 是 `daemon.bat`）。
+**需要 Java 17+**；打包内置 JRE（jlink）属后续工作。
+
+## 3. 发布令牌（必读）
+
+**私有仓的 `GITHUB_TOKEN` 写不了别的仓。** 这是 GitHub 的硬约束，不是配置问题。
+
+所以自动发布需要一个**跨仓凭证**。两条路：
+
+| 方案 | 优点 | 缺点 |
+|---|---|---|
+| Fine-grained PAT | 好配 | **长期有效**，泄漏即被滥用 |
+| **GitHub App + installation token** ⭐ | 短期、可吊销、权限最小 | 多花 20 分钟配置 |
+
+配置方式（以 PAT 为例，先跑通再说）：
+
+```bash
+# 1. 建一个只对 chatterzhao/aircontrol 有 contents:write 的 fine-grained PAT
+# 2. 存成私有仓的 secret
+gh secret set PUBLIC_REPO_TOKEN --repo chatterzhao/jacjac
+# 3. （可选）用 variable 覆盖默认的公开仓
+gh variable set PUBLIC_REPO --repo chatterzhao/jacjac --body "chatterzhao/aircontrol"
+```
+
+**没配令牌会怎样**：`publish` job **明确报错**并给出上面这几步，而不是静默跳过——
+发布是这条流水线的全部意义，不能悄悄不发生。
+
+> ⚠️ **这个令牌是能往你的公开发布页推东西的。** 一旦泄漏，攻击者可以给用户发一个假 APK。
+> 所以：优先用 App 令牌；给 publish job 挂 environment 人工审批；产物必须带 SHA-256。
+
+## 4. 版本兼容
+
+两端能**独立升级**，所以版本错配是**常态**，不是异常。三件事保证它不会变成玄学问题：
+
+### 4.1 区分「应用版本」与「协议版本」
+
+| | 何时变 | 用途 |
+|---|---|---|
+| **应用版本** `0.1.0` | 每次发版 | 展示、提示升级 |
+| **协议版本** `1`（整数） | **只在破坏性改动时 +1** | 判断能不能讲得通 |
+
+混用会导致兼容判断要么过松（改句文案也判不兼容）、要么过严（解析失败了还说兼容）。
+
+### 4.2 握手时交换版本
+
+```
+App  ──hello{pin, clientName, protocol, version}──▶  daemon
+App  ◀──capabilities{..., version, protocol, minClient}──  daemon
+```
+
+两个字段都**有默认值**：老客户端不带也能连（按 0 处理）。
+这是刻意的——否则升级执行端会把所有旧 App 一次性打死。
+
+### 4.3 三条规则
+
+| 情况 | 判定 | 行为 |
+|---|---|---|
+| App 协议 < 执行端 `minClient` | **不兼容** | 执行端拒绝，回 `E_CLIENT_TOO_OLD`，App 显示「请更新 App」 |
+| 执行端协议 > App 协议 | 兼容但落后 | App 显示「执行端较新，建议升级 App」，功能按能力协商降级 |
+| 其余 | 兼容 | 正常 |
+
+判定结果**必须显示在界面上**（现在显示在状态栏下面一行）。不显示的话，
+用户只会觉得「这 App 今天怎么怪怪的」，然后去猜。
+
+### 4.4 多版本共存
+
+GitHub Release 天然保留所有 tag，用户想回退旧版本直接下旧 tag 的包。
+当前**不做强制升级**——预览期的策略是「提示而不阻断」。
+
+**改动协议时要做的**：
+1. 三份协议副本（daemon / client / app）同步改（`AirMessage.kt`）
+2. 破坏性改动才 `PROTOCOL_VERSION++`
+3. 若要淘汰老客户端，抬 `MIN_SUPPORTED_CLIENT_PROTOCOL`，并在 CHANGELOG 里写明
+
+> ⚠️ **协议有三份副本，最容易漏 `client/`。** 漏了的表现是所有用例突然全挂、
+> 报「客户端版本过旧」——因为那个不带 `protocol` 的 hello 被按 0 处理然后拒掉了。
+
+## 5. 控制端的多平台现状（含鸿蒙）
+
+### 5.1 事实
+
+| 平台 | 状态 |
+|---|---|
+| **Android** | ✅ 已实现，CI 里编得出来 |
+| **iOS** | ❌ 宿主未创建 |
+| **鸿蒙** | ❌ 宿主未创建 |
+
+`app/shared/build.gradle.kts` 目前只有 `androidTarget()`，`app/` 下只有 `androidApp`。
+所以 **workflow 里没有 iOS/鸿蒙 job——不是漏了，是代码不存在。**
+
+### 5.2 但是：Kuikly 官方支持鸿蒙，而且模板就在手边
+
+本仓库装了 **13 个 Kuikly skill**（`.claude/skills/kuikly-*`），其中一个脚本能把
+**官方 KuiklyUI 仓库**拉到本地：
+
+```bash
+bash .claude/skills/kuikly-ui-framework/scripts/update-repository.sh
+# → .claude/skills/kuikly-ui-framework/references/KuiklyUI/
+```
+
+拉下来之后，做鸿蒙要用的东西**全都在**：
+
+| 需要什么 | 官方仓里的位置 |
+|---|---|
+| 鸿蒙宿主 Demo（照抄的模板） | `ohosApp/` |
+| 鸿蒙渲染器 | `core-render-ohos/` |
+| 鸿蒙 Gradle 配置 | `build.2.0.ohos.gradle.kts`、`settings.2.0.ohos.gradle.kts` |
+| 鸿蒙构建脚本 | `2.0_ohos_demo_build.sh` |
+| 接入步骤 | `docs/QuickStart/harmony.md` |
+| 调试 | `docs/DevGuide/ohos-debug.md`、`harmony-dev.md` |
+| **自定义 View 跨端** | `docs/DevGuide/expand-native-ui.md` |
+| **自定义 Module 跨端** | `docs/DevGuide/expand-native-api.md` |
+
+**接入要点**（摘自 `docs/QuickStart/harmony.md`）：
+1. 鸿蒙工程（DevEco Studio）的 `entry/oh-package.json5` 加 `@kuikly-open/render` 依赖，
+   **版本号要和 KMP 侧 Kuikly 版本一致**
+2. entry 模块加 C++(NAPI) 支持，在 `napi_init.cpp` 里按 `core-render-ohos/entry` 的写法实现 `InitKuikly`
+3. 渲染走 **ArkUI C-API**
+4. ⚠️ **鸿蒙模拟器不支持 x86 Mac**，要 Apple Silicon（本机是 M 系列，没问题）
+
+### 5.3 真正的工作量在哪
+
+| 层 | 现在 | 加鸿蒙要做什么 | 量级 |
+|---|---|---|---|
+| UI 页面（`ConsolePage` 1000+ 行） | Kuikly DSL | **不用动，跨端免费** | 0 |
+| 业务逻辑（协议/会话/配对） | commonMain | **不用动** | 0 |
+| 7 个 `expect`（通知 4 + 存储 3） | androidMain 有 actual | 写 ohos actual | 小 |
+| **自定义 View ×2** | `AirTerminalRenderView`(578) + `AirScreenRenderView`(264) | **ArkTS 重写**（照 `expand-native-ui.md`） | **中—大** |
+| **终端模拟器** | vendored **Termux 是 Java** | ⭐ **最大的一块**：鸿蒙上要换一个 VT 终端模拟器实现 | **大** |
+
+> 这正是 [references.md](references.md) 早记下的：三端宿主各 3-4 千行桥接绕不开。
+> Kuikly 让 **UI 层**免费，但**自定义 View 与平台能力**必须每端实现。
+
+### 5.4 建议顺序
+
+1. **先不碰鸿蒙**。Android 单端跑通 → 用户真的在用 → 再谈第二端。
+2. 真要加：**先照 `ohosApp/` 把空壳宿主跑起来**（能显示一个 Kuikly 页面），
+   验证工具链，再逐个补 actual 和自定义 View。
+3. 终端那一块单独排期——它不是"移植"，是"重写一个终端模拟器"。
+
+---
+
+## 6. 相关文档
+
+| 文档 | 内容 |
+|---|---|
+| [device-debugging.md](device-debugging.md) | 真机无数据线连接（Tailscale / 无线 adb） |
+| [security.md](security.md) | ADR-9：配对/授权/加密——**版本兼容与它无关，别混** |
+| [deployment.md](deployment.md) | 本地编译、容器化、模拟器 |
+| [references.md](references.md) | 参考项目精读（含三端成本的校准） |

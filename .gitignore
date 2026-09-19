@@ -20,3 +20,6 @@ local.properties
 
 # 验证工具的依赖（daemon/tools）
 node_modules/
+
+# KuiklyUI 拉取脚本的时间戳（机器相关）
+.claude/skills/*/scripts/.last-update

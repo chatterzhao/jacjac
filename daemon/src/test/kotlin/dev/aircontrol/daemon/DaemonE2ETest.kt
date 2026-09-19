@@ -291,7 +291,7 @@ class DaemonE2ETest {
             try {
                 val ws = client.webSocketSession(host = "127.0.0.1", port = port, path = "/ws")
                 try {
-                    ws.send(Frame.Text(encodeMessage(Hello(PIN, "raw-e2e"))))
+                    ws.send(Frame.Text(encodeMessage(Hello(PIN, "raw-e2e", protocol = 1))))
                     ws.send(Frame.Text("not-json"))
                     ws.send(Frame.Text("""{"type":"future_frame","payload":"x"}"""))
 

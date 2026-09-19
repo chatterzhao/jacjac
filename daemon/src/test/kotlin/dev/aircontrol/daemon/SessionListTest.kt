@@ -81,7 +81,7 @@ class SessionListTest {
                 val ws = http.webSocketSession("ws://127.0.0.1:$port/ws")
                 try {
                     val client = RawClient(ws)
-                    client.send("""{"type":"hello","pin":"$PIN","clientName":"session-test"}""")
+                    client.send("""{"type":"hello","pin":"$PIN","clientName":"session-test","protocol":1}""")
                     // 初始应只有一个会话
                     val first = client.awaitJson("\"type\":\"sessions\"")
                     assertTrue(first.contains("\"index\":0"), "应能看到会话 0：$first")

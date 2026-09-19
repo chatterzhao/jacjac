@@ -63,6 +63,11 @@ distributions {
     }
 }
 
+// ⚠️ 发行包必须**先**把原生库编出来，否则干净构建打出来的 macOS 包里没有
+// libaircontrol_capture.dylib，用户拿到手屏幕功能会悄悄降级成慢速的 AWT 方案
+// （而且不报错——最难查的那种）。发布脚本与 CI 都只跑 installDist，所以这里必须自己挂上。
+tasks.named("installDist") { dependsOn(buildNativeMacos) }
+
 /**
  * 开发工具：抓取 TUI 程序的 PTY 字节流供人工核对。
  * `./gradlew :daemon:ptyCapture -Pcmd=vim -Pout=/tmp/vim.bin`
