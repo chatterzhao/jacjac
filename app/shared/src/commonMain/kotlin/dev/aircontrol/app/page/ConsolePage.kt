@@ -23,6 +23,7 @@ import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.BrainOption
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION
+import dev.aircontrol.app.protocol.CLIENT_VERSION
 import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.store.ConnEntry
@@ -32,6 +33,9 @@ import dev.aircontrol.app.store.saveConnHistory
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
 import dev.aircontrol.app.view.AirScreen
+import dev.aircontrol.app.view.DotState
+import dev.aircontrol.app.view.StatusDot
+import dev.aircontrol.app.view.statusOf
 import dev.aircontrol.app.view.AirTerminal
 import dev.aircontrol.app.view.AirTerminalView
 
@@ -72,6 +76,10 @@ internal class ConsolePage : Pager() {
     }
 
     override fun body(): ViewBuilder {
+        // 浮层尺寸。取成局部量，因为 vif 的 lambda 会遮蔽 pagerData。
+        val pageW = pagerData.pageViewWidth
+        val pageH = pagerData.pageViewHeight
+
         // DSL builder 的隐式接收者会遮蔽页面成员，按参考项目做法取局部引用
         val ctx = this.ctx
         return {
@@ -104,79 +112,39 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // ══ 未连接：只出现「怎么连上」 ══
-                // 连接前把配对/地址/PIN 收在这里；连上之后整块收走——
-                // 手机屏幕就这么大，配置是一次性的，内容才是高频的。
-                vif({ !ctx.connected }) {
-                    // 配对：粘贴（或扫码得到的）连接串，一步连上——不手输 IP/PIN（ADR-5）
-                    View {
-                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                        // 用统一封装的 field()：它会用 ref 把外部改值同步回控件，
-                        // 否则配对成功清空 pairingText 后，框里还留着旧串
-                        field("粘贴连接串 aircontrol://connect?…", ctx.pairingText, flex = 1f) {
-                            ctx.pairingText = it
-                        }
-                        actionButton("配对", Color(0xFF2E7D32)) { ctx.pair() }
-                    }
-                    // 连接参数：模拟器用 10.0.2.2，真机改成 daemon 机器的 Tailscale IP
-                    View {
-                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                        field("主机", ctx.host, flex = 2f) { ctx.host = it }
-                        field("端口", ctx.portText, flex = 1f) { ctx.portText = it }
-                    }
-                    View {
-                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                        field("PIN", ctx.pinText, flex = 1f) { ctx.pinText = it }
-                        actionButton("连接", Color(0xFF2F6FEB)) { ctx.connect() }
-                    }
-
-                    // ── 连过的机器：一键回填，也能单删/清空 ──
-                    // PIN 在列表里**打码**：缓存它是为了省事，不是为了让人一眼看走。
-                    vif({ ctx.connHistory.isNotEmpty() }) {
+                // ══ 顶栏：两个入口。主页面只放控制台，配置与列表都收进抽屉/设置 ══
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                    actionButton("☰ 会话", Color(IDLE_BG)) { ctx.drawerOpen = true }
+                    actionButton("⚙ 设置", Color(IDLE_BG)) { ctx.settingsOpen = true }
+                    // 当前设备的状态点也放一个到顶栏：抽屉关着时也能一眼看到
+                    // 「有没有人在等我」——这是参考实现里最有用的一处设计。
+                    vif({ ctx.connected }) {
                         View {
-                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                            toggleChip(
-                                "历史 ${ctx.connHistory.size}",
-                                active = { ctx.historyOpen },
-                                activeBg = ACCENT_TERMINAL,
-                            ) { ctx.historyOpen = !ctx.historyOpen }
-                            View {
-                                attr {
-                                    marginLeft(6f); padding(10f); borderRadius(6f)
-                                    backgroundColor(Color(IDLE_BG))
-                                }
-                                Text { attr { text("清空"); fontSize(12f); color(Color(0xFFD9A0A0)) } }
-                                event { click { ctx.clearConnections() } }
-                            }
-                        }
-                        vif({ ctx.historyOpen }) {
-                            for (entry in ctx.connHistory) {
-                                historyRow(entry, ctx)
-                            }
+                            attr { marginLeft(10f); alignItemsCenter(); justifyContentCenter() }
+                            StatusDot(ctx.activeDot(), 11f)
                         }
                     }
                 }
 
-                // 设备条（多机器）：一台手机连多台执行端；点一下切焦点。
-                // 切换只改焦点，**其它设备的连接不断**——它们是活的通知来源。
-                vif({ ctx.devices.size > 1 }) {
+                // ══ 未连接：给一句人话 + 去设置的入口 ══
+                // 连接参数从主页面挪进「设置」了——主页面是控制台；配置是一次性的，
+                // 不该长期占着最高频的那块位置。
+                vif({ !ctx.connected }) {
                     View {
-                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
+                        attr { marginTop(28f); alignItemsCenter() }
+                        Text { attr { text("还没有连接任何设备"); fontSize(14f); color(Color(0xFF9AA5B1)) } }
                         Text {
-                            attr { text("设备"); fontSize(12f); color(Color(0xFF8AB4F8)); marginRight(6f) }
+                            attr {
+                                text("去「设置」里填地址与 PIN，或直接粘贴连接串")
+                                fontSize(12f)
+                                color(Color(0xFF6B7280))
+                                marginTop(6f)
+                            }
                         }
-                        for (device in ctx.devices) {
-                            deviceChip(device, ctx)
-                        }
-                    }
-                }
-
-                // 会话切换条（一机多脑）：这里对用户说是「会话」，不是 tmux 窗口
-                vif({ ctx.sessions.size > 1 }) {
-                    View {
-                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
-                        for (session in ctx.sessions) {
-                            sessionChip(session, ctx)
+                        View {
+                            attr { marginTop(12f) }
+                            actionButton("打开设置", Color(ACCENT_TERMINAL)) { ctx.settingsOpen = true }
                         }
                     }
                 }
@@ -349,6 +317,17 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
+                // ── 会话抽屉（左）与设置（整页）──
+                // 都做成浮层而不是常驻区域：手机屏幕窄，常驻侧边栏会永久吃掉三分之一宽度。
+                // 浮层用 absolutePosition 实现，**纯 Kuikly**——iOS / 鸿蒙端同一份代码。
+                // 页面尺寸先取成局部量：vif 的 lambda 里内层接收者会把 pagerData 遮蔽掉
+                vif({ ctx.drawerOpen }) {
+                    sessionDrawer(ctx, pageW, pageH)
+                }
+                vif({ ctx.settingsOpen }) {
+                    settingsOverlay(ctx, pageW, pageH)
+                }
+
                 // 屏幕视图可见时唯一要说的：现在只能看，不能点（输入注入属 Stage B）。
                 // 不写这句，用户会去戳画面然后以为坏了。
                 vif({ ctx.connected && ctx.showsScreen() }) {
@@ -474,6 +453,10 @@ internal class ConsoleCtx(private val pagerId: String) {
     var connected by observable(false)
 
     /** 当前接入层（如 claude-hooks / pty），对用户可见——否则「批准按钮怎么没了」无法自解。 */
+    /** 执行端版本与协议版本——设置页「关于」里显示，也是版本兼容判断的依据。 */
+    var serverVersion by observable("")
+    var serverProtocol by observable(0)
+
     var integration by observable("")
     var approvalsSupported by observable(false)
 
@@ -527,6 +510,23 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 切到某个会话（一机多脑）。 */
     fun switchSession(index: Int) = AirClient.switchSession(index)
 
+    /** 当前这台设备有没有待你处理的审批——状态点用它判定优先级。 */
+    fun hasPendingApproval(): Boolean = pendingApproval != null
+
+    /** 当前设备此刻的状态点。判定顺序即优先级，见 [statusOf]。 */
+    fun activeDot(): DotState = statusOf(
+        pendingApproval = hasPendingApproval(),
+        running = brainRunning,
+        connected = connected,
+    )
+
+    /** 某台设备的状态点（抽屉里逐台显示）。 */
+    fun dotOf(device: DeviceSession): DotState = statusOf(
+        pendingApproval = device.pendingApproval != null,
+        running = device.brainRunning,
+        connected = device.state == SessionState.READY,
+    )
+
     /** 常用键条：把特殊键送进终端。 */
     fun onKey(key: String) {
         terminalRef?.view?.sendKey(key)
@@ -546,6 +546,17 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 历史列表是否展开。收起时只显示一行，不占地方。 */
     var historyOpen by observable(false)
+
+    /**
+     * 左侧会话抽屉是否展开。
+     *
+     * 手机上不做常驻侧边栏——那会永久吃掉三分之一宽度。做成**抽屉**：
+     * 要看才拉开，看完就关。这套布局纯 Kuikly，iOS / 鸿蒙端同一份。
+     */
+    var drawerOpen by observable(false)
+
+    /** 「设置」是否展开。连接参数、历史、版本信息都在这里，主页面只留控制台。 */
+    var settingsOpen by observable(false)
 
     private fun persist(next: List<ConnEntry>) {
         connHistory.clear()
@@ -625,6 +636,8 @@ internal class ConsoleCtx(private val pagerId: String) {
         currentBrain = device.currentBrain
         integration = device.capabilities?.integration ?: ""
         approvalsSupported = device.capabilities?.approvals == "structured"
+        serverVersion = device.capabilities?.version ?: ""
+        serverProtocol = device.capabilities?.protocol ?: 0
         compatNote = compatOf(device.capabilities)
     }
 
@@ -1027,5 +1040,251 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
         }
         // 整块可点：点哪儿都能放大
         event { click { ctx.shotFullscreen = true } }
+    }
+}
+
+
+// ══════════════════════════ 会话抽屉 / 设置浮层 ══════════════════════════
+
+/** 抽屉宽度。手机竖屏下 240 够放「设备 + 会话」两级列表，又不至于盖住整屏。 */
+private const val DRAWER_WIDTH = 240f
+
+/** 分组小标题。 */
+private fun ViewContainer<*, *>.groupLabel(text: String) {
+    Text {
+        attr {
+            text(text)
+            fontSize(11f)
+            color(Color(0xFF8AB4F8))
+            marginTop(10f)
+            marginBottom(4f)
+        }
+    }
+}
+
+/**
+ * 左侧会话抽屉。
+ *
+ * 手机上**不做常驻侧边栏**——那会永久吃掉三分之一宽度。做成抽屉：
+ * 要看才拉开，选完自动关。
+ *
+ * 结构参考 DeepSeek Harness web 侧边栏（`ui-workspace` 的 Rows）：
+ * **按设备分组 + 每行一个状态点 + 标题**。照抄的是结构与状态模型；
+ * 实现是纯 Kuikly DSL，所以三端共用一份。
+ */
+private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float, pageHeight: Float) {
+    View {
+        attr {
+            absolutePosition(0f, 0f)
+            size(pageWidth, pageHeight)
+            backgroundColor(Color(0x99000000)) // 遮罩：点空白处关掉
+        }
+        event { click { ctx.drawerOpen = false } }
+
+        View {
+            attr {
+                size(DRAWER_WIDTH, pageHeight)
+                backgroundColor(Color(0xFF101417))
+                padding(12f)
+            }
+            // 标题行
+            View {
+                attr { flexDirectionRow(); alignItemsCenter(); marginBottom(6f) }
+                Text { attr { text("会话"); fontSize(15f); color(Color(0xFFE6E6E6)); flex(1f) } }
+                Text { attr { text("✕"); fontSize(16f); color(Color(0xFF9AA5B1)) } }
+                event { click { ctx.drawerOpen = false } }
+            }
+
+            Scroller {
+                attr { flex(1f) }
+
+                if (ctx.devices.isEmpty()) {
+                    Text {
+                        attr {
+                            text("还没连接任何设备。去「设置」连一台。")
+                            fontSize(12f)
+                            color(Color(0xFF6B7280))
+                            marginTop(8f)
+                        }
+                    }
+                } else {
+                    groupLabel("设备")
+                    for (device in ctx.devices) deviceRow(device, ctx)
+                }
+
+                if (ctx.sessions.isNotEmpty()) {
+                    // 会话是**当前设备**的 tmux 会话。对用户只说「会话」，
+                    // 不出现 tmux / 窗口这些实现细节（scope-and-differentiation §4.1）。
+                    groupLabel("会话 · ${ctx.activeHost.ifBlank { "当前设备" }}")
+                    for (session in ctx.sessions) sessionRow(session, ctx)
+                }
+            }
+        }
+    }
+}
+
+/** 抽屉里的一台设备：状态点 + 名字 + 连接状态。 */
+private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx) {
+    View {
+        attr {
+            flexDirectionRow()
+            alignItemsCenter()
+            padding(8f)
+            borderRadius(6f)
+            backgroundColor(if (AirClient.activeId == device.device.id) Color(0xFF1E262C) else Color(0x00000000))
+        }
+        StatusDot(ctx.dotOf(device), 9f)
+        Text {
+            attr {
+                text(device.device.name)
+                fontSize(13f)
+                color(Color(0xFFE6E6E6))
+                marginLeft(8f)
+                flex(1f)
+            }
+        }
+        Text { attr { text(device.status); fontSize(10f); color(Color(0xFF6B7280)) } }
+        event {
+            click {
+                ctx.selectDevice(device.device.id)
+                ctx.drawerOpen = false
+            }
+        }
+    }
+}
+
+/**
+ * 抽屉里的一条会话。
+ *
+ * ⚠️ **只有当前会话的状态我们才知道**——别的 tmux 窗口里在跑什么，daemon 没报。
+ * 所以非当前会话一律显示灰点。**不猜、不假装知道**：编一个状态出来比不显示更糟。
+ */
+private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx) {
+    View {
+        attr {
+            flexDirectionRow()
+            alignItemsCenter()
+            padding(8f)
+            borderRadius(6f)
+            backgroundColor(if (session.active) Color(0xFF1E262C) else Color(0x00000000))
+        }
+        StatusDot(if (session.active) ctx.activeDot() else DotState.IDLE, 9f)
+        Text {
+            attr {
+                text(session.name)
+                fontSize(13f)
+                color(if (session.active) Color(0xFFE6E6E6) else Color(0xFF9AA5B1))
+                marginLeft(8f)
+                flex(1f)
+            }
+        }
+        Text { attr { text(session.command); fontSize(10f); color(Color(0xFF6B7280)) } }
+        event {
+            click {
+                ctx.switchSession(session.index)
+                ctx.drawerOpen = false
+            }
+        }
+    }
+}
+
+/**
+ * 设置浮层。
+ *
+ * 主页面是**控制台**，配置是一次性的——所以连接参数、历史、版本信息都收在这里，
+ * 不再占主页面最高频的那块位置。
+ */
+private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Float, pageHeight: Float) {
+    View {
+        attr {
+            absolutePosition(0f, 0f)
+            size(pageWidth, pageHeight)
+            backgroundColor(Color(0xFF101417))
+            padding(12f)
+        }
+        View {
+            attr { flexDirectionRow(); alignItemsCenter(); marginBottom(8f) }
+            Text { attr { text("设置"); fontSize(16f); color(Color(0xFFE6E6E6)); flex(1f) } }
+            Text { attr { text("✕ 关闭"); fontSize(13f); color(Color(0xFF9AA5B1)) } }
+            event { click { ctx.settingsOpen = false } }
+        }
+
+        Scroller {
+            attr { flex(1f) }
+
+            groupLabel("连接")
+            // 配对：粘贴（或扫码得到的）连接串，一步连上——不手输 IP/PIN（ADR-5）
+            View {
+                attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                field("粘贴连接串 aircontrol://connect?…", ctx.pairingText, flex = 1f) {
+                    ctx.pairingText = it
+                }
+                actionButton("配对", Color(0xFF2E7D32)) { ctx.pair() }
+            }
+            // 连接参数：模拟器用 10.0.2.2，真机填 daemon 机器的 Tailscale IP
+            View {
+                attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                field("主机", ctx.host, flex = 2f) { ctx.host = it }
+                field("端口", ctx.portText, flex = 1f) { ctx.portText = it }
+            }
+            View {
+                attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                field("PIN", ctx.pinText, flex = 1f) { ctx.pinText = it }
+                actionButton("连接", Color(0xFF2F6FEB)) { ctx.connect() }
+            }
+
+            // 连过的机器：一键回填，也能单删/清空。PIN 打码显示。
+            if (ctx.connHistory.isNotEmpty()) {
+                groupLabel("历史连接（PIN 已打码）")
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter() }
+                    toggleChip(
+                        "展开 ${ctx.connHistory.size} 条",
+                        active = { ctx.historyOpen },
+                        activeBg = ACCENT_TERMINAL,
+                    ) { ctx.historyOpen = !ctx.historyOpen }
+                    View {
+                        attr {
+                            marginLeft(6f); padding(10f); borderRadius(6f)
+                            backgroundColor(Color(IDLE_BG))
+                        }
+                        Text { attr { text("清空"); fontSize(12f); color(Color(0xFFD9A0A0)) } }
+                        event { click { ctx.clearConnections() } }
+                    }
+                }
+                if (ctx.historyOpen) {
+                    for (entry in ctx.connHistory) historyRow(entry, ctx)
+                }
+            }
+
+            groupLabel("关于")
+            Text {
+                attr {
+                    text("控制端 $CLIENT_VERSION · 协议 $CLIENT_PROTOCOL_VERSION")
+                    fontSize(12f)
+                    color(Color(0xFF9AA5B1))
+                    marginTop(4f)
+                }
+            }
+            Text {
+                attr {
+                    text(
+                        if (ctx.serverVersion.isBlank()) "执行端未连接"
+                        else "执行端 ${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
+                    )
+                    fontSize(12f)
+                    color(Color(0xFF9AA5B1))
+                    marginTop(2f)
+                }
+            }
+            Text {
+                attr {
+                    text("源码不公开；本 App 与执行端之间是直连，不经过我们的服务器。")
+                    fontSize(11f)
+                    color(Color(0xFF6B7280))
+                    marginTop(8f)
+                }
+            }
+        }
     }
 }
