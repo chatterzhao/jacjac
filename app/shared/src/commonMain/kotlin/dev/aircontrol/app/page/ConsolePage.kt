@@ -23,6 +23,7 @@ import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.BrainOption
 import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.SessionState
+import dev.aircontrol.app.view.AirScreen
 import dev.aircontrol.app.view.AirTerminal
 import dev.aircontrol.app.view.AirTerminalView
 
@@ -173,39 +174,68 @@ internal class ConsolePage : Pager() {
                     field("PIN", ctx.pinText, flex = 1f) { ctx.pinText = it }
                     actionButton("连接", Color(0xFF2F6FEB)) { ctx.connect() }
                     actionButton("截图", Color(0xFF39424A)) { AirClient.requestScreenshot() }
+                    // 终端 ⇄ 屏幕：同一块主区域的两种形态，不是两个并排的功能
+                    actionButton(if (ctx.screenMode) "终端" else "屏幕", Color(0xFF39424A)) {
+                        ctx.screenMode = !ctx.screenMode
+                    }
                     actionButton("心跳", Color(0xFF39424A)) { AirClient.ping() }
                 }
 
                 // 真终端：字节流 + 终端模拟器渲染（见 docs/terminal-pipe-design.md）。
                 // 之前的等宽 Text 只能「看」，这个能「用」——vim/htop 这类 TUI 靠它。
-                AirTerminal {
-                    ref { ctx.terminalRef = it }
-                    attr {
-                        flex(1f)
-                        marginTop(8f)
-                        // 跟着**当前设备**走：切设备即换一条终端连接
-                        host(ctx.activeHost)
-                        port(ctx.activePort)
-                        pin(ctx.activePin)
+                vif({ !ctx.screenMode }) {
+                    AirTerminal {
+                        ref { ctx.terminalRef = it }
+                        attr {
+                            flex(1f)
+                            marginTop(8f)
+                            // 跟着**当前设备**走：切设备即换一条终端连接
+                            host(ctx.activeHost)
+                            port(ctx.activePort)
+                            pin(ctx.activePin)
+                        }
+                        event {
+                            status { ctx.status = it }
+                            modifiers { ctx.ctrlOn = it.ctrl; ctx.altOn = it.alt }
+                        }
                     }
-                    event {
-                        status { ctx.status = it }
-                        modifiers { ctx.ctrlOn = it.ctrl; ctx.altOn = it.alt }
+                }
+
+                // 屏幕画面（像素通道，ADR-10）：与终端**平行**的另一条通道，
+                // 控件自持 /screen socket。终端解释不了的东西（GUI 弹窗）看这里。
+                vif({ ctx.screenMode }) {
+                    AirScreen {
+                        attr {
+                            flex(1f)
+                            marginTop(8f)
+                            host(ctx.activeHost)
+                            port(ctx.activePort)
+                            pin(ctx.activePin)
+                            // 手机屏不需要全分辨率；低帧率 + 只发变化已经够用
+                            maxWidth(1280)
+                            maxFps(5)
+                        }
+                        event {
+                            status { ctx.status = it }
+                        }
                     }
                 }
 
                 // 常用键条：软键盘打不出 Esc/Tab/Ctrl/方向键，没有它 vim/htop 没法用。
                 // 修饰键是粘滞的——轻点一次性、长按锁定（Termux 验证过的交互）。
-                View {
-                    attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
-                    keyButton("Esc", ctx, "ESC")
-                    keyButton("Tab", ctx, "TAB")
-                    modifierButton("Ctrl", ctx.ctrlOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("ctrl") }
-                    modifierButton("Alt", ctx.altOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("alt") }
-                    keyButton("←", ctx, "LEFT")
-                    keyButton("↑", ctx, "UP")
-                    keyButton("↓", ctx, "DOWN")
-                    keyButton("→", ctx, "RIGHT")
+                // 屏幕模式下没有终端可发键，整条隐藏。
+                vif({ !ctx.screenMode }) {
+                    View {
+                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
+                        keyButton("Esc", ctx, "ESC")
+                        keyButton("Tab", ctx, "TAB")
+                        modifierButton("Ctrl", ctx.ctrlOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("ctrl") }
+                        modifierButton("Alt", ctx.altOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("alt") }
+                        keyButton("←", ctx, "LEFT")
+                        keyButton("↑", ctx, "UP")
+                        keyButton("↓", ctx, "DOWN")
+                        keyButton("→", ctx, "RIGHT")
+                    }
                 }
 
                 // 截图
@@ -252,6 +282,12 @@ internal class ConsoleCtx(private val pagerId: String) {
     var terminal by observable("")
     var screenshotUri by observable("")
     var command by observable("")
+    /**
+     * 主区域显示什么：`false` = 终端（默认），`true` = 屏幕画面。
+     * 两者共用同一块空间——它们是同一根管道的两种保真度，不是两个并排的功能
+     * （docs/remote-desktop-design.md §2）。
+     */
+    var screenMode by observable(false)
     /** 配对连接串（扫码/粘贴来的）；填了它就不用手输地址、端口、PIN。 */
     var pairingText by observable("")
     var host by observable(DEFAULT_HOST)

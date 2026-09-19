@@ -303,16 +303,35 @@ noVNC/TigerVNC 的 RFB 协议，核心就是「**服务端把变化的矩形编�
 | §5 变化检测 | `TileDiffer`：整帧比对 → 分块 → **贪心矩形合并**（横向吃满再纵向扩展） |
 | §6 采集 | `Capturer` 接口 + `ScreenCaptureKitCapturer`（JNA）+ `AwtCapturer`（兜底） |
 | §6.1 修 AWT 缺陷 | 原生路径不经过 AWT，无头 JVM 不再阻塞；AWT 退居兜底 |
+| §3.1 控制端（JVM） | `client/screen/ScreenClient` —— wire 格式的独立参考实现 |
+| §3.1 控制端（Android） | `AirScreenView`（Kuikly）+ `AirScreenRenderView`（自持 socket、贴块、等比绘制） |
 
-人工验收：`./gradlew :daemon:screenSmoke -Pout=/tmp/screen.jpg`（**会写出整屏内容，产物别外发**）。
+### Android 端实测（emulator-5554 / android-34，2026-09-19）
+
+全链路真机验收通过，**不是「应该能跑」**：
+
+| 步骤 | 结果 |
+|---|---|
+| App 连接 | `/ws`（控制面）+ `/term`（终端）正常，状态栏 `已连接 · pty` |
+| 点「屏幕」 | daemon 日志：`/screen attach 1280x832 @5fps 采集=ScreenCaptureKit 原生采集；编码=客户端支持 [jpeg]…` |
+| 画面 | 屏幕区域**不同颜色 55,901 种**（终端模式仅 1,224 种）——真实桌面图像，非文字渲染 |
+| 点「终端」 | 切回终端，`/term attach` 再次出现，颜色数回到 1,224 |
+| 原生库分发 | `installDist` 的 `lib/` 里带上了 `libaircontrol_capture.dylib`，JVM 按 classpath 同级找到 |
+
+> 「终端 ⇄ 屏幕」在主区域**共用一块空间**——它们是同一根管道的两种保真度，
+> 不是两个并排的功能（§2）。屏幕模式下隐藏常用键条（没有终端可发键）。
+
+人工验收：`./gradlew :daemon:screenSmoke -Pout=/tmp/screen.jpg`
+（**会写出整屏内容，产物别外发**）。
 
 ### ⚠️ 尚未做，且必须知道
 
 - **输入回传**：`/screen` 的二进制入站帧目前**只丢弃**，未解析、未注入（Stage B）。
-- **控制端渲染**：Kuikly/Android 侧还没接 `/screen`；当前只能靠 `screenSmoke` 落盘肉眼验收。
-- **`SCStream`**：帧率与 CPU 都受限于单次截图 API。
+  所以现在能「看」，还不能「点」。
+- **`SCStream`**：帧率与 CPU 都受限于单次截图 API（实测上限 ~13fps）。
 - 🔴 **安全一行都没实现**：[security.md](security.md) 的加密与能力位尚未落地。
-  当前 `/screen` 与 `/term` 同级——**明文 `ws://` + PIN**。
+  当前 `/screen` 与 `/term` 同级——**明文 `ws://` + PIN**，
+  且**屏幕比终端暴露得多**（整块屏幕 vs 命令输出）。
   **在 C 期（安全收口）之前，这个通道不要用在不可信网络上。**
 
 ## 11. 明确不做（Non-Goals）

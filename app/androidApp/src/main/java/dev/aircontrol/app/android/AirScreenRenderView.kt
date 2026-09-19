@@ -1,0 +1,264 @@
+package dev.aircontrol.app.android
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.view.View
+import com.tencent.kuikly.core.render.android.export.IKuiklyRenderViewExport
+import com.tencent.kuikly.core.render.android.export.KuiklyRenderCallback
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.websocket.Frame
+import io.ktor.websocket.close
+import io.ktor.websocket.readBytes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.nio.ByteBuffer
+
+/**
+ * 屏幕画面控件（Kuikly 自定义 View 的 Android 实现，ADR-10）。
+ *
+ * 自持到 daemon `/screen` 的 WebSocket——**像素不走 Kuikly 的属性/方法通道**
+ * （那条通道不支持二进制）。与 [AirTerminalRenderView] 同一个模型：控件自己管自己的 socket。
+ *
+ * 职责边界（docs/remote-desktop-design.md §1）：
+ * **只把块贴到 (x, y)**。不识别窗口、不解析文字、不做 UI 元素识别——
+ * 屏幕上是什么应用，不由管道关心。
+ *
+ * 线格式：`[4B 大端头长度][头 JSON][各块 JPEG 载荷依次拼接]`。
+ */
+class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewExport {
+
+    private var host = ""
+    private var port = 8080
+    private var pin = ""
+    private var maxWidth = 1280
+    private var maxFps = 5
+
+    private var statusCallback: KuiklyRenderCallback? = null
+    private var scope: CoroutineScope? = null
+    private var client: HttpClient? = null
+    private var socket: DefaultClientWebSocketSession? = null
+    private var connected = false
+    private var connectedEndpoint = ""
+
+    /** 画布：所有块贴在这上面，由它承当前画面。 */
+    private var canvasBitmap: Bitmap? = null
+    private var canvasValid = false
+    private var keyframePending = false
+
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val srcRect = Rect()
+    private val dstRect = RectF()
+
+    init {
+        setBackgroundColor(Color.BLACK)
+    }
+
+    // ---- Kuikly 属性 / 方法 ----
+
+    override fun setProp(propKey: String, propValue: Any): Boolean = when (propKey) {
+        "host" -> {
+            host = propValue as? String ?: ""
+            maybeConnect()
+            true
+        }
+        "port" -> {
+            port = (propValue as? Number)?.toInt() ?: 8080
+            maybeConnect()
+            true
+        }
+        "pin" -> {
+            pin = propValue as? String ?: ""
+            maybeConnect()
+            true
+        }
+        "maxWidth" -> {
+            maxWidth = (propValue as? Number)?.toInt() ?: 1280
+            true
+        }
+        "maxFps" -> {
+            maxFps = (propValue as? Number)?.toInt() ?: 5
+            true
+        }
+        "status" -> {
+            statusCallback = propValue as KuiklyRenderCallback
+            true
+        }
+        else -> super.setProp(propKey, propValue)
+    }
+
+    override fun call(method: String, params: String?, callback: KuiklyRenderCallback?): Any? =
+        when (method) {
+            "keyframe" -> {
+                sendKeyframe()
+                null
+            }
+            else -> super.call(method, params, callback)
+        }
+
+    // ---- 连接 ----
+
+    private fun maybeConnect() {
+        if (host.isBlank() || pin.isBlank()) return
+        val endpoint = "$host:$port"
+        if (connected && endpoint == connectedEndpoint) return
+        if (connected) reconnect(endpoint) else connect(endpoint)
+    }
+
+    /** 切设备：断开旧的，连新的。 */
+    private fun reconnect(endpoint: String) {
+        val old = socket
+        val oldClient = client
+        socket = null
+        client = null
+        connected = false
+        canvasValid = false
+        canvasBitmap = null
+        scope?.launch {
+            runCatching { old?.close() }
+            runCatching { oldClient?.close() }
+        }
+        postInvalidate()
+        connect(endpoint)
+    }
+
+    private fun connect(endpoint: String) {
+        connectedEndpoint = endpoint
+        connected = true
+        val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope = s
+        s.launch {
+            try {
+                val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
+                client = http
+                val ws = http.webSocketSession(
+                    "ws://$host:$port/screen?pin=$pin&caps=jpeg&maxWidth=$maxWidth&maxFps=$maxFps",
+                )
+                socket = ws
+                notifyStatus("屏幕已连接 $host:$port")
+                for (frame in ws.incoming) {
+                    if (frame is Frame.Binary) {
+                        val bytes = frame.readBytes()
+                        // Bitmap 与 View 都不是线程安全的；解码贴图与绘制都在主线程串行
+                        withContext(Dispatchers.Main) {
+                            compose(bytes)
+                            invalidate()
+                        }
+                    }
+                }
+                notifyStatus("屏幕已断开")
+            } catch (e: Exception) {
+                notifyStatus("屏幕连接失败：${e.message}")
+            }
+        }
+    }
+
+    // ---- 贴块 ----
+
+    private fun compose(bytes: ByteArray) {
+        val parsed = parse(bytes) ?: return
+        val header = parsed.first
+        val payload = parsed.second
+
+        // 没有基线却收到增量帧：往空画布上贴只会得到一张错图。
+        // 正确做法是请求关键帧（协议里的 `full` 就是为这个存在的）。
+        if (!header.optBoolean("full") && !canvasValid) {
+            sendKeyframe()
+            return
+        }
+
+        val w = header.optInt("width")
+        val h = header.optInt("height")
+        if (w <= 0 || h <= 0) return
+
+        var target = canvasBitmap
+        if (header.optBoolean("full") || target == null || target.width != w || target.height != h) {
+            target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            canvasBitmap = target
+            canvasValid = true
+            keyframePending = false
+        }
+
+        val tiles = header.optJSONArray("tiles") ?: return
+        val target0 = target ?: return
+        val gc = Canvas(target0)
+        for (i in 0 until tiles.length()) {
+            val t = tiles.optJSONObject(i) ?: continue
+            val off = t.optInt("off")
+            val len = t.optInt("len")
+            if (off < 0 || len <= 0 || off + len > payload.size) continue
+            val decoded = runCatching { BitmapFactory.decodeByteArray(payload, off, len) }.getOrNull() ?: continue
+            gc.drawBitmap(decoded, t.optInt("x").toFloat(), t.optInt("y").toFloat(), paint)
+            decoded.recycle()
+        }
+    }
+
+    /** 拆帧。坏数据返回 null——按 protocol.md §1，坏帧降级跳过，不断流。 */
+    private fun parse(bytes: ByteArray): Pair<JSONObject, ByteArray>? {
+        if (bytes.size < 4) return null
+        val headLen = ByteBuffer.wrap(bytes, 0, 4).int
+        if (headLen <= 0 || 4 + headLen > bytes.size) return null
+        val header = runCatching { JSONObject(String(bytes, 4, headLen, Charsets.UTF_8)) }.getOrNull() ?: return null
+        return header to bytes.copyOfRange(4 + headLen, bytes.size)
+    }
+
+    private fun sendKeyframe() {
+        if (keyframePending) return
+        val ws = socket ?: return
+        keyframePending = true
+        scope?.launch { runCatching { ws.send(Frame.Text("""{"type":"keyframe"}""")) } }
+    }
+
+    private fun notifyStatus(text: String) {
+        // Kuikly 的事件通道按 JSON 解析参数，必须传 Map 而非裸字符串
+        statusCallback?.invoke(mapOf("text" to text))
+    }
+
+    // ---- 绘制 ----
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val bitmap = canvasBitmap ?: return
+        if (bitmap.width <= 0 || bitmap.height <= 0) return
+        // 等比铺满，留黑边——不拉伸变形，看清楚比填满重要
+        val scale = minOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
+        val dw = bitmap.width * scale
+        val dh = bitmap.height * scale
+        val left = (width - dw) / 2f
+        val top = (height - dh) / 2f
+        srcRect.set(0, 0, bitmap.width, bitmap.height)
+        dstRect.set(left, top, left + dw, top + dh)
+        canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        val old = socket
+        val oldClient = client
+        socket = null
+        client = null
+        connected = false
+        canvasValid = false
+        scope?.launch {
+            runCatching { old?.close() }
+            runCatching { oldClient?.close() }
+        }
+        scope?.cancel()
+        scope = null
+        canvasBitmap?.recycle()
+        canvasBitmap = null
+    }
+}

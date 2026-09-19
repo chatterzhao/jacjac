@@ -10,6 +10,7 @@ import com.tencent.kuikly.core.render.android.adapter.KuiklyRenderAdapterManager
 import com.tencent.kuikly.core.render.android.IKuiklyRenderExport
 import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegator
 import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegatorDelegate
+import dev.aircontrol.app.view.AirScreenView
 import dev.aircontrol.app.view.AirTerminalView
 
 /**
@@ -60,6 +61,12 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
             renderViewExport(
                 AirTerminalView.VIEW_NAME,
                 { context -> AirTerminalRenderView(context) },
+                null,
+            )
+            // 像素通道（ADR-10）：与终端平行的一条自持 socket 控件
+            renderViewExport(
+                AirScreenView.VIEW_NAME,
+                { context -> AirScreenRenderView(context) },
                 null,
             )
         }
