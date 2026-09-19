@@ -557,6 +557,85 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
+                // ── 「设备没连着，打不开会话」提示 ──
+                //
+                // 点会话时如果当前设备不通，**不打开**（指令发出去只会石沉大海），
+                // 而是说清楚现在是什么状态、并给一个「重连」——
+                // 让用户在这里就能修好，不用自己退到设置页去找。
+                vif({ ctx.blockedSession.isNotEmpty() }) {
+                    View {
+                        attr {
+                            absolutePosition(0f, 0f)
+                            size(pageW, pageH)
+                            backgroundColor(Color(0xB0000000))
+                            alignItemsCenter()
+                            justifyContentCenter()
+                        }
+                        View {
+                            attr {
+                                padding(20f)
+                                borderRadius(10f)
+                                backgroundColor(Color(0xFF1B2228))
+                                width(260f)
+                            }
+                            Text {
+                                attr {
+                                    text("打不开「${ctx.blockedSession}」")
+                                    fontSize(15f)
+                                    color(Color(0xFFE6E6E6))
+                                }
+                            }
+                            Text {
+                                attr {
+                                    text(
+                                        when (ctx.activeStatus()) {
+                                            ConnStatus.CONNECTED -> "设备已连接，请重试"
+                                            ConnStatus.CONNECTING -> "设备正在连接中，稍等一下再点"
+                                            ConnStatus.FAILED -> "上次连接失败"
+                                            ConnStatus.DISCONNECTED -> "设备已断开连接"
+                                        },
+                                    )
+                                    fontSize(12f)
+                                    color(statusColor(ctx.activeStatus()))
+                                    marginTop(8f)
+                                }
+                            }
+                            Text {
+                                attr {
+                                    text("会话跑在远端那台机器上，得先连上才能打开。")
+                                    fontSize(11f)
+                                    color(Color(0xFF9AA5B1))
+                                    marginTop(6f)
+                                }
+                            }
+                            View {
+                                attr { flexDirectionRow(); alignItemsCenter(); marginTop(16f) }
+                                Button {
+                                    attr {
+                                        padding(10f)
+                                        borderRadius(6f)
+                                        backgroundColor(Color(0xFF2F6FEB))
+                                        highlightBackgroundColor(dim(Color(0xFF2F6FEB)))
+                                        titleAttr { text("重连"); fontSize(13f); color(Color.WHITE) }
+                                    }
+                                    event { click { ctx.reconnectActive() } }
+                                }
+                                Button {
+                                    attr {
+                                        marginLeft(8f)
+                                        padding(10f)
+                                        borderRadius(6f)
+                                        backgroundColor(Color(0xFF37474F))
+                                        highlightBackgroundColor(dim(Color(0xFF37474F)))
+                                        titleAttr { text("取消"); fontSize(13f); color(Color.WHITE) }
+                                    }
+                                    event { click { ctx.blockedSession = "" } }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 vif({ ctx.drawerOpen }) {
                     sessionDrawer(ctx, pageW, pageH)
                 }
@@ -762,6 +841,53 @@ internal class ConsoleCtx(private val pagerId: String) {
             connectPhase == ConnectPhase.FAILED && connectTarget == entry.key -> ConnStatus.FAILED
             else -> ConnStatus.DISCONNECTED
         }
+    }
+
+    /**
+     * 想打开某个会话、但**当前设备没连着**时记在这里（空 = 没有这种提示）。
+     *
+     * 为什么不干脆让它静默失败：用户点了没反应，只会以为"坏了"。
+     * 要说清楚**现在是什么状态**、以及**下一步该点哪**。
+     */
+    var blockedSession by observable("")
+
+    /** 当前设备的连接状态（给提示文案用）。 */
+    fun activeStatus(): ConnStatus {
+        val dev = devices.firstOrNull { it.device.id == AirClient.activeId } ?: return ConnStatus.DISCONNECTED
+        return when (dev.state) {
+            SessionState.READY -> ConnStatus.CONNECTED
+            SessionState.CONNECTING, SessionState.RECONNECTING -> ConnStatus.CONNECTING
+            SessionState.CLOSED -> ConnStatus.DISCONNECTED
+        }
+    }
+
+    /**
+     * 点某个会话：**先确认设备通着**再打开。
+     *
+     * 没连着就**不打开**（发过去的指令只会石沉大海），
+     * 改成弹一句说明 + 「重连」。
+     */
+    fun openSession(name: String, running: Boolean) {
+        if (activeStatus() != ConnStatus.CONNECTED) {
+            blockedSession = name
+            return
+        }
+        if (running) switchSession(name) else reopenSession(name)
+        drawerOpen = false
+    }
+
+    /**
+     * 重连当前设备。
+     *
+     * ⚠️ **先取消再连**，不是直接叠加一条新连接：
+     * 旧连接可能还半死不活地占着（TCP 没断干净、服务端还认着它），
+     * 直接再连会变成两条连接抢一个设备，状态互相打架。
+     * 先干净地摘掉，再挂上新的——交互上也就不会有"点了没反应"的空窗。
+     */
+    fun reconnectActive() {
+        val id = AirClient.activeId ?: return
+        blockedSession = ""
+        reconnectDevice(id)
     }
 
     /** 忘掉一条会话档案（不想再看见它）。 */
@@ -2030,7 +2156,25 @@ private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx
             borderRadius(6f)
             backgroundColor(if (AirClient.activeId == device.device.id) Color(0xFF1E262C) else Color(0x00000000))
         }
-        StatusDot(ctx.dotOf(device), 9f)
+        // 四种状态各有各的图标，跟主页面的「连接历史」一致——
+        // 同一个概念在两处长得不一样的话，用户得学两遍。
+        val st = when (device.state) {
+            SessionState.READY -> ConnStatus.CONNECTED
+            SessionState.CONNECTING, SessionState.RECONNECTING -> ConnStatus.CONNECTING
+            SessionState.CLOSED -> ConnStatus.DISCONNECTED
+        }
+        if (st == ConnStatus.CONNECTED) {
+            StatusDot(DotState.ONGOING, 9f)
+        } else {
+            Text {
+                attr {
+                    text(if (st == ConnStatus.CONNECTING) "◌" else "❗")
+                    fontSize(12f)
+                    color(statusColor(st))
+                    width(12f)
+                }
+            }
+        }
         Text {
             attr {
                 text(device.device.name)
@@ -2123,12 +2267,9 @@ private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx
         }
         event {
             click {
-                if (session.running) {
-                    ctx.switchSession(session.name)
-                } else {
-                    ctx.reopenSession(session.name)
-                }
-                ctx.drawerOpen = false
+                // **先确认设备通着**再打开：没连着的话指令发出去只会石沉大海，
+                // 用户看到的是"点了没反应"——所以改成弹一句说明 + 「重连」。
+                ctx.openSession(session.name, session.running)
             }
         }
         // 长按忘记一条档案（只对已经没了的才有意义）
