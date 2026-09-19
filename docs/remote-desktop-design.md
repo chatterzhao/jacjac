@@ -267,6 +267,54 @@ noVNC/TigerVNC 的 RFB 协议，核心就是「**服务端把变化的矩形编�
 
 **A 期做完就是一个可用的远程桌面**——VNC 级别，够用，且完全在自己手里。
 
+## 10.5 Stage A 落地实录（2026-09-19）`[补充]`
+
+**已实现并通过实测。** 以下数据与偏差是设计阶段推不出来的，只有真跑才知道。
+
+### 实测数据（macOS 26.3 / Apple Silicon / 1470×956 屏）
+
+| 项 | 结果 |
+|---|---|
+| 采集后端 | `screencapturekit`（原生）；AWT Robot 降级路径同样可用 |
+| 采集耗时 | 首帧 295ms（含 JIT），稳态 **86–137ms** |
+| 全屏 JPEG（1280×832） | **99 KB，0.10 B/像素** |
+| 增量帧（静态桌面） | **2–6 KB**，约全屏的 1/20–1/50 |
+| 无变化 | **不发帧**（0 字节） |
+
+### 三个「设计与现实」的偏差
+
+1. **`CGDisplayCreateImage` 已死。** 它自 **macOS 15 起被标记 obsoleted**，编译器直接拒绝——
+   「用纯 C 的 CoreGraphics 走 JNA」这条捷径不成立。ScreenCaptureKit 是 ObjC API，**JNA 调不了**，
+   所以必须有 `daemon/native/macos/` 那层自写的 C ABI shim。
+   ADR-4 写的 API 名字（ScreenCaptureKit）是对的，但「JNA 直调」这四个字落不了地。
+2. **`SCScreenshotManager` 只有 ~13fps。** 它是**单次截图** API，每次调用都重走一遍捕获握手；
+   缓存 filter/config 后仍有 ~79ms 固定开销，**降分辨率几乎不改善**（瓶颈是握手，不是像素量）。
+   要更高帧率得换 `SCStream`（连续捕获 + 帧队列），列为后续。
+3. **JNA 只认绝对路径。** `Native.load("build/native/x.dylib")` 会被当作**库名**去做
+   `lib<name>.dylib` 映射，报一个完全看不懂的错。必须传绝对路径。
+
+### 落地对应
+
+| 文档节 | 实现 |
+|---|---|
+| §3 `/screen` 通道 | `DaemonServer.handleScreen`，与 `/term` 平行 |
+| §3.2 帧格式 | `[4B 头长度][头 JSON][各块载荷]`；`ScreenStreamer.pack/unpack` |
+| §4 编码阶梯 | `FrameEncoder` 接口 + `FrameEncoders.select`（取交集、结果可解释） |
+| §5 变化检测 | `TileDiffer`：整帧比对 → 分块 → **贪心矩形合并**（横向吃满再纵向扩展） |
+| §6 采集 | `Capturer` 接口 + `ScreenCaptureKitCapturer`（JNA）+ `AwtCapturer`（兜底） |
+| §6.1 修 AWT 缺陷 | 原生路径不经过 AWT，无头 JVM 不再阻塞；AWT 退居兜底 |
+
+人工验收：`./gradlew :daemon:screenSmoke -Pout=/tmp/screen.jpg`（**会写出整屏内容，产物别外发**）。
+
+### ⚠️ 尚未做，且必须知道
+
+- **输入回传**：`/screen` 的二进制入站帧目前**只丢弃**，未解析、未注入（Stage B）。
+- **控制端渲染**：Kuikly/Android 侧还没接 `/screen`；当前只能靠 `screenSmoke` 落盘肉眼验收。
+- **`SCStream`**：帧率与 CPU 都受限于单次截图 API。
+- 🔴 **安全一行都没实现**：[security.md](security.md) 的加密与能力位尚未落地。
+  当前 `/screen` 与 `/term` 同级——**明文 `ws://` + PIN**。
+  **在 C 期（安全收口）之前，这个通道不要用在不可信网络上。**
+
 ## 11. 明确不做（Non-Goals）
 
 1. **不做视频硬编解码**（ADR-4 原意，保留）；C4 档只在真有流畅需求时评估。

@@ -26,6 +26,10 @@ import dev.aircontrol.daemon.protocol.airMessageJson
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
 import dev.aircontrol.daemon.protocol.encodeMessage
 import dev.aircontrol.daemon.screenshot.ScreenCapture
+import dev.aircontrol.daemon.screen.Capturers
+import dev.aircontrol.daemon.screen.FrameEncoders
+import dev.aircontrol.daemon.screen.JpegEncoder
+import dev.aircontrol.daemon.screen.ScreenStreamer
 import dev.aircontrol.daemon.terminal.PtySession
 import dev.aircontrol.daemon.terminal.TmuxSession
 import io.ktor.http.ContentType
@@ -79,6 +83,15 @@ private const val BRAIN_SWITCH_SETTLE_MS = 600L
 
 /** 单次截图的上限；超时按 E_SCREENSHOT 降级（见 incomingLoop）。 */
 private const val CAPTURE_TIMEOUT_MS = 5_000L
+
+/**
+ * 像素通道默认最大宽度。手机屏不需要全分辨率——这是最省事的一档降质，
+ * 且不引入任何编码依赖（ADR-10 §4.2）。
+ */
+private const val DEFAULT_SCREEN_MAX_WIDTH = 1280
+
+/** 连续采集失败到这个次数就收摊，避免对着坏掉的采集器空转。 */
+private const val SCREEN_CAPTURE_FAILURE_LIMIT = 3
 
 /** 钩子桥：没有手机在线/迟迟不答复时交还给 CLI 自己的确认流程。 */
 private const val HOOK_DEFER = "{}"
@@ -145,6 +158,8 @@ class DaemonServer(
                 webSocket("/ws") { handleClient() }
                 // 终端字节流通道：二进制帧 = 原始字节，见 handleTerminal
                 webSocket("/term") { handleTerminal() }
+                // 像素通道：编码后的画面，与 /term 平行（ADR-10）
+                webSocket("/screen") { handleScreen() }
                 post("/hook/permission") { call.handleHookRequest() }
             }
         }
@@ -321,6 +336,106 @@ class DaemonServer(
                 // 手机把网格尺寸告诉我们，内核据此发 SIGWINCH，CLI 重排布局
                 pty.resize(cols, rows)
             }
+        }
+    }
+
+    // ---- 像素通道（远程桌面，ADR-10 / docs/remote-desktop-design.md）----
+
+    /**
+     * `/screen`：把编码后的画面推给控制端。
+     *
+     * 协议：
+     * - 服务端 → 客户端：**二进制帧** = `[4B 头长度][头 JSON][各块载荷依次拼接]`
+     * - 客户端 → 服务端：文本帧 = 控制 JSON（目前只有 `{"type":"keyframe"}`）
+     * - 客户端 → 服务端：二进制帧 = 输入事件（Stage B 落地，当前只解析不注入）
+     *
+     * 两条要点：
+     * 1. **无变化不发帧**——这是「无变化时链路流量不涨」的兑现点；
+     * 2. **有客户端连着才采集**——没人看就不截屏，这也是知情即控制的一部分。
+     */
+    private suspend fun DefaultWebSocketServerSession.handleScreen() {
+        val params = call.request.queryParameters
+        if (params["pin"] != pin) {
+            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
+            return
+        }
+        val caps = params["caps"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        val maxWidth = params["maxWidth"]?.toIntOrNull()?.coerceIn(160, 4096) ?: DEFAULT_SCREEN_MAX_WIDTH
+        val maxFps = (params["maxFps"]?.toIntOrNull() ?: ScreenStreamer.DEFAULT_MAX_FPS).coerceIn(1, 30)
+
+        // 采集后端：原生优先、AWT 兜底；理由要能说清（ADR-8 的「结果可解释」）
+        val selection = runCatching { Capturers.select(maxWidth) }.getOrElse { e ->
+            println("[daemon] /screen 无可用采集后端：${e.message}")
+            sendJson(Error("E_SCREENSHOT", e.message ?: "no capturer"))
+            close(CloseReason(CloseReason.Codes.NORMAL, "no capturer"))
+            return
+        }
+
+        // 编码协商：只在客户端声明且服务端已实现的交集里选（ADR-10 §4.3）
+        val picked = FrameEncoders.select(caps, JpegEncoder.DEFAULT_QUALITY)
+        if (picked == null) {
+            val msg = "无共同编码：客户端=$caps 服务端=${FrameEncoders.implementedIds()}"
+            println("[daemon] /screen $msg")
+            sendJson(Error("E_SCREEN_CODEC", msg))
+            close(CloseReason(CloseReason.Codes.NORMAL, "no common encoding"))
+            return
+        }
+        val (encoder, codecReason) = picked
+        val streamer = ScreenStreamer(selection.capturer, encoder)
+        println(
+            "[daemon] /screen attach ${streamer.width}x${streamer.height} @${maxFps}fps" +
+                " 采集=${selection.reason}；编码=$codecReason",
+        )
+
+        try {
+            val pump = launch {
+                val interval = 1000L / maxFps
+                var failures = 0
+                while (true) {
+                    val started = System.currentTimeMillis()
+                    // 采集是阻塞的原生调用，放 IO 线程，不占 Netty 的协程线程
+                    val result = runCatching { withContext(Dispatchers.IO) { streamer.next() } }
+                    val current = result.getOrNull()
+                    if (result.isSuccess) {
+                        failures = 0
+                        // current == null 表示这一帧没有变化——正常情况，什么都不发
+                        if (current != null) send(Frame.Binary(true, current))
+                    } else {
+                        failures++
+                        val e = result.exceptionOrNull()
+                        if (failures >= SCREEN_CAPTURE_FAILURE_LIMIT) {
+                            println("[daemon] /screen 连续采集失败 $failures 次，结束本连接：$e")
+                            runCatching { sendJson(Error("E_SCREENSHOT", e?.message ?: "capture failed")) }
+                            break
+                        }
+                        println("[daemon] /screen 采集失败（第 $failures 次，继续）：$e")
+                        delay(interval)
+                        continue
+                    }
+                    delay((interval - (System.currentTimeMillis() - started)).coerceAtLeast(0))
+                }
+            }
+            for (frame in incoming) {
+                when (frame) {
+                    is Frame.Text -> handleScreenControl(frame.readText(), streamer)
+                    is Frame.Binary -> Unit // Stage B：输入注入
+                    else -> Unit
+                }
+            }
+            pump.cancel()
+        } catch (_: ClosedReceiveChannelException) {
+            // 客户端正常断开
+        } finally {
+            runCatching { streamer.close() }
+            println("[daemon] /screen detach")
+        }
+    }
+
+    /** `/screen` 的控制指令：目前只有「重发整屏」。 */
+    private fun handleScreenControl(text: String, streamer: ScreenStreamer) {
+        val obj = runCatching { airMessageJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+        when (obj["type"]?.jsonPrimitive?.contentOrNull) {
+            "keyframe" -> streamer.requestFullFrame()
         }
     }
 
