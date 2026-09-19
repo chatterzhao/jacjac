@@ -3,6 +3,34 @@ plugins {
     kotlin("android")
 }
 
+/**
+ * 版本号的**唯一源头**：`shared` 模块里的 `CLIENT_VERSION`。
+ *
+ * 为什么不各写各的：写两处就一定会漂——已经漂过一次了（见 defaultConfig 的注释）。
+ * 这里直接读源码，代价是一个正则，换来的是"再也对不上"这件事在结构上不可能发生。
+ */
+val aircontrolVersion: String = run {
+    val src = file("../shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt")
+    check(src.isFile) { "找不到版本源头文件：${src.path}" }
+    Regex("""const val CLIENT_VERSION: String = "([^"]+)"""")
+        .find(src.readText())
+        ?.groupValues?.get(1)
+        ?.takeIf { it.isNotBlank() }
+        ?: error("${src.path} 里没有 CLIENT_VERSION")
+}
+
+/**
+ * Android 要求 `versionCode` **单调递增**，否则系统不认这是新版本
+ * （原先恒为 1，等于永远不告诉系统"我更新了"）。
+ * 由语义化版本折算：主×10000 + 次×100 + 修订。`0.1.5` → `105`，`0.10.0` → `1000`。
+ */
+val aircontrolVersionCode: Int = aircontrolVersion
+    .substringBefore('-')
+    .split('.')
+    .take(3)
+    .mapIndexed { i, part -> (part.toIntOrNull() ?: 0) * intArrayOf(10_000, 100, 1)[i] }
+    .sum()
+
 android {
     namespace = "dev.aircontrol.app.android"
     compileSdk = 34
@@ -11,8 +39,13 @@ android {
         applicationId = "dev.aircontrol.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.0.1"
+        // 版本号**从唯一源头读**——shared 里的 CLIENT_VERSION。
+        //
+        // 这里曾经写死 `versionName = "0.0.1"`，而 App 内部早就 0.1.x 了。
+        // 结果：**安装界面显示 0.0.1、装完打开显示 0.1.5**，用户完全懵
+        // （实测被反馈过）。改成从源码解析，**结构上不可能再对不上**。
+        versionCode = aircontrolVersionCode
+        versionName = aircontrolVersion
     }
 
     buildFeatures {
