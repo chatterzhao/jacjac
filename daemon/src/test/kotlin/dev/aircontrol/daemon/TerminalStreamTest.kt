@@ -1,6 +1,8 @@
 package dev.aircontrol.daemon
 
 import dev.aircontrol.daemon.terminal.TmuxSession
+import dev.aircontrol.daemon.terminal.SessionRegistry
+import java.io.File
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
@@ -50,7 +52,7 @@ class TerminalStreamTest {
 
     private fun startDaemon(): Int {
         sessionName = "aircontrol-term-${ProcessHandle.current().pid()}-${System.nanoTime()}"
-        val e = DaemonServer(port = 0, pin = PIN, tmux = TmuxSession(sessionName)).start(wait = false)
+        val e = DaemonServer(port = 0, pin = PIN, tmux = TmuxSession(sessionName), registry = freshRegistry()).start(wait = false)
         engine = e
         return runBlocking { e.resolvedConnectors().first().port }
     }
@@ -106,6 +108,11 @@ class TerminalStreamTest {
     }
 
     /** pin 不对必须直接拒绝——终端通道不能裸奔。 */
+
+    /** 独立档案——绝不能写进用户真实的 `~/.aircontrol/sessions.tsv`（实测踩过）。 */
+    private fun freshRegistry(): SessionRegistry =
+        SessionRegistry(File.createTempFile("aircontrol-test-sessions", ".tsv").apply { deleteOnExit() })
+
     @Test
     fun `wrong pin is rejected`() = runTest(timeout = 60.seconds) {
         val port = startDaemon()

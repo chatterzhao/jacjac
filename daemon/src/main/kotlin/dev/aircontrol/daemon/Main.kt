@@ -12,7 +12,10 @@ import dev.aircontrol.daemon.protocol.BrainOption
 import dev.aircontrol.daemon.protocol.BrainState
 import dev.aircontrol.daemon.protocol.Brains
 import dev.aircontrol.daemon.protocol.Error
+import dev.aircontrol.daemon.protocol.ForgetSession
 import dev.aircontrol.daemon.protocol.Hello
+import dev.aircontrol.daemon.protocol.NewSession
+import dev.aircontrol.daemon.protocol.ReopenSession
 import dev.aircontrol.daemon.protocol.MIN_SUPPORTED_CLIENT_PROTOCOL
 import dev.aircontrol.daemon.protocol.Output
 import dev.aircontrol.daemon.protocol.Ping
@@ -33,6 +36,8 @@ import dev.aircontrol.daemon.screen.FrameEncoders
 import dev.aircontrol.daemon.screen.JpegEncoder
 import dev.aircontrol.daemon.screen.ScreenStreamer
 import dev.aircontrol.daemon.terminal.PtySession
+import dev.aircontrol.daemon.terminal.SessionRegistry
+import dev.aircontrol.daemon.terminal.mergeSessionList
 import dev.aircontrol.daemon.terminal.TmuxSession
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -134,6 +139,11 @@ class DaemonServer(
      * 手机从执行端下，快且稳，也不经过外网。
      */
     private val apkPath: String? = null,
+    /**
+     * 会话档案：记住每个会话「跑什么命令、在哪个目录」，
+     * 好让它消失之后还能按原样重开（见 [SessionRegistry]）。
+     */
+    private val registry: SessionRegistry = SessionRegistry(),
 ) {
     /** PoC 只允许一个客户端；null 表示无连接。 */
     private val client = AtomicReference<WebSocketSession?>(null)
@@ -159,6 +169,9 @@ class DaemonServer(
     private var lastBrainCommand = ""
 
     /** 是否已经报过一次大脑状态：首次观测必报，见 observeBrain。 */
+    /** CLI 启动到能吃下斜杠命令之间的等待（经验值，见 reopenSession）。 */
+    private val CLI_SETTLE_MS = 2_500L
+
     private var reportedBrainOnce = false
 
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
@@ -333,7 +346,7 @@ class DaemonServer(
         val cols = params["cols"]?.toIntOrNull()?.coerceIn(20, 500) ?: PtySession.DEFAULT_COLS
         val rows = params["rows"]?.toIntOrNull()?.coerceIn(5, 200) ?: PtySession.DEFAULT_ROWS
 
-        val pty = PtySession(sessionName = tmux.sessionName, initialCols = cols, initialRows = rows)
+        val pty = PtySession(sessionName = tmux.current, initialCols = cols, initialRows = rows)
         println("[daemon] /term attach（${cols}x$rows）")
         try {
             // PTY → 客户端：原样搬运，不做任何解析
@@ -502,24 +515,100 @@ class DaemonServer(
     @Volatile
     private var lastSessionsSignature = ""
 
-    private fun sessionSnapshot(): Sessions = Sessions(
-        items = tmux.listWindows().map {
-            SessionInfo(index = it.index, name = it.name, command = it.command, active = it.active)
-        },
-    )
+    /**
+     * 会话清单 = **还活着的 tmux 会话** + **档案里已经不在的**（可重开）。
+     *
+     * 「会话」指 tmux 会话，不是窗口——用户自己 `tmux new -s work-1` 建的也算。
+     * 早先只列 `--session` 那一个里的窗口，用户机器上另外几个会话在 App 里
+     * 根本不存在（实测踩到：work-1/2/3 全看不见）。
+     *
+     * 已经不在的那些**照旧列出来**、标 `running=false`：用户想的是
+     * 「我上次那个活儿」，不是「现在还剩几个 tmux」。点它能按档案重开。
+     */
+    /**
+     * 会话清单 = **还活着的 tmux 会话** + **档案里已经不在的**（可重开）。
+     *
+     * 「会话」指 tmux 会话，不是窗口——用户自己 `tmux new -s work-1` 建的也算。
+     * 早先只列 `--session` 那一个里的窗口，用户机器上另外几个会话在 App 里
+     * 根本不存在（实测踩到：work-1/2/3 全看不见）。
+     *
+     * 合并逻辑在 [mergeSessionList]（纯函数，有单元测试）。
+     * 这里只负责取数据 + 顺手补档案。
+     */
+    private fun sessionSnapshot(): Sessions {
+        val live = tmux.listSessions()
+        // 只在**没见过**的时候去问它跑什么、在哪个目录。每个会话每次都 spawn
+        // 几个 tmux 进程太贵，而档案记过一次就够了；我们自己"打开"的会话
+        // 会在开的时候显式记一条更准的。
+        live.forEach { s ->
+            if (registry.find(s.name) == null) {
+                val (cmd, cwd) = tmux.describe(s.name)
+                registry.remember(s.name, cmd, cwd)
+            }
+        }
+        return Sessions(items = mergeSessionList(live, registry.all()))
+    }
+
+    /** 清单变化的判据：名字/命令/是否当前/是否还在，任一变就要重推。 */
+    private fun sessionSignature(items: List<SessionInfo>): String =
+        items.joinToString("|") { "${it.name}:${it.command}:${it.active}:${it.running}" }
 
     private suspend fun WebSocketSession.pushSessions() {
         val snapshot = sessionSnapshot()
-        lastSessionsSignature = snapshot.items.joinToString("|") { "${it.index}:${it.name}:${it.command}:${it.active}" }
+        lastSessionsSignature = sessionSignature(snapshot.items)
         sendJson(snapshot)
     }
 
-    private fun sessionsChanged(): Boolean {
-        val now = tmux.listWindows().joinToString("|") { "${it.index}:${it.name}:${it.command}:${it.active}" }
-        return now != lastSessionsSignature
-    }
+    private fun sessionsChanged(): Boolean =
+        sessionSignature(sessionSnapshot().items) != lastSessionsSignature
 
     // ---- 换脑（overview.md 的「水源出问题靠换脑解决」）----
+
+    /**
+     * 按档案重开一个已经不在了的会话。
+     *
+     * 做三件事，缺一不可：
+     * 1. 起在**原来那个目录**——不在原目录，CLI 读不到工程，等于开了个空壳；
+     * 2. 起**原来那个 CLI**——上次用 Claude Code，这次不该给他开个 zsh；
+     * 3. 告诉它「我要接着上次」，然后**让用户自己选**：
+     *    Claude Code 是敲 `/resume`、Codex 是直接起 `resume` 子命令，
+     *    两者都会弹 CLI 自己的选择器。
+     *
+     * **我们不记 session id，也不替用户选**——那要读 CLI 的私有存储格式（越界），
+     * 而且用户未必想接着"最近那一次"。
+     */
+    private suspend fun WebSocketSession.reopenSession(name: String) {
+        val rec = registry.find(name)
+        if (rec == null) {
+            sendJson(Error("E_SESSION_NOT_FOUND", "没有这个会话的档案：$name"))
+            return
+        }
+        if (rec.command.isBlank()) {
+            // 只知道名字、不知道跑什么——建出来也帮不上忙，说清楚比糊弄强
+            sendJson(Error("E_NO_ARCHIVE", "「$name」的档案里没记跑的是什么，重开也接不上上次"))
+            return
+        }
+
+        val spec = SessionRegistry.REOPEN_SPECS[SessionRegistry.executableOf(rec.command)]
+        val full = (rec.command + " " + spec?.args?.joinToString(" ").orEmpty()).trim()
+        val made = tmux.createSession(name, full, rec.cwd)
+        if (made == null) {
+            sendJson(Error("E_SESSION_CREATE", "重开失败（tmux 装了吗？）"))
+            return
+        }
+        tmux.switchTo(made)
+
+        // 斜杠命令要等 CLI 起完才能敲——敲早了会掉进 shell 里当命令执行。
+        // 这个等待是**经验值**：CLI 启动一般 1~3 秒。敲不进去也不会坏事，
+        // 用户手动敲一次 /resume 就行。
+        spec?.slashCommand?.let { cmd ->
+            launch {
+                delay(CLI_SETTLE_MS)
+                runCatching { tmux.typeLine(cmd) }
+            }
+        }
+        pushSessions()
+    }
 
     /**
      * 探测本机装了哪些 AI CLI。
@@ -555,7 +644,15 @@ class DaemonServer(
         println("[daemon] 打开 -> $command")
         val result = tmux.openWindow(command)
         when {
-            result.ok -> pushSessions()
+            result.ok -> {
+                // 记档案：这个会话跑的是什么、在哪个目录。
+                // 有它，会话哪天没了（重启机器）才谈得上"按原样重开"。
+                // 同一会话里连开几个大脑时只留最后一个——**够了**：
+                // 重开时我们只需要知道"该起哪个 CLI"。
+                val (_, cwd) = tmux.describe(tmux.current)
+                registry.remember(tmux.current, command, cwd)
+                pushSessions()
+            }
             result.tmuxMissing -> sendJson(
                 Error("E004", "当前环境没有 tmux，无法新建会话：${result.message}"),
             )
@@ -598,10 +695,29 @@ class DaemonServer(
                     }
                 }
                 is SwitchSession -> {
-                    if (!tmux.selectWindow(msg.index)) {
-                        sendJson(Error("E_SESSION_NOT_FOUND", "找不到该会话：${msg.index}"))
+                    // 老客户端只发 index，新客户端发 name。name 优先。
+                    val target = msg.name.takeIf { it.isNotBlank() }
+                        ?: sessionSnapshot().items.getOrNull(msg.index)?.name
+                    if (target == null || !tmux.switchTo(target)) {
+                        sendJson(Error("E_SESSION_NOT_FOUND", "找不到该会话：${msg.name.ifBlank { msg.index.toString() }}"))
                     }
-                    // tmux 切窗口后会整屏重绘，终端画面由字节流自己更新，这里只需更新清单
+                    // 换会话后整屏重绘，终端画面由字节流自己更新，这里只需更新清单
+                    pushSessions()
+                }
+                is NewSession -> {
+                    val made = tmux.createSession(msg.name.takeIf { it.isNotBlank() })
+                    if (made == null) {
+                        sendJson(Error("E_SESSION_CREATE", "建不了会话（tmux 装了吗？）"))
+                    } else {
+                        // 新会话里第一件事通常是 cd 到工程再起 CLI，所以此刻
+                        // 记下的目录是家目录——**不记**，免得"重开"时把它起在家目录。
+                        // 等用户真在里面起了东西，watchLoop 里的 sessionsChanged 会补记。
+                        pushSessions()
+                    }
+                }
+                is ReopenSession -> reopenSession(msg.name)
+                is ForgetSession -> {
+                    registry.forget(msg.name)
                     pushSessions()
                 }
                 is OpenBrain -> openBrain(msg.command)

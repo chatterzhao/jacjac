@@ -4,31 +4,127 @@ import java.io.IOException
 
 /**
  * tmux 会话封装：capture-pane 拉全量画面，send-keys 注入输入。
- * PoC 约束：单会话、单客户端，会话名固定。
+ *
+ * ## 「会话」指的是 tmux 会话，不是窗口
+ *
+ * 早先这里把 current 写死成启动参数给的那一个，**只列它的窗口**。
+ * 结果是用户机器上已有的 `work-1`/`work-2`/`work-3` 在 App 里**根本不存在**——
+ * 而用户脑子里的「会话」就是他建的那些 tmux 会话。
+ *
+ * 现在：App 的「会话」= **tmux 会话**，[current] 指向当前挂接的那一个，可切换。
+ * 窗口降级为会话内部的东西（「打开一个大脑」仍然是在**当前会话里**开新窗口）。
  */
 class TmuxSession(
-    val sessionName: String = "aircontrol",
+    initialSession: String = "aircontrol",
 ) {
+    /**
+     * 当前挂接的会话名。
+     *
+     * 所有 capture/send/type 都打到它上面。切换它就是用户眼里的「切会话」。
+     */
+    var current: String = initialSession
+        private set
+
     /** 首次接入时确保会话存在；已存在则挂接（重连语义）。 */
     fun ensureSession() {
-        val exists = run("tmux", "has-session", "-t", sessionName).exitCode == 0
+        val exists = run("tmux", "has-session", "-t", current).exitCode == 0
         if (!exists) {
-            val code = run("tmux", "new-session", "-d", "-s", sessionName).exitCode
-            check(code == 0) { "failed to create tmux session '$sessionName'" }
+            val code = run("tmux", "new-session", "-d", "-s", current).exitCode
+            check(code == 0) { "failed to create tmux session '$current'" }
         }
         // 显式开会话级鼠标上报，**不依赖用户的 tmux 全局配置**。
         //
         // 为什么需要：tmux attach 会把终端切到备用屏，本地因此没有回滚缓冲；
         // 开了鼠标上报后，客户端的滚轮事件会命中 tmux 的 WheelUpPane 绑定，
         // 由 tmux 进 copy-mode 滚动——**屏幕归 tmux 管，滚动也就归它管**。
-        run("tmux", "set-option", "-t", sessionName, "mouse", "on")
+        run("tmux", "set-option", "-t", current, "mouse", "on")
 
         // 关掉状态栏。它是 **tmux 的 UI**，而我们对用户暴露的概念是「会话」，
         // tmux 只是实现细节（docs/scope-and-differentiation.md §4.1「去 SSH 化」）。
         // 不关的话，手机终端底部会挂一条 "[aircontrol] 0:zsh" ——概念直接泄漏到界面上。
         //
         // 这是**配置 tmux**，不是解析内容，没有越过「管道只搬运」那条线。
-        run("tmux", "set-option", "-t", sessionName, "status", "off")
+        run("tmux", "set-option", "-t", current, "status", "off")
+    }
+
+    /**
+     * 给新会话起一个**好认的**名字。
+     *
+     * 从 `session-1` 开始往上找没用过的。为什么不用 tmux 自己的编号：
+     * 它的编号是"当前最大索引 +1"，用户会看到 `251` 这种——**看得见但看不懂**。
+     */
+    private fun nextFreeName(): String {
+        val used = listSessions().map { it.name }.toSet()
+        var i = 1
+        while ("session-$i" in used) i++
+        return "session-$i"
+    }
+
+    /** 一个 tmux 会话。[windows] 是它下面的窗口数，[active] 表示当前挂接的是不是它。 */
+    data class SessionSummary(val name: String, val windows: Int, val active: Boolean)
+
+    /**
+     * 本机**所有** tmux 会话。
+     *
+     * 这是用户眼里的「会话」清单——包括不是本 daemon 建的那些
+     * （用户自己 `tmux new -s work-1` 建的也在里面）。
+     *
+     * 用 `|` 分隔：会话名里可能有空格。
+     */
+    fun listSessions(): List<SessionSummary> {
+        val result = run(
+            "tmux", "list-sessions",
+            "-F", "#{session_name}|#{session_windows}",
+        )
+        // tmux 没在跑时 list-sessions 会非零退出——那不是错误，就是"一个会话都没有"
+        if (result.exitCode != 0) return emptyList()
+        return result.stdout.lines().mapNotNull { line ->
+            val parts = line.split('|')
+            if (parts.size < 2) return@mapNotNull null
+            val name = parts[0].trim()
+            if (name.isEmpty()) return@mapNotNull null
+            SessionSummary(
+                name = name,
+                windows = parts[1].toIntOrNull() ?: 1,
+                active = name == current,
+            )
+        }
+    }
+
+    /** 切到另一个会话。切完所有操作都打到新的上面。 */
+    fun switchTo(name: String): Boolean {
+        if (run("tmux", "has-session", "-t", name).exitCode != 0) return false
+        current = name
+        // 新会话同样要配好：鼠标上报 + 关状态栏（理由见 ensureSession）
+        run("tmux", "set-option", "-t", name, "mouse", "on")
+        run("tmux", "set-option", "-t", name, "status", "off")
+        return true
+    }
+
+    /**
+     * 新建一个会话。
+     *
+     * [name] 为空时交给 tmux 自己起名（它会用递增的数字），然后我们把实际名字读回来——
+     * 让用户先想名字是多余的负担。
+     */
+    fun createSession(name: String?, command: String? = null, cwd: String? = null): String? {
+        val probe = run("tmux", "-V")
+        if (probe.exitCode != 0) return null
+        // 用户没给名字时**我们自己起一个好认的**，而不是甩给 tmux 编号。
+        // tmux 的默认编号是"当前最大索引 +1"，实测新会话叫 `251`——
+        // 用户看到这个完全不知道是什么。（**让用户先想名字是多余的负担，
+        // 但甩一个 `251` 给他更糟**。）
+        val picked = name?.takeIf { it.isNotBlank() } ?: nextFreeName()
+        val args = mutableListOf("tmux", "new-session", "-d")
+        args.addAll(listOf("-s", picked))
+        // 目录：重开旧会话时必须回到**原来那个目录**，否则 CLI 读不到工程、
+        // 等于开了个空壳（而且 CLI 的「接着上次」也是按目录找的）。
+        if (!cwd.isNullOrBlank() && java.io.File(cwd).isDirectory) args.addAll(listOf("-c", cwd))
+        if (!command.isNullOrBlank()) args.add(command)
+        if (run(*args.toTypedArray()).exitCode != 0) return null
+        run("tmux", "set-option", "-t", picked, "mouse", "on")
+        run("tmux", "set-option", "-t", picked, "status", "off")
+        return picked
     }
 
     /**
@@ -46,7 +142,7 @@ class TmuxSession(
      */
     fun listWindows(): List<WindowInfo> {
         val result = run(
-            "tmux", "list-windows", "-t", sessionName,
+            "tmux", "list-windows", "-t", current,
             "-F", "#{window_index}|#{window_name}|#{pane_current_command}|#{window_active}",
         )
         if (result.exitCode != 0) return emptyList()
@@ -65,19 +161,19 @@ class TmuxSession(
      * 我们不需要知道跑的是什么。
      */
     fun interruptForeground(): Boolean =
-        run("tmux", "send-keys", "-t", sessionName, "C-c").exitCode == 0
+        run("tmux", "send-keys", "-t", current, "C-c").exitCode == 0
 
     /**
      * 在 pane 里敲一行命令（换脑的第二步：新大脑上朝）。
      * 与 [sendLine] 的区别是这里**不**默认补回车之外的语义，单纯注入一行。
      */
     fun typeLine(line: String): Boolean =
-        run("tmux", "send-keys", "-t", sessionName, "-l", line).exitCode == 0 &&
-            run("tmux", "send-keys", "-t", sessionName, "Enter").exitCode == 0
+        run("tmux", "send-keys", "-t", current, "-l", line).exitCode == 0 &&
+            run("tmux", "send-keys", "-t", current, "Enter").exitCode == 0
 
     /** 切到某个窗口——这就是「一机多脑」的切换动作。 */
     fun selectWindow(index: Int): Boolean =
-        run("tmux", "select-window", "-t", "$sessionName:$index").exitCode == 0
+        run("tmux", "select-window", "-t", "$current:$index").exitCode == 0
 
     /** 「打开一个大脑」的结果。tmux 缺失要单独区分，好让上层报 E004 而不是「打开失败」。 */
     data class OpenResult(val ok: Boolean, val tmuxMissing: Boolean = false, val message: String = "")
@@ -100,12 +196,12 @@ class TmuxSession(
                 message = probe.stderr.ifBlank { "tmux 未安装" },
             )
         }
-        val cwd = run("tmux", "display-message", "-p", "-t", sessionName, "#{pane_current_path}")
+        val cwd = run("tmux", "display-message", "-p", "-t", current, "#{pane_current_path}")
             .takeIf { it.exitCode == 0 }
             ?.stdout?.trim()?.ifBlank { null }
         // 窗口名取命令名，会话清单里一眼能认出跑的是什么
         val name = command.substringAfterLast('/').substringBefore(' ')
-        val args = mutableListOf("tmux", "new-window", "-t", sessionName, "-n", name)
+        val args = mutableListOf("tmux", "new-window", "-t", current, "-n", name)
         cwd?.let { args.addAll(listOf("-c", it)) }
         args.add(command)
         val result = run(*args.toTypedArray())
@@ -116,9 +212,23 @@ class TmuxSession(
         }
     }
 
+    /**
+     * 读一个会话「在跑什么、在哪个目录」——用来记档案。
+     *
+     * 拿不到就返回 null，**不猜**：宁可档案里空着，也不要写一个错的命令进去，
+     * 那会让"重新打开"起一个用户没要求的东西。
+     */
+    fun describe(name: String): Pair<String?, String?> {
+        fun field(f: String): String? =
+            run("tmux", "display-message", "-p", "-t", name, f)
+                .takeIf { it.exitCode == 0 }
+                ?.stdout?.trim()?.ifBlank { null }
+        return field("#{pane_current_command}") to field("#{pane_current_path}")
+    }
+
     /** 全量画面（含 ANSI 颜色转义），直接喂给 xterm.js。 */
     fun captureScreen(): String {
-        val result = run("tmux", "capture-pane", "-p", "-e", "-t", sessionName)
+        val result = run("tmux", "capture-pane", "-p", "-e", "-t", current)
         check(result.exitCode == 0) { "capture-pane failed: ${result.stderr}" }
         return result.stdout
     }
@@ -128,16 +238,16 @@ class TmuxSession(
      * 拿不到时返回 null，调用方按最保守的 L4 处理。
      */
     fun currentCommand(): String? {
-        val result = run("tmux", "display-message", "-p", "-t", sessionName, "#{pane_current_command}")
+        val result = run("tmux", "display-message", "-p", "-t", current, "#{pane_current_command}")
         return if (result.exitCode == 0) result.stdout.trim().ifEmpty { null } else null
     }
 
     /** 注入一行命令并回车；shell 元数据由 tmux 侧负责转义。 */
     fun sendLine(line: String) {
         // send-keys 的 -l 表示 literal，避免 tmux 解释按键名；换行单独发
-        val code = run("tmux", "send-keys", "-t", sessionName, "-l", line)
+        val code = run("tmux", "send-keys", "-t", current, "-l", line)
         check(code.exitCode == 0) { "send-keys failed: ${code.stderr}" }
-        run("tmux", "send-keys", "-t", sessionName, "Enter")
+        run("tmux", "send-keys", "-t", current, "Enter")
     }
 
     private fun run(vararg cmd: String): ProcessResult {

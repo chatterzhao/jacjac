@@ -12,7 +12,9 @@ import dev.aircontrol.daemon.protocol.Prompt
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
 import dev.aircontrol.daemon.protocol.encodeMessage
 import dev.aircontrol.daemon.screenshot.ScreenCapture
+import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.TmuxSession
+import java.io.File
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
@@ -82,7 +84,7 @@ class DaemonE2ETest {
     /** 每个用例独立 tmux 会话，避免污染开发者本机已有的 aircontrol 会话。 */
     private fun startDaemon(pin: String): Int {
         tmuxSessionName = "aircontrol-e2e-${ProcessHandle.current().pid()}-${sessionCounter.incrementAndGet()}"
-        val e = DaemonServer(port = 0, pin = pin, tmux = TmuxSession(tmuxSessionName)).start(wait = false)
+        val e = DaemonServer(port = 0, pin = pin, tmux = TmuxSession(tmuxSessionName), registry = freshRegistry()).start(wait = false)
         engine = e
         return runBlocking { e.resolvedConnectors().first().port }
     }
@@ -109,6 +111,17 @@ class DaemonE2ETest {
             collector.cancelAndJoin()
         }
     }
+
+
+    /**
+     * 每个用例一份**独立**档案。
+     *
+     * 绝不能让它落到 `~/.aircontrol/sessions.tsv`——那是**用户真实的档案**。
+     * 实测踩过：测试跑一轮就往里塞二十几个 `aircontrol-approval-32316-...`
+     * 这样的垃圾会话，用户打开抽屉会看到满屏这玩意。
+     */
+    private fun freshRegistry(): SessionRegistry =
+        SessionRegistry(File.createTempFile("aircontrol-test-sessions", ".tsv").apply { deleteOnExit() })
 
     @Test
     fun `correct pin reaches Ready and prompt echoes through real tmux`() = runTest {
@@ -234,10 +247,21 @@ class DaemonE2ETest {
     private fun startDaemonProcess(port: Int, sessionName: String): Process {
         val bin = java.io.File("build/install/daemon/bin/daemon")
         check(bin.canExecute()) { "daemon dist missing: ${bin.absolutePath}（先跑 :daemon:installDist）" }
+        // 子进程用的是**它自己的** HOME → 会写进用户真实的 ~/.aircontrol/sessions.tsv。
+        // 给它一个临时 HOME，测试就不再污染用户档案（实测踩过：档案里塞满测试垃圾）。
+        val fakeHome = java.nio.file.Files.createTempDirectory("aircontrol-test-home").toFile()
+            .apply { deleteOnExit() }
         val proc = ProcessBuilder(
             bin.absolutePath, "--ws-port", "$port", "--pin", PIN, "--session", sessionName,
         ).redirectErrorStream(true)
             .redirectOutput(java.io.File("/tmp/aircontrol-reconnect-daemon.log"))
+            // ⚠️ 光设 HOME **不够**：macOS 上 Java 的 `user.home` 取自系统账户信息，
+            // 不读 HOME 环境变量（实测：设了 HOME 照样写进真实档案）。
+            // 用 JAVA_OPTS 直接压 `-Duser.home` 才管用——生成的启动脚本认这个变量。
+            .apply {
+                environment()["HOME"] = fakeHome.absolutePath
+                environment()["JAVA_OPTS"] = "-Duser.home=${fakeHome.absolutePath}"
+            }
             .start()
         val deadline = System.currentTimeMillis() + CONNECT_TIMEOUT_MS
         while (System.currentTimeMillis() < deadline) {

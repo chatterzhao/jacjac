@@ -20,7 +20,7 @@ sealed interface AirMessage
 const val CLIENT_PROTOCOL_VERSION: Int = 1
 
 /** 控制端应用版本。**发版时改这里**（CI 会核对它与 tag 一致）。 */
-const val CLIENT_VERSION: String = "0.1.3"
+const val CLIENT_VERSION: String = "0.1.4"
 
 /**
  * 客户端→daemon 首条消息；pin 不符即断开。
@@ -110,16 +110,57 @@ data class Sessions(val items: List<SessionInfo>) : AirMessage
 /** 一个会话（一个大脑）。 */
 @Serializable
 data class SessionInfo(
-    val index: Int,
+    /** 会话名（tmux 会话名）。切会话用它，不用 index。 */
     val name: String,
-    val command: String,
-    val active: Boolean,
+    /** 这个会话里跑的命令；不知道就空串。 */
+    val command: String = "",
+    /** 是不是当前挂接的那个。 */
+    val active: Boolean = false,
+    /** 窗口数——会话内部还有几个大脑。 */
+    val windows: Int = 1,
+    /** 还活着吗。false 的是**历史条目**：档案里有、tmux 里已经没了，可重开。 */
+    val running: Boolean = true,
+    /** 能不能按档案重开（只有记过「跑什么、在哪个目录」的才能）。 */
+    val reopenable: Boolean = false,
+    /** 兼容字段：老版本客户端按 index 切。 */
+    val index: Int = -1,
 )
 
 /** 客户端→daemon：切换到某个会话（一机多脑的切换）。 */
 @Serializable
 @SerialName("switch_session")
-data class SwitchSession(val index: Int) : AirMessage
+data class SwitchSession(
+    /** 老客户端按序号切；新客户端按名字切。两个都给也能用，name 优先。 */
+    val index: Int = -1,
+    val name: String = "",
+) : AirMessage
+
+/** 客户端→daemon：**新建**一个会话。[name] 留空则由 tmux 自己编号。 */
+@Serializable
+@SerialName("new_session")
+data class NewSession(
+    val name: String = "",
+) : AirMessage
+
+/**
+ * 客户端→daemon：按**档案**重开一个已经不在的会话。
+ *
+ * 与 NewSession 的区别：这个会带着档案里记的「跑什么命令、在哪个目录」，
+ * 并给 CLI 加上它自己的「接着上次」参数。所以恢复的不只是空 tmux，
+ * 而是**上次那件事的现场**。
+ */
+@Serializable
+@SerialName("reopen_session")
+data class ReopenSession(
+    val name: String,
+) : AirMessage
+
+/** 客户端→daemon：忘掉一条会话档案。 */
+@Serializable
+@SerialName("forget_session")
+data class ForgetSession(
+    val name: String,
+) : AirMessage
 
 /** daemon→客户端：本机可用的大脑清单（快照帧）。换脑的前提是先看见有哪些。 */
 @Serializable

@@ -14,6 +14,9 @@ import dev.aircontrol.app.protocol.Prompt
 import dev.aircontrol.app.protocol.Screenshot
 import dev.aircontrol.app.protocol.ScreenshotReq
 import dev.aircontrol.app.protocol.Sessions
+import dev.aircontrol.app.protocol.ForgetSession
+import dev.aircontrol.app.protocol.NewSession
+import dev.aircontrol.app.protocol.ReopenSession
 import dev.aircontrol.app.protocol.SwitchSession
 import dev.aircontrol.app.protocol.decodeMessageOrNull
 import dev.aircontrol.app.protocol.encodeMessage
@@ -152,11 +155,45 @@ class AirSession(
         }
     }
 
-    /** 切到某个会话——一机多脑。 */
-    fun switchSession(index: Int) {
+    /**
+     * 切到某个会话。
+     *
+     * 传**名字**——App 的「会话」是 tmux 会话（一个工作现场），
+     * 不是某个会话里的窗口。老协议按 index，这里两个都给，daemon 优先认名字。
+     */
+    fun switchSession(name: String) {
         scope.launch {
-            runCatching { send(encodeMessage(SwitchSession(index))) }
+            runCatching { send(encodeMessage(SwitchSession(name = name))) }
                 .onFailure { notifyError("切换会话失败：${it.message}") }
+        }
+    }
+
+    /** 新建一个会话。[name] 留空则让 tmux 自己编号。 */
+    fun newSession(name: String = "") {
+        scope.launch {
+            runCatching { send(encodeMessage(NewSession(name))) }
+                .onFailure { notifyError("新建会话失败：${it.message}") }
+        }
+    }
+
+    /**
+     * 按**档案**重开一个已经不在了的会话。
+     *
+     * daemon 会起在原目录、跑原来的 CLI，并告诉它「接着上次」——
+     * 由 CLI 弹自己的选择器，**用户自己挑哪一次**。
+     */
+    fun reopenSession(name: String) {
+        scope.launch {
+            runCatching { send(encodeMessage(ReopenSession(name))) }
+                .onFailure { notifyError("重开会话失败：${it.message}") }
+        }
+    }
+
+    /** 忘掉一条会话档案。 */
+    fun forgetSession(name: String) {
+        scope.launch {
+            runCatching { send(encodeMessage(ForgetSession(name))) }
+                .onFailure { notifyError("删除会话记录失败：${it.message}") }
         }
     }
 

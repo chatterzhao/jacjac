@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon
 
+import java.io.File
+import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.client.screen.ScreenClient
 import dev.aircontrol.daemon.screen.Capturers
 import kotlinx.coroutines.runBlocking
@@ -29,11 +31,16 @@ class ScreenChannelE2ETest {
     private fun capturerAvailable(): Boolean =
         runCatching { Capturers.select(320).also { it.capturer.close() } }.isSuccess
 
+
+    /** 独立档案——绝不能写进用户真实的 `~/.aircontrol/sessions.tsv`（实测踩过）。 */
+    private fun freshRegistry(): SessionRegistry =
+        SessionRegistry(File.createTempFile("aircontrol-test-sessions", ".tsv").apply { deleteOnExit() })
+
     @Test
     fun `控制端连上 screen 后能收到并拼出完整画布`() {
         assumeTrue(capturerAvailable(), "本机无可用采集后端（无屏幕/无授权），跳过端到端")
 
-        val engine = DaemonServer(port = 0, pin = pin).start(wait = false)
+        val engine = DaemonServer(port = 0, pin = pin, registry = freshRegistry()).start(wait = false)
         try {
             val port = runBlocking { engine.resolvedConnectors().first().port }
             ScreenClient(
@@ -74,7 +81,7 @@ class ScreenChannelE2ETest {
     fun `错误的 pin 连不上 screen`() {
         assumeTrue(capturerAvailable(), "本机无可用采集后端，跳过")
 
-        val engine = DaemonServer(port = 0, pin = pin).start(wait = false)
+        val engine = DaemonServer(port = 0, pin = pin, registry = freshRegistry()).start(wait = false)
         try {
             val port = runBlocking { engine.resolvedConnectors().first().port }
             ScreenClient(host = "127.0.0.1", port = port, pin = "wrong-pin", maxWidth = 320).use { client ->

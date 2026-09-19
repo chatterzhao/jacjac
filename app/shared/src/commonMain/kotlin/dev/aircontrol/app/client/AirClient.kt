@@ -92,8 +92,21 @@ object AirClient {
         }
     }
 
-    /** 切到某个会话（一机多脑）。 */
-    fun switchSession(index: Int) = active?.session?.switchSession(index)
+    /** 切到某个会话（tmux 会话，按名字）。 */
+    fun switchSession(name: String) = active?.session?.switchSession(name)
+
+    /** 新建一个会话。 */
+    fun newSession(name: String = "") {
+        active?.let { it.status = "新建会话中…"; changed(); it.session.newSession(name) }
+    }
+
+    /** 按档案重开一个已经不在的会话。 */
+    fun reopenSession(name: String) {
+        active?.let { it.status = "重开「$name」…"; changed(); it.session.reopenSession(name) }
+    }
+
+    /** 忘掉一条会话档案。 */
+    fun forgetSession(name: String) = active?.session?.forgetSession(name)
 
     fun decideApproval(allow: Boolean) {
         val target = active ?: return

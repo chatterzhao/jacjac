@@ -1,10 +1,12 @@
 package dev.aircontrol.daemon
+import java.io.File
 
 import dev.aircontrol.client.protocol.ApprovalRequest
 import dev.aircontrol.client.protocol.Capabilities
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.approval.ApprovalBroker
 import dev.aircontrol.daemon.integration.BrainIntegration
+import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.TmuxSession
 import io.ktor.server.engine.ApplicationEngine
 import kotlinx.coroutines.CompletableDeferred
@@ -69,6 +71,7 @@ class ApprovalRoundTripTest {
             pin = PIN,
             tmux = TmuxSession(tmuxSessionName),
             requestedIntegration = requested,
+            registry = freshRegistry(),
         ).start(wait = false)
         engine = e
         return runBlocking { e.resolvedConnectors().first().port }
@@ -89,6 +92,17 @@ class ApprovalRoundTripTest {
 
     private fun CoroutineScope.collectMessages(session: AirSession): Job =
         launch { session.messages.collect {} }
+
+
+    /**
+     * 每个用例一份**独立**档案。
+     *
+     * 绝不能让它落到 `~/.aircontrol/sessions.tsv`——那是**用户真实的档案**。
+     * 实测踩过：测试跑一轮就往里塞二十几个 `aircontrol-approval-32316-...`
+     * 这样的垃圾会话，用户打开抽屉会看到满屏这玩意。
+     */
+    private fun freshRegistry(): SessionRegistry =
+        SessionRegistry(File.createTempFile("aircontrol-test-sessions", ".tsv").apply { deleteOnExit() })
 
     @Test
     fun `daemon advertises structured approvals when hooked`() = runTest(timeout = 60.seconds) {

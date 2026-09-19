@@ -582,8 +582,23 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
     fun openBrain(command: String) = AirClient.openBrain(command)
 
-    /** 切到某个会话（一机多脑）。 */
-    fun switchSession(index: Int) = AirClient.switchSession(index)
+    /** 切到某个会话（tmux 会话，按名字）。 */
+    fun switchSession(name: String) = AirClient.switchSession(name)
+
+    /** 新建一个会话。名字留空让 tmux 自己编号——让用户先想名字是多余的负担。 */
+    fun newSession() = AirClient.newSession()
+
+    /**
+     * 重开一个已经不在了的会话。
+     *
+     * 展开说：daemon 会起在**原目录**、跑**原来那个 CLI**，并告诉它「接着上次」
+     * （Claude Code 敲 `/resume`、Codex 起 `resume` 子命令）。
+     * **选哪一次由 CLI 弹的选择器决定，用户自己挑**——我们不去读它的会话 id。
+     */
+    fun reopenSession(name: String) = AirClient.reopenSession(name)
+
+    /** 忘掉一条会话档案（不想再看见它）。 */
+    fun forgetSession(name: String) = AirClient.forgetSession(name)
 
     /** 当前这台设备有没有待你处理的审批——状态点用它判定优先级。 */
     fun hasPendingApproval(): Boolean = pendingApproval != null
@@ -685,6 +700,14 @@ internal class ConsoleCtx(private val pagerId: String) {
         AirClient.addListener(refresh)
         // 连接历史从磁盘读一次；之后增删都即时落盘
         connHistory.addAll(loadConnHistory())
+        // 用**最近连过的那台**预填地址/端口/PIN。
+        // 比留空友好（老用户不用每次重填），也比写死一个默认值安全
+        // （那个默认值曾经是模拟器地址，把真机用户坑在「连接中」）。
+        connHistory.firstOrNull()?.let { last ->
+            host = last.host
+            portText = last.port.toString()
+            pinText = last.pin
+        }
         mirror()
     }
 
@@ -869,8 +892,17 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     private companion object {
-        // 模拟器里 10.0.2.2 是宿主机回环；真机改成 daemon 机器的 Tailscale IP
-        const val DEFAULT_HOST = "10.0.2.2"
+        /**
+         * 地址**没有默认值**。
+         *
+         * 早先这里是 `10.0.2.2`——那是 **Android 模拟器**里代表宿主机的特殊地址，
+         * 开发时方便，但**真机上根本不存在**。结果是一个真实的坑：
+         * 用户装上 App，地址框预填着它，点连接 → 永远卡在「连接中」，
+         * 而且看不出哪里错了（看起来像是网络问题）。
+         *
+         * **一个错的默认值比空着更坏**：空着会让人去填，填错了会让人去查网络。
+         */
+        const val DEFAULT_HOST = ""
     }
 }
 
@@ -942,25 +974,6 @@ private fun ViewContainer<*, *>.field(
     }
 }
 
-/** 会话芯片：显示这个会话里跑的是什么大脑，当前会话高亮；点一下切过去。 */
-private fun ViewContainer<*, *>.sessionChip(session: SessionInfo, ctx: ConsoleCtx) {
-    View {
-        attr {
-            marginRight(6f)
-            padding(8f)
-            borderRadius(4f)
-            backgroundColor(if (session.active) Color(0xFF2F6FEB) else Color(0xFF2A3138))
-        }
-        Text {
-            attr {
-                text(session.command.ifBlank { session.name })
-                fontSize(12f)
-                color(if (session.active) Color.WHITE else Color(0xFFB0B8C0))
-            }
-        }
-        event { click { ctx.switchSession(session.index) } }
-    }
-}
 
 /** 设备芯片：显示设备名与连接状态；当前设备高亮，点一下切焦点。 */
 private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCtx) {
@@ -1310,7 +1323,22 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                     // 会话是**当前设备**的 tmux 会话。对用户只说「会话」，
                     // 不出现 tmux / 窗口这些实现细节（scope-and-differentiation §4.1）。
                     groupLabel("会话 · ${ctx.activeHost.ifBlank { "当前设备" }}")
-                    for (session in ctx.sessions) sessionRow(session, ctx)
+                    // 新建会话：名字交给 tmux 自己编号——让用户先想名字是多余的负担。
+                    View {
+                        attr { marginBottom(6f) }
+                        actionButton("+ 新建会话", Color(0xFF2E7D32)) { ctx.newSession() }
+                    }
+                    if (ctx.sessions.isEmpty()) {
+                        Text {
+                            attr {
+                                text("这台机器上还没有会话。点上面新建一个。")
+                                fontSize(11f)
+                                color(Color(0xFF6B7280))
+                            }
+                        }
+                    } else {
+                        for (session in ctx.sessions) sessionRow(session, ctx)
+                    }
                 }
             }
         }
@@ -1353,6 +1381,16 @@ private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx
  * ⚠️ **只有当前会话的状态我们才知道**——别的 tmux 窗口里在跑什么，daemon 没报。
  * 所以非当前会话一律显示灰点。**不猜、不假装知道**：编一个状态出来比不显示更糟。
  */
+/**
+ * 抽屉里的一条会话。
+ *
+ * **两种状态长得不一样**，因为能做的事不一样：
+ * - **活着的**：点一下切过去
+ * - **已经没了的**（重启机器之后）：灰着 + 一个「重新打开」——点它会按档案
+ *   起在原目录、跑原来的 CLI，并带上「接着上次」
+ *
+ * 分得清这一点很重要：用户看到灰条还以为能点，点了没反应才是最糟的。
+ */
 private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx) {
     View {
         attr {
@@ -1360,26 +1398,77 @@ private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx
             alignItemsCenter()
             padding(8f)
             borderRadius(6f)
-            backgroundColor(if (session.active) Color(0xFF1E262C) else Color(0x00000000))
+            backgroundColor(
+                when {
+                    session.active -> Color(0xFF1E262C)
+                    session.running -> Color(0x00000000)
+                    else -> Color(0xFF15191C)
+                },
+            )
         }
-        StatusDot(if (session.active) ctx.activeDot() else DotState.IDLE, 9f)
-        Text {
-            attr {
-                text(session.name)
-                fontSize(13f)
-                color(if (session.active) Color(0xFFE6E6E6) else Color(0xFF9AA5B1))
-                marginLeft(8f)
-                flex(1f)
+        // 只有**当前**会话的状态我们才知道；别的会话在跑什么 daemon 没报，
+        // 所以一律灰点。**不猜**——编个状态出来比不显示更糟。
+        StatusDot(
+            when {
+                !session.running -> DotState.IDLE
+                session.active -> ctx.activeDot()
+                else -> DotState.IDLE
+            },
+            9f,
+        )
+        View {
+            attr { flex(1f); marginLeft(8f) }
+            Text {
+                attr {
+                    text(session.name)
+                    fontSize(13f)
+                    color(if (session.running) Color(0xFFE6E6E6) else Color(0xFF6B7280))
+                }
+            }
+            // 副标题说清它是干什么的——会话名往往看不出跑的是什么
+            Text {
+                attr {
+                    text(
+                        when {
+                            !session.running -> "已结束" +
+                                if (session.command.isNotBlank()) " · 之前跑 ${shortCommand(session.command)}" else ""
+                            session.command.isNotBlank() -> shortCommand(session.command)
+                            session.windows > 1 -> "${session.windows} 个大脑"
+                            else -> ""
+                        },
+                    )
+                    fontSize(10f)
+                    color(Color(0xFF6B7280))
+                    marginTop(1f)
+                }
             }
         }
-        Text { attr { text(session.command); fontSize(10f); color(Color(0xFF6B7280)) } }
+        if (!session.running) {
+            Text { attr { text("重新打开"); fontSize(11f); color(Color(0xFF7FB3FF)) } }
+        }
         event {
             click {
-                ctx.switchSession(session.index)
+                if (session.running) {
+                    ctx.switchSession(session.name)
+                } else {
+                    ctx.reopenSession(session.name)
+                }
                 ctx.drawerOpen = false
             }
         }
+        // 长按忘记一条档案（只对已经没了的才有意义）
+        event {
+            longPress {
+                if (!session.running) ctx.forgetSession(session.name)
+            }
+        }
     }
+}
+
+/** 命令太长会把整行挤爆，只留可执行名 + 第一个参数。 */
+private fun shortCommand(command: String): String {
+    val parts = command.trim().split(' ')
+    return if (parts.size <= 2) command.trim() else parts.take(2).joinToString(" ") + " …"
 }
 
 /**

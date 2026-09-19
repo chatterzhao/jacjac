@@ -1,0 +1,197 @@
+package dev.aircontrol.daemon.terminal
+
+import dev.aircontrol.daemon.protocol.SessionInfo
+import java.io.File
+
+/**
+ * 会话档案：记住「哪个会话跑的是什么应用、在哪个目录」。
+ *
+ * ## 为什么需要
+ *
+ * tmux 会话**重启机器后就没了**。但用户想的是「我上次那个活儿接着干」——
+ * 光把 tmux 重建出来不够，还得：
+ * 1. 起在**原来那个目录**（不在原目录，CLI 读不到工程，等于重开一个空壳）
+ * 2. 起**原来那个 CLI**（上次用 Claude Code，这次不该给他开个 zsh）
+ * 3. 带上该 CLI 自己的「接着上次」参数（见 [RESUME_ARGS]）
+ *
+ * ## 边界：只记启动参数，不碰对话
+ *
+ * 记的是 `command` / `cwd` / 时间戳——**都是我们启动它时本来就知道的东西**。
+ * 不读 CLI 的会话存储、不解析对话内容。
+ *
+ * 顺带一个好处：**正因如此，我们不需要记 CLI 的 session id**。
+ * Claude Code 的 `--continue` 按**目录**恢复最近一次对话，Codex 的
+ * `resume --last` 同理——目录记对了就够了。
+ * （要精确到「某一次」才需要 id，那得读它的私有存储格式，**那是另一端的东西，越界**。）
+ *
+ * ## 存储
+ *
+ * 纯文本 TSV 放在 `~/.aircontrol/sessions.tsv`。
+ * 坏行跳过——一条脏数据不该毁掉整份档案。
+ */
+class SessionRegistry(private val file: File = defaultFile()) {
+
+    /** 一条会话档案。[command] 为空表示我们不知道它跑的是什么（用户自己起的会话）。 */
+    data class Record(
+        val name: String,
+        val command: String,
+        val cwd: String,
+        val createdAt: Long,
+        val lastSeenAt: Long,
+    )
+
+    companion object {
+        /**
+         * 各 CLI 的**重开方式**——怎么让用户接着上次那段对话。
+         *
+         * ## 为什么不记 session id
+         *
+         * 记 id 要读 CLI 自己的会话存储格式（如 Claude Code 的
+         * `~/.claude/projects/<目录>/<id>.jsonl`）——**那是另一端的东西，越界**。
+         * 而且记了也只能"恢复某一次"，用户未必想接着那一次。
+         *
+         * ## 所以：把选择权交给 CLI 和用户
+         *
+         * 我们只负责**把 CLI 起来、并告诉它"我要接着上次"**，
+         * 剩下的由 CLI 弹它自己的选择器、**用户自己挑**：
+         *
+         * | CLI | 方式 | 依据 |
+         * |---|---|---|
+         * | Claude Code | 启动后敲斜杠命令 `/resume` | `claude --help` 里写着 `/resume picker` |
+         * | Codex | 直接起子命令 `codex resume` | `codex --help` 里写着 picker by default |
+         *
+         * 表里没有的 CLI **就不做恢复**、原样重开——**不认识的不猜**。
+         */
+        data class ReopenSpec(
+            /** 追加到启动命令后面的参数（Codex 这种子命令式）。 */
+            val args: List<String> = emptyList(),
+            /** 启动之后要敲进去的斜杠命令（Claude Code 这种）。 */
+            val slashCommand: String? = null,
+        )
+
+        val REOPEN_SPECS: Map<String, ReopenSpec> = mapOf(
+            "claude" to ReopenSpec(slashCommand = "/resume"),
+            "codex" to ReopenSpec(args = listOf("resume")),
+        )
+
+        /** 从一条命令里取出可执行文件名（`/usr/local/bin/claude -p x` → `claude`）。 */
+        fun executableOf(command: String): String =
+            command.trim().substringBefore(' ').substringAfterLast('/')
+
+        fun defaultFile(): File =
+            File(System.getProperty("user.home"), ".aircontrol/sessions.tsv")
+    }
+
+    private val sep = '\t'
+
+    /** 读全部档案，最近见过的在前。读不到返回空表，绝不抛。 */
+    fun all(): List<Record> = runCatching {
+        if (!file.isFile) return emptyList()
+        file.readLines()
+            .mapNotNull { line ->
+                if (line.isBlank()) return@mapNotNull null
+                val p = line.split(sep)
+                if (p.size < 3) return@mapNotNull null
+                Record(
+                    name = p[0],
+                    command = p[1],
+                    cwd = p[2],
+                    createdAt = p.getOrNull(3)?.toLongOrNull() ?: 0L,
+                    lastSeenAt = p.getOrNull(4)?.toLongOrNull() ?: 0L,
+                )
+            }
+            .sortedByDescending { it.lastSeenAt }
+    }.getOrDefault(emptyList())
+
+    fun find(name: String): Record? = all().firstOrNull { it.name == name }
+
+    /**
+     * 记一条。同名已存在则保留原 [Record.createdAt]（会话是"同一个"），只更新其余字段。
+     *
+     * [command] 传空串表示"这次不知道"——**不要把已有的覆盖成空**：
+     * 那会把唯一有用的信息弄丢（用户自己起的会话，我们只知道名字，不能把上次记的命令擦掉）。
+     */
+    fun remember(name: String, command: String?, cwd: String?, now: Long = System.currentTimeMillis()) {
+        if (name.isBlank()) return
+        val kept = find(name)
+        val merged = Record(
+            name = name,
+            command = command?.takeIf { it.isNotBlank() } ?: kept?.command.orEmpty(),
+            cwd = cwd?.takeIf { it.isNotBlank() } ?: kept?.cwd.orEmpty(),
+            createdAt = kept?.createdAt?.takeIf { it > 0 } ?: now,
+            lastSeenAt = now,
+        )
+        val next = (all().filterNot { it.name == name } + merged)
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.writeText(
+                next.joinToString("\n") {
+                    listOf(it.name, it.command, it.cwd, it.createdAt.toString(), it.lastSeenAt.toString())
+                        .joinToString(sep.toString())
+                },
+            )
+        }
+    }
+
+    /** 删掉一条（用户在 App 里"忘掉这个会话"）。 */
+    fun forget(name: String) {
+        val next = all().filterNot { it.name == name }
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.writeText(
+                next.joinToString("\n") {
+                    listOf(it.name, it.command, it.cwd, it.createdAt.toString(), it.lastSeenAt.toString())
+                        .joinToString(sep.toString())
+                },
+            )
+        }
+    }
+}
+
+/**
+ * 把「活着的 tmux 会话」与「档案」合并成给客户端的会话清单。
+ *
+ * **抽成纯函数是为了能直接测**：这段逻辑是「我上次那个活儿接着干」的核心
+ * （活着的不动、消失的从档案补上、标成可重开），但它原来埋在
+ * WebSocket 快照构建里，只能靠一条真实长连接去验——而长连接的生命周期
+ * 会被测试框架搅进来，测得又慢又不稳。逻辑就该用逻辑测。
+ *
+ * @param live 当前真实存在的 tmux 会话
+ * @param archive 档案（可能包含已经不在的）
+ */
+fun mergeSessionList(
+    live: List<TmuxSession.SessionSummary>,
+    archive: List<SessionRegistry.Record>,
+): List<SessionInfo> {
+    val liveNames = live.map { it.name }.toSet()
+
+    val alive = live.mapIndexed { i, s ->
+        val rec = archive.firstOrNull { it.name == s.name }
+        SessionInfo(
+            name = s.name,
+            command = rec?.command.orEmpty(),
+            active = s.active,
+            windows = s.windows,
+            running = true,
+            reopenable = rec != null,
+            index = i,
+        )
+    }
+
+    // 已经不在的**照旧列出来**：用户想的是「我上次那个活儿」，
+    // 不是「现在还剩几个 tmux」。点它能按档案重开。
+    val gone = archive
+        .filter { it.name !in liveNames }
+        .map { rec ->
+            SessionInfo(
+                name = rec.name,
+                command = rec.command,
+                active = false,
+                windows = 0,
+                running = false,
+                reopenable = true,
+            )
+        }
+
+    return alive + gone
+}
