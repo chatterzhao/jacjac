@@ -60,6 +60,19 @@ object AirClient {
     }
 
     /** 切到某台设备：**只切换焦点，不断开其它设备**——它们是活的通知来源。 */
+    /**
+     * 重新连接某台设备：先摘掉再挂上。
+     *
+     * 「重新连接」的语义就是**把这条连接重建一遍**——可能只是网断了，
+     * 也可能对端重启了。保留同一个 id，所以对用户还是"那一台"。
+     */
+    fun reconnectDevice(id: String) {
+        val existing = _devices.firstOrNull { it.device.id == id } ?: return
+        val device = existing.device
+        removeDevice(id)
+        addDevice(device)
+    }
+
     fun setActive(id: String) {
         if (activeId == id) return
         activeId = id

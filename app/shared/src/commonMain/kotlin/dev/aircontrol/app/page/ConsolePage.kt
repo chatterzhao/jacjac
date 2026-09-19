@@ -17,6 +17,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.tencent.kuikly.core.views.Image
 import com.tencent.kuikly.core.views.Input
+import com.tencent.kuikly.core.views.ActivityIndicator
+import com.tencent.kuikly.core.base.Scale
 import com.tencent.kuikly.core.views.Scroller
 import com.tencent.kuikly.core.views.compose.Button
 import com.tencent.kuikly.core.views.Text
@@ -154,6 +156,27 @@ internal class ConsolePage : Pager() {
                         View {
                             attr { marginLeft(10f); alignItemsCenter(); justifyContentCenter() }
                             StatusDot(ctx.activeDot(), 11f)
+                        }
+                    }
+                }
+
+                // ══ 已连接：每台一行「已连接 ip:port:PIN」+ 重连/断开 ══
+                //
+                // 连上之后**不再摆输入框**——那些是一次性配置，长期占着首屏没意义。
+                // 要再连一台就点「新建连接」，它把设置页打开。
+                vif({ ctx.devices.isNotEmpty() }) {
+                    View {
+                        attr { marginTop(10f) }
+                        Text {
+                            attr { text("已连接"); fontSize(11f); color(Color(0xFF8AB4F8)) }
+                        }
+                        for (device in ctx.devices) connectedDeviceRow(device, ctx)
+                        View {
+                            attr { marginTop(8f) }
+                            actionButton("+ 新建连接", Color(0xFF2E7D32)) {
+                                ctx.editingEntryKey = ""
+                                ctx.settingsOpen = true
+                            }
                         }
                     }
                 }
@@ -344,6 +367,116 @@ internal class ConsolePage : Pager() {
                             }
                             Text { attr { text("✕ 关闭"); fontSize(13f); color(Color(0xFFFFFFFF)) } }
                             event { click { ctx.shotFullscreen = false } }
+                        }
+                    }
+                }
+
+                // ── 连接反馈弹窗：转圈 / 失败 ──
+                //
+                // 为什么必须弹出来：点「连接」之后握手要几百毫秒到几秒，
+                // 中间没有可见反馈的话，用户会以为没点上（实测被反馈过）。
+                // 超时也要**明说超时**——用户要的不是"还在试"，是"到底行不行"。
+                vif({ ctx.connectPhase != ConnectPhase.IDLE }) {
+                    View {
+                        attr {
+                            absolutePosition(0f, 0f)
+                            size(pageW, pageH)
+                            backgroundColor(Color(0xB0000000))
+                            alignItemsCenter()
+                            justifyContentCenter()
+                        }
+                        View {
+                            attr {
+                                padding(24f)
+                                borderRadius(10f)
+                                backgroundColor(Color(0xFF1B2228))
+                                alignItemsCenter()
+                                width(240f)
+                            }
+                            vif({ ctx.connectPhase == ConnectPhase.CONNECTING }) {
+                                ActivityIndicator {
+                                    attr {
+                                        // iOS 限死 20x20，放大要用 transform
+                                        transform(Scale(1.4f, 1.4f))
+                                    }
+                                }
+                                Text {
+                                    attr {
+                                        text("连接中")
+                                        fontSize(15f)
+                                        color(Color(0xFFE6E6E6))
+                                        marginTop(14f)
+                                    }
+                                }
+                                Text {
+                                    attr {
+                                        text(ctx.connectTarget)
+                                        fontSize(12f)
+                                        color(Color(0xFF8AB4F8))
+                                        marginTop(4f)
+                                    }
+                                }
+                                Button {
+                                    attr {
+                                        marginTop(16f)
+                                        padding(8f)
+                                        borderRadius(6f)
+                                        backgroundColor(Color(0xFF37474F))
+                                        highlightBackgroundColor(dim(Color(0xFF37474F)))
+                                        titleAttr { text("取消"); fontSize(12f); color(Color.WHITE) }
+                                    }
+                                    event { click { ctx.dismissConnect() } }
+                                }
+                            }
+                            vif({ ctx.connectPhase == ConnectPhase.FAILED }) {
+                                Text {
+                                    attr {
+                                        text("连接失败")
+                                        fontSize(15f)
+                                        color(Color(0xFFE0A030))
+                                    }
+                                }
+                                Text {
+                                    attr {
+                                        text(ctx.connectError)
+                                        fontSize(12f)
+                                        color(Color(0xFF9AA5B1))
+                                        marginTop(6f)
+                                    }
+                                }
+                                Text {
+                                    attr {
+                                        text(ctx.connectTarget)
+                                        fontSize(12f)
+                                        color(Color(0xFF8AB4F8))
+                                        marginTop(2f)
+                                    }
+                                }
+                                View {
+                                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(16f) }
+                                    Button {
+                                        attr {
+                                            padding(10f)
+                                            borderRadius(6f)
+                                            backgroundColor(Color(0xFF2F6FEB))
+                                            highlightBackgroundColor(dim(Color(0xFF2F6FEB)))
+                                            titleAttr { text("重试"); fontSize(13f); color(Color.WHITE) }
+                                        }
+                                        event { click { ctx.retryConnect() } }
+                                    }
+                                    Button {
+                                        attr {
+                                            marginLeft(8f)
+                                            padding(10f)
+                                            borderRadius(6f)
+                                            backgroundColor(Color(0xFF37474F))
+                                            highlightBackgroundColor(dim(Color(0xFF37474F)))
+                                            titleAttr { text("取消"); fontSize(13f); color(Color.WHITE) }
+                                        }
+                                        event { click { ctx.dismissConnect() } }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -663,6 +796,26 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 扫码结果提示（空＝没扫过）。 */
     var scanNote by observable("")
 
+    // ── 连接过程：驱动那个"转圈"弹窗 ──
+
+    /** 当前连接尝试的阶段。IDLE 时弹窗不显示。 */
+    var connectPhase by observable(ConnectPhase.IDLE)
+
+    /** 正在连的目标（`ip:port`），弹窗里显示，让人确认连的是哪台。 */
+    var connectTarget by observable("")
+
+    /** 失败原因（超时 / 连不上）。 */
+    var connectError by observable("")
+
+    /**
+     * 正在编辑哪条历史连接（非空 = 编辑模式）。
+     *
+     * 用户改的可能是**端口或 PIN**——那就换了 `host:port` 这个键。
+     * 不记住原始那条的话，连接成功会**新增一条**，旧的那条永远留着，
+     * 列表越改越乱。所以编辑时记下原键，成功后把它换掉。
+     */
+    var editingEntryKey by observable("")
+
     private fun persist(next: List<ConnEntry>) {
         connHistory.clear()
         connHistory.addAll(next)
@@ -674,7 +827,15 @@ internal class ConsoleCtx(private val pagerId: String) {
         val port = portText.trim().toIntOrNull() ?: return
         val h = host.trim()
         if (h.isEmpty()) return
-        persist(withConnection(connHistory.toList(), ConnEntry(h, port, pinText.trim()), nowMs()))
+        // 编辑模式：先把**原来那条**摘掉再记——用户改的可能是端口或 PIN，
+        // 那样 host:port 这个键就变了，不摘的话会多出一条，旧条目永远留着。
+        val base = if (editingEntryKey.isNotEmpty()) {
+            withoutConnection(connHistory.toList(), editingEntryKey)
+        } else {
+            connHistory.toList()
+        }
+        editingEntryKey = ""
+        persist(withConnection(base, ConnEntry(h, port, pinText.trim()), nowMs()))
     }
 
     /** 点一条历史：回填三个输入框，但**不自动连**——让人还有机会改。 */
@@ -749,6 +910,11 @@ internal class ConsoleCtx(private val pagerId: String) {
         currentBrain = device.currentBrain
         integration = device.capabilities?.integration ?: ""
         approvalsSupported = device.capabilities?.approvals == "structured"
+        // 连上了就把「连接中」弹窗收掉——它就是给"还没连上"这段时间用的
+        if (connected && connectPhase == ConnectPhase.CONNECTING) {
+            connectPhase = ConnectPhase.IDLE
+            status = "已连接 · $activeHost:$activePort"
+        }
         serverVersion = device.capabilities?.version ?: ""
         serverProtocol = device.capabilities?.protocol ?: 0
         compatNote = compatOf(device.capabilities)
@@ -763,10 +929,19 @@ internal class ConsoleCtx(private val pagerId: String) {
         }
         val h = host.trim()
         val p = pinText.trim()
-        // 立刻写一句状态：这一句是**点击的唯一即时反馈**。
-        // 网络握手要几百毫秒到几秒，中间什么都不显示的话，
-        // 用户会以为没点上，然后反复点。
-        status = "连接中 $h:$port …"
+        // 目标为空时先拦下来——不然会用一个空地址去连，表现成"卡住"
+        if (h.isEmpty()) {
+            status = "地址不能为空"
+            return
+        }
+
+        // 立刻进入「连接中」并弹出反馈。
+        // 网络握手要几百毫秒到几秒，中间什么都不显示的话，用户会以为没点上而反复点。
+        connectTarget = "$h:$port"
+        connectError = ""
+        connectPhase = ConnectPhase.CONNECTING
+        status = "连接中 $connectTarget …"
+
         AirClient.addDevice(
             Device(
                 // 同一 host:port 视为同一台设备——重复连接是幂等的
@@ -780,6 +955,68 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 连接参数先记下来：下次不用重敲（缓存什么、代价是什么，见 ConnEntry 注释）
         rememberConnection()
         historyOpen = false
+        settingsOpen = false
+
+        // 看门狗：超时就明说超时，而不是一直转圈转到天荒地老。
+        // 用户最需要的不是"还在试"，而是"到底行不行"。
+        setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
+            if (connectPhase == ConnectPhase.CONNECTING) {
+                connectPhase = ConnectPhase.FAILED
+                connectError = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+            }
+        }
+    }
+
+    /** 关掉连接弹窗（取消 / 已知晓）。 */
+    fun dismissConnect() {
+        connectPhase = ConnectPhase.IDLE
+        connectError = ""
+    }
+
+    /** 重试上一次的连接——失败弹窗里的那个按钮。 */
+    fun retryConnect() {
+        connectPhase = ConnectPhase.IDLE
+        connect()
+    }
+
+    /**
+     * 重新连接某台设备。
+     *
+     * 先摘掉再挂上：`重新`的语义就是**把这条连接重建一遍**
+     * （可能只是网断了，也可能对端重启了）。
+     */
+    fun reconnectDevice(id: String) {
+        AirClient.reconnectDevice(id)
+        connectTarget = id
+        connectError = ""
+        connectPhase = ConnectPhase.CONNECTING
+        status = "重新连接 $id …"
+        setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
+            if (connectPhase == ConnectPhase.CONNECTING) {
+                connectPhase = ConnectPhase.FAILED
+                connectError = "重新连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+            }
+        }
+    }
+
+    /** 断开某台设备。 */
+    fun disconnectDevice(id: String) {
+        AirClient.removeDevice(id)
+        if (connectTarget == id) connectPhase = ConnectPhase.IDLE
+    }
+
+    /**
+     * 编辑一条历史连接：把它的值填回表单，并记住"我在改这条"。
+     * 改完点连接，成功后**替换**它而不是新增一条。
+     */
+    fun editConnection(entry: ConnEntry) {
+        host = entry.host
+        portText = entry.port.toString()
+        pinText = entry.pin
+        editingEntryKey = entry.key
+        connectMode = MODE_IP
+        settingsOpen = true
+        status = "正在修改「${entry.label}」"
     }
 
     /**
@@ -815,6 +1052,21 @@ internal class ConsoleCtx(private val pagerId: String) {
         AirClient.addDevice(
             Device(id = info.deviceId, name = info.host, host = info.host, port = info.port, pin = info.pin),
         )
+        // ⚠️ 也要记历史。之前这里漏了——结果**扫码/粘贴连上的机器从来不出现在历史里**，
+        // 只有手填表单那条路记。同一个"连上一台机器"的动作，两条路行为不一致。
+        rememberConnection()
+        // 粘贴/扫码这条路同样要有"连接中"的反馈
+        connectTarget = info.host + ":" + info.port
+        connectError = ""
+        connectPhase = ConnectPhase.CONNECTING
+        status = "连接中 $connectTarget …"
+        settingsOpen = false
+        setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
+            if (connectPhase == ConnectPhase.CONNECTING) {
+                connectPhase = ConnectPhase.FAILED
+                connectError = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+            }
+        }
         // 故意不清空输入框：Kuikly 的 Input 不会同步外部改值（ref {} 只在创建时执行一次），
         // 清了状态反而会让「框里有串、状态是空」对不上。留着也正好让人看见刚才连的是哪儿。
         // 重复点「配对」是幂等的（addDevice 对同一 host:port 直接切焦点）。
@@ -1182,42 +1434,96 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
 /**
  * 一条连接历史。
  *
- * 左半点击**回填**三个输入框（不自动连，留个反悔的机会），右边「✕」**删掉**这一条。
- * 两处点击**各自挂在独立的子 View 上**——不嵌套，免得点删除时把回填也一起触发了。
+ * 三件事一句话说清：**连的是谁**（地址）、**什么状态**（已连接 / 未连接）、
+ * **能干什么**（连接或重新连接 / 修改 / 删除）。
  *
- * PIN 打码显示：缓存它是为了省事，不是为了让人一眼看走。
+ * - **连接**：还没连过 → 点它连上
+ * - **重新连接**：已经连着 → 点它把这条连接重建一遍
+ * - **修改**：端口或 PIN 变了 → 点它把值填回表单，改完连上会**更新原记录**
+ *   （不是新增一条——否则列表越改越乱）
+ * - **✕**：不再需要这条记录
+ *
+ * PIN 在**列表里打码**（`••••`）：列表是给人快速扫的，容易被旁人看到；
+ * 要看真实值点「修改」，那时它才出现在表单里。
  */
 private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
+    // 这条历史对应的设备是不是正连着？连了就把动作改成「重新连接」。
+    val live = ctx.devices.firstOrNull { it.device.id == entry.key }
+    val connected = live?.state == SessionState.READY
+
     View {
         attr {
             flexDirectionRow()
             alignItemsCenter()
             marginTop(6f)
+            padding(10f)
             borderRadius(6f)
-            backgroundColor(Color(0xFF1B2024))
+            backgroundColor(if (connected) Color(0xFF1B2228) else Color(0xFF1B2024))
         }
+        StatusDot(if (connected) DotState.ONGOING else DotState.IDLE, 8f)
         View {
-            attr { flex(1f); padding(10f) }
+            attr { flex(1f); marginLeft(8f) }
             Text {
                 attr {
-                    text(entry.label)
+                    text("${entry.label}   ${entry.maskedPin}")
                     fontSize(13f)
                     color(Color(0xFFE6E6E6))
                 }
             }
-            event { click { ctx.useConnection(entry) } }
-        }
-        Text {
-            attr {
-                text(entry.maskedPin)
-                fontSize(12f)
-                color(Color(0xFF6B7280))
-                marginRight(4f)
+            Text {
+                attr {
+                    text(if (connected) "已连接" else "未连接")
+                    fontSize(10f)
+                    color(if (connected) Color(0xFF7FD69A) else Color(0xFF6B7280))
+                    marginTop(2f)
+                }
             }
         }
-        View {
-            attr { padding(10f) }
-            Text { attr { text("✕"); fontSize(15f); color(Color(0xFFD9A0A0)) } }
+        Button {
+            attr {
+                padding(8f)
+                borderRadius(6f)
+                backgroundColor(if (connected) Color(0xFF2F4F6F) else Color(0xFF2F6FEB))
+                highlightBackgroundColor(dim(if (connected) Color(0xFF2F4F6F) else Color(0xFF2F6FEB)))
+                titleAttr {
+                    text(if (connected) "重新连接" else "连接")
+                    fontSize(11f)
+                    color(Color.WHITE)
+                }
+            }
+            event {
+                click {
+                    if (connected) {
+                        ctx.reconnectDevice(entry.key)
+                    } else {
+                        ctx.host = entry.host
+                        ctx.portText = entry.port.toString()
+                        ctx.pinText = entry.pin
+                        ctx.connect()
+                    }
+                }
+            }
+        }
+        Button {
+            attr {
+                marginLeft(6f)
+                padding(8f)
+                borderRadius(6f)
+                backgroundColor(Color(0xFF37474F))
+                highlightBackgroundColor(dim(Color(0xFF37474F)))
+                titleAttr { text("修改"); fontSize(11f); color(Color.WHITE) }
+            }
+            event { click { ctx.editConnection(entry) } }
+        }
+        Button {
+            attr {
+                marginLeft(6f)
+                padding(8f)
+                borderRadius(6f)
+                backgroundColor(Color(0xFF3A2A2A))
+                highlightBackgroundColor(dim(Color(0xFF3A2A2A)))
+                titleAttr { text("✕"); fontSize(11f); color(Color(0xFFD9A0A0)) }
+            }
             event { click { ctx.forgetConnection(entry) } }
         }
     }
@@ -1282,6 +1588,18 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
 /** 连接方式。两种并列，都叫「…连接」。 */
 private const val MODE_QR = "qr"
 private const val MODE_IP = "ip"
+
+/**
+ * 一次连接尝试进行到哪一步。
+ *
+ * 为什么要有这个：点「连接」之后**必须立刻有反馈**——握手要几百毫秒到几秒，
+ * 中间什么都不显示的话用户会以为没点上（实测被反馈过：「点了没什么反应」）。
+ * 所以用弹窗把「正在进行」画出来，超时也要说清楚是超时。
+ */
+enum class ConnectPhase { IDLE, CONNECTING, FAILED }
+
+/** 连接看门狗：超过这么久还没连上就判超时（setTimeout 要 Int）。 */
+private const val CONNECT_TIMEOUT_MS: Int = 12_000
 
 /** 抽屉宽度。手机竖屏下 240 够放「设备 + 会话」两级列表，又不至于盖住整屏。 */
 private const val DRAWER_WIDTH = 240f
@@ -1375,6 +1693,69 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 主页面上的**一台已连接设备**。
+ *
+ * 一行说清「连的是谁」，右边两个动作：**重新连接** / **断开**。
+ *
+ * 连上之后**不再显示输入框**——地址/端口/PIN 是一次性配置，长期占着首屏没意义。
+ * 想再连一台点「新建连接」，想改某条点历史里的「修改」（会更新原记录）。
+ *
+ * PIN **明文显示**：这一行是给用户核对"我连的到底是哪台"的，打码反而看不出连错没有。
+ * （历史列表里仍打码——那是列表，容易被旁人扫到。）
+ */
+private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: ConsoleCtx) {
+    val connected = device.state == SessionState.READY
+    View {
+        attr {
+            flexDirectionRow()
+            alignItemsCenter()
+            padding(10f)
+            marginTop(6f)
+            borderRadius(6f)
+            backgroundColor(if (connected) Color(0xFF1B2228) else Color(0xFF15191C))
+        }
+        StatusDot(ctx.dotOf(device), 9f)
+        View {
+            attr { flex(1f); marginLeft(8f) }
+            Text {
+                attr {
+                    text(
+                        if (connected) {
+                            "已连接：${device.device.host}:${device.device.port}:${device.device.pin}"
+                        } else {
+                            "${device.device.host}:${device.device.port} · ${device.status}"
+                        },
+                    )
+                    fontSize(12f)
+                    color(if (connected) Color(0xFFB7E1C0) else Color(0xFF9AA5B1))
+                }
+            }
+        }
+        Button {
+            attr {
+                padding(8f)
+                borderRadius(6f)
+                backgroundColor(Color(0xFF2F4F6F))
+                highlightBackgroundColor(dim(Color(0xFF2F4F6F)))
+                titleAttr { text("重新连接"); fontSize(12f); color(Color.WHITE) }
+            }
+            event { click { ctx.reconnectDevice(device.device.id) } }
+        }
+        Button {
+            attr {
+                marginLeft(6f)
+                padding(8f)
+                borderRadius(6f)
+                backgroundColor(Color(0xFF4A2A2A))
+                highlightBackgroundColor(dim(Color(0xFF4A2A2A)))
+                titleAttr { text("断开"); fontSize(12f); color(Color(0xFFFFC9C9)) }
+            }
+            event { click { ctx.disconnectDevice(device.device.id) } }
         }
     }
 }
