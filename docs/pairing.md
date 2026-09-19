@@ -18,7 +18,7 @@ App 侧目前是「**粘贴连接串 → 配对**」：把 daemon 打出来的�
 ## 2. 连接串格式
 
 ```text
-aircontrol://connect?host=100.118.136.81&port=8080#pin=1234
+aircontrol://connect?host=192.168.1.100&port=8080#pin=1234
                  └──── 非秘密放 query ────┘  └─ 秘密放 fragment ─┘
 ```
 
@@ -45,7 +45,7 @@ daemon 按优先级挑一个**手机够得着**的本机地址：
     █▀▀▀▀▀█   █ ██▄▄  █▀██▄▀  █▀▀▀▀▀█
     █ ███ █ █ ▄▀▄▀▄█ ▄▀██▀ █  █ ███ █
     …
-[daemon] aircontrol://connect?host=100.118.136.81&port=8080#pin=1234
+[daemon] aircontrol://connect?host=192.168.1.100&port=8080#pin=1234
 ```
 
 用上下半块字符（`▀▄█`）把两行并作一行——终端字符是高的，

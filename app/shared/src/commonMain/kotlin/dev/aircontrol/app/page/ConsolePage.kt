@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import com.tencent.kuikly.core.views.Image
 import com.tencent.kuikly.core.views.Input
 import com.tencent.kuikly.core.views.Scroller
+import com.tencent.kuikly.core.views.compose.Button
 import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.client.AirClient
@@ -762,6 +763,10 @@ internal class ConsoleCtx(private val pagerId: String) {
         }
         val h = host.trim()
         val p = pinText.trim()
+        // 立刻写一句状态：这一句是**点击的唯一即时反馈**。
+        // 网络握手要几百毫秒到几秒，中间什么都不显示的话，
+        // 用户会以为没点上，然后反复点。
+        status = "连接中 $h:$port …"
         AirClient.addDevice(
             Device(
                 // 同一 host:port 视为同一台设备——重复连接是幂等的
@@ -1060,16 +1065,39 @@ private fun ViewContainer<*, *>.actionButton(
     bg: Color,
     onClick: () -> Unit,
 ) {
-    View {
+    // 用 Kuikly 自带的 `Button` 而不是裸 `View`：它**原生支持按下高亮**
+    // （`highlightBackgroundColor`），不用自己维护一个 pressed 状态。
+    // 手机上没有按下反馈，用户会以为**没点中**——尤其点完还要等网络的那种，
+    // 最容易被当成没反应而反复点。
+    Button {
         attr {
             marginLeft(6f)
             padding(10f)
             borderRadius(6f)
             backgroundColor(bg)
+            highlightBackgroundColor(dim(bg))
+            titleAttr {
+                text(label)
+                fontSize(14f)
+                color(Color.WHITE)
+            }
         }
-        Text { attr { text(label); fontSize(14f); color(Color.WHITE) } }
         event { click { onClick() } }
     }
+}
+
+/**
+ * 压暗一档——按下去"陷进去"的观感。
+ *
+ * RGB 各乘 72%，alpha 不变（变淡会像"禁用"，压暗才像"按下"）。
+ */
+private fun dim(c: Color): Color {
+    val argb = c.hexColor
+    val a = argb and 0xFF000000L
+    val r = ((argb shr 16) and 0xFF) * 72 / 100
+    val g = ((argb shr 8) and 0xFF) * 72 / 100
+    val b = (argb and 0xFF) * 72 / 100
+    return Color((a or (r shl 16) or (g shl 8) or b).toInt())
 }
 
 /**
@@ -1085,14 +1113,20 @@ private fun ViewContainer<*, *>.tabButton(
     activeBg: Long = ACCENT_TERMINAL,
     onClick: () -> Unit,
 ) {
-    View {
+    Button {
         attr {
             marginLeft(6f)
             padding(10f)
             borderRadius(6f)
-            backgroundColor(if (active()) Color(activeBg) else Color(IDLE_BG))
+            val base = if (active()) Color(activeBg) else Color(IDLE_BG)
+            backgroundColor(base)
+            highlightBackgroundColor(dim(base))
+            titleAttr {
+                text(label)
+                fontSize(13f)
+                color(Color.WHITE)
+            }
         }
-        Text { attr { text(label); fontSize(13f); color(Color.WHITE) } }
         event { click { onClick() } }
     }
 }
@@ -1551,7 +1585,10 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     title = "地址",
                     hint = "执行端那台机器的地址。启动执行端时终端里会打印；" +
                         "用 Tailscale 就是 100.x.x.x，同一 Wi-Fi 下就是电脑的内网地址。",
-                    placeholder = "例如 100.118.136.81",
+                    // ⚠️ placeholder 里**绝不能放真实 IP**——它会随 APK 发到每个用户手上。
+                    // 之前这里写的是开发机的 Tailscale 地址，等于把自己的机器地址公开了，
+                    // 别人照着填就可能连到开发者的设备上。用通用示例。
+                    placeholder = "例如 192.168.1.100",
                     value = ctx.host,
                 ) { ctx.host = it }
 
