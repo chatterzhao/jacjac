@@ -51,6 +51,7 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.delay
@@ -391,28 +392,38 @@ class DaemonServer(
             val pump = launch {
                 val interval = 1000L / maxFps
                 var failures = 0
-                while (true) {
-                    val started = System.currentTimeMillis()
-                    // 采集是阻塞的原生调用，放 IO 线程，不占 Netty 的协程线程
-                    val result = runCatching { withContext(Dispatchers.IO) { streamer.next() } }
-                    val current = result.getOrNull()
-                    if (result.isSuccess) {
-                        failures = 0
-                        // current == null 表示这一帧没有变化——正常情况，什么都不发
-                        if (current != null) send(Frame.Binary(true, current))
-                    } else {
-                        failures++
-                        val e = result.exceptionOrNull()
-                        if (failures >= SCREEN_CAPTURE_FAILURE_LIMIT) {
-                            println("[daemon] /screen 连续采集失败 $failures 次，结束本连接：$e")
-                            runCatching { sendJson(Error("E_SCREENSHOT", e?.message ?: "capture failed")) }
-                            break
+                try {
+                    while (true) {
+                        val started = System.currentTimeMillis()
+                        // 采集是阻塞的原生调用，放 IO 线程，不占 Netty 的协程线程
+                        val result = runCatching { withContext(Dispatchers.IO) { streamer.next() } }
+                        val current = result.getOrNull()
+                        if (result.isSuccess) {
+                            failures = 0
+                            // current == null 表示这一帧没有变化——正常情况，什么都不发
+                            if (current != null) send(Frame.Binary(true, current))
+                        } else {
+                            failures++
+                            val e = result.exceptionOrNull()
+                            if (failures >= SCREEN_CAPTURE_FAILURE_LIMIT) {
+                                println("[daemon] /screen 连续采集失败 $failures 次，结束本连接：$e")
+                                runCatching { sendJson(Error("E_SCREENSHOT", e?.message ?: "capture failed")) }
+                                break
+                            }
+                            println("[daemon] /screen 采集失败（第 $failures 次，继续）：$e")
+                            delay(interval)
+                            continue
                         }
-                        println("[daemon] /screen 采集失败（第 $failures 次，继续）：$e")
-                        delay(interval)
-                        continue
+                        delay((interval - (System.currentTimeMillis() - started)).coerceAtLeast(0))
                     }
-                    delay((interval - (System.currentTimeMillis() - started)).coerceAtLeast(0))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // 客户端断开时 send 会抛（ClosedSendChannelException 等）。
+                    // 这是连接生命周期的正常竞态，不是错误——不能让它漏成未捕获异常，
+                    // 那会污染同一 JVM 里后续用例（kotlinx-coroutines-test 的
+                    // UncaughtExceptionsBeforeTest 就是这么来的）。
+                    println("[daemon] /screen 推送结束：${e.message}")
                 }
             }
             for (frame in incoming) {

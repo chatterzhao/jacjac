@@ -1,0 +1,98 @@
+package dev.aircontrol.daemon
+
+import dev.aircontrol.client.screen.ScreenClient
+import dev.aircontrol.daemon.screen.Capturers
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/**
+ * 像素通道的**跨实现端到端**：真 daemon 起 Ktor 服务，
+ * 控制端用 [ScreenClient]（wire 格式的独立实现）连 `/screen`，
+ * 把块贴回画布，再核对事实。
+ *
+ * ⚠️ 这条用例**必须能拿到真实屏幕**（macOS 要屏幕录制授权）。
+ * 拿不到就 **skip** 而不是 fail——它是环境相关的，不该在无头环境里报假红。
+ * 纯逻辑部分（分块、编解码、协商）在 [ScreenStreamerTest] / [TileDifferTest] 里无头可跑。
+ */
+class ScreenChannelE2ETest {
+
+    private val pin = "7777"
+
+    private fun capturerAvailable(): Boolean =
+        runCatching { Capturers.select(320).also { it.capturer.close() } }.isSuccess
+
+    @Test
+    fun `控制端连上 screen 后能收到并拼出完整画布`() {
+        assumeTrue(capturerAvailable(), "本机无可用采集后端（无屏幕/无授权），跳过端到端")
+
+        val engine = DaemonServer(port = 0, pin = pin).start(wait = false)
+        try {
+            val port = runBlocking { engine.resolvedConnectors().first().port }
+            ScreenClient(
+                host = "127.0.0.1",
+                port = port,
+                pin = pin,
+                maxWidth = 640,
+                maxFps = 5,
+            ).use { client ->
+                runBlocking { client.connect() }
+
+                val frame = runBlocking { client.awaitFrame(timeoutMs = 15_000) }
+                assertNotNull(frame, "15 秒内没收到任何帧")
+
+                val header = assertNotNull(client.lastHeader, "没记录到帧头")
+                assertEquals("jpeg", header.encoding, "未声明 caps 时服务端默认 jpeg")
+                assertTrue(
+                    client.fullFramesReceived >= 1,
+                    "从没收到整屏帧——画布无从建立。注意不能拿最新帧的 full 判断：帧是 CONFLATED 的",
+                )
+
+                // 画布尺寸必须与帧头一致——否则说明客户端贴块贴错了地方
+                assertEquals(header.width, frame.width, "画布宽度与帧头不符")
+                assertEquals(header.height, frame.height, "画布高度与帧头不符")
+                assertTrue(header.width <= 640, "maxWidth=640 没生效：实际 ${header.width}")
+                assertTrue(header.width > 0 && header.height > 0)
+
+                assertTrue(client.receivedFrames >= 1, "帧计数没涨")
+                assertTrue(client.receivedBytes > 0, "收到的字节数为 0")
+                assertEquals(null, client.failure(), "读循环里不该有异常")
+            }
+        } finally {
+            settleAndStop(engine)
+        }
+    }
+
+    @Test
+    fun `错误的 pin 连不上 screen`() {
+        assumeTrue(capturerAvailable(), "本机无可用采集后端，跳过")
+
+        val engine = DaemonServer(port = 0, pin = pin).start(wait = false)
+        try {
+            val port = runBlocking { engine.resolvedConnectors().first().port }
+            ScreenClient(host = "127.0.0.1", port = port, pin = "wrong-pin", maxWidth = 320).use { client ->
+                runBlocking { client.connect() }
+                val frame = runBlocking { client.awaitFrame(timeoutMs = 3_000) }
+                assertEquals(null, frame, "pin 不符时不该收到任何帧")
+            }
+        } finally {
+            settleAndStop(engine)
+        }
+    }
+
+    /**
+     * 给服务端一点时间把 WS handler 收干净再停。
+     *
+     * Ktor 的 `raw-ws-handler` 在连接被硬切时会在完成回调里抛 `CompletionHandlerException`，
+     * 那是 JVM 级的未捕获异常——同一个 JVM 里后续用例会被 kotlinx-coroutines-test 判为
+     * `UncaughtExceptionsBeforeTest`（受害者不是它自己）。DaemonE2ETest 里已经按名字过滤了这个噪声，
+     * 这里从源头尽量避免：优雅关闭 + 留出收尾时间 + 温和停机。
+     */
+    private fun settleAndStop(engine: io.ktor.server.engine.ApplicationEngine) {
+        Thread.sleep(300)
+        engine.stop(500, 2_000)
+    }
+}
