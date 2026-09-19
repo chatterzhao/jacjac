@@ -5,11 +5,16 @@ import com.tencent.kuikly.core.base.Color
 import com.tencent.kuikly.core.base.ViewBuilder
 import com.tencent.kuikly.core.base.ViewContainer
 import com.tencent.kuikly.core.base.ViewRef
+import com.tencent.kuikly.core.directives.velse
 import com.tencent.kuikly.core.directives.vif
 import com.tencent.kuikly.core.pager.Pager
 import com.tencent.kuikly.core.reactive.handler.observable
 import com.tencent.kuikly.core.reactive.handler.observableList
 import com.tencent.kuikly.core.timer.setTimeout
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.tencent.kuikly.core.views.Image
 import com.tencent.kuikly.core.views.Input
 import com.tencent.kuikly.core.views.Scroller
@@ -27,6 +32,11 @@ import dev.aircontrol.app.protocol.CLIENT_VERSION
 import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.store.ConnEntry
+import dev.aircontrol.app.update.DOWNLOAD_PAGE
+import dev.aircontrol.app.update.UpdateResult
+import dev.aircontrol.app.update.compareVersions
+import dev.aircontrol.app.update.fetchLatestVersion
+import dev.aircontrol.app.update.openUrl
 import dev.aircontrol.app.store.loadConnHistory
 import dev.aircontrol.app.store.nowMs
 import dev.aircontrol.app.store.saveConnHistory
@@ -38,6 +48,13 @@ import dev.aircontrol.app.view.StatusDot
 import dev.aircontrol.app.view.statusOf
 import dev.aircontrol.app.view.AirTerminal
 import dev.aircontrol.app.view.AirTerminalView
+
+// ⚠️ 本文件用 Kuikly DSL 写界面，有一条**踩过两次**的坑：
+//   DSL 里的普通 `if` 是**构建期求值**，值变了不会重建子树；
+//   要响应式必须用 `vif / velseif / velse`（官方 directive.md 明确写了
+//   这三者的区别就是「具有响应式更新UI的功能」）。
+//   配套的另一个坑：`attr {}` 里同理——`if (!x) marginRight(6f)` 在不满足时
+//   **不会把值复位**，得写成 `marginRight(if (x) 6f else 0f)`。
 
 // ---- 三个视图：各自独立开关 ----
 //
@@ -457,6 +474,47 @@ internal class ConsoleCtx(private val pagerId: String) {
     var serverVersion by observable("")
     var serverProtocol by observable(0)
 
+    // ── 更新检查：只提示，不代装（边界说明见 update/Updater.kt）──
+
+    /** 更新检查的结果文案。空串＝还没查过。 */
+    var updateNote by observable("")
+
+    /** 查到新版本时的下载页地址；非空才显示「去下载」。 */
+    var updateUrl by observable("")
+
+    /**
+     * 检查有没有新版本。
+     *
+     * 只在用户**主动点**的时候跑——不做启动即查、不做定时轮询：
+     * 那点网络开销和电量，不值得为「可能有的新版本」花。
+     */
+    fun checkUpdate() {
+        if (updateNote == CHECKING) return // 防连点
+        updateNote = CHECKING
+        updateUrl = ""
+        updateScope.launch {
+            val result = fetchLatestVersion()
+            // 回到主线程再改 observable——Kuikly 的 observable 不是线程安全的。
+            // 用 setTimeout(pagerId, 0) 桥回去，跟 refresh() 一个路子。
+            setTimeout(pagerId, 0) {
+                if (!alive) return@setTimeout
+                updateNote = when (result) {
+                    // 限流不是故障——说清楚该「等一会儿」，别让人去查网络
+                    UpdateResult.RateLimited -> "查得太频繁，过一会儿再试"
+                    is UpdateResult.Failed -> "检查失败（${result.detail}）"
+                    is UpdateResult.Ok -> {
+                        if (compareVersions(result.latest, CLIENT_VERSION) > 0) {
+                            updateUrl = DOWNLOAD_PAGE
+                            "有新版本 ${result.latest}（当前 $CLIENT_VERSION）"
+                        } else {
+                            "已是最新（$CLIENT_VERSION）"
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     var integration by observable("")
     var approvalsSupported by observable(false)
 
@@ -534,6 +592,9 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 页面存活标记：销毁后退订，避免往已死的 pager 里塞更新。 */
     private var alive = true
+
+    /** 更新检查用。网络跑在 Default，结果用 setTimeout 桥回主线程改 observable。 */
+    private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val refresh: () -> Unit = {
         if (alive) setTimeout(pagerId, 0) { mirror() }
@@ -1049,6 +1110,9 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
 /** 抽屉宽度。手机竖屏下 240 够放「设备 + 会话」两级列表，又不至于盖住整屏。 */
 private const val DRAWER_WIDTH = 240f
 
+/** 检查中的占位文案；用它防连点。 */
+private const val CHECKING = "正在检查…"
+
 /** 分组小标题。 */
 private fun ViewContainer<*, *>.groupLabel(text: String) {
     Text {
@@ -1098,7 +1162,7 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
             Scroller {
                 attr { flex(1f) }
 
-                if (ctx.devices.isEmpty()) {
+                vif({ ctx.devices.isEmpty() }) {
                     Text {
                         attr {
                             text("还没连接任何设备。去「设置」连一台。")
@@ -1107,12 +1171,13 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                             marginTop(8f)
                         }
                     }
-                } else {
+                }
+                velse {
                     groupLabel("设备")
                     for (device in ctx.devices) deviceRow(device, ctx)
                 }
 
-                if (ctx.sessions.isNotEmpty()) {
+                vif({ ctx.sessions.isNotEmpty() }) {
                     // 会话是**当前设备**的 tmux 会话。对用户只说「会话」，
                     // 不出现 tmux / 窗口这些实现细节（scope-and-differentiation §4.1）。
                     groupLabel("会话 · ${ctx.activeHost.ifBlank { "当前设备" }}")
@@ -1234,7 +1299,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             }
 
             // 连过的机器：一键回填，也能单删/清空。PIN 打码显示。
-            if (ctx.connHistory.isNotEmpty()) {
+            vif({ ctx.connHistory.isNotEmpty() }) {
                 groupLabel("历史连接（PIN 已打码）")
                 View {
                     attr { flexDirectionRow(); alignItemsCenter() }
@@ -1252,7 +1317,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         event { click { ctx.clearConnections() } }
                     }
                 }
-                if (ctx.historyOpen) {
+                vif({ ctx.historyOpen }) {
                     for (entry in ctx.connHistory) historyRow(entry, ctx)
                 }
             }
@@ -1277,6 +1342,29 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     marginTop(2f)
                 }
             }
+            // ── 更新：只提示，装不装用户自己定（边界见 update/Updater.kt）──
+            View {
+                attr { flexDirectionRow(); alignItemsCenter(); marginTop(10f) }
+                actionButton("检查更新", Color(IDLE_BG)) { ctx.checkUpdate() }
+                vif({ ctx.updateNote.isNotEmpty() }) {
+                    Text {
+                        attr {
+                            text(ctx.updateNote)
+                            fontSize(12f)
+                            // 有新版本时用黄色提一下；「已是最新」「查不到」都保持中性灰
+                            color(if (ctx.updateUrl.isNotEmpty()) Color(0xFFE0A030) else Color(0xFF9AA5B1))
+                            marginLeft(8f)
+                        }
+                    }
+                }
+            }
+            vif({ ctx.updateUrl.isNotEmpty() }) {
+                View {
+                    attr { marginTop(8f) }
+                    actionButton("去下载新版本", Color(0xFF2E7D32)) { openUrl(ctx.updateUrl) }
+                }
+            }
+
             Text {
                 attr {
                     text("源码不公开；本 App 与执行端之间是直连，不经过我们的服务器。")
