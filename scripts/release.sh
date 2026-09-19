@@ -210,43 +210,37 @@ try:
     d=json.load(sys.stdin); print(d.get("id",""))
 except Exception: print("")' 2>/dev/null)"
 
-    if [ -z "$rid" ]; then
-        echo "    建 Release $TAG"
-        rid="$(curl -sS -m 60 -X POST "$api/releases" \
-            --data-urlencode "access_token=$GITEE_TOKEN" \
-            --data-urlencode "tag_name=$TAG" \
-            --data-urlencode "name=$TAG" \
-            --data-urlencode "body=$(head -c 2000 "$NOTES_FILE")" \
-            --data-urlencode "target_commitish=${GITEE_BRANCH:-main}" \
-            2>/dev/null | python3 -c 'import sys,json
+    # Gitee 的附件对象**只有 name 和 browser_download_url，没有 id**，
+    # 因此**无法单独替换某个附件**。重发同一版本时只能整条 Release 删掉重建，
+    # 否则会留下上一次构建的包（真踩过：发出去的 0.1.2 里带着已修的 bug）。
+    if [ -n "$rid" ]; then
+        echo "    Release 已存在，删掉重建（Gitee 附件不能单独替换）"
+        curl -sS -m 60 -X DELETE "$api/releases/$rid" \
+            --data-urlencode "access_token=$GITEE_TOKEN" >/dev/null 2>&1 || true
+        rid=""
+    fi
+
+    echo "    建 Release ${TAG}"
+    rid="$(curl -sS -m 60 -X POST "$api/releases" \
+        --data-urlencode "access_token=$GITEE_TOKEN" \
+        --data-urlencode "tag_name=$TAG" \
+        --data-urlencode "name=$TAG" \
+        --data-urlencode "body=$(head -c 2000 "$NOTES_FILE")" \
+        --data-urlencode "target_commitish=${GITEE_BRANCH:-main}" \
+        2>/dev/null | python3 -c 'import sys,json
 try:
     d=json.load(sys.stdin); print(d.get("id",""))
 except Exception: print("")' 2>/dev/null)"
-    fi
 
     if [ -z "$rid" ]; then
         echo "    ⚠️  Gitee Release 没建成，跳过附件" >&2
         return 0
     fi
 
-    # Gitee 的 attach_files **不做覆盖**，重传会产生重复附件。所以先取已有名字跳过。
-    local existing
-    existing="$(curl -sS -m 30 "$api/releases/$rid" 2>/dev/null | python3 -c 'import sys,json
-try:
-    d=json.load(sys.stdin)
-    print("\n".join(a.get("name","") for a in d.get("assets",[])))
-except Exception: pass' 2>/dev/null)"
-
-    # 只传**本版本**的产物。原先 glob 成 *.zip，会把上一次版本的包也传上去——
-    # 每个 Release 只该装自己那一版。
+    # 只传**本版本**的产物：每个 Release 只该装自己那一版
     for f in "$OUT_DIR"/*-"$VERSION".zip "$OUT_DIR"/*-"$VERSION".apk "$OUT_DIR"/SHA-256SUMS; do
         [ -f "$f" ] || continue
-        local name; name="$(basename "$f")"
-        if printf '%s\n' "$existing" | grep -qxF "$name"; then
-            echo "    跳过 ${name}（已存在）"
-            continue
-        fi
-        printf "    传 %s … " "$name"
+        printf "    传 %s … " "$(basename "$f")"
         curl -sS -m 600 -X POST "$api/releases/$rid/attach_files" \
             -F "access_token=$GITEE_TOKEN" -F "file=@$f" 2>/dev/null \
             | python3 -c 'import sys,json

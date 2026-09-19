@@ -64,8 +64,10 @@ private data class Source(val name: String, val url: String, val isArray: Boolea
  * 海外用户 Gitee 会失败/很慢，但有 GitHub 兜底，顺序对两边都不吃亏。
  */
 private val PUBLIC_SOURCES = listOf(
-    // Gitee 没有 /releases/latest，只能列出来取第一条（最新的在前）
-    Source("gitee", "https://gitee.com/api/v5/repos/$GITEE_OWNER/$GITEE_REPO/releases?per_page=1", isArray = true),
+    // Gitee 没有 /releases/latest，只能列出来。**注意它按「最旧在前」排**——
+    // 实测 per_page=1 拿到的是 v0.1.1 而不是 v0.1.2。所以这里多取几条，
+    // 自己按版本号挑最大的：**别依赖 API 的排序**，那是没写进文档的行为。
+    Source("gitee", "https://gitee.com/api/v5/repos/$GITEE_OWNER/$GITEE_REPO/releases?per_page=20", isArray = true),
     Source("github", "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest", isArray = false),
 )
 
@@ -148,17 +150,29 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
                 continue
             }
             val element = Json.parseToJsonElement(response.bodyAsText())
-            // Gitee 返回**数组**（最新在前），GitHub 返回**对象**
-            val obj = if (source.isArray) {
-                element.jsonArray.firstOrNull()?.jsonObject ?: continue
+            // Gitee 返回**数组**，GitHub 返回**对象**。
+            // 数组那边**顺序不可信**（Gitee 实测是「最旧在前」），所以自己挑最大的版本，
+            // 而不是拿第一条——否则用户永远看不到新版本。
+            val candidates: List<JsonObject> = if (source.isArray) {
+                element.jsonArray.mapNotNull { runCatching { it.jsonObject }.getOrNull() }
             } else {
-                element.jsonObject
+                listOf(element.jsonObject)
             }
-            val latest = obj["tag_name"]?.jsonPrimitive?.content?.removePrefix("v")
-            if (latest.isNullOrBlank()) {
+            // 不用 run{} + continue：这个语言版本不支持在内联 lambda 里 continue
+            val best = candidates
+                .mapNotNull { obj ->
+                    val tag = obj["tag_name"]?.jsonPrimitive?.content?.removePrefix("v")
+                    if (tag.isNullOrBlank()) null else obj to tag
+                }
+                // ⚠️ 必须用 maxWith **两两比较**，不能用 maxBy + compareVersions(x,"0")：
+                // 后者不是有效的排序键——0.1.1 和 0.1.2 跟 "0" 比都返回 1，
+                // max 就取了第一个，等于没修。（实测踩到）
+                .maxWithOrNull { a, b -> compareVersions(a.second, b.second) }
+            if (best == null) {
                 lastDetail = "${source.name} 返回里没有版本号"
                 continue
             }
+            val (obj, latest) = best
             return UpdateResult.Ok(
                 latest = latest,
                 source = source.name,

@@ -34,7 +34,7 @@ object ReleaseFeed {
 
     /** 查版本时按顺序试的源。**Gitee 在前**——国内直连比 GitHub 稳得多。 */
     private val SOURCES = listOf(
-        Source("gitee", "https://gitee.com/api/v5/repos/zhaoquan/aircontrol/releases?per_page=1", isArray = true),
+        Source("gitee", "https://gitee.com/api/v5/repos/zhaoquan/aircontrol/releases?per_page=20", isArray = true),
         Source("github", "https://api.github.com/repos/chatterzhao/aircontrol/releases/latest", isArray = false),
     )
 
@@ -90,13 +90,21 @@ object ReleaseFeed {
             if (conn.responseCode !in 200..299) return null
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val element = Json.parseToJsonElement(body)
-            // Gitee 返回的是**数组**（最新的在前），GitHub 返回的是**对象**
-            val obj = if (source.isArray) {
-                element.jsonArray.firstOrNull()?.jsonObject ?: return null
+            // Gitee 返回**数组**，GitHub 返回**对象**。
+            // 数组顺序**不可信**——Gitee 实测按「最旧在前」，拿第一条会永远报旧版本。
+            // 所以自己比版本号挑最大的（见 [compareVersions]）。
+            val tags: List<String> = if (source.isArray) {
+                element.jsonArray.mapNotNull {
+                    runCatching { it.jsonObject["tag_name"]?.jsonPrimitive?.content }.getOrNull()
+                }
             } else {
-                element.jsonObject
+                listOfNotNull(element.jsonObject["tag_name"]?.jsonPrimitive?.content)
             }
-            obj["tag_name"]?.jsonPrimitive?.content?.removePrefix("v")?.takeIf { it.isNotBlank() }
+            // ⚠️ maxWith 两两比较，不能用 maxBy + compareVersions(x,"0")——
+            // 那个键函数会把 0.1.1 和 0.1.2 都映成同一个值，max 恒取第一个。
+            tags.map { it.removePrefix("v") }
+                .filter { it.isNotBlank() }
+                .maxWithOrNull { a, b -> compareVersions(a, b) }
         } finally {
             runCatching { conn.disconnect() }
         }
@@ -121,4 +129,21 @@ object ReleaseFeed {
 
         return runCatching { Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port)) }.getOrDefault(Proxy.NO_PROXY)
     }
+}
+
+/**
+ * 比较 `a.b.c` 版本号：a 比 b 新返回正数。
+ *
+ * 逐段比数值而不是字符串——字符串比会把 `0.10.0` 判成比 `0.9.0` 旧。
+ * 与 App 侧 update/Updater.kt 里的实现保持同一规则。
+ */
+internal fun compareVersions(a: String, b: String): Int {
+    val pa = a.trim().removePrefix("v").split('.', '-')
+    val pb = b.trim().removePrefix("v").split('.', '-')
+    repeat(maxOf(pa.size, pb.size)) { i ->
+        val x = pa.getOrNull(i)?.toIntOrNull() ?: 0
+        val y = pb.getOrNull(i)?.toIntOrNull() ?: 0
+        if (x != y) return x - y
+    }
+    return 0
 }
