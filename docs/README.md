@@ -16,6 +16,8 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [scope-and-differentiation.md](scope-and-differentiation.md) | **边界与差异化：我们做什么、不做什么**（取舍准绳） | 所有人 |
 | [integration-strategy.md](integration-strategy.md) | 接入策略：ACP → CLI 自带 → PTY 的能力阶梯与能力级降级（ADR-8） | 开发者 |
 | [terminal-pipe-design.md](terminal-pipe-design.md) | **终端管道的最优设计**：PTY + 终端模拟器，为何不做逐 CLI 适配 | 开发者 |
+| [remote-desktop-design.md](remote-desktop-design.md) | **像素通道设计**：`/screen` 通道、编码协商、脏矩形、采集与输入回传（ADR-10） | 开发者 |
+| [security.md](security.md) | **管道安全模型**：配对/授权/加密三分离、能力位、观看指示（ADR-9，收口缺口 G2） | 开发者 |
 | [feature-requirements.md](feature-requirements.md) | 对标业界手机控制端的功能需求与差距清单（2026-09-09） | 所有人 |
 | [roadmap-review.md](roadmap-review.md) | 路线图评审：阶段排序的问题与修订后的阶段（2026-09-09） | 所有人 |
 | [deployment.md](deployment.md) | **部署与调试手册**：编译打包、本地运行、容器化部署、模拟器调试、联调矩阵、常见问题 | 开发者 |

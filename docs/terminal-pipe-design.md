@@ -159,6 +159,10 @@ PC 侧
 我们的 Phase 3（ADR-4 的 WebP 单帧流）只是「看画面」，**不等于远程桌面**——
 真正的远程桌面还需要增量更新与输入注入，那是独立的一块工程。
 
+> **这块工程已有独立设计文档**：[remote-desktop-design.md](remote-desktop-design.md)（ADR-10）。
+> 分工是干净的：**字节走 `/term`，像素走 `/screen`**，两条通道都只搬运、都不理解内容。
+> 本篇只讲字节这条线。
+
 ## 6.5 验证：已在本机跑通（2026-09-10）
 
 用 `pty4j` 落地了 [PtySession](../daemon/src/main/kotlin/dev/aircontrol/daemon/terminal/PtySession.kt)，
@@ -375,4 +379,5 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 - **终端**：`pty4j`（PC）+ `@xterm/xterm` + `addon-fit`（手机）。两个都用现成的，我们只写搬运和适配。
 - **重连重绘**：优先用 tmux；若要去掉 tmux 依赖，用 `@xterm/headless` + `serialize` 在服务端保屏
   （但我们的 daemon 是 JVM，跑不了 Node —— 所以 **Phase 1 继续用 tmux 是务实选择**）。
-- **远程桌面**：远期照 Guacamole 的分层做；短期不碰 RustDesk（AGPL）。
+- **远程桌面**：远期照 Guacamole 的分层做；短期不碰 RustDesk（AGPL）。落地设计见
+  [remote-desktop-design.md](remote-desktop-design.md)（含完整许可证矩阵）。

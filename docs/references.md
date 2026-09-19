@@ -65,3 +65,62 @@ DSH Mobile 自述定位与 AirControl 完全同构：**“目标不是把 Harnes
 | 执行端侵入性 | 不侵入电脑（只连回环 3080） | Daemon 内嵌 SSHD + 管 tmux + 屏幕捕获 | AirControl 执行端职责大得多，Phase 0 先验证的正是这段 |
 | 差异化 | 绑定单一 Agent 家族 | 换脑机制兼容任意 AI CLI + 终端级透明渲染 | AirControl 定位更深一层，无双产品冲突 |
 | API Key 位置 | 电脑端，手机零秘密 | PIN + 指纹（未定密钥位置） | 建议 ADR-5 补充吸收“手机零秘密”原则 |
+
+## 6. 远程桌面参考项目精读（2026-09-18）`[补充]`
+
+> 为什么读：ADR-4 要落地，而远程桌面的**实现**没有能直接用的开源代码（见下方许可证红线）。
+> 源码放本地 `../references/rustdesk/`（gitignore，不入库），本文只沉淀结论。
+
+### 6.1 许可证红线：**做得最好的，全都不能用**
+
+| 项目 | 许可证 | 结论 |
+|---|---|---|
+| **RustDesk** | **AGPL-3.0** | ❌ **只能读架构，不可复制代码**（AGPL 对网络服务有传染性） |
+| TigerVNC | GPL-2.0 | ❌ |
+| Sunshine（Moonlight 服务端） | GPL-3.0 | ❌ |
+| Screego | GPL-3.0 | ❌ |
+| x264 | GPL-2.0 | ❌ |
+| FFmpeg | LGPL-2.1+（含 GPL 部件即转 GPL） | ⚠️ 要裁 |
+| noVNC | MPL-2.0 | ⚠️ 文件级 copyleft |
+| **Apache Guacamole** | **Apache-2.0** | ✅ |
+| **neko** | **Apache-2.0** | ✅ |
+| **scrcpy** | **Apache-2.0** | ✅ |
+| **libwebp / libvpx / openh264** | **BSD** | ✅ |
+| libjpeg-turbo | BSD-3 + IJG | ✅ |
+
+**规律**：编解码器能白拿（全是 BSD）；远程桌面的实现必须自己写。
+**好消息**：像素通道的 C0–C3 档（raw/jpeg/webp/copyrect）**一个原生编解码库都不需要**——JDK 的
+`javax.imageio` 已含 JPEG/PNG，WebP 才需要引入。
+
+> 这与 `terminal-pipe-design.md` 第 5 节做终端模拟器时是同一类功课：
+> 先查许可证，再决定是引、是借思想、还是自己写。那次 Termux 两个模块恰好是 Apache-2.0 例外，这次没这么幸运。
+
+### 6.2 RustDesk 的架构（可学的部分）
+
+四层 + 一层 QoS，层次清晰，是学"怎么做远程桌面"的最佳标本：
+
+| 层 | 位置 | 可学的设计 |
+|---|---|---|
+| 采集 | `libs/scrap/src/common/mod.rs` | `TraitCapturer::frame()` → `Frame::{PixelBuffer,Texture}`；平台各一份实现 |
+| | `libs/scrap/src/common/quartz.rs`（macOS） | **push 回调 + 非阻塞 `try_lock` 拉取**——"没有新帧"返回 `WouldBlock` 而非报错 |
+| | 同上 | `would_block_if_equal()`：**整帧比对去重**，不做脏矩形计算，压缩交给编码器 |
+| 编码 | `libs/scrap/src/common/codec.rs` | `EncoderApi::encode_to_message()`；`CodecName`（VP8/VP9/AV1/H264/H265 × RAM/VRAM） |
+| 输入 | `libs/enigo/src/lib.rs` | `MouseControllable` / `KeyboardControllable` 两个 trait |
+| 管线 | `src/server/video_service.rs`（1527 行） | 采集→编码→分发、编码器热切换、订阅者管理 |
+| **QoS** | `src/server/video_qos.rs`（1023 行） | ⭐ **最值钱的一块**：自适应码率/帧率。先降码率再降帧率（"bitrate-targeted encoders do not send fewer bytes at fewer frames"）；`TestDelay` 回包测延迟；probe 超 2 秒每轮砍半 fps；3 秒冷却 |
+| 虚拟屏 | `libs/virtual_display/` | 无头机/云容器造一块虚拟显示器——可把「无桌面 → `CAP_SCREEN_UNSUPPORTED`」这条限制抬掉 |
+
+### 6.3 RFB（VNC）的协议模型：我们照抄思想
+
+noVNC / TigerVNC 的 RFB 协议核心是「**服务端把变化的矩形编码成 JPEG/PNG 发过去**」（Tight 编码），
+并且两端**互相声明支持的编码、取交集**。
+
+**这与 ADR-8 的能力阶梯是同一个模式**：
+
+```
+ADR-8（大脑接入）  ACP → CLI 自带 → PTY
+RFB / ADR-10（像素）Tight/JPEG → CopyRect → Raw
+```
+
+VNC 用了几十年，说明「脏矩形 + JPEG + 编码协商」不是玩具，是一条成熟主线。
+**结论：像素通道的第一版走这条路，不碰视频编解码。**（细节见 [remote-desktop-design.md](remote-desktop-design.md)）
