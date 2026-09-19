@@ -56,20 +56,53 @@ const val GITEE_PAGE = "https://gitee.com/$GITEE_OWNER/$GITEE_REPO/releases"
 
 private const val TIMEOUT_MS = 8000L
 
-/** 一个可问的公开源。 */
-private data class Source(val name: String, val url: String, val isArray: Boolean)
-
 /**
- * 公开源。**Gitee 在前**——国内直连比 GitHub 稳得多；
- * 海外用户 Gitee 会失败/很慢，但有 GitHub 兜底，顺序对两边都不吃亏。
+ * 公开源，**按这个顺序试**。
+ *
+ * ## 为什么首选 raw 文件而不是 API
+ *
+ * 实测：**Gitee 的 API 对未认证请求直接限流**——
+ * `403 Forbidden (Rate Limit Exceeded)`，带 token 才 200。
+ * 而 App 不可能带 token（那等于把令牌发出去）。
+ *
+ * 所以改成读仓库里的一个**普通文件** `latest.json`（raw 地址）：
+ * 不走 API、不限流、谁都能读。代价是每次发版要顺手更新它——
+ * 发布脚本里加一行的事（见 scripts/publish-public.sh）。
+ *
+ * 两个 raw 都失败才退回 API。API 那边同样限流（GitHub 未认证 60 次/小时/IP），
+ * 所以它只能当兜底，不能当主力。
  */
 private val PUBLIC_SOURCES = listOf(
-    // Gitee 没有 /releases/latest，只能列出来。**注意它按「最旧在前」排**——
-    // 实测 per_page=1 拿到的是 v0.1.1 而不是 v0.1.2。所以这里多取几条，
-    // 自己按版本号挑最大的：**别依赖 API 的排序**，那是没写进文档的行为。
-    Source("gitee", "https://gitee.com/api/v5/repos/$GITEE_OWNER/$GITEE_REPO/releases?per_page=20", isArray = true),
-    Source("github", "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest", isArray = false),
+    // 国内直连，走普通文件读取——**不是 API，不受 API 限流**
+    Source(
+        name = "gitee",
+        url = "https://gitee.com/$GITEE_OWNER/$GITEE_REPO/raw/main/latest.json",
+        kind = SourceKind.JSON_FILE,
+    ),
+    Source(
+        name = "github",
+        url = "https://raw.githubusercontent.com/$GITHUB_OWNER/$GITHUB_REPO/main/latest.json",
+        kind = SourceKind.JSON_FILE,
+    ),
+    // ── 兜底：API ──
+    // Gitee 没有 /releases/latest，只能列出来；而且**顺序不可信**
+    // （实测按「最旧在前」，拿第一条会永远报旧版本），所以多取几条自己比。
+    Source(
+        name = "gitee-api",
+        url = "https://gitee.com/api/v5/repos/$GITEE_OWNER/$GITEE_REPO/releases?per_page=20",
+        kind = SourceKind.RELEASE_ARRAY,
+    ),
+    Source(
+        name = "github-api",
+        url = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest",
+        kind = SourceKind.RELEASE_OBJECT,
+    ),
 )
+
+private enum class SourceKind { JSON_FILE, RELEASE_ARRAY, RELEASE_OBJECT }
+
+/** 一个可问的源。 */
+private data class Source(val name: String, val url: String, val kind: SourceKind)
 
 /**
  * 一次更新检查的结果。
@@ -132,60 +165,81 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
         askDaemon(daemonBase)?.let { return it }
     }
 
-    // 2)/3) 公开源
+    // 2) 公开源
     var lastDetail = "没有可用的源"
+    var sawRateLimit = false
     for (source in PUBLIC_SOURCES) {
         val client = newClient()
         try {
             val response = client.get(source.url) {
-                header(
-                    HttpHeaders.Accept,
-                    if (source.isArray) "application/json" else "application/vnd.github+json",
-                )
+                header(HttpHeaders.Accept, "application/json")
             }
             val status = response.status.value
-            if (status == 403 || status == 429) return UpdateResult.RateLimited
+            if (status == 403 || status == 429) {
+                // ⚠️ **不能在这里 return**：某个源限流不代表别的源也不行。
+                // 实测踩到：Gitee 的 API 返 403，而 GitHub 明明 200，
+                // 结果用户一点「检查更新」就被告知"查得太频繁"——**明明查得到**。
+                // 记下来接着试下一个；全部都被限流才说频繁。
+                sawRateLimit = true
+                lastDetail = "${source.name} 限流"
+                continue
+            }
             if (status !in 200..299) {
                 lastDetail = "${source.name} HTTP $status"
                 continue
             }
-            val element = Json.parseToJsonElement(response.bodyAsText())
-            // Gitee 返回**数组**，GitHub 返回**对象**。
-            // 数组那边**顺序不可信**（Gitee 实测是「最旧在前」），所以自己挑最大的版本，
-            // 而不是拿第一条——否则用户永远看不到新版本。
-            val candidates: List<JsonObject> = if (source.isArray) {
-                element.jsonArray.mapNotNull { runCatching { it.jsonObject }.getOrNull() }
-            } else {
-                listOf(element.jsonObject)
-            }
-            // 不用 run{} + continue：这个语言版本不支持在内联 lambda 里 continue
-            val best = candidates
-                .mapNotNull { obj ->
-                    val tag = obj["tag_name"]?.jsonPrimitive?.content?.removePrefix("v")
-                    if (tag.isNullOrBlank()) null else obj to tag
+            val body = response.bodyAsText()
+            when (source.kind) {
+                SourceKind.JSON_FILE -> {
+                    // 仓库里的普通文件：`{"client":"0.1.7","daemon":"0.1.7"}`
+                    val version = runCatching {
+                        Json.parseToJsonElement(body).jsonObject["client"]?.jsonPrimitive?.content
+                    }.getOrNull()?.removePrefix("v")
+                    if (version.isNullOrBlank()) {
+                        lastDetail = "${source.name} 文件里没有 client 版本"
+                        continue
+                    }
+                    return UpdateResult.Ok(latest = version, source = source.name)
                 }
-                // ⚠️ 必须用 maxWith **两两比较**，不能用 maxBy + compareVersions(x,"0")：
-                // 后者不是有效的排序键——0.1.1 和 0.1.2 跟 "0" 比都返回 1，
-                // max 就取了第一个，等于没修。（实测踩到）
-                .maxWithOrNull { a, b -> compareVersions(a.second, b.second) }
-            if (best == null) {
-                lastDetail = "${source.name} 返回里没有版本号"
-                continue
+                SourceKind.RELEASE_ARRAY, SourceKind.RELEASE_OBJECT -> {
+                    val element = Json.parseToJsonElement(body)
+                    // Gitee 返回**数组**，GitHub 返回**对象**。
+                    // 数组那边**顺序不可信**（Gitee 实测「最旧在前」），所以自己挑最大的版本——
+                    // 拿第一条会让用户永远看不到新版本。
+                    val candidates: List<JsonObject> = if (source.kind == SourceKind.RELEASE_ARRAY) {
+                        element.jsonArray.mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+                    } else {
+                        listOf(element.jsonObject)
+                    }
+                    val best = candidates
+                        .mapNotNull { obj ->
+                            val tag = obj["tag_name"]?.jsonPrimitive?.content?.removePrefix("v")
+                            if (tag.isNullOrBlank()) null else obj to tag
+                        }
+                        // ⚠️ 必须 maxWith **两两比较**：`maxBy { compareVersions(it, "0") }`
+                        // 不是有效的排序键（0.1.1 和 0.1.2 跟 "0" 比都返回 1），等于没修。
+                        .maxWithOrNull { a, b -> compareVersions(a.second, b.second) }
+                    if (best == null) {
+                        lastDetail = "${source.name} 返回里没有版本号"
+                        continue
+                    }
+                    val (obj, latest) = best
+                    return UpdateResult.Ok(
+                        latest = latest,
+                        source = source.name,
+                        apkUrl = apkAssetUrl(obj),
+                        pageUrl = if (source.name.startsWith("gitee")) GITEE_PAGE else DOWNLOAD_PAGE,
+                    )
+                }
             }
-            val (obj, latest) = best
-            return UpdateResult.Ok(
-                latest = latest,
-                source = source.name,
-                apkUrl = apkAssetUrl(obj),
-                pageUrl = if (source.name == "gitee") GITEE_PAGE else DOWNLOAD_PAGE,
-            )
         } catch (t: Throwable) {
             lastDetail = "${source.name} ${t::class.simpleName ?: "未知错误"}"
         } finally {
             runCatching { client.close() }
         }
     }
-    return UpdateResult.Failed(lastDetail)
+    // 全部源都试过了：都被限流才说"频繁"，否则说具体原因
+    return if (sawRateLimit) UpdateResult.RateLimited else UpdateResult.Failed(lastDetail)
 }
 
 /**

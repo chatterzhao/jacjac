@@ -84,6 +84,24 @@ if [ -z "$NOTES_FILE" ]; then
     } > "$NOTES_FILE"
 fi
 
+# ── 0. 更新 latest.json ──────────────────────────────────────────────────────
+#
+# 客户端「检查更新」读的就是它（raw 文件，**不走 API**）。
+#
+# 为什么不用 API：实测 **Gitee 的 API 对未认证请求直接限流**
+# （`403 Forbidden (Rate Limit Exceeded)`，带 token 才 200），而 App 不可能带 token。
+# 仓库里的普通文件没这个问题。
+#
+# 发版时**必须**更新它，否则客户端永远看到旧版本号。
+LATEST_JSON="$REPO_ROOT/dist/public-repo/latest.json"
+cat > "$LATEST_JSON" <<JSON
+{
+  "client": "$VERSION",
+  "daemon": "$VERSION"
+}
+JSON
+echo "==> latest.json → $VERSION"
+
 # ── 1. 同步用户文档 ───────────────────────────────────────────────────────────
 
 if [ "$SYNC_DOCS" = 1 ]; then
