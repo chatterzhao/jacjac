@@ -23,6 +23,12 @@ import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.BrainOption
 import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.SessionState
+import dev.aircontrol.app.store.ConnEntry
+import dev.aircontrol.app.store.loadConnHistory
+import dev.aircontrol.app.store.nowMs
+import dev.aircontrol.app.store.saveConnHistory
+import dev.aircontrol.app.store.withConnection
+import dev.aircontrol.app.store.withoutConnection
 import dev.aircontrol.app.view.AirScreen
 import dev.aircontrol.app.view.AirTerminal
 import dev.aircontrol.app.view.AirTerminalView
@@ -107,6 +113,32 @@ internal class ConsolePage : Pager() {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
                         field("PIN", ctx.pinText, flex = 1f) { ctx.pinText = it }
                         actionButton("连接", Color(0xFF2F6FEB)) { ctx.connect() }
+                    }
+
+                    // ── 连过的机器：一键回填，也能单删/清空 ──
+                    // PIN 在列表里**打码**：缓存它是为了省事，不是为了让人一眼看走。
+                    vif({ ctx.connHistory.isNotEmpty() }) {
+                        View {
+                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                            toggleChip(
+                                "历史 ${ctx.connHistory.size}",
+                                active = { ctx.historyOpen },
+                                activeBg = ACCENT_TERMINAL,
+                            ) { ctx.historyOpen = !ctx.historyOpen }
+                            View {
+                                attr {
+                                    marginLeft(6f); padding(10f); borderRadius(6f)
+                                    backgroundColor(Color(IDLE_BG))
+                                }
+                                Text { attr { text("清空"); fontSize(12f); color(Color(0xFFD9A0A0)) } }
+                                event { click { ctx.clearConnections() } }
+                            }
+                        }
+                        vif({ ctx.historyOpen }) {
+                            for (entry in ctx.connHistory) {
+                                historyRow(entry, ctx)
+                            }
+                        }
                     }
                 }
 
@@ -484,8 +516,52 @@ internal class ConsoleCtx(private val pagerId: String) {
         if (alive) setTimeout(pagerId, 0) { mirror() }
     }
 
+    // ---- 连接历史（见 ConnEntry 的注释：为什么缓存、代价是什么）----
+
+    /** 连过的机器，最近使用在前。用 `observableList`，增删直接触发重组。 */
+    var connHistory by observableList<ConnEntry>()
+
+    /** 历史列表是否展开。收起时只显示一行，不占地方。 */
+    var historyOpen by observable(false)
+
+    private fun persist(next: List<ConnEntry>) {
+        connHistory.clear()
+        connHistory.addAll(next)
+        saveConnHistory(next)
+    }
+
+    /** 记一条——在真正发起连接时调用。 */
+    fun rememberConnection() {
+        val port = portText.trim().toIntOrNull() ?: return
+        val h = host.trim()
+        if (h.isEmpty()) return
+        persist(withConnection(connHistory.toList(), ConnEntry(h, port, pinText.trim()), nowMs()))
+    }
+
+    /** 点一条历史：回填三个输入框，但**不自动连**——让人还有机会改。 */
+    fun useConnection(entry: ConnEntry) {
+        host = entry.host
+        portText = entry.port.toString()
+        pinText = entry.pin
+        historyOpen = false
+    }
+
+    /** 删一条。 */
+    fun forgetConnection(entry: ConnEntry) {
+        persist(withoutConnection(connHistory.toList(), entry.key))
+    }
+
+    /** 清空全部。 */
+    fun clearConnections() {
+        persist(emptyList())
+        historyOpen = false
+    }
+
+    // ⚠️ init 放在**所有它要用到的属性之后**：Kotlin 按声明顺序初始化。
     init {
         AirClient.addListener(refresh)
+        // 连接历史从磁盘读一次；之后增删都即时落盘
+        connHistory.addAll(loadConnHistory())
         mirror()
     }
 
@@ -547,6 +623,9 @@ internal class ConsoleCtx(private val pagerId: String) {
                 pin = p,
             ),
         )
+        // 连接参数先记下来：下次不用重敲（缓存什么、代价是什么，见 ConnEntry 注释）
+        rememberConnection()
+        historyOpen = false
     }
 
     /**
@@ -830,8 +909,51 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
     }
 }
 
-/** 「视图」开关：选中时用**这个视图自己的颜色**，点一下切一下。 */
-private fun ViewContainer<*, *>.toggleChip(
+/**
+ * 一条连接历史。
+ *
+ * 左半点击**回填**三个输入框（不自动连，留个反悔的机会），右边「✕」**删掉**这一条。
+ * 两处点击**各自挂在独立的子 View 上**——不嵌套，免得点删除时把回填也一起触发了。
+ *
+ * PIN 打码显示：缓存它是为了省事，不是为了让人一眼看走。
+ */
+private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
+    View {
+        attr {
+            flexDirectionRow()
+            alignItemsCenter()
+            marginTop(6f)
+            borderRadius(6f)
+            backgroundColor(Color(0xFF1B2024))
+        }
+        View {
+            attr { flex(1f); padding(10f) }
+            Text {
+                attr {
+                    text(entry.label)
+                    fontSize(13f)
+                    color(Color(0xFFE6E6E6))
+                }
+            }
+            event { click { ctx.useConnection(entry) } }
+        }
+        Text {
+            attr {
+                text(entry.maskedPin)
+                fontSize(12f)
+                color(Color(0xFF6B7280))
+                marginRight(4f)
+            }
+        }
+        View {
+            attr { padding(10f) }
+            Text { attr { text("✕"); fontSize(15f); color(Color(0xFFD9A0A0)) } }
+            event { click { ctx.forgetConnection(entry) } }
+        }
+    }
+}
+
+/** 「视图」开关：选中时用**这个视图自己的颜色**，点一下切一下。 */private fun ViewContainer<*, *>.toggleChip(
     label: String,
     active: () -> Boolean,
     activeBg: Long,
