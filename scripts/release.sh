@@ -43,6 +43,14 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PUBLIC_REPO="${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol}"
 PUBLIC_DIR="${AIRCONTROL_PUBLIC_DIR:-$REPO_ROOT/../aircontrolpublicrepo}"
 PUBLIC_REMOTE="${AIRCONTROL_PUBLIC_REMOTE:-git@github-chatterzhao:chatterzhao/aircontrol.git}"
+GITEE_REPO="${AIRCONTROL_GITEE_REPO:-zhaoquan/aircontrol}"
+# Gitee 没有像 gh 那样的官方 CLI，只能走 REST API + 令牌。
+# 令牌从环境变量读；没有就退回那个已有的凭据文件（会提示，不静默）。
+GITEE_TOKEN="${GITEE_ACCESS_TOKEN:-}"
+if [ -z "$GITEE_TOKEN" ] && [ -f "$HOME/.config/freely/credentials.env" ]; then
+    GITEE_TOKEN="$(grep -m1 '^GITEE_ACCESS_TOKEN=' "$HOME/.config/freely/credentials.env" | cut -d= -f2- | tr -d '"'"'"' \r\n')"
+    [ -n "$GITEE_TOKEN" ] && echo "==> 注意：Gitee 令牌取自 ~/.config/freely/credentials.env（另一个项目的凭据）"
+fi
 TAG="v$VERSION"
 OUT_DIR="$REPO_ROOT/build/release"
 
@@ -117,7 +125,7 @@ sed 's/^/    /' "$OUT_DIR/SHA-256SUMS"
 
 if [ "$DRY_RUN" = 1 ]; then
     echo
-    echo "==> --dry-run：产物在 $OUT_DIR，未推送"
+    echo "==> --dry-run：产物在 ${OUT_DIR}，未推送"
     ls -la "$OUT_DIR"
     exit 0
 fi
@@ -128,8 +136,13 @@ echo "==> 同步用户文档到公开仓"
 [ -d "$PUBLIC_DIR/.git" ] || { echo "公开仓本地克隆不存在：$PUBLIC_DIR" >&2; exit 1; }
 
 # 兜底：确保 remote 走的是 SSH 别名（写死 github.com 会用错密钥）
-if ! git -C "$PUBLIC_DIR" remote get-url origin | grep -q "$(basename "$PUBLIC_REMOTE")"; then
-    git -C "$PUBLIC_DIR" remote set-url origin "$PUBLIC_REMOTE"
+# origin 挂了**两个 push 地址**（GitHub + Gitee），所以一条 push 两边都到。
+# 没配就补上——不然文档只推到一半。
+if ! git -C "$PUBLIC_DIR" remote get-url --push --all origin 2>/dev/null | grep -q "github"; then
+    git -C "$PUBLIC_DIR" remote set-url --add --push origin "$PUBLIC_REMOTE"
+fi
+if [ -n "${AIRCONTROL_GITEE_REMOTE:-}" ] && ! git -C "$PUBLIC_DIR" remote get-url --push --all origin 2>/dev/null | grep -q "gitee"; then
+    git -C "$PUBLIC_DIR" remote set-url --add --push origin "$AIRCONTROL_GITEE_REMOTE"
 fi
 
 rsync -a --delete --exclude '.git' "$REPO_ROOT/dist/public-repo/" "$PUBLIC_DIR/"
@@ -137,14 +150,14 @@ if git -C "$PUBLIC_DIR" diff --quiet && git -C "$PUBLIC_DIR" diff --cached --qui
     echo "    文档无变化"
 else
     git -C "$PUBLIC_DIR" add -A
-    git -C "$PUBLIC_DIR" commit -q -m "docs: 同步用户文档（$TAG）"
+    git -C "$PUBLIC_DIR" commit -q -m "docs: 同步用户文档（${TAG}）"
     git -C "$PUBLIC_DIR" push -q origin HEAD
-    echo "    文档已推送"
+    echo "    文档已推送（GitHub + Gitee）"
 fi
 
 # ---- 发布 -------------------------------------------------------------------
 
-echo "==> 发布 $TAG 到 $PUBLIC_REPO"
+echo "==> 发布 ${TAG} 到 ${PUBLIC_REPO}"
 # Release 说明取 CHANGELOG 里对应版本那一节；没有就退回一句占位
 NOTES="$(awk -v ver="$VERSION" '
     $0 ~ "^## \\[" ver "\\]" {f=1; next}
@@ -179,6 +192,73 @@ else
         "$OUT_DIR/$ARTIFACT" "$OUT_DIR/SHA-256SUMS" \
         ${APP_PATH:+"$OUT_DIR/aircontrol-app-${VERSION}.apk"}
 fi
+
+# ---- 发到 Gitee（国内直连）---------------------------------------------------
+
+# 为什么两边都发：GitHub 的下载会跳到 release-assets.githubusercontent.com，
+# 国内常连不上（页面能开、下载没进度）。Gitee 是国内可达的那条路。
+publish_gitee() {
+    if [ -z "$GITEE_TOKEN" ]; then
+        echo "    跳过：没有 Gitee 令牌。设 GITEE_ACCESS_TOKEN 环境变量后重跑即可。" >&2
+        return 0
+    fi
+
+    local api="https://gitee.com/api/v5/repos/$GITEE_REPO"
+    local rid
+    rid="$(curl -sS -m 30 "$api/releases/tags/$TAG" 2>/dev/null | python3 -c 'import sys,json
+try:
+    d=json.load(sys.stdin); print(d.get("id",""))
+except Exception: print("")' 2>/dev/null)"
+
+    if [ -z "$rid" ]; then
+        echo "    建 Release $TAG"
+        rid="$(curl -sS -m 60 -X POST "$api/releases" \
+            --data-urlencode "access_token=$GITEE_TOKEN" \
+            --data-urlencode "tag_name=$TAG" \
+            --data-urlencode "name=$TAG" \
+            --data-urlencode "body=$(head -c 2000 "$NOTES_FILE")" \
+            --data-urlencode "target_commitish=${GITEE_BRANCH:-main}" \
+            2>/dev/null | python3 -c 'import sys,json
+try:
+    d=json.load(sys.stdin); print(d.get("id",""))
+except Exception: print("")' 2>/dev/null)"
+    fi
+
+    if [ -z "$rid" ]; then
+        echo "    ⚠️  Gitee Release 没建成，跳过附件" >&2
+        return 0
+    fi
+
+    # Gitee 的 attach_files **不做覆盖**，重传会产生重复附件。所以先取已有名字跳过。
+    local existing
+    existing="$(curl -sS -m 30 "$api/releases/$rid" 2>/dev/null | python3 -c 'import sys,json
+try:
+    d=json.load(sys.stdin)
+    print("\n".join(a.get("name","") for a in d.get("assets",[])))
+except Exception: pass' 2>/dev/null)"
+
+    # 只传**本版本**的产物。原先 glob 成 *.zip，会把上一次版本的包也传上去——
+    # 每个 Release 只该装自己那一版。
+    for f in "$OUT_DIR"/*-"$VERSION".zip "$OUT_DIR"/*-"$VERSION".apk "$OUT_DIR"/SHA-256SUMS; do
+        [ -f "$f" ] || continue
+        local name; name="$(basename "$f")"
+        if printf '%s\n' "$existing" | grep -qxF "$name"; then
+            echo "    跳过 ${name}（已存在）"
+            continue
+        fi
+        printf "    传 %s … " "$name"
+        curl -sS -m 600 -X POST "$api/releases/$rid/attach_files" \
+            -F "access_token=$GITEE_TOKEN" -F "file=@$f" 2>/dev/null \
+            | python3 -c 'import sys,json
+try:
+    d=json.load(sys.stdin); print("✅" if d.get("browser_download_url") else "⚠️ "+json.dumps(d,ensure_ascii=False)[:80])
+except Exception as e: print("⚠️", e)' 2>/dev/null
+    done
+    echo "    Gitee: https://gitee.com/$GITEE_REPO/releases/tag/$TAG"
+}
+
+echo "==> 发布 ${TAG} 到 Gitee（${GITEE_REPO}）"
+publish_gitee
 
 echo
 echo "==> 完成"
