@@ -5,7 +5,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import dev.aircontrol.app.scan.ScanBridge
 import com.tencent.kuikly.core.render.android.adapter.KuiklyRenderAdapterManager
 import com.tencent.kuikly.core.render.android.IKuiklyRenderExport
 import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegator
@@ -22,6 +26,16 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
     private lateinit var container: ViewGroup
     private val delegator = KuiklyRenderViewBaseDelegator(this)
 
+    /**
+     * 扫码（ADR-5 扫码配对）。
+     *
+     * 用 AndroidX 的 Activity Result API，结果直接回调到这里，
+     * 不用重写 onActivityResult、也不用管 requestCode 撞号。
+     */
+    private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
+        ScanBridge.deliver(result.contents)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 必须先于 onAttach：截图是 base64 data URI，默认适配器不认
@@ -29,6 +43,18 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         setContentView(R.layout.activity_main)
         container = findViewById(R.id.hr_container)
         requestNotificationPermission()
+        // 把启动器交给桥：Kuikly 页面里调 scanQrCode 时由这里真正拉起相机。
+        // 相机权限由 zxing 的扫码界面自己申请（manifest 里已声明）。
+        ScanBridge.launcher = {
+            scanLauncher.launch(
+                ScanOptions()
+                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt("对准执行端显示的二维码")
+                    // 竖屏锁死：二维码贴在电脑屏幕上，横竖晃容易对不上焦
+                    .setOrientationLocked(true)
+                    .setBeepEnabled(false),
+            )
+        }
         delegator.onAttach(container, "", PAGE_NAME, mapOf("appId" to 1))
     }
 
@@ -50,6 +76,8 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
     }
 
     override fun onDestroy() {
+        // 解绑：这个 lambda 捕获了 Activity，留着会泄漏
+        ScanBridge.launcher = null
         super.onDestroy()
         delegator.onDetach()
     }

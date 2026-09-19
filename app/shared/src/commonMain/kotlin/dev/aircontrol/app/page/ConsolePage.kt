@@ -31,6 +31,7 @@ import dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION
 import dev.aircontrol.app.protocol.CLIENT_VERSION
 import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.SessionState
+import dev.aircontrol.app.scan.scanQrCode
 import dev.aircontrol.app.store.ConnEntry
 import dev.aircontrol.app.update.DOWNLOAD_PAGE
 import dev.aircontrol.app.update.UpdateResult
@@ -623,6 +624,17 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 「设置」是否展开。连接参数、历史、版本信息都在这里，主页面只留控制台。 */
     var settingsOpen by observable(false)
 
+    /**
+     * 当前选的连接方式（[MODE_QR] / [MODE_IP]）。
+     *
+     * 两种方式是**并列**的，不是"一个主表单 + 一个附带的粘贴框"——
+     * 用户脑子里想的是"我要连上一台机器"，具体扫码还是手填是实现细节。
+     */
+    var connectMode by observable(MODE_IP)
+
+    /** 扫码结果提示（空＝没扫过）。 */
+    var scanNote by observable("")
+
     private fun persist(next: List<ConnEntry>) {
         connHistory.clear()
         connHistory.addAll(next)
@@ -768,6 +780,33 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 重复点「配对」是幂等的（addDevice 对同一 host:port 直接切焦点）。
     }
 
+    /**
+     * 扫码配对：扫到就**直接连上**。
+     *
+     * 「扫码连接」这个动作的语义就是扫完即连——否则扫完还得再点一次「连接」，
+     * 那跟粘贴连接串没区别，也就不必单独列成一种连接方式了。
+     *
+     * 回调来自宿主 Activity，可能不在主线程；用 `setTimeout(pagerId, 0)` 桥回主线程
+     * 再改 observable，跟 refresh() / checkUpdate() 一个路子。
+     */
+    fun startScan() {
+        scanNote = "正在打开相机…"
+        scanQrCode { raw ->
+            setTimeout(pagerId, 0) {
+                if (!alive) return@setTimeout
+                if (raw.isNullOrBlank()) {
+                    // 取消和识别失败不区分：对用户都是「这次没扫到」
+                    scanNote = "没扫到（取消了，或二维码不清晰）"
+                    return@setTimeout
+                }
+                pairingText = raw
+                scanNote = "已扫到，正在连接…"
+                pair()
+                settingsOpen = false
+            }
+        }
+    }
+
     /** 切到某台设备：只切焦点，其它设备连接不断（它们是活的通知来源）。 */
     fun selectDevice(id: String) = AirClient.setActive(id)
 
@@ -794,6 +833,50 @@ internal class ConsoleCtx(private val pagerId: String) {
     private companion object {
         // 模拟器里 10.0.2.2 是宿主机回环；真机改成 daemon 机器的 Tailscale IP
         const val DEFAULT_HOST = "10.0.2.2"
+    }
+}
+
+/**
+ * 带**标题**和**说明**的输入框，纵向一块。
+ *
+ * 为什么要标题和说明：原先只有 placeholder（"主机"、"端口"），
+ * 一旦填上就什么都不剩了——用户回头根本不知道自己填的是哪一格、
+ * 更不知道那个值该从**哪里**看。说明那一行就是回答"从哪看"。
+ *
+ * 为什么一个值一行：横排塞两个框时，手机上每个框都短到看不清自己填了什么，
+ * 而且填完就分不清哪个是哪个。**地址、端口、PIN 各自一行**。
+ *
+ * 不设 flex：这里是纵向布局，`flex` 会变成纵向拉伸（`field` 是给横排用的）。
+ */
+private fun ViewContainer<*, *>.labeledField(
+    title: String,
+    hint: String,
+    placeholder: String,
+    value: String,
+    onChange: (String) -> Unit,
+) {
+    Text { attr { text(title); fontSize(13f); color(Color(0xFFCFD8DC)); marginTop(12f) } }
+    Text {
+        attr {
+            text(hint)
+            fontSize(11f)
+            color(Color(0xFF6B7280))
+            marginTop(2f)
+            marginBottom(4f)
+        }
+    }
+    Input {
+        attr {
+            fontSize(13f)
+            color(Color(0xFFE6E6E6))
+            placeholder(placeholder)
+            placeholderColor(Color(0xFF59636E))
+            backgroundColor(Color(0xFF1F2429))
+            borderRadius(6f)
+            height(42f)
+        }
+        ref { it.view?.setText(value) }
+        event { textDidChange { onChange(it.text) } }
     }
 }
 
@@ -1111,6 +1194,10 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
 
 // ══════════════════════════ 会话抽屉 / 设置浮层 ══════════════════════════
 
+/** 连接方式。两种并列，都叫「…连接」。 */
+private const val MODE_QR = "qr"
+private const val MODE_IP = "ip"
+
 /** 抽屉宽度。手机竖屏下 240 够放「设备 + 会话」两级列表，又不至于盖住整屏。 */
 private const val DRAWER_WIDTH = 240f
 
@@ -1272,7 +1359,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             padding(12f)
         }
         View {
-            attr { flexDirectionRow(); alignItemsCenter(); marginBottom(8f) }
+            attr { flexDirectionRow(); alignItemsCenter(); marginBottom(4f) }
             Text { attr { text("设置"); fontSize(16f); color(Color(0xFFE6E6E6)); flex(1f) } }
             Text { attr { text("✕ 关闭"); fontSize(13f); color(Color(0xFF9AA5B1)) } }
             event { click { ctx.settingsOpen = false } }
@@ -1281,28 +1368,109 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
         Scroller {
             attr { flex(1f) }
 
-            groupLabel("连接")
-            // 配对：粘贴（或扫码得到的）连接串，一步连上——不手输 IP/PIN（ADR-5）
-            View {
-                attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                field("粘贴连接串 aircontrol://connect?…", ctx.pairingText, flex = 1f) {
-                    ctx.pairingText = it
+            // ══ 连接方式 ══
+            //
+            // 两种方式**并列**，都叫「…连接」，看着是同一类东西的两个选项——
+            // 而不是「一个正经地址表单 + 一个不知道从哪冒出来的粘贴框」。
+            groupLabel("连接方式")
+            Text {
+                attr {
+                    text("两种选一种就行。执行端在电脑上启动时会同时给出二维码和连接串。")
+                    fontSize(11f)
+                    color(Color(0xFF6B7280))
+                    marginTop(2f)
+                    marginBottom(6f)
                 }
-                actionButton("配对", Color(0xFF2E7D32)) { ctx.pair() }
-            }
-            // 连接参数：模拟器用 10.0.2.2，真机填 daemon 机器的 Tailscale IP
-            View {
-                attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                field("主机", ctx.host, flex = 2f) { ctx.host = it }
-                field("端口", ctx.portText, flex = 1f) { ctx.portText = it }
             }
             View {
-                attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                field("PIN", ctx.pinText, flex = 1f) { ctx.pinText = it }
-                actionButton("连接", Color(0xFF2F6FEB)) { ctx.connect() }
+                attr { flexDirectionRow(); alignItemsCenter() }
+                toggleChip("扫码连接", { ctx.connectMode == MODE_QR }, ACCENT_SCREEN) {
+                    ctx.connectMode = MODE_QR
+                }
+                toggleChip("IP 连接", { ctx.connectMode == MODE_IP }, ACCENT_TERMINAL) {
+                    ctx.connectMode = MODE_IP
+                }
             }
 
-            // 连过的机器：一键回填，也能单删/清空。PIN 打码显示。
+            // ── 扫码连接 ──
+            vif({ ctx.connectMode == MODE_QR }) {
+                Text {
+                    attr {
+                        text("用相机对着电脑屏幕上执行端打印的二维码扫一下，地址和 PIN 自动填好。")
+                        fontSize(11f)
+                        color(Color(0xFF6B7280))
+                        marginTop(10f)
+                    }
+                }
+                View {
+                    attr { marginTop(10f) }
+                    actionButton("打开相机扫码", Color(0xFF2E7D32)) { ctx.startScan() }
+                }
+                vif({ ctx.scanNote.isNotEmpty() }) {
+                    Text {
+                        attr {
+                            text(ctx.scanNote)
+                            fontSize(12f)
+                            color(Color(0xFFE0A030))
+                            marginTop(8f)
+                        }
+                    }
+                }
+            }
+
+            // ── IP 连接 ──
+            vif({ ctx.connectMode == MODE_IP }) {
+                labeledField(
+                    title = "地址",
+                    hint = "执行端那台机器的地址。启动执行端时终端里会打印；" +
+                        "用 Tailscale 就是 100.x.x.x，同一 Wi-Fi 下就是电脑的内网地址。",
+                    placeholder = "例如 100.118.136.81",
+                    value = ctx.host,
+                ) { ctx.host = it }
+
+                labeledField(
+                    title = "端口",
+                    hint = "默认 8080。启动执行端时用 --ws-port 指定，没改就填 8080。",
+                    placeholder = "8080",
+                    value = ctx.portText,
+                ) { ctx.portText = it }
+
+                labeledField(
+                    title = "PIN",
+                    hint = "启动执行端时用 --pin 指定。执行端打印的连接串里 #pin= 后面那几位。" +
+                        "别用示例里的 1234。",
+                    placeholder = "执行端启动时你设的那串数字",
+                    value = ctx.pinText,
+                ) { ctx.pinText = it }
+
+                View {
+                    attr { marginTop(14f) }
+                    actionButton("连接", Color(0xFF2F6FEB)) { ctx.connect() }
+                }
+            }
+
+            // ── 粘贴连接串 ──
+            //
+            // 不是"第三种连接方式"，是**填上面的快捷方式**：从微信/聊天工具把
+            // 执行端给的串粘进来，一步解析出地址和 PIN。所以放在连接方式之下，
+            // 不并列成第三个选项——否则用户会以为必须三选一。
+            groupLabel("或者：粘贴连接串")
+            Text {
+                attr {
+                    text("把执行端打印的那条 aircontrol://connect?... 整条粘进来，自动填好上面的地址和 PIN。")
+                    fontSize(11f)
+                    color(Color(0xFF6B7280))
+                    marginTop(2f)
+                    marginBottom(4f)
+                }
+            }
+            View {
+                attr { flexDirectionRow(); alignItemsCenter() }
+                field("aircontrol://connect?…", ctx.pairingText, flex = 1f) { ctx.pairingText = it }
+                actionButton("填入", Color(0xFF37474F)) { ctx.pair() }
+            }
+
+            // ── 历史连接 ──
             vif({ ctx.connHistory.isNotEmpty() }) {
                 groupLabel("历史连接（PIN 已打码）")
                 View {
@@ -1326,6 +1494,30 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 }
             }
 
+            // ── 更新 ──
+            groupLabel("更新")
+            View {
+                attr { flexDirectionRow(); alignItemsCenter() }
+                actionButton("检查更新", Color(IDLE_BG)) { ctx.checkUpdate() }
+                vif({ ctx.updateNote.isNotEmpty() }) {
+                    Text {
+                        attr {
+                            text(ctx.updateNote)
+                            fontSize(12f)
+                            color(if (ctx.updateUrl.isNotEmpty()) Color(0xFFE0A030) else Color(0xFF9AA5B1))
+                            marginLeft(8f)
+                        }
+                    }
+                }
+            }
+            vif({ ctx.updateUrl.isNotEmpty() }) {
+                View {
+                    attr { marginTop(8f) }
+                    actionButton("下载新版本", Color(0xFF2E7D32)) { openUrl(ctx.updateUrl) }
+                }
+            }
+
+            // ── 关于 ──
             groupLabel("关于")
             Text {
                 attr {
@@ -1346,29 +1538,6 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     marginTop(2f)
                 }
             }
-            // ── 更新：只提示，装不装用户自己定（边界见 update/Updater.kt）──
-            View {
-                attr { flexDirectionRow(); alignItemsCenter(); marginTop(10f) }
-                actionButton("检查更新", Color(IDLE_BG)) { ctx.checkUpdate() }
-                vif({ ctx.updateNote.isNotEmpty() }) {
-                    Text {
-                        attr {
-                            text(ctx.updateNote)
-                            fontSize(12f)
-                            // 有新版本时用黄色提一下；「已是最新」「查不到」都保持中性灰
-                            color(if (ctx.updateUrl.isNotEmpty()) Color(0xFFE0A030) else Color(0xFF9AA5B1))
-                            marginLeft(8f)
-                        }
-                    }
-                }
-            }
-            vif({ ctx.updateUrl.isNotEmpty() }) {
-                View {
-                    attr { marginTop(8f) }
-                    actionButton("下载新版本", Color(0xFF2E7D32)) { openUrl(ctx.updateUrl) }
-                }
-            }
-
             Text {
                 attr {
                     text("源码不公开；本 App 与执行端之间是直连，不经过我们的服务器。")
