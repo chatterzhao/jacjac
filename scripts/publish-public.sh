@@ -84,6 +84,174 @@ if [ -z "$NOTES_FILE" ]; then
     } > "$NOTES_FILE"
 fi
 
+# ── 安全闸：发布前扫敏感数据 ──────────────────────────────────────────────────
+#
+# **这是最后一道能拦住它的地方。** 实测教训：开发时顺手把真实地址填进 placeholder，
+# 编进了 APK，0.1.3 和 0.1.4 两个包**发出去之后**才发现——那时它已经躺在公开平台上了。
+#
+# 所以：推任何东西之前先扫；**命中就中止**，没有"警告但继续"这一档。
+#
+# 扫两类东西：
+#   1. 要推上去的**文档**（dist/public-repo/）
+#   2. 要上传的**产物**（APK / zip —— 二进制也要扫，实测泄露就是发生在 APK 里）
+#
+# 规则在 scripts/sensitive-patterns.txt，一处维护。
+SENSITIVE_FILE="$REPO_ROOT/scripts/sensitive-patterns.txt"
+
+scan_text() {   # scan_text <文件> <可读文本>
+    local file="$1" text="$2" hit=0
+    while IFS= read -r pattern; do
+        case "$pattern" in ''|'#'*) continue ;; esac
+        if printf '%s' "$text" | grep -qE -- "$pattern" 2>/dev/null; then
+            echo "    ❌ $file 命中敏感规则：$pattern" >&2
+            hit=1
+        fi
+    done < "$SENSITIVE_FILE"
+    return $hit
+}
+
+security_gate() {
+    [ -f "$SENSITIVE_FILE" ] || { echo "⚠️  找不到敏感规则文件：${SENSITIVE_FILE}（跳过检查）" >&2; return 0; }
+    echo "==> 安全闸：扫敏感数据"
+    local failed=0
+
+    # ① 文档（纯文本，直接读）
+    if [ "$SYNC_DOCS" = 1 ]; then
+        while IFS= read -r f; do
+            scan_text "${f#$REPO_ROOT/}" "$(cat "$f")" || failed=1
+        done < <(find "$REPO_ROOT/dist/public-repo" -type f ! -name '.gitignore')
+    fi
+
+    # ② 产物：二进制也要扫——**这次的泄露就发生在 APK 里**（一个 placeholder 字符串）。
+    #    用 strings 把可打印串抠出来再匹配；APK 是 zip，得先解开。
+    local tmp; tmp="$(mktemp -d)"
+    for f in "${ASSETS[@]}"; do
+        local name; name="$(basename "$f")"
+        case "$name" in
+            *.apk|*.zip)
+                rm -rf "$tmp/x"; mkdir -p "$tmp/x"
+                unzip -q -o "$f" -d "$tmp/x" 2>/dev/null || true
+                # grep -r 直接扫解开的目录（含 classes.dex 这类二进制，grep 会当文本找）
+                while IFS= read -r pattern; do
+                    case "$pattern" in ''|'#'*) continue ;; esac
+                    if grep -rqE -- "$pattern" "$tmp/x" 2>/dev/null; then
+                        echo "    ❌ $name 命中敏感规则：$pattern" >&2
+                        failed=1
+                    fi
+                done < "$SENSITIVE_FILE"
+                ;;
+            *)
+                scan_text "$name" "$(cat "$f")" || failed=1
+                ;;
+        esac
+    done
+    rm -rf "$tmp"
+
+    if [ "$failed" = 1 ]; then
+        cat >&2 <<'EOF'
+
+❌ 安全闸拦截：产物或文档里含敏感数据，**已中止发布**。
+
+   修掉之后重跑。规则在 scripts/sensitive-patterns.txt。
+   （如果是规则本身误报，改规则——但**别绕过闸**：这道闸存在的唯一理由，
+     就是有一次这种错误已经发出去了才被发现。）
+
+EOF
+        exit 1
+    fi
+    echo "    ✅ 没发现敏感数据"
+}
+
+# ── 源码泄漏检查 ──────────────────────────────────────────────────────────────
+#
+# **项目不开源**，所以产物里不能有源码、也不能有能把源码还原出来的东西：
+#
+#   - `*.kt` / `*.java` / `*.kts`：源文件本身（构建配置写错就会被打进去）
+#   - `*.map`：sourcemap——它**就是**用来把编译产物映射回源码的
+#   - `*.dSYM` / `*-sources.jar`：调试符号与源码包
+#   - 任何 `src/` 目录
+#
+# 编译产物（`.class` / `.dex` / `.dylib`）**不算**：那是二进制字节码，
+# 能看出结构但看不到实现。附带说明一点：Kotlin 会在 class 里嵌 `@Metadata`
+# 注解（描述类结构、签名、可空性）——那是 Kotlin 语言机制的一部分，
+# 去掉会破坏反射，**不是"源码泄漏"**。这里不拦它，但记一笔让你知道。
+LEAK_PATTERNS='\.kt$|\.kts$|\.java$|\.map$|\.dSYM$|-sources\.jar$|/src/'
+
+source_leak_check() {
+    echo "==> 源码泄漏检查（项目不开源）"
+    local failed=0 tmp; tmp="$(mktemp -d)"
+    for f in "${ASSETS[@]}"; do
+        local name; name="$(basename "$f")"
+        case "$name" in
+            *.apk|*.zip)
+                rm -rf "$tmp/x"; mkdir -p "$tmp/x"
+                unzip -q -o "$f" -d "$tmp/x" 2>/dev/null || true
+                # ① 文件名本身就暴露源码的（源文件、sourcemap、调试目录）
+                #
+                # ⚠️ 用 `find | grep -E` 而不是 `find -regex`：
+                # macOS 的 BSD find **不支持 `-regextype`**，那条命令会静默失败，
+                # 于是 `hits` 永远为空、检查**永远通过**——比没有检查更危险，
+                # 因为它给的是假信心。（这个 bug 就是写完之后做阳性对照才发现的。）
+                local hits
+                hits="$(find "$tmp/x" 2>/dev/null | grep -E "$LEAK_PATTERNS" | head -5 || true)"
+                if [ -n "$hits" ]; then
+                    echo "    ❌ $name 里有源码类文件：" >&2
+                    printf '        %s\n' $hits >&2
+                    failed=1
+                fi
+                # ② **jar 里面**也要看——daemon 的依赖都是 jar，源码包很容易混进去
+                while IFS= read -r j; do
+                    local inner
+                    inner="$(unzip -l "$j" 2>/dev/null | grep -E "$LEAK_PATTERNS" | head -3 || true)"
+                    if [ -n "$inner" ]; then
+                        echo "    ❌ $(basename "$j") 里含源码类条目：" >&2
+                        printf '        %s\n' "$inner" >&2
+                        failed=1
+                    fi
+                done < <(find "$tmp/x" -name '*.jar' 2>/dev/null)
+                ;;
+        esac
+    done
+    rm -rf "$tmp"
+    if [ "$failed" = 1 ]; then
+        cat >&2 <<'EOF'
+
+❌ 源码泄漏检查未通过，**已中止发布**。
+
+   本项目不开源。产物里出现源码、sourcemap、或调试符号都不能发。
+   先查构建配置里是不是把 src/ 或 *.map 一起打进去了。
+
+EOF
+        exit 1
+    fi
+    echo "    ✅ 没有源码类文件"
+}
+
+# ── 脚本自检：中文紧邻变量的坑 ────────────────────────────────────────────────
+#
+# `$VAR` 后面**紧跟全角字符**时，shell 会把多字节字符的字节当成变量名的一部分，
+# 于是报 `VAR）: unbound variable` 然后死掉。
+#
+# 这个坑在本项目**踩了四次**（中文文案密集的脚本特别容易中）。
+# 所以让脚本自己先扫一遍——比靠人记住靠谱。
+self_check() {
+    local bad
+    # ⚠️ 每一条都要 `|| true`：macOS 的 grep **没有 -P**，
+    # 而 `set -o pipefail` 会让"grep 失败"变成"整条管道失败"，
+    # 赋值语句失败 → `set -e` → **自检自己把脚本杀了**（实测踩到）。
+    # 检查工具不能比被检查的东西更脆。
+    bad="$(grep -nP '\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7F])' "$0" 2>/dev/null | head -3 || true)"
+    # macOS 的 grep 没有 -P，退回用 perl 做同样的检查
+    if [ -z "$bad" ] && command -v perl >/dev/null 2>&1; then
+        bad="$(perl -ne 'print "$.: $_" if /\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7F])/' "$0" 2>/dev/null | head -3 || true)"
+    fi
+    if [ -n "$bad" ]; then
+        echo "❌ 本脚本有裸变量紧跟中文（必须写 \${VAR}）：" >&2
+        printf '%s\n' "$bad" >&2
+        exit 2
+    fi
+}
+
 # ── 0. 更新 latest.json ──────────────────────────────────────────────────────
 #
 # 客户端「检查更新」读的就是它（raw 文件，**不走 API**）。
@@ -94,13 +262,19 @@ fi
 #
 # 发版时**必须**更新它，否则客户端永远看到旧版本号。
 LATEST_JSON="$REPO_ROOT/dist/public-repo/latest.json"
-cat > "$LATEST_JSON" <<JSON
+if [ "$DRY_RUN" = 1 ]; then
+    # dry-run 就**别改文件**——实测踩到：预演一次把 latest.json 写成了假版本号 9.9.9，
+    # 而它是要推给所有客户端的版本事实源。
+    echo "==> [dry-run] latest.json 将写为 ${VERSION}（未落盘）"
+else
+    cat > "$LATEST_JSON" <<JSON
 {
   "client": "$VERSION",
   "daemon": "$VERSION"
 }
 JSON
-echo "==> latest.json → $VERSION"
+    echo "==> latest.json → $VERSION"
+fi
 
 # ── 1. 同步用户文档 ───────────────────────────────────────────────────────────
 
@@ -162,14 +336,26 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
 # 别的版本的哈希，用户照着校验会一脸问号。
 (
     cd "$ART_DIR"
+    # ⚠️ 必须 nullglob：没有匹配时 `./*-1.2.3.zip` 会**原样传下去**当作文件名，
+    # sha256sum 报错 → `set -e` → **整个脚本在这里就死了**，
+    # 后面的安全闸根本没机会跑（实测踩到：阳性对照一直"通过"，因为压根没跑到闸）。
+    shopt -s nullglob
+    local_files=(./*-"$VERSION".zip ./*-"$VERSION".apk)
+    shopt -u nullglob
     rm -f SHA-256SUMS
-    if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum ./*-"$VERSION".zip ./*-"$VERSION".apk 2>/dev/null > SHA-256SUMS
-    else
-        shasum -a 256 ./*-"$VERSION".zip ./*-"$VERSION".apk 2>/dev/null > SHA-256SUMS
+    if [ ${#local_files[@]} -gt 0 ]; then
+        if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${local_files[@]}" > SHA-256SUMS 2>/dev/null || true
+        else
+            shasum -a 256 "${local_files[@]}" > SHA-256SUMS 2>/dev/null || true
+        fi
     fi
 )
 echo "    SHA-256SUMS 覆盖本版本 $(grep -c . "$ART_DIR/SHA-256SUMS" 2>/dev/null || echo 0) 个文件"
+
+self_check
+security_gate
+source_leak_check
 
 if [ "$DRY_RUN" = 1 ]; then
     echo "==> [dry-run] 到此为止，未发布"
@@ -206,7 +392,7 @@ try:
 except Exception: print("")'
     }
 
-    rid="$(curl -sS -m 30 "$api/releases/tags/$TAG" 2>/dev/null | gitee_id)"
+    rid="$(curl -sS -m 30 "$api/releases/tags/$TAG" 2>/dev/null | gitee_id || true)"
 
     # Gitee 的附件对象**只有 name 和 browser_download_url，没有 id**，
     # 无法单独替换某个附件。重发同一版本只能整条删掉重建，

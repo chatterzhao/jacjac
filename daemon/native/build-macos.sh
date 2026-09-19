@@ -14,7 +14,12 @@ LIB="libaircontrol_capture.dylib"
 
 mkdir -p "$OUT_DIR"
 
-clang -O2 -fobjc-arc -fblocks -dynamiclib \
+# -install_name：不加的话 clang 会把**输出路径**（也就是本机构建路径）写进
+#   LC_ID_DYLIB，等于把构建者的家目录编进产物里（实测被安全闸抓到）。
+#   声明成 @rpath/... 才是可分发产物该有的样子。
+# -g0：不带调试信息（同样会泄露源码路径）。
+clang -O2 -g0 -fobjc-arc -fblocks -dynamiclib \
+  -install_name @rpath/libaircontrol_capture.dylib \
   -framework Foundation \
   -framework ScreenCaptureKit \
   -framework CoreGraphics \

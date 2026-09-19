@@ -185,6 +185,54 @@ bash .claude/skills/kuikly-ui-framework/scripts/update-repository.sh
 
 ---
 
+## 5.5 发布前的安全闸（**别绕过**）
+
+`scripts/publish-public.sh` 在推任何东西之前跑**两道检查**，命中即中止：
+
+| 闸 | 查什么 | 规则文件 |
+|---|---|---|
+| **敏感数据** | 开发机的真实地址、家目录路径、用户名、令牌、私有仓地址 | `scripts/sensitive-patterns.txt` |
+| **源码泄漏** | `*.kt` / `*.java` / `*.kts` / `*.map` / `*.dSYM` / `-sources.jar` / `src/` | 脚本内 |
+
+扫两类东西：要推的**文档**，和要上传的**产物**（APK / zip 会解开扫，jar 内层也扫）。
+
+### 为什么必须有
+
+真实教训：开发时顺手把**自己的真实 Tailscale 地址**填进地址框的 placeholder，
+编进了 APK。**`0.1.3` 和 `0.1.4` 两个包发出去之后**才发现——
+那时候它已经躺在公开平台上了，别人照着填就可能连到开发者的机器。
+两个包后来被迫下架重建。
+
+**这类错误应该在发出去之前被拦住，而不是发完再扫。**
+
+同一轮还抓到：编译出的 `libaircontrol_capture.dylib` 里带着
+`/Users/<构建者>/…`——那是 clang 默认把**输出路径**写进了 `LC_ID_DYLIB`。
+修法是显式 `-install_name @rpath/…`。
+
+### 写闸的两个坑（都踩过）
+
+1. **闸自己不能比被检查的东西更脆**。第一版用了 `find -regextype`——
+   macOS 的 BSD find 不支持，命令静默失败，**检查永远通过**。
+   永远通过的闸比没有闸更危险，因为它给的是假信心。
+2. **`set -euo pipefail` 下，任何可能失败的命令替换都会杀掉整个脚本**——
+   包括检查命令本身。全部要 `|| true`。
+   实测踩到：`grep -P`（macOS 没有）让自检把脚本打死了。
+
+### 怎么确认闸真的有用
+
+**做阳性对照**：造一个**应该被拦住**的假产物，确认它真被拦住、退出码非 0。
+
+```bash
+# 假产物：塞一个 .kt 进去
+mkdir -p /tmp/fake/src && echo 'fun main(){}' > /tmp/fake/src/Leak.kt
+(cd /tmp/fake && zip -qr aircontrol-app-9.9.9.apk src/ && printf x > SHA-256SUMS)
+./scripts/publish-public.sh 9.9.9 --dir /tmp/fake --dry-run   # 必须失败
+```
+
+**只跑真产物"通过"是不够的**——那可能只是因为闸根本没生效。
+
+---
+
 ## 6. 相关文档
 
 | 文档 | 内容 |
