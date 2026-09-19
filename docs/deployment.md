@@ -1,0 +1,392 @@
+# 部署与调试手册
+
+> 本文是 AirControl 项目的**共享部署参考**，汇总编译、运行、调试所需的所有信息。
+> 其他文档涉及构建/运行时只需引用本文，不再重复写具体命令。
+
+## 1. 前置要求
+
+| 依赖 | 版本 | 用途 | 获取方式 |
+|---|---|---|---|
+| **JDK** | 17 | daemon / client / term 模块 | `brew install openjdk@17`（macOS） |
+| **tmux** | 任意 | daemon 会话管理（重连重绘） | `brew install tmux`（macOS）/ `apt install tmux`（Linux） |
+| **Node.js** | ≥18 | PTY 验证工具（`xterm-render.mjs`） | `brew install node`（macOS） |
+| **Android SDK** | platform-tools + build-tools 34.0.0 | 控制端 APK 构建 | `brew install --cask android-commandlinetools` + sdkmanager |
+| **deck**（可选） | 最新 | 容器化 Linux 执行端 | 见 [dev-environment.md](dev-environment.md) |
+| **podman**（可选） | 最新 | deck 底层容器运行时 | `brew install podman` + `podman machine init && podman machine start` |
+
+### 1.1 环境变量
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+```
+
+> Android SDK 路径以 brew cask 安装为准，`local.properties` 的 `sdk.dir` 同理。
+
+## 2. 编译
+
+项目根目录：`aircontrol-phase0/`
+
+### 2.1 后端模块（daemon / client / term）
+
+```bash
+cd aircontrol-phase0
+
+# 编译全部模块
+./gradlew build
+
+# 生成可分发包（daemon + client + term）
+./gradlew installDist
+```
+
+产物位置：
+
+| 模块 | 产物 |
+|---|---|
+| daemon | `daemon/build/install/daemon/bin/daemon` |
+| client | `client/build/install/client/bin/client` |
+| term | `term/build/install/term/`（库，无独立可执行文件） |
+
+### 2.2 Android 控制端 App
+
+```bash
+cd aircontrol-phase0/app
+
+# 编译 APK（debug）
+./gradlew :androidApp:assembleDebug
+```
+
+产物位置：`app/androidApp/build/outputs/apk/debug/androidApp-debug.apk`（约 5.8M）
+
+> `app/` 是独立 Gradle 构建（Kotlin 2.1.21），与根构建（Kotlin 2.0.21）隔离。
+> 不要在 `app/` 外面跑 `./gradlew :androidApp:*`，会找不到模块。
+
+### 2.3 运行测试
+
+```bash
+# 后端模块全部测试
+cd aircontrol-phase0
+./gradlew clean test
+
+# Android 编译检查（不装机）
+cd aircontrol-phase0/app
+./gradlew :shared:compileDebugKotlinAndroid
+```
+
+## 3. 运行（本地）
+
+### 3.1 Daemon（执行端）
+
+```bash
+# 基本启动
+./daemon/build/install/daemon/bin/daemon \
+  --ws-port 8080 \
+  --pin 1234 \
+  --session aircontrol
+
+# 可选：指定接入层（默认 auto）
+./daemon/build/install/daemon/bin/daemon \
+  --ws-port 8080 \
+  --pin 1234 \
+  --session mywork \
+  --integration claude-hooks
+```
+
+**启动参数**：
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--ws-port` | 8080 | WebSocket 服务端口 |
+| `--pin` | （必填） | 配对 PIN 码 |
+| `--session` | `aircontrol` | tmux 会话名 |
+| `--integration` | `auto` | 接入层：`auto` / `claude-hooks` / `pty` |
+
+启动后会打印：
+
+1. 接入层选择（`claude-hooks` / `pty` / 等）
+2. 配对二维码（手机扫码即连）
+3. 连接串（可粘贴到 App）
+
+### 3.2 Client（冒烟测试）
+
+```bash
+./client/build/install/client/bin/client \
+  --host 127.0.0.1 \
+  --port 8080 \
+  --pin 1234 \
+  --prompt 'echo hello-from-client'
+```
+
+预期输出：
+
+```text
+[poc] connected: Ready
+[poc] terminal after prompt:
+root@aircontrol:/workspace# echo hello-from-client
+hello-from-client
+root@aircontrol:/workspace#
+```
+
+### 3.3 Android App 安装
+
+```bash
+# 安装到模拟器或真机
+adb install -r app/androidApp/build/outputs/apk/debug/androidApp-debug.apk
+
+# 启动 App → 填 主机/端口/PIN → 连接
+```
+
+**模拟器网络**：`10.0.2.2` 是宿主机的回环地址，`127.0.0.1` 指向模拟器自己。
+**真机/局域网**：填 daemon 所在机器的 Tailscale IP 或局域网 IP。
+
+### 3.4 Claude Code 钩子桥（L2 接入）
+
+```bash
+# 1) 装钩子脚本
+chmod +x daemon/hooks/aircontrol-hook.sh
+
+# 2) 在目标项目配置 Claude Code hooks
+mkdir -p .claude
+cat >> .claude/settings.json <<'JSON'
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "/绝对路径/daemon/hooks/aircontrol-hook.sh" }
+        ]
+      }
+    ]
+  }
+}
+JSON
+
+# 3) 起 daemon + 跑 Claude Code
+# 终端 1：daemon
+./daemon/build/install/daemon/bin/daemon --ws-port 8080 --pin 1234 --session mywork
+
+# 终端 2：tmux 里跑 Claude Code
+tmux attach -t mywork
+claude
+
+# 手机：App 连上 8080 → 审批卡片弹出
+```
+
+验证钩子端点：
+
+```bash
+curl -s -X POST -H 'Content-Type: application/json' \
+  -d '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo hi"}}' \
+  http://127.0.0.1:8080/hook/permission
+# 期望：{}
+```
+
+## 4. 运行（容器化）
+
+使用 deck 启动 Linux 执行端容器，验证跨 OS 链路。
+
+### 4.1 启动容器
+
+```bash
+# 交互式：选 1 (aircontrol-linux) → 选 1 (开发环境)
+deck start
+
+# 非交互（脚本/CI）
+printf '1\n1\n' | deck start
+```
+
+### 4.2 容器内运行 daemon
+
+```bash
+# 查看容器名
+deck ps
+
+# 容器内起 daemon（项目根已挂到 /workspace）
+podman exec -d <容器名> bash -lc \
+  "cd /workspace && nohup ./daemon/build/install/daemon/bin/daemon \
+     --ws-port 18080 --pin 1234 --session aircontrol-linux > /tmp/daemon.log 2>&1 &"
+```
+
+### 4.3 宿主机跑冒烟客户端
+
+```bash
+./client/build/install/client/bin/client \
+  --host 127.0.0.1 --port 18080 --pin 1234 --prompt 'echo cross-os-hello'
+```
+
+预期输出：
+
+```text
+[poc] connected: Ready
+[poc] terminal after prompt:
+root@aircontrol-linux-20260908-2318-dev:/workspace# echo cross-os-hello
+cross-os-hello
+[poc] WARN screenshot unavailable (E_SCREENSHOT / timeout) — 无桌面环境属预期降级
+```
+
+### 4.4 常用 deck 命令
+
+```bash
+deck ps                  # 本项目容器
+deck shell <容器名>       # 进容器
+deck stop <容器名>        # 停
+deck rm <容器名>          # 删
+deck images list         # 三层资源总览
+deck clean               # 交互式三层清理
+```
+
+### 4.5 磁盘回收（podman VM）
+
+podman VM 的 raw 是稀疏文件，删完必须 fstrim：
+
+```bash
+podman machine ssh "sudo fstrim -av"
+```
+
+## 5. Android 模拟器
+
+### 5.1 启动
+
+```bash
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+
+# 启动（无窗口，软件渲染）
+emulator -avd aircontrol -no-window -no-audio -no-boot-anim \
+  -gpu swiftshader_indirect -no-snapshot
+adb wait-for-device
+```
+
+### 5.2 联调
+
+```bash
+# 装 App
+adb install -r app/androidApp/build/outputs/apk/debug/androidApp-debug.apk
+
+# 宿主机起 daemon
+./daemon/build/install/daemon/bin/daemon --ws-port 8080 --pin 1234 --session aircontrol-emu
+
+# App 内填 10.0.2.2:8080 + PIN 1234 → 连接
+```
+
+### 5.3 踩坑
+
+| 现象 | 处置 |
+|---|---|
+| `sdkmanager` 报 Zip 错误 | 代理截断。从 `dl.google.com/android/repository/repository2-3.xml` 取直链断点续传 |
+| `avdmanager` 报找不到包 | 手写 `~/.android/avd/aircontrol.ini` + `config.ini` |
+| `Not enough space to create userdata` | 先清 ≥8GB 磁盘，`podman machine ssh "sudo fstrim -av"` 最有效 |
+| `CLEARTEXT communication not permitted` | 加 `network_security_config.xml` 放行（Phase 1 换 wss 后收紧） |
+
+## 6. PTY 验证工具
+
+用于验证终端管道（daemon 只搬运字节，手机侧终端模拟器执行成字符网格）。
+
+### 6.1 ptyCapture
+
+抓取 TUI 程序的 PTY 字节流：
+
+```bash
+# 抓取 vim 的字节流
+./gradlew :daemon:ptyCapture -Pcmd=vim -Pout=/tmp/vim.bin
+
+# 可选：指定终端尺寸
+./gradlew :daemon:ptyCapture -Pcmd=htop -Pout=/tmp/htop.bin -Pcols=120 -Prows=40
+```
+
+### 6.2 xterm-render.mjs
+
+把字节流用终端模拟器渲染成字符网格（证明「字节 + 模拟器 = 屏幕」）：
+
+```bash
+# 安装依赖（首次）
+cd daemon/tools && npm install
+
+# 渲染
+node xterm-render.mjs /tmp/vim.bin 80 24
+```
+
+### 6.3 预期结果
+
+```text
+vim：2713 字节 → 完整还原                 top：2036 字节 → 完整还原
+~                                        Processes: 464 total, 4 running …
+~        VIM - Vi IMproved                Load Avg: 3.67, 4.32, 4.28  CPU: 9.70% user
+~         version 9.1.1752                PhysMem: 7459M used …
+~   type  :q<Enter>     to exit           PID    COMMAND    %CPU TIME     #TH
+```
+
+## 7. 联调矩阵
+
+| 控制端 | 执行端 | 命令回显 | 截图 | 说明 |
+|---|---|---|---|---|
+| Client（JVM，macOS） | macOS daemon | ✅ | ✅ | 本机验证 |
+| Client（JVM，macOS） | Linux 容器 daemon | ✅ | ⚠️ 降级 | 跨 OS 验证 |
+| App（emulator-5554） | macOS daemon | ✅ | ✅ | 模拟器 → 宿主机 |
+| App（emulator-5554） | Linux 容器 daemon | ✅ | ⚠️ 降级 | 模拟器 → 容器 |
+| App（真机） | daemon（Tailscale） | ✅ | ✅ | 局域网/VPN |
+
+> Linux 无桌面环境时截图按约定降级为 `E_SCREENSHOT`，终端链路不受影响。
+
+## 8. 常见问题
+
+### 8.1 构建
+
+| 问题 | 原因 | 解决 |
+|---|---|---|
+| Gradle 下载卡住 | 本机代理劫持 TLS | `settings.gradle.kts` 已配阿里云镜像；检查 `gradle.properties` 的 proxy 配置 |
+| `app/` 模块找不到 | 在根目录跑了 `:androidApp:*` | `cd app && ./gradlew :androidApp:assembleDebug` |
+| Kuikly 插件找不到 | 不在 plugin portal | `app/settings.gradle.kts` 走腾讯镜像 `mirrors.tencent.com` |
+
+### 8.2 运行
+
+| 问题 | 原因 | 解决 |
+|---|---|---|
+| daemon 报 `tmux: command not found` | 未安装 tmux | `brew install tmux`（macOS）/ `apt install tmux`（Linux） |
+| App 连不上 daemon | 模拟器 `127.0.0.1` 指向自己 | 改填 `10.0.2.2` |
+| App 报 `CLEARTEXT not permitted` | Android 9+ 禁明文 | 加 `network_security_config.xml`（Phase 1 换 wss 后收紧） |
+| 截图超时 `E_SCREENSHOT` | 无桌面环境 / AWT Robot 阻塞 | 无桌面属预期降级；有桌面时检查 `java.awt.headless=false` |
+| `/term` 连接后无响应 | pin 不匹配或端口错误 | 检查 daemon 日志，确认 `--pin` 和 `--ws-port` |
+
+### 8.3 deck / podman
+
+| 问题 | 原因 | 解决 |
+|---|---|---|
+| `deck templates update` 报 `Permission denied` | 默认仓库用 SSH | `.deck/config.json` 改 HTTPS |
+| 构建卡在 `apt-get update` | 默认源国内不可达 | Dockerfile 里 sed 换阿里云源 |
+| 拉镜像报证书错误 | 本机代理劫持 docker.io TLS | `.env` 的 `DOCKER_REGISTRY` 指向镜像站 |
+| 改了 `custom/` 但构建没生效 | `deck start` 复用 images 副本 | 删掉该 images 目录再 `deck start` |
+| 非交互 `deck start` 卡死 | EOF 时无限重问 | `printf '1\n1\n' \| deck start` |
+| 删了镜像但磁盘没变 | podman VM raw 稀疏文件 | `podman machine ssh "sudo fstrim -av"` |
+| `podman rmi` 报 image in use | buildah 遗留 working-container | `podman ps -a --external` 找出来，`podman rmi -f` |
+
+## 9. 一键安装（规划）
+
+architecture.md ADR-5 定义了分发方案（尚未实现）：
+
+```text
+安装：curl -fsSL https://aircontrol.dev/install.sh | bash
+脚本职责：
+  1. 环境自检（无 JRE 则自动下载/内置）
+  2. 静默检测并配置 ZeroTier/Tailscale，加入虚拟局域网
+  3. 取虚拟 IP + PIN 码 + 公钥指纹，拼装 URI：
+     aircontrol://connect?ip=100.x.x.x&pin=1234&fp=8A3F
+  4. 终端输出字符画二维码
+控制端：首页只有"扫码连接设备"，扫码后后台静默握手
+```
+
+Phase 1 将安装脚本从 Phase 4 前移（roadmap-review.md §5）。
+
+## 10. 相关文档
+
+| 文档 | 内容 |
+|---|---|
+| [dev-environment.md](dev-environment.md) | deck 容器化开发环境详解 |
+| [architecture.md](architecture.md) | ADR-5 部署设计、屏幕捕获矩阵 |
+| [phase0-acceptance.md](phase0-acceptance.md) | 验收报告、链路矩阵、复现步骤 |
+| [terminal-pipe-design.md](terminal-pipe-design.md) | PTY 管道设计、验证步骤 |
+| [app-client.md](app-client.md) | Android 客户端构建与环境前置 |
+| [pairing.md](pairing.md) | 配对连接串格式、二维码生成 |
+| [daemon/hooks/README.md](../daemon/hooks/README.md) | 钩子桥安装与使用 |

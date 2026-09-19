@@ -2,6 +2,8 @@
 
 > 上游：[README.md](README.md)、[roadmap.md](roadmap.md) Phase 0、[architecture.md](architecture.md) 第 3 节
 > 工具：[deck](https://gitee.com/zhaoquan/deck) —— 容器化开发环境 CLI，本机已安装（`deck --help`）。
+>
+> **通用编译、运行、调试信息见 [deployment.md](deployment.md)。** 本文聚焦 deck 容器化开发环境。
 
 ## 1. 为什么用 deck
 

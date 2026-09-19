@@ -77,6 +77,8 @@ Phase 0 验收之后，按 [integration-strategy.md](integration-strategy.md) �
 
 ## 7. 复现步骤
 
+> 完整的编译、运行、调试信息见 [deployment.md](deployment.md)。
+
 ```bash
 # 执行端（二选一）
 ./gradlew :daemon:installDist
