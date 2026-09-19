@@ -4,6 +4,7 @@ import dev.aircontrol.daemon.approval.ApprovalBroker
 import dev.aircontrol.daemon.integration.BrainIntegration
 import dev.aircontrol.daemon.integration.IntegrationSelector
 import dev.aircontrol.daemon.pairing.PairingQr
+import dev.aircontrol.daemon.dist.ReleaseFeed
 import dev.aircontrol.daemon.protocol.AirMessage
 import dev.aircontrol.daemon.protocol.ApprovalDecision
 import dev.aircontrol.daemon.protocol.ApprovalRequest
@@ -34,6 +35,7 @@ import dev.aircontrol.daemon.screen.ScreenStreamer
 import dev.aircontrol.daemon.terminal.PtySession
 import dev.aircontrol.daemon.terminal.TmuxSession
 import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.application.install
@@ -41,7 +43,9 @@ import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.request.receiveText
+import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
@@ -122,6 +126,14 @@ class DaemonServer(
     /** `auto` 或具体接入层 id（`--integration`），见 [IntegrationSelector]。 */
     private val requestedIntegration: String = "auto",
     private val broker: ApprovalBroker = ApprovalBroker(),
+    /**
+     * 要对外分发的 APK 路径（`--apk`）。null 表示这台机器没有安装包可发。
+     *
+     * 为什么要由执行端发：国内手机网络常连不上 GitHub 的下载域名
+     * （release-assets.githubusercontent.com），而执行端所在机器通常网络更好。
+     * 手机从执行端下，快且稳，也不经过外网。
+     */
+    private val apkPath: String? = null,
 ) {
     /** PoC 只允许一个客户端；null 表示无连接。 */
     private val client = AtomicReference<WebSocketSession?>(null)
@@ -161,6 +173,12 @@ class DaemonServer(
                 // 像素通道：编码后的画面，与 /term 平行（ADR-10）
                 webSocket("/screen") { handleScreen() }
                 post("/hook/permission") { call.handleHookRequest() }
+                // ── 安装包分发：手机只连执行端，不需要自己够得着 GitHub ──
+                //
+                // 手机查版本、下 APK 都走这两个端点。执行端用自己的网络（含代理）
+                // 去够外网，把结果和文件转给手机——这是国内网络下唯一稳定的结构。
+                get("/update") { call.handleUpdateProbe() }
+                get("/aircontrol.apk") { call.handleApkDownload() }
             }
         }
         engine.start(wait = wait)
@@ -648,6 +666,45 @@ class DaemonServer(
         pushToClient(integration.toCapabilities())
     }
 
+    /**
+     * 手机问「有新版本吗」。
+     *
+     * 返回 `{"version":"0.1.1","source":"gitee"}`；查不到就返回 `{"version":""}`——
+     * **用空字符串而不是 HTTP 错误码**：手机侧只需要知道「这次没问到」，
+     * 用 5xx 会让人以为执行端坏了。
+     */
+    private suspend fun ApplicationCall.handleUpdateProbe() {
+        val found = ReleaseFeed.latest()
+        val version = found?.version ?: ""
+        val source = found?.source ?: ""
+        // 有安装包才告诉手机「可以下」——没有的话指过去也是 404
+        val apkReady = apkPath?.let { java.io.File(it).isFile } == true
+        respondText(
+            """{"version":"$version","source":"$source","apkReady":$apkReady,"apk":"/aircontrol.apk"}""",
+            ContentType.Application.Json,
+        )
+    }
+
+    /**
+     * 手机从这里下 APK。
+     *
+     * 没配 `--apk` 或文件不在，就明确 404 并说明原因——**不返回一个空文件**：
+     * 空文件在手机上会表现成「下载成功但安装失败」，比直接 404 难查得多。
+     */
+    private suspend fun ApplicationCall.handleApkDownload() {
+        val path = apkPath
+        val file = path?.let { java.io.File(it) }
+        if (file == null || !file.isFile) {
+            respondText(
+                "本机没有可分发的安装包。启动时加 --apk <APK 路径> 即可从这里分发。",
+                ContentType.Text.Plain,
+                HttpStatusCode.NotFound,
+            )
+            return
+        }
+        respondFile(file)
+    }
+
     private suspend fun ApplicationCall.handleHookRequest() {
         val body = runCatching { receiveText() }.getOrDefault("")
         upgradeToHookedIfAuto()
@@ -705,11 +762,22 @@ fun main(args: Array<String>) {
     val requested = args.getOption("--integration") ?: "auto"
     // 必须在 Netty 协程启动前，用普通线程把 AWT Toolkit 初始化好
     ScreenCapture.warmUp()
-    val server = DaemonServer(port = port, pin = pin, tmux = TmuxSession(session), requestedIntegration = requested)
+    val apkPath = args.getOption("--apk")
+    val server = DaemonServer(
+        port = port,
+        pin = pin,
+        tmux = TmuxSession(session),
+        requestedIntegration = requested,
+        apkPath = apkPath,
+    )
     // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定
     val initial = server.initialIntegration()
     println("[daemon] 接入层初始 ${initial.integration.id}：${initial.reason}")
     println("[daemon] 会话 '$session'，钩子端点 POST /hook/permission，--integration=$requested")
+    println(
+        if (apkPath != null) "[daemon] 安装包分发：http://<本机地址>:$port/aircontrol.apk（来自 $apkPath）"
+        else "[daemon] 未配置 --apk，手机无法从本机下载安装包（/update 仍可用）",
+    )
     printPairingQr(port, pin)
     server.start()
 }

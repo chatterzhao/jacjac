@@ -7,37 +7,95 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * 检查有没有新版本。
+ * 检查有没有新版本 —— **多源回退**。
  *
- * ## 边界：**只提示，不代装**
+ * ## 为什么必须多源
  *
- * 这个模块只做一件事：问一句「有没有新版本」，有就在设置页显示一行 + 一个按钮。
- * **点不点、装不装，是用户的事**——不做静默下载、不拉起安装器。三条理由：
+ * 实测：这台 Mac 走代理下 GitHub 的 APK 是 **1.18 MB/s（5 秒下完）**；
+ * **绕过代理直连只有 19 KB/s，120 秒才下了 38%**。差 62 倍。
+ * 手机没有代理，面对的就是后面那种情况——**连得上、下不动**。
  *
- * 1. 侧载场景里，用户对「App 自己把自己换掉」没有预期，第一反应会以为是恶意行为；
- * 2. 拉起安装器要额外权限，为一个低频操作不值；
- * 3. 这个项目一贯的边界是**只报告事实、把决定权留给人和 CLI**。
- *    更新这件事同理：我们把「有新版本」这个事实摆出来，不替用户决定。
+ * 根因是 GitHub 的下载**不是从 github.com 给的**，而是 302 跳到
+ * `release-assets.githubusercontent.com` → `*.blob.core.windows.net`，
+ * 这两个域名在国内手机网络上基本不可用。
  *
- * ## 为什么用 GitHub API，而不是自己托一个 latest.json
+ * 所以：**任何依赖「用户设备能连 GitHub」的方案都不成立。**
  *
- * Release 是现成的、公开的、天然最新的——多托一个文件就多一个**会过期**的东西
- * （而我们刚刚才吃过「文档说有、代码里没有」的亏）。代价是 GitHub 在国内可能慢或连不上，
- * 所以：**失败一律静默**。更新提示是锦上添花，绝不能因为它影响连接主流程。
+ * ## 三个源，按顺序试
+ *
+ * | 顺序 | 源 | 覆盖谁 | 手机要能连 |
+ * |---|---|---|---|
+ * | 1 | **执行端** | 局域网/Tailscale 内的所有用户 | 只需连执行端 |
+ * | 2 | **Gitee** | 国内直连用户 | gitee.com（国内可达） |
+ * | 3 | **GitHub** | 海外 / 有代理的用户 | github.com |
+ *
+ * **每一环都有下一跳兜底**，任何单一源挂掉都不致命。
+ *
+ * ## 边界：仍然只提示，不代装
+ *
+ * 多源只改变「从哪问、从哪下」，不改变「点不点、装不装由用户决定」。
  */
-private const val OWNER = "chatterzhao"
-private const val REPO = "aircontrol"
-private const val API_LATEST = "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
 
-/** 下载页——用户点「去下载」时打开的就是它（永远指向最新 Release）。 */
-const val DOWNLOAD_PAGE = "https://github.com/$OWNER/$REPO/releases/latest"
+/** Gitee 镜像仓（国内可达）。 */
+private const val GITEE_OWNER = "zhaoquan"
+private const val GITEE_REPO = "aircontrol"
 
-/** 请求超时。国内访问 GitHub 可能很慢，但也不该让用户干等。 */
+/** GitHub 主仓（海外 / 有代理）。 */
+private const val GITHUB_OWNER = "chatterzhao"
+private const val GITHUB_REPO = "aircontrol"
+
+/** 下载页——查不到直链时让用户去这里。 */
+const val DOWNLOAD_PAGE = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
+const val GITEE_PAGE = "https://gitee.com/$GITEE_OWNER/$GITEE_REPO/releases"
+
 private const val TIMEOUT_MS = 8000L
+
+/** 一个可问的公开源。 */
+private data class Source(val name: String, val url: String, val isArray: Boolean)
+
+/**
+ * 公开源。**Gitee 在前**——国内直连比 GitHub 稳得多；
+ * 海外用户 Gitee 会失败/很慢，但有 GitHub 兜底，顺序对两边都不吃亏。
+ */
+private val PUBLIC_SOURCES = listOf(
+    // Gitee 没有 /releases/latest，只能列出来取第一条（最新的在前）
+    Source("gitee", "https://gitee.com/api/v5/repos/$GITEE_OWNER/$GITEE_REPO/releases?per_page=1", isArray = true),
+    Source("github", "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest", isArray = false),
+)
+
+/**
+ * 一次更新检查的结果。
+ *
+ * 区分「限流」和「失败」是实测踩出来的：GitHub 未认证接口限流返回 **403**，
+ * 一律报「连不上」会让人去查一个根本不存在的网络问题。**归因错了比不说更坏。**
+ */
+sealed interface UpdateResult {
+    /**
+     * 查到了最新版本。
+     *
+     * [apkUrl] 非空表示**可以直接下**（执行端有文件，或源提供了附件直链）；
+     * 为空则只能去 [pageUrl] 下载页。
+     * [source] 说明是哪个源给的——出问题时一眼能看出该查哪边。
+     */
+    data class Ok(
+        val latest: String,
+        val source: String,
+        val apkUrl: String? = null,
+        val pageUrl: String = DOWNLOAD_PAGE,
+    ) : UpdateResult
+
+    /** 被限流了。不是故障，等一下再来。 */
+    data object RateLimited : UpdateResult
+
+    /** 所有源都问不到。 */
+    data class Failed(val detail: String) : UpdateResult
+}
 
 /**
  * 比较 `a.b.c` 形式的版本号：**a 比 b 新返回正数**，相同返回 0。
@@ -59,57 +117,110 @@ fun compareVersions(a: String, b: String): Int {
 }
 
 /**
- * 一次更新检查的结果。
+ * 查最新版本。按 执行端 → Gitee → GitHub 的顺序试，返回第一个成功的。
  *
- * **为什么要区分「限流」和「连不上」**：实测踩过——GitHub 未认证接口限流返回
- * **403**，如果一律报成「连不上 GitHub」，用户会去查一个根本不存在的网络问题，
- * 而正确做法只是「等一会儿再点」。**归因错了比不说更坏。**
- */
-sealed interface UpdateResult {
-    /** 查到了最新版本号（如 `"0.1.1"`）。 */
-    data class Ok(val latest: String) : UpdateResult
-
-    /** 被限流了（403/429）。不是故障，等一下再来。 */
-    data object RateLimited : UpdateResult
-
-    /** 其它失败：断网、超时、被墙、HTTP 非 2xx。 */
-    data class Failed(val detail: String) : UpdateResult
-}
-
-/**
- * 取公开仓最新 Release 的版本号。
+ * @param daemonBase 当前执行端的基地址（如 `http://10.0.2.2:8080`）；没连接时传 null。
  *
  * **不抛异常**：更新检查失败不该让任何东西崩，也不该影响连接主流程。
  */
-suspend fun fetchLatestVersion(): UpdateResult {
-    val client = HttpClient {
-        install(HttpTimeout) {
-            requestTimeoutMillis = TIMEOUT_MS
-            connectTimeoutMillis = TIMEOUT_MS
+suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
+    // 1) 先问执行端。它是唯一能让手机**完全不碰外网**的路径，
+    //    而且执行端所在机器通常网络更好（开发机、有代理）。
+    if (!daemonBase.isNullOrBlank()) {
+        askDaemon(daemonBase)?.let { return it }
+    }
+
+    // 2)/3) 公开源
+    var lastDetail = "没有可用的源"
+    for (source in PUBLIC_SOURCES) {
+        val client = newClient()
+        try {
+            val response = client.get(source.url) {
+                header(
+                    HttpHeaders.Accept,
+                    if (source.isArray) "application/json" else "application/vnd.github+json",
+                )
+            }
+            val status = response.status.value
+            if (status == 403 || status == 429) return UpdateResult.RateLimited
+            if (status !in 200..299) {
+                lastDetail = "${source.name} HTTP $status"
+                continue
+            }
+            val element = Json.parseToJsonElement(response.bodyAsText())
+            // Gitee 返回**数组**（最新在前），GitHub 返回**对象**
+            val obj = if (source.isArray) {
+                element.jsonArray.firstOrNull()?.jsonObject ?: continue
+            } else {
+                element.jsonObject
+            }
+            val latest = obj["tag_name"]?.jsonPrimitive?.content?.removePrefix("v")
+            if (latest.isNullOrBlank()) {
+                lastDetail = "${source.name} 返回里没有版本号"
+                continue
+            }
+            return UpdateResult.Ok(
+                latest = latest,
+                source = source.name,
+                apkUrl = apkAssetUrl(obj),
+                pageUrl = if (source.name == "gitee") GITEE_PAGE else DOWNLOAD_PAGE,
+            )
+        } catch (t: Throwable) {
+            lastDetail = "${source.name} ${t::class.simpleName ?: "未知错误"}"
+        } finally {
+            runCatching { client.close() }
         }
     }
+    return UpdateResult.Failed(lastDetail)
+}
+
+/**
+ * 问执行端「有新版本吗」。
+ *
+ * 执行端回 `{"version":"0.1.1","source":"gitee","apkReady":true,"apk":"/aircontrol.apk"}`。
+ * 返回 null 表示执行端这条路过不去（没起、或版本太老没这个端点），让调用方接着试公开源。
+ */
+private suspend fun askDaemon(base: String): UpdateResult? {
+    val root = base.trimEnd('/')
+    val client = newClient()
     return try {
-        val response = client.get(API_LATEST) {
-            header(HttpHeaders.Accept, "application/vnd.github+json")
-        }
-        val status = response.status.value
-        when {
-            status == 403 || status == 429 -> UpdateResult.RateLimited
-            status !in 200..299 -> UpdateResult.Failed("HTTP $status")
-            else -> {
-                val latest = Json.parseToJsonElement(response.bodyAsText())
-                    .jsonObject["tag_name"]
-                    ?.jsonPrimitive
-                    ?.content
-                    ?.removePrefix("v")
-                    ?.takeIf { it.isNotBlank() }
-                if (latest == null) UpdateResult.Failed("返回里没有版本号") else UpdateResult.Ok(latest)
-            }
-        }
-    } catch (t: Throwable) {
-        UpdateResult.Failed(t::class.simpleName ?: "未知错误")
+        val response = client.get("$root/update")
+        if (response.status.value !in 200..299) return null
+        val obj = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        val version = obj["version"]?.jsonPrimitive?.content.orEmpty()
+        // 执行端查不到时回空串——这不是错误，接着试公开源
+        if (version.isBlank()) return null
+        val apkReady = obj["apkReady"]?.jsonPrimitive?.content == "true"
+        val apkPath = obj["apk"]?.jsonPrimitive?.content ?: "/aircontrol.apk"
+        // 执行端有文件就给直链：局域网/Tailscale 速度，且全程不出内网
+        val direct = if (apkReady) root + apkPath else null
+        UpdateResult.Ok(
+            latest = version,
+            source = "执行端",
+            apkUrl = direct,
+            pageUrl = direct ?: DOWNLOAD_PAGE,
+        )
+    } catch (_: Throwable) {
+        null // 执行端这条路不通，交给公开源
     } finally {
         runCatching { client.close() }
+    }
+}
+
+/** 从 release JSON 里找 APK 附件的直链（Gitee 与 GitHub 的字段名相同）。 */
+private fun apkAssetUrl(obj: JsonObject): String? {
+    val assets = obj["assets"]?.let { runCatching { it.jsonArray }.getOrNull() } ?: return null
+    val apk = assets.firstOrNull { asset ->
+        runCatching { asset.jsonObject["name"]?.jsonPrimitive?.content.orEmpty().endsWith(".apk") }
+            .getOrDefault(false)
+    } ?: return null
+    return runCatching { apk.jsonObject["browser_download_url"]?.jsonPrimitive?.content }.getOrNull()
+}
+
+private fun newClient() = HttpClient {
+    install(HttpTimeout) {
+        requestTimeoutMillis = TIMEOUT_MS
+        connectTimeoutMillis = TIMEOUT_MS
     }
 }
 

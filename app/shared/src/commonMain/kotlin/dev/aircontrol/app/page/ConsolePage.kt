@@ -34,8 +34,8 @@ import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.store.ConnEntry
 import dev.aircontrol.app.update.DOWNLOAD_PAGE
 import dev.aircontrol.app.update.UpdateResult
+import dev.aircontrol.app.update.checkForUpdate
 import dev.aircontrol.app.update.compareVersions
-import dev.aircontrol.app.update.fetchLatestVersion
 import dev.aircontrol.app.update.openUrl
 import dev.aircontrol.app.store.loadConnHistory
 import dev.aircontrol.app.store.nowMs
@@ -492,8 +492,11 @@ internal class ConsoleCtx(private val pagerId: String) {
         if (updateNote == CHECKING) return // 防连点
         updateNote = CHECKING
         updateUrl = ""
+        // 带上执行端的基地址：多源回退的第一跳就是它，也是唯一能让手机
+        // **完全不碰外网**的路径（见 update/Updater.kt 的多源说明）。
+        val daemonBase = if (connected) "http://$activeHost:$activePort" else null
         updateScope.launch {
-            val result = fetchLatestVersion()
+            val result = checkForUpdate(daemonBase)
             // 回到主线程再改 observable——Kuikly 的 observable 不是线程安全的。
             // 用 setTimeout(pagerId, 0) 桥回去，跟 refresh() 一个路子。
             setTimeout(pagerId, 0) {
@@ -504,10 +507,11 @@ internal class ConsoleCtx(private val pagerId: String) {
                     is UpdateResult.Failed -> "检查失败（${result.detail}）"
                     is UpdateResult.Ok -> {
                         if (compareVersions(result.latest, CLIENT_VERSION) > 0) {
-                            updateUrl = DOWNLOAD_PAGE
-                            "有新版本 ${result.latest}（当前 $CLIENT_VERSION）"
+                            // 有直链就直接下（执行端/附件），否则去下载页
+                            updateUrl = result.apkUrl ?: result.pageUrl
+                            "有新版本 ${result.latest}（当前 $CLIENT_VERSION）· 来自${result.source}"
                         } else {
-                            "已是最新（$CLIENT_VERSION）"
+                            "已是最新（$CLIENT_VERSION）· 来自${result.source}"
                         }
                     }
                 }
@@ -1361,7 +1365,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             vif({ ctx.updateUrl.isNotEmpty() }) {
                 View {
                     attr { marginTop(8f) }
-                    actionButton("去下载新版本", Color(0xFF2E7D32)) { openUrl(ctx.updateUrl) }
+                    actionButton("下载新版本", Color(0xFF2E7D32)) { openUrl(ctx.updateUrl) }
                 }
             }
 
