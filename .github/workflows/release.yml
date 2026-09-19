@@ -1,16 +1,28 @@
 name: Release
 
-# 打 tag 即在 GitHub 上构建并发布（不在本地构建）。
+# 打 tag 即在 GitHub 上构建并发布到公开仓（GitHub + Gitee）。
 #
-# 为什么放 GitHub 而不是本地：
-#   - 四个服务端平台的产物必须**在各自系统上**编（macOS 的原生采集 shim 只有 mac 编得出来）
-#   - 本地机器是 arm64 mac，编不出 Windows / Linux / Intel mac 的包
-#   - CI 构建可复现、有记录，产物不会被"我本地那份和发布那份不一样"污染
+# ## 为什么构建放 CI
 #
-# 触发：push tag `v*`（如 v0.1.0）；也可以在 Actions 页面手动触发。
+# 四个服务端平台的产物必须**在各自系统上**编（macOS 的原生采集 shim 只有 mac 编得出来），
+# 本地一台机器编不出来；而且 CI 构建可复现、有记录，不会出现「我本地那份和发布那份不一样」。
 #
-# ⚠️ 发布到公开仓需要一个**跨仓令牌**（私有仓的 GITHUB_TOKEN 写不了别的仓）。
-#    配置见 docs/distribution.md「发布令牌」一节。没配的话 publish 会明确报错。
+# ## 发布只有一份实现
+#
+# 最后的 publish job 调用 **scripts/publish-public.sh** —— 和本地 `scripts/release.sh`
+# 用的是同一个脚本。「同一个脚本，两条路，结果一样」是这里唯一的规矩。
+# 早先本地一套、CI 一套，那正是「每次结果不一样」的根源。
+#
+# ## 流程
+#
+#   push tag v*  →  四个服务端平台 + Android 并行构建
+#                →  **全部成功**（needs）才进入 publish
+#                →  下载本轮产物 → publish-public.sh → GitHub + Gitee
+#
+# 触发：push tag `v*`；也可在 Actions 页面手动跑（发布需勾选 publish）。
+#
+# ⚠️ 发布需要一个**跨仓令牌**（私有仓的 GITHUB_TOKEN 写不了别的仓），
+#    外加一个 Gitee 令牌。配置见 docs/distribution.md「发布令牌」。
 
 on:
   push:
@@ -18,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号（不含 v），如 0.1.0"
+        description: "版本号（不含 v），如 0.1.3"
         required: true
       publish:
         description: "是否发布到公开仓"
@@ -30,9 +42,9 @@ permissions:
 
 env:
   PUBLIC_REPO: ${{ vars.PUBLIC_REPO || 'chatterzhao/aircontrol' }}
+  GITEE_REPO: ${{ vars.GITEE_REPO || 'zhaoquan/aircontrol' }}
 
 jobs:
-  # ── 解析版本号，给下游用 ──
   meta:
     runs-on: ubuntu-latest
     outputs:
@@ -50,7 +62,6 @@ jobs:
           echo "tag=$T" >> "$GITHUB_OUTPUT"
           echo "版本：$V（tag $T）"
 
-  # ── 服务端：四个平台 ──
   server:
     needs: meta
     name: 服务端 ${{ matrix.slug }}
@@ -106,11 +117,6 @@ jobs:
           path: aircontrol-daemon-${{ matrix.slug }}-*.zip
           if-no-files-found: error
 
-  # ── 控制端：Android ──
-  #
-  # ⚠️ 目前只有 Android 宿主。iOS / 鸿蒙宿主**尚未实现**（app/shared 只有 androidTarget()），
-  #    所以这里没有对应的 job——不是漏了，是代码还不存在。
-  #    加宿主时在这里平行加 job，并把产物一并交给下面的 publish。
   app-android:
     needs: meta
     name: 控制端 Android
@@ -141,25 +147,16 @@ jobs:
           path: aircontrol-app-android-*.apk
           if-no-files-found: error
 
-  # ── 汇总校验和 + 发布到公开仓 ──
+  # ── 等构建全部成功，再发布 ──
+  #
+  # `needs` 让这个 job **等前面全部跑完且成功**才开始——这就是「等 private 构建完成」。
+  # 任何一个平台编失败，这里根本不会跑，公开仓上也就不会出现半拉子版本。
   publish:
     needs: [meta, server, app-android]
     if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: 检查发布令牌
-        env:
-          TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
-        run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::error::没有配置 PUBLIC_REPO_TOKEN，无法发布到 $PUBLIC_REPO。"
-            echo "::error::私有仓的 GITHUB_TOKEN 写不了别的仓——需要一个能写公开仓 Release 的令牌。"
-            echo "::error::配置步骤见 docs/distribution.md「发布令牌」一节。"
-            echo "::error::（产物已作为 Actions artifact 产出，可从本次运行页面手动下载后上传。）"
-            exit 1
-          fi
 
       - uses: actions/download-artifact@v4
         with:
@@ -171,19 +168,32 @@ jobs:
         run: |
           ls -la
           sha256sum ./* > SHA-256SUMS
-          cat SHA-256SUMS
 
-      - name: 发布
+      - name: 检查发布凭据
+        env:
+          GH_PUB: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          GT: ${{ secrets.GITEE_ACCESS_TOKEN }}
+        run: |
+          missing=""
+          [ -z "$GH_PUB" ] && missing="$missing PUBLIC_REPO_TOKEN"
+          [ -z "$GT" ] && missing="$missing GITEE_ACCESS_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::error::缺少发布凭据：$missing"
+            echo "::error::私有仓的 GITHUB_TOKEN 写不了别的仓——发布必须用能写公开仓的令牌。"
+            echo "::error::配置见 docs/distribution.md「发布令牌」。产物已作为 artifact 产出，可从本次运行页面手动下载。"
+            exit 1
+          fi
+
+      # 发布**只调这一个脚本**——和本地 release.sh 用的是同一份实现。
+      # CI 里没有预先克隆的公开仓，脚本会自己 clone；remote 用 HTTPS + 令牌
+      # （CI 上没有你本机那套 SSH 别名，写死 git@github.com 会用错密钥）。
+      - name: 发布到公开仓
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}
+          AIRCONTROL_PUBLIC_REMOTE: https://x-access-token:${{ secrets.PUBLIC_REPO_TOKEN }}@github.com/${{ env.PUBLIC_REPO }}.git
+          AIRCONTROL_GITEE_REMOTE: https://zhaoquan:${{ secrets.GITEE_ACCESS_TOKEN }}@gitee.com/${{ env.GITEE_REPO }}.git
+          AIRCONTROL_PUBLIC_DIR: ${{ github.workspace }}/public-repo
         run: |
-          TAG="${{ needs.meta.outputs.tag }}"
-          if gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
-            echo "Release $TAG 已存在，追加产物"
-            gh release upload "$TAG" --repo "$PUBLIC_REPO" --clobber dist/*
-          else
-            gh release create "$TAG" --repo "$PUBLIC_REPO" \
-              --title "$TAG" --generate-notes dist/*
-          fi
-          gh release view "$TAG" --repo "$PUBLIC_REPO" --json url,assets \
-            --jq '"发布完成：" + .url, (.assets[] | "  - " + .name + "  " + (.size|tostring) + " B")'
+          chmod +x scripts/publish-public.sh
+          scripts/publish-public.sh "${{ needs.meta.outputs.version }}" --dir dist
