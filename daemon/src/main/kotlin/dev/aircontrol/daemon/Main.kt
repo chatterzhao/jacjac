@@ -53,6 +53,7 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -395,25 +396,31 @@ class DaemonServer(
                 try {
                     while (true) {
                         val started = System.currentTimeMillis()
-                        // 采集是阻塞的原生调用，放 IO 线程，不占 Netty 的协程线程
-                        val result = runCatching { withContext(Dispatchers.IO) { streamer.next() } }
-                        val current = result.getOrNull()
-                        if (result.isSuccess) {
-                            failures = 0
-                            // current == null 表示这一帧没有变化——正常情况，什么都不发
-                            if (current != null) send(Frame.Binary(true, current))
-                        } else {
+                        // 采集是阻塞的原生调用，放 IO 线程，不占 Netty 的协程线程。
+                        //
+                        // ⚠️ **这里不能用 runCatching**：它会把 CancellationException 一并吞掉，
+                        // 于是「连接关闭导致的正常取消」会被记成「采集失败」进日志
+                        // （实测见过 JobCancellationException 混在采集失败里）。
+                        // 取消必须透传，否则连结构化并发都破了。
+                        var current: ByteArray? = null
+                        try {
+                            current = withContext(Dispatchers.IO) { streamer.next() }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
                             failures++
-                            val e = result.exceptionOrNull()
                             if (failures >= SCREEN_CAPTURE_FAILURE_LIMIT) {
                                 println("[daemon] /screen 连续采集失败 $failures 次，结束本连接：$e")
-                                runCatching { sendJson(Error("E_SCREENSHOT", e?.message ?: "capture failed")) }
+                                runCatching { sendJson(Error("E_SCREENSHOT", e.message ?: "capture failed")) }
                                 break
                             }
                             println("[daemon] /screen 采集失败（第 $failures 次，继续）：$e")
                             delay(interval)
                             continue
                         }
+                        failures = 0
+                        // current == null 表示这一帧没有变化——正常情况，什么都不发
+                        if (current != null) send(Frame.Binary(true, current))
                         delay((interval - (System.currentTimeMillis() - started)).coerceAtLeast(0))
                     }
                 } catch (e: CancellationException) {
@@ -433,7 +440,10 @@ class DaemonServer(
                     else -> Unit
                 }
             }
-            pump.cancel()
+            // 必须 join：cancel() 只是发出请求，协程可能正卡在采集或编码里。
+            // 不等它停就 close()，会 dispose 掉它正在用的 JPEG writer，
+            // 抛 "Attempting to use writer after dispose()"（真机日志里抓到过）。
+            pump.cancelAndJoin()
         } catch (_: ClosedReceiveChannelException) {
             // 客户端正常断开
         } finally {

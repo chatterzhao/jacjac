@@ -22,6 +22,13 @@ class TmuxSession(
         // 开了鼠标上报后，客户端的滚轮事件会命中 tmux 的 WheelUpPane 绑定，
         // 由 tmux 进 copy-mode 滚动——**屏幕归 tmux 管，滚动也就归它管**。
         run("tmux", "set-option", "-t", sessionName, "mouse", "on")
+
+        // 关掉状态栏。它是 **tmux 的 UI**，而我们对用户暴露的概念是「会话」，
+        // tmux 只是实现细节（docs/scope-and-differentiation.md §4.1「去 SSH 化」）。
+        // 不关的话，手机终端底部会挂一条 "[aircontrol] 0:zsh" ——概念直接泄漏到界面上。
+        //
+        // 这是**配置 tmux**，不是解析内容，没有越过「管道只搬运」那条线。
+        run("tmux", "set-option", "-t", sessionName, "status", "off")
     }
 
     /**

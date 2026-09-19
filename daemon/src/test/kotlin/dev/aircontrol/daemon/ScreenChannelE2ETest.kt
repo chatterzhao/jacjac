@@ -17,6 +17,10 @@ import kotlin.test.assertTrue
  * ⚠️ 这条用例**必须能拿到真实屏幕**（macOS 要屏幕录制授权）。
  * 拿不到就 **skip** 而不是 fail——它是环境相关的，不该在无头环境里报假红。
  * 纯逻辑部分（分块、编解码、协商）在 [ScreenStreamerTest] / [TileDifferTest] 里无头可跑。
+ *
+ * ⚠️ 跑之前**先停掉本机正在跑的 daemon**：ScreenCaptureKit 的 `SCScreenshotManager`
+ * 在多进程并发取屏时会互相拖死，表现是「15 秒内没收到任何帧」——看着像代码坏了，
+ * 其实只是两个进程在抢屏幕。实测确认过：停掉本机 daemon 立刻转绿。
  */
 class ScreenChannelE2ETest {
 

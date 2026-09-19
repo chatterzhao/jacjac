@@ -27,6 +27,20 @@ import dev.aircontrol.app.view.AirScreen
 import dev.aircontrol.app.view.AirTerminal
 import dev.aircontrol.app.view.AirTerminalView
 
+// ---- 视图：**一个概念，四个互斥选项** ----
+//
+// 之前把「看哪个视图」和「怎么排布」拆成两个控件，是错的：
+// 用户脑子里只有一件事——「我现在想怎么看」。拆成两行还得让人在脑内做笛卡尔积。
+private const val VIEW_TERMINAL_ONLY = 0
+private const val VIEW_SCREEN_ONLY = 1
+private const val VIEW_SIDE_BY_SIDE = 2
+private const val VIEW_STACKED = 3
+
+/** 选中态的背景色（分段控件的「当前这一项」）。 */
+private const val ACCENT_BG = 0xFF2F6FEB
+/** 未选中态的背景色。 */
+private const val IDLE_BG = 0xFF2A3038
+
 /**
  * Phase 1 控制台页：连接参数 / 状态 / 终端 / 截图 / 命令输入 / 审批。
  *
@@ -73,15 +87,31 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // 配对：粘贴（或扫码得到的）连接串，一步连上——不手输 IP/PIN（ADR-5）
-                View {
-                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                    // 用统一封装的 field()：它会用 ref 把外部改值同步回控件，
-                    // 否则配对成功清空 pairingText 后，框里还留着旧串
-                    field("粘贴连接串 aircontrol://connect?…", ctx.pairingText, flex = 1f) {
-                        ctx.pairingText = it
+                // ══ 未连接：只出现「怎么连上」 ══
+                // 连接前把配对/地址/PIN 收在这里；连上之后整块收走——
+                // 手机屏幕就这么大，配置是一次性的，内容才是高频的。
+                vif({ !ctx.connected }) {
+                    // 配对：粘贴（或扫码得到的）连接串，一步连上——不手输 IP/PIN（ADR-5）
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                        // 用统一封装的 field()：它会用 ref 把外部改值同步回控件，
+                        // 否则配对成功清空 pairingText 后，框里还留着旧串
+                        field("粘贴连接串 aircontrol://connect?…", ctx.pairingText, flex = 1f) {
+                            ctx.pairingText = it
+                        }
+                        actionButton("配对", Color(0xFF2E7D32)) { ctx.pair() }
                     }
-                    actionButton("配对", Color(0xFF2E7D32)) { ctx.pair() }
+                    // 连接参数：模拟器用 10.0.2.2，真机改成 daemon 机器的 Tailscale IP
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                        field("主机", ctx.host, flex = 2f) { ctx.host = it }
+                        field("端口", ctx.portText, flex = 1f) { ctx.portText = it }
+                    }
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                        field("PIN", ctx.pinText, flex = 1f) { ctx.pinText = it }
+                        actionButton("连接", Color(0xFF2F6FEB)) { ctx.connect() }
+                    }
                 }
 
                 // 设备条（多机器）：一台手机连多台执行端；点一下切焦点。
@@ -163,78 +193,100 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // 连接参数：模拟器用 10.0.2.2，真机改成 daemon 机器的 Tailscale IP
-                View {
-                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                    field("主机", ctx.host, flex = 2f) { ctx.host = it }
-                    field("端口", ctx.portText, flex = 1f) { ctx.portText = it }
-                }
-                View {
-                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                    field("PIN", ctx.pinText, flex = 1f) { ctx.pinText = it }
-                    actionButton("连接", Color(0xFF2F6FEB)) { ctx.connect() }
-                    actionButton("截图", Color(0xFF39424A)) { AirClient.requestScreenshot() }
-                    // 终端 ⇄ 屏幕：同一块主区域的两种形态，不是两个并排的功能
-                    actionButton(if (ctx.screenMode) "终端" else "屏幕", Color(0xFF39424A)) {
-                        ctx.screenMode = !ctx.screenMode
-                    }
-                    actionButton("心跳", Color(0xFF39424A)) { AirClient.ping() }
-                }
-
-                // 真终端：字节流 + 终端模拟器渲染（见 docs/terminal-pipe-design.md）。
-                // 之前的等宽 Text 只能「看」，这个能「用」——vim/htop 这类 TUI 靠它。
-                vif({ !ctx.screenMode }) {
-                    AirTerminal {
-                        ref { ctx.terminalRef = it }
-                        attr {
-                            flex(1f)
-                            marginTop(8f)
-                            // 跟着**当前设备**走：切设备即换一条终端连接
-                            host(ctx.activeHost)
-                            port(ctx.activePort)
-                            pin(ctx.activePin)
-                        }
-                        event {
-                            status { ctx.status = it }
-                            modifiers { ctx.ctrlOn = it.ctrl; ctx.altOn = it.alt }
-                        }
-                    }
-                }
-
-                // 屏幕画面（像素通道，ADR-10）：与终端**平行**的另一条通道，
-                // 控件自持 /screen socket。终端解释不了的东西（GUI 弹窗）看这里。
-                vif({ ctx.screenMode }) {
-                    AirScreen {
-                        attr {
-                            flex(1f)
-                            marginTop(8f)
-                            host(ctx.activeHost)
-                            port(ctx.activePort)
-                            pin(ctx.activePin)
-                            // 手机屏不需要全分辨率；低帧率 + 只发变化已经够用
-                            maxWidth(1280)
-                            maxFps(5)
-                        }
-                        event {
-                            status { ctx.status = it }
-                        }
-                    }
-                }
-
-                // 常用键条：软键盘打不出 Esc/Tab/Ctrl/方向键，没有它 vim/htop 没法用。
-                // 修饰键是粘滞的——轻点一次性、长按锁定（Termux 验证过的交互）。
-                // 屏幕模式下没有终端可发键，整条隐藏。
-                vif({ !ctx.screenMode }) {
+                // ══ 已连接：低频操作一行，视图/布局各一行，其余全给内容 ══
+                vif({ ctx.connected }) {
                     View {
-                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
-                        keyButton("Esc", ctx, "ESC")
-                        keyButton("Tab", ctx, "TAB")
-                        modifierButton("Ctrl", ctx.ctrlOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("ctrl") }
-                        modifierButton("Alt", ctx.altOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("alt") }
-                        keyButton("←", ctx, "LEFT")
-                        keyButton("↑", ctx, "UP")
-                        keyButton("↓", ctx, "DOWN")
-                        keyButton("→", ctx, "RIGHT")
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                        actionButton("截图", Color(0xFF39424A)) { AirClient.requestScreenshot() }
+                        actionButton("心跳", Color(0xFF39424A)) { AirClient.ping() }
+                        actionButton("断开", Color(0xFF6B3A3A)) { ctx.disconnect() }
+                    }
+
+                    // ── 视图：标题 + 当前值，点开才铺选项 ──
+                    // 收起时只占一行，把纵向空间让给内容；四个选项互斥，
+                    // 不会出现「选了屏幕 + 布局又选上下」这种自相矛盾的状态。
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                        tabButton("视图", { ctx.viewMenuOpen }) { ctx.viewMenuOpen = !ctx.viewMenuOpen }
+                        Text {
+                            attr {
+                                text(ctx.viewLabel())
+                                fontSize(13f)
+                                color(Color(0xFF9AA5B1))
+                                marginLeft(8f)
+                            }
+                        }
+                        // 分屏时才会有「先看哪个」的问题：点一下循环换序
+                        vif({ ctx.isSplit() }) {
+                            View {
+                                attr {
+                                    marginLeft(8f); padding(10f); borderRadius(6f)
+                                    backgroundColor(Color(IDLE_BG))
+                                }
+                                Text { attr { text("⇄ 换序"); fontSize(12f); color(Color(0xFFD0D0D0)) } }
+                                event { click { ctx.swapped = !ctx.swapped } }
+                            }
+                        }
+                    }
+                    vif({ ctx.viewMenuOpen }) {
+                        View {
+                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                            viewOption("仅终端", VIEW_TERMINAL_ONLY, ctx)
+                            viewOption("仅屏幕", VIEW_SCREEN_ONLY, ctx)
+                            viewOption("左右", VIEW_SIDE_BY_SIDE, ctx)
+                            viewOption("上下", VIEW_STACKED, ctx)
+                        }
+                    }
+                }
+
+                // ── 主区域 ──
+                // 仅终端 / 仅屏幕：另一个视图**根本不进视图树**——它的控件不会被创建，
+                // socket 不会被建立。省电就靠这个（见 ConsoleCtx.showsScreen 的注释）。
+                vif({ ctx.connected && ctx.viewLayout == VIEW_TERMINAL_ONLY }) {
+                    terminalPane(ctx)
+                }
+                vif({ ctx.connected && ctx.viewLayout == VIEW_SCREEN_ONLY }) {
+                    screenPane(ctx)
+                }
+                // 左右：并排，各占一半；顺序由「⇄ 换序」决定
+                vif({ ctx.connected && ctx.viewLayout == VIEW_SIDE_BY_SIDE }) {
+                    View {
+                        attr { flex(1f); flexDirectionRow() }
+                        vif({ !ctx.swapped }) {
+                            terminalPane(ctx, gapRight = true)
+                            screenPane(ctx)
+                        }
+                        vif({ ctx.swapped }) {
+                            screenPane(ctx, gapRight = true)
+                            terminalPane(ctx)
+                        }
+                    }
+                }
+                // 上下：纵向分栏，顺序同样可换
+                vif({ ctx.connected && ctx.viewLayout == VIEW_STACKED }) {
+                    View {
+                        attr { flex(1f) }
+                        vif({ !ctx.swapped }) {
+                            terminalPane(ctx)
+                            screenPane(ctx)
+                        }
+                        vif({ ctx.swapped }) {
+                            screenPane(ctx)
+                            terminalPane(ctx)
+                        }
+                    }
+                }
+
+                // 屏幕视图可见时唯一要说的：现在只能看，不能点（输入注入属 Stage B）。
+                // 不写这句，用户会去戳画面然后以为坏了。
+                vif({ ctx.connected && ctx.showsScreen() }) {
+                    Text {
+                        attr {
+                            text("屏幕视图：仅查看 · 暂不支持点击画面（Stage B）")
+                            fontSize(11f)
+                            color(Color(0xFF6B7280))
+                            marginTop(6f)
+                        }
                     }
                 }
 
@@ -250,23 +302,48 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // 命令输入
-                View {
-                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                    Input {
-                        attr {
-                            flex(1f)
-                            fontSize(14f)
-                            color(Color(0xFFE6E6E6))
-                            placeholder("输入命令，回车发送")
-                            placeholderColor(Color(0xFF6B7280))
-                            backgroundColor(Color(0xFF1F2429))
-                            borderRadius(6f)
-                            height(44f)
+                // 命令输入：终端专用。终端视图不可见时收起来，
+                // 免得用户对着一个发出去看不见反应的框发呆。
+                vif({ ctx.connected && ctx.showsTerminal() }) {
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                        Input {
+                            attr {
+                                flex(1f)
+                                fontSize(14f)
+                                color(Color(0xFFE6E6E6))
+                                placeholder("给这个会话发一行命令（留空＝回车）")
+                                placeholderColor(Color(0xFF6B7280))
+                                backgroundColor(Color(0xFF1F2429))
+                                borderRadius(6f)
+                                height(44f)
+                            }
+                            event { textDidChange { ctx.command = it.text } }
                         }
-                        event { textDidChange { ctx.command = it.text } }
+                        actionButton("发送", Color(0xFF2F6FEB)) { ctx.sendCommand() }
                     }
-                    actionButton("发送", Color(0xFF2F6FEB)) { ctx.sendCommand() }
+                }
+
+                // 常用键条：软键盘打不出 Esc/Tab/Ctrl/方向键/回车，没有它 vim/htop 没法用。
+                // 修饰键是粘滞的——轻点一次性、长按锁定（Termux 验证过的交互）。
+                //
+                // **放在最底部**：屏幕上从上到下应是「输入框 → 键条 → 系统键盘」，
+                // 键条紧贴键盘上沿，拇指够得着。放在输入框上方是反的。
+                vif({ ctx.connected && ctx.showsTerminal() }) {
+                    View {
+                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
+                        keyButton("Esc", ctx, "ESC")
+                        keyButton("Tab", ctx, "TAB")
+                        modifierButton("Ctrl", ctx.ctrlOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("ctrl") }
+                        modifierButton("Alt", ctx.altOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("alt") }
+                        keyButton("←", ctx, "LEFT")
+                        keyButton("↑", ctx, "UP")
+                        keyButton("↓", ctx, "DOWN")
+                        keyButton("→", ctx, "RIGHT")
+                        // 回车：单行输入框的软键盘有「换行」但没有「提交」，
+                        // TUI 里到处要回车（确认、执行、翻页），必须给一个实体键。
+                        keyButton("↵", ctx, "ENTER")
+                    }
                 }
             }
         }
@@ -283,11 +360,44 @@ internal class ConsoleCtx(private val pagerId: String) {
     var screenshotUri by observable("")
     var command by observable("")
     /**
-     * 主区域显示什么：`false` = 终端（默认），`true` = 屏幕画面。
-     * 两者共用同一块空间——它们是同一根管道的两种保真度，不是两个并排的功能
-     * （docs/remote-desktop-design.md §2）。
+     * 视图：**仅终端 / 仅屏幕 / 左右 / 上下**。
+     *
+     * 这是**一个**概念，不是「选哪个视图」+「怎么排布」两件事——后者要用户在脑内
+     * 做笛卡尔积，还会出现「单页 + 选了屏幕 + 布局又选上下」这种自相矛盾的状态。
      */
-    var screenMode by observable(false)
+    var viewLayout by observable(VIEW_TERMINAL_ONLY)
+
+    /**
+     * 分屏时两个视图的先后顺序（仅左右/上下有意义）。
+     * 点「⇄ 换序」循环切换：终端在前 ↔ 屏幕在前。
+     */
+    var swapped by observable(false)
+
+    /** 视图选项是否展开。收起时只占一行，把纵向空间让给内容。 */
+    var viewMenuOpen by observable(false)
+
+    /** 终端视图此刻是否可见。 */
+    fun showsTerminal(): Boolean = viewLayout != VIEW_SCREEN_ONLY
+
+    /**
+     * 屏幕视图此刻是否可见。
+     *
+     * **省电就靠它**：不可见时 `AirScreen` 根本不进视图树 → 控件 `onDetachedFromWindow`
+     * → 关掉 `/screen` socket → daemon 侧那条采集协程随之结束（daemon 只在有客户端
+     * 连着时采集）。所以「仅终端」模式下**根本不会去截屏**，不是截了再丢掉。
+     */
+    fun showsScreen(): Boolean = viewLayout != VIEW_TERMINAL_ONLY
+
+    /** 分屏（左右/上下）时才会有「先看哪个」的问题。 */
+    fun isSplit(): Boolean = viewLayout == VIEW_SIDE_BY_SIDE || viewLayout == VIEW_STACKED
+
+    /** 当前视图的中文名，用于收起时的标题。 */
+    fun viewLabel(): String = when (viewLayout) {
+        VIEW_SCREEN_ONLY -> "仅屏幕"
+        VIEW_SIDE_BY_SIDE -> "左右"
+        VIEW_STACKED -> "上下"
+        else -> "仅终端"
+    }
     /** 配对连接串（扫码/粘贴来的）；填了它就不用手输地址、端口、PIN。 */
     var pairingText by observable("")
     var host by observable(DEFAULT_HOST)
@@ -419,6 +529,20 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     /**
+     * 断开当前设备：把它从注册表移除（会话随之关闭）。
+     *
+     * 移除后 `connected` 变假，界面自动回到「配对/地址/PIN」那一屏——
+     * 不需要额外的页面跳转。
+     */
+    fun disconnect() {
+        val id = AirClient.activeId ?: return
+        AirClient.removeDevice(id)
+        viewLayout = VIEW_TERMINAL_ONLY
+        swapped = false
+        viewMenuOpen = false
+    }
+
+    /**
      * 配对：从连接串里解析出地址/端口/PIN，直接连过去——**不手输**。
      * 解析失败就提示，不抛。
      */
@@ -453,7 +577,12 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     fun sendCommand() {
         val cmd = command.trim()
-        if (cmd.isEmpty()) return
+        if (cmd.isEmpty()) {
+            // 空输入时「发送」就是回车——终端里最高频的动作，
+            // 不该逼用户把手从输入框挪到键条上去点 ↵。
+            onKey("ENTER")
+            return
+        }
         AirClient.sendPrompt(cmd)
         command = ""
     }
@@ -602,5 +731,85 @@ private fun ViewContainer<*, *>.actionButton(
         }
         Text { attr { text(label); fontSize(14f); color(Color.WHITE) } }
         event { click { onClick() } }
+    }
+}
+
+/**
+ * 分段控件的一项（视图切换 / 布局切换共用）。
+ *
+ * **选中态必须由 [active] 这个 lambda 在 `attr {}` 里求值**——
+ * Kuikly 只把 `attr {}` / `vif {}` 里的读取算作依赖；把布尔值当普通参数传进来，
+ * 点完不会重组，高亮就停在原地（`actionButton` 的文案踩过同一个坑）。
+ */
+private fun ViewContainer<*, *>.tabButton(
+    label: String,
+    active: () -> Boolean,
+    onClick: () -> Unit,
+) {
+    View {
+        attr {
+            marginLeft(6f)
+            padding(10f)
+            borderRadius(6f)
+            backgroundColor(if (active()) Color(ACCENT_BG) else Color(IDLE_BG))
+        }
+        Text { attr { text(label); fontSize(13f); color(Color.WHITE) } }
+        event { click { onClick() } }
+    }
+}
+
+/**
+ * 终端视图（VT 字节流 + 终端模拟器，见 docs/terminal-pipe-design.md）。
+ *
+ * 抽成函数是为了让「单页 / 上下 / 左右」三种布局复用同一份定义——
+ * 布局分支用 `vif` 切换，子树会重建，所以 [gapRight] 这种普通参数在这里是安全的。
+ */
+private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean = false) {
+    AirTerminal {
+        ref { ctx.terminalRef = it }
+        attr {
+            flex(1f)
+            marginTop(8f)
+            if (gapRight) marginRight(6f)
+            // 跟着**当前设备**走：切设备即换一条终端连接
+            host(ctx.activeHost)
+            port(ctx.activePort)
+            pin(ctx.activePin)
+        }
+        event {
+            status { ctx.status = it }
+            modifiers { ctx.ctrlOn = it.ctrl; ctx.altOn = it.alt }
+        }
+    }
+}
+
+/**
+ * 屏幕视图（像素通道，ADR-10）：与终端**平行**的另一条通道，控件自持 `/screen` socket。
+ * 终端解释不了的东西（GUI 弹窗）看这里。
+ */
+private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = false) {
+    AirScreen {
+        attr {
+            flex(1f)
+            marginTop(8f)
+            if (gapRight) marginRight(6f)
+            host(ctx.activeHost)
+            port(ctx.activePort)
+            pin(ctx.activePin)
+            // 手机屏不需要全分辨率；低帧率 + 只发变化已经够用
+            maxWidth(1280)
+            maxFps(5)
+        }
+        event {
+            status { ctx.status = it }
+        }
+    }
+}
+
+/** 「视图」菜单里的一项：选中即应用并收起菜单。 */
+private fun ViewContainer<*, *>.viewOption(label: String, mode: Int, ctx: ConsoleCtx) {
+    tabButton(label, { ctx.viewLayout == mode }) {
+        ctx.viewLayout = mode
+        ctx.viewMenuOpen = false
     }
 }
