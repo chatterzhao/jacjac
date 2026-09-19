@@ -26,7 +26,7 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 
 ## 2. 编译
 
-项目根目录：`aircontrol-phase0/`
+项目根目录：**仓库根**（即 `main` 所在的工作区；按阶段开发时可能是某个 worktree，命令不变）
 
 ### 2.1 后端模块（daemon / client / term）
 
@@ -383,7 +383,10 @@ Phase 1 将安装脚本从 Phase 4 前移（roadmap-review.md §5）。
 
 | 文档 | 内容 |
 |---|---|
+| [../CONTRIBUTING.md](../CONTRIBUTING.md) | **新人入口**：环境 → 编译 → 连手机 → 贡献约定 |
+| [device-debugging.md](device-debugging.md) | **真机（无数据线）**：Tailscale/局域网、装 APK、adb 无线调试、SSH |
 | [dev-environment.md](dev-environment.md) | deck 容器化开发环境详解 |
+| [remote-desktop-design.md](remote-desktop-design.md) | 像素通道（`/screen`）落地与验证 |
 | [architecture.md](architecture.md) | ADR-5 部署设计、屏幕捕获矩阵 |
 | [phase0-acceptance.md](phase0-acceptance.md) | 验收报告、链路矩阵、复现步骤 |
 | [terminal-pipe-design.md](terminal-pipe-design.md) | PTY 管道设计、验证步骤 |

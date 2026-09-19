@@ -167,8 +167,34 @@ tailscale status --json | grep -i sshHostKeys   # 有 key 才算开成功
 | 模拟器全链路（连接 → 终端 → 屏幕 → 切回） | ✅ **已实测** | `remote-desktop-design.md` §10.5；屏幕区 55,901 色 vs 终端 1,224 色 |
 | Tailscale 地址上 daemon 可达 | ✅ **已实测** | `curl http://<MAC_TAILSCALE_IP>:8080/` → HTTP 404（端口活着） |
 | Tailscale 地址上 APK 可下载 | ✅ **已实测** | HTTP 200，包大小与本地一致 |
-| **真机**装包 + 连接 | ⏳ **待实机复核** | 需要手机侧 Tailscale 在线 |
+| **真机**：下载 + 安装 | ✅ **已实测** | 分发服务日志：手机侧 `GET /aircontrol.apk` → `200` |
+| **真机**：连接 + 终端可用 | ✅ **已实测** | daemon 日志：`/term attach（58x14）`（58×14 是手机的真实网格）→ `<- Prompt`（手机确实发出了命令） |
+| **真机**：屏幕通道 | ⏳ **待复核** | 该次会话日志里**只有 `/term attach`，没有 `/screen attach`**；原因未查明（见下） |
 | adb 无线调试 | ⏳ **待实机复核** | 标准流程，未在本机实操 |
 | SSH（链路 D） | ❌ **当前不可用** | 本机 22 端口无监听，Tailscale SSH 未启用（0 host key） |
+
+### 6.1 一个待查的观察
+
+真机会话的完整日志是：
+
+```
+[daemon] /term attach（58x14）
+[daemon] <- Prompt
+[daemon] /term detach
+```
+
+`/term attach` → `<- Prompt` 说明**真机确实驱动了真终端**；但随后 `/term detach`
+（终端 socket 被客户端关掉），且**没有出现 `/screen attach`**。
+
+可能的原因（按可能性排）：
+1. 当时没有点「屏幕」，只是离开了终端页；
+2. 点了「屏幕」，但 `AirScreenRenderView` 没建连——**若是这种，就是 bug**；
+3. 页面重组导致终端视图被销毁。
+
+**在屏幕上跑通之前，不要把这一行写成 ✅。** 复核方法：点「屏幕」，看 daemon 日志有没有
+
+```
+[daemon] /screen attach …
+```
 
 > 复核通过后请把对应行改成 ✅ 并补上日期——**「应该能跑」不算数**（phase0-acceptance 的口径）。

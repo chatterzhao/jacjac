@@ -1,0 +1,211 @@
+# 参与 AirControl
+
+> 面向第一次接触本仓库的人。目标：**从零到「手机上跑起来」**，并知道去哪儿找细节。
+> 具体命令不在这里重复——本文只给**路线、约定和入口**。
+> 部署细节看 [docs/deployment.md](docs/deployment.md)，真机连接看 [docs/device-debugging.md](docs/device-debugging.md)。
+
+---
+
+## 0. 先读这三条红线（不读容易跑偏）
+
+AirControl 是**管道**，不是 Agent：**手机是屏幕，PC/云是主机，AI 是手。**
+三条红线（全文见 [docs/overview.md](docs/overview.md) §3）：
+
+1. **管道与水源** —— 绝不自己造 Agent。底层 CLI 是水源；水源出问题靠**换脑**解决。
+2. **Vibe 化操作** —— 去 SSH 化：给的是 Action Sheet 和模糊搜索，不是命令行记忆。
+3. **知情即控制** —— 只统计**链路**流量并透明展示，不做自作聪明的后台限流。
+
+判断一个新功能该不该做，只有一句话（[docs/scope-and-differentiation.md](docs/scope-and-differentiation.md) §4）：
+
+> **这件事的决定权在 CLI（水源）还是在管道？**
+
+落到代码上就一条：**管道只搬运，不理解内容。**
+终端搬字节、屏幕搬像素，**都不做逐 CLI / 逐应用适配**。
+一旦你想「识别一下屏幕上是什么窗口」或「解析一下这个 TUI 的输出」——就出界了。
+
+---
+
+## 1. 五分钟跑起来
+
+### 1.1 装环境
+
+| 依赖 | 版本 | 用途 |
+|---|---|---|
+| **JDK** | 17 | daemon / client / term |
+| **tmux** | 任意 | daemon 的会话管理（重连重绘靠它） |
+| **Node.js** | ≥18 | PTY 验证工具 |
+| **Android SDK** | platform-tools + build-tools 34 | 控制端 APK |
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+```
+
+> 安装方式与注意事项见 [docs/deployment.md](docs/deployment.md) §1。
+
+### 1.2 编译
+
+```bash
+# 后端三模块（在仓库根）
+./gradlew build                 # 编译
+./gradlew test                  # 全部测试
+
+# Android 控制端（app/ 是**独立的 Gradle 构建**，Kotlin 版本也不同）
+cd app && ./gradlew :androidApp:assembleDebug
+```
+
+产物：
+- daemon → `daemon/build/install/daemon/bin/daemon`
+- APK → `app/androidApp/build/outputs/apk/debug/androidApp-debug.apk`
+
+> ⚠️ `app/` 与根构建隔离：**不要在 `app/` 外面跑 `:androidApp:*`**，会找不到模块。
+
+### 1.3 起执行端
+
+```bash
+./gradlew :daemon:installDist
+./daemon/build/install/daemon/bin/daemon --ws-port 8080 --pin <PIN> --session aircontrol
+```
+
+启动后会打印一个二维码和一条连接串：
+
+```
+aircontrol://connect?host=<IP>&port=8080#pin=<PIN>
+```
+
+**这条串就是全部配置**——手机端不用手输地址、端口、PIN。
+
+### 1.4 连控制端（三选一）
+
+| 方式 | 适合 | 怎么做 |
+|---|---|---|
+| **模拟器** | 最快，不用手机 | [deployment.md](docs/deployment.md) §5。App 里主机填 `10.0.2.2` |
+| **真机 + Tailscale** ⭐ | 日常 | [device-debugging.md](docs/device-debugging.md)。地址填 Tailscale IP，**走流量也行** |
+| **真机 + 局域网** | 临时 | 同上，地址填 `ipconfig getifaddr en0` |
+
+**装 APK 不需要数据线**：仓库根起个 `python3 -m http.server`，手机浏览器下载安装即可
+（详见 [device-debugging.md](docs/device-debugging.md) §2）。
+
+### 1.5 配置手机端
+
+打开 App，**粘贴连接串**（比手输三个字段快），或手填主机 / 端口 / PIN。
+点 **连接**；顶栏出现「已连接 · pty」就是成了。
+
+主区域可以在 **终端 ⇄ 屏幕** 之间切换——它们是同一根管道的两种保真度，不是两个功能。
+
+---
+
+## 2. 仓库结构
+
+| 路径 | 是什么 |
+|---|---|
+| `daemon/` | **执行端**（Kotlin/JVM）。内嵌 WebSocket、管 tmux、接 AI CLI、采集屏幕 |
+| `daemon/native/macos/` | 屏幕采集的 macOS 原生 shim（ScreenCaptureKit 是 ObjC，JNA 调不了） |
+| `client/` | **JVM 控制端库 + 冒烟工具**。也是线协议的参考实现 |
+| `term/` | 终端模拟器核心（vendored Termux，Apache-2.0）+ JVM 垫片 |
+| `app/` | **Android 控制端**（Kuikly + KMP），独立 Gradle 构建 |
+| `vendor/` | 第三方源码（许可证逐条核对过，见各目录 README） |
+| `docs/` | 文档体系，入口是 [docs/README.md](docs/README.md) |
+| `references/` | 外部参考项目源码，**gitignore，不入库** |
+
+### 三条数据通道
+
+| 通道 | 内容 | 谁在渲染 |
+|---|---|---|
+| `/ws` | JSON 控制面（审批、会话清单、能力协商） | — |
+| `/term` | **VT 字节流** | 客户端终端模拟器 |
+| `/screen` | **编码后的像素**（分块增量） | 客户端解码贴图 |
+
+设计分别见 [terminal-pipe-design.md](docs/terminal-pipe-design.md) 与
+[remote-desktop-design.md](docs/remote-desktop-design.md)。
+
+---
+
+## 3. 贡献约定
+
+### 3.1 分支与 worktree
+
+`main` 是主干。功能开发建议开 worktree，一个阶段一个：
+
+```bash
+git worktree add ../aircontrol-<阶段> -b feature/<阶段>
+git worktree list
+```
+
+### 3.2 提交信息
+
+Conventional Commits + 中文正文。**正文说清「为什么」，不只是「做了什么」**：
+
+```
+feat(daemon): 像素通道 Stage A —— 原生采集 + 分块增量 + JPEG（ADR-10）
+
+- 采集层：Capturer 接口 + ScreenCaptureKitCapturer（JNA）+ AwtCapturer 兜底
+  （说明为什么必须这么做、踩了什么坑）
+```
+
+### 3.3 文档体例
+
+- **状态标记**：`[原稿]` = 讨论稿既有决策，不再动摇；`[补充]` = 整理/对标后补齐，**需评审转正**。
+- **ADR 编号**连续递增（当前到 ADR-10），实质性决策单独立篇并在
+  [architecture.md](docs/architecture.md) §4 登记。
+- **每篇文档开头写上上游链接**，便于追溯。
+- 新增文档要登记进 [docs/README.md](docs/README.md) 的文档地图。
+- **不写「应该能跑」**：结论要么有实测依据，要么明确标 `[补充]`/待验证。
+
+### 3.4 验证文化
+
+> 项目口径（[phase0-acceptance.md](docs/phase0-acceptance.md)）：
+> **结果来自实测，不是「应该能跑」。**
+
+- 行为改动**必须有测试**；能无头跑的逻辑不要依赖屏幕/设备。
+- 环境相关的用例（需要真实屏幕、模拟器）用 **skip 而不是 fail**，别在无头环境报假红，
+  但也别用它掩盖「根本没跑」。
+- 文档里的验证状态分三档：**已实测 / 待复核 / 当前不可用**，不许含糊。
+
+### 3.5 许可证纪律
+
+**引任何第三方代码前先查许可证。** 项目当前的结论（[references.md](docs/references.md) §6）：
+
+| 能用 | 不能用 |
+|---|---|
+| MIT / Apache-2.0 / BSD（libwebp、libvpx、openh264、Guacamole、Termux 的 `terminal-emulator`） | **GPL / AGPL**（RustDesk 是 AGPL，**只能读架构，不可复制代码**） |
+
+`vendor/` 下每个目录都要有 README 说明**来源、tag、许可证依据**。
+
+### 3.6 `references/` 只读
+
+外部项目源码放 `references/`（gitignore，不入库），**只作对照阅读**。
+它的 `README.md` 索引记录了每个项目的来源、克隆时间与「最有参考价值的文件」。
+
+---
+
+## 4. 深入阅读
+
+| 想了解 | 看 |
+|---|---|
+| 产品定位、术语、场景 | [docs/overview.md](docs/overview.md) |
+| 系统拓扑、跨 OS 矩阵、全部 ADR | [docs/architecture.md](docs/architecture.md) |
+| 什么做、什么不做 | [docs/scope-and-differentiation.md](docs/scope-and-differentiation.md) |
+| 线协议、错误码、重连状态机 | [docs/protocol.md](docs/protocol.md) |
+| 终端管道为什么这么设计 | [docs/terminal-pipe-design.md](docs/terminal-pipe-design.md) |
+| 像素通道/远程桌面怎么落地 | [docs/remote-desktop-design.md](docs/remote-desktop-design.md) |
+| 安全模型（配对/授权/加密） | [docs/security.md](docs/security.md) |
+| 接入 AI CLI 的能力阶梯 | [docs/integration-strategy.md](docs/integration-strategy.md) |
+| 编译/运行/容器/排障 | [docs/deployment.md](docs/deployment.md) |
+| 真机无数据线连接 | [docs/device-debugging.md](docs/device-debugging.md) |
+| 路线图与阶段红线 | [docs/roadmap.md](docs/roadmap.md) |
+
+---
+
+## 5. 常见坑
+
+| 症状 | 原因 |
+|---|---|
+| `Unable to locate a Java Runtime` | 没设 `JAVA_HOME`（见 §1.1） |
+| Gradle 报 `Operation not permitted` 写 `~/.gradle` | 沙箱/权限限制，需要放宽对用户级缓存的写权限 |
+| 找不到 `:androidApp:*` | 在根构建里跑了；要 `cd app` 再跑 |
+| App 连不上 daemon | 手机与执行端网络不通；真机看 [device-debugging.md](docs/device-debugging.md) §5 |
+| daemon 起了但没反应 | 看日志有没有 `/term attach`；没有就是连接没到，不是终端的问题 |
+| macOS 采集失败 | 屏幕录制权限（系统设置 → 隐私与安全性 → 屏幕录制） |
+| 原生采集库加载失败 | JNA **只认绝对路径**；相对路径会被当成库名 |
