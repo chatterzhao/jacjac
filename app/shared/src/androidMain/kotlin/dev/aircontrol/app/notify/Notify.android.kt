@@ -30,6 +30,8 @@ actual fun postApprovalNotification(tool: String, detail: String) {
         title = "大脑在等你批准",
         text = "$tool：$detail",
         priority = NotificationCompat.PRIORITY_HIGH,
+        // 点通知直达审批，而不是"打开应用然后你自己找"
+        deepLink = DEEP_LINK_APPROVAL,
     )
 }
 

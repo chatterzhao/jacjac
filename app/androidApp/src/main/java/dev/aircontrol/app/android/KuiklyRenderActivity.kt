@@ -1,6 +1,7 @@
 package dev.aircontrol.app.android
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -9,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import dev.aircontrol.app.deeplink.DeepLink
 import dev.aircontrol.app.scan.ScanBridge
 import com.tencent.kuikly.core.render.android.adapter.KuiklyRenderAdapterManager
 import com.tencent.kuikly.core.render.android.IKuiklyRenderExport
@@ -55,6 +57,8 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
                     .setBeepEnabled(false),
             )
         }
+        // 深链：冷启动时 intent.data 就是那个 aircontrol://…
+        DeepLink.deliver(intent?.dataString)
         delegator.onAttach(container, "", PAGE_NAME, mapOf("appId" to 1))
     }
 
@@ -63,6 +67,28 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+    }
+
+    /**
+     * 应用已在跑时又收到一个 aircontrol://…（点通知、点聊天里的链接）。
+     *
+     * manifest 里声明了 `singleTask`，所以不会新建实例，而是走到这里。
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val uri = intent.dataString ?: return
+        // ⚠️ **必须丢到后台线程投递，不能在主线程碰 Kuikly。**
+        //
+        // Kuikly 的页面逻辑跑在专用 KTV 线程上，它的 `callNative` 里有
+        // `assert(!isMainThread())`——**在主线程调用任何 Kuikly API（连 setTimeout）
+        // 都会断言失败把应用搞崩**。实测崩过两次：
+        //   ① 直接在 onNewIntent 里投递 → 崩
+        //   ② 换成 container.post（仍在主线程）→ 照样崩
+        //
+        // 项目里的 AirTerminalRenderView 也是从后台线程回调进 Kuikly 的，
+        // 同一个道理。这里起个短线程投递即可——一次点击，开销可忽略。
+        Thread({ DeepLink.deliver(uri) }, "aircontrol-deeplink").start()
     }
 
     override fun onResume() {
@@ -78,6 +104,7 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
     override fun onDestroy() {
         // 解绑：这个 lambda 捕获了 Activity，留着会泄漏
         ScanBridge.launcher = null
+        DeepLink.onArrive = null
         super.onDestroy()
         delegator.onDetach()
     }

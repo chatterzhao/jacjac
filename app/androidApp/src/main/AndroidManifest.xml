@@ -19,10 +19,20 @@
             android:name=".KuiklyRenderActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 深链 aircontrol://…：从通知、聊天工具、浏览器都能直接进到应用。
+                 singleTask 保证已经在跑时**复用同一个实例**并走 onNewIntent，
+                 而不是又叠一个新 Activity（那会开出第二个 WebSocket 连接）。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="aircontrol" />
             </intent-filter>
         </activity>
     </application>

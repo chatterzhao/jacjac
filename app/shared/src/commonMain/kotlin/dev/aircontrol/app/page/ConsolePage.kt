@@ -31,6 +31,9 @@ import dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION
 import dev.aircontrol.app.protocol.CLIENT_VERSION
 import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.SessionState
+import dev.aircontrol.app.deeplink.DeepLink
+import dev.aircontrol.app.deeplink.DeepLinkAction
+import dev.aircontrol.app.deeplink.parseDeepLink
 import dev.aircontrol.app.scan.scanQrCode
 import dev.aircontrol.app.store.ConnEntry
 import dev.aircontrol.app.update.DOWNLOAD_PAGE
@@ -85,6 +88,15 @@ internal class ConsolePage : Pager() {
     override fun created() {
         super.created()
         ctx = ConsoleCtx(pagerId)
+        // 深链：冷启动取走挂起的 URI；热启动由宿主 onNewIntent 回调进来。
+        //
+        // ⚠️ **热启动必须过一层 setTimeout**。onNewIntent 是 Android 回调，
+        // 不在 Kuikly 的渲染上下文里；在那里直接改 observable 会让 `vif` 立刻去
+        // 摘子树，而 `removeRenderView` 会 callNative 并**断言失败**——
+        // 实测崩过：冷启动没事（created() 在渲染上下文内），热启动必崩。
+        // 和 refresh() / checkUpdate() / startScan() 是同一个路子。
+        DeepLink.onArrive = { uri -> setTimeout(pagerId, 0) { ctx.handleDeepLink(uri) } }
+        DeepLink.consumePending()?.let { uri -> setTimeout(pagerId, 0) { ctx.handleDeepLink(uri) } }
     }
 
     override fun pageWillDestroy() {
@@ -804,6 +816,32 @@ internal class ConsoleCtx(private val pagerId: String) {
                 pair()
                 settingsOpen = false
             }
+        }
+    }
+
+    /**
+     * 处理一条 `aircontrol://…` 深链。
+     *
+     * 从通知点开、从聊天工具点链接、从浏览器打开——都走这里。
+     * **不认识的一律只提示，不猜着做**：猜错会做出用户没要求的事
+     * （比如把一段莫名其妙的串当地址去连）。
+     */
+    fun handleDeepLink(uri: String) {
+        if (!alive) return // 页面已销毁：别再往一个死掉的 pager 里塞更新
+        when (val action = parseDeepLink(uri)) {
+            is DeepLinkAction.Connect -> {
+                pairingText = uri
+                pair()
+                settingsOpen = false
+                drawerOpen = false
+            }
+            DeepLinkAction.Open -> {
+                // 只是"把应用打开"。审批卡是主页内联的，有就看得见——
+                // 所以这里只需要把浮层收掉，别挡住它。
+                settingsOpen = false
+                drawerOpen = false
+            }
+            DeepLinkAction.Unknown -> status = "认不出的链接：$uri"
         }
     }
 

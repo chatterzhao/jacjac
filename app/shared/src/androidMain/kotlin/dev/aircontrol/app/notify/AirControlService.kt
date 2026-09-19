@@ -49,17 +49,31 @@ private fun buildKeepAliveNotification(context: Context, status: String): Notifi
         .setContentIntent(launchIntent(context))
         .build()
 
-/** 点通知回到 App：用启动 Intent，库模块不必知道宿主的 Activity 类名。 */
-internal fun launchIntent(context: Context): PendingIntent? {
+/**
+ * 点通知回到 App。
+ *
+ * **带上 `aircontrol://` 深链**而不是裸启动 Intent：这样宿主走的是同一条
+ * 深链通路，通知真正"把人送到该去的地方"，而不是"打开应用然后你自己找"。
+ *
+ * 仍然用 `getLaunchIntentForPackage` 拿到入口 Activity——库模块不该知道
+ * 宿主 Activity 的类名（那是宿主自己的事）。深链只是在它上面加一个 data。
+ */
+internal fun launchIntent(context: Context, deepLink: String? = null): PendingIntent? {
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
     intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    if (deepLink != null) intent.data = android.net.Uri.parse(deepLink)
     return PendingIntent.getActivity(
         context,
-        0,
+        // 不同深链必须是不同的 requestCode，否则 PendingIntent 会复用旧的
+        // （FLAG_UPDATE_CURRENT 会按 extras 更新，但 data 变了得换 code 才可靠）
+        deepLink?.hashCode() ?: 0,
         intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 }
+
+/** 审批通知专用：点开就去审批。 */
+internal const val DEEP_LINK_APPROVAL = "aircontrol://approval"
 
 /** 通知通道与发送。 */
 internal object AirNotifier {
@@ -70,8 +84,20 @@ internal object AirNotifier {
     const val APPROVAL_ID = 1002
     const val BRAIN_EXIT_ID = 1003
 
-    /** 每条通知都带启动 Intent，点哪条都回到 App（审批卡片就在首页）。 */
-    fun post(context: Context, id: Int, title: String, text: String, priority: Int) {
+    /**
+     * 发一条需要人注意的通知。
+     *
+     * [deepLink] 决定点开之后去哪：审批用 [DEEP_LINK_APPROVAL]。
+     * 默认不带——那种情况就是"回到应用"，也够用。
+     */
+    fun post(
+        context: Context,
+        id: Int,
+        title: String,
+        text: String,
+        priority: Int,
+        deepLink: String? = null,
+    ) {
         ensureChannels(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ATTENTION)
             .setContentTitle(title)
@@ -82,7 +108,7 @@ internal object AirNotifier {
             .setPriority(priority)
             .setAutoCancel(true)
             .setContentIntent(
-                launchIntent(context) ?: return,
+                launchIntent(context, deepLink) ?: return,
             )
             .build()
         runCatching {
