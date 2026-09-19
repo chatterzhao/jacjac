@@ -1,0 +1,174 @@
+# 真机调试：无数据线连接 macOS
+
+> 上游：[deployment.md](deployment.md)（编译/模拟器/容器）、[remote-desktop-design.md](remote-desktop-design.md)、[security.md](security.md)
+> 状态：`[补充]`，需评审转正。
+>
+> 🔒 **本文已脱敏**：不含真实 IP、Tailscale 设备名、用户名与 PIN，一律写成
+> `<MAC_TAILSCALE_IP>` / `<PIN>` / `<手机设备名>` 这类占位符。贴给别人看之前不用再删一遍。
+
+## 0. 一句话结论
+
+真机调试**全程不需要数据线**——但这里有**四条互相独立的链路**，先分清楚，不然会互相误导：
+
+| # | 链路 | 用途 | 需要什么 | 本文状态 |
+|---|---|---|---|---|
+| **A** | App ↔ daemon | 产品本身跑起来 | 手机与执行端网络互通 | ✅ 已实测 |
+| **B** | 装 APK | 把包弄进手机 | 任意文件传输（本地 HTTP 最省事） | ✅ 已实测 |
+| **C** | adb | 看日志、装包、截图 | Android 11+ 的**无线调试** | ⏳ 待实机复核 |
+| **D** | SSH | 手机命令行登进 Mac | macOS **打开「远程登录」** | ❌ **默认是关的** |
+
+> ⚠️ **A 与 D 没有任何关系。** 产品链路走的是 WebSocket（`/ws`、`/term`、`/screen`），
+> 不是 SSH。SSH 只是「用手机上 Mac 敲命令」的便利，**不是产品运行的必要条件**。
+> 这一点容易记混：ADR-1 里那个「执行端内嵌 SSH Server」**尚未实现**，当前 daemon 只有 WebSocket。
+
+## 1. 网络：优先 Tailscale
+
+### 1.1 为什么
+
+| | 局域网 / 手机热点 | **Tailscale** |
+|---|---|---|
+| 手机必须同 Wi-Fi | ✅ 必须 | ❌ 不用，用流量也行 |
+| 换网络后 | 地址变，要重新配对 | **地址不变** |
+| daemon 打印的连接串 | 打的是 Tailscale 地址，**反而用不了** | ✅ **直接可用** |
+| 链路上 | 明文 `ws://` | **WireGuard 加密** |
+
+最后一行值得单独说：Tailscale 给的是**传输层加密**，Wi-Fi 上的旁人看不到屏幕像素。
+但**它换不来授权**——[security.md](security.md) 那几条（按能力授权、被观看提示、Token 吊销）
+依然没做。**保密有了，授权还没有。**
+
+### 1.2 地址从哪来
+
+```bash
+ipconfig getifaddr en0     # 局域网地址（如手机热点网段）
+tailscale ip -4            # Tailscale 地址
+tailscale status           # 确认对端设备是否 online
+```
+
+> **一个当前的坑**：daemon 启动时打印的连接串由 `PairingQr.advertiseHost()` 生成，
+> 它**优先选 Tailscale**（100.64.0.0/10 段），其次才是普通内网 IPv4。
+> 也就是说：**装了 Tailscale 的机器，打印出来的就是 Tailscale 地址**。
+> 所以手机也在同一个 tailnet 时，**那条串直接用**；手机不在 tailnet 时才需要手改成局域网地址。
+
+## 2. 链路 A + B：装包并用起来（不用 adb）
+
+### 2.1 起两个服务
+
+```bash
+# 执行端
+cd <repo>
+./gradlew :daemon:installDist
+./daemon/build/install/daemon/bin/daemon --ws-port 8080 --pin <PIN> --session aircontrol
+# 启动后会打印二维码和形如 aircontrol://connect?host=<IP>&port=8080#pin=<PIN> 的连接串
+
+# APK 分发（另开一个终端）
+mkdir -p /tmp/apk
+cp app/androidApp/build/outputs/apk/debug/androidApp-debug.apk /tmp/apk/aircontrol.apk
+cd /tmp/apk && python3 -m http.server 8099 --bind 0.0.0.0
+```
+
+### 2.2 手机侧
+
+1. 手机浏览器打开 `http://<MAC_TAILSCALE_IP>:8099/` → 点 `aircontrol.apk` → 下载 → 安装
+   （系统会要求允许「安装未知应用」）
+2. 打开 App，**要么**把连接串粘进「配对」框，**要么**手填三个字段：
+
+   | 字段 | 值 |
+   |---|---|
+   | 主机 | `<MAC_TAILSCALE_IP>` |
+   | 端口 | `8080` |
+   | PIN | `<PIN>` |
+
+3. 点 **连接** → 点 **屏幕**
+
+> **把连接串弄到手机上**：微信「文件传输助手」发给自己，手机上复制粘贴，比手输三个字段快。
+> ⚠️ App **没有扫码器**（`配对` 是粘贴框）——二维码只能用来下载 APK，不能用来配对。
+
+### 2.3 一个已知的摩擦力
+
+App 的 `DEFAULT_HOST` 是 `10.0.2.2`（**模拟器专用**的宿主机别名）。真机上必须改成实际地址。
+用「粘贴连接串」可以绕开；纯手输则每次都要改。
+
+## 3. 链路 C：adb 无线调试（Android 11+）
+
+不需要先用线激活，**从零开始就能无线配对**。
+
+**手机端**：设置 → 开发者选项 → **无线调试** → 打开 → 点「**使用配对码配对设备**」
+（页面上有两个不同端口：一个**配对端口** + 6 位配对码，另一个**调试端口**）
+
+**Mac 端**：
+
+```bash
+export ANDROID_HOME=<你的 Android SDK>
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+
+adb pair <手机IP>:<配对端口>      # 提示时输入手机上的 6 位配对码
+adb connect <手机IP>:<调试端口>
+adb devices                       # 出现设备即成功
+
+# 之后照常
+adb install -r app/androidApp/build/outputs/apk/debug/androidApp-debug.apk
+adb logcat | grep -i aircontrol
+adb exec-out screencap -p > /tmp/shot.png
+```
+
+> 坑：
+> - **配对端口 ≠ 调试端口**，是两个，别填错。
+> - 手机重启、切网、关过无线调试后通常要**重新配对**。
+> - `adb pair` 只认**配对码**那条路径；直接 `adb connect` 到未配对设备会失败。
+
+## 4. 链路 D：SSH（可选，且**默认不可用**）
+
+如果只是想「用手机给 Mac 发命令」，才需要这条。**它和产品运行无关。**
+
+### 4.1 先确认它到底开没开
+
+```bash
+lsof -nP -iTCP:22 -sTCP:LISTEN     # 有输出才是开着
+```
+
+**注意**：`launchctl print-disabled system | grep sshd` 显示 `enabled` **不代表远程登录开着**——
+那只说明服务没被管理员禁用。**以 22 端口有没有监听为准。**
+
+### 4.2 两种开法（选一个）
+
+**普通 OpenSSH**：系统设置 → 通用 → 共享 → **远程登录** → 打开。
+然后手机上（Termux 等）：`ssh <用户名>@<MAC_TAILSCALE_IP>`
+
+**Tailscale SSH**（更省事，不用开 22 端口、不用管密钥）：
+```bash
+tailscale up --ssh
+tailscale status --json | grep -i sshHostKeys   # 有 key 才算开成功
+```
+然后手机上：`ssh <MAC_TAILSCALE_IP>`
+
+> 两条都要**你自己在 Mac 上操作**（需要管理员权限），脚本化不了。
+
+## 5. 排障
+
+| 现象 | 先看什么 |
+|---|---|
+| App 连不上 | `tailscale status` 里手机是不是 **online**；Mac 上 `lsof -nP -iTCP:8080 -sTCP:LISTEN` 有没有 |
+| App 连上但屏幕黑 | daemon 日志有没有 `/screen attach ...`；有就是采集/渲染，没有就是连接没到 |
+| daemon 没收到任何连接 | 手机用的地址对不对（Tailscale 还是局域网）；`tailscale ping <手机>` 通不通 |
+| 采集失败 | macOS 屏幕录制权限（系统设置 → 隐私与安全性 → 屏幕录制） |
+| adb connect 失败 | 配对端口填错 / 没先 `adb pair` / 手机锁屏了 |
+| Tailscale 时断时续 | Android 把 VPN 后台杀了：设置 → 应用 → Tailscale → 电池 → **不优化** |
+
+**daemon 日志里通了的标志**：
+
+```
+[daemon] /screen attach 1280x832 @5fps 采集=ScreenCaptureKit 原生采集（…）；编码=客户端支持 [jpeg]，取交集里最强的 jpeg
+```
+
+## 6. 验证状态（**别把「待验证」当「已验证」**）
+
+| 项 | 状态 | 依据 |
+|---|---|---|
+| 模拟器全链路（连接 → 终端 → 屏幕 → 切回） | ✅ **已实测** | `remote-desktop-design.md` §10.5；屏幕区 55,901 色 vs 终端 1,224 色 |
+| Tailscale 地址上 daemon 可达 | ✅ **已实测** | `curl http://<MAC_TAILSCALE_IP>:8080/` → HTTP 404（端口活着） |
+| Tailscale 地址上 APK 可下载 | ✅ **已实测** | HTTP 200，包大小与本地一致 |
+| **真机**装包 + 连接 | ⏳ **待实机复核** | 需要手机侧 Tailscale 在线 |
+| adb 无线调试 | ⏳ **待实机复核** | 标准流程，未在本机实操 |
+| SSH（链路 D） | ❌ **当前不可用** | 本机 22 端口无监听，Tailscale SSH 未启用（0 host key） |
+
+> 复核通过后请把对应行改成 ✅ 并补上日期——**「应该能跑」不算数**（phase0-acceptance 的口径）。
