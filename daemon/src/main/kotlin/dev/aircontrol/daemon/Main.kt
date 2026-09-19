@@ -74,6 +74,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -145,8 +146,22 @@ class DaemonServer(
      */
     private val registry: SessionRegistry = SessionRegistry(),
 ) {
-    /** PoC 只允许一个客户端；null 表示无连接。 */
-    private val client = AtomicReference<WebSocketSession?>(null)
+    /**
+     * 所有在线客户端。
+     *
+     * ## 为什么是集合而不是一个
+     *
+     * 早先这里只允许**一个**客户端（PoC 时代的限制），第二个连上来会被
+     * `close("another client is connected")` 踢掉。
+     *
+     * 那跟产品自己的功能直接矛盾：数据模型支持多设备、App 上有「+ 新建连接」，
+     * **而服务端只让一台手机连**。症状特别难查——手机 TCP/WS 都握手成功
+     * （看起来"连上了"），然后立刻被服务端关闭，App 于是不断重试，
+     * 用户看到的就是**永远"连接中"**。
+     *
+     * 一台手机连着、另一台就连不上，正是这个原因。
+     */
+    private val clients: MutableSet<WebSocketSession> = ConcurrentHashMap.newKeySet()
 
     /**
      * 当前接入层。它是**大脑**的属性，会随换脑变化（ADR-8），
@@ -201,10 +216,9 @@ class DaemonServer(
     // ---- WS ----
 
     private suspend fun WebSocketSession.handleClient() {
-        if (!client.compareAndSet(null, this)) {
-            close(CloseReason(CloseReason.Codes.NORMAL, "another client is connected"))
-            return
-        }
+        // 允许多个客户端同时在线（多台手机 / 一台手机多个页面）。
+        // 早先这里是"只允许一个"，导致第二台设备永远连不上。
+        clients.add(this)
         try {
             if (!authenticate()) return
             // 会话要先建出来，接入层才探测得到 pane 里跑的是什么大脑
@@ -225,8 +239,10 @@ class DaemonServer(
             // 客户端正常断开
         } finally {
             // 在途审批随连接作废：不当作「拒绝」，交还 CLI 自己处理
-            broker.cancelAll()
-            client.compareAndSet(this, null)
+            // 只在**最后一个**客户端断开时作废在途审批——
+            // 还有别的手机在线的话，那个审批对它们仍然有效
+            clients.remove(this)
+            if (clients.isEmpty()) broker.cancelAll()
         }
     }
 
@@ -750,10 +766,21 @@ class DaemonServer(
     private suspend fun WebSocketSession.sendJson(message: AirMessage) =
         send(Frame.Text(encodeMessage(message)))
 
-    /** 从路由协程推消息给手机；无连接返回 false。 */
+    /**
+     * 从路由协程推消息给**所有**在线手机；一台都没有返回 false。
+     *
+     * 审批这类消息必须**广播**：哪台手机在线就推给哪台，
+     * 谁先点谁的决定算数（后到的会被 `E_APPROVAL_STALE` 挡住）。
+     * 只推给"某一个"的话，用户拿着另一台手机就永远等不到。
+     */
     private suspend fun pushToClient(message: AirMessage): Boolean {
-        val ws = client.get() ?: return false
-        return runCatching { ws.send(Frame.Text(encodeMessage(message))) }.isSuccess
+        if (clients.isEmpty()) return false
+        val text = Frame.Text(encodeMessage(message))
+        var any = false
+        for (ws in clients.toList()) {
+            if (runCatching { ws.send(text) }.isSuccess) any = true
+        }
+        return any
     }
 
     // ---- 钩子桥（L2：Claude Code hooks） ----
@@ -824,7 +851,7 @@ class DaemonServer(
     private suspend fun ApplicationCall.handleHookRequest() {
         val body = runCatching { receiveText() }.getOrDefault("")
         upgradeToHookedIfAuto()
-        if (client.get() == null) {
+        if (clients.isEmpty()) {
             // 没有手机在线：不拦，交还 CLI 自己的确认流程
             respondText(HOOK_DEFER, ContentType.Application.Json)
             return

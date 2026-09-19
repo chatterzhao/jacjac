@@ -149,7 +149,12 @@ internal class ConsolePage : Pager() {
                 View {
                     attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
                     actionButton("☰ 会话", Color(IDLE_BG)) { ctx.drawerOpen = true }
-                    actionButton("⚙ 设置", Color(IDLE_BG)) { ctx.settingsOpen = true }
+                    // 设置平时在**抽屉底部**（齿轮），不占顶栏。
+                    // 但**一台设备都没有**的时候顶栏得留个入口——
+                    // 否则新用户打开 App 会不知道从哪开始（抽屉里也没什么可看的）。
+                    vif({ ctx.devices.isEmpty() }) {
+                        actionButton("⚙ 设置", Color(IDLE_BG)) { ctx.settingsOpen = true }
+                    }
                     // 当前设备的状态点也放一个到顶栏：抽屉关着时也能一眼看到
                     // 「有没有人在等我」——这是参考实现里最有用的一处设计。
                     vif({ ctx.connected }) {
@@ -164,13 +169,20 @@ internal class ConsolePage : Pager() {
                 //
                 // 连上之后**不再摆输入框**——那些是一次性配置，长期占着首屏没意义。
                 // 要再连一台就点「新建连接」，它把设置页打开。
-                vif({ ctx.devices.isNotEmpty() }) {
+                vif({ ctx.connHistory.isNotEmpty() || ctx.devices.isNotEmpty() }) {
                     View {
                         attr { marginTop(10f) }
+                        // 「连接历史」而不是「已连接」：这里列的是**你连过的每一台**
+                        // 以及它现在的状态，不只是当前通着的那台——
+                        // 断了的、失败的同样要看得到（否则用户不知道刚才那次怎么了）。
                         Text {
-                            attr { text("已连接"); fontSize(11f); color(Color(0xFF8AB4F8)) }
+                            attr { text("连接历史"); fontSize(11f); color(Color(0xFF8AB4F8)) }
                         }
-                        for (device in ctx.devices) connectedDeviceRow(device, ctx)
+                        for (entry in ctx.connHistory) connectionStatusRow(entry, ctx)
+                        // 历史里没有、但当前又连着的（比如刚用深链连上还没记档）补上
+                        for (device in ctx.devices.filter { d -> ctx.connHistory.none { it.key == d.device.id } }) {
+                            connectedDeviceRow(device, ctx)
+                        }
                         View {
                             attr { marginTop(8f) }
                             actionButton("+ 新建连接", Color(0xFF2E7D32)) {
@@ -376,6 +388,70 @@ internal class ConsolePage : Pager() {
                 // 为什么必须弹出来：点「连接」之后握手要几百毫秒到几秒，
                 // 中间没有可见反馈的话，用户会以为没点上（实测被反馈过）。
                 // 超时也要**明说超时**——用户要的不是"还在试"，是"到底行不行"。
+                // ── 会话抽屉（左）与设置（整页）──
+                // 都做成浮层而不是常驻区域：手机屏幕窄，常驻侧边栏会永久吃掉三分之一宽度。
+                // 浮层用 absolutePosition 实现，**纯 Kuikly**——iOS / 鸿蒙端同一份代码。
+                // 页面尺寸先取成局部量：vif 的 lambda 里内层接收者会把 pagerData 遮蔽掉
+                // 屏幕视图可见时唯一要说的：现在只能看，不能点（输入注入属 Stage B）。
+                // 不写这句，用户会去戳画面然后以为坏了。
+                vif({ ctx.connected && ctx.showsScreen() }) {
+                    Text {
+                        attr {
+                            text("屏幕视图：仅查看 · 暂不支持点击画面（Stage B）")
+                            fontSize(11f)
+                            color(Color(0xFF6B7280))
+                            marginTop(6f)
+                        }
+                    }
+                }
+
+                // 截图不再是行内的一块图——它是**三个视图之一**（见主区域的 shotPane），
+                // 想看细节可以点开全屏弹层。行内不再重复占空间。
+
+                // 命令输入：终端专用。终端视图不可见时收起来，
+                // 免得用户对着一个发出去看不见反应的框发呆。
+                vif({ ctx.connected && ctx.showsTerminal() }) {
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                        Input {
+                            attr {
+                                flex(1f)
+                                fontSize(14f)
+                                color(Color(0xFFE6E6E6))
+                                placeholder("给这个会话发一行命令（留空＝回车）")
+                                placeholderColor(Color(0xFF6B7280))
+                                backgroundColor(Color(0xFF1F2429))
+                                borderRadius(6f)
+                                height(44f)
+                            }
+                            event { textDidChange { ctx.command = it.text } }
+                        }
+                        actionButton("发送", Color(0xFF2F6FEB)) { ctx.sendCommand() }
+                    }
+                }
+
+                // 常用键条：软键盘打不出 Esc/Tab/Ctrl/方向键/回车，没有它 vim/htop 没法用。
+                // 修饰键是粘滞的——轻点一次性、长按锁定（Termux 验证过的交互）。
+                //
+                // **放在最底部**：屏幕上从上到下应是「输入框 → 键条 → 系统键盘」，
+                // 键条紧贴键盘上沿，拇指够得着。放在输入框上方是反的。
+                vif({ ctx.connected && ctx.showsTerminal() }) {
+                    View {
+                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
+                        keyButton("Esc", ctx, "ESC")
+                        keyButton("Tab", ctx, "TAB")
+                        modifierButton("Ctrl", ctx.ctrlOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("ctrl") }
+                        modifierButton("Alt", ctx.altOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("alt") }
+                        keyButton("←", ctx, "LEFT")
+                        keyButton("↑", ctx, "UP")
+                        keyButton("↓", ctx, "DOWN")
+                        keyButton("→", ctx, "RIGHT")
+                        // 回车：单行输入框的软键盘有「换行」但没有「提交」，
+                        // TUI 里到处要回车（确认、执行、翻页），必须给一个实体键。
+                        keyButton("↵", ctx, "ENTER")
+                    }
+                }
+            }
                 vif({ ctx.connectPhase != ConnectPhase.IDLE }) {
                     View {
                         attr {
@@ -481,77 +557,14 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // ── 会话抽屉（左）与设置（整页）──
-                // 都做成浮层而不是常驻区域：手机屏幕窄，常驻侧边栏会永久吃掉三分之一宽度。
-                // 浮层用 absolutePosition 实现，**纯 Kuikly**——iOS / 鸿蒙端同一份代码。
-                // 页面尺寸先取成局部量：vif 的 lambda 里内层接收者会把 pagerData 遮蔽掉
                 vif({ ctx.drawerOpen }) {
                     sessionDrawer(ctx, pageW, pageH)
                 }
+
                 vif({ ctx.settingsOpen }) {
                     settingsOverlay(ctx, pageW, pageH)
                 }
 
-                // 屏幕视图可见时唯一要说的：现在只能看，不能点（输入注入属 Stage B）。
-                // 不写这句，用户会去戳画面然后以为坏了。
-                vif({ ctx.connected && ctx.showsScreen() }) {
-                    Text {
-                        attr {
-                            text("屏幕视图：仅查看 · 暂不支持点击画面（Stage B）")
-                            fontSize(11f)
-                            color(Color(0xFF6B7280))
-                            marginTop(6f)
-                        }
-                    }
-                }
-
-                // 截图不再是行内的一块图——它是**三个视图之一**（见主区域的 shotPane），
-                // 想看细节可以点开全屏弹层。行内不再重复占空间。
-
-                // 命令输入：终端专用。终端视图不可见时收起来，
-                // 免得用户对着一个发出去看不见反应的框发呆。
-                vif({ ctx.connected && ctx.showsTerminal() }) {
-                    View {
-                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                        Input {
-                            attr {
-                                flex(1f)
-                                fontSize(14f)
-                                color(Color(0xFFE6E6E6))
-                                placeholder("给这个会话发一行命令（留空＝回车）")
-                                placeholderColor(Color(0xFF6B7280))
-                                backgroundColor(Color(0xFF1F2429))
-                                borderRadius(6f)
-                                height(44f)
-                            }
-                            event { textDidChange { ctx.command = it.text } }
-                        }
-                        actionButton("发送", Color(0xFF2F6FEB)) { ctx.sendCommand() }
-                    }
-                }
-
-                // 常用键条：软键盘打不出 Esc/Tab/Ctrl/方向键/回车，没有它 vim/htop 没法用。
-                // 修饰键是粘滞的——轻点一次性、长按锁定（Termux 验证过的交互）。
-                //
-                // **放在最底部**：屏幕上从上到下应是「输入框 → 键条 → 系统键盘」，
-                // 键条紧贴键盘上沿，拇指够得着。放在输入框上方是反的。
-                vif({ ctx.connected && ctx.showsTerminal() }) {
-                    View {
-                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
-                        keyButton("Esc", ctx, "ESC")
-                        keyButton("Tab", ctx, "TAB")
-                        modifierButton("Ctrl", ctx.ctrlOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("ctrl") }
-                        modifierButton("Alt", ctx.altOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("alt") }
-                        keyButton("←", ctx, "LEFT")
-                        keyButton("↑", ctx, "UP")
-                        keyButton("↓", ctx, "DOWN")
-                        keyButton("→", ctx, "RIGHT")
-                        // 回车：单行输入框的软键盘有「换行」但没有「提交」，
-                        // TUI 里到处要回车（确认、执行、翻页），必须给一个实体键。
-                        keyButton("↵", ctx, "ENTER")
-                    }
-                }
-            }
         }
     }
 }
@@ -730,6 +743,26 @@ internal class ConsoleCtx(private val pagerId: String) {
      * **选哪一次由 CLI 弹的选择器决定，用户自己挑**——我们不去读它的会话 id。
      */
     fun reopenSession(name: String) = AirClient.reopenSession(name)
+
+    /**
+     * 一条连接现在什么状态。
+     *
+     * 判断顺序 matters：**先看有没有活着的设备**，再看全局的连接阶段。
+     * 反过来的话，正在连 A 的时候 B 会被误标成"连接中"。
+     */
+    fun statusOf(entry: ConnEntry): ConnStatus {
+        val dev = devices.firstOrNull { it.device.id == entry.key }
+        return when {
+            dev == null -> ConnStatus.DISCONNECTED
+            dev.state == SessionState.READY -> ConnStatus.CONNECTED
+            dev.state == SessionState.CONNECTING || dev.state == SessionState.RECONNECTING ->
+                ConnStatus.CONNECTING
+            // 只有**当前正在连的这一个**才用弹窗里的失败态；
+            // 别的历史条目失败了不该跟着变红
+            connectPhase == ConnectPhase.FAILED && connectTarget == entry.key -> ConnStatus.FAILED
+            else -> ConnStatus.DISCONNECTED
+        }
+    }
 
     /** 忘掉一条会话档案（不想再看见它）。 */
     fun forgetSession(name: String) = AirClient.forgetSession(name)
@@ -1447,9 +1480,9 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
  * 要看真实值点「修改」，那时它才出现在表单里。
  */
 private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
-    // 这条历史对应的设备是不是正连着？连了就把动作改成「重新连接」。
-    val live = ctx.devices.firstOrNull { it.device.id == entry.key }
-    val connected = live?.state == SessionState.READY
+    // ⚠️ 不要在 `attr{}` 外面求值状态：Kuikly 只追踪 `attr{}` / `vif{}` 里的读取，
+    // 外面算一次就**永远停在构建时那个值**（主页面的连接历史就踩过这个坑）。
+    // 这里一律用 `ctx.statusOf(entry)` 现算。
 
     View {
         attr {
@@ -1458,9 +1491,15 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
             marginTop(6f)
             padding(10f)
             borderRadius(6f)
-            backgroundColor(if (connected) Color(0xFF1B2228) else Color(0xFF1B2024))
+            backgroundColor(
+                if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Color(0xFF1B2228) else Color(0xFF1B2024),
+            )
         }
-        StatusDot(if (connected) DotState.ONGOING else DotState.IDLE, 8f)
+        if (ctx.statusOf(entry) == ConnStatus.CONNECTED) {
+            StatusDot(DotState.ONGOING, 8f)
+        } else {
+            StatusDot(DotState.IDLE, 8f)
+        }
         View {
             attr { flex(1f); marginLeft(8f) }
             Text {
@@ -1472,9 +1511,9 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
             }
             Text {
                 attr {
-                    text(if (connected) "已连接" else "未连接")
+                    text(statusLabel(ctx.statusOf(entry)))
                     fontSize(10f)
-                    color(if (connected) Color(0xFF7FD69A) else Color(0xFF6B7280))
+                    color(statusColor(ctx.statusOf(entry)))
                     marginTop(2f)
                 }
             }
@@ -1483,17 +1522,21 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
             attr {
                 padding(8f)
                 borderRadius(6f)
-                backgroundColor(if (connected) Color(0xFF2F4F6F) else Color(0xFF2F6FEB))
-                highlightBackgroundColor(dim(if (connected) Color(0xFF2F4F6F) else Color(0xFF2F6FEB)))
+                backgroundColor(
+                    if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Color(0xFF2F4F6F) else Color(0xFF2F6FEB),
+                )
+                highlightBackgroundColor(
+                    dim(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Color(0xFF2F4F6F) else Color(0xFF2F6FEB)),
+                )
                 titleAttr {
-                    text(if (connected) "重新连接" else "连接")
+                    text(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) "重新连接" else "连接")
                     fontSize(11f)
                     color(Color.WHITE)
                 }
             }
             event {
                 click {
-                    if (connected) {
+                    if (ctx.statusOf(entry) == ConnStatus.CONNECTED) {
                         ctx.reconnectDevice(entry.key)
                     } else {
                         ctx.host = entry.host
@@ -1598,8 +1641,39 @@ private const val MODE_IP = "ip"
  */
 enum class ConnectPhase { IDLE, CONNECTING, FAILED }
 
+/**
+ * 一条连接的**当前状态**。四种，各有一个一眼能认的图标。
+ *
+ * 为什么要分这么细：用户盯着这个列表的唯一问题是
+ * **"我这台机器现在到底通不通"**。
+ * "已连接"和"已断开"混着显示的话，他得点进去才知道——
+ * 而这恰恰是他最不需要多点一次的地方。
+ */
+enum class ConnStatus {
+    /** 通着。绿点。 */
+    CONNECTED,
+
+    /** 正在连。转圈——说明"在动"，不是"卡住"。 */
+    CONNECTING,
+
+    /** 连不上（超时 / 拒绝 / PIN 错）。红色 ✕。 */
+    FAILED,
+
+    /** 连着过、现在断了。黄色 ❗——不是错，是"待处理"。 */
+    DISCONNECTED,
+}
+
 /** 连接看门狗：超过这么久还没连上就判超时（setTimeout 要 Int）。 */
 private const val CONNECT_TIMEOUT_MS: Int = 12_000
+
+/** 抽屉内边距。 */
+private const val DRAWER_PAD = 12f
+
+/** 抽屉标题行高度（「会话」+ ✕）。 */
+private const val DRAWER_TITLE_H = 40f
+
+/** 抽屉底部齿轮行高度。 */
+private const val DRAWER_GEAR_H = 48f
 
 /** 抽屉宽度。手机竖屏下 240 够放「设备 + 会话」两级列表，又不至于盖住整屏。 */
 private const val DRAWER_WIDTH = 240f
@@ -1643,18 +1717,27 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
             attr {
                 size(DRAWER_WIDTH, pageHeight)
                 backgroundColor(Color(0xFF101417))
-                padding(12f)
+                padding(DRAWER_PAD)
             }
             // 标题行
             View {
-                attr { flexDirectionRow(); alignItemsCenter(); marginBottom(6f) }
+                attr {
+                    // 高度必须是 DRAWER_TITLE_H——下面 Scroller 的高度算式依赖它
+                    height(DRAWER_TITLE_H)
+                    flexDirectionRow()
+                    alignItemsCenter()
+                }
                 Text { attr { text("会话"); fontSize(15f); color(Color(0xFFE6E6E6)); flex(1f) } }
                 Text { attr { text("✕"); fontSize(16f); color(Color(0xFF9AA5B1)) } }
                 event { click { ctx.drawerOpen = false } }
             }
 
+            // ⚠️ Scroller 用**算出来的高度**，不用 `flex(1f)`。
+            // Kuikly 的 `flex(1f)` 只 grow 不 shrink——Scroller 会按**内容高度**撑开，
+            // 于是底部的齿轮被顶出可视区、完全看不见（实测踩到）。
+            // 显式高度没有这个歧义：总高 - 上下内边距 - 标题行 - 齿轮行。
             Scroller {
-                attr { flex(1f) }
+                attr { height(pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H - DRAWER_GEAR_H) }
 
                 vif({ ctx.devices.isEmpty() }) {
                     Text {
@@ -1693,6 +1776,36 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                     }
                 }
             }
+
+            // ── 底部：设置齿轮 ──
+            //
+            // 固定在抽屉底部（`flex(1f)` 的 Scroller 之外），不随列表滚动。
+            // 放这里而不是顶栏：设置是**低频**操作，顶栏那点位置留给高频的会话切换。
+            View {
+                attr {
+                    height(DRAWER_GEAR_H)
+                    flexDirectionRow()
+                    alignItemsCenter()
+                    padding(12f)
+                    borderRadius(6f)
+                    backgroundColor(Color(IDLE_BG))
+                }
+                Text { attr { text("⚙"); fontSize(15f); color(Color(0xFFB0B8C0)) } }
+                Text {
+                    attr {
+                        text("设置")
+                        fontSize(13f)
+                        color(Color(0xFFE6E6E6))
+                        marginLeft(8f)
+                    }
+                }
+                event {
+                    click {
+                        ctx.settingsOpen = true
+                        ctx.drawerOpen = false
+                    }
+                }
+            }
         }
     }
 }
@@ -1709,7 +1822,7 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
  * （历史列表里仍打码——那是列表，容易被旁人扫到。）
  */
 private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: ConsoleCtx) {
-    val connected = device.state == SessionState.READY
+    // 同 connectionStatusRow：状态一律现算，不在 `attr{}` 外面缓存
     View {
         attr {
             flexDirectionRow()
@@ -1717,7 +1830,9 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
             padding(10f)
             marginTop(6f)
             borderRadius(6f)
-            backgroundColor(if (connected) Color(0xFF1B2228) else Color(0xFF15191C))
+            backgroundColor(
+                if (device.state == SessionState.READY) Color(0xFF1B2228) else Color(0xFF15191C),
+            )
         }
         StatusDot(ctx.dotOf(device), 9f)
         View {
@@ -1725,14 +1840,16 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
             Text {
                 attr {
                     text(
-                        if (connected) {
+                        if (device.state == SessionState.READY) {
                             "已连接：${device.device.host}:${device.device.port}:${device.device.pin}"
                         } else {
                             "${device.device.host}:${device.device.port} · ${device.status}"
                         },
                     )
                     fontSize(12f)
-                    color(if (connected) Color(0xFFB7E1C0) else Color(0xFF9AA5B1))
+                    color(
+                        if (device.state == SessionState.READY) Color(0xFFB7E1C0) else Color(0xFF9AA5B1),
+                    )
                 }
             }
         }
@@ -1756,6 +1873,149 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
                 titleAttr { text("断开"); fontSize(12f); color(Color(0xFFFFC9C9)) }
             }
             event { click { ctx.disconnectDevice(device.device.id) } }
+        }
+    }
+}
+
+/** 状态的中文名。**调用点要放在响应式作用域里**（见 connectionStatusRow 的注释）。 */
+private fun statusLabel(st: ConnStatus): String = when (st) {
+    ConnStatus.CONNECTED -> "已连接"
+    ConnStatus.CONNECTING -> "连接中"
+    ConnStatus.FAILED -> "连接失败"
+    ConnStatus.DISCONNECTED -> "已断开连接"
+}
+
+/** 状态的颜色：绿 / 蓝 / 红 / 黄。 */
+private fun statusColor(st: ConnStatus): Color = when (st) {
+    ConnStatus.CONNECTED -> Color(0xFF7FD69A)
+    ConnStatus.CONNECTING -> Color(0xFF8AB4F8)
+    ConnStatus.FAILED -> Color(0xFFE5484D)
+    ConnStatus.DISCONNECTED -> Color(0xFFE0A030)
+}
+
+/**
+ * 主页面「连接历史」里的一行。
+ *
+ * 左边一个图标说清**现在通不通**，中间是地址与 PIN 打码，右边是能做的动作。
+ *
+ * | 状态 | 图标 |
+ * |---|---|
+ * | 已连接 | 绿色小点 |
+ * | 连接中 | 转圈 |
+ * | 连接失败 | 红色 ✕ |
+ * | 已断开连接 | 黄色 ❗ |
+ *
+ * ## ⚠️ 状态**必须**在响应式作用域里读
+ *
+ * Kuikly 只追踪 `attr{}` / `vif{}` **里面**的属性读取。
+ * 早先这里写的是 `val status = ctx.statusOf(entry)`——在 `attr{}` 外面算一次，
+ * 于是**永远停在构建时那个值**：明明已经连上了，还一直显示「已断开连接」
+ * （实测踩到）。所以下面每一处状态判断都各自放进 `attr{}` 或 `vif{}`。
+ */
+private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: ConsoleCtx) {
+    View {
+        attr {
+            flexDirectionRow()
+            alignItemsCenter()
+            marginTop(6f)
+            padding(10f)
+            borderRadius(6f)
+            backgroundColor(
+                when (ctx.statusOf(entry)) {
+                    ConnStatus.CONNECTED -> Color(0xFF1B2228)
+                    ConnStatus.FAILED -> Color(0xFF241A1A)
+                    else -> Color(0xFF1B2024)
+                },
+            )
+        }
+
+        // ── 图标：四个互斥的 vif，各自独立求值 ──
+        vif({ ctx.statusOf(entry) == ConnStatus.CONNECTED }) {
+            StatusDot(DotState.ONGOING, 9f)
+        }
+        vif({ ctx.statusOf(entry) == ConnStatus.CONNECTING }) {
+            View {
+                attr { size(16f, 16f); alignItemsCenter(); justifyContentCenter() }
+                ActivityIndicator { attr { transform(Scale(0.7f, 0.7f)) } }
+            }
+        }
+        vif({ ctx.statusOf(entry) == ConnStatus.FAILED }) {
+            Text { attr { text("✕"); fontSize(14f); color(Color(0xFFE5484D)); width(16f) } }
+        }
+        vif({ ctx.statusOf(entry) == ConnStatus.DISCONNECTED }) {
+            Text { attr { text("❗"); fontSize(13f); color(Color(0xFFE0A030)); width(16f) } }
+        }
+
+        View {
+            attr { flex(1f); marginLeft(8f) }
+            Text {
+                attr {
+                    text("${entry.label}   ${entry.maskedPin}")
+                    fontSize(13f)
+                    color(Color(0xFFE6E6E6))
+                }
+            }
+            Text {
+                attr {
+                    text(statusLabel(ctx.statusOf(entry)))
+                    fontSize(10f)
+                    color(statusColor(ctx.statusOf(entry)))
+                    marginTop(2f)
+                }
+            }
+        }
+
+        // ── 动作：连/重连 + 改 + 删 ──
+        Button {
+            attr {
+                padding(8f)
+                borderRadius(6f)
+                backgroundColor(
+                    if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Color(0xFF2F4F6F) else Color(0xFF2F6FEB),
+                )
+                highlightBackgroundColor(
+                    dim(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Color(0xFF2F4F6F) else Color(0xFF2F6FEB)),
+                )
+                titleAttr {
+                    text(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) "重新连接" else "连接")
+                    fontSize(11f)
+                    color(Color.WHITE)
+                }
+            }
+            event {
+                click {
+                    if (ctx.statusOf(entry) == ConnStatus.CONNECTED) {
+                        ctx.reconnectDevice(entry.key)
+                    } else {
+                        ctx.host = entry.host
+                        ctx.portText = entry.port.toString()
+                        ctx.pinText = entry.pin
+                        ctx.connect()
+                    }
+                }
+            }
+        }
+        Button {
+            attr {
+                marginLeft(6f)
+                padding(8f)
+                borderRadius(6f)
+                backgroundColor(Color(0xFF37474F))
+                highlightBackgroundColor(dim(Color(0xFF37474F)))
+                titleAttr { text("修改"); fontSize(11f); color(Color.WHITE) }
+            }
+            event { click { ctx.editConnection(entry) } }
+        }
+        Button {
+            attr {
+                marginLeft(6f)
+                padding(8f)
+                borderRadius(6f)
+                backgroundColor(Color(0xFF3A2A2A))
+                highlightBackgroundColor(dim(Color(0xFF3A2A2A)))
+                titleAttr { text("✕"); fontSize(11f); color(Color(0xFFD9A0A0)) }
+            }
+            event { click { ctx.forgetConnection(entry) } }
         }
     }
 }
