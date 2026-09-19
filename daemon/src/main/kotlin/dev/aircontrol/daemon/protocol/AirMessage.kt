@@ -33,7 +33,7 @@ const val MIN_SUPPORTED_CLIENT_PROTOCOL: Int = 1
  * CI 会核对它与 git tag 一致，不一致直接让发布失败——防止出现
  * 「tag 是 0.2.0、程序里却报 0.1.0」这种查起来最烦的漂移。
  */
-const val DAEMON_VERSION: String = "0.1.0"
+const val DAEMON_VERSION: String = "0.1.1"
 
 /**
  * 客户端→daemon 首条消息；pin 不符即断开。
@@ -105,7 +105,13 @@ data class Capabilities(
     val cost: String,
     /** 本机名——多机器时用来区分是哪一台。 */
     val host: String = "",
-    /** 执行端应用版本，用于「执行端有新版本」的提示。 */
+    /**
+     * 执行端应用版本。
+     *
+     * ⚠️ **只是报给客户端显示**（设置页「关于」里能看到），
+     * **没有任何自动更新或「有新版本」提示**——daemon 不连任何外部服务。
+     * 别把「报了版本号」当成「会检查更新」。
+     */
     val version: String = DAEMON_VERSION,
     /** 执行端讲的协议版本。 */
     val protocol: Int = PROTOCOL_VERSION,

@@ -20,7 +20,7 @@ sealed interface AirMessage
 const val CLIENT_PROTOCOL_VERSION: Int = 1
 
 /** 控制端应用版本。**发版时改这里**（CI 会核对它与 tag 一致）。 */
-const val CLIENT_VERSION: String = "0.1.0"
+const val CLIENT_VERSION: String = "0.1.1"
 
 /**
  * 客户端→daemon 首条消息；pin 不符即断开。
@@ -73,7 +73,7 @@ data class Capabilities(
     val cost: String,
     /** 本机名——多机器时用来区分是哪一台。 */
     val host: String = "",
-    /** 执行端应用版本；用来提示「执行端有新版本」。 */
+    /** 执行端应用版本；**仅在设置页展示**，没有拿它去比对新版本。 */
     val version: String = "",
     /** 执行端讲的协议版本。 */
     val protocol: Int = 0,
