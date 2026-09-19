@@ -20,7 +20,7 @@ import dev.aircontrol.daemon.protocol.Screenshot
 import dev.aircontrol.daemon.protocol.ScreenshotReq
 import dev.aircontrol.daemon.protocol.SessionInfo
 import dev.aircontrol.daemon.protocol.Sessions
-import dev.aircontrol.daemon.protocol.SwitchBrain
+import dev.aircontrol.daemon.protocol.OpenBrain
 import dev.aircontrol.daemon.protocol.SwitchSession
 import dev.aircontrol.daemon.protocol.airMessageJson
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
@@ -79,9 +79,6 @@ private val KNOWN_BRAINS = listOf(
     "opencode" to "OpenCode",
     "amp" to "Amp",
 )
-
-/** 换脑时等旧 CLI 收尸的时间；太短会把新命令喂给正在退出的程序。 */
-private const val BRAIN_SWITCH_SETTLE_MS = 600L
 
 /** 单次截图的上限；超时按 E_SCREENSHOT 降级（见 incomingLoop）。 */
 private const val CAPTURE_TIMEOUT_MS = 5_000L
@@ -507,18 +504,24 @@ class DaemonServer(
         }.getOrDefault(false)
 
     /**
-     * 换脑：**先请当前大脑退位，再让新大脑上朝**，复用同一个 tmux 会话。
+     * **打开**一个大脑：新建一个会话（tmux 窗口）跑这个 CLI，成功后 tmux 会切到它。
      *
-     * 退位用 Ctrl-C——由内核行规程翻成 SIGINT，我们不需要知道跑的是什么。
-     * 换完之后大脑起落由 [observeBrain] 照常观测并推给手机。
+     * 与旧版「换脑」的区别是根本性的——这里是**再开一个**，
+     * 当前窗口里跑着的东西一点不碰，所以多个大脑可以同时活着。
+     *
+     * tmux 缺失时明确报 **E004**（协议里早就定义了这个码），而不是崩掉或静默失败。
      */
-    private suspend fun WebSocketSession.switchBrain(command: String) {
+    private suspend fun WebSocketSession.openBrain(command: String) {
         if (command.isBlank()) return
-        println("[daemon] 换脑 -> $command")
-        tmux.interruptForeground()
-        // 给 CLI 一点时间收尸；否则新命令会被当成旧程序的输入
-        delay(BRAIN_SWITCH_SETTLE_MS)
-        tmux.typeLine(command)
+        println("[daemon] 打开 -> $command")
+        val result = tmux.openWindow(command)
+        when {
+            result.ok -> pushSessions()
+            result.tmuxMissing -> sendJson(
+                Error("E004", "当前环境没有 tmux，无法新建会话：${result.message}"),
+            )
+            else -> sendJson(Error("E_OPEN_FAILED", "打开 $command 失败：${result.message}"))
+        }
     }
 
     /** 输出推送循环：全量画面 diff（内容变化才发）。 */
@@ -562,7 +565,7 @@ class DaemonServer(
                     // tmux 切窗口后会整屏重绘，终端画面由字节流自己更新，这里只需更新清单
                     pushSessions()
                 }
-                is SwitchBrain -> switchBrain(msg.command)
+                is OpenBrain -> openBrain(msg.command)
                 is Ping -> sendJson(Pong(msg.ts))
                 else -> sendJson(Error("E_UNSUPPORTED", "unexpected message"))
             }

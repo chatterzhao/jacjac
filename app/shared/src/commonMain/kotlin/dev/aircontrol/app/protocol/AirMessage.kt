@@ -99,10 +99,15 @@ data class Brains(val available: List<BrainOption>, val current: String) : AirMe
 @Serializable
 data class BrainOption(val command: String, val label: String)
 
-/** 客户端→daemon：换脑——终止当前 CLI，在同一会话里换上另一个。 */
+/**
+ * 客户端→daemon：**打开**一个大脑——新建一个会话跑这个 CLI，**不动现有的**。
+ *
+ * 区别于旧版「换脑」：换脑是终止当前的再换一个（一次只能一个），
+ * 打开是再开一个（可以同时多个）——这才是「一机多脑」。
+ */
 @Serializable
-@SerialName("switch_brain")
-data class SwitchBrain(val command: String) : AirMessage
+@SerialName("open_brain")
+data class OpenBrain(val command: String) : AirMessage
 
 /** daemon→客户端：大脑（AI CLI）的运行状态变化；running 由 true 变 false 即「跑完/退出」。 */
 @Serializable

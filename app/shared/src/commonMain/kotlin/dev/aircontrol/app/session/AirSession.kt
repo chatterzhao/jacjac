@@ -6,7 +6,7 @@ import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.BrainState
 import dev.aircontrol.app.protocol.Brains
 import dev.aircontrol.app.protocol.Capabilities
-import dev.aircontrol.app.protocol.SwitchBrain
+import dev.aircontrol.app.protocol.OpenBrain
 import dev.aircontrol.app.protocol.Error as ProtocolError
 import dev.aircontrol.app.protocol.Hello
 import dev.aircontrol.app.protocol.Ping
@@ -145,9 +145,9 @@ class AirSession(
     }
 
     /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
-    fun switchBrain(command: String) {
+    fun openBrain(command: String) {
         scope.launch {
-            runCatching { send(encodeMessage(SwitchBrain(command))) }
+            runCatching { send(encodeMessage(OpenBrain(command))) }
                 .onFailure { notifyError("换脑失败：${it.message}") }
         }
     }

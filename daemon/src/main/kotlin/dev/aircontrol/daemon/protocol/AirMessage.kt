@@ -143,13 +143,17 @@ data class BrainOption(
 )
 
 /**
- * 客户端→daemon：换脑——终止当前 CLI，在**同一个会话里**换上另一个。
+ * 客户端→daemon：**打开**一个大脑——新建一个会话（tmux 窗口）跑这个 CLI。
  *
- * 这是 [overview.md] 里「水源出问题靠换脑解决」的那一下。
+ * 与旧版「换脑」（`switch_brain`）的区别，是语义上的：
+ * - **换脑**：终止当前的，在**同一个会话里**换成另一个 → 一次只能有一个大脑；
+ * - **打开**：**再开一个**，互不影响 → 可以同时跑多个，这才是「一机多脑」的本意。
+ *
+ * 名字改成「打开」是因为前者要解释才知道指什么，后者是人话。
  */
 @Serializable
-@SerialName("switch_brain")
-data class SwitchBrain(
+@SerialName("open_brain")
+data class OpenBrain(
     val command: String,
 ) : AirMessage
 

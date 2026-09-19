@@ -79,6 +79,43 @@ class TmuxSession(
     fun selectWindow(index: Int): Boolean =
         run("tmux", "select-window", "-t", "$sessionName:$index").exitCode == 0
 
+    /** 「打开一个大脑」的结果。tmux 缺失要单独区分，好让上层报 E004 而不是「打开失败」。 */
+    data class OpenResult(val ok: Boolean, val tmuxMissing: Boolean = false, val message: String = "")
+
+    /**
+     * **打开**一个大脑：新建一个窗口跑 [command]，成功后 tmux 会自动切到它。
+     *
+     * 与 [interruptForeground] + [typeLine] 那套「换脑」的区别是根本性的：
+     * 换脑是**终止当前窗口里的东西再换成别的**（一次只能有一个大脑）；
+     * 打开是**再开一个**，当前跑着的东西一点不碰——多个大脑可以同时活着。
+     *
+     * 工作目录取当前 pane 的，否则 CLI 会从 home 起，读不到工程。
+     */
+    fun openWindow(command: String): OpenResult {
+        val probe = run("tmux", "-V")
+        if (probe.exitCode != 0) {
+            return OpenResult(
+                ok = false,
+                tmuxMissing = true,
+                message = probe.stderr.ifBlank { "tmux 未安装" },
+            )
+        }
+        val cwd = run("tmux", "display-message", "-p", "-t", sessionName, "#{pane_current_path}")
+            .takeIf { it.exitCode == 0 }
+            ?.stdout?.trim()?.ifBlank { null }
+        // 窗口名取命令名，会话清单里一眼能认出跑的是什么
+        val name = command.substringAfterLast('/').substringBefore(' ')
+        val args = mutableListOf("tmux", "new-window", "-t", sessionName, "-n", name)
+        cwd?.let { args.addAll(listOf("-c", it)) }
+        args.add(command)
+        val result = run(*args.toTypedArray())
+        return if (result.exitCode == 0) {
+            OpenResult(ok = true)
+        } else {
+            OpenResult(ok = false, message = result.stderr.ifBlank { "exit ${result.exitCode}" })
+        }
+    }
+
     /** 全量画面（含 ANSI 颜色转义），直接喂给 xterm.js。 */
     fun captureScreen(): String {
         val result = run("tmux", "capture-pane", "-p", "-e", "-t", sessionName)

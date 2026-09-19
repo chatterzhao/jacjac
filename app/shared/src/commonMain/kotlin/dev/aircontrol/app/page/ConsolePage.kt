@@ -27,17 +27,13 @@ import dev.aircontrol.app.view.AirScreen
 import dev.aircontrol.app.view.AirTerminal
 import dev.aircontrol.app.view.AirTerminalView
 
-// ---- 视图：**一个概念，四个互斥选项** ----
+// ---- 三个视图：各自独立开关 ----
 //
-// 之前把「看哪个视图」和「怎么排布」拆成两个控件，是错的：
-// 用户脑子里只有一件事——「我现在想怎么看」。拆成两行还得让人在脑内做笛卡尔积。
-private const val VIEW_TERMINAL_ONLY = 0
-private const val VIEW_SCREEN_ONLY = 1
-private const val VIEW_SIDE_BY_SIDE = 2
-private const val VIEW_STACKED = 3
-
-/** 选中态的背景色（分段控件的「当前这一项」）。 */
-private const val ACCENT_BG = 0xFF2F6FEB
+// 点一下选中、再点一下取消。**三个视图用不同的选中色**，不是共用一个高亮色——
+// 同时开着两三个时，光看「哪个亮着」分不清谁是谁，颜色本身就是标签。
+private const val ACCENT_TERMINAL = 0xFF2F6FEB // 终端：蓝
+private const val ACCENT_SCREEN = 0xFF2E7D32 // 屏幕：绿
+private const val ACCENT_SHOT = 0xFF8A5A2B // 截图：棕橙
 /** 未选中态的背景色。 */
 private const val IDLE_BG = 0xFF2A3038
 
@@ -138,12 +134,14 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // 换脑：这台机器上有哪些大脑可选；点一下就换（会终止当前 CLI）
+                // 打开：这台机器上装了哪些 AI CLI；点一下就**新建一个会话**跑它。
+                // 不再叫「换脑」——那两个字要解释才知道指什么，而且旧语义（替换当前 CLI）
+                // 一次只能有一个大脑。「打开」是再开一个，互不影响，这才是「一机多脑」。
                 vif({ ctx.brains.size > 0 }) {
                     View {
                         attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
                         Text {
-                            attr { text("换脑"); fontSize(12f); color(Color(0xFF8AB4F8)); marginRight(6f) }
+                            attr { text("打开"); fontSize(12f); color(Color(0xFF8AB4F8)); marginRight(6f) }
                         }
                         for (brain in ctx.brains) {
                             brainChip(brain, ctx)
@@ -202,77 +200,104 @@ internal class ConsolePage : Pager() {
                         actionButton("断开", Color(0xFF6B3A3A)) { ctx.disconnect() }
                     }
 
-                    // ── 视图：标题 + 当前值，点开才铺选项 ──
-                    // 收起时只占一行，把纵向空间让给内容；四个选项互斥，
-                    // 不会出现「选了屏幕 + 布局又选上下」这种自相矛盾的状态。
+                    // ── 三个视图：各自独立开关，各自一种选中色 ──
+                    // 点一下选中、再点一下取消。颜色不同不是为了好看：
+                    // 两三个同时开着时，光看「哪个亮着」分不清谁是谁。
                     View {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                        tabButton("视图", { ctx.viewMenuOpen }) { ctx.viewMenuOpen = !ctx.viewMenuOpen }
                         Text {
-                            attr {
-                                text(ctx.viewLabel())
-                                fontSize(13f)
-                                color(Color(0xFF9AA5B1))
-                                marginLeft(8f)
-                            }
+                            attr { text("视图"); fontSize(12f); color(Color(0xFF8AB4F8)); marginRight(6f) }
                         }
-                        // 分屏时才会有「先看哪个」的问题：点一下循环换序
-                        vif({ ctx.isSplit() }) {
-                            View {
-                                attr {
-                                    marginLeft(8f); padding(10f); borderRadius(6f)
-                                    backgroundColor(Color(IDLE_BG))
-                                }
-                                Text { attr { text("⇄ 换序"); fontSize(12f); color(Color(0xFFD0D0D0)) } }
-                                event { click { ctx.swapped = !ctx.swapped } }
-                            }
-                        }
+                        toggleChip(
+                            "终端",
+                            active = { ctx.showTerminal },
+                            activeBg = ACCENT_TERMINAL,
+                        ) { ctx.showTerminal = !ctx.showTerminal }
+                        toggleChip(
+                            "屏幕",
+                            active = { ctx.showScreen },
+                            activeBg = ACCENT_SCREEN,
+                        ) { ctx.showScreen = !ctx.showScreen }
+                        toggleChip(
+                            "截图",
+                            active = { ctx.showShot },
+                            activeBg = ACCENT_SHOT,
+                        ) { ctx.showShot = !ctx.showShot }
                     }
-                    vif({ ctx.viewMenuOpen }) {
-                        View {
-                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                            viewOption("仅终端", VIEW_TERMINAL_ONLY, ctx)
-                            viewOption("仅屏幕", VIEW_SCREEN_ONLY, ctx)
-                            viewOption("左右", VIEW_SIDE_BY_SIDE, ctx)
-                            viewOption("上下", VIEW_STACKED, ctx)
+
+                    // ── 布局：只影响选中的视图怎么排 ──
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                        Text {
+                            attr { text("布局"); fontSize(12f); color(Color(0xFF8AB4F8)); marginRight(6f) }
+                        }
+                        tabButton("左右", { !ctx.stacked }) { ctx.stacked = false }
+                        tabButton("上下", { ctx.stacked }) { ctx.stacked = true }
+                        // 截图另有「全屏」形态：弹层看细节，不占布局空间
+                        vif({ ctx.showsShot() }) {
+                            tabButton("截图全屏", { ctx.shotFullscreen }) { ctx.shotFullscreen = true }
                         }
                     }
                 }
 
                 // ── 主区域 ──
-                // 仅终端 / 仅屏幕：另一个视图**根本不进视图树**——它的控件不会被创建，
-                // socket 不会被建立。省电就靠这个（见 ConsoleCtx.showsScreen 的注释）。
-                vif({ ctx.connected && ctx.viewLayout == VIEW_TERMINAL_ONLY }) {
-                    terminalPane(ctx)
-                }
-                vif({ ctx.connected && ctx.viewLayout == VIEW_SCREEN_ONLY }) {
-                    screenPane(ctx)
-                }
-                // 左右：并排，各占一半；顺序由「⇄ 换序」决定
-                vif({ ctx.connected && ctx.viewLayout == VIEW_SIDE_BY_SIDE }) {
+                // 三个面板都写在同一个容器里，各自用 `vif` 控制是否**进视图树**。
+                // 没选中的视图根本不会被创建——`AirScreen` 不进树就不会建 socket，
+                // daemon 那边也就不采集。省电是这条链路的自然结果，不是额外做的功耗管理。
+                vif({ ctx.connected }) {
                     View {
-                        attr { flex(1f); flexDirectionRow() }
-                        vif({ !ctx.swapped }) {
-                            terminalPane(ctx, gapRight = true)
-                            screenPane(ctx)
+                        attr {
+                            flex(1f)
+                            marginTop(8f)
+                            // ⚠️ 必须**显式设置两个方向**。Kuikly 的 attr 是「设置」语义：
+                            // `if (!stacked) flexDirectionRow()` 在不满足时不会把方向复位成
+                            // 纵向，上一次设的 ROW 会留着——表现就是切到「上下」后面板仍并排
+                            // （实测踩过）。
+                            if (ctx.stacked) flexDirectionColumn() else flexDirectionRow()
                         }
-                        vif({ ctx.swapped }) {
-                            screenPane(ctx, gapRight = true)
-                            terminalPane(ctx)
+                        vif({ ctx.showsTerminal() }) { terminalPane(ctx, gapRight = !ctx.stacked) }
+                        vif({ ctx.showsScreen() }) { screenPane(ctx, gapRight = !ctx.stacked) }
+                        vif({ ctx.showsShot() }) { shotPane(ctx) }
+                    }
+                }
+                // 一个都没选：说清楚，别让用户对着空白发呆
+                vif({ ctx.connected && ctx.showsNone() }) {
+                    Text {
+                        attr {
+                            text("上面三个视图都没选——点一下「终端 / 屏幕 / 截图」就能看到内容")
+                            fontSize(12f)
+                            color(Color(0xFF6B7280))
+                            marginTop(12f)
                         }
                     }
                 }
-                // 上下：纵向分栏，顺序同样可换
-                vif({ ctx.connected && ctx.viewLayout == VIEW_STACKED }) {
+
+                // ── 截图全屏：盖住整页的弹层，点「关闭」或黑底收掉 ──
+                // 做弹层而不是撑大页面，是为了**看细节时不挤压其它视图**。
+                vif({ ctx.shotFullscreen && ctx.screenshotUri.isNotEmpty() }) {
                     View {
-                        attr { flex(1f) }
-                        vif({ !ctx.swapped }) {
-                            terminalPane(ctx)
-                            screenPane(ctx)
+                        attr {
+                            absolutePosition(0f, 0f)
+                            size(pagerData.pageViewWidth, pagerData.pageViewHeight)
+                            backgroundColor(Color(0xF2000000))
                         }
-                        vif({ ctx.swapped }) {
-                            screenPane(ctx)
-                            terminalPane(ctx)
+                        Image {
+                            attr {
+                                src(ctx.screenshotUri)
+                                size(pagerData.pageViewWidth, pagerData.pageViewHeight)
+                            }
+                        }
+                        View {
+                            attr {
+                                absolutePosition(0f, 0f)
+                                marginTop(24f)
+                                marginLeft(12f)
+                                padding(10f)
+                                borderRadius(6f)
+                                backgroundColor(Color(0xE6323A42))
+                            }
+                            Text { attr { text("✕ 关闭"); fontSize(13f); color(Color(0xFFFFFFFF)) } }
+                            event { click { ctx.shotFullscreen = false } }
                         }
                     }
                 }
@@ -290,17 +315,8 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // 截图
-                vif({ ctx.screenshotUri.isNotEmpty() }) {
-                    Image {
-                        attr {
-                            src(ctx.screenshotUri)
-                            marginTop(8f)
-                            height(180f)
-                            borderRadius(6f)
-                        }
-                    }
-                }
+                // 截图不再是行内的一块图——它是**三个视图之一**（见主区域的 shotPane），
+                // 想看细节可以点开全屏弹层。行内不再重复占空间。
 
                 // 命令输入：终端专用。终端视图不可见时收起来，
                 // 免得用户对着一个发出去看不见反应的框发呆。
@@ -360,44 +376,49 @@ internal class ConsoleCtx(private val pagerId: String) {
     var screenshotUri by observable("")
     var command by observable("")
     /**
-     * 视图：**仅终端 / 仅屏幕 / 左右 / 上下**。
+     * 三个视图**各自独立开关**：点一下选中，再点一下取消。
      *
-     * 这是**一个**概念，不是「选哪个视图」+「怎么排布」两件事——后者要用户在脑内
-     * 做笛卡尔积，还会出现「单页 + 选了屏幕 + 布局又选上下」这种自相矛盾的状态。
+     * 为什么不做成互斥的单选：看终端和看屏幕本来就是可以同时进行的两件事
+     * （比如一边盯着 AI 输出、一边看它到底把哪个弹窗点歪了）。
      */
-    var viewLayout by observable(VIEW_TERMINAL_ONLY)
+    var showTerminal by observable(true)
 
     /**
-     * 分屏时两个视图的先后顺序（仅左右/上下有意义）。
-     * 点「⇄ 换序」循环切换：终端在前 ↔ 屏幕在前。
+     * 屏幕视图开关。
+     *
+     * **省电就靠它**：关掉时 `AirScreen` 根本不进视图树 → 控件 `onDetachedFromWindow`
+     * → 关掉 `/screen` socket → daemon 侧那条采集协程随之结束（daemon 只在有客户端
+     * 连着时采集）。所以关掉屏幕是**根本不截屏**，不是截了再丢掉。
      */
-    var swapped by observable(false)
+    var showScreen by observable(false)
 
-    /** 视图选项是否展开。收起时只占一行，把纵向空间让给内容。 */
-    var viewMenuOpen by observable(false)
+    /** 截图视图开关。 */
+    var showShot by observable(false)
+
+    /** 布局：`false` = 左右，`true` = 上下。只影响选中的视图怎么排。 */
+    var stacked by observable(false)
+
+    /** 截图是否全屏放大（弹出层，可关闭）。 */
+    var shotFullscreen by observable(false)
 
     /** 终端视图此刻是否可见。 */
-    fun showsTerminal(): Boolean = viewLayout != VIEW_SCREEN_ONLY
+    fun showsTerminal(): Boolean = showTerminal
 
-    /**
-     * 屏幕视图此刻是否可见。
-     *
-     * **省电就靠它**：不可见时 `AirScreen` 根本不进视图树 → 控件 `onDetachedFromWindow`
-     * → 关掉 `/screen` socket → daemon 侧那条采集协程随之结束（daemon 只在有客户端
-     * 连着时采集）。所以「仅终端」模式下**根本不会去截屏**，不是截了再丢掉。
-     */
-    fun showsScreen(): Boolean = viewLayout != VIEW_TERMINAL_ONLY
+    /** 屏幕视图此刻是否可见。 */
+    fun showsScreen(): Boolean = showScreen
 
-    /** 分屏（左右/上下）时才会有「先看哪个」的问题。 */
-    fun isSplit(): Boolean = viewLayout == VIEW_SIDE_BY_SIDE || viewLayout == VIEW_STACKED
+    /** 截图视图此刻是否可见。 */
+    fun showsShot(): Boolean = showShot && screenshotUri.isNotEmpty()
 
-    /** 当前视图的中文名，用于收起时的标题。 */
-    fun viewLabel(): String = when (viewLayout) {
-        VIEW_SCREEN_ONLY -> "仅屏幕"
-        VIEW_SIDE_BY_SIDE -> "左右"
-        VIEW_STACKED -> "上下"
-        else -> "仅终端"
-    }
+    /** 一个视图都没选时提示一下，否则用户面对一片空白不知发生了什么。 */
+    fun showsNone(): Boolean = !showsTerminal() && !showsScreen() && !showsShot()
+
+    /** 当前选中的视图个数：决定每个面板分到多少空间。 */
+    fun visiblePaneCount(): Int =
+        (if (showsTerminal()) 1 else 0) + (if (showsScreen()) 1 else 0) + (if (showsShot()) 1 else 0)
+
+    /** 布局的中文名，用于状态提示。 */
+    fun layoutLabel(): String = if (stacked) "上下" else "左右"
     /** 配对连接串（扫码/粘贴来的）；填了它就不用手输地址、端口、PIN。 */
     var pairingText by observable("")
     var host by observable(DEFAULT_HOST)
@@ -446,7 +467,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
-    fun switchBrain(command: String) = AirClient.switchBrain(command)
+    fun openBrain(command: String) = AirClient.openBrain(command)
 
     /** 切到某个会话（一机多脑）。 */
     fun switchSession(index: Int) = AirClient.switchSession(index)
@@ -537,9 +558,11 @@ internal class ConsoleCtx(private val pagerId: String) {
     fun disconnect() {
         val id = AirClient.activeId ?: return
         AirClient.removeDevice(id)
-        viewLayout = VIEW_TERMINAL_ONLY
-        swapped = false
-        viewMenuOpen = false
+        showTerminal = true
+        showScreen = false
+        showShot = false
+        stacked = false
+        shotFullscreen = false
     }
 
     /**
@@ -678,7 +701,7 @@ private fun ViewContainer<*, *>.brainChip(brain: BrainOption, ctx: ConsoleCtx) {
                 color(if (brain.command == ctx.currentBrain) Color(0xFFFFD479) else Color(0xFFB0B8C0))
             }
         }
-        event { click { ctx.switchBrain(brain.command) } }
+        event { click { ctx.openBrain(brain.command) } }
     }
 }
 
@@ -744,6 +767,7 @@ private fun ViewContainer<*, *>.actionButton(
 private fun ViewContainer<*, *>.tabButton(
     label: String,
     active: () -> Boolean,
+    activeBg: Long = ACCENT_TERMINAL,
     onClick: () -> Unit,
 ) {
     View {
@@ -751,7 +775,7 @@ private fun ViewContainer<*, *>.tabButton(
             marginLeft(6f)
             padding(10f)
             borderRadius(6f)
-            backgroundColor(if (active()) Color(ACCENT_BG) else Color(IDLE_BG))
+            backgroundColor(if (active()) Color(activeBg) else Color(IDLE_BG))
         }
         Text { attr { text(label); fontSize(13f); color(Color.WHITE) } }
         event { click { onClick() } }
@@ -761,8 +785,8 @@ private fun ViewContainer<*, *>.tabButton(
 /**
  * 终端视图（VT 字节流 + 终端模拟器，见 docs/terminal-pipe-design.md）。
  *
- * 抽成函数是为了让「单页 / 上下 / 左右」三种布局复用同一份定义——
- * 布局分支用 `vif` 切换，子树会重建，所以 [gapRight] 这种普通参数在这里是安全的。
+ * 抽成函数是为了让三个视图在任意布局组合下复用同一份定义——
+ * 可见性由外层 `vif` 控制，子树会重建，所以 [gapRight] 这种普通参数在这里是安全的。
  */
 private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean = false) {
     AirTerminal {
@@ -770,7 +794,7 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
         attr {
             flex(1f)
             marginTop(8f)
-            if (gapRight) marginRight(6f)
+            marginRight(if (gapRight) 6f else 0f)
             // 跟着**当前设备**走：切设备即换一条终端连接
             host(ctx.activeHost)
             port(ctx.activePort)
@@ -792,7 +816,7 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
         attr {
             flex(1f)
             marginTop(8f)
-            if (gapRight) marginRight(6f)
+            marginRight(if (gapRight) 6f else 0f)
             host(ctx.activeHost)
             port(ctx.activePort)
             pin(ctx.activePin)
@@ -806,10 +830,37 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
     }
 }
 
-/** 「视图」菜单里的一项：选中即应用并收起菜单。 */
-private fun ViewContainer<*, *>.viewOption(label: String, mode: Int, ctx: ConsoleCtx) {
-    tabButton(label, { ctx.viewLayout == mode }) {
-        ctx.viewLayout = mode
-        ctx.viewMenuOpen = false
+/** 「视图」开关：选中时用**这个视图自己的颜色**，点一下切一下。 */
+private fun ViewContainer<*, *>.toggleChip(
+    label: String,
+    active: () -> Boolean,
+    activeBg: Long,
+    onClick: () -> Unit,
+) {
+    tabButton(label, active, activeBg, onClick)
+}
+
+/**
+ * 截图视图：一张静态画面，**点击放大成全屏弹层**。
+ *
+ * 做成可点开而不是直接铺满布局：截图是用来看细节的，塞在三分之一格子里什么都看不清，
+ * 而它又不该长期占着屏幕——所以平时按布局占位，要看清时点开，看完关掉。
+ */
+private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
+    View {
+        attr {
+            flex(1f)
+            marginTop(8f)
+            borderRadius(6f)
+            backgroundColor(Color(0xFF0E1113))
+        }
+        Image {
+            attr {
+                src(ctx.screenshotUri)
+                flex(1f)
+            }
+        }
+        // 整块可点：点哪儿都能放大
+        event { click { ctx.shotFullscreen = true } }
     }
 }

@@ -84,11 +84,11 @@ object AirClient {
     fun ping() = active?.session?.ping()
 
     /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
-    fun switchBrain(command: String) {
+    fun openBrain(command: String) {
         active?.let {
-            it.status = "换脑中：$command …"
+            it.status = "打开中：$command …"
             changed()
-            it.session.switchBrain(command)
+            it.session.openBrain(command)
         }
     }
 
