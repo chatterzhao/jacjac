@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import dev.aircontrol.app.deeplink.DeepLink
+import dev.aircontrol.app.clip.ClipboardBridge
 import dev.aircontrol.app.scan.ScanBridge
 import com.tencent.kuikly.core.render.android.adapter.KuiklyRenderAdapterManager
 import com.tencent.kuikly.core.render.android.IKuiklyRenderExport
@@ -47,6 +48,8 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         requestNotificationPermission()
         // 把启动器交给桥：Kuikly 页面里调 scanQrCode 时由这里真正拉起相机。
         // 相机权限由 zxing 的扫码界面自己申请（manifest 里已声明）。
+        // 剪贴板要用 Context；这里是唯一拿得到的地方（Kuikly 页面回调里只有页面 id）。
+        ClipboardBridge.appContext = applicationContext
         ScanBridge.launcher = {
             scanLauncher.launch(
                 ScanOptions()

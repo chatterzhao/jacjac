@@ -108,10 +108,76 @@ pack() {
 echo "==> 打包"
 pack "$DIST" "$OUT_DIR/$ARTIFACT"
 
+# ── 版本一致性闸 ────────────────────────────────────────────────────────────
+#
+# ## 为什么必须有（真实事故）
+#
+# 实测发现发布的 APK **文件名和内容整体错位一位**：
+#
+#     aircontrol-app-0.1.11.apk  里面 versionName 是 0.1.10
+#     aircontrol-app-0.1.10.apk  里面 versionName 是 0.1.9
+#     aircontrol-app-0.1.9.apk   里面 versionName 是 0.1.8
+#
+# 原因是：改了 `AirMessage.kt` 里的版本号，但**中间没重新构建 APK**，
+# 而 release.sh 只是把旧包**改个名复制**过去——它从不看包里到底是什么。
+#
+# 用户的症状：App 说"有 0.1.10"，下载装上却是 0.1.9。
+# 这比"没更新"更糟——**它让人以为更新成功了**。
+#
+# ## 怎么读版本
+#
+# 优先用 aapt2（最权威，读的是 AndroidManifest 的 versionName）。
+# 没有 SDK 时退回读 classes.dex 里的字符串常量——`CLIENT_VERSION` 是编译期常量，
+# 一定会进 dex 的字符串池。两条都拿不到就**中止**：
+# 一个读不出自己版本的产物，本来就不该发出去。
+apk_version() {
+    local apk="$1" v=""
+    local aapt
+    for cand in "${ANDROID_HOME:-}/build-tools"/*/aapt2 "${ANDROID_HOME:-}/build-tools"/*/aapt; do
+        [ -x "$cand" ] && aapt="$cand" && break
+    done
+    if [ -n "$aapt" ]; then
+        case "$aapt" in
+            *aapt2) v="$("$aapt" dump badging "$apk" 2>/dev/null | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)" ;;
+            *)      v="$("$aapt" dump badging "$apk" 2>/dev/null | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)" ;;
+        esac
+    fi
+    if [ -z "$v" ]; then
+        # 退回 dex 字符串池：形如 0.1.11 的常量
+        v="$(unzip -p "$apk" 'classes*.dex' 2>/dev/null | strings 2>/dev/null \
+             | grep -oE '^0\.[0-9]+\.[0-9]+$' | head -1)"
+    fi
+    printf '%s' "$v"
+}
+
 if [ -n "$APP_PATH" ]; then
     [ -f "$APP_PATH" ] || { echo "APK 不存在：$APP_PATH" >&2; exit 1; }
+    APK_VER="$(apk_version "$APP_PATH")"
+    if [ -z "$APK_VER" ]; then
+        echo "❌ 读不出 APK 的版本号：$APP_PATH" >&2
+        echo "   读不出自己版本的产物不该发出去（装个 Android SDK 的 build-tools 再试）。" >&2
+        exit 1
+    fi
+    if [ "$APK_VER" != "$VERSION" ]; then
+        cat >&2 <<EOF
+
+❌ 版本不一致，已中止发布。
+
+   APK 里的版本：$APK_VER
+   要发布的版本：$VERSION
+
+   说明这个 APK 是**改版本号之前**构建的（实测踩过：发出去的包名和内容
+   整体错位一位，用户看到"有 0.1.10"、装上却是 0.1.9）。
+
+   先重新构建再发布：
+       cd app && ./gradlew :androidApp:assembleDebug
+       scripts/release.sh $VERSION --app app/androidApp/build/outputs/apk/debug/androidApp-debug.apk
+
+EOF
+        exit 1
+    fi
     cp "$APP_PATH" "$OUT_DIR/aircontrol-app-${VERSION}.apk"
-    echo "    已带上 APK：aircontrol-app-${VERSION}.apk"
+    echo "    已带上 APK：aircontrol-app-${VERSION}.apk（内含版本 $APK_VER ✅）"
 fi
 
 # ---- 校验和 -----------------------------------------------------------------

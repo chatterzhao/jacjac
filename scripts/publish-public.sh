@@ -399,8 +399,16 @@ except Exception: print("")'
     # 否则会留下上一次构建的包——发出去的 0.1.2 就曾带着已修的 bug。
     if [ -n "$rid" ]; then
         echo "    Release 已存在，删掉重建（Gitee 附件不能单独替换）"
-        curl -sS -m 60 -X DELETE "$api/releases/$rid" \
-            --data-urlencode "access_token=$GITEE_TOKEN" >/dev/null 2>&1 || true
+        # ⚠️ token 必须放在**查询参数**里。放 body（--data-urlencode）Gitee 会回
+        # `404 Not Found Project`——看着像仓库不存在，其实是没认出身份。
+        # 实测踩到：删除静默失败，于是"删掉重建"变成了"又建了一个"，
+        # 平台上留下两个同 tag 的 release。
+        del_code="$(curl -sS -m 60 -X DELETE "$api/releases/$rid?access_token=$GITEE_TOKEN" \
+            -o /dev/null -w '%{http_code}' 2>/dev/null || echo 000)"
+        if [ "$del_code" != "204" ] && [ "$del_code" != "200" ]; then
+            echo "⚠️  Gitee 删除旧 Release 失败（HTTP ${del_code}，id=${rid}）" >&2
+            echo "    继续会留下重复 tag，先手工处理：https://gitee.com/$GITEE_OWNER/$GITEE_REPO/releases" >&2
+        fi
         rid=""
     fi
 

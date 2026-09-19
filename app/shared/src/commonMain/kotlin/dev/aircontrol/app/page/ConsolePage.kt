@@ -1,6 +1,7 @@
 package dev.aircontrol.app.page
 
 import com.tencent.kuikly.core.annotations.Page
+import com.tencent.kuikly.core.base.Border
 import com.tencent.kuikly.core.base.Color
 import com.tencent.kuikly.core.base.ViewBuilder
 import com.tencent.kuikly.core.base.ViewContainer
@@ -17,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.tencent.kuikly.core.views.Image
 import com.tencent.kuikly.core.views.Input
+import com.tencent.kuikly.core.views.InputView
 import com.tencent.kuikly.core.views.ActivityIndicator
 import com.tencent.kuikly.core.base.Scale
 import com.tencent.kuikly.core.views.Scroller
@@ -33,6 +35,8 @@ import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION
 import dev.aircontrol.app.protocol.CLIENT_VERSION
 import dev.aircontrol.app.protocol.SessionInfo
+import dev.aircontrol.app.clip.copyToClipboard
+import dev.aircontrol.app.update.GITEE_PAGE
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.deeplink.DeepLink
 import dev.aircontrol.app.deeplink.DeepLinkAction
@@ -155,6 +159,13 @@ internal class ConsolePage : Pager() {
                     vif({ ctx.devices.isEmpty() }) {
                         actionButton("⚙ 设置", Color(IDLE_BG)) { ctx.settingsOpen = true }
                     }
+                    // 控制区折叠开关。连上之后才有可折叠的东西。
+                    vif({ ctx.connected }) {
+                        actionButton(
+                            if (ctx.controlsOpen) "▴ 收起" else "⋯ 控制",
+                            if (ctx.controlsOpen) Color(0xFF39424A) else Color(IDLE_BG),
+                        ) { ctx.controlsOpen = !ctx.controlsOpen }
+                    }
                     // 当前设备的状态点也放一个到顶栏：抽屉关着时也能一眼看到
                     // 「有没有人在等我」——这是参考实现里最有用的一处设计。
                     vif({ ctx.connected }) {
@@ -218,7 +229,13 @@ internal class ConsolePage : Pager() {
                 // 打开：这台机器上装了哪些 AI CLI；点一下就**新建一个会话**跑它。
                 // 不再叫「换脑」——那两个字要解释才知道指什么，而且旧语义（替换当前 CLI）
                 // 一次只能有一个大脑。「打开」是再开一个，互不影响，这才是「一机多脑」。
-                vif({ ctx.brains.size > 0 }) {
+                // ── 折叠控制区 ──
+                //
+                // 连上之后天天用的是「终端 + 输入 + 虚拟键」，那些控制（打开大脑、
+                // 截图、心跳、断开、视图、布局）都是**偶发**操作。
+                // 常驻会把终端区挤掉一截——手机上每一行像素都是终端行数。
+                // 所以默认收起，由顶栏的「⋯」展开。
+                vif({ ctx.controlsOpen && ctx.brains.size > 0 }) {
                     View {
                         attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
                         Text {
@@ -273,7 +290,7 @@ internal class ConsolePage : Pager() {
                 }
 
                 // ══ 已连接：低频操作一行，视图/布局各一行，其余全给内容 ══
-                vif({ ctx.connected }) {
+                vif({ ctx.connected && ctx.controlsOpen }) {
                     View {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
                         actionButton("截图", Color(0xFF39424A)) { AirClient.requestScreenshot() }
@@ -414,6 +431,7 @@ internal class ConsolePage : Pager() {
                     View {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
                         Input {
+                            ref { ctx.commandInputRef = it }
                             attr {
                                 flex(1f)
                                 fontSize(14f)
@@ -436,19 +454,42 @@ internal class ConsolePage : Pager() {
                 // **放在最底部**：屏幕上从上到下应是「输入框 → 键条 → 系统键盘」，
                 // 键条紧贴键盘上沿，拇指够得着。放在输入框上方是反的。
                 vif({ ctx.connected && ctx.showsTerminal() }) {
+                    // ── 虚拟键条：两行，照 Termux 的 extra-keys 排 ──
+                    //
+                    // 方向键的排法是**有讲究的**：↑ 和 ↓ **在同一列**，← → 在下一行
+                    // 分别落在 ↓ 的左右。这样四个键的相对位置跟真键盘一致，
+                    // 拇指不用重新学——排成一横排的话盲打必按错。
+                    //
+                    // 修饰键（SHIFT/CTRL/ALT）是**粘滞**的：轻点=一次性（下一个键用完即清），
+                    // 长按=锁定。逻辑在原生侧（它才是翻译按键的人），
+                    // 这里只负责把状态显示出来——按下去要能看出"现在是开着的"。
                     View {
-                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
-                        keyButton("Esc", ctx, "ESC")
-                        keyButton("Tab", ctx, "TAB")
-                        modifierButton("Ctrl", ctx.ctrlOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("ctrl") }
-                        modifierButton("Alt", ctx.altOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("alt") }
-                        keyButton("←", ctx, "LEFT")
-                        keyButton("↑", ctx, "UP")
-                        keyButton("↓", ctx, "DOWN")
-                        keyButton("→", ctx, "RIGHT")
-                        // 回车：单行输入框的软键盘有「换行」但没有「提交」，
-                        // TUI 里到处要回车（确认、执行、翻页），必须给一个实体键。
-                        keyButton("↵", ctx, "ENTER")
+                        attr { marginTop(6f) }
+
+                        // 第一行：ESC · 抽屉 · 键盘 · SHIFT · ↑ · END · PGUP
+                        View {
+                            attr { flexDirectionRow(); alignItemsCenter() }
+                            keyButton("ESC", ctx, "ESC")
+                            keyButton("☰", ctx, "") { ctx.drawerOpen = true }
+                            keyButton("⌨", ctx, "") { ctx.showKeyboard() }
+                            modifierButton("SHIFT", ctx.shiftOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("shift") }
+                            keyButton("↑", ctx, "UP")
+                            keyButton("END", ctx, "END")
+                            keyButton("PGUP", ctx, "PAGEUP")
+                        }
+                        // 第二行：TAB · CTRL · ALT · ← · ↓ · → · 回车
+                        View {
+                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
+                            keyButton("TAB", ctx, "TAB")
+                            modifierButton("CTRL", ctx.ctrlOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("ctrl") }
+                            modifierButton("ALT", ctx.altOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("alt") }
+                            keyButton("←", ctx, "LEFT")
+                            keyButton("↓", ctx, "DOWN")
+                            keyButton("→", ctx, "RIGHT")
+                            // 回车：单行输入框的软键盘有「换行」但没有「提交」，
+                            // TUI 里到处要回车（确认、执行、翻页），必须给一个实体键。
+                            keyButton("↵", ctx, "ENTER")
+                        }
                     }
                 }
             }
@@ -796,6 +837,29 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 粘滞修饰键的显示状态（权威在原生侧，由 modifiers 事件同步过来）。 */
     var ctrlOn by observable(false)
     var altOn by observable(false)
+    var shiftOn by observable(false)
+
+    /**
+     * 控制项（打开大脑 / 截图 / 心跳 / 断开 / 视图 / 布局）折叠起来了吗。
+     *
+     * 默认**收起**：连上之后天天用的是「终端 + 输入 + 虚拟键」，
+     * 那些控制是偶发操作。常驻着会把终端区挤掉一截——**手机上每一行像素都是终端行数**。
+     */
+    var controlsOpen by observable(false)
+
+    /** 命令输入框引用，供「拉起键盘」用。 */
+    var commandInputRef: ViewRef<InputView>? = null
+
+    /**
+     * 拉起系统软键盘。
+     *
+     * 为什么需要一个专门的键：虚拟键条能打 Esc/Tab/方向键，
+     * 但**打不了普通字符**——那些还得靠系统键盘。
+     * 而输入框有时候被键盘挡住了/失焦了，能一键叫回来省事。
+     */
+    fun showKeyboard() {
+        runCatching { commandInputRef?.view?.focus() }
+    }
 
     /** 终端控件引用；由 `ref { }` 在渲染时注入。 */
     var terminalRef: ViewRef<AirTerminalView>? = null
@@ -951,6 +1015,14 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 用户脑子里想的是"我要连上一台机器"，具体扫码还是手填是实现细节。
      */
     var connectMode by observable(MODE_IP)
+
+    /**
+     * 「新建连接」表单展开着吗。
+     *
+     * 默认收起：设置页的**主语是"我连过哪些机器"**（连接历史），
+     * 而"再连一台"是偶发操作。常驻展开的话，历史列表会被表单挤到下面看不见。
+     */
+    var newConnOpen by observable(false)
 
     /** 扫码结果提示（空＝没扫过）。 */
     var scanNote by observable("")
@@ -1437,7 +1509,18 @@ private fun ViewContainer<*, *>.brainChip(brain: BrainOption, ctx: ConsoleCtx) {
 }
 
 /** 常用键：点一下就往终端送一个特殊键。 */
-private fun ViewContainer<*, *>.keyButton(label: String, ctx: ConsoleCtx, key: String) {
+/**
+ * 键条上的一个键。
+ *
+ * [key] 是要发给终端的特殊键名（空 = 这个键**不发按键**，只跑 [onClick]）。
+ * 抽屉、拉起键盘这类"本地动作"也用同一个外观，键条才不会看着花花绿绿。
+ */
+private fun ViewContainer<*, *>.keyButton(
+    label: String,
+    ctx: ConsoleCtx,
+    key: String = "",
+    onClick: (() -> Unit)? = null,
+) {
     View {
         attr {
             marginRight(6f)
@@ -1446,7 +1529,11 @@ private fun ViewContainer<*, *>.keyButton(label: String, ctx: ConsoleCtx, key: S
             backgroundColor(Color(0xFF2A3138))
         }
         Text { attr { text(label); fontSize(12f); color(Color(0xFFD0D0D0)) } }
-        event { click { ctx.onKey(key) } }
+        event {
+            click {
+                if (onClick != null) onClick() else ctx.onKey(key)
+            }
+        }
     }
 }
 
@@ -1562,7 +1649,11 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
         }
         event {
             status { ctx.status = it }
-            modifiers { ctx.ctrlOn = it.ctrl; ctx.altOn = it.alt }
+            modifiers {
+                ctx.ctrlOn = it.ctrl
+                ctx.altOn = it.alt
+                ctx.shiftOn = it.shift
+            }
         }
     }
 }
@@ -1759,6 +1850,16 @@ private const val MODE_QR = "qr"
 private const val MODE_IP = "ip"
 
 /**
+ * 第三种：**连接串**。
+ *
+ * 它以前是「IP 连接」下面的一个"或者：粘贴连接串"——像是 IP 的附属品。
+ * 但它其实**跟扫码和 IP 完全平级**：扫码是"相机读"，IP 是"手输"，
+ * 连接串是"粘贴"。三种都是"我怎么把地址告诉 App"，没有谁从属于谁。
+ * 放在 IP 底下会让用户以为必须先用 IP 才能用连接串。
+ */
+private const val MODE_PAIR = "pair"
+
+/**
  * 一次连接尝试进行到哪一步。
  *
  * 为什么要有这个：点「连接」之后**必须立刻有反馈**——握手要几百毫秒到几秒，
@@ -1806,6 +1907,29 @@ private const val DRAWER_WIDTH = 240f
 
 /** 检查中的占位文案；用它防连点。 */
 private const val CHECKING = "正在检查…"
+
+/**
+ * 设置页的**一级分块标题**。
+ *
+ * 比 [groupLabel] 重：带分隔线 + 更大字号，让"连接服务端 / 版本 / 关于"
+ * 这三块在滚动时一眼能分清边界——一长条没有分块的设置页，
+ * 用户找不到东西只能靠滚。
+ */
+private fun ViewContainer<*, *>.sectionTitle(text: String) {
+    View {
+        attr { marginTop(18f); marginBottom(4f) }
+        Text { attr { text(text); fontSize(14f); color(Color(0xFFE6E6E6)) } }
+        // Kuikly 的 Border 不支持只画某一边，所以分隔线用一个 1 像素高的 View——
+        // 比为了画条线去引整个 border 机制简单，跨端也稳。
+        View {
+            attr {
+                marginTop(6f)
+                height(1f)
+                backgroundColor(Color(0xFF2A3138))
+            }
+        }
+    }
+}
 
 /** 分组小标题。 */
 private fun ViewContainer<*, *>.groupLabel(text: String) {
@@ -2302,41 +2426,94 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             padding(12f)
         }
         View {
-            attr { flexDirectionRow(); alignItemsCenter(); marginBottom(4f) }
+            attr {
+                // 固定高度，下面的 Scroller 才算得准（同 sessionDrawer）
+                height(DRAWER_TITLE_H)
+                flexDirectionRow()
+                alignItemsCenter()
+            }
             Text { attr { text("设置"); fontSize(16f); color(Color(0xFFE6E6E6)); flex(1f) } }
             Text { attr { text("✕ 关闭"); fontSize(13f); color(Color(0xFF9AA5B1)) } }
             event { click { ctx.settingsOpen = false } }
         }
 
         Scroller {
-            attr { flex(1f) }
+            // ⚠️ 用**算出来的高度**，不用 `flex(1f)`。
+            // Kuikly 的 `flex(1f)` 只 grow 不 shrink——Scroller 会按内容高度撑开，
+            // 于是最底下的内容（比如「关于」里的下载地址）被顶到可视区外，
+            // 而且**滚不到**（Scroller 自己比页面还高）。实测踩到过两次。
+            attr { height(pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H) }
 
-            // ══ 连接方式 ══
+            // ══════════ 连接服务端 ══════════
             //
-            // 两种方式**并列**，都叫「…连接」，看着是同一类东西的两个选项——
-            // 而不是「一个正经地址表单 + 一个不知道从哪冒出来的粘贴框」。
-            groupLabel("连接方式")
-            Text {
-                attr {
-                    text("两种选一种就行。执行端在电脑上启动时会同时给出二维码和连接串。")
-                    fontSize(11f)
-                    color(Color(0xFF6B7280))
-                    marginTop(2f)
-                    marginBottom(6f)
+            // 这一块的主语是**「我连过哪些机器」**（连接历史），
+            // "再连一台"是偶发操作，所以收在「+ 新建连接」后面。
+            // 早先是反过来的：一上来就是一张大表单，历史被挤到最底下——
+            // 天天用的是历史，一天用一次的是表单，主次正好摆反了。
+            sectionTitle("连接服务端")
+
+            // ── 连接历史 ──
+            vif({ ctx.connHistory.isEmpty() }) {
+                Text {
+                    attr {
+                        text("还没连过任何机器。点下面的「+ 新建连接」连第一台。")
+                        fontSize(11f)
+                        color(Color(0xFF6B7280))
+                        marginTop(6f)
+                    }
                 }
             }
-            View {
-                attr { flexDirectionRow(); alignItemsCenter() }
-                toggleChip("扫码连接", { ctx.connectMode == MODE_QR }, ACCENT_SCREEN) {
-                    ctx.connectMode = MODE_QR
+            vif({ ctx.connHistory.isNotEmpty() }) {
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
+                    toggleChip(
+                        if (ctx.historyOpen) "收起" else "展开 ${ctx.connHistory.size} 条",
+                        active = { ctx.historyOpen },
+                        activeBg = ACCENT_TERMINAL,
+                    ) { ctx.historyOpen = !ctx.historyOpen }
+                    actionButton("清空", Color(0xFF3A2A2A)) { ctx.clearConnections() }
                 }
-                toggleChip("IP 连接", { ctx.connectMode == MODE_IP }, ACCENT_TERMINAL) {
-                    ctx.connectMode = MODE_IP
+                vif({ ctx.historyOpen }) {
+                    for (entry in ctx.connHistory) historyRow(entry, ctx)
+                }
+            }
+
+            // ── 新建连接 ──
+            View {
+                attr { marginTop(10f) }
+                actionButton(
+                    if (ctx.newConnOpen) "▴ 收起" else "+ 新建连接",
+                    if (ctx.newConnOpen) Color(0xFF39424A) else Color(0xFF2E7D32),
+                ) { ctx.newConnOpen = !ctx.newConnOpen }
+            }
+
+            vif({ ctx.newConnOpen }) {
+                Text {
+                    attr {
+                        text("三种方式选一种就行——都是「我怎么把地址告诉它」，没有先后。")
+                        fontSize(11f)
+                        color(Color(0xFF6B7280))
+                        marginTop(8f)
+                    }
+                }
+                // 三种**并列**：扫码（相机读）、IP（手输）、连接串（粘贴）。
+                // 连接串以前挂在 IP 下面像它的附属品，其实它跟另两种完全平级。
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                    toggleChip("扫码连接", { ctx.connectMode == MODE_QR }, ACCENT_SCREEN) {
+                        ctx.connectMode = MODE_QR
+                    }
+                    toggleChip("IP 连接", { ctx.connectMode == MODE_IP }, ACCENT_TERMINAL) {
+                        ctx.connectMode = MODE_IP
+                    }
+                    toggleChip("连接串", { ctx.connectMode == MODE_PAIR }, ACCENT_SHOT) {
+                        ctx.connectMode = MODE_PAIR
+                    }
                 }
             }
 
             // ── 扫码连接 ──
-            vif({ ctx.connectMode == MODE_QR }) {
+            vif({ ctx.newConnOpen && ctx.connectMode == MODE_QR }) {
                 Text {
                     attr {
                         text("用相机对着电脑屏幕上执行端打印的二维码扫一下，地址和 PIN 自动填好。")
@@ -2362,7 +2539,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             }
 
             // ── IP 连接 ──
-            vif({ ctx.connectMode == MODE_IP }) {
+            vif({ ctx.newConnOpen && ctx.connectMode == MODE_IP }) {
                 labeledField(
                     title = "地址",
                     hint = "执行端那台机器的地址。启动执行端时终端里会打印；" +
@@ -2395,25 +2572,21 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 }
             }
 
-            // ── 粘贴连接串 ──
-            //
-            // 不是"第三种连接方式"，是**填上面的快捷方式**：从微信/聊天工具把
-            // 执行端给的串粘进来，一步解析出地址和 PIN。所以放在连接方式之下，
-            // 不并列成第三个选项——否则用户会以为必须三选一。
-            groupLabel("或者：粘贴连接串")
-            Text {
-                attr {
-                    text("把执行端打印的那条 aircontrol://connect?... 整条粘进来，自动填好上面的地址和 PIN。")
-                    fontSize(11f)
-                    color(Color(0xFF6B7280))
-                    marginTop(2f)
-                    marginBottom(4f)
+            // ── 连接串（第三种，与扫码/IP 平级）──
+            vif({ ctx.newConnOpen && ctx.connectMode == MODE_PAIR }) {
+                Text {
+                    attr {
+                        text("把执行端打印的那条 aircontrol://connect?... 整条粘进来，一步连上。")
+                        fontSize(11f)
+                        color(Color(0xFF6B7280))
+                        marginTop(10f)
+                    }
                 }
-            }
-            View {
-                attr { flexDirectionRow(); alignItemsCenter() }
-                field("aircontrol://connect?…", ctx.pairingText, flex = 1f) { ctx.pairingText = it }
-                actionButton("填入", Color(0xFF37474F)) { ctx.pair() }
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(10f) }
+                    field("aircontrol://connect?…", ctx.pairingText, flex = 1f) { ctx.pairingText = it }
+                    actionButton("连接", Color(0xFF2F6FEB)) { ctx.pair() }
+                }
             }
 
             // ── 历史连接 ──
@@ -2440,10 +2613,29 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 }
             }
 
-            // ── 更新 ──
-            groupLabel("更新")
+            // ══════════ 版本 ══════════
+            sectionTitle("版本")
+            Text {
+                attr {
+                    text("控制端 $CLIENT_VERSION · 协议 $CLIENT_PROTOCOL_VERSION")
+                    fontSize(12f)
+                    color(Color(0xFF9AA5B1))
+                    marginTop(4f)
+                }
+            }
+            Text {
+                attr {
+                    text(
+                        if (ctx.serverVersion.isBlank()) "执行端未连接"
+                        else "执行端 ${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
+                    )
+                    fontSize(12f)
+                    color(Color(0xFF9AA5B1))
+                    marginTop(2f)
+                }
+            }
             View {
-                attr { flexDirectionRow(); alignItemsCenter() }
+                attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
                 actionButton("检查更新", Color(IDLE_BG)) { ctx.checkUpdate() }
                 vif({ ctx.updateNote.isNotEmpty() }) {
                     Text {
@@ -2464,32 +2656,74 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             }
 
             // ── 关于 ──
-            groupLabel("关于")
+            // ══════════ 关于 ══════════
+            sectionTitle("关于")
+            // ── 数据怎么走的 ──
+            // 这是用户最该知道的一条：**数据不经我们的服务器**。
+            // 写"源码不公开"对用户没有任何用——他关心的是数据去哪了。
             Text {
                 attr {
-                    text("控制端 $CLIENT_VERSION · 协议 $CLIENT_PROTOCOL_VERSION")
-                    fontSize(12f)
-                    color(Color(0xFF9AA5B1))
-                    marginTop(4f)
-                }
-            }
-            Text {
-                attr {
-                    text(
-                        if (ctx.serverVersion.isBlank()) "执行端未连接"
-                        else "执行端 ${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
-                    )
-                    fontSize(12f)
-                    color(Color(0xFF9AA5B1))
-                    marginTop(2f)
-                }
-            }
-            Text {
-                attr {
-                    text("源码不公开；本 App 与执行端之间是直连，不经过我们的服务器。")
+                    text("数据直接从你的执行端到你的手机，不经过我们的服务器。")
                     fontSize(11f)
                     color(Color(0xFF6B7280))
                     marginTop(8f)
+                }
+            }
+            Text {
+                attr {
+                    text("执行端跑在你自己的机器上；连接是你和它之间的直连。")
+                    fontSize(11f)
+                    color(Color(0xFF6B7280))
+                    marginTop(2f)
+                }
+            }
+
+            // ── 安装包下载地址 ──
+            // 侧载安装没有应用商店，用户换机器/发给别人时得能找到包。
+            // 给地址 + 一键复制，省得让人对着屏幕手抄一串 URL。
+            View {
+                attr { marginTop(10f) }
+                Text {
+                    attr {
+                        text("安装包下载地址")
+                        fontSize(10f)
+                        color(Color(0xFF6B7280))
+                    }
+                }
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
+                    Text {
+                        attr {
+                            text(GITEE_PAGE)
+                            fontSize(11f)
+                            color(Color(0xFF8AB4F8))
+                            flex(1f)
+                        }
+                    }
+                    Button {
+                        attr {
+                            marginLeft(6f)
+                            padding(8f)
+                            borderRadius(6f)
+                            backgroundColor(Color(0xFF37474F))
+                            highlightBackgroundColor(dim(Color(0xFF37474F)))
+                            titleAttr { text("复制"); fontSize(11f); color(Color.WHITE) }
+                        }
+                        event {
+                            click {
+                                copyToClipboard(GITEE_PAGE)
+                                ctx.status = "下载地址已复制"
+                            }
+                        }
+                    }
+                }
+                Text {
+                    attr {
+                        text("也可以直接把这个地址发给别人，他自己下。")
+                        fontSize(10f)
+                        color(Color(0xFF4B5563))
+                        marginTop(3f)
+                    }
                 }
             }
         }
