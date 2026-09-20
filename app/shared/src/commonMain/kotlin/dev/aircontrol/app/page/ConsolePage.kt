@@ -1201,6 +1201,16 @@ internal class ConsoleCtx(private val pagerId: String) {
             connectPhase = ConnectPhase.IDLE
             status = "已连接 · $activeHost:$activePort"
         }
+        // **失败了也要立刻说**，而且要说真实原因。
+        //
+        // 原来是：会话已经带着「认证失败：pin mismatch」CLOSED 了，弹窗却还在转圈，
+        // 一直到自己那 12 秒看门狗到点，才统一报「连接超时」——
+        // **把人往网络问题上引**。而真实原因是连接码不对/过期/用过了。
+        // （实测被这么误导过：拿着过期的码连，看到的是"连接超时"。）
+        if (connectPhase == ConnectPhase.CONNECTING && device.state == SessionState.CLOSED) {
+            connectPhase = ConnectPhase.FAILED
+            connectError = friendlyConnectError(device.status)
+        }
         serverVersion = device.capabilities?.version ?: ""
         serverProtocol = device.capabilities?.protocol ?: 0
         compatNote = compatOf(device.capabilities)
@@ -2231,6 +2241,24 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
             event { click { ctx.disconnectDevice(device.device.id) } }
         }
     }
+}
+
+/**
+ * 把会话报上来的原始错误翻译成**用户能照着做**的话。
+ *
+ * 关键是别把"码不对"说成"网络超时"——那会让人去查 Wi-Fi、
+ * 重启路由器，而真正该做的是回终端抄一串新的码。
+ */
+private fun friendlyConnectError(raw: String): String = when {
+    raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ->
+        "连接码不对，或者已经失效。\n\n连接码 3 分钟就过期、连过一次也会立刻作废——" +
+            "去看执行端那个终端上**最新**的那串（按回车可以立刻换一个）。"
+    raw.contains("过旧") || raw.contains("E_CLIENT_TOO_OLD") ->
+        "App 版本过旧，执行端不接受了。请先更新 App。"
+    raw.contains("timeout", ignoreCase = true) || raw.contains("timed out", ignoreCase = true) ->
+        "连不上\u3002检查地址和端口对不对、手机和执行端在不在同一个网络里。"
+    raw.isBlank() -> "连不上\u3002检查地址和端口，以及两台设备是否互通。"
+    else -> raw
 }
 
 /** 状态的中文名。**调用点要放在响应式作用域里**（见 connectionStatusRow 的注释）。 */
