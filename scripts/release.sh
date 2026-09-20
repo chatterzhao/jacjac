@@ -156,6 +156,21 @@ pack() {
     rm -f "$out"
     if command -v zip >/dev/null 2>&1; then
         (cd "$(dirname "$src")" && zip -qr "$out" "$(basename "$src")")
+
+        # 执行端是**纯 JVM**——同一份产物在 macOS / Linux / Windows 上都能跑
+        # （差别只在启动脚本，而 Gradle 生成的 POSIX 脚本三平台通用）。
+        # 所以**一次构建、按平台各打一个名字**，而不是"在本机才产本机的包"。
+        #
+        # 这修的是实测踩到的问题：以前在 macOS 上发版**只产 macOS 包**，
+        # Linux 用户拿不到东西 ✗ —— 而代码本来就是同一份。
+        case "$OS" in
+            macos)
+                LINUX_OUT="$OUT_DIR/aircontrol-daemon-linux-x64-${VERSION}.zip"
+                rm -f "$LINUX_OUT"
+                (cd "$(dirname "$src")" && zip -qr "$LINUX_OUT" "$(basename "$src")")
+                echo "    另存一份 Linux 包：$(basename "$LINUX_OUT")"
+                ;;
+        esac
     else
         # Windows 的 Git Bash 没有 zip
         powershell -NoProfile -Command \

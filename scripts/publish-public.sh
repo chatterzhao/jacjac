@@ -563,48 +563,113 @@ try:
 except Exception: print("")'
     }
 
-    rid="$(curl -sS -m 30 "$api/releases/tags/$TAG" 2>/dev/null | gitee_id || true)"
+    rid="$(curl -sS -m 30 "$api/releases/tags/$TAG?access_token=$GITEE_TOKEN" 2>/dev/null | gitee_id || true)"
 
     # Gitee 的附件对象**只有 name 和 browser_download_url，没有 id**，
     # 无法单独替换某个附件。重发同一版本只能整条删掉重建，
     # 否则会留下上一次构建的包——发出去的 0.1.2 就曾带着已修的 bug。
+    # ⚠️ **已存在就更新，绝不删了重建。**
+    #
+    # Gitee 删 release **不会删 git tag** ✗ —— 而用**已存在的 tag** 再建
+    # release 会失败（API 原话："验证错误，该标签已经存在发行版"）。
+    #
+    # 更糟的是**查 release 那一步没带 token** → 回 404 → `rid` 永远为空
+    # → 永远走"创建"分支 → 必然失败 → 打一句含糊的
+    # "⚠️ Gitee Release 没建成（令牌权限？仓库不存在？）" → **继续走**
+    # → 附件一个都没传 → 最后照样报"发布完成" ✗✗
+    #
+    # 实测后果：0.1.43 / 0.1.44 / 0.1.45 **三个版本全都没有附件**，
+    # 用户自己发现下载 404 才知道。**静默失败比构建失败糟得多。**
     if [ -n "$rid" ]; then
-        echo "    Release 已存在，删掉重建（Gitee 附件不能单独替换）"
-        # ⚠️ token 必须放在**查询参数**里。放 body（--data-urlencode）Gitee 会回
-        # `404 Not Found Project`——看着像仓库不存在，其实是没认出身份。
-        # 实测踩到：删除静默失败，于是"删掉重建"变成了"又建了一个"，
-        # 平台上留下两个同 tag 的 release。
-        del_code="$(curl -sS -m 60 -X DELETE "$api/releases/$rid?access_token=$GITEE_TOKEN" \
-            -o /dev/null -w '%{http_code}' 2>/dev/null || echo 000)"
-        if [ "$del_code" != "204" ] && [ "$del_code" != "200" ]; then
-            echo "⚠️  Gitee 删除旧 Release 失败（HTTP ${del_code}，id=${rid}）" >&2
-            echo "    继续会留下重复 tag，先手工处理：https://gitee.com/$GITEE_OWNER/$GITEE_REPO_NAME/releases" >&2
-        fi
-        rid=""
-    fi
-
-    rid="$(curl -sS -m 60 -X POST "$api/releases" \
-        --data-urlencode "access_token=$GITEE_TOKEN" \
-        --data-urlencode "tag_name=$TAG" \
-        --data-urlencode "name=$TAG" \
-        --data-urlencode "body=$(head -c 2000 "$NOTES_FILE")" \
-        --data-urlencode "target_commitish=${GITEE_BRANCH:-main}" \
-        2>/dev/null | gitee_id)"
-
-    if [ -z "$rid" ]; then
-        echo "⚠️  Gitee Release 没建成（令牌权限？仓库不存在？）" >&2
+        echo "    Release 已存在，更新说明"
+        curl -sS -m 60 -X PATCH "$api/releases/$rid" \
+            --data-urlencode "access_token=$GITEE_TOKEN" \
+            --data-urlencode "body=$(head -c 2000 "$NOTES_FILE" 2>/dev/null)" \
+            >/dev/null 2>&1 || true
     else
-        for f in "${ASSETS[@]}"; do
-            printf "    传 %s … " "$(basename "$f")"
-            curl -sS -m 600 -X POST "$api/releases/$rid/attach_files" \
-                -F "access_token=$GITEE_TOKEN" -F "file=@$f" 2>/dev/null \
-                | python3 -c 'import sys,json
-try:
-    d=json.load(sys.stdin); print("✅" if d.get("browser_download_url") else "⚠️ "+json.dumps(d,ensure_ascii=False)[:80])
-except Exception as e: print("⚠️", e)'
-        done
-        echo "    Gitee: https://gitee.com/${GITEE_REPO}/releases/tag/${TAG}"
+        create_resp="$(curl -sS -m 60 -X POST "$api/releases" \
+            --data-urlencode "access_token=$GITEE_TOKEN" \
+            --data-urlencode "tag_name=$TAG" \
+            --data-urlencode "name=$TAG" \
+            --data-urlencode "body=$(head -c 2000 "$NOTES_FILE")" \
+            --data-urlencode "target_commitish=${GITEE_BRANCH:-main}" 2>&1)"
+        rid="$(printf '%s' "$create_resp" | gitee_id)"
+        if [ -z "$rid" ]; then
+            echo "    ❌ Gitee Release 建不出来" >&2
+            printf '%s\n' "$create_resp" | head -c 500 | sed 's/^/       /' >&2
+            exit 1
+        fi
     fi
+    # rid 到这里**一定有值**：要么查到了已存在的，要么刚建出来。
+    # 建不出来上面已经 exit 1，不会再往下走到这里。
+    #
+    # ⚠️ **Gitee 不能替换单个附件**：assets 只有 name / browser_download_url，
+    # **没有 id**，也就没有"删掉这一个再传"的接口。重复上传只会**再挂一份同名的**
+    # （实测踩到：SHA-256SUMS 在 v0.1.45 上挂了两份）。
+    # 所以先取一次已有附件名，同名的跳过。
+    existing_names="$(curl -sS -m 40 "$api/releases/$rid?access_token=$GITEE_TOKEN" 2>/dev/null \
+        | python3 -c 'import sys,json
+try:
+    for a in (json.load(sys.stdin).get("assets") or []): print(a.get("name",""))
+except Exception: pass')"
+
+    for f in "${ASSETS[@]}"; do
+        name="$(basename "$f")"
+        if printf '%s\n' "$existing_names" | grep -Fxq "$name"; then
+            echo "    跳过 ${name}（同名附件已存在；Gitee 无附件级删除接口）"
+            continue
+        fi
+        printf "    传 %s … " "$name"
+        resp="$(curl -sS -m 600 -X POST "$api/releases/$rid/attach_files" \
+            -F "access_token=$GITEE_TOKEN" -F "file=@$f" 2>&1)"
+        if printf '%s' "$resp" | grep -q "browser_download_url"; then
+            echo "✅"
+        else
+            # **失败必须响**。静默失败比构建失败糟得多：脚本报"发布完成"、
+            # 平台上一个附件都没有，用户下载 404 才发现
+            #（0.1.43 / 0.1.44 / 0.1.45 就是这么丢的）。
+            echo "❌ 上传失败"
+            printf '%s\n' "$resp" | head -c 400 | sed 's/^/       /' >&2
+            exit 1
+        fi
+    done
+    # ── 只保留最新 N 个 release ──
+    #
+    # 「只保留最新 3 个」是明确要求：Gitee 免费附件配额 1 GB，
+    # 三个平台约 47 MB/版本，不清理迟早撑满——0.1.43~45 就曾因为
+    # 配额耗尽而**一个附件都没传上去**，还静默报了发布完成。
+    #
+    # 列表是**旧的在前**，所以保留末尾 N 个；当前 TAG 无论如何都保留
+    # （宁可多留一个，也绝不删掉刚发布的这个）。
+    KEEP_RELEASES="${AIRCONTROL_KEEP_RELEASES:-3}"
+    stale="$(curl -sS -m 40 "$api/releases?access_token=$GITEE_TOKEN&per_page=100" 2>/dev/null \
+        | KEEP="$KEEP_RELEASES" CURRENT="$TAG" python3 -c 'import sys,json,os
+try:
+    rs = json.load(sys.stdin)
+except Exception:
+    rs = []
+keep = {r.get("tag_name") for r in rs[-int(os.environ["KEEP"]):]}
+keep.add(os.environ["CURRENT"])
+for r in rs:
+    if r.get("tag_name") not in keep:
+        print(r.get("id",""), r.get("tag_name",""))')"
+
+    if [ -n "$stale" ]; then
+        echo "    清理旧 release（只留最新 ${KEEP_RELEASES} 个）"
+        while read -r oid otag; do
+            [ -n "$oid" ] || continue
+            # ⚠️ token 必须在**查询参数**里：放 body 会回 404 Not Found Project
+            code="$(curl -sS -m 60 -X DELETE "$api/releases/$oid?access_token=$GITEE_TOKEN" \
+                -o /dev/null -w '%{http_code}' 2>/dev/null || echo 000)"
+            if [ "$code" = "204" ] || [ "$code" = "200" ]; then
+                echo "      已删 ${otag}"
+            else
+                echo "      ⚠️  删 ${otag} 失败（HTTP ${code}）" >&2
+            fi
+        done <<< "$stale"
+    fi
+
+    echo "    Gitee: https://gitee.com/${GITEE_REPO}/releases/tag/${TAG}"
 fi
 
 echo
@@ -626,6 +691,28 @@ if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
     DAEMON_BIN="$REPO_ROOT/daemon/build/install/daemon/bin/daemon"
     APK_IN_DIST="$(ls "$ART_DIR"/aircontrol-app-android-min*-"$VERSION".apk 2>/dev/null | head -1)"
     echo
+
+    # ⚠️ `bin/daemon` 是 Gradle 生成的启动脚本，**不自带 JRE**——需要一个可用的 java。
+    # 不先把 JDK 找好就会**静默失败**：日志里只有一句
+    # "Unable to locate a Java Runtime"，脚本却继续往下走、只把连接码读成空。
+    # 用户看到"（没读到，看日志）"完全不知道是缺 JDK（实测踩到）。
+    if [ -z "${JAVA_HOME:-}" ] || [ ! -x "${JAVA_HOME}/bin/java" ]; then
+        for cand in "$(/usr/libexec/java_home 2>/dev/null || true)" \
+                    /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
+                    /opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home \
+                    /usr/lib/jvm/default-java; do
+            if [ -n "$cand" ] && [ -x "$cand/bin/java" ]; then
+                export JAVA_HOME="$cand"
+                break
+            fi
+        done
+    fi
+    if [ -z "${JAVA_HOME:-}" ] || [ ! -x "${JAVA_HOME}/bin/java" ]; then
+        echo "⚠️  找不到 JDK，跳过自动重启本地执行端（**发布本身已经完成**）。"
+        echo "    设好 JAVA_HOME 后手工重启："
+        echo "      JAVA_HOME=<你的JDK> $DAEMON_BIN --ws-port $PORT --session $SESSION"
+        DAEMON_BIN=""
+    fi
     if [ -x "$DAEMON_BIN" ]; then
         echo "==> 重启本地执行端（换成刚发布的 ${VERSION}）"
         pkill -f "dev.aircontrol.daemon.MainKt" 2>/dev/null || true
@@ -646,7 +733,7 @@ if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
         printf "  │  Tailscale  %-34s│\n" "${TS:-（无）}:${PORT}"
         echo "  └────────────────────────────────────────────────┘"
         echo "  连接码 3 分钟有效、连一次就换。日志：$LOG"
-    else
+    elif [ -n "$DAEMON_BIN" ]; then
         echo "（没找到 ${DAEMON_BIN}，跳过重启——先跑 :daemon:installDist）"
     fi
 fi
