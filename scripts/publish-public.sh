@@ -124,10 +124,35 @@ security_gate() {
     echo "==> 安全闸：扫敏感数据"
     local failed=0
 
+    # ① 凭据的**实际值**——比查"变量名"强得多。
+    #
+    #    规则文件里写的是 `GITEE_ACCESS_TOKEN` 这类**名字**，只能拦住
+    #    "把变量名写进文档"这种失误；真正要命的是**值本身被拼进某个文件**
+    #    （比如拼 URL 时把带 token 的地址写进了产物）。那种情况名字根本不会出现。
+    #
+    #    所以这里把令牌的**值**也当成一条规则，临时加进检查。
+    local secret_values=()
+    [ -n "${GITEE_TOKEN:-}" ] && secret_values+=("$GITEE_TOKEN")
+    [ -n "${PUBLIC_REPO_TOKEN:-}" ] && secret_values+=("$PUBLIC_REPO_TOKEN")
+    [ -n "${GH_TOKEN:-}" ] && secret_values+=("$GH_TOKEN")
+
+    scan_secret_value() {   # scan_secret_value <文件> <文本>
+        local file="$1" text="$2" hit=0 v
+        for v in ${secret_values[@]+"${secret_values[@]}"}; do
+            [ ${#v} -ge 8 ] || continue          # 太短的会误报
+            if printf '%s' "$text" | grep -qF -- "$v" 2>/dev/null; then
+                echo "    ❌ ${file} 里出现了**凭据的实际值**（这条最严重）" >&2
+                hit=1
+            fi
+        done
+        return $hit
+    }
+
     # ① 文档（纯文本，直接读）
     if [ "$SYNC_DOCS" = 1 ]; then
         while IFS= read -r f; do
             scan_text "${f#$REPO_ROOT/}" "$(cat "$f")" || failed=1
+            scan_secret_value "${f#$REPO_ROOT/}" "$(cat "$f")" || failed=1
         done < <(find "$REPO_ROOT/dist/public-repo" -type f ! -name '.gitignore')
     fi
 
@@ -148,6 +173,16 @@ security_gate() {
                         failed=1
                     fi
                 done < "$SENSITIVE_FILE"
+                # 凭据的**值**：二进制产物里也要查（token 被拼进字符串常量这种事
+                # 完全可能发生，而它不会带任何"看起来像密钥"的形状）
+                local v
+                for v in ${secret_values[@]+"${secret_values[@]}"}; do
+                    [ ${#v} -ge 8 ] || continue
+                    if grep -rqF -- "$v" "$tmp/x" 2>/dev/null; then
+                        echo "    ❌ $name 里出现了**凭据的实际值**（这条最严重）" >&2
+                        failed=1
+                    fi
+                done
                 ;;
             *)
                 scan_text "$name" "$(cat "$f")" || failed=1
@@ -408,7 +443,12 @@ if [ "$SYNC_DOCS" = 1 ]; then
     # 每次重设一遍而不是"没有才加"——否则换了 remote（本地 SSH ↔ CI 的 HTTPS 令牌）
     # 会残留旧地址，推到一半失败。
     git -C "$PUBLIC_DIR" remote set-url origin "$PUBLIC_REMOTE"
-    git -C "$PUBLIC_DIR" remote set-url --delete --push origin 2>/dev/null || true
+    # ⚠️ `--delete --push` **一次只删一条**，而且不带 pattern 时只删"第一个"。
+    #    配合下面的 `--add --push`（每次追加），跑 N 次就攒出 2N 条 push URL——
+    #    实测攒到了 **87 条**（44 遍 GitHub + 44 遍 Gitee），之后每次 push 都要
+    #    对着一长串重复地址挨个试。
+    #    用 `.*` 正则**一次清空**，再重新加两条，幂等。
+    git -C "$PUBLIC_DIR" remote set-url --delete --push origin '.*' 2>/dev/null || true
     git -C "$PUBLIC_DIR" remote set-url --add --push origin "$PUBLIC_REMOTE"
     git -C "$PUBLIC_DIR" remote set-url --add --push origin "$GITEE_REMOTE"
 
