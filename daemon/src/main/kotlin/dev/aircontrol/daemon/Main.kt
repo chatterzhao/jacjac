@@ -1137,6 +1137,11 @@ fun main(args: Array<String>) {
     val initial = server.initialIntegration()
     println("[daemon] 接入层初始 ${initial.integration.id}：${initial.reason}")
     println("[daemon] 会话 '$session'，钩子端点 POST /hook/permission，--integration=$requested")
+
+    // 环境自检：**在用户撞墙之前把话说清楚**（tmux 缺不缺、该走哪条网络路）。
+    // 非交互（AI/CI/nohup）时只报告、不提问——没人回答的话程序会卡住。
+    val pre = Preflight.inspect()
+    Preflight.print(pre, interactive = Preflight.isInteractive())
     // 永久码：只在**首次生成**时能打印明文（之后只存哈希，读不回来）。
     // 所以这里必须提示用户"抄下来"——错过这次就只能换一个。
     if (server.permDisplay().isNotEmpty()) {
