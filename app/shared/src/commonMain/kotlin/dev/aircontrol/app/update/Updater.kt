@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
+import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
@@ -382,14 +383,21 @@ suspend fun probeSources(sources: List<DownloadSource>): List<DownloadSource> {
             async {
                 val started = nowMs()
                 val ok = runCatching {
-                    val client = newClient()
+                    val client = newProbeClient()
                     try {
-                        // 用 GET 而不是 HEAD：Ktor 2.x 的 `head` 要额外 import，
-                        // 而且有些 CDN 对 HEAD 支持不好（会回 405）。
-                        // 这里只关心"能不能快速连上"，取到状态码就够了——
-                        // 不读 body，不会真的把整包拉下来。
-                        val resp = client.get(src.url)
-                        resp.status.value in 200..399
+                        // ⚠️ 必须 `prepareRequest(...).execute { }` 而**不是** `client.get(url)`。
+                        //
+                        // 区别是致命的：`get()` 返回的响应体**会被缓冲**——
+                        // APK 有 6 MB，于是"探测"实际上把整包下了一遍，
+                        // 用户点完要等好几秒浏览器才打开（实测被反馈过）。
+                        //
+                        // `execute { }` 拿到响应头就返回，**不消费 body**；
+                        // Ktor 会因此中止这次传输。探测要的只是"通不通、多快"，
+                        // 正文一个字节都不需要。
+                        val okStatus = client.prepareRequest(src.url).execute { resp ->
+                            resp.status.value in 200..399
+                        }
+                        okStatus
                     } finally {
                         runCatching { client.close() }
                     }
@@ -404,6 +412,16 @@ private fun newClient() = HttpClient {
     install(HttpTimeout) {
         requestTimeoutMillis = TIMEOUT_MS
         connectTimeoutMillis = TIMEOUT_MS
+    }
+}
+
+/** 探测用的短超时：宁可退而用一个稍慢的源，也别让用户对着"测速中"干等。 */
+private const val PROBE_TIMEOUT_MS = 3_000L
+
+private fun newProbeClient() = HttpClient {
+    install(HttpTimeout) {
+        requestTimeoutMillis = PROBE_TIMEOUT_MS
+        connectTimeoutMillis = PROBE_TIMEOUT_MS
     }
 }
 

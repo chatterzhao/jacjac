@@ -767,8 +767,11 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 可选下载源（查到新版本后填），点「下载新版本」时**测速挑最快的**。 */
     var updateCandidates by observableList<DownloadSource>()
 
-    /** 正在测速。 */
+    /** 正在测速（按钮文字跟着它变）。 */
     var pickingSource by observable(false)
+
+    /** 上次点「下载新版本」的时刻，用于冷却。 */
+    private var lastDownloadAt = 0L
 
     /**
      * 检查有没有新版本。
@@ -785,13 +788,20 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 测完把结果写进状态栏——他知道自己从哪下，出问题也好判断。
      */
     fun downloadNewVersion() {
+        // 防连点：测速期间直接吞掉后续点击。
+        // 再加上一个**冷却期**——测速完到浏览器真正接管之间有个空窗，
+        // 那段时间里用户很容易以为"没点上"而再点一次，于是又测一遍、又开一个页面。
         if (pickingSource) return
+        val now = nowMs()
+        if (now - lastDownloadAt < DOWNLOAD_COOLDOWN_MS) return
+        lastDownloadAt = now
         val candidates = updateCandidates.toList()
         if (candidates.isEmpty()) {
             openUrl(updateUrl)
             return
         }
         pickingSource = true
+        status = "正在测速，挑最快的下载源…"
         updateScope.launch {
             val ranked = probeSources(candidates)
             // 回到主线程再改 observable（Kuikly 的 observable 不是线程安全的）
@@ -1610,6 +1620,41 @@ private fun ViewContainer<*, *>.modifierButton(
 }
 
 /** 简易按钮：Kuikly DSL 没有内置 Button，按参考项目做法用 View + Text + click。 */
+/**
+ * 文字/底色**会变**的按钮。
+ *
+ * ## 为什么需要这个重载
+ *
+ * Kuikly 只追踪 `attr{}` / `vif{}` **里面**的读取。直接写
+ * `actionButton(if (ctx.busy) "…" else "…")` 的话，参数是在**构建时**算的，
+ * 之后无论状态怎么变，按钮上永远是第一次那个字
+ * （实测踩到：「下载新版本」点下去不会变成「测速中…」，用户以为没点上）。
+ *
+ * 传 lambda 就把它挪进了 `attr{}`，从"算一次"变成"每次重绘都算"。
+ * 接受 String 的那个重载保持不变，绝大多数按钮文字是静态的，不用改。
+ */
+private fun ViewContainer<*, *>.actionButton(
+    label: () -> String,
+    bg: () -> Color,
+    onClick: () -> Unit,
+) {
+    Button {
+        attr {
+            marginLeft(6f)
+            padding(10f)
+            borderRadius(6f)
+            backgroundColor(bg())
+            highlightBackgroundColor(dim(bg()))
+            titleAttr {
+                text(label())
+                fontSize(14f)
+                color(Color.WHITE)
+            }
+        }
+        event { click { onClick() } }
+    }
+}
+
 private fun ViewContainer<*, *>.actionButton(
     label: String,
     bg: Color,
@@ -1941,6 +1986,15 @@ enum class ConnStatus {
     /** 连着过、现在断了。黄色 ❗——不是错，是"待处理"。 */
     DISCONNECTED,
 }
+
+/**
+ * 「下载新版本」的冷却时间。
+ *
+ * 点完到浏览器接管之间有个空窗（测速 + 系统拉起浏览器），
+ * 那几秒里用户很容易以为没点上而再点一次——于是又测一遍、又开一个标签页。
+ * 冷却把这段挡掉。**按钮本身也会变成"正在测速…"**，两条一起才够。
+ */
+private const val DOWNLOAD_COOLDOWN_MS = 5_000L
 
 /** 连接看门狗：超过这么久还没连上就判超时（setTimeout 要 Int）。 */
 private const val CONNECT_TIMEOUT_MS: Int = 12_000
@@ -2718,9 +2772,11 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             vif({ ctx.updateUrl.isNotEmpty() }) {
                 View {
                     attr { marginTop(8f) }
+                    // 用 lambda 重载：文字要跟着 pickingSource 变，
+                    // 直接传 String 的话它只在构建时算一次，永远是「下载新版本」。
                     actionButton(
-                        if (ctx.pickingSource) "测速中…" else "下载新版本",
-                        if (ctx.pickingSource) Color(0xFF39424A) else Color(0xFF2E7D32),
+                        label = { if (ctx.pickingSource) "正在测速…" else "下载新版本" },
+                        bg = { if (ctx.pickingSource) Color(0xFF39424A) else Color(0xFF2E7D32) },
                     ) { ctx.downloadNewVersion() }
                 }
             }
