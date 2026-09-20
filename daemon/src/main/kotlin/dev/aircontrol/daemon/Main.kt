@@ -239,14 +239,28 @@ class DaemonServer(
         clients.add(this)
         try {
             if (!authenticate()) return
-            // 会话要先建出来，接入层才探测得到 pane 里跑的是什么大脑
-            tmux.ensureSession()
-            refreshIntegration()
+            // ⚠️ **这一段里任何一步失败，都不能让连接断掉。**
+            //
+            // 实测踩到：没装 tmux 时这里有一处抛异常，整个 auth 协程中断 →
+            // WebSocket 关闭 → 手机上**一直"重连中"** ✗，而用户什么错都看不到。
+            //
+            // 这些是**增强功能**（会话管理、接入层探测），不是连接的前提。
+            // 失败就降级：连接照常建立，缺的那部分在功能上如实报错。
+            runCatching {
+                // 会话要先建出来，接入层才探测得到 pane 里跑的是什么大脑
+                tmux.ensureSession()
+                refreshIntegration()
+            }.onFailure {
+                System.err.println("[daemon] 接入层初始化失败（连接继续，相关功能降级）：$it")
+            }
             // 先告诉手机「本机大脑能提供什么」，UI 据此适配（ADR-8）
-            sendJson(integration.toCapabilities())
+            runCatching { sendJson(integration.toCapabilities()) }
+                .onFailure { System.err.println("[daemon] 推 capabilities 失败：$it") }
             // 会话清单是快照帧（protocol.md §2）：整体覆盖，不靠回放
-            pushSessions()
-            sendJson(brainSnapshot())
+            runCatching { pushSessions() }
+                .onFailure { System.err.println("[daemon] 推会话清单失败（不影响连接）：$it") }
+            runCatching { sendJson(brainSnapshot()) }
+                .onFailure { System.err.println("[daemon] 推大脑清单失败（不影响连接）：$it") }
             // 推送、重估、接收各占一个协程，WS 全双工
             val pushJob = launch { pushLoop() }
             val watchJob = launch { watchLoop() }

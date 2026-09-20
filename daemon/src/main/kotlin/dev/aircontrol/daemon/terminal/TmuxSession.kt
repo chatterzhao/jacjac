@@ -250,13 +250,37 @@ class TmuxSession(
         run("tmux", "send-keys", "-t", current, "Enter")
     }
 
+    /**
+     * 跑一条外部命令，**永远不抛**。
+     *
+     * ⚠️ `ProcessBuilder(...).start()` 在**可执行文件不存在时抛 `IOException`** ——
+     * 最典型的就是"没装 tmux"。
+     *
+     * 这里踩过一个大坑：原来 try/catch 包在 `waitFor()` 上，
+     * 而 `waitFor()` 抛的是 `InterruptedException` 不是 `IOException` ✗ ——
+     * 那个 catch 是**死代码**，真正的异常从 `start()` 直接飞了出去。
+     *
+     * 后果很严重：没装 tmux 时 `listSessions()` 抛异常 → 推会话清单的协程中断
+     * → **整条 WebSocket 断掉** → 手机上表现为**一直"重连中"** ✗
+     * （实测复现：把 tmux 从 PATH 藏掉，连接就卡死；lefi 上也是同一个原因。）
+     *
+     * 现在统一兜住：命令跑不起来就当作「退出码 -1 + 一句原因」，
+     * 让上层那些本来就有的 `exitCode != 0` 分支去处理 ——
+     * **功能降级，而不是整条连接崩掉** ✓
+     */
     private fun run(vararg cmd: String): ProcessResult {
-        val proc = ProcessBuilder(*cmd).start()
-        val stdout = proc.inputStream.bufferedReader().use { it.readText() }
-        val stderr = proc.errorStream.bufferedReader().use { it.readText() }
+        val proc = try {
+            ProcessBuilder(*cmd).start()
+        } catch (e: Exception) {
+            // 命令不存在 / 没权限 / 系统限制 —— 都归到这里
+            return ProcessResult(-1, "", e.message ?: e.toString())
+        }
+        val stdout = runCatching { proc.inputStream.bufferedReader().use { it.readText() } }.getOrDefault("")
+        val stderr = runCatching { proc.errorStream.bufferedReader().use { it.readText() } }.getOrDefault("")
         val exitCode = try {
             proc.waitFor()
-        } catch (e: IOException) {
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
             -1
         }
         return ProcessResult(exitCode, stdout, stderr)
