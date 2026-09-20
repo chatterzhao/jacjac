@@ -48,6 +48,15 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="v$VERSION"
 PUBLIC_REPO="${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol}"
 GITEE_REPO="${AIRCONTROL_GITEE_REPO:-zhaoquan/aircontrol}"
+
+# `owner/repo` 拆开——拼下载地址要分开用。
+# ⚠️ 之前只定义了合并的那个，而拼 URL 的地方写的是 $GITEE_OWNER，
+#    于是生成 latest.json 时 `GITEE_OWNER: unbound variable` 直接把发布打断。
+#    （`set -u` 下未定义变量是**立刻死**，不是空串——这是好事，但得知道。）
+GITHUB_OWNER="${PUBLIC_REPO%%/*}"
+GITHUB_REPO="${PUBLIC_REPO##*/}"
+GITEE_OWNER="${GITEE_REPO%%/*}"
+GITEE_REPO_NAME="${GITEE_REPO##*/}"
 PUBLIC_REMOTE="${AIRCONTROL_PUBLIC_REMOTE:-git@github-chatterzhao:chatterzhao/aircontrol.git}"
 GITEE_REMOTE="${AIRCONTROL_GITEE_REMOTE:-git@gitee-zhaoquan:zhaoquan/aircontrol.git}"
 
@@ -243,7 +252,9 @@ self_check() {
     bad="$(grep -nP '\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7F])' "$0" 2>/dev/null | head -3 || true)"
     # macOS 的 grep 没有 -P，退回用 perl 做同样的检查
     if [ -z "$bad" ] && command -v perl >/dev/null 2>&1; then
-        bad="$(perl -ne 'print "$.: $_" if /\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7F])/' "$0" 2>/dev/null | head -3 || true)"
+        # ⚠️ 先剔掉注释行：注释里写 `$VAR（` 是在**说明这个坑**，不是代码。
+    #    第一版没剔，结果自检把解释它自己的注释当成了违规（实测踩到）。
+    bad="$(sed 's/#.*$//' "$0" | perl -ne 'print "$.: $_" if /\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7F])/' 2>/dev/null | head -3 || true)"
     fi
     if [ -n "$bad" ]; then
         echo "❌ 本脚本有裸变量紧跟中文（必须写 \${VAR}）：" >&2
@@ -261,20 +272,8 @@ self_check() {
 # 仓库里的普通文件没这个问题。
 #
 # 发版时**必须**更新它，否则客户端永远看到旧版本号。
+# 产物清单要在 ASSETS 收齐之后才能算，所以 latest.json 挪到后面写（见下方）。
 LATEST_JSON="$REPO_ROOT/dist/public-repo/latest.json"
-if [ "$DRY_RUN" = 1 ]; then
-    # dry-run 就**别改文件**——实测踩到：预演一次把 latest.json 写成了假版本号 9.9.9，
-    # 而它是要推给所有客户端的版本事实源。
-    echo "==> [dry-run] latest.json 将写为 ${VERSION}（未落盘）"
-else
-    cat > "$LATEST_JSON" <<JSON
-{
-  "client": "$VERSION",
-  "daemon": "$VERSION"
-}
-JSON
-    echo "==> latest.json → $VERSION"
-fi
 
 # ── 1. 同步用户文档 ───────────────────────────────────────────────────────────
 
@@ -354,6 +353,66 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
 echo "    SHA-256SUMS 覆盖本版本 $(grep -c . "$ART_DIR/SHA-256SUMS" 2>/dev/null || echo 0) 个文件"
 
 self_check
+# ── latest.json：客户端读它来决定「有没有新版 / 下哪个文件」──
+#
+# 为什么里面要有**直链**和**最低系统版本**：
+#
+#   - 直链：更新时**直接下文件**。只给 release 页面的话，用户还得在页面里
+#     自己挑哪个包——他多半挑不准（文件名以前连系统和版本都没写）。
+#   - 最低系统版本：从**产物自己身上读**（macOS 读 LC_BUILD_VERSION 的 minos，
+#     Android 读 AndroidManifest 的 minSdk）。实测踩到：原生库声明 minos 26.0
+#     而文件名完全看不出来，用户在旧系统上装完跑不起来。
+#
+# 平台从**实际上传的文件名**反推，不另立一份清单——那种清单一定会漂。
+write_latest_json() {
+    local page_gitee="https://gitee.com/$GITEE_OWNER/$GITEE_REPO_NAME/releases"
+    local page_github="https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
+    local dl_gitee="https://gitee.com/$GITEE_OWNER/$GITEE_REPO_NAME/releases/download/v$VERSION"
+    local dl_github="https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/download/v$VERSION"
+
+    local android_file="" android_min="" macos_file="" macos_min="" macos_arch=""
+    for f in "${ASSETS[@]}"; do
+        local n; n="$(basename "$f")"
+        case "$n" in
+            aircontrol-app-android*.apk)
+                android_file="$n"
+                android_min="$(printf '%s' "$n" | sed -n 's/.*android\([0-9L.]*\)+.*/\1/p')"
+                ;;
+            aircontrol-daemon-macos*.zip)
+                macos_file="$n"
+                macos_min="$(printf '%s' "$n" | sed -n 's/.*macos\([0-9]*\)+.*/\1/p')"
+                macos_arch="$(printf '%s' "$n" | sed -n 's/.*-macos[0-9]*+-\([a-z0-9_]*\)+-.*/\1/p')"
+                ;;
+        esac
+    done
+
+    {
+        printf '{\n'
+        printf '  "client": "%s",\n' "$VERSION"
+        printf '  "daemon": "%s",\n' "$VERSION"
+        printf '  "releases": {\n'
+        printf '    "page": "%s",\n' "$page_gitee"
+        printf '    "pageGithub": "%s",\n' "$page_github"
+        [ -n "$android_file" ] && printf '    "android": { "minOs": "%s", "file": "%s", "url": "%s/%s" },\n' \
+            "$android_min" "$android_file" "$dl_gitee" "$android_file"
+        [ -n "$macos_file" ] && printf '    "macos": { "minOs": "%s", "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
+            "$macos_min" "$macos_arch" "$macos_file" "$dl_gitee" "$macos_file"
+        printf '    "github": "%s"\n' "$page_github"
+        printf '  }\n'
+        printf '}\n'
+    } > "$LATEST_JSON"
+    sed 's/^/    /' "$LATEST_JSON"
+}
+
+if [ "$DRY_RUN" = 1 ]; then
+    # dry-run 就**别改文件**——实测踩到：预演一次把 latest.json 写成了假版本号 9.9.9，
+    # 而它是要推给所有客户端的版本事实源。
+    echo "==> [dry-run] latest.json 将写为 ${VERSION}（未落盘）"
+else
+    echo "==> 生成 latest.json"
+    write_latest_json
+fi
+
 security_gate
 source_leak_check
 
@@ -407,7 +466,7 @@ except Exception: print("")'
             -o /dev/null -w '%{http_code}' 2>/dev/null || echo 000)"
         if [ "$del_code" != "204" ] && [ "$del_code" != "200" ]; then
             echo "⚠️  Gitee 删除旧 Release 失败（HTTP ${del_code}，id=${rid}）" >&2
-            echo "    继续会留下重复 tag，先手工处理：https://gitee.com/$GITEE_OWNER/$GITEE_REPO/releases" >&2
+            echo "    继续会留下重复 tag，先手工处理：https://gitee.com/$GITEE_OWNER/$GITEE_REPO_NAME/releases" >&2
         fi
         rid=""
     fi

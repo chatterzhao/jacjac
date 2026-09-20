@@ -39,7 +39,26 @@ done
     echo "版本号要形如 0.1.0（可带 -beta.1）：$VERSION" >&2; exit 2
 }
 
+# ── 脚本自检：中文紧邻变量的坑 ──
+#
+# `$VAR` 后面紧跟全角字符时，shell 把多字节字符的字节当成变量名的一部分，
+# 报 `VAR（: unbound variable` 然后死掉。本项目**在 publish-public.sh 和
+# release.sh 里各踩过一次**，所以两个脚本都装上这个自检。
+self_check() {
+    local bad
+    # ⚠️ 先剔掉注释行：注释里写 `$VAR（` 是在**说明这个坑**，不是代码。
+    #    第一版没剔，结果自检把解释它自己的注释当成了违规（实测踩到）。
+    bad="$(sed 's/#.*$//' "$0" | perl -ne 'print "$.: $_" if /\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7F])/' 2>/dev/null | head -3 || true)"
+    if [ -n "$bad" ]; then
+        echo "❌ 本脚本有裸变量紧跟中文（必须写 \${VAR}）：" >&2
+        printf '%s\n' "$bad" >&2
+        exit 2
+    fi
+}
+
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+self_check
 PUBLIC_REPO="${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol}"
 PUBLIC_DIR="${AIRCONTROL_PUBLIC_DIR:-$REPO_ROOT/../aircontrolpublicrepo}"
 PUBLIC_REMOTE="${AIRCONTROL_PUBLIC_REMOTE:-git@github-chatterzhao:chatterzhao/aircontrol.git}"
@@ -71,7 +90,43 @@ case "$(uname -m)" in
     *) ARCH="$(uname -m)" ;;
 esac
 
-ARTIFACT="aircontrol-daemon-${OS}-${ARCH}-${VERSION}.zip"
+# ── 产物命名：把「谁能装」写进文件名 ──
+#
+# 侧载场景下用户是**对着文件名挑包**的，所以文件名必须回答两个问题：
+#   「哪个系统」+「最低哪个版本」
+# 只写 `aircontrol-daemon-macos-arm64-0.1.12.zip` 回答不了第二个——
+# 用户下完在旧系统上跑不起来，只会以为包坏了（实测踩到：原生库声明 minos 26.0，
+# 而文件名里完全看不出来）。
+#
+# 最低版本从**产物自己身上读**，不靠人记：
+#   macOS → 原生库 LC_BUILD_VERSION 的 minos
+#   Linux → 留空（glibc 兼容性靠用户自己判断，不写猜的数）
+MACOS_MIN=""
+if [ "$OS" = "macos" ]; then
+    DYLIB="$(find "$REPO_ROOT/daemon/build/native" -name 'libaircontrol_capture.dylib' 2>/dev/null | head -1)"
+    if [ -n "$DYLIB" ]; then
+        MACOS_MIN="$(otool -l "$DYLIB" 2>/dev/null \
+            | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')"
+    fi
+fi
+
+case "$OS" in
+    macos)
+        # 把 11.0 缩成 11（文件名里带小数点看着像版本号的一部分）
+        SUFFIX="${MACOS_MIN%%.*}"
+        [ -n "$SUFFIX" ] || SUFFIX="x"
+        ARTIFACT="aircontrol-daemon-macos${SUFFIX}+-${ARCH}-${VERSION}.zip"
+        ;;
+    linux)
+        ARTIFACT="aircontrol-daemon-linux-${ARCH}-${VERSION}.zip"
+        ;;
+    windows)
+        ARTIFACT="aircontrol-daemon-windows-${ARCH}-${VERSION}.zip"
+        ;;
+    *)
+        ARTIFACT="aircontrol-daemon-${OS}-${ARCH}-${VERSION}.zip"
+        ;;
+esac
 
 echo "==> 目标：$ARTIFACT"
 
@@ -150,6 +205,19 @@ apk_version() {
     printf '%s' "$v"
 }
 
+# 读 APK 的 minSdk（同 apk_version：优先 aapt2，退回 dex —— 不过 minSdk 只在
+# AndroidManifest 里，dex 读不到，所以没有 aapt2 时**直接报错**，不猜）
+apk_min_sdk() {
+    local apk="$1" v=""
+    local aapt
+    for cand in "${ANDROID_HOME:-}/build-tools"/*/aapt2 "${ANDROID_HOME:-}/build-tools"/*/aapt; do
+        [ -x "$cand" ] && aapt="$cand" && break
+    done
+    [ -n "$aapt" ] || return 0
+    v="$("$aapt" dump badging "$apk" 2>/dev/null | sed -n "s/.*sdkVersion:'\([0-9]*\)'.*/\1/p" | head -1)"
+    printf '%s' "$v"
+}
+
 if [ -n "$APP_PATH" ]; then
     [ -f "$APP_PATH" ] || { echo "APK 不存在：$APP_PATH" >&2; exit 1; }
     APK_VER="$(apk_version "$APP_PATH")"
@@ -176,8 +244,35 @@ if [ -n "$APP_PATH" ]; then
 EOF
         exit 1
     fi
-    cp "$APP_PATH" "$OUT_DIR/aircontrol-app-${VERSION}.apk"
-    echo "    已带上 APK：aircontrol-app-${VERSION}.apk（内含版本 $APK_VER ✅）"
+    # Android 最低版本从 **APK 自己**读 minSdk，不靠人记（minSdk 24 → Android 7.0）
+    MIN_SDK="$(apk_min_sdk "$APP_PATH")"
+    ANDROID_MIN=""
+    case "$MIN_SDK" in
+        21) ANDROID_MIN="5" ;; 22) ANDROID_MIN="5.1" ;; 23) ANDROID_MIN="6" ;;
+        24) ANDROID_MIN="7" ;; 25) ANDROID_MIN="7.1" ;; 26) ANDROID_MIN="8" ;;
+        27) ANDROID_MIN="8.1" ;; 28) ANDROID_MIN="9" ;; 29) ANDROID_MIN="10" ;;
+        30) ANDROID_MIN="11" ;; 31) ANDROID_MIN="12" ;; 32) ANDROID_MIN="12L" ;;
+        33) ANDROID_MIN="13" ;; 34) ANDROID_MIN="14" ;; 35) ANDROID_MIN="15" ;;
+        *)  ANDROID_MIN="" ;;
+    esac
+    if [ -z "$ANDROID_MIN" ]; then
+        cat >&2 <<'EOF'
+
+❌ 读不出 APK 的最低 Android 版本（minSdk），已中止发布。
+
+   文件名要回答「哪个系统 + 最低哪个版本」——用户是对着文件名挑包的，
+   写不出最低版本的名字等于没写（实测踩到：macOS 包声明 minos 26.0
+   而文件名完全看不出来，用户在旧系统上装完跑不起来）。
+
+   装 Android SDK 的 build-tools（aapt2 在 $ANDROID_HOME/build-tools/*/aapt2）
+   再重试。
+
+EOF
+        exit 1
+    fi
+    APK_NAME="aircontrol-app-android${ANDROID_MIN}+-${VERSION}.apk"
+    cp "$APP_PATH" "$OUT_DIR/$APK_NAME"
+    echo "    已带上 APK：${APK_NAME}（内含版本 $APK_VER / minSdk $MIN_SDK ✅）"
 fi
 
 # ---- 校验和 -----------------------------------------------------------------

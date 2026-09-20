@@ -45,7 +45,9 @@ import dev.aircontrol.app.scan.scanQrCode
 import dev.aircontrol.app.store.ConnEntry
 import dev.aircontrol.app.update.DOWNLOAD_PAGE
 import dev.aircontrol.app.update.UpdateResult
+import dev.aircontrol.app.update.DownloadSource
 import dev.aircontrol.app.update.checkForUpdate
+import dev.aircontrol.app.update.probeSources
 import dev.aircontrol.app.update.compareVersions
 import dev.aircontrol.app.update.openUrl
 import dev.aircontrol.app.store.loadConnHistory
@@ -762,12 +764,53 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 查到新版本时的下载页地址；非空才显示「去下载」。 */
     var updateUrl by observable("")
 
+    /** 可选下载源（查到新版本后填），点「下载新版本」时**测速挑最快的**。 */
+    var updateCandidates by observableList<DownloadSource>()
+
+    /** 正在测速。 */
+    var pickingSource by observable(false)
+
     /**
      * 检查有没有新版本。
      *
      * 只在用户**主动点**的时候跑——不做启动即查、不做定时轮询：
      * 那点网络开销和电量，不值得为「可能有的新版本」花。
      */
+    /**
+     * 下载新版本：多源时**先测速再跳**。
+     *
+     * 用户没法预判哪个源快（取决于他在哪、当时的网络，而且会变），
+     * 把选择推给他只能瞎猜。几行代码能测的事别推给人。
+     *
+     * 测完把结果写进状态栏——他知道自己从哪下，出问题也好判断。
+     */
+    fun downloadNewVersion() {
+        if (pickingSource) return
+        val candidates = updateCandidates.toList()
+        if (candidates.isEmpty()) {
+            openUrl(updateUrl)
+            return
+        }
+        pickingSource = true
+        updateScope.launch {
+            val ranked = probeSources(candidates)
+            // 回到主线程再改 observable（Kuikly 的 observable 不是线程安全的）
+            setTimeout(pagerId, 0) {
+                if (!alive) return@setTimeout
+                pickingSource = false
+                val best = ranked.firstOrNull()
+                if (best == null) {
+                    // 一个都探不通：退回下载页，至少让用户能自己点
+                    status = "下载源都连不上，打开下载页"
+                    openUrl(updateUrl)
+                } else {
+                    status = "下载源：${best.name}（${best.ms}ms）"
+                    openUrl(best.url)
+                }
+            }
+        }
+    }
+
     fun checkUpdate() {
         if (updateNote == CHECKING) return // 防连点
         updateNote = CHECKING
@@ -789,6 +832,8 @@ internal class ConsoleCtx(private val pagerId: String) {
                         if (compareVersions(result.latest, CLIENT_VERSION) > 0) {
                             // 有直链就直接下（执行端/附件），否则去下载页
                             updateUrl = result.apkUrl ?: result.pageUrl
+                            updateCandidates.clear()
+                            result.candidates.forEach { updateCandidates.add(it) }
                             "有新版本 ${result.latest}（当前 $CLIENT_VERSION）· 来自${result.source}"
                         } else {
                             "已是最新（$CLIENT_VERSION）· 来自${result.source}"
@@ -2651,7 +2696,10 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             vif({ ctx.updateUrl.isNotEmpty() }) {
                 View {
                     attr { marginTop(8f) }
-                    actionButton("下载新版本", Color(0xFF2E7D32)) { openUrl(ctx.updateUrl) }
+                    actionButton(
+                        if (ctx.pickingSource) "测速中…" else "下载新版本",
+                        if (ctx.pickingSource) Color(0xFF39424A) else Color(0xFF2E7D32),
+                    ) { ctx.downloadNewVersion() }
                 }
             }
 

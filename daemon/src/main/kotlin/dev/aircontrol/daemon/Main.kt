@@ -823,9 +823,27 @@ class DaemonServer(
         // 有安装包才告诉手机「可以下」——没有的话指过去也是 404
         val apkReady = apkPath?.let { java.io.File(it).isFile } == true
         respondText(
-            """{"version":"$version","source":"$source","apkReady":$apkReady,"apk":"/aircontrol.apk"}""",
+            """{"version":"$version","source":"$source","apkReady":$apkReady,"apk":"/aircontrol.apk","apkVersion":"${apkVersion()}""",
             ContentType.Application.Json,
         )
+    }
+
+    /**
+     * **本机这个 APK 文件自己的版本**。
+     *
+     * 为什么手机需要知道这个：它会把执行端的 `/aircontrol.apk` 当成一个下载源
+     * （局域网直连，通常比走外网快一个数量级）。但执行端上的文件**可能是旧的**——
+     * 实测踩到：`/update` 报"最新 0.1.10"，而它手里那个文件其实是 0.1.9，
+     * 用户下完装上才发现版本不对。
+     *
+     * 所以手机必须能核对：**文件版本 == 要下的版本**才用它，否则跳过。
+     *
+     * 从**文件名**里读（`aircontrol-app-android7+-0.1.13.apk` → `0.1.13`）——
+     * 这正是产物命名要规范的原因。读不出来就返回空串，手机那边自然跳过它。
+     */
+    private fun apkVersion(): String {
+        val name = apkPath?.let { java.io.File(it).name } ?: return ""
+        return Regex("""-(\d+\.\d+\.\d+)\.apk$""").find(name)?.groupValues?.get(1) ?: ""
     }
 
     /**

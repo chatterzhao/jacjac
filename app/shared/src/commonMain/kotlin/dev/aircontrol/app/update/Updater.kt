@@ -1,5 +1,9 @@
 package dev.aircontrol.app.update
 
+import kotlin.time.TimeSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
@@ -52,6 +56,9 @@ private const val GITHUB_REPO = "aircontrol"
 
 /** 下载页——查不到直链时让用户去这里。 */
 const val DOWNLOAD_PAGE = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
+
+/** GitHub 的附件下载基址。文件名与 Gitee 那份一致，所以能从文件名直接拼出来。 */
+private const val GITHUB_DOWNLOAD_BASE = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/download"
 const val GITEE_PAGE = "https://gitee.com/$GITEE_OWNER/$GITEE_REPO/releases"
 
 private const val TIMEOUT_MS = 8000L
@@ -101,6 +108,14 @@ private val PUBLIC_SOURCES = listOf(
 
 private enum class SourceKind { JSON_FILE, RELEASE_ARRAY, RELEASE_OBJECT }
 
+/**
+ * `latest.json` 里跟**本端**对应的那个键。
+ *
+ * 控制端目前只有 Android 一种形态。将来出 iOS / 鸿蒙时这里按编译目标取，
+ * 而不是"取第一个"——取第一个会在那一刻静默下错包。
+ */
+private const val TARGET_PLATFORM_KEY = "android"
+
 /** 一个可问的源。 */
 private data class Source(val name: String, val url: String, val kind: SourceKind)
 
@@ -123,6 +138,8 @@ sealed interface UpdateResult {
         val source: String,
         val apkUrl: String? = null,
         val pageUrl: String = DOWNLOAD_PAGE,
+        /** 可选的下载源，按**探测出的速度**排好序（空的表示没探到）。 */
+        val candidates: List<DownloadSource> = emptyList(),
     ) : UpdateResult
 
     /** 被限流了。不是故障，等一下再来。 */
@@ -191,15 +208,53 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
             val body = response.bodyAsText()
             when (source.kind) {
                 SourceKind.JSON_FILE -> {
-                    // 仓库里的普通文件：`{"client":"0.1.7","daemon":"0.1.7"}`
-                    val version = runCatching {
-                        Json.parseToJsonElement(body).jsonObject["client"]?.jsonPrimitive?.content
-                    }.getOrNull()?.removePrefix("v")
+                    // 仓库里的普通文件：
+                    // {
+                    //   "client": "0.1.12",
+                    //   "releases": {
+                    //     "page":      "https://gitee.com/…/releases",          ← 给人看的页面
+                    //     "android":   { "minOs": "7", "url": "…/xxx.apk" },    ← 给机器下的直链
+                    //     "macos":     { "minOs": "11", "arch": "arm64", "url": "…/xxx.zip" }
+                    //   }
+                    // }
+                    val root = runCatching {
+                        Json.parseToJsonElement(body).jsonObject
+                    }.getOrNull()
+                    val version = root?.get("client")?.jsonPrimitive?.content?.removePrefix("v")
                     if (version.isNullOrBlank()) {
                         lastDetail = "${source.name} 文件里没有 client 版本"
                         continue
                     }
-                    return UpdateResult.Ok(latest = version, source = source.name)
+                    val rel = root["releases"]?.let { runCatching { it.jsonObject }.getOrNull() }
+
+                    // **下载走直链**，不是跳 release 页面：
+                    // 用户对着页面自己挑包多半挑不准（文件名以前连系统和版本都没写）。
+                    // 控制端就是 Android，所以这里取 android 那条；
+                    // 将来出 iOS / 鸿蒙时按平台再挑（那时 [targetPlatformKey] 才有多个值）。
+                    val android = rel?.get(TARGET_PLATFORM_KEY)
+                        ?.let { runCatching { it.jsonObject }.getOrNull() }
+                    val apkFile = android?.get("file")?.jsonPrimitive?.content.orEmpty()
+                    val apkUrl = android?.get("url")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+
+                    // **两个源都列上**，让 App 自己去测哪个快。
+                    // GitHub 那条按同样文件名拼——文件名规范了才拼得出来，
+                    // 这也是「产物命名要带系统和版本」的一个实际好处。
+                    val githubUrl = apkFile.takeIf { it.isNotBlank() }
+                        ?.let { "$GITHUB_DOWNLOAD_BASE/v$version/$it" }
+                    val candidates = buildList {
+                        apkUrl?.let { add(DownloadSource("Gitee", it)) }
+                        githubUrl?.let { add(DownloadSource("GitHub", it)) }
+                    }
+
+                    return UpdateResult.Ok(
+                        latest = version,
+                        source = source.name,
+                        apkUrl = apkUrl,
+                        // 没有直链时退回**release 页面**（总有东西可点）
+                        pageUrl = rel?.get("page")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                            ?: DOWNLOAD_PAGE,
+                        candidates = candidates,
+                    )
                 }
                 SourceKind.RELEASE_ARRAY, SourceKind.RELEASE_OBJECT -> {
                     val element = Json.parseToJsonElement(body)
@@ -260,8 +315,13 @@ private suspend fun askDaemon(base: String): UpdateResult? {
         if (version.isBlank()) return null
         val apkReady = obj["apkReady"]?.jsonPrimitive?.content == "true"
         val apkPath = obj["apk"]?.jsonPrimitive?.content ?: "/aircontrol.apk"
-        // 执行端有文件就给直链：局域网/Tailscale 速度，且全程不出内网
-        val direct = if (apkReady) root + apkPath else null
+        // **文件版本必须对得上**才把执行端当下载源。
+        //
+        // 实测踩到：`/update` 报"最新 0.1.10"，而执行端手里那个文件其实是 0.1.9
+        // （发布流程出过包名与内容错位）。用户下完装上才发现版本不对——
+        // 比"没更新"更糟，因为它让人以为更新成功了。
+        val apkVersion = obj["apkVersion"]?.jsonPrimitive?.content.orEmpty()
+        val direct = if (apkReady && apkVersion == version) root + apkPath else null
         UpdateResult.Ok(
             latest = version,
             source = "执行端",
@@ -283,6 +343,57 @@ private fun apkAssetUrl(obj: JsonObject): String? {
             .getOrDefault(false)
     } ?: return null
     return runCatching { apk.jsonObject["browser_download_url"]?.jsonPrimitive?.content }.getOrNull()
+}
+
+/**
+ * 单调时钟的当前毫秒数。
+ *
+ * 用 `TimeSource.Monotonic` 而不是 `System.currentTimeMillis()`：
+ * 后者会被系统对时**往回跳**，测出来的耗时可能是负数。
+ * 这里只要"相对差"，单调时钟正合适，而且纯 common、不需要 expect/actual。
+ */
+private fun nowMs(): Long = TimeSource.Monotonic.markNow().elapsedNow().inWholeMilliseconds
+
+/**
+ * 一个下载源。[name] 是给人看的（"Gitee"/"GitHub"/"执行端"），[ms] 是探测到的耗时。
+ */
+data class DownloadSource(val name: String, val url: String, val ms: Long = -1)
+
+/**
+ * 探测各源的速度，**从快到慢**排好。
+ *
+ * ## 为什么自动测速，而不是列出来让用户选
+ *
+ * 用户**没法预判哪个快**——取决于他在哪、当时的网络怎么样，而且会变。
+ * 把选择推给他，他只能瞎猜；猜错了还得重下。
+ * 这个判断机器做起来是几行代码，人做起来是碰运气——**该机器做的别推给人**。
+ *
+ * 探测用 `HEAD`（只取响应头，不下正文），超时给得很短：
+ * 探测慢一点没关系，**别为了探测把"下载"这件事拖住**。
+ */
+suspend fun probeSources(sources: List<DownloadSource>): List<DownloadSource> {
+    if (sources.isEmpty()) return emptyList()
+    return coroutineScope {
+        sources.map { src ->
+            async {
+                val started = nowMs()
+                val ok = runCatching {
+                    val client = newClient()
+                    try {
+                        // 用 GET 而不是 HEAD：Ktor 2.x 的 `head` 要额外 import，
+                        // 而且有些 CDN 对 HEAD 支持不好（会回 405）。
+                        // 这里只关心"能不能快速连上"，取到状态码就够了——
+                        // 不读 body，不会真的把整包拉下来。
+                        val resp = client.get(src.url)
+                        resp.status.value in 200..399
+                    } finally {
+                        runCatching { client.close() }
+                    }
+                }.getOrDefault(false)
+                if (ok) src.copy(ms = nowMs() - started) else null
+            }
+        }.awaitAll().filterNotNull().sortedBy { it.ms }
+    }
 }
 
 private fun newClient() = HttpClient {

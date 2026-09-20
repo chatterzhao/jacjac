@@ -18,7 +18,11 @@ mkdir -p "$OUT_DIR"
 #   LC_ID_DYLIB，等于把构建者的家目录编进产物里（实测被安全闸抓到）。
 #   声明成 @rpath/... 才是可分发产物该有的样子。
 # -g0：不带调试信息（同样会泄露源码路径）。
-clang -O2 -g0 -fobjc-arc -fblocks -dynamiclib \
+# -mmacosx-version-min：**必须显式指定**。不指定的话 clang 把当前 SDK 的版本
+#   写进 LC_BUILD_VERSION 的 minos —— 实测打出来的库声明 `minos 26.0`，
+#   于是在 macOS 15/14/13 上**根本加载不了**，而产物名上完全看不出来。
+#   取 11.0（Big Sur）：JDK 17 自己要求 10.15+，11 是个稳妥且仍被广泛支持的下限。
+clang -O2 -g0 -mmacosx-version-min=11.0 -fobjc-arc -fblocks -dynamiclib \
   -install_name @rpath/libaircontrol_capture.dylib \
   -framework Foundation \
   -framework ScreenCaptureKit \
