@@ -22,7 +22,23 @@ object ScreenCapture {
             runCatching {
                 Toolkit.getDefaultToolkit()
                 robot
-            }.onFailure { System.err.println("[screenshot] warmup failed: $it") }
+            }.onFailure {
+                // 无图形界面（服务器）时这里必然失败——**这不是错误，是这台机器的属性**。
+                // 以前打的是 `warmup failed: java.awt.AWTException: headless environment`，
+                // 看着像故障，用户会以为装坏了 ✗
+                //
+                // 现在**说清是什么、影响什么、不影响什么**：
+                val headless = it is java.awt.HeadlessException ||
+                    it.message?.contains("headless", ignoreCase = true) == true ||
+                    it is java.awt.AWTException && it.message?.contains("headless", ignoreCase = true) == true
+                if (headless) {
+                    System.err.println("[daemon] 这台机器没有图形界面（服务器）：")
+                    System.err.println("[daemon]   截图 / 屏幕画面功能不可用 —— 点它会提示这个原因；")
+                    System.err.println("[daemon]   终端、命令、会话、审批都不受影响，照常能用。")
+                } else {
+                    System.err.println("[daemon] 截图初始化失败（不影响终端）：$it")
+                }
+            }
         }.get()
     }
 

@@ -1,6 +1,7 @@
 package dev.aircontrol.daemon
 
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.NetworkInterface
 
 /**
@@ -44,11 +45,20 @@ object Preflight {
     data class Report(
         val reach: Reach,
         val lanIps: List<String>,
+        /** Tailscale 的 **IPv4** 地址 —— 这个才适合放进"照抄"的连接卡。 */
         val tailscaleIps: List<String>,
         val publicIps: List<String>,
         val hasTmux: Boolean,
         /** 给用户看的建议行（已经排好序）。 */
         val advice: List<String>,
+        /**
+         * 只有 IPv6 的 Tailscale 地址（一般没有）。
+         *
+         * **不放进连接卡**：`fd7a:115c:a1e0::a037:8852` 有 26 个字符，
+         * 让人在手机上抄这个不现实 ✗ —— 连接的可行性不等于可用的交互。
+         * 只在建议里提一句"你还有 v6 地址"。
+         */
+        val tailscaleV6Only: List<String> = emptyList(),
     )
 
     fun isInteractive(): Boolean = System.console() != null
@@ -71,25 +81,37 @@ object Preflight {
     fun inspect(probePublic: Boolean = true): Report {
         val lan = mutableListOf<String>()
         val ts = mutableListOf<String>()
+        val tsV6 = mutableListOf<String>()
         val pub = mutableListOf<String>()
 
         runCatching {
             NetworkInterface.getNetworkInterfaces().toList()
                 .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
                 .forEach { ni ->
-                    ni.inetAddresses.toList()
-                        .filterIsInstance<Inet4Address>()
-                        .forEach { a ->
-                            val ip = a.hostAddress ?: return@forEach
-                            when {
-                                // Tailscale 的地址段是 100.64.0.0/10（CGNAT）
-                                ip.startsWith("100.") && tailscaleOctet(ip) in 64..127 -> ts.add(ip)
+                    ni.inetAddresses.toList().forEach { a ->
+                        val ip = a.hostAddress?.substringBefore('%') ?: return@forEach   // 去掉 %en0 这类 scope
+                        when {
+                            // Tailscale：IPv4 是 100.64.0.0/10（CGNAT 段），
+                            // IPv6 是 fd7a:115c:a1e0::/48。
+                            //
+                            // ⚠️ **不能只看 IPv4**：实测本机就同时有 Tailscale 的 v4 和 v6，
+                            // 而有些环境下只有 v6（比如运营商做了 CGNAT）。
+                            // 只看 v4 的话，那种机器会被判成"没有 Tailscale" ✗
+                            a is Inet4Address && ip.startsWith("100.") && tailscaleOctet(ip) in 64..127 ->
+                                ts.add(ip)
+                            a is Inet6Address && ip.startsWith("fd7a:115c:a1e0:") ->
+                                tsV6.add(ip)
+                            a is Inet4Address && (
                                 a.isSiteLocalAddress || ip.startsWith("192.168.") ||
-                                    ip.startsWith("10.") || ip.startsWith("172.") -> lan.add(ip)
-                                a.isLoopbackAddress -> {}
-                                else -> pub.add(ip)
-                            }
+                                    ip.startsWith("10.") || ip.startsWith("172.")
+                                ) -> lan.add(ip)
+                            a.isLoopbackAddress || a.isLinkLocalAddress -> {}
+                            // 别的 IPv6 大多是链路本地/临时地址，写进连接卡只会让人困惑。
+                            // 这些**只收 IPv4** —— 用户要在手机上手输，v6 太长了。
+                            a is Inet6Address -> {}
+                            a is Inet4Address -> pub.add(ip)
                         }
+                    }
                 }
         }
 
@@ -104,7 +126,7 @@ object Preflight {
         val publicList = realPublic?.let { listOf(it) } ?: emptyList()
 
         val reach = when {
-            ts.isNotEmpty() -> Reach.TAILSCALE
+            ts.isNotEmpty() || tsV6.isNotEmpty() -> Reach.TAILSCALE
             publicList.isNotEmpty() -> Reach.PUBLIC
             else -> Reach.LAN_ONLY
         }
@@ -112,6 +134,8 @@ object Preflight {
         return Report(
             reach, lan.distinct(), ts.distinct(), publicList, hasTmux,
             advice(reach, lan, ts, publicList),
+            // 只有"没有 v4 可用"时才把 v6 单独提一下
+            if (ts.isEmpty()) tsV6.distinct() else emptyList(),
         )
     }
 
@@ -154,14 +178,18 @@ object Preflight {
     ): List<String> = buildList {
         when (reach) {
             Reach.TAILSCALE -> {
-                add("检测到 Tailscale 地址 ${ts.first()} —— **手机也用这个地址最稳**。")
+                if (ts.isNotEmpty()) {
+                    add("检测到 Tailscale 地址 ${ts.first()} —— 手机也用这个地址最稳。")
+                } else {
+                    add("检测到 Tailscale（只有 IPv6 地址）—— 手机端也要装并登录同一账号。")
+                }
                 add("手机端也要装 Tailscale 并登录同一个账号，否则连不上。")
                 if (lan.isNotEmpty()) {
                     add("如果手机和这台机器在同一个 Wi-Fi，也可以用局域网地址 ${lan.first()}（通常更快）。")
                 }
             }
             Reach.PUBLIC -> {
-                add("这台机器有公网地址 ${pub.first()}（手机在**任何网络**都能连它）。")
+                add("这台机器有公网地址 ${pub.first()}（手机在任何网络都能连它）。")
                 add("  但还要确认这个端口真的放行了：")
                 add("    · 云服务器 → 安全组 / 防火墙规则里放行本端口")
                 add("    · 家里路由器 → 做端口转发")
@@ -169,8 +197,8 @@ object Preflight {
             }
             Reach.LAN_ONLY -> {
                 add("只检测到局域网地址 ${lan.firstOrNull() ?: "（无）"}。")
-                add("  · 手机和这台机器在**同一个 Wi-Fi** → 直接填这个地址就能连。")
-                add("  · 手机在 4G/5G 或在别处 → **连不上**，这不是软件的问题。")
+                add("  · 手机和这台机器在同一个 Wi-Fi → 直接填这个地址就能连。")
+                add("  · 手机在 4G/5G 或在别处 → 连不上，这不是软件的问题。")
                 add("    这种情况用 Tailscale：电脑和手机各装一个、登录同一账号，")
                 add("    然后用 Tailscale 给这台机器的 100.x 地址。")
             }
@@ -194,7 +222,7 @@ object Preflight {
         println("[daemon] ── 环境自检 ─────────────────────────────────────")
         if (!report.hasTmux) {
             println("[daemon] ⚠️ 没有 tmux")
-            println("[daemon]    能连、能用单会话，但**会话管理用不了**：")
+            println("[daemon]    能连、能用单会话，但会话管理用不了：")
             println("[daemon]    新建/切换/重开会话、以及「打开一个大脑」都会报 E004。")
             println("[daemon]    想用就装一个（不用重装本程序）：")
             println("[daemon]      macOS:              brew install tmux")
