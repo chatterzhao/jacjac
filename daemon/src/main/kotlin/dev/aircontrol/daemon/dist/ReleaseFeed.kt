@@ -38,7 +38,17 @@ object ReleaseFeed {
         Source("github", "https://api.github.com/repos/chatterzhao/aircontrol/releases/latest", isArray = false),
     )
 
-    private const val TIMEOUT_MS = 8000
+    /**
+     * 单个源的超时。
+     *
+     * 从 8 秒收到 3 秒：这个接口是**手机点"检查更新"时同步等的**，
+     * 8 秒 × 多个源意味着用户可能盯着转圈十几二十秒。
+     * 宁可用一个快一点的源，也别让人干等——而且慢源的失败会拖累整个链。
+     *
+     * （这个改动也是被测试逼出来的：用例里 `/update` 因网络慢而超时失败，
+     *   而**真实场景比测试更糟**——用户在弱网下会真的等这么久。）
+     */
+    private const val TIMEOUT_MS = 3000
 
     data class Source(val name: String, val url: String, val isArray: Boolean)
 

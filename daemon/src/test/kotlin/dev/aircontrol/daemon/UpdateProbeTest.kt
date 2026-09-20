@@ -75,7 +75,12 @@ class UpdateProbeTest {
         withTimeout(60_000) {
             val port = startDaemon(apkPath = null)
             withContext(Dispatchers.Default) {
-                val http = HttpClient()
+                // 给足超时：`/update` 会去够外网（Gitee/GitHub），
+                // 本机到外网慢的时候这条会花掉几秒——那是**网络**的问题，
+                // 不是被测代码的问题。单源超时已经在 ReleaseFeed 里收到 3 秒。
+                val http = HttpClient { install(io.ktor.client.plugins.HttpTimeout) {
+                    requestTimeoutMillis = 30_000
+                } }
                 try {
                     val text = http.get("http://127.0.0.1:$port/update").bodyAsText()
                     // 这一行就是重点：**能解析**。手拼漏引号会在这里炸。
@@ -109,7 +114,12 @@ class UpdateProbeTest {
             tmp.writeText("not a real apk — 只需要文件名对")
             val port = startDaemon(apkPath = tmp.absolutePath)
             withContext(Dispatchers.Default) {
-                val http = HttpClient()
+                // 给足超时：`/update` 会去够外网（Gitee/GitHub），
+                // 本机到外网慢的时候这条会花掉几秒——那是**网络**的问题，
+                // 不是被测代码的问题。单源超时已经在 ReleaseFeed 里收到 3 秒。
+                val http = HttpClient { install(io.ktor.client.plugins.HttpTimeout) {
+                    requestTimeoutMillis = 30_000
+                } }
                 try {
                     val obj = Json.parseToJsonElement(
                         http.get("http://127.0.0.1:$port/update").bodyAsText(),
@@ -133,7 +143,12 @@ class UpdateProbeTest {
         withTimeout(60_000) {
             val port = startDaemon(apkPath = null)
             withContext(Dispatchers.Default) {
-                val http = HttpClient()
+                // 给足超时：`/update` 会去够外网（Gitee/GitHub），
+                // 本机到外网慢的时候这条会花掉几秒——那是**网络**的问题，
+                // 不是被测代码的问题。单源超时已经在 ReleaseFeed 里收到 3 秒。
+                val http = HttpClient { install(io.ktor.client.plugins.HttpTimeout) {
+                    requestTimeoutMillis = 30_000
+                } }
                 try {
                     val obj = Json.parseToJsonElement(
                         http.get("http://127.0.0.1:$port/update").bodyAsText(),
