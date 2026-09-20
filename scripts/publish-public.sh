@@ -375,12 +375,12 @@ write_latest_json() {
         case "$n" in
             aircontrol-app-android*.apk)
                 android_file="$n"
-                android_min="$(printf '%s' "$n" | sed -n 's/.*android\([0-9L.]*\)+.*/\1/p')"
+                android_min="$(printf '%s' "$n" | sed -n 's/.*android-min\([0-9L.]*\)-[0-9].*/\1/p')"
                 ;;
             aircontrol-daemon-macos*.zip)
                 macos_file="$n"
-                macos_min="$(printf '%s' "$n" | sed -n 's/.*macos\([0-9]*\)+.*/\1/p')"
-                macos_arch="$(printf '%s' "$n" | sed -n 's/.*-macos[0-9]*+-\([a-z0-9_]*\)+-.*/\1/p')"
+                macos_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
+                macos_arch="$(printf '%s' "$n" | sed -n 's/.*-macos-min[0-9]*-arm64-.*/arm64/p')"
                 ;;
         esac
     done
