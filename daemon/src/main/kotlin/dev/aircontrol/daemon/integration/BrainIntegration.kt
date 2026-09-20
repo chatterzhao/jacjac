@@ -35,6 +35,7 @@ enum class BrainIntegration(
         cost = cost.wire,
         host = localHostName(),
         desktop = hasDesktop(),
+        tmux = hasTmux(),
     )
 
     /**
@@ -44,6 +45,17 @@ enum class BrainIntegration(
      * **Linux 也可以有桌面**，**Windows 也可以是 Server Core**，
      * 按系统名去猜一定会猜错。见 [ScreenCapture] 的 warmup。
      */
+    /**
+     * 有没有 tmux（会话管理）。
+     *
+     * 直接问一次 `tmux -V` —— 比查 PATH 可靠：PATH 里有但跑不起来（权限、
+     * 架构不匹配）的情况也存在。
+     */
+    private fun hasTmux(): Boolean =
+        runCatching {
+            ProcessBuilder("tmux", "-V").redirectErrorStream(true).start().waitFor() == 0
+        }.getOrDefault(false)
+
     private fun hasDesktop(): Boolean =
         !dev.aircontrol.daemon.screenshot.ScreenCapture.headlessDetected
 

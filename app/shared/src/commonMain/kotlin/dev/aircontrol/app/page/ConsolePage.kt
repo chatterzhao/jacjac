@@ -1133,6 +1133,14 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var executorHasDesktop by observable(true)
 
+    /**
+     * 执行端有没有 tmux（会话管理）。
+     *
+     * 没有时终端是**空白的**（没有会话可显示）—— 那本身合理，
+     * 但必须说清，否则用户会以为"还没加载出来"然后一直等。
+     */
+    var executorHasTmux by observable(true)
+
     /** 执行端主机名——多机器时用来区分，也让"在上面装个桌面"这句话有主语。 */
     var executorHostName by observable("")
     var approvalsSupported by observable(false)
@@ -1554,6 +1562,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         integration = device.capabilities?.integration ?: ""
         executorHasDesktop = device.capabilities?.desktop ?: true
         executorHostName = device.capabilities?.host.orEmpty()
+        executorHasTmux = device.capabilities?.tmux ?: true
         approvalsSupported = device.capabilities?.approvals == "structured"
         // 连上了就把「连接中」弹窗收掉——它就是给"还没连上"这段时间用的
         if (connected && connectPhase == ConnectPhase.CONNECTING) {
@@ -2258,6 +2267,15 @@ private fun ViewContainer<*, *>.tabButton(
  * 可见性由外层 `vif` 控制，子树会重建，所以 [gapRight] 这种普通参数在这里是安全的。
  */
 private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean = false) {
+    // 没有 tmux → 没有会话 → 终端必然是空白的。
+    // 说清原因，而不是让用户对着空白等。
+    //
+    // ⚠️ 注意用的词是**会话**不是"终端" —— 因为连接是好的、命令也能发，
+    // 缺的只是"会话管理"。说"终端用不了"会把人吓跑。
+    vif({ !ctx.executorHasTmux }) {
+        noTmuxPane(ctx, gapRight)
+    }
+    vif({ ctx.executorHasTmux }) {
     AirTerminal {
         ref { ctx.terminalRef = it }
         attr {
@@ -2284,6 +2302,8 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
             }
         }
     }
+    }
+
 }
 
 /**
@@ -2388,6 +2408,67 @@ private fun ViewContainer<*, *>.noDesktopPane(ctx: ConsoleCtx, gapRight: Boolean
         Text {
             attr {
                 text("想看桌面：给它装个图形界面")
+                fontSize(Ds.Type.micro)
+                color(Ds.Color2.link)
+                marginTop(Ds.Space.md)
+            }
+        }
+    }
+}
+
+/**
+ * 「这台执行端没有 tmux」的说明面板。
+ *
+ * 跟 [noDesktopPane] 一样：**说清是什么、影响什么、不影响什么、怎么办**。
+ *
+ * ⚠️ 措辞上刻意不用"终端用不了" —— 连接是好的、命令也能发，
+ * 缺的只是**会话管理**。说成"终端坏了"会把人吓跑。
+ */
+private fun ViewContainer<*, *>.noTmuxPane(ctx: ConsoleCtx, gapRight: Boolean) {
+    View {
+        attr {
+            flex(1f)
+            marginTop(Ds.Space.sm)
+            marginRight(if (gapRight) 6f else 0f)
+            borderRadius(Ds.Radius.control)
+            backgroundColor(Ds.Color2.surface)
+            justifyContentCenter()
+            padding(Ds.Space.md)
+        }
+        Text {
+            attr {
+                text("没有会话可显示")
+                fontSize(Ds.Type.body)
+                color(Ds.Color2.text)
+            }
+        }
+        Text {
+            attr {
+                text(if (ctx.executorHostName.isNotEmpty()) ctx.executorHostName else "执行端")
+                fontSize(Ds.Type.caption)
+                color(Ds.Color2.textFaint)
+                marginTop(Ds.Space.xs)
+            }
+        }
+        Text {
+            attr {
+                text("这台机器没装 tmux，会话管理用不了")
+                fontSize(Ds.Type.caption)
+                color(Ds.Color2.textDim)
+                marginTop(Ds.Space.md)
+            }
+        }
+        Text {
+            attr {
+                text("连上、命令、审批都不受影响")
+                fontSize(Ds.Type.caption)
+                color(Ds.Color2.textDim)
+                marginTop(Ds.Space.xs)
+            }
+        }
+        Text {
+            attr {
+                text("想用会话：apt install tmux")
                 fontSize(Ds.Type.micro)
                 color(Ds.Color2.link)
                 marginTop(Ds.Space.md)

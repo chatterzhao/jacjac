@@ -20,7 +20,7 @@ sealed interface AirMessage
 const val CLIENT_PROTOCOL_VERSION: Int = 1
 
 /** 控制端应用版本。**发版时改这里**（CI 会核对它与 tag 一致）。 */
-const val CLIENT_VERSION: String = "0.1.44"
+const val CLIENT_VERSION: String = "0.1.45"
 
 /**
  * 客户端→daemon 首条消息；pin 不符即断开。
@@ -102,6 +102,17 @@ data class Capabilities(
      * **一个坏掉的功能**，不是**一个不存在的功能**，这两者该给的反馈完全不同。
      */
     val desktop: Boolean = true,
+    /**
+     * 执行端有没有 tmux —— 也就是**有没有会话管理**。
+     *
+     * 没有时：连接、命令、审批都能用，但**终端是空白的**（没有会话可显示），
+     * 「新建/切换会话」「打开一个大脑」会报 E004。
+     *
+     * 手机端据此显示一句说明，而不是给一块空白 ——
+     * 用户看到空白会以为"还没加载出来"然后一直等 ✗
+     */
+    val tmux: Boolean = true,
+
 
     /** 执行端应用版本；**仅在设置页展示**，没有拿它去比对新版本。 */
     val version: String = "",

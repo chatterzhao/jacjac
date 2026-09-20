@@ -72,8 +72,19 @@ class DaemonE2ETest {
 
     @AfterTest
     fun tearDown() {
-        engine?.stop(100, 500)
+        // ⚠️ 宽限期要给够。
+        //
+        // 原来是 `stop(100, 500)` —— 100ms 宽限 + 500ms 超时，**太短**：
+        // 那个 daemon 的推送循环/监听循环还在跑就被硬停，
+        // 它们的异常会**泄漏到下一个测试**，让下一个测试以
+        // `UncaughtExceptionsBeforeTest` 失败 ✗
+        // （实测：跑全量时随机挂一条，单独跑就过 —— 典型的测试隔离问题。）
+        //
+        // 现在给 2 秒宽限 / 5 秒超时，并等它真的停稳。
+        engine?.stop(2_000, 5_000)
         engine = null
+        // 让上一个 daemon 的收尾协程跑完，再进下一个测试
+        Thread.sleep(200)
         if (tmuxSessionName.isNotEmpty()) {
             runCatching {
                 ProcessBuilder("tmux", "kill-session", "-t", tmuxSessionName).start().waitFor()
