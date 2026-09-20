@@ -1164,11 +1164,74 @@ fun main(args: Array<String>) {
     )
     // 任何一次换码都重新打印——屏幕上那份必须始终是**当前有效**的
     pin.onRotate = { printPairing(port, it, session) }
+    // ── 连接信息卡：地址 + 两种码，**一次打全** ──────────────────────────
+    //
+    // 为什么要有这一块：地址和码以前散在三处（自检里、二维码上方、
+    // 永久码横幅里），用户要拼起来才能连。**启动时给一张能照抄的卡**，
+    // 比让他到处找强。
+    printConnectCard(port, pin, server)
+
     printPairing(port, pin, session)
     rotatePinOnExpiry(port, pin)
     watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate())
     server.watchApprovalFile()
     server.start()
+}
+
+/**
+ * 一张**能照抄的连接卡**：所有可用地址 + 两种连接码。
+ *
+ * 顺序是**从最可能可用到最不可能**：
+ * Tailscale → 局域网 → 公网。
+ * 用户不需要理解为什么，照着从上往下试就行。
+ */
+private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer) {
+    val pre = Preflight.inspect()
+    val perm = server.permDisplay()
+
+    val rows = mutableListOf<Pair<String, String>>()
+    pre.tailscaleIps.firstOrNull()?.let { rows += "Tailscale" to "$it:$port" }
+    pre.lanIps.firstOrNull()?.let { rows += "局域网" to "$it:$port" }
+    pre.publicIps.firstOrNull()?.let { rows += "公网" to "$it:$port" }
+
+    // ⚠️ **不能用 padEnd 对齐**：中文是双宽字符，按"字符个数"补空格
+    // 出来的框线是歪的（实测第一版就是歪的）。要按**显示宽度**算。
+    val W = 60
+    fun pad(text: String, width: Int): String {
+        // 显式 Int：sumOf 的 Int/Long 两个重载会歧义（编译报错过）
+        val shown: Int = text.fold(0) { acc, c -> acc + if (c.code > 0x2E7F) 2 else 1 }
+        return text + " ".repeat(maxOf(0, width - shown))
+    }
+    fun row(text: String) = println("  ║ " + pad(text, W - 2) + " ║")
+
+    println()
+    println("  ╔" + "═".repeat(W) + "╗")
+    row("用手机连这个")
+    println("  ╠" + "═".repeat(W) + "╣")
+    row("地址（从上往下试，上面那条最可能通）")
+    if (rows.isEmpty()) {
+        row("  （没检测到任何可用地址）")
+    } else {
+        rows.forEachIndexed { i, (label, addr) ->
+            val mark = if (i == 0) " ←先用这个" else ""
+            row("  " + pad(label, 10) + addr + mark)
+        }
+        if (rows.any { it.first == "公网" }) {
+            row("  （公网还需路由器端口转发 / 安全组放行）")
+        }
+    }
+    println("  ╠" + "═".repeat(W) + "╣")
+    row("连接码")
+    row("  临时  " + pad(pin.code, 10) + "3 分钟，连一次就换")
+    if (perm.isNotEmpty()) {
+        row("  永久  " + pad(perm, 10) + "按 d 可删掉重生成")
+    } else {
+        row("  永久  " + pad("（已生成过）", 10) + "只存哈希读不回来，按 d 换一个")
+    }
+    println("  ╚" + "═".repeat(W) + "╝")
+    println()
+    println("  新设备首次连接时，需要在这个终端按 y 同意（无终端就 echo y > ~/.aircontrol/approve）。")
+    println()
 }
 
 /**

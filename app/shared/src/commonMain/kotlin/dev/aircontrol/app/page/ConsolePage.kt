@@ -2803,6 +2803,22 @@ private fun friendlyConnectError(raw: String): String = when {
             "连接码 3 分钟自动换一次，用过一次也立刻作废。\n\n" +
             "去看你启动执行端的那个终端窗口——最新那串就显示在里面" +
             "（图省事就直接扫它上面的二维码）。在那个窗口里按一下回车可以立刻换一个新的。"
+    // 等待服务端批准 —— 这条**必须说清"现在该去做什么"**。
+    //
+    // 用户此时看到的是"连不上"，而真实情况是：**请求已经送到执行端了，
+    // 就差有人在那台机器上点一下「同意」**。不说清的话，
+    // 用户会以为是自己地址填错了，然后反复改地址 ✗
+    raw.contains("E_NOT_TRUSTED") || raw.contains("没有确认") || raw.contains("已被拒绝") ->
+        "执行端还没有确认这台设备。\n\n" +
+            "去执行端那台机器上：\n" +
+            "  · 能看终端 → 你会看到一行「设备「…」想连接」，按 y 回车同意；\n" +
+            "  · 没有可交互的终端 → 在任意 SSH 会话里执行：\n" +
+            "        echo y > ~/.aircontrol/approve\n\n" +
+            "同意之后再点一次「连接并保存」就行（连接码还没被用掉的话）。"
+    raw.contains("尝试太频繁") || raw.contains("E_THROTTLED") ->
+        "试得太频繁了，执行端暂时拒绝了。\n\n" +
+            "等一会儿再试。如果你忘了连接码：去执行端终端上按回车换一个临时码，\n" +
+            "或者按 d 换一个永久码。"
     raw.contains("过旧") || raw.contains("E_CLIENT_TOO_OLD") ->
         "App 版本过旧，执行端不接受了。请先更新 App。"
     raw.contains("timeout", ignoreCase = true) || raw.contains("timed out", ignoreCase = true) ->
