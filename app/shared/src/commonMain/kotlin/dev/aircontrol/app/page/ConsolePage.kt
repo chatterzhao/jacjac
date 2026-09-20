@@ -197,8 +197,23 @@ internal class ConsolePage : Pager() {
                     // 「有没有人在等我」——这是参考实现里最有用的一处设计。
                     vif({ ctx.connected }) {
                         View {
-                            attr { marginLeft(10f); alignItemsCenter(); justifyContentCenter() }
+                            attr { marginLeft(10f); flexDirectionRow(); alignItemsCenter() }
                             StatusDot(ctx.activeDot(), 11f)
+                            // ⚠️ 光有颜色不够：设计规范自己写着"语义交给旁边的文字标签，
+                            // 这样色盲用户也能靠文字读懂"，而这里一直只有一个孤零零的点。
+                            //
+                            // 只在"在等你"时补字——那才是用户需要停下手头事去处理的状态；
+                            // 平时保持安静，不让一个常驻标签天天占着顶栏。
+                            vif({ ctx.activeDot() == DotState.WARNING }) {
+                                Text {
+                                    attr {
+                                        text("待你处理")
+                                        fontSize(11f)
+                                        color(statusColor(ConnStatus.DISCONNECTED))
+                                        marginLeft(4f)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -337,7 +352,13 @@ internal class ConsolePage : Pager() {
                         }
                         Scroller {
                             attr {
-                                height(140f)
+                                // ⚠️ 用 maxHeight 而不是 height。
+                                //
+                                // 固定 140f 时，一条只有两行的命令下面会留下一大块空白，
+                                // 卡片看着像坏了；而真正很长的 diff 又需要能滚。
+                                // 上限负责"长了能滚"，自适应负责"短了不留白"。
+                                maxHeight(160f)
+                                minHeight(36f)
                                 marginTop(6f)
                                 backgroundColor(Ds.Color2.tint(Ds.Color2.warning, 0.10f))
                                 borderRadius(4f)
@@ -365,7 +386,13 @@ internal class ConsolePage : Pager() {
                 vif({ ctx.connected && ctx.controlsOpen }) {
                     View {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                        actionButton("截图", Ds.Color2.surfaceHi) {
+                        // ⚠️ 这里叫「现在截屏」，不叫「截图」。
+                        //
+                        // 同一屏里还有一个**视图**叫「截图」（下面那排 tab）。
+                        // 两个同名按钮一个"立刻去做"、一个"切到某个视图"——
+                        // 用户没法从字面判断点下去会发生什么，实测就是这个感觉。
+                        // 动作说时机、视图说看什么，这样才分得开。
+                        actionButton("现在截屏", Ds.Color2.surfaceHi) {
                             // 没有桌面时**直接说清**，不发一个注定失败的请求。
                             // 发出去的话，用户会看到"转了一会儿然后什么都没有" ✗ ——
                             // 那比立刻说清糟得多：他会以为是自己网络的问题。
@@ -2955,7 +2982,10 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                     alignItemsCenter()
                     padding(12f)
                     borderRadius(6f)
-                    backgroundColor(Color(IDLE_BG))
+                    // ⚠️ 用设计 token，别硬编码颜色。
+                    // 这里原来是 `Color(IDLE_BG)`，和上面会话项的 surface/surfaceHi
+                    // 不是一套值，于是同一个抽屉里两块卡片长得不一样（实测截图发现）。
+                    backgroundColor(Ds.Color2.surfaceHi)
                 }
                 // 抽屉底部用文字而不是图标：齿轮在 16px 下画不准
                 // （试过两版滑杆都糊），规范里"纯文字"是可接受的一档。
@@ -3007,6 +3037,18 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
         StatusDot(ctx.dotOf(device), 9f)
         View {
             attr { flex(1f); marginLeft(8f) }
+            // ⚠️ 和顶栏、会话列表同一条原则：**「在等你」必须写出来，不能只靠颜色。**
+            // 已连接时这一行本来只有地址，状态全靠圆点颜色——色盲用户读不到，
+            // 而这个状态恰恰是要人立刻去处理的。
+            vif({ ctx.dotOf(device) == DotState.WARNING }) {
+                Text {
+                    attr {
+                        text("待你处理")
+                        fontSize(11f)
+                        color(statusColor(ConnStatus.DISCONNECTED))
+                    }
+                }
+            }
             Text {
                 attr {
                     text(
@@ -3435,6 +3477,10 @@ private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx
                     text(session.name)
                     fontSize(13f)
                     color(if (session.running) Ds.Color2.text else Ds.Color2.textFaint)
+                    // 会话名可能很长（`aircontrol-reconnect-68…`）。不夹的话它会把
+                    // 右边的「重新打开」直接顶出屏幕——实测见过被截掉的半截名字。
+                    lines(1)
+                    textOverFlowTail()
                 }
             }
             // 副标题说清它是干什么的——会话名往往看不出跑的是什么
@@ -3477,7 +3523,16 @@ private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx
             }
         }
         if (!session.running) {
-            Text { attr { text("重新打开"); fontSize(11f); color(Color(0xFF7FB3FF)) } }
+            // 和会话名之间留出间距：贴在一起时「重新打开」看起来像名字的一部分
+            // （而且它原来会压到列表内容上）。已结束的会话才给这个入口。
+            Text {
+                attr {
+                    text("重新打开")
+                    fontSize(11f)
+                    color(Color(0xFF7FB3FF))
+                    marginLeft(8f)
+                }
+            }
         }
         event {
             click {
