@@ -932,8 +932,18 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 屏幕视图此刻是否可见。 */
     fun showsScreen(): Boolean = showScreen
 
-    /** 截图视图此刻是否可见。 */
-    fun showsShot(): Boolean = showShot && screenshotUri.isNotEmpty()
+    /**
+     * 截图视图此刻是否可见。
+     *
+     * ⚠️ **只看用户的意图（[showShot]），不看有没有图。**
+     *
+     * 原来是 `showShot && screenshotUri.isNotEmpty()`，而 tab 的高亮只看 `showShot`。
+     * 两个条件不一致的后果：点「截图」时按钮亮了、内容区却什么都不显示 ——
+     * 用户看到的是"点亮了但没反应"，只能猜是坏了还是没截到。
+     *
+     * 现在按意图显示，图还没有就由 [shotPane] 给一句空状态说明。
+     */
+    fun showsShot(): Boolean = showShot
 
     /**
      * 「心跳」按钮上的字——**必须随结果变**。
@@ -2758,21 +2768,51 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
         noDesktopPane(ctx, gapRight = false, "当前执行端是 Linux 服务器，没有图形界面，截不了屏。")
     }
     vif({ ctx.executorHasDesktop }) {
-        View {
-            attr {
-                flex(1f)
-                marginTop(Ds.Space.sm)
-                borderRadius(Ds.Radius.control)
-                backgroundColor(Ds.Color2.bg)
-            }
-            Image {
+        // 视图开着但还没截过图：**给一句话**，别留一块空白。
+        //
+        // 之前 tab 亮着、内容区却因为 `screenshotUri` 为空而什么都不画，
+        // 用户只能猜是坏了还是没截到。空状态要把"接下来该点哪儿"说清楚。
+        vif({ ctx.screenshotUri.isEmpty() }) {
+            View {
                 attr {
-                    src(ctx.screenshotUri)
                     flex(1f)
+                    marginTop(Ds.Space.sm)
+                    borderRadius(Ds.Radius.control)
+                    backgroundColor(Ds.Color2.bg)
+                    alignItemsCenter()
+                    justifyContentCenter()
+                }
+                Text {
+                    attr {
+                        // 短句 + 手动换行：分栏后半屏只有 ~170dp 宽，
+                        // 一整句会被裁成半截（实测："截图。点上面的…" 两头都没了）。
+                        // 窄容器里靠自动换行不可靠，宁可自己断行。
+                        text("还没有截图\n点上面「现在截屏」")
+                        fontSize(12f)
+                        color(Ds.Color2.textDim)
+                        textAlignCenter()
+                        lineHeight(18f)
+                    }
                 }
             }
-            // 整块可点：点哪儿都能放大
-            event { click { ctx.shotFullscreen = true } }
+        }
+        vif({ ctx.screenshotUri.isNotEmpty() }) {
+            View {
+                attr {
+                    flex(1f)
+                    marginTop(Ds.Space.sm)
+                    borderRadius(Ds.Radius.control)
+                    backgroundColor(Ds.Color2.bg)
+                }
+                Image {
+                    attr {
+                        src(ctx.screenshotUri)
+                        flex(1f)
+                    }
+                }
+                // 整块可点：点哪儿都能放大
+                event { click { ctx.shotFullscreen = true } }
+            }
         }
     }
 }
