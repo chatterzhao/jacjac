@@ -1131,6 +1131,14 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 大脑是否在跑（ADR-6 的进程观测）。 */
     var brainRunning by observable(false)
 
+    /**
+     * 正在打开的大脑名（空 = 没有）。
+     *
+     * 只在"点了打开、但还没收到状态回报"这段时间里有值——
+     * 有了它才能把按钮显示成「正在打开…」并挡住连点。
+     */
+    var openingBrain by observable("")
+
     /** 设备清单：一台手机对多台执行端。 */
     var devices by observableList<DeviceSession>()
 
@@ -1184,8 +1192,22 @@ internal class ConsoleCtx(private val pagerId: String) {
         terminalRef?.view?.setModifier(name, if (lock) "lock" else "tap")
     }
 
-    /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
-    fun openBrain(command: String) = AirClient.openBrain(command)
+    /**
+     * 「打开」一个大脑：在执行端**新建一个窗口**跑这个 CLI。
+     *
+     * ⚠️ 点下去**必须立刻有反馈**。
+     *
+     * 实测踩到：点了「打开 Gemini CLI」，执行端那边**确实起了新窗口**，
+     * 但手机屏幕上**什么都没有**——因为 CLI 自己要几秒才画出界面，
+     * 而这期间应用一个字都没说。用户的心智模型是"我点了，就该看到它"，
+     * 没动静 = 坏了 = 再点一次（于是又开一个窗口）。
+     */
+    fun openBrain(command: String) {
+        val name = command.substringAfterLast('/').substringBefore(' ')
+        status = "正在打开 ${name}…"
+        openingBrain = name
+        AirClient.openBrain(command)
+    }
 
     /** 切到某个会话（tmux 会话，按名字）。 */
     fun switchSession(name: String) = AirClient.switchSession(name)
@@ -1498,6 +1520,12 @@ internal class ConsoleCtx(private val pagerId: String) {
         screenshotUri = device.screenshotUri
         pendingApproval = device.pendingApproval
         brainRunning = device.brainRunning
+        // 一旦收到执行端的状态回报，「正在打开」这段就结束——
+        // 不管它报的是 running 还是 not running（都算"有回音了"）。
+        if (openingBrain.isNotEmpty()) {
+            status = if (device.brainRunning) "已打开 ${openingBrain}（新窗口）" else "已切到 ${openingBrain}"
+            openingBrain = ""
+        }
         sessions.clear()
         sessions.addAll(device.sessions)
         brains.clear()
@@ -1917,24 +1945,51 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
 }
 
 /** 换脑芯片：这颗大脑正在跑就高亮；点一下换过去。 */
-private fun ViewContainer<*, *>.brainChip(brain: BrainOption, ctx: ConsoleCtx) {
-    View {
-        attr {
-            marginRight(6f)
-            padding(left = 10f, top = 8f, right = 10f, bottom = 8f)
-            borderRadius(4f)
-            backgroundColor(if (brain.command == ctx.currentBrain) Color(0xFF7A5C1E) else Ds.Color2.border)
-        }
-        Text {
+    /**
+     * 大脑芯片：点一下就在执行端新开一个窗口跑它。
+     *
+     * 三种状态各有明确的样子：
+     * - 正在跑（currentBrain）：琥珀底 + 琥珀字
+     * - 正在打开（点了、还没收到回报）：中灰底 + 正文色 + 文字变「打开中」
+     *   没有这个状态的话，点下去到 CLI 画出界面之间有几秒完全没动静，
+     *   用户会以为坏了而反复点（实测踩到）
+     * - 可点：描边底 + 次要文字
+     */
+    private fun ViewContainer<*, *>.brainChip(brain: BrainOption, ctx: ConsoleCtx) {
+        val name = brain.command.substringAfterLast('/').substringBefore(' ')
+        View {
             attr {
-                text(brain.label)
-                fontSize(12f)
-                color(if (brain.command == ctx.currentBrain) Color(0xFFFFD479) else Ds.Color2.textDim)
+                marginRight(Ds.Space.xs)
+                padding(Ds.Space.sm)
+                borderRadius(Ds.Radius.control)
+                val running = brain.command == ctx.currentBrain
+                val opening = ctx.openingBrain == name
+                val bg = when {
+                    opening -> Ds.Color2.neutralAction
+                    running -> Ds.Color2.brainActive
+                    else -> Ds.Color2.border
+                }
+                backgroundColor(bg)
+                highlightBackgroundColor(dim(bg))
             }
+            Text {
+                attr {
+                    val running = brain.command == ctx.currentBrain
+                    val opening = ctx.openingBrain == name
+                    text(if (opening) "${brain.label} 打开中" else brain.label)
+                    fontSize(Ds.Type.caption)
+                    color(
+                        when {
+                            opening -> Ds.Color2.text
+                            running -> Ds.Color2.brainActiveText
+                            else -> Ds.Color2.textDim
+                        },
+                    )
+                }
+            }
+            event { click { if (ctx.openingBrain.isEmpty()) ctx.openBrain(brain.command) } }
         }
-        event { click { ctx.openBrain(brain.command) } }
     }
-}
 
 /** 常用键：点一下就往终端送一个特殊键。 */
 /**

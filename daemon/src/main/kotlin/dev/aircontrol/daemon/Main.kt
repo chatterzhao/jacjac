@@ -717,7 +717,14 @@ class DaemonServer(
                 // 重开时我们只需要知道"该起哪个 CLI"。
                 val (_, cwd) = tmux.describe(tmux.current)
                 registry.remember(tmux.current, command, cwd)
+                // ⚠️ **两个都要推**。
+                //
+                // 原来只推了 sessions，没推 brains——而 brains 里带着
+                // `current`（现在跑的是哪个 CLI）。结果：手机上点「打开 Codex」，
+                // 执行端确实起了，但**"哪个在跑"这个状态永远不更新**，
+                // 芯片一直显示旧的（真机实测发现）。
                 pushSessions()
+                sendJson(brainSnapshot())
             }
             result.tmuxMissing -> sendJson(
                 Error("E004", "当前环境没有 tmux，无法新建会话：${result.message}"),

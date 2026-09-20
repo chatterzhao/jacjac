@@ -98,6 +98,10 @@ object Ds {
         /** 可点击的文字 / 链接。 */
         val link = Color(Raw.B500)
 
+        /** 大脑芯片"正在跑"的底与字（琥珀系）。 */
+        val brainActive = Color(0xFF7A5C1E)
+        val brainActiveText = Color(0xFFFFD479)
+
         /** 主操作按钮底。 */
         val action = Color(Raw.B600)
 
