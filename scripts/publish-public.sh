@@ -148,10 +148,48 @@ security_gate() {
         return $hit
     }
 
+    # ⓪ **任何看起来像真实 IPv4 的地址** —— 通用规则，不再逐条列 IP。
+    #
+    #    为什么不用规则表：那张表被 git 跟踪，写真实 IP 等于**闸自己成了泄漏源**；
+    #    而且每来一个新 IP 都得手动加，一定会漏（实测漏过一次，
+    #    等发现时那个 IP 已经随文档发出去了）。
+    #
+    #    允许的只有**文档示例段**：
+    #      RFC 5737：192.0.2.x / 198.51.100.x / 203.0.113.x
+    #      常见示例写法：192.168.1.100 / 10.0.0.1
+    #    其余一律拦——**宁可误报让人来确认，也不能漏**。
+    scan_ips() {   # scan_ips <文件> <文本>
+        local file="$1" text="$2"
+        local hits
+        hits="$(printf '%s' "$text" | python3 -c '
+import re, sys
+SAFE_PREFIX = (
+    "192.0.2.", "198.51.100.", "203.0.113.",   # RFC 5737 文档专用
+    "192.168.1.100", "10.0.0.1",               # 常见示例写法
+)
+SAFE_EXACT = {"127.0.0.1", "0.0.0.0", "255.255.255.255"}
+bad = []
+for m in re.finditer(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b", sys.stdin.read()):
+    ip = m.group(0)
+    if any(int(o) > 255 for o in m.groups()):
+        continue                                # 不是合法 IP（版本号之类）
+    if ip in SAFE_EXACT or any(ip.startswith(p) for p in SAFE_PREFIX):
+        continue
+    bad.append(ip)
+for ip in dict.fromkeys(bad):
+    print(ip)
+' 2>/dev/null)"
+        [ -n "$hits" ] || return 0
+        echo "    ❌ $file 里有**看起来像真实 IP** 的地址（文档只能用示例段）：" >&2
+        printf '%s\n' "$hits" | sed 's/^/         /' >&2
+        return 1
+    }
+
     # ① 文档（纯文本，直接读）
     if [ "$SYNC_DOCS" = 1 ]; then
         while IFS= read -r f; do
             scan_text "${f#$REPO_ROOT/}" "$(cat "$f")" || failed=1
+            scan_ips "${f#$REPO_ROOT/}" "$(cat "$f")" || failed=1
             scan_secret_value "${f#$REPO_ROOT/}" "$(cat "$f")" || failed=1
         done < <(find "$REPO_ROOT/dist/public-repo" -type f ! -name '.gitignore')
     fi
@@ -186,6 +224,7 @@ security_gate() {
                 ;;
             *)
                 scan_text "$name" "$(cat "$f")" || failed=1
+                scan_ips "$name" "$(cat "$f" 2>/dev/null || true)" || failed=1
                 ;;
         esac
     done
