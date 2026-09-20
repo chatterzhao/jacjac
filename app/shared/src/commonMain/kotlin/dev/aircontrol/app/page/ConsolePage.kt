@@ -893,7 +893,20 @@ internal class ConsoleCtx(private val pagerId: String) {
     var pairingText by observable("")
     var host by observable(DEFAULT_HOST)
     var portText by observable("8080")
-    var pinText by observable("1234")
+    /**
+     * 连接码输入框。
+     *
+     * ⚠️ **不要给默认值**。
+     *
+     * 这里原来默认是 `"1234"` —— 一个**看起来像真的**4 位数。
+     * 新人打开表单会以为那就是他的码，点「连接并保存」必然失败，
+     * 而错误信息（"连接码不对或已失效"）**跟屏幕上显示的东西自相矛盾**。
+     *
+     * 这跟"地址框宁可留空、也不用真实 IP 当占位符"是**同一条原则**：
+     * **不要把任何看起来像真数据的东西放进输入框。**
+     * 提示放进 placeholder，值就该是空的。
+     */
+    var pinText by observable("")
     var connected by observable(false)
 
     /** 当前接入层（如 claude-hooks / pty），对用户可见——否则「批准按钮怎么没了」无法自解。 */
@@ -997,6 +1010,10 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 收成一个方法，两处入口共用。
      */
     fun startNewConnection() {
+        // 第一次配（没有任何历史）→ **默认走扫码**：
+        // 它对新人最省事，也最不容易出错（不用抄地址、不用跟 3 分钟赛跑）。
+        // 老用户则沿用上次用的方式——他已经有自己的习惯了。
+        if (connHistory.isEmpty()) connectMode = MODE_QR
         editingEntryKey = ""
         newConnOpen = true
         connSectionOpen = true
@@ -1329,6 +1346,17 @@ internal class ConsoleCtx(private val pagerId: String) {
      *
      * 两种方式是**并列**的，不是"一个主表单 + 一个附带的粘贴框"——
      * 用户脑子里想的是"我要连上一台机器"，具体扫码还是手填是实现细节。
+     */
+    /**
+     * 连接方式。
+     *
+     * 默认**不是** IP 手输，而是**扫码**（在 [startNewConnection] 里按情况定）：
+     *
+     * - 扫码一次拿到地址 + 端口 + 连接码，**不用手抄任何东西**；
+     * - IP 手输要用户从**另一个屏幕**读两个值，其中一个还是 3 分钟就过期的秘密。
+     *
+     * 默认值停在 `MODE_IP` 是"位置与默认自相矛盾"——列表第一个放扫码（最容易），
+     * 默认却选了最难的那条。**默认应该指向最省事、最不容易出错的路。**
      */
     var connectMode by observable(MODE_IP)
 
@@ -2735,19 +2763,27 @@ private fun ViewContainer<*, *>.downloadLinkRow(
         Text {
             attr {
                 text(url)
-                fontSize(11f)
+                fontSize(Ds.Type.caption)
                 color(Ds.Color2.link)
                 flex(1f)
+                // ⚠️ 不加 maxLines/省略号的话，窄屏（360dp）、放大字体、
+                // 或者更长的 URL 会把链接**挤到贴着复制按钮**——
+                // 实测 GitHub 那行只剩 4px 余量（Gitee 有 132px）。
+                // 让它最多两行，宁可换行也别被截。
+                // Kuikly 的 API 叫 `lines(n)`（不是 maxLines）。
+                // 让它最多两行：宁可换行，也别把 URL 挤到贴着复制按钮。
+                lines(2)
             }
         }
         Button {
             attr {
                 width(BUTTON_W)
-                padding(8f)
-                borderRadius(6f)
+                marginLeft(Ds.Space.sm)      // 评审：这个按钮**没有左间距**，会贴着 URL
+                padding(Ds.Space.sm)
+                borderRadius(Ds.Radius.control)
                 backgroundColor(Ds.Color2.neutralAction)
                 highlightBackgroundColor(dim(Ds.Color2.neutralAction))
-                titleAttr { text("复制"); fontSize(11f); color(Color.WHITE) }
+                titleAttr { text("复制"); fontSize(Ds.Type.caption); color(Ds.Color2.text) }
             }
             event {
                 click {
@@ -3093,9 +3129,32 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 flexDirectionRow()
                 alignItemsCenter()
             }
-            Text { attr { text("设置"); fontSize(16f); color(Ds.Color2.text); flex(1f) } }
-            Text { attr { text("关闭"); fontSize(13f); color(Ds.Color2.textDim) } }
-            event { click { ctx.settingsOpen = false } }
+            Text {
+                attr {
+                    text("设置")
+                    fontSize(Ds.Type.display)
+                    color(Ds.Color2.text)
+                    flex(1f)
+                }
+            }
+            // 「关闭」原来是**一行灰字**，而它旁边四个同类操作（展开/收起、检查更新、
+            // 复制）都有灰底按钮的待遇——只有退出的那个看起来像静态文字（评审指出）。
+            // 而且整行都挂过 click，点标题或中间空白也会关掉设置、丢掉滚动位置。
+            // 现在：给它按钮的样子，热区只限按钮本身。
+            Button {
+                attr {
+                    padding(Ds.Space.md)
+                    borderRadius(Ds.Radius.control)
+                    backgroundColor(Ds.Color2.neutralAction)
+                    highlightBackgroundColor(dim(Ds.Color2.neutralAction))
+                    titleAttr {
+                        text("关闭")
+                        fontSize(Ds.Type.body)
+                        color(Ds.Color2.text)
+                    }
+                }
+                event { click { ctx.settingsOpen = false } }
+            }
         }
 
         Scroller {
@@ -3263,27 +3322,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
             }   // ← 收 vif { ctx.connSectionOpen }
 
-            // ── 当前连着的执行端 ──
-            // 放在连接区：它是**连接**的状态，跟"我连过哪些机器"是一类东西。
-            // ⚠️ 它**必须在 vif({ connSectionOpen }) 之外**。
-            //
-            // 这里踩过坑：注释一直写着"在折叠之外"，代码却在折叠**里面**——
-            // 结果收起时这条状态**完全看不见**，而收起恰恰是它的默认状态
-            // （从抽屉齿轮进来就是收起）。注释说一套、代码做一套，
-            // 比没有注释更坏，因为它会让 review 的人放心地跳过。
-            Text {
-                attr {
-                    text(
-                        if (ctx.serverVersion.isBlank()) "执行端：未连接"
-                        else "执行端：${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
-                    )
-                    fontSize(11f)
-                    color(if (ctx.connected) Ds.Color2.success else Ds.Color2.textFaint)
-                    marginTop(8f)
-                }
-            }
-
-            // ── 扫码 / IP / 连接串三个表单（互斥显示，共用外层 vif）──
+// ── 扫码 / IP / 连接串三个表单（互斥显示，共用外层 vif）──
 
             // ── 扫码连接 ──
             vif({ ctx.newConnOpen && ctx.connectMode == MODE_QR }) {
@@ -3344,6 +3383,19 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
                 View {
                     attr { marginTop(14f) }
+                    // ⚠️ 那条 3 分钟提醒原来只在**列表视图**里，输码时反而看不见——
+                    // 恰好是最需要它的时候（评审 #8）。这里在表单里再放一条紧凑的。
+                    vif({ ctx.connectMode == MODE_IP }) {
+                        Text {
+                            attr {
+                                text("连接码 3 分钟就过期，且只能用一次。在执行端那个终端窗口里看最新的那串。")
+                                fontSize(Ds.Type.caption)
+                                color(Ds.Color2.warning)
+                                marginTop(Ds.Space.sm)
+                            }
+                        }
+                    }
+
                     // 文案写「连接并保存」：说明这一下**不只是连**，还会记进历史。
                     // 只写「连接」的话，用户不知道历史是什么时候多出来的。
                     // **按下后按钮自己也要变**：弹窗在屏幕中央，而用户的目光在按钮上。
@@ -3396,6 +3448,26 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         ctx.newConnOpen = false
                         ctx.editingEntryKey = ""
                     }
+                }
+            }
+
+            // ── 当前连着的执行端 ──
+            // 放在连接区：它是**连接**的状态，跟"我连过哪些机器"是一类东西。
+            // ⚠️ 它**必须在 vif({ connSectionOpen }) 之外**。
+            //
+            // 这里踩过坑：注释一直写着"在折叠之外"，代码却在折叠**里面**——
+            // 结果收起时这条状态**完全看不见**，而收起恰恰是它的默认状态
+            // （从抽屉齿轮进来就是收起）。注释说一套、代码做一套，
+            // 比没有注释更坏，因为它会让 review 的人放心地跳过。
+            Text {
+                attr {
+                    text(
+                        if (ctx.serverVersion.isBlank()) "执行端：未连接"
+                        else "执行端：${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
+                    )
+                    fontSize(11f)
+                    color(if (ctx.connected) Ds.Color2.success else Ds.Color2.textFaint)
+                    marginTop(8f)
                 }
             }
 
