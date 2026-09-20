@@ -1365,6 +1365,13 @@ internal class ConsoleCtx(private val pagerId: String) {
             body = "只会删掉这条连接记录和它存的设备令牌；执行端那边不受影响。",
             confirmLabel = "删除",
         ) {
+            // ⚠️ 文案说"和它存的设备令牌"，那就**真的删掉令牌**。
+            //
+            // 以前只 persist(withoutConnection(...)) —— 只删了历史那一行，
+            // 而令牌存在另一处（`token:<host:port>`）。于是用户以为撤销了凭证，
+            // 实际它还躺在 MODE_PRIVATE 里，下次同一 host:port 被重新加回来时
+            // 会**静默地**拿它去认证。承诺了就要做到。
+            saveDeviceToken(entry.key, "")
             persist(withoutConnection(connHistory.toList(), entry.key))
             noteConnectError(entry.key, "")
             status = "已删除「${entry.label}」的连接记录"
@@ -1516,6 +1523,9 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     private fun doClearConnections() {
+        // 同上：弹窗承诺"所有连接记录和它们存的设备令牌"都清掉，那就一并清令牌。
+        // 先记下 key，再清空历史——顺序反了就拿不到要清哪些令牌了。
+        connHistory.toList().forEach { saveDeviceToken(it.key, "") }
         persist(emptyList())
         historyOpen = false
     }

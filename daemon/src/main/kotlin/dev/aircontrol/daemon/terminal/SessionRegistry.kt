@@ -130,6 +130,15 @@ class SessionRegistry(private val file: File = defaultFile()) {
                         .joinToString(sep.toString())
                 },
             )
+            // ⚠️ 这个文件里存着**完整命令行和工作目录**（常带路径、参数、有时还有凭据），
+            // 而同一目录下 devices.tsv / perm-code.tsv / hook-token 都是 0600。
+            // 不收敛权限的话，同机其他账号、备份和同步工具都能读到。
+            runCatching {
+                java.nio.file.Files.setPosixFilePermissions(
+                    file.toPath(),
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"),
+                )
+            }
         }
     }
 
@@ -144,6 +153,12 @@ class SessionRegistry(private val file: File = defaultFile()) {
                         .joinToString(sep.toString())
                 },
             )
+            runCatching {
+                java.nio.file.Files.setPosixFilePermissions(
+                    file.toPath(),
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"),
+                )
+            }
         }
     }
 }

@@ -231,7 +231,20 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
         val w = header.optInt("width")
         val h = header.optInt("height")
+        // ⚠️ **必须夹住上界**，不能只判正负。
+        //
+        // 宽高来自帧头（对端给的），而 Bitmap.createBitmap(w,h,ARGB_8888) 会按
+        // w*h*4 **立刻分配**。以前只判 `w <= 0 || h <= 0`，于是一个 100000×100000
+        // 的帧头就能让主线程抛 OutOfMemoryError —— 那是 Error，外层只 catch
+        // Exception，进程直接挂。maxWidth=1280 只是**发给服务端的请求**，
+        // 从来不是对**收到的**帧的约束。
         if (w <= 0 || h <= 0) return
+        if (w > MAX_FRAME_DIM || h > MAX_FRAME_DIM || w.toLong() * h > MAX_FRAME_PIXELS) {
+            // 超限丢帧并要求关键帧（按 protocol.md §1，坏帧降级跳过，不断流）
+            keyframePending = true
+            sendKeyframe()
+            return
+        }
 
         var target = canvasBitmap
         if (header.optBoolean("full") || target == null || target.width != w || target.height != h) {

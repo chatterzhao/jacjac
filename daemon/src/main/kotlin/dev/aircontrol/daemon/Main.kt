@@ -115,6 +115,15 @@ private const val HOOK_DEFER = "{}"
 private const val WATCH_INTERVAL_MS = 2_000L
 
 /**
+ * 入站 WebSocket 帧的大小上限。
+ *
+ * 入站消息都是小东西：控制帧是几 KB 的 JSON，终端按键是几十字节。
+ * 16MB 已经远超实际需要，同时把"未认证对端用一帧决定堆分配"这条路堵死。
+ * 截图那几百 KB 是**出站**帧，不受这个值约束。
+ */
+private const val MAX_INBOUND_FRAME_BYTES = 16L * 1024 * 1024
+
+/**
  * 视为「没有大脑」的交互式 shell。pane 里跑这些就说明大脑没起来或已退出。
  * 进程名不在此列的（claude / codex / aider / node / python …）一律当作大脑在跑。
  */
@@ -265,8 +274,16 @@ class DaemonServer(
         runCatching { hookToken }
 
         val engine = embeddedServer(Netty, port = port) {
-            // 截图帧是几百 KB 的 base64，必须放开默认帧上限（默认 64KB）
-            install(WebSockets) { maxFrameSize = Long.MAX_VALUE }
+            // ⚠️ 这里**必须给一个有限值**。
+            //
+            // 原来写的是 `Long.MAX_VALUE`，注释说是为了放宽默认 64KB —— 但 Ktor 2.3.12
+            // 服务端的默认本来就是 Long.MAX_VALUE（反编译确认），所以那行是 no-op，
+            // 而入站帧**在任何认证之前**就被整体读成 String。未认证的对端于是可以
+            // 用一帧决定 daemon 分配多少堆。
+            //
+            // 16MB 对入站来说绰绰有余：控制消息是几 KB 的 JSON，终端按键是几十字节。
+            // 截图那几百 KB 是**出站**帧，不受这个上限约束。
+            install(WebSockets) { maxFrameSize = MAX_INBOUND_FRAME_BYTES }
             routing {
                 webSocket("/ws") { handleClient() }
                 // 终端字节流通道：二进制帧 = 原始字节，见 handleTerminal
@@ -406,6 +423,14 @@ class DaemonServer(
 
         when (val msg = decodeMessageOrNull(first.readText())) {
             is Hello -> {
+                // ⚠️ **客户端给的文本先清洗一次，再让它流向任何地方。**
+                //
+                // clientName / deviceId 来自网络，会流到两处：设备档案（TSV 落盘）
+                // 和**审批提示**（操作员按 y 的唯一依据）。ESC 等控制字符能让那行
+                // 提示被重画或伪造，`\n`/`\t` 能伪造档案记录。两处都要干净，
+                // 所以在这里统一过一遍，而不是在每个消费点各修各的。
+                val safeName = devices.sanitizeClientText(msg.clientName)
+                val safeDeviceId = devices.sanitizeClientText(msg.deviceId)
                 // 先看设备令牌：**已经配对过的手机重连时不用再输连接码**。
                 //
                 // 为什么这条是必要的：手机会因为网络抖动反复重连，每次都要求
@@ -430,7 +455,7 @@ class DaemonServer(
                 // 三条路，**从强到弱**：设备令牌 → 永久码 → 临时码。
                 // 令牌最强（32 字节，不可枚举），永久码次之（要限速兜着），
                 // 临时码最弱但自保（3 分钟 + 一次即废）。
-                val byToken = devices.verify(msg.deviceId, msg.token)
+                val byToken = devices.verify(safeDeviceId, msg.token)
                 if (!byToken) {
                     // 没有令牌（或令牌已失效）→ 走连接码，首次配对走这条
                     val byPerm = perm.verify(msg.pin)
@@ -473,14 +498,14 @@ class DaemonServer(
                     // 重连还要人点，那就等于每次都得跑回电脑前，没法用。
                     // ⚠️ **空 deviceId 必须拒绝，不能当成"跳过审批"。**
                     //
-                    // 这块以前整段包在 `if (msg.deviceId.isNotBlank())` 里，于是
+                    // 这块以前整段包在 `if (safeDeviceId.isNotBlank())` 里，于是
                     // 攻击者只要发一个空 deviceId 加上有效连接码，就**完全绕过了上面
                     // 那句"人点的那一下才是"**——没有提示、没有令牌，直接拿到完整控制
                     // 通道（审计确认为 high：可到 tmux send-keys / new-window）。
                     //
                     // deviceId 是信任模型的主键：配对门和令牌都挂在它上面。没有它，
                     // 审批无处记录、令牌无处绑定，所以这不是可选字段，是**认证失败**。
-                    if (msg.deviceId.isBlank()) {
+                    if (safeDeviceId.isBlank()) {
                         sendJson(
                             Error(
                                 "E_BAD_FRAME",
@@ -493,7 +518,7 @@ class DaemonServer(
                     }
                     // 非空 → 一路走审批 + 发令牌（下面的 run 只是保留原有作用域）
                     run {
-                        val who = msg.clientName.ifBlank { source }
+                        val who = safeName.ifBlank { source }
                         val approved = gate.requestApproval(who) { name ->
                             println()
                             println("[daemon] ──────────────────────────────────────────────")
@@ -519,9 +544,9 @@ class DaemonServer(
                         // 批准了 → 发设备令牌，下次重连不用再走这一套。
                         // 同一台设备重复配对会换新令牌，旧的自然失效——
                         // 这正好也是"撤销并重新授权"的语义。
-                        val token = devices.pair(msg.deviceId, msg.clientName)
-                        sendJson(Paired(deviceId = msg.deviceId, token = token))
-                        println("[daemon] 已授权设备「${msg.clientName}」（${msg.deviceId.take(8)}…）")
+                        val token = devices.pair(safeDeviceId, safeName)
+                        sendJson(Paired(deviceId = safeDeviceId, token = token))
+                        println("[daemon] 已授权设备「${safeName}」（${safeDeviceId.take(8)}…）")
                     }
                 }
                 // 版本兼容：两端独立升级，现场必然出现错配。
@@ -551,6 +576,12 @@ class DaemonServer(
             }
             else -> throw IllegalArgumentException("expected hello, got ${msg::class.simpleName}")
         }
+        // 认证成功 → **清零这个来源的失败计数**。
+        //
+        // 以前这里只记失败、从不记成功，计数于是**单调递增**：正常用户攒够 20 次
+        //（跨越多次成功登录）就被锁 1 小时，之后每错一次立刻又锁上。
+        // AuthThrottle 自己的契约（"成功一次就清零"，还有对应单测）在这里从未兑现。
+        throttle.recordSuccess(call.request.origin.remoteHost)
         return true
     }
 

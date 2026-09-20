@@ -39,6 +39,12 @@ class DeviceTokens(
 
         private val random = SecureRandom()
 
+        /** SHA-256 的 Base64URL（无 padding）长度：32 字节 -> 43 字符。 */
+        const val TOKEN_HASH_LENGTH = 43
+
+        /** 设备名/标识的长度上限：超出的一律截断，避免有人拿超长字段撑爆文件。 */
+        const val MAX_FIELD_LENGTH = 128
+
         /** 生成一个 32 字节的令牌（Base64 URL 安全，无 `+/=` 便于放 URL 和日志）。 */
         fun newToken(): String {
             val bytes = ByteArray(32)
@@ -71,8 +77,20 @@ class DeviceTokens(
         runCatching {
             file.readLines().forEach { line ->
                 val parts = line.split('\t')
-                if (parts.size < 4) return@forEach // 脏行跳过，不因为一条坏数据丢掉整份
-                devices[parts[0]] = Device(parts[0], parts[1], parts[2], parts[3].toLongOrNull() ?: 0L)
+                if (parts.size != 4) return@forEach // 脏行跳过，不因为一条坏数据丢掉整份
+                val id = parts[0]
+                val tokenHash = parts[1]
+                // ⚠️ **必须校验字段形状，不能只看分了几段。**
+                //
+                // 以前只判 `size < 4`：`clientName` 里带一个换行，落盘时就多出一整条
+                // 记录（persist 不转义），刷新后这条**凭空出现的设备**会被当成正常记录，
+                // 而 tokenHash 是无盐 SHA-256、攻击者可以自己算 —— 于是走 byToken 那条
+                // 路**直接跳过配对审批门**，而且 revoke() 只重写内存映射，重启就复活。
+                // 这就是绕过审批门的第二条路（第一条是空 deviceId，已修）。
+                if (id.isBlank() || tokenHash.length != TOKEN_HASH_LENGTH) return@forEach
+                if (!tokenHash.all { it.isLetterOrDigit() || it == '-' || it == '_' }) return@forEach
+                val pairedAt = parts[3].toLongOrNull() ?: return@forEach
+                devices[id] = Device(id, tokenHash, parts[2], pairedAt)
             }
         }
     }
@@ -82,7 +100,12 @@ class DeviceTokens(
             file.parentFile?.mkdirs()
             file.writeText(
                 devices.values.joinToString("\n") {
-                    listOf(it.deviceId, it.tokenHash, it.name, it.pairedAt.toString()).joinToString("\t")
+                    listOf(
+                        sanitize(it.deviceId),
+                        it.tokenHash,
+                        sanitize(it.name),
+                        it.pairedAt.toString(),
+                    ).joinToString("\t")
                 },
             )
             // 只有本人能读——它是长期通行证的哈希
@@ -90,6 +113,23 @@ class DeviceTokens(
             file.setReadable(true, true)
         }
     }
+
+    /**
+     * 去掉会破坏行/列结构、或能污染终端显示的字符。
+     *
+     * 这两类字符都有实际后果，不是洁癖：
+     *   - `\t`/`\n`/`\r` 会伪造出额外记录（见 [load]）；
+     *   - ESC 等控制字符会让 `clientName` 在**审批提示**里重绘那一行，
+     *     而那一行正是操作员按下 y 的唯一依据。
+     *
+     * ⚠️ 不只用于落盘：调用方在把客户端提供的文本**打印到终端**之前
+     * 也必须过一遍（否则审批提示可以被 ESC 序列重画）。
+     */
+    fun sanitizeClientText(raw: String): String =
+        raw.filterNot { it == '\t' || it == '\n' || it == '\r' || it.isISOControl() }
+            .take(MAX_FIELD_LENGTH)
+
+    private fun sanitize(raw: String): String = sanitizeClientText(raw)
 
     val all: List<Device> get() = devices.values.toList()
 

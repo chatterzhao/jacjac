@@ -21,12 +21,26 @@ class ApprovalBroker(private val timeoutMs: Long = DEFAULT_TIMEOUT_MS) {
     /**
      * 登记一个待决审批并等待决定。
      *
+     * ⚠️ **同一时刻只允许一个待批。**
+     *
+     * 手机端只有一个审批卡槽（后到的直接覆盖），而「批准」是按 **id** 回传的、
+     * 且 id 是在**点击那一刻**才取的。两条 hook 调用重叠时，用户读到的是 A、
+     * 点下去时卡上已经是 B —— 结果是他为一条**从没看过**的命令按了批准。
+     *
+     * 这正是 [PairingGate] 对设备配对已经写明的原则："分辨不清的确认比没有确认
+     * 更危险（用户会以为自己批了 A，其实批了 B）"。工具审批同样适用，
+     * 所以这里用同一套规则：**来的第二条直接拒绝，不排队**。
+     * 拒绝退回给 CLI 自己的确认流程，不会让谁悬着。
+     *
      * @param publish 把请求推给手机的动作；仅在登记之后调用。
-     * @return `true` 批准 / `false` 拒绝 / `null` 超时、无客户端或连接断开
+     * @return `true` 批准 / `false` 拒绝 / `null` 超时、无客户端、连接断开或已有待批
      */
     suspend fun awaitDecision(id: String, publish: suspend () -> Unit): Boolean? {
         val deferred = CompletableDeferred<Boolean?>()
-        pending[id] = deferred
+        // putIfAbsent 一次判完"有没有别的在等"，避免 check-then-act 的竞态
+        if (pendingCount > 0) return null
+        val prev = pending.putIfAbsent(id, deferred)
+        if (prev != null) return null
         return try {
             publish()
             withTimeoutOrNull(timeoutMs) { deferred.await() }
