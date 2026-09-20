@@ -296,7 +296,10 @@ internal class ConsolePage : Pager() {
                 // 截图、心跳、断开、视图、布局）都是**偶发**操作。
                 // 常驻会把终端区挤掉一截——手机上每一行像素都是终端行数。
                 // 所以默认收起，由顶栏的「⋯」展开。
-                vif({ ctx.controlsOpen && ctx.brains.size > 0 }) {
+                // ⚠️ 必须带 `connected`：断线后 brains 还在内存里，
+                // 只判 controlsOpen + brains.size 的话，这一行会**留在未连接的主界面上**
+                // （实测截图发现）——没有连接却摆着一排"打开 Claude Code"，点了也没用。
+                vif({ ctx.connected && ctx.controlsOpen && ctx.brains.size > 0 }) {
                     View {
                         attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
                         Text {
@@ -359,12 +362,20 @@ internal class ConsolePage : Pager() {
                             // 发出去的话，用户会看到"转了一会儿然后什么都没有" ✗ ——
                             // 那比立刻说清糟得多：他会以为是自己网络的问题。
                             if (ctx.executorHasDesktop) {
+                                // ⚠️ **顺手把「截图」视图打开**。
+                                // 只请求不显示的话，图确实截到了、也传回来了，
+                                // 但用户什么都看不见 —— 实测就是"点了按钮没反应"，
+                                // 和坏了没法区分。截图的按钮就该给出截图。
+                                ctx.showShot = true
                                 AirClient.requestScreenshot()
                             } else {
                                 ctx.status = "这台执行端没有图形界面，截不了屏。终端和命令不受影响。"
                             }
                         }
-                        actionButton("心跳", Ds.Color2.surfaceHi) { AirClient.ping() }
+                        actionButton(
+                            label = { ctx.heartbeatLabel() },
+                            bg = { Ds.Color2.surfaceHi },
+                        ) { AirClient.ping() }
                         actionButton("断开", Ds.Color2.destructive) { ctx.disconnectDevice(AirClient.activeId.orEmpty()) }
                     }
 
@@ -889,6 +900,18 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 截图视图此刻是否可见。 */
     fun showsShot(): Boolean = showShot && screenshotUri.isNotEmpty()
 
+    /**
+     * 「心跳」按钮上的字——**必须随结果变**。
+     *
+     * 原来点了只发一个 Ping 就没了，用户看不出这一下有没有生效；
+     * 现在按钮自己就是显示屏：测量中 → 12ms / 无响应。
+     */
+    fun heartbeatLabel(): String {
+        if (pingingHeartbeat) return "测量中…"
+        val rtt = lastRttMs ?: return "心跳"
+        return if (rtt < 0) "无响应" else "${rtt}ms"
+    }
+
     /** 一个视图都没选时提示一下，否则用户面对一片空白不知发生了什么。 */
     fun showsNone(): Boolean = !showsTerminal() && !showsScreen() && !showsShot()
 
@@ -1140,6 +1163,17 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 但必须说清，否则用户会以为"还没加载出来"然后一直等。
      */
     var executorHasTmux by observable(true)
+
+    /**
+     * 心跳结果：null = 还没测过，负数 = 没测到（超时）。
+     *
+     * **不能塞进 [status]**：status 每帧同步都会被重算成「已连接」，
+     * 写进那里会被立刻覆盖。心跳要有自己的位置。
+     */
+    var lastRttMs by observable<Long?>(null)
+
+    /** 正在等这次心跳的回包（按钮先变成「测量中」）。 */
+    var pingingHeartbeat by observable(false)
 
     /** 执行端主机名——多机器时用来区分，也让"在上面装个桌面"这句话有主语。 */
     var executorHostName by observable("")
@@ -1563,6 +1597,8 @@ internal class ConsoleCtx(private val pagerId: String) {
         executorHasDesktop = device.capabilities?.desktop ?: true
         executorHostName = device.capabilities?.host.orEmpty()
         executorHasTmux = device.capabilities?.tmux ?: true
+        lastRttMs = device.lastRttMs
+        pingingHeartbeat = device.pinging
         approvalsSupported = device.capabilities?.approvals == "structured"
         // 连上了就把「连接中」弹窗收掉——它就是给"还没连上"这段时间用的
         if (connected && connectPhase == ConnectPhase.CONNECTING) {
@@ -2862,19 +2898,14 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                 }
                 // 抽屉底部用文字而不是图标：齿轮在 16px 下画不准
                 // （试过两版滑杆都糊），规范里"纯文字"是可接受的一档。
+                //
+                // ⚠️ 这里**只能有一个 Text**。之前是"图标位 + 文字"两个 Text，
+                // 而两个都写了 text("设置")，渲染出来就是「设置 设置」（实测截图发现）。
                 Text {
                     attr {
                         text("设置")
                         fontSize(Ds.Type.body)
-                        color(Ds.Color2.textDim)
-                    }
-                }
-                Text {
-                    attr {
-                        text("设置")
-                        fontSize(13f)
                         color(Ds.Color2.text)
-                        marginLeft(8f)
                     }
                 }
                 event {

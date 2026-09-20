@@ -1,5 +1,7 @@
 package dev.aircontrol.app.client
 
+import dev.aircontrol.app.session.SessionState
+
 /**
  * 设备注册表：一台手机对多台执行端。
  *
@@ -48,6 +50,16 @@ object AirClient {
         val existing = _devices.firstOrNull { it.device.id == device.id }
         if (existing != null) {
             setActive(device.id)
+            // ⚠️ 已经不在连接状态就必须**真的去连**。
+            //
+            // 原来这里直接 return，于是「断开」之后再点历史里的「连接」
+            // 什么都不会发生（实测）：设备对象还在清单里、只是 state 是 CLOSED，
+            // 于是按钮点了等于没点。连接码按这次传进来的用——断开时授权
+            // 已经撤销，旧码是失效的。
+            if (existing.state != SessionState.READY) {
+                existing.connect(device.pin)
+            }
+            changed()
             return existing
         }
         val session = DeviceSession(device).apply { onChanged = ::changed }
@@ -113,7 +125,9 @@ object AirClient {
 
     fun requestScreenshot() = active?.session?.requestScreenshot()
 
-    fun ping() = active?.session?.ping()
+    // 走 DeviceSession 而不是直接走 session：结果要落到设备状态上，
+    // 页面才有东西可显示（直接走 session.ping() 的话结果没人接）。
+    fun ping() = active?.ping()
 
     /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
     fun openBrain(command: String) {

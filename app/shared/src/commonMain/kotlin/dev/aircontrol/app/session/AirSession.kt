@@ -10,6 +10,7 @@ import dev.aircontrol.app.protocol.OpenBrain
 import dev.aircontrol.app.protocol.Error as ProtocolError
 import dev.aircontrol.app.protocol.Hello
 import dev.aircontrol.app.protocol.Ping
+import dev.aircontrol.app.protocol.Pong
 import dev.aircontrol.app.protocol.Paired
 import dev.aircontrol.app.protocol.Prompt
 import dev.aircontrol.app.protocol.Screenshot
@@ -91,9 +92,20 @@ class AirSession(
     /** 本机可用的大脑清单（快照帧）。 */
     var onBrains: ((Brains) -> Unit)? = null
 
+    /**
+     * 心跳往返结果，单位毫秒；**-1 表示没测到**（超时或发不出去）。
+     *
+     * 为什么要有这个回调：Pong 一直是被丢掉的，于是「心跳」按钮点了
+     * 等于什么都没发生。测延迟却不出结果，比不提供这个按钮更糟。
+     */
+    var onRtt: ((Long) -> Unit)? = null
+
     private var host = ""
     private var port = 0
     private var pin = ""
+
+    /** 最近一次 Ping 的发出时刻；收到 Pong 或超时后置 -1，用来判断该不该报超时。 */
+    private var lastPingAt = -1L
 
     /**
      * 本机这个 App 安装的稳定标识——服务端用它把设备令牌绑到具体一台手机。
@@ -145,6 +157,10 @@ class AirSession(
         this.host = host
         this.port = port
         this.pin = pin
+        // ⚠️ 必须复位终止标志：手动断开把它置成了 true，不复位的话即使这次
+        // 连上了，supervise() 的循环也会立刻退出——之后网络抖动不再自动重连。
+        // 而"断开之后重新连"恰恰是最需要自动重连的场景。
+        terminated.set(false)
         scope.launch {
             notifyState(SessionState.CONNECTING, "连接中 $host:$port …")
             try {
@@ -183,8 +199,28 @@ class AirSession(
         }
     }
 
+    /**
+     * 测一次往返延迟（心跳）。
+     *
+     * 必须**有结果**：只发不收的话，用户点了按钮什么都看不到，
+     * 会以为按钮坏了或者网络断了——那比不提供这个按钮更糟。
+     * 超时也算结果，直接报「没回」，不要永远转圈。
+     */
     fun ping() {
-        scope.launch { runCatching { send(encodeMessage(Ping(nowMillis()))) } }
+        scope.launch {
+            val sentAt = nowMillis()
+            lastPingAt = sentAt
+            runCatching { send(encodeMessage(Ping(sentAt))) }
+                .onFailure {
+                    lastPingAt = -1L
+                    onRtt?.invoke(-1L)
+                }
+            delay(PING_TIMEOUT_MS)
+            if (lastPingAt == sentAt) {
+                lastPingAt = -1L
+                onRtt?.invoke(-1L)
+            }
+        }
     }
 
     /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
@@ -363,6 +399,12 @@ class AirSession(
                     notifyError("${msg.code}: ${msg.message}")
                 }
             is Screenshot -> pendingScreenshot?.complete(msg.dataBase64)
+            is Pong -> {
+                // 收到了就不必再等超时。rtt 用**回传的 ts** 算：
+                // 那是本机发出去的时刻，不依赖两端时钟同步。
+                lastPingAt = -1L
+                onRtt?.invoke(nowMillis() - msg.ts)
+            }
             // 服务端发来设备令牌 → 存下来，之后重连免连接码
             is Paired -> {
                 deviceToken = msg.token
@@ -395,6 +437,7 @@ class AirSession(
         const val HANDSHAKE_TIMEOUT_MS = 10_000L
         const val AUTH_GRACE_MS = 1_000L
         const val SCREENSHOT_TIMEOUT_MS = 15_000L
+        const val PING_TIMEOUT_MS = 5_000L
     }
 }
 

@@ -74,6 +74,19 @@ class DeviceSession(val device: Device) {
     var screenshotUri: String = ""
         private set
 
+    /**
+     * 最近一次心跳往返毫秒数；null = 还没测过。
+     *
+     * -1 是「没测到」（超时/发不出去）——和「还没测」必须分开，
+     * 否则界面没法区分「你还没点」和「点了但对面没回」。
+     */
+    var lastRttMs: Long? = null
+        private set
+
+    /** 正在等这一次心跳的结果（用来先把按钮变成「测量中」）。 */
+    var pinging: Boolean = false
+        private set
+
     /** 这台设备的状态变化时回调（由注册表转发给订阅者）。 */
     var onChanged: (() -> Unit)? = null
 
@@ -134,12 +147,42 @@ class DeviceSession(val device: Device) {
             status = message
             changed()
         }
+        session.onRtt = { rtt ->
+            // ⚠️ **不要写 status**：页面每次同步都会把 status 重算成
+            // 「已连接」，写进去立刻被覆盖——用户只会看到闪一下然后没了，
+            // 比不显示更糊涂。结果只落 lastRttMs，由「心跳」按钮自己显示。
+            lastRttMs = rtt
+            pinging = false
+            changed()
+        }
     }
 
-    fun connect() {
+    /**
+     * 测一次心跳。先把状态置成「测量中」——点了要有立刻的反馈，
+     * 否则用户不知道这一下点进去没有。
+     */
+    fun ping() {
+        if (state != SessionState.READY) {
+            status = "还没连上，心跳测不了。"
+            changed()
+            return
+        }
+        pinging = true
+        lastRttMs = null
+        changed()
+        session.ping()
+    }
+
+    /**
+     * 连接这台设备。
+     *
+     * [pinOverride] 用于「断开后重新连接」：设备对象还是原来那条，
+     * 但连接码已经换过一轮了，必须用用户这次填的那个。
+     */
+    fun connect(pinOverride: String? = null) {
         status = "连接中 ${device.host}:${device.port} …"
         changed()
-        session.connect(device.host, device.port, device.pin)
+        session.connect(device.host, device.port, pinOverride ?: device.pin)
     }
 
     /** 用户主动断开某台设备。 */
