@@ -7,6 +7,7 @@ import com.tencent.kuikly.core.base.ViewBuilder
 import com.tencent.kuikly.core.base.ViewContainer
 import com.tencent.kuikly.core.base.ViewRef
 import com.tencent.kuikly.core.directives.velse
+import com.tencent.kuikly.core.layout.FlexJustifyContent
 import com.tencent.kuikly.core.directives.vfor
 import com.tencent.kuikly.core.directives.vif
 import com.tencent.kuikly.core.pager.Pager
@@ -742,6 +743,88 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
+                // ── 危险操作确认框 ──
+                //
+                // 排在**所有浮层之后**（最上层）。早先连接弹窗被设置页盖住过一次，
+                // 那次的教训是：**弹窗必须最后画**。
+                vif({ ctx.pendingConfirm != null }) {
+                    View {
+                        attr {
+                            absolutePosition(0f, 0f)
+                            size(pageW, pageH)
+                            backgroundColor(Ds.Color2.tint(Ds.Color2.bg, 0.7f))
+                            alignItemsCenter()
+                            justifyContentCenter()
+                        }
+                        View {
+                            attr {
+                                padding(Ds.Space.xl)
+                                borderRadius(Ds.Radius.card)
+                                backgroundColor(Ds.Color2.surface)
+                                width(280f)
+                            }
+                            Text {
+                                attr {
+                                    text(ctx.pendingConfirm?.title.orEmpty())
+                                    fontSize(Ds.Type.title)
+                                    color(Ds.Color2.text)
+                                }
+                            }
+                            Text {
+                                attr {
+                                    // body 说清**后果**，不只是重复问题。
+                                    // 用户做判断需要的是"会发生什么"。
+                                    text(ctx.pendingConfirm?.body.orEmpty())
+                                    fontSize(Ds.Type.caption)
+                                    color(Ds.Color2.textDim)
+                                    marginTop(Ds.Space.sm)
+                                }
+                            }
+                            View {
+                                attr {
+                                    flexDirectionRow()
+                                    alignItemsCenter()
+                                    justifyContent(FlexJustifyContent.FLEX_END)
+                                    marginTop(Ds.Space.lg)
+                                }
+                                Button {
+                                    attr {
+                                        width(Ds.Size.actionBtnW)
+                                        padding(Ds.Space.md)
+                                        borderRadius(Ds.Radius.control)
+                                        backgroundColor(Ds.Color2.neutralAction)
+                                        highlightBackgroundColor(dim(Ds.Color2.neutralAction))
+                                        titleAttr {
+                                            text("取消")
+                                            fontSize(Ds.Type.body)
+                                            color(Ds.Color2.text)
+                                        }
+                                    }
+                                    event { click { ctx.confirmNo() } }
+                                }
+                                Button {
+                                    attr {
+                                        width(Ds.Size.actionBtnW)
+                                        marginLeft(Ds.Space.sm)
+                                        padding(Ds.Space.md)
+                                        borderRadius(Ds.Radius.control)
+                                        // **破坏性动作用破坏性色**——处处一致。
+                                        // 一个蓝色的「删除」是个 bug。
+                                        backgroundColor(Ds.Color2.destructive)
+                                        highlightBackgroundColor(dim(Ds.Color2.destructive))
+                                        titleAttr {
+                                            text(ctx.pendingConfirm?.confirmLabel.orEmpty())
+                                            fontSize(Ds.Type.body)
+                                            color(Ds.Color2.destructiveText)
+                                        }
+                                    }
+                                    event { click { ctx.confirmYes() } }
+                                }
+                            }
+                        }
+                    }
+                }
+
 
         }
     }
@@ -828,6 +911,38 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 上次点「下载新版本」的时刻，用于冷却。 */
     private var lastDownloadAt = 0L
+
+    /**
+     * 待确认的**危险操作**（null = 没有）。
+     *
+     * 为什么断开要确认：它是**不可逆**的——断开 = 撤销这台机器的授权，
+     * 之后必须回执行端终端取一个**新的连接码**才能再连。
+     * 没有确认的话，误触一下就得跑去电脑前操作一遍。
+     *
+     * 行业里凡是"撤销授权 / 删除"这类动作都要确认；而"复制""展开"这种
+     * 可逆的**不能**加确认——那会变成打断。**判断标准是「能不能撤销」**。
+     */
+    var pendingConfirm by observable<PendingConfirm?>(null)
+
+    /** 弹一个确认框。 */
+    fun askConfirm(
+        title: String,
+        body: String,
+        confirmLabel: String,
+        onConfirm: () -> Unit,
+    ) {
+        pendingConfirm = PendingConfirm(title, body, confirmLabel, onConfirm)
+    }
+
+    fun confirmYes() {
+        val c = pendingConfirm ?: return
+        pendingConfirm = null
+        c.onConfirm()
+    }
+
+    fun confirmNo() {
+        pendingConfirm = null
+    }
 
     /**
      * 这次连接成功后要写入历史的条目（null = 没有待写的）。
@@ -1138,9 +1253,15 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 没有一句话确认的话，用户不确定是删掉了还是没点上，于是反复点。
      */
     fun forgetConnection(entry: ConnEntry) {
-        persist(withoutConnection(connHistory.toList(), entry.key))
-        noteConnectError(entry.key, "")
-        status = "已删除「${entry.label}」的连接记录"
+        askConfirm(
+            title = "删除「${entry.label}」？",
+            body = "只会删掉这条连接记录和它存的设备令牌；执行端那边不受影响。",
+            confirmLabel = "删除",
+        ) {
+            persist(withoutConnection(connHistory.toList(), entry.key))
+            noteConnectError(entry.key, "")
+            status = "已删除「${entry.label}」的连接记录"
+        }
     }
 
     /** 忘掉一条会话档案（不想再看见它）。 */
@@ -1269,6 +1390,14 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 删一条。 */
     /** 清空全部。 */
     fun clearConnections() {
+        askConfirm(
+            title = "清空全部连接记录？",
+            body = "会删掉所有连接记录和它们存的设备令牌，不可撤销。执行端那边不受影响。",
+            confirmLabel = "清空",
+        ) { doClearConnections() }
+    }
+
+    private fun doClearConnections() {
         persist(emptyList())
         historyOpen = false
     }
@@ -1459,9 +1588,19 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 而真实原因是"连接码已经用掉了"。**把原因说出来**比让人猜强。
      */
     fun disconnectDevice(id: String) {
-        AirClient.disconnectAndRevoke(id)
-        if (connectTarget == id) connectPhase = ConnectPhase.IDLE
-        status = "已断开，并撤销了本机授权。下次连接要用执行端上的新连接码。"
+        // **断开是不可逆的**：它会撤销这台机器的授权，之后必须回执行端
+        // 终端取一个新连接码。所以先问一句——误触一下就得跑一趟电脑，代价太大。
+        askConfirm(
+            title = "断开连接？",
+            body = "断开后本机的授权会被撤销——" +
+                "下次连接需要去执行端那个终端窗口取一个新的连接码。" +
+                "（如果只是想重连，点「重新连接」就好，那个不影响授权。）",
+            confirmLabel = "断开",
+        ) {
+            AirClient.disconnectAndRevoke(id)
+            if (connectTarget == id) connectPhase = ConnectPhase.IDLE
+            status = "已断开，并撤销了本机授权。下次连接要用执行端上的新连接码。"
+        }
     }
 
     /**
@@ -2552,6 +2691,19 @@ private fun ViewContainer<*, *>.downloadLinkRow(
 
 /** 连接历史行里三个按钮的固定宽度（等宽才整齐）。 */
 private const val BUTTON_W = 52f
+
+/**
+ * 一个待确认的危险操作。
+ *
+ * [body] 要说清**会发生什么**，而不只是"确定吗"——
+ * 用户做判断需要的是后果，不是重复一遍问题。
+ */
+data class PendingConfirm(
+    val title: String,
+    val body: String,
+    val confirmLabel: String,
+    val onConfirm: () -> Unit,
+)
 
 /** 一条连接的失败原因。 */
 data class ConnError(val key: String, val reason: String)

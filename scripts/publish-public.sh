@@ -206,6 +206,25 @@ EOF
     echo "    ✅ 没发现敏感数据"
 }
 
+# ── UI 文案检查：Kotlin 字符串里不许有 markdown ──
+#
+# Kuikly 的 `Text` **不解析 markdown**——写 `**加粗**` 会原样显示成 `**加粗**`。
+# 这个坑本项目**犯过三次**（每次都是在截图里才看见，代码里完全正常），
+# 所以放进发布闸：发之前扫一遍。
+ui_text_lint() {
+    echo "==> UI 文案检查（markdown 星号）"
+    local bad
+    bad="$(grep -rnE '"[^"]*\*\*[^"]*"' "$REPO_ROOT/app/shared/src" 2>/dev/null \
+        | grep -vE ':\s*(//|\*)' | head -5 || true)"
+    if [ -n "$bad" ]; then
+        echo "    ❌ Kotlin 字符串里有 markdown 星号（界面会原样显示出来）：" >&2
+        printf '%s\n' "$bad" >&2
+        echo "    改成纯文字，或用 Kuikly 的富文本。" >&2
+        exit 1
+    fi
+    echo "    ✅ 没有"
+}
+
 # ── 源码泄漏检查 ──────────────────────────────────────────────────────────────
 #
 # **项目不开源**，所以产物里不能有源码、也不能有能把源码还原出来的东西：
@@ -406,6 +425,7 @@ write_latest_json() {
 # 闸必须在**推任何东西之前**跑。
 # 实测踩到：闸原来排在文档推送之后——等于"已经发出去了再检查"，
 # 那这道闸就永远拦不住文档里的敏感数据。
+ui_text_lint
 security_gate
 source_leak_check
 
