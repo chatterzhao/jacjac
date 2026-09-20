@@ -38,6 +38,8 @@ import kotlin.test.assertTrue
  */
 class UpdateProbeTest {
 
+    private val testGate = TestGate()
+
     private companion object {
         const val PIN = "424242"
     }
@@ -47,6 +49,7 @@ class UpdateProbeTest {
 
     @AfterTest
     fun tearDown() {
+        testGate.stop()
         engine?.stop(100, 500)
         engine = null
         if (sessionName.isNotEmpty()) {
@@ -59,7 +62,7 @@ class UpdateProbeTest {
 
     private fun startDaemon(apkPath: String?): Int {
         sessionName = "aircontrol-update-${ProcessHandle.current().pid()}-${System.nanoTime()}"
-        val e = DaemonServer(
+        val e = DaemonServer(gate = testGate.gate, 
             port = 0,
             pin = PinCode(fixed = PIN),
             tmux = TmuxSession(sessionName),

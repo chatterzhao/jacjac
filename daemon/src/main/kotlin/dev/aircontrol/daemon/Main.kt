@@ -165,6 +165,56 @@ class DaemonServer(
     private val registry: SessionRegistry = SessionRegistry(),
 ) {
     /**
+     * 钩子桥的共享密钥（本机独有，0600 存在 `~/.aircontrol/hook-token`）。
+     *
+     * 为什么必须有：`/hook/permission` 以前**完全没有认证**。任何能碰到端口的人
+     * ——甚至只是用户随手打开的网页，一个 CORS 简单请求（`text/plain`，不需要预检）
+     * 就够了——都能：往手机上塞伪造的审批提示（那段文字是逐字渲染进通知和审批卡的）、
+     * 把接入层永久切成 claude-hooks、再把用户点的允许/拒绝读走。
+     *
+     * 这个端点唯一的合法调用方是**本机的钩子脚本**，所以给它一个只有本机能读到的密钥，
+     * 再叠一层回环来源校验。
+     */
+    private val hookToken: String by lazy { loadOrCreateHookToken() }
+
+    private fun loadOrCreateHookToken(): String {
+        // 走 Path API（defaultHome() 返回的就是 Path），权限用 POSIX 模式，
+        // 和 PermCode / DeviceTokens 落盘的做法保持一致。
+        val path = defaultHome().resolve("hook-token")
+        runCatching {
+            if (java.nio.file.Files.isRegularFile(path)) {
+                val existing = java.nio.file.Files.readString(path).trim()
+                if (existing.length >= 32) return existing
+            }
+        }
+        val fresh = ByteArray(32)
+            .also { java.security.SecureRandom().nextBytes(it) }
+            .let { java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
+        runCatching {
+            java.nio.file.Files.createDirectories(path.parent)
+            java.nio.file.Files.writeString(path, fresh)
+            // 只有属主可读——这个文件就是钩子桥的凭据
+            runCatching {
+                java.nio.file.Files.setPosixFilePermissions(
+                    path,
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"),
+                )
+            }
+        }
+        return fresh
+    }
+
+    /** 定长比较，避免用 `==` 泄漏前缀信息。 */
+    private fun constantTimeEquals(a: String, b: String): Boolean {
+        val x = a.toByteArray()
+        val y = b.toByteArray()
+        if (x.size != y.size) return false
+        var diff = 0
+        for (i in x.indices) diff = diff or (x[i].toInt() xor y[i].toInt())
+        return diff == 0
+    }
+
+    /**
      * 所有在线客户端。
      *
      * ## 为什么是集合而不是一个
@@ -209,6 +259,11 @@ class DaemonServer(
 
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
     fun start(wait: Boolean = true): ApplicationEngine {
+        // 预生成钩子密钥：让 `~/.aircontrol/hook-token` 在**任何请求之前**就存在。
+        // 晚到的话，本机钩子脚本第一次调用会因为读不到文件而被拒（虽然它只输出 {} 不阻断，
+        // 但那一次审批就白丢了）。启动时落盘，操作者也能直接看到这个文件。
+        runCatching { hookToken }
+
         val engine = embeddedServer(Netty, port = port) {
             // 截图帧是几百 KB 的 base64，必须放开默认帧上限（默认 64KB）
             install(WebSockets) { maxFrameSize = Long.MAX_VALUE }
@@ -236,9 +291,21 @@ class DaemonServer(
     private suspend fun DefaultWebSocketServerSession.handleClient() {
         // 允许多个客户端同时在线（多台手机 / 一台手机多个页面）。
         // 早先这里是"只允许一个"，导致第二台设备永远连不上。
-        clients.add(this)
+        //
+        // ⚠️ **必须先认证再加入这个集合。**
+        //
+        // 以前 clients.add 在 authenticate() 之前，于是任何**未认证**的 TCP 连接
+        // 都算"在线客户端"，一次拿到三样东西（审计确认，medium）：
+        //   1. 广播里的 ApprovalRequest —— 里面是**完整未截断的命令文本**；
+        //   2. 让 clients 非空 → 真正那台手机断开时 broker.cancelAll() 不触发，
+        //      在途审批只能干等 45 秒超时；
+        //   3. 让 /hook/permission 的"没人在看就交还 CLI"判断失效，每次白等 45 秒。
+        //
+        // 集合成员身份必须**等价于**"已认证"。未认证就直接 return，
+        // 此时还没加进集合，finally 里的 remove 是空操作（无害）。
         try {
             if (!authenticate()) return
+            clients.add(this)
             // ⚠️ **这一段里任何一步失败，都不能让连接断掉。**
             //
             // 实测踩到：没装 tmux 时这里有一处抛异常，整个 auth 协程中断 →
@@ -295,6 +362,41 @@ class DaemonServer(
 
     /** 换一个永久码，返回新的明文（给终端的按键用）。 */
     fun rotatePerm(): String = perm.rotate()
+
+    /**
+     * `/term` 与 `/screen` 的凭据校验。
+     *
+     * ⚠️ **必须带节流**，理由和 `/ws` 完全一样。
+     *
+     * 这两个通道一个直接给 shell、一个直接给桌面，而它们认的是**4 位临时码**
+     * （10^4）。以前这里只有一句 `verify`：没有计数器、没有延迟、没有锁定，
+     * 输错也不消耗那个码。于是网络上的任何人都能直接穷举——180 秒一轮、
+     * 失败不记账，猜中即得执行端权限（审计确认为 critical）。
+     *
+     * 现在把 `/ws` 那套限流原样套过来：先问 allowed、失败记账、成功清零。
+     */
+    private suspend fun DefaultWebSocketServerSession.checkChannelCredential(
+        deviceId: String,
+        token: String,
+        candidatePin: String,
+    ): Boolean {
+        val source = call.request.origin.remoteHost
+        val (ok, waitMs) = throttle.allowed(source)
+        if (!ok) {
+            println("[daemon] 拒绝通道接入：来源 $source 被限流，还需 ${AuthThrottle.humanWait(waitMs)}")
+            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "throttled"))
+            return false
+        }
+        // 永久码在这两个通道上仍然**不算数**——它必须先过 /ws 的人工点头。
+        val good = devices.verify(deviceId, token) || pin.verify(candidatePin)
+        if (!good) {
+            throttle.recordFailure(source)
+            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "credential mismatch"))
+            return false
+        }
+        throttle.recordSuccess(source)
+        return true
+    }
 
     private suspend fun DefaultWebSocketServerSession.authenticate(): Boolean {
         val first = withTimeoutOrNull(10_000) {
@@ -369,7 +471,28 @@ class DaemonServer(
                     //
                     // 走令牌那条路（byToken）**不经这里**——已经信任过的设备
                     // 重连还要人点，那就等于每次都得跑回电脑前，没法用。
-                    if (msg.deviceId.isNotBlank()) {
+                    // ⚠️ **空 deviceId 必须拒绝，不能当成"跳过审批"。**
+                    //
+                    // 这块以前整段包在 `if (msg.deviceId.isNotBlank())` 里，于是
+                    // 攻击者只要发一个空 deviceId 加上有效连接码，就**完全绕过了上面
+                    // 那句"人点的那一下才是"**——没有提示、没有令牌，直接拿到完整控制
+                    // 通道（审计确认为 high：可到 tmux send-keys / new-window）。
+                    //
+                    // deviceId 是信任模型的主键：配对门和令牌都挂在它上面。没有它，
+                    // 审批无处记录、令牌无处绑定，所以这不是可选字段，是**认证失败**。
+                    if (msg.deviceId.isBlank()) {
+                        sendJson(
+                            Error(
+                                "E_BAD_FRAME",
+                                "缺少设备标识（deviceId），无法完成配对审批。请更新客户端后重试。",
+                            ),
+                        )
+                        delay(150)
+                        close(CloseReason(CloseReason.Codes.NORMAL, "missing deviceId"))
+                        return false
+                    }
+                    // 非空 → 一路走审批 + 发令牌（下面的 run 只是保留原有作用域）
+                    run {
                         val who = msg.clientName.ifBlank { source }
                         val approved = gate.requestApproval(who) { name ->
                             println()
@@ -505,10 +628,14 @@ class DaemonServer(
         // 和屏幕画面（实测发现这个缺口）。
         //
         // 临时码仍然认：它本来就是"一次性、当面给"的，本身即等价于已确认。
-        if (!devices.verify(params["deviceId"].orEmpty(), params["token"].orEmpty()) &&
-            !pin.verify(params["pin"].orEmpty())
+        // ⚠️ 但认它**必须配限流**：4 位码只有 10^4 种，没有计数器就等于敞开让人猜。
+        // 审计确认：这里以前没有节流，是整条链路最严重的一个缺口。
+        if (!checkChannelCredential(
+                deviceId = params["deviceId"].orEmpty(),
+                token = params["token"].orEmpty(),
+                candidatePin = params["pin"].orEmpty(),
+            )
         ) {
-            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
             return
         }
         val cols = params["cols"]?.toIntOrNull()?.coerceIn(20, 500) ?: PtySession.DEFAULT_COLS
@@ -588,10 +715,13 @@ class DaemonServer(
         // 和屏幕画面（实测发现这个缺口）。
         //
         // 临时码仍然认：它本来就是"一次性、当面给"的，本身即等价于已确认。
-        if (!devices.verify(params["deviceId"].orEmpty(), params["token"].orEmpty()) &&
-            !pin.verify(params["pin"].orEmpty())
+        // ⚠️ 同样必须限流：这个通道直接把执行端桌面推出去，更不能让人穷举 4 位码。
+        if (!checkChannelCredential(
+                deviceId = params["deviceId"].orEmpty(),
+                token = params["token"].orEmpty(),
+                candidatePin = params["pin"].orEmpty(),
+            )
         ) {
-            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
             return
         }
         val caps = params["caps"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
@@ -1066,6 +1196,25 @@ class DaemonServer(
     }
 
     private suspend fun ApplicationCall.handleHookRequest() {
+        // ⚠️ **先认证，再碰任何状态。**
+        //
+        // 顺序是关键：以前 upgradeToHookedIfAuto() 在**任何校验之前**就执行了，
+        // 于是未认证的请求也能改接入层状态（而且 hookEvidence 一旦置真就永不回退）。
+        //
+        // 两道门：只有本机能读到的密钥（钩子脚本从 ~/.aircontrol/hook-token 取），
+        // 以及来源必须是回环。合法调用方只有本机脚本，所以两者都成立才行。
+        val presented = request.headers["X-AirControl-Hook-Token"]
+        if (presented == null || !constantTimeEquals(presented, hookToken)) {
+            // 不泄漏"是没带还是带错了"，一律拒绝且不改状态
+            respondText(HOOK_DEFER, ContentType.Application.Json, HttpStatusCode.Unauthorized)
+            return
+        }
+        val peer = request.origin.remoteHost
+        if (peer != "127.0.0.1" && peer != "::1" && peer != "localhost") {
+            respondText(HOOK_DEFER, ContentType.Application.Json, HttpStatusCode.Forbidden)
+            return
+        }
+
         val body = runCatching { receiveText() }.getOrDefault("")
         upgradeToHookedIfAuto()
         if (clients.isEmpty()) {

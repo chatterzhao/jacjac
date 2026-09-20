@@ -41,6 +41,9 @@ import kotlin.time.Duration.Companion.seconds
  */
 class ApprovalRoundTripTest {
 
+    /** 自动批准门：修复后带 deviceId 的首次配对必然要人点头，测试里由它代答。 */
+    private val testGate = TestGate()
+
     private companion object {
         const val PIN = "424242"
         const val TIMEOUT_MS = 20_000L
@@ -57,6 +60,7 @@ class ApprovalRoundTripTest {
 
     @AfterTest
     fun tearDown() {
+        testGate.stop()
         engine?.stop(100, 500)
         engine = null
         if (tmuxSessionName.isNotEmpty()) {
@@ -66,7 +70,7 @@ class ApprovalRoundTripTest {
 
     private fun startDaemon(requested: String): Int {
         tmuxSessionName = "aircontrol-approval-${ProcessHandle.current().pid()}-${System.nanoTime()}"
-        val e = DaemonServer(
+        val e = DaemonServer(gate = testGate.gate, 
             port = 0,
             pin = PinCode(fixed = PIN),
             tmux = TmuxSession(tmuxSessionName),
@@ -80,11 +84,20 @@ class ApprovalRoundTripTest {
     /** 显式指定 hooks 层（多数用例用它，绕过探测）。 */
     private fun startHookedDaemon(): Int = startDaemon(BrainIntegration.CLAUDE_HOOKS.id)
 
+    /**
+     * 钩子桥现在要求本机密钥（安全修复：它以前完全无认证，谁都能伪造审批提示）。
+     * daemon 启动时会把密钥写到 `defaultHome()/hook-token`，这里读出来带上。
+     */
+    private fun hookToken(): String =
+        runCatching { java.nio.file.Files.readString(defaultHome().resolve("hook-token")).trim() }
+            .getOrDefault("")
+
     /** 模拟 Claude Code 调用 hook：POST 过去并等它返回（会阻塞，直到手机给出决定）。 */
     private suspend fun callHook(port: Int, command: String): String = withContext(Dispatchers.IO) {
         val client = HttpClient.newHttpClient()
         val request = HttpRequest.newBuilder(URI("http://127.0.0.1:$port/hook/permission"))
             .header("Content-Type", "application/json")
+            .header("X-AirControl-Hook-Token", hookToken())
             .POST(HttpRequest.BodyPublishers.ofString(hookPayload(command)))
             .build()
         client.send(request, HttpResponse.BodyHandlers.ofString()).body()
@@ -105,7 +118,7 @@ class ApprovalRoundTripTest {
         SessionRegistry(File.createTempFile("aircontrol-test-sessions", ".tsv").apply { deleteOnExit() })
 
     @Test
-    fun `daemon advertises structured approvals when hooked`() = runTest(timeout = 60.seconds) {
+    fun `daemon advertises structured approvals when hooked`() = runBlocking {
         val port = startHookedDaemon()
         withRealTimeout {
             val session = AirSession("127.0.0.1", port, PIN)
@@ -125,7 +138,7 @@ class ApprovalRoundTripTest {
     }
 
     @Test
-    fun `approving on the phone lets the hook through`() = runTest(timeout = 60.seconds) {
+    fun `approving on the phone lets the hook through`() = runBlocking {
         val port = startHookedDaemon()
         withRealTimeout {
             val session = AirSession("127.0.0.1", port, PIN)
@@ -157,7 +170,7 @@ class ApprovalRoundTripTest {
     }
 
     @Test
-    fun `denying on the phone blocks the hook`() = runTest(timeout = 60.seconds) {
+    fun `denying on the phone blocks the hook`() = runBlocking {
         val port = startHookedDaemon()
         withRealTimeout {
             val session = AirSession("127.0.0.1", port, PIN)
@@ -187,7 +200,7 @@ class ApprovalRoundTripTest {
      * （测试会话里是 shell）又把它打回 pty，能力描述符在两种状态间反复横跳。
      */
     @Test
-    fun `hook evidence outranks the pane probe and never downgrades`() = runTest(timeout = 90.seconds) {
+    fun `hook evidence outranks the pane probe and never downgrades`() = runBlocking {
         val port = startDaemon("auto")
         withRealTimeout {
             val session = AirSession("127.0.0.1", port, PIN)
@@ -225,7 +238,7 @@ class ApprovalRoundTripTest {
      * 这是边界纪律（scope-and-differentiation.md §4.2）。
      */
     @Test
-    fun `without a phone the daemon defers instead of deciding`() = runTest(timeout = 60.seconds) {
+    fun `without a phone the daemon defers instead of deciding`() = runBlocking {
         val port = startHookedDaemon()
         withRealTimeout {
             val body = callHook(port, "echo no-phone-online")
@@ -235,7 +248,7 @@ class ApprovalRoundTripTest {
 
     /** 断线时在途审批作废，同样交还 CLI（对应 E006 语义）。 */
     @Test
-    fun `pending approval is voided when the phone disconnects`() = runTest(timeout = 60.seconds) {
+    fun `pending approval is voided when the phone disconnects`() = runBlocking {
         val port = startHookedDaemon()
         withRealTimeout {
             val session = AirSession("127.0.0.1", port, PIN)

@@ -90,6 +90,21 @@ class AirSession(
     private val port: Int,
     private val pin: String,
     private val clientName: String = "aircontrol-client",
+    /**
+     * 本客户端的设备标识。
+     *
+     * ⚠️ **不能留空**：daemon 把空 deviceId 当作认证失败——空值曾经可以
+     * 绕过人工配对审批门（安全审计确认的 high）。deviceId 是信任模型的主键，
+     * 配对门和令牌都挂在它上面。这里给一个进程内稳定的标识即可。
+     */
+    private val deviceId: String = "cli-" + java.util.UUID.randomUUID().toString().replace("-", "").take(16),
+    /**
+     * 设备令牌：配对成功后服务端发下来的长随机串。
+     *
+     * 带上它就**不必再过人工审批门**（走 `byToken` 那条路）——已经信任过的设备
+     * 重连还要人点一下，等于每次都得跑回电脑前，那是没法用的。
+     */
+    private val deviceToken: String = "",
     private val reconnectBaseDelayMs: Long = 1_000L,
     private val reconnectMaxDelayMs: Long = 10_000L,
     private val maxReconnectAttempts: Int = Int.MAX_VALUE,
@@ -203,7 +218,13 @@ class AirSession(
         sessionEnded = ended
         s.launch { readLoop(gen, http, s, ended) }
         _state.value = SessionState.Authenticating
-        s.send(Frame.Text(encodeMessage(Hello(pin, clientName))))
+        s.send(
+            Frame.Text(
+                encodeMessage(
+                    Hello(pin = pin, clientName = clientName, deviceId = deviceId, token = deviceToken),
+                ),
+            ),
+        )
         // 正确 pin 时 daemon 静默；E_AUTH/断链经 authOutcome 异常路径在此抛出
         withTimeoutOrNull(AUTH_GRACE_MS) { outcome.await() }
         if (_state.value is SessionState.Authenticating) _state.value = SessionState.Ready

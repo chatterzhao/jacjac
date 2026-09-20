@@ -39,6 +39,8 @@ import kotlin.test.assertTrue
  */
 class SessionListTest {
 
+    private val testGate = TestGate()
+
     private companion object {
         const val PIN = "424242"
         const val TIMEOUT_MS = 20_000L
@@ -49,6 +51,7 @@ class SessionListTest {
 
     @AfterTest
     fun tearDown() {
+        testGate.stop()
         engine?.stop(100, 500)
         engine = null
         if (sessionName.isNotEmpty()) {
@@ -68,7 +71,7 @@ class SessionListTest {
 
     private fun startDaemon(): Int {
         sessionName = "aircontrol-sessions-${ProcessHandle.current().pid()}-${System.nanoTime()}"
-        val e = DaemonServer(
+        val e = DaemonServer(gate = testGate.gate, 
             port = 0,
             pin = PinCode(fixed = PIN),
             tmux = TmuxSession(sessionName),
@@ -120,7 +123,7 @@ class SessionListTest {
                         val ws = http.webSocketSession("ws://127.0.0.1:$port/ws")
                         try {
                             val client = RawClient(ws)
-                            client.send("""{"type":"hello","pin":"$PIN","clientName":"session-test","protocol":1}""")
+                            client.send("""{"type":"hello","pin":"$PIN","clientName":"session-test","protocol":1,"deviceId":"test-device-session"}""")
 
                             val listed = client.awaitJson(other)
                             assertTrue(

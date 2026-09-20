@@ -33,6 +33,8 @@ import kotlin.time.Duration.Companion.seconds
  */
 class TerminalStreamTest {
 
+    private val testGate = TestGate()
+
     private companion object {
         const val PIN = "424242"
         const val TIMEOUT_MS = 20_000L
@@ -43,6 +45,7 @@ class TerminalStreamTest {
 
     @AfterTest
     fun tearDown() {
+        testGate.stop()
         engine?.stop(100, 500)
         engine = null
         if (sessionName.isNotEmpty()) {
@@ -52,7 +55,7 @@ class TerminalStreamTest {
 
     private fun startDaemon(): Int {
         sessionName = "aircontrol-term-${ProcessHandle.current().pid()}-${System.nanoTime()}"
-        val e = DaemonServer(port = 0, pin = PinCode(fixed = PIN), tmux = TmuxSession(sessionName), registry = freshRegistry()).start(wait = false)
+        val e = DaemonServer(gate = testGate.gate, port = 0, pin = PinCode(fixed = PIN), tmux = TmuxSession(sessionName), registry = freshRegistry()).start(wait = false)
         engine = e
         return runBlocking { e.resolvedConnectors().first().port }
     }

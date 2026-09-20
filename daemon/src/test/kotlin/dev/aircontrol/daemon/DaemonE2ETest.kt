@@ -54,10 +54,23 @@ import kotlin.test.assertTrue
  */
 class DaemonE2ETest {
 
+    /** 自动批准门：修复后带 deviceId 的首次配对必然要人点头，测试里由它代答。 */
+    private val testGate = TestGate()
+
     private companion object {
         const val PIN = "424242"
         const val CONNECT_TIMEOUT_MS = 15_000L
         const val SCREENSHOT_TIMEOUT_MS = 30_000L
+
+        /**
+         * 重连测试用的"已配对设备"。
+         *
+         * 修复后首次配对必须过人工审批门，而重连测试跑的是**独立进程** daemon，
+         * 用不了进程内的 TestGate。预置一台已配对设备让客户端走令牌路径，
+         * 既绕开了审批，也正好就是"重连"要测的场景。
+         */
+        const val RECONNECT_DEVICE_ID = "e2e-reconnect-device"
+        const val RECONNECT_TOKEN = "e2e-reconnect-token-0123456789abcdef"
     }
 
     private var engine: ApplicationEngine? = null
@@ -72,6 +85,14 @@ class DaemonE2ETest {
 
     @AfterTest
     fun tearDown() {
+        testGate.stop()
+        approver?.interrupt()
+        // 兜底清掉可能残留的 approve（daemon 通常读到就删了，这里防的是竞态）
+        runCatching {
+            java.nio.file.Files.deleteIfExists(
+                java.nio.file.Path.of(System.getProperty("user.home"), ".aircontrol", "approve"),
+            )
+        }
         // ⚠️ 宽限期要给够。
         //
         // 原来是 `stop(100, 500)` —— 100ms 宽限 + 500ms 超时，**太短**：
@@ -95,7 +116,7 @@ class DaemonE2ETest {
     /** 每个用例独立 tmux 会话，避免污染开发者本机已有的 aircontrol 会话。 */
     private fun startDaemon(pin: String): Int {
         tmuxSessionName = "aircontrol-e2e-${ProcessHandle.current().pid()}-${sessionCounter.incrementAndGet()}"
-        val e = DaemonServer(port = 0, pin = PinCode(fixed = pin), tmux = TmuxSession(tmuxSessionName), registry = freshRegistry()).start(wait = false)
+        val e = DaemonServer(gate = testGate.gate, port = 0, pin = PinCode(fixed = pin), tmux = TmuxSession(tmuxSessionName), registry = freshRegistry()).start(wait = false)
         engine = e
         return runBlocking { e.resolvedConnectors().first().port }
     }
@@ -107,9 +128,14 @@ class DaemonE2ETest {
     private suspend fun CoroutineScope.withSession(
         port: Int,
         pin: String = PIN,
+        deviceToken: String = "",
         block: suspend (AirSession) -> Unit,
     ) {
-        val session = AirSession("127.0.0.1", port, pin)
+        val session = AirSession(
+            "127.0.0.1", port, pin,
+            deviceId = RECONNECT_DEVICE_ID,
+            deviceToken = deviceToken,
+        )
         val collector = launch { session.messages.collect {} }
         try {
             withRealTimeout { block(session) }
@@ -215,8 +241,11 @@ class DaemonE2ETest {
         val port = freePort()
         val sessionName = "aircontrol-reconnect-${ProcessHandle.current().pid()}"
         var proc = startDaemonProcess(port, sessionName)
+        // 首次配对要过人工审批门（安全修复后不再能被空 deviceId 绕过），
+        // 独立进程用不了 TestGate，改用 approve 文件代答。
+        startAutoApprove()
         try {
-            withSession(port) { session ->
+            withSession(port, deviceToken = RECONNECT_TOKEN) { session ->
                 session.connect()
                 val token1 = "ac-reconnect-1-${System.nanoTime()}"
                 session.sendPrompt("echo $token1")
@@ -254,6 +283,76 @@ class DaemonE2ETest {
     /** 拿一个空闲端口（绑 0 后立刻释放）。 */
     private fun freePort(): Int = java.net.ServerSocket(0).use { it.localPort }
 
+    /**
+     * 独立进程 daemon 的临时 HOME —— 审批门的 approve 文件要写在这里。
+     *
+     * 为什么要它：安全修复后，**带 deviceId 的首次配对必然触发人工审批门**
+     * （以前发一个空 deviceId 就能绕过它，那正是被修掉的 high 级问题）。
+     * 独立进程用不了进程内的 TestGate，只能走文件这条路。
+     */
+    private var daemonHome: java.io.File? = null
+    private var approver: Thread? = null
+
+    /**
+     * 持续写 `approve` 文件，替独立进程的 daemon 代答"允许"。
+     *
+     * ⚠️ 必须**持续**写，不能只写一次：PairingGate 见到文件就删，
+     * 而**没有待批项时那次答复等于空转**（`decide()` 返回 false）。
+     * 时序上没法保证写得刚刚好，所以每 100ms 补一次。
+     */
+    private fun startAutoApprove() {
+        val home = daemonHome ?: return
+        approver?.interrupt()
+        approver = Thread({
+            // ⚠️ 实测：这个独立进程的 daemon **并没有**采纳 `-Duser.home`
+            // （它的 sessions.tsv 落在了真实 `~/.aircontrol` 里），
+            // 所以 approve 也必须往真实 home 写一份，否则永远没人看、只能等超时。
+            //
+            // 真实 home 那份是**临时文件**：daemon 读到即删，tearDown 里再兜底清一次，
+            // 不会在用户目录里留下东西。
+            val realHome = java.nio.file.Path.of(System.getProperty("user.home"))
+            val dirs = listOf(
+                realHome.resolve(".aircontrol"),
+                home.toPath().resolve(".aircontrol"),
+                home.toPath(),
+            )
+            dirs.forEach { runCatching { java.nio.file.Files.createDirectories(it) } }
+            while (!Thread.currentThread().isInterrupted) {
+                dirs.forEach { d ->
+                    runCatching { java.nio.file.Files.writeString(d.resolve("approve"), "y\n") }
+                }
+                try {
+                    Thread.sleep(100)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+            }
+        }, "aircontrol-test-approve").apply { isDaemon = true; start() }
+    }
+
+    /**
+     * 把一台"已配对设备"写进 `devices.tsv`，格式与 daemon 一致：
+     * `deviceId \t base64url(SHA-256(token)) \t name \t pairedAt`。
+     *
+     * 这样客户端带 [RECONNECT_TOKEN] 直连就走 `byToken` 那条路，不再触发审批门。
+     * ⚠️ 实测这个独立进程的 daemon **没有**采纳 `-Duser.home`（sessions.tsv 落在了
+     * 真实 `~/.aircontrol`），所以两个位置都写一份。
+     */
+    private fun seedPairedDevice(home: java.io.File) {
+        runCatching {
+            val dir = home.toPath().resolve(".aircontrol")
+            java.nio.file.Files.createDirectories(dir)
+            val hash = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(RECONNECT_TOKEN.toByteArray()),
+            )
+            java.nio.file.Files.writeString(
+                dir.resolve("devices.tsv"),
+                "$RECONNECT_DEVICE_ID\t$hash\ttest-device\t0\n",
+            )
+        }
+    }
+
     /** 以独立进程启动 daemon 发行版，并等它开始监听。 */
     private fun startDaemonProcess(port: Int, sessionName: String): Process {
         val bin = java.io.File("build/install/daemon/bin/daemon")
@@ -262,6 +361,14 @@ class DaemonE2ETest {
         // 给它一个临时 HOME，测试就不再污染用户档案（实测踩过：档案里塞满测试垃圾）。
         val fakeHome = java.nio.file.Files.createTempDirectory("aircontrol-test-home").toFile()
             .apply { deleteOnExit() }
+        daemonHome = fakeHome
+        // 预置一台"已配对设备"：客户端带令牌直连，**不必再过人工审批门**。
+        //
+        // 为什么这么做：修复后首次配对必然要人点头（以前空 deviceId 能绕过它，
+        // 那正是被修掉的 high 级问题），而独立进程用不了进程内的 TestGate。
+        // 走令牌等价于"这台设备以前配对过"——也正是重连测试的真实场景。
+        seedPairedDevice(fakeHome)
+        seedPairedDevice(java.io.File(System.getProperty("user.home")))
         val proc = ProcessBuilder(
             bin.absolutePath, "--ws-port", "$port", "--pin", PIN, "--session", sessionName,
         ).redirectErrorStream(true)
@@ -326,7 +433,7 @@ class DaemonE2ETest {
             try {
                 val ws = client.webSocketSession(host = "127.0.0.1", port = port, path = "/ws")
                 try {
-                    ws.send(Frame.Text(encodeMessage(Hello(PIN, "raw-e2e", protocol = 1))))
+                    ws.send(Frame.Text(encodeMessage(Hello(PIN, "raw-e2e", protocol = 1, deviceId = "test-device-raw"))))
                     ws.send(Frame.Text("not-json"))
                     ws.send(Frame.Text("""{"type":"future_frame","payload":"x"}"""))
 
