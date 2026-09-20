@@ -43,6 +43,16 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     private var port = 8080
     private var pin = ""
 
+    /**
+     * 设备标识 + 设备令牌。
+     *
+     * **必须带**：连接码是一次性的，`/ws` 认证时已经把它用掉了；
+     * 这条通道再用同一个码去连会被拒——表现成"已连接但终端一片空白"
+     * （实测踩到，还是盯着渲染出来的界面才发现的：代码全对，屏幕是空的）。
+     */
+    private var deviceId = ""
+    private var token = ""
+
     private var statusCallback: KuiklyRenderCallback? = null
     private var modifiersCallback: KuiklyRenderCallback? = null
     private var scope: CoroutineScope? = null
@@ -92,6 +102,14 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         "pin" -> {
             pin = propValue as? String ?: ""
             maybeConnect()
+            true
+        }
+        "deviceId" -> {
+            deviceId = propValue as? String ?: ""
+            true
+        }
+        "token" -> {
+            token = propValue as? String ?: ""
             true
         }
         "status" -> {
@@ -220,7 +238,11 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                 val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
                 client = http
                 val ws = http.webSocketSession(
-                    "ws://$host:$port/term?pin=$pin&cols=$cols&rows=$rows",
+                    // 带上 deviceId + 令牌：连接码是一次性的，/ws 已经用掉了它，
+                    // 这里再用同一个码会被拒（表现成"已连接但终端一片空白"）
+                    "ws://$host:$port/term?pin=$pin&cols=$cols&rows=$rows" +
+                        "&deviceId=${java.net.URLEncoder.encode(deviceId, "UTF-8")}" +
+                        "&token=${java.net.URLEncoder.encode(token, "UTF-8")}",
                 )
                 socket = ws
                 notifyStatus("终端已连接 $host:$port")

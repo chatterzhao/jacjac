@@ -53,6 +53,23 @@ class AirTerminalView : DeclarativeBaseView<AirTerminalAttr, AirTerminalEvent>()
 /** 终端属性：连哪台机器。网格尺寸由原生侧按控件大小自己算。 */
 class AirTerminalAttr : Attr() {
 
+    /**
+     * 设备标识 + 设备令牌。
+     *
+     * **必须带**：连接码是**一次性**的，`/ws` 认证时就把它用掉了；
+     * 这两个通道再用同一个码去连只会被拒——表现成"已连接但终端一片空白"
+     * （实测踩到）。令牌是长期凭证，不受一次性影响。
+     */
+    fun deviceId(value: String): AirTerminalAttr {
+        "deviceId" with value
+        return this
+    }
+
+    fun token(value: String): AirTerminalAttr {
+        "token" with value
+        return this
+    }
+
     fun host(value: String): AirTerminalAttr {
         "host" with value
         return this

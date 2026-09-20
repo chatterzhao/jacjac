@@ -379,7 +379,15 @@ class DaemonServer(
      */
     private suspend fun DefaultWebSocketServerSession.handleTerminal() {
         val params = call.request.queryParameters
-        if (!pin.verify(params["pin"].orEmpty())) {
+        // 认证顺序与 /ws 一致：**先设备令牌，再连接码**。
+        //
+        // ⚠️ 这里必须支持令牌，否则在"连接码一次性"的设定下**终端根本连不上**：
+        // `/ws` 认证时会**消费**掉那个连接码，接着 App 用同一个码去连 `/term`
+        // 就被拒了——表现成"已连接但终端一片空白"（实测踩到，而且是盯着
+        // 渲染出来的界面才发现的：代码全对，屏幕是空的）。
+        if (!devices.verify(params["deviceId"].orEmpty(), params["token"].orEmpty()) &&
+            !pin.verify(params["pin"].orEmpty())
+        ) {
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
             return
         }
@@ -446,7 +454,15 @@ class DaemonServer(
      */
     private suspend fun DefaultWebSocketServerSession.handleScreen() {
         val params = call.request.queryParameters
-        if (!pin.verify(params["pin"].orEmpty())) {
+        // 认证顺序与 /ws 一致：**先设备令牌，再连接码**。
+        //
+        // ⚠️ 这里必须支持令牌，否则在"连接码一次性"的设定下**终端根本连不上**：
+        // `/ws` 认证时会**消费**掉那个连接码，接着 App 用同一个码去连 `/term`
+        // 就被拒了——表现成"已连接但终端一片空白"（实测踩到，而且是盯着
+        // 渲染出来的界面才发现的：代码全对，屏幕是空的）。
+        if (!devices.verify(params["deviceId"].orEmpty(), params["token"].orEmpty()) &&
+            !pin.verify(params["pin"].orEmpty())
+        ) {
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
             return
         }
@@ -995,8 +1011,8 @@ fun main(args: Array<String>) {
         else "[daemon] 未配置 --apk，手机无法从本机下载安装包（/update 仍可用）",
     )
     // 任何一次换码都重新打印——屏幕上那份必须始终是**当前有效**的
-    pin.onRotate = { printPairing(port, it) }
-    printPairing(port, pin)
+    pin.onRotate = { printPairing(port, it, session) }
+    printPairing(port, pin, session)
     rotatePinOnExpiry(port, pin)
     watchStdinForRefresh(pin)
     server.start()
@@ -1008,7 +1024,7 @@ fun main(args: Array<String>) {
  * 码会变（3 分钟过期、或连接一次即废），所以这不是"启动时说一次就完了"，
  * 每次换码都要重新打一遍——用户是照着终端输的，屏幕上那份必须是最新的。
  */
-private fun printPairing(port: Int, pin: PinCode) {
+private fun printPairing(port: Int, pin: PinCode, sessionForHint: String = "aircontrol") {
     val host = PairingQr.advertiseHost()
     val uri = PairingQr.connectUri(host, port, pin.code)
     println()
@@ -1022,6 +1038,14 @@ private fun printPairing(port: Int, pin: PinCode) {
     println(PairingQr.renderAscii(uri))
     println("[daemon] $uri")
     println("[daemon] 换一个码：直接按回车。")
+    println()
+    println("[daemon] ──────────────────────────────────────────────")
+    println("[daemon] 执行端是个命令行程序：它就跑在这个终端窗口里。")
+    println("[daemon] 连接码显示在上面，手机连的时候抄那串（或直接扫二维码）。")
+    println("[daemon] 关掉这个窗口 = 停止执行端。")
+    println("[daemon] 下次启动（复制这条粘进终端）：")
+    println("[daemon]     aircontrol-daemon --ws-port $port --session ${sessionForHint}")
+    println("[daemon] ──────────────────────────────────────────────")
     println()
 }
 

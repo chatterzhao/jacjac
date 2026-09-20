@@ -23,3 +23,6 @@ node_modules/
 
 # KuiklyUI 拉取脚本的时间戳（机器相关）
 .claude/skills/*/scripts/.last-update
+
+# 本地 agent 工具目录（skill 等），跟 .claude/ 一样不进仓
+.dsh/

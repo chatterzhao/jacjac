@@ -7,6 +7,7 @@ import com.tencent.kuikly.core.base.ViewBuilder
 import com.tencent.kuikly.core.base.ViewContainer
 import com.tencent.kuikly.core.base.ViewRef
 import com.tencent.kuikly.core.directives.velse
+import com.tencent.kuikly.core.directives.vfor
 import com.tencent.kuikly.core.directives.vif
 import com.tencent.kuikly.core.pager.Pager
 import com.tencent.kuikly.core.reactive.handler.observable
@@ -42,6 +43,8 @@ import dev.aircontrol.app.deeplink.DeepLink
 import dev.aircontrol.app.deeplink.DeepLinkAction
 import dev.aircontrol.app.deeplink.parseDeepLink
 import dev.aircontrol.app.scan.scanQrCode
+import dev.aircontrol.app.store.loadDeviceToken
+import dev.aircontrol.app.store.loadOrCreateDeviceId
 import dev.aircontrol.app.store.ConnEntry
 import dev.aircontrol.app.update.DOWNLOAD_PAGE
 import dev.aircontrol.app.update.UpdateResult
@@ -191,39 +194,48 @@ internal class ConsolePage : Pager() {
                         Text {
                             attr { text("连接历史"); fontSize(11f); color(Color(0xFF8AB4F8)) }
                         }
-                        for (entry in ctx.connHistory) connectionStatusRow(entry, ctx)
+                        vfor({ ctx.connHistory }) { entry -> connectionStatusRow(entry, ctx) }
                         // 历史里没有、但当前又连着的（比如刚用深链连上还没记档）补上
-                        for (device in ctx.devices.filter { d -> ctx.connHistory.none { it.key == d.device.id } }) {
-                            connectedDeviceRow(device, ctx)
+                        vfor({ ctx.devices }) { device ->
+                            // ⚠️ `vfor` 体内必须**恰好一个非条件子节点**——
+                            // 直接套 `vif` 会在运行时抛
+                            // 「vfor creator闭包内子孩子必须为非条件指令」（实测崩过）。
+                            // 外面包一层普通 View 就合规了，里面的 `vif` 决定画不画。
+                            View {
+                                // 历史里已经有的就不再画一遍（同一个 key 只出现一次）
+                                vif({ ctx.connHistory.none { it.key == device.device.id } }) {
+                                    connectedDeviceRow(device, ctx)
+                                }
+                            }
                         }
                         View {
                             attr { marginTop(8f) }
-                            actionButton("+ 新建连接", Color(0xFF2E7D32)) {
-                                ctx.editingEntryKey = ""
-                                ctx.settingsOpen = true
-                            }
+                            actionButton("+ 新建连接", Color(0xFF2E7D32)) { ctx.startNewConnection() }
                         }
                     }
                 }
 
-                // ══ 未连接：给一句人话 + 去设置的入口 ══
-                // 连接参数从主页面挪进「设置」了——主页面是控制台；配置是一次性的，
-                // 不该长期占着最高频的那块位置。
+                // ══ 未连接任何执行端 ══
+                //
+                // 这里**不再放「打开设置」按钮**：那是个"把人踢到另一个页面去"的入口，
+                // 而用户此刻需要的东西（连过哪几台、怎么再连一台）在主页面就能给全。
+                // 少一次跳转就少一次迷路。
                 vif({ !ctx.connected }) {
                     View {
-                        attr { marginTop(28f); alignItemsCenter() }
-                        Text { attr { text("还没有连接任何设备"); fontSize(14f); color(Color(0xFF9AA5B1)) } }
+                        attr { marginTop(16f) }
                         Text {
                             attr {
-                                text("去「设置」里填地址与 PIN，或直接粘贴连接串")
-                                fontSize(12f)
-                                color(Color(0xFF6B7280))
-                                marginTop(6f)
+                                text("没有连接任何服务端")
+                                fontSize(13f)
+                                color(Color(0xFF9AA5B1))
                             }
                         }
+                        // 连接历史直接铺在主页面：未连接时它是**最该看到的东西**
+                        // （上次连的是哪台、现在什么状态）
+                        vfor({ ctx.connHistory }) { entry -> connectionStatusRow(entry, ctx) }
                         View {
-                            attr { marginTop(12f) }
-                            actionButton("打开设置", Color(ACCENT_TERMINAL)) { ctx.settingsOpen = true }
+                            attr { marginTop(8f) }
+                            actionButton("+ 新建连接", Color(0xFF2E7D32)) { ctx.startNewConnection() }
                         }
                     }
                 }
@@ -774,6 +786,63 @@ internal class ConsoleCtx(private val pagerId: String) {
     private var lastDownloadAt = 0L
 
     /**
+     * 每条连接**上次失败的原因**（key → 原因）。
+     *
+     * 为什么按条记而不是只留一个全局的：连 A 失败、再连 B 成功之后，
+     * A 那条应该还标着"上次为什么没连上"——用户回头看列表时，
+     * "这台当时是什么毛病"是有用的信息，全局一个变量会把它冲掉。
+     */
+    var connectErrors by observableList<ConnError>()
+
+    /** 记下/清掉一条连接的失败原因。 */
+    fun noteConnectError(key: String, reason: String) {
+        val kept = connectErrors.filterNot { it.key == key }
+        connectErrors.clear()
+        if (reason.isNotBlank()) connectErrors.add(ConnError(key, reason))
+        connectErrors.addAll(kept)
+    }
+
+    /** 这条连接上次失败的原因（空 = 没失败过）。 */
+    fun errorOf(entry: ConnEntry): String =
+        connectErrors.firstOrNull { it.key == entry.key }?.reason.orEmpty()
+
+    /**
+     * 设置页里「连接服务端」那一块**展开着吗**。
+     *
+     * 两种入口期望看到的不一样：
+     *   - 从首页点「新建连接」/「修改」进来 → 想直接干活 → **展开**
+     *   - 从抽屉底部的齿轮进来 → 多半是来看别的（版本、关于）→ **折叠**
+     * 所以它是个状态，不是常量。
+     */
+    var connSectionOpen by observable(false)
+
+    /**
+     * 从首页发起「新建连接」：开设置、展开连接区、进新建视图。
+     *
+     * 这一串动作散在 UI 里写容易漏（漏一个就变成"点了没反应"），
+     * 收成一个方法，两处入口共用。
+     */
+    fun startNewConnection() {
+        editingEntryKey = ""
+        newConnOpen = true
+        connSectionOpen = true
+        settingsOpen = true
+    }
+
+    /** 从首页发起「修改连接」：开设置、展开连接区、进修改视图。 */
+    fun startEditConnection(entry: ConnEntry) {
+        editConnection(entry)
+        connSectionOpen = true
+        settingsOpen = true
+    }
+
+    /** 从抽屉齿轮进设置：连接区**折叠**——用户多半是来看版本/关于的。 */
+    fun openSettings() {
+        connSectionOpen = false
+        settingsOpen = true
+    }
+
+    /**
      * 检查有没有新版本。
      *
      * 只在用户**主动点**的时候跑——不做启动即查、不做定时轮询：
@@ -951,13 +1020,13 @@ internal class ConsoleCtx(private val pagerId: String) {
     fun statusOf(entry: ConnEntry): ConnStatus {
         val dev = devices.firstOrNull { it.device.id == entry.key }
         return when {
-            dev == null -> ConnStatus.DISCONNECTED
-            dev.state == SessionState.READY -> ConnStatus.CONNECTED
-            dev.state == SessionState.CONNECTING || dev.state == SessionState.RECONNECTING ->
+            // 通着的一律算已连接——哪怕以前失败过（失败了又连上了，就该翻篇）
+            dev?.state == SessionState.READY -> ConnStatus.CONNECTED
+            dev?.state == SessionState.CONNECTING || dev?.state == SessionState.RECONNECTING ->
                 ConnStatus.CONNECTING
-            // 只有**当前正在连的这一个**才用弹窗里的失败态；
-            // 别的历史条目失败了不该跟着变红
-            connectPhase == ConnectPhase.FAILED && connectTarget == entry.key -> ConnStatus.FAILED
+            // **失败过就说失败，并带上原因**。这跟"没连过/断开了"是两种处境：
+            // 前者用户需要知道"为什么"，后者只是"现在没连"。
+            errorOf(entry).isNotEmpty() -> ConnStatus.FAILED
             else -> ConnStatus.DISCONNECTED
         }
     }
@@ -1007,6 +1076,18 @@ internal class ConsoleCtx(private val pagerId: String) {
         val id = AirClient.activeId ?: return
         blockedSession = ""
         reconnectDevice(id)
+    }
+
+    /**
+     * 删掉一条连接记录。
+     *
+     * **要给一句反馈**：删除是"东西消失了"，而列表可能本来就只有一条——
+     * 没有一句话确认的话，用户不确定是删掉了还是没点上，于是反复点。
+     */
+    fun forgetConnection(entry: ConnEntry) {
+        persist(withoutConnection(connHistory.toList(), entry.key))
+        noteConnectError(entry.key, "")
+        status = "已删除「${entry.label}」的连接记录"
     }
 
     /** 忘掉一条会话档案（不想再看见它）。 */
@@ -1133,10 +1214,6 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     /** 删一条。 */
-    fun forgetConnection(entry: ConnEntry) {
-        persist(withoutConnection(connHistory.toList(), entry.key))
-    }
-
     /** 清空全部。 */
     fun clearConnections() {
         persist(emptyList())
@@ -1200,6 +1277,8 @@ internal class ConsoleCtx(private val pagerId: String) {
         if (connected && connectPhase == ConnectPhase.CONNECTING) {
             connectPhase = ConnectPhase.IDLE
             status = "已连接 · $activeHost:$activePort"
+            // 连上了就清掉这台之前的失败记录——失败了又连上了，就该翻篇
+            noteConnectError(connectTarget, "")
         }
         // **失败了也要立刻说**，而且要说真实原因。
         //
@@ -1210,6 +1289,8 @@ internal class ConsoleCtx(private val pagerId: String) {
         if (connectPhase == ConnectPhase.CONNECTING && device.state == SessionState.CLOSED) {
             connectPhase = ConnectPhase.FAILED
             connectError = friendlyConnectError(device.status)
+            // 按**这条连接**记下来：列表里那一行才会标红并说明原因
+            noteConnectError(connectTarget, connectError)
         }
         serverVersion = device.capabilities?.version ?: ""
         serverProtocol = device.capabilities?.protocol ?: 0
@@ -1318,6 +1399,9 @@ internal class ConsoleCtx(private val pagerId: String) {
         pinText = entry.pin
         editingEntryKey = entry.key
         connectMode = MODE_IP
+        // 也要进"表单视图"——表单是 newConnOpen 控制的，
+        // 只开设置不开表单的话，点了「修改」看到的还是一张空白表单（实测会这样）
+        newConnOpen = true
         settingsOpen = true
         status = "正在修改「${entry.label}」"
     }
@@ -1753,6 +1837,9 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
             host(ctx.activeHost)
             port(ctx.activePort)
             pin(ctx.activePin)
+            // 通道认证也要带上设备令牌：连接码是一次性的，/ws 已经用掉了它
+            deviceId(loadOrCreateDeviceId())
+            token(loadDeviceToken("${'$'}{ctx.activeHost}:${'$'}{ctx.activePort}"))
         }
         event {
             status { ctx.status = it }
@@ -1778,6 +1865,8 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
             host(ctx.activeHost)
             port(ctx.activePort)
             pin(ctx.activePin)
+            deviceId(loadOrCreateDeviceId())
+            token(loadDeviceToken("${'$'}{ctx.activeHost}:${'$'}{ctx.activePort}"))
             // 手机屏不需要全分辨率；低帧率 + 只发变化已经够用
             maxWidth(1280)
             maxFps(5)
@@ -1835,7 +1924,14 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
             }
             Text {
                 attr {
-                    text(statusLabel(ctx.statusOf(entry)))
+                    text(
+                        if (ctx.statusOf(entry) == ConnStatus.FAILED) {
+                            // 只取第一行：详细说明可能有好几行，列表里放不下
+                            "连接错误：" + ctx.errorOf(entry).lineSequence().first()
+                        } else {
+                            statusLabel(ctx.statusOf(entry))
+                        },
+                    )
                     fontSize(10f)
                     color(statusColor(ctx.statusOf(entry)))
                     marginTop(2f)
@@ -1880,7 +1976,7 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
                 highlightBackgroundColor(dim(Color(0xFF37474F)))
                 titleAttr { text("修改"); fontSize(11f); color(Color.WHITE) }
             }
-            event { click { ctx.editConnection(entry) } }
+            event { click { ctx.startEditConnection(entry) } }
         }
         Button {
             attr {
@@ -2117,7 +2213,7 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                 }
                 velse {
                     groupLabel("设备")
-                    for (device in ctx.devices) deviceRow(device, ctx)
+                    vfor({ ctx.devices }) { device -> deviceRow(device, ctx) }
                 }
 
                 vif({ ctx.sessions.isNotEmpty() }) {
@@ -2138,7 +2234,7 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                             }
                         }
                     } else {
-                        for (session in ctx.sessions) sessionRow(session, ctx)
+                        vfor({ ctx.sessions }) { session -> sessionRow(session, ctx) }
                     }
                 }
             }
@@ -2167,7 +2263,7 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                 }
                 event {
                     click {
-                        ctx.settingsOpen = true
+                        ctx.openSettings()      // 从抽屉进：连接区**折叠**
                         ctx.drawerOpen = false
                     }
                 }
@@ -2251,8 +2347,10 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
  */
 private fun friendlyConnectError(raw: String): String = when {
     raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ->
-        "连接码不对，或者已经失效。\n\n连接码 3 分钟就过期、连过一次也会立刻作废——" +
-            "去看执行端那个终端上**最新**的那串（按回车可以立刻换一个）。"
+        "连接码不对，或者已经失效。\n\n" +
+            "连接码 3 分钟自动换一次，用过一次也立刻作废。\n\n" +
+            "去看**你启动执行端的那个终端窗口**——最新那串就显示在里面" +
+            "（图省事就直接扫它上面的二维码）。在那个窗口里按一下回车可以立刻换一个新的。"
     raw.contains("过旧") || raw.contains("E_CLIENT_TOO_OLD") ->
         "App 版本过旧，执行端不接受了。请先更新 App。"
     raw.contains("timeout", ignoreCase = true) || raw.contains("timed out", ignoreCase = true) ->
@@ -2260,6 +2358,9 @@ private fun friendlyConnectError(raw: String): String = when {
     raw.isBlank() -> "连不上\u3002检查地址和端口，以及两台设备是否互通。"
     else -> raw
 }
+
+/** 一条连接的失败原因。 */
+data class ConnError(val key: String, val reason: String)
 
 /** 状态的中文名。**调用点要放在响应式作用域里**（见 connectionStatusRow 的注释）。 */
 private fun statusLabel(st: ConnStatus): String = when (st) {
@@ -2388,7 +2489,7 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                 highlightBackgroundColor(dim(Color(0xFF37474F)))
                 titleAttr { text("修改"); fontSize(11f); color(Color.WHITE) }
             }
-            event { click { ctx.editConnection(entry) } }
+            event { click { ctx.startEditConnection(entry) } }
         }
         Button {
             attr {
@@ -2584,8 +2685,36 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // "再连一台"是偶发操作，所以收在「+ 新建连接」后面。
             // 早先是反过来的：一上来就是一张大表单，历史被挤到最底下——
             // 天天用的是历史，一天用一次的是表单，主次正好摆反了。
-            sectionTitle("连接服务端")
+            // 连接服务端：**可折叠**。
+            //
+            // 两种入口期望不同：从首页点「新建/修改」进来是要干活 → 展开；
+            // 从抽屉齿轮进来多半是看版本/关于 → 折叠，别让连接配置占满首屏。
+            View {
+                attr { flexDirectionRow(); alignItemsCenter() }
+                View {
+                    attr { flex(1f) }
+                    sectionTitle("连接服务端")
+                }
+                actionButton(
+                    label = { if (ctx.connSectionOpen) "▴" else "▾" },
+                    bg = { Color(IDLE_BG) },
+                ) { ctx.connSectionOpen = !ctx.connSectionOpen }
+            }
+            vif({ !ctx.connSectionOpen }) {
+                // 折叠时给一句摘要，不然用户不知道里面有什么、值不值得展开
+                Text {
+                    attr {
+                        text(
+                            if (ctx.connHistory.isEmpty()) "还没连过任何服务端"
+                            else "已记录 ${ctx.connHistory.size} 台服务端"
+                        )
+                        fontSize(11f)
+                        color(Color(0xFF6B7280))
+                    }
+                }
+            }
 
+            vif({ ctx.connSectionOpen }) {
             // ── 视图一：连接历史 ──
             //
             // 历史列表和"新增/修改"表单是**互斥的两个视图**：
@@ -2613,13 +2742,17 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         actionButton("清空", Color(0xFF3A2A2A)) { ctx.clearConnections() }
                     }
                     vif({ ctx.historyOpen }) {
-                        for (entry in ctx.connHistory) historyRow(entry, ctx)
+                        vfor({ ctx.connHistory }) { entry -> historyRow(entry, ctx) }
                     }
                 }
             }
 
+            }   // ← 收 vif { ctx.connSectionOpen }
+
             // ── 当前连着的执行端 ──
             // 放在连接区：它是**连接**的状态，跟"我连过哪些机器"是一类东西。
+            // 注意它**在折叠之外**：折叠的是配置项，而"现在通不通"是状态，
+            // 任何时候都该看得见。
             Text {
                 attr {
                     text(
@@ -2739,8 +2872,9 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     title = "连接码（PIN）",
                     // 连接码现在是**随机、限时、一次性的**（照远程桌面软件那套），
                     // 所以提示要跟着改——再说"启动时用 --pin 指定"会让人以为它是固定的。
-                    hint = "看执行端那个终端窗口：每次启动会随机生成 4 位数，" +
-                        "3 分钟内有效、连一次就换。屏幕上是最新的那串，直接抄。",
+                    hint = "在**你启动执行端的那个终端窗口**里看：每次启动会随机生成 4 位数，" +
+                        "3 分钟内有效、连一次就换。窗口里那串就是最新的，直接抄；" +
+                        "或者直接扫它上面的二维码，不用手输。",
                     placeholder = "执行端终端上显示的那 4 位数",
                     value = ctx.pinText,
                 ) { ctx.pinText = it }
@@ -2834,6 +2968,8 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 attr {
                     // 连接码是**进门的钥匙**，值得单独提一句。
                     // 远程桌面的连接码也是这么用的：短、限时、用过即废。
+                    // 这里刻意说"你启动执行端的那个终端窗口"——用户可能根本不知道
+                    // 执行端是个命令行程序，只说"看终端"他会一脸茫然。
                     text("连接码是进门的钥匙：3 分钟有效、连一次就换。别把二维码或连接串发出去。")
                     fontSize(11f)
                     color(Color(0xFFE0A030))
