@@ -170,7 +170,11 @@ internal class ConsolePage : Pager() {
                     // 但**一台设备都没有**的时候顶栏得留个入口——
                     // 否则新用户打开 App 会不知道从哪开始（抽屉里也没什么可看的）。
                     vif({ ctx.devices.isEmpty() }) {
-                        actionButton("⚙ 设置", Color(IDLE_BG)) { ctx.settingsOpen = true }
+                        // 纯文字，不带符号：
+                        // `⚙` 是 emoji（规范里"零 emoji"是硬规则），
+                        // 而齿轮**画不准**——16px 下会糊成一坨（试过滑杆，也糊）。
+                        // 规范允许"纯文字"这一档，那就用文字。
+                        actionButton("设置", Ds.Color2.neutralAction) { ctx.openSettings() }
                     }
                     // 控制区折叠开关。连上之后才有可折叠的东西。
                     vif({ ctx.connected }) {
@@ -234,12 +238,47 @@ internal class ConsolePage : Pager() {
                 //
                 // 这是层次问题，不是"哪个更好看"：一屏只能有一个主角。
                 vif({ !ctx.connected }) {
-                    Text {
-                        attr {
-                            text("没有连接任何服务端")
-                            fontSize(13f)
-                            color(Ds.Color2.textDim)
-                            marginTop(16f)
+                    // ── 首次使用：给一条**能走的路**，不是一句干提示 ──
+                    //
+                    // 没有历史 = 用户还没配过任何东西。这时候只写一句
+                    // "没有连接任何服务端"，他会**找不到设置在哪**——
+                    // 对第一次打开这个应用的人来说，抽屉里那个齿轮根本不可见。
+                    //
+                    // 空状态的原则：**说明 + 一个直达下一步的入口**。
+                    // 光说明不给出路，等于把用户扔在原地。
+                    vif({ ctx.connHistory.isEmpty() && ctx.devices.isEmpty() }) {
+                        Text {
+                            attr {
+                                text("还没有任何连接配置")
+                                fontSize(Ds.Type.body)
+                                color(Ds.Color2.textDim)
+                                marginTop(Ds.Space.xl)
+                            }
+                        }
+                        Text {
+                            attr {
+                                text("首次使用需要先连上你的执行端（那台跑着 AI 的电脑）。")
+                                fontSize(Ds.Type.caption)
+                                color(Ds.Color2.textFaint)
+                                marginTop(Ds.Space.xs)
+                            }
+                        }
+                        View {
+                            attr { marginTop(Ds.Space.md) }
+                            // 一步到位：开设置 **并且展开「连接服务端」**。
+                            // 只开设置不展开的话，用户还要自己找到那个折叠区再点开——
+                            // 他此刻连"要有连接配置"这件事都还不知道。
+                            actionButton("去设置连接 →", Ds.Color2.action) { ctx.startNewConnection() }
+                        }
+                    }
+                    velse {
+                        Text {
+                            attr {
+                                text("没有连接任何服务端")
+                                fontSize(Ds.Type.body)
+                                color(Ds.Color2.textDim)
+                                marginTop(Ds.Space.lg)
+                            }
                         }
                     }
                 }
@@ -412,7 +451,7 @@ internal class ConsolePage : Pager() {
                                 borderRadius(6f)
                                 backgroundColor(Ds.Color2.neutralActionPressed)
                             }
-                            Text { attr { text("✕ 关闭"); fontSize(13f); color(Color(0xFFFFFFFF)) } }
+                            Text { attr { text("关闭"); fontSize(13f); color(Color(0xFFFFFFFF)) } }
                             event { click { ctx.shotFullscreen = false } }
                         }
                     }
@@ -488,7 +527,7 @@ internal class ConsolePage : Pager() {
                         View {
                             attr { flexDirectionRow(); alignItemsCenter() }
                             keyButton("ESC", ctx, "ESC")
-                            keyButton("☰", ctx, "") { ctx.drawerOpen = true }
+                            iconKeyButton(icon = { IconMenu(Ds.Color2.text) }) { ctx.drawerOpen = true }
                             iconKeyButton(icon = { IconKeyboard(Ds.Color2.text) }) { ctx.showKeyboard() }
                             modifierButton("SHIFT", ctx.shiftOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("shift") }
                             keyButton("↑", ctx, "UP")
@@ -2075,7 +2114,7 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
                 borderRadius(6f)
                 backgroundColor(Ds.Color2.destructive)
                 highlightBackgroundColor(dim(Ds.Color2.destructive))
-                titleAttr { text("✕"); fontSize(11f); color(Ds.Color2.destructiveText) }
+                titleAttr { text("删除"); fontSize(Ds.Type.caption); color(Ds.Color2.destructiveText) }
             }
             event { click { ctx.forgetConnection(entry) } }
         }
@@ -2280,7 +2319,7 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                     alignItemsCenter()
                 }
                 Text { attr { text("会话"); fontSize(15f); color(Ds.Color2.text); flex(1f) } }
-                Text { attr { text("✕"); fontSize(16f); color(Ds.Color2.textDim) } }
+                Text { attr { text("关闭"); fontSize(Ds.Type.body); color(Ds.Color2.textDim) } }
                 event { click { ctx.drawerOpen = false } }
             }
 
@@ -2342,7 +2381,15 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                     borderRadius(6f)
                     backgroundColor(Color(IDLE_BG))
                 }
-                Text { attr { text("⚙"); fontSize(15f); color(Ds.Color2.textDim) } }
+                // 抽屉底部用文字而不是图标：齿轮在 16px 下画不准
+                // （试过两版滑杆都糊），规范里"纯文字"是可接受的一档。
+                Text {
+                    attr {
+                        text("设置")
+                        fontSize(Ds.Type.body)
+                        color(Ds.Color2.textDim)
+                    }
+                }
                 Text {
                     attr {
                         text("设置")
@@ -2825,7 +2872,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 alignItemsCenter()
             }
             Text { attr { text("设置"); fontSize(16f); color(Ds.Color2.text); flex(1f) } }
-            Text { attr { text("✕ 关闭"); fontSize(13f); color(Ds.Color2.textDim) } }
+            Text { attr { text("关闭"); fontSize(13f); color(Ds.Color2.textDim) } }
             event { click { ctx.settingsOpen = false } }
         }
 
@@ -2882,7 +2929,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         backgroundColor(Color(IDLE_BG))
                         highlightBackgroundColor(dim(Color(IDLE_BG)))
                         titleAttr {
-                            text(if (ctx.connSectionOpen) "▴ 收起" else "▾ 展开")
+                            text(if (ctx.connSectionOpen) "收起" else "展开")
                             fontSize(12f)
                             color(Ds.Color2.textDim)
                         }
@@ -3106,6 +3153,19 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                             else Ds.Color2.action
                         },
                     ) { ctx.pair() }
+                }
+            }
+
+            // 「取消」放在**三个模式的表单之后**。
+            // 早先它跟标题写在一起，于是按钮出现在"新增连接"和表单**之间**——
+            // 它要取消的东西在它下面，视觉上完全说不通（实测截图发现）。
+            vif({ ctx.newConnOpen }) {
+                View {
+                    attr { marginTop(Ds.Space.lg) }
+                    actionButton("取消", Ds.Color2.neutralAction) {
+                        ctx.newConnOpen = false
+                        ctx.editingEntryKey = ""
+                    }
                 }
             }
 
