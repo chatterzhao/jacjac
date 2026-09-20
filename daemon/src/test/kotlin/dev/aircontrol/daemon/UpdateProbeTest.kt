@@ -61,7 +61,7 @@ class UpdateProbeTest {
         sessionName = "aircontrol-update-${ProcessHandle.current().pid()}-${System.nanoTime()}"
         val e = DaemonServer(
             port = 0,
-            pin = PIN,
+            pin = PinCode(fixed = PIN),
             tmux = TmuxSession(sessionName),
             registry = freshRegistry(),
             apkPath = apkPath,

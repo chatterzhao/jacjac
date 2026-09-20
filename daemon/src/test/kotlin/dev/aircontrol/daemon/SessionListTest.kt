@@ -70,7 +70,7 @@ class SessionListTest {
         sessionName = "aircontrol-sessions-${ProcessHandle.current().pid()}-${System.nanoTime()}"
         val e = DaemonServer(
             port = 0,
-            pin = PIN,
+            pin = PinCode(fixed = PIN),
             tmux = TmuxSession(sessionName),
             registry = freshRegistry(),
         ).start(wait = false)

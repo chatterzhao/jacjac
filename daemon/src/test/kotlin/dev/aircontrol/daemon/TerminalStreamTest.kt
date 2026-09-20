@@ -52,7 +52,7 @@ class TerminalStreamTest {
 
     private fun startDaemon(): Int {
         sessionName = "aircontrol-term-${ProcessHandle.current().pid()}-${System.nanoTime()}"
-        val e = DaemonServer(port = 0, pin = PIN, tmux = TmuxSession(sessionName), registry = freshRegistry()).start(wait = false)
+        val e = DaemonServer(port = 0, pin = PinCode(fixed = PIN), tmux = TmuxSession(sessionName), registry = freshRegistry()).start(wait = false)
         engine = e
         return runBlocking { e.resolvedConnectors().first().port }
     }

@@ -129,7 +129,7 @@ private val SHELL_COMMANDS = setOf(
  */
 class DaemonServer(
     private val port: Int,
-    private val pin: String,
+    private val pin: PinCode,
     private val tmux: TmuxSession = TmuxSession(),
     /** `auto` 或具体接入层 id（`--integration`），见 [IntegrationSelector]。 */
     private val requestedIntegration: String = "auto",
@@ -262,7 +262,7 @@ class DaemonServer(
 
         when (val msg = decodeMessageOrNull(first.readText())) {
             is Hello -> {
-                if (msg.pin != pin) {
+                if (!pin.verify(msg.pin)) {
                     sendJson(Error("E_AUTH", "pin mismatch"))
                     close(CloseReason(CloseReason.Codes.NORMAL, "pin mismatch"))
                     return false
@@ -357,7 +357,7 @@ class DaemonServer(
      */
     private suspend fun DefaultWebSocketServerSession.handleTerminal() {
         val params = call.request.queryParameters
-        if (params["pin"] != pin) {
+        if (!pin.verify(params["pin"].orEmpty())) {
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
             return
         }
@@ -424,7 +424,7 @@ class DaemonServer(
      */
     private suspend fun DefaultWebSocketServerSession.handleScreen() {
         val params = call.request.queryParameters
-        if (params["pin"] != pin) {
+        if (!pin.verify(params["pin"].orEmpty())) {
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
             return
         }
@@ -934,7 +934,14 @@ class DaemonServer(
 
 fun main(args: Array<String>) {
     val port = args.getOption("--ws-port")?.toIntOrNull() ?: 8080
-    val pin = args.getOption("--pin") ?: error("missing --pin")
+    // 不传 `--pin` 就是**安全默认值**：随机 4 位、3 分钟有效、连接一次即废。
+    // 传了则是"固定不过期可重复"的开发模式——**必须显式选择**。
+    // 默认值是绝大多数人实际用的那个，所以它必须是安全的那一个。
+    val fixedPin = args.getOption("--pin")
+    val pin = PinCode(
+        ttlMs = args.getOption("--pin-ttl")?.toLongOrNull()?.times(1000) ?: PinCode.DEFAULT_TTL_MS,
+        fixed = fixedPin,
+    )
     // 会话名可覆盖，避免撞上开发机已有的 tmux 会话
     val session = args.getOption("--session") ?: "aircontrol"
     val requested = args.getOption("--integration") ?: "auto"
@@ -956,23 +963,82 @@ fun main(args: Array<String>) {
         if (apkPath != null) "[daemon] 安装包分发：http://<本机地址>:$port/aircontrol.apk（来自 $apkPath）"
         else "[daemon] 未配置 --apk，手机无法从本机下载安装包（/update 仍可用）",
     )
-    printPairingQr(port, pin)
+    // 任何一次换码都重新打印——屏幕上那份必须始终是**当前有效**的
+    pin.onRotate = { printPairing(port, it) }
+    printPairing(port, pin)
+    rotatePinOnExpiry(port, pin)
+    watchStdinForRefresh(pin)
     server.start()
 }
 
 /**
- * 启动时打印配对二维码——**手机扫一下就配好了，不用手输 IP / 端口 / PIN**（ADR-5）。
+ * 打印**当前**的连接码与二维码。
  *
- * 码里写的是「此刻这台机器在这个网络里的地址」：换网络后旧码失效，重启 daemon 生成新的即可。
+ * 码会变（3 分钟过期、或连接一次即废），所以这不是"启动时说一次就完了"，
+ * 每次换码都要重新打一遍——用户是照着终端输的，屏幕上那份必须是最新的。
  */
-private fun printPairingQr(port: Int, pin: String) {
+private fun printPairing(port: Int, pin: PinCode) {
     val host = PairingQr.advertiseHost()
-    val uri = PairingQr.connectUri(host, port, pin)
+    val uri = PairingQr.connectUri(host, port, pin.code)
     println()
+    if (pin.isFixed) {
+        println("[daemon] 连接码 ${pin.code}（固定，不过期——仅开发用）")
+    } else {
+        val secs = pin.remainingMs() / 1000
+        println("[daemon] 连接码 ${pin.code}（${secs / 60} 分 ${secs % 60} 秒内有效，连接一次即失效）")
+    }
     println("[daemon] 手机扫码即连：")
     println(PairingQr.renderAscii(uri))
     println("[daemon] $uri")
+    println("[daemon] 换一个码：直接按回车。")
     println()
+}
+
+/**
+ * 过期就自动换一个新码并打印。
+ *
+ * 不自动换的话，3 分钟后终端上那串就废了，用户得去重启服务——
+ * 那还不如不做有效期。远程桌面软件也是自动轮换的：**屏幕上永远有一串能用的**。
+ */
+private fun rotatePinOnExpiry(port: Int, pin: PinCode) {
+    if (pin.isFixed) return
+    val t = Thread({
+        while (true) {
+            // 每 5 秒看一次，够及时，也几乎不耗电
+            Thread.sleep(5_000)
+            // 打印交给 onRotate 回调，这里只管轮换——两处都打会打两遍
+            runCatching { pin.refreshIfExpired() }
+        }
+    }, "aircontrol-pin-rotate")
+    t.isDaemon = true
+    t.start()
+}
+
+/**
+ * 盯着标准输入：**按回车就换一个新码**。
+ *
+ * 「服务端可点击刷新」在这里就是"按一下回车"——它是个命令行程序，没有按钮。
+ *
+ * 用守护线程读，且**读不到就静静退出**（比如输出被重定向、或跑在
+ * 没有 tty 的环境里）。刷新是便利功能，不能因为它在无终端环境下失败
+ * 就把整个服务带崩。
+ */
+private fun watchStdinForRefresh(pin: PinCode) {
+    if (pin.isFixed) return
+    val t = Thread({
+        runCatching {
+            val reader = System.`in`.bufferedReader()
+            while (true) {
+                val line = reader.readLine() ?: break
+                // 回车（空行）或 r 都换码——两种直觉都能用
+                if (line.isBlank() || line.trim().equals("r", ignoreCase = true)) {
+                    pin.refresh()   // 打印由 onRotate 回调负责
+                }
+            }
+        }
+    }, "aircontrol-pin-refresh")
+    t.isDaemon = true
+    t.start()
 }
 
 private fun Array<String>.getOption(name: String): String? {

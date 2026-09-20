@@ -68,7 +68,7 @@ class ApprovalRoundTripTest {
         tmuxSessionName = "aircontrol-approval-${ProcessHandle.current().pid()}-${System.nanoTime()}"
         val e = DaemonServer(
             port = 0,
-            pin = PIN,
+            pin = PinCode(fixed = PIN),
             tmux = TmuxSession(tmuxSessionName),
             requestedIntegration = requested,
             registry = freshRegistry(),

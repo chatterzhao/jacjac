@@ -84,7 +84,7 @@ class DaemonE2ETest {
     /** 每个用例独立 tmux 会话，避免污染开发者本机已有的 aircontrol 会话。 */
     private fun startDaemon(pin: String): Int {
         tmuxSessionName = "aircontrol-e2e-${ProcessHandle.current().pid()}-${sessionCounter.incrementAndGet()}"
-        val e = DaemonServer(port = 0, pin = pin, tmux = TmuxSession(tmuxSessionName), registry = freshRegistry()).start(wait = false)
+        val e = DaemonServer(port = 0, pin = PinCode(fixed = pin), tmux = TmuxSession(tmuxSessionName), registry = freshRegistry()).start(wait = false)
         engine = e
         return runBlocking { e.resolvedConnectors().first().port }
     }

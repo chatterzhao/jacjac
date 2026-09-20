@@ -2523,6 +2523,20 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 }
             }
 
+            // ── 当前连着的执行端 ──
+            // 放在连接区：它是**连接**的状态，跟"我连过哪些机器"是一类东西。
+            Text {
+                attr {
+                    text(
+                        if (ctx.serverVersion.isBlank()) "执行端：未连接"
+                        else "执行端：${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
+                    )
+                    fontSize(11f)
+                    color(if (ctx.connected) Color(0xFF7FD69A) else Color(0xFF6B7280))
+                    marginTop(8f)
+                }
+            }
+
             // ── 新建连接 ──
             View {
                 attr { marginTop(10f) }
@@ -2604,10 +2618,12 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 ) { ctx.portText = it }
 
                 labeledField(
-                    title = "PIN",
-                    hint = "启动执行端时用 --pin 指定。执行端打印的连接串里 #pin= 后面那几位。" +
-                        "别用示例里的 1234。",
-                    placeholder = "执行端启动时你设的那串数字",
+                    title = "连接码（PIN）",
+                    // 连接码现在是**随机、限时、一次性的**（照远程桌面软件那套），
+                    // 所以提示要跟着改——再说"启动时用 --pin 指定"会让人以为它是固定的。
+                    hint = "看执行端那个终端窗口：每次启动会随机生成 4 位数，" +
+                        "3 分钟内有效、连一次就换。屏幕上是最新的那串，直接抄。",
+                    placeholder = "执行端终端上显示的那 4 位数",
                     value = ctx.pinText,
                 ) { ctx.pinText = it }
 
@@ -2659,6 +2675,11 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             }
 
             // ══════════ 版本 ══════════
+            //
+            // 这里只放**控制端自己**的版本。
+            // 「执行端 X · 协议 N」原来也在这儿，但那是**连接**的信息，
+            // 不是版本的——用户想确认"连上的是哪台、什么版本"时，
+            // 目光应该在连接区，不该让他翻到版本段去找。
             sectionTitle("版本")
             Text {
                 attr {
@@ -2666,17 +2687,6 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     fontSize(12f)
                     color(Color(0xFF9AA5B1))
                     marginTop(4f)
-                }
-            }
-            Text {
-                attr {
-                    text(
-                        if (ctx.serverVersion.isBlank()) "执行端未连接"
-                        else "执行端 ${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
-                    )
-                    fontSize(12f)
-                    color(Color(0xFF9AA5B1))
-                    marginTop(2f)
                 }
             }
             View {
@@ -2711,7 +2721,9 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // 写"源码不公开"对用户没有任何用——他关心的是数据去哪了。
             Text {
                 attr {
-                    text("数据直接从你的执行端到你的手机，不经过我们的服务器。")
+                    // 措辞刻意不提"我们的服务器"——那反而暗示"我们有个服务器"。
+                    // 事实是**这条链路上压根没有第三方**，直接说清楚更好。
+                    text("数据直接从你的执行端到你的手机，不经过任何其他端。")
                     fontSize(11f)
                     color(Color(0xFF6B7280))
                     marginTop(8f)
@@ -2720,6 +2732,16 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             Text {
                 attr {
                     text("执行端跑在你自己的机器上；连接是你和它之间的直连。")
+                }
+            }
+            Text {
+                attr {
+                    // 连接码是**进门的钥匙**，值得单独提一句。
+                    // 远程桌面的连接码也是这么用的：短、限时、用过即废。
+                    text("连接码是进门的钥匙：3 分钟有效、连一次就换。别把二维码或连接串发出去。")
+                    fontSize(11f)
+                    color(Color(0xFFE0A030))
+                    marginTop(6f)
                     fontSize(11f)
                     color(Color(0xFF6B7280))
                     marginTop(2f)
