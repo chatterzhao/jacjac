@@ -115,7 +115,10 @@ case "$OS" in
         # 把 11.0 缩成 11（文件名里带小数点看着像版本号的一部分）
         SUFFIX="${MACOS_MIN%%.*}"
         [ -n "$SUFFIX" ] || SUFFIX="x"
-        ARTIFACT="aircontrol-daemon-macos${SUFFIX}+-${ARCH}-${VERSION}.zip"
+        # ⚠️ 名字里**不能有 `+`**：Gitee 的附件上传走表单编码，`+` 会被解码成**空格**，
+        # 于是线上文件名变成 `macos11 -arm64-…`，而 latest.json 里写的直链带 `+` →
+        # **404**。实测踩到。用 `min` 前缀表示"最低版本"更明确，也没有编码问题。
+        ARTIFACT="aircontrol-daemon-macos-min${SUFFIX}-${ARCH}-${VERSION}.zip"
         ;;
     linux)
         ARTIFACT="aircontrol-daemon-linux-${ARCH}-${VERSION}.zip"
@@ -270,7 +273,8 @@ EOF
 EOF
         exit 1
     fi
-    APK_NAME="aircontrol-app-android${ANDROID_MIN}+-${VERSION}.apk"
+    # 同上：不用 `+`（Gitee 会把它变成空格）
+    APK_NAME="aircontrol-app-android-min${ANDROID_MIN}-${VERSION}.apk"
     cp "$APP_PATH" "$OUT_DIR/$APK_NAME"
     echo "    已带上 APK：${APK_NAME}（内含版本 $APK_VER / minSdk $MIN_SDK ✅）"
 fi

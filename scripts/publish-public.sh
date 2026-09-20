@@ -275,51 +275,15 @@ self_check() {
 # 产物清单要在 ASSETS 收齐之后才能算，所以 latest.json 挪到后面写（见下方）。
 LATEST_JSON="$REPO_ROOT/dist/public-repo/latest.json"
 
-# ── 1. 同步用户文档 ───────────────────────────────────────────────────────────
-
-if [ "$SYNC_DOCS" = 1 ]; then
-    echo "==> 同步用户文档到公开仓"
-    PUBLIC_DIR="${AIRCONTROL_PUBLIC_DIR:-}"
-    if [ -z "$PUBLIC_DIR" ]; then
-        # 本地：与私有仓平级的克隆；CI：工作区下的临时目录
-        if [ -d "$REPO_ROOT/../aircontrol-public/.git" ]; then
-            PUBLIC_DIR="$REPO_ROOT/../aircontrol-public"
-        elif [ -d "$REPO_ROOT/../aircontrolpublicrepo/.git" ]; then
-            PUBLIC_DIR="$REPO_ROOT/../aircontrolpublicrepo"
-        else
-            PUBLIC_DIR="$(mktemp -d)/aircontrol-public"
-        fi
-    fi
-
-    if [ ! -d "$PUBLIC_DIR/.git" ]; then
-        echo "    克隆公开仓到 $PUBLIC_DIR"
-        git clone -q "$PUBLIC_REMOTE" "$PUBLIC_DIR"
-    fi
-
-    # origin 挂**两个 push 地址**：一条 push 同时到 GitHub 和 Gitee。
-    # 每次重设一遍而不是"没有才加"——否则换了 remote（本地 SSH ↔ CI 的 HTTPS 令牌）
-    # 会残留旧地址，推到一半失败。
-    git -C "$PUBLIC_DIR" remote set-url origin "$PUBLIC_REMOTE"
-    git -C "$PUBLIC_DIR" remote set-url --delete --push origin 2>/dev/null || true
-    git -C "$PUBLIC_DIR" remote set-url --add --push origin "$PUBLIC_REMOTE"
-    git -C "$PUBLIC_DIR" remote set-url --add --push origin "$GITEE_REMOTE"
-
-    rsync -a --delete --exclude '.git' "$REPO_ROOT/dist/public-repo/" "$PUBLIC_DIR/"
-    if git -C "$PUBLIC_DIR" diff --quiet && git -C "$PUBLIC_DIR" diff --cached --quiet; then
-        echo "    文档无变化"
-    elif [ "$DRY_RUN" = 1 ]; then
-        echo "    [dry-run] 文档有变化，未推送"
-    else
-        git -C "$PUBLIC_DIR" add -A
-        git -C "$PUBLIC_DIR" commit -q -m "docs: 同步用户文档（${TAG}）"
-        git -C "$PUBLIC_DIR" push -q origin HEAD
-        echo "    文档已推送（GitHub + Gitee）"
-    fi
-fi
-
-# ── 2. 收集本版本的产物 ───────────────────────────────────────────────────────
-
-# **只挑本版本的**：早先用 *.zip 通配，把上一版的包也传了上去（真踩过）。
+# ⚠️ latest.json 必须在**文档同步之前**生成。
+# 它是被 rsync 一起推上去的一个文件——生成晚了就赶不上这趟车，
+# 结果是客户端永远看到**上一个版本**（实测踩到：公开仓的 commit 是 v0.1.15，
+# 而里面的 latest.json 还写着 0.1.14）。
+# ⚠️ 顺序是有依赖的，不能随便挪：
+#     收产物 → 写 latest.json → 推文档 → 过闸 → 上传
+#   latest.json 里要写各平台的**直链和各产物自己的最低系统版本**，所以得先收产物；
+#   它又是随文档一起 rsync 推上去的，所以得在推文档之前写好。
+#   （实测踩过两头：先写后收 → 读到空产物清单；先推后写 → 版本永远慢一拍。）
 shopt -s nullglob
 ASSETS=("$ART_DIR"/*-"$VERSION".zip "$ART_DIR"/*-"$VERSION".apk "$ART_DIR"/SHA-256SUMS)
 shopt -u nullglob
@@ -404,6 +368,12 @@ write_latest_json() {
     sed 's/^/    /' "$LATEST_JSON"
 }
 
+# 闸必须在**推任何东西之前**跑。
+# 实测踩到：闸原来排在文档推送之后——等于"已经发出去了再检查"，
+# 那这道闸就永远拦不住文档里的敏感数据。
+security_gate
+source_leak_check
+
 if [ "$DRY_RUN" = 1 ]; then
     # dry-run 就**别改文件**——实测踩到：预演一次把 latest.json 写成了假版本号 9.9.9，
     # 而它是要推给所有客户端的版本事实源。
@@ -413,8 +383,51 @@ else
     write_latest_json
 fi
 
-security_gate
-source_leak_check
+# ── 1. 同步用户文档 ───────────────────────────────────────────────────────────
+
+if [ "$SYNC_DOCS" = 1 ]; then
+    echo "==> 同步用户文档到公开仓"
+    PUBLIC_DIR="${AIRCONTROL_PUBLIC_DIR:-}"
+    if [ -z "$PUBLIC_DIR" ]; then
+        # 本地：与私有仓平级的克隆；CI：工作区下的临时目录
+        if [ -d "$REPO_ROOT/../aircontrol-public/.git" ]; then
+            PUBLIC_DIR="$REPO_ROOT/../aircontrol-public"
+        elif [ -d "$REPO_ROOT/../aircontrolpublicrepo/.git" ]; then
+            PUBLIC_DIR="$REPO_ROOT/../aircontrolpublicrepo"
+        else
+            PUBLIC_DIR="$(mktemp -d)/aircontrol-public"
+        fi
+    fi
+
+    if [ ! -d "$PUBLIC_DIR/.git" ]; then
+        echo "    克隆公开仓到 $PUBLIC_DIR"
+        git clone -q "$PUBLIC_REMOTE" "$PUBLIC_DIR"
+    fi
+
+    # origin 挂**两个 push 地址**：一条 push 同时到 GitHub 和 Gitee。
+    # 每次重设一遍而不是"没有才加"——否则换了 remote（本地 SSH ↔ CI 的 HTTPS 令牌）
+    # 会残留旧地址，推到一半失败。
+    git -C "$PUBLIC_DIR" remote set-url origin "$PUBLIC_REMOTE"
+    git -C "$PUBLIC_DIR" remote set-url --delete --push origin 2>/dev/null || true
+    git -C "$PUBLIC_DIR" remote set-url --add --push origin "$PUBLIC_REMOTE"
+    git -C "$PUBLIC_DIR" remote set-url --add --push origin "$GITEE_REMOTE"
+
+    rsync -a --delete --exclude '.git' "$REPO_ROOT/dist/public-repo/" "$PUBLIC_DIR/"
+    if git -C "$PUBLIC_DIR" diff --quiet && git -C "$PUBLIC_DIR" diff --cached --quiet; then
+        echo "    文档无变化"
+    elif [ "$DRY_RUN" = 1 ]; then
+        echo "    [dry-run] 文档有变化，未推送"
+    else
+        git -C "$PUBLIC_DIR" add -A
+        git -C "$PUBLIC_DIR" commit -q -m "docs: 同步用户文档（${TAG}）"
+        git -C "$PUBLIC_DIR" push -q origin HEAD
+        echo "    文档已推送（GitHub + Gitee）"
+    fi
+fi
+
+# ── 2. 收集本版本的产物 ───────────────────────────────────────────────────────
+
+# **只挑本版本的**：早先用 *.zip 通配，把上一版的包也传了上去（真踩过）。
 
 if [ "$DRY_RUN" = 1 ]; then
     echo "==> [dry-run] 到此为止，未发布"
