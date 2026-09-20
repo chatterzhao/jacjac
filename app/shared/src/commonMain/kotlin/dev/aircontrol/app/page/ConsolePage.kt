@@ -3444,13 +3444,34 @@ private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx
                         when {
                             !session.running -> "已结束" +
                                 if (session.command.isNotBlank()) " · 之前跑 ${shortCommand(session.command)}" else ""
+                            // ⚠️ **「等待你处理」必须写出来，不能只靠圆点颜色。**
+                            //
+                            // 运行中的会话，副标题本来是命令名（`codex`/`zsh`）——那是**信息**，
+                            // 不是状态；而状态只有圆点颜色在表达。设计规范自己写着
+                            // "语义交给旁边的文字标签，这样色盲用户也能靠文字读懂"，
+                            // 但这里一直没接上：**恰恰是最要紧的那个状态**
+                            //（有审批卡着，不点它那边一直等）对色盲用户完全不可见。
+                            //
+                            // 只在 WARNING 时加字：其余状态用颜色扫就够了，
+                            // 每行都堆「运行中」反而把真正要行动的那条淹掉。
+                            session.active && ctx.activeDot() == DotState.WARNING ->
+                                listOf("等待你处理", shortCommand(session.command))
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · ")
                             session.command.isNotBlank() -> shortCommand(session.command)
                             session.windows > 1 -> "${session.windows} 个大脑"
                             else -> ""
                         },
                     )
                     fontSize(10f)
-                    color(Ds.Color2.textFaint)
+                    // 等待处理时把副标题也染成警示色，和圆点对上
+                    color(
+                        if (session.active && ctx.activeDot() == DotState.WARNING) {
+                            statusColor(ConnStatus.DISCONNECTED)
+                        } else {
+                            Ds.Color2.textFaint
+                        },
+                    )
                     marginTop(1f)
                 }
             }
