@@ -511,6 +511,19 @@ internal class ConsolePage : Pager() {
                     }
                 }
             }
+                // ── 「设备没连着，打不开会话」提示 ──
+                //
+                // 点会话时如果当前设备不通，**不打开**（指令发出去只会石沉大海），
+                // 而是说清楚现在是什么状态、并给一个「重连」——
+                // 让用户在这里就能修好，不用自己退到设置页去找。
+                vif({ ctx.drawerOpen }) {
+                    sessionDrawer(ctx, pageW, pageH)
+                }
+
+                vif({ ctx.settingsOpen }) {
+                    settingsOverlay(ctx, pageW, pageH)
+                }
+
                 vif({ ctx.connectPhase != ConnectPhase.IDLE }) {
                     View {
                         attr {
@@ -616,11 +629,6 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // ── 「设备没连着，打不开会话」提示 ──
-                //
-                // 点会话时如果当前设备不通，**不打开**（指令发出去只会石沉大海），
-                // 而是说清楚现在是什么状态、并给一个「重连」——
-                // 让用户在这里就能修好，不用自己退到设置页去找。
                 vif({ ctx.blockedSession.isNotEmpty() }) {
                     View {
                         attr {
@@ -695,13 +703,6 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                vif({ ctx.drawerOpen }) {
-                    sessionDrawer(ctx, pageW, pageH)
-                }
-
-                vif({ ctx.settingsOpen }) {
-                    settingsOverlay(ctx, pageW, pageH)
-                }
 
         }
     }
@@ -2435,10 +2436,16 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
  * 重启路由器，而真正该做的是回终端抄一串新的码。
  */
 private fun friendlyConnectError(raw: String): String = when {
-    raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ->
+    // 执行端拒绝时，客户端**可能只看到"连接被掐断"**（帧还没读到就断了）——
+    // 所以这两个信号都指向"码的问题"。不给用户看原始异常字符串：
+    // `Failed to parse HTTP response: the server prematurely closed the connection`
+    // 这种话对用户没有任何信息量。
+    raw.contains("prematurely closed", ignoreCase = true) ||
+        raw.contains("Failed to parse HTTP response", ignoreCase = true) ||
+        raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ->
         "连接码不对，或者已经失效。\n\n" +
             "连接码 3 分钟自动换一次，用过一次也立刻作废。\n\n" +
-            "去看**你启动执行端的那个终端窗口**——最新那串就显示在里面" +
+            "去看你启动执行端的那个终端窗口——最新那串就显示在里面" +
             "（图省事就直接扫它上面的二维码）。在那个窗口里按一下回车可以立刻换一个新的。"
     raw.contains("过旧") || raw.contains("E_CLIENT_TOO_OLD") ->
         "App 版本过旧，执行端不接受了。请先更新 App。"
@@ -3051,7 +3058,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     title = "连接码（PIN）",
                     // 连接码现在是**随机、限时、一次性的**（照远程桌面软件那套），
                     // 所以提示要跟着改——再说"启动时用 --pin 指定"会让人以为它是固定的。
-                    hint = "在**你启动执行端的那个终端窗口**里看：每次启动会随机生成 4 位数，" +
+                    hint = "在你启动执行端的那个终端窗口里看：每次启动会随机生成 4 位数，" +
                         "3 分钟内有效、连一次就换。窗口里那串就是最新的，直接抄；" +
                         "或者直接扫它上面的二维码，不用手输。",
                     placeholder = "执行端终端上显示的那 4 位数",
@@ -3062,7 +3069,18 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     attr { marginTop(14f) }
                     // 文案写「连接并保存」：说明这一下**不只是连**，还会记进历史。
                     // 只写「连接」的话，用户不知道历史是什么时候多出来的。
-                    actionButton("连接并保存", Ds.Color2.action) { ctx.connect() }
+                    // **按下后按钮自己也要变**：弹窗在屏幕中央，而用户的目光在按钮上。
+                    // 只靠弹窗反馈的话，按钮看起来毫无变化——用户会以为没点上而反复点
+                    // （实测被反馈过：「点击连接并保存没有交互，会感觉没点到」）。
+                    actionButton(
+                        label = {
+                            if (ctx.connectPhase == ConnectPhase.CONNECTING) "连接中…" else "连接并保存"
+                        },
+                        bg = {
+                            if (ctx.connectPhase == ConnectPhase.CONNECTING) Ds.Color2.neutralAction
+                            else Ds.Color2.action
+                        },
+                    ) { ctx.connect() }
                 }
             }
 
@@ -3079,7 +3097,15 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 View {
                     attr { flexDirectionRow(); alignItemsCenter(); marginTop(10f) }
                     field("aircontrol://connect?…", ctx.pairingText, flex = 1f) { ctx.pairingText = it }
-                    actionButton("连接并保存", Ds.Color2.action) { ctx.pair() }
+                    actionButton(
+                        label = {
+                            if (ctx.connectPhase == ConnectPhase.CONNECTING) "连接中…" else "连接并保存"
+                        },
+                        bg = {
+                            if (ctx.connectPhase == ConnectPhase.CONNECTING) Ds.Color2.neutralAction
+                            else Ds.Color2.action
+                        },
+                    ) { ctx.pair() }
                 }
             }
 

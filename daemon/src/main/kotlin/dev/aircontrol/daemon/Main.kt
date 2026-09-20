@@ -276,7 +276,17 @@ class DaemonServer(
                 if (!byToken) {
                     // 没有令牌（或令牌已失效）→ 走连接码，首次配对走这条
                     if (!pin.verify(msg.pin)) {
-                        sendJson(Error("E_AUTH", "pin mismatch"))
+                        // ⚠️ 发完错误帧**要等一下再关**。
+                        //
+                        // 立刻 close 的话，客户端在读那一帧之前连接就断了，
+                        // 于是它只看到"服务端提前关闭了连接"——**根本不知道是认证失败**
+                        // （实测：App 弹的是 `Failed to parse HTTP response: the server
+                        // prematurely closed the connection`，用户完全看不懂，
+                        // 而真实原因是连接码过期了）。
+                        //
+                        // 150ms 够帧出去，也不会让人等出感觉。
+                        sendJson(Error("E_AUTH", "连接码不对或已失效（3 分钟过期、用过一次也作废）"))
+                        delay(150)
                         close(CloseReason(CloseReason.Codes.NORMAL, "pin mismatch"))
                         return false
                     }
