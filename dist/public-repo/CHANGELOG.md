@@ -1125,9 +1125,9 @@ token(loadDeviceToken("${'$'}{ctx.activeHost}:${'$'}{ctx.activePort}"))
 ### 实测：核心链路通了
 
 ```
-zhaoyu@Mac aircontrol-phase1 % echo hello-from-phone
+user@mac aircontrol % echo hello-from-phone
 hello-from-phone
-zhaoyu@Mac aircontrol-phase1 %
+user@mac aircontrol %
 ```
 
 手机发命令 → 执行端执行 → 输出回到手机 ✓
@@ -1172,12 +1172,12 @@ zhaoyu@Mac aircontrol-phase1 %
 ### 实测通过的核心链路
 
 ```
-zhaoyu@Mac aircontrol-phase1 % echo hello-from-phone
+user@mac aircontrol % echo hello-from-phone
 hello-from-phone
-zhaoyu@Mac aircontrol-phase1 % pwd
-/Users/zhaoyu/Downloads/code/my-aircmd/aircontrol-phase1
-zhaoyu@Mac aircontrol-phase1 % whoami
-zhaoyu
+user@mac aircontrol % pwd
+/path/to/aircontrol
+user@mac aircontrol % whoami
+user
 ```
 
 手机发命令 → 执行端执行 → 输出回到手机 ✓ 发完输入框自动清空 ✓
