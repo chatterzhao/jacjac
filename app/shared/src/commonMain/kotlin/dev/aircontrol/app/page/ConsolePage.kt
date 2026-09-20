@@ -1798,6 +1798,13 @@ internal class ConsoleCtx(private val pagerId: String) {
         }
         AirClient.sendPrompt(cmd)
         command = ""
+        // ⚠️ **必须显式推空串给原生输入框**。
+        //
+        // Kuikly 的 `Input` 不会因为状态变量变化而同步原生 EditText
+        // （`ref {}` 只在创建时跑一次），所以 `command = ""` 只改了状态、
+        // 框里那串字还在。后果不只是难看：**再点一次「发送」会重复执行同一条命令**——
+        // 对 `rm` 这种是不可接受的（真机实测发现）。
+        commandInputRef?.view?.setText("")
     }
 
     private companion object {
@@ -2141,16 +2148,26 @@ private fun ViewContainer<*, *>.tabButton(
 ) {
     Button {
         attr {
-            marginLeft(6f)
-            padding(10f)
-            borderRadius(6f)
-            val base = if (active()) Color(activeBg) else Color(IDLE_BG)
+            marginLeft(Ds.Space.xs)
+            padding(Ds.Space.md)
+            borderRadius(Ds.Radius.control)
+            // ⚠️ **选中样式只有一种**，不再按选项各配一个色。
+            //
+            // 原来每个选项带自己的强调色（终端=#2F6FEB、屏幕=绿、截图=棕），
+            // 后果是实测看到的：**"终端"那个蓝正好是主操作蓝**——
+            // 它看起来永远像个被按下的主按钮；而三个色各自都像"选中"，
+            // 于是"当前到底是哪个视图"要靠猜（真机实测发现）。
+            //
+            // 选中 = 主操作蓝（这是"状态"），未选中 = 中灰。
+            // [activeBg] 参数保留但**不再使用**，等调用点清干净再删。
+            val base = if (active()) Ds.Color2.action else Ds.Color2.neutralAction
             backgroundColor(base)
             highlightBackgroundColor(dim(base))
             titleAttr {
                 text(label)
-                fontSize(13f)
-                color(Color.WHITE)
+                fontSize(Ds.Type.body)
+                // 未选中时文字压在中灰上，用正文色；选中时压在主操作蓝上，用白
+                color(if (active()) Color.WHITE else Ds.Color2.text)
             }
         }
         event { click { onClick() } }
