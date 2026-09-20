@@ -100,10 +100,12 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         }
         "deviceId" -> {
             deviceId = propValue as? String ?: ""
+            maybeConnect()
             true
         }
         "token" -> {
             token = propValue as? String ?: ""
+            maybeConnect()
             true
         }
         "maxWidth" -> {
@@ -132,6 +134,19 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     // ---- 连接 ----
 
+    /**
+     * 尝试连接。
+     *
+     * ⚠️ **每个属性 setter 都要调它**（host/port/pin/deviceId/token），
+     * 不能只在 `pin` 那一支调。
+     *
+     * 这里踩过坑：原来只有 `pin` 触发，于是当 Kuikly 把属性**按别的顺序**传下来
+     * （比如 pin 先到、host 还没到），这一次调用会因 host 为空**早退**，
+     * 而之后再也没人叫它 —— 表现成"已连接但终端一直空白"，
+     * 且执行端那边**一条 /term 日志都没有**（实测）。
+     *
+     * 每个分支都调一遍，顺序就无所谓了；[maybeConnect] 自己是幂等的。
+     */
     private fun maybeConnect() {
         if (host.isBlank()) return
         // 凭据：**连接码或设备令牌，有一个就行**。

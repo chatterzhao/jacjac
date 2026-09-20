@@ -2176,7 +2176,7 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
             pin(ctx.activePin)
             // 通道认证也要带上设备令牌：连接码是一次性的，/ws 已经用掉了它
             deviceId(loadOrCreateDeviceId())
-            token(loadDeviceToken("${'$'}{ctx.activeHost}:${'$'}{ctx.activePort}"))
+            token(loadDeviceToken("${ctx.activeHost}:${ctx.activePort}"))
         }
         event {
             // 通道自己的状态（「终端已连接/已断开」）单独放，
@@ -2206,7 +2206,7 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
             port(ctx.activePort)
             pin(ctx.activePin)
             deviceId(loadOrCreateDeviceId())
-            token(loadDeviceToken("${'$'}{ctx.activeHost}:${'$'}{ctx.activePort}"))
+            token(loadDeviceToken("${ctx.activeHost}:${ctx.activePort}"))
             // 手机屏不需要全分辨率；低帧率 + 只发变化已经够用
             maxWidth(1280)
             maxFps(5)
