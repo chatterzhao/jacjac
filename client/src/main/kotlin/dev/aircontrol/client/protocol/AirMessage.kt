@@ -21,7 +21,7 @@ sealed interface AirMessage
 const val CLIENT_PROTOCOL_VERSION: Int = 1
 
 /** 客户端应用版本；测试客户端跟主版本走即可。 */
-const val CLIENT_VERSION: String = "0.1.42"
+const val CLIENT_VERSION: String = "0.1.43"
 
 /**
  * 客户端→daemon 首条消息；pin 不符即断开。
@@ -100,6 +100,17 @@ data class Capabilities(
     val cost: String,
     /** 本机名——多机器时用来区分是哪一台。 */
     val host: String = "",
+    /**
+     * 执行端**有没有图形界面**。
+     *
+     * 服务器（Linux 无桌面）上是 false —— 那种机器上截图/屏幕画面**拿不到**，
+     * 手机端要据此显示"当前执行端没有桌面"，而不是给一块空白或一直转圈。
+     *
+     * 没有这个字段的话，手机只能靠"请求超时"去猜 —— 而用户看到的是
+     * **一个坏掉的功能**，不是**一个不存在的功能**，这两者该给的反馈完全不同。
+     */
+    val desktop: Boolean = true,
+
     /** 执行端应用版本 / 它讲的协议版本 / 它要求的最低客户端协议版本。 */
     val version: String = "",
     val protocol: Int = 0,

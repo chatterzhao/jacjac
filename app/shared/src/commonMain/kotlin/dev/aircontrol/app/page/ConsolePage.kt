@@ -354,7 +354,16 @@ internal class ConsolePage : Pager() {
                 vif({ ctx.connected && ctx.controlsOpen }) {
                     View {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                        actionButton("截图", Ds.Color2.surfaceHi) { AirClient.requestScreenshot() }
+                        actionButton("截图", Ds.Color2.surfaceHi) {
+                            // 没有桌面时**直接说清**，不发一个注定失败的请求。
+                            // 发出去的话，用户会看到"转了一会儿然后什么都没有" ✗ ——
+                            // 那比立刻说清糟得多：他会以为是自己网络的问题。
+                            if (ctx.executorHasDesktop) {
+                                AirClient.requestScreenshot()
+                            } else {
+                                ctx.status = "这台执行端没有图形界面，截不了屏。终端和命令不受影响。"
+                            }
+                        }
                         actionButton("心跳", Ds.Color2.surfaceHi) { AirClient.ping() }
                         actionButton("断开", Ds.Color2.destructive) { ctx.disconnectDevice(AirClient.activeId.orEmpty()) }
                     }
@@ -1115,6 +1124,17 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     var integration by observable("")
+
+    /**
+     * 执行端**有没有图形界面**。
+     *
+     * Linux 服务器上是 false —— 那种机器上截图/屏幕画面**拿不到**。
+     * 有了它才能说"这台没有桌面"，而不是给一块空白让人以为坏了。
+     */
+    var executorHasDesktop by observable(true)
+
+    /** 执行端主机名——多机器时用来区分，也让"在上面装个桌面"这句话有主语。 */
+    var executorHostName by observable("")
     var approvalsSupported by observable(false)
 
     /**
@@ -1532,6 +1552,8 @@ internal class ConsoleCtx(private val pagerId: String) {
         brains.addAll(device.brains)
         currentBrain = device.currentBrain
         integration = device.capabilities?.integration ?: ""
+        executorHasDesktop = device.capabilities?.desktop ?: true
+        executorHostName = device.capabilities?.host.orEmpty()
         approvalsSupported = device.capabilities?.approvals == "structured"
         // 连上了就把「连接中」弹窗收掉——它就是给"还没连上"这段时间用的
         if (connected && connectPhase == ConnectPhase.CONNECTING) {
@@ -2269,6 +2291,20 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
  * 终端解释不了的东西（GUI 弹窗）看这里。
  */
 private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = false) {
+    // 执行端没有桌面 → **不要挂 AirScreen**（那会白开一条通道然后一直空着），
+    // 直接画一块说明。
+    //
+    // 为什么不画"一块灰"了事：用户看到的会是"这个功能坏了"，
+    // 而真相是"这台机器没有这个功能" —— **两者该给的反馈完全不同**：
+    // 前者让人去修，后者让人换用别的视图。
+    vif({ !ctx.executorHasDesktop }) {
+        noDesktopPane(
+            ctx,
+            gapRight,
+            "当前执行端是 Linux 服务器，没有图形界面，看不到桌面。",
+        )
+    }
+    vif({ ctx.executorHasDesktop }) {
     AirScreen {
         attr {
             flex(1f)
@@ -2288,6 +2324,74 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
             // 不覆盖顶栏那个连接状态——两者是两件事：
             // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
             status { ctx.terminalStatus = it }
+        }
+    }
+    }
+}
+
+/**
+ * 「这个执行端没有桌面」的说明面板。
+ *
+ * 三件事说清：**为什么没有**、**什么还能用**、**想看得见该怎么办**。
+ * 只写"不可用"是没用的 —— 用户需要知道往哪走。
+ */
+private fun ViewContainer<*, *>.noDesktopPane(ctx: ConsoleCtx, gapRight: Boolean, why: String) {
+    View {
+        attr {
+            flex(1f)
+            marginTop(Ds.Space.sm)
+            marginRight(if (gapRight) 6f else 0f)
+            borderRadius(Ds.Radius.control)
+            backgroundColor(Ds.Color2.surface)
+            justifyContentCenter()
+            padding(Ds.Space.md)
+        }
+        // ⚠️ **句子要短**。
+        //
+        // 这块面板在"左右布局"下只占半屏宽，而中文字又宽——
+        // 第一版我写了三句完整的话，实测**左右两头都被切掉** ✗
+        // （截图里看到的是"是 Linux 服务器，没有图形界面，看…"，
+        //   开头和结尾都没了）。
+        //
+        // 现在拆成**一行一个短句**，每行都能在窄栏里放下。
+        Text {
+            attr {
+                text("没有图形界面")
+                fontSize(Ds.Type.body)
+                color(Ds.Color2.text)
+            }
+        }
+        Text {
+            attr {
+                text(if (ctx.executorHostName.isNotEmpty()) ctx.executorHostName else "执行端")
+                fontSize(Ds.Type.caption)
+                color(Ds.Color2.textFaint)
+                marginTop(Ds.Space.xs)
+            }
+        }
+        Text {
+            attr {
+                text("截图、屏幕画面看不到")
+                fontSize(Ds.Type.caption)
+                color(Ds.Color2.textDim)
+                marginTop(Ds.Space.md)
+            }
+        }
+        Text {
+            attr {
+                text("终端、命令、会话照常能用")
+                fontSize(Ds.Type.caption)
+                color(Ds.Color2.textDim)
+                marginTop(Ds.Space.xs)
+            }
+        }
+        Text {
+            attr {
+                text("想看桌面：给它装个图形界面")
+                fontSize(Ds.Type.micro)
+                color(Ds.Color2.link)
+                marginTop(Ds.Space.md)
+            }
         }
     }
 }
@@ -2443,21 +2547,28 @@ private fun compatOf(caps: Capabilities?): String {
  * 而它又不该长期占着屏幕——所以平时按布局占位，要看清时点开，看完关掉。
  */
 private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
-    View {
-        attr {
-            flex(1f)
-            marginTop(8f)
-            borderRadius(6f)
-            backgroundColor(Ds.Color2.bg)
-        }
-        Image {
+    // 没有桌面 → 一块说明，而且**不可点**（点了也没东西可放大）。
+    // 只画一块空白的话，用户会以为"还没加载出来"，然后反复点 ✗
+    vif({ !ctx.executorHasDesktop }) {
+        noDesktopPane(ctx, gapRight = false, "当前执行端是 Linux 服务器，没有图形界面，截不了屏。")
+    }
+    vif({ ctx.executorHasDesktop }) {
+        View {
             attr {
-                src(ctx.screenshotUri)
                 flex(1f)
+                marginTop(Ds.Space.sm)
+                borderRadius(Ds.Radius.control)
+                backgroundColor(Ds.Color2.bg)
             }
+            Image {
+                attr {
+                    src(ctx.screenshotUri)
+                    flex(1f)
+                }
+            }
+            // 整块可点：点哪儿都能放大
+            event { click { ctx.shotFullscreen = true } }
         }
-        // 整块可点：点哪儿都能放大
-        event { click { ctx.shotFullscreen = true } }
     }
 }
 

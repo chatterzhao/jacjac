@@ -33,7 +33,7 @@ const val MIN_SUPPORTED_CLIENT_PROTOCOL: Int = 1
  * CI 会核对它与 git tag 一致，不一致直接让发布失败——防止出现
  * 「tag 是 0.2.0、程序里却报 0.1.0」这种查起来最烦的漂移。
  */
-const val DAEMON_VERSION: String = "0.1.42"
+const val DAEMON_VERSION: String = "0.1.43"
 
 /**
  * 客户端→daemon 首条消息；pin 不符即断开。
@@ -152,6 +152,17 @@ data class Capabilities(
     val cost: String,
     /** 本机名——多机器时用来区分是哪一台。 */
     val host: String = "",
+    /**
+     * 执行端**有没有图形界面**。
+     *
+     * 服务器（Linux 无桌面）上是 false —— 那种机器上截图/屏幕画面**拿不到**，
+     * 手机端要据此显示"当前执行端没有桌面"，而不是给一块空白或一直转圈。
+     *
+     * 没有这个字段的话，手机只能靠"请求超时"去猜 —— 而用户看到的是
+     * **一个坏掉的功能**，不是**一个不存在的功能**，这两者该给的反馈完全不同。
+     */
+    val desktop: Boolean = true,
+
     /**
      * 执行端应用版本。
      *

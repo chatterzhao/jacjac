@@ -34,7 +34,18 @@ enum class BrainIntegration(
         approvals = approvals.wire,
         cost = cost.wire,
         host = localHostName(),
+        desktop = hasDesktop(),
     )
+
+    /**
+     * 这台机器有没有图形界面。
+     *
+     * 用 AWT 自己的判定（它已经探测过了），而不是猜操作系统 ——
+     * **Linux 也可以有桌面**，**Windows 也可以是 Server Core**，
+     * 按系统名去猜一定会猜错。见 [ScreenCapture] 的 warmup。
+     */
+    private fun hasDesktop(): Boolean =
+        !dev.aircontrol.daemon.screenshot.ScreenCapture.headlessDetected
 
     /** 宿主名：多机器时手机靠它区分是哪一台（用户可读，比 IP 友好）。 */
     private fun localHostName(): String =

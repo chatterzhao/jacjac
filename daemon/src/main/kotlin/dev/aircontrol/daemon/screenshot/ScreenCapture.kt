@@ -17,11 +17,24 @@ object ScreenCapture {
     // 协程都复用这个已就绪的单例。
     private val robot: Robot by lazy { Robot() }
 
+    /**
+     * 这台机器有没有可用的图形界面。
+     *
+     * [warmUp] 跑完之后才准 —— 它的探测比 `GraphicsEnvironment.isHeadless()`
+     * 更可靠（有些环境 isHeadless 说不是，Toolkit 初始化仍然失败）。
+     * 初值取 AWT 的判断，作为 warmUp 之前的兜底。
+     */
+    @Volatile
+    var headlessDetected: Boolean = true
+        private set
+
     fun warmUp() {
         CompletableFuture.runAsync {
             runCatching {
                 Toolkit.getDefaultToolkit()
                 robot
+            }.onSuccess {
+                headlessDetected = false
             }.onFailure {
                 // 无图形界面（服务器）时这里必然失败——**这不是错误，是这台机器的属性**。
                 // 以前打的是 `warmup failed: java.awt.AWTException: headless environment`，
@@ -32,6 +45,15 @@ object ScreenCapture {
                     it.message?.contains("headless", ignoreCase = true) == true ||
                     it is java.awt.AWTException && it.message?.contains("headless", ignoreCase = true) == true
                 if (headless) {
+                    // ⚠️ **必须在这里把标志置真**。
+                    //
+                    // 初值取的是 `GraphicsEnvironment.isHeadless()` —— 而 Java
+                    // 是**惰性探测**的：在真正碰 Toolkit 之前它经常返回 false，
+                    // 哪怕这台机器根本没有图形界面。于是：
+                    //   初值 false → warmup 失败（确实没桌面）→ 但没人改这个值
+                    //   → 服务端报 desktop=true → **手机端以为有桌面** ✗
+                    // 实测就是这样：lefi 上"屏幕"视图仍是一块空白，说明没出来。
+                    headlessDetected = true
                     System.err.println("[daemon] 这台机器没有图形界面（服务器）：")
                     System.err.println("[daemon]   截图 / 屏幕画面功能不可用 —— 点它会提示这个原因；")
                     System.err.println("[daemon]   终端、命令、会话、审批都不受影响，照常能用。")
