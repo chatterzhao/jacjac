@@ -49,6 +49,7 @@ import io.ktor.server.application.install
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.origin
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
@@ -134,6 +135,15 @@ class DaemonServer(
     private val pin: PinCode,
     /** 已授权设备的令牌。首次连接码配对后发一个，之后重连免连接码。 */
     private val devices: DeviceTokens = DeviceTokens(),
+    /**
+     * 永久连接码（6 位、SHA-256 存储、可删除）。
+     *
+     * ⚠️ 它**必须**跟 [throttle] 一起用：6 位只有 100 万种组合，
+     * 不限速的永久码等于没锁。见 [PermCode] 与 [AuthThrottle] 的注释。
+     */
+    private val perm: PermCode = PermCode(defaultHome()),
+    /** 认证失败限速。永久码的安全完全押在它身上。 */
+    private val throttle: AuthThrottle = AuthThrottle(),
     private val tmux: TmuxSession = TmuxSession(),
     /** `auto` 或具体接入层 id（`--integration`），见 [IntegrationSelector]。 */
     private val requestedIntegration: String = "auto",
@@ -221,7 +231,7 @@ class DaemonServer(
 
     // ---- WS ----
 
-    private suspend fun WebSocketSession.handleClient() {
+    private suspend fun DefaultWebSocketServerSession.handleClient() {
         // 允许多个客户端同时在线（多台手机 / 一台手机多个页面）。
         // 早先这里是"只允许一个"，导致第二台设备永远连不上。
         clients.add(this)
@@ -258,7 +268,13 @@ class DaemonServer(
      * 失败时先发错误帧再**显式正常关闭**（而不是抛异常让 Ktor 带着缓冲帧硬关），
      * 否则客户端可能先看到断开、拿不到 E_AUTH。
      */
-    private suspend fun WebSocketSession.authenticate(): Boolean {
+    /** 首次生成时能拿到明文；之后为空（只存哈希）。给启动横幅用。 */
+    fun permDisplay(): String = perm.display
+
+    /** 换一个永久码，返回新的明文（给终端的按键用）。 */
+    fun rotatePerm(): String = perm.rotate()
+
+    private suspend fun DefaultWebSocketServerSession.authenticate(): Boolean {
         val first = withTimeoutOrNull(10_000) {
             val frame = incoming.receive()
             frame as? Frame.Text ?: throw IllegalArgumentException("binary frame")
@@ -272,10 +288,35 @@ class DaemonServer(
                 // 跑回电脑前看新码，那是没法用的。
                 // 令牌是 32 字节随机（不可枚举），跟 4 位连接码不是一回事——
                 // 拿短码当长期凭证才是不安全的做法。
+                // 来源标识：优先用真实远端地址。
+                val source = call.request.origin.remoteHost
+                val (ok, waitMs) = throttle.allowed(source)
+                if (!ok) {
+                    sendJson(
+                        Error(
+                            "E_THROTTLED",
+                            "尝试太频繁了，请等 ${AuthThrottle.humanWait(waitMs)} 后再试。" +
+                                "（连续输错会越锁越久。忘了码就用临时码连，或去执行端终端换一个永久码。）",
+                        ),
+                    )
+                    delay(150)
+                    close(CloseReason(CloseReason.Codes.NORMAL, "throttled"))
+                    return false
+                }
+                // 三条路，**从强到弱**：设备令牌 → 永久码 → 临时码。
+                // 令牌最强（32 字节，不可枚举），永久码次之（要限速兜着），
+                // 临时码最弱但自保（3 分钟 + 一次即废）。
                 val byToken = devices.verify(msg.deviceId, msg.token)
                 if (!byToken) {
                     // 没有令牌（或令牌已失效）→ 走连接码，首次配对走这条
-                    if (!pin.verify(msg.pin)) {
+                    val byPerm = perm.verify(msg.pin)
+                    if (!byPerm && !pin.verify(msg.pin)) {
+                        val lockMs = throttle.recordFailure(source)
+                        val extra = if (lockMs > 0) {
+                            "（已锁 ${AuthThrottle.humanWait(lockMs)}）"
+                        } else {
+                            ""
+                        }
                         // ⚠️ 发完错误帧**要等一下再关**。
                         //
                         // 立刻 close 的话，客户端在读那一帧之前连接就断了，
@@ -285,7 +326,12 @@ class DaemonServer(
                         // 而真实原因是连接码过期了）。
                         //
                         // 150ms 够帧出去，也不会让人等出感觉。
-                        sendJson(Error("E_AUTH", "连接码不对或已失效（3 分钟过期、用过一次也作废）"))
+                        sendJson(
+                            Error(
+                                "E_AUTH",
+                                "连接码不对或已失效（3 分钟过期、用过一次也作废）$extra",
+                            ),
+                        )
                         delay(150)
                         close(CloseReason(CloseReason.Codes.NORMAL, "pin mismatch"))
                         return false
@@ -396,6 +442,7 @@ class DaemonServer(
         // 就被拒了——表现成"已连接但终端一片空白"（实测踩到，而且是盯着
         // 渲染出来的界面才发现的：代码全对，屏幕是空的）。
         if (!devices.verify(params["deviceId"].orEmpty(), params["token"].orEmpty()) &&
+            !perm.verify(params["pin"].orEmpty()) &&
             !pin.verify(params["pin"].orEmpty())
         ) {
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
@@ -471,6 +518,7 @@ class DaemonServer(
         // 就被拒了——表现成"已连接但终端一片空白"（实测踩到，而且是盯着
         // 渲染出来的界面才发现的：代码全对，屏幕是空的）。
         if (!devices.verify(params["deviceId"].orEmpty(), params["token"].orEmpty()) &&
+            !perm.verify(params["pin"].orEmpty()) &&
             !pin.verify(params["pin"].orEmpty())
         ) {
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
@@ -996,6 +1044,15 @@ class DaemonServer(
     }
 }
 
+/**
+ * 配置目录：`~/.aircontrol`。
+ *
+ * 抽成函数是因为**测试要能换掉它**——用例不该往真实的
+ * `~/.aircontrol` 里写东西（踩过：跑完测试留下一堆垃圾记录）。
+ */
+fun defaultHome(): java.nio.file.Path =
+    java.nio.file.Path.of(System.getProperty("user.home"), ".aircontrol")
+
 fun main(args: Array<String>) {
     val port = args.getOption("--ws-port")?.toIntOrNull() ?: 8080
     // 不传 `--pin` 就是**安全默认值**：随机 4 位、3 分钟有效、连接一次即废。
@@ -1015,6 +1072,7 @@ fun main(args: Array<String>) {
     val server = DaemonServer(
         port = port,
         pin = pin,
+        perm = PermCode(defaultHome()),
         tmux = TmuxSession(session),
         requestedIntegration = requested,
         apkPath = apkPath,
@@ -1023,6 +1081,18 @@ fun main(args: Array<String>) {
     val initial = server.initialIntegration()
     println("[daemon] 接入层初始 ${initial.integration.id}：${initial.reason}")
     println("[daemon] 会话 '$session'，钩子端点 POST /hook/permission，--integration=$requested")
+    // 永久码：只在**首次生成**时能打印明文（之后只存哈希，读不回来）。
+    // 所以这里必须提示用户"抄下来"——错过这次就只能换一个。
+    if (server.permDisplay().isNotEmpty()) {
+        println()
+        println("[daemon] ══════════════════════════════════════════════════")
+        println("[daemon] 永久连接码：${server.permDisplay()}")
+        println("[daemon]   你自己的手机用这个，**不用赶 3 分钟**。")
+        println("[daemon]   它只存哈希、不存明文——**错过这次就得换一个**，请现在记下。")
+        println("[daemon]   换一个：在执行端按 d 回车（旧的立刻作废）。")
+        println("[daemon] ══════════════════════════════════════════════════")
+        println()
+    }
     println(
         if (apkPath != null) "[daemon] 安装包分发：http://<本机地址>:$port/aircontrol.apk（来自 $apkPath）"
         else "[daemon] 未配置 --apk，手机无法从本机下载安装包（/update 仍可用）",
@@ -1031,7 +1101,7 @@ fun main(args: Array<String>) {
     pin.onRotate = { printPairing(port, it, session) }
     printPairing(port, pin, session)
     rotatePinOnExpiry(port, pin)
-    watchStdinForRefresh(pin)
+    watchStdinForRefresh(pin) { server.rotatePerm() }
     server.start()
 }
 
@@ -1095,20 +1165,43 @@ private fun rotatePinOnExpiry(port: Int, pin: PinCode) {
  * 没有 tty 的环境里）。刷新是便利功能，不能因为它在无终端环境下失败
  * 就把整个服务带崩。
  */
-private fun watchStdinForRefresh(pin: PinCode) {
-    if (pin.isFixed) return
+private fun watchStdinForRefresh(pin: PinCode, onRotatePerm: (() -> String)? = null) {
     val t = Thread({
         runCatching {
             val reader = System.`in`.bufferedReader()
             while (true) {
                 val line = reader.readLine() ?: break
-                // 回车（空行）或 r 都换码——两种直觉都能用
-                if (line.isBlank() || line.trim().equals("r", ignoreCase = true)) {
-                    pin.refresh()   // 打印由 onRotate 回调负责
+                val cmd = line.trim().lowercase()
+                when {
+                    // 回车（空行）或 r 都换**临时码**——两种直觉都能用
+                    line.isBlank() || cmd == "r" -> if (!pin.isFixed) pin.refresh()
+                    // d = 删掉永久码并换一个新的。这是用户说的"除非用户删除"。
+                    cmd == "d" -> {
+                        val fresh = onRotatePerm?.invoke()
+                        println()
+                        println("[daemon] ══════════════════════════════════════════════════")
+                        if (fresh != null) {
+                            println("[daemon] 永久连接码已换新：$fresh")
+                            println("[daemon]   旧的那个**立刻作废**——已经配过的设备令牌不受影响，")
+                            println("[daemon]   所以不用重新配对你的手机。")
+                        } else {
+                            println("[daemon] 没有永久码可换。")
+                        }
+                        println("[daemon] ══════════════════════════════════════════════════")
+                        println()
+                    }
+                    // h = 帮助：终端上没有任何提示的话，没人知道能敲什么
+                    cmd == "h" || cmd == "?" -> {
+                        println()
+                        println("[daemon] 回车/r = 换一个临时连接码（3 分钟那个）")
+                        println("[daemon] d      = 删掉永久连接码并换一个新的")
+                        println("[daemon] h      = 显示这段帮助")
+                        println()
+                    }
                 }
             }
         }
-    }, "aircontrol-pin-refresh")
+    }, "aircontrol-stdin")
     t.isDaemon = true
     t.start()
 }

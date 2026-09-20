@@ -21,7 +21,7 @@ sealed interface AirMessage
 const val CLIENT_PROTOCOL_VERSION: Int = 1
 
 /** 客户端应用版本；测试客户端跟主版本走即可。 */
-const val CLIENT_VERSION: String = "0.1.35"
+const val CLIENT_VERSION: String = "0.1.36"
 
 /**
  * 客户端→daemon 首条消息；pin 不符即断开。
