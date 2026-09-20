@@ -139,12 +139,17 @@ class PermCode(private val home: Path) {
          * - 大小写字母 + 数字 + 少量符号（用户明确要的"数字字母符号大小写"）
          * - **去掉 `0`/`O`/`o` 和 `1`/`l`/`I`**：码是要肉眼抄到手机上的，
          *   认错一个字符就等于连不上，而这类错误在等宽/非等宽字体下都常见
-         * - 符号只留 `-_.!@#`：够用，而且**在手机上不用切键盘页**就能敲到
+         * - **符号只留 `-_.@`**：这三个在 URL 和 shell 里都是安全的。
+         *
+         *   ⚠️ 一开始放了 `!` 和 `#`，**实测生成的第一个码就是 `y#vj!!`** ——
+         *   而 `#` 是 URL 的片段分隔符、`!` 在 shell 里是历史展开：
+         *   这种码**根本没法通过连接串传过去**（`...#pin=y#vj!!` 会被截断）。
+         *   密码学上没问题，工程上直接不能用。
          *
          * ⚠️ 由此得到一个必须传达给用户的约束：**码区分大小写**。
          * 手机输入法默认首字母大写、还可能自动纠正——所以界面上必须写明。
          */
-        const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789-_.!@#"
+        const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789-_.@"
 
         /** 空间大小，用于文档和测试断言（62^6）。 */
         val SPACE: Long = run {

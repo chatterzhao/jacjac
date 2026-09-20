@@ -84,6 +84,40 @@ class PairingGateTest {
     }
 
     @Test
+    fun `无界面时可以用 approve 文件批准`() = runBlocking {
+        // 这条对应真实的部署场景：服务器上没有 tmux、又是 nohup 起的，
+        // stdin 是断开的，敲不了 y。所以额外认一个文件。
+        val home = java.nio.file.Files.createTempDirectory("aircontrol-approve")
+        try {
+            val gate = PairingGate(timeoutMs = 5_000)
+            gate.watchApprovalFile(home)
+            val asked = async { gate.requestApproval("phone") { } }
+            withTimeout(2_000) { while (!gate.awaiting) delay(5) }
+            java.nio.file.Files.writeString(home.resolve("approve"), "y\n")
+            assertEquals(true, asked.await())
+        } finally {
+            home.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `approve 文件用完即删——否则下一个设备会被自动批准`() {
+        val home = java.nio.file.Files.createTempDirectory("aircontrol-approve2")
+        try {
+            java.nio.file.Files.writeString(home.resolve("approve"), "y\n")
+            val gate = PairingGate(timeoutMs = 300)
+            gate.watchApprovalFile(home)
+            Thread.sleep(900)          // 让轮询跑一轮
+            assertFalse(
+                java.nio.file.Files.exists(home.resolve("approve")),
+                "文件必须被删掉：留着会变成\"永久自动批准\"",
+            )
+        } finally {
+            home.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun `没人等的时候敲 y 不会被当成什么`() {
         val gate = PairingGate(timeoutMs = 1_000)
         assertFalse(gate.decide(true), "没有待批项时 decide 应当返回 false（幂等）")

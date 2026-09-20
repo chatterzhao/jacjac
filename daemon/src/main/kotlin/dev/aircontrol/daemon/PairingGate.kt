@@ -19,6 +19,25 @@ import java.util.concurrent.ConcurrentHashMap
  * 这就是蓝牙配对、AirDrop、SSH 首次连接的做法：
  * **码不是通行证，人点的那一下才是。**
  *
+ * ## 无界面的服务器怎么同意
+ *
+ * 提示打在**执行端进程的 stdout** 上。所以：
+ *
+ * - **在 SSH 里前台跑** → 提示直接出现在你眼前，敲 `y` 回车 ✓
+ * - **用 tmux/screen 跑** → 随时 attach 回去，一样敲 `y` ✓
+ * - **`nohup ... &` 起的（stdin 断开了）** → 敲不了字 ✗
+ *
+ * 最后那种是最常见的部署方式（服务器上谁不用 nohup），所以这里**额外认一个文件**：
+ *
+ * ```sh
+ * echo y > ~/.aircontrol/approve    # 同意
+ * echo n > ~/.aircontrol/approve    # 拒绝
+ * ```
+ *
+ * 任何 SSH 会话都能做。**这不是降低安全性** —— 能写这个文件的人，
+ * 本来就已经有这台机器的 shell 了；对"拿到码但没有 shell"的攻击者，
+ * 它一点帮助都没有。
+ *
  * ## 跟 [ApprovalBroker] 的区别
  *
  * 那个是 CLI（大脑）请求**执行某个工具**的许可，提示推给**手机**；
@@ -73,6 +92,32 @@ class PairingGate(
 
     /** 有没有正在等回答的。终端用它决定"这一行 y/n 是回答谁"。 */
     val awaiting: Boolean get() = pending != null
+
+    /**
+     * 轮询文件形式的答复 —— 给**没有 tmux、又是 nohup 起的**服务器用。
+     *
+     * 每 500ms 看一次 `~/.aircontrol/approve`：有内容就当作答复并**立刻删掉**
+     * （删掉是为了"一次答复只生效一次"——留着的话下一个设备会被自动批准，
+     * 那等于把审批变成了常开）。
+     */
+    private fun pollFile(home: java.nio.file.Path) {
+        val f = home.resolve("approve")
+        Thread({
+            while (true) {
+                runCatching {
+                    if (java.nio.file.Files.exists(f)) {
+                        val txt = java.nio.file.Files.readString(f).trim().lowercase()
+                        java.nio.file.Files.deleteIfExists(f)
+                        if (txt.isNotEmpty()) decide(txt.startsWith("y"))
+                    }
+                }
+                try { Thread.sleep(500) } catch (_: InterruptedException) { return@Thread }
+            }
+        }, "aircontrol-approve-file").apply { isDaemon = true }.start()
+    }
+
+    /** 启动文件轮询。构造函数里不自动起——测试不该在后台留线程。 */
+    fun watchApprovalFile(home: java.nio.file.Path) = pollFile(home)
 
     /** 关掉时把在途的作废（不当作拒绝——连接断了不等于用户拒绝）。 */
     fun cancelAll() {

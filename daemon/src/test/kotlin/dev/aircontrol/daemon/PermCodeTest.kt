@@ -56,6 +56,16 @@ class PermCodeTest {
     }
 
     @Test
+    fun `字母表里不能有 URL 或 shell 里危险的字符`() {
+        // 这条是**工程约束**，不是密码学约束。
+        // 实测踩到：生成的第一个码是 `y#vj!!`，而 `#` 是 URL 片段分隔符、
+        // `!` 在 shell 里是历史展开——这种码根本没法通过连接串传过去。
+        for (bad in listOf('#', '!', '&', '?', '/', '\\', ' ', '\'', '"', '`', '$', ';', '|', '<', '>', '*', '(', ')', '[')) {
+            assertFalse(bad in PermCode.ALPHABET, "'$bad' 在 URL/shell 里危险，不该在字母表里")
+        }
+    }
+
+    @Test
     fun `大小写敏感——大小写算不同的码`() {
         val p = PermCode(freshHome())
         val lower = p.display.lowercase()

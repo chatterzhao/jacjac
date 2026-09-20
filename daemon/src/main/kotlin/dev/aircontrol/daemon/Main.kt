@@ -276,6 +276,9 @@ class DaemonServer(
     /** 给终端 stdin 循环用：它来判断"这一行是不是在回答配对询问"。 */
     fun pairingGate(): PairingGate = gate
 
+    /** 起"文件形式批准"的轮询——给 nohup 起的、没有终端的服务器用。 */
+    fun watchApprovalFile() = gate.watchApprovalFile(defaultHome())
+
     /** 换一个永久码，返回新的明文（给终端的按键用）。 */
     fun rotatePerm(): String = perm.rotate()
 
@@ -1144,6 +1147,9 @@ fun main(args: Array<String>) {
         println("[daemon]   注意区分大小写，照着抄（手机输入法可能自作主张把首字母大写）。")
         println("[daemon]   它只存哈希、不存明文——错过这次就得换一个，请现在记下。")
         println("[daemon]   换一个：在执行端按 d 回车（旧的立刻作废）。")
+    println("[daemon]   新设备首次连接要你在这里按 y 同意；")
+    println("[daemon]   如果没有可交互的终端（nohup 起的），用：")
+    println("[daemon]       echo y > ~/.aircontrol/approve")
         println("[daemon] ══════════════════════════════════════════════════")
         println()
     }
@@ -1156,6 +1162,7 @@ fun main(args: Array<String>) {
     printPairing(port, pin, session)
     rotatePinOnExpiry(port, pin)
     watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate())
+    server.watchApprovalFile()
     server.start()
 }
 
