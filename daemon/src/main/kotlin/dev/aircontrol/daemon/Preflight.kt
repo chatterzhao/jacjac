@@ -53,8 +53,22 @@ object Preflight {
 
     fun isInteractive(): Boolean = System.console() != null
 
-    /** 跑一遍检测。不提问、不改系统、不联网（公网地址只从网卡读，不做外部查询）。 */
-    fun inspect(): Report {
+    /**
+     * 跑一遍检测。不提问、不改系统。
+     *
+     * ⚠️ **公网地址必须问外面，不能只看网卡。**
+     *
+     * 云服务器（腾讯云 / AWS / 阿里云…）的公网 IP 是 **NAT 映射**的，
+     * **网卡上只有内网地址**（实测：一台腾讯云机器网卡上是 `10.x.x.x`，
+     * 而它的公网是 `1.x.x.x`）。所以"扫网卡找公网"这套在云上**永远查不到** ✗
+     *
+     * 第一版就是这么写的，于是云服务器的连接卡里**没有公网那一行** ——
+     * 而"能公网直连"恰恰是云服务器相对家用电脑最大的优势，正是最该显示的那条。
+     *
+     * 代价：要往外发一个请求（把本机 IP 暴露给那个服务）。这是**可选**的，
+     * 拿不到就留空 —— 内网和 Tailscale 那两条路照样能用。
+     */
+    fun inspect(probePublic: Boolean = true): Report {
         val lan = mutableListOf<String>()
         val ts = mutableListOf<String>()
         val pub = mutableListOf<String>()
@@ -79,23 +93,65 @@ object Preflight {
                 }
         }
 
+        // 网卡上"看起来像公网"的地址**不算数**（多半是多播/隧道地址）。
+        // 真的公网地址只能问外面。
+        val realPublic = if (probePublic) queryPublicIp() else null
+
         val hasTmux = runCatching {
             ProcessBuilder("tmux", "-V").redirectErrorStream(true).start().waitFor() == 0
         }.getOrDefault(false)
 
+        val publicList = realPublic?.let { listOf(it) } ?: emptyList()
+
         val reach = when {
             ts.isNotEmpty() -> Reach.TAILSCALE
-            pub.isNotEmpty() -> Reach.PUBLIC
+            publicList.isNotEmpty() -> Reach.PUBLIC
             else -> Reach.LAN_ONLY
         }
 
-        return Report(reach, lan.distinct(), ts.distinct(), pub.distinct(), hasTmux, advice(reach, lan, ts))
+        return Report(
+            reach, lan.distinct(), ts.distinct(), publicList, hasTmux,
+            advice(reach, lan, ts, publicList),
+        )
+    }
+
+    /**
+     * 问外面"我的公网 IP 是多少"。
+     *
+     * 串行试几个服务，**总预算 4 秒**（每个 1.5 秒）—— 启动不能被它拖住，
+     * 拿不到就返回 null，界面上少一行而整个程序照常跑。
+     *
+     * 选的都是只回纯文本的轻量端点（不用 JSON 解析，也少一层出错的可能）。
+     */
+    private fun queryPublicIp(): String? {
+        val endpoints = listOf(
+            "https://api.ipify.org",
+            "https://ifconfig.me/ip",
+            "https://ipv4.icanhazip.com",
+        )
+        for (url in endpoints) {
+            val got = runCatching {
+                val p = ProcessBuilder("curl", "-fsS", "--max-time", "2", url)
+                    .redirectErrorStream(true).start()
+                val out = p.inputStream.bufferedReader().readText().trim()
+                if (p.waitFor() == 0) out else ""
+            }.getOrNull().orEmpty()
+            // 只接受"看起来是 IPv4"的返回：有些网络环境下 curl 拿到的是
+            // 运营商/门户的 HTML 页面，那种东西塞进连接卡里毫无意义。
+            if (got.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) return got
+        }
+        return null
     }
 
     private fun tailscaleOctet(ip: String): Int =
         ip.split('.').getOrNull(1)?.toIntOrNull() ?: -1
 
-    private fun advice(reach: Reach, lan: List<String>, ts: List<String>): List<String> = buildList {
+    private fun advice(
+        reach: Reach,
+        lan: List<String>,
+        ts: List<String>,
+        pub: List<String>,
+    ): List<String> = buildList {
         when (reach) {
             Reach.TAILSCALE -> {
                 add("检测到 Tailscale 地址 ${ts.first()} —— **手机也用这个地址最稳**。")
@@ -105,10 +161,11 @@ object Preflight {
                 }
             }
             Reach.PUBLIC -> {
-                add("这台机器有公网地址，但**能不能连上还取决于是不是真的能穿进来**：")
-                add("  路由器要做了端口转发，或者云服务器的防火墙/安全组放行了这个端口。")
-                add("  不确定就先试局域网或 Tailscale —— 那条路不用配置网络。")
-                add("手机端如果不在同一个网络，需要能访问这个公网地址。")
+                add("这台机器有公网地址 ${pub.first()}（手机在**任何网络**都能连它）。")
+                add("  但还要确认这个端口真的放行了：")
+                add("    · 云服务器 → 安全组 / 防火墙规则里放行本端口")
+                add("    · 家里路由器 → 做端口转发")
+                add("  不确定的话，也可以用 Tailscale，那条路不用碰网络配置。")
             }
             Reach.LAN_ONLY -> {
                 add("只检测到局域网地址 ${lan.firstOrNull() ?: "（无）"}。")

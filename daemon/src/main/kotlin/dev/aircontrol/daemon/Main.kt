@@ -1189,14 +1189,37 @@ private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer) {
     val pre = Preflight.inspect()
     val perm = server.permDisplay()
 
-    val rows = mutableListOf<Pair<String, String>>()
-    pre.tailscaleIps.firstOrNull()?.let { rows += "Tailscale" to "$it:$port" }
-    pre.lanIps.firstOrNull()?.let { rows += "局域网" to "$it:$port" }
-    pre.publicIps.firstOrNull()?.let { rows += "公网" to "$it:$port" }
+    // 顺序 = **能用范围从大到小**：
+    //   Tailscale（任何网络、无需配置）
+    //   → 公网（任何网络、但端口要放行）
+    //   → 局域网（只有同一个网络时能用）
+    //
+    // ⚠️ 局域网**不能排前面**：云服务器的内网地址（10.x）对手机是**不可达**的，
+    // 而它偏偏是唯一"看起来像本机地址"的那条，用户会先试它然后以为坏了
+    // （实测：一台腾讯云机器上，卡片第一行给的是 10.0.0.12，纯粹浪费时间）。
+    data class Addr(val label: String, val host: String, val note: String)
+    val rows = mutableListOf<Addr>()
+    pre.tailscaleIps.firstOrNull()?.let {
+        rows += Addr("Tailscale", "$it:$port", "任何网络可用，无需配置")
+    }
+    pre.publicIps.firstOrNull()?.let {
+        rows += Addr("公网", "$it:$port", "任何网络可用，端口要放行")
+    }
+    if (rows.isEmpty()) {
+        // 没有 Tailscale 也没有公网 → 只剩局域网可试，那就排第一
+        pre.lanIps.firstOrNull()?.let {
+            rows += Addr("局域网", "$it:$port", "手机需与它同一个网络")
+        }
+    } else {
+        pre.lanIps.firstOrNull()?.let {
+            rows += Addr("局域网", "$it:$port", "同一个 Wi-Fi 时最快")
+        }
+    }
 
     // ⚠️ **不能用 padEnd 对齐**：中文是双宽字符，按"字符个数"补空格
     // 出来的框线是歪的（实测第一版就是歪的）。要按**显示宽度**算。
-    val W = 60
+    // 宽度按**最长那行**定：地址行 = 2 + 10 + 24 + 备注(最多 13 字 = 26 显示宽)
+    val W = 66
     fun pad(text: String, width: Int): String {
         // 显式 Int：sumOf 的 Int/Long 两个重载会歧义（编译报错过）
         val shown: Int = text.fold(0) { acc, c -> acc + if (c.code > 0x2E7F) 2 else 1 }
@@ -1212,12 +1235,8 @@ private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer) {
     if (rows.isEmpty()) {
         row("  （没检测到任何可用地址）")
     } else {
-        rows.forEachIndexed { i, (label, addr) ->
-            val mark = if (i == 0) " ←先用这个" else ""
-            row("  " + pad(label, 10) + addr + mark)
-        }
-        if (rows.any { it.first == "公网" }) {
-            row("  （公网还需路由器端口转发 / 安全组放行）")
+        rows.forEach { a ->
+            row("  " + pad(a.label, 10) + pad(a.host, 24) + a.note)
         }
     }
     println("  ╠" + "═".repeat(W) + "╣")
