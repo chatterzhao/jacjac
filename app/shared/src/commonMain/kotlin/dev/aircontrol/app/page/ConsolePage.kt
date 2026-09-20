@@ -226,7 +226,7 @@ internal class ConsolePage : Pager() {
                         }
                         View {
                             attr { marginTop(8f) }
-                            actionButton("+ 新建连接", Ds.Color2.success) { ctx.startNewConnection() }
+                            actionButton("+ 新建连接", Ds.Color2.successFill) { ctx.startNewConnection() }
                         }
                     }
                 }
@@ -345,7 +345,7 @@ internal class ConsolePage : Pager() {
                         View {
                             attr { flexDirectionRow(); marginTop(8f) }
                             actionButton("拒绝", Ds.Color2.destructive) { ctx.decideApproval(allow = false) }
-                            actionButton("批准", Ds.Color2.success) { ctx.decideApproval(allow = true) }
+                            actionButton("批准", Ds.Color2.successFill) { ctx.decideApproval(allow = true) }
                         }
                     }
                 }
@@ -477,7 +477,7 @@ internal class ConsolePage : Pager() {
                         attr {
                             text("屏幕视图：仅查看 · 暂不支持点击画面（Stage B）")
                             fontSize(11f)
-                            color(Ds.Color2.textFaint)
+                            color(Ds.Color2.textDim)
                             marginTop(6f)
                         }
                     }
@@ -1455,7 +1455,10 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 失败原因归到对应的连接历史行里（`连接失败：…`），
         // 顶栏只说**当前处于什么状态**，一句话。
         status = when (device.state) {
-            SessionState.READY -> "已连接 · " + (device.capabilities?.integration ?: "")
+            // ⚠️ **不要在这里拼 integration**——下面渲染时还会
+            // `"${status} · ${integration}"` 再加一次，结果就是"已连接 · pty · pty"
+            // （实测截图发现）。一个值只在一处拼。
+            SessionState.READY -> "已连接"
             SessionState.CONNECTING -> "连接中…"
             SessionState.RECONNECTING -> "重连中…"
             SessionState.CLOSED ->
@@ -1477,7 +1480,9 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 连上了就把「连接中」弹窗收掉——它就是给"还没连上"这段时间用的
         if (connected && connectPhase == ConnectPhase.CONNECTING) {
             connectPhase = ConnectPhase.IDLE
-            status = "已连接 · $activeHost:$activePort"
+            // 同上：**别把地址和 integration 拼进 status**，
+            // 渲染时会再拼一次 → "已连接 · host:port · pty"。一个值只在一处拼。
+            status = "已连接"
             // 连上了就清掉这台之前的失败记录——失败了又连上了，就该翻篇
             noteConnectError(connectTarget, "")
 
@@ -2534,14 +2539,14 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                     // 新建会话：名字交给 tmux 自己编号——让用户先想名字是多余的负担。
                     View {
                         attr { marginBottom(6f) }
-                        actionButton("+ 新建会话", Ds.Color2.success) { ctx.newSession() }
+                        actionButton("+ 新建会话", Ds.Color2.successFill) { ctx.newSession() }
                     }
                     if (ctx.sessions.isEmpty()) {
                         Text {
                             attr {
                                 text("这台机器上还没有会话。点上面新建一个。")
                                 fontSize(11f)
-                                color(Ds.Color2.textFaint)
+                                color(Ds.Color2.textDim)
                             }
                         }
                     } else {
@@ -3133,7 +3138,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                                     else "已记录 ${ctx.connHistory.size} 台",
                                 )
                                 fontSize(11f)
-                                color(Ds.Color2.textFaint)
+                                color(Ds.Color2.textDim)
                                 marginTop(2f)
                             }
                         }
@@ -3151,7 +3156,19 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                             color(Ds.Color2.textDim)
                         }
                     }
-                    event { click { ctx.connSectionOpen = !ctx.connSectionOpen } }
+                    event {
+                        click {
+                            ctx.connSectionOpen = !ctx.connSectionOpen
+                            // 收起时**必须把表单一起关掉**。表单的字段渲染在
+                            // `newConnOpen && mode` 上，跟 `connSectionOpen` 无关——
+                            // 只收折叠区的话，地址/端口/连接码会**孤儿一样**留在
+                            // 「版本」上面，没有标题也没有模式选择（评审指出）。
+                            if (!ctx.connSectionOpen) {
+                                ctx.newConnOpen = false
+                                ctx.editingEntryKey = ""
+                            }
+                        }
+                    }
                 }
             }
             View {
@@ -3169,7 +3186,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                             attr {
                                 text("还没连过任何服务端。点下面的「+ 新建连接」连第一台。")
                                 fontSize(11f)
-                                color(Ds.Color2.textFaint)
+                                color(Ds.Color2.textDim)
                                 marginTop(6f)
                             }
                         }
@@ -3185,7 +3202,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
                     View {
                         attr { marginTop(10f) }
-                        actionButton("+ 新建连接", Ds.Color2.success) { ctx.startNewConnection() }
+                        actionButton("+ 新建连接", Ds.Color2.successFill) { ctx.startNewConnection() }
                     }
 
                     // 连接码的安全提示放**这一区**：它是"怎么连"的一部分，
@@ -3224,7 +3241,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         attr {
                             text("三种方式选一种就行——都是「我怎么把地址告诉它」，没有先后。")
                             fontSize(11f)
-                            color(Ds.Color2.textFaint)
+                            color(Ds.Color2.textDim)
                             marginTop(8f)
                         }
                     }
@@ -3241,21 +3258,19 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         }
                     }
 
-                    // 取消：退回列表视图（不保存任何东西）
-                    View {
-                        attr { marginTop(10f) }
-                        actionButton("取消", Ds.Color2.neutralAction) {
-                            ctx.newConnOpen = false
-                            ctx.editingEntryKey = ""
-                        }
-                    }
                 }
 
 
+            }   // ← 收 vif { ctx.connSectionOpen }
+
             // ── 当前连着的执行端 ──
             // 放在连接区：它是**连接**的状态，跟"我连过哪些机器"是一类东西。
-            // 注意它**在折叠之外**：折叠的是配置项，而"现在通不通"是状态，
-            // 任何时候都该看得见。
+            // ⚠️ 它**必须在 vif({ connSectionOpen }) 之外**。
+            //
+            // 这里踩过坑：注释一直写着"在折叠之外"，代码却在折叠**里面**——
+            // 结果收起时这条状态**完全看不见**，而收起恰恰是它的默认状态
+            // （从抽屉齿轮进来就是收起）。注释说一套、代码做一套，
+            // 比没有注释更坏，因为它会让 review 的人放心地跳过。
             Text {
                 attr {
                     text(
@@ -3270,8 +3285,6 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
             // ── 扫码 / IP / 连接串三个表单（互斥显示，共用外层 vif）──
 
-            }   // ← 收 vif { ctx.connSectionOpen }
-
             // ── 扫码连接 ──
             vif({ ctx.newConnOpen && ctx.connectMode == MODE_QR }) {
                 Text {
@@ -3284,7 +3297,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 }
                 View {
                     attr { marginTop(10f) }
-                    actionButton("打开相机扫码", Ds.Color2.success) { ctx.startScan() }
+                    actionButton("打开相机扫码", Ds.Color2.successFill) { ctx.startScan() }
                 }
                 vif({ ctx.scanNote.isNotEmpty() }) {
                     Text {
@@ -3389,30 +3402,6 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // ══════════ 版本 ══════════
             //
             // 这里只放**控制端自己**的版本。
-            // 「执行端 X · 协议 N」原来也在这儿，但那是**连接**的信息，
-            // 不是版本的——用户想确认"连上的是哪台、什么版本"时，
-            // 目光应该在连接区，不该让他翻到版本段去找。
-            // ══════════ 版本 ══════════
-            sectionTitle("版本")
-            Text {
-                attr {
-                    text("控制端 $CLIENT_VERSION · 协议 $CLIENT_PROTOCOL_VERSION")
-                    fontSize(12f)
-                    color(Ds.Color2.textDim)
-                    marginTop(4f)
-                }
-            }
-            Text {
-                attr {
-                    text(
-                        if (ctx.serverVersion.isBlank()) "执行端：未连接"
-                        else "执行端：${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
-                    )
-                    fontSize(12f)
-                    color(if (ctx.connected) Ds.Color2.success else Ds.Color2.textDim)
-                    marginTop(2f)
-                }
-            }
             View {
                 attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
                 actionButton(
@@ -3435,7 +3424,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     attr { marginTop(8f) }
                     actionButton(
                         label = { if (ctx.pickingSource) "正在测速…" else "下载新版本" },
-                        bg = { if (ctx.pickingSource) Ds.Color2.surfaceHi else Ds.Color2.success },
+                        bg = { if (ctx.pickingSource) Ds.Color2.surfaceHi else Ds.Color2.successFill },
                     ) { ctx.downloadNewVersion() }
                 }
             }
@@ -3477,7 +3466,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 attr {
                     text("执行端跑在你自己的机器上；连接是你和它之间的直连。")
                     fontSize(11f)
-                    color(Ds.Color2.textFaint)
+                    color(Ds.Color2.textDim)
                     marginTop(3f)
                 }
             }
@@ -3502,7 +3491,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 attr {
                     text("手机看画面、发指令；真正的活在执行端那台机器上跑。")
                     fontSize(11f)
-                    color(Ds.Color2.textFaint)
+                    color(Ds.Color2.textDim)
                     marginTop(3f)
                 }
             }
