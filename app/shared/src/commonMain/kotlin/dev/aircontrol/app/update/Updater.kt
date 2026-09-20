@@ -327,6 +327,10 @@ private suspend fun askDaemon(base: String): UpdateResult? {
             source = "执行端",
             apkUrl = direct,
             pageUrl = direct ?: DOWNLOAD_PAGE,
+            // **也要进候选**：让下载走同一套"测速 + 探不通就退页面"的流程。
+            // 早先只设了 apkUrl 没进候选，于是这条路直接 openUrl、不测速、
+            // 也没有备用源——一条快路径变成了没有退路的路径。
+            candidates = direct?.let { listOf(DownloadSource("执行端", it)) } ?: emptyList(),
         )
     } catch (_: Throwable) {
         null // 执行端这条路不通，交给公开源
