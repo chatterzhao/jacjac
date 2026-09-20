@@ -62,6 +62,7 @@ import dev.aircontrol.app.update.openUrl
 import dev.aircontrol.app.store.loadConnHistory
 import dev.aircontrol.app.store.nowMs
 import dev.aircontrol.app.store.saveConnHistory
+import dev.aircontrol.app.store.saveDeviceToken
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
 import dev.aircontrol.app.view.AirScreen
@@ -139,9 +140,16 @@ internal class ConsolePage : Pager() {
                 }
 
                 // 状态行：接入层对用户可见（ADR-8）
+                //
+                // ⚠️ **不要直接印接入层的 id**（`pty` / `claude-hooks`）——那是内部枚举，
+                // 用户看不懂，而且它也不是用户真正关心的东西。
+                //
+                // 用户唯一在意的是：**批准前能不能在手机上看到完整命令**。
+                // 那由 `approvals` 决定（structured = 能，keystroke = 只能注入按键），
+                // 所以这里翻成人话，而不是把内部标识摆上去。
                 Text {
                     attr {
-                        text(if (ctx.integration.isEmpty()) ctx.status else "${ctx.status} · ${ctx.integration}")
+                        text(if (ctx.connected) "已连接 · ${ctx.accessLabel()}" else ctx.status)
                         fontSize(13f)
                         color(if (ctx.connected) Color(0xFF5DD37C) else Ds.Color2.link)
                     }
@@ -1384,6 +1392,18 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 当前这台设备有没有待你处理的审批——状态点用它判定优先级。 */
     fun hasPendingApproval(): Boolean = pendingApproval != null
 
+    /**
+     * 状态行上那半句人话。
+     *
+     * **不印接入层的内部 id**（`pty` / `claude-hooks`）：那是实现细节，用户看不懂，
+     * 也不是他在意的事。他在意的只有一件——**批准前能不能在手机上看到完整命令**。
+     *
+     * 那正好由 `approvals` 决定：
+     *  - `structured`（claude-hooks）→ 能，给得出可点的批准入口 → 「可审批」
+     *  - `keystroke`（pty 兜底）→ 不能，只能往终端注入按键 → 「通用终端」
+     */
+    fun accessLabel(): String = if (approvalsSupported) "可审批" else "通用终端"
+
     /** 当前设备此刻的状态点。判定顺序即优先级，见 [statusOf]。 */
     fun activeDot(): DotState = statusOf(
         pendingApproval = hasPendingApproval(),
@@ -2102,12 +2122,19 @@ private fun ViewContainer<*, *>.keyButton(
 ) {
     View {
         attr {
-            marginRight(6f)
-            padding(8f)
+            marginRight(5f)
+            // ⚠️ **宽度固定，不能由内容决定**。
+            //
+            // 方向键的设计意图是 ↑↓ 同一列、←→ 分列两侧（跟真键盘一致），
+            // 但内边距 + 文字宽度会让 `SHIFT` 比 `ALT` 宽、`PGUP` 比 `↵` 宽，
+            // 于是每一列都被顶偏，箭头**视觉上完全错位** —— 意图是对的，实现没兜住。
+            // 7 列等宽才排得下，所以这里定死宽度并把字号收到 10.5f。
+            width(KEY_WIDTH)
+            padding(6f)
             borderRadius(4f)
             backgroundColor(Ds.Color2.border)
         }
-        Text { attr { text(label); fontSize(12f); color(Color(0xFFD0D0D0)) } }
+        Text { attr { text(label); fontSize(KEY_FONT); color(Color(0xFFD0D0D0)) } }
         event {
             click {
                 if (onClick != null) onClick() else ctx.onKey(key)
@@ -2126,12 +2153,13 @@ private fun ViewContainer<*, *>.modifierButton(
 ) {
     View {
         attr {
-            marginRight(6f)
-            padding(8f)
+            marginRight(5f)
+            width(KEY_WIDTH)          // 与 keyButton 同宽，否则整列会被顶偏（见 keyButton 的说明）
+            padding(6f)
             borderRadius(4f)
             backgroundColor(if (active) activeColor else Ds.Color2.border)
         }
-        Text { attr { text(label); fontSize(12f); color(if (active) Color.WHITE else Color(0xFFD0D0D0)) } }
+        Text { attr { text(label); fontSize(KEY_FONT); color(if (active) Color.WHITE else Color(0xFFD0D0D0)) } }
         event { click { onClick() } }
     }
 }
@@ -2233,11 +2261,15 @@ private fun ViewContainer<*, *>.iconKeyButton(
 ) {
     Button {
         attr {
-            marginRight(Ds.Space.xs)
-            padding(Ds.Space.sm)
+            marginRight(5f)
+            width(KEY_WIDTH)          // 与文字键同宽，否则整列会被顶偏（见 keyButton 的说明）
+            height(KEY_WIDTH)
+            padding(0f)
             borderRadius(Ds.Radius.control)
             backgroundColor(Ds.Color2.neutralAction)
             highlightBackgroundColor(dim(Ds.Color2.neutralAction))
+            alignItemsCenter()
+            justifyContentCenter()
         }
         icon()
         event { click { onClick() } }
@@ -3911,3 +3943,12 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
         }
     }
 }
+
+/**
+ * 软键盘按键的统一宽度与字号。
+ *
+ * 7 列要排进约 360dp，因此定死宽度；`SHIFT`/`PGUP` 这类长标签靠收到的字号塞进去。
+ * 宽度一致是**方向键不错位**的前提（见 [keyButton] 的说明）。
+ */
+private const val KEY_WIDTH = 46f
+private const val KEY_FONT = 10.5f

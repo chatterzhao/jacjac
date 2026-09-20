@@ -324,3 +324,16 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         canvasBitmap = null
     }
 }
+
+/**
+ * 屏幕帧的尺寸上限。
+ *
+ * 宽高来自帧头（对端给的），而 `Bitmap.createBitmap(w, h, ARGB_8888)` 会按
+ * `w * h * 4` **立刻分配**。没有上界的话，一个 `100000 x 100000` 的帧头
+ * 就能在主线程抛 OutOfMemoryError —— 那是 Error，外层只 catch Exception，
+ * 进程直接挂。这两个上限就是给它兜底的。
+ *
+ * 4096 边长、约 1600 万像素（~64MB ARGB）远大于任何真实桌面分辨率。
+ */
+private const val MAX_FRAME_DIM = 4096
+private const val MAX_FRAME_PIXELS = 16_000_000L
