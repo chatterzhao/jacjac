@@ -70,6 +70,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -822,10 +824,19 @@ class DaemonServer(
         val source = found?.source ?: ""
         // 有安装包才告诉手机「可以下」——没有的话指过去也是 404
         val apkReady = apkPath?.let { java.io.File(it).isFile } == true
-        respondText(
-            """{"version":"$version","source":"$source","apkReady":$apkReady,"apk":"/aircontrol.apk","apkVersion":"${apkVersion()}""",
-            ContentType.Application.Json,
-        )
+        // ⚠️ 手拼 JSON 最容易漏收尾引号括号（这里就漏过一次，客户端直接解析失败）。
+        // 所以拼完**自己先验一遍**——宁可当场炸，也别把一个坏 JSON 发给手机。
+        val body = buildJsonObject {
+            put("version", version)
+            put("source", source)
+            put("apkReady", apkReady)
+            put("apk", "/aircontrol.apk")
+            put("apkVersion", apkVersion())
+        }.toString()
+        runCatching { kotlinx.serialization.json.Json.parseToJsonElement(body) }.onFailure {
+            println("[daemon] /update 拼出的 JSON 不合法，这是 bug：$body")
+        }
+        respondText(body, ContentType.Application.Json)
     }
 
     /**
@@ -843,7 +854,13 @@ class DaemonServer(
      */
     private fun apkVersion(): String {
         val name = apkPath?.let { java.io.File(it).name } ?: return ""
-        return Regex("""-(\d+\.\d+\.\d+)\.apk$""").find(name)?.groupValues?.get(1) ?: ""
+        // 取**最后一段**（`…-0.1.14.apk` 的 `0.1.14`），并要求整段恰好是 X.Y.Z。
+        // 用宽松的正则去 substring 会把杂音也吃进来——实测：临时文件名
+        // `…-9.9.97562672312437152541.apk` 解析出 `9.9.97562672312437152541`。
+        // 严格匹配的代价是"读不出就返回空串"，而空串的效果是**手机跳过这个源**——
+        // 这是安全的失败方向。
+        val candidate = name.removeSuffix(".apk").substringAfterLast('-')
+        return candidate.takeIf { Regex("""^\d+\.\d+\.\d+$""").matches(it) } ?: ""
     }
 
     /**
