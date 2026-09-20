@@ -4,6 +4,9 @@ import dev.aircontrol.app.notify.postApprovalNotification
 import dev.aircontrol.app.notify.postBrainExitedNotification
 import dev.aircontrol.app.notify.startKeepAlive
 import dev.aircontrol.app.notify.stopKeepAlive
+import dev.aircontrol.app.store.loadDeviceToken
+import dev.aircontrol.app.store.loadOrCreateDeviceId
+import dev.aircontrol.app.store.saveDeviceToken
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.BrainOption
 import dev.aircontrol.app.protocol.Capabilities
@@ -31,7 +34,14 @@ data class Device(
  */
 class DeviceSession(val device: Device) {
 
-    val session = AirSession(clientName = "aircontrol-${device.id}")
+    val session = AirSession(clientName = "aircontrol-${device.id}").apply {
+        // 本机安装的稳定标识（一处生成、全局共用）
+        deviceId = loadOrCreateDeviceId()
+        // 载入已保存的设备令牌：**配对过的机器重连不用再输连接码**
+        deviceToken = loadDeviceToken(device.id)
+        // 服务端发来令牌 → 存下来
+        onPaired = { _, token -> saveDeviceToken(device.id, token) }
+    }
 
     var state: SessionState = SessionState.CLOSED
         private set

@@ -20,7 +20,7 @@ sealed interface AirMessage
 const val CLIENT_PROTOCOL_VERSION: Int = 1
 
 /** 控制端应用版本。**发版时改这里**（CI 会核对它与 tag 一致）。 */
-const val CLIENT_VERSION: String = "0.1.17"
+const val CLIENT_VERSION: String = "0.1.18"
 
 /**
  * 客户端→daemon 首条消息；pin 不符即断开。
@@ -36,6 +36,25 @@ data class Hello(
     val clientName: String,
     val protocol: Int = CLIENT_PROTOCOL_VERSION,
     val version: String = CLIENT_VERSION,
+    /** 本机这个 App 安装的稳定标识；服务端用它把设备令牌绑到具体一台手机。 */
+    val deviceId: String = "",
+    /** 设备令牌：首次配对后服务端发下来的长随机串，重连带它就不用再输连接码。 */
+    val token: String = "",
+) : AirMessage
+
+/** 服务端→客户端：配对成功，这是你的设备令牌（存下来，重连用）。 */
+@Serializable
+@SerialName("paired")
+data class Paired(
+    val deviceId: String,
+    val token: String,
+) : AirMessage
+
+/** 客户端→daemon：撤销本机授权（手工断开时发）。下次连要用新的连接码。 */
+@Serializable
+@SerialName("revoke_device")
+data class RevokeDevice(
+    val deviceId: String,
 ) : AirMessage
 
 /** 客户端→daemon：向 tmux 会话输入一行。 */

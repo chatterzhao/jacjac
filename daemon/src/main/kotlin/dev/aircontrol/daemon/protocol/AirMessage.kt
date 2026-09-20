@@ -33,7 +33,7 @@ const val MIN_SUPPORTED_CLIENT_PROTOCOL: Int = 1
  * CI 会核对它与 git tag 一致，不一致直接让发布失败——防止出现
  * 「tag 是 0.2.0、程序里却报 0.1.0」这种查起来最烦的漂移。
  */
-const val DAEMON_VERSION: String = "0.1.17"
+const val DAEMON_VERSION: String = "0.1.18"
 
 /**
  * 客户端→daemon 首条消息；pin 不符即断开。
@@ -53,6 +53,53 @@ data class Hello(
     val protocol: Int = 0,
     /** 客户端应用版本，仅用于展示与提示。 */
     val version: String = "",
+    /**
+     * 本机**这个 App 安装**的稳定标识（首装时随机生成一次，存本地）。
+     *
+     * 服务端用它把「设备令牌」绑到具体一台手机上——令牌不能跨设备用。
+     * 老客户端不带，按空串处理（那就是纯 PIN 认证）。
+     */
+    val deviceId: String = "",
+    /**
+     * 设备令牌：**首次用连接码配对成功后**服务端发下来的长随机串。
+     *
+     * 之后重连带它就不用再输连接码——网络抖动导致的重连对用户完全无感。
+     * 它和 4 位连接码是**两种东西**：
+     *   - 连接码：短、限时、一次性 → 只用来**首次配对**
+     *   - 令牌：长随机（不可枚举）、长期有效 → 用来**日常重连**
+     * 短码只有 1 万种可能，当长期凭证等于没设防。
+     */
+    val token: String = "",
+) : AirMessage
+
+/**
+ * 服务端→客户端：**配对成功，这是你的设备令牌**。
+ *
+ * 客户端存下来，下次重连直接带 [Hello.token]，不用再输连接码。
+ * 「手工断开」时客户端应当**丢掉它**（等于撤销授权），下次要新的连接码。
+ */
+@Serializable
+@SerialName("paired")
+data class Paired(
+    val deviceId: String,
+    val token: String,
+) : AirMessage
+
+/**
+ * 客户端→daemon：**撤销本机的授权**（手工断开时发）。
+ *
+ * 语义是"我主动不要这个长期通行证了"——服务端删掉这台设备的令牌，
+ * 下次连必须用新的连接码。
+ *
+ * 为什么手工断开要撤销、而网络抖动不撤销：
+ *   - 网络抖动：用户没表达意图，连上了就该继续用 → 令牌留着，无感重连
+ *   - 手工断开：用户明确说"不连了" → 令牌作废，下次要走一遍配对
+ * 分不清这两者的话，要么重连很烦，要么"断开"形同虚设。
+ */
+@Serializable
+@SerialName("revoke_device")
+data class RevokeDevice(
+    val deviceId: String,
 ) : AirMessage
 
 /** 客户端→daemon：向 tmux 会话输入一行。 */

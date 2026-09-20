@@ -58,3 +58,52 @@ actual fun saveConnHistory(entries: List<ConnEntry>) {
 }
 
 actual fun nowMs(): Long = System.currentTimeMillis()
+
+// ── 设备标识与令牌 ──
+
+private const val KEY_DEVICE_ID = "device_id"
+private const val TOKEN_PREFIX = "token:"
+
+private fun prefs() =
+    AirAndroidContext.require()?.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+
+/**
+ * 随机生成一次并持久化。
+ *
+ * 用 16 字节随机经 Base64 URL 安全编码——**不含 `+/=`**，便于进 URL、日志、文件名。
+ * 不用 Android ID / IMEI：那是**平台标识**，跨 App 可关联到用户，
+ * 而且新版系统也拿不到了。这里只需要"本 App 认得出这是同一台手机"。
+ */
+actual fun loadOrCreateDeviceId(): String {
+    val p = prefs() ?: return ""
+    p.getString(KEY_DEVICE_ID, null)?.takeIf { it.isNotBlank() }?.let { return it }
+    val bytes = ByteArray(16)
+    java.security.SecureRandom().nextBytes(bytes)
+    val id = android.util.Base64.encodeToString(
+        bytes,
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+    )
+    p.edit().putString(KEY_DEVICE_ID, id).apply()
+    return id
+}
+
+/**
+ * 设备令牌的读写。
+ *
+ * 存在**同一个 MODE_PRIVATE 的 prefs 里**——和 PIN 一样的保护级别
+ * （应用沙箱 + `allowBackup="false"`，云备份和别的应用都拿不到）。
+ *
+ * 它确实比 PIN 更值钱（长期有效），但它也**更长、不可枚举**，
+ * 而且撤销只要在执行端删掉记录或手机上手工断一次。
+ * 要更强的话下一步是把整个 prefs 用 Keystore 加一层——那是独立的活。
+ */
+actual fun loadDeviceToken(key: String): String {
+    val p = prefs() ?: return ""
+    return p.getString(TOKEN_PREFIX + key, "").orEmpty()
+}
+
+actual fun saveDeviceToken(key: String, token: String) {
+    val p = prefs() ?: return
+    if (token.isBlank()) p.edit().remove(TOKEN_PREFIX + key).apply()
+    else p.edit().putString(TOKEN_PREFIX + key, token).apply()
+}

@@ -297,7 +297,7 @@ internal class ConsolePage : Pager() {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
                         actionButton("截图", Color(0xFF39424A)) { AirClient.requestScreenshot() }
                         actionButton("心跳", Color(0xFF39424A)) { AirClient.ping() }
-                        actionButton("断开", Color(0xFF6B3A3A)) { ctx.disconnect() }
+                        actionButton("断开", Color(0xFF6B3A3A)) { ctx.disconnectDevice(AirClient.activeId.orEmpty()) }
                     }
 
                     // ── 三个视图：各自独立开关，各自一种选中色 ──
@@ -1276,9 +1276,16 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     /** 断开某台设备。 */
+    /**
+     * 手工断开：**撤销这台设备的长期授权**，并明确告诉用户下次要新连接码。
+     *
+     * 不提示的话，用户下次点「重新连接」会一直失败，还以为是网络问题——
+     * 而真实原因是"连接码已经用掉了"。**把原因说出来**比让人猜强。
+     */
     fun disconnectDevice(id: String) {
-        AirClient.removeDevice(id)
+        AirClient.disconnectAndRevoke(id)
         if (connectTarget == id) connectPhase = ConnectPhase.IDLE
+        status = "已断开，并撤销了本机授权。下次连接要用执行端上的新连接码。"
     }
 
     /**
@@ -2497,29 +2504,35 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // 天天用的是历史，一天用一次的是表单，主次正好摆反了。
             sectionTitle("连接服务端")
 
-            // ── 连接历史 ──
-            vif({ ctx.connHistory.isEmpty() }) {
-                Text {
-                    attr {
-                        text("还没连过任何机器。点下面的「+ 新建连接」连第一台。")
-                        fontSize(11f)
-                        color(Color(0xFF6B7280))
-                        marginTop(6f)
+            // ── 视图一：连接历史 ──
+            //
+            // 历史列表和"新增/修改"表单是**互斥的两个视图**：
+            // 表单打开时列表收起来。叠在一起的话，用户在填地址时下面还挂着
+            // 一长串列表，既抢注意力又要把表单挤下去——而他此刻只想填完这一台。
+            vif({ !ctx.newConnOpen }) {
+                vif({ ctx.connHistory.isEmpty() }) {
+                    Text {
+                        attr {
+                            text("还没连过任何机器。点下面的「+ 新建连接」连第一台。")
+                            fontSize(11f)
+                            color(Color(0xFF6B7280))
+                            marginTop(6f)
+                        }
                     }
                 }
-            }
-            vif({ ctx.connHistory.isNotEmpty() }) {
-                View {
-                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
-                    toggleChip(
-                        if (ctx.historyOpen) "收起" else "展开 ${ctx.connHistory.size} 条",
-                        active = { ctx.historyOpen },
-                        activeBg = ACCENT_TERMINAL,
-                    ) { ctx.historyOpen = !ctx.historyOpen }
-                    actionButton("清空", Color(0xFF3A2A2A)) { ctx.clearConnections() }
-                }
-                vif({ ctx.historyOpen }) {
-                    for (entry in ctx.connHistory) historyRow(entry, ctx)
+                vif({ ctx.connHistory.isNotEmpty() }) {
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
+                        toggleChip(
+                            if (ctx.historyOpen) "收起" else "展开 ${ctx.connHistory.size} 条",
+                            active = { ctx.historyOpen },
+                            activeBg = ACCENT_TERMINAL,
+                        ) { ctx.historyOpen = !ctx.historyOpen }
+                        actionButton("清空", Color(0xFF3A2A2A)) { ctx.clearConnections() }
+                    }
+                    vif({ ctx.historyOpen }) {
+                        for (entry in ctx.connHistory) historyRow(entry, ctx)
+                    }
                 }
             }
 
@@ -2537,16 +2550,39 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 }
             }
 
-            // ── 新建连接 ──
-            View {
-                attr { marginTop(10f) }
-                actionButton(
-                    if (ctx.newConnOpen) "▴ 收起" else "+ 新建连接",
-                    if (ctx.newConnOpen) Color(0xFF39424A) else Color(0xFF2E7D32),
-                ) { ctx.newConnOpen = !ctx.newConnOpen }
+            // ── 视图二：新增 / 修改连接 ──
+            vif({ !ctx.newConnOpen }) {
+                View {
+                    attr { marginTop(10f) }
+                    actionButton("+ 新建连接", Color(0xFF2E7D32)) {
+                        ctx.editingEntryKey = ""
+                        ctx.newConnOpen = true
+                    }
+                }
             }
 
             vif({ ctx.newConnOpen }) {
+                // 顶部**明确写清这是"新增"还是"修改"**。
+                // 不写的话：点「修改」进来看到的是一张和新增一模一样的表单，
+                // 用户不确定改了会不会多出一条记录、还是覆盖原来那条。
+                Text {
+                    attr {
+                        text(if (ctx.editingEntryKey.isNotEmpty()) "修改连接" else "新增连接")
+                        fontSize(15f)
+                        color(Color(0xFFE6E6E6))
+                        marginTop(10f)
+                    }
+                }
+                vif({ ctx.editingEntryKey.isNotEmpty() }) {
+                    Text {
+                        attr {
+                            text("改完点连接会**更新原来那条**，不会新增。")
+                            fontSize(11f)
+                            color(Color(0xFF8AB4F8))
+                            marginTop(3f)
+                        }
+                    }
+                }
                 Text {
                     attr {
                         text("三种方式选一种就行——都是「我怎么把地址告诉它」，没有先后。")
@@ -2647,30 +2683,6 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     attr { flexDirectionRow(); alignItemsCenter(); marginTop(10f) }
                     field("aircontrol://connect?…", ctx.pairingText, flex = 1f) { ctx.pairingText = it }
                     actionButton("连接", Color(0xFF2F6FEB)) { ctx.pair() }
-                }
-            }
-
-            // ── 历史连接 ──
-            vif({ ctx.connHistory.isNotEmpty() }) {
-                groupLabel("历史连接（PIN 已打码）")
-                View {
-                    attr { flexDirectionRow(); alignItemsCenter() }
-                    toggleChip(
-                        "展开 ${ctx.connHistory.size} 条",
-                        active = { ctx.historyOpen },
-                        activeBg = ACCENT_TERMINAL,
-                    ) { ctx.historyOpen = !ctx.historyOpen }
-                    View {
-                        attr {
-                            marginLeft(6f); padding(10f); borderRadius(6f)
-                            backgroundColor(Color(IDLE_BG))
-                        }
-                        Text { attr { text("清空"); fontSize(12f); color(Color(0xFFD9A0A0)) } }
-                        event { click { ctx.clearConnections() } }
-                    }
-                }
-                vif({ ctx.historyOpen }) {
-                    for (entry in ctx.connHistory) historyRow(entry, ctx)
                 }
             }
 

@@ -34,6 +34,16 @@ data class ConnEntry(
     /** 列表里**永远打码显示**，只有真正用它连接时才读出来。 */
     val pin: String,
     val lastUsedMs: Long = 0L,
+    /**
+     * 设备令牌：首次用连接码配对成功后，服务端发回来的**长随机串**。
+     *
+     * 带着它重连就**不用再输连接码**——网络抖动导致的重连对用户完全无感。
+     * 「手工断开」时会把它清掉（等于撤销授权），下次要新的连接码。
+     *
+     * 和 [pin] 是两种东西：pin 是 4 位短码（只用来首次配对），
+     * 这个是 32 字节随机串（用来日常重连）。短码当长期凭证等于没设防。
+     */
+    val deviceToken: String = "",
 ) {
     /** 用于去重与比较的键：同一台机器只留最近一条。 */
     val key: String get() = "$host:$port"
@@ -56,6 +66,29 @@ expect fun saveConnHistory(entries: List<ConnEntry>)
 
 /** 当前时间戳（毫秒）。只为历史排序——KMP 的 commonMain 里没有 `System.currentTimeMillis`。 */
 expect fun nowMs(): Long
+
+/**
+ * 本机这个 App 安装的**稳定标识**。
+ *
+ * 首次调用时随机生成一次并持久化，之后一直是同一个——服务端靠它把
+ * 「设备令牌」绑到具体一台手机上。
+ *
+ * 为什么不用 Android ID / IMEI 之类：那些是**平台标识**，会跨 App 泄露用户信息，
+ * 而且新版系统也拿不到了。我们自己生成一个随机串，只用于本 App 的配对，
+ * 与设备本身的可识别信息无关。
+ */
+expect fun loadOrCreateDeviceId(): String
+
+/**
+ * 设备令牌的读写（按 `host:port` 存）。
+ *
+ * 单独放一对函数而不是塞进 `ConnEntry` 的序列化里：令牌是**凭证**，
+ * 跟"我连过哪些机器"这种展示用数据不是一类东西，
+ * 将来要给令牌加密存储时也好换。
+ */
+expect fun loadDeviceToken(key: String): String
+expect fun saveDeviceToken(key: String, token: String)
+
 
 /**
  * 记一条连接历史（最近使用置顶、同机器去重、超量截断）。

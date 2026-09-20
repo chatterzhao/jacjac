@@ -10,9 +10,11 @@ import dev.aircontrol.app.protocol.OpenBrain
 import dev.aircontrol.app.protocol.Error as ProtocolError
 import dev.aircontrol.app.protocol.Hello
 import dev.aircontrol.app.protocol.Ping
+import dev.aircontrol.app.protocol.Paired
 import dev.aircontrol.app.protocol.Prompt
 import dev.aircontrol.app.protocol.Screenshot
 import dev.aircontrol.app.protocol.ScreenshotReq
+import dev.aircontrol.app.protocol.RevokeDevice
 import dev.aircontrol.app.protocol.Sessions
 import dev.aircontrol.app.protocol.ForgetSession
 import dev.aircontrol.app.protocol.NewSession
@@ -92,6 +94,44 @@ class AirSession(
     private var host = ""
     private var port = 0
     private var pin = ""
+
+    /**
+     * 本机这个 App 安装的稳定标识——服务端用它把设备令牌绑到具体一台手机。
+     * 由 [DeviceSession] 注入（一处生成、全局共用）。
+     */
+    var deviceId: String = ""
+
+    /**
+     * 设备令牌。**配对过之后重连带它就不用再输连接码**。
+     *
+     * 认证通过（服务端发 Paired）时[onPaired]会被调用，调用方负责持久化；
+     * 手工断开时调用方把它清掉并发 [RevokeDevice]。
+     */
+    var deviceToken: String = ""
+
+    /** 服务端发来设备令牌时回调（调用方存起来）。 */
+    var onPaired: ((String, String) -> Unit)? = null
+
+    /**
+     * **手工断开**时撤销本机授权。
+     *
+     * 与"网络抖动"要区分开：
+     *   - 抖动：用户没表达意图 → 令牌留着，自动重连无感
+     *   - 手工断开：用户明确不连了 → 撤销令牌，下次要新的连接码
+     * 分不清这两者，要么重连很烦，要么"断开"形同虚设。
+     *
+     * 尽力而为：连发都发不出去（已经断了）也没关系，本地清掉令牌就够了，
+     * 服务端那条记录留着也不会被谁用上（它绑的是这台设备的 deviceId）。
+     */
+    fun revokeDeviceToken() {
+        val id = deviceId
+        val token = deviceToken
+        deviceToken = ""
+        if (id.isBlank()) return
+        scope.launch {
+            runCatching { send(encodeMessage(RevokeDevice(id))) }
+        }
+    }
 
     private val terminated = java.util.concurrent.atomic.AtomicBoolean(false)
     private var generation = 0
@@ -231,7 +271,22 @@ class AirSession(
         val ended = CompletableDeferred<String>()
         sessionEnded = ended
         scope.launch { readLoop(gen, s, ended) }
-        s.send(Frame.Text(encodeMessage(Hello(pin, clientName))))
+        // 带上 deviceId + 设备令牌：**配对过的手机重连不用再输连接码**。
+        // 令牌是 32 字节随机（不可枚举），跟 4 位连接码不是一回事——
+        // 没有它的话，网络抖动重连就得跑回电脑前看新码，那是没法用的。
+        // 首次连接两者都空，走连接码；服务端会在认证通过后发 Paired 下来。
+        s.send(
+            Frame.Text(
+                encodeMessage(
+                    Hello(
+                        pin = pin,
+                        clientName = clientName,
+                        deviceId = deviceId,
+                        token = deviceToken,
+                    ),
+                ),
+            ),
+        )
         // daemon 对正确 pin 静默回帧；宽限期内没收到 E_AUTH 即视为握手通过
         withTimeoutOrNull(AUTH_GRACE_MS) { outcome.await() }
         notifyState(SessionState.READY, "已连接")
@@ -308,6 +363,11 @@ class AirSession(
                     notifyError("${msg.code}: ${msg.message}")
                 }
             is Screenshot -> pendingScreenshot?.complete(msg.dataBase64)
+            // 服务端发来设备令牌 → 存下来，之后重连免连接码
+            is Paired -> {
+                deviceToken = msg.token
+                onPaired?.invoke(msg.deviceId, msg.token)
+            }
             is Capabilities -> onCapabilities?.invoke(msg)
             is ApprovalRequest -> onApprovalRequest?.invoke(msg)
             is BrainState -> onBrainState?.invoke(msg)

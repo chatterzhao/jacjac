@@ -14,6 +14,8 @@ import dev.aircontrol.daemon.protocol.Brains
 import dev.aircontrol.daemon.protocol.Error
 import dev.aircontrol.daemon.protocol.ForgetSession
 import dev.aircontrol.daemon.protocol.Hello
+import dev.aircontrol.daemon.protocol.Paired
+import dev.aircontrol.daemon.protocol.RevokeDevice
 import dev.aircontrol.daemon.protocol.NewSession
 import dev.aircontrol.daemon.protocol.ReopenSession
 import dev.aircontrol.daemon.protocol.MIN_SUPPORTED_CLIENT_PROTOCOL
@@ -130,6 +132,8 @@ private val SHELL_COMMANDS = setOf(
 class DaemonServer(
     private val port: Int,
     private val pin: PinCode,
+    /** 已授权设备的令牌。首次连接码配对后发一个，之后重连免连接码。 */
+    private val devices: DeviceTokens = DeviceTokens(),
     private val tmux: TmuxSession = TmuxSession(),
     /** `auto` 或具体接入层 id（`--integration`），见 [IntegrationSelector]。 */
     private val requestedIntegration: String = "auto",
@@ -262,10 +266,28 @@ class DaemonServer(
 
         when (val msg = decodeMessageOrNull(first.readText())) {
             is Hello -> {
-                if (!pin.verify(msg.pin)) {
-                    sendJson(Error("E_AUTH", "pin mismatch"))
-                    close(CloseReason(CloseReason.Codes.NORMAL, "pin mismatch"))
-                    return false
+                // 先看设备令牌：**已经配对过的手机重连时不用再输连接码**。
+                //
+                // 为什么这条是必要的：手机会因为网络抖动反复重连，每次都要求
+                // 跑回电脑前看新码，那是没法用的。
+                // 令牌是 32 字节随机（不可枚举），跟 4 位连接码不是一回事——
+                // 拿短码当长期凭证才是不安全的做法。
+                val byToken = devices.verify(msg.deviceId, msg.token)
+                if (!byToken) {
+                    // 没有令牌（或令牌已失效）→ 走连接码，首次配对走这条
+                    if (!pin.verify(msg.pin)) {
+                        sendJson(Error("E_AUTH", "pin mismatch"))
+                        close(CloseReason(CloseReason.Codes.NORMAL, "pin mismatch"))
+                        return false
+                    }
+                    // 连接码对了 → 发一个设备令牌，下次重连就不用再输码了。
+                    // 同一台设备重复配对会换新令牌，旧的自然失效——
+                    // 这正好也是"撤销并重新授权"的语义。
+                    if (msg.deviceId.isNotBlank()) {
+                        val token = devices.pair(msg.deviceId, msg.clientName)
+                        sendJson(Paired(deviceId = msg.deviceId, token = token))
+                        println("[daemon] 已授权设备「${msg.clientName}」（${msg.deviceId.take(8)}…）")
+                    }
                 }
                 // 版本兼容：两端独立升级，现场必然出现错配。
                 // 低于能接受的线就别硬撑——与其让用户对着一个行为诡异的 App 猜，
@@ -734,6 +756,15 @@ class DaemonServer(
                     }
                 }
                 is ReopenSession -> reopenSession(msg.name)
+                is RevokeDevice -> {
+                    // 手工断开的语义：**主动交还长期通行证**。
+                    // 下次连必须用执行端上的新连接码。
+                    val gone = devices.revoke(msg.deviceId)
+                    println(
+                        if (gone) "[daemon] 设备已撤销授权（${msg.deviceId.take(8)}…），下次连接需要新的连接码"
+                        else "[daemon] 收到撤销请求，但该设备本来就没被授权",
+                    )
+                }
                 is ForgetSession -> {
                     registry.forget(msg.name)
                     pushSessions()

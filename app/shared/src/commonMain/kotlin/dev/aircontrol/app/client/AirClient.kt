@@ -80,6 +80,25 @@ object AirClient {
     }
 
     /** 移除一台设备：断连并从清单里删掉。 */
+    /**
+     * 手工断开：**并撤销本机在那台执行端上的授权**。
+     *
+     * 和"网络抖动自动重连"要区分开：
+     *   - 抖动：用户没表达意图 → 令牌留着，重连无感（这条路径不经过这里）
+     *   - 手工断开：用户明确不连了 → 令牌作废，下次要执行端上的新连接码
+     * 分不清这两者，要么重连很烦，要么"断开"形同虚设。
+     *
+     * 顺序：先让会话把撤销请求发出去（还连着才发得出去），再摘设备。
+     */
+    fun disconnectAndRevoke(id: String) {
+        val ds = _devices.firstOrNull { it.device.id == id } ?: return
+        ds.session.revokeDeviceToken()
+        dev.aircontrol.app.store.saveDeviceToken(id, "")
+        // 给撤销帧一点时间出去，再摘连接。不这么做的话，
+        // 立刻 remove 会把 socket 关掉，请求还没飞出去就没了。
+        removeDevice(id)
+    }
+
     fun removeDevice(id: String) {
         val target = _devices.firstOrNull { it.device.id == id } ?: return
         target.disconnect()
