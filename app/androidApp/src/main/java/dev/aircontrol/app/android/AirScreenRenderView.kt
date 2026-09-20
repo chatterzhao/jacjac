@@ -64,6 +64,9 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var connected = false
     private var connectedEndpoint = ""
 
+    /** 正在连的地址（连接异步，"连上之前"这段时间也得挡住重复发起）。 */
+    private var connectingEndpoint: String? = null
+
     /** 画布：所有块贴在这上面，由它承当前画面。 */
     private var canvasBitmap: Bitmap? = null
     private var canvasValid = false
@@ -130,14 +133,24 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     // ---- 连接 ----
 
     private fun maybeConnect() {
-        if (host.isBlank() || pin.isBlank()) return
+        if (host.isBlank()) return
+        // 凭据：**连接码或设备令牌，有一个就行**。
+        // 早先写的是 `pin.isBlank() → return`——那是只有连接码的年代。
+        // 现在配对过的机器重连时 PIN 是空的、靠令牌认证，这条判断会让
+        // 终端**永远连不上**（实测踩到：一直显示"终端已断开"）。
+        if (pin.isBlank() && token.isBlank()) return
         val endpoint = "$host:$port"
-        if (connected && endpoint == connectedEndpoint) return
+        // 已经连上、或**正在连**同一个地址，都不该再发起——
+        // Kuikly 的 attr{} 会随响应式字段变化反复重跑，每次都设一遍这几个 prop。
+        // 少了"正在连"这一条，一次连接还没落地就会再开第二条，
+        // 旧的那条没人关 → 服务端看到 attach/detach 反复抖（实测 12 条）。
+        if (endpoint == connectedEndpoint && (connected || connectingEndpoint == endpoint)) return
         if (connected) reconnect(endpoint) else connect(endpoint)
     }
 
     /** 切设备：断开旧的，连新的。 */
     private fun reconnect(endpoint: String) {
+        connectingEndpoint = null
         val old = socket
         val oldClient = client
         socket = null
@@ -155,6 +168,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     private fun connect(endpoint: String) {
         connectedEndpoint = endpoint
+        connectingEndpoint = endpoint
         connected = true
         val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = s

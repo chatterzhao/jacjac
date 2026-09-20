@@ -86,6 +86,9 @@ object Ds {
         /** 弱化文字（提示、占位）。 */
         val textFaint = Color(Raw.N5)
 
+        /** 完全透明——"没有底色但要占位"的场合。 */
+        val transparent = Color(0x00000000)
+
         /** 可点击的文字 / 链接。 */
         val link = Color(Raw.B500)
 

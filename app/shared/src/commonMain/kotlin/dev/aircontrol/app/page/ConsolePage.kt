@@ -132,7 +132,7 @@ internal class ConsolePage : Pager() {
             View {
                 attr {
                     size(pagerData.pageViewWidth, pagerData.pageViewHeight)
-                    backgroundColor(Color(0xFF14171A))
+                    backgroundColor(Ds.Color2.surface)
                     padding(12f)
                 }
 
@@ -141,7 +141,7 @@ internal class ConsolePage : Pager() {
                     attr {
                         text(if (ctx.integration.isEmpty()) ctx.status else "${ctx.status} · ${ctx.integration}")
                         fontSize(13f)
-                        color(if (ctx.connected) Color(0xFF5DD37C) else Color(0xFF8AB4F8))
+                        color(if (ctx.connected) Color(0xFF5DD37C) else Ds.Color2.link)
                     }
                 }
 
@@ -152,7 +152,7 @@ internal class ConsolePage : Pager() {
                         attr {
                             text("⚠️ ${ctx.compatNote}")
                             fontSize(12f)
-                            color(Color(0xFFE0A030))
+                            color(Ds.Color2.warning)
                             marginTop(4f)
                         }
                     }
@@ -194,15 +194,16 @@ internal class ConsolePage : Pager() {
                 //
                 // 连上之后**不再摆输入框**——那些是一次性配置，长期占着首屏没意义。
                 // 要再连一台就点「新建连接」，它把设置页打开。
-                // 连接历史 + 「+ 新建连接」——**全页面只有这一处**
-                vif({ ctx.connHistory.isNotEmpty() || ctx.devices.isNotEmpty() }) {
+                // 连接历史 + 「+ 新建连接」——**全页面只有这一处**，
+                // 而且**只在未连接时出现**（连上后整块让给终端）
+                vif({ !ctx.connected && (ctx.connHistory.isNotEmpty() || ctx.devices.isNotEmpty()) }) {
                     View {
                         attr { marginTop(10f) }
                         // 「连接历史」而不是「已连接」：这里列的是**你连过的每一台**
                         // 以及它现在的状态，不只是当前通着的那台——
                         // 断了的、失败的同样要看得到（否则用户不知道刚才那次怎么了）。
                         Text {
-                            attr { text("连接历史"); fontSize(11f); color(Color(0xFF8AB4F8)) }
+                            attr { text("连接历史"); fontSize(11f); color(Ds.Color2.link) }
                         }
                         vfor({ ctx.connHistory }) { entry -> connectionStatusRow(entry, ctx) }
                         // 历史里没有、但当前又连着的（比如刚用深链连上还没记档）补上
@@ -220,24 +221,24 @@ internal class ConsolePage : Pager() {
                         }
                         View {
                             attr { marginTop(8f) }
-                            actionButton("+ 新建连接", Color(0xFF2E7D32)) { ctx.startNewConnection() }
+                            actionButton("+ 新建连接", Ds.Color2.success) { ctx.startNewConnection() }
                         }
                     }
                 }
 
-                // ══ 未连接任何执行端 ══
+                // ══ 未连接：连接历史占首屏 ══
                 //
-                // 这里只放**一行提示**。连接历史列表和「+ 新建连接」按钮由下面
-                // 那个统一的块负责——那样无论连没连上，列表和按钮都只出现一次。
+                // **只在未连接时占首位**。连上之后用户要的是终端——
+                // 那才是这个应用存在的理由；历史这时是低频信息，
+                // 它在抽屉里另有一份（"设备"列表），首屏不该被它吃掉三分之一。
                 //
-                // （早先这里也画了一遍列表和按钮，于是"已断开但有历史"时
-                //   首页会出现**两个「新建连接」**——实测被指出来。）
+                // 这是层次问题，不是"哪个更好看"：一屏只能有一个主角。
                 vif({ !ctx.connected }) {
                     Text {
                         attr {
                             text("没有连接任何服务端")
                             fontSize(13f)
-                            color(Color(0xFF9AA5B1))
+                            color(Ds.Color2.textDim)
                             marginTop(16f)
                         }
                     }
@@ -256,7 +257,7 @@ internal class ConsolePage : Pager() {
                     View {
                         attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
                         Text {
-                            attr { text("打开"); fontSize(12f); color(Color(0xFF8AB4F8)); marginRight(6f) }
+                            attr { text("打开"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
                         }
                         for (brain in ctx.brains) {
                             brainChip(brain, ctx)
@@ -268,7 +269,7 @@ internal class ConsolePage : Pager() {
                 vif({ ctx.pendingApproval != null }) {
                     View {
                         attr {
-                            backgroundColor(Color(0xFF3A2A12))
+                            backgroundColor(Ds.Color2.tint(Ds.Color2.warning, 0.14f))
                             borderRadius(6f)
                             padding(10f)
                             marginTop(8f)
@@ -284,7 +285,7 @@ internal class ConsolePage : Pager() {
                             attr {
                                 height(140f)
                                 marginTop(6f)
-                                backgroundColor(Color(0xFF241A0C))
+                                backgroundColor(Ds.Color2.tint(Ds.Color2.warning, 0.10f))
                                 borderRadius(4f)
                                 padding(6f)
                             }
@@ -294,14 +295,14 @@ internal class ConsolePage : Pager() {
                                     fontFamily("monospace")
                                     fontSize(11f)
                                     lineHeight(16f)
-                                    color(Color(0xFFE6E6E6))
+                                    color(Ds.Color2.text)
                                 }
                             }
                         }
                         View {
                             attr { flexDirectionRow(); marginTop(8f) }
-                            actionButton("拒绝", Color(0xFF8B3A3A)) { ctx.decideApproval(allow = false) }
-                            actionButton("批准", Color(0xFF2E7D32)) { ctx.decideApproval(allow = true) }
+                            actionButton("拒绝", Ds.Color2.destructive) { ctx.decideApproval(allow = false) }
+                            actionButton("批准", Ds.Color2.success) { ctx.decideApproval(allow = true) }
                         }
                     }
                 }
@@ -310,9 +311,9 @@ internal class ConsolePage : Pager() {
                 vif({ ctx.connected && ctx.controlsOpen }) {
                     View {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                        actionButton("截图", Color(0xFF39424A)) { AirClient.requestScreenshot() }
-                        actionButton("心跳", Color(0xFF39424A)) { AirClient.ping() }
-                        actionButton("断开", Color(0xFF6B3A3A)) { ctx.disconnectDevice(AirClient.activeId.orEmpty()) }
+                        actionButton("截图", Ds.Color2.surfaceHi) { AirClient.requestScreenshot() }
+                        actionButton("心跳", Ds.Color2.surfaceHi) { AirClient.ping() }
+                        actionButton("断开", Ds.Color2.destructive) { ctx.disconnectDevice(AirClient.activeId.orEmpty()) }
                     }
 
                     // ── 三个视图：各自独立开关，各自一种选中色 ──
@@ -321,7 +322,7 @@ internal class ConsolePage : Pager() {
                     View {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
                         Text {
-                            attr { text("视图"); fontSize(12f); color(Color(0xFF8AB4F8)); marginRight(6f) }
+                            attr { text("视图"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
                         }
                         toggleChip(
                             "终端",
@@ -344,7 +345,7 @@ internal class ConsolePage : Pager() {
                     View {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
                         Text {
-                            attr { text("布局"); fontSize(12f); color(Color(0xFF8AB4F8)); marginRight(6f) }
+                            attr { text("布局"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
                         }
                         tabButton("左右", { !ctx.stacked }) { ctx.stacked = false }
                         tabButton("上下", { ctx.stacked }) { ctx.stacked = true }
@@ -381,7 +382,7 @@ internal class ConsolePage : Pager() {
                         attr {
                             text("上面三个视图都没选——点一下「终端 / 屏幕 / 截图」就能看到内容")
                             fontSize(12f)
-                            color(Color(0xFF6B7280))
+                            color(Ds.Color2.textFaint)
                             marginTop(12f)
                         }
                     }
@@ -394,7 +395,7 @@ internal class ConsolePage : Pager() {
                         attr {
                             absolutePosition(0f, 0f)
                             size(pagerData.pageViewWidth, pagerData.pageViewHeight)
-                            backgroundColor(Color(0xF2000000))
+                            backgroundColor(Ds.Color2.tint(Ds.Color2.bg, 0.95f))
                         }
                         Image {
                             attr {
@@ -409,7 +410,7 @@ internal class ConsolePage : Pager() {
                                 marginLeft(12f)
                                 padding(10f)
                                 borderRadius(6f)
-                                backgroundColor(Color(0xE6323A42))
+                                backgroundColor(Ds.Color2.neutralActionPressed)
                             }
                             Text { attr { text("✕ 关闭"); fontSize(13f); color(Color(0xFFFFFFFF)) } }
                             event { click { ctx.shotFullscreen = false } }
@@ -433,7 +434,7 @@ internal class ConsolePage : Pager() {
                         attr {
                             text("屏幕视图：仅查看 · 暂不支持点击画面（Stage B）")
                             fontSize(11f)
-                            color(Color(0xFF6B7280))
+                            color(Ds.Color2.textFaint)
                             marginTop(6f)
                         }
                     }
@@ -452,16 +453,16 @@ internal class ConsolePage : Pager() {
                             attr {
                                 flex(1f)
                                 fontSize(14f)
-                                color(Color(0xFFE6E6E6))
+                                color(Ds.Color2.text)
                                 placeholder("给这个会话发一行命令（留空＝回车）")
-                                placeholderColor(Color(0xFF6B7280))
-                                backgroundColor(Color(0xFF1F2429))
+                                placeholderColor(Ds.Color2.textFaint)
+                                backgroundColor(Ds.Color2.surface)
                                 borderRadius(6f)
                                 height(44f)
                             }
                             event { textDidChange { ctx.command = it.text } }
                         }
-                        actionButton("发送", Color(0xFF2F6FEB)) { ctx.sendCommand() }
+                        actionButton("发送", Ds.Color2.action) { ctx.sendCommand() }
                     }
                 }
 
@@ -489,7 +490,7 @@ internal class ConsolePage : Pager() {
                             keyButton("ESC", ctx, "ESC")
                             keyButton("☰", ctx, "") { ctx.drawerOpen = true }
                             iconKeyButton(icon = { IconKeyboard(Ds.Color2.text) }) { ctx.showKeyboard() }
-                            modifierButton("SHIFT", ctx.shiftOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("shift") }
+                            modifierButton("SHIFT", ctx.shiftOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("shift") }
                             keyButton("↑", ctx, "UP")
                             keyButton("END", ctx, "END")
                             keyButton("PGUP", ctx, "PAGEUP")
@@ -498,8 +499,8 @@ internal class ConsolePage : Pager() {
                         View {
                             attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
                             keyButton("TAB", ctx, "TAB")
-                            modifierButton("CTRL", ctx.ctrlOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("ctrl") }
-                            modifierButton("ALT", ctx.altOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("alt") }
+                            modifierButton("CTRL", ctx.ctrlOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("ctrl") }
+                            modifierButton("ALT", ctx.altOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("alt") }
                             keyButton("←", ctx, "LEFT")
                             keyButton("↓", ctx, "DOWN")
                             keyButton("→", ctx, "RIGHT")
@@ -515,7 +516,7 @@ internal class ConsolePage : Pager() {
                         attr {
                             absolutePosition(0f, 0f)
                             size(pageW, pageH)
-                            backgroundColor(Color(0xB0000000))
+                            backgroundColor(Ds.Color2.tint(Ds.Color2.bg, 0.7f))
                             alignItemsCenter()
                             justifyContentCenter()
                         }
@@ -523,7 +524,7 @@ internal class ConsolePage : Pager() {
                             attr {
                                 padding(24f)
                                 borderRadius(10f)
-                                backgroundColor(Color(0xFF1B2228))
+                                backgroundColor(Ds.Color2.surface)
                                 alignItemsCenter()
                                 width(240f)
                             }
@@ -538,7 +539,7 @@ internal class ConsolePage : Pager() {
                                     attr {
                                         text("连接中")
                                         fontSize(15f)
-                                        color(Color(0xFFE6E6E6))
+                                        color(Ds.Color2.text)
                                         marginTop(14f)
                                     }
                                 }
@@ -546,7 +547,7 @@ internal class ConsolePage : Pager() {
                                     attr {
                                         text(ctx.connectTarget)
                                         fontSize(12f)
-                                        color(Color(0xFF8AB4F8))
+                                        color(Ds.Color2.link)
                                         marginTop(4f)
                                     }
                                 }
@@ -555,8 +556,8 @@ internal class ConsolePage : Pager() {
                                         marginTop(16f)
                                         padding(8f)
                                         borderRadius(6f)
-                                        backgroundColor(Color(0xFF37474F))
-                                        highlightBackgroundColor(dim(Color(0xFF37474F)))
+                                        backgroundColor(Ds.Color2.neutralAction)
+                                        highlightBackgroundColor(dim(Ds.Color2.neutralAction))
                                         titleAttr { text("取消"); fontSize(12f); color(Color.WHITE) }
                                     }
                                     event { click { ctx.dismissConnect() } }
@@ -567,14 +568,14 @@ internal class ConsolePage : Pager() {
                                     attr {
                                         text("连接失败")
                                         fontSize(15f)
-                                        color(Color(0xFFE0A030))
+                                        color(Ds.Color2.warning)
                                     }
                                 }
                                 Text {
                                     attr {
                                         text(ctx.connectError)
                                         fontSize(12f)
-                                        color(Color(0xFF9AA5B1))
+                                        color(Ds.Color2.textDim)
                                         marginTop(6f)
                                     }
                                 }
@@ -582,7 +583,7 @@ internal class ConsolePage : Pager() {
                                     attr {
                                         text(ctx.connectTarget)
                                         fontSize(12f)
-                                        color(Color(0xFF8AB4F8))
+                                        color(Ds.Color2.link)
                                         marginTop(2f)
                                     }
                                 }
@@ -592,8 +593,8 @@ internal class ConsolePage : Pager() {
                                         attr {
                                             padding(10f)
                                             borderRadius(6f)
-                                            backgroundColor(Color(0xFF2F6FEB))
-                                            highlightBackgroundColor(dim(Color(0xFF2F6FEB)))
+                                            backgroundColor(Ds.Color2.action)
+                                            highlightBackgroundColor(dim(Ds.Color2.action))
                                             titleAttr { text("重试"); fontSize(13f); color(Color.WHITE) }
                                         }
                                         event { click { ctx.retryConnect() } }
@@ -603,8 +604,8 @@ internal class ConsolePage : Pager() {
                                             marginLeft(8f)
                                             padding(10f)
                                             borderRadius(6f)
-                                            backgroundColor(Color(0xFF37474F))
-                                            highlightBackgroundColor(dim(Color(0xFF37474F)))
+                                            backgroundColor(Ds.Color2.neutralAction)
+                                            highlightBackgroundColor(dim(Ds.Color2.neutralAction))
                                             titleAttr { text("取消"); fontSize(13f); color(Color.WHITE) }
                                         }
                                         event { click { ctx.dismissConnect() } }
@@ -625,7 +626,7 @@ internal class ConsolePage : Pager() {
                         attr {
                             absolutePosition(0f, 0f)
                             size(pageW, pageH)
-                            backgroundColor(Color(0xB0000000))
+                            backgroundColor(Ds.Color2.tint(Ds.Color2.bg, 0.7f))
                             alignItemsCenter()
                             justifyContentCenter()
                         }
@@ -633,14 +634,14 @@ internal class ConsolePage : Pager() {
                             attr {
                                 padding(20f)
                                 borderRadius(10f)
-                                backgroundColor(Color(0xFF1B2228))
+                                backgroundColor(Ds.Color2.surface)
                                 width(260f)
                             }
                             Text {
                                 attr {
                                     text("打不开「${ctx.blockedSession}」")
                                     fontSize(15f)
-                                    color(Color(0xFFE6E6E6))
+                                    color(Ds.Color2.text)
                                 }
                             }
                             Text {
@@ -662,7 +663,7 @@ internal class ConsolePage : Pager() {
                                 attr {
                                     text("会话跑在远端那台机器上，得先连上才能打开。")
                                     fontSize(11f)
-                                    color(Color(0xFF9AA5B1))
+                                    color(Ds.Color2.textDim)
                                     marginTop(6f)
                                 }
                             }
@@ -672,8 +673,8 @@ internal class ConsolePage : Pager() {
                                     attr {
                                         padding(10f)
                                         borderRadius(6f)
-                                        backgroundColor(Color(0xFF2F6FEB))
-                                        highlightBackgroundColor(dim(Color(0xFF2F6FEB)))
+                                        backgroundColor(Ds.Color2.action)
+                                        highlightBackgroundColor(dim(Ds.Color2.action))
                                         titleAttr { text("重连"); fontSize(13f); color(Color.WHITE) }
                                     }
                                     event { click { ctx.reconnectActive() } }
@@ -683,8 +684,8 @@ internal class ConsolePage : Pager() {
                                         marginLeft(8f)
                                         padding(10f)
                                         borderRadius(6f)
-                                        backgroundColor(Color(0xFF37474F))
-                                        highlightBackgroundColor(dim(Color(0xFF37474F)))
+                                        backgroundColor(Ds.Color2.neutralAction)
+                                        highlightBackgroundColor(dim(Ds.Color2.neutralAction))
                                         titleAttr { text("取消"); fontSize(13f); color(Color.WHITE) }
                                     }
                                     event { click { ctx.blockedSession = "" } }
@@ -1607,7 +1608,7 @@ private fun ViewContainer<*, *>.labeledField(
         attr {
             text(hint)
             fontSize(11f)
-            color(Color(0xFF6B7280))
+            color(Ds.Color2.textFaint)
             marginTop(2f)
             marginBottom(4f)
         }
@@ -1615,10 +1616,10 @@ private fun ViewContainer<*, *>.labeledField(
     Input {
         attr {
             fontSize(13f)
-            color(Color(0xFFE6E6E6))
+            color(Ds.Color2.text)
             placeholder(placeholder)
-            placeholderColor(Color(0xFF59636E))
-            backgroundColor(Color(0xFF1F2429))
+            placeholderColor(Ds.Color2.textFaint)
+            backgroundColor(Ds.Color2.surface)
             borderRadius(6f)
             height(42f)
         }
@@ -1638,10 +1639,10 @@ private fun ViewContainer<*, *>.field(
         attr {
             flex(flex)
             fontSize(13f)
-            color(Color(0xFFE6E6E6))
+            color(Ds.Color2.text)
             placeholder(placeholder)
-            placeholderColor(Color(0xFF6B7280))
-            backgroundColor(Color(0xFF1F2429))
+            placeholderColor(Ds.Color2.textFaint)
+            backgroundColor(Ds.Color2.surface)
             borderRadius(6f)
             marginRight(6f)
             height(42f)
@@ -1660,7 +1661,7 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
             marginRight(6f)
             padding(left = 10f, top = 8f, right = 10f, bottom = 8f)
             borderRadius(4f)
-            backgroundColor(if (isActive) Color(0xFF2F6FEB) else Color(0xFF2A3138))
+            backgroundColor(if (isActive) Ds.Color2.action else Ds.Color2.border)
         }
         Text {
             attr {
@@ -1670,7 +1671,7 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
                         if (device.state == SessionState.READY) "●" else "○",
                 )
                 fontSize(12f)
-                color(if (isActive) Color.WHITE else Color(0xFFB0B8C0))
+                color(if (isActive) Color.WHITE else Ds.Color2.textDim)
             }
         }
         event { click { ctx.selectDevice(device.device.id) } }
@@ -1684,13 +1685,13 @@ private fun ViewContainer<*, *>.brainChip(brain: BrainOption, ctx: ConsoleCtx) {
             marginRight(6f)
             padding(left = 10f, top = 8f, right = 10f, bottom = 8f)
             borderRadius(4f)
-            backgroundColor(if (brain.command == ctx.currentBrain) Color(0xFF7A5C1E) else Color(0xFF2A3138))
+            backgroundColor(if (brain.command == ctx.currentBrain) Color(0xFF7A5C1E) else Ds.Color2.border)
         }
         Text {
             attr {
                 text(brain.label)
                 fontSize(12f)
-                color(if (brain.command == ctx.currentBrain) Color(0xFFFFD479) else Color(0xFFB0B8C0))
+                color(if (brain.command == ctx.currentBrain) Color(0xFFFFD479) else Ds.Color2.textDim)
             }
         }
         event { click { ctx.openBrain(brain.command) } }
@@ -1715,7 +1716,7 @@ private fun ViewContainer<*, *>.keyButton(
             marginRight(6f)
             padding(8f)
             borderRadius(4f)
-            backgroundColor(Color(0xFF2A3138))
+            backgroundColor(Ds.Color2.border)
         }
         Text { attr { text(label); fontSize(12f); color(Color(0xFFD0D0D0)) } }
         event {
@@ -1739,7 +1740,7 @@ private fun ViewContainer<*, *>.modifierButton(
             marginRight(6f)
             padding(8f)
             borderRadius(4f)
-            backgroundColor(if (active) activeColor else Color(0xFF2A3138))
+            backgroundColor(if (active) activeColor else Ds.Color2.border)
         }
         Text { attr { text(label); fontSize(12f); color(if (active) Color.WHITE else Color(0xFFD0D0D0)) } }
         event { click { onClick() } }
@@ -1992,7 +1993,7 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
             padding(10f)
             borderRadius(6f)
             backgroundColor(
-                if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Color(0xFF1B2228) else Color(0xFF1B2024),
+                if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Ds.Color2.surface else Ds.Color2.surface,
             )
         }
         if (ctx.statusOf(entry) == ConnStatus.CONNECTED) {
@@ -2006,7 +2007,7 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
                 attr {
                     text("${entry.label}   ${entry.maskedPin}")
                     fontSize(13f)
-                    color(Color(0xFFE6E6E6))
+                    color(Ds.Color2.text)
                 }
             }
             Text {
@@ -2030,10 +2031,10 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
                 padding(8f)
                 borderRadius(6f)
                 backgroundColor(
-                    if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Color(0xFF2F4F6F) else Color(0xFF2F6FEB),
+                    if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Ds.Color2.actionPressed else Ds.Color2.action,
                 )
                 highlightBackgroundColor(
-                    dim(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Color(0xFF2F4F6F) else Color(0xFF2F6FEB)),
+                    dim(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Ds.Color2.actionPressed else Ds.Color2.action),
                 )
                 titleAttr {
                     text(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) "重新连接" else "连接")
@@ -2060,8 +2061,8 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
                 marginLeft(6f)
                 padding(8f)
                 borderRadius(6f)
-                backgroundColor(Color(0xFF37474F))
-                highlightBackgroundColor(dim(Color(0xFF37474F)))
+                backgroundColor(Ds.Color2.neutralAction)
+                highlightBackgroundColor(dim(Ds.Color2.neutralAction))
                 titleAttr { text("修改"); fontSize(11f); color(Color.WHITE) }
             }
             event { click { ctx.startEditConnection(entry) } }
@@ -2071,9 +2072,9 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
                 marginLeft(6f)
                 padding(8f)
                 borderRadius(6f)
-                backgroundColor(Color(0xFF3A2A2A))
-                highlightBackgroundColor(dim(Color(0xFF3A2A2A)))
-                titleAttr { text("✕"); fontSize(11f); color(Color(0xFFD9A0A0)) }
+                backgroundColor(Ds.Color2.destructive)
+                highlightBackgroundColor(dim(Ds.Color2.destructive))
+                titleAttr { text("✕"); fontSize(11f); color(Ds.Color2.destructiveText) }
             }
             event { click { ctx.forgetConnection(entry) } }
         }
@@ -2120,7 +2121,7 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
             flex(1f)
             marginTop(8f)
             borderRadius(6f)
-            backgroundColor(Color(0xFF0E1113))
+            backgroundColor(Ds.Color2.bg)
         }
         Image {
             attr {
@@ -2218,14 +2219,14 @@ private const val CHECKING = "正在检查…"
 private fun ViewContainer<*, *>.sectionTitle(text: String) {
     View {
         attr { marginTop(18f); marginBottom(4f) }
-        Text { attr { text(text); fontSize(14f); color(Color(0xFFE6E6E6)) } }
+        Text { attr { text(text); fontSize(14f); color(Ds.Color2.text) } }
         // Kuikly 的 Border 不支持只画某一边，所以分隔线用一个 1 像素高的 View——
         // 比为了画条线去引整个 border 机制简单，跨端也稳。
         View {
             attr {
                 marginTop(6f)
                 height(1f)
-                backgroundColor(Color(0xFF2A3138))
+                backgroundColor(Ds.Color2.border)
             }
         }
     }
@@ -2237,7 +2238,7 @@ private fun ViewContainer<*, *>.groupLabel(text: String) {
         attr {
             text(text)
             fontSize(11f)
-            color(Color(0xFF8AB4F8))
+            color(Ds.Color2.link)
             marginTop(10f)
             marginBottom(4f)
         }
@@ -2259,14 +2260,14 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
         attr {
             absolutePosition(0f, 0f)
             size(pageWidth, pageHeight)
-            backgroundColor(Color(0x99000000)) // 遮罩：点空白处关掉
+            backgroundColor(Ds.Color2.tint(Ds.Color2.bg, 0.6f)) // 遮罩：点空白处关掉
         }
         event { click { ctx.drawerOpen = false } }
 
         View {
             attr {
                 size(DRAWER_WIDTH, pageHeight)
-                backgroundColor(Color(0xFF101417))
+                backgroundColor(Ds.Color2.bg)
                 padding(DRAWER_PAD)
             }
             // 标题行
@@ -2277,8 +2278,8 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                     flexDirectionRow()
                     alignItemsCenter()
                 }
-                Text { attr { text("会话"); fontSize(15f); color(Color(0xFFE6E6E6)); flex(1f) } }
-                Text { attr { text("✕"); fontSize(16f); color(Color(0xFF9AA5B1)) } }
+                Text { attr { text("会话"); fontSize(15f); color(Ds.Color2.text); flex(1f) } }
+                Text { attr { text("✕"); fontSize(16f); color(Ds.Color2.textDim) } }
                 event { click { ctx.drawerOpen = false } }
             }
 
@@ -2294,7 +2295,7 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                         attr {
                             text("还没连接任何设备。去「设置」连一台。")
                             fontSize(12f)
-                            color(Color(0xFF6B7280))
+                            color(Ds.Color2.textFaint)
                             marginTop(8f)
                         }
                     }
@@ -2311,14 +2312,14 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                     // 新建会话：名字交给 tmux 自己编号——让用户先想名字是多余的负担。
                     View {
                         attr { marginBottom(6f) }
-                        actionButton("+ 新建会话", Color(0xFF2E7D32)) { ctx.newSession() }
+                        actionButton("+ 新建会话", Ds.Color2.success) { ctx.newSession() }
                     }
                     if (ctx.sessions.isEmpty()) {
                         Text {
                             attr {
                                 text("这台机器上还没有会话。点上面新建一个。")
                                 fontSize(11f)
-                                color(Color(0xFF6B7280))
+                                color(Ds.Color2.textFaint)
                             }
                         }
                     } else {
@@ -2340,12 +2341,12 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                     borderRadius(6f)
                     backgroundColor(Color(IDLE_BG))
                 }
-                Text { attr { text("⚙"); fontSize(15f); color(Color(0xFFB0B8C0)) } }
+                Text { attr { text("⚙"); fontSize(15f); color(Ds.Color2.textDim) } }
                 Text {
                     attr {
                         text("设置")
                         fontSize(13f)
-                        color(Color(0xFFE6E6E6))
+                        color(Ds.Color2.text)
                         marginLeft(8f)
                     }
                 }
@@ -2381,7 +2382,7 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
             marginTop(6f)
             borderRadius(6f)
             backgroundColor(
-                if (device.state == SessionState.READY) Color(0xFF1B2228) else Color(0xFF15191C),
+                if (device.state == SessionState.READY) Ds.Color2.surface else Ds.Color2.bg,
             )
         }
         StatusDot(ctx.dotOf(device), 9f)
@@ -2398,7 +2399,7 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
                     )
                     fontSize(12f)
                     color(
-                        if (device.state == SessionState.READY) Color(0xFFB7E1C0) else Color(0xFF9AA5B1),
+                        if (device.state == SessionState.READY) Color(0xFFB7E1C0) else Ds.Color2.textDim,
                     )
                 }
             }
@@ -2407,8 +2408,8 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
             attr {
                 padding(8f)
                 borderRadius(6f)
-                backgroundColor(Color(0xFF2F4F6F))
-                highlightBackgroundColor(dim(Color(0xFF2F4F6F)))
+                backgroundColor(Ds.Color2.actionPressed)
+                highlightBackgroundColor(dim(Ds.Color2.actionPressed))
                 titleAttr { text("重新连接"); fontSize(12f); color(Color.WHITE) }
             }
             event { click { ctx.reconnectDevice(device.device.id) } }
@@ -2418,9 +2419,9 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
                 marginLeft(6f)
                 padding(8f)
                 borderRadius(6f)
-                backgroundColor(Color(0xFF4A2A2A))
-                highlightBackgroundColor(dim(Color(0xFF4A2A2A)))
-                titleAttr { text("断开"); fontSize(12f); color(Color(0xFFFFC9C9)) }
+                backgroundColor(Ds.Color2.destructive)
+                highlightBackgroundColor(dim(Ds.Color2.destructive))
+                titleAttr { text("断开"); fontSize(12f); color(Ds.Color2.destructiveText) }
             }
             event { click { ctx.disconnectDevice(device.device.id) } }
         }
@@ -2464,7 +2465,7 @@ private fun ViewContainer<*, *>.downloadLinkRow(
             attr {
                 text(name)
                 fontSize(11f)
-                color(Color(0xFF6B7280))
+                color(Ds.Color2.textFaint)
                 width(52f)
             }
         }
@@ -2472,7 +2473,7 @@ private fun ViewContainer<*, *>.downloadLinkRow(
             attr {
                 text(url)
                 fontSize(11f)
-                color(Color(0xFF8AB4F8))
+                color(Ds.Color2.link)
                 flex(1f)
             }
         }
@@ -2481,8 +2482,8 @@ private fun ViewContainer<*, *>.downloadLinkRow(
                 width(BUTTON_W)
                 padding(8f)
                 borderRadius(6f)
-                backgroundColor(Color(0xFF37474F))
-                highlightBackgroundColor(dim(Color(0xFF37474F)))
+                backgroundColor(Ds.Color2.neutralAction)
+                highlightBackgroundColor(dim(Ds.Color2.neutralAction))
                 titleAttr { text("复制"); fontSize(11f); color(Color.WHITE) }
             }
             event {
@@ -2511,10 +2512,10 @@ private fun statusLabel(st: ConnStatus): String = when (st) {
 
 /** 状态的颜色：绿 / 蓝 / 红 / 黄。 */
 private fun statusColor(st: ConnStatus): Color = when (st) {
-    ConnStatus.CONNECTED -> Color(0xFF7FD69A)
-    ConnStatus.CONNECTING -> Color(0xFF8AB4F8)
-    ConnStatus.FAILED -> Color(0xFFE5484D)
-    ConnStatus.DISCONNECTED -> Color(0xFFE0A030)
+    ConnStatus.CONNECTED -> Ds.Color2.success
+    ConnStatus.CONNECTING -> Ds.Color2.link
+    ConnStatus.FAILED -> Ds.Color2.error
+    ConnStatus.DISCONNECTED -> Ds.Color2.warning
 }
 
 /**
@@ -2546,9 +2547,9 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
             borderRadius(6f)
             backgroundColor(
                 when (ctx.statusOf(entry)) {
-                    ConnStatus.CONNECTED -> Color(0xFF1B2228)
-                    ConnStatus.FAILED -> Color(0xFF241A1A)
-                    else -> Color(0xFF1B2024)
+                    ConnStatus.CONNECTED -> Ds.Color2.surface
+                    ConnStatus.FAILED -> Ds.Color2.tint(Ds.Color2.error, 0.12f)
+                    else -> Ds.Color2.surface
                 },
             )
         }
@@ -2585,7 +2586,7 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                 attr {
                     text("${entry.label}   ${entry.maskedPin}")
                     fontSize(13f)
-                    color(Color(0xFFE6E6E6))
+                    color(Ds.Color2.text)
                 }
             }
             Text {
@@ -2604,10 +2605,10 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                 padding(8f)
                 borderRadius(6f)
                 backgroundColor(
-                    if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Color(0xFF2F4F6F) else Color(0xFF2F6FEB),
+                    if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Ds.Color2.actionPressed else Ds.Color2.action,
                 )
                 highlightBackgroundColor(
-                    dim(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Color(0xFF2F4F6F) else Color(0xFF2F6FEB)),
+                    dim(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Ds.Color2.actionPressed else Ds.Color2.action),
                 )
                 titleAttr {
                     text(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) "重新连接" else "连接")
@@ -2633,8 +2634,8 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                 marginLeft(6f)
                 padding(8f)
                 borderRadius(6f)
-                backgroundColor(Color(0xFF37474F))
-                highlightBackgroundColor(dim(Color(0xFF37474F)))
+                backgroundColor(Ds.Color2.neutralAction)
+                highlightBackgroundColor(dim(Ds.Color2.neutralAction))
                 titleAttr { text("修改"); fontSize(11f); color(Color.WHITE) }
             }
             event { click { ctx.startEditConnection(entry) } }
@@ -2645,9 +2646,9 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                 marginLeft(6f)
                 padding(8f)
                 borderRadius(6f)
-                backgroundColor(Color(0xFF3A2A2A))
-                highlightBackgroundColor(dim(Color(0xFF3A2A2A)))
-                titleAttr { text("删除"); fontSize(11f); color(Color(0xFFD9A0A0)) }
+                backgroundColor(Ds.Color2.destructive)
+                highlightBackgroundColor(dim(Ds.Color2.destructive))
+                titleAttr { text("删除"); fontSize(11f); color(Ds.Color2.destructiveText) }
             }
             event { click { ctx.forgetConnection(entry) } }
         }
@@ -2662,7 +2663,7 @@ private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx
             alignItemsCenter()
             padding(8f)
             borderRadius(6f)
-            backgroundColor(if (AirClient.activeId == device.device.id) Color(0xFF1E262C) else Color(0x00000000))
+            backgroundColor(if (AirClient.activeId == device.device.id) Ds.Color2.surfaceHi else Ds.Color2.transparent)
         }
         // 四种状态各有各的图标，跟主页面的「连接历史」一致——
         // 同一个概念在两处长得不一样的话，用户得学两遍。
@@ -2687,12 +2688,12 @@ private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx
             attr {
                 text(device.device.name)
                 fontSize(13f)
-                color(Color(0xFFE6E6E6))
+                color(Ds.Color2.text)
                 marginLeft(8f)
                 flex(1f)
             }
         }
-        Text { attr { text(device.status); fontSize(10f); color(Color(0xFF6B7280)) } }
+        Text { attr { text(device.status); fontSize(10f); color(Ds.Color2.textFaint) } }
         event {
             click {
                 ctx.selectDevice(device.device.id)
@@ -2727,9 +2728,9 @@ private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx
             borderRadius(6f)
             backgroundColor(
                 when {
-                    session.active -> Color(0xFF1E262C)
-                    session.running -> Color(0x00000000)
-                    else -> Color(0xFF15191C)
+                    session.active -> Ds.Color2.surfaceHi
+                    session.running -> Ds.Color2.transparent
+                    else -> Ds.Color2.bg
                 },
             )
         }
@@ -2749,7 +2750,7 @@ private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx
                 attr {
                     text(session.name)
                     fontSize(13f)
-                    color(if (session.running) Color(0xFFE6E6E6) else Color(0xFF6B7280))
+                    color(if (session.running) Ds.Color2.text else Ds.Color2.textFaint)
                 }
             }
             // 副标题说清它是干什么的——会话名往往看不出跑的是什么
@@ -2765,7 +2766,7 @@ private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx
                         },
                     )
                     fontSize(10f)
-                    color(Color(0xFF6B7280))
+                    color(Ds.Color2.textFaint)
                     marginTop(1f)
                 }
             }
@@ -2806,7 +2807,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
         attr {
             absolutePosition(0f, 0f)
             size(pageWidth, pageHeight)
-            backgroundColor(Color(0xFF101417))
+            backgroundColor(Ds.Color2.bg)
             padding(12f)
         }
         View {
@@ -2816,8 +2817,8 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 flexDirectionRow()
                 alignItemsCenter()
             }
-            Text { attr { text("设置"); fontSize(16f); color(Color(0xFFE6E6E6)); flex(1f) } }
-            Text { attr { text("✕ 关闭"); fontSize(13f); color(Color(0xFF9AA5B1)) } }
+            Text { attr { text("设置"); fontSize(16f); color(Ds.Color2.text); flex(1f) } }
+            Text { attr { text("✕ 关闭"); fontSize(13f); color(Ds.Color2.textDim) } }
             event { click { ctx.settingsOpen = false } }
         }
 
@@ -2850,7 +2851,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         attr {
                             text("连接服务端")
                             fontSize(14f)
-                            color(Color(0xFFE6E6E6))
+                            color(Ds.Color2.text)
                         }
                     }
                     vif({ !ctx.connSectionOpen }) {
@@ -2861,7 +2862,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                                     else "已记录 ${ctx.connHistory.size} 台",
                                 )
                                 fontSize(11f)
-                                color(Color(0xFF6B7280))
+                                color(Ds.Color2.textFaint)
                                 marginTop(2f)
                             }
                         }
@@ -2876,14 +2877,14 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         titleAttr {
                             text(if (ctx.connSectionOpen) "▴ 收起" else "▾ 展开")
                             fontSize(12f)
-                            color(Color(0xFFB0B8C0))
+                            color(Ds.Color2.textDim)
                         }
                     }
                     event { click { ctx.connSectionOpen = !ctx.connSectionOpen } }
                 }
             }
             View {
-                attr { marginTop(6f); height(1f); backgroundColor(Color(0xFF2A3138)) }
+                attr { marginTop(6f); height(1f); backgroundColor(Ds.Color2.border) }
             }
 
             vif({ ctx.connSectionOpen }) {
@@ -2897,7 +2898,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                             attr {
                                 text("还没连过任何服务端。点下面的「+ 新建连接」连第一台。")
                                 fontSize(11f)
-                                color(Color(0xFF6B7280))
+                                color(Ds.Color2.textFaint)
                                 marginTop(6f)
                             }
                         }
@@ -2913,7 +2914,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
                     View {
                         attr { marginTop(10f) }
-                        actionButton("+ 新建连接", Color(0xFF2E7D32)) { ctx.startNewConnection() }
+                        actionButton("+ 新建连接", Ds.Color2.success) { ctx.startNewConnection() }
                     }
 
                     // 连接码的安全提示放**这一区**：它是"怎么连"的一部分，
@@ -2922,7 +2923,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         attr {
                             text("连接码是进门的钥匙：3 分钟有效、连一次就换。别把二维码或连接串发出去。")
                             fontSize(11f)
-                            color(Color(0xFFE0A030))
+                            color(Ds.Color2.warning)
                             marginTop(10f)
                         }
                     }
@@ -2934,7 +2935,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         attr {
                             text(if (ctx.editingEntryKey.isNotEmpty()) "修改连接" else "新增连接")
                             fontSize(15f)
-                            color(Color(0xFFE6E6E6))
+                            color(Ds.Color2.text)
                             marginTop(6f)
                         }
                     }
@@ -2943,7 +2944,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                             attr {
                                 text("改完点「连接并保存」会更新原来那条，不会新增。")
                                 fontSize(11f)
-                                color(Color(0xFF8AB4F8))
+                                color(Ds.Color2.link)
                                 marginTop(3f)
                             }
                         }
@@ -2952,7 +2953,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         attr {
                             text("三种方式选一种就行——都是「我怎么把地址告诉它」，没有先后。")
                             fontSize(11f)
-                            color(Color(0xFF6B7280))
+                            color(Ds.Color2.textFaint)
                             marginTop(8f)
                         }
                     }
@@ -2972,7 +2973,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     // 取消：退回列表视图（不保存任何东西）
                     View {
                         attr { marginTop(10f) }
-                        actionButton("取消", Color(0xFF37474F)) {
+                        actionButton("取消", Ds.Color2.neutralAction) {
                             ctx.newConnOpen = false
                             ctx.editingEntryKey = ""
                         }
@@ -2991,7 +2992,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         else "执行端：${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
                     )
                     fontSize(11f)
-                    color(if (ctx.connected) Color(0xFF7FD69A) else Color(0xFF6B7280))
+                    color(if (ctx.connected) Ds.Color2.success else Ds.Color2.textFaint)
                     marginTop(8f)
                 }
             }
@@ -3006,20 +3007,20 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     attr {
                         text("用相机对着电脑屏幕上执行端打印的二维码扫一下，地址和 PIN 自动填好。")
                         fontSize(11f)
-                        color(Color(0xFF6B7280))
+                        color(Ds.Color2.textFaint)
                         marginTop(10f)
                     }
                 }
                 View {
                     attr { marginTop(10f) }
-                    actionButton("打开相机扫码", Color(0xFF2E7D32)) { ctx.startScan() }
+                    actionButton("打开相机扫码", Ds.Color2.success) { ctx.startScan() }
                 }
                 vif({ ctx.scanNote.isNotEmpty() }) {
                     Text {
                         attr {
                             text(ctx.scanNote)
                             fontSize(12f)
-                            color(Color(0xFFE0A030))
+                            color(Ds.Color2.warning)
                             marginTop(8f)
                         }
                     }
@@ -3061,7 +3062,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     attr { marginTop(14f) }
                     // 文案写「连接并保存」：说明这一下**不只是连**，还会记进历史。
                     // 只写「连接」的话，用户不知道历史是什么时候多出来的。
-                    actionButton("连接并保存", Color(0xFF2F6FEB)) { ctx.connect() }
+                    actionButton("连接并保存", Ds.Color2.action) { ctx.connect() }
                 }
             }
 
@@ -3071,14 +3072,14 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     attr {
                         text("把执行端打印的那条 aircontrol://connect?... 整条粘进来，一步连上。")
                         fontSize(11f)
-                        color(Color(0xFF6B7280))
+                        color(Ds.Color2.textFaint)
                         marginTop(10f)
                     }
                 }
                 View {
                     attr { flexDirectionRow(); alignItemsCenter(); marginTop(10f) }
                     field("aircontrol://connect?…", ctx.pairingText, flex = 1f) { ctx.pairingText = it }
-                    actionButton("连接并保存", Color(0xFF2F6FEB)) { ctx.pair() }
+                    actionButton("连接并保存", Ds.Color2.action) { ctx.pair() }
                 }
             }
 
@@ -3094,7 +3095,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 attr {
                     text("控制端 $CLIENT_VERSION · 协议 $CLIENT_PROTOCOL_VERSION")
                     fontSize(12f)
-                    color(Color(0xFF9AA5B1))
+                    color(Ds.Color2.textDim)
                     marginTop(4f)
                 }
             }
@@ -3105,7 +3106,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         else "执行端：${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
                     )
                     fontSize(12f)
-                    color(if (ctx.connected) Color(0xFF7FD69A) else Color(0xFF9AA5B1))
+                    color(if (ctx.connected) Ds.Color2.success else Ds.Color2.textDim)
                     marginTop(2f)
                 }
             }
@@ -3120,7 +3121,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         attr {
                             text(ctx.updateNote)
                             fontSize(12f)
-                            color(if (ctx.updateUrl.isNotEmpty()) Color(0xFFE0A030) else Color(0xFF9AA5B1))
+                            color(if (ctx.updateUrl.isNotEmpty()) Ds.Color2.warning else Ds.Color2.textDim)
                             marginLeft(8f)
                         }
                     }
@@ -3131,7 +3132,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     attr { marginTop(8f) }
                     actionButton(
                         label = { if (ctx.pickingSource) "正在测速…" else "下载新版本" },
-                        bg = { if (ctx.pickingSource) Color(0xFF39424A) else Color(0xFF2E7D32) },
+                        bg = { if (ctx.pickingSource) Ds.Color2.surfaceHi else Ds.Color2.success },
                     ) { ctx.downloadNewVersion() }
                 }
             }
@@ -3147,7 +3148,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 attr {
                     text("安装包下载地址")
                     fontSize(10f)
-                    color(Color(0xFF6B7280))
+                    color(Ds.Color2.textFaint)
                     marginTop(12f)
                 }
             }
@@ -3165,7 +3166,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     // 挂在关于下面会让人以为是在讲公司；挂在安全下面是讲事实。
                     text("数据直接从你的执行端到你的手机，不经过任何其他端。")
                     fontSize(12f)
-                    color(Color(0xFF9AA5B1))
+                    color(Ds.Color2.textDim)
                     marginTop(4f)
                 }
             }
@@ -3173,7 +3174,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 attr {
                     text("执行端跑在你自己的机器上；连接是你和它之间的直连。")
                     fontSize(11f)
-                    color(Color(0xFF6B7280))
+                    color(Ds.Color2.textFaint)
                     marginTop(3f)
                 }
             }
@@ -3190,7 +3191,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     // 这里再堆一遍，用户就得在三处看到同样的信息。
                     text("AirControl：把手机变成你电脑的屏幕和键盘，让 AI 在你的机器上干活。")
                     fontSize(12f)
-                    color(Color(0xFF9AA5B1))
+                    color(Ds.Color2.textDim)
                     marginTop(4f)
                 }
             }
@@ -3198,7 +3199,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 attr {
                     text("手机看画面、发指令；真正的活在执行端那台机器上跑。")
                     fontSize(11f)
-                    color(Color(0xFF6B7280))
+                    color(Ds.Color2.textFaint)
                     marginTop(3f)
                 }
             }
