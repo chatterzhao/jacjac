@@ -48,6 +48,34 @@ fun parseConnectUri(raw: String): PairingInfo? {
     val port = params["port"]?.toIntOrNull() ?: return null
     val pin = params["pin"] ?: return null
     if (port !in 1..65535 || pin.isBlank()) return null
+    // ⚠️ **host 必须先校验形状**，因为它会被拼进 `ws://$host:$port/ws`。
+    //
+    // 这个 URI 来自**导出的 BROWSABLE 深链**：任何 app、以及网页上点一下链接，
+    // 都能构造一条 `aircontrol://connect?host=...`。不校验的话，客户端会
+    // 连到任意主机、把这台设备的稳定标识发过去，并接受对方推来的终端/画面。
+    if (!isValidHost(host)) return null
 
     return PairingInfo(host = host, port = port, pin = pin)
+}
+
+/**
+ * host 是否是可以安全拼进 URL 的形式。
+ *
+ * 允许：IPv4、主机名、带方括号的 IPv6。
+ * 拒绝：任何能改变 URL 结构或 authority 的字符（`/` `@` `?` `#` `:` 空格等）——
+ * 例如 `evil.example/x` 或 `a@evil.example` 这种能把请求引到别处去的形式。
+ */
+private fun isValidHost(host: String): Boolean {
+    if (host.isEmpty() || host.length > 253) return false
+    if (host.startsWith("[") && host.endsWith("]")) {
+        val inner = host.substring(1, host.length - 1)
+        return inner.isNotEmpty() && inner.all {
+            it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.'
+        }
+    }
+    // 只认 ASCII 字母数字、点和横线；顺带挡掉首尾点和连续点
+    if (!host.all { (it in 'a'..'z') || (it in 'A'..'Z') || it.isDigit() || it == '.' || it == '-' }) {
+        return false
+    }
+    return !host.startsWith('.') && !host.endsWith('.') && !host.contains("..")
 }

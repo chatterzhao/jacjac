@@ -1867,10 +1867,29 @@ internal class ConsoleCtx(private val pagerId: String) {
         if (!alive) return // 页面已销毁：别再往一个死掉的 pager 里塞更新
         when (val action = parseDeepLink(uri)) {
             is DeepLinkAction.Connect -> {
-                pairingText = uri
-                pair()
-                settingsOpen = false
-                drawerOpen = false
+                // ⚠️ **深链必须让人先看一眼再连。**
+                //
+                // 这个 URI 来自导出的 BROWSABLE 过滤器：任何 app、以及网页上点一下
+                // 链接都能触发它。以前是**静默连接**——连到哪台机器、带上什么连接码，
+                // 用户全程看不到，而客户端会把这台设备的稳定标识发过去、
+                // 并接受对方推来的终端与画面。连接目标是安全决定，得由人来做。
+                val info = parseConnectUri(uri)
+                if (info == null) {
+                    status = "这条链接里的地址不合法，没有连接。"
+                    return
+                }
+                askConfirm(
+                    title = "连接「${info.host}:${info.port}」？",
+                    body = "这个链接要你把控制端连到上面那台机器。" +
+                        "如果不是你自己扫的码或点的链接，就选「取消」——" +
+                        "连上之后对方能看到你的操作、也能往这台手机推内容。",
+                    confirmLabel = "连接",
+                ) {
+                    pairingText = uri
+                    pair()
+                    settingsOpen = false
+                    drawerOpen = false
+                }
             }
             DeepLinkAction.Open -> {
                 // 只是"把应用打开"。审批卡是主页内联的，有就看得见——

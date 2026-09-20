@@ -28,9 +28,9 @@ import java.util.Base64
  * | 字母表 | 空间 | 相对纯数字 |
  * |---|---|---|
  * | 10 位数字 | 10^6 = 100 万 | 1× |
- * | 62 位（大小写+数字） | 62^6 ≈ **570 亿** | **5.7 万倍** |
+ * | 60 个字符（大小写+数字+符号） | 60^6 ≈ **466 亿** | **4.6 万倍** |
  *
- * 现在用的是 62 个字符：大小写字母 + 数字 + 少量符号，
+ * 现在用的是 60 个字符：大小写字母 + 数字 + 少量符号，
  * **去掉了容易看错的**（`0`/`O`、`1`/`l`/`I`）——码是要**肉眼抄**的，
  * 认错一个字符等于连不上。
  *
@@ -69,15 +69,28 @@ class PermCode(private val home: Path) {
     /** 读已存的哈希；没有就生成一个。 */
     private fun load() {
         val existing = runCatching { Files.readString(file).trim() }.getOrNull()
-        if (!existing.isNullOrBlank()) {
+        // ⚠️ **必须校验形状**，不能"文件里有东西就当哈希用"。
+        //
+        // 以前只判非空：一次写坏（进程被杀、磁盘满）留下的半截内容也会被当成哈希，
+        // 而 verify() 要求长度一致 —— 于是**存着一个永远对不上的码**，
+        // `exists` 仍是 true，横幅显示"已生成过"而不是重新生成，
+        // 用户被卡在一个没有出口的状态里。
+        if (!existing.isNullOrBlank() && looksLikeHash(existing)) {
             hash = existing
             // 明文不可恢复（这正是哈希的意义）——所以重启后**不再显示**永久码，
             // 只告诉用户"已有一个，忘了就删掉重生成"。
             display = ""
             return
         }
+        if (!existing.isNullOrBlank()) {
+            System.err.println("[daemon] 永久码文件内容不完整，已重新生成一个（用新横幅上那个）")
+        }
         generate()
     }
+
+    /** SHA-256 的 Base64URL（无 padding）= 32 字节 -> 43 字符。 */
+    private fun looksLikeHash(s: String): Boolean =
+        s.length == 43 && s.all { it.isLetterOrDigit() || it == '-' || it == '_' }
 
     /** 生成一个新的永久码，覆盖旧的。 */
     fun generate(): String {
@@ -122,10 +135,25 @@ class PermCode(private val home: Path) {
     private fun writeSecurely(content: String) {
         runCatching {
             Files.createDirectories(home)
-            Files.writeString(file, content + "\n")
+            // ⚠️ **先写临时文件再原子替换**，不要就地截断重写。
+            //
+            // 就地写在进程被杀/磁盘满时会留下**半截文件**，而它是永久码的唯一副本：
+            // 下次启动读到残缺内容，要么当成有效哈希（永远对不上），要么重新生成
+            // （用户手里的旧码悄悄失效）。原子替换保证磁盘上要么是旧的、要么是新的。
+            val tmp = file.resolveSibling(file.fileName.toString() + ".tmp")
+            Files.writeString(tmp, content + "\n")
             runCatching {
-                Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"))
+                Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-------"))
             }
+            Files.move(
+                tmp,
+                file,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            )
+        }.onFailure {
+            // 以前这里是**完全静默**的：写失败了，横幅照样显示新码，而磁盘上什么都没有。
+            System.err.println("[daemon] 永久码落盘失败：$it")
         }
     }
 
@@ -134,7 +162,7 @@ class PermCode(private val home: Path) {
         const val LENGTH = 6
 
         /**
-         * 字母表：**62 个字符**。
+         * 字母表：**60 个字符**（去掉了 0/O、1/l/I 这类看着像的）。
          *
          * - 大小写字母 + 数字 + 少量符号（用户明确要的"数字字母符号大小写"）
          * - **去掉 `0`/`O`/`o` 和 `1`/`l`/`I`**：码是要肉眼抄到手机上的，
@@ -151,7 +179,7 @@ class PermCode(private val home: Path) {
          */
         const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789-_.@"
 
-        /** 空间大小，用于文档和测试断言（62^6）。 */
+        /** 空间大小，由字母表长度算出（60^6 ≈ 466 亿）。 */
         val SPACE: Long = run {
             var v = 1L
             repeat(LENGTH) { v *= ALPHABET.length }

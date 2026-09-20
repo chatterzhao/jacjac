@@ -91,17 +91,33 @@ class SessionRegistry(private val file: File = defaultFile()) {
             .mapNotNull { line ->
                 if (line.isBlank()) return@mapNotNull null
                 val p = line.split(sep)
-                if (p.size < 3) return@mapNotNull null
+                // ⚠️ **必须恰好 5 段**，不能只判"至少 3 段"。
+                //
+                // 字段里的 `\t`/`\n` 假造出来的行也会满足 `>= 3`，
+                // 于是一条伪造记录就能混进档案，而 reopen 会**执行**档案里的命令。
+                if (p.size != 5) return@mapNotNull null
+                val created = p[3].toLongOrNull() ?: return@mapNotNull null
+                val seen = p[4].toLongOrNull() ?: return@mapNotNull null
                 Record(
                     name = p[0],
                     command = p[1],
                     cwd = p[2],
-                    createdAt = p.getOrNull(3)?.toLongOrNull() ?: 0L,
-                    lastSeenAt = p.getOrNull(4)?.toLongOrNull() ?: 0L,
+                    createdAt = created,
+                    lastSeenAt = seen,
                 )
             }
             .sortedByDescending { it.lastSeenAt }
     }.getOrDefault(emptyList())
+
+    /**
+     * 去掉会破坏行/列结构的字符。
+     *
+     * [command] 来自客户端（`open_brain`），[cwd]/[name] 也可能带外部文本；
+     * 落盘时用 `\t`/`\n` 分隔，字段里混进同样的字符就会**凭空多出记录**，
+     * 而档案里的命令后面会被 `reopen` 拿去执行 —— 所以这里必须清干净。
+     */
+    private fun sanitizeField(raw: String): String =
+        raw.filterNot { it == '\t' || it == '\n' || it == '\r' || it.isISOControl() }.take(512)
 
     fun find(name: String): Record? = all().firstOrNull { it.name == name }
 
@@ -126,8 +142,13 @@ class SessionRegistry(private val file: File = defaultFile()) {
             file.parentFile?.mkdirs()
             file.writeText(
                 next.joinToString("\n") {
-                    listOf(it.name, it.command, it.cwd, it.createdAt.toString(), it.lastSeenAt.toString())
-                        .joinToString(sep.toString())
+                    listOf(
+                            sanitizeField(it.name),
+                            sanitizeField(it.command),
+                            sanitizeField(it.cwd),
+                            it.createdAt.toString(),
+                            it.lastSeenAt.toString(),
+                        ).joinToString(sep.toString())
                 },
             )
             // ⚠️ 这个文件里存着**完整命令行和工作目录**（常带路径、参数、有时还有凭据），
@@ -149,8 +170,13 @@ class SessionRegistry(private val file: File = defaultFile()) {
             file.parentFile?.mkdirs()
             file.writeText(
                 next.joinToString("\n") {
-                    listOf(it.name, it.command, it.cwd, it.createdAt.toString(), it.lastSeenAt.toString())
-                        .joinToString(sep.toString())
+                    listOf(
+                            sanitizeField(it.name),
+                            sanitizeField(it.command),
+                            sanitizeField(it.cwd),
+                            it.createdAt.toString(),
+                            it.lastSeenAt.toString(),
+                        ).joinToString(sep.toString())
                 },
             )
             runCatching {

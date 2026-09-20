@@ -120,7 +120,16 @@ scan_text() {   # scan_text <文件> <可读文本>
 }
 
 security_gate() {
-    [ -f "$SENSITIVE_FILE" ] || { echo "⚠️  找不到敏感规则文件：${SENSITIVE_FILE}（跳过检查）" >&2; return 0; }
+    # ⚠️ **规则文件不在就中止，不能"跳过并放行"。**
+    #
+    # 安全闸是发布的最后一道防线；它"因为找不到自己的规则而通过"，
+    # 等于把防线变成了装饰——文件被改名/漏拷/路径写错，闸会一声不响地全放过去，
+    # 还照样打 "✅ 没发现敏感数据"。宁可挡住一次发布让人来查。
+    [ -f "$SENSITIVE_FILE" ] || {
+        echo "❌ 找不到敏感规则文件：${SENSITIVE_FILE}" >&2
+        echo "   安全闸无法执行 —— 拒绝继续发布（这不是可以跳过的一步）。" >&2
+        return 1
+    }
     echo "==> 安全闸：扫敏感数据"
     local failed=0
 
@@ -160,7 +169,12 @@ security_gate() {
     #    其余一律拦——**宁可误报让人来确认，也不能漏**。
     scan_ips() {   # scan_ips <文件> <文本>
         local file="$1" text="$2"
-        local hits
+        local hits rc
+        # ⚠️ 必须把 python3 的退出码和"没命中"分开。
+        #
+        # 以前是 `... 2>/dev/null` + `[ -n "$hits" ] || return 0`：
+        # 解释器不存在或崩了同样得到空串，于是**扫描失败被当成扫描通过**。
+        # 这里显式判退出码，非 0 一律按"闸没跑成"处理。
         hits="$(printf '%s' "$text" | python3 -c '
 import re, sys
 SAFE_PREFIX = (
@@ -178,7 +192,13 @@ for m in re.finditer(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b", sys.stdi
     bad.append(ip)
 for ip in dict.fromkeys(bad):
     print(ip)
-' 2>/dev/null)"
+')"
+        rc=$?
+        if [ "$rc" -ne 0 ]; then
+            echo "❌ 安全闸：IP 扫描器执行失败（python3 退出码 ${rc}）" >&2
+            echo "   扫描没跑成 ≠ 没发现问题 —— 拒绝继续发布。" >&2
+            return 1
+        fi
         [ -n "$hits" ] || return 0
         echo "    ❌ $file 里有**看起来像真实 IP** 的地址（文档只能用示例段）：" >&2
         printf '%s\n' "$hits" | sed 's/^/         /' >&2
@@ -202,7 +222,17 @@ for ip in dict.fromkeys(bad):
         case "$name" in
             *.apk|*.zip)
                 rm -rf "$tmp/x"; mkdir -p "$tmp/x"
-                unzip -q -o "$f" -d "$tmp/x" 2>/dev/null || true
+                # ⚠️ unzip 不在/解包失败时**必须中止**，不能 `|| true` 后去扫一个空目录 ——
+                # 那会让"没解开"看起来像"扫过了没问题"。
+                if ! command -v unzip >/dev/null 2>&1; then
+                    echo "❌ 安全闸：需要 unzip 才能检查压缩包内容（本机没有）" >&2
+                    echo "   装一个再发（brew install unzip / apt install unzip）—— 这一步不能跳。" >&2
+                    return 1
+                fi
+                if ! unzip -q -o "$f" -d "$tmp/x" 2>/dev/null; then
+                    echo "❌ 安全闸：解不开 ${f}（可能损坏或不是 zip）" >&2
+                    return 1
+                fi
                 # grep -r 直接扫解开的目录（含 classes.dex 这类二进制，grep 会当文本找）
                 while IFS= read -r pattern; do
                     case "$pattern" in ''|'#'*) continue ;; esac
@@ -287,7 +317,17 @@ source_leak_check() {
         case "$name" in
             *.apk|*.zip)
                 rm -rf "$tmp/x"; mkdir -p "$tmp/x"
-                unzip -q -o "$f" -d "$tmp/x" 2>/dev/null || true
+                # ⚠️ unzip 不在/解包失败时**必须中止**，不能 `|| true` 后去扫一个空目录 ——
+                # 那会让"没解开"看起来像"扫过了没问题"。
+                if ! command -v unzip >/dev/null 2>&1; then
+                    echo "❌ 安全闸：需要 unzip 才能检查压缩包内容（本机没有）" >&2
+                    echo "   装一个再发（brew install unzip / apt install unzip）—— 这一步不能跳。" >&2
+                    return 1
+                fi
+                if ! unzip -q -o "$f" -d "$tmp/x" 2>/dev/null; then
+                    echo "❌ 安全闸：解不开 ${f}（可能损坏或不是 zip）" >&2
+                    return 1
+                fi
                 # ① 文件名本身就暴露源码的（源文件、sourcemap、调试目录）
                 #
                 # ⚠️ 用 `find | grep -E` 而不是 `find -regex`：
@@ -461,13 +501,11 @@ write_latest_json() {
     sed 's/^/    /' "$LATEST_JSON"
 }
 
-# 闸必须在**推任何东西之前**跑。
-# 实测踩到：闸原来排在文档推送之后——等于"已经发出去了再检查"，
-# 那这道闸就永远拦不住文档里的敏感数据。
-ui_text_lint
-security_gate
-source_leak_check
-
+# ⚠️ latest.json **必须在闸之前生成**。
+#
+# 它原来排在闸后面，于是它从来没被扫过——而它是要推给所有客户端的
+# 版本事实源，闸漏掉它就等于漏掉一个文件。顺序上它只依赖 VERSION 和产物名，
+# 不依赖闸的结果，所以挪到前面没有任何副作用。
 if [ "$DRY_RUN" = 1 ]; then
     # dry-run 就**别改文件**——实测踩到：预演一次把 latest.json 写成了假版本号 9.9.9，
     # 而它是要推给所有客户端的版本事实源。
@@ -476,6 +514,13 @@ else
     echo "==> 生成 latest.json"
     write_latest_json
 fi
+
+# 闸必须在**推任何东西之前**跑。
+# 实测踩到：闸原来排在文档推送之后——等于"已经发出去了再检查"，
+# 那这道闸就永远拦不住文档里的敏感数据。
+ui_text_lint
+security_gate
+source_leak_check
 
 # ── 1. 同步用户文档 ───────────────────────────────────────────────────────────
 

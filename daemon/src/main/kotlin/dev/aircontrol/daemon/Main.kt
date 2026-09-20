@@ -124,6 +124,14 @@ private const val WATCH_INTERVAL_MS = 2_000L
 private const val MAX_INBOUND_FRAME_BYTES = 16L * 1024 * 1024
 
 /**
+ * 同时在线客户端的上限。
+ *
+ * 正常用法是「一台手机 + 偶尔多开一个页面」，8 条已经远超需要。
+ * 每个连接都要跑两条 tmux 子进程循环，所以这个数字直接决定后台开销的量级。
+ */
+private const val MAX_CLIENTS = 8
+
+/**
  * 视为「没有大脑」的交互式 shell。pane 里跑这些就说明大脑没起来或已退出。
  * 进程名不在此列的（claude / codex / aider / node / python …）一律当作大脑在跑。
  */
@@ -241,6 +249,15 @@ class DaemonServer(
     private val clients: MutableSet<WebSocketSession> = ConcurrentHashMap.newKeySet()
 
     /**
+     * 每个连接**认证时用的** deviceId。
+     *
+     * 用来给「撤销设备」加归属校验：撤销的语义是"我交还自己的通行证"，
+     * 不是"替别人撤销"。以前处理器直接把消息里的 deviceId 交给 revoke()，
+     * 任何已认证的连接都能指定别人的标识把对方踢下线。
+     */
+    private val sessionDevices: MutableMap<WebSocketSession, String> = ConcurrentHashMap()
+
+    /**
      * 当前接入层。它是**大脑**的属性，会随换脑变化（ADR-8），
      * 所以不是启动时算一次就完——[watchLoop] 会持续重估并推送变化。
      */
@@ -322,6 +339,16 @@ class DaemonServer(
         // 此时还没加进集合，finally 里的 remove 是空操作（无害）。
         try {
             if (!authenticate()) return
+            // ⚠️ **上限**：每多一个连接，就多两条后台循环（每 300ms 抓一次屏、
+            // 每 2 秒探测一次接入层），而 tmux 调用是**阻塞的**子进程。
+            // 不设上限的话，一台已配对设备（或拿到令牌的任何东西）开几百条连接
+            // 就能把进程和线程拖垮，连审批那条路一起堵住。
+            if (clients.size >= MAX_CLIENTS) {
+                sendJson(Error("E_TOO_MANY_CLIENTS", "执行端连接数已达上限（${MAX_CLIENTS}），请先关掉一些。"))
+                delay(150)
+                close(CloseReason(CloseReason.Codes.NORMAL, "too many clients"))
+                return
+            }
             clients.add(this)
             // ⚠️ **这一段里任何一步失败，都不能让连接断掉。**
             //
@@ -416,6 +443,8 @@ class DaemonServer(
     }
 
     private suspend fun DefaultWebSocketServerSession.authenticate(): Boolean {
+        // 认证用的设备标识，成功后记到 sessionDevices 供撤销时校验归属
+        var authedDeviceId = ""
         val first = withTimeoutOrNull(10_000) {
             val frame = incoming.receive()
             frame as? Frame.Text ?: throw IllegalArgumentException("binary frame")
@@ -431,6 +460,7 @@ class DaemonServer(
                 // 所以在这里统一过一遍，而不是在每个消费点各修各的。
                 val safeName = devices.sanitizeClientText(msg.clientName)
                 val safeDeviceId = devices.sanitizeClientText(msg.deviceId)
+                authedDeviceId = safeDeviceId
                 // 先看设备令牌：**已经配对过的手机重连时不用再输连接码**。
                 //
                 // 为什么这条是必要的：手机会因为网络抖动反复重连，每次都要求
@@ -582,6 +612,7 @@ class DaemonServer(
         //（跨越多次成功登录）就被锁 1 小时，之后每错一次立刻又锁上。
         // AuthThrottle 自己的契约（"成功一次就清零"，还有对应单测）在这里从未兑现。
         throttle.recordSuccess(call.request.origin.remoteHost)
+        if (authedDeviceId.isNotBlank()) sessionDevices[this] = authedDeviceId
         return true
     }
 
@@ -711,7 +742,14 @@ class DaemonServer(
                 val cols = obj["cols"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return
                 val rows = obj["rows"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return
                 // 手机把网格尺寸告诉我们，内核据此发 SIGWINCH，CLI 重排布局
-                pty.resize(cols, rows)
+                //
+                // ⚠️ 夹住范围，和 query 参数那条路保持一致。
+                // 不夹的话，负数/超大值会一路走到 pty4j 的 ioctl，被截成 16 位的
+                // ws_col/ws_row —— 等于让对端把共享的 tmux 网格设成任意尺寸。
+                pty.resize(
+                    cols.coerceIn(20, 500),
+                    rows.coerceIn(5, 200),
+                )
             }
         }
     }
@@ -1071,11 +1109,21 @@ class DaemonServer(
                 is RevokeDevice -> {
                     // 手工断开的语义：**主动交还长期通行证**。
                     // 下次连必须用执行端上的新连接码。
-                    val gone = devices.revoke(msg.deviceId)
-                    println(
-                        if (gone) "[daemon] 设备已撤销授权（${msg.deviceId.take(8)}…），下次连接需要新的连接码"
-                        else "[daemon] 收到撤销请求，但该设备本来就没被授权",
-                    )
+                    //
+                    // ⚠️ **只能撤销自己那台**：这个动作的语义是"我不要这个通行证了"，
+                    // 不是"替别人撤销"。不校验归属的话，任何已认证的连接都能指定
+                    // 别人的 deviceId 把对方踢下线（对方还得重新配对）。
+                    val mine = sessionDevices[this]
+                    if (mine == null || mine != msg.deviceId) {
+                        // 不是自己那条 → 拒绝，但**不断流**（坏请求不该拖垮整条连接）
+                        sendJson(Error("E_NOT_OWNER", "只能撤销本机自己的授权。"))
+                    } else {
+                        val gone = devices.revoke(msg.deviceId)
+                        println(
+                            if (gone) "[daemon] 设备已撤销授权（${msg.deviceId.take(8)}…），下次连接需要新的连接码"
+                            else "[daemon] 收到撤销请求，但该设备本来就没被授权",
+                        )
+                    }
                 }
                 is ForgetSession -> {
                     registry.forget(msg.name)
@@ -1162,7 +1210,12 @@ class DaemonServer(
      * 用 5xx 会让人以为执行端坏了。
      */
     private suspend fun ApplicationCall.handleUpdateProbe() {
-        val found = ReleaseFeed.latest()
+        // ⚠️ **必须切到 IO 调度器**：ReleaseFeed.latest() 是阻塞的同步 HTTP，
+        // 最坏情况（两个源 × 直连/代理 × 3 秒连接 + 3 秒读）能占住调用线程约 24 秒。
+        // 这个端点**不需要认证**，所以谁都能用它在工作线程上排一堆阻塞请求 ——
+        // 包括把 /hook/permission（本地 CLI 正阻塞等着的那个）一起拖住。
+        // 本项目自己的约定就是这么做的（截图/采集那些地方都 withContext(IO)）。
+        val found = withContext(Dispatchers.IO) { ReleaseFeed.latest() }
         val version = found?.version ?: ""
         val source = found?.source ?: ""
         // 有安装包才告诉手机「可以下」——没有的话指过去也是 404
