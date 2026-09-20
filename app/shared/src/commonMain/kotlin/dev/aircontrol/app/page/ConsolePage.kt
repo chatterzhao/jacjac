@@ -7,6 +7,7 @@ import com.tencent.kuikly.core.base.ViewBuilder
 import com.tencent.kuikly.core.base.ViewContainer
 import com.tencent.kuikly.core.base.ViewRef
 import com.tencent.kuikly.core.directives.velse
+import com.tencent.kuikly.core.directives.velseif
 import com.tencent.kuikly.core.layout.FlexJustifyContent
 import com.tencent.kuikly.core.directives.vfor
 import com.tencent.kuikly.core.directives.vif
@@ -162,8 +163,7 @@ internal class ConsolePage : Pager() {
                 // ══ 顶栏：两个入口。主页面只放控制台，配置与列表都收进抽屉/设置 ══
                 View {
                     attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                    iconActionButton(
-                        label = "会话",
+                    iconOnlyButton(
                         bg = Ds.Color2.neutralAction,
                         icon = { IconMenu(Ds.Color2.text) },
                     ) { ctx.drawerOpen = true }
@@ -272,7 +272,10 @@ internal class ConsolePage : Pager() {
                             actionButton("去设置连接 →", Ds.Color2.action) { ctx.startNewConnection() }
                         }
                     }
-                    velse {
+                    // 有记录但没连上时**不说"没有连接任何服务端"**——
+                    // 上面明明列着一条失败的记录，这句话跟它自相矛盾（实测截图发现）。
+                    // 它只在"连记录都没有"以外的**真空状态**下出现。
+                    velseif({ ctx.connHistory.isEmpty() && ctx.devices.isEmpty() }) {
                         Text {
                             attr {
                                 text("没有连接任何服务端")
@@ -836,6 +839,9 @@ internal class ConsolePage : Pager() {
  */
 internal class ConsoleCtx(private val pagerId: String) {
     var status by observable("未连接")
+
+    /** 终端/屏幕通道自己的状态（「终端已连接 xx:xx」）。跟 [status] 不是一回事。 */
+    var terminalStatus by observable("")
     var terminal by observable("")
     var screenshotUri by observable("")
     var command by observable("")
@@ -1441,7 +1447,20 @@ internal class ConsoleCtx(private val pagerId: String) {
         activePort = device.device.port
         activePin = device.device.pin
 
-        status = device.status
+        // ⚠️ **不要把会话的原始状态直接塞到顶栏**。
+        //
+        // `device.status` 里可能是 `Failed to parse HTTP response: the server
+        // prematurely closed the connection` 这种——又长又看不懂，
+        // 而且**它其实是某一条连接的事**，不该占着全屏的状态位。
+        // 失败原因归到对应的连接历史行里（`连接失败：…`），
+        // 顶栏只说**当前处于什么状态**，一句话。
+        status = when (device.state) {
+            SessionState.READY -> "已连接 · " + (device.capabilities?.integration ?: "")
+            SessionState.CONNECTING -> "连接中…"
+            SessionState.RECONNECTING -> "重连中…"
+            SessionState.CLOSED ->
+                if (connectPhase == ConnectPhase.CONNECTING) "连接中…" else "未连接"
+        }
         connected = device.state == SessionState.READY
         deviceConnected = connected
         terminal = device.terminal
@@ -1998,6 +2017,24 @@ private fun ViewContainer<*, *>.iconActionButton(
     }
 }
 
+/** 只有图标的按钮（顶栏的「会话」用它）。 */
+private fun ViewContainer<*, *>.iconOnlyButton(
+    bg: Color,
+    icon: ViewContainer<*, *>.() -> Unit,
+    onClick: () -> Unit,
+) {
+    Button {
+        attr {
+            padding(Ds.Space.md)
+            borderRadius(Ds.Radius.control)
+            backgroundColor(bg)
+            highlightBackgroundColor(dim(bg))
+        }
+        icon()
+        event { click { onClick() } }
+    }
+}
+
 /** 图标按钮（只有图标，没有文字）——键条上的 [键盘] 键用它。 */
 private fun ViewContainer<*, *>.iconKeyButton(
     icon: ViewContainer<*, *>.() -> Unit,
@@ -2109,7 +2146,10 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
             token(loadDeviceToken("${'$'}{ctx.activeHost}:${'$'}{ctx.activePort}"))
         }
         event {
-            status { ctx.status = it }
+            // 通道自己的状态（「终端已连接/已断开」）单独放，
+            // 不覆盖顶栏那个连接状态——两者是两件事：
+            // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
+            status { ctx.terminalStatus = it }
             modifiers {
                 ctx.ctrlOn = it.ctrl
                 ctx.altOn = it.alt
@@ -2139,7 +2179,10 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
             maxFps(5)
         }
         event {
-            status { ctx.status = it }
+            // 通道自己的状态（「终端已连接/已断开」）单独放，
+            // 不覆盖顶栏那个连接状态——两者是两件事：
+            // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
+            status { ctx.terminalStatus = it }
         }
     }
 }
@@ -2194,7 +2237,7 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
                     text(
                         if (ctx.statusOf(entry) == ConnStatus.FAILED) {
                             // 只取第一行：详细说明可能有好几行，列表里放不下
-                            "连接错误：" + ctx.errorOf(entry).lineSequence().first()
+                            "连接失败：" + ctx.errorOf(entry).lineSequence().first()
                         } else {
                             statusLabel(ctx.statusOf(entry))
                         },
@@ -2581,13 +2624,35 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
                         if (device.state == SessionState.READY) {
                             "已连接：${device.device.host}:${device.device.port}:${device.device.pin}"
                         } else {
-                            "${device.device.host}:${device.device.port} · ${device.status}"
+                            // 未连上时，**地址单独一行，原因单独一行**——
+                            // 原来把 `地址 · 原始状态` 挤在一起，那句原始状态可能是
+                            // `Failed to parse HTTP response: ...`，又长又看不懂，
+                            // 而且把地址也挤没了。现在用「连接失败：<原因>」的固定格式。
+                            "${device.device.host}:${device.device.port}"
                         },
                     )
                     fontSize(12f)
                     color(
                         if (device.state == SessionState.READY) Color(0xFFB7E1C0) else Ds.Color2.textDim,
                     )
+                }
+            }
+            // 未连上时补一行**原因**，固定格式「连接失败：…」——
+            // 跟 connectionStatusRow 一致。同一个概念两处长得不一样，用户得学两遍。
+            vif({ device.state != SessionState.READY }) {
+                Text {
+                    attr {
+                        // 去掉开头重复的"认证失败："——外层已经写了「连接失败：」，
+                        // 里面再来一遍就成了"连接失败：认证失败：…"（实测截图发现）
+                        text(
+                            "连接失败：" + friendlyConnectError(device.status)
+                                .removePrefix("认证失败：").removePrefix("认证失败:")
+                                .lineSequence().first(),
+                        )
+                        fontSize(Ds.Type.micro)
+                        color(Ds.Color2.error)
+                        marginTop(2f)
+                    }
                 }
             }
         }
