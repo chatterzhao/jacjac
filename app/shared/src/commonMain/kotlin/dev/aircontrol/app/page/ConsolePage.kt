@@ -39,6 +39,10 @@ import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.clip.copyToClipboard
 import dev.aircontrol.app.update.GITEE_PAGE
 import dev.aircontrol.app.session.SessionState
+import dev.aircontrol.app.design.Ds
+import dev.aircontrol.app.design.IconMenu
+import dev.aircontrol.app.design.IconMore
+import dev.aircontrol.app.design.IconKeyboard
 import dev.aircontrol.app.deeplink.DeepLink
 import dev.aircontrol.app.deeplink.DeepLinkAction
 import dev.aircontrol.app.deeplink.parseDeepLink
@@ -157,7 +161,11 @@ internal class ConsolePage : Pager() {
                 // ══ 顶栏：两个入口。主页面只放控制台，配置与列表都收进抽屉/设置 ══
                 View {
                     attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                    actionButton("☰ 会话", Color(IDLE_BG)) { ctx.drawerOpen = true }
+                    iconActionButton(
+                        label = "会话",
+                        bg = Ds.Color2.neutralAction,
+                        icon = { IconMenu(Ds.Color2.text) },
+                    ) { ctx.drawerOpen = true }
                     // 设置平时在**抽屉底部**（齿轮），不占顶栏。
                     // 但**一台设备都没有**的时候顶栏得留个入口——
                     // 否则新用户打开 App 会不知道从哪开始（抽屉里也没什么可看的）。
@@ -166,9 +174,10 @@ internal class ConsolePage : Pager() {
                     }
                     // 控制区折叠开关。连上之后才有可折叠的东西。
                     vif({ ctx.connected }) {
-                        actionButton(
-                            if (ctx.controlsOpen) "▴ 收起" else "⋯ 控制",
-                            if (ctx.controlsOpen) Color(0xFF39424A) else Color(IDLE_BG),
+                        iconActionButton(
+                            label = if (ctx.controlsOpen) "收起" else "控制",
+                            bg = if (ctx.controlsOpen) Ds.Color2.surfaceHi else Ds.Color2.neutralAction,
+                            icon = { IconMore(Ds.Color2.text) },
                         ) { ctx.controlsOpen = !ctx.controlsOpen }
                     }
                     // 当前设备的状态点也放一个到顶栏：抽屉关着时也能一眼看到
@@ -185,6 +194,7 @@ internal class ConsolePage : Pager() {
                 //
                 // 连上之后**不再摆输入框**——那些是一次性配置，长期占着首屏没意义。
                 // 要再连一台就点「新建连接」，它把设置页打开。
+                // 连接历史 + 「+ 新建连接」——**全页面只有这一处**
                 vif({ ctx.connHistory.isNotEmpty() || ctx.devices.isNotEmpty() }) {
                     View {
                         attr { marginTop(10f) }
@@ -217,25 +227,18 @@ internal class ConsolePage : Pager() {
 
                 // ══ 未连接任何执行端 ══
                 //
-                // 这里**不再放「打开设置」按钮**：那是个"把人踢到另一个页面去"的入口，
-                // 而用户此刻需要的东西（连过哪几台、怎么再连一台）在主页面就能给全。
-                // 少一次跳转就少一次迷路。
+                // 这里只放**一行提示**。连接历史列表和「+ 新建连接」按钮由下面
+                // 那个统一的块负责——那样无论连没连上，列表和按钮都只出现一次。
+                //
+                // （早先这里也画了一遍列表和按钮，于是"已断开但有历史"时
+                //   首页会出现**两个「新建连接」**——实测被指出来。）
                 vif({ !ctx.connected }) {
-                    View {
-                        attr { marginTop(16f) }
-                        Text {
-                            attr {
-                                text("没有连接任何服务端")
-                                fontSize(13f)
-                                color(Color(0xFF9AA5B1))
-                            }
-                        }
-                        // 连接历史直接铺在主页面：未连接时它是**最该看到的东西**
-                        // （上次连的是哪台、现在什么状态）
-                        vfor({ ctx.connHistory }) { entry -> connectionStatusRow(entry, ctx) }
-                        View {
-                            attr { marginTop(8f) }
-                            actionButton("+ 新建连接", Color(0xFF2E7D32)) { ctx.startNewConnection() }
+                    Text {
+                        attr {
+                            text("没有连接任何服务端")
+                            fontSize(13f)
+                            color(Color(0xFF9AA5B1))
+                            marginTop(16f)
                         }
                     }
                 }
@@ -485,7 +488,7 @@ internal class ConsolePage : Pager() {
                             attr { flexDirectionRow(); alignItemsCenter() }
                             keyButton("ESC", ctx, "ESC")
                             keyButton("☰", ctx, "") { ctx.drawerOpen = true }
-                            keyButton("⌨", ctx, "") { ctx.showKeyboard() }
+                            iconKeyButton(icon = { IconKeyboard(Ds.Color2.text) }) { ctx.showKeyboard() }
                             modifierButton("SHIFT", ctx.shiftOn, Color(0xFF4A3A6B), ctx) { ctx.toggleModifier("shift") }
                             keyButton("↑", ctx, "UP")
                             keyButton("END", ctx, "END")
@@ -784,6 +787,15 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 上次点「下载新版本」的时刻，用于冷却。 */
     private var lastDownloadAt = 0L
+
+    /**
+     * 这次连接成功后要写入历史的条目（null = 没有待写的）。
+     *
+     * 为什么要挂起而不是立刻写：**只有连上了才值得记**。
+     * 早先是发起连接时就存，于是地址打错、连接码填错也会多出一条记录，
+     * 用户回头看到一堆"从没连上过"的历史（实测被指出来）。
+     */
+    private var pendingSave: ConnEntry? = null
 
     /**
      * 每条连接**上次失败的原因**（key → 原因）。
@@ -1279,6 +1291,24 @@ internal class ConsoleCtx(private val pagerId: String) {
             status = "已连接 · $activeHost:$activePort"
             // 连上了就清掉这台之前的失败记录——失败了又连上了，就该翻篇
             noteConnectError(connectTarget, "")
+
+            // **成功这一刻才落库**，并关掉新建/修改视图。
+            // 失败路径不碰这两件事——用户要能接着改（实测要求）。
+            pendingSave?.let { fresh ->
+                // 修改模式：先把**原来那条**摘掉再写，否则改了端口/PIN 会多出一条
+                val base = if (editingEntryKey.isNotEmpty()) {
+                    withoutConnection(connHistory.toList(), editingEntryKey)
+                } else {
+                    connHistory.toList()
+                }
+                val edited = editingEntryKey.isNotEmpty()
+                persist(withConnection(base, fresh, nowMs()))
+                editingEntryKey = ""
+                pendingSave = null
+                newConnOpen = false          // 成功了才关
+                settingsOpen = false
+                status = if (edited) "已更新「${fresh.label}」" else "已保存「${fresh.label}」"
+            }
         }
         // **失败了也要立刻说**，而且要说真实原因。
         //
@@ -1329,10 +1359,14 @@ internal class ConsoleCtx(private val pagerId: String) {
                 pin = p,
             ),
         )
-        // 连接参数先记下来：下次不用重敲（缓存什么、代价是什么，见 ConnEntry 注释）
-        rememberConnection()
+        // ⚠️ **连上才落库**，不是现在。
+        //
+        // 早先是发起连接时就存——于是连接码填错、地址打错，历史里照样多出一条，
+        // 用户回头看到一堆"从没连上过"的记录。现在先挂起，成功那一刻才写。
+        pendingSave = ConnEntry(h, port, p)
         historyOpen = false
-        settingsOpen = false
+        // settingsOpen 也不关：**连不上时用户要能继续改**，关掉等于把他踢出去
+
 
         // 看门狗：超时就明说超时，而不是一直转圈转到天荒地老。
         // 用户最需要的不是"还在试"，而是"到底行不行"。
@@ -1439,9 +1473,8 @@ internal class ConsoleCtx(private val pagerId: String) {
         AirClient.addDevice(
             Device(id = info.deviceId, name = info.host, host = info.host, port = info.port, pin = info.pin),
         )
-        // ⚠️ 也要记历史。之前这里漏了——结果**扫码/粘贴连上的机器从来不出现在历史里**，
-        // 只有手填表单那条路记。同一个"连上一台机器"的动作，两条路行为不一致。
-        rememberConnection()
+        // 扫码/粘贴这条路也**连上才落库**（跟手填表单一致）
+        pendingSave = ConnEntry(info.host, info.port, info.pin)
         // 粘贴/扫码这条路同样要有"连接中"的反馈
         connectTarget = info.host + ":" + info.port
         connectError = ""
@@ -1749,6 +1782,60 @@ private fun ViewContainer<*, *>.actionButton(
     }
 }
 
+/**
+ * 图标 + 文字的动作按钮。
+ *
+ * 图标**画在文字左边**，共用同一个 Kuikly `Button`——
+ * 这样按下高亮、尺寸、圆角都跟纯文字按钮一致，不会出现"两种按钮长得不一样"。
+ */
+private fun ViewContainer<*, *>.iconActionButton(
+    label: String,
+    bg: Color,
+    icon: ViewContainer<*, *>.() -> Unit,
+    onClick: () -> Unit,
+) {
+    Button {
+        attr {
+            marginLeft(Ds.Space.xs)
+            padding(Ds.Space.md)
+            borderRadius(Ds.Radius.control)
+            backgroundColor(bg)
+            highlightBackgroundColor(dim(bg))
+            flexDirectionRow()
+            alignItemsCenter()
+        }
+        // 图标**画在 Button 内部**，跟文字共用同一个按下高亮
+        icon()
+        Text {
+            attr {
+                text(label)
+                fontSize(Ds.Type.body)
+                color(Ds.Color2.text)
+                marginLeft(Ds.Space.sm)
+            }
+        }
+        event { click { onClick() } }
+    }
+}
+
+/** 图标按钮（只有图标，没有文字）——键条上的 [键盘] 键用它。 */
+private fun ViewContainer<*, *>.iconKeyButton(
+    icon: ViewContainer<*, *>.() -> Unit,
+    onClick: () -> Unit,
+) {
+    Button {
+        attr {
+            marginRight(Ds.Space.xs)
+            padding(Ds.Space.sm)
+            borderRadius(Ds.Radius.control)
+            backgroundColor(Ds.Color2.neutralAction)
+            highlightBackgroundColor(dim(Ds.Color2.neutralAction))
+        }
+        icon()
+        event { click { onClick() } }
+    }
+}
+
 private fun ViewContainer<*, *>.actionButton(
     label: String,
     bg: Color,
@@ -1969,6 +2056,7 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
         }
         Button {
             attr {
+                width(BUTTON_W)
                 marginLeft(6f)
                 padding(8f)
                 borderRadius(6f)
@@ -2359,6 +2447,57 @@ private fun friendlyConnectError(raw: String): String = when {
     else -> raw
 }
 
+/**
+ * 一行下载地址：名字 + 地址 + 复制按钮。
+ *
+ * 两个源并排给（Gitee / GitHub）：国内 Gitee 通得快，GitHub 是国际通用入口。
+ * 只给一个的话，另一半用户会觉得"这是个只在国内发的野包"。
+ */
+private fun ViewContainer<*, *>.downloadLinkRow(
+    name: String,
+    url: String,
+    ctx: ConsoleCtx,
+) {
+    View {
+        attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+        Text {
+            attr {
+                text(name)
+                fontSize(11f)
+                color(Color(0xFF6B7280))
+                width(52f)
+            }
+        }
+        Text {
+            attr {
+                text(url)
+                fontSize(11f)
+                color(Color(0xFF8AB4F8))
+                flex(1f)
+            }
+        }
+        Button {
+            attr {
+                width(BUTTON_W)
+                padding(8f)
+                borderRadius(6f)
+                backgroundColor(Color(0xFF37474F))
+                highlightBackgroundColor(dim(Color(0xFF37474F)))
+                titleAttr { text("复制"); fontSize(11f); color(Color.WHITE) }
+            }
+            event {
+                click {
+                    copyToClipboard(url)
+                    ctx.status = "已复制 $name 地址"
+                }
+            }
+        }
+    }
+}
+
+/** 连接历史行里三个按钮的固定宽度（等宽才整齐）。 */
+private const val BUTTON_W = 52f
+
 /** 一条连接的失败原因。 */
 data class ConnError(val key: String, val reason: String)
 
@@ -2424,11 +2563,20 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                 ActivityIndicator { attr { transform(Scale(0.7f, 0.7f)) } }
             }
         }
-        vif({ ctx.statusOf(entry) == ConnStatus.FAILED }) {
-            Text { attr { text("✕"); fontSize(14f); color(Color(0xFFE5484D)); width(16f) } }
-        }
-        vif({ ctx.statusOf(entry) == ConnStatus.DISCONNECTED }) {
-            Text { attr { text("❗"); fontSize(13f); color(Color(0xFFE0A030)); width(16f) } }
+        // 失败 / 断开：**画一个圆点**，不叠 emoji。
+        //
+        // 设计规范里「零 emoji」是硬规则——emoji 是机器生成感最强的痕迹，
+        // 而且各平台字形差异大（`❗` 在 Android 上是彩色方框，看着像贴纸）。
+        // 四种状态用**同一个形状、不同颜色**表达，语义交给旁边的文字标签。
+        vif({ ctx.statusOf(entry) == ConnStatus.FAILED ||
+            ctx.statusOf(entry) == ConnStatus.DISCONNECTED }) {
+            View {
+                attr {
+                    size(9f, 9f)
+                    borderRadius(4.5f)
+                    backgroundColor(statusColor(ctx.statusOf(entry)))
+                }
+            }
         }
 
         View {
@@ -2493,12 +2641,13 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
         }
         Button {
             attr {
+                width(BUTTON_W)
                 marginLeft(6f)
                 padding(8f)
                 borderRadius(6f)
                 backgroundColor(Color(0xFF3A2A2A))
                 highlightBackgroundColor(dim(Color(0xFF3A2A2A)))
-                titleAttr { text("✕"); fontSize(11f); color(Color(0xFFD9A0A0)) }
+                titleAttr { text("删除"); fontSize(11f); color(Color(0xFFD9A0A0)) }
             }
             event { click { ctx.forgetConnection(entry) } }
         }
@@ -2525,12 +2674,12 @@ private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx
         if (st == ConnStatus.CONNECTED) {
             StatusDot(DotState.ONGOING, 9f)
         } else {
-            Text {
+            // 同 connectionStatusRow：画圆点，不用 emoji
+            View {
                 attr {
-                    text(if (st == ConnStatus.CONNECTING) "◌" else "❗")
-                    fontSize(12f)
-                    color(statusColor(st))
-                    width(12f)
+                    size(9f, 9f)
+                    borderRadius(4.5f)
+                    backgroundColor(statusColor(st))
                 }
             }
         }
@@ -2685,69 +2834,151 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // "再连一台"是偶发操作，所以收在「+ 新建连接」后面。
             // 早先是反过来的：一上来就是一张大表单，历史被挤到最底下——
             // 天天用的是历史，一天用一次的是表单，主次正好摆反了。
-            // 连接服务端：**可折叠**。
+            // ══════════ 连接服务端（可折叠整块）══════════
             //
-            // 两种入口期望不同：从首页点「新建/修改」进来是要干活 → 展开；
-            // 从抽屉齿轮进来多半是看版本/关于 → 折叠，别让连接配置占满首屏。
+            // 折叠的是**整块**（标题 + 内容），不只是内容——只剩一个孤立标题
+            // 挂在页面上没有意义，而且"折叠到版本上面"才符合用户的心理模型。
+            //
+            // 两种入口期望不同：
+            //   - 从首页点「新建/修改」进来 → 要干活 → **展开**
+            //   - 从抽屉齿轮进来 → 多半看版本/关于 → **折叠**
             View {
-                attr { flexDirectionRow(); alignItemsCenter() }
+                attr { flexDirectionRow(); alignItemsCenter(); marginTop(18f) }
                 View {
                     attr { flex(1f) }
-                    sectionTitle("连接服务端")
-                }
-                actionButton(
-                    label = { if (ctx.connSectionOpen) "▴" else "▾" },
-                    bg = { Color(IDLE_BG) },
-                ) { ctx.connSectionOpen = !ctx.connSectionOpen }
-            }
-            vif({ !ctx.connSectionOpen }) {
-                // 折叠时给一句摘要，不然用户不知道里面有什么、值不值得展开
-                Text {
-                    attr {
-                        text(
-                            if (ctx.connHistory.isEmpty()) "还没连过任何服务端"
-                            else "已记录 ${ctx.connHistory.size} 台服务端"
-                        )
-                        fontSize(11f)
-                        color(Color(0xFF6B7280))
-                    }
-                }
-            }
-
-            vif({ ctx.connSectionOpen }) {
-            // ── 视图一：连接历史 ──
-            //
-            // 历史列表和"新增/修改"表单是**互斥的两个视图**：
-            // 表单打开时列表收起来。叠在一起的话，用户在填地址时下面还挂着
-            // 一长串列表，既抢注意力又要把表单挤下去——而他此刻只想填完这一台。
-            vif({ !ctx.newConnOpen }) {
-                vif({ ctx.connHistory.isEmpty() }) {
                     Text {
                         attr {
-                            text("还没连过任何机器。点下面的「+ 新建连接」连第一台。")
-                            fontSize(11f)
-                            color(Color(0xFF6B7280))
-                            marginTop(6f)
+                            text("连接服务端")
+                            fontSize(14f)
+                            color(Color(0xFFE6E6E6))
+                        }
+                    }
+                    vif({ !ctx.connSectionOpen }) {
+                        Text {
+                            attr {
+                                text(
+                                    if (ctx.connHistory.isEmpty()) "还没连过任何服务端"
+                                    else "已记录 ${ctx.connHistory.size} 台",
+                                )
+                                fontSize(11f)
+                                color(Color(0xFF6B7280))
+                                marginTop(2f)
+                            }
                         }
                     }
                 }
-                vif({ ctx.connHistory.isNotEmpty() }) {
-                    View {
-                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
-                        toggleChip(
-                            if (ctx.historyOpen) "收起" else "展开 ${ctx.connHistory.size} 条",
-                            active = { ctx.historyOpen },
-                            activeBg = ACCENT_TERMINAL,
-                        ) { ctx.historyOpen = !ctx.historyOpen }
-                        actionButton("清空", Color(0xFF3A2A2A)) { ctx.clearConnections() }
+                Button {
+                    attr {
+                        padding(10f)
+                        borderRadius(6f)
+                        backgroundColor(Color(IDLE_BG))
+                        highlightBackgroundColor(dim(Color(IDLE_BG)))
+                        titleAttr {
+                            text(if (ctx.connSectionOpen) "▴ 收起" else "▾ 展开")
+                            fontSize(12f)
+                            color(Color(0xFFB0B8C0))
+                        }
                     }
-                    vif({ ctx.historyOpen }) {
-                        vfor({ ctx.connHistory }) { entry -> historyRow(entry, ctx) }
-                    }
+                    event { click { ctx.connSectionOpen = !ctx.connSectionOpen } }
                 }
             }
+            View {
+                attr { marginTop(6f); height(1f); backgroundColor(Color(0xFF2A3138)) }
+            }
 
-            }   // ← 收 vif { ctx.connSectionOpen }
+            vif({ ctx.connSectionOpen }) {
+                // ── 视图一：连接历史（**列表，跟首页长一样**）+ 下面一个「新建连接」
+                //
+                // 用 connectionStatusRow（跟首页同一个组件）而不是另一个 historyRow：
+                // 同一个东西在两处长得不一样，用户得学两遍。
+                vif({ !ctx.newConnOpen }) {
+                    vif({ ctx.connHistory.isEmpty() && ctx.devices.isEmpty() }) {
+                        Text {
+                            attr {
+                                text("还没连过任何服务端。点下面的「+ 新建连接」连第一台。")
+                                fontSize(11f)
+                                color(Color(0xFF6B7280))
+                                marginTop(6f)
+                            }
+                        }
+                    }
+                    vfor({ ctx.devices }) { device ->
+                        View {
+                            vif({ ctx.connHistory.none { it.key == device.device.id } }) {
+                                connectedDeviceRow(device, ctx)
+                            }
+                        }
+                    }
+                    vfor({ ctx.connHistory }) { entry -> connectionStatusRow(entry, ctx) }
+
+                    View {
+                        attr { marginTop(10f) }
+                        actionButton("+ 新建连接", Color(0xFF2E7D32)) { ctx.startNewConnection() }
+                    }
+
+                    // 连接码的安全提示放**这一区**：它是"怎么连"的一部分，
+                    // 不是"关于我们"的一部分（放关于里，用户找连接时看不到）。
+                    Text {
+                        attr {
+                            text("连接码是进门的钥匙：3 分钟有效、连一次就换。别把二维码或连接串发出去。")
+                            fontSize(11f)
+                            color(Color(0xFFE0A030))
+                            marginTop(10f)
+                        }
+                    }
+                }
+
+                // ── 视图二：新增 / 修改（互斥）
+                vif({ ctx.newConnOpen }) {
+                    Text {
+                        attr {
+                            text(if (ctx.editingEntryKey.isNotEmpty()) "修改连接" else "新增连接")
+                            fontSize(15f)
+                            color(Color(0xFFE6E6E6))
+                            marginTop(6f)
+                        }
+                    }
+                    vif({ ctx.editingEntryKey.isNotEmpty() }) {
+                        Text {
+                            attr {
+                                text("改完点「连接并保存」会更新原来那条，不会新增。")
+                                fontSize(11f)
+                                color(Color(0xFF8AB4F8))
+                                marginTop(3f)
+                            }
+                        }
+                    }
+                    Text {
+                        attr {
+                            text("三种方式选一种就行——都是「我怎么把地址告诉它」，没有先后。")
+                            fontSize(11f)
+                            color(Color(0xFF6B7280))
+                            marginTop(8f)
+                        }
+                    }
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                        toggleChip("扫码连接", { ctx.connectMode == MODE_QR }, ACCENT_SCREEN) {
+                            ctx.connectMode = MODE_QR
+                        }
+                        toggleChip("IP 连接", { ctx.connectMode == MODE_IP }, ACCENT_TERMINAL) {
+                            ctx.connectMode = MODE_IP
+                        }
+                        toggleChip("连接串", { ctx.connectMode == MODE_PAIR }, ACCENT_SHOT) {
+                            ctx.connectMode = MODE_PAIR
+                        }
+                    }
+
+                    // 取消：退回列表视图（不保存任何东西）
+                    View {
+                        attr { marginTop(10f) }
+                        actionButton("取消", Color(0xFF37474F)) {
+                            ctx.newConnOpen = false
+                            ctx.editingEntryKey = ""
+                        }
+                    }
+                }
+
 
             // ── 当前连着的执行端 ──
             // 放在连接区：它是**连接**的状态，跟"我连过哪些机器"是一类东西。
@@ -2765,62 +2996,9 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 }
             }
 
-            // ── 视图二：新增 / 修改连接 ──
-            vif({ !ctx.newConnOpen }) {
-                View {
-                    attr { marginTop(10f) }
-                    actionButton("+ 新建连接", Color(0xFF2E7D32)) {
-                        ctx.editingEntryKey = ""
-                        ctx.newConnOpen = true
-                    }
-                }
-            }
+            // ── 扫码 / IP / 连接串三个表单（互斥显示，共用外层 vif）──
 
-            vif({ ctx.newConnOpen }) {
-                // 顶部**明确写清这是"新增"还是"修改"**。
-                // 不写的话：点「修改」进来看到的是一张和新增一模一样的表单，
-                // 用户不确定改了会不会多出一条记录、还是覆盖原来那条。
-                Text {
-                    attr {
-                        text(if (ctx.editingEntryKey.isNotEmpty()) "修改连接" else "新增连接")
-                        fontSize(15f)
-                        color(Color(0xFFE6E6E6))
-                        marginTop(10f)
-                    }
-                }
-                vif({ ctx.editingEntryKey.isNotEmpty() }) {
-                    Text {
-                        attr {
-                            text("改完点连接会**更新原来那条**，不会新增。")
-                            fontSize(11f)
-                            color(Color(0xFF8AB4F8))
-                            marginTop(3f)
-                        }
-                    }
-                }
-                Text {
-                    attr {
-                        text("三种方式选一种就行——都是「我怎么把地址告诉它」，没有先后。")
-                        fontSize(11f)
-                        color(Color(0xFF6B7280))
-                        marginTop(8f)
-                    }
-                }
-                // 三种**并列**：扫码（相机读）、IP（手输）、连接串（粘贴）。
-                // 连接串以前挂在 IP 下面像它的附属品，其实它跟另两种完全平级。
-                View {
-                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                    toggleChip("扫码连接", { ctx.connectMode == MODE_QR }, ACCENT_SCREEN) {
-                        ctx.connectMode = MODE_QR
-                    }
-                    toggleChip("IP 连接", { ctx.connectMode == MODE_IP }, ACCENT_TERMINAL) {
-                        ctx.connectMode = MODE_IP
-                    }
-                    toggleChip("连接串", { ctx.connectMode == MODE_PAIR }, ACCENT_SHOT) {
-                        ctx.connectMode = MODE_PAIR
-                    }
-                }
-            }
+            }   // ← 收 vif { ctx.connSectionOpen }
 
             // ── 扫码连接 ──
             vif({ ctx.newConnOpen && ctx.connectMode == MODE_QR }) {
@@ -2881,7 +3059,9 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
                 View {
                     attr { marginTop(14f) }
-                    actionButton("连接", Color(0xFF2F6FEB)) { ctx.connect() }
+                    // 文案写「连接并保存」：说明这一下**不只是连**，还会记进历史。
+                    // 只写「连接」的话，用户不知道历史是什么时候多出来的。
+                    actionButton("连接并保存", Color(0xFF2F6FEB)) { ctx.connect() }
                 }
             }
 
@@ -2898,7 +3078,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 View {
                     attr { flexDirectionRow(); alignItemsCenter(); marginTop(10f) }
                     field("aircontrol://connect?…", ctx.pairingText, flex = 1f) { ctx.pairingText = it }
-                    actionButton("连接", Color(0xFF2F6FEB)) { ctx.pair() }
+                    actionButton("连接并保存", Color(0xFF2F6FEB)) { ctx.pair() }
                 }
             }
 
@@ -2908,6 +3088,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // 「执行端 X · 协议 N」原来也在这儿，但那是**连接**的信息，
             // 不是版本的——用户想确认"连上的是哪台、什么版本"时，
             // 目光应该在连接区，不该让他翻到版本段去找。
+            // ══════════ 版本 ══════════
             sectionTitle("版本")
             Text {
                 attr {
@@ -2917,9 +3098,23 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     marginTop(4f)
                 }
             }
+            Text {
+                attr {
+                    text(
+                        if (ctx.serverVersion.isBlank()) "执行端：未连接"
+                        else "执行端：${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
+                    )
+                    fontSize(12f)
+                    color(if (ctx.connected) Color(0xFF7FD69A) else Color(0xFF9AA5B1))
+                    marginTop(2f)
+                }
+            }
             View {
                 attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                actionButton("检查更新", Color(IDLE_BG)) { ctx.checkUpdate() }
+                actionButton(
+                    label = { if (ctx.pickingSource) "正在测速…" else "检查更新" },
+                    bg = { Color(IDLE_BG) },
+                ) { ctx.checkUpdate() }
                 vif({ ctx.updateNote.isNotEmpty() }) {
                     Text {
                         attr {
@@ -2934,8 +3129,6 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             vif({ ctx.updateUrl.isNotEmpty() }) {
                 View {
                     attr { marginTop(8f) }
-                    // 用 lambda 重载：文字要跟着 pickingSource 变，
-                    // 直接传 String 的话它只在构建时算一次，永远是「下载新版本」。
                     actionButton(
                         label = { if (ctx.pickingSource) "正在测速…" else "下载新版本" },
                         bg = { if (ctx.pickingSource) Color(0xFF39424A) else Color(0xFF2E7D32) },
@@ -2943,91 +3136,73 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 }
             }
 
-            // ── 关于 ──
-            // ══════════ 关于 ══════════
-            sectionTitle("关于")
-            // ── 数据怎么走的 ──
-            // 这是用户最该知道的一条：**数据不经我们的服务器**。
-            // 写"源码不公开"对用户没有任何用——他关心的是数据去哪了。
+            // ── 安装包下载地址 ──
+            //
+            // 放在**版本**区而不是「关于」：它是"去哪拿版本"的问题，
+            // 跟版本号是一件事；「关于」回答的是"这是个什么应用"。
+            //
+            // 两个源都给：国内 Gitee 通得快，GitHub 是国际通用入口。
+            // 只给一个的话，另一半用户会觉得"这是个只在国内发的野包"。
             Text {
                 attr {
-                    // 措辞刻意不提"我们的服务器"——那反而暗示"我们有个服务器"。
-                    // 事实是**这条链路上压根没有第三方**，直接说清楚更好。
-                    text("数据直接从你的执行端到你的手机，不经过任何其他端。")
-                    fontSize(11f)
+                    text("安装包下载地址")
+                    fontSize(10f)
                     color(Color(0xFF6B7280))
-                    marginTop(8f)
+                    marginTop(12f)
+                }
+            }
+            downloadLinkRow("Gitee", GITEE_PAGE, ctx)
+            downloadLinkRow("GitHub", DOWNLOAD_PAGE, ctx)
+
+            // 连接码那句**不属于关于**——它是"怎么连"的注意事项，
+            // 放到连接服务端里（见那一块）。
+
+            // ══════════ 安全 ══════════
+            sectionTitle("安全")
+            Text {
+                attr {
+                    // "数据不经过其他端"是**安全/隐私**声明，不是"关于我们"。
+                    // 挂在关于下面会让人以为是在讲公司；挂在安全下面是讲事实。
+                    text("数据直接从你的执行端到你的手机，不经过任何其他端。")
+                    fontSize(12f)
+                    color(Color(0xFF9AA5B1))
+                    marginTop(4f)
                 }
             }
             Text {
                 attr {
                     text("执行端跑在你自己的机器上；连接是你和它之间的直连。")
+                    fontSize(11f)
+                    color(Color(0xFF6B7280))
+                    marginTop(3f)
+                }
+            }
+            // ══════════ 关于 ══════════
+            //
+            // 「关于」只回答一个问题：**这是个什么应用。**
+            // 版本号在版本区、下载地址在版本区、数据怎么走在安全区——
+            // 关于里再堆一遍，用户就得在三处看到同样的信息，反而记不住。
+            sectionTitle("关于")
+            Text {
+                attr {
+                    // 「关于」只回答一个问题：这是个什么应用。
+                    // 一句话说完——版本、下载地址、数据怎么走都在各自的区里，
+                    // 这里再堆一遍，用户就得在三处看到同样的信息。
+                    text("AirControl：把手机变成你电脑的屏幕和键盘，让 AI 在你的机器上干活。")
+                    fontSize(12f)
+                    color(Color(0xFF9AA5B1))
+                    marginTop(4f)
                 }
             }
             Text {
                 attr {
-                    // 连接码是**进门的钥匙**，值得单独提一句。
-                    // 远程桌面的连接码也是这么用的：短、限时、用过即废。
-                    // 这里刻意说"你启动执行端的那个终端窗口"——用户可能根本不知道
-                    // 执行端是个命令行程序，只说"看终端"他会一脸茫然。
-                    text("连接码是进门的钥匙：3 分钟有效、连一次就换。别把二维码或连接串发出去。")
-                    fontSize(11f)
-                    color(Color(0xFFE0A030))
-                    marginTop(6f)
+                    text("手机看画面、发指令；真正的活在执行端那台机器上跑。")
                     fontSize(11f)
                     color(Color(0xFF6B7280))
-                    marginTop(2f)
+                    marginTop(3f)
                 }
             }
 
-            // ── 安装包下载地址 ──
-            // 侧载安装没有应用商店，用户换机器/发给别人时得能找到包。
-            // 给地址 + 一键复制，省得让人对着屏幕手抄一串 URL。
-            View {
-                attr { marginTop(10f) }
-                Text {
-                    attr {
-                        text("安装包下载地址")
-                        fontSize(10f)
-                        color(Color(0xFF6B7280))
-                    }
-                }
-                View {
-                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
-                    Text {
-                        attr {
-                            text(GITEE_PAGE)
-                            fontSize(11f)
-                            color(Color(0xFF8AB4F8))
-                            flex(1f)
-                        }
-                    }
-                    Button {
-                        attr {
-                            marginLeft(6f)
-                            padding(8f)
-                            borderRadius(6f)
-                            backgroundColor(Color(0xFF37474F))
-                            highlightBackgroundColor(dim(Color(0xFF37474F)))
-                            titleAttr { text("复制"); fontSize(11f); color(Color.WHITE) }
-                        }
-                        event {
-                            click {
-                                copyToClipboard(GITEE_PAGE)
-                                ctx.status = "下载地址已复制"
-                            }
-                        }
-                    }
-                }
-                Text {
-                    attr {
-                        text("也可以直接把这个地址发给别人，他自己下。")
-                        fontSize(10f)
-                        color(Color(0xFF4B5563))
-                        marginTop(3f)
-                    }
-                }
-            }
         }
     }
 }

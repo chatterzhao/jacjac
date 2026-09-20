@@ -50,7 +50,7 @@ PUBLIC_REPO="${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol}"
 GITEE_REPO="${AIRCONTROL_GITEE_REPO:-zhaoquan/aircontrol}"
 
 # `owner/repo` 拆开——拼下载地址要分开用。
-# ⚠️ 之前只定义了合并的那个，而拼 URL 的地方写的是 $GITEE_OWNER，
+# ⚠️ 之前只定义了合并的那个，而拼 URL 的地方写的是 ${GITEE_OWNER}，
 #    于是生成 latest.json 时 `GITEE_OWNER: unbound variable` 直接把发布打断。
 #    （`set -u` 下未定义变量是**立刻死**，不是空串——这是好事，但得知道。）
 GITHUB_OWNER="${PUBLIC_REPO%%/*}"
@@ -287,7 +287,7 @@ self_check() {
     bad="$(grep -nP '\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7F])' "$0" 2>/dev/null | head -3 || true)"
     # macOS 的 grep 没有 -P，退回用 perl 做同样的检查
     if [ -z "$bad" ] && command -v perl >/dev/null 2>&1; then
-        # ⚠️ 先剔掉注释行：注释里写 `$VAR（` 是在**说明这个坑**，不是代码。
+        # ⚠️ 先剔掉注释行：注释里写 `${VAR}（` 是在**说明这个坑**，不是代码。
     #    第一版没剔，结果自检把解释它自己的注释当成了违规（实测踩到）。
     bad="$(sed 's/#.*$//' "$0" | perl -ne 'print "$.: $_" if /\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7F])/' 2>/dev/null | head -3 || true)"
     fi
@@ -552,3 +552,42 @@ echo
 echo "==> 发布完成"
 gh release view "$TAG" --repo "$PUBLIC_REPO" --json url,assets \
     --jq '"  GitHub " + .url + "\n" + ([.assets[].name] | map("    - " + .) | join("\n"))'
+
+
+# ── 发完顺手把本地执行端换成新版本，并把连接码打出来 ──
+#
+# 「发布后，最后给我打印一个 PIN 码，我看着去连接」——发完还得自己去翻日志找码，
+# 那这个发布就没闭环。发完就能连才是完整的一圈。
+#
+# CI 里跳过：那边没有本地执行端（`CI` 是通行约定）；
+# 也可以显式 AIRCONTROL_NO_SERVE=1 关掉。
+if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
+    PORT="${AIRCONTROL_PORT:-8080}"
+    SESSION="${AIRCONTROL_SESSION:-aircontrol}"
+    DAEMON_BIN="$REPO_ROOT/daemon/build/install/daemon/bin/daemon"
+    APK_IN_DIST="$(ls "$ART_DIR"/aircontrol-app-android-min*-"$VERSION".apk 2>/dev/null | head -1)"
+    echo
+    if [ -x "$DAEMON_BIN" ]; then
+        echo "==> 重启本地执行端（换成刚发布的 ${VERSION}）"
+        pkill -f "dev.aircontrol.daemon.MainKt" 2>/dev/null || true
+        sleep 2
+        LOG=/tmp/aircontrol-daemon.log
+        # shellcheck disable=SC2086
+        nohup "$DAEMON_BIN" --ws-port "$PORT" --session "$SESSION" \
+            ${APK_IN_DIST:+--apk "$APK_IN_DIST"} > "$LOG" 2>&1 &
+        sleep 8
+        PIN="$(grep -aoE '连接码 [0-9]{4}' "$LOG" 2>/dev/null | tail -1 | grep -oE '[0-9]{4}')"
+        LAN="$(ifconfig 2>/dev/null | awk '/inet /{print $2}' | grep -v '^127\.' | grep -v '^100\.' | head -1)"
+        TS="$(ifconfig 2>/dev/null | awk '/inet /{print $2}' | grep '^100\.' | head -1)"
+        echo
+        echo "  ┌────────────────────────────────────────────────┐"
+        printf "  │  连接码    %-35s│\n" "${PIN:-（没读到，看 ${LOG}）}"
+        echo "  ├────────────────────────────────────────────────┤"
+        printf "  │  局域网     %-34s│\n" "${LAN:-（无）}:${PORT}"
+        printf "  │  Tailscale  %-34s│\n" "${TS:-（无）}:${PORT}"
+        echo "  └────────────────────────────────────────────────┘"
+        echo "  连接码 3 分钟有效、连一次就换。日志：$LOG"
+    else
+        echo "（没找到 ${DAEMON_BIN}，跳过重启——先跑 :daemon:installDist）"
+    fi
+fi
