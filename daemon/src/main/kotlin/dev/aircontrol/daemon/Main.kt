@@ -144,6 +144,8 @@ class DaemonServer(
     private val perm: PermCode = PermCode(defaultHome()),
     /** 认证失败限速。永久码的安全完全押在它身上。 */
     private val throttle: AuthThrottle = AuthThrottle(),
+    /** 配对审批：新设备持对码也要服务端点一下同意。 */
+    private val gate: PairingGate = PairingGate(),
     private val tmux: TmuxSession = TmuxSession(),
     /** `auto` 或具体接入层 id（`--integration`），见 [IntegrationSelector]。 */
     private val requestedIntegration: String = "auto",
@@ -271,6 +273,9 @@ class DaemonServer(
     /** 首次生成时能拿到明文；之后为空（只存哈希）。给启动横幅用。 */
     fun permDisplay(): String = perm.display
 
+    /** 给终端 stdin 循环用：它来判断"这一行是不是在回答配对询问"。 */
+    fun pairingGate(): PairingGate = gate
+
     /** 换一个永久码，返回新的明文（给终端的按键用）。 */
     fun rotatePerm(): String = perm.rotate()
 
@@ -336,10 +341,44 @@ class DaemonServer(
                         close(CloseReason(CloseReason.Codes.NORMAL, "pin mismatch"))
                         return false
                     }
-                    // 连接码对了 → 发一个设备令牌，下次重连就不用再输码了。
-                    // 同一台设备重复配对会换新令牌，旧的自然失效——
-                    // 这正好也是"撤销并重新授权"的语义。
+                    // ⚠️ **拿对码不等于被信任。**
+                    //
+                    // 新设备还要**服务端点头**：提示出在执行端的终端上，
+                    // 只有本人能回答。这样即使永久码被爆破，攻击者也只是
+                    // 触发一次"某某想连接，允许吗？"——**没人点，什么都进不来**。
+                    //
+                    // 这就是蓝牙配对 / AirDrop 的做法：
+                    // **码不是通行证，人点的那一下才是。**
+                    //
+                    // 走令牌那条路（byToken）**不经这里**——已经信任过的设备
+                    // 重连还要人点，那就等于每次都得跑回电脑前，没法用。
                     if (msg.deviceId.isNotBlank()) {
+                        val who = msg.clientName.ifBlank { source }
+                        val approved = gate.requestApproval(who) { name ->
+                            println()
+                            println("[daemon] ──────────────────────────────────────────────")
+                            println("[daemon] 设备「$name」想连接（来自 $source）。")
+                            println("[daemon] 如果就是你现在正在连的这台，按 y 回车允许；")
+                            println("[daemon] 不认识它就按 n 回车拒绝（也可以不理，${PairingGate.DEFAULT_TIMEOUT_MS / 1000} 秒后自动拒绝）。")
+                            println("[daemon] ──────────────────────────────────────────────")
+                        }
+                        if (approved != true) {
+                            val why = if (approved == false) "已被拒绝" else "没人确认（超时）"
+                            println("[daemon] 拒绝设备「$who」的接入：$why")
+                            sendJson(
+                                Error(
+                                    "E_NOT_TRUSTED",
+                                    "执行端没有确认这次连接（$why）。" +
+                                        "需要有人在**执行端那个终端窗口**里按 y 同意。",
+                                ),
+                            )
+                            delay(150)
+                            close(CloseReason(CloseReason.Codes.NORMAL, "not trusted"))
+                            return false
+                        }
+                        // 批准了 → 发设备令牌，下次重连不用再走这一套。
+                        // 同一台设备重复配对会换新令牌，旧的自然失效——
+                        // 这正好也是"撤销并重新授权"的语义。
                         val token = devices.pair(msg.deviceId, msg.clientName)
                         sendJson(Paired(deviceId = msg.deviceId, token = token))
                         println("[daemon] 已授权设备「${msg.clientName}」（${msg.deviceId.take(8)}…）")
@@ -441,8 +480,15 @@ class DaemonServer(
         // `/ws` 认证时会**消费**掉那个连接码，接着 App 用同一个码去连 `/term`
         // 就被拒了——表现成"已连接但终端一片空白"（实测踩到，而且是盯着
         // 渲染出来的界面才发现的：代码全对，屏幕是空的）。
+        // ⚠️ **永久码在 /term 和 /screen 上不算数**——必须凭设备令牌。
+        //
+        // 为什么：永久码在 `/ws` 上要经过**服务端点头**才发令牌；而这两个通道
+        // 如果直接认永久码，就等于**绕过了那个"点头"** ✗ ——
+        // 攻击者拿爆破来的永久码虽然进不了 `/ws`，却能从这里拿到终端字节流
+        // 和屏幕画面（实测发现这个缺口）。
+        //
+        // 临时码仍然认：它本来就是"一次性、当面给"的，本身即等价于已确认。
         if (!devices.verify(params["deviceId"].orEmpty(), params["token"].orEmpty()) &&
-            !perm.verify(params["pin"].orEmpty()) &&
             !pin.verify(params["pin"].orEmpty())
         ) {
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
@@ -517,8 +563,15 @@ class DaemonServer(
         // `/ws` 认证时会**消费**掉那个连接码，接着 App 用同一个码去连 `/term`
         // 就被拒了——表现成"已连接但终端一片空白"（实测踩到，而且是盯着
         // 渲染出来的界面才发现的：代码全对，屏幕是空的）。
+        // ⚠️ **永久码在 /term 和 /screen 上不算数**——必须凭设备令牌。
+        //
+        // 为什么：永久码在 `/ws` 上要经过**服务端点头**才发令牌；而这两个通道
+        // 如果直接认永久码，就等于**绕过了那个"点头"** ✗ ——
+        // 攻击者拿爆破来的永久码虽然进不了 `/ws`，却能从这里拿到终端字节流
+        // 和屏幕画面（实测发现这个缺口）。
+        //
+        // 临时码仍然认：它本来就是"一次性、当面给"的，本身即等价于已确认。
         if (!devices.verify(params["deviceId"].orEmpty(), params["token"].orEmpty()) &&
-            !perm.verify(params["pin"].orEmpty()) &&
             !pin.verify(params["pin"].orEmpty())
         ) {
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "pin mismatch"))
@@ -1087,8 +1140,9 @@ fun main(args: Array<String>) {
         println()
         println("[daemon] ══════════════════════════════════════════════════")
         println("[daemon] 永久连接码：${server.permDisplay()}")
-        println("[daemon]   你自己的手机用这个，**不用赶 3 分钟**。")
-        println("[daemon]   它只存哈希、不存明文——**错过这次就得换一个**，请现在记下。")
+        println("[daemon]   你自己的手机用这个，不用赶 3 分钟。")
+        println("[daemon]   注意区分大小写，照着抄（手机输入法可能自作主张把首字母大写）。")
+        println("[daemon]   它只存哈希、不存明文——错过这次就得换一个，请现在记下。")
         println("[daemon]   换一个：在执行端按 d 回车（旧的立刻作废）。")
         println("[daemon] ══════════════════════════════════════════════════")
         println()
@@ -1101,7 +1155,7 @@ fun main(args: Array<String>) {
     pin.onRotate = { printPairing(port, it, session) }
     printPairing(port, pin, session)
     rotatePinOnExpiry(port, pin)
-    watchStdinForRefresh(pin) { server.rotatePerm() }
+    watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate())
     server.start()
 }
 
@@ -1165,13 +1219,25 @@ private fun rotatePinOnExpiry(port: Int, pin: PinCode) {
  * 没有 tty 的环境里）。刷新是便利功能，不能因为它在无终端环境下失败
  * 就把整个服务带崩。
  */
-private fun watchStdinForRefresh(pin: PinCode, onRotatePerm: (() -> String)? = null) {
+private fun watchStdinForRefresh(
+    pin: PinCode,
+    onRotatePerm: (() -> String)? = null,
+    gate: PairingGate? = null,
+) {
     val t = Thread({
         runCatching {
             val reader = System.`in`.bufferedReader()
             while (true) {
                 val line = reader.readLine() ?: break
                 val cmd = line.trim().lowercase()
+                // 有设备在等着批准时，**这一行先当答复用**——
+                // 否则用户敲 y 会被当成"换码"，然后那个设备就白白超时了。
+                if (gate?.awaiting == true && (cmd == "y" || cmd == "n")) {
+                    val ok = gate.decide(cmd == "y")
+                    println(if (cmd == "y") "[daemon] 已允许该设备接入。" else "[daemon] 已拒绝该设备。")
+                    if (!ok) println("[daemon] （那个请求已经不在了，可能刚超时。）")
+                    continue
+                }
                 when {
                     // 回车（空行）或 r 都换**临时码**——两种直觉都能用
                     line.isBlank() || cmd == "r" -> if (!pin.isFixed) pin.refresh()
@@ -1182,7 +1248,7 @@ private fun watchStdinForRefresh(pin: PinCode, onRotatePerm: (() -> String)? = n
                         println("[daemon] ══════════════════════════════════════════════════")
                         if (fresh != null) {
                             println("[daemon] 永久连接码已换新：$fresh")
-                            println("[daemon]   旧的那个**立刻作废**——已经配过的设备令牌不受影响，")
+                            println("[daemon]   旧的那个立刻作废——已经配过的设备令牌不受影响，")
                             println("[daemon]   所以不用重新配对你的手机。")
                         } else {
                             println("[daemon] 没有永久码可换。")

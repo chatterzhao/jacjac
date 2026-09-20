@@ -31,10 +31,45 @@ class PermCodeTest {
     }
 
     @Test
-    fun `首次启动生成 6 位数字`() {
+    fun `首次启动生成 6 位、且落在字母表内`() {
         val p = PermCode(freshHome())
         assertTrue(p.display.length == 6, "应为 6 位，实际 '${p.display}'")
-        assertTrue(p.display.all { it.isDigit() }, "应全是数字：'${p.display}'")
+        assertTrue(
+            p.display.all { it in PermCode.ALPHABET },
+            "有字符不在字母表里：'${p.display}'",
+        )
+    }
+
+    @Test
+    fun `字母表够大——纯数字只有 100 万，这里要五个数量级以上`() {
+        // 这条是**安全断言**，不是格式断言。
+        // 第一版做成 6 位纯数字（10^6 = 100 万）——空间太小，
+        // 局域网里几小时能枚举完。改字母表就是为了把这个数字做大。
+        assertTrue(
+            PermCode.SPACE > 10_000_000_000L,
+            "空间只有 ${PermCode.SPACE}，太小了",
+        )
+        // 顺带钉住：字母表里不能有容易看错的字符——码是要肉眼抄的
+        for (bad in listOf('0', 'O', 'o', '1', 'l', 'I')) {
+            assertFalse(bad in PermCode.ALPHABET, "'$bad' 容易看错，不该在字母表里")
+        }
+    }
+
+    @Test
+    fun `大小写敏感——大小写算不同的码`() {
+        val p = PermCode(freshHome())
+        val lower = p.display.lowercase()
+        if (lower != p.display) {
+            assertFalse(p.verify(lower), "小写形式不该通过（码区分大小写）")
+        }
+    }
+
+    @Test
+    fun `多次生成不重复——随机源没被写死`() {
+        val p = PermCode(freshHome())
+        val seen = mutableSetOf(p.display)
+        repeat(20) { seen.add(p.rotate()) }
+        assertTrue(seen.size >= 19, "21 次里重复太多：${seen.size} 个不同值")
     }
 
     @Test
@@ -57,7 +92,7 @@ class PermCodeTest {
         assertFalse(p.verify(""))
         assertFalse(p.verify("12345"))       // 少一位
         assertFalse(p.verify("1234567"))     // 多一位
-        assertFalse(p.verify("abcdef"))      // 非数字
+        assertFalse(p.verify("!!!!!!"))      // 全是不在字母表里的字符
     }
 
     @Test
