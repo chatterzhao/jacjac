@@ -131,13 +131,13 @@ skill    ── 最省事（AI 全包：判断平台、装依赖、配 CLI）
 
 | 位置 | 放什么 |
 |---|---|
-| `~/airctl-ai-auth/<档案名>/` | **只放 AirControl 管的东西**——每个档案一个目录 |
+| `~/.aircontrol/ai-auth/<档案名>/` | **只放 AirControl 管的东西**——每个档案一个目录 |
 | 用户的 `~/.claude/`、`~/.codex/` | **一个字节都不碰** |
 
 参考 `~/.ai-auth` 那套（目录名编码语义 + 每个工具一个当前槽位），
 但**用自己的目录**，两边互不干扰。
 
-**这样做的直接好处**：用户卸载时**整个删掉 `~/airctl-ai-auth/` 就行**，
+**这样做的直接好处**：用户卸载时**整个删掉 `~/.aircontrol/ai-auth/` 就行**，
 他自己的 AI 配置毫发无损。
 
 ### 3.3 配置是怎么生成的（实现方案）
@@ -149,7 +149,7 @@ skill    ── 最省事（AI 全包：判断平台、装依赖、配 CLI）
      ↓
 执行端按**该 CLI 自己的格式**生成配置文件
      ↓
-写进 ~/airctl-ai-auth/<档案名>/config/
+写进 ~/.aircontrol/ai-auth/<档案名>/config/
      ↓
 生成 / 更新别名，指向那份配置
      ↓
@@ -222,12 +222,12 @@ skill    ── 最省事（AI 全包：判断平台、装依赖、配 CLI）
 **注意最后两行**：有的指向**文件**、有的指向**目录**。
 所以我们的存储不能假设"一个档案 = 一个 json 文件"，得**按目录组织、由启动方式去指**。
 
-#### `~/airctl-ai-auth/` 的结构
+#### `~/.aircontrol/ai-auth/` 的结构
 
 **目录名 = 别名名**，一一对应，不用记两套。
 
 ```
-~/airctl-ai-auth/
+~/.aircontrol/ai-auth/
   airctl-dsh-ds-flash-auto/          一个档案 = 一个别名
     tool                             dsh          ← 冗余存一份，方便脚本判断
     meta.json                        显示名、创建时间（AirControl 自己的元数据）
@@ -277,22 +277,22 @@ auto   权限模式（自动批准，即完全权限）
 
 ```zsh
 # Claude Code           —— 指向**文件**
-alias airctl-claude-ds-pro-auto='claude --settings "$HOME/airctl-ai-auth/airctl-claude-ds-pro-auto/config/settings.json"'
+alias airctl-claude-ds-pro-auto='claude --settings "$HOME/.aircontrol/ai-auth/airctl-claude-ds-pro-auto/config/settings.json"'
 
 # OpenCode              —— 指向**文件**
-alias airctl-opencode-ds-flash-auto='OPENCODE_CONFIG="$HOME/airctl-ai-auth/airctl-opencode-ds-flash-auto/config/settings.json" opencode'
+alias airctl-opencode-ds-flash-auto='OPENCODE_CONFIG="$HOME/.aircontrol/ai-auth/airctl-opencode-ds-flash-auto/config/settings.json" opencode'
 
 # Codex                 —— 指向**目录**
-alias airctl-codex-ds-pro-auto='CODEX_HOME="$HOME/airctl-ai-auth/airctl-codex-ds-pro-auto/config" codex'
+alias airctl-codex-ds-pro-auto='CODEX_HOME="$HOME/.aircontrol/ai-auth/airctl-codex-ds-pro-auto/config" codex'
 
 # Cline                 —— 指向**目录**
-alias airctl-cline-ds-flash-auto='cline --config "$HOME/airctl-ai-auth/airctl-cline-ds-flash-auto/config"'
+alias airctl-cline-ds-flash-auto='cline --config "$HOME/.aircontrol/ai-auth/airctl-cline-ds-flash-auto/config"'
 
 # dsh（DeepSeek harness）—— 实测确认走 DSH_HOME + profile
-alias airctl-dsh-ds-flash-auto='DSH_HOME="$HOME/airctl-ai-auth/airctl-dsh-ds-flash-auto/dsh" dsh --profile ds-flash'
+alias airctl-dsh-ds-flash-auto='DSH_HOME="$HOME/.aircontrol/ai-auth/airctl-dsh-ds-flash-auto/dsh" dsh --profile ds-flash'
 ```
 
-**用 `$HOME` 而不是写死的绝对路径**——这样整个 `~/airctl-ai-auth/` 连同别名
+**用 `$HOME` 而不是写死的绝对路径**——这样整个 `~/.aircontrol/ai-auth/` 连同别名
 可以整体搬到另一台机器（或换个用户）而不用改。
 
 > ⚠️ 参考的 `~/.ai-auth` 那套用的是写死的绝对路径（`/Users/<用户名>/...`）。
@@ -411,7 +411,7 @@ Linux 是 GNU sed（`-i` 不带），**写错一个 `.zshrc` 就烂了**。
 | 阶段 | 做什么 | 依赖 |
 |---|---|---|
 | **1** | skill 补全工具安装说明 | 无（纯文档） |
-| **2** | 执行端：工具的检测 / 安装 / 写配置接口 | `~/airctl-ai-auth/` 格式定稿 |
+| **2** | 执行端：工具的检测 / 安装 / 写配置接口 | `~/.aircontrol/ai-auth/` 格式定稿 |
 | **3** | 手机 App：设置里的「安装与配置」折叠区 | 阶段 2 |
 | **4** | 手机 App：抽屉右上 `+` 快速启动 | 阶段 2、3（要有档案可列） |
 | **5** | shell 配置的安全读写（含 Windows 抽象） | 独立，风险最高，单独做单独测 |

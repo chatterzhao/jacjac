@@ -18,7 +18,8 @@ class RealZshrcAcceptanceTest {
         val before = Files.readString(rc)
 
         val aliases = listOf(
-            """alias airctl-dsh-ds-flash-auto='dsh --config "${'$'}HOME/airctl-ai-auth/airctl-dsh-ds-flash-auto/config"'""",
+            // dsh 的写法是实测确认的：DSH_HOME + --profile（见 setup-and-tools.md §3.4）
+            """alias airctl-dsh-ds-flash-auto='DSH_HOME="${'$'}HOME/.aircontrol/ai-auth/airctl-dsh-ds-flash-auto/dsh" dsh --profile ds-flash'""",
         )
         ShellConfig.writeAliases(home, listOf(ShellConfig.Shell.ZSH), aliases)
         val after1 = Files.readString(rc)
