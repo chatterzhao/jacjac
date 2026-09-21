@@ -280,6 +280,41 @@ claude --settings <我们的档案>.json --debug --print "x"
 > （如 `AIRCTL-PROBE-ENV-MODEL`），grep 输出里出现了哪个探针值，就知道它赢了。
 > **这比读文档可靠**——文档讲的是通用优先级，实测才是这个版本的真实行为。
 
+### 3.5.1b 完整链路实测：tmux → send-keys → 别名 → 回车
+
+**§3.5.1 是直接敲命令测的，但那不是我们的真实动作。**
+我们的快速启动是：**tmux 建交互式会话 → `send-keys` 发别名 → 回车**
+（见 `TmuxSession.kt` 的 send-keys 实现）。所以按这个序列又测了一遍。
+
+**动作序列**（和代码里做的一模一样）：
+
+```bash
+tmux new-session -d -s $S
+tmux send-keys -t $S "source <别名文件>" Enter      # 模拟 .zshrc 已生效
+tmux send-keys -t $S "airctl-claude11 --debug --print x" Enter   # 发别名 + 回车
+tmux capture-pane -p -t $S | grep -oE "AIRCTL-[A-Z-]+"
+```
+
+**结果**：抓屏得到 `AIRCTL-PROBE-ENV-MODEL` —— **正是别名里 `--settings` 指定的那份配置。**
+
+**而且这是在 shell 里已经 `export ANTHROPIC_MODEL=...` 的前提下测的**，配置文件仍然赢。
+
+**所以整条投递链是通的**：
+
+```
+快速启动
+  → tmux 建会话（交互式 shell，会加载 .zshrc）
+  → send-keys 发送别名名 + 回车
+  → shell 展开别名 → claude --settings <我们的路径>
+  → **读的是我们的配置**   ✅ 实测确认
+```
+
+> **这条链路依赖两件事，缺一不可**：
+> 1. **那个 shell 是交互式的**（才会加载 `.zshrc`、才会展开别名）
+> 2. **别名确实写进了它加载的文件**（ShellConfig 负责，见 setup-and-tools.md §3.8）
+>
+> 而**恰恰是这两条在不走 shell 的场景里会断**（见 §3.6 的 ACP 那一段）。
+
 ### 3.5.2 但这只证明了 claude
 
 **其余四个（codex / opencode / cline / dsh）都要各做一次同样的实测。**
