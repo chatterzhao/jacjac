@@ -133,7 +133,12 @@ internal class ConsolePage : Pager() {
     override fun body(): ViewBuilder {
         // 浮层尺寸。取成局部量，因为 vif 的 lambda 会遮蔽 pagerData。
         val pageW = pagerData.pageViewWidth
-        val pageH = pagerData.pageViewHeight
+        // ⚠️ 浮层要用的高度**必须扣掉键盘**。
+        //
+        // 浮层是 `absolutePosition(0,0) + size(pageW, pageH)`，相对根容器定位；
+        // 根容器已经减了键盘高度，浮层若还用原始的 pageH 就会**超出可视区**，
+        // 于是点设置里的输入框时键盘一弹，正在填的那一栏就被顶出去了。
+        val pageH = pagerData.pageViewHeight - ctx.keyboardHeight
 
         // DSL builder 的隐式接收者会遮蔽页面成员，按参考项目做法取局部引用
         val ctx = this.ctx
