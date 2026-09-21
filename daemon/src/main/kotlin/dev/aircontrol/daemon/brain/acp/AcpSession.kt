@@ -1,6 +1,7 @@
 package dev.aircontrol.daemon.brain.acp
 
 import dev.aircontrol.daemon.brain.AgentProcess
+import dev.aircontrol.daemon.brain.JsonRpcException
 import dev.aircontrol.daemon.brain.JsonRpcPeer
 import dev.aircontrol.daemon.brain.ServerRequest
 import kotlinx.coroutines.CoroutineScope
@@ -12,9 +13,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.Closeable
 
@@ -38,6 +41,19 @@ import java.io.Closeable
  * 超时、或者**没有手机在线**时，回 `cancelled`（ACP 里表示"用户没决定"），
  * 把决定权交回 agent 自己的策略。`scope-and-differentiation.md` §4.2 定的：
  * 我们是管道，不替水源做决定。
+ *
+ * ## 字段全部按**官方 schema + 实测**写，不按印象
+ *
+ * 三处刻意的保守，每一处都对应一个真实的坑：
+ *
+ * 1. **`session/prompt` 的 `usage` 不是协议字段。** 官方 `PromptResponse` 只有
+ *    `stopReason`；实测 opencode 会额外回 `usage`。所以这里是**机会性解析**，
+ *    拿不到就是 `null` —— 当成必需字段的话 gemini / qwen / cline 全会炸。
+ * 2. **能力按 agent 报的来。** `image` / `audio` / `loadSession` 都是它自报的，
+ *    不是"协议支持"。实测 cline 报 `audio:false`、opencode 压根不报 audio。
+ * 3. **`session/new` 的 `-32000` 就是"没登录"**（官方 `ErrorCode`：
+ *    Authentication required）。这不是猜的，是规范定义的那个码 ——
+ *    实测 gemini 未登录时回的正是它。
  */
 class AcpSession private constructor(
     private val transport: AgentProcess,
@@ -64,13 +80,23 @@ class AcpSession private constructor(
     var updateCount: Int = 0
         private set
 
+    /** 最近一次 agent 报的用量（`usage_update`）。**没有就是 null**，不显示 0。 */
+    @Volatile
+    var lastUsage: AcpUsage? = null
+        private set
+
+    /** agent 报的斜杠命令（`available_commands_update`）——手机端做命令面板用。 */
+    @Volatile
+    var commands: List<AcpCommand> = emptyList()
+        private set
+
     /**
      * 跑一轮对话。
      *
      * 事件会一边来一边通过 [onUpdate] 出去（这正是"像终端一样滚动渲染"的来源）；
-     * 返回的是这一轮的停止原因（`end_turn` / `max_tokens` / `refusal` / `cancelled`…）。
+     * 返回这一轮怎么结束的（`end_turn` / `max_tokens` / `refusal` / `cancelled`…）。
      */
-    suspend fun prompt(text: String, timeoutMs: Long = 10 * 60_000): String {
+    suspend fun prompt(text: String, timeoutMs: Long = 10 * 60_000): AcpTurnResult {
         val result = peer.request(
             "session/prompt",
             buildJsonObject {
@@ -81,8 +107,30 @@ class AcpSession private constructor(
                 put("prompt", buildJsonArray { add(textBlock(text)) })
             },
             timeoutMs = timeoutMs,
+        ).jsonObject
+        return AcpTurnResult(
+            stopReason = result["stopReason"]?.jsonPrimitive?.contentOrNull ?: "unknown",
+            // 机会性：只有部分 agent（实测 opencode）会带上
+            usage = AcpUsage.parse(result["usage"]),
         )
-        return result.jsonObject["stopReason"]?.jsonPrimitive?.contentOrNull ?: "unknown"
+    }
+
+    /**
+     * 走 agent 自己的登录流程（`authMethods` 里 `type` 不是 `terminal` 的那些）。
+     *
+     * `terminal` 类型的方法**不能**从这里走 —— 规范要求客户端**另起一个交互式进程**
+     * （我们这边就是开一个 tmux 窗口跑登录 TUI）。传进去会被拒，所以这里直接拦掉。
+     */
+    suspend fun authenticate(methodId: String, timeoutMs: Long = 5 * 60_000) {
+        val method = agent.methods.firstOrNull { it.id == methodId }
+        require(method == null || !method.isTerminal) {
+            "authMethods '$methodId' 是 terminal 类型：规范要求客户端另起交互式进程（开 tmux 窗口），不能走 authenticate"
+        }
+        peer.request(
+            "authenticate",
+            buildJsonObject { put("methodId", methodId) },
+            timeoutMs = timeoutMs,
+        )
     }
 
     /** 请求 agent 停下这一轮（`session/cancel` 是通知，不用等响应）。 */
@@ -95,6 +143,9 @@ class AcpSession private constructor(
     companion object {
         private const val PROTOCOL_VERSION = 1
 
+        /** 官方 `ErrorCode`：认证未完成。`session/new` 回它就说明"得先登录"。 */
+        internal const val ERR_AUTH_REQUIRED = -32000
+
         /**
          * 起一个 agent、握手、开一个会话。
          *
@@ -104,6 +155,8 @@ class AcpSession private constructor(
          * @param env 额外环境变量（API key 之类）。
          * @param onApproval 有审批要问人时调它。返回 true=允许、false=拒绝、
          *   **null=没人决定**（没有手机在线或超时）→ 回 `cancelled` 交还 CLI 自己裁决。
+         * @throws AcpAuthRequiredException agent 要求先登录。带上它自己报的登录方式，
+         *   让界面能说人话（而不是把 `-32000` 甩给用户）。
          */
         suspend fun open(
             command: List<String>,
@@ -133,7 +186,12 @@ class AcpSession private constructor(
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 peer.notifications.collect { n ->
                     if (n.method == "session/update") {
-                        onUpdate(parseUpdate(n.params))
+                        val update = parseUpdate(n.params)
+                        // 这两样是**会话级状态**，界面要一直显示（成本条、命令面板），
+                        // 不能只是滚过去就没了
+                        update.usage?.let { session.lastUsage = it }
+                        if (update.commands.isNotEmpty()) session.commands = update.commands
+                        onUpdate(update)
                         session.updateCount++
                     }
                 }
@@ -150,8 +208,8 @@ class AcpSession private constructor(
                         buildJsonObject {
                             // ⚠️ fs 这个键**必须存在，但值给 false**。
                             //
-                            // ACP 默认假设客户端（编辑器）提供工作环境：fs/* 与
-                            // terminal/* 都是**agent 反过来要求我们**读文件、执行命令。
+                            // ACP 默认假设客户端（编辑器）提供工作环境：fs/read_text_file、
+                            // fs/write_text_file 都是**agent 反过来要求我们**读宿主文件。
                             // 接受它们等于新增一个信任面（agent 通过我们操作宿主）。
                             //
                             // 而我们不是编辑器 —— agent 自己有磁盘和命令工具，
@@ -171,14 +229,26 @@ class AcpSession private constructor(
             session.agent = AcpAgentInfo.parse(init)
 
             // ② 开一个会话。`mcpServers` 是必填（给空数组）
-            val created = peer.request(
-                "session/new",
-                buildJsonObject {
-                    put("cwd", cwd)
-                    put("mcpServers", buildJsonArray { })
-                },
-                timeoutMs = 60_000,
-            ).jsonObject
+            val created = try {
+                peer.request(
+                    "session/new",
+                    buildJsonObject {
+                        put("cwd", cwd)
+                        put("mcpServers", buildJsonArray { })
+                    },
+                    timeoutMs = 60_000,
+                ).jsonObject
+            } catch (e: JsonRpcException) {
+                // 未登录是最常见的拦路虎（实测 gemini 就是）。把它翻成一个
+                // **界面能说人话**的异常，而不是把 -32000 甩给用户。
+                if (e.code == ERR_AUTH_REQUIRED) {
+                    throw AcpAuthRequiredException(
+                        message = "agent 要求先登录：${e.message}",
+                        methods = session.agent.methods,
+                    )
+                }
+                throw e
+            }
             session.sessionId = created["sessionId"]?.jsonPrimitive?.contentOrNull
                 ?: error("ACP session/new 没返回 sessionId：$created")
 
@@ -191,7 +261,8 @@ class AcpSession private constructor(
             onApproval: suspend (AcpApproval) -> Boolean?,
         ): JsonElement? {
             if (request.method != "session/request_permission") return null
-            val params = request.params.jsonObject
+            // 参数不是对象就退回 -32601（由 JsonRpcPeer 回），不能让它抛出去
+            val params = runCatching { request.params.jsonObject }.getOrNull() ?: return null
             val approval = AcpApproval.parse(params)
             val allowed = onApproval(approval)
             return permissionOutcome(approval.options, allowed)
@@ -246,6 +317,26 @@ class AcpSession private constructor(
         }
 
         /**
+         * 官方 v1 的 **11 个** `session/update` 变体。
+         *
+         * 列全是为了**认出**它们：认不出的会被当成 `unknown` 兜住（不抛），
+         * 但那样界面就少一块信息，而且没人知道少了什么。所以这里对着 schema 抄全。
+         */
+        internal val SESSION_UPDATE_KINDS = setOf(
+            "user_message_chunk",
+            "agent_message_chunk",
+            "agent_thought_chunk",
+            "tool_call",
+            "tool_call_update",
+            "plan",
+            "available_commands_update",
+            "current_mode_update",
+            "config_option_update",
+            "session_info_update",
+            "usage_update",
+        )
+
+        /**
          * `session/update` 的通知体 → 我们能用的形状。
          *
          * ⚠️ **全程不允许抛。** 它跑在收通知的协程里 —— 抛一次就**打死那个协程**，
@@ -266,15 +357,94 @@ class AcpSession private constructor(
                     update["title"]?.jsonPrimitive?.contentOrNull
                         ?: update["toolCallId"]?.jsonPrimitive?.contentOrNull
                 }
+                "plan" -> update["entries"]?.jsonArray?.size?.let { "$it 步计划" }
+                "session_info_update" -> update["title"]?.jsonPrimitive?.contentOrNull
+                "current_mode_update" -> update["currentModeId"]?.jsonPrimitive?.contentOrNull
                 else -> update["title"]?.jsonPrimitive?.contentOrNull
             }
-            AcpUpdate(kind = kind, text = text, raw = update)
+            AcpUpdate(
+                kind = kind,
+                text = text,
+                raw = update,
+                usage = if (kind == "usage_update") AcpUsage.parse(update) else null,
+                commands = if (kind == "available_commands_update") {
+                    AcpCommand.parseAll(update["availableCommands"])
+                } else {
+                    emptyList()
+                },
+                toolCallId = if (kind == "tool_call" || kind == "tool_call_update") {
+                    update["toolCallId"]?.jsonPrimitive?.contentOrNull
+                } else {
+                    null
+                },
+            )
         }.getOrElse { AcpUpdate(kind = "unknown", text = null, raw = params) }
     }
 }
 
-/** 一条 transcript 事件。上面那块"像终端一样滚动"的区域渲染的就是它。 */
-data class AcpUpdate(val kind: String, val text: String?, val raw: JsonElement)
+/**
+ * 官方 v1 的 11 个 `session/update` 变体之一。上面那块"像终端一样滚动"的区域渲染的就是它。
+ */
+data class AcpUpdate(
+    val kind: String,
+    val text: String?,
+    val raw: JsonElement,
+    /** 仅 `usage_update`：上下文占用与成本。 */
+    val usage: AcpUsage? = null,
+    /** 仅 `available_commands_update`：agent 支持的斜杠命令。 */
+    val commands: List<AcpCommand> = emptyList(),
+    /** 仅 `tool_call` / `tool_call_update`：同一张卡片的多次更新靠它配对。 */
+    val toolCallId: String? = null,
+)
+
+/**
+ * 一个会话的上下文占用与成本（`usage_update`）。
+ *
+ * 官方 schema 里 `used` / `size` 是必填，`cost` 可选 —— 所以成本拿不到时
+ * 是 `null` 而不是 0：**显示 0 等于撒谎**（`CostMode` 的注释里定的这条）。
+ */
+data class AcpUsage(
+    val used: Long?,
+    val size: Long?,
+    val costAmount: Double?,
+    val costCurrency: String?,
+) {
+    companion object {
+        fun parse(element: JsonElement?): AcpUsage? {
+            val obj = runCatching { element?.jsonObject }.getOrNull() ?: return null
+            val cost = runCatching { obj["cost"]?.jsonObject }.getOrNull()
+            val used = obj["used"]?.jsonPrimitive?.longOrNull
+            val size = obj["size"]?.jsonPrimitive?.longOrNull
+            if (used == null && size == null && cost == null) return null
+            return AcpUsage(
+                used = used,
+                size = size,
+                costAmount = cost?.get("amount")?.jsonPrimitive?.doubleOrNull,
+                costCurrency = cost?.get("currency")?.jsonPrimitive?.contentOrNull,
+            )
+        }
+    }
+}
+
+/** agent 报的一个斜杠命令（`available_commands_update`）。 */
+data class AcpCommand(val name: String, val description: String) {
+    companion object {
+        fun parseAll(element: JsonElement?): List<AcpCommand> =
+            runCatching {
+                element?.jsonArray?.mapNotNull { e ->
+                    val o = runCatching { e.jsonObject }.getOrNull() ?: return@mapNotNull null
+                    val name = o["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    AcpCommand(name, o["description"]?.jsonPrimitive?.contentOrNull.orEmpty())
+                }.orEmpty()
+            }.getOrDefault(emptyList())
+    }
+}
+
+/** 一轮的结果。`usage` 是**机会性**的，见 [AcpSession] 的类注释。 */
+data class AcpTurnResult(
+    val stopReason: String,
+    val usage: AcpUsage? = null,
+)
 
 /** ACP 给的一个可选项。 */
 data class AcpOption(val id: String, val name: String, val kind: String)
@@ -304,17 +474,45 @@ data class AcpApproval(val tool: String, val detail: String, val options: List<A
     }
 }
 
+/** agent 报的一种登录方式（`authMethods` 的一项）。 */
+data class AcpAuthMethod(
+    val id: String,
+    val name: String,
+    val description: String?,
+    /**
+     * `type == "terminal"`：规范要求**客户端另起一个交互式进程**跑登录 TUI，
+     * 而且**禁止**把它传给 `authenticate`。我们这边就是开一个 tmux 窗口。
+     */
+    val isTerminal: Boolean,
+)
+
+/**
+ * agent 说"先登录"。
+ *
+ * 这不是错误处理的花活 —— 它是实测里**最常见**的拦路虎（gemini 未登录时
+ * `session/new` 直接回 `-32000`）。带上它自己报的登录方式，界面才能给出
+ * 一条可走的路，而不是让用户对着一个失败的会话发呆。
+ */
+class AcpAuthRequiredException(
+    override val message: String,
+    val methods: List<AcpAuthMethod>,
+) : Exception(message)
+
 /** agent 在 `initialize` 里自报的东西。**界面要按它来**，不能按"协议支持"来。 */
 data class AcpAgentInfo(
     val protocolVersion: Int,
-    val authMethods: List<String>,
+    /** agent 报的登录方式。空 = 不需要登录（或它没报）。 */
+    val methods: List<AcpAuthMethod>,
     val loadSession: Boolean,
     val promptImage: Boolean,
     val promptAudio: Boolean,
     val promptEmbeddedContext: Boolean,
 ) {
+    /** 登录方式的 id 列表（界面做选项、日志用）。 */
+    val authMethods: List<String> get() = methods.map { it.id }
+
     fun summary(): String =
-        "ACP v$protocolVersion；认证 $authMethods；会话恢复 $loadSession；" +
+        "ACP v$protocolVersion；认证 ${authMethods.ifEmpty { listOf("不需要") }}；会话恢复 $loadSession；" +
             "提示 image=$promptImage audio=$promptAudio embeddedContext=$promptEmbeddedContext"
 
     companion object {
@@ -325,9 +523,18 @@ data class AcpAgentInfo(
                 o?.get(k)?.jsonPrimitive?.contentOrNull?.toBoolean() ?: false
             return AcpAgentInfo(
                 protocolVersion = result["protocolVersion"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
-                authMethods = result["authMethods"]?.jsonArray
-                    ?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
-                    .orEmpty(),
+                methods = result["authMethods"]?.jsonArray?.mapNotNull { e ->
+                    val o = runCatching { e.jsonObject }.getOrNull() ?: return@mapNotNull null
+                    val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    AcpAuthMethod(
+                        id = id,
+                        name = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        description = o["description"]?.jsonPrimitive?.contentOrNull,
+                        // 缺 type 时官方规定按 `agent` 处理 —— 所以只有显式
+                        // "terminal" 才算 terminal
+                        isTerminal = o["type"]?.jsonPrimitive?.contentOrNull == "terminal",
+                    )
+                }.orEmpty(),
                 loadSession = bool(caps, "loadSession"),
                 promptImage = bool(prompt, "image"),
                 promptAudio = bool(prompt, "audio"),

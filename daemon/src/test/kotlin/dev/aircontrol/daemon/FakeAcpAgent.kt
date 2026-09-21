@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -43,6 +44,7 @@ import java.io.File
  * | `FAKE_ACP_INIT_FILE` | 收到的 `initialize` 参数写这里（验我们的能力面） |
  * | `FAKE_ACP_BAD_UPDATE` | `1` = 先推一条**畸形** `session/update`（验脏数据打不垮管道） |
  * | `FAKE_ACP_CWD_FILE` | 自己的进程工作目录写这里 |
+ * | `FAKE_ACP_AUTH_REQUIRED` | `1` = `session/new` 回 `-32000`（验"未登录"这条路） |
  *
  * 跑法（由测试起子进程）：`java -cp <classpath> dev.aircontrol.daemon.FakeAcpAgentKt`
  */
@@ -56,6 +58,14 @@ object FakeAcpAgent {
 
     /** 每个 `session/prompt` 推几条 `agent_message_chunk`。 */
     private const val CHUNKS_PER_TURN = 3
+
+    /**
+     * 一轮**正常**跑完会推出多少条 `session/update`。
+     *
+     * 3 条正文 + 1 条思考 + 1 条工具调用 + 1 条用量 + 1 条命令表 = 7。
+     * 测试断言这个数字，形状变了就要显式改这里 —— 免得"少了一条"没人发现。
+     */
+    const val UPDATES_PER_TURN = 7
 
     private val _PERMISSION_FILE = "FAKE_ACP_PERMISSION_FILE"
     private val _OPTION_KINDS = "FAKE_ACP_OPTION_KINDS"
@@ -84,6 +94,7 @@ object FakeAcpAgent {
         val initFile = System.getenv(_INIT_FILE)?.takeIf { it.isNotBlank() }
         val badUpdate = System.getenv("FAKE_ACP_BAD_UPDATE") == "1"
         val cwdFile = System.getenv(_CWD_FILE)?.takeIf { it.isNotBlank() }
+        val authRequired = System.getenv("FAKE_ACP_AUTH_REQUIRED") == "1"
         // 进程**真的**在哪个目录里跑 —— 只把 cwd 报给 `session/new` 是不够的
         cwdFile?.let {
             runCatching { File(it).writeText(File(".").absoluteFile.canonicalPath) }
@@ -124,9 +135,28 @@ object FakeAcpAgent {
             )
         }
 
-        /** 这一轮跑完 —— 回 `session/prompt` 的响应。 */
+        /**
+         * 这一轮跑完 —— 回 `session/prompt` 的响应。
+         *
+         * `usage` **不是官方 PromptResponse 的字段**（官方只有 `stopReason`），
+         * 但实测 opencode 会额外带上它。这里照抄那个形状，于是"机会性解析"
+         * 这条（有就显示、没有就不显示）是真的被覆盖到的。
+         */
         fun finishTurn(stopReason: String) {
-            pendingPromptId?.let { reply(it, buildJsonObject { put("stopReason", stopReason) }) }
+            pendingPromptId?.let { turnId ->
+                reply(
+                    turnId,
+                    buildJsonObject {
+                        put("stopReason", stopReason)
+                        putJsonObject("usage") {
+                            put("inputTokens", 15431)
+                            put("outputTokens", 40)
+                            put("totalTokens", 17263)
+                            put("cachedReadTokens", 1792)
+                        }
+                    },
+                )
+            }
             pendingPromptId = null
         }
 
@@ -166,10 +196,21 @@ object FakeAcpAgent {
                             put(
                                 "authMethods",
                                 buildJsonArray {
+                                    // 缺 type ⇒ 官方规定按 `agent` 处理：走 authenticate
                                     add(
                                         buildJsonObject {
-                                            put("id", "oauth")
-                                            put("name", "OAuth")
+                                            put("id", "fake-login")
+                                            put("name", "Sign in")
+                                        },
+                                    )
+                                    // 显式 terminal ⇒ **禁止**传给 authenticate，
+                                    // 客户端要另起交互式进程（我们这边是开 tmux 窗口）
+                                    add(
+                                        buildJsonObject {
+                                            put("id", "fake-terminal-login")
+                                            put("name", "Sign in via terminal")
+                                            put("type", "terminal")
+                                            put("args", buildJsonArray { add("--login") })
                                         },
                                     )
                                 },
@@ -190,7 +231,22 @@ object FakeAcpAgent {
 
                 // ── ③ 开会话：`mcpServers` 是必填 ───────────────────────────
                 method == "session/new" -> if (id != null) {
-                    reply(id, buildJsonObject { put("sessionId", SESSION_ID) })
+                    if (authRequired) {
+                        // 官方 ErrorCode -32000 = Authentication required。
+                        // 实测 gemini 未登录时回的就是它。
+                        emit(
+                            buildJsonObject {
+                                put("jsonrpc", "2.0")
+                                put("id", id)
+                                putJsonObject("error") {
+                                    put("code", -32000)
+                                    put("message", "Authentication required")
+                                }
+                            },
+                        )
+                    } else {
+                        reply(id, buildJsonObject { put("sessionId", SESSION_ID) })
+                    }
                 }
 
                 // ── ④ 跑一轮 ────────────────────────────────────────────────
@@ -227,6 +283,30 @@ object FakeAcpAgent {
                         put("toolCallId", "tc-1")
                         put("title", "rm -rf /tmp/whatever")
                         put("kind", "execute")
+                    }
+                    // 用量：官方 schema 里 used/size 必填、cost 可选。
+                    // 形状照实测的 opencode 抄（含 cost），这样成本解析才被测到。
+                    update("usage_update") {
+                        put("used", 17223)
+                        put("size", 200000)
+                        putJsonObject("cost") {
+                            put("amount", 0.0125)
+                            put("currency", "USD")
+                        }
+                    }
+                    // 斜杠命令表：手机端拿它做命令面板
+                    update("available_commands_update") {
+                        put(
+                            "availableCommands",
+                            buildJsonArray {
+                                add(
+                                    buildJsonObject {
+                                        put("name", "review")
+                                        put("description", "审查当前改动")
+                                    },
+                                )
+                            },
+                        )
                     }
 
                     if (!ask) {

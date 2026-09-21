@@ -117,7 +117,15 @@ class AcpSessionTest {
             // 于是"照协议支持来"（两个都 true）会在这里露馅。
             val agent = session.agent
             assertEquals(1, agent.protocolVersion, "应当协商到 ACP v1")
-            assertEquals(listOf("oauth"), agent.authMethods, "认证方式要读出来 —— 界面要据此提示")
+            assertEquals(
+                listOf("fake-login", "fake-terminal-login"),
+                agent.authMethods,
+                "认证方式要读出来 —— 界面要据此提示",
+            )
+            // `type` 是判别式：缺省的按官方规定当 `agent` 处理，
+            // 只有显式的 "terminal" 才要求我们另起交互式进程
+            assertEquals(false, agent.methods[0].isTerminal, "缺 type 的按 agent 处理")
+            assertEquals(true, agent.methods[1].isTerminal, "显式 terminal 的要认出来")
             assertEquals(false, agent.loadSession)
             assertTrue(agent.promptImage, "agent 报了 image=true")
             assertEquals(false, agent.promptAudio, "agent 报了 audio=false —— 不能当成支持")
@@ -125,9 +133,28 @@ class AcpSessionTest {
 
             assertEquals(FakeAcpAgent.SESSION_ID, session.sessionId)
 
-            val stop = session.prompt("你好")
-            assertEquals("end_turn", stop, "这一轮该正常结束")
-            awaitTrue("5 条 transcript 事件到齐") { session.updateCount == 5 }
+            val turn = session.prompt("你好")
+            assertEquals("end_turn", turn.stopReason, "这一轮该正常结束")
+            awaitTrue("${FakeAcpAgent.UPDATES_PER_TURN} 条 transcript 事件到齐") {
+                session.updateCount == FakeAcpAgent.UPDATES_PER_TURN
+            }
+            // 用量：`usage_update` 是**会话语义的状态**，要能一直读到（做成本条），
+            // 而不是滚过去就没了
+            val usage = session.lastUsage
+            assertNotNull(usage, "应当记下 agent 报的用量")
+            assertEquals(17223L, usage.used)
+            assertEquals(200000L, usage.size)
+            assertEquals(0.0125, usage.costAmount, "成本要照实读出来")
+            assertEquals("USD", usage.costCurrency)
+            // 成本拿不到时是 null 而不是 0 —— 显示 0 等于撒谎
+            assertEquals(
+                null,
+                dev.aircontrol.daemon.brain.acp.AcpUsage.parse(JsonPrimitive("垃圾")),
+                "读不出来就该是 null",
+            )
+
+            // 斜杠命令表也要留下（手机端做命令面板）
+            assertEquals(listOf("review"), session.commands.map { it.name })
         }
 
         // 事件**内容**也要对：界面上要分类型渲染，不能混成一段
@@ -135,6 +162,17 @@ class AcpSessionTest {
         assertEquals(3, kinds.count { it == "agent_message_chunk" }, "正文块数不对：$kinds")
         assertEquals(1, kinds.count { it == "agent_thought_chunk" }, "思考块要单独出来：$kinds")
         assertEquals(1, kinds.count { it == "tool_call" }, "工具调用要能显示：$kinds")
+        assertEquals(1, kinds.count { it == "usage_update" }, "用量要能显示：$kinds")
+        assertEquals(1, kinds.count { it == "available_commands_update" }, "命令表要能拿到：$kinds")
+        // 官方 v1 的 11 个变体都要能认出来，**一个都不能落进 unknown**
+        assertTrue(
+            kinds.none { it == "unknown" },
+            "有变体没被认出来（对着 schema 补全）：$kinds",
+        )
+        assertTrue(
+            kinds.all { it in AcpSession.SESSION_UPDATE_KINDS },
+            "出现了不在官方变体名单里的 kind：$kinds",
+        )
         assertEquals("块 0", updates.first { it.kind == "agent_message_chunk" }.text)
         assertEquals(
             "rm -rf /tmp/whatever",
@@ -161,7 +199,7 @@ class AcpSessionTest {
                 true
             },
         ) { session ->
-            assertEquals("end_turn", session.prompt("删掉它"))
+            assertEquals("end_turn", session.prompt("删掉它").stopReason)
             permissionFile.takeIf { it.exists() }?.readText()
         }
 
@@ -266,15 +304,15 @@ class AcpSessionTest {
             ),
             updates = updates,
         ) { session ->
-            assertEquals("end_turn", session.prompt("脏数据"))
+            assertEquals("end_turn", session.prompt("脏数据").stopReason)
             // 畸形那条也被兜住、记成 unknown（不是崩掉），后面 5 条照常到。
             // ⚠️ 这里**只能等到 6** —— 只等到 5 就说明畸形那条之后的事件丢了。
-            awaitTrue("畸形那条 + 后续 5 条 = 6 条，一条都不能少") {
-                session.updateCount == 6
+            awaitTrue("畸形那条 + 后续 7 条，一条都不能少") {
+                session.updateCount == FakeAcpAgent.UPDATES_PER_TURN + 1
             }
         }
         assertEquals(
-            5,
+            FakeAcpAgent.UPDATES_PER_TURN,
             updates.count { it.kind != "unknown" },
             "畸形那条之后的事件必须照常送达：${updates.map { it.kind }}",
         )
@@ -358,11 +396,163 @@ class AcpSessionTest {
             ),
             updates = updates,
         ) { session ->
-            assertEquals("end_turn", session.prompt("只聊天"))
-            awaitTrue("5 条 transcript 事件到齐") { session.updateCount == 5 }
+            assertEquals("end_turn", session.prompt("只聊天").stopReason)
+            awaitTrue("事件到齐") { session.updateCount == FakeAcpAgent.UPDATES_PER_TURN }
         }
         assertTrue(!f.exists(), "这一轮不该有审批：${f.takeIf { it.exists() }?.readText()}")
     }
+
+    // ── ⑤.5 未登录：实测里最常见的拦路虎 ───────────────────────────────────
+
+    /**
+     * **agent 说"先登录"时要给出一条可走的路，而不是把 `-32000` 甩出去。**
+     *
+     * 实测：gemini 未登录时 `session/new` 直接回
+     * `{"code":-32000,"message":"Authentication required"}`。
+     * 这个码是官方 `ErrorCode` 里定义的那个（不是猜的），所以按 code 判定是对的。
+     *
+     * 关键是**带上它自己报的登录方式** —— 界面才能显示"用哪种方式登录"，
+     * 而且能区分要不要另开一个终端窗口（`terminal` 型）。
+     */
+    @Test
+    fun `未登录时抛出带登录方式的异常而不是裸的错误码`() = tempFile { f ->
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val e = runBlocking {
+                runCatching {
+                    AcpSession.open(
+                        command = fakeAcpCommand(),
+                        cwd = cwd.absolutePath,
+                        scope = scope,
+                        onApproval = { true },
+                        env = mapOf("FAKE_ACP_AUTH_REQUIRED" to "1"),
+                    )
+                }.exceptionOrNull()
+            }
+            assertTrue(
+                e is dev.aircontrol.daemon.brain.acp.AcpAuthRequiredException,
+                "应当是 AcpAuthRequiredException（界面要靠它说人话），实际 $e",
+            )
+            val methods = (e as dev.aircontrol.daemon.brain.acp.AcpAuthRequiredException).methods
+            assertEquals(
+                listOf("fake-login", "fake-terminal-login"),
+                methods.map { it.id },
+                "要把 agent 报的登录方式带出来",
+            )
+            assertEquals(
+                listOf(false, true),
+                methods.map { it.isTerminal },
+                "terminal 型的要标出来（那种得另开终端窗口，不能走 authenticate）",
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /**
+     * **`terminal` 型的登录方式禁止走 `authenticate`。**
+     *
+     * 官方原文：terminal 型「the client MUST NOT pass this method to `authenticate`」——
+     * 客户端要另起一个交互式进程。传过去对端会拒，而现场表现是"点了登录没反应"。
+     * 所以在我们这端就拦掉，错得越早越清楚。
+     */
+    @Test
+    fun `terminal 型的登录方式被拦在 authenticate 之外`() = tempFile { f ->
+        withSession(env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath)) { session ->
+            val e = runCatching { session.authenticate("fake-terminal-login") }.exceptionOrNull()
+            assertTrue(e is IllegalArgumentException, "应当直接拦掉，实际 $e")
+            assertTrue(
+                e!!.message!!.contains("terminal"),
+                "拦下来时要说清楚原因：${e.message}",
+            )
+        }
+    }
+
+    // ── ⑤.6 对**真 agent** 跑一轮（默认不跑）───────────────────────────────
+
+    /**
+     * 拿**真的** opencode 跑完整一轮：握手 → 开会话 → 提问 → 收事件。
+     *
+     * ## ⚠️ 默认不跑，要显式开：`AIRCONTROL_LIVE_AGENT=1`
+     *
+     * 它起的是别人写的 CLI，要不要登录、版本会不会变、跑多久，都不由我们控制 ——
+     * 放进默认套件就是加一个抖动源。而"实现能不能吃下真 agent"这个结论
+     * **不能靠一条会飘的测试来保证**，所以拆开：
+     * · 假 agent 覆盖全部边界（永远跑）；
+     * · 真 agent 作为**验收证据**（显式开）。
+     *
+     * 选中 opencode 是因为实测它是本机唯一**不需要额外配置就能跑完一轮**的
+     * （gemini / qwen 要登录，cline 也要）。
+     */
+    @Test
+    fun `对真的 opencode 能跑完一轮`() = runBlocking {
+        if (System.getenv("AIRCONTROL_LIVE_AGENT") != "1") {
+            println(
+                "[skip] 真 agent 默认不跑（要登录、启动耗时不受控）。" +
+                    "要看证据：AIRCONTROL_LIVE_AGENT=1 ./gradlew :daemon:test --tests '*AcpSessionTest'",
+            )
+            return@runBlocking
+        }
+        val opencode = which("opencode")
+        if (opencode == null) {
+            println("[skip] 本机没装 opencode —— 没验到真 agent")
+            return@runBlocking
+        }
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val seen = CopyOnWriteArrayList<AcpUpdate>()
+        try {
+            val session = AcpSession.open(
+                command = listOf(opencode, "acp"),
+                cwd = cwd.absolutePath,
+                scope = scope,
+                onApproval = { true },
+                onUpdate = { seen.add(it) },
+            )
+            try {
+                assertEquals(1, session.agent.protocolVersion, "应当协商到 v1")
+                val turn = session.prompt("只回答两个字：收到", timeoutMs = 120_000)
+                // ⚠️ 实测：`usage_update` 是在**收尾时异步**推来的，`prompt()` 返回那一刻
+                // 常常还没到。所以这里必须等 —— 而且这条断言本身就是设计约束：
+                // **成本/上下文条要事件驱动地更新**，不能在 prompt() 返回时读一次就完事，
+                // 否则那个表永远不会亮（而那看起来就像"agent 不支持成本"）。
+                val gotUsage = kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                    while (session.lastUsage == null) kotlinx.coroutines.delay(50)
+                    true
+                }
+                assertTrue(
+                    gotUsage == true,
+                    "等不到 usage_update —— 成本/上下文条会永远是空的",
+                )
+                assertEquals(
+                    200_000L,
+                    session.lastUsage!!.size,
+                    "上下文窗口应该报出来",
+                )
+                println(
+                    "[live] stopReason=${turn.stopReason} 事件=${seen.size} " +
+                        "种类=${seen.groupingBy { it.kind }.eachCount()} " +
+                        "用量=${session.lastUsage} 命令=${session.commands.map { it.name }}",
+                )
+                assertEquals("end_turn", turn.stopReason)
+                assertTrue(seen.any { it.kind == "agent_message_chunk" }, "应当有正文块")
+                // 一轮跑完必须有可见的事件，否则"看起来在跑其实没输出"
+                assertTrue(session.updateCount > 0, "一条事件都没有 = 界面会是空白")
+            } finally {
+                runCatching { session.close() }
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /** 本机有没有这个可执行文件。没有就**打印跳过**，不假装通过。 */
+    private fun which(name: String): String? = runCatching {
+        val p = ProcessBuilder("which", name).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText().trim()
+        p.waitFor()
+        out.takeIf { it.isNotBlank() && p.exitValue() == 0 }
+    }.getOrNull()
 
     // ── ⑥ 纯函数（不依赖子进程，跑得快）────────────────────────────────────
 

@@ -307,3 +307,79 @@ terminal/output / wait_for_exit / kill / release
 
 （另一个实测细节：`fs` 这个键**必须存在**，整个省掉会被拒 `-32602`。
 所以是"存在但为 false"，不是"不给"。）
+
+---
+
+## 10. 实测矩阵：哪些 agent 真的支持 ACP（2026-09-21）
+
+**「`--help` 里有 ACP 参数」不算证据** —— 版本、依赖、登录态都能让它起不来。
+所以这里的每一行都对应一次**真的 `initialize` 握手**，以及（标 ✅ 的）一次
+**完整一轮** `session/new` → `session/prompt`。
+
+### 10.1 握手结果
+
+| CLI | 启动参数 | 结果 | `promptCapabilities` | `loadSession` |
+|---|---|---|---|---|
+| gemini 0.8.2 | `gemini --experimental-acp` | ✅ v1 | image ✅ audio ✅ embedded ✅ | false |
+| qwen 0.0.13 | `qwen --experimental-acp` | ✅ v1 | image ✅ audio ✅ embedded ✅ | false |
+| opencode 1.18.31 | `opencode acp` | ✅ v1 **完整一轮跑通** | image ✅ audio ❌ embedded ✅ | **true** |
+| cline 3.0.29 | `cline --acp` | ✅ v1 | image ✅ audio ❌ embedded ❌ | **true** |
+| claude 2.1.278 | `claude --acp` | ❌ **退出码 1** | — | — |
+| codex 0.153.4 | — | 无 ACP（走 `app-server`，L2） | — | — |
+| amp 0.0.1774936733 | — | `--help` 无 ACP 参数 | — | — |
+
+**结论：能力必须按 agent 报的来。** cline 报 `audio:false`、opencode 压根不报
+`audio` —— 照"协议支持 image/audio"去写界面，就会给出两个点不动的按钮。
+
+**qwen 是 gemini-cli 的分支**：它 `authMethods` 里报的环境变量名是
+`gemini-api-key`。排障时这条能省很多时间。
+
+### 10.2 ⚠️ 未登录是最常见的拦路虎
+
+gemini 在未登录时 `session/new` 直接回：
+
+```json
+{"code": -32000, "message": "Authentication required"}
+```
+
+`-32000` 是官方 `ErrorCode` 里定义的 **Authentication required** ——
+所以按 code 判定是**有依据的**，不是猜的。`AcpSession` 把它翻成
+`AcpAuthRequiredException`，并且**带上 agent 自己报的登录方式**，界面才能给出
+一条可走的路，而不是把错误码甩给用户。
+
+登录方式有两种类型（官方 schema）：
+
+| `type` | 客户端要做什么 |
+|---|---|
+| 缺省（按 `agent` 处理） | 传 `methodId` 给 `authenticate`，agent 自己走登录流程 |
+| `"terminal"` | **禁止**传给 `authenticate`；客户端要**另起一个交互式进程**（我们这边 = 开一个 tmux 窗口跑登录 TUI） |
+
+所以「登录」这件事在我们这套架构里**可以复用终端视图** —— 不是额外功能。
+
+### 10.3 `session/update` 官方 v1 一共 **11 个**变体
+
+对着 schema 抄全的（认不出的会被兜成 `unknown`，那样界面就少一块信息，
+而且**没人知道少了什么**）：
+
+```
+user_message_chunk   agent_message_chunk   agent_thought_chunk
+tool_call            tool_call_update      plan
+available_commands_update                  current_mode_update
+config_option_update session_info_update   usage_update
+```
+
+实测 opencode 一轮里真的推出了 `available_commands_update`（**76 个**斜杠命令）、
+`agent_thought_chunk` ×5、`agent_message_chunk`、`usage_update`。
+
+### 10.4 两个"看起来能用其实没有"的坑
+
+1. **`session/prompt` 的 `usage` 不是协议字段。** 官方 `PromptResponse` 只有
+   `stopReason`；`usage` 是 opencode 自己的扩展（实测确实会回
+   `{inputTokens, outputTokens, totalTokens, cachedReadTokens}`）。
+   所以只能**机会性解析** —— 当成必需字段的话 gemini / qwen / cline 全炸。
+2. **`usage_update` 是收尾时**异步**推来的**，`prompt()` 返回那一刻常常还没到。
+   所以成本/上下文条必须**事件驱动地更新**，不能在 `session/prompt` 返回时读一次
+   —— 那样那个表永远不会亮，而它看起来就像"这个 agent 不支持成本"。
+
+   （`cost.amount` 可能是真实的 `0.0`，与"拿不到"的 `null` 是两件事：
+   显示 0 是照实报，显示"未知"是不编。`AcpUsage` 把两者分开。）
