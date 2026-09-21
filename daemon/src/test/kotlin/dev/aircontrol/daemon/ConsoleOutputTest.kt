@@ -1,0 +1,104 @@
+package dev.aircontrol.daemon
+
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+import java.nio.charset.StandardCharsets
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/**
+ * 执行端输出的编码：**重定向时切 UTF-8，交互式不动**。
+ *
+ * ## 这条守的是什么
+ *
+ * Windows 上实测（中文系统，代码页 936）：输出重定向到管道/文件时，Java 按系统
+ * ANSI 代码页编码，中文变成 GBK 字节；而现代工具都按 UTF-8 读 → 满屏乱码。
+ * 典型触发：`bin\daemon.bat > log.txt`、ssh 里跑、任务计划/服务方式启动。
+ *
+ * 反过来，**交互式控制台绝不能动** —— 用户的控制台还是 936，
+ * 我们输出 UTF-8 反而会把本来正常的配对卡片弄成乱码。
+ *
+ * ## ⚠️ 这组测试**测不到**的部分（说清楚，免得以为是全覆盖）
+ *
+ * "Windows 上 Java 默认真的用 GBK" 这件事，**本机（macOS）复现不出来**：
+ * 试过 `-Dfile.encoding=GBK` 和 `-Dsun.stdout.encoding=GBK`，macOS 上 JVM 的
+ * `System.out` 都还是 UTF-8 —— 换不动。
+ *
+ * 所以那一点是靠**真机前后对比**验的（有 Windows 主机时做的）：
+ * 修之前 ssh 抓下来是 `[daemon] ������ʼ`，修之后是完整可读的中文。
+ * 这里只锁住两件能在本机确定性验证的事：**流真是 UTF-8**、**有控制台时不动它**。
+ */
+class ConsoleOutputTest {
+
+    /** 核心主张：这个流写出来的中文确实是 UTF-8 字节。 */
+    @Test
+    fun `包出来的流写中文是 UTF-8 字节`() {
+        val sink = ByteArrayOutputStream()
+        val stream = ConsoleOutput.utf8PrintStream(sink)
+
+        stream.print("中文")
+        stream.flush()
+
+        val bytes = sink.toByteArray()
+        assertEquals(
+            "中文",
+            String(bytes, StandardCharsets.UTF_8),
+            "应当是 UTF-8 字节（E4B8AD E69687），实际：${bytes.joinToString(" ") { "%02X".format(it) }}",
+        )
+        // 反向确认：这批字节**不是** GBK（GBK 的「中文」是 D6D0 CEC4）
+        assertTrue(
+            !bytes.contentEquals(byteArrayOf(0xD6.toByte(), 0xD0.toByte(), 0xCE.toByte(), 0xC4.toByte())),
+            "不该是 GBK 字节",
+        )
+    }
+
+    /**
+     * **有真终端时一个字都不能动。**
+     *
+     * 这条是安全阀：动了就会把交互式控制台里的中文（尤其配对卡片）弄成乱码，
+     * 而那正是用户唯一能拿到连接码的地方。
+     */
+    @Test
+    fun `有控制台时不碰 System_out`() {
+        val before = System.out
+        val changed = ConsoleOutput.normalize(consolePresent = true)
+
+        assertFalse(changed, "有控制台时不该报告切了编码")
+        assertSame(before, System.out, "有控制台时 System.out 必须原样不动")
+    }
+
+    /** 没控制台时应当报告"切了"（并真的换成 UTF-8 的流）。 */
+    @Test
+    fun `没有控制台时报告已切换`() {
+        val before = System.out
+        val beforeErr = System.err
+        try {
+            val changed = ConsoleOutput.normalize(consolePresent = false)
+            assertTrue(changed, "重定向时应当切到 UTF-8")
+            assertTrue(System.out !== before, "应当换掉了 System.out")
+            assertTrue(System.err !== beforeErr, "应当换掉了 System.err")
+        } finally {
+            // 收尾：把测试 JVM 的流还原，别影响别的用例和 Gradle 的输出捕获
+            System.setOut(before)
+            System.setErr(beforeErr)
+        }
+    }
+
+    /** 默认参数走的是进程级事实（测试 JVM 里 stdout 被 Gradle 接走 ⇒ 无控制台）。 */
+    @Test
+    fun `默认参数读的是进程事实`() {
+        val before = System.out
+        val beforeErr = System.err
+        try {
+            // 测试 JVM 的 stdout 是 Gradle 的管道，所以这里必然"没控制台"
+            val changed = ConsoleOutput.normalize()
+            assertTrue(changed, "测试环境的 stdout 是管道，应当被判为无控制台")
+        } finally {
+            System.setOut(before)
+            System.setErr(beforeErr)
+        }
+    }
+}

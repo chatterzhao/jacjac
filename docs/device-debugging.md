@@ -155,12 +155,49 @@ tailscale status --json | grep -i sshHostKeys   # 有 key 才算开成功
 | 采集失败 | macOS 屏幕录制权限（系统设置 → 隐私与安全性 → 屏幕录制） |
 | adb connect 失败 | 配对端口填错 / 没先 `adb pair` / 手机锁屏了 |
 | Tailscale 时断时续 | Android 把 VPN 后台杀了：设置 → 应用 → Tailscale → 电池 → **不优化** |
+| **Windows 上日志/ssh 里中文乱码** | 输出**被重定向**时（管道 / `> log.txt` / ssh / 服务），Java 按系统 ANSI 代码页（中文机器是 **936**）编码，而现代工具按 UTF-8 读。已在 `ConsoleOutput` 修掉：重定向时切 UTF-8、**交互式控制台不动**（动了反而会把配对卡片弄成乱码）。详见下面 §5.1 |
+| **手机终端里中文乱码** | 按理不该有：实测 pty4j 的 ConPTY **自己就把控制台代码页设成了 65001**（UTF-8），即使系统是 936。若真出现，先量一下 PTY 子进程吐出的字节到底是哪种编码，再决定是改 daemon 还是改客户端解码 |
 
 **daemon 日志里通了的标志**：
 
 ```
 [daemon] /screen attach 1280x832 @5fps 采集=ScreenCaptureKit 原生采集（…）；编码=客户端支持 [jpeg]，取交集里最强的 jpeg
 ```
+
+### 5.1 Windows 上的编码：先分清是**哪一处**乱码
+
+Windows 上"中文乱码"有两个完全不同的来源，**修法相反，先量再改**：
+
+| 乱码在哪 | 根因 | 处理 |
+|---|---|---|
+| **执行端自己的输出**（日志 / ssh / `> log.txt`） | 输出**被重定向**时 Java 按系统 ANSI 代码页（中文机器 **936**）编码，而现代工具按 UTF-8 读 | ✅ 已修：`ConsoleOutput` 在重定向时切 UTF-8 |
+| **手机终端里**的内容 | 若 PTY 子进程吐的是 GBK，客户端按 UTF-8 解 | 实测**不存在**：pty4j 的 ConPTY 自己就把控制台代码页设成 **65001** |
+
+**怎么量**（别猜）：`daemon/tools/PtyCapture` 能把 PTY 的**原始字节**抓下来 ——
+
+```bash
+# 抓（在目标机器上）
+java -cp "daemon/lib/*" dev.aircontrol.daemon.tools.PtyCaptureKt \
+     --cmd "cmd /c ver" --out capture.bin
+# 判：找「版本」两个字的编码
+xxd capture.bin | grep -i "b0e6b1be"    # GBK    → 控制台代码页是 936
+xxd capture.bin | grep -i "e78988e69cac" # UTF-8 → 控制台代码页是 65001
+```
+
+> ⚠️ **做这个实验时别顺手 `chcp 65001`。** 我们先前就是一边量一边把父控制台
+> 切成了 UTF-8，结果 ConPTY 继承了它、量出来"一切正常" —— 环境被自己污染了。
+> 换一台干净机器、或者干干净净地跑，量出来的才算数。
+
+**行业做法**（查证过，见 [claude-code #81187](https://github.com/anthropics/claude-code/issues/81187)）：
+
+- PowerShell/.NET 有**两层**编码：`$OutputEncoding`（管道层）和
+  **`[Console]::OutputEncoding`**（控制台层，决定真正写进控制台句柄的字节）。
+  **只设前者不够** —— 这是个常见误解。
+- 可行：① 程序里显式设编码；② 把控制台代码页规范化成 65001。
+- **无效**（省得重踩）：写 shell profile（调起进程时常带 `-NoProfile`）、
+  **环境变量**（没有任何环境变量能控制控制台代码页）、要求用户改系统区域设置。
+
+我们选了 ① 的保守形态：**只在没有控制台渲染时才改**，不去动用户控制台的代码页。
 
 ## 6. 验证状态（**别把「待验证」当「已验证」**）
 

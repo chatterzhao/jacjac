@@ -1447,6 +1447,16 @@ fun defaultHome(): java.nio.file.Path =
     java.nio.file.Path.of(System.getProperty("user.home"), ".aircontrol")
 
 fun main(args: Array<String>) {
+    // ⚠️ **必须最先做。**
+    //
+    // Windows 上输出被重定向（管道 / 文件 / ssh / 服务）时，Java 按系统 ANSI
+    // 代码页（中文机器是 936）编码，中文日志就变成 GBK 字节 —— 而现代工具
+    // 都按 UTF-8 读，于是满屏乱码。交互式控制台则保持原样，别把配对卡片弄坏。
+    // 详见 [ConsoleOutput]。
+    //
+    // 放在子命令分发**之前**：`setup` / `deps` 也会打印中文，排在后面就晚了。
+    ConsoleOutput.normalize()
+
     // ── 子命令：配置界面 ───────────────────────────────────────────────────
     //
     // **这是服务端本地才有的入口。** 写配置（生成 CLI 配置、改 .zshrc）权限太敏感，
