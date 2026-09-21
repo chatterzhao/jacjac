@@ -69,7 +69,9 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE
-        textSize = 28f
+        // 字号**不写死**——由 onSizeChanged 按屏宽反推（见那里）。
+        // 写死的话：小屏字太大、列太少；平板字太小、一屏挤上百列，都不好用。
+        textSize = DEFAULT_TEXT_SIZE
     }
 
     /** 一格的实际像素宽高，按当前字号量出来。 */
@@ -134,6 +136,16 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             "modifier" -> {
                 val obj = org.json.JSONObject(params ?: "{}")
                 toggleModifier(obj.optString("name"), obj.optString("mode", "tap"))
+                null
+            }
+            // 键条上那个键盘键：把系统输入法叫回来。
+            // 和点终端走同一条路——终端自己实现了 onCreateInputConnection，
+            // 所以不需要任何中间输入框。
+            "showKeyboard" -> {
+                requestFocus()
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
+                    as? android.view.inputmethod.InputMethodManager
+                imm?.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
                 null
             }
             else -> super.call(method, params, callback)
@@ -423,7 +435,19 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
-        // 用字号反推一行能放多少格；字号按屏宽自适应，保证 40 列左右可读
+        // ⚠️ **先按屏宽定字号，再由字号算列数**（原来是反的、而且字号根本没变过）。
+        //
+        // 原来字号写死 28f、只让列数跟着宽度走，于是同一份代码在小屏上只能放
+        // 二十来列、在平板上又挤到上百列。注释写着"字号按屏宽自适应"，
+        // 但代码里从来没有这一步。
+        //
+        // 现在反过来：先假定**目标列数**（TARGET_COLS），由它反推一格多宽、
+        // 字号多大，再夹到上下限。这样「一屏多少列」在各设备上基本一致，
+        // 字随屏幕缩放。
+        run {
+            val byWidth = (w.toFloat() / TARGET_COLS) / 0.62f
+            paint.textSize = byWidth.coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
+        }
         val targetCols = (w / (paint.textSize * 0.62f)).toInt().coerceAtLeast(20)
         cellW = w.toFloat() / targetCols
         cellH = paint.textSize * 1.35f
@@ -624,6 +648,18 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
         const val DEFAULT_COLS = 80
         const val DEFAULT_ROWS = 24
+
+        /**
+         * 目标列数：终端里公认舒服的宽度。字号由它反推（见 [onSizeChanged]），
+         * 所以这个值直接决定"一屏像不像终端"。
+         * 80 是经典终端宽度，但手机上会小到看不清；40 是移动端的常用折中。
+         */
+        const val TARGET_COLS = 40f
+
+        /** 字号初始值与上下限——防止极端屏幕比例把字挤没或撑爆。 */
+        const val DEFAULT_TEXT_SIZE = 28f
+        const val MIN_TEXT_SIZE = 16f
+        const val MAX_TEXT_SIZE = 44f
         const val DEFAULT_BG = 0xFF14171A.toInt()
     }
 }

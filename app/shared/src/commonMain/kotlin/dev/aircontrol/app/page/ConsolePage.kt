@@ -566,82 +566,29 @@ internal class ConsolePage : Pager() {
 
                 // 命令输入：终端专用。终端视图不可见时收起来，
                 // 免得用户对着一个发出去看不见反应的框发呆。
-                vif({ ctx.connected && ctx.showsTerminal() }) {
-                    View {
-                        attr {
-                            flexDirectionRow()
-                            alignItemsCenter()
-                            marginTop(8f)
-                        }
-                        // ⚠️ 用 TextArea 而不是 Input，并且**去掉发送按钮**。
-                        //
-                        // 想要的两件事在 Kuikly 里是互斥的（官方文档 text-area.md 明确写了）：
-                        //   - 多行输入 / 换行 / 高度不横向滚 → 只有 `TextArea` 有；
-                        //   - 回车事件 `onTextReturn` → `TextArea` **不支持**。
-                        //
-                        // 所以这里用 TextArea，然后**自己从文本里认回车**：
-                        // 用户按下回车，`textDidChange` 拿到的文本就会多一个 `\n`。
-                        // 对终端来说"回车＝执行"本来就是正确语义，不存在歧义。
-                        //
-                        // 好处一次拿到三样：长命令**换行显示**（不再横向滚到看不见）、
-                        // 输入框随行数**变高**、回车**直接发送**——按钮就不需要了。
-                        TextArea {
-                            ref { ctx.commandInputRef = it }
-                            attr {
-                                flex(1f)
-                                fontSize(14f)
-                                lineHeight(20f)
-                                color(Ds.Color2.text)
-                                placeholder("给这个会话发命令，回车即发送")
-                                placeholderColor(Ds.Color2.textFaint)
-                                backgroundColor(Ds.Color2.surface)
-                                borderRadius(6f)
-                                // 高度按行数自增，到 4 行封顶（再多了内部滚动）。
-                                // 固定高度会让长命令被切掉，纯自适应又会把终端挤没。
-                                height(ctx.commandBoxHeight())
-                                // 回车键显示成「发送」，和实际行为对上
-                                returnKeyTypeSend()
-                            }
-                            event {
-                                textDidChange { p ->
-                                    val text = p.text
-                                    // 出现换行 = 用户按了回车 → 把换行**之前**的内容发出去
-                                    if (text.contains('\n')) {
-                                        val head = text.substringBefore('\n')
-                                        ctx.command = head
-                                        ctx.sendCommand()
-                                    } else {
-                                        ctx.command = text
-                                    }
-                                }
-                                // 首选路径：原生回车事件。
-                                //
-                                // 官方文档说 `TextArea` 不支持 `inputReturn`，但**源码里是有的**
-                                // （core/.../views/TextAreaView.kt:769 自己注册了 INPUT_RETURN）。
-                                // 文档滞后了。这里两条路都接：本事件优先，
-                                // `textDidChange` 里的换行检测兜底——不管哪个平台触发哪个都不会漏。
-                                inputReturn {
-                                    ctx.sendCommand()
-                                }
-                                // 记住焦点，供 ↑↓ 判断该翻历史还是发给终端
-                                inputFocus { ctx.commandFocused = true }
-                                inputBlur { ctx.commandFocused = false }
-                                // 键盘顶上来时把整页上推，别让键盘盖住输入框。
-                                // 高度和动画都用系统给的，不自己猜——各平台不一样。
-                                keyboardHeightChange { params ->
-                                    ctx.keyboardAnimation = createKeyboardAnimation(params)
-                                    ctx.keyboardHeight = params.height
-                                }
-                            }
-                        }
-                        // 兜底发送键：**只在输入框有内容时出现**。
-                        //
-                        // 主路径是回车（`inputReturn`，或从文本里认换行），但那两个事件
-                        // 在模拟器上没能当场验证成功——不能把唯一的发送途径押在
-                        // 没验证过的东西上。所以留一个**平时不占地方**的按钮：
-                        // 空的时候没有（符合"发送按钮可以取消"），有内容时才出现。
-                        vif({ ctx.command.isNotEmpty() }) {
-                            actionButton("发送", Ds.Color2.action) { ctx.sendCommand() }
+                // ⚠️ **这里不再有可见的输入框。**
+                //
+                // 之前放了一个 TextArea + 发送键，但那是**多余的**：
+                // 终端 View 自己就实现了 `onCreateInputConnection`（见
+                // AirTerminalRenderView.kt:513）——点终端就弹键盘、文字直接
+                // 进 PTY，而且点哪儿光标去哪儿（走 tmux 的 mouse 模式）。
+                //
+                // 两套输入并存反而把体验割裂了：键盘弹出来时
+                // 「终端 + 输入框 + 键条 + 键盘」四层叠在一起，
+                // 终端被压到只剩两三行，看着像远程控制而不是终端。
+                //
+                // 现在输入交给终端本身（SSH 客户端就是这么做的），
+                // 下面只留一个**看不见的 Input**，唯一用途是拿键盘高度。
+                // 它不可见、不参与布局，只订阅 keyboardHeightChange。
+                Input {
+                    attr {
+                        size(1f, 1f)
+                        opacity(0f)
+                    }
+                    event {
+                        keyboardHeightChange { params ->
+                            ctx.keyboardAnimation = createKeyboardAnimation(params)
+                            ctx.keyboardHeight = params.height
                         }
                     }
                 }
@@ -673,7 +620,7 @@ internal class ConsolePage : Pager() {
                             iconKeyButton(icon = { IconMenu(Ds.Color2.text) }) { ctx.drawerOpen = true }
                             iconKeyButton(icon = { IconKeyboard(Ds.Color2.text) }) { ctx.showKeyboard() }
                             modifierButton("SHIFT", ctx.shiftOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("shift") }
-                            keyButton("↑", ctx, "UP", onClick = { ctx.onArrow(up = true) })
+                            keyButton("↑", ctx, "UP")
                             keyButton("END", ctx, "END")
                             keyButton("PGUP", ctx, "PAGEUP")
                         }
@@ -684,7 +631,7 @@ internal class ConsolePage : Pager() {
                             modifierButton("CTRL", ctx.ctrlOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("ctrl") }
                             modifierButton("ALT", ctx.altOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("alt") }
                             keyButton("←", ctx, "LEFT")
-                            keyButton("↓", ctx, "DOWN", onClick = { ctx.onArrow(up = false) })
+                            keyButton("↓", ctx, "DOWN")
                             keyButton("→", ctx, "RIGHT")
                             // 回车：单行输入框的软键盘有「换行」但没有「提交」，
                             // TUI 里到处要回车（确认、执行、翻页），必须给一个实体键。
@@ -983,7 +930,6 @@ internal class ConsoleCtx(private val pagerId: String) {
     var terminalStatus by observable("")
     var terminal by observable("")
     var screenshotUri by observable("")
-    var command by observable("")
     /**
      * 三个视图**各自独立开关**：点一下选中，再点一下取消。
      *
@@ -1362,7 +1308,6 @@ internal class ConsoleCtx(private val pagerId: String) {
     var controlsOpen by observable(false)
 
     /** 命令输入框引用，供「拉起键盘」用。 */
-    var commandInputRef: ViewRef<TextAreaView>? = null
 
     /**
      * 软键盘高度。用来把整页上推，别让键盘盖住输入框。
@@ -1376,29 +1321,19 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 键盘动画：iOS 跟系统曲线同步，其余平台用通用缓动。 */
     var keyboardAnimation: Animation by observable(Animation.easeInOut(0.25f))
 
-    /**
-     * 发过的命令，越新越靠后（终端 history 的语义）。
-     *
-     * ↑ 往回翻、↓ 往前翻，翻到底回到**没发出去的草稿**——
-     * 打了一半的字不能因为翻了下历史就没了（真终端也是这个行为）。
-     */
-    val commandHistory: MutableList<String> = mutableListOf()
-
-    /** 历史游标：`-1` 表示"正在编辑草稿"，`0` 是最新一条，越大越旧。 */
-    private var historyCursor: Int = -1
-
-    /** 开始翻历史之前，输入框里那半截没发出去的内容。 */
-    private var historyDraft: String = ""
 
     /**
      * 拉起系统软键盘。
      *
      * 为什么需要一个专门的键：虚拟键条能打 Esc/Tab/方向键，
      * 但**打不了普通字符**——那些还得靠系统键盘。
-     * 而输入框有时候被键盘挡住了/失焦了，能一键叫回来省事。
+     * 键盘收起来之后想再叫回来，有这个键省事。
+     *
+     * ⚠️ 叫的是**终端**的键盘，不是某个中间输入框的 ——
+     * 输入已经统一交给终端本身（它实现了 onCreateInputConnection）。
      */
     fun showKeyboard() {
-        runCatching { commandInputRef?.view?.focus() }
+        runCatching { terminalRef?.view?.showKeyboard() }
     }
 
     /** 终端控件引用；由 `ref { }` 在渲染时注入。 */
@@ -1570,19 +1505,6 @@ internal class ConsoleCtx(private val pagerId: String) {
         terminalRef?.view?.sendKey(key)
     }
 
-    /** 命令输入框此刻有没有焦点。决定 ↑↓ 是翻历史还是发给终端。 */
-    var commandFocused by observable(false)
-
-    /**
-     * ↑ / ↓ 的归属。
-     *
-     * 这两个键有两个都想用的地方：终端里要移动光标，输入框里想翻历史。
-     * 按**焦点**分：正在打字时翻历史（那是你此刻在做的事），
-     * 没在打字时发给终端——不用让用户记什么模式键。
-     */
-    fun onArrow(up: Boolean) {
-        if (commandFocused) recallHistory(up) else onKey(if (up) "UP" else "DOWN")
-    }
 
     /** 页面存活标记：销毁后退订，避免往已死的 pager 里塞更新。 */
     private var alive = true
@@ -2093,57 +2015,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         mirror()
     }
 
-    fun sendCommand() {
-        val cmd = command.trim()
-        if (cmd.isEmpty()) {
-            // 空输入时「发送」就是回车——终端里最高频的动作，
-            // 不该逼用户把手从输入框挪到键条上去点 ↵。
-            onKey("ENTER")
-            return
-        }
-        AirClient.sendPrompt(cmd)
-        // 记进历史（最新的在后面）。重复的相邻命令不重复记，翻起来才不啰嗦。
-        if (commandHistory.lastOrNull() != cmd) commandHistory.add(cmd)
-        historyCursor = -1
-        historyDraft = ""
-        command = ""
-        // ⚠️ **必须显式推空串给原生输入框**。
-        //
-        // Kuikly 的输入框不会因为状态变量变化而同步原生 EditText
-        // （`ref {}` 只在创建时跑一次），所以 `command = ""` 只改了状态、
-        // 框里那串字还在。后果不只是难看：**再点一次「发送」会重复执行同一条命令**——
-        // 对 `rm` 这种是不可接受的（真机实测发现）。
-        commandInputRef?.view?.setText("")
-    }
 
-    /**
-     * 用 ↑ / ↓ 翻命令历史，跟终端一样。
-     *
-     * 两个容易做丢的细节，都照真终端的行为来：
-     * 1. **翻之前先把没发出去的草稿存起来**——打了一半的字不能因为翻历史就没了；
-     * 2. **翻到头（最新那条再往下）要还回草稿**，而不是停住不动或者清空。
-     *
-     * @param up true = 往回翻（更旧），false = 往前翻（更新）
-     */
-    fun recallHistory(up: Boolean) {
-        if (commandHistory.isEmpty()) return
-        // 第一次翻：先把当前框里的内容当草稿存下
-        if (historyCursor == -1) historyDraft = command
-
-        val next = if (up) historyCursor + 1 else historyCursor - 1
-        // 往回翻到头就停在最旧那条；往前翻越过最新那条就回到草稿
-        if (next >= commandHistory.size) return
-        historyCursor = next
-
-        val text = if (historyCursor == -1) {
-            historyDraft
-        } else {
-            commandHistory[commandHistory.size - 1 - historyCursor]
-        }
-        command = text
-        // 和发送一样：必须把值推给原生输入框，光改状态框里不会变
-        commandInputRef?.view?.setText(text)
-    }
 
     private companion object {
         /**
@@ -4227,16 +4099,6 @@ private const val KEY_WIDTH = 46f
 private const val KEY_FONT = 10.5f
 
 
-/**
- * 命令输入框的高度：按行数自增，4 行封顶。
- *
- * 固定高度会把长命令切掉；纯自适应又会让输入框把终端挤没。
- * 封顶之后超出的部分由输入框自己滚动。
- */
-private fun ConsoleCtx.commandBoxHeight(): Float {
-    val rows = command.split('\n').size.coerceIn(1, 4)
-    return 32f + (rows - 1) * 20f
-}
 
 /**
  * 键盘动画：**跟系统给的高度和曲线走**，不自己编。

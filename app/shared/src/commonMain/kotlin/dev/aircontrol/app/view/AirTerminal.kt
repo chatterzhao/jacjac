@@ -35,6 +35,18 @@ class AirTerminalView : DeclarativeBaseView<AirTerminalAttr, AirTerminalEvent>()
     }
 
     /**
+     * 叫回系统输入法。
+     *
+     * 输入不再经过任何中间输入框——终端 View 自己实现了 `onCreateInputConnection`，
+     * 点终端即可打字。这个键是给「键盘收起来之后想再叫回来」用的。
+     */
+    fun showKeyboard() {
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("showKeyboard", "{}")
+        }
+    }
+
+    /**
      * 切换粘滞修饰键。[mode] 为 `"tap"`（一次性，用过即清）或 `"lock"`（长按锁定）。
      * 状态由原生侧持有——它才是翻译按键的人。
      */
