@@ -8,7 +8,7 @@
 | 你要做的事 | 执行什么 | 说明 |
 |---|---|---|
 | **正式发版** | **不执行任何文件** | 打 tag 触发 CI：`git tag v0.1.x && git push origin v0.1.x`。流程在 `.github/workflows/release.yml`，matrix 构建、可复现、不依赖本机环境 |
-| 本地发一版 / 预演 | `scripts/release.sh <版本号> [--app <APK路径>]` | 构建 + 打包 + 发布。**不加 `--dry-run` 就是真发布**（推到 GitHub + Gitee）；加 `--dry-run` 只构建不推送 |
+| 本地发一版 / 预演 | `scripts/release.sh <版本号> [--app <APK路径>]` | **默认也走 CI**（同一个 workflow，用 `workflow_dispatch` 派发并等结果）；**CI 不可用时自动降级**到本机构建。`--via local` 强制本地、`--via ci` 强制 CI 且不降级。带 `--app` 或 `--dry-run` 时隐含走本地 |
 | 只发已有产物 | `scripts/publish-public.sh <版本号> --dir <产物目录>` | 不构建，只发布。上面两个路径**内部都调它** |
 
 **「发布到公开仓」的实现只有一份**：`scripts/publish-public.sh`。
@@ -52,35 +52,59 @@ gh secret set GITEE_ACCESS_TOKEN --repo <私有仓>  # 粘贴 Gitee 令牌
 
 **配完先验证一次**：用 `workflow_dispatch` 手动跑、`publish` 勾上，
 确认两侧 Release 的附件数都对，再开始依赖打 tag 自动发。
-（本项目截至 0.1.46 **还没跑过 CI**，首次务必手动验。）
 
-## 1. 为什么不在本地构建
+> **CI 第一次真正跑起来是 0.1.47 周期**（此前每次发布都是本地 `release.sh`）。
+> 那一跑立刻暴露出两个一直没被发现的问题，记在这里免得重蹈：
+>
+> 1. **`macos-13` 这个 runner 标签早就没了**（GitHub 2025-12-04 下线）。表现不是
+>    报错而是 **job 永远排队**，排了十几分钟也不起来。Intel 的标准档标签现在是
+>    **`macos-15-intel`**；`macos-14-large` / `macos-15-large` 是付费档，别用。
+> 2. **CI 和本地拼出来的包名不一样**：CI 按 `matrix.slug` 出 `macos-arm64-…`，
+>    本地按 minos 出 `macos-min11-arm64-…`。于是**文档和线上产物对不上**。
+>    现已把命名与打包收敛到唯一一份实现 `scripts/pack-daemon.sh`，两边都调它。
+
+## 1. 为什么默认走 CI
 
 本地也能发（`scripts/release.sh`，见开头那张表），但**正式发版应该走 CI**——
 一台本机编不出所有平台，也留不下构建记录：
 
 | | 本地 | GitHub Actions |
 |---|---|---|
-| 四平台 | ❌ 一台机器只能编一个平台 | ✅ matrix |
-| macOS 原生采集 shim | 只有 mac 编得出来 | ✅ mac runner |
+| 四平台 | ⚠️ 能出（macOS 的另一个架构靠 clang **交叉编译**，见下） | ✅ matrix，各平台原生编 |
+| macOS 原生采集 shim | ✅ mac 上编；交叉编 x86_64 实测可行 | ✅ mac runner |
 | 可复现 | ❌ 「我本地那份和发布那份不一样」 | ✅ 有记录 |
 | 依赖本机环境 | 是 | 否 |
+| 花钱 | 不花 | 私有仓吃分钟数（macOS runner 按 **10×** 计费） |
+
+> **本地为什么也能出四平台**：执行端是**纯 JVM**，同一份 jar 三平台通用
+> （Gradle 连 `bin/daemon` 和 `bin/daemon.bat` 都生成了）；唯一分架构的是 macOS
+> 的采集 shim，而 `scripts/pack-daemon.sh` 会按目标架构重新编它 ——
+> Apple Silicon 上用 `clang -arch x86_64` 交叉编实测产出的就是正确的 Mach-O x86_64，
+> `minos` 也照样是 11.0。所以 Intel 包本地出得来，不需要第二台机器。
+>
+> 这条路径不是"降级凑合"：它是 CI 分钟数用完时的**正式退路**，
+> 也是 CI 的 `macos-15-intel` 万一又变天时的兜底。
 
 **触发方式**：打 tag（`git tag v0.1.0 && git push origin v0.1.0`），
-或在 Actions 页面手动跑。
+或在 Actions 页面手动跑，或本地 `scripts/release.sh`（默认也会去派发 CI）。
 
 ## 2. 产物清单
 
 | 产物 | 平台 | 说明 |
 |---|---|---|
-| `aircontrol-daemon-macos-arm64-<ver>.zip` | macOS Apple 芯片 | **含** `libaircontrol_capture.dylib` |
-| `aircontrol-daemon-macos-x64-<ver>.zip` | macOS Intel | 同上 |
-| `aircontrol-daemon-linux-x64-<ver>.zip` | Linux x64 | 屏幕捕获走降级方案 |
-| `aircontrol-daemon-windows-x64-<ver>.zip` | Windows 10+ | 同上 |
+| `aircontrol-daemon-macos-min11-arm64-<ver>.zip` | macOS Apple 芯片 | **含** `libaircontrol_capture.dylib`（arm64） |
+| `aircontrol-daemon-macos-min11-x64-<ver>.zip` | macOS Intel | 同上（x86_64） |
+| `aircontrol-daemon-linux-x64-<ver>.zip` | Linux x64 | 屏幕捕获走降级方案；**不含** macOS 的 dylib |
+| `aircontrol-daemon-windows-x64-<ver>.zip` | Windows 10+ | 同上；**不含** dylib |
 | `aircontrol-app-android-<ver>.apk` | Android | ⚠️ 当前是 **debug** 包，需要签名 release 包 |
 | `SHA-256SUMS` | — | 用户校验用 |
 
-每个 zip 解压出来是 `daemon/bin/` + `daemon/lib/`，跑 `bin/daemon`（Windows 是 `daemon.bat`）。
+> `min11` 是**能运行的最低 macOS 版本**（11 = Big Sur），从原生库的
+> `LC_BUILD_VERSION` 里读出来，不靠人记。命名规则只有
+> `scripts/pack-daemon.sh` 一份实现，CI 和本地都调它。
+>
+> 四个 zip 解压出来都是 `daemon/bin/` + `daemon/lib/`，跑 `bin/daemon`
+> （Windows 是 `bin/daemon.bat`）。
 **需要 Java 17+**；打包内置 JRE（jlink）属后续工作。
 
 ## 3. 发布令牌（必读）

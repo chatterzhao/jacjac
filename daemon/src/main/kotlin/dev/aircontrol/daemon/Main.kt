@@ -713,7 +713,21 @@ class DaemonServer(
         val cols = params["cols"]?.toIntOrNull()?.coerceIn(20, 500) ?: PtySession.DEFAULT_COLS
         val rows = params["rows"]?.toIntOrNull()?.coerceIn(5, 200) ?: PtySession.DEFAULT_ROWS
 
-        val pty = PtySession(sessionName = tmux.current, initialCols = cols, initialRows = rows)
+        // tmux 不在时**不能直接崩**：`/term` 是**无损投屏**那条路——原始字节原样发给手机，
+        // 渲染在客户端（见 docs/terminal-pipe-design.md）。换成裸登录 shell 就能用，
+        // 代价只是没有断线保持（会话随 daemon 起落）。
+        //
+        // **Windows 上必然走这一支**：那边没有 tmux（实测 `where tmux` 找不到）。
+        val pty = if (tmux.available) {
+            PtySession(sessionName = tmux.current, initialCols = cols, initialRows = rows)
+        } else {
+            println("[daemon] /term：没有 tmux，降级为裸 shell（无断线保持）")
+            PtySession(
+                initialCols = cols,
+                initialRows = rows,
+                command = PtySession.bareShellCommand(),
+            )
+        }
         println("[daemon] /term attach（${cols}x$rows）")
         try {
             // PTY → 客户端：原样搬运，不做任何解析
@@ -1103,6 +1117,21 @@ class DaemonServer(
 
     /** 输出推送循环：全量画面 diff（内容变化才发）。 */
     private suspend fun WebSocketSession.pushLoop() {
+        // 没有 tmux 就没有「渲染后的可见区」——**屏幕权威在 tmux**，
+        // 这条推流路径整个不成立（captureScreen 内部是 `check(exitCode == 0)`，
+        // 不拦住的话每 300ms 抛一次，协程直接崩，而手机侧只是"再也不更新了"）。
+        //
+        // 明确报一次然后退出循环，别静默。**终端的正确入口是 `/term`**：
+        // 那条路是原始字节投屏，没有 tmux 也能用（见 /term 处理里那支降级）。
+        if (!tmux.available) {
+            sendJson(
+                Error(
+                    "E004",
+                    "当前环境没有 tmux，无法推送屏幕画面；请改用终端模式（/term）。原因：${tmux.tmuxMissingReason}",
+                ),
+            )
+            return
+        }
         var lastScreen = ""
         while (true) {
             val screen = tmux.captureScreen()

@@ -476,6 +476,7 @@ write_latest_json() {
     local dl_github="https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/download/v$VERSION"
 
     local android_file="" android_min="" macos_file="" macos_min="" macos_arch=""
+    local macos_x64_file="" macos_x64_min=""
     local linux_file="" linux_arch=""
     for f in "${ASSETS[@]}"; do
         local n; n="$(basename "$f")"
@@ -485,9 +486,26 @@ write_latest_json() {
                 android_min="$(printf '%s' "$n" | sed -n 's/.*android-min\([0-9L.]*\)-[0-9].*/\1/p')"
                 ;;
             aircontrol-daemon-macos*.zip)
-                macos_file="$n"
-                macos_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
-                macos_arch="$(printf '%s' "$n" | sed -n 's/.*-macos-min[0-9]*-arm64-.*/arm64/p')"
+                # ⚠️ macOS 现在有**两个**包（arm64 / x64），这里必须按架构分开。
+                #
+                # 以前只认 arm64，于是 x64 那个包会：
+                #   ① 让 `macos_arch` 解析成**空串**（sed 只匹配 arm64）；
+                #   ② `macos_file="$n"` 把 arm64 那条**覆盖掉**
+                #      （glob 顺序里 `…-arm64-…` 在 `…-x64-…` 前面）。
+                # 结果 latest.json 里 `macos` 指向 **Intel 包**、arch 还是空的 ——
+                # Apple 芯片用户照着直链下载会装不上。**实测踩到**。
+                local m_min m_arch
+                m_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
+                case "$n" in
+                    *-arm64-*) m_arch="arm64" ;;
+                    *-x64-*)   m_arch="x64" ;;
+                    *)         m_arch="" ;;
+                esac
+                if [ "$m_arch" = "arm64" ]; then
+                    macos_file="$n"; macos_min="$m_min"; macos_arch="$m_arch"
+                elif [ "$m_arch" = "x64" ]; then
+                    macos_x64_file="$n"; macos_x64_min="$m_min"
+                fi
                 ;;
             aircontrol-daemon-linux*.zip)
                 # ⚠️ 这里以前**漏了 Linux**——产物明明在，latest.json 里却没有它。
@@ -509,6 +527,12 @@ write_latest_json() {
             "$android_min" "$android_file" "$dl_gitee" "$android_file"
         [ -n "$macos_file" ] && printf '    "macos": { "minOs": "%s", "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
             "$macos_min" "$macos_arch" "$macos_file" "$dl_gitee" "$macos_file"
+        # Intel 单独一个键。
+        #
+        # `macos` **保持 arm64**：老客户端只认那个键，而 Apple 芯片是绝大多数。
+        # 新客户端按本机架构在 `macos` / `macosIntel` 之间挑。
+        [ -n "$macos_x64_file" ] && printf '    "macosIntel": { "minOs": "%s", "arch": "x64", "file": "%s", "url": "%s/%s" },\n' \
+            "$macos_x64_min" "$macos_x64_file" "$dl_gitee" "$macos_x64_file"
         # Linux 没有"最低系统版本"这个概念，所以只有 arch
         [ -n "$linux_file" ] && printf '    "linux": { "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
             "$linux_arch" "$linux_file" "$dl_gitee" "$linux_file"
@@ -522,6 +546,19 @@ write_latest_json() {
     if ls "$ART_DIR"/aircontrol-daemon-linux-*.zip >/dev/null 2>&1; then
         grep -q '"linux"' "$LATEST_JSON" || {
             echo "❌ 产物里有 Linux 包，但 latest.json 里没有 linux 字段" >&2
+            exit 1
+        }
+    fi
+
+    # 防回归：有 Intel 包就必须有 macosIntel，而且 **`macos` 那条必须是 arm64**。
+    # 后者正是踩过的坑 —— 两个包在时 `macos` 会被 glob 顺序里的 x64 覆盖掉。
+    if ls "$ART_DIR"/aircontrol-daemon-macos-*-x64-*.zip >/dev/null 2>&1; then
+        grep -q '"macosIntel"' "$LATEST_JSON" || {
+            echo "❌ 产物里有 macOS Intel 包，但 latest.json 里没有 macosIntel 字段" >&2
+            exit 1
+        }
+        grep -q '"macos": *{[^}]*arm64' "$LATEST_JSON" || {
+            echo "❌ latest.json 的 macos 字段没有指向 arm64 包（Apple 芯片是多数，老客户端也只认这个键）" >&2
             exit 1
         }
     fi

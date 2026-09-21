@@ -82,12 +82,114 @@ class PtySession(
             listOf("tmux", "-u", "new-session", "-A", "-s", sessionName)
 
         /**
-         * 无 tmux 时的降级：裸登录 Shell（对应错误码 E004 TMUX_NOT_FOUND）。
-         * 代价是没有断线保持——会话随 daemon 起落。
+         * 无 tmux 时的降级：裸登录 Shell。代价是没有断线保持——会话随 daemon 起落。
+         *
+         * 这条路径对 **Windows 尤其重要**：Windows 上根本没有 tmux，
+         * 所以那边所有交互式终端都只能走这里。
          */
-        fun bareShellCommand(): List<String> = listOf(defaultShell(), "-l")
+        fun bareShellCommand(): List<String> = defaultShellCommand()
 
-        private fun defaultShell(): String =
-            System.getenv("SHELL")?.takeIf { it.isNotBlank() } ?: "/bin/sh"
+        private val isWindows: Boolean =
+            System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
+        /**
+         * 登录 Shell 的启动命令——**必须是完整的「命令 + 参数」列表，不能只给可执行文件名**。
+         *
+         * 踩过的坑：原来是 `listOf(defaultShell(), "-l")`，而 `defaultShell()` 是
+         * `SHELL ?: "/bin/sh"`。两个问题叠在一起，在 Windows 上必然起不来：
+         *
+         * 1. **Windows 上 `SHELL` 根本不存在**——那是 POSIX 的约定，Windows 用 `ComSpec`。
+         *    于是退到 `/bin/sh`，一个 Windows 上不存在的路径。
+         * 2. `-l` 是 POSIX 登录 shell 的参数，**PowerShell 和 cmd 都不认**。
+         *
+         * [windows] / [env] / [onPath] 都可注入，是为了在任意平台上把两条分支都测到
+         * （本机是 macOS，测不了真的 Windows）。
+         */
+        internal fun defaultShellCommand(
+            windows: Boolean = isWindows,
+            env: (String) -> String? = System::getenv,
+            onPath: (String) -> Boolean = ::onPath,
+        ): List<String> = if (windows) windowsShellCommand(env, onPath) else posixShellCommand(env)
+
+        /**
+         * Windows：`pwsh` → `powershell.exe` → `cmd`。
+         *
+         * ⚠️ **顺序必须和 [dev.aircontrol.daemon.setup.ShellConfig] 写 profile 的偏好一致。**
+         * 快速启动靠的是写进 PowerShell profile 的别名，而 **pwsh 7 和 Windows
+         * PowerShell 5.1 的 profile 是两个不同的文件**
+         * （`Documents/PowerShell/` 对 `Documents/WindowsPowerShell/`）。
+         * 探测顺序反了，就会出现「配置写进了 7、启动的却是 5.1」——
+         * 别名不在，用户点了快速启动**什么也不会发生**，而且完全不报错。
+         *
+         * `powershell.exe` 敢排第二：Windows 10+ **必定自带** 5.1，
+         * 它就在 PATH 上。`cmd` 只做保底——一定存在，但交互体验差得多。
+         */
+        private fun windowsShellCommand(
+            env: (String) -> String?,
+            onPath: (String) -> Boolean,
+        ): List<String> {
+            // -NoLogo 只是不打印那几行版本横幅，不影响交互
+            listOf("pwsh", "powershell.exe").firstOrNull(onPath)?.let { return listOf(it, "-NoLogo") }
+            return listOf(env("ComSpec")?.takeIf { it.isNotBlank() } ?: "cmd.exe")
+        }
+
+        /**
+         * POSIX：听 `SHELL` 的（它就是用户的登录 shell），拿不到才退 `/bin/sh`。
+         *
+         * `-l` 按登录 shell 启动，读 `.zprofile` / `.bash_profile`——用户 PATH 里的东西
+         * （包括我们写进 `.zshrc` 的别名）才认得出来。
+         */
+        private fun posixShellCommand(env: (String) -> String?): List<String> =
+            listOf(env("SHELL")?.takeIf { it.isNotBlank() } ?: "/bin/sh", "-l")
+
+        /**
+         * 在 PATH 上找可执行文件。
+         *
+         * Windows 上**必须连 `PATHEXT` 的后缀一起试**：`pwsh` 在磁盘上叫 `pwsh.exe`，
+         * 只按原名找永远找不到，于是无谓地掉到 `powershell.exe`。
+         */
+        private fun onPath(name: String): Boolean = findOnPath(
+            name = name,
+            path = System.getenv("PATH"),
+            pathext = System.getenv("PATHEXT"),
+            windows = isWindows,
+        )
+
+        /**
+         * [onPath] 的纯函数形态 —— 把它从环境里摘出来才测得到。
+         *
+         * ⚠️ **名字本身已经带扩展名时，不能再拼一次 `PATHEXT`。**
+         *
+         * 这条是实测踩出来的：先前无条件拼后缀，于是 `powershell.exe` 被拼成
+         * `powershell.exe.EXE`，永远找不到 —— Windows 上于是**静默掉到 `cmd.exe`**。
+         * 而 cmd **不读 PowerShell profile**，我们写进去的快速启动别名全部失效，
+         * 且完全不报错。
+         *
+         * 发现方式是**真的在 Windows 上连了一次 `/term`**，看它回显的横幅是
+         * cmd 的而不是 PowerShell 的（单元测试测不到，因为 `onPath` 被注入替代了）。
+         */
+        internal fun findOnPath(
+            name: String,
+            path: String?,
+            pathext: String?,
+            windows: Boolean,
+        ): Boolean {
+            val dirs = path?.takeIf { it.isNotBlank() }?.split(java.io.File.pathSeparatorChar)
+                ?: return false
+
+            // 带扩展名就按原名找；不带才逐个 PATHEXT 后缀试。
+            val names = if (name.contains('.')) {
+                listOf(name)
+            } else if (windows) {
+                val exts = (pathext?.takeIf { it.isNotBlank() } ?: ".COM;.EXE;.BAT;.CMD").split(';')
+                exts.filter { it.isNotBlank() }.map { name + it }
+            } else {
+                listOf(name)
+            }
+
+            return dirs.any { dir ->
+                dir.isNotBlank() && names.any { java.io.File(dir, it).isFile }
+            }
+        }
     }
 }

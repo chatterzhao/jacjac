@@ -25,6 +25,23 @@ class TmuxSession(
     var current: String = initialSession
         private set
 
+    /**
+     * `tmux -V` 只跑一次，结果留着。
+     *
+     * 为什么要缓存：这条判定会被每 300ms 的屏幕推流循环问到。每次都真起一个进程
+     * 去问 `tmux -V`，那不是探测，那是拿用户机器做拒绝服务。
+     *
+     * Windows 上**必然**是非零退出 —— 那边根本没有 tmux。
+     * 无 tmux 时的降级路径见 [PtySession.bareShellCommand]。
+     */
+    private val tmuxProbe: ProcessResult by lazy { run("tmux", "-V") }
+
+    /** tmux 在不在。理由见 [tmuxProbe]。 */
+    val available: Boolean get() = tmuxProbe.exitCode == 0
+
+    /** tmux 不可用时给人看的原因（`tmux -V` 自己的报错最准）。 */
+    internal val tmuxMissingReason: String get() = tmuxProbe.stderr.ifBlank { "tmux 未安装" }
+
     /** 首次接入时确保会话存在；已存在则挂接（重连语义）。 */
     fun ensureSession() {
         val exists = run("tmux", "has-session", "-t", current).exitCode == 0
@@ -108,8 +125,7 @@ class TmuxSession(
      * 让用户先想名字是多余的负担。
      */
     fun createSession(name: String?, command: String? = null, cwd: String? = null): String? {
-        val probe = run("tmux", "-V")
-        if (probe.exitCode != 0) return null
+        if (!available) return null
         // 用户没给名字时**我们自己起一个好认的**，而不是甩给 tmux 编号。
         // tmux 的默认编号是"当前最大索引 +1"，实测新会话叫 `251`——
         // 用户看到这个完全不知道是什么。（**让用户先想名字是多余的负担，
@@ -188,13 +204,8 @@ class TmuxSession(
      * 工作目录取当前 pane 的，否则 CLI 会从 home 起，读不到工程。
      */
     fun openWindow(command: String): OpenResult {
-        val probe = run("tmux", "-V")
-        if (probe.exitCode != 0) {
-            return OpenResult(
-                ok = false,
-                tmuxMissing = true,
-                message = probe.stderr.ifBlank { "tmux 未安装" },
-            )
+        if (!available) {
+            return OpenResult(ok = false, tmuxMissing = true, message = tmuxMissingReason)
         }
         val cwd = run("tmux", "display-message", "-p", "-t", current, "#{pane_current_path}")
             .takeIf { it.exitCode == 0 }

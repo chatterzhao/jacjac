@@ -21,13 +21,27 @@
 #         本脚本会校验 APK 内部版本 == 发布版本，不一致直接中止。
 #
 # 用法：
-#   scripts/release.sh 0.1.0                 # 构建当前平台并发布
-#   scripts/release.sh 0.1.0 --app out.apk   # 顺手带上移动端 APK
-#   scripts/release.sh 0.1.0 --dry-run       # 只构建打包，不推送（先看产物）
+#   scripts/release.sh 0.1.0                 # **默认交给 CI 构建**，CI 不可用则自动转本地
+#   scripts/release.sh 0.1.0 --via local     # 强制本地构建（四个平台都能出）
+#   scripts/release.sh 0.1.0 --via ci        # 强制 CI，不可用就直接失败（不降级）
+#   scripts/release.sh 0.1.0 --app out.apk   # 顺手带上移动端 APK（隐含走本地）
+#   scripts/release.sh 0.1.0 --dry-run       # 只构建打包，不推送（隐含走本地）
+#
+# ══ 为什么默认交给 CI ══════════════════════════════════════════════════════
+#
+# 四个服务端平台的产物本来就该在**各自系统上**编（macOS 的原生采集 shim 只有
+# mac 编得出来），而且 CI 构建可复现、有记录，不会出现「我本地那份和发布那份
+# 不一样」。Windows 那台机器也不是总在线。
+#
+# 但私有仓的 CI 分钟数会用完，用完时**不能卡住整个发布**，所以要能自动转本地。
+# 降级的判据见下面 ci_build_and_publish() —— 关键是**只在「CI 根本没能跑起来」
+# 时降级，绝不在「CI 真的编失败了」时降级**（后者会把真正的原因咽掉，
+# 还把一个 CI 从没验证过的产物发出去）。
 #
 # 环境变量：
 #   AIRCONTROL_PUBLIC_REPO   默认 chatterzhao/aircontrol
 #   AIRCONTROL_PUBLIC_DIR    公开仓的本地克隆，默认 ../aircontrolpublicrepo
+#   AIRCONTROL_SOURCE_REPO   源码仓（默认从 origin 推出来），CI 派发用
 #
 # 设计约束（都是踩过坑才这么定的）：
 #   1. **源码仓私有、分发仓公开**。这个脚本是两者之间唯一的桥，
@@ -42,15 +56,22 @@ set -euo pipefail
 VERSION="${1:-}"
 APP_PATH=""
 DRY_RUN=0
+VIA="auto"
 
 shift || true
 while [ $# -gt 0 ]; do
     case "$1" in
         --app) APP_PATH="${2:?--app 需要路径}"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
+        --via) VIA="${2:?--via 需要 auto|ci|local}"; shift 2 ;;
         *) echo "未知参数：$1" >&2; exit 2 ;;
     esac
 done
+
+case "$VIA" in
+    auto|ci|local) ;;
+    *) echo "--via 只能是 auto / ci / local：$VIA" >&2; exit 2 ;;
+esac
 
 [ -n "$VERSION" ] || { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-].+)?$ ]] || {
@@ -108,48 +129,123 @@ case "$(uname -m)" in
     *) ARCH="$(uname -m)" ;;
 esac
 
-# ── 产物命名：把「谁能装」写进文件名 ──
+# ── 产物命名 ─────────────────────────────────────────────────────────────────
 #
-# 侧载场景下用户是**对着文件名挑包**的，所以文件名必须回答两个问题：
-#   「哪个系统」+「最低哪个版本」
-# 只写 `aircontrol-daemon-macos-arm64-0.1.12.zip` 回答不了第二个——
-# 用户下完在旧系统上跑不起来，只会以为包坏了（实测踩到：原生库声明 minos 26.0，
-# 而文件名里完全看不出来）。
+# **不在这里拼名字。** 命名（含 macOS 的最低系统版本段）和打包规则只有在
+# scripts/pack-daemon.sh 里那一份实现 —— CI 和本地都调它。
 #
-# 最低版本从**产物自己身上读**，不靠人记：
-#   macOS → 原生库 LC_BUILD_VERSION 的 minos
-#   Linux → 留空（glibc 兼容性靠用户自己判断，不写猜的数）
-MACOS_MIN=""
-if [ "$OS" = "macos" ]; then
-    DYLIB="$(find "$REPO_ROOT/daemon/build/native" -name 'libaircontrol_capture.dylib' 2>/dev/null | head -1)"
-    if [ -n "$DYLIB" ]; then
-        MACOS_MIN="$(otool -l "$DYLIB" 2>/dev/null \
-            | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')"
-    fi
+# 以前两边各拼一套，已经跑偏了：CI 用 matrix.slug 出 `macos-arm64-…`，
+# 本地从原生库读 minos 出 `macos-min11-arm64-…`，于是**文档和线上产物对不上**。
+# 之所以一直没人发现，是因为 CI 从来没跑过 —— 每次发布都是本地这个脚本出的。
+
+# ---- CI 优先：默认不在本机编，交给 GitHub Actions ----------------------------
+#
+# 「以后编译还是得依赖 GitHub 的编译，当额度耗尽再用本地，自动降级。」
+#
+# ⚠️ **降级只在「CI 根本没能跑起来」时发生，绝不在「CI 真的编失败了」时发生。**
+#
+# 判据是「所有 job 加起来执行过的步骤数是不是 0」：
+#   - 额度耗尽 / runner 起不来：GitHub 会建出 run，但**一个步骤都不跑** → 降级
+#   - 真的构建失败：一定跑过步骤（至少 checkout 和 setup-java）→ **不降级，直接失败**
+#
+# 后者必须硬失败：偷偷转本地编一遍发出去，等于把一个 CI 从没验证过的产物
+# 推到线上，还把真正的失败原因咽掉了 —— 而「同一个脚本，两条路，结果一样」
+# 是本仓库唯一的规矩。
+
+SOURCE_REPO="${AIRCONTROL_SOURCE_REPO:-}"
+if [ -z "$SOURCE_REPO" ]; then
+    SOURCE_REPO="$(git -C "$REPO_ROOT" remote get-url origin 2>/dev/null \
+        | sed -E 's#^(git@[^:]+:|https://[^/]+/)##; s#\.git$##' || true)"
 fi
 
-case "$OS" in
-    macos)
-        # 把 11.0 缩成 11（文件名里带小数点看着像版本号的一部分）
-        SUFFIX="${MACOS_MIN%%.*}"
-        [ -n "$SUFFIX" ] || SUFFIX="x"
-        # ⚠️ 名字里**不能有 `+`**：Gitee 的附件上传走表单编码，`+` 会被解码成**空格**，
-        # 于是线上文件名变成 `macos11 -arm64-…`，而 latest.json 里写的直链带 `+` →
-        # **404**。实测踩到。用 `min` 前缀表示"最低版本"更明确，也没有编码问题。
-        ARTIFACT="aircontrol-daemon-macos-min${SUFFIX}-${ARCH}-${VERSION}.zip"
-        ;;
-    linux)
-        ARTIFACT="aircontrol-daemon-linux-${ARCH}-${VERSION}.zip"
-        ;;
-    windows)
-        ARTIFACT="aircontrol-daemon-windows-${ARCH}-${VERSION}.zip"
-        ;;
-    *)
-        ARTIFACT="aircontrol-daemon-${OS}-${ARCH}-${VERSION}.zip"
-        ;;
-esac
+CI_REASON=""
 
-echo "==> 目标：$ARTIFACT"
+# CI 构建并发布。成功返回 0；「CI 不可用」返回 1 并把原因写进 CI_REASON；
+# 「CI 真的失败了」直接 exit 1（不返回）。
+ci_build_and_publish() {
+    command -v gh >/dev/null 2>&1 || { CI_REASON="没装 gh（GitHub CLI）"; return 1; }
+    gh auth status >/dev/null 2>&1 || { CI_REASON="gh 没登录"; return 1; }
+    [ -n "$SOURCE_REPO" ] || { CI_REASON="认不出源码仓（origin 不是 GitHub？）"; return 1; }
+
+    # `gh workflow run` 不回 run id，只能记下当前最新那次、再看新冒出来的是哪个
+    local prev_id run_id=""
+    prev_id="$(gh run list --repo "$SOURCE_REPO" --workflow Release --limit 1 \
+        --json databaseId --jq '.[0].databaseId // 0' 2>/dev/null || echo 0)"
+
+    if ! gh workflow run Release --repo "$SOURCE_REPO" \
+            -f version="$VERSION" -f publish=true >/tmp/aircontrol-ci-dispatch.log 2>&1; then
+        CI_REASON="派发失败：$(head -1 /tmp/aircontrol-ci-dispatch.log 2>/dev/null)"
+        return 1
+    fi
+
+    # 等 run 出现（一般几秒）
+    local i
+    for i in $(seq 1 24); do
+        run_id="$(gh run list --repo "$SOURCE_REPO" --workflow Release --limit 1 \
+            --json databaseId --jq '.[0].databaseId // 0' 2>/dev/null || echo 0)"
+        [ "$run_id" != "$prev_id" ] && [ "$run_id" != "0" ] && break
+        run_id=""
+        sleep 5
+    done
+    [ -n "$run_id" ] || { CI_REASON="派发后 2 分钟没等到 run 出现"; return 1; }
+
+    echo "    run ${run_id}：https://github.com/${SOURCE_REPO}/actions/runs/${run_id}"
+
+    # 等它跑完。四个平台并行 + 发布，通常十几分钟；给足 90 分钟。
+    local status=""
+    for i in $(seq 1 540); do
+        status="$(gh api "/repos/${SOURCE_REPO}/actions/runs/${run_id}" \
+            --jq '.status' 2>/dev/null || echo '')"
+        [ "$status" = "completed" ] && break
+        sleep 10
+    done
+    if [ "$status" != "completed" ]; then
+        CI_REASON="等了 90 分钟还没跑完（status=${status:-未知}）"
+        return 1
+    fi
+
+    local conclusion steps
+    conclusion="$(gh api "/repos/${SOURCE_REPO}/actions/runs/${run_id}" \
+        --jq '.conclusion // "unknown"' 2>/dev/null || echo unknown)"
+
+    if [ "$conclusion" = "success" ]; then
+        echo "==> CI 构建并发布成功 ✅"
+        return 0
+    fi
+
+    steps="$(gh api "/repos/${SOURCE_REPO}/actions/runs/${run_id}/jobs" \
+        --jq '[.jobs[].steps | length] | add // 0' 2>/dev/null || echo 0)"
+
+    if [ "${steps:-0}" -eq 0 ]; then
+        CI_REASON="建了 run 但一个步骤都没跑（额度耗尽 / runner 起不来），结论：$conclusion"
+        return 1
+    fi
+
+    echo "" >&2
+    echo "❌ CI 真的构建失败了（跑了 ${steps} 个步骤，结论：${conclusion}）。" >&2
+    echo "   **不降级** —— 降级会把一个 CI 从没验证过的产物发出去，还吞掉真正的原因。" >&2
+    echo "   看日志：gh run view $run_id --repo $SOURCE_REPO --log-failed" >&2
+    exit 1
+}
+
+if [ "$VIA" = "local" ]; then
+    echo "==> --via local：强制本机构建"
+elif [ "$DRY_RUN" = 1 ]; then
+    echo "==> --dry-run：只在本机构建，不碰 CI"
+elif [ -n "$APP_PATH" ]; then
+    echo "==> 带了 --app：走本地（CI 自己会编 APK，用不上你这份）"
+else
+    echo "==> 尝试交给 CI 构建（GitHub Actions）"
+    if ci_build_and_publish; then
+        exit 0
+    fi
+    if [ "$VIA" = "ci" ]; then
+        echo "❌ --via ci 但 CI 不可用：$CI_REASON" >&2
+        exit 1
+    fi
+    echo "⚠️  CI 不可用：$CI_REASON"
+    echo "==> 自动降级到本机构建（四个平台都能出）"
+fi
 
 # ---- 构建 -------------------------------------------------------------------
 
@@ -159,45 +255,38 @@ echo "==> 构建执行端（:daemon:installDist）"
 DIST="$REPO_ROOT/daemon/build/install/daemon"
 [ -d "$DIST" ] || { echo "构建产物不存在：$DIST" >&2; exit 1; }
 
-# macOS 的原生采集 shim 必须打进去，否则屏幕功能会降级成慢速的 AWT 方案
-if [ "$OS" = macos ]; then
-    ls "$DIST/lib/libaircontrol_capture.dylib" >/dev/null 2>&1 || {
-        echo "⚠️  没找到 libaircontrol_capture.dylib —— 屏幕采集会走降级路径" >&2
-    }
-fi
-
-# ---- 打包 -------------------------------------------------------------------
-
-# 统一把 daemon/ 目录打成 zip（解压出来就是 bin/ + lib/）
-pack() {
-    local src="$1" out="$2"
-    rm -f "$out"
-    if command -v zip >/dev/null 2>&1; then
-        (cd "$(dirname "$src")" && zip -qr "$out" "$(basename "$src")")
-
-        # 执行端是**纯 JVM**——同一份产物在 macOS / Linux / Windows 上都能跑
-        # （差别只在启动脚本，而 Gradle 生成的 POSIX 脚本三平台通用）。
-        # 所以**一次构建、按平台各打一个名字**，而不是"在本机才产本机的包"。
-        #
-        # 这修的是实测踩到的问题：以前在 macOS 上发版**只产 macOS 包**，
-        # Linux 用户拿不到东西 ✗ —— 而代码本来就是同一份。
-        case "$OS" in
-            macos)
-                LINUX_OUT="$OUT_DIR/aircontrol-daemon-linux-x64-${VERSION}.zip"
-                rm -f "$LINUX_OUT"
-                (cd "$(dirname "$src")" && zip -qr "$LINUX_OUT" "$(basename "$src")")
-                echo "    另存一份 Linux 包：$(basename "$LINUX_OUT")"
-                ;;
-        esac
-    else
-        # Windows 的 Git Bash 没有 zip
-        powershell -NoProfile -Command \
-            "Compress-Archive -Path '$(cygpath -w "$src")' -DestinationPath '$(cygpath -w "$out")' -Force"
-    fi
-}
+# ---- 打包：一次构建，四个平台各打一个包 --------------------------------------
+#
+# 命名（含 macOS 的 minos 段）和打包规则**只有在 scripts/pack-daemon.sh 里那一份实现**，
+# CI 走的是同一个脚本，所以两条路产出的文件名和内容必然一致。
+# 这里只负责决定「这台机器该打哪几个平台」。
+#
+# 为什么一台机器能打出别的平台的包：
+#   执行端是**纯 JVM**——同一份 jar 在 macOS / Linux / Windows 上都能跑
+#   （差别只在启动脚本，而 Gradle 的 `bin/daemon` 和 `bin/daemon.bat` 两个都生成了）。
+#   唯一分架构的是 macOS 的采集 shim，而 pack-daemon.sh 会**按目标架构重新编**它：
+#   Apple Silicon 上交叉编 x86_64 实测可行，所以 Intel 包本地也出得来，
+#   不需要第二台机器 —— 这一点很重要，因为 CI 上那台 Intel runner 已经没了（见下）。
+#
+# 这修的是实测踩到的问题：以前在 macOS 上发版**只产 macOS 包**，
+# Linux 用户拿不到东西 ✗ —— 而代码本来就是同一份。
 
 echo "==> 打包"
-pack "$DIST" "$OUT_DIR/$ARTIFACT"
+
+PACK="$REPO_ROOT/scripts/pack-daemon.sh"
+
+# macOS 两个架构都出。
+#
+# ⚠️ CI 上 Intel 包只能靠 `macos-15-intel` 那台标准 runner —— `macos-13`
+#    已于 2025-12-04 被 GitHub 下线（实测表现：job 排 15 分钟也起不来）。
+#    本地这条路不依赖任何额外机器，是交叉编出来的。
+if [ "$OS" = "macos" ]; then
+    bash "$PACK" macos-arm64 "$VERSION" "$DIST" "$OUT_DIR"
+    bash "$PACK" macos-x64   "$VERSION" "$DIST" "$OUT_DIR"
+fi
+
+bash "$PACK" linux-x64   "$VERSION" "$DIST" "$OUT_DIR"
+bash "$PACK" windows-x64 "$VERSION" "$DIST" "$OUT_DIR"
 
 # ── 版本一致性闸 ────────────────────────────────────────────────────────────
 #

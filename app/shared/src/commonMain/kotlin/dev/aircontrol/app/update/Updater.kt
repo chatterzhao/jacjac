@@ -216,8 +216,15 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
                     //     "page":      "https://gitee.com/…/releases",          ← 给人看的页面
                     //     "android":   { "minOs": "7", "url": "…/xxx.apk" },    ← 给机器下的直链
                     //     "macos":     { "minOs": "11", "arch": "arm64", "url": "…/xxx.zip" }
+                    //     "macosIntel":{ "minOs": "11", "arch": "x64",   "url": "…/xxx.zip" }
                     //   }
                     // }
+                    //
+                    // ⚠️ macOS 的键按**架构**分：`macos` 永远是 arm64，Intel 在
+                    // `macosIntel`。以前两个包共用一个键，于是 Intel 包会把 arm64
+                    // 那条**覆盖掉**（文件名 glob 顺序）、`arch` 还解析成空串 ——
+                    // Apple 芯片的用户照着直链下载会装不上。要取 Intel 包就得
+                    // 认 `macosIntel`，别指望 `macos` 里能看到它。
                     val root = runCatching {
                         Json.parseToJsonElement(body).jsonObject
                     }.getOrNull()

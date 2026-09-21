@@ -72,7 +72,13 @@ jobs:
         include:
           - os: macos-latest # Apple 芯片
             slug: macos-arm64
-          - os: macos-13 # Intel
+          # ⚠️ 不能用 `macos-13` —— 它在 2025-12-04 就被 GitHub 下线了。
+          # 实测后果：第一次跑 CI 时这个 job **排队 15 分钟起不来**
+          #（其他三个平台早就跑完了），因为那个标签已经没有机器了。
+          # Intel 的标准 runner 标签是 `macos-15-intel`：
+          #   https://github.blog/changelog/2025-09-19-github-actions-macos-13-runner-image-is-closing-down/
+          # 注意 `macos-14-large` / `macos-15-large` 是**付费档**，标准档用 intel 那个。
+          - os: macos-15-intel # Intel
             slug: macos-x64
           - os: ubuntu-latest
             slug: linux-x64
@@ -97,24 +103,28 @@ jobs:
           test -f daemon/build/install/daemon/lib/libaircontrol_capture.dylib \
             || { echo "::error::发行包里缺 libaircontrol_capture.dylib，屏幕功能会静默降级"; exit 1; }
 
-      - name: 打包（Unix）
-        if: runner.os != 'Windows'
+      # 打包走 **和本地 release.sh 同一个脚本**。
+      #
+      # 这里以前是两段 YAML（Unix 用 zip、Windows 用 Compress-Archive）按
+      # `matrix.slug` 拼名字，而本地 release.sh 拼的是另一套名字 ——
+      # **两条路产出的文件名不一样**，于是文档和线上产物对不上。收敛到一份实现后，
+      # 名字里该有的 minos（macOS 最低系统版本）两边都有。
+      - name: 打包
         shell: bash
         run: |
-          cd daemon/build/install
-          zip -qr "$GITHUB_WORKSPACE/aircontrol-daemon-${{ matrix.slug }}-${{ needs.meta.outputs.version }}.zip" daemon
-
-      - name: 打包（Windows）
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Compress-Archive -Path daemon/build/install/daemon `
-            -DestinationPath "aircontrol-daemon-${{ matrix.slug }}-${{ needs.meta.outputs.version }}.zip"
+          chmod +x scripts/pack-daemon.sh
+          scripts/pack-daemon.sh \
+            "${{ matrix.slug }}" \
+            "${{ needs.meta.outputs.version }}" \
+            daemon/build/install/daemon \
+            "$GITHUB_WORKSPACE"
 
       - uses: actions/upload-artifact@v4
         with:
           name: daemon-${{ matrix.slug }}
-          path: aircontrol-daemon-${{ matrix.slug }}-*.zip
+          # 不能用 `aircontrol-daemon-${{ matrix.slug }}-*.zip`：
+          # macOS 的名字里还有 minos 段（macos-min11-arm64-…），slug 不是前缀。
+          path: aircontrol-daemon-*.zip
           if-no-files-found: error
 
   app-android:

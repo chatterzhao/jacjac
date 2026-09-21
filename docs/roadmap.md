@@ -117,6 +117,9 @@
 | **服务端本地配置界面** | ✅ | `daemon setup`（终端交互式，无桌面也能用） |
 | **手机端：设备行「+」→ 别名列表 → 点一下启动** | ✅ | 端到端实测：真 Claude Code 起来、`bypass permissions on` |
 | **便携 JRE（含国内镜像）** | ✅ | Linux + macOS 都自动准备；镜像比官方快 40 倍 |
+| **Windows 执行端** | ✅ | 四平台产物齐全（Windows x64 + macOS Intel 都有了）。**无 tmux 时 `/term` 降级为登录 PowerShell**，已在真 Windows 10 22H2 上实测：握手 101、回显 `PS C:\Users\…>`、且**用户自己的 profile 被加载**（所以别名机制在 Windows 上有效） |
+| **CI 构建 + 本地自动降级** | ✅ | `release.sh` 默认**派发 CI 构建**，CI 不可用时自动转本地。降级只在「CI 根本没跑起来」时发生，**CI 真失败不降级**（否则会咽掉原因、发出未经 CI 验证的产物）。本地能出全四平台（macOS 另一个架构靠 `clang -arch` 交叉编） |
+| **打包命名与打包规则收敛到一份实现** | ✅ | `scripts/pack-daemon.sh`，CI 与本地都调它 |
 
 ---
 
@@ -216,15 +219,18 @@
 
 | # | 不足 | 影响 |
 |---|---|---|
-| 1 | **Windows 上写别名这条路不通** | Windows 没有 `.zshrc`（原生是 PowerShell profile；装了 Git Bash 才有 `.bashrc`）。**Phase A 要抽象成"启动方式"** |
-| 2 | **tmux 在 Windows 上也没有** | "自动装 tmux 建会话"在 Windows 走不通，需要降级方案 |
-| 2.1 | **cmd 没有标准启动脚本** | zsh/bash/fish/pwsh 都有配置文件，**cmd 靠注册表 `AutoRun`**。改注册表比改文本文件危险得多，**待验证前不要动** |
+| 1 | **Windows 上写别名这条路不通** | Windows 没有 `.zshrc`（原生是 PowerShell profile；装了 Git Bash 才有 `.bashrc`）。**Phase A 要抽象成"启动方式"** <br>→ 已部分落地：`ShellConfig` 已支持 PowerShell profile（pwsh 7 与 Windows PowerShell 5.1 是**两个不同文件**，候选表按此区分）。**剩下**：真 Windows 上端到端走一遍"写别名 → 快速启动" |
+| 2 | ~~**tmux 在 Windows 上也没有**~~ **已做** | **降级方案已实现并真机实测**：无 tmux 时 `/term` 开一个登录 Shell（按平台选 pwsh/PowerShell/cmd），原始字节照常投屏。**代价**：无断线保持。另注：手机端"实时画面"依赖 tmux 的 `capture-pane`，**在 Windows 上不可用**，`pushLoop` 会明确报 E004 而不是静默崩 |
+| 2.1 | **cmd 没有标准启动脚本** | zsh/bash/fish/pwsh 都有配置文件，**cmd 靠注册表 `AutoRun`**。改注册表比改文本文件危险得多，**待验证前不要动**。所以降级时**优先 PowerShell**，cmd 只是最后的保底 |
+| 2.2 | **`onPath` 拼 PATHEXT 的坑** | 名字已带扩展名时不能再拼后缀，否则 `powershell.exe` → `powershell.exe.EXE` 永远找不到，**静默掉到 cmd**（cmd 不读 PS profile ⇒ 别名全失效，且不报错）。已修 + 回归测试。**教训：单元测试测不到它，因为 `onPath` 是被注入替代的 —— 只能真在 Windows 上连一次 `/term` 看回显的横幅** |
 | 3 | **执行端可能在无桌面环境** | 云主机（Sealos / 轻量云）弹不出窗口。所以**界面入口只能放手机 App** |
 | 4 | **`latest.json` 缺 `linux` 字段** | 只有 `android` / `macos`，但 Release 里明明有 Linux 包 |
 | 5 | **`distribution.md` 不在 `docs/README.md` 索引里** | 文档导航漏项 |
 | 6 | **`publish-public.sh` 写死「项目不开源」** | 三处（:307 / :321 / :371）。开源与否未定，先挂着 |
 | 7 | ~~架构/部署文档的安装域名与实际不符~~ **已修** | 原写 `aircontrol.dev`（域名不存在）。已改成本地实际地址：公开仓（Gitee 国内直连 / GitHub 镜像）——**暂时没有网站** |
-| 8 | **平台包不全** | 只有 macOS arm64 与 Linux x64。macOS Intel 没有；Windows 借用 Linux 包（纯 JVM，可用） |
+| 8 | ~~**平台包不全**~~ **已修** | 原状：只有 macOS arm64 与 Linux x64，macOS Intel 没有，Windows 借用 Linux 包。现在**四个平台都真出**：`macos-min11-arm64` / `macos-min11-x64` / `linux-x64` / `windows-x64`，命名与打包收敛到 `scripts/pack-daemon.sh` |
+| 9 | **CI 从来没跑过，直到 0.1.47 周期** | 第一次跑立刻暴露两处：① `macos-13` 这个 runner 标签**2025-12-04 就被 GitHub 下线了**，表现是 job **永远排队**（不是报错）；已改 `macos-15-intel`。② CI 与本地拼的包名**不一致**（`macos-arm64-…` vs `macos-min11-arm64-…`），于是文档与线上产物对不上。**教训：配了 CI 不等于 CI 是好的 —— 没跑过的流水线等于没有** |
+| 10 | **`macos-x64` 将来可能彻底没了** | GitHub 公告：Apple 已停 x86_64，**macOS 15 runner 退役后（2027 秋）不再提供 Intel runner**。届时 Intel 包只能靠本地 `clang -arch x86_64` 交叉编（已验证可行） |
 
 ### 4.3 待决策
 
