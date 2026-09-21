@@ -33,6 +33,27 @@ CI 侧也在构建前校验源码版本（`.github/workflows/release.yml`）。
    └─ Release: daemon ×4 + app ×1 + SHA-256SUMS
 ```
 
+### CI 首次使用前必须配两个 secret
+
+`.github/workflows/release.yml` 的 publish job 会检查这两个，缺了直接在 CI 里报错中止
+（**它不会静默跳过**）：
+
+| Secret | 是什么 | 为什么不用默认的 `GITHUB_TOKEN` |
+|---|---|---|
+| `PUBLIC_REPO_TOKEN` | 能写**公开仓**的 GitHub PAT | 私有仓的 `GITHUB_TOKEN` **写不了别的仓**，跨仓发布必须用 PAT |
+| `GITEE_ACCESS_TOKEN` | 能写 Gitee 公开仓的令牌 | Gitee 不是 GitHub，没有共用凭据 |
+
+配置（路径相对项目根目录，在仓库根执行）：
+
+```bash
+gh secret set PUBLIC_REPO_TOKEN --repo <私有仓>   # 粘贴 PAT
+gh secret set GITEE_ACCESS_TOKEN --repo <私有仓>  # 粘贴 Gitee 令牌
+```
+
+**配完先验证一次**：用 `workflow_dispatch` 手动跑、`publish` 勾上，
+确认两侧 Release 的附件数都对，再开始依赖打 tag 自动发。
+（本项目截至 0.1.46 **还没跑过 CI**，首次务必手动验。）
+
 ## 1. 为什么不在本地构建
 
 本地也能发（`scripts/release.sh`，见开头那张表），但**正式发版应该走 CI**——

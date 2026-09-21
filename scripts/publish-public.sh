@@ -749,8 +749,59 @@ for r in rs:
     echo "    Gitee: https://gitee.com/${GITEE_REPO}/releases/tag/${TAG}"
 fi
 
+
+# ══ 核对：两侧附件都要齐，不齐就**失败** ══════════════════════════════════
+#
+# 这是这套流程里最重要的一步。前面每一步都可能"看起来成功"：
+# create release 返回 0 却丢了附件、上传循环被跳过、Gitee 配额耗尽……
+# 光看返回值分不出来。**唯一可靠的办法是回头数一遍。**
+#
+# 数不对就 exit 1，并且明说"别当作成功"——宁可让 CI 红，
+# 也不能让人以为发好了、结果下载页是空的（0.1.46 就发生过）。
 echo
-echo "==> 发布完成"
+echo "==> 核对发布结果"
+
+want=${#ASSETS[@]}
+verify_fail=0
+
+gh_n="$(gh release view "$TAG" --repo "$PUBLIC_REPO" --json assets \
+    -q "[.assets[] | select((.name | contains(\"$VERSION\")) or (.name == \"SHA-256SUMS\"))] | length" 2>/dev/null || echo 0)"
+if [ "${gh_n:-0}" -lt "$want" ]; then
+    echo "  ❌ GitHub 附件 ${gh_n:-0}/$want" >&2
+    verify_fail=1
+else
+    echo "  ✅ GitHub 附件 ${gh_n}/$want"
+fi
+
+if [ -n "$GITEE_TOKEN" ]; then
+    gt_n="$(curl -sS -m 25 \
+        "https://gitee.com/api/v5/repos/${GITEE_REPO}/releases/tags/${TAG}?access_token=${GITEE_TOKEN}" 2>/dev/null \
+        | python3 -c "
+import sys, json
+try:
+    d = json.load(sys.stdin)
+    n = [a.get('name','') for a in d.get('assets', [])]
+    print(len([x for x in n if sys.argv[1] in x or x == 'SHA-256SUMS']))
+except Exception:
+    print(0)
+" "$VERSION" 2>/dev/null || echo 0)"
+    if [ "${gt_n:-0}" -lt "$want" ]; then
+        echo "  ❌ Gitee 附件 ${gt_n:-0}/$want" >&2
+        verify_fail=1
+    else
+        echo "  ✅ Gitee 附件 ${gt_n}/$want"
+    fi
+fi
+
+if [ "$verify_fail" != "0" ]; then
+    echo >&2
+    echo "❌ **发布没有真正完成**：附件不全，别当作成功。" >&2
+    echo "   重跑本脚本即可补齐（GitHub 用 --clobber、Gitee 跳过已存在的同名文件）。" >&2
+    exit 1
+fi
+
+echo
+echo "==> 发布完成（两侧附件已核对）"
 gh release view "$TAG" --repo "$PUBLIC_REPO" --json url,assets \
     --jq '"  GitHub " + .url + "\n" + ([.assets[].name] | map("    - " + .) | join("\n"))'
 
