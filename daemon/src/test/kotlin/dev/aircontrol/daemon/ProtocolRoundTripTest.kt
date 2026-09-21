@@ -1,0 +1,213 @@
+package dev.aircontrol.daemon
+
+import dev.aircontrol.client.session.decodeMessageOrNull as clientDecode
+import dev.aircontrol.client.session.encodeMessage as clientEncode
+import dev.aircontrol.daemon.protocol.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/**
+ * **线协议逐类型往返**：daemon 编码 → client 解码，以及反向。
+ *
+ * ## 为什么必须要这一条
+ *
+ * `ProtocolMirrorTest` 比的是三份副本的**声明**（字段名集合、SerialName 集合）——
+ * 它能发现"某一份少了个字段"，但**发现不了"声明一致却编解码对不上"**：
+ * 默认值、可空性、多态判别符、嵌套多态列表，这些在声明层面看不出来。
+ *
+ * 而漏掉的表现是**沉默**的：`decodeMessageOrNull` 解不出来就返回 `null`，
+ * 上层按"未知 type / 坏帧"跳过 —— 没有异常、没有日志，现场只表现为
+ * "某个东西不亮"。实测就踩到过：`acp_event` 到了手机却什么也不显示，
+ * 查了很久才想到是这一层。
+ *
+ * 所以这里对**每一个**消息类型都真编一遍、真解一遍。
+ */
+class ProtocolRoundTripTest {
+
+    /**
+     * 每个类型的一个代表实例。
+     *
+     * 新增消息时**必须**在这里加一行 —— 靠 [所有类型都被覆盖到] 强制：
+     * 漏了就会有类型从来没被往返验证过，而那种漏法正是沉默的。
+     */
+    private fun daemonSamples(): List<AirMessage> = listOf(
+        Hello(pin = "123456", clientName = "t", protocol = 1, version = "0.1.0", deviceId = "d1", token = "tok"),
+        Paired(deviceId = "d1", token = "tok"),
+        RevokeDevice(deviceId = "d1"),
+        Prompt(text = "ls"),
+        Output(data = "output"),
+        Screenshot(dataBase64 = "AAAA"),
+        ScreenshotReq,
+        Error(code = "E_X", message = "boom"),
+        Capabilities(integration = "acp", verified = true, approvals = "structured", cost = "reported"),
+        // alwaysOnly 是安全相关的字段：它要是丢了，界面就不会提示"这是永久授权"
+        ApprovalRequest(id = "a1", tool = "Bash", detail = "rm -rf /", deadlineMs = 1000L, alwaysOnly = true),
+        ApprovalDecision(id = "a1", allow = false),
+        Sessions(emptyList()),
+        SwitchSession(index = 0, name = "s"),
+        NewSession(name = "n"),
+        ReopenSession(name = "n"),
+        ForgetSession(name = "n"),
+        Brains(
+            available = listOf(BrainOption("opencode", "OpenCode", acp = true, promptImage = true, promptAudio = false)),
+            current = "opencode",
+        ),
+        OpenBrain(command = "opencode", forceTerminal = true),
+        BrainState(running = true, command = "opencode", atMs = 1L),
+        Ping(ts = 1L),
+        Pong(ts = 1L),
+        ListTerminals,
+        Terminals(emptyList()),
+        ListAiProfiles,
+        AiProfiles(emptyList()),
+
+        // ── 结构化（ACP）：这一组是新加的，也是最需要被钉住的 ──────────────
+        AcpPrompt(text = "你好"),
+        AcpCancel,
+        AcpAuth(methodId = "opencode-login"),
+        AcpState(
+            brain = "opencode",
+            label = "OpenCode",
+            sessionId = "ses_1",
+            agentSummary = "ACP v1",
+            promptImage = true,
+            promptAudio = false,
+            usedTokens = 42L,
+            contextSize = 200_000L,
+            costAmount = 0.0,
+            costCurrency = "USD",
+            commands = listOf(AcpCommandInfo("review", "审查改动")),
+            busy = true,
+            authMethods = listOf(AcpAuthMethodInfo("m1", "登录", terminal = true)),
+        ),
+        // 工具卡片：toolCallId + status 是"就地更新同一张卡片"的依据，丢了就会刷出两张
+        AcpEvent(kind = "tool_call", text = "rm -rf /tmp/x", toolCallId = "tc-1", status = "in_progress", atMs = 7L),
+        AcpHistory(brain = "opencode", events = listOf(AcpEvent("agent_message_chunk", "hi", null, null, 1L))),
+        AcpTurnDone(stopReason = "end_turn"),
+    )
+
+    private fun roundTripToClient(msg: AirMessage): Any? =
+        clientDecode(encodeMessage(msg))
+
+    private fun roundTripToDaemon(msg: dev.aircontrol.client.protocol.AirMessage): Any? =
+        decodeMessageOrNull(clientEncode(msg))
+
+    /**
+     * **daemon → client**：每一条都要能解出来，而且是**同一个类型**。
+     *
+     * 只断言"解出来不为 null"是不够的：解成别的类型同样是错的。
+     */
+    @Test
+    fun `daemon 编的每一条 client 都解得出来而且是同一个类型`() {
+        val problems = mutableListOf<String>()
+        daemonSamples().forEach { msg ->
+            val wire = encodeMessage(msg)
+            val back = clientDecode(wire)
+            when {
+                back == null -> problems += "${msg::class.simpleName}：client 解不出来。报文=${wire.take(200)}"
+                back::class.simpleName != msg::class.simpleName ->
+                    problems += "${msg::class.simpleName} 解成了 ${back::class.simpleName}"
+            }
+        }
+        assertTrue(problems.isEmpty(), "往返失败：\n" + problems.joinToString("\n"))
+    }
+
+    /** **client → daemon**：反向也要通（手机发的东西，执行端得认）。 */
+    @Test
+    fun `client 编的每一条 daemon 都解得出来而且是同一个类型`() {
+        val problems = mutableListOf<String>()
+        daemonSamples().forEach { msg ->
+            // 借 client 的类型做一次"手机发的"报文：用 client 的解码器把 daemon 的报文
+            // 转成 client 类型，再用 client 的编码器发出去 —— 正是真实流向。
+            val onClient = clientDecode(encodeMessage(msg)) ?: return@forEach
+            val wire = clientEncode(onClient)
+            val back = decodeMessageOrNull(wire)
+            when {
+                back == null -> problems += "${msg::class.simpleName}：daemon 解不出来。报文=${wire.take(200)}"
+                back::class.simpleName != msg::class.simpleName ->
+                    problems += "${msg::class.simpleName} 解成了 ${back::class.simpleName}"
+            }
+        }
+        assertTrue(problems.isEmpty(), "往返失败：\n" + problems.joinToString("\n"))
+    }
+
+    /**
+     * **字段真的活着穿过去了** —— 只验类型是不够的。
+     *
+     * 挑的是"丢了会静默出错"的那几个：审批的永久性提示、工具卡片的身份与状态、
+     * 上下文占用的数字、agent 自报的能力。它们丢了不会崩，只会让某个东西不亮。
+     */
+    @Test
+    fun `关键字段穿过线之后还在`() {
+        val approval = clientDecode(encodeMessage(
+            ApprovalRequest("a1", "Bash", "rm -rf /", 1000L, alwaysOnly = true),
+        )) as? dev.aircontrol.client.protocol.ApprovalRequest
+        assertNotNull(approval, "审批卡解不出来")
+        assertEquals(true, approval.alwaysOnly, "alwaysOnly 丢了 → 界面不会提示这是永久授权")
+
+        val st = clientDecode(encodeMessage(
+            AcpState(
+                brain = "opencode", label = "OpenCode", usedTokens = 42L, contextSize = 200_000L,
+                costAmount = 0.0, costCurrency = "USD", busy = true,
+                authMethods = listOf(AcpAuthMethodInfo("m1", "登录", terminal = true)),
+            ),
+        )) as? dev.aircontrol.client.protocol.AcpState
+        assertNotNull(st, "AcpState 解不出来")
+        assertEquals(42L, st.usedTokens, "上下文用量丢了 → 成本条不会亮")
+        assertEquals(200_000L, st.contextSize)
+        assertEquals(0.0, st.costAmount, "真实的 0 成本不能变成 null")
+        assertEquals(true, st.busy, "busy 丢了 → 输入框不会切成「停下」")
+        assertEquals(true, st.authMethods.first().terminal, "terminal 型登录方式丢了 → 会引导用户走错路")
+
+        val ev = clientDecode(encodeMessage(
+            AcpEvent("tool_call", "rm -rf /tmp/x", toolCallId = "tc-1", status = "in_progress", atMs = 7L),
+        )) as? dev.aircontrol.client.protocol.AcpEvent
+        assertNotNull(ev, "AcpEvent 解不出来")
+        assertEquals("tc-1", ev.toolCallId, "toolCallId 丢了 → 同一张卡片会刷成两张")
+        assertEquals("in_progress", ev.status, "status 丢了 → 卡片看不出跑没跑完")
+        assertEquals("rm -rf /tmp/x", ev.text)
+
+        val option = clientDecode(encodeMessage(
+            Brains(listOf(BrainOption("opencode", "OpenCode", acp = true, promptImage = true, promptAudio = false)), "x"),
+        )) as? dev.aircontrol.client.protocol.Brains
+        assertNotNull(option, "Brains 解不出来")
+        assertEquals(true, option.available.first().acp, "acp 丢了 → 手机不知道能不能开转录视图")
+        assertEquals(false, option.available.first().promptAudio, "能力不能变成 true")
+    }
+
+    /**
+     * **每一个消息类型都必须有样本。**
+     *
+     * 没有它的话，往协议里加一条新消息、忘了在 [daemonSamples] 里加一行，
+     * 那条消息就**从来没被往返验证过** —— 而漏掉的表现是沉默的。
+     */
+    @Test
+    fun `所有类型都被覆盖到`() {
+        val declared = Regex("""@SerialName\("([^"]+)"\)""")
+            .findAll(
+                java.io.File("src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt").readText(),
+            )
+            .map { it.groupValues[1] }
+            .toSet()
+        val covered = daemonSamples().mapNotNull { msg ->
+            msg::class.annotations.filterIsInstance<kotlinx.serialization.SerialName>()
+                .firstOrNull()?.value
+        }.toSet()
+
+        val missing = (declared - covered).sorted()
+        assertTrue(
+            missing.isEmpty(),
+            "这些消息类型没有往返样本（在 daemonSamples 里补一行）：$missing",
+        )
+    }
+
+    /** 坏帧仍然要被**宽容**地丢掉，而不是抛异常 —— 这是既有契约，别被这次改动破坏。 */
+    @Test
+    fun `坏帧仍然返回 null 而不是抛异常`() {
+        assertEquals(null, clientDecode("not json"))
+        assertEquals(null, clientDecode("""{"type":"future_frame","payload":"x"}"""))
+        assertEquals(null, decodeMessageOrNull("{}"))
+    }
+}

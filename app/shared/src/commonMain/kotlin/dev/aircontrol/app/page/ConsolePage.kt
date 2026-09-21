@@ -982,6 +982,21 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var acpDraft by observable("")
 
+    // ⚠️ ACP 的数据**必须**是 observable。
+    //
+    // Kuikly 只把 `attr{}` / `vif{}` 里读到的 **observable** 算作依赖。
+    // 直接读 `ctx.acpEvents`（普通 Kotlin 字段）视图**永远不会重组** ——
+    // 实测表现：logcat 里事件一条不少地收到了，屏幕上却一直停在旧内容，
+    // 只有碰巧改到别的 observable（比如切一下 tab）才会"补上"。
+    // 这就是这个页面本来就有 `mirror()` 的原因。
+    var acpEvents by observableList<AcpEvent>()
+
+    /** 会话级状态（成本条/命令面板/能力/登录方式）。 */
+    var acpState by observable<AcpState?>(null)
+
+    /** 最近一轮的 stopReason（**对端说的**）。 */
+    var acpLastStop by observable("")
+
     /** 转录输入框的控件引用（清空它只能显式 setText，见 acpComposer 的注释）。 */
     var acpInputRef: ViewRef<InputView>? = null
 
@@ -1767,6 +1782,18 @@ internal class ConsoleCtx(private val pagerId: String) {
         executorHasDesktop = device.capabilities?.desktop ?: true
         executorHostName = device.capabilities?.host.orEmpty()
         executorHasTmux = device.capabilities?.tmux ?: true
+        // ── ACP：镜像成 observable，视图才会跟着变 ──
+        //
+        // 事件是**边来边推**的，所以这里每次都得对齐；用"数量不同才重建"
+        // 避免每帧都清空重填（那会让滚动位置一直跳）。
+        if (acpEvents.size != device.acpEvents.size ||
+            (device.acpEvents.isNotEmpty() && acpEvents.lastOrNull() !== device.acpEvents.last())
+        ) {
+            acpEvents.clear()
+            acpEvents.addAll(device.acpEvents)
+        }
+        acpState = device.acpState
+        acpLastStop = device.acpLastStop
         lastRttMs = device.lastRttMs
         pingingHeartbeat = device.pinging
         approvalsSupported = device.capabilities?.approvals == "structured"
@@ -2865,10 +2892,10 @@ private fun compatOf(caps: Capabilities?): String {
  * 那些）+ 一句为什么。用户不需要回到别处去找怎么开。
  */
 private fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
-    val st = AirClient.active?.acpState
+    val st = ctx.acpState
 
     // ── 还没打开结构化会话 ────────────────────────────────────────────────
-    vif({ AirClient.active?.acpState == null }) {
+    vif({ ctx.acpState == null }) {
         View {
             attr {
                 flex(1f)
@@ -2922,7 +2949,7 @@ private fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
     }
 
     // ── 有会话 ────────────────────────────────────────────────────────────
-    vif({ AirClient.active?.acpState != null }) {
+    vif({ ctx.acpState != null }) {
         View {
             attr { flex(1f); flexDirectionColumn(); marginTop(Ds.Space.sm) }
 
@@ -2959,11 +2986,11 @@ private fun ViewContainer<*, *>.acpStatusBar(ctx: ConsoleCtx, st: AcpState?) {
             }
             // 上下文占用：拿不到就**什么都不显示**，不显示 0
             //（显示 0 等于撒谎 —— 见协议里 cost 字段的注释）
-            vif({ (AirClient.active?.acpState?.contextSize ?: 0L) > 0L }) {
+            vif({ (ctx.acpState?.contextSize ?: 0L) > 0L }) {
                 Text {
                     attr {
-                        val used = AirClient.active?.acpState?.usedTokens ?: 0L
-                        val size = AirClient.active?.acpState?.contextSize ?: 0L
+                        val used = ctx.acpState?.usedTokens ?: 0L
+                        val size = ctx.acpState?.contextSize ?: 0L
                         val pct = if (size > 0) (used * 100 / size) else 0L
                         text("上下文 ${pct}%（${used}/${size}）")
                         fontSize(Ds.Type.caption)
@@ -2973,11 +3000,11 @@ private fun ViewContainer<*, *>.acpStatusBar(ctx: ConsoleCtx, st: AcpState?) {
                 }
             }
             // 成本：同样"拿不到就不显示"
-            vif({ AirClient.active?.acpState?.costAmount != null }) {
+            vif({ ctx.acpState?.costAmount != null }) {
                 Text {
                     attr {
-                        val amt = AirClient.active?.acpState?.costAmount
-                        val cur = AirClient.active?.acpState?.costCurrency ?: ""
+                        val amt = ctx.acpState?.costAmount
+                        val cur = ctx.acpState?.costCurrency ?: ""
                         text("$${cur} ${amt}")
                         fontSize(Ds.Type.caption)
                         color(Ds.Color2.textDim)
@@ -2993,22 +3020,22 @@ private fun ViewContainer<*, *>.acpStatusBar(ctx: ConsoleCtx, st: AcpState?) {
             attr { flexDirectionRow(); alignItemsCenter(); marginTop(2f) }
             Text {
                 attr {
-                    val n = AirClient.active?.acpEvents?.size ?: 0
+                    val n = ctx.acpEvents.size
                     text("转录 $n 条")
                     fontSize(Ds.Type.caption)
                     color(Ds.Color2.textDim)
                     marginRight(Ds.Space.sm)
                 }
             }
-            vif({ (AirClient.active?.acpLastStop ?: "").isNotEmpty() }) {
+            vif({ (ctx.acpLastStop ?: "").isNotEmpty() }) {
                 Text {
                     attr {
                         // stopReason 是**对端说的**：refusal / cancelled / max_tokens
                         // 是完全不同的事，用户该看到的也不同
-                        text("上一轮：${acpStopLabel(AirClient.active?.acpLastStop ?: "")}")
+                        text("上一轮：${acpStopLabel(ctx.acpLastStop ?: "")}")
                         fontSize(Ds.Type.caption)
                         color(
-                            if (AirClient.active?.acpLastStop == "end_turn") Ds.Color2.textDim
+                            if (ctx.acpLastStop == "end_turn") Ds.Color2.textDim
                             else Ds.Color2.warning,
                         )
                     }
@@ -3016,10 +3043,10 @@ private fun ViewContainer<*, *>.acpStatusBar(ctx: ConsoleCtx, st: AcpState?) {
             }
         }
         // agent 自报能力的一句话 —— 也解释了"为什么这里没有图片按钮"
-        vif({ (AirClient.active?.acpState?.agentSummary ?: "").isNotEmpty() }) {
+        vif({ (ctx.acpState?.agentSummary ?: "").isNotEmpty() }) {
             Text {
                 attr {
-                    text(AirClient.active?.acpState?.agentSummary ?: "")
+                    text(ctx.acpState?.agentSummary ?: "")
                     fontSize(10f)
                     color(Ds.Color2.textFaint)
                     marginTop(2f)
@@ -3027,7 +3054,7 @@ private fun ViewContainer<*, *>.acpStatusBar(ctx: ConsoleCtx, st: AcpState?) {
             }
         }
         // 卡在登录上：**给出可走的路**，而不是让用户对着失败的会话发呆
-        vif({ (AirClient.active?.acpState?.authMethods?.size ?: 0) > 0 }) {
+        vif({ (ctx.acpState?.authMethods?.size ?: 0) > 0 }) {
             View {
                 attr { flexDirectionColumn(); marginTop(Ds.Space.xs) }
                 Text {
@@ -3069,9 +3096,8 @@ private fun ViewContainer<*, *>.acpStatusBar(ctx: ConsoleCtx, st: AcpState?) {
  *（这个坑在 `sessionDrawer` / `settingsOverlay` 里都踩过，注释还在）。
  */
 private fun ViewContainer<*, *>.transcriptStream(ctx: ConsoleCtx) {
-    val events = AirClient.active?.acpEvents ?: emptyList()
 
-    vif({ (AirClient.active?.acpEvents?.size ?: 0) == 0 }) {
+    vif({ ctx.acpEvents.isEmpty() }) {
         Text {
             attr {
                 text("正在等它开口…（上面输入框发一句）")
@@ -3082,7 +3108,7 @@ private fun ViewContainer<*, *>.transcriptStream(ctx: ConsoleCtx) {
         }
     }
 
-    vif({ (AirClient.active?.acpEvents?.size ?: 0) > 0 }) {
+    vif({ ctx.acpEvents.isNotEmpty() }) {
         Scroller {
             attr {
                 // 上限负责"长了能滚"，内容少时不留一大块白
@@ -3098,7 +3124,7 @@ private fun ViewContainer<*, *>.transcriptStream(ctx: ConsoleCtx) {
                 // 直接从 DeviceSession 读，**不走局部变量** ——
                 // Kuikly 只把 attr{}/vif{} 里的读取算作依赖，用普通参数传进来
                 // 列表不会随新事件重组（`tabButton` 的文案踩过同一个坑）。
-                for (e in (AirClient.active?.acpEvents ?: emptyList())) {
+                for (e in ctx.acpEvents) {
                     transcriptRow(e)
                 }
             }

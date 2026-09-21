@@ -459,7 +459,11 @@ class AirSession(
     private suspend fun dispatch(text: String) {
         when (val msg = decodeMessageOrNull(text)) {
             // 容错：未知 type / 坏帧直接忽略
-            null -> Unit
+            null -> {
+                // ⚠️ 不能静默：解不出来就什么都不说，现场只表现为"某个东西不亮"，
+                // 而这跟"没收到"长得一模一样（实测为此查了很久）。
+                println("[acp] 丢弃帧（解不出来）：${text.take(200)}")
+            }
             is ProtocolError ->
                 if (msg.code == "E_AUTH") {
                     // 认证失败是永久错误：终止会话，不重连
@@ -490,10 +494,22 @@ class AirSession(
             is Sessions -> onSessions?.invoke(msg)
             is Brains -> onBrains?.invoke(msg)
             is AiProfiles -> onAiProfiles?.invoke(msg)
-            is AcpState -> onAcpState?.invoke(msg)
-            is AcpHistory -> onAcpHistory?.invoke(msg)
-            is AcpEvent -> onAcpEvent?.invoke(msg)
-            is AcpTurnDone -> onAcpTurnDone?.invoke(msg)
+            is AcpState -> {
+                println("[acp] <- state busy=${msg.busy} events 由 history/event 累计")
+                onAcpState?.invoke(msg)
+            }
+            is AcpHistory -> {
+                println("[acp] <- history ${msg.events.size} 条")
+                onAcpHistory?.invoke(msg)
+            }
+            is AcpEvent -> {
+                println("[acp] <- event ${msg.kind}")
+                onAcpEvent?.invoke(msg)
+            }
+            is AcpTurnDone -> {
+                println("[acp] <- turn done ${msg.stopReason}")
+                onAcpTurnDone?.invoke(msg)
+            }
             is dev.aircontrol.app.protocol.Output -> notifyOutput(msg.data)
             else -> Unit
         }
