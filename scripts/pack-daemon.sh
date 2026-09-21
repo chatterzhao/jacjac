@@ -97,13 +97,22 @@ case "$PLATFORM" in
         ;;
 esac
 
-# ---- 暂存目录：macOS 要把「目标架构」的原生库换进去 --------------------------
+# ---- 暂存目录：**永远先复制一份再改** ------------------------------------------
 #
-# 为什么要换：installDist 里的 dylib 是**构建机架构**的。在 Apple Silicon 上
-# 直接拿它去打 `macos-x64` 包，用户装到的会是一个 arm64 的库——Intel 机器上
-# 加载失败，于是屏幕功能静默降级成慢速 AWT（最难查的那种：功能还在，只是慢）。
-STAGE="$DIST"
-TMP_DIR=""
+# ⚠️ **绝不能就地改 `$DIST`。**
+#
+# 实测踩到（差点把 Linux 二进制发给 macOS 用户）：先前只有 macOS 那条路会暂存，
+# 别的平台 `STAGE` 直接指向共享的 `installDist` 目录 —— 于是 `bundle_tmux`
+# 把**当前平台的** tmux 写进了共享目录。后果是：
+#   · `installDist` 被污染，之后打**任何**平台的包都会带上它；
+#   · 实测确实发生了：macos-arm64 包里躺着 `tmux-3.7c-linux-x86_64.tar.gz`。
+#
+# 所以现在**所有平台一律先复制一份**，改的永远是副本。
+# 代价是一次 20MB 的本地拷贝，换"打包无副作用"。
+STAGE=""
+TMP_DIR="$(mktemp -d)"
+STAGE="${TMP_DIR}/daemon"
+cp -R "$DIST" "$STAGE"
 cleanup() { [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR" || true; }
 trap cleanup EXIT
 
@@ -114,10 +123,6 @@ if [ -n "$MACOS_ARCH" ]; then
         echo "打 macOS 包必须在 macOS 上（要 clang + macOS SDK）：当前是 $(uname -s)" >&2
         exit 1
     }
-
-    TMP_DIR="$(mktemp -d)"
-    cp -R "$DIST" "${TMP_DIR}/daemon"
-    STAGE="${TMP_DIR}/daemon"
 
     echo "    为 ${PLATFORM} 编译原生库（${MACOS_ARCH}）…"
     bash "$NATIVE_SCRIPT" "${STAGE}/lib" "$MACOS_ARCH" >/dev/null
@@ -163,19 +168,34 @@ OUT="${OUT_DIR}/${ARTIFACT}"
 #
 # 本地发版时 GitHub 可能连不上。那就**不捎**，包照常产出 ——
 # `daemon deps install` 还有一条"直接去 GitHub 下"的退路（见 TmuxInstaller）。
+# ## ⚠️ 这里**绝不能因为 GitHub 抖一下就失败**
+#
+# 实测踩到：macos-arm64 打包挂在 `exit code 56`（curl 网络错误），
+# 而同一个提交下 macos-x64 是好的 —— 纯属 GitHub 那一会儿不稳。
+# 原因是我第一版写了 `tag="$(curl ... | sed ... | head -1)"`，两个坑叠在一起：
+#
+#   ① 赋值里的管道失败 → `set -e` 认为赋值失败 → **整个脚本中止**；
+#   ② `head -1` 提前关掉管道 → 前面的命令收到 SIGPIPE 而非零退出，
+#      再被 `pipefail` 判为失败（同类坑今天已经踩过两次）。
+#
+# 所以现在：**全程 bash 原生、不经任何管道**，且每一步失败都只是"这次不捎"。
 bundle_tmux() {
     local stage="$1" os_seg="$2" arch_seg="$3"
 
-    local tag asset url vendor
-    tag="$(curl -fsSL --max-time 30 \
-        "https://api.github.com/repos/tmux/tmux-builds/releases/latest" 2>/dev/null \
-        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
+    local vendor="${stage}/vendor"
+
+    # 问版本号。**不要用管道**：`[[ =~ ]]` 是 bash 原生的，没有 SIGPIPE 那回事。
+    local api_json="" tag=""
+    api_json="$(curl -fsSL --max-time 30 \
+        "https://api.github.com/repos/tmux/tmux-builds/releases/latest" 2>/dev/null || true)"
+    if [[ "$api_json" =~ \"tag_name\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
+        tag="${BASH_REMATCH[1]}"
+    fi
     [ -n "$tag" ] || { echo "    （拿不到 tmux 版本号，这次不捎 tmux）"; return 0; }
 
-    asset="tmux-${tag#v}-${os_seg}-${arch_seg}.tar.gz"
-    url="https://github.com/tmux/tmux-builds/releases/download/${tag}/${asset}"
+    local asset="tmux-${tag#v}-${os_seg}-${arch_seg}.tar.gz"
+    local url="https://github.com/tmux/tmux-builds/releases/download/${tag}/${asset}"
 
-    vendor="${stage}/vendor"
     mkdir -p "$vendor"
     if ! curl -fL --retry 3 --retry-delay 2 --retry-all-errors \
             --connect-timeout 20 --max-time 180 \
@@ -186,10 +206,13 @@ bundle_tmux() {
     fi
 
     # LICENSES：再分发别人的二进制要带许可证（tmux 是 ISC）。
+    # 这个拿不到不影响主产物，失败就跳过。
     curl -fsSL --max-time 60 -o "${vendor}/tmux-LICENSES.tar.gz" \
-        "https://github.com/tmux/tmux-builds/releases/download/${tag}/LICENSES.tar.gz" 2>/dev/null || true
+        "https://github.com/tmux/tmux-builds/releases/download/${tag}/LICENSES.tar.gz" 2>/dev/null \
+        || echo "    （许可证文件没捎上，不影响使用）"
 
     echo "    已捎上 tmux ${tag}（${asset}）"
+    return 0
 }
 
 # Windows 没有官方 tmux 构建（那边本来也没有 tmux），不用捎
@@ -300,6 +323,30 @@ if [ -n "$LISTING" ]; then
                 exit 1
                 ;;
         esac
+    fi
+
+    # ⚠️ 捎带的 tmux 必须是**本平台那一份**。
+    #
+    # 实测差点踩到：一个 macos-arm64 包里躺着 `tmux-3.7c-linux-x86_64.tar.gz`
+    #（根因是别的平台就地改了共享的 installDist，已修）。用户那边表现为
+    # "装好了但一用就失败" —— 而这条自检能让它在**打包时**就死。
+    if [ -d "${STAGE}/vendor" ]; then
+        WANT_TMUX=""
+        case "$PLATFORM" in
+            macos-arm64) WANT_TMUX="macos-arm64" ;;
+            macos-x64)   WANT_TMUX="macos-x86_64" ;;
+            linux-x64)   WANT_TMUX="linux-x86_64" ;;
+        esac
+        if [ -n "$WANT_TMUX" ]; then
+            case "$LISTING" in
+                *"${WANT_TMUX}.tar.gz"*) ;;
+                *)
+                    echo "捎带的 tmux 不是本平台那一份（期望含 '${WANT_TMUX}.tar.gz'）：${OUT}" >&2
+                    echo "用户会拿到一个装得上、但跑不起来的 tmux。" >&2
+                    exit 1
+                    ;;
+            esac
+        fi
     fi
 fi
 
