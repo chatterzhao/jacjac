@@ -132,6 +132,33 @@ jobs:
       - name: 写 local.properties（CI 上没有这个文件）
         run: echo "sdk.dir=$ANDROID_SDK_ROOT" > app/local.properties
 
+      # ⚠️ **构建前先对版本号**。
+      #
+      # 本地 release.sh 有一道"APK 内部版本必须等于发布版本"的闸，
+      # 但 CI 走的是另一条路：它直接 `mv` 改名，**不读 APK 的版本**。
+      # 于是源码里还是 0.1.45、tag 是 v0.1.46 时，会产出一个
+      # **名叫 0.1.46、内容却是 0.1.45 的包** —— 正是 release.sh 注释里
+      # 记的那个坑（用户看到"有 0.1.10"、装上却是 0.1.9）。
+      #
+      # APK 的 versionName 是从 `CLIENT_VERSION` 自动读的（见
+      # app/androidApp/build.gradle.kts），所以源码版本 == APK 版本，
+      # 在这里比一次就够，而且**构建前**就能拦住，省一轮构建。
+      - name: 核对源码版本与发布版本一致
+        run: |
+          SRC_VER="$(sed -n 's/.*const val CLIENT_VERSION: String = "\([^"]*\)".*/\1/p' \
+            app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt | head -1)"
+          WANT="${{ needs.meta.outputs.version }}"
+          if [ -z "$SRC_VER" ]; then
+            echo "❌ 读不出 CLIENT_VERSION" >&2; exit 1
+          fi
+          if [ "$SRC_VER" != "$WANT" ]; then
+            echo "❌ 版本不一致，已中止。" >&2
+            echo "   源码里是 $SRC_VER，要发的是 $WANT" >&2
+            echo "   先把 app/daemon/client 三处版本号改到 $WANT 再跑。" >&2
+            exit 1
+          fi
+          echo "✅ 源码版本 $SRC_VER 与发布版本一致"
+
       - name: 构建 APK
         working-directory: app
         run: ./gradlew :androidApp:assembleDebug --console=plain
