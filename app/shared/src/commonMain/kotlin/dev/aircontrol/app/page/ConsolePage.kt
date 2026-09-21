@@ -41,6 +41,7 @@ import dev.aircontrol.app.client.Device
 import dev.aircontrol.app.client.DeviceSession
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.AiProfileInfo
+import dev.aircontrol.app.protocol.AcpCommandInfo
 import dev.aircontrol.app.protocol.AcpEvent
 import dev.aircontrol.app.protocol.AcpState
 import dev.aircontrol.app.protocol.BrainOption
@@ -373,7 +374,12 @@ internal class ConsolePage : Pager() {
                         }
                         Text {
                             attr {
-                                text("大脑请求批准：${ctx.pendingApproval?.tool ?: ""}")
+                                // 「永久授权」要写在标题上，理由见下面按钮那段注释
+                                val forever = ctx.pendingApproval?.alwaysOnly == true
+                                text(
+                                    "大脑请求批准：${ctx.pendingApproval?.tool ?: ""}" +
+                                        if (forever) "（永久授权）" else "",
+                                )
                                 fontSize(13f)
                                 color(Color(0xFFFFC107))
                             }
@@ -402,10 +408,44 @@ internal class ConsolePage : Pager() {
                                 }
                             }
                         }
+                        // ⚠️ **后果必须写在按钮上，不能只写进正文。**
+                        //
+                        // `alwaysOnly` = 这个 agent 只提供了「以后都允许 / 以后都拒绝」，
+                        // 没有"仅此一次"。而手机上只有两个按钮，用户以为自己批的是
+                        // **这一条命令**，实际后果是**永久的**。
+                        //
+                        // 在正文里加一行说明是没用的 —— 点按钮的人不一定读正文。
+                        // 所以让按钮自己说出后果：「永久允许」。
+                        vif({ ctx.pendingApproval?.alwaysOnly == true }) {
+                            Text {
+                                attr {
+                                    text(
+                                        "⚠️ 这个 CLI 只给了「以后都允许 / 以后都拒绝」两个选项，" +
+                                            "点下去**永久生效**，不是只这一次。",
+                                    )
+                                    fontSize(12f)
+                                    color(Ds.Color2.text)
+                                    marginTop(6f)
+                                }
+                            }
+                        }
                         View {
                             attr { flexDirectionRow(); marginTop(8f) }
-                            actionButton("拒绝", Ds.Color2.destructive) { ctx.decideApproval(allow = false) }
-                            actionButton("批准", Ds.Color2.successFill) { ctx.decideApproval(allow = true) }
+                            // 用 lambda 重载：标签要跟着 `pendingApproval` 变，
+                            // 传常量字符串的话卡片换成下一条时文字会留在原地
+                            //（Kuikly 只把 attr{}/vif{} 里的读取算作依赖）。
+                            actionButton(
+                                label = {
+                                    if (ctx.pendingApproval?.alwaysOnly == true) "永久拒绝" else "拒绝"
+                                },
+                                bg = { Ds.Color2.destructive },
+                            ) { ctx.decideApproval(allow = false) }
+                            actionButton(
+                                label = {
+                                    if (ctx.pendingApproval?.alwaysOnly == true) "永久允许" else "批准"
+                                },
+                                bg = { Ds.Color2.successFill },
+                            ) { ctx.decideApproval(allow = true) }
                         }
                     }
                 }
@@ -983,6 +1023,26 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var acpDraft by observable("")
 
+    /**
+     * 命令面板是否展开。
+     *
+     * agent 会在 `available_commands_update` 里报它能用的斜杠命令 ——
+     * 实测 opencode 报了 **76 个**。这些是它自己声明的能力，不看一眼等于白拿到。
+     */
+    var acpCommandsOpen by observable(false)
+
+    /** 命令面板的筛选词。实测 opencode 报 89 个命令，没有筛选根本翻不动。 */
+    var acpCommandFilter by observable("")
+
+    /**
+     * 筛选后的命令（**必须是 observableList**）。
+     *
+     * ⚠️ 不能写成 `for (c in commands.filter { ... })`：`for` 是**构建期**求值的，
+     * 输入框改词不会让它重跑 —— 表现就是"打了字列表纹丝不动"。
+     * 要在 observableList 上改，让 Kuikly 重建那个子树（同 `brains` 的做法）。
+     */
+    var acpCommandResults by observableList<AcpCommandInfo>()
+
     // ⚠️ ACP 的数据**必须**是 observable。
     //
     // Kuikly 只把 `attr{}` / `vif{}` 里读到的 **observable** 算作依赖。
@@ -1009,6 +1069,9 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 要用户自己往下扒拉就已经不对了（真机实测就是这个观感）。
      */
     var acpScrollerRef: ViewRef<ScrollerView<*, *>>? = null
+
+    /** 上次重填命令结果时的签名（来源条数|筛选词）。 */
+    private var acpCommandSig: String = ""
 
     /** 上一次镜像进 [acpEvents] 的那份列表实例（判断"有没有变"用，见 mirror）。 */
     private var mirroredAcpEvents: List<AcpEvent>? = null
@@ -1742,6 +1805,19 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 设备清单本身也镜像过来，页面据此渲染设备条。
      */
     /**
+     * 按当前筛选词重填命令结果。
+     *
+     * 不匹配**名字**就排除 —— 命令名是用户要敲的，描述只用来认。
+     */
+    fun refillAcpCommands() {
+        val all = acpState?.commands.orEmpty()
+        val q = acpCommandFilter.trim()
+        val hit = if (q.isEmpty()) all else all.filter { it.name.contains(q, ignoreCase = true) }
+        acpCommandResults.clear()
+        acpCommandResults.addAll(hit)
+    }
+
+    /**
      * 把转录区滚到最底部。
      *
      * 两处细节，都是必需的：
@@ -1837,6 +1913,13 @@ internal class ConsoleCtx(private val pagerId: String) {
         }
         acpState = device.acpState
         acpLastStop = device.acpLastStop
+        // 命令表变了就重填（`refillAcpCommands` 只在筛选词或来源变化时才该跑，
+        // 用"来源条数 + 筛选词"当签名，避免每帧都重排 89 条）
+        val cmdSig = "${device.acpState?.commands?.size ?: 0}|$acpCommandFilter"
+        if (cmdSig != acpCommandSig) {
+            acpCommandSig = cmdSig
+            refillAcpCommands()
+        }
         lastRttMs = device.lastRttMs
         pingingHeartbeat = device.pinging
         approvalsSupported = device.capabilities?.approvals == "structured"
@@ -2999,6 +3082,9 @@ private fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
             // ① 状态条：这是"会话现在是什么样"，不是"某条消息"
             acpStatusBar(ctx, st)
 
+            // ①.5 命令面板：agent 自己声明的斜杠命令
+            acpCommandPalette(ctx)
+
             // ② 转录：一块一块滚上去
             transcriptStream(ctx)
 
@@ -3007,6 +3093,135 @@ private fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
         }
     }
 }
+
+/**
+ * 斜杠命令面板。
+ *
+ * 这些命令是 **agent 自己声明的**（`available_commands_update`），不是我们编的 ——
+ * 实测 opencode 报了 76 个。用户不用记住名字，点一下就把 `/名字 ` 填进输入框。
+ *
+ * 为什么是"填进输入框"而不是"直接发"：多数命令后面还要跟参数，
+ * 直接发出去等于逼用户先点一次、再补一句 —— 那是两步。
+ */
+private fun ViewContainer<*, *>.acpCommandPalette(ctx: ConsoleCtx) {
+    val commands = ctx.acpState?.commands.orEmpty()
+
+    vif({ (ctx.acpState?.commands?.size ?: 0) > 0 }) {
+        View {
+            attr { flexDirectionColumn() }
+            Button {
+                attr {
+                    padding(Ds.Space.sm)
+                    borderRadius(Ds.Radius.control)
+                    backgroundColor(if (ctx.acpCommandsOpen) Ds.Color2.action else Ds.Color2.neutralAction)
+                    highlightBackgroundColor(dim(Ds.Color2.neutralAction))
+                    // titleAttr 在 attr **里面**（Kuikly 的 Button 就这个形状）
+                    titleAttr {
+                        text(
+                            (if (ctx.acpCommandsOpen) "▾ " else "▸ ") +
+                                "命令 ${ctx.acpState?.commands?.size ?: 0} 个",
+                        )
+                        fontSize(Ds.Type.caption)
+                        color(Color.WHITE)
+                    }
+                }
+                event { click { ctx.acpCommandsOpen = !ctx.acpCommandsOpen } }
+            }
+            vif({ ctx.acpCommandsOpen }) {
+                Input {
+                    attr {
+                        height(38f)
+                        marginTop(4f)
+                        backgroundColor(Ds.Color2.surface)
+                        borderRadius(Ds.Radius.control)
+                        placeholder("筛选命令…")
+                        placeholderColor(Ds.Color2.textFaint)
+                        fontSize(Ds.Type.caption)
+                        color(Ds.Color2.text)
+                    }
+                    ref { it.view?.setText(ctx.acpCommandFilter) }
+                    event {
+                        textDidChange {
+                            ctx.acpCommandFilter = it.text
+                            ctx.refillAcpCommands()
+                        }
+                    }
+                }
+                Scroller {
+                    attr {
+                        // 照抄**已验证能渲染**的转录区那套：maxHeight + minHeight 成对。
+                        // 只给 maxHeight 时高度会算成 0，列表看起来只有一条细缝（实测）。
+                        maxHeight(260f)
+                        minHeight(120f)
+                        marginTop(4f)
+                        padding(Ds.Space.sm)
+                        backgroundColor(Ds.Color2.surface)
+                        borderRadius(Ds.Radius.control)
+                    }
+                    View {
+                        attr { flexDirectionColumn() }
+                        // 诊断兼有用：先显示条数。它若显示得出，说明循环跑了、是行高塌了；
+                        // 显示不出，说明循环根本没执行（两种情况要修的地方完全不同）。
+                        Text {
+                            attr {
+                                text("${ctx.acpCommandResults.size} 个匹配（共 ${ctx.acpState?.commands?.size ?: 0} 个）")
+                                fontSize(10f)
+                                color(Ds.Color2.textDim)
+                            }
+                        }
+                        // 结构照抄**已验证能渲染**的 transcriptRow：一层 View + 若干 Text，
+                        // 不再套嵌套 vif（原来那个版本展开后列表是空的，只剩一个点）。
+                        for (c in ctx.acpCommandResults) {
+                            View {
+                                attr {
+                                    flexDirectionColumn()
+                                    padding(6f)
+                                    borderRadius(4f)
+                                    backgroundColor(Ds.Color2.bg)
+                                    marginBottom(3f)
+                                }
+                                Text {
+                                    attr {
+                                        text("/${c.name}")
+                                        fontSize(Ds.Type.caption)
+                                        color(Ds.Color2.link)
+                                    }
+                                }
+                                Text {
+                                    attr {
+                                        // 截断：opencode 的描述有整段那么长，
+                                        // 全放进来一屏只能看到一条命令
+                                        text(shorten(c.description, 40))
+                                        fontSize(10f)
+                                        color(Ds.Color2.textFaint)
+                                    }
+                                }
+                                event {
+                                    click {
+                                        val line = "/${c.name} "
+                                        // 草稿与**控件里那份**都要写：`ref {}` 不会自动同步
+                                        ctx.acpDraft = line
+                                        runCatching { ctx.acpInputRef?.view?.setText(line) }
+                                        ctx.acpCommandsOpen = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 把一句话截到 [max] 个字符。
+ *
+ * 命令描述是 agent 写的，实测 opencode 有不少是整段（一百多字）。
+ * 原样放进这种一行一条的列表里，一屏只能看到一条命令 —— 列表就不成其为列表了。
+ */
+private fun shorten(text: String, max: Int): String =
+    if (text.length <= max) text else text.take(max) + "…"
 
 /** 状态条：能力、上下文占用、成本、忙不忙。 */
 private fun ViewContainer<*, *>.acpStatusBar(ctx: ConsoleCtx, st: AcpState?) {
