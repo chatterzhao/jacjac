@@ -21,112 +21,70 @@
 在动手之前，跟用户确认：
 
 1. **确定要在【这台】电脑上装吗？** —— 执行端要长期开着，最好是有 AI 在那跑的那台
-2. **这台电脑装了 Java 17 或更高版本吗？** —— 用 `java -version` 确认。没有就**先停下来**告诉用户去装，别自己乱装 JDK
+2. **这台电脑有没有 Java 17+？** —— 用 `java -version` 看一眼即可，**但不用为它停下来**：
+   - **Linux**：不用管。第 1 步的 `install.sh` 会**自己下载一份便携 JRE** 放到安装目录里，
+     **完全不动系统**。你不需要装 JDK，也不要 `apt install`。
+   - **macOS**：如果没装，`install.sh` 会告诉你 `brew install openjdk@17`。
+     注意 macOS 上 `/usr/bin/java` 是个 **stub**——它存在不代表装了 JDK，
+     跑起来只会说 "Unable to locate a Java Runtime."
+   - **已经装了但版本低于 17** → 让用户处理，别自己升级他的 Java。
 3. **用户是想让手机连局域网，还是走 Tailscale？** —— 影响你用哪个地址。**不确定就先按局域网来**
 
 ---
 
-## 第 1 步：判断这台机器
+## 第 1 步：装 AirControl 执行端（用官方脚本，别自己拼命令）
 
 ```bash
-uname -s    # 返回 Darwin(macOS) / Linux
-uname -m    # 返回 arm64 / x86_64
+curl -fsSL https://gitee.com/zhaoquan/aircontrol/raw/main/install.sh | bash
 ```
 
-据此选包：
+**这个脚本已经处理好了下面这些——自己重写一遍只会把踩过的坑再踩一次**：
 
-| 系统 | 架构 | 下载哪个 |
-|---|---|---|
-| macOS | arm64 | `aircontrol-daemon-macos-min11-arm64-<版本>.zip` |
-| Linux | x86_64 | `aircontrol-daemon-linux-x64-<版本>.zip` |
-| **Windows** | 任意 | **下 Linux 包**——它同时含 `bin/daemon.bat`，Windows 直接可用 |
-| macOS | **x86_64（Intel）** | ⚠️ **目前没有 Intel 包**，停下来告诉用户 |
+- 按平台和架构选对包（Windows 会用 Linux 包，见下）
+- **没有 Java 就自动下载便携 JRE**（Linux），完全不动系统
+- 下载**先 Gitee 再 GitHub**——实测 GitHub 的 Release 下载会 302 跳到
+  `release-assets.githubusercontent.com`，国内**连得上、下不动**
+- **SHA-256 校验**（侧载没有签名背书，这是唯一的来源验证）
+- 解压到位、打印配对信息和二维码
 
-> **为什么 Windows 用 Linux 包**：执行端是纯 JVM 程序，同一个包里同时放了
-> `bin/daemon`（macOS/Linux 用）和 `bin/daemon.bat`（Windows 用）。
-> 只有 macOS 包会额外带一个**屏幕采集用的原生库**，所以 macOS 必须下 macOS 包。
+**它跑完就装好了。** 如果它失败，先把它打印的原始错误贴给用户，
+**不要自己另起一套下载流程**——那样出了问题是两套逻辑混在一起，更难查。
 
----
-
-## 第 2 步：拿到版本号
-
-问 Release 的 `latest.json`（这是版本事实源，别猜版本号）：
-
-```bash
-curl -fsSL https://gitee.com/zhaoquan/aircontrol/raw/main/latest.json
-```
-
-它有 `client` / `daemon` 两个字段，取 `daemon`。
-
----
-
-## 第 3 步：下载
-
-**先 Gitee，失败再 GitHub。** 这不是偏好——实测 GitHub 的 Release 下载会 302 跳到
-`release-assets.githubusercontent.com` 和 `*.blob.core.windows.net`，
-**国内连得上、下不动**（实测 19 KB/s，120 秒只下到 38%）。
-
-```bash
-VERSION=<第 2 步拿到的>
-FILE=aircontrol-daemon-<平台>-<版本>.zip
-
-# 先试 Gitee
-curl -fL --connect-timeout 10 -o "$FILE" \
-  "https://gitee.com/zhaoquan/aircontrol/releases/download/v${VERSION}/${FILE}"
-
-# 失败（curl 返回非 0）再试 GitHub
-curl -fL --connect-timeout 10 -o "$FILE" \
-  "https://github.com/chatterzhao/aircontrol/releases/download/v${VERSION}/${FILE}"
-```
-
-**两个源都失败** → 告诉用户网络不通，让他换个网络，或者在能上网的机器上下好再传过来。
-
----
-
-## 第 4 步：校验（不能跳）
-
-**这一步是必须的，不是可选的。** 用户是侧载安装，没有应用商店的签名背书——
-校验和是唯一能确认「下到的东西没被掉包」的手段。
-
-```bash
-curl -fL -o SHA-256SUMS \
-  "https://gitee.com/zhaoquan/aircontrol/releases/download/v${VERSION}/SHA-256SUMS"
-
-# 校验（macOS）
-shasum -a 256 -c SHA-256SUMS --ignore-missing
-# 校验（Linux）
-sha256sum -c SHA-256SUMS --ignore-missing
-```
-
-**校验不通过就删掉重下，绝不要继续安装。** 两次都不过就停下来告诉用户。
-
----
-
-## 第 5 步：解压安装
-
-```bash
-unzip -q "$FILE"          # 解出一个 daemon/ 目录
-```
-
-放到用户自己的目录下（**不要放系统目录，不要 sudo**）：
-
-| 系统 | 建议位置 |
-|---|---|
-| macOS | `~/Applications/aircontrol-daemon/` |
-| Linux | `~/.local/opt/aircontrol-daemon/` |
-| Windows | `%LOCALAPPDATA%\aircontrol-daemon\` |
-
-**目录里应该是**：
-
-```
-daemon/
-  bin/daemon        ← macOS / Linux 启动脚本
-  bin/daemon.bat    ← Windows 启动脚本
-  lib/*.jar         ← 程序本体
-  lib/libaircontrol_capture.dylib   ← 只有 macOS 包有
-```
-
----
+> ### 万一必须手动装（脚本彻底跑不通时）
+>
+> **先 Gitee 再 GitHub**，版本号问 `latest.json`（别猜）：
+>
+> ```bash
+> VERSION=$(curl -fsSL https://gitee.com/zhaoquan/aircontrol/raw/main/latest.json \
+>   | sed -n 's/.*"daemon": *"\([^"]*\)".*/\1/p')
+> ```
+>
+> 按平台选文件：
+>
+> | 系统 | 架构 | 文件 |
+> |---|---|---|
+> | macOS | arm64 | `aircontrol-daemon-macos-min11-arm64-<版本>.zip` |
+> | Linux | x86_64 | `aircontrol-daemon-linux-x64-<版本>.zip` |
+> | **Windows** | 任意 | **下 Linux 包**——同一个 zip 里同时有 `bin/daemon` 和 `bin/daemon.bat` |
+> | macOS | x86_64（Intel） | ⚠️ **目前没有 Intel 包**，停下来告诉用户 |
+>
+> 下载后**必须校验**（这一步不能跳）：
+>
+> ```bash
+> curl -fL -o SHA-256SUMS "<release>/SHA-256SUMS"
+> shasum -a 256 -c SHA-256SUMS --ignore-missing   # macOS
+> sha256sum  -c SHA-256SUMS --ignore-missing      # Linux
+> ```
+>
+> 校验不过就删掉重下，**绝不要继续安装**。
+>
+> 解压后放到用户级目录（**不要 sudo、不要系统目录**）：
+> macOS `~/Applications/aircontrol-daemon/`，
+> Linux `~/.local/opt/aircontrol-daemon/`，
+> Windows `%LOCALAPPDATA%\aircontrol-daemon\`。
+>
+> **手动装的话，Java 得你自己确认**——`java -version` 要 17+，没有就让用户装，
+> 别乱装 JDK。
 
 ## 第 5.5 步：装辅助工具（不装的话，装完也不太好用）
 
@@ -198,10 +156,11 @@ dnf install tmux
 
 **前台先跑一次**，确认能起来（别急着做成后台服务）：
 
+`install.sh` 跑完会告诉你它装到哪了、怎么起。手动装的话是：
+
 ```bash
 # macOS / Linux
 ./daemon/bin/daemon --ws-port 8080 --session aircontrol
-
 # Windows
 daemon\bin\daemon.bat --ws-port 8080 --session aircontrol
 ```
