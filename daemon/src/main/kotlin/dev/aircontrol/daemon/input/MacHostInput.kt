@@ -1,0 +1,191 @@
+package dev.aircontrol.daemon.input
+
+import com.sun.jna.Library
+import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.Structure
+import java.awt.Toolkit
+
+/**
+ * macOS 的输入注入：**JNA 直调 CoreGraphics**。
+ *
+ * ## 为什么不用 Robot
+ *
+ * `java.awt.Robot` 确实也能点、也能打字，但：
+ * ① 它要求 AWT 初始化完成（无桌面/服务器上直接废）；
+ * ② 它打中文要靠键盘映射，不可靠。
+ * 而我们要的是**任意 Unicode**，`CGEventKeyboardSetUnicodeString` 就是为这个存在的 ——
+ * 它把一串 UTF-16 直接塞进事件里，**完全不经过键盘布局**。
+ *
+ * ## ⚠️ 需要「辅助功能」权限 —— 和屏幕录制**不是同一个**
+ *
+ * 这是本项目里第二个 TCC 授权，很容易被误当成"上次已经给过了"。
+ * 没授权时 `CGEventPost` **不会报错，只是什么也不发生** ——
+ * 于是用户看到的是"点了没反应"，最难查。所以这里先问 [AXIsProcessTrusted]，
+ * 不通过就把能力标成不可用并**说明去哪开**。
+ *
+ * ## 坐标：用「点」而不是像素
+ *
+ * CGEvent 的坐标是**逻辑点**（Retina 上是像素的一半）。客户端传的是相对画面的
+ * 归一化坐标，所以只要乘上屏幕的**点数**就对了 —— 与采集是 1x 还是 2x 无关。
+ */
+internal class MacHostInput : HostInput {
+
+    private interface CoreGraphicsLib : Library {
+        fun CGEventCreate(source: Pointer?): Pointer?
+        fun CGEventCreateMouseEvent(
+            source: Pointer?,
+            mouseType: Int,
+            mouseCursorPosition: CGPoint,
+            mouseButton: Int,
+        ): Pointer?
+
+        fun CGEventPost(tap: Int, event: Pointer?)
+        fun CGEventCreateKeyboardEvent(source: Pointer?, virtualKey: Short, keyDown: Boolean): Pointer?
+        fun CGEventKeyboardSetUnicodeString(event: Pointer?, stringLength: Long, unicodeString: CharArray)
+        fun CFRelease(cf: Pointer?)
+    }
+
+    private interface ApplicationServicesLib : Library {
+        /** 有没有「辅助功能」授权。 */
+        fun AXIsProcessTrusted(): Boolean
+    }
+
+    /**
+     * CGPoint 按值传参 —— 字段顺序与类型必须与 C 一致。
+     *
+     * ⚠️ **不要再写显式构造函数**：`class CGPoint : Structure()` 已经调过
+     * `Structure()`，再写一个 `constructor() : super()` 会报
+     * "Supertype initialization is impossible without a primary constructor"。
+     * 赋值用 `CGPoint().apply { … }`。
+     */
+    @Structure.FieldOrder("x", "y")
+    class CGPoint : Structure() {
+        @JvmField var x: Double = 0.0
+        @JvmField var y: Double = 0.0
+    }
+
+    private val cg: CoreGraphicsLib? = runCatching {
+        Native.load("CoreGraphics", CoreGraphicsLib::class.java)
+    }.getOrNull()
+
+    private val appServices: ApplicationServicesLib? = runCatching {
+        Native.load("ApplicationServices", ApplicationServicesLib::class.java)
+    }.getOrNull()
+
+    /** 屏幕点数；拿不到（无桌面）就是 null。 */
+    private val screen: Pair<Int, Int>? = runCatching {
+        val size = Toolkit.getDefaultToolkit().screenSize
+        size.width to size.height
+    }.getOrNull()
+
+    private val trusted: Boolean = runCatching { appServices?.AXIsProcessTrusted() == true }
+        .getOrDefault(false)
+
+    override val displaySize: Pair<Int, Int>? get() = screen
+
+    override val click: HostInput.Capability = when {
+        cg == null -> HostInput.Capability.no("加载 CoreGraphics 失败")
+        screen == null -> HostInput.Capability.no("这台机器没有图形界面")
+        !trusted -> HostInput.Capability.no(
+            "缺「辅助功能」权限（和屏幕录制不是同一个）：" +
+                "系统设置 → 隐私与安全性 → 辅助功能 → 勾上运行执行端的那个程序",
+        )
+        else -> HostInput.Capability.ok("可以点击")
+    }
+
+    override val text: HostInput.Capability = when {
+        cg == null -> HostInput.Capability.no("加载 CoreGraphics 失败")
+        !trusted -> HostInput.Capability.no(
+            "缺「辅助功能」权限：系统设置 → 隐私与安全性 → 辅助功能",
+        )
+        else -> HostInput.Capability.ok("可以输入文字（任意 Unicode，不依赖键盘布局）")
+    }
+
+    // CoreGraphics 的事件类型常量
+    private val kCGEventLeftMouseDown = 1
+    private val kCGEventLeftMouseUp = 2
+    private val kCGEventRightMouseDown = 3
+    private val kCGEventRightMouseUp = 4
+    private val kCGEventMouseMoved = 5
+    private val kCGEventOtherMouseDown = 25
+    private val kCGEventOtherMouseUp = 26
+    private val kCGHIDEventTap = 0
+
+    override fun tap(nx: Double, ny: Double, button: HostInput.Button) {
+        val lib = cg ?: return
+        val (w, h) = screen ?: return
+        if (!trusted) return
+
+        val (x, y) = mapNormalized(nx, ny, w, h)
+        val point = CGPoint().apply { this.x = x; this.y = y }
+
+        val (downType, upType, buttonId) = when (button) {
+            HostInput.Button.LEFT -> Triple(kCGEventLeftMouseDown, kCGEventLeftMouseUp, 0)
+            HostInput.Button.RIGHT -> Triple(kCGEventRightMouseDown, kCGEventRightMouseUp, 1)
+            HostInput.Button.MIDDLE -> Triple(kCGEventOtherMouseDown, kCGEventOtherMouseUp, 2)
+        }
+
+        // 先搬光标：直接把 down/up 打在某个坐标上，多数应用收得到，
+        // 但**悬停态**（按钮高亮、菜单展开）不会更新 —— 先来一个 moved 才像真人。
+        post(lib, lib.CGEventCreateMouseEvent(null, kCGEventMouseMoved, point, buttonId))
+        post(lib, lib.CGEventCreateMouseEvent(null, downType, point, buttonId))
+        post(lib, lib.CGEventCreateMouseEvent(null, upType, point, buttonId))
+    }
+
+    /**
+     * 打一段字。
+     *
+     * 关键在 `CGEventKeyboardSetUnicodeString`：把整段文本一次塞进事件，
+     * **不经过键盘布局**。所以中文、emoji、非美式键盘全都没问题 ——
+     * 用"模拟按键序列"的做法这三样全废。
+     */
+    override fun typeText(value: String) {
+        val lib = cg ?: return
+        if (!trusted || value.isEmpty()) return
+
+        // ⚠️ 用 UTF-16 的 code unit 数，**不是** Kotlin 的 String.length 概念差异
+        //（Java/Kotlin 的 Char 就是 UTF-16 code unit，所以这里正好一致）。
+        // 但 emoji 这类代理对会被拆成两个 code unit —— CGEvent 能正确处理
+        //（UniChar 本来就是 UTF-16）。
+        val units = value.toCharArray()
+        for (down in listOf(true, false)) {
+            val event = lib.CGEventCreateKeyboardEvent(null, 0, down) ?: continue
+            lib.CGEventKeyboardSetUnicodeString(event, units.size.toLong(), units)
+            post(lib, event)
+        }
+    }
+
+    /** post 完就把事件释放掉 —— CoreGraphics 是 CF 引用计数，不释放会漏。 */
+    private fun post(lib: CoreGraphicsLib, event: Pointer?) {
+        if (event == null) return
+        try {
+            lib.CGEventPost(kCGHIDEventTap, event)
+        } finally {
+            lib.CFRelease(event)
+        }
+    }
+
+    companion object {
+        /**
+         * 归一化坐标 → 屏幕点。**纯函数，单独测**。
+         *
+         * 这里最容易出的错是**边界**：客户端在屏幕最右边点一下，
+         * 归一化值可能是 `1.0`，乘上宽度得到 `w` —— 那是屏幕**外面**一像素，
+         * 点不到任何东西。所以右/下边界要夹到 `w-1` / `h-1`。
+         *
+         * 越界一律夹住**不抛**：客户端有点小偏差（甚至手滑传个 1.2）
+         * 不该让整条连接出错，顶多点到边缘。
+         */
+        fun mapNormalized(nx: Double, ny: Double, width: Int, height: Int): Pair<Double, Double> {
+            val x = (nx.coerceIn(0.0, 1.0) * width).coerceIn(0.0, (width - 1).toDouble())
+            val y = (ny.coerceIn(0.0, 1.0) * height).coerceIn(0.0, (height - 1).toDouble())
+            return x to y
+        }
+    }
+
+    /** 排障用：把当前状态串成一行，启动时打出来。 */
+    fun diagnostics(): String =
+        "click=${click.available}(${click.reason}) text=${text.available} " +
+            "trusted=$trusted screen=${screen?.let { "${it.first}x${it.second}" } ?: "无"}"
+}

@@ -1,0 +1,92 @@
+package dev.aircontrol.daemon.input
+
+/**
+ * 往**宿主桌面**注入输入（点击 / 打字）。
+ *
+ * ## 为什么是「归一化坐标」而不是像素
+ *
+ * 客户端看到的画面经过**两次缩放**：daemon 采集时按 `maxWidth` 缩过一次，
+ * 客户端显示时又缩过一次。所以传绝对像素**必然错位**，而且是那种"大概偏一点、
+ * 越往边角越偏"的错 —— 最难查。
+ *
+ * 让客户端传 **0..1 的归一化坐标**（相对它看到的那一帧），由各平台自己换算到
+ * **本平台的坐标空间**：缩放差异自然消掉，连 `Capturer` 都不用改。
+ *
+ * ## 能力必须可上报，不能"点了没反应"
+ *
+ * 注入输入是要**权限**的（macOS 的辅助功能）。没授权时如果只是静默失败，
+ * 用户只会觉得"这个功能是坏的"。所以每一项能力都带 [Capability.reason]，
+ * 上层据此**隐藏或置灰**对应操作，并把原因显示出来。
+ * 这与 `integration-strategy.md` §4「能力必须在界面上可见」是同一条规矩。
+ */
+interface HostInput : AutoCloseable {
+
+    /** 能不能点。 */
+    val click: Capability
+
+    /** 能不能打字（任意 Unicode，含中文）。 */
+    val text: Capability
+
+    /**
+     * 在归一化位置 (nx, ny) 点一下。两者都在 0..1。
+     *
+     * 越界的值由实现自己夹住 —— **不抛异常**：客户端算法有点小偏差不该让
+     * 整条连接出错。
+     */
+    fun tap(nx: Double, ny: Double, button: Button = Button.LEFT)
+
+    /** 打一段文字。**任意 Unicode**，不依赖宿主的键盘布局。 */
+    fun typeText(value: String)
+
+    /** 宿主屏幕的尺寸（注入坐标空间里的，给日志用）。 */
+    val displaySize: Pair<Int, Int>?
+
+    override fun close() {}
+
+    enum class Button { LEFT, RIGHT, MIDDLE }
+
+    /** 一项能力：能不能做，以及不能做的原因（给人看）。 */
+    data class Capability(val available: Boolean, val reason: String) {
+        companion object {
+            fun ok(what: String) = Capability(true, what)
+            fun no(why: String) = Capability(false, why)
+        }
+    }
+
+    companion object {
+        /**
+         * 按平台挑一个实现。
+         *
+         * **不支持的平台返回 [UnsupportedHostInput]**，而不是 null ——
+         * 那样上层还要判空；而"不支持"本身也是一种要说清楚的能力状态。
+         *
+         * ⚠️ 目前只做了 macOS。Windows 的 `SendInput` 要定义带联合体的
+         * `INPUT` 结构，**64 位下的对齐**必须真机验过才敢放出来 ——
+         * 布局错了会往系统里灌乱七八糟的输入，比"没有这功能"坏得多。
+         * 所以宁可先诚实地说"还没有"。
+         */
+        fun create(): HostInput {
+            val os = System.getProperty("os.name").orEmpty()
+            return when {
+                os.startsWith("Mac", ignoreCase = true) -> MacHostInput()
+                os.startsWith("Windows", ignoreCase = true) -> UnsupportedHostInput(
+                    "Windows 版输入注入还没做（SendInput 的 INPUT 结构在 64 位下要真机验对齐）。" +
+                        "见 docs/roadmap.md Phase D。",
+                )
+                else -> UnsupportedHostInput(
+                    "当前平台（$os）还没做输入注入。" +
+                        "Linux 上 X11 与 Wayland 要分别处理，属于后续工作。",
+                )
+            }
+        }
+    }
+}
+
+/** 这个平台还没实现注入 —— 但**把原因说清楚**，而不是静默不可用。 */
+class UnsupportedHostInput(private val why: String) : HostInput {
+    override val click = HostInput.Capability.no(why)
+    override val text = HostInput.Capability.no(why)
+    override fun tap(nx: Double, ny: Double, button: HostInput.Button) = Unit
+    override fun typeText(value: String) = Unit
+    override val displaySize: Pair<Int, Int>? = null
+}

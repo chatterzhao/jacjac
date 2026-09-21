@@ -31,6 +31,7 @@ import dev.aircontrol.daemon.protocol.Output
 import dev.aircontrol.daemon.protocol.Ping
 import dev.aircontrol.daemon.protocol.Pong
 import dev.aircontrol.daemon.protocol.Prompt
+import dev.aircontrol.daemon.input.HostInput
 import dev.aircontrol.daemon.protocol.Screenshot
 import dev.aircontrol.daemon.protocol.ScreenshotReq
 import dev.aircontrol.daemon.protocol.SessionInfo
@@ -87,6 +88,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import dev.aircontrol.daemon.protocol.TerminalInfo
 import dev.aircontrol.daemon.protocol.Terminals
@@ -205,6 +207,17 @@ class DaemonServer(
      * 再叠一层回环来源校验。
      */
     private val hookToken: String by lazy { loadOrCreateHookToken() }
+
+    /**
+     * 宿主桌面的输入注入（屏幕视图用）。
+     *
+     * **建一次、共用**：它内部要问 TCC 权限、探屏幕尺寸，每次连接都建一遍没必要。
+     *
+     * 屏幕视图最难受的状态是"看得见但点不动"，所以连上时会把它的能力一并推给
+     * 客户端（见 `/screen` 的 attach）。坐标走**归一化 0..1** —— 采集缩过一次、
+     * 客户端又缩过一次，传绝对像素必然错位。
+     */
+    private val hostInput: HostInput = HostInput.create()
 
     private fun loadOrCreateHookToken(): String {
         // 走 Path API（defaultHome() 返回的就是 Path），权限用 POSIX 模式，
@@ -847,6 +860,41 @@ class DaemonServer(
                 " 采集=${selection.reason}；编码=$codecReason",
         )
 
+        // 输入注入的能力**必须在连上时就说清楚**。
+        //
+        // 屏幕视图最难受的状态是"看得见但点不动"——如果只是静默不响应，
+        // 用户会以为功能坏了。所以一 attach 就把「能不能点、能不能打字、
+        // 不能的话缺什么」推过去，让界面自己决定是置灰还是隐藏，
+        // 并把原因显示出来（integration-strategy.md §4「能力必须可见」）。
+        //
+        // 坐标一律用**归一化 0..1**（相对客户端看到的那一帧）：
+        // 采集缩过一次、客户端又缩过一次，传绝对像素必然错位，
+        // 而归一化把两次缩放一起消掉（见 HostInput 的注释）。
+        //
+        // ⚠️ 这里用**临时 JSON 文本帧**，和 /screen 上现有的 `keyframe` 一样 ——
+        //    屏幕通道的控制报文本来就没走 AirMessage（那是给 /ws 的）。
+        //    加进去要动三份协议文件（daemon/client/app），而这些只在屏幕通道上用。
+        send(
+            Frame.Text(
+                buildJsonObject {
+                    put("type", "input")
+                    putJsonObject("click") {
+                        put("available", hostInput.click.available)
+                        put("reason", hostInput.click.reason)
+                    }
+                    putJsonObject("text") {
+                        put("available", hostInput.text.available)
+                        put("reason", hostInput.text.reason)
+                    }
+                }.toString(),
+            ),
+        )
+        println(
+            "[daemon] /screen 输入注入：click=${hostInput.click.available}" +
+                " text=${hostInput.text.available}",
+        )
+        if (!hostInput.click.available) println("[daemon] /screen 点击不可用：${hostInput.click.reason}")
+
         try {
             val pump = launch {
                 val interval = 1000L / maxFps
@@ -910,12 +958,59 @@ class DaemonServer(
         }
     }
 
-    /** `/screen` 的控制指令：目前只有「重发整屏」。 */
+    /**
+     * `/screen` 的控制指令。
+     *
+     * 走的是**临时 JSON 文本帧**（和客户端发 `keyframe` 一样），不进 `AirMessage` ——
+     * 这些只在屏幕通道上用，塞进协议要动三份文件。
+     *
+     * 坐标一律是**归一化 0..1**（相对客户端看到的那一帧）：采集缩过一次、
+     * 客户端又缩过一次，传绝对像素必然错位。
+     */
     private fun handleScreenControl(text: String, streamer: ScreenStreamer) {
         val obj = runCatching { airMessageJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         when (obj["type"]?.jsonPrimitive?.contentOrNull) {
             "keyframe" -> streamer.requestFullFrame()
+
+            // 点一下。缺参数就丢掉 —— 不猜坐标（猜错了会在用户桌面上乱点）
+            "click" -> {
+                val nx = obj["x"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
+                val ny = obj["y"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
+                val button = when (obj["button"]?.jsonPrimitive?.contentOrNull) {
+                    "right" -> HostInput.Button.RIGHT
+                    "middle" -> HostInput.Button.MIDDLE
+                    else -> HostInput.Button.LEFT
+                }
+                hostInput.tap(nx, ny, button)
+            }
+
+            // 打字。**任意 Unicode**，不依赖宿主键盘布局
+            "text" -> {
+                val value = obj["text"]?.jsonPrimitive?.contentOrNull ?: return
+                hostInput.typeText(value)
+            }
+
+            // 缺权限时给用户一条现成的路：直接把系统设置那一页打开
+            "input-permission" -> openAccessibilitySettings()
         }
+    }
+
+    /**
+     * 打开 macOS「辅助功能」设置页。
+     *
+     * 为什么值得做：缺权限时用户要**自己找**到那个开关（系统设置 → 隐私与安全性 →
+     * 辅助功能），很容易找不到就放弃了。既然我们已经知道缺什么，
+     * 就该把他直接送到那一页 —— 这正是"替用户把路铺好"。
+     */
+    private fun openAccessibilitySettings() {
+        val os = System.getProperty("os.name").orEmpty()
+        val url = when {
+            os.startsWith("Mac", ignoreCase = true) ->
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+            else -> return
+        }
+        runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+            .onFailure { println("[daemon] 打不开设置页：${it.message}（手动去 系统设置 → 隐私与安全性 → 辅助功能）") }
     }
 
     // ---- 会话清单（快照帧）----
