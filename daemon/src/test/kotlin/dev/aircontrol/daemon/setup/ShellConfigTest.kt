@@ -315,6 +315,23 @@ class ShellConfigTest {
     }
 
     @Test
+    fun `别名列表为空时整块删掉不留空壳`() {
+        // 实测抓到的：删掉最后一个档案后，.zshrc 里留下两行孤零零的标记。
+        // 这条守的就是那个场景。
+        val home = tempHome()
+        val rc = write(home, ".zshrc", "# base\n")
+        ShellConfig.writeAliases(home, listOf(ShellConfig.Shell.ZSH), aliases)
+        assertContains(Files.readString(rc), ShellConfig.MARK_BEGIN)
+
+        ShellConfig.writeAliases(home, listOf(ShellConfig.Shell.ZSH), emptyList())
+
+        val after = Files.readString(rc)
+        assertFalse(after.contains(ShellConfig.MARK_BEGIN), "区块空了就该整块删掉")
+        assertFalse(after.contains(ShellConfig.MARK_END))
+        assertContains(after, "# base")
+    }
+
+    @Test
     fun `删除不存在的块时不动文件`() {
         val home = tempHome()
         val original = "# nothing here\n"

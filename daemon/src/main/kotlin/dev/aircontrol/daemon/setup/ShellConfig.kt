@@ -137,6 +137,15 @@ object ShellConfig {
      * 因为"部分成功"在用户看来就是"有时行有时不行"，比直接报错更难查。
      */
     fun writeAliases(home: Path, shells: List<Shell>, aliases: List<String>): WriteResult {
+        // **别名列表为空 = 应该把整块删掉**，而不是写一个空壳。
+        //
+        // 这是实测抓到的：删掉最后一个档案后，.zshrc 里留下
+        //     # >>> airctl managed >>>
+        //     # <<< airctl managed <<<
+        // 两行孤零零的注释。用户看到会以为是垃圾，而且下次"到底有没有生效"
+        // 也说不清。文档里本来就写了"区块空了整块删掉"，这里补上。
+        if (aliases.isEmpty()) return removeAliases(home, shells)
+
         val body = buildBlock(aliases)
         val written = mutableListOf<Path>()
         val skipped = mutableListOf<Pair<Path, String>>()

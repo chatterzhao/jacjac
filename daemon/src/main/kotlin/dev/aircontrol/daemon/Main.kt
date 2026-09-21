@@ -5,6 +5,7 @@ import dev.aircontrol.daemon.integration.BrainIntegration
 import dev.aircontrol.daemon.integration.IntegrationSelector
 import dev.aircontrol.daemon.pairing.PairingQr
 import dev.aircontrol.daemon.setup.AiProfile
+import dev.aircontrol.daemon.setup.AiSetupCli
 import dev.aircontrol.daemon.setup.ShellConfig
 import dev.aircontrol.daemon.dist.ReleaseFeed
 import dev.aircontrol.daemon.protocol.AiProfileInfo
@@ -1414,6 +1415,18 @@ fun defaultHome(): java.nio.file.Path =
     java.nio.file.Path.of(System.getProperty("user.home"), ".aircontrol")
 
 fun main(args: Array<String>) {
+    // ── 子命令：配置界面 ───────────────────────────────────────────────────
+    //
+    // **这是服务端本地才有的入口。** 写配置（生成 CLI 配置、改 .zshrc）权限太敏感，
+    // 不能由远程设备触发——理由见 AiSetup 的类注释（一条 RCE 链）。
+    // 所以它是一个**本地子命令**，不是 /ws 上的消息。
+    //
+    // 执行端可能在无桌面的云主机上，所以界面做成终端交互式：
+    // 有桌面没桌面都能用同一套。
+    if (args.firstOrNull() == "setup") {
+        kotlin.system.exitProcess(AiSetupCli.run(args.drop(1)))
+    }
+
     val port = args.getOption("--ws-port")?.toIntOrNull() ?: 8080
     // 不传 `--pin` 就是**安全默认值**：随机 4 位、3 分钟有效、连接一次即废。
     // 传了则是"固定不过期可重复"的开发模式——**必须显式选择**。
