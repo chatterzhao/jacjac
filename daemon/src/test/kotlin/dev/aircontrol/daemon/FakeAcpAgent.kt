@@ -1,0 +1,295 @@
+package dev.aircontrol.daemon
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import java.io.File
+
+/**
+ * **假的 ACP agent**：一个只会说 ACP（协议版本 1）的子进程。
+ *
+ * ## 它替真 CLI 干什么
+ *
+ * 真 CLI（gemini / codex / 那几十个 ACP agent）能证明"协议能通"，
+ * 但**不能**可靠地覆盖边界：它是否登录、版本会不会变、会不会真触发审批、
+ * 会给出**哪几种**审批选项 —— 全不由我们控制。
+ *
+ * 而这些边界恰好是**我们这端最容易错**的地方。所以断言全打在这个假 agent 上，
+ * 真 CLI 只做冒烟（见 `AgentProcessTest` 里那条 `AIRCONTROL_LIVE_AGENT=1` 的）。
+ *
+ * ## 它演的是**完整一轮**，不是单个方法
+ *
+ * `initialize` → `session/new` → `session/prompt` → 一串 `session/update`
+ * → **`session/request_permission`（它反过来问我们）** → 拿到答复 → `stopReason`。
+ *
+ * 最后那步是关键：它把**收到的答复原样落盘**（[_PERMISSION_FILE]），
+ * 于是测试能断言"我们的决定真的回到了对端"，而不是只验了"我们这边走完了"。
+ *
+ * ## 环境变量
+ *
+ * | 变量 | 作用 |
+ * |---|---|
+ * | `FAKE_ACP_PERMISSION_FILE` | 收到的审批答复写这里（不设就不落盘） |
+ * | `FAKE_ACP_OPTION_KINDS` | 它提供哪些审批选项，默认 `allow_once,reject_once` |
+ * | `FAKE_ACP_ASK` | `0` = 这一轮不问审批（验"没有审批也该正常跑完"） |
+ * | `FAKE_ACP_INIT_FILE` | 收到的 `initialize` 参数写这里（验我们的能力面） |
+ * | `FAKE_ACP_BAD_UPDATE` | `1` = 先推一条**畸形** `session/update`（验脏数据打不垮管道） |
+ * | `FAKE_ACP_CWD_FILE` | 自己的进程工作目录写这里 |
+ *
+ * 跑法（由测试起子进程）：`java -cp <classpath> dev.aircontrol.daemon.FakeAcpAgentKt`
+ */
+object FakeAcpAgent {
+
+    /** 假 agent 给的 session id，测试直接断言它。 */
+    const val SESSION_ID = "sess-fake-1"
+
+    /** 假 agent 问审批时用的请求 id —— 也是它用来认出"这是我的答复"的凭据。 */
+    const val PERMISSION_REQUEST_ID = 7001
+
+    /** 每个 `session/prompt` 推几条 `agent_message_chunk`。 */
+    private const val CHUNKS_PER_TURN = 3
+
+    private val _PERMISSION_FILE = "FAKE_ACP_PERMISSION_FILE"
+    private val _OPTION_KINDS = "FAKE_ACP_OPTION_KINDS"
+    private val _ASK = "FAKE_ACP_ASK"
+
+    /** 收到的 `initialize` 参数写这里 —— 用来验**我们声明了多小的能力面**。 */
+    private val _INIT_FILE = "FAKE_ACP_INIT_FILE"
+
+    /** 自己的进程工作目录写这里 —— 验"agent 真的在被指定的目录里干活"。 */
+    private val _CWD_FILE = "FAKE_ACP_CWD_FILE"
+
+    fun run() {
+        val json = Json { ignoreUnknownKeys = true }
+        val reader = System.`in`.bufferedReader()
+        val out = System.out
+
+        val optionKinds = System.getenv(_OPTION_KINDS)
+            .orEmpty()
+            .takeIf { it.isNotBlank() }
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?: listOf("allow_once", "reject_once")
+        val ask = System.getenv(_ASK) != "0"
+        val permissionFile = System.getenv(_PERMISSION_FILE)?.takeIf { it.isNotBlank() }
+        val initFile = System.getenv(_INIT_FILE)?.takeIf { it.isNotBlank() }
+        val badUpdate = System.getenv("FAKE_ACP_BAD_UPDATE") == "1"
+        val cwdFile = System.getenv(_CWD_FILE)?.takeIf { it.isNotBlank() }
+        // 进程**真的**在哪个目录里跑 —— 只把 cwd 报给 `session/new` 是不够的
+        cwdFile?.let {
+            runCatching { File(it).writeText(File(".").absoluteFile.canonicalPath) }
+        }
+
+        /** 正在跑的那一轮 `session/prompt` 的 id；等审批答复回来后才回它。 */
+        var pendingPromptId: JsonElement? = null
+
+        fun emit(element: JsonElement) {
+            out.println(json.encodeToString(JsonElement.serializer(), element))
+            out.flush()
+        }
+
+        fun reply(id: JsonElement, result: JsonElement) {
+            emit(
+                buildJsonObject {
+                    put("jsonrpc", "2.0")
+                    put("id", id)
+                    put("result", result)
+                },
+            )
+        }
+
+        /** 推一条 `session/update` 通知（有 method、没 id）。 */
+        fun update(kind: String, block: JsonObjectBuilder.() -> Unit) {
+            emit(
+                buildJsonObject {
+                    put("jsonrpc", "2.0")
+                    put("method", "session/update")
+                    putJsonObject("params") {
+                        put("sessionId", SESSION_ID)
+                        putJsonObject("update") {
+                            put("sessionUpdate", kind)
+                            block()
+                        }
+                    }
+                },
+            )
+        }
+
+        /** 这一轮跑完 —— 回 `session/prompt` 的响应。 */
+        fun finishTurn(stopReason: String) {
+            pendingPromptId?.let { reply(it, buildJsonObject { put("stopReason", stopReason) }) }
+            pendingPromptId = null
+        }
+
+        while (true) {
+            val line = reader.readLine() ?: break
+            if (line.isBlank()) continue
+            val obj = runCatching { json.parseToJsonElement(line).jsonObject }.getOrNull() ?: continue
+            val id = obj["id"]
+            val method = obj["method"]?.jsonPrimitive?.contentOrNull
+
+            when {
+                // ── ① 它回我们的请求（响应：有 id、没 method）────────────────
+                //
+                // 这里只可能是**我们那条审批请求的答复**。落盘作证。
+                method == null && id != null -> {
+                    val answer = obj["result"]?.toString()
+                        ?: obj["error"]?.toString().orEmpty()
+                    permissionFile?.let { runCatching { File(it).writeText(answer) } }
+                    // 答复到手，这一轮才算完
+                    finishTurn("end_turn")
+                }
+
+                // ── ② 握手：能力协商 ────────────────────────────────────────
+                method == "initialize" -> if (id != null) {
+                    // 把我们**声明出去的能力面**落盘：给 false 才是我们想要的
+                    // （接受了等于让 agent 通过我们读宿主文件）
+                    initFile?.let {
+                        runCatching {
+                            File(it).writeText(obj["params"]?.toString().orEmpty())
+                        }
+                    }
+                    reply(
+                        id,
+                        buildJsonObject {
+                            put("protocolVersion", 1)
+                            // 认证方式：显式声明有认证 —— UI 要按**它报的**来
+                            put(
+                                "authMethods",
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("id", "oauth")
+                                            put("name", "OAuth")
+                                        },
+                                    )
+                                },
+                            )
+                            putJsonObject("agentCapabilities") {
+                                put("loadSession", false)
+                                putJsonObject("promptCapabilities") {
+                                    // image=true / audio=false —— 故意**不等于**全 true，
+                                    // 这样测试能抓到"照协议支持来"而不是"照它报的来"的错
+                                    put("image", true)
+                                    put("audio", false)
+                                    put("embeddedContext", true)
+                                }
+                            }
+                        },
+                    )
+                }
+
+                // ── ③ 开会话：`mcpServers` 是必填 ───────────────────────────
+                method == "session/new" -> if (id != null) {
+                    reply(id, buildJsonObject { put("sessionId", SESSION_ID) })
+                }
+
+                // ── ④ 跑一轮 ────────────────────────────────────────────────
+                method == "session/prompt" -> if (id != null) {
+                    pendingPromptId = id
+                    if (badUpdate) {
+                        // 一条**畸形**通知：`params` 不是对象（是个字符串）。
+                        // 真 CLI 混进脏数据是现实；它不能把我们的 transcript 打死。
+                        emit(
+                            buildJsonObject {
+                                put("jsonrpc", "2.0")
+                                put("method", "session/update")
+                                put("params", JsonPrimitive("这不是个对象"))
+                            },
+                        )
+                    }
+                    repeat(CHUNKS_PER_TURN) { i ->
+                        update("agent_message_chunk") {
+                            putJsonObject("content") {
+                                put("type", "text")
+                                put("text", "块 $i")
+                            }
+                        }
+                    }
+                    // 思考块：界面上要跟回答**分开**渲染，不能混成一段
+                    update("agent_thought_chunk") {
+                        putJsonObject("content") {
+                            put("type", "text")
+                            put("text", "我在想…")
+                        }
+                    }
+                    // 工具调用：标题要能显示给人看
+                    update("tool_call") {
+                        put("toolCallId", "tc-1")
+                        put("title", "rm -rf /tmp/whatever")
+                        put("kind", "execute")
+                    }
+
+                    if (!ask) {
+                        finishTurn("end_turn")
+                    } else {
+                        // ── ⑤ **它反过来问我们**（审批的载体）───────────────
+                        emit(
+                            buildJsonObject {
+                                put("jsonrpc", "2.0")
+                                put("id", PERMISSION_REQUEST_ID)
+                                put("method", "session/request_permission")
+                                putJsonObject("params") {
+                                    put("sessionId", SESSION_ID)
+                                    putJsonObject("toolCall") {
+                                        put("toolCallId", "tc-1")
+                                        put("title", "删除临时目录")
+                                        put("kind", "execute")
+                                        put("rawInput", "rm -rf /tmp/whatever")
+                                    }
+                                    put(
+                                        "options",
+                                        buildJsonArray {
+                                            optionKinds.forEachIndexed { i, kind ->
+                                                add(
+                                                    buildJsonObject {
+                                                        put("optionId", "opt-$i-$kind")
+                                                        put("name", nameOf(kind))
+                                                        put("kind", kind)
+                                                    },
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+
+                // ── ⑥ 取消：通知，不用回 ────────────────────────────────────
+                method == "session/cancel" -> {
+                    finishTurn("cancelled")
+                }
+            }
+        }
+    }
+
+    /**
+     * 子进程入口。
+     *
+     * 刻意**不做成顶层 `fun main()`** —— 同包的 `FakeAgent.kt` 已经有一个，
+     * 两个同名顶层函数在同一包里容易撞。挂在 object 上当静态方法，
+     * `java -cp <cp> dev.aircontrol.daemon.FakeAcpAgent` 就能起。
+     */
+    @JvmStatic
+    fun main(args: Array<String>) = run()
+
+    /** 给选项一个像人话的名字 —— 界面上显示的是它，不是 kind。 */
+    private fun nameOf(kind: String): String = when (kind) {
+        "allow_once" -> "仅允许这一次"
+        "allow_always" -> "以后都允许"
+        "reject_once" -> "仅拒绝这一次"
+        "reject_always" -> "以后都拒绝"
+        else -> kind
+    }
+}
