@@ -4,7 +4,11 @@ import dev.aircontrol.daemon.approval.ApprovalBroker
 import dev.aircontrol.daemon.integration.BrainIntegration
 import dev.aircontrol.daemon.integration.IntegrationSelector
 import dev.aircontrol.daemon.pairing.PairingQr
+import dev.aircontrol.daemon.setup.AiProfile
+import dev.aircontrol.daemon.setup.ShellConfig
 import dev.aircontrol.daemon.dist.ReleaseFeed
+import dev.aircontrol.daemon.protocol.AiProfileInfo
+import dev.aircontrol.daemon.protocol.AiProfiles
 import dev.aircontrol.daemon.protocol.AirMessage
 import dev.aircontrol.daemon.protocol.ApprovalDecision
 import dev.aircontrol.daemon.protocol.ApprovalRequest
@@ -13,7 +17,10 @@ import dev.aircontrol.daemon.protocol.BrainState
 import dev.aircontrol.daemon.protocol.Brains
 import dev.aircontrol.daemon.protocol.Error
 import dev.aircontrol.daemon.protocol.ForgetSession
+import dev.aircontrol.daemon.protocol.DeleteAiProfile
 import dev.aircontrol.daemon.protocol.Hello
+import dev.aircontrol.daemon.protocol.ListAiProfiles
+import dev.aircontrol.daemon.protocol.ListTerminals
 import dev.aircontrol.daemon.protocol.Paired
 import dev.aircontrol.daemon.protocol.RevokeDevice
 import dev.aircontrol.daemon.protocol.NewSession
@@ -28,6 +35,7 @@ import dev.aircontrol.daemon.protocol.ScreenshotReq
 import dev.aircontrol.daemon.protocol.SessionInfo
 import dev.aircontrol.daemon.protocol.Sessions
 import dev.aircontrol.daemon.protocol.OpenBrain
+import dev.aircontrol.daemon.protocol.SaveAiProfile
 import dev.aircontrol.daemon.protocol.SwitchSession
 import dev.aircontrol.daemon.protocol.airMessageJson
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
@@ -79,6 +87,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import dev.aircontrol.daemon.protocol.TerminalInfo
+import dev.aircontrol.daemon.protocol.Terminals
+import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
@@ -1022,6 +1033,107 @@ class DaemonServer(
      *
      * tmux 缺失时明确报 **E004**（协议里早就定义了这个码），而不是崩掉或静默失败。
      */
+    // ── 安装与工具管理（Phase A）────────────────────────────────────────────
+    //
+    // 设计依据见 docs/setup-and-tools.md。三条不能破的：
+    //   ① 配置全在 ~/.aircontrol/ai-auth/ 下，**不碰 CLI 的官方默认目录**
+    //   ② 写 shell 配置时**只动自己那个标记块**（逻辑在 ShellConfig 里）
+    //   ③ API Key 只进该 CLI 的配置文件——**不落日志、不回显**
+
+    /** 家目录。和 devices.tsv 用的是同一个来源，保持一致。 */
+    private fun userHome(): Path = Path.of(System.getProperty("user.home"))
+
+    private suspend fun WebSocketSession.handleListTerminals() {
+        val home = userHome()
+        val items = ShellConfig.detectShells(home).map { sh ->
+            TerminalInfo(
+                id = sh.id,
+                displayName = sh.displayName,
+                configPath = ShellConfig.resolveConfigPath(home, sh)?.toString() ?: "",
+            )
+        }
+        sendJson(Terminals(items))
+    }
+
+    private suspend fun WebSocketSession.handleListAiProfiles() {
+        val home = userHome()
+        val items = AiProfile.list(home).map { spec ->
+            AiProfileInfo(
+                name = spec.name,
+                tool = spec.tool.segment,
+                provider = spec.provider,
+                model = spec.model,
+                permission = spec.permission.segment,
+                alias = AiProfile.aliasLine(home, spec),
+            )
+        }
+        sendJson(AiProfiles(items))
+    }
+
+    private suspend fun WebSocketSession.handleSaveAiProfile(msg: SaveAiProfile) {
+        val home = userHome()
+        val tool = AiProfile.Tool.of(msg.tool.trim().lowercase())
+        if (tool == null) {
+            sendJson(Error("E_TOOL_UNKNOWN", "不认识的工具：${msg.tool}"))
+            return
+        }
+        val permission = AiProfile.Permission.of(msg.permission.trim().lowercase())
+            ?: AiProfile.Permission.ASK
+
+        val name = AiProfile.normalizeName(
+            msg.name.ifBlank { AiProfile.buildName(tool, msg.provider, msg.model, permission) },
+        )
+
+        val spec = AiProfile.Spec(
+            name = name,
+            tool = tool,
+            provider = msg.provider.trim(),
+            model = msg.model.trim(),
+            permission = permission,
+            baseUrl = msg.baseUrl.trim().ifBlank { null },
+            apiKey = msg.apiKey.ifBlank { null },
+        )
+
+        runCatching { AiProfile.create(home, spec) }
+            .onFailure {
+                // 出错时**只报错、不回显内容**——spec 里可能有 key
+                sendJson(Error("E_PROFILE_WRITE", "写档案失败：${it.message ?: "未知错误"}"))
+                return
+            }
+
+        // 别名：**每次都写全量**，不是只写这一个。
+        // 只写单个的话，删掉某个档案之后再保存别的，被删的那个别名还挂在配置里。
+        syncAliases(home, msg.shells)
+
+        handleListAiProfiles()
+    }
+
+    private suspend fun WebSocketSession.handleDeleteAiProfile(msg: DeleteAiProfile) {
+        val home = userHome()
+        val removed = AiProfile.delete(home, msg.name)
+        if (!removed) {
+            sendJson(Error("E_PROFILE_NOT_FOUND", "没有这个档案：${msg.name}"))
+            return
+        }
+        // 删完也要重写全量别名——否则那个档案的别名会留在 shell 配置里成为悬空引用
+        syncAliases(home, msg.shells.ifEmpty { ShellConfig.detectShells(home).map { it.id } })
+        handleListAiProfiles()
+    }
+
+    /**
+     * 把**当前所有档案**的别名写进指定的终端配置。
+     *
+     * 全量覆盖而不是增量追加，是这里的关键：
+     * 增量的话，"删掉一个档案"这件事永远不会反映到 shell 配置里。
+     */
+    private fun syncAliases(home: Path, shellIds: List<String>) {
+        val shells = shellIds.mapNotNull { id -> ShellConfig.Shell.entries.firstOrNull { it.id == id } }
+        if (shells.isEmpty()) return
+        val aliases = AiProfile.list(home).map { AiProfile.aliasLine(home, it) }
+        runCatching { ShellConfig.writeAliases(home, shells, aliases) }
+            .onFailure { println("[daemon] 写 shell 别名失败：${it.message ?: "未知错误"}") }
+    }
+
     private suspend fun WebSocketSession.openBrain(command: String) {
         if (command.isBlank()) return
         println("[daemon] 打开 -> $command")
@@ -1131,6 +1243,13 @@ class DaemonServer(
                 }
                 is OpenBrain -> openBrain(msg.command)
                 is Ping -> sendJson(Pong(msg.ts))
+
+                // ── 安装与工具管理（Phase A）────────────────────────────────
+                is ListTerminals -> handleListTerminals()
+                is ListAiProfiles -> handleListAiProfiles()
+                is SaveAiProfile -> handleSaveAiProfile(msg)
+                is DeleteAiProfile -> handleDeleteAiProfile(msg)
+
                 else -> sendJson(Error("E_UNSUPPORTED", "unexpected message"))
             }
         }

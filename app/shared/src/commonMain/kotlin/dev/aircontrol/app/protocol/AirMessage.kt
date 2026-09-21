@@ -252,3 +252,91 @@ fun decodeMessageOrNull(text: String): AirMessage? =
 
 fun encodeMessage(message: AirMessage): String =
     airJson.encodeToString(AirMessage.serializer(), message)
+
+// ── 安装与工具管理（Phase A）────────────────────────────────────────────────
+
+/**
+ * 客户端→daemon：**这台机器上有哪些 shell 终端**。
+ *
+ * 给 App 的配置表单用——表单第一个字段就是它（多选）。
+ * 判据是"配置文件存在"，不是"可执行文件在 PATH 里"（见 ShellConfig.detectShells）。
+ */
+@Serializable
+@SerialName("list_terminals")
+object ListTerminals : AirMessage
+
+/** daemon→客户端：可用的终端列表。 */
+@Serializable
+@SerialName("terminals")
+data class Terminals(
+    val items: List<TerminalInfo> = emptyList(),
+) : AirMessage
+
+@Serializable
+data class TerminalInfo(
+    /** 稳定 id：zsh / bash / fish / pwsh / cmd */
+    val id: String,
+    val displayName: String,
+    /** 配置文件的绝对路径（cmd 之类没有配置文件时为空）。 */
+    val configPath: String = "",
+)
+
+/** 客户端→daemon：列出已配置好的 AI 档案。 */
+@Serializable
+@SerialName("list_ai_profiles")
+object ListAiProfiles : AirMessage
+
+/** daemon→客户端：AI 档案列表。 */
+@Serializable
+@SerialName("ai_profiles")
+data class AiProfiles(
+    val items: List<AiProfileInfo> = emptyList(),
+) : AirMessage
+
+@Serializable
+data class AiProfileInfo(
+    val name: String,
+    /** claude / codex / opencode / cline / dsh */
+    val tool: String,
+    val provider: String,
+    val model: String,
+    /** ask / auto */
+    val permission: String,
+    /** 生成好的别名行，界面上可以直接展示给用户看 */
+    val alias: String = "",
+)
+
+/**
+ * 客户端→daemon：创建或更新一个 AI 档案。
+ *
+ * **配置由 App 生成、不由用户手写**——这是这个功能存在的全部理由：
+ * 用户不会写 `settings.json`，也不该知道它长什么样。
+ *
+ * [apiKey] 只写进该 CLI 自己的配置文件：**不落我们的日志、不回显**。
+ */
+@Serializable
+@SerialName("save_ai_profile")
+data class SaveAiProfile(
+    /** 留空则按五段式自动生成。 */
+    val name: String = "",
+    val tool: String,
+    val provider: String,
+    val model: String,
+    val permission: String = "ask",
+    val baseUrl: String = "",
+    val apiKey: String = "",
+    /**
+     * 要写进哪些终端（多选）。**勾几个就写几处**——
+     * 用户换 shell 也能用，这才是多选的意义。
+     */
+    val shells: List<String> = emptyList(),
+) : AirMessage
+
+/** 客户端→daemon：删掉一个档案（同时把它的别名从各终端配置里摘掉）。 */
+@Serializable
+@SerialName("delete_ai_profile")
+data class DeleteAiProfile(
+    val name: String,
+    /** 从哪些终端配置里摘掉。留空则按当前检测到的全部处理。 */
+    val shells: List<String> = emptyList(),
+) : AirMessage
