@@ -77,9 +77,14 @@ class PtySession(
         const val DEFAULT_COLS = 80
         const val DEFAULT_ROWS = 24
 
-        /** 默认：挂到 tmux 会话上（`-A` = 有则 attach、无则新建）。 */
+        /**
+         * 默认：挂到 tmux 会话上（`-A` = 有则 attach、无则新建）。
+         *
+         * 可执行文件走 [Tmux.executable] —— 我们可能自己往 `~/.aircontrol/bin/`
+         * 装了一份，而它不一定在用户的 PATH 上。
+         */
         fun tmuxAttachCommand(sessionName: String): List<String> =
-            listOf("tmux", "-u", "new-session", "-A", "-s", sessionName)
+            listOf(Tmux.executable() ?: "tmux", "-u", "new-session", "-A", "-s", sessionName)
 
         /**
          * 无 tmux 时的降级：裸登录 Shell。代价是没有断线保持——会话随 daemon 起落。

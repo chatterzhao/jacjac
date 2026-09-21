@@ -6,6 +6,7 @@ import dev.aircontrol.daemon.integration.IntegrationSelector
 import dev.aircontrol.daemon.pairing.PairingQr
 import dev.aircontrol.daemon.setup.AiProfile
 import dev.aircontrol.daemon.setup.AiSetupCli
+import dev.aircontrol.daemon.setup.DepsCli
 import dev.aircontrol.daemon.setup.ShellConfig
 import dev.aircontrol.daemon.dist.ReleaseFeed
 import dev.aircontrol.daemon.protocol.AiProfileInfo
@@ -47,6 +48,7 @@ import dev.aircontrol.daemon.screen.ScreenStreamer
 import dev.aircontrol.daemon.terminal.PtySession
 import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.mergeSessionList
+import dev.aircontrol.daemon.terminal.TmuxInstaller
 import dev.aircontrol.daemon.terminal.TmuxSession
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -1455,6 +1457,15 @@ fun main(args: Array<String>) {
     // 有桌面没桌面都能用同一套。
     if (args.firstOrNull() == "setup") {
         kotlin.system.exitProcess(AiSetupCli.run(args.drop(1)))
+    }
+
+    // 环境依赖：`daemon deps` 只看，`daemon deps install` 把能装的装上（tmux）。
+    //
+    // 和 `setup` 一样是**服务端本地入口**，不是 /ws 上的消息 ——
+    // 它会往用户机器上装东西，不能由远程设备触发。
+    // 也被 `install.sh` 调用：装完执行端直接跑它，让用户"装完就是配好的"。
+    if (args.firstOrNull() == "deps") {
+        kotlin.system.exitProcess(DepsCli.run(args.drop(1)))
     }
 
     val port = args.getOption("--ws-port")?.toIntOrNull() ?: 8080

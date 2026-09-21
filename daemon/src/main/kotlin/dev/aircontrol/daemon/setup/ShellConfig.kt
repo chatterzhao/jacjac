@@ -310,9 +310,9 @@ object ShellConfig {
     // ── 内部：文件读写 ────────────────────────────────────────────────────────
 
     /** 读文件时记下它用的行尾，写回时保持一致——不把用户的 LF 悄悄换成 CRLF。 */
-    private data class Text(val text: String, val newline: String)
+    internal data class Text(val text: String, val newline: String)
 
-    private fun readTextPreservingNewlines(path: Path): Text {
+    internal fun readTextPreservingNewlines(path: Path): Text {
         val raw = Files.readString(path, StandardCharsets.UTF_8)
         // 统一成 \n 处理，写回时再还原。这样"块查找"不用同时考虑两种行尾。
         val newline = if (raw.contains("\r\n")) "\r\n" else "\n"
@@ -326,7 +326,7 @@ object ShellConfig {
      * 备份里剩的是"上一次改动前"，而不是"我们动手前"的原始状态。
      * 用户要的是后者。
      */
-    private fun backup(path: Path): Path? = runCatching {
+    internal fun backup(path: Path): Path? = runCatching {
         val bak = path.resolveSibling(path.fileName.toString() + BACKUP_SUFFIX)
         if (Files.exists(bak)) return@runCatching null
         Files.copy(path, bak, StandardCopyOption.COPY_ATTRIBUTES)
@@ -343,7 +343,7 @@ object ShellConfig {
      *
      * 临时文件放在**同一个目录**（不是 /tmp）——跨文件系统的 rename 不原子。
      */
-    private fun atomicWrite(path: Path, normalized: String, newline: String) {
+    internal fun atomicWrite(path: Path, normalized: String, newline: String) {
         val dir = path.parent ?: error("配置文件没有父目录：$path")
         val tmp = Files.createTempFile(dir, ".airctl-", ".tmp")
         try {

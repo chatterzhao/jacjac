@@ -1,0 +1,127 @@
+package dev.aircontrol.daemon.setup
+
+import dev.aircontrol.daemon.terminal.TmuxConfig
+import dev.aircontrol.daemon.terminal.TmuxInstaller
+import java.nio.file.Path
+
+/**
+ * `daemon deps` —— 把环境依赖摊开给用户看，并且能装。
+ *
+ * ## 为什么要有这个界面
+ *
+ * tmux / Tailscale 都是**可选**的：没有它们，AirControl 照样跑，只是**少几个能力**。
+ * 但"可选"这件事对用户来说最容易被误读成两种极端 ——
+ * 要么以为不装就没法用（于是被劝退），要么以为没用（于是永远享受不到）。
+ *
+ * 所以这个界面**必须正面回答**：它是什么、有它能做什么、没有它少什么。
+ * 见 [Dependency] 的注释。
+ *
+ * ## 两种调用方式
+ *
+ * - `daemon deps` —— 只看（**只读，不联网、不改任何东西**）
+ * - `daemon deps install` —— 把能装的装上（tmux），并顺手把推荐配置安排好
+ *
+ * ⚠️ 和 `daemon setup` 一样，**这是服务端本地入口，不是 `/ws` 上的消息** ——
+ * 它会往用户机器上装东西。理由见 [TmuxInstaller] 的注释。
+ */
+object DepsCli {
+
+    fun run(args: List<String>): Int {
+        val home = Path.of(System.getProperty("user.home"))
+        return when (args.firstOrNull() ?: "status") {
+            "status", "list" -> {
+                print(home)
+                0
+            }
+            "install" -> install(home)
+            else -> {
+                println("用法：daemon deps [status|install]")
+                2
+            }
+        }
+    }
+
+    /** 只看：把每一项的作用与能力摊开。 */
+    fun print(home: Path = Path.of(System.getProperty("user.home"))) {
+        val deps = Dependencies.all(home)
+        println()
+        println("── 环境依赖 ─────────────────────────────────────────────")
+        println("这些都是**可选**的：没有也能用，只是会少几个能力。")
+        println()
+        deps.forEach { dep ->
+            val mark = if (dep.present) "✓ 已安装" else "— 未安装"
+            println("  $mark  ${dep.name}")
+            println("      作用    ${dep.role}")
+            if (dep.present) {
+                dep.gives.forEach { println("      能做    $it") }
+            } else {
+                println("      没有它  —— 这些做不到：")
+                dep.missingCapabilities.forEach { println("                · $it") }
+                if (dep.installable) {
+                    println("      怎么装  `daemon deps install` 可以直接帮你装（不用管理员权限）")
+                }
+                dep.manualHint?.let { println("      或者    $it") }
+            }
+            println()
+        }
+        println("────────────────────────────────────────────────────────")
+        println()
+    }
+
+    /**
+     * 把能自动装的装上，并**顺手把推荐配置安排好**。
+     *
+     * 全程不提问 —— 所以 `install.sh` 能在装完执行端之后直接调它，
+     * 让用户"装完就是配好的"。
+     *
+     * 装不上**不是错误**：只报告，返回 0。没有 tmux 只是少几个能力，
+     * 不该让安装脚本整体失败（那会让用户以为 AirControl 装坏了）。
+     */
+    fun install(home: Path = Path.of(System.getProperty("user.home"))): Int {
+        val dep = Dependencies.tmux(home)
+
+        if (dep.present) {
+            println("==> tmux 已经装好了，跳过下载")
+            ensureConfig(home)
+            return 0
+        }
+        if (!dep.installable) {
+            println("==> 本机平台没有官方 tmux 构建（Windows 上本来就没有），跳过。")
+            println("    没有 tmux 也能用，只是少了：${dep.missingSummary}")
+            return 0
+        }
+
+        println("==> 下载官方 tmux 构建（tmux/tmux-builds）…")
+        val plan = TmuxInstaller.plan()
+        if (plan == null) {
+            println("    ✗ 拿不到官方构建（没网或 GitHub 访问不了）。")
+            println("      不影响使用，只是少了：${dep.missingSummary}")
+            return 0
+        }
+        println("    版本 ${plan.tag}，产物 ${plan.asset}")
+
+        val installed = TmuxInstaller.installDetailed(plan, home)
+        if (!installed.ok) {
+            println("    ✗ 没装上：${installed.reason}")
+            println("      不影响使用，只是少了：${dep.missingSummary}")
+            return 0
+        }
+        println("    ✓ 已装到 ${installed.installed}")
+
+        ensureConfig(home)
+        return 0
+    }
+
+    /** 把推荐设置安排好 —— 装完 tmux 之后紧接着做，用户不用再管。 */
+    private fun ensureConfig(home: Path) {
+        println("==> 配置 tmux（鼠标滚动、历史行数、ESC 延迟等）…")
+        val result = runCatching { TmuxConfig.apply(home) }.getOrNull()
+        if (result == null) {
+            println("    ✗ 写配置失败，不影响 tmux 本身能否使用")
+            return
+        }
+        println("    设置文件 ${TmuxConfig.settingsPath(home)}")
+        println("    ${result.note}（${result.configFile}）")
+        result.backup?.let { println("    改前的备份：$it") }
+    }
+}

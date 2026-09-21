@@ -120,6 +120,8 @@
 | **Windows 执行端** | ✅ | 四平台产物齐全（Windows x64 + macOS Intel 都有了）。**无 tmux 时 `/term` 降级为登录 PowerShell**，已在真 Windows 10 22H2 上实测：握手 101、回显 `PS C:\Users\…>`、且**用户自己的 profile 被加载**（所以别名机制在 Windows 上有效） |
 | **CI 构建 + 本地自动降级** | ✅ | `release.sh` 默认**派发 CI 构建**，CI 不可用时自动转本地。降级只在「CI 根本没跑起来」时发生，**CI 真失败不降级**（否则会咽掉原因、发出未经 CI 验证的产物）。本地能出全四平台（macOS 另一个架构靠 `clang -arch` 交叉编） |
 | **打包命名与打包规则收敛到一份实现** | ✅ | `scripts/pack-daemon.sh`，CI 与本地都调它 |
+| **没有 tmux 就当场问一句、帮你装** | ✅ | `TmuxInstaller`。检测包管理器（brew/apt-get/dnf/yum/pacman/zypper/apk）→ 问 y/N → 装 → 让它重新探测。**只在交互式**触发（没人应答会卡住启动）、**绝不从 `/ws` 触发**（那是"给配对设备开装软件的口子"）、装不上照常跑。真 TTY 里两个分支都实测过 |
+| **tmux 会话配置为手机而设** | ✅ | 收敛成一处 `configureSession`，并加了 `history-limit 50000`（tmux 默认才 2000 行，手机上翻两下就到底）。**只动会话级选项** —— 用户的 tmux 会话和我们共用同一个 server，动全局会波及他自己；有测试盯着这条边界 |
 
 ---
 

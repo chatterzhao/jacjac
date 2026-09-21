@@ -300,4 +300,27 @@ class PtyShellLaunchTest {
             assertEquals(first, t.available, "缓存后每次结果都应一致")
         }
     }
+
+    /**
+     * `refreshAvailability()` 之后仍然**如实**、且可以反复调。
+     *
+     * 它存在的唯一理由是「刚装完 tmux」那一下：探测结果缓存过，不刷新的话
+     * `available` 会一直说"没有" —— 用户看到「✓ tmux 装好了」，然后会话管理
+     * 照样报 E004，等于白装。
+     *
+     * ⚠️ **这条测试测不到那个转变本身**（false → true）：`available` 的探测是
+     * 子进程继承 JVM 的环境变量，测试里改不了 PATH，造不出"装完就有了"。
+     * 那个转变是靠**真跑一遍**验的：用一个只会写标记文件的假 `brew`，
+     * 在真 TTY 里答 y，确认命令确实被执行、并且打印了"装好了"。
+     * 这里只锁住"刷新不改变事实、且能重复调"。
+     */
+    @Test
+    fun `refreshAvailability 之后仍然如实且可重复调用`() {
+        val t = TmuxSession()
+        val first = t.available
+        t.refreshAvailability()
+        assertEquals(first, t.available, "刷新后结果应与本机实际一致")
+        t.refreshAvailability()
+        assertEquals(first, t.available, "刷新可以反复调")
+    }
 }

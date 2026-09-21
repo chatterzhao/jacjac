@@ -45,16 +45,57 @@ object AiSetupCli {
             printStatus(home)
             println()
             println("  [1] 新增档案      [2] 删除档案")
-            println("  [3] 同步别名      [0] 退出")
+            println("  [3] 同步别名      [4] 环境依赖（tmux 等）")
+            println("  [0] 退出")
             print("选择: ")
             when (readLine()?.trim()) {
                 "1" -> addProfile(home)
                 "2" -> removeProfile(home)
                 "3" -> sync(home)
+                "4" -> depsMenu(home)
                 "0", null -> return 0
                 else -> println("  （不认识的选项）")
             }
         }
+    }
+
+    /**
+     * 环境依赖那一屏。
+     *
+     * ## 为什么要放在这里
+     *
+     * tmux / Tailscale 都是**可选**的：没有它们 AirControl 照样跑，只是**少几个能力**。
+     * 但"可选"最容易被误读成两个极端 —— 以为不装就没法用（被劝退），
+     * 或者以为没用（于是永远享受不到）。
+     *
+     * 所以这一屏**正面回答**：它是什么、有它能做什么、没有它少什么（见 [Dependency]），
+     * 并且**能装的当场就装**。装的是官方构建，不用 sudo、不用包管理器。
+     *
+     * 装完**顺手把推荐配置安排好**（tmux 的鼠标滚动、历史行数、ESC 延迟等）——
+     * 用户不该为了"好用"再去研究一遍 tmux 配置。
+     */
+    private fun depsMenu(home: Path) {
+        // 先摊开讲清楚：是什么、有它能做什么、没有它少什么
+        DepsCli.print(home)
+
+        val installable = Dependencies.all(home).filter { it.installable && !it.present }
+        if (installable.isEmpty()) {
+            println("  能自动装的都已经装好了。")
+            print("  回车返回: ")
+            readLine()
+            return
+        }
+
+        println("  能帮你自动装：${installable.joinToString("、") { it.name }}")
+        print("  现在装吗？[y/N] ")
+        if (readLine()?.trim()?.lowercase() !in listOf("y", "yes", "是")) {
+            println("  已跳过。想装随时回来选 [4]。")
+            return
+        }
+        println()
+        DepsCli.install(home)
+        print("  回车返回: ")
+        readLine()
     }
 
     // ── 打印现状 ──────────────────────────────────────────────────────────────
