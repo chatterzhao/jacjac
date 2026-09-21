@@ -104,3 +104,76 @@ class PreflightTest {
         assertTrue(out.contains("dnf install tmux"), "缺 RHEL 系的安装命令")
     }
 }
+
+/**
+ * 「这条网卡算不算虚拟的」—— 决定连接卡里推荐哪个局域网地址。
+ *
+ * ## 为什么值得测
+ *
+ * 实测（Windows 10 22H2，装过 WSL）：连接卡把局域网地址推荐成了
+ * **`172.24.48.1`**（`vEthernet (WSL)` 虚拟交换机），而真正能用的是
+ * `192.168.43.160`。地址看着完全像局域网，**但只有宿主机自己能连** ——
+ * 手机照着填必然失败，而用户完全不知道为什么。
+ *
+ * 反过来，**漏判只是多一条没用的地址；误判掉真网卡，用户就少一条能用的路**。
+ * 所以下面既测"该排掉的排掉了"，也测"真网卡一个都不能被误伤"。
+ */
+class VirtualNicTest {
+
+    @Test
+    fun `认得出常见的虚拟网卡`() {
+        val virtual = listOf(
+            "vEthernet (WSL)",                       // Windows 上实测踩到的那个
+            "vEthernet (Default Switch)",            // Hyper-V
+            "Hyper-V Virtual Ethernet Adapter",
+            "VirtualBox Host-Only Ethernet Adapter",
+            "VMware Network Adapter VMnet1",
+            "Docker Bridge",
+            "vboxnet0",
+            "bridge0",
+            // 注：`lo0` 这类回环**不在这里** —— 它在更上层就被 `!isLoopback` 滤掉了，
+            // 轮不到这个函数（先前把它写进期待值是我测试写错了）。
+        )
+        for (name in virtual) {
+            assertTrue(Preflight.looksVirtualNic(name), "「$name」应当被判为虚拟网卡")
+        }
+    }
+
+    /** **真网卡一个都不能误伤** —— 误判的代价是用户少一条能用的路。 */
+    @Test
+    fun `真网卡不会被误判`() {
+        val real = listOf(
+            "en0",                                   // macOS 有线/无线
+            "en1",
+            "Wi-Fi",
+            "Ethernet",
+            "以太网",
+            "Realtek PCIe GbE Family Controller",
+            "Intel(R) Wi-Fi 6 AX201 160MHz",
+            "utun3",                                 // ⚠️ 见下
+        )
+        for (name in real.filter { it != "utun3" }) {
+            assertFalse(Preflight.looksVirtualNic(name), "「$name」是真网卡，不该被排掉")
+        }
+    }
+
+    /**
+     * ⚠️ **`utun*` 故意不在排除列表里。**
+     *
+     * macOS 上 Tailscale 的接口就是 `utun*`。要是在网卡层面把它滤掉，
+     * Tailscale 检测直接废掉 —— 所以虚拟网卡的判断**只在「这条地址算不算
+     * 局域网」那一步用**，不在整个循环里用（见 `Preflight.inspect` 的注释）。
+     */
+    @Test
+    fun `utun 不算虚拟网卡 否则会废掉 Tailscale 检测`() {
+        assertFalse(
+            Preflight.looksVirtualNic("utun3"),
+            "macOS 的 Tailscale 接口就是 utun*，滤掉它 Tailscale 就检测不到了",
+        )
+    }
+
+    @Test
+    fun `空名字不炸`() {
+        assertFalse(Preflight.looksVirtualNic(""))
+    }
+}

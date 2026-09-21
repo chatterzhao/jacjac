@@ -101,10 +101,8 @@ object Preflight {
                                 ts.add(ip)
                             a is Inet6Address && ip.startsWith("fd7a:115c:a1e0:") ->
                                 tsV6.add(ip)
-                            a is Inet4Address && (
-                                a.isSiteLocalAddress || ip.startsWith("192.168.") ||
-                                    ip.startsWith("10.") || ip.startsWith("172.")
-                                ) -> lan.add(ip)
+                            a is Inet4Address && a.isSiteLocalAddress &&
+                                !isVirtualNic(ni) -> lan.add(ip)
                             a.isLoopbackAddress || a.isLinkLocalAddress -> {}
                             // 别的 IPv6 大多是链路本地/临时地址，写进连接卡只会让人困惑。
                             // 这些**只收 IPv4** —— 用户要在手机上手输，v6 太长了。
@@ -209,6 +207,56 @@ object Preflight {
         add("  Linux:   ip -4 addr show | grep inet")
         add("  Windows: ipconfig | findstr IPv4")
     }
+
+    /**
+     * 是不是**虚拟网卡**的地址（WSL / Hyper-V / Docker / VMware / VirtualBox…）。
+     *
+     * ## 为什么必须排除
+     *
+     * 实测（Windows 10 22H2，装过 WSL）：连接卡把局域网地址推荐成了
+     * **`172.24.48.1`** —— 那是 `vEthernet (WSL)` 这个虚拟交换机的地址。
+     * 它在 RFC1918 里、看着完全像局域网，但**只有宿主机自己能连**：
+     *
+     *     真正的局域网地址是 192.168.43.160
+     *     连接卡却让人填 172.24.48.1  ← 手机必定连不上，且用户不知道为什么
+     *
+     * ## 为什么只看名字，而且**只在判局域网时**用它
+     *
+     * - Java 的 `isVirtual()` 在这些适配器上返回 false（它们是"真"网卡），所以只能看名字。
+     * - ⚠️ **不能在整个网卡层面过滤**：macOS 上 Tailscale 的接口就是 `utun*`，
+     *   滤掉它 Tailscale 检测直接废掉。所以只在「这条地址算不算局域网」那一步用。
+     *
+     * 宁可漏判也不要误判：漏判只是连接卡上多一条没法用的地址；
+     * 误判掉真网卡，用户就少一条**能用**的路。
+     */
+    private fun isVirtualNic(ni: NetworkInterface): Boolean {
+        val name = runCatching { ni.displayName }.getOrNull()
+            ?: runCatching { ni.name }.getOrNull().orEmpty()
+        return looksVirtualNic(name)
+    }
+
+    /**
+     * [isVirtualNic] 的纯函数形态 —— 把名字判断摘出来才测得到
+     *（`NetworkInterface` 造不出假对象，只能真插一块网卡）。
+     */
+    internal fun looksVirtualNic(nicName: String): Boolean {
+        val name = nicName.lowercase()
+        if (name.isEmpty()) return false
+        return VIRTUAL_NIC_HINTS.any { it in name }
+    }
+
+    /** 虚拟网卡名字里的特征词。见 [isVirtualNic] 的说明。 */
+    private val VIRTUAL_NIC_HINTS = listOf(
+        "vethernet",   // Hyper-V 的 vEthernet (...)，WSL2 用的就是它
+        "hyper-v",
+        "virtualbox",
+        "vbox",
+        "vmware",
+        "docker",
+        "wsl",
+        "loopback",
+        "bridge",
+    )
 
     /**
      * 把报告打出来。

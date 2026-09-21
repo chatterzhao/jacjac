@@ -80,6 +80,17 @@ cd aircontrol\daemon        # ⚠️ 包里有层 daemon\ 目录
 .\bin\daemon.bat --ws-port 8080 --pin 1234 --session aircontrol
 ```
 
+> **Windows 上要放行防火墙**，否则手机连不进来（而且现象是"连不上"，不会提示原因）。
+> 用管理员 PowerShell 跑一次即可（只需一次）：
+>
+> ```powershell
+> netsh advfirewall firewall add rule name="AirControl 8080" dir=in action=allow protocol=TCP localport=8080
+> ```
+>
+> 不想用了就删掉：把 `add` 换成 `delete`，其余参数一样。
+>
+> 另外 Windows 上没有 tmux，执行端会自动降级（终端照常开，只是断线不保现场）。
+
 > - `--pin` 换成你自己的，**别用示例里的 1234**
 > - `--ws-port` 默认 8080，被占用就换一个
 > - `--session` 是会话名，用来跟机器上已有的 tmux 会话区分开（Windows 上没有 tmux，这一项不起作用）
