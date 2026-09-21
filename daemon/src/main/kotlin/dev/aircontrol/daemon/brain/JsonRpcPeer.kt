@@ -1,0 +1,210 @@
+package dev.aircontrol.daemon.brain
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.io.Closeable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+/** 服务端发过来的一个请求（审批就走这条）。 */
+data class ServerRequest(val id: JsonElement, val method: String, val params: JsonElement)
+
+/** 服务端发过来的一条通知（单向，不用回）。 */
+data class ServerNotification(val method: String, val params: JsonElement)
+
+/** 对端用 JSON-RPC 错误回了我们。 */
+class JsonRpcException(val code: Int, override val message: String, val data: JsonElement?) :
+    RuntimeException("$message (code=$code)")
+
+/**
+ * **通用 JSON-RPC 管路** —— 也不认识任何具体协议。
+ *
+ * ## 三条设计要求（都是被实测逼出来的）
+ *
+ * 1. **不要求 `jsonrpc` 字段存在。**
+ *    实测 codex `app-server` 的响应是 `{"id":1,"result":{…}}` —— **没有**
+ *    `jsonrpc:"2.0"`。按严格 JSON-RPC 解析会直接失败。ACP 那边则是严格带的。
+ *    所以判据只能是"有没有 `id` + 有没有 `result`/`error`"。
+ * 2. **必须支持「服务端发起的请求」。**
+ *    审批不是我们问它、它答 —— 而是它反过来问我们「这条命令能跑吗」。
+ *    ACP 叫 `session/request_permission`，codex 叫 `CommandExecutionRequestApproval`，
+ *    **形状完全一样**：有 `id`、有 `method`，我们要回一个同 `id` 的响应。
+ *    这正是"结构化审批"能落地的那一环，所以核心必须原生支持。
+ * 3. **通知要能区分"没 id"** —— 有 `method` 但没 `id` 就是通知，不用回。
+ */
+class JsonRpcPeer(
+    private val transport: AgentProcess,
+    private val scope: CoroutineScope,
+    /**
+     * 服务端发起请求时的处理者。
+     *
+     * 返回 `null` 表示"这个方法我不认识"，会按 JSON-RPC 规范回 `-32601` ——
+     * **不能静默不回**，那会让对端一直等（审批就挂住了）。
+     */
+    private val onServerRequest: suspend (ServerRequest) -> JsonElement? = { null },
+) : Closeable {
+
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
+    private val nextId = AtomicLong(1)
+
+    private val _notifications = MutableSharedFlow<ServerNotification>(extraBufferCapacity = 512)
+
+    /** 服务端推来的通知流。UI 的事件就用它。 */
+    val notifications: SharedFlow<ServerNotification> get() = _notifications
+
+    /** 收到过多少个"服务端请求"（审批）—— 冒烟测试与验收用。 */
+    @Volatile
+    var serverRequestCount: Int = 0
+        private set
+
+    private var pump: kotlinx.coroutines.Job? = null
+
+    /** 启动读循环。 */
+    fun start(): JsonRpcPeer {
+        pump = scope.launch {
+            for (output in transport.messages) {
+                when (output) {
+                    // 不是协议报文（横幅/警告之类）——只记，不当成通道坏了
+                    is AgentOutput.NonJson -> println("[brain] 非协议输出：${output.line.take(120)}")
+                    is AgentOutput.Json -> dispatch(output.value)
+                }
+            }
+            // 通道关了：把所有还在等的请求放掉，免得调用方挂死
+            pending.values.forEach { it.cancel() }
+            pending.clear()
+        }
+        return this
+    }
+
+    private suspend fun dispatch(message: JsonElement) {
+        val obj = runCatching { message.jsonObject }.getOrNull() ?: return
+        val id = obj["id"]
+        val method = obj["method"]?.jsonPrimitive?.contentOrNull
+
+        when {
+            // ① 响应：有 id，且带 result 或 error
+            id != null && (obj.containsKey("result") || obj.containsKey("error")) -> {
+                pending.remove(idKey(id))?.let { waiting ->
+                    val error = obj["error"]
+                    if (error != null) {
+                        val e = error.jsonObject
+                        waiting.completeExceptionally(
+                            JsonRpcException(
+                                code = e["code"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: -1,
+                                message = e["message"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                data = e["data"],
+                            ),
+                        )
+                    } else {
+                        waiting.complete(obj["result"] ?: JsonPrimitive(""))
+                    }
+                }
+            }
+
+            // ② **服务端发起的请求**：有 id 且有 method —— 审批走这条
+            id != null && method != null -> {
+                serverRequestCount++
+                val request = ServerRequest(id, method, obj["params"] ?: JsonObject(emptyMap()))
+                launchHandle(request)
+            }
+
+            // ③ 通知：有 method、没 id
+            method != null -> {
+                _notifications.tryEmit(ServerNotification(method, obj["params"] ?: JsonObject(emptyMap())))
+            }
+        }
+    }
+
+    private fun launchHandle(request: ServerRequest) {
+        scope.launch {
+            val result = runCatching { onServerRequest(request) }
+            val response = result.fold(
+                onSuccess = { value ->
+                    if (value == null) errorResponse(request.id, -32601, "Method not found: ${request.method}")
+                    else buildJsonObject { put("id", request.id); put("result", value) }
+                },
+                onFailure = { errorResponse(request.id, -32603, it.message ?: "handler failed") },
+            )
+            transport.send(response)
+        }
+    }
+
+    private fun errorResponse(id: JsonElement, code: Int, message: String): JsonObject = buildJsonObject {
+        put("id", id)
+        put(
+            "error",
+            buildJsonObject {
+                put("code", code)
+                put("message", message)
+            },
+        )
+    }
+
+    /**
+     * 发一个请求并等响应。
+     *
+     * 超时**必须有**：对端卡住（或根本不认这个方法）时不能让调用方无限等 ——
+     * 执行端里那种"看起来在跑其实早挂了"的状态最难查。
+     */
+    suspend fun request(method: String, params: JsonElement, timeoutMs: Long = 30_000): JsonElement {
+        val id = JsonPrimitive(nextId.getAndIncrement())
+        val deferred = CompletableDeferred<JsonElement>()
+        pending[idKey(id)] = deferred
+
+        transport.send(
+            buildJsonObject {
+                put("jsonrpc", "2.0")
+                put("id", id)
+                put("method", method)
+                put("params", params)
+            },
+        )
+
+        return try {
+            withTimeout(timeoutMs) { deferred.await() }
+        } catch (e: TimeoutCancellationException) {
+            pending.remove(idKey(id))
+            throw JsonRpcException(-32000, "等待 $method 响应超时（${timeoutMs}ms）", null)
+        }
+    }
+
+    /** 发一条通知（不需要响应）。 */
+    fun notify(method: String, params: JsonElement) {
+        transport.send(
+            buildJsonObject {
+                put("jsonrpc", "2.0")
+                put("method", method)
+                put("params", params)
+            },
+        )
+    }
+
+    override fun close() {
+        pump?.cancel()
+        transport.close()
+    }
+
+    /**
+     * id 归一化成字符串当 map 键。
+     *
+     * JSON-RPC 允许 id 是数字**或字符串**（ACP 与 codex 目前都用数字，
+     * 但规范允许字符串）。归一化之后两种都能关联上，不用分两套。
+     */
+    private fun idKey(id: JsonElement): String {
+        val p = id as? JsonPrimitive
+        return if (p?.isString == true) "s:${p.content}" else "n:${p?.content}"
+    }
+}

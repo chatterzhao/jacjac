@@ -173,9 +173,14 @@
 | 交付 | 状态 | 说明 |
 |---|---|---|
 | ~~「同一会话热切换大脑」~~ | ✅ | **已改判**：那是文档描述错误，不是未实现。真实设计是**一机多脑**，见 §1.4 / §4.1 |
-| Codex `app-server` 接入（L2 的另一半） | ⬜ | 现在只有 Claude hooks |
-| ACP 接入（L1） | ⬜ | 约 37 个 agent 可用；adapter 需逐个验证并锁版本 |
-| L3 结构化输出（只读） | ⬜ | 无审批通道，只能读 |
+| **受管子进程 + JSON-RPC 通用核心**（B 的前置） | ✅ | `daemon/.../brain/`（`AgentProcess` + `JsonRpcPeer`）。**同一套核心同时带起 ACP 与 codex 两种真实协议**（测试里真握手验过，不是纸面主张）。设计 + 三张对照表见 [structured-brain.md](structured-brain.md) |
+| Codex `app-server` 接入（L2 的另一半） | ⬜ | 现在只有 Claude hooks。**通用核心已就位**，增量主要是适配器 |
+| ACP 接入（L1） | 🟡 | 协议已稳定到 **v1**（README 明写）、官方 JSON Schema 可得、`gemini --experimental-acp` 已能握手。**待做**：适配器 + `session/request_permission` 接到手机的批准按钮 |
+| L3 结构化输出（只读） | ⬜ | 无审批通道，只能读。`claude --output-format stream-json` 的 `result` 里**自带 token/成本** —— 顺带能交付 Phase C 的成本透明 |
+
+> **B 的关键是那条通用核心，而不是某一个协议。** 先做原型验过才敢定：
+> 同一份代码同时吃下两种形状不同的真实协议，且协议差异只出现在各约 30 行的适配器里。
+> **不做成每来一个 CLI 就特判一次** —— 那就不叫管道了。
 
 ### Phase C — 感知与透明
 
