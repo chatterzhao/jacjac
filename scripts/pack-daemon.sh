@@ -145,6 +145,62 @@ fi
 
 OUT="${OUT_DIR}/${ARTIFACT}"
 
+# ---- 把官方 tmux 构建捎进包里 --------------------------------------------------
+#
+# ## 为什么塞进包，而不是让用户装的时候去下
+#
+# GitHub 在国内**时通时断**：实测一台国内 Linux 30 秒只拉到 78%（约 26 KB/s）
+# 就断了，另一台直接 `Failed to connect to github.com port 443` 超时。
+# 而 `daemon deps install` 是要**替用户装**的 —— 装不上的话这个功能就白做了。
+#
+# CI 跑在 Azure，拉 GitHub 很快。所以**发版时**拉一次、随包发出去：
+# 用户从 Gitee 下我们的包（国内快），装 tmux 时**完全不需要网络**。
+#
+# 安全性也更好：包本身已经在 `SHA-256SUMS` 里，tmux 二进制跟着它一起受校验；
+# 不用另立一套"清单 + 校验和"。
+#
+# ## 拉不到不是错误
+#
+# 本地发版时 GitHub 可能连不上。那就**不捎**，包照常产出 ——
+# `daemon deps install` 还有一条"直接去 GitHub 下"的退路（见 TmuxInstaller）。
+bundle_tmux() {
+    local stage="$1" os_seg="$2" arch_seg="$3"
+
+    local tag asset url vendor
+    tag="$(curl -fsSL --max-time 30 \
+        "https://api.github.com/repos/tmux/tmux-builds/releases/latest" 2>/dev/null \
+        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
+    [ -n "$tag" ] || { echo "    （拿不到 tmux 版本号，这次不捎 tmux）"; return 0; }
+
+    asset="tmux-${tag#v}-${os_seg}-${arch_seg}.tar.gz"
+    url="https://github.com/tmux/tmux-builds/releases/download/${tag}/${asset}"
+
+    vendor="${stage}/vendor"
+    mkdir -p "$vendor"
+    if ! curl -fL --retry 3 --retry-delay 2 --retry-all-errors \
+            --connect-timeout 20 --max-time 180 \
+            -o "${vendor}/${asset}" "$url" 2>/dev/null; then
+        echo "    （下不到 ${asset}，这次不捎 tmux）"
+        rmdir "$vendor" 2>/dev/null || true
+        return 0
+    fi
+
+    # LICENSES：再分发别人的二进制要带许可证（tmux 是 ISC）。
+    curl -fsSL --max-time 60 -o "${vendor}/tmux-LICENSES.tar.gz" \
+        "https://github.com/tmux/tmux-builds/releases/download/${tag}/LICENSES.tar.gz" 2>/dev/null || true
+
+    echo "    已捎上 tmux ${tag}（${asset}）"
+}
+
+# Windows 没有官方 tmux 构建（那边本来也没有 tmux），不用捎
+if [ "$PLATFORM" != "windows-x64" ]; then
+    case "$PLATFORM" in
+        macos-arm64) bundle_tmux "$STAGE" macos arm64 ;;
+        macos-x64)   bundle_tmux "$STAGE" macos x86_64 ;;
+        linux-x64)   bundle_tmux "$STAGE" linux x86_64 ;;
+    esac
+fi
+
 # ---- 打包 --------------------------------------------------------------------
 
 # 排除模式：Linux / Windows 包里不要 macOS 的 dylib（理由见文件头）。

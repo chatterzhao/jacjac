@@ -84,4 +84,74 @@ class TmuxInstallerTest {
         if (os.startsWith("Windows")) return // Windows 本来就没有，见上
         assertTrue(TmuxInstaller.supported(), "本机（$os / ${System.getProperty("os.arch")}）应当有官方构建")
     }
+
+    // ── 包内捎带的那份 ───────────────────────────────────────────────────────
+
+    /**
+     * 从 `java.class.path` 反推发行目录、找出 `vendor/tmux-*.tar.gz`。
+     *
+     * 这条路是**给国内网络准备的**：GitHub 时通时断，而打包时 CI 在 Azure、拉得很快。
+     * 所以 tmux 构建随包发出去，用户装的时候**完全不需要网络**。
+     */
+    @Test
+    fun `能从发行目录里找到捎带的 tmux`() {
+        val dist = java.nio.file.Files.createTempDirectory("airctl-dist").toFile()
+        try {
+            val lib = java.io.File(dist, "lib").apply { mkdirs() }
+            val vendor = java.io.File(dist, "vendor").apply { mkdirs() }
+            java.io.File(lib, "daemon.jar").createNewFile()
+            java.io.File(vendor, "tmux-3.7c-macos-arm64.tar.gz").createNewFile()
+            java.io.File(vendor, "tmux-LICENSES.tar.gz").createNewFile()
+
+            // classpath 里 jar 都在 <dist>/lib/，所以退两级就是 <dist>/
+            val found = TmuxInstaller.bundledTarball(java.io.File(lib, "daemon.jar").absolutePath)
+
+            assertEquals(
+                "tmux-3.7c-macos-arm64.tar.gz",
+                found?.fileName?.toString(),
+                "应当找到厂商包，且**不能**把 LICENSES 当成 tmux",
+            )
+        } finally {
+            dist.deleteRecursively()
+        }
+    }
+
+    /** 没有 `vendor/` 时返回 null —— 说明这是个开发构建，得走联网那条路。 */
+    @Test
+    fun `没有 vendor 目录时返回 null`() {
+        val dist = java.nio.file.Files.createTempDirectory("airctl-dist2").toFile()
+        try {
+            val lib = java.io.File(dist, "lib").apply { mkdirs() }
+            java.io.File(lib, "daemon.jar").createNewFile()
+            assertNull(TmuxInstaller.bundledTarball(java.io.File(lib, "daemon.jar").absolutePath))
+        } finally {
+            dist.deleteRecursively()
+        }
+    }
+
+    /** classpath 为空（比如在 IDE 里）也不能抛。 */
+    @Test
+    fun `classpath 为空时不抛`() {
+        assertNull(TmuxInstaller.bundledTarball(null))
+        assertNull(TmuxInstaller.bundledTarball(""))
+    }
+
+    /**
+     * **没有可用的来源时，必须给出原因**，不能只说"没成功"。
+     *
+     * 这条是被实际排障逼出来的：一开始失败只报"下载或解压失败"，
+     * 分不清是没网、下载被截断、还是解压炸了 —— 查了半天。
+     */
+    @Test
+    fun `没有来源时给出明确原因`() {
+        // 传一个不存在的 plan 也不行：bundledTarball 在有 vendor 的环境里可能非空，
+        // 所以这里只断言"要么成功、要么有原因"，不能两个都空。
+        val result = TmuxInstaller.installDetailed(null)
+        if (!result.ok) {
+            assertTrue(
+                !result.reason.isNullOrBlank(),
+                "失败必须带原因，否则线上只能看到一个'没成功'",
+            )
+        }
+    }
 }

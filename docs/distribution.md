@@ -105,7 +105,35 @@ gh secret set GITEE_ACCESS_TOKEN --repo <私有仓>  # 粘贴 Gitee 令牌
 >
 > 四个 zip 解压出来都是 `daemon/bin/` + `daemon/lib/`，跑 `bin/daemon`
 > （Windows 是 `bin/daemon.bat`）。
+>
+> **macOS / Linux 的包里还捎带了一份官方 tmux 构建**（`daemon/vendor/`，
+> 约 650 KB，含许可证）。见下面「为什么 tmux 要随包发」。
 **需要 Java 17+**；打包内置 JRE（jlink）属后续工作。
+
+## 2.5 为什么 tmux 要随包发
+
+执行端需要 tmux：没有它，会话管理就是残的（新建/切换/重开会话全报 E004、
+断线丢现场、手机上看不到实时画面）。而**真实用户不会自己去敲 `brew install tmux`**，
+所以 `daemon deps install` 会替他装。
+
+装的是 **`tmux/tmux-builds`** —— tmux 组织自己发的构建，约 1MB 的静态二进制，
+只依赖系统 libc（实测 `otool -L` 只有 `libSystem` + `libresolv`）。
+**不用 sudo、不用包管理器、不需要交互**。
+
+**但它挂在 GitHub 上，而国内时通时断。** 实测：
+- 一台国内 Linux：30 秒只拉到 78%（约 26 KB/s）就被截断
+- 另一台：直接 `Failed to connect to github.com port 443` 超时
+
+而 CI 跑在 Azure，拉 GitHub 很快。所以**发版时拉一次、随包发出去**
+（`scripts/pack-daemon.sh` 里的 `bundle_tmux`）：用户从 Gitee 下我们的包（国内快），
+`daemon deps install` 时**完全不需要网络**。
+
+顺带解决了完整性：包本身已经在 `SHA-256SUMS` 里，tmux 二进制跟着它一起受校验，
+不用另立一套「清单 + 校验和」。再分发也合规 —— 包内附了官方的 `LICENSES.tar.gz`
+（tmux 是 ISC 许可）。
+
+> 拉不到**不是错误**：本地发版时 GitHub 可能连不上，那就**不捎**，包照常产出。
+> `TmuxInstaller` 还有一条「直接去 GitHub 下」的退路。
 
 ## 3. 发布令牌（必读）
 

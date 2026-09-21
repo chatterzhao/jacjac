@@ -91,14 +91,23 @@ object DepsCli {
             return 0
         }
 
-        println("==> 下载官方 tmux 构建（tmux/tmux-builds）…")
-        val plan = TmuxInstaller.plan()
-        if (plan == null) {
-            println("    ✗ 拿不到官方构建（没网或 GitHub 访问不了）。")
-            println("      不影响使用，只是少了：${dep.missingSummary}")
-            return 0
+        println("==> 装 tmux")
+
+        // 包里捎带的那份**优先** —— 用它就完全不需要网络。
+        // 这很重要：GitHub 在国内时通时断，而这一步是替用户做的。
+        val bundled = runCatching { TmuxInstaller.bundledTarball() }.getOrNull()
+
+        // ⚠️ **有包内自带的时候不要去问网络。** 问一次 GitHub API 要 30 秒超时，
+        //    而那个结果我们根本用不上 —— 在国内就是让用户白等半分钟。
+        val plan = if (bundled != null) {
+            println("    用包里自带的那份（不需要联网）：${bundled.fileName}")
+            null
+        } else {
+            println("    包里没带，得从 GitHub 下官方构建（国内可能很慢或连不上）…")
+            TmuxInstaller.plan().also { p ->
+                if (p != null) println("    官方版本 ${p.tag}，产物 ${p.asset}")
+            }
         }
-        println("    版本 ${plan.tag}，产物 ${plan.asset}")
 
         val installed = TmuxInstaller.installDetailed(plan, home)
         if (!installed.ok) {

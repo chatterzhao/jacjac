@@ -109,17 +109,49 @@ object TmuxInstaller {
     }
 
     /**
+     * 包**自己捎带**的那份官方 tmux 构建（`vendor/tmux-*.tar.gz`），没有则 null。
+     *
+     * ## 为什么优先用它
+     *
+     * GitHub 在国内时通时断（实测一台国内 Linux 30 秒只拉到 78% 就断了，
+     * 另一台直接连不上）。而打包时 CI 在 Azure，拉 GitHub 很快 ——
+     * 所以**发版时**就把它捎进包里了（见 `scripts/pack-daemon.sh`）。
+     *
+     * 于是用户装 tmux **完全不需要网络**。而且包本身已经在 `SHA-256SUMS` 里，
+     * 这个二进制跟着一起受校验，不用另立一套清单。
+     *
+     * 定位方式和 `libaircontrol_capture.dylib` 一样：从 `java.class.path` 反推
+     * 发行目录（jar 都在 `<dist>/lib/`，所以退两级就是 `<dist>/`）。
+     */
+    internal fun bundledTarball(classPath: String? = System.getProperty("java.class.path")): Path? {
+        val roots = classPath.orEmpty().split(java.io.File.pathSeparator)
+            .filter { it.endsWith(".jar") }
+            .mapNotNull { java.io.File(it).parentFile?.parentFile }
+
+        return roots.asSequence()
+            .map { it.toPath().resolve("vendor") }
+            .filter { Files.isDirectory(it) }
+            .flatMap { dir -> (dir.toFile().listFiles() ?: emptyArray()).asSequence() }
+            .map { it.toPath() }
+            .firstOrNull {
+                val n = it.fileName.toString()
+                n.startsWith("tmux-") && n.endsWith(".tar.gz") && !n.contains("LICENSES")
+            }
+    }
+
+    /**
      * 真的去装。
      *
-     * 下载用了**重试 + 断点续传**：GitHub 在国内经常是"能连、但很慢、还断"，
-     * 实测在一台国内 Linux 上 30 秒只拉到 78%（约 26 KB/s）就被截断。
-     * `--retry` 配合 `-C -` 能让断掉的那次接着传，而不是从头再来 ——
-     * 这种网络下，这比加大超时有用得多。
+     * **优先用包里捎带的那份**（[bundledTarball]），没有才联网下。
+     *
+     * 联网那条路用了**重试 + 断点续传**：GitHub 在国内经常是"能连、但很慢、还断"，
+     * 实测一台国内 Linux 上 30 秒只拉到 78%（约 26 KB/s）就被截断。
+     * `--retry` 配合 `-C -` 能让断掉的那次接着传，而不是从头再来。
      *
      * 全程**不问任何问题**，所以能被 `install.sh` 直接调用。
      */
     fun installDetailed(
-        plan: Plan,
+        plan: Plan?,
         home: Path = Path.of(System.getProperty("user.home")),
     ): InstallResult {
         val target = Tmux.managed(home)
@@ -127,20 +159,29 @@ object TmuxInstaller {
             ?: return InstallResult(null, "建不了临时目录")
 
         return try {
-            val tarball = tmp.resolve(plan.asset)
-
-            val dl = ProcessBuilder(
-                "curl", "-fL",
-                "--retry", "5", "--retry-delay", "2", "--retry-all-errors",
-                "-C", "-",                       // 断了接着传，不从头来
-                "--connect-timeout", "20",
-                "--max-time", DOWNLOAD_TIMEOUT_SEC,
-                "-o", tarball.toString(), plan.url,
-            ).redirectErrorStream(true).start()
-            val dlExit = dl.waitFor()
-            val dlErr = dl.inputStream.bufferedReader().readText().trim().takeLast(200)
-            if (dlExit != 0) {
-                return InstallResult(null, "下载失败（curl $dlExit）：$dlErr")
+            val bundled = bundledTarball()
+            val tarball: Path
+            val from = if (bundled != null) {
+                tarball = bundled
+                "包内自带（${bundled.fileName}）"
+            } else {
+                if (plan == null) return InstallResult(null, "包里没带 tmux，联网也拿不到官方版本号")
+                val downloaded = tmp.resolve(plan.asset)
+                val dl = ProcessBuilder(
+                    "curl", "-fL",
+                    "--retry", "5", "--retry-delay", "2", "--retry-all-errors",
+                    "-C", "-",                       // 断了接着传，不从头来
+                    "--connect-timeout", "20",
+                    "--max-time", DOWNLOAD_TIMEOUT_SEC,
+                    "-o", downloaded.toString(), plan.url,
+                ).redirectErrorStream(true).start()
+                val dlExit = dl.waitFor()
+                val dlErr = dl.inputStream.bufferedReader().readText().trim().takeLast(200)
+                if (dlExit != 0) {
+                    return InstallResult(null, "下载失败（curl $dlExit）：$dlErr")
+                }
+                tarball = downloaded
+                "刚从 GitHub 下的（${plan.asset}）"
             }
 
             // 官方包里就一个 `tmux`
@@ -149,12 +190,12 @@ object TmuxInstaller {
             val untarExit = untar.waitFor()
             val untarErr = untar.inputStream.bufferedReader().readText().trim().takeLast(200)
             if (untarExit != 0) {
-                return InstallResult(null, "解压失败（tar $untarExit）：$untarErr")
+                return InstallResult(null, "解压失败（tar $untarExit，来自 $from）：$untarErr")
             }
 
             val extracted = tmp.resolve("tmux")
             if (!Files.isRegularFile(extracted)) {
-                return InstallResult(null, "解压出来没有 tmux 这个文件")
+                return InstallResult(null, "解压出来没有 tmux 这个文件（来自 $from）")
             }
 
             Files.createDirectories(target.parent)
@@ -165,7 +206,7 @@ object TmuxInstaller {
             // 用户拿到的是"装好了但一用就失败"，最难查。
             if (!runs(target)) {
                 runCatching { Files.deleteIfExists(target) } // 别留个坏二进制在那儿冒充装好了
-                return InstallResult(null, "装好的 tmux 跑不起来（可能是架构不对或被截断）")
+                return InstallResult(null, "装好的 tmux 跑不起来（来自 $from）—— 架构不对或被截断")
             }
             InstallResult(target, null)
         } catch (e: Exception) {
