@@ -62,10 +62,19 @@ object FakeAcpAgent {
     /**
      * 一轮**正常**跑完会推出多少条 `session/update`。
      *
-     * 3 条正文 + 1 条思考 + 1 条工具调用 + 1 条用量 + 1 条命令表 = 7。
+     * 3 条正文 + 1 条思考 + 1 条工具调用 + 1 条工具更新 + 1 条用量 + 1 条命令表 = 8。
      * 测试断言这个数字，形状变了就要显式改这里 —— 免得"少了一条"没人发现。
      */
-    const val UPDATES_PER_TURN = 7
+    const val UPDATES_PER_TURN = 8
+
+    /**
+     * 一轮在**转录里**该留下几条。
+     *
+     * = [UPDATES_PER_TURN] **减 1**：`tool_call` 和它的 `tool_call_update`
+     * 是**同一张卡片**，消费方要就地更新而不是追加 ——
+     * 所以"转录条数"本身就证明了合并发生了（而不是重复刷出两张卡）。
+     */
+    const val TRANSCRIPT_ENTRIES_PER_TURN = UPDATES_PER_TURN - 1
 
     private val _PERMISSION_FILE = "FAKE_ACP_PERMISSION_FILE"
     private val _OPTION_KINDS = "FAKE_ACP_OPTION_KINDS"
@@ -278,11 +287,19 @@ object FakeAcpAgent {
                             put("text", "我在想…")
                         }
                     }
-                    // 工具调用：标题要能显示给人看
+                    // 工具调用：标题要能显示给人看。先"跑着呢"…
                     update("tool_call") {
                         put("toolCallId", "tc-1")
                         put("title", "rm -rf /tmp/whatever")
                         put("kind", "execute")
+                        put("status", "in_progress")
+                    }
+                    // …再"跑完了"。同一张卡片**就地更新**，不能变成两张 ——
+                    // 注意更新报文**故意不带 title**（真 agent 也常这样），
+                    // 于是"覆盖掉标题"这个错会被抓出来。
+                    update("tool_call_update") {
+                        put("toolCallId", "tc-1")
+                        put("status", "completed")
                     }
                     // 用量：官方 schema 里 used/size 必填、cost 可选。
                     // 形状照实测的 opencode 抄（含 cost），这样成本解析才被测到。

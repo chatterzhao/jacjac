@@ -1,0 +1,262 @@
+package dev.aircontrol.daemon.brain.acp
+
+import dev.aircontrol.daemon.integration.BrainSpec
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.sync.Mutex
+
+/** 转录里的一条。手机断线重连后靠它把上面的区域补回来。 */
+data class AcpEvent(
+    val kind: String,
+    val text: String?,
+    /** 同一张工具卡片的多次更新靠它配对（`tool_call` → `tool_call_update`）。 */
+    val toolCallId: String?,
+    /** 仅工具卡片：官方 `ToolCallStatus`（跑着呢/跑完了/失败了）。 */
+    val status: String?,
+    val atMs: Long,
+)
+
+/**
+ * 会话级状态 —— 界面要**一直显示**的那些，不是滚过去的那些。
+ *
+ * 成本条、命令面板、能力按钮都属于这一类：它们不是"某一条消息"，
+ * 而是"这个会话现在是什么样"。手机重连后要先拿到它才能正确渲染。
+ */
+data class AcpBrainState(
+    val brain: String,
+    val label: String,
+    val sessionId: String?,
+    val agentSummary: String?,
+    /** agent 自报的能力 —— **界面按它来**（决定图片/音频按钮是否可用）。 */
+    val promptImage: Boolean,
+    val promptAudio: Boolean,
+    val usage: AcpUsage?,
+    val commands: List<AcpCommand>,
+    val busy: Boolean,
+    /**
+     * 非空 = 卡在登录上。带上 agent 自己报的登录方式，
+     * 界面才能给出一条可走的路（`terminal` 型的要开终端窗口）。
+     */
+    val authRequired: List<AcpAuthMethod>,
+)
+
+/**
+ * 一輪还没跑完就又想发一条。
+ *
+ * 为什么是**报错**而不是排队：ACP 的一个会话同时只有一轮
+ *（`session/cancel` 的语义就是"取消**那个**正在跑的轮次"）。
+ * 排队的话，用户连敲三条会按他没想到的顺序执行，而他以为只是"发得快了点" ——
+ * 这跟 `ApprovalBroker` 拒绝第二条待批是同一条原则：
+ * **分辨不清的次序比明确的拒绝更危险**。
+ */
+class AcpBusyException(message: String) : Exception(message)
+
+/**
+ * **把一次 ACP 会话接到我们的通道上。**
+ *
+ * [AcpSession] 只管协议；这个类管会话的**生命期与状态**：
+ *
+ * | 管什么 | 为什么不能省 |
+ * |---|---|
+ * | 转录缓冲（[transcript]） | 终端视图靠 tmux 保住重连体验，结构化视图得自己保住 |
+ * | 轮次串行化 | 一个会话同时只有一轮；排队会让用户敲的三条按意外顺序跑 |
+ * | 会话级状态（[state]） | 成本条/命令面板不是"某条消息"，重连后要先拿到它 |
+ * | 登录失败 → 可读状态 | 未登录是实测里最常见的拦路虎，不能让它表现成"卡住" |
+ *
+ * ## 审批：直接复用**已有**那条通道的语义
+ *
+ * [onApproval] 返回 `true`/`false`/`null`，与 `ApprovalBroker.awaitDecision`
+ * 一模一样 —— `null`（没人决定/超时/没手机在线）翻成 ACP 的 `cancelled`，
+ * 交回 agent 自己的策略。**管道不替水源裁决。**
+ */
+class AcpBrain(
+    val spec: BrainSpec,
+    private val cwd: String,
+    private val scope: CoroutineScope,
+    private val onApproval: suspend (AcpApproval) -> Boolean?,
+    private val onEvent: (AcpEvent) -> Unit = {},
+    private val onState: (AcpBrainState) -> Unit = {},
+    private val bufferLimit: Int = DEFAULT_BUFFER_LIMIT,
+) : AutoCloseable {
+
+    private var session: AcpSession? = null
+
+    /** 转录缓冲（有上限）。断线重连时先把它补回界面。 */
+    private val buffer = ArrayDeque<AcpEvent>()
+
+    /** 轮次锁：`tryLock` 失败就明确报错，不排队。 */
+    private val turnLock = Mutex()
+
+    @Volatile
+    private var busy = false
+
+    @Volatile
+    private var authRequired: List<AcpAuthMethod> = emptyList()
+
+    @Volatile
+    private var usage: AcpUsage? = null
+
+    @Volatile
+    private var commands: List<AcpCommand> = emptyList()
+
+    @Volatile
+    private var agentSummary: String? = null
+
+    @Volatile
+    private var promptImage = false
+
+    @Volatile
+    private var promptAudio = false
+
+    @Volatile
+    private var closed = false
+
+    /** 现在的会话级状态快照。 */
+    fun state(): AcpBrainState = AcpBrainState(
+        brain = spec.command,
+        label = spec.label,
+        sessionId = session?.sessionId,
+        agentSummary = agentSummary,
+        promptImage = promptImage,
+        promptAudio = promptAudio,
+        usage = usage,
+        commands = commands,
+        busy = busy,
+        authRequired = authRequired,
+    )
+
+    /** 转录快照（重连补屏用）。 */
+    fun transcript(): List<AcpEvent> = synchronized(buffer) { buffer.toList() }
+
+    /**
+     * 起 agent、握手、开会话。
+     *
+     * 登录没完成时**不抛**：把 [AcpBrainState.authRequired] 填上，让界面给出
+     * 一条可走的路。抛异常的话调用方只剩"报错"这一种表达方式，而用户需要的是
+     * "用哪种方式登录"。
+     */
+    suspend fun open(env: Map<String, String> = emptyMap()) {
+        val command = spec.acpCommand()
+            ?: error("${spec.command} 没有已验证的 ACP 启动参数 —— 它只能走终端")
+        val created = try {
+            AcpSession.open(
+                command = command,
+                cwd = cwd,
+                scope = scope,
+                onApproval = onApproval,
+                onUpdate = { update -> handleUpdate(update) },
+                env = env,
+            )
+        } catch (e: AcpAuthRequiredException) {
+            authRequired = e.methods
+            // 会话没建成，但状态要报出去 —— 界面据此显示"去登录"
+            agentSummary = "需要登录：${e.methods.joinToString { it.name }}"
+            emitState()
+            return
+        }
+        session = created
+        agentSummary = created.agent.summary()
+        promptImage = created.agent.promptImage
+        promptAudio = created.agent.promptAudio
+        emitState()
+    }
+
+    private fun handleUpdate(update: AcpUpdate) {
+        // 会话级状态先更新（成本条/命令面板要立刻亮），再决定要不要进转录
+        update.usage?.let { usage = it }
+        if (update.commands.isNotEmpty()) commands = update.commands
+
+        val event = AcpEvent(
+            kind = update.kind,
+            text = update.text,
+            toolCallId = update.toolCallId,
+            status = update.status,
+            atMs = System.currentTimeMillis(),
+        )
+        synchronized(buffer) { appendOrReplace(event) }
+        onEvent(event)
+        emitState()
+    }
+
+    /**
+     * 同一张工具卡片**就地更新**，不要再追加一条。
+     *
+     * agent 发的是 `tool_call`（开始）然后若干 `tool_call_update`（进度）。
+     * 追加的话手机上会刷出一串几乎一样的卡片，而它们其实是**同一件事**。
+     */
+    private fun appendOrReplace(event: AcpEvent) {
+        val id = event.toolCallId
+        if (id != null) {
+            val idx = buffer.indexOfLast { it.toolCallId == id }
+            if (idx >= 0) {
+                val old = buffer[idx]
+                // 三处保留，都是为了不让卡片在界面上"跳一下"：
+                // · kind 保留首条的 —— 卡片始终是"工具卡片"，不会中途换身份
+                // · text 只在更新真的带了标题时才换（更新报文常常不带 title，
+                //   直接覆盖会把标题抹成空）
+                // · atMs 保留首条的 —— 那是这张卡片**开始**的时间
+                buffer[idx] = old.copy(
+                    text = event.text ?: old.text,
+                    status = event.status ?: old.status,
+                )
+                return
+            }
+        }
+        buffer.addLast(event)
+        while (buffer.size > bufferLimit) buffer.removeFirst()
+    }
+
+    /**
+     * 发一轮。[AcpBusyException] = 上一轮还在跑（**不排队**，见类注释）。
+     */
+    suspend fun send(text: String): AcpTurnResult {
+        val s = session ?: throw IllegalStateException(
+            if (authRequired.isNotEmpty()) "还没登录，先把登录走完" else "会话还没打开",
+        )
+        if (!turnLock.tryLock()) {
+            throw AcpBusyException("这一轮还在跑 —— 先取消，或者等它结束再发")
+        }
+        try {
+            busy = true
+            emitState()
+            return s.prompt(text)
+        } finally {
+            busy = false
+            turnLock.unlock()
+            emitState()
+        }
+    }
+
+    /** 请求停下当前这一轮（`session/cancel`）。 */
+    fun cancelTurn() {
+        session?.cancelTurn()
+    }
+
+    /**
+     * 走 agent 自己的登录流程（`terminal` 型的会被 [AcpSession] 拦掉 ——
+     * 那种要另开一个终端窗口）。成功后重新 [open]。
+     */
+    suspend fun authenticate(methodId: String) {
+        session?.authenticate(methodId)
+        // 登录是在**建会话之前**失败的，所以登录成功后必须重新开会话
+        if (authRequired.isNotEmpty()) {
+            authRequired = emptyList()
+            open()
+        }
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        runCatching { session?.close() }
+        session = null
+    }
+
+    private fun emitState() {
+        onState(state())
+    }
+
+    companion object {
+        /** 转录缓冲上限。手机屏幕上看不到那么多，留太多只是吃内存。 */
+        const val DEFAULT_BUFFER_LIMIT = 500
+    }
+}

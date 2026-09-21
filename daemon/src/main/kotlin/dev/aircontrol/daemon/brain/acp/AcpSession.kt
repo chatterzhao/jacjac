@@ -354,8 +354,16 @@ class AcpSession private constructor(
                     update["content"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
                 }
                 "tool_call", "tool_call_update" -> {
+                    // ⚠️ **只放人能读的标题，没有就是 null** —— 绝不能退回 toolCallId。
+                    //
+                    // 退回 id 的后果是实测抓出来的：`tool_call_update` 通常**不带 title**，
+                    // 于是它的 text 变成 "tc-1"（非 null），合并时就把好标题**覆盖掉了** ——
+                    // 卡片标题被抹成一串内部 id，而它看起来像"工具名"。
+                    //
+                    // 这里的 `null` 表示"这条更新没带来新信息"，与"标题是空字符串"是两回事。
+                    // 消费方要占位时，它手上有 toolCallId 可以用（那是它自己的事）。
                     update["title"]?.jsonPrimitive?.contentOrNull
-                        ?: update["toolCallId"]?.jsonPrimitive?.contentOrNull
+                        ?: update["name"]?.jsonPrimitive?.contentOrNull
                 }
                 "plan" -> update["entries"]?.jsonArray?.size?.let { "$it 步计划" }
                 "session_info_update" -> update["title"]?.jsonPrimitive?.contentOrNull
@@ -377,6 +385,11 @@ class AcpSession private constructor(
                 } else {
                     null
                 },
+                status = if (kind == "tool_call" || kind == "tool_call_update") {
+                    update["status"]?.jsonPrimitive?.contentOrNull
+                } else {
+                    null
+                },
             )
         }.getOrElse { AcpUpdate(kind = "unknown", text = null, raw = params) }
     }
@@ -395,6 +408,12 @@ data class AcpUpdate(
     val commands: List<AcpCommand> = emptyList(),
     /** 仅 `tool_call` / `tool_call_update`：同一张卡片的多次更新靠它配对。 */
     val toolCallId: String? = null,
+    /**
+     * 仅 `tool_call` / `tool_call_update`。官方 `ToolCallStatus`：
+     * `pending` / `in_progress` / `completed` / `failed`。
+     * 卡片要从"跑着呢"变成"跑完了"，靠的就是它。
+     */
+    val status: String? = null,
 )
 
 /**
