@@ -201,10 +201,28 @@ class TmuxSession(
             ?.stdout?.trim()?.ifBlank { null }
         // 窗口名取命令名，会话清单里一眼能认出跑的是什么
         val name = command.substringAfterLast('/').substringBefore(' ')
+
+        // ⚠️ **不能把命令直接交给 `new-window`。**
+        //
+        // 实测（同一条别名，两种发法）：
+        //   A. `tmux new-window "airctl-xxx"`        → **别名不展开**，什么也没发生
+        //   B. 先 `new-window`（不带命令）再 send-keys 发命令 + 回车 → ✅ 正常
+        //
+        // 原因：带了命令的 new-window 不走交互式 shell，**不读 `.zshrc`**，
+        // 所以别名不存在。
+        //
+        // 而我们的「快速启动」**正是靠别名**——别名里带着 `--settings` 指向
+        // 那个档案的配置。用 A 的话，用户点了半天，起来的还是个默认配置的 CLI。
+        //
+        // 所以必须先建窗口（拿到一个交互式 shell），再把命令**当键盘输入发进去**。
         val args = mutableListOf("tmux", "new-window", "-t", current, "-n", name)
         cwd?.let { args.addAll(listOf("-c", it)) }
-        args.add(command)
         val result = run(*args.toTypedArray())
+        if (result.exitCode == 0 && command.isNotBlank()) {
+            // 给新窗口的 shell 一点启动时间（要读 .zshrc，别抢在它前面发）
+            Thread.sleep(SHELL_READY_MS)
+            typeLine(command)
+        }
         return if (result.exitCode == 0) {
             OpenResult(ok = true)
         } else {
@@ -268,6 +286,17 @@ class TmuxSession(
      * 让上层那些本来就有的 `exitCode != 0` 分支去处理 ——
      * **功能降级，而不是整条连接崩掉** ✓
      */
+    private companion object {
+        /**
+         * 新建窗口后等多久再发命令。
+         *
+         * 新窗口的 shell 要先读 `.zshrc` 才会认识我们的别名——抢在它前面
+         * `send-keys` 的话，命令会在别名定义出来之前就被执行，报 command not found。
+         * 实测这个值是够的；宁可多等一点，也不要让用户点了没反应。
+         */
+        const val SHELL_READY_MS = 400L
+    }
+
     private fun run(vararg cmd: String): ProcessResult {
         val proc = try {
             ProcessBuilder(*cmd).start()
