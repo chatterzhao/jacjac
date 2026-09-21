@@ -190,7 +190,7 @@ class DeviceSession(val device: Device) {
             changed()
         }
         session.onAcpEvent = { event ->
-            acpEvents = (acpEvents + event).takeLast(ACP_EVENT_LIMIT)
+            acpEvents = mergeAcpEvent(acpEvents, event)
             changed()
         }
         session.onAcpTurnDone = { done ->
@@ -285,3 +285,34 @@ class DeviceSession(val device: Device) {
  * 这里这层管的是**界面**这一份。
  */
 private const val ACP_EVENT_LIMIT = 400
+
+/**
+ * 追加一条转录事件；**工具卡片就地更新，不追加成第二张**。
+ *
+ * agent 发的是 `tool_call`（开始）然后若干 `tool_call_update`（进度）。
+ * 照单全收的话手机上会刷出一串几乎一样的卡片，而它们其实是**同一件事** ——
+ * 真机实测就是这个表现。
+ *
+ * daemon 侧的转录缓冲有一份同样的规则（`AcpBrain.appendOrReplace`）。
+ * 两边都要有：daemon 那份管它自己的缓冲，这份管**手机屏幕上看到的**。
+ *
+ * 合并时保留三样，都是为了卡片不在界面上"跳一下"：
+ * · 首条的 `atMs`（那是这张卡片**开始**的时间）
+ * · 首条的 `kind`（卡片始终是"工具卡片"，不中途换身份）
+ * · 首条的可读标题（更新报文常常不带 `title`，直接覆盖会把标题抹成空）
+ */
+private fun mergeAcpEvent(list: List<AcpEvent>, event: AcpEvent): List<AcpEvent> {
+    val id = event.toolCallId
+    if (id != null) {
+        val idx = list.indexOfLast { it.toolCallId == id }
+        if (idx >= 0) {
+            val old = list[idx]
+            val merged = old.copy(
+                text = event.text ?: old.text,
+                status = event.status ?: old.status,
+            )
+            return list.toMutableList().also { it[idx] = merged }
+        }
+    }
+    return (list + event).takeLast(ACP_EVENT_LIMIT)
+}
