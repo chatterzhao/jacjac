@@ -72,13 +72,13 @@ skill    ── 最省事（AI 全包：判断平台、装依赖、配 CLI）
 
 | 位置 | 放什么 |
 |---|---|
-| `~/.airctl-auth/<档案名>/` | **只放 AirControl 管的东西**——每个档案一个目录 |
+| `~/airctl-ai-auth/<档案名>/` | **只放 AirControl 管的东西**——每个档案一个目录 |
 | 用户的 `~/.claude/`、`~/.codex/` | **一个字节都不碰** |
 
 参考 `~/.ai-auth` 那套（目录名编码语义 + 每个工具一个当前槽位），
 但**用自己的目录**，两边互不干扰。
 
-**这样做的直接好处**：用户卸载时**整个删掉 `~/.airctl-auth/` 就行**，
+**这样做的直接好处**：用户卸载时**整个删掉 `~/airctl-ai-auth/` 就行**，
 他自己的 AI 配置毫发无损。
 
 ---
@@ -100,16 +100,18 @@ skill    ── 最省事（AI 全包：判断平台、装依赖、配 CLI）
 **注意最后两行**：有的指向**文件**、有的指向**目录**。
 所以我们的存储不能假设"一个档案 = 一个 json 文件"，得**按目录组织、由启动方式去指**。
 
-### `~/.airctl-auth/` 的结构
+### `~/airctl-ai-auth/` 的结构
+
+**目录名 = 别名名**，一一对应，不用记两套。
 
 ```
-~/.airctl-auth/
-  <档案名>/                     例：claude-ds-flash
-    tool                        这个档案是哪个 CLI：claude / codex / opencode / cline
-    meta.json                   AirControl 自己的元数据：显示名、创建时间（不放进 CLI 的配置里）
-    config/                     该 CLI 的配置，**用 CLI 自己的格式**
-      settings.json             （Claude / OpenCode：单文件）
-      或 auth.json + config.toml + …（Codex：多文件）
+~/airctl-ai-auth/
+  airctl-dsh-ds-flash-auto/          一个档案 = 一个别名
+    tool                             dsh          ← 冗余存一份，方便脚本判断
+    meta.json                        显示名、创建时间（AirControl 自己的元数据）
+    config/                          该 CLI 的配置，**用 CLI 自己的格式**
+      settings.json                  （Claude / OpenCode：单文件）
+      或 auth.json + config.toml + …  （Codex：多文件）
 ```
 
 **两条设计约束**：
@@ -119,50 +121,60 @@ skill    ── 最省事（AI 全包：判断平台、装依赖、配 CLI）
 2. **`config/` 目录整体交给 CLI**。Codex 会往里写 `history.jsonl` 之类的运行时数据，
    我们**不读、不解析、不同步**——那是它的地盘。
 
-### 别名怎么生成
+### 别名命名
 
-用一个统一的命名 `airctl-<档案名>`，具体形式按 `tool` 分支：
-
-```zsh
-# Claude Code
-alias airctl-claude-ds='claude --settings "$HOME/.airctl-auth/claude-ds/config/settings.json"'
-
-# OpenCode
-alias airctl-opencode-ds='OPENCODE_CONFIG="$HOME/.airctl-auth/opencode-ds/config/settings.json" opencode'
-
-# Codex（注意是指向目录）
-alias airctl-codex-ds='CODEX_HOME="$HOME/.airctl-auth/codex-ds/config" codex'
-
-# Cline
-alias airctl-cline-ds='cline --config "$HOME/.airctl-auth/cline-ds/config"'
+```
+airctl - <工具> - <提供商> - <模型> - <权限>
+  │        │        │         │        └─ 权限模式
+  │        │        │         └────────── 模型
+  │        │        └──────────────────── 提供商
+  │        └───────────────────────────── 工具
+  └────────────────────────────────────── 固定前缀（AirControl）
 ```
 
-**用 `$HOME` 而不是写死的绝对路径**——这样整个 `~/.airctl-auth/` 连同别名
+**例**：`airctl-dsh-ds-flash-auto`
+
+```
+dsh    工具（DeepSeek harness）
+ds     提供商（DeepSeek）
+flash  模型（flash 档）
+auto   权限模式（自动批准，即完全权限）
+```
+
+**权限模式 `auto` 的含义要写明白**：它对应各 CLI 自己的"跳过权限确认"开关
+（Claude Code 的 `--dangerously-skip-permissions` 就是这一类）。
+**这是一个危险档位**——用它意味着 AI 在执行端可以不经确认直接动手。
+所以：
+
+- 它必须是**命名里显式可见的一段**，不能藏在配置里
+- 界面上要**能一眼看出当前选的是不是 auto**
+
+> 其他权限模式（如每次都要批准）暂未定，等实现时再定名。
+
+### 启动方式（按 `tool` 分支）
+
+```zsh
+# Claude Code           —— 指向**文件**
+alias airctl-claude-ds-pro-auto='claude --settings "$HOME/airctl-ai-auth/airctl-claude-ds-pro-auto/config/settings.json"'
+
+# OpenCode              —— 指向**文件**
+alias airctl-opencode-ds-flash-auto='OPENCODE_CONFIG="$HOME/airctl-ai-auth/airctl-opencode-ds-flash-auto/config/settings.json" opencode'
+
+# Codex                 —— 指向**目录**
+alias airctl-codex-ds-pro-auto='CODEX_HOME="$HOME/airctl-ai-auth/airctl-codex-ds-pro-auto/config" codex'
+
+# Cline                 —— 指向**目录**
+alias airctl-cline-ds-flash-auto='cline --config "$HOME/airctl-ai-auth/airctl-cline-ds-flash-auto/config"'
+
+# dsh（DeepSeek harness）—— 写法待确认，先按它自己的文档来
+alias airctl-dsh-ds-flash-auto='...'
+```
+
+**用 `$HOME` 而不是写死的绝对路径**——这样整个 `~/airctl-ai-auth/` 连同别名
 可以整体搬到另一台机器（或换个用户）而不用改。
 
 > ⚠️ 参考的 `~/.ai-auth` 那套用的是写死的绝对路径（`/Users/<用户名>/...`）。
 > 我们改进这一点：**写 `$HOME`**。
-
-### 档案名怎么起
-
-参考 `~/.ai-auth` 的命名习惯——**把语义编进名字，一眼能看出是什么**：
-
-```
-claude-apikey-ds-flash-auto      工具-认证方式-提供商-模型-变体
-codex-apikey-ds-pro-auto
-```
-
-**但不要照抄**：`apikey` / `account` 这类区分是我们不需要的
-（那是"用谁的钱"的问题，不归管道管）。建议简化为：
-
-```
-claude-ds-flash      claude + DeepSeek + flash 模型
-codex-ds-pro
-```
-
-字母数字和 `-`，**不带空格、不带 `/`**——因为它会进别名和路径。
-
----
 
 ## 4. 手机 App 的界面划分
 
@@ -192,7 +204,7 @@ codex-ds-pro
 ### 4.1 快速启动的底层
 
 点一个档案 → **tmux 新建会话**（tmux 没装则自动装）→ 执行对应的别名
-（如 `airctl-claude-ds`）。
+（如 `airctl-dsh-ds-flash-auto`）。
 
 **别名怎么来**：安装/配置时写进 shell 配置。但这块有个**必须守住的底线**：
 
@@ -212,7 +224,7 @@ codex-ds-pro
 | 阶段 | 做什么 | 依赖 |
 |---|---|---|
 | **1** | skill 补全工具安装说明 | 无（纯文档） |
-| **2** | 执行端：工具的检测 / 安装 / 写配置接口 | `~/.airctl-auth/` 格式定稿 |
+| **2** | 执行端：工具的检测 / 安装 / 写配置接口 | `~/airctl-ai-auth/` 格式定稿 |
 | **3** | 手机 App：设置里的「安装与配置」折叠区 | 阶段 2 |
 | **4** | 手机 App：抽屉右上 `+` 快速启动 | 阶段 2、3（要有档案可列） |
 | **5** | shell 配置的安全读写（含 Windows 抽象） | 独立，风险最高，单独做单独测 |
