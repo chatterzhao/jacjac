@@ -83,6 +83,87 @@ skill    ── 最省事（AI 全包：判断平台、装依赖、配 CLI）
 
 ---
 
+## 3.5 AI CLI 的配置怎么放：参考 `~/.ai-auth` 的做法
+
+**这一节是设计的核心**，因为「每个 CLI 的配置方式都不一样」——不是我们想设计成
+这样，是它们本来就是这样。
+
+### 它们各自的指定方式（实测）
+
+| CLI | 怎么指定配置 | 配置的**形态** |
+|---|---|---|
+| **Claude Code** | `claude --settings <文件>` | **单个文件** `settings.json` |
+| **OpenCode** | `OPENCODE_CONFIG=<文件> opencode` | **单个文件** `settings.json` |
+| **Codex** | `CODEX_HOME=<目录> codex` | **一整个目录**（`auth.json`、`config.toml`、`history.jsonl`…） |
+| **Cline** | `cline --config <目录>` | **一个目录** |
+
+**注意最后两行**：有的指向**文件**、有的指向**目录**。
+所以我们的存储不能假设"一个档案 = 一个 json 文件"，得**按目录组织、由启动方式去指**。
+
+### `~/.airctl-auth/` 的结构
+
+```
+~/.airctl-auth/
+  <档案名>/                     例：claude-ds-flash
+    tool                        这个档案是哪个 CLI：claude / codex / opencode / cline
+    meta.json                   AirControl 自己的元数据：显示名、创建时间（不放进 CLI 的配置里）
+    config/                     该 CLI 的配置，**用 CLI 自己的格式**
+      settings.json             （Claude / OpenCode：单文件）
+      或 auth.json + config.toml + …（Codex：多文件）
+```
+
+**两条设计约束**：
+
+1. **配置用 CLI 原生格式存**，我们不发明新格式。
+   否则 CLI 一升级改了格式，我们就要跟着改——**那就变成"适配"了**，而我们的定位是不需要适配。
+2. **`config/` 目录整体交给 CLI**。Codex 会往里写 `history.jsonl` 之类的运行时数据，
+   我们**不读、不解析、不同步**——那是它的地盘。
+
+### 别名怎么生成
+
+用一个统一的命名 `airctl-<档案名>`，具体形式按 `tool` 分支：
+
+```zsh
+# Claude Code
+alias airctl-claude-ds='claude --settings "$HOME/.airctl-auth/claude-ds/config/settings.json"'
+
+# OpenCode
+alias airctl-opencode-ds='OPENCODE_CONFIG="$HOME/.airctl-auth/opencode-ds/config/settings.json" opencode'
+
+# Codex（注意是指向目录）
+alias airctl-codex-ds='CODEX_HOME="$HOME/.airctl-auth/codex-ds/config" codex'
+
+# Cline
+alias airctl-cline-ds='cline --config "$HOME/.airctl-auth/cline-ds/config"'
+```
+
+**用 `$HOME` 而不是写死的绝对路径**——这样整个 `~/.airctl-auth/` 连同别名
+可以整体搬到另一台机器（或换个用户）而不用改。
+
+> ⚠️ 参考的 `~/.ai-auth` 那套用的是写死的绝对路径（`/Users/<用户名>/...`）。
+> 我们改进这一点：**写 `$HOME`**。
+
+### 档案名怎么起
+
+参考 `~/.ai-auth` 的命名习惯——**把语义编进名字，一眼能看出是什么**：
+
+```
+claude-apikey-ds-flash-auto      工具-认证方式-提供商-模型-变体
+codex-apikey-ds-pro-auto
+```
+
+**但不要照抄**：`apikey` / `account` 这类区分是我们不需要的
+（那是"用谁的钱"的问题，不归管道管）。建议简化为：
+
+```
+claude-ds-flash      claude + DeepSeek + flash 模型
+codex-ds-pro
+```
+
+字母数字和 `-`，**不带空格、不带 `/`**——因为它会进别名和路径。
+
+---
+
 ## 4. 手机 App 的界面划分
 
 **两个入口，职责不同——一个管「用」，一个管「管」。**
