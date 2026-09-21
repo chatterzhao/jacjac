@@ -170,6 +170,35 @@ GitHub Release 天然保留所有 tag，用户想回退旧版本直接下旧 tag
 `app/shared/build.gradle.kts` 目前只有 `androidTarget()`，`app/` 下只有 `androidApp`。
 所以 **workflow 里没有 iOS/鸿蒙 job——不是漏了，是代码不存在。**
 
+### 5.1.1 鸿蒙对 JDK 的要求：**17**，21+ 还不支持
+
+**结论：鸿蒙工具链目前锁 JDK 17。**
+
+证据（都是华为官方渠道）：
+
+- FAQ：[「JDK 版本不匹配导致编译失败」](https://developer.huawei.com/consumer/cn/doc/harmonyos-faqs/faqs-compiling-and-building-14)——
+  说明版本是**强校验**的，不匹配直接编译失败，不是警告
+- 开发者问答：[「HarmonyOS 在 PC 端如何安装 JDK21 或 25？**目前仅看到 JDK17**」](https://developer.huawei.com/consumer/cn/forum/topic/0201216292502490402)
+- 开发者问答：[「鸿蒙 PC 对 **JDK 21 及以上版本**的支持路线图是什么」](https://developer.huawei.com/consumer/cn/forum/topic/0208214238763794004)——
+  有用户在问路线图，说明**当时还没支持**
+
+**这对我们是个好消息：项目已经全用 JDK 17，不冲突。**
+
+```
+daemon/build.gradle.kts  jvmToolchain(17)
+client/build.gradle.kts  jvmToolchain(17)
+term/build.gradle.kts    jvmToolchain(17)
+.github/workflows/release.yml   java-version: "17"
+```
+
+> ⚠️ **但别把 JDK 和 NDK 搞混**：鸿蒙接入要点里有「entry 模块加 C++(NAPI) 支持」
+> （见 §5.2），那用的是 **NDK**，跟 JDK 是两回事。
+> 鸿蒙这边要额外准备的是 **DevEco Studio + SDK + NDK**，JDK 反而不用操心——
+> DevEco 自带一份（在它的 `jbr` 目录里）。
+
+**这也意味着**：将来做鸿蒙时，**根项目的 `jvmToolchain(17)` 不用动**。
+如果哪天鸿蒙跟进到 21，那时再评估要不要抬——**现在抬会同时把鸿蒙路堵死**。
+
 ### 5.2 但是：Kuikly 官方支持鸿蒙，而且模板就在手边
 
 本仓库装了 **13 个 Kuikly skill**（`.claude/skills/kuikly-*`），其中一个脚本能把
