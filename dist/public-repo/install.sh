@@ -154,14 +154,44 @@ ensure_portable_jre() {
         *) return 1 ;;
     esac
 
-    local url="https://api.adoptium.net/v3/binary/latest/17/ga/${os_seg}/${arch}/jre/hotspot/normal/eclipse"
-    say "没有 Java —— 下载便携 JRE 到 $jre_dir（不动系统）"
-    say "  来源：$url"
     local tmp="$PREFIX/.jre-dl.$$"
     mkdir -p "$PREFIX"
-    if ! curl -fSL --retry 3 -m 600 -o "$tmp" "$url" 2>/dev/null; then
-        rm -f "$tmp"
-        return 1
+
+    # ⚠️ **先试国内镜像，最后才退官方。**
+    #
+    # 实测（同一台国内机器，同样 6 秒）：
+    #   清华 TUNA      12 MB   ≈ 2.1 MB/s   → 44MB 约 22 秒
+    #   Adoptium 官方  ~0      ≈ 54 KB/s    → 44MB 约 14 分钟
+    # **差 40 倍。** 这和"GitHub Release 下载国内连得上、下不动"是同一类问题——
+    # 脚本别处都在防，唯独 JRE 这段原来没防。
+    #
+    # 镜像要列目录拿文件名（它不是 latest 这种重定向接口），
+    # 所以比官方多一次请求，但换来 40 倍速度，值。
+    say "没有 Java —— 下载便携 JRE 到 $jre_dir（不动系统）"
+
+    local mirror got=0
+    for mirror in \
+        "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jre/${arch}/${os_seg}" \
+        "https://mirror.nju.edu.cn/adoptium/17/jre/${arch}/${os_seg}" ; do
+        # 目录名两端不一致：Adoptium 用 mac，镜像也是 mac；保持一致
+        local fname
+        fname="$(curl -fsSL --connect-timeout 8 -m 25 "$mirror/" 2>/dev/null \
+            | grep -oE 'OpenJDK17U-jre_[^"]+\.tar\.gz' | sort -V | tail -1)"
+        [ -n "$fname" ] || continue
+        say "  试镜像：$mirror/$fname"
+        if curl -fSL --retry 2 --connect-timeout 10 -m 300 -o "$tmp" "$mirror/$fname" 2>/dev/null; then
+            got=1; break
+        fi
+    done
+
+    if [ "$got" != "1" ]; then
+        local url="https://api.adoptium.net/v3/binary/latest/17/ga/${os_seg}/${arch}/jre/hotspot/normal/eclipse"
+        say "  镜像都不通，退官方：$url"
+        say "  ⚠️ 国内从官方下可能要十几分钟，耐心等（或者挂代理）"
+        if ! curl -fSL --retry 3 -m 900 -o "$tmp" "$url" 2>/dev/null; then
+            rm -f "$tmp"
+            return 1
+        fi
     fi
     mkdir -p "$jre_dir"
     # 官方包的顶层是个带版本号的目录，剥掉它
