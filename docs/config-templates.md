@@ -303,6 +303,53 @@ claude --settings <我们的档案>.json --debug --print "x"
 
 **配置文件方式天然规避了这个**：文件路径由参数决定，**不参与环境变量的竞争**。
 
+## 3.6 参考实现：freely 的 `_apply_tool_alias_settings`
+
+**这件事别人做过，而且做法值得看清楚**（`my-freely` 项目
+`docs/system/workspace/scripts/runtime/tool-launchers.sh:358`）。
+
+### 它做什么
+
+```
+① 解析 alias          whence -v / type → 拿到 "xxx is an alias for <展开值>"
+② 抽取环境变量赋值     把展开值里的 CODEX_HOME=… / OPENCODE_CONFIG=… 逐个 export
+③ 抽取 --settings 路径
+④ 读那个 settings.json 的 env 段，再逐个 export（连 permissionMode 一并还原）
+```
+
+**注意第 ④ 步**：它**从配置文件里读 `env` 段，然后 export 出去**。
+也就是说——**那个文件的 `env` 段是权威来源**。这和 §3.3 的落地方案一致。
+
+### 但它和我们的场景不一样
+
+| | freely 的 ACP 模式 | 我们的场景（tmux 里跑 alias） |
+|---|---|---|
+| 走不走 shell | **不走** | **走** |
+| alias 会不会被展开 | ❌ 不会 | ✅ **会** |
+| 要不要手动还原 | ✅ **必须** | ❌ **不需要** |
+
+它的注释写得很直白：「**For ACP mode**, this is how per-alias settings are applied.」
+**它在"不经过 shell"时手动模拟了 shell 展开 alias 的效果** —— 这就是它那套存在的全部理由。
+
+### 所以我们要不要抄它
+
+**现在不用**——我们的路径是 `手机 → tmux → shell 执行 alias`，**alias 正常展开**，
+`CODEX_HOME=…` 之类的赋值会生效（claude 的优先级实测见 §3.5）。
+
+**但下面这几种情况必须照它做**，因为那些场景里 **alias 不会被展开**：
+
+| 场景 | 为什么 alias 不生效 |
+|---|---|
+| **协议化接入（ACP / app-server）** | CLI 是被当**子进程**拉起来的，不经过 shell —— 而 [roadmap](roadmap.md) 的 Phase B 正要做这个 |
+| **直接起进程**（不走 tmux） | 同上 |
+| **Windows** | 没有 `.zshrc`，alias 机制本来就残缺（见 [setup-and-tools.md](setup-and-tools.md) §4.2） |
+
+**那时候必须自己把配置文件的 `env` 读出来、设进子进程环境**，否则
+`CODEX_HOME` 不生效，CLI 会去读它自己的默认目录 —— **用户会觉得"我明明选了这个档案，怎么没用"**。
+
+> **一句话**：alias 是我们的"投递机制"，但它**依赖 shell**。
+> **凡是绕开 shell 的路径，都要自己把环境变量补上。**
+
 ## 4. 那"有的工具有多个配置文件"怎么办
 
 用户提到这点。**多文件工具的落地阶段要多写几个文件**，那由元数据描述：
