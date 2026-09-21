@@ -168,20 +168,27 @@ skill    ── 最省事（AI 全包：判断平台、装依赖、配 CLI）
 | **A. 支持传入** | 启动时能传文件或目录 | 配置放**我们的目录**，别名把路径传进去。**完全不碰它的默认目录** |
 | **B. 不支持** | 只认官方默认位置 | **实现时再定**。可能要借环境变量，或换 `HOME` 之类的包装方式；也可能那就只能"引导用户自己去配" |
 
-**已知属于 A 的（已实测）**：
+**已知属于 A 的（五个全部实测确认）**：
 
-| CLI | 传什么 | 形态 |
-|---|---|---|
-| **Claude Code** | `--settings <文件>` | 单文件 |
-| **Codex** | `CODEX_HOME=<目录>` | 一整个目录 |
-| **OpenCode** | `OPENCODE_CONFIG=<文件>` | 单文件 |
-| **Cline** | `--config <目录>` | 一个目录 |
+| CLI | 怎么指定 | 形态 | 验证手段 |
+|---|---|---|---|
+| **Claude Code** | `--settings <文件>` | 单文件 | `--help` |
+| **Codex** | `CODEX_HOME=<目录>` | **一整个目录** | `codex doctor` **打印出它实际用的路径** |
+| **OpenCode** | `OPENCODE_CONFIG=<文件>` | 单文件 | **独特标记对照**：设了它就读我的，不设就读默认 |
+| **Cline** | `--config <目录>`（另有 `--data-dir`） | 一个目录 | `--help` |
+| **dsh**（DeepSeek harness） | **`DSH_HOME=<目录>` + `--profile <名字>`** | 一个目录（`$DSH_HOME/profiles/<名字>/`） | 不传 `--profile` 时报 "`--profile <name> is required`" |
 
-**已知属于 B 的**：暂无——**还没逐个验证过**。
+**五个全部是 A 类** —— 意味着整套「配置放我们自己的目录、别名指过去」的方案
+**对这四个目标工具全部适用**，不会撞上"只认官方默认目录"的墙。
 
-> **实现某个工具时，第一步先验证它属于哪类。**
-> 办法：看它 `--help` 里有没有传配置路径的参数，或者它认不认某个环境变量。
-> **验证结果是 A 才往下做**；是 B 就先记下来，别硬凑。
+> **验证方法值得记下来**（下次加新 CLI 时照做）：
+> 1. 先看 `--help` / `<cmd> doctor` 里有没有传路径的参数或路径回显
+> 2. **环境变量不会出现在 `--help` 里**——opencode 就是这样。
+>    对靠环境变量的，**放一个独特标记进配置，设与不设各跑一次对照**，
+>    能读到标记才算数。
+> 3. 都不行才是 B 类。
+
+**已知属于 B 的**：暂无。
 
 ### 3.4.1 权限是配置的一部分，不是单独的机制
 
@@ -281,8 +288,8 @@ alias airctl-codex-ds-pro-auto='CODEX_HOME="$HOME/airctl-ai-auth/airctl-codex-ds
 # Cline                 —— 指向**目录**
 alias airctl-cline-ds-flash-auto='cline --config "$HOME/airctl-ai-auth/airctl-cline-ds-flash-auto/config"'
 
-# dsh（DeepSeek harness）—— 写法待确认，先按它自己的文档来
-alias airctl-dsh-ds-flash-auto='...'
+# dsh（DeepSeek harness）—— 实测确认走 DSH_HOME + profile
+alias airctl-dsh-ds-flash-auto='DSH_HOME="$HOME/airctl-ai-auth/airctl-dsh-ds-flash-auto/dsh" dsh --profile ds-flash'
 ```
 
 **用 `$HOME` 而不是写死的绝对路径**——这样整个 `~/airctl-ai-auth/` 连同别名
