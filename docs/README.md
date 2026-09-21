@@ -20,6 +20,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [security.md](security.md) | **管道安全模型**：配对/授权/加密三分离、能力位、观看指示（ADR-9，收口缺口 G2） | 开发者 |
 | [feature-requirements.md](feature-requirements.md) | 对标业界手机控制端的功能需求与差距清单（2026-09-09） | 所有人 |
 | [roadmap-review.md](roadmap-review.md) | 路线图评审：阶段排序的问题与修订后的阶段（2026-09-09） | 所有人 |
+- [安装与工具管理](setup-and-tools.md) — 三种安装方式（skill / 脚本 / 安装包）+ 工具管理界面 + 界面划分
 | [deployment.md](deployment.md) | **部署与调试手册**：编译打包、本地运行、容器化部署、模拟器调试、联调矩阵、常见问题 | 开发者 |
 | [device-debugging.md](device-debugging.md) | **真机调试（无数据线）**：Tailscale/局域网、装 APK、adb 无线调试、SSH——**已脱敏** | 开发者 |
 | [phase0-acceptance.md](phase0-acceptance.md) | Phase 0 验收报告：链路矩阵、逐项对照、复现步骤 | 所有人 |
