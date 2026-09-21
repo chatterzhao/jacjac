@@ -94,6 +94,27 @@ aircontrol://connect?host=<IP>&port=8080#pin=<PIN>
 
 主区域可以在 **终端 ⇄ 屏幕** 之间切换——它们是同一根管道的两种保真度，不是两个功能。
 
+### 1.6 在别人的机器上测试：产物只放沙箱目录
+
+在任何目标机器（另一台 Windows / Linux、云主机）上做验证时，
+**所有产物只放一个目录**：Windows 用 `D:\aircontroltest\`，
+Linux / macOS 用 `~/aircontroltest/`，里面固定 `pkg/ install/ logs/ scripts/` 四层。
+
+这样清理是一条命令、且绝不会碰到别的东西：
+
+```powershell
+rmdir /S /Q D:\aircontroltest
+```
+
+**为什么定这条**：做 Windows 端到端验证时产物散在了三个地方
+（`D:\code\actest`、`D:\code\packtest`、`D:\code\aircontrol`），
+清理时漏了一个，删除还被残留进程锁着 jar 挡了一次；而那几个名字和用户
+本来就有的项目挨在一起，手一抖就误删。详见
+[device-debugging.md](docs/device-debugging.md) §7。
+
+**别把测试产物放进产品目录**（解压出来的 `aircontrol\daemon\`）——
+那是要交付的东西，混进去就分不清哪些是产品、哪些是临时塞的。
+
 ---
 
 ## 2. 仓库结构

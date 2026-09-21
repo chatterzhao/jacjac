@@ -200,3 +200,52 @@ tailscale status --json | grep -i sshHostKeys   # 有 key 才算开成功
 ```
 
 > 复核通过后请把对应行改成 ✅ 并补上日期——**「应该能跑」不算数**（phase0-acceptance 的口径）。
+
+## 7. 测试产物放哪：沙箱目录
+
+**在任何目标机器上做测试，所有产物只放一个目录。**
+
+```
+Windows          D:\aircontroltest\
+Linux / macOS    ~/aircontroltest/
+```
+
+里面固定这几层：
+
+```
+aircontroltest/
+  pkg/       传过去的安装包（zip）
+  install/   解压出来的临时安装
+  logs/      daemon 等的输出日志
+  scripts/   临时脚本（探活、部署之类）
+```
+
+### 为什么
+
+这条是**踩过才定的**。做 Windows 端到端验证时，我把东西散在了三个地方
+（`D:\code\actest`、`D:\code\packtest`、`D:\code\aircontrol`），外加几个 zip
+散在用户目录。结果是：
+
+- **清不干净**：漏了一个 `D:\code\aircontrol`，删除时还被残留的 java 进程占着
+  （jar 文件锁），第一次没删掉也没发现
+- **容易误删**：`D:\code` 下面本来就有一堆用户自己的项目，
+  `rmdir D:\code\aircontrol` 和 `rmdir D:\code\aircontrolXXX` 这种名字挨着，
+  手一抖就动到别人的东西
+
+集中到一个名字明确的目录之后，清理就是一条命令，且**不可能碰到别的东西**：
+
+```powershell
+rmdir /S /Q D:\aircontroltest          # Windows
+```
+
+```bash
+rm -rf ~/aircontroltest                 # Linux / macOS
+```
+
+### 顺带两条
+
+- **别把测试产物放进产品目录**（比如解压出来的 `aircontrol\daemon\`）——
+  那是要交付的东西，混进去之后"哪些是产品、哪些是我临时塞的"就说不清了。
+- **删之前先确认所有权**。这回 `D:\code` 下同时有 `aircontrol` 和 `code`
+  这类名字，动手前先 `dir` 看一眼里面是不是自己建的结构，
+  别靠名字猜。
