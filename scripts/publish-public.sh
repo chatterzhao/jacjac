@@ -476,6 +476,7 @@ write_latest_json() {
     local dl_github="https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/download/v$VERSION"
 
     local android_file="" android_min="" macos_file="" macos_min="" macos_arch=""
+    local linux_file="" linux_arch=""
     for f in "${ASSETS[@]}"; do
         local n; n="$(basename "$f")"
         case "$n" in
@@ -487,6 +488,12 @@ write_latest_json() {
                 macos_file="$n"
                 macos_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
                 macos_arch="$(printf '%s' "$n" | sed -n 's/.*-macos-min[0-9]*-arm64-.*/arm64/p')"
+                ;;
+            aircontrol-daemon-linux*.zip)
+                # ⚠️ 这里以前**漏了 Linux**——产物明明在，latest.json 里却没有它。
+                # 后果：客户端按 latest.json 取 Linux 包会取到空。补上，并加断言防回归。
+                linux_file="$n"
+                linux_arch="$(printf '%s' "$n" | sed -n 's/.*-linux-\([a-z0-9_]*\)-[0-9].*/\1/p')"
                 ;;
         esac
     done
@@ -502,10 +509,23 @@ write_latest_json() {
             "$android_min" "$android_file" "$dl_gitee" "$android_file"
         [ -n "$macos_file" ] && printf '    "macos": { "minOs": "%s", "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
             "$macos_min" "$macos_arch" "$macos_file" "$dl_gitee" "$macos_file"
+        # Linux 没有"最低系统版本"这个概念，所以只有 arch
+        [ -n "$linux_file" ] && printf '    "linux": { "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
+            "$linux_arch" "$linux_file" "$dl_gitee" "$linux_file"
         printf '    "github": "%s"\n' "$page_github"
         printf '  }\n'
         printf '}\n'
     } > "$LATEST_JSON"
+
+    # 防回归：产物里有 Linux 包，latest.json 里就必须有 linux 字段。
+    # （这条断言的存在理由就是上一条注释里那个漏 —— 它悄悄漏了好几个版本。）
+    if ls "$ART_DIR"/aircontrol-daemon-linux-*.zip >/dev/null 2>&1; then
+        grep -q '"linux"' "$LATEST_JSON" || {
+            echo "❌ 产物里有 Linux 包，但 latest.json 里没有 linux 字段" >&2
+            exit 1
+        }
+    fi
+
     sed 's/^/    /' "$LATEST_JSON"
 }
 

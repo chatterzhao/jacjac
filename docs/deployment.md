@@ -367,7 +367,10 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 architecture.md ADR-5 定义了分发方案（尚未实现）：
 
 ```text
-安装：curl -fsSL https://aircontrol.dev/install.sh | bash
+安装：`curl -fsSL https://gitee.com/zhaoquan/aircontrol/raw/main/install.sh | bash`
+
+> ⚠️ 原写 `aircontrol.dev`——**那个域名不存在**。暂时没有网站，
+> 对外一律用公开仓地址（Gitee 国内直连 / GitHub 镜像）。
 脚本职责：
   1. 环境自检（无 JRE 则自动下载/内置）
   2. 静默检测并配置 ZeroTier/Tailscale，加入虚拟局域网

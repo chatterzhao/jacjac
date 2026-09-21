@@ -50,6 +50,9 @@ tmux 会话绑定：SSH 强制登录即执行 tmux -f ~/.tmux.JacJac.conf attach
 2. 杀手级 UX：一键脚本与扫码直连
 放弃手动输入 IP 和 PIN 码。执行端的部署必须做到“一键拉起，扫码即连”。
 Linux/云服务器：执行 curl -fsSL https://JacJac.com/install.sh | bash。
+
+> **【归档注】** 上面这个域名和 `aircontrol.dev` 一样**都不存在**——是当时的设想。
+> 实际地址见 [install-server.md](../install-server.md) / 公开仓。本文保留原样作历史记录。
 脚本/安装包自动化职责：
 环境自检（无 JRE 则自动下载/内置）。
 静默检测并配置 ZeroTier/Tailscale，自动加入虚拟局域网。

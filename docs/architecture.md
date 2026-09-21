@@ -85,7 +85,11 @@ SSH 强制登录即执行 `tmux -f ~/.tmux.aircontrol.conf attach`，确保环�
 放弃手动输入 IP 和 PIN 码。
 
 ```text
-安装：curl -fsSL https://aircontrol.dev/install.sh | bash
+安装：`curl -fsSL https://gitee.com/zhaoquan/aircontrol/raw/main/install.sh | bash`
+
+> ⚠️ 这里以前写的是 `https://aircontrol.dev/install.sh`——**那个域名不存在**。
+> 我们**暂时没有网站**，对外就用公开仓（GitHub / Gitee）本身：
+> Gitee 供国内直连，GitHub 作镜像。同一个脚本，两个地址都能取。
 脚本职责：
   1. 环境自检（无 JRE 则自动下载/内置）
   2. 静默检测并配置 ZeroTier/Tailscale，加入虚拟局域网

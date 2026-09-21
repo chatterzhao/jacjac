@@ -187,7 +187,7 @@
 | 4 | **`latest.json` 缺 `linux` 字段** | 只有 `android` / `macos`，但 Release 里明明有 Linux 包 |
 | 5 | **`distribution.md` 不在 `docs/README.md` 索引里** | 文档导航漏项 |
 | 6 | **`publish-public.sh` 写死「项目不开源」** | 三处（:307 / :321 / :371）。开源与否未定，先挂着 |
-| 7 | **架构/部署文档的安装域名与实际不符** | `architecture.md:88`、`deployment.md:370` 写 `aircontrol.dev`；实际是 gitee 地址 |
+| 7 | ~~架构/部署文档的安装域名与实际不符~~ **已修** | 原写 `aircontrol.dev`（域名不存在）。已改成本地实际地址：公开仓（Gitee 国内直连 / GitHub 镜像）——**暂时没有网站** |
 | 8 | **平台包不全** | 只有 macOS arm64 与 Linux x64。macOS Intel 没有；Windows 借用 Linux 包（纯 JVM，可用） |
 
 ### 4.3 待决策
