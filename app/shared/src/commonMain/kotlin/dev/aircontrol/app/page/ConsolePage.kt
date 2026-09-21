@@ -31,6 +31,7 @@ import com.tencent.kuikly.core.utils.PlatformUtils
 import com.tencent.kuikly.core.views.ActivityIndicator
 import com.tencent.kuikly.core.base.Scale
 import com.tencent.kuikly.core.views.Scroller
+import com.tencent.kuikly.core.views.ScrollerView
 import com.tencent.kuikly.core.views.compose.Button
 import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
@@ -1000,6 +1001,18 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 转录输入框的控件引用（清空它只能显式 setText，见 acpComposer 的注释）。 */
     var acpInputRef: ViewRef<InputView>? = null
 
+    /**
+     * 转录区的滚动控件引用。
+     *
+     * 用来**滚到最新**。没有它的话新事件会落在可视区下面 ——
+     * 而"像终端一样滚动"的重点恰恰是**新的那句你立刻就看得到**，
+     * 要用户自己往下扒拉就已经不对了（真机实测就是这个观感）。
+     */
+    var acpScrollerRef: ViewRef<ScrollerView<*, *>>? = null
+
+    /** 上一次镜像进 [acpEvents] 的那份列表实例（判断"有没有变"用，见 mirror）。 */
+    private var mirroredAcpEvents: List<AcpEvent>? = null
+
     /** 布局：`false` = 左右，`true` = 上下。只影响选中的视图怎么排。 */
     var stacked by observable(false)
 
@@ -1728,6 +1741,28 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 把**当前设备**的状态拉进页面可观察字段。
      * 设备清单本身也镜像过来，页面据此渲染设备条。
      */
+    /**
+     * 把转录区滚到最底部。
+     *
+     * 两处细节，都是必需的：
+     * · **延到下一帧**（`setTimeout 0`）：刚 `addAll` 完的那一刻视图还没布局，
+     *   这时读 `contentView.frame.height` 拿到的是**旧高度**，滚到的位置是错的。
+     * · 目标位置**自己算**（内容高 − 可视高）并夹到 ≥0，不依赖平台把越界值夹住 ——
+     *   能不能夹住是各渲染器自己的事，赌它不如自己算。
+     */
+    private fun scrollTranscriptToBottom() {
+        setTimeout(pagerId, 0) {
+            val scroller = acpScrollerRef?.view ?: return@setTimeout
+            runCatching {
+                // contentView 是可空的（视图还没建好时就是 null）—— 那就先不滚
+                val contentH = scroller.contentView?.frame?.height ?: return@runCatching
+                val viewH = scroller.frame.height
+                val target = (contentH - viewH).coerceAtLeast(0f)
+                scroller.setContentOffset(0f, target, false)
+            }
+        }
+    }
+
     private fun mirror() {
         devices.clear()
         devices.addAll(AirClient.devices)
@@ -1784,13 +1819,21 @@ internal class ConsoleCtx(private val pagerId: String) {
         executorHasTmux = device.capabilities?.tmux ?: true
         // ── ACP：镜像成 observable，视图才会跟着变 ──
         //
-        // 事件是**边来边推**的，所以这里每次都得对齐；用"数量不同才重建"
-        // 避免每帧都清空重填（那会让滚动位置一直跳）。
-        if (acpEvents.size != device.acpEvents.size ||
-            (device.acpEvents.isNotEmpty() && acpEvents.lastOrNull() !== device.acpEvents.last())
-        ) {
+        // ⚠️ 判据是**列表实例**变了没有，不是"条数变了没有"。
+        //
+        // 原来用的是"条数不同 **或** 最后一条不同"，那漏掉了最常见的一种更新：
+        // **工具卡片就地替换** —— 条数不变，而且被替换的往往不是最后一条，
+        // 于是条件为假、整帧跳过，手机上就一直留着那张卡片的**旧状态**
+        //（真机实测：卡片停在「等着开始」，而它其实早跑完了）。
+        //
+        // `DeviceSession` 每次事件都产生**新的 List 实例**（合并也是），
+        // 所以比实例身份既准确又便宜。
+        if (device.acpEvents !== mirroredAcpEvents) {
+            mirroredAcpEvents = device.acpEvents
             acpEvents.clear()
             acpEvents.addAll(device.acpEvents)
+            // 有新内容就跟着滚 —— 见 acpScrollerRef 的注释
+            scrollTranscriptToBottom()
         }
         acpState = device.acpState
         acpLastStop = device.acpLastStop
@@ -3110,6 +3153,7 @@ private fun ViewContainer<*, *>.transcriptStream(ctx: ConsoleCtx) {
 
     vif({ ctx.acpEvents.isNotEmpty() }) {
         Scroller {
+            ref { ctx.acpScrollerRef = it }
             attr {
                 // 上限负责"长了能滚"，内容少时不留一大块白
                 maxHeight(430f)
