@@ -71,6 +71,20 @@ mkdir -p "$OUT_DIR"
 DIST="$(cd "$DIST" && pwd)"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
+# 把路径转成**原生程序认的形式**。
+#
+# Git Bash / MSYS 下 `pwd` 给的是 `/d/a/...` 这种 MSYS 路径，那是 MSYS 自己
+# 虚拟出来的，**原生 Windows 程序（jar.exe）根本不认** —— 会当成相对路径，
+# 然后在当前目录下找不到东西。所以要过一道 `cygpath -w`。
+# Linux/macOS 上没有 cygpath，原样返回。
+to_native() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -w "$1"
+    else
+        printf '%s' "$1"
+    fi
+}
+
 case "$PLATFORM" in
     macos-arm64) MACOS_ARCH="arm64"  ; SLUG_ARCH="arm64" ;;
     macos-x64)   MACOS_ARCH="x86_64" ; SLUG_ARCH="x64"   ;;
@@ -133,10 +147,14 @@ OUT="${OUT_DIR}/${ARTIFACT}"
 
 # ---- 打包 --------------------------------------------------------------------
 
-# 排除模式：Linux / Windows 包里不要 macOS 的 dylib（理由见文件头）
+# 排除模式：Linux / Windows 包里不要 macOS 的 dylib（理由见文件头）。
+#
+# ⚠️ 先看**它在不在**再说排不排：Windows 上构建根本没有原生库
+# （buildNativeMacos 在非 macOS 上会跳过），这时排除是个空操作，
+# 不该因此走不了不支持排除的分支。
 EXCLUDE=""
-if [ -z "$MACOS_ARCH" ]; then
-    EXCLUDE="${DIST##*/}/lib/${DYLIB_NAME}"
+if [ -z "$MACOS_ARCH" ] && [ -f "${STAGE}/lib/${DYLIB_NAME}" ]; then
+    EXCLUDE="$(basename "$STAGE")/lib/${DYLIB_NAME}"
 fi
 
 rm -f "$OUT"
@@ -146,11 +164,29 @@ if command -v zip >/dev/null 2>&1; then
     else
         ( cd "$(dirname "$STAGE")" && zip -qr "$OUT" "$(basename "$STAGE")" )
     fi
+elif command -v jar >/dev/null 2>&1; then
+    # ⚠️ 这条分支是给 Windows 用的：**Git Bash 没有 `zip`**。
+    #
+    # 曾经在这里用 `Compress-Archive`，那是个坑：Windows PowerShell 5.1 走
+    # .NET Framework，**写进 zip 的分隔符是反斜杠**。实测：
+    #
+    #     daemon\bin\daemon        ← 实际写进去的
+    #     daemon/bin/daemon        ← 应该是这个
+    #
+    # 后果：macOS / Linux 上 `unzip` 会把 `daemon\bin\daemon` 解成一个
+    # **文件名里带反斜杠的平铺文件** —— 目录结构整个没了，包直接不可用。
+    # 而且它**不报错**（旧 CI 就是这么"成功"过的：那时没有自检）。
+    #
+    # `jar` 是 Java 自带的（执行端本来就要 Java），写出来的是标准 zip、
+    # 正斜杠分隔，跨平台解压正常。`-M` = 不塞 META-INF/MANIFEST.MF。
+    [ -z "$EXCLUDE" ] || {
+        echo "这条分支不支持排除文件（${EXCLUDE}）——Windows 上没有 macOS 原生库可排除" >&2
+        exit 1
+    }
+    jar cfM "$(to_native "$OUT")" -C "$(to_native "$(dirname "$STAGE")")" "$(basename "$STAGE")" >/dev/null
 else
-    # Windows 的 Git Bash 没有 zip。注意这条分支上 EXCLUDE 必然是空的：
-    # Windows 上没有 macOS 原生库可排除（buildNativeMacos 在非 macOS 上会跳过）。
-    powershell -NoProfile -Command \
-        "Compress-Archive -Path '$(cygpath -w "${STAGE}")' -DestinationPath '$(cygpath -w "$OUT")' -Force"
+    echo "既没有 zip 也没有 jar，没法打包" >&2
+    exit 1
 fi
 
 # ---- 自检 --------------------------------------------------------------------
@@ -172,12 +208,21 @@ LISTING=""
 if command -v unzip >/dev/null 2>&1; then
     LISTING="$(unzip -l "$OUT" 2>/dev/null || true)"
 elif command -v jar >/dev/null 2>&1; then
-    LISTING="$(jar tf "$OUT" 2>/dev/null || true)"
+    LISTING="$(jar tf "$(to_native "$OUT")" 2>/dev/null || true)"
 else
     echo "⚠️  没有 unzip 也没有 jar，跳过包内容自检" >&2
 fi
 
 if [ -n "$LISTING" ]; then
+    # Windows 的分隔符必须是正斜杠，否则跨平台解压会散架（理由见打包那段）。
+    # 单独报这一条，是因为现象是"解压出一堆怪文件"而不是报错，极难查。
+    case "$LISTING" in
+        *'bin\daemon'*|*'\\'*)
+            echo "包里的路径用了反斜杠分隔符 —— macOS/Linux 解压会散架：${OUT}" >&2
+            exit 1
+            ;;
+    esac
+
     # 启动脚本必须在——它是用户唯一能跑起来的东西
     case "$LISTING" in
         *bin/daemon*) ;;
