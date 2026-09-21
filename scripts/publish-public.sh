@@ -581,13 +581,37 @@ fi
 # ── 3. GitHub Release ─────────────────────────────────────────────────────────
 
 echo "==> 发布 ${TAG} 到 ${PUBLIC_REPO}"
+
+# ⚠️ **建 release 和传附件分开做，而且传完必须校验数量。**
+#
+# 实测踩到：`gh release create ... "${ASSETS[@]}"` 一次带多个附件时
+# **会静默丢文件**——v0.1.46 那次只上去了 SHA-256SUMS，另外三个（两个 daemon 包
+# 加 APK）全没了，而 `gh` 返回 0、脚本照样打印"发布完成"并列出四个文件名。
+# 比直接报错更糟：用户看到的是"发好了"。
+#
+# 现在：先建（不带附件）→ 再逐个传 → **最后数一遍附件数**，对不上就 exit 1。
 if gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
     echo "    Release 已存在，覆盖产物"
-    gh release upload "$TAG" --repo "$PUBLIC_REPO" --clobber "${ASSETS[@]}"
 else
     gh release create "$TAG" --repo "$PUBLIC_REPO" \
-        --title "$TAG" --notes-file "$NOTES_FILE" "${ASSETS[@]}"
+        --title "$TAG" --notes-file "$NOTES_FILE"
 fi
+gh release upload "$TAG" --repo "$PUBLIC_REPO" --clobber "${ASSETS[@]}"
+
+# 数一遍：附件名里带本版本号的应当都在
+want=0
+for f in "${ASSETS[@]}"; do want=$((want + 1)); done
+# 数一遍附件：名字里带本版本号的 + SHA-256SUMS 应当都在。
+# 用 contains 而不是正则——正则要跨 shell/gh/jq 三层转义，实测层级一错就数成 0，
+# 那样校验形同虚设（明明没传上去却判定通过）。
+got="$(gh release view "$TAG" --repo "$PUBLIC_REPO" --json assets \
+    -q "[.assets[] | select((.name | contains(\"$VERSION\")) or (.name == \"SHA-256SUMS\"))] | length" 2>/dev/null || echo 0)"
+if [ "${got:-0}" -lt "$want" ]; then
+    echo "❌ GitHub 发布的附件不全：期望 ${want} 个，实际 ${got} 个" >&2
+    echo "   发布**没有真正完成**，别当作成功。重跑本脚本会补齐（--clobber 覆盖）。" >&2
+    exit 1
+fi
+echo "    GitHub 附件 ${got} 个 ✅"
 
 # ── 4. Gitee Release ──────────────────────────────────────────────────────────
 #
