@@ -1,0 +1,206 @@
+package dev.aircontrol.daemon
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * **线协议有三份副本，这个测试盯着它们别漂。**
+ *
+ * ## 为什么需要它
+ *
+ * `AirMessage.kt` 在 daemon / client / app 里各有一份（Phase 0 就注明了
+ * "Phase 0 复制自 daemon，Phase 1 抽公共模块"）。抽公共模块之前，
+ * 这三份**只能靠人同步改** —— 而漏改的表现属于最难查的那一类：
+ *
+ * | 漏改的地方 | 现场表现 |
+ * |---|---|
+ * | daemon 少了字段 | 客户端解析不到 → 界面上是**空白或 0**，不报错 |
+ * | 客户端少了字段 | 发出去的消息**丢字段**，daemon 按默认值处理 |
+ * | app 少了字段 | 功能静默不生效，日志里什么都看不到 |
+ *
+ * 都不是崩溃，都是"某个东西不亮"。所以用测试盯住**字段名集合**。
+ *
+ * ## 它不检查什么
+ *
+ * 不管注释、不管顺序、不管默认值，也不管 `@SerialName` 都叫什么 ——
+ * 只要求**三份讲同一套消息、每套消息有同一批字段名**。
+ * 这样正常的注释改动不会误报，而真的漏了一个字段一定会红。
+ */
+class ProtocolMirrorTest {
+
+    /** 三份副本。相对仓库根。 */
+    private val copies = mapOf(
+        "daemon" to "daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt",
+        "client" to "client/src/main/kotlin/dev/aircontrol/client/protocol/AirMessage.kt",
+        "app" to "app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt",
+    )
+
+    private fun repoRoot(): File {
+        // Gradle 的 test 任务工作目录是子项目目录，但别依赖它 —— 显式往上找，
+        // 找"同时有 daemon/ 和 app/ 的那个目录"。找不到就把路径打出来，别猜。
+        var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+        val tried = mutableListOf<String>()
+        while (dir != null) {
+            tried += dir.path
+            if (File(dir, "daemon/build.gradle.kts").isFile && File(dir, "app").isDirectory) {
+                return dir
+            }
+            dir = dir.parentFile
+        }
+        throw AssertionError("找不到仓库根（找同时含 daemon/build.gradle.kts 与 app/ 的目录）。试过：$tried")
+    }
+
+    private fun sources(root: File): Map<String, String> = copies.mapValues { (who, rel) ->
+        val f = File(root, rel)
+        assertTrue(f.isFile, "$who 那份协议文件不在：${f.path}")
+        f.readText()
+    }
+
+    // ── 解析（故意宽松：只认形状，不认注释与排版）─────────────────────────────
+
+    /** 剥掉块注释（KDoc 也算）。坑见 [paramsOf]。 */
+    private fun stripBlockComments(src: String): String =
+        src.replace(Regex("""/\*[\s\S]*?\*/"""), " ")
+
+    /** 所有 `@SerialName("x")` 的 x。 */
+    private fun serialNames(src: String): Set<String> =
+        Regex("""@SerialName\("([^"]+)"\)""").findAll(src).map { it.groupValues[1] }.toSet()
+
+    /** 所有顶层的 `data class X` / `object X` / `enum class X` 名字。 */
+    private fun typeNames(src: String): Set<String> =
+        Regex("""^(?:data class|object|enum class|sealed interface|class)\s+(\w+)""", RegexOption.MULTILINE)
+            .findAll(src).map { it.groupValues[1] }.toSet()
+
+    /**
+     * `data class X(...)` 的构造参数名。
+     *
+     * 做法：找到参数表的 `(`，按括号深度扫到配对的 `)`，再按**顶层逗号**切开，
+     * 每段取第一个标识符（跳过 `val`/`var`/注解）。
+     * 比正则靠谱的地方是它不会被参数里的括号/逗号骗到。
+     */
+    private fun paramsOf(src: String, type: String): List<String>? {
+        // 先把块注释剥掉：参数表里常有 KDoc（`/** 本机标识 */ val deviceId: String`），
+        // 不剥的话那一段的开头是 `/`，字段名就取不出来了 —— 表现为"少读了一个字段"。
+        val head = Regex("""data class\s+$type\s*\(""").find(stripBlockComments(src)) ?: return null
+        val clean = stripBlockComments(src)
+        var i = head.range.last
+        var depth = 0
+        val start = i
+        while (i < clean.length) {
+            when (clean[i]) {
+                '(', '<', '[', '{' -> depth++
+                ')', '>', ']', '}' -> {
+                    depth--
+                    if (depth == 0) break
+                }
+            }
+            i++
+        }
+        if (i >= clean.length) return null
+        val body = clean.substring(start + 1, i)
+
+        val parts = mutableListOf<String>()
+        var d = 0
+        val cur = StringBuilder()
+        for (c in body) {
+            when (c) {
+                '(', '<', '[', '{' -> d++
+                ')', '>', ']', '}' -> d--
+            }
+            if (c == ',' && d == 0) {
+                parts += cur.toString(); cur.clear()
+            } else {
+                cur.append(c)
+            }
+        }
+        if (cur.isNotBlank()) parts += cur.toString()
+
+        return parts.mapNotNull { raw ->
+            // 去掉注解与 val/var，取第一个标识符
+            val cleaned = raw.lineSequence()
+                .joinToString(" ") { it.substringBefore("//").trim() }
+                .replace(Regex("""@\w+(\([^)]*\))?"""), " ")
+                .replace(Regex("""\b(val|var)\b"""), " ")
+                .trim()
+            Regex("""^(\w+)\s*:""").find(cleaned)?.groupValues?.get(1)
+        }
+    }
+
+    /** 每个类型的参数名，拼成可比对的一整块签名。 */
+    private fun signature(src: String): Map<String, List<String>> =
+        typeNames(src).sorted().associateWith { paramsOf(src, it).orEmpty() }
+
+    // ── 断言 ────────────────────────────────────────────────────────────────
+
+    /** 三份的 `@SerialName` 集合必须一致 —— 少一个就是"那条消息发不出去/收不到"。 */
+    @Test
+    fun `三份协议的 SerialName 集合一致`() {
+        val all = sources(repoRoot()).mapValues { serialNames(it.value) }
+        val union = all.values.flatten().toSet()
+        all.forEach { (who, names) ->
+            val missing = (union - names).sorted()
+            val extra = (names - union).sorted()
+            assertTrue(
+                missing.isEmpty() && extra.isEmpty(),
+                "$who 那份和另外两份对不上：缺 $missing；多 $extra",
+            )
+        }
+        assertTrue(union.isNotEmpty(), "一个 @SerialName 都没解出来 —— 解析写错了，不是文件的问题")
+    }
+
+    /** 三份的类型名集合必须一致。 */
+    @Test
+    fun `三份协议的类型名集合一致`() {
+        val all = sources(repoRoot()).mapValues { typeNames(it.value) }
+        val union = all.values.flatten().toSet()
+        all.forEach { (who, names) ->
+            val missing = (union - names).sorted()
+            assertTrue(missing.isEmpty(), "$who 那份少了这些类型：$missing")
+        }
+    }
+
+    /**
+     * **每个消息的字段名集合必须一致。** 这是最有价值的一条 ——
+     * 漏一个字段不会崩，只会让某个东西不亮。
+     */
+    @Test
+    fun `三份协议每个消息的字段名一致`() {
+        val all = sources(repoRoot()).mapValues { signature(it.value) }
+        val union = all.values.flatMap { it.keys }.toSet()
+
+        val problems = mutableListOf<String>()
+        for (type in union.sorted()) {
+            val perCopy = all.mapValues { (_, sig) -> sig[type]?.sorted() }
+            // 只在"至少一份有这个类型"时比；缺类型本身由上面那条断言管
+            val present = perCopy.filterValues { it != null }
+            val baseline = present.values.first()!!
+            present.forEach { (who, params) ->
+                if (params != baseline) {
+                    val missing = (baseline - params!!.toSet()).sorted()
+                    val extra = (params - baseline.toSet()).sorted()
+                    problems += "$type / $who：缺 $missing；多 $extra"
+                }
+            }
+        }
+        assertTrue(problems.isEmpty(), "字段漂了：\n" + problems.joinToString("\n"))
+    }
+
+    /** 解析器本身自检：拿一个已知类型验它读得对，否则上面几条可能全是空跑。 */
+    @Test
+    fun `解析器能读出已知消息的字段`() {
+        val daemon = sources(repoRoot())["daemon"]!!
+        val hello = paramsOf(daemon, "Hello")
+        assertTrue(hello != null, "读不出 Hello 的参数 —— 解析器坏了")
+        assertTrue(
+            hello!!.containsAll(listOf("pin", "clientName", "deviceId")),
+            "Hello 的字段读错了：$hello",
+        )
+        val approval = paramsOf(daemon, "ApprovalRequest")
+        assertTrue(
+            approval!!.containsAll(listOf("id", "tool", "detail", "deadlineMs")),
+            "ApprovalRequest 的字段读错了：$approval",
+        )
+        assertTrue(serialNames(daemon).contains("approval_request"), "SerialName 读错了")
+    }
+}
