@@ -1,7 +1,9 @@
 # 安装与工具管理
 
 > 上游：[roadmap-review.md](roadmap-review.md) §7、[scope-and-differentiation.md](scope-and-differentiation.md)
-> 状态：`[规划]`，未实现部分在下方标注。
+> 状态：**主体已实现**（见 [roadmap.md](roadmap.md) Phase A）。
+> 实现位置：`daemon/src/main/kotlin/dev/aircontrol/daemon/setup/`（ShellConfig / AiProfile / AiSetup / AiSetupCli）。
+> 未实现的：**工具自动安装**（现在是让 AI 按 skill 装）、配置模板（[config-templates.md](config-templates.md) 那一套）。
 
 这份文档定的是**「怎么把东西装上」和「装完怎么管」**——包括 AirControl 自己，
 也包括它依赖的那些工具。
