@@ -353,11 +353,44 @@ class ShellConfigTest {
     }
 
     @Test
-    fun `resolveConfigPath 对 pwsh 和 cmd 返回 null`() {
+    fun `PowerShell profile 按已知候选探测`() {
         val home = tempHome()
-        // 这两个的路径要运行时探测，本模块不猜——返回 null 让调用方显式处理
+        // pwsh 7+ 的位置
+        val p = home.resolve("Documents/PowerShell/Microsoft.PowerShell_profile.ps1")
+        Files.createDirectories(p.parent)
+        Files.writeString(p, "# pwsh\n")
+
+        assertEquals(p, ShellConfig.resolveConfigPath(home, ShellConfig.Shell.POWERSHELL))
+        assertContains(ShellConfig.detectShells(home), ShellConfig.Shell.POWERSHELL)
+    }
+
+    @Test
+    fun `PowerShell profile 不存在时返回 null 且不出现在列表里`() {
+        val home = tempHome()
+        // 一个 shell 配置都没有
         assertNull(ShellConfig.resolveConfigPath(home, ShellConfig.Shell.POWERSHELL))
-        assertNull(ShellConfig.resolveConfigPath(home, ShellConfig.Shell.CMD))
-        assertNotNull(ShellConfig.resolveConfigPath(home, ShellConfig.Shell.ZSH))
+        assertFalse(ShellConfig.detectShells(home).contains(ShellConfig.Shell.POWERSHELL))
+    }
+
+    @Test
+    fun `Windows PowerShell 5 的位置也认`() {
+        val home = tempHome()
+        val p = home.resolve("Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1")
+        Files.createDirectories(p.parent)
+        Files.writeString(p, "# winps\n")
+
+        assertEquals(p, ShellConfig.resolveConfigPath(home, ShellConfig.Shell.POWERSHELL))
+    }
+
+    @Test
+    fun `cmd 永远返回 null——它靠注册表，我们不做`() {
+        // 改注册表写坏了影响所有 cmd 会话，而且没有可回滚的备份文件。
+        // 这条守的就是"别哪天顺手把它实现了"。
+        assertNull(ShellConfig.resolveConfigPath(tempHome(), ShellConfig.Shell.CMD))
+    }
+
+    @Test
+    fun `zsh 的路径总是能给出来`() {
+        assertNotNull(ShellConfig.resolveConfigPath(tempHome(), ShellConfig.Shell.ZSH))
     }
 }

@@ -93,9 +93,13 @@ object ShellConfig {
                 Shell.BASH -> Files.isRegularFile(home.resolve(".bashrc")) ||
                     Files.isRegularFile(home.resolve(".bash_profile"))
                 Shell.FISH -> Files.isRegularFile(home.resolve(".config/fish/config.fish"))
-                // PowerShell / cmd 的判据不是"文件在不在"——它们的 profile 可能还没建过。
-                // 所以这里不猜：由调用方显式指定（见 detectShellsIncluding）。
-                Shell.POWERSHELL, Shell.CMD -> false
+                // PowerShell：**profile 存在就说明用户真的在用**——
+                // 和 zsh 那条判据（看配置文件在不在）一致。
+                // 不存在就不列出来：我们不去替人创建 profile。
+                Shell.POWERSHELL -> POWERSHELL_PROFILE_CANDIDATES
+                    .any { Files.isRegularFile(home.resolve(it)) }
+                // cmd 靠注册表，本模块不处理——永远不列出来。
+                Shell.CMD -> false
             }
         }
 
@@ -120,9 +124,30 @@ object ShellConfig {
             }
         }
         Shell.FISH -> home.resolve(".config/fish/config.fish")
-        // 这两个的路径要运行时探测，本类不负责——返回 null 让调用方明确处理。
-        Shell.POWERSHELL, Shell.CMD -> null
+
+        // PowerShell 的 profile 路径**因版本和平台而异**，不能写死：
+        //   Windows PowerShell 5.x → Documents/WindowsPowerShell/…
+        //   PowerShell 7+          → Documents/PowerShell/…
+        //   非 Windows 上的 pwsh   → .config/powershell/…
+        // 所以按已知候选逐个看，**存在哪个用哪个**。
+        // 都不存在就返回 null——和别的 shell 一样，**不主动创建**配置文件。
+        Shell.POWERSHELL -> POWERSHELL_PROFILE_CANDIDATES
+            .map { home.resolve(it) }
+            .firstOrNull { Files.isRegularFile(it) }
+
+        // cmd **没有启动脚本**，它靠注册表 `AutoRun`。
+        // 改注册表比改文本文件危险得多（写坏了影响所有 cmd 会话，
+        // 而且没有"备份文件"这种东西可回滚），所以**不做**——
+        // 返回 null 让调用方明确跳过，而不是悄悄尝试。
+        Shell.CMD -> null
     }
+
+    /** PowerShell profile 的已知位置，按"更可能"排序。 */
+    private val POWERSHELL_PROFILE_CANDIDATES = listOf(
+        "Documents/PowerShell/Microsoft.PowerShell_profile.ps1",          // pwsh 7+ (Windows)
+        "Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1",   // Windows PowerShell 5
+        ".config/powershell/Microsoft.PowerShell_profile.ps1",            // pwsh (macOS/Linux)
+    )
 
     /**
      * 把 [aliases] 写进 [shells] 各自的配置文件的**标记块**。

@@ -123,20 +123,38 @@ java_major() {
 # 做法：下载官方 Temurin JRE 的压缩包，解压到 $PREFIX/jre，
 # 只让这一个程序用它。删掉 $PREFIX 就是完整卸载。
 #
-# 只在 Linux x64/aarch64 上做（macOS 用户基本都能 brew，而且 macOS 的
-# 便携包分发策略各不相同，不如给条明路）。
+# **Linux 和 macOS 都做。**
+#
+# 原来只做 Linux，macOS 让人自己 `brew install openjdk@17`。
+# 但实测发现这条太容易卡住：macOS 上 `/usr/bin/java` 是个 stub（见上），
+# 而 Homebrew 的 openjdk 是 keg-only、装了也不进 PATH——
+# 用户会得到"我明明装了 Java 却还用不了"。
+# Adoptium 两个平台都有官方包，没理由让 macOS 用户自己折腾。
 ensure_portable_jre() {
     local jre_dir="$PREFIX/jre"
     if [ -x "$jre_dir/bin/java" ]; then
         JAVA_HOME_EFFECTIVE="$jre_dir"
         return 0
     fi
-    [ "$OS" = "linux" ] || return 1
 
-    local arch="$ARCH"
-    [ "$arch" = "x64" ] || [ "$arch" = "arm64" ] || return 1
+    # Adoptium 的 os 段：linux / mac
+    local os_seg
+    case "$OS" in
+        linux) os_seg="linux" ;;
+        macos) os_seg="mac" ;;
+        *) return 1 ;;
+    esac
 
-    local url="https://api.adoptium.net/v3/binary/latest/17/ga/linux/${arch}/jre/hotspot/normal/eclipse"
+    # ⚠️ Adoptium 把 arm64 叫 **aarch64**。直接传 arm64 会 404——
+    # 这是实测确认的（查它的 assets API 返回的就是 aarch64）。
+    local arch
+    case "$ARCH" in
+        arm64) arch="aarch64" ;;
+        x64)   arch="x64" ;;
+        *) return 1 ;;
+    esac
+
+    local url="https://api.adoptium.net/v3/binary/latest/17/ga/${os_seg}/${arch}/jre/hotspot/normal/eclipse"
     say "没有 Java —— 下载便携 JRE 到 $jre_dir（不动系统）"
     say "  来源：$url"
     local tmp="$PREFIX/.jre-dl.$$"
