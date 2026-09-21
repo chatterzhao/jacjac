@@ -233,6 +233,9 @@
 | 8 | ~~**平台包不全**~~ **已修** | 原状：只有 macOS arm64 与 Linux x64，macOS Intel 没有，Windows 借用 Linux 包。现在**四个平台都真出**：`macos-min11-arm64` / `macos-min11-x64` / `linux-x64` / `windows-x64`，命名与打包收敛到 `scripts/pack-daemon.sh` |
 | 9 | **CI 从来没跑过，直到 0.1.47 周期** | 第一次跑立刻暴露两处：① `macos-13` 这个 runner 标签**2025-12-04 就被 GitHub 下线了**，表现是 job **永远排队**（不是报错）；已改 `macos-15-intel`。② CI 与本地拼的包名**不一致**（`macos-arm64-…` vs `macos-min11-arm64-…`），于是文档与线上产物对不上。**教训：配了 CI 不等于 CI 是好的 —— 没跑过的流水线等于没有** |
 | 10 | **`macos-x64` 将来可能彻底没了** | GitHub 公告：Apple 已停 x86_64，**macOS 15 runner 退役后（2027 秋）不再提供 Intel runner**。届时 Intel 包只能靠本地 `clang -arch x86_64` 交叉编（已验证可行） |
+| 11 | **国内镜像不能在 CI 上用**（插件的） | `app/settings.gradle.kts` 里那几行国内镜像是给**本机代理**准备的（代理劫持 `repo.maven.apache.org` / `dl.google.com` 的 TLS）。CI 上没代理，把它们排在官方仓库前面会让 **KSP 插件解析失败**（实测）。已改成：`pluginManagement` 在 CI 上只用官方仓库 |
+| 12 | **但腾讯镜像必须留着**（依赖的） | **Kuikly 的包只在腾讯镜像上有**：`com.tencent.kuikly-open:core` 在腾讯 nexus 是 200，在 Maven Central / Google / 阿里云全是 404。去掉它 Android 就编不出来。所以两个块要**分开对待** —— 这是同一份文件里两个相反的结论，别再"统一"掉 |
+| 13 | **打包绝不能就地改共享的 `installDist`** | 实测：`bundle_tmux` 曾把当前平台的 tmux 写进共享目录，于是打**任何**平台的包都会带上它 —— 一个 macos-arm64 包里躺着 `tmux-3.7c-linux-x86_64.tar.gz`。已改成所有平台一律先暂存，并加了平台一致性自检 |
 
 ### 4.3 待决策
 
