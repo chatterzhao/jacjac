@@ -21,6 +21,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [feature-requirements.md](feature-requirements.md) | 对标业界手机控制端的功能需求与差距清单（2026-09-09） | 所有人 |
 | [roadmap-review.md](roadmap-review.md) | 路线图评审：阶段排序的问题与修订后的阶段（2026-09-09） | 所有人 |
 - [安装与工具管理](setup-and-tools.md) — 三种安装方式（skill / 脚本 / 安装包）+ 工具管理界面 + 界面划分
+- [配置模板：注释即文档](config-templates.md) — TOML 模板 + 注释驱动 UI，官方变更不用发版
 - [分发：构建、发布与版本兼容](distribution.md) — 该执行哪个脚本、CI 配置、发布后核对
 | [deployment.md](deployment.md) | **部署与调试手册**：编译打包、本地运行、容器化部署、模拟器调试、联调矩阵、常见问题 | 开发者 |
 | [device-debugging.md](device-debugging.md) | **真机调试（无数据线）**：Tailscale/局域网、装 APK、adb 无线调试、SSH——**已脱敏** | 开发者 |
