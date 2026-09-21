@@ -1,4 +1,4 @@
-package dev.aircontrol.daemon.brain
+package dev.aircontrol.daemon.agent
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -78,7 +78,7 @@ class JsonRpcPeer(
             for (output in transport.messages) {
                 when (output) {
                     // 不是协议报文（横幅/警告之类）——只记，不当成通道坏了
-                    is AgentOutput.NonJson -> println("[brain] 非协议输出：${output.line.take(120)}")
+                    is AgentOutput.NonJson -> println("[agent] 非协议输出：${output.line.take(120)}")
                     is AgentOutput.Json -> dispatch(output.value)
                 }
             }

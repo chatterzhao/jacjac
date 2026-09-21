@@ -5,7 +5,7 @@ import dev.aircontrol.client.protocol.ApprovalRequest
 import dev.aircontrol.client.protocol.Capabilities
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.approval.ApprovalBroker
-import dev.aircontrol.daemon.integration.BrainIntegration
+import dev.aircontrol.daemon.integration.AgentIntegration
 import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.TmuxSession
 import io.ktor.server.engine.ApplicationEngine
@@ -92,7 +92,7 @@ class ApprovalRoundTripTest {
     }
 
     /** 显式指定 hooks 层（多数用例用它，绕过探测）。 */
-    private fun startHookedDaemon(): Int = startDaemon(BrainIntegration.CLAUDE_HOOKS.id)
+    private fun startHookedDaemon(): Int = startDaemon(AgentIntegration.CLAUDE_HOOKS.id)
 
     /**
      * 钩子桥现在要求本机密钥（安全修复：它以前完全无认证，谁都能伪造审批提示）。
@@ -137,7 +137,7 @@ class ApprovalRoundTripTest {
                 session.connect()
                 val caps = withTimeout(TIMEOUT_MS) { session.capabilities.first { it != null } }
                 assertNotNull(caps)
-                assertEquals(BrainIntegration.CLAUDE_HOOKS.id, caps.integration)
+                assertEquals(AgentIntegration.CLAUDE_HOOKS.id, caps.integration)
                 assertTrue(caps.verified, "接入层应标记为已验证")
                 assertEquals("structured", caps.approvals, "有 hooks 就该给出结构化审批")
                 session.close()
@@ -220,7 +220,7 @@ class ApprovalRoundTripTest {
                 // 会话里跑的是 shell，探测必然先给 pty
                 val initial = withTimeout(TIMEOUT_MS) { session.capabilities.first { it != null } }
                 assertNotNull(initial)
-                assertEquals(BrainIntegration.PTY.id, initial.integration)
+                assertEquals(AgentIntegration.PTY.id, initial.integration)
 
                 val hookResult = async { callHook(port, "echo upgrade-me") }
                 val request = withTimeout(TIMEOUT_MS) {
@@ -232,7 +232,7 @@ class ApprovalRoundTripTest {
                 // 等超过一个重估周期（2s），确认没有被 pane 探测打回 pty
                 withRealTimeout { kotlinx.coroutines.delay(3_500) }
                 assertEquals(
-                    BrainIntegration.CLAUDE_HOOKS.id,
+                    AgentIntegration.CLAUDE_HOOKS.id,
                     session.capabilities.value?.integration,
                     "自证证据不应被 pane 探测降级",
                 )

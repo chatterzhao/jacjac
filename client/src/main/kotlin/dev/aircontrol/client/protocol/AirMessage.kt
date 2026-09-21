@@ -18,7 +18,7 @@ sealed interface AirMessage
  * 这一份最容易漏——漏了的表现是「所有用例突然全挂，报客户端版本过旧」，
  * 因为执行端会把这个不带 protocol 的 hello 按 0 处理然后拒掉。
  */
-const val CLIENT_PROTOCOL_VERSION: Int = 1
+const val CLIENT_PROTOCOL_VERSION: Int = 2
 
 /** 客户端应用版本；测试客户端跟主版本走即可。 */
 const val CLIENT_VERSION: String = "0.1.47"
@@ -90,7 +90,7 @@ data class Error(
     val message: String,
 ) : AirMessage
 
-/** daemon→客户端：本机大脑的接入能力（认证通过后立即推送）。UI 据此适配。 */
+/** daemon→客户端：本机智能体的接入能力（认证通过后立即推送）。UI 据此适配。 */
 @Serializable
 @SerialName("capabilities")
 data class Capabilities(
@@ -114,7 +114,7 @@ data class Capabilities(
      * 执行端有没有 tmux —— 也就是**有没有会话管理**。
      *
      * 没有时：连接、命令、审批都能用，但**终端是空白的**（没有会话可显示），
-     * 「新建/切换会话」「打开一个大脑」会报 E004。
+     * 「新建/切换会话」「打开一个智能体」会报 E004。
      *
      * 手机端据此显示一句说明，而不是给一块空白 ——
      * 用户看到空白会以为"还没加载出来"然后一直等 ✗
@@ -154,10 +154,10 @@ data class ApprovalDecision(
     val allow: Boolean,
 ) : AirMessage
 
-/** daemon→客户端：大脑（AI CLI）的运行状态变化；running 由 true 变 false 即「跑完/退出」。 */
+/** daemon→客户端：智能体（AI CLI）的运行状态变化；running 由 true 变 false 即「跑完/退出」。 */
 @Serializable
-@SerialName("brain_state")
-data class BrainState(
+@SerialName("agent_state")
+data class AgentState(
     val running: Boolean,
     val command: String,
     val atMs: Long,
@@ -184,7 +184,7 @@ data class Sessions(
     val items: List<SessionInfo>,
 ) : AirMessage
 
-/** 一个会话（一个大脑）。 */
+/** 一个会话（一个智能体）。 */
 
 
 @Serializable
@@ -195,7 +195,7 @@ data class SessionInfo(
     val command: String = "",
     /** 是不是当前挂接的那个。 */
     val active: Boolean = false,
-    /** 窗口数——会话内部还有几个大脑。 */
+    /** 窗口数——会话内部还有几个智能体。 */
     val windows: Int = 1,
     /**
      * 这个会话**现在是否还活着**。
@@ -215,7 +215,7 @@ data class SessionInfo(
     val index: Int = -1,
 )
 
-/** 客户端→daemon：切换到某个会话（一机多脑的切换）。 */
+/** 客户端→daemon：切换到某个会话（一机多智能体的切换）。 */
 
 
 @Serializable
@@ -260,25 +260,25 @@ data class ForgetSession(
 ) : AirMessage
 
 /**
- * daemon→客户端：本机**可用的大脑**清单（快照帧）。
+ * daemon→客户端：本机**可用的智能体**清单（快照帧）。
  *
- * 「换脑」的前提——先让用户看见这台机器上装了哪些 AI CLI。
+ * 「切换智能体」的前提——先让用户看见这台机器上装了哪些 AI CLI。
  * 探测方式是查可执行文件，不改动任何配置。
  */
 
 
 @Serializable
-@SerialName("brains")
-data class Brains(
-    val available: List<BrainOption>,
+@SerialName("agents")
+data class Agents(
+    val available: List<AgentOption>,
     val current: String,
 ) : AirMessage
 
-/** 一个可选的大脑。 */
+/** 一个可选的智能体。 */
 
 
 @Serializable
-data class BrainOption(
+data class AgentOption(
     val command: String,
     val label: String,
     /**
@@ -298,19 +298,19 @@ data class BrainOption(
 )
 
 /**
- * 客户端→daemon：**打开**一个大脑——新建一个会话（tmux 窗口）跑这个 CLI。
+ * 客户端→daemon：**打开**一个智能体——新建一个会话（tmux 窗口）跑这个 CLI。
  *
- * 与旧版「换脑」（`switch_brain`）的区别，是语义上的：
- * - **换脑**：终止当前的，在**同一个会话里**换成另一个 → 一次只能有一个大脑；
- * - **打开**：**再开一个**，互不影响 → 可以同时跑多个，这才是「一机多脑」的本意。
+ * 与旧版「切换智能体」（`switch_agent`）的区别，是语义上的：
+ * - **切换智能体**：终止当前的，在**同一个会话里**换成另一个 → 一次只能有一个智能体；
+ * - **打开**：**再开一个**，互不影响 → 可以同时跑多个，这才是「一机多智能体」的本意。
  *
  * 名字改成「打开」是因为前者要解释才知道指什么，后者是人话。
  */
 
 
 @Serializable
-@SerialName("open_brain")
-data class OpenBrain(
+@SerialName("open_agent")
+data class OpenAgent(
     val command: String,
     /**
      * `true` = **就算这个 CLI 支持结构化，也照样开终端**。
@@ -322,11 +322,11 @@ data class OpenBrain(
 ) : AirMessage
 
 /**
- * daemon→客户端：大脑（AI CLI）的运行状态变化。
+ * daemon→客户端：智能体（AI CLI）的运行状态变化。
  *
- * 信号源是 tmux pane 的进程观测（ADR-6）：pane 里跑的是 shell 就没有大脑，
+ * 信号源是 tmux pane 的进程观测（ADR-6）：pane 里跑的是 shell 就没有智能体，
  * 跑别的就有。[running] 由 true 变 false 即「跑完或异常退出」——
- * 管道只报告事实，不判断成功失败（那是大脑的事）。
+ * 管道只报告事实，不判断成功失败（那是智能体的事）。
  */
 
 
@@ -431,7 +431,7 @@ data class AcpAuth(
 @Serializable
 @SerialName("acp_state")
 data class AcpState(
-    val brain: String,
+    val agent: String,
     val label: String,
     val sessionId: String? = null,
     /** agent 自报能力的摘要（一句话，给用户看）。 */
@@ -485,7 +485,7 @@ data class AcpEvent(
 @Serializable
 @SerialName("acp_history")
 data class AcpHistory(
-    val brain: String,
+    val agent: String,
     val events: List<AcpEvent>,
 ) : AirMessage
 

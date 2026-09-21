@@ -17,7 +17,7 @@ sealed interface AirMessage
  * 单独有它而不复用应用版本：应用版本每次发版都变，协议版本只在
  * 「老客户端会解析失败」时才动。混用会让兼容判断过松或过严。
  */
-const val CLIENT_PROTOCOL_VERSION: Int = 1
+const val CLIENT_PROTOCOL_VERSION: Int = 2
 
 /** 控制端应用版本。**发版时改这里**（CI 会核对它与 tag 一致）。 */
 const val CLIENT_VERSION: String = "0.1.47"
@@ -82,7 +82,7 @@ data class Screenshot(val dataBase64: String) : AirMessage
 @SerialName("error")
 data class Error(val code: String, val message: String) : AirMessage
 
-/** daemon→客户端：本机大脑的接入能力（认证通过后立即推送）。UI 据此适配（ADR-8）。 */
+/** daemon→客户端：本机智能体的接入能力（认证通过后立即推送）。UI 据此适配（ADR-8）。 */
 @Serializable
 @SerialName("capabilities")
 data class Capabilities(
@@ -106,7 +106,7 @@ data class Capabilities(
      * 执行端有没有 tmux —— 也就是**有没有会话管理**。
      *
      * 没有时：连接、命令、审批都能用，但**终端是空白的**（没有会话可显示），
-     * 「新建/切换会话」「打开一个大脑」会报 E004。
+     * 「新建/切换会话」「打开一个智能体」会报 E004。
      *
      * 手机端据此显示一句说明，而不是给一块空白 ——
      * 用户看到空白会以为"还没加载出来"然后一直等 ✗
@@ -156,7 +156,7 @@ data class ApprovalDecision(
 @SerialName("sessions")
 data class Sessions(val items: List<SessionInfo>) : AirMessage
 
-/** 一个会话（一个大脑）。 */
+/** 一个会话（一个智能体）。 */
 @Serializable
 data class SessionInfo(
     /** 会话名（tmux 会话名）。切会话用它，不用 index。 */
@@ -165,7 +165,7 @@ data class SessionInfo(
     val command: String = "",
     /** 是不是当前挂接的那个。 */
     val active: Boolean = false,
-    /** 窗口数——会话内部还有几个大脑。 */
+    /** 窗口数——会话内部还有几个智能体。 */
     val windows: Int = 1,
     /** 还活着吗。false 的是**历史条目**：档案里有、tmux 里已经没了，可重开。 */
     val running: Boolean = true,
@@ -175,7 +175,7 @@ data class SessionInfo(
     val index: Int = -1,
 )
 
-/** 客户端→daemon：切换到某个会话（一机多脑的切换）。 */
+/** 客户端→daemon：切换到某个会话（一机多智能体的切换）。 */
 @Serializable
 @SerialName("switch_session")
 data class SwitchSession(
@@ -211,14 +211,14 @@ data class ForgetSession(
     val name: String,
 ) : AirMessage
 
-/** daemon→客户端：本机可用的大脑清单（快照帧）。换脑的前提是先看见有哪些。 */
+/** daemon→客户端：本机可用的智能体清单（快照帧）。「打开」的前提是先看见有哪些。 */
 @Serializable
-@SerialName("brains")
-data class Brains(val available: List<BrainOption>, val current: String) : AirMessage
+@SerialName("agents")
+data class Agents(val available: List<AgentOption>, val current: String) : AirMessage
 
-/** 一个可选的大脑。 */
+/** 一个可选的智能体。 */
 @Serializable
-data class BrainOption(
+data class AgentOption(
     val command: String,
     val label: String,
     /**
@@ -238,14 +238,14 @@ data class BrainOption(
 )
 
 /**
- * 客户端→daemon：**打开**一个大脑——新建一个会话跑这个 CLI，**不动现有的**。
+ * 客户端→daemon：**打开**一个智能体——新建一个会话跑这个 CLI，**不动现有的**。
  *
- * 区别于旧版「换脑」：换脑是终止当前的再换一个（一次只能一个），
- * 打开是再开一个（可以同时多个）——这才是「一机多脑」。
+ * 区别于旧版「切换」：那个是终止当前的再换一个（一次只能一个），
+ * 打开是再开一个（可以同时多个）——这才是「一机多智能体」。
  */
 @Serializable
-@SerialName("open_brain")
-data class OpenBrain(
+@SerialName("open_agent")
+data class OpenAgent(
     val command: String,
     /**
      * `true` = **就算这个 CLI 支持结构化，也照样开终端**。
@@ -256,10 +256,10 @@ data class OpenBrain(
     val forceTerminal: Boolean = false,
 ) : AirMessage
 
-/** daemon→客户端：大脑（AI CLI）的运行状态变化；running 由 true 变 false 即「跑完/退出」。 */
+/** daemon→客户端：智能体（AI CLI）的运行状态变化；running 由 true 变 false 即「跑完/退出」。 */
 @Serializable
-@SerialName("brain_state")
-data class BrainState(
+@SerialName("agent_state")
+data class AgentState(
     val running: Boolean,
     val command: String,
     val atMs: Long,
@@ -388,7 +388,7 @@ data class AcpAuth(
 @Serializable
 @SerialName("acp_state")
 data class AcpState(
-    val brain: String,
+    val agent: String,
     val label: String,
     val sessionId: String? = null,
     /** agent 自报能力的摘要（一句话，给用户看）。 */
@@ -442,7 +442,7 @@ data class AcpEvent(
 @Serializable
 @SerialName("acp_history")
 data class AcpHistory(
-    val brain: String,
+    val agent: String,
     val events: List<AcpEvent>,
 ) : AirMessage
 

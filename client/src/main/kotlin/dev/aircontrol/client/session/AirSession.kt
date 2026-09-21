@@ -4,7 +4,7 @@ import dev.aircontrol.client.protocol.AirMessage
 import dev.aircontrol.client.protocol.AcpAuth
 import dev.aircontrol.client.protocol.AcpCancel
 import dev.aircontrol.client.protocol.AcpPrompt
-import dev.aircontrol.client.protocol.OpenBrain
+import dev.aircontrol.client.protocol.OpenAgent
 import dev.aircontrol.client.protocol.ApprovalDecision
 import dev.aircontrol.client.protocol.ApprovalRequest
 import dev.aircontrol.client.protocol.Capabilities
@@ -128,7 +128,7 @@ class AirSession(
 
     private val _capabilities = MutableStateFlow<Capabilities?>(null)
 
-    /** 本机大脑的接入能力；连上后由 daemon 推送，UI 据此决定显示哪些入口（ADR-8）。 */
+    /** 本机智能体的接入能力；连上后由 daemon 推送，UI 据此决定显示哪些入口（ADR-8）。 */
     val capabilities: StateFlow<Capabilities?> = _capabilities.asStateFlow()
 
     private var client: HttpClient? = null
@@ -198,20 +198,20 @@ class AirSession(
         send(encodeMessage(ApprovalDecision(id, allow)))
     }
 
-    // ── 大脑与结构化（ACP）会话 ──────────────────────────────────────────────
+    // ── 智能体与结构化（ACP）会话 ──────────────────────────────────────────────
     //
     // 「打开」是**再开一个**，不动当前那个；daemon 按能力决定走结构化还是终端
     // （见 docs/integration-strategy.md §3）。
 
     /**
-     * 打开一个大脑。
+     * 打开一个智能体。
      *
      * @param forceTerminal `true` = 就算这个 CLI 支持结构化也照样开终端 ——
      *   有些人就是想看 CLI 自己的 TUI。
      */
-    suspend fun openBrain(command: String, forceTerminal: Boolean = false) {
+    suspend fun openAgent(command: String, forceTerminal: Boolean = false) {
         ensureReady()
-        send(encodeMessage(OpenBrain(command, forceTerminal)))
+        send(encodeMessage(OpenAgent(command, forceTerminal)))
     }
 
     /** 在结构化会话里跑一轮。 */

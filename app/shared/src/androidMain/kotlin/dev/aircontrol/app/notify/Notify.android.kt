@@ -27,7 +27,7 @@ actual fun postApprovalNotification(tool: String, detail: String) {
     AirNotifier.post(
         context = context,
         id = AirNotifier.APPROVAL_ID,
-        title = "大脑在等你批准",
+        title = "智能体在等你批准",
         text = "$tool：$detail",
         priority = NotificationCompat.PRIORITY_HIGH,
         // 点通知直达审批，而不是"打开应用然后你自己找"
@@ -35,12 +35,12 @@ actual fun postApprovalNotification(tool: String, detail: String) {
     )
 }
 
-actual fun postBrainExitedNotification(command: String) {
+actual fun postAgentExitedNotification(command: String) {
     val context = AirAndroidContext.require() ?: return
     AirNotifier.post(
         context = context,
         id = AirNotifier.BRAIN_EXIT_ID,
-        title = "大脑已退出",
+        title = "智能体已退出",
         text = "「$command」已结束——跑完了还是出错，回 App 看一眼",
         priority = NotificationCompat.PRIORITY_DEFAULT,
     )

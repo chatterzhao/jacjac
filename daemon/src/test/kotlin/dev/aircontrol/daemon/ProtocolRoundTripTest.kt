@@ -50,12 +50,12 @@ class ProtocolRoundTripTest {
         NewSession(name = "n"),
         ReopenSession(name = "n"),
         ForgetSession(name = "n"),
-        Brains(
-            available = listOf(BrainOption("opencode", "OpenCode", acp = true, promptImage = true, promptAudio = false)),
+        Agents(
+            available = listOf(AgentOption("opencode", "OpenCode", acp = true, promptImage = true, promptAudio = false)),
             current = "opencode",
         ),
-        OpenBrain(command = "opencode", forceTerminal = true),
-        BrainState(running = true, command = "opencode", atMs = 1L),
+        OpenAgent(command = "opencode", forceTerminal = true),
+        AgentState(running = true, command = "opencode", atMs = 1L),
         Ping(ts = 1L),
         Pong(ts = 1L),
         ListTerminals,
@@ -68,7 +68,7 @@ class ProtocolRoundTripTest {
         AcpCancel,
         AcpAuth(methodId = "opencode-login"),
         AcpState(
-            brain = "opencode",
+            agent = "opencode",
             label = "OpenCode",
             sessionId = "ses_1",
             agentSummary = "ACP v1",
@@ -84,7 +84,7 @@ class ProtocolRoundTripTest {
         ),
         // 工具卡片：toolCallId + status 是"就地更新同一张卡片"的依据，丢了就会刷出两张
         AcpEvent(kind = "tool_call", text = "rm -rf /tmp/x", toolCallId = "tc-1", status = "in_progress", atMs = 7L),
-        AcpHistory(brain = "opencode", events = listOf(AcpEvent("agent_message_chunk", "hi", null, null, 1L))),
+        AcpHistory(agent = "opencode", events = listOf(AcpEvent("agent_message_chunk", "hi", null, null, 1L))),
         AcpTurnDone(stopReason = "end_turn"),
     )
 
@@ -149,7 +149,7 @@ class ProtocolRoundTripTest {
 
         val st = clientDecode(encodeMessage(
             AcpState(
-                brain = "opencode", label = "OpenCode", usedTokens = 42L, contextSize = 200_000L,
+                agent = "opencode", label = "OpenCode", usedTokens = 42L, contextSize = 200_000L,
                 costAmount = 0.0, costCurrency = "USD", busy = true,
                 authMethods = listOf(AcpAuthMethodInfo("m1", "登录", terminal = true)),
             ),
@@ -170,9 +170,9 @@ class ProtocolRoundTripTest {
         assertEquals("rm -rf /tmp/x", ev.text)
 
         val option = clientDecode(encodeMessage(
-            Brains(listOf(BrainOption("opencode", "OpenCode", acp = true, promptImage = true, promptAudio = false)), "x"),
-        )) as? dev.aircontrol.client.protocol.Brains
-        assertNotNull(option, "Brains 解不出来")
+            Agents(listOf(AgentOption("opencode", "OpenCode", acp = true, promptImage = true, promptAudio = false)), "x"),
+        )) as? dev.aircontrol.client.protocol.Agents
+        assertNotNull(option, "Agents 解不出来")
         assertEquals(true, option.available.first().acp, "acp 丢了 → 手机不知道能不能开转录视图")
         assertEquals(false, option.available.first().promptAudio, "能力不能变成 true")
     }

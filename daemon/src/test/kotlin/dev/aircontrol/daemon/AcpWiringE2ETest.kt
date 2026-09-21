@@ -6,11 +6,11 @@ import dev.aircontrol.client.protocol.AcpState
 import dev.aircontrol.client.protocol.AcpTurnDone
 import dev.aircontrol.client.protocol.AirMessage
 import dev.aircontrol.client.protocol.ApprovalRequest
-import dev.aircontrol.client.protocol.Brains
+import dev.aircontrol.client.protocol.Agents
 import dev.aircontrol.client.protocol.Error
 import dev.aircontrol.client.session.AirSession
-import dev.aircontrol.daemon.integration.BrainProvider
-import dev.aircontrol.daemon.integration.BrainSpec
+import dev.aircontrol.daemon.integration.AgentProvider
+import dev.aircontrol.daemon.integration.AgentSpec
 import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.TmuxSession
 import io.ktor.server.engine.ApplicationEngine
@@ -35,7 +35,7 @@ import kotlin.test.assertTrue
  *
  * ## 为什么必须有一条 E2E
  *
- * `AcpBrain` / `AcpSession` 的单元测试证明"逻辑对"，但**证明不了接线对**：
+ * `AcpClient` / `AcpSession` 的单元测试证明"逻辑对"，但**证明不了接线对**：
  * 消息有没有真的发出、字段有没有丢在路上、审批有没有穿到 `ApprovalBroker`、
  * 手机收不收得到 —— 这些只有在真的 WS 上跑一遍才算数。
  *
@@ -44,8 +44,8 @@ import kotlin.test.assertTrue
  * 1. **从 connect 之前就开始收消息。** `AirSession.messages` 是**没有 replay** 的
  *    SharedFlow —— 晚一步订阅，那一条就是**永久丢失**，而表现是"等超时"，
  *    看起来像功能坏了。所以统一个收集器，断言只在**已经收到的**里面找。
- * 2. **用假 agent，不用真 CLI。** 通过可注入的 [BrainProvider] 把
- *    "java + 假 agent 类"当成一个大脑。真 CLI（gemini 要登录、opencode 版本会变）
+ * 2. **用假 agent，不用真 CLI。** 通过可注入的 [AgentProvider] 把
+ *    "java + 假 agent 类"当成一个智能体。真 CLI（gemini 要登录、opencode 版本会变）
  *    不能作为**每次构建都要过**的依据，它们只做带外的冒烟证据
  *    （见 `AcpSessionTest` 的 `AIRCONTROL_LIVE_AGENT`）。
  */
@@ -57,7 +57,7 @@ class AcpWiringE2ETest {
     /** 临时目录：绝不让测试碰到用户真实的 `~/.aircontrol`。 */
     private val sandbox: File = Files.createTempDirectory("acp-e2e").toFile().apply { deleteOnExit() }
 
-    private fun fakeAgentSpec(): BrainSpec = BrainSpec(
+    private fun fakeAgentSpec(): AgentSpec = AgentSpec(
         command = File(System.getProperty("java.home"), "bin/java").absolutePath,
         label = "假 ACP agent",
         acpArgs = listOf(
@@ -76,8 +76,8 @@ class AcpWiringE2ETest {
             gate = testGate.gate,
             tmux = TmuxSession("aircontrol-acp-e2e-${ProcessHandle.current().pid()}"),
             registry = SessionRegistry(File(sandbox, "sessions.tsv")),
-            // 只认这一个"大脑"：命令就是我们自己的 java
-            brainProvider = BrainProvider(listOf(fakeAgentSpec())),
+            // 只认这一个"智能体"：命令就是我们自己的 java
+            agentProvider = AgentProvider(listOf(fakeAgentSpec())),
             // 别落到用户真实档案里
             devices = DeviceTokens(File(sandbox, "devices.tsv")),
             perm = PermCode(sandbox.toPath()),
@@ -160,17 +160,17 @@ class AcpWiringE2ETest {
         )
     }
 
-    // ── ① 列表里能看到"这个大脑支持结构化" ──────────────────────────────────
+    // ── ① 列表里能看到"这个智能体支持结构化" ──────────────────────────────────
 
     /**
      * 手机要知道**哪些 CLI 能开转录视图** —— 而这个判断只能由执行端做
-     * （"验证过没有"是执行端的事实，手机无从验证）。所以 `Brains` 里带着 `acp`。
+     * （"验证过没有"是执行端的事实，手机无从验证）。所以 `Agents` 里带着 `acp`。
      */
     @Test
-    fun `大脑列表里带上了结构化能力`() = runWithSession { _, seen ->
-        val brains = awaitIn(seen, "Brains") { it as? Brains }
-        val mine = brains.available.firstOrNull { it.acp }
-        assertNotNull(mine, "应当有一个标注了结构化的条目：${brains.available}")
+    fun `智能体列表里带上了结构化能力`() = runWithSession { _, seen ->
+        val agents = awaitIn(seen, "Agents") { it as? Agents }
+        val mine = agents.available.firstOrNull { it.acp }
+        assertNotNull(mine, "应当有一个标注了结构化的条目：${agents.available}")
         assertEquals(true, mine.promptImage, "图片能力要带出来（决定输入框按钮是否可用）")
         assertEquals(false, mine.promptAudio, "agent 报 audio=false 就不能当成支持")
     }
@@ -178,8 +178,8 @@ class AcpWiringE2ETest {
     // ── ② 打开 → 状态 + 转录快照真的发出来了 ────────────────────────────────
 
     @Test
-    fun `打开结构化大脑会推来状态与转录快照`() = runWithSession { session, seen ->
-        session.openBrain(fakeAgentSpec().command)
+    fun `打开结构化智能体会推来状态与转录快照`() = runWithSession { session, seen ->
+        session.openAgent(fakeAgentSpec().command)
 
         val st = awaitIn(seen, "AcpState") { it as? AcpState }
         assertEquals(
@@ -188,7 +188,7 @@ class AcpWiringE2ETest {
                 .sessionId,
             "会话 id 要发到手机上（状态帧可能会先到一条还没 sessionId 的）",
         )
-        assertTrue(st.brain.isNotBlank(), "要知道开的是哪个大脑")
+        assertTrue(st.agent.isNotBlank(), "要知道开的是哪个智能体")
         // 转录快照也要到 —— 否则界面接不上"上面那块区域"
         awaitIn(seen, "AcpHistory") { it as? AcpHistory }
     }
@@ -203,7 +203,7 @@ class AcpWiringE2ETest {
      */
     @Test
     fun `一轮跑起来事件边来边推并且带回 stopReason`() = runWithSession { session, seen ->
-        session.openBrain(fakeAgentSpec().command)
+        session.openAgent(fakeAgentSpec().command)
         awaitIn(seen, "会话就绪") { (it as? AcpState)?.takeIf { s -> s.sessionId != null } }
 
         session.acpPrompt("你好")
@@ -249,13 +249,13 @@ class AcpWiringE2ETest {
     // ── ④ 拒绝也要真的走通 ──────────────────────────────────────────────────
 
     /**
-     * 审批这条链上有四段（ACP → AcpBrain → ApprovalBroker → 手机 → 回对端）。
+     * 审批这条链上有四段（ACP → AcpClient → ApprovalBroker → 手机 → 回对端）。
      * **拒绝**这条路最容易只做一半：用户点了拒绝，但 CLI 还在等我们的答复，
      * 界面上就是"卡住了"。
      */
     @Test
     fun `拒绝之后这一轮也要正常收尾`() = runWithSession { session, seen ->
-        session.openBrain(fakeAgentSpec().command)
+        session.openAgent(fakeAgentSpec().command)
         awaitIn(seen, "会话就绪") { (it as? AcpState)?.takeIf { s -> s.sessionId != null } }
 
         session.acpPrompt("删掉它")

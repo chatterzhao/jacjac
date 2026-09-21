@@ -1,14 +1,14 @@
 package dev.aircontrol.daemon
 
 import dev.aircontrol.daemon.approval.ApprovalBroker
-import dev.aircontrol.daemon.integration.BrainIntegration
-import dev.aircontrol.daemon.integration.BrainProvider
-import dev.aircontrol.daemon.integration.BrainSpec
-import dev.aircontrol.daemon.brain.acp.AcpApproval
-import dev.aircontrol.daemon.brain.acp.AcpBrain
-import dev.aircontrol.daemon.brain.acp.AcpBrainState
-import dev.aircontrol.daemon.brain.acp.AcpBusyException
-import dev.aircontrol.daemon.brain.acp.AcpTranscriptEntry
+import dev.aircontrol.daemon.integration.AgentIntegration
+import dev.aircontrol.daemon.integration.AgentProvider
+import dev.aircontrol.daemon.integration.AgentSpec
+import dev.aircontrol.daemon.agent.acp.AcpApproval
+import dev.aircontrol.daemon.agent.acp.AcpClient
+import dev.aircontrol.daemon.agent.acp.AcpClientState
+import dev.aircontrol.daemon.agent.acp.AcpBusyException
+import dev.aircontrol.daemon.agent.acp.AcpTranscriptEntry
 import dev.aircontrol.daemon.integration.IntegrationSelector
 import dev.aircontrol.daemon.pairing.PairingQr
 import dev.aircontrol.daemon.setup.AiProfile
@@ -30,9 +30,9 @@ import dev.aircontrol.daemon.protocol.AcpAuthMethodInfo
 import dev.aircontrol.daemon.protocol.AcpCommandInfo
 import dev.aircontrol.daemon.protocol.AcpState
 import dev.aircontrol.daemon.protocol.AcpTurnDone
-import dev.aircontrol.daemon.protocol.BrainOption
-import dev.aircontrol.daemon.protocol.BrainState
-import dev.aircontrol.daemon.protocol.Brains
+import dev.aircontrol.daemon.protocol.AgentOption
+import dev.aircontrol.daemon.protocol.AgentState
+import dev.aircontrol.daemon.protocol.Agents
 import dev.aircontrol.daemon.protocol.Error
 import dev.aircontrol.daemon.protocol.ForgetSession
 import dev.aircontrol.daemon.protocol.Hello
@@ -52,7 +52,7 @@ import dev.aircontrol.daemon.protocol.Screenshot
 import dev.aircontrol.daemon.protocol.ScreenshotReq
 import dev.aircontrol.daemon.protocol.SessionInfo
 import dev.aircontrol.daemon.protocol.Sessions
-import dev.aircontrol.daemon.protocol.OpenBrain
+import dev.aircontrol.daemon.protocol.OpenAgent
 import dev.aircontrol.daemon.protocol.SwitchSession
 import dev.aircontrol.daemon.protocol.airMessageJson
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
@@ -120,7 +120,7 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * 我们认识其启动命令的 AI CLI。
  * 只用于「本机装了哪些」的探测与展示——**不认识 CLI 也能用**（终端是通用的），
- * 这只是换脑的便利清单。
+ * 这只是切换智能体的便利清单。
  */
 /** 单次截图的上限；超时按 E_SCREENSHOT 降级（见 incomingLoop）。 */
 private const val CAPTURE_TIMEOUT_MS = 5_000L
@@ -137,7 +137,7 @@ private const val SCREEN_CAPTURE_FAILURE_LIMIT = 3
 /** 钩子桥：没有手机在线/迟迟不答复时交还给 CLI 自己的确认流程。 */
 private const val HOOK_DEFER = "{}"
 
-/** 接入层重估周期。换脑是低频事件，2s 足够，不必跟着 300ms 的推送节奏跑。 */
+/** 接入层重估周期。切换智能体是低频事件，2s 足够，不必跟着 300ms 的推送节奏跑。 */
 private const val WATCH_INTERVAL_MS = 2_000L
 
 /**
@@ -158,8 +158,8 @@ private const val MAX_INBOUND_FRAME_BYTES = 16L * 1024 * 1024
 private const val MAX_CLIENTS = 8
 
 /**
- * 视为「没有大脑」的交互式 shell。pane 里跑这些就说明大脑没起来或已退出。
- * 进程名不在此列的（claude / codex / aider / node / python …）一律当作大脑在跑。
+ * 视为「没有智能体」的交互式 shell。pane 里跑这些就说明智能体没起来或已退出。
+ * 进程名不在此列的（claude / codex / aider / node / python …）一律当作智能体在跑。
  */
 private val SHELL_COMMANDS = setOf(
     "zsh", "bash", "sh", "dash", "ksh", "fish", "nu", "pwsh", "powershell", "cmd", "cmd.exe", "login",
@@ -209,10 +209,10 @@ class DaemonServer(
     /**
      * 「哪些 CLI 用结构化（ACP）起」的决策来源。
      *
-     * 默认是真实目录（[dev.aircontrol.daemon.integration.BrainCatalog]）。
+     * 默认是真实目录（[dev.aircontrol.daemon.integration.AgentCatalog]）。
      * 可注入是为了 **E2E 测试能指向假 agent** —— 测试不该依赖本机装了什么 AI CLI。
      */
-    private val brainProvider: BrainProvider = BrainProvider(),
+    private val agentProvider: AgentProvider = AgentProvider(),
 ) {
     /**
      * 钩子桥的共享密钥（本机独有，0600 存在 `~/.aircontrol/hook-token`）。
@@ -302,30 +302,30 @@ class DaemonServer(
     private val sessionDevices: MutableMap<WebSocketSession, String> = ConcurrentHashMap()
 
     /**
-     * 当前接入层。它是**大脑**的属性，会随换脑变化（ADR-8），
+     * 当前接入层。它是**智能体**的属性，会随切换智能体变化（ADR-8），
      * 所以不是启动时算一次就完——[watchLoop] 会持续重估并推送变化。
      */
     @Volatile
-    private var integration: BrainIntegration = BrainIntegration.PTY
+    private var integration: AgentIntegration = AgentIntegration.PTY
 
     /**
      * 是否收到过钩子调用。这是**自证证据**：会调钩子的调用方必然会讲 hooks 协议。
-     * pane 名会被大脑的启动方式骗到，所以一旦拿到自证证据就不再降级（见 [IntegrationSelector]）。
+     * pane 名会被智能体的启动方式骗到，所以一旦拿到自证证据就不再降级（见 [IntegrationSelector]）。
      */
     @Volatile
     private var hookEvidence = false
 
-    /** 大脑观测状态（ADR-6）：pane 里有没有非 shell 的进程在跑。 */
+    /** 智能体观测状态（ADR-6）：pane 里有没有非 shell 的进程在跑。 */
     @Volatile
-    private var brainRunning = false
+    private var agentRunning = false
     @Volatile
-    private var lastBrainCommand = ""
+    private var lastAgentCommand = ""
 
-    /** 是否已经报过一次大脑状态：首次观测必报，见 observeBrain。 */
+    /** 是否已经报过一次智能体状态：首次观测必报，见 observeAgent。 */
     /** CLI 启动到能吃下斜杠命令之间的等待（经验值，见 reopenSession）。 */
     private val CLI_SETTLE_MS = 2_500L
 
-    private var reportedBrainOnce = false
+    private var reportedAgentOnce = false
 
     /**
      * 结构化会话用**长命**作用域：它比一次连接活得久。
@@ -333,7 +333,7 @@ class DaemonServer(
      * 手机断线、切后台、换一台手机连上来，会话都该还在 —— 终端视图靠 tmux
      * 做到这件事，转录视图就得自己做到（否则"切个后台回来活没了"）。
      */
-    private val brainScope = CoroutineScope(
+    private val agentScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default +
             // 结构化会话跑在**长命**作用域里，没有任何人 await 它 ——
             // 不接住的话异常会冒成"未捕获异常"（测试里会算到**下一个**用例头上，
@@ -345,16 +345,16 @@ class DaemonServer(
 
     /**
      * 当前的结构化（ACP）会话。同一时刻只留一个 ——
-     * 它是"当前那个大脑"，多开会让手机上的转录区不知道该渲染谁。
+     * 它是"当前那个智能体"，多开会让手机上的转录区不知道该渲染谁。
      *
      * 用 `@Volatile`：它在 WS 协程里写、在审批桥与关停钩子里读。
      */
     @Volatile
-    private var acp: AcpBrain? = null
+    private var acp: AcpClient? = null
 
     /** 关停钩子只装一次。 */
     @Volatile
-    private var brainHookInstalled = false
+    private var agentHookInstalled = false
 
     /** 已经打过日志的 ACP 事件条数（只打前几条，别刷屏）。 */
     @Volatile
@@ -374,7 +374,7 @@ class DaemonServer(
             //（实测：真的漏了，表现是毫不相干的一条用例报 UncaughtExceptionsBeforeTest）。
             environment.monitor.subscribe(ApplicationStopped) {
                 runCatching { acp?.close() }
-                runCatching { brainScope.cancel() }
+                runCatching { agentScope.cancel() }
             }
 
             // ⚠️ 这里**必须给一个有限值**。
@@ -444,20 +444,20 @@ class DaemonServer(
             // 这些是**增强功能**（会话管理、接入层探测），不是连接的前提。
             // 失败就降级：连接照常建立，缺的那部分在功能上如实报错。
             runCatching {
-                // 会话要先建出来，接入层才探测得到 pane 里跑的是什么大脑
+                // 会话要先建出来，接入层才探测得到 pane 里跑的是什么智能体
                 tmux.ensureSession()
                 refreshIntegration()
             }.onFailure {
                 System.err.println("[daemon] 接入层初始化失败（连接继续，相关功能降级）：$it")
             }
-            // 先告诉手机「本机大脑能提供什么」，UI 据此适配（ADR-8）
+            // 先告诉手机「本机智能体能提供什么」，UI 据此适配（ADR-8）
             runCatching { sendJson(integration.toCapabilities()) }
                 .onFailure { System.err.println("[daemon] 推 capabilities 失败：$it") }
             // 会话清单是快照帧（protocol.md §2）：整体覆盖，不靠回放
             runCatching { pushSessions() }
                 .onFailure { System.err.println("[daemon] 推会话清单失败（不影响连接）：$it") }
-            runCatching { sendJson(brainSnapshot()) }
-                .onFailure { System.err.println("[daemon] 推大脑清单失败（不影响连接）：$it") }
+            runCatching { sendJson(agentSnapshot()) }
+                .onFailure { System.err.println("[daemon] 推智能体清单失败（不影响连接）：$it") }
             // 推送、重估、接收各占一个协程，WS 全双工
             val pushJob = launch { pushLoop() }
             val watchJob = launch { watchLoop() }
@@ -703,7 +703,7 @@ class DaemonServer(
     }
 
     /**
-     * 接入层重估循环。换脑（同会话切 CLI）后能力会变，手机 UI 要跟着变——
+     * 接入层重估循环。切换智能体（同会话切 CLI）后能力会变，手机 UI 要跟着变——
      * 探测到变化就重推 [dev.aircontrol.daemon.protocol.Capabilities]。
      */
     private suspend fun WebSocketSession.watchLoop() {
@@ -711,27 +711,27 @@ class DaemonServer(
             delay(WATCH_INTERVAL_MS)
             if (refreshIntegration()) sendJson(integration.toCapabilities())
             if (sessionsChanged()) pushSessions()
-            observeBrain()
+            observeAgent()
         }
     }
 
     /**
-     * 观测大脑起落（ADR-6 的进程观测）。pane 里跑的是 shell 就没有大脑；跑别的就有。
-     * 由「有」变「无」即「跑完或异常退出」——**只报告事实，不判断成败**（那是大脑的事）。
+     * 观测智能体起落（ADR-6 的进程观测）。pane 里跑的是 shell 就没有智能体；跑别的就有。
+     * 由「有」变「无」即「跑完或异常退出」——**只报告事实，不判断成败**（那是智能体的事）。
      */
-    private suspend fun WebSocketSession.observeBrain() {
+    private suspend fun WebSocketSession.observeAgent() {
         val command = runCatching { tmux.currentCommand() }.getOrNull() ?: return
         val running = command.lowercase() !in SHELL_COMMANDS
-        // 第一次观测必须报——否则客户端一开始就不知道「现在有没有大脑」，
-        // 只能等状态变化，换脑这类操作就无从判断起点。
-        if (reportedBrainOnce && running == brainRunning && (!running || command == lastBrainCommand)) return
-        reportedBrainOnce = true
-        val wasRunning = brainRunning
-        brainRunning = running
-        lastBrainCommand = command
-        if (wasRunning && !running) println("[daemon] 大脑已退出（原命令 '$command'）")
-        if (!wasRunning && running) println("[daemon] 大脑已启动（'$command'）")
-        sendJson(BrainState(running = running, command = command, atMs = System.currentTimeMillis()))
+        // 第一次观测必须报——否则客户端一开始就不知道「现在有没有智能体」，
+        // 只能等状态变化，切换智能体这类操作就无从判断起点。
+        if (reportedAgentOnce && running == agentRunning && (!running || command == lastAgentCommand)) return
+        reportedAgentOnce = true
+        val wasRunning = agentRunning
+        agentRunning = running
+        lastAgentCommand = command
+        if (wasRunning && !running) println("[daemon] 智能体已退出（原命令 '$command'）")
+        if (!wasRunning && running) println("[daemon] 智能体已启动（'$command'）")
+        sendJson(AgentState(running = running, command = command, atMs = System.currentTimeMillis()))
     }
 
     /**
@@ -1127,7 +1127,7 @@ class DaemonServer(
     private fun sessionsChanged(): Boolean =
         sessionSignature(sessionSnapshot().items) != lastSessionsSignature
 
-    // ---- 换脑（overview.md 的「水源出问题靠换脑解决」）----
+    // ---- 切换智能体（overview.md 的「水源出问题靠切换智能体解决」）----
 
     /**
      * 按档案重开一个已经不在了的会话。
@@ -1181,9 +1181,9 @@ class DaemonServer(
      * 只查可执行文件，不改任何配置——**管道不碰用户环境**（Neo-Goal 里
      * 「不破坏用户原有服务」的延伸）。
      */
-    private fun brainSnapshot(): Brains {
-        val available = brainProvider.available(::whichSucceeds).map { spec ->
-            BrainOption(
+    private fun agentSnapshot(): Agents {
+        val available = agentProvider.available(::whichSucceeds).map { spec ->
+            AgentOption(
                 command = spec.command,
                 label = spec.label,
                 // 「支不支持结构化」由**执行端**判定并发给手机 ——
@@ -1193,7 +1193,7 @@ class DaemonServer(
                 promptAudio = spec.promptAudio,
             )
         }
-        return Brains(available = available, current = tmux.currentCommand().orEmpty())
+        return Agents(available = available, current = tmux.currentCommand().orEmpty())
     }
 
     private fun whichSucceeds(command: String): Boolean =
@@ -1205,10 +1205,10 @@ class DaemonServer(
         }.getOrDefault(false)
 
     /**
-     * **打开**一个大脑：新建一个会话（tmux 窗口）跑这个 CLI，成功后 tmux 会切到它。
+     * **打开**一个智能体：新建一个会话（tmux 窗口）跑这个 CLI，成功后 tmux 会切到它。
      *
-     * 与旧版「换脑」的区别是根本性的——这里是**再开一个**，
-     * 当前窗口里跑着的东西一点不碰，所以多个大脑可以同时活着。
+     * 与旧版「切换智能体」的区别是根本性的——这里是**再开一个**，
+     * 当前窗口里跑着的东西一点不碰，所以多个智能体可以同时活着。
      *
      * tmux 缺失时明确报 **E004**（协议里早就定义了这个码），而不是崩掉或静默失败。
      */
@@ -1253,18 +1253,18 @@ class DaemonServer(
 
 
 
-    private suspend fun WebSocketSession.openBrain(command: String, forceTerminal: Boolean = false) {
+    private suspend fun WebSocketSession.openAgent(command: String, forceTerminal: Boolean = false) {
         if (command.isBlank()) return
 
         // 能力级降级：**能结构化就用结构化**（事件流 + 可点的审批 + 多媒体输入），
         // 不能就回落到终端 —— 两种都不减弱"任意 CLI 都能被手机指挥"这条承诺。
         // 用户显式要终端（`forceTerminal`）就照他的：有人就是想看 CLI 自己的 TUI。
-        val spec = brainProvider.byCommand(command)
+        val spec = agentProvider.byCommand(command)
         if (!forceTerminal && spec != null && spec.hasAcp) {
             // 起会话要握手（initialize + session/new，各可到 60s），
             // **不能占着接收循环** —— 详情见 handleAcpPrompt 的注释，同一个道理。
-            brainScope.launch {
-                runCatching { openAcpBrain(spec) }.onFailure { e ->
+            agentScope.launch {
+                runCatching { openAcpClient(spec) }.onFailure { e ->
                     // 打开失败要**说出来**；静默的话界面上就是"点了没反应"
                     pushToClient(Error("E_OPEN_FAILED", "打开 ${spec.command} 失败：${e.message}"))
                 }
@@ -1278,18 +1278,18 @@ class DaemonServer(
             result.ok -> {
                 // 记档案：这个会话跑的是什么、在哪个目录。
                 // 有它，会话哪天没了（重启机器）才谈得上"按原样重开"。
-                // 同一会话里连开几个大脑时只留最后一个——**够了**：
+                // 同一会话里连开几个智能体时只留最后一个——**够了**：
                 // 重开时我们只需要知道"该起哪个 CLI"。
                 val (_, cwd) = tmux.describe(tmux.current)
                 registry.remember(tmux.current, command, cwd)
                 // ⚠️ **两个都要推**。
                 //
-                // 原来只推了 sessions，没推 brains——而 brains 里带着
+                // 原来只推了 sessions，没推 agents——而 agents 里带着
                 // `current`（现在跑的是哪个 CLI）。结果：手机上点「打开 Codex」，
                 // 执行端确实起了，但**"哪个在跑"这个状态永远不更新**，
                 // 芯片一直显示旧的（真机实测发现）。
                 pushSessions()
-                sendJson(brainSnapshot())
+                sendJson(agentSnapshot())
             }
             result.tmuxMissing -> sendJson(
                 Error("E004", "当前环境没有 tmux，无法新建会话：${result.message}"),
@@ -1304,43 +1304,43 @@ class DaemonServer(
      * 起一个结构化会话。
      *
      * 与终端路径的关键不同：**它不占 tmux**。ACP 是我们自己按协议的参数把 CLI
-     * 当子进程起起来、走 stdio 讲话（见 [AcpBrain]），所以没有 tmux 的机器
+     * 当子进程起起来、走 stdio 讲话（见 [AcpClient]），所以没有 tmux 的机器
      * （实测 Windows 官方就不支持 tmux）也能用这条 —— 这正是它的价值之一。
      */
-    private suspend fun openAcpBrain(spec: BrainSpec) {
+    private suspend fun openAcpClient(spec: AgentSpec) {
         // 同一时刻只留一个结构化会话（见 acp 字段的注释）
         acp?.let { runCatching { it.close() } }
         println("[daemon] 打开 -> ${spec.command}（结构化 / ACP）")
 
-        val brain = AcpBrain(
+        val agent = AcpClient(
             spec = spec,
-            cwd = brainCwd(),
-            scope = brainScope,
+            cwd = agentCwd(),
+            scope = agentScope,
             onApproval = { approval -> bridgeAcpApproval(approval) },
             onEvent = { entry -> pushAcpEvent(entry) },
             onState = { st -> pushAcpState(st) },
         )
-        acp = brain
+        acp = agent
         // 每个会话重新开始记日志：不重置的话第一轮就把额度打满，
         // 之后"这一轮到底有没有事件"就完全看不见了（实测踩到）
         acpEventLogCount = 0
-        installBrainShutdownHook()
+        installAgentShutdownHook()
 
         // 登录没走完时 open() 不抛：它把状态填好，界面据此给出可走的路
-        brain.open()
-        val opened = brain.state()
+        agent.open()
+        val opened = agent.state()
         println(
             "[daemon] ACP 会话就绪：id=${opened.sessionId ?: "（没建起来）"}" +
-                " cwd=${brainCwd()}" +
+                " cwd=${agentCwd()}" +
                 if (opened.authRequired.isEmpty()) "" else " 需要登录=${opened.authRequired.map { it.id }}",
         )
 
-        pushAcpState(brain.state())
+        pushAcpState(agent.state())
         // 转录快照只在打开时发一次，之后靠增量（见 AcpHistory 的注释）
         pushToClient(
-            AcpHistory(brain.spec.command, brain.transcript().map { it.toWire() }),
+            AcpHistory(agent.spec.command, agent.transcript().map { it.toWire() }),
         )
-        pushToClient(brainSnapshot())
+        pushToClient(agentSnapshot())
     }
 
     /**
@@ -1350,7 +1350,7 @@ class DaemonServer(
      * **不能默认用 daemon 自己的 cwd** —— 那会让 agent 在"我们的"目录里读写文件，
      * 而用户看到的是"它说改了，可我在项目里找不到"。
      */
-    private fun brainCwd(): String =
+    private fun agentCwd(): String =
         runCatching { tmux.describe(tmux.current).second }
             .getOrNull()
             ?.takeIf { it.isNotBlank() && java.io.File(it).isDirectory }
@@ -1399,19 +1399,19 @@ class DaemonServer(
      * 在循环里 await 整轮 = 审批答复永远读不进来，双方对望到超时。
      *
      * 这个死锁是 `AcpWiringE2ETest` 抓出来的 —— 单元测试看不见它，
-     * 因为单元测试直接调 `brain.send`，不经过 WS 接收循环。
+     * 因为单元测试直接调 `agent.send`，不经过 WS 接收循环。
      */
     private suspend fun WebSocketSession.handleAcpPrompt(text: String) {
-        val brain = acp
-        if (brain == null) {
-            sendJson(Error("E_NO_ACP", "还没有结构化会话 —— 先在大脑列表里打开一个标注了结构化的 CLI。"))
+        val agent = acp
+        if (agent == null) {
+            sendJson(Error("E_NO_ACP", "还没有结构化会话 —— 先在智能体列表里打开一个标注了结构化的 CLI。"))
             return
         }
         if (text.isBlank()) return
         println("[daemon] ACP 发一轮：${text.take(40)}")
-        brainScope.launch {
+        agentScope.launch {
             runCatching {
-                val turn = brain.send(text)
+                val turn = agent.send(text)
                 println("[daemon] ACP 一轮结束：${turn.stopReason}")
                 // stopReason 是**对端说的**：refusal / max_tokens / cancelled / end_turn
                 // 是不同的事，界面该给的反馈也不同
@@ -1433,29 +1433,29 @@ class DaemonServer(
      *
      * `terminal` 型的**不在协议里** —— 规范要求客户端另起一个交互式进程
      * （我们这边就是开一个终端窗口），所以那种由界面引导到终端视图，
-     * 不走这条消息。传进来会被 [dev.aircontrol.daemon.brain.acp.AcpSession] 拦掉。
+     * 不走这条消息。传进来会被 [dev.aircontrol.daemon.agent.acp.AcpSession] 拦掉。
      */
     private suspend fun WebSocketSession.handleAcpAuth(methodId: String) {
-        val brain = acp
-        if (brain == null) {
+        val agent = acp
+        if (agent == null) {
             sendJson(Error("E_NO_ACP", "还没有结构化会话。"))
             return
         }
         // 登录也是"可能很久、且可能要 agent 那边交互"的动作，同样不占接收循环
-        brainScope.launch {
-            runCatching { brain.authenticate(methodId) }.onFailure { e ->
+        agentScope.launch {
+            runCatching { agent.authenticate(methodId) }.onFailure { e ->
                 pushToClient(Error("E_ACP_AUTH", e.message ?: "登录失败"))
                 return@launch
             }
             runCatching {
                 // 登录成功后会话会被重开，状态与转录都要重推
-                pushAcpState(brain.state())
-                pushToClient(AcpHistory(brain.spec.command, brain.transcript().map { it.toWire() }))
+                pushAcpState(agent.state())
+                pushToClient(AcpHistory(agent.spec.command, agent.transcript().map { it.toWire() }))
             }
         }
     }
 
-    private suspend fun pushAcpState(state: AcpBrainState) {
+    private suspend fun pushAcpState(state: AcpClientState) {
         pushToClient(state.toWire())
     }
 
@@ -1476,12 +1476,12 @@ class DaemonServer(
      * 那些 CLI 会**变成孤儿继续活着**（还占着它们的会话与配额），
      * 而用户以为已经关了。
      */
-    private fun installBrainShutdownHook() {
-        if (brainHookInstalled) return
-        brainHookInstalled = true
+    private fun installAgentShutdownHook() {
+        if (agentHookInstalled) return
+        agentHookInstalled = true
         runCatching {
             Runtime.getRuntime().addShutdownHook(
-                Thread({ runCatching { acp?.close() } }, "aircontrol-brain-shutdown"),
+                Thread({ runCatching { acp?.close() } }, "aircontrol-agent-shutdown"),
             )
         }
     }
@@ -1580,7 +1580,7 @@ class DaemonServer(
                     registry.forget(msg.name)
                     pushSessions()
                 }
-                is OpenBrain -> openBrain(msg.command, msg.forceTerminal)
+                is OpenAgent -> openAgent(msg.command, msg.forceTerminal)
 
                 // ── 结构化（ACP）会话：转录视图那一条 ───────────────────────
                 is AcpPrompt -> handleAcpPrompt(msg.text)
@@ -1672,15 +1672,15 @@ class DaemonServer(
 
     /**
      * 钩子被调用是**最有说服力的探测**：调用方必然会讲 hooks 协议。
-     * pane 名探测拿不准时（例如大脑是 node/bun 起的二进制），以这个为准。
+     * pane 名探测拿不准时（例如智能体是 node/bun 起的二进制），以这个为准。
      * 显式 `--integration` 优先级更高，不受此影响。
      */
     private suspend fun upgradeToHookedIfAuto() {
         if (requestedIntegration != "auto" || hookEvidence) return
         hookEvidence = true
-        if (integration == BrainIntegration.CLAUDE_HOOKS) return
-        integration = BrainIntegration.CLAUDE_HOOKS
-        println("[daemon] 接入层切换为 ${BrainIntegration.CLAUDE_HOOKS.id}：收到钩子调用（自证）")
+        if (integration == AgentIntegration.CLAUDE_HOOKS) return
+        integration = AgentIntegration.CLAUDE_HOOKS
+        println("[daemon] 接入层切换为 ${AgentIntegration.CLAUDE_HOOKS.id}：收到钩子调用（自证）")
         pushToClient(integration.toCapabilities())
     }
 
@@ -2133,12 +2133,12 @@ private fun Array<String>.getOption(name: String): String? {
 
 // ── 结构化会话的线协议映射 ───────────────────────────────────────────────────
 //
-// 刻意放在协议层之外：`AcpBrainState` / `AcpTranscriptEntry` 是**会话内**的形状，
+// 刻意放在协议层之外：`AcpClientState` / `AcpTranscriptEntry` 是**会话内**的形状，
 // wire 形状是**对手机**的形状。两者重合度很高，但不是一回事 ——
 // 混在一起的话，改协议就得动会话逻辑。
 
-private fun AcpBrainState.toWire(): AcpState = AcpState(
-    brain = brain,
+private fun AcpClientState.toWire(): AcpState = AcpState(
+    agent = agent,
     label = label,
     sessionId = sessionId,
     agentSummary = agentSummary,

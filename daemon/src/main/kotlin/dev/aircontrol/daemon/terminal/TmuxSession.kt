@@ -12,7 +12,7 @@ import java.io.IOException
  * 而用户脑子里的「会话」就是他建的那些 tmux 会话。
  *
  * 现在：App 的「会话」= **tmux 会话**，[current] 指向当前挂接的那一个，可切换。
- * 窗口降级为会话内部的东西（「打开一个大脑」仍然是在**当前会话里**开新窗口）。
+ * 窗口降级为会话内部的东西（「打开一个智能体」仍然是在**当前会话里**开新窗口）。
  */
 class TmuxSession(
     initialSession: String = "aircontrol",
@@ -193,7 +193,7 @@ class TmuxSession(
     /**
      * 本会话下的全部窗口。
      *
-     * 对用户的说法是「**会话**」（一个会话 = 一个在跑的大脑），
+     * 对用户的说法是「**会话**」（一个会话 = 一个在跑的智能体），
      * 「窗口」是实现细节——[docs/scope-and-differentiation.md] 要求去 SSH 化，
      * 界面不该暴露 tmux 的概念。
      */
@@ -214,33 +214,33 @@ class TmuxSession(
     /**
      * 给 pane 里正在跑的程序发 Ctrl-C（`0x03`）。
      *
-     * 换脑的第一步：**先请当前大脑退位**。由内核行规程翻成 SIGINT，
+     * 切换智能体的第一步：**先请当前智能体退位**。由内核行规程翻成 SIGINT，
      * 我们不需要知道跑的是什么。
      */
     fun interruptForeground(): Boolean =
         tmuxRun("send-keys", "-t", current, "C-c").exitCode == 0
 
     /**
-     * 在 pane 里敲一行命令（换脑的第二步：新大脑上朝）。
+     * 在 pane 里敲一行命令（切换智能体的第二步：新智能体上朝）。
      * 与 [sendLine] 的区别是这里**不**默认补回车之外的语义，单纯注入一行。
      */
     fun typeLine(line: String): Boolean =
         tmuxRun("send-keys", "-t", current, "-l", line).exitCode == 0 &&
             tmuxRun("send-keys", "-t", current, "Enter").exitCode == 0
 
-    /** 切到某个窗口——这就是「一机多脑」的切换动作。 */
+    /** 切到某个窗口——这就是「一机多智能体」的切换动作。 */
     fun selectWindow(index: Int): Boolean =
         tmuxRun("select-window", "-t", "$current:$index").exitCode == 0
 
-    /** 「打开一个大脑」的结果。tmux 缺失要单独区分，好让上层报 E004 而不是「打开失败」。 */
+    /** 「打开一个智能体」的结果。tmux 缺失要单独区分，好让上层报 E004 而不是「打开失败」。 */
     data class OpenResult(val ok: Boolean, val tmuxMissing: Boolean = false, val message: String = "")
 
     /**
-     * **打开**一个大脑：新建一个窗口跑 [command]，成功后 tmux 会自动切到它。
+     * **打开**一个智能体：新建一个窗口跑 [command]，成功后 tmux 会自动切到它。
      *
-     * 与 [interruptForeground] + [typeLine] 那套「换脑」的区别是根本性的：
-     * 换脑是**终止当前窗口里的东西再换成别的**（一次只能有一个大脑）；
-     * 打开是**再开一个**，当前跑着的东西一点不碰——多个大脑可以同时活着。
+     * 与 [interruptForeground] + [typeLine] 那套「切换智能体」的区别是根本性的：
+     * 切换智能体是**终止当前窗口里的东西再换成别的**（一次只能有一个智能体）；
+     * 打开是**再开一个**，当前跑着的东西一点不碰——多个智能体可以同时活着。
      *
      * 工作目录取当前 pane 的，否则 CLI 会从 home 起，读不到工程。
      */

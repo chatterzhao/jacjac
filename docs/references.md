@@ -63,7 +63,7 @@ DSH Mobile 自述定位与 AirControl 完全同构：**“目标不是把 Harnes
 |---|---|---|---|
 | 终端交互 | HTTP RPC + 事件流，无终端仿真 | SSH + tmux + xterm.js 伪终端 | AirControl 更重；其 RPC 状态机可借，传输层不同 |
 | 执行端侵入性 | 不侵入电脑（只连回环 3080） | Daemon 内嵌 SSHD + 管 tmux + 屏幕捕获 | AirControl 执行端职责大得多，Phase 0 先验证的正是这段 |
-| 差异化 | 绑定单一 Agent 家族 | 换脑机制兼容任意 AI CLI + 终端级透明渲染 | AirControl 定位更深一层，无双产品冲突 |
+| 差异化 | 绑定单一 Agent 家族 | 切换智能体机制兼容任意 AI CLI + 终端级透明渲染 | AirControl 定位更深一层，无双产品冲突 |
 | API Key 位置 | 电脑端，手机零秘密 | PIN + 指纹（未定密钥位置） | 建议 ADR-5 补充吸收“手机零秘密”原则 |
 
 ## 6. 远程桌面参考项目精读（2026-09-18）`[补充]`
@@ -118,7 +118,7 @@ noVNC / TigerVNC 的 RFB 协议核心是「**服务端把变化的矩形编码�
 **这与 ADR-8 的能力阶梯是同一个模式**：
 
 ```
-ADR-8（大脑接入）  ACP → CLI 自带 → PTY
+ADR-8（智能体接入）  ACP → CLI 自带 → PTY
 RFB / ADR-10（像素）Tight/JPEG → CopyRect → Raw
 ```
 

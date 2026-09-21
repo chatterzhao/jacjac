@@ -69,5 +69,5 @@ curl -s -X POST -H 'Content-Type: application/json' \
 # 期望：{}
 ```
 
-daemon 侧日志会打出 `接入层 claude-hooks：探测到大脑 'claude'，选 claude-hooks` 与
+daemon 侧日志会打出 `接入层 claude-hooks：探测到智能体 'claude'，选 claude-hooks` 与
 `[daemon] <- ApprovalDecision`。

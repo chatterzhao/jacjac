@@ -32,13 +32,13 @@ Phase 1 引入（见 [integration-strategy.md](integration-strategy.md) ADR-8）
 | `capabilities` | daemon→客户端 | 认证通过后立即推送：`integration` / `verified` / `approvals` / `cost`。手机**按能力适配 UI** |
 | `approval_request` | daemon→客户端 | 一个等待人工决定的批准请求，daemon 侧**阻塞**中。`detail` 必须是完整命令/改动文本，**不截断** |
 | `approval_decision` | 客户端→daemon | 对该请求的批准/拒绝 |
-| `brain_state` | daemon→客户端 | 大脑起落：`running` / `command` / `atMs`。由 true 变 false 即「跑完或异常退出」——**只报事实，不判断成败** |
+| `agent_state` | daemon→客户端 | 智能体起落：`running` / `command` / `atMs`。由 true 变 false 即「跑完或异常退出」——**只报事实，不判断成败** |
 
 三条约定：
 
 - **裁决权在 CLI**：daemon 只负责把请求递到人面前、把回答送回去。超时、无客户端、断线一律返回「没意见」，交还 CLI 自身策略；
 - **待决审批是快照帧**：重连后客户端必须立刻知道「有一个审批在等我」，这不能靠回放增量帧得到（见第 2 节）；
-- **接入层是大脑的属性**：换脑后能力会变，daemon 持续重估并**重推 `capabilities`**。
+- **接入层是智能体的属性**：切换智能体后能力会变，daemon 持续重估并**重推 `capabilities`**。
 
 ## 2. 通道与快照/增量分流 `[补充]`
 
@@ -57,13 +57,13 @@ Phase 1 引入（见 [integration-strategy.md](integration-strategy.md) ADR-8）
 
 | 码 | 含义 | UI 提示 | 分段 |
 |---|---|---|---|
-| E001 | CLI_NOT_FOUND | 未检测到 Claude Code，请安装或切换大脑 | E1xx |
+| E001 | CLI_NOT_FOUND | 未检测到 Claude Code，请安装或切换智能体 | E1xx |
 | E002 | WORKSPACE_NO_PERMISSION | Daemon 无法写入工作目录 | E2xx |
 | E003 | SCREEN_CAPTURE_PERMISSION_DENIED | 请授权屏幕录制权限 | E2xx |
 | E004 | TMUX_NOT_FOUND | 当前环境无 tmux，已降级为裸 Shell，不支持断线保持 | E1xx |
 | E005 | WS_DISCONNECTED | 连接已断开，正在重连… | E0xx |
 | E006 | GENERATION_CANCELLED | 请求所属连接已失效，已自动放弃 | E0xx |
-| E007 | CLI_EXIT_ABNORMAL | 大脑异常退出，可一键切换 CLI 重试 | E1xx |
+| E007 | CLI_EXIT_ABNORMAL | 智能体异常退出，可一键切换 CLI 重试 | E1xx |
 | E008 | RELAY_UNREACHABLE | 无法连接中转服务，请检查网络 | E0xx |
 
 ## 4. 连接与重连状态机 `[补充]`
@@ -87,13 +87,13 @@ Phase 1 引入（见 [integration-strategy.md](integration-strategy.md) ADR-8）
 
 ### 4.3 重连 = 恢复观察，不是重新执行
 
-断线期间大脑仍在 tmux 里跑。重连后：
+断线期间智能体仍在 tmux 里跑。重连后：
 
 1. 重建 SSH / 隧道；
 2. 按上次 `seq` 补回遗漏的增量帧；
 3. 拉一次会话历史对齐时间线；
 4. 用最新快照覆盖队列/任务状态；
-5. 若大脑仍在运行，**挂接（adopt）现有会话流继续观察**，不重发用户 Prompt。
+5. 若智能体仍在运行，**挂接（adopt）现有会话流继续观察**，不重发用户 Prompt。
 
 ### 4.4 前台保活
 
@@ -112,7 +112,7 @@ Phase 1 引入（见 [integration-strategy.md](integration-strategy.md) ADR-8）
 
 对标参考实现体例，防止范围蔓延：
 
-- 不为移动端自造官方协议之外的 RPC（换脑适配各 CLI 时，优先走 CLI 自身协议，并锁定已验证版本 tag）；
+- 不为移动端自造官方协议之外的 RPC（切换智能体适配各 CLI 时，优先走 CLI 自身协议，并锁定已验证版本 tag）；
 - 不做后台限流（知情即控制）；
 - 不在手机端存储 AI 服务密钥；
 - 多端工作区同步协议不在 MVP 范围（远期，见 overview.md 第 6 节）。

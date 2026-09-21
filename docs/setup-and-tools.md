@@ -104,7 +104,7 @@
 ```
 客户端→daemon    list_terminals / list_ai_profiles     ← 读
 daemon→客户端    terminals / ai_profiles               ← 读的结果
-客户端→daemon    open_brain / switch_session / …       ← 用
+客户端→daemon    open_agent / switch_session / …       ← 用
 （没有 save_ai_profile / delete_ai_profile）
 ```
 
@@ -502,13 +502,13 @@ Linux 是 GNU sed（`-i` 不带），**写错一个 `.zshrc` 就烂了**。
 
 ## 7. 和 roadmap 的关系
 
-`roadmap-review.md` §7 的 Phase 2 里有一条「**一键换脑**」。这份文档是它的扩写：
+`roadmap-review.md` §7 的 Phase 2 里有一条「**一键切换智能体**」。这份文档是它的扩写：
 
 ```
-原：「一键换脑」  =  切换已经装好的 CLI
-现：「大脑管理」  =  检测 → 安装 → 配置 → 档案管理 → 一键切换 → 别名生成
+原：「一键切换智能体」  =  切换已经装好的 CLI
+现：「智能体管理」  =  检测 → 安装 → 配置 → 档案管理 → 一键切换 → 别名生成
 ```
 
 **为什么必须扩写**：原来那条**假设 CLI 已经装好了**。但对真实用户
 （教师、职员）来说，**「装 CLI」和「配 API Key」才是真正的门槛**——
-跨不过这一步，「一键换脑」根本无从谈起。
+跨不过这一步，「一键切换智能体」根本无从谈起。

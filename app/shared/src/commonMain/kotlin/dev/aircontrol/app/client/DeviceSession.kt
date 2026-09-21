@@ -1,7 +1,7 @@
 package dev.aircontrol.app.client
 
 import dev.aircontrol.app.notify.postApprovalNotification
-import dev.aircontrol.app.notify.postBrainExitedNotification
+import dev.aircontrol.app.notify.postAgentExitedNotification
 import dev.aircontrol.app.notify.startKeepAlive
 import dev.aircontrol.app.notify.stopKeepAlive
 import dev.aircontrol.app.store.loadDeviceToken
@@ -11,7 +11,7 @@ import dev.aircontrol.app.protocol.AcpEvent
 import dev.aircontrol.app.protocol.AcpState
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.AiProfileInfo
-import dev.aircontrol.app.protocol.BrainOption
+import dev.aircontrol.app.protocol.AgentOption
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.Output
 import dev.aircontrol.app.protocol.SessionInfo
@@ -32,7 +32,7 @@ data class Device(
  * **一台设备**的会话与状态。
  *
  * 为什么一台设备一个实例：多机器意味着多条独立连接同时活着。
- * 通知必须来自**所有**设备——A 机器上的大脑跑完了，你正在看 B 机器，
+ * 通知必须来自**所有**设备——A 机器上的智能体跑完了，你正在看 B 机器，
  * 也该被摇醒。这正是「多机器」相对「切来切去」的价值所在。
  */
 class DeviceSession(val device: Device) {
@@ -58,15 +58,15 @@ class DeviceSession(val device: Device) {
         private set
     var pendingApproval: ApprovalRequest? = null
         private set
-    var brainRunning: Boolean = false
+    var agentRunning: Boolean = false
         private set
 
     /** 会话清单（快照帧）。对用户是「会话」，不是 tmux 窗口。 */
     var sessions: List<SessionInfo> = emptyList()
         private set
 
-    /** 本机可用的大脑（快照帧）。 */
-    var brains: List<BrainOption> = emptyList()
+    /** 本机可用的智能体（快照帧）。 */
+    var agents: List<AgentOption> = emptyList()
 
     /**
      * 服务端上配好的 AI 档案（= 别名）。
@@ -76,7 +76,7 @@ class DeviceSession(val device: Device) {
      */
     var aiProfiles: List<AiProfileInfo> = emptyList()
         private set
-    var currentBrain: String = ""
+    var currentAgent: String = ""
         private set
 
     // ── 结构化（ACP）会话：转录视图那一条 ──────────────────────────────────
@@ -117,8 +117,8 @@ class DeviceSession(val device: Device) {
     /** 这台设备的状态变化时回调（由注册表转发给订阅者）。 */
     var onChanged: (() -> Unit)? = null
 
-    /** 上一帧状态里的大脑名，用来判断"是不是换了大脑"。 */
-    private var acpBrainOfLastState: String = ""
+    /** 上一帧状态里的智能体名，用来判断"是不是换了智能体"。 */
+    private var acpAgentOfLastState: String = ""
 
     private fun changed() {
         onChanged?.invoke()
@@ -146,14 +146,14 @@ class DeviceSession(val device: Device) {
             changed()
         }
         session.onApprovalRequest = { req ->
-            // 摇醒人：手机在口袋里也该知道大脑卡住了。**任何一台设备都要能叫醒你。**
+            // 摇醒人：手机在口袋里也该知道智能体卡住了。**任何一台设备都要能叫醒你。**
             postApprovalNotification(req.tool, req.detail)
             pendingApproval = req
             changed()
         }
-        session.onBrains = { snapshot ->
-            brains = snapshot.available
-            currentBrain = snapshot.current
+        session.onAgents = { snapshot ->
+            agents = snapshot.available
+            currentAgent = snapshot.current
             changed()
         }
         session.onAiProfiles = { snapshot ->
@@ -164,21 +164,21 @@ class DeviceSession(val device: Device) {
             sessions = snapshot.items
             changed()
         }
-        session.onBrainState = { brain ->
+        session.onAgentState = { agent ->
             // 只在**由有变无**这个转换上通知。
             // daemon 首次观测必报一次状态（否则客户端不知道起点），
-            // 那不是「退出」——一开始就没有大脑，不该弹通知。
-            val wasRunning = brainRunning
-            brainRunning = brain.running
-            if (wasRunning && !brain.running) postBrainExitedNotification(brain.command)
+            // 那不是「退出」——一开始就没有智能体，不该弹通知。
+            val wasRunning = agentRunning
+            agentRunning = agent.running
+            if (wasRunning && !agent.running) postAgentExitedNotification(agent.command)
             changed()
         }
         session.onAcpState = { st ->
             acpState = st
-            // 换了一个大脑（或会话重开）→ 旧转录必须清掉，
+            // 换了一个智能体（或会话重开）→ 旧转录必须清掉，
             // 否则新会话的事件会接在旧内容后面，看起来像"它记得刚才那件事"
-            if (st.brain.isNotBlank() && st.brain != acpBrainOfLastState) {
-                acpBrainOfLastState = st.brain
+            if (st.agent.isNotBlank() && st.agent != acpAgentOfLastState) {
+                acpAgentOfLastState = st.agent
                 acpEvents = emptyList()
                 acpLastStop = ""
             }
@@ -240,12 +240,12 @@ class DeviceSession(val device: Device) {
     fun acpCancel() = session.acpCancel()
 
     /**
-     * 打开一个大脑。
+     * 打开一个智能体。
      *
      * @param forceTerminal `true` = 就算支持结构化也开终端（想看 CLI 自己的 TUI）
      */
-    fun openBrain(command: String, forceTerminal: Boolean = false) =
-        session.openBrain(command, forceTerminal)
+    fun openAgent(command: String, forceTerminal: Boolean = false) =
+        session.openAgent(command, forceTerminal)
 
     fun acpAuth(methodId: String) = session.acpAuth(methodId)
 
@@ -281,7 +281,7 @@ class DeviceSession(val device: Device) {
  * 转录最多留多少条。
  *
  * 手机屏幕上看不到几百条，而 daemon 是长驻的 —— 无限涨只是白占内存。
- * daemon 侧也有一层同样的上限（`AcpBrain.DEFAULT_BUFFER_LIMIT`），
+ * daemon 侧也有一层同样的上限（`AcpClient.DEFAULT_BUFFER_LIMIT`），
  * 这里这层管的是**界面**这一份。
  */
 private const val ACP_EVENT_LIMIT = 400
@@ -293,7 +293,7 @@ private const val ACP_EVENT_LIMIT = 400
  * 照单全收的话手机上会刷出一串几乎一样的卡片，而它们其实是**同一件事** ——
  * 真机实测就是这个表现。
  *
- * daemon 侧的转录缓冲有一份同样的规则（`AcpBrain.appendOrReplace`）。
+ * daemon 侧的转录缓冲有一份同样的规则（`AcpClient.appendOrReplace`）。
  * 两边都要有：daemon 那份管它自己的缓冲，这份管**手机屏幕上看到的**。
  *
  * 合并时保留三样，都是为了卡片不在界面上"跳一下"：

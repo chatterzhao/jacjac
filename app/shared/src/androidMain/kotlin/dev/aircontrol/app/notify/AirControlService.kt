@@ -132,7 +132,7 @@ internal object AirNotifier {
                 CHANNEL_ATTENTION,
                 "需要你处理",
                 NotificationManager.IMPORTANCE_HIGH,
-            ).apply { description = "大脑在等你批准，或已经退出" },
+            ).apply { description = "智能体在等你批准，或已经退出" },
         )
     }
 }

@@ -1,6 +1,6 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.client.protocol.BrainState
+import dev.aircontrol.client.protocol.AgentState
 import dev.aircontrol.client.protocol.Output
 import dev.aircontrol.client.protocol.Pong
 import dev.aircontrol.client.session.AirSession
@@ -9,6 +9,7 @@ import dev.aircontrol.client.session.SessionState
 import dev.aircontrol.daemon.protocol.Hello
 import dev.aircontrol.daemon.protocol.Output as DaemonOutput
 import dev.aircontrol.daemon.protocol.Prompt
+import dev.aircontrol.daemon.protocol.PROTOCOL_VERSION
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
 import dev.aircontrol.daemon.protocol.encodeMessage
 import dev.aircontrol.daemon.screenshot.ScreenCapture
@@ -411,30 +412,30 @@ class DaemonE2ETest {
     }
 
     /**
-     * ADR-6 的进程观测：pane 里跑起非 shell 进程 → 大脑算「在跑」；
+     * ADR-6 的进程观测：pane 里跑起非 shell 进程 → 智能体算「在跑」；
      * 它退出后 → 算「跑完/退出」。这是「完成」通知的信号源。
      *
-     * 用 `sleep 5` 当替身大脑：它自己会退出，不用按键中断。
+     * 用 `sleep 5` 当替身智能体：它自己会退出，不用按键中断。
      */
     @Test
-    fun `brain_state reports a non-shell process starting and exiting`() = runTest(timeout = 120.seconds) {
+    fun `agent_state reports a non-shell process starting and exiting`() = runTest(timeout = 120.seconds) {
         val port = startDaemon(PIN)
         withSession(port) { session ->
             session.connect()
-            val token = "ac-brain-${System.nanoTime()}"
+            val token = "ac-agent-${System.nanoTime()}"
             session.sendPrompt("echo $token && sleep 5")
 
             val started = withTimeout(CONNECT_TIMEOUT_MS) {
-                session.messages.first { it is BrainState && it.running } as BrainState
+                session.messages.first { it is AgentState && it.running } as AgentState
             }
             assertTrue(
                 started.command == "sleep" || started.command == "sh" || started.command == "zsh",
-                "unexpected brain command: ${started.command}",
+                "unexpected agent command: ${started.command}",
             )
 
             // 等它退出——重估周期 2s，给足窗口
             val exited = withTimeout(30_000) {
-                session.messages.first { it is BrainState && !it.running } as BrainState
+                session.messages.first { it is AgentState && !it.running } as AgentState
             }
             assertTrue(exited.atMs >= started.atMs, "退出事件应晚于启动事件")
             session.close()
@@ -453,7 +454,7 @@ class DaemonE2ETest {
             try {
                 val ws = client.webSocketSession(host = "127.0.0.1", port = port, path = "/ws")
                 try {
-                    ws.send(Frame.Text(encodeMessage(Hello(PIN, "raw-e2e", protocol = 1, deviceId = "test-device-raw"))))
+                    ws.send(Frame.Text(encodeMessage(Hello(PIN, "raw-e2e", protocol = PROTOCOL_VERSION, deviceId = "test-device-raw"))))
                     ws.send(Frame.Text("not-json"))
                     ws.send(Frame.Text("""{"type":"future_frame","payload":"x"}"""))
 
