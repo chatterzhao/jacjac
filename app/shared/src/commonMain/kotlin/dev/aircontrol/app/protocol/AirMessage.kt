@@ -306,37 +306,4 @@ data class AiProfileInfo(
     val alias: String = "",
 )
 
-/**
- * 客户端→daemon：创建或更新一个 AI 档案。
- *
- * **配置由 App 生成、不由用户手写**——这是这个功能存在的全部理由：
- * 用户不会写 `settings.json`，也不该知道它长什么样。
- *
- * [apiKey] 只写进该 CLI 自己的配置文件：**不落我们的日志、不回显**。
- */
-@Serializable
-@SerialName("save_ai_profile")
-data class SaveAiProfile(
-    /** 留空则按五段式自动生成。 */
-    val name: String = "",
-    val tool: String,
-    val provider: String,
-    val model: String,
-    val permission: String = "ask",
-    val baseUrl: String = "",
-    val apiKey: String = "",
-    /**
-     * 要写进哪些终端（多选）。**勾几个就写几处**——
-     * 用户换 shell 也能用，这才是多选的意义。
-     */
-    val shells: List<String> = emptyList(),
-) : AirMessage
 
-/** 客户端→daemon：删掉一个档案（同时把它的别名从各终端配置里摘掉）。 */
-@Serializable
-@SerialName("delete_ai_profile")
-data class DeleteAiProfile(
-    val name: String,
-    /** 从哪些终端配置里摘掉。留空则按当前检测到的全部处理。 */
-    val shells: List<String> = emptyList(),
-) : AirMessage

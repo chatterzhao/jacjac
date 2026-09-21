@@ -17,7 +17,6 @@ import dev.aircontrol.daemon.protocol.BrainState
 import dev.aircontrol.daemon.protocol.Brains
 import dev.aircontrol.daemon.protocol.Error
 import dev.aircontrol.daemon.protocol.ForgetSession
-import dev.aircontrol.daemon.protocol.DeleteAiProfile
 import dev.aircontrol.daemon.protocol.Hello
 import dev.aircontrol.daemon.protocol.ListAiProfiles
 import dev.aircontrol.daemon.protocol.ListTerminals
@@ -35,7 +34,6 @@ import dev.aircontrol.daemon.protocol.ScreenshotReq
 import dev.aircontrol.daemon.protocol.SessionInfo
 import dev.aircontrol.daemon.protocol.Sessions
 import dev.aircontrol.daemon.protocol.OpenBrain
-import dev.aircontrol.daemon.protocol.SaveAiProfile
 import dev.aircontrol.daemon.protocol.SwitchSession
 import dev.aircontrol.daemon.protocol.airMessageJson
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
@@ -1070,69 +1068,8 @@ class DaemonServer(
         sendJson(AiProfiles(items))
     }
 
-    private suspend fun WebSocketSession.handleSaveAiProfile(msg: SaveAiProfile) {
-        val home = userHome()
-        val tool = AiProfile.Tool.of(msg.tool.trim().lowercase())
-        if (tool == null) {
-            sendJson(Error("E_TOOL_UNKNOWN", "不认识的工具：${msg.tool}"))
-            return
-        }
-        val permission = AiProfile.Permission.of(msg.permission.trim().lowercase())
-            ?: AiProfile.Permission.ASK
 
-        val name = AiProfile.normalizeName(
-            msg.name.ifBlank { AiProfile.buildName(tool, msg.provider, msg.model, permission) },
-        )
 
-        val spec = AiProfile.Spec(
-            name = name,
-            tool = tool,
-            provider = msg.provider.trim(),
-            model = msg.model.trim(),
-            permission = permission,
-            baseUrl = msg.baseUrl.trim().ifBlank { null },
-            apiKey = msg.apiKey.ifBlank { null },
-        )
-
-        runCatching { AiProfile.create(home, spec) }
-            .onFailure {
-                // 出错时**只报错、不回显内容**——spec 里可能有 key
-                sendJson(Error("E_PROFILE_WRITE", "写档案失败：${it.message ?: "未知错误"}"))
-                return
-            }
-
-        // 别名：**每次都写全量**，不是只写这一个。
-        // 只写单个的话，删掉某个档案之后再保存别的，被删的那个别名还挂在配置里。
-        syncAliases(home, msg.shells)
-
-        handleListAiProfiles()
-    }
-
-    private suspend fun WebSocketSession.handleDeleteAiProfile(msg: DeleteAiProfile) {
-        val home = userHome()
-        val removed = AiProfile.delete(home, msg.name)
-        if (!removed) {
-            sendJson(Error("E_PROFILE_NOT_FOUND", "没有这个档案：${msg.name}"))
-            return
-        }
-        // 删完也要重写全量别名——否则那个档案的别名会留在 shell 配置里成为悬空引用
-        syncAliases(home, msg.shells.ifEmpty { ShellConfig.detectShells(home).map { it.id } })
-        handleListAiProfiles()
-    }
-
-    /**
-     * 把**当前所有档案**的别名写进指定的终端配置。
-     *
-     * 全量覆盖而不是增量追加，是这里的关键：
-     * 增量的话，"删掉一个档案"这件事永远不会反映到 shell 配置里。
-     */
-    private fun syncAliases(home: Path, shellIds: List<String>) {
-        val shells = shellIds.mapNotNull { id -> ShellConfig.Shell.entries.firstOrNull { it.id == id } }
-        if (shells.isEmpty()) return
-        val aliases = AiProfile.list(home).map { AiProfile.aliasLine(home, it) }
-        runCatching { ShellConfig.writeAliases(home, shells, aliases) }
-            .onFailure { println("[daemon] 写 shell 别名失败：${it.message ?: "未知错误"}") }
-    }
 
     private suspend fun WebSocketSession.openBrain(command: String) {
         if (command.isBlank()) return
@@ -1245,10 +1182,11 @@ class DaemonServer(
                 is Ping -> sendJson(Pong(msg.ts))
 
                 // ── 安装与工具管理（Phase A）────────────────────────────────
+                // ⚠️ **只有读**。写档案（生成配置、改 .zshrc）**不在协议里**——
+                // 那类操作权限太敏感，不该由远程设备触发（见 setup-and-tools.md §2.1）。
+                // 落地写入由服务端本地界面完成，这里只把结果读给手机看。
                 is ListTerminals -> handleListTerminals()
                 is ListAiProfiles -> handleListAiProfiles()
-                is SaveAiProfile -> handleSaveAiProfile(msg)
-                is DeleteAiProfile -> handleDeleteAiProfile(msg)
 
                 else -> sendJson(Error("E_UNSUPPORTED", "unexpected message"))
             }
