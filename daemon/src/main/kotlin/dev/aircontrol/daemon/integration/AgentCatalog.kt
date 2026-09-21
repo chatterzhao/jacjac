@@ -5,7 +5,7 @@ package dev.aircontrol.daemon.integration
  *
  * ## 为什么要有这个目录
  *
- * 「一机多脑」要求我们先知道**这台机器上有什么**。但只知道"有 gemini"
+ * 「一机多智能体」要求我们先知道**这台机器上有什么**。但只知道"有 gemini"
  * 是不够的 —— 同一个 CLI 可以用两种完全不同的方式驱动：
  *
  * | 方式 | 得到什么 | 失去什么 |
@@ -22,7 +22,7 @@ package dev.aircontrol.daemon.integration
  * 一个坏掉的功能，而不是一个不支持的功能，两者该给的反馈完全不同。
  *
  * 所以 [evidence] 是硬要求：没有实测证据的条目**不许**填 [acpArgs]。
- * 这条由 [BrainCatalogTest] 强制，不是靠自觉。
+ * 这条由 [AgentCatalogTest] 强制，不是靠自觉。
  *
  * @param command 可执行文件名（PATH 里探测用）
  * @param label 给人看的名字
@@ -32,7 +32,7 @@ package dev.aircontrol.daemon.integration
  * @param loadSession agent 报的 `agentCapabilities.loadSession`（能不能恢复旧会话）
  * @param evidence 实测证据：什么版本、什么日期、观测到什么
  */
-data class BrainSpec(
+data class AgentSpec(
     val command: String,
     val label: String,
     val acpArgs: List<String>? = null,
@@ -49,12 +49,12 @@ data class BrainSpec(
 }
 
 /**
- * 已知 AI CLI 的目录（`docs/structured-brain.md` §3 的实测矩阵）。
+ * 已知 AI CLI 的目录（`docs/structured-agent.md` §3 的实测矩阵）。
  *
  * ## 只放**实测过**的条目
  *
- * 每一行的 [BrainSpec.acpArgs] 都对应一次真的 `initialize` 握手，证据记在
- * [BrainSpec.evidence] 里。加新条目时**先测再写**：
+ * 每一行的 [AgentSpec.acpArgs] 都对应一次真的 `initialize` 握手，证据记在
+ * [AgentSpec.evidence] 里。加新条目时**先测再写**：
  *
  * ```
  * # 手工验一条（拿协议版本与 agent 自报的能力）
@@ -67,15 +67,15 @@ data class BrainSpec(
  * [detect] 只查可执行文件在不在 PATH 上，**不启动它们、不改任何配置** ——
  * 「管道不碰用户环境」的延伸。
  */
-object BrainCatalog {
+object AgentCatalog {
 
     /** 实测日期。矩阵变了就更新它 —— 免得把一年前的结论当今天的事实。 */
     const val VERIFIED_ON = "2026-09-21"
 
     /** 全量条目，含未装的和未验证的。 */
-    val ALL: List<BrainSpec> = listOf(
+    val ALL: List<AgentSpec> = listOf(
         // ── 已验证 ACP ──────────────────────────────────────────────────────
-        BrainSpec(
+        AgentSpec(
             command = "gemini",
             label = "Gemini CLI",
             acpArgs = listOf("--experimental-acp"),
@@ -85,7 +85,7 @@ object BrainCatalog {
             evidence = "gemini 0.8.2 / $VERIFIED_ON：initialize 回 protocolVersion=1，" +
                 "promptCapabilities{image:true,audio:true,embeddedContext:true}，authMethods=oauth-personal+gemini-api-key",
         ),
-        BrainSpec(
+        AgentSpec(
             command = "qwen",
             label = "Qwen Code",
             acpArgs = listOf("--experimental-acp"),
@@ -97,7 +97,7 @@ object BrainCatalog {
             evidence = "qwen 0.0.13 / $VERIFIED_ON：initialize 回 protocolVersion=1，能力与 gemini 一致" +
                 "（authMethods 里报的是 gemini-api-key —— 它是 gemini-cli 的分支）",
         ),
-        BrainSpec(
+        AgentSpec(
             command = "opencode",
             label = "OpenCode",
             acpArgs = listOf("acp"),
@@ -108,7 +108,7 @@ object BrainCatalog {
             evidence = "opencode 1.18.31 / $VERIFIED_ON：初始化回 protocolVersion=1，" +
                 "loadSession=true，sessionCapabilities{close,fork,list,resume}，promptCapabilities{image:true,embeddedContext:true}（**无 audio**）",
         ),
-        BrainSpec(
+        AgentSpec(
             command = "cline",
             label = "Cline",
             acpArgs = listOf("--acp"),
@@ -123,50 +123,50 @@ object BrainCatalog {
         //
         // 这些**故意**不给 acpArgs：宁可走已经验证过的那条路，也不试一个
         // 没握过手的参数。claude 走 hooks（已实现），codex 走 app-server。
-        BrainSpec(
+        AgentSpec(
             command = "claude",
             label = "Claude Code",
             evidence = "claude 2.1.278 / $VERIFIED_ON：`claude --acp` 退出码 1，**没有原生 ACP**。" +
                 "它走 L2 hooks（已实现，结构化审批）；ACP 需要第三方 adapter（`@zed-industries/claude-code-acp`），未验证",
         ),
-        BrainSpec(
+        AgentSpec(
             command = "codex",
             label = "Codex",
             evidence = "codex-cli 0.153.4 / $VERIFIED_ON：有 `app-server`（L2，JSON-RPC 形状但**省略 jsonrpc 字段**），" +
                 "无 ACP；走 L2",
         ),
-        BrainSpec(command = "aider", label = "Aider", evidence = "未验证：没有已验证的结构化接入，走终端 L4"),
-        BrainSpec(command = "amp", label = "Amp", evidence = "amp 0.0.1774936733 / $VERIFIED_ON：`--help` 无 ACP 相关参数"),
-        BrainSpec(command = "goose", label = "Goose", evidence = "未验证：没有已验证的结构化接入，走终端 L4"),
+        AgentSpec(command = "aider", label = "Aider", evidence = "未验证：没有已验证的结构化接入，走终端 L4"),
+        AgentSpec(command = "amp", label = "Amp", evidence = "amp 0.0.1774936733 / $VERIFIED_ON：`--help` 无 ACP 相关参数"),
+        AgentSpec(command = "goose", label = "Goose", evidence = "未验证：没有已验证的结构化接入，走终端 L4"),
     )
 
     /** 按命令名查一条。查不到返回 `null`（= 未知 CLI，只能走终端）。 */
-    fun byCommand(command: String): BrainSpec? = ALL.firstOrNull { it.command == command }
+    fun byCommand(command: String): AgentSpec? = ALL.firstOrNull { it.command == command }
 
     /**
      * 这台机器上装了哪些（只查可执行文件，不启动它们）。
      *
      * @param which 存在性判定，注入是为了能测 —— 测试不该依赖本机装了什么。
      */
-    fun detect(which: (String) -> Boolean): List<BrainSpec> = ALL.filter { which(it.command) }
+    fun detect(which: (String) -> Boolean): List<AgentSpec> = ALL.filter { which(it.command) }
 }
 
 /**
  * 目录的**可注入外壳**。
  *
- * 默认就是真实目录（[BrainCatalog]）。留这层缝是为了 **E2E 测试能指向假 agent** ——
+ * 默认就是真实目录（[AgentCatalog]）。留这层缝是为了 **E2E 测试能指向假 agent** ——
  * 测试不该依赖本机装了什么 AI CLI（装没装、登录没有、版本会不会变都不由我们控制）。
  *
  * 之所以是"可注入"而不是"读环境变量"：环境变量会把测试专用路径带进生产代码，
  * 而这个决定（哪个命令用结构化起）本来就是策略，策略该能被替换。
  */
-open class BrainProvider(
-    private val all: List<BrainSpec> = BrainCatalog.ALL,
+open class AgentProvider(
+    private val all: List<AgentSpec> = AgentCatalog.ALL,
 ) {
     /** 这台机器上装了哪些（[which] 由调用方注入，便于测试）。 */
-    open fun available(which: (String) -> Boolean): List<BrainSpec> = all.filter { which(it.command) }
+    open fun available(which: (String) -> Boolean): List<AgentSpec> = all.filter { which(it.command) }
 
     /** 按命令名查一条；查不到返回 `null`（未知 CLI 只能走终端）。 */
-    open fun byCommand(command: String): BrainSpec? = all.firstOrNull { it.command == command }
+    open fun byCommand(command: String): AgentSpec? = all.firstOrNull { it.command == command }
 }
 

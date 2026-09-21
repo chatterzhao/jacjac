@@ -1,9 +1,9 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.daemon.brain.acp.AcpApproval
-import dev.aircontrol.daemon.brain.acp.AcpOption
-import dev.aircontrol.daemon.brain.acp.AcpSession
-import dev.aircontrol.daemon.brain.acp.AcpUpdate
+import dev.aircontrol.daemon.agent.acp.AcpApproval
+import dev.aircontrol.daemon.agent.acp.AcpOption
+import dev.aircontrol.daemon.agent.acp.AcpSession
+import dev.aircontrol.daemon.agent.acp.AcpUpdate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -149,7 +149,7 @@ class AcpSessionTest {
             // 成本拿不到时是 null 而不是 0 —— 显示 0 等于撒谎
             assertEquals(
                 null,
-                dev.aircontrol.daemon.brain.acp.AcpUsage.parse(JsonPrimitive("垃圾")),
+                dev.aircontrol.daemon.agent.acp.AcpUsage.parse(JsonPrimitive("垃圾")),
                 "读不出来就该是 null",
             )
 
@@ -430,10 +430,10 @@ class AcpSessionTest {
                 }.exceptionOrNull()
             }
             assertTrue(
-                e is dev.aircontrol.daemon.brain.acp.AcpAuthRequiredException,
+                e is dev.aircontrol.daemon.agent.acp.AcpAuthRequiredException,
                 "应当是 AcpAuthRequiredException（界面要靠它说人话），实际 $e",
             )
-            val methods = (e as dev.aircontrol.daemon.brain.acp.AcpAuthRequiredException).methods
+            val methods = (e as dev.aircontrol.daemon.agent.acp.AcpAuthRequiredException).methods
             assertEquals(
                 listOf("fake-login", "fake-terminal-login"),
                 methods.map { it.id },

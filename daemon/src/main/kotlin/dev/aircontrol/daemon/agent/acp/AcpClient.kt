@@ -1,6 +1,6 @@
-package dev.aircontrol.daemon.brain.acp
+package dev.aircontrol.daemon.agent.acp
 
-import dev.aircontrol.daemon.integration.BrainSpec
+import dev.aircontrol.daemon.integration.AgentSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -23,8 +23,8 @@ data class AcpTranscriptEntry(
  * 成本条、命令面板、能力按钮都属于这一类：它们不是"某一条消息"，
  * 而是"这个会话现在是什么样"。手机重连后要先拿到它才能正确渲染。
  */
-data class AcpBrainState(
-    val brain: String,
+data class AcpClientState(
+    val agent: String,
     val label: String,
     val sessionId: String?,
     val agentSummary: String?,
@@ -70,8 +70,8 @@ class AcpBusyException(message: String) : Exception(message)
  * 一模一样 —— `null`（没人决定/超时/没手机在线）翻成 ACP 的 `cancelled`，
  * 交回 agent 自己的策略。**管道不替水源裁决。**
  */
-class AcpBrain(
-    val spec: BrainSpec,
+class AcpClient(
+    val spec: AgentSpec,
     private val cwd: String,
     private val scope: CoroutineScope,
     private val onApproval: suspend (AcpApproval) -> Boolean?,
@@ -79,7 +79,7 @@ class AcpBrain(
     // 那本身就是挂起操作。写成同步的话调用方只能自己再 launch 一层，
     // 顺序就没保证了 —— 而"边来边按顺序渲染"正是这个视图的全部意义。
     private val onEvent: suspend (AcpTranscriptEntry) -> Unit = {},
-    private val onState: suspend (AcpBrainState) -> Unit = {},
+    private val onState: suspend (AcpClientState) -> Unit = {},
     private val bufferLimit: Int = DEFAULT_BUFFER_LIMIT,
 ) : AutoCloseable {
 
@@ -116,8 +116,8 @@ class AcpBrain(
     private var closed = false
 
     /** 现在的会话级状态快照。 */
-    fun state(): AcpBrainState = AcpBrainState(
-        brain = spec.command,
+    fun state(): AcpClientState = AcpClientState(
+        agent = spec.command,
         label = spec.label,
         sessionId = session?.sessionId,
         agentSummary = agentSummary,
@@ -135,7 +135,7 @@ class AcpBrain(
     /**
      * 起 agent、握手、开会话。
      *
-     * 登录没完成时**不抛**：把 [AcpBrainState.authRequired] 填上，让界面给出
+     * 登录没完成时**不抛**：把 [AcpClientState.authRequired] 填上，让界面给出
      * 一条可走的路。抛异常的话调用方只剩"报错"这一种表达方式，而用户需要的是
      * "用哪种方式登录"。
      */

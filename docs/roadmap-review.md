@@ -73,7 +73,7 @@ ADR-1 的三条理由——零侵入零提权、跨平台一致、绝对路由�
 
 - 手机端要背一整套 SSH 客户端栈。参考项目的实测教训：
   iOS 上 SSH 依赖 NMSSH + OpenSSL，**模拟器编不过，只支持真机切片**（见 [references.md](references.md) 第 4 节）；
-- 「换脑」的路由控制在 daemon 内部做即可，不需要 SSH 认证层；
+- 「切换智能体」的路由控制在 daemon 内部做即可，不需要 SSH 认证层；
 - 参考项目（DSH Mobile）**根本不用 SSH**，走 HTTP RPC + 事件流。
 
 → 建议做一个**决策 spike**：用 WS 承载 `tmux pipe-pane` 的字节流，
@@ -90,7 +90,7 @@ ADR-1 的三条理由——零侵入零提权、跨平台一致、绝对路由�
 | Phase | 主题 | 交付 | 相对原稿的变化 |
 |---|---|---|---|
 | **1** | **可用闭环** | 真实终端流（xterm.js + PTY 字节流）；**协议化接入（ACP / app-server / hooks）+ 审批交互**；**通知**（本地推送 + 深链）；断线重连 + 前台保活；扫码配对（ADR-5）；一键安装脚本 | 吸收原 Phase 1 的配对 + 原 Phase 2 的重连 + 原 Phase 4 的安装；新增审批与通知；终端改回 xterm.js |
-| **2** | **控制面（去 SSH 化）** | Action Sheet 折叠面板；@ 文件模糊搜索；AI 报错指示 + 一键换脑；会话列表 / 多机器模型 | 原 Phase 1 的 @搜索 + 原 Phase 2 的折叠面板/换脑；新增会话模型（diff 深度解析不属管道，见 [scope-and-differentiation.md](scope-and-differentiation.md) §4.2） |
+| **2** | **控制面（去 SSH 化）** | Action Sheet 折叠面板；@ 文件模糊搜索；AI 报错指示 + 一键切换智能体；会话列表 / 多机器模型 | 原 Phase 1 的 @搜索 + 原 Phase 2 的折叠面板/切换智能体；新增会话模型（diff 深度解析不属管道，见 [scope-and-differentiation.md](scope-and-differentiation.md) §4.2） |
 | **3** | **感知与透明** | 成本/token 透明（协议化后可得）；离线推送（FCM/APNs）；流量透明化 | 新增；流量从原 Phase 1 挪来 |
 | **4** | **体验增强** | 远程桌面 WebP 单帧流；文件管理 + 在线编辑器 | 原 Phase 3 |
 | **5** | **分发生态** | 鸿蒙适配；jpackage 打包；Syncthing 同步引导 | 原 Phase 4（安装脚本已前移） |

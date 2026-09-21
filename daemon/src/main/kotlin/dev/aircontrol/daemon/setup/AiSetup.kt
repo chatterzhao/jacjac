@@ -24,7 +24,7 @@ import java.nio.file.Path
  *
  * ## 移动端的职责是另一件事
  *
- * 移动端只做**读列表 + 选择**（`list_terminals` / `list_ai_profiles` / `open_brain`）。
+ * 移动端只做**读列表 + 选择**（`list_terminals` / `list_ai_profiles` / `open_agent`）。
  * 那是安全的：读错了最多不方便，写错了是别人的机器沦陷。
  *
  * ## 别名同步为什么是"全量"

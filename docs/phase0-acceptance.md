@@ -68,7 +68,7 @@ Phase 0 验收之后，按 [integration-strategy.md](integration-strategy.md) �
 |---|---|
 | App 在后台（按了 Home）时，审批请求仍能**推送到通知栏** | ✅ 实测 |
 | 点通知**深链**回 App，且**连接与待批审批都还在** | ✅ 实测 |
-| 大脑退出时通知（`brain_state`，ADR-6 进程观测） | ✅ 自动化用例 |
+| 智能体退出时通知（`agent_state`，ADR-6 进程观测） | ✅ 自动化用例 |
 | 前台服务保住进程（`isForeground=true`） | ✅ 实测 |
 
 联调挖出并修掉两个真问题：前台服务的通知通道未建就 `startForeground`

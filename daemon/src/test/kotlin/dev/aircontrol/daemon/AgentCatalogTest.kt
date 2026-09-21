@@ -1,17 +1,17 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.daemon.integration.BrainCatalog
+import dev.aircontrol.daemon.integration.AgentCatalog
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * **大脑目录**的验收（[BrainCatalog]）。
+ * **智能体目录**的验收（[AgentCatalog]）。
  *
  * ## 这个测试守的是一条纪律，不是一段逻辑
  *
- * 目录里每个 [dev.aircontrol.daemon.integration.BrainSpec.acpArgs] 都是一句断言：
+ * 目录里每个 [dev.aircontrol.daemon.integration.AgentSpec.acpArgs] 都是一句断言：
  * 「我亲手和这个 CLI 握过手」。这句话**没法靠代码验真假** —— 能验的只有它的
  * **证据链**：填了 ACP 参数就必须填实测证据，而且是像样的证据。
  *
@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
  * 用户看到的是一个**坏掉的功能**，而不是一个**不支持的功能**。
  * 这两者该给的反馈完全不同（`integration-strategy.md` §4「能力必须可见」）。
  */
-class BrainCatalogTest {
+class AgentCatalogTest {
 
     /**
      * **填了 ACP 参数就必须有实测证据。**
@@ -29,7 +29,7 @@ class BrainCatalogTest {
      */
     @Test
     fun `没有实测证据就不许填 ACP 启动参数`() {
-        val offenders = BrainCatalog.ALL.filter { it.hasAcp && it.evidence.isBlank() }
+        val offenders = AgentCatalog.ALL.filter { it.hasAcp && it.evidence.isBlank() }
         assertTrue(
             offenders.isEmpty(),
             "这些条目填了 ACP 参数却没有实测证据：" +
@@ -41,7 +41,7 @@ class BrainCatalogTest {
     /** 每条都得有证据 —— 包括"为什么不支持"也是一条结论，写清楚比空着强。 */
     @Test
     fun `每个条目都要写明结论或理由`() {
-        val offenders = BrainCatalog.ALL.filter { it.evidence.isBlank() }
+        val offenders = AgentCatalog.ALL.filter { it.evidence.isBlank() }
         assertTrue(offenders.isEmpty(), "这些条目没写理由：${offenders.map { it.command }}")
     }
 
@@ -53,10 +53,10 @@ class BrainCatalogTest {
      */
     @Test
     fun `证据要带上版本与实测日期`() {
-        val offenders = BrainCatalog.ALL.filter { it.hasAcp && !it.evidence.contains(BrainCatalog.VERIFIED_ON) }
+        val offenders = AgentCatalog.ALL.filter { it.hasAcp && !it.evidence.contains(AgentCatalog.VERIFIED_ON) }
         assertTrue(
             offenders.isEmpty(),
-            "这些条目的证据没写实测日期（${BrainCatalog.VERIFIED_ON}）：${offenders.map { it.command }}",
+            "这些条目的证据没写实测日期（${AgentCatalog.VERIFIED_ON}）：${offenders.map { it.command }}",
         )
     }
 
@@ -64,7 +64,7 @@ class BrainCatalogTest {
     @Test
     fun `ACP 参数里不许有占位符`() {
         val bad = listOf("TODO", "FIXME", "XXX", "<", ">", "...", "待补")
-        BrainCatalog.ALL.forEach { spec ->
+        AgentCatalog.ALL.forEach { spec ->
             spec.acpArgs.orEmpty().forEach { arg ->
                 assertTrue(
                     bad.none { arg.contains(it) },
@@ -78,11 +78,11 @@ class BrainCatalogTest {
     /** 启动命令 = 可执行文件 + 参数，顺序不能反（反了就是"参数当命令跑"）。 */
     @Test
     fun `启动命令是可执行文件在前`() {
-        val cline = BrainCatalog.byCommand("cline")
+        val cline = AgentCatalog.byCommand("cline")
         assertEquals(listOf("cline", "--acp"), cline?.acpCommand())
-        val opencode = BrainCatalog.byCommand("opencode")
+        val opencode = AgentCatalog.byCommand("opencode")
         assertEquals(listOf("opencode", "acp"), opencode?.acpCommand())
-        assertNull(BrainCatalog.byCommand("claude")?.acpCommand(), "claude 没有已验证的 ACP 参数")
+        assertNull(AgentCatalog.byCommand("claude")?.acpCommand(), "claude 没有已验证的 ACP 参数")
     }
 
     /**
@@ -94,15 +94,15 @@ class BrainCatalogTest {
      */
     @Test
     fun `能力差异被如实记下来了`() {
-        val verified = BrainCatalog.ALL.filter { it.hasAcp }
+        val verified = AgentCatalog.ALL.filter { it.hasAcp }
         assertEquals(
             false,
-            BrainCatalog.byCommand("cline")?.promptAudio,
+            AgentCatalog.byCommand("cline")?.promptAudio,
             "实测 cline 报 audio=false —— 不能当成支持",
         )
         assertEquals(
             false,
-            BrainCatalog.byCommand("opencode")?.promptAudio,
+            AgentCatalog.byCommand("opencode")?.promptAudio,
             "实测 opencode 没报 audio —— 不能当成支持",
         )
         assertTrue(
@@ -116,22 +116,22 @@ class BrainCatalogTest {
     fun `已验证 ACP 的名单就是实测握手成功的那几个`() {
         assertEquals(
             listOf("cline", "gemini", "opencode", "qwen"),
-            BrainCatalog.ALL.filter { it.hasAcp }.map { it.command }.sorted(),
-            "名单变了就要同步更新 docs/structured-brain.md §10 的实测矩阵",
+            AgentCatalog.ALL.filter { it.hasAcp }.map { it.command }.sorted(),
+            "名单变了就要同步更新 docs/structured-agent.md §10 的实测矩阵",
         )
     }
 
     /** 命令名不能重复 —— 重复了 `byCommand` 会静默取到前一个，排障很难看。 */
     @Test
     fun `命令名唯一`() {
-        val dup = BrainCatalog.ALL.groupingBy { it.command }.eachCount().filter { it.value > 1 }
+        val dup = AgentCatalog.ALL.groupingBy { it.command }.eachCount().filter { it.value > 1 }
         assertTrue(dup.isEmpty(), "命令名重复：$dup")
     }
 
     /** 名字都得是给人看的（不能空、不能等于命令名）。 */
     @Test
     fun `每个条目都有给人看的名字`() {
-        BrainCatalog.ALL.forEach { spec ->
+        AgentCatalog.ALL.forEach { spec ->
             assertTrue(spec.label.isNotBlank(), "${spec.command} 没名字")
             assertTrue(spec.label != spec.command, "${spec.command} 的名字跟命令名一样，界面上看不出是什么")
         }
@@ -145,14 +145,14 @@ class BrainCatalogTest {
     @Test
     fun `探测只报告装了哪些且保持目录顺序`() {
         val installed = setOf("gemini", "claude", "goose")
-        val got = BrainCatalog.detect { it in installed }
+        val got = AgentCatalog.detect { it in installed }
         assertEquals(
             installed,
             got.map { it.command }.toSet(),
             "探测结果不对：${got.map { it.command }}",
         )
         assertEquals(
-            BrainCatalog.ALL.filter { it.command in installed }.map { it.command },
+            AgentCatalog.ALL.filter { it.command in installed }.map { it.command },
             got.map { it.command },
             "顺序应当跟目录一致（界面上的顺序才稳定）",
         )
@@ -161,13 +161,13 @@ class BrainCatalogTest {
     /** 一个都没装时返回空，而不是报错或给假条目。 */
     @Test
     fun `一个都没装时返回空`() {
-        assertEquals(emptyList(), BrainCatalog.detect { false })
+        assertEquals(emptyList(), AgentCatalog.detect { false })
     }
 
     /** 没见过的 CLI → `null`，调用方据此回落终端。**不猜**它支不支持 ACP。 */
     @Test
     fun `没见过的 CLI 返回 null 而不是猜一个`() {
-        assertNull(BrainCatalog.byCommand("something-nobody-has"))
-        assertNull(BrainCatalog.byCommand(""))
+        assertNull(AgentCatalog.byCommand("something-nobody-has"))
+        assertNull(AgentCatalog.byCommand(""))
     }
 }

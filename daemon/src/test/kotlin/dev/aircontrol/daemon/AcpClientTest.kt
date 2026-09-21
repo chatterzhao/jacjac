@@ -1,9 +1,9 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.daemon.brain.acp.AcpBrain
-import dev.aircontrol.daemon.brain.acp.AcpBusyException
-import dev.aircontrol.daemon.brain.acp.AcpTranscriptEntry
-import dev.aircontrol.daemon.integration.BrainSpec
+import dev.aircontrol.daemon.agent.acp.AcpClient
+import dev.aircontrol.daemon.agent.acp.AcpBusyException
+import dev.aircontrol.daemon.agent.acp.AcpTranscriptEntry
+import dev.aircontrol.daemon.integration.AgentSpec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,26 +23,26 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * **会话生命期与状态**的验收（[AcpBrain]）。
+ * **会话生命期与状态**的验收（[AcpClient]）。
  *
- * [dev.aircontrol.daemon.brain.acp.AcpSession] 只管协议；这个类管的是**用起来对不对**：
+ * [dev.aircontrol.daemon.agent.acp.AcpSession] 只管协议；这个类管的是**用起来对不对**：
  * 轮次能不能并发、转录会不会断、卡片会不会刷成两串、未登录时界面有没有路可走。
  *
  * 「点一下没反应」和「看到一行明确的解释」是两种完全不同的体验，
  * 而这个类里几乎每个错都属于**沉默**的那一类 —— 所以每条都要有断言。
  */
-class AcpBrainTest {
+class AcpClientTest {
 
-    private val cwd = Files.createTempDirectory("acp-brain-cwd").toFile()
+    private val cwd = Files.createTempDirectory("acp-agent-cwd").toFile()
 
     /**
-     * 假 agent 装成一个 [BrainSpec]。
+     * 假 agent 装成一个 [AgentSpec]。
      *
      * `command` 是 `java`，`acpArgs` 把 classpath 和入口类拼上去 ——
      * 于是 `spec.acpCommand()` 就是一条真能起子进程的命令，
      * 不依赖本机装没装 AI CLI。
      */
-    private fun fakeSpec(): BrainSpec = BrainSpec(
+    private fun fakeSpec(): AgentSpec = AgentSpec(
         command = File(System.getProperty("java.home"), "bin/java").absolutePath,
         label = "假 ACP agent",
         acpArgs = listOf(
@@ -55,18 +55,18 @@ class AcpBrainTest {
     )
 
     private fun tempFile(): File =
-        Files.createTempFile("acp-brain", ".txt").toFile().apply { delete() }
+        Files.createTempFile("acp-agent", ".txt").toFile().apply { delete() }
 
-    private fun <T> withBrain(
+    private fun <T> withAgent(
         env: Map<String, String> = emptyMap(),
         events: MutableList<AcpTranscriptEntry>? = null,
-        onApproval: suspend (dev.aircontrol.daemon.brain.acp.AcpApproval) -> Boolean? = { true },
+        onApproval: suspend (dev.aircontrol.daemon.agent.acp.AcpApproval) -> Boolean? = { true },
         // 接收者给 CoroutineScope：测试里要 launch 一个"跑到半路"的轮次，
         // 所以 lambda 内必须有作用域可用
-        block: suspend CoroutineScope.(AcpBrain) -> T,
+        block: suspend CoroutineScope.(AcpClient) -> T,
     ): T = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val brain = AcpBrain(
+        val agent = AcpClient(
             spec = fakeSpec(),
             cwd = cwd.absolutePath,
             scope = scope,
@@ -74,10 +74,10 @@ class AcpBrainTest {
             onEvent = { events?.add(it) },
         )
         try {
-            brain.open(env)
-            block(this, brain)
+            agent.open(env)
+            block(this, agent)
         } finally {
-            runCatching { brain.close() }
+            runCatching { agent.close() }
             scope.cancel()
         }
     }
@@ -97,8 +97,8 @@ class AcpBrainTest {
      * 成本、命令表。少一样界面就得靠猜。
      */
     @Test
-    fun `打开后状态里该有的都有`() = withBrain { brain ->
-        val st = brain.state()
+    fun `打开后状态里该有的都有`() = withAgent { agent ->
+        val st = agent.state()
         assertEquals(FakeAcpAgent.SESSION_ID, st.sessionId)
         assertNotNull(st.agentSummary, "agent 自报的能力要能显示")
         assertTrue(st.agentSummary!!.contains("ACP v1"), "摘要要带协议版本：${st.agentSummary}")
@@ -115,23 +115,23 @@ class AcpBrainTest {
     @Test
     fun `跑完一轮后转录顺序正确、成本和命令表都拿到`() = tempFile().let { f ->
         val events = CopyOnWriteArrayList<AcpTranscriptEntry>()
-        withBrain(
+        withAgent(
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath),
             events = events,
-        ) { brain ->
-            val turn = brain.send("你好")
+        ) { agent ->
+            val turn = agent.send("你好")
             assertEquals("end_turn", turn.stopReason)
 
             // 精确到条数：8 条原始更新里，工具卡片的两条合成 1 条 → 7
             awaitTrue("转录补满") {
-                brain.transcript().size == FakeAcpAgent.TRANSCRIPT_ENTRIES_PER_TURN
+                agent.transcript().size == FakeAcpAgent.TRANSCRIPT_ENTRIES_PER_TURN
             }
             assertEquals(
                 FakeAcpAgent.TRANSCRIPT_ENTRIES_PER_TURN,
-                brain.transcript().size,
+                agent.transcript().size,
                 "合并没发生的话这里会多一条",
             )
-            val kinds = brain.transcript().map { it.kind }
+            val kinds = agent.transcript().map { it.kind }
 
             // 顺序是"边来边渲染"的地基：正文在思考之后、工具在最后
             assertEquals("agent_message_chunk", kinds.first(), "第一条应当是正文：$kinds")
@@ -143,7 +143,7 @@ class AcpBrainTest {
             assertTrue(kinds.none { it == "unknown" }, "有变体没被认出来：$kinds")
 
             // 会话级状态：成本条要能亮
-            val st = brain.state()
+            val st = agent.state()
             assertNotNull(st.usage, "成本/上下文条要有数据")
             assertEquals(200_000L, st.usage!!.size)
             assertEquals(17223L, st.usage!!.used)
@@ -166,13 +166,13 @@ class AcpBrainTest {
      */
     @Test
     fun `工具卡片的多次更新合成一张而且不丢标题`() = tempFile().let { f ->
-        withBrain(env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath)) { brain ->
-            brain.send("随便")
+        withAgent(env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath)) { agent ->
+            agent.send("随便")
             awaitTrue("转录补满") {
-                brain.transcript().size == FakeAcpAgent.TRANSCRIPT_ENTRIES_PER_TURN
+                agent.transcript().size == FakeAcpAgent.TRANSCRIPT_ENTRIES_PER_TURN
             }
 
-            val tools = brain.transcript().filter { it.toolCallId == "tc-1" }
+            val tools = agent.transcript().filter { it.toolCallId == "tc-1" }
             assertEquals(1, tools.size, "同一张卡片只能有一条：$tools")
             assertEquals(
                 "rm -rf /tmp/whatever",
@@ -203,15 +203,15 @@ class AcpBrainTest {
     @Test
     fun `上轮未完时再发一条会被明确拒绝而不是排队`() = tempFile().let { f ->
         val gate = CompletableDeferred<Boolean?>()
-        withBrain(
+        withAgent(
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath),
             onApproval = { gate.await() },
-        ) { brain ->
+        ) { agent ->
             // async 而不是 launch：要拿它这一轮的结果（Result<AcpTurnResult>）
-            val first = async(Dispatchers.Default) { runCatching { brain.send("第一条") } }
-            awaitTrue("第一轮进入忙状态") { brain.state().busy }
+            val first = async(Dispatchers.Default) { runCatching { agent.send("第一条") } }
+            awaitTrue("第一轮进入忙状态") { agent.state().busy }
 
-            val e = runCatching { brain.send("第二条") }.exceptionOrNull()
+            val e = runCatching { agent.send("第二条") }.exceptionOrNull()
             assertTrue(e is AcpBusyException, "应当是明确的忙错误，实际 $e")
             assertTrue(
                 e!!.message!!.contains("还在跑"),
@@ -222,7 +222,7 @@ class AcpBrainTest {
             gate.complete(true)
             val r = first.await().getOrNull()
             assertEquals("end_turn", r?.stopReason, "第一条应当正常结束")
-            awaitTrue("忙状态解除") { !brain.state().busy }
+            awaitTrue("忙状态解除") { !agent.state().busy }
         }
         Unit
     }
@@ -236,18 +236,18 @@ class AcpBrainTest {
     @Test
     fun `取消能把当前这轮停下并解除忙状态`() = tempFile().let { f ->
         val gate = CompletableDeferred<Boolean?>()
-        withBrain(
+        withAgent(
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath),
             onApproval = { gate.await() },
-        ) { brain ->
-            val turn = async(Dispatchers.Default) { runCatching { brain.send("跑着") } }
-            awaitTrue("进入忙状态") { brain.state().busy }
+        ) { agent ->
+            val turn = async(Dispatchers.Default) { runCatching { agent.send("跑着") } }
+            awaitTrue("进入忙状态") { agent.state().busy }
 
-            brain.cancelTurn()
+            agent.cancelTurn()
 
             val r = turn.await().getOrNull()
             assertEquals("cancelled", r?.stopReason, "取消后这一轮应当以 cancelled 结束")
-            awaitTrue("忙状态解除") { !brain.state().busy }
+            awaitTrue("忙状态解除") { !agent.state().busy }
             gate.complete(null)   // 放掉被按住的审批，不留悬挂协程
         }
         Unit
@@ -263,10 +263,10 @@ class AcpBrainTest {
      * 而且**区分 terminal 型** —— 那种要另开一个终端窗口。
      */
     @Test
-    fun `未登录时状态里给出登录方式而不是卡住`() = withBrain(
+    fun `未登录时状态里给出登录方式而不是卡住`() = withAgent(
         env = mapOf("FAKE_ACP_AUTH_REQUIRED" to "1"),
-    ) { brain ->
-        val st = brain.state()
+    ) { agent ->
+        val st = agent.state()
         assertEquals(
             listOf("fake-login", "fake-terminal-login"),
             st.authRequired.map { it.id },
@@ -281,7 +281,7 @@ class AcpBrainTest {
         assertNotNull(st.agentSummary, "要给一句人能读的说明")
 
         // 这时候发消息要给出**人话**，不是 NPE 或者一句"会话还没打开"
-        val e = runCatching { brain.send("在吗") }.exceptionOrNull()
+        val e = runCatching { agent.send("在吗") }.exceptionOrNull()
         assertTrue(e is IllegalStateException, "实际 $e")
         assertTrue(
             e!!.message!!.contains("登录"),
@@ -299,7 +299,7 @@ class AcpBrainTest {
     fun `转录缓冲不会无限增长`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val f = tempFile()
-        val brain = AcpBrain(
+        val agent = AcpClient(
             spec = fakeSpec(),
             cwd = cwd.absolutePath,
             scope = scope,
@@ -307,17 +307,17 @@ class AcpBrainTest {
             bufferLimit = 10,
         )
         try {
-            brain.open(mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath))
+            agent.open(mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath))
             // 跑两轮，每轮 8 条 —— 超过上限就该开始丢最老的
-            repeat(2) { brain.send("第 $it 轮") }
-            awaitTrue("转录超过上限") { brain.transcript().size >= 10 }
+            repeat(2) { agent.send("第 $it 轮") }
+            awaitTrue("转录超过上限") { agent.transcript().size >= 10 }
             assertEquals(
                 10,
-                brain.transcript().size,
-                "超出上限就该丢掉最老的，实际 ${brain.transcript().size}",
+                agent.transcript().size,
+                "超出上限就该丢掉最老的，实际 ${agent.transcript().size}",
             )
         } finally {
-            runCatching { brain.close() }
+            runCatching { agent.close() }
             scope.cancel()
             f.delete()
         }
@@ -327,11 +327,11 @@ class AcpBrainTest {
     @Test
     fun `审批决定经由本类之后仍然原样到达对端`() = tempFile().let { f ->
         val count = AtomicInteger()
-        withBrain(
+        withAgent(
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath),
             onApproval = { count.incrementAndGet(); false },
-        ) { brain ->
-            brain.send("别删")
+        ) { agent ->
+            agent.send("别删")
             awaitTrue("对端收到答复") { f.exists() }
             assertEquals(1, count.get(), "审批应当正好问了一次")
             assertTrue(f.readText().contains("opt-1-reject_once"), "拒绝该选 reject_once：${f.readText()}")

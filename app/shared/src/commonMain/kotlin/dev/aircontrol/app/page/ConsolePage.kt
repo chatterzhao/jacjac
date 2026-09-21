@@ -44,7 +44,7 @@ import dev.aircontrol.app.protocol.AiProfileInfo
 import dev.aircontrol.app.protocol.AcpCommandInfo
 import dev.aircontrol.app.protocol.AcpEvent
 import dev.aircontrol.app.protocol.AcpState
-import dev.aircontrol.app.protocol.BrainOption
+import dev.aircontrol.app.protocol.AgentOption
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION
 import dev.aircontrol.app.protocol.CLIENT_VERSION
@@ -340,25 +340,27 @@ internal class ConsolePage : Pager() {
                 }
 
                 // 打开：这台机器上装了哪些 AI CLI；点一下就**新建一个会话**跑它。
-                // 不再叫「换脑」——那两个字要解释才知道指什么，而且旧语义（替换当前 CLI）
-                // 一次只能有一个大脑。「打开」是再开一个，互不影响，这才是「一机多脑」。
+                //
+                // 为什么不叫「切换」（旧名）：旧语义是**替换当前那个** CLI，
+                // 一次只能有一个；而「打开」是**再开一个**、互不影响 ——
+                // 这才是「一机多智能体」。名字不对，用户就会以为新的会顶掉旧的。
                 // ── 折叠控制区 ──
                 //
-                // 连上之后天天用的是「终端 + 输入 + 虚拟键」，那些控制（打开大脑、
+                // 连上之后天天用的是「终端 + 输入 + 虚拟键」，那些控制（打开智能体、
                 // 截图、心跳、断开、视图、布局）都是**偶发**操作。
                 // 常驻会把终端区挤掉一截——手机上每一行像素都是终端行数。
                 // 所以默认收起，由顶栏的「⋯」展开。
-                // ⚠️ 必须带 `connected`：断线后 brains 还在内存里，
-                // 只判 controlsOpen + brains.size 的话，这一行会**留在未连接的主界面上**
+                // ⚠️ 必须带 `connected`：断线后 agents 还在内存里，
+                // 只判 controlsOpen + agents.size 的话，这一行会**留在未连接的主界面上**
                 // （实测截图发现）——没有连接却摆着一排"打开 Claude Code"，点了也没用。
-                vif({ ctx.connected && ctx.controlsOpen && ctx.brains.size > 0 }) {
+                vif({ ctx.connected && ctx.controlsOpen && ctx.agents.size > 0 }) {
                     View {
                         attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
                         Text {
                             attr { text("打开"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
                         }
-                        for (brain in ctx.brains) {
-                            brainChip(brain, ctx)
+                        for (agent in ctx.agents) {
+                            agentChip(agent, ctx)
                         }
                     }
                 }
@@ -377,7 +379,7 @@ internal class ConsolePage : Pager() {
                                 // 「永久授权」要写在标题上，理由见下面按钮那段注释
                                 val forever = ctx.pendingApproval?.alwaysOnly == true
                                 text(
-                                    "大脑请求批准：${ctx.pendingApproval?.tool ?: ""}" +
+                                    "智能体请求批准：${ctx.pendingApproval?.tool ?: ""}" +
                                         if (forever) "（永久授权）" else "",
                                 )
                                 fontSize(13f)
@@ -1008,7 +1010,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 转录视图开关（结构化 / ACP 会话）。
      *
      * 与终端是**两条不同的路**：终端是"CLI 原样的界面 + 按键注入"，
-     * 转录是"事件流 + 可点的审批 + 多媒体输入"。同一个大脑只能走其中一条
+     * 转录是"事件流 + 可点的审批 + 多媒体输入"。同一个智能体只能走其中一条
      * （ACP 的进程是我们自己按协议起的，不在 tmux 里），所以切到转录时
      * 终端那边不会同时有内容 —— 这不是缺陷，是两条路的必然。
      */
@@ -1039,7 +1041,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      *
      * ⚠️ 不能写成 `for (c in commands.filter { ... })`：`for` 是**构建期**求值的，
      * 输入框改词不会让它重跑 —— 表现就是"打了字列表纹丝不动"。
-     * 要在 observableList 上改，让 Kuikly 重建那个子树（同 `brains` 的做法）。
+     * 要在 observableList 上改，让 Kuikly 重建那个子树（同 `agents` 的做法）。
      */
     var acpCommandResults by observableList<AcpCommandInfo>()
 
@@ -1396,16 +1398,16 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 待人工决定的批准请求；daemon 侧正阻塞等着它。 */
     var pendingApproval by observable<ApprovalRequest?>(null)
 
-    /** 大脑是否在跑（ADR-6 的进程观测）。 */
-    var brainRunning by observable(false)
+    /** 智能体是否在跑（ADR-6 的进程观测）。 */
+    var agentRunning by observable(false)
 
     /**
-     * 正在打开的大脑名（空 = 没有）。
+     * 正在打开的智能体名（空 = 没有）。
      *
      * 只在"点了打开、但还没收到状态回报"这段时间里有值——
      * 有了它才能把按钮显示成「正在打开…」并挡住连点。
      */
-    var openingBrain by observable("")
+    var openingAgent by observable("")
 
     /** 设备清单：一台手机对多台执行端。 */
     var devices by observableList<DeviceSession>()
@@ -1421,15 +1423,15 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 会话清单（快照帧）。对用户是「会话」，不是 tmux 窗口。 */
     var sessions by observableList<SessionInfo>()
 
-    /** 本机可用的大脑（快照帧）。换脑的前提是先看见有哪些。 */
-    var brains by observableList<BrainOption>()
+    /** 本机可用的智能体（快照帧）。「打开」的前提是先看见有哪些。 */
+    var agents by observableList<AgentOption>()
 
     /** 服务端上配好的 AI 档案（= 别名）。**只读**，移动端不做增删。 */
     var aiProfiles by observableList<AiProfileInfo>()
 
     /** 点开「+」展开的是哪台设备的档案列表；空 = 没展开。 */
     var aliasPanelDevice by observable("")
-    var currentBrain by observable("")
+    var currentAgent by observable("")
 
     /** 粘滞修饰键的显示状态（权威在原生侧，由 modifiers 事件同步过来）。 */
     var ctrlOn by observable(false)
@@ -1437,7 +1439,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     var shiftOn by observable(false)
 
     /**
-     * 控制项（打开大脑 / 截图 / 心跳 / 断开 / 视图 / 布局）折叠起来了吗。
+     * 控制项（打开智能体 / 截图 / 心跳 / 断开 / 视图 / 布局）折叠起来了吗。
      *
      * 默认**收起**：连上之后天天用的是「终端 + 输入 + 虚拟键」，
      * 那些控制是偶发操作。常驻着会把终端区挤掉一截——**手机上每一行像素都是终端行数**。
@@ -1482,7 +1484,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     /**
-     * 「打开」一个大脑：在执行端**新建一个窗口**跑这个 CLI。
+     * 「打开」一个智能体：在执行端**新建一个窗口**跑这个 CLI。
      *
      * ⚠️ 点下去**必须立刻有反馈**。
      *
@@ -1497,14 +1499,14 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     fun openAlias(aliasName: String) {
         if (aliasName.isBlank()) return
-        openBrain(aliasName)
+        openAgent(aliasName)
     }
 
-    fun openBrain(command: String) {
+    fun openAgent(command: String) {
         val name = command.substringAfterLast('/').substringBefore(' ')
         status = "正在打开 ${name}…"
-        openingBrain = name
-        AirClient.openBrain(command)
+        openingAgent = name
+        AirClient.openAgent(command)
     }
 
     /** 切到某个会话（tmux 会话，按名字）。 */
@@ -1635,14 +1637,14 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 当前设备此刻的状态点。判定顺序即优先级，见 [statusOf]。 */
     fun activeDot(): DotState = statusOf(
         pendingApproval = hasPendingApproval(),
-        running = brainRunning,
+        running = agentRunning,
         connected = connected,
     )
 
     /** 某台设备的状态点（抽屉里逐台显示）。 */
     fun dotOf(device: DeviceSession): DotState = statusOf(
         pendingApproval = device.pendingApproval != null,
-        running = device.brainRunning,
+        running = device.agentRunning,
         connected = device.state == SessionState.READY,
     )
 
@@ -1875,20 +1877,20 @@ internal class ConsoleCtx(private val pagerId: String) {
         terminal = device.terminal
         screenshotUri = device.screenshotUri
         pendingApproval = device.pendingApproval
-        brainRunning = device.brainRunning
+        agentRunning = device.agentRunning
         // 一旦收到执行端的状态回报，「正在打开」这段就结束——
         // 不管它报的是 running 还是 not running（都算"有回音了"）。
-        if (openingBrain.isNotEmpty()) {
-            status = if (device.brainRunning) "已打开 ${openingBrain}（新窗口）" else "已切到 ${openingBrain}"
-            openingBrain = ""
+        if (openingAgent.isNotEmpty()) {
+            status = if (device.agentRunning) "已打开 ${openingAgent}（新窗口）" else "已切到 ${openingAgent}"
+            openingAgent = ""
         }
         sessions.clear()
         sessions.addAll(device.sessions)
-        brains.clear()
-        brains.addAll(device.brains)
+        agents.clear()
+        agents.addAll(device.agents)
         aiProfiles.clear()
         aiProfiles.addAll(device.aiProfiles)
-        currentBrain = device.currentBrain
+        currentAgent = device.currentAgent
         integration = device.capabilities?.integration ?: ""
         executorHasDesktop = device.capabilities?.desktop ?: true
         executorHostName = device.capabilities?.host.orEmpty()
@@ -2336,29 +2338,29 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
     }
 }
 
-/** 换脑芯片：这颗大脑正在跑就高亮；点一下换过去。 */
+/** 打开智能体芯片：这颗正在跑就高亮；点一下再开一个它。 */
     /**
-     * 大脑芯片：点一下就在执行端新开一个窗口跑它。
+     * 智能体芯片：点一下就在执行端新开一个窗口跑它。
      *
      * 三种状态各有明确的样子：
-     * - 正在跑（currentBrain）：琥珀底 + 琥珀字
+     * - 正在跑（currentAgent）：琥珀底 + 琥珀字
      * - 正在打开（点了、还没收到回报）：中灰底 + 正文色 + 文字变「打开中」
      *   没有这个状态的话，点下去到 CLI 画出界面之间有几秒完全没动静，
      *   用户会以为坏了而反复点（实测踩到）
      * - 可点：描边底 + 次要文字
      */
-    private fun ViewContainer<*, *>.brainChip(brain: BrainOption, ctx: ConsoleCtx) {
-        val name = brain.command.substringAfterLast('/').substringBefore(' ')
+    private fun ViewContainer<*, *>.agentChip(agent: AgentOption, ctx: ConsoleCtx) {
+        val name = agent.command.substringAfterLast('/').substringBefore(' ')
         View {
             attr {
                 marginRight(Ds.Space.xs)
                 padding(Ds.Space.sm)
                 borderRadius(Ds.Radius.control)
-                val running = brain.command == ctx.currentBrain
-                val opening = ctx.openingBrain == name
+                val running = agent.command == ctx.currentAgent
+                val opening = ctx.openingAgent == name
                 val bg = when {
                     opening -> Ds.Color2.neutralAction
-                    running -> Ds.Color2.brainActive
+                    running -> Ds.Color2.agentActive
                     else -> Ds.Color2.border
                 }
                 backgroundColor(bg)
@@ -2366,29 +2368,29 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
             }
             Text {
                 attr {
-                    val running = brain.command == ctx.currentBrain
-                    val opening = ctx.openingBrain == name
+                    val running = agent.command == ctx.currentAgent
+                    val opening = ctx.openingAgent == name
                     // 结构化能力直接标在芯片上：用户得先知道"点它会进转录视图"
                     // 还是"点它会进终端"。不标的话差异要靠点了才知道。
-                    val tag = if (brain.acp) "✦" else ""
+                    val tag = if (agent.acp) "✦" else ""
                     text(
                         when {
-                            opening -> "${brain.label} 打开中"
-                            tag.isEmpty() -> brain.label
-                            else -> "$tag ${brain.label}"
+                            opening -> "${agent.label} 打开中"
+                            tag.isEmpty() -> agent.label
+                            else -> "$tag ${agent.label}"
                         },
                     )
                     fontSize(Ds.Type.caption)
                     color(
                         when {
                             opening -> Ds.Color2.text
-                            running -> Ds.Color2.brainActiveText
+                            running -> Ds.Color2.agentActiveText
                             else -> Ds.Color2.textDim
                         },
                     )
                 }
             }
-            event { click { if (ctx.openingBrain.isEmpty()) ctx.openBrain(brain.command) } }
+            event { click { if (ctx.openingAgent.isEmpty()) ctx.openAgent(agent.command) } }
         }
     }
 
@@ -3052,13 +3054,13 @@ private fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
             }
             View {
                 attr { flexDirectionColumn(); marginTop(Ds.Space.sm) }
-                for (brain in ctx.brains) {
+                for (agent in ctx.agents) {
                     // 只列**已验证支持结构化**的 —— 列一个点了会回落到终端的，
                     // 用户会以为这个视图坏了（而其实是"这个 CLI 不支持"）
-                    if (brain.acp) structuredChip(brain, ctx)
+                    if (agent.acp) structuredChip(agent, ctx)
                 }
                 // 一个都没有：说清"这台机器上还没有已验证的"，而不是留一片空
-                vif({ ctx.brains.none { it.acp } }) {
+                vif({ ctx.agents.none { it.acp } }) {
                     Text {
                         attr {
                             text(
@@ -3487,9 +3489,9 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
     }
 }
 
-/** 只列结构化大脑的芯片（转录视图为空时用）。 */
-private fun ViewContainer<*, *>.structuredChip(brain: BrainOption, ctx: ConsoleCtx) {
-    val name = brain.command.substringAfterLast('/').substringBefore(' ')
+/** 只列结构化智能体的芯片（转录视图为空时用）。 */
+private fun ViewContainer<*, *>.structuredChip(agent: AgentOption, ctx: ConsoleCtx) {
+    val name = agent.command.substringAfterLast('/').substringBefore(' ')
     View {
         attr {
             marginRight(Ds.Space.xs)
@@ -3501,12 +3503,12 @@ private fun ViewContainer<*, *>.structuredChip(brain: BrainOption, ctx: ConsoleC
         }
         Text {
             attr {
-                text(if (ctx.openingBrain == name) "${brain.label} 打开中" else "✦ ${brain.label}")
+                text(if (ctx.openingAgent == name) "${agent.label} 打开中" else "✦ ${agent.label}")
                 fontSize(Ds.Type.caption)
                 color(Color.WHITE)
             }
         }
-        event { click { if (ctx.openingBrain.isEmpty()) ctx.openBrain(brain.command) } }
+        event { click { if (ctx.openingAgent.isEmpty()) ctx.openAgent(agent.command) } }
     }
 }
 
@@ -4255,7 +4257,7 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
  *
  * ## 点一下做了什么
  *
- * 发 `open_brain("<别名名>")`——服务端会新建一个 tmux 窗口，并把**别名名
+ * 发 `open_agent("<别名名>")`——服务端会新建一个 tmux 窗口，并把**别名名
  * 当键盘输入发进那个交互式 shell**（不是当命令直接执行，那样别名不展开）。
  * 别名里带着 `--settings` 指向那个档案的配置，所以起来的 CLI 读的是它自己那份配置。
  */
@@ -4484,7 +4486,7 @@ private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx
                                     .filter { it.isNotBlank() }
                                     .joinToString(" · ")
                             session.command.isNotBlank() -> shortCommand(session.command)
-                            session.windows > 1 -> "${session.windows} 个大脑"
+                            session.windows > 1 -> "${session.windows} 个智能体"
                             else -> ""
                         },
                     )

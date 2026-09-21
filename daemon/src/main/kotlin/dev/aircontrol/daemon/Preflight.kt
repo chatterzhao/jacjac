@@ -271,7 +271,7 @@ object Preflight {
         if (!report.hasTmux) {
             println("[daemon] ⚠️ 没有 tmux")
             println("[daemon]    能连、能用单会话，但会话管理用不了：")
-            println("[daemon]    新建/切换/重开会话、以及「打开一个大脑」都会报 E004。")
+            println("[daemon]    新建/切换/重开会话、以及「打开一个智能体」都会报 E004。")
             println("[daemon]    想用就装一个（不用重装本程序）：")
             println("[daemon]      macOS:              brew install tmux")
             println("[daemon]      Debian/Ubuntu:      sudo apt install tmux")

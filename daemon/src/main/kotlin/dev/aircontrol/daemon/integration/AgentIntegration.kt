@@ -9,7 +9,7 @@ import dev.aircontrol.daemon.protocol.Capabilities
  * L4（[PTY]）是**兜底不变量**——任何情况下不弱于今天，这是
  * 「任意 AI CLI 都能被手机指挥」这条核心承诺的保障。
  */
-enum class BrainIntegration(
+enum class AgentIntegration(
     val id: String,
     val approvals: ApprovalMode,
     val cost: CostMode,

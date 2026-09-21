@@ -1,4 +1,4 @@
-package dev.aircontrol.daemon.brain
+package dev.aircontrol.daemon.agent
 
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -21,7 +21,7 @@ import kotlin.concurrent.thread
  * 3. 关掉它。
  *
  * ACP、codex `app-server`、claude `stream-json` —— 三者的**共同形状**就是这三件事
- * （实证见 `docs/structured-brain.md` §4）。差别只在信封字段和方法语义，
+ * （实证见 `docs/structured-agent.md` §4）。差别只在信封字段和方法语义，
  * 那些是**适配器**的事，不该渗到这里来。
  *
  * ## 为什么读用阻塞线程 + Channel，而不是直接读流

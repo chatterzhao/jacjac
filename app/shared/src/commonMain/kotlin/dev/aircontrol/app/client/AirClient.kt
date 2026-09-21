@@ -7,8 +7,8 @@ import dev.aircontrol.app.session.SessionState
  *
  * 两个层次的模型，别混：
  * - **设备**（本类）：一台跑着 daemon 的电脑。多台设备**同时**保持连接——
- *   这样 A 机器上的大脑跑完了，你正在看 B 机器，照样会被通知摇醒。
- * - **会话**（[DeviceSession.sessions]）：某台设备上的一个大脑（复用同一 tmux 会话的窗口）。
+ *   这样 A 机器上的智能体跑完了，你正在看 B 机器，照样会被通知摇醒。
+ * - **会话**（[DeviceSession.sessions]）：某台设备上的一个智能体（复用同一 tmux 会话的窗口）。
  *
  * 页面只订阅「当前设备」的细节（终端、面板），但通知来自全部设备。
  *
@@ -129,7 +129,7 @@ object AirClient {
     // 页面才有东西可显示（直接走 session.ping() 的话结果没人接）。
     fun ping() = active?.ping()
 
-    /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
+    /** 切换智能体：终止当前 CLI，在同一会话里换上另一个。 */
     /**
      * 请求服务端把**配好的 AI 档案列表**推过来。
      *
@@ -138,11 +138,11 @@ object AirClient {
      */
     fun listAiProfiles() = active?.session?.listAiProfiles()
 
-    fun openBrain(command: String) {
+    fun openAgent(command: String) {
         active?.let {
             it.status = "打开中：$command …"
             changed()
-            it.session.openBrain(command)
+            it.session.openAgent(command)
         }
     }
 

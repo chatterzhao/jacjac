@@ -1,10 +1,10 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.daemon.brain.AgentOutput
-import dev.aircontrol.daemon.brain.AgentProcess
-import dev.aircontrol.daemon.brain.JsonRpcException
-import dev.aircontrol.daemon.brain.JsonRpcPeer
-import dev.aircontrol.daemon.brain.ServerRequest
+import dev.aircontrol.daemon.agent.AgentOutput
+import dev.aircontrol.daemon.agent.AgentProcess
+import dev.aircontrol.daemon.agent.JsonRpcException
+import dev.aircontrol.daemon.agent.JsonRpcPeer
+import dev.aircontrol.daemon.agent.ServerRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

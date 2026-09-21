@@ -3,11 +3,11 @@ package dev.aircontrol.app.session
 import dev.aircontrol.app.protocol.AirMessage
 import dev.aircontrol.app.protocol.ApprovalDecision
 import dev.aircontrol.app.protocol.ApprovalRequest
-import dev.aircontrol.app.protocol.BrainState
+import dev.aircontrol.app.protocol.AgentState
 import dev.aircontrol.app.protocol.AiProfiles
-import dev.aircontrol.app.protocol.Brains
+import dev.aircontrol.app.protocol.Agents
 import dev.aircontrol.app.protocol.Capabilities
-import dev.aircontrol.app.protocol.OpenBrain
+import dev.aircontrol.app.protocol.OpenAgent
 import dev.aircontrol.app.protocol.AcpAuth
 import dev.aircontrol.app.protocol.AcpCancel
 import dev.aircontrol.app.protocol.AcpEvent
@@ -86,20 +86,20 @@ class AirSession(
     var onScreenshot: ((String) -> Unit)? = null
     var onError: ((String) -> Unit)? = null
 
-    /** 本机大脑的接入能力；连上后由 daemon 推送，UI 据此决定显示哪些入口（ADR-8）。 */
+    /** 本机智能体的接入能力；连上后由 daemon 推送，UI 据此决定显示哪些入口（ADR-8）。 */
     var onCapabilities: ((Capabilities) -> Unit)? = null
 
     /** 有一个待人工决定的批准请求（daemon 侧阻塞中）。 */
     var onApprovalRequest: ((ApprovalRequest) -> Unit)? = null
 
-    /** 大脑起落（跑起来了 / 退出了）。退出即「跑完或异常」——只报事实。 */
-    var onBrainState: ((BrainState) -> Unit)? = null
+    /** 智能体起落（跑起来了 / 退出了）。退出即「跑完或异常」——只报事实。 */
+    var onAgentState: ((AgentState) -> Unit)? = null
 
     /** 会话清单（快照帧，整体覆盖）。 */
     var onSessions: ((Sessions) -> Unit)? = null
 
-    /** 本机可用的大脑清单（快照帧）。 */
-    var onBrains: ((Brains) -> Unit)? = null
+    /** 本机可用的智能体清单（快照帧）。 */
+    var onAgents: ((Agents) -> Unit)? = null
 
     // ── 结构化（ACP）会话：转录视图那一条 ──────────────────────────────────
 
@@ -257,7 +257,7 @@ class AirSession(
         }
     }
 
-    /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
+    /** 切换智能体：终止当前 CLI，在同一会话里换上另一个。 */
     /**
      * 请求服务端把**配好的 AI 档案列表**推过来（结果从 [onAiProfiles] 回来）。
      *
@@ -269,14 +269,14 @@ class AirSession(
     }
 
     /**
-     * 打开一个大脑（**再开一个**，不动当前那个）。
+     * 打开一个智能体（**再开一个**，不动当前那个）。
      *
      * @param forceTerminal `true` = 就算这个 CLI 支持结构化也照样开终端 ——
      *   有人就是想看 CLI 自己的 TUI。默认走能力最强的那条。
      */
-    fun openBrain(command: String, forceTerminal: Boolean = false) {
+    fun openAgent(command: String, forceTerminal: Boolean = false) {
         scope.launch {
-            runCatching { send(encodeMessage(OpenBrain(command, forceTerminal))) }
+            runCatching { send(encodeMessage(OpenAgent(command, forceTerminal))) }
                 .onFailure { notifyError("打开失败：${it.message}") }
         }
     }
@@ -490,9 +490,9 @@ class AirSession(
             }
             is Capabilities -> onCapabilities?.invoke(msg)
             is ApprovalRequest -> onApprovalRequest?.invoke(msg)
-            is BrainState -> onBrainState?.invoke(msg)
+            is AgentState -> onAgentState?.invoke(msg)
             is Sessions -> onSessions?.invoke(msg)
-            is Brains -> onBrains?.invoke(msg)
+            is Agents -> onAgents?.invoke(msg)
             is AiProfiles -> onAiProfiles?.invoke(msg)
             is AcpState -> {
                 println("[acp] <- state busy=${msg.busy} events 由 history/event 累计")

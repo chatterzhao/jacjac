@@ -2,6 +2,7 @@ package dev.aircontrol.daemon
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -184,6 +185,37 @@ class ProtocolMirrorTest {
             }
         }
         assertTrue(problems.isEmpty(), "字段漂了：\n" + problems.joinToString("\n"))
+    }
+
+    /**
+     * **两端协议版本必须能对上。**
+     *
+     * 这是"两端独立升级"最容易出事的地方，而且**失败方式是全量**的：
+     * 只升 daemon 的 `MIN_SUPPORTED_CLIENT_PROTOCOL` 而忘了升 App 的
+     * `CLIENT_PROTOCOL_VERSION`，**每一台手机都会被拒**（E_CLIENT_TOO_OLD），
+     * 而错误信息只说"App 版本过旧" —— 不知道是因为我们漏升了一侧。
+     *
+     * 这次把线上类型从 `brain*` 改名成 `agent*` 就是破坏性改动，所以升了版本；
+     * 这条测试保证那次升级是**成对**的，也保证以后再升不会漏一侧。
+     */
+    @Test
+    fun `daemon 与客户端的协议版本对得上`() {
+        assertEquals(
+            dev.aircontrol.daemon.protocol.PROTOCOL_VERSION,
+            dev.aircontrol.client.protocol.CLIENT_PROTOCOL_VERSION,
+            "daemon 与 client 的协议版本不一致 —— 两端必须同时升",
+        )
+        assertTrue(
+            dev.aircontrol.client.protocol.CLIENT_PROTOCOL_VERSION >=
+                dev.aircontrol.daemon.protocol.MIN_SUPPORTED_CLIENT_PROTOCOL,
+            "客户端协议版本低于 daemon 的最低要求 —— **每一台手机都会被拒**。" +
+                "升了 daemon 的最低要求就必须同时升客户端。",
+        )
+        assertTrue(
+            dev.aircontrol.daemon.protocol.MIN_SUPPORTED_CLIENT_PROTOCOL <=
+                dev.aircontrol.daemon.protocol.PROTOCOL_VERSION,
+            "最低要求不能高于 daemon 自己讲的版本",
+        )
     }
 
     /** 解析器本身自检：拿一个已知类型验它读得对，否则上面几条可能全是空跑。 */

@@ -112,7 +112,7 @@ class SessionRegistry(private val file: File = defaultFile()) {
     /**
      * 去掉会破坏行/列结构的字符。
      *
-     * [command] 来自客户端（`open_brain`），[cwd]/[name] 也可能带外部文本；
+     * [command] 来自客户端（`open_agent`），[cwd]/[name] 也可能带外部文本；
      * 落盘时用 `\t`/`\n` 分隔，字段里混进同样的字符就会**凭空多出记录**，
      * 而档案里的命令后面会被 `reopen` 拿去执行 —— 所以这里必须清干净。
      */
