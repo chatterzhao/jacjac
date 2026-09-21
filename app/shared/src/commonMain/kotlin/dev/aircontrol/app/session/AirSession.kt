@@ -4,11 +4,13 @@ import dev.aircontrol.app.protocol.AirMessage
 import dev.aircontrol.app.protocol.ApprovalDecision
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.BrainState
+import dev.aircontrol.app.protocol.AiProfiles
 import dev.aircontrol.app.protocol.Brains
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.OpenBrain
 import dev.aircontrol.app.protocol.Error as ProtocolError
 import dev.aircontrol.app.protocol.Hello
+import dev.aircontrol.app.protocol.ListAiProfiles
 import dev.aircontrol.app.protocol.Ping
 import dev.aircontrol.app.protocol.Pong
 import dev.aircontrol.app.protocol.Paired
@@ -91,6 +93,14 @@ class AirSession(
 
     /** 本机可用的大脑清单（快照帧）。 */
     var onBrains: ((Brains) -> Unit)? = null
+
+    /**
+     * 服务端上配好的 AI 档案（= 别名）列表。
+     *
+     * **这是只读的**——写入在服务端本地做（见 docs/setup-and-tools.md §1.2）。
+     * 移动端拿到它只为了"选择用哪个启动"。
+     */
+    var onAiProfiles: ((AiProfiles) -> Unit)? = null
 
     /**
      * 心跳往返结果，单位毫秒；**-1 表示没测到**（超时或发不出去）。
@@ -224,6 +234,16 @@ class AirSession(
     }
 
     /** 换脑：终止当前 CLI，在同一会话里换上另一个。 */
+    /**
+     * 请求服务端把**配好的 AI 档案列表**推过来（结果从 [onAiProfiles] 回来）。
+     *
+     * 只读操作——移动端不提供"新增/删除档案"，那类写入权限太敏感，
+     * 只能在服务端本地做（见 docs/setup-and-tools.md §1.2）。
+     */
+    fun listAiProfiles() {
+        scope.launch { runCatching { send(encodeMessage(ListAiProfiles)) } }
+    }
+
     fun openBrain(command: String) {
         scope.launch {
             runCatching { send(encodeMessage(OpenBrain(command))) }
@@ -415,6 +435,7 @@ class AirSession(
             is BrainState -> onBrainState?.invoke(msg)
             is Sessions -> onSessions?.invoke(msg)
             is Brains -> onBrains?.invoke(msg)
+            is AiProfiles -> onAiProfiles?.invoke(msg)
             is dev.aircontrol.app.protocol.Output -> notifyOutput(msg.data)
             else -> Unit
         }

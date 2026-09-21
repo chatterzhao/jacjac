@@ -39,6 +39,7 @@ import dev.aircontrol.app.pairing.parseConnectUri
 import dev.aircontrol.app.client.Device
 import dev.aircontrol.app.client.DeviceSession
 import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.AiProfileInfo
 import dev.aircontrol.app.protocol.BrainOption
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION
@@ -1292,6 +1293,12 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 本机可用的大脑（快照帧）。换脑的前提是先看见有哪些。 */
     var brains by observableList<BrainOption>()
+
+    /** 服务端上配好的 AI 档案（= 别名）。**只读**，移动端不做增删。 */
+    var aiProfiles by observableList<AiProfileInfo>()
+
+    /** 点开「+」展开的是哪台设备的档案列表；空 = 没展开。 */
+    var aliasPanelDevice by observable("")
     var currentBrain by observable("")
 
     /** 粘滞修饰键的显示状态（权威在原生侧，由 modifiers 事件同步过来）。 */
@@ -1354,6 +1361,15 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 而这期间应用一个字都没说。用户的心智模型是"我点了，就该看到它"，
      * 没动静 = 坏了 = 再点一次（于是又开一个窗口）。
      */
+    /**
+     * 用某个档案启动。别名名就是要发进终端的那个命令——
+     * 它在服务端的 tmux 新窗口里展开，读的是别名里 `--settings` 指的配置。
+     */
+    fun openAlias(aliasName: String) {
+        if (aliasName.isBlank()) return
+        openBrain(aliasName)
+    }
+
     fun openBrain(command: String) {
         val name = command.substringAfterLast('/').substringBefore(' ')
         status = "正在打开 ${name}…"
@@ -1705,6 +1721,8 @@ internal class ConsoleCtx(private val pagerId: String) {
         sessions.addAll(device.sessions)
         brains.clear()
         brains.addAll(device.brains)
+        aiProfiles.clear()
+        aiProfiles.addAll(device.aiProfiles)
         currentBrain = device.currentBrain
         integration = device.capabilities?.integration ?: ""
         executorHasDesktop = device.capabilities?.desktop ?: true
@@ -3014,7 +3032,16 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                 }
                 velse {
                     groupLabel("设备")
-                    vfor({ ctx.devices }) { device -> deviceRow(device, ctx) }
+                    vfor({ ctx.devices }) { device ->
+                        View {
+                            attr { flexDirectionColumn() }
+                            deviceRow(device, ctx)
+                            // 点「+」展开的档案列表，就挂在这台设备下面
+                            vif({ ctx.aliasPanelDevice == device.device.id }) {
+                                aliasPanel(device, ctx)
+                            }
+                        }
+                    }
                 }
 
                 vif({ ctx.sessions.isNotEmpty() }) {
@@ -3451,6 +3478,79 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
 }
 
 /** 抽屉里的一台设备：状态点 + 名字 + 连接状态。 */
+/**
+ * 一台设备上配好的 AI 档案（= 别名）列表。点「+」展开，挂在设备行下面。
+ *
+ * ## 这里为什么只有"读"和"选"
+ *
+ * 写档案（生成 CLI 配置文件、改 `.zshrc`）**权限太敏感，不能由远程设备触发**：
+ * 手机丢了就等于别人能改你电脑的 shell 启动脚本，而 `.zshrc` 写坏 =
+ * 你所有终端打不开。所以那类操作只在服务端本地做
+ * （见 docs/setup-and-tools.md §1.2）。
+ *
+ * 移动端在这里的职责是：**看见有哪些、选一个启动**。
+ *
+ * ## 点一下做了什么
+ *
+ * 发 `open_brain("<别名名>")`——服务端会新建一个 tmux 窗口，并把**别名名
+ * 当键盘输入发进那个交互式 shell**（不是当命令直接执行，那样别名不展开）。
+ * 别名里带着 `--settings` 指向那个档案的配置，所以起来的 CLI 读的是它自己那份配置。
+ */
+private fun ViewContainer<*, *>.aliasPanel(device: DeviceSession, ctx: ConsoleCtx) {
+    View {
+        attr {
+            flexDirectionColumn()
+            padding(6f)
+            marginLeft(20f)
+        }
+        vif({ ctx.aiProfiles.isEmpty() }) {
+            Text {
+                attr {
+                    text("这台设备上还没有配好的档案。\n在服务端用 `daemon setup` 添加。")
+                    fontSize(10.5f)
+                    color(Ds.Color2.textFaint)
+                    // 间距由外层容器的 padding 出（Text 的 attr 没有 padding）
+                }
+            }
+        }
+        vfor({ ctx.aiProfiles }) { profile ->
+            View {
+                attr {
+                    flexDirectionRow()
+                    alignItemsCenter()
+                    padding(6f)
+                }
+                Text {
+                    attr {
+                        // 别名名本身就是"用什么配置起什么工具"的全部信息，
+                        // 直接显示它——用户认的就是这个名。
+                        text(profile.name)
+                        fontSize(12f)
+                        color(Ds.Color2.text)
+                        flex(1f)
+                    }
+                }
+                Text {
+                    attr {
+                        // 完全权限是危险档位，**必须让人一眼看见**，
+                        // 不能只藏在配置里（见 setup-and-tools.md §3.4.1）。
+                        text(if (profile.permission == "auto") "完全权限" else "")
+                        fontSize(9.5f)
+                        color(Ds.Color2.warning)
+                        marginRight(4f)
+                    }
+                }
+                event {
+                    click {
+                        ctx.openAlias(profile.name)
+                        ctx.drawerOpen = false
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx) {
     View {
         attr {
@@ -3489,6 +3589,53 @@ private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx
             }
         }
         Text { attr { text(device.status); fontSize(10f); color(Ds.Color2.textFaint) } }
+        // 「+」：这台设备上配好的 AI 档案（= 别名）。
+        //
+        // ⚠️ **只对已连接的设备显示**：档案列表是服务端连上之后推过来的，
+        // 没连上时它一定是空的——摆一个点了没反应的按钮比不摆更差。
+        //
+        // 移动端在这里**只读、只选**：写档案（生成配置、改 .zshrc）权限太敏感，
+        // 只能在服务端本地做（见 docs/setup-and-tools.md §1.2）。
+        vif({ device.state == SessionState.READY }) {
+            View {
+                attr {
+                    size(24f, 24f)
+                    marginLeft(6f)
+                    borderRadius(4f)
+                    backgroundColor(
+                        if (ctx.aliasPanelDevice == device.device.id) Ds.Color2.surfaceHi
+                        else Ds.Color2.transparent,
+                    )
+                    alignItemsCenter()
+                    justifyContentCenter()
+                }
+                Text {
+                    attr {
+                        text("+")
+                        fontSize(15f)
+                        color(
+                            if (ctx.aliasPanelDevice == device.device.id) Ds.Color2.text
+                            else Ds.Color2.textFaint,
+                        )
+                    }
+                }
+                event {
+                    click {
+                        val opening = ctx.aliasPanelDevice != device.device.id
+                        ctx.aliasPanelDevice = if (opening) device.device.id else ""
+                        if (opening) {
+                            // vfor 只吃 ObservableList，所以展开时把这台设备的
+                            // 档案同步进 ctx.aiProfiles——顺带也让面板和
+                            // 「当前设备」保持一致。
+                            ctx.aiProfiles.clear()
+                            ctx.aiProfiles.addAll(device.aiProfiles)
+                            // 顺手重取一次：用户可能在服务端刚加过档案
+                            device.session.listAiProfiles()
+                        }
+                    }
+                }
+            }
+        }
         event {
             click {
                 ctx.selectDevice(device.device.id)

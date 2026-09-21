@@ -8,6 +8,7 @@ import dev.aircontrol.app.store.loadDeviceToken
 import dev.aircontrol.app.store.loadOrCreateDeviceId
 import dev.aircontrol.app.store.saveDeviceToken
 import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.AiProfileInfo
 import dev.aircontrol.app.protocol.BrainOption
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.Output
@@ -64,6 +65,14 @@ class DeviceSession(val device: Device) {
 
     /** 本机可用的大脑（快照帧）。 */
     var brains: List<BrainOption> = emptyList()
+
+    /**
+     * 服务端上配好的 AI 档案（= 别名）。
+     *
+     * **只读**——写入只能在服务端本地做（见 docs/setup-and-tools.md §1.2）。
+     * 移动端拿它只为了"选哪个启动"。
+     */
+    var aiProfiles: List<AiProfileInfo> = emptyList()
         private set
     var currentBrain: String = ""
         private set
@@ -99,7 +108,12 @@ class DeviceSession(val device: Device) {
             state = next
             status = detail
             when (next) {
-                SessionState.READY -> startKeepAlive("已连接 ${device.host}:${device.port}")
+                SessionState.READY -> {
+                    startKeepAlive("已连接 ${device.host}:${device.port}")
+                    // 连上就取一次档案列表——用户点「+」时就不用等。
+                    // 只读操作，服务端只把结果推回来，不产生任何写。
+                    session.listAiProfiles()
+                }
                 SessionState.CLOSED -> stopKeepAlive()
                 else -> Unit
             }
@@ -119,6 +133,10 @@ class DeviceSession(val device: Device) {
         session.onBrains = { snapshot ->
             brains = snapshot.available
             currentBrain = snapshot.current
+            changed()
+        }
+        session.onAiProfiles = { snapshot ->
+            aiProfiles = snapshot.items
             changed()
         }
         session.onSessions = { snapshot ->

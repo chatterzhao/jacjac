@@ -1066,6 +1066,7 @@ class DaemonServer(
                 alias = AiProfile.aliasLine(home, spec),
             )
         }
+        println("[daemon] -> AiProfiles ${items.size} 个：${items.joinToString { it.name }}")
         sendJson(AiProfiles(items))
     }
 
