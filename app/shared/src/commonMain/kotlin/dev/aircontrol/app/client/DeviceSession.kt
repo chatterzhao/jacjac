@@ -7,6 +7,8 @@ import dev.aircontrol.app.notify.stopKeepAlive
 import dev.aircontrol.app.store.loadDeviceToken
 import dev.aircontrol.app.store.loadOrCreateDeviceId
 import dev.aircontrol.app.store.saveDeviceToken
+import dev.aircontrol.app.protocol.AcpEvent
+import dev.aircontrol.app.protocol.AcpState
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.AiProfileInfo
 import dev.aircontrol.app.protocol.BrainOption
@@ -77,6 +79,22 @@ class DeviceSession(val device: Device) {
     var currentBrain: String = ""
         private set
 
+    // ── 结构化（ACP）会话：转录视图那一条 ──────────────────────────────────
+
+    /** 会话级状态（成本条/命令面板/能力按钮）。null = 还没有结构化会话。 */
+    var acpState: AcpState? = null
+
+    /**
+     * 转录：**按到达顺序**累积的事件。这就是上面那块"像终端一样滚动"的内容。
+     *
+     * 有上限：手机屏幕上看不到几百条，无限涨只是白占内存。
+     */
+    var acpEvents: List<AcpEvent> = emptyList()
+
+    /** 最近一轮的 stopReason（**对端说的**）。空 = 还没跑过。 */
+    var acpLastStop: String = ""
+
+
     /** 终端画面（剥离 ANSI 后的文本，供降级显示；真终端另有字节通道）。 */
     var terminal: String = ""
         private set
@@ -98,6 +116,9 @@ class DeviceSession(val device: Device) {
 
     /** 这台设备的状态变化时回调（由注册表转发给订阅者）。 */
     var onChanged: (() -> Unit)? = null
+
+    /** 上一帧状态里的大脑名，用来判断"是不是换了大脑"。 */
+    private var acpBrainOfLastState: String = ""
 
     private fun changed() {
         onChanged?.invoke()
@@ -152,6 +173,30 @@ class DeviceSession(val device: Device) {
             if (wasRunning && !brain.running) postBrainExitedNotification(brain.command)
             changed()
         }
+        session.onAcpState = { st ->
+            acpState = st
+            // 换了一个大脑（或会话重开）→ 旧转录必须清掉，
+            // 否则新会话的事件会接在旧内容后面，看起来像"它记得刚才那件事"
+            if (st.brain.isNotBlank() && st.brain != acpBrainOfLastState) {
+                acpBrainOfLastState = st.brain
+                acpEvents = emptyList()
+                acpLastStop = ""
+            }
+            changed()
+        }
+        session.onAcpHistory = { history ->
+            // 快照**整体覆盖**：重连/打开时把上面那块区域补回来
+            acpEvents = history.events.takeLast(ACP_EVENT_LIMIT)
+            changed()
+        }
+        session.onAcpEvent = { event ->
+            acpEvents = (acpEvents + event).takeLast(ACP_EVENT_LIMIT)
+            changed()
+        }
+        session.onAcpTurnDone = { done ->
+            acpLastStop = done.stopReason
+            changed()
+        }
         session.onOutput = { pane ->
             terminal = stripAnsi(pane)
             changed()
@@ -179,6 +224,31 @@ class DeviceSession(val device: Device) {
      * 测一次心跳。先把状态置成「测量中」——点了要有立刻的反馈，
      * 否则用户不知道这一下点进去没有。
      */
+    /**
+     * 在结构化会话里发一轮。
+     *
+     * 草稿**不放在这里** —— 它在界面上是个 `observable`（见 `ConsoleCtx.acpDraft`），
+     * 放这边写成普通字段的话改它不会触发重组，输入框看起来像卡住了。
+     */
+    fun acpSend(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        session.acpPrompt(trimmed)
+    }
+
+    /** 停下当前这一轮。 */
+    fun acpCancel() = session.acpCancel()
+
+    /**
+     * 打开一个大脑。
+     *
+     * @param forceTerminal `true` = 就算支持结构化也开终端（想看 CLI 自己的 TUI）
+     */
+    fun openBrain(command: String, forceTerminal: Boolean = false) =
+        session.openBrain(command, forceTerminal)
+
+    fun acpAuth(methodId: String) = session.acpAuth(methodId)
+
     fun ping() {
         if (state != SessionState.READY) {
             status = "还没连上，心跳测不了。"
@@ -206,3 +276,12 @@ class DeviceSession(val device: Device) {
     /** 用户主动断开某台设备。 */
     fun disconnect() = session.close()
 }
+
+/**
+ * 转录最多留多少条。
+ *
+ * 手机屏幕上看不到几百条，而 daemon 是长驻的 —— 无限涨只是白占内存。
+ * daemon 侧也有一层同样的上限（`AcpBrain.DEFAULT_BUFFER_LIMIT`），
+ * 这里这层管的是**界面**这一份。
+ */
+private const val ACP_EVENT_LIMIT = 400

@@ -356,6 +356,10 @@ class DaemonServer(
     @Volatile
     private var brainHookInstalled = false
 
+    /** 已经打过日志的 ACP 事件条数（只打前几条，别刷屏）。 */
+    @Volatile
+    private var acpEventLogCount = 0
+
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
     fun start(wait: Boolean = true): ApplicationEngine {
         // 预生成钩子密钥：让 `~/.aircontrol/hook-token` 在**任何请求之前**就存在。
@@ -1317,10 +1321,19 @@ class DaemonServer(
             onState = { st -> pushAcpState(st) },
         )
         acp = brain
+        // 每个会话重新开始记日志：不重置的话第一轮就把额度打满，
+        // 之后"这一轮到底有没有事件"就完全看不见了（实测踩到）
+        acpEventLogCount = 0
         installBrainShutdownHook()
 
         // 登录没走完时 open() 不抛：它把状态填好，界面据此给出可走的路
         brain.open()
+        val opened = brain.state()
+        println(
+            "[daemon] ACP 会话就绪：id=${opened.sessionId ?: "（没建起来）"}" +
+                " cwd=${brainCwd()}" +
+                if (opened.authRequired.isEmpty()) "" else " 需要登录=${opened.authRequired.map { it.id }}",
+        )
 
         pushAcpState(brain.state())
         // 转录快照只在打开时发一次，之后靠增量（见 AcpHistory 的注释）
@@ -1357,6 +1370,7 @@ class DaemonServer(
             println("[daemon] ACP 审批：没有手机在线，交还 CLI 自己处理（${approval.tool}）")
             return null
         }
+        println("[daemon] ACP 审批：${approval.tool}（选项 ${approval.options.map { it.kind }}）")
         val id = "acp-${System.nanoTime()}"
         // 一个"仅此一次"都没有 → 用户按下去后果是**永久的**，界面必须在卡上写明
         val hasOnce = approval.options.any {
@@ -1394,9 +1408,11 @@ class DaemonServer(
             return
         }
         if (text.isBlank()) return
+        println("[daemon] ACP 发一轮：${text.take(40)}")
         brainScope.launch {
             runCatching {
                 val turn = brain.send(text)
+                println("[daemon] ACP 一轮结束：${turn.stopReason}")
                 // stopReason 是**对端说的**：refusal / max_tokens / cancelled / end_turn
                 // 是不同的事，界面该给的反馈也不同
                 pushToClient(AcpTurnDone(turn.stopReason))
@@ -1406,6 +1422,7 @@ class DaemonServer(
                     is IllegalStateException -> "E_ACP_NOT_READY" to (e.message ?: "结构化会话还没准备好")
                     else -> "E_ACP_FAILED" to (e.message ?: "这一轮失败了")
                 }
+                println("[daemon] ACP 一轮失败：$code ${e::class.simpleName}: ${e.message}")
                 pushToClient(Error(code, msg))
             }
         }
@@ -1443,6 +1460,12 @@ class DaemonServer(
     }
 
     private suspend fun pushAcpEvent(entry: AcpTranscriptEntry) {
+        // 只打前若干条：事件是"边来边推"的，全打会把日志刷掉，
+        // 但**一条都不打**的话现场只能靠猜（这次就是这么卡住的）
+        if (acpEventLogCount < ACP_EVENT_LOG_LIMIT) {
+            acpEventLogCount++
+            println("[daemon] ACP 事件 ${entry.kind}：${entry.text?.take(60) ?: ""}")
+        }
         pushToClient(entry.toWire())
     }
 
@@ -1609,11 +1632,28 @@ class DaemonServer(
      * 只推给"某一个"的话，用户拿着另一台手机就永远等不到。
      */
     private suspend fun pushToClient(message: AirMessage): Boolean {
-        if (clients.isEmpty()) return false
+        if (clients.isEmpty()) {
+            // ⚠️ **必须说一声。** 原来这里静默 return false ——
+            // 于是"推了但一台手机都没连"和"推成功了"在日志里长得一样，
+            // 而现场表现是"手机不动了"，查起来只能靠猜。
+            println("[daemon] 推送 ${message::class.simpleName}：没有在线手机")
+            return false
+        }
         val text = Frame.Text(encodeMessage(message))
         var any = false
+        var lastError: String? = null
         for (ws in clients.toList()) {
-            if (runCatching { ws.send(text) }.isSuccess) any = true
+            // 每台单独兜：一台坏掉不该影响其它台
+            runCatching { ws.send(text) }
+                .onSuccess { any = true }
+                .onFailure { lastError = "${it::class.simpleName}: ${it.message}" }
+        }
+        if (!any) {
+            // 全发失败 = 通道其实已经坏了。**不能静默**：
+            // 否则"事件推不出去"表现成"手机一言不发"，极难定位。
+            println(
+                "[daemon] 推送 ${message::class.simpleName} 全失败（${clients.size} 台）：$lastError",
+            )
         }
         return any
     }
@@ -2121,3 +2161,6 @@ private fun AcpTranscriptEntry.toWire(): AcpEvent = AcpEvent(
     status = status,
     atMs = atMs,
 )
+
+/** ACP 事件日志最多打几条（排障要看"有没有在推"，但不必把日志刷爆）。 */
+private const val ACP_EVENT_LOG_LIMIT = 200

@@ -40,6 +40,8 @@ import dev.aircontrol.app.client.Device
 import dev.aircontrol.app.client.DeviceSession
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.AiProfileInfo
+import dev.aircontrol.app.protocol.AcpEvent
+import dev.aircontrol.app.protocol.AcpState
 import dev.aircontrol.app.protocol.BrainOption
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION
@@ -93,6 +95,7 @@ import dev.aircontrol.app.view.AirTerminalView
 private const val ACCENT_TERMINAL = 0xFF2F6FEB // 终端：蓝
 private const val ACCENT_SCREEN = 0xFF2E7D32 // 屏幕：绿
 private const val ACCENT_SHOT = 0xFF8A5A2B // 截图：棕橙
+private const val ACCENT_TRANSCRIPT = 0xFF6A3FB5 // 转录：紫
 /** 未选中态的背景色。 */
 private const val IDLE_BG = 0xFF2A3038
 
@@ -461,6 +464,14 @@ internal class ConsolePage : Pager() {
                             active = { ctx.showShot },
                             activeBg = ACCENT_SHOT,
                         ) { ctx.showShot = !ctx.showShot }
+                        // 转录 = 结构化会话（ACP）。它和「终端」是两条路，
+                        // 但**不是互斥选项** —— 和另外三个视图一样各开各的，
+                        // 没打开结构化会话时这块会自己说明该怎么开。
+                        toggleChip(
+                            "转录",
+                            active = { ctx.showTranscript },
+                            activeBg = ACCENT_TRANSCRIPT,
+                        ) { ctx.showTranscript = !ctx.showTranscript }
                     }
 
                     // ── 布局：只影响选中的视图怎么排 ──
@@ -496,13 +507,14 @@ internal class ConsolePage : Pager() {
                         vif({ ctx.showsTerminal() }) { terminalPane(ctx, gapRight = !ctx.stacked) }
                         vif({ ctx.showsScreen() }) { screenPane(ctx, gapRight = !ctx.stacked) }
                         vif({ ctx.showsShot() }) { shotPane(ctx) }
+                        vif({ ctx.showsTranscript() }) { transcriptPane(ctx) }
                     }
                 }
                 // 一个都没选：说清楚，别让用户对着空白发呆
                 vif({ ctx.connected && ctx.showsNone() }) {
                     Text {
                         attr {
-                            text("上面三个视图都没选——点一下「终端 / 屏幕 / 截图」就能看到内容")
+                            text("上面四个视图都没选——点一下「终端 / 屏幕 / 截图 / 转录」就能看到内容")
                             fontSize(12f)
                             color(Ds.Color2.textFaint)
                             marginTop(12f)
@@ -951,6 +963,28 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 截图视图开关。 */
     var showShot by observable(false)
 
+    /**
+     * 转录视图开关（结构化 / ACP 会话）。
+     *
+     * 与终端是**两条不同的路**：终端是"CLI 原样的界面 + 按键注入"，
+     * 转录是"事件流 + 可点的审批 + 多媒体输入"。同一个大脑只能走其中一条
+     * （ACP 的进程是我们自己按协议起的，不在 tmux 里），所以切到转录时
+     * 终端那边不会同时有内容 —— 这不是缺陷，是两条路的必然。
+     */
+    var showTranscript by observable(false)
+
+    /**
+     * 转录视图的输入草稿。
+     *
+     * 放在这里而不是 `DeviceSession` 上的原因：它**每次按键都变**，
+     * 必须是 `observable` 才会触发重组。放在 DeviceSession 当普通字段的话，
+     * 输入框看起来像卡住了（打进去的字要等别的事件把它带出来）。
+     */
+    var acpDraft by observable("")
+
+    /** 转录输入框的控件引用（清空它只能显式 setText，见 acpComposer 的注释）。 */
+    var acpInputRef: ViewRef<InputView>? = null
+
     /** 布局：`false` = 左右，`true` = 上下。只影响选中的视图怎么排。 */
     var stacked by observable(false)
 
@@ -962,6 +996,9 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 屏幕视图此刻是否可见。 */
     fun showsScreen(): Boolean = showScreen
+
+    /** 转录视图此刻是否可见。 */
+    fun showsTranscript(): Boolean = showTranscript
 
     /**
      * 截图视图此刻是否可见。
@@ -989,11 +1026,13 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     /** 一个视图都没选时提示一下，否则用户面对一片空白不知发生了什么。 */
-    fun showsNone(): Boolean = !showsTerminal() && !showsScreen() && !showsShot()
+    fun showsNone(): Boolean =
+        !showsTerminal() && !showsScreen() && !showsShot() && !showsTranscript()
 
     /** 当前选中的视图个数：决定每个面板分到多少空间。 */
     fun visiblePaneCount(): Int =
-        (if (showsTerminal()) 1 else 0) + (if (showsScreen()) 1 else 0) + (if (showsShot()) 1 else 0)
+        (if (showsTerminal()) 1 else 0) + (if (showsScreen()) 1 else 0) +
+            (if (showsShot()) 1 else 0) + (if (showsTranscript()) 1 else 0)
 
     /** 布局的中文名，用于状态提示。 */
     fun layoutLabel(): String = if (stacked) "上下" else "左右"
@@ -2176,7 +2215,16 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
                 attr {
                     val running = brain.command == ctx.currentBrain
                     val opening = ctx.openingBrain == name
-                    text(if (opening) "${brain.label} 打开中" else brain.label)
+                    // 结构化能力直接标在芯片上：用户得先知道"点它会进转录视图"
+                    // 还是"点它会进终端"。不标的话差异要靠点了才知道。
+                    val tag = if (brain.acp) "✦" else ""
+                    text(
+                        when {
+                            opening -> "${brain.label} 打开中"
+                            tag.isEmpty() -> brain.label
+                            else -> "$tag ${brain.label}"
+                        },
+                    )
                     fontSize(Ds.Type.caption)
                     color(
                         when {
@@ -2800,6 +2848,436 @@ private fun compatOf(caps: Capabilities?): String {
     onClick: () -> Unit,
 ) {
     tabButton(label, active, activeBg, onClick)
+}
+
+/**
+ * 转录视图：结构化（ACP）会话。
+ *
+ * ## 这块为什么与终端分开
+ *
+ * 终端那条路是"CLI 原样的界面 + 按键注入"；这条是"事件流 + 可点的审批 +
+ * 多媒体输入"。同一个 CLI 只能走其中一条 —— ACP 的进程是我们按协议
+ * 自己起的，根本不在 tmux 里。
+ *
+ * ## 为什么没打开时不能只画一块空白
+ *
+ * 空白看起来就是"坏了"。所以这里**直接给出可点的入口**（只列标了 ✦ 的
+ * 那些）+ 一句为什么。用户不需要回到别处去找怎么开。
+ */
+private fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
+    val st = AirClient.active?.acpState
+
+    // ── 还没打开结构化会话 ────────────────────────────────────────────────
+    vif({ AirClient.active?.acpState == null }) {
+        View {
+            attr {
+                flex(1f)
+                flexDirectionColumn()
+                marginTop(Ds.Space.sm)
+                padding(Ds.Space.md)
+                backgroundColor(Ds.Color2.surface)
+                borderRadius(Ds.Radius.card)
+            }
+            Text {
+                attr {
+                    text("还没有结构化会话")
+                    fontSize(Ds.Type.body)
+                    color(Ds.Color2.text)
+                    marginBottom(Ds.Space.xs)
+                }
+            }
+            Text {
+                attr {
+                    text(
+                        "结构化会话走事件流：它的输出一块一块地来，批准也能直接点，" +
+                            "不用在终端里找提示。" +
+                            "下面这些 CLI 已验证支持（带 ✦），点一下就开：",
+                    )
+                    fontSize(Ds.Type.caption)
+                    color(Ds.Color2.textDim)
+                }
+            }
+            View {
+                attr { flexDirectionColumn(); marginTop(Ds.Space.sm) }
+                for (brain in ctx.brains) {
+                    // 只列**已验证支持结构化**的 —— 列一个点了会回落到终端的，
+                    // 用户会以为这个视图坏了（而其实是"这个 CLI 不支持"）
+                    if (brain.acp) structuredChip(brain, ctx)
+                }
+                // 一个都没有：说清"这台机器上还没有已验证的"，而不是留一片空
+                vif({ ctx.brains.none { it.acp } }) {
+                    Text {
+                        attr {
+                            text(
+                                "这台机器上还没有已验证支持结构化的 CLI。" +
+                                    "用「打开」里的其它 CLI 会走终端 —— 一样能用。",
+                            )
+                            fontSize(Ds.Type.caption)
+                            color(Ds.Color2.textFaint)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 有会话 ────────────────────────────────────────────────────────────
+    vif({ AirClient.active?.acpState != null }) {
+        View {
+            attr { flex(1f); flexDirectionColumn(); marginTop(Ds.Space.sm) }
+
+            // ① 状态条：这是"会话现在是什么样"，不是"某条消息"
+            acpStatusBar(ctx, st)
+
+            // ② 转录：一块一块滚上去
+            transcriptStream(ctx)
+
+            // ③ 输入区
+            acpComposer(ctx, st)
+        }
+    }
+}
+
+/** 状态条：能力、上下文占用、成本、忙不忙。 */
+private fun ViewContainer<*, *>.acpStatusBar(ctx: ConsoleCtx, st: AcpState?) {
+    View {
+        attr {
+            flexDirectionColumn()
+            padding(Ds.Space.sm)
+            backgroundColor(Ds.Color2.surface)
+            borderRadius(Ds.Radius.control)
+        }
+        View {
+            attr { flexDirectionRow(); alignItemsCenter() }
+            Text {
+                attr {
+                    text(st?.label ?: "")
+                    fontSize(Ds.Type.caption)
+                    color(Ds.Color2.text)
+                    marginRight(Ds.Space.sm)
+                }
+            }
+            // 上下文占用：拿不到就**什么都不显示**，不显示 0
+            //（显示 0 等于撒谎 —— 见协议里 cost 字段的注释）
+            vif({ (AirClient.active?.acpState?.contextSize ?: 0L) > 0L }) {
+                Text {
+                    attr {
+                        val used = AirClient.active?.acpState?.usedTokens ?: 0L
+                        val size = AirClient.active?.acpState?.contextSize ?: 0L
+                        val pct = if (size > 0) (used * 100 / size) else 0L
+                        text("上下文 ${pct}%（${used}/${size}）")
+                        fontSize(Ds.Type.caption)
+                        color(if (pct >= 80L) Ds.Color2.warning else Ds.Color2.textDim)
+                        marginRight(Ds.Space.sm)
+                    }
+                }
+            }
+            // 成本：同样"拿不到就不显示"
+            vif({ AirClient.active?.acpState?.costAmount != null }) {
+                Text {
+                    attr {
+                        val amt = AirClient.active?.acpState?.costAmount
+                        val cur = AirClient.active?.acpState?.costCurrency ?: ""
+                        text("$${cur} ${amt}")
+                        fontSize(Ds.Type.caption)
+                        color(Ds.Color2.textDim)
+                    }
+                }
+            }
+        }
+        // 转录条数 + 上一轮怎么结束的。
+        //
+        // 条数不是装饰：没有它的时候，"上面那块是空的"分不清是**没收到事件**
+        // 还是**收到了没渲染出来** —— 这次排障就卡在这一点上。有了它一眼可辨。
+        View {
+            attr { flexDirectionRow(); alignItemsCenter(); marginTop(2f) }
+            Text {
+                attr {
+                    val n = AirClient.active?.acpEvents?.size ?: 0
+                    text("转录 $n 条")
+                    fontSize(Ds.Type.caption)
+                    color(Ds.Color2.textDim)
+                    marginRight(Ds.Space.sm)
+                }
+            }
+            vif({ (AirClient.active?.acpLastStop ?: "").isNotEmpty() }) {
+                Text {
+                    attr {
+                        // stopReason 是**对端说的**：refusal / cancelled / max_tokens
+                        // 是完全不同的事，用户该看到的也不同
+                        text("上一轮：${acpStopLabel(AirClient.active?.acpLastStop ?: "")}")
+                        fontSize(Ds.Type.caption)
+                        color(
+                            if (AirClient.active?.acpLastStop == "end_turn") Ds.Color2.textDim
+                            else Ds.Color2.warning,
+                        )
+                    }
+                }
+            }
+        }
+        // agent 自报能力的一句话 —— 也解释了"为什么这里没有图片按钮"
+        vif({ (AirClient.active?.acpState?.agentSummary ?: "").isNotEmpty() }) {
+            Text {
+                attr {
+                    text(AirClient.active?.acpState?.agentSummary ?: "")
+                    fontSize(10f)
+                    color(Ds.Color2.textFaint)
+                    marginTop(2f)
+                }
+            }
+        }
+        // 卡在登录上：**给出可走的路**，而不是让用户对着失败的会话发呆
+        vif({ (AirClient.active?.acpState?.authMethods?.size ?: 0) > 0 }) {
+            View {
+                attr { flexDirectionColumn(); marginTop(Ds.Space.xs) }
+                Text {
+                    attr {
+                        text("这个 CLI 需要先登录。可以走的几条路：")
+                        fontSize(Ds.Type.caption)
+                        color(Ds.Color2.warning)
+                    }
+                }
+                for (m in (st?.authMethods ?: emptyList())) {
+                    Text {
+                        attr {
+                            text(
+                                if (m.terminal) {
+                                    "· ${m.name}：要在**终端视图**里跑它的登录界面（这条我们代不了）"
+                                } else {
+                                    "· ${m.name}：点这里让我走它的登录流程"
+                                },
+                            )
+                            fontSize(Ds.Type.caption)
+                            color(if (m.terminal) Ds.Color2.textFaint else Ds.Color2.link)
+                            marginTop(2f)
+                        }
+                        if (!m.terminal) {
+                            event { click { AirClient.active?.acpAuth(m.id) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 转录区：一块一块滚上去。
+ *
+ * 用 `Scroller` + `maxHeight` 而不是 `flex(1f)` —— Kuikly 的 `flex(1f)` 只
+ * grow 不 shrink，Scroller 会按**内容高度**撑开，比页面还高就滚不动了
+ *（这个坑在 `sessionDrawer` / `settingsOverlay` 里都踩过，注释还在）。
+ */
+private fun ViewContainer<*, *>.transcriptStream(ctx: ConsoleCtx) {
+    val events = AirClient.active?.acpEvents ?: emptyList()
+
+    vif({ (AirClient.active?.acpEvents?.size ?: 0) == 0 }) {
+        Text {
+            attr {
+                text("正在等它开口…（上面输入框发一句）")
+                fontSize(Ds.Type.caption)
+                color(Ds.Color2.textFaint)
+                marginTop(Ds.Space.sm)
+            }
+        }
+    }
+
+    vif({ (AirClient.active?.acpEvents?.size ?: 0) > 0 }) {
+        Scroller {
+            attr {
+                // 上限负责"长了能滚"，内容少时不留一大块白
+                maxHeight(430f)
+                minHeight(120f)
+                marginTop(Ds.Space.sm)
+                padding(Ds.Space.sm)
+                backgroundColor(Ds.Color2.bg)
+                borderRadius(Ds.Radius.control)
+            }
+            View {
+                attr { flexDirectionColumn() }
+                // 直接从 DeviceSession 读，**不走局部变量** ——
+                // Kuikly 只把 attr{}/vif{} 里的读取算作依赖，用普通参数传进来
+                // 列表不会随新事件重组（`tabButton` 的文案踩过同一个坑）。
+                for (e in (AirClient.active?.acpEvents ?: emptyList())) {
+                    transcriptRow(e)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 一条转录事件。
+ *
+ * **按类型分开渲染**，不混成一段：思考、正文、工具卡片在界面上是三种东西，
+ * 混在一起用户分不清"哪句是它在想、哪句是它给我的结论"。
+ * 官方 v1 的 11 个变体在 [acpEventStyle] 里统一处置。
+ */
+private fun ViewContainer<*, *>.transcriptRow(e: AcpEvent) {
+    val style = acpEventStyle(e.kind)
+    val isTool = e.kind == "tool_call" || e.kind == "tool_call_update"
+    vif({ style.visible }) {
+        View {
+            attr {
+                flexDirectionColumn()
+                marginBottom(4f)
+                // ⚠️ 底色和 padding 必须加在**外层 View** 上：
+                // Kuikly 的 `Text` 没有 `padding`（编译期就报 Unresolved）。
+                // 有了这层底，工具卡片一眼能看出"这是个动作"而不是"一段话"。
+                if (isTool) {
+                    backgroundColor(Ds.Color2.surface)
+                    padding(4f)
+                    borderRadius(4f)
+                }
+            }
+            Text {
+                attr {
+                    text(style.prefix)
+                    fontSize(10f)
+                    color(style.color)
+                }
+            }
+            Text {
+                attr {
+                    text(if (e.text.isNullOrEmpty()) "…" else e.text!!)
+                    fontSize(if (e.kind == "agent_thought_chunk") 11f else Ds.Type.caption)
+                    color(style.color)
+                }
+            }
+            // 工具卡片的状态：跑着呢 / 跑完了 / 失败了
+            vif({ !e.status.isNullOrEmpty() && (e.kind == "tool_call" || e.kind == "tool_call_update") }) {
+                Text {
+                    attr {
+                        text(acpStatusLabel(e.status ?: ""))
+                        fontSize(10f)
+                        color(acpStatusColor(e.status ?: ""))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 输入区。 */
+private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
+    val busy = st?.busy == true
+    View {
+        attr { flexDirectionRow(); alignItemsCenter(); marginTop(Ds.Space.sm) }
+        Input {
+            attr {
+                flex(1f)
+                height(44f)
+                backgroundColor(Ds.Color2.surface)
+                borderRadius(Ds.Radius.control)
+                placeholder(if (busy) "它还在跑…" else "说点什么")
+                placeholderColor(Ds.Color2.textFaint)
+                fontSize(Ds.Type.body)
+                color(Ds.Color2.text)
+            }
+            // ⚠️ 用 `ref { setText }` 把草稿写回去（同页其它输入框的既有写法）。
+            // 发完清空草稿后不写回，框里的字会留着 —— 用户会以为没发出去。
+            // ⚠️ `ref {}` **只在创建时执行一次**，所以外部改草稿不会自己同步进来。
+            // 发完要清空输入框，只能拿住 ref 显式 setText（同页 terminalRef 的做法）。
+            ref {
+                ctx.acpInputRef = it
+                it.view?.setText(ctx.acpDraft)
+            }
+            event { textDidChange { ctx.acpDraft = it.text } }
+        }
+        // 忙着就变成「停下」——那时候再发一条只会被明确拒绝（ACP 一个会话同时只有一轮），
+        // 给一个点了有意义的按钮比给一个必然失败的发送键好
+        if (busy) {
+            actionButton("停下", Ds.Color2.warning) { AirClient.active?.acpCancel() }
+        } else {
+            actionButton("发送", Ds.Color2.action) {
+                val text = ctx.acpDraft
+                AirClient.active?.acpSend(text)
+                // 发出去的那一刻它就不再是草稿了。
+                // 两处都要动：state 里那份，以及**控件里显示的那份**
+                //（`ref {}` 不会自动同步，不显式清的话框里还留着刚发出去的字）。
+                ctx.acpDraft = ""
+                runCatching { ctx.acpInputRef?.view?.setText("") }
+            }
+        }
+    }
+}
+
+/** 只列结构化大脑的芯片（转录视图为空时用）。 */
+private fun ViewContainer<*, *>.structuredChip(brain: BrainOption, ctx: ConsoleCtx) {
+    val name = brain.command.substringAfterLast('/').substringBefore(' ')
+    View {
+        attr {
+            marginRight(Ds.Space.xs)
+            marginBottom(Ds.Space.xs)
+            padding(Ds.Space.sm)
+            borderRadius(Ds.Radius.control)
+            backgroundColor(Ds.Color2.action)
+            highlightBackgroundColor(dim(Ds.Color2.action))
+        }
+        Text {
+            attr {
+                text(if (ctx.openingBrain == name) "${brain.label} 打开中" else "✦ ${brain.label}")
+                fontSize(Ds.Type.caption)
+                color(Color.WHITE)
+            }
+        }
+        event { click { if (ctx.openingBrain.isEmpty()) ctx.openBrain(brain.command) } }
+    }
+}
+
+private class AcpEventStyle(val visible: Boolean, val prefix: String, val color: Color)
+
+/**
+ * 官方 v1 的 11 个 `session/update` 变体各怎么显示。
+ *
+ * 三件事刻意分开：**前缀**（谁说的）、**颜色**（重要性）、**可见性**。
+ * `usage_update` / `available_commands_update` 不进转录流 ——
+ * 它们是**会话级状态**，由上面的状态条和命令面板负责；
+ * 混进流里会在中间插一行"用了 17223 token"，把对话打断。
+ */
+private fun acpEventStyle(kind: String): AcpEventStyle = when (kind) {
+    "user_message_chunk" -> AcpEventStyle(true, "我", Ds.Color2.link)
+    "agent_message_chunk" -> AcpEventStyle(true, "", Ds.Color2.text)
+    "agent_thought_chunk" -> AcpEventStyle(true, "（它在想）", Ds.Color2.textFaint)
+    "tool_call", "tool_call_update" -> AcpEventStyle(true, "工具", Ds.Color2.warning)
+    "plan" -> AcpEventStyle(true, "计划", Ds.Color2.link)
+    "session_info_update" -> AcpEventStyle(true, "会话", Ds.Color2.textDim)
+    "current_mode_update" -> AcpEventStyle(true, "模式", Ds.Color2.textDim)
+    "config_option_update" -> AcpEventStyle(true, "设置", Ds.Color2.textDim)
+    // 会话级状态，不在流里显示
+    "usage_update", "available_commands_update" -> AcpEventStyle(false, "", Ds.Color2.textDim)
+    // 认不出来的一律不显示 —— 但**不丢**（它在事件列表里，将来能补渲染）
+    else -> AcpEventStyle(false, "", Ds.Color2.textFaint)
+}
+
+/**
+ * `stopReason` 翻成人话。
+ *
+ * **不把英文原样丢给用户**：`refusal` / `cancelled` / `max_tokens` 是完全不同的事，
+ * 用户看到中文才知道"是它拒绝了"还是"我把它停了"。
+ */
+private fun acpStopLabel(reason: String): String = when (reason) {
+    "end_turn" -> "说完了"
+    "cancelled" -> "已停下"
+    "refusal" -> "它拒绝了"
+    "max_tokens" -> "上下文/长度到顶了"
+    "max_turn_requests" -> "请求数到顶了"
+    else -> reason
+}
+
+private fun acpStatusLabel(status: String): String = when (status) {
+    "pending" -> "等着开始"
+    "in_progress" -> "跑着呢"
+    "completed" -> "跑完了"
+    "failed" -> "失败了"
+    else -> status
+}
+
+private fun acpStatusColor(status: String): Color = when (status) {
+    "completed" -> Ds.Color2.success
+    "failed" -> Ds.Color2.destructive
+    "in_progress" -> Ds.Color2.warning
+    else -> Ds.Color2.textDim
 }
 
 /**

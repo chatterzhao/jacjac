@@ -8,6 +8,13 @@ import dev.aircontrol.app.protocol.AiProfiles
 import dev.aircontrol.app.protocol.Brains
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.OpenBrain
+import dev.aircontrol.app.protocol.AcpAuth
+import dev.aircontrol.app.protocol.AcpCancel
+import dev.aircontrol.app.protocol.AcpEvent
+import dev.aircontrol.app.protocol.AcpHistory
+import dev.aircontrol.app.protocol.AcpPrompt
+import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.protocol.AcpTurnDone
 import dev.aircontrol.app.protocol.Error as ProtocolError
 import dev.aircontrol.app.protocol.Hello
 import dev.aircontrol.app.protocol.ListAiProfiles
@@ -93,6 +100,23 @@ class AirSession(
 
     /** 本机可用的大脑清单（快照帧）。 */
     var onBrains: ((Brains) -> Unit)? = null
+
+    // ── 结构化（ACP）会话：转录视图那一条 ──────────────────────────────────
+
+    /**
+     * 会话级状态（不是"某条消息"）：成本条、上下文占用、命令面板、能力按钮。
+     * 打开/重连/状态变化时都会来。
+     */
+    var onAcpState: ((AcpState) -> Unit)? = null
+
+    /** 转录**快照**，只在打开会话或重连时来一次；之后靠 [onAcpEvent] 增量。 */
+    var onAcpHistory: ((AcpHistory) -> Unit)? = null
+
+    /** 一条转录事件（边来边推）。这就是"像终端一样滚动渲染"的来源。 */
+    var onAcpEvent: ((AcpEvent) -> Unit)? = null
+
+    /** 一轮结束，带上**对端说的** stopReason（refusal / cancelled / end_turn…）。 */
+    var onAcpTurnDone: ((AcpTurnDone) -> Unit)? = null
 
     /**
      * 服务端上配好的 AI 档案（= 别名）列表。
@@ -244,10 +268,40 @@ class AirSession(
         scope.launch { runCatching { send(encodeMessage(ListAiProfiles)) } }
     }
 
-    fun openBrain(command: String) {
+    /**
+     * 打开一个大脑（**再开一个**，不动当前那个）。
+     *
+     * @param forceTerminal `true` = 就算这个 CLI 支持结构化也照样开终端 ——
+     *   有人就是想看 CLI 自己的 TUI。默认走能力最强的那条。
+     */
+    fun openBrain(command: String, forceTerminal: Boolean = false) {
         scope.launch {
-            runCatching { send(encodeMessage(OpenBrain(command))) }
-                .onFailure { notifyError("换脑失败：${it.message}") }
+            runCatching { send(encodeMessage(OpenBrain(command, forceTerminal))) }
+                .onFailure { notifyError("打开失败：${it.message}") }
+        }
+    }
+
+    /** 在结构化会话里跑一轮。 */
+    fun acpPrompt(text: String) {
+        scope.launch {
+            runCatching { send(encodeMessage(AcpPrompt(text))) }
+                .onFailure { notifyError("发送失败：${it.message}") }
+        }
+    }
+
+    /** 停下当前这一轮。 */
+    fun acpCancel() {
+        scope.launch {
+            runCatching { send(encodeMessage(AcpCancel)) }
+                .onFailure { notifyError("取消失败：${it.message}") }
+        }
+    }
+
+    /** 走 agent 自己的登录流程（`terminal` 型的不走这里，那种要开终端窗口）。 */
+    fun acpAuth(methodId: String) {
+        scope.launch {
+            runCatching { send(encodeMessage(AcpAuth(methodId))) }
+                .onFailure { notifyError("登录失败：${it.message}") }
         }
     }
 
@@ -436,6 +490,10 @@ class AirSession(
             is Sessions -> onSessions?.invoke(msg)
             is Brains -> onBrains?.invoke(msg)
             is AiProfiles -> onAiProfiles?.invoke(msg)
+            is AcpState -> onAcpState?.invoke(msg)
+            is AcpHistory -> onAcpHistory?.invoke(msg)
+            is AcpEvent -> onAcpEvent?.invoke(msg)
+            is AcpTurnDone -> onAcpTurnDone?.invoke(msg)
             is dev.aircontrol.app.protocol.Output -> notifyOutput(msg.data)
             else -> Unit
         }
