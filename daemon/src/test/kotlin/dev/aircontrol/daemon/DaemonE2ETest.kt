@@ -106,6 +106,26 @@ class DaemonE2ETest {
         engine = null
         // 让上一个 daemon 的收尾协程跑完，再进下一个测试
         Thread.sleep(200)
+        // ⚠️ **仍未根治**（2026-09-21 复核）：
+        //
+        // 上面那套缓解把概率压小了，但没消掉 —— 实测连跑两遍全量，其中一遍
+        // 仍然有**一条**用例以 `UncaughtExceptionsBeforeTest` 失败，而且受害者
+        // 不固定（见过本类与 `TerminalStreamTest`，全看执行顺序）。
+        //
+        // 漏出来的异常签名是：
+        // ```
+        // Suppressed: CompletionHandlerException ... "raw-ws-handler#N":StandaloneCoroutine{Cancelled}
+        // Caused by: java.util.concurrent.RejectedExecutionException: event executor terminated
+        //     at io.ktor.server.netty.NettyDispatcher.dispatch(CIO.kt:69)
+        // ```
+        // 即：某个协程在 **Netty 执行器已经终止之后**才 resume。
+        // 它属于 Ktor/Netty 的停机竞态，不是某条断言的逻辑错 ——
+        // 但**它会污染下一条用例**，这一点比它自己失败更难查。
+        //
+        // 已试过（都只压低概率）：把各处的 `stop(100, 500)` 统一成
+        // 1000/5000（`STOP_GRACE_MS` / `STOP_TIMEOUT_MS`）、客户端先 close 再等 300ms。
+        // 要真修，得让路由协程**先退干净再停引擎**，或者把这类外部泄漏与
+        // 用例断言分开统计。**别把它当成已解决。**
         if (tmuxSessionName.isNotEmpty()) {
             runCatching {
                 ProcessBuilder("tmux", "kill-session", "-t", tmuxSessionName).start().waitFor()
