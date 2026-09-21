@@ -58,7 +58,7 @@ import java.io.Closeable
 class AcpSession private constructor(
     private val transport: AgentProcess,
     private val peer: JsonRpcPeer,
-    private val onUpdate: (AcpUpdate) -> Unit,
+    private val onUpdate: suspend (AcpUpdate) -> Unit,
 ) : Closeable {
 
     /** ACP 给这个会话的 id（`session/new` 回来的）。 */
@@ -163,7 +163,7 @@ class AcpSession private constructor(
             cwd: String,
             scope: CoroutineScope,
             onApproval: suspend (AcpApproval) -> Boolean?,
-            onUpdate: (AcpUpdate) -> Unit = {},
+            onUpdate: suspend (AcpUpdate) -> Unit = {},
             env: Map<String, String> = emptyMap(),
         ): AcpSession {
             lateinit var session: AcpSession

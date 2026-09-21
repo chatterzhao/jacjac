@@ -150,3 +150,23 @@ object BrainCatalog {
      */
     fun detect(which: (String) -> Boolean): List<BrainSpec> = ALL.filter { which(it.command) }
 }
+
+/**
+ * 目录的**可注入外壳**。
+ *
+ * 默认就是真实目录（[BrainCatalog]）。留这层缝是为了 **E2E 测试能指向假 agent** ——
+ * 测试不该依赖本机装了什么 AI CLI（装没装、登录没有、版本会不会变都不由我们控制）。
+ *
+ * 之所以是"可注入"而不是"读环境变量"：环境变量会把测试专用路径带进生产代码，
+ * 而这个决定（哪个命令用结构化起）本来就是策略，策略该能被替换。
+ */
+open class BrainProvider(
+    private val all: List<BrainSpec> = BrainCatalog.ALL,
+) {
+    /** 这台机器上装了哪些（[which] 由调用方注入，便于测试）。 */
+    open fun available(which: (String) -> Boolean): List<BrainSpec> = all.filter { which(it.command) }
+
+    /** 按命令名查一条；查不到返回 `null`（未知 CLI 只能走终端）。 */
+    open fun byCommand(command: String): BrainSpec? = all.firstOrNull { it.command == command }
+}
+

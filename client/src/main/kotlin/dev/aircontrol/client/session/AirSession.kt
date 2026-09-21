@@ -1,6 +1,10 @@
 package dev.aircontrol.client.session
 
 import dev.aircontrol.client.protocol.AirMessage
+import dev.aircontrol.client.protocol.AcpAuth
+import dev.aircontrol.client.protocol.AcpCancel
+import dev.aircontrol.client.protocol.AcpPrompt
+import dev.aircontrol.client.protocol.OpenBrain
 import dev.aircontrol.client.protocol.ApprovalDecision
 import dev.aircontrol.client.protocol.ApprovalRequest
 import dev.aircontrol.client.protocol.Capabilities
@@ -192,6 +196,40 @@ class AirSession(
     suspend fun decideApproval(id: String, allow: Boolean) {
         ensureReady()
         send(encodeMessage(ApprovalDecision(id, allow)))
+    }
+
+    // ── 大脑与结构化（ACP）会话 ──────────────────────────────────────────────
+    //
+    // 「打开」是**再开一个**，不动当前那个；daemon 按能力决定走结构化还是终端
+    // （见 docs/integration-strategy.md §3）。
+
+    /**
+     * 打开一个大脑。
+     *
+     * @param forceTerminal `true` = 就算这个 CLI 支持结构化也照样开终端 ——
+     *   有些人就是想看 CLI 自己的 TUI。
+     */
+    suspend fun openBrain(command: String, forceTerminal: Boolean = false) {
+        ensureReady()
+        send(encodeMessage(OpenBrain(command, forceTerminal)))
+    }
+
+    /** 在结构化会话里跑一轮。 */
+    suspend fun acpPrompt(text: String) {
+        ensureReady()
+        send(encodeMessage(AcpPrompt(text)))
+    }
+
+    /** 停下当前这一轮（ACP 一个会话同时只有一轮，所以不用带 id）。 */
+    suspend fun acpCancel() {
+        ensureReady()
+        send(encodeMessage(AcpCancel))
+    }
+
+    /** 走 agent 自己的登录流程（`terminal` 型的不走这里，那种要开终端窗口）。 */
+    suspend fun acpAuth(methodId: String) {
+        ensureReady()
+        send(encodeMessage(AcpAuth(methodId)))
     }
 
     suspend fun close() {

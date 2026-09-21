@@ -2,10 +2,12 @@ package dev.aircontrol.daemon.brain.acp
 
 import dev.aircontrol.daemon.integration.BrainSpec
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 
 /** 转录里的一条。手机断线重连后靠它把上面的区域补回来。 */
-data class AcpEvent(
+data class AcpTranscriptEntry(
     val kind: String,
     val text: String?,
     /** 同一张工具卡片的多次更新靠它配对（`tool_call` → `tool_call_update`）。 */
@@ -73,15 +75,18 @@ class AcpBrain(
     private val cwd: String,
     private val scope: CoroutineScope,
     private val onApproval: suspend (AcpApproval) -> Boolean?,
-    private val onEvent: (AcpEvent) -> Unit = {},
-    private val onState: (AcpBrainState) -> Unit = {},
+    // 这两条都是 `suspend`：消费端要把事件**推给手机**（网络写），
+    // 那本身就是挂起操作。写成同步的话调用方只能自己再 launch 一层，
+    // 顺序就没保证了 —— 而"边来边按顺序渲染"正是这个视图的全部意义。
+    private val onEvent: suspend (AcpTranscriptEntry) -> Unit = {},
+    private val onState: suspend (AcpBrainState) -> Unit = {},
     private val bufferLimit: Int = DEFAULT_BUFFER_LIMIT,
 ) : AutoCloseable {
 
     private var session: AcpSession? = null
 
     /** 转录缓冲（有上限）。断线重连时先把它补回界面。 */
-    private val buffer = ArrayDeque<AcpEvent>()
+    private val buffer = ArrayDeque<AcpTranscriptEntry>()
 
     /** 轮次锁：`tryLock` 失败就明确报错，不排队。 */
     private val turnLock = Mutex()
@@ -125,7 +130,7 @@ class AcpBrain(
     )
 
     /** 转录快照（重连补屏用）。 */
-    fun transcript(): List<AcpEvent> = synchronized(buffer) { buffer.toList() }
+    fun transcript(): List<AcpTranscriptEntry> = synchronized(buffer) { buffer.toList() }
 
     /**
      * 起 agent、握手、开会话。
@@ -160,12 +165,12 @@ class AcpBrain(
         emitState()
     }
 
-    private fun handleUpdate(update: AcpUpdate) {
+    private suspend fun handleUpdate(update: AcpUpdate) {
         // 会话级状态先更新（成本条/命令面板要立刻亮），再决定要不要进转录
         update.usage?.let { usage = it }
         if (update.commands.isNotEmpty()) commands = update.commands
 
-        val event = AcpEvent(
+        val event = AcpTranscriptEntry(
             kind = update.kind,
             text = update.text,
             toolCallId = update.toolCallId,
@@ -183,7 +188,7 @@ class AcpBrain(
      * agent 发的是 `tool_call`（开始）然后若干 `tool_call_update`（进度）。
      * 追加的话手机上会刷出一串几乎一样的卡片，而它们其实是**同一件事**。
      */
-    private fun appendOrReplace(event: AcpEvent) {
+    private fun appendOrReplace(event: AcpTranscriptEntry) {
         val id = event.toolCallId
         if (id != null) {
             val idx = buffer.indexOfLast { it.toolCallId == id }
@@ -222,7 +227,10 @@ class AcpBrain(
         } finally {
             busy = false
             turnLock.unlock()
-            emitState()
+            // ⚠️ 收尾时必须 `NonCancellable`：协程若正在被取消，裸调挂起函数
+            // 会在 `finally` 里再抛一次 CancellationException，把**真正的**取消原因
+            // 盖掉（而且它更容易漏成"未捕获异常"，在测试里会算到下一条用例头上）。
+            withContext(NonCancellable) { emitState() }
         }
     }
 
@@ -251,7 +259,7 @@ class AcpBrain(
         session = null
     }
 
-    private fun emitState() {
+    private suspend fun emitState() {
         onState(state())
     }
 

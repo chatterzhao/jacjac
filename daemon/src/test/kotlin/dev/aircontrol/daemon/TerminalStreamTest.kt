@@ -36,6 +36,16 @@ class TerminalStreamTest {
     private val testGate = TestGate()
 
     private companion object {
+        /**
+         * 宽限期必须**够长**。原来写的是 100/500 —— 太短了：
+         * 还在 `delay` 里的推送协程会在 Netty 执行器**已经终止之后**才 resume，
+         * 于是抛 `RejectedExecutionException`。那是未捕获异常，会算到
+         * **下一条毫不相干的用例**头上（实测：受害者每次都不一样，全看执行顺序）
+         * —— 这比它自己失败更难查。
+         */
+        const val STOP_GRACE_MS = 1_000L
+        const val STOP_TIMEOUT_MS = 5_000L
+
         const val PIN = "424242"
         const val TIMEOUT_MS = 20_000L
     }
@@ -46,7 +56,7 @@ class TerminalStreamTest {
     @AfterTest
     fun tearDown() {
         testGate.stop()
-        engine?.stop(100, 500)
+        engine?.stop(STOP_GRACE_MS, STOP_TIMEOUT_MS)
         engine = null
         if (sessionName.isNotEmpty()) {
             runCatching { ProcessBuilder("tmux", "kill-session", "-t", sessionName).start().waitFor() }

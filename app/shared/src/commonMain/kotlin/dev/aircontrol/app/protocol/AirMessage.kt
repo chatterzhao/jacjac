@@ -133,6 +133,14 @@ data class ApprovalRequest(
     val tool: String,
     val detail: String,
     val deadlineMs: Long,
+    /**
+     * 这一批选项里**只有"以后都允许 / 以后都拒绝"**（没有"仅此一次"）。
+     *
+     * 为什么要报给界面：手机的批准按钮只有"允许 / 拒绝"两个，用户以为
+     * 这是一次性决定，而实际后果是**永久的**。界面必须在卡片上写明
+     * ——盲批等于安全漏洞（见 `ApprovalRequest` 的 `detail` 注释）。
+     */
+    val alwaysOnly: Boolean = false,
 ) : AirMessage
 
 /** 客户端→daemon：对某个批准请求的决定。 */
@@ -210,7 +218,24 @@ data class Brains(val available: List<BrainOption>, val current: String) : AirMe
 
 /** 一个可选的大脑。 */
 @Serializable
-data class BrainOption(val command: String, val label: String)
+data class BrainOption(
+    val command: String,
+    val label: String,
+    /**
+     * 这个 CLI 有没有**已验证**的结构化接入（ACP）。
+     *
+     * `true` → 手机开**转录视图**（像终端一样滚动 + 多媒体输入框）；
+     * `false` → 开**终端视图**（CLI 原样的 TUI）。
+     *
+     * 由 daemon 判定，因为"验证过没有"是执行端的事实 ——
+     * 手机不该自己猜某个 CLI 支不支持 ACP。
+     */
+    val acp: Boolean = false,
+    /** agent 自报的图片输入能力（决定输入框里图片按钮是否可用）。 */
+    val promptImage: Boolean = false,
+    /** agent 自报的音频输入能力。 */
+    val promptAudio: Boolean = false,
+)
 
 /**
  * 客户端→daemon：**打开**一个大脑——新建一个会话跑这个 CLI，**不动现有的**。
@@ -220,7 +245,16 @@ data class BrainOption(val command: String, val label: String)
  */
 @Serializable
 @SerialName("open_brain")
-data class OpenBrain(val command: String) : AirMessage
+data class OpenBrain(
+    val command: String,
+    /**
+     * `true` = **就算这个 CLI 支持结构化，也照样开终端**。
+     *
+     * 有些人就是想看 CLI 自己的 TUI（它有我们没做的交互）。
+     * 默认走能力最强的那个，但**别替用户决定**。
+     */
+    val forceTerminal: Boolean = false,
+) : AirMessage
 
 /** daemon→客户端：大脑（AI CLI）的运行状态变化；running 由 true 变 false 即「跑完/退出」。 */
 @Serializable
@@ -307,3 +341,140 @@ data class AiProfileInfo(
 )
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 结构化（ACP）会话
+//
+// 这一组对应「转录视图」：上面那块像终端一样滚动的区域，下面是多媒体输入框。
+// 与终端视图的分工是**能力级**的，不是产品级：同一个 CLI，能结构化就用结构化，
+// 不能就回落到终端，**能力都不减**（docs/integration-strategy.md §3）。
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** 客户端→daemon：在结构化会话里跑一轮。 */
+@Serializable
+@SerialName("acp_prompt")
+data class AcpPrompt(
+    val text: String,
+) : AirMessage
+
+/**
+ * 客户端→daemon：停下**当前这一轮**。
+ *
+ * ACP 的一个会话同时只有一轮（`session/cancel` 的语义就是"取消**那个**
+ * 正在跑的轮次"），所以不需要带 id。
+ */
+@Serializable
+@SerialName("acp_cancel")
+object AcpCancel : AirMessage
+
+/**
+ * 客户端→daemon：走 agent 自己的登录流程。
+ *
+ * `terminal` 型的登录方式**不走这里** —— 规范要求客户端另起一个交互式进程
+ * （我们这边就是开一个终端窗口），所以那种会由界面引导到终端视图。
+ */
+@Serializable
+@SerialName("acp_auth")
+data class AcpAuth(
+    val methodId: String,
+) : AirMessage
+
+/**
+ * daemon→客户端：结构化会话的**会话级状态**。
+ *
+ * ⚠️ 它承载的不是"某一条消息"，而是"这个会话现在是什么样"：
+ * 成本条、上下文占用、命令面板、能力按钮都靠它。
+ * 手机重连后**先拿到它**才能正确渲染，所以它在打开/重连/状态变化时都发。
+ */
+@Serializable
+@SerialName("acp_state")
+data class AcpState(
+    val brain: String,
+    val label: String,
+    val sessionId: String? = null,
+    /** agent 自报能力的摘要（一句话，给用户看）。 */
+    val agentSummary: String? = null,
+    val promptImage: Boolean = false,
+    val promptAudio: Boolean = false,
+    /** 上下文里已用的 token。**拿不到就是 null**，不显示 0。 */
+    val usedTokens: Long? = null,
+    val contextSize: Long? = null,
+    /** 累计成本。拿不到就是 null —— **显示 0 等于撒谎**。 */
+    val costAmount: Double? = null,
+    val costCurrency: String? = null,
+    val commands: List<AcpCommandInfo> = emptyList(),
+    /** 正在跑一轮。界面据此把输入框变成"取消"。 */
+    val busy: Boolean = false,
+    /**
+     * 非空 = 卡在登录上。带上 agent 自己报的登录方式，
+     * 界面才能给出一条可走的路（而不是让用户对着一个失败的会话发呆）。
+     */
+    val authMethods: List<AcpAuthMethodInfo> = emptyList(),
+) : AirMessage
+
+/**
+ * daemon→客户端：**一条**转录事件（增量，边来边推）。
+ *
+ * 这就是"像终端一样滚动渲染"的来源：不是等一轮跑完才给结果，
+ * 而是每来一块就推一块。
+ */
+@Serializable
+@SerialName("acp_event")
+data class AcpEvent(
+    /** 官方 v1 的 11 个 `session/update` 变体之一。 */
+    val kind: String,
+    val text: String? = null,
+    /**
+     * 工具卡片的身份。同一张卡片的后续更新靠它配对 ——
+     * 客户端要**就地更新**，不能追加成第二张卡。
+     */
+    val toolCallId: String? = null,
+    /** 官方 `ToolCallStatus`：pending / in_progress / completed / failed。 */
+    val status: String? = null,
+    val atMs: Long,
+) : AirMessage
+
+/**
+ * daemon→客户端：转录**快照**，只在打开会话或手机重连时发一次。
+ *
+ * 之后靠 [AcpEvent] 增量。分开两个消息是因为状态帧会被频繁重发
+ * （每来一条事件都要更新成本条），把整段转录塞进去就浪费了。
+ */
+@Serializable
+@SerialName("acp_history")
+data class AcpHistory(
+    val brain: String,
+    val events: List<AcpEvent>,
+) : AirMessage
+
+/** agent 报的一个斜杠命令（`available_commands_update`）。 */
+@Serializable
+data class AcpCommandInfo(
+    val name: String,
+    val description: String = "",
+)
+
+/** agent 报的一种登录方式。 */
+@Serializable
+data class AcpAuthMethodInfo(
+    val id: String,
+    val name: String,
+    /**
+     * `true` = `terminal` 类型：**必须另起一个交互式进程**跑登录 TUI
+     * （我们这边就是开一个终端窗口）。规范**禁止**把它传给 `authenticate`。
+     */
+    val terminal: Boolean = false,
+)
+
+/**
+ * daemon→客户端：**一轮跑完了**。
+ *
+ * ⚠️ [stopReason] 是**对端说的**，不是我们判断的 ——
+ * `refusal` / `max_tokens` / `cancelled` / `end_turn` 是不同的事，
+ * 界面上该给的反馈也不同（"它拒绝了"和"它说完了"完全不是一回事）。
+ * 管道只转述，不替它下结论。
+ */
+@Serializable
+@SerialName("acp_turn_done")
+data class AcpTurnDone(
+    val stopReason: String,
+) : AirMessage

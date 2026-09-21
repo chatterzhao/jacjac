@@ -2,7 +2,7 @@ package dev.aircontrol.daemon
 
 import dev.aircontrol.daemon.brain.acp.AcpBrain
 import dev.aircontrol.daemon.brain.acp.AcpBusyException
-import dev.aircontrol.daemon.brain.acp.AcpEvent
+import dev.aircontrol.daemon.brain.acp.AcpTranscriptEntry
 import dev.aircontrol.daemon.integration.BrainSpec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -59,7 +59,7 @@ class AcpBrainTest {
 
     private fun <T> withBrain(
         env: Map<String, String> = emptyMap(),
-        events: MutableList<AcpEvent>? = null,
+        events: MutableList<AcpTranscriptEntry>? = null,
         onApproval: suspend (dev.aircontrol.daemon.brain.acp.AcpApproval) -> Boolean? = { true },
         // 接收者给 CoroutineScope：测试里要 launch 一个"跑到半路"的轮次，
         // 所以 lambda 内必须有作用域可用
@@ -114,7 +114,7 @@ class AcpBrainTest {
 
     @Test
     fun `跑完一轮后转录顺序正确、成本和命令表都拿到`() = tempFile().let { f ->
-        val events = CopyOnWriteArrayList<AcpEvent>()
+        val events = CopyOnWriteArrayList<AcpTranscriptEntry>()
         withBrain(
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath),
             events = events,
