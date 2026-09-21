@@ -246,6 +246,7 @@
 | 3 | `auto` 是不是默认值 | 若默认，界面首次进入要明确提示 |
 | 4 | dsh 的配置指定方式 | 未查到官方约定 |
 | 5 | 开源与否 / 收费方式 | 明确说**先不谈** |
+| 6 | ~~Windows 上没有 tmux，会话保持怎么办~~ | ✅ **已定：接受降级**。查证结论：**官方 tmux 不支持 Windows** —— 它自己的 README 明写 "runs on OpenBSD, FreeBSD, NetBSD, Linux, macOS and Solaris"，官方构建也只有 linux/macos；上游那个 Cygwin 支持的 PR 被关且未合并。旁路都各有代价：Cygwin/MSYS2 的 tmux 跑在 POSIX 层、**看到的是 MSYS2 进程而不是原生 Windows 程序**；WSL 的 tmux 完整但驱动的是 Linux；`psmux`（原生 Rust，★3.5k）宣称 tmux 兼容但属第三方、兼容度未实测。自己做会话保持可行（`PtySession` + 我们自己的 `TerminalScreen` 都在），但要把屏幕权威从 tmux 移到自己身上。**当前决定：不值得，先接受降级** |
 
 ---
 
