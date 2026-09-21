@@ -2,7 +2,22 @@
 
 > 上游：[architecture.md](architecture.md) ADR-5、[security.md](security.md)、[device-debugging.md](device-debugging.md)
 > 状态：`[补充]`，需评审转正。
-> 本文配套脚本：`scripts/release.sh`（本地预演）、`.github/workflows/release.yml`（正式构建）。
+
+## 该执行哪个文件（路径都相对项目根目录）
+
+| 你要做的事 | 执行什么 | 说明 |
+|---|---|---|
+| **正式发版** | **不执行任何文件** | 打 tag 触发 CI：`git tag v0.1.x && git push origin v0.1.x`。流程在 `.github/workflows/release.yml`，matrix 构建、可复现、不依赖本机环境 |
+| 本地发一版 / 预演 | `scripts/release.sh <版本号> [--app <APK路径>]` | 构建 + 打包 + 发布。**不加 `--dry-run` 就是真发布**（推到 GitHub + Gitee）；加 `--dry-run` 只构建不推送 |
+| 只发已有产物 | `scripts/publish-public.sh <版本号> --dir <产物目录>` | 不构建，只发布。上面两个路径**内部都调它** |
+
+**「发布到公开仓」的实现只有一份**：`scripts/publish-public.sh`。
+本地 `scripts/release.sh` 和 CI 的 `.github/workflows/release.yml` 都调它，
+所以两条路结果一致。
+
+**发布前必须先改版本号**（`app` / `daemon` / `client` 三处 `CLIENT_VERSION`）并重新构建。
+`scripts/release.sh` 会校验 APK 内部版本等于发布版本，不一致直接中止；
+CI 侧也在构建前校验源码版本（`.github/workflows/release.yml`）。
 
 ## 0. 一句话
 
@@ -20,7 +35,8 @@
 
 ## 1. 为什么不在本地构建
 
-`scripts/release.sh` 能构建，但**只当预演用**。正式发版走 GitHub：
+本地也能发（`scripts/release.sh`，见开头那张表），但**正式发版应该走 CI**——
+一台本机编不出所有平台，也留不下构建记录：
 
 | | 本地 | GitHub Actions |
 |---|---|---|

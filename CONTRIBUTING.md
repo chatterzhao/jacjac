@@ -122,6 +122,19 @@ aircontrol://connect?host=<IP>&port=8080#pin=<PIN>
 
 ---
 
+## 2.5 发布（该执行哪个文件）
+
+路径都相对项目根目录。
+
+| 你要做的事 | 执行什么 |
+|---|---|
+| **正式发版** | **不执行文件**：`git tag v0.1.x && git push origin v0.1.x`，CI 接手（`.github/workflows/release.yml`） |
+| 本地发一版 | `scripts/release.sh <版本号> [--app <APK路径>]`（**不加 `--dry-run` 就是真发布**） |
+| 只发已有产物 | `scripts/publish-public.sh <版本号> --dir <产物目录>`（不构建） |
+
+发布前要先改版本号（`app` / `daemon` / `client` 三处 `CLIENT_VERSION`）并重新构建。
+细节见 [docs/distribution.md](docs/distribution.md)。
+
 ## 3. 贡献约定
 
 ### 3.1 分支与 worktree

@@ -2,6 +2,24 @@
 #
 # 构建执行端 → 打包 → 发到**公开仓**的 Release，并同步用户文档。
 #
+# ══ 发布到底该执行哪个文件（路径都相对项目根目录）══════════════════════
+#
+#   正式发版     不执行任何文件。打 tag 触发 CI：
+#                  git tag v0.1.x && git push origin v0.1.x
+#                流程定义在 .github/workflows/release.yml —— 它在 CI 上
+#                matrix 构建，**可复现、不依赖本机环境**，这是正式路径。
+#
+#   本地发一版   scripts/release.sh <版本号> [--app <APK 路径>]
+#                ← 本文件。适合"我就想现在发一版"或在本机预演。
+#                **不加 --dry-run 就是真发布**（会推到 GitHub + Gitee）。
+#
+#   只发已有产物 scripts/publish-public.sh <版本号> --dir <产物目录>
+#                ← 不构建，只发布。本文件和 CI 内部都调它。
+#                **「发布到公开仓」的实现只有这一份。**
+#
+#   前置：版本号要先改好再构建（app / daemon / client 三处 CLIENT_VERSION）。
+#         本脚本会校验 APK 内部版本 == 发布版本，不一致直接中止。
+#
 # 用法：
 #   scripts/release.sh 0.1.0                 # 构建当前平台并发布
 #   scripts/release.sh 0.1.0 --app out.apk   # 顺手带上移动端 APK
