@@ -133,59 +133,116 @@ auto_compact_window = ""
 
 ### 3.3 落地阶段的翻译表
 
-同一个模板，对不同的 CLI 生成不同格式。**翻译规则也由模板旁的元数据描述**，不写死在代码里：
+**落地一律走「配置文件 + 启动参数」，不走环境变量。** 理由见 §3.4。
+
+同一个模板，对不同的 CLI 生成不同格式。**翻译规则由模板旁的元数据描述**，不写死在代码里：
 
 ```toml
 # templates/claude.meta.toml
-# 告诉落地器：这个模板的 key 该怎么变成 claude 认的东西
-
 [tool]
 id = "claude"
 display_name = "Claude Code"
 
-# 环境变量映射：模板 key → 环境变量名
-# 官方接入页给的就是环境变量，所以走 env 而不是改写它的配置文件
-[env]
+# 启动命令
+launch = "claude"
+
+# 配置怎么传给这个 CLI：
+#   kind = "file"  单文件，用参数指定路径     （claude / opencode）
+#   kind = "dir"   整个目录，用环境变量指目录 （codex / cline / dsh）
+kind = "file"
+param = "--settings"                     # kind=file 时用它传路径
+path  = "config/settings.json"           # 在档案目录下放哪儿
+
+# 模板的 key 怎么写进那个文件。
+# claude 的 settings.json 支持一个 env 段——**把官方的环境变量名放进去**，
+# 但作用是文件级的，不是 shell 会话级的（这就是它和环境变量的本质区别）。
+[write.env]
 base_url            = "ANTHROPIC_BASE_URL"
 api_key             = "ANTHROPIC_AUTH_TOKEN"
 model               = "ANTHROPIC_MODEL"
 opus_model          = "ANTHROPIC_DEFAULT_OPUS_MODEL"
 sonnet_model        = "ANTHROPIC_DEFAULT_SONNET_MODEL"
 haiku_model         = "ANTHROPIC_DEFAULT_HAIKU_MODEL"
+subagent_model      = "CLAUDE_CODE_SUBAGENT_MODEL"
 effort_level        = "CLAUDE_CODE_EFFORT_LEVEL"
 auto_compact_window = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 
-# 启动命令（aliasLine 用它拼）
-launch = "claude"
 # 完全权限的开关（已实测）
 permission_auto = "--dangerously-skip-permissions"
 ```
 
-**生成结果**（就是一条别名）：
+**生成结果**：
 
-```bash
-alias airctl-claude-ds-flash-auto='ANTHROPIC_BASE_URL="https://api.deepseek.com/anthropic" ANTHROPIC_AUTH_TOKEN="sk-..." ANTHROPIC_MODEL="deepseek-flash" claude --dangerously-skip-permissions'
+`~/.aircontrol/ai-auth/airctl-claude-ds-flash-auto/config/settings.json`
+
+```json
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
+    "ANTHROPIC_AUTH_TOKEN": "sk-...",
+    "ANTHROPIC_MODEL": "deepseek-flash[1m]",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "deepseek-flash[1m]",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "deepseek-flash[1m]",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "deepseek-flash",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "deepseek-flash",
+    "CLAUDE_CODE_EFFORT_LEVEL": "max",
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "786432"
+  }
+}
 ```
 
-### 3.4 为什么"走环境变量"比"改它的配置文件"好
+以及一条别名：
 
-**这一条是这次看官方文档才想清楚的**：
+```bash
+alias airctl-claude-ds-flash-auto='claude --settings "$HOME/.aircontrol/ai-auth/airctl-claude-ds-flash-auto/config/settings.json"'
+```
 
-| | 环境变量（官方文档的方式） | 改它的配置文件 |
+**注意别名很短**——所有配置都在文件里，别名只带一个路径。这本身就是好处（见 §3.4）。
+
+### 3.3.1 一个必须分清的区分：环境变量有两种用法
+
+**这条不写清楚，后面会有人以为要把 `CODEX_HOME` 之类也废掉。**
+
+| | 例子 | 我们 |
 |---|---|---|
-| 与官方一致 | ✅ 官方就是这么教的 | ❌ 我们自己猜的格式 |
-| 会不会碰用户已有配置 | ✅ **完全不碰** | ⚠️ 要看那个工具支不支持换目录 |
-| 官方改了字段 | 改模板 | 改模板 + 可能还改解析代码 |
-| 多个档案并存 | ✅ 天然支持（不同变量值） | 需要不同配置文件路径 |
+| **① 把配置值放进环境** | `ANTHROPIC_MODEL=deepseek-flash claude` | ❌ **不采用** |
+| **② 用环境变量指明配置文件在哪** | `CODEX_HOME="$HOME/.aircontrol/ai-auth/<档案>/config" codex` | ✅ **采用** |
 
-**所以对"官方给环境变量"的工具，我们优先走环境变量**——
-它更符合官方、也更符合我们"不碰用户东西"的底线。
+**差别在于「值在哪」**：
 
-**而对官方给"配置文件路径"的工具**（codex 的 `CODEX_HOME` 等），才走文件。
+- ① 里，**值就在环境里**——它是会话级的、会串、会污染
+- ② 里，**值在文件里**，环境变量只是一个**路径**——
+  它指哪儿，CLI 就去哪儿读。这仍然是「配置在文件中」
 
-**两种都支持，由模板的元数据决定。**
+而 `CODEX_HOME` / `OPENCODE_CONFIG` / `DSH_HOME` **本来就属于 ②**
+（都已实测，见 [setup-and-tools.md](setup-and-tools.md) §3.4）——
+它们是那几个 CLI **唯一**的"指定配置位置"的方式，**没有别的选择**。
 
----
+所以规则是一句话：
+
+> **配置的「值」一律进文件；环境变量只允许用来指路。**
+
+### 3.4 为什么一定走配置文件，不走环境变量
+
+**这是个决定性的取向，不能含糊：我们是 CLI 应用的配置面板，配置就该落在文件里。**
+
+| | 环境变量 | **配置文件（我们选的）** |
+|---|---|---|
+| 作用范围 | **整个 shell 会话** | **只在那次启动** |
+| 多档案并存 | ⚠️ **会互相污染**——一旦 `export` 过，后续行为不可预测 | ✅ 各指各的文件，天然隔离 |
+| 是否碰用户环境 | ⚠️ 动的是用户的 shell 环境 | ✅ **完全不动** |
+| 别名长度 | 9 个变量全塞进 alias，**又长又难读** | ✅ 一个路径 |
+| 用户能不能自己看 | ❌ 得 `echo $VAR` 才知道现在是什么 | ✅ 打开文件就行 |
+| 卸载干不干净 | ⚠️ 散在环境里 | ✅ 删目录即可 |
+
+**最要紧的是第一行和第二行**：环境变量是**会话级**的。两个档案要是都靠 `export` 区分，
+**在同一个 shell 里切换就会串**——这和"一机多脑、互不影响"的设计直接矛盾。
+
+**而且**：官方文档给"环境变量"，是因为**它要照顾所有接入方式**（有的软件没有配置文件机制）。
+**我们有配置文件机制**（`--settings` / `CODEX_HOME` 都实测可用），就没有理由退回去用环境变量。
+
+> 一句话：**官方给的是"把值送到程序里"的其中一种方式；我们有更好的那种，就用更好的那种。**
+> 那些 `ANTHROPIC_*` 的名字仍然用——只是写进**文件的 `env` 段**，而不是 shell 环境。
 
 ## 4. 那"有的工具有多个配置文件"怎么办
 
@@ -198,8 +255,8 @@ id = "codex"
 display_name = "Codex CLI"
 
 # 这个工具走"配置目录"，不是环境变量
-[home]
-env = "CODEX_HOME"            # 目录由这个环境变量指定
+kind = "dir"
+env = "CODEX_HOME"            # 这个 CLI 用环境变量指定**目录**（指向我们的目录，不是我们的值）
 dir = "config"                # 在档案目录下用哪个子目录
 
 # 目录里放哪些文件（key 从模板取）
