@@ -3220,7 +3220,18 @@ private fun ViewContainer<*, *>.noTmuxPane(ctx: ConsoleCtx, gapRight: Boolean) {
         }
         Text {
             attr {
-                text("想用会话：apt install tmux")
+                // ⚠️ **别在这里写死某一条安装命令。**
+                //
+                // 原来写的是 `apt install tmux` —— 而**在真 Windows 上连过来**时
+                //（2026-09-22 实测），手机屏幕上就显示着这一行：
+                //    想用会话：apt install tmux
+                // 而 Windows 上根本没有 apt ✗。**给一条敲不通的命令，比不说更糟** ——
+                // 用户会照着敲、拿到"不是内部或外部命令"，然后怀疑整套东西坏了。
+                //
+                // 正确的做法是**让执行端说**：它启动横幅里那段「环境自检」本来就是
+                // **按平台**给的（macOS brew / Debian apt / Windows 走 WSL，见 Preflight.kt）。
+                // 手机这边只说"去哪看"，不替对面猜它是哪个系统。
+                text("想用会话：在这台机器上装 tmux")
                 fontSize(Ds.Type.micro)
                 color(Ds.Color2.link)
                 marginTop(Ds.Space.md)
