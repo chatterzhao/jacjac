@@ -38,6 +38,14 @@ kotlin {
                 implementation("io.ktor:ktor-client-websockets:3.0.3")
             }
         }
+        // 测试源集。**这套合并规则值得钉住**：它在 daemon 与 app 里**各有一份**
+        //（`AcpClient.appendOrReplace` / `DeviceSession.mergeAcpEvent`），
+        // 两份悄悄漂移过一次，表现是"界面条数对不上原始条数"（161 vs 140 那次疑问）。
+        val commonTest by getting {
+            dependencies {
+                implementation(kotlin("test"))
+            }
+        }
         val androidMain by getting {
             // 终端模拟器核心：与 daemon 侧共用同一份源码（见 docs/terminal-pipe-design.md）
             // — vendored 的 Termux 实现（Apache-2.0）+ 我们的 Kotlin 封装 TerminalScreen。
