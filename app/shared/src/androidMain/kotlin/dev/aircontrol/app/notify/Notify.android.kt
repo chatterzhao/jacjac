@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
@@ -97,12 +98,22 @@ actual fun isNotifyAllowed(): Boolean {
  * 不该把 App 带崩）。
  */
 actual fun openNotifySettings() {
-    val context = AirAndroidContext.require() ?: return
-    runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+    // ⚠️ **失败必须说出来。**
+    //
+    // 原来这里是 `val context = require() ?: return` + 空 `runCatching` —— 两条
+    // 静默路径：上下文拿不到就直接返回，startActivity 抛了就被吞掉。
+    // 结果实测点「去开启」**什么都不发生**，而日志里一个字都没有，
+    // 只能靠 adb 一条条试才定位得到。这和这个项目里反复修过的那些静默失败是同一类。
+    val context = AirAndroidContext.require()
+    if (context == null) {
+        Log.w(TAG, "打不开通知设置：拿不到 Android 上下文（AirAndroidContext 没安装？）")
+        return
     }
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+        .onFailure { Log.w(TAG, "打不开通知设置页（${context.packageName}）", it) }
 }
+
+private const val TAG = "AirNotify"
