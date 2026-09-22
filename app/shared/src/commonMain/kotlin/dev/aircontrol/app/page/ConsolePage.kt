@@ -1608,6 +1608,18 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 慢连接提示的定时器是否已经排过（避免每次 mirror 都排一个）。 */
     private var slowConnectArmed = false
 
+    /**
+     * "第几次尝试"的世代号。
+     *
+     * ⚠️ **没有它，计时就不守时** ✓：定时器一旦排上就活着，
+     * 而 `slowConnectArmed` 只挡"重复排队"，**挡不住上一次的计时在这一次到点** ✗。
+     * 实测踩到：初次连接时排下的计时，正好在**断线重连两秒后**到点 →
+     * 于是"等 20 秒才说"变成了"8 秒就说了" ✓。
+     *
+     * 每当**离开**"正在尝试"就自增 ✓ —— 还挂着的那次计时因此立刻失效 ✓。
+     */
+    private var slowConnectGen = 0
+
     var executorScreenBlank by observable(false)
 
     /**
@@ -2231,14 +2243,18 @@ internal class ConsoleCtx(private val pagerId: String) {
         if (tryingNow) {
             if (!slowConnectArmed) {
                 slowConnectArmed = true
+                slowConnectGen += 1
+                val gen = slowConnectGen
                 setTimeout(pagerId, SLOW_CONNECT_MS) {
                     val still = device.state == SessionState.CONNECTING ||
                         device.state == SessionState.RECONNECTING
-                    if (still) connectSlow = true
+                    // ⚠️ **世代号也要一致** —— 否则那是**上一次尝试**排下的计时 ✓。
+                    if (still && gen == slowConnectGen) connectSlow = true
                 }
             }
         } else if (slowConnectArmed || connectSlow) {
             slowConnectArmed = false
+            slowConnectGen += 1        // 让还挂着的那次计时作废 ✓
             connectSlow = false
         }
         connected = device.state == SessionState.READY
