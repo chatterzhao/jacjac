@@ -19,15 +19,20 @@
 #    （见 TmuxInstaller.bundledTarball）。所以 vendor 要在打包后**手工放到 Contents/vendor**。
 #    **放错了不会报错，只会静默地"没有 tmux"** —— 所以下面有一段自检。
 #
-# ## 各平台的 `--type`（**只有 macOS 的 dmg 是我验过的**）
+# ## 各平台的 `--type`（三种都**在 CI 上验过**，不是推断）
 #
-# | 系统 | 建议 type | 验证情况 |
+# | 系统 | type | 验证 |
 # |---|---|---|
-# | macOS | `dmg` | ✅ 验过：72M，挂载后里面 `Contents/vendor` 两个 tmux 包都在 |
-# | Linux | `deb` / `rpm`（要那两种系统的打包工具）或 `app-image` | ❌ **没验**（要在 Linux 上跑） |
-# | Windows | `msi` / `exe` | ❌ **没验**（要在 Windows 上跑） |
+# | macOS | `dmg` | ✅ 本地挂载验过（vendor 在内）；CI 也过（run 35704057643） |
+# | Linux | `deb` | ✅ CI 过（ubuntu-latest，3m39s） |
+# | Windows | `msi` | ✅ CI 过（windows-latest，3m54s；runner 自带 WiX） |
 #
-# 所以 CI 的 matrix 里要**各平台各打一份** —— 这也是下一步要接的活。
+# CI 上跑的是 `.github/workflows/installer-probe.yml`（按需触发，三平台各打一份）。
+# **这个探针是有来历的**：Linux/Windows 我本地验不了，直接写进 release 猜错了会把发版弄红 ——
+# 所以先开一个按需的探针让环境回答，它**一次就抓出**我写死的 macOS `.app` 路径。
+#
+# 产物体积（CI 实测）：macOS dmg 136M / Linux deb 125M / Windows msi 133M
+# （那是上传的 artifact，里面还含 app-image 全量；单个安装器本身更小，dmg 本地量是 72M）。
 #
 # 用法：scripts/pack-daemon-jpackage.sh <版本> [--out <目录>] [--type app-image|dmg|deb|msi|…]
 set -euo pipefail
