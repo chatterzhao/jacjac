@@ -85,7 +85,7 @@ esac
 # release.sh 里各踩过一次**，所以两个脚本都装上这个自检。
 self_check() {
     local bad
-    # ⚠️ 先剔掉注释行：注释里写 `$VAR（` 是在**说明这个坑**，不是代码。
+    # ⚠️ 先剔掉注释行：注释里写 `${VAR}（` 是在**说明这个坑**，不是代码。
     #    第一版没剔，结果自检把解释它自己的注释当成了违规（实测踩到）。
     bad="$(sed 's/#.*$//' "$0" | perl -ne 'print "$.: $_" if /\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7F])/' 2>/dev/null | head -3 || true)"
     if [ -n "$bad" ]; then
@@ -123,11 +123,11 @@ mkdir -p "$OUT_DIR"
 #
 # 所以不靠通配符猜版本号：直接清掉**这个脚本自己会产出的那几类文件**。
 # 只删这几类，目录里别的东西不动。
-stale_n="$(find "$OUT_DIR" -maxdepth 1 -type f \
-    \( -name '*.zip' -o -name '*.apk' -o -name 'SHA-256SUMS' \) | wc -l | tr -d ' ')"
+STALE_GLOBS=( -name '*.zip' -o -name '*.apk' -o -name 'SHA-256SUMS' \
+    -o -name '*.dmg' -o -name '*.deb' -o -name '*.msi' )
+stale_n="$(find "$OUT_DIR" -maxdepth 1 -type f \( "${STALE_GLOBS[@]}" \) | wc -l | tr -d ' ')"
 if [ "$stale_n" -gt 0 ]; then
-    find "$OUT_DIR" -maxdepth 1 -type f \
-        \( -name '*.zip' -o -name '*.apk' -o -name 'SHA-256SUMS' \) -delete
+    find "$OUT_DIR" -maxdepth 1 -type f \( "${STALE_GLOBS[@]}" \) -delete
     echo "==> 清掉产物目录里上一版留下的 $stale_n 个文件（避免校验和混版本）"
 fi
 rm -f "$OUT_DIR/.tmux-missing"
@@ -319,6 +319,37 @@ fi
 bash "$PACK" linux-x64   "$VERSION" "$DIST" "$OUT_DIR"
 bash "$PACK" windows-x64 "$VERSION" "$DIST" "$OUT_DIR"
 
+# ── 安装器（自带运行时）────────────────────────────────────────────────────
+#
+# ⚠️ **本地只出本机平台那一份**：jpackage **不能交叉编** —— 它要拿本机的运行时
+#    镜像去打包。四平台各出一份只有 CI 的 matrix 做得到。
+#    所以本地发布时安装器**只有本机那一个**，这是真实限制，不是漏了。
+#
+# 之前本地这条路**完全不产安装器**，而 CI 那条产 —— 于是"同一个脚本、两条路、
+# 结果一样"这条规矩在安装器上不成立（实测：0.1.53 那版发出去就没有 dmg/deb/msi）。
+#
+# 它自己会从刚打好的 zip 里找 vendor，所以必须放在上面几行**之后**。
+if [ -x "$JAVA_HOME/bin/jpackage" ]; then
+    case "$OS" in
+        macos)
+            case "$(uname -m)" in
+                arm64) LOCAL_SLUG="macos-arm64" ;;
+                *)     LOCAL_SLUG="macos-x64" ;;
+            esac
+            LOCAL_TYPE="dmg" ;;
+        linux) LOCAL_SLUG="linux-x64";   LOCAL_TYPE="deb" ;;
+        *)     LOCAL_SLUG="windows-x64"; LOCAL_TYPE="msi" ;;
+    esac
+    echo "==> 打包安装器（自带运行时；本机平台 $LOCAL_SLUG / ${LOCAL_TYPE}）"
+    # 失败**不中止发布**：安装器是"多一种装法"，zip 与 APK 才是主产物。
+    if ! bash "$REPO_ROOT/scripts/pack-daemon-jpackage.sh" "$VERSION" \
+            --out "$OUT_DIR" --type "$LOCAL_TYPE" --slug "$LOCAL_SLUG"; then
+        echo "⚠️  安装器没打出来 —— **不影响 zip 与 APK**，它们的发布照常。"
+    fi
+else
+    echo "⚠️  没有 jpackage（JDK 17+ 才有）—— 跳过安装器；zip 与 APK 照常。"
+fi
+
 # ── 版本一致性闸 ────────────────────────────────────────────────────────────
 #
 # ## 为什么必须有（真实事故）
@@ -448,7 +479,9 @@ echo "==> 生成 SHA-256"
 # 一个产物没有校验和，侧载安装的用户就没法验证自己下到的东西没被掉包，
 # 而 `docs/security.md` 是把校验和当作前提的。
 CHECK_LIST="$(mktemp)"
-find "$OUT_DIR" -maxdepth 1 -type f \( -name '*.zip' -o -name '*.apk' \) -print > "$CHECK_LIST"
+find "$OUT_DIR" -maxdepth 1 -type f \
+    \( -name '*.zip' -o -name '*.apk' -o -name '*.dmg' -o -name '*.deb' -o -name '*.msi' \) \
+    -print > "$CHECK_LIST"
 EXPECTED_N="$(wc -l < "$CHECK_LIST" | tr -d ' ')"
 [ "$EXPECTED_N" -gt 0 ] || { echo "❌ 没有可算校验和的产物（$OUT_DIR 里没有 zip/apk）" >&2; rm -f "$CHECK_LIST"; exit 1; }
 
