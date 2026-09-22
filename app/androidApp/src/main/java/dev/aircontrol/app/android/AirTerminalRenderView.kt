@@ -238,12 +238,25 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
      * 每个分支都调一遍，顺序就无所谓了；[maybeConnect] 自己是幂等的。
      */
     private fun maybeConnect() {
-        if (host.isBlank()) return
+        // ⚠️ **探针**：终端空白那个问题（"已连接但终端一片空白、执行端一条 /term 都没有"）
+        // 是**间歇性**的 ✓，靠肉眼复现很难。这两条 `Log.d` 把"早退"的两个出口说清楚，
+        // 出问题时 `adb logcat -s AirTerminalDiag` 一眼就知道卡在哪个条件上 ✓。
+        //
+        // 留着的理由：这**一类**问题的代价很高（用户第一眼就是空白），而探针零成本。
+        // 用 debug 级别，生产日志不会刷屏 ✓。
+        if (host.isBlank()) {
+            android.util.Log.d("AirTerminalDiag", "还没连：host 空（port=$port pin空=${pin.isBlank()} token空=${token.isBlank()}）")
+            return
+        }
         // 凭据：**连接码或设备令牌，有一个就行**。
         // 早先写的是 `pin.isBlank() → return`——那是只有连接码的年代。
         // 现在配对过的机器重连时 PIN 是空的、靠令牌认证，这条判断会让
         // 终端**永远连不上**（实测踩到：一直显示"终端已断开"）。
-        if (pin.isBlank() && token.isBlank()) return
+        if (pin.isBlank() && token.isBlank()) {
+            android.util.Log.d("AirTerminalDiag", "还没连：host=$host port=$port 但 pin 与 token 都空")
+            return
+        }
+        android.util.Log.d("AirTerminalDiag", "要连：$host:$port（pin空=${pin.isBlank()} token空=${token.isBlank()}）")
         val endpoint = "$host:$port"
         // 已经连上、或**正在连**同一个地址，都不该再发起——
         // Kuikly 的 attr{} 会随响应式字段变化反复重跑，每次都设一遍这几个 prop。
