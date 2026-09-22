@@ -201,7 +201,15 @@ jobs:
         run: |
           chmod +x scripts/check-artifact-safe.sh
           # 两种布局都要认：macOS 是 AirControl.app，Linux/Windows 是 AirControl
-          APP="$(ls -d build/installer/AirControl.app build/installer/AirControl 2>/dev/null | head -1)"
+          #
+          # ⚠️ **不能用 `ls -d A B`**：`ls` 只要有一个参数不存在就返回非 0，
+          # 而 CI 的 shell 带 `-e -o pipefail` —— 于是命令替换一失败，
+          # **整步立刻被杀**，后面那句"找不到就报错退出"根本执行不到，
+          # 日志里只留一个没有任何输出的 exit 1（实测就是这么红的）。
+          APP=""
+          for cand in build/installer/AirControl.app build/installer/AirControl; do
+            if [ -d "$cand" ]; then APP="$cand"; break; fi
+          done
           if [ -z "$APP" ]; then
             echo "::error::找不到 app-image —— 安全闸没东西可扫，不能当它干净"
             exit 1
