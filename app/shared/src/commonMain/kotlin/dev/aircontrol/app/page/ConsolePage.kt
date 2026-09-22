@@ -1184,6 +1184,21 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 会话级状态（成本条/命令面板/能力/登录方式）。 */
     var acpState by observable<AcpState?>(null)
 
+    /**
+     * 当前这条通道**能不能打字**。
+     *
+     * 两种可以：① 有结构化会话（ACP）；② 没有 ACP，但当前 CLI 是 Claude ——
+     * 它有一条**只读**的一次性问答路（daemon 侧 `ClaudeOneShotSession`）。
+     *
+     * ⚠️ 判据与 daemon 侧那份**必须一致**（那边是权威）。这里刻意**只做宽松判断**：
+     * 判错了的后果是"界面不给输入框"（用户少一个入口），而不是"发出去没人接"。
+     * **失败要往安全那边倒。**
+     */
+    fun canPrompt(): Boolean = acpState != null || lastCommandLooksLikeClaude
+
+    /** 与 daemon 的 `ClaudeOneShotSession.isClaude` 同一个判据（那边是权威）。 */
+    var lastCommandLooksLikeClaude by observable(false)
+
     /** 最近一轮的 stopReason（**对端说的**）。 */
     var acpLastStop by observable("")
 
@@ -2175,6 +2190,9 @@ internal class ConsoleCtx(private val pagerId: String) {
             scrollTranscriptToBottom()
         }
         acpState = device.acpState
+        lastCommandLooksLikeClaude =
+            device.lastOpenedCommand.substringAfterLast('/').substringBefore(' ')
+                .contains("claude", ignoreCase = true)
         acpLastStop = device.acpLastStop
         // 流量搭心跳的车回来；没心跳过就是空（界面据此不显示，而不是显示 0）
         trafficNote = device.traffic?.let { (up, down, screen) ->
@@ -3254,7 +3272,7 @@ private fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
     val st = ctx.acpState
 
     // ── 还没打开结构化会话 ────────────────────────────────────────────────
-    vif({ ctx.acpState == null }) {
+    vif({ !ctx.canPrompt() }) {
         View {
             attr {
                 flex(1f)
@@ -3308,7 +3326,23 @@ private fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
     }
 
     // ── 有会话 ────────────────────────────────────────────────────────────
-    vif({ ctx.acpState != null }) {
+    vif({ ctx.canPrompt() }) {
+        // 没有结构化会话、但能打字 = 走 Claude 的一次性只读路。
+        // **必须把"只读"说出来**：这条路没有工具审批，别让用户以为点不了批准是 bug。
+        vif({ ctx.acpState == null }) {
+            Text {
+                attr {
+                    text(
+                        "Claude 没有结构化会话，走的是它官方的一次性问答（只读）：" +
+                            "可以问、可以看回答与这一轮花了多少；" +
+                            "工具审批不在这条路上 —— 要审批请用支持结构化的 CLI。",
+                    )
+                    fontSize(Ds.Type.caption)
+                    color(Ds.Color2.textDim)
+                    marginBottom(Ds.Space.sm)
+                }
+            }
+        }
         View {
             attr { flex(1f); flexDirectionColumn(); marginTop(Ds.Space.sm) }
 

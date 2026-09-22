@@ -159,7 +159,26 @@ git commit ...
 **推论**：凡是"用 adb 灌一个长值，然后断言它生效"的测试，都要先确认**长度**对不对，
 而不是只看它像不像。`fpLen` 这个数字就是这么抓出来的。
 
-## 十、工具性坑（真踩过三次以上）
+## 十、`adb shell input text` 不能输非 ASCII（中文直接 NPE）
+
+实测：`input text "你好"` →
+`NullPointerException: Attempt to get length of null array`（`InputShellCommand.sendText`）。
+它要把每个字符映射成按键事件，而 CJK 没有对应键。
+
+**做法**：测试用**纯 ASCII** 的内容；要看中文上屏，就让**被测的那一端**自己产生中文
+（比如假脚本输出中文），别指望从 adb 灌进去。
+
+## 十一、改 wrapper 里的钩子：先确认调用方**没有穿过它**
+
+实测踩到：在 `DeviceSession.openAgent`（wrapper）里加了一个"记住最近打开的 CLI"的钩子，
+而调用方 `AirClient.openAgent` 写的是 `it.session.openAgent(…)` ——
+**穿过 wrapper 直接调了内层**，钩子永远不执行。
+症状是"界面判定永远为 false"，而**服务端一切正常**（它确实收到了那条消息）。
+
+**这类 bug 的特征**：链路上每一段单看都对，只有"我加钩子的那一层没人经过"。
+**定位办法**：在钩子入口打一行日志 —— 一行都没打出来，就说明没人经过它。
+
+## 十二、工具性坑（真踩过三次以上）
 
 - **补丁 / 提交消息里别放英文双引号。** 会提前闭合字符串或触发命令替换。
   用「」或转义；多行消息一律 heredoc（`-F -`）。
@@ -169,7 +188,7 @@ git commit ...
 
 ---
 
-## 十一、每次循环的落脚点
+## 十三、每次循环的落脚点
 
 ```bash
 scripts/check-all.sh          # 快档：静态守卫 + 协议/规则定向测试
