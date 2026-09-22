@@ -95,6 +95,8 @@ import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -375,7 +377,26 @@ class DaemonServer(
             //（实测：真的漏了，表现是毫不相干的一条用例报 UncaughtExceptionsBeforeTest）。
             environment.monitor.subscribe(ApplicationStopped) {
                 runCatching { acp?.close() }
-                runCatching { agentScope.cancel() }
+                // ⚠️ **必须"有界地等它停"，不能只 cancel。**
+                //
+                // `cancel()` 只是**发出**取消信号就返回 —— 协程可能正卡在半路
+                //（典型是正往 WebSocket 写），而这时引擎的 Netty executor 已经在拆了。
+                // 于是"写一个已经拆掉的通道"变成 `RejectedExecutionException:
+                // event executor terminated`，而且**没人接**：它逃到协程的未捕获
+                // 异常处理器，在测试里被 coroutines-test 算到**下一条用例**头上
+                // （实测：CI 上偶发，中枪的用例每次都不同，报
+                // `UncaughtExceptionsBeforeTest`，极难查）。
+                //
+                // 这里做两件事：**取消并等它真正结束**（上限 3 秒）。
+                // 用超时兜底是因为"关闭"不能被一个卡住的协程拖死 ——
+                // 宁可 3 秒后放手，也不要关不掉。
+                runCatching {
+                    runBlocking {
+                        withTimeoutOrNull(SHUTDOWN_JOIN_MS) {
+                            agentScope.coroutineContext[Job]?.cancelAndJoin()
+                        }
+                    }
+                }
             }
 
             // ⚠️ 这里**必须给一个有限值**。
@@ -2193,4 +2214,7 @@ private fun AcpTranscriptEntry.toWire(): AcpEvent = AcpEvent(
 )
 
 /** ACP 事件日志最多打几条（排障要看"有没有在推"，但不必把日志刷爆）。 */
+/** 关闭时等后台协程收尾的上限（见 ApplicationStopped 那段注释）。 */
+private const val SHUTDOWN_JOIN_MS = 3_000L
+
 private const val ACP_EVENT_LOG_LIMIT = 200
