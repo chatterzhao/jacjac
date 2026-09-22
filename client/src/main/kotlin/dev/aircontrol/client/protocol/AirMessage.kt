@@ -111,6 +111,13 @@ data class Capabilities(
      */
     val desktop: Boolean = true,
     /**
+     * 有桌面，但**采到的帧是整幅同色**（典型：执行端跑在 Windows 的服务/SSH 会话里）。
+     *
+     * 手机端据此把「屏幕」视图换成一句解释，而不是给用户一块纯黑。
+     * 老执行端没有这个字段 → 默认 false（行为与从前一致）。
+     */
+    val screenBlank: Boolean = false,
+    /**
      * 执行端有没有 tmux —— 也就是**有没有会话管理**。
      *
      * 没有时：连接、命令、审批都能用，但**终端是空白的**（没有会话可显示），

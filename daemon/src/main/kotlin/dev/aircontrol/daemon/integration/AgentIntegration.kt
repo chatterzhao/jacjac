@@ -35,6 +35,7 @@ enum class AgentIntegration(
         cost = cost.wire,
         host = localHostName(),
         desktop = hasDesktop(),
+        screenBlank = dev.aircontrol.daemon.screenshot.ScreenCapture.blankDetected,
         tmux = hasTmux(),
     )
 
