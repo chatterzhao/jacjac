@@ -10,3 +10,12 @@ package dev.aircontrol.app.scan
 actual fun startQrScan() {
     ScanBridge.start()
 }
+
+/**
+ * Android 侧：转交给宿主 Activity —— 只有它拿得到 `requestPermissions`。
+ *
+ * 和 [startQrScan] 一样只做转发：**库/权限留在 app 模块**，shared 保持平台无关。
+ */
+actual fun askNotificationPermissionIfNeeded() {
+    NotifyBridge.ask()
+}

@@ -66,6 +66,7 @@ import dev.aircontrol.app.deeplink.DeepLink
 import dev.aircontrol.app.deeplink.DeepLinkAction
 import dev.aircontrol.app.deeplink.parseDeepLink
 import dev.aircontrol.app.scan.ScanBridge
+import dev.aircontrol.app.scan.askNotificationPermissionIfNeeded
 import dev.aircontrol.app.scan.startQrScan
 import dev.aircontrol.app.store.loadDeviceToken
 import dev.aircontrol.app.store.loadOrCreateDeviceId
@@ -1322,6 +1323,9 @@ internal class ConsoleCtx(private val pagerId: String) {
     var fpText by observable("")
     var connected by observable(false)
 
+    /** 只在本次运行里问一次通知权限（被拒后再刷不该再弹 ✗）。 */
+    private var notifyAskedOnce = false
+
     /** 当前接入层（如 claude-hooks / pty），对用户可见——否则「批准按钮怎么没了」无法自解。 */
     /** 执行端版本与协议版本——设置页「关于」里显示，也是版本兼容判断的依据。 */
     var serverVersion by observable("")
@@ -2169,6 +2173,12 @@ internal class ConsoleCtx(private val pagerId: String) {
                 if (connectPhase == ConnectPhase.CONNECTING) "连接中…" else "未连接"
         }
         connected = device.state == SessionState.READY
+        // **第一次连上之后**才问通知权限 —— 见 `askNotificationPermissionIfNeeded` 的注释：
+        // 一启动就问会被大多数人拒掉，而 Android 拒两次就不再问了，能力**永久丢失**。
+        if (connected && !notifyAskedOnce) {
+            notifyAskedOnce = true
+            askNotificationPermissionIfNeeded()
+        }
         deviceConnected = connected
         terminal = device.terminal
         screenshotUri = device.screenshotUri
