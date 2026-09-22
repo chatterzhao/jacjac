@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+#
+# 一条命令跑完本项目**所有能自动跑的守卫**。
+#
+# 为什么需要它：goal 要求"每次循环都要验"，但散着好几处 ——
+# 谁会记得每次都手动跑？串起来才有落脚点。
+#
+# 分两档：
+#   默认     快档：静态守卫 + 协议/规则的定向测试（每次改完都跑）
+#   --full   连完整测试套件一起（daemon 全量 + app 全量），慢，合并前/发版前跑
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 2
+FULL=0
+[ "${1:-}" = "--full" ] && FULL=1
+
+export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
+export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
+
+pass=(); fail=()
+
+step() {   # step <名字> <命令…>
+    local name="$1"; shift
+    printf '\n──── %s ────\n' "$name"
+    if "$@"; then pass+=("$name"); else fail+=("$name"); fi
+}
+
+# ── 静态守卫（秒级）────────────────────────────────────────────────
+step "Kuikly 线程纪律（桥里不许存 Kuikly 回调）" ./scripts/check-bridge-discipline.sh
+step "合并规则两张用例表一致" ./scripts/check-merge-rule-parity.sh
+
+# ── 协议与规则的定向测试 ────────────────────────────────────────────
+# 这三个是"三份线协议副本不许漂移"和"合并规则语义"的守卫。
+step "daemon：协议镜像 / 往返 / 审批往返 / 合并规则" \
+    ./gradlew :daemon:test --console=plain \
+    --tests '*ProtocolMirrorTest' --tests '*ProtocolRoundTripTest' \
+    --tests '*ApprovalRoundTripTest' --tests '*AcpMergeRuleTest'
+
+step "app：转录合并规则" \
+    ./gradlew -p app :shared:testDebugUnitTest --console=plain
+
+if [ "$FULL" = "1" ]; then
+    step "daemon：完整测试套件" ./gradlew :daemon:test --console=plain
+fi
+
+printf '\n════════ 汇总 ════════\n'
+for p in "${pass[@]:-}"; do [ -n "$p" ] && echo "  ✅ $p"; done
+for f in "${fail[@]:-}"; do [ -n "$f" ] && echo "  ❌ $f"; done
+if [ "${#fail[@]}" -gt 0 ]; then
+    echo
+    echo "有 ${#fail[@]} 项不过 —— 别往下走。" >&2
+    exit 1
+fi
+echo
+echo "全部通过（${#pass[@]} 项）。"
