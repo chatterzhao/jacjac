@@ -71,7 +71,8 @@ cp "$DIST"/lib/*.jar "$WORK/input/"
 
 # vendor 从哪来：优先用刚打的 zip 里的，其次用工作区里的
 VENDOR=""
-for cand in build/release/aircontrol-daemon-*-"$VERSION".zip; do
+# zip 可能在两处：本地是 build/release/，**CI 里 release.yml 把它放在仓库根目录**。
+for cand in build/release/aircontrol-daemon-*-"$VERSION".zip aircontrol-daemon-*-"$VERSION".zip; do
     [ -f "$cand" ] || continue
     unzip -q -o "$cand" 'daemon/vendor/*' -d "$WORK/zip" 2>/dev/null && VENDOR="$WORK/zip/daemon/vendor"
     break
