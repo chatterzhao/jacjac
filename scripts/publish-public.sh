@@ -920,6 +920,13 @@ if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
         DAEMON_BIN=""
     fi
     if [ -x "$DAEMON_BIN" ]; then
+        # 远端也铺一份（脚本自带预检：连不上就**跳过并说明**，不会让发布失败）
+        if [ -x scripts/deploy-remote.sh ]; then
+            echo "==> 铺到远端执行端（如果配了的话）"
+            scripts/deploy-remote.sh "$VERSION" --dir "$ART_DIR" || \
+                echo "⚠️  远端部署没成功 —— **发布本身已经完成**，远端请手工处理。"
+        fi
+
         echo "==> 重启本地执行端（换成刚发布的 ${VERSION}）"
         pkill -f "dev.aircontrol.daemon.MainKt" 2>/dev/null || true
         sleep 2
