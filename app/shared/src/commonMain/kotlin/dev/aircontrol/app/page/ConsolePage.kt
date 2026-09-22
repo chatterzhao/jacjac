@@ -2238,6 +2238,13 @@ internal class ConsoleCtx(private val pagerId: String) {
         }
         val h = host.trim()
         val p = pinText.trim()
+        // 指纹形状**先校验再连**：形状不对的话，连上去只会得到一个 TLS 错误，
+        // 而那类错误看起来跟"网络不通"一模一样 —— 不如在这里就说清。
+        val fp = fpText.trim().replace(" ", "").uppercase()
+        if (fp.isNotEmpty() && !isFingerprintShape(fp)) {
+            status = "指纹格式不对：应当是 64 位十六进制（可带冒号分隔，如 AB:CD:…）"
+            return
+        }
         // 目标为空时先拦下来——不然会用一个空地址去连，表现成"卡住"
         if (h.isEmpty()) {
             status = "地址不能为空"
@@ -2259,14 +2266,14 @@ internal class ConsoleCtx(private val pagerId: String) {
                 host = h,
                 port = port,
                 pin = p,
-                fp = fpText,
+                fp = fp,
             ),
         )
         // ⚠️ **连上才落库**，不是现在。
         //
         // 早先是发起连接时就存——于是连接码填错、地址打错，历史里照样多出一条，
         // 用户回头看到一堆"从没连上过"的记录。现在先挂起，成功那一刻才写。
-        pendingSave = ConnEntry(h, port, p)
+        pendingSave = ConnEntry(h, port, p, fp = fp)
         historyOpen = false
         // settingsOpen 也不关：**连不上时用户要能继续改**，关掉等于把他踢出去
 
@@ -2344,6 +2351,10 @@ internal class ConsoleCtx(private val pagerId: String) {
         host = entry.host
         portText = entry.port.toString()
         pinText = entry.pin
+        // ⚠️ **这一行原来漏了**：编辑一条加密连接再保存，指纹会被清空 ——
+        // 而后果是**静默退回明文**（连得上，但不再校验对方是谁）。
+        // 同一个字段我一共漏了三处读写，这是第二处。
+        fpText = entry.fp
         editingEntryKey = entry.key
         connectMode = MODE_IP
         // 也要进"表单视图"——表单是 newConnOpen 控制的，
@@ -4512,6 +4523,17 @@ private fun needsNewCode(entry: ConnEntry): Boolean {
  * 与 daemon 侧 `humanBytes` **同一口径**（都是 1024 进制、同样的小数位）。
  * 两边不一致的话，用户对着同一个数会看到两种写法。
  */
+/**
+ * 指纹形状：32 字节 = **64 个十六进制位**，冒号可有可无。
+ *
+ * 与解析连接串那条路的规则保持一致（那边也会 uppercase）。
+ * 形状不对就**明确拒绝**，而不是拿去试 —— 试出来的错误长得像"网络不通"。
+ */
+private fun isFingerprintShape(s: String): Boolean {
+    val hex = s.replace(":", "")
+    return hex.length == 64 && hex.all { it in "0123456789abcdefABCDEF" }
+}
+
 private fun humanBytes(n: Long): String = when {
     n >= 1024L * 1024 * 1024 -> "%.1fG".format(n / 1024.0 / 1024 / 1024)
     n >= 1024L * 1024 -> "%.1fM".format(n / 1024.0 / 1024)
@@ -5213,12 +5235,26 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     title = "连接码（PIN）",
                     // 连接码现在是**随机、限时、一次性的**（照远程桌面软件那套），
                     // 所以提示要跟着改——再说"启动时用 --pin 指定"会让人以为它是固定的。
-                    hint = "在你启动执行端的那个终端窗口里看：每次启动会随机生成 4 位数，" +
-                        "3 分钟内有效、连一次就换。窗口里那串就是最新的，直接抄；" +
-                        "或者直接扫它上面的二维码，不用手输。",
-                    placeholder = "执行端终端上显示的那 4 位数",
+                    // ⚠️ 这里原来只说一次性码。而永久码是**一等公民**了（`daemon perm`），
+                    // 只讲一次性码会把有永久码的人劝去终端抄一个马上过期的数字。
+                    hint = "两种码都行：① **临时码** —— 终端里显示的 4 位数，3 分钟有效、连一次就换；" +
+                        "② **永久码** —— 6 位，长期有效（执行端控制台按 d 可以换一个）。" +
+                        "配好一台机器想反复连，用永久码；图省事就扫二维码。",
+                    placeholder = "4 位临时码，或 6 位永久码",
                     value = ctx.pinText,
                 ) { ctx.pinText = it }
+
+                // 指纹是**可选**的：留空就是明文连接（局域网/回环下够用）。
+                // 但手输这条路上原来**根本没有这一栏** —— 于是想连一个开了加密的执行端时，
+                // 只能明文打到它的 TLS 端口上，表现成"连不上"，而原因极难看出来。
+                labeledField(
+                    title = "证书指纹（可选）",
+                    hint = "填了就是加密连接，并且**只认这一张证书** —— 换了证书就拒连。" +
+                        "从执行端的连接串里抄 `fp=` 后面那串（启动时也会打印「证书指纹」）。" +
+                        "留空 = 明文连接，适合内网或本机。",
+                    placeholder = "AB:CD:12:…（64 位十六进制）",
+                    value = ctx.fpText,
+                ) { ctx.fpText = it }
 
                 View {
                     attr { marginTop(14f) }
@@ -5227,7 +5263,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     vif({ ctx.connectMode == MODE_IP }) {
                         Text {
                             attr {
-                                text("连接码 3 分钟就过期，且只能用一次。在执行端那个终端窗口里看最新的那串。")
+                                text("临时码 3 分钟就过期、只能用一次；永久码（6 位）长期有效。两者都在执行端那个终端窗口里。")
                                 fontSize(Ds.Type.caption)
                                 color(Ds.Color2.warning)
                                 marginTop(Ds.Space.sm)
