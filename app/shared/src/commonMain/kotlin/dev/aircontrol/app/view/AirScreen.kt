@@ -55,6 +55,16 @@ class AirScreenAttr : Attr() {
         return this
     }
 
+    /**
+     * 画面旋转 90°。
+     *
+     * 手机竖着看一台横屏的桌面时，画面按竖框缩进去会变得很小 —— 转过来看能大一倍。
+     */
+    fun rotate(value: Boolean): AirScreenAttr {
+        "rotate" with value
+        return this
+    }
+
     fun token(value: String): AirScreenAttr {
         "token" with value
         return this

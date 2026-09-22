@@ -84,6 +84,7 @@ import dev.aircontrol.app.store.saveDeviceToken
 import dev.aircontrol.app.store.loadFlag
 import dev.aircontrol.app.store.saveFlag
 import dev.aircontrol.app.store.FLAG_SCREEN_THRIFT
+import dev.aircontrol.app.store.FLAG_SCREEN_ROTATE
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
 import dev.aircontrol.app.view.AirScreen
@@ -602,6 +603,15 @@ internal class ConsolePage : Pager() {
                             ) {
                                 ctx.screenThrift = !ctx.screenThrift
                                 saveFlag(FLAG_SCREEN_THRIFT, ctx.screenThrift)
+                            }
+                            // 旋转：横屏的桌面在竖着的手机上会缩得很小，转过来看大得多
+                            toggleChip(
+                                "旋转",
+                                active = { ctx.screenRotate },
+                                activeBg = ACCENT_SCREEN,
+                            ) {
+                                ctx.screenRotate = !ctx.screenRotate
+                                saveFlag(FLAG_SCREEN_ROTATE, ctx.screenRotate)
                             }
                         }
                         toggleChip(
@@ -1129,6 +1139,9 @@ internal class ConsoleCtx(private val pagerId: String) {
      * **持久化**：这是个"我在外面"的长期偏好，不该每次开 App 都重设。
      */
     var screenThrift by observable(loadFlag(FLAG_SCREEN_THRIFT))
+
+    /** 屏幕画面是否旋转 90°：手机竖着看横屏桌面时，转过来能大不少。 */
+    var screenRotate by observable(loadFlag(FLAG_SCREEN_ROTATE))
 
     /** 截图视图开关。 */
     var showShot by observable(false)
@@ -3103,6 +3116,7 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             host(ctx.activeHost)
             port(ctx.activePort)
             pin(ctx.activePin)
+            rotate(ctx.screenRotate)
             deviceId(loadOrCreateDeviceId())
             token(loadDeviceToken("${ctx.activeHost}:${ctx.activePort}"))
             if (thrift) {
