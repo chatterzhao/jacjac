@@ -2215,16 +2215,26 @@ internal class ConsoleCtx(private val pagerId: String) {
                 if (connectPhase == ConnectPhase.CONNECTING) "连接中…" else "未连接"
         }
         // ── 慢连接提示：等久了才给一句"该去检查什么" ──
-        // ⚠️ 判据**只保留 `CONNECTING`**（它编译得过 ✓；`RECONNECTING` 在这个位置
-        // 解析不了 ✗，原因没查清就不硬写 ✓）。
+        // ⚠️ **判据要用 `device.state`，不是 `connectPhase`** ✓✓
         //
-        // 这样本轮**只动了一个变量：提示的位置** ✓ —— 于是截图能直接回答
-        // "断线重连时 connectPhase 到底是不是 CONNECTING" ✓（测出来，不推理出来 ✓）。
-        if (connectPhase == ConnectPhase.CONNECTING) {
+        // 踩过两轮：第一轮位置错（加在用户看不到的卡片上 ✓），
+        // 第二轮改成"只判 `connectPhase == CONNECTING`"—— 截图证明**断线重连时它不成立** ✓。
+        //
+        // 原因：页面里的 `ConnectPhase` **只有 `{ IDLE, CONNECTING, FAILED }`** ✓
+        // （`RECONNECTING` 是**另一个** `ConnectPhase`，别的文件里的 —— 我那次 grep 把两者混了 ✓）。
+        // 它描述的是"**我发起的那一次**连接"；而**设备自己**在断线后的重试，
+        // 落在 `SessionState.RECONNECTING` ✓（状态行「重连中…」就是它映射出来的 ✓）。
+        //
+        // 所以：**用设备状态**，也就是"用户看到转圈时"的那个真实条件 ✓。
+        val tryingNow = device.state == SessionState.CONNECTING ||
+            device.state == SessionState.RECONNECTING
+        if (tryingNow) {
             if (!slowConnectArmed) {
                 slowConnectArmed = true
                 setTimeout(pagerId, SLOW_CONNECT_MS) {
-                    if (connectPhase == ConnectPhase.CONNECTING) connectSlow = true
+                    val still = device.state == SessionState.CONNECTING ||
+                        device.state == SessionState.RECONNECTING
+                    if (still) connectSlow = true
                 }
             }
         } else if (slowConnectArmed || connectSlow) {
