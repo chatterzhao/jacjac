@@ -151,6 +151,10 @@ gh secret set GITEE_ACCESS_TOKEN --repo <私有仓>  # 粘贴 Gitee 令牌
 ```bash
 # 1. 建一个只对 chatterzhao/aircontrol 有 contents:write 的 fine-grained PAT
 # 2. 存成私有仓的 secret
+> 没配会怎样：CI 里有个**凭据预检**任务，缺任何一个都会在**几秒内**失败并把缺的名字打出来
+> （不会先白构建 7 分钟）。同一份凭据检查在 publish 任务里也有 —— 预检只是把它提前。
+> 本地仍可先用 `scripts/publish-public.sh <版本> --dir <产物目录>` 发布。
+
 gh secret set PUBLIC_REPO_TOKEN --repo chatterzhao/jacjac
 # 3. （可选）用 variable 覆盖默认的公开仓
 gh variable set PUBLIC_REPO --repo chatterzhao/jacjac --body "chatterzhao/aircontrol"

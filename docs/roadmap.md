@@ -294,6 +294,8 @@
 
 | # | 不足 | 影响 |
 |---|---|---|
+| 22 | **CI 发布凭据没配 —— 待你拍板（我不擅自往仓库里写凭据）** | 打 tag 触发的正式发布路径**走不完**：CI 的矩阵构建能过，但 publish 任务报「缺少发布凭据： PUBLIC_REPO_TOKEN GITEE_ACCESS_TOKEN」（实测 v0.1.50，run `35677157090`）。所以每次发版都得在本地用 `scripts/publish-public.sh` 补。要配的是 `PUBLIC_REPO_TOKEN`（能写**公开仓**的 GitHub PAT —— 私有仓的 `GITHUB_TOKEN` 写不了别的仓）与 `GITEE_ACCESS_TOKEN`；命令与说明早就在 `docs/distribution.md` §3「发布令牌」里。<br>✅ **本轮修掉的是「报得太晚」**：新增 `preflight` 任务把那条检查挪到**构建之前**。实测（run `35681463708`）：**预检 2 秒失败、三个构建任务全部 skip、整个 run 不到 1 分钟** —— 以前要等 **7 分 23 秒**。**它不引入新的失败条件**（publish 本来就在检查同一件事）。 |
+| 23 | ~~**DaemonE2ETest 偶发**（全量跑时「没在端口监听」）~~ **已加固** | 原来不管 daemon 是**启动就崩**还是**启动慢**，报出来都是同一句「daemon did not start listening on 端口」—— 对排查毫无帮助；而且日志写在**固定路径**、全量跑时多个用例互相覆盖。<br>**三处改动**：① 每次调用一个**独立的**临时日志；② **进程早退出立刻失败**（不等满超时）并带上退出码与日志尾巴；③ 启动等待上限 15 秒 → **60 秒**（要起一整个 JVM，全量跑时机器还在收上一个用例的 Netty）。<br>**验证**：新诊断分支**用确定性办法验过** —— 子进程换成 `/usr/bin/true`（立刻退出），报错如期变成「daemon 进程在开始监听之前就退出了（端口 …，退出码 0）」+ 日志路径 + 日志尾巴。全量 suite 一次 **301 条 0 失败**。<br>⚠️ **偶发是否真没了，证据还不够**：原来约 1/2 概率中，一次绿只是一次证据 —— 不声称已根治。 |
 | 1 | **Windows 上写别名这条路不通** | Windows 没有 `.zshrc`（原生是 PowerShell profile；装了 Git Bash 才有 `.bashrc`）。**Phase A 要抽象成"启动方式"** <br>→ 已部分落地：`ShellConfig` 已支持 PowerShell profile（pwsh 7 与 Windows PowerShell 5.1 是**两个不同文件**，候选表按此区分）。**剩下**：真 Windows 上端到端走一遍"写别名 → 快速启动" |
 | 2 | ~~**tmux 在 Windows 上也没有**~~ **已做** | **降级方案已实现并真机实测**：无 tmux 时 `/term` 开一个登录 Shell（按平台选 pwsh/PowerShell/cmd），原始字节照常投屏。**代价**：无断线保持。另注：手机端"实时画面"依赖 tmux 的 `capture-pane`，**在 Windows 上不可用**，`pushLoop` 会明确报 E004 而不是静默崩 |
 | 2.1 | **cmd 没有标准启动脚本** | zsh/bash/fish/pwsh 都有配置文件，**cmd 靠注册表 `AutoRun`**。改注册表比改文本文件危险得多，**待验证前不要动**。所以降级时**优先 PowerShell**，cmd 只是最后的保底 |
