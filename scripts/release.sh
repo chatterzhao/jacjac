@@ -21,7 +21,7 @@
 #         本脚本会校验 APK 内部版本 == 发布版本，不一致直接中止。
 #
 # 用法：
-#   scripts/release.sh 0.1.0                 # **默认交给 CI 构建**，CI 不可用则自动转本地
+#   scripts/release.sh 0.1.0                 # **默认本地构建 + 发布**（CI 已放弃，见下）
 #   scripts/release.sh 0.1.0 --via local     # 强制本地构建（四个平台都能出）
 #   scripts/release.sh 0.1.0 --via ci        # 强制 CI，不可用就直接失败（不降级）
 #   scripts/release.sh 0.1.0 --app out.apk   # 顺手带上移动端 APK（隐含走本地）
@@ -53,10 +53,42 @@
 #
 set -euo pipefail
 
+# ── Java 前置：**早点说清楚，别让打包脚本抛一句"去 java.com 下载"** ────────────
+#
+# 实测踩到：在没设 JAVA_HOME 的 shell 里跑，jpackage/gradle 会抛
+#   "The operation couldn't be completed. Unable to locate a Java Runtime.
+#    Please visit http://www.java.com/ ..."
+# —— 而机器上**明明装着** JDK 17，只是这个 shell 没带上 ✗。那句话对用户毫无用处。
+if ! command -v java >/dev/null 2>&1; then
+    HB_JAVA="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
+    if [ -x "$HB_JAVA/bin/java" ]; then
+        export JAVA_HOME="$HB_JAVA"
+        echo "==> 没找到 java，自动用 Homebrew 的 JDK 17：$JAVA_HOME"
+    else
+        echo "❌ 找不到 java —— 打包执行端需要 JDK 17+。" >&2
+        echo "   装一个（macOS）：brew install openjdk@17" >&2
+        echo "   然后让这个 shell 用它：" >&2
+        echo "     export JAVA_HOME=$HB_JAVA" >&2
+        echo "   再重跑这条命令。" >&2
+        exit 2
+    fi
+elif [ -z "${JAVA_HOME:-}" ]; then
+    # java 在 PATH 上但没有 JAVA_HOME —— gradle 有些任务仍然要它
+    JH="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
+    [ -x "$JH/bin/java" ] && export JAVA_HOME="$JH"
+fi
+
 VERSION="${1:-}"
 APP_PATH=""
 DRY_RUN=0
-VIA="auto"
+# ⚠️ **默认是本地**（2026-09-22 起）。
+#
+# 原来默认 `auto` = 先去派发 CI、起不来再降级到本地 ✓。但现在 CI 这条路**已经放弃**
+# （源码仓是私有仓，Actions 按分钟计费 —— 见 docs/distribution.md §1），
+# 所以 `auto` 每次都要**先等 CI 那边判定"起没起来"**，白等几分钟才转本地 ✗。
+#
+# 默认改成本地之后：想用 CI 得显式 `--via ci`（workflow 代码保留着，条件变了还能用）。
+VIA="local"
 
 shift || true
 while [ $# -gt 0 ]; do
