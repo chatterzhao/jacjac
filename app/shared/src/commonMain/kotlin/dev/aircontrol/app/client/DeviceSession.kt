@@ -324,7 +324,13 @@ private const val ACP_EVENT_LIMIT = 400
  * · 首条的 `kind`（卡片始终是"工具卡片"，不中途换身份）
  * · 首条的可读标题（更新报文常常不带 `title`，直接覆盖会把标题抹成空）
  */
-private fun mergeAcpEvent(list: List<AcpEvent>, event: AcpEvent): List<AcpEvent> {
+/**
+ * 把一条事件并进转录列表。
+ *
+ * `internal` 而不是 `private`：**给测试用**。这条规则在 daemon 侧还有一份
+ *（`AcpClient.appendOrReplace`），两份漂移过一次 —— 有测试才谈得上"钉住"。
+ */
+internal fun mergeAcpEvent(list: List<AcpEvent>, event: AcpEvent): List<AcpEvent> {
     val id = event.toolCallId
     if (id != null) {
         val idx = list.indexOfLast { it.toolCallId == id }
