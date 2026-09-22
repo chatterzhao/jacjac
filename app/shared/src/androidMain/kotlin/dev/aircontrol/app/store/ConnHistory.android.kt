@@ -88,7 +88,9 @@ actual fun deviceDisplayName(): String {
     val model = runCatching { android.os.Build.MODEL }.getOrNull()
     val brand = runCatching { android.os.Build.MANUFACTURER }.getOrNull()
     val m = model?.trim().orEmpty()
-    val b = brand?.trim().orEmpty()
+    // ⚠️ 模拟器（以及一些定制 ROM）的 MANUFACTURER 就是字面量 `unknown` ——
+    // 那不是品牌，是噪音。实测审批提示里出过 `unknown Android SDK built for arm64` ✗。
+    val b = brand?.trim().orEmpty().takeIf { !it.equals("unknown", ignoreCase = true) }.orEmpty()
     // 型号里常常已经含品牌（"Pixel 7"），别重复成 "Google Pixel 7" 那种啰嗦写法
     return when {
         m.isEmpty() && b.isEmpty() -> "Android 手机"
