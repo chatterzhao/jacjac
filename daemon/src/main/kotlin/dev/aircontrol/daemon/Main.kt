@@ -467,7 +467,33 @@ class DaemonServer(
             }
         }
         val engine = embeddedServer(Netty, env)
-        engine.start(wait = wait)
+        try {
+            engine.start(wait = wait)
+        } catch (e: Throwable) {
+            // ⚠️ **端口被占是最常见的"第一次就失败"，而原来它抛的是一大段裸栈。**
+            //
+            // 实测（我自己撞的）：8080 已被占用时启动，用户看到的是一整屏
+            // `java.net.BindException: Address already in use` 加 Netty 调用栈 ——
+            // 得自己从里面刨出"端口被占"这一句，然后还得猜该干什么。
+            //
+            // 环境问题最该给人话：**哪个端口、为什么、怎么办**。
+            val bind = generateSequence(e) { it.cause }
+                .filterIsInstance<java.net.BindException>()
+                .firstOrNull()
+            if (bind != null) {
+                System.err.println()
+                System.err.println("[daemon] ❌ 起不来：端口被占了（${bind.message}）")
+                System.err.println("[daemon]    明文端口：$port" + (wssPort?.let { "，加密端口：$it" } ?: ""))
+                System.err.println()
+                System.err.println("[daemon] 两个办法：")
+                System.err.println("[daemon]   ① 换个端口：  --ws-port <别的端口>")
+                System.err.println("[daemon]   ② 看看是谁占着：lsof -nP -iTCP:$port -sTCP:LISTEN")
+                System.err.println("[daemon]      （多半是上一次的执行端没关干净 —— 那就把它停掉再来）")
+                System.err.println()
+                kotlin.system.exitProcess(1)
+            }
+            throw e
+        }
         return engine
     }
 
