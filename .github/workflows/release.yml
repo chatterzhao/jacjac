@@ -190,6 +190,24 @@ jobs:
             --type "${{ matrix.installer }}" \
             --slug "${{ matrix.slug }}"
 
+      # 安全闸：扫**安装器的内容**。
+      #
+      # 安装器的内容 = 它被打出来之前的那份 app-image（一堆 jar）——
+      # 所以扫这份目录，等于把安装器**完整**扫过。
+      # （发布脚本那一道只能扫到未压缩的部分：dmg/deb/msi 是压缩格式。）
+      # 规则与发布脚本**共用同一份** scripts/sensitive-patterns.txt。
+      - name: 安全闸（扫安装器内容）
+        shell: bash
+        run: |
+          chmod +x scripts/check-artifact-safe.sh
+          # 两种布局都要认：macOS 是 AirControl.app，Linux/Windows 是 AirControl
+          APP="$(ls -d build/installer/AirControl.app build/installer/AirControl 2>/dev/null | head -1)"
+          if [ -z "$APP" ]; then
+            echo "::error::找不到 app-image —— 安全闸没东西可扫，不能当它干净"
+            exit 1
+          fi
+          scripts/check-artifact-safe.sh "$APP"
+
       - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.slug }}
