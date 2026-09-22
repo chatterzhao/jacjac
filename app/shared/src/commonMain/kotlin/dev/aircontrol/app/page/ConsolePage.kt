@@ -5373,9 +5373,28 @@ private fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCtx
             }
         }
         // 长按忘记一条档案（只对已经没了的才有意义）
+        //
+        // ⚠️ **原来这里是直接执行的** ✗：长按一下记录就没了，**没有确认、没有撤销** ✓。
+        // 而"长按"本身还是个**没人知道的隐藏手势** ✗：误触了，用户只会看见列表少一行，
+        // 却不知道自己做了什么 ✓。
+        //
+        // 项目自己的规矩（见 `askConfirm` 那段）：**"撤销授权 / 删除"这类动作都要确认** ✓ ——
+        // 断开 ✓、删除连接 ✓、清空全部 ✓ 都有，**唯独这条没有** ✗。这里补上，和它们一致 ✓。
         event {
             longPress {
-                if (!session.running) ctx.forgetSession(session.name)
+                if (session.running) {
+                    // ⚠️ **在跑的会话，原来长按是"什么都不发生"** ✗ ——
+                    // 静默跳过最伤人：用户以为长按没用，或者以为自己没按上 ✓。
+                    // 说一句为什么、以及下一步该干嘛 ✓。
+                    ctx.status = "「${session.name}」还在跑，忘不掉 —— 先把它关掉，或换一条已经结束的。"
+                } else {
+                    ctx.askConfirm(
+                        title = "忘掉「${session.name}」这条会话记录？",
+                        body = "它会从这台机器的会话列表里去掉。" +
+                            "已经结束的会话才会出现在这里 —— 正在跑的不受影响。",
+                        confirmLabel = "忘掉",
+                    ) { ctx.forgetSession(session.name) }
+                }
             }
         }
     }
