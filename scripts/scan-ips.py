@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""扫"看起来像真实主机 IP"的串；命中就打印并退出 1，出错退出 2。
+
+规则细节与两类实测误报见 scripts/scan-ips.sh 的注释（那里说明了为什么抽出来）。
+"""
+import re, sys
+
+path = sys.argv[1] if len(sys.argv) > 1 else ""
+try:
+    text = open(path, "rb").read().decode("latin-1") if path else sys.stdin.buffer.read().decode("latin-1")
+except OSError as e:
+    print(f"读取失败：{e}", file=sys.stderr)
+    sys.exit(2)
+
+SAFE_PREFIX = (
+    "192.0.2.", "198.51.100.", "203.0.113.",   # RFC 5737 文档专用
+    "192.168.1.100", "10.0.0.1",               # 常见示例写法
+)
+SAFE_EXACT = {"127.0.0.1", "0.0.0.0", "255.255.255.255"}
+
+# 紧跟在这些词后面的四段数字 = 版本号，不是 IP（实测：version="17.0.20.1"）
+VERSIONISH = re.compile(r"(?i)version[\"'\s:=]{0,4}$")
+
+bad = []
+for m in re.finditer(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b", text):
+    ip = m.group(0)
+    if any(int(o) > 255 for o in m.groups()):
+        continue                                # 不是合法 IP（版本号之类）
+    if ip in SAFE_EXACT or any(ip.startswith(p) for p in SAFE_PREFIX):
+        continue
+    if m.group(1) == "0":
+        continue                                # 首段 0 = 不是主机地址（压缩数据噪声）
+    if VERSIONISH.search(text[max(0, m.start() - 40):m.start()]):
+        continue                                # 版本号，不是地址
+    bad.append(ip)
+
+for ip in dict.fromkeys(bad):
+    print(ip)
+sys.exit(1 if bad else 0)
