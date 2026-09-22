@@ -407,6 +407,7 @@ or your spending limit needs to be increased.
 | 4 | dsh 的配置指定方式 | 未查到官方约定 |
 | 5 | 开源与否 / 收费方式 | 明确说**先不谈** |
 | 6 | ~~Windows 上没有 tmux，会话保持怎么办~~ | ✅ **已定：接受降级**。查证结论：**官方 tmux 不支持 Windows** —— 它自己的 README 明写 "runs on OpenBSD, FreeBSD, NetBSD, Linux, macOS and Solaris"，官方构建也只有 linux/macos；上游那个 Cygwin 支持的 PR 被关且未合并。旁路都各有代价：Cygwin/MSYS2 的 tmux 跑在 POSIX 层、**看到的是 MSYS2 进程而不是原生 Windows 程序**；WSL 的 tmux 完整但驱动的是 Linux；`psmux`（原生 Rust，★3.5k）宣称 tmux 兼容但属第三方、兼容度未实测。自己做会话保持可行（`PtySession` + 我们自己的 `TerminalScreen` 都在），但要把屏幕权威从 tmux 移到自己身上。**当前决定：不值得，先接受降级** |
+| 48 | 批准设备时**认不出是哪台手机**（显示名是执行端的对端地址） | 真机实测（连那台 Windows）看到批准提示是：`设备「aircontrol-100.98.221.122:8080」想连接（来自 zhaoyumacbook-air.tail0fe92.ts.net.）`。<br>**`100.98.221.122:8080` 是执行端自己的地址**，`来自 …` 那串是**这台 Mac 的主机名** —— 因为模拟器的流量是经 Mac NAT 出去的。也就是说：**服务端看到的"设备"其实是它自己的对端地址**（`Main.kt:1988` 的 `request.origin.remoteHost`）。<br>后果：**两台手机从同一个网络连过来，在批准提示里长得一模一样** —— 用户没法分辨该不该点"同意"。<br>这在"批准新设备"这个动作上是要紧的：**决定要基于信息**。<br><br>✅ **修法（待做）**：App 在连上时带一个**人看得懂的名字**（Android 取 `Build.MODEL`，如 `Pixel 7`），daemon 用它做显示名（拿不到才退回对端地址）。设备身份本身**不要动** —— `deviceId` 是随机串、且是**令牌的键**，改它会让所有已配对设备需要重新配对 ✗。<br><br>盘面上**已经有半个基础**：`DeviceTokens` 的设计注释里写着"每条记录是 `deviceId → token`、令牌绑定设备" ✓ —— 缺的只是"名字"这一项。 |
 
 ---
 
