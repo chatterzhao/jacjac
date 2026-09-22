@@ -354,7 +354,27 @@ data class AiProfileInfo(
 @SerialName("acp_prompt")
 data class AcpPrompt(
     val text: String,
+    /**
+     * 随这条消息一起发出去的图片。
+     *
+     * 图片**在手机侧就已经缩过**（见 `ImageBridge`）：相册原图动辄 3–8MB，
+     * base64 之后更长，而 daemon 的入站帧上限是 16MB ——
+     * 不缩的话一条消息就可能把上限顶穿。
+     *
+     * agent 不支持图片时界面**不会给这个入口**（`AcpState.promptImage` 为 false），
+     * 但那只是界面层；daemon 侧还有一道校验（见 handleAcpPrompt）。
+     */
+    val images: List<AcpImage> = emptyList(),
 ) : AirMessage
+
+/** 一条随 prompt 发出去的图片。 */
+@Serializable
+data class AcpImage(
+    /** 原始字节的 base64（不含 data URI 前缀）。 */
+    val dataBase64: String,
+    /** 如 `image/jpeg`。ACP 的 image ContentBlock 要它。 */
+    val mimeType: String,
+)
 
 /**
  * 客户端→daemon：停下**当前这一轮**。

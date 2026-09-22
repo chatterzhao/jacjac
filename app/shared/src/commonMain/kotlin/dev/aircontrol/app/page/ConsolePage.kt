@@ -42,7 +42,9 @@ import dev.aircontrol.app.client.DeviceSession
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.AiProfileInfo
 import dev.aircontrol.app.protocol.AcpCommandInfo
+import dev.aircontrol.app.image.pickImage
 import dev.aircontrol.app.protocol.AcpEvent
+import dev.aircontrol.app.protocol.AcpImage
 import dev.aircontrol.app.protocol.AcpState
 import dev.aircontrol.app.protocol.AgentOption
 import dev.aircontrol.app.protocol.Capabilities
@@ -1025,6 +1027,9 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var acpDraft by observable("")
 
+    /** 选图相关的提示（超上限之类）。空串＝没有要说的。 */
+    var acpImageNote by observable("")
+
     /**
      * 命令面板是否展开。
      *
@@ -1071,6 +1076,13 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 要用户自己往下扒拉就已经不对了（真机实测就是这个观感）。
      */
     var acpScrollerRef: ViewRef<ScrollerView<*, *>>? = null
+
+    /**
+     * 这条消息要带出去的图片（已缩过、已编 base64）。
+     *
+     * 必须是 `observableList`：加/删要立刻反映到界面上的缩略行。
+     */
+    var acpPendingImages by observableList<PendingImage>()
 
     /** 上次重填命令结果时的签名（来源条数|筛选词）。 */
     private var acpCommandSig: String = ""
@@ -1817,6 +1829,44 @@ internal class ConsoleCtx(private val pagerId: String) {
         val hit = if (q.isEmpty()) all else all.filter { it.name.contains(q, ignoreCase = true) }
         acpCommandResults.clear()
         acpCommandResults.addAll(hit)
+    }
+
+    /**
+     * 选一张图加进来。
+     *
+     * 上限 4 张：再多的话一条消息就很大，而且模型也未必看得过来 ——
+     * 与其让用户选到第 8 张才发现发不出去，不如现在就拦住。
+     */
+    fun addAcpImage() {
+        if (acpPendingImages.size >= MAX_PENDING_IMAGES) {
+            acpImageNote = "最多一次带 $MAX_PENDING_IMAGES 张图"
+            return
+        }
+        pickImage { picked ->
+            if (picked == null) return@pickImage   // 取消或读失败：不打扰用户
+            // ⚠️ **必须挪回 Kuikly 自己的事件循环。**
+            //
+            // 这个回调是**从 Activity 的结果回调**里来的，那条调用栈不是 Kuikly 的。
+            // 在里面直接改 observable 会立刻触发一次视图重建，而那次重建发生在
+            // 错误的调用栈上 —— 实测直接 FATAL（Kuikly 的
+            // `Assertion failed`，栈顶是建 `Text`）。
+            // 扫码那条路（`scanQrCode`）当初就是这么写的，这里照做。
+            setTimeout(pagerId, 0) {
+                if (!alive) return@setTimeout
+                acpPendingImages.add(
+                    PendingImage(
+                        dataBase64 = picked.dataBase64,
+                        mimeType = picked.mimeType,
+                        label = "约 ${picked.approxBytes / 1024}KB",
+                    ),
+                )
+                acpImageNote = ""
+            }
+        }
+    }
+
+    fun removeAcpImage(index: Int) {
+        if (index in acpPendingImages.indices) acpPendingImages.removeAt(index)
     }
 
     /**
@@ -3445,11 +3495,74 @@ private fun ViewContainer<*, *>.transcriptRow(e: AcpEvent) {
     }
 }
 
+/**
+ * 待发的一张图（缩略行上显示用）。
+ *
+ * 只留一句"约多少 KB"而不是把 base64 往界面上塞 —— 用户要的是
+ * "我加上去了没 / 有多大"，不是那串字符。
+ */
+data class PendingImage(val dataBase64: String, val mimeType: String, val label: String)
+
+/** 一条消息最多带几张图（见 `addAcpImage` 的注释）。 */
+private const val MAX_PENDING_IMAGES = 4
+
 /** 输入区。 */
 private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
     val busy = st?.busy == true
     View {
-        attr { flexDirectionRow(); alignItemsCenter(); marginTop(Ds.Space.sm) }
+        attr { flexDirectionColumn() }
+
+        // ── 待发的图片：一行缩略说明，每张可单独删 ──
+        //
+        // 为什么不画真正的缩略图：那要把 base64 解码成位图（Kuikly 侧还得走
+        // 平台适配器），而这一行要回答的问题只有"加了没、多大、怎么删"。
+        vif({ ctx.acpPendingImages.size > 0 }) {
+            View {
+                attr { flexDirectionRow(); alignItemsCenter(); marginTop(Ds.Space.xs) }
+                for (i in 0 until ctx.acpPendingImages.size) {
+                    View {
+                        attr {
+                            flexDirectionRow()
+                            alignItemsCenter()
+                            padding(4f)
+                            marginRight(Ds.Space.xs)
+                            backgroundColor(Ds.Color2.surface)
+                            borderRadius(Ds.Radius.control)
+                        }
+                        Text {
+                            attr {
+                                text("🖼 ${ctx.acpPendingImages[i].label}")
+                                fontSize(10f)
+                                color(Ds.Color2.textDim)
+                            }
+                        }
+                        Text {
+                            attr {
+                                text("  ✕")
+                                fontSize(10f)
+                                color(Ds.Color2.destructive)
+                            }
+                            event { click { ctx.removeAcpImage(i) } }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 超上限之类的提示：说一句，别让点按钮变成"没反应"
+        vif({ ctx.acpImageNote.isNotEmpty() }) {
+            Text {
+                attr {
+                    text(ctx.acpImageNote)
+                    fontSize(10f)
+                    color(Ds.Color2.warning)
+                    marginTop(2f)
+                }
+            }
+        }
+
+        View {
+            attr { flexDirectionRow(); alignItemsCenter(); marginTop(Ds.Space.sm) }
         Input {
             attr {
                 flex(1f)
@@ -3471,6 +3584,13 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
             }
             event { textDidChange { ctx.acpDraft = it.text } }
         }
+        // 图片入口**只在 agent 自报支持时才给**。
+        //
+        // 不给的话用户不会去找；给了一个点了没反应的按钮才是真的糟。
+        //（daemon 侧还有一道校验，见 handleAcpPrompt —— 界面层不是唯一的门。）
+        vif({ ctx.acpState?.promptImage == true }) {
+            actionButton("图片", Ds.Color2.neutralAction) { ctx.addAcpImage() }
+        }
         // 忙着就变成「停下」——那时候再发一条只会被明确拒绝（ACP 一个会话同时只有一轮），
         // 给一个点了有意义的按钮比给一个必然失败的发送键好
         if (busy) {
@@ -3478,13 +3598,18 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
         } else {
             actionButton("发送", Ds.Color2.action) {
                 val text = ctx.acpDraft
-                AirClient.active?.acpSend(text)
-                // 发出去的那一刻它就不再是草稿了。
+                val images = ctx.acpPendingImages.map {
+                    AcpImage(dataBase64 = it.dataBase64, mimeType = it.mimeType)
+                }
+                AirClient.active?.acpSend(text, images)
+                // 发出去的那一刻它就不再是草稿/待发了。
                 // 两处都要动：state 里那份，以及**控件里显示的那份**
                 //（`ref {}` 不会自动同步，不显式清的话框里还留着刚发出去的字）。
                 ctx.acpDraft = ""
+                ctx.acpPendingImages.clear()
                 runCatching { ctx.acpInputRef?.view?.setText("") }
             }
+        }
         }
     }
 }

@@ -96,15 +96,26 @@ class AcpSession private constructor(
      * 事件会一边来一边通过 [onUpdate] 出去（这正是"像终端一样滚动渲染"的来源）；
      * 返回这一轮怎么结束的（`end_turn` / `max_tokens` / `refusal` / `cancelled`…）。
      */
-    suspend fun prompt(text: String, timeoutMs: Long = 10 * 60_000): AcpTurnResult {
+    suspend fun prompt(
+        text: String,
+        images: List<AcpPromptImage> = emptyList(),
+        timeoutMs: Long = 10 * 60_000,
+    ): AcpTurnResult {
         val result = peer.request(
             "session/prompt",
             buildJsonObject {
                 put("sessionId", sessionId)
-                // 现在只发文本。图片/音频/资源就是往这个数组里加别的 ContentBlock ——
-                // 协议本来就支持（image / audio / resource_link / resource），
-                // 那条要按 agent 的 promptCapabilities 来开，见 AcpAgentInfo。
-                put("prompt", buildJsonArray { add(textBlock(text)) })
+                // prompt 是 **ContentBlock[]**：文本、图片、音频、资源都往这个数组里放。
+                //
+                // 图片按官方 `ImageContent` 的形状（`data` + `mimeType`，两个都必填）——
+                // 对着 schema 抄的，不是猜的。
+                put(
+                    "prompt",
+                    buildJsonArray {
+                        if (text.isNotBlank()) add(textBlock(text))
+                        images.forEach { add(imageBlock(it.dataBase64, it.mimeType)) }
+                    },
+                )
             },
             timeoutMs = timeoutMs,
         ).jsonObject
@@ -310,10 +321,22 @@ class AcpSession private constructor(
             return buildJsonObject { put("outcome", outcome) }
         }
 
-        /** 文本块。图片/音频就是往数组里加别的 ContentBlock —— 协议本来就支持。 */
+        /** 文本块。 */
         internal fun textBlock(text: String): JsonObject = buildJsonObject {
             put("type", "text")
             put("text", text)
+        }
+
+        /**
+         * 图片块（官方 `ImageContent`）。
+         *
+         * `data` 和 `mimeType` **都是必填** —— 只看 `data` 不看 mimeType 的话，
+         * 对端要么拒（-32602），要么按错的格式解。
+         */
+        internal fun imageBlock(dataBase64: String, mimeType: String): JsonObject = buildJsonObject {
+            put("type", "image")
+            put("data", dataBase64)
+            put("mimeType", mimeType)
         }
 
         /**
@@ -458,6 +481,14 @@ data class AcpCommand(val name: String, val description: String) {
             }.getOrDefault(emptyList())
     }
 }
+
+/**
+ * 随 prompt 发出去的一张图片。
+ *
+ * 刻意用「原始 base64 + mimeType」而不是字节数组：base64 在手机侧就已经编好
+ * （那边有现成的 API），到这里只是把它放进 ContentBlock，不用再转一次。
+ */
+data class AcpPromptImage(val dataBase64: String, val mimeType: String)
 
 /** 一轮的结果。`usage` 是**机会性**的，见 [AcpSession] 的类注释。 */
 data class AcpTurnResult(

@@ -8,6 +8,7 @@ import dev.aircontrol.app.store.loadDeviceToken
 import dev.aircontrol.app.store.loadOrCreateDeviceId
 import dev.aircontrol.app.store.saveDeviceToken
 import dev.aircontrol.app.protocol.AcpEvent
+import dev.aircontrol.app.protocol.AcpImage
 import dev.aircontrol.app.protocol.AcpState
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.AiProfileInfo
@@ -230,10 +231,11 @@ class DeviceSession(val device: Device) {
      * 草稿**不放在这里** —— 它在界面上是个 `observable`（见 `ConsoleCtx.acpDraft`），
      * 放这边写成普通字段的话改它不会触发重组，输入框看起来像卡住了。
      */
-    fun acpSend(text: String) {
+    fun acpSend(text: String, images: List<AcpImage> = emptyList()) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
-        session.acpPrompt(trimmed)
+        // 只有文字也没有图 = 空消息，不发（真 agent 收到空的会当成一次空提问）
+        if (trimmed.isEmpty() && images.isEmpty()) return
+        session.acpPrompt(trimmed, images)
     }
 
     /** 停下当前这一轮。 */
