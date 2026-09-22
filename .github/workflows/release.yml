@@ -63,6 +63,12 @@ jobs:
     name: 凭据预检
     steps:
       - name: 检查发布凭据
+        # ⚠️ **预演（workflow_dispatch 且 publish=false）不该要求发布凭据。**
+        #
+        # 之前这里无条件检查，于是"只想在 CI 里把构建跑一遍"也过不去 ——
+        # 而"先 --dry-run 预演再真发"正是这个项目定下的规矩。
+        # 预演的用途就是**验证构建**，它跟能不能发布是两件事。
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
         env:
           GH_PUB: ${{ secrets.PUBLIC_REPO_TOKEN }}
           GT: ${{ secrets.GITEE_ACCESS_TOKEN }}
@@ -107,6 +113,7 @@ jobs:
         include:
           - os: macos-latest # Apple 芯片
             slug: macos-arm64
+            installer: dmg
           # ⚠️ 不能用 `macos-13` —— 它在 2025-12-04 就被 GitHub 下线了。
           # 实测后果：第一次跑 CI 时这个 job **排队 15 分钟起不来**
           #（其他三个平台早就跑完了），因为那个标签已经没有机器了。
@@ -115,10 +122,13 @@ jobs:
           # 注意 `macos-14-large` / `macos-15-large` 是**付费档**，标准档用 intel 那个。
           - os: macos-15-intel # Intel
             slug: macos-x64
+            installer: dmg
           - os: ubuntu-latest
             slug: linux-x64
+            installer: deb
           - os: windows-latest
             slug: windows-x64
+            installer: msi
     steps:
       - uses: actions/checkout@v4
 
@@ -160,6 +170,32 @@ jobs:
           # 不能用 `aircontrol-daemon-${{ matrix.slug }}-*.zip`：
           # macOS 的名字里还有 minos 段（macos-min11-arm64-…），slug 不是前缀。
           path: aircontrol-daemon-*.zip
+          if-no-files-found: error
+
+      # ── 安装器（jpackage，自带运行时）─────────────────────────────────
+      #
+      # **为什么要有它**：zip **不自带 Java**，用户得先装 JDK —— 实测在一台没 JRE 的
+      # 机器上就卡在这儿。这个包把运行时打进去，代价是体积（安装器 ~70-90M）。
+      #
+      # 各平台的 `--type` 不是猜的：`.github/workflows/installer-probe.yml`
+      # 在三种 runner 上都跑过，全过（run 35704057643）。而且那个探针**抓出过**
+      # 一个真 bug（脚本里写死了 macOS 的 `AirControl.app` 路径）。
+      - name: 打包安装器（自带运行时）
+        shell: bash
+        run: |
+          chmod +x scripts/pack-daemon-jpackage.sh
+          ./scripts/pack-daemon-jpackage.sh \
+            "${{ needs.meta.outputs.version }}" \
+            --out build/installer \
+            --type "${{ matrix.installer }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.slug }}
+          path: |
+            build/installer/*.dmg
+            build/installer/*.deb
+            build/installer/*.msi
           if-no-files-found: error
 
   app-android:
