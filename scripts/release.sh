@@ -271,6 +271,18 @@ DIST="$REPO_ROOT/daemon/build/install/daemon"
 # 这修的是实测踩到的问题：以前在 macOS 上发版**只产 macOS 包**，
 # Linux 用户拿不到东西 ✗ —— 而代码本来就是同一份。
 
+# 有包没捎上 tmux 的话，在**最后**再说一次（见 pack-daemon.sh 里那段注释）
+tmux_summary() {
+    local marker="$OUT_DIR/.tmux-missing"
+    [ -s "$marker" ] || return 0
+    echo ""
+    echo "⚠️  以下包**没有捎上 tmux**：$(tr '\n' ' ' < "$marker")"
+    echo "    后果：这些平台的用户装 tmux 时要自己联网下（国内对它时通时断）。"
+    echo "    docs/distribution.md §2.5 承诺的是"随包发、完全不需要网络"。"
+    echo "    多半是 GitHub API / 下载抽风 —— 网络好的时候重跑一次打包即可。"
+    echo ""
+}
+
 echo "==> 打包"
 
 PACK="$REPO_ROOT/scripts/pack-daemon.sh"
@@ -281,7 +293,9 @@ PACK="$REPO_ROOT/scripts/pack-daemon.sh"
 #    已于 2025-12-04 被 GitHub 下线（实测表现：job 排 15 分钟也起不来）。
 #    本地这条路不依赖任何额外机器，是交叉编出来的。
 if [ "$OS" = "macos" ]; then
-    bash "$PACK" macos-arm64 "$VERSION" "$DIST" "$OUT_DIR"
+    rm -f "$OUT_DIR/.tmux-missing"
+
+bash "$PACK" macos-arm64 "$VERSION" "$DIST" "$OUT_DIR"
     bash "$PACK" macos-x64   "$VERSION" "$DIST" "$OUT_DIR"
 fi
 
@@ -405,20 +419,55 @@ fi
 
 echo "==> 生成 SHA-256"
 # 用 sha256sum 兼容格式（`shasum -a 256 -c SHA-256SUMS` 能直接校验）
-( cd "$OUT_DIR" && rm -f SHA-256SUMS && \
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum ./*.zip ./*.apk 2>/dev/null > SHA-256SUMS
-  else shasum -a 256 ./*.zip ./*.apk 2>/dev/null > SHA-256SUMS; fi )
+#
+# ⚠️ **只对实际存在的产物算。**
+#
+# 原来写的是 `shasum -a 256 ./*.zip ./*.apk`。没有 APK 时 `./*.apk` **不展开**，
+# 字面量被原样喂给 shasum → 报 "No such file or directory" → 退出码 1 →
+# 配上 `set -e` 就是**脚本静默死掉**：停在"生成 SHA-256"后面一个字都不说，
+# 而 stderr 还被 `2>/dev/null` 吞了（实测：`--dry-run` 不带 `--app` 时必现）。
+#
+# 现在把存在的文件收进数组、逐个数，并且**条数对不上就报错** ——
+# 一个产物没有校验和，侧载安装的用户就没法验证自己下到的东西没被掉包，
+# 而 `docs/security.md` 是把校验和当作前提的。
+CHECK_LIST="$(mktemp)"
+find "$OUT_DIR" -maxdepth 1 -type f \( -name '*.zip' -o -name '*.apk' \) -print > "$CHECK_LIST"
+EXPECTED_N="$(wc -l < "$CHECK_LIST" | tr -d ' ')"
+[ "$EXPECTED_N" -gt 0 ] || { echo "❌ 没有可算校验和的产物（$OUT_DIR 里没有 zip/apk）" >&2; rm -f "$CHECK_LIST"; exit 1; }
+
+rm -f "$OUT_DIR/SHA-256SUMS"
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if command -v sha256sum >/dev/null 2>&1; then
+        ( cd "$OUT_DIR" && sha256sum "./$(basename "$f")" )
+    else
+        ( cd "$OUT_DIR" && shasum -a 256 "./$(basename "$f")" )
+    fi
+done < "$CHECK_LIST" > "$OUT_DIR/SHA-256SUMS"
+rm -f "$CHECK_LIST"
+
+GOT_N="$(wc -l < "$OUT_DIR/SHA-256SUMS" | tr -d ' ')"
+if [ "$EXPECTED_N" != "$GOT_N" ]; then
+    echo "❌ 校验和条数对不上：产物 $EXPECTED_N 个，只写出 $GOT_N 条" >&2
+    echo "   这绝不能发出去 —— 缺校验和的产物，用户无法验证没被掉包。" >&2
+    exit 1
+fi
 sed 's/^/    /' "$OUT_DIR/SHA-256SUMS"
 
 if [ "$DRY_RUN" = 1 ]; then
     echo
     echo "==> --dry-run：产物在 ${OUT_DIR}，未推送"
     ls -la "$OUT_DIR"
+    # 放在**最后**：中间的警告会被几百行构建输出和上面的 ls 淹掉
+    tmux_summary
     exit 0
 fi
 
 # ---- 发布到公开仓 -----------------------------------------------------------
 #
+# 真要推送之前再说一次（dry-run 那条路已经说过了）
+tmux_summary
+
 # 发布的实现**只有一份**，在 scripts/publish-public.sh 里。
 # 本地和 GitHub Actions 都调它——「同一个脚本，两条路，结果一样」。
 # 早先本地一套、CI 一套，那正是"每次结果不一样"的根源。
