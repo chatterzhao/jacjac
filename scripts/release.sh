@@ -112,8 +112,12 @@ if [ -z "${APP_PATH:-}" ]; then
     echo ""
     echo "⚠️  **这次发布不会包含手机端 APK** —— 用户只能下到执行端。" >&2
     echo "    要带上手机端（通常都要），加一个参数：" >&2
-    echo "      --app app/androidApp/build/outputs/apk/release/androidApp-release.apk" >&2
-    echo "    （或你手头那个已签名的 APK 路径；脚本会核对它的内部版本 == 发布版本。）" >&2
+    echo "      --app <你手头那个**已签名、能装**的 APK 路径>" >&2
+    echo "    脚本会核对它的内部版本 == 发布版本。" >&2
+    echo "    ⚠️ **不要指向 assembleRelease 的产物** —— 它现在叫" >&2
+    echo "       \`androidApp-release-unsigned.apk\`，**没有签名、Android 装不上** ✗。" >&2
+    echo "       目前发出去的手机端一直是 **debug** 包（见 docs/distribution.md 的产物清单，" >&2
+    echo "       那里也标着"需要签名 release 包"是未完成项）。" >&2
     echo "" >&2
 fi
 
