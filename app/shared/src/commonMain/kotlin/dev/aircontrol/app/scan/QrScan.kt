@@ -22,6 +22,17 @@ package dev.aircontrol.app.scan
  * 宿主（`KuiklyRenderActivity`）在 onCreate 时把启动器注册进来；
  * 没注册就直接回 null——**不崩，只是这次扫不了**。
  */
+/**
+ * 通知权限的请求入口（从页面侧触发）。
+ *
+ * 和 [ScanBridge] 同一个结构：**页面只说"现在可以问了"，真正去请求的是宿主 Activity**
+ * —— 只有它拿得到 `requestPermissions`，而且权限这件事本来就归平台侧。
+ */
+object NotifyBridge {
+    /** 由宿主 Activity 注册；没注册就什么都不做（如单测环境）。 */
+    var ask: () -> Unit = {}
+}
+
 object ScanBridge {
 
     /** 宿主注册的启动器：真正去调起扫码界面。 */
@@ -80,4 +91,19 @@ object ScanBridge {
 /**
  * 调起相机扫码（不等结果，结果由调用方轮询 [ScanBridge] 取）。
  */
+/**
+ * 现在适合问"要不要通知权限"了。
+ *
+ * ## 为什么要有个时机，而不是一启动就问
+ *
+ * 原来是在 Activity 的 `onCreate` 里直接请求 ✗ —— 用户**还没连上任何东西**，
+ * 第一眼看到的就是一个系统弹窗（而且**多数人会拒绝**）。
+ * Android 上拒绝两次之后**就不再问了** ✗ —— 于是"agent 要审批时摇醒你"
+ * 这个能力**永久丢失**。
+ *
+ * 而通知的用处**只在连上之后**才存在（它就是"agent 要你点头时提醒你"）。
+ * 所以时机放在**第一次连上**：此刻用户刚做完一件事、也知道自己要这个能力。
+ */
+expect fun askNotificationPermissionIfNeeded()
+
 expect fun startQrScan()

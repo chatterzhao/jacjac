@@ -14,6 +14,7 @@ import dev.aircontrol.app.deeplink.DeepLink
 import dev.aircontrol.app.clip.ClipboardBridge
 import dev.aircontrol.app.image.ImageBridge
 import dev.aircontrol.app.image.PickedImage
+import dev.aircontrol.app.scan.NotifyBridge
 import dev.aircontrol.app.scan.ScanBridge
 import com.tencent.kuikly.core.render.android.adapter.KuiklyRenderAdapterManager
 import com.tencent.kuikly.core.render.android.IKuiklyRenderExport
@@ -138,7 +139,15 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         KuiklyRenderAdapterManager.krImageAdapter = AirImageAdapter()
         setContentView(R.layout.activity_main)
         container = findViewById(R.id.hr_container)
-        requestNotificationPermission()
+        // ⚠️ **不要在这里请求通知权限。**
+        //
+        // 原来就是这一行：用户**还没连上任何东西**，第一眼看到的就是一个系统弹窗 ✗
+        // （实测：首次启动时 App 自己的引导被它整个盖住）。多数人会拒绝，
+        // 而 Android **拒绝两次之后就不再问了** —— "agent 要审批时摇醒你"这个能力**永久丢失** ✗。
+        //
+        // 通知的用处只在**连上之后**才存在，所以时机改到"第一次连上"：
+        // 页面侧调 [dev.aircontrol.app.scan.NotifyBridge]，在这里注册。
+        NotifyBridge.ask = { requestNotificationPermission() }
         // 把启动器交给桥：Kuikly 页面里调 scanQrCode 时由这里真正拉起相机。
         // 相机权限由 zxing 的扫码界面自己申请（manifest 里已声明）。
         // 剪贴板要用 Context；这里是唯一拿得到的地方（Kuikly 页面回调里只有页面 id）。
@@ -160,7 +169,12 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
     }
 
     /** Android 13+ 起通知要运行时授权；不给就没有「摇醒人」的能力。 */
+    /** 本进程是否已经问过 —— 权限被拒后再刷一次页面不该**再弹一次** ✗。 */
+    private var notifyAsked = false
+
     private fun requestNotificationPermission() {
+        if (notifyAsked) return
+        notifyAsked = true
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
