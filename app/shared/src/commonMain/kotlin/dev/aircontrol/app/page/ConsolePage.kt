@@ -3051,10 +3051,12 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
     // 而真相是"这台机器没有这个功能" —— **两者该给的反馈完全不同**：
     // 前者让人去修，后者让人换用别的视图。
     vif({ !ctx.executorHasDesktop }) {
-        noDesktopPane(
+        noScreenPane(
             ctx,
             gapRight,
-            "当前执行端是 Linux 服务器，没有图形界面，看不到桌面。",
+            title = "没有图形界面",
+            body = "当前执行端是服务器，没有图形界面，看不到桌面。",
+            hint = "想看桌面：给它装个图形界面",
         )
     }
     // **有桌面，但对面采不到画面。**
@@ -3064,11 +3066,14 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
     // 真相是那台机器上的执行端跑在**会话 0**（从 SSH / 服务启动时就在那儿），
     // 那里 `Robot` 能创建成功，但采到的桌面是空的。
     vif({ ctx.executorHasDesktop && ctx.executorScreenBlank }) {
-        noDesktopPane(
+        noScreenPane(
             ctx,
             gapRight,
-            "对方采不到画面：它多半跑在服务或 SSH 会话里（那种会话里看不到桌面）。" +
-                "想看到画面，就在那台机器的桌面上直接启动执行端。",
+            // ⚠️ 这里**不能**说"给它装个图形界面" —— 这台机器**有**桌面 ✗。
+            // 真因是执行端跑在服务/SSH 会话里（那种会话里看不到桌面）。
+            title = "有桌面，但看不到画面",
+            body = "执行端多半跑在服务或 SSH 会话里 —— 那种会话里看不到桌面。",
+            hint = "想看到画面：在那台机器的桌面上直接启动执行端",
         )
     }
     vif({ ctx.executorHasDesktop }) {
@@ -3124,7 +3129,24 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
  * 三件事说清：**为什么没有**、**什么还能用**、**想看得见该怎么办**。
  * 只写"不可用"是没用的 —— 用户需要知道往哪走。
  */
-private fun ViewContainer<*, *>.noDesktopPane(ctx: ConsoleCtx, gapRight: Boolean, why: String) {
+/**
+ * 「看不到画面」通用说明板。
+ *
+ * ⚠️ **文案必须由调用方给**。
+ *
+ * 这里原来是**写死**的「没有图形界面…想看桌面：给它装个图形界面」，
+ * 而且那个 `why` 参数**从头到尾没被用过**（是个死参数）✗。
+ * 后果（2026-09-22 真机撞到）：Windows 那台**有**桌面的机器上，
+ * 屏幕视图给出的解释是"给它装个图形界面" —— **让用户去修一个并不存在的问题** ✗。
+ * 两种情况的说法完全不同：一种是"没有桌面"，另一种是"有桌面但采不到"。
+ */
+private fun ViewContainer<*, *>.noScreenPane(
+    ctx: ConsoleCtx,
+    gapRight: Boolean,
+    title: String,
+    body: String,
+    hint: String,
+) {
     View {
         attr {
             flex(1f)
@@ -3145,7 +3167,7 @@ private fun ViewContainer<*, *>.noDesktopPane(ctx: ConsoleCtx, gapRight: Boolean
         // 现在拆成**一行一个短句**，每行都能在窄栏里放下。
         Text {
             attr {
-                text("没有图形界面")
+                text(title)
                 fontSize(Ds.Type.body)
                 color(Ds.Color2.text)
             }
@@ -3160,7 +3182,7 @@ private fun ViewContainer<*, *>.noDesktopPane(ctx: ConsoleCtx, gapRight: Boolean
         }
         Text {
             attr {
-                text("截图、屏幕画面看不到")
+                text(body)
                 fontSize(Ds.Type.caption)
                 color(Ds.Color2.textDim)
                 marginTop(Ds.Space.md)
@@ -3176,7 +3198,7 @@ private fun ViewContainer<*, *>.noDesktopPane(ctx: ConsoleCtx, gapRight: Boolean
         }
         Text {
             attr {
-                text("想看桌面：给它装个图形界面")
+                text(hint)
                 fontSize(Ds.Type.micro)
                 color(Ds.Color2.link)
                 marginTop(Ds.Space.md)
@@ -4055,7 +4077,22 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
     // 没有桌面 → 一块说明，而且**不可点**（点了也没东西可放大）。
     // 只画一块空白的话，用户会以为"还没加载出来"，然后反复点 ✗
     vif({ !ctx.executorHasDesktop }) {
-        noDesktopPane(ctx, gapRight = false, "当前执行端是 Linux 服务器，没有图形界面，截不了屏。")
+        noScreenPane(
+            ctx, gapRight = false,
+            title = "没有图形界面",
+            body = "当前执行端是服务器，没有图形界面，截不了屏。",
+            hint = "想看桌面：给它装个图形界面",
+        )
+    }
+    // 有桌面但采不到（跑在服务/SSH 会话里）→ 截出来的会是**空白画面**。
+    // 与其让用户对着一张白图纳闷，不如把原因说在前面。
+    vif({ ctx.executorHasDesktop && ctx.executorScreenBlank }) {
+        noScreenPane(
+            ctx, gapRight = false,
+            title = "看到的会是空白画面",
+            body = "执行端多半跑在服务或 SSH 会话里 —— 那种会话里看不到桌面。",
+            hint = "想截到真画面：在那台机器的桌面上直接启动执行端",
+        )
     }
     vif({ ctx.executorHasDesktop }) {
         // 视图开着但还没截过图：**给一句话**，别留一块空白。
