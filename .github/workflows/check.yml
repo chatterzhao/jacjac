@@ -1,0 +1,44 @@
+name: 守卫
+
+# 每次推 main / 每个 PR 都跑。
+#
+# ## 为什么要有这个
+#
+# 目标里写着「每次循环都要验」，而 `scripts/check-all.sh` 本来只有人手动跑 ——
+# **那等于没有**：规矩落成命令还不够，还得**有人替人盯着**，
+# 否则「我下次一定跑」就是一句空话。
+#
+# ## 跑什么
+#
+# 全部来自 `scripts/check-all.sh`（快档）：静态守卫 + 协议/规则的定向测试。
+# 完整套件不在每次 push 跑（太慢），留给 release.yml 与本地 `--full`。
+#
+# 新增守卫**只改 check-all.sh 一处**，这个 workflow 不用动。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guards:
+    name: 静态守卫 + 协议/规则测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # app 侧的单元测试要 Android SDK；GitHub 的 runner 自带，
+      # 缺的只是 `local.properties`（本机才有，CI 上没有）。
+      - name: 写 local.properties
+        run: echo "sdk.dir=$ANDROID_SDK_ROOT" > app/local.properties
+
+      - name: 跑所有守卫
+        run: ./scripts/check-all.sh
