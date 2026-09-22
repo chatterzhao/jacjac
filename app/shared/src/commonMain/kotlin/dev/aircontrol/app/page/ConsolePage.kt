@@ -197,6 +197,22 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
+                // ── 刚刚发生的那件事 ──
+                //
+                // 主屏原来只在**未连接**时显示 `status`（`else ctx.status`）✗ ——
+                // 于是**连着的时候**做了什么事（复制了地址 ✓、打开了会话 ✓）就没有反馈。
+                // 这一行只在有消息时出现 ✓（没消息时布局与从前一致 ✓）。
+                vif({ ctx.notice.isNotEmpty() }) {
+                    Text {
+                        attr {
+                            text(ctx.notice)
+                            fontSize(12f)
+                            color(Ds.Color2.link)
+                            marginTop(2f)
+                        }
+                    }
+                }
+
                 // 通知被关了要**明说**。
                 //
                 // 通知发出去、被系统丢掉 —— 界面上看不出任何差别，而「智能体卡住了
@@ -1119,8 +1135,43 @@ internal class ConsolePage : Pager() {
 // ⚠️ 必须是 Int —— Kuikly 的 `setTimeout` 收 `timeout: Int`（写成 Long 会编译不过）
 private const val SLOW_CONNECT_MS = 20_000
 
+/** 一条状态提示显示多久（然后自己消失）✓。 */
+private const val NOTICE_MS = 6_000
+
+/** 设置浮层里那条提示行的高度（固定，不参与滚动）。 */
+private const val SETTINGS_STATUS_H = 24f
+
 internal class ConsoleCtx(private val pagerId: String) {
-    var status by observable("未连接")
+    private var statusRaw by observable("未连接")
+
+    /**
+     * 给用户看的状态消息。
+     *
+     * ⚠️ **写它就等于"刚刚发生了一件事"** —— setter 里会顺手把 [notice] 置上，
+     * 于是**17 处 `status = …` 一处都不用改**就都有了反馈 ✓。
+     *
+     * 为什么要这么绕：`status` 的**初值是"未连接"** ✗ —— 它**永远非空**，
+     * 所以"非空就显示"会变成一条**常驻的环境状态行** ✓（我第一版就这么错的 ✗）。
+     * 真正要区分的是：**环境状态**（未连接/已连接 ✓，主屏那行管 ✓）
+     * 和**刚刚发生的一件事**（"已复制 x 地址" ✓ / "端口不合法" ✓ —— 这条才需要弹出来 ✓）。
+     */
+    var status: String
+        get() = statusRaw
+        set(value) {
+            statusRaw = value
+            notice = value
+            noticeSeq += 1
+            val gen = noticeSeq
+            setTimeout(pagerId, NOTICE_MS) {
+                if (gen == noticeSeq) notice = ""     // 只撤掉自己那一条 ✓
+            }
+        }
+
+    /** 刚刚发生、还值得说一句的事；几秒后自动清空。 */
+    var notice by observable("")
+
+    /** 提示的世代号：后一条消息会作废前一条的撤除计时 ✓。 */
+    private var noticeSeq = 0
 
     /** 终端/屏幕通道自己的状态（「终端已连接 xx:xx」）。跟 [status] 不是一回事。 */
     var terminalStatus by observable("")
@@ -5274,12 +5325,39 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             }
         }
 
+        // ── 刚刚发生的那件事（**固定，不随表单滚走**）────────────────────────
+        //
+        // ⚠️ 为什么必须在这里也说一遍：`status` 原来**只在主屏**渲染
+        // （`if (ctx.connected) … else ctx.status`），而**会设它的表单操作都发生在
+        // 「设置」这个全屏浮层里** ✗ —— 于是"填了非法端口 → 点连接并保存 → 界面一个字没变" ✓。
+        //
+        // 只显示 [ConsoleCtx.notice]（**刚刚发生的事** ✓），不显示 `status` 本身 ✗ ——
+        // 后者初值就是"未连接"、永远非空，摆在这里会变成一条常驻噪音 ✓（第一版就这么错的）。
+        vif({ ctx.notice.isNotEmpty() }) {
+            Text {
+                attr {
+                    text(ctx.notice)
+                    fontSize(Ds.Type.caption)
+                    color(Ds.Color2.link)
+                    height(SETTINGS_STATUS_H)
+                    marginTop(6f)
+                }
+            }
+        }
+
         Scroller {
             // ⚠️ 用**算出来的高度**，不用 `flex(1f)`。
             // Kuikly 的 `flex(1f)` 只 grow 不 shrink——Scroller 会按内容高度撑开，
             // 于是最底下的内容（比如「关于」里的下载地址）被顶到可视区外，
             // 而且**滚不到**（Scroller 自己比页面还高）。实测踩到过两次。
-            attr { height(pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H) }
+            // ⚠️ 提示行是**固定**的，要从可滚高度里扣掉 —— 否则重演上面那条"最底下滚不到"的老坑。
+            // （没消息时扣 0 ✓ → 布局与从前**完全一致** ✓，坐标不会白量 ✓）
+            attr {
+                height(
+                    pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H -
+                        if (ctx.notice.isNotEmpty()) SETTINGS_STATUS_H + 6f else 0f,
+                )
+            }
 
             // ══════════ 连接服务端 ══════════
             //
