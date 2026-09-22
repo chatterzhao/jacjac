@@ -76,6 +76,40 @@ if [ -z "$GITEE_TOKEN" ] && [ -f "$HOME/.config/freely/credentials.env" ]; then
 fi
 
 ART_DIR="$(cd "$ART_DIR" && pwd)"
+# ── 前置体检：缺什么就**现在**说 ──────────────────────────────────────────────
+#
+# 为什么要有这一段：这个脚本会**先推文档、再传附件**。而"缺 unzip"原来是在
+# 扫到第 n 个包时才发现（第 223 行那段），那时文档可能已经推上去了 ——
+# 留下一个**半发布状态**（roadmap #20 记过）。
+#
+# **能在第一秒验的东西，别留到第五分钟。** 而且报错要带"怎么装"。
+_need() {
+    command -v "$1" >/dev/null 2>&1 || {
+        echo "❌ 缺少 $1 —— 发布要它。${2}" >&2
+        exit 2
+    }
+}
+_need git     "装：系统自带；macOS 可 xcode-select --install"
+_need gh      "装：brew install gh（GitHub CLI；发 GitHub Release 用它）"
+_need unzip   "装：macOS 自带；Linux 用 apt install unzip"
+_need zip     "装：macOS 自带；Linux 用 apt install zip"
+_need python3 "装：brew install python3（IP 规则等检查用它）"
+_need curl    "装：系统自带"
+
+# 凭据：**只在真要推的时候**要求 —— 预演（--dry-run）不需要，别误伤它。
+if [ "$DRY_RUN" != 1 ]; then
+    if ! gh auth status >/dev/null 2>&1; then
+        echo "❌ gh 没登录 —— 发 GitHub Release 需要它。" >&2
+        echo "   先：gh auth login（或用 GH_TOKEN 环境变量）" >&2
+        exit 2
+    fi
+    if [ -z "${GITEE_TOKEN:-}" ]; then
+        echo "❌ 没有 Gitee 令牌（GITEE_ACCESS_TOKEN）—— 发 Gitee Release 需要它。" >&2
+        echo "   设置：export GITEE_ACCESS_TOKEN=…（或写进 ~/.config/…/credentials.env）" >&2
+        exit 2
+    fi
+fi
+
 echo "==> 发布 ${TAG}（产物：${ART_DIR}）"
 
 # Release 说明：优先用 --notes 给的文件，否则从 CHANGELOG 里切出本版本那一节
