@@ -204,7 +204,31 @@ jobs:
         working-directory: dist
         run: |
           ls -la
-          sha256sum ./* > SHA-256SUMS
+          # ⚠️ **不能写 `sha256sum ./*`。**
+          #
+          # 这个 `dist/` **就是仓库自己的 `dist/` 目录** —— 里面本来就有
+          # `public-repo/` 这个子目录（公开仓的模板）。而 `download-artifact`
+          # 又把 5 个产物下到同一个目录，于是 `./*` 把目录也喂给 sha256sum：
+          #
+          #     sha256sum: ./public-repo: Is a directory   → 退出码 1 → 任务失败
+          #
+          # 这个任务**因此从来没成功过**（`v0.1.48` 那次是第一次真跑到这里），
+          # 而失败位置在"检查发布凭据"**之前**，所以连凭据有没有配都还没验到 ——
+          # 很容易被误读成"secret 没配"。
+          #
+          # 只算真正的产物文件；一个都没有就明确报错。
+          V="${{ needs.meta.outputs.version }}"
+          files=()
+          for f in ./*-"${V}".zip ./*-"${V}".apk; do
+            [ -f "$f" ] && files+=("$f")
+          done
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::dist 里没有 ${V} 的产物文件 —— 上游构建可能没把 artifact 传上来"
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA-256SUMS
+          cat SHA-256SUMS
+          echo "已为 ${#files[@]} 个产物生成校验和"
 
       - name: 检查发布凭据
         env:
