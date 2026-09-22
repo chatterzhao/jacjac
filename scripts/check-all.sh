@@ -34,6 +34,7 @@ step "shell 里没有 \$VAR 紧跟中文（三次踩过的坑）" ./scripts/chec
 # 敏感数据）原本只在真发版时跑 —— CI 的构建预演（publish=false）跑不到它们。
 # 而这个守卫会真的调一次 publish-public.sh --dry-run，于是那些检查进了 CI。
 step "两个安全扫描器行为一致（顺带跑到发布前的检查）" ./scripts/check-scanner-parity.sh
+step "IP 规则判对（含两类误报）" ./scripts/check-ip-rule.sh
 
 # ── 协议与规则的定向测试 ────────────────────────────────────────────
 # 这三个是"三份线协议副本不许漂移"和"合并规则语义"的守卫。
