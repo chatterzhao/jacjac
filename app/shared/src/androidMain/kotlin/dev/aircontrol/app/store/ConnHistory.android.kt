@@ -78,6 +78,26 @@ private fun prefs() =
  * 不用 Android ID / IMEI：那是**平台标识**，跨 App 可关联到用户，
  * 而且新版系统也拿不到了。这里只需要"本 App 认得出这是同一台手机"。
  */
+/**
+ * 手机型号（给人看的名字）。
+ *
+ * ⚠️ **取不到就退回一个中性说法，别退回地址** —— 地址在审批提示里认不出设备，
+ * 那正是当初要修的问题。宁可显示"Android 手机"。
+ */
+actual fun deviceDisplayName(): String {
+    val model = runCatching { android.os.Build.MODEL }.getOrNull()
+    val brand = runCatching { android.os.Build.MANUFACTURER }.getOrNull()
+    val m = model?.trim().orEmpty()
+    val b = brand?.trim().orEmpty()
+    // 型号里常常已经含品牌（"Pixel 7"），别重复成 "Google Pixel 7" 那种啰嗦写法
+    return when {
+        m.isEmpty() && b.isEmpty() -> "Android 手机"
+        m.isEmpty() -> b
+        b.isEmpty() || m.contains(b, ignoreCase = true) -> m
+        else -> "$b $m"
+    }
+}
+
 actual fun loadOrCreateDeviceId(): String {
     val p = prefs() ?: return ""
     p.getString(KEY_DEVICE_ID, null)?.takeIf { it.isNotBlank() }?.let { return it }
