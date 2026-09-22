@@ -426,7 +426,12 @@ LATEST_JSON="$REPO_ROOT/dist/public-repo/latest.json"
 #   它又是随文档一起 rsync 推上去的，所以得在推文档之前写好。
 #   （实测踩过两头：先写后收 → 读到空产物清单；先推后写 → 版本永远慢一拍。）
 shopt -s nullglob
-ASSETS=("$ART_DIR"/*-"$VERSION".zip "$ART_DIR"/*-"$VERSION".apk "$ART_DIR"/SHA-256SUMS)
+# ⚠️ 安装器（dmg/deb/msi）也要发 —— 它们是"双击就能装"的那条路。
+# 安全闸对它们走的是**原始内容扫描**那条 fallback：压缩格式只能扫到未压缩的部分，
+# 所以真正的保障是**它们由同一份 installDist 打出来**（那份的 zip 是被完整解开扫过的）。
+ASSETS=("$ART_DIR"/*-"$VERSION".zip "$ART_DIR"/*-"$VERSION".apk \
+        "$ART_DIR"/*-"$VERSION".dmg "$ART_DIR"/*-"$VERSION".deb "$ART_DIR"/*-"$VERSION".msi \
+        "$ART_DIR"/SHA-256SUMS)
 shopt -u nullglob
 
 if [ ${#ASSETS[@]} -eq 0 ]; then
@@ -444,7 +449,8 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
     # sha256sum 报错 → `set -e` → **整个脚本在这里就死了**，
     # 后面的安全闸根本没机会跑（实测踩到：阳性对照一直"通过"，因为压根没跑到闸）。
     shopt -s nullglob
-    local_files=(./*-"$VERSION".zip ./*-"$VERSION".apk)
+    local_files=(./*-"$VERSION".zip ./*-"$VERSION".apk \
+                 ./*-"$VERSION".dmg ./*-"$VERSION".deb ./*-"$VERSION".msi)
     shopt -u nullglob
     rm -f SHA-256SUMS
     if [ ${#local_files[@]} -gt 0 ]; then

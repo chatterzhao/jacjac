@@ -42,10 +42,15 @@ cd "$(dirname "$0")/.." || exit 2
 VERSION=""
 OUT="build/release-jpackage"
 TYPE="app-image"
+# 平台标识（如 macos-arm64）。**必须给**，否则四个平台打出来的安装器同名
+# （jpackage 只会写 `AirControl-<版本>.dmg`），汇到同一个目录时会**互相覆盖** ——
+# 而每个平台自己的 CI job 都是成功的，**所以这个问题在构建期看不出来**。
+SLUG=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --out)  OUT="${2:?--out 需要路径}"; shift 2 ;;
         --type) TYPE="${2:?--type 需要值}"; shift 2 ;;
+        --slug) SLUG="${2:?--slug 需要值}"; shift 2 ;;
         -*) echo "不认识的参数：$1" >&2; exit 2 ;;
         *)  VERSION="$1"; shift ;;
     esac
@@ -139,7 +144,12 @@ if [ "$TYPE" != "app-image" ]; then
     for f in "$OUT"/AirControl-"$JPKG_VERSION".*; do
         [ -f "$f" ] || continue
         ext="${f##*.}"
-        target="$OUT/AirControl-${VERSION}.${ext}"
+        # 名字里带平台 slug —— 见上面 SLUG 的注释（不带就会互相覆盖）
+        if [ -n "$SLUG" ]; then
+            target="$OUT/AirControl-${SLUG}-${VERSION}.${ext}"
+        else
+            target="$OUT/AirControl-${VERSION}.${ext}"
+        fi
         mv "$f" "$target"
         echo "==> 产物：$(basename "$target")"
     done
