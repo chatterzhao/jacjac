@@ -32,6 +32,33 @@ fi
 echo "==> 装到设备"
 "$ADB" install -r "$APK" | tail -1
 
+# ── 装完**必须杀掉旧进程** ────────────────────────────────────────────────────
+#
+# ⚠️ `adb install -r` **不会**重启一个正在跑的应用 ✗ —— 旧进程继续跑**旧代码** ✓。
+# 于是你会对着"新包"验半天，其实验的是上一个版本 ✗。
+#
+# 这一族我这个月撞了**三次**（旧包 / 没重新构建 / 旧进程上装新包）✓，
+# 前两次靠"核对时间戳"堵住了，这次把最后一条也堵上：**装完就杀**。
+PKG="dev.aircontrol.app"
+"$ADB" shell am force-stop "$PKG" 2>/dev/null || true
+sleep 1
+PID="$("$ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"
+if [ -z "$PID" ]; then
+    echo "==> ✓ 旧进程已杀（下次启动跑的就是这个新包）"
+else
+    echo "==> ⚠️ 还有进程没死：$PID —— 你验的可能还是旧代码 ✗" >&2
+fi
+
+# ── 报告"设备上现在装的到底是哪个版本" ───────────────────────────────────────
+DEV_VER="$("$ADB" shell dumpsys package "$PKG" 2>/dev/null | grep -m1 -E 'versionName=' | sed 's/.*versionName=//' | tr -d '\r')"
+SRC_VER="$(grep -rhoE 'CLIENT_VERSION[^"]*"[^"]+"' app/shared/src/commonMain/kotlin/dev/aircontrol/app/ 2>/dev/null | grep -oE '"[^"]+"' | tr -d '"' | sort -u | tr '\n' ' ')"
+echo "==> 设备上的版本：${DEV_VER:-（读不到）}"
+echo "    源码里的版本：${SRC_VER:-（读不到）}"
+case " $SRC_VER " in
+    *" $DEV_VER "*) echo "    ✓ 两边一致" ;;
+    *) echo "    ⚠️ **不一致** —— 设备上装的不是你源码里的版本 ✗" >&2 ;;
+esac
+
 APK_T=$(stat -f %m "$APK" 2>/dev/null || stat -c %Y "$APK")
 HEAD_T=$(git log -1 --format=%ct)
 HEAD_S=$(git log -1 --format='%h %s' | cut -c1-60)
