@@ -1885,8 +1885,7 @@ class DaemonServer(
  * 抽成函数是因为**测试要能换掉它**——用例不该往真实的
  * `~/.aircontrol` 里写东西（踩过：跑完测试留下一堆垃圾记录）。
  */
-fun defaultHome(): java.nio.file.Path =
-    java.nio.file.Path.of(System.getProperty("user.home"), ".aircontrol")
+fun defaultHome(): java.nio.file.Path = InstanceHome.path()
 
 fun main(args: Array<String>) {
     // ⚠️ **必须最先做。**
@@ -1930,6 +1929,12 @@ fun main(args: Array<String>) {
         fixed = fixedPin,
     )
     // 会话名可覆盖，避免撞上开发机已有的 tmux 会话
+    // 实例状态目录。**发布版不用传**（默认 ~/.aircontrol，行为一点没变）。
+    // 开发版传一个别的目录，就能和发布版在同一台机器上并存、互不覆盖。
+    args.getOption("--home")?.let { h ->
+        InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
+    }
+
     val session = args.getOption("--session") ?: "aircontrol"
     val requested = args.getOption("--integration") ?: "auto"
     // 必须在 Netty 协程启动前，用普通线程把 AWT Toolkit 初始化好
@@ -1943,6 +1948,8 @@ fun main(args: Array<String>) {
         requestedIntegration = requested,
         apkPath = apkPath,
     )
+    // 状态目录先说出来：并排跑两个实例时，这是**一眼分清哪个是哪个**的唯一线索。
+    println("[daemon] 状态目录：${InstanceHome.path()}")
     // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定
     val initial = server.initialIntegration()
     println("[daemon] 接入层初始 ${initial.integration.id}：${initial.reason}")

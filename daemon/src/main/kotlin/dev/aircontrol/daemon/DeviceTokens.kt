@@ -35,7 +35,7 @@ class DeviceTokens(
 ) {
     companion object {
         fun defaultFile(): File =
-            File(System.getProperty("user.home"), ".aircontrol/devices.tsv")
+            InstanceHome.file("devices.tsv")
 
         private val random = SecureRandom()
 
