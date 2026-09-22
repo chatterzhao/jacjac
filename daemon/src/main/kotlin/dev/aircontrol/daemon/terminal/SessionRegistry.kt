@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon.terminal
 
+import dev.aircontrol.daemon.InstanceHome
+
 import dev.aircontrol.daemon.protocol.SessionInfo
 import java.io.File
 
@@ -79,7 +81,7 @@ class SessionRegistry(private val file: File = defaultFile()) {
             command.trim().substringBefore(' ').substringAfterLast('/')
 
         fun defaultFile(): File =
-            File(System.getProperty("user.home"), ".aircontrol/sessions.tsv")
+            InstanceHome.file("sessions.tsv")
     }
 
     private val sep = '\t'
