@@ -179,6 +179,51 @@ OUT="${OUT_DIR}/${ARTIFACT}"
 #      再被 `pipefail` 判为失败（同类坑今天已经踩过两次）。
 #
 # 所以现在：**全程 bash 原生、不经任何管道**，且每一步失败都只是"这次不捎"。
+# 解析出来的 tmux 版本号，**每个进程只查一次**。
+#
+# 为什么要缓存：一台机器一次打包要打 3 个该带 tmux 的包（macos-arm64 / macos-x64 /
+# linux-x64），原来每个包各查一次 API。而 GitHub 的**未认证** API 是 60 次/小时/IP ——
+# 连着跑几轮发版就会撞限流，表现是"有的包捎上了、有的没有"（实测如此，
+# 而且看起来像网络抽风，真因是限流）。
+TMUX_TAG_CACHE=""
+
+# 查 tmux-builds 的最新 tag。成功就打印它；失败把**原因**打出来并返回 1。
+#
+# 想看原因就得留着 stderr —— 原来这里 `2>/dev/null` + "重试 3 次"，
+# 两个都不对：前者藏原因，后者在**限流**时把请求放大成三倍。
+resolve_tmux_tag() {
+    # 显式指定优先：限流了、或者要复现某一次发版时，用它可以完全不碰 API。
+    if [ -n "${AIRCONTROL_TMUX_TAG:-}" ]; then
+        echo "${AIRCONTROL_TMUX_TAG}"
+        return 0
+    fi
+    if [ -n "$TMUX_TAG_CACHE" ]; then
+        echo "$TMUX_TAG_CACHE"
+        return 0
+    fi
+
+    local api_json="" http="" tag=""
+    api_json="$(curl -sSL -w '\n%{http_code}' --max-time 30 \
+        -H 'Accept: application/vnd.github+json' \
+        "https://api.github.com/repos/tmux/tmux-builds/releases/latest" 2>/dev/null || true)"
+    http="$(printf '%s' "$api_json" | tail -n1)"
+    if [[ "$api_json" =~ \"tag_name\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
+        tag="${BASH_REMATCH[1]}"
+    fi
+
+    if [ -z "$tag" ]; then
+        echo "    （查不到 tmux 版本号，HTTP ${http:-?}）"
+        if [ "$http" = "403" ]; then
+            echo "      → 403 是 GitHub 的**未认证限流**（60 次/小时/IP），不是网络故障。"
+            echo "        重试只会更糟。等一会儿，或者显式指定："
+            echo "        AIRCONTROL_TMUX_TAG=v3.7c scripts/release.sh …"
+        fi
+    else
+        TMUX_TAG_CACHE="$tag"
+    fi
+    [ -n "$tag" ] && echo "$tag"
+}
+
 # 哪些包**该**带 tmux、实际带没带上。打包结束时统一报一次 ——
 # 每包各打一行的话，最后一眼只看到"产物已生成"，缺了也发现不了（实测踩到）。
 TMUX_OK=""
@@ -190,22 +235,8 @@ bundle_tmux() {
     local vendor="${stage}/vendor"
 
     # 问版本号。**不要用管道**：`[[ =~ ]]` 是 bash 原生的，没有 SIGPIPE 那回事。
-    # 查版本号**重试 3 次**。丢一次就整包没有 tmux，而 GitHub API 在这种
-    # 网络上丢一次太正常 —— 实测：一次 dry-run 里 3 个包只有 1 个捎上了。
-    local api_json="" tag="" attempt=1
-    while [ "$attempt" -le 3 ]; do
-        api_json="$(curl -fsSL --max-time 30 \
-            -H 'Accept: application/vnd.github+json' \
-            "https://api.github.com/repos/tmux/tmux-builds/releases/latest" 2>/dev/null || true)"
-        if [[ "$api_json" =~ \"tag_name\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
-            tag="${BASH_REMATCH[1]}"
-            break
-        fi
-        attempt=$((attempt + 1))
-        [ "$attempt" -le 3 ] && sleep 3
-    done
-    if [ -z "$tag" ]; then
-        echo "    （查 3 次都拿不到 tmux 版本号，这次不捎 tmux）"
+    local tag
+    if ! tag="$(resolve_tmux_tag)"; then
         TMUX_MISSING="${TMUX_MISSING} ${PLATFORM}"
         return 0
     fi
