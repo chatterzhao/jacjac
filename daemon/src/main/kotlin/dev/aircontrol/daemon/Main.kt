@@ -76,6 +76,9 @@ import io.ktor.server.application.install
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.engine.sslConnector
+import io.ktor.server.engine.connector
+import io.ktor.server.engine.applicationEngineEnvironment
 import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.receiveText
@@ -178,6 +181,15 @@ private val SHELL_COMMANDS = setOf(
  */
 class DaemonServer(
     private val port: Int,
+    /**
+     * 传输加密身份（自签）。null = 只开明文端口。
+     *
+     * ⚠️ 明文 `ws://` 只该出现在回环或**受信任**局域网里；跨网络必须走 [wssPort]。
+     * 这条目前是**约定**，还没在代码里强制 —— 见 docs/security.md 的欠账清单。
+     */
+    private val tls: TlsIdentity.Material? = null,
+    /** 加密端口（`--wss-port`）。null = 不开加密。 */
+    private val wssPort: Int? = null,
     private val pin: PinCode,
     /** 已授权设备的令牌。首次连接码配对后发一个，之后重连免连接码。 */
     private val devices: DeviceTokens = DeviceTokens(),
@@ -370,60 +382,90 @@ class DaemonServer(
         // 但那一次审批就白丢了）。启动时落盘，操作者也能直接看到这个文件。
         runCatching { hookToken }
 
-        val engine = embeddedServer(Netty, port = port) {
-            // 引擎停下就把结构化会话收掉：agent 是 daemon 的子进程，
-            // 不收的话它会**变成孤儿继续活着**（还占着会话与配额），而用户以为已经关了。
-            // 测试里也一样 —— 漏掉的子进程会让下一条用例莫名其妙地失败
-            //（实测：真的漏了，表现是毫不相干的一条用例报 UncaughtExceptionsBeforeTest）。
-            environment.monitor.subscribe(ApplicationStopped) {
-                runCatching { acp?.close() }
-                // ⚠️ **必须"有界地等它停"，不能只 cancel。**
-                //
-                // `cancel()` 只是**发出**取消信号就返回 —— 协程可能正卡在半路
-                //（典型是正往 WebSocket 写），而这时引擎的 Netty executor 已经在拆了。
-                // 于是"写一个已经拆掉的通道"变成 `RejectedExecutionException:
-                // event executor terminated`，而且**没人接**：它逃到协程的未捕获
-                // 异常处理器，在测试里被 coroutines-test 算到**下一条用例**头上
-                // （实测：CI 上偶发，中枪的用例每次都不同，报
-                // `UncaughtExceptionsBeforeTest`，极难查）。
-                //
-                // 这里做两件事：**取消并等它真正结束**（上限 3 秒）。
-                // 用超时兜底是因为"关闭"不能被一个卡住的协程拖死 ——
-                // 宁可 3 秒后放手，也不要关不掉。
-                runCatching {
-                    runBlocking {
-                        withTimeoutOrNull(SHUTDOWN_JOIN_MS) {
-                            agentScope.coroutineContext[Job]?.cancelAndJoin()
+        // 传输加密：**必须先建 environment，再把模块交给它**。
+        //
+        // ⚠️ 这里踩过两次：`connector` / `sslConnector` 的 receiver 是
+        // `ApplicationEngineEnvironmentBuilder`，**不是** `embeddedServer(..., configure = {})`
+        // 里的那个 receiver（`ApplicationEngineConfiguration`），而且后者**也没有**
+        // `connectors` 属性 —— 写在 `configure` 里必然报 "receiver type mismatch"。
+        // 正确形状就是下面这样（用 javap 反编译确认过签名）。
+        val env = applicationEngineEnvironment {
+            connector {
+                // ⚠️ **必须 `this@DaemonServer.port`**，不能写 `this.port = port`：
+                // lambda 里那个 `port` 两边都解析成 **builder 自己的** 属性（内层遮蔽外层），
+                // 于是变成自我赋值 —— 实测结果是**静默监听到 80 端口**，
+                // 而横幅照样打印你以为的那个端口。**只有 lsof 能发现。**
+                this.port = this@DaemonServer.port
+                this.host = "0.0.0.0"
+            }
+            if (tls != null && wssPort != null) {
+                sslConnector(
+                    keyStore = tls.keyStore,
+                    keyAlias = TlsIdentity.ALIAS,
+                    keyStorePassword = { tls.password.toCharArray() },
+                    privateKeyPassword = { tls.password.toCharArray() },
+                ) {
+                    // 同上：必须显式限定，否则会静默落到 builder 的默认端口
+                    this.port = this@DaemonServer.wssPort ?: 8443
+                    this.host = "0.0.0.0"
+                }
+            }
+            module {
+                // 引擎停下就把结构化会话收掉：agent 是 daemon 的子进程，
+                // 不收的话它会**变成孤儿继续活着**（还占着会话与配额），而用户以为已经关了。
+                // 测试里也一样 —— 漏掉的子进程会让下一条用例莫名其妙地失败
+                //（实测：真的漏了，表现是毫不相干的一条用例报 UncaughtExceptionsBeforeTest）。
+                environment.monitor.subscribe(ApplicationStopped) {
+                    runCatching { acp?.close() }
+                    // ⚠️ **必须"有界地等它停"，不能只 cancel。**
+                    //
+                    // `cancel()` 只是**发出**取消信号就返回 —— 协程可能正卡在半路
+                    //（典型是正往 WebSocket 写），而这时引擎的 Netty executor 已经在拆了。
+                    // 于是"写一个已经拆掉的通道"变成 `RejectedExecutionException:
+                    // event executor terminated`，而且**没人接**：它逃到协程的未捕获
+                    // 异常处理器，在测试里被 coroutines-test 算到**下一条用例**头上
+                    // （实测：CI 上偶发，中枪的用例每次都不同，报
+                    // `UncaughtExceptionsBeforeTest`，极难查）。
+                    //
+                    // 这里做两件事：**取消并等它真正结束**（上限 3 秒）。
+                    // 用超时兜底是因为"关闭"不能被一个卡住的协程拖死 ——
+                    // 宁可 3 秒后放手，也不要关不掉。
+                    runCatching {
+                        runBlocking {
+                            withTimeoutOrNull(SHUTDOWN_JOIN_MS) {
+                                agentScope.coroutineContext[Job]?.cancelAndJoin()
+                            }
                         }
                     }
                 }
-            }
 
-            // ⚠️ 这里**必须给一个有限值**。
-            //
-            // 原来写的是 `Long.MAX_VALUE`，注释说是为了放宽默认 64KB —— 但 Ktor 2.3.12
-            // 服务端的默认本来就是 Long.MAX_VALUE（反编译确认），所以那行是 no-op，
-            // 而入站帧**在任何认证之前**就被整体读成 String。未认证的对端于是可以
-            // 用一帧决定 daemon 分配多少堆。
-            //
-            // 16MB 对入站来说绰绰有余：控制消息是几 KB 的 JSON，终端按键是几十字节。
-            // 截图那几百 KB 是**出站**帧，不受这个上限约束。
-            install(WebSockets) { maxFrameSize = MAX_INBOUND_FRAME_BYTES }
-            routing {
-                webSocket("/ws") { handleClient() }
-                // 终端字节流通道：二进制帧 = 原始字节，见 handleTerminal
-                webSocket("/term") { handleTerminal() }
-                // 像素通道：编码后的画面，与 /term 平行（ADR-10）
-                webSocket("/screen") { handleScreen() }
-                post("/hook/permission") { call.handleHookRequest() }
-                // ── 安装包分发：手机只连执行端，不需要自己够得着 GitHub ──
+                // ⚠️ 这里**必须给一个有限值**。
                 //
-                // 手机查版本、下 APK 都走这两个端点。执行端用自己的网络（含代理）
-                // 去够外网，把结果和文件转给手机——这是国内网络下唯一稳定的结构。
-                get("/update") { call.handleUpdateProbe() }
-                get("/aircontrol.apk") { call.handleApkDownload() }
+                // 原来写的是 `Long.MAX_VALUE`，注释说是为了放宽默认 64KB —— 但 Ktor 2.3.12
+                // 服务端的默认本来就是 Long.MAX_VALUE（反编译确认），所以那行是 no-op，
+                // 而入站帧**在任何认证之前**就被整体读成 String。未认证的对端于是可以
+                // 用一帧决定 daemon 分配多少堆。
+                //
+                // 16MB 对入站来说绰绰有余：控制消息是几 KB 的 JSON，终端按键是几十字节。
+                // 截图那几百 KB 是**出站**帧，不受这个上限约束。
+                install(WebSockets) { maxFrameSize = MAX_INBOUND_FRAME_BYTES }
+                routing {
+                    webSocket("/ws") { handleClient() }
+                    // 终端字节流通道：二进制帧 = 原始字节，见 handleTerminal
+                    webSocket("/term") { handleTerminal() }
+                    // 像素通道：编码后的画面，与 /term 平行（ADR-10）
+                    webSocket("/screen") { handleScreen() }
+                    post("/hook/permission") { call.handleHookRequest() }
+                    // ── 安装包分发：手机只连执行端，不需要自己够得着 GitHub ──
+                    //
+                    // 手机查版本、下 APK 都走这两个端点。执行端用自己的网络（含代理）
+                    // 去够外网，把结果和文件转给手机——这是国内网络下唯一稳定的结构。
+                    get("/update") { call.handleUpdateProbe() }
+                    get("/aircontrol.apk") { call.handleApkDownload() }
+                }
             }
         }
+        val engine = embeddedServer(Netty, env)
         engine.start(wait = wait)
         return engine
     }
@@ -1940,19 +1982,32 @@ fun main(args: Array<String>) {
         kotlin.system.exitProcess(PermCli.run(args.drop(1).filter { !it.startsWith("--home") }, InstanceHome.path()))
     }
 
+    // 传输加密（可选）。**不传就还是明文** —— 手机端还没做完"固定指纹"那一半，
+    // 不能现在就把明文端口关掉。跨网络的正确用法是**只用加密端口**。
+    val wssPort = args.getOption("--wss-port")?.toIntOrNull()
+
     val session = args.getOption("--session") ?: "aircontrol"
     val requested = args.getOption("--integration") ?: "auto"
     // 必须在 Netty 协程启动前，用普通线程把 AWT Toolkit 初始化好
     ScreenCapture.warmUp()
     val apkPath = args.getOption("--apk")
+    // 自签身份**只在开了 --wss-port 时才生成/读取** —— 不让没用它的人也吃这份开销
+    val tlsMaterial = wssPort?.let { TlsIdentity.ensure(InstanceHome.path().toFile()) }
     val server = DaemonServer(
         port = port,
+        tls = tlsMaterial,
+        wssPort = wssPort,
         pin = pin,
         perm = PermCode(defaultHome()),
         tmux = TmuxSession(session),
         requestedIntegration = requested,
         apkPath = apkPath,
     )
+    if (tlsMaterial != null) {
+        println("[daemon] 加密端口 wss://0.0.0.0:$wssPort（自签证书）")
+        println("[daemon] 证书指纹 SHA-256：${tlsMaterial.fingerprintSha256}")
+        println("[daemon] 手机端应固定这个指纹 —— 换了证书就应当连不上。")
+    }
     // 状态目录先说出来：并排跑两个实例时，这是**一眼分清哪个是哪个**的唯一线索。
     println("[daemon] 状态目录：${InstanceHome.path()}")
     // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定
