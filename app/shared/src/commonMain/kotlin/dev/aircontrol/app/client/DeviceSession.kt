@@ -5,6 +5,7 @@ import dev.aircontrol.app.notify.postAgentExitedNotification
 import dev.aircontrol.app.notify.startKeepAlive
 import dev.aircontrol.app.notify.stopKeepAlive
 import dev.aircontrol.app.store.loadDeviceToken
+import dev.aircontrol.app.store.deviceDisplayName
 import dev.aircontrol.app.store.loadOrCreateDeviceId
 import dev.aircontrol.app.store.saveDeviceToken
 import dev.aircontrol.app.protocol.AcpEvent
@@ -46,7 +47,12 @@ data class Device(
  */
 class DeviceSession(val device: Device) {
 
-    val session = AirSession(clientName = "aircontrol-${device.id}", fp = device.fp).apply {
+    // ⚠️ **名字要报"手机自己"，不要报执行端地址。**
+//
+// 原来是 `"aircontrol-${device.id}"`，而 `device.id` 是**执行端的 host:port** ——
+// 于是执行端的审批提示写的是「设备「aircontrol-<执行端地址>:8080」想连接」，
+// 操作员**根本分不出是哪台手机** ✗（两台手机从同一网络来就一模一样）。
+val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply {
         // 本机安装的稳定标识（一处生成、全局共用）
         deviceId = loadOrCreateDeviceId()
         // 载入已保存的设备令牌：**配对过的机器重连不用再输连接码**
