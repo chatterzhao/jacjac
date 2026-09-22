@@ -19,7 +19,17 @@
 #    （见 TmuxInstaller.bundledTarball）。所以 vendor 要在打包后**手工放到 Contents/vendor**。
 #    **放错了不会报错，只会静默地"没有 tmux"** —— 所以下面有一段自检。
 #
-# 用法：scripts/pack-daemon-jpackage.sh <版本> [--out <目录>] [--type app-image|dmg]
+# ## 各平台的 `--type`（**只有 macOS 的 dmg 是我验过的**）
+#
+# | 系统 | 建议 type | 验证情况 |
+# |---|---|---|
+# | macOS | `dmg` | ✅ 验过：72M，挂载后里面 `Contents/vendor` 两个 tmux 包都在 |
+# | Linux | `deb` / `rpm`（要那两种系统的打包工具）或 `app-image` | ❌ **没验**（要在 Linux 上跑） |
+# | Windows | `msi` / `exe` | ❌ **没验**（要在 Windows 上跑） |
+#
+# 所以 CI 的 matrix 里要**各平台各打一份** —— 这也是下一步要接的活。
+#
+# 用法：scripts/pack-daemon-jpackage.sh <版本> [--out <目录>] [--type app-image|dmg|deb|msi|…]
 set -euo pipefail
 
 cd "$(dirname "$0")/.." || exit 2
@@ -67,9 +77,12 @@ if [ -z "$VENDOR" ]; then
     echo "    先跑 scripts/pack-daemon.sh $VERSION 生成 zip，或放开 daemon/vendor 目录。" >&2
 fi
 
-echo "==> jpackage 构建（${TYPE}，这一步要几十秒）"
+# ⚠️ **必须两段式**：直接 `--type dmg` 时 jpackage 自己先建 app-image 再打包，
+# 中间**没有机会把 vendor 放进 Contents/vendor** —— dmg 里的 app **会缺 tmux**，
+# 而且不报错（只表现为"没有 tmux"）。所以：先出 app-image → 放 vendor → 再从它出安装包。
+echo "==> 第 1 段：app-image（这一步要几十秒）"
 rm -rf "$OUT/AirControl.app"
-"$JPACKAGE" --type "$TYPE" \
+"$JPACKAGE" --type app-image \
     --name AirControl \
     --input "$WORK/input" \
     --main-jar daemon.jar \
@@ -86,6 +99,28 @@ if [ -n "$VENDOR" ]; then
     else
         echo "⚠️  $APP 不存在（--type dmg 时产物是 dmg，vendor 已随 app-image 一起打进去）" >&2
     fi
+fi
+
+# ③.5 安装器形态（dmg/pkg/msi/deb…）从**刚修好的** app-image 出，这样 vendor 一定在里面
+if [ "$TYPE" != "app-image" ]; then
+    echo "==> 第 2 段：从上面的 app-image 出 ${TYPE}"
+    "$JPACKAGE" --type "$TYPE" \
+        --name AirControl \
+        --app-image "$OUT/AirControl.app" \
+        --dest "$OUT" \
+        --app-version "$JPKG_VERSION"
+fi
+
+# ③.6 产物改名成**产品版本**：jpackage 只能把 `1.52` 写进文件名，
+# 而用户认的是 `0.1.52` —— 不改名的话，下载页上会有两个对不上的版本号。
+if [ "$TYPE" != "app-image" ]; then
+    for f in "$OUT"/AirControl-"$JPKG_VERSION".*; do
+        [ -f "$f" ] || continue
+        ext="${f##*.}"
+        target="$OUT/AirControl-${VERSION}.${ext}"
+        mv "$f" "$target"
+        echo "==> 产物：$(basename "$target")"
+    done
 fi
 
 # ④ **自检：位置放错了不会报错，只会静默地"没有 tmux"** —— 所以这里必须验
