@@ -81,5 +81,5 @@ if bad:
     for b in bad[:12]:
         print("   " + b, file=sys.stderr)
     sys.exit(1)
-print(f"✅ roadmap 条目表结构正常（{len(rows)} 条，编号唯一且升序）")
+print(f"✅ roadmap 没有孤立续行（表格行头都在；扫了 §4.2 共 {len(rows)} 条）")
 PY
