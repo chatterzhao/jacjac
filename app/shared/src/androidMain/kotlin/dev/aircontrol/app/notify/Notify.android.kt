@@ -1,8 +1,14 @@
 package dev.aircontrol.app.notify
 
-import android.content.Context
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+
+import android.content.Context
 import androidx.core.app.NotificationCompat
 
 /**
@@ -63,4 +69,40 @@ actual fun startKeepAlive(status: String) {
 actual fun stopKeepAlive() {
     val context = AirAndroidContext.require() ?: return
     runCatching { context.stopService(Intent(context, AirControlService::class.java)) }
+}
+
+/**
+ * 通知允没允许。
+ *
+ * Android 13+ 有运行时权限 `POST_NOTIFICATIONS`；更早的版本看
+ * `areNotificationsEnabled()`（用户可能在系统设置里关掉）。
+ * **两个都查**：低版本没有那个权限，而高版本即使用户授了权也可能在设置里关掉。
+ */
+actual fun isNotifyAllowed(): Boolean {
+    val context = AirAndroidContext.require() ?: return true   // 拿不到上下文就别吓唬人
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) return false
+    }
+    return NotificationManagerCompat.from(context).areNotificationsEnabled()
+}
+
+/**
+ * 跳到本应用的通知设置页。
+ *
+ * 和 `openUrl` 同一个路子：`FLAG_ACTIVITY_NEW_TASK`（调用方不在 Activity 上下文里）
+ * + `runCatching`（精简 ROM 上可能没有这个设置页，那种情况**打不开就打不开**，
+ * 不该把 App 带崩）。
+ */
+actual fun openNotifySettings() {
+    val context = AirAndroidContext.require() ?: return
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
 }

@@ -44,6 +44,8 @@ import dev.aircontrol.app.protocol.AiProfileInfo
 import dev.aircontrol.app.protocol.AcpCommandInfo
 import dev.aircontrol.app.image.ImageBridge
 import dev.aircontrol.app.image.startImagePick
+import dev.aircontrol.app.notify.isNotifyAllowed
+import dev.aircontrol.app.notify.openNotifySettings
 import dev.aircontrol.app.protocol.AcpEvent
 import dev.aircontrol.app.protocol.AcpImage
 import dev.aircontrol.app.protocol.AcpPlanEntryInfo
@@ -133,6 +135,8 @@ internal class ConsolePage : Pager() {
         // 和 refresh() / checkUpdate() / startScan() 是同一个路子。
         DeepLink.onArrive = { uri -> setTimeout(pagerId, 0) { ctx.handleDeepLink(uri) } }
         DeepLink.consumePending()?.let { uri -> setTimeout(pagerId, 0) { ctx.handleDeepLink(uri) } }
+        // 通知有没有被系统关掉：用户是去**系统设置**里改的，我们收不到事件，只能低频看一眼
+        ctx.pollNotifyState()
     }
 
     override fun pageWillDestroy() {
@@ -186,6 +190,39 @@ internal class ConsolePage : Pager() {
                         text(if (ctx.connected) "已连接 · ${ctx.accessLabel()}" else ctx.status)
                         fontSize(13f)
                         color(if (ctx.connected) Color(0xFF5DD37C) else Ds.Color2.link)
+                    }
+                }
+
+                // 通知被关了要**明说**。
+                //
+                // 通知发出去、被系统丢掉 —— 界面上看不出任何差别，而「智能体卡住了
+                // 叫醒你」这件事就静默失效了。那正是本产品最痛的"看不见"。
+                //
+                // ⚠️ **放在这里（状态行下面）而不是转录面板里**：一开始我放进转录面板，
+                // 结果只有切到转录视图才看得见 —— 一个"你叫不醒自己"的警告不该藏起来。
+                // 这里哪个视图都看得见。
+                // 只在实际连着的时候提：没连的时候提它没意义，只会变成噪音。
+                vif({ ctx.connected && !ctx.notifyAllowed && !ctx.notifyHintDismissed }) {
+                    View {
+                        attr {
+                            flexDirectionColumn()
+                            marginTop(6f)
+                            padding(Ds.Space.sm)
+                            backgroundColor(Ds.Color2.agentActive)
+                            borderRadius(Ds.Radius.control)
+                        }
+                        Text {
+                            attr {
+                                text("通知被关了 —— 智能体卡住时叫不醒你")
+                                fontSize(11f)
+                                color(Ds.Color2.agentActiveText)
+                            }
+                        }
+                        View {
+                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(Ds.Space.xs) }
+                            actionButton("去开启", Ds.Color2.warning) { openNotifySettings() }
+                            actionButton("知道了", Ds.Color2.neutralAction) { ctx.notifyHintDismissed = true }
+                        }
                     }
                 }
 
@@ -1034,6 +1071,17 @@ internal class ConsoleCtx(private val pagerId: String) {
     var acpImageNote by observable("")
 
     /**
+     * 通知允没允许。
+     *
+     * 被系统关掉之后通知会**静默消失** —— 界面上看不出差别，而"智能体卡住了
+     * 叫醒你"这件事就再也不发生。所以这里要能问出来，并在关掉时明说。
+     */
+    var notifyAllowed by observable(true)
+
+    /** 用户按过「知道了」就不再念叨（本次运行内有效）。 */
+    var notifyHintDismissed by observable(false)
+
+    /**
      * 命令面板是否展开。
      *
      * agent 会在 `available_commands_update` 里报它能用的斜杠命令 ——
@@ -1861,6 +1909,26 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 换成 `onPostResume` 交付也没用。所以平台侧只把结果放槽里，
         // 我们**在自己的事件循环里**去取。
         pollPickedImage(attempt = 0)
+    }
+
+    /**
+     * 低频看一眼通知有没有被关（自调度，每 [NOTIFY_POLL_MS] 一次）。
+     *
+     * 为什么要轮询：用户是去**系统设置**里改的，回来时我们收不到任何事件；
+     * 而这个状态决定了"叫不醒你"这件事成不成立，不能靠猜。
+     * 5 秒一次、只读一个权限位，代价可以忽略。
+     */
+    fun pollNotifyState() {
+        setTimeout(pagerId, NOTIFY_POLL_MS) {
+            if (!alive) return@setTimeout
+            val now = isNotifyAllowed()
+            if (now != notifyAllowed) {
+                notifyAllowed = now
+                // 重新允许了：把"知道了"也复位，下次真被关掉还会提醒
+                if (now) notifyHintDismissed = false
+            }
+            pollNotifyState()
+        }
     }
 
     /**
@@ -3643,6 +3711,9 @@ private fun ViewContainer<*, *>.transcriptRow(e: AcpEvent) {
  * "我加上去了没 / 有多大"，不是那串字符。
  */
 data class PendingImage(val dataBase64: String, val mimeType: String, val label: String)
+
+/** 通知状态的轮询间隔。用户是去系统设置里改的，回来时收不到事件，只能看一眼。 */
+private const val NOTIFY_POLL_MS = 5_000
 
 /** 等扫码结果的轮询次数上限（200ms × 150 = 30 秒，够扫一次码）。 */
 private const val SCAN_TIMEOUT_TICKS = 150
