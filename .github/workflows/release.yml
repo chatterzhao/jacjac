@@ -187,7 +187,8 @@ jobs:
           ./scripts/pack-daemon-jpackage.sh \
             "${{ needs.meta.outputs.version }}" \
             --out build/installer \
-            --type "${{ matrix.installer }}"
+            --type "${{ matrix.installer }}" \
+            --slug "${{ matrix.slug }}"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -290,7 +291,7 @@ jobs:
           # 只算真正的产物文件；一个都没有就明确报错。
           V="${{ needs.meta.outputs.version }}"
           files=()
-          for f in ./*-"${V}".zip ./*-"${V}".apk; do
+          for f in ./*-"${V}".zip ./*-"${V}".apk ./*-"${V}".dmg ./*-"${V}".deb ./*-"${V}".msi; do
             [ -f "$f" ] && files+=("$f")
           done
           if [ "${#files[@]}" -eq 0 ]; then
