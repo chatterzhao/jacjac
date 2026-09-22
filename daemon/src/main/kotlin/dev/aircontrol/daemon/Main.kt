@@ -2119,9 +2119,22 @@ fun main(args: Array<String>) {
         kotlin.system.exitProcess(if (out.result?.isError == false) 0 else 1)
     }
 
-    // `daemon perm` —— 非交互地管理永久配对码（放在 --home 之后，所以它也能指向别的实例）
-    if (args.firstOrNull() == "perm") {
-        kotlin.system.exitProcess(PermCli.run(args.drop(1).filter { !it.startsWith("--home") }, InstanceHome.path()))
+    // `daemon perm` —— 非交互地管理永久配对码。
+    //
+    // ⚠️ **判断"参数里有没有 perm"，而不是"第一个参数是不是 perm"**。
+    //
+    // 原来看的是 `args.firstOrNull() == "perm"`，而 `--home` 在前面那一行就被消费掉了 ——
+    // 于是 `daemon --home X perm --set Y` 里 firstOrNull 是 `--home`，
+    // **整个分支被跳过、daemon 照常启动**（实测：在 Windows 上白等了十分钟，
+    // 还以为是自己命令写错了）。而多实例（`--home`）是支持的功能，
+    // 于是"给非默认实例设永久码"这件事**根本做不到**。
+    //
+    // 现在取 `perm` **之后**的参数；`--home` 已经在前面的分支里生效了，
+    // 这里不用再自己剥（原来那个 `filter { !it.startsWith("--home") }` 只滤掉旗标、
+    // 它的**值**还会漏进去当位置参数）。
+    val permAt = args.indexOfFirst { it == "perm" }
+    if (permAt >= 0) {
+        kotlin.system.exitProcess(PermCli.run(args.drop(permAt + 1), InstanceHome.path()))
     }
 
     // 传输加密（可选）。**不传就还是明文** —— 手机端还没做完"固定指纹"那一半，
