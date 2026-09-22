@@ -12,6 +12,7 @@ import dev.aircontrol.app.protocol.AcpAuth
 import dev.aircontrol.app.protocol.AcpCancel
 import dev.aircontrol.app.protocol.AcpEvent
 import dev.aircontrol.app.protocol.AcpHistory
+import dev.aircontrol.app.protocol.AcpImage
 import dev.aircontrol.app.protocol.AcpPrompt
 import dev.aircontrol.app.protocol.AcpState
 import dev.aircontrol.app.protocol.AcpTurnDone
@@ -281,10 +282,15 @@ class AirSession(
         }
     }
 
-    /** 在结构化会话里跑一轮。 */
-    fun acpPrompt(text: String) {
+    /**
+     * 在结构化会话里跑一轮。
+     *
+     * [images] 里的图片**在手机侧就已经缩过并编好 base64**（见 `ImageBridge`）——
+     * 这里只负责把它们挂上协议。
+     */
+    fun acpPrompt(text: String, images: List<AcpImage> = emptyList()) {
         scope.launch {
-            runCatching { send(encodeMessage(AcpPrompt(text))) }
+            runCatching { send(encodeMessage(AcpPrompt(text, images))) }
                 .onFailure { notifyError("发送失败：${it.message}") }
         }
     }

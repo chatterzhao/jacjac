@@ -1401,17 +1401,45 @@ class DaemonServer(
      * 这个死锁是 `AcpWiringE2ETest` 抓出来的 —— 单元测试看不见它，
      * 因为单元测试直接调 `agent.send`，不经过 WS 接收循环。
      */
-    private suspend fun WebSocketSession.handleAcpPrompt(text: String) {
+    private suspend fun WebSocketSession.handleAcpPrompt(
+        text: String,
+        images: List<dev.aircontrol.daemon.protocol.AcpImage> = emptyList(),
+    ) {
         val agent = acp
         if (agent == null) {
             sendJson(Error("E_NO_ACP", "还没有结构化会话 —— 先在智能体列表里打开一个标注了结构化的 CLI。"))
             return
         }
-        if (text.isBlank()) return
-        println("[daemon] ACP 发一轮：${text.take(40)}")
+        // 只有文本也没图 = 空消息，直接丢（真 agent 收到空的会当成一次空提问）
+        if (text.isBlank() && images.isEmpty()) return
+
+        // ⚠️ **能力校验不能只在界面上做。**
+        //
+        // 界面按 `AcpState.promptImage` 决定给不给图片入口，但那是**界面层**的事：
+        // 老客户端、或者有人直接发协议帧，都能把图塞进来。
+        // 而给一个不支持图片的 agent 发 image block，对端要么拒（-32602）、
+        // 要么按它自己的理解处理 —— 两种都是"用户以为发出去了，其实没有"。
+        // 所以这里**明确回绝**，而不是默默把图丢掉。
+        if (images.isNotEmpty() && !agent.state().promptImage) {
+            sendJson(
+                Error(
+                    "E_NO_IMAGE",
+                    "这个 CLI 没报图片输入能力（promptCapabilities.image），" +
+                        "图片没发出去。可以只发文字，或者换一个支持图片的 CLI。",
+                ),
+            )
+            return
+        }
+        println(
+            "[daemon] ACP 发一轮：${text.take(40)}" +
+                if (images.isEmpty()) "" else "（附 ${images.size} 张图）",
+        )
         agentScope.launch {
             runCatching {
-                val turn = agent.send(text)
+                val turn = agent.send(
+                    text,
+                    images.map { dev.aircontrol.daemon.agent.acp.AcpPromptImage(it.dataBase64, it.mimeType) },
+                )
                 println("[daemon] ACP 一轮结束：${turn.stopReason}")
                 // stopReason 是**对端说的**：refusal / max_tokens / cancelled / end_turn
                 // 是不同的事，界面该给的反馈也不同
@@ -1583,7 +1611,7 @@ class DaemonServer(
                 is OpenAgent -> openAgent(msg.command, msg.forceTerminal)
 
                 // ── 结构化（ACP）会话：转录视图那一条 ───────────────────────
-                is AcpPrompt -> handleAcpPrompt(msg.text)
+                is AcpPrompt -> handleAcpPrompt(msg.text, msg.images)
                 // ACP 一个会话同时只有一轮，所以不用带 id（见 AcpCancel 的注释）
                 is AcpCancel -> acp?.cancelTurn()
                 is AcpAuth -> handleAcpAuth(msg.methodId)

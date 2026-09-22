@@ -12,6 +12,8 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import dev.aircontrol.app.deeplink.DeepLink
 import dev.aircontrol.app.clip.ClipboardBridge
+import dev.aircontrol.app.image.ImageBridge
+import dev.aircontrol.app.image.PickedImage
 import dev.aircontrol.app.scan.ScanBridge
 import com.tencent.kuikly.core.render.android.adapter.KuiklyRenderAdapterManager
 import com.tencent.kuikly.core.render.android.IKuiklyRenderExport
@@ -39,6 +41,97 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         ScanBridge.deliver(result.contents)
     }
 
+    /**
+     * 选图。用 `GetContent` 传 MIME 通配而不是 `PickVisualMedia` ——
+     *（前者只要求传一个 MIME 字符串，旧机上也能用；后者要求较新的 androidx activity。）
+     */
+    /**
+     * 选图结果**先存下来**，等 `onPostResume` 再回给 Kuikly。
+     *
+     * ⚠️ 交付时机不是"越快越好"，而是**根本不能从这里回灌 Kuikly**。
+     *
+     * 相册回来时那条调用栈是 Activity 的；在上面碰任何 Kuikly API
+     *（连 `setTimeout` 都算）都会断言失败直接 FATAL。实测踩过两次：
+     * 直接在结果回调里改状态崩、改用 `onPostResume` 交付**也**崩。
+     * Kuikly 的桥 API 要的不是"Android 主线程"，是**它自己的调用栈**。
+     *
+     * 所以 `ImageBridge.deliver` 现在**只把结果放槽里**，
+     * Kuikly 侧用自己的 `setTimeout` 轮询去取。
+     */
+    private var pendingPickedImage: PickedImage? = null
+    private var hasPendingPickedImage = false
+
+    private val imageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        pendingPickedImage = uri?.let { readScaledImage(it) }
+        hasPendingPickedImage = true
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        if (hasPendingPickedImage) {
+            hasPendingPickedImage = false
+            val picked = pendingPickedImage
+            pendingPickedImage = null
+            ImageBridge.deliver(picked)
+        }
+    }
+
+    /**
+     * 读图 → **缩到长边 1600px 以内** → JPEG 85 → base64。
+     *
+     * 为什么要缩：相册原图 3–8MB，base64 后再涨三分之一，而 daemon 的入站帧
+     * 上限是 16MB。不缩的话一条带图的消息就可能顶穿上限，表现是"发出去没反应"。
+     *
+     * 为什么 1600px：足够让多模态模型看清截图里的文字与界面，
+     * 又不至于让一条消息变得又大又慢（实测 1600px / JPEG 85 大约 200–500KB）。
+     */
+    private fun readScaledImage(uri: android.net.Uri): PickedImage? = runCatching {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+
+        val opts = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, MAX_IMAGE_EDGE)
+        }
+        val bitmap = contentResolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, opts)
+        } ?: return@runCatching null
+
+        // 再按比例精确缩一次（inSampleSize 只能取 2 的幂，可能仍大于上限）
+        val scaled = scaleDown(bitmap, MAX_IMAGE_EDGE)
+        val out = java.io.ByteArrayOutputStream()
+        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+        if (scaled !== bitmap) scaled.recycle()
+        bitmap.recycle()
+        val bytes = out.toByteArray()
+        PickedImage(
+            dataBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+            mimeType = "image/jpeg",
+            approxBytes = bytes.size,
+        )
+    }.getOrNull()
+
+    /** `inSampleSize` 只能取 2 的幂：取到"再缩就小于目标"的那一档。 */
+    private fun sampleSizeFor(w: Int, h: Int, maxEdge: Int): Int {
+        var sample = 1
+        while (w / (sample * 2) >= maxEdge && h / (sample * 2) >= maxEdge) sample *= 2
+        return sample
+    }
+
+    private fun scaleDown(src: android.graphics.Bitmap, maxEdge: Int): android.graphics.Bitmap {
+        val longEdge = maxOf(src.width, src.height)
+        if (longEdge <= maxEdge) return src
+        val ratio = maxEdge.toFloat() / longEdge
+        return android.graphics.Bitmap.createScaledBitmap(
+            src,
+            (src.width * ratio).toInt().coerceAtLeast(1),
+            (src.height * ratio).toInt().coerceAtLeast(1),
+            true,
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 必须先于 onAttach：截图是 base64 data URI，默认适配器不认
@@ -50,6 +143,7 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         // 相机权限由 zxing 的扫码界面自己申请（manifest 里已声明）。
         // 剪贴板要用 Context；这里是唯一拿得到的地方（Kuikly 页面回调里只有页面 id）。
         ClipboardBridge.appContext = applicationContext
+        ImageBridge.launcher = { imageLauncher.launch("image/*") }
         ScanBridge.launcher = {
             scanLauncher.launch(
                 ScanOptions()
@@ -136,3 +230,6 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         const val REQUEST_NOTIFICATIONS = 100
     }
 }
+
+/** 图片长边上限（见 `readScaledImage` 的注释）。 */
+private const val MAX_IMAGE_EDGE = 1600
