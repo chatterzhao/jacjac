@@ -104,7 +104,7 @@ object AiSetupCli {
         val shells = ShellConfig.detectShells(home)
         println()
         if (shells.isEmpty()) {
-            println("检测到的终端：**一个都没有**")
+            println("检测到的终端：一个都没有")
             println("  （别名没有地方可写——但档案本身仍然可以建）")
         } else {
             println("检测到的终端：")
@@ -168,7 +168,7 @@ object AiSetupCli {
         println()
         println("将创建：${spec.name}")
         if (perm == AiProfile.Permission.AUTO) {
-            println("⚠️  这是**完全权限**档位——AI 在执行端可以不经确认直接操作。")
+            println("⚠️  这是完全权限档位——AI 在执行端可以不经确认直接操作。")
         }
         print("确认？[y/N] ")
         if (readLine()?.trim()?.lowercase() !in listOf("y", "yes")) {

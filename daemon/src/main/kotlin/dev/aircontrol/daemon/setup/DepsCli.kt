@@ -46,7 +46,7 @@ object DepsCli {
         val deps = Dependencies.all(home)
         println()
         println("── 环境依赖 ─────────────────────────────────────────────")
-        println("这些都是**可选**的：没有也能用，只是会少几个能力。")
+        println("这些都是可选的：没有也能用，只是会少几个能力。")
         println()
         deps.forEach { dep ->
             val mark = if (dep.present) "✓ 已安装" else "— 未安装"

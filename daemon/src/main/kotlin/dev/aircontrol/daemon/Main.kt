@@ -650,7 +650,7 @@ class DaemonServer(
                                 Error(
                                     "E_NOT_TRUSTED",
                                     "执行端没有确认这次连接（$why）。" +
-                                        "需要有人在**执行端那个终端窗口**里按 y 同意。",
+                                        "需要有人在执行端那个终端窗口里按 y 同意。",
                                 ),
                             )
                             delay(150)

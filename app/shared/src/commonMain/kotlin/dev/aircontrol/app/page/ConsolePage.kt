@@ -423,7 +423,7 @@ internal class ConsolePage : Pager() {
                                 attr {
                                     text(
                                         "⚠️ 这个 CLI 只给了「以后都允许 / 以后都拒绝」两个选项，" +
-                                            "点下去**永久生效**，不是只这一次。",
+                                            "点下去永久生效，不是只这一次。",
                                     )
                                     fontSize(12f)
                                     color(Ds.Color2.text)
@@ -3329,7 +3329,7 @@ private fun ViewContainer<*, *>.acpStatusBar(ctx: ConsoleCtx, st: AcpState?) {
                         attr {
                             text(
                                 if (m.terminal) {
-                                    "· ${m.name}：要在**终端视图**里跑它的登录界面（这条我们代不了）"
+                                    "· ${m.name}：要在终端视图里跑它的登录界面（这条我们代不了）"
                                 } else {
                                     "· ${m.name}：点这里让我走它的登录流程"
                                 },
