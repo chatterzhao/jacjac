@@ -1170,6 +1170,33 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 刚刚发生、还值得说一句的事；几秒后自动清空。 */
     var notice by observable("")
 
+    /** 设置浮层里那个 Scroller —— 用来把表单滚到底（按钮在底部）。 */
+    var formScrollerRef: ViewRef<ScrollerView<*, *>>? = null
+
+    /**
+     * 键盘弹起后把表单滚到底，让「连接并保存」露在键盘上方。
+     *
+     * ⚠️ **为什么必须有它**：`pageHeight` 不随键盘缩小（探测盒实测），
+     * 所以按钮没法"固定" ✗；而表单**自己能滚** ✓（实测手滑一下按钮就出来了）——
+     * 缺的只是"自动"这两个字。
+     */
+    fun scheduleFormScroll() {
+        // 键盘有弹出动画；等它稳定再滚，否则算出来的可视高度还是旧的
+        setTimeout(pagerId, 700) { scrollFormToBottom() }
+    }
+
+    /** 抄 `scrollTranscriptToBottom`：目标位置**自己算**，不赌平台夹越界值。 */
+    private fun scrollFormToBottom() {
+        setTimeout(pagerId, 0) {
+            val scroller = formScrollerRef?.view ?: return@setTimeout
+            runCatching {
+                val contentH = scroller.contentView?.frame?.height ?: return@runCatching
+                val viewH = scroller.frame.height
+                scroller.setContentOffset(0f, (contentH - viewH).coerceAtLeast(0f), false)
+            }
+        }
+    }
+
     /** 提示的世代号：后一条消息会作废前一条的撤除计时 ✓。 */
     private var noticeSeq = 0
 
@@ -2767,6 +2794,18 @@ private fun ViewContainer<*, *>.labeledField(
     hint: String,
     placeholder: String,
     value: String,
+    /**
+     * 用户点进这个输入框时叫一下。
+     *
+     * ⚠️ 存在的理由：软键盘一起来，**表单底部的按钮被推到可视区外** ✗ ——
+     * 而 Kuikly 的 `pageHeight` **不随键盘缩小** ✗（2026-09-22 探测盒实测），
+     * "把按钮固定在浮层底部"这条根本不通 ✗。能走的只剩**让表单自己滚** ✓。
+     *
+     * ⚠️ **必须排在 `onChange` 前面** —— 调用方用的是尾 lambda（`{ onChange }`），
+     * 而 Kotlin 把尾 lambda 绑给**最后一个**参数；`onTap` 若排最后，
+     * 那个 lambda 就会绑错、`onChange` 反而没传（实测编译报"Too many arguments"）。
+     */
+    onTap: () -> Unit = {},
     onChange: (String) -> Unit,
 ) {
     Text { attr { text(title); fontSize(13f); color(Color(0xFFCFD8DC)); marginTop(12f) } }
@@ -2790,7 +2829,10 @@ private fun ViewContainer<*, *>.labeledField(
             height(42f)
         }
         ref { it.view?.setText(value) }
-        event { textDidChange { onChange(it.text) } }
+        event {
+            textDidChange { onChange(it.text) }
+            click { onTap() }
+        }
     }
 }
 
@@ -5346,6 +5388,8 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
         }
 
         Scroller {
+            // 挂 ref：`scheduleFormScroll()` 靠它把表单滚到底 ✓（顺序与 attr 无关）
+            ref { ctx.formScrollerRef = it }
             // ⚠️ 用**算出来的高度**，不用 `flex(1f)`。
             // Kuikly 的 `flex(1f)` 只 grow 不 shrink——Scroller 会按内容高度撑开，
             // 于是最底下的内容（比如「关于」里的下载地址）被顶到可视区外，
@@ -5551,6 +5595,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             vif({ ctx.newConnOpen && ctx.connectMode == MODE_IP }) {
                 labeledField(
                     title = "地址",
+                    onTap = { ctx.scheduleFormScroll() },
                     hint = "执行端那台机器的地址。启动执行端时终端里会打印；" +
                         "用 Tailscale 就是 100.x.x.x，同一 Wi-Fi 下就是电脑的内网地址。",
                     // ⚠️ placeholder 里**绝不能放真实 IP**——它会随 APK 发到每个用户手上。
@@ -5562,6 +5607,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
                 labeledField(
                     title = "端口",
+                    onTap = { ctx.scheduleFormScroll() },
                     hint = "默认 8080。启动执行端时用 --ws-port 指定，没改就填 8080。",
                     placeholder = "8080",
                     value = ctx.portText,
@@ -5569,6 +5615,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
                 labeledField(
                     title = "连接码（PIN）",
+                    onTap = { ctx.scheduleFormScroll() },
                     // 连接码现在是**随机、限时、一次性的**（照远程桌面软件那套），
                     // 所以提示要跟着改——再说"启动时用 --pin 指定"会让人以为它是固定的。
                     // ⚠️ 这里原来只说一次性码。而永久码是**一等公民**了（`daemon perm`），
