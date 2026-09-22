@@ -111,6 +111,34 @@ class PermCode(private val home: Path) {
      */
     fun rotate(): String = generate()
 
+    /**
+     * 用一个**指定的**码，而不是随机生成。
+     *
+     * 为什么需要它：随机生成时只有控制台那一瞬间会显示明文，
+     * 之后只剩下哈希 —— **想给多台机器配同一个已知的码，或者把它记进密码管理器，
+     * 就必须能自己指定**。
+     */
+    fun set(code: String): String {
+        val normalized = code.trim()
+        require(normalized.length == LENGTH) {
+            "永久码必须是 $LENGTH 位（你给了 ${normalized.length} 位）"
+        }
+        require(normalized.all { it in ALPHABET }) {
+            "永久码只允许这些字符：$ALPHABET"
+        }
+        hash = sha256(normalized)
+        display = normalized
+        writeSecurely(hash)
+        return normalized
+    }
+
+    /** 删掉永久码（从此不再接受它）。**已配对的设备不受影响**——它们用设备令牌。 */
+    fun clear() {
+        hash = ""
+        display = ""
+        runCatching { file.toFile().delete() }
+    }
+
     /** 有没有配过永久码。 */
     val exists: Boolean get() = hash.isNotBlank()
 
