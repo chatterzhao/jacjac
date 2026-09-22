@@ -331,8 +331,9 @@
 | # | 事项 | 现状 |
 |---|---|---|
 | 1 | ~~「热切换智能体」实现还是改说法~~ | ✅ **已定**：是文档描述错误，三处已改成一机多智能体，不需要实现热切换 |
-| 2 | 权限模式除 `auto` 外还有哪些 | 目前只定义了 `auto`（完全权限） |
-| 3 | `auto` 是不是默认值 | 若默认，界面首次进入要明确提示 |
+| 2 | ~~权限模式除 `auto` 外还有哪些~~ | ✅ **已查清（原描述过时）**：枚举里有两个 —— `ask`（每次询问）与 `auto`（完全权限），不是只有一个。见 `AiProfile.Permission`。 |
+| 3 | ~~`auto` 是不是默认值~~ | ✅ **已查清：不是**。默认是 `ask`（`Permission.of(...) ?: Permission.ASK`）。所以「首次进入要明确提示完全权限」这条**不需要做** —— 完全权限必须显式选。 |
+| 3.1 | **`auto` 档位对 opencode 还没实现** | 原来代码里挂着 `TODO(待验证)`。这轮查清了：**`opencode acp` 不接受 `--auto`**（它的选项里没有），它走的是**配置** —— `permission` 对象可按工具设 `ask`/`allow`/`deny`；而且这条路**实测有效**（用 `OPENCODE_CONFIG` 写 `permission.bash = ask` 起 daemon，opencode 真的发了 `session/request_permission`）。所以完全权限对 opencode 要靠**注入配置**而不是加参数：**路径已知、尚未实现**。cline / dsh 仍未查证。⚠️ 这是**危险档位**，实现前要先把「用户以为自己开了什么」讲清楚。 |
 | 4 | dsh 的配置指定方式 | 未查到官方约定 |
 | 5 | 开源与否 / 收费方式 | 明确说**先不谈** |
 | 6 | ~~Windows 上没有 tmux，会话保持怎么办~~ | ✅ **已定：接受降级**。查证结论：**官方 tmux 不支持 Windows** —— 它自己的 README 明写 "runs on OpenBSD, FreeBSD, NetBSD, Linux, macOS and Solaris"，官方构建也只有 linux/macos；上游那个 Cygwin 支持的 PR 被关且未合并。旁路都各有代价：Cygwin/MSYS2 的 tmux 跑在 POSIX 层、**看到的是 MSYS2 进程而不是原生 Windows 程序**；WSL 的 tmux 完整但驱动的是 Linux；`psmux`（原生 Rust，★3.5k）宣称 tmux 兼容但属第三方、兼容度未实测。自己做会话保持可行（`PtySession` + 我们自己的 `TerminalScreen` 都在），但要把屏幕权威从 tmux 移到自己身上。**当前决定：不值得，先接受降级** |

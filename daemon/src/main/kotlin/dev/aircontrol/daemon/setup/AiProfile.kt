@@ -168,8 +168,22 @@ object AiProfile {
         permission == Permission.ASK -> ""
         tool == Tool.CLAUDE -> " --dangerously-skip-permissions"
         tool == Tool.CODEX -> " --dangerously-bypass-approvals-and-sandbox"
-        // TODO(待验证)：opencode / cline / dsh 的完全权限开关。
-        // 没验证之前**不写**——写错了比不写危险得多。
+        // **opencode：查过了，ACP 模式下没有这样的命令行开关。**
+        //
+        // `opencode acp --help` 的选项只有 --print-logs / --log-level / --pure /
+        // --port / --hostname / --mdns / --mdns-domain / --cors / --cwd —— **没有 `--auto`**
+        //（`--auto` 是 `opencode` 主命令的，不是 `acp` 子命令的）。
+        //
+        // 它走的是**配置**：`permission` 对象可以按工具分别设 `ask` / `allow` / `deny`
+        //（键有 read / edit / bash / webfetch …，对着它的 config schema 抄的）。
+        // 而且这条路**实测有效**：用 `OPENCODE_CONFIG` 指一份 `permission.bash = ask`
+        // 的配置起 daemon，opencode 真的发了 `session/request_permission`。
+        //
+        // 所以完全权限对 opencode 要靠**注入配置**（不是加参数）—— 可行，但**还没做**。
+        // 没做之前**不要**在这里返回任何东西：写错了比不写危险得多
+        //（用户以为开了完全权限、其实没开，或者反过来）。
+        //
+        // cline / dsh 仍未查证。
         else -> ""
     }
 
