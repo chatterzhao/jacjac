@@ -205,7 +205,18 @@ class AirSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notifyState(SessionState.CLOSED, "连接失败：${e.message ?: e::class.simpleName}")
+                // ⚠️ **别只看异常。** 实测：证书不匹配时客户端拿到的是
+                //     java.io.EOFException: Failed to parse HTTP response: the server
+                //     prematurely closed the connection
+                // —— 一个**没有 cause 链**的裸 EOFException，而"连接码不对"抛出来的
+                // **一模一样**。所以异常本身分不出"对面不是那台机器"和"码过期了"。
+                // 真正能区分的是信任管理器留下的记号（见 PinGuard 的注释）。
+                val detail = if (PinGuard.takeMismatch() != null) {
+                    CERT_CHANGED_MESSAGE
+                } else {
+                    "连接失败：${e.message ?: e::class.simpleName}"
+                }
+                notifyState(SessionState.CLOSED, detail)
                 return@launch
             }
             supervise()
@@ -435,6 +446,18 @@ class AirSession(
                 throw e
             } catch (e: Exception) {
                 if (terminated.get()) return
+                // 证书不对：**重试一万次也不会变对**，而且它意味着"对面可能不是同一台机器"。
+                // 一直显示"重连中"会让用户以为只是网络不好 —— 那是最糟的结果：
+                // 一个安全事件被当成网络抖动。
+                if (PinGuard.takeMismatch() != null) {
+                    notifyState(SessionState.CLOSED, CERT_CHANGED_MESSAGE)
+                    return
+                }
+                // 其余失败原来**被吞了**，界面只有"重连中（第 N 次）"，永远不知道原因
+                notifyState(
+                    SessionState.RECONNECTING,
+                    "重连中（第 $attempt 次）：${e.message ?: e::class.simpleName}",
+                )
             }
         }
     }
@@ -548,3 +571,17 @@ class AirSession(
 
 /** KMP 可用的当前毫秒（kotlin.time 不依赖 JVM）。 */
 internal expect fun nowMillis(): Long
+
+/**
+ * 证书变了时给用户看的话。
+ *
+ * 前面那个标记是给界面**认**的（跟 E_NOT_TRUSTED / E_THROTTLED 一个路子）：
+ * 光看异常分不出"证书问题"和"连接被掐断"（实测两者是同一个裸 EOFException），
+ * 而把证书问题误报成"连接码不对"会让用户跑去终端抄新码 —— **完全没用，问题在证书**。
+ *
+ * 说清三件事：**发生了什么**、**可能的两种原因**、**能怎么办**。不吓人，但也不含糊 ——
+ * 这是安全提示，含糊等于没有。
+ */
+internal const val CERT_CHANGED_MESSAGE =
+    "E_CERT_CHANGED:连不上：对方的证书和上次不一样（可能是它换过证书，也可能有人在中间）。" +
+        "要连它就重新配一次对 —— 先确认那真的是你的机器。"
