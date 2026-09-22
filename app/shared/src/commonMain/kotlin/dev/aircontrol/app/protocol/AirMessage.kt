@@ -271,7 +271,15 @@ data class Ping(val ts: Long) : AirMessage
 
 @Serializable
 @SerialName("pong")
-data class Pong(val ts: Long) : AirMessage
+data class Pong(
+    val ts: Long,
+    /** 执行端从手机收了多少字节。口径是 WebSocket 帧载荷，不含 TLS/HTTP 头。 */
+    val upBytes: Long = 0,
+    /** 执行端发给手机多少字节（终端输出、状态推送、屏幕帧）。 */
+    val downBytes: Long = 0,
+    /** downBytes 里屏幕帧占的部分 —— 通常是大头。 */
+    val screenBytes: Long = 0,
+) : AirMessage
 
 /** 与 daemon 保持一致的 JSON 配置。 */
 val airJson: Json = Json {

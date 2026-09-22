@@ -137,6 +137,14 @@ class AirSession(
      */
     var onRtt: ((Long) -> Unit)? = null
 
+    /**
+     * 服务端报回来的流量（上行 / 下行 / 其中屏幕占多少）。
+     *
+     * 搭心跳的车 —— 所以**只有按过心跳才更新**。这是刻意的（不为统计加定时器），
+     * 但要说清楚：它不是实时计数器，是"上次心跳那一刻的累计值"。
+     */
+    var onTraffic: ((Long, Long, Long) -> Unit)? = null
+
     private var host = ""
     private var port = 0
     private var pin = ""
@@ -515,6 +523,7 @@ class AirSession(
                 // 那是本机发出去的时刻，不依赖两端时钟同步。
                 lastPingAt = -1L
                 onRtt?.invoke(nowMillis() - msg.ts)
+                onTraffic?.invoke(msg.upBytes, msg.downBytes, msg.screenBytes)
             }
             // 服务端发来设备令牌 → 存下来，之后重连免连接码
             is Paired -> {
