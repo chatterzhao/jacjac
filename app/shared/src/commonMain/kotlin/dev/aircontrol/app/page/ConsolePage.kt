@@ -1530,7 +1530,11 @@ internal class ConsoleCtx(private val pagerId: String) {
                             updateUrl = result.apkUrl ?: result.pageUrl
                             updateCandidates.clear()
                             result.candidates.forEach { updateCandidates.add(it) }
-                            "有新版本 ${result.latest}（当前 $CLIENT_VERSION）· 来自${result.source}"
+                            // 把这一版的**变化**也说出来 —— 以前只有"有新版本"，
+                            // 用户在手机上看不到 release 页面，等于只被告知"变了"却不知道变了什么。
+                            // notes 来自 latest.json；老版本没这个字段，空串就不加这段。
+                            "有新版本 ${result.latest}（当前 $CLIENT_VERSION）· 来自${result.source}" +
+                                if (result.notes.isNotBlank()) "\n\n这版的变化：${result.notes}" else ""
                         } else {
                             "已是最新（$CLIENT_VERSION）· 来自${result.source}"
                         }

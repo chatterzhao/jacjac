@@ -141,6 +141,14 @@ sealed interface UpdateResult {
         val pageUrl: String = DOWNLOAD_PAGE,
         /** 可选的下载源，按**探测出的速度**排好序（空的表示没探到）。 */
         val candidates: List<DownloadSource> = emptyList(),
+        /**
+         * 这一版**用户可见的变化**（一句话）。
+         *
+         * 来自 `latest.json` 的 `notes` 字段 —— 以前只说"有新版本"、
+         * **不说变了什么**，而手机上看不到 release 页面。
+         * 空串 = 那一版没写（老版本的 latest.json 里就没这个字段）。
+         */
+        val notes: String = "",
     ) : UpdateResult
 
     /** 被限流了。不是故障，等一下再来。 */
@@ -292,6 +300,13 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
                         source = source.name,
                         apkUrl = apkAssetUrl(obj),
                         pageUrl = if (source.name.startsWith("gitee")) GITEE_PAGE else DOWNLOAD_PAGE,
+                        // 老版本的 latest.json 里没有这个字段 → 取不到就是空串。
+                        // ⚠️ 用 `element` 而不是别的名字：这个作用域里解析出来的是它。
+                        // 而且有些源返回的是**数组**（RELEASE_ARRAY），`jsonObject` 会抛
+                        // → 所以包一层 runCatching，取不到就当没有。
+                        notes = runCatching {
+                            element.jsonObject["notes"]?.jsonPrimitive?.content
+                        }.getOrNull().orEmpty(),
                     )
                 }
             }
