@@ -69,6 +69,8 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     /** 画布：所有块贴在这上面，由它承当前画面。 */
     private var canvasBitmap: Bitmap? = null
+    /** 画面是否旋转 90°（由 `rotate` prop 控制）。 */
+    private var rotate90 = false
     private var canvasValid = false
     private var keyframePending = false
 
@@ -114,6 +116,11 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         }
         "maxFps" -> {
             maxFps = (propValue as? Number)?.toInt() ?: 5
+            true
+        }
+        "rotate" -> {
+            rotate90 = propValue as? Boolean ?: false
+            invalidate()
             true
         }
         "status" -> {
@@ -296,14 +303,27 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         val bitmap = canvasBitmap ?: return
         if (bitmap.width <= 0 || bitmap.height <= 0) return
         // 等比铺满，留黑边——不拉伸变形，看清楚比填满重要
-        val scale = minOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
+        //
+        // ⚠️ 旋转时"能用的框"要**换个方向**算 —— 否则横着的画面竖着放进来
+        // 仍然按竖框缩，白转一场（画面一点没变大）。
+        val availW = if (rotate90) height.toFloat() else width.toFloat()
+        val availH = if (rotate90) width.toFloat() else height.toFloat()
+        val scale = minOf(availW / bitmap.width, availH / bitmap.height)
         val dw = bitmap.width * scale
         val dh = bitmap.height * scale
         val left = (width - dw) / 2f
         val top = (height - dh) / 2f
         srcRect.set(0, 0, bitmap.width, bitmap.height)
         dstRect.set(left, top, left + dw, top + dh)
-        canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
+        if (rotate90) {
+            // 绕视图中心转 90°：转完之后 dst 框显示成 (dh × dw)，正好落进可用区域
+            canvas.save()
+            canvas.rotate(90f, width / 2f, height / 2f)
+            canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
+            canvas.restore()
+        } else {
+            canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
+        }
     }
 
     override fun onDetachedFromWindow() {
