@@ -24,38 +24,60 @@ package dev.aircontrol.app.scan
  */
 object ScanBridge {
 
-    /**
-     * 宿主注册的启动器：真正去调起扫码界面。
-     *
-     * 返回结果由宿主在拿到 Activity 回调后调 [deliver] 送回来。
-     */
+    /** 宿主注册的启动器：真正去调起扫码界面。 */
     var launcher: (() -> Unit)? = null
 
-    private var pending: ((String?) -> Unit)? = null
+    @Volatile
+    private var result: String? = null
 
-    /** Kuikly 侧发起一次扫码。 */
-    fun start(onResult: (String?) -> Unit) {
+    @Volatile
+    private var landed = false
+
+    /** Kuikly 侧发起一次扫码（只负责**调起**，不等结果）。 */
+    fun start() {
+        result = null
+        landed = false
         val launch = launcher
         if (launch == null) {
-            onResult(null) // 宿主没注册（理论上不会）：当作取消
+            landed = true   // 宿主没注册：当作"这次没扫到"，别让调用方一直等
             return
         }
-        pending = onResult
         launch()
     }
 
-    /** 宿主送回结果。内容为 null＝用户取消或识别失败。 */
-    fun deliver(result: String?) {
-        val callback = pending ?: return
-        pending = null
-        callback(result)
+    /**
+     * 宿主送回结果。**只存下来，不回调 Kuikly。**
+     *
+     * ⚠️ 与 `ImageBridge.deliver` 同一条纪律，理由也一样：
+     *
+     * 扫码界面是全屏的，返回时我们的 Activity 处于"还没重新可见"的窗口里
+     *（实测：进程没杀、Activity 还在，只是 `visible=false`）。
+     * **Kuikly 的渲染面在未重新挂上的那段时间里，桥 API 会断言失败直接 FATAL**
+     * —— 连 `setTimeout` 都算。传图那条路就是这么崩的（栈顶 `BridgeManager.setTimeout`），
+     * 而且换成 `onPostResume` 交付**也**崩：那个点太早，渲染面还没挂回来。
+     *
+     * 所以平台侧只负责把结果放进槽里，Kuikly 侧用自己的 `setTimeout` 轮询去取。
+     * 这样**平台回调里一个 Kuikly API 都不碰** —— 它不可能再引入那个崩溃。
+     */
+    fun deliver(scanned: String?) {
+        result = scanned
+        landed = true
+    }
+
+    /** 结果到了没有（Kuikly 侧轮询用）。 */
+    fun hasResult(): Boolean = landed
+
+    /** 取走结果并清空（取过一次就没了，避免重复处理同一次扫码）。 */
+    fun takeResult(): String? {
+        if (!landed) return null
+        landed = false
+        val r = result
+        result = null
+        return r
     }
 }
 
 /**
- * 打开相机扫码，把扫到的字符串回调回来。
- *
- * [onResult] 收到 null 表示**取消或失败**——调用方不用区分原因，
- * 都是「这次没扫到」。
+ * 调起相机扫码（不等结果，结果由调用方轮询 [ScanBridge] 取）。
  */
-expect fun scanQrCode(onResult: (String?) -> Unit)
+expect fun startQrScan()

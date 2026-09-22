@@ -63,7 +63,8 @@ import dev.aircontrol.app.design.IconKeyboard
 import dev.aircontrol.app.deeplink.DeepLink
 import dev.aircontrol.app.deeplink.DeepLinkAction
 import dev.aircontrol.app.deeplink.parseDeepLink
-import dev.aircontrol.app.scan.scanQrCode
+import dev.aircontrol.app.scan.ScanBridge
+import dev.aircontrol.app.scan.startQrScan
 import dev.aircontrol.app.store.loadDeviceToken
 import dev.aircontrol.app.store.loadOrCreateDeviceId
 import dev.aircontrol.app.store.ConnEntry
@@ -1891,6 +1892,32 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     /**
+     * 在自己的事件循环里等扫码结果，每 200ms 看一眼，最多等 [SCAN_TIMEOUT_TICKS] 次。
+     *
+     * 为什么轮询而不是让平台回调：见调用点那段注释（Kuikly 的桥 API
+     * 在"从全屏界面返回、渲染面还没挂回来"的窗口里会断言）。
+     */
+    private fun pollScanResult(attempt: Int) {
+        setTimeout(pagerId, 200) {
+            if (!alive) return@setTimeout
+            if (!ScanBridge.hasResult()) {
+                if (attempt < SCAN_TIMEOUT_TICKS) pollScanResult(attempt + 1)
+                return@setTimeout
+            }
+            val raw = ScanBridge.takeResult()
+            if (raw.isNullOrBlank()) {
+                // 取消和识别失败不区分：对用户都是「这次没扫到」
+                scanNote = "没扫到（取消了，或二维码不清晰）"
+                return@setTimeout
+            }
+            pairingText = raw
+            scanNote = "已扫到，正在连接…"
+            pair()
+            settingsOpen = false
+        }
+    }
+
+    /**
      * 把转录区滚到最底部。
      *
      * 两处细节，都是必需的：
@@ -2233,20 +2260,9 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     fun startScan() {
         scanNote = "正在打开相机…"
-        scanQrCode { raw ->
-            setTimeout(pagerId, 0) {
-                if (!alive) return@setTimeout
-                if (raw.isNullOrBlank()) {
-                    // 取消和识别失败不区分：对用户都是「这次没扫到」
-                    scanNote = "没扫到（取消了，或二维码不清晰）"
-                    return@setTimeout
-                }
-                pairingText = raw
-                scanNote = "已扫到，正在连接…"
-                pair()
-                settingsOpen = false
-            }
-        }
+        startQrScan()
+        pollScanResult(attempt = 0)
+
     }
 
     /**
@@ -3606,6 +3622,9 @@ private fun ViewContainer<*, *>.transcriptRow(e: AcpEvent) {
  * "我加上去了没 / 有多大"，不是那串字符。
  */
 data class PendingImage(val dataBase64: String, val mimeType: String, val label: String)
+
+/** 等扫码结果的轮询次数上限（200ms × 150 = 30 秒，够扫一次码）。 */
+private const val SCAN_TIMEOUT_TICKS = 150
 
 /** 一条消息最多带几张图（见 `addAcpImage` 的注释）。 */
 private const val MAX_PENDING_IMAGES = 4
