@@ -90,15 +90,31 @@ rm -rf "$OUT/AirControl.app"
     --dest "$OUT" \
     --app-version "$JPKG_VERSION"
 
-# ③ **vendor 必须放到 Contents/vendor** —— 那是 bundledTarball 找的位置
-if [ -n "$VENDOR" ]; then
-    APP="$OUT/AirControl.app"
-    if [ -d "$APP/Contents" ]; then
-        cp -R "$VENDOR" "$APP/Contents/vendor"
-        echo "==> vendor 已放到 Contents/vendor（$(ls "$VENDOR" | grep -c 'tmux-.*\.tar\.gz') 个 tmux 包）"
-    else
-        echo "⚠️  $APP 不存在（--type dmg 时产物是 dmg，vendor 已随 app-image 一起打进去）" >&2
-    fi
+# ③ app-image 的目录名与 vendor 位置**各平台不同** —— 这是 CI 探针试出来的。
+#
+# ⚠️ 我第一版写死了 macOS 的 `.app`，于是 Linux/Windows 上第二段直接失败：
+#     Error: App image directory ".../AirControl.app" does not exist
+# 实际布局：
+#   macOS            → AirControl.app/Contents/app/*.jar  → vendor 放 Contents/vendor
+#   Linux / Windows  → AirControl/lib/app/*.jar           → vendor 放 lib/vendor
+# （依据是 TmuxInstaller.bundledTarball：它从 **jar 的上一级的上一级** 找 vendor。）
+APP_DIR="$OUT/AirControl.app"
+[ -d "$APP_DIR" ] || APP_DIR="$OUT/AirControl"
+if [ -d "$APP_DIR/Contents/app" ]; then
+    VENDOR_DIR="$APP_DIR/Contents/vendor"
+elif [ -d "$APP_DIR/lib/app" ]; then
+    VENDOR_DIR="$APP_DIR/lib/vendor"
+else
+    VENDOR_DIR=""
+fi
+echo "==> app-image：${APP_DIR}（vendor 目标：${VENDOR_DIR:-未识别}）"
+
+# vendor 必须放到 bundledTarball 找的位置
+if [ -n "$VENDOR" ] && [ -n "$VENDOR_DIR" ]; then
+    cp -R "$VENDOR" "$VENDOR_DIR"
+    echo "==> vendor 已放到 ${VENDOR_DIR}（$(ls "$VENDOR" | grep -c 'tmux-.*\.tar\.gz') 个 tmux 包）"
+elif [ -n "$VENDOR" ]; then
+    echo "⚠️  认不出 app-image 的布局，vendor 没放进去（离线装 tmux 会不可用）" >&2
 fi
 
 # ③.5 安装器形态（dmg/pkg/msi/deb…）从**刚修好的** app-image 出，这样 vendor 一定在里面
@@ -106,7 +122,7 @@ if [ "$TYPE" != "app-image" ]; then
     echo "==> 第 2 段：从上面的 app-image 出 ${TYPE}"
     "$JPACKAGE" --type "$TYPE" \
         --name AirControl \
-        --app-image "$OUT/AirControl.app" \
+        --app-image "$APP_DIR" \
         --dest "$OUT" \
         --app-version "$JPKG_VERSION"
 fi
@@ -124,12 +140,18 @@ if [ "$TYPE" != "app-image" ]; then
 fi
 
 # ④ **自检：位置放错了不会报错，只会静默地"没有 tmux"** —— 所以这里必须验
-APP="$OUT/AirControl.app"
-if [ -d "$APP/Contents" ]; then
-    echo "==> 自检"
-    if [ -x "$APP/Contents/MacOS/AirControl" ]; then echo "    ✓ 启动器在"; else echo "    ❌ 没有启动器" >&2; fi
-    if [ -d "$APP/Contents/runtime" ]; then echo "    ✓ 自带运行时在"; else echo "    ❌ 没有自带运行时" >&2; fi
-    if ls "$APP/Contents/vendor"/tmux-*.tar.gz >/dev/null 2>&1; then echo "    ✓ 自带 tmux 在 Contents/vendor"; else echo "    ⚠️  Contents/vendor 里没有 tmux 包（离线装 tmux 会不可用）" >&2; fi
-    du -sh "$APP" | awk '{print "    体积：" $1}'
+if [ -d "$APP_DIR" ]; then
+    echo "==> 自检（app-image 在 ${APP_DIR}）"
+    if [ -d "$APP_DIR/Contents/runtime" ] || [ -d "$APP_DIR/runtime" ]; then
+        echo "    ✓ 自带运行时在"
+    else
+        echo "    ❌ 没有自带运行时" >&2
+    fi
+    if [ -n "$VENDOR_DIR" ] && ls "$VENDOR_DIR"/tmux-*.tar.gz >/dev/null 2>&1; then
+        echo "    ✓ 自带 tmux 在 $VENDOR_DIR"
+    else
+        echo "    ⚠️  没找到自带 tmux（离线装 tmux 会不可用）" >&2
+    fi
+    du -sh "$APP_DIR" 2>/dev/null | awk '{print "    体积：" $1}'
 fi
 echo "==> 完成：$OUT"
