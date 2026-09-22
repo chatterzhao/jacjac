@@ -70,11 +70,14 @@ class AcpWiringE2ETest {
     )
 
     private fun startDaemon(): Int {
+        // 顺手清扫上一次跑测试留下的残留（不引入新的 before 注解 —— 这个仓库的测试
+        // 只用 @AfterTest；而 startDaemon 是每个用例都必经的地方）
+        sweepStaleAcpSessions()
         val e = DaemonServer(
             port = 0,
             pin = PinCode(fixed = PIN),
             gate = testGate.gate,
-            tmux = TmuxSession("aircontrol-acp-e2e-${ProcessHandle.current().pid()}"),
+            tmux = TmuxSession(tmuxSessionName),
             registry = SessionRegistry(File(sandbox, "sessions.tsv")),
             // 只认这一个"智能体"：命令就是我们自己的 java
             agentProvider = AgentProvider(listOf(fakeAgentSpec())),
@@ -90,6 +93,47 @@ class AcpWiringE2ETest {
     fun tearDown() {
         runCatching { engine?.stop(STOP_GRACE_MS, STOP_TIMEOUT_MS) }
         testGate.stop()
+        // ⚠️ **这里原来漏了杀 tmux 会话** —— 而这个类的会话名是
+        // `aircontrol-acp-e2e-<本次测试 JVM 的 pid>`：**每次跑测试都是新名字**，
+        // 所以漏掉的那一个**永远没人清**。实测攒了 13 个残留会话（15:20 到 20:39）。
+        // 别的测试类都杀了，只有这个类没杀。
+        killSession(tmuxSessionName)
+    }
+
+
+    private val tmuxSessionName = "aircontrol-acp-e2e-${ProcessHandle.current().pid()}"
+
+    /**
+     * 清扫**上一次跑测试留下的**残留会话。
+     *
+     * ## 为什么需要它（光靠 `@AfterTest` 不够）
+     *
+     * 会话名里带着"那一次跑测试的 JVM pid"。如果那个 JVM 是被**硬杀**的
+     *（`--rerun-tasks`、中断、CI 超时），`@AfterTest` 根本不会执行 —— 于是
+     * 每跑一轮就多留一个，实测攒到过 13 个。
+     *
+     * ## 为什么按 pid 判断死活（而不是一律清掉）
+     *
+     * 一律清 `aircontrol-acp-e2e-*` 会**误杀正在跑的并发测试**。
+     * 名字里既然有 pid，那就查它还在不在 —— 只有**确认已死**的才清。
+     */
+    private fun sweepStaleAcpSessions() {
+        val ourPid = ProcessHandle.current().pid()
+        val names = runCatching {
+            ProcessBuilder("tmux", "ls", "-F", "#{session_name}").start()
+                .inputStream.bufferedReader().readLines()
+        }.getOrDefault(emptyList())
+
+        names.filter { it.startsWith("aircontrol-acp-e2e-") }.forEach { name ->
+            val pid = name.removePrefix("aircontrol-acp-e2e-").toLongOrNull() ?: return@forEach
+            if (pid == ourPid) return@forEach
+            if (ProcessHandle.of(pid).isPresent) return@forEach   // 还活着：那是别的并发跑，别动
+            killSession(name)
+        }
+    }
+
+    private fun killSession(name: String) {
+        runCatching { ProcessBuilder("tmux", "kill-session", "-t", name).start().waitFor() }
     }
 
     private companion object {
