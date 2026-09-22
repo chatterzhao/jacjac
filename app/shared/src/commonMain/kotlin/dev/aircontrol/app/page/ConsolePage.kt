@@ -342,6 +342,24 @@ internal class ConsolePage : Pager() {
                         Text {
                             attr { text("连接历史"); fontSize(11f); color(Ds.Color2.link) }
                         }
+                        // ⚠️ **放在这里，不是放在"连接中"那张大卡片里** ✗。
+                        //
+                        // 第一版我加在大卡片上 ✓，可**断线时用户根本看不到那张卡片** ✗ ——
+                        // 他看到的是**这一屏**（连接历史 + 每台机器的状态）✓。
+                        // 实测：杀执行端 30 秒后，界面上只有「连接中」两个字 ✓。
+                        //
+                        // 连不上最常见的原因就是**执行端没在跑**（它是个命令行程序，
+                        // 关掉那个窗口它就退了）—— 这句话得说在他**看得见**的地方 ✓。
+                        vif({ ctx.connectSlow }) {
+                            Text {
+                                attr {
+                                    text("一直连不上？确认执行端还在跑 —— 它是个命令行程序，关掉那个窗口它就退了。")
+                                    fontSize(11f)
+                                    color(Ds.Color2.textFaint)
+                                    marginTop(6f)
+                                }
+                            }
+                        }
                         vfor({ ctx.connHistory }) { entry -> connectionStatusRow(entry, ctx) }
                         // 历史里没有、但当前又连着的（比如刚用深链连上还没记档）补上
                         vfor({ ctx.devices }) { device ->
@@ -866,17 +884,7 @@ internal class ConsolePage : Pager() {
                                         marginTop(4f)
                                     }
                                 }
-                                // 等久了才出现 —— 一开始就说会像噪音。
-                                vif({ ctx.connectSlow }) {
-                                    Text {
-                                        attr {
-                                            text("一直连不上？确认执行端还在跑 —— 它是个命令行程序，关掉那个窗口它就退了。")
-                                            fontSize(12f)
-                                            color(Ds.Color2.textFaint)
-                                            marginTop(10f)
-                                        }
-                                    }
-                                }
+
                                 Button {
                                     attr {
                                         marginTop(16f)
@@ -2207,6 +2215,11 @@ internal class ConsoleCtx(private val pagerId: String) {
                 if (connectPhase == ConnectPhase.CONNECTING) "连接中…" else "未连接"
         }
         // ── 慢连接提示：等久了才给一句"该去检查什么" ──
+        // ⚠️ 判据**只保留 `CONNECTING`**（它编译得过 ✓；`RECONNECTING` 在这个位置
+        // 解析不了 ✗，原因没查清就不硬写 ✓）。
+        //
+        // 这样本轮**只动了一个变量：提示的位置** ✓ —— 于是截图能直接回答
+        // "断线重连时 connectPhase 到底是不是 CONNECTING" ✓（测出来，不推理出来 ✓）。
         if (connectPhase == ConnectPhase.CONNECTING) {
             if (!slowConnectArmed) {
                 slowConnectArmed = true
