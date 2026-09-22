@@ -35,6 +35,7 @@ step "shell 里没有 \$VAR 紧跟中文（三次踩过的坑）" ./scripts/chec
 # 而这个守卫会真的调一次 publish-public.sh --dry-run，于是那些检查进了 CI。
 step "两个安全扫描器行为一致（顺带跑到发布前的检查）" ./scripts/check-scanner-parity.sh
 step "IP 规则判对（含两类误报）" ./scripts/check-ip-rule.sh
+step "roadmap 条目表没有孤立续行" ./scripts/check-roadmap-structure.sh
 
 # ── 协议与规则的定向测试 ────────────────────────────────────────────
 # 这三个是"三份线协议副本不许漂移"和"合并规则语义"的守卫。
