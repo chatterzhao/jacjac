@@ -649,6 +649,27 @@ echo "==> 发布 ${TAG} 到 ${PUBLIC_REPO}"
 
 # ⚠️ **建 release 和传附件分开做，而且传完必须校验数量。**
 #
+# 网络调用重试。**只给改变远端状态的那两次调用用**（view 那种探测不用：
+# 它失败的含义就是"还没建"，重试只会让判断变慢）。
+#
+# 实测踩到：`gh release create` 撞 `net/http: TLS handshake timeout`，
+# 于是停在半发布状态 —— 文档已推到公开仓、`latest.json` 已指向新版本，
+# 但 release 和产物都没上传（用户看到新版本号却下载不到东西）。
+# 这类 TLS 握手超时是**瞬时**的，重试一次通常就好。
+gh_retry() {
+    local attempt=1
+    while :; do
+        if "$@"; then return 0; fi
+        if [ "$attempt" -ge 3 ]; then
+            echo "    ❌ 重试 3 次仍失败：$1" >&2
+            return 1
+        fi
+        echo "    ⚠️  网络调用失败（第 $attempt 次），$((attempt * 5)) 秒后重试：$1" >&2
+        sleep $((attempt * 5))
+        attempt=$((attempt + 1))
+    done
+}
+
 # 实测踩到：`gh release create ... "${ASSETS[@]}"` 一次带多个附件时
 # **会静默丢文件**——v0.1.46 那次只上去了 SHA-256SUMS，另外三个（两个 daemon 包
 # 加 APK）全没了，而 `gh` 返回 0、脚本照样打印"发布完成"并列出四个文件名。
@@ -658,10 +679,10 @@ echo "==> 发布 ${TAG} 到 ${PUBLIC_REPO}"
 if gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
     echo "    Release 已存在，覆盖产物"
 else
-    gh release create "$TAG" --repo "$PUBLIC_REPO" \
+    gh_retry gh release create "$TAG" --repo "$PUBLIC_REPO" \
         --title "$TAG" --notes-file "$NOTES_FILE"
 fi
-gh release upload "$TAG" --repo "$PUBLIC_REPO" --clobber "${ASSETS[@]}"
+gh_retry gh release upload "$TAG" --repo "$PUBLIC_REPO" --clobber "${ASSETS[@]}"
 
 # 数一遍：附件名里带本版本号的应当都在
 want=0
