@@ -3093,115 +3093,6 @@ private fun ViewContainer<*, *>.noTmuxPane(ctx: ConsoleCtx, gapRight: Boolean) {
  * PIN 在**列表里打码**（`••••`）：列表是给人快速扫的，容易被旁人看到；
  * 要看真实值点「修改」，那时它才出现在表单里。
  */
-private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
-    // ⚠️ 不要在 `attr{}` 外面求值状态：Kuikly 只追踪 `attr{}` / `vif{}` 里的读取，
-    // 外面算一次就**永远停在构建时那个值**（主页面的连接历史就踩过这个坑）。
-    // 这里一律用 `ctx.statusOf(entry)` 现算。
-
-    View {
-        attr {
-            flexDirectionRow()
-            alignItemsCenter()
-            marginTop(6f)
-            padding(10f)
-            borderRadius(6f)
-            backgroundColor(
-                if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Ds.Color2.surface else Ds.Color2.surface,
-            )
-        }
-        if (ctx.statusOf(entry) == ConnStatus.CONNECTED) {
-            StatusDot(DotState.ONGOING, 8f)
-        } else {
-            StatusDot(DotState.IDLE, 8f)
-        }
-        View {
-            attr { flex(1f); marginLeft(8f) }
-            Text {
-                attr {
-                    text("${entry.label}   ${entry.maskedPin}")
-                    fontSize(13f)
-                    color(Ds.Color2.text)
-                }
-            }
-            Text {
-                attr {
-                    text(
-                        if (needsNewCode(entry)) {
-                            // 码失效时**要说清下一步**：这条状态本身是对的，
-                            // 但用户照着「已断开连接」做不了任何事。
-                            "连接码已失效，请修改后连接"
-                        } else if (ctx.statusOf(entry) == ConnStatus.FAILED) {
-                            // 只取第一行：详细说明可能有好几行，列表里放不下
-                            "连接失败：" + ctx.errorOf(entry).lineSequence().first()
-                        } else {
-                            statusLabel(ctx.statusOf(entry))
-                        },
-                    )
-                    fontSize(10f)
-                    color(if (needsNewCode(entry)) Ds.Color2.warning else statusColor(ctx.statusOf(entry)))
-                    marginTop(2f)
-                }
-            }
-        }
-        Button {
-            attr {
-                padding(8f)
-                borderRadius(6f)
-                backgroundColor(
-                    if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Ds.Color2.actionPressed else Ds.Color2.action,
-                )
-                highlightBackgroundColor(
-                    dim(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Ds.Color2.actionPressed else Ds.Color2.action),
-                )
-                titleAttr {
-                    // 失效时按钮**不再是"连"** —— 点它只会失败。
-                    // 换成"填新码"，因为那才是用户此刻该做的事。
-                    text(if (needsNewCode(entry)) "填新码" else "重新连接")
-                    fontSize(11f)
-                    color(Color.WHITE)
-                }
-            }
-            event {
-                click {
-                    when {
-                        needsNewCode(entry) -> ctx.startEditConnection(entry)
-                        ctx.statusOf(entry) == ConnStatus.CONNECTED -> ctx.reconnectDevice(entry.key)
-                        else -> {
-                            ctx.host = entry.host
-                            ctx.portText = entry.port.toString()
-                            ctx.pinText = entry.pin
-                            ctx.connect()
-                        }
-                    }
-                }
-            }
-        }
-        Button {
-            attr {
-                width(BUTTON_W)
-                marginLeft(6f)
-                padding(8f)
-                borderRadius(6f)
-                backgroundColor(Ds.Color2.neutralAction)
-                highlightBackgroundColor(dim(Ds.Color2.neutralAction))
-                titleAttr { text("修改"); fontSize(11f); color(Color.WHITE) }
-            }
-            event { click { ctx.startEditConnection(entry) } }
-        }
-        Button {
-            attr {
-                marginLeft(6f)
-                padding(8f)
-                borderRadius(6f)
-                backgroundColor(Ds.Color2.destructive)
-                highlightBackgroundColor(dim(Ds.Color2.destructive))
-                titleAttr { text("删除"); fontSize(Ds.Type.caption); color(Ds.Color2.destructiveText) }
-            }
-            event { click { ctx.forgetConnection(entry) } }
-        }
-    }
-}
-
 /**
  * 判定与执行端的版本兼容性。空串＝没问题。
  *
@@ -5086,8 +4977,10 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             vif({ ctx.connSectionOpen }) {
                 // ── 视图一：连接历史（**列表，跟首页长一样**）+ 下面一个「新建连接」
                 //
-                // 用 connectionStatusRow（跟首页同一个组件）而不是另一个 historyRow：
-                // 同一个东西在两处长得不一样，用户得学两遍。
+                // 用 connectionStatusRow —— **全项目只有这一个**连接历史行组件。
+                // （以前还有一份 historyRow 与它并存，早就没人调了，纯粹是死代码；
+                //   而它的存在害过我一回：改按钮时改到了那份死代码上，屏幕上毫无变化。
+                //   已删。同一个东西在两处长得不一样，用户得学两遍，改的人也容易改错。）
                 vif({ !ctx.newConnOpen }) {
                     vif({ ctx.connHistory.isEmpty() && ctx.devices.isEmpty() }) {
                         Text {
