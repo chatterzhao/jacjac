@@ -209,6 +209,7 @@ internal class ConsolePage : Pager() {
                             fontSize(12f)
                             color(Ds.Color2.link)
                             marginTop(2f)
+                            opacity(ctx.noticeAlpha)
                         }
                     }
                 }
@@ -1138,6 +1139,20 @@ private const val SLOW_CONNECT_MS = 20_000
 /** 一条状态提示显示多久（然后自己消失）✓。 */
 private const val NOTICE_MS = 6_000
 
+/** 淡入：3 步 × 70ms ≈ 210ms —— 快，像"跳出来但柔和"。 */
+private const val NOTICE_FADE_IN_STEPS = 3
+private const val NOTICE_FADE_IN_STEP_MS = 70
+
+/**
+ * 淡出：6 步 × 400ms = **2.4 秒**。
+ *
+ * ⚠️ 故意**慢**：一是"正在淡去"的观感本身就比硬消失好 ✓；
+ * 二是**截图间隔约 1~2 秒** ✗ —— 淡出若只有 200ms，**我根本拍不到它** ✗，
+ * 那这个动效就只能靠嘴说"我做了"，而我不想那样 ✓（写了就得能看见）。
+ */
+private const val NOTICE_FADE_OUT_STEPS = 6
+private const val NOTICE_FADE_OUT_STEP_MS = 400
+
 /** 设置浮层里那条提示行的高度（固定，不参与滚动）。 */
 private const val SETTINGS_STATUS_H = 24f
 
@@ -1165,13 +1180,46 @@ internal class ConsoleCtx(private val pagerId: String) {
             notice = value
             noticeSeq += 1
             val gen = noticeSeq
+            // 淡入：一眼看见"刚刚发生了一件事" ✓
+            fadeNotice(from = 0f, to = 1f, steps = NOTICE_FADE_IN_STEPS, stepMs = NOTICE_FADE_IN_STEP_MS, gen = gen)
             setTimeout(pagerId, NOTICE_MS) {
-                if (gen == noticeSeq) notice = ""     // 只撤掉自己那一条 ✓
+                if (gen != noticeSeq) return@setTimeout       // 只淡出自己那一条 ✓
+                fadeNotice(
+                    from = 1f, to = 0f,
+                    steps = NOTICE_FADE_OUT_STEPS, stepMs = NOTICE_FADE_OUT_STEP_MS, gen = gen,
+                ) { if (gen == noticeSeq) notice = "" }        // 淡完了才真的撤掉 ✓
             }
         }
 
     /** 刚刚发生、还值得说一句的事；几秒后自动清空。 */
     var notice by observable("")
+
+    /** 提示的不透明度（0→1 淡入；1→0 淡出）。 */
+    var noticeAlpha by observable(0f)
+
+    /**
+     * 一步一步改 [noticeAlpha] —— **不用平台的动画 API**：
+     * Kuikly 这边只用过 `opacity()` ✓，有没有动画 API 我没查过，**不赌** ✓。
+     * 每步一个 `setTimeout` 就够了，而且**时长我说了算**（见下面那组常量 ✓）。
+     */
+    private fun fadeNotice(
+        from: Float,
+        to: Float,
+        steps: Int,
+        stepMs: Int,
+        gen: Int,
+        onDone: () -> Unit = {},
+    ) {
+        var i = 0
+        fun tick() {
+            if (gen != noticeSeq) return                    // 被新消息顶掉了，停 ✓
+            i += 1
+            val t = i.toFloat() / steps.toFloat()
+            noticeAlpha = from + (to - from) * t
+            if (i >= steps) onDone() else setTimeout(pagerId, stepMs) { tick() }
+        }
+        setTimeout(pagerId, stepMs) { tick() }
+    }
 
     /** 设置浮层里那个 Scroller —— 用来把表单滚到底（按钮在底部）。 */
     var formScrollerRef: ViewRef<ScrollerView<*, *>>? = null
@@ -5404,6 +5452,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     color(Ds.Color2.link)
                     height(SETTINGS_STATUS_H)
                     marginTop(6f)
+                    opacity(ctx.noticeAlpha)
                 }
             }
         }
