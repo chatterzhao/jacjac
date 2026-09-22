@@ -338,6 +338,17 @@ class DaemonServer(
     @Volatile
     private var lastAgentCommand = ""
 
+    /**
+     * 用户**明确请求**打开的那个命令（`OpenAgent` 消息里带的那串）。
+     *
+     * 为什么不复用 [lastAgentCommand]：那个是从 **pane 里当前那行输出**探测来的，
+     * 而 CLI 启动时常常先打一行**版本号** —— 实测 claude 的探测结果就是 `'2.1.278'`，
+     * 于是"当前是不是 claude"根本判不出来（L3 那条路因此静默不通）。
+     *
+     * 用户请求打开什么，是**权威信息**；pane 探测只是尽力而为。
+     */
+    private var lastRequestedAgentCommand = ""
+
     /** 是否已经报过一次智能体状态：首次观测必报，见 observeAgent。 */
     /** CLI 启动到能吃下斜杠命令之间的等待（经验值，见 reopenSession）。 */
     private val CLI_SETTLE_MS = 2_500L
@@ -1363,6 +1374,8 @@ class DaemonServer(
 
 
     private suspend fun WebSocketSession.openAgent(command: String, forceTerminal: Boolean = false) {
+        // 记下"用户请求打开什么" —— L3 的判据用它，而不是用 pane 探测出来的东西
+        lastRequestedAgentCommand = command
         if (command.isBlank()) return
 
         // 能力级降级：**能结构化就用结构化**（事件流 + 可点的审批 + 多媒体输入），
@@ -1558,7 +1571,9 @@ class DaemonServer(
             //
             // 判据是"当前打开的 CLI 是不是 claude"而不是"装了没装 claude" ——
             // 后者会让用户打开 qwen 时莫名其妙跑起 claude。
-            if (ClaudeOneShotSession.isClaude(lastAgentCommand) && ClaudeOneShotSession.available()) {
+            // 判据用**用户请求打开的命令**，pane 探测只当兜底
+            val requested = lastRequestedAgentCommand.ifBlank { lastAgentCommand }
+            if (ClaudeOneShotSession.isClaude(requested) && ClaudeOneShotSession.available()) {
                 runClaudeOneShot(text)
                 return
             }
