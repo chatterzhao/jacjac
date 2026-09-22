@@ -548,6 +548,15 @@ write_latest_json() {
         printf '{\n'
         printf '  "client": "%s",\n' "$VERSION"
         printf '  "daemon": "%s",\n' "$VERSION"
+        # 这一版**用户可见的变化**（一句话）。
+        #
+        # App 的「检查更新」原来只说"有新版本"，**不说变了什么** —— 而手机上
+        # 没法顺手去看 release 页面。发布说明用的是 CHANGELOG 那一整节，
+        # 这里把它压成一句话放进 `notes`（压法在 release-notes-brief.py，可单测）。
+        #
+        # 值由那个脚本**带引号输出**（它负责 JSON 转义），所以这里直接塞。
+        NOTES_JSON="$(python3 "$REPO_ROOT/scripts/release-notes-brief.py" "$VERSION" 2>/dev/null || echo '""')"
+        [ -n "$NOTES_JSON" ] && [ "$NOTES_JSON" != '""' ] && printf '  "notes": %s,\n' "$NOTES_JSON"
         printf '  "releases": {\n'
         printf '    "page": "%s",\n' "$page_gitee"
         printf '    "pageGithub": "%s",\n' "$page_github"
