@@ -271,8 +271,21 @@ class DeviceSession(val device: Device) {
      *
      * @param forceTerminal `true` = 就算支持结构化也开终端（想看 CLI 自己的 TUI）
      */
-    fun openAgent(command: String, forceTerminal: Boolean = false) =
+    fun openAgent(command: String, forceTerminal: Boolean = false) {
+        // 界面用它决定**转录视图给不给输入框**：有结构化会话当然给；
+        // 没有的话，Claude 还能走"一次性问答"那条只读路（daemon 侧 ClaudeOneShotSession）。
+        lastOpenedCommand = command
         session.openAgent(command, forceTerminal)
+    }
+
+    /**
+     * 最近一次「打开」的 CLI 命令。空 = 还没打开过任何 CLI。
+     *
+     * ⚠️ 这是个**宽松判据**：判错了的后果是"界面不给输入框"（用户少一个入口），
+     * 而不是"发出去没人接"。**失败要往安全那边倒。**
+     */
+    var lastOpenedCommand: String = ""
+        private set
 
     fun acpAuth(methodId: String) = session.acpAuth(methodId)
 

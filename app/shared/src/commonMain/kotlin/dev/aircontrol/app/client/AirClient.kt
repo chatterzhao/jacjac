@@ -142,7 +142,12 @@ object AirClient {
         active?.let {
             it.status = "打开中：$command …"
             changed()
-            it.session.openAgent(command)
+            // ⚠️ **要走 DeviceSession 的 wrapper，不要 `it.session.openAgent(…)`。**
+            // 实测踩到：穿过 wrapper 直接调内层 AirSession，于是 DeviceSession 里
+            // 那个"记住最近打开的 CLI"的钩子**永远不会执行** ——
+            // 界面因此判定"用不了一次性问答"，输入框永远不出现，
+            // 而 daemon 侧一切正常（它确实收到了 OpenAgent）。
+            it.openAgent(command)
         }
     }
 
