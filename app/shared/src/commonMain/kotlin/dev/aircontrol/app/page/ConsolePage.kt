@@ -3327,24 +3327,31 @@ private fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
 
     // ── 有会话 ────────────────────────────────────────────────────────────
     vif({ ctx.canPrompt() }) {
-        // 没有结构化会话、但能打字 = 走 Claude 的一次性只读路。
-        // **必须把"只读"说出来**：这条路没有工具审批，别让用户以为点不了批准是 bug。
-        vif({ ctx.acpState == null }) {
-            Text {
-                attr {
-                    text(
-                        "Claude 没有结构化会话，走的是它官方的一次性问答（只读）：" +
-                            "可以问、可以看回答与这一轮花了多少；" +
-                            "工具审批不在这条路上 —— 要审批请用支持结构化的 CLI。",
-                    )
-                    fontSize(Ds.Type.caption)
-                    color(Ds.Color2.textDim)
-                    marginBottom(Ds.Space.sm)
-                }
-            }
-        }
         View {
             attr { flex(1f); flexDirectionColumn(); marginTop(Ds.Space.sm) }
+
+            // ⚠️ **这段说明必须待在这个 `flex(1f)` 容器**里面**。**
+            //
+            // 我第一版把它写成了这个 View 的**兄弟节点**（在 vif 里、View 之前）——
+            // 而原来这个分支里**只有这个 View**。父容器是 `flexDirectionRow`，
+            // 多出来的那个兄弟 Text 会**挤掉 View 的空间**，于是状态条/转录/输入框
+            // **整块都不见了**，只有说明那行还在。
+            // 教训：往一个已经排好的 flex 容器里"加一行说明"，
+            // 要加在**容器内**，不是容器外 —— 否则动的是布局，不是内容。
+            vif({ ctx.acpState == null }) {
+                Text {
+                    attr {
+                        text(
+                            "Claude 没有结构化会话，走的是它官方的一次性问答（只读）：" +
+                                "可以问、可以看回答与这一轮花了多少；" +
+                                "工具审批不在这条路上 —— 要审批请用支持结构化的 CLI。",
+                        )
+                        fontSize(Ds.Type.caption)
+                        color(Ds.Color2.textDim)
+                        marginBottom(Ds.Space.sm)
+                    }
+                }
+            }
 
             // ① 状态条：这是"会话现在是什么样"，不是"某条消息"
             acpStatusBar(ctx, st)
