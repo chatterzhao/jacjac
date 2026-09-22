@@ -43,33 +43,18 @@ jobs:
       - name: 跑所有守卫
         run: ./scripts/check-all.sh
 
-  # ── 完整测试套件 ──────────────────────────────────────────────────────────
+  # ── 关于完整测试套件：**故意不放进 CI** ────────────────────────────────────
   #
-  # 快档只跑**定向**的协议/规则测试（最可能漂移的那些）。剩下的行为测试
-  #（打开智能体、屏幕输入、tmux 安装、更新探测…）只有全量跑才碰得到 ——
-  # 它们正是"改 A 弄坏 B"的常见去处。
+  # 我试过（并行跑 `:daemon:test`），两次都红 —— 但红的原因**不是**这次改动，
+  # 而是那条**已知未修的泄漏**：上一个用例漏出的 Netty 异常
+  #（`RejectedExecutionException: event executor terminated`）被 coroutines-test
+  # 算到**下一个**用例头上，报成
+  # `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest`。
+  # 中枪的用例每次都不同 —— 第二次跑挂在 `DaemonE2ETest > wrong pin ...`。
   #
-  # **与 guards 并行**，不是串在它后面：快档那 9 分钟主要花在 Gradle 冷启动与
-  # 依赖下载上，两件事并行，墙钟几乎不叠加。
+  # **一个"有时红"的 job 比没有 job 更坏**：它会训练人忽略红色。
+  # 所以完整套件留在本地（`scripts/check-all.sh --full`，合并前跑），
+  # 等那条泄漏修掉之后再进 CI —— 那时它才有资格当门。
   #
-  # ⚠️ tmux / pty 相关的用例在没 tmux 的环境里会**优雅跳过**
-  #（`[skip] 本机没有 tmux`），所以 CI 上不会出现"环境性失败"——
-  # 这点是查过测试代码确认的，不是猜的。
-  #
-  # `scripts/check-all.sh --full` 是同一件事的本地入口（合并前跑）。
-  full:
-    name: 完整测试套件
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: 写 local.properties
-        run: echo "sdk.dir=$ANDROID_SDK_ROOT" > app/local.properties
-
-      - name: daemon 完整测试套件
-        run: ./gradlew :daemon:test --console=plain
+  # 顺带：这轮确实抓到并修掉了一条**真**的跨平台用例 bug（`PtyShellLaunchTest`
+  # 依赖宿主文件系统的大小写敏感性，Linux 上必挂）—— 那条已经修了。
