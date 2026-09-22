@@ -2244,8 +2244,20 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 连接：把当前填写的参数作为**一台设备**加进注册表（已存在则切过去）。 */
     fun connect() {
+        // 连接过程的**三步追踪**。留着不是为了调试方便，是为了**用户报"连不上"时能问出东西**：
+        // "麻烦跑一次 `adb logcat | grep connect` 再点一次连接" —— 一眼就能看出
+        // 是端口不合法、指纹形状不对，还是已经发出去在等对端。
+        //
+        // 这行是踩出来的：有一次"点了没反应"，我在**没有这行日志**的情况下
+        // 先猜了两次代码路径、都猜错；加上它之后一次就看清了（fpLen 少了 21 个字符）。
+        println(
+            "[connect] 进来：hostLen=${host.trim().length} portText=$portText " +
+                "pinLen=${pinText.trim().length} fpLen=${fpText.trim().length} " +
+                "fpHead=${fpText.trim().take(8)} fpTail=${fpText.trim().takeLast(8)}",
+        )
         val port = portText.trim().toIntOrNull()
         if (port == null) {
+            println("[connect] 停在第 1 步：端口不合法（$portText）")
             status = "端口不合法：$portText"
             return
         }
@@ -2254,7 +2266,9 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 指纹形状**先校验再连**：形状不对的话，连上去只会得到一个 TLS 错误，
         // 而那类错误看起来跟"网络不通"一模一样 —— 不如在这里就说清。
         val fp = fpText.trim().replace(" ", "").uppercase()
+        println("[connect] 第 2 步：host=$h port=$port pinLen=${p.length} fpLen=${fp.length} fpOk=${fp.isEmpty() || isFingerprintShape(fp)}")
         if (fp.isNotEmpty() && !isFingerprintShape(fp)) {
+            println("[connect] 停在第 2 步：指纹形状不对")
             status = "指纹格式不对：应当是 64 位十六进制（可带冒号分隔，如 AB:CD:…）"
             return
         }
@@ -2286,6 +2300,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         //
         // 早先是发起连接时就存——于是连接码填错、地址打错，历史里照样多出一条，
         // 用户回头看到一堆"从没连上过"的记录。现在先挂起，成功那一刻才写。
+        println("[connect] 第 3 步：进入发送（AirClient.addDevice）")
         pendingSave = ConnEntry(h, port, p, fp = fp)
         historyOpen = false
         // settingsOpen 也不关：**连不上时用户要能继续改**，关掉等于把他踢出去
