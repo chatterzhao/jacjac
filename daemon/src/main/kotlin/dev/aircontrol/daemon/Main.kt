@@ -1935,6 +1935,11 @@ fun main(args: Array<String>) {
         InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
     }
 
+    // `daemon perm` —— 非交互地管理永久配对码（放在 --home 之后，所以它也能指向别的实例）
+    if (args.firstOrNull() == "perm") {
+        kotlin.system.exitProcess(PermCli.run(args.drop(1).filter { !it.startsWith("--home") }, InstanceHome.path()))
+    }
+
     val session = args.getOption("--session") ?: "aircontrol"
     val requested = args.getOption("--integration") ?: "auto"
     // 必须在 Netty 协程启动前，用普通线程把 AWT Toolkit 初始化好
