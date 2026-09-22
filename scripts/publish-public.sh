@@ -183,27 +183,15 @@ security_gate() {
         # 以前是 `... 2>/dev/null` + `[ -n "$hits" ] || return 0`：
         # 解释器不存在或崩了同样得到空串，于是**扫描失败被当成扫描通过**。
         # 这里显式判退出码，非 0 一律按"闸没跑成"处理。
-        hits="$(printf '%s' "$text" | python3 -c '
-import re, sys
-SAFE_PREFIX = (
-    "192.0.2.", "198.51.100.", "203.0.113.",   # RFC 5737 文档专用
-    "192.168.1.100", "10.0.0.1",               # 常见示例写法
-)
-SAFE_EXACT = {"127.0.0.1", "0.0.0.0", "255.255.255.255"}
-bad = []
-for m in re.finditer(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b", sys.stdin.read()):
-    ip = m.group(0)
-    if any(int(o) > 255 for o in m.groups()):
-        continue                                # 不是合法 IP（版本号之类）
-    if ip in SAFE_EXACT or any(ip.startswith(p) for p in SAFE_PREFIX):
-        continue
-    bad.append(ip)
-for ip in dict.fromkeys(bad):
-    print(ip)
-')"
+        # 规则本身抽到 scripts/scan-ips.sh 里 —— **那样才能单测**，
+        # 而且它能单独解释两类误报（JDK 版本号 / 压缩数据噪声）。见那个脚本的注释。
+        hits="$(printf '%s' "$text" | "$REPO_ROOT/scripts/scan-ips.sh")"
         rc=$?
-        if [ "$rc" -ne 0 ]; then
-            echo "❌ 安全闸：IP 扫描器执行失败（python3 退出码 ${rc}）" >&2
+        # ⚠️ 扫描器的退出码约定：**0 = 干净 / 1 = 命中 / 2 = 扫描器自己出错**。
+        # 所以这里只有 **>1** 才算"扫描没跑成" —— 早先写成 `-ne 0` 时，
+        # "命中"（1）会被误判成"扫描器失败"，把正常的拦截说成了故障（实测撞到）。
+        if [ "$rc" -gt 1 ]; then
+            echo "❌ 安全闸：IP 扫描器执行失败（退出码 ${rc}）" >&2
             echo "   扫描没跑成 ≠ 没发现问题 —— 拒绝继续发布。" >&2
             return 1
         fi
