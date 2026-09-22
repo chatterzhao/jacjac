@@ -7,6 +7,7 @@ import dev.aircontrol.daemon.integration.AgentSpec
 import dev.aircontrol.daemon.agent.acp.AcpApproval
 import dev.aircontrol.daemon.agent.acp.AcpClient
 import dev.aircontrol.daemon.agent.acp.AcpClientState
+import dev.aircontrol.daemon.agent.claude.ClaudeOnce
 import dev.aircontrol.daemon.agent.acp.AcpBusyException
 import dev.aircontrol.daemon.agent.acp.AcpTranscriptEntry
 import dev.aircontrol.daemon.integration.IntegrationSelector
@@ -2004,6 +2005,30 @@ fun main(args: Array<String>) {
     // 开发版传一个别的目录，就能和发布版在同一台机器上并存、互不覆盖。
     args.getOption("--home")?.let { h ->
         InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
+    }
+
+    // `daemon claude-once "<提示>"` —— 用 claude 的**官方一次性接口**问一句，拿结构化结果。
+    //
+    // 这是 L3（结构化输出·只读）的**真实入口**：今天就能在终端/脚本里用，
+    // 手机端接上时走的是同一个 [ClaudeOnce]。
+    if (args.firstOrNull() == "claude-once") {
+        val prompt = args.drop(1).joinToString(" ").trim()
+        if (prompt.isEmpty()) {
+            System.err.println("用法：daemon claude-once \"<提示>\"")
+            kotlin.system.exitProcess(2)
+        }
+        val out = ClaudeOnce.run(prompt)
+        if (out.text.isNotBlank()) println(out.text)
+        println("[claude] ${out.summary()}")
+        out.result?.takeIf { !it.isError }?.let { r ->
+            // 成本与 token 只在这一行里拿得到 —— 这就是走结构化输出的全部理由
+            println(
+                "[claude] 成本 $%.4f；token 输入 %d / 输出 %d（缓存读 %d）；耗时 %d ms；%d 轮"
+                    .format(r.costUsd, r.inputTokens, r.outputTokens, r.cacheReadTokens, r.durationMs, r.numTurns),
+            )
+        }
+        if (out.stderr.isNotBlank() && out.result == null) println("[claude] stderr: ${out.stderr.take(400)}")
+        kotlin.system.exitProcess(if (out.result?.isError == false) 0 else 1)
     }
 
     // `daemon perm` —— 非交互地管理永久配对码（放在 --home 之后，所以它也能指向别的实例）
