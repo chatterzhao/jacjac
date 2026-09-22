@@ -273,9 +273,22 @@ object Preflight {
             println("[daemon]    能连、能用单会话，但会话管理用不了：")
             println("[daemon]    新建/切换/重开会话、以及「打开一个智能体」都会报 E004。")
             println("[daemon]    想用就装一个（不用重装本程序）：")
-            println("[daemon]      macOS:              brew install tmux")
-            println("[daemon]      Debian/Ubuntu:      sudo apt install tmux")
-            println("[daemon]      RHEL/CentOS/OpenCloudOS: sudo dnf install tmux")
+            // ⚠️ **Windows 要单独说。**
+            //
+            // 原来这里只列 macOS / Debian / RHEL 三条 —— 而在**真的 Windows 上跑**
+            // 才发现（2026-09-22，用 SSH 连一台 Windows 10 实测）：
+            // **tmux 没有原生 Windows 版**，那三条命令一条都用不上，
+            // 于是 Windows 用户被晾在"想用就装一个"这句后面，不知道该装什么 ✗。
+            val onWindows = System.getProperty("os.name").orEmpty().startsWith("Win", ignoreCase = true)
+            if (onWindows) {
+                println("[daemon]      Windows: 没有原生 tmux —— 要用会话管理，就在 WSL 里跑执行端：")
+                println("[daemon]               wsl --install   然后进 WSL 装 tmux（sudo apt install tmux）")
+                println("[daemon]      不折腾也行：能连、单会话可用（就是上面那两条限制）。")
+            } else {
+                println("[daemon]      macOS:              brew install tmux")
+                println("[daemon]      Debian/Ubuntu:      sudo apt install tmux")
+                println("[daemon]      RHEL/CentOS/OpenCloudOS: sudo dnf install tmux")
+            }
             if (interactive) {
                 println("[daemon]    （装完重新启动本程序即可，不需要别的操作。）")
             }
