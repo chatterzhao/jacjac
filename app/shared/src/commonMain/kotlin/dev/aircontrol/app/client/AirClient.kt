@@ -166,6 +166,15 @@ object AirClient {
         val target = active ?: return
         val req = target.pendingApproval ?: return
         target.session.decideApproval(req.id, allow)
+        // ⚠️ **决定之后就收掉卡片。**
+        //
+        // 不收的话它会永远挂着：状态点一直说「待你处理」、卡片显示那条**已经不再待批**
+        // 的命令（实测就撞到了 —— daemon 侧那一轮早就 `end_turn` 了）。
+        //
+        // 这一步是**乐观**的：万一决定没送达，卡片会消失而 daemon 还在等它的
+        // 45 秒超时。但那种情况的结果与"用户没作答"完全一致（超时即 cancelled，
+        // 交回 CLI 自己的策略），所以乐观地收掉是安全的；留着一个假的"待处理"才真的有害。
+        target.clearPendingApproval()
         changed()
     }
 }

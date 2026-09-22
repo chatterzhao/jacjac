@@ -251,6 +251,18 @@ class DeviceSession(val device: Device) {
 
     fun acpAuth(methodId: String) = session.acpAuth(methodId)
 
+    /**
+     * 把待批卡片收掉。
+     *
+     * 决定发出去之后必须调它 —— 原来没人调，于是 `pendingApproval` **只被赋值、
+     * 从没被清空**，卡片会一直挂在屏幕上显示「待你处理」，
+     * 而 daemon 那边早就没有待批了（用户再点一次是**静默无操作**）。
+     */
+    fun clearPendingApproval() {
+        pendingApproval = null
+        changed()
+    }
+
     fun ping() {
         if (state != SessionState.READY) {
             status = "还没连上，心跳测不了。"
