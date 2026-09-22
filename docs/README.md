@@ -20,15 +20,37 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [security.md](security.md) | **管道安全模型**：配对/授权/加密三分离、能力位、观看指示（ADR-9，收口缺口 G2） | 开发者 |
 | [feature-requirements.md](feature-requirements.md) | 对标业界手机控制端的功能需求与差距清单（2026-09-09） | 所有人 |
 | [roadmap-review.md](roadmap-review.md) | 路线图评审：阶段排序的问题与修订后的阶段（2026-09-09） | 所有人 |
-- [安装与工具管理](setup-and-tools.md) — 三种安装方式（skill / 脚本 / 安装包）+ 工具管理界面 + 界面划分
-- [配置模板：注释即文档](config-templates.md) — TOML 模板 + 注释驱动 UI，官方变更不用发版
-- [分发：构建、发布与版本兼容](distribution.md) — 该执行哪个脚本、CI 配置、发布后核对
+| [setup-and-tools.md](setup-and-tools.md) | **安装与工具管理**：三种安装方式（skill / 脚本 / 安装包）+ 工具管理界面 | 用户、开发者 |
+| [config-templates.md](config-templates.md) | **配置模板**：TOML 模板 + 注释驱动 UI，官方变更不用发版 | 开发者 |
+| [distribution.md](distribution.md) | **分发**：该执行哪个脚本、CI 配置、发布后核对 | 发布者 |
+| [structured-agents.md](structured-agents.md) | **结构化智能体**：受管子进程 + ACP 适配器 + 实测矩阵（能力阶梯的 L1） | 开发者 |
+| [kuikly-thread-discipline.md](kuikly-thread-discipline.md) | **线程纪律**：谁能在哪儿碰 Kuikly（主线程碰它必崩，含两个已知例外） | 改控制端的人**必读** |
+| [verification-handbook.md](verification-handbook.md) | **验证手册**：什么叫"验过了"、自动化点屏幕的铁律、写检查的纪律 | 所有人，尤其动手验之前 |
 | [deployment.md](deployment.md) | **部署与调试手册**：编译打包、本地运行、容器化部署、模拟器调试、联调矩阵、常见问题 | 开发者 |
 | [device-debugging.md](device-debugging.md) | **真机调试（无数据线）**：Tailscale/局域网、装 APK、adb 无线调试、SSH——**已脱敏** | 开发者 |
 | [phase0-acceptance.md](phase0-acceptance.md) | Phase 0 验收报告：链路矩阵、逐项对照、复现步骤 | 所有人 |
 | [app-client.md](app-client.md) | Kuikly 控制端客户端（Android）：结构、设计依据、构建验证 | 开发者 |
 | [kuikly-h5-feasibility.md](kuikly-h5-feasibility.md) | ⛔ 已否决的 H5 验证路径记录（非产品路线，留作 spike 存档） | 历史追溯 |
 | [archive/raw-talk.md](archive/raw-talk.md) | 原始讨论稿存档（代号 JacJac，未加工） | 历史追溯 |
+
+## 改了什么 → 该同步哪份文档 → 跑哪个守卫
+
+**这一节是这份地图的用处所在。** 文档散着放，改完容易漏同步 ——
+所以把"什么改动牵连什么"写下来，而不是指望记性。
+
+| 你改了什么 | 必须同步 | 守卫 |
+|---|---|---|
+| 线协议（`AirMessage` 三份副本 / 错误码 / 版本号） | `protocol.md`、`roadmap.md` §2 与 §4.2 | `check-all.sh`（协议镜像 / 往返 / 审批往返） |
+| 转录合并规则（daemon 或 app 任一侧） | **两份用例表都要补**、`roadmap.md` | `check-merge-rule-parity.sh` |
+| 新增平台回调（选图 / 扫码 / 权限 / 生命周期） | `kuikly-thread-discipline.md` | `check-bridge-discipline.sh` |
+| 发版相关（脚本、版本号、打包、CI） | `distribution.md`、`dist/public-repo/CHANGELOG.md` | `release.sh <版本> --dry-run` |
+| 用户看得见的行为 | `dist/public-repo/CHANGELOG.md`（写给用户，不是 commit log） | 发布时的文案 / 敏感数据 / 源码泄漏三道闸 |
+| 接入层能力（ACP 变体、能力位、降级） | `structured-agents.md`、`integration-strategy.md` | daemon 的 ACP 测试 |
+| 边界（做什么 / 不做什么） | `scope-and-differentiation.md` | — （这是判断，不是代码） |
+| **新增一个守卫** | **只改 `scripts/check-all.sh` 一处** | CI 的 `守卫` workflow 会自动带上 |
+
+> 规矩：**能力达不到的地方要写清楚达不到**（`roadmap.md` §4.2 就是干这个的）。
+> 一份报喜不报忧的文档，比没有文档更坏。
 
 ## 命名约定
 
