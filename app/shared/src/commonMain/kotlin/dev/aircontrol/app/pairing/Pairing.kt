@@ -12,6 +12,13 @@ data class PairingInfo(
     val host: String,
     val port: Int,
     val pin: String,
+    /**
+     * 服务端证书的 SHA-256 指纹（形如 `AB:CD:…`）。空 = 这条连接串没带指纹 → 走明文。
+     *
+     * **带了就必须固定**：连上之后只认这一张证书，换了就拒连 ——
+     * 那是自签证书也能防中间人的全部依据。见 docs/security.md。
+     */
+    val fp: String = "",
 ) {
     /** 设备 id 与手动添加保持一致（同一台机器不该被连两次）。 */
     val deviceId: String get() = "$host:$port"
@@ -48,6 +55,9 @@ fun parseConnectUri(raw: String): PairingInfo? {
     val port = params["port"]?.toIntOrNull() ?: return null
     val pin = params["pin"] ?: return null
     if (port !in 1..65535 || pin.isBlank()) return null
+    // 指纹是可选的（老连接串没有它）。**形状要校验**：它会被拿去和证书指纹逐位比，
+    // 塞进一段乱七八糟的东西只会让"连不上"变成"看不懂为什么连不上"。
+    val fp = (params["fp"] ?: "").uppercase().filter { it == ':' || it in "0123456789ABCDEF" }
     // ⚠️ **host 必须先校验形状**，因为它会被拼进 `ws://$host:$port/ws`。
     //
     // 这个 URI 来自**导出的 BROWSABLE 深链**：任何 app、以及网页上点一下链接，
@@ -55,7 +65,7 @@ fun parseConnectUri(raw: String): PairingInfo? {
     // 连到任意主机、把这台设备的稳定标识发过去，并接受对方推来的终端/画面。
     if (!isValidHost(host)) return null
 
-    return PairingInfo(host = host, port = port, pin = pin)
+    return PairingInfo(host = host, port = port, pin = pin, fp = fp)
 }
 
 /**
