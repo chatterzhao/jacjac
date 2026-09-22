@@ -220,8 +220,42 @@ internal class ConsolePage : Pager() {
                         }
                         View {
                             attr { flexDirectionRow(); alignItemsCenter(); marginTop(Ds.Space.xs) }
-                            actionButton("去开启", Ds.Color2.warning) { openNotifySettings() }
-                            actionButton("知道了", Ds.Color2.neutralAction) { ctx.notifyHintDismissed = true }
+                            // ⚠️ **大按钮，不是小按钮。**
+                            //
+                            // 上一版这里是两个等宽小按钮，我用自动化量着坐标都点不中
+                            //（同一张卡片的「知道了」却点得动），真实用户的手指只会更难。
+                            // 一个"你叫不醒自己"的修复入口，本来就该显眼好点。
+                            // 所以：主操作撑满整行，「知道了」缩到右边。
+                            Button {
+                                attr {
+                                    flex(1f)
+                                    padding(10f)
+                                    borderRadius(6f)
+                                    backgroundColor(Ds.Color2.warning)
+                                    highlightBackgroundColor(dim(Ds.Color2.warning))
+                                    titleAttr {
+                                        text("去开启通知")
+                                        fontSize(14f)
+                                        color(Color.WHITE)
+                                    }
+                                }
+                                event { click { openNotifySettings() } }
+                            }
+                            Button {
+                                attr {
+                                    marginLeft(6f)
+                                    padding(10f)
+                                    borderRadius(6f)
+                                    backgroundColor(Ds.Color2.neutralAction)
+                                    highlightBackgroundColor(dim(Ds.Color2.neutralAction))
+                                    titleAttr {
+                                        text("知道了")
+                                        fontSize(14f)
+                                        color(Color.WHITE)
+                                    }
+                                }
+                                event { click { ctx.notifyHintDismissed = true } }
+                            }
                         }
                     }
                 }
