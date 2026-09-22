@@ -123,6 +123,3 @@ expect fun saveFlag(key: String, value: Boolean)
 
 /** 省流量模式在存储里的键。 */
 const val FLAG_SCREEN_THRIFT: String = "screen-thrift"
-
-/** 屏幕画面是否旋转 90°（手机竖屏看横屏桌面）。与省流量一样**记住**。 */
-const val FLAG_SCREEN_ROTATE: String = "screen_rotate"

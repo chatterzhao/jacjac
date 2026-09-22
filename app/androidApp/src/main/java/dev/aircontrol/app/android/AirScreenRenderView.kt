@@ -69,8 +69,8 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     /** 画布：所有块贴在这上面，由它承当前画面。 */
     private var canvasBitmap: Bitmap? = null
-    /** 画面是否旋转 90°（由 `rotate` prop 控制）。 */
-    private var rotate90 = false
+    private var lastLogW = -1
+    private var lastLogH = -1
     private var canvasValid = false
     private var keyframePending = false
 
@@ -116,11 +116,6 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         }
         "maxFps" -> {
             maxFps = (propValue as? Number)?.toInt() ?: 5
-            true
-        }
-        "rotate" -> {
-            rotate90 = propValue as? Boolean ?: false
-            invalidate()
             true
         }
         "status" -> {
@@ -304,26 +299,30 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         if (bitmap.width <= 0 || bitmap.height <= 0) return
         // 等比铺满，留黑边——不拉伸变形，看清楚比填满重要
         //
-        // ⚠️ 旋转时"能用的框"要**换个方向**算 —— 否则横着的画面竖着放进来
-        // 仍然按竖框缩，白转一场（画面一点没变大）。
-        val availW = if (rotate90) height.toFloat() else width.toFloat()
-        val availH = if (rotate90) width.toFloat() else height.toFloat()
-        val scale = minOf(availW / bitmap.width, availH / bitmap.height)
+        val scale = minOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
         val dw = bitmap.width * scale
         val dh = bitmap.height * scale
         val left = (width - dw) / 2f
         val top = (height - dh) / 2f
         srcRect.set(0, 0, bitmap.width, bitmap.height)
         dstRect.set(left, top, left + dw, top + dh)
-        if (rotate90) {
-            // 绕视图中心转 90°：转完之后 dst 框显示成 (dh × dw)，正好落进可用区域
-            canvas.save()
-            canvas.rotate(90f, width / 2f, height / 2f)
-            canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
-            canvas.restore()
-        } else {
-            canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
+        // ── 画面到底画了多大：只在尺寸/旋转变化时打一行 ──
+        //
+        // 为什么要有这行：想量"画面到底画了多大"时，**从截图里量不准** ——
+        // 面板背景不是纯黑、壁纸颜色也干扰，试了几种阈值都分离不出来 ✗。
+        // 而这里的数字是**画图用的真值**，一眼就能比。
+        //
+        // 只在变化时打（不是每帧），所以不会刷屏；排查现场问题时也直接可用。
+        if (lastLogW != bitmap.width || lastLogH != bitmap.height) {
+            lastLogW = bitmap.width; lastLogH = bitmap.height
+            android.util.Log.d(
+                "AirScreenSize",
+                "pane=${width}x${height} 图=${bitmap.width}x${bitmap.height} " +
+                    "画出=${dw.toInt()}x${dh.toInt()} " +
+                    "占面板面积=${"%.0f".format(dw * dh * 100f / (width * height))}%",
+            )
         }
+        canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
     }
 
     override fun onDetachedFromWindow() {
