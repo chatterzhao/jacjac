@@ -1765,6 +1765,17 @@ internal class ConsoleCtx(private val pagerId: String) {
         status = "正在打开 ${name}…"
         openingAgent = name
         AirClient.openAgent(command)
+        // ⚠️ **顺手把「转录」视图打开。**
+        //
+        // 为什么必须：结构化会话的**全部信息都在转录视图里** —— 包括
+        // 「这一步需要先登录」（`authMethods`，`ConsolePage.kt:3828` 那里渲染的）。
+        // 而「打开」原来**不切视图** ✗ → 用户停在终端上，看到的就是"点了没反应" ✓。
+        //
+        // 实测（2026-09-22）：点「Qwen Code」（那台机器上它没登录）→ 执行端日志写得很清楚
+        // （`需要登录=[…]` ✓），界面上**一个字都没有** ✗ —— 因为那句话在**另一个视图**里 ✓。
+        //
+        // 和「现在截屏」同一个做法：**动作做完，把结果所在的地方推到眼前** ✓。
+        showTranscript = true
     }
 
     /** 切到某个会话（tmux 会话，按名字）。 */
