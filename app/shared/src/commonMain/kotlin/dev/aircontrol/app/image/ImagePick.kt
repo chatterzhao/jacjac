@@ -29,24 +29,55 @@ object ImageBridge {
     /** 宿主注册的启动器：真正去调起相册。 */
     var launcher: (() -> Unit)? = null
 
-    private var pending: ((PickedImage?) -> Unit)? = null
+    @Volatile
+    private var result: PickedImage? = null
 
-    /** Kuikly 侧发起一次选图。 */
-    fun start(onResult: (PickedImage?) -> Unit) {
+    @Volatile
+    private var landed = false
+
+    /** Kuikly 侧发起一次选图（只负责**调起**，不等结果）。 */
+    fun start() {
+        result = null
+        landed = false
         val launch = launcher
         if (launch == null) {
-            onResult(null) // 宿主没注册：当作取消，不崩
+            landed = true   // 宿主没注册：当作"这次没选到"，别让调用方一直等
             return
         }
-        pending = onResult
         launch()
     }
 
-    /** 宿主送回结果。null＝用户取消、读失败、或缩图后仍然过大。 */
-    fun deliver(result: PickedImage?) {
-        val callback = pending ?: return
-        pending = null
-        callback(result)
+    /**
+     * 宿主送回结果。**只存下来，不回调 Kuikly。**
+     *
+     * ⚠️ 这是这一版最关键的一处改动。
+     *
+     * 原来这里是"直接调 Kuikly 侧传进来的回调"，于是 Kuikly 的代码跑在
+     * **Activity 的结果回调那条调用栈**上 —— 实测那会断言失败直接 FATAL，
+     * **连 `setTimeout` 都算**（栈顶 `BridgeManager.setTimeout`）。
+     * 换成 `onPostResume` 交付**也没用**：Kuikly 的桥 API 要的不是
+     * "Android 主线程"，是**它自己的调用栈**。
+     *
+     * 所以：平台侧只负责把结果放到一个槽里，Kuikly 侧用**自己的**
+     * `setTimeout` 轮询去取（见 `ConsoleCtx.addAcpImage`）。
+     */
+    fun deliver(picked: PickedImage?) {
+        result = picked
+        landed = true
+    }
+
+    /** 结果到了没有（Kuikly 侧轮询用）。 */
+    fun hasResult(): Boolean = landed
+
+    /**
+     * 取走结果并清空。取过一次就没了（避免重复处理同一次选图）。
+     */
+    fun takeResult(): PickedImage? {
+        if (!landed) return null
+        landed = false
+        val r = result
+        result = null
+        return r
     }
 }
 
@@ -68,4 +99,4 @@ data class PickedImage(
  * [onResult] 收到 null 表示**取消或失败**——调用方不用区分原因，
  * 都是"这次没选到"。
  */
-expect fun pickImage(onResult: (PickedImage?) -> Unit)
+expect fun startImagePick()

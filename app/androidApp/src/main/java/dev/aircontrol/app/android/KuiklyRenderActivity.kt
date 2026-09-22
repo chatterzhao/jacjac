@@ -48,12 +48,15 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
     /**
      * 选图结果**先存下来**，等 `onPostResume` 再回给 Kuikly。
      *
-     * ⚠️ 不能在结果回调里直接回 —— 那一刻相册刚关，Kuikly 的渲染上下文
-     * **还没重新挂上**，任何 Kuikly API（连 `setTimeout` 都算）都会撞断言直接 FATAL。
-     * 实测就是这么崩的（栈顶 `BridgeManager.setTimeout`）。
+     * ⚠️ 交付时机不是"越快越好"，而是**根本不能从这里回灌 Kuikly**。
      *
-     * 用 `onPostResume` 而不是 `postDelayed(猜一个毫秒数)`：前者是**语义上**
-     * 保证"Activity 已经恢复、上下文已挂好"的那个点，后者只是赌。
+     * 相册回来时那条调用栈是 Activity 的；在上面碰任何 Kuikly API
+     *（连 `setTimeout` 都算）都会断言失败直接 FATAL。实测踩过两次：
+     * 直接在结果回调里改状态崩、改用 `onPostResume` 交付**也**崩。
+     * Kuikly 的桥 API 要的不是"Android 主线程"，是**它自己的调用栈**。
+     *
+     * 所以 `ImageBridge.deliver` 现在**只把结果放槽里**，
+     * Kuikly 侧用自己的 `setTimeout` 轮询去取。
      */
     private var pendingPickedImage: PickedImage? = null
     private var hasPendingPickedImage = false

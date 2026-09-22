@@ -42,7 +42,8 @@ import dev.aircontrol.app.client.DeviceSession
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.AiProfileInfo
 import dev.aircontrol.app.protocol.AcpCommandInfo
-import dev.aircontrol.app.image.pickImage
+import dev.aircontrol.app.image.ImageBridge
+import dev.aircontrol.app.image.startImagePick
 import dev.aircontrol.app.protocol.AcpEvent
 import dev.aircontrol.app.protocol.AcpImage
 import dev.aircontrol.app.protocol.AcpState
@@ -1842,26 +1843,38 @@ internal class ConsoleCtx(private val pagerId: String) {
             acpImageNote = "最多一次带 $MAX_PENDING_IMAGES 张图"
             return
         }
-        pickImage { picked ->
-            if (picked == null) return@pickImage   // 取消或读失败：不打扰用户
-            // ⚠️ **必须挪回 Kuikly 自己的事件循环。**
-            //
-            // 这个回调是**从 Activity 的结果回调**里来的，那条调用栈不是 Kuikly 的。
-            // 在里面直接改 observable 会立刻触发一次视图重建，而那次重建发生在
-            // 错误的调用栈上 —— 实测直接 FATAL（Kuikly 的
-            // `Assertion failed`，栈顶是建 `Text`）。
-            // 扫码那条路（`scanQrCode`）当初就是这么写的，这里照做。
-            setTimeout(pagerId, 0) {
-                if (!alive) return@setTimeout
-                acpPendingImages.add(
-                    PendingImage(
-                        dataBase64 = picked.dataBase64,
-                        mimeType = picked.mimeType,
-                        label = "约 ${picked.approxBytes / 1024}KB",
-                    ),
-                )
-                acpImageNote = ""
+        acpImageNote = ""
+        startImagePick()
+        // ⚠️ **必须轮询，不能让平台回调直接回灌 Kuikly。**
+        //
+        // 相册回来的那条调用栈是 Activity 的，在那儿碰任何 Kuikly API
+        //（连 `setTimeout` 都算）都会断言失败直接 FATAL —— 实测踩过两次，
+        // 换成 `onPostResume` 交付也没用。所以平台侧只把结果放槽里，
+        // 我们**在自己的事件循环里**去取。
+        pollPickedImage(attempt = 0)
+    }
+
+    /**
+     * 在自己的事件循环里等选图结果，每 200ms 看一眼，最多等 [PICK_TIMEOUT_TICKS] 次。
+     *
+     * 为什么不等一个"够长就好的"固定时间：用户可能翻很久相册。
+     * 为什么轮询而不是让平台回调：见 [addAcpImage] 的注释。
+     */
+    private fun pollPickedImage(attempt: Int) {
+        setTimeout(pagerId, 200) {
+            if (!alive) return@setTimeout
+            if (!ImageBridge.hasResult()) {
+                if (attempt < PICK_TIMEOUT_TICKS) pollPickedImage(attempt + 1)
+                return@setTimeout
             }
+            val picked = ImageBridge.takeResult() ?: return@setTimeout   // 取消：不打扰用户
+            acpPendingImages.add(
+                PendingImage(
+                    dataBase64 = picked.dataBase64,
+                    mimeType = picked.mimeType,
+                    label = "约 ${picked.approxBytes / 1024}KB",
+                ),
+            )
         }
     }
 
@@ -3505,6 +3518,9 @@ data class PendingImage(val dataBase64: String, val mimeType: String, val label:
 
 /** 一条消息最多带几张图（见 `addAcpImage` 的注释）。 */
 private const val MAX_PENDING_IMAGES = 4
+
+/** 等选图结果的轮询次数上限（200ms × 150 = 30 秒，够翻相册）。 */
+private const val PICK_TIMEOUT_TICKS = 150
 
 /** 输入区。 */
 private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
