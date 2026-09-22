@@ -61,6 +61,15 @@ class DaemonE2ETest {
     private companion object {
         const val PIN = "424242"
         const val CONNECT_TIMEOUT_MS = 15_000L
+
+        /**
+         * 等 daemon 进程**开始监听**的上限。
+         *
+         * 比 [CONNECT_TIMEOUT_MS] 宽松得多：这一趟要起一整个 JVM（Ktor + 一堆启动检查），
+         * 而全量跑测试时机器同时在收上一个用例的 Netty，15 秒实测偏紧。
+         * 放宽之后"慢"不再报成失败；而**真崩了**会由早退出检测立刻抓到（见 startDaemon）。
+         */
+        const val DAEMON_BOOT_TIMEOUT_MS = 60_000L
         const val SCREENSHOT_TIMEOUT_MS = 30_000L
 
         /**
@@ -390,10 +399,14 @@ class DaemonE2ETest {
         // 走令牌等价于"这台设备以前配对过"——也正是重连测试的真实场景。
         seedPairedDevice(fakeHome)
         seedPairedDevice(java.io.File(System.getProperty("user.home")))
+        val logFile = java.io.File.createTempFile("aircontrol-e2e-daemon", ".log")
+            .apply { deleteOnExit() }
         val proc = ProcessBuilder(
             bin.absolutePath, "--ws-port", "$port", "--pin", PIN, "--session", sessionName,
         ).redirectErrorStream(true)
-            .redirectOutput(java.io.File("/tmp/aircontrol-reconnect-daemon.log"))
+            // 每次调用一个**独立的**日志文件：原来固定写 /tmp/aircontrol-reconnect-daemon.log，
+            // 全量跑时多个用例互相覆盖，失败之后根本看不出那次到底发生了什么。
+            .redirectOutput(logFile)
             // ⚠️ 光设 HOME **不够**：macOS 上 Java 的 `user.home` 取自系统账户信息，
             // 不读 HOME 环境变量（实测：设了 HOME 照样写进真实档案）。
             // 用 JAVA_OPTS 直接压 `-Duser.home` 才管用——生成的启动脚本认这个变量。
@@ -402,13 +415,28 @@ class DaemonE2ETest {
                 environment()["JAVA_OPTS"] = "-Duser.home=${fakeHome.absolutePath}"
             }
             .start()
-        val deadline = System.currentTimeMillis() + CONNECT_TIMEOUT_MS
+        val deadline = System.currentTimeMillis() + DAEMON_BOOT_TIMEOUT_MS
         while (System.currentTimeMillis() < deadline) {
             runCatching { java.net.Socket("127.0.0.1", port).close(); return proc }
+            // ⚠️ **进程已经死了就直接失败，别等满超时。**
+            //
+            // 原来只有"等到超时"一条路，于是不管 daemon 是**启动就崩**还是**启动慢**，
+            // 报出来都是同一句「did not start listening on 端口」—— 而这句话
+            // 对排查毫无帮助（看不到它是为什么崩的）。实测全量跑偶发就是这一条。
+            if (!proc.isAlive) {
+                proc.destroy()
+                error(
+                    "daemon 进程在开始监听之前就退出了（端口 $port，退出码 ${proc.exitValue()}）。\n" +
+                        "它的输出（$logFile）：\n${tailOf(logFile)}",
+                )
+            }
             Thread.sleep(100)
         }
         proc.destroy()
-        error("daemon did not start listening on $port")
+        error(
+            "daemon 在 ${DAEMON_BOOT_TIMEOUT_MS / 1000} 秒内没有开始监听 $port。\n" +
+                "它的输出（$logFile）：\n${tailOf(logFile)}",
+        )
     }
 
     /**
@@ -485,3 +513,12 @@ class DaemonE2ETest {
     private suspend fun <T> withRealTimeout(block: suspend () -> T): T =
         withContext(Dispatchers.Default) { block() }
 }
+
+/**
+ * 读一个日志文件的**尾巴**，用于失败信息。
+ *
+ * 为什么不整份贴出来：daemon 启动日志有几十行，贴全文会把真正的报错淹掉。
+ */
+private fun tailOf(f: java.io.File, lines: Int = 25): String = runCatching {
+    f.readLines().takeLast(lines).joinToString("\n").ifBlank { "（日志是空的）" }
+}.getOrDefault("（读不到日志：${f.absolutePath}）")
