@@ -866,6 +866,17 @@ internal class ConsolePage : Pager() {
                                         marginTop(4f)
                                     }
                                 }
+                                // 等久了才出现 —— 一开始就说会像噪音。
+                                vif({ ctx.connectSlow }) {
+                                    Text {
+                                        attr {
+                                            text("一直连不上？确认执行端还在跑 —— 它是个命令行程序，关掉那个窗口它就退了。")
+                                            fontSize(12f)
+                                            color(Ds.Color2.textFaint)
+                                            marginTop(10f)
+                                        }
+                                    }
+                                }
                                 Button {
                                     attr {
                                         marginTop(16f)
@@ -1096,6 +1107,10 @@ internal class ConsolePage : Pager() {
  * 页面状态：**从 [AirClient] 镜像过来**，加上页面本地的输入框。
  * 避免 DSL builder 的隐式接收者遮蔽页面成员，故独立成类。
  */
+/** 连接多久没成，才值得说一句"检查执行端"。 */
+// ⚠️ 必须是 Int —— Kuikly 的 `setTimeout` 收 `timeout: Int`（写成 Long 会编译不过）
+private const val SLOW_CONNECT_MS = 20_000
+
 internal class ConsoleCtx(private val pagerId: String) {
     var status by observable("未连接")
 
@@ -1566,6 +1581,25 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var executorHasTmux by observable(true)
     /** 有桌面、但**采到的帧是整幅同色**（典型：执行端跑在服务/SSH 会话里）。 */
+    /**
+     * 连接尝试已经持续很久了（超过 [SLOW_CONNECT_MS]）。
+     *
+     * ## 为什么要有它
+     *
+     * 重连是**无限次、最长 10 秒一轮**（`AirSession.reconnectMaxDelayMs`），
+     * 而界面从头到尾只显示「连接中…」—— 用户**分不出**"还在努力"和"卡住了"，
+     * 也没有一句告诉他该去看什么。
+     *
+     * 而现实中"连不上"最常见的原因就是**执行端没在跑**（它是个命令行程序，
+     * 关掉那个窗口它就退了）—— 这件事界面上从来没说过。
+     *
+     * 所以：**等久了才说**（一开始就说会像噪音），而且只说一句**能照着做的**话。
+     */
+    var connectSlow by observable(false)
+
+    /** 慢连接提示的定时器是否已经排过（避免每次 mirror 都排一个）。 */
+    private var slowConnectArmed = false
+
     var executorScreenBlank by observable(false)
 
     /**
@@ -2171,6 +2205,18 @@ internal class ConsoleCtx(private val pagerId: String) {
             SessionState.RECONNECTING -> "重连中…"
             SessionState.CLOSED ->
                 if (connectPhase == ConnectPhase.CONNECTING) "连接中…" else "未连接"
+        }
+        // ── 慢连接提示：等久了才给一句"该去检查什么" ──
+        if (connectPhase == ConnectPhase.CONNECTING) {
+            if (!slowConnectArmed) {
+                slowConnectArmed = true
+                setTimeout(pagerId, SLOW_CONNECT_MS) {
+                    if (connectPhase == ConnectPhase.CONNECTING) connectSlow = true
+                }
+            }
+        } else if (slowConnectArmed || connectSlow) {
+            slowConnectArmed = false
+            connectSlow = false
         }
         connected = device.state == SessionState.READY
         // **第一次连上之后**才问通知权限 —— 见 `askNotificationPermissionIfNeeded` 的注释：
