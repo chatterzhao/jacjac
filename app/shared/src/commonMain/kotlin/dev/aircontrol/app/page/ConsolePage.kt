@@ -46,6 +46,7 @@ import dev.aircontrol.app.image.ImageBridge
 import dev.aircontrol.app.image.startImagePick
 import dev.aircontrol.app.protocol.AcpEvent
 import dev.aircontrol.app.protocol.AcpImage
+import dev.aircontrol.app.protocol.AcpPlanEntryInfo
 import dev.aircontrol.app.protocol.AcpState
 import dev.aircontrol.app.protocol.AgentOption
 import dev.aircontrol.app.protocol.Capabilities
@@ -1079,6 +1080,13 @@ internal class ConsoleCtx(private val pagerId: String) {
     var acpScrollerRef: ViewRef<ScrollerView<*, *>>? = null
 
     /**
+     * agent 的当前计划（整份快照）。
+     *
+     * **会话级状态**，不是转录内容 —— 见 `acpPlanList` 的注释。
+     */
+    var acpPlan by observableList<AcpPlanEntryInfo>()
+
+    /**
      * 这条消息要带出去的图片（已缩过、已编 base64）。
      *
      * 必须是 `observableList`：加/删要立刻反映到界面上的缩略行。
@@ -1978,6 +1986,13 @@ internal class ConsoleCtx(private val pagerId: String) {
         }
         acpState = device.acpState
         acpLastStop = device.acpLastStop
+        // 计划是整份快照：整体替换，不做增量
+        if (acpPlan.size != device.acpPlan.size ||
+            (device.acpPlan.isNotEmpty() && acpPlan.lastOrNull() != device.acpPlan.last())
+        ) {
+            acpPlan.clear()
+            acpPlan.addAll(device.acpPlan)
+        }
         // 命令表变了就重填（`refillAcpCommands` 只在筛选词或来源变化时才该跑，
         // 用"来源条数 + 筛选词"当签名，避免每帧都重排 89 条）
         val cmdSig = "${device.acpState?.commands?.size ?: 0}|$acpCommandFilter"
@@ -3150,11 +3165,87 @@ private fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
             // ①.5 命令面板：agent 自己声明的斜杠命令
             acpCommandPalette(ctx)
 
+            // ①.6 计划清单：agent 说它打算做几步、现在做到哪
+            acpPlanList(ctx)
+
             // ② 转录：一块一块滚上去
             transcriptStream(ctx)
 
             // ③ 输入区
             acpComposer(ctx, st)
+        }
+    }
+}
+
+/**
+ * 计划清单。
+ *
+ * ## 为什么它是**会话级状态**、不是转录里的一行
+ *
+ * ACP 每次推的 `plan` 都是**整份快照**，而且"现在做到第几步"是**要一直看得见**的信息 ——
+ * 塞进滚动流里的话，agent 每更新一次就多一行，用户看到的是一串过期计划，
+ * 而当前那份早被滚上去了。
+ *
+ * ## 为什么只有三步以外的才显示
+ *
+ * 一步的计划（"我这就去做"）不值得占一块地方；而且 agent 经常先给一步、
+ * 做完再给下一步 —— 那种会变成一闪一闪的噪音。
+ */
+private fun ViewContainer<*, *>.acpPlanList(ctx: ConsoleCtx) {
+    vif({ ctx.acpPlan.size > 1 }) {
+        View {
+            attr {
+                flexDirectionColumn()
+                marginTop(Ds.Space.xs)
+                padding(Ds.Space.sm)
+                backgroundColor(Ds.Color2.surface)
+                borderRadius(Ds.Radius.control)
+            }
+            // 进度小结：一眼看出还剩几步
+            Text {
+                attr {
+                    val done = ctx.acpPlan.count { it.status == "completed" }
+                    text("计划 $done/${ctx.acpPlan.size}")
+                    fontSize(10f)
+                    color(Ds.Color2.textDim)
+                    marginBottom(2f)
+                }
+            }
+            for (e in ctx.acpPlan) {
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(2f) }
+                    Text {
+                        attr {
+                            // 三种状态各一个符号 —— 形状比颜色更可靠（色弱用户也分得清）
+                            text(
+                                when (e.status) {
+                                    "completed" -> "●"
+                                    "in_progress" -> "◐"
+                                    else -> "○"
+                                },
+                            )
+                            fontSize(Ds.Type.caption)
+                            color(
+                                when (e.status) {
+                                    "completed" -> Ds.Color2.success
+                                    "in_progress" -> Ds.Color2.warning
+                                    else -> Ds.Color2.textFaint
+                                },
+                            )
+                            marginRight(4f)
+                        }
+                    }
+                    Text {
+                        attr {
+                            text(e.content)
+                            fontSize(Ds.Type.caption)
+                            color(
+                                if (e.status == "completed") Ds.Color2.textFaint else Ds.Color2.text,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -33,6 +33,8 @@ data class AcpClientState(
     val promptAudio: Boolean,
     val usage: AcpUsage?,
     val commands: List<AcpCommand>,
+    /** agent 的**当前**计划（整份快照）。空＝它还没给过计划。 */
+    val plan: List<AcpPlanEntry>,
     val busy: Boolean,
     /**
      * 非空 = 卡在登录上。带上 agent 自己报的登录方式，
@@ -103,6 +105,10 @@ class AcpClient(
     @Volatile
     private var commands: List<AcpCommand> = emptyList()
 
+    /** 当前计划。agent 每次推的是**全量**，所以这里整体替换。 */
+    @Volatile
+    private var plan: List<AcpPlanEntry> = emptyList()
+
     @Volatile
     private var agentSummary: String? = null
 
@@ -125,6 +131,7 @@ class AcpClient(
         promptAudio = promptAudio,
         usage = usage,
         commands = commands,
+        plan = plan,
         busy = busy,
         authRequired = authRequired,
     )
@@ -169,6 +176,8 @@ class AcpClient(
         // 会话级状态先更新（成本条/命令面板要立刻亮），再决定要不要进转录
         update.usage?.let { usage = it }
         if (update.commands.isNotEmpty()) commands = update.commands
+        // 计划是**整体替换**：agent 每次推全量，追加会看到一串过期计划
+        if (update.plan.isNotEmpty()) plan = update.plan
 
         val event = AcpTranscriptEntry(
             kind = update.kind,

@@ -62,17 +62,23 @@ object FakeAcpAgent {
     /**
      * 一轮**正常**跑完会推出多少条 `session/update`。
      *
-     * 3 条正文 + 1 条思考 + 1 条工具调用 + 1 条工具更新 + 1 条用量 + 1 条命令表 = 8。
+     * 3 条正文 + 1 条思考 + 1 条工具调用 + 1 条工具更新 + 1 条用量 + 1 条命令表
+ * + 1 份计划 = 9。
      * 测试断言这个数字，形状变了就要显式改这里 —— 免得"少了一条"没人发现。
      */
-    const val UPDATES_PER_TURN = 8
+    const val UPDATES_PER_TURN = 9
 
     /**
      * 一轮在**转录里**该留下几条。
      *
-     * = [UPDATES_PER_TURN] **减 1**：`tool_call` 和它的 `tool_call_update`
-     * 是**同一张卡片**，消费方要就地更新而不是追加 ——
+     * = [UPDATES_PER_TURN] **减 1**：`tool_call` 与它的 `tool_call_update`
+     * 是**同一张卡片**，要就地更新而不是追加 ——
      * 所以"转录条数"本身就证明了合并发生了（而不是重复刷出两张卡）。
+     *
+     * ⚠️ **注意区分"缓冲区"和"渲染"**：`plan` / `usage_update` /
+     * `available_commands_update` 都在**缓冲区**里（所以计数包含它们），
+     * 只是**渲染时**按 kind 过滤掉（它们是会话级状态，由状态条与清单负责）。
+     * 我第一版把这两件事搞混了，把常量写成 -2，于是断言等不到。
      */
     const val TRANSCRIPT_ENTRIES_PER_TURN = UPDATES_PER_TURN - 1
 
@@ -310,6 +316,35 @@ object FakeAcpAgent {
                             put("amount", 0.0125)
                             put("currency", "USD")
                         }
+                    }
+                    // 计划：会话级状态，推的是**全量快照**，三种状态各一个条目
+                    update("plan") {
+                        put(
+                            "entries",
+                            buildJsonArray {
+                                add(
+                                    buildJsonObject {
+                                        put("content", "读一下 README")
+                                        put("priority", "high")
+                                        put("status", "completed")
+                                    },
+                                )
+                                add(
+                                    buildJsonObject {
+                                        put("content", "改代码")
+                                        put("priority", "medium")
+                                        put("status", "in_progress")
+                                    },
+                                )
+                                add(
+                                    buildJsonObject {
+                                        put("content", "跑测试")
+                                        put("priority", "low")
+                                        put("status", "pending")
+                                    },
+                                )
+                            },
+                        )
                     }
                     // 斜杠命令表：手机端拿它做命令面板
                     update("available_commands_update") {

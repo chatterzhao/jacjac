@@ -8,6 +8,7 @@ import dev.aircontrol.app.store.loadDeviceToken
 import dev.aircontrol.app.store.loadOrCreateDeviceId
 import dev.aircontrol.app.store.saveDeviceToken
 import dev.aircontrol.app.protocol.AcpEvent
+import dev.aircontrol.app.protocol.AcpPlanEntryInfo
 import dev.aircontrol.app.protocol.AcpImage
 import dev.aircontrol.app.protocol.AcpState
 import dev.aircontrol.app.protocol.ApprovalRequest
@@ -91,6 +92,13 @@ class DeviceSession(val device: Device) {
      * 有上限：手机屏幕上看不到几百条，无限涨只是白占内存。
      */
     var acpEvents: List<AcpEvent> = emptyList()
+
+    /**
+     * agent 的**当前**计划（整份快照）。
+     *
+     * 会话级状态，不是转录内容 —— 界面要一直看得见"正在做第几步"。
+     */
+    var acpPlan: List<AcpPlanEntryInfo> = emptyList()
 
     /** 最近一轮的 stopReason（**对端说的**）。空 = 还没跑过。 */
     var acpLastStop: String = ""
@@ -176,6 +184,7 @@ class DeviceSession(val device: Device) {
         }
         session.onAcpState = { st ->
             acpState = st
+            acpPlan = st.plan
             // 换了一个智能体（或会话重开）→ 旧转录必须清掉，
             // 否则新会话的事件会接在旧内容后面，看起来像"它记得刚才那件事"
             if (st.agent.isNotBlank() && st.agent != acpAgentOfLastState) {

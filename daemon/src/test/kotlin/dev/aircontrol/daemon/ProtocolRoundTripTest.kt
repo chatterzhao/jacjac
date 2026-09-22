@@ -160,6 +160,21 @@ class ProtocolRoundTripTest {
         assertEquals(0.0, st.costAmount, "真实的 0 成本不能变成 null")
         assertEquals(true, st.busy, "busy 丢了 → 输入框不会切成「停下」")
         assertEquals(true, st.authMethods.first().terminal, "terminal 型登录方式丢了 → 会引导用户走错路")
+        // 计划是会话级状态，也是一次全量快照 —— 丢了界面就永远看不到"正在做第几步"
+        val planState = clientDecode(encodeMessage(
+            AcpState(
+                agent = "opencode", label = "OpenCode",
+                plan = listOf(
+                    dev.aircontrol.daemon.protocol.AcpPlanEntryInfo("读 README", "high", "completed"),
+                    dev.aircontrol.daemon.protocol.AcpPlanEntryInfo("改代码", "medium", "in_progress"),
+                ),
+            ),
+        )) as? dev.aircontrol.client.protocol.AcpState
+        assertNotNull(planState, "带计划的 AcpState 解不出来")
+        assertEquals(2, planState.plan.size, "计划的步骤数丢了")
+        assertEquals("in_progress", planState.plan[1].status, "每一步的状态丢了 → 看不出正在做哪步")
+        assertEquals("high", planState.plan[0].priority, "优先级丢了")
+        assertEquals("读 README", planState.plan[0].content, "步骤正文丢了")
 
         val ev = clientDecode(encodeMessage(
             AcpEvent("tool_call", "rm -rf /tmp/x", toolCallId = "tc-1", status = "in_progress", atMs = 7L),

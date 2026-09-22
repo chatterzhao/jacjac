@@ -25,6 +25,7 @@ import dev.aircontrol.daemon.protocol.AcpAuth
 import dev.aircontrol.daemon.protocol.AcpCancel
 import dev.aircontrol.daemon.protocol.AcpEvent
 import dev.aircontrol.daemon.protocol.AcpHistory
+import dev.aircontrol.daemon.protocol.AcpPlanEntryInfo
 import dev.aircontrol.daemon.protocol.AcpPrompt
 import dev.aircontrol.daemon.protocol.AcpAuthMethodInfo
 import dev.aircontrol.daemon.protocol.AcpCommandInfo
@@ -2178,6 +2179,7 @@ private fun AcpClientState.toWire(): AcpState = AcpState(
     costAmount = usage?.costAmount,
     costCurrency = usage?.costCurrency,
     commands = commands.map { AcpCommandInfo(it.name, it.description) },
+    plan = plan.map { AcpPlanEntryInfo(it.content, it.priority, it.status) },
     busy = busy,
     authMethods = authRequired.map { AcpAuthMethodInfo(it.id, it.name, it.isTerminal) },
 )
