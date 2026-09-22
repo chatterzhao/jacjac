@@ -78,6 +78,29 @@ esac
     echo "版本号要形如 0.1.0（可带 -beta.1）：$VERSION" >&2; exit 2
 }
 
+# ── `--app` 指的 APK 必须**现在**就存在 ────────────────────────────────────────
+#
+# 实测两次踩到：在**新的 worktree** 里跑发布（每个 worktree 有自己的
+# `app/build/`，不会共享构建产物），于是 `--app` 指过去是个不存在的路径 ——
+# 而检查原来在**打包之后**（十几道工序、四分钟），四分钟完全是白等的。
+#
+# 早失败，并且**把补救命令直接印出来** —— 报"文件不存在"谁都会写，
+# 有用的是"接下来敲哪一行"。
+if [ -n "$APP_PATH" ] && [ ! -f "$APP_PATH" ]; then
+    echo "❌ --app 指的 APK 不存在：${APP_PATH}" >&2
+    echo "" >&2
+    echo "   多半是在**一个新的 worktree** 里跑 —— 每个 worktree 有自己的" >&2
+    echo "   \`app/build/\`，**不会共享**构建产物，所以要各建一次。" >&2
+    echo "" >&2
+    echo "   先构建（约半分钟）：" >&2
+    echo "     cd \"\$(git rev-parse --show-toplevel)/app\" && ./gradlew :androidApp:assembleDebug" >&2
+    echo "" >&2
+    echo "   然后照原样跑（默认产物路径就是下面这个）：" >&2
+    echo "     scripts/release.sh ${VERSION} --dry-run \\" >&2
+    echo "       --app app/androidApp/build/outputs/apk/debug/androidApp-debug.apk" >&2
+    exit 2
+fi
+
 # ── 脚本自检：中文紧邻变量的坑 ──
 #
 # `$VAR` 后面紧跟全角字符时，shell 把多字节字符的字节当成变量名的一部分，
