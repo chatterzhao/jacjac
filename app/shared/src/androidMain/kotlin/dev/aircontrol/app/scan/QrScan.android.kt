@@ -7,6 +7,6 @@ package dev.aircontrol.app.scan
  * 这里只做一层转发，**不引 zxing**——库依赖留在 app 模块，
  * shared 模块保持平台无关（将来 iOS / 鸿蒙各写各的 actual 即可）。
  */
-actual fun scanQrCode(onResult: (String?) -> Unit) {
-    ScanBridge.start(onResult)
+actual fun startQrScan() {
+    ScanBridge.start()
 }
