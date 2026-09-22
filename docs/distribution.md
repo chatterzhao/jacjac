@@ -7,9 +7,9 @@
 
 | 你要做的事 | 执行什么 | 说明 |
 |---|---|---|
-| **正式发版** | **不执行任何文件** | 打 tag 触发 CI：`git tag v0.1.x && git push origin v0.1.x`。流程在 `.github/workflows/release.yml`，matrix 构建、可复现、不依赖本机环境 |
-| 本地发一版 / 预演 | `scripts/release.sh <版本号> [--app <APK路径>]` | **默认也走 CI**（同一个 workflow，用 `workflow_dispatch` 派发并等结果）；**CI 不可用时自动降级**到本机构建。`--via local` 强制本地、`--via ci` 强制 CI 且不降级。带 `--app` 或 `--dry-run` 时隐含走本地 |
-| 只发已有产物 | `scripts/publish-public.sh <版本号> --dir <产物目录>` | 不构建，只发布。上面两个路径**内部都调它** |
+| **正式发版（现在走这条）** | `scripts/release.sh <版本号> [--app <APK路径>]` | **本地打包 + 上传**。它内部调 `scripts/publish-public.sh`（发布到公开仓的唯一实现）。**理由见 §1：CI 在私有仓上要计费，我们不为它付费。** |
+| 发版（CI 路径，当前**不可用**） | `git tag v0.1.x && git push origin v0.1.x` | 触发 `.github/workflows/release.yml`（matrix 构建、有构建记录）。**现在起不来**：源码仓是**私有仓**，Actions 按分钟计费，报 `The job was not started because…your spending limit needs to be increased`。**不是配置写错了，是要钱。** |
+| 只发已有产物 | `scripts/publish-public.sh <版本号> --dir <产物目录>` | 不构建，只发布。上面两条路径**内部都调它**（本地那条现在就是正式路径） |
 
 **「发布到公开仓」的实现只有一份**：`scripts/publish-public.sh`。
 本地 `scripts/release.sh` 和 CI 的 `.github/workflows/release.yml` 都调它，
@@ -63,7 +63,32 @@ gh secret set GITEE_ACCESS_TOKEN --repo <私有仓>  # 粘贴 Gitee 令牌
 >    本地按 minos 出 `macos-min11-arm64-…`。于是**文档和线上产物对不上**。
 >    现已把命名与打包收敛到唯一一份实现 `scripts/pack-daemon.sh`，两边都调它。
 
-## 1. 为什么默认走 CI
+## 1. 为什么现在默认走**本地**（CI 要钱，我们不为它付费）
+
+**结论先说**：正式发版走 `scripts/release.sh`（本机打包 → `scripts/publish-public.sh` 上传）。
+CI 那条路**保留代码、但当前不启用**。
+
+**为什么**：GitHub Actions 在**公开仓**免费且不限量，在**私有仓**按分钟计费。
+这个项目的源码仓 `chatterzhao/jacjac` 是**私有**的（"私有仓构建 → 公开仓分发"，
+见 §0），所以每次跑 workflow 都在花额度。实测 CI 起不来时 GitHub 的原话是：
+
+    The job was not started because recent account payments have failed
+    or your spending limit needs to be increased.
+
+**这是花不花钱的问题，不是配置写错了** —— 所以按"不为 CI 付费"处理：
+**不改源码仓为公开**（那是产品决定，不是为了省 CI 钱该动的），也**不买分钟数**。
+
+**代价（写清楚，别装作没有）**：
+1. **本地出不了别的平台的安装器**。jpackage 不能交叉编 —— 它要拿**本机**的运行时镜像。
+   所以本地发版时安装器只有**本机平台那一个**（macOS 上是 `.dmg`），
+   Linux / Windows 用户拿到的是 **zip**（需要机器上已有 Java 17+）。
+   *（四平台的 zip 本地都能出 —— 执行端是纯 JVM，只是 macOS 的采集 shim 要按架构交叉编。）*
+2. **没有构建记录**。"我本地那份和发布那份一样吗"只能靠 `SHA-256SUMS` + 打包脚本自检来回答。
+
+原先那一节叫「为什么默认走 CI」，理由是"一台本机编不出所有平台、留不下构建记录"——
+**这两条代价现在是真的**，只是我们选择承担它，而不是付钱。
+
+
 
 本地也能发（`scripts/release.sh`，见开头那张表），但**正式发版应该走 CI**——
 一台本机编不出所有平台，也留不下构建记录：
