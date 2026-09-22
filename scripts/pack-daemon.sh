@@ -179,19 +179,36 @@ OUT="${OUT_DIR}/${ARTIFACT}"
 #      再被 `pipefail` 判为失败（同类坑今天已经踩过两次）。
 #
 # 所以现在：**全程 bash 原生、不经任何管道**，且每一步失败都只是"这次不捎"。
+# 哪些包**该**带 tmux、实际带没带上。打包结束时统一报一次 ——
+# 每包各打一行的话，最后一眼只看到"产物已生成"，缺了也发现不了（实测踩到）。
+TMUX_OK=""
+TMUX_MISSING=""
+
 bundle_tmux() {
     local stage="$1" os_seg="$2" arch_seg="$3"
 
     local vendor="${stage}/vendor"
 
     # 问版本号。**不要用管道**：`[[ =~ ]]` 是 bash 原生的，没有 SIGPIPE 那回事。
-    local api_json="" tag=""
-    api_json="$(curl -fsSL --max-time 30 \
-        "https://api.github.com/repos/tmux/tmux-builds/releases/latest" 2>/dev/null || true)"
-    if [[ "$api_json" =~ \"tag_name\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
-        tag="${BASH_REMATCH[1]}"
+    # 查版本号**重试 3 次**。丢一次就整包没有 tmux，而 GitHub API 在这种
+    # 网络上丢一次太正常 —— 实测：一次 dry-run 里 3 个包只有 1 个捎上了。
+    local api_json="" tag="" attempt=1
+    while [ "$attempt" -le 3 ]; do
+        api_json="$(curl -fsSL --max-time 30 \
+            -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/tmux/tmux-builds/releases/latest" 2>/dev/null || true)"
+        if [[ "$api_json" =~ \"tag_name\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
+            tag="${BASH_REMATCH[1]}"
+            break
+        fi
+        attempt=$((attempt + 1))
+        [ "$attempt" -le 3 ] && sleep 3
+    done
+    if [ -z "$tag" ]; then
+        echo "    （查 3 次都拿不到 tmux 版本号，这次不捎 tmux）"
+        TMUX_MISSING="${TMUX_MISSING} ${PLATFORM}"
+        return 0
     fi
-    [ -n "$tag" ] || { echo "    （拿不到 tmux 版本号，这次不捎 tmux）"; return 0; }
 
     local asset="tmux-${tag#v}-${os_seg}-${arch_seg}.tar.gz"
     local url="https://github.com/tmux/tmux-builds/releases/download/${tag}/${asset}"
@@ -201,6 +218,7 @@ bundle_tmux() {
             --connect-timeout 20 --max-time 180 \
             -o "${vendor}/${asset}" "$url" 2>/dev/null; then
         echo "    （下不到 ${asset}，这次不捎 tmux）"
+        TMUX_MISSING="${TMUX_MISSING} ${PLATFORM}"
         rmdir "$vendor" 2>/dev/null || true
         return 0
     fi
@@ -212,6 +230,7 @@ bundle_tmux() {
         || echo "    （许可证文件没捎上，不影响使用）"
 
     echo "    已捎上 tmux ${tag}（${asset}）"
+    TMUX_OK="${TMUX_OK} ${PLATFORM}"
     return 0
 }
 
@@ -347,6 +366,33 @@ if [ -n "$LISTING" ]; then
                     ;;
             esac
         fi
+    fi
+fi
+
+# ── tmux 缺失要**显眼地说出来** ────────────────────────────────────────────
+#
+# 缺 tmux 时脚本一路"降级成功"，最后一眼只看到产物已生成 —— 实测就是这样
+# 漏掉的：一次 dry-run 里 3 个该带 tmux 的包只带上了 1 个，
+# 而输出末尾只有一句"产物在 build/release"。
+#
+# 代价是实打实的：`docs/distribution.md` §2.5 承诺"用户装 tmux **完全不需要网络**"，
+# 而每台机器都要联网下 tmux 的时候，国内网络会时通时断（实测一台 30 秒只拉到 78%）。
+#
+# 所以这里不静默：把后果写清楚。
+# **不改成硬失败**是有意的 —— 一次网络抖动不该卡住整个发版，
+# 但这个信息必须落到能被人看见的地方（CI 日志 / 发版人眼前）。
+if [ -n "$TMUX_MISSING" ]; then
+    # 留个标记：release.sh 会在**日志末尾**再汇总一次。
+    # 中间那句容易被几百行构建输出淹掉，而人真正会看的是最后几行。
+    printf '%s\n' "$PLATFORM" >> "$(dirname "$OUT")/.tmux-missing" 2>/dev/null || true
+    echo "" >&2
+    echo "⚠️  这个包（${PLATFORM}）**没有捎上 tmux** —— 至少查了 3 次都没拿到。" >&2
+    echo "    后果：用户装 tmux 时需要自己联网下载，而国内网络对它时通时断。" >&2
+    echo "    这不是致命错误（包本身可用），但发版前值得看一眼是不是网络抽风。" >&2
+    echo "" >&2
+else
+    if [ -n "$TMUX_OK" ]; then
+        echo "    已捎 tmux：${TMUX_OK# }"
     fi
 fi
 
