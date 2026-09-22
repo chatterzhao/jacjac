@@ -1399,6 +1399,19 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 老用户则沿用上次用的方式——他已经有自己的习惯了。
         if (connHistory.isEmpty()) connectMode = MODE_QR
         editingEntryKey = ""
+        // ⚠️ **必须把表单清空** —— 原来只清了 editingEntryKey，而 host/port/pin/**fp**
+        // 都还留着上一条记录的值。
+        //
+        // 最坏的是 `fp`：新建一条连接时会**悄悄带上上一条机器的证书指纹**，
+        // 于是连新机器必然"证书不匹配"。用户看到的是"App 坏了"，
+        // 而真相是他根本没填过那个指纹。
+        //
+        // port 回到默认 8080（不是空串）：空串会被 connect() 判成"端口不合法"，
+        // 而 8080 本来就是绝大多数情况。
+        host = DEFAULT_HOST
+        portText = "8080"
+        pinText = ""
+        fpText = ""
         newConnOpen = true
         connSectionOpen = true
         settingsOpen = true
