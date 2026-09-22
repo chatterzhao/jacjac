@@ -305,7 +305,7 @@
 3 条确定性测试盯着它（身份可复用 / 指纹是规范的 SHA-256 十六进制 / 证书能装回且主题有效）。
 **为什么先做这块**：最后一步是"手机固定证书指纹"，而前提就是 daemon 能稳定地生成同一份身份、算出同一个指纹 ——
 这件事不依赖网络也不依赖 Ktor，可以现在就钉死。
-<br>**还没做**：① daemon 真的用它开 `wss://`（试了一次 `sslConnector`，Ktor 2.3 的重载推断没过，撤了 —— 不硬撑半个编译不过的东西）；
+<br>**还没做**：① daemon 真的用它开 `wss://`。**两次都卡在 Ktor 2.3 的 API 上，把障碍记清楚免得下次重走**：按最自然的形式写 `embeddedServer(Netty, configure = { connector{…}; sslConnector(…) { … } }) { module }` 时，编译器对 `connector` / `sslConnector` 报 **"Unresolved reference … receiver type mismatch"** —— 也就是那对函数（`io.ktor.server.engine` 的扩展，import 已加对）**没落在 lambda 的 receiver 上**，说明 `configure` 那个位置被解析成了别的重载参数。**下次直接从这两条起步**：① 显式传 `rootConfig`（`embeddedServer(Netty, rootConfig = …, configure = …, module = …)`）把重载钉死；② 或绕开 DSL 直接构造 `NettyApplicationEngine(environment, configuration, monitor) { module }`。查 API 时注意：`io.ktor.server.engine` 的类**不在** `ktor-server-core-jvm` 里（那个 jar 里 359 个类都没有它们），得去 `ktor-server-host-common` / `ktor-server-netty` 找。**不硬撑半个编译不过的东西**；
 ② 手机端固定指纹并走 `wss://`（连接串里加 `#fp=`）。
 <br>⚠️ **在②做完之前，加密端口开了也没用** —— 别以为"加了 TLS 就安全了"。 |
 | 1 | **Windows 上写别名这条路不通** | Windows 没有 `.zshrc`（原生是 PowerShell profile；装了 Git Bash 才有 `.bashrc`）。**Phase A 要抽象成"启动方式"** <br>→ 已部分落地：`ShellConfig` 已支持 PowerShell profile（pwsh 7 与 Windows PowerShell 5.1 是**两个不同文件**，候选表按此区分）。**剩下**：真 Windows 上端到端走一遍"写别名 → 快速启动"
