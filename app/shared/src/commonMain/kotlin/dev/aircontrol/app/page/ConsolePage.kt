@@ -1251,6 +1251,9 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 提示放进 placeholder，值就该是空的。
      */
     var pinText by observable("")
+
+    /** 待连的证书指纹（连接串里的 fp）。空 = 明文。 */
+    var fpText by observable("")
     var connected by observable(false)
 
     /** 当前接入层（如 claude-hooks / pty），对用户可见——否则「批准按钮怎么没了」无法自解。 */
@@ -2206,6 +2209,7 @@ internal class ConsoleCtx(private val pagerId: String) {
                 host = h,
                 port = port,
                 pin = p,
+                fp = fpText,
             ),
         )
         // ⚠️ **连上才落库**，不是现在。
@@ -2330,10 +2334,10 @@ internal class ConsoleCtx(private val pagerId: String) {
         portText = info.port.toString()
         pinText = info.pin
         AirClient.addDevice(
-            Device(id = info.deviceId, name = info.host, host = info.host, port = info.port, pin = info.pin),
+            Device(id = info.deviceId, name = info.host, host = info.host, port = info.port, pin = info.pin, fp = info.fp),
         )
         // 扫码/粘贴这条路也**连上才落库**（跟手填表单一致）
-        pendingSave = ConnEntry(info.host, info.port, info.pin)
+        pendingSave = ConnEntry(info.host, info.port, info.pin, fp = info.fp)
         // 粘贴/扫码这条路同样要有"连接中"的反馈
         connectTarget = info.host + ":" + info.port
         connectError = ""
@@ -4521,6 +4525,7 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                             ctx.host = entry.host
                             ctx.portText = entry.port.toString()
                             ctx.pinText = entry.pin
+                            ctx.fpText = entry.fp          // 明文连接就是空串
                             ctx.connect()
                         }
                     }

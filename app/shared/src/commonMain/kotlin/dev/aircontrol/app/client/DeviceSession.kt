@@ -28,6 +28,13 @@ data class Device(
     val host: String,
     val port: Int,
     val pin: String,
+    /**
+     * 服务端证书的 SHA-256 指纹。空 = 明文连接。
+     *
+     * ⚠️ **必须每次连接都拿它校验**，不能只在配对那一次 ——
+     * 只在配对时校验的话，中间人只要等你重连就赢了。
+     */
+    val fp: String = "",
 )
 
 /**
@@ -39,7 +46,7 @@ data class Device(
  */
 class DeviceSession(val device: Device) {
 
-    val session = AirSession(clientName = "aircontrol-${device.id}").apply {
+    val session = AirSession(clientName = "aircontrol-${device.id}", fp = device.fp).apply {
         // 本机安装的稳定标识（一处生成、全局共用）
         deviceId = loadOrCreateDeviceId()
         // 载入已保存的设备令牌：**配对过的机器重连不用再输连接码**

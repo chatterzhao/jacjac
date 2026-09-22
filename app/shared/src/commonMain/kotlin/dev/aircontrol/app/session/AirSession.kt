@@ -69,6 +69,8 @@ enum class SessionState { CONNECTING, READY, RECONNECTING, CLOSED }
  */
 class AirSession(
     private val clientName: String = "aircontrol-app",
+    /** 服务端证书指纹。非空则走 `wss://` 并**固定**这张证书（见 [airWebSocketClient]）。 */
+    private val fp: String = "",
     private val reconnectBaseDelayMs: Long = 1_000L,
     private val reconnectMaxDelayMs: Long = 10_000L,
     private val maxReconnectAttempts: Int = Int.MAX_VALUE,
@@ -378,9 +380,11 @@ class AirSession(
     private suspend fun open() {
         val gen = ++generation
         // 截图帧是几百 KB 的 base64，必须放开默认帧上限（默认 64KB）
-        val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
+        val http = airWebSocketClient(fp)
         client = http
-        val s = withTimeout(HANDSHAKE_TIMEOUT_MS) { http.webSocketSession("ws://$host:$port/ws") }
+        // 带了指纹就走 wss（并且只认那张证书）；没带就还是明文 ws（老地址不能连不上）
+        val scheme = if (fp.isNotBlank()) "wss" else "ws"
+        val s = withTimeout(HANDSHAKE_TIMEOUT_MS) { http.webSocketSession("$scheme://$host:$port/ws") }
         ws = s
         val outcome = CompletableDeferred<Unit>()
         authOutcome = outcome

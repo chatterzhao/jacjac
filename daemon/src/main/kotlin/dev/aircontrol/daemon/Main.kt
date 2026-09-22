@@ -2040,7 +2040,7 @@ fun main(args: Array<String>) {
         else "[daemon] 未配置 --apk，手机无法从本机下载安装包（/update 仍可用）",
     )
     // 任何一次换码都重新打印——屏幕上那份必须始终是**当前有效**的
-    pin.onRotate = { printPairing(port, it, session) }
+    pin.onRotate = { printPairing(port, it, session, tlsMaterial, wssPort) }
     // ── 连接信息卡：地址 + 两种码，**一次打全** ──────────────────────────
     //
     // 为什么要有这一块：地址和码以前散在三处（自检里、二维码上方、
@@ -2048,7 +2048,7 @@ fun main(args: Array<String>) {
     // 比让他到处找强。
     printConnectCard(port, pin, server)
 
-    printPairing(port, pin, session)
+    printPairing(port, pin, session, tlsMaterial, wssPort)
     rotatePinOnExpiry(port, pin)
     watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate())
     server.watchApprovalFile()
@@ -2136,9 +2136,19 @@ private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer) {
  * 码会变（3 分钟过期、或连接一次即废），所以这不是"启动时说一次就完了"，
  * 每次换码都要重新打一遍——用户是照着终端输的，屏幕上那份必须是最新的。
  */
-private fun printPairing(port: Int, pin: PinCode, sessionForHint: String = "aircontrol") {
+private fun printPairing(
+    port: Int,
+    pin: PinCode,
+    sessionForHint: String = "aircontrol",
+    tls: TlsIdentity.Material? = null,
+    wssPort: Int? = null,
+) {
     val host = PairingQr.advertiseHost()
-    val uri = PairingQr.connectUri(host, port, pin.code)
+    // 开了加密就**把加密端口与指纹写进连接串** —— 手机照着它连，才知道该走 wss、
+    // 该固定哪个证书。不写的话手机只能连明文端口，加密就白开了。
+    val tlsOn = tls != null && wssPort != null
+    val uriPort = if (tlsOn) wssPort!! else port
+    val uri = PairingQr.connectUri(host, uriPort, pin.code, if (tlsOn) tls!!.fingerprintSha256 else "")
     println()
     if (pin.isFixed) {
         println("[daemon] 连接码 ${pin.code}（固定，不过期——仅开发用）")

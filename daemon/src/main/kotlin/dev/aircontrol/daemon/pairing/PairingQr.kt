@@ -26,8 +26,13 @@ object PairingQr {
      *
      * 非秘密（地址、端口）放 query，**秘密（PIN）放 fragment**。
      */
-    fun connectUri(host: String, port: Int, pin: String): String =
-        "aircontrol://connect?host=$host&port=$port#pin=$pin"
+    fun connectUri(host: String, port: Int, pin: String, fp: String = ""): String {
+        val base = "aircontrol://connect?host=$host&port=$port"
+        // 证书指纹不是秘密（它就在证书里），所以放 query；
+        // **秘密（PIN）仍然放 fragment** —— 别把两者混在一起。
+        val fpPart = if (fp.isBlank()) "" else "&fp=$fp"
+        return "$base$fpPart#pin=$pin"
+    }
 
     /**
      * 挑一个「手机能连上的」本机地址。
