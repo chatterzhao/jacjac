@@ -468,6 +468,20 @@ daemon 只收到 `ACP 发一轮：run`，**空格后面全没了**。用 `%s` �
 **看见它变了**再去解读结果 ✓。这和"先看它失败过"是配套的：
 **你得先确认自己真的动了那个变量** ✓。
 
+## 模拟器有硬件键盘时，软键盘根本不弹 —— 别把它当成"我点错了"
+
+`adb shell dumpsys input_method | grep mInputShown` 是**唯一可靠的判据** ✓ —— 别靠截图里"有没有键盘"猜 ✗。
+
+这台 AVD 有硬件键盘（`hw.keyboard=yes`），**Android 默认不弹软键盘** ✗；
+`settings put secure show_ime_with_hard_keyboard 1` 我试过，**仍然不弹** ✗✓。
+
+**代价**：我为了验"键盘遮挡"，连着几轮点输入框、拍空图、猜原因（还错怪过"重复点按会切换 IME"）
+—— 全都是在跟环境较劲。**先花一条命令问系统**（`mInputShown`），一行就能省掉一轮。
+
+**规矩**：凡是**依赖软键盘**的验证，**第一件事**是
+`adb shell dumpsys input_method | grep mInputShown` ✓ —— 是 `false` 就**别往下走了** ✗，
+先说清"这个状态在本机不可复现" ✓，再换真机或换 AVD。
+
 ## 传参给脚本时，反引号和 `$` 都会被 shell 先吃掉
 
 `scripts/roadmap-add.sh "缺 \`--app\` 的警告…"` —— 我在**双引号里**写了反引号 ✗
