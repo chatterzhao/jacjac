@@ -38,7 +38,10 @@ private class PinnedTrustManager(private val expected: String) : X509TrustManage
         val cert = chain?.firstOrNull() ?: throw CertificateException("服务器没给证书")
         val actual = fingerprintOf(cert.encoded)
         if (!actual.equals(expected, ignoreCase = true)) {
-            // 这句话要能直接读：用户看到它就知道"不是网络问题，是对方不是我以为的那台机器"
+            // ⚠️ **先留记号，再抛。** 抛出去之后异常会被 TLS 层包成什么都说不准 ——
+            // 实测客户端最后只看到一个**没有 cause 的裸 EOFException**，
+            // 与"连接码不对"完全一样。不给记号的话，界面就只能瞎猜。
+            PinGuard.noteMismatch("期望 $expected，实际 $actual")
             throw CertificateException(
                 "证书指纹不匹配 —— 可能有人在中间。期望 $expected，实际 $actual",
             )

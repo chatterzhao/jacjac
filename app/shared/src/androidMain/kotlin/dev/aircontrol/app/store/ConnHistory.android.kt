@@ -35,6 +35,9 @@ actual fun loadConnHistory(): List<ConnEntry> {
                 port = port,
                 pin = parts[2],
                 lastUsedMs = parts.getOrNull(3)?.toLongOrNull() ?: 0L,
+                // ⚠️ **第 5 列是后加的**：老历史文件只有 4 列，读成空串即可
+                //（空串 = 明文连接）。不这么写的话，老用户的历史会整条读不出来。
+                fp = parts.getOrNull(4) ?: "",
             )
         }
         .sortedByDescending { it.lastUsedMs }
@@ -46,7 +49,8 @@ actual fun saveConnHistory(entries: List<ConnEntry>) {
     val context = AirAndroidContext.require() ?: return
     val raw = entries.take(MAX_CONN_HISTORY)
         .joinToString(LINE_SEP.toString()) {
-            listOf(it.host, it.port.toString(), it.pin, it.lastUsedMs.toString()).joinToString(FIELD_SEP.toString())
+            listOf(it.host, it.port.toString(), it.pin, it.lastUsedMs.toString(), it.fp)
+                .joinToString(FIELD_SEP.toString())
         }
     // 写失败就失败：缓存是便利，不该拖垮连接流程
     runCatching {

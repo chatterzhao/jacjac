@@ -4259,6 +4259,13 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
  * 重启路由器，而真正该做的是回终端抄一串新的码。
  */
 private fun friendlyConnectError(raw: String): String = when {
+    // ⚠️ **必须排在"连接被掐断"那条前面。**
+    //
+    // 实测踩到：证书不匹配时客户端看到的就是"连接被对端掐断"，于是命中了下面那条
+    // "连接码不对" —— 用户被引导去终端抄新码，**而那完全没用**（问题在证书）。
+    // 一个安全事件被误报成"码过期"，是这个映射表里最坏的一种错。
+    raw.contains("E_CERT_CHANGED") ->
+        raw.substringAfter("E_CERT_CHANGED:")
     // 执行端拒绝时，客户端**可能只看到"连接被掐断"**（帧还没读到就断了）——
     // 所以这两个信号都指向"码的问题"。不给用户看原始异常字符串：
     // `Failed to parse HTTP response: the server prematurely closed the connection`
