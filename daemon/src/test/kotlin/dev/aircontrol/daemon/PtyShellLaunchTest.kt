@@ -206,12 +206,26 @@ class PtyShellLaunchTest {
         }
     }
 
-    /** 不带扩展名时**才**逐个试 `PATHEXT` —— `pwsh` 在磁盘上叫 `pwsh.exe`。 */
+    /**
+     * 不带扩展名时**才**逐个试 `PATHEXT` —— `pwsh` 在磁盘上叫 `pwsh.exe`。
+     *
+     * ⚠️ **这里刻意用小写的 `.exe`，不是真实 Windows 上的 `.EXE`。**
+     *
+     * 原来用的是真实的大写 `PATHEXT`，于是这个用例**依赖了宿主文件系统的大小写敏感性**：
+     * 拼出来的 `pwsh.EXE` 在 macOS（APFS 默认不敏感）能匹配上 `pwsh.exe`，
+     * 在 Linux（敏感）就匹配不上 → **同一条用例在 CI 上必挂、在本机必过**。
+     * 实测就是这样：本地全量 301 条 0 失败，CI 上 1 条失败。
+     *
+     * 真正在 Windows 上能用，靠的是**Windows 文件系统不区分大小写**那件事本身 ——
+     * 那个前提没法在一个大小写敏感的临时目录里造出来。所以这里退一步：
+     * **只测"会逐个拼 PATHEXT"这条逻辑**，把小写形式走通（大小写无关）；
+     * 大写形式与真实 Windows 的匹配留给真机验证（`docs/device-debugging.md` 那套）。
+     */
     @Test
     fun `不带扩展名时会按 PATHEXT 逐个试`() {
         withTempBin(listOf("pwsh.exe")) { dir ->
             assertTrue(
-                PtySession.findOnPath("pwsh", dir, ".COM;.EXE;.BAT;.CMD", windows = true),
+                PtySession.findOnPath("pwsh", dir, ".com;.exe;.bat;.cmd", windows = true),
                 "pwsh 应按 PATHEXT 找到 pwsh.exe",
             )
         }
