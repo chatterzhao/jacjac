@@ -465,6 +465,13 @@ data class AcpState(
     val costAmount: Double? = null,
     val costCurrency: String? = null,
     val commands: List<AcpCommandInfo> = emptyList(),
+    /**
+     * agent 的**当前**计划（整份快照）。
+     *
+     * 它是**会话级状态**不是转录内容：agent 每次推的是全量，而且计划要一直看得见
+     *（正在做第几步）—— 塞进滚动流里只会看到一串过期计划。
+     */
+    val plan: List<AcpPlanEntryInfo> = emptyList(),
     /** 正在跑一轮。界面据此把输入框变成"取消"。 */
     val busy: Boolean = false,
     /**
@@ -508,6 +515,15 @@ data class AcpHistory(
     val agent: String,
     val events: List<AcpEvent>,
 ) : AirMessage
+
+/** 计划里的一步。`status`：pending / in_progress / completed。 */
+@Serializable
+data class AcpPlanEntryInfo(
+    val content: String,
+    /** high / medium / low —— 目前只用来排序显示，不额外强调。 */
+    val priority: String = "",
+    val status: String = "",
+)
 
 /** agent 报的一个斜杠命令（`available_commands_update`）。 */
 @Serializable

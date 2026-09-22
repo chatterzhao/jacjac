@@ -388,6 +388,8 @@ class AcpSession private constructor(
                     update["title"]?.jsonPrimitive?.contentOrNull
                         ?: update["name"]?.jsonPrimitive?.contentOrNull
                 }
+                // plan 不进转录流（它是**会话级状态**，见 AcpUpdate.plan 的注释），
+                // 但文本仍给一句摘要，日志与兜底渲染都用得上
                 "plan" -> update["entries"]?.jsonArray?.size?.let { "$it 步计划" }
                 "session_info_update" -> update["title"]?.jsonPrimitive?.contentOrNull
                 "current_mode_update" -> update["currentModeId"]?.jsonPrimitive?.contentOrNull
@@ -403,6 +405,7 @@ class AcpSession private constructor(
                 } else {
                     emptyList()
                 },
+                plan = if (kind == "plan") AcpPlanEntry.parseAll(update["entries"]) else emptyList(),
                 toolCallId = if (kind == "tool_call" || kind == "tool_call_update") {
                     update["toolCallId"]?.jsonPrimitive?.contentOrNull
                 } else {
@@ -429,6 +432,13 @@ data class AcpUpdate(
     val usage: AcpUsage? = null,
     /** 仅 `available_commands_update`：agent 支持的斜杠命令。 */
     val commands: List<AcpCommand> = emptyList(),
+    /**
+     * 仅 `plan`：agent 的**当前**计划（整份快照）。
+     *
+     * ACP 每次都推**全量**计划，不是增量 —— 所以消费方要**整体替换**，
+     * 不能往列表后面追加（否则会看到一串过期计划）。
+     */
+    val plan: List<AcpPlanEntry> = emptyList(),
     /** 仅 `tool_call` / `tool_call_update`：同一张卡片的多次更新靠它配对。 */
     val toolCallId: String? = null,
     /**
@@ -465,6 +475,25 @@ data class AcpUsage(
                 costCurrency = cost?.get("currency")?.jsonPrimitive?.contentOrNull,
             )
         }
+    }
+}
+
+/**
+ * 计划里的一步（官方 `PlanEntry`：`content` / `priority` / `status` 三个都必填）。
+ */
+data class AcpPlanEntry(val content: String, val priority: String, val status: String) {
+    companion object {
+        fun parseAll(element: JsonElement?): List<AcpPlanEntry> = runCatching {
+            element?.jsonArray?.mapNotNull { e ->
+                val o = runCatching { e.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val content = o["content"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                AcpPlanEntry(
+                    content = content,
+                    priority = o["priority"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    status = o["status"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                )
+            }.orEmpty()
+        }.getOrDefault(emptyList())
     }
 }
 

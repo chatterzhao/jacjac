@@ -244,6 +244,23 @@ class AcpWiringE2ETest {
         }
         assertEquals(200_000L, withUsage.contextSize, "上下文窗口要报给手机")
         assertNotNull(withUsage.costCurrency, "货币单位要带上")
+
+        // **计划也要能到手机**，而且是**整份快照**（三种状态各一个条目）。
+        //
+        // 它是会话级状态：agent 每次推全量，界面要一直看得见"现在做到第几步"。
+        // 真 CLI 里实测 opencode **不发** plan（六种 kind 里没有它），
+        // 所以这条路只能由假 agent 来验 —— 这就是它的价值。
+        val withPlan = awaitIn(seen, "带计划的 AcpState") {
+            (it as? AcpState)?.takeIf { s -> s.plan.isNotEmpty() }
+        }
+        assertEquals(3, withPlan.plan.size, "计划的步骤数不对：${withPlan.plan}")
+        assertEquals(
+            listOf("completed", "in_progress", "pending"),
+            withPlan.plan.map { it.status },
+            "每一步的状态要带出来 —— 界面靠它显示'正在做哪步'",
+        )
+        assertEquals("读一下 README", withPlan.plan[0].content)
+        assertEquals("high", withPlan.plan[0].priority)
     }
 
     // ── ④ 拒绝也要真的走通 ──────────────────────────────────────────────────
