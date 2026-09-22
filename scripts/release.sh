@@ -115,6 +115,23 @@ OUT_DIR="$REPO_ROOT/build/release"
 cd "$REPO_ROOT"
 mkdir -p "$OUT_DIR"
 
+# **每次发版前先清空产物目录。**
+#
+# 实测踩到：目录里留着上一版的包，于是 SHA-256SUMS 覆盖了**两个版本共 10 个文件** ——
+# 而那个文件是发给用户验证下载完整性的，混着旧版本就自相矛盾了。
+# 当时的清理靠我手写的通配符 `*0.1.5[0-9]*`，它匹配不到 `0.1.49`（差一位就漏）。
+#
+# 所以不靠通配符猜版本号：直接清掉**这个脚本自己会产出的那几类文件**。
+# 只删这几类，目录里别的东西不动。
+stale_n="$(find "$OUT_DIR" -maxdepth 1 -type f \
+    \( -name '*.zip' -o -name '*.apk' -o -name 'SHA-256SUMS' \) | wc -l | tr -d ' ')"
+if [ "$stale_n" -gt 0 ]; then
+    find "$OUT_DIR" -maxdepth 1 -type f \
+        \( -name '*.zip' -o -name '*.apk' -o -name 'SHA-256SUMS' \) -delete
+    echo "==> 清掉产物目录里上一版留下的 $stale_n 个文件（避免校验和混版本）"
+fi
+rm -f "$OUT_DIR/.tmux-missing"
+
 # ---- 平台标识 ---------------------------------------------------------------
 
 case "$(uname -s)" in
