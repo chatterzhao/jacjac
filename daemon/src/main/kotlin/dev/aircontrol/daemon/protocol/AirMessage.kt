@@ -381,6 +381,18 @@ data class Ping(
 @SerialName("pong")
 data class Pong(
     val ts: Long,
+    /**
+     * 执行端**从手机**收了多少字节（按键、控制指令…）。
+     *
+     * 搭心跳的车带回来：心跳本来就有，不用为统计再加一个定时器。
+     * 口径是 **WebSocket 帧的载荷**，不含 TLS/HTTP 头 ——
+     * 所以是"搬了多少内容"，不是"网卡上跑了多少"。
+     */
+    val upBytes: Long = 0,
+    /** 执行端**发给手机**多少字节（终端输出、状态推送、**屏幕帧**）。 */
+    val downBytes: Long = 0,
+    /** 上面 [downBytes] 里**屏幕帧**占的部分 —— 通常是大头，单独列出来才解释得清"流量为什么这么大"。 */
+    val screenBytes: Long = 0,
 ) : AirMessage
 
 // ── 安装与工具管理（Phase A）────────────────────────────────────────────────

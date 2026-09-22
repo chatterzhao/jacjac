@@ -66,6 +66,11 @@ class DeviceSession(val device: Device) {
     var remoteName: String = ""
         private set
     var pendingApproval: ApprovalRequest? = null
+
+    /**
+     * 服务端最近一次报的流量（上行 / 下行 / 屏幕部分）。null = 还没心跳过。
+     */
+    var traffic: Triple<Long, Long, Long>? = null
         private set
     var agentRunning: Boolean = false
         private set
@@ -225,6 +230,10 @@ class DeviceSession(val device: Device) {
         }
         session.onError = { message ->
             status = message
+            changed()
+        }
+        session.onTraffic = { up, down, screen ->
+            traffic = Triple(up, down, screen)
             changed()
         }
         session.onRtt = { rtt ->

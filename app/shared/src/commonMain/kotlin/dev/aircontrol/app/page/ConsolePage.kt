@@ -557,6 +557,18 @@ internal class ConsolePage : Pager() {
                             label = { ctx.heartbeatLabel() },
                             bg = { Ds.Color2.surfaceHi },
                         ) { AirClient.ping() }
+                        // 流量：搭心跳的车回来的，所以放在心跳旁边 ——
+                        // 「按一下心跳，顺便看到花了多少」比藏进设置里更可能被用上。
+                        vif({ ctx.trafficNote.isNotEmpty() }) {
+                            Text {
+                                attr {
+                                    text(ctx.trafficNote)
+                                    fontSize(10f)
+                                    color(Ds.Color2.textDim)
+                                    marginLeft(8f)
+                                }
+                            }
+                        }
                         actionButton("断开", Ds.Color2.destructive) { ctx.disconnectDevice(AirClient.activeId.orEmpty()) }
                     }
 
@@ -1490,6 +1502,14 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 正在等这次心跳的回包（按钮先变成「测量中」）。 */
     var pingingHeartbeat by observable(false)
 
+    /**
+     * 服务端上次心跳报回来的流量，已经格式化好。空 = 还没心跳过。
+     *
+     * ⚠️ **它不是实时计数器** —— 数字搭心跳的车回来，所以只有按过心跳才更新。
+     * 这是刻意的（不为统计加定时器），界面上也照这个事实说。
+     */
+    var trafficNote by observable("")
+
     /** 执行端主机名——多机器时用来区分，也让"在上面装个桌面"这句话有主语。 */
     var executorHostName by observable("")
     var approvalsSupported by observable(false)
@@ -2118,6 +2138,11 @@ internal class ConsoleCtx(private val pagerId: String) {
         }
         acpState = device.acpState
         acpLastStop = device.acpLastStop
+        // 流量搭心跳的车回来；没心跳过就是空（界面据此不显示，而不是显示 0）
+        trafficNote = device.traffic?.let { (up, down, screen) ->
+            "↓${humanBytes(down)} ↑${humanBytes(up)}" +
+                if (screen > 0) "（屏幕 ${humanBytes(screen)}）" else ""
+        } ?: ""
         // 计划是整份快照：整体替换，不做增量
         if (acpPlan.size != device.acpPlan.size ||
             (device.acpPlan.isNotEmpty() && acpPlan.lastOrNull() != device.acpPlan.last())
@@ -4432,6 +4457,19 @@ private fun statusColor(st: ConnStatus): Color = when (st) {
 private fun needsNewCode(entry: ConnEntry): Boolean {
     if (entry.deviceToken.isNotBlank()) return false   // 有令牌：不需要码
     return entry.pin.length != 6                      // 6 位 = 永久码；4 位 = 一次性（已消费）
+}
+
+/**
+ * 给人看的大小：`1.2G` / `345K` / `78`。
+ *
+ * 与 daemon 侧 `humanBytes` **同一口径**（都是 1024 进制、同样的小数位）。
+ * 两边不一致的话，用户对着同一个数会看到两种写法。
+ */
+private fun humanBytes(n: Long): String = when {
+    n >= 1024L * 1024 * 1024 -> "%.1fG".format(n / 1024.0 / 1024 / 1024)
+    n >= 1024L * 1024 -> "%.1fM".format(n / 1024.0 / 1024)
+    n >= 1024 -> "%.0fK".format(n / 1024.0)
+    else -> "$n"
 }
 
 private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: ConsoleCtx) {

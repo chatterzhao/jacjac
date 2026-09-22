@@ -877,15 +877,24 @@ class DaemonServer(
                     val n = runCatching { withContext(Dispatchers.IO) { pty.output.read(chunk) } }
                         .getOrDefault(-1)
                     if (n <= 0) break
+                    TrafficMeter.addDown(n)
                     send(Frame.Binary(true, chunk.copyOf(n)))
                 }
             }
 
             // 客户端 → PTY：按键字节原样写；文本帧当控制指令
             for (frame in incoming) {
+                // 上行计数：按键与控制指令都从这里过
                 when (frame) {
-                    is Frame.Binary -> pty.write(frame.data)
-                    is Frame.Text -> handleTerminalControl(frame.readText(), pty)
+                    is Frame.Binary -> {
+                        TrafficMeter.addUp(frame.data.size)
+                        pty.write(frame.data)
+                    }
+                    is Frame.Text -> {
+                        val text = frame.readText()
+                        TrafficMeter.addUp(text.length)
+                        handleTerminalControl(text, pty)
+                    }
                     else -> Unit
                 }
             }
@@ -1051,7 +1060,10 @@ class DaemonServer(
                         }
                         failures = 0
                         // current == null 表示这一帧没有变化——正常情况，什么都不发
-                        if (current != null) send(Frame.Binary(true, current))
+                        if (current != null) {
+                            TrafficMeter.addScreen(current.size)
+                            send(Frame.Binary(true, current))
+                        }
                         delay((interval - (System.currentTimeMillis() - started)).coerceAtLeast(0))
                     }
                 } catch (e: CancellationException) {
@@ -1066,7 +1078,12 @@ class DaemonServer(
             }
             for (frame in incoming) {
                 when (frame) {
-                    is Frame.Text -> handleScreenControl(frame.readText(), streamer)
+                    is Frame.Text -> {
+                        // 上行计数：屏幕视图的输入（点击/滑动/按键）也走这条路
+                        val text = frame.readText()
+                        TrafficMeter.addUp(text.length)
+                        handleScreenControl(text, streamer)
+                    }
                     is Frame.Binary -> Unit // Stage B：输入注入
                     else -> Unit
                 }
@@ -1611,6 +1628,7 @@ class DaemonServer(
         for (frame in incoming) {
             if (frame !is Frame.Text) continue
             val text = frame.readText()
+            TrafficMeter.addUp(text.length)
             // 容错：坏帧 / 未知 type 记日志跳过，绝不中断整条事件流（protocol.md 第 1 节）
             val msg = decodeMessageOrNull(text)
             if (msg == null) {
@@ -1679,7 +1697,15 @@ class DaemonServer(
                 // ACP 一个会话同时只有一轮，所以不用带 id（见 AcpCancel 的注释）
                 is AcpCancel -> acp?.cancelTurn()
                 is AcpAuth -> handleAcpAuth(msg.methodId)
-                is Ping -> sendJson(Pong(msg.ts))
+                is Ping -> sendJson(
+                    // 流量搭心跳的车：心跳本来就有，不用为统计再加一个定时器
+                    Pong(
+                        ts = msg.ts,
+                        upBytes = TrafficMeter.upBytes,
+                        downBytes = TrafficMeter.downBytes,
+                        screenBytes = TrafficMeter.screenBytes,
+                    ),
+                )
 
                 // ── 安装与工具管理（Phase A）────────────────────────────────
                 // ⚠️ **只有读**。写档案（生成配置、改 .zshrc）**不在协议里**——
@@ -1713,8 +1739,11 @@ class DaemonServer(
         }
     }
 
-    private suspend fun WebSocketSession.sendJson(message: AirMessage) =
-        send(Frame.Text(encodeMessage(message)))
+    private suspend fun WebSocketSession.sendJson(message: AirMessage) {
+        val text = encodeMessage(message)
+        TrafficMeter.addDown(text.length)
+        send(Frame.Text(text))
+    }
 
     /**
      * 从路由协程推消息给**所有**在线手机；一台都没有返回 false。
