@@ -2255,8 +2255,10 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 「扫码连接」这个动作的语义就是扫完即连——否则扫完还得再点一次「连接」，
      * 那跟粘贴连接串没区别，也就不必单独列成一种连接方式了。
      *
-     * 回调来自宿主 Activity，可能不在主线程；用 `setTimeout(pagerId, 0)` 桥回主线程
-     * 再改 observable，跟 refresh() / checkUpdate() 一个路子。
+     * ⚠️ 结果**不是**从宿主 Activity 的回调里直接回灌的：那条调用栈上碰任何
+     * Kuikly API（连 `setTimeout` 都算）会断言失败直接 FATAL —— 实测崩过
+     *（栈顶 `BridgeManager.setTimeout`）。所以平台侧只把结果放进 `ScanBridge` 的槽，
+     * 这里用**自己的** `setTimeout` 轮询去取，见 `pollScanResult`。
      */
     fun startScan() {
         scanNote = "正在打开相机…"
@@ -2287,11 +2289,30 @@ internal class ConsoleCtx(private val pagerId: String) {
                     status = "这条链接里的地址不合法，没有连接。"
                     return
                 }
+                // **连过的机器不再拦一次。**
+                //
+                // 这层确认的作用是"让人看见要连到哪台机器"，而"连接历史"里那条
+                // 正是**他自己**连成过、并且特意留着的目标 —— 同一台机器再问一遍，
+                // 只会让每次扫码/点链接都多一步，久了就变成无脑点「连接」，
+                // 那才真的把这道关废掉。
+                //
+                // **信任清单就用连接历史，不另造一套**：想"忘记"就去历史里删掉那条
+                // （删除即撤销）。换了机器、或者换了端口，照样会问。
+                val knownTarget = connHistory.any { it.host == info.host && it.port == info.port }
+                if (knownTarget) {
+                    status = "已连过 ${info.host}:${info.port}，直接连接…"
+                    pairingText = uri
+                    pair()
+                    settingsOpen = false
+                    drawerOpen = false
+                    return
+                }
                 askConfirm(
                     title = "连接「${info.host}:${info.port}」？",
                     body = "这个链接要你把控制端连到上面那台机器。" +
                         "如果不是你自己扫的码或点的链接，就选「取消」——" +
-                        "连上之后对方能看到你的操作、也能往这台手机推内容。",
+                        "连上之后对方能看到你的操作、也能往这台手机推内容。" +
+                        "（连过的机器以后不再问；要撤销就去「连接历史」里删掉那条。）",
                     confirmLabel = "连接",
                 ) {
                     pairingText = uri
