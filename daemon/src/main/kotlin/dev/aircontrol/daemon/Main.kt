@@ -8,6 +8,7 @@ import dev.aircontrol.daemon.agent.acp.AcpApproval
 import dev.aircontrol.daemon.agent.acp.AcpClient
 import dev.aircontrol.daemon.agent.acp.AcpClientState
 import dev.aircontrol.daemon.agent.claude.ClaudeOnce
+import dev.aircontrol.daemon.agent.claude.ClaudeOneShotSession
 import dev.aircontrol.daemon.agent.acp.AcpBusyException
 import dev.aircontrol.daemon.agent.acp.AcpTranscriptEntry
 import dev.aircontrol.daemon.integration.IntegrationSelector
@@ -1509,12 +1510,58 @@ class DaemonServer(
      * 这个死锁是 `AcpWiringE2ETest` 抓出来的 —— 单元测试看不见它，
      * 因为单元测试直接调 `agent.send`，不经过 WS 接收循环。
      */
+    /**
+     * Claude 的**一次性**问答：跑完一轮，把回答与成本推进转录。
+     *
+     * 与 ACP 那条路的区别只有两点：① 一次一轮（没有会话进程）；
+     * ② **只读** —— 没有工具审批通道（claude 的一次性模式本来就不问）。
+     * 推给手机的事件形状**与 ACP 完全一致**，所以界面一行都不用改。
+     */
+    private suspend fun WebSocketSession.runClaudeOneShot(text: String) {
+        println("[daemon] Claude 一次性问答：${text.take(40)}")
+        pushAcpState(
+            ClaudeOneShotSession.state(
+                busy = true,
+                summary = "只读：能问、能看回答与这一轮的成本；工具审批不在这条路上",
+            ),
+        )
+        val started = System.currentTimeMillis()
+        val outcome = withContext(Dispatchers.IO) {
+            ClaudeOnce.run(text, executable = ClaudeOneShotSession.executable())
+        }
+        for (e in ClaudeOneShotSession.entries(outcome, System.currentTimeMillis())) pushAcpEvent(e)
+
+        val r = outcome.result
+        // 失败时不报成本：那一轮没产生费用，报 0 会被读成"这次免费"。
+        val ok = r != null && !r.isError
+        pushAcpState(
+            ClaudeOneShotSession.state(
+                busy = false,
+                costUsd = r?.takeIf { ok }?.costUsd,
+                inputTokens = r?.takeIf { ok }?.inputTokens,
+                outputTokens = r?.takeIf { ok }?.outputTokens,
+                summary = outcome.summary(),
+            ),
+        )
+        sendJson(AcpTurnDone(if (ok) "end_turn" else "error"))
+        println("[daemon] Claude 一次性问答结束：${outcome.summary()}（${System.currentTimeMillis() - started} ms）")
+    }
+
     private suspend fun WebSocketSession.handleAcpPrompt(
         text: String,
         images: List<dev.aircontrol.daemon.protocol.AcpImage> = emptyList(),
     ) {
         val agent = acp
         if (agent == null) {
+            // Claude 没有 ACP，但它有**官方的一次性结构化输出**（L3）。
+            // 于是手机上的转录视图对它也能用了：问一句、看回答、看这一轮花了多少。
+            //
+            // 判据是"当前打开的 CLI 是不是 claude"而不是"装了没装 claude" ——
+            // 后者会让用户打开 qwen 时莫名其妙跑起 claude。
+            if (ClaudeOneShotSession.isClaude(lastAgentCommand) && ClaudeOneShotSession.available()) {
+                runClaudeOneShot(text)
+                return
+            }
             sendJson(Error("E_NO_ACP", "还没有结构化会话 —— 先在智能体列表里打开一个标注了结构化的 CLI。"))
             return
         }
