@@ -3126,7 +3126,11 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
             Text {
                 attr {
                     text(
-                        if (ctx.statusOf(entry) == ConnStatus.FAILED) {
+                        if (needsNewCode(entry)) {
+                            // 码失效时**要说清下一步**：这条状态本身是对的，
+                            // 但用户照着「已断开连接」做不了任何事。
+                            "连接码已失效，请修改后连接"
+                        } else if (ctx.statusOf(entry) == ConnStatus.FAILED) {
                             // 只取第一行：详细说明可能有好几行，列表里放不下
                             "连接失败：" + ctx.errorOf(entry).lineSequence().first()
                         } else {
@@ -3134,7 +3138,7 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
                         },
                     )
                     fontSize(10f)
-                    color(statusColor(ctx.statusOf(entry)))
+                    color(if (needsNewCode(entry)) Ds.Color2.warning else statusColor(ctx.statusOf(entry)))
                     marginTop(2f)
                 }
             }
@@ -3150,20 +3154,24 @@ private fun ViewContainer<*, *>.historyRow(entry: ConnEntry, ctx: ConsoleCtx) {
                     dim(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Ds.Color2.actionPressed else Ds.Color2.action),
                 )
                 titleAttr {
-                    text(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) "重新连接" else "连接")
+                    // 失效时按钮**不再是"连"** —— 点它只会失败。
+                    // 换成"填新码"，因为那才是用户此刻该做的事。
+                    text(if (needsNewCode(entry)) "填新码" else "重新连接")
                     fontSize(11f)
                     color(Color.WHITE)
                 }
             }
             event {
                 click {
-                    if (ctx.statusOf(entry) == ConnStatus.CONNECTED) {
-                        ctx.reconnectDevice(entry.key)
-                    } else {
-                        ctx.host = entry.host
-                        ctx.portText = entry.port.toString()
-                        ctx.pinText = entry.pin
-                        ctx.connect()
+                    when {
+                        needsNewCode(entry) -> ctx.startEditConnection(entry)
+                        ctx.statusOf(entry) == ConnStatus.CONNECTED -> ctx.reconnectDevice(entry.key)
+                        else -> {
+                            ctx.host = entry.host
+                            ctx.portText = entry.port.toString()
+                            ctx.pinText = entry.pin
+                            ctx.connect()
+                        }
                     }
                 }
             }
@@ -4501,6 +4509,29 @@ private fun statusColor(st: ConnStatus): Color = when (st) {
  * 于是**永远停在构建时那个值**：明明已经连上了，还一直显示「已断开连接」
  * （实测踩到）。所以下面每一处状态判断都各自放进 `attr{}` 或 `vif{}`。
  */
+/**
+ * 这条历史记录**还能不能直接连**？
+ *
+ * 判据的顺序是有讲究的：
+ *
+ * 1. **有设备令牌 → 能。** 令牌是配对成功后服务端发的长随机串，
+ *    带着它重连**根本不用连接码**（连码是什么都不重要了）。
+ *    所以令牌是最强的判据，要排在最前面。
+ * 2. **存的是永久码 → 能。** 永久码是 **6 位混合字符**、除非主动删除否则一直有效。
+ * 3. **存的是 4 位纯数字 → 不能。** 那是**一次性**码：3 分钟有效、**连接一次即废**。
+ *    历史里留着它只是"当时用过什么"的记录，拿它再连必然失败。
+ *
+ * ⚠️ 为什么按**长度**区分：一次性码固定 4 位纯数字（`%04d`），永久码固定 6 位混合字符
+ *（见 `PinCode` / `PermCode` 的常量）。这是两个实现各自的硬约定，不是猜的。
+ *
+ * 以前这里只有"连上了→重新连接 / 否则→连接" —— 于是**用已经消费掉的码去连，
+ * 按钮上看不出任何异常，点了只会失败**。用户得自己想起来"哦那是一次性的"。
+ */
+private fun needsNewCode(entry: ConnEntry): Boolean {
+    if (entry.deviceToken.isNotBlank()) return false   // 有令牌：不需要码
+    return entry.pin.length != 6                      // 6 位 = 永久码；4 位 = 一次性（已消费）
+}
+
 private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: ConsoleCtx) {
     View {
         attr {
@@ -4555,9 +4586,17 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
             }
             Text {
                 attr {
-                    text(statusLabel(ctx.statusOf(entry)))
+                    // ⚠️ 码失效时**要说清下一步**，不能只显示「已断开连接」——
+                    // 那条状态是对的，但用户照着它做不了任何事。
+                    text(
+                        if (needsNewCode(entry)) "连接码已失效，请修改后连接"
+                        else statusLabel(ctx.statusOf(entry)),
+                    )
                     fontSize(10f)
-                    color(statusColor(ctx.statusOf(entry)))
+                    color(
+                        if (needsNewCode(entry)) Ds.Color2.warning
+                        else statusColor(ctx.statusOf(entry)),
+                    )
                     marginTop(2f)
                 }
             }
@@ -4575,20 +4614,24 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                     dim(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Ds.Color2.actionPressed else Ds.Color2.action),
                 )
                 titleAttr {
-                    text(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) "重新连接" else "连接")
+                    // 失效时按钮**不再是"连"** —— 点它只会失败。
+                    // 换成"填新码"，因为那才是用户此刻该做的事。
+                    text(if (needsNewCode(entry)) "填新码" else "重新连接")
                     fontSize(11f)
                     color(Color.WHITE)
                 }
             }
             event {
                 click {
-                    if (ctx.statusOf(entry) == ConnStatus.CONNECTED) {
-                        ctx.reconnectDevice(entry.key)
-                    } else {
-                        ctx.host = entry.host
-                        ctx.portText = entry.port.toString()
-                        ctx.pinText = entry.pin
-                        ctx.connect()
+                    when {
+                        needsNewCode(entry) -> ctx.startEditConnection(entry)
+                        ctx.statusOf(entry) == ConnStatus.CONNECTED -> ctx.reconnectDevice(entry.key)
+                        else -> {
+                            ctx.host = entry.host
+                            ctx.portText = entry.port.toString()
+                            ctx.pinText = entry.pin
+                            ctx.connect()
+                        }
                     }
                 }
             }
