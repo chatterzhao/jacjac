@@ -1141,6 +1141,9 @@ private const val NOTICE_MS = 6_000
 /** 设置浮层里那条提示行的高度（固定，不参与滚动）。 */
 private const val SETTINGS_STATUS_H = 24f
 
+/** 软键盘大约占屏高的比例（实测 2400 里约 1030）。 */
+private const val KEYBOARD_SCREEN_RATIO = 0.45f
+
 internal class ConsoleCtx(private val pagerId: String) {
     private var statusRaw by observable("未连接")
 
@@ -1185,14 +1188,32 @@ internal class ConsoleCtx(private val pagerId: String) {
         setTimeout(pagerId, 700) { scrollFormToBottom() }
     }
 
-    /** 抄 `scrollTranscriptToBottom`：目标位置**自己算**，不赌平台夹越界值。 */
+    /**
+     * 把表单滚到"按钮露在键盘上方"的位置。
+     *
+     * ⚠️ **不能只是"滚到底"**（我第一版就这么写的 ✗）：
+     * ① 表单的按钮在设置页的**中段**（下面是 执行端 / 检查更新 / Gitee / 安全 / 关于），
+     *    所以"滚到底"看到的是「关于」，**看不到按钮** ✗；
+     * ② 而且 `viewH` 取的是**满屏高度** —— `pageHeight` 不随键盘缩（探测盒实测），
+     *    于是 `contentH - viewH` **永远差一截** ✗。实测：键盘弹起后这么滚，按钮仍在键盘之下 ✗。
+     *
+     * 而**手动滑**能滑到（`0155` 实测）—— 因为手可以滑到"算出来的底部之外"。
+     * 所以**自己把键盘那一截补上**：键盘实测约占屏高 45%（2400 里约 1030）。
+     * 多滚一点没关系（平台会夹上限），少滚就够不着。
+     */
     private fun scrollFormToBottom() {
         setTimeout(pagerId, 0) {
             val scroller = formScrollerRef?.view ?: return@setTimeout
             runCatching {
                 val contentH = scroller.contentView?.frame?.height ?: return@runCatching
                 val viewH = scroller.frame.height
-                scroller.setContentOffset(0f, (contentH - viewH).coerceAtLeast(0f), false)
+                // 键盘没缩进 viewH，所以它那一截要自己补
+                val keyboardish = viewH * KEYBOARD_SCREEN_RATIO
+                scroller.setContentOffset(
+                    0f,
+                    (contentH - viewH + keyboardish).coerceAtLeast(0f),
+                    false,
+                )
             }
         }
     }
