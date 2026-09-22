@@ -7,6 +7,41 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /** 转录里的一条。手机断线重连后靠它把上面的区域补回来。 */
+/**
+ * 把一条事件并进转录列表 —— **纯函数，与 app 侧 `DeviceSession.mergeAcpEvent` 同一条规则**。
+ *
+ * 抽成纯函数有两个理由：
+ * 1. **可测**：不需要起一个真会话就能把规则钉住；
+ * 2. **只有一处**：这条规则曾经在 daemon 与 app 里各写一遍并漂移过，
+ *    症状是"界面上的条数和原始条数对不上"，而那种疑问很难查。
+ *
+ * 规则（三处"保留首条"都是为了不让卡片在界面上跳）：
+ * · `kind` 保留首条的 —— 卡片始终是工具卡片，不中途换身份；
+ * · `text` **只在更新真的带了标题时才换**（更新报文常常不带 title，
+ *   直接覆盖会把标题抹成空）；
+ * · `atMs` 保留首条的 —— 那是这张卡片**开始**的时间。
+ */
+internal fun mergeTranscript(
+    list: List<AcpTranscriptEntry>,
+    event: AcpTranscriptEntry,
+    limit: Int,
+): List<AcpTranscriptEntry> {
+    val id = event.toolCallId
+    if (id != null) {
+        val idx = list.indexOfLast { it.toolCallId == id }
+        if (idx >= 0) {
+            val old = list[idx]
+            return list.toMutableList().also {
+                it[idx] = old.copy(
+                    text = event.text ?: old.text,
+                    status = event.status ?: old.status,
+                )
+            }
+        }
+    }
+    return (list + event).takeLast(limit)
+}
+
 data class AcpTranscriptEntry(
     val kind: String,
     val text: String?,
@@ -198,25 +233,14 @@ class AcpClient(
      * 追加的话手机上会刷出一串几乎一样的卡片，而它们其实是**同一件事**。
      */
     private fun appendOrReplace(event: AcpTranscriptEntry) {
-        val id = event.toolCallId
-        if (id != null) {
-            val idx = buffer.indexOfLast { it.toolCallId == id }
-            if (idx >= 0) {
-                val old = buffer[idx]
-                // 三处保留，都是为了不让卡片在界面上"跳一下"：
-                // · kind 保留首条的 —— 卡片始终是"工具卡片"，不会中途换身份
-                // · text 只在更新真的带了标题时才换（更新报文常常不带 title，
-                //   直接覆盖会把标题抹成空）
-                // · atMs 保留首条的 —— 那是这张卡片**开始**的时间
-                buffer[idx] = old.copy(
-                    text = event.text ?: old.text,
-                    status = event.status ?: old.status,
-                )
-                return
-            }
-        }
-        buffer.addLast(event)
-        while (buffer.size > bufferLimit) buffer.removeFirst()
+        // ⚠️ 规则**只写在 [mergeTranscript] 那一处**，这里只负责把它套到缓冲区上。
+        // 以前这段逻辑内联在这儿，于是"同一份规则"在 daemon 与 app 里各写了一遍
+        //（app 侧是 `DeviceSession.mergeAcpEvent`），两份漂移过一次 ——
+        // 症状是"界面条数和原始条数对不上"，很难查。现在抽成纯函数，
+        // 两边的**同一张用例表**（AcpMergeRuleTest / AcpMergeTest）都盯着它。
+        val merged = mergeTranscript(buffer.toList(), event, bufferLimit)
+        buffer.clear()
+        buffer.addAll(merged)
     }
 
     /**
