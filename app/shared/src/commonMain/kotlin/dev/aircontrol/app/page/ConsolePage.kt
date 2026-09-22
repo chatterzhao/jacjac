@@ -1561,6 +1561,8 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 但必须说清，否则用户会以为"还没加载出来"然后一直等。
      */
     var executorHasTmux by observable(true)
+    /** 有桌面、但**采到的帧是整幅同色**（典型：执行端跑在服务/SSH 会话里）。 */
+    var executorScreenBlank by observable(false)
 
     /**
      * 心跳结果：null = 还没测过，负数 = 没测到（超时）。
@@ -2187,6 +2189,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         currentAgent = device.currentAgent
         integration = device.capabilities?.integration ?: ""
         executorHasDesktop = device.capabilities?.desktop ?: true
+        executorScreenBlank = device.capabilities?.screenBlank ?: false
         executorHostName = device.capabilities?.host.orEmpty()
         executorHasTmux = device.capabilities?.tmux ?: true
         // ── ACP：镜像成 observable，视图才会跟着变 ──
@@ -3052,6 +3055,20 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
             ctx,
             gapRight,
             "当前执行端是 Linux 服务器，没有图形界面，看不到桌面。",
+        )
+    }
+    // **有桌面，但对面采不到画面。**
+    //
+    // 实测（2026-09-22，连一台真 Windows）：屏幕视图就是一块**纯黑**，
+    // 手机端一句解释都没有 —— 用户只会以为连坏了 ✗。
+    // 真相是那台机器上的执行端跑在**会话 0**（从 SSH / 服务启动时就在那儿），
+    // 那里 `Robot` 能创建成功，但采到的桌面是空的。
+    vif({ ctx.executorHasDesktop && ctx.executorScreenBlank }) {
+        noDesktopPane(
+            ctx,
+            gapRight,
+            "对方采不到画面：它多半跑在服务或 SSH 会话里（那种会话里看不到桌面）。" +
+                "想看到画面，就在那台机器的桌面上直接启动执行端。",
         )
     }
     vif({ ctx.executorHasDesktop }) {

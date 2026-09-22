@@ -1,5 +1,6 @@
 package dev.aircontrol.daemon.screenshot
 
+import dev.aircontrol.daemon.screen.FrameHeuristic
 import java.awt.Rectangle
 import java.awt.Robot
 import java.awt.Toolkit
@@ -28,6 +29,20 @@ object ScreenCapture {
     var headlessDetected: Boolean = true
         private set
 
+    /**
+     * **有桌面，但采到的帧是"整幅同色"** —— 也就是采不到真画面。
+     *
+     * 典型场景：执行端跑在 Windows 的**会话 0** 里（从 SSH / 服务启动时就在那儿）。
+     * 那里 `Robot` 能创建成功（所以 headlessDetected 是 false、报"有桌面"），
+     * 但采到的是空桌面、整幅一个颜色。实测（2026-09-22，连一台真 Windows）：
+     * 手机上「屏幕」视图是一块纯黑，**而手机端一句解释都没有** ✗。
+     *
+     * 判据与理由见 [dev.aircontrol.daemon.screen.FrameHeuristic]（那份有单元测试）。
+     */
+    @Volatile
+    var blankDetected: Boolean = false
+        private set
+
     fun warmUp() {
         CompletableFuture.runAsync {
             runCatching {
@@ -35,6 +50,20 @@ object ScreenCapture {
                 robot
             }.onSuccess {
                 headlessDetected = false
+                // 采一帧看看**到底有没有东西**：有桌面 ≠ 采得到画面。
+                // 失败不影响别的功能（最多是判不出 blank），所以包在 runCatching 里。
+                runCatching {
+                    val rect = Rectangle(Toolkit.getDefaultToolkit().screenSize)
+                    val img = robot.createScreenCapture(rect)
+                    val px = IntArray(img.width * img.height)
+                    img.getRGB(0, 0, img.width, img.height, px, 0, img.width)
+                    if (FrameHeuristic.isFlat(px)) {
+                        blankDetected = true
+                        System.err.println("[daemon] 采到的画面是**整幅同色**（多半是跑在服务/SSH 会话里）：")
+                        System.err.println("[daemon]   手机上的「屏幕」视图会提示这一点，而不是给一块黑；")
+                        System.err.println("[daemon]   想看到真画面：在**那台机器的桌面上**直接启动本程序。")
+                    }
+                }
             }.onFailure {
                 // 无图形界面（服务器）时这里必然失败——**这不是错误，是这台机器的属性**。
                 // 以前打的是 `warmup failed: java.awt.AWTException: headless environment`，
