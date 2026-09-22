@@ -268,7 +268,7 @@
 |---|---|
 | iOS 客户端 | ⬜ |
 | 鸿蒙适配 | ⬜ |
-| jpackage 打包 | ⬜ |
+| jpackage 打包 | ✅ | `scripts/pack-daemon-jpackage.sh <版本>`：出一个**自带运行时**的应用包。**为什么要它**：现在的 zip **不自带 Java**，用户得先装 JDK —— 实测在一台没 JRE 的机器上就卡在这儿（lefi 那台也是）。jpackage 把运行时打进去，代价是体积（实测 ~148M vs ~21M）。<br>**两个必须知道的约束（都踩过）**：① **jpackage 不接受 `0.x` 开头的版本号** → 脚本做一次映射 `0.1.52 → 1.52`（产品版本不变，只是这个包的元数据）；② daemon 找自带的 tmux 是从 **jar 的上一级的上一级**（= `Contents/vendor`）找的，而 jpackage 把 `--input` 放进 `Contents/app/` → **vendor 要在打包后手工放对位置**，**放错了不报错、只会静默地"没有 tmux"**，所以脚本里有一段自检。<br>**真机验证**：脚本产出 `启动器 ✓ 自带运行时 ✓ 自带 tmux ✓`（148M），并且**真跑起来服务了**（HTTP 200，用它自带的运行时）；另在"PATH 里没有 tmux"的前提下跑 `deps install`，确认**用的是包里自带那份**（"用包里自带的那份（不需要联网）：tmux-3.7c-macos-arm64.tar.gz"）。<br>❓ **还没做**：接进发版流程（CI matrix 各平台各打一份）与 dmg/msi 那种安装器形态。 |
 | Syncthing 同步引导 | ⬜ |
 
 ---
