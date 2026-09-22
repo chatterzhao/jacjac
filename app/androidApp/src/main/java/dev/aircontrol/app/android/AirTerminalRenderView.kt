@@ -219,6 +219,9 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     private var connected = false
 
     /** 当前这条终端连接连的是谁；变了就得换一条。 */
+    /** 这次连接所属的 scope；配合 [scopeActive] 判断"我是否还是当前那次连接"。 */
+    private var myScope: CoroutineScope? = null
+
     private var connectedEndpoint = ""
 
     /** 正在连的地址（连接异步，"连上之前"这段时间也得挡住重复发起）。 */
@@ -281,12 +284,16 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         connect(endpoint)
     }
 
+    /** 这次 launch 所属的 scope 还是当前那个吗（视图没被销毁/没换连接）。 */
+    private fun scopeActive(): Boolean = scope === myScope
+
     private fun connect(endpoint: String) {
         connectedEndpoint = endpoint
         connectingEndpoint = endpoint
         connected = true
         val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = s
+        myScope = s
         s.launch {
             try {
                 val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
@@ -315,6 +322,23 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                 notifyStatus("终端已断开")
             } catch (e: Exception) {
                 notifyStatus("终端连接失败：${e.message}")
+            } finally {
+                // ⚠️ **必须把"我以为还连着"清掉。**
+                //
+                // 这里是**执行端重启之后终端永远空白**的真因 ✓：
+                // `connect()` 一开始就乐观地 `connected = true`，而**两个出口都没把它还原** ✗
+                // → 之后每次 `maybeConnect()` 都命中"endpoint 没变 && 已连接"这条 → **直接早退**
+                // → **再也不会重新 attach**（执行端那边一条 `/term` 日志都没有）。
+                //
+                // 为什么难复现 ✓：重启 **App** 时视图是新的（`connected = false`）→ 一切正常 ✓；
+                // 只有**执行端先死、后活**这条序列才会踩到 —— 我头几轮重复了 10 次"重启 App"，
+                // 一次都没复现，就是没走这条序列 ✓。
+                if (!scopeActive()) {          // 视图还活着才清理（销毁时 onDetachedFromWindow 管）
+                    connected = false
+                    connectedEndpoint = ""
+                    connectingEndpoint = null
+                    socket = null
+                }
             }
         }
     }
