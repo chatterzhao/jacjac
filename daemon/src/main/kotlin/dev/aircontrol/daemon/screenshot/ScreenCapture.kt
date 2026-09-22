@@ -52,6 +52,12 @@ object ScreenCapture {
                 headlessDetected = false
                 // 采一帧看看**到底有没有东西**：有桌面 ≠ 采得到画面。
                 // 失败不影响别的功能（最多是判不出 blank），所以包在 runCatching 里。
+                // ⚠️ **这个探测必须留下可观测的痕迹**（成功也要打一行）。
+                //
+                // 原来整段包在 runCatching 里、**只在判为"空白"时才出声** ——
+                // 于是它要是**永远抛异常**（比如 getRGB 在全屏尺寸上失败），
+                // `blankDetected` 就永远是 false、**功能静默失效**，
+                // 而日志里一个字都没有 ✗。**成功也要说话**，否则没法验证它跑过。
                 runCatching {
                     val rect = Rectangle(Toolkit.getDefaultToolkit().screenSize)
                     val img = robot.createScreenCapture(rect)
@@ -59,10 +65,14 @@ object ScreenCapture {
                     img.getRGB(0, 0, img.width, img.height, px, 0, img.width)
                     if (FrameHeuristic.isFlat(px)) {
                         blankDetected = true
-                        System.err.println("[daemon] 采到的画面是**整幅同色**（多半是跑在服务/SSH 会话里）：")
+                        System.err.println("[daemon] 屏幕自检：采到的是**整幅同色**（多半是跑在服务/SSH 会话里）")
                         System.err.println("[daemon]   手机上的「屏幕」视图会提示这一点，而不是给一块黑；")
                         System.err.println("[daemon]   想看到真画面：在**那台机器的桌面上**直接启动本程序。")
+                    } else {
+                        System.err.println("[daemon] 屏幕自检：采到的是真画面 ✓（${img.width}×${img.height}）")
                     }
+                }.onFailure {
+                    System.err.println("[daemon] 屏幕自检没跑成（不影响其它功能）：$it")
                 }
             }.onFailure {
                 // 无图形界面（服务器）时这里必然失败——**这不是错误，是这台机器的属性**。
