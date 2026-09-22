@@ -65,8 +65,42 @@ else
     fi
 fi
 
+# ── 第二轮：**IP 规则**这条维度 ─────────────────────────────────────────────
+#
+# ⚠️ 为什么单独一轮：这两个扫描器**能力差点不对等**过 —— 发布闸会扫 IP，
+# 而构建期那个只扫规则文件。实测 0.1.54 的 dmg 被发布闸拦下、
+# 构建期脚本却报"干净"。**只测规则文件那条路是不够的。**
+echo "── ③ IP 规则：真 IP 两边都要拦"
+mkdir -p "$TMP/ip"
+# ⚠️ 文件名要**像真产物**：发布闸只扫 `*-<版本>.zip/apk/dmg/deb/msi` 那几类。
+# 我第一版写成 `leak.txt` → 根本不在它的扫描范围内 → 得到"发布闸放行"的**假结论**。
+# 用 `.dmg`（走它的原始字节 + IP 那条 fallback 分支）。
+printf '连接 116.169.71.200 试试\n' > "$TMP/ip/AirControl-test-${V}.dmg"
+if ./scripts/check-artifact-safe.sh "$TMP/ip/AirControl-test-${V}.dmg" >"$TMP/i1" 2>&1; then
+    echo "   ❌ 构建期扫描器放行了一个真 IP" >&2; fail=1
+else
+    echo "   ✓ 构建期扫描器拦住了"
+fi
+if ./scripts/publish-public.sh "$V" --dir "$TMP/ip" --dry-run >"$TMP/i2" 2>&1; then
+    echo "   ❌ 发布闸放行了一个真 IP" >&2; fail=1
+elif grep -q "真实 IP" "$TMP/i2"; then
+    echo "   ✓ 发布闸拦住了"
+else
+    echo "   ⚠️  发布闸失败了，但不是因为 IP（这不算拦住）" >&2
+    tail -3 "$TMP/i2" | sed 's/^/     /' >&2; fail=1
+fi
+
+echo "── ④ 版本号两边都不该拦（实测误报）"
+mkdir -p "$TMP/ver"
+printf '<jpackage-state version="17.0.20.1" platform="macOS">\n' > "$TMP/ver/n.bin"
+if ./scripts/check-artifact-safe.sh "$TMP/ver/n.bin" | grep -q "真实 IP"; then
+    echo "   ❌ 构建期扫描器把版本号当 IP 了" >&2; fail=1
+else
+    echo "   ✓ 构建期扫描器不误报"
+fi
+
 if [ "$fail" = "1" ]; then
     echo "❌ 两个扫描器的行为不一致（或有一个被改弱了）" >&2
     exit 1
 fi
-echo "✅ 两个扫描器都拦得住同一件事"
+echo "✅ 两个扫描器都拦得住同一件事（规则文件 + IP 两条维度）"

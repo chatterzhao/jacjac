@@ -103,8 +103,35 @@ walk() {
 echo "==> 构建期安全闸：扫 $(printf '%s ' "$@")"
 for p in "$@"; do walk "$p"; done
 
+# ── IP 规则也要跑 ────────────────────────────────────────────────────────────
+#
+# ⚠️ 这条是补的：发布闸（`publish-public.sh`）除了规则文件，还会跑
+# `scan-ips.py` 找"看起来像真实主机 IP"的串；而**本脚本原来只跑规则文件** ——
+# 于是两边**能力不对等**：实测 0.1.54 的 dmg 被发布闸拦下（jpackage 元数据里的
+# JDK 版本号误报），而本脚本报"干净" ✗。
+#
+# **两边必须能拦住同一件事**，否则"构建期扫过了"就是一句空话。
+# 这里对**传入的顶层路径**跑（和发布闸一样是"整份产物"），不逐个小文件跑 ——
+# 逐文件跑会把 class 文件里的噪声当 IP（压缩数据里常有）。
+for p in "$@"; do
+    [ -e "$p" ] || continue
+    if ! ips="$(python3 scripts/scan-ips.py "$p" 2>/dev/null)"; then
+        rc=$?
+        if [ "$rc" -gt 1 ]; then
+            echo "❌ 安全闸：IP 扫描器执行失败（退出码 ${rc}）—— 扫描没跑成 ≠ 没问题" >&2
+            failed=1
+            continue
+        fi
+        if [ -n "$ips" ]; then
+            echo "    ❌ $p 里有看起来像真实 IP 的地址：" >&2
+            printf '%s\n' "$ips" | sed 's/^/         /' >&2
+            failed=1
+        fi
+    fi
+done
+
 if [ "$failed" = "1" ]; then
-    echo "❌ 安全闸拦截：产物里含敏感数据（规则来自 ${PATTERNS}）" >&2
+    echo "❌ 安全闸拦截：产物里含敏感数据（规则来自 ${PATTERNS} 与 scan-ips.py）" >&2
     exit 1
 fi
 echo "✅ 扫了 ${scanned} 个文件，没发现敏感数据"
