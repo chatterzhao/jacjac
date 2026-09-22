@@ -30,6 +30,10 @@ step "Kuikly 线程纪律（桥里不许存 Kuikly 回调）" ./scripts/check-br
 step "合并规则两张用例表一致" ./scripts/check-merge-rule-parity.sh
 step "文档地图完整（docs 下每份都在 docs/README.md 里）" ./scripts/check-docs-map.sh
 step "shell 里没有 \$VAR 紧跟中文（三次踩过的坑）" ./scripts/check-shell-cjk-vars.sh
+# 这个守卫顺带补了一个盲区：**发布前的那些检查**（UI 文案里的 markdown 星号、
+# 敏感数据）原本只在真发版时跑 —— CI 的构建预演（publish=false）跑不到它们。
+# 而这个守卫会真的调一次 publish-public.sh --dry-run，于是那些检查进了 CI。
+step "两个安全扫描器行为一致（顺带跑到发布前的检查）" ./scripts/check-scanner-parity.sh
 
 # ── 协议与规则的定向测试 ────────────────────────────────────────────
 # 这三个是"三份线协议副本不许漂移"和"合并规则语义"的守卫。

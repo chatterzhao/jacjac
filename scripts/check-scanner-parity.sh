@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+#
+# 守卫：**两个安全扫描器必须都能拦住同一件事**。
+#
+# ## 为什么需要它
+#
+# 敏感数据检查现在有两处扫描代码：
+#   ① `scripts/check-artifact-safe.sh` —— 构建期，扫 app-image（安装器的内容）；
+#   ② `scripts/publish-public.sh` 里的 `security_gate` —— 发布前，扫要发出去的文件。
+#
+# 两处**共用同一份规则**（`scripts/sensitive-patterns.txt`），所以规则不会漂。
+# **但扫描的代码是两份** —— 一条路径被无意改弱（比如"解不开就当它干净"），
+# 另一条不会知道。这正是"两处实现各自漂移"那类问题的标准形状。
+#
+# 所以这里种一个**真的敏感串**，然后问两边："你拦得住吗？" 两边都必须说要拦。
+#
+# ⚠️ 用真的敏感串（从规则文件里取第一条）而不是编一个 —— 编的串可能刚好不被某条规则命中，
+# 那这个守卫就变成"看起来在测其实没测"。
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+
+PATTERNS="scripts/sensitive-patterns.txt"
+[ -f "$PATTERNS" ] || { echo "❌ 找不到 ${PATTERNS}" >&2; exit 2; }
+SECRET="$(grep -vE '^#|^$' "$PATTERNS" | head -1)"
+[ -n "$SECRET" ] || { echo "❌ 规则文件里没有有效规则" >&2; exit 2; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+V="9.9.9"
+
+# 造一个"产物"：一个 jar（其实是 zip），里面藏着那条敏感串
+mkdir -p "$TMP/app"
+printf 'class Demo { // %s }\n' "$SECRET" > "$TMP/app/Demo.class"
+mkdir -p "$TMP/dir"
+(cd "$TMP/app" && zip -q "$TMP/dir/daemon.jar" Demo.class)
+cp "$TMP/dir/daemon.jar" "$TMP/aircontrol-daemon-macos-min11-arm64-${V}.zip"
+rm -rf "$TMP/app"
+
+fail=0
+
+echo "── ① 构建期扫描器（check-artifact-safe.sh）"
+if ./scripts/check-artifact-safe.sh "$TMP/dir" >"$TMP/o1" 2>&1; then
+    echo "   ❌ 它放行了 —— 种进去的敏感串没被拦住" >&2
+    sed 's/^/     /' "$TMP/o1" | head -3 >&2
+    fail=1
+else
+    echo "   ✓ 拦住了"
+fi
+
+echo "── ② 发布前扫描器（publish-public.sh 的 security_gate）"
+# publish-public.sh 要一个产物目录；里面放那个含敏感串的 zip
+mkdir -p "$TMP/arts"
+cp "$TMP/aircontrol-daemon-macos-min11-arm64-${V}.zip" "$TMP/arts/"
+if ./scripts/publish-public.sh "$V" --dir "$TMP/arts" --dry-run >"$TMP/o2" 2>&1; then
+    echo "   ❌ 它放行了 —— 种进去的敏感串没被拦住" >&2
+    tail -5 "$TMP/o2" | sed 's/^/     /' >&2
+    fail=1
+else
+    if grep -q "命中敏感规则" "$TMP/o2"; then
+        echo "   ✓ 拦住了（命中敏感规则）"
+    else
+        echo "   ⚠️  它失败了，但**不是**因为敏感数据 —— 这不算拦住。最后几行：" >&2
+        tail -5 "$TMP/o2" | sed 's/^/     /' >&2
+        fail=1
+    fi
+fi
+
+if [ "$fail" = "1" ]; then
+    echo "❌ 两个扫描器的行为不一致（或有一个被改弱了）" >&2
+    exit 1
+fi
+echo "✅ 两个扫描器都拦得住同一件事"
