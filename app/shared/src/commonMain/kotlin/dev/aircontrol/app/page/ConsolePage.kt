@@ -81,6 +81,9 @@ import dev.aircontrol.app.store.loadConnHistory
 import dev.aircontrol.app.store.nowMs
 import dev.aircontrol.app.store.saveConnHistory
 import dev.aircontrol.app.store.saveDeviceToken
+import dev.aircontrol.app.store.loadFlag
+import dev.aircontrol.app.store.saveFlag
+import dev.aircontrol.app.store.FLAG_SCREEN_THRIFT
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
 import dev.aircontrol.app.view.AirScreen
@@ -590,6 +593,17 @@ internal class ConsolePage : Pager() {
                             active = { ctx.showScreen },
                             activeBg = ACCENT_SCREEN,
                         ) { ctx.showScreen = !ctx.showScreen }
+                        // 只在看屏幕时出现：省流量说的是屏幕流，平时冒出来只会占地方
+                        vif({ ctx.showScreen }) {
+                            toggleChip(
+                                "省流量",
+                                active = { ctx.screenThrift },
+                                activeBg = ACCENT_SCREEN,
+                            ) {
+                                ctx.screenThrift = !ctx.screenThrift
+                                saveFlag(FLAG_SCREEN_THRIFT, ctx.screenThrift)
+                            }
+                        }
                         toggleChip(
                             "截图",
                             active = { ctx.showShot },
@@ -1090,6 +1104,17 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 连着时采集）。所以关掉屏幕是**根本不截屏**，不是截了再丢掉。
      */
     var showScreen by observable(false)
+
+    /**
+     * 省流量模式：屏幕流**降到 1fps + 640 宽**（平时 5fps + 1280）。
+     *
+     * 为什么是这两项：流量 ≈ 每帧大小 × 每秒帧数，两者相乘才是流量。
+     * 实测（流量计）：屏幕流是下行大头（175K / 总 231K），所以这里降一档，
+     * 在外面用移动网络时才不至于失控。
+     *
+     * **持久化**：这是个"我在外面"的长期偏好，不该每次开 App 都重设。
+     */
+    var screenThrift by observable(loadFlag(FLAG_SCREEN_THRIFT))
 
     /** 截图视图开关。 */
     var showShot by observable(false)
@@ -2955,6 +2980,24 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
         )
     }
     vif({ ctx.executorHasDesktop }) {
+        // ⚠️ `maxWidth` / `maxFps` **只在 attach 那一刻读一次**，之后改属性不会重新协商。
+        // 所以切换省流量模式必须**重新 attach** —— 这里按模式分成两棵子树：
+        // 换模式 = 换树 = 旧的拆掉、新的重新 attach。看着笨，但这是唯一能让新参数生效的办法。
+        //
+        // 没有把 AirScreen 那段抄两遍：抽成 screenView()，两处只是参数不同。
+        // （这个项目已经因为"两处渲染各写一遍"吃过大亏，不再造第二个。）
+        vif({ !ctx.screenThrift }) { screenView(ctx, gapRight, thrift = false) }
+        vif({ ctx.screenThrift }) { screenView(ctx, gapRight, thrift = true) }
+    }
+}
+
+/**
+ * 屏幕视图本体。[thrift] = 省流量模式（降分辨率与帧率）。
+ *
+ * 参数见 [AirScreenAttr]；这里只说为什么默认是 1280 宽 5fps：
+ * 手机屏不需要全分辨率，而"只发变化块"已经把静止画面的开销压到近零了。
+ */
+private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, thrift: Boolean) {
     AirScreen {
         attr {
             flex(1f)
@@ -2965,9 +3008,14 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
             pin(ctx.activePin)
             deviceId(loadOrCreateDeviceId())
             token(loadDeviceToken("${ctx.activeHost}:${ctx.activePort}"))
-            // 手机屏不需要全分辨率；低帧率 + 只发变化已经够用
-            maxWidth(1280)
-            maxFps(5)
+            if (thrift) {
+                // 省流量：面积降到 1/4、帧率降到 1/5 —— 相乘起来是量级上的差别
+                maxWidth(640)
+                maxFps(1)
+            } else {
+                maxWidth(1280)
+                maxFps(5)
+            }
         }
         event {
             // 通道自己的状态（「终端已连接/已断开」）单独放，
@@ -2975,7 +3023,6 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
             // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
             status { ctx.terminalStatus = it }
         }
-    }
     }
 }
 

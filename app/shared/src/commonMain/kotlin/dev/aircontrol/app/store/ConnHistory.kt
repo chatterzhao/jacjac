@@ -110,3 +110,16 @@ fun withConnection(entries: List<ConnEntry>, entry: ConnEntry, nowMs: Long): Lis
 /** 删掉一条。 */
 fun withoutConnection(entries: List<ConnEntry>, key: String): List<ConnEntry> =
     entries.filter { it.key != key }
+
+/**
+ * 一个持久化的**布尔开关**（与连接历史同一个存储）。
+ *
+ * 为什么单独给一对函数而不是复用 `loadDeviceToken`：那对函数的名字说的是"令牌"，
+ * 拿它存界面开关会让下一个读代码的人先愣一下。名字对不上，就是债。
+ */
+expect fun loadFlag(key: String, default: Boolean = false): Boolean
+
+expect fun saveFlag(key: String, value: Boolean)
+
+/** 省流量模式在存储里的键。 */
+const val FLAG_SCREEN_THRIFT: String = "screen-thrift"
