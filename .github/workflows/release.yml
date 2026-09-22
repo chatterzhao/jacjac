@@ -45,6 +45,41 @@ env:
   GITEE_REPO: ${{ vars.GITEE_REPO || 'zhaoquan/aircontrol' }}
 
 jobs:
+  # ── 凭据预检 ────────────────────────────────────────────────────────────
+  #
+  # **为什么要单独提前跑这一趟**：实测 v0.1.50 那次 tag 发布，
+  # publish 任务在**构建了 7 分钟之后**才报「缺少发布凭据： PUBLIC_REPO_TOKEN
+  # GITEE_ACCESS_TOKEN」—— 而那两个 secret 其实一开始就没配。
+  # 让人等 7 分钟才知道"你少配了两个东西"，这个反馈太晚。
+  #
+  # ⚠️ 这一趟**不引入任何新的失败条件**：publish 任务本来就在检查同一件事。
+  # 把它提前，只是把同一个判断挪到构建之前 —— 配好了就一定过，
+  # 没配好就一定不过（和以前一样），只是快了几分钟。
+  #
+  # 预检跑在 `meta` 之前并**不阻塞构建**？—— 是阻塞的，这是有意的：
+  # 缺凭据时构建出来的包也没人发，白等 7 分钟。
+  preflight:
+    runs-on: ubuntu-latest
+    name: 凭据预检
+    steps:
+      - name: 检查发布凭据
+        env:
+          GH_PUB: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          GT: ${{ secrets.GITEE_ACCESS_TOKEN }}
+        run: |
+          missing=""
+          [ -z "$GH_PUB" ] && missing="$missing PUBLIC_REPO_TOKEN"
+          [ -z "$GT" ] && missing="$missing GITEE_ACCESS_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::error::缺少发布凭据：$missing"
+            echo "::error::私有仓的 GITHUB_TOKEN 写不了别的仓 —— 发布必须用能写公开仓的令牌。"
+            echo "::error::配置步骤见 docs/distribution.md「发布令牌」。"
+            echo "::error::本地可先绕过：scripts/publish-public.sh <版本> --dir <产物目录>"
+            echo "::error::（本轮没有构建任何产物，所以这次失败很快。）"
+            exit 1
+          fi
+          echo "✅ 两个发布凭据都在。"
+
   meta:
     runs-on: ubuntu-latest
     outputs:
@@ -63,7 +98,7 @@ jobs:
           echo "版本：$V（tag $T）"
 
   server:
-    needs: meta
+    needs: [preflight, meta]
     name: 服务端 ${{ matrix.slug }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -128,7 +163,7 @@ jobs:
           if-no-files-found: error
 
   app-android:
-    needs: meta
+    needs: [preflight, meta]
     name: 控制端 Android
     runs-on: ubuntu-latest
     steps:
@@ -189,7 +224,7 @@ jobs:
   # `needs` 让这个 job **等前面全部跑完且成功**才开始——这就是「等 private 构建完成」。
   # 任何一个平台编失败，这里根本不会跑，公开仓上也就不会出现半拉子版本。
   publish:
-    needs: [meta, server, app-android]
+    needs: [preflight, meta, server, app-android]
     if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
     runs-on: ubuntu-latest
     steps:
