@@ -78,6 +78,7 @@ import dev.aircontrol.daemon.screen.FrameEncoders
 import dev.aircontrol.daemon.screen.JpegEncoder
 import dev.aircontrol.daemon.screen.ScreenPacing
 import dev.aircontrol.daemon.screen.ScreenQuality
+import dev.aircontrol.daemon.screen.ScreenSendDelay
 import dev.aircontrol.daemon.screen.ScreenStreamer
 import dev.aircontrol.daemon.terminal.PtySession
 import dev.aircontrol.daemon.terminal.SessionRegistry
@@ -1140,6 +1141,8 @@ class DaemonServer(
                 // 自适应节奏：**上限是客户端要的 maxFps**，实际帧率由发送耗时自己调 ✓
                 //（见 ScreenPacing 的 KDoc：慢链路降档、快链路升回去、抖动不来回跳）
                 val pacing = ScreenPacing(capFps = maxFps)
+                val screenStartedAt = System.currentTimeMillis()
+                ScreenSendDelay.announceIfActive()
                 var interval = 1000L / maxFps
                 var failures = 0
                 try {
@@ -1197,7 +1200,16 @@ class DaemonServer(
                                 statBytes = 0L
                                 statStartMs = System.currentTimeMillis()
                             }
+                            // 测试钩子（默认关闭 ✓）：让"发送"故意慢下来，用来验证自适应真的会降档。
+                            // ⚠️ **必须算在 `sendMs` 里** —— 自适应看的就是那个数 ✓。
+                            // 第一版把 `delay` 写在 `sendStarted` **之前** ✗，于是钩子的慢
+                            // 根本没进"发送耗时" ✗ → 策略一次都没降档 ✓（实测发现：钩子开着
+                            // 400ms，帧率照样打满 5fps ✗）。这条注释就是那次踩坑留下的 ✓。
+                            val extraDelay = ScreenSendDelay.delayAt(
+                                System.currentTimeMillis() - screenStartedAt,
+                            )
                             val sendStarted = System.currentTimeMillis()
+                            if (extraDelay > 0) delay(extraDelay)
                             send(Frame.Binary(true, current))
                             val sendMs = System.currentTimeMillis() - sendStarted
                             if (pacing.recordSend(sendMs)) {
