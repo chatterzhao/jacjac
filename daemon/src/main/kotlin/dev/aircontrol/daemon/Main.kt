@@ -20,6 +20,7 @@ import dev.aircontrol.daemon.setup.AiSetupCli
 import dev.aircontrol.daemon.setup.DepsCli
 import dev.aircontrol.daemon.setup.ShellConfig
 import dev.aircontrol.daemon.dist.ReleaseFeed
+import dev.aircontrol.daemon.dist.UpdateProbeCache
 import dev.aircontrol.daemon.protocol.AiProfileInfo
 import dev.aircontrol.daemon.protocol.AiProfiles
 import dev.aircontrol.daemon.protocol.AirMessage
@@ -270,6 +271,9 @@ class DaemonServer(
      * 客户端又缩过一次，传绝对像素必然错位。
      */
     private val hostInput: HostInput = HostInput.create()
+
+    /** `/update` 的结果缓存（见 UpdateProbeCache 的 KDoc：上游连不上时每次要 6.6 秒 ✗）。 */
+    private val updateProbeCache = UpdateProbeCache()
 
     /** 每多少帧报一次屏幕流字节数统计（见发送循环里的注释）。 */
     private val SCREEN_STATS_EVERY = 20
@@ -2440,7 +2444,11 @@ class DaemonServer(
         // 这个端点**不需要认证**，所以谁都能用它在工作线程上排一堆阻塞请求 ——
         // 包括把 /hook/permission（本地 CLI 正阻塞等着的那个）一起拖住。
         // 本项目自己的约定就是这么做的（截图/采集那些地方都 withContext(IO)）。
-        val found = withContext(Dispatchers.IO) { ReleaseFeed.latest() }
+        // 结果缓存：手机是**周期性轮询**这个端点的 ✓，而上游连不上时每次要 6.6 秒 ✗
+        //（实测）。成功缓存 5 分钟、失败只缓存 30 秒（别把"刚恢复"挡住 ✗）。
+        val found = withContext(Dispatchers.IO) {
+            updateProbeCache.get(System.currentTimeMillis()) { ReleaseFeed.latest() }
+        }
         val version = found?.version ?: ""
         val source = found?.source ?: ""
         // 有安装包才告诉手机「可以下」——没有的话指过去也是 404
