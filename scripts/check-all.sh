@@ -36,6 +36,10 @@ step "shell 里没有 \$VAR 紧跟中文（三次踩过的坑）" ./scripts/chec
 step "两个安全扫描器行为一致（顺带跑到发布前的检查）" ./scripts/check-scanner-parity.sh
 step "IP 规则判对（含两类误报）" ./scripts/check-ip-rule.sh
 step "roadmap 条目表没有孤立续行" ./scripts/check-roadmap-structure.sh
+# 发布核对脚本**必须把三种结局分开**（齐了 / 不够 / 没核成）：
+# 0.1.57 那次它把"查不到"当成了"不够"，打印 `❌ GitHub 附件 0/7` + "别当作成功"，
+# 把一件已经做成的事判成了失败 ✗ —— 用假 gh 制造"查询失败"，完全确定、不碰网络。
+step "发布核对分得开三种结局（齐了 / 不够 / 没核成）" ./scripts/check-release-verify.sh
 
 # ── 协议与规则的定向测试 ────────────────────────────────────────────
 # 这三个是"三份线协议副本不许漂移"和"合并规则语义"的守卫。

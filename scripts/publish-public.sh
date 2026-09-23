@@ -876,37 +876,31 @@ fi
 echo
 echo "==> 核对发布结果"
 
+# 核对**单独成脚本**（`scripts/check-release-assets.sh`），因为它有三种结局，
+# 而原来那段只有两种 —— 把「查不到」也当成了「不够」✗：
+# 0.1.57 那次上传日志 7 个全 ✅，这段却打印 `❌ GitHub 附件 0/7` + "别当作成功"，
+# 把做成的事判成了失败。三种结局用**退出码**表达：0 齐了 / 1 确实不够 / 2 没核成。
 want=${#ASSETS[@]}
 verify_fail=0
-
-gh_n="$(gh release view "$TAG" --repo "$PUBLIC_REPO" --json assets \
-    -q "[.assets[] | select((.name | contains(\"$VERSION\")) or (.name == \"SHA-256SUMS\"))] | length" 2>/dev/null || echo 0)"
-if [ "${gh_n:-0}" -lt "$want" ]; then
-    echo "  ❌ GitHub 附件 ${gh_n:-0}/$want" >&2
-    verify_fail=1
-else
-    echo "  ✅ GitHub 附件 ${gh_n}/$want"
-fi
-
-if [ -n "$GITEE_TOKEN" ]; then
-    gt_n="$(curl -sS -m 25 \
-        "https://gitee.com/api/v5/repos/${GITEE_REPO}/releases/tags/${TAG}?access_token=${GITEE_TOKEN}" 2>/dev/null \
-        | python3 -c "
-import sys, json
-try:
-    d = json.load(sys.stdin)
-    n = [a.get('name','') for a in d.get('assets', [])]
-    print(len([x for x in n if sys.argv[1] in x or x == 'SHA-256SUMS']))
-except Exception:
-    print(0)
-" "$VERSION" 2>/dev/null || echo 0)"
-    if [ "${gt_n:-0}" -lt "$want" ]; then
-        echo "  ❌ Gitee 附件 ${gt_n:-0}/$want" >&2
-        verify_fail=1
-    else
-        echo "  ✅ Gitee 附件 ${gt_n}/$want"
-    fi
-fi
+set +e
+# 令牌在这份脚本里叫 GITEE_TOKEN，核对脚本读的是 GITEE_ACCESS_TOKEN —— 显式传过去，
+# 别让"名字不一样"变成"Gitee 那半被静默跳过"✗
+GITEE_ACCESS_TOKEN="$GITEE_TOKEN" ./scripts/check-release-assets.sh \
+    --version "$VERSION" --tag "$TAG" \
+    --repo "$PUBLIC_REPO" --gitee "$GITEE_REPO" --want "$want"
+verify_rc=$?
+set -e
+case "$verify_rc" in
+    0) : ;;
+    1) verify_fail=1 ;;
+    2)
+        echo >&2
+        echo "⚠️  **有一步没核成**（查询连续失败）—— 这不等于发布失败，也不等于没问题。" >&2
+        echo "    请自己核一眼（这正是'发完自己核五条'那条规矩的用处）：" >&2
+        echo "      gh release view $TAG --repo $PUBLIC_REPO --json assets -q '.assets[].name'" >&2
+        ;;
+    *) echo "  ❌ 核对脚本自身出错（退出码 ${verify_rc}）" >&2; verify_fail=1 ;;
+esac
 
 if [ "$verify_fail" != "0" ]; then
     echo >&2
