@@ -21,7 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
@@ -108,7 +108,7 @@ class CodexWiringE2ETest {
 
     private fun runWithSession(
         block: suspend CoroutineScope.(AirSession, List<AirMessage>) -> Unit,
-    ) = runTest {
+    ) = runBlocking {
         decisionFile.delete()
         val port = startDaemon()
         val session = AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)

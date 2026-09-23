@@ -593,8 +593,17 @@ class DaemonServer(
             val pushJob = launch { pushLoop() }
             val watchJob = launch { watchLoop() }
             incomingLoop()
-            pushJob.cancel()
-            watchJob.cancel()
+            // ⚠️ **要 `cancelAndJoin`，不能只 `cancel`**：
+            // `cancel()` 只是**发出**取消信号就返回，而这两个协程很可能正卡在
+            // `sendJson`（往一个正在关闭的 socket 写）—— 于是它们的**完成回调**
+            // 会在**这个 WS 处理器之外**抛异常 ✗。
+            //
+            // 实测后果（2026-09-23）：测试里表现为 `UncaughtExceptionsBeforeTest`，
+            // 而且**算到下一条用例头上**（被点名的那条完全无辜，单独跑必过 ✗）；
+            // 报错的 `Suppressed` 里能看到它是 `raw-ws-handler` 的完成回调。
+            // 等它们收敛，异常就落在这条连接的处理范围之内 ✓。
+            pushJob.cancelAndJoin()
+            watchJob.cancelAndJoin()
         } catch (_: ClosedReceiveChannelException) {
             // 客户端正常断开
         } finally {
