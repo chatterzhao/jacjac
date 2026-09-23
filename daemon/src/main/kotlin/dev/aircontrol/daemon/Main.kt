@@ -269,6 +269,9 @@ class DaemonServer(
      */
     private val hostInput: HostInput = HostInput.create()
 
+    /** 每多少帧报一次屏幕流字节数统计（见发送循环里的注释）。 */
+    private val SCREEN_STATS_EVERY = 20
+
     /**
      * 启动时把输入注入能力说一次（屏幕通道 attach 时还会再说一次，那条是给客户端的）。
      *
@@ -1080,11 +1083,16 @@ class DaemonServer(
             close(CloseReason(CloseReason.Codes.NORMAL, "no common encoding"))
             return
         }
+        var statFrames = 0
+        var statBytes = 0L
+        var statStartMs = System.currentTimeMillis()
         val (encoder, codecReason) = picked
         val streamer = ScreenStreamer(selection.capturer, encoder)
         println(
             "[daemon] /screen attach ${streamer.width}x${streamer.height} @${maxFps}fps" +
-                " 采集=${selection.reason}；编码=$codecReason",
+                " 采集=${selection.reason}；编码=$codecReason" +
+                "；画质=${"%.2f".format(quality)}（q=" +
+                (call.request.queryParameters["q"] ?: "缺省") + "）",
         )
 
         // 输入注入的能力**必须在连上时就说清楚**。
@@ -1159,6 +1167,32 @@ class DaemonServer(
                         // current == null 表示这一帧没有变化——正常情况，什么都不发
                         if (current != null) {
                             TrafficMeter.addScreen(current.size)
+                            // 每 [SCREEN_STATS_EVERY] 帧报一次**平均每帧字节数**。
+                            //
+                            // ⚠️ **报"每秒"而不是"每帧"**（第一版报每帧，实测被它骗了 ✗）：
+                            // 每帧大小**跟帧率强相关** —— 1fps 的一帧装着"一整秒的变化量"，
+                            // 5fps 的一帧只装 0.2 秒的 ✗。于是省流量档（640 宽 / 画质 0.40 / **1fps**）
+                            // 测出来**每帧反而更大** ✗（5281 vs 1831 字节），看着像"省流量更费流量" ✗✗。
+                            // 而"只发变化块"的传输里，唯一有意义的量就是**单位时间多少字节** ✓。
+                            // 这条也是"改编码/改画质之后有没有变坏"的回归依据 ✓。
+                            statFrames++
+                            statBytes += current.size
+                            if (statFrames >= SCREEN_STATS_EVERY) {
+                                val secs = ((System.currentTimeMillis() - statStartMs) / 1000.0)
+                                    .coerceAtLeast(0.001)
+                                val perSec = (statBytes / secs).toLong()
+                                println(
+                                    "[daemon] /screen ${streamer.width}x${streamer.height}" +
+                                        " @${maxFps}fps 画质${"%.2f".format(quality)}：" +
+                                        "${statFrames} 帧 / ${"%.1f".format(secs)} 秒 = " +
+                                        FileReader.humanSize(statBytes) +
+                                        "，即 ${FileReader.humanSize(perSec)}/秒" +
+                                        "（平均 ${statBytes / statFrames} 字节/帧）",
+                                )
+                                statFrames = 0
+                                statBytes = 0L
+                                statStartMs = System.currentTimeMillis()
+                            }
                             send(Frame.Binary(true, current))
                         }
                         delay((interval - (System.currentTimeMillis() - started)).coerceAtLeast(0))
