@@ -2,6 +2,7 @@ package dev.aircontrol.client.session
 
 import dev.aircontrol.client.protocol.FileDownload
 import dev.aircontrol.client.protocol.FileRead
+import dev.aircontrol.client.protocol.FileWrite
 import dev.aircontrol.client.protocol.FileSearch
 import dev.aircontrol.client.protocol.AirMessage
 import dev.aircontrol.client.protocol.AcpAuth
@@ -239,6 +240,16 @@ class AirSession(
      *
      * 读不成时 daemon 回 `E_FILE_READ` 而不是空内容 —— "读不到"和"空文件"是两件事。
      */
+    /**
+     * 把内容写回那台机器上的一个**已存在的文本文件**（执行端会先留备份）。
+     *
+     * 写不成时 daemon 回 `E_FILE_WRITE`，原因写清（找不到 / 是目录 / 是二进制 / 太大）。
+     */
+    suspend fun fileWrite(path: String, text: String) {
+        ensureReady()
+        send(encodeMessage(FileWrite(path, text)))
+    }
+
     /** 把那台机器上的一个文件分块发过来（手机上存成文件）。 */
     suspend fun fileDownload(path: String) {
         ensureReady()

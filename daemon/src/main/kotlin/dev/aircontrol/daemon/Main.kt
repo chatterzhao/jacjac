@@ -40,11 +40,14 @@ import dev.aircontrol.daemon.protocol.AgentState
 import dev.aircontrol.daemon.protocol.Agents
 import dev.aircontrol.daemon.protocol.Error
 import dev.aircontrol.daemon.files.FileReader
+import dev.aircontrol.daemon.files.FileWriter
 import dev.aircontrol.daemon.protocol.FileChunk
 import dev.aircontrol.daemon.protocol.FileContent
 import dev.aircontrol.daemon.protocol.FileDownload
 import dev.aircontrol.daemon.protocol.FileRead
 import dev.aircontrol.daemon.protocol.FileSearch
+import dev.aircontrol.daemon.protocol.FileWrite
+import dev.aircontrol.daemon.protocol.FileWriteResult
 import dev.aircontrol.daemon.protocol.FileSearchResult
 import dev.aircontrol.daemon.protocol.ForgetSession
 import dev.aircontrol.daemon.protocol.Hello
@@ -1845,6 +1848,35 @@ class DaemonServer(
     }
 
     /**
+     * 手机上的「改一下」：把内容写回那台机器上的一个**已存在的文本文件**。
+     *
+     * 规矩全在 [FileWriter] 里（不改不建、先备份、原子替换、二进制拒绝、大小上限）——
+     * 这里只负责**把结果原样转达**：成功告诉它**备份在哪**（改错了能找回来），
+     * 失败把原因说清 ✓。
+     */
+    private suspend fun WebSocketSession.handleFileWrite(path: String, text: String) {
+        if (path.isBlank()) return
+        val cwd = agentCwd()
+        println("[daemon] 写回文件：\"$path\"（${text.length} 字符，cwd=$cwd）")
+        when (val r = FileWriter.write(path, text, cwd)) {
+            is FileWriter.Result.Ok -> {
+                println("[daemon] 写回成功：${r.bytesWritten} 字节（备份 ${r.backupPath}）")
+                sendJson(
+                    FileWriteResult(
+                        path = r.path,
+                        bytesWritten = r.bytesWritten,
+                        backupPath = r.backupPath,
+                    ),
+                )
+            }
+            is FileWriter.Result.Failure -> {
+                println("[daemon] 写回失败：${r.reason}")
+                sendJson(Error("E_FILE_WRITE", r.reason))
+            }
+        }
+    }
+
+    /**
      * 手机上的「下载」：把一个文件**分块**发到手机上。
      *
      * 三步的顺序是有讲究的：**先检查、再逐块发、最后一块带 eof** ——
@@ -2143,6 +2175,7 @@ class DaemonServer(
                 is FileSearch -> handleFileSearch(msg.query)
                 is FileRead -> handleFileRead(msg.path)
                 is FileDownload -> handleFileDownload(msg.path)
+                is FileWrite -> handleFileWrite(msg.path, msg.text)
                 is Prompt -> tmux.sendLine(msg.text)
                 is ScreenshotReq -> handleScreenshot()
                 is ApprovalDecision -> {

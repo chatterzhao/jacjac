@@ -200,6 +200,49 @@ class FileReadE2ETest {
         )
     }
 
+    /**
+     * **写回**：内容真的落到那台机器上，而且**原文被备份了**。
+     *
+     * 断言都打在**磁盘上的文件**上（不是"我们发了条消息"）——
+     * 写盘这件事，"我们这边没报错"什么都证明不了 ✗。
+     */
+    @Test
+    fun `写回会改到磁盘上并留下备份`() = runWithSession { session, seen ->
+        val f = File(cwd, "edit-me.txt").apply { writeText("原始内容\n第二行\n") }
+
+        session.fileWrite(f.absolutePath, "改过的内容\n")
+        val res = awaitIn(seen, "FileWriteResult") { it as? dev.aircontrol.client.protocol.FileWriteResult }
+        assertEquals("改过的内容\n", f.readText(), "磁盘上的内容必须真的变了")
+        assertEquals("改过的内容\n".toByteArray().size.toLong(), res.bytesWritten)
+        assertTrue(res.backupPath.isNotBlank(), "必须告诉用户备份在哪")
+        assertEquals(
+            "原始内容\n第二行\n",
+            File(res.backupPath).readText(),
+            "备份里必须是**改动之前**的内容",
+        )
+    }
+
+    /** 不存在就拒绝，而且**确实没有**被创建出来。 */
+    @Test
+    fun `写回不会新建文件`() = runWithSession { session, seen ->
+        val missing = File(cwd, "never-created.txt")
+        session.fileWrite(missing.absolutePath, "x")
+        val err = awaitIn(seen, "E_FILE_WRITE") { (it as? Error)?.takeIf { e -> e.code == "E_FILE_WRITE" } }
+        assertTrue(err.message.contains("找不到"), "要说清找不到：${err.message}")
+        assertTrue(!missing.exists(), "**不该**被创建出来")
+    }
+
+    /** 二进制被拒绝，而且**原文件一个字节都没动**。 */
+    @Test
+    fun `写回拒绝二进制且原文件不动`() = runWithSession { session, seen ->
+        val original = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x00, 0x11)
+        val f = File(cwd, "bin.dat").apply { writeBytes(original) }
+        session.fileWrite(f.absolutePath, "改成文本")
+        val err = awaitIn(seen, "E_FILE_WRITE") { (it as? Error)?.takeIf { e -> e.code == "E_FILE_WRITE" } }
+        assertTrue(err.message.contains("二进制"), "要说清是二进制：${err.message}")
+        assertTrue(f.readBytes().contentEquals(original), "原文件必须一个字节都没动")
+    }
+
     companion object {
         const val PIN = "515151"
         const val DEVICE_ID = "file-read-e2e"

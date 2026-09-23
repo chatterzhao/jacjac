@@ -728,6 +728,71 @@ internal class ConsolePage : Pager() {
                                     }
                                 }
                             }
+                            // 「改一下」：把内容改成可编辑的，再写回那台机器。
+                            //
+                            // ⚠️ 两步：先「改」展开编辑区（此时**什么都没发生**），
+                            // 再「写回」并且**要确认一次** —— 写盘没有撤销键 ✗，
+                            // 误触一下就把人家文件改了是最不该发生的事。
+                            View {
+                                attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                                actionButton(
+                                    label = { if (ctx.fileEditOpen) "收起编辑" else "改一下" },
+                                    bg = { Ds.Color2.surfaceHi },
+                                ) {
+                                    ctx.fileEditOpen = !ctx.fileEditOpen
+                                    if (ctx.fileEditOpen) {
+                                        ctx.fileEditText = ctx.fileContentText
+                                        ctx.fileWriteNote = ""
+                                    } else {
+                                        ctx.writeConfirm = false
+                                    }
+                                }
+                                vif({ ctx.fileEditOpen }) {
+                                    actionButton(
+                                        label = { if (ctx.writeConfirm) "确认写回" else "写回" },
+                                        bg = { if (ctx.writeConfirm) Ds.Color2.destructive else Ds.Color2.action },
+                                    ) {
+                                        if (!ctx.writeConfirm) {
+                                            // 第一下只是**亮出确认**，不动任何文件
+                                            ctx.writeConfirm = true
+                                            ctx.fileWriteNote = "再点一次「确认写回」才会真的写 —— " +
+                                                "执行端会先把原文备份一份。"
+                                        } else {
+                                            ctx.writeConfirm = false
+                                            AirClient.active?.fileWrite(
+                                                ctx.fileReadPath.trim(),
+                                                ctx.fileEditText,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            vif({ ctx.fileEditOpen }) {
+                                Input {
+                                    attr {
+                                        height(140f)
+                                        marginTop(4f)
+                                        backgroundColor(Ds.Color2.bg)
+                                        borderRadius(Ds.Radius.control)
+                                        fontSize(11f)
+                                        color(Ds.Color2.text)
+                                        // 编辑区**多行**（Kuikly 的 API 叫 lines(n)）——
+                                        // 单行的话改代码/配置基本没法用 ✗
+                                        lines(6)
+                                    }
+                                    event { textDidChange { ctx.fileEditText = it.text } }
+                                }
+                            }
+                            vif({ ctx.fileWriteNote.isNotEmpty() }) {
+                                Text {
+                                    attr {
+                                        text(ctx.fileWriteNote)
+                                        fontSize(10f)
+                                        color(if (ctx.fileWriteNote.contains("已写回")) Ds.Color2.link else Ds.Color2.warning)
+                                        marginTop(4f)
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1635,12 +1700,25 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 「看文件」读到的正文（镜像自 device —— 直接读 device 的字段不会触发重组 ✗）。 */
     var fileContentText by observable("")
+
+    /**
+     * 编辑草稿。**读到的内容会填进来**（点「改」时用）——
+     * 与只读的 [fileContentText] 分开：只读那份是"那台机器上现在是什么"，
+     * 这份是"我打算改成什么"。混成一个的话，用户改到一半再点「读」就被覆盖了 ✗。
+     */
+    var fileEditText by observable("")
+    var fileEditOpen by observable(false)
+    var fileWriteNote by observable("")
+
+    /** 「写回」的二次确认：写盘没有撤销键，第一下只亮按钮，第二下才真写 ✓ */
+    var writeConfirm by observable(false)
     var fileContentMeta by observable("")
 
     /** 下载状态一行（进度 / 存到哪了 / 失败原因）。 */
     var downloadNote by observable("")
     private var mirroredFileContent: Any? = null
     private var mirroredDownloadNote: String? = null
+    private var mirroredWriteNote: String? = null
 
     /** 上一次镜像进 [fileCandidates] 的那份列表实例（判据同 [mirroredAcpEvents]）。 */
     private var mirroredFilePaths: List<String>? = null
@@ -2760,11 +2838,20 @@ internal class ConsoleCtx(private val pagerId: String) {
                     if (!c.truncatedNote.isNullOrBlank()) append(" · ").append(c.truncatedNote)
                 }
             }.orEmpty()
-            if (device.fileContent != null) showFileRead = true
+            if (device.fileContent != null) {
+                showFileRead = true
+                // ⚠️ 只在**没在编辑**时把草稿填上：否则用户改到一半、对面又推来一份
+                //（比如他刚点过「读」），正在写的字就被悄悄覆盖了 ✗
+                if (!fileEditOpen) fileEditText = device.fileContent?.text.orEmpty()
+            }
         }
         if (device.downloadNote != mirroredDownloadNote) {
             mirroredDownloadNote = device.downloadNote
             downloadNote = device.downloadNote
+        }
+        if (device.fileWriteNote != mirroredWriteNote) {
+            mirroredWriteNote = device.fileWriteNote
+            fileWriteNote = device.fileWriteNote
         }
         if (device.fileReadError.isNotEmpty()) {
             fileContentMeta = device.fileReadError
