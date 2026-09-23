@@ -4398,34 +4398,54 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
             }
         }
 
-        // 「@」补全的候选行。
+        // 「@」补全的候选 —— **竖着列，每行整行宽**。
         //
-        // 只有搜到了才出现（搜不到就什么都不显示 —— 空列表的意思就是"这台机器上没有"，
+        // ⚠️ 上一版是**横着排的芯片**，实测栽在这儿：转录列在「左右」布局下很窄，
+        // 芯片被挤到屏幕右边、贴着边裁掉，**点都点不中**（我试了四个点都没命中 ✗）。
+        // 横排适合"少数几个短标签"，而候选是**一二十条长文件名** —— 竖排才是对的形状：
+        // 每行都是整行宽的点击区，手指不用瞄准 ✓。
+        //
+        // 只有搜到了才出现（搜不到就什么都不显示 —— 空列表的意思是"这台机器上没有"，
         // 而"不支持搜索"由 daemon 明确回绝、走错误提示，两者不能混）。
         vif({ ctx.fileCandidateNames.isNotEmpty() }) {
             Scroller {
                 attr {
-                    flexDirectionRow()
                     marginTop(Ds.Space.xs)
-                    // 候选可能很多（我们最多拿 20 条）——横向滚，别把输入行挤走
-                    height(30f)
+                    // 最多露 5 条，再多就滚动（不让候选把输入框挤出屏幕）
+                    height(fileCandidateHeight(ctx.fileCandidateNames.size))
+                    backgroundColor(Ds.Color2.surface)
+                    borderRadius(Ds.Radius.control)
                 }
                 for (i in ctx.fileCandidateNames.indices) {
                     val name = ctx.fileCandidateNames[i]
                     val path = ctx.fileCandidates.getOrNull(i) ?: continue
                     View {
                         attr {
-                            padding(6f)
-                            marginRight(4f)
-                            borderRadius(Ds.Radius.control)
-                            backgroundColor(Ds.Color2.surface)
+                            // 整行宽 = 点击区够大（横排芯片那版就是这里吃的亏）
+                            flexDirectionRow()
+                            alignItemsCenter()
+                            padding(7f)
                         }
                         Text {
-                            attr { text(name); fontSize(Ds.Type.caption); color(Ds.Color2.textDim) }
+                            attr {
+                                text(name)
+                                fontSize(Ds.Type.caption)
+                                color(Ds.Color2.text)
+                            }
+                        }
+                        Text {
+                            attr {
+                                // 路径只显示尾巴：绝对路径太长，而**关键信息在最后两级**
+                                //（`…/agent/codex/CodexSession.kt` 比 `/Users/zhaoyu/…` 有用）
+                                text("  " + shortPathTail(path))
+                                fontSize(10f)
+                                color(Ds.Color2.textFaint)
+                                flex(1f)
+                            }
                         }
                         event {
                             click {
-                                // 选中 = 把输入框里那段 `@xx` 换成路径（纯函数，单测钉着）
+                                // 选中 = 把输入框里那段 `@xx` 换成 `@路径`（纯函数，单测钉着）
                                 val next = dev.aircontrol.app.view.FileMention
                                     .replaceAtQuery(ctx.acpDraft, path)
                                 ctx.acpDraft = next
@@ -6201,3 +6221,12 @@ private fun createKeyboardAnimation(params: KeyboardParams): Animation =
  * 每一个都在屏幕内 ✓。4 个是照最小屏宽定的（芯片是"名字 + 图标"）。
  */
 private const val AGENTS_PER_ROW = 4
+
+/** 候选列表的高度：最多露 5 条，再多就滚动。 */
+private fun fileCandidateHeight(count: Int): Float = (minOf(count, 5) * 26f + 6f)
+
+/** 路径只留尾巴：绝对路径太长，而关键信息在最后两级。 */
+private fun shortPathTail(path: String): String {
+    val parts = path.trimEnd('/').split('/').filter { it.isNotEmpty() }
+    return parts.takeLast(2).joinToString("/").let { if (parts.size > 2) "…/" + it else it }
+}
