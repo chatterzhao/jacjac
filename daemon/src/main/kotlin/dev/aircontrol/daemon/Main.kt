@@ -1226,6 +1226,36 @@ class DaemonServer(
                 )
             }
 
+            // 拖拽三段：down → move（可多段）→ up。
+            //
+            // 三段分开走，是因为**很多控件靠"移动事件"判断用户在拖**（窗口标题栏、
+            // 滑杆、画布）：只发起点和终点，它们收到的只是"点一下然后松手" ✗。
+            "down", "move", "up" -> {
+                val nx = obj["x"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
+                val ny = obj["y"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
+                val button = when (obj["button"]?.jsonPrimitive?.contentOrNull) {
+                    "right" -> HostInput.Button.RIGHT
+                    "middle" -> HostInput.Button.MIDDLE
+                    else -> HostInput.Button.LEFT
+                }
+                val type = obj["type"]?.jsonPrimitive?.contentOrNull
+                when (type) {
+                    "down" -> hostInput.mouseDown(nx, ny, button)
+                    "move" -> hostInput.mouseMove(nx, ny, button)
+                    else -> hostInput.mouseUp(nx, ny, button)
+                }
+                // ⚠️ **move 不逐条打日志**：一次拖拽能来几十上百条，逐条打会把日志冲垮
+                // （真出事时反而看不见别的）。记"拖了几段"就够定位问题了。
+                when (type) {
+                    "down" -> {
+                        dragSegments = 0
+                        println("[daemon] /screen 拖拽按下 (${"%.3f".format(nx)}, ${"%.3f".format(ny)})")
+                    }
+                    "move" -> dragSegments += 1
+                    else -> println("[daemon] /screen 拖拽松开（中间 ${dragSegments} 段移动）")
+                }
+            }
+
             // 缺权限时给用户一条现成的路：直接把系统设置那一页打开
             "input-permission" -> openInputSettings()
         }
@@ -1271,6 +1301,9 @@ class DaemonServer(
     }
 
     // ---- 会话清单（快照帧）----
+
+    /** 本次拖拽已经收了多少段 move（只为日志用，见 handleScreenControl 的 down/move/up）。 */
+    private var dragSegments = 0
 
     /** 上一次推给客户端的清单签名，用于「变了才推」。 */
     @Volatile

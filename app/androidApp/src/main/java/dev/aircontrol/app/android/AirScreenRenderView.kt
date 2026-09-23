@@ -119,6 +119,39 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var scrollAccum = 0f
     private var lastScrollAt = 0L
 
+    // ── 长按 → 拖拽 ──
+
+    /**
+     * 是不是"按住不放"（长按已触发）。
+     *
+     * 为什么要有这个状态：**单指拖动已经被滚动占了**（手机上那是滚动的通用手势），
+     * 所以"拖拽"（拖窗口、拖滑杆）另给一个手势：**长按之后不松手再拖** ——
+     * 这是移动端"拖东西"的通用做法，也正因为这样两者不会互相打架。
+     */
+    private var dragging = false
+    private var dragSegments = 0
+    private var lastDragAt = 0L
+
+    /** 长按计时器：按下之后到点还没抬手、也没变成滚动 → 进入拖拽。 */
+    private val startDrag = Runnable {
+        val bitmap = canvasBitmap ?: return@Runnable
+        if (moved || scrolling) return@Runnable
+        val point = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, downX, downY)
+        if (point == null) {
+            android.util.Log.d(TAG, "长按落在画面之外（黑边），不进拖拽")
+            return@Runnable
+        }
+        dragging = true
+        dragSegments = 0
+        markTap(downX, downY)
+        // 触觉反馈：手指底下那圈是"看得见"的反馈，震动是"摸得着"的那半 ——
+        // 长按有没有生效，用户必须在**不抬手的**情况下就知道。
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        val (nx, ny) = point
+        android.util.Log.d(TAG, "拖拽开始 ($nx, $ny)")
+        sendControl("""{"type":"down","x":$nx,"y":$ny}""")
+    }
+
     /** 超过这个距离就不算"点一下"了（View 标准值，和系统手势一致）。 */
     private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
 
@@ -436,15 +469,35 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 // 一旦它接管，后面的 MOVE 就不再送到这里 —— 表现是"滑了一大段只滚了一点点"
                 // （实测：400px 的滑动只送出 172px 的位移，剩下的被父容器吃掉了 ✗）。
                 parent?.requestDisallowInterceptTouchEvent(true)
+                // 长按到点还没动 → 进拖拽（见 startDrag 的注释）
+                removeCallbacks(startDrag)
+                postDelayed(startDrag, android.view.ViewConfiguration.getLongPressTimeout().toLong())
                 true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (dragging) {
+                    val now = System.currentTimeMillis()
+                    // 限频 40ms：拖拽要的是"跟得上"，不是"每秒一百条"
+                    if (now - lastDragAt >= 40) {
+                        val p = ScreenTap.toFrameNormalized(
+                            width, height, bitmap.width, bitmap.height, event.x, event.y,
+                        )
+                        if (p != null) {
+                            lastDragAt = now
+                            dragSegments += 1
+                            sendControl("""{"type":"move","x":${p.first},"y":${p.second}}""")
+                        }
+                    }
+                    return true
+                }
                 if (!scrolling) {
-                    // 越过阈值才算"拖"：之前只是标记成"不是点击"，现在真的开始滚
+                    // 越过阈值就算"拖"：这一轮不再是点击，也**不再可能变成拖拽**
+                    //（长按要求手指基本没动过 —— 动了就是把意图说清楚了）
                     if (hypot(event.x - downX, event.y - downY) > touchSlop * 2) {
                         moved = true
                         scrolling = true
                         lastScrollY = event.y
+                        removeCallbacks(startDrag)
                     }
                     return true
                 }
@@ -463,7 +516,11 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 true
             }
             MotionEvent.ACTION_UP -> {
-                if (scrolling) {
+                removeCallbacks(startDrag)
+                if (dragging) {
+                    endDrag(event.x, event.y, bitmap)
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                } else if (scrolling) {
                     // 抬手那一下也可能带一段位移（最后一个 MOVE 到 UP 之间），别丢
                     accumulateScroll(event.y - lastScrollY, event.x, event.y, bitmap)
                     lastScrollY = event.y
@@ -475,13 +532,30 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 true
             }
             MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(startDrag)
                 moved = true
                 scrolling = false
                 scrollAccum = 0f
+                // ⚠️ **被系统收走手势时也必须把 up 发出去** —— 否则对面那个鼠标键
+                // 一直按着，用户回到那台机器上会发现"鼠标粘住了" ✗（这种错最讨厌：
+                // 手机这边什么都没显示，问题全留在别人桌面上）。
+                if (dragging) endDrag(event.x, event.y, bitmap)
                 true
             }
             else -> super.onTouchEvent(event)
         }
+    }
+
+    /** 拖拽收尾：把最后一段位置和 up 都发出去（up 一定要发，见 ACTION_CANCEL 的注释）。 */
+    private fun endDrag(x: Float, y: Float, bitmap: Bitmap) {
+        dragging = false
+        val p = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y)
+        if (p != null) {
+            sendControl("""{"type":"move","x":${p.first},"y":${p.second}}""")
+            sendControl("""{"type":"up","x":${p.first},"y":${p.second}}""")
+        }
+        android.util.Log.d(TAG, "拖拽结束（中间 $dragSegments 段移动）")
+        dragSegments = 0
     }
 
     /**
