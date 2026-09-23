@@ -34,6 +34,7 @@ VERSION=""
 ART_DIR=""
 NOTES_FILE=""
 DRY_RUN=0
+SKIP_GITHUB=0
 SYNC_DOCS=1
 
 while [ $# -gt 0 ]; do
@@ -42,6 +43,8 @@ while [ $# -gt 0 ]; do
         --notes)    NOTES_FILE="${2:?--notes 需要路径}"; shift 2 ;;
         --dry-run)  DRY_RUN=1; shift ;;
         --no-docs)  SYNC_DOCS=0; shift ;;
+        # 只发 Gitee（GitHub 够不着时用 —— 见下面的长注释）。**必须显式给** ✓。
+        --skip-github) SKIP_GITHUB=1; shift ;;
         -h|--help)  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*)         echo "未知参数：$1" >&2; exit 2 ;;
         *)          VERSION="$1"; shift ;;
@@ -111,6 +114,16 @@ if [ "$DRY_RUN" != 1 ]; then
 fi
 
 echo "==> 发布 ${TAG}（产物：${ART_DIR}）"
+
+if [ "$SKIP_GITHUB" = 1 ]; then
+    echo ""
+    echo "⚠️  --skip-github：这一版**只发 Gitee**，GitHub 侧会是空的。"
+    echo "    为什么允许：这个项目的用户主要走 Gitee（App 的更新检查也先读 Gitee ✓），"
+    echo "    而 GitHub 够不着时「整批不发」对用户是净损失 ✗。"
+    echo "    **但必须记住补** ✓：网络恢复后原样重跑（去掉 --skip-github）即可，"
+    echo "    Gitee 那边已存在会自动覆盖 ✓。"
+    echo ""
+fi
 
 # Release 说明：优先用 --notes 给的文件，否则从 CHANGELOG 里切出本版本那一节
 if [ -z "$NOTES_FILE" ]; then
@@ -655,8 +668,14 @@ if [ "$SYNC_DOCS" = 1 ]; then
     #    对着一长串重复地址挨个试。
     #    用 `.*` 正则**一次清空**，再重新加两条，幂等。
     git -C "$PUBLIC_DIR" remote set-url --delete --push origin '.*' 2>/dev/null || true
-    git -C "$PUBLIC_DIR" remote set-url --add --push origin "$PUBLIC_REMOTE"
-    git -C "$PUBLIC_DIR" remote set-url --add --push origin "$GITEE_REMOTE"
+    if [ "$SKIP_GITHUB" = 1 ]; then
+        # ⚠️ 一次 push 会**依次**推所有 push 地址 ✓ —— GitHub 够不着时那条会失败 ✗，
+        # 整条 push 跟着失败 ✓（Gitee 明明通着也推不上去 ✗）。所以这时**只挂 Gitee** ✓。
+        git -C "$PUBLIC_DIR" remote set-url --add --push origin "$GITEE_REMOTE"
+    else
+        git -C "$PUBLIC_DIR" remote set-url --add --push origin "$PUBLIC_REMOTE"
+        git -C "$PUBLIC_DIR" remote set-url --add --push origin "$GITEE_REMOTE"
+    fi
 
     rsync -a --delete --exclude '.git' "$REPO_ROOT/dist/public-repo/" "$PUBLIC_DIR/"
     if git -C "$PUBLIC_DIR" diff --quiet && git -C "$PUBLIC_DIR" diff --cached --quiet; then
@@ -667,7 +686,11 @@ if [ "$SYNC_DOCS" = 1 ]; then
         git -C "$PUBLIC_DIR" add -A
         git -C "$PUBLIC_DIR" commit -q -m "docs: 同步用户文档（${TAG}）"
         git -C "$PUBLIC_DIR" push -q origin HEAD
-        echo "    文档已推送（GitHub + Gitee）"
+        if [ "$SKIP_GITHUB" = 1 ]; then
+            echo "    文档已推送（**只有 Gitee** —— GitHub 侧待补 ✓）"
+        else
+            echo "    文档已推送（GitHub + Gitee）"
+        fi
     fi
 fi
 
@@ -713,7 +736,9 @@ gh_retry() {
 # 比直接报错更糟：用户看到的是"发好了"。
 #
 # 现在：先建（不带附件）→ 再逐个传 → **最后数一遍附件数**，对不上就 exit 1。
-if gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
+if [ "$SKIP_GITHUB" = 1 ]; then
+    echo "    ⏭  跳过 GitHub Release（--skip-github）—— **GitHub 侧现在是空的** ✓，网络恢复后重跑补上"
+elif gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
     echo "    Release 已存在，覆盖产物"
 else
     gh_retry gh release create "$TAG" --repo "$PUBLIC_REPO" \
@@ -727,14 +752,16 @@ for f in "${ASSETS[@]}"; do want=$((want + 1)); done
 # 数一遍附件：名字里带本版本号的 + SHA-256SUMS 应当都在。
 # 用 contains 而不是正则——正则要跨 shell/gh/jq 三层转义，实测层级一错就数成 0，
 # 那样校验形同虚设（明明没传上去却判定通过）。
-got="$(gh release view "$TAG" --repo "$PUBLIC_REPO" --json assets \
-    -q "[.assets[] | select((.name | contains(\"$VERSION\")) or (.name == \"SHA-256SUMS\"))] | length" 2>/dev/null || echo 0)"
-if [ "${got:-0}" -lt "$want" ]; then
-    echo "❌ GitHub 发布的附件不全：期望 ${want} 个，实际 ${got} 个" >&2
-    echo "   发布**没有真正完成**，别当作成功。重跑本脚本会补齐（--clobber 覆盖）。" >&2
-    exit 1
+if [ "$SKIP_GITHUB" != 1 ]; then
+    got="$(gh release view "$TAG" --repo "$PUBLIC_REPO" --json assets \
+        -q "[.assets[] | select((.name | contains(\"$VERSION\")) or (.name == \"SHA-256SUMS\"))] | length" 2>/dev/null || echo 0)"
+    if [ "${got:-0}" -lt "$want" ]; then
+        echo "❌ GitHub 发布的附件不全：期望 ${want} 个，实际 ${got} 个" >&2
+        echo "   发布**没有真正完成**，别当作成功。重跑本脚本会补齐（--clobber 覆盖）。" >&2
+        exit 1
+    fi
+    echo "    GitHub 附件 ${got} 个 ✅"
 fi
-echo "    GitHub 附件 ${got} 个 ✅"
 
 # ── 4. Gitee Release ──────────────────────────────────────────────────────────
 #
