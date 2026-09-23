@@ -67,6 +67,51 @@ data class ConnEntry(
 const val MAX_CONN_HISTORY = 8
 
 /** 读取历史，按最近使用倒序。读不到返回空表，绝不抛。 */
+/**
+ * 解析历史记录（纯函数，能单测）。
+ *
+ * ## ⚠️ 为什么必须把**设备令牌**一起读回来（2026-09-23 真机抓到的 bug）
+ *
+ * 令牌**不存在历史那一行里**，它单独存在 `token:<host>:<port>`（[loadDeviceToken]）。
+ * 而原来的解析只读那一行 → 每个从磁盘读回来的条目 `deviceToken` 都是**空串** ✗。
+ * 后果不是"少显示一个字段"，而是**功能判反了**：
+ *
+ * ```
+ * 升级/重启后 → 历史是空的令牌 → needsNewCode() 看到 pin 是 4 位一次性码
+ *             → 判定"连接码已失效，请修改后连接" ✗
+ * ```
+ *
+ * 而**令牌其实好好地存在别处** ✓ —— 真机实测：拿那个令牌直接连（不带任何连接码）
+ * 能一路 Ready（`PairingSurvivesRestartTest` ✓）。也就是说：
+ * **服务端那边根本不需要重新配对，是界面上把人劝去重新配对了** ✗。
+ *
+ * [tokenOf] 由平台侧提供（读 SharedPreferences）；纯函数拿它当参数，于是这段逻辑可测 ✓。
+ */
+internal fun parseConnHistory(raw: String, tokenOf: (String, Int) -> String): List<ConnEntry> =
+    raw.lineSequence()
+        .mapNotNull { line ->
+            if (line.isBlank()) return@mapNotNull null
+            val parts = line.split('\t')
+            // 坏行跳过，绝不让一条脏数据毁掉整份历史
+            if (parts.size < 3) return@mapNotNull null
+            val port = parts[1].toIntOrNull() ?: return@mapNotNull null
+            ConnEntry(
+                host = parts[0],
+                port = port,
+                pin = parts[2],
+                lastUsedMs = parts.getOrNull(3)?.toLongOrNull() ?: 0L,
+                // ⚠️ 第 5 列是后加的：老历史文件只有 4 列，读成空串即可
+                //（空串 = 明文连接）。不这么写的话，老用户的历史会整条读不出来。
+                fp = parts.getOrNull(4) ?: "",
+                // ⚠️ **令牌要单独取回来** —— 见本函数 KDoc：漏了它就会把
+                // "已配对、可以直接连" 说成 "连接码已失效，请重新配对" ✗
+                deviceToken = tokenOf(parts[0], port),
+            )
+        }
+        .sortedByDescending { it.lastUsedMs }
+        .take(MAX_CONN_HISTORY)
+        .toList()
+
 expect fun loadConnHistory(): List<ConnEntry>
 
 /** 整体覆盖写入。写失败静默——缓存不该拖垮连接流程。 */
@@ -142,3 +187,24 @@ expect fun saveFlag(key: String, value: Boolean)
 
 /** 省流量模式在存储里的键。 */
 const val FLAG_SCREEN_THRIFT: String = "screen-thrift"
+
+/**
+ * 这条历史**还需不需要一个新的连接码**。
+ *
+ * 三条判据（令牌最强、排最前）：
+ * 1. **有令牌 → 不需要。** 令牌是长期凭证，带着它重连根本不用连接码 ✓；
+ * 2. **存的是永久码（6 位混合）→ 不需要**（除非主动删除，否则一直有效）；
+ * 3. **存的是 4 位纯数字 → 需要** —— 那是一次性码：3 分钟有效、**连接一次即废**
+ *    （历史里留着它只是"当时用过什么"的记录）。
+ *
+ * ⚠️ 按**长度**区分不是猜的：一次性码固定 4 位纯数字（`%04d`），永久码固定 6 位混合字符
+ *（见 `PinCode` / `PermCode` 的常量）。
+ *
+ * ⚠️ 判据 1 曾经**永远不成立**：磁盘读回来的条目压根没带令牌（见 [parseConnHistory] 的
+ * KDoc）→ 界面对**已配对**的设备说"连接码已失效，请修改后连接" ✗。修好之后这条判据
+ * 才真的有用 —— 所以它必须有测试（`ConnHistoryTest`）。
+ */
+internal fun needsNewCode(entry: ConnEntry): Boolean {
+    if (entry.deviceToken.isNotBlank()) return false   // 有令牌：不需要码
+    return entry.pin.length != 6                      // 6 位 = 永久码；4 位 = 一次性（已消费）
+}
