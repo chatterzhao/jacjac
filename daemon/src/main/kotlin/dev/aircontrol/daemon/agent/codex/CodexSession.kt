@@ -17,6 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -194,6 +195,23 @@ class CodexSession private constructor(
                     ?: obj["message"]?.jsonPrimitive?.contentOrNull
                 if (message != null) onEvent(CodexEvent.Error(message))
             }
+            // 上下文/token 用量（Phase C 的"成本透明"）。
+            //
+            // ⚠️ 三个数里**只有两个能用**，这个取舍要写清楚：
+            // · `contextSize` = `modelContextWindow` —— 协议直接给的窗口大小 ✓
+            // · `usedTokens` 取 **`last.totalTokens`**（最近一轮的输入+输出 ≈ 当前上下文占用）。
+            //   **不能取 `total`** —— 那是"这个会话累计用掉多少"，会一路涨到超过窗口，
+            //   界面上就会出现 `上下文 340%（…）` 这种一眼假的数字 ✗。
+            // · **成本**：codex 这份通知里**没有金额**（只有 token）→ 我们就**不报成本**，
+            //   界面上那条成本不显示（协议里写死：拿不到就 null，**显示 0 等于撒谎**）。
+            "thread/tokenUsage/updated" -> {
+                val usage = obj["tokenUsage"]?.jsonObject ?: return
+                val last = usage["last"]?.jsonObject
+                val used = last?.get("totalTokens")?.jsonPrimitive?.longOrNull
+                val window = usage["modelContextWindow"]?.jsonPrimitive?.longOrNull
+                val total = usage["total"]?.jsonObject?.get("totalTokens")?.jsonPrimitive?.longOrNull
+                onEvent(CodexEvent.Usage(usedTokens = used, contextSize = window, sessionTotalTokens = total))
+            }
             "turn/completed" -> {
                 val turn = obj["turn"]?.jsonObject
                 val status = turn?.get("status")?.jsonPrimitive?.contentOrNull ?: "completed"
@@ -342,5 +360,16 @@ sealed interface CodexEvent {
     data class CommandStarted(val command: String) : CodexEvent
     data class CommandOutput(val text: String) : CodexEvent
     data class Error(val message: String) : CodexEvent
+
+    /**
+     * token/上下文用量。[usedTokens] 是**最近一轮**的规模（≈ 当前上下文占用），
+     * [sessionTotalTokens] 是整个会话累计的（**别拿它当上下文占用** —— 它会超过窗口 ✗）。
+     * 拿不到就是 `null`：界面上宁可不显示，也不显示 0。
+     */
+    data class Usage(
+        val usedTokens: Long?,
+        val contextSize: Long?,
+        val sessionTotalTokens: Long? = null,
+    ) : CodexEvent
     data class TurnFinished(val status: String, val error: String?) : CodexEvent
 }

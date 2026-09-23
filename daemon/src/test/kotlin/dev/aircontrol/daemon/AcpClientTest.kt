@@ -7,7 +7,6 @@ import dev.aircontrol.daemon.integration.AgentSpec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
@@ -65,7 +64,7 @@ class AcpClientTest {
         // 所以 lambda 内必须有作用域可用
         block: suspend CoroutineScope.(AcpClient) -> T,
     ): T = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = testScope()
         val agent = AcpClient(
             spec = fakeSpec(),
             cwd = cwd.absolutePath,
@@ -297,7 +296,7 @@ class AcpClientTest {
      */
     @Test
     fun `转录缓冲不会无限增长`() = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = testScope()
         val f = tempFile()
         val agent = AcpClient(
             spec = fakeSpec(),

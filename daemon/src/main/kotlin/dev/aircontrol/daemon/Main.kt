@@ -1332,6 +1332,9 @@ class DaemonServer(
     /** 最近一张 codex 命令卡的 id —— 输出靠它就地更新到同一张卡上。 */
     private var codexCommandId: String? = null
 
+    /** 最近一次推给手机的 codex 状态帧 —— token 用量来了要基于它更新（不能整份重造）。 */
+    private var codexState: AcpState? = null
+
     /** 上一次推给客户端的清单签名，用于「变了才推」。 */
     @Volatile
     private var lastSessionsSignature = ""
@@ -1598,17 +1601,17 @@ class DaemonServer(
         installAgentShutdownHook()
         val info = session.info
         println("[daemon] codex 会话就绪：thread=${info?.threadId} model=${info?.model}")
-        pushToClient(
-            AcpState(
-                agent = spec.command,
-                label = spec.label,
-                sessionId = info?.threadId,
-                agentSummary = "codex app-server（结构化审批 + 事件流）· 模型 ${info?.model ?: "?"}",
-                // 我们**不替用户**开危险政策：审批一律走卡片（见 CodexSession 的注释）
-                promptImage = false,
-                promptAudio = false,
-            ),
+        val state = AcpState(
+            agent = spec.command,
+            label = spec.label,
+            sessionId = info?.threadId,
+            agentSummary = "codex app-server（结构化审批 + 事件流）· 模型 ${info?.model ?: "?"}",
+            // 我们**不替用户**开危险政策：审批一律走卡片（见 CodexSession 的注释）
+            promptImage = false,
+            promptAudio = false,
         )
+        codexState = state
+        pushToClient(state)
         pushToClient(AcpHistory(agent = spec.command, events = emptyList()))
     }
 
@@ -1651,6 +1654,22 @@ class DaemonServer(
                 // 错误**照实说**（401 之类就是得让用户看见），不吞
                 println("[daemon] codex 报错：${event.message.take(120)}")
                 pushAcpWire(AcpEvent(kind = "agent_message_chunk", text = "⚠️ ${event.message}", atMs = now))
+            }
+            is CodexEvent.Usage -> {
+                // 用量是**会话级状态**不是转录内容 → 更新状态帧（手机上的上下文占用条靠它）
+                val prev = codexState
+                if (prev != null) {
+                    val next = prev.copy(
+                        usedTokens = event.usedTokens,
+                        contextSize = event.contextSize,
+                    )
+                    codexState = next
+                    pushToClient(next)
+                    println(
+                        "[daemon] codex 用量：上下文 ${event.usedTokens ?: "?"}/${event.contextSize ?: "?"}" +
+                            "（会话累计 ${event.sessionTotalTokens ?: "?"}）",
+                    )
+                }
             }
             is CodexEvent.TurnFinished -> {
                 pushAcpWire(
