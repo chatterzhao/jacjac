@@ -12,6 +12,7 @@ import dev.aircontrol.app.protocol.AcpEvent
 import dev.aircontrol.app.protocol.AcpPlanEntryInfo
 import dev.aircontrol.app.protocol.AcpImage
 import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.protocol.FileContent
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.AiProfileInfo
 import dev.aircontrol.app.protocol.AgentOption
@@ -121,6 +122,12 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 最近一轮的 stopReason（**对端说的**）。空 = 还没跑过。 */
     var acpLastStop: String = ""
 
+    /** 「看文件」读到的内容；null = 还没读过（界面据此不显示那块区域）。 */
+    var fileContent: FileContent? = null
+
+    /** 读文件失败的原因（非空就显示它，而不是显示一块空白） */
+    var fileReadError: String = ""
+
     /** `@` 补全的候选（与 [fileSearchQuery] 一起：结果回来晚于下一次输入时要能认出来） */
     var fileSearchQuery: String = ""
     var filePaths: List<String> = emptyList()
@@ -226,6 +233,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             acpEvents = mergeAcpEvent(acpEvents, event)
             changed()
         }
+        session.onFileContent = { content ->
+            fileContent = content
+            fileReadError = ""
+            changed()
+        }
         session.onFileSearchResult = { res ->
             // 每次都是整份结果（不是增量）：搜的是"当前这个词"，旧候选没有意义
             fileSearchQuery = res.query
@@ -283,6 +295,15 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
 
     /** 停下当前这一轮。 */
     fun acpCancel() = session.acpCancel()
+
+    /** 看那台机器上的一个文本文件。 */
+    fun fileRead(path: String) {
+        if (path.isBlank()) return
+        fileContent = null
+        fileReadError = ""
+        changed()
+        session.fileRead(path)
+    }
 
     /**
      * 模糊找文件（手机上的 `@` 补全）。

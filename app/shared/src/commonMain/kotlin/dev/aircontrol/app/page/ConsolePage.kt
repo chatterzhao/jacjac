@@ -634,6 +634,77 @@ internal class ConsolePage : Pager() {
                         actionButton("断开", Ds.Color2.destructive) { ctx.disconnectDevice(AirClient.activeId.orEmpty()) }
                     }
 
+                    // ── 「看文件」：把那台机器上的一个文本文件读到手机上 ──
+                    //
+                    // 为什么先做「读」：最常用的一步是"把那个文件打开看看"（日志/配置/报错/
+                    // AI 刚写的代码）。下载到手机与在线编辑要碰手机的文件系统与分享面板，
+                    // 是另一半的事 —— 而"读"这一半**不需要任何平台代码**就能真的有用。
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                        actionButton("看文件", Ds.Color2.surfaceHi) {
+                            ctx.showFileRead = !ctx.showFileRead
+                        }
+                        // ⚠️ **必须用 `vif`，不能用 Kotlin 的 `if`** ——
+                        // 构建器里的普通 `if` 只在**构建那一刻**求值一次，
+                        // 之后状态变了它不会重新渲染：点了「看文件」什么都不出现，
+                        // 而且**没有任何报错**（实测就栽在这儿 ✗）。
+                        vif({ ctx.showFileRead }) {
+                            Input {
+                                attr {
+                                    flex(1f)
+                                    height(34f)
+                                    marginLeft(6f)
+                                    backgroundColor(Ds.Color2.surface)
+                                    borderRadius(Ds.Radius.control)
+                                    placeholder("那台机器上的路径，例：build.gradle.kts")
+                                    placeholderColor(Ds.Color2.textFaint)
+                                    fontSize(Ds.Type.caption)
+                                    color(Ds.Color2.text)
+                                }
+                                ref { ctx.fileReadInputRef = it }
+                                event { textDidChange { ctx.fileReadPath = it.text } }
+                            }
+                            actionButton("读", Ds.Color2.action) {
+                                // 没连接时说清楚，而不是发一个注定没人收的请求
+                                if (!ctx.connected) {
+                                    ctx.status = "还没连上，读不了。"
+                                } else if (ctx.fileReadPath.isBlank()) {
+                                    ctx.status = "先写个路径（相对路径按执行端的工作目录算）。"
+                                } else {
+                                    AirClient.active?.fileRead(ctx.fileReadPath.trim())
+                                }
+                            }
+                        }
+                    }
+                    // 读到的内容（或失败原因）。**读不到就说读不到**，不显示一块空白 ✗
+                    vif({ ctx.showFileRead && ctx.fileContentMeta.isNotEmpty() }) {
+                        View {
+                            attr {
+                                marginTop(6f)
+                                backgroundColor(Ds.Color2.surface)
+                                borderRadius(Ds.Radius.control)
+                                padding(8f)
+                            }
+                            Text {
+                                attr {
+                                    text(ctx.fileContentMeta)
+                                    fontSize(10f)
+                                    color(Ds.Color2.textDim)
+                                }
+                            }
+                            Scroller {
+                                attr { height(180f); marginTop(4f) }
+                                Text {
+                                    attr {
+                                        text(ctx.fileContentText)
+                                        fontSize(11f)
+                                        color(Ds.Color2.text)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // ── 三个视图：各自独立开关，各自一种选中色 ──
                     // 点一下选中、再点一下取消。颜色不同不是为了好看：
                     // 两三个同时开着时，光看「哪个亮着」分不清谁是谁。
@@ -1472,6 +1543,18 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 塞进去的话用户每打一个字，转录里就多一条"搜索了 Code" ✗。
      */
     var fileCandidates by observableList<String>()
+
+    // ── 「看文件」 ──
+    //
+    // Phase D 的「远程文件管理」里先做**读**这一半：最常用的一步是"把那个文件打开看看"
+    //（日志、配置、报错、AI 刚写的代码）。而"下载到手机/在线编辑"要碰手机的文件系统
+    // 与分享面板 —— 那是另一半，先不碰。
+    /** 路径草稿（用户打的） */
+    var fileReadPath by observable("")
+    /** 路径输入框的 ref（与其它输入框一样：`ref {}` 只执行一次，外部改草稿要显式 setText） */
+    var fileReadInputRef: ViewRef<InputView>? = null
+    /** 读到之后要不要显示那块区域（读过一次才出现） */
+    var showFileRead by observable(false)
     var fileCandidateNames by observableList<String>()
 
     /** 会话级状态（成本条/命令面板/能力/登录方式）。 */
@@ -1523,6 +1606,11 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 上次重填命令结果时的签名（来源条数|筛选词）。 */
     private var acpCommandSig: String = ""
+
+    /** 「看文件」读到的正文（镜像自 device —— 直接读 device 的字段不会触发重组 ✗）。 */
+    var fileContentText by observable("")
+    var fileContentMeta by observable("")
+    private var mirroredFileContent: Any? = null
 
     /** 上一次镜像进 [fileCandidates] 的那份列表实例（判据同 [mirroredAcpEvents]）。 */
     private var mirroredFilePaths: List<String>? = null
@@ -2631,6 +2719,23 @@ internal class ConsoleCtx(private val pagerId: String) {
         //
         // `DeviceSession` 每次事件都产生**新的 List 实例**（合并也是），
         // 所以比实例身份既准确又便宜。
+        // 「看文件」的结果：整份替换（不是增量）
+        if (device.fileContent !== mirroredFileContent) {
+            mirroredFileContent = device.fileContent
+            fileContentText = device.fileContent?.text.orEmpty()
+            fileContentMeta = device.fileContent?.let { c ->
+                buildString {
+                    append(humanBytes(c.sizeBytes))
+                    // ⚠️ **截断了必须说**：不说的话用户会把半截日志当成全文 ✗
+                    if (!c.truncatedNote.isNullOrBlank()) append(" · ").append(c.truncatedNote)
+                }
+            }.orEmpty()
+            if (device.fileContent != null) showFileRead = true
+        }
+        if (device.fileReadError.isNotEmpty()) {
+            fileContentMeta = device.fileReadError
+            showFileRead = true
+        }
         if (device.filePaths !== mirroredFilePaths) {
             mirroredFilePaths = device.filePaths
             fileCandidates.clear()

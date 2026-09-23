@@ -1,5 +1,6 @@
 package dev.aircontrol.client.session
 
+import dev.aircontrol.client.protocol.FileRead
 import dev.aircontrol.client.protocol.FileSearch
 import dev.aircontrol.client.protocol.AirMessage
 import dev.aircontrol.client.protocol.AcpAuth
@@ -230,6 +231,16 @@ class AirSession(
     suspend fun fileSearch(query: String) {
         ensureReady()
         send(encodeMessage(FileSearch(query)))
+    }
+
+    /**
+     * 读那台机器上的一个文本文件（手机上的「看文件」）。
+     *
+     * 读不成时 daemon 回 `E_FILE_READ` 而不是空内容 —— "读不到"和"空文件"是两件事。
+     */
+    suspend fun fileRead(path: String) {
+        ensureReady()
+        send(encodeMessage(FileRead(path)))
     }
 
     /** 停下当前这一轮（ACP 一个会话同时只有一轮，所以不用带 id）。 */

@@ -58,6 +58,10 @@ class ProtocolRoundTripTest {
         // `@` 补全这一对：**paths 与 names 必须一一对应**（少一个，界面上的候选就会串位）
         FileSearch(query = "Codex"),
         FileSearchResult(query = "Codex", paths = listOf("/a/CodexSession.kt"), names = listOf("CodexSession.kt")),
+        // 「看文件」这一对：**truncatedNote 是安全相关的**（丢了界面就不说"被截断"了，
+        // 用户会照着半截日志下结论 ✗）
+        FileRead(path = "src/Main.kt"),
+        FileContent(path = "src/Main.kt", text = "fun main() {}", sizeBytes = 14, truncatedNote = "只显示了前 1 KB（全文 2 MB）"),
         AgentState(running = true, command = "opencode", atMs = 1L),
         Ping(ts = 1L),
         Pong(ts = 1L),

@@ -39,11 +39,17 @@ class CodexSessionTest {
      *
      * 参数里那个 `app-server` 是**故意留的**：真命令就是 `codex app-server`，
      * 所以假 agent 也必须能在多一个参数的情况下跑起来（不然测试与真实调用不同构）。
+     *
+     * ⚠️ **[events] 必须是并发安全的列表**（默认已经给了 `CopyOnWriteArrayList`）：
+     * 事件由会话的**通知协程**追加，测试线程同时在读它 —— 用普通 `MutableList`
+     * 会 `ConcurrentModificationException`，而那个异常是在**协程里**抛的、
+     * 逃成未捕获异常，最后算到**下一条用例**头上（实测：全量跑时看到的是别的用例红 ✗，
+     * 排查了半天才发现根因在另一条用例里）。这条吃过一次，别再改回去。
      */
     private fun <T> withFakeCodex(
         decisionFile: File,
         onApproval: suspend (AcpApproval) -> Boolean?,
-        events: MutableList<CodexEvent> = mutableListOf(),
+        events: MutableList<CodexEvent> = java.util.concurrent.CopyOnWriteArrayList(),
         ask: Boolean = true,
         block: suspend CoroutineScope.(CodexSession) -> T,
     ): T = runBlocking {
@@ -74,7 +80,7 @@ class CodexSessionTest {
     @Test
     fun `允许 → 对端收到的决定是 accept`() {
         val decision = Files.createTempFile("codex-decision", ".txt").toFile().apply { delete() }
-        val events = mutableListOf<CodexEvent>()
+        val events = java.util.concurrent.CopyOnWriteArrayList<CodexEvent>()
         withFakeCodex(decision, onApproval = { true }, events = events) { session ->
             assertEquals("thread-fake-1", session.info?.threadId)
             assertEquals("fake-model", session.info?.model)
@@ -121,7 +127,7 @@ class CodexSessionTest {
     /** 没有问题要问时，这一轮照样能正常收尾（不能把"没有审批"当成异常）。 */
     @Test
     fun `没有审批的一轮也能正常收尾`() {
-        val events = mutableListOf<CodexEvent>()
+        val events = java.util.concurrent.CopyOnWriteArrayList<CodexEvent>()
         val decision = Files.createTempFile("codex-decision", ".txt").toFile().apply { delete() }
         withFakeCodex(decision, onApproval = { true }, events = events, ask = false) { session ->
             session.send("随便聊聊")
@@ -139,7 +145,7 @@ class CodexSessionTest {
      */
     @Test
     fun `用量取最近一轮而不是会话累计`() {
-        val events = mutableListOf<CodexEvent>()
+        val events = java.util.concurrent.CopyOnWriteArrayList<CodexEvent>()
         val decision = Files.createTempFile("codex-decision", ".txt").toFile().apply { delete() }
         withFakeCodex(decision, onApproval = { true }, events = events) { session ->
             session.send("跑一下 date")
