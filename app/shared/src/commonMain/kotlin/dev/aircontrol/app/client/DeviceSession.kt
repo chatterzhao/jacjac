@@ -132,6 +132,9 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 下载状态一行（进度 / 存到哪了 / 失败原因）。空 = 没在下载。 */
     var downloadNote: String = ""
 
+    /** 写回结果一行（成功带备份路径；失败说原因）。 */
+    var fileWriteNote: String = ""
+
     /** 攒下载块的缓冲；null = 当前没有在下载。 */
     private var downloadBuffer: java.io.ByteArrayOutputStream? = null
     private var downloadName: String = "download.bin"
@@ -242,6 +245,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             acpEvents = mergeAcpEvent(acpEvents, event)
             changed()
         }
+        session.onFileWriteResult = { res ->
+            fileWriteNote = "已写回「${res.path}」（${res.bytesWritten} 字节）" +
+                if (res.backupPath.isNotBlank()) " · 改错了去这里找：${res.backupPath}" else ""
+            changed()
+        }
         session.onFileChunk = { chunk -> onDownloadChunk(chunk) }
         session.onFileContent = { content ->
             fileContent = content
@@ -342,6 +350,19 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         downloadNote = "正在下载…"
         changed()
         session.fileDownload(path)
+    }
+
+    /**
+     * 把内容写回那台机器上的文件（**先备份再原子替换**，都在执行端做）。
+     *
+     * 界面侧只负责把路径与文本送出去；**成功/失败的判断留给执行端** ——
+     * 手机上"看起来写成功了"是最危险的错觉 ✗。
+     */
+    fun fileWrite(path: String, text: String) {
+        if (path.isBlank()) return
+        fileWriteNote = "正在写回…"
+        changed()
+        session.fileWrite(path, text)
     }
 
     /** 看那台机器上的一个文本文件。 */

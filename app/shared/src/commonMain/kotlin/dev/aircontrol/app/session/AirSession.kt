@@ -2,6 +2,8 @@ package dev.aircontrol.app.session
 
 import dev.aircontrol.app.protocol.FileChunk
 import dev.aircontrol.app.protocol.FileContent
+import dev.aircontrol.app.protocol.FileWrite
+import dev.aircontrol.app.protocol.FileWriteResult
 import dev.aircontrol.app.protocol.FileDownload
 import dev.aircontrol.app.protocol.FileRead
 import dev.aircontrol.app.protocol.FileSearch
@@ -137,6 +139,9 @@ class AirSession(
 
     /** 下载：一块一块回来（界面拼、存盘由界面层做）。 */
     var onFileChunk: ((FileChunk) -> Unit)? = null
+
+    /** 写回的结果（成功时带着备份路径）。 */
+    var onFileWriteResult: ((FileWriteResult) -> Unit)? = null
 
     /** 一轮结束，带上**对端说的** stopReason（refusal / cancelled / end_turn…）。 */
     var onAcpTurnDone: ((AcpTurnDone) -> Unit)? = null
@@ -581,6 +586,7 @@ class AirSession(
                 onAcpEvent?.invoke(msg)
             }
             is FileChunk -> onFileChunk?.invoke(msg)
+            is FileWriteResult -> onFileWriteResult?.invoke(msg)
             is FileContent -> {
                 println("[file] <- content ${msg.path} ${msg.text.length} 字符")
                 onFileContent?.invoke(msg)
@@ -595,6 +601,15 @@ class AirSession(
             }
             is dev.aircontrol.app.protocol.Output -> notifyOutput(msg.data)
             else -> Unit
+        }
+    }
+
+    /** 把内容写回那台机器上的一个已存在的文本文件（执行端会先备份）。 */
+    fun fileWrite(path: String, text: String) {
+        if (path.isBlank()) return
+        scope.launch {
+            runCatching { send(encodeMessage(FileWrite(path, text))) }
+                .onFailure { notifyError("写回失败：${it.message}") }
         }
     }
 

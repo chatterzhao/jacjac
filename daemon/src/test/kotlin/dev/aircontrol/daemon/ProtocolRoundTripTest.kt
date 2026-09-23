@@ -60,6 +60,9 @@ class ProtocolRoundTripTest {
         FileSearchResult(query = "Codex", paths = listOf("/a/CodexSession.kt"), names = listOf("CodexSession.kt")),
         // 「看文件」这一对：**truncatedNote 是安全相关的**（丢了界面就不说"被截断"了，
         // 用户会照着半截日志下结论 ✗）
+        // 写回：**backupPath 是安全相关的**（丢了界面就不告诉用户"改错了去哪找" ✗）
+        FileWrite(path = "src/Main.kt", text = "fun main() {}"),
+        FileWriteResult(path = "src/Main.kt", bytesWritten = 14, backupPath = "/a/src/Main.kt.aircontrol-bak"),
         FileDownload(path = "build/reports/x.zip"),
         // eof 是安全相关的：丢了手机就**永远等不到"完成"**，界面一直转圈 ✗
         FileChunk(path = "a.bin", index = 0, totalBytes = 3, dataBase64 = "AAEC", eof = true),

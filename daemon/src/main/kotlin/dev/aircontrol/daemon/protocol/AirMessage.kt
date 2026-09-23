@@ -341,6 +341,40 @@ data class ForgetSession(
  * 下载是**任意文件**、上限大得多 —— 因为它要传的是"整份东西"（图片、压缩包、日志全文），
  * 而手机上唯一能真的用起来的形态就是**存成手机上的一个文件**。
  */
+/**
+ * 客户端→daemon：**把内容写回一个已有的文本文件**（手机上的"改一下"）。
+ *
+ * ## 为什么先不让人"新建文件"
+ *
+ * 写盘是**没有撤销键**的操作 ✗。第一版刻意保守：
+ * **只改已经存在的普通文本文件** —— 新建、覆盖目录、写二进制一律拒绝。
+ * "新建一个文件"将来可以加，但那要先有"在哪个目录、叫什么名字、要不要覆盖"的一套确认，
+ * 不该顺手塞进这个入口。
+ *
+ * ## 执行端必须做两件事（都在 daemon 侧，不靠界面自觉）
+ *
+ * 1. **先备份**：原文写到同目录的 `<名字>.aircontrol-bak` —— 用户改错了能自己找回来 ✓；
+ * 2. **原子替换**：先写临时文件再 rename —— 中途崩了也不会留下**半个文件** ✗
+ *   （那比"没改成"糟得多：文件还在，只是内容一半新一半旧）。
+ */
+@Serializable
+@SerialName("file_write")
+data class FileWrite(val path: String, val text: String) : AirMessage
+
+/**
+ * daemon→客户端：写回的结果。
+ *
+ * [backupPath] 是要**显示给用户看**的："改错了去哪找"是这一步唯一需要他知道的事。
+ */
+@Serializable
+@SerialName("file_write_result")
+data class FileWriteResult(
+    val path: String,
+    val bytesWritten: Long,
+    /** 备份文件的路径（执行端一定会留一份 ✓）。 */
+    val backupPath: String = "",
+) : AirMessage
+
 @Serializable
 @SerialName("file_download")
 data class FileDownload(val path: String) : AirMessage
