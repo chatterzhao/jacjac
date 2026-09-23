@@ -776,6 +776,39 @@ internal class ConsolePage : Pager() {
                             }
                         }
                     }
+                    // 「打得出字」：屏幕视图的第二半（设计文档 §7 的 `text` 事件）。
+                    //
+                    // 为什么不复用终端那个输入：**两条通道的语义完全不同** ——
+                    // 终端那条往 PTY 写字节，这条是往**宿主当前的焦点**注入 Unicode。
+                    // 混在一起会出现"我以为在跟终端说话，字却打进了别的窗口"。
+                    //
+                    // ⚠️ 只在执行端说"能打字"时才给这个框。缺权限时**不另写一行说明** ——
+                    // 上面那句"点不动"的原因里写的本来就是同一个权限，
+                    // 再摆一个打不了字的框只会让人白试一次（能力可见 ≠ 把每项都念一遍）。
+                    vif({ ctx.screenCanType }) {
+                        View {
+                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                            Input {
+                                attr {
+                                    flex(1f)
+                                    height(40f)
+                                    backgroundColor(Ds.Color2.surface)
+                                    borderRadius(Ds.Radius.control)
+                                    placeholder("点进对方的输入框，再在这里打字")
+                                    placeholderColor(Ds.Color2.textFaint)
+                                    fontSize(Ds.Type.caption)
+                                    color(Ds.Color2.text)
+                                }
+                                // 同 ACP 那处：`ref {}` 只在创建时跑一次，发完清空要显式 setText
+                                ref {
+                                    ctx.screenTypeRef = it
+                                    it.view?.setText(ctx.screenTypeDraft)
+                                }
+                                event { textDidChange { ctx.screenTypeDraft = it.text } }
+                            }
+                            actionButton("打进去", Ds.Color2.action) { ctx.typeIntoHost() }
+                        }
+                    }
                 }
 
                 // 截图不再是行内的一块图——它是**三个视图之一**（见主区域的 shotPane），
@@ -1531,8 +1564,37 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 要不要给「去开权限」——只有执行端说"那一页真能解决"时才 true。 */
     var screenCanOpenSettings by observable(false)
 
-    /** 拿住屏幕控件的引用，才能请它去打开设置页（同 `terminalRef` 的做法）。 */
+    /** 执行端能不能**打字**（往当前焦点注入 Unicode）。与"能不能点"是两项独立能力。 */
+    var screenCanType by observable(false)
+
+    /** 不能打字时缺什么（执行端给的原话）。 */
+    var screenTypeReason by observable("")
+
+    /** 屏幕输入框里的草稿（「打进去」发出去之后清空）。 */
+    var screenTypeDraft by observable("")
+
+    /** 拿住屏幕控件的引用，才能请它去打开设置页 / 把字打进去（同 `terminalRef` 的做法）。 */
     var screenRef: ViewRef<AirScreenView>? = null
+
+    /** 屏幕输入框的引用：发完要显式清空（`ref {}` 不会自动同步草稿）。 */
+    var screenTypeRef: ViewRef<InputView>? = null
+
+    /**
+     * 把屏幕输入框里的字**打进执行端的当前焦点**（Stage B 的 `text` 事件）。
+     *
+     * 两步顺序很要紧：**先取草稿、再清空**。反过来的话发出去的是空串
+     *（`acpDraft` 那处踩过同款：发完不清框里的字，用户以为没发出去）。
+     */
+    fun typeIntoHost() {
+        val value = screenTypeDraft
+        if (value.isEmpty()) return
+        screenRef?.view?.typeText(value)
+        screenTypeDraft = ""
+        runCatching { screenTypeRef?.view?.setText("") }
+        // 打出去的字**落在执行端的焦点上**，手机这边看不见结果 —— 所以给一句回执。
+        // 走 `status`（它会顺手把 notice 置上、几秒后淡出），不用另造一套。
+        status = "已打进 ${value.length} 个字"
+    }
 
     /** 只在本次运行里问一次通知权限（被拒后再刷不该再弹 ✗）。 */
     private var notifyAskedOnce = false
@@ -2478,6 +2540,8 @@ internal class ConsoleCtx(private val pagerId: String) {
             screenCanClick = false
             screenClickReason = ""
             screenCanOpenSettings = false
+            screenCanType = false
+            screenTypeReason = ""
         }
         terminal = device.terminal
         screenshotUri = device.screenshotUri
@@ -3447,11 +3511,13 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
             status { ctx.terminalStatus = it }
 
-            // 能不能点、缺什么 —— 执行端 attach 时推过来的。
+            // 能不能点、能不能打字、缺什么 —— 执行端 attach 时推过来的。
             input {
                 ctx.screenCanClick = it.canClick
                 ctx.screenClickReason = it.clickReason
                 ctx.screenCanOpenSettings = it.canOpenSettings
+                ctx.screenCanType = it.canType
+                ctx.screenTypeReason = it.typeReason
             }
         }
     }

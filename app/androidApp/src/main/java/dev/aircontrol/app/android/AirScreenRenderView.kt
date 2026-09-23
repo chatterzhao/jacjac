@@ -84,6 +84,16 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     @Volatile
     private var canOpenSettings = false
 
+    /**
+     * 现在能不能打字（执行端说的）。
+     *
+     * 和 [canClick] 分开：能不能点 ≠ 能不能打字（虽然现在 macOS 上两者同源）。
+     * 客户端这一侧不接管输入框的显示与否 —— 那是页面的事（只看能力帧），
+     * 这里留着只是为了日志与"发之前再确认一次"。
+     */
+    @Volatile
+    private var canType = false
+
     private var scope: CoroutineScope? = null
     private var client: HttpClient? = null
     private var socket: DefaultClientWebSocketSession? = null
@@ -194,6 +204,23 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             "input-permission" -> {
                 android.util.Log.d(TAG, "请执行端打开输入权限设置页")
                 sendControl("""{"type":"input-permission"}""")
+                null
+            }
+            // 把一段文字打进执行端的当前焦点（Stage B 的 `text` 事件）。
+            //
+            // params 是 `{"text":"…"}`（Kuikly 侧转义过）。解出来之后再**用 org.json 重新拼**
+            // 要发出去的报文 —— 转义有两道，是因为中间隔了一层 Kuikly 的字符串参数；
+            // 少一道的表现都是"执行端收到半句话"，而用户看到的是"打了没反应"。
+            "type" -> {
+                val value = runCatching { JSONObject(params ?: "{}").optString("text") }
+                    .getOrNull()
+                    .orEmpty()
+                if (value.isNotEmpty()) {
+                    android.util.Log.d(TAG, "打字 → 执行端 ${value.length} 个字符")
+                    sendControl(
+                        JSONObject().put("type", "text").put("text", value).toString(),
+                    )
+                }
                 null
             }
             else -> super.call(method, params, callback)
@@ -439,16 +466,24 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         val obj = runCatching { JSONObject(text) }.getOrNull() ?: return
         if (obj.optString("type") != "input") return
         val click = obj.optJSONObject("click")
+        val type = obj.optJSONObject("text")
         canClick = click?.optBoolean("available") ?: false
         canOpenSettings = click?.optBoolean("openSettings") ?: false
+        canType = type?.optBoolean("available") ?: false
         val reason = click?.optString("reason").orEmpty()
-        android.util.Log.d(TAG, "能力：click=$canClick openSettings=$canOpenSettings 因为 $reason")
+        val typeReason = type?.optString("reason").orEmpty()
+        android.util.Log.d(
+            TAG,
+            "能力：click=$canClick openSettings=$canOpenSettings type=$canType 因为 $reason",
+        )
         // ⚠️ 这条是在 socket 协程上（后台线程）调的 —— 只有后台线程才准碰 Kuikly。
         inputCallback?.invoke(
             mapOf(
                 "canClick" to canClick,
                 "clickReason" to reason,
                 "canOpenSettings" to canOpenSettings,
+                "canType" to canType,
+                "typeReason" to typeReason,
             ),
         )
     }
