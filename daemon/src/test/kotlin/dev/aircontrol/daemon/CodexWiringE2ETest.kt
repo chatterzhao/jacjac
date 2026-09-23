@@ -308,16 +308,20 @@ class CodexWiringE2ETest {
      * 混起来用户会去找一个根本不存在的问题 ✗。
      */
     @Test
-    fun `没有 codex 会话时搜文件会被明确回绝`() = runWithSession { session, seen ->
+    fun `没有 codex 会话时搜文件走执行端自己的兜底搜索`() = runWithSession { session, seen ->
+        // ⚠️ **这条断言的期望被改过（2026-09-23）**，因为它描述的行为被改掉了 ✓：
+        // 以前没有 codex 就回一句 `E_NO_FILE_SEARCH`（"文件搜索要 codex 会话"）✗ ——
+        // 而"想引用一个文件"跟用哪个 AI **毫无关系** ✗。现在执行端自己有一份
+        // **有界**的模糊搜索（`files/FileSearch` ✓），codex 只是"更快的那条路" ✓。
+        // 保留这条用例，是为了把**新契约**钉在这儿：非 codex 会话**必须拿到结果** ✓。
         session.fileSearch("Codex")
-        val err = awaitIn(seen, "E_NO_FILE_SEARCH") {
-            (it as? Error)?.takeIf { e -> e.code == "E_NO_FILE_SEARCH" }
-        }
-        assertTrue(err.message.isNotBlank(), "要说人话：${err.message}")
+        val res = awaitIn(seen, "FileSearchResult") { it as? FileSearchResult }
         assertTrue(
-            seen.none { it is FileSearchResult },
-            "绝不能用空结果冒充「不支持」",
+            seen.none { it is Error && it.code == "E_NO_FILE_SEARCH" },
+            "不该再回「要 codex 会话」✗ —— 兜底搜索就是为这个加的 ✓",
         )
+        // 结果本身可能为空（临时目录里未必有叫 Codex 的文件 ✓），但**必须给出结果帧** ✓
+        assertTrue(res.query == "Codex", "结果要带上查询词（界面据此丢弃过期结果）：${res.query}")
     }
 
     // ── ⑤ 事件流：agent 的话与命令卡都要来 ─────────────────────────────────

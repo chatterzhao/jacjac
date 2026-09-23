@@ -243,6 +243,39 @@ class FileReadE2ETest {
         assertTrue(f.readBytes().contentEquals(original), "原文件必须一个字节都没动")
     }
 
+    /**
+     * **没有 codex 会话时，`@` 补全也得能用** ✓。
+     *
+     * 以前这条路上执行端只回一句 `E_NO_FILE_SEARCH`（"文件搜索要 codex 会话"）✗ ——
+     * 而"想引用一个文件"跟用哪个 AI **毫无关系** ✗。现在走执行端自己那份有界搜索 ✓。
+     */
+    @Test
+    fun `非 codex 会话也能搜文件（以前只回一句不支持）`() = runWithSession { session, seen ->
+        File(cwd, "src/main").mkdirs()
+        File(cwd, "src/main/Main.kt").writeText("fun main() {}")
+        File(cwd, "docs").mkdirs()
+        File(cwd, "docs/notes.md").writeText("x")
+
+        session.fileSearch("main")
+        val res = awaitIn(seen, "FileSearchResult") {
+            it as? dev.aircontrol.client.protocol.FileSearchResult
+        }
+        assertTrue(res.paths.isNotEmpty(), "该有命中：${res.paths}")
+        assertTrue(
+            res.paths.any { it.endsWith("Main.kt") },
+            "Main.kt 该被搜到（实际 ${res.paths}）",
+        )
+        assertTrue(
+            res.names.isNotEmpty() && res.names.all { !it.contains("/") },
+            "names 只给文件名，不给整条路径：${res.names}",
+        )
+        // 错误帧不该出现（以前这里就是错误 ✗）
+        assertTrue(
+            seen.none { it is dev.aircontrol.client.protocol.Error && it.code == "E_NO_FILE_SEARCH" },
+            "不该再出现 E_NO_FILE_SEARCH ✗",
+        )
+    }
+
     companion object {
         const val PIN = "515151"
         const val DEVICE_ID = "file-read-e2e"
