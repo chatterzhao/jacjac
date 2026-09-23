@@ -84,6 +84,15 @@ internal class MacHostInput : HostInput {
 
     override val displaySize: Pair<Int, Int>? get() = screen
 
+    /**
+     * 缺辅助功能时，系统设置里的**就是这一页**能解决问题。
+     *
+     * 已经授权了就没有"要开的开关"，返回 null —— 免得客户端在那儿摆一个
+     * 按了也没用的按钮。
+     */
+    override val permissionSettings: String?
+        get() = if (trusted) null else ACCESSIBILITY_SETTINGS_URL
+
     override val click: HostInput.Capability = when {
         cg == null -> HostInput.Capability.no("加载 CoreGraphics 失败")
         screen == null -> HostInput.Capability.no("这台机器没有图形界面")
@@ -167,6 +176,15 @@ internal class MacHostInput : HostInput {
     }
 
     companion object {
+        /**
+         * macOS「辅助功能」那一页的深链。
+         *
+         * 用深链而不是让用户自己点三层菜单：缺权限是**用户一定会撞到**的一步，
+         * 而"找不到那个开关"就是这个功能最常见的死法。
+         */
+        const val ACCESSIBILITY_SETTINGS_URL =
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+
         /**
          * 归一化坐标 → 屏幕点。**纯函数，单独测**。
          *

@@ -4,6 +4,7 @@ import dev.aircontrol.daemon.input.HostInput
 import dev.aircontrol.daemon.input.MacHostInput
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -107,6 +108,23 @@ class ScreenInputTest {
                 input.click.reason.length > 10,
                 "不可用时必须给出**能照着做**的原因，而不是一句'不可用'：${input.click.reason}",
             )
+        }
+    }
+
+    /**
+     * 「去开权限」按钮的判据：**已经能用了就不该再摆这个按钮**。
+     *
+     * 一个按了没用的按钮比不给按钮更糟 —— 用户会以为点了就修好了，然后发现还是点不动。
+     * 反方向（不可用时必须给页面）是**环境相关**的：Linux/Windows 上本来就没有那一页，
+     * 所以只把它打出来，不断言。
+     */
+    @Test
+    fun `能用的能力不提供权限设置页`() {
+        val input = HostInput.create()
+        if (input.click.available) {
+            assertNull(input.permissionSettings, "已经能点了就不该再摆一个「去开权限」")
+        } else {
+            println("[带外] 点击不可用 → 权限设置页=${input.permissionSettings ?: "（无）"}")
         }
     }
 }

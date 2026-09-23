@@ -41,6 +41,19 @@ interface HostInput : AutoCloseable {
     /** 宿主屏幕的尺寸（注入坐标空间里的，给日志用）。 */
     val displaySize: Pair<Int, Int>?
 
+    /**
+     * 缺权限时**一键打开就能解决**的那个设置页；没有这种页面就是 `null`。
+     *
+     * 为什么要上报它：缺「辅助功能」的用户得自己去 系统设置 → 隐私与安全性 →
+     * 辅助功能 里找那个开关，很容易找不到就放弃 ✗。既然执行端**已经知道**缺什么，
+     * 就该把用户直接送到那一页。
+     *
+     * 但**只在这一页真能解决问题时才给** —— 别的失败原因（这台机器没有图形界面、
+     * 这个平台还没做注入）给它一个「去开权限」按钮，等于让用户白跑一趟 ✗。
+     * 这条判据由客户端拿去决定按钮显不显示（`integration-strategy.md` §4）。
+     */
+    val permissionSettings: String? get() = null
+
     override fun close() {}
 
     enum class Button { LEFT, RIGHT, MIDDLE }
