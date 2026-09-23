@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -173,6 +174,15 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
     private var notifyAsked = false
 
     private fun requestNotificationPermission() {
+        // ⚠️ **`requestPermissions` 只在主线程调。**
+        //
+        // 这个函数是从页面侧（`mirror()` 里）调过来的，而那段逻辑跑在 Kuikly
+        // 自己的线程上 —— 那不是 UI 线程。**碰 UI 就得在主线程**，转一手；
+        // 谁调都不会把对方的流程带崩。
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            runOnUiThread { requestNotificationPermission() }
+            return
+        }
         if (notifyAsked) return
         notifyAsked = true
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return

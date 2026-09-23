@@ -2418,9 +2418,17 @@ internal class ConsoleCtx(private val pagerId: String) {
         connected = device.state == SessionState.READY
         // **第一次连上之后**才问通知权限 —— 见 `askNotificationPermissionIfNeeded` 的注释：
         // 一启动就问会被大多数人拒掉，而 Android 拒两次就不再问了，能力**永久丢失**。
+        //
+        // ⚠️ **这一小段必须包住，而且位置很要紧**：它**下面**每一行都在把执行端的
+        // 状态镜像到页面（`terminal` / `pendingApproval` / ACP 那一大段…）。
+        // 要权限是**锦上添花** ✓，可它一旦抛出来，**后面全部跳过** ✗ ——
+        // 现象就是"状态行写着「已连接」、终端面板一片空白"：
+        // 一个看起来连上了、却什么都没显示的界面（实测踩到过 ✗）。
+        // 所以：**侧路绝不允许打断主路**；失败了把"问过了"退回，下次还能再问。
         if (connected && !notifyAskedOnce) {
             notifyAskedOnce = true
-            askNotificationPermissionIfNeeded()
+            runCatching { askNotificationPermissionIfNeeded() }
+                .onFailure { notifyAskedOnce = false }
         }
         deviceConnected = connected
         terminal = device.terminal
