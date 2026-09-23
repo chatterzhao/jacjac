@@ -145,6 +145,35 @@ object FakeCodexAgent {
                             }
                         },
                     )
+                    // token 用量（形状照 schema：tokenUsage.last/total/modelContextWindow）
+                    notify(
+                        "thread/tokenUsage/updated",
+                        buildJsonObject {
+                            put("threadId", threadId)
+                            put("turnId", turnId)
+                            putJsonObject("tokenUsage") {
+                                putJsonObject("last") {
+                                    put("inputTokens", 1200)
+                                    put("cachedInputTokens", 800)
+                                    put("cacheWriteInputTokens", 0)
+                                    put("outputTokens", 50)
+                                    put("reasoningOutputTokens", 10)
+                                    // last.totalTokens = 上下文占用（1250）
+                                    put("totalTokens", 1250)
+                                }
+                                putJsonObject("total") {
+                                    put("inputTokens", 9000)
+                                    put("cachedInputTokens", 6000)
+                                    put("cacheWriteInputTokens", 0)
+                                    put("outputTokens", 400)
+                                    put("reasoningOutputTokens", 90)
+                                    // 会话累计 —— **不能**当上下文占用（9400 > 窗口就要露馅）
+                                    put("totalTokens", 9400)
+                                }
+                                put("modelContextWindow", 200_000)
+                            }
+                        },
+                    )
                     if (ask) {
                         // **服务端发起的请求**：它反过来问我们这条命令能不能跑
                         pendingApprovalId = kotlinx.serialization.json.JsonPrimitive(9001)

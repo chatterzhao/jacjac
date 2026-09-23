@@ -6,7 +6,6 @@ import dev.aircontrol.daemon.agent.acp.AcpSession
 import dev.aircontrol.daemon.agent.acp.AcpUpdate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
@@ -82,7 +81,7 @@ class AcpSessionTest {
         updates: MutableList<AcpUpdate>? = null,
         block: suspend (AcpSession) -> T,
     ): T = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = testScope()
         val session = AcpSession.open(
             command = fakeAcpCommand(),
             cwd = cwd.absolutePath,
@@ -416,7 +415,7 @@ class AcpSessionTest {
      */
     @Test
     fun `未登录时抛出带登录方式的异常而不是裸的错误码`() = tempFile { f ->
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = testScope()
         try {
             val e = runBlocking {
                 runCatching {
@@ -499,7 +498,7 @@ class AcpSessionTest {
             return@runBlocking
         }
 
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = testScope()
         val seen = CopyOnWriteArrayList<AcpUpdate>()
         try {
             val session = AcpSession.open(

@@ -237,6 +237,39 @@ class CodexWiringE2ETest {
         awaitIn(seen, "AcpTurnDone") { it as? AcpTurnDone }
     }
 
+    // ── ④.5 ★ token 用量要能到手机上（Phase C 的"成本透明"）─────────────
+
+    /**
+     * 手机上的"上下文占用条"靠 `AcpState.usedTokens/contextSize` ——
+     * 这两个数必须**真的从 codex 的通知里流到客户端**。
+     *
+     * 断言的是**具体数字**（1250 / 200000）而不是"字段非空"：
+     * 非空只能证明"有个数"，证明不了**取的是哪个数** ——
+     * 而取错字段（会话累计）正是这里最容易犯、界面上又一眼假的错 ✗。
+     */
+    @Test
+    fun `codex 的 token 用量会流到手机的状态帧上`() = runWithSession { session, seen ->
+        session.openAgent(fakeCodexSpec().command)
+        // 必须先等会话就绪：openAgent 是异步的，早发的 Prompt 会撞上「还没有结构化会话」
+        // → 收到 E_NO_ACP（实测踩到：拿到的是 Error，而 awaitIn 的超时信息里看不出来）。
+        awaitIn(seen, "会话就绪") { (it as? AcpState)?.takeIf { s -> s.sessionId != null } }
+        session.acpPrompt("跑一下 date")
+
+        val st = awaitIn(seen, "带用量的 AcpState") {
+            (it as? AcpState)?.takeIf { s -> s.usedTokens != null && s.contextSize != null }
+        }
+        assertEquals(1250L, st.usedTokens, "上下文占用要取最近一轮（不是会话累计 9400）")
+        assertEquals(200_000L, st.contextSize, "窗口大小要取 modelContextWindow")
+        assertTrue(
+            (st.usedTokens ?: 0L) * 100 / (st.contextSize ?: 1L) < 100,
+            "界面上会算百分比 —— 这个数必须小于 100，否则一眼假",
+        )
+        // 收尾（假 codex 在等答复，不收尾会漏到下一条用例头上）
+        val approval = awaitIn(seen, "审批卡") { it as? ApprovalRequest }
+        session.decideApproval(approval.id, allow = true)
+        awaitIn(seen, "AcpTurnDone") { it as? AcpTurnDone }
+    }
+
     // ── ⑤ 事件流：agent 的话与命令卡都要来 ─────────────────────────────────
 
     @Test

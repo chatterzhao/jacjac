@@ -6,7 +6,6 @@ import dev.aircontrol.daemon.agent.codex.CodexEvent
 import dev.aircontrol.daemon.agent.codex.CodexSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -48,7 +47,7 @@ class CodexSessionTest {
         ask: Boolean = true,
         block: suspend CoroutineScope.(CodexSession) -> T,
     ): T = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = testScope()
         val session = CodexSession.open(
             command = listOf(
                 javaBin(),
@@ -129,6 +128,31 @@ class CodexSessionTest {
             waitFor { events.any { it is CodexEvent.TurnFinished } }
         }
         assertTrue(events.any { it is CodexEvent.TurnFinished }, "应当收到 turn/completed：$events")
+    }
+
+    /**
+     * **token 用量必须取"最近一轮"，不能取"会话累计"** —— 这条守的是一个会一眼露馅的错。
+     *
+     * `last.totalTokens` 是当前上下文占用（这里 1250），`total.totalTokens` 是会话累计（9400）。
+     * 拿错了，手机上那条占用条会一路涨到超过窗口，显示成 `上下文 4700%` ✗ ——
+     * 而"百分比超过 100"是用户一眼就知道在撒谎的数字。
+     */
+    @Test
+    fun `用量取最近一轮而不是会话累计`() {
+        val events = mutableListOf<CodexEvent>()
+        val decision = Files.createTempFile("codex-decision", ".txt").toFile().apply { delete() }
+        withFakeCodex(decision, onApproval = { true }, events = events) { session ->
+            session.send("跑一下 date")
+            waitFor { events.any { it is CodexEvent.Usage } }
+        }
+        val usage = events.filterIsInstance<CodexEvent.Usage>().first()
+        assertEquals(1250L, usage.usedTokens, "上下文占用要取 last.totalTokens，不是 total.totalTokens")
+        assertEquals(200_000L, usage.contextSize, "窗口大小取 modelContextWindow")
+        assertEquals(9400L, usage.sessionTotalTokens, "会话累计单独给，不冒充上下文占用")
+        assertTrue(
+            (usage.usedTokens ?: 0L) < (usage.contextSize ?: 1L),
+            "占用不该大于窗口（拿错字段就会这样）",
+        )
     }
 
     // ── 审批卡的内容（纯函数，不需要起进程）──────────────────────────────

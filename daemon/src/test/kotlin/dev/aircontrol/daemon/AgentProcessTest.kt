@@ -7,7 +7,6 @@ import dev.aircontrol.daemon.agent.JsonRpcPeer
 import dev.aircontrol.daemon.agent.ServerRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,7 +65,7 @@ class AgentProcessTest {
     ): T = runBlocking {
         val env = answerFile?.let { mapOf("FAKE_AGENT_ANSWER_FILE" to it.absolutePath) } ?: emptyMap()
         val transport = AgentProcess.start(fakeAgentCommand(), env = env)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = testScope()
         val peer = JsonRpcPeer(transport, scope, onServerRequest = handler).start()
         try {
             block(peer, scope)
@@ -281,7 +280,7 @@ class AgentProcessTest {
     /** 和任意「stdio + 行分隔 JSON」的 agent 握一次手 —— 核心对两者一视同仁。 */
     private fun handshake(command: List<String>, params: JsonObject): JsonElement = runBlocking {
         val transport = AgentProcess.start(command)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = testScope()
         val peer = JsonRpcPeer(transport, scope).start()
         try {
             peer.request("initialize", params, timeoutMs = 90_000)
