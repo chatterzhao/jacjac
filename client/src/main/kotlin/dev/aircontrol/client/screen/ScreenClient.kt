@@ -101,6 +101,20 @@ class ScreenClient(
     }
 
     /**
+     * 在归一化坐标 (0..1) 处滚一下：[dy] 正数向下、负数向上（与帧定义一致）。
+     *
+     * 与 [sendKey] 同理：wire 里早就有 `scroll`，而参考实现发不出来 ✗。
+     */
+    suspend fun scroll(x: Double, y: Double, dy: Double) {
+        sendControl("""{"type":"scroll","x":$x,"y":$y,"dy":$dy}""")
+    }
+
+    /** 拖拽三段之一。[phase] 取 `down` / `move` / `up`；坐标是归一化的 (0..1)。 */
+    suspend fun drag(phase: String, x: Double, y: Double) {
+        sendControl("""{"type":"$phase","x":$x,"y":$y}""")
+    }
+
+    /**
      * 发一条**原始控制帧**。
      *
      * 只给"新帧类型还没长出语义化方法"时用；正式路径请用 [sendKey] 这类方法 ✓。
