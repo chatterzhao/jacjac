@@ -129,6 +129,34 @@ class ScreenInputTest {
     }
 
     /**
+     * 滚动的换算：帧内比例 → 本机像素。
+     *
+     * 为什么值钱：**滚动的错法特别难看出来** —— 滚多了窗口会"跳"到不知哪里去，
+     * 而那是一次**看不见的破坏**（用户只看到画面突然变了）。所以：
+     * ① 正常值按屏高换算；② 越界一律夹住；③ 坏数据（NaN）当 0，不许变成"滚到天边"。
+     */
+    @Test
+    fun `滚动按屏高换算`() {
+        assertEquals(478, HostInput.scrollPixels(0.5, 956), "半屏 = 屏高的一半")
+        assertEquals(-200, HostInput.scrollPixels(-0.25, 800))
+        assertEquals(0, HostInput.scrollPixels(0.0, 956))
+    }
+
+    @Test
+    fun `滚动的越界值被夹住`() {
+        assertEquals(HostInput.MAX_SCROLL_PIXELS, HostInput.scrollPixels(5.0, 956), "往上滚不能失控")
+        assertEquals(-HostInput.MAX_SCROLL_PIXELS, HostInput.scrollPixels(-5.0, 956), "往下滚同样")
+        assertEquals(HostInput.MAX_SCROLL_PIXELS, HostInput.scrollPixels(0.9, 100_000))
+    }
+
+    @Test
+    fun `滚动的坏数据当 0`() {
+        assertEquals(0, HostInput.scrollPixels(Double.NaN, 956))
+        assertEquals(0, HostInput.scrollPixels(0.5, 0), "屏高为 0 时不该算出任何东西")
+        assertEquals(0, HostInput.scrollPixels(0.5, -10))
+    }
+
+    /**
      * ⚠️ **`CGPoint` 必须按值传**（`Structure.ByValue`）—— 这条守的是一个**真机上抓到的坑**。
      *
      * C 的原型是 `CGEventCreateMouseEvent(src, type, CGPoint pos, button)`：结构体**按值**。

@@ -1210,6 +1210,22 @@ class DaemonServer(
                 )
             }
 
+            // 滚动。[dy] 是"要看后面的内容"为正的比例（见 HostInput.scroll）。
+            "scroll" -> {
+                val nx = obj["x"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
+                val ny = obj["y"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
+                val dy = obj["dy"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
+                hostInput.scroll(nx, ny, dy)
+                // 同点击：一行一行的凭证。滚动**尤其**需要它 —— 屏幕上"滚没滚"很容易看错，
+                // 而日志能直接说明白"滚了多少像素、在哪个位置滚的"。
+                val size = hostInput.displaySize
+                println(
+                    "[daemon] /screen 滚动 dy=${"%.3f".format(dy)}" +
+                        if (size != null) " → ${HostInput.scrollPixels(dy, size.second)} 像素" else "" +
+                        "（位置 ${"%.3f".format(nx)}, ${"%.3f".format(ny)}）",
+                )
+            }
+
             // 缺权限时给用户一条现成的路：直接把系统设置那一页打开
             "input-permission" -> openInputSettings()
         }

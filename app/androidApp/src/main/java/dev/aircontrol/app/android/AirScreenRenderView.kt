@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.nio.ByteBuffer
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -106,6 +107,17 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var downX = 0f
     private var downY = 0f
     private var moved = false
+
+    // ── 拖动滚动 ──
+
+    /** 正在拖动滚动。这时**绝不能**把手指抬起当成"点一下"。 */
+    private var scrolling = false
+    private var lastScrollY = 0f
+    private var lastScrollAtX = 0f
+
+    /** 还没发出去的滚动量（面板像素）；攒够一点再发，别让每个 MOVE 都过一趟网络。 */
+    private var scrollAccum = 0f
+    private var lastScrollAt = 0L
 
     /** 超过这个距离就不算"点一下"了（View 标准值，和系统手势一致）。 */
     private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
@@ -393,16 +405,21 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         scope?.launch { runCatching { ws.send(Frame.Text(text)) } }
     }
 
-    // ---- 触摸 → 点击 ----
+    // ---- 触摸 → 点击 / 拖动滚动 ----
 
     /**
-     * 点一下画面 = 在**那台机器**上点一下。
+     * 点一下 = 在**那台机器**上点一下；**按住拖动 = 滚动**。
      *
-     * 两条纪律：
+     * 三条纪律：
      * ① **不能点的时候不吃手势**（返回 false）—— 让外面的滚动照常工作，
      *    也免得用户以为"这里能点、只是没反应"；
      * ② **主线程里不许碰 Kuikly**：这一支只发帧（协程）和画那个圈；
-     *    能力回调走 socket 那条后台协程（见 [handleControl]）。
+     *    能力回调走 socket 那条后台协程（见 [handleControl]）；
+     * ③ **"点"与"拖"靠位移分**（和 ScrollView 同一条规矩）：位移超过两个 slop
+     *    就进入滚动，抬起时不再当点击 —— 手指抖一下不该变成在别人桌面上点错地方。
+     *
+     * 为什么不是"两指 = 滚动"：手机上**拖动才是滚动的通用手势**（触控板那套两指
+     * 在这里既别扭又难被发现）；单指既然已经用来点了，就让位移来分这两件事。
      */
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // 执行端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
@@ -413,24 +430,106 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 downX = event.x
                 downY = event.y
                 moved = false
+                scrolling = false
+                scrollAccum = 0f
+                // ⚠️ **别让父容器半路把手势抢走**：Kuikly 的页面容器自己会拦截滑动，
+                // 一旦它接管，后面的 MOVE 就不再送到这里 —— 表现是"滑了一大段只滚了一点点"
+                // （实测：400px 的滑动只送出 172px 的位移，剩下的被父容器吃掉了 ✗）。
+                parent?.requestDisallowInterceptTouchEvent(true)
                 true
             }
-            // 移动超过两个 slop 就不算"点一下"了 —— 那是用户在滚动/拖动。
-            // （这里先只做点：拖动/滚动属下一片。）
             MotionEvent.ACTION_MOVE -> {
-                if (hypot(event.x - downX, event.y - downY) > touchSlop * 2) moved = true
+                if (!scrolling) {
+                    // 越过阈值才算"拖"：之前只是标记成"不是点击"，现在真的开始滚
+                    if (hypot(event.x - downX, event.y - downY) > touchSlop * 2) {
+                        moved = true
+                        scrolling = true
+                        lastScrollY = event.y
+                    }
+                    return true
+                }
+                // ⚠️ **必须把「历史采样点」也算上** —— Android 会把来不及处理的 MOVE
+                // **合并**成一个事件（`historySize > 0`，中间那些点只存在于 history 里）。
+                // 只读 `event.y` 的话，一次快滑会**丢掉大部分位移**：实测一次 400px 的滑动
+                // 只送出 ~150px（改成读 history 之后才对得上）。
+                var prevY = lastScrollY
+                for (i in 0 until event.historySize) {
+                    val hy = event.getHistoricalY(i)
+                    accumulateScroll(hy - prevY, event.getHistoricalX(i), hy, bitmap)
+                    prevY = hy
+                }
+                accumulateScroll(event.y - prevY, event.x, event.y, bitmap)
+                lastScrollY = event.y
                 true
             }
             MotionEvent.ACTION_UP -> {
-                if (!moved) sendTap(event.x, event.y, bitmap)
+                if (scrolling) {
+                    // 抬手那一下也可能带一段位移（最后一个 MOVE 到 UP 之间），别丢
+                    accumulateScroll(event.y - lastScrollY, event.x, event.y, bitmap)
+                    lastScrollY = event.y
+                    finishScroll(bitmap)
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                } else if (!moved) {
+                    sendTap(event.x, event.y, bitmap)
+                }
                 true
             }
             MotionEvent.ACTION_CANCEL -> {
                 moved = true
+                scrolling = false
+                scrollAccum = 0f
                 true
             }
             else -> super.onTouchEvent(event)
         }
+    }
+
+    /**
+     * 攒滚动量，够了就发一条。
+     *
+     * 两条阈值都是为了"跟手但不刷屏"：12 个面板像素、最快 40ms 一条 ——
+     * 屏幕流本身 5fps（每 200ms 才可能更新一帧画面），发得再密用户也看不出来，
+     * 只是白占通道。
+     */
+    private fun accumulateScroll(dyPanePx: Float, x: Float, y: Float, bitmap: Bitmap) {
+        lastScrollAtX = x
+        scrollAccum += dyPanePx
+        val now = System.currentTimeMillis()
+        if (abs(scrollAccum) < 12f || now - lastScrollAt < 40) return
+        sendScroll(scrollAccum, x, y, bitmap)
+        scrollAccum = 0f
+        lastScrollAt = now
+    }
+
+    /** 手势结束：把最后那点零头也发出去（不然慢速小幅滚动会"丢最后一下"）。 */
+    private fun finishScroll(bitmap: Bitmap) {
+        scrolling = false
+        if (abs(scrollAccum) >= 2f) sendScroll(scrollAccum, lastScrollAtX, lastScrollY, bitmap)
+        scrollAccum = 0f
+    }
+
+    /**
+     * 发一条滚动事件。
+     *
+     * **归一化的是"滚了多少"，不是"滚到哪"**：客户端只知道"我看到的这一屏的百分之几"，
+     * 服务端才知道那在本机是多少像素（两块屏幕不一样大）。位置同样按帧内比例给 ——
+     * 服务端要拿它把光标挪过去，因为**滚动事件打在哪个窗口上由光标位置决定**。
+     */
+    private fun sendScroll(dyPanePx: Float, x: Float, y: Float, bitmap: Bitmap) {
+        val point = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y)
+        if (point == null) {
+            android.util.Log.d(TAG, "滚动落在画面之外（黑边），没发")
+            return
+        }
+        val scale = minOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
+        val drawnHeight = bitmap.height * scale
+        if (drawnHeight <= 0f) return
+        // 方向：**手指往上滑 = 想看后面的内容**（移动端通用），所以这里取负；
+        // 服务端再把"看后面"翻译成 CoreGraphics 的负 wheel 值（见 MacHostInput.scroll）。
+        val dyNorm = (-dyPanePx / drawnHeight).toDouble()
+        val (nx, ny) = point
+        android.util.Log.d(TAG, "滚动 dy=${"%.3f".format(dyNorm)} 位置=($nx, $ny)")
+        sendControl("""{"type":"scroll","x":$nx,"y":$ny,"dy":$dyNorm}""")
     }
 
     /**
