@@ -54,13 +54,24 @@ internal class MacHostInput : HostInput {
     /**
      * CGPoint 按值传参 —— 字段顺序与类型必须与 C 一致。
      *
-     * ⚠️ **不要再写显式构造函数**：`class CGPoint : Structure()` 已经调过
+     * ⚠️ **`Structure.ByValue` 这两个字不能少** —— C 的原型是
+     * `CGEventCreateMouseEvent(src, type, CGPoint pos, button)`，**结构体是按值传的**；
+     * 而 JNA 默认**按引用**传结构体（塞一个指针过去）。
+     *
+     * 少了它会是什么样（2026-09-22 真机踩到，而且**很难看出来**）：
+     * `CGEventCreateMouseEvent` **照样返回一个非空事件**（不报错）✗，
+     * `CGEventPost` 也照样"成功"，但坐标是错的 —— 实测点 (500, 400) 落到了 **(500, 0)**：
+     * **Y 被吃掉，X 恰好蒙对**。于是现象是"点了没反应/点错地方"，
+     * 而一路上的日志、能力上报、坐标换算**全都是对的** ✓。
+     * 探针（`/tmp/ProbeMouse.java` 那一版）加上 `ByValue` 之后，光标一次就落到 (500, 400) ✓。
+     *
+     * ⚠️ 另外**不要再写显式构造函数**：`class CGPoint : Structure()` 已经调过
      * `Structure()`，再写一个 `constructor() : super()` 会报
      * "Supertype initialization is impossible without a primary constructor"。
      * 赋值用 `CGPoint().apply { … }`。
      */
     @Structure.FieldOrder("x", "y")
-    class CGPoint : Structure() {
+    class CGPoint : Structure(), Structure.ByValue {
         @JvmField var x: Double = 0.0
         @JvmField var y: Double = 0.0
     }

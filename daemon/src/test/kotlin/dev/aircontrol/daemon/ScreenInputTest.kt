@@ -127,4 +127,28 @@ class ScreenInputTest {
             println("[带外] 点击不可用 → 权限设置页=${input.permissionSettings ?: "（无）"}")
         }
     }
+
+    /**
+     * ⚠️ **`CGPoint` 必须按值传**（`Structure.ByValue`）—— 这条守的是一个**真机上抓到的坑**。
+     *
+     * C 的原型是 `CGEventCreateMouseEvent(src, type, CGPoint pos, button)`：结构体**按值**。
+     * JNA 默认**按引用**传结构体，而按引用传时：`CGEventCreateMouseEvent` **照样返回非空事件**、
+     * `CGEventPost` 也照样"成功"，**但坐标是错的** —— 实测给 (500, 400) 结果光标落在 **(500, 0)**：
+     * **Y 被吃掉、X 恰好蒙对** ✗。
+     *
+     * 后果是最难查的那种：能力上报 `click=true` ✓、日志里坐标换算逐位正确 ✓、
+     * 手机上"点了也没反应" ✗ —— 因为点在了错的地方（或落成 (x, 0) 的边上）。
+     * 这一条在 2026-09-22 之前**从没被发现**，因为 app 那半当时根本还没接上
+     * （两端各自都对，合起来才出错）。
+     *
+     * 断言写在这里是因为它**不可能靠跑一遍发现**：单测里不注入真事件（那会动用户的鼠标）。
+     */
+    @Test
+    fun `CGPoint 必须按值传`() {
+        assertTrue(
+            com.sun.jna.Structure.ByValue::class.java.isAssignableFrom(MacHostInput.CGPoint::class.java),
+            "CGPoint 少了 Structure.ByValue：JNA 会按引用传，坐标会错（Y 被吃掉）—— " +
+                "而 CGEventPost 不会报任何错",
+        )
+    }
 }

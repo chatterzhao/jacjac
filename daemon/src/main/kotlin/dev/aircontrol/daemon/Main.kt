@@ -255,6 +255,22 @@ class DaemonServer(
      */
     private val hostInput: HostInput = HostInput.create()
 
+    /**
+     * 启动时把输入注入能力说一次（屏幕通道 attach 时还会再说一次，那条是给客户端的）。
+     *
+     * 为什么值得单独打：这是**第二个 TCC 授权**（「辅助功能」，与屏幕录制**不是同一个**），
+     * 而且它有个最阴的失败形态 —— 没授权时 `CGEventPost` **不报错、只是什么都不发生** ✗，
+     * 表现成"点了没反应"。排障的人看一眼启动日志就知道该去哪一行找原因。
+     */
+    fun logInputCapability() {
+        val c = hostInput.click
+        val t = hostInput.text
+        println(
+            "[daemon] 输入注入：click=${c.available} text=${t.available}" +
+                if (c.available) "" else "（${c.reason}）",
+        )
+    }
+
     private fun loadOrCreateHookToken(): String {
         // 走 Path API（defaultHome() 返回的就是 Path），权限用 POSIX 模式，
         // 和 PermCode / DeviceTokens 落盘的做法保持一致。
@@ -1167,6 +1183,19 @@ class DaemonServer(
                     else -> HostInput.Button.LEFT
                 }
                 hostInput.tap(nx, ny, button)
+                // **每次都打一行**（点击本来就少）：这条日志是"那一下到底送到哪了"的唯一凭证 ——
+                // 它同时给出**客户端说的归一化坐标**和**换算到本机屏幕的点**，
+                // 对不上时一眼就能看出是换算错还是客户端算错（真机验过：两边逐位对得上）。
+                val size = hostInput.displaySize
+                println(
+                    "[daemon] /screen 点击 归一化=($nx, $ny) 按钮=$button" +
+                        if (size != null) {
+                            " → 屏幕点=(${(nx * size.first).toInt()}, ${(ny * size.second).toInt()})" +
+                                "（本机 ${size.first}x${size.second}）"
+                        } else {
+                            ""
+                        },
+                )
             }
 
             // 打字。**任意 Unicode**，不依赖宿主键盘布局
@@ -2190,6 +2219,8 @@ fun main(args: Array<String>) {
     }
     // 状态目录先说出来：并排跑两个实例时，这是**一眼分清哪个是哪个**的唯一线索。
     println("[daemon] 状态目录：${InstanceHome.path()}")
+    // 输入注入能力也启动时就说一次 —— 见 logInputCapability() 的注释。
+    server.logInputCapability()
     // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定
     val initial = server.initialIntegration()
     println("[daemon] 接入层初始 ${initial.integration.id}：${initial.reason}")
