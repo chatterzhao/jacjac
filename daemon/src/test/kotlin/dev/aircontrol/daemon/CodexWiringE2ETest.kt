@@ -1,0 +1,265 @@
+package dev.aircontrol.daemon
+
+import dev.aircontrol.client.protocol.AcpEvent
+import dev.aircontrol.client.protocol.AcpHistory
+import dev.aircontrol.client.protocol.AcpState
+import dev.aircontrol.client.protocol.AcpTurnDone
+import dev.aircontrol.client.protocol.AirMessage
+import dev.aircontrol.client.protocol.ApprovalRequest
+import dev.aircontrol.client.protocol.Agents
+import dev.aircontrol.client.session.AirSession
+import dev.aircontrol.daemon.integration.AgentProvider
+import dev.aircontrol.daemon.integration.AgentSpec
+import dev.aircontrol.daemon.terminal.SessionRegistry
+import dev.aircontrol.daemon.terminal.TmuxSession
+import io.ktor.server.engine.ApplicationEngine
+import io.ktor.server.engine.stop
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * **手机点一下批准 codex** —— 这条链路的端到端验收。
+ *
+ * ## 与 `CodexSessionTest` 的分工
+ *
+ * 那个类验的是**适配器本身**（审批往返、卡片内容、决定映射）。
+ * 这个类验的是**接进主流程之后**：手机通过 WebSocket 能不能真的看到那张卡、
+ * 点一下决定能不能回到 codex 手里。中间隔着一整套东西 ——
+ * `AgentCatalog` 的分流、`openCodexClient`、审批 broker、
+ * **以及那个"接收循环里 await 整轮"的死锁陷阱**（ACP 那边就是被
+ * `AcpWiringE2ETest` 抓出来的）。**单元测试看不见这一层。**
+ *
+ * ## 真 codex 只做冒烟，断言打在这上面
+ *
+ * 真 codex 今天连模型都调不通（凭据坏了，见 `CodexLiveTest`），
+ * 而"用户点了批准之后对端收到什么"这件事**必须能被确定性地验证** ——
+ * 所以这里用 [FakeCodexAgent]（报文形状照真 codex 抓的）。
+ */
+class CodexWiringE2ETest {
+
+    private val testGate = TestGate()
+    private var engine: ApplicationEngine? = null
+
+    /** 临时目录：绝不让测试碰到用户真实的 `~/.aircontrol`。 */
+    private val sandbox: File = Files.createTempDirectory("codex-e2e").toFile().apply { deleteOnExit() }
+
+    /** 假 codex 把"收到的决定"写在这里，测试读它 —— 断言的是**对端真的收到了**。 */
+    private val decisionFile: File = File(sandbox, "codex-decision.txt").apply { delete() }
+
+    private fun fakeCodexSpec(): AgentSpec = AgentSpec(
+        command = File(System.getProperty("java.home"), "bin/java").absolutePath,
+        label = "假 Codex",
+        // `appServerCommand()` = command + 这里这些 —— 与真实调用**同构**
+        appServerArgs = listOf(
+            "-Dfake.codex.decisionFile=${decisionFile.absolutePath}",
+            "-cp", System.getProperty("java.class.path"),
+            "dev.aircontrol.daemon.FakeCodexAgent",
+            "app-server",
+        ),
+        evidence = "测试用的假 codex（E2E 不依赖本机装了什么 CLI，也不依赖它的账号）",
+    )
+
+    private fun startDaemon(): Int {
+        val e = DaemonServer(
+            port = 0,
+            pin = PinCode(fixed = PIN),
+            gate = testGate.gate,
+            tmux = TmuxSession("aircontrol-codex-e2e-${ProcessHandle.current().pid()}"),
+            registry = SessionRegistry(File(sandbox, "sessions.tsv")),
+            agentProvider = AgentProvider(listOf(fakeCodexSpec())),
+            devices = DeviceTokens(File(sandbox, "devices.tsv")),
+            perm = PermCode(sandbox.toPath()),
+        ).start(wait = false)
+        engine = e
+        return kotlinx.coroutines.runBlocking { e.resolvedConnectors().first().port }
+    }
+
+    /** 与 `AcpWiringE2ETest` 同一套常量（同一个包，直接用）。 */
+    companion object {
+        const val PIN = "135790"
+        const val DEVICE_ID = "codex-e2e-device"
+        // ⚠️ 要比 runTest 的默认超时（10s）**短**：否则 awaitIn 还没来得及报
+        // "我等的是什么、已经收到了什么"，runTest 就先抛 UncompletedCoroutinesError ✗
+        // （那样只能看到"没跑完"，看不到原因 —— 排查时间全花在这上面）。
+        const val TIMEOUT_MS = 8_000L
+        const val STOP_GRACE_MS = 1_000L
+        const val STOP_TIMEOUT_MS = 5_000L
+    }
+
+    @AfterTest
+    fun tearDown() {
+        runCatching { engine?.stop(STOP_GRACE_MS, STOP_TIMEOUT_MS) }
+        testGate.stop()
+    }
+
+    private fun runWithSession(
+        block: suspend CoroutineScope.(AirSession, List<AirMessage>) -> Unit,
+    ) = runTest {
+        decisionFile.delete()
+        val port = startDaemon()
+        val session = AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
+        val seen = CopyOnWriteArrayList<AirMessage>()
+        // 真实调度器：`runTest` 的虚拟时钟会让 connect() 的 withTimeout 立刻到期
+        withContext(Dispatchers.Default) {
+            val collector = launch { session.messages.collect { seen.add(it) } }
+            try {
+                delay(100)
+                session.connect()
+                block(this, session, seen)
+            } finally {
+                collector.cancelAndJoin()
+                runCatching { session.close() }
+                delay(300)
+            }
+        }
+    }
+
+    private suspend fun <T : AirMessage> awaitIn(
+        seen: List<AirMessage>,
+        what: String,
+        timeoutMs: Long = TIMEOUT_MS,
+        pick: (AirMessage) -> T?,
+    ): T {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            seen.firstNotNullOfOrNull(pick)?.let { return it }
+            delay(50)
+        }
+        throw AssertionError(
+            "等不到：$what（等了 ${timeoutMs}ms）。已经收到的：${seen.map { it::class.simpleName }}",
+        )
+    }
+
+    private suspend fun waitForDecision(timeoutMs: Long = TIMEOUT_MS): String {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (decisionFile.exists() && decisionFile.readText().isNotBlank()) return decisionFile.readText()
+            delay(50)
+        }
+        throw AssertionError("codex 那一侧没收到任何决定（文件一直是空的）")
+    }
+
+    // ── ① 列表里要说清"这个 CLI 支持结构化"（哪怕底下不是 ACP）──────────────
+
+    /**
+     * 手机只关心"能不能开转录视图"，不关心底下是 ACP 还是 app-server。
+     * 判据只能由执行端给 —— "这个版本的 CLI 真能握手"是执行端的事实。
+     */
+    @Test
+    fun `app-server 型的 CLI 在列表里也算结构化`() = runWithSession { _, seen ->
+        val agents = awaitIn(seen, "Agents") { it as? Agents }
+        val fake = agents.available.firstOrNull { it.command.endsWith("java") }
+        assertTrue(fake != null, "假 codex 应当在列表里：${agents.available.map { it.command }}")
+        assertTrue(
+            fake.acp,
+            "配了 app-server 的 CLI 必须标成能开转录视图（否则界面只会给终端）",
+        )
+    }
+
+    // ── ② 打开 codex 会话：状态 + 转录快照 ─────────────────────────────────
+
+    @Test
+    fun `打开 codex 会推来状态与转录快照`() = runWithSession { session, seen ->
+        session.openAgent(fakeCodexSpec().command)
+
+        val st = awaitIn(seen, "带 sessionId 的 AcpState") {
+            (it as? AcpState)?.takeIf { s -> s.sessionId != null }
+        }
+        assertEquals("thread-fake-1", st.sessionId, "threadId 要发到手机上")
+        assertTrue(
+            (st.agentSummary ?: "").contains("app-server"),
+            "状态里要说清这条结构化会话是 codex app-server：${st.agentSummary}",
+        )
+        awaitIn(seen, "AcpHistory") { it as? AcpHistory }
+    }
+
+    // ── ③ ★ 核心：手机点"允许" → codex 收到 accept ─────────────────────────
+
+    /**
+     * **这就是 L2 那一半的价值所在**：
+     * codex 问"这条命令能跑吗" → 手机上出现一张卡（带**完整命令原文**）
+     * → 点"允许" → 对端收到的决定是 `accept`。
+     *
+     * 断言打在**假 codex 落盘的决定**上，而不是"我们这边没报错" ——
+     * 后者在"我们的答复根本没发出去"时也是绿的 ✗（实测踩过：假 agent 先把
+     * 响应分支写错了，两边日志都干净，只有落盘文件能揭穿）。
+     */
+    @Test
+    fun `手机允许之后 codex 收到 accept`() = runWithSession { session, seen ->
+        session.openAgent(fakeCodexSpec().command)
+        awaitIn(seen, "会话就绪") { (it as? AcpState)?.takeIf { s -> s.sessionId != null } }
+
+        session.acpPrompt("跑一下 date")
+        val approval = awaitIn(seen, "审批卡") { it as? ApprovalRequest }
+
+        // 卡片上必须带着完整命令原文 —— 盲批等于安全漏洞
+        assertTrue(
+            approval.detail.contains("date +%s"),
+            "审批卡上要有完整命令原文：${approval.detail}",
+        )
+        assertTrue(
+            approval.detail.contains("/tmp"),
+            "工作目录也要（在哪跑很关键）：${approval.detail}",
+        )
+
+        session.decideApproval(approval.id, allow = true)
+        assertEquals("accept", waitForDecision(), "对端收到的必须是 accept")
+    }
+
+    // ── ④ 手机点"拒绝" → codex 收到 decline，而且这一轮照样收尾 ────────────
+
+    /**
+     * 拒绝之后**这一轮必须收尾**：收不了尾就说明 CLI 还在等我们的答复，
+     * 而界面上会一直显示"正在跑" ✗。
+     */
+    @Test
+    fun `手机拒绝之后 codex 收到 decline 且这一轮收尾`() = runWithSession { session, seen ->
+        session.openAgent(fakeCodexSpec().command)
+        awaitIn(seen, "会话就绪") { (it as? AcpState)?.takeIf { s -> s.sessionId != null } }
+
+        session.acpPrompt("删掉它")
+        val approval = awaitIn(seen, "审批卡") { it as? ApprovalRequest }
+        session.decideApproval(approval.id, allow = false)
+
+        assertEquals("decline", waitForDecision())
+        awaitIn(seen, "AcpTurnDone") { it as? AcpTurnDone }
+    }
+
+    // ── ⑤ 事件流：agent 的话与命令卡都要来 ─────────────────────────────────
+
+    @Test
+    fun `codex 的文本与命令卡都以事件推过来`() = runWithSession { session, seen ->
+        session.openAgent(fakeCodexSpec().command)
+        awaitIn(seen, "会话就绪") { (it as? AcpState)?.takeIf { s -> s.sessionId != null } }
+
+        session.acpPrompt("跑一下 date")
+        awaitIn(seen, "agent 文本事件") {
+            (it as? AcpEvent)?.takeIf { e -> e.kind == "agent_message_chunk" && !e.text.isNullOrBlank() }
+        }
+        val card = awaitIn(seen, "命令卡") {
+            (it as? AcpEvent)?.takeIf { e -> e.kind == "tool_call" }
+        }
+        assertTrue(
+            (card.text ?: "").contains("date"),
+            "命令卡上要显示命令本身：${card.text}",
+        )
+        // ⚠️ **必须把这一轮收尾**：假 codex 在等我们的答复，不收尾的话
+        // 测试结束时它还挂着 —— 表现是下一条用例开头冒 `UncaughtExceptionsBeforeTest` ✗
+        // （跨用例泄漏的报错会算到**别人**头上，最难查）。
+        val approval = awaitIn(seen, "审批卡") { it as? ApprovalRequest }
+        session.decideApproval(approval.id, allow = true)
+        awaitIn(seen, "AcpTurnDone") { it as? AcpTurnDone }
+    }
+}

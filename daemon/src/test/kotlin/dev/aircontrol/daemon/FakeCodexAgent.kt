@@ -130,6 +130,21 @@ object FakeCodexAgent {
                             put("delta", "我先看看要跑什么。")
                         },
                     )
+                    // 真 codex 在跑命令前会推 `item/started`（type=commandExecution）——
+                    // 界面上的"命令卡"就是它。假 agent 不推的话，
+                    // "命令卡能不能显示"这条就永远测不到 ✗（实测踩到：事件只有文本那条）。
+                    notify(
+                        "item/started",
+                        buildJsonObject {
+                            put("threadId", threadId)
+                            putJsonObject("item") {
+                                put("type", "commandExecution")
+                                put("id", "item-cmd-1")
+                                put("command", "date +%s")
+                                put("status", "in_progress")
+                            }
+                        },
+                    )
                     if (ask) {
                         // **服务端发起的请求**：它反过来问我们这条命令能不能跑
                         pendingApprovalId = kotlinx.serialization.json.JsonPrimitive(9001)

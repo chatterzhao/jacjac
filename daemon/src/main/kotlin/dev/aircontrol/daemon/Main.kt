@@ -8,6 +8,8 @@ import dev.aircontrol.daemon.agent.acp.AcpApproval
 import dev.aircontrol.daemon.agent.acp.AcpClient
 import dev.aircontrol.daemon.agent.acp.AcpClientState
 import dev.aircontrol.daemon.agent.claude.ClaudeOnce
+import dev.aircontrol.daemon.agent.codex.CodexEvent
+import dev.aircontrol.daemon.agent.codex.CodexSession
 import dev.aircontrol.daemon.agent.claude.ClaudeOneShotSession
 import dev.aircontrol.daemon.agent.acp.AcpBusyException
 import dev.aircontrol.daemon.agent.acp.AcpTranscriptEntry
@@ -446,6 +448,9 @@ class DaemonServer(
                 //（实测：真的漏了，表现是毫不相干的一条用例报 UncaughtExceptionsBeforeTest）。
                 environment.monitor.subscribe(ApplicationStopped) {
                     runCatching { acp?.close() }
+                    // codex 那条**同样要收**：它是一个真实子进程，
+                    // 不收就是"执行端退了、codex 还在跑" ✗（而且测试里会漏到下一个用例头上）
+                    runCatching { codex?.close() }
                     // ⚠️ **必须"有界地等它停"，不能只 cancel。**
                     //
                     // `cancel()` 只是**发出**取消信号就返回 —— 协程可能正卡在半路
@@ -1321,6 +1326,12 @@ class DaemonServer(
     /** 本次拖拽已经收了多少段 move（只为日志用，见 handleScreenControl 的 down/move/up）。 */
     private var dragSegments = 0
 
+    /** 当前打开的 codex app-server 会话（与 [acp] 二选一，同一时刻只留一个）。 */
+    private var codex: CodexSession? = null
+
+    /** 最近一张 codex 命令卡的 id —— 输出靠它就地更新到同一张卡上。 */
+    private var codexCommandId: String? = null
+
     /** 上一次推给客户端的清单签名，用于「变了才推」。 */
     @Volatile
     private var lastSessionsSignature = ""
@@ -1433,7 +1444,7 @@ class DaemonServer(
                 label = spec.label,
                 // 「支不支持结构化」由**执行端**判定并发给手机 ——
                 // 手机不该自己去猜某个 CLI 支不支持 ACP（它也无从验证）
-                acp = spec.hasAcp,
+                acp = spec.hasStructured,
                 promptImage = spec.promptImage,
                 promptAudio = spec.promptAudio,
             )
@@ -1507,11 +1518,15 @@ class DaemonServer(
         // 不能就回落到终端 —— 两种都不减弱"任意 CLI 都能被手机指挥"这条承诺。
         // 用户显式要终端（`forceTerminal`）就照他的：有人就是想看 CLI 自己的 TUI。
         val spec = agentProvider.byCommand(command)
-        if (!forceTerminal && spec != null && spec.hasAcp) {
+        if (!forceTerminal && spec != null && spec.hasStructured) {
             // 起会话要握手（initialize + session/new，各可到 60s），
             // **不能占着接收循环** —— 详情见 handleAcpPrompt 的注释，同一个道理。
             agentScope.launch {
-                runCatching { openAcpClient(spec) }.onFailure { e ->
+                // 走哪条路是**执行端**的事（手机只知道"这个 CLI 支持结构化"）：
+                // ACP 优先，其次是 codex app-server。
+                runCatching {
+                    if (spec.hasAcp) openAcpClient(spec) else openCodexClient(spec)
+                }.onFailure { e ->
                     // 打开失败要**说出来**；静默的话界面上就是"点了没反应"
                     pushToClient(Error("E_OPEN_FAILED", "打开 ${spec.command} 失败：${e.message}"))
                 }
@@ -1554,9 +1569,118 @@ class DaemonServer(
      * 当子进程起起来、走 stdio 讲话（见 [AcpClient]），所以没有 tmux 的机器
      * （实测 Windows 官方就不支持 tmux）也能用这条 —— 这正是它的价值之一。
      */
+    /**
+     * 起一个 **codex `app-server`** 会话（L2 的另一条路）。
+     *
+     * 与 ACP 那条的**相同点**（这是"通用核心"的价值所在）：
+     * 不占 tmux、审批翻成**同一张卡**（[bridgeAcpApproval]）、事件走**同一个通道**
+     * （`pushAcpEvent` / `pushAcpState`）—— 于是**手机端一行都不用改**。
+     *
+     * 不同点只有三处：启动参数、`thread/start` 那一下、以及事件字段的名字。
+     */
+    private suspend fun openCodexClient(spec: AgentSpec) {
+        val command = spec.appServerCommand()
+            ?: throw IllegalStateException("${spec.command} 没有已验证的 app-server 参数")
+        // 同一时刻只留一个结构化会话
+        acp?.let { runCatching { it.close() } }
+        codex?.let { runCatching { it.close() } }
+        println("[daemon] 打开 -> ${spec.command}（结构化 / codex app-server）")
+
+        acpEventLogCount = 0
+        val session = CodexSession.open(
+            command = command,
+            cwd = agentCwd(),
+            scope = agentScope,
+            onApproval = { approval -> bridgeAcpApproval(approval) },
+            onEvent = { event -> pushCodexEvent(event) },
+        )
+        codex = session
+        installAgentShutdownHook()
+        val info = session.info
+        println("[daemon] codex 会话就绪：thread=${info?.threadId} model=${info?.model}")
+        pushToClient(
+            AcpState(
+                agent = spec.command,
+                label = spec.label,
+                sessionId = info?.threadId,
+                agentSummary = "codex app-server（结构化审批 + 事件流）· 模型 ${info?.model ?: "?"}",
+                // 我们**不替用户**开危险政策：审批一律走卡片（见 CodexSession 的注释）
+                promptImage = false,
+                promptAudio = false,
+            ),
+        )
+        pushToClient(AcpHistory(agent = spec.command, events = emptyList()))
+    }
+
+    /**
+     * codex 的通知 → **我们已有的** [AcpEvent]。
+     *
+     * 只翻界面真的会渲染的那几种（`ConsolePage` 认 `agent_message_chunk` /
+     * `tool_call` / `tool_call_update`）。**别造新 kind**：界面不认的 kind
+     * 会安静地什么都不显示，而执行端以为推过了 ✗。
+     */
+    private suspend fun pushCodexEvent(event: CodexEvent) {
+        val now = System.currentTimeMillis()
+        when (event) {
+            is CodexEvent.AgentText -> pushAcpWire(
+                AcpEvent(kind = "agent_message_chunk", text = event.text, atMs = now),
+            )
+            is CodexEvent.CommandStarted -> {
+                // 一条命令 = 一张工具卡；输出靠同一个 toolCallId 就地更新
+                codexCommandId = "codex-cmd-${now}"
+                pushAcpWire(
+                    AcpEvent(
+                        kind = "tool_call",
+                        text = event.command,
+                        toolCallId = codexCommandId,
+                        status = "in_progress",
+                        atMs = now,
+                    ),
+                )
+            }
+            is CodexEvent.CommandOutput -> pushAcpWire(
+                AcpEvent(
+                    kind = "tool_call_update",
+                    text = event.text,
+                    toolCallId = codexCommandId,
+                    status = "in_progress",
+                    atMs = now,
+                ),
+            )
+            is CodexEvent.Error -> {
+                // 错误**照实说**（401 之类就是得让用户看见），不吞
+                println("[daemon] codex 报错：${event.message.take(120)}")
+                pushAcpWire(AcpEvent(kind = "agent_message_chunk", text = "⚠️ ${event.message}", atMs = now))
+            }
+            is CodexEvent.TurnFinished -> {
+                pushAcpWire(
+                    AcpEvent(
+                        kind = "tool_call_update",
+                        text = null,
+                        toolCallId = codexCommandId,
+                        status = if (event.status == "completed") "completed" else "failed",
+                        atMs = now,
+                    ),
+                )
+                pushToClient(AcpTurnDone(event.error?.let { "failed" } ?: event.status))
+            }
+        }
+    }
+
+    /** 事件与日志：与 ACP 那条共用一个出口（手机端不需要知道底下是谁）。 */
+    private suspend fun pushAcpWire(event: AcpEvent) {
+        if (acpEventLogCount < ACP_EVENT_LOG_LIMIT) {
+            acpEventLogCount++
+            println("[daemon] 结构化事件 ${event.kind}：${event.text?.take(60) ?: ""}")
+        }
+        pushToClient(event)
+    }
+
     private suspend fun openAcpClient(spec: AgentSpec) {
         // 同一时刻只留一个结构化会话（见 acp 字段的注释）
         acp?.let { runCatching { it.close() } }
+        codex?.let { runCatching { it.close() } }
+        codex = null
         println("[daemon] 打开 -> ${spec.command}（结构化 / ACP）")
 
         val agent = AcpClient(
@@ -1690,6 +1814,18 @@ class DaemonServer(
         images: List<dev.aircontrol.daemon.protocol.AcpImage> = emptyList(),
     ) {
         val agent = acp
+        // codex 那条路：同一个入口（手机发的是同一条 Prompt）
+        codex?.let { cx ->
+            if (text.isBlank()) return
+            println("[daemon] codex 发一轮：${text.take(40)}")
+            agentScope.launch {
+                runCatching { cx.send(text) }.onFailure { e ->
+                    println("[daemon] codex 一轮失败：${e.message}")
+                    pushToClient(Error("E_AGENT_FAILED", e.message ?: "这一轮失败了"))
+                }
+            }
+            return
+        }
         if (agent == null) {
             // Claude 没有 ACP，但它有**官方的一次性结构化输出**（L3）。
             // 于是手机上的转录视图对它也能用了：问一句、看回答、看这一轮花了多少。
@@ -1909,7 +2045,10 @@ class DaemonServer(
                 // ── 结构化（ACP）会话：转录视图那一条 ───────────────────────
                 is AcpPrompt -> handleAcpPrompt(msg.text, msg.images)
                 // ACP 一个会话同时只有一轮，所以不用带 id（见 AcpCancel 的注释）
-                is AcpCancel -> acp?.cancelTurn()
+                is AcpCancel -> {
+                    acp?.cancelTurn()
+                    codex?.let { agentScope.launch { runCatching { it.interrupt() } } }
+                }
                 is AcpAuth -> handleAcpAuth(msg.methodId)
                 is Ping -> sendJson(
                     // 流量搭心跳的车：心跳本来就有，不用为统计再加一个定时器
