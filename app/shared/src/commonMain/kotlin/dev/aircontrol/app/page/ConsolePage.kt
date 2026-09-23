@@ -88,6 +88,7 @@ import dev.aircontrol.app.store.FLAG_SCREEN_THRIFT
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
 import dev.aircontrol.app.view.AirScreen
+import dev.aircontrol.app.view.AirScreenView
 import dev.aircontrol.app.view.DotState
 import dev.aircontrol.app.view.StatusDot
 import dev.aircontrol.app.view.statusOf
@@ -742,15 +743,37 @@ internal class ConsolePage : Pager() {
                 // 都做成浮层而不是常驻区域：手机屏幕窄，常驻侧边栏会永久吃掉三分之一宽度。
                 // 浮层用 absolutePosition 实现，**纯 Kuikly**——iOS / 鸿蒙端同一份代码。
                 // 页面尺寸先取成局部量：vif 的 lambda 里内层接收者会把 pagerData 遮蔽掉
-                // 屏幕视图可见时唯一要说的：现在只能看，不能点（输入注入属 Stage B）。
-                // 不写这句，用户会去戳画面然后以为坏了。
+                // 屏幕视图底下那行字：**能点 / 不能点**两种形状。
+                //
+                // 为什么必须写：这块画面用户上手就会去戳。
+                // **能点而不说** → 他根本不知道能点（于是白用终端）；
+                // **不能点而不说** → 他会以为坏了、反复戳（"点了没反应"是这个项目的老毛病）。
                 vif({ ctx.connected && ctx.showsScreen() }) {
                     Text {
                         attr {
-                            text("屏幕视图：仅查看 · 暂不支持点击画面（Stage B）")
+                            text(
+                                if (ctx.screenCanClick) {
+                                    "看得见，也点得动：点一下画面 = 在那台机器上点一下"
+                                } else {
+                                    "只能看，点不动 —— " + ctx.screenClickReason
+                                },
+                            )
                             fontSize(11f)
-                            color(Ds.Color2.textDim)
+                            color(if (ctx.screenCanClick) Ds.Color2.textDim else Ds.Color2.warning)
                             marginTop(6f)
+                        }
+                    }
+                    // 缺权限时给一条**现成的路**：请执行端打开那一页设置。
+                    //
+                    // 开关在**那台电脑**上，手机这边做什么都没用 —— 所以这个按钮
+                    // 发一条控制报文过去，由执行端把系统设置打开（见 AirScreenView）。
+                    // 只在执行端说"这一页真能解决"时才显示：按了没用的按钮比没有按钮更糟。
+                    vif({ !ctx.screenCanClick && ctx.screenCanOpenSettings }) {
+                        View {
+                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                            actionButton("去开权限", Ds.Color2.action) {
+                                ctx.screenRef?.view?.openInputPermissionSettings()
+                            }
                         }
                     }
                 }
@@ -1492,6 +1515,24 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 待连的证书指纹（连接串里的 fp）。空 = 明文。 */
     var fpText by observable("")
     var connected by observable(false)
+
+    // ── 屏幕视图的「点哪点哪」 ──
+    //
+    // 三件事都是从**执行端**来的（`/screen` attach 时那条能力帧）：
+    // 能不能点、不能的话缺什么、以及有没有一个"打开设置就能解决"的页面。
+    // 界面据此决定那块提示写成哪种形状（能力必须可见，见 integration-strategy.md §4）。
+
+    /** 执行端能不能注入点击。**默认 false** —— 没拿到能力之前不假装能点。 */
+    var screenCanClick by observable(false)
+
+    /** 不能点时缺什么（执行端给的原话，写给用户看的）。 */
+    var screenClickReason by observable("")
+
+    /** 要不要给「去开权限」——只有执行端说"那一页真能解决"时才 true。 */
+    var screenCanOpenSettings by observable(false)
+
+    /** 拿住屏幕控件的引用，才能请它去打开设置页（同 `terminalRef` 的做法）。 */
+    var screenRef: ViewRef<AirScreenView>? = null
 
     /** 只在本次运行里问一次通知权限（被拒后再刷不该再弹 ✗）。 */
     private var notifyAskedOnce = false
@@ -2431,6 +2472,13 @@ internal class ConsoleCtx(private val pagerId: String) {
                 .onFailure { notifyAskedOnce = false }
         }
         deviceConnected = connected
+        // 断开就把屏幕的输入能力**清回"不能点"**：那是**上一台机器**的答案，
+        // 留着它会让下一个执行端的选择在 attach 之前显示成别人的结论。
+        if (!connected) {
+            screenCanClick = false
+            screenClickReason = ""
+            screenCanOpenSettings = false
+        }
         terminal = device.terminal
         screenshotUri = device.screenshotUri
         pendingApproval = device.pendingApproval
@@ -3390,11 +3438,21 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
                 maxFps(5)
             }
         }
+        // 拿住控件引用：缺「辅助功能」时要请它去**执行端**打开那一页设置
+        // （开关在那台电脑上，手机这边做什么都没用）。做法同 `terminalRef`。
+        ref { ctx.screenRef = it }
         event {
             // 通道自己的状态（「终端已连接/已断开」）单独放，
             // 不覆盖顶栏那个连接状态——两者是两件事：
             // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
             status { ctx.terminalStatus = it }
+
+            // 能不能点、缺什么 —— 执行端 attach 时推过来的。
+            input {
+                ctx.screenCanClick = it.canClick
+                ctx.screenClickReason = it.clickReason
+                ctx.screenCanOpenSettings = it.canOpenSettings
+            }
         }
     }
 }

@@ -1054,6 +1054,10 @@ class DaemonServer(
                     putJsonObject("click") {
                         put("available", hostInput.click.available)
                         put("reason", hostInput.click.reason)
+                        // 「去开权限」这个按钮**只在那一页真能解决问题时**才让界面显示。
+                        // 别的失败原因（没有图形界面 / 这个平台还没做注入）给它按钮
+                        // 等于让用户白跑一趟（见 HostInput.permissionSettings 的注释）。
+                        put("openSettings", hostInput.permissionSettings != null)
                     }
                     putJsonObject("text") {
                         put("available", hostInput.text.available)
@@ -1172,25 +1176,46 @@ class DaemonServer(
             }
 
             // 缺权限时给用户一条现成的路：直接把系统设置那一页打开
-            "input-permission" -> openAccessibilitySettings()
+            "input-permission" -> openInputSettings()
         }
     }
 
     /**
-     * 打开 macOS「辅助功能」设置页。
+     * 打开**能解决当前问题**的那一页系统设置。
      *
      * 为什么值得做：缺权限时用户要**自己找**到那个开关（系统设置 → 隐私与安全性 →
-     * 辅助功能），很容易找不到就放弃了。既然我们已经知道缺什么，
+     * 辅助功能），很容易找不到就放弃了。既然执行端已经知道缺什么，
      * 就该把他直接送到那一页 —— 这正是"替用户把路铺好"。
+     *
+     * ⚠️ 页面地址**由 [HostInput] 给**，不在这里按 os.name 猜：
+     * "该开哪个开关"是那项能力自己的知识，而且**没有能解决问题的页面时就不该开**
+     * （否则我们会给用户弹出一个跟他问题无关的设置窗口 ✗）。
      */
-    private fun openAccessibilitySettings() {
-        val os = System.getProperty("os.name").orEmpty()
-        val url = when {
-            os.startsWith("Mac", ignoreCase = true) ->
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-            else -> return
+    private fun openInputSettings() {
+        val url = hostInput.permissionSettings
+        if (url == null) {
+            println("[daemon] /screen 没有可打开的权限设置页 —— 这项能力不是靠开权限解决的")
+            return
         }
+        // ⚠️ **必须用 `/usr/bin/open`，不能用 `Desktop.browse`** —— 实测（2026-09-22，真机）：
+        //
+        // `Desktop.browse("x-apple.systempreferences:…")` **返回成功、屏幕上却什么都没发生** ✗
+        // （`System Settings` 进程根本没起来）。也就是说：用户按了「去开权限」，
+        // 手机这边日志写着"请用户去开权限"，**而他那台电脑上一点动静都没有** ✗ ——
+        // 这正是这个项目最不该有的那种反馈（"点了没反应"，而且比静默更糟：
+        // 它**看起来成功了**，用户会以为是自己找错了地方）。
+        //
+        // `/usr/bin/open` 走的是同一条深链，实测能把那一页拉起来 ✓（判据：`System Settings` 进程出现）。
+        val opened = runCatching {
+            ProcessBuilder("/usr/bin/open", url).start().waitFor() == 0
+        }.getOrDefault(false)
+        if (opened) {
+            println("[daemon] /screen 请用户去开权限：$url")
+            return
+        }
+        // 兜底：没有 `/usr/bin/open` 的桌面环境（Linux/Windows）退回 AWT 那条路
         runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+            .onSuccess { println("[daemon] /screen 请用户去开权限（Desktop.browse）：$url") }
             .onFailure { println("[daemon] 打不开设置页：${it.message}（手动去 系统设置 → 隐私与安全性 → 辅助功能）") }
     }
 

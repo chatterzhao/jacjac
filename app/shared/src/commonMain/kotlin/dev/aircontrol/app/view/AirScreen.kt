@@ -34,6 +34,22 @@ class AirScreenView : DeclarativeBaseView<AirScreenAttr, AirScreenEvent>() {
         }
     }
 
+    /**
+     * 请执行端打开**能解决"点不动"的那一页系统设置**（macOS 是「辅助功能」）。
+     *
+     * 为什么让执行端开、而不是手机自己想办法：那个开关在**那台电脑**上，
+     * 手机这边做什么都没用。执行端知道缺什么，就该由它把用户送到那一页
+     * （见 `HostInput.permissionSettings`）。
+     *
+     * ⚠️ 界面**只在能力上报说"这一页能解决问题"时**才该显示入口 ——
+     * 一个按了没用的按钮比不给按钮更糟。
+     */
+    fun openInputPermissionSettings() {
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("input-permission", "{}")
+        }
+    }
+
     companion object {
         /** 必须与原生侧注册名完全一致。 */
         const val VIEW_NAME = "AirScreen"
@@ -98,10 +114,56 @@ class AirScreenEvent : Event() {
         }
     }
 
+    /**
+     * 输入注入能力（执行端 attach 时推过来的那条 `{"type":"input"}`）。
+     *
+     * 界面据此决定那块提示是"点哪点哪"还是"只能看，点不动 —— 缺什么"，
+     * 以及要不要给「去开权限」。
+     */
+    fun input(handler: (ScreenInput) -> Unit) {
+        register(EVENT_INPUT) {
+            val o = it as? JSONObject
+            handler(
+                ScreenInput(
+                    canClick = o?.optBoolean("canClick") ?: false,
+                    clickReason = o?.optString("clickReason") ?: "",
+                    canOpenSettings = o?.optBoolean("canOpenSettings") ?: false,
+                ),
+            )
+        }
+    }
+
     companion object {
         const val EVENT_STATUS = "status"
+        const val EVENT_INPUT = "input"
     }
 }
+
+/**
+ * `/screen` 通道上报的**输入注入能力**。
+ *
+ * ## 为什么这东西必须一路传到界面
+ *
+ * 屏幕视图最难受的状态是"**看得见、点不动**" ✗ —— 如果只是静默不响应，
+ * 用户会以为功能坏了。所以：能不能点、不能的话缺什么、以及
+ * **有没有一个"打开设置就能解决"的页面**，三件事都要到界面上
+ * （`integration-strategy.md` §4「能力必须可见」）。
+ *
+ * 默认值一律是"不能点"：解析失败时**不假装能点** —— 让用户点一下没反应，
+ * 比让他看到"这里点不动，因为……"糟糕得多。
+ */
+data class ScreenInput(
+    val canClick: Boolean = false,
+    val clickReason: String = "",
+    /**
+     * 「去开权限」该不该出现。
+     *
+     * **只有执行端说"那一页真能解决"时才是 true** ——
+     * 别的失败原因（没有图形界面、这个平台还没做注入）给它一个按钮，
+     * 等于让用户白跑一趟。
+     */
+    val canOpenSettings: Boolean = false,
+)
 
 /** 声明式用法：`AirScreen { attr { size(w, h); host(...) } }` */
 fun ViewContainer<*, *>.AirScreen(init: AirScreenView.() -> Unit) {

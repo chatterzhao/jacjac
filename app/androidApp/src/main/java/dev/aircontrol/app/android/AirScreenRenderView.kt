@@ -8,9 +8,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.view.MotionEvent
 import android.view.View
 import com.tencent.kuikly.core.render.android.export.IKuiklyRenderViewExport
 import com.tencent.kuikly.core.render.android.export.KuiklyRenderCallback
+import dev.aircontrol.app.view.ScreenTap
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
@@ -18,6 +20,7 @@ import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readBytes
+import io.ktor.websocket.readText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.nio.ByteBuffer
+import kotlin.math.hypot
 
 /**
  * 屏幕画面控件（Kuikly 自定义 View 的 Android 实现，ADR-10）。
@@ -58,11 +62,62 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var maxFps = 5
 
     private var statusCallback: KuiklyRenderCallback? = null
+
+    /**
+     * 输入注入能力（执行端 attach 时推的 `{"type":"input"}`）转发给页面的回调。
+     *
+     * 与 [statusCallback] 一样，**从后台线程调**（socket 那条协程）——
+     * 碰 Kuikly 的东西绝不能在主线程（见 `docs/kuikly-thread-discipline.md`）。
+     */
+    private var inputCallback: KuiklyRenderCallback? = null
+
+    /**
+     * 现在能不能点（执行端说的）。
+     *
+     * `@Volatile`：写在 socket 协程里，读在**主线程**的 `onTouchEvent` 里。
+     * 默认 false = 不能点 —— **没拿到能力之前不假装能点**。
+     */
+    @Volatile
+    private var canClick = false
+
+    /** 「去开权限」入口该不该出现（只有执行端说"那一页能解决"时才是 true）。 */
+    @Volatile
+    private var canOpenSettings = false
+
     private var scope: CoroutineScope? = null
     private var client: HttpClient? = null
     private var socket: DefaultClientWebSocketSession? = null
     private var connected = false
     private var connectedEndpoint = ""
+
+    // ── 触摸 → 点击 ──
+
+    /** 一次「点」的判定：按下到抬起之间没有明显移动才算（否则那是在滚动/拖）。 */
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
+
+    /** 超过这个距离就不算"点一下"了（View 标准值，和系统手势一致）。 */
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+
+    /**
+     * 手指底下那个圈。
+     *
+     * 为什么值得画：这个项目被反馈过一次「点了感觉没点到」✗。屏幕上的点击尤其如此 ——
+     * 它要经过一条网络到另一台机器，**这边不给反馈，用户就不知道那一下到底发出去没有**。
+     */
+    private var tapX = -1f
+    private var tapY = -1f
+    private val tapPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 4f
+        color = Color.argb(220, 255, 255, 255)
+    }
+    private val clearTap = Runnable {
+        tapX = -1f
+        tapY = -1f
+        invalidate()
+    }
 
     /** 正在连的地址（连接异步，"连上之前"这段时间也得挡住重复发起）。 */
     private var connectingEndpoint: String? = null
@@ -122,6 +177,10 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             statusCallback = propValue as KuiklyRenderCallback
             true
         }
+        "input" -> {
+            inputCallback = propValue as KuiklyRenderCallback
+            true
+        }
         else -> super.setProp(propKey, propValue)
     }
 
@@ -129,6 +188,12 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         when (method) {
             "keyframe" -> {
                 sendKeyframe()
+                null
+            }
+            // 请执行端打开「辅助功能」设置页（缺权限时用户唯一的出路）
+            "input-permission" -> {
+                android.util.Log.d(TAG, "请执行端打开输入权限设置页")
+                sendControl("""{"type":"input-permission"}""")
                 null
             }
             else -> super.call(method, params, callback)
@@ -208,6 +273,10 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                             compose(bytes)
                             invalidate()
                         }
+                    } else if (frame is Frame.Text) {
+                        // 控制报文（目前只有「能不能点」那条）——**在后台线程处理**，
+                        // 它要回调进 Kuikly，而主线程碰 Kuikly 必崩（见线程纪律那篇）。
+                        handleControl(frame.readText())
                     }
                 }
                 notifyStatus("屏幕已断开")
@@ -281,9 +350,116 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     private fun sendKeyframe() {
         if (keyframePending) return
-        val ws = socket ?: return
+        if (socket == null) return
         keyframePending = true
-        scope?.launch { runCatching { ws.send(Frame.Text("""{"type":"keyframe"}""")) } }
+        sendControl("""{"type":"keyframe"}""")
+    }
+
+    /**
+     * 发一条 `/screen` 控制报文。
+     *
+     * socket 不在就**丢掉**：这条通道是尽力而为的（画面本身断了，控制报文也没有意义），
+     * 而让调用方到处判空只会把错误处理撒得到处都是。
+     */
+    private fun sendControl(text: String) {
+        val ws = socket ?: return
+        scope?.launch { runCatching { ws.send(Frame.Text(text)) } }
+    }
+
+    // ---- 触摸 → 点击 ----
+
+    /**
+     * 点一下画面 = 在**那台机器**上点一下。
+     *
+     * 两条纪律：
+     * ① **不能点的时候不吃手势**（返回 false）—— 让外面的滚动照常工作，
+     *    也免得用户以为"这里能点、只是没反应"；
+     * ② **主线程里不许碰 Kuikly**：这一支只发帧（协程）和画那个圈；
+     *    能力回调走 socket 那条后台协程（见 [handleControl]）。
+     */
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        // 执行端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
+        if (!canClick) return false
+        val bitmap = canvasBitmap ?: return false
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                moved = false
+                true
+            }
+            // 移动超过两个 slop 就不算"点一下"了 —— 那是用户在滚动/拖动。
+            // （这里先只做点：拖动/滚动属下一片。）
+            MotionEvent.ACTION_MOVE -> {
+                if (hypot(event.x - downX, event.y - downY) > touchSlop * 2) moved = true
+                true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!moved) sendTap(event.x, event.y, bitmap)
+                true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                moved = true
+                true
+            }
+            else -> super.onTouchEvent(event)
+        }
+    }
+
+    /**
+     * 把这一下换算成**帧内归一化坐标**发出去。
+     *
+     * 换算是纯函数（[ScreenTap]，单独测过）—— 这类几何错误从截图上根本看不出来，
+     * 只有真在桌面上点才知道偏了。
+     */
+    private fun sendTap(x: Float, y: Float, bitmap: Bitmap) {
+        val point = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y)
+        if (point == null) {
+            // 点在黑边上（画面之外）：**不发**。夹住会让桌面"跟着动一下"，
+            // 而用户点的明明是黑边 —— 没反应至少是诚实的。
+            android.util.Log.d(TAG, "点在画面之外（黑边），没发：($x, $y)")
+            return
+        }
+        val (nx, ny) = point
+        markTap(x, y)
+        android.util.Log.d(
+            TAG,
+            "点击 → 归一化 ($nx, $ny)  [面板 ${width}x$height 图 ${bitmap.width}x${bitmap.height}]",
+        )
+        sendControl("""{"type":"click","x":$nx,"y":$ny}""")
+    }
+
+    /**
+     * `/screen` 上的控制报文（文本 JSON）。
+     *
+     * 目前只有一条：执行端 attach 时推的**输入注入能力** ——
+     * 能不能点、不能的话缺什么、以及要不要给「去开权限」。
+     */
+    private fun handleControl(text: String) {
+        val obj = runCatching { JSONObject(text) }.getOrNull() ?: return
+        if (obj.optString("type") != "input") return
+        val click = obj.optJSONObject("click")
+        canClick = click?.optBoolean("available") ?: false
+        canOpenSettings = click?.optBoolean("openSettings") ?: false
+        val reason = click?.optString("reason").orEmpty()
+        android.util.Log.d(TAG, "能力：click=$canClick openSettings=$canOpenSettings 因为 $reason")
+        // ⚠️ 这条是在 socket 协程上（后台线程）调的 —— 只有后台线程才准碰 Kuikly。
+        inputCallback?.invoke(
+            mapOf(
+                "canClick" to canClick,
+                "clickReason" to reason,
+                "canOpenSettings" to canOpenSettings,
+            ),
+        )
+    }
+
+    /** 手指底下留个圈，让用户知道这一下发出去了（以及发到哪儿了）。 */
+    private fun markTap(x: Float, y: Float) {
+        tapX = x
+        tapY = y
+        invalidate()
+        removeCallbacks(clearTap)
+        postDelayed(clearTap, 260)
     }
 
     private fun notifyStatus(text: String) {
@@ -323,6 +499,8 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             )
         }
         canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
+        // 刚点过的那一下：在手指底下留个圈，260ms 后自己消失
+        if (tapX >= 0f) canvas.drawCircle(tapX, tapY, 24f, tapPaint)
     }
 
     override fun onDetachedFromWindow() {
@@ -356,3 +534,6 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
  */
 private const val MAX_FRAME_DIM = 4096
 private const val MAX_FRAME_PIXELS = 16_000_000L
+
+/** 点击那条路的日志标签（与 `AirScreenSize` 同一个用法：现场问题时直接可查）。 */
+private const val TAG = "AirScreenTap"
