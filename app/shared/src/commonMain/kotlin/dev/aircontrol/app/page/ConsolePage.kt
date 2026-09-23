@@ -1008,10 +1008,15 @@ internal class ConsolePage : Pager() {
                             // 修饰键：**Shift+Tab / Ctrl+C 这类才是有用的那半边** ✓
                             //
                             // ⚠️ 与终端那条键条**不共用状态**（`ctx.screenShiftOn` 等是独立字段）——
-                            // 两条通道去向不同，共用一个开关会变成"给终端加了 Shift，
-                            // 屏幕这边也跟着变"，而用户根本看不出发生了什么 ✗。
+                            // 两条通道去向不同，共用一个开关会变成「给终端加了 Shift，
+                            // 屏幕这边也跟着变」，而用户根本看不出发生了什么 ✗。
+                            //
+                            // ⚠️ **必须独占一行**：父容器是横向的，直接塞进来会和主键条
+                            // 拼成一行 —— 真机实测（2026-09-23）：`SHIFT` 勉强露在最右边，
+                            // **CTRL / ALT 被整个挤出屏幕** ✗（看不见 = 点不到 = 白做 ✓→✗）。
+                            // 用 column 包一层就不会被父容器的方向摆布 ✓。
                             View {
-                                attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
+                                attr { flexDirectionColumn(); marginTop(4f) }
                                 modifierButton("SHIFT", ctx.screenShiftOn, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenShiftOn = !ctx.screenShiftOn
                                 }
