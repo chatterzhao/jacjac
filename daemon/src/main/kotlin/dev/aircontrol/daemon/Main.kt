@@ -46,6 +46,7 @@ import dev.aircontrol.daemon.protocol.FileChunk
 import dev.aircontrol.daemon.protocol.FileContent
 import dev.aircontrol.daemon.protocol.FileDownload
 import dev.aircontrol.daemon.protocol.FileRead
+import dev.aircontrol.daemon.files.FileSearch as LocalFileSearch
 import dev.aircontrol.daemon.protocol.FileSearch
 import dev.aircontrol.daemon.protocol.FileWrite
 import dev.aircontrol.daemon.protocol.FileWriteResult
@@ -2051,29 +2052,32 @@ class DaemonServer(
     private suspend fun WebSocketSession.handleFileSearch(query: String) {
         if (query.isBlank()) return
         val session = codex
-        if (session == null) {
-            sendJson(
-                Error(
-                    "E_NO_FILE_SEARCH",
-                    "文件搜索要 codex 会话（app-server 自带索引）—— 现在这个会话不支持。" +
-                        "打开 Codex 再试，或者直接把路径打出来。",
-                ),
-            )
-            return
-        }
         val root = agentCwd()
-        println("[daemon] 文件搜索：\"$query\"（root=$root）")
-        val hits = runCatching { session.fuzzyFileSearch(query, listOf(root)) }
-            .onFailure { println("[daemon] 文件搜索失败：${it::class.simpleName}: ${it.message}") }
-            .getOrDefault(emptyList())
-            .filter { it.matchType == "file" }   // 目录先不给：插进输入框的应该是文件
-            .take(20)
+        println("[daemon] 文件搜索：\"$query\"（root=$root，codex=${session != null}）")
+        // **两条路，codex 优先、执行端兜底** ✓：
+        // · codex 会话 → 用它自带的索引（更快、它自己维护 ✓）；
+        // · 其它会话（Claude / Gemini / …）→ 用执行端自己那份有界搜索 ✓
+        //   —— "想引用一个文件"跟用哪个 AI **毫无关系** ✗，以前这里只回一句
+        //   「文件搜索要 codex 会话」，等于这个功能对别的 CLI 是死的 ✗。
+        val hits = if (session != null) {
+            runCatching { session.fuzzyFileSearch(query, listOf(root)) }
+                .onFailure { println("[daemon] 文件搜索失败（codex）：${it::class.simpleName}: ${it.message}") }
+                .getOrDefault(emptyList())
+                .filter { it.matchType == "file" }   // 目录先不给：插进输入框的应该是文件
+                .map { it.path }
+                .ifEmpty {
+                    // codex 没给结果（索引还没建好之类 ✓）→ 兜底也走一遍 ✓
+                    LocalFileSearch.search(java.io.File(root), query)
+                }
+        } else {
+            LocalFileSearch.search(java.io.File(root), query)
+        }.take(20)
         println("[daemon] 文件搜索命中 ${hits.size} 条")
         sendJson(
             FileSearchResult(
                 query = query,
-                paths = hits.map { it.path },
-                names = hits.map { it.fileName },
+                paths = hits,
+                names = hits.map { it.substringAfterLast('/') },
             ),
         )
     }
