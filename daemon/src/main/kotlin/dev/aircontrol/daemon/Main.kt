@@ -128,6 +128,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -1293,7 +1294,12 @@ class DaemonServer(
             // 具名按键（方向键/ESC/回车…）→ 宿主的当前焦点。
             "key" -> {
                 val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: return
-                hostInput.key(name)
+                // 修饰键：`mods: ["shift","ctrl", …]`（可选 —— 老客户端不带这个字段，
+                // 那就等于"不按修饰键"，行为与以前一致 ✓）
+                val mods = obj["mods"]?.jsonArray
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    .orEmpty()
+                hostInput.key(name, mods)
                 // 认不出的名字**如实说**（否则用户只会看到"按了没反应"，而原因在日志里 ✗）
                 val known = name.uppercase() in setOf(
                     "ESC", "ESCAPE", "TAB", "ENTER", "RETURN", "SPACE", "BACKSPACE", "DELETE",
@@ -1301,7 +1307,9 @@ class DaemonServer(
                     "PAGEUP", "PAGEDOWN",
                 ) || Regex("^F([1-9]|1[0-2])$").matches(name.uppercase())
                 println(
-                    "[daemon] /screen 按键 $name" +
+                    "[daemon] /screen 按键 " +
+                        (if (mods.isEmpty()) "" else mods.joinToString("+", postfix = "+") { it }) +
+                        name +
                         if (known) "" else "（**认不出这个名字**，什么都没做）",
                 )
             }

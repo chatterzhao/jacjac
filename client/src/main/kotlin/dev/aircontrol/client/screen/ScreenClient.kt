@@ -95,9 +95,10 @@ class ScreenClient(
      * 而参考客户端**发不出来** —— 于是"手机上按 ESC 到底有没有送到"这件事，
      * 只能靠手机自己验，脚本和测试都插不上手 ✗。
      */
-    suspend fun sendKey(name: String) {
+    suspend fun sendKey(name: String, mods: List<String> = emptyList()) {
         val s = ws ?: return
-        s.send(Frame.Text("""{"type":"key","name":"$name"}"""))
+        val modJson = if (mods.isEmpty()) "" else mods.joinToString(",", prefix = ",\"mods\":[", postfix = "]") { "\"$it\"" }
+        s.send(Frame.Text("""{"type":"key","name":"$name"$modJson}"""))
     }
 
     /**

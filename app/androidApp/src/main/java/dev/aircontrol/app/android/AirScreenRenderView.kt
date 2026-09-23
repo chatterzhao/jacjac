@@ -271,10 +271,29 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             // 具名按键（ESC/TAB/方向键/回车…）。params 就是**名字本身**；
             // 报文用 org.json 拼（名字虽然是自己写的常量，但没理由在这儿手写转义）。
             "key" -> {
-                val name = params.orEmpty()
+                // params 有两种形态：老的**裸名字**（"TAB"），和带修饰键的 JSON
+                // （`{"name":"TAB","mods":["shift"]}`）。两种都要认 ——
+                // 只认新的话，旧版本的调用方会静默失效 ✗。
+                val raw = params.orEmpty()
+                val name: String
+                val mods: List<String>
+                if (raw.startsWith("{")) {
+                    val o = runCatching { JSONObject(raw) }.getOrNull()
+                    name = o?.optString("name").orEmpty()
+                    mods = o?.optJSONArray("mods")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { m -> m.isNotEmpty() } }
+                    }.orEmpty()
+                } else {
+                    name = raw
+                    mods = emptyList()
+                }
                 if (name.isNotEmpty()) {
-                    android.util.Log.d(TAG, "按键 → 执行端 $name")
-                    sendControl(JSONObject().put("type", "key").put("name", name).toString())
+                    android.util.Log.d(TAG, "按键 → 执行端 $name" + if (mods.isEmpty()) "" else "（修饰键 $mods）")
+                    val frame = JSONObject().put("type", "key").put("name", name)
+                    if (mods.isNotEmpty()) {
+                        frame.put("mods", org.json.JSONArray(mods))
+                    }
+                    sendControl(frame.toString())
                 }
                 null
             }

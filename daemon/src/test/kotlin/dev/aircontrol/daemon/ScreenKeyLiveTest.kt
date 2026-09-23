@@ -103,6 +103,75 @@ class ScreenKeyLiveTest {
         }
     }
 
+    /**
+     * **修饰键**：`Shift+Tab` 必须变成 `ESC [ Z`（不是 `\t` ✓）。
+     *
+     * 为什么这条比"位算对了"更重要：位算错**不会报错**，只会让对面做**另一件事** ✗ ——
+     * `Tab` 与 `Shift+Tab` 在 TUI 里常常是相反方向，`Ctrl+C` 更是完全不同的命令 ✗。
+     * 所以判据只能是**目标端收到的字节** ✓。
+     */
+    @Test
+    fun `修饰键真的改变了目标端收到的字节`() = runBlocking {
+        if (System.getenv("AIRCONTROL_LIVE_KEY") != "1") {
+            println("[skip] 真机修饰键检查默认不跑。见 KDoc")
+            return@runBlocking
+        }
+        val reporter = File(System.getenv("AIRCONTROL_KEY_REPORTER") ?: "/tmp/ac-key-out.txt")
+        assertTrue(reporter.isFile, "记录器文件不存在：${reporter.path}")
+
+        val engine = DaemonServer(
+            gate = testGate.gate,
+            port = 0,
+            pin = PinCode(fixed = PIN),
+            registry = SessionRegistry(
+                File.createTempFile("aircontrol-mod-sessions", ".tsv").apply { deleteOnExit() },
+            ),
+        ).start(wait = false)
+        val got = LinkedHashMap<String, String>()
+        try {
+            val port = engine.resolvedConnectors().first().port
+            ScreenClient(host = "127.0.0.1", port = port, pin = PIN, maxWidth = 320, maxFps = 2).use { client ->
+                client.connect()
+                client.awaitFrame(timeoutMs = 10_000)
+                var cursor = reporter.readBytes().size
+                // 三组对照：光 TAB / Shift+TAB / Ctrl+C
+                for ((label, name, mods) in listOf(
+                    Triple("TAB", "TAB", emptyList()),
+                    Triple("Shift+TAB", "TAB", listOf("shift")),
+                    Triple("Ctrl+C", "C", listOf("ctrl")),
+                )) {
+                    client.sendKey(name, mods)
+                    delay(700)
+                    val now = reporter.readBytes()
+                    got[label] = String(
+                        now.copyOfRange(cursor.coerceAtMost(now.size), now.size),
+                        Charsets.UTF_8,
+                    ).trim().replace("\n", " | ")
+                    cursor = now.size
+                    println("[带外] $label → ${got[label]}")
+                }
+            }
+        } finally {
+            runCatching { engine.stop(500, 2_000) }
+        }
+
+        // ⚠️ 跑之前**先把记录器重启一次**（它会把文件覆盖成 READY）——
+        // 否则上一次运行的尾巴会被算进这一轮的窗口里 ✗（实测踩到：上一次的 `ESC[Z`
+        // 被当成了"光 TAB 的结果"，看起来像"TAB 变成了 Shift+TAB" ✗）。
+        assertTrue(got.getValue("TAB").contains("b'\\t'"), "光 TAB 该是制表符：${got["TAB"]}")
+        // ★ 关键：加了 shift 之后**不能再是 Tab**，而要变成 ESC [ Z
+        assertTrue(
+            got.getValue("Shift+TAB").contains("b'Z'"),
+            "Shift+TAB 没变成 ESC[Z —— 说明修饰键没送到（目前只到了：${got["Shift+TAB"]}）",
+        )
+        assertTrue(!got.getValue("Shift+TAB").contains("b'\\t'"), "Shift+TAB 不该还是制表符：${got["Shift+TAB"]}")
+        // Ctrl+C 到达终端的是 0x03（ETX）—— TUI 里最常用的那个中断键 ✓
+        assertTrue(
+            got.getValue("Ctrl+C").contains("b'\\x03'"),
+            "Ctrl+C 该到 0x03（ETX）：${got["Ctrl+C"]}",
+        )
+    }
+
     private val testGate = TestGate()
 
     private companion object {

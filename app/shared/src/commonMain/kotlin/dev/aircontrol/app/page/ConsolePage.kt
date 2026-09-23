@@ -1002,7 +1002,24 @@ internal class ConsolePage : Pager() {
                                 "↵" to "ENTER",
                             )) {
                                 keyButton(k.first, ctx, k.second) {
-                                    ctx.screenRef?.view?.sendKey(k.second)
+                                    ctx.screenRef?.view?.sendKey(k.second, ctx.screenMods())
+                                }
+                            }
+                            // 修饰键：**Shift+Tab / Ctrl+C 这类才是有用的那半边** ✓
+                            //
+                            // ⚠️ 与终端那条键条**不共用状态**（`ctx.screenShiftOn` 等是独立字段）——
+                            // 两条通道去向不同，共用一个开关会变成"给终端加了 Shift，
+                            // 屏幕这边也跟着变"，而用户根本看不出发生了什么 ✗。
+                            View {
+                                attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
+                                modifierButton("SHIFT", ctx.screenShiftOn, Ds.Color2.actionPressed, ctx) {
+                                    ctx.screenShiftOn = !ctx.screenShiftOn
+                                }
+                                modifierButton("CTRL", ctx.screenCtrlOn, Ds.Color2.actionPressed, ctx) {
+                                    ctx.screenCtrlOn = !ctx.screenCtrlOn
+                                }
+                                modifierButton("ALT", ctx.screenAltOn, Ds.Color2.actionPressed, ctx) {
+                                    ctx.screenAltOn = !ctx.screenAltOn
                                 }
                             }
                         }
@@ -2215,6 +2232,18 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 粘滞修饰键的显示状态（权威在原生侧，由 modifiers 事件同步过来）。 */
     var ctrlOn by observable(false)
     var altOn by observable(false)
+
+    /** 屏幕面板自己的修饰键（**与终端那几个分开** —— 两条通道去向不同，见键条那段的注释）。 */
+    var screenShiftOn by observable(false)
+    var screenCtrlOn by observable(false)
+    var screenAltOn by observable(false)
+
+    /** 把当前按下的屏幕修饰键收成一份列表（发每一帧时带上）。 */
+    fun screenMods(): List<String> = buildList {
+        if (screenShiftOn) add("shift")
+        if (screenCtrlOn) add("ctrl")
+        if (screenAltOn) add("alt")
+    }
     var shiftOn by observable(false)
 
     /**
