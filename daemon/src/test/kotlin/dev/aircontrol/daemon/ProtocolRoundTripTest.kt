@@ -70,7 +70,8 @@ class ProtocolRoundTripTest {
         FileContent(path = "src/Main.kt", text = "fun main() {}", sizeBytes = 14, truncatedNote = "只显示了前 1 KB（全文 2 MB）"),
         AgentState(running = true, command = "opencode", atMs = 1L),
         Ping(ts = 1L),
-        Pong(ts = 1L),
+        // screenFps / screenQuality / screenSendMs 都带上：它们是**用户看得见的那行字** ✓
+        Pong(ts = 1L, upBytes = 2, downBytes = 3, screenBytes = 4, screenFps = 3, screenQuality = "low", screenSendMs = 42),
         ListTerminals,
         Terminals(emptyList()),
         ListAiProfiles,

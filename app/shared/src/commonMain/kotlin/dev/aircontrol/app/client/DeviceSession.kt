@@ -79,6 +79,9 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 服务端最近一次报的流量（上行 / 下行 / 屏幕部分）。null = 还没心跳过。
      */
     var traffic: Triple<Long, Long, Long>? = null
+
+    /** 屏幕流状态那行字（心跳带回来；空 = 没在看屏幕 ✓）。 */
+    var screenStatus: String = ""
         private set
     var agentRunning: Boolean = false
         private set
@@ -279,6 +282,13 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         session.onError = { message ->
             status = message
             changed()
+        }
+        session.onScreenStats = { fps, quality, sendMs ->
+            val text = dev.aircontrol.app.view.screenStatusText(fps, quality, sendMs)
+            if (text != screenStatus) {
+                screenStatus = text
+                changed()
+            }
         }
         session.onTraffic = { up, down, screen ->
             traffic = Triple(up, down, screen)
