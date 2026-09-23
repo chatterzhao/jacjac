@@ -285,6 +285,18 @@ internal class MacHostInput : HostInput {
     }
 
     /**
+     * 具名按键 → 注入。键码表与"认不出就不动"的规矩都在 [macKeyCode]（纯函数，单独测）。
+     */
+    override fun key(name: String) {
+        val lib = cg ?: return
+        if (!trusted) return
+        val code = macKeyCode(name) ?: return
+        // down + up 成对：只发 down 会变成"一直按着"
+        post(lib, lib.CGEventCreateKeyboardEvent(null, code.toShort(), true))
+        post(lib, lib.CGEventCreateKeyboardEvent(null, code.toShort(), false))
+    }
+
+    /**
      * 帧内比例 → 本机要滚多少**像素**。**纯函数，单独测**（在 companion 里）。
      *
      * 为什么必须夹住上界：客户端一次手势可能累计出很大的值（手滑、或对面算法出错），
@@ -332,6 +344,44 @@ internal class MacHostInput : HostInput {
          * 用深链而不是让用户自己点三层菜单：缺权限是**用户一定会撞到**的一步，
          * 而"找不到那个开关"就是这个功能最常见的死法。
          */
+        /**
+         * 具名按键 → **macOS 虚拟键码**（`kVK_*`）。纯函数，单独测。
+         *
+         * ⚠️ **认不出就返回 `null`，绝不返回 0**：macOS 的键码 `0` 是 `a` ——
+         * 名字拼错时"往用户对话框里打一个 a"比"没反应"坏得多 ✗。
+         *
+         * 名字与客户端键条上那套（终端通道用的同一套）保持一致。
+         */
+        fun macKeyCode(name: String): Int? = when (name.uppercase()) {
+            "ESC", "ESCAPE" -> 53
+            "TAB" -> 48
+            "ENTER", "RETURN" -> 36
+            "SPACE" -> 49
+            "BACKSPACE", "DELETE" -> 51        // macOS 的 Delete 键 = 退格
+            "FORWARDDELETE" -> 117
+            "UP" -> 126
+            "DOWN" -> 125
+            "LEFT" -> 123
+            "RIGHT" -> 124
+            "HOME" -> 115
+            "END" -> 119
+            "PAGEUP" -> 116
+            "PAGEDOWN" -> 121
+            "F1" -> 122
+            "F2" -> 120
+            "F3" -> 99
+            "F4" -> 118
+            "F5" -> 96
+            "F6" -> 97
+            "F7" -> 98
+            "F8" -> 100
+            "F9" -> 101
+            "F10" -> 109
+            "F11" -> 103
+            "F12" -> 111
+            else -> null
+        }
+
         const val ACCESSIBILITY_SETTINGS_URL =
             "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 

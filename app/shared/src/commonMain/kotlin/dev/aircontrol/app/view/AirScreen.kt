@@ -70,6 +70,20 @@ class AirScreenView : DeclarativeBaseView<AirScreenAttr, AirScreenEvent>() {
         }
     }
 
+    /**
+     * 按一个**具名按键**到执行端的当前焦点（`ESC` / `TAB` / `ENTER` / `UP` / `LEFT` …）。
+     *
+     * 为什么不能拿文字那条路凑：方向键、ESC、回车在多数应用里**不是字符、是命令**
+     * （菜单、列表选择、对话框按钮）。名字与终端键条用的是同一套，
+     * 执行端认不出就什么都不做（见 daemon 的 `macKeyCode`）。
+     */
+    fun sendKey(name: String) {
+        if (name.isEmpty()) return
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("key", name)
+        }
+    }
+
     companion object {
         /** 必须与原生侧注册名完全一致。 */
         const val VIEW_NAME = "AirScreen"

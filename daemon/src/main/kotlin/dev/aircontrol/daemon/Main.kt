@@ -1256,6 +1256,22 @@ class DaemonServer(
                 }
             }
 
+            // 具名按键（方向键/ESC/回车…）→ 宿主的当前焦点。
+            "key" -> {
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: return
+                hostInput.key(name)
+                // 认不出的名字**如实说**（否则用户只会看到"按了没反应"，而原因在日志里 ✗）
+                val known = name.uppercase() in setOf(
+                    "ESC", "ESCAPE", "TAB", "ENTER", "RETURN", "SPACE", "BACKSPACE", "DELETE",
+                    "FORWARDDELETE", "UP", "DOWN", "LEFT", "RIGHT", "HOME", "END",
+                    "PAGEUP", "PAGEDOWN",
+                ) || Regex("^F([1-9]|1[0-2])$").matches(name.uppercase())
+                println(
+                    "[daemon] /screen 按键 $name" +
+                        if (known) "" else "（**认不出这个名字**，什么都没做）",
+                )
+            }
+
             // 缺权限时给用户一条现成的路：直接把系统设置那一页打开
             "input-permission" -> openInputSettings()
         }

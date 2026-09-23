@@ -57,6 +57,20 @@ interface HostInput : AutoCloseable {
     fun mouseUp(nx: Double, ny: Double, button: Button = Button.LEFT) {}
 
     /**
+     * 按一个**具名按键**（`escape` / `return` / `tab` / `up` / `left` …）到宿主的当前焦点。
+     *
+     * 为什么要有它：`text` 那条路只能"打出一串字符" —— **方向键、ESC、回车这些
+     * 在多数应用里不是字符，是命令**（菜单、列表选择、对话框按钮）✗。
+     * 用 `CGEventKeyboardSetUnicodeString` 塞 `\u001b` 之类的做法不可靠：
+     * 能不能生效取决于那个应用怎么读键盘。
+     *
+     * ⚠️ **认不出的名字一律什么都不做**（各平台实现自己判）—— 名字拼错了就"没反应"，
+     * 绝不能退化成"随便按一个键"：macOS 的虚拟键码 `0` 是 `a`，
+     * 往别人的对话框里凭空打一个 `a` 比不生效坏得多 ✗。
+     */
+    fun key(name: String) {}
+
+    /**
      * 在归一化位置 (nx, ny) **滚动**。[dyNorm] 是"**要看后面的内容**"方向的量，
      * 以**帧高的比例**表示（0.5 = 往下翻半屏）。
      *

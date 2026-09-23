@@ -268,6 +268,16 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 }
                 null
             }
+            // 具名按键（ESC/TAB/方向键/回车…）。params 就是**名字本身**；
+            // 报文用 org.json 拼（名字虽然是自己写的常量，但没理由在这儿手写转义）。
+            "key" -> {
+                val name = params.orEmpty()
+                if (name.isNotEmpty()) {
+                    android.util.Log.d(TAG, "按键 → 执行端 $name")
+                    sendControl(JSONObject().put("type", "key").put("name", name).toString())
+                }
+                null
+            }
             else -> super.call(method, params, callback)
         }
 
