@@ -98,6 +98,65 @@ object FileReader {
         else -> "%.1f MB".format(bytes / 1024.0 / 1024.0)
     }
 
+    // ── 下载（任意文件，分块发） ──────────────────────────────────────────
+
+    /** 一条 WS 帧带多少字节。256KB → base64 之后约 350KB，帧不大也不至于碎成一堆。 */
+    const val CHUNK_BYTES: Int = 256 * 1024
+
+    /** 下载上限。再大就不该走"手机存一份"这条路了（那是同步盘的活）。 */
+    const val MAX_DOWNLOAD_BYTES: Long = 32L * 1024 * 1024
+
+    /**
+     * 下载前的检查。[read] 的检查它都要，另外多一条**下载上限**。
+     *
+     * 单独一步的意义：**在开始发之前**就告诉手机"这个不行、为什么" ——
+     * 发到一半才失败的话，手机上会留下一个**半截文件** ✗（用户以为拿到了）。
+     */
+    fun prepareDownload(path: String, cwd: String): Download {
+        if (path.isBlank()) return Download.Failure("路径是空的")
+        val raw = File(path)
+        val file = if (raw.isAbsolute) raw else File(cwd, path)
+        if (!file.exists()) return Download.Failure("找不到：${file.path}")
+        if (file.isDirectory) return Download.Failure("这是一个目录（不是文件）：${file.path}")
+        if (!file.isFile) return Download.Failure("不是普通文件（设备 / 套接字之类）：${file.path}")
+        val size = file.length()
+        if (size > MAX_DOWNLOAD_BYTES) {
+            return Download.Failure(
+                "文件太大（${humanSize(size)}，上限 ${humanSize(MAX_DOWNLOAD_BYTES)}）—— " +
+                    "这么大的东西不适合走手机存一份。",
+            )
+        }
+        return Download.Ok(file = file, name = file.name, sizeBytes = size)
+    }
+
+    /**
+     * 读第 [index] 块（从 0 开始）。
+     *
+     * **按固定偏移读**（不做流式状态）：这样"重发某一块"将来是可能的，
+     * 而且调用方在任何时刻都能算出剩下多少 ✓。
+     */
+    fun readChunk(file: File, index: Int, chunkBytes: Int = CHUNK_BYTES): ByteArray {
+        val offset = index.toLong() * chunkBytes
+        if (offset >= file.length()) return ByteArray(0)
+        val want = minOf(chunkBytes.toLong(), file.length() - offset).toInt()
+        val buf = ByteArray(want)
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            raf.seek(offset)
+            raf.readFully(buf)
+        }
+        return buf
+    }
+
+    /** 下载的分块数（界面/日志用得上，也方便测试算期望值）。 */
+    fun chunkCount(sizeBytes: Long, chunkBytes: Int = CHUNK_BYTES): Int =
+        if (sizeBytes <= 0) 0 else ((sizeBytes + chunkBytes - 1) / chunkBytes).toInt()
+
+    /** 下载准备的结果。 */
+    sealed interface Download {
+        data class Ok(val file: File, val name: String, val sizeBytes: Long) : Download
+        data class Failure(val reason: String) : Download
+    }
+
     /** 读的结果。**成功与失败分开**：失败了要能把原因原样转达给手机。 */
     sealed interface Result {
         data class Ok(val text: String, val sizeBytes: Long, val truncatedNote: String?) : Result

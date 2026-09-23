@@ -1,5 +1,6 @@
 package dev.aircontrol.client.session
 
+import dev.aircontrol.client.protocol.FileDownload
 import dev.aircontrol.client.protocol.FileRead
 import dev.aircontrol.client.protocol.FileSearch
 import dev.aircontrol.client.protocol.AirMessage
@@ -238,6 +239,12 @@ class AirSession(
      *
      * 读不成时 daemon 回 `E_FILE_READ` 而不是空内容 —— "读不到"和"空文件"是两件事。
      */
+    /** 把那台机器上的一个文件分块发过来（手机上存成文件）。 */
+    suspend fun fileDownload(path: String) {
+        ensureReady()
+        send(encodeMessage(FileDownload(path)))
+    }
+
     suspend fun fileRead(path: String) {
         ensureReady()
         send(encodeMessage(FileRead(path)))

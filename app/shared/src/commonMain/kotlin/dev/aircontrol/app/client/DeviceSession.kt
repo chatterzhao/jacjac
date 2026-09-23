@@ -12,6 +12,7 @@ import dev.aircontrol.app.protocol.AcpEvent
 import dev.aircontrol.app.protocol.AcpPlanEntryInfo
 import dev.aircontrol.app.protocol.AcpImage
 import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.protocol.FileChunk
 import dev.aircontrol.app.protocol.FileContent
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.AiProfileInfo
@@ -128,6 +129,14 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 读文件失败的原因（非空就显示它，而不是显示一块空白） */
     var fileReadError: String = ""
 
+    /** 下载状态一行（进度 / 存到哪了 / 失败原因）。空 = 没在下载。 */
+    var downloadNote: String = ""
+
+    /** 攒下载块的缓冲；null = 当前没有在下载。 */
+    private var downloadBuffer: java.io.ByteArrayOutputStream? = null
+    private var downloadName: String = "download.bin"
+    private var downloadTotal: Long = 0
+
     /** `@` 补全的候选（与 [fileSearchQuery] 一起：结果回来晚于下一次输入时要能认出来） */
     var fileSearchQuery: String = ""
     var filePaths: List<String> = emptyList()
@@ -233,6 +242,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             acpEvents = mergeAcpEvent(acpEvents, event)
             changed()
         }
+        session.onFileChunk = { chunk -> onDownloadChunk(chunk) }
         session.onFileContent = { content ->
             fileContent = content
             fileReadError = ""
@@ -295,6 +305,44 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
 
     /** 停下当前这一轮。 */
     fun acpCancel() = session.acpCancel()
+
+    /**
+     * 下载：把块攒起来，**最后一块到了才存盘**。
+     *
+     * ⚠️ 攒齐之前**绝不写盘** —— 写一个半截文件比失败更糟：用户以为拿到了 ✗。
+     * 攒的内存也有限（下载上限 32MB），不会失控。
+     */
+    private fun onDownloadChunk(chunk: FileChunk) {
+        val buf = downloadBuffer ?: java.io.ByteArrayOutputStream().also { downloadBuffer = it }
+        if (chunk.index == 0) buf.reset()
+        runCatching { buf.write(java.util.Base64.getDecoder().decode(chunk.dataBase64)) }
+        downloadName = chunk.path.substringAfterLast('/').substringAfterLast('\\')
+        downloadTotal = chunk.totalBytes
+        if (!chunk.eof) {
+            downloadNote = "正在下载… ${buf.size()} / ${chunk.totalBytes} 字节"
+            changed()
+            return
+        }
+        // 最后一块：存盘
+        val bytes = buf.toByteArray()
+        downloadBuffer = null
+        val saved = dev.aircontrol.app.files.saveDownloadedFile(downloadName, bytes)
+        downloadNote = when (saved) {
+            is dev.aircontrol.app.files.SaveResult.Ok ->
+                "已存到「${saved.location}」（${saved.bytes} 字节）"
+            is dev.aircontrol.app.files.SaveResult.Failure -> "存不下：${saved.reason}"
+        }
+        changed()
+    }
+
+    /** 下载那台机器上的一个文件（分块回来，攒齐了才存盘 —— 见 onDownloadChunk）。 */
+    fun fileDownload(path: String) {
+        if (path.isBlank()) return
+        downloadBuffer = null
+        downloadNote = "正在下载…"
+        changed()
+        session.fileDownload(path)
+    }
 
     /** 看那台机器上的一个文本文件。 */
     fun fileRead(path: String) {

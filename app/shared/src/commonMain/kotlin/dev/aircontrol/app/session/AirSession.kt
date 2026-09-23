@@ -1,6 +1,8 @@
 package dev.aircontrol.app.session
 
+import dev.aircontrol.app.protocol.FileChunk
 import dev.aircontrol.app.protocol.FileContent
+import dev.aircontrol.app.protocol.FileDownload
 import dev.aircontrol.app.protocol.FileRead
 import dev.aircontrol.app.protocol.FileSearch
 import dev.aircontrol.app.protocol.FileSearchResult
@@ -132,6 +134,9 @@ class AirSession(
 
     /** 「看文件」读到的内容。 */
     var onFileContent: ((FileContent) -> Unit)? = null
+
+    /** 下载：一块一块回来（界面拼、存盘由界面层做）。 */
+    var onFileChunk: ((FileChunk) -> Unit)? = null
 
     /** 一轮结束，带上**对端说的** stopReason（refusal / cancelled / end_turn…）。 */
     var onAcpTurnDone: ((AcpTurnDone) -> Unit)? = null
@@ -575,6 +580,7 @@ class AirSession(
                 println("[acp] <- event ${msg.kind}")
                 onAcpEvent?.invoke(msg)
             }
+            is FileChunk -> onFileChunk?.invoke(msg)
             is FileContent -> {
                 println("[file] <- content ${msg.path} ${msg.text.length} 字符")
                 onFileContent?.invoke(msg)
@@ -589,6 +595,15 @@ class AirSession(
             }
             is dev.aircontrol.app.protocol.Output -> notifyOutput(msg.data)
             else -> Unit
+        }
+    }
+
+    /** 把那台机器上的一个文件下载过来（分块回来，见 [onFileChunk]）。 */
+    fun fileDownload(path: String) {
+        if (path.isBlank()) return
+        scope.launch {
+            runCatching { send(encodeMessage(FileDownload(path))) }
+                .onFailure { notifyError("下载失败：${it.message}") }
         }
     }
 

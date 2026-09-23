@@ -40,7 +40,9 @@ import dev.aircontrol.daemon.protocol.AgentState
 import dev.aircontrol.daemon.protocol.Agents
 import dev.aircontrol.daemon.protocol.Error
 import dev.aircontrol.daemon.files.FileReader
+import dev.aircontrol.daemon.protocol.FileChunk
 import dev.aircontrol.daemon.protocol.FileContent
+import dev.aircontrol.daemon.protocol.FileDownload
 import dev.aircontrol.daemon.protocol.FileRead
 import dev.aircontrol.daemon.protocol.FileSearch
 import dev.aircontrol.daemon.protocol.FileSearchResult
@@ -1834,6 +1836,56 @@ class DaemonServer(
     }
 
     /**
+     * 手机上的「下载」：把一个文件**分块**发到手机上。
+     *
+     * 三步的顺序是有讲究的：**先检查、再逐块发、最后一块带 eof** ——
+     * 检查放在最前面，是为了"这个不行"能在**发出任何一块之前**告诉手机；
+     * 否则手机上会留下一个**半截文件**，而用户以为拿到了 ✗。
+     *
+     * 分块也必须在：一条 WS 帧塞几 MB 会让**同一连接上的心跳、审批、屏幕帧全排队等它** ✗。
+     */
+    private suspend fun WebSocketSession.handleFileDownload(path: String) {
+        if (path.isBlank()) return
+        val cwd = agentCwd()
+        when (val d = FileReader.prepareDownload(path, cwd)) {
+            is FileReader.Download.Failure -> {
+                println("[daemon] 下载失败：${d.reason}")
+                sendJson(Error("E_FILE_DOWNLOAD", d.reason))
+            }
+            is FileReader.Download.Ok -> {
+                val chunks = FileReader.chunkCount(d.sizeBytes)
+                println("[daemon] 下载：${d.name}（${FileReader.humanSize(d.sizeBytes)}，$chunks 块）")
+                if (chunks == 0) {
+                    // 空文件：也要发一块（eof），否则手机上永远等不到"完成"
+                    sendJson(
+                        FileChunk(
+                            path = path,
+                            index = 0,
+                            totalBytes = 0,
+                            dataBase64 = "",
+                            eof = true,
+                        ),
+                    )
+                    return
+                }
+                for (i in 0 until chunks) {
+                    val bytes = FileReader.readChunk(d.file, i)
+                    sendJson(
+                        FileChunk(
+                            path = path,
+                            index = i,
+                            totalBytes = d.sizeBytes,
+                            dataBase64 = java.util.Base64.getEncoder().encodeToString(bytes),
+                            eof = i == chunks - 1,
+                        ),
+                    )
+                }
+                println("[daemon] 下载发完：${d.name}（$chunks 块）")
+            }
+        }
+    }
+
+    /**
      * 手机上的「看文件」：读那台机器上的一个文本文件，把内容发过去。
      *
      * 边界都在 [FileReader] 里（大小上限 / 二进制回绝 / 目录与不存在的区分），
@@ -2081,6 +2133,7 @@ class DaemonServer(
             when (msg) {
                 is FileSearch -> handleFileSearch(msg.query)
                 is FileRead -> handleFileRead(msg.path)
+                is FileDownload -> handleFileDownload(msg.path)
                 is Prompt -> tmux.sendLine(msg.text)
                 is ScreenshotReq -> handleScreenshot()
                 is ApprovalDecision -> {
