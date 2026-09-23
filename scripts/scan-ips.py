@@ -32,6 +32,14 @@ for m in re.finditer(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b", text):
         continue                                # 首段 0 = 不是主机地址（压缩数据噪声）
     if VERSIONISH.search(text[max(0, m.start() - 40):m.start()]):
         continue                                # 版本号，不是地址
+    # 五段以上的点分数字里的一段 = 版本号，不是地址（实测：jpackage 打进 dmg 的
+    # JDK 版本串里有 `1.3.0.2.1`，我们匹配到的是它的**后四段** `3.0.2.1` ✗）。
+    # 判据是**结构**而不是上下文：真 IP 在文本里总是被空格/引号/冒号/斜杠之类的
+    # 非数字非点字符夹着 ✓；而被更长的点分数字夹着的，只能是版本号 ✓。
+    if m.start() >= 2 and text[m.start() - 1] == "." and text[m.start() - 2].isdigit():
+        continue
+    if m.end() + 1 < len(text) and text[m.end()] == "." and text[m.end() + 1].isdigit():
+        continue
     bad.append(ip)
 
 for ip in dict.fromkeys(bad):
