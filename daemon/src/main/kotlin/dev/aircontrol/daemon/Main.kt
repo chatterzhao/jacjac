@@ -1194,7 +1194,10 @@ class DaemonServer(
                                         "${statFrames} 帧 / ${"%.1f".format(secs)} 秒 = " +
                                         FileReader.humanSize(statBytes) +
                                         "，即 ${FileReader.humanSize(perSec)}/秒" +
-                                        "（平均 ${statBytes / statFrames} 字节/帧）",
+                                        "（平均 ${statBytes / statFrames} 字节/帧）" +
+                                        // 发一帧花多久 = 驱动自适应的那个数 ✓。
+                                        // 报出来，"为什么降到 3fps"这种问题就不用猜 ✓。
+                                        "；发包约 ${"%.1f".format(pacing.emaMsForLog)}ms ${pacing.fps}fps",
                                 )
                                 statFrames = 0
                                 statBytes = 0L
