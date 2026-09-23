@@ -39,6 +39,24 @@ interface HostInput : AutoCloseable {
     fun typeText(value: String)
 
     /**
+     * 拖拽的三段：按下 → 按住移动 → 松开（坐标都归一化）。
+     *
+     * 为什么不给一个 `drag(from, to)` 的"一步到位"接口：真拖拽**中间必须持续报位置** ——
+     * 很多控件（窗口标题栏、滑杆、画布）是靠**移动事件**判断"用户在拖"，
+     * 只发一个起点和一个终点，它们收到的只是"点了一下然后松手" ✗。
+     *
+     * 默认实现什么都不做（不支持的平台继承它），与 [scroll] 同一条理由：
+     * 能力位已经说清了能不能注入，这里再抛异常只会把尽力而为的通道变成会断的通道。
+     */
+    fun mouseDown(nx: Double, ny: Double, button: Button = Button.LEFT) {}
+
+    /** 按住移动。[button] 要与 [mouseDown] 时一致（否则 macOS 那边就不是同一个拖拽）。 */
+    fun mouseMove(nx: Double, ny: Double, button: Button = Button.LEFT) {}
+
+    /** 松开。 */
+    fun mouseUp(nx: Double, ny: Double, button: Button = Button.LEFT) {}
+
+    /**
      * 在归一化位置 (nx, ny) **滚动**。[dyNorm] 是"**要看后面的内容**"方向的量，
      * 以**帧高的比例**表示（0.5 = 往下翻半屏）。
      *

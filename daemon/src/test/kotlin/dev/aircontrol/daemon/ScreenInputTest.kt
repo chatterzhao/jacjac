@@ -157,6 +157,33 @@ class ScreenInputTest {
     }
 
     /**
+     * ⚠️ **拖拽的中间段必须是 `leftMouseDragged`，不能是 `leftMouseMoved`**。
+     *
+     * 这两个值只差 1（5 / 6），但语义完全不同：带按键的移动才是"拖"。
+     * 用错的表现很典型 —— **窗口标题栏拖不动**（它只认 dragged），
+     * 而普通的悬停/命中测试却还是好的，于是很容易误判成"注入没生效" ✗。
+     *
+     * 这条断言不可能靠"跑一遍"发现（单测里不注入真事件），所以把映射开放成 internal 钉住它。
+     */
+    @Test
+    fun `拖拽中间段用 dragged 而不是 moved`() {
+        val input = MacHostInput()   // 只为一个纯映射，不碰屏幕
+        assertEquals(
+            input.kCGEventLeftMouseDragged,
+            input.dragTypeFor(HostInput.Button.LEFT, down = false),
+            "左键拖拽必须是 leftMouseDragged(6) —— 用 moved(5) 的话窗口标题栏拖不动",
+        )
+        assertTrue(
+            input.dragTypeFor(HostInput.Button.LEFT, down = false) != input.kCGEventMouseMoved,
+            "dragged 与 moved 不是同一个事件类型",
+        )
+        assertEquals(input.kCGEventLeftMouseDown, input.dragTypeFor(HostInput.Button.LEFT, down = true))
+        assertEquals(input.kCGEventRightMouseDragged, input.dragTypeFor(HostInput.Button.RIGHT, down = false))
+        assertEquals(input.kCGEventOtherMouseDragged, input.dragTypeFor(HostInput.Button.MIDDLE, down = false))
+        assertEquals(input.kCGEventLeftMouseUp, input.upTypeFor(HostInput.Button.LEFT))
+    }
+
+    /**
      * ⚠️ **`CGPoint` 必须按值传**（`Structure.ByValue`）—— 这条守的是一个**真机上抓到的坑**。
      *
      * C 的原型是 `CGEventCreateMouseEvent(src, type, CGPoint pos, button)`：结构体**按值**。

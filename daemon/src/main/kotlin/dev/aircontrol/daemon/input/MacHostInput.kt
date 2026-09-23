@@ -141,13 +141,16 @@ internal class MacHostInput : HostInput {
     }
 
     // CoreGraphics 的事件类型常量
-    private val kCGEventLeftMouseDown = 1
-    private val kCGEventLeftMouseUp = 2
-    private val kCGEventRightMouseDown = 3
-    private val kCGEventRightMouseUp = 4
-    private val kCGEventMouseMoved = 5
-    private val kCGEventOtherMouseDown = 25
-    private val kCGEventOtherMouseUp = 26
+    internal val kCGEventLeftMouseDown = 1
+    internal val kCGEventLeftMouseUp = 2
+    internal val kCGEventRightMouseDown = 3
+    internal val kCGEventRightMouseUp = 4
+    internal val kCGEventMouseMoved = 5
+    internal val kCGEventLeftMouseDragged = 6
+    internal val kCGEventRightMouseDragged = 7
+    internal val kCGEventOtherMouseDragged = 27
+    internal val kCGEventOtherMouseDown = 25
+    internal val kCGEventOtherMouseUp = 26
     private val kCGHIDEventTap = 0
 
     /** `CGScrollEventUnit`：0 = 像素（连续，跟触控板一致），1 = 行。 */
@@ -204,6 +207,49 @@ internal class MacHostInput : HostInput {
         if (event == null) return
         lib.CGEventSetLocation(event, point)
         post(lib, event)
+    }
+
+    /**
+     * 拖拽三段。**中间那段用 `…MouseDragged` 而不是 `…MouseMoved`** ——
+     * 这是 macOS 的语义：带按键的移动是 dragged，不带的才是 moved。
+     * 用错了的表现很典型：窗口标题栏"拖不动"（它只认 dragged），
+     * 而普通悬停/命中测试却还是好的 ✗。
+     */
+    override fun mouseDown(nx: Double, ny: Double, button: HostInput.Button) =
+        postMouse(dragTypeFor(button, down = true), nx, ny, button)
+
+    override fun mouseMove(nx: Double, ny: Double, button: HostInput.Button) =
+        postMouse(dragTypeFor(button, down = false), nx, ny, button)
+
+    override fun mouseUp(nx: Double, ny: Double, button: HostInput.Button) =
+        postMouse(upTypeFor(button), nx, ny, button)
+
+    /** down / dragged 各自的事件类型（`button` 决定用左/右/中那一套）。**internal 是为了能单测** —— 见 `ScreenInputTest` 里那条守卫。 */
+    internal fun dragTypeFor(button: HostInput.Button, down: Boolean): Int = when (button) {
+        HostInput.Button.LEFT -> if (down) kCGEventLeftMouseDown else kCGEventLeftMouseDragged
+        HostInput.Button.RIGHT -> if (down) kCGEventRightMouseDown else kCGEventRightMouseDragged
+        HostInput.Button.MIDDLE -> if (down) kCGEventOtherMouseDown else kCGEventOtherMouseDragged
+    }
+
+    internal fun upTypeFor(button: HostInput.Button): Int = when (button) {
+        HostInput.Button.LEFT -> kCGEventLeftMouseUp
+        HostInput.Button.RIGHT -> kCGEventRightMouseUp
+        HostInput.Button.MIDDLE -> kCGEventOtherMouseUp
+    }
+
+    /** 按一个鼠标事件到指定归一化位置（三条路径共用）。 */
+    private fun postMouse(type: Int, nx: Double, ny: Double, button: HostInput.Button) {
+        val lib = cg ?: return
+        val (w, h) = screen ?: return
+        if (!trusted) return
+        val (x, y) = mapNormalized(nx, ny, w, h)
+        val point = CGPoint().apply { this.x = x; this.y = y }
+        val buttonId = when (button) {
+            HostInput.Button.LEFT -> 0
+            HostInput.Button.RIGHT -> 1
+            HostInput.Button.MIDDLE -> 2
+        }
+        post(lib, lib.CGEventCreateMouseEvent(null, type, point, buttonId))
     }
 
     /**

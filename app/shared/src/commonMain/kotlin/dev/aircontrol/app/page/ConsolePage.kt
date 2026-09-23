@@ -753,7 +753,7 @@ internal class ConsolePage : Pager() {
                         attr {
                             text(
                                 if (ctx.screenCanClick) {
-                                    "看得见，也点得动：点一下 = 点一下；按住拖动 = 滚动"
+                                    "点一下 = 点一下 · 拖动 = 滚动 · 长按后拖 = 拖拽"
                                 } else {
                                     "只能看，点不动 —— " + ctx.screenClickReason
                                 },
