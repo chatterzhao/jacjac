@@ -17,7 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
@@ -85,15 +85,19 @@ class CodexLiveE2ETest {
     }
 
     @Test
-    fun `真 codex 的文件搜索能拿回仓库里的真文件`() = runTest {
+    fun `真 codex 的文件搜索能拿回仓库里的真文件`() = runBlocking {
+        // ⚠️ 用 `runBlocking` 而不是 `runTest`：这些 E2E 本来就要**真实调度器与真实时间**
+        // （`runTest` 的虚拟时钟会让 `withTimeout` 立刻到期，harness 里已经为此套了一层
+        //  `withContext(Dispatchers.Default)`）；而且 `runTest` 会把"测试之外冒出来的
+        // 未捕获异常"算到**下一条用例**头上 —— 实测被这条坑过好几次 ✗。
         if (System.getenv("AIRCONTROL_LIVE_DAEMON") != "1") {
             println("[skip] 真机 E2E 默认不跑（要一个真的 codex）。开：AIRCONTROL_LIVE_DAEMON=1")
-            return@runTest
+            return@runBlocking
         }
         val codex = File(System.getProperty("user.home"), ".local/bin/codex")
         if (!codex.canExecute()) {
             println("[skip] 本机没有可执行的 codex：${codex.path}")
-            return@runTest
+            return@runBlocking
         }
         val port = startDaemon()
         val session = AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
