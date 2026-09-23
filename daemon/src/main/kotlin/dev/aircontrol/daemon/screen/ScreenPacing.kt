@@ -79,6 +79,9 @@ class ScreenPacing(
         return false
     }
 
+    /** 发包耗时的滑动估计（只读，给日志用 ✓）。 */
+    val emaMsForLog: Double get() = emaMs
+
     /** 给日志用的一句话（"现在几 fps、为什么"）。 */
     fun describe(): String = "自适应 ${fps}fps（上限 ${capFps}fps，发包耗时约 ${"%.1f".format(emaMs)}ms）"
 
