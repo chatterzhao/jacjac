@@ -68,6 +68,15 @@ internal class MacHostInput : HostInput {
         /** 把事件挪到指定位置 —— 滚动事件**打在哪个窗口上由光标位置决定**。 */
         fun CGEventSetLocation(event: Pointer?, location: CGPoint)
 
+        /**
+         * 给事件设修饰位（`CGEventFlags` 是 `uint64_t`，JNA 里用 `Long`）。
+         *
+         * ⚠️ 与方向键那次的区别：**这次有位级之外的行为证据** ——
+         * 带上 shift 之后，目标端收到的字节从 `b'\t'`（TAB）变成 `b'\x1b' b'[' b'Z'`
+         * （Shift+Tab 的转义序列 ✓），说明这一位**真的被对面看见了** ✓。
+         */
+        fun CGEventSetFlags(event: Pointer?, flags: Long)
+
         /** 主显示器 ID；配合 [CGDisplayBounds] 拿屏幕尺寸（**不经过 AWT**，见 [screen] 的注释）。 */
         fun CGMainDisplayID(): Int
 
@@ -295,7 +304,7 @@ internal class MacHostInput : HostInput {
     /**
      * 具名按键 → 注入。键码表与"认不出就不动"的规矩都在 [macKeyCode]（纯函数，单独测）。
      */
-    override fun key(name: String) {
+    override fun key(name: String, mods: List<String>) {
         val lib = cg ?: return
         if (!trusted) return
         val code = macKeyCode(name) ?: return
@@ -313,9 +322,15 @@ internal class MacHostInput : HostInput {
         // 教训：**判据是字节流时，测量窗口宁可多等，不要切序列** ✓。
         //（所以这里也没有留下任何标志位代码 —— 原来的写法本来就是对的 ✓。）
         //
+        // 修饰键（Shift/Ctrl/Alt/Cmd）：**必须在事件上显式设位** ——
+        // 只把修饰键单独按下去是没用的，修饰键的意义就是"和别的键一起" ✗。
+        val mask = HostInput.modifierMask(mods)
+        fun event(down: Boolean) = lib.CGEventCreateKeyboardEvent(null, code.toShort(), down).also {
+            if (mask != 0L) lib.CGEventSetFlags(it, mask)
+        }
         // down + up 成对：只发 down 会变成"一直按着"
-        post(lib, lib.CGEventCreateKeyboardEvent(null, code.toShort(), true))
-        post(lib, lib.CGEventCreateKeyboardEvent(null, code.toShort(), false))
+        post(lib, event(true))
+        post(lib, event(false))
     }
 
     /**
@@ -401,6 +416,21 @@ internal class MacHostInput : HostInput {
             "F10" -> 109
             "F11" -> 103
             "F12" -> 111
+            // 字母与数字：**只有配上修饰键才有意义**（Ctrl+C、Cmd+W…）。
+            //
+            // 为什么现在才加：给 TUI 用的快捷键基本都在这一片 —— `Ctrl+C`（中断）、
+            // `Ctrl+D`（EOF）、`Ctrl+Z`（挂起）、`Cmd+W`（关窗）✓。
+            // 光按一个字母打不出字（打字走 `text` 那条 Unicode 路 ✓），
+            // 所以这些键**离开修饰键没用** —— 但配上就是真快捷键 ✓。
+            //
+            // 数值是 macOS 的 ANSI 虚拟键码（**不是按字母表顺序** —— 由键盘物理排布决定 ✗）：
+            "A" -> 0; "S" -> 1; "D" -> 2; "F" -> 3; "H" -> 4; "G" -> 5; "Z" -> 6; "X" -> 7
+            "C" -> 8; "V" -> 9; "B" -> 11; "Q" -> 12; "W" -> 13; "E" -> 14; "R" -> 15
+            "Y" -> 16; "T" -> 17; "O" -> 31; "U" -> 32; "I" -> 34; "P" -> 35; "L" -> 37
+            "J" -> 38; "K" -> 40; "N" -> 45; "M" -> 46
+            // 数字键（顶排）：同上，也不是顺序的
+            "1" -> 18; "2" -> 19; "3" -> 20; "4" -> 21; "5" -> 23
+            "6" -> 22; "7" -> 26; "8" -> 28; "9" -> 25; "0" -> 29
             else -> null
         }
 

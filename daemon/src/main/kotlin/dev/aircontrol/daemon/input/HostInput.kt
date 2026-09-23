@@ -68,7 +68,14 @@ interface HostInput : AutoCloseable {
      * 绝不能退化成"随便按一个键"：macOS 的虚拟键码 `0` 是 `a`，
      * 往别人的对话框里凭空打一个 `a` 比不生效坏得多 ✗。
      */
-    fun key(name: String) {}
+    /**
+     * [mods] 是**同时按住的修饰键**（`shift` / `ctrl` / `alt` / `cmd`，大小写不敏感）。
+     *
+     * 为什么要带修饰键：`Shift+Tab`、`Ctrl+C`、`Cmd+W` 这些**根本不是一个键** ——
+     * 不带修饰键发出去，对面收到的是完全不同的操作 ✗
+     *（`Shift+Tab` 与 `Tab` 在 TUI 里常常是**相反方向** ✗）。
+     */
+    fun key(name: String, mods: List<String> = emptyList()) {}
 
     /**
      * 在归一化位置 (nx, ny) **滚动**。[dyNorm] 是"**要看后面的内容**"方向的量，
@@ -113,6 +120,29 @@ interface HostInput : AutoCloseable {
     companion object {
         /** 一次滚动最多允许滚多少像素（约两屏）—— 见 [scrollPixels] 的注释。 */
         const val MAX_SCROLL_PIXELS = 2000
+
+        /**
+         * 修饰键名 → macOS 的 `CGEventFlags` 位（`NSEvent.ModifierFlags`）。
+         *
+         * 数值取自 Apple 头文件（不是猜的）：`shift = 1<<17`、`control = 1<<18`、
+         * `option = 1<<19`、`command = 1<<20`。
+         *
+         * **纯函数**，所以能单测 ✓。认不出的名字**忽略**（不报错 ——
+         * 多一个不认识的修饰键不该让整次按键失败 ✗）。
+         */
+        fun modifierMask(mods: List<String>): Long {
+            var mask = 0L
+            for (m in mods) {
+                mask = mask or when (m.trim().lowercase()) {
+                    "shift" -> 1L shl 17
+                    "ctrl", "control" -> 1L shl 18
+                    "alt", "option", "opt" -> 1L shl 19
+                    "cmd", "command", "meta", "super" -> 1L shl 20
+                    else -> 0L
+                }
+            }
+            return mask
+        }
 
         /**
          * 客户端给的"帧内比例" → 本机要滚多少像素。**纯函数，单独测**。

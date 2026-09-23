@@ -77,10 +77,20 @@ class AirScreenView : DeclarativeBaseView<AirScreenAttr, AirScreenEvent>() {
      * （菜单、列表选择、对话框按钮）。名字与终端键条用的是同一套，
      * 执行端认不出就什么都不做（见 daemon 的 `macKeyCode`）。
      */
-    fun sendKey(name: String) {
+    /**
+     * [mods] 是**同时按住的修饰键**（`shift` / `ctrl` / `alt` / `cmd`）。
+     *
+     * 为什么屏幕这条路上必须有它：`Shift+Tab` 与 `Tab` 在 TUI 里常常是**相反方向**，
+     * `Ctrl+C` / `Cmd+W` 更是完全不同的操作 ✗ —— 不带修饰键发出去，
+     * 对面收到的就是**另一件事**（而且不报错 ✗）。
+     */
+    fun sendKey(name: String, mods: List<String> = emptyList()) {
         if (name.isEmpty()) return
+        // 有修饰键就发 JSON，没有就还是**裸名字**（老形态）——
+        // 兼容是双向的：Android 侧两种都认 ✓，这里也尽量不改老样子 ✓。
+        val payload = screenKeyPayload(name, mods)
         performTaskWhenRenderViewDidLoad {
-            renderView?.callMethod("key", name)
+            renderView?.callMethod("key", payload)
         }
     }
 
@@ -215,3 +225,21 @@ data class ScreenInput(
 fun ViewContainer<*, *>.AirScreen(init: AirScreenView.() -> Unit) {
     addChild(AirScreenView(), init)
 }
+
+/**
+ * 屏幕按键发给原生侧的那段载荷。
+ *
+ * **两种形态**（Android 侧两种都认 ✓）：
+ * · 没有修饰键 → **裸名字**（`"TAB"`）—— 老形态，保持不变；
+ * · 有修饰键 → `{"name":"TAB","mods":["shift"]}` ✓。
+ *
+ * 抽成纯函数是为了**能单测**：这份字符串是跨层契约（Kuikly → 原生 → 执行端），
+ * 格式错一个引号的表现是"按键没反应"，而原因在三层之外的某一层 ✗。
+ */
+fun screenKeyPayload(name: String, mods: List<String>): String =
+    if (mods.isEmpty()) {
+        name
+    } else {
+        val escaped = name.replace("\\", "\\\\").replace("\"", "\\\"")
+        """{"name":"$escaped","mods":[${mods.joinToString(",") { "\"$it\"" }}]}"""
+    }
