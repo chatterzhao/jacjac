@@ -241,6 +241,35 @@ data class ForgetSession(
  * - 有**大小上限**，超了就截断并**如实说截断了**（不能让用户以为看到的是全文 ✗）；
  * - 检测到二进制内容就**明确回绝**（把二进制当文本渲染出来是纯粹的噪音 ✗）。
  */
+/**
+ * 客户端→daemon：**把那个文件发到手机上**（下载）。
+ *
+ * 与 [FileRead] 的分工：`file_read` 只给**文本**、上限很小（64KB，看日志足够）；
+ * 下载是**任意文件**、上限大得多 —— 因为它要传的是"整份东西"（图片、压缩包、日志全文），
+ * 而手机上唯一能真的用起来的形态就是**存成手机上的一个文件**。
+ */
+@Serializable
+@SerialName("file_download")
+data class FileDownload(val path: String) : AirMessage
+
+/**
+ * daemon→客户端：文件的一块。
+ *
+ * 分块是必须的：一条 WS 帧塞几 MB 会造成**长帧阻塞**（同一连接上的心跳、审批、
+ * 屏幕帧全排队等它）✗。所以按固定大小切片、顺序发，最后一块 [eof] 为 true。
+ *
+ * [totalBytes] 每块都带 —— 手机据此显示进度，而不是"转圈到天荒地老"。
+ */
+@Serializable
+@SerialName("file_chunk")
+data class FileChunk(
+    val path: String,
+    val index: Int,
+    val totalBytes: Long,
+    val dataBase64: String,
+    val eof: Boolean = false,
+) : AirMessage
+
 @Serializable
 @SerialName("file_read")
 data class FileRead(val path: String) : AirMessage

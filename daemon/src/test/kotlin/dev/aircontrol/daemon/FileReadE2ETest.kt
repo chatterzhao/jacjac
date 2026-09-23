@@ -135,6 +135,71 @@ class FileReadE2ETest {
         assertTrue(err.message.contains("目录"), "要说清是目录：${err.message}")
     }
 
+    /**
+     * **下载**：分块过真 WS，拼回来**逐字节相同**。
+     *
+     * 用 300KB 的随机内容（跨两三块）——"文件坏了"这种错，界面上一句提示都看不出来 ✗，
+     * 只有把字节比一遍才知道。
+     */
+    @Test
+    fun `下载分块拼回来逐字节相同`() = runWithSession { session, seen ->
+        val data = ByteArray(300 * 1024) { ((it * 17) % 253).toByte() }
+        val f = File(cwd, "payload.bin").apply { writeBytes(data) }
+
+        session.fileDownload(f.absolutePath)
+        val chunks = mutableListOf<dev.aircontrol.client.protocol.FileChunk>()
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            val got = seen.filterIsInstance<dev.aircontrol.client.protocol.FileChunk>()
+            if (got.isNotEmpty() && got.last().eof) {
+                chunks.addAll(got)
+                break
+            }
+            delay(50)
+        }
+        assertTrue(chunks.isNotEmpty(), "应当收到分块：${seen.map { it::class.simpleName }}")
+        assertTrue(chunks.last().eof, "最后一块必须带 eof（否则手机永远等不到完成）")
+        assertEquals(
+            chunks.size,
+            chunks.map { it.index }.distinct().size,
+            "块序号不能重复（重复会让拼出来的文件错位）",
+        )
+        val rebuilt = java.io.ByteArrayOutputStream()
+        chunks.sortedBy { it.index }.forEach {
+            rebuilt.write(java.util.Base64.getDecoder().decode(it.dataBase64))
+        }
+        assertTrue(rebuilt.toByteArray().contentEquals(data), "拼回来必须逐字节相同")
+        assertEquals(data.size.toLong(), chunks.first().totalBytes, "totalBytes 要报真实大小")
+    }
+
+    /** 空文件也要**发一块 eof**，否则手机上永远等不到"完成" ✗。 */
+    @Test
+    fun `空文件也会有一块 eof`() = runWithSession { session, seen ->
+        val f = File(cwd, "empty.bin").apply { writeBytes(ByteArray(0)) }
+        session.fileDownload(f.absolutePath)
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        var chunk: dev.aircontrol.client.protocol.FileChunk? = null
+        while (chunk == null && System.currentTimeMillis() < deadline) {
+            chunk = seen.filterIsInstance<dev.aircontrol.client.protocol.FileChunk>().firstOrNull()
+            delay(50)
+        }
+        assertTrue(chunk != null && chunk.eof, "空文件也要有一块 eof：${seen.map { it::class.simpleName }}")
+    }
+
+    /** 太大的文件：**在发第一块之前**就拒绝 —— 一块都不许发（否则手机上留半截文件 ✗）。 */
+    @Test
+    fun `超限的文件一块都不发`() = runWithSession { session, seen ->
+        val f = File(cwd, "huge.bin")
+        java.io.RandomAccessFile(f, "rw").use { it.setLength(dev.aircontrol.daemon.files.FileReader.MAX_DOWNLOAD_BYTES + 1) }
+        session.fileDownload(f.absolutePath)
+        val err = awaitIn(seen, "E_FILE_DOWNLOAD") { (it as? Error)?.takeIf { e -> e.code == "E_FILE_DOWNLOAD" } }
+        assertTrue(err.message.contains("太大"), "要说清是太大：${err.message}")
+        assertTrue(
+            seen.none { it is dev.aircontrol.client.protocol.FileChunk },
+            "拒绝之后一块都不该发（半截文件比失败更糟）",
+        )
+    }
+
     companion object {
         const val PIN = "515151"
         const val DEVICE_ID = "file-read-e2e"

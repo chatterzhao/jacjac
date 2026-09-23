@@ -664,6 +664,17 @@ internal class ConsolePage : Pager() {
                                 ref { ctx.fileReadInputRef = it }
                                 event { textDidChange { ctx.fileReadPath = it.text } }
                             }
+                            actionButton("下载", Ds.Color2.surfaceHi) {
+                                // 下载是"存成手机上的一个文件"：任意文件都行（不像"读"只给文本），
+                                // 所以它对**二进制**（图片、压缩包）才是唯一的办法 ✓
+                                if (!ctx.connected) {
+                                    ctx.status = "还没连上，下不了。"
+                                } else if (ctx.fileReadPath.isBlank()) {
+                                    ctx.status = "先写个路径。"
+                                } else {
+                                    AirClient.active?.fileDownload(ctx.fileReadPath.trim())
+                                }
+                            }
                             actionButton("读", Ds.Color2.action) {
                                 // 没连接时说清楚，而不是发一个注定没人收的请求
                                 if (!ctx.connected) {
@@ -673,6 +684,20 @@ internal class ConsolePage : Pager() {
                                 } else {
                                     AirClient.active?.fileRead(ctx.fileReadPath.trim())
                                 }
+                            }
+                        }
+                    }
+                    // 下载状态（进度 / 存到哪了 / 失败原因）
+                    //
+                    // 「存哪了」必须显示：用户下一步就是去那儿找文件 ——
+                    // 只说"保存成功"等于让他自己猜 ✗。
+                    vif({ ctx.downloadNote.isNotEmpty() }) {
+                        Text {
+                            attr {
+                                text(ctx.downloadNote)
+                                fontSize(10f)
+                                color(if (ctx.downloadNote.contains("下") || ctx.downloadNote.contains("失败")) Ds.Color2.warning else Ds.Color2.link)
+                                marginTop(4f)
                             }
                         }
                     }
@@ -1610,7 +1635,11 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 「看文件」读到的正文（镜像自 device —— 直接读 device 的字段不会触发重组 ✗）。 */
     var fileContentText by observable("")
     var fileContentMeta by observable("")
+
+    /** 下载状态一行（进度 / 存到哪了 / 失败原因）。 */
+    var downloadNote by observable("")
     private var mirroredFileContent: Any? = null
+    private var mirroredDownloadNote: String? = null
 
     /** 上一次镜像进 [fileCandidates] 的那份列表实例（判据同 [mirroredAcpEvents]）。 */
     private var mirroredFilePaths: List<String>? = null
@@ -2731,6 +2760,10 @@ internal class ConsoleCtx(private val pagerId: String) {
                 }
             }.orEmpty()
             if (device.fileContent != null) showFileRead = true
+        }
+        if (device.downloadNote != mirroredDownloadNote) {
+            mirroredDownloadNote = device.downloadNote
+            downloadNote = device.downloadNote
         }
         if (device.fileReadError.isNotEmpty()) {
             fileContentMeta = device.fileReadError
