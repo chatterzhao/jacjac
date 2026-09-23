@@ -36,16 +36,38 @@ data class AgentSpec(
     val command: String,
     val label: String,
     val acpArgs: List<String>? = null,
+    /**
+     * 已验证的 **codex `app-server`** 参数（L2 的另一条路）。
+     *
+     * 与 [acpArgs] 一样：**填了就得有实测证据**（下面 [evidence] 里写清楚），
+     * 因为"协议支持"和"这个版本的 CLI 真能握手"是两件事。
+     */
+    val appServerArgs: List<String>? = null,
     val promptImage: Boolean = false,
     val promptAudio: Boolean = false,
     val loadSession: Boolean = false,
     val evidence: String = "",
 ) {
-    /** 有没有**已验证**的结构化接入。界面据此决定是开转录视图还是开终端。 */
+    /** 有没有已验证的 **ACP** 接入。 */
     val hasAcp: Boolean get() = acpArgs != null
+
+    /** 有没有已验证的 **codex app-server** 接入。 */
+    val hasAppServer: Boolean get() = appServerArgs != null
+
+    /**
+     * 有没有**已验证的结构化接入**（两条路任一条）。界面据此决定开转录视图还是终端。
+     *
+     * 为什么要合成一个：对界面来说"能不能开转录视图"才是问题，
+     * 底下走 ACP 还是 app-server 是**执行端的实现细节** —— 手机不该知道，
+     * 也不该因此长出一套分支来。
+     */
+    val hasStructured: Boolean get() = hasAcp || hasAppServer
 
     /** 完整启动命令（可执行文件 + ACP 参数）。 */
     fun acpCommand(): List<String>? = acpArgs?.let { listOf(command) + it }
+
+    /** 完整启动命令（可执行文件 + app-server 参数）。 */
+    fun appServerCommand(): List<String>? = appServerArgs?.let { listOf(command) + it }
 }
 
 /**
@@ -132,8 +154,12 @@ object AgentCatalog {
         AgentSpec(
             command = "codex",
             label = "Codex",
+            // 参数与证据是**真握过手**才填的：2026-09-23 实测
+            // `codex app-server` 能 initialize / thread/start / turn/start，
+            // 通知流正常（见 CodexLiveTest 的带外输出）。
+            appServerArgs = listOf("app-server"),
             evidence = "codex-cli 0.153.4 / $VERIFIED_ON：有 `app-server`（L2，JSON-RPC 形状但**省略 jsonrpc 字段**），" +
-                "无 ACP；走 L2",
+                "无 ACP；走 L2（**已实现**：结构化审批 + 事件流）",
         ),
         AgentSpec(command = "aider", label = "Aider", evidence = "未验证：没有已验证的结构化接入，走终端 L4"),
         AgentSpec(command = "amp", label = "Amp", evidence = "amp 0.0.1774936733 / $VERIFIED_ON：`--help` 无 ACP 相关参数"),
