@@ -36,6 +36,16 @@ kotlin {
 
 application {
     mainClass.set("dev.aircontrol.daemon.MainKt")
+    // ⚠️ **`-Dapple.awt.UIElement=true` 不能少**（2026-09-22 真机验到）：
+    //
+    // 截图那条路要初始化 AWT（`ScreenCapture.warmUp()`），而 AWT 一初始化，这个 JVM
+    // 就在 macOS 上注册成一个**会激活自己的前台 App**（`lsappinfo` 里叫 `MainKt`，
+    // 菜单栏会切过去）✗ —— 后果不只是"难看"：**按键与打字是送到「最前的那个 App」的**，
+    // 它一抢到前台，用户的按键就打在它身上（一个后台程序，什么都不做）→ 表现成"按键没反应" ✗。
+    //
+    // 加上这个属性之后，它仍然能和窗口服务器打交道（截图正常），但**不会激活自己**：
+    // 实测"启动执行端前后，最前的 App 仍是 文本编辑" ✓（不加就是 `MainKt` ✗）。
+    applicationDefaultJvmArgs = listOf("-Dapple.awt.UIElement=true")
 }
 
 /**

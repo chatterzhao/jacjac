@@ -99,7 +99,8 @@ rm -rf "$OUT/AirControl.app"
     --main-jar daemon.jar \
     --main-class dev.aircontrol.daemon.MainKt \
     --dest "$OUT" \
-    --app-version "$JPKG_VERSION"
+    --app-version "$JPKG_VERSION" \
+    --java-options "-Dapple.awt.UIElement=true"
 
 # ③ app-image 的目录名与 vendor 位置**各平台不同** —— 这是 CI 探针试出来的。
 #
