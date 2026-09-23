@@ -157,6 +157,47 @@ class ScreenInputTest {
     }
 
     /**
+     * 具名按键 → macOS 虚拟键码。
+     *
+     * ⚠️ **最值钱的是最后那条**：认不出的名字必须返回 `null`，**绝不能是 0** ——
+     * macOS 的键码 `0` 是字母 `a`，名字拼错时"往用户正开着的对话框里打一个 a"
+     * 比"什么都没发生"坏得多 ✗。这条错法不会有任何报错，只有"莫名其妙多打了一个字"。
+     */
+    @Test
+    fun `具名按键映射到 macOS 键码`() {
+        assertEquals(53, MacHostInput.macKeyCode("ESC"))
+        assertEquals(36, MacHostInput.macKeyCode("ENTER"))
+        assertEquals(48, MacHostInput.macKeyCode("TAB"))
+        assertEquals(126, MacHostInput.macKeyCode("UP"))
+        assertEquals(125, MacHostInput.macKeyCode("DOWN"))
+        assertEquals(123, MacHostInput.macKeyCode("LEFT"))
+        assertEquals(124, MacHostInput.macKeyCode("RIGHT"))
+        assertEquals(116, MacHostInput.macKeyCode("PAGEUP"))
+        assertEquals(121, MacHostInput.macKeyCode("PAGEDOWN"))
+        assertEquals(122, MacHostInput.macKeyCode("F1"))
+        assertEquals(111, MacHostInput.macKeyCode("F12"))
+    }
+
+    @Test
+    fun `按键名大小写不敏感`() {
+        assertEquals(MacHostInput.macKeyCode("ESC"), MacHostInput.macKeyCode("escape"))
+        assertEquals(MacHostInput.macKeyCode("ENTER"), MacHostInput.macKeyCode("Return"))
+    }
+
+    @Test
+    fun `认不出的按键名返回 null 而不是 0`() {
+        assertNull(MacHostInput.macKeyCode("ESCAA"), "拼错的名字必须认不出")
+        assertNull(MacHostInput.macKeyCode(""), "空名字")
+        assertNull(MacHostInput.macKeyCode("F13"), "F13 不在表里")
+        assertNull(MacHostInput.macKeyCode("CTRL"), "修饰键不是「具名按键」这条路（没实现就别假装）")
+        // 关键反例：0 是 macOS 上的 `a`，绝不能落回去
+        assertTrue(
+            MacHostInput.macKeyCode("ESCAA") != 0,
+            "认不出时返回 0 = 往用户那儿打一个 a —— 这条必须永远是 null",
+        )
+    }
+
+    /**
      * ⚠️ **拖拽的中间段必须是 `leftMouseDragged`，不能是 `leftMouseMoved`**。
      *
      * 这两个值只差 1（5 / 6），但语义完全不同：带按键的移动才是"拖"。

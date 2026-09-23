@@ -785,6 +785,27 @@ internal class ConsolePage : Pager() {
                     // ⚠️ 只在执行端说"能打字"时才给这个框。缺权限时**不另写一行说明** ——
                     // 上面那句"点不动"的原因里写的本来就是同一个权限，
                     // 再摆一个打不了字的框只会让人白试一次（能力可见 ≠ 把每项都念一遍）。
+                    // 「按键」那一行：ESC/TAB/方向键/回车 —— 屏幕这边的"键盘另一半"。
+                    //
+                    // 为什么不复用终端那条键条：**两条通道的去向完全不同**（终端往 PTY 写、
+                    // 这里往宿主的焦点送），而两个视图常常同开 —— 一条键条两条去向，
+                    // 用户永远说不清自己按的那个 ESC 去了哪儿 ✗。放在屏幕面板下面 = 去向写在脸上。
+                    //
+                    // 只在执行端说"能注入"时出现（和点击同一个能力位、同一个权限）。
+                    vif({ ctx.screenCanClick }) {
+                        View {
+                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                            for (k in listOf(
+                                "ESC" to "ESC", "TAB" to "TAB",
+                                "←" to "LEFT", "↑" to "UP", "↓" to "DOWN", "→" to "RIGHT",
+                                "↵" to "ENTER",
+                            )) {
+                                keyButton(k.first, ctx, k.second) {
+                                    ctx.screenRef?.view?.sendKey(k.second)
+                                }
+                            }
+                        }
+                    }
                     vif({ ctx.screenCanType }) {
                         View {
                             attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
