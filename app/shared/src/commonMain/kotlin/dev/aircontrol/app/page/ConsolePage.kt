@@ -755,8 +755,15 @@ internal class ConsolePage : Pager() {
                                         if (!ctx.writeConfirm) {
                                             // 第一下只是**亮出确认**，不动任何文件
                                             ctx.writeConfirm = true
-                                            ctx.fileWriteNote = "再点一次「确认写回」才会真的写 —— " +
-                                                "执行端会先把原文备份一份。"
+                                            // 第二道防线：原文非空、而编辑框是空的 → 明确提醒
+                                            //（第一道是"预填原文"，见 fileEditRef 那段注释）
+                                            val wiping = ctx.fileContentText.isNotEmpty() &&
+                                                ctx.fileEditText.isEmpty()
+                                            ctx.fileWriteNote = if (wiping) {
+                                                "⚠️ 编辑框是空的 —— 再点一次会把文件清空（备份仍在）。"
+                                            } else {
+                                                "再点一次「确认写回」才会真的写 —— 执行端会先把原文备份一份。"
+                                            }
                                         } else {
                                             ctx.writeConfirm = false
                                             AirClient.active?.fileWrite(
@@ -779,6 +786,16 @@ internal class ConsolePage : Pager() {
                                         // 编辑区**多行**（Kuikly 的 API 叫 lines(n)）——
                                         // 单行的话改代码/配置基本没法用 ✗
                                         lines(6)
+                                    }
+                                    // ⚠️ **必须把原文填进去**（真机上抓到的 bug）：
+                                    // 只设 `ctx.fileEditText` 是不够的 —— 那只改了状态，
+                                    // **控件里还是空的** ✗。用户点「改一下」看到的是一个空框，
+                                    // 随手写两个字再「写回」，**整个文件就被清成那两个字了** ✗✗
+                                    //（虽然执行端留了备份，但那是"没出事"的运气，不是设计）。
+                                    // `ref {}` 只在创建时执行一次，所以这里正好用来做初值。
+                                    ref {
+                                        ctx.fileEditRef = it
+                                        it.view?.setText(ctx.fileEditText)
                                     }
                                     event { textDidChange { ctx.fileEditText = it.text } }
                                 }
@@ -1712,6 +1729,9 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 「写回」的二次确认：写盘没有撤销键，第一下只亮按钮，第二下才真写 ✓ */
     var writeConfirm by observable(false)
+
+    /** 编辑区控件的 ref（要把原文**填进控件**，不只是存进状态 —— 见那段注释里的真机 bug） */
+    var fileEditRef: ViewRef<InputView>? = null
     var fileContentMeta by observable("")
 
     /** 下载状态一行（进度 / 存到哪了 / 失败原因）。 */
