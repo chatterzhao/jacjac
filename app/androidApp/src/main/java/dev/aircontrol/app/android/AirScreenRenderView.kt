@@ -61,6 +61,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var token = ""
     private var maxWidth = 1280
     private var maxFps = 5
+    private var quality = "normal"
 
     private var statusCallback: KuiklyRenderCallback? = null
 
@@ -224,6 +225,12 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             maxWidth = (propValue as? Number)?.toInt() ?: 1280
             true
         }
+        // 画质档位（low/normal/high）。**老调用方不设它** → 用 normal，
+        // 于是 URL 里不带 q，执行端按默认档处理 ✓（行为与以前完全一致 ✓）。
+        "quality" -> {
+            quality = (propValue as? String)?.takeIf { it.isNotBlank() } ?: "normal"
+            true
+        }
         "maxFps" -> {
             maxFps = (propValue as? Number)?.toInt() ?: 5
             true
@@ -360,7 +367,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
                 client = http
                 val ws = http.webSocketSession(
-                    "ws://$host:$port/screen?pin=$pin&caps=jpeg&maxWidth=$maxWidth&maxFps=$maxFps" +
+                    "ws://$host:$port/screen?pin=$pin&caps=jpeg&maxWidth=$maxWidth&maxFps=$maxFps&q=$quality" +
                         "&deviceId=${java.net.URLEncoder.encode(deviceId, "UTF-8")}" +
                         "&token=${java.net.URLEncoder.encode(token, "UTF-8")}",
                 )

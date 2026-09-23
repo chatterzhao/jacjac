@@ -146,6 +146,17 @@ class AirScreenAttr : Attr() {
         "maxFps" with value
         return this
     }
+
+    /**
+     * 画质档位：`low` / `normal` / `high`（执行端按档位调整编码质量）。
+     *
+     * 与 [maxWidth] / [maxFps] 一起构成省流量的三个杠杆 —— 只降分辨率与帧率的话，
+     * 画质那一档的浪费一点不比它们小 ✓。
+     */
+    fun quality(value: String): AirScreenAttr {
+        "quality" with value
+        return this
+    }
 }
 
 /** 屏幕事件：连接状态（画面尺寸也走这条，便于界面显示当前分辨率）。 */
