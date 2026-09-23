@@ -510,6 +510,42 @@ daemon 只收到 `ACP 发一轮：run`，**空格后面全没了**。用 `%s` �
 （这一族我已经栽过好几次：Python 单引号套单引号、adb 的 `&`/`#`、
 现在是反引号 —— **共同点是"我没想清楚这层 shell 会怎么解析我的字面量"** ✓。）
 
+## 后台丢着跑的 `release.sh`，会留下烧 CPU 的孤儿构建
+
+**症状**（`ps aux | grep GradleWrapperMain` 一次查出 6 个）：
+`GradleWrapperMain :daemon:installDist` 全部 `PPID=1`（被 launchd 收养）、
+状态 `R`、存活 15~17 小时、单个烧掉 400+ 分钟 CPU；`lsof -p <pid>` 显示
+cwd 指向**已经不存在的目录**（`aircontrol-wa/rd/ah` —— worktree 删了），
+stdout 是 `/tmp/wa1.log` 之类的 release.sh 日志，日志停在
+`==> 构建执行端（:daemon:installDist）`。
+
+**真因**（两截拼起来，缺一不会泄漏）：
+
+1. `release.sh` 被丢后台跑（`… > /tmp/xx.log &`），会话一死它被杀，
+   但 `gradlew` 是它的子进程 —— **父死子不亡**，直接改挂 launchd ✗；
+2. 随后 wt-close 把 worktree 目录删了，构建的 cwd 变成已删除目录，
+   gradle 既完不成也退不出 ✗。
+
+代码层的没写好就一处：`release.sh` 原来是**裸的前台 `./gradlew`** ——
+无超时、无 trap，谁也管不着它。
+
+**已修**（两头都堵上）：
+
+- `scripts/release.sh`：gradlew 改为后台 + **脱离本脚本的看门狗**
+  （默认 30 分钟到点强杀，`RELEASE_BUILD_TIMEOUT=秒数` 可调）+ trap
+  （脚本收到 INT/TERM/HUP 时带走 gradlew）。看门狗刻意 `disown` ——
+  就算 release.sh 先死，它仍是唯一的清理者；
+- wt-close / cleanup-lifecycle：删 worktree 前先查 `lsof +D <path>`，
+  有进程 cwd 在里面就不许删（这一步在 freely 的 cleanup 前置条件里）。
+
+**规矩**：长任务**要么前台盯着，要么带看门狗** ✗ 不许裸 `&` 丢后台 ✓；
+删目录前先问"还有谁的 cwd 在里面" ✓。
+
+**和 tmux 无关，别混**：daemon 的 tmux 会话是刻意独立的（服务端死了会话还在，
+重启后按 `sessions.tsv` 重新列出来；用户在终端直接关会话则降为 `running=false`
+的历史条目）—— 那是管道设计 ✓。这次泄漏是**主机上的 gradle 进程**，
+一个 tmux 字节都不经过；给 daemon 加"退出杀 tmux"反而是错的。
+
 ## 十八、工具性坑（真踩过三次以上）
 
 - **补丁 / 提交消息里别放英文双引号。** 会提前闭合字符串或触发命令替换。

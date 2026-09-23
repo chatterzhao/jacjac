@@ -344,7 +344,40 @@ fi
 # ---- 构建 -------------------------------------------------------------------
 
 echo "==> 构建执行端（:daemon:installDist）"
-./gradlew :daemon:installDist --console=plain
+#
+# 看门狗 + trap —— 为什么必须有（真实事故，2026-09-23 查出）：
+# 这个脚本当时被丢在后台跑（`release.sh … > /tmp/wa1.log 2>&1 &`），会话一死
+# release.sh 被杀、gradlew 却被 launchd 收养成孤儿（PPID=1）；恰好那几个 worktree
+# 随后被删，构建的 cwd 挂在**已删除的目录**上，永远退不出来 —— 实测 6 个
+# GradleWrapperMain 空转 15~17 小时、单个烧掉 400+ 分钟 CPU。
+# 两层防护：
+#   ① 看门狗**故意脱离本脚本**（disown）：就算 release.sh 先死，它到点也会把
+#      gradlew 杀掉 —— "会话没了"的场景下它是唯一还活着的清理者；
+#   ② trap：release.sh 自己收到 INT/TERM/HUP 时顺手带走 gradlew，不留给孤儿。
+# 超时默认 30 分钟（正常 installDist 是分钟级），要改：RELEASE_BUILD_TIMEOUT=秒数。
+GRADLE_RC=0
+./gradlew :daemon:installDist --console=plain &
+GRADLE_PID=$!
+(
+    sleep "${RELEASE_BUILD_TIMEOUT:-1800}"
+    kill -0 "$GRADLE_PID" 2>/dev/null || exit 0
+    echo "❌ 构建超过 ${RELEASE_BUILD_TIMEOUT:-1800}s 未完成 —— 杀掉 gradlew（pid ${GRADLE_PID}），不留孤儿。" >&2
+    pkill -TERM -P "$GRADLE_PID" 2>/dev/null || true
+    kill -TERM "$GRADLE_PID" 2>/dev/null || true
+    sleep 10
+    kill -KILL "$GRADLE_PID" 2>/dev/null || true
+) &
+WATCHDOG_PID=$!
+disown "$WATCHDOG_PID" 2>/dev/null || true
+trap 'kill "$GRADLE_PID" "$WATCHDOG_PID" 2>/dev/null || true' EXIT
+trap 'kill "$GRADLE_PID" "$WATCHDOG_PID" 2>/dev/null || true; exit 130' INT
+trap 'kill "$GRADLE_PID" "$WATCHDOG_PID" 2>/dev/null || true; exit 143' TERM HUP
+wait "$GRADLE_PID" || GRADLE_RC=$?
+kill "$WATCHDOG_PID" 2>/dev/null || true
+if [ "$GRADLE_RC" -ne 0 ]; then
+    echo "❌ 构建失败（退出码 ${GRADLE_RC}）" >&2
+    exit "$GRADLE_RC"
+fi
 
 DIST="$REPO_ROOT/daemon/build/install/daemon"
 [ -d "$DIST" ] || { echo "构建产物不存在：$DIST" >&2; exit 1; }

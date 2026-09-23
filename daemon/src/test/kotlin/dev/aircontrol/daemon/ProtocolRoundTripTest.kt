@@ -55,6 +55,9 @@ class ProtocolRoundTripTest {
             current = "opencode",
         ),
         OpenAgent(command = "opencode", forceTerminal = true),
+        // `@` 补全这一对：**paths 与 names 必须一一对应**（少一个，界面上的候选就会串位）
+        FileSearch(query = "Codex"),
+        FileSearchResult(query = "Codex", paths = listOf("/a/CodexSession.kt"), names = listOf("CodexSession.kt")),
         AgentState(running = true, command = "opencode", atMs = 1L),
         Ping(ts = 1L),
         Pong(ts = 1L),

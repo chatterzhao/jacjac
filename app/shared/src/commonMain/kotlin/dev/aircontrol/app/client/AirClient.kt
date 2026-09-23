@@ -167,6 +167,9 @@ object AirClient {
     /** 忘掉一条会话档案。 */
     fun forgetSession(name: String) = active?.session?.forgetSession(name)
 
+    /** 模糊找文件（`@` 补全）。 */
+    fun fileSearch(query: String) = active?.fileSearch(query)
+
     fun decideApproval(allow: Boolean) {
         val target = active ?: return
         val req = target.pendingApproval ?: return

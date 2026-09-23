@@ -470,13 +470,35 @@ internal class ConsolePage : Pager() {
                 // 只判 controlsOpen + agents.size 的话，这一行会**留在未连接的主界面上**
                 // （实测截图发现）——没有连接却摆着一排"打开 Claude Code"，点了也没用。
                 vif({ ctx.connected && ctx.controlsOpen && ctx.agents.size > 0 }) {
-                    View {
-                        attr { flexDirectionRow(); marginTop(6f); alignItemsCenter() }
-                        Text {
-                            attr { text("打开"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
-                        }
-                        for (agent in ctx.agents) {
-                            agentChip(agent, ctx)
+                    // ⚠️ **分行摆，别指望一行放得下**（2026-09-23 实测踩到）：
+                    //
+                    // 原来就是一个 `flexDirectionRow` 的行，CLI 攒到 9 个之后**放不下**，
+                    // 它既不换行也不能滚 —— 右半边直接**够不到**：Codex 就在被裁掉的那半边里，
+                    // **手机上点不到它** ✗。那次是为了验 `@` 补全才发现的 ——
+                    // **功能做完了、入口却是死的**，只有照着用户的路走一遍才会露头。
+                    //
+                    // 用 `chunked` 手动分行（不依赖布局引擎的换行支持）：行数随 CLI 数量长，
+                    // 每个都在屏幕内、都点得到 ✓。
+                    for ((rowIndex, row) in ctx.agents.chunked(AGENTS_PER_ROW).withIndex()) {
+                        View {
+                            attr {
+                                flexDirectionRow()
+                                alignItemsCenter()
+                                marginTop(if (rowIndex == 0) 6f else 4f)
+                            }
+                            if (rowIndex == 0) {
+                                Text {
+                                    attr {
+                                        text("打开")
+                                        fontSize(12f)
+                                        color(Ds.Color2.link)
+                                        marginRight(6f)
+                                    }
+                                }
+                            }
+                            for (agent in row) {
+                                agentChip(agent, ctx)
+                            }
                         }
                     }
                 }
@@ -1443,6 +1465,15 @@ internal class ConsoleCtx(private val pagerId: String) {
     // 这就是这个页面本来就有 `mirror()` 的原因。
     var acpEvents by observableList<AcpEvent>()
 
+    /**
+     * `@` 补全的候选（协议给的是"路径 + 短名"两组，一一对应）。
+     *
+     * 为什么不塞进转录流：它是**输入框的辅助**，不是会话内容 ——
+     * 塞进去的话用户每打一个字，转录里就多一条"搜索了 Code" ✗。
+     */
+    var fileCandidates by observableList<String>()
+    var fileCandidateNames by observableList<String>()
+
     /** 会话级状态（成本条/命令面板/能力/登录方式）。 */
     var acpState by observable<AcpState?>(null)
 
@@ -1492,6 +1523,9 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 上次重填命令结果时的签名（来源条数|筛选词）。 */
     private var acpCommandSig: String = ""
+
+    /** 上一次镜像进 [fileCandidates] 的那份列表实例（判据同 [mirroredAcpEvents]）。 */
+    private var mirroredFilePaths: List<String>? = null
 
     /** 上一次镜像进 [acpEvents] 的那份列表实例（判断"有没有变"用，见 mirror）。 */
     private var mirroredAcpEvents: List<AcpEvent>? = null
@@ -2597,6 +2631,13 @@ internal class ConsoleCtx(private val pagerId: String) {
         //
         // `DeviceSession` 每次事件都产生**新的 List 实例**（合并也是），
         // 所以比实例身份既准确又便宜。
+        if (device.filePaths !== mirroredFilePaths) {
+            mirroredFilePaths = device.filePaths
+            fileCandidates.clear()
+            fileCandidates.addAll(device.filePaths)
+            fileCandidateNames.clear()
+            fileCandidateNames.addAll(device.fileNames)
+        }
         if (device.acpEvents !== mirroredAcpEvents) {
             mirroredAcpEvents = device.acpEvents
             acpEvents.clear()
@@ -4357,6 +4398,46 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
             }
         }
 
+        // 「@」补全的候选行。
+        //
+        // 只有搜到了才出现（搜不到就什么都不显示 —— 空列表的意思就是"这台机器上没有"，
+        // 而"不支持搜索"由 daemon 明确回绝、走错误提示，两者不能混）。
+        vif({ ctx.fileCandidateNames.isNotEmpty() }) {
+            Scroller {
+                attr {
+                    flexDirectionRow()
+                    marginTop(Ds.Space.xs)
+                    // 候选可能很多（我们最多拿 20 条）——横向滚，别把输入行挤走
+                    height(30f)
+                }
+                for (i in ctx.fileCandidateNames.indices) {
+                    val name = ctx.fileCandidateNames[i]
+                    val path = ctx.fileCandidates.getOrNull(i) ?: continue
+                    View {
+                        attr {
+                            padding(6f)
+                            marginRight(4f)
+                            borderRadius(Ds.Radius.control)
+                            backgroundColor(Ds.Color2.surface)
+                        }
+                        Text {
+                            attr { text(name); fontSize(Ds.Type.caption); color(Ds.Color2.textDim) }
+                        }
+                        event {
+                            click {
+                                // 选中 = 把输入框里那段 `@xx` 换成路径（纯函数，单测钉着）
+                                val next = dev.aircontrol.app.view.FileMention
+                                    .replaceAtQuery(ctx.acpDraft, path)
+                                ctx.acpDraft = next
+                                runCatching { ctx.acpInputRef?.view?.setText(next) }
+                                // 选完就把候选收掉：留着会挡住输入
+                                AirClient.active?.fileSearch("")
+                            }
+                        }
+                    }
+                }
+            }
+        }
         View {
             attr { flexDirectionRow(); alignItemsCenter(); marginTop(Ds.Space.sm) }
         Input {
@@ -4365,7 +4446,7 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
                 height(44f)
                 backgroundColor(Ds.Color2.surface)
                 borderRadius(Ds.Radius.control)
-                placeholder(if (busy) "它还在跑…" else "说点什么")
+                placeholder(if (busy) "它还在跑…" else "说点什么（@ 可以找文件）")
                 placeholderColor(Ds.Color2.textFaint)
                 fontSize(Ds.Type.body)
                 color(Ds.Color2.text)
@@ -4378,7 +4459,18 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
                 ctx.acpInputRef = it
                 it.view?.setText(ctx.acpDraft)
             }
-            event { textDidChange { ctx.acpDraft = it.text } }
+            event {
+                textDidChange {
+                    ctx.acpDraft = it.text
+                    // 每打一个字就搜一次：搜索是**执行端本地**的（codex 自带索引），
+                    // 一个来回几毫秒；而"打完再按个键才搜"会让人以为没这个功能。
+                    // `atQuery` 判"现在到底在不在补全"（纯函数，单测钉着）：
+                    // 不在补全时传空串 → 界面侧直接清候选，不用等一个来回。
+                    AirClient.active?.fileSearch(
+                        dev.aircontrol.app.view.FileMention.atQuery(it.text).orEmpty(),
+                    )
+                }
+            }
         }
         // 图片入口**只在 agent 自报支持时才给**。
         //
@@ -6100,3 +6192,12 @@ private fun createKeyboardAnimation(params: KeyboardParams): Animation =
     } else {
         Animation.easeInOut(params.duration)
     }
+
+/**
+ * 「打开」那一行**每行放几个**智能体。
+ *
+ * 为什么要手动分行：布局引擎那行放不下时**直接裁掉**（既不换行也不能滚）——
+ * 实测 Codex 就这样在手机上点不到 ✗。手动分行之后行数随 CLI 数量长，
+ * 每一个都在屏幕内 ✓。4 个是照最小屏宽定的（芯片是"名字 + 图标"）。
+ */
+private const val AGENTS_PER_ROW = 4

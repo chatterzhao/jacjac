@@ -1,5 +1,7 @@
 package dev.aircontrol.app.session
 
+import dev.aircontrol.app.protocol.FileSearch
+import dev.aircontrol.app.protocol.FileSearchResult
 import dev.aircontrol.app.protocol.AirMessage
 import dev.aircontrol.app.protocol.ApprovalDecision
 import dev.aircontrol.app.protocol.ApprovalRequest
@@ -117,6 +119,14 @@ class AirSession(
 
     /** 一条转录事件（边来边推）。这就是"像终端一样滚动渲染"的来源。 */
     var onAcpEvent: ((AcpEvent) -> Unit)? = null
+
+    /**
+     * `@` 补全的搜索结果。
+     *
+     * 与转录事件分开：它是**输入框的辅助**，不是会话内容 ——
+     * 塞进转录流里的话，用户每打一个字就多出一条"搜索了 Code" ✗。
+     */
+    var onFileSearchResult: ((FileSearchResult) -> Unit)? = null
 
     /** 一轮结束，带上**对端说的** stopReason（refusal / cancelled / end_turn…）。 */
     var onAcpTurnDone: ((AcpTurnDone) -> Unit)? = null
@@ -548,12 +558,28 @@ class AirSession(
                 println("[acp] <- event ${msg.kind}")
                 onAcpEvent?.invoke(msg)
             }
+            is FileSearchResult -> {
+                println("[acp] <- file search ${msg.query} → ${msg.paths.size} 条")
+                onFileSearchResult?.invoke(msg)
+            }
             is AcpTurnDone -> {
                 println("[acp] <- turn done ${msg.stopReason}")
                 onAcpTurnDone?.invoke(msg)
             }
             is dev.aircontrol.app.protocol.Output -> notifyOutput(msg.data)
             else -> Unit
+        }
+    }
+
+    /**
+     * 模糊找文件。结果**不等这里**返回 —— 它作为 `FileSearchResult` 从消息流里回来
+     *（与其它消息一条路，界面只需要挂一个回调）。所以这里也用 `scope.launch`，
+     * 与 [acpPrompt] 同款：界面是**每打一个字**调它，不能阻塞输入。
+     */
+    fun fileSearch(query: String) {
+        scope.launch {
+            runCatching { send(encodeMessage(FileSearch(query))) }
+                .onFailure { notifyError("搜索失败：${it.message}") }
         }
     }
 

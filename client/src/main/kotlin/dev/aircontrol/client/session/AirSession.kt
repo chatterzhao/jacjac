@@ -1,5 +1,6 @@
 package dev.aircontrol.client.session
 
+import dev.aircontrol.client.protocol.FileSearch
 import dev.aircontrol.client.protocol.AirMessage
 import dev.aircontrol.client.protocol.AcpAuth
 import dev.aircontrol.client.protocol.AcpCancel
@@ -218,6 +219,17 @@ class AirSession(
     suspend fun acpPrompt(text: String) {
         ensureReady()
         send(encodeMessage(AcpPrompt(text)))
+    }
+
+    /**
+     * 模糊找文件（手机上的 `@` 补全）。
+     *
+     * 只有支持它的会话能搜（现在是 codex 的 `app-server` 自带索引）；
+     * 不支持时 daemon 回 `E_NO_FILE_SEARCH` —— **不是**空结果（那意味着"这台机器上没有"）。
+     */
+    suspend fun fileSearch(query: String) {
+        ensureReady()
+        send(encodeMessage(FileSearch(query)))
     }
 
     /** 停下当前这一轮（ACP 一个会话同时只有一轮，所以不用带 id）。 */

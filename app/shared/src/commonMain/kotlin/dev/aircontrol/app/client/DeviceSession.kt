@@ -121,6 +121,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 最近一轮的 stopReason（**对端说的**）。空 = 还没跑过。 */
     var acpLastStop: String = ""
 
+    /** `@` 补全的候选（与 [fileSearchQuery] 一起：结果回来晚于下一次输入时要能认出来） */
+    var fileSearchQuery: String = ""
+    var filePaths: List<String> = emptyList()
+    var fileNames: List<String> = emptyList()
+
 
     /** 终端画面（剥离 ANSI 后的文本，供降级显示；真终端另有字节通道）。 */
     var terminal: String = ""
@@ -221,6 +226,13 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             acpEvents = mergeAcpEvent(acpEvents, event)
             changed()
         }
+        session.onFileSearchResult = { res ->
+            // 每次都是整份结果（不是增量）：搜的是"当前这个词"，旧候选没有意义
+            fileSearchQuery = res.query
+            filePaths = res.paths
+            fileNames = res.names
+            changed()
+        }
         session.onAcpTurnDone = { done ->
             acpLastStop = done.stopReason
             changed()
@@ -271,6 +283,24 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
 
     /** 停下当前这一轮。 */
     fun acpCancel() = session.acpCancel()
+
+    /**
+     * 模糊找文件（手机上的 `@` 补全）。
+     *
+     * 只有支持它的会话能搜（现在是 codex 的 `app-server`）；不支持时 daemon 回
+     * `E_NO_FILE_SEARCH` —— 界面会把那句话显示出来，而不是装作"没搜到"。
+     */
+    fun fileSearch(query: String) {
+        if (query.isEmpty()) {
+            // 查询空了（用户把 `@xx` 删了）→ 本地直接清掉，不用等一个来回
+            fileSearchQuery = ""
+            filePaths = emptyList()
+            fileNames = emptyList()
+            changed()
+            return
+        }
+        session.fileSearch(query)
+    }
 
     /**
      * 打开一个智能体。

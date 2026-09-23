@@ -286,6 +286,34 @@ data class ForgetSession(
  */
 
 
+/**
+ * 客户端→daemon：**模糊找文件**（手机上的 `@` 补全）。
+ *
+ * 为什么值得做：让 AI 干活时，"指哪个文件"是最常说不清的一件事 ——
+ * 在手机上把路径打全几乎不可能 ✗。而**执行端本来就有一份全量的文件索引**
+ * （codex 的 `fuzzyFileSearch` 就是拿它搜），我们只要接线。
+ */
+@Serializable
+@SerialName("file_search")
+data class FileSearch(val query: String) : AirMessage
+
+/**
+ * daemon→客户端：搜索结果。
+ *
+ * [paths] 与 [names] **一一对应**：`paths` 是能直接插进输入框的（**已拼好 root**，
+ * 因为协议给的是相对 root 的路径），`names` 是列表上显示的短名。
+ *
+ * 搜不成（比如当前会话不支持）**不发这个**，而是发 `Error` ——
+ * "没有结果"和"不支持"是两件事，混在一起用户会以为"这台机器上没有这个文件" ✗。
+ */
+@Serializable
+@SerialName("file_search_result")
+data class FileSearchResult(
+    val query: String,
+    val paths: List<String> = emptyList(),
+    val names: List<String> = emptyList(),
+) : AirMessage
+
 @Serializable
 @SerialName("agents")
 data class Agents(
