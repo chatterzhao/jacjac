@@ -39,6 +39,8 @@ import dev.aircontrol.daemon.protocol.AgentOption
 import dev.aircontrol.daemon.protocol.AgentState
 import dev.aircontrol.daemon.protocol.Agents
 import dev.aircontrol.daemon.protocol.Error
+import dev.aircontrol.daemon.protocol.FileSearch
+import dev.aircontrol.daemon.protocol.FileSearchResult
 import dev.aircontrol.daemon.protocol.ForgetSession
 import dev.aircontrol.daemon.protocol.Hello
 import dev.aircontrol.daemon.protocol.ListAiProfiles
@@ -1828,6 +1830,43 @@ class DaemonServer(
         println("[daemon] Claude 一次性问答结束：${outcome.summary()}（${System.currentTimeMillis() - started} ms）")
     }
 
+    /**
+     * 手机上的 `@` 补全：模糊找文件。
+     *
+     * 只有**结构化会话**能搜（现在就是 codex 的 `app-server` 自带索引）——
+     * 搜不了时**明确回绝**，别回一个空列表：空列表的意思是"这台机器上没有"，
+     * 而真相是"这条路现在不支持"，两件事混起来用户会去找一个根本不存在的问题 ✗。
+     */
+    private suspend fun WebSocketSession.handleFileSearch(query: String) {
+        if (query.isBlank()) return
+        val session = codex
+        if (session == null) {
+            sendJson(
+                Error(
+                    "E_NO_FILE_SEARCH",
+                    "文件搜索要 codex 会话（app-server 自带索引）—— 现在这个会话不支持。" +
+                        "打开 Codex 再试，或者直接把路径打出来。",
+                ),
+            )
+            return
+        }
+        val root = agentCwd()
+        println("[daemon] 文件搜索：\"$query\"（root=$root）")
+        val hits = runCatching { session.fuzzyFileSearch(query, listOf(root)) }
+            .onFailure { println("[daemon] 文件搜索失败：${it::class.simpleName}: ${it.message}") }
+            .getOrDefault(emptyList())
+            .filter { it.matchType == "file" }   // 目录先不给：插进输入框的应该是文件
+            .take(20)
+        println("[daemon] 文件搜索命中 ${hits.size} 条")
+        sendJson(
+            FileSearchResult(
+                query = query,
+                paths = hits.map { it.path },
+                names = hits.map { it.fileName },
+            ),
+        )
+    }
+
     private suspend fun WebSocketSession.handleAcpPrompt(
         text: String,
         images: List<dev.aircontrol.daemon.protocol.AcpImage> = emptyList(),
@@ -2007,6 +2046,7 @@ class DaemonServer(
             // Output 帧很频繁，只记非输出帧便于排障
             if (msg !is Output) println("[daemon] <- ${msg::class.simpleName}")
             when (msg) {
+                is FileSearch -> handleFileSearch(msg.query)
                 is Prompt -> tmux.sendLine(msg.text)
                 is ScreenshotReq -> handleScreenshot()
                 is ApprovalDecision -> {

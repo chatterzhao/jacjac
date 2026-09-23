@@ -3,9 +3,11 @@ package dev.aircontrol.daemon
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.File
 
@@ -107,6 +109,37 @@ object FakeCodexAgent {
                     },
                 )
                 "initialized" -> Unit
+                // 文件搜索：形状照真机抓的（root + **相对** path + match_type + score）
+                "fuzzyFileSearch" -> {
+                    val q = msg["params"]?.jsonObject?.get("query")?.jsonPrimitive?.content.orEmpty()
+                    val root = msg["params"]?.jsonObject?.get("roots")
+                        ?.jsonArray?.firstOrNull()?.jsonPrimitive?.content.orEmpty()
+                    reply(
+                        id!!,
+                        buildJsonObject {
+                            putJsonArray("files") {
+                                add(
+                                    buildJsonObject {
+                                        put("root", root)
+                                        put("path", "src/CodexSession.kt")
+                                        put("match_type", "file")
+                                        put("file_name", "CodexSession.kt")
+                                        put("score", 134)
+                                    },
+                                )
+                                add(
+                                    buildJsonObject {
+                                        put("root", root)
+                                        put("path", "src/Other$q.kt")
+                                        put("match_type", "file")
+                                        put("file_name", "Other$q.kt")
+                                        put("score", 64)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
                 "thread/start" -> reply(
                     id!!,
                     buildJsonObject {

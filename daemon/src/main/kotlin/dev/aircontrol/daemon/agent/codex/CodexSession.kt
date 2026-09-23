@@ -16,6 +16,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
@@ -155,8 +156,23 @@ class CodexSession private constructor(
         }
     }
 
-    /** 模糊找文件 —— Phase D 的 `@` 补全要的就是它（codex 自带，不用我们扫盘）。 */
-    suspend fun fuzzyFileSearch(query: String, roots: List<String>, timeoutMs: Long = 15_000): List<String> {
+    /**
+     * 模糊找文件 —— Phase D 的 `@` 补全要的就是它（codex 自带索引，不用我们扫盘）。
+     *
+     * ⚠️ **结果是"直接响应"里给的**（`{"files":[…]}`），**不是**走
+     * `fuzzyFileSearch/sessionUpdated` 那套流式通知 —— 协议里两套都有，
+     * 但这个方法不走通知（实测：真机 20 秒 0 条通知，而响应里 6 条命中）。
+     * 想当然按通知写的话，拿到的是空数组、还不知道为什么 ✗。
+     *
+     * 每条结果里的 `path` 是**相对 `root`** 的（实测形状）→ 这里**拼成绝对路径**再给上层，
+     * 否则手机插进输入框的路径是错的（而"路径错了"在手机上看起来只是"AI 说找不到文件" ✗）。
+     */
+    suspend fun fuzzyFileSearch(
+        query: String,
+        roots: List<String>,
+        timeoutMs: Long = 15_000,
+    ): List<CodexFileMatch> {
+        if (query.isBlank()) return emptyList()
         val resp = peer.request(
             "fuzzyFileSearch",
             buildJsonObject {
@@ -165,10 +181,19 @@ class CodexSession private constructor(
             },
             timeoutMs = timeoutMs,
         )
-        return runCatching {
-            val files = resp.jsonObject["files"]?.jsonArray ?: return emptyList()
-            files.mapNotNull { it.jsonPrimitive.contentOrNull }
-        }.getOrDefault(emptyList())
+        val files = runCatching { resp.jsonObject["files"]?.jsonArray }.getOrNull() ?: return emptyList()
+        return files.mapNotNull { el ->
+            val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val root = o["root"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val rel = o["path"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (rel.isEmpty()) return@mapNotNull null
+            CodexFileMatch(
+                path = if (rel.startsWith("/")) rel else "$root/$rel",
+                fileName = o["file_name"]?.jsonPrimitive?.contentOrNull ?: rel.substringAfterLast('/'),
+                matchType = o["match_type"]?.jsonPrimitive?.contentOrNull ?: "file",
+                score = o["score"]?.jsonPrimitive?.intOrNull ?: 0,
+            )
+        }
     }
 
     /** 通知 → 事件。**只翻我们真的会显示的那几种**，别的丢掉（协议有 81 种）。 */
@@ -345,6 +370,14 @@ class CodexSession private constructor(
         )
     }
 }
+
+/** 一条文件命中（[path] 已经是绝对路径，可以直接插进输入框）。 */
+data class CodexFileMatch(
+    val path: String,
+    val fileName: String,
+    val matchType: String,
+    val score: Int,
+)
 
 /** `thread/start` 报回来的东西（手机端要显示的那几个）。 */
 data class CodexInfo(

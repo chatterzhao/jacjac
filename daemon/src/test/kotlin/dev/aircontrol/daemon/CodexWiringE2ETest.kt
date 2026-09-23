@@ -6,6 +6,8 @@ import dev.aircontrol.client.protocol.AcpState
 import dev.aircontrol.client.protocol.AcpTurnDone
 import dev.aircontrol.client.protocol.AirMessage
 import dev.aircontrol.client.protocol.ApprovalRequest
+import dev.aircontrol.client.protocol.Error
+import dev.aircontrol.client.protocol.FileSearchResult
 import dev.aircontrol.client.protocol.Agents
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.integration.AgentProvider
@@ -268,6 +270,54 @@ class CodexWiringE2ETest {
         val approval = awaitIn(seen, "审批卡") { it as? ApprovalRequest }
         session.decideApproval(approval.id, allow = true)
         awaitIn(seen, "AcpTurnDone") { it as? AcpTurnDone }
+    }
+
+    // ── ④.7 ★ `@` 补全：手机搜文件 → 候选回到手机上 ─────────────────────────
+
+    /**
+     * Phase D 的「`@` 文件补全」在协议这一层的样子。
+     *
+     * 断言两点：① 候选**真的回来了**（不是靠"我们发了请求"就算 ✓）；
+     * ② 路径是**绝对路径**（协议给的是相对 root 的 —— 拼错了，手机上插进输入框的
+     * 就是一条不存在的路径，而用户只会看到"AI 说找不到文件" ✗）。
+     */
+    @Test
+    fun `手机搜文件会拿回可直接插入的绝对路径`() = runWithSession { session, seen ->
+        session.openAgent(fakeCodexSpec().command)
+        awaitIn(seen, "会话就绪") { (it as? AcpState)?.takeIf { s -> s.sessionId != null } }
+
+        session.fileSearch("Codex")
+        val res = awaitIn(seen, "FileSearchResult") { it as? FileSearchResult }
+        assertEquals("Codex", res.query, "回来的结果要带着是哪次查询（手机可能连发几次）")
+        assertTrue(res.paths.isNotEmpty(), "应当有候选：$res")
+        assertTrue(
+            res.paths.all { it.startsWith("/") },
+            "路径必须是绝对的（协议给的是相对 root 的）：${res.paths}",
+        )
+        assertTrue(
+            res.paths.any { it.endsWith("CodexSession.kt") },
+            "至少要有那条最像的：${res.paths}",
+        )
+        assertEquals(res.paths.size, res.names.size, "paths 与 names 必须一一对应")
+    }
+
+    /**
+     * 没有 codex 会话时搜文件 → **明确回绝**，不能回一个空列表。
+     *
+     * 空列表的意思是"这台机器上没有这个文件"，而真相是"这条路现在不支持" ——
+     * 混起来用户会去找一个根本不存在的问题 ✗。
+     */
+    @Test
+    fun `没有 codex 会话时搜文件会被明确回绝`() = runWithSession { session, seen ->
+        session.fileSearch("Codex")
+        val err = awaitIn(seen, "E_NO_FILE_SEARCH") {
+            (it as? Error)?.takeIf { e -> e.code == "E_NO_FILE_SEARCH" }
+        }
+        assertTrue(err.message.isNotBlank(), "要说人话：${err.message}")
+        assertTrue(
+            seen.none { it is FileSearchResult },
+            "绝不能用空结果冒充「不支持」",
+        )
     }
 
     // ── ⑤ 事件流：agent 的话与命令卡都要来 ─────────────────────────────────
