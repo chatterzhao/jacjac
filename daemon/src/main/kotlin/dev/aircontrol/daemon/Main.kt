@@ -1294,10 +1294,10 @@ class DaemonServer(
             println("[daemon] /screen 请用户去开权限：$url")
             return
         }
-        // 兜底：没有 `/usr/bin/open` 的桌面环境（Linux/Windows）退回 AWT 那条路
-        runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
-            .onSuccess { println("[daemon] /screen 请用户去开权限（Desktop.browse）：$url") }
-            .onFailure { println("[daemon] 打不开设置页：${it.message}（手动去 系统设置 → 隐私与安全性 → 辅助功能）") }
+        // ⚠️ **不再退回 `java.awt.Desktop`**（原来这里是兜底）：AWT 一初始化，
+        // 这个 JVM 就在 macOS 上注册成前台 App（`MainKt`）✗ —— 后台执行端不该抢前台。
+        // 打不开就说清楚、让用户手动去，也不去动 AWT。
+        println("[daemon] 打不开设置页（`open` 没成功）：手动去 系统设置 → 隐私与安全性 → 辅助功能")
     }
 
     // ---- 会话清单（快照帧）----

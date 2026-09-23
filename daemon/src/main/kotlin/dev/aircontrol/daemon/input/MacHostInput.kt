@@ -4,7 +4,6 @@ import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.Structure
-import java.awt.Toolkit
 
 /**
  * macOS 的输入注入：**JNA 直调 CoreGraphics**。
@@ -61,6 +60,12 @@ internal class MacHostInput : HostInput {
         /** 把事件挪到指定位置 —— 滚动事件**打在哪个窗口上由光标位置决定**。 */
         fun CGEventSetLocation(event: Pointer?, location: CGPoint)
 
+        /** 主显示器 ID；配合 [CGDisplayBounds] 拿屏幕尺寸（**不经过 AWT**，见 [screen] 的注释）。 */
+        fun CGMainDisplayID(): Int
+
+        /** 显示器的边界（点）。返回结构体**按值**，所以 [CGRect] 也必须是 `ByValue`。 */
+        fun CGDisplayBounds(display: Int): CGRect
+
         fun CFRelease(cf: Pointer?)
     }
 
@@ -94,6 +99,18 @@ internal class MacHostInput : HostInput {
         @JvmField var y: Double = 0.0
     }
 
+    @Structure.FieldOrder("width", "height")
+    class CGSize : Structure(), Structure.ByValue {
+        @JvmField var width: Double = 0.0
+        @JvmField var height: Double = 0.0
+    }
+
+    @Structure.FieldOrder("origin", "size")
+    class CGRect : Structure(), Structure.ByValue {
+        @JvmField var origin: CGPoint = CGPoint()
+        @JvmField var size: CGSize = CGSize()
+    }
+
     private val cg: CoreGraphicsLib? = runCatching {
         Native.load("CoreGraphics", CoreGraphicsLib::class.java)
     }.getOrNull()
@@ -102,10 +119,25 @@ internal class MacHostInput : HostInput {
         Native.load("ApplicationServices", ApplicationServicesLib::class.java)
     }.getOrNull()
 
-    /** 屏幕点数；拿不到（无桌面）就是 null。 */
+    /**
+     * 屏幕点数；拿不到（无桌面）就是 null。
+     *
+     * ⚠️ **不走 AWT**（原来是 `Toolkit.getDefaultToolkit().screenSize`）。两个原因：
+     * ① **AWT 一初始化，这个 JVM 就在 macOS 上注册成一个前台 App**（`lsappinfo` 里能看到
+     *    一个叫 `MainKt` 的 App，菜单栏也会切过去）✗ —— 一个跑在别人电脑上的后台执行端
+     *    不该抢前台；
+     * ② AWT 依赖 WindowServer 连接，在"服务/SSH 会话"里可能直接卡住或降级
+     *    （设计文档 §6.1 记过同一类坑）。
+     *
+     * `CGDisplayBounds(CGMainDisplayID())` 就是同一份信息，且**只在 CoreGraphics 里**。
+     * 今天这台机器上两者都是 1470x956（换完实测一致 ✓）。
+     */
     private val screen: Pair<Int, Int>? = runCatching {
-        val size = Toolkit.getDefaultToolkit().screenSize
-        size.width to size.height
+        val lib = cg ?: return@runCatching null
+        val bounds = lib.CGDisplayBounds(lib.CGMainDisplayID())
+        val w = bounds.size.width.toInt()
+        val h = bounds.size.height.toInt()
+        if (w > 0 && h > 0) w to h else null
     }.getOrNull()
 
     private val trusted: Boolean = runCatching { appServices?.AXIsProcessTrusted() == true }
