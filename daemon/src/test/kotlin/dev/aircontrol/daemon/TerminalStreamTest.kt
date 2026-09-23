@@ -127,7 +127,7 @@ class TerminalStreamTest {
         SessionRegistry(File.createTempFile("aircontrol-test-sessions", ".tsv").apply { deleteOnExit() })
 
     @Test
-    fun `wrong pin is rejected`() = runTest(timeout = 60.seconds) {
+    fun `wrong pin is rejected`() = e2eTest(60.seconds) {
         val port = startDaemon()
         withRealTimeout {
             withTerm(port, pin = "000000") { client ->
@@ -145,7 +145,7 @@ class TerminalStreamTest {
      * 列数不受影响，直接反映客户端设置——用它做断言最干净。
      */
     @Test
-    fun `streams raw bytes and follows the client's terminal size`() = runTest(timeout = 90.seconds) {
+    fun `streams raw bytes and follows the client's terminal size`() = e2eTest(90.seconds) {
         val port = startDaemon()
         withRealTimeout {
             withTerm(port, cols = 80, rows = 24) { client ->
@@ -170,7 +170,7 @@ class TerminalStreamTest {
 
     /** 备用屏：在真终端里起 vim，字节流里应出现 `ESC[?1049h`。 */
     @Test
-    fun `a TUI program's alternate screen reaches the client`() = runTest(timeout = 90.seconds) {
+    fun `a TUI program's alternate screen reaches the client`() = e2eTest(90.seconds) {
         val port = startDaemon()
         withRealTimeout {
             withTerm(port) { client ->
@@ -186,3 +186,17 @@ class TerminalStreamTest {
     private suspend fun <T> withRealTimeout(block: suspend () -> T): T =
         withContext(Dispatchers.Default) { block() }
 }
+
+/**
+ * 真机/真 socket 的 E2E 用这个：**真实时间 + 有超时**。
+ *
+ * ⚠️ **不要用 `runTest`**（两个理由，都是实测踩过的）：
+ * ① 虚拟时钟会让 `withTimeout` 立刻到期 —— 这些用例本来就要真实调度器与真实时间 ✗；
+ * ② `runTest` 会把「测试之外冒出来的未捕获异常」**算到下一条用例头上** ✗ ——
+ *    长命协程（Ktor 的 WS 处理器、tmux 子进程）在用例之外抛异常时，
+ *    被点名的那条**完全无辜**（单独跑必过）✗。
+ */
+private fun e2eTest(
+    timeout: kotlin.time.Duration = kotlin.time.Duration.parse("60s"),
+    body: suspend kotlinx.coroutines.CoroutineScope.() -> Unit,
+): Unit = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(timeout) { body() } }

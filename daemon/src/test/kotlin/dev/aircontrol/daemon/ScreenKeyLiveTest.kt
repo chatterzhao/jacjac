@@ -1,0 +1,114 @@
+package dev.aircontrol.daemon
+
+import dev.aircontrol.client.screen.ScreenClient
+import dev.aircontrol.daemon.terminal.SessionRegistry
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * **手机上那个按键条，按下去到底有没有到那台机器** —— 用"目标应用自己报出来的字节"当判据。
+ *
+ * ## 为什么不能只看"执行端说它发了"
+ *
+ * 执行端说"我发了 TAB"证明不了**焦点那头的程序收到了 TAB**：
+ * 焦点可能在别的窗口、事件可能被输入法吃掉、键码可能错一位 ✗。
+ * 所以这条测试把判据放在**目标端**：一个跑在终端里的记录器
+ * （`stty raw` 逐字节写文件），它收到什么就写什么 ✓。
+ *
+ * 需要先手工准备那个记录器（脚本已入库：`scripts/key-reporter.sh`）：
+ * ```
+ * open -a Terminal scripts/key-reporter.sh   # 跑起来后确认它是**前台应用**
+ * ```
+ * 然后：
+ * ```
+ * ```
+ * AIRCONTROL_LIVE_KEY=1 ./gradlew :daemon:test --tests '*ScreenKeyLiveTest'
+ * ```
+ * 没设环境变量就跳过（默认不会往用户的真实焦点里打字 ✗ —— 这是这条测试最该守的礼貌）。
+ */
+class ScreenKeyLiveTest {
+
+    @Test
+    fun `按键真的落到了当前焦点（判据是目标端写出来的字节）`() = runBlocking {
+        if (System.getenv("AIRCONTROL_LIVE_KEY") != "1") {
+            println("[skip] 真机按键检查默认不跑（会往当前焦点注入真实按键）。见 KDoc")
+            return@runBlocking
+        }
+        val reporter = File(System.getenv("AIRCONTROL_KEY_REPORTER") ?: "/tmp/ac-key-out.txt")
+        assertTrue(reporter.isFile, "记录器文件不存在：${reporter.path}（先按 KDoc 把记录器跑起来）")
+        val before = reporter.readBytes().size
+
+        val engine = DaemonServer(
+            gate = testGate.gate,
+            port = 0,
+            pin = PinCode(fixed = PIN),
+            registry = SessionRegistry(
+                File.createTempFile("aircontrol-key-sessions", ".tsv").apply { deleteOnExit() },
+            ),
+        ).start(wait = false)
+
+        // 每个键单独发、单独读：**哪个到了、哪个没到**要能一眼看出来
+        //（"发送失败"和"某个键的键码不对"是两回事，混在一起查不动 ✗）。
+        val results = LinkedHashMap<String, String>()
+        try {
+            val port = engine.resolvedConnectors().first().port
+            ScreenClient(host = "127.0.0.1", port = port, pin = PIN, maxWidth = 320, maxFps = 2).use { client ->
+                client.connect()
+                client.awaitFrame(timeoutMs = 10_000)
+                var cursor = reporter.readBytes().size
+                for (name in KEYS) {
+                    client.sendKey(name)
+                    delay(500)
+                    val now = reporter.readBytes()
+                    val fresh = String(now.copyOfRange(cursor.coerceAtMost(now.size), now.size), Charsets.UTF_8)
+                        .trim().replace("\n", " | ")
+                    cursor = now.size
+                    results[name] = fresh
+                    println("[带外] $name → ${if (fresh.isEmpty()) "（什么都没到 ✗）" else fresh}")
+                }
+            }
+        } finally {
+            runCatching { engine.stop(500, 2_000) }
+        }
+
+        // 判据一：**这些键必须原样到达目标端**（形状逐字节对）✓
+        // 终端 raw 模式下：TAB=`b'\t'`、回车=`b'\r'`（不是我一开始猜的 `\n`，实测纠正 ✓）、
+        // 空格=`b' '`、退格=`b'\x7f'`、ESC=`b'\x1b'`
+        assertTrue(results.getValue("TAB").contains("b'\\t'"), "TAB 形状不对：${results["TAB"]}")
+        assertTrue(results.getValue("ENTER").contains("b'\\r'"), "回车形状不对：${results["ENTER"]}")
+        assertTrue(results.getValue("SPACE").contains("b' '"), "空格形状不对：${results["SPACE"]}")
+        assertTrue(results.getValue("BACKSPACE").contains("b'\\x7f'"), "退格形状不对：${results["BACKSPACE"]}")
+        assertTrue(results.getValue("ESC").contains("b'\\x1b'"), "ESC 形状不对：${results["ESC"]}")
+
+        // 判据二：**方向键必须是完整的三段转义序列** ✓
+        //
+        // ⚠️ 这条断言差点被我写反：第一版把每个键的读数窗口设成 500ms，
+        // 结果方向键**只读到 `b'\x1b'`** —— 我据此判断"方向键坏了、TUI 里会当成 ESC" ✗，
+        // 还差点为此改生产代码 ✗。
+        // 真相是**我的窗口太短**：终端把 `ESC [ A` 分几次送出来，500ms 的窗口正好把它切成两半 ✗。
+        // 把每个窗口的内容**按分隔符整行打出来**之后，一眼就看到 UP 那一格其实是
+        // `b'\x1b' | b'[' | b'A'` ✓✓。
+        // **教训：判据是字节流时，测量窗口要patient —— 宁可多等，不要切序列。**
+        val arrows = mapOf(
+            "UP" to "A", "DOWN" to "B", "LEFT" to "D", "RIGHT" to "C",
+        )
+        for ((arrow, tail) in arrows) {
+            val got = results.getValue(arrow)
+            assertTrue(got.contains("b'\\x1b'"), "$arrow 少了 ESC：$got")
+            assertTrue(got.contains("b'['"), "$arrow 少了 `[`：$got")
+            assertTrue(got.contains("b'$tail'"), "$arrow 的结尾字节该是 $tail：$got")
+        }
+    }
+
+    private val testGate = TestGate()
+
+    private companion object {
+        const val PIN = "7777"
+
+        /** 要逐个验的键。覆盖：普通键（TAB/回车/空格/退格）、控制键（ESC）、修饰区（方向键）。 */
+        val KEYS = listOf("TAB", "ENTER", "SPACE", "BACKSPACE", "ESC", "UP", "DOWN", "LEFT", "RIGHT")
+    }
+}

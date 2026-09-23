@@ -85,6 +85,31 @@ class ScreenClient(
     }
 
     /** 等一帧（已贴好的完整画布）。超时、流已结束或已失败返回 null。 */
+    /**
+     * 发一个**具名按键**（ESC / TAB / 方向键 / 回车…）到那台机器的**当前焦点**。
+     *
+     * 名字用大写（见 daemon 侧那张键码表）；认不出的名字执行端会**如实说**，
+     * 不会静默成功 ✓。
+     *
+     * ⚠️ 这个方法是给"参考实现"补的：wire 里 `key` 帧一直有，
+     * 而参考客户端**发不出来** —— 于是"手机上按 ESC 到底有没有送到"这件事，
+     * 只能靠手机自己验，脚本和测试都插不上手 ✗。
+     */
+    suspend fun sendKey(name: String) {
+        val s = ws ?: return
+        s.send(Frame.Text("""{"type":"key","name":"$name"}"""))
+    }
+
+    /**
+     * 发一条**原始控制帧**。
+     *
+     * 只给"新帧类型还没长出语义化方法"时用；正式路径请用 [sendKey] 这类方法 ✓。
+     */
+    suspend fun sendControl(json: String) {
+        val s = ws ?: return
+        s.send(Frame.Text(json))
+    }
+
     suspend fun awaitFrame(timeoutMs: Long = 5_000): BufferedImage? =
         withTimeoutOrNull(timeoutMs) { frames.receiveCatching().getOrNull() }
 

@@ -41,6 +41,14 @@ internal class MacHostInput : HostInput {
 
         fun CGEventPost(tap: Int, event: Pointer?)
         fun CGEventCreateKeyboardEvent(source: Pointer?, virtualKey: Short, keyDown: Boolean): Pointer?
+
+        /**
+         * 造一个事件源。**传 null 也能发事件**，但某些键（方向键）的解释会不一样 ✗ ——
+         * 实测记录见 [key]。
+         *
+         * `kCGEventSourceStateHIDSystemState` = 1。
+         */
+        fun CGEventSourceCreate(stateID: Int): Pointer?
         fun CGEventKeyboardSetUnicodeString(event: Pointer?, stringLength: Long, unicodeString: CharArray)
 
         /**
@@ -291,6 +299,20 @@ internal class MacHostInput : HostInput {
         val lib = cg ?: return
         if (!trusted) return
         val code = macKeyCode(name) ?: return
+        // 具名按键**实测是好的**（2026-09-23，判据是终端里逐字节记录器写出来的字节，
+        // 见 `ScreenKeyLiveTest`）：
+        //   TAB → b'\t' ✓   ENTER → b'\r' ✓   SPACE → b' ' ✓
+        //   BACKSPACE → b'\x7f' ✓   ESC → b'\x1b' ✓
+        //   UP/DOWN/LEFT/RIGHT → b'\x1b' b'[' b'A'/'B'/'C'/'D' ✓（完整三段 ✓）
+        //
+        // ⚠️ 记一笔**当时的误判**，因为它很典型：第一版测量把每个键的窗口设成 500ms，
+        // 方向键**只读到 `b'\x1b'`** —— 看起来就像"方向键被对面当成了 ESC"（在 TUI 里
+        // 那等于取消/退出，危害完全相反 ✗）。我据此试过"事件源 + 5 组标志位"，
+        // **全都没用**，还差点留下"看起来修好了"的代码 ✗。
+        // 真相是**窗口太短**：终端把 `ESC [ A` 分几次送出来，500ms 正好切在中间 ✗。
+        // 教训：**判据是字节流时，测量窗口宁可多等，不要切序列** ✓。
+        //（所以这里也没有留下任何标志位代码 —— 原来的写法本来就是对的 ✓。）
+        //
         // down + up 成对：只发 down 会变成"一直按着"
         post(lib, lib.CGEventCreateKeyboardEvent(null, code.toShort(), true))
         post(lib, lib.CGEventCreateKeyboardEvent(null, code.toShort(), false))

@@ -191,7 +191,7 @@ class DaemonE2ETest {
         SessionRegistry(File.createTempFile("aircontrol-test-sessions", ".tsv").apply { deleteOnExit() })
 
     @Test
-    fun `correct pin reaches Ready and prompt echoes through real tmux`() = runTest {
+    fun `correct pin reaches Ready and prompt echoes through real tmux`() = e2eTest {
         val port = startDaemon(PIN)
         withSession(port) { session ->
             session.connect()
@@ -216,7 +216,7 @@ class DaemonE2ETest {
      * （见 docs/app-client.md 第 4 节），这里守的是「不挂死 + 降级正确」这条契约。
      */
     @Test
-    fun `screenshot_req answers within bound or degrades to E_SCREENSHOT`() = runTest(timeout = 90.seconds) {
+    fun `screenshot_req answers within bound or degrades to E_SCREENSHOT`() = e2eTest(90.seconds) {
         val port = startDaemon(PIN)
         withSession(port) { session ->
             session.connect()
@@ -237,7 +237,7 @@ class DaemonE2ETest {
     }
 
     @Test
-    fun `ping yields matching pong`() = runTest {
+    fun `ping yields matching pong`() = e2eTest {
         val port = startDaemon(PIN)
         withSession(port) { session ->
             session.connect()
@@ -251,7 +251,7 @@ class DaemonE2ETest {
     }
 
     @Test
-    fun `wrong pin falls to Closed and throws`() = runTest {
+    fun `wrong pin falls to Closed and throws`() = e2eTest {
         val port = startDaemon(PIN)
         withSession(port, pin = "000000") { session ->
             val ex = assertFailsWith<AirSessionException> { session.connect() }
@@ -267,7 +267,7 @@ class DaemonE2ETest {
      * Ktor 服务端协程的 teardown 异常冒到测试作用域，掩盖真正的断言。
      */
     @Test
-    fun `reconnects automatically after the daemon process is killed`() = runTest(timeout = 120.seconds) {
+    fun `reconnects automatically after the daemon process is killed`() = e2eTest(120.seconds) {
         val port = freePort()
         val sessionName = "aircontrol-reconnect-${ProcessHandle.current().pid()}"
         var proc = startDaemonProcess(port, sessionName)
@@ -446,7 +446,7 @@ class DaemonE2ETest {
      * 用 `sleep 5` 当替身智能体：它自己会退出，不用按键中断。
      */
     @Test
-    fun `agent_state reports a non-shell process starting and exiting`() = runTest(timeout = 120.seconds) {
+    fun `agent_state reports a non-shell process starting and exiting`() = e2eTest(120.seconds) {
         val port = startDaemon(PIN)
         withSession(port) { session ->
             session.connect()
@@ -475,7 +475,7 @@ class DaemonE2ETest {
      * 用裸 WS 客户端发脏帧，再发合法 Prompt，验证仍能收到回显。
      */
     @Test
-    fun `malformed frame does not kill the event stream`() = runTest {
+    fun `malformed frame does not kill the event stream`() = e2eTest {
         val port = startDaemon(PIN)
         withRealTimeout {
             val client = HttpClient { install(WebSockets) }
@@ -522,3 +522,17 @@ class DaemonE2ETest {
 private fun tailOf(f: java.io.File, lines: Int = 25): String = runCatching {
     f.readLines().takeLast(lines).joinToString("\n").ifBlank { "（日志是空的）" }
 }.getOrDefault("（读不到日志：${f.absolutePath}）")
+
+/**
+ * 真机/真 socket 的 E2E 用这个：**真实时间 + 有超时**。
+ *
+ * ⚠️ **不要用 `runTest`**（两个理由，都是实测踩过的）：
+ * ① 虚拟时钟会让 `withTimeout` 立刻到期 —— 这些用例本来就要真实调度器与真实时间 ✗；
+ * ② `runTest` 会把「测试之外冒出来的未捕获异常」**算到下一条用例头上** ✗ ——
+ *    长命协程（Ktor 的 WS 处理器、tmux 子进程）在用例之外抛异常时，
+ *    被点名的那条**完全无辜**（单独跑必过）✗。
+ */
+private fun e2eTest(
+    timeout: kotlin.time.Duration = kotlin.time.Duration.parse("60s"),
+    body: suspend kotlinx.coroutines.CoroutineScope.() -> Unit,
+): Unit = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(timeout) { body() } }
