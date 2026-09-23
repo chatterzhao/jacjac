@@ -254,3 +254,16 @@ fun screenKeyPayload(name: String, mods: List<String>): String =
         val escaped = name.replace("\\", "\\\\").replace("\"", "\\\"")
         """{"name":"$escaped","mods":[${mods.joinToString(",") { "\"$it\"" }}]}"""
     }
+
+/**
+ * 屏幕上**当前按住的修饰键**收成一份列表（发每一帧时带上）。
+ *
+ * ⚠️ 这条**不在发送时清空** ✓ —— 也就是"按一次 SHIFT，接下来连着按几个键都带 SHIFT" ✓
+ * （发布说明里就是这么对用户承诺的 ✓）。抽成纯函数是为了能单测：
+ * "连按几次"这条承诺，光靠读代码不算证据 ✗。
+ */
+fun screenModsOf(shift: Boolean, ctrl: Boolean, alt: Boolean): List<String> = buildList {
+    if (shift) add("shift")
+    if (ctrl) add("ctrl")
+    if (alt) add("alt")
+}

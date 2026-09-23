@@ -2244,11 +2244,12 @@ internal class ConsoleCtx(private val pagerId: String) {
     var screenAltOn by observable(false)
 
     /** 把当前按下的屏幕修饰键收成一份列表（发每一帧时带上）。 */
-    fun screenMods(): List<String> = buildList {
-        if (screenShiftOn) add("shift")
-        if (screenCtrlOn) add("ctrl")
-        if (screenAltOn) add("alt")
-    }
+    fun screenMods(): List<String> = dev.aircontrol.app.view.screenModsOf(
+        shift = screenShiftOn,
+        ctrl = screenCtrlOn,
+        alt = screenAltOn,
+    )
+
     var shiftOn by observable(false)
 
     /**
