@@ -110,6 +110,22 @@ DSH Mobile 自述定位与 AirControl 完全同构：**“目标不是把 Harnes
 | **QoS** | `src/server/video_qos.rs`（1023 行） | ⭐ **最值钱的一块**：自适应码率/帧率。先降码率再降帧率（"bitrate-targeted encoders do not send fewer bytes at fewer frames"）；`TestDelay` 回包测延迟；probe 超 2 秒每轮砍半 fps；3 秒冷却 |
 | 虚拟屏 | `libs/virtual_display/` | 无头机/云容器造一块虚拟显示器——可把「无桌面 → `CAP_SCREEN_UNSUPPORTED`」这条限制抬掉 |
 
+#### 6.2.1 输入注入：直接读源码之后的对照（2026-09-22 本地浅克隆）
+
+把 `rustdesk` 浅克隆进 `references/`（**只读**）之后，输入这条路读的是
+`src/server/input_service.rs` 的 `MOUSE_TYPE_WHEEL | MOUSE_TYPE_TRACKPAD` 分支
+与 `libs/enigo/src/macos/macos_impl.rs` 的 `mouse_scroll_impl`。三条对照：
+
+| 他们的做法 | 我们的做法 | 为什么不同 |
+|---|---|---|
+| **不设事件位置**：`CGEventCreateScrollWheelEvent` 之后直接 `CGEventPost` → 滚在**当前光标处** | **显式 `CGEventSetLocation`** → 滚在**手指底下那个点** | 他们的手机端是"先把光标移过去、再操作"；我们是**点哪点哪**（绝对坐标）—— 不设位置就会滚错窗口。实测顺带印证了这条：当时最前的 App 是别的进程，滚动仍然落在手指底下那个窗口 ✓ |
+| 按"格"循环发：`for _ in 0..length { 事件值 = ±1 }` | **一次把整段像素量发出去**（`kCGScrollEventUnitPixel` + delta） | 一次滑动几十上百像素时，循环发几十个事件既慢又没必要 |
+| 两种事件类型：`WHEEL`（离散格）/ `TRACKPAD`（连续像素） | **只有一种**：归一化比例 → 本机像素 | 手机是连续触摸，没有"格"这个概念；真要"一格一格"再加 |
+
+两处细节先记着（以后可能用得上）：macOS 上 **Shift+滚轮 = 横向滚动**（他们 `x = y; y = 0`）；
+Windows 上 **delta 要乘 `WHEEL_DELTA`(120)**（SendInput 的单位）。
+许可证红线不变：**RustDesk 是 AGPL-3.0 —— 只读架构、不抄代码**（[6.1](#61-许可证红线)）。
+
 ### 6.3 RFB（VNC）的协议模型：我们照抄思想
 
 noVNC / TigerVNC 的 RFB 协议核心是「**服务端把变化的矩形编码成 JPEG/PNG 发过去**」（Tight 编码），

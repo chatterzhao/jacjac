@@ -38,6 +38,18 @@ interface HostInput : AutoCloseable {
     /** 打一段文字。**任意 Unicode**，不依赖宿主的键盘布局。 */
     fun typeText(value: String)
 
+    /**
+     * 在归一化位置 (nx, ny) **滚动**。[dyNorm] 是"**要看后面的内容**"方向的量，
+     * 以**帧高的比例**表示（0.5 = 往下翻半屏）。
+     *
+     * 为什么是比例而不是像素：与 [tap] 同一条理由 —— 画面被缩过两次，
+     * 客户端只知道"我看到的这一屏的百分之几"，服务端才知道那在本机是多少像素。
+     *
+     * 默认实现是**什么都不做**（不支持的平台继承它）：能力位（[click]）已经
+     * 说清了能不能注入，这里再抛异常只会把一条尽力而为的通道变成会断的通道。
+     */
+    fun scroll(nx: Double, ny: Double, dyNorm: Double) {}
+
     /** 宿主屏幕的尺寸（注入坐标空间里的，给日志用）。 */
     val displaySize: Pair<Int, Int>?
 
@@ -67,6 +79,27 @@ interface HostInput : AutoCloseable {
     }
 
     companion object {
+        /** 一次滚动最多允许滚多少像素（约两屏）—— 见 [scrollPixels] 的注释。 */
+        const val MAX_SCROLL_PIXELS = 2000
+
+        /**
+         * 客户端给的"帧内比例" → 本机要滚多少像素。**纯函数，单独测**。
+         *
+         * - `dyNorm = 0.5` 且屏高 956 → 478 像素（半屏）；
+         * - **夹在 ±[MAX_SCROLL_PIXELS]**：客户端手滑或对面算法出错时，
+         *   一次滚几千像素会把用户的窗口"跳"到不知哪里去 —— 那是**看不见的破坏**；
+         * - `NaN` 也当 0（坏数据不该变成"滚到天边"）。
+         */
+        fun scrollPixels(dyNorm: Double, height: Int): Int {
+            if (dyNorm.isNaN() || height <= 0) return 0
+            val pixels = dyNorm * height
+            if (pixels.isNaN()) return 0
+            return pixels.coerceIn(
+                -MAX_SCROLL_PIXELS.toDouble(),
+                MAX_SCROLL_PIXELS.toDouble(),
+            ).toInt()
+        }
+
         /**
          * 按平台挑一个实现。
          *

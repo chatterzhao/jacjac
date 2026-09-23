@@ -43,6 +43,24 @@ internal class MacHostInput : HostInput {
         fun CGEventPost(tap: Int, event: Pointer?)
         fun CGEventCreateKeyboardEvent(source: Pointer?, virtualKey: Short, keyDown: Boolean): Pointer?
         fun CGEventKeyboardSetUnicodeString(event: Pointer?, stringLength: Long, unicodeString: CharArray)
+
+        /**
+         * 滚轮事件。**用 `…Event2` 这个名字**：原始那个是 **C 可变参数**函数
+         * （`…, int32_t wheel1, ...`），JNA 绑可变参数很别扭；`Event2` 是 Apple
+         * 提供的**定参**版本（正好接受 3 个轴），绑起来干净。
+         */
+        fun CGEventCreateScrollWheelEvent2(
+            source: Pointer?,
+            units: Int,
+            wheelCount: Int,
+            wheel1: Int,
+            wheel2: Int,
+            wheel3: Int,
+        ): Pointer?
+
+        /** 把事件挪到指定位置 —— 滚动事件**打在哪个窗口上由光标位置决定**。 */
+        fun CGEventSetLocation(event: Pointer?, location: CGPoint)
+
         fun CFRelease(cf: Pointer?)
     }
 
@@ -132,6 +150,9 @@ internal class MacHostInput : HostInput {
     private val kCGEventOtherMouseUp = 26
     private val kCGHIDEventTap = 0
 
+    /** `CGScrollEventUnit`：0 = 像素（连续，跟触控板一致），1 = 行。 */
+    private val kCGScrollEventUnitPixel = 0
+
     override fun tap(nx: Double, ny: Double, button: HostInput.Button) {
         val lib = cg ?: return
         val (w, h) = screen ?: return
@@ -152,6 +173,46 @@ internal class MacHostInput : HostInput {
         post(lib, lib.CGEventCreateMouseEvent(null, downType, point, buttonId))
         post(lib, lib.CGEventCreateMouseEvent(null, upType, point, buttonId))
     }
+
+    /**
+     * 滚轮：在 (nx, ny) 处滚动 [dyNorm] × 屏幕高 那么多像素。
+     *
+     * 两个容易错的点：
+     * ① **滚动事件打在哪个窗口上，由光标位置决定** —— 所以先 `CGEventSetLocation`
+     *    把事件挪到手指所在的位置，而不是让它在当前光标处滚（用户看的是 A 窗口、
+     *    滚的却是 B 窗口，那是最让人恼火的一种错）；
+     * ② **方向**：`wheel1` 是"往上滚"（看更早的内容）为正。而客户端传的 dyNorm 是
+     *    "要往下看"为正（拖动手势的自然语义）→ 这里要**取负**。
+     */
+    override fun scroll(nx: Double, ny: Double, dyNorm: Double) {
+        val lib = cg ?: return
+        val (w, h) = screen ?: return
+        if (!trusted) return
+
+        val pixels = HostInput.scrollPixels(dyNorm, h)
+        if (pixels == 0) return
+        val (x, y) = mapNormalized(nx, ny, w, h)
+        val point = CGPoint().apply { this.x = x; this.y = y }
+        val event = lib.CGEventCreateScrollWheelEvent2(
+            null,
+            kCGScrollEventUnitPixel,   // 连续像素（与触控板一致），不是"一格一格"
+            1,
+            -pixels,                   // ← 取负：见上面第 ② 条
+            0,
+            0,
+        )
+        if (event == null) return
+        lib.CGEventSetLocation(event, point)
+        post(lib, event)
+    }
+
+    /**
+     * 帧内比例 → 本机要滚多少**像素**。**纯函数，单独测**（在 companion 里）。
+     *
+     * 为什么必须夹住上界：客户端一次手势可能累计出很大的值（手滑、或对面算法出错），
+     * 而一次滚几千像素会让用户的窗口"跳"到不知哪去 —— **看不见的破坏**。
+     * 夹在 ±2000 像素（约两屏）以内：再快的手势也够用，出错也不会失控。
+     */
 
     /**
      * 打一段字。
