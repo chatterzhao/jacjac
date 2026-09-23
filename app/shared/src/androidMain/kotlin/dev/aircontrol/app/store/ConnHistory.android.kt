@@ -23,26 +23,8 @@ actual fun loadConnHistory(): List<ConnEntry> {
     val raw = runCatching {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getString(KEY_HISTORY, null)
     }.getOrNull() ?: return emptyList()
-
-    return raw.lineSequence()
-        .mapNotNull { line ->
-            if (line.isBlank()) return@mapNotNull null
-            val parts = line.split(FIELD_SEP)
-            if (parts.size < 3) return@mapNotNull null // 坏行跳过，绝不让一条脏数据毁掉整份历史
-            val port = parts[1].toIntOrNull() ?: return@mapNotNull null
-            ConnEntry(
-                host = parts[0],
-                port = port,
-                pin = parts[2],
-                lastUsedMs = parts.getOrNull(3)?.toLongOrNull() ?: 0L,
-                // ⚠️ **第 5 列是后加的**：老历史文件只有 4 列，读成空串即可
-                //（空串 = 明文连接）。不这么写的话，老用户的历史会整条读不出来。
-                fp = parts.getOrNull(4) ?: "",
-            )
-        }
-        .sortedByDescending { it.lastUsedMs }
-        .take(MAX_CONN_HISTORY)
-        .toList()
+    // 令牌在**另一处**（`token:<host>:<port>`）——必须一起取回来，理由见 parseConnHistory 的 KDoc
+    return parseConnHistory(raw) { host, port -> loadDeviceToken("$host:$port") }
 }
 
 actual fun saveConnHistory(entries: List<ConnEntry>) {
