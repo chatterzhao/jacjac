@@ -170,6 +170,9 @@ class AirSession(
      */
     var onTraffic: ((Long, Long, Long) -> Unit)? = null
 
+    /** 心跳里的屏幕流状态：帧率 / 画质档 / 发包耗时（没在看屏幕时是 0 / 空 / 0 ✓）。 */
+    var onScreenStats: ((Int, String, Int) -> Unit)? = null
+
     private var host = ""
     private var port = 0
     private var pin = ""
@@ -561,6 +564,7 @@ class AirSession(
                 lastPingAt = -1L
                 onRtt?.invoke(nowMillis() - msg.ts)
                 onTraffic?.invoke(msg.upBytes, msg.downBytes, msg.screenBytes)
+                onScreenStats?.invoke(msg.screenFps, msg.screenQuality, msg.screenSendMs)
             }
             // 服务端发来设备令牌 → 存下来，之后重连免连接码
             is Paired -> {

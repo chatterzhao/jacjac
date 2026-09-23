@@ -80,6 +80,7 @@ import dev.aircontrol.daemon.screen.FrameEncoders
 import dev.aircontrol.daemon.screen.JpegEncoder
 import dev.aircontrol.daemon.screen.ScreenPacing
 import dev.aircontrol.daemon.screen.ScreenQuality
+import dev.aircontrol.daemon.screen.ScreenStats
 import dev.aircontrol.daemon.screen.ScreenSendDelay
 import dev.aircontrol.daemon.screen.ScreenStreamer
 import dev.aircontrol.daemon.terminal.PtySession
@@ -1081,7 +1082,14 @@ class DaemonServer(
 
         // 编码协商：只在客户端声明且服务端已实现的交集里选（ADR-10 §4.3）
         // 画质档位（`q=low|normal|high`，缺省 normal —— 老客户端行为不变 ✓）
-        val quality = ScreenQuality.of(call.request.queryParameters["q"])
+        val qualityRaw = call.request.queryParameters["q"]
+        val quality = ScreenQuality.of(qualityRaw)
+        // 给用户看的那一档（心跳里带回去 ✓）：认不出的值按 normal ✓，与 ScreenQuality.of 同口径 ✓
+        val qualityTag = when (qualityRaw?.trim()?.lowercase()) {
+            "low", "l" -> "low"
+            "high", "h" -> "high"
+            else -> "normal"
+        }
         val picked = FrameEncoders.select(caps, quality)
         if (picked == null) {
             val msg = "无共同编码：客户端=$caps 服务端=${FrameEncoders.implementedIds()}"
@@ -1220,6 +1228,8 @@ class DaemonServer(
                             if (extraDelay > 0) delay(extraDelay)
                             send(Frame.Binary(true, current))
                             val sendMs = System.currentTimeMillis() - sendStarted
+                            // 让心跳能读到当前状态 ✓（每帧更新一次，代价可忽略 ✓）
+                            ScreenStats.update(pacing.fps, qualityTag, sendMs.toInt())
                             if (pacing.recordSend(sendMs)) {
                                 // 调档了就说一句：不然用户只会看到"一会儿流畅一会儿卡" ✗
                                 println("[daemon] /screen $pacing")
@@ -1258,6 +1268,8 @@ class DaemonServer(
             // 客户端正常断开
         } finally {
             runCatching { streamer.close() }
+            // 屏幕流结束 → 状态清掉 ✓（不然手机会一直显示"上次那个 3fps" ✗）
+            ScreenStats.clear()
             println("[daemon] /screen detach")
         }
     }
@@ -2334,6 +2346,11 @@ class DaemonServer(
                         upBytes = TrafficMeter.upBytes,
                         downBytes = TrafficMeter.downBytes,
                         screenBytes = TrafficMeter.screenBytes,
+                        // 屏幕流现在的状态（用户看得见的那行字 ✓）—— 自适应是执行端
+                        // 自己做的决定，不做声用户只会觉得"怎么变卡了" ✗
+                        screenFps = ScreenStats.snapshot().fps,
+                        screenQuality = ScreenStats.snapshot().quality,
+                        screenSendMs = ScreenStats.snapshot().sendMs,
                     ),
                 )
 

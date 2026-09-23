@@ -622,6 +622,18 @@ internal class ConsolePage : Pager() {
                         ) { AirClient.ping() }
                         // 流量：搭心跳的车回来的，所以放在心跳旁边 ——
                         // 「按一下心跳，顺便看到花了多少」比藏进设置里更可能被用上。
+                        // 屏幕流状态：紧挨着流量显示 ✓ —— 两者是一件事的两面
+                        //（花了多少 / 现在什么画质帧率 ✓），分开放用户就得两头找 ✗
+                        vif({ ctx.screenNote.isNotEmpty() }) {
+                            Text {
+                                attr {
+                                    text(ctx.screenNote)
+                                    fontSize(10f)
+                                    color(Ds.Color2.textDim)
+                                    marginLeft(8f)
+                                }
+                            }
+                        }
                         vif({ ctx.trafficNote.isNotEmpty() }) {
                             Text {
                                 attr {
@@ -2184,6 +2196,9 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var trafficNote by observable("")
 
+    /** 屏幕流状态那行字（`画面 3fps · 省流量画质（网慢，执行端自动降的）`；空 = 没在看屏幕 ✓）。 */
+    var screenNote by observable("")
+
     /** 执行端主机名——多机器时用来区分，也让"在上面装个桌面"这句话有主语。 */
     var executorHostName by observable("")
     var approvalsSupported by observable(false)
@@ -2936,6 +2951,9 @@ internal class ConsoleCtx(private val pagerId: String) {
             "↓${humanBytes(down)} ↑${humanBytes(up)}" +
                 if (screen > 0) "（屏幕 ${humanBytes(screen)}）" else ""
         } ?: ""
+        // 屏幕流状态（心跳带回来 ✓）：**自适应是执行端自己做的决定** ✓，
+        // 不说出来用户只会觉得"怎么变卡了" ✗ —— 所以这行字是"我们做了什么"的交代 ✓
+        screenNote = device.screenStatus
         // 计划是整份快照：整体替换，不做增量
         if (acpPlan.size != device.acpPlan.size ||
             (device.acpPlan.isNotEmpty() && acpPlan.lastOrNull() != device.acpPlan.last())

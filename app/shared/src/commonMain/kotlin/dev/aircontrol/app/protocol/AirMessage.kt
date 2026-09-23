@@ -413,6 +413,17 @@ data class Pong(
     val downBytes: Long = 0,
     /** downBytes 里屏幕帧占的部分 —— 通常是大头。 */
     val screenBytes: Long = 0,
+    /**
+     * 屏幕流**现在实际跑几帧/秒**（自适应之后的值 ✓；没在看屏幕时是 0）。
+     *
+     * 自适应是**执行端自己**做的决定 ✓ —— 不做声的话，用户只会觉得"画面怎么变卡了" ✗，
+     * 而不知道是**我们主动降的、因为链路慢** ✓。这类"我们做了什么"必须让用户看得见 ✓。
+     */
+    val screenFps: Int = 0,
+    /** 屏幕流现在用的画质档（`low` / `normal` / `high`；没在看屏幕时是空串）。 */
+    val screenQuality: String = "",
+    /** 发一帧大约花多少毫秒（驱动自适应的那个数 ✓）。 */
+    val screenSendMs: Int = 0,
 ) : AirMessage
 
 /** 与 daemon 保持一致的 JSON 配置。 */
