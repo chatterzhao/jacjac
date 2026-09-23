@@ -39,6 +39,9 @@ import dev.aircontrol.daemon.protocol.AgentOption
 import dev.aircontrol.daemon.protocol.AgentState
 import dev.aircontrol.daemon.protocol.Agents
 import dev.aircontrol.daemon.protocol.Error
+import dev.aircontrol.daemon.files.FileReader
+import dev.aircontrol.daemon.protocol.FileContent
+import dev.aircontrol.daemon.protocol.FileRead
 import dev.aircontrol.daemon.protocol.FileSearch
 import dev.aircontrol.daemon.protocol.FileSearchResult
 import dev.aircontrol.daemon.protocol.ForgetSession
@@ -1831,6 +1834,36 @@ class DaemonServer(
     }
 
     /**
+     * 手机上的「看文件」：读那台机器上的一个文本文件，把内容发过去。
+     *
+     * 边界都在 [FileReader] 里（大小上限 / 二进制回绝 / 目录与不存在的区分），
+     * 这里只负责把结果**原样转达**：成功发 `FileContent`，失败发 `Error` ——
+     * **绝不用一个空内容冒充"读到了"** ✗（那会让用户以为文件是空的）。
+     */
+    private suspend fun WebSocketSession.handleFileRead(path: String) {
+        if (path.isBlank()) return
+        val cwd = agentCwd()
+        println("[daemon] 看文件：\"$path\"（cwd=$cwd）")
+        when (val r = FileReader.read(path, cwd)) {
+            is FileReader.Result.Ok -> {
+                println("[daemon] 看文件：给了 ${r.text.length} 个字符（${FileReader.humanSize(r.sizeBytes)}）")
+                sendJson(
+                    FileContent(
+                        path = path,
+                        text = r.text,
+                        sizeBytes = r.sizeBytes,
+                        truncatedNote = r.truncatedNote,
+                    ),
+                )
+            }
+            is FileReader.Result.Failure -> {
+                println("[daemon] 看文件失败：${r.reason}")
+                sendJson(Error("E_FILE_READ", r.reason))
+            }
+        }
+    }
+
+    /**
      * 手机上的 `@` 补全：模糊找文件。
      *
      * 只有**结构化会话**能搜（现在就是 codex 的 `app-server` 自带索引）——
@@ -2047,6 +2080,7 @@ class DaemonServer(
             if (msg !is Output) println("[daemon] <- ${msg::class.simpleName}")
             when (msg) {
                 is FileSearch -> handleFileSearch(msg.query)
+                is FileRead -> handleFileRead(msg.path)
                 is Prompt -> tmux.sendLine(msg.text)
                 is ScreenshotReq -> handleScreenshot()
                 is ApprovalDecision -> {

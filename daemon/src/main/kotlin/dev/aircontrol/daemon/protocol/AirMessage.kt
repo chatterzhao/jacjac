@@ -319,6 +319,42 @@ data class ForgetSession(
  * 在手机上把路径打全几乎不可能 ✗。而**执行端本来就有一份全量的文件索引**
  * （codex 的 `fuzzyFileSearch` 就是拿它搜），我们只要接线。
  */
+/**
+ * 客户端→daemon：**读一个文本文件**（手机上的"看文件"）。
+ *
+ * ## 为什么先做"读"
+ *
+ * Phase D 的「远程文件管理」里，最常用的一步是"**把那台机器上那个文件打开看看**"
+ * （日志、配置、报错、AI 刚写的代码）。而"下载到手机 / 在线编辑"要碰手机的文件系统
+ * 与分享面板，是**另一半**的事 —— 先做读，是因为它**不需要任何平台代码**就能真的有用。
+ *
+ * ## 安全边界（都在执行端那一侧定）
+ *
+ * - 只读**普通文件**（不是目录、不是设备）；
+ * - 有**大小上限**，超了就截断并**如实说截断了**（不能让用户以为看到的是全文 ✗）；
+ * - 检测到二进制内容就**明确回绝**（把二进制当文本渲染出来是纯粹的噪音 ✗）。
+ */
+@Serializable
+@SerialName("file_read")
+data class FileRead(val path: String) : AirMessage
+
+/**
+ * daemon→客户端：文件内容（**文本**）。
+ *
+ * [text] 为空是合法的（空文件）；**读不成不发这个**，发 `Error` ——
+ * "空文件"和"读不到"混起来，用户会以为那文件是空的 ✗。
+ */
+@Serializable
+@SerialName("file_content")
+data class FileContent(
+    val path: String,
+    val text: String = "",
+    /** 文件真实大小（字节）。截断时界面靠它告诉用户"还有多少没显示"。 */
+    val sizeBytes: Long = 0,
+    /** 非空 = 因为太大被截断了，这里写清楚截到多少。 */
+    val truncatedNote: String? = null,
+) : AirMessage
+
 @Serializable
 @SerialName("file_search")
 data class FileSearch(val query: String) : AirMessage

@@ -1,5 +1,7 @@
 package dev.aircontrol.app.session
 
+import dev.aircontrol.app.protocol.FileContent
+import dev.aircontrol.app.protocol.FileRead
 import dev.aircontrol.app.protocol.FileSearch
 import dev.aircontrol.app.protocol.FileSearchResult
 import dev.aircontrol.app.protocol.AirMessage
@@ -127,6 +129,9 @@ class AirSession(
      * 塞进转录流里的话，用户每打一个字就多出一条"搜索了 Code" ✗。
      */
     var onFileSearchResult: ((FileSearchResult) -> Unit)? = null
+
+    /** 「看文件」读到的内容。 */
+    var onFileContent: ((FileContent) -> Unit)? = null
 
     /** 一轮结束，带上**对端说的** stopReason（refusal / cancelled / end_turn…）。 */
     var onAcpTurnDone: ((AcpTurnDone) -> Unit)? = null
@@ -323,6 +328,18 @@ class AirSession(
         scope.launch {
             runCatching { send(encodeMessage(AcpPrompt(text, images))) }
                 .onFailure { notifyError("发送失败：${it.message}") }
+        }
+    }
+
+    /**
+     * 读那台机器上的一个文本文件。**结果不等这里返回** —— 它作为 `FileContent`
+     * 从消息流里回来（与其它消息一条路）。
+     */
+    fun fileRead(path: String) {
+        if (path.isBlank()) return
+        scope.launch {
+            runCatching { send(encodeMessage(FileRead(path))) }
+                .onFailure { notifyError("读文件失败：${it.message}") }
         }
     }
 
@@ -557,6 +574,10 @@ class AirSession(
             is AcpEvent -> {
                 println("[acp] <- event ${msg.kind}")
                 onAcpEvent?.invoke(msg)
+            }
+            is FileContent -> {
+                println("[file] <- content ${msg.path} ${msg.text.length} 字符")
+                onFileContent?.invoke(msg)
             }
             is FileSearchResult -> {
                 println("[acp] <- file search ${msg.query} → ${msg.paths.size} 条")

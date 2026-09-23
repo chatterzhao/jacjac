@@ -25,6 +25,12 @@ cd "$(dirname "$0")/.." || exit 2
 F="docs/roadmap.md"
 
 TITLE="${1:-}"
+
+# ⚠️ 标题以 `--` 开头 = 把选项当成了内容（实测：`roadmap-add.sh --help` 真的往表里
+# 加了一条 `| 128 | --help | |` 的空条目 ✗ —— 还占掉一个编号）。直接拒绝。
+case "$TITLE" in
+    --*) echo "❌ 标题不能以 -- 开头（${TITLE}）—— 这是把选项当标题了" >&2; exit 64 ;;
+esac
 [ -n "$TITLE" ] || { echo "用法：scripts/roadmap-add.sh \"现象一句话\" < 说明（stdin）" >&2; exit 2; }
 
 BODY="$(cat)"
