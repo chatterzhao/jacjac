@@ -217,6 +217,22 @@ codex 叫 `CommandExecutionRequestApproval` —— 形状一样，所以核心�
 
 ### 8.4 落地时会踩到的三个真坑（都已实证）
 
+> **2026-09-23 补记（做适配器时又踩到三个，全部来自真跑）**
+>
+> 1. **`thread/start` 的 `sandbox` 是字符串**（`read-only` / `workspace-write` /
+>    `danger-full-access`），写成 `{"type":"readOnly"}` 会被顶回来：
+>    `unknown variant \`type\`, expected one of …`。⚠️ schema 里 **`SandboxPolicy` 与
+>    `SandboxMode` 是两个类型**（前者才是对象）—— 看 schema 也要看清是哪一个。
+> 2. **threadId 在 `result.thread.id`**，不是 `result.threadId`。
+> 3. **审批的答复字段是 `{"decision": …}`**，取值 `accept` / `acceptForSession` /
+>    `decline` / `cancel`（**`cancel` 会连这一轮一起打断**；`acceptForSession` 是
+>    "这个会话里都允许"，所以界面上必须同时给出"仅此一次"的那两个，否则用户
+>    以为是一次性决定、实际后果是永久的 ✗）。
+>
+> 另：**协议 schema 本机就能生成** —— `codex app-server generate-json-schema --out DIR`
+> （实测 39 个文件、4.2MB，`ClientRequest` 99 个方法 / `ServerRequest` 10 个 /
+> `ServerNotification` 81 个）。**别靠印象猜字段，直接查它。**
+
 1. **codex 省略 `jsonrpc` 字段** → 严格 JSON-RPC 解析会直接失败。核心的判据只能是
    "有没有 `id` + 有没有 `result`/`error`"。**已经这么实现了。**
 2. **ACP 的 `clientCapabilities.fs` 必填**，且 `readTextFile`/`writeTextFile` 都必填
@@ -254,6 +270,7 @@ codex 叫 `CommandExecutionRequestApproval` —— 形状一样，所以核心�
 | **通用核心**<br>（传输 + RPC 管路 + 假 agent 测试） | 无外部依赖（纯 JVM） | **不让我每来一个 CLI 就特判一次** | 让下面三个适配器共用同一套代码；已验证约 150 行够用 | 无（原型已验证） |
 | **ACP 适配器** | agent 支持 ACP 或装 adapter；`initialize` + 能力协商 | 覆盖 **约 37 个 agent** 的结构化交互 | 结构化**审批**、结构化**事件流**、会话 `load/resume/list`、**结构化提问**（`elicitation`） | adapter 质量参差、要逐个锁版本；**反向能力面**（见 9.4） |
 | **codex app-server 适配器** | codex ≥ 0.153；**它省 `jsonrpc`**；标注 experimental | 让**第二大 CLI** 也有结构化审批 | 命令执行审批、**文件改动审批**、工具事件、`FuzzyFileSearch`（Phase D 想要的那个） | experimental，字段可能变 |
+| ↑ **落地进度（2026-09-23）** | — | 适配器骨架 + 审批往返**已验**（打假 agent 的确定性测试 ✓，含"没人决定时回 decline，绝不偷偷允许"）；**真机的模型那半今天验不到**：这台机器的 codex 模型凭据是坏的（`codex exec` 直接 401 ✗，见下） | `CodexSession` / `CodexSessionTest` / `CodexLiveTest` | **还没接进主流程**（还差 `AgentCatalog` 的一项 + 打开会话时的分支）；`fuzzyFileSearch` 已封装未接 UI |
 | **claude stream-json 适配器** | claude **已登录**；`-p --output-format stream-json`（可 `--input-format stream-json` 流式输入） | 补**只读事件 + 成本** | 工具调用事件、**`total_cost_usd` / token 明细** | **没有审批通道**（只读）；语义随版本变 |
 | **PTY + tmux**（已有，不动） | tmux | 任意 CLI 都能用 | 终端字节流、按键注入、断线保持 | 无结构化审批 / diff / 成本 |
 
