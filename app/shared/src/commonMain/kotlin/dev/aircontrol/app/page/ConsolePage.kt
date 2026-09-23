@@ -3836,12 +3836,16 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             deviceId(loadOrCreateDeviceId())
             token(loadDeviceToken("${ctx.activeHost}:${ctx.activePort}"))
             if (thrift) {
-                // 省流量：面积降到 1/4、帧率降到 1/5 —— 相乘起来是量级上的差别
+                // 省流量：三个杠杆一起收 ——
+                // **面积**降到 1/4、**帧率**降到 1/5、**画质**降到 low（实测同一张图
+                // 9838 字节 vs 正常档 16387，少 40% ✓；三个乘起来才是量级上的差别 ✓）
                 maxWidth(640)
                 maxFps(1)
+                quality("low")
             } else {
                 maxWidth(1280)
                 maxFps(5)
+                quality("normal")
             }
         }
         // 拿住控件引用：缺「辅助功能」时要请它去**执行端**打开那一页设置

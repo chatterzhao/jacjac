@@ -76,6 +76,7 @@ import dev.aircontrol.daemon.screenshot.ScreenCapture
 import dev.aircontrol.daemon.screen.Capturers
 import dev.aircontrol.daemon.screen.FrameEncoders
 import dev.aircontrol.daemon.screen.JpegEncoder
+import dev.aircontrol.daemon.screen.ScreenQuality
 import dev.aircontrol.daemon.screen.ScreenStreamer
 import dev.aircontrol.daemon.terminal.PtySession
 import dev.aircontrol.daemon.terminal.SessionRegistry
@@ -1069,7 +1070,9 @@ class DaemonServer(
         }
 
         // 编码协商：只在客户端声明且服务端已实现的交集里选（ADR-10 §4.3）
-        val picked = FrameEncoders.select(caps, JpegEncoder.DEFAULT_QUALITY)
+        // 画质档位（`q=low|normal|high`，缺省 normal —— 老客户端行为不变 ✓）
+        val quality = ScreenQuality.of(call.request.queryParameters["q"])
+        val picked = FrameEncoders.select(caps, quality)
         if (picked == null) {
             val msg = "无共同编码：客户端=$caps 服务端=${FrameEncoders.implementedIds()}"
             println("[daemon] /screen $msg")

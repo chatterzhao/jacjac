@@ -87,6 +87,40 @@ class JpegEncoder(private val quality: Float = DEFAULT_QUALITY) : FrameEncoder {
  * 与 ADR-8 是同一套模式——未验证/未实现的档不自动启用，选择结果可解释。
  * Stage A 只有 jpeg，但接口先按阶梯留好。
  */
+/**
+ * 画质档位：客户端在 `/screen` 的查询串里用 `q=low|normal|high` 说一句。
+ *
+ * ## 为什么要有它
+ *
+ * 省流量模式以前只降了**分辨率与帧率**（640 宽 / 1fps ✓），但**画质还是 0.72** ✗ ——
+ * 而对"只是瞄一眼对面在干什么"来说，画质那一档的浪费一点不比分辨率小 ✓。
+ * 三个杠杆一起用（分辨率 × 帧率 × 画质）才是量级上的省 ✓。
+ *
+ * ## 为什么是"档位"而不是让客户端直接给数字
+ *
+ * 直接给 0.0~1.0 的话，客户端可以传 `0.0`（整张黑）或 `1.0`（几十兆一帧）✗ ——
+ * 那是把**服务端的资源**交给客户端随便定 ✓。档位是**受限的选择**：
+ * 想要省就 low、想要清楚就 high，中间没有"把对面编码器拖死"的选项 ✓。
+ *
+ * 认不出的值 → [NORMAL]（**不报错** ✓：一个拼错的参数不该让屏幕流直接失败 ✗）。
+ */
+object ScreenQuality {
+    /** 省流量档：文字仍可读，够看清"对面在干什么"。 */
+    const val LOW = 0.40f
+
+    /** 默认档（老客户端不带 `q` 时就是它 —— 行为与以前完全一致 ✓）。 */
+    const val NORMAL = 0.72f
+
+    /** 看清文字细节（看代码/日志时用）。 */
+    const val HIGH = 0.92f
+
+    fun of(raw: String?): Float = when (raw?.trim()?.lowercase()) {
+        "low", "l" -> LOW
+        "high", "h" -> HIGH
+        else -> NORMAL
+    }
+}
+
 object FrameEncoders {
     /** 服务端已实现的档，按能力从强到弱。 */
     private val IMPLEMENTED = listOf(JpegEncoder.ID)
