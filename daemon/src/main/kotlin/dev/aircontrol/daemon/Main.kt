@@ -1202,6 +1202,12 @@ class DaemonServer(
             "text" -> {
                 val value = obj["text"]?.jsonPrimitive?.contentOrNull ?: return
                 hostInput.typeText(value)
+                // 和点击一样：**每次都打一行**。这条日志是"那串字到底送到没有"的唯一凭证
+                // （注入到的是**当前焦点**，焦点在哪个窗口由用户决定，日志里带上原文才追得回来）。
+                println(
+                    "[daemon] /screen 打字 ${value.length} 个字符：" +
+                        value.take(40) + if (value.length > 40) "…" else "",
+                )
             }
 
             // 缺权限时给用户一条现成的路：直接把系统设置那一页打开

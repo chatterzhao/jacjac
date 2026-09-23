@@ -50,6 +50,26 @@ class AirScreenView : DeclarativeBaseView<AirScreenAttr, AirScreenEvent>() {
         }
     }
 
+    /**
+     * 把一段文字**打进执行端的当前焦点**（Stage B 的 `text` 事件）。
+     *
+     * 与点击同一条通道，但语义不同：点击是"在某个位置按一下"，打字是"往当前焦点
+     * 送一串 Unicode"。所以它**不需要坐标** —— 用户得先自己点进那个输入框
+     *（点哪点哪刚好负责这件事）。
+     *
+     * ⚠️ 走的是 `CGEventKeyboardSetUnicodeString` 那条原语，**不是模拟按键序列**：
+     * 后者打不出中文、非美式键盘全错。
+     */
+    fun typeText(value: String) {
+        if (value.isEmpty()) return
+        performTaskWhenRenderViewDidLoad {
+            // 报文形状是 `{"type":"text","text":…}`；这里只把参数包成 `{"text":…}`，
+            // **转义由 [screenTypeParams] 负责**（引号/反斜杠/换行/控制字符，8 条用例钉着）。
+            // 原生侧再解一次、重新拼报文（那边用 org.json）。
+            renderView?.callMethod("type", screenTypeParams(value))
+        }
+    }
+
     companion object {
         /** 必须与原生侧注册名完全一致。 */
         const val VIEW_NAME = "AirScreen"
@@ -128,6 +148,8 @@ class AirScreenEvent : Event() {
                     canClick = o?.optBoolean("canClick") ?: false,
                     clickReason = o?.optString("clickReason") ?: "",
                     canOpenSettings = o?.optBoolean("canOpenSettings") ?: false,
+                    canType = o?.optBoolean("canType") ?: false,
+                    typeReason = o?.optString("typeReason") ?: "",
                 ),
             )
         }
@@ -163,6 +185,16 @@ data class ScreenInput(
      * 等于让用户白跑一趟。
      */
     val canOpenSettings: Boolean = false,
+    /**
+     * 能不能打字（`CGEventKeyboardSetUnicodeString` 那条路）。
+     *
+     * 和 [canClick] 是**两项独立的能力**：界面上"点不动"和"打不了字"该分开说
+     *（前者是点画面，后者是往焦点送字）。它们通常同源（都要辅助功能权限），
+     * 但**不假设** —— 平台以后可能只实现一半。
+     */
+    val canType: Boolean = false,
+    /** 不能打字时缺什么（执行端给的原话）。 */
+    val typeReason: String = "",
 )
 
 /** 声明式用法：`AirScreen { attr { size(w, h); host(...) } }` */
