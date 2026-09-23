@@ -76,6 +76,7 @@ import dev.aircontrol.daemon.screenshot.ScreenCapture
 import dev.aircontrol.daemon.screen.Capturers
 import dev.aircontrol.daemon.screen.FrameEncoders
 import dev.aircontrol.daemon.screen.JpegEncoder
+import dev.aircontrol.daemon.screen.ScreenPacing
 import dev.aircontrol.daemon.screen.ScreenQuality
 import dev.aircontrol.daemon.screen.ScreenStreamer
 import dev.aircontrol.daemon.terminal.PtySession
@@ -1136,7 +1137,10 @@ class DaemonServer(
 
         try {
             val pump = launch {
-                val interval = 1000L / maxFps
+                // 自适应节奏：**上限是客户端要的 maxFps**，实际帧率由发送耗时自己调 ✓
+                //（见 ScreenPacing 的 KDoc：慢链路降档、快链路升回去、抖动不来回跳）
+                val pacing = ScreenPacing(capFps = maxFps)
+                var interval = 1000L / maxFps
                 var failures = 0
                 try {
                     while (true) {
@@ -1193,7 +1197,14 @@ class DaemonServer(
                                 statBytes = 0L
                                 statStartMs = System.currentTimeMillis()
                             }
+                            val sendStarted = System.currentTimeMillis()
                             send(Frame.Binary(true, current))
+                            val sendMs = System.currentTimeMillis() - sendStarted
+                            if (pacing.recordSend(sendMs)) {
+                                // 调档了就说一句：不然用户只会看到"一会儿流畅一会儿卡" ✗
+                                println("[daemon] /screen $pacing")
+                                interval = 1000L / pacing.fps
+                            }
                         }
                         delay((interval - (System.currentTimeMillis() - started)).coerceAtLeast(0))
                     }
