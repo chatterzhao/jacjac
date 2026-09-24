@@ -58,7 +58,8 @@ class FileUploadE2ETest {
         // 所以传上去的文件会落在模块目录里 ✓ —— 测试要自己收干净，
         // 不然跑一次测试就在仓库里留两个文件 ✗（实测第一次跑就留下了 ✓）。
         runCatching {
-            listOf("up-random.bin", "up-empty.bin").forEach { File(DAEMON_CWD, it).delete() }
+            listOf("up-random.bin", "up-empty.bin", "probe-root.bin").forEach { File(DAEMON_CWD, it).delete() }
+            File(DAEMON_CWD, "sub").deleteRecursively()
         }
     }
 
@@ -115,6 +116,46 @@ class FileUploadE2ETest {
         assertTrue(res.ok, "空文件该成功：${res.reason}")
         assertEquals(0L, res.bytesWritten)
         assertTrue(File(res.savedPath).isFile, "空文件也该落盘：${res.savedPath}")
+    }
+
+    /**
+     * **传到子目录**（手机端那个"目标路径"功能就靠它 ✓）：
+     * 界面把"用户在路径框里填的目录 + 文件名"发过来 ✓，执行端照它落盘 ✓。
+     */
+    @Test
+    fun `传到已存在的子目录里，逐字节相同`() = runWithSession { session, seen ->
+        // ⚠️ **执行端的工作目录不是这里的 `cwd`** ✗✓（它按 tmux 报的目录走 ✓）——
+        // 所以"子目录"要建在**它真正落盘的地方** ✓：先传一个到根下 ✓，
+        // 从回来的 `savedPath` 学出那个目录 ✓，再建子目录 ✓（别再猜 ✗）。
+        session.fileUpload("probe-root.bin", "x".toByteArray())
+        val rootRes = awaitIn(seen, "FileUploadResult") { it as? FileUploadResult }
+        assertTrue(rootRes.ok, "先得能传到根下：${rootRes.reason}")
+        val daemonDir = File(rootRes.savedPath).parentFile
+        val sub = File(daemonDir, "sub/dir")
+        sub.mkdirs()
+        assertTrue(sub.isDirectory, "子目录没建起来：${sub.path}")
+
+        val content = ByteArray(4096) { (it % 97).toByte() }
+        session.fileUpload("sub/dir/inner.bin", content)
+        // ⚠️ 要**按路径挑**那一条 ✗✓ —— 上面探路那次也回了一个 FileUploadResult ✓，
+        // 直接取"第一个"会拿到探路那一条 ✓（实测就是这么红的 ✓）。
+        val res = awaitIn(seen, "子目录那次的结果") {
+            (it as? FileUploadResult)?.takeIf { r -> r.path == "sub/dir/inner.bin" }
+        }
+        assertTrue(res.ok, "该成功：${res.reason}")
+        val onDisk = File(res.savedPath)
+        assertTrue(onDisk.isFile, "该落在 ${onDisk.path}")
+        assertTrue(res.savedPath.endsWith("sub/dir/inner.bin"), "路径要照发的走：${res.savedPath}")
+        assertTrue(content.contentEquals(onDisk.readBytes()), "子目录里也要逐字节相同 ✓")
+    }
+
+    /** 目标目录**不存在**时必须拒绝 ✗（不偷偷造目录 —— 用户会找不到文件 ✗）。 */
+    @Test
+    fun `目标目录不存在就拒绝`() = runWithSession { session, seen ->
+        session.fileUpload("no-such-dir/x.bin", "hi".toByteArray())
+        val err = awaitIn(seen, "E_FILE_UPLOAD") { (it as? Error)?.takeIf { e -> e.code == "E_FILE_UPLOAD" } }
+        assertTrue(err.message.contains("目录不存在"), "要说清原因：${err.message}")
+        assertFalse(File(cwd, "no-such-dir").exists(), "不该偷偷造出目录 ✗")
     }
 
     @Test
