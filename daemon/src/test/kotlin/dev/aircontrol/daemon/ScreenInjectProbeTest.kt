@@ -64,6 +64,11 @@ class ScreenInjectProbeTest {
                 delay(900) // 等它 attach 上（对面日志里会有 `/screen attach WxH @fps` ✓）
                 // 一次把**五种原语**都发一遍 ✓✓ —— 每一条在执行端那边都有独立的日志行 ✓，
                 // 所以"哪一条到了、哪一条没到"是分得清的 ✓（这正是它记账的意义 ✓）。
+                // ⚠️ **先点一下目标窗口** ✓✓：`SendInput` 是给**前台窗口**的 ✗ ——
+                // 不先聚焦，"字打出去了但没人收到" ✓（这正是要验的那件事的反面 ✓）。
+                // 用自己的产品来聚焦 ✓ 是最自然的一步 ✓（也顺便再验一次点击 ✓）。
+                session.outgoing.send(Frame.Text("""{"type":"click","x":0.5,"y":0.6,"button":"left"}"""))
+                delay(900)
                 val frames = listOf(
                     // ① 点击 ✓
                     """{"type":"click","x":0.25,"y":0.25,"button":"left"}""",
@@ -78,6 +83,11 @@ class ScreenInjectProbeTest {
                     """{"type":"down","x":0.30,"y":0.30,"button":"left"}""",
                     """{"type":"move","x":0.45,"y":0.45,"button":"left"}""",
                     """{"type":"up","x":0.45,"y":0.45,"button":"left"}""",
+                    // ⑥ **Ctrl+A / Ctrl+C** ✓✓ —— 这一步是"判据"的关键 ✓：
+                    // 把我们打进去的字**从目标窗口里拷出来** ✓，之后在对面读剪贴板就知道
+                    // "目标 App 到底收到了什么" ✓（不是我们这边"发出去了" ✗）。
+                    """{"type":"key","name":"A","mods":["ctrl"]}""",
+                    """{"type":"key","name":"C","mods":["ctrl"]}""",
                 )
                 for (f in frames) {
                     session.outgoing.send(Frame.Text(f))

@@ -1394,11 +1394,22 @@ class DaemonServer(
                     .orEmpty()
                 hostInput.key(name, mods)
                 // 认不出的名字**如实说**（否则用户只会看到"按了没反应"，而原因在日志里 ✗）
-                val known = name.uppercase() in setOf(
+                // ⚠️ 这份清单**必须和两端实现的映射一致** ✗✓（2026-09-25 实测踩到）：
+                // 原来是手写的十几个名字 ✓，**漏了字母和数字** ✗ —— 而两端的映射都是认的 ✓
+                //（`A`…`Z` / `0`…`9` ✓，见 WindowsHostInput.virtualKey / MacHostInput 的键码表 ✓）。
+                // 后果极具讽刺 ✓：你按了 Ctrl+A ✓，**它真的按下去了** ✓，
+                // 日志却写"**认不出这个名字，什么都没做**" ✗✓ —— 一句会撒谎的日志 ✓，
+                // 比没有日志更糟 ✓（用户会以为功能坏了，然后不再用它 ✓）。
+                // 所以现在：单字母 / 单数字也算认得 ✓，并且有测试把"这张清单"和"实现的映射"
+                // 交叉钉住 ✓（见 ScreenKeyNameTest ✓）。
+                val upper = name.uppercase()
+                val known = upper in setOf(
                     "ESC", "ESCAPE", "TAB", "ENTER", "RETURN", "SPACE", "BACKSPACE", "DELETE",
                     "FORWARDDELETE", "UP", "DOWN", "LEFT", "RIGHT", "HOME", "END",
                     "PAGEUP", "PAGEDOWN",
-                ) || Regex("^F([1-9]|1[0-2])$").matches(name.uppercase())
+                ) ||
+                    (upper.length == 1 && (upper[0] in 'A'..'Z' || upper[0] in '0'..'9')) ||
+                    Regex("^F([1-9]|1[0-2])$").matches(upper)
                 println(
                     "[daemon] /screen 按键 " +
                         (if (mods.isEmpty()) "" else mods.joinToString("+", postfix = "+") { it }) +
