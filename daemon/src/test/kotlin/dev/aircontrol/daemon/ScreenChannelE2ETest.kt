@@ -97,7 +97,11 @@ class ScreenChannelE2ETest {
 
     @Test
     fun `错误的 pin 连不上 screen`() {
-        assumeTrue(capturerAvailable(), "本机无可用采集后端，跳过")
+        // ⚠️ **这条不需要采集器** ✓✓（2026-09-25 修）：它验的是**认证** ✓ ——
+        // 错的 pin 在**采集之前**就被拒了 ✓（`ScreenClient` 收不到任何帧 ✓），
+        // 所以画面能不能抓**与它无关** ✓。原来它跟着上面那条一起 `assumeTrue(capturerAvailable())` ✗ ——
+        // 结果是"**跳得比需要的宽**" ✗：在一台抓不到屏的机器上，这条**本来可以真跑**的认证用例也被跳过了 ✓，
+        // 而它恰恰是"不该收到帧"的那类检查 ✓ —— **越是在坏机器上，越该跑它** ✓。
 
         val engine = DaemonServer(gate = testGate.gate, port = 0, pin = PinCode(fixed = pin), registry = freshRegistry()).start(wait = false)
         try {
