@@ -100,7 +100,13 @@ rm -rf "$OUT/AirControl.app"
     --main-class dev.aircontrol.daemon.MainKt \
     --dest "$OUT" \
     --app-version "$JPKG_VERSION" \
-    --java-options "-Dapple.awt.UIElement=true"
+    # ⚠️ **不要再加 `-Dapple.awt.UIElement=true`** ✗（2026-09-23 去掉）：
+    #    它在 macOS 上的含义是"**没有 Dock 图标、没有菜单栏、不显示窗口**" ✓ ——
+    #    于是从访达双击启动的用户：弹完授权、**屏幕上什么都没有** ✗✓，
+    #    再点一次还是没有 ✓（用户实测反馈原话 ✓）。
+    #    现在换成：从访达启动时弹一个**状态窗口**（连接码/地址/权限状态 ✓ + 授权后自动重启 ✓），
+    #    见 `daemon/desktop/StatusWindow.kt` ✓；从终端启动的人看到的是原来那张字符横幅 ✓，
+    #    行为一点不变 ✓（窗口只在 .app 且没有终端时才弹 ✓）。
 
 # ③ app-image 的目录名与 vendor 位置**各平台不同** —— 这是 CI 探针试出来的。
 #

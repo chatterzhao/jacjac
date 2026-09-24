@@ -1413,6 +1413,16 @@ class DaemonServer(
      * "该开哪个开关"是那项能力自己的知识，而且**没有能解决问题的页面时就不该开**
      * （否则我们会给用户弹出一个跟他问题无关的设置窗口 ✗）。
      */
+    /**
+     * 给**状态窗口**用的三个小入口 ✓（窗口是给"从访达启动、看不到终端"的用户 ✓，
+     * 它要的东西和终端横幅是同一份 ✓，所以从 server 上开三个口子 ✓，不复制逻辑 ✗）。
+     */
+    fun inputCapabilities(): Pair<HostInput.Capability, HostInput.Capability> = hostInput.click to hostInput.text
+
+    fun permissionSettingsUrl(): String? = hostInput.permissionSettings
+
+    fun openInputSettingsForUser() = openInputSettings()
+
     private fun openInputSettings() {
         val url = hostInput.permissionSettings
         if (url == null) {
@@ -2915,6 +2925,22 @@ private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer) {
     println("  ╚" + "═".repeat(W) + "╝")
     println()
     println("  新设备首次连接时，需要在这个终端按 y 同意（无终端就 echo y > ~/.aircontrol/approve）。")
+
+    // ── 从访达双击启动时，把上面这些**变成看得见的窗口** ✓ ────────────────────
+    //
+    // 背景（用户实测反馈 ✗）：打包成 .app 之后它是隐形的 ✓，提示只进 stdout ✓
+    //（从访达启动时那些字进了系统日志 ✗，用户一个字看不到 ✓）→ 体验是
+    // "双击 → 弹授权 → 授权完什么都不发生 → 再点还是没界面" ✗✓。
+    // 而且 TCC 权限**授了必须重启才生效** ✓ —— 窗口里会实时显示状态并**自动重启** ✓。
+    if (dev.aircontrol.daemon.desktop.StatusWindow.shouldShow()) {
+        dev.aircontrol.daemon.desktop.StatusWindow.show(
+            pin = pin.code,
+            addresses = rows.map { Triple(it.label, it.host, it.note) },
+            caps = { server.inputCapabilities() },
+            settingsUrl = server.permissionSettingsUrl(),
+            onOpenSettings = { server.openInputSettingsForUser() },
+        )
+    }
     println()
 }
 
