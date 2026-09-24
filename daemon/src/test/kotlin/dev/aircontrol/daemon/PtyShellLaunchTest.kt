@@ -50,7 +50,12 @@ class PtyShellLaunchTest {
             env = { null },
             onPath = { it == "pwsh" },
         )
-        assertEquals(listOf("pwsh", "-NoLogo"), cmd)
+        // ⚠️ 不再断言"整个列表相等" ✗ —— 那样一改参数就只会红一下 ✓，看不出**为什么**要这些参数 ✓。
+        // 这里断言的是**判据本身**：必须带上"把控制台顶成 UTF-8"那几句 ✓（见 utf8ShellArgs 的注释 ✓）。
+        assertEquals("pwsh", cmd.first(), "还是得先选对 shell ✓")
+        assertTrue(cmd.any { it.contains("chcp.com 65001") }, "缺了 chcp.com 65001：中文 Windows 上终端是 cp936 ✗。实际：$cmd")
+        assertTrue(cmd.any { it.contains("[Console]::OutputEncoding") && it.contains("[Console]::InputEncoding") },
+            "缺了 [Console]::*Encoding：chcp 只管控制台，管不了 PowerShell 自己 ✓。实际：$cmd")
     }
 
     /** 没装 pwsh 就退到 Windows PowerShell 5.1——Win10+ 必带，在 PATH 上。 */
@@ -61,7 +66,8 @@ class PtyShellLaunchTest {
             env = { null },
             onPath = { it == "powershell.exe" },
         )
-        assertEquals(listOf("powershell.exe", "-NoLogo"), cmd)
+        assertEquals("powershell.exe", cmd.first())
+        assertTrue(cmd.any { it.contains("chcp.com 65001") }, "5.1 这条同样要设代码页 ✓。实际：$cmd")
     }
 
     /** 两个 PowerShell 都没有才用 cmd——保底，一定存在。优先用 `ComSpec` 指的那个。 */
@@ -72,7 +78,10 @@ class PtyShellLaunchTest {
             env = { if (it == "ComSpec") "C:\\Windows\\System32\\cmd.exe" else null },
             onPath = { false },
         )
-        assertEquals(listOf("C:\\Windows\\System32\\cmd.exe"), cmd)
+        assertEquals("C:\\Windows\\System32\\cmd.exe", cmd.first())
+        // cmd 走的是 `/K chcp 65001` ✓ —— 和 PowerShell 那条**不是**同一组参数 ✓（别串了 ✓）
+        assertTrue(cmd.contains("/K"), "cmd 要用 /K（跑完命令别退出 ✓）。实际：$cmd")
+        assertTrue(cmd.any { it.contains("chcp 65001") }, "cmd 这条同样要设代码页 ✓。实际：$cmd")
     }
 
     /** 连 `ComSpec` 都读不到（环境被清洗过）也不能返回空——硬编码 cmd.exe。 */
@@ -83,7 +92,8 @@ class PtyShellLaunchTest {
             env = { null },
             onPath = { false },
         )
-        assertEquals(listOf("cmd.exe"), cmd)
+        assertEquals("cmd.exe", cmd.first())
+        assertTrue(cmd.any { it.contains("chcp 65001") }, "兜底也要设代码页 ✓。实际：$cmd")
     }
 
     /**
@@ -126,7 +136,14 @@ class PtyShellLaunchTest {
             cmd.any { it.contains("bash", ignoreCase = true) },
             "Windows 上不能把 MSYS 的 SHELL 当可执行文件：$cmd",
         )
-        assertFalse(cmd.any { it.startsWith("/") }, "Windows 上不该出现 POSIX 绝对路径：$cmd")
+        // ⚠️ 判据要写**本意**（"别把 POSIX 的路径当可执行文件" ✓），别写成"任何以 / 开头" ✗ ——
+        // 2026-09-24 给 cmd 加上 `/K chcp 65001 >NUL` 之后，`/K` 就被这条误伤了 ✓：
+        // 它是 cmd 的**开关**，不是路径 ✓。误伤的代价是"改对了却红" ✓，会让人去改对的代码 ✗。
+        assertFalse(
+            cmd.any { it.startsWith("/bin/") || it.startsWith("/usr/") || it.startsWith("/opt/") },
+            "Windows 上不该出现 POSIX 的绝对路径：$cmd",
+        )
+        assertTrue(cmd.contains("/K"), "cmd 的 /K 要保留（刚才误判的正是它 ✓）：$cmd")
     }
 
     // ── POSIX ────────────────────────────────────────────────────────────────
@@ -336,5 +353,32 @@ class PtyShellLaunchTest {
         assertEquals(first, t.available, "刷新后结果应与本机实际一致")
         t.refreshAvailability()
         assertEquals(first, t.available, "刷新可以反复调")
+    }
+
+    /**
+     * **两套参数不能混**（cmd 与 PowerShell 各一套 ✓）——
+     * 把 `-NoExit` 发给 cmd、或把 `/K` 发给 PowerShell，shell 会直接起不来 ✓，
+     * 而现象只是"终端一片空白" ✓，很难联想到是这里 ✓。
+     */
+    @Test
+    fun `cmd 与 PowerShell 的 UTF-8 参数是两套，不混用`() {
+        val forCmd = PtySession.utf8ShellArgs("C:\\Windows\\System32\\cmd.exe")
+        val forPs = PtySession.utf8ShellArgs("powershell.exe")
+        assertTrue(forCmd.contains("/K"), "cmd 该用 /K：$forCmd")
+        assertTrue(forCmd.none { it == "-NoExit" }, "别把 PowerShell 的 -NoExit 发给 cmd ✗：$forCmd")
+        assertTrue(forPs.contains("-NoExit"), "PowerShell 该带 -NoExit（否则跑完就退 ✓）：$forPs")
+        assertTrue(forPs.none { it == "/K" }, "别把 cmd 的 /K 发给 PowerShell ✗：$forPs")
+    }
+
+    /** POSIX 侧**不许**带 Windows 那套 ✓（带上去 `sh` 会当成参数报错 ✓）。 */
+    @Test
+    fun `POSIX 分支不带 Windows 的代码页参数`() {
+        val cmd = PtySession.defaultShellCommand(
+            windows = false,
+            env = { if (it == "SHELL") "/bin/zsh" else null },
+            onPath = { false },
+        )
+        assertEquals(listOf("/bin/zsh", "-l"), cmd, "POSIX 侧只该有 -l ✓")
+        assertTrue(cmd.none { it.contains("chcp") }, "POSIX 侧不该出现 chcp ✗：$cmd")
     }
 }

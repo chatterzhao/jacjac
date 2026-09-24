@@ -134,8 +134,45 @@ class PtySession(
             onPath: (String) -> Boolean,
         ): List<String> {
             // -NoLogo 只是不打印那几行版本横幅，不影响交互
-            listOf("pwsh", "powershell.exe").firstOrNull(onPath)?.let { return listOf(it, "-NoLogo") }
-            return listOf(env("ComSpec")?.takeIf { it.isNotBlank() } ?: "cmd.exe")
+            listOf("pwsh", "powershell.exe").firstOrNull(onPath)?.let { return listOf(it) + utf8ShellArgs(it) }
+            val comspec = env("ComSpec")?.takeIf { it.isNotBlank() } ?: "cmd.exe"
+            return listOf(comspec) + utf8ShellArgs(comspec)
+        }
+
+        /**
+         * **把控制台代码页顶成 UTF-8** —— 中文 Windows 上不做这一步，终端里就是 cp936 ✗：
+         * 远端回显的中文在我这边按 UTF-8 读全是乱码 ✓，连"会话是不是 Active"都看不出来 ✓。
+         *
+         * 配方抄自参考项目 rustdesk（`references/rustdesk` ✓，AGPL 只读架构、不复制代码 ✓）——
+         * 它的 `src/server/terminal_helper.rs::utf8_shell_args()` 就是这么干的：
+         *
+         * | shell | 参数 |
+         * |---|---|
+         * | `cmd` / `cmd.exe` | `/K chcp 65001 >NUL` |
+         * | `pwsh` / `powershell.exe` | `-NoLogo -NoExit -Command "chcp.com 65001 > $null; …"` |
+         *
+         * 它那边还把 `[Console]::InputEncoding` 一起设成 UTF-8 ✓ —— 两个都要 ✓：
+         * **chcp 管控制台**（外部程序的输出走它 ✓）、**`[Console]::*Encoding` 管 PowerShell 自己**的读写 ✓。
+         *
+         * ⚠️ 这几条参数**只影响我们这个 PTY**（`chcp` 改的是当前控制台 ✓），
+         * **不会动用户自己那个窗口** ✓ —— 和 [ConsoleOutput] 那条"别改用户控制台"的取舍是一致的 ✓。
+         *
+         * ⚠️ 必须在**同一条命令行**里设完再进交互 ✓：分成两步的话，第二步又是新控制台 ✓，白设 ✓。
+         */
+        internal fun utf8ShellArgs(shell: String): List<String> {
+            val name = shell.substringAfterLast('\\').substringAfterLast('/').lowercase()
+            return when (name) {
+                "cmd", "cmd.exe" -> listOf("/K", "chcp 65001 >NUL")
+                "pwsh", "pwsh.exe", "powershell", "powershell.exe" -> listOf(
+                    "-NoLogo",
+                    "-NoExit",
+                    "-Command",
+                    "chcp.com 65001 > \$null; " +
+                        "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; " +
+                        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+                )
+                else -> emptyList()
+            }
         }
 
         /**
