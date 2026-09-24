@@ -408,16 +408,25 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         // 落盘 ✓（顺序是判据的一部分 ✓）：**先写字节** ✓、**再写"我写到哪了"** ✓ ——
         // 中间被杀掉只会少记 ✓（下次多下一两块 ✓ 无害 ✓）；反过来就会虚报 ✗ → 接错位置 ✗✗。
         val key = downloadName.ifBlank { chunk.path.substringAfterLast('/') }
-        dev.aircontrol.app.files.PartialStore.append(key, payload)
-        dev.aircontrol.app.files.PartialStore.saveMeta(
-            key,
-            dev.aircontrol.app.files.PartialDownload.Meta(
-                path = chunk.path,
-                chunks = dlChunks,
-                bytes = dlBytes,
-                totalBytes = chunk.totalBytes,
-            ),
-        )
+        // ★ **写不进去就别记账** ✗✓（2026-09-24 真机抓到的）：原来不看返回值 ✓，
+        // 于是磁盘写失败时**元信息照样往前推** ✗ —— 实测见过 `.part` 只有 786432 字节 ✓
+        // 而 meta 写着 `4 块 / 1048576` ✗✓：下次续传就会**从第 4 块往后要** ✓，
+        // 手里那半截却只到第 3 块 ✓ → 拼出来**中间缺一块**且**不报错** ✗✗。
+        // 这正是本文件顶上那条铁律要防的事 ✓：**记的块数绝不能超过文件里真正有的字节数** ✓。
+        if (dev.aircontrol.app.files.PartialStore.append(key, payload)) {
+            dev.aircontrol.app.files.PartialStore.saveMeta(
+                key,
+                dev.aircontrol.app.files.PartialDownload.Meta(
+                    path = chunk.path,
+                    chunks = dlChunks,
+                    bytes = dlBytes,
+                    totalBytes = chunk.totalBytes,
+                ),
+            )
+        } else {
+            // 落盘失败要说出来 ✓（静默失败正是"看着好好的、文件却是坏的"的来源 ✗）
+            println("[acp] 半截落盘失败：${chunk.path} 第 ${chunk.index} 块 —— 下次续传会退回上一块 ✓")
+        }
         downloadName = chunk.path.substringAfterLast('/').substringAfterLast('\\')
         downloadTotal = chunk.totalBytes
         if (!chunk.eof) {
