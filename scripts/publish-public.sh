@@ -908,6 +908,17 @@ gh_retry() {
             echo "    ❌ 重试 3 次仍失败：$1" >&2
             return 1
         fi
+        # ⚠️ **第一次重试起就换直连** ✓✓（2026-09-24 实测踩到，代价是一整版发不出去）：
+        # `aircontrol_network_probe` 是**开工那一刻**的判断 ✓ —— 而一次发布要跑好几分钟 ✓，
+        # 网络是会在**中途**变的 ✗✓。这轮就是：开工时代理还通 ✓（文档都推送成功了 ✓），
+        # 传到一半代理死了 ✗，而重试**一直走那个死代理** ✓ → GitHub 全程 400 / EOF ✗、
+        # 一个附件都没上去 ✓（API 直连 200、走代理 000 —— 两边都实测过 ✓）。
+        # 所以重试时按用户那条规矩办：**遇到网络问题，先去掉代理** ✓。
+        # （代理没坏就不会走到这里 ✓；它坏了还硬走，只会把"网络问题"拖成"发版失败" ✗。）
+        if [ -n "${http_proxy:-}${https_proxy:-}${all_proxy:-}${HTTP_PROXY:-}${HTTPS_PROXY:-}${ALL_PROXY:-}" ]; then
+            echo "    ⚠️  重试改为**直连**（去掉代理 ✓）—— 规矩：遇到网络问题先去掉代理 ✓" >&2
+            unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+        fi
         echo "    ⚠️  网络调用失败（第 $attempt 次），$((attempt * 5)) 秒后重试：$1" >&2
         sleep $((attempt * 5))
         attempt=$((attempt + 1))
