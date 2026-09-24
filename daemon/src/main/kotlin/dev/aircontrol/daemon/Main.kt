@@ -2873,7 +2873,10 @@ fun main(args: Array<String>) {
         println("[daemon]   换一个：在执行端按 d 回车（旧的立刻作废）。")
     println("[daemon]   新设备首次连接要你在这里按 y 同意；")
     println("[daemon]   如果没有可交互的终端（nohup 起的），用：")
-    println("[daemon]       echo y > ~/.aircontrol/approve")
+    // ⚠️ **必须打印真实路径** ✗✓（2026-09-24 实测）：轮询盯的是 `InstanceHome.path()`
+            // （也就是 `--home` 那个目录 ✓），而这里原来写死成 `~/.aircontrol/approve` ✗ ——
+            // 用 `--home` 起的时候那条提示**是错的** ✓，照着做的人会一直等不到批准 ✓。
+            println("[daemon]       echo y > ${defaultHome().resolve("approve")}")
         println("[daemon] ══════════════════════════════════════════════════")
         println()
     }
@@ -2968,7 +2971,7 @@ private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer) {
     }
     println("  ╚" + "═".repeat(W) + "╝")
     println()
-    println("  新设备首次连接时，需要在这个终端按 y 同意（无终端就 echo y > ~/.aircontrol/approve）。")
+    println("  新设备首次连接时，需要在这个终端按 y 同意（无终端就 echo y > ${defaultHome().resolve("approve")}）。")
 
     // ── 从访达双击启动时，把上面这些**变成看得见的窗口** ✓ ────────────────────
     //
