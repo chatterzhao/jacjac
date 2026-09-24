@@ -4780,7 +4780,17 @@ private const val SCAN_TIMEOUT_TICKS = 150
 private const val MAX_PENDING_IMAGES = 4
 
 /** 等选图结果的轮询次数上限（200ms × 150 = 30 秒，够翻相册）。 */
-private const val PICK_TIMEOUT_TICKS = 150
+/**
+ * 等"用户在系统选择器里挑完"的最长时间：**5 分钟**（200ms × 1500）。
+ *
+ * ⚠️ 这个数字是**实测改的** ✗→✓（2026-09-23）：原来是 **150（=30 秒）** ✗ ——
+ * 真机上我挑两个文件花了 **36 秒** ✓，于是**轮询先放弃了** ✓：结果一直躺在桥的槽里没人取 ✓，
+ * 界面**永远停在"选一个文件…"** ✗✓，上传**静默不发生** ✗（看起来就像按钮坏了 ✓）。
+ * 而"选文件"这件事本来就可能花几分钟 ✓（翻目录、找那张照片 ✓）—— 30 秒显然太短 ✗。
+ *
+ * 图省事写"永久轮询"是不行的 ✗（用户取消后定时器会一直挂在那儿 ✓），5 分钟是个务实的上界 ✓。
+ */
+private const val PICK_TIMEOUT_TICKS = 1500
 
 /** 输入区。 */
 private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
