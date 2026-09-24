@@ -21,7 +21,7 @@ class ScreenCaptureHintTest {
         assertFalse(ScreenCaptureHint.shouldShowHint(canCapture = true, reason = ""), "能采就别提示 ✓")
         assertFalse(
             ScreenCaptureHint.shouldShowHint(canCapture = false, reason = "  "),
-            "**没有原因就别显示** ✗ —— 一句「出不来」不告诉用户去哪儿，等于吓唬人",
+            "「没有原因就别显示」✗ —— 一句「出不来」不告诉用户去哪儿，等于吓唬人",
         )
     }
 
@@ -33,7 +33,7 @@ class ScreenCaptureHintTest {
         )
         assertFalse(
             ScreenCaptureHint.shouldShowButton(canCapture = false, canOpenScreenSettings = false),
-            "**没有那一页就别给** ✗（按了没用比没有按钮更糟）",
+            "「没有那一页就别给」✗（按了没用比没有按钮更糟）",
         )
         assertFalse(
             ScreenCaptureHint.shouldShowButton(canCapture = true, canOpenScreenSettings = true),
