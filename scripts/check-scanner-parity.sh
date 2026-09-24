@@ -33,7 +33,7 @@ mkdir -p "$TMP/app"
 printf 'class Demo { // %s }\n' "$SECRET" > "$TMP/app/Demo.class"
 mkdir -p "$TMP/dir"
 (cd "$TMP/app" && zip -q "$TMP/dir/daemon.jar" Demo.class)
-cp "$TMP/dir/daemon.jar" "$TMP/aircontrol-daemon-macos-min11-arm64-${V}.zip"
+cp "$TMP/dir/daemon.jar" "$TMP/aircontrol-daemon-macos11+-silicon-${V}.zip"
 rm -rf "$TMP/app"
 
 fail=0
@@ -50,7 +50,7 @@ fi
 echo "── ② 发布前扫描器（publish-public.sh 的 security_gate）"
 # publish-public.sh 要一个产物目录；里面放那个含敏感串的 zip
 mkdir -p "$TMP/arts"
-cp "$TMP/aircontrol-daemon-macos-min11-arm64-${V}.zip" "$TMP/arts/"
+cp "$TMP/aircontrol-daemon-macos11+-silicon-${V}.zip" "$TMP/arts/"
 if ./scripts/publish-public.sh "$V" --dir "$TMP/arts" --dry-run >"$TMP/o2" 2>&1; then
     echo "   ❌ 它放行了 —— 种进去的敏感串没被拦住" >&2
     tail -5 "$TMP/o2" | sed 's/^/     /' >&2

@@ -117,16 +117,26 @@ CI 那条路**保留代码、但当前不启用**。
 
 | 产物 | 平台 | 说明 |
 |---|---|---|
-| `aircontrol-daemon-macos-min11-arm64-<ver>.zip` | macOS Apple 芯片 | **含** `libaircontrol_capture.dylib`（arm64） |
-| `aircontrol-daemon-macos-min11-x64-<ver>.zip` | macOS Intel | 同上（x86_64） |
+| `aircontrol-daemon-macos11+-silicon-<ver>.zip` | macOS Apple 芯片 | **含** `libaircontrol_capture.dylib`（silicon） |
+| `AirControl-macos11+-silicon-<ver>.dmg` | macOS Apple 芯片 | 双击安装（自带运行时 ✓）；**封条在打包时验过** ✓ |
+| ~~`…macos11+-intel…zip`~~ | macOS Intel | ⚠️ **暂时不发** ✗，见下面的说明 |
 | `aircontrol-daemon-linux-x64-<ver>.zip` | Linux x64 | 屏幕捕获走降级方案；**不含** macOS 的 dylib |
 | `aircontrol-daemon-windows-x64-<ver>.zip` | Windows 10+ | 同上；**不含** dylib |
 | `aircontrol-app-android-<ver>.apk` | Android | ⚠️ 当前是 **debug** 包，需要签名 release 包 |
 | `SHA-256SUMS` | — | 用户校验用 |
 
-> `min11` 是**能运行的最低 macOS 版本**（11 = Big Sur），从原生库的
-> `LC_BUILD_VERSION` 里读出来，不靠人记。命名规则只有
-> `scripts/pack-daemon.sh` 一份实现，CI 和本地都调它。
+> **命名**：`macos11+` 里的 `11+` 是"**大于等于 11**"（11 = Big Sur ✓）—— 别写成 `min11` ✗，
+> 那是我们自己的黑话 ✓；`silicon` / `intel` 是大家认的词 ✓（别用 `arm64` / `x64` ✗，那是架构内部叫法 ✓）。
+> 数字从原生库的 `LC_BUILD_VERSION` 里读出来 ✓，不靠人记 ✓。命名规则只有
+> `scripts/pack-daemon.sh` 一份实现 ✓，CI 和本地都调它 ✓。
+>
+> ⚠️ **macOS Intel 暂时不发** ✗（2026-09-24 定的）：`jpackage` 与运行时都**不能跨架构** ✓ ——
+> 本机是 Apple 芯片，打不出 Intel 的自带运行时 ✓；唯一的正道是让 **Intel 的 CI runner**
+> （`macos-13`）去原生打 ✓，而 CI 现在**卡在计费** ✗。所以先只发 Apple Silicon ✓。
+> **已有的 Intel 用户继续能用** ✓，只是暂时拿不到新版本 ✓。
+> **恢复办法** ✓：计费修好后，把 `scripts/release.sh` 里 `macos-x64` 那行、
+> 以及 `.github/workflows/installer-probe.yml` 里 `macos-13` 那条**取消注释**即可 ✓
+>（两处都留着注释 + 原因 ✓，不是删掉 ✗）。
 >
 > 四个 zip 解压出来都是 `daemon/bin/` + `daemon/lib/`，跑 `bin/daemon`
 > （Windows 是 `bin/daemon.bat`）。

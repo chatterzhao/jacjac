@@ -33,9 +33,12 @@ jobs:
           - os: macos-latest
             type: dmg
             slug: macos-arm64
-          - os: macos-13
-            type: dmg
-            slug: macos-x64
+          # ⚠️ **暂时不打 Intel** ✗（用户定的 ✓：CI 没付款，打不了就先不打它 ✓）。
+          # 这条**留着不删** ✓ —— 哪天计费修好，把它取消注释就能在 Intel runner 上原生打 Intel dmg ✓
+          #（顺带跑"验封条 + 真跑一次"那步 ✓，那是本地做不到的 ✓）。
+          # - os: macos-13
+          #   type: dmg
+          #   slug: macos-x64
           - os: ubuntu-latest
             type: deb
           - os: windows-latest

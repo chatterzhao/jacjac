@@ -9,10 +9,10 @@
 #   CI（.github/workflows/release.yml）  用 matrix.slug → macos-arm64
 #                                         ⇒ aircontrol-daemon-macos-arm64-0.1.47.zip
 #   本地（scripts/release.sh）            从原生库读 minos → min11
-#                                         ⇒ aircontrol-daemon-macos-min11-arm64-0.1.47.zip
+#                                         ⇒ aircontrol-daemon-macos11+-silicon-0.1.47.zip
 #
 # 于是**文档和线上产物对不上**：文档写 `macos-arm64-<版本>.zip`，
-# 而线上实际是 `macos-min11-arm64-<版本>.zip`。之所以一直没人发现，
+# 而线上实际是 `macos11+-silicon-<版本>.zip`。之所以一直没人发现，
 # 是因为 CI **从来没跑过** —— 每次发布都是本地 release.sh 出的。
 #
 # 用户是**对着文件名挑包**的，名字不一致就是"下载链接是死的"。

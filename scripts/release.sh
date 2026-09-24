@@ -568,7 +568,15 @@ if [ "$OS" = "macos" ]; then
     rm -f "$OUT_DIR/.tmux-missing"
 
 bash "$PACK" macos-arm64 "$VERSION" "$DIST" "$OUT_DIR"
-    bash "$PACK" macos-x64   "$VERSION" "$DIST" "$OUT_DIR"
+    # ⚠️ **暂时不打 macOS Intel 的包** ✗（2026-09-24 用户定的 ✓："ci 不付款，那暂时打不了 intel 就不打它" ✓）。
+    # 为什么不打：jpackage / 运行时都不能跨架构 ✗ —— 本机是 arm64 ✓，打不出 x64 的自带运行时 ✓；
+    # 唯一的正道是让 **Intel 的 CI runner**（`macos-13` ✓）去原生打 ✓，而 CI 现在**卡在计费** ✗
+    #（GitHub 原话：recent account payments have failed or your spending limit needs to be increased ✓）。
+    # 所以：先只发 Apple Silicon ✓；`publish-public.sh` 那边的 `macosIntel` 字段是**条件生成**的 ✓
+    #（没有 Intel 产物就不写 ✓，还有防回归守卫 ✓），不用动 ✓。
+    # ⚠️ **已有的 Intel 用户可以继续用** ✓，只是暂时拿不到新版本 ✓ —— 这一点要写进 CHANGELOG ✓。
+    # 恢复办法 ✓：计费修好之后，把下面这行取消注释 ✓ + 把 CI 里 `macos-13` 那条也打开 ✓。
+    # bash "$PACK" macos-x64   "$VERSION" "$DIST" "$OUT_DIR"
 fi
 
 bash "$PACK" linux-x64   "$VERSION" "$DIST" "$OUT_DIR"
