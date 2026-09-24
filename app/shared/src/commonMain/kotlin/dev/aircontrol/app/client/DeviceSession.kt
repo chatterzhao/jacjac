@@ -321,11 +321,13 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             // ⚠️ 提示必须说**真的落盘数**与**真的落在哪** ✓ —— 用户最关心的就是这两件事 ✓；
             // 执行端说失败时，把它的原因原样带出来 ✓（不要自己编一句"上传失败" ✗）。
             uploadNote = if (res.ok) {
-                "已传到 ${res.savedPath}（${res.bytesWritten} 字节）"
+                "已传到 ${res.savedPath}$uploadSeqLabel（${res.bytesWritten} 字节）"
             } else {
                 "没传成：${res.reason}"
             }
             changed()
+            // 队里还有就接着传 ✓（前一个成没成都继续：一个失败不该把后面几个全丢掉 ✗）
+            nextUpload()
         }
         session.onScreenStats = { fps, quality, sendMs ->
             val text = dev.aircontrol.app.view.screenStatusText(fps, quality, sendMs)
@@ -438,11 +440,40 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * ⚠️ 目标路径**就在工作目录根下、用原文件名** ✓ —— 界面上不多问一层 ✗；
      * 落盘到底在哪儿，执行端会在结果里回 `savedPath` ✓，那条提示会写出来 ✓。
      */
+    /**
+     * 待上传队列 ✓（一次可以选多个 ✓，**一个一个传** ✓）。
+     *
+     * 逻辑在 [dev.aircontrol.app.files.UploadQueue] 里 ✓（纯类 + 6 条单测 ✓）——
+     * ⚠️ **别在这儿再写一份** ✗：那份没被测过 ✓，而"少传一个却显示都传好了" ✗
+     * 正是最不该发生的事 ✓。所以这里只负责"取下一个 → 发出去 → 回来再取" ✓。
+     */
+    // ⚠️ 属性不能和下面那个 `uploadQueue(files)` 函数**同名** ✗（Kotlin 会报
+    // Conflicting declarations ✓，实测撞到 ✓）→ 属性叫 `uploadPending` ✓。
+    private var uploadPending: dev.aircontrol.app.files.UploadQueue? = null
+    private var uploadSeqLabel: String = ""
+
+    /** 一次选了多个 → 建队，开始传第一个 ✓。 */
+    fun uploadQueue(files: List<Pair<String, ByteArray>>) {
+        uploadPending = dev.aircontrol.app.files.UploadQueue(files)
+        nextUpload()
+    }
+
+    private fun nextUpload() {
+        val item = uploadPending?.next()
+        if (item == null) {
+            uploadPending = null
+            uploadSeqLabel = ""
+            return
+        }
+        uploadSeqLabel = item.progressLabel
+        uploadPicked(item.name, item.bytes)
+    }
+
     fun uploadPicked(name: String, bytes: ByteArray) {
         val clean = dev.aircontrol.app.files.UploadNames.safeName(name)
         // 目标 = 用户在路径框里填的地方 + 文件名 ✓（留空就是工作目录根下 ✓，老行为不变 ✓）
         val target = dev.aircontrol.app.files.uploadTargetPath(uploadTargetTyped, clean)
-        uploadNote = "正在上传 → $target（${bytes.size} 字节）…"
+        uploadNote = "正在上传$uploadSeqLabel → $target（${bytes.size} 字节）…"
         changed()
         // app 侧的 session 方法是"发出去就返回" ✓（协程在它内部 ✓），所以这里不用 launch ✓
         session.fileUpload(target, bytes)

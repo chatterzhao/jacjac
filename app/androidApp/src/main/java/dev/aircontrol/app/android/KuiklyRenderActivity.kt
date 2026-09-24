@@ -71,27 +71,35 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
      * mime ✓，而"我想把这个文件传上去"不该被类型限制住 ✗）。
      */
     private val uploadLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
+        // ⚠️ **多选** ✓（2026-09-23 从 OpenDocument 换成它）：用户想"把这几张照片传上去"时，
+        // 一次只能选一个是很难受的 ✓。仍然不限制类型 ✓（`*/*`）。
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
         // ⚠️ 加这行日志是**被逼的** ✗：真机上点了文件之后什么都没发生 ✓，
         // 而"回调没来""uri 是空""读失败"三种情况在界面上长得一模一样 ✗✓ ——
         // 分不清就先让它自己说 ✓（这个项目里已经学过好几次了 ✓）。
-        android.util.Log.i("AirControl", "upload launcher 回调：uri=$uri")
-        if (uri == null) {
+        android.util.Log.i("AirControl", "upload launcher 回调：${uris.size} 个 uri")
+        if (uris.isEmpty()) {
             UploadBridge.deliverCancelled()   // 只放槽里 ✓（不能在这里碰 Kuikly ✗）
             return@registerForActivityResult
         }
-        val got = runCatching { readPickedFile(uri) }
-            .onFailure { android.util.Log.w("AirControl", "读选中的文件失败", it) }
-            .getOrNull()
-        if (got == null) {
-            UploadBridge.hostNote = "读不到那个文件（可能是权限、太大、或已被移走）"
-            return@registerForActivityResult
+        val files = mutableListOf<Pair<String, ByteArray>>()
+        var skipped = 0
+        uris.forEach { uri ->
+            val got = runCatching { readPickedFile(uri) }
+                .onFailure { android.util.Log.w("AirControl", "读选中的文件失败", it) }
+                .getOrNull()
+            if (got == null) skipped++ else files.add(got)
         }
-        android.util.Log.i("AirControl", "upload 拿到文件：${got.first} ${got.second.size} 字节")
+        // ⚠️ **有读不到的要说出来** ✗：悄悄少传几个，用户以为都传上去了 ✓。
+        if (skipped > 0) {
+            UploadBridge.hostNote = "有 $skipped 个文件读不到（可能是权限、太大、或已被移走），其余照常传"
+        }
+        if (files.isEmpty()) return@registerForActivityResult
+        android.util.Log.i("AirControl", "upload 拿到 ${files.size} 个文件：" + files.joinToString { "${it.first}(${it.second.size})" })
         // ⚠️ **只放槽里** ✓ —— 这一句原来写成"直接回调进 Kuikly" ✗，结果回调跑在 Android
         // 主线程上 ✓、Kuikly 状态被丢掉 ✗，界面上什么都不动 ✓（实测耗了好几轮才查清 ✓）。
-        UploadBridge.deliver(got.first, got.second)
+        UploadBridge.deliverAll(files)
     }
 
     /**
