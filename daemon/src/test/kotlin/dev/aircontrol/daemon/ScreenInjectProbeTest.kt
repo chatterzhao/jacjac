@@ -86,9 +86,23 @@ class ScreenInjectProbeTest {
                 }
                 delay(2500)
                 if (shots.isNotEmpty()) {
-                    val out = java.io.File("/tmp/ac-frame1.bin")
+                    // ⚠️ **写到"它自己看得见、我们也看得见"的地方** ✓✓（2026-09-25 修）：
+                    // 上一轮探针打印"存了第一帧：/tmp/ac-frame1.bin（78008 字节 ✓）" ✓，
+                    // 而**外面的 shell 看不到它** ✗ —— 同一个路径在更早几轮明明读得到 ✓。
+                    // 还是那句：**先怀疑取证手段** ✓。现在把**它眼里的真实路径**打出来
+                    //（absolutePath + java.io.tmpdir + exists ✓），并**写进仓库**（两边都确定看得见 ✓）。
+                    val out = java.io.File(
+                        System.getProperty("ac.probe.out")
+                            ?: "${System.getProperty("user.dir")}/build/probe-frames/ac-frame1.bin",
+                    )
+                    println(
+                        "[probe] 要写到：${out.absolutePath}"
+                            + "（java.io.tmpdir=${System.getProperty("java.io.tmpdir")}"
+                            + "，user.dir=${System.getProperty("user.dir")}）",
+                    )
+                    out.parentFile?.mkdirs()
                     out.writeBytes(shots.first())
-                    println("[probe] 存了第一帧：${out.absolutePath}（${shots.first().size} 字节 ✓）")
+                    println("[probe] 存了第一帧：${out.absolutePath}（${shots.first().size} 字节 ✓，它自己确认 exists=${out.exists()} ✓）")
                 } else {
                     println("[probe] ⚠️ 2.5 秒内没收到帧 —— 屏幕流可能没在推 ✗")
                 }
