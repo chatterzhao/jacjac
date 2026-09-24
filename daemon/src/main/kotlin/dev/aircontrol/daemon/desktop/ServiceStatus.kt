@@ -87,6 +87,32 @@ object ServiceStatus {
     fun decideClose(remembered: CloseAction?, justChosen: CloseAction? = null): CloseAction? =
         justChosen ?: remembered
 
+    // ── 「记住我的选择」 ─────────────────────────────────────────────────────
+    //
+    // 用户要的关闭语义是**三选一** ✓；而"很多应用都这样"的那一半，是**记住之后别再问** ✓。
+    // 存成一行小文件（`close-action` ✓）而不是塞进别的配置 ✗ —— 它只管这一件事 ✓，坏了也只坏这一件 ✓。
+
+    const val CLOSE_FILE_NAME: String = "close-action"
+
+    fun renderClose(action: CloseAction): String = when (action) {
+        CloseAction.QUIT_SERVICE -> "quit-service"
+        CloseAction.CLOSE_WINDOW_ONLY -> "close-window"
+    }
+
+    fun parseClose(text: String): CloseAction? = when (text.trim()) {
+        "quit-service" -> CloseAction.QUIT_SERVICE
+        "close-window" -> CloseAction.CLOSE_WINDOW_ONLY
+        else -> null          // 认不出来就当作"没记住" ✓ —— 重新问一次比乱猜好 ✓
+    }
+
+    fun readRememberedClose(file: File): CloseAction? =
+        runCatching { if (file.isFile) parseClose(file.readText()) else null }.getOrNull()
+
+    fun writeRememberedClose(file: File, action: CloseAction) {
+        file.parentFile?.mkdirs()
+        file.writeText(renderClose(action) + "\n")
+    }
+
     // ── 文件与探测：薄薄一层，判据都在上面 ✓ ────────────────────────────────
 
     fun read(file: File): PidRecord? =

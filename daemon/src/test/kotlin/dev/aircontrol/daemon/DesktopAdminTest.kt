@@ -1,0 +1,120 @@
+package dev.aircontrol.daemon
+
+import dev.aircontrol.daemon.desktop.AdminWindow
+import dev.aircontrol.daemon.desktop.ConnectCardFile
+import dev.aircontrol.daemon.desktop.DesktopAdmin
+import dev.aircontrol.daemon.desktop.ServiceStatus
+import dev.aircontrol.daemon.desktop.ServiceStatus.CloseAction
+import dev.aircontrol.daemon.desktop.ServiceStatus.Launch
+import dev.aircontrol.daemon.desktop.ServiceStatus.PidRecord
+import java.io.File
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * 桌面管理端里**能确定性地测**的那些部分 ✓。
+ *
+ * 窗口本身（Swing）不在这里测 ✓ —— 那要靠真机截图 ✓（见 roadmap 那一轮的判据 ✓）；
+ * 这里钉的是它**脚下**的东西：起服务的命令行 ✓、卡片渲染 ✓、"记住我的选择" ✓、判定映射 ✓。
+ */
+class DesktopAdminTest {
+
+    private fun tempDir(): File =
+        File(System.getProperty("java.io.tmpdir"), "ac-admin-test-${System.nanoTime()}").apply { mkdirs() }
+
+    /** ★ 起服务用的命令行：**必须是当前这个 JVM** ✓ —— 换写死 `java` 会在某个安装形态下起来别的版本 ✗。 */
+    @Test
+    fun `起服务的命令行带着 home 和端口`() {
+        val cmd = DesktopAdmin.serviceCommand(
+            javaBin = "/opt/jdk/bin/java",
+            classpath = "/a/daemon.jar:/b/lib.jar",
+            home = Path.of("/tmp/ac-home"),
+            port = 8099,
+            session = "ac-admin",
+            mac = true,
+        )
+        assertEquals("/opt/jdk/bin/java", cmd.first(), "第一段必须是传进来的 java 可执行文件 ✓")
+        // ★ 服务必须**自己**带 UIElement（它不会从管理端继承任何 JVM 参数 ✗）——
+        // 否则它会自己激活成前台 App，把用户的按键抢走 ✗（表现成"按键没反应" ✗）。
+        assertTrue(cmd.contains("-Dapple.awt.UIElement=true"), "macOS 上服务必须带这个标志 ✓：$cmd")
+        assertTrue(cmd.contains("-cp") && cmd.contains("/a/daemon.jar:/b/lib.jar"), "classpath 要原样带上 ✓：$cmd")
+        assertTrue(cmd.contains("dev.aircontrol.daemon.MainKt"), "入口类要写全 ✓：$cmd")
+        assertEquals(listOf("--home", "/tmp/ac-home"), cmd.drop(cmd.indexOf("--home")).take(2), "home 要传 ✓")
+        assertEquals(listOf("--ws-port", "8099"), cmd.drop(cmd.indexOf("--ws-port")).take(2), "端口要传 ✓")
+        assertTrue(cmd.contains("--session"), "会话名带了就传 ✓")
+    }
+
+    @Test
+    fun `端口和会话名没给就不传（别传空值 ✗）`() {
+        val cmd = DesktopAdmin.serviceCommand("/j/bin/java", "cp", Path.of("/h"), port = null, session = null, mac = true)
+        assertFalse(cmd.contains("--ws-port"), "没端口就别写这个旗标 ✗：$cmd")
+        assertFalse(cmd.contains("--session"), "没会话名就别写 ✗：$cmd")
+        // 非 macOS 就别带苹果专属参数 ✓（Windows 上带它没有意义 ✓）
+        val win = DesktopAdmin.serviceCommand("/j/bin/java", "cp", Path.of("/h"), port = 1, session = null, mac = false)
+        assertFalse(win.any { it.startsWith("-Dapple.awt") }, "非 macOS 不该带苹果参数 ✗：$win")
+        // 断言**整条命令**而不是元素个数 ✓ —— 个数对了、顺序错了照样起不来 ✓
+        assertEquals(
+            listOf("/j/bin/java", "-Dapple.awt.UIElement=true", "-cp", "cp", "dev.aircontrol.daemon.MainKt", "--home", "/h"),
+            cmd,
+        )
+    }
+
+    @Test
+    fun `连接卡渲染：码和每条地址都在，且是人能 cat 的`() {
+        val text = ConnectCardFile.render(
+            pin = "1234",
+            addresses = listOf(
+                Triple("局域网", "192.168.1.5:8080", "同一个 Wi-Fi 时最快"),
+                Triple("Tailscale", "100.64.0.1:8080", "任何网络"),
+            ),
+            expiresAtMs = null,
+        )
+        assertTrue(text.contains("1234"), "连接码必须在 ✓")
+        assertTrue(text.contains("192.168.1.5:8080") && text.contains("100.64.0.1:8080"), "两条地址都要在 ✓")
+        assertTrue(text.contains("局域网") && text.contains("Tailscale"), "标签也要在（用户按它挑 ✓）")
+        assertFalse(text.contains("有效期限至"), "没给有效期就不该编一个出来 ✗")
+    }
+
+    /** ★ 「记住我的选择」：存了要能读回来；**认不出来就当作没记住** ✓（重新问一次比乱猜好 ✓）。 */
+    @Test
+    fun `记住我的选择能往返，坏内容当没记住`() {
+        val f = File(tempDir(), ServiceStatus.CLOSE_FILE_NAME)
+        assertNull(ServiceStatus.readRememberedClose(f), "还没写过 → null（要问 ✓）")
+        ServiceStatus.writeRememberedClose(f, CloseAction.QUIT_SERVICE)
+        assertEquals(CloseAction.QUIT_SERVICE, ServiceStatus.readRememberedClose(f))
+        ServiceStatus.writeRememberedClose(f, CloseAction.CLOSE_WINDOW_ONLY)
+        assertEquals(CloseAction.CLOSE_WINDOW_ONLY, ServiceStatus.readRememberedClose(f), "后写的要盖掉先写的 ✓")
+        f.writeText("随便什么东西")
+        assertNull(ServiceStatus.readRememberedClose(f), "认不出来 → 当作没记住 ✓（问一次比乱猜好 ✓）")
+    }
+
+    @Test
+    fun `日志尾巴只取最后几行；文件不在就是 null`() {
+        val f = File(tempDir(), "service.log")
+        assertNull(AdminWindow.tail(f, 5), "文件不在 → null ✓（窗口显示「还没有日志」✓，别假装有 ✗）")
+        f.writeText((1..20).joinToString("\n") { "第 $it 行" })
+        val tail = AdminWindow.tail(f, 3)!!
+        assertTrue(tail.contains("第 20 行"), "要带上最后一行 ✓：$tail")
+        assertFalse(tail.contains("第 17 行"), "只留最后 3 行 ✓：$tail")
+    }
+
+    /** 管理端的判定 = [ServiceStatus.decide] ✓（**只有一份判断** ✓，两处各写一份迟早分叉 ✗）。 */
+    @Test
+    fun `plan 与 decide 完全一致`() {
+        val rec = PidRecord(1, 8080, 0, "0.1.67")
+        for (alive in listOf(true, false)) {
+            for (answers in listOf(true, false)) {
+                assertEquals(
+                    ServiceStatus.decide(rec, alive, answers),
+                    DesktopAdmin.plan(rec, alive, answers),
+                    "alive=$alive answers=$answers 时两者必须一致 ✓",
+                )
+            }
+        }
+        assertEquals(Launch.START_SERVICE, DesktopAdmin.plan(null, false, false), "没记录 → 起服务 ✓")
+    }
+}

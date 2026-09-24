@@ -21,6 +21,9 @@ import dev.aircontrol.daemon.setup.DepsCli
 import dev.aircontrol.daemon.setup.ShellConfig
 import dev.aircontrol.daemon.dist.ReleaseFeed
 import dev.aircontrol.daemon.dist.UpdateProbeCache
+import dev.aircontrol.daemon.desktop.AdminWindow
+import dev.aircontrol.daemon.desktop.ConnectCardFile
+import dev.aircontrol.daemon.desktop.DesktopAdmin
 import dev.aircontrol.daemon.desktop.ServiceStatus
 import dev.aircontrol.daemon.protocol.AiProfileInfo
 import dev.aircontrol.daemon.protocol.AiProfiles
@@ -2774,6 +2777,42 @@ fun main(args: Array<String>) {
     // 桌面管理端（管理窗口）要靠同一个判断决定"只开窗口还是起服务" ✓（见 [ServiceStatus] ✓）；
     // 而这条能让人（和我）**不进 GUI 就核对**它 ✓ —— 判据必须能单独跑 ✓。
     // 退出码：0 = 在跑 ✓；1 = 没在跑 ✓；别人脚本里能直接用 ✓。
+    // `daemon admin` —— **桌面管理端**的命令行入口 ✓。
+    //
+    // 平时它是双击 .app 进来的（见下面 shouldShow 那条分支 ✓）；留这条是为了：
+    // ① 从终端也能开管理窗口 ✓（真机验证就是这么做的 ✓）；② 两条路**同一份逻辑** ✓，不各写一遍 ✗。
+    if (args.firstOrNull() == "admin") {
+        args.getOption("--home")?.let { h ->
+            InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
+        }
+        val adminPort = args.getOption("--ws-port")?.toIntOrNull()
+        val home = InstanceHome.path()
+        val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
+        val alive = rec != null && ServiceStatus.pidAlive(rec.pid)
+        val answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
+        when (DesktopAdmin.plan(rec, alive, answers)) {
+            ServiceStatus.Launch.START_SERVICE -> {
+                println("[admin] 没在跑 → 起一个服务进程（输出写进 ${DesktopAdmin.SERVICE_LOG_NAME} ✓）")
+                val newPid = DesktopAdmin.startService(home, adminPort ?: rec?.port)
+                if (newPid == null) {
+                    System.err.println("[admin] 服务没起来 ✗（看 ${DesktopAdmin.SERVICE_LOG_NAME} ✓）")
+                    kotlin.system.exitProcess(4)
+                }
+                val ok = DesktopAdmin.waitForService(adminPort ?: rec?.port ?: 8080)
+                println(
+                    if (ok) "[admin] 服务已应答（pid=$newPid）→ 开管理窗口 ✓"
+                    else "[admin] 90 秒内没应答 ✗ —— 窗口还是开（日志尾巴能看到原因 ✓）",
+                )
+            }
+            ServiceStatus.Launch.ATTACH ->
+                println("[admin] 已经在跑（pid=${rec!!.pid} 端口=${rec.port}）→ **只开窗口** ✓（绝不起第二个 ✓）")
+            ServiceStatus.Launch.ATTACH_WAIT ->
+                println("[admin] 进程活着但端口还没应答（pid=${rec!!.pid}）→ 开窗口等它 ✓")
+        }
+        AdminWindow.show(home, adminPort ?: rec?.port)
+        return
+    }
+
     if (args.firstOrNull() == "status") {
         args.getOption("--home")?.let { h ->
             InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
@@ -2815,6 +2854,19 @@ fun main(args: Array<String>) {
     // 开发版传一个别的目录，就能和发布版在同一台机器上并存、互不覆盖。
     args.getOption("--home")?.let { h ->
         InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
+    }
+
+    // 双击 .app 启动 = **桌面管理端** ✓（用户的语义：先查有没有服务进程 ✓）。
+    // ⚠️ 这段必须在下面"拒绝第二个实例"**之前** ✓：有服务在跑时管理端要**粘上去** ✓，而不是被拦 ✗。
+    if (dev.aircontrol.daemon.desktop.StatusWindow.shouldShow()) {
+        val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
+        val alive = rec != null && ServiceStatus.pidAlive(rec.pid)
+        val answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
+        if (DesktopAdmin.plan(rec, alive, answers) == ServiceStatus.Launch.START_SERVICE) {
+            DesktopAdmin.startService(InstanceHome.path(), port)
+        }
+        AdminWindow.show(InstanceHome.path(), port)
+        return
     }
 
     // 尽早拦一道：这个实例目录已经有**活实例**就立刻说清楚 ✓。
@@ -2935,7 +2987,9 @@ fun main(args: Array<String>) {
         else "[daemon] 未配置 --apk，手机无法从本机下载安装包（/update 仍可用）",
     )
     // 任何一次换码都重新打印——屏幕上那份必须始终是**当前有效**的
-    pin.onRotate = { printPairing(port, it, session, tlsMaterial, wssPort) }
+    // 换码时重打**整张卡**（终端那份 + 文件那份一起更新 ✓）——
+    // 只打 pairing 那段的话，文件里的码会停在旧值 ✓，而窗口读的正是文件 ✗（实测这种"两边不一样"最难查 ✓）。
+    pin.onRotate = { printConnectCard(port, it, server) }
     // ── 连接信息卡：地址 + 两种码，**一次打全** ──────────────────────────
     //
     // 为什么要有这一块：地址和码以前散在三处（自检里、二维码上方、
@@ -3009,7 +3063,7 @@ private fun secondInstanceMessage(other: dev.aircontrol.daemon.desktop.ServiceSt
  * Tailscale → 局域网 → 公网。
  * 用户不需要理解为什么，照着从上往下试就行。
  */
-private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer) {
+private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer): List<Triple<String, String, String>> {
     val pre = Preflight.inspect()
     val perm = server.permDisplay()
 
@@ -3081,16 +3135,22 @@ private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer) {
     //（从访达启动时那些字进了系统日志 ✗，用户一个字看不到 ✓）→ 体验是
     // "双击 → 弹授权 → 授权完什么都不发生 → 再点还是没界面" ✗✓。
     // 而且 TCC 权限**授了必须重启才生效** ✓ —— 窗口里会实时显示状态并**自动重启** ✓。
-    if (dev.aircontrol.daemon.desktop.StatusWindow.shouldShow()) {
-        dev.aircontrol.daemon.desktop.StatusWindow.show(
-            pin = pin.code,
-            addresses = rows.map { Triple(it.label, it.host, it.note) },
-            caps = { server.inputCapabilities() },
-            settingsUrl = server.permissionSettingsUrl(),
-            onOpenSettings = { server.openInputSettingsForUser() },
-        )
-    }
+    // ── 卡片落档：给**管理窗口**读 ✓ ──────────────────────────────────────
+    //
+    // 窗口以前是"服务进程自己弹"的 ✓，所以码直接在手里 ✓；现在窗口可能是个**独立的管理端进程** ✗，
+    // 它没有码 ✓ —— 而码恰恰是用户开这个窗口的唯一目的 ✓。所以在这里写一份 ✓。
+    //
+    // 写在这里而不是启动处：**只有这一个函数同时握着"码"和"地址行"** ✓ ——
+    // 换个地方写就得再算一遍地址 ✗，而"窗口里显示的码连不上"是最难查的那种 ✗。
+    ConnectCardFile.write(
+        InstanceHome.file(ConnectCardFile.FILE_NAME),
+        pin.code,
+        rows.map { Triple(it.label, it.host, it.note) },
+        null,
+    )
     println()
+
+    return rows.map { Triple(it.label, it.host, it.note) }
 }
 
 /**

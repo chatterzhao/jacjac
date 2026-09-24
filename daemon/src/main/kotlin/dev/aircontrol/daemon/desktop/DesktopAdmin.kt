@@ -1,0 +1,128 @@
+package dev.aircontrol.daemon.desktop
+
+import java.io.File
+import java.nio.file.Path
+
+/**
+ * **桌面管理端** —— 用户要的那套语义（原话）：
+ *
+ * > 服务端也要有桌面端，作为管理端，退出提示是否退出服务进程还是只关闭管理页面。
+ * > 就是启动应用会检查是否有服务进程，有则只启动管理页面，关闭可以关闭服务进程也可以只关页面。
+ *
+ * ## 一条铁律：**绝不起第二个服务** ✗
+ *
+ * "有没有服务进程"由 [ServiceStatus] 判 ✓（两段判据：pid 活着 + 端口应答 ✓），
+ * 这里只负责按结论办事 ✓：
+ *
+ * | 结论 | 管理端做什么 |
+ * |---|---|
+ * | [ServiceStatus.Launch.ATTACH] | **只开窗口** ✓，连上去当客户端 ✓ |
+ * | [ServiceStatus.Launch.ATTACH_WAIT] | 也**只开窗口** ✓，但显示"启动中" ✓（别急着重启 ✗） |
+ * | [ServiceStatus.Launch.START_SERVICE] | 起一个**独立**的服务进程 ✓ → 等它真的应答 ✓ → 再开窗口 ✓ |
+ *
+ * ⚠️ **服务必须是独立进程** ✓（`ProcessBuilder` 起 ✓、不继承本进程的生死 ✓）——
+ * 用户关掉管理窗口之后服务要**继续跑** ✓，这正是"只关页面"那个选项的意义 ✓。
+ * 窗口自己就是服务进程的话，关窗 = 停服务 ✗，那个选项根本无从谈起 ✓。
+ *
+ * ## 关闭语义
+ *
+ * 三选一 ✓：退出服务进程 / 只关这个窗口 / 取消 ✓；带"记住我的选择" ✓（存 [ServiceStatus.CLOSE_FILE_NAME] ✓）。
+ * 记住之后**不再打扰** ✓ —— 但**每次都能改** ✓（对话框里那个勾随时能取消 ✓）。
+ */
+object DesktopAdmin {
+
+    /** 起服务进程时把它的输出写哪 —— 管理窗口的"日志尾巴"读的就是它 ✓。 */
+    const val SERVICE_LOG_NAME: String = "service.log"
+
+    /** 管理端该做什么：**直接复用** [ServiceStatus.decide] ✓（判断只有一份 ✓，别在这里再写一遍 ✗）。 */
+    fun plan(existing: ServiceStatus.PidRecord?, pidAlive: Boolean, portAnswers: Boolean): ServiceStatus.Launch =
+        ServiceStatus.decide(existing, pidAlive, portAnswers)
+
+    /**
+     * 起服务进程的**完整命令** ✓（纯函数 ✓，所以能单测 ✓）。
+     *
+     * 用**当前这个 JVM 自己**去起 ✓（`java.home` + `java.class.path` ✓）——
+     * 这样不管用户是怎么装/怎么起的（jpackage 的运行时 ✓、系统的 java ✓、IDE ✓），
+     * 起来的都是**同一个版本** ✓；换成写死 `java` 或写死 jar 路径都会在某个安装形态下错 ✗。
+     */
+    fun serviceCommand(
+        javaBin: String,
+        classpath: String,
+        home: Path,
+        port: Int?,
+        session: String?,
+        mac: Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true),
+    ): List<String> = buildList {
+        add(javaBin)
+        // ⚠️ **服务必须自己带上 `apple.awt.UIElement=true`** ✓ —— 这条是 2026-09-24 这轮才想明白的：
+        //
+        // 它**不会**从管理端继承任何 JVM 参数 ✗（是新起的进程 ✓）。而服务一启动就会初始化 AWT
+        // （截图那条路要 `ScreenCapture.warmUp()` ✓），AWT 一初始化，这个 JVM 在 macOS 上就注册成
+        // 一个**会自己激活的前台 App** ✗ —— 后果不是"难看"：**按键和打字是送给最前那个 App 的** ✓，
+        // 它一抢到前台，用户的按键就打在它身上（一个后台程序，什么都不做 ✓）→ 表现成"按键没反应" ✗✓。
+        // 这条坑项目里踩过一次（见 daemon/build.gradle.kts 的注释 ✓），这里是它的**第二个入口** ✓。
+        if (mac) add("-Dapple.awt.UIElement=true")
+        add("-cp")
+        add(classpath)
+        add("dev.aircontrol.daemon.MainKt")
+        add("--home")
+        add(home.toString())
+        if (port != null) { add("--ws-port"); add(port.toString()) }
+        if (session != null) { add("--session"); add(session) }
+    }
+
+    /** 当前 JVM 的 java 可执行文件路径 ✓（`java.home` 一定是 JDK/JRE 根 ✓）。 */
+    fun currentJavaBin(): String =
+        File(File(System.getProperty("java.home"), "bin"), if (System.getProperty("os.name").lowercase().contains("win")) "java.exe" else "java").absolutePath
+
+    fun serviceLog(home: Path): File = home.resolve(SERVICE_LOG_NAME).toFile()
+
+    /**
+     * 起一个**独立**的服务进程 ✓，输出写进 [serviceLog] ✓。
+     *
+     * @return 起来的进程 pid ✓；起不来返回 null ✓（调用方要**说出来** ✓，别静默 ✗）。
+     */
+    fun startService(home: Path, port: Int?, session: String? = null): Long? = runCatching {
+        val log = serviceLog(home)
+        log.parentFile?.mkdirs()
+        val cmd = serviceCommand(
+            javaBin = currentJavaBin(),
+            classpath = System.getProperty("java.class.path"),
+            home = home,
+            port = port,
+            session = session,
+        )
+        ProcessBuilder(cmd)
+            .redirectErrorStream(true)
+            .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+            .start()
+            .pid()
+    }.onFailure { println("[admin] 起服务进程失败：${it.message}") }.getOrNull()
+
+    /**
+     * 等服务**真的应答**再开窗口 ✓（最多 [timeoutMs] ✓）。
+     *
+     * 为什么非要等：不等就开窗口 ✓，用户先看到的是"连不上" ✗ ——
+     * 而真实启动要跑自检 + 印连接卡，实测 **~35 秒** ✓。窗口可以早开（显示"启动中" ✓），
+     * 但**"启动了没有"这个结论**必须等探测 ✓。
+     */
+    fun waitForService(port: Int, timeoutMs: Long = 90_000, stepMs: Long = 1_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (ServiceStatus.portAnswers(port)) return true
+            Thread.sleep(stepMs)
+        }
+        return false
+    }
+
+    /** 让服务**体面地**退出 ✓（`SIGTERM` ✓）—— 它自己的 shutdown hook 会把记录清掉 ✓。 */
+    fun stopService(pid: Long, waitMs: Long = 5_000): Boolean {
+        val handle = ProcessHandle.of(pid).orElse(null) ?: return true
+        handle.destroy()                       // SIGTERM：给它机会收尾 ✓（记录、tmux、子进程 ✓）
+        return runCatching { handle.onExit().get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS); true }
+            .getOrElse {
+                handle.destroyForcibly()        // 赖着不走才强杀 ✓
+                runCatching { handle.onExit().get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS); true }.getOrDefault(false)
+            }
+    }
+}

@@ -1,0 +1,215 @@
+package dev.aircontrol.daemon.desktop
+
+import java.awt.BorderLayout
+import java.awt.Color
+import java.awt.Desktop
+import java.awt.Font
+import java.awt.GridLayout
+import java.nio.file.Path
+import javax.swing.BorderFactory
+import javax.swing.JButton
+import javax.swing.JCheckBox
+import javax.swing.JFrame
+import javax.swing.JLabel
+import javax.swing.JOptionPane
+import javax.swing.JPanel
+import javax.swing.JScrollPane
+import javax.swing.JTextArea
+import javax.swing.SwingUtilities
+import javax.swing.Timer
+import javax.swing.WindowConstants
+
+/**
+ * **管理窗口** —— 桌面管理端唯一的那张脸 ✓。
+ *
+ * 它和 [StatusWindow] 的分工：
+ * - [StatusWindow]：**服务进程自己**弹的（.app 直接就是服务那种形态 ✓），窗口里就有连接码 ✓；
+ * - 这里：**管理端**（可能是独立进程 ✓）—— 启动时按 [DesktopAdmin.plan] 决定"只开窗"还是"先起服务" ✓，
+ *   连接码从 [ConnectCardFile] 读 ✓（服务写的 ✓），关闭时**问一句** ✓。
+ *
+ * ## 关闭那一下（用户要的就是这个 ✓）
+ *
+ * > 退出提示是否退出服务进程还是只关闭管理页面 ✓
+ *
+ * 三选一 ✓ + "记住我的选择" ✓；记住之后不再问 ✓，但每次都能改 ✓（勾选框随时能取消 ✓）。
+ * ⚠️ 默认**不替用户决定** ✗：没记住过就一定问 ✓ —— "关闭"这个动作在这里有两种完全不同的后果 ✓，
+ * 猜错的那个（把服务关了 / 该关没关）都会让用户意外 ✓。
+ */
+object AdminWindow {
+
+    private const val REFRESH_MS = 2_000
+    private const val LOG_TAIL_LINES = 14
+
+    fun show(home: Path, port: Int?) {
+        SwingUtilities.invokeLater {
+            runCatching { build(home, port) }
+                .onFailure { println("[admin] 管理窗口没起来：${it.message}") }
+        }
+    }
+
+    private fun build(home: Path, requestedPort: Int?) {
+        val frame = JFrame("AirControl 管理端")
+        frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
+
+        val root = JPanel(BorderLayout(0, 10))
+        root.border = BorderFactory.createEmptyBorder(14, 16, 14, 16)
+
+        val stateLabel = JLabel(" ")
+        stateLabel.font = stateLabel.font.deriveFont(Font.BOLD, 14f)
+        root.add(stateLabel, BorderLayout.NORTH)
+
+        val mid = JPanel(GridLayout(2, 1, 0, 8))
+        val cardArea = JTextArea(5, 46).apply {
+            isEditable = false
+            font = Font(Font.MONOSPACED, Font.PLAIN, 12)
+            background = Color(0xF7, 0xF7, 0xF7)
+        }
+        val logArea = JTextArea(8, 46).apply {
+            isEditable = false
+            font = Font(Font.MONOSPACED, Font.PLAIN, 11)
+        }
+        mid.add(JScrollPane(cardArea))
+        mid.add(JScrollPane(logArea))
+        root.add(mid, BorderLayout.CENTER)
+
+        val buttons = JPanel()
+        val startBtn = JButton("启动服务")
+        val stopBtn = JButton("停止服务")
+        val dirBtn = JButton("打开实例目录")
+        val refreshBtn = JButton("刷新")
+        buttons.add(startBtn)
+        buttons.add(stopBtn)
+        buttons.add(dirBtn)
+        buttons.add(refreshBtn)
+
+        val hint = JLabel(
+            "<html>关闭这个窗口时会问一句：<b>一起退出服务进程</b>，还是<b>只关这个窗口</b> ✓（可记住 ✓）</html>",
+        )
+        hint.foreground = Color.GRAY
+        hint.font = hint.font.deriveFont(11f)
+
+        val south = JPanel(GridLayout(2, 1, 0, 6))
+        south.add(buttons)
+        south.add(hint)
+        root.add(south, BorderLayout.SOUTH)
+
+        /** 当前这一眼看到的状态 —— 按钮和关闭逻辑都用它 ✓（避免各自再探一次、得出不同结论 ✗）。 */
+        var record: ServiceStatus.PidRecord? = null
+        var alive = false
+        var answers = false
+
+        fun refresh() {
+            record = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
+            val rec = record
+            alive = rec != null && ServiceStatus.pidAlive(rec.pid)
+            answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
+            val state = DesktopAdmin.plan(rec, alive, answers)
+            stateLabel.text = when (state) {
+                ServiceStatus.Launch.ATTACH -> "✅ 服务运行中 —— pid=${rec?.pid} 端口=${rec?.port} 版本=${rec?.version?.ifBlank { "未知" }}"
+                ServiceStatus.Launch.ATTACH_WAIT -> "⏳ 服务在启动中 —— pid=${rec?.pid} 端口=${rec?.port}（进程活着，端口还没应答）"
+                ServiceStatus.Launch.START_SERVICE -> "⛔ 服务没在跑 —— 点「启动服务」起一个 ✓"
+            }
+            val uptime = rec?.startedAtMs?.takeIf { it > 0 }?.let {
+                val sec = (System.currentTimeMillis() - it) / 1000
+                "已运行 ${sec / 60} 分 ${sec % 60} 秒"
+            } ?: ""
+            if (uptime.isNotEmpty()) stateLabel.text += "　$uptime"
+
+            cardArea.text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
+                ?: "（还没有连接卡 —— 服务启动后会写一份到 ${ConnectCardFile.FILE_NAME} ✓）"
+            logArea.text = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
+                ?: "（还没有日志 —— 由管理端起的服务会把输出写进 ${DesktopAdmin.SERVICE_LOG_NAME} ✓）"
+            startBtn.isEnabled = state == ServiceStatus.Launch.START_SERVICE
+            stopBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE
+        }
+
+        startBtn.addActionListener {
+            startBtn.isEnabled = false
+            stateLabel.text = "⏳ 正在起服务进程……（真实启动要 ~35 秒：自检 + 连接卡）"
+            Thread {
+                val pid = DesktopAdmin.startService(home, requestedPort ?: record?.port)
+                if (pid == null) {
+                    SwingUtilities.invokeLater { stateLabel.text = "❌ 服务没起来（看看 ${DesktopAdmin.SERVICE_LOG_NAME}）" }
+                    return@Thread
+                }
+                val ok = DesktopAdmin.waitForService(requestedPort ?: record?.port ?: 8080)
+                SwingUtilities.invokeLater {
+                    stateLabel.text = if (ok) "✅ 服务已起来（pid=$pid）" else "⚠️ 起来了但 90 秒内没应答（看日志尾巴）"
+                    refresh()
+                }
+            }.start()
+        }
+        stopBtn.addActionListener {
+            val rec = record ?: return@addActionListener
+            stopBtn.isEnabled = false
+            stateLabel.text = "⏳ 正在停服务（pid=${rec.pid}）……"
+            Thread {
+                val ok = DesktopAdmin.stopService(rec.pid)
+                SwingUtilities.invokeLater {
+                    stateLabel.text = if (ok) "✅ 服务已停" else "⚠️ 服务没停下来（pid=${rec.pid}）"
+                    refresh()
+                }
+            }.start()
+        }
+        dirBtn.addActionListener {
+            runCatching { Desktop.getDesktop().open(home.toFile()) }
+                .onFailure { JOptionPane.showMessageDialog(frame, "打不开目录：${it.message}") }
+        }
+        refreshBtn.addActionListener { refresh() }
+
+        // ── 关闭：问，或者照记住的办 ✓ ────────────────────────────────────────
+        val closeFile = home.resolve(ServiceStatus.CLOSE_FILE_NAME).toFile()
+        frame.addWindowListener(object : java.awt.event.WindowAdapter() {
+            override fun windowClosing(e: java.awt.event.WindowEvent) {
+                when (val action = ServiceStatus.decideClose(ServiceStatus.readRememberedClose(closeFile))) {
+                    ServiceStatus.CloseAction.QUIT_SERVICE -> {
+                        record?.takeIf { alive }?.let { DesktopAdmin.stopService(it.pid) }
+                        frame.dispose()
+                    }
+                    ServiceStatus.CloseAction.CLOSE_WINDOW_ONLY -> frame.dispose()
+                    null -> askAndClose(frame, closeFile) { refresh() }
+                }
+            }
+        })
+
+        refresh()
+        Timer(REFRESH_MS) { refresh() }.start()
+        frame.pack()
+        frame.setLocationRelativeTo(null)
+        frame.isVisible = true
+    }
+
+    /**
+     * 问那一句 ✓ —— 三个选项**平铺**（不是"确定/取消" ✗）：
+     * 这里没有"默认动作" ✓，两个选项都是正常意图 ✓，第三个是"我反悔了" ✓。
+     */
+    private fun askAndClose(frame: JFrame, closeFile: java.io.File, onDone: () -> Unit) {
+        val remember = JCheckBox("记住我的选择（下次不再问 ✓）")
+        val panel = JPanel(GridLayout(2, 1))
+        panel.add(JLabel("关闭这个窗口时，服务进程要一起退出吗？"))
+        panel.add(remember)
+        val options = arrayOf("一起退出服务进程", "只关这个窗口", "取消")
+        val choice = JOptionPane.showOptionDialog(
+            frame, panel, "关闭 AirControl 管理端",
+            JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[1],
+        )
+        val action = when (choice) {
+            0 -> ServiceStatus.CloseAction.QUIT_SERVICE
+            1 -> ServiceStatus.CloseAction.CLOSE_WINDOW_ONLY
+            else -> return                       // 取消 / 直接关掉对话框 → 什么都不做 ✓
+        }
+        if (remember.isSelected) ServiceStatus.writeRememberedClose(closeFile, action)
+        if (action == ServiceStatus.CloseAction.QUIT_SERVICE) {
+            val rec = ServiceStatus.read(closeFile.parentFile.resolve(ServiceStatus.FILE_NAME))
+            rec?.takeIf { ServiceStatus.pidAlive(it.pid) }?.let { DesktopAdmin.stopService(it.pid) }
+        }
+        onDone()
+        frame.dispose()
+    }
+
+    /** 日志尾巴 ✓（读不动 / 没有就 null ✓ —— 窗口显示"还没有日志" ✓，不要假装有 ✗）。 */
+    fun tail(file: java.io.File, lines: Int): String? = runCatching {
+        if (!file.isFile) return null
+        file.readLines().takeLast(lines).joinToString("\\n")
+    }.getOrNull()
+}
