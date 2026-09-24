@@ -206,6 +206,28 @@ object AdminWindow {
 
         // ── 关闭：问，或者照记住的办 ✓ ────────────────────────────────────────
         val closeFile = home.resolve(ServiceStatus.CLOSE_FILE_NAME).toFile()
+
+        // ── 兜底，也是**唯一一条一定跑得到**的：JVM 关闭钩子 ✓ ──────────────────
+        //
+        // 为什么需要它 ✓：`Cmd+Q`／菜单里的「退出」**不走** windowClosing ✗（实测 ✓），
+        // 而 `Desktop.setQuitHandler` 在这台机器上也**没被触发** ✗ → 那条路本来会**绕过**"问一句" ✓，
+        // 于是用户以为"一起退服务"，服务其实还在跑 ✗。关闭钩子**任何退出路径都会跑** ✓。
+        //
+        // 它能做与不能做 ✓：**不能弹对话框** ✗（退出过程中弹窗不可靠 ✗）。所以规矩是：
+        // **记住过「一起退服务」就照办 ✓；没记住就什么都不做** ✓ —— 后者是安全默认 ✓
+        //（关管理端绝不误杀服务 ✓；要停服务有按钮 ✓、也随时能再开管理端选一次 ✓）。
+        Runtime.getRuntime().addShutdownHook(
+            Thread {
+                if (ServiceStatus.readRememberedClose(closeFile) != ServiceStatus.CloseAction.QUIT_SERVICE) {
+                    return@Thread
+                }
+                val rec = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile()) ?: return@Thread
+                if (ServiceStatus.pidAlive(rec.pid)) {
+                    println("[admin] 退出：按记住的选择一起停掉服务（pid=" + rec.pid + "）✓")
+                    DesktopAdmin.stopService(rec.pid)
+                }
+            },
+        )
         frame.addWindowListener(object : java.awt.event.WindowAdapter() {
             override fun windowClosing(e: java.awt.event.WindowEvent) {
                 when (val action = ServiceStatus.decideClose(ServiceStatus.readRememberedClose(closeFile))) {

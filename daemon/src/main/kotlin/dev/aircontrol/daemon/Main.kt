@@ -2768,6 +2768,12 @@ fun main(args: Array<String>) {
     // 而那个启动器一跑就会走"从 .app 启动 = 管理端"的分支 ✗ → 会开出无穷多个窗口 ✗✓。
     // 所以给服务一个明确的入口名 ✓，并且**最早**处理它 ✓。
     val isServiceRun = args.firstOrNull() == "service"
+    // ⚠️ **「退出」这条路必须单独接** ✓ —— 2026-09-24 真机实测：`osascript ... quit`（等价于点菜单里的
+    // 「退出 AirControl」或按 Cmd+Q ✓）**根本不会**调用窗口的 windowClosing ✗ —— AWT 直接把 JVM 退掉 ✓，
+    // 于是"关闭时问一句"被整条绕过 ✗✓（表现：用户以为选了「一起退服务」，服务其实还在跑 ✓）。
+    // 试过 -Dapple.awt.quitStrategy=CLOSE_ALL_WINDOWS ✗ —— **这台机器上不生效** ✓（实测退出后管理端进程
+    // 直接没了、服务还在 ✓）。正道是 JDK 9+ 的 Desktop.setQuitHandler ✓（见 AdminWindow ✓，
+    // 它能拿到 QuitResponse ✓ —— 取消退出还是继续退出，由我们说了算 ✓）。
     if (isServiceRun && System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
         // 服务要 `apple.awt.UIElement=true` ✓（它初始化 AWT 后不能抢前台，否则会抢用户的按键 ✗）——
         // 而 .app 的启动器**不带**这个 JVM 参数 ✓（那正是"管理窗口能到前台"的原因 ✓）。
