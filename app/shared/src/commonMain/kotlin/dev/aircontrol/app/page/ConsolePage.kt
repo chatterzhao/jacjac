@@ -698,6 +698,15 @@ internal class ConsolePage : Pager() {
                                     AirClient.active?.fileDownload(ctx.fileReadPath.trim())
                                 }
                             }
+                            actionButton("列一下", Ds.Color2.surfaceHi) {
+                                // "看文件"只能读**一个文件** ✗ —— 想"看看 build 里有什么"
+                                // 原来没有任何办法 ✓。这一下把"列"补上 ✓。
+                                if (!ctx.connected) {
+                                    ctx.status = "还没连上，列不了。"
+                                } else {
+                                    AirClient.active?.fileList(ctx.fileReadPath.trim())
+                                }
+                            }
                             actionButton("传上去", Ds.Color2.action) {
                                 // "上传"= 把**手机上的**文件传到那台机器 ✓ ——
                                 // 与「下载」正好相反 ✓，两个方向都得通 ✓（Phase D 文件管理）。
@@ -724,6 +733,50 @@ internal class ConsolePage : Pager() {
                             }
                         }
                     }
+                        // 列出来的条目：目录点进去、文件点一下把路径填好（再按「读」✓）——
+                        // 这才叫"看文件"：**先看见有什么，再决定看哪个** ✓
+                        vif({ ctx.fileListNote.isNotEmpty() }) {
+                            Text {
+                                attr {
+                                    text(ctx.fileListNote)
+                                    fontSize(10f)
+                                    color(Ds.Color2.textDim)
+                                    marginLeft(8f)
+                                }
+                            }
+                        }
+                        // ⚠️ 不用 `flexDirectionColumn` 包一层 ✗ —— 面板本身就是竖排的 ✓，
+                        // 直接把这些行平铺进去就行 ✓（包一层反而编译不过：那个作用域里没有它 ✓）。
+                        vif({ ctx.fileEntries.isNotEmpty() }) {
+                            vif({ ctx.fileListPath.isNotEmpty() }) {
+                                    actionButton("← 上一层", Ds.Color2.surfaceHi) {
+                                        AirClient.active?.fileList(
+                                            dev.aircontrol.app.files.FileListText.parentPath(ctx.fileListPath),
+                                        )
+                                    }
+                                }
+                                // ⚠️ **必须用 `vfor`，不能用 `forEach`** ✗✓（2026-09-23 实测）：
+                                // `forEach` 只在**第一次构建**时把行建出来 ✓ —— 之后列表变短变长
+                                // 都**不会重建** ✓，于是出现"摘要更新了、行还是上一次的" ✗✗
+                                //（我实测：点进 `.claude` 后摘要是"1 个目录" ✓，下面却还列着
+                                //  上一次那 23 项 ✓）。vfor 才是变长列表的正解 ✓，
+                                // 项目里连接历史/设备列表都用它 ✓。
+                                vfor({ ctx.fileEntries }) { entry ->
+                                    actionButton(
+                                        (if (entry.dir) "📁 " else "📄 ") + entry.name +
+                                            "   " + dev.aircontrol.app.files.FileListText.sizeLabel(entry),
+                                        Ds.Color2.surface,
+                                    ) {
+                                        val child = dev.aircontrol.app.files.FileListText.childPath(ctx.fileListPath, entry.name)
+                                        if (entry.dir) {
+                                            AirClient.active?.fileList(child)   // 目录 → 进去 ✓
+                                        } else {
+                                            ctx.fileReadPath = child            // 文件 → 填路径 ✓
+                                            AirClient.active?.fileRead(child)   // 顺手读出来 ✓（二进制会由执行端说明 ✓）
+                                        }
+                                    }
+                                }
+                        }
                     // 下载状态（进度 / 存到哪了 / 失败原因）
                     //
                     // 「存哪了」必须显示：用户下一步就是去那儿找文件 ——
@@ -2226,6 +2279,22 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 上传那条提示（选文件 / 传着 / **传到哪儿了** ✓）。 */
     var uploadNote by observable("")
 
+    /** 列目录那句话（`3 个目录 · 12 个文件` / 报错 ✓）。 */
+    var fileListNote by observable("")
+
+    /**
+     * 列出来的条目 ✓。
+     *
+     * ⚠️ **必须是 `observableList`** ✗✓（2026-09-23 实测）：`vfor` 只接受 ObservableList ✓，
+     * 用普通 List 编译不过 ✓；而且**不能用 `forEach` 代替** ✗ —— `forEach` 只在第一次
+     * 构建时建行 ✓，之后列表长短变了也不重建 ✓，会出现"摘要更新了、行还是上一次的" ✗✗
+     *（实测：点进 `.claude` 后摘要"1 个目录" ✓，下面还列着上一次那 23 项 ✓）。
+     */
+    var fileEntries by observableList<dev.aircontrol.app.protocol.FileEntry>()
+
+    /** 当前列的目录（空 = 工作目录根 ✓）。 */
+    var fileListPath by observable("")
+
     /** 执行端主机名——多机器时用来区分，也让"在上面装个桌面"这句话有主语。 */
     var executorHostName by observable("")
     var approvalsSupported by observable(false)
@@ -3011,6 +3080,14 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 不说出来用户只会觉得"怎么变卡了" ✗ —— 所以这行字是"我们做了什么"的交代 ✓
         screenNote = device.screenStatus
         uploadNote = device.uploadNote
+        fileListNote = device.fileListNote
+        fileListPath = device.fileListPath
+        if (fileEntries.size != device.fileEntries.size ||
+            fileEntries.lastOrNull()?.name != device.fileEntries.lastOrNull()?.name
+        ) {
+            fileEntries.clear()
+            fileEntries.addAll(device.fileEntries)
+        }
         // 计划是整份快照：整体替换，不做增量
         if (acpPlan.size != device.acpPlan.size ||
             (device.acpPlan.isNotEmpty() && acpPlan.lastOrNull() != device.acpPlan.last())
