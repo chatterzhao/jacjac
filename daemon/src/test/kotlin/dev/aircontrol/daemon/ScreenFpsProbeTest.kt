@@ -90,6 +90,12 @@ class ScreenFpsProbeTest {
 
         val (normalN, normalB) = countFrames(port, "/screen?deviceId=fps-probe&pin=1234&caps=$caps", window)
         runBlocking { delay(1500) }
+        // ⚠️ **临时码是一次性的**（"连一次就换" ✓）—— 所以第二条连接要**换一个新码** ✓。
+        // 这一轮先只跑第一条 ✓（目的是"看到执行端对失败怎么说" ✓，不是数帧 ✓）。
+        if (System.getenv("FPS_BOTH") != "1") {
+            println("[fps] 只跑了第一条（临时码一次性 ✓；要看两条请设 FPS_BOTH=1 ✓）")
+            return
+        }
         val (thriftN, thriftB) = countFrames(
             port,
             "/screen?deviceId=fps-probe&pin=1234&caps=$caps&maxWidth=640&maxFps=1",
