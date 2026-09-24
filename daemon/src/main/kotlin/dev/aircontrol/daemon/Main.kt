@@ -1137,25 +1137,7 @@ class DaemonServer(
         // ⚠️ 这里用**临时 JSON 文本帧**，和 /screen 上现有的 `keyframe` 一样 ——
         //    屏幕通道的控制报文本来就没走 AirMessage（那是给 /ws 的）。
         //    加进去要动三份协议文件（daemon/client/app），而这些只在屏幕通道上用。
-        send(
-            Frame.Text(
-                buildJsonObject {
-                    put("type", "input")
-                    putJsonObject("click") {
-                        put("available", hostInput.click.available)
-                        put("reason", hostInput.click.reason)
-                        // 「去开权限」这个按钮**只在那一页真能解决问题时**才让界面显示。
-                        // 别的失败原因（没有图形界面 / 这个平台还没做注入）给它按钮
-                        // 等于让用户白跑一趟（见 HostInput.permissionSettings 的注释）。
-                        put("openSettings", hostInput.permissionSettings != null)
-                    }
-                    putJsonObject("text") {
-                        put("available", hostInput.text.available)
-                        put("reason", hostInput.text.reason)
-                    }
-                }.toString(),
-            ),
-        )
+        sendScreenState()
         println(
             "[daemon] /screen 输入注入：click=${hostInput.click.available}" +
                 " text=${hostInput.text.available}",
@@ -1193,6 +1175,13 @@ class DaemonServer(
                                 break
                             }
                             println("[daemon] /screen 采集失败（第 $failures 次，继续）：$e")
+                            // ⚠️ **第一次失败就告诉手机** ✓✓（2026-09-25 加）：原来只在**连续 3 次之后**才发一个
+                            // E_SCREENSHOT ✗ —— 用户要**干等 15 秒** ✓，而且那之前手机界面上什么都没有 ✓
+                            //（"看着像卡住了" ✗）。现在第一次失败就把原因推过去 ✓，界面能立刻给「去开权限」✓。
+                            if (captureFailure == null) {
+                                captureFailure = e.message ?: "采集失败"
+                                runCatching { sendScreenState() }
+                            }
                             delay(interval)
                             continue
                         }
@@ -1457,6 +1446,36 @@ class DaemonServer(
     fun inputCapabilities(): Pair<HostInput.Capability, HostInput.Capability> = hostInput.click to hostInput.text
 
     fun permissionSettingsUrl(): String? = hostInput.permissionSettings
+
+    /**
+     * 把"屏幕上能做什么"推给手机 ✓✓（原来只有输入那一半 ✓，2026-09-25 补上采集这一半）。
+     *
+     * 为什么要补 ✓：屏幕采集**缺权限**时，执行端以前只在**自己终端里**打印一行 ✓，
+     * 手机那边**什么也看不到** ✗ —— 而输入那边早就有"说清缺什么 + 给一条去开权限的路" ✓。
+     * 现在两边对称 ✓：`screen.available=false` + `reason`（人话 ✓）+ `openSettings`（那一页能不能解决 ✓）。
+     */
+    private suspend fun DefaultWebSocketServerSession.sendScreenState() {
+        send(
+            Frame.Text(
+                screenStateFrame(
+                    clickAvailable = hostInput.click.available,
+                    clickReason = hostInput.click.reason,
+                    clickOpenSettings = hostInput.permissionSettings != null,
+                    textAvailable = hostInput.text.available,
+                    textReason = hostInput.text.reason,
+                    captureFailure = captureFailure,
+                    captureOpenSettings = onMacOs,
+                ),
+            ),
+        )
+    }
+
+    /** 最近一次采集失败的原因 ✓（null = 还没失败过 ✓）。见 [sendScreenState]。 */
+    private var captureFailure: String? = null
+
+    private val onMacOs: Boolean
+        get() = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
+
 
     fun openInputSettingsForUser() = openInputSettings()
 
@@ -3434,3 +3453,39 @@ private fun AcpTranscriptEntry.toWire(): AcpEvent = AcpEvent(
 private const val SHUTDOWN_JOIN_MS = 3_000L
 
 private const val ACP_EVENT_LOG_LIMIT = 200
+
+/**
+ * "屏幕上能做什么"那一帧的**构造** ✓✓ —— 抽成**纯函数**，所以能单测 ✓（2026-09-25 ✓）。
+ *
+ * 为什么值得抽 ✓：这东西原来是内联在 `sendScreenState()` 里的 ✓ —— 于是"采集失败时界面能不能
+ * 拿到原因、能不能显示「去开权限」"这件事**只能靠真机赌时序**来验 ✗（我这轮就这么赌输了一次 ✓：
+ * 状态帧是 attach 时推的，探针**订阅晚了一步**就永远看不到 ✓—— SharedFlow 没有 replay ✓，
+ * 这是项目里记过好几次的坑 ✓）。抽出来之后，字段齐不齐、语义对不对，**一条单测就钉住了** ✓✓。
+ */
+internal fun screenStateFrame(
+    clickAvailable: Boolean,
+    clickReason: String,
+    clickOpenSettings: Boolean,
+    textAvailable: Boolean,
+    textReason: String,
+    captureFailure: String?,
+    captureOpenSettings: Boolean,
+): String = buildJsonObject {
+    put("type", "input")
+    putJsonObject("click") {
+        put("available", clickAvailable)
+        put("reason", clickReason)
+        // 「去开权限」这个按钮**只在那一页真能解决问题时**才让界面显示 ✓。
+        put("openSettings", clickOpenSettings)
+    }
+    putJsonObject("text") {
+        put("available", textAvailable)
+        put("reason", textReason)
+    }
+    putJsonObject("screen") {
+        put("available", captureFailure == null)
+        put("reason", captureFailure ?: "")
+        // 只有"有那一页、而且确实是因为它失败"时才让界面给按钮 ✓（别的失败给按钮=让用户白跑 ✓）。
+        put("openSettings", captureFailure != null && captureOpenSettings)
+    }
+}.toString()

@@ -74,6 +74,12 @@ class ScreenInjectProbeTest {
                     runCatching {
                         for (f in session.incoming) {
                             if (f is Frame.Binary) shots.add(f.readBytes())
+                            // 顺手把**文本帧**也打出来 ✓✓ —— 执行端用它推"屏幕上能做什么" ✓，
+                            // 里面就有采集失败的原因和"能不能去开权限" ✓（这一轮要看的就是它 ✓）。
+                            if (f is Frame.Text) {
+                                val txt = f.data.decodeToString()
+                                if (txt.contains("input")) println("[probe] 收到状态帧：" + txt.take(400))
+                            }
                             if (shots.size >= 1) break
                         }
                     }
