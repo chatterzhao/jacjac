@@ -45,6 +45,9 @@ import dev.aircontrol.daemon.files.FileWriter
 import dev.aircontrol.daemon.protocol.FileChunk
 import dev.aircontrol.daemon.protocol.FileContent
 import dev.aircontrol.daemon.protocol.FileDownload
+import dev.aircontrol.daemon.protocol.FileEntry
+import dev.aircontrol.daemon.protocol.FileList
+import dev.aircontrol.daemon.protocol.FileListResult
 import dev.aircontrol.daemon.protocol.FileRead
 import dev.aircontrol.daemon.protocol.FileUploadBegin
 import dev.aircontrol.daemon.protocol.FileUploadChunk
@@ -1997,6 +2000,31 @@ class DaemonServer(
      * 分块也必须在：一条 WS 帧塞几 MB 会让**同一连接上的心跳、审批、屏幕帧全排队等它** ✗。
      */
     /**
+     * 列目录（"这底下有什么"）。
+     *
+     * 为什么要有：面板上那个按钮叫「看文件」✓，但它只能**读一个文件** ✗ ——
+     * 想"看看 build 里有什么"时没有任何办法 ✓。**"看"本来就该包含"列"** ✓。
+     */
+    private suspend fun WebSocketSession.handleFileList(path: String) {
+        val cwd = agentCwd()
+        val (dir, why) = dev.aircontrol.daemon.files.FileLister.resolveDir(path, cwd)
+        if (dir == null) {
+            println("[daemon] 列目录失败：$why（path=$path）")
+            sendJson(Error("E_FILE_LIST", why))
+            return
+        }
+        val r = dev.aircontrol.daemon.files.FileLister.list(dir)
+        println("[daemon] 列目录：${dir.name.ifBlank { dir.path }} → ${r.entries.size} 项${if (r.truncated) "（还有更多）" else ""}")
+        sendJson(
+            FileListResult(
+                path = path,
+                entries = r.entries,
+                truncated = r.truncated,
+            ),
+        )
+    }
+
+    /**
      * 上传会话：**按连接**存 ✓（同一条 WS 上的多次上传互不干扰 ✓）。
      * 用 path 当键 ✓ —— 手机一次只会传一个文件 ✓（协议也是这个语义 ✓）。
      */
@@ -2353,6 +2381,7 @@ class DaemonServer(
                 is FileSearch -> handleFileSearch(msg.query)
                 is FileRead -> handleFileRead(msg.path)
                 is FileDownload -> handleFileDownload(msg.path)
+                is FileList -> handleFileList(msg.path)
                 is FileUploadBegin -> handleFileUploadBegin(msg.path, msg.totalBytes)
                 is FileUploadChunk -> handleFileUploadChunk(msg.path, msg.index, msg.dataBase64, msg.eof)
                 is FileWrite -> handleFileWrite(msg.path, msg.text)

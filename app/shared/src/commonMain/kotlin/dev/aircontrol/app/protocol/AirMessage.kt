@@ -724,3 +724,36 @@ data class FileUploadResult(
      */
     val savedPath: String = "",
 ) : AirMessage
+
+// ── 列目录（"这底下有什么"）──────────────────────────────────────────────────
+//
+// 为什么要有：文件面板上那个按钮叫「看文件」✓，但它其实只能**读一个文件** ✗ ——
+// 用户想"看看 build 里有什么"时，没有任何办法 ✓（只能靠猜路径一个个试 ✗）。
+// 远程文件管理里，"看"本来就该包含"列" ✓。
+
+/** 客户端→daemon：列一下 [path] 这个目录里有什么。 */
+@Serializable
+@SerialName("file_list")
+data class FileList(val path: String) : AirMessage
+
+/** 目录里的一项。 */
+@Serializable
+data class FileEntry(
+    val name: String,
+    val dir: Boolean,
+    val sizeBytes: Long = 0,
+)
+
+/**
+ * daemon→客户端：目录内容。
+ *
+ * [truncated] 为 true 表示**只给了前一批** ✓（几千个文件的目录不能一次全塞给手机 ✗）。
+ * 界面上要说清"还有更多" ✓ —— 不说的话用户会以为"就这么多" ✗。
+ */
+@Serializable
+@SerialName("file_list_result")
+data class FileListResult(
+    val path: String,
+    val entries: List<FileEntry> = emptyList(),
+    val truncated: Boolean = false,
+) : AirMessage

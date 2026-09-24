@@ -67,6 +67,9 @@ class ProtocolRoundTripTest {
         // eof 是安全相关的：丢了手机就**永远等不到"完成"**，界面一直转圈 ✗
         FileChunk(path = "a.bin", index = 0, totalBytes = 3, dataBase64 = "AAEC", eof = true),
         // 上传那三个（手机 → 这台机器）—— 与下载对称，但方向相反 ✓
+        // 列目录那两条 ✓
+        FileList(path = "build"),
+        FileListResult(path = "build", entries = listOf(FileEntry(name = "a.txt", dir = false, sizeBytes = 7), FileEntry(name = "sub", dir = true)), truncated = true),
         FileUploadBegin(path = "up.bin", totalBytes = 3),
         FileUploadChunk(path = "up.bin", index = 0, dataBase64 = "AAEC", eof = true),
         FileUploadResult(path = "up.bin", ok = true, bytesWritten = 3),

@@ -1,6 +1,7 @@
 package dev.aircontrol.client.session
 
 import dev.aircontrol.client.protocol.FileDownload
+import dev.aircontrol.client.protocol.FileList
 import dev.aircontrol.client.protocol.FileRead
 import dev.aircontrol.client.protocol.FileUploadBegin
 import dev.aircontrol.client.protocol.FileUploadChunk
@@ -290,6 +291,12 @@ class AirSession(
     suspend fun fileDownload(path: String) {
         ensureReady()
         send(encodeMessage(FileDownload(path)))
+    }
+
+    /** 列目录（"这底下有什么" ✓）—— 结果从消息流里以 `FileListResult` 回来 ✓。 */
+    suspend fun fileList(path: String) {
+        ensureReady()
+        send(encodeMessage(FileList(path)))
     }
 
     suspend fun fileRead(path: String) {
