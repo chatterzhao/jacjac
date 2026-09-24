@@ -26,3 +26,8 @@ node_modules/
 
 # 本地 agent 工具目录（skill 等），跟 .claude/ 一样不进仓
 .dsh/
+
+# ⚠️ 真机验证用的临时大文件（2026-09-24 被 git add -A 带进仓库两次 ✗）
+# 第 13 项守卫（check-repo-hygiene.sh）现在盯着这件事 ✓ —— 但根上还是别再造在这儿 ✓。
+resume-e2e.bin
+*.part
