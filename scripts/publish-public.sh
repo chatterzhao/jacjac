@@ -114,9 +114,26 @@ _need curl    "装：系统自带"
 # 凭据：**只在真要推的时候**要求 —— 预演（--dry-run）不需要，别误伤它。
 if [ "$DRY_RUN" != 1 ]; then
     if ! gh auth status >/dev/null 2>&1; then
-        echo "❌ gh 没登录 —— 发 GitHub Release 需要它。" >&2
-        echo "   先：gh auth login（或用 GH_TOKEN 环境变量）" >&2
-        exit 2
+        # ⚠️ **`gh auth status` 会打网络** ✓ —— 所以它失败**不等于没登录** ✗✓（2026-09-24 实测：
+        # 代理在发布中途死掉时，这里报的是"gh 没登录" ✗，而真相是连不上 GitHub ✓；
+        # 同一时刻直连 api.github.com 明明是 **200** ✓）。
+        # **把三种情况分开说** ✓（"说错了原因"比"报错"更坏 ✓：它会把人推去重新登录 ✗，
+        # 而真正该做的是换条路或者等网络 ✓）：
+        if env -u http_proxy -u https_proxy -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY \
+                curl -s -o /dev/null --max-time 10 https://api.github.com/ 2>/dev/null; then
+            echo "⚠️  gh 的认证检查没通过，但**直连 GitHub 是通的** —— 多半是代理的问题 ✓" >&2
+            echo "    （规矩：遇到网络问题先去掉代理 ✓）本次改用直连 ✓" >&2
+            unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+        elif curl -s -o /dev/null --max-time 10 https://api.github.com/ 2>/dev/null; then
+            echo "❌ gh 没登录（GitHub 连得上，但 gh 没有凭据）—— 发 GitHub Release 需要它。" >&2
+            echo "   先：gh auth login（或用 GH_TOKEN 环境变量）" >&2
+            exit 2
+        else
+            echo "❌ 连不上 GitHub（直连与走代理都不行）—— **这不一定是没登录** ✓。" >&2
+            echo "    网络恢复后重跑即可（发布是幂等的 ✓）：" >&2
+            echo "      $0 $VERSION --dir <产物目录>" >&2
+            exit 2
+        fi
     fi
     if [ -z "${GITEE_TOKEN:-}" ]; then
         echo "❌ 没有 Gitee 令牌（GITEE_ACCESS_TOKEN）—— 发 Gitee Release 需要它。" >&2
