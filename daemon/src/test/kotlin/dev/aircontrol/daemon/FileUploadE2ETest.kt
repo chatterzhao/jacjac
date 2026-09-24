@@ -1,0 +1,140 @@
+package dev.aircontrol.daemon
+
+import dev.aircontrol.client.protocol.AirMessage
+import dev.aircontrol.client.protocol.Error
+import dev.aircontrol.client.protocol.FileUploadResult
+import dev.aircontrol.client.session.AirSession
+import dev.aircontrol.daemon.terminal.SessionRegistry
+import dev.aircontrol.daemon.terminal.TmuxSession
+import io.ktor.server.engine.ApplicationEngine
+import io.ktor.server.engine.stop
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * **上传走完整条路**：客户端 → WS 分块 → 执行端落盘 → 逐字节比对 ✓✓。
+ *
+ * 判据与下载那边对称 ✓（那边验"手机拿到的与源逐字节相同" ✓）——
+ * 这里验"**这台机器上落盘的、和手机发出去的，逐字节相同**" ✓。
+ */
+class FileUploadE2ETest {
+
+    private val testGate = TestGate()
+    private var engine: ApplicationEngine? = null
+    private val cwd: File = Files.createTempDirectory("upload-e2e").toFile().apply { deleteOnExit() }
+
+    private fun startDaemon(): Int {
+        val e = DaemonServer(
+            port = 0,
+            pin = PinCode(fixed = PIN),
+            gate = testGate.gate,
+            tmux = TmuxSession("aircontrol-upload-e2e-${ProcessHandle.current().pid()}"),
+            registry = SessionRegistry(File(cwd, "sessions.tsv")),
+            devices = DeviceTokens(File(cwd, "devices.tsv")),
+            perm = PermCode(cwd.toPath()),
+        ).start(wait = false)
+        engine = e
+        return runBlocking { e.resolvedConnectors().first().port }
+    }
+
+    @AfterTest
+    fun tearDown() {
+        runCatching { engine?.stop(STOP_GRACE_MS, STOP_TIMEOUT_MS) }
+        testGate.stop()
+        // ⚠️ 执行端的工作目录**不是**临时目录 ✗（它按 tmux 报的目录走 ✓），
+        // 所以传上去的文件会落在模块目录里 ✓ —— 测试要自己收干净，
+        // 不然跑一次测试就在仓库里留两个文件 ✗（实测第一次跑就留下了 ✓）。
+        runCatching {
+            listOf("up-random.bin", "up-empty.bin").forEach { File(DAEMON_CWD, it).delete() }
+        }
+    }
+
+    private fun runWithSession(
+        block: suspend CoroutineScope.(AirSession, List<AirMessage>) -> Unit,
+    ) = runBlocking {
+        val port = startDaemon()
+        val session = AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
+        val seen = CopyOnWriteArrayList<AirMessage>()
+        withContext(Dispatchers.Default) {
+            val collector = launch { session.messages.collect { seen.add(it) } }
+            try {
+                delay(100)
+                session.connect()
+                block(this, session, seen)
+            } finally {
+                collector.cancelAndJoin()
+                runCatching { session.close() }
+                delay(300)
+            }
+        }
+    }
+
+    private suspend fun <T : AirMessage> awaitIn(
+        seen: List<AirMessage>,
+        what: String,
+        pick: (AirMessage) -> T?,
+    ): T {
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            seen.firstNotNullOfOrNull(pick)?.let { return it }
+            delay(50)
+        }
+        throw AssertionError("等不到：$what。已经收到的：${seen.map { it::class.simpleName }}")
+    }
+
+    @Test
+    fun `700KB 分块上传，落盘逐字节相同`() = runWithSession { session, seen ->
+        val content = ByteArray(700 * 1024) { (it * 31 % 256).toByte() }
+        session.fileUpload("up-random.bin", content, chunkSize = 64 * 1024)
+        val res = awaitIn(seen, "FileUploadResult") { it as? FileUploadResult }
+        assertTrue(res.ok, "该成功：${res.reason}")
+        assertEquals(content.size.toLong(), res.bytesWritten, "报告的字数要等于真实落盘数 ✓")
+        // 落到哪儿由**执行端自己**决定 ✓（它的工作目录是它说了算 ✓），所以照它回的路径断言 ✓
+        val onDisk = File(res.savedPath)
+        assertTrue(onDisk.isFile, "文件该出现在 ${onDisk.path}")
+        assertTrue(content.contentEquals(onDisk.readBytes()), "落盘内容必须与发的逐字节相同 ✓✓")
+    }
+
+    @Test
+    fun `空文件也能传（否则界面永远转圈）`() = runWithSession { session, seen ->
+        session.fileUpload("up-empty.bin", ByteArray(0))
+        val res = awaitIn(seen, "FileUploadResult") { it as? FileUploadResult }
+        assertTrue(res.ok, "空文件该成功：${res.reason}")
+        assertEquals(0L, res.bytesWritten)
+        assertTrue(File(res.savedPath).isFile, "空文件也该落盘：${res.savedPath}")
+    }
+
+    @Test
+    fun `路径穿越被拒，且不留文件`() = runWithSession { session, seen ->
+        session.fileUpload("../escaped.bin", "hello".toByteArray())
+        val err = awaitIn(seen, "E_FILE_UPLOAD") {
+            (it as? Error)?.takeIf { e -> e.code == "E_FILE_UPLOAD" }
+        }
+        assertTrue(err.message.contains("工作目录"), "要说明原因：${err.message}")
+        assertFalse(File(cwd.parentFile, "escaped.bin").exists(), "工作目录外不许出现文件 ✗")
+    }
+
+    companion object {
+        /** 执行端在测试里用的工作目录（= Gradle 跑测试时 daemon 模块的目录 ✓）。 */
+        private val DAEMON_CWD: File = File(System.getProperty("user.dir"))
+
+        private const val PIN = "4242"
+        private const val DEVICE_ID = "upload-e2e-device"
+        private const val TIMEOUT_MS = 15_000L
+        private const val STOP_GRACE_MS = 1_000L
+        private const val STOP_TIMEOUT_MS = 3_000L
+    }
+}

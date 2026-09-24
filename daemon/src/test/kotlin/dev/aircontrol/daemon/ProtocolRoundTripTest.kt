@@ -66,6 +66,10 @@ class ProtocolRoundTripTest {
         FileDownload(path = "build/reports/x.zip"),
         // eof 是安全相关的：丢了手机就**永远等不到"完成"**，界面一直转圈 ✗
         FileChunk(path = "a.bin", index = 0, totalBytes = 3, dataBase64 = "AAEC", eof = true),
+        // 上传那三个（手机 → 这台机器）—— 与下载对称，但方向相反 ✓
+        FileUploadBegin(path = "up.bin", totalBytes = 3),
+        FileUploadChunk(path = "up.bin", index = 0, dataBase64 = "AAEC", eof = true),
+        FileUploadResult(path = "up.bin", ok = true, bytesWritten = 3),
         FileRead(path = "src/Main.kt"),
         FileContent(path = "src/Main.kt", text = "fun main() {}", sizeBytes = 14, truncatedNote = "只显示了前 1 KB（全文 2 MB）"),
         AgentState(running = true, command = "opencode", atMs = 1L),

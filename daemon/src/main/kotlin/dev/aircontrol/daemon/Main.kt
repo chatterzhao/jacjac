@@ -46,6 +46,9 @@ import dev.aircontrol.daemon.protocol.FileChunk
 import dev.aircontrol.daemon.protocol.FileContent
 import dev.aircontrol.daemon.protocol.FileDownload
 import dev.aircontrol.daemon.protocol.FileRead
+import dev.aircontrol.daemon.protocol.FileUploadBegin
+import dev.aircontrol.daemon.protocol.FileUploadChunk
+import dev.aircontrol.daemon.protocol.FileUploadResult
 import dev.aircontrol.daemon.files.FileSearch as LocalFileSearch
 import dev.aircontrol.daemon.protocol.FileSearch
 import dev.aircontrol.daemon.protocol.FileWrite
@@ -1983,6 +1986,70 @@ class DaemonServer(
      *
      * 分块也必须在：一条 WS 帧塞几 MB 会让**同一连接上的心跳、审批、屏幕帧全排队等它** ✗。
      */
+    /**
+     * 上传会话：**按连接**存 ✓（同一条 WS 上的多次上传互不干扰 ✓）。
+     * 用 path 当键 ✓ —— 手机一次只会传一个文件 ✓（协议也是这个语义 ✓）。
+     */
+    private val uploadSessions = mutableMapOf<String, dev.aircontrol.daemon.files.FileUploader.Session>()
+
+    private suspend fun WebSocketSession.handleFileUploadBegin(path: String, totalBytes: Long) {
+        val cwd = agentCwd()
+        val (target, why) = dev.aircontrol.daemon.files.FileUploader.resolveTarget(path, cwd)
+        if (target == null) {
+            println("[daemon] 上传被拒：$why（path=$path）")
+            sendJson(Error("E_FILE_UPLOAD", why))
+            return
+        }
+        val session = dev.aircontrol.daemon.files.FileUploader.Session(target)
+        val bad = session.begin(totalBytes)
+        if (bad != null) {
+            println("[daemon] 上传被拒：$bad")
+            sendJson(Error("E_FILE_UPLOAD", bad))
+            return
+        }
+        uploadSessions[path] = session
+        println("[daemon] 上传开始：${target.name}（${totalBytes} 字节）→ ${target.parent}")
+    }
+
+    private suspend fun WebSocketSession.handleFileUploadChunk(
+        path: String,
+        index: Int,
+        dataBase64: String,
+        eof: Boolean,
+    ) {
+        val session = uploadSessions[path]
+        if (session == null) {
+            // ⚠️ 没 begin 就来块 = 协议顺序错了 ✓ —— 明确报错，别悄悄丢弃 ✗
+            sendJson(Error("E_FILE_UPLOAD", "没有对应的上传会话（要先 file_upload_begin）"))
+            return
+        }
+        val bad = session.append(dataBase64)
+        if (bad != null) {
+            session.abort()
+            uploadSessions.remove(path)
+            println("[daemon] 上传失败：$bad")
+            sendJson(Error("E_FILE_UPLOAD", bad))
+            return
+        }
+        if (eof) {
+            uploadSessions.remove(path)
+            val r = session.finish()
+            println(
+                if (r.ok) "[daemon] 上传完成：${session.target.name}（${r.bytesWritten} 字节）"
+                else "[daemon] 上传落盘失败：${r.reason}",
+            )
+            sendJson(
+                FileUploadResult(
+                    path = path,
+                    ok = r.ok,
+                    bytesWritten = r.bytesWritten,
+                    reason = r.reason,
+                    savedPath = if (r.ok) session.target.absolutePath else "",
+                ),
+            )
+        }
+    }
+
     private suspend fun WebSocketSession.handleFileDownload(path: String) {
         if (path.isBlank()) return
         val cwd = agentCwd()
@@ -2276,6 +2343,8 @@ class DaemonServer(
                 is FileSearch -> handleFileSearch(msg.query)
                 is FileRead -> handleFileRead(msg.path)
                 is FileDownload -> handleFileDownload(msg.path)
+                is FileUploadBegin -> handleFileUploadBegin(msg.path, msg.totalBytes)
+                is FileUploadChunk -> handleFileUploadChunk(msg.path, msg.index, msg.dataBase64, msg.eof)
                 is FileWrite -> handleFileWrite(msg.path, msg.text)
                 is Prompt -> tmux.sendLine(msg.text)
                 is ScreenshotReq -> handleScreenshot()
