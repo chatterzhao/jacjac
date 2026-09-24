@@ -53,6 +53,14 @@
 #
 set -euo pipefail
 
+# ── 网络：默认照系统走，连不上才去掉代理（用户定的规矩 ✓，一处维护 ✓）────────
+#
+# 为什么在 release.sh 里也要：它自己会在**发布之后**调 `gh`（核对附件、读远端状态 ✓）——
+# 上轮实测那些调用**没被覆盖** ✗，于是发布本体全对、收尾却撞 TLS 超时 ✓，整轮报 FAILED ✗。
+# shellcheck source=lib-network.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib-network.sh"
+aircontrol_network_probe
+
 # ── 最早处理 --status / --wait ────────────────────────────────────────────────
 # 必须放在"取版本号"之前 ✓：脚本把第一个位置参数当版本号 ✗，
 # 于是 `release.sh --status` 会被吃成 `VERSION=--status` ✗✓（实测就是如此 ✓）。
