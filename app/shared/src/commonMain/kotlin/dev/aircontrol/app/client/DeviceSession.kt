@@ -80,6 +80,18 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      */
     var traffic: Triple<Long, Long, Long>? = null
 
+    /** 当前列的目录（空 = 执行端工作目录根 ✓）。 */
+    var fileListPath: String = ""
+
+    /** 列出来的条目 ✓。 */
+    var fileEntries: List<dev.aircontrol.app.protocol.FileEntry> = emptyList()
+
+    /** 有没有被截断（界面上必须说出来 ✓，不然用户以为"就这么多" ✗）。 */
+    var fileListTruncated: Boolean = false
+
+    /** 列目录那句话（`3 个目录 · 12 个文件` ✓ / 报错 ✓）。 */
+    var fileListNote: String = ""
+
     /** 上传那条提示（选文件 / 传着 / 传到哪儿了 ✓）。 */
     var uploadNote: String = ""
 
@@ -260,6 +272,15 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             changed()
         }
         session.onFileChunk = { chunk -> onDownloadChunk(chunk) }
+        // 列目录失败要**明确显示** ✓（不能悄悄留个空列表 ✗ —— 那看起来像"目录是空的" ✗）
+        session.onProtocolError = { code, message ->
+            if (code == "E_FILE_LIST") {
+                fileEntries = emptyList()
+                fileListTruncated = false
+                fileListNote = message
+                changed()
+            }
+        }
         session.onFileContent = { content ->
             fileContent = content
             fileReadError = ""
@@ -287,6 +308,13 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         }
         session.onError = { message ->
             status = message
+            changed()
+        }
+        session.onFileListResult = { res ->
+            fileListPath = res.path
+            fileEntries = res.entries
+            fileListTruncated = res.truncated
+            fileListNote = dev.aircontrol.app.files.FileListText.summary(res.entries, res.truncated)
             changed()
         }
         session.onUploadResult = { res ->
@@ -431,6 +459,19 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         fileWriteNote = "正在写回…"
         changed()
         session.fileWrite(path, text)
+    }
+
+    /**
+     * 列一下那台机器上某个目录里有什么 ✓。
+     *
+     * 为什么要有：面板上那个按钮叫「看文件」✓，但它只能**读一个文件** ✗ ——
+     * 想"看看 build 里有什么"时没有任何办法 ✓。**"看"本来就该包含"列"** ✓。
+     */
+    fun fileList(path: String) {
+        fileListPath = path
+        fileListNote = "正在列…"
+        changed()
+        session.fileList(path)
     }
 
     /** 看那台机器上的一个文本文件。 */

@@ -7,6 +7,7 @@ import dev.aircontrol.app.protocol.FileWriteResult
 import dev.aircontrol.app.protocol.FileDownload
 import dev.aircontrol.app.protocol.FileUploadBegin
 import dev.aircontrol.app.protocol.FileUploadChunk
+import dev.aircontrol.app.protocol.FileListResult
 import dev.aircontrol.app.protocol.FileUploadResult
 import dev.aircontrol.app.protocol.FileRead
 import dev.aircontrol.app.protocol.FileSearch
@@ -100,6 +101,14 @@ class AirSession(
     var onScreenshot: ((String) -> Unit)? = null
     var onError: ((String) -> Unit)? = null
 
+    /**
+     * 带**错误码**的那一路 ✓（`E_FILE_LIST` 这类要按码分辨的用它 ✓）。
+     *
+     * 面板上"列目录失败"必须能认出来 ✓ —— 只拿一句话的话，
+     * 任何错误都会被塞进列表里 ✗（比如一次无关的截图失败 ✓）。
+     */
+    var onProtocolError: ((String, String) -> Unit)? = null
+
     /** 本机智能体的接入能力；连上后由 daemon 推送，UI 据此决定显示哪些入口（ADR-8）。 */
     var onCapabilities: ((Capabilities) -> Unit)? = null
 
@@ -139,6 +148,9 @@ class AirSession(
 
     /** 「看文件」读到的内容。 */
     var onFileContent: ((FileContent) -> Unit)? = null
+
+    /** 列目录的结果 ✓（条目 + 有没有被截断 ✓）。 */
+    var onFileListResult: ((FileListResult) -> Unit)? = null
 
     /** 上传收尾（成功/失败与**落到哪儿了**都在这里 ✓）。 */
     var onUploadResult: ((FileUploadResult) -> Unit)? = null
@@ -559,7 +571,8 @@ class AirSession(
                 // 而这跟"没收到"长得一模一样（实测为此查了很久）。
                 println("[acp] 丢弃帧（解不出来）：${text.take(200)}")
             }
-            is ProtocolError ->
+            is ProtocolError -> {
+                onProtocolError?.invoke(msg.code, msg.message)
                 if (msg.code == "E_AUTH") {
                     // 认证失败是永久错误：终止会话，不重连
                     terminated.set(true)
@@ -571,6 +584,7 @@ class AirSession(
                     pendingScreenshot?.complete(null)
                     notifyError("${msg.code}: ${msg.message}")
                 }
+            }
             is Screenshot -> pendingScreenshot?.complete(msg.dataBase64)
             is Pong -> {
                 // 收到了就不必再等超时。rtt 用**回传的 ts** 算：
@@ -605,6 +619,9 @@ class AirSession(
             }
             is FileChunk -> onFileChunk?.invoke(msg)
             is FileWriteResult -> onFileWriteResult?.invoke(msg)
+            is FileListResult -> {
+                onFileListResult?.invoke(msg)
+            }
             is FileUploadResult -> {
                 onUploadResult?.invoke(msg)
             }
