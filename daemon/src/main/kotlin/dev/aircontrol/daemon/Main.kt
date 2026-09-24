@@ -1420,6 +1420,11 @@ class DaemonServer(
 
             // 缺权限时给用户一条现成的路：直接把系统设置那一页打开
             "input-permission" -> openInputSettings()
+
+            // 屏幕采集缺权限时，同样给一条现成的路 ✓（2026-09-25 加 ✓）——
+            // 以前这条**根本不存在** ✗：缺权限时只有执行端终端里那一行 ✓，手机上什么都看不到 ✓，
+            // 更没有"点一下就跳到那一页"的按钮 ✓。这一帧就是补它 ✓。
+            "screen-permission" -> openScreenRecordingSettings()
         }
 
         // ⚠️⚠️ **不管走哪条路，注入失败都要说出来** ✓✓（2026-09-25 统一到这一处 ✓）。
@@ -1454,6 +1459,28 @@ class DaemonServer(
     fun permissionSettingsUrl(): String? = hostInput.permissionSettings
 
     fun openInputSettingsForUser() = openInputSettings()
+
+    /**
+     * 打开**屏幕录制**那一页 ✓（和 [openInputSettings] 对称 ✓，理由见那边的注释 ✓：
+     * 必须 `/usr/bin/open` ✓，`Desktop.browse` 会"返回成功但什么都没发生" ✗）。
+     */
+    private fun openScreenRecordingSettings() {
+        val url = dev.aircontrol.daemon.screen.SCREEN_RECORDING_SETTINGS_URL
+        val onMac = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
+        if (!onMac) {
+            // 非 macOS 上没有这一页（Windows/Linux 的采集不走这个权限）→ **如实说** ✓，别假装打开了 ✗
+            println("[daemon] /screen 这台机器（${System.getProperty("os.name")}）没有「屏幕录制」这一页 —— 采集不受这个权限管")
+            return
+        }
+        val opened = runCatching {
+            ProcessBuilder("/usr/bin/open", url).start().waitFor() == 0
+        }.getOrDefault(false)
+        if (opened) {
+            println("[daemon] /screen 请用户去开权限（屏幕录制）：$url")
+        } else {
+            println("[daemon] /screen 打不开屏幕录制设置页 —— 手动去 系统设置 → 隐私与安全性 → 屏幕录制")
+        }
+    }
 
     private fun openInputSettings() {
         val url = hostInput.permissionSettings

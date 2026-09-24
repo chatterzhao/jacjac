@@ -262,6 +262,20 @@ object Capturers {
  * **没给「屏幕录制」权限**的典型样子 ✓（流跑着、画面不出来 ✓）。而原来只打印 `采集失败 rc=5` ✗ ——
  * 谁都看不懂 ✓，明明它指向一个**用户自己能解决**的原因 ✓。
  */
+/**
+ * **屏幕录制**那一页的深链 ✓✓（2026-09-25 加）。
+ *
+ * 为什么要有它 ✓：输入那边早就有一条"去开辅助功能权限"的路 ✓（`MacHostInput.permissionSettings` ✓），
+ * 而**屏幕采集**这边**一条都没有** ✗ —— 缺权限时执行端只在**自己终端里**打印一行 ✓，
+ * 用户在手机上**什么也看不到** ✗，更没有"点了就能到那一页"的按钮 ✓。
+ * 这正是项目里那条老规矩要补的地方：**能力不可用要说清，而且要给一条现成的路** ✓✓。
+ *
+ * ⚠️ 打开它**必须用 `/usr/bin/open`** ✓，不能用 `java.awt.Desktop.browse` ✗ ——
+ * 那个坑踩过（返回成功、屏幕上什么都没发生 ✓，见 `openInputSettings` 的注释 ✓）。
+ */
+internal const val SCREEN_RECORDING_SETTINGS_URL: String =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+
 internal fun explainCaptureCode(rc: Int): String {
     val what = when (rc) {
         1 -> "参数不对"

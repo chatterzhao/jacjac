@@ -2,6 +2,7 @@ package dev.aircontrol.daemon
 
 import dev.aircontrol.daemon.screen.Capturer
 import dev.aircontrol.daemon.screen.Capturers
+import dev.aircontrol.daemon.screen.SCREEN_RECORDING_SETTINGS_URL
 import dev.aircontrol.daemon.screen.explainCaptureCode
 import java.io.IOException
 import kotlin.test.Test
@@ -114,5 +115,31 @@ class CaptureCodeExplainTest {
         }
         assertTrue(explainCaptureCode(99).contains("rc=99"), "未知码也要带数字 ✓")
         assertFalse(explainCaptureCode(1).contains("屏幕录制"), "参数错就别赖权限 ✓")
+    }
+}
+
+/**
+ * 屏幕录制那一页的深链 ✓（2026-09-25 加）。
+ *
+ * 这类常量的风险不是逻辑 ✗，而是**打错一个字**：pane 名字写错 → `open` 照样返回 0 ✓、
+ * 系统设置也可能起来 ✓，但**停在首页、不是那一页** ✗ —— 又是一种"看起来成功了" ✓。
+ * 所以把关键片段钉住 ✓（真机那一步由"System Settings 进程出现"来验 ✓）。
+ */
+class ScreenSettingsUrlTest {
+
+    @Test
+    fun `屏幕录制那一页的深链要是对的`() {
+        assertTrue(
+            SCREEN_RECORDING_SETTINGS_URL.contains("Privacy_ScreenCapture"),
+            "pane 名字必须精确 ✓：$SCREEN_RECORDING_SETTINGS_URL",
+        )
+        assertTrue(
+            SCREEN_RECORDING_SETTINGS_URL.startsWith("x-apple.systempreferences:"),
+            "要是系统设置能认的 scheme ✓：$SCREEN_RECORDING_SETTINGS_URL",
+        )
+        assertTrue(
+            SCREEN_RECORDING_SETTINGS_URL != "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+            "**不能抄成辅助功能那一页** ✗（那是输入用的，屏幕采集用不上）",
+        )
     }
 }
