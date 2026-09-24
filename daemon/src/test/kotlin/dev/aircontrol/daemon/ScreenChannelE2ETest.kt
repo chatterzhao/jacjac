@@ -31,8 +31,23 @@ class ScreenChannelE2ETest {
 
     private val pin = "7777"   // 客户端侧参数是字符串；服务端那一侧才包成 PinCode
 
-    private fun capturerAvailable(): Boolean =
-        runCatching { Capturers.select(320).also { it.capturer.close() } }.isSuccess
+    // ⚠️⚠️ **"选得上"不等于"抓得到"** ✓✓（2026-09-25 修）：原来这里只 `select()` 一下 ✗ ——
+    // 而 `select()` 对**原生**那条是"初始化成功就返回" ✓（原生初始化会成功、帧却一直不来 ✗）
+    // → 于是这台**真的抓不到屏**的机器上，检查说"可以" ✓、测试往下跑 ✗、15 秒后红 ✓，
+    // 看起来像代码坏了 ✗，其实**是这台机器的授权和采集对不上** ✓（rc=4 那种 ✓）。
+    // 现在**真的抓一帧** ✓（这也是第 116 轮给 AWT 兜底加过的那条教训 ✓：兜底要试抓才算数 ✓）。
+    private fun capturerAvailable(): Boolean {
+        val why = runCatching {
+            Capturers.select(320).also { sel ->
+                sel.capturer.capture()
+                sel.capturer.close()
+            }
+        }.exceptionOrNull()
+        if (why != null) {
+            println("[e2e] 本机现在抓不到画面，跳过端到端：${why.message}")
+        }
+        return why == null
+    }
 
 
     /** 独立档案——绝不能写进用户真实的 `~/.aircontrol/sessions.tsv`（实测踩过）。 */
