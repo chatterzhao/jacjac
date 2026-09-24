@@ -1,6 +1,9 @@
 package dev.aircontrol.daemon
 
 import dev.aircontrol.client.session.AirSession
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.websocket.Frame
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -38,33 +41,39 @@ class ScreenInjectProbeTest {
     }.isSuccess
 
     @Test
-    fun `往 127_0_0_1_18099 点一下（没服务就跳过）`() {
+    fun `往 screen 端点发一个点击（没服务就跳过）`() {
         val port = 18099
         if (!somethingListening(port)) {
             println("[probe] 127.0.0.1:$port 上没有东西在听 —— 跳过 ✓（CI 上就是这样 ✓）")
             return
         }
-        println("[probe] 往 127.0.0.1:$port 发一个点击（归一化 0.25, 0.25 ✓）")
-        // ⚠️ 上一版这条探针**只打印不判断** ✗ —— 那本身就是个坏味道 ✓（"跑完了"不等于"发出去了" ✓）。
-        // 现在：连接失败、发送失败都要**明明白白地红** ✓，而不是留一句"发出去了"就完事 ✓。
+        // ⚠️⚠️ **屏幕输入不在主端点 `/ws` 上** ✗✓ —— 它挂在 **`/screen`** 上 ✓
+        //（走的是 `handleScreen` ✓，认证认**设备令牌或临时码** ✓，永久码不算 ✓ 防绕过 ✓）。
+        // 第一版探针把点击发到 `/ws` ✓ → 那边不认 `{"type":"click"}` ✗ → **被丢掉** ✓，
+        // 表现是"探针 exit 0、对面日志里一行都没有" ✓✓（这轮实测踩到 ✓）。
+        val caps = "h264,webp,jpeg,png"
+        println("[probe] 往 /screen 发一个点击（归一化 0.25, 0.25；caps=$caps ✓）")
         val sent = runBlocking {
-            val session = AirSession("127.0.0.1", port, "1234", deviceId = "probe-device")
-            withContext(Dispatchers.Default) {
-                try {
-                    session.connect()
-                    delay(500)
-                    session.screenTap(0.25, 0.25, "left")
-                    println("[probe] 发出去了 ✓ —— 现在去看**对面**的两份证据：")
-                    println("[probe]   ① 执行端日志里的「/screen 点击 归一化=(0.25, 0.25) → 屏幕点=(…, …)」")
-                    println("[probe]   ② 对面光标位置是不是那个「屏幕点」（要在**交互式会话**里读 ✓）")
-                    delay(1500)
-                    true
-                } catch (e: Exception) {
-                    println("[probe] ❌ 连不上或发不出去：${e::class.simpleName}: ${e.message}")
-                    false
-                } finally {
-                    runCatching { session.close() }
-                }
+            val http = io.ktor.client.HttpClient { install(WebSockets) }
+            try {
+                val session = http.webSocketSession(
+                    host = "127.0.0.1",
+                    port = port,
+                    path = "/screen?deviceId=probe-device&pin=1234&caps=$caps",
+                )
+                delay(900) // 等它 attach 上（对面日志里会有 `/screen attach WxH @fps` ✓）
+                session.outgoing.send(Frame.Text("""{"type":"click","x":0.25,"y":0.25,"button":"left"}"""))
+                println("[probe] 发出去了 ✓ —— 判据在**对面执行端的日志**里（要在对的会话里读 ✓）：")
+                println("[probe]   ① `/screen 点击 归一化=(0.25, 0.25) → 屏幕点=(…, …)（本机 WxH）` ✓")
+                println("[probe]   ② 那一下要是没真的插进去，紧接着会有 `⚠️ /screen 点击没有真的注入：…` ✓")
+                delay(2500)
+                // 不用显式关会话 ✓：下面 `http.close()` 会把连接一起收掉 ✓（`close` 是扩展函数，得额外 import ✗）
+                true
+            } catch (e: Exception) {
+                println("[probe] ❌ 连不上或发不出去：${e::class.simpleName}: ${e.message}")
+                false
+            } finally {
+                runCatching { http.close() }
             }
         }
         kotlin.test.assertTrue(sent, "探针要的是「把这一下发出去」✓ —— 连不上/发失败就必须红 ✗，不能只打印一句成功 ✓")
