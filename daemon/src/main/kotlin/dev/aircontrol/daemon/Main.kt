@@ -2742,6 +2742,9 @@ fun main(args: Array<String>) {
     //
     // 放在子命令分发**之前**：`setup` / `deps` 也会打印中文，排在后面就晚了。
     ConsoleOutput.normalize()
+    // 日志盖时间戳 ✓（只盖 `[daemon]` 那类 ✓，配对卡片不动 ✗）——
+    // 见 [LogStamp] 的注释：没有时间戳时 `tail` 会把人骗到错误的方向 ✓。
+    installLogTimestamps()
 
     // ── 子命令：配置界面 ───────────────────────────────────────────────────
     //
