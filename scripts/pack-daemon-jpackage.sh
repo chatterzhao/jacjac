@@ -135,6 +135,36 @@ elif [ -n "$VENDOR" ]; then
     echo "⚠️  认不出 app-image 的布局，vendor 没放进去（离线装 tmux 会不可用）" >&2
 fi
 
+# ── ③.4 **补签**：拷完 vendor 之后，封条（seal）必须重打 ✓✓ ──────────────────
+#
+# ⚠️ jpackage 是**先签名**的 ✓，而我们是**签完之后**才往 `Contents/vendor` 里拷 tmux ✗✓ ——
+# 于是封条当场就破了 ✓。2026-09-24 在**发布出去的 0.1.68 dmg** 上实测：
+#
+#     codesign --verify --deep --strict → a sealed resource is missing or invalid ✗
+#         file added: …/Contents/vendor/tmux-3.7c-linux-x86_64.tar.gz ✗
+#         file added: …/Contents/vendor/tmux-LICENSES.tar.gz ✗
+#
+# 后果不是"跑不起来"（本机 macOS 26 上照样能开 ✓ —— 这点得如实说 ✓），而是**在 Gatekeeper
+# 严格的环境里会报"AirControl.app 已损坏"** ✗ —— 那句话对用户**毫无可操作性** ✓；
+# 而"未识别的开发者"至少还有"右键 → 打开"这条路 ✓✓。**能自救的错误**和**不能自救的错误**不是一回事 ✓。
+#
+# 所以：拷完 vendor **必须补签一次**（ad-hoc ✓，不需要苹果开发者账号 ✓），并且**当场验封条** ✓。
+# 验不过就让打包**失败** ✗ —— 一个"已损坏"的包不该被发出去 ✓。
+if [ -n "${APP_DIR:-}" ] && [ -n "${VENDOR_DIR:-}" ] && command -v codesign >/dev/null 2>&1; then
+    echo "==> 补签（vendor 拷进去之后，封条要重打 ✓）"
+    if codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1; then
+        if codesign --verify --deep --strict "$APP_DIR" >/dev/null 2>&1; then
+            echo "    ✓ 封条有效（codesign --verify 通过 ✓）"
+        else
+            echo "❌ 补签之后封条仍无效 —— Gatekeeper 严格的环境里用户会看到"已损坏" ✗（无法自救 ✓）。" >&2
+            exit 1
+        fi
+    else
+        echo "❌ 补签失败（codesign 出错）—— 同上，这一版不该发。" >&2
+        exit 1
+    fi
+fi
+
 # ③.5 安装器形态（dmg/pkg/msi/deb…）从**刚修好的** app-image 出，这样 vendor 一定在里面
 if [ "$TYPE" != "app-image" ]; then
     echo "==> 第 2 段：从上面的 app-image 出 ${TYPE}"
