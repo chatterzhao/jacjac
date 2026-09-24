@@ -1,0 +1,167 @@
+package dev.aircontrol.daemon.desktop
+
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * 「服务进程在不在跑」—— 桌面管理端整套逻辑的**地基**。
+ *
+ * ## 为什么需要一个文件来回答这个问题
+ *
+ * 用户要的语义是（原话）：
+ * > 启动应用会检查是否有服务进程，有则只启动管理页面，关闭可以关闭服务进程也可以只关页面。
+ *
+ * 所以"有没有服务进程"必须**先能答对** ✓。答错的两种代价都很实在：
+ *
+ * | 答错 | 后果 |
+ * |---|---|
+ * | 明明在跑却说没跑 → 又起一个 ✗ | 两个进程抢同一个端口和状态目录 ✓，会话 / 配对 / tmux 全乱 ✓ |
+ * | 明明没跑却说在跑 → 只开窗口 ✗ | 用户对着一个连不上的窗口 ✓，还不知道该干什么 ✓ |
+ *
+ * ## 只信 pid 是不够的（判据的核心在这）
+ *
+ * pid 会**被复用**，也会**留下陈迹**：`kill -9`、断电、任务管理器强杀 —— 文件都还在 ✓。
+ * 所以判据是**两段**：**pid 还活着吗** + **那个端口真的在应答吗** ✓。
+ * 两段都过才算"在跑" ✓；pid 活着但端口不应答 = **正在启动、或者卡住了** ✓
+ *（返回 [Launch.ATTACH_WAIT]，让窗口去等一等而不是又起一个 ✗）。
+ *
+ * 文件是**一行、制表符分隔** ✓：人能 `cat` 着看 ✓，机器也好解 ✓，坏行一律当作"没有" ✓
+ *（宁可不认，也不要拿半条记录去猜 ✓）。
+ */
+object ServiceStatus {
+
+    /** 服务进程留在实例目录里的自述（[InstanceHome] 下 ✓）。 */
+    data class PidRecord(val pid: Long, val port: Int, val startedAtMs: Long, val version: String)
+
+    const val FILE_NAME: String = "service.pid"
+
+    /** 一行文本 ✓（写文件用 ✓，同时保证单测能逐字比对 ✓）。 */
+    fun render(r: PidRecord): String = listOf(r.pid, r.port, r.startedAtMs, r.version).joinToString("\t")
+
+    /** 解一行 ✓；坏行 / 缺字段 / 越界一律 null ✓（当作"没有" ✓，别拿半条记录去猜 ✗）。 */
+    fun parse(text: String): PidRecord? {
+        val parts = text.trim().lines().firstOrNull()?.split('\t') ?: return null
+        if (parts.size < 3) return null
+        val pid = parts[0].trim().toLongOrNull() ?: return null
+        val port = parts[1].trim().toIntOrNull() ?: return null
+        if (pid <= 0 || port !in 1..65535) return null
+        val started = parts[2].trim().toLongOrNull() ?: 0L
+        return PidRecord(pid, port, started, parts.getOrNull(3)?.trim().orEmpty())
+    }
+
+    /** 启动管理端时该做什么。 */
+    enum class Launch {
+        /** 已经在跑且端口应答 ✓ → 只开管理窗口，连上去 ✓（**绝不起第二个** ✗）。 */
+        ATTACH,
+
+        /** pid 活着但端口不应答 ✓ → 连上去等它起来 ✓（别急着重启，可能只是慢 ✓）。 */
+        ATTACH_WAIT,
+
+        /** 没在跑（含陈旧记录 ✓）→ 起服务进程 ✓。 */
+        START_SERVICE,
+    }
+
+    /**
+     * 判据：**先看记录，再看 pid，最后看端口** ✓。
+     *
+     * 三段是**依次**收紧的 ✓ —— 少了最后一段，"杀进程没清文件"就会变成"其实在跑" ✗。
+     */
+    fun decide(existing: PidRecord?, pidAlive: Boolean, portAnswers: Boolean): Launch = when {
+        existing == null -> Launch.START_SERVICE
+        !pidAlive -> Launch.START_SERVICE
+        portAnswers -> Launch.ATTACH
+        else -> Launch.ATTACH_WAIT
+    }
+
+    /** 关闭窗口时的三个去处 ✓（[CANCEL] 不在这里 —— 取消不产生动作 ✓）。 */
+    enum class CloseAction { QUIT_SERVICE, CLOSE_WINDOW_ONLY }
+
+    /**
+     * 关闭时到底做什么 ✓。
+     *
+     * - 这次选了 → 用这次的 ✓（并且记住与否由调用方决定 ✓）
+     * - 没选（比如直接点 X ✓）但**记住过** → 用记住的 ✓（不再打扰 ✓）
+     * - 都没有 → **null = 必须问** ✓（"很多应用都这样"的那一问 ✓）
+     */
+    fun decideClose(remembered: CloseAction?, justChosen: CloseAction? = null): CloseAction? =
+        justChosen ?: remembered
+
+    // ── 文件与探测：薄薄一层，判据都在上面 ✓ ────────────────────────────────
+
+    fun read(file: File): PidRecord? =
+        runCatching { if (file.isFile) parse(file.readText()) else null }.getOrNull()
+
+    fun write(file: File, record: PidRecord) {
+        file.parentFile?.mkdirs()
+        file.writeText(render(record))
+    }
+
+    /**
+     * **要不要因为这个 home 里已经有活实例，而拒绝启动** ✓。
+     *
+     * 直接把 [decide] 的结论翻过来用 —— **只有一份判断** ✓，不要在这里再写一遍"什么算在跑" ✗
+     *（两处判断迟早会分叉 ✓，而这种分叉的表现就是"管理端说没在跑、其实在跑" ✗）。
+     */
+    fun shouldRefuseStart(existing: PidRecord?, pidAlive: Boolean, portAnswers: Boolean): Boolean =
+        decide(existing, pidAlive, portAnswers) != Launch.START_SERVICE
+
+    /**
+     * 写自己的记录 —— **但绝不覆盖一个还活着的实例的记录** ✓✓。
+     *
+     * ## 这条是踩出来的（2026-09-24 真机 ✓）
+     *
+     * 原来的写法是无条件 [write] ✓。实测：第二个实例（同 home 同端口 ✓）先把自己的 pid 写进去 ✗
+     * → 覆盖掉第一个的记录 → 随后绑定端口失败 → 退出时按"清自己的"把它删掉 ✓
+     * → 结果**第一个还在监听，记录却没了** ✗✓，`daemon status` 会说"没在跑" ✗。
+     * 而管理端正是拿这句话决定"要不要起服务"的 ✓ —— 于是它会去起第二个 ✗。
+     *
+     * @return true = 写成功 ✓；false = **这里有活实例，拒绝覆盖** ✓（调用方应当据此拒绝启动 ✓）。
+     */
+    fun writeIfFree(
+        file: File,
+        record: PidRecord,
+        pidAlive: (Long) -> Boolean = ::pidAlive,
+        portAnswers: (Int) -> Boolean = ::portAnswers,
+    ): Boolean {
+        val existing = read(file)
+        if (existing != null && existing.pid != record.pid &&
+            shouldRefuseStart(existing, pidAlive(existing.pid), portAnswers(existing.port))
+        ) {
+            return false
+        }
+        write(file, record)
+        return true
+    }
+
+    /**
+     * 退出时清掉自己的记录 ✓ —— **但只清自己的** ✗：
+     * 先起的进程退出时，不该把**后起那个**的记录删掉 ✓（否则管理端会以为"没在跑" ✗）。
+     */
+    fun clearIfOurs(file: File, pid: Long): Boolean {
+        val mine = read(file)?.pid == pid
+        return if (mine) runCatching { file.delete() }.getOrDefault(false) else false
+    }
+
+    fun pidAlive(pid: Long): Boolean =
+        pid > 0 && runCatching { ProcessHandle.of(pid).map { it.isAlive }.orElse(false) }.getOrDefault(false)
+
+    /**
+     * 端口真的在应答吗 ✓ —— 打我们自己的 `/update`（它不需要认证 ✓，回一小段 JSON ✓）。
+     *
+     * 用**短超时** ✓：这是启动路径上的探测 ✓，卡住会让窗口迟迟不出来 ✓；
+     * 卡住 = 不应答 ✓（保守：宁可多起一次服务，也别让用户对着空窗口等 ✓）。
+     */
+    fun portAnswers(port: Int, timeoutMs: Int = 800): Boolean = runCatching {
+        val conn = (URL("http://127.0.0.1:$port/update").openConnection() as HttpURLConnection).apply {
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            requestMethod = "GET"
+        }
+        try {
+            conn.responseCode in 200..299
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(false)
+}

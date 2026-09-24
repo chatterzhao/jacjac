@@ -21,9 +21,11 @@ import dev.aircontrol.daemon.setup.DepsCli
 import dev.aircontrol.daemon.setup.ShellConfig
 import dev.aircontrol.daemon.dist.ReleaseFeed
 import dev.aircontrol.daemon.dist.UpdateProbeCache
+import dev.aircontrol.daemon.desktop.ServiceStatus
 import dev.aircontrol.daemon.protocol.AiProfileInfo
 import dev.aircontrol.daemon.protocol.AiProfiles
 import dev.aircontrol.daemon.protocol.AirMessage
+import dev.aircontrol.daemon.protocol.DAEMON_VERSION
 import dev.aircontrol.daemon.protocol.ApprovalDecision
 import dev.aircontrol.daemon.protocol.ApprovalRequest
 import dev.aircontrol.daemon.protocol.AcpAuth
@@ -2767,6 +2769,38 @@ fun main(args: Array<String>) {
         kotlin.system.exitProcess(DepsCli.run(args.drop(1)))
     }
 
+    // `daemon status` —— 「服务进程在不在跑」的**命令行入口** ✓。
+    //
+    // 桌面管理端（管理窗口）要靠同一个判断决定"只开窗口还是起服务" ✓（见 [ServiceStatus] ✓）；
+    // 而这条能让人（和我）**不进 GUI 就核对**它 ✓ —— 判据必须能单独跑 ✓。
+    // 退出码：0 = 在跑 ✓；1 = 没在跑 ✓；别人脚本里能直接用 ✓。
+    if (args.firstOrNull() == "status") {
+        args.getOption("--home")?.let { h ->
+            InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
+        }
+        val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
+        val alive = rec != null && ServiceStatus.pidAlive(rec.pid)
+        val answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
+        when (ServiceStatus.decide(rec, alive, answers)) {
+            ServiceStatus.Launch.ATTACH -> {
+                println("running pid=${rec!!.pid} port=${rec.port} version=${rec.version.ifBlank { "未知" }}（记录于 ${rec.startedAtMs}）")
+                kotlin.system.exitProcess(0)
+            }
+            ServiceStatus.Launch.ATTACH_WAIT -> {
+                println("starting pid=${rec!!.pid} port=${rec.port} —— 进程活着但端口还没应答（正在启动 / 卡住）")
+                kotlin.system.exitProcess(0)
+            }
+            ServiceStatus.Launch.START_SERVICE -> {
+                if (rec != null) {
+                    println("stale pid=${rec.pid} port=${rec.port} —— 记录还在，但进程已经没了（陈旧记录，可以放心起新的）")
+                } else {
+                    println("not running（${InstanceHome.file(ServiceStatus.FILE_NAME)} 不存在）")
+                }
+                kotlin.system.exitProcess(1)
+            }
+        }
+    }
+
     val port = args.getOption("--ws-port")?.toIntOrNull() ?: 8080
     // 不传 `--pin` 就是**安全默认值**：随机 4 位、3 分钟有效、连接一次即废。
     // 传了则是"固定不过期可重复"的开发模式——**必须显式选择**。
@@ -2781,6 +2815,19 @@ fun main(args: Array<String>) {
     // 开发版传一个别的目录，就能和发布版在同一台机器上并存、互不覆盖。
     args.getOption("--home")?.let { h ->
         InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
+    }
+
+    // 尽早拦一道：这个实例目录已经有**活实例**就立刻说清楚 ✓。
+    // 晚一道在写记录时还有（`writeIfFree` ✓，那里才是防竞态的权威 ✓），但那时人已经等了
+    // 一整个自检 + 连接卡（实测 ~35 秒 ✓）—— 报错来得太晚本身就是体验问题 ✓。
+    run {
+        val early = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
+        if (early != null && early.pid != ProcessHandle.current().pid() &&
+            ServiceStatus.shouldRefuseStart(early, ServiceStatus.pidAlive(early.pid), ServiceStatus.portAnswers(early.port))
+        ) {
+            System.err.println(secondInstanceMessage(early))
+            kotlin.system.exitProcess(3)
+        }
     }
 
     // `daemon claude-once "<提示>"` —— 用 claude 的**官方一次性接口**问一句，拿结构化结果。
@@ -2900,8 +2947,60 @@ fun main(args: Array<String>) {
     rotatePinOnExpiry(port, pin)
     watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate())
     server.watchApprovalFile()
-    server.start()
+
+    // ── 服务进程的"存在证明" ───────────────────────────────────────────────
+    //
+    // 桌面管理端靠这份记录判断"要不要起新服务" ✓（见 [ServiceStatus] 的注释 ✓）。
+    // **必须在 `start()` 之前写** ✓：`start()` 是阻塞的 ✓，写晚了窗口那头会以为"没在跑" ✗。
+    // 退出时**只清自己的** ✓（`clearIfOurs` ✓）—— 否则先退的那个会把后起那个的记录删掉 ✗。
+    val pidFile = InstanceHome.file(ServiceStatus.FILE_NAME)
+    val selfRecord = ServiceStatus.PidRecord(
+        pid = ProcessHandle.current().pid(),
+        port = port,
+        startedAtMs = System.currentTimeMillis(),
+        version = DAEMON_VERSION,
+    )
+    // ⚠️ **绝不覆盖活实例的记录** ✓（`writeIfFree` ✓）—— 这条是真机踩出来的：
+    // 第二个实例同 home 同端口起时，它先覆盖第一个的记录 ✗、再因绑定失败退出并把文件清掉 ✓
+    // → 第一个明明还在监听，`daemon status` 却说"没在跑" ✗，而管理端正是拿这句话决定要不要起服务的 ✓。
+    if (!ServiceStatus.writeIfFree(pidFile, selfRecord)) {
+        val other = ServiceStatus.read(pidFile)
+        System.err.println(secondInstanceMessage(other))
+        kotlin.system.exitProcess(3)
+    }
+    Runtime.getRuntime().addShutdownHook(
+        Thread { ServiceStatus.clearIfOurs(pidFile, selfRecord.pid) },
+    )
+
+    try {
+        server.start()
+    } catch (e: Exception) {
+        // 端口被占是最常见的启动失败 ✓ —— 而 Ktor 抛出来的栈里**看不出**"其实是已经在跑了" ✓。
+        // 这里把它翻成人话 ✓，并顺手指出是不是我们自己那个服务 ✓（管理端要的就是这个信息 ✓）。
+        val other = ServiceStatus.read(pidFile)
+        if (other != null && other.pid != selfRecord.pid && ServiceStatus.portAnswers(other.port)) {
+            System.err.println(
+                "[daemon] 端口 $port 上已经有一个执行端在跑了（pid=${other.pid}，版本 ${other.version.ifBlank { "未知" }}）—— " +
+                    "别起第二个：两个进程会抢同一个状态目录 ✓。要看状态用 `daemon status` ✓。",
+            )
+            ServiceStatus.clearIfOurs(pidFile, selfRecord.pid)   // 别把自己那份写坏的记录留下 ✓
+            kotlin.system.exitProcess(3)
+        }
+        throw e
+    }
 }
+
+/**
+ * 「这个实例目录已经有活实例了」那句话 —— 早期拦和写记录时拦**共用同一句** ✓。
+ *
+ * 为什么要共用：两处各写一份迟早会分叉 ✓，而这个场景最怕的就是**说得不一样** ✓
+ *（用户看到两个版本的同一件事，就不知道该信哪个 ✓）。
+ */
+private fun secondInstanceMessage(other: dev.aircontrol.daemon.desktop.ServiceStatus.PidRecord?): String =
+    "[daemon] 这个实例目录（${InstanceHome.path()}）里已经有一个执行端在跑了" +
+        (other?.let { "（pid=${it.pid}，端口 ${it.port}，版本 ${it.version.ifBlank { "未知" }}）" } ?: "") +
+        " —— 别起第二个 ✓：两个进程会抢同一个状态目录 ✓。" +
+        "想看状态用 `daemon status` ✓；确实要另起一个，给它换个 --home ✓。"
 
 /**
  * 一张**能照抄的连接卡**：所有可用地址 + 两种连接码。

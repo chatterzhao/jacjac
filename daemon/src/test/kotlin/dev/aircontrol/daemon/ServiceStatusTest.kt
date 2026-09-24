@@ -1,0 +1,166 @@
+package dev.aircontrol.daemon
+
+import dev.aircontrol.daemon.desktop.ServiceStatus
+import dev.aircontrol.daemon.desktop.ServiceStatus.CloseAction
+import dev.aircontrol.daemon.desktop.ServiceStatus.Launch
+import dev.aircontrol.daemon.desktop.ServiceStatus.PidRecord
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * 「服务进程在不在跑」的判据 —— 桌面管理端整套逻辑都挂在这一条上。
+ *
+ * 两个方向答错都要命 ✓（两条都各有用例钉着 ✓）：
+ * - 明明在跑却说没跑 → 又起一个 ✗ → 两个进程抢同一个端口和状态目录 ✓
+ * - 明明没跑却说在跑 → 只开窗口 ✗ → 用户对着连不上的窗口 ✓
+ */
+class ServiceStatusTest {
+
+    private val sample = PidRecord(pid = 4321, port = 8080, startedAtMs = 1_700_000_000_000, version = "0.1.67")
+    private fun tempFile(): File = File.createTempFile("service-status-test", ".pid").apply { deleteOnExit() }
+
+    @Test
+    fun `写出来的能读回来（逐字段）`() {
+        val text = ServiceStatus.render(sample)
+        assertEquals(sample, ServiceStatus.parse(text), "往返必须逐字段相同：$text")
+        assertTrue(text.contains('\t'), "是制表符分隔的一行（人能 cat 着看 ✓）：$text")
+        assertFalse(text.contains('\n'), "只能是一行：$text")
+    }
+
+    /** ★ 坏行一律当作"没有" ✓ —— 宁可不认，也不要拿半条记录去猜 ✗。 */
+    @Test
+    fun `坏记录一律当成没有`() {
+        assertNull(ServiceStatus.parse(""), "空文件")
+        assertNull(ServiceStatus.parse("4321\t8080"), "字段不够")
+        assertNull(ServiceStatus.parse("abc\t8080\t123"), "pid 不是数")
+        assertNull(ServiceStatus.parse("0\t8080\t123"), "pid 必须是正的")
+        assertNull(ServiceStatus.parse("4321\t0\t123"), "端口 0 不合法")
+        assertNull(ServiceStatus.parse("4321\t70000\t123"), "端口越界")
+        assertNull(ServiceStatus.parse("   "), "只有空白")
+    }
+
+    @Test
+    fun `文件里多出几行也只认第一行`() {
+        val text = ServiceStatus.render(sample) + "\n后面这些是别人写的垃圾\n"
+        assertEquals(sample, ServiceStatus.parse(text))
+    }
+
+    /** ★ 陈旧记录：文件还在、进程早没了 → **必须新起一个** ✗（否则用户永远连不上 ✓）。 */
+    @Test
+    fun `pid 已经死了就新起服务，而不是当作在跑`() {
+        assertEquals(
+            Launch.START_SERVICE,
+            ServiceStatus.decide(sample, pidAlive = false, portAnswers = false),
+            "kill -9 / 断电 / 任务管理器强杀之后，文件都还在 ✓ —— 只信它就会永远连不上 ✗",
+        )
+    }
+
+    @Test
+    fun `活着且端口应答才粘上去（绝不起第二个）`() {
+        assertEquals(Launch.ATTACH, ServiceStatus.decide(sample, pidAlive = true, portAnswers = true))
+    }
+
+    /** pid 活着但端口没应答 = 正在启动 / 卡住 ✓ → 等一等，而不是又起一个 ✗。 */
+    @Test
+    fun `活着但端口不应答 —— 连上去等，别急着重启`() {
+        assertEquals(Launch.ATTACH_WAIT, ServiceStatus.decide(sample, pidAlive = true, portAnswers = false))
+    }
+
+    @Test
+    fun `压根没有记录就新起`() {
+        assertEquals(Launch.START_SERVICE, ServiceStatus.decide(null, pidAlive = false, portAnswers = false))
+        // 没有记录时，就算端口碰巧有人应答（别人的程序占了 8080），也不该"粘"上去 ✗
+        assertEquals(Launch.START_SERVICE, ServiceStatus.decide(null, pidAlive = true, portAnswers = true))
+    }
+
+    @Test
+    fun `关闭：这次选的最优先，其次才是记住的`() {
+        assertEquals(CloseAction.QUIT_SERVICE, ServiceStatus.decideClose(remembered = null, justChosen = CloseAction.QUIT_SERVICE))
+        assertEquals(CloseAction.CLOSE_WINDOW_ONLY, ServiceStatus.decideClose(remembered = CloseAction.QUIT_SERVICE, justChosen = CloseAction.CLOSE_WINDOW_ONLY), "这次的选择要盖过记住的 ✓")
+        assertEquals(CloseAction.QUIT_SERVICE, ServiceStatus.decideClose(remembered = CloseAction.QUIT_SERVICE, justChosen = null), "记住过就别再问 ✓")
+        assertNull(ServiceStatus.decideClose(remembered = null, justChosen = null), "都没选过 → 必须问 ✓（就是用户要的那一问 ✓）")
+    }
+
+    /** ★ 退出时**只清自己的**记录 ✗ —— 否则先退的那个会把后起那个的记录删掉 ✓。 */
+    @Test
+    fun `退出只清自己的记录，不动别人的`() {
+        val f = tempFile()
+        ServiceStatus.write(f, sample)
+        assertFalse(ServiceStatus.clearIfOurs(f, pid = 9999), "不是自己的：不该删 ✓")
+        assertTrue(f.isFile, "别人的记录必须还在 ✓")
+        assertTrue(ServiceStatus.clearIfOurs(f, pid = sample.pid), "是自己的：删掉 ✓")
+        assertFalse(f.isFile, "该删掉 ✓")
+        // 文件本来就不在时也不能炸 ✓
+        assertFalse(ServiceStatus.clearIfOurs(f, pid = sample.pid))
+    }
+
+    @Test
+    fun `写文件会建目录，读不存在的文件是 null`() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "ac-service-status-${System.nanoTime()}")
+        val f = File(dir, ServiceStatus.FILE_NAME)
+        assertNull(ServiceStatus.read(f), "文件还没写 → null ✓")
+        ServiceStatus.write(f, sample)
+        assertEquals(sample, ServiceStatus.read(f), "写好了能读回来 ✓")
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun `端口探测：没人听就是 false（不能抛）`() {
+        // 用一个**几乎不可能**被占的端口 ✓（真被占了也就是 false→true 的差别，断言只要求"不抛" ✓）
+        val r = runCatching { ServiceStatus.portAnswers(port = 1, timeoutMs = 200) }
+        assertTrue(r.isSuccess, "探测不能抛异常（它在启动路径上 ✓）：${r.exceptionOrNull()}")
+    }
+
+    // ── 「别起第二个」这条策略 ────────────────────────────────────────────────
+
+    @Test
+    fun `有活实例时应当拒绝启动（策略只有一份，来自 decide）`() {
+        assertTrue(ServiceStatus.shouldRefuseStart(sample, pidAlive = true, portAnswers = true), "活着且在应答 → 拒绝 ✓")
+        assertTrue(ServiceStatus.shouldRefuseStart(sample, pidAlive = true, portAnswers = false), "活着但端口没应答 → 也算占着（在启动 / 卡住）→ 拒绝 ✓")
+        assertFalse(ServiceStatus.shouldRefuseStart(sample, pidAlive = false, portAnswers = false), "陈旧记录 → 不拦，让新的起 ✓")
+        assertFalse(ServiceStatus.shouldRefuseStart(null, pidAlive = true, portAnswers = true), "没有记录 → 不拦 ✓")
+    }
+
+    /**
+     * ★ **绝不覆盖活实例的记录** —— 真机踩出来的那条（2026-09-24）：
+     * 第二个实例同 home 起，先覆盖第一个的记录 ✗、再绑定失败退出并把它删掉 ✓
+     * → 第一个还在监听，`daemon status` 却说"没在跑" ✗，管理端据此会去起第二个 ✗。
+     */
+    @Test
+    fun `writeIfFree 不覆盖活实例的记录`() {
+        val f = tempFile()
+        val first = PidRecord(pid = 1111, port = 8080, startedAtMs = 1, version = "0.1.67")
+        ServiceStatus.write(f, first)
+
+        // 1111 活着且端口应答 → 第二个（2222）不许写 ✓
+        val ok = ServiceStatus.writeIfFree(
+            f, PidRecord(pid = 2222, port = 8080, startedAtMs = 2, version = "0.1.67"),
+            pidAlive = { it == 1111L }, portAnswers = { true },
+        )
+        assertFalse(ok, "有活实例时必须拒绝 ✓")
+        assertEquals(first, ServiceStatus.read(f), "第一个的记录必须原封不动 ✓")
+    }
+
+    @Test
+    fun `writeIfFree 允许接管陈旧记录，也允许写自己的`() {
+        val f = tempFile()
+        ServiceStatus.write(f, PidRecord(pid = 1111, port = 8080, startedAtMs = 1, version = "0.1.67"))
+        val mine = PidRecord(pid = 2222, port = 8080, startedAtMs = 2, version = "0.1.67")
+
+        // 1111 已经死了 → 允许接管 ✓（这正是"上次没退干净"之后的正常启动 ✓）
+        assertTrue(ServiceStatus.writeIfFree(f, mine, pidAlive = { false }, portAnswers = { false }), "陈旧记录该被接管 ✓")
+        assertEquals(mine, ServiceStatus.read(f))
+
+        // 记录就是自己的（重启场景里 pid 相同不可能，但逻辑上不该自我拒绝 ✓）
+        assertTrue(ServiceStatus.writeIfFree(f, mine, pidAlive = { true }, portAnswers = { true }), "自己的记录可以刷新 ✓")
+
+        // 压根没有记录 → 直接写 ✓
+        val g = tempFile()
+        assertTrue(ServiceStatus.writeIfFree(g, mine, pidAlive = { true }, portAnswers = { true }))
+        assertEquals(mine, ServiceStatus.read(g))
+    }
+}
