@@ -47,6 +47,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -179,6 +181,26 @@ class AirSession(
     }
 
     /** 返回 base64 截图；null 表示失败（Error 帧 / 超时 / 断线作废）。 */
+    /**
+     * 在屏幕视图里**点一下** ✓（坐标是相对画面的归一化 0..1 ✓）。
+     *
+     * 为什么加在参考实现里 ✓：执行端的屏幕输入是**直接按 JSON 收的** ✓（高频帧，没走类型化协议 ✓），
+     * 于是"拿参考客户端写脚本"的人**根本发不出这一下** ✗ —— 要用真机验 Windows/Linux 的注入，
+     * 就得先有能构造出这一帧的东西 ✓。字段与 `handleScreenControl` 一一对应 ✓：
+     * `type=click` + `x` / `y`（归一化 ✓）+ 可选 `button`（right/middle，缺省左键 ✓）。
+     */
+    suspend fun screenTap(nx: Double, ny: Double, button: String = "left") {
+        ensureReady()
+        send(
+            buildJsonObject {
+                put("type", "click")
+                put("x", nx)
+                put("y", ny)
+                put("button", button)
+            }.toString(),
+        )
+    }
+
     suspend fun requestScreenshot(): String? {
         ensureReady()
         val reply = CompletableDeferred<String?>()
