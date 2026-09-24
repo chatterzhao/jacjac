@@ -6,6 +6,7 @@ import dev.aircontrol.daemon.agent.JsonRpcPeer
 import dev.aircontrol.daemon.agent.ServerRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -180,6 +181,21 @@ class AcpSession private constructor(
             lateinit var session: AcpSession
 
             val transport = AgentProcess.start(command, workDir = java.io.File(cwd), env = env)
+
+            // ⚠️ **必须有人消费 stderr** ✗✓ —— 不然 agent 说的话全进黑洞 ✓（见 StderrTail 的注释 ✓）。
+            // 标签用命令的名字 ✓，多个 agent 同时开着时日志里分得清 ✓。
+            val stderrTail = AgentProcess.StderrTail()
+            val agentLabel = java.io.File(command.firstOrNull().orEmpty()).name.ifBlank { command.firstOrNull().orEmpty() }
+            scope.launch {
+                // ReceiveChannel 的 `for` 在两个候选实现之间有歧义 ✗（实测编译报 ambiguous ✓）
+                // → 用 consumeEach ✓，语义一样：收完为止 ✓
+                transport.stderr.consumeEach { line ->
+                    if (stderrTail.add(line)) println("[agent $agentLabel] $line")
+                }
+                if (stderrTail.isEmpty().not()) {
+                    println("[agent $agentLabel] （stderr 上还有更多，已省略 ✓）")
+                }
+            }
             val peer = JsonRpcPeer(
                 transport,
                 scope,
@@ -210,7 +226,11 @@ class AcpSession private constructor(
             peer.start()
 
             // ① 握手 + 能力协商
-            val init = peer.request(
+            //
+            // ⚠️ 失败时**把 agent 自己的 stderr 带上** ✓✓：这是真机上唯一能说明白
+            // "它到底卡在哪"的东西 ✓（只有一句"启动失败"用户没法自救 ✗）。
+            val init = try {
+                peer.request(
                 "initialize",
                 buildJsonObject {
                     put("protocolVersion", PROTOCOL_VERSION)
@@ -237,6 +257,17 @@ class AcpSession private constructor(
                 },
                 timeoutMs = 60_000,
             ).jsonObject
+            } catch (e: Exception) {
+                val said = stderrTail.tail()
+                throw IllegalStateException(
+                    if (said.isBlank()) {
+                        "和 ${command.firstOrNull()} 握手失败：${e.message}"
+                    } else {
+                        "和 ${command.firstOrNull()} 握手失败：${e.message}\n它自己在 stderr 上最后说：\n$said"
+                    },
+                    e,
+                )
+            }
             session.agent = AcpAgentInfo.parse(init)
 
             // ② 开一个会话。`mcpServers` 是必填（给空数组）

@@ -41,6 +41,42 @@ class AgentProcess private constructor(
     /** 子进程吐出来的 JSON 对象流（按行）。 */
     val messages: ReceiveChannel<AgentOutput> get() = incoming
 
+    /**
+     * 把 stderr 收下来 —— **不然它就是个黑洞** ✗✓。
+     *
+     * 为什么值得有（2026-09-24 真机踩到 ✓）：在手机上打开 Gemini 的结构化会话时，
+     * 执行端只打了"打开 -> gemini"就**再没有任何输出** ✗（既不报状态也不报错 ✓），
+     * 我盯着日志看了半天也判断不出"是在慢慢启动、还是已经死了" ✗。
+     * 而 gemini 真正想说的话（"要登录" / "NODE_OPTIONS 不对" / 段错误）全在 **stderr** 上 ✓ ——
+     * 它早就被读成一个通道了 ✓，但**没有任何人消费** ✗。
+     *
+     * 现在：① 每行都带标签打进执行端日志 ✓（限流，见 [LOG_LIMIT] ✓）；
+     * ② 留**最后几行**在 [tail] 里 ✓ → 握手失败时把它拼进错误信息 ✓✓，
+     * 用户看到的就是"agent 自己说的原因" ✓，而不是干巴巴一句"启动失败" ✗。
+     */
+    class StderrTail(private val limit: Int = 20) {
+        private val recent = ArrayDeque<String>()
+        private var logged = 0
+
+        /** 记一行。返回 true 表示**已经打过前若干行**、这行不再重复打日志 ✓（防刷屏 ✓）。 */
+        fun add(line: String): Boolean {
+            recent.addLast(line)
+            while (recent.size > limit) recent.removeFirst()
+            logged++
+            return logged <= LOG_LIMIT
+        }
+
+        /** 最后几行（给错误信息用 ✓）。一行都没有就返回空串 ✓。 */
+        fun tail(): String = recent.joinToString("\n")
+
+        fun isEmpty(): Boolean = recent.isEmpty()
+
+        companion object {
+            /** 最多往日志里打多少行 ✓ —— 有些 CLI 在 stderr 上很吵 ✗。 */
+            const val LOG_LIMIT: Int = 20
+        }
+    }
+
     /** 子进程的 stderr（按行）。**不作为协议内容**，只用于排障与报错。 */
     val stderr: ReceiveChannel<String> get() = errorLines
 
