@@ -84,6 +84,11 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
+
+          name: installer-${{ matrix.os }}-${{ matrix.type }}
+          path: build/installer-probe
+          if-no-files-found: warn
+
       # ⚠️ **在这一台机器上真跑一次** ✓✓ —— 这是本地做不到的那一步：
       # 本机是 arm64 ✓，Intel 的包在这儿根本跑不起来 ✗；而 runner 就是那个架构 ✓。
       # 判据三条：封条有效 ✓、服务真起来并应答 /update ✓、版本号对得上 ✓。
@@ -109,7 +114,3 @@ jobs:
           cat /tmp/up.json
           grep -q "\"version\":\"${{ inputs.version }}\"" /tmp/up.json && echo "✅ 版本对得上"
           pkill -f "AirControl service" || true
-
-          name: installer-${{ matrix.os }}-${{ matrix.type }}
-          path: build/installer-probe
-          if-no-files-found: warn
