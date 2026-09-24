@@ -372,6 +372,7 @@ class AcpWiringE2ETest {
         assertFalse(promptFile.exists(), "**图不该偷偷发过去** —— 假 agent 那边一条记录都不该有：${promptFile.takeIf { it.exists() }?.readText()}")
     }
 
+    @Test
     fun `没打开结构化会话就发消息会被明确拒绝`() = runWithSession { session, seen ->
         session.acpPrompt("在吗")
         val err = awaitIn(seen, "E_NO_ACP") { (it as? Error)?.takeIf { e -> e.code == "E_NO_ACP" } }

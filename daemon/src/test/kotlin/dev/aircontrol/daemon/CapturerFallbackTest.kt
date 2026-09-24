@@ -102,14 +102,35 @@ class CaptureCodeExplainTest {
     }
 
     @Test
+    fun `授权开着但拿不到画面时，要说清"对不上"，而不是干等`() {
+        // 🔴 **真机实测补的第三种情况** ✓✓（2026-09-25）：preflight 回**真** ✓，
+        // 而连续 **54 次**采集全失败 ✗（降级到 AWT 也一样 ✗）。
+        // 这时候说"权限是好的、正在重试"**也是误导** ✗ —— 用户会一直等一个不会来的画面 ✓。
+        val m = explainCaptureCode(5, permissionGranted = true)
+        assertTrue(m.contains("对不上") || m.contains("没把画面给出来"),
+            "要说清「授权开着但实际拿不到」这回事 ✓：$m")
+        assertTrue(m.contains("退出再启动") || m.contains("重启"), "给一条能走的路 ✓：$m")
+        assertTrue(m.contains("删掉") || m.contains("拨"), "再不行要给下一步（重加授权）✓：$m")
+    }
+
+    @Test
     fun `权限是好的时候，绝不许再叫用户去开权限`() {
         // 🔴 **这条是用户反馈换来的** ✓✓：他原话"安装过开启过还是提醒，比如屏幕录制等" ✓ ——
         // 真机实测：**权限明明是好的一样会 rc=5**（同一个二进制十几分钟前还在出帧 ✓）✗。
         // 所以才要**先问系统** ✓：权限在，就只说"画面没来、正在重试" ✓。
         val m = explainCaptureCode(5, permissionGranted = true)
-        assertTrue(m.contains("权限是好的"), "要说清权限没问题 ✓：$m")
+        // ⚠️ 措辞在 2026-09-25 又改过一层 ✓：真机实测发现 **preflight 回真、实际照样拿不到画面** ✗
+        //（连续 54 次全失败 ✓）→ 所以现在说的是"**授权显示是开着的**，但系统没把画面给出来" ✓。
+        // 这条测试的**意图**没变 ✓：**不许**把人支去系统设置白跑一趟 ✗，而且要给一条能走的路 ✓。
+        assertTrue(
+            m.contains("授权显示是开着的") || m.contains("权限是好的"),
+            "要说清「授权那边看着没问题」✓：$m",
+        )
         assertFalse(m.contains("没有「屏幕录制」权限"), "**不许**说人家没权限 ✗：$m")
-        assertTrue(m.contains("重试") || m.contains("重启"), "要给一条能走的路 ✓：$m")
+        assertTrue(
+            m.contains("退出再启动") || m.contains("重启") || m.contains("删掉"),
+            "要给一条真能走的路（重启 / 重加授权）✓：$m",
+        )
     }
 
     @Test
