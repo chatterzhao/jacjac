@@ -624,6 +624,16 @@ internal class ConsolePage : Pager() {
                         // 「按一下心跳，顺便看到花了多少」比藏进设置里更可能被用上。
                         // 屏幕流状态：紧挨着流量显示 ✓ —— 两者是一件事的两面
                         //（花了多少 / 现在什么画质帧率 ✓），分开放用户就得两头找 ✗
+                        vif({ ctx.uploadNote.isNotEmpty() }) {
+                            Text {
+                                attr {
+                                    text(ctx.uploadNote)
+                                    fontSize(10f)
+                                    color(Ds.Color2.textDim)
+                                    marginLeft(8f)
+                                }
+                            }
+                        }
                         vif({ ctx.screenNote.isNotEmpty() }) {
                             Text {
                                 attr {
@@ -686,6 +696,18 @@ internal class ConsolePage : Pager() {
                                     ctx.status = "先写个路径。"
                                 } else {
                                     AirClient.active?.fileDownload(ctx.fileReadPath.trim())
+                                }
+                            }
+                            actionButton("传上去", Ds.Color2.action) {
+                                // "上传"= 把**手机上的**文件传到那台机器 ✓ ——
+                                // 与「下载」正好相反 ✓，两个方向都得通 ✓（Phase D 文件管理）。
+                                // 目标路径不问用户 ✗：就放在执行端工作目录根下、用原文件名 ✓，
+                                // 落盘到底在哪由执行端在结果里回 savedPath ✓，那条提示会写出来 ✓。
+                                if (!ctx.connected) {
+                                    ctx.status = "还没连上，传不了。"
+                                } else {
+                                    AirClient.active?.pickAndUpload()
+                                    ctx.pollPickedUpload(0)   // 选好之后由轮询取回（见它的注释 ✓）
                                 }
                             }
                             actionButton("读", Ds.Color2.action) {
@@ -2199,6 +2221,9 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 屏幕流状态那行字（`画面 3fps · 省流量画质（网慢，执行端自动降的）`；空 = 没在看屏幕 ✓）。 */
     var screenNote by observable("")
 
+    /** 上传那条提示（选文件 / 传着 / **传到哪儿了** ✓）。 */
+    var uploadNote by observable("")
+
     /** 执行端主机名——多机器时用来区分，也让"在上面装个桌面"这句话有主语。 */
     var executorHostName by observable("")
     var approvalsSupported by observable(false)
@@ -2707,6 +2732,35 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 为什么不等一个"够长就好的"固定时间：用户可能翻很久相册。
      * 为什么轮询而不是让平台回调：见 [addAcpImage] 的注释。
      */
+    /**
+     * 轮询"用户是不是选好要上传的文件了"。
+     *
+     * ⚠️ **必须轮询、不能靠宿主回调** ✗：Activity 的回调在 **Android 主线程** ✓，
+     * 而本项目禁止在主线程碰 Kuikly 状态 ✗（改了会被丢掉 ✓，界面纹丝不动 ✓）。
+     * 相册那条路（[pollPickedImage]）早就这么做 ✓，这里照抄 ✓。
+     */
+    fun pollPickedUpload(attempt: Int) {
+        setTimeout(pagerId, 200) {
+            if (!alive) return@setTimeout
+            val hostNote = dev.aircontrol.app.files.UploadBridge.hostNote
+            if (hostNote != null) {
+                dev.aircontrol.app.files.UploadBridge.hostNote = null
+                AirClient.active?.showUploadNote(hostNote)
+            }
+            if (!dev.aircontrol.app.files.UploadBridge.hasResult()) {
+                if (attempt < PICK_TIMEOUT_TICKS) pollPickedUpload(attempt + 1)
+                return@setTimeout
+            }
+            // 取到 null = 用户取消 ✓：不打扰用户，只把提示收回去 ✓
+            val picked = dev.aircontrol.app.files.UploadBridge.takeResult()
+            if (picked == null) {
+                AirClient.active?.showUploadNote("")
+                return@setTimeout
+            }
+            AirClient.active?.uploadPicked(picked.first, picked.second)
+        }
+    }
+
     private fun pollPickedImage(attempt: Int) {
         setTimeout(pagerId, 200) {
             if (!alive) return@setTimeout
@@ -2954,6 +3008,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 屏幕流状态（心跳带回来 ✓）：**自适应是执行端自己做的决定** ✓，
         // 不说出来用户只会觉得"怎么变卡了" ✗ —— 所以这行字是"我们做了什么"的交代 ✓
         screenNote = device.screenStatus
+        uploadNote = device.uploadNote
         // 计划是整份快照：整体替换，不做增量
         if (acpPlan.size != device.acpPlan.size ||
             (device.acpPlan.isNotEmpty() && acpPlan.lastOrNull() != device.acpPlan.last())
