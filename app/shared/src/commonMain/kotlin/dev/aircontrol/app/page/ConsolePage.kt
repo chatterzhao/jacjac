@@ -2822,13 +2822,15 @@ internal class ConsoleCtx(private val pagerId: String) {
                 if (attempt < PICK_TIMEOUT_TICKS) pollPickedUpload(attempt + 1)
                 return@setTimeout
             }
-            // 取到 null = 用户取消 ✓：不打扰用户，只把提示收回去 ✓
+            // 取到空 = 用户取消 ✓：不打扰用户，只把提示收回去 ✓
             val picked = dev.aircontrol.app.files.UploadBridge.takeResult()
-            if (picked == null) {
+            if (picked.isEmpty()) {
                 AirClient.active?.showUploadNote("")
                 return@setTimeout
             }
-            AirClient.active?.uploadPicked(picked.first, picked.second)
+            // 一次选了多个就**一个一个传** ✓（不并发 ✗ —— 一堆大文件同时冲一个 WebSocket，
+            // 会把心跳/屏幕帧全挤住 ✓）。
+            AirClient.active?.uploadQueue(picked)
         }
     }
 

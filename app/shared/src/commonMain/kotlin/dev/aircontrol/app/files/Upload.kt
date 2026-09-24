@@ -22,17 +22,22 @@ object UploadBridge {
      * 这里照抄 ✓。
      */
     @Volatile
-    private var pending: Pair<String, ByteArray>? = null
+    /**
+     * 一次可以选**多个**文件 ✓（用户原话式的需求："把我手机里这几张照片传到电脑上" ✓）——
+     * 所以槽里放的是一**队** ✓，Kuikly 侧一个一个传 ✓（不并发 ✗：一堆大文件同时冲一个
+     * WebSocket，会把心跳/屏幕帧全挤住 ✓）。
+     */
+    private var pending: List<Pair<String, ByteArray>> = emptyList()
 
     @Volatile
     private var cancelled = false
 
-    fun hasResult(): Boolean = pending != null || cancelled
+    fun hasResult(): Boolean = pending.isNotEmpty() || cancelled
 
-    /** Kuikly 侧取走（取完就清 ✓，取到 null = 用户取消 ✓）。 */
-    fun takeResult(): Pair<String, ByteArray>? {
+    /** Kuikly 侧取走**整队** ✓（取完就清 ✓，空 = 用户取消 ✓）。 */
+    fun takeResult(): List<Pair<String, ByteArray>> {
         val p = pending
-        pending = null
+        pending = emptyList()
         cancelled = false
         return p
     }
@@ -49,7 +54,7 @@ object UploadBridge {
      */
     fun start(): String? {
         val launch = launcher ?: return "这台设备上还没有接上文件选择器（宿主没注册）"
-        pending = null
+        pending = emptyList()
         cancelled = false
         launch()
         return null
@@ -57,7 +62,12 @@ object UploadBridge {
 
     /** 宿主选完文件后调这个 ✓（[bytes] 是文件真实内容 ✓）。**只放槽里** ✓。 */
     fun deliver(name: String, bytes: ByteArray) {
-        pending = name to bytes
+        pending = listOf(name to bytes)
+    }
+
+    /** 一次选了多个 ✓（顺序就是用户选的顺序 ✓）。 */
+    fun deliverAll(files: List<Pair<String, ByteArray>>) {
+        pending = files
     }
 
     /** 用户取消了（宿主回调 uri == null 时调 ✓）—— 让轮询早点收工 ✓。 */
