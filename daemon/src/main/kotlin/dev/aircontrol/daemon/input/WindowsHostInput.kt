@@ -233,15 +233,15 @@ internal class WindowsHostInput : HostInput {
         inputs.forEach { it.write() }
         val sent = runCatching { lib.SendInput(inputs.size, inputs, inputs[0].size()) }.getOrDefault(-1)
         if (sent != inputs.size) {
-            lastFailure = "SendInput 只插进去 $sent/${inputs.size} 条（$what）—— " +
+            lastInjectionFailure = "SendInput 只插进去 $sent/${inputs.size} 条（$what）—— " +
                 "常见原因：目标窗口完整性级别更高（UIPI）、或没有交互式桌面会话"
         } else {
-            lastFailure = null
+            lastInjectionFailure = null
         }
     }
 
-    /** 最近一次注入失败的原因 ✓（null = 正常 ✓）—— 由调用方取走并告诉用户 ✓，不闷着 ✗。 */
-    var lastFailure: String? = null
+    /** 见 [HostInput.lastInjectionFailure] ✓ —— 由执行端打印出来给用户看 ✓，不闷着 ✗。 */
+    override var lastInjectionFailure: String? = null
         private set
 
     override val permissionSettings: String? = null

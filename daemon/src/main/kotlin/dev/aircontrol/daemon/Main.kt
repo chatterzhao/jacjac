@@ -1311,6 +1311,11 @@ class DaemonServer(
                     else -> HostInput.Button.LEFT
                 }
                 hostInput.tap(nx, ny, button)
+                // ⚠️ **注入失败必须说出来** ✓✓：`SendInput` 返回 0 / 缺辅助功能权限时都不抛异常 ✗，
+                // 表现就是"点了没反应" ✓ —— 不主动报的话，用户和我都只能猜 ✓（2026-09-24 补 ✓）。
+                hostInput.lastInjectionFailure?.let { why ->
+                    println("[daemon] ⚠️ /screen 点击没有真的注入：$why")
+                }
                 // **每次都打一行**（点击本来就少）：这条日志是"那一下到底送到哪了"的唯一凭证 ——
                 // 它同时给出**客户端说的归一化坐标**和**换算到本机屏幕的点**，
                 // 对不上时一眼就能看出是换算错还是客户端算错（真机验过：两边逐位对得上）。

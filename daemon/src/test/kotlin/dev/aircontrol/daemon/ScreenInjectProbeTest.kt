@@ -45,18 +45,28 @@ class ScreenInjectProbeTest {
             return
         }
         println("[probe] 往 127.0.0.1:$port 发一个点击（归一化 0.25, 0.25 ✓）")
-        runBlocking {
+        // ⚠️ 上一版这条探针**只打印不判断** ✗ —— 那本身就是个坏味道 ✓（"跑完了"不等于"发出去了" ✓）。
+        // 现在：连接失败、发送失败都要**明明白白地红** ✓，而不是留一句"发出去了"就完事 ✓。
+        val sent = runBlocking {
             val session = AirSession("127.0.0.1", port, "1234", deviceId = "probe-device")
             withContext(Dispatchers.Default) {
-                session.connect()
-                delay(500)
-                session.screenTap(0.25, 0.25, "left")
-                println("[probe] 发出去了 ✓ —— 现在去看**对面**的两份证据：")
-                println("[probe]   ① 执行端日志里的「/screen 点击 归一化=(0.25, 0.25) → 屏幕点=(…, …)」")
-                println("[probe]   ② 对面光标位置（GetCursorPos）是不是那个「屏幕点」")
-                delay(1500)
-                runCatching { session.close() }
+                try {
+                    session.connect()
+                    delay(500)
+                    session.screenTap(0.25, 0.25, "left")
+                    println("[probe] 发出去了 ✓ —— 现在去看**对面**的两份证据：")
+                    println("[probe]   ① 执行端日志里的「/screen 点击 归一化=(0.25, 0.25) → 屏幕点=(…, …)」")
+                    println("[probe]   ② 对面光标位置是不是那个「屏幕点」（要在**交互式会话**里读 ✓）")
+                    delay(1500)
+                    true
+                } catch (e: Exception) {
+                    println("[probe] ❌ 连不上或发不出去：${e::class.simpleName}: ${e.message}")
+                    false
+                } finally {
+                    runCatching { session.close() }
+                }
             }
         }
+        kotlin.test.assertTrue(sent, "探针要的是「把这一下发出去」✓ —— 连不上/发失败就必须红 ✗，不能只打印一句成功 ✓")
     }
 }

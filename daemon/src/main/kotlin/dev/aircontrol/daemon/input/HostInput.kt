@@ -28,6 +28,17 @@ interface HostInput : AutoCloseable {
     val text: Capability
 
     /**
+     * **上一次注入到底成没成** ✓✓（`null` = 正常 ✓）。
+     *
+     * 为什么要它在接口上 ✓：`SendInput` / `CGEventPost` 这类 API **失败时不抛异常** ✗ ——
+     * `SendInput` 返回 0（一条都没插进去）✓、macOS 缺辅助功能权限时**什么都不发生** ✓，
+     * 两种都表现为"点了没反应" ✓ —— 本项目最难查的一类问题 ✓。
+     * 所以实现里查出来的原因，**必须有一条路能到用户眼前** ✓；只存在实现里等于没查 ✗
+     *（2026-09-24 自审时发现：Windows 那份写了失败原因却**没有任何人读** ✗✓）。
+     */
+    val lastInjectionFailure: String? get() = null
+
+    /**
      * 在归一化位置 (nx, ny) 点一下。两者都在 0..1。
      *
      * 越界的值由实现自己夹住 —— **不抛异常**：客户端算法有点小偏差不该让
