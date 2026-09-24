@@ -4,8 +4,10 @@ import dev.aircontrol.client.session.AirSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.websocket.Frame
+import io.ktor.websocket.readBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
@@ -62,6 +64,29 @@ class ScreenInjectProbeTest {
                     path = "/screen?deviceId=probe-device&pin=1234&caps=$caps",
                 )
                 delay(900) // 等它 attach 上（对面日志里会有 `/screen attach WxH @fps` ✓）
+
+                // ⚠️ **边收边存第一帧** ✓✓（2026-09-25 加）：这是"**不碰前台**就能看见桌面"的办法 ✓ ——
+                // 前面几轮我为了问"谁在前台"只能再起一个计划任务 ✓ → 而那个任务**自己就抢了前台** ✗✓
+                // （观测改变了被测对象 ✓）。屏幕流本来就在推画面 ✓ → 存下来看就行 ✓，
+                // 全程**不碰**对面任何窗口 ✓✓。
+                val shots = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+                val collector = launch(Dispatchers.IO) {
+                    runCatching {
+                        for (f in session.incoming) {
+                            if (f is Frame.Binary) shots.add(f.readBytes())
+                            if (shots.size >= 1) break
+                        }
+                    }
+                }
+                delay(2500)
+                if (shots.isNotEmpty()) {
+                    val out = java.io.File("/tmp/ac-frame1.bin")
+                    out.writeBytes(shots.first())
+                    println("[probe] 存了第一帧：${out.absolutePath}（${shots.first().size} 字节 ✓）")
+                } else {
+                    println("[probe] ⚠️ 2.5 秒内没收到帧 —— 屏幕流可能没在推 ✗")
+                }
+                runCatching { collector.cancel() }
                 // 一次把**五种原语**都发一遍 ✓✓ —— 每一条在执行端那边都有独立的日志行 ✓，
                 // 所以"哪一条到了、哪一条没到"是分得清的 ✓（这正是它记账的意义 ✓）。
                 // ⚠️ **这里故意不点** ✓✓（2026-09-25 改）：上一版先用 `/screen` 点一下想聚焦 ✓，
@@ -69,6 +94,12 @@ class ScreenInjectProbeTest {
                 // 焦点反而从目标窗口跑掉了 ✓（而现象和"注入没生效"一模一样 ✗，白查一轮 ✓）。
                 // 现在改成**在布置阶段保证目标窗口就是前台** ✓：让执行端窗口**隐藏**起来 ✓、
                 // 记事本**最后**启动 ✓ —— 这样"谁在前台"是**构造出来的** ✓，不是猜的 ✓✓。
+                // ★ 先点掉那个抢前台的弹窗 ✓✓（2026-09-25：帧里看到 **Windows Defender 防火墙**
+                // 的"已阻止此应用的部分功能"对话框占着前台 ✓ —— 对象正是我们自己的 java.exe ✓。
+                // 前几轮注入的字全落在它身上 ✗，日志却一切正常 ✓，就是这么来的 ✓。）
+                // 坐标是从**那一帧**上量出来的 ✓（「允许访问」按钮 ≈ 视口 0.588, 0.684 ✓）。
+                session.outgoing.send(Frame.Text("""{"type":"click","x":0.588,"y":0.684,"button":"left"}"""))
+                delay(1200)
                 val frames = listOf(
                     // ① 点击 ✓
                     """{"type":"click","x":0.25,"y":0.25,"button":"left"}""",
