@@ -284,7 +284,19 @@ data class FileWriteResult(
 
 @Serializable
 @SerialName("file_download")
-data class FileDownload(val path: String) : AirMessage
+data class FileDownload(
+    val path: String,
+    /**
+     * 从**第几块**开始发（默认 0 = 从头 ✓）。
+     *
+     * 为什么要有它：大文件传到一半断了（网抖、切后台、进程被杀 ✓），
+     * 原来只能**从头再来** ✗ —— 而执行端本来就是**按固定偏移读块**的 ✓
+     *（`FileReader.readChunk(file, index)` ✓），所以"接着传"只差**告诉它从哪开始** ✓。
+     *
+     * 带默认值 ✓ → 老客户端发的报文照样能解 ✓（协议两侧都不用改就能兼容 ✓）。
+     */
+    val fromChunk: Int = 0,
+) : AirMessage
 
 /**
  * daemon→客户端：文件的一块。

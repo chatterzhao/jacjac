@@ -63,7 +63,7 @@ class ProtocolRoundTripTest {
         // 写回：**backupPath 是安全相关的**（丢了界面就不告诉用户"改错了去哪找" ✗）
         FileWrite(path = "src/Main.kt", text = "fun main() {}"),
         FileWriteResult(path = "src/Main.kt", bytesWritten = 14, backupPath = "/a/src/Main.kt.aircontrol-bak"),
-        FileDownload(path = "build/reports/x.zip"),
+        FileDownload(path = "build/reports/x.zip", fromChunk = 3),
         // eof 是安全相关的：丢了手机就**永远等不到"完成"**，界面一直转圈 ✗
         FileChunk(path = "a.bin", index = 0, totalBytes = 3, dataBase64 = "AAEC", eof = true),
         // 上传那三个（手机 → 这台机器）—— 与下载对称，但方向相反 ✓

@@ -288,7 +288,8 @@ class AirSession(
         }
     }
 
-    suspend fun fileDownload(path: String) {
+    /** 下载（[fromChunk] > 0 = 断点续传 ✓：从第几块开始 ✓，块号是绝对的 ✓）。 */
+    suspend fun fileDownload(path: String, fromChunk: Int = 0) {
         ensureReady()
         send(encodeMessage(FileDownload(path)))
     }

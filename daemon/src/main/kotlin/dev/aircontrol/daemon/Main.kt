@@ -2088,7 +2088,7 @@ class DaemonServer(
         }
     }
 
-    private suspend fun WebSocketSession.handleFileDownload(path: String) {
+    private suspend fun WebSocketSession.handleFileDownload(path: String, fromChunk: Int = 0) {
         if (path.isBlank()) return
         val cwd = agentCwd()
         when (val d = FileReader.prepareDownload(path, cwd)) {
@@ -2098,7 +2098,20 @@ class DaemonServer(
             }
             is FileReader.Download.Ok -> {
                 val chunks = FileReader.chunkCount(d.sizeBytes)
-                println("[daemon] 下载：${d.name}（${FileReader.humanSize(d.sizeBytes)}，$chunks 块）")
+                // ── 断点续传 ✓ ────────────────────────────────────────────────
+                // 执行端本来就是按固定偏移读块 ✓（`readChunk(file, i)` ✓），
+                // 所以"接着传"只差**从第几块开始** ✓。越界一律夹到合法范围 ✓
+                //（宁可多发/少发，也不要因为一个坏数字把整次下载搞砸 ✗）。
+                val start = when {
+                    fromChunk <= 0 -> 0
+                    fromChunk >= chunks -> chunks   // 已经传完了 → 只回一个 eof ✓
+                    else -> fromChunk
+                }
+                if (start > 0) {
+                    println("[daemon] 下载续传：${d.name} 从第 $start 块开始（共 $chunks 块）")
+                } else {
+                    println("[daemon] 下载：${d.name}（${FileReader.humanSize(d.sizeBytes)}，$chunks 块）")
+                }
                 if (chunks == 0) {
                     // 空文件：也要发一块（eof），否则手机上永远等不到"完成"
                     sendJson(
@@ -2112,11 +2125,13 @@ class DaemonServer(
                     )
                     return
                 }
-                for (i in 0 until chunks) {
+                for (i in start until chunks) {
                     val bytes = FileReader.readChunk(d.file, i)
                     sendJson(
                         FileChunk(
                             path = path,
+                            // ⚠️ `index` 是**绝对块号** ✓（不是"这次发的第几块" ✓）——
+                            // 手机侧要靠它把块摆到正确的位置 ✓，从 0 开始编号会让续传接错地方 ✗。
                             index = i,
                             totalBytes = d.sizeBytes,
                             dataBase64 = java.util.Base64.getEncoder().encodeToString(bytes),
@@ -2380,7 +2395,7 @@ class DaemonServer(
             when (msg) {
                 is FileSearch -> handleFileSearch(msg.query)
                 is FileRead -> handleFileRead(msg.path)
-                is FileDownload -> handleFileDownload(msg.path)
+                is FileDownload -> handleFileDownload(msg.path, msg.fromChunk)
                 is FileList -> handleFileList(msg.path)
                 is FileUploadBegin -> handleFileUploadBegin(msg.path, msg.totalBytes)
                 is FileUploadChunk -> handleFileUploadChunk(msg.path, msg.index, msg.dataBase64, msg.eof)

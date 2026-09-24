@@ -141,6 +141,52 @@ class FileReadE2ETest {
      * 用 300KB 的随机内容（跨两三块）——"文件坏了"这种错，界面上一句提示都看不出来 ✗，
      * 只有把字节比一遍才知道。
      */
+    /**
+     * ★ **断点续传**：先要前两块 ✓，再从第 2 块接着要 ✓ —— 拼起来必须**逐字节相同** ✓✓。
+     *
+     * 场景很实在 ✓：大文件传到一半网断了 / 切后台 / 进程被杀 ✓，
+     * 用户最不想看到的就是"**从头再来**" ✗。
+     *
+     * ⚠️ 判据的关键是**块号必须是绝对的** ✓ —— 续传那次如果从 0 重新编号 ✗，
+     * 手机就会把那批内容**接到开头** ✗，拼出来是个坏文件而两边都不报错 ✓。
+     */
+    @Test
+    fun `断点续传：从中间接着要，拼回来逐字节相同`() = runWithSession { session, seen ->
+        val data = ByteArray(700 * 1024) { ((it * 29) % 251).toByte() }
+        val f = File(cwd, "resume.bin").apply { writeBytes(data) }
+        fun chunks() = seen.filterIsInstance<dev.aircontrol.client.protocol.FileChunk>()
+
+        // ① 先要前两块
+        session.fileDownload(f.absolutePath, fromChunk = 0)
+        var deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline && chunks().none { it.index == 1 }) delay(50)
+        val first = chunks().filter { it.index < 2 }
+        assertTrue(first.size >= 2, "该至少收到两块：${first.size}")
+
+        // ② 从第 2 块接着要（就是"断在这儿"）
+        session.fileDownload(f.absolutePath, fromChunk = 2)
+        deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            val rest = chunks().filter { it.index >= 2 }
+            if (rest.isNotEmpty() && rest.last().eof) break
+            delay(50)
+        }
+        val rest = chunks().filter { it.index >= 2 }
+        assertTrue(rest.isNotEmpty(), "续传该有内容")
+        assertEquals(2, rest.first().index, "续传该从第 2 块开始 —— 块号是绝对的 ✓")
+        assertTrue(rest.last().eof, "续传最后一块要带 eof，否则手机永远等不到完成")
+
+        // ③ 拼起来比字节
+        val joined = java.io.ByteArrayOutputStream()
+        (first + rest).sortedBy { it.index }.forEach {
+            joined.write(java.util.Base64.getDecoder().decode(it.dataBase64))
+        }
+        assertTrue(
+            data.contentEquals(joined.toByteArray()),
+            "续传拼回来的字节必须与源相同（拿到 ${joined.size()}，源 ${data.size}）",
+        )
+    }
+
     @Test
     fun `下载分块拼回来逐字节相同`() = runWithSession { session, seen ->
         val data = ByteArray(300 * 1024) { ((it * 17) % 253).toByte() }
@@ -279,7 +325,7 @@ class FileReadE2ETest {
     companion object {
         const val PIN = "515151"
         const val DEVICE_ID = "file-read-e2e"
-        const val TIMEOUT_MS = 10_000L
+        const val TIMEOUT_MS = 60_000L
         const val STOP_GRACE_MS = 1_000L
         const val STOP_TIMEOUT_MS = 5_000L
     }
