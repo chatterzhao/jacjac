@@ -69,26 +69,66 @@ object ReleaseFeed {
     }
 
     /**
-     * 试一个源。**先直连，再走代理。**
+     * 试一个源。顺序是**用户定的那一条** ✓：
      *
-     * 这个顺序是实测定的，不是拍脑袋：这台机器上
-     * **直连 GitHub API = 200，走代理 = 403**（代理出口 IP 被 GitHub 限流了）。
-     * 反过来写就会一直失败——明明网络是通的，却报「查不到」。
+     * > 默认走系统的网络 —— 它是代理就代理 ✓，它不是就不是 ✓。
+     * > 但是遇到网络问题，先去掉代理 ✓。还是不通就提示网络不通 ✓。
      *
-     * 而 Gitee 是国内的，直连本来就更快，顺序一致。
-     * 查版本只是一次很小的 API 调用，直连慢一点也无所谓。
+     * 也就是 `[系统默认] → [直连]` ✓ —— **不是**「默认绕开代理」✗。
+     *
+     * ## 为什么以前是反的（先直连、再代理）
+     *
+     * 当时实测：这台机器上**直连 GitHub API = 200、走代理 = 403** ✗（代理出口被限流 ✓），
+     * 于是写成了「直连优先」✓ —— 那在**代理坏掉**的机器上是对的 ✓，但在
+     * **必须走代理才能上网**的环境里（公司网络、只放行代理出口 ✓）就反了 ✗：
+     * 系统配的代理明明是对的，却先白等一次直连超时 ✗。
+     *
+     * 现在的模型两头都对 ✓：**先按系统设置走** ✓（代理可用就直接成 ✓），
+     * 失败再去掉代理重试一次 ✓（应付「代理坏了但直连能通」✓）。
+     *
+     * ## 记住哪条路通了
+     *
+     * [workingProxy] 记住上次成功的那条 ✓ —— 否则每次检查都要先把坏的那条
+     * 再等一遍超时 ✗（TIMEOUT_MS × 源数 × 次数，很容易就是十几秒 ✗）。
+     * 记的是**进程内**的，重启会重新试 ✓（网络环境是会变的 ✓）。
      */
-    private fun fetch(source: Source): String? {
-        val proxy = proxyFromEnv()
-        val attempts = if (proxy == Proxy.NO_PROXY) listOf(Proxy.NO_PROXY) else listOf(Proxy.NO_PROXY, proxy)
+    /** 生产路径：系统代理从环境读 ✓。 */
+    private fun fetch(source: Source): String? = fetch(source, proxyFromEnv())
+
+    /** 可注入版（测试用 ✓ —— JVM 里改不了环境变量 ✗，只能把这条输入让出来 ✓）。 */
+    internal fun fetch(source: Source, systemProxy: Proxy, known: Proxy? = null): String? {
+        val attempts = attemptsFor(systemProxy, known)
         for (attempt in attempts) {
             val version = runCatching { fetchVia(source, attempt) }.getOrNull()
-            if (!version.isNullOrBlank()) return version
+            if (!version.isNullOrBlank()) {
+                workingProxy = attempt
+                return version
+            }
         }
         return null
     }
 
-    private fun fetchVia(source: Source, proxy: Proxy): String? {
+    /** 上次成功走的那条路（系统代理对象本身 / 直连）；null = 还不知道 ✓。 */
+    @Volatile
+    private var workingProxy: Proxy? = null
+
+    /**
+     * **试哪几条路、什么顺序** —— 抽成纯函数是为了能单测 ✓
+     * （这条顺序是用户明确要求的 ✓，不该只靠读代码确认 ✗）。
+     *
+     * | 情况 | 顺序 |
+     * |---|---|
+     * | 已经知道哪条通了（[known] ✓） | 只走那条 ✓（不再白等坏的那条 ✗） |
+     * | 系统没配代理 | 直连 ✓ |
+     * | 系统配了代理 | **先系统代理** ✓ → 失败再直连 ✓ |
+     */
+    internal fun attemptsFor(system: Proxy, known: Proxy?): List<Proxy> = when {
+        known != null -> listOf(known)
+        system == Proxy.NO_PROXY -> listOf(Proxy.NO_PROXY)
+        else -> listOf(system, Proxy.NO_PROXY)
+    }
+
+    internal fun fetchVia(source: Source, proxy: Proxy): String? {
         val conn = (URI(source.url).toURL().openConnection(proxy) as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = TIMEOUT_MS

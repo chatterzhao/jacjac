@@ -53,6 +53,41 @@
 #
 set -euo pipefail
 
+# ── 最早处理 --status / --wait ────────────────────────────────────────────────
+# 必须放在"取版本号"之前 ✓：脚本把第一个位置参数当版本号 ✗，
+# 于是 `release.sh --status` 会被吃成 `VERSION=--status` ✗✓（实测就是如此 ✓）。
+BG_DIR="${TMPDIR:-/tmp}/aircontrol-release"
+BG_LOG="${BG_DIR}/last.log"
+BG_STATUS="${BG_DIR}/last.status"
+
+__bg_show_status() {
+    if [ ! -f "$BG_STATUS" ]; then
+        echo "没有后台发布的记录（${BG_STATUS} 不存在）"
+        return 0
+    fi
+    echo "状态：$(cat "$BG_STATUS")"
+    echo "日志：${BG_LOG}（最后 5 行）"
+    tail -5 "$BG_LOG" 2>/dev/null | sed 's/^/    /'
+}
+
+for __a in "$@"; do
+    case "$__a" in
+        --status) __bg_show_status; exit 0 ;;
+        --wait)
+            for _ in $(seq 1 720); do
+                st="$(cat "$BG_STATUS" 2>/dev/null || echo 无记录)"
+                case "$st" in
+                    RUNNING*) sleep 5 ;;
+                    *) echo "状态：$st"; exit 0 ;;
+                esac
+            done
+            echo "等了 60 分钟还没结束 —— 去看看日志：${BG_LOG}" >&2
+            exit 1
+            ;;
+    esac
+done
+
+
 # ── Java 前置：**早点说清楚，别让打包脚本抛一句"去 java.com 下载"** ────────────
 #
 # 实测踩到：在没设 JAVA_HOME 的 shell 里跑，jpackage/gradle 会抛
@@ -81,6 +116,10 @@ fi
 VERSION="${1:-}"
 APP_PATH=""
 DRY_RUN=0
+NO_BUILD=0
+BACKGROUND=0
+STATUS_ONLY=0
+WAIT_BG=0
 # ⚠️ **默认是本地**（2026-09-22 起）。
 #
 # 原来默认 `auto` = 先去派发 CI、起不来再降级到本地 ✓。但现在 CI 这条路**已经放弃**
@@ -95,39 +134,70 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --app) APP_PATH="${2:?--app 需要路径}"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
+        # 跳过构建打包，直接用 $OUT_DIR 里**已有**的产物 ✓（做发布闸检查/补发时用）。
+        # 为什么要它：一次全量构建 = 执行端 dist ×4 + APK + dmg（jpackage），
+        # 几分钟起步 ✗ —— 而"只是想再核一遍产物"根本不需要重造它们 ✓。
+        --no-build) NO_BUILD=1; shift ;;
+        # ── 后台跑（用户的要求 ✓）──────────────────────────────────────────
+        # "打包/发布能在后台做的就后台做，别挡着前台继续开发 ✓，但不要用 subagent ✗，
+        #  是脚本自己去后台执行 ✓，出问题把错误返回 ✓。"
+        #
+        # 做法：**把参数原样交给自己**，用 `( … & )` 起一个脱离当前 shell 的进程 ✓
+        #（macOS 没有 setsid ✗，`( … & )` 是最稳的那一手 ✓），日志写文件 ✓，
+        # 结束状态写 `<log>.status` ✓ —— 于是"出问题返回错误"是**可以随时查的** ✓，
+        # 而不是"后台跑着、错了没人知道" ✗。
+        --background) BACKGROUND=1; shift ;;
+        # 查最近一次后台跑的状态（RUNNING / OK / FAILED <rc>）
+        --status) STATUS_ONLY=1; shift ;;
+        # 等最近一次后台跑结束（前台阻塞，但要它的时候才要 ✓）
+        --wait) WAIT_BG=1; shift ;;
         --via) VIA="${2:?--via 需要 auto|ci|local}"; shift 2 ;;
         *) echo "未知参数：$1" >&2; exit 2 ;;
     esac
 done
 
-# ── 前置体检：**没带 APK 就发不出手机端** ─────────────────────────────────────
-#
-# 2026-09-22 预演实测踩到：不带 `--app` 时，产物里**只有执行端**，
-# 手机端 APK 根本不进发布 —— 而"手机"是这个产品的一半。真发出去就是用户装不上手机端。
-#
-# ⚠️ **这段必须放在参数解析之后** —— 第一版我锚在 `VIA="local"`（默认赋值）后面，
-# 而 `--app` 是在**后面的 while 循环**里解析的 ✗ → 于是**带了 `--app` 也会报警** ✓。
-# 又一次"位置放错"：检查的是对的东西，跑在了错的时刻。
-if [ -z "${APP_PATH:-}" ]; then
-    echo ""
-    echo "⚠️  **这次发布不会包含手机端 APK** —— 用户只能下到执行端。" >&2
-    echo "    要带上手机端（通常都要），加一个参数：" >&2
-    echo "      --app <你手头那个**已签名、能装**的 APK 路径>" >&2
-    echo "    脚本会核对它的内部版本 == 发布版本。" >&2
-    echo "    ⚠️ **不要指向 assembleRelease 的产物** —— 它现在叫" >&2
-    echo "       \`androidApp-release-unsigned.apk\`，**没有签名、Android 装不上** ✗。" >&2
-    echo "       目前发出去的手机端一直是 **debug** 包（见 docs/distribution.md 的产物清单，" >&2
-    echo "       那里也标着"需要签名 release 包"是未完成项）。" >&2
-    echo "" >&2
+if [ "$BACKGROUND" = 1 ]; then
+    mkdir -p "$BG_DIR"
+    # 去掉 --background 再把自己交给自己 ✓（子进程是前台跑法 ✓，只是整体在后台 ✓）
+    # ⚠️ 不要用 `args=()` + `"${args[@]}"`：本脚本开头是 `set -u` ✓，
+    # 空数组展开会报 `args[@]: unbound variable` ✗✓（第一版就这么错了 ✓）。
+    # `set --` 是安全的：它把位置参数整个换掉，不涉及未定义数组 ✓。
+    # ⚠️ 这台机器的 bash 是 **3.2**（macOS 自带）✗ —— 空数组展开 `"${arr[@]}"`
+    # 在 `set -u` 下会直接报 unbound variable ✗✓（我前两版都栽在这儿 ✓）。
+    # 改用"每个参数过一遍 printf %q 拼成字符串、再 eval"：bash 3.2 也稳 ✓。
+    # ⚠️ **版本号要单独补回来**：脚本在进参数循环之前就 `VERSION="${1:-}"; shift` 了 ✗，
+    # 所以走到这里 `"$@"` **已经不含版本号** ✓ —— 第一版就是漏了它，
+    # 子进程拿到 `VERSION=--dry-run` → 一句"版本号要形如 0.1.0"就退了 ✗✓（日志里就这一行 ✓）。
+    __bg_args="$(printf '%q' "$VERSION")"
+    for __a in "$@"; do
+        [ "$__a" = "--background" ] && continue
+        __bg_args="${__bg_args} $(printf '%q' "$__a")"
+    done
+    printf 'RUNNING 开始于 %s\n' "$(date '+%F %T')" > "$BG_STATUS"
+    echo "==> 后台发布已启动 ✓（前台可以继续干别的 ✓）"
+    echo "    日志：${BG_LOG}"
+    echo "    查状态：$0 --status       等它结束：$0 --wait"
+    # ⚠️ 外面这层重定向是**必须的** ✓：子 shell 会继承当前 stdout ✗，
+    # 于是调用方那条管道（`| tail` 之类）要一直等到子进程结束才返回 ✗✓ ——
+    # 实测：脚本明明 0.03 秒就返回了，整条命令却被拖了 **2 分 45 秒** ✗。
+    # 三个都断掉（stdout/stderr/stdin）才算真的"不阻塞" ✓。
+    (
+        # ⚠️ 子 shell 里先 `set +e`：不然脚本开头的 `set -e` 会在命令失败时**直接掐掉
+        # 这个子 shell** ✗ → 状态文件永远停在 RUNNING ✗✓（实测踩到：进程早死了，
+        # `--status` 还报"RUNNING" ✗ —— 那正是"后台跑着、错了没人知道" ✗）。
+        set +e
+        # `( … & )`：脱离当前 shell，父进程退出也不受影响 ✓
+        # （macOS 没有 setsid ✗，这是最稳的一手 ✓；实测 nohup 单用会被上层 shell 收走 ✗）
+        eval "nohup bash \"\$0\" ${__bg_args} > \"\$BG_LOG\" 2>&1"
+        rc=$?
+        if [ "$rc" = 0 ]; then
+            printf 'OK 结束于 %s\n' "$(date '+%F %T')" > "$BG_STATUS"
+        else
+            printf 'FAILED rc=%s 结束于 %s\n' "$rc" "$(date '+%F %T')" > "$BG_STATUS"
+        fi
+    ) > /dev/null 2>&1 < /dev/null &
+    exit 0
 fi
-
-
-case "$VIA" in
-    auto|ci|local) ;;
-    *) echo "--via 只能是 auto / ci / local：$VIA" >&2; exit 2 ;;
-esac
-
-[ -n "$VERSION" ] || { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-].+)?$ ]] || {
     echo "版本号要形如 0.1.0（可带 -beta.1）：$VERSION" >&2; exit 2
 }
@@ -203,7 +273,11 @@ mkdir -p "$OUT_DIR"
 STALE_GLOBS=( -name '*.zip' -o -name '*.apk' -o -name 'SHA-256SUMS' \
     -o -name '*.dmg' -o -name '*.deb' -o -name '*.msi' )
 stale_n="$(find "$OUT_DIR" -maxdepth 1 -type f \( "${STALE_GLOBS[@]}" \) | wc -l | tr -d ' ')"
-if [ "$stale_n" -gt 0 ]; then
+if [ "$NO_BUILD" = 1 ] && [ "$stale_n" -gt 0 ]; then
+    # ⚠️ `--no-build` 的语义是"**直接用这里已有的产物**" ✓ —— 先把它们删掉就荒唐了 ✗
+    #（第一版真这么干了 ✗：加上 --no-build 一跑，7 个产物当场没了 ✓）。
+    echo "==> --no-build：保留产物目录里已有的 $stale_n 个文件（它们就是要发的东西 ✓）"
+elif [ "$stale_n" -gt 0 ]; then
     find "$OUT_DIR" -maxdepth 1 -type f \( "${STALE_GLOBS[@]}" \) -delete
     echo "==> 清掉产物目录里上一版留下的 $stale_n 个文件（避免校验和混版本）"
 fi
@@ -343,6 +417,26 @@ fi
 
 # ---- 构建 -------------------------------------------------------------------
 
+tmux_summary() {
+    local marker="$OUT_DIR/.tmux-missing"
+    [ -s "$marker" ] || return 0
+    echo ""
+    echo "⚠️  以下包**没有捎上 tmux**：$(tr '\n' ' ' < "$marker")"
+    echo "    后果：这些平台的用户装 tmux 时要自己联网下（国内对它时通时断）。"
+    echo "    docs/distribution.md §2.5 承诺的是"随包发、完全不需要网络"。"
+    echo "    多半是 GitHub API / 下载抽风 —— 网络好的时候重跑一次打包即可。"
+    echo ""
+}
+
+if [ "$NO_BUILD" = 1 ]; then
+    echo "==> --no-build：跳过构建打包，直接用 ${OUT_DIR} 里已有的产物 ✓"
+    have="$(find "$OUT_DIR" -maxdepth 1 -type f \( -name '*.zip' -o -name '*.apk' -o -name '*.dmg' \) | wc -l | tr -d ' ')"
+    if [ "${have:-0}" -lt 2 ]; then
+        echo "❌ --no-build 但 ${OUT_DIR} 里几乎没有产物（找到 ${have} 个）——" >&2
+        echo "   先去掉 --no-build 跑一次完整构建 ✓（或确认产物目录对不对 ✓）。" >&2
+        exit 1
+    fi
+else
 echo "==> 构建执行端（:daemon:installDist）"
 #
 # 看门狗 + trap —— 为什么必须有（真实事故，2026-09-23 查出）：
@@ -373,6 +467,7 @@ trap 'kill "$GRADLE_PID" "$WATCHDOG_PID" 2>/dev/null || true' EXIT
 trap 'kill "$GRADLE_PID" "$WATCHDOG_PID" 2>/dev/null || true; exit 130' INT
 trap 'kill "$GRADLE_PID" "$WATCHDOG_PID" 2>/dev/null || true; exit 143' TERM HUP
 wait "$GRADLE_PID" || GRADLE_RC=$?
+phase "构建执行端（Gradle installDist）"
 kill "$WATCHDOG_PID" 2>/dev/null || true
 if [ "$GRADLE_RC" -ne 0 ]; then
     echo "❌ 构建失败（退出码 ${GRADLE_RC}）" >&2
@@ -399,15 +494,17 @@ DIST="$REPO_ROOT/daemon/build/install/daemon"
 # Linux 用户拿不到东西 ✗ —— 而代码本来就是同一份。
 
 # 有包没捎上 tmux 的话，在**最后**再说一次（见 pack-daemon.sh 里那段注释）
-tmux_summary() {
-    local marker="$OUT_DIR/.tmux-missing"
-    [ -s "$marker" ] || return 0
-    echo ""
-    echo "⚠️  以下包**没有捎上 tmux**：$(tr '\n' ' ' < "$marker")"
-    echo "    后果：这些平台的用户装 tmux 时要自己联网下（国内对它时通时断）。"
-    echo "    docs/distribution.md §2.5 承诺的是"随包发、完全不需要网络"。"
-    echo "    多半是 GitHub API / 下载抽风 —— 网络好的时候重跑一次打包即可。"
-    echo ""
+
+
+# ── 分段计时 ──────────────────────────────────────────────────────────────────
+# 为什么要有它：用户问过"发布脚本好像越来越慢，问题出哪里？" ✗ —— 那次是我**手工**
+# 一段段量出来的（冷缓存打包 71 秒 vs 热缓存 4 秒 ✓）。这种问题不该靠人肉计时 ✓：
+# 日志里直接写着每一段花了多久，"越来越慢"就永远是可查的 ✓。
+__phase_last=${SECONDS:-0}
+phase() {
+    local now=${SECONDS:-0}
+    echo "     ⏱  ${1}：$((now - __phase_last)) 秒（累计 ${now} 秒）"
+    __phase_last=$now
 }
 
 echo "==> 打包"
@@ -619,7 +716,10 @@ if [ "$DRY_RUN" = 1 ]; then
     echo "==> --dry-run：产物在 ${OUT_DIR}，未推送"
     ls -la "$OUT_DIR"
     # 放在**最后**：中间的警告会被几百行构建输出和上面的 ls 淹掉
+fi
+
     tmux_summary
+phase "打包（四个平台 + dmg）"
 
     # ── 发布闸也要跑 ────────────────────────────────────────────────────────
     #

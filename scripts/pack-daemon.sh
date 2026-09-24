@@ -245,20 +245,62 @@ bundle_tmux() {
     local url="https://github.com/tmux/tmux-builds/releases/download/${tag}/${asset}"
 
     mkdir -p "$vendor"
-    if ! curl -fL --retry 3 --retry-delay 2 --retry-all-errors \
-            --connect-timeout 20 --max-time 180 \
-            -o "${vendor}/${asset}" "$url" 2>/dev/null; then
-        echo "    （下不到 ${asset}，这次不捎 tmux）"
-        TMUX_MISSING="${TMUX_MISSING} ${PLATFORM}"
-        rmdir "$vendor" 2>/dev/null || true
+
+    # ⚠️ **先看缓存**（2026-09-23 加）：在这之前每次打包都要**重新下载** ✗ ——
+    # 而 tmux 是从 GitHub 下的 ✓、还带 `--retry 3 --retry-delay 2` ✗ ——
+    # 网络一抽风，一次发布就在这三个平台上白等好几分钟 ✗✓（"发布脚本越来越慢"
+    # 有很大一块是这个 ✓）。同 tag 的构建产物**不会变** ✓，下一份就是纯浪费 ✓。
+    #
+    # 缓存放 `~/.cache/aircontrol/tmux/`（跨版本、跨 worktree 复用 ✓）。
+    # ① **先看仓库里的素材** ✓（用户的要求：包里当素材存着，别每次下载 ✗）：
+    #    `vendor/tmux/<tag>/` 是**跟代码一起走**的 ✓ —— 换机器、换 CI、断网都能打包 ✓✓。
+    # ② 再看本机缓存（`~/.cache` ✓，可能是素材进仓库之前下的 ✓）。
+    # ③ 都没有才下载（并把结果落进缓存 ✓）。
+    local cache_dir="${HOME}/.cache/aircontrol/tmux/${tag}"
+    local vendor_src="${REPO_ROOT}/vendor/tmux/${tag}"
+    mkdir -p "$cache_dir"
+    local cached="${cache_dir}/${asset}"
+    if [ -s "${vendor_src}/${asset}" ]; then
+        echo "    （用仓库里的素材 ${asset} ✓ —— 不联网 ✓）"
+        cp "${vendor_src}/${asset}" "${vendor}/${asset}"
+        if [ -s "${vendor_src}/LICENSES.tar.gz" ]; then
+            cp "${vendor_src}/LICENSES.tar.gz" "${vendor}/tmux-LICENSES.tar.gz"
+        fi
+        TMUX_OK="${TMUX_OK} ${PLATFORM}"
         return 0
     fi
+    if [ ! -s "$cached" ]; then
+        local tmp="${cached}.part"
+        if curl -fL --retry 3 --retry-delay 2 --retry-all-errors \
+                --connect-timeout 20 --max-time 180 \
+                -o "$tmp" "$url" 2>/dev/null; then
+            mv "$tmp" "$cached"
+            echo "    （下载并缓存 ${asset} ✓）"
+        else
+            rm -f "$tmp"
+            echo "    （下不到 ${asset}，这次不捎 tmux）"
+            TMUX_MISSING="${TMUX_MISSING} ${PLATFORM}"
+            rmdir "$vendor" 2>/dev/null || true
+            return 0
+        fi
+    else
+        echo "    （复用缓存里的 ${asset} ✓）"
+    fi
+    cp "$cached" "${vendor}/${asset}"
 
     # LICENSES：再分发别人的二进制要带许可证（tmux 是 ISC）。
     # 这个拿不到不影响主产物，失败就跳过。
-    curl -fsSL --max-time 60 -o "${vendor}/tmux-LICENSES.tar.gz" \
-        "https://github.com/tmux/tmux-builds/releases/download/${tag}/LICENSES.tar.gz" 2>/dev/null \
-        || echo "    （许可证文件没捎上，不影响使用）"
+    local lic_cache="${cache_dir}/LICENSES.tar.gz"
+    if [ ! -s "$lic_cache" ]; then
+        curl -fsSL --max-time 60 -o "${lic_cache}.part" \
+            "https://github.com/tmux/tmux-builds/releases/download/${tag}/LICENSES.tar.gz" 2>/dev/null \
+            && mv "${lic_cache}.part" "$lic_cache" || rm -f "${lic_cache}.part"
+    fi
+    if [ -s "$lic_cache" ]; then
+        cp "$lic_cache" "${vendor}/tmux-LICENSES.tar.gz"
+    else
+        echo "    （许可证文件没捎上，不影响使用）"
+    fi
 
     echo "    已捎上 tmux ${tag}（${asset}）"
     TMUX_OK="${TMUX_OK} ${PLATFORM}"
