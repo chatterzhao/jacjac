@@ -24,6 +24,8 @@ import dev.aircontrol.daemon.dist.UpdateProbeCache
 import dev.aircontrol.daemon.desktop.AdminWindow
 import dev.aircontrol.daemon.desktop.ConnectCardFile
 import dev.aircontrol.daemon.desktop.DesktopAdmin
+import dev.aircontrol.daemon.desktop.InputStateFile
+import dev.aircontrol.daemon.desktop.PermissionWatch
 import dev.aircontrol.daemon.desktop.ServiceStatus
 import dev.aircontrol.daemon.protocol.AiProfileInfo
 import dev.aircontrol.daemon.protocol.AiProfiles
@@ -3026,6 +3028,38 @@ fun main(args: Array<String>) {
         Thread { ServiceStatus.clearIfOurs(pidFile, selfRecord.pid) },
     )
 
+    // ── 能力位落档 + 「权限给齐就自动重启」────────────────────────────────────
+    //
+    // ⚠️ **这两件事必须在服务里做，不能只放在窗口里** ✓ —— 窗口可能压根没开 ✗
+    //（双击就退、或用户从不打开管理端 ✓），那样"我授权了它还是不干活"就会复现 ✗✓
+    //（那正是用户当初实测反馈的那句 ✓，见 StatusWindow 的注释 ✓）。
+    // 窗口现在只负责**显示**（读 input.txt ✓）。
+    run {
+        val inputFile = InstanceHome.file(InputStateFile.FILE_NAME)
+        val initial = inputStateSnapshot(server)
+        InputStateFile.write(inputFile, initial)
+        val initialAllOk = initial.allOk
+        var restarted = false
+        Thread {
+            while (true) {
+                Thread.sleep(2_000)
+                val now = inputStateSnapshot(server)
+                InputStateFile.write(inputFile, now)
+                if (PermissionWatch.shouldRestart(initialAllOk, restarted, now.allOk)) {
+                    restarted = true
+                    println("[daemon] 权限已给齐 ✓ 正在重启执行端（权限要重启才生效 ✓）")
+                    // 先让出端口再拉新的 ✓ —— 立刻起的话新进程会撞"端口被占" ✗（这条实测撞过 ✓）。
+                    Thread {
+                        Thread.sleep(1_500)
+                        DesktopAdmin.startService(InstanceHome.path(), port, session)
+                    }.start()
+                    Thread.sleep(300)
+                    kotlin.system.exitProcess(0)
+                }
+            }
+        }.apply { isDaemon = true; name = "permission-watch" }.start()
+    }
+
     try {
         server.start()
     } catch (e: Exception) {
@@ -3050,6 +3084,18 @@ fun main(args: Array<String>) {
  * 为什么要共用：两处各写一份迟早会分叉 ✓，而这个场景最怕的就是**说得不一样** ✓
  *（用户看到两个版本的同一件事，就不知道该信哪个 ✓）。
  */
+/** 把执行端当前的能力位翻成一个快照 ✓（服务写文件用 ✓；窗口只读不写 ✓）。 */
+private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState {
+    val (click, text) = server.inputCapabilities()
+    return InputStateFile.InputState(
+        clickOk = click.available,
+        clickReason = click.reason,
+        textOk = text.available,
+        textReason = text.reason,
+        settingsUrl = if (click.available && text.available) null else server.permissionSettingsUrl(),
+    )
+}
+
 private fun secondInstanceMessage(other: dev.aircontrol.daemon.desktop.ServiceStatus.PidRecord?): String =
     "[daemon] 这个实例目录（${InstanceHome.path()}）里已经有一个执行端在跑了" +
         (other?.let { "（pid=${it.pid}，端口 ${it.port}，版本 ${it.version.ifBlank { "未知" }}）" } ?: "") +

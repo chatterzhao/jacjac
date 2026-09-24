@@ -72,13 +72,23 @@ object AdminWindow {
         mid.add(JScrollPane(logArea))
         root.add(mid, BorderLayout.CENTER)
 
+        // 能力位（屏幕控制 / 文字输入 ✓）—— 由**服务**写进 input.txt ✓，窗口只读 ✓。
+        // 为什么不在窗口里现算：窗口可能是个独立进程 ✗，它根本没有 HostInput ✓；
+        // 而"缺哪个权限"恰恰是用户最需要看到的东西 ✓（项目规矩：能力必须可见 ✓）。
+        val capsLabel = JLabel(" ")
+        capsLabel.font = capsLabel.font.deriveFont(12f)
+
         val buttons = JPanel()
         val startBtn = JButton("启动服务")
         val stopBtn = JButton("停止服务")
+        val restartBtn = JButton("重启执行端")
+        val settingsBtn = JButton("去开权限")
         val dirBtn = JButton("打开实例目录")
         val refreshBtn = JButton("刷新")
         buttons.add(startBtn)
         buttons.add(stopBtn)
+        buttons.add(restartBtn)
+        buttons.add(settingsBtn)
         buttons.add(dirBtn)
         buttons.add(refreshBtn)
 
@@ -88,7 +98,8 @@ object AdminWindow {
         hint.foreground = Color.GRAY
         hint.font = hint.font.deriveFont(11f)
 
-        val south = JPanel(GridLayout(2, 1, 0, 6))
+        val south = JPanel(GridLayout(3, 1, 0, 6))
+        south.add(capsLabel)
         south.add(buttons)
         south.add(hint)
         root.add(south, BorderLayout.SOUTH)
@@ -121,6 +132,20 @@ object AdminWindow {
                 ?: "（还没有日志 —— 由管理端起的服务会把输出写进 ${DesktopAdmin.SERVICE_LOG_NAME} ✓）"
             startBtn.isEnabled = state == ServiceStatus.Launch.START_SERVICE
             stopBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE
+            restartBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE
+
+            val caps = InputStateFile.read(home.resolve(InputStateFile.FILE_NAME).toFile())
+            capsLabel.text = when {
+                caps == null -> "（还没有能力位信息 —— 服务启动几秒后会写一份 ✓）"
+                caps.allOk -> "✅ 屏幕控制：已授权　　✅ 文字输入：已授权"
+                else -> buildString {
+                    append(if (caps.clickOk) "✅ 屏幕控制：已授权" else "⚠️ 屏幕控制：${caps.clickReason}")
+                    append("　　")
+                    append(if (caps.textOk) "✅ 文字输入：已授权" else "⚠️ 文字输入：${caps.textReason}")
+                }
+            }
+            settingsBtn.isVisible = caps?.settingsUrl != null
+            settingsBtn.text = "去开权限"
         }
 
         startBtn.addActionListener {
@@ -156,6 +181,28 @@ object AdminWindow {
                 .onFailure { JOptionPane.showMessageDialog(frame, "打不开目录：${it.message}") }
         }
         refreshBtn.addActionListener { refresh() }
+        // 「去开权限」：**必须用 /usr/bin/open** ✓ —— 项目在 macOS 上踩过 `Desktop.browse`
+        // 打不开系统设置页的坑（表现为"点了没反应" ✗），换成它就好了 ✓。
+        settingsBtn.addActionListener {
+            val url = InputStateFile.read(home.resolve(InputStateFile.FILE_NAME).toFile())?.settingsUrl ?: return@addActionListener
+            runCatching { ProcessBuilder("/usr/bin/open", url).start() }
+                .onFailure { JOptionPane.showMessageDialog(frame, "打不开设置页：${it.message}") }
+        }
+        // 「重启执行端」= 先停再起 ✓（权限授了之后要重启才生效 ✓ —— 服务自己也会检测并自动重启一次 ✓）
+        restartBtn.addActionListener {
+            val rec = record ?: return@addActionListener
+            restartBtn.isEnabled = false
+            stateLabel.text = "⏳ 正在重启执行端（pid=${rec.pid}）……"
+            Thread {
+                DesktopAdmin.stopService(rec.pid)
+                val pid = DesktopAdmin.startService(home, requestedPort ?: rec.port)
+                val ok = pid != null && DesktopAdmin.waitForService(requestedPort ?: rec.port)
+                SwingUtilities.invokeLater {
+                    stateLabel.text = if (ok) "✅ 已重启（pid=$pid）" else "⚠️ 重启后 90 秒内没应答（看日志尾巴）"
+                    refresh()
+                }
+            }.start()
+        }
 
         // ── 关闭：问，或者照记住的办 ✓ ────────────────────────────────────────
         val closeFile = home.resolve(ServiceStatus.CLOSE_FILE_NAME).toFile()
