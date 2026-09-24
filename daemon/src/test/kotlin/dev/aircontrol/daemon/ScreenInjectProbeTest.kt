@@ -98,7 +98,7 @@ class ScreenInjectProbeTest {
                 // 的"已阻止此应用的部分功能"对话框占着前台 ✓ —— 对象正是我们自己的 java.exe ✓。
                 // 前几轮注入的字全落在它身上 ✗，日志却一切正常 ✓，就是这么来的 ✓。）
                 // 坐标是从**那一帧**上量出来的 ✓（「允许访问」按钮 ≈ 视口 0.588, 0.684 ✓）。
-                session.outgoing.send(Frame.Text("""{"type":"click","x":0.588,"y":0.684,"button":"left"}"""))
+                session.outgoing.send(Frame.Text("""{"type":"click","x":0.900,"y":0.200,"button":"left"}"""))
                 delay(1200)
                 val frames = listOf(
                     // ① 点击 ✓
