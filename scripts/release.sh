@@ -740,13 +740,15 @@ phase "打包（四个平台 + dmg）"
     # **闸不过就让预演失败** —— 否则"预演通过"这四个字没有意义。
     echo
     echo "==> 在真实产物上跑发布闸（不推送）"
+    phase "打包结束（准备进闸）"
     if ! "$REPO_ROOT/scripts/publish-public.sh" "$VERSION" --dir "$OUT_DIR" --dry-run; then
         echo "" >&2
         echo "❌ 发布闸没过 —— 这一版**发不出去**（产物在 ${OUT_DIR}，但先别发）。" >&2
         exit 1
     fi
     echo
-    echo "✅ 预演完整通过：构建 ✓ + 发布闸 ✓（产物在 ${OUT_DIR}，未推送）"
+    phase "发布闸扫描 + 文档同步"
+echo "✅ 预演完整通过：构建 ✓ + 发布闸 ✓（产物在 ${OUT_DIR}，未推送）"
     exit 0
 fi
 
