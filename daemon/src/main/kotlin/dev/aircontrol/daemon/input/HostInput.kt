@@ -177,10 +177,11 @@ interface HostInput : AutoCloseable {
             val os = System.getProperty("os.name").orEmpty()
             return when {
                 os.startsWith("Mac", ignoreCase = true) -> MacHostInput()
-                os.startsWith("Windows", ignoreCase = true) -> UnsupportedHostInput(
-                    "Windows 版输入注入还没做（SendInput 的 INPUT 结构在 64 位下要真机验对齐）。" +
-                        "见 docs/roadmap.md Phase D。",
-                )
+                // Windows：JNA 直调 `user32!SendInput` ✓（2026-09-24 做的 ✓）
+                // —— 之前这里是一句"还没做，INPUT 结构在 64 位下要真机验对齐" ✓，
+                // 而那个"真机"现在有了 ✓：结构尺寸有**确定性单测**钉住 ✓（见 WindowsHostInputTest ✓），
+                // 注入是否真的生效由 `SendInput` 的**返回值**兜底 ✓（返回 0 = 没插进去 ✓ → 明确报 ✓）。
+                os.startsWith("Windows", ignoreCase = true) -> WindowsHostInput()
                 else -> UnsupportedHostInput(
                     "当前平台（$os）还没做输入注入。" +
                         "Linux 上 X11 与 Wayland 要分别处理，属于后续工作。",

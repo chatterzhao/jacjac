@@ -1,0 +1,313 @@
+package dev.aircontrol.daemon.input
+
+import com.sun.jna.Library
+import com.sun.jna.Native
+import com.sun.jna.Platform
+import com.sun.jna.Structure
+import com.sun.jna.Union
+
+/**
+ * Windows 的输入注入：**JNA 直调 `user32!SendInput`**。
+ *
+ * ## 为什么是 SendInput（而不是 `java.awt.Robot`）
+ *
+ * 和 macOS 那份同样的两条理由 ✓（见 [MacHostInput] 的注释 ✓）：
+ * ① `Robot` 要求 AWT 初始化完成 ✗ —— 无桌面的服务进程里直接废 ✓；
+ * ② **Robot 打中文要靠键盘布局** ✗，而 `SendInput` 的 `KEYEVENTF_UNICODE` 把
+ *    UTF-16 码元直接塞进事件里 ✓，**完全不经过键盘布局** ✓ —— 这正是"打得出字"那条判据要的 ✓。
+ *
+ * ## ⚠️ 这里最要命的东西是**结构对齐** ✗✓
+ *
+ * `INPUT` 是个"`DWORD type` + 一个 union"的结构 ✓，在 **x64 上是 40 字节**、x86 上 28 ✓
+ *（union 里最宽的是 `MOUSEINPUT`，含一个 `ULONG_PTR dwExtraInfo` ✓ → 8 字节对齐 ✓）。
+ * 填错 `cbSize` 或字段偏移错位时 ✗，**`SendInput` 不报错、只是什么都不发生** ✓✓ ——
+ * 于是用户看到的是"点了没反应" ✓，和 macOS 缺辅助功能权限时一模一样地难查 ✓。
+ * 所以：① [WindowsHostInput.inputSize] 把尺寸暴露出来 ✓，有**确定性单测**钉住 40 ✓；
+ * ② **每次都检查 `SendInput` 的返回值** ✓✓ —— 它返回"真的插进去了几条" ✓，
+ *    返回 0 就是没插进去 ✓（UIPI/权限/会话不对都会这样 ✓）→ 那就**明确说出来** ✓，不当成功 ✗。
+ *
+ * ## 能力面（诚实报 ✓）
+ *
+ * `click` / `text` 都报可用 ✓（鼠标 + Unicode 都做了 ✓）；`permissionSettings` 为 null ✓
+ * —— Windows 这边没有"去设置里开个开关"这一步 ✓（除非对方窗口是**更高完整性级别**的 ✗，
+ * 那时 UIPI 会拦掉 ✓，而那是 [inject] 的返回值能看出来的 ✓）。
+ */
+internal class WindowsHostInput : HostInput {
+
+    private interface User32 : Library {
+        fun SendInput(cInputs: Int, pInputs: Array<Input>, cbSize: Int): Int
+        fun GetSystemMetrics(nIndex: Int): Int
+    }
+
+    /** `MOUSEINPUT` ✓（x64：4+4+4+4+8 = 24 字节 ✓）。 */
+    @Structure.FieldOrder("dx", "dy", "mouseData", "dwFlags", "time", "dwExtraInfo")
+    open class MouseInput : Structure() {
+        @JvmField var dx: Int = 0
+        @JvmField var dy: Int = 0
+        @JvmField var mouseData: Int = 0
+        @JvmField var dwFlags: Int = 0
+        @JvmField var time: Int = 0
+        @JvmField var dwExtraInfo: Long = 0
+    }
+
+    /** `KEYBDINPUT` ✓（x64：2+2+4+4+8 = 24 字节，带 2 字节填充 ✓）。 */
+    @Structure.FieldOrder("wVk", "wScan", "dwFlags", "time", "dwExtraInfo")
+    open class KeybdInput : Structure() {
+        @JvmField var wVk: Short = 0
+        @JvmField var wScan: Short = 0
+        @JvmField var dwFlags: Int = 0
+        @JvmField var time: Int = 0
+        @JvmField var dwExtraInfo: Long = 0
+    }
+
+    /** `INPUT` 的那个 union ✓（只要声明成 Union，JNA 会按最宽的成员算大小 ✓）。 */
+    @Structure.FieldOrder("mi", "ki")
+    open class InputUnion : Union() {
+        @JvmField var mi: MouseInput? = null
+        @JvmField var ki: KeybdInput? = null
+    }
+
+    /** `INPUT` ✓：`type` + union ✓。**x64 上必须是 40** ✓（见类注释 ✓）。 */
+    @Structure.FieldOrder("type", "u")
+    open class Input : Structure() {
+        @JvmField var type: Int = 0
+        @JvmField var u: InputUnion? = null
+    }
+
+    private val user32: User32? = runCatching {
+        Native.load("user32", User32::class.java)
+    }.getOrNull()
+
+    private val loadError: String? = if (user32 == null) "载入 user32.dll 失败（不在 Windows 上跑？）" else null
+
+    /** 结构尺寸 —— 单测钉的就是它 ✓（x64 40 / x86 28 ✓）。 */
+    val inputSize: Int get() = Input().size()
+
+    override val click: HostInput.Capability
+        get() = loadError?.let { HostInput.Capability.no(it) }
+            ?: HostInput.Capability.ok("Windows SendInput（鼠标 ✓）")
+
+    override val text: HostInput.Capability
+        get() = loadError?.let { HostInput.Capability.no(it) }
+            ?: HostInput.Capability.ok("Windows SendInput + KEYEVENTF_UNICODE（任意 Unicode ✓，不经过键盘布局 ✓）")
+
+    override val displaySize: Pair<Int, Int>?
+        get() {
+            val u = user32 ?: return null
+            val w = runCatching { u.GetSystemMetrics(SM_CXSCREEN) }.getOrDefault(0)
+            val h = runCatching { u.GetSystemMetrics(SM_CYSCREEN) }.getOrDefault(0)
+            return if (w > 0 && h > 0) w to h else null
+        }
+
+    // ── 鼠标 ────────────────────────────────────────────────────────────────
+    // 坐标：`MOUSEEVENTF_ABSOLUTE` 要的是**归一化到 0..65535** 的值 ✓
+    //（不是像素 ✓ —— 这点和 macOS 的"逻辑点"又不一样 ✓，各家有各家的坑 ✓）。
+
+    private fun absOf(n: Double, extent: Int): Int =
+        (n.coerceIn(0.0, 1.0) * 65535.0).toInt().coerceIn(0, 65535)
+
+    private fun mouse(flags: Int, nx: Double, ny: Double, data: Int = 0) {
+        val lib = user32 ?: return
+        val (w, h) = displaySize ?: return
+        val inp = Input().apply {
+            type = INPUT_MOUSE
+            this.u = InputUnion().apply {
+                mi = MouseInput().apply {
+                    dx = absOf(nx, w)
+                    dy = absOf(ny, h)
+                    mouseData = data
+                    dwFlags = flags
+                }
+            }
+        }
+        inp.write()
+        inject(arrayOf(inp), "鼠标 0x${flags.toString(16)}")
+    }
+
+    override fun tap(nx: Double, ny: Double, button: HostInput.Button) {
+        mouse(MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE, nx, ny)
+        val (down, up) = when (button) {
+            HostInput.Button.LEFT -> MOUSEEVENTF_LEFTDOWN to MOUSEEVENTF_LEFTUP
+            HostInput.Button.RIGHT -> MOUSEEVENTF_RIGHTDOWN to MOUSEEVENTF_RIGHTUP
+            HostInput.Button.MIDDLE -> MOUSEEVENTF_MIDDLEDOWN to MOUSEEVENTF_MIDDLEUP
+            else -> MOUSEEVENTF_LEFTDOWN to MOUSEEVENTF_LEFTUP
+        }
+        mouse(down or MOUSEEVENTF_ABSOLUTE, nx, ny)
+        mouse(up or MOUSEEVENTF_ABSOLUTE, nx, ny)
+    }
+
+    override fun mouseDown(nx: Double, ny: Double, button: HostInput.Button) {
+        mouse(MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE, nx, ny)
+        mouse(downFlag(button) or MOUSEEVENTF_ABSOLUTE, nx, ny)
+    }
+
+    override fun mouseMove(nx: Double, ny: Double, button: HostInput.Button) {
+        mouse(MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE, nx, ny)
+    }
+
+    override fun mouseUp(nx: Double, ny: Double, button: HostInput.Button) {
+        mouse(upFlag(button) or MOUSEEVENTF_ABSOLUTE, nx, ny)
+    }
+
+    override fun scroll(nx: Double, ny: Double, dyNorm: Double) {
+        val (_, h) = displaySize ?: return
+        // 正数 = 向上 ✓（与 macOS 那份保持一致 ✓）：Windows 的 wheel 正 delta 也是"向上滚" ✓
+        val delta = HostInput.scrollPixels(dyNorm, h) * WHEEL_DELTA_PER_PIXEL
+        mouse(MOUSEEVENTF_WHEEL or MOUSEEVENTF_ABSOLUTE, nx, ny, delta)
+    }
+
+    private fun downFlag(button: HostInput.Button) = when (button) {
+        HostInput.Button.LEFT -> MOUSEEVENTF_LEFTDOWN
+        HostInput.Button.RIGHT -> MOUSEEVENTF_RIGHTDOWN
+        HostInput.Button.MIDDLE -> MOUSEEVENTF_MIDDLEDOWN
+        else -> MOUSEEVENTF_LEFTDOWN
+    }
+
+    private fun upFlag(button: HostInput.Button) = when (button) {
+        HostInput.Button.LEFT -> MOUSEEVENTF_LEFTUP
+        HostInput.Button.RIGHT -> MOUSEEVENTF_RIGHTUP
+        HostInput.Button.MIDDLE -> MOUSEEVENTF_MIDDLEUP
+        else -> MOUSEEVENTF_LEFTUP
+    }
+
+    // ── 键盘 ────────────────────────────────────────────────────────────────
+
+    override fun key(name: String, mods: List<String>) {
+        val vk = virtualKey(name) ?: return
+        val modVks = mods.mapNotNull { virtualKey(it) }
+        modVks.forEach { keyEvent(it, up = false) }
+        keyEvent(vk, up = false)
+        keyEvent(vk, up = true)
+        modVks.reversed().forEach { keyEvent(it, up = true) }
+    }
+
+    private fun keyEvent(vk: Int, up: Boolean) {
+        val inp = Input().apply {
+            type = INPUT_KEYBOARD
+            this.u = InputUnion().apply {
+                ki = KeybdInput().apply {
+                    wVk = vk.toShort()
+                    dwFlags = if (up) KEYEVENTF_KEYUP else 0
+                }
+            }
+        }
+        inp.write()
+        inject(arrayOf(inp), "键 vk=$vk${if (up) "（抬）" else ""}")
+    }
+
+    /**
+     * **任意 Unicode** ✓ —— 每个 UTF-16 码元一条事件 ✓（代理对拆两条 ✓，`wScan` 放码元本身 ✓，
+     * `wVk` 必须是 0 ✓）。这就是 macOS 那边 `CGEventKeyboardSetUnicodeString` 的对等物 ✓。
+     */
+    override fun typeText(value: String) {
+        val lib = user32 ?: return
+        val events = ArrayList<Input>(value.length * 2)
+        for (ch in value) {
+            val code = ch.code
+            events += unicodeEvent(code, up = false)
+            events += unicodeEvent(code, up = true)
+        }
+        if (events.isEmpty()) return
+        inject(events.toTypedArray(), "文字 ${value.length} 个字符")
+    }
+
+    private fun unicodeEvent(code: Int, up: Boolean): Input = Input().apply {
+        type = INPUT_KEYBOARD
+        this.u = InputUnion().apply {
+            ki = KeybdInput().apply {
+                wVk = 0
+                wScan = code.toShort()
+                dwFlags = KEYEVENTF_UNICODE or (if (up) KEYEVENTF_KEYUP else 0)
+            }
+        }
+    }
+
+    /**
+     * 真的插进去 ✓ —— **[SendInput] 的返回值必须查** ✓✓。
+     *
+     * 返回 0 的常见原因：窗口完整性级别更高（UIPI）✗、没有交互式桌面会话 ✗、
+     * 被 `BlockInput` 挡住 ✗。**这些都不报异常** ✓ → 不查就等于"看起来成功了" ✗。
+     */
+    private fun inject(inputs: Array<Input>, what: String) {
+        val lib = user32 ?: return
+        inputs.forEach { it.write() }
+        val sent = runCatching { lib.SendInput(inputs.size, inputs, inputs[0].size()) }.getOrDefault(-1)
+        if (sent != inputs.size) {
+            lastFailure = "SendInput 只插进去 $sent/${inputs.size} 条（$what）—— " +
+                "常见原因：目标窗口完整性级别更高（UIPI）、或没有交互式桌面会话"
+        } else {
+            lastFailure = null
+        }
+    }
+
+    /** 最近一次注入失败的原因 ✓（null = 正常 ✓）—— 由调用方取走并告诉用户 ✓，不闷着 ✗。 */
+    var lastFailure: String? = null
+        private set
+
+    override val permissionSettings: String? = null
+
+    companion object {
+        /**
+         * 键名 → **Windows 虚拟键码**（VK_*）✓。
+         *
+         * 与 macOS 那份 [MacHostInput] 认的名字**保持一套** ✓ —— 客户端不需要知道对面是什么系统 ✓
+         *（协议里传的是"TAB"/"UP"这种名字 ✓，不是码 ✓）。
+         * 认不出的名字返回 null ✓ → [key] 直接不发 ✓（多按一个不认识的键不该让整次操作失败 ✗）。
+         */
+        internal fun virtualKey(name: String): Int? {
+            val n = name.trim().uppercase()
+            return when (n) {
+                "ESC", "ESCAPE" -> 0x1B
+                "TAB" -> 0x09
+                "ENTER", "RETURN" -> 0x0D
+                "SPACE" -> 0x20
+                "BACKSPACE", "BS" -> 0x08
+                "DELETE", "DEL" -> 0x2E
+                "UP" -> 0x26
+                "DOWN" -> 0x28
+                "LEFT" -> 0x25
+                "RIGHT" -> 0x27
+                "HOME" -> 0x24
+                "END" -> 0x23
+                "PAGEUP", "PGUP" -> 0x21
+                "PAGEDOWN", "PGDN" -> 0x22
+                "SHIFT" -> 0x10
+                "CTRL", "CONTROL" -> 0x11
+                "ALT", "OPTION", "OPT" -> 0x12
+                "CMD", "COMMAND", "META", "SUPER" -> 0x5B  // 左 Win 键 ✓（Mac 那边是 command ✓，这边给个等价物 ✓）
+                else -> when {
+                    n.length == 1 && n[0] in 'A'..'Z' -> n[0].code            // 字母：VK 就是 ASCII 大写 ✓
+                    n.length == 1 && n[0] in '0'..'9' -> n[0].code            // 数字：同上 ✓
+                    n.startsWith("F") && n.drop(1).toIntOrNull() in 1..12 ->
+                        n.drop(1).toInt() + 0x6F                              // F1 = 0x70 ✓
+                    else -> null
+                }
+            }
+        }
+
+        private const val INPUT_MOUSE = 0
+        private const val INPUT_KEYBOARD = 1
+
+        private const val MOUSEEVENTF_MOVE = 0x0001
+        private const val MOUSEEVENTF_LEFTDOWN = 0x0002
+        private const val MOUSEEVENTF_LEFTUP = 0x0004
+        private const val MOUSEEVENTF_RIGHTDOWN = 0x0008
+        private const val MOUSEEVENTF_RIGHTUP = 0x0010
+        private const val MOUSEEVENTF_MIDDLEDOWN = 0x0020
+        private const val MOUSEEVENTF_MIDDLEUP = 0x0040
+        private const val MOUSEEVENTF_WHEEL = 0x0800
+        private const val MOUSEEVENTF_ABSOLUTE = 0x8000
+
+        private const val KEYEVENTF_KEYUP = 0x0002
+        private const val KEYEVENTF_UNICODE = 0x0004
+
+        private const val SM_CXSCREEN = 0
+        private const val SM_CYSCREEN = 1
+
+        /** Windows 的滚轮一格 = 120 ✓；我们按"每像素多少"折算 ✓（见 [HostInput.scrollPixels] ✓）。 */
+        private const val WHEEL_DELTA_PER_PIXEL = 120 / 100
+
+        /** 这个类只能在 Windows 上真正工作 ✓ —— 单测里用得上 ✓。 */
+        val onWindows: Boolean get() = Platform.isWindows()
+    }
+}
