@@ -701,10 +701,11 @@ class AirSession(
         }
     }
 
-    fun fileDownload(path: String) {
+    /** 下载（[fromChunk] > 0 = **断点续传** ✓：从第几块开始 ✓，块号是绝对的 ✓）。 */
+    fun fileDownload(path: String, fromChunk: Int = 0) {
         if (path.isBlank()) return
         scope.launch {
-            runCatching { send(encodeMessage(FileDownload(path))) }
+            runCatching { send(encodeMessage(FileDownload(path, fromChunk))) }
                 .onFailure { notifyError("下载失败：${it.message}") }
         }
     }

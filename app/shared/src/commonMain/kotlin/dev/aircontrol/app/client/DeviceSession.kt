@@ -153,6 +153,16 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 下载状态一行（进度 / 存到哪了 / 失败原因）。空 = 没在下载。 */
     var downloadNote: String = ""
 
+    /**
+     * 断点续传要记住的三件事 ✓（见 `DownloadResume` 的注释 ✓）：
+     * **下的哪个文件**、**已经拿到几块/多少字节**、**上次是不是断在半路**。
+     */
+    private var dlPath: String = ""
+    private var dlChunks: Int = 0
+    private var dlBytes: Long = 0
+    private var dlInterrupted: Boolean = false
+    private var dlResuming: Boolean = false
+
     /** 写回结果一行（成功带备份路径；失败说原因）。 */
     var fileWriteNote: String = ""
 
@@ -207,7 +217,16 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                     // 只读操作，服务端只把结果推回来，不产生任何写。
                     session.listAiProfiles()
                 }
-                SessionState.CLOSED -> stopKeepAlive()
+                SessionState.CLOSED -> {
+                    stopKeepAlive()
+                    // 下到一半断了要**当场说清** ✓ —— 不然用户只看到进度停住不动 ✓，
+                    // 既不知道断没断、也不知道"再点一次能接着下" ✓。
+                    if (downloadBuffer != null && dlPath.isNotBlank()) {
+                        dlInterrupted = true
+                        downloadNote = dev.aircontrol.app.files.DownloadResume
+                            .interruptedNote(dlChunks, dlBytes)
+                    }
+                }
                 else -> Unit
             }
             changed()
@@ -378,8 +397,14 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      */
     private fun onDownloadChunk(chunk: FileChunk) {
         val buf = downloadBuffer ?: java.io.ByteArrayOutputStream().also { downloadBuffer = it }
-        if (chunk.index == 0) buf.reset()
-        runCatching { buf.write(java.util.Base64.getDecoder().decode(chunk.dataBase64)) }
+        // ⚠️ **不能只看 `index == 0` 就清缓冲** ✗✓（2026-09-23 续传时发现的坑 ✓）：
+        // 续传那一批的**首块 index 是 N > 0** ✓ —— 这时候清掉 = 把已经下好的前半截扔了 ✗，
+        // 文件就少一截 ✓。只有"这次是从头下"（dlResuming == false）才清 ✓。
+        if (chunk.index == 0 && !dlResuming) buf.reset()
+        val payload = runCatching { java.util.Base64.getDecoder().decode(chunk.dataBase64) }.getOrDefault(ByteArray(0))
+        buf.write(payload)
+        dlChunks = maxOf(dlChunks, chunk.index + 1)
+        dlBytes = buf.size().toLong()
         downloadName = chunk.path.substringAfterLast('/').substringAfterLast('\\')
         downloadTotal = chunk.totalBytes
         if (!chunk.eof) {
@@ -390,6 +415,8 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         // 最后一块：存盘
         val bytes = buf.toByteArray()
         downloadBuffer = null
+        dlInterrupted = false
+        dlResuming = false
         val saved = dev.aircontrol.app.files.saveDownloadedFile(downloadName, bytes)
         downloadNote = when (saved) {
             is dev.aircontrol.app.files.SaveResult.Ok ->
@@ -402,10 +429,26 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 下载那台机器上的一个文件（分块回来，攒齐了才存盘 —— 见 onDownloadChunk）。 */
     fun fileDownload(path: String) {
         if (path.isBlank()) return
-        downloadBuffer = null
-        downloadNote = "正在下载…"
+        val plan = dev.aircontrol.app.files.DownloadResume.plan(
+            path,
+            dev.aircontrol.app.files.DownloadResume.State(dlPath, dlChunks, dlInterrupted),
+        )
+        dlResuming = plan.resuming
+        if (!plan.keepPartial) {
+            // 换了文件 / 上次下完了 / 什么都没收到 → 旧缓冲必须清掉 ✗（否则新文件接在旧内容后面 ✓）
+            downloadBuffer = null
+            dlChunks = 0
+            dlBytes = 0
+        }
+        dlPath = path
+        dlInterrupted = false
+        downloadNote = if (plan.resuming) {
+            dev.aircontrol.app.files.DownloadResume.resumingNote(plan.fromChunk, dlBytes)
+        } else {
+            "正在下载…"
+        }
         changed()
-        session.fileDownload(path)
+        session.fileDownload(path, plan.fromChunk)
     }
 
     /**
