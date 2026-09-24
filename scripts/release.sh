@@ -660,6 +660,18 @@ apk_version() {
 apk_min_sdk() {
     local apk="$1" v=""
     local aapt
+      # ⚠️ **ANDROID_HOME 没设时要说出真正的原因** ✓✓（2026-09-25 修）。
+      #
+      # 实测踩到 ✓：我只设了 JAVA_HOME 就跑发布 ✓ → 这里找不到 aapt2 ✓ → 返回空 ✓ →
+      # 上层报的是"读不出 APK 的最低 Android 版本" ✗ —— 听起来像 **APK 有问题** ✓，
+      # 而其实 APK 好好的 ✓，问题在**环境变量**上 ✓
+      #（同一个 APK，设上 ANDROID_HOME 立刻就过了 ✓）。
+      # 这正是本项目最忌讳的那类反馈 ✓：**报错指向了错误的嫌疑人** ✗。
+      if [ -z "${ANDROID_HOME:-}" ]; then
+          echo "❌ 没设 ANDROID_HOME，找不到 aapt2 去读 minSdk —— **APK 本身没问题** ✓。" >&2
+          echo "   设上再跑： export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools" >&2
+          return 2
+      fi
     for cand in "${ANDROID_HOME:-}/build-tools"/*/aapt2 "${ANDROID_HOME:-}/build-tools"/*/aapt; do
         [ -x "$cand" ] && aapt="$cand" && break
     done
