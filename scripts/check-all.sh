@@ -48,6 +48,11 @@ step "daemon：协议镜像 / 往返 / 审批往返 / 合并规则" \
     --tests '*ProtocolMirrorTest' --tests '*ProtocolRoundTripTest' \
     --tests '*ApprovalRoundTripTest' --tests '*AcpMergeRuleTest'
 
+# 第 11 项：**脚本自己得能解析** ✓（2026-09-23 补的空档 ✗）——
+# 实测：解合并冲突时把标记留在了 release.sh 里，而当时 10 项**全绿** ✗✓。
+step "shell 脚本语法 / 冲突标记" \
+    ./scripts/check-shell-syntax.sh
+
 step "app：转录合并规则" \
     ./gradlew -p app :shared:testDebugUnitTest --console=plain
 
