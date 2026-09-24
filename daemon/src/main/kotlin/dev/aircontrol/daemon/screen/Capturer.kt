@@ -93,6 +93,42 @@ class ScreenCaptureKitCapturer(maxWidth: Int) : Capturer {
             // 行可能有填充，逐行取
             for (y in 0 until h) ptr.read((y.toLong() * bpr), out, y * w, w)
         }
+        // ⚠️⚠️ **缩放到请求的尺寸** ✓✓（2026-09-25 修，这是个真 bug ✓）。
+        //
+        // 起因（真机日志 ✓）：
+        // ```
+        // /screen attach 640x416 @1fps 采集=ScreenCaptureKit 原生采集（640x416，maxWidth=640）✓
+        // 采集失败：帧大小 **1064960** 与 **640x416** 不符 ✗     ← 1064960 = 1280×832 ✓（屏幕原尺寸）
+        // 连续失败 3 次，结束本连接 → 界面上就是"画面出不来" ✗
+        // ```
+        // 根因 ✓：**`SCScreenshotManager` 不理会 `SCStreamConfiguration` 的 width/height** ✗ ——
+        // 那两项是给 `SCStream` 用的 ✓；截图这条路**永远返回屏幕原尺寸** ✓。
+        // 于是 `ac_capture_width()` 报的是**请求的** 640 ✓（`TileDiffer` 按 640×416 建 ✓），
+        // 实际帧却是 **1280×832** ✗ → 对不上 → **省流量模式整条黑掉** ✗。
+        //
+        // 🔑 关键线索是"**两个后端行为不一致**" ✓：**AWT 那条早就会缩放** ✓（`AwtCapturer.scaleTo` ✓），
+        // 所以 AWT 在省流量下**是好的** ✓，只有原生这条坏 ✗ ——
+        // 同一件事两个实现两种行为，正是这个项目反复吃亏的地方 ✓
+        //（守卫里专门有一条"两个扫描器行为一致" ✓，就是这个道理 ✓）。
+        //
+        // 为什么修在 Kotlin 而不是 `.m` ✓：要保证的是"**交付给上层的尺寸 = 承诺给上层的尺寸**" ✓，
+        // 而"承诺"（[width]/[height]）本来就来自 Kotlin 这边 ✓；改这里**不用重发 dylib** ✓。
+        return if (w == width && h == height) out else scaleRgb(out, w, h, width, height)
+    }
+
+    /** 把原生缓冲区读成 `IntArray`（0xRRGGBB ✓）。 */
+    private fun readPixels(raw: ByteArray, w: Int, h: Int, bpr: Int): IntArray {
+        val out = IntArray(w * h)
+        for (y in 0 until h) {
+            val row = y * bpr
+            for (x in 0 until w) {
+                val o = row + x * 4
+                val b = raw[o].toInt() and 0xFF
+                val g = raw[o + 1].toInt() and 0xFF
+                val r = raw[o + 2].toInt() and 0xFF
+                out[y * w + x] = (r shl 16) or (g shl 8) or b
+            }
+        }
         return out
     }
 
@@ -293,4 +329,31 @@ internal fun explainCaptureCode(rc: Int): String {
         else -> ""
     }
     return "ScreenCaptureKit 采集失败：$what（rc=$rc）$likely"
+}
+
+/**
+ * 把一帧按**最近邻**缩放到目标尺寸 ✓✓（纯函数 ✓，单独测 ✓）。
+ *
+ * 为什么要它 ✓：`SCScreenshotManager` 不理会配置里的宽高 ✗（见 `ScreenCaptureKitCapturer.capture` 的注释 ✓），
+ * 所以"请求 640 宽"和"拿到 1280 宽"是常态 ✓ —— 上层（`TileDiffer`）按**承诺的**尺寸收帧 ✓，
+ * 于是必须在这里**把尺寸对齐** ✓，否则整条流会被判成"帧大小不符"而黑掉 ✗。
+ *
+ * 最近邻够用 ✓：这一层是**带宽优化**（省流量 = 少传几倍字节 ✓），不是画质优化 ✓；
+ * 而且真要在这一层做双线性，代价会落在**每一帧**上 ✓（1fps 时无所谓，5fps 全屏时就明显了 ✓）。
+ * 画质那件事另有 Encoder 的 q 档在管 ✓。
+ */
+internal fun scaleRgb(src: IntArray, sw: Int, sh: Int, dw: Int, dh: Int): IntArray {
+    if (sw == dw && sh == dh) return src
+    if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return src
+    val out = IntArray(dw * dh)
+    for (y in 0 until dh) {
+        val sy = (y.toLong() * sh / dh).toInt().coerceIn(0, sh - 1)
+        val srcRow = sy * sw
+        val dstRow = y * dw
+        for (x in 0 until dw) {
+            val sx = (x.toLong() * sw / dw).toInt().coerceIn(0, sw - 1)
+            out[dstRow + x] = src[srcRow + sx]
+        }
+    }
+    return out
 }
