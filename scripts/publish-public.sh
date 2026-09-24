@@ -891,6 +891,31 @@ echo "==> 发布 ${TAG} 到 ${PUBLIC_REPO}"
 # 于是停在半发布状态 —— 文档已推到公开仓、`latest.json` 已指向新版本，
 # 但 release 和产物都没上传（用户看到新版本号却下载不到东西）。
 # 这类 TLS 握手超时是**瞬时**的，重试一次通常就好。
+# ── 网络：默认照系统走，**失败才去掉代理** ──────────────────────────────────
+#
+# 用户定的规矩（原话）：
+#   默认走系统的网络 —— 它是代理就代理，它不是就不是。
+#   但是遇到网络问题，先去掉代理。还是不通就提示网络不通。
+#
+# 实测（2026-09-23）：这台机器系统里配了代理 127.0.0.1:7890，而那个代理**转发是坏的**
+# （TCP 收下、不往外送）→ gh / git push / curl 全都"超时" → 一次发布在上传那步挂了，
+# 报的还是含糊的网络错误。而同一时刻**直连是好的**（api.github.com 0.48 秒 200）。
+#
+# 所以这里做一次**探测**：先按系统设置试一下 GitHub；不通、而去掉代理能通，
+# 就把代理从本脚本的环境里摘掉，并**说清楚为什么**（不静默改行为）。
+if [ "${AIRCONTROL_NO_PROXY_PROBE:-0}" != "1" ] && [ -n "${http_proxy:-}${https_proxy:-}${HTTP_PROXY:-}${HTTPS_PROXY:-}${all_proxy:-}${ALL_PROXY:-}" ]; then
+    if ! curl -s -o /dev/null --max-time 6 https://api.github.com/ 2>/dev/null; then
+        if env -u http_proxy -u https_proxy -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY \
+                curl -s -o /dev/null --max-time 8 https://api.github.com/ 2>/dev/null; then
+            echo "⚠️  系统网络（走代理）连不上 GitHub —— **去掉代理直连是通的**，本次发布改用直连 ✓"
+            echo "    （这就是「遇到网络问题先去掉代理」那条规矩；代理没坏就不会走到这里 ✓）"
+            unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+        else
+            echo "⚠️  系统网络连不上 GitHub，去掉代理也不行 —— 会把失败如实报出来 ✓"
+        fi
+    fi
+fi
+
 gh_retry() {
     local attempt=1
     while :; do
