@@ -36,6 +36,7 @@ NOTES_FILE=""
 DRY_RUN=0
 SKIP_GITHUB=0
 SKIP_GITEE=0
+ALLOW_MISSING_TMUX=0
 SYNC_DOCS=1
 
 while [ $# -gt 0 ]; do
@@ -49,6 +50,8 @@ while [ $# -gt 0 ]; do
         # 只发 GitHub（Gitee 够不着时用）—— 与 --skip-github 对称 ✓
         # 用户的话："上传如果某个网络不通就另外一个" ✓
         --skip-gitee) SKIP_GITEE=1; shift ;;
+        # 明知道包里没有 tmux 也要发 —— 默认**不允许** ✓，见下面的内容级闸。
+        --allow-missing-tmux) ALLOW_MISSING_TMUX=1; shift ;;
         -h|--help)  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*)         echo "未知参数：$1" >&2; exit 2 ;;
         *)          VERSION="$1"; shift ;;
@@ -825,6 +828,47 @@ if [ "$SYNC_DOCS" = 1 ]; then
     fi
 fi
 
+# ── 1.5 tmux 内容级闸 ────────────────────────────────────────────────────────
+#
+# 为什么要有这道闸（**实测踩过两次** ✗）：
+#   docs/distribution.md §2.5 对用户承诺的是"tmux 随包发、完全不需要网络" ✓。
+#   而 tmux 是从 GitHub Releases 下的 ✗ —— 网络一抽风，打出来的包就**没有 tmux** ✗，
+#   发布脚本**只警告不拦** ✓ → 于是 0.1.62 那一版真的把"没带 tmux 的 linux 与
+#   macos-x64 包"发出去了 ✗✗（用户装 tmux 时又得联网，而国内对它时通时断 ✓）。
+#
+# 所以改成**看包里的内容**（比标记文件结实 ✓ —— 标记文件会被下一次打包清掉 ✓）：
+# 每个 `aircontrol-daemon-*.zip`（Windows 除外 —— 那边不用 tmux ✓）里必须能找到 tmux ✓。
+# 真要在缺 tmux 的情况下发（比如明知网络不行、又必须发），显式给 --allow-missing-tmux ✓。
+tmux_missing=()
+for z in "$ART_DIR"/aircontrol-daemon-*.zip; do
+    [ -f "$z" ] || continue
+    case "$(basename "$z")" in
+        *windows*) continue ;;   # Windows 包不带 tmux，是正常的 ✓
+    esac
+    # ⚠️ **不要写成 `unzip … | grep -q tmux`**：`grep -q` 一命中就关管道 ✗，
+    # unzip 拿到 SIGPIPE（141 ✓），而本脚本开头是 `set -o pipefail` ✓ →
+    # 整条管道被判成失败 ✗ → **有 tmux 的包也会被报成 "missing"** ✗✓（第一版就这么错了 ✓）。
+    # 先把清单收进变量，再在变量里找 —— 没有管道，也就没有 SIGPIPE ✓。
+    listing="$(unzip -l "$z" 2>/dev/null || true)"
+    case "$listing" in
+        *tmux*) ;;
+        *) tmux_missing+=("$(basename "$z")") ;;
+    esac
+done
+if [ "${#tmux_missing[@]}" -gt 0 ]; then
+    if [ "$ALLOW_MISSING_TMUX" = 1 ]; then
+        echo "⚠️  这些包**没有 tmux**，但 --allow-missing-tmux 明确要求照发：${tmux_missing[*]}"
+        echo "    用户体验会打折：他们装 tmux 时要自己联网（国内时通时断）。"
+    else
+        echo "❌ 这些包**没有 tmux**：${tmux_missing[*]}" >&2
+        echo "   docs/distribution.md §2.5 承诺的是「随包发、完全不需要网络」✓，" >&2
+        echo "   就这么发出去等于**悄悄破坏一条已写进文档的承诺** ✗。" >&2
+        echo "   多半是 GitHub 下载抽风 ✓ —— 重跑打包即可（网络好一点的时候 ✓）。" >&2
+        echo "   确实必须照发就显式加 --allow-missing-tmux ✓（会打警告，但不再拦）。" >&2
+        exit 1
+    fi
+fi
+
 # ── 2. 收集本版本的产物 ───────────────────────────────────────────────────────
 
 # **只挑本版本的**：早先用 *.zip 通配，把上一版的包也传了上去（真踩过）。
@@ -847,6 +891,31 @@ echo "==> 发布 ${TAG} 到 ${PUBLIC_REPO}"
 # 于是停在半发布状态 —— 文档已推到公开仓、`latest.json` 已指向新版本，
 # 但 release 和产物都没上传（用户看到新版本号却下载不到东西）。
 # 这类 TLS 握手超时是**瞬时**的，重试一次通常就好。
+# ── 网络：默认照系统走，**失败才去掉代理** ──────────────────────────────────
+#
+# 用户定的规矩（原话）：
+#   默认走系统的网络 —— 它是代理就代理，它不是就不是。
+#   但是遇到网络问题，先去掉代理。还是不通就提示网络不通。
+#
+# 实测（2026-09-23）：这台机器系统里配了代理 127.0.0.1:7890，而那个代理**转发是坏的**
+# （TCP 收下、不往外送）→ gh / git push / curl 全都"超时" → 一次发布在上传那步挂了，
+# 报的还是含糊的网络错误。而同一时刻**直连是好的**（api.github.com 0.48 秒 200）。
+#
+# 所以这里做一次**探测**：先按系统设置试一下 GitHub；不通、而去掉代理能通，
+# 就把代理从本脚本的环境里摘掉，并**说清楚为什么**（不静默改行为）。
+if [ "${AIRCONTROL_NO_PROXY_PROBE:-0}" != "1" ] && [ -n "${http_proxy:-}${https_proxy:-}${HTTP_PROXY:-}${HTTPS_PROXY:-}${all_proxy:-}${ALL_PROXY:-}" ]; then
+    if ! curl -s -o /dev/null --max-time 6 https://api.github.com/ 2>/dev/null; then
+        if env -u http_proxy -u https_proxy -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY \
+                curl -s -o /dev/null --max-time 8 https://api.github.com/ 2>/dev/null; then
+            echo "⚠️  系统网络（走代理）连不上 GitHub —— **去掉代理直连是通的**，本次发布改用直连 ✓"
+            echo "    （这就是「遇到网络问题先去掉代理」那条规矩；代理没坏就不会走到这里 ✓）"
+            unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+        else
+            echo "⚠️  系统网络连不上 GitHub，去掉代理也不行 —— 会把失败如实报出来 ✓"
+        fi
+    fi
+fi
+
 gh_retry() {
     local attempt=1
     while :; do
@@ -906,171 +975,171 @@ else
     if [ -z "$GITEE_TOKEN" ]; then
         echo "⚠️  没有 Gitee 令牌，跳过 Gitee。设 GITEE_ACCESS_TOKEN 后重跑本脚本即可（GitHub 侧不会重复发）。" >&2
     else
-        echo "==> 发布 ${TAG} 到 Gitee（${GITEE_REPO}）"
-        api="https://gitee.com/api/v5/repos/${GITEE_REPO}"
+    echo "==> 发布 ${TAG} 到 Gitee（${GITEE_REPO}）"
+    api="https://gitee.com/api/v5/repos/${GITEE_REPO}"
 
-        gitee_id() {
-            python3 -c 'import sys,json
-    try:
-        print(json.load(sys.stdin).get("id",""))
-    except Exception: print("")'
-        }
+    gitee_id() {
+        python3 -c 'import sys,json
+try:
+    print(json.load(sys.stdin).get("id",""))
+except Exception: print("")'
+    }
 
-        rid="$(curl -sS -m 30 "$api/releases/tags/$TAG?access_token=$GITEE_TOKEN" 2>/dev/null | gitee_id || true)"
+    rid="$(curl -sS -m 30 "$api/releases/tags/$TAG?access_token=$GITEE_TOKEN" 2>/dev/null | gitee_id || true)"
 
-        # Gitee 的附件对象**只有 name 和 browser_download_url，没有 id**，
-        # 无法单独替换某个附件。重发同一版本只能整条删掉重建，
-        # 否则会留下上一次构建的包——发出去的 0.1.2 就曾带着已修的 bug。
-        # ⚠️ **已存在就更新，绝不删了重建。**
-        #
-        # Gitee 删 release **不会删 git tag** ✗ —— 而用**已存在的 tag** 再建
-        # release 会失败（API 原话："验证错误，该标签已经存在发行版"）。
-        #
-        # 更糟的是**查 release 那一步没带 token** → 回 404 → `rid` 永远为空
-        # → 永远走"创建"分支 → 必然失败 → 打一句含糊的
-        # "⚠️ Gitee Release 没建成（令牌权限？仓库不存在？）" → **继续走**
-        # → 附件一个都没传 → 最后照样报"发布完成" ✗✗
-        #
-        # 实测后果：0.1.43 / 0.1.44 / 0.1.45 **三个版本全都没有附件**，
-        # 用户自己发现下载 404 才知道。**静默失败比构建失败糟得多。**
-        if [ -n "$rid" ]; then
-            echo "    Release 已存在，更新说明"
-            curl -sS -m 60 -X PATCH "$api/releases/$rid" \
-                --data-urlencode "access_token=$GITEE_TOKEN" \
-                --data-urlencode "body=$(head -c 2000 "$NOTES_FILE" 2>/dev/null)" \
-                >/dev/null 2>&1 || true
+    # Gitee 的附件对象**只有 name 和 browser_download_url，没有 id**，
+    # 无法单独替换某个附件。重发同一版本只能整条删掉重建，
+    # 否则会留下上一次构建的包——发出去的 0.1.2 就曾带着已修的 bug。
+    # ⚠️ **已存在就更新，绝不删了重建。**
+    #
+    # Gitee 删 release **不会删 git tag** ✗ —— 而用**已存在的 tag** 再建
+    # release 会失败（API 原话："验证错误，该标签已经存在发行版"）。
+    #
+    # 更糟的是**查 release 那一步没带 token** → 回 404 → `rid` 永远为空
+    # → 永远走"创建"分支 → 必然失败 → 打一句含糊的
+    # "⚠️ Gitee Release 没建成（令牌权限？仓库不存在？）" → **继续走**
+    # → 附件一个都没传 → 最后照样报"发布完成" ✗✗
+    #
+    # 实测后果：0.1.43 / 0.1.44 / 0.1.45 **三个版本全都没有附件**，
+    # 用户自己发现下载 404 才知道。**静默失败比构建失败糟得多。**
+    if [ -n "$rid" ]; then
+        echo "    Release 已存在，更新说明"
+        curl -sS -m 60 -X PATCH "$api/releases/$rid" \
+            --data-urlencode "access_token=$GITEE_TOKEN" \
+            --data-urlencode "body=$(head -c 2000 "$NOTES_FILE" 2>/dev/null)" \
+            >/dev/null 2>&1 || true
+    else
+        create_resp="$(curl -sS -m 60 -X POST "$api/releases" \
+            --data-urlencode "access_token=$GITEE_TOKEN" \
+            --data-urlencode "tag_name=$TAG" \
+            --data-urlencode "name=$TAG" \
+            --data-urlencode "body=$(head -c 2000 "$NOTES_FILE")" \
+            --data-urlencode "target_commitish=${GITEE_BRANCH:-main}" 2>&1)"
+        rid="$(printf '%s' "$create_resp" | gitee_id)"
+        if [ -z "$rid" ]; then
+            echo "    ❌ Gitee Release 建不出来" >&2
+            printf '%s\n' "$create_resp" | head -c 500 | sed 's/^/       /' >&2
+            exit 1
+        fi
+    fi
+    # rid 到这里**一定有值**：要么查到了已存在的，要么刚建出来。
+    # 建不出来上面已经 exit 1，不会再往下走到这里。
+    #
+    # ⚠️ **Gitee 不能替换单个附件**：assets 只有 name / browser_download_url，
+    # **没有 id**，也就没有"删掉这一个再传"的接口。重复上传只会**再挂一份同名的**
+    # （实测踩到：SHA-256SUMS 在 v0.1.45 上挂了两份）。
+    # 所以先取一次已有附件名，同名的跳过。
+    existing_names="$(curl -sS -m 40 "$api/releases/$rid?access_token=$GITEE_TOKEN" 2>/dev/null \
+        | python3 -c 'import sys,json
+try:
+    for a in (json.load(sys.stdin).get("assets") or []): print(a.get("name",""))
+except Exception: pass')"
+
+    for f in "${ASSETS[@]}"; do
+        name="$(basename "$f")"
+        if printf '%s\n' "$existing_names" | grep -Fxq "$name"; then
+            echo "    跳过 ${name}（同名附件已存在；Gitee 无附件级删除接口）"
+            continue
+        fi
+        printf "    传 %s … " "$name"
+        resp="$(curl -sS -m 600 -X POST "$api/releases/$rid/attach_files" \
+            -F "access_token=$GITEE_TOKEN" -F "file=@$f" 2>&1)"
+        if printf '%s' "$resp" | grep -q "browser_download_url"; then
+            echo "✅"
         else
-            create_resp="$(curl -sS -m 60 -X POST "$api/releases" \
-                --data-urlencode "access_token=$GITEE_TOKEN" \
-                --data-urlencode "tag_name=$TAG" \
-                --data-urlencode "name=$TAG" \
-                --data-urlencode "body=$(head -c 2000 "$NOTES_FILE")" \
-                --data-urlencode "target_commitish=${GITEE_BRANCH:-main}" 2>&1)"
-            rid="$(printf '%s' "$create_resp" | gitee_id)"
-            if [ -z "$rid" ]; then
-                echo "    ❌ Gitee Release 建不出来" >&2
-                printf '%s\n' "$create_resp" | head -c 500 | sed 's/^/       /' >&2
-                exit 1
-            fi
+            # **失败必须响**。静默失败比构建失败糟得多：脚本报"发布完成"、
+            # 平台上一个附件都没有，用户下载 404 才发现
+            #（0.1.43 / 0.1.44 / 0.1.45 就是这么丢的）。
+            echo "❌ 上传失败"
+            printf '%s\n' "$resp" | head -c 400 | sed 's/^/       /' >&2
+            exit 1
         fi
-        # rid 到这里**一定有值**：要么查到了已存在的，要么刚建出来。
-        # 建不出来上面已经 exit 1，不会再往下走到这里。
-        #
-        # ⚠️ **Gitee 不能替换单个附件**：assets 只有 name / browser_download_url，
-        # **没有 id**，也就没有"删掉这一个再传"的接口。重复上传只会**再挂一份同名的**
-        # （实测踩到：SHA-256SUMS 在 v0.1.45 上挂了两份）。
-        # 所以先取一次已有附件名，同名的跳过。
-        existing_names="$(curl -sS -m 40 "$api/releases/$rid?access_token=$GITEE_TOKEN" 2>/dev/null \
-            | python3 -c 'import sys,json
-    try:
-        for a in (json.load(sys.stdin).get("assets") or []): print(a.get("name",""))
-    except Exception: pass')"
+    done
+    # ── 只保留最新 N 个 release ──
+    #
+    # 「只保留最新 3 个」是明确要求：Gitee 免费附件配额 1 GB，
+    # 三个平台约 47 MB/版本，不清理迟早撑满——0.1.43~45 就曾因为
+    # 配额耗尽而**一个附件都没传上去**，还静默报了发布完成。
+    #
+    # 列表是**旧的在前**，所以保留末尾 N 个；当前 TAG 无论如何都保留
+    # （宁可多留一个，也绝不删掉刚发布的这个）。
+    KEEP_RELEASES="${AIRCONTROL_KEEP_RELEASES:-3}"
+    stale="$(curl -sS -m 40 "$api/releases?access_token=$GITEE_TOKEN&per_page=100" 2>/dev/null \
+        | KEEP="$KEEP_RELEASES" CURRENT="$TAG" python3 -c 'import sys,json,os
+try:
+    rs = json.load(sys.stdin)
+except Exception:
+    rs = []
+keep = {r.get("tag_name") for r in rs[-int(os.environ["KEEP"]):]}
+keep.add(os.environ["CURRENT"])
+for r in rs:
+    if r.get("tag_name") not in keep:
+        print(r.get("id",""), r.get("tag_name",""))')"
 
-        for f in "${ASSETS[@]}"; do
-            name="$(basename "$f")"
-            if printf '%s\n' "$existing_names" | grep -Fxq "$name"; then
-                echo "    跳过 ${name}（同名附件已存在；Gitee 无附件级删除接口）"
-                continue
-            fi
-            printf "    传 %s … " "$name"
-            resp="$(curl -sS -m 600 -X POST "$api/releases/$rid/attach_files" \
-                -F "access_token=$GITEE_TOKEN" -F "file=@$f" 2>&1)"
-            if printf '%s' "$resp" | grep -q "browser_download_url"; then
-                echo "✅"
+    if [ -n "$stale" ]; then
+        echo "    清理旧 release（只留最新 ${KEEP_RELEASES} 个）"
+        while read -r oid otag; do
+            [ -n "$oid" ] || continue
+            # ⚠️ token 必须在**查询参数**里：放 body 会回 404 Not Found Project
+            code="$(curl -sS -m 60 -X DELETE "$api/releases/$oid?access_token=$GITEE_TOKEN" \
+                -o /dev/null -w '%{http_code}' 2>/dev/null || echo 000)"
+            if [ "$code" = "204" ] || [ "$code" = "200" ]; then
+                echo "      已删 ${otag}"
             else
-                # **失败必须响**。静默失败比构建失败糟得多：脚本报"发布完成"、
-                # 平台上一个附件都没有，用户下载 404 才发现
-                #（0.1.43 / 0.1.44 / 0.1.45 就是这么丢的）。
-                echo "❌ 上传失败"
-                printf '%s\n' "$resp" | head -c 400 | sed 's/^/       /' >&2
-                exit 1
+                echo "      ⚠️  删 ${otag} 失败（HTTP ${code}）" >&2
             fi
-        done
-        # ── 只保留最新 N 个 release ──
-        #
-        # 「只保留最新 3 个」是明确要求：Gitee 免费附件配额 1 GB，
-        # 三个平台约 47 MB/版本，不清理迟早撑满——0.1.43~45 就曾因为
-        # 配额耗尽而**一个附件都没传上去**，还静默报了发布完成。
-        #
-        # 列表是**旧的在前**，所以保留末尾 N 个；当前 TAG 无论如何都保留
-        # （宁可多留一个，也绝不删掉刚发布的这个）。
-        KEEP_RELEASES="${AIRCONTROL_KEEP_RELEASES:-3}"
-        stale="$(curl -sS -m 40 "$api/releases?access_token=$GITEE_TOKEN&per_page=100" 2>/dev/null \
-            | KEEP="$KEEP_RELEASES" CURRENT="$TAG" python3 -c 'import sys,json,os
-    try:
-        rs = json.load(sys.stdin)
-    except Exception:
-        rs = []
-    keep = {r.get("tag_name") for r in rs[-int(os.environ["KEEP"]):]}
-    keep.add(os.environ["CURRENT"])
-    for r in rs:
-        if r.get("tag_name") not in keep:
-            print(r.get("id",""), r.get("tag_name",""))')"
-
-        if [ -n "$stale" ]; then
-            echo "    清理旧 release（只留最新 ${KEEP_RELEASES} 个）"
-            while read -r oid otag; do
-                [ -n "$oid" ] || continue
-                # ⚠️ token 必须在**查询参数**里：放 body 会回 404 Not Found Project
-                code="$(curl -sS -m 60 -X DELETE "$api/releases/$oid?access_token=$GITEE_TOKEN" \
-                    -o /dev/null -w '%{http_code}' 2>/dev/null || echo 000)"
-                if [ "$code" = "204" ] || [ "$code" = "200" ]; then
-                    echo "      已删 ${otag}"
-                else
-                    echo "      ⚠️  删 ${otag} 失败（HTTP ${code}）" >&2
-                fi
-            done <<< "$stale"
-        fi
-
-        echo "    Gitee: https://gitee.com/${GITEE_REPO}/releases/tag/${TAG}"
+        done <<< "$stale"
     fi
 
+    echo "    Gitee: https://gitee.com/${GITEE_REPO}/releases/tag/${TAG}"
+fi
 
-    # ══ 核对：两侧附件都要齐，不齐就**失败** ══════════════════════════════════
-    #
-    # 这是这套流程里最重要的一步。前面每一步都可能"看起来成功"：
-    # create release 返回 0 却丢了附件、上传循环被跳过、Gitee 配额耗尽……
-    # 光看返回值分不出来。**唯一可靠的办法是回头数一遍。**
-    #
-    # 数不对就 exit 1，并且明说"别当作成功"——宁可让 CI 红，
-    # 也不能让人以为发好了、结果下载页是空的（0.1.46 就发生过）。
-    echo
-    echo "==> 核对发布结果"
 
-    # 核对**单独成脚本**（`scripts/check-release-assets.sh`），因为它有三种结局，
-    # 而原来那段只有两种 —— 把「查不到」也当成了「不够」✗：
-    # 0.1.57 那次上传日志 7 个全 ✅，这段却打印 `❌ GitHub 附件 0/7` + "别当作成功"，
-    # 把做成的事判成了失败。三种结局用**退出码**表达：0 齐了 / 1 确实不够 / 2 没核成。
-    want=${#ASSETS[@]}
-    verify_fail=0
-    set +e
-    # 令牌在这份脚本里叫 GITEE_TOKEN，核对脚本读的是 GITEE_ACCESS_TOKEN —— 显式传过去，
-    # 别让"名字不一样"变成"Gitee 那半被静默跳过"✗
-    GITEE_ACCESS_TOKEN="$GITEE_TOKEN" ./scripts/check-release-assets.sh \
-        --version "$VERSION" --tag "$TAG" \
-        --repo "$PUBLIC_REPO" --gitee "$GITEE_REPO" --want "$want"
-    verify_rc=$?
-    set -e
-    case "$verify_rc" in
-        0) : ;;
-        1) verify_fail=1 ;;
-        2)
-            echo >&2
-            echo "⚠️  **有一步没核成**（查询连续失败）—— 这不等于发布失败，也不等于没问题。" >&2
-            echo "    请自己核一眼（这正是'发完自己核五条'那条规矩的用处）：" >&2
-            echo "      gh release view $TAG --repo $PUBLIC_REPO --json assets -q '.assets[].name'" >&2
-            ;;
-        *) echo "  ❌ 核对脚本自身出错（退出码 ${verify_rc}）" >&2; verify_fail=1 ;;
-    esac
+# ══ 核对：两侧附件都要齐，不齐就**失败** ══════════════════════════════════
+#
+# 这是这套流程里最重要的一步。前面每一步都可能"看起来成功"：
+# create release 返回 0 却丢了附件、上传循环被跳过、Gitee 配额耗尽……
+# 光看返回值分不出来。**唯一可靠的办法是回头数一遍。**
+#
+# 数不对就 exit 1，并且明说"别当作成功"——宁可让 CI 红，
+# 也不能让人以为发好了、结果下载页是空的（0.1.46 就发生过）。
+echo
+echo "==> 核对发布结果"
 
-    if [ "$verify_fail" != "0" ]; then
+# 核对**单独成脚本**（`scripts/check-release-assets.sh`），因为它有三种结局，
+# 而原来那段只有两种 —— 把「查不到」也当成了「不够」✗：
+# 0.1.57 那次上传日志 7 个全 ✅，这段却打印 `❌ GitHub 附件 0/7` + "别当作成功"，
+# 把做成的事判成了失败。三种结局用**退出码**表达：0 齐了 / 1 确实不够 / 2 没核成。
+want=${#ASSETS[@]}
+verify_fail=0
+set +e
+# 令牌在这份脚本里叫 GITEE_TOKEN，核对脚本读的是 GITEE_ACCESS_TOKEN —— 显式传过去，
+# 别让"名字不一样"变成"Gitee 那半被静默跳过"✗
+GITEE_ACCESS_TOKEN="$GITEE_TOKEN" ./scripts/check-release-assets.sh \
+    --version "$VERSION" --tag "$TAG" \
+    --repo "$PUBLIC_REPO" --gitee "$GITEE_REPO" --want "$want"
+verify_rc=$?
+set -e
+case "$verify_rc" in
+    0) : ;;
+    1) verify_fail=1 ;;
+    2)
         echo >&2
-        echo "❌ **发布没有真正完成**：附件不全，别当作成功。" >&2
-        echo "   重跑本脚本即可补齐（GitHub 用 --clobber、Gitee 跳过已存在的同名文件）。" >&2
-        exit 1
-    fi
+        echo "⚠️  **有一步没核成**（查询连续失败）—— 这不等于发布失败，也不等于没问题。" >&2
+        echo "    请自己核一眼（这正是'发完自己核五条'那条规矩的用处）：" >&2
+        echo "      gh release view $TAG --repo $PUBLIC_REPO --json assets -q '.assets[].name'" >&2
+        ;;
+    *) echo "  ❌ 核对脚本自身出错（退出码 ${verify_rc}）" >&2; verify_fail=1 ;;
+esac
 
-    echo
+if [ "$verify_fail" != "0" ]; then
+    echo >&2
+    echo "❌ **发布没有真正完成**：附件不全，别当作成功。" >&2
+    echo "   重跑本脚本即可补齐（GitHub 用 --clobber、Gitee 跳过已存在的同名文件）。" >&2
+    exit 1
+fi
+
+echo
 fi
 echo "==> 发布完成（两侧附件已核对）"
 gh release view "$TAG" --repo "$PUBLIC_REPO" --json url,assets \
