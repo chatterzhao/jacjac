@@ -2,6 +2,7 @@ package dev.aircontrol.daemon
 
 import dev.aircontrol.daemon.agent.acp.AcpApproval
 import dev.aircontrol.daemon.agent.acp.AcpOption
+import dev.aircontrol.daemon.agent.acp.AcpPromptImage
 import dev.aircontrol.daemon.agent.acp.AcpSession
 import dev.aircontrol.daemon.agent.acp.AcpUpdate
 import kotlinx.coroutines.CoroutineScope
@@ -188,6 +189,33 @@ class AcpSessionTest {
      * 审批是**它反过来问我们**。验两件事：① 请求本身收到了、且带够信息给人看；
      * ② **我们的答复真的回到了对端** —— 靠假 agent 落盘作证。
      */
+    /**
+     * ★ **「传图」那条的判据** ✓✓：图要真的到 agent 手里 ✓ ——
+     * 而且判据是**它自己记的账** ✓（`FAKE_ACP_PROMPT_FILE` ✓），
+     * 不是我们这边"发出去了" ✗（这个项目在"看起来成功了"上吃过太多次亏 ✓）。
+     *
+     * 这条链在 2026-09-24 摸清时是：协议有了 `AcpPrompt.images` ✓、执行端按能力位把关并映射成
+     * `AcpPromptImage` ✓、app 侧界面也有「图片」入口 ✓ —— **但整条链没有测试** ✗。
+     * 这一条补的就是它最要紧的那一半 ✓。
+     */
+    @Test
+    fun `带图的提示真的到了 agent 手里（它自己记账）`() = tempFile { promptFile ->
+        withSession(env = mapOf("FAKE_ACP_PROMPT_FILE" to promptFile.absolutePath)) { session ->
+            // 一小段 PNG 开头（长度用来断言 ✓，内容不重要 ✓）
+            val b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+            session.prompt("看看这张", listOf(AcpPromptImage(dataBase64 = b64, mimeType = "image/png")))
+            val record = promptFile.readText().trim()
+            assertTrue(
+                record.contains("image:image/png:${b64.length}"),
+                "agent 应当自己记下**收到一张 png、长度就是这个**：$record",
+            )
+            assertTrue(
+                record.contains("text:${"看看这张".length}"),
+                "正文也要一起到（图和字是同一条消息 ✓）：$record",
+            )
+        }
+    }
+
     @Test
     fun `审批请求能收到而且答复真的回到了对端`() = tempFile { permissionFile ->
         val seen = CopyOnWriteArrayList<AcpApproval>()

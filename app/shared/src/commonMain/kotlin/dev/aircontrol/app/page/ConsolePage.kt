@@ -2762,8 +2762,9 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 与其让用户选到第 8 张才发现发不出去，不如现在就拦住。
      */
     fun addAcpImage() {
-        if (acpPendingImages.size >= MAX_PENDING_IMAGES) {
-            acpImageNote = "最多一次带 $MAX_PENDING_IMAGES 张图"
+        // 规则在 AcpImageRules 里 ✓（纯函数、有单测 ✓）—— 这里只管用 ✓
+        AcpImageRules.limitNote(acpPendingImages.size)?.let {
+            acpImageNote = it
             return
         }
         acpImageNote = ""
@@ -4770,14 +4771,39 @@ private fun ViewContainer<*, *>.transcriptRow(e: AcpEvent) {
  */
 data class PendingImage(val dataBase64: String, val mimeType: String, val label: String)
 
+/**
+ * 传图那两条**用户看得见的规则** —— 抽成纯函数，好被单测钉住 ✓。
+ *
+ * 为什么值得抽 ✓：这两条都是"用户会撞上的边界" ✓ ——
+ * 一条决定**选到第几张会被拦住、拦的时候说什么** ✓，
+ * 一条决定**发出去的消息长什么样** ✓。它们原来内联在 Kuikly 的上下文里 ✗（要用到平台能力才跑得到 ✓），
+ * 于是"最多 4 张"这种规则**没有测试** ✗ —— 而它恰恰是用户点了没反应时会怀疑的地方 ✓。
+ *
+ * ⚠️ 上限为什么是 4 ✓：一条消息带太多图，模型未必看得过来 ✓，而 daemon 的入站帧上限是 16MB ✓
+ *（图在**选中的那一端**就已经缩过 ✓，见 [dev.aircontrol.app.image.ImagePick] ✓）——
+ * 与其让用户选到第 8 张才发现发不出去 ✗，不如现在就拦住 ✓，并且**说清为什么** ✓。
+ */
+object AcpImageRules {
+    /** 一条消息最多带几张图。 */
+    const val MAX: Int = 4
+
+    /**
+     * 还能不能再加一张 ✓：[pendingCount] 张在待发里时，返回 null 表示可以 ✓；
+     * 否则返回**要显示给用户的那句话** ✓（不是静默拒绝 ✗）。
+     */
+    fun limitNote(pendingCount: Int): String? =
+        if (pendingCount >= MAX) "最多一次带 $MAX 张图" else null
+
+    /** 待发的图 → 协议里的 `AcpImage` ✓（就这一步映射，抽出来是为了能逐字段断言 ✓）。 */
+    fun payload(pending: List<PendingImage>): List<dev.aircontrol.app.protocol.AcpImage> =
+        pending.map { dev.aircontrol.app.protocol.AcpImage(dataBase64 = it.dataBase64, mimeType = it.mimeType) }
+}
+
 /** 通知状态的轮询间隔。用户是去系统设置里改的，回来时收不到事件，只能看一眼。 */
 private const val NOTIFY_POLL_MS = 5_000
 
 /** 等扫码结果的轮询次数上限（200ms × 150 = 30 秒，够扫一次码）。 */
 private const val SCAN_TIMEOUT_TICKS = 150
-
-/** 一条消息最多带几张图（见 `addAcpImage` 的注释）。 */
-private const val MAX_PENDING_IMAGES = 4
 
 /** 等选图结果的轮询次数上限（200ms × 150 = 30 秒，够翻相册）。 */
 /**
@@ -4955,9 +4981,7 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
         } else {
             actionButton("发送", Ds.Color2.action) {
                 val text = ctx.acpDraft
-                val images = ctx.acpPendingImages.map {
-                    AcpImage(dataBase64 = it.dataBase64, mimeType = it.mimeType)
-                }
+                val images = AcpImageRules.payload(ctx.acpPendingImages)
                 AirClient.active?.acpSend(text, images)
                 // 发出去的那一刻它就不再是草稿/待发了。
                 // 两处都要动：state 里那份，以及**控件里显示的那份**

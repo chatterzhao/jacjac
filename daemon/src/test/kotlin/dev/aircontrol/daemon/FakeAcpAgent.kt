@@ -8,6 +8,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -45,6 +46,8 @@ import java.io.File
  * | `FAKE_ACP_BAD_UPDATE` | `1` = 先推一条**畸形** `session/update`（验脏数据打不垮管道） |
  * | `FAKE_ACP_CWD_FILE` | 自己的进程工作目录写这里 |
  * | `FAKE_ACP_AUTH_REQUIRED` | `1` = `session/new` 回 `-32000`（验"未登录"这条路） |
+ * | `FAKE_ACP_PROMPT_FILE` | **每一轮收到的东西**写这里（正文长度 + 每个块的类型/mime/base64 长度）|
+ * | `FAKE_ACP_NO_IMAGE` | `1` = 报 `promptCapabilities.image = false`（验"不支持图片时明确回绝"）|
  *
  * 跑法（由测试起子进程）：`java -cp <classpath> dev.aircontrol.daemon.FakeAcpAgentKt`
  */
@@ -92,6 +95,18 @@ object FakeAcpAgent {
     /** 自己的进程工作目录写这里 —— 验"agent 真的在被指定的目录里干活"。 */
     private val _CWD_FILE = "FAKE_ACP_CWD_FILE"
 
+    /**
+     * **它自己收到了什么**写这里 ✓✓。
+     *
+     * 为什么值得有：`handleAcpPrompt` 那条路要验的是"图**真的到了 agent 手里**" ✓ ——
+     * 只看我们这边"发出去了"是不够的 ✗（那正是这个项目反复吃亏的地方 ✓）。
+     * 所以让它**自己**把收到的块写下来 ✓，测试去读它的账 ✓（"让目标端自己报告" ✓）。
+     *
+     * 格式：一行一个块 ✓ —— `text:<正文长度>` / `image:<mimeType>:<base64 长度>` ✓
+     *（长度而不是内容 ✓：断言看得懂 ✓，日志也不会被几 MB 的 base64 淹掉 ✗）。
+     */
+    private val _PROMPT_FILE = "FAKE_ACP_PROMPT_FILE"
+
     fun run() {
         val json = Json { ignoreUnknownKeys = true }
         val reader = System.`in`.bufferedReader()
@@ -110,6 +125,8 @@ object FakeAcpAgent {
         val badUpdate = System.getenv("FAKE_ACP_BAD_UPDATE") == "1"
         val cwdFile = System.getenv(_CWD_FILE)?.takeIf { it.isNotBlank() }
         val authRequired = System.getenv("FAKE_ACP_AUTH_REQUIRED") == "1"
+        val promptFile = System.getenv(_PROMPT_FILE)?.takeIf { it.isNotBlank() }
+        val noImage = System.getenv("FAKE_ACP_NO_IMAGE") == "1"
         // 进程**真的**在哪个目录里跑 —— 只把 cwd 报给 `session/new` 是不够的
         cwdFile?.let {
             runCatching { File(it).writeText(File(".").absoluteFile.canonicalPath) }
@@ -235,7 +252,7 @@ object FakeAcpAgent {
                                 putJsonObject("promptCapabilities") {
                                     // image=true / audio=false —— 故意**不等于**全 true，
                                     // 这样测试能抓到"照协议支持来"而不是"照它报的来"的错
-                                    put("image", true)
+                                    put("image", !noImage)
                                     put("audio", false)
                                     put("embeddedContext", true)
                                 }
@@ -267,6 +284,22 @@ object FakeAcpAgent {
                 // ── ④ 跑一轮 ────────────────────────────────────────────────
                 method == "session/prompt" -> if (id != null) {
                     pendingPromptId = id
+                    // **把收到的记下来** ✓（见 _PROMPT_FILE 的注释 ✓）—— 一行一个块 ✓
+                    promptFile?.let { file ->
+                        runCatching {
+                            val blocks = obj["params"]?.jsonObject?.get("prompt")?.jsonArray.orEmpty()
+                            val lines = blocks.map { b ->
+                                val o = b.jsonObject
+                                if (o["type"]?.jsonPrimitive?.contentOrNull == "image") {
+                                    "image:" + (o["mimeType"]?.jsonPrimitive?.contentOrNull ?: "?") +
+                                        ":" + (o["data"]?.jsonPrimitive?.contentOrNull?.length ?: 0)
+                                } else {
+                                    "text:" + (o["text"]?.jsonPrimitive?.contentOrNull?.length ?: 0)
+                                }
+                            }
+                            File(file).writeText(lines.joinToString("\n") + "\n")
+                        }
+                    }
                     if (badUpdate) {
                         // 一条**畸形**通知：`params` 不是对象（是个字符串）。
                         // 真 CLI 混进脏数据是现实；它不能把我们的 transcript 打死。
