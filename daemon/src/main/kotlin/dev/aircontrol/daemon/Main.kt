@@ -174,6 +174,10 @@ private const val DEFAULT_SCREEN_MAX_WIDTH = 1280
 /** 连续采集失败到这个次数就收摊，避免对着坏掉的采集器空转。 */
 private const val SCREEN_CAPTURE_FAILURE_LIMIT = 3
 
+/** 软超时（rc=5：这一下画面没来）连续这么多次才收摊 ✓ —— 比硬失败宽很多 ✓。
+ *  5fps 下一次超时约 1~5 秒 ✓，30 次 ≈ 半分钟到两分钟 ✓：够它自己缓过来 ✓，也不至于永远黑屏 ✓。 */
+private const val SOFT_FAILURE_LIMIT = 30
+
 /** 钩子桥：没有手机在线/迟迟不答复时交还给 CLI 自己的确认流程。 */
 private const val HOOK_DEFER = "{}"
 
@@ -1170,8 +1174,12 @@ class DaemonServer(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Throwable) {
-                            failures++
-                            if (failures >= SCREEN_CAPTURE_FAILURE_LIMIT) {
+                            // ⚠️ **超时（rc=5）是软的** ✓✓（2026-09-25 修）：采集流卡一下很常见 ✓，
+                            // 以前一律计数 ✗ → 3 次就**掐掉整个连接** ✗ → 用户看到"画面出不来" ✓。
+                            // 现在软的单独数 ✓（给它多点耐心 ✓），而且**一旦有帧就成了**（下面清零 ✓）。
+                            val soft = (e as? dev.aircontrol.daemon.screen.CaptureFailedException)?.isSoftTimeout == true
+                            if (soft) softFailures++ else failures++
+                            if (failures >= SCREEN_CAPTURE_FAILURE_LIMIT || softFailures >= SOFT_FAILURE_LIMIT) {
                                 println("[daemon] /screen 连续采集失败 $failures 次，结束本连接：$e")
                                 runCatching { sendJson(Error("E_SCREENSHOT", e.message ?: "capture failed")) }
                                 break
@@ -1187,6 +1195,7 @@ class DaemonServer(
                             continue
                         }
                         failures = 0
+                        softFailures = 0
                         // current == null 表示这一帧没有变化——正常情况，什么都不发
                         if (current != null) {
                             TrafficMeter.addScreen(current.size)
@@ -1471,7 +1480,11 @@ class DaemonServer(
                     textAvailable = hostInput.text.available,
                     textReason = hostInput.text.reason,
                     captureFailure = captureFailure,
-                    captureOpenSettings = onMacOs,
+                    // 只在**确认缺权限**时才让界面给那个按钮 ✓（2026-09-25 修）：
+                    // 以前是"只要失败过、又是 macOS 就给" ✗ —— 而 rc=5 的间歇超时**权限是好的** ✓，
+                    // 用户跑去系统设置只会看到"已经开好了" ✗✓（这就是他反馈的那个现象 ✓）。
+                    // 直接问系统 ✓：null（问不出来）也算"不能确定" ✗ → 不给按钮 ✓，宁可少给别给错 ✓。
+                    captureOpenSettings = dev.aircontrol.daemon.screen.ScreenCaptureKitCapturer.permissionGranted() == false
                 ),
             ),
         )
@@ -1492,6 +1505,9 @@ class DaemonServer(
      * · 只有**状态真的变了**才推给手机 ✓（不刷屏 ✓）
      */
     private val captureState = CaptureState()
+
+    /** 软超时（rc=5）的连续次数 ✓ —— 和硬失败分开数 ✓。有帧就成了（下面清零 ✓）。 */
+    private var softFailures = 0
     private val captureFailure: String? get() = captureState.failure
 
     private val onMacOs: Boolean

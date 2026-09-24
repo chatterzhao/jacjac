@@ -1,6 +1,7 @@
 package dev.aircontrol.daemon
 
 import dev.aircontrol.daemon.screen.Capturer
+import dev.aircontrol.daemon.screen.CaptureFailedException
 import dev.aircontrol.daemon.screen.Capturers
 import dev.aircontrol.daemon.screen.SCREEN_RECORDING_SETTINGS_URL
 import dev.aircontrol.daemon.screen.explainCaptureCode
@@ -98,6 +99,39 @@ class CaptureCodeExplainTest {
         val msg = explainCaptureCode(5)
         assertTrue(msg.contains("超时"), "要说清是超时 ✓：$msg")
         assertTrue(msg.contains("屏幕录制"), "要指向真正的原因（权限）✓：$msg")
+    }
+
+    @Test
+    fun `权限是好的时候，绝不许再叫用户去开权限`() {
+        // 🔴 **这条是用户反馈换来的** ✓✓：他原话"安装过开启过还是提醒，比如屏幕录制等" ✓ ——
+        // 真机实测：**权限明明是好的一样会 rc=5**（同一个二进制十几分钟前还在出帧 ✓）✗。
+        // 所以才要**先问系统** ✓：权限在，就只说"画面没来、正在重试" ✓。
+        val m = explainCaptureCode(5, permissionGranted = true)
+        assertTrue(m.contains("权限是好的"), "要说清权限没问题 ✓：$m")
+        assertFalse(m.contains("没有「屏幕录制」权限"), "**不许**说人家没权限 ✗：$m")
+        assertTrue(m.contains("重试") || m.contains("重启"), "要给一条能走的路 ✓：$m")
+    }
+
+    @Test
+    fun `权限真缺的时候才给那条路`() {
+        val m = explainCaptureCode(5, permissionGranted = false)
+        assertTrue(m.contains("没有「屏幕录制」权限"), "该说就得说 ✓：$m")
+        assertTrue(m.contains("屏幕录制"), "带上路径 ✓：$m")
+        assertTrue(m.contains("重启"), "macOS 的规矩也要说 ✓：$m")
+    }
+
+    @Test
+    fun `问不出来的时候两条都说，但不指错路`() {
+        val m = explainCaptureCode(5, permissionGranted = null)
+        assertTrue(m.contains("屏幕录制"), "可能缺权限，要提 ✓：$m")
+        assertTrue(m.contains("卡住") || m.contains("重试"), "也可能只是卡住，也要提 ✓：$m")
+    }
+
+    @Test
+    fun `超时算软失败，别的码不算`() {
+        assertTrue(CaptureFailedException(5, "等画面超时").isSoftTimeout, "rc=5 是软的 ✓")
+        assertFalse(CaptureFailedException(2, "拿不到图像").isSoftTimeout, "拿不到图像不是超时 ✓")
+        assertFalse(CaptureFailedException(3, "初始化失败").isSoftTimeout, "初始化失败更不是 ✓")
     }
 
     @Test

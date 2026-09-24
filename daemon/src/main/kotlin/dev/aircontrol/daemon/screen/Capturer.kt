@@ -24,6 +24,17 @@ interface Capturer : AutoCloseable {
     val width: Int
     val height: Int
 
+    /**
+     * **这个后端到底有没有拿到"屏幕录制"权限** ✓✓（不知道就是 null ✓）。
+     *
+     * 为什么要它 ✓（2026-09-25 加）：原来的提示把 `rc=5`（**等画面超时** ✗）也说成
+     * "多半没有屏幕录制权限 → 去开权限" ✗ —— 而真机实测过：**权限明明是好的一样会 rc=5**
+     * （同一个二进制十几分钟前还在正常出帧 ✓）→ 用户照着提示去点，**当然没用** ✗✓。
+     * 现在直接问系统（`CGPreflightScreenCaptureAccess` ✓）：**权限在，就别再让人去开** ✓；
+     * 权限真缺，才给那一条路 ✓。这是"报错要指向真正的原因"那条老规矩 ✓。
+     */
+    val permissionGranted: Boolean? get() = null
+
     /** 取一帧。失败抛 [IOException]，由调用方决定降级还是上报错误。 */
     fun capture(): IntArray
 
@@ -73,7 +84,10 @@ class ScreenCaptureKitCapturer(maxWidth: Int) : Capturer {
             ?: throw IOException("未找到原生采集库 libaircontrol_capture.dylib")
         lib = Native.load(path, CaptureNativeLib::class.java)
         val rc = lib.ac_capture_init(maxWidth)
-        if (rc != 0) throw IOException("ScreenCaptureKit 初始化失败：" + explainCaptureCode(rc))
+        if (rc != 0) {
+            val perm = runCatching { lib.ac_screen_permission() != 0 }.getOrNull()
+            throw CaptureFailedException(rc, "ScreenCaptureKit 初始化失败：" + explainCaptureCode(rc, perm))
+        }
         width = lib.ac_capture_width()
         height = lib.ac_capture_height()
         if (width <= 0 || height <= 0) throw IOException("ScreenCaptureKit 返回了非法尺寸 ${width}x$height")
@@ -81,7 +95,11 @@ class ScreenCaptureKitCapturer(maxWidth: Int) : Capturer {
 
     override fun capture(): IntArray {
         val rc = lib.ac_capture_frame(frame)
-        if (rc != 0) throw IOException(explainCaptureCode(rc))
+        if (rc != 0) {
+            // 带上 **rc** ✓：上层据此区分"这一下超时（软的、可以继续等）"和"真的坏了" ✓。
+            val perm = runCatching { lib.ac_screen_permission() != 0 }.getOrNull()
+            throw CaptureFailedException(rc, explainCaptureCode(rc, perm))
+        }
         val w = frame.width
         val h = frame.height
         val bpr = frame.bytesPerRow
@@ -312,7 +330,7 @@ object Capturers {
 internal const val SCREEN_RECORDING_SETTINGS_URL: String =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
 
-internal fun explainCaptureCode(rc: Int): String {
+internal fun explainCaptureCode(rc: Int, permissionGranted: Boolean? = null): String {
     val what = when (rc) {
         1 -> "参数不对"
         2 -> "拿不到这一帧的图像"
@@ -323,16 +341,28 @@ internal fun explainCaptureCode(rc: Int): String {
         7 -> "画布创建失败"
         else -> "未知错误"
     }
+    // ⚠️⚠️ **这里的归因以前是错的** ✗✓（2026-09-25 修）：
+    //
+    // 原来只要是 3/4/5，就一律说"最常见的原因是没有「屏幕录制」权限 → 去开权限" ✗ ——
+    // 而真机实测过：**权限明明是好的一样会 rc=5**（同一个二进制十几分钟前还在正常出帧 ✓，
+    // 换个进程就间歇性超时 ✗）。用户照着提示跑去系统设置，**看到的当然是"已经开好了"** ✗✓ ——
+    // 他反馈的原话就是："**安装过开启过还是提醒，比如屏幕录制等**" ✓。
+    //
+    // 现在**先问系统**（`ScreenCaptureKitCapturer.permissionGranted()` ✓）：
+    //   · 权限**在** → 说"这一下画面没来（采集流卡住了），正在重试" ✓，**不给**「去开权限」✗
+    //   · 权限**真缺** → 才给那条路 ✓，并提醒"给完要重启执行端" ✓（那是 macOS 的规矩 ✓）
+    //   · **问不出来**（null ✓）→ 两条都说 ✓（宁可多说一句，也别指错路 ✗）
     val likely = when (rc) {
-        3, 4, 5 -> "。最常见的原因是**没有「屏幕录制」权限**" +
-            "（系统设置 → 隐私与安全性 → 屏幕录制）。" +
-            // ⚠️ **这一句是用户实测问出来的** ✓✓（2026-09-24）：
-            // 他问"系统设置里明明是开的，为什么还提醒去开权限？" ✓ ——
-            // 一半是代码的错（状态不清零 ✓，已修 ✓），另一半是 **macOS 自己的规矩** ✓：
-            // 屏幕录制权限**对这个进程**生效 ✓，而已经跑着的进程**拿不到新授予的权限** ✗ ——
-            // 必须**退出并重新启动执行端**才生效 ✓。不说这一句，用户就会以为"开了没用" ✓。
-            "**给完权限要重启执行端**（退出去再启动一次 —— macOS 的规矩：已经跑着的进程拿不到新给的权限）" +
-            "；也可能只是这一下采集流卡住了"
+        3, 4, 5 -> if (permissionGranted == true) {
+            "。**权限是好的** ✓ —— 这一下多半只是采集流卡住了，正在重试" +
+                "（要是老不来，把执行端重启一次通常就好）"
+        } else {
+            "。最常见的原因是**没有「屏幕录制」权限**" +
+                "（系统设置 → 隐私与安全性 → 屏幕录制）。" +
+                "**给完权限要重启执行端**" +
+                "（退出去再启动一次 —— macOS 的规矩：已经跑着的进程拿不到新给的权限）" +
+                "；也可能只是这一下采集流卡住了"
+        }
         else -> ""
     }
     return "ScreenCaptureKit 采集失败：$what（rc=$rc）$likely"
@@ -363,4 +393,20 @@ internal fun scaleRgb(src: IntArray, sw: Int, sh: Int, dw: Int, dh: Int): IntArr
         }
     }
     return out
+}
+
+/**
+ * 采集失败的异常 ✓✓ —— **带上原生的 rc** ✓（2026-09-25 加）。
+ *
+ * 为什么要带 ✓：上层要据此区分两种完全不同的失败 ✓：
+ * ```
+ * rc=5（等画面超时）→ **软的** ✓：采集流卡了一下 ✓，可以继续等/重试 ✓，
+ *                     界面该说"这一下画面没来，正在重试" ✓ —— **不该**叫人去开权限 ✗
+ * 其它           → 硬失败 ✓：照旧按"连续几次就收摊"处理 ✓
+ * ```
+ * 原来只抛一个光秃秃的 `IOException` ✗ → 上层只能看**文字**猜 ✗（那是最脆的一种判断 ✓）。
+ */
+class CaptureFailedException(val rc: Int, message: String) : java.io.IOException(message) {
+    /** 是不是"这一下没来、但值得继续等"的那种 ✓。 */
+    val isSoftTimeout: Boolean get() = rc == 5
 }
