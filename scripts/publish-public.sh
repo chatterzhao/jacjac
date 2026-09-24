@@ -749,6 +749,36 @@ write_latest_json() {
         }
     fi
 
+    # ⚠️⚠️ **不管有没有 Intel 包，`macos` / `android` / `linux` 都必须写出来** ✓✓
+    #（2026-09-24 踩到，代价是 0.1.70 **发出去之后**才发现 latest.json 里没有 macOS 下载链接 ✗）。
+    #
+    # 为什么原来没拦住 ✓：下面那段只在"**有 Intel 包**"时才检查 ✗ —— 而 Intel 一停发 ✓
+    #（见 release.sh 里那行注释 ✓），整段就被跳过 ✓ → 于是"产物名一改、解析写死老写法、
+    # `macos` 整条不写"这件事，**从生成到发布一路没人拦** ✗✓。
+    # 教训：**断言不要挂在"另一个可选产物存在"这个前提上** ✓ —— 要按"我有什么"来断言 ✓。
+    if ls "$ART_DIR"/aircontrol-daemon-macos*.zip >/dev/null 2>&1; then
+        grep -q '"macos": *{' "$LATEST_JSON" || {
+            echo "❌ 有 macOS 产物，但 latest.json 里没有 macos 字段 —— macOS 用户会拿不到下载链接" >&2
+            exit 1
+        }
+        grep -q '"macos": *{[^}]*arm64' "$LATEST_JSON" || {
+            echo "❌ latest.json 的 macos 字段没有指向 arm64 包（Apple 芯片是多数，老客户端也只认这个键）" >&2
+            exit 1
+        }
+    fi
+    if ls "$ART_DIR"/aircontrol-app-android*.apk >/dev/null 2>&1; then
+        grep -q '"android": *{' "$LATEST_JSON" || {
+            echo "❌ 有 APK，但 latest.json 里没有 android 字段" >&2
+            exit 1
+        }
+    fi
+    if ls "$ART_DIR"/aircontrol-daemon-linux*.zip >/dev/null 2>&1; then
+        grep -q '"linux": *{' "$LATEST_JSON" || {
+            echo "❌ 有 Linux 产物，但 latest.json 里没有 linux 字段" >&2
+            exit 1
+        }
+    fi
+
     # 防回归：有 Intel 包就必须有 macosIntel，而且 **`macos` 那条必须是 arm64**。
     # 后者正是踩过的坑 —— 两个包在时 `macos` 会被 glob 顺序里的 x64 覆盖掉。
     if ls "$ART_DIR"/aircontrol-daemon-macos*-intel-*.zip >/dev/null 2>&1; then
@@ -836,8 +866,20 @@ if [ "$SYNC_DOCS" = 1 ]; then
     fi
 
     rsync -a --delete --exclude '.git' "$REPO_ROOT/dist/public-repo/" "$PUBLIC_DIR/"
+    # ⚠️⚠️ **"没改动"不等于"两个远端都有"** ✗✓（2026-09-24 踩到，代价是 GitHub 那份 latest.json
+    # 一直是旧的 ✓，而**本机检查全绿** ✗）。
+    # 经过：先用 `--skip-github` 发了一次 ✓ → 文档同步**提交了**并推到 Gitee ✓；
+    # 之后再用**不带** `--skip-github` 发一次 ✓ → 这一步看到"没改动" ✓ → **直接跳过推送** ✗ →
+    # GitHub 那边永远停在旧版本 ✓✓。教训：**"本地干净"和"远端一致"是两件事** ✓。
     if git -C "$PUBLIC_DIR" diff --quiet && git -C "$PUBLIC_DIR" diff --cached --quiet; then
-        echo "    文档无变化"
+        echo "    文档无变化（**本地**没有新改动 ✓）—— 但仍然要推一次 ✓："
+        echo "      远端可能落后于本地（上一次可能只推了其中一个远端 ✗）"
+        if [ "$DRY_RUN" = 1 ]; then
+            echo "    [dry-run] 未推送"
+        else
+            git -C "$PUBLIC_DIR" push -q origin HEAD 2>&1 | tail -2 | sed 's/^/      /' || true
+            echo "    已推（幂等 ✓）"
+        fi
     elif [ "$DRY_RUN" = 1 ]; then
         echo "    [dry-run] 文档有变化，未推送"
     else
