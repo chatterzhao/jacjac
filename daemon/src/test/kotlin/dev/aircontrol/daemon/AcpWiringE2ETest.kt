@@ -28,6 +28,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -57,7 +58,11 @@ class AcpWiringE2ETest {
     /** 临时目录：绝不让测试碰到用户真实的 `~/.aircontrol`。 */
     private val sandbox: File = Files.createTempDirectory("acp-e2e").toFile().apply { deleteOnExit() }
 
-    private fun fakeAgentSpec(): AgentSpec = AgentSpec(
+    /**
+     * [noImage] = 让假 agent **自己报** `promptCapabilities.image = false` ✓
+     *（靠环境变量 ✓ —— 这也正是 `AgentSpec.env` 那个字段存在的理由之一 ✓）。
+     */
+    private fun fakeAgentSpec(noImage: Boolean = false, promptFile: File? = null): AgentSpec = AgentSpec(
         command = File(System.getProperty("java.home"), "bin/java").absolutePath,
         label = "假 ACP agent",
         acpArgs = listOf(
@@ -67,9 +72,13 @@ class AcpWiringE2ETest {
         promptImage = true,
         promptAudio = false,
         evidence = "测试用的假 agent（E2E 不依赖本机装了什么 AI CLI）",
+        env = buildMap {
+            if (noImage) put("FAKE_ACP_NO_IMAGE", "1")
+            promptFile?.let { put("FAKE_ACP_PROMPT_FILE", it.absolutePath) }
+        },
     )
 
-    private fun startDaemon(): Int {
+    private fun startDaemon(spec: AgentSpec = fakeAgentSpec()): Int {
         // 顺手清扫上一次跑测试留下的残留（不引入新的 before 注解 —— 这个仓库的测试
         // 只用 @AfterTest；而 startDaemon 是每个用例都必经的地方）
         sweepStaleAcpSessions()
@@ -80,7 +89,7 @@ class AcpWiringE2ETest {
             tmux = TmuxSession(tmuxSessionName),
             registry = SessionRegistry(File(sandbox, "sessions.tsv")),
             // 只认这一个"智能体"：命令就是我们自己的 java
-            agentProvider = AgentProvider(listOf(fakeAgentSpec())),
+            agentProvider = AgentProvider(listOf(spec)),
             // 别落到用户真实档案里
             devices = DeviceTokens(File(sandbox, "devices.tsv")),
             perm = PermCode(sandbox.toPath()),
@@ -156,9 +165,10 @@ class AcpWiringE2ETest {
      * [seen] 是这一条连接上收到的**全部**消息。
      */
     private fun runWithSession(
+        spec: AgentSpec = fakeAgentSpec(),
         block: suspend CoroutineScope.(AirSession, List<AirMessage>) -> Unit,
     ) = runBlocking {
-        val port = startDaemon()
+        val port = startDaemon(spec)
         val session = AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
         val seen = CopyOnWriteArrayList<AirMessage>()
         // ⚠️ 必须切到**真实**调度器。`runTest` 用的是虚拟时钟，
@@ -337,7 +347,31 @@ class AcpWiringE2ETest {
      * 没打开结构化会话就发消息 → 必须**明确报错**。
      * 静默丢弃的话，用户看到的是"我发了但它不理我"，而那看起来像网络坏了。
      */
+    /**
+     * ★ **agent 说不支持图片时，图要明确回绝、而不是默默丢掉** ✓✓。
+     *
+     * 为什么要这条 ✓：执行端有两道门（界面一道 ✓、`handleAcpPrompt` 一道 ✓），
+     * 界面那道在 app 的测试里验了 ✓（`AcpImageRules` ✓）；这道**服务端的**门在这里验 ✓ ——
+     * 老客户端、或者有人直接发协议帧，都会走到它 ✓。
+     *
+     * 判据是**两边** ✓：客户端收到明确的 `E_NO_IMAGE` 错误 ✓，
+     * **而且**假 agent 那边**一条都没收到** ✓（它自己的记账文件不存在 ✓）——
+     * 只验"我们回了错误"是不够的 ✗：图要是也偷偷发过去了，用户会以为"说没发，其实发了" ✓。
+     */
     @Test
+    fun `agent 不支持图片时明确回绝，而且图一张都没发过去`() = runWithSession(spec = fakeAgentSpec(noImage = true)) { session, seen ->
+        val promptFile = File(sandbox, "fake-acp-prompt.txt")
+        // 按**命令**打开（执行端就是这么匹配的 ✓）—— env 已经配在上面的 spec 里了 ✓：
+        // 让假 agent 自己报"不支持图片" ✓ + 记账（这次它**不该**有任何记录 ✓）
+        session.openAgent(fakeAgentSpec(noImage = true, promptFile = promptFile).command)
+        awaitIn(seen, "会话就绪") { (it as? AcpState)?.takeIf { st -> st.sessionId != null } }
+        session.acpPrompt("看看这张", listOf(dev.aircontrol.client.protocol.AcpImage(dataBase64 = "AAAA", mimeType = "image/png")))
+        val err = awaitIn(seen, "E_NO_IMAGE") { (it as? Error)?.takeIf { e -> e.code == "E_NO_IMAGE" } }
+        assertTrue(err.message.isNotBlank(), "错误要带一句人话（说清是哪个 CLI 不支持、以及还能怎么做）：${err.message}")
+        assertTrue(err.message.contains("图片"), "要说清「图片没发出去」：${err.message}")
+        assertFalse(promptFile.exists(), "**图不该偷偷发过去** —— 假 agent 那边一条记录都不该有：${promptFile.takeIf { it.exists() }?.readText()}")
+    }
+
     fun `没打开结构化会话就发消息会被明确拒绝`() = runWithSession { session, seen ->
         session.acpPrompt("在吗")
         val err = awaitIn(seen, "E_NO_ACP") { (it as? Error)?.takeIf { e -> e.code == "E_NO_ACP" } }

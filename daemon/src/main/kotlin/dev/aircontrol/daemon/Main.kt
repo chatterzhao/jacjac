@@ -1857,7 +1857,7 @@ class DaemonServer(
         installAgentShutdownHook()
 
         // 登录没走完时 open() 不抛：它把状态填好，界面据此给出可走的路
-        agent.open()
+        agent.open(spec.env)
         val opened = agent.state()
         println(
             "[daemon] ACP 会话就绪：id=${opened.sessionId ?: "（没建起来）"}" +

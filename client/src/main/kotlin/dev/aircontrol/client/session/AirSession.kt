@@ -222,9 +222,17 @@ class AirSession(
     }
 
     /** 在结构化会话里跑一轮。 */
-    suspend fun acpPrompt(text: String) {
+    /**
+     * 在结构化会话里发一轮 ✓。
+     *
+     * [images] 是**随这一轮一起发过去的图** ✓（空表 = 只发文字 ✓，行为一点不变 ✓）——
+     * 协议里一直有这个字段 ✓（`AcpPrompt.images` ✓），这里补上是为了让参考实现
+     * **能测到带图那条路** ✓：执行端对"不支持图片的 CLI"要明确回绝 ✓，
+     * 那条门得有客户端能构造出带图的帧才验得了 ✓。
+     */
+    suspend fun acpPrompt(text: String, images: List<dev.aircontrol.client.protocol.AcpImage> = emptyList()) {
         ensureReady()
-        send(encodeMessage(AcpPrompt(text)))
+        send(encodeMessage(AcpPrompt(text, images)))
     }
 
     /**

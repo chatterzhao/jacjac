@@ -47,6 +47,14 @@ data class AgentSpec(
     val promptAudio: Boolean = false,
     val loadSession: Boolean = false,
     val evidence: String = "",
+    /**
+     * 起这个 CLI 时要**额外**给它加的环境变量 ✓（在继承来的环境之上追加 ✓，见 `AgentProcess` ✓）。
+     *
+     * 用途有两类 ✓：① 有些 CLI 靠环境变量开关行为（测试夹具就是这么驱动假 agent 的 ✓）；
+     * ② 用户想让某个 CLI 读不同的配置目录时，不必去改全局环境 ✓。
+     * 默认空表 ✓ —— 不填就是"原样继承"，行为一点不变 ✓。
+     */
+    val env: Map<String, String> = emptyMap(),
 ) {
     /** 有没有已验证的 **ACP** 接入。 */
     val hasAcp: Boolean get() = acpArgs != null
