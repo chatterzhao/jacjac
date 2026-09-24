@@ -56,18 +56,33 @@ set -euo pipefail
 # ── 最早处理 --status / --wait ────────────────────────────────────────────────
 # 必须放在"取版本号"之前 ✓：脚本把第一个位置参数当版本号 ✗，
 # 于是 `release.sh --status` 会被吃成 `VERSION=--status` ✗✓（实测就是如此 ✓）。
+# ⚠️ **原样参数要在最开头留一份**：脚本进 while 循环后会把每个参数 shift 掉 ✗，
+# 我第一版的转发逻辑是"循环之后再用 $@" → 结果只剩版本号 ✗✓
+# （实测：`--no-build` 丢了 → 子进程照样去构建、还把产物清了 ✗，最后 rc=127 ✗）。
+__BG_ARGS_QUOTED=""
+for __a in "$@"; do
+    [ "$__a" = "--background" ] && continue
+    __BG_ARGS_QUOTED="${__BG_ARGS_QUOTED} $(printf '%q' "$__a")"
+done
+
 BG_DIR="${TMPDIR:-/tmp}/aircontrol-release"
-BG_LOG="${BG_DIR}/last.log"
-BG_STATUS="${BG_DIR}/last.status"
+# ⚠️ **每次运行一个自己的日志与状态文件** ✓（2026-09-23 改）：
+# 原来所有运行共用 `last.log` / `last.status` ✗ —— 我因此**误读过一次** ✓：
+# 两个后台任务叠在一起时，读到的**头**来自 A、**尾**来自 B ✗✓，
+# 于是得出了"没给 --dry-run 却按预演跑、还报 OK"这种假结论 ✗（实际转发是对的 ✓）。
+# 现在：`run-<时间戳>.log/.status` 各自独立 ✓，另外维护一个 `latest` 指针 ✓
+# 给 `--status` / `--wait` 用 ✓。
+BG_LATEST="${BG_DIR}/latest"
 
 __bg_show_status() {
-    if [ ! -f "$BG_STATUS" ]; then
-        echo "没有后台发布的记录（${BG_STATUS} 不存在）"
+    if [ ! -f "$BG_LATEST" ]; then
+        echo "没有后台发布的记录（${BG_DIR} 里还没有 latest 指针 ✓）"
         return 0
     fi
-    echo "状态：$(cat "$BG_STATUS")"
-    echo "日志：${BG_LOG}（最后 5 行）"
-    tail -5 "$BG_LOG" 2>/dev/null | sed 's/^/    /'
+    local run_dir; run_dir="$(cat "$BG_LATEST")"
+    echo "状态：$(cat "${run_dir}.status" 2>/dev/null || echo 无记录)"
+    echo "日志：${run_dir}.log（最后 5 行）"
+    tail -5 "${run_dir}.log" 2>/dev/null | sed 's/^/    /'
 }
 
 for __a in "$@"; do
@@ -75,7 +90,10 @@ for __a in "$@"; do
         --status) __bg_show_status; exit 0 ;;
         --wait)
             for _ in $(seq 1 720); do
-                st="$(cat "$BG_STATUS" 2>/dev/null || echo 无记录)"
+                # ⚠️ 这里**不能用 `local`** ✗ —— 这一整段在脚本顶层（不在函数里）✓，
+                # bash 会直接报 "local: can only be used in a function" ✓（实测撞到 ✓）。
+                __w_dir="$(cat "$BG_LATEST" 2>/dev/null || echo /dev/null)"
+                st="$(cat "${__w_dir}.status" 2>/dev/null || echo 无记录)"
                 case "$st" in
                     RUNNING*) sleep 5 ;;
                     *) echo "状态：$st"; exit 0 ;;
@@ -177,18 +195,38 @@ if [ "$BACKGROUND" = 1 ]; then
     # ⚠️ 这台机器的 bash 是 **3.2**（macOS 自带）✗ —— 空数组展开 `"${arr[@]}"`
     # 在 `set -u` 下会直接报 unbound variable ✗✓（我前两版都栽在这儿 ✓）。
     # 改用"每个参数过一遍 printf %q 拼成字符串、再 eval"：bash 3.2 也稳 ✓。
-    # ⚠️ **版本号要单独补回来**：脚本在进参数循环之前就 `VERSION="${1:-}"; shift` 了 ✗，
-    # 所以走到这里 `"$@"` **已经不含版本号** ✓ —— 第一版就是漏了它，
-    # 子进程拿到 `VERSION=--dry-run` → 一句"版本号要形如 0.1.0"就退了 ✗✓（日志里就这一行 ✓）。
-    __bg_args="$(printf '%q' "$VERSION")"
-    for __a in "$@"; do
-        [ "$__a" = "--background" ] && continue
-        __bg_args="${__bg_args} $(printf '%q' "$__a")"
-    done
+    # 用**开头留的那份原样参数** ✓（含版本号与所有开关 ✓）——
+    # 别在这里重算 ✗：走到这里 `$@` 早被循环 shift 空了 ✗✓。
+    __bg_args="$__BG_ARGS_QUOTED"
+    # ⚠️ **正在跑就拒绝再起一个** ✓（2026-09-23 加）：共用日志那个坑的另一半 ——
+    # 两个任务叠着跑时，谁也说不清"现在这个状态"是谁的 ✓。要再起就先等它结束 ✓
+    #（或者 `--status` 看一眼 ✓），别把两个混在一起 ✗。
+    if [ -f "$BG_LATEST" ]; then
+        __prev="$(cat "$BG_LATEST" 2>/dev/null || true)"
+        __prev_st="$(cat "${__prev}.status" 2>/dev/null || echo '')"
+        case "$__prev_st" in
+            RUNNING*)
+                echo "❌ 已经有一个后台发布在跑：${__prev_st}" >&2
+                echo "   日志：${__prev}.log" >&2
+                echo "   等它结束（$0 --wait）或看看状态（$0 --status）；真要多开请先等它跑完。" >&2
+                exit 1
+                ;;
+        esac
+    fi
+    # 每次运行**自己的**日志与状态 ✓（不再共用 last.* ✗）
+    __run="${BG_DIR}/run-$(date '+%Y%m%d-%H%M%S')"
+    echo "$__run" > "$BG_LATEST"
+    BG_LOG="${__run}.log"
+    BG_STATUS="${__run}.status"
     printf 'RUNNING 开始于 %s\n' "$(date '+%F %T')" > "$BG_STATUS"
     echo "==> 后台发布已启动 ✓（前台可以继续干别的 ✓）"
     echo "    日志：${BG_LOG}"
     echo "    查状态：$0 --status       等它结束：$0 --wait"
+    # ⚠️ 把重建出来的命令打出来（2026-09-23 加）：排查过一个很坑的现象 ——
+    # 明明没给 --dry-run，后台那一发却按预演跑完了，而且照样报 OK！
+    #（"没发出去"被报成成功，比失败更危险。）查这种问题第一件事就是
+    # 看子进程到底收到了什么，别猜。
+    echo "    实际命令：$0 ${__bg_args}"
     # ⚠️ 外面这层重定向是**必须的** ✓：子 shell 会继承当前 stdout ✗，
     # 于是调用方那条管道（`| tail` 之类）要一直等到子进程结束才返回 ✗✓ ——
     # 实测：脚本明明 0.03 秒就返回了，整条命令却被拖了 **2 分 45 秒** ✗。
@@ -718,6 +756,12 @@ if [ "$DRY_RUN" = 1 ]; then
     echo "==> --dry-run：产物在 ${OUT_DIR}，未推送"
     ls -la "$OUT_DIR"
     # 放在**最后**：中间的警告会被几百行构建输出和上面的 ls 淹掉
+    # ⚠️⚠️ **这里必须 `exit 0`** ✓✓（2026-09-23 补）：原来**只打印不退出** ✗ ——
+    # 于是 `--dry-run` 会**一路走到真发布** ✗✗：嘴里说着"未推送" ✓，手上把版本推出去了 ✓。
+    # 实测后果：我 kòng 了几轮都以为"预演没发、真发布发了" ✗，其实是**反的** ✓ ——
+    # 0.1.63 就是被一次 `--dry-run` 发出去的 ✓（所以后来真发布才看到"Release 已存在" ✗）。
+    # **一个会发布的"预演"，比没有预演更危险** ✗：它会让人对发布状态产生错误的确信 ✓。
+    exit 0
 fi
 
     tmux_summary
@@ -752,6 +796,17 @@ fi
 #
 # 真要推送之前再说一次（dry-run 那条路已经说过了）
 tmux_summary
+
+# ⚠️⚠️ **预演在这里一刀切断** ✓✓（2026-09-23 修）：原来 `--dry-run` 的判断散在**构建段里面**
+# 两处 ✗ —— 而 `--no-build` 会把整个构建段跳过 ✗✓，于是 `--no-build --dry-run` **一次都不检查**
+# ✓，直接一路走到真发布 ✗✗：**嘴里说"未推送"、手上把版本推出去了** ✓。
+# 实测代价：我连着几轮把"预演"和"真发布"搞反了 ✓（0.1.63 就是被一次 `--dry-run` 发出去的 ✓）。
+# 现在**只有这一处**判断 ✓，就挡在发布调用前面 ✓ —— 谁也绕不过去 ✓。
+if [ "$DRY_RUN" = 1 ]; then
+    echo
+    echo "==> --dry-run：产物在 ${OUT_DIR}，未推送 ✓（发布调用就在下一行，被这一处挡住 ✓）"
+    exit 0
+fi
 
 # 发布的实现**只有一份**，在 scripts/publish-public.sh 里。
 # 本地和 GitHub Actions 都调它——「同一个脚本，两条路，结果一样」。
