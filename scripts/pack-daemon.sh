@@ -97,8 +97,10 @@ to_native() {
 }
 
 case "$PLATFORM" in
-    macos-arm64) MACOS_ARCH="arm64"  ; SLUG_ARCH="arm64" ;;
-    macos-x64)   MACOS_ARCH="x86_64" ; SLUG_ARCH="x64"   ;;
+    # ⚠️ **产物名里用"硅 / 英特尔"这两个词** ✓（用户定的：别用 arm64 / x64 ✗ —— 那是架构内部叫法 ✓，
+    # 下载页上大家认的是 Apple Silicon / Intel ✓）。左边那列是**平台 slug**（脚本内部与 CI 用 ✓，不动 ✗）。
+    macos-arm64) MACOS_ARCH="arm64"  ; SLUG_ARCH="silicon" ;;
+    macos-x64)   MACOS_ARCH="x86_64" ; SLUG_ARCH="intel"   ;;
     linux-x64)   MACOS_ARCH=""       ; SLUG_ARCH="x64"   ;;
     windows-x64) MACOS_ARCH=""       ; SLUG_ARCH="x64"   ;;
     *)
@@ -154,7 +156,10 @@ if [ -n "$MACOS_ARCH" ]; then
     # ⚠️ 名字里**不能有 `+`**：Gitee 的附件上传走表单编码，`+` 会被解码成**空格**，
     # 于是线上文件名变成 `macos11 -arm64-…`，而 latest.json 里写的直链带 `+` → **404**。
     # 实测踩到。用 `min` 前缀表示"最低版本"更明确，也没有编码问题。
-    ARTIFACT="aircontrol-daemon-macos-min${MACOS_MIN}-${SLUG_ARCH}-${VERSION}.zip"
+    # 版本写法用 **`11+`**（"大于等于 11" ✓，用户定的：别写 min11 ✗ —— `min` 是我们自己的黑话 ✓）。
+    # ⚠️ `+` 在下载 URL 里会被编码成 `%2B`（浏览器/curl 都正常 ✓），但复制粘贴时有人在中间截断过 ✗，
+    # 所以文档里给的是**完整链接** ✓，不是让用户手打 ✓。
+    ARTIFACT="aircontrol-daemon-macos${MACOS_MIN}+-${SLUG_ARCH}-${VERSION}.zip"
 else
     ARTIFACT="aircontrol-daemon-${PLATFORM%-x64}-${SLUG_ARCH}-${VERSION}.zip"
 fi

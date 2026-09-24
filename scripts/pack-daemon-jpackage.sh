@@ -183,7 +183,13 @@ if [ "$TYPE" != "app-image" ]; then
         ext="${f##*.}"
         # 名字里带平台 slug —— 见上面 SLUG 的注释（不带就会互相覆盖）
         if [ -n "$SLUG" ]; then
-            target="$OUT/AirControl-${SLUG}-${VERSION}.${ext}"
+            # 安装器名跟 zip 一套规矩 ✓：`macos11+-silicon` / `macos11+-intel` ✓（见 pack-daemon.sh 的注释 ✓）
+            case "$SLUG" in
+                macos-arm64) nice="macos11+-silicon" ;;
+                macos-x64)   nice="macos11+-intel"   ;;
+                *)           nice="$SLUG" ;;
+            esac
+            target="$OUT/AirControl-${nice}-${VERSION}.${ext}"
         else
             target="$OUT/AirControl-${VERSION}.${ext}"
         fi
