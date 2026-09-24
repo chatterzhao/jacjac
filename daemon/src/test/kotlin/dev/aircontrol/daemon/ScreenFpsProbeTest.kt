@@ -34,9 +34,23 @@ import kotlin.test.Test
  */
 class ScreenFpsProbeTest {
 
-    private fun listening(port: Int) = runCatching {
-        Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 800) }
-    }.isSuccess
+    /**
+     * 有没有服务在听 ✓ —— **两种地址都试** ✓✓（2026-09-25 修）。
+     *
+     * 原来只试 `127.0.0.1` ✓ —— 执行端（Ktor/Netty）在 macOS 上听的是 `*:18099` 的 **IPv6** ✓，
+     * 于是"只试 IPv4"的检查会**误报"没有服务"** ✗✓：探针自己跳过 ✓，而同一时刻
+     * `curl 127.0.0.1:18099/update` 明明是 **200** ✓✓ —— 两边对不上，白查一轮 ✓。
+     * 教训：**"探针说没有"和"真的没有"是两件事** ✓ —— 探针的判据本身也要能被质疑 ✓。
+     */
+    private fun listening(port: Int): Boolean {
+        for (host in listOf("127.0.0.1", "::1")) {
+            val ok = runCatching {
+                Socket().use { it.connect(InetSocketAddress(host, port), 2_000) }
+            }.isSuccess
+            if (ok) return true
+        }
+        return false
+    }
 
     private fun countFrames(port: Int, path: String, ms: Long): Pair<Int, Long> = runBlocking {
         val http = HttpClient { install(WebSockets) }

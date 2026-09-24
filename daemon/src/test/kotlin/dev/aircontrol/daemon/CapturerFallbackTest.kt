@@ -2,6 +2,7 @@ package dev.aircontrol.daemon
 
 import dev.aircontrol.daemon.screen.Capturer
 import dev.aircontrol.daemon.screen.Capturers
+import dev.aircontrol.daemon.screen.explainCaptureCode
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -80,5 +81,38 @@ class CapturerFallbackTest {
         assertTrue(Capturers.isUniform(intArrayOf(7, 7, 7)), "全一样 = 同色 ✓")
         assertTrue(Capturers.isUniform(intArrayOf()), "空帧也算同色（没内容）✓")
         assertFalse(Capturers.isUniform(intArrayOf(7, 7, 8)), "有一个不一样就不是 ✓")
+    }
+}
+
+/**
+ * 原生采集错误码 → 人话 ✓✓（2026-09-25 加）。
+ *
+ * 起因：真机日志里只有一句 `采集失败 rc=5` ✗ —— 谁都看不懂 ✓，而它指向一个**用户自己能解决**的原因
+ *（屏幕录制权限 ✓）。码是我们自己在 `.m` 里定的 ✓，所以这张翻译表可以钉死 ✓。
+ */
+class CaptureCodeExplainTest {
+
+    @Test
+    fun `rc=5 要说清是等画面超时，并指向屏幕录制权限`() {
+        val msg = explainCaptureCode(5)
+        assertTrue(msg.contains("超时"), "要说清是超时 ✓：$msg")
+        assertTrue(msg.contains("屏幕录制"), "要指向真正的原因（权限）✓：$msg")
+    }
+
+    @Test
+    fun `初始化那两类也指向权限`() {
+        assertTrue(explainCaptureCode(3).contains("屏幕录制"), "初始化失败多半也是权限 ✓")
+        assertTrue(explainCaptureCode(4).contains("屏幕录制"), "初始化超时同理 ✓")
+    }
+
+    @Test
+    fun `每个码都有话说，未知码也要带上数字`() {
+        for (rc in 1..7) {
+            val m = explainCaptureCode(rc)
+            assertTrue(m.contains("rc=$rc"), "每个码都要带数字，好让人能搜 ✓：$m")
+            assertTrue(m.length > 12, "不能是空话 ✓：$m")
+        }
+        assertTrue(explainCaptureCode(99).contains("rc=99"), "未知码也要带数字 ✓")
+        assertFalse(explainCaptureCode(1).contains("屏幕录制"), "参数错就别赖权限 ✓")
     }
 }

@@ -73,7 +73,7 @@ class ScreenCaptureKitCapturer(maxWidth: Int) : Capturer {
             ?: throw IOException("未找到原生采集库 libaircontrol_capture.dylib")
         lib = Native.load(path, CaptureNativeLib::class.java)
         val rc = lib.ac_capture_init(maxWidth)
-        if (rc != 0) throw IOException("ScreenCaptureKit 初始化失败 rc=$rc，请确认已授予屏幕录制权限")
+        if (rc != 0) throw IOException("ScreenCaptureKit 初始化失败：" + explainCaptureCode(rc))
         width = lib.ac_capture_width()
         height = lib.ac_capture_height()
         if (width <= 0 || height <= 0) throw IOException("ScreenCaptureKit 返回了非法尺寸 ${width}x$height")
@@ -81,7 +81,7 @@ class ScreenCaptureKitCapturer(maxWidth: Int) : Capturer {
 
     override fun capture(): IntArray {
         val rc = lib.ac_capture_frame(frame)
-        if (rc != 0) throw IOException("采集失败 rc=$rc")
+        if (rc != 0) throw IOException(explainCaptureCode(rc))
         val w = frame.width
         val h = frame.height
         val bpr = frame.bytesPerRow
@@ -247,4 +247,36 @@ object Capturers {
         for (p in pixels) if (p != first) return false
         return true
     }
+}
+
+/**
+ * **把原生采集返回的错误码翻译成人话** ✓✓（2026-09-25 加）。
+ *
+ * 码是我们自己在 `aircontrol_capture.m` 里定的 ✓（不是系统码 ✓），所以这张表**不会漂** ✓：
+ * ```
+ * 1 = 参数不对      2 = 拿不到图像    3 = 初始化失败
+ * 4 = 初始化超时（15 秒）             5 = **等画面超时（5 秒）**
+ * 6 = 缓冲区分配失败                 7 = 画布创建失败
+ * ```
+ * 实测（本机 macOS）：`rc=5` = "初始化成了、但**一帧都不来**" ✓ —— 那正是
+ * **没给「屏幕录制」权限**的典型样子 ✓（流跑着、画面不出来 ✓）。而原来只打印 `采集失败 rc=5` ✗ ——
+ * 谁都看不懂 ✓，明明它指向一个**用户自己能解决**的原因 ✓。
+ */
+internal fun explainCaptureCode(rc: Int): String {
+    val what = when (rc) {
+        1 -> "参数不对"
+        2 -> "拿不到这一帧的图像"
+        3 -> "初始化失败"
+        4 -> "初始化超时（15 秒内没起来）"
+        5 -> "**等画面超时**（5 秒内一帧都没来）"
+        6 -> "缓冲区分配失败"
+        7 -> "画布创建失败"
+        else -> "未知错误"
+    }
+    val likely = when (rc) {
+        3, 4, 5 -> "。最常见的原因是**没有「屏幕录制」权限**" +
+            "（系统设置 → 隐私与安全性 → 屏幕录制），也可能只是这一下采集流卡住了"
+        else -> ""
+    }
+    return "ScreenCaptureKit 采集失败：$what（rc=$rc）$likely"
 }
