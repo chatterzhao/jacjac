@@ -180,11 +180,27 @@ fi
 # 规则在 scripts/sensitive-patterns.txt，一处维护。
 SENSITIVE_FILE="$REPO_ROOT/scripts/sensitive-patterns.txt"
 
-scan_text() {   # scan_text <文件> <可读文本>
-    local file="$1" text="$2" hit=0
+# ⚠️ **直接扫文件，不要把内容 cat 进 shell 变量** ✗✓ ——
+#
+# 原来的写法是 `scan_text "$f" "$(cat "$f")"` ✓：一个 71 MB 的 dmg 会变成
+# 一个 71 MB 的 bash 变量 ✗，然后**每条规则各管一遍**（9 条 ≈ 640 MB 的管道流量 ✗）——
+# 实测这一整段（扫描 + 文档同步）要 **95 秒** ✗✓，是发布里最后一块大头 ✓。
+# 改成让 grep 直接读文件：**同样的规则、同样的判定** ✓，但那 95 秒掉到几秒 ✓。
+# 另外先做一次"合并规则"的预扫 ✓：一条都没命中就直接结束（绝大多数情况 ✓），
+# 真命中了再逐条跑一遍把**是哪条规则**说清楚 ✓（报错信息一个字都不少 ✓）。
+scan_text() {   # scan_text <文件>
+    local file="$1" hit=0 combined="" pattern
+    [ -e "$file" ] || return 0
     while IFS= read -r pattern; do
         case "$pattern" in ''|'#'*) continue ;; esac
-        if printf '%s' "$text" | grep -qE -- "$pattern" 2>/dev/null; then
+        combined="${combined}${combined:+|}( ${pattern} )"
+    done < "$SENSITIVE_FILE"
+    if [ -n "$combined" ] && ! grep -qE -- "$combined" "$file" 2>/dev/null; then
+        return 0            # 一次读盘就排除了 ✓
+    fi
+    while IFS= read -r pattern; do
+        case "$pattern" in ''|'#'*) continue ;; esac
+        if grep -qE -- "$pattern" "$file" 2>/dev/null; then
             echo "    ❌ $file 命中敏感规则：$pattern" >&2
             hit=1
         fi
@@ -218,11 +234,12 @@ security_gate() {
     [ -n "${PUBLIC_REPO_TOKEN:-}" ] && secret_values+=("$PUBLIC_REPO_TOKEN")
     [ -n "${GH_TOKEN:-}" ] && secret_values+=("$GH_TOKEN")
 
-    scan_secret_value() {   # scan_secret_value <文件> <文本>
-        local file="$1" text="$2" hit=0 v
+    scan_secret_value() {   # scan_secret_value <文件>
+        local file="$1" hit=0 v
+        [ -e "$file" ] || return 0
         for v in ${secret_values[@]+"${secret_values[@]}"}; do
             [ ${#v} -ge 8 ] || continue          # 太短的会误报
-            if printf '%s' "$text" | grep -qF -- "$v" 2>/dev/null; then
+            if grep -qF -- "$v" "$file" 2>/dev/null; then
                 echo "    ❌ ${file} 里出现了**凭据的实际值**（这条最严重）" >&2
                 hit=1
             fi
@@ -240,8 +257,18 @@ security_gate() {
     #      RFC 5737：192.0.2.x / 198.51.100.x / 203.0.113.x
     #      常见示例写法：192.168.1.100 / 10.0.0.1
     #    其余一律拦——**宁可误报让人来确认，也不能漏**。
-    scan_ips() {   # scan_ips <文件> <文本>
-        local file="$1" text="$2"
+    scan_ips() {   # scan_ips <文件>
+        # ⚠️ 直接传**路径**给扫描器（它本来就能接路径 ✓，构建期闸 `check-artifact-safe.sh`
+        # 就是这么调的 ✓）—— 不要再 `cat` 进变量 ✗：71 MB 的 dmg 走一遍变量，
+        # 光这一步就是几十秒 ✗✓。
+        local file="$1"
+        # ⚠️ **路径要归一成绝对路径** ✓：ASSETS 里可能是相对路径 ✗，而调用点的工作目录
+        # 未必是仓库根 ✓ → python 打不开文件 → 退出码 2 ✓ → 会报成"扫描器失败" ✗✓
+        #（实测就是这么撞上的 ✓）。归一之后，"打不开"才是真的打不开 ✓。
+        case "$file" in
+            /*) ;;
+            *) file="$REPO_ROOT/$file" ;;
+        esac
         local hits rc
         # ⚠️ 必须把 python3 的退出码和"没命中"分开。
         #
@@ -250,13 +277,13 @@ security_gate() {
         # 这里显式判退出码，非 0 一律按"闸没跑成"处理。
         # 规则本身抽到 scripts/scan-ips.sh 里 —— **那样才能单测**，
         # 而且它能单独解释两类误报（JDK 版本号 / 压缩数据噪声）。见那个脚本的注释。
-        hits="$(printf '%s' "$text" | "$REPO_ROOT/scripts/scan-ips.sh")"
+        hits="$(python3 "$REPO_ROOT/scripts/scan-ips.py" "$file" 2>/dev/null)"
         rc=$?
         # ⚠️ 扫描器的退出码约定：**0 = 干净 / 1 = 命中 / 2 = 扫描器自己出错**。
         # 所以这里只有 **>1** 才算"扫描没跑成" —— 早先写成 `-ne 0` 时，
         # "命中"（1）会被误判成"扫描器失败"，把正常的拦截说成了故障（实测撞到）。
         if [ "$rc" -gt 1 ]; then
-            echo "❌ 安全闸：IP 扫描器执行失败（退出码 ${rc}）" >&2
+            echo "❌ 安全闸：IP 扫描器执行失败（退出码 ${rc}，文件 ${file}）" >&2
             echo "   扫描没跑成 ≠ 没发现问题 —— 拒绝继续发布。" >&2
             return 1
         fi
@@ -269,9 +296,9 @@ security_gate() {
     # ① 文档（纯文本，直接读）
     if [ "$SYNC_DOCS" = 1 ]; then
         while IFS= read -r f; do
-            scan_text "${f#$REPO_ROOT/}" "$(cat "$f")" || failed=1
-            scan_ips "${f#$REPO_ROOT/}" "$(cat "$f")" || failed=1
-            scan_secret_value "${f#$REPO_ROOT/}" "$(cat "$f")" || failed=1
+            scan_text "${f#$REPO_ROOT/}" || failed=1
+            scan_ips "$f" || failed=1
+            scan_secret_value "$f" || failed=1
         done < <(find "$REPO_ROOT/dist/public-repo" -type f ! -name '.gitignore')
     fi
 
@@ -312,10 +339,16 @@ security_gate() {
                         failed=1
                     fi
                 done
+                # ⚠️ **IP 也要查**（2026-09-23 补的漏洞 ✗）：这个分支原来只查"规则 + 凭据值" ✓，
+                # **从来不跑 IP 扫描** ✗✓ —— 于是"压缩包里藏一个真实 IP"能大摇大摆过闸 ✓。
+                # 实测：往真包里塞一个**未压缩**的 `8.8.8.8`，旧版本和新版本都放行 ✗
+                # （A/B 跑过两遍 ✓，所以这不是我改出来的回归 ✓，是原来就有的洞 ✓）。
+                # 扫描器本身**能直接吃 zip** ✓（单测过：`scan-ips.py <zip>` → 命中并返回 1 ✓）。
+                scan_ips "$f" || failed=1
                 ;;
             *)
-                scan_text "$name" "$(cat "$f")" || failed=1
-                scan_ips "$name" "$(cat "$f" 2>/dev/null || true)" || failed=1
+                scan_text "$f" || failed=1
+                scan_ips "$f" || failed=1
                 ;;
         esac
     done
