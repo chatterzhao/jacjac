@@ -60,6 +60,12 @@ step "shell 脚本语法 / 冲突标记" \
 step "合并完整性（假合并）" \
     ./scripts/check-merge-integrity.sh
 
+# 第 13 项：**仓库别被大文件撑胖** ✓（2026-09-23 补的空档 ✗）——
+# 实测：为真机验证造了个 29MB 的测试文件 ✓，`git add -A` 把它**一起提交了** ✗，
+# 而 `git status` 看着完全正常 ✓。仓库胖了 29MB 且没人会注意 ✓。
+step "仓库卫生（大文件）" \
+    ./scripts/check-repo-hygiene.sh
+
 step "app：转录合并规则" \
     ./gradlew -p app :shared:testDebugUnitTest --console=plain
 
