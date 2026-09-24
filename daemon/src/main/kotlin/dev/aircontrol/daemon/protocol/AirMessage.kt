@@ -33,7 +33,7 @@ const val MIN_SUPPORTED_CLIENT_PROTOCOL: Int = 2
  * CI 会核对它与 git tag 一致，不一致直接让发布失败——防止出现
  * 「tag 是 0.2.0、程序里却报 0.1.0」这种查起来最烦的漂移。
  */
-const val DAEMON_VERSION: String = "0.1.67"
+const val DAEMON_VERSION: String = "0.1.68"
 
 /**
  * 客户端→daemon 首条消息；pin 不符即断开。

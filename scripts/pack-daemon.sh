@@ -45,6 +45,17 @@
 #
 set -euo pipefail
 
+# 网络：**默认照系统走，连不上才去掉代理**（用户定的规矩 ✓）—— 这一份是可复用的 ✓。
+#
+# ⚠️ **每个进程都得自己调一次** ✗✓（2026-09-24 实测踩到）：
+# `release.sh` 早就调了 ✓，可 tmux 是在**它拉起的子进程**（本脚本）里去下的 ✓ ——
+# 而那个探测**只在"系统网络整体不通"时才摘代理** ✓。这台机器上 Gitee 通 ✓ → 于是没摘 ✓，
+# 而 GitHub 走那个代理是 **403** ✗ → tmux 三次都没下来 ✓ → 包不完整 ✓ → **发布闸把整版拦下**
+# ✗✓（拦得对 ✓，但根因是这里少了一次探测 ✓）。
+. "$(cd "$(dirname "$0")" && pwd)/lib-network.sh"
+aircontrol_network_probe
+
+
 PLATFORM="${1:-}"
 VERSION="${2:-}"
 DIST="${3:-}"
@@ -191,6 +202,21 @@ TMUX_TAG_CACHE=""
 #
 # 想看原因就得留着 stderr —— 原来这里 `2>/dev/null` + "重试 3 次"，
 # 两个都不对：前者藏原因，后者在**限流**时把请求放大成三倍。
+# 本地素材里的 tag：`vendor/tmux/<tag>/`（随代码走 ✓）与本机缓存 `~/.cache/aircontrol/tmux/<tag>/`。
+# **已经有这个平台那一份**的才算数 ✓ —— 素材在、却因为问不到网络而不用，是 2026-09-24 实测到的坑 ✗✓。
+local_tmux_tag() {
+    local os_seg="$1" arch_seg="$2" d tag
+    for d in "${REPO_ROOT}"/vendor/tmux/*/ "${HOME}"/.cache/aircontrol/tmux/*/; do
+        [ -d "$d" ] || continue
+        tag="$(basename "$d")"
+        if ls "${d}"tmux-*-"${os_seg}"-"${arch_seg}".tar.gz >/dev/null 2>&1; then
+            printf '%s\n' "$tag"
+            return 0
+        fi
+    done
+    return 1
+}
+
 resolve_tmux_tag() {
     # 显式指定优先：限流了、或者要复现某一次发版时，用它可以完全不碰 API。
     if [ -n "${AIRCONTROL_TMUX_TAG:-}" ]; then
@@ -236,7 +262,13 @@ bundle_tmux() {
 
     # 问版本号。**不要用管道**：`[[ =~ ]]` 是 bash 原生的，没有 SIGPIPE 那回事。
     local tag
-    if ! tag="$(resolve_tmux_tag)"; then
+    # ⚠️ **先看本地，再问网络** ✗✓（2026-09-24 实测踩到）：
+    # 原来第一句就是 `resolve_tmux_tag` ✓ —— 它打的是 GitHub API ✓，走那个代理是 **403** ✗
+    # → 于是**本地明明躺着素材，包也照样"没拿到 tmux"** ✗✓ → 发布闸把整版拦下 ✗。
+    # 这也让文件头那句"素材随代码走、断网也能打包"变成了空话 ✗。现在顺序对了 ✓。
+    if tag="$(local_tmux_tag "$os_seg" "$arch_seg")"; then
+        echo "    （本地素材里有 ${tag} 的 ${os_seg}-${arch_seg} ✓ —— 不联网 ✓）"
+    elif ! tag="$(resolve_tmux_tag)"; then
         TMUX_MISSING="${TMUX_MISSING} ${PLATFORM}"
         return 0
     fi
