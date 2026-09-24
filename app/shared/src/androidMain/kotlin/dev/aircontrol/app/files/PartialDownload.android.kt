@@ -10,10 +10,17 @@ import java.io.File
  */
 actual object PartialStore {
 
-    private fun dir(): File? =
-        dev.aircontrol.app.notify.AirAndroidContext.require()?.let { ctx ->
-            File(ctx.filesDir, "partial").apply { mkdirs() }
+    private fun dir(): File? {
+        // ⚠️ 拿不到 context 就**什么都写不了** ✗ —— 而失败是**静默**的 ✓，
+        // 于是"落盘"看起来像根本没实现 ✓（2026-09-24 实测就是这样 ✓）。
+        // 按项目里的老规矩：**让它自己说** ✓。
+        val ctx = dev.aircontrol.app.notify.AirAndroidContext.require()
+        if (ctx == null) {
+            android.util.Log.w("AirControl", "PartialStore：拿不到 context，半截数据落不了盘 ✗")
+            return null
         }
+        return File(ctx.filesDir, "partial").apply { mkdirs() }
+    }
 
     private fun part(name: String): File? = dir()?.let { File(it, "${partialKey(name)}.part") }
     private fun meta(name: String): File? = dir()?.let { File(it, "${partialKey(name)}.meta") }
@@ -21,8 +28,9 @@ actual object PartialStore {
     actual fun append(name: String, bytes: ByteArray): Boolean = runCatching {
         val f = part(name) ?: return false
         f.appendBytes(bytes)
+        android.util.Log.i("AirControl", "PartialStore：落盘 ${bytes.size} 字节 → ${f.name}（共 ${f.length()}）✓")
         true
-    }.getOrDefault(false)
+    }.onFailure { android.util.Log.w("AirControl", "PartialStore：落盘失败 ✗", it) }.getOrDefault(false)
 
     actual fun saveMeta(name: String, meta: PartialDownload.Meta): Boolean = runCatching {
         // 真·"先写临时文件再改名" ✓ —— 直接改会留下一个**半截的元信息** ✗，
