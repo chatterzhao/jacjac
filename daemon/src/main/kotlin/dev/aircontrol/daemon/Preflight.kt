@@ -284,6 +284,17 @@ object Preflight {
                 println("[daemon]      Windows: 没有原生 tmux —— 要用会话管理，就在 WSL 里跑执行端：")
                 println("[daemon]               wsl --install   然后进 WSL 装 tmux（sudo apt install tmux）")
                 println("[daemon]      不折腾也行：能连、单会话可用（就是上面那两条限制）。")
+                // ⚠️ **第一次启动的防火墙询问**（2026-09-25 加 ✓）—— 这一条是**用户必然会遇到**的 ✓：
+                //
+                // 执行端一监听端口，Windows 就会弹「Windows Defender 防火墙已阻止此应用的部分功能」✓
+                //（对象是 `OpenJDK Platform binary` ✓，也就是我们自己 ✓）。
+                // 实测踩到的后果**比"连不上"更阴** ✗✓：那个对话框**是更高完整性级别的窗口** ✓，
+                // 它一出现就**占着前台** ✓ → 手机上点击/打字**全落到它身上** ✗，
+                // 而**我们这边日志一切正常** ✓（`SendInput` 返回值也是满的 ✓）——
+                // 看起来就像"功能坏了" ✓，其实是"你先回答一下那个弹窗" ✓。
+                println("[daemon] ⚠️ 第一次在 Windows 上跑，系统会弹一次防火墙询问：")
+                println("[daemon]     请点「允许访问」，否则手机连不上；")
+                println("[daemon]     而且那个弹窗会**占着前台**，手机上的点击/打字会落到它身上（看起来像没反应）。")
             } else {
                 println("[daemon]      macOS:              brew install tmux")
                 println("[daemon]      Debian/Ubuntu:      sudo apt install tmux")
