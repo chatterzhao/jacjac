@@ -138,13 +138,13 @@ class AgentProcess private constructor(
             builder.environment().putAll(env)
 
             val process = builder.start()
-            val out = process.outputStream.bufferedWriter()
+            val out = process.outputStream.bufferedWriter(Charsets.UTF_8)
             val incoming = Channel<AgentOutput>(Channel.UNLIMITED)
             val errors = Channel<String>(Channel.UNLIMITED)
 
             // stdout → JSON 流
             thread(isDaemon = true, name = "line-json-out") {
-                process.inputStream.bufferedReader().useLines { lines ->
+                process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                     lines.forEach { line ->
                         if (line.isBlank()) return@forEach
                         val parsed = runCatching { json.parseToJsonElement(line) }.getOrNull()
@@ -158,7 +158,7 @@ class AgentProcess private constructor(
 
             // stderr → 文本流
             thread(isDaemon = true, name = "line-json-err") {
-                process.errorStream.bufferedReader().useLines { lines ->
+                process.errorStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                     lines.forEach { if (it.isNotBlank()) errors.trySend(it) }
                 }
                 errors.close()

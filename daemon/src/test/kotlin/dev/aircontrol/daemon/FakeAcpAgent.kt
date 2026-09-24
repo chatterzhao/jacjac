@@ -110,7 +110,10 @@ object FakeAcpAgent {
     fun run() {
         val json = Json { ignoreUnknownKeys = true }
         val reader = System.`in`.bufferedReader()
-        val out = System.out
+        // ⚠️ **显式 UTF-8** ✓✓（2026-09-25）：默认跟 `stdout.encoding`（= locale ✓）走 ✗ ——
+        // 在 `LC_ALL=C` 或中文 Windows（GBK）这类环境下，中文会被写成 `?` ✗✓，
+        // 于是测试红得莫名其妙 ✓（实测过 ✓：外面不设 LC_ALL 就绿 ✓）。
+        val out = java.io.PrintStream(System.out, true, "UTF-8")
 
         val optionKinds = System.getenv(_OPTION_KINDS)
             .orEmpty()

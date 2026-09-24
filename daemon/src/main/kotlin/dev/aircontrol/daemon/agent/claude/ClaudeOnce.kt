@@ -78,7 +78,7 @@ object ClaudeOnce {
         val errBuf = StringBuilder()
         val errThread = thread(isDaemon = true, name = "claude-stderr") {
             runCatching {
-                process.errorStream.bufferedReader().useLines { lines ->
+                process.errorStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                     lines.forEach { if (errBuf.length < 8_192) errBuf.appendLine(it) }
                 }
             }
@@ -92,7 +92,7 @@ object ClaudeOnce {
         val resultRef = java.util.concurrent.atomic.AtomicReference<ClaudeEvent.Result?>(null)
         val outThread = thread(isDaemon = true, name = "claude-stdout") {
             runCatching {
-                process.inputStream.bufferedReader().use { r: BufferedReader ->
+                process.inputStream.bufferedReader(Charsets.UTF_8).use { r: BufferedReader ->
                     r.lineSequence().forEach { line ->
                         when (val e = parseClaudeEvent(line)) {
                             is ClaudeEvent.Assistant -> assistant.append(e.text)

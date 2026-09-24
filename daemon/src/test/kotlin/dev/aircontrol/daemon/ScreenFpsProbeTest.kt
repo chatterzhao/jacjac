@@ -52,6 +52,23 @@ class ScreenFpsProbeTest {
         return false
     }
 
+    /**
+     * 连不上就**跳过**，别判成失败 ✓✓（2026-09-25 修）。
+     *
+     * 踩到过 ✓：`listening()` 说"有服务" ✓，可真正连的时候**已经被关掉了** ✗
+     *（端口是别人临时占着的、或者刚好那一刻退出 ✓）→ 抛 `ConnectException` ✗ →
+     * 全量套件里多出一条**和环境有关**的红 ✗ —— 而这条探针**本来就不该为环境背锅** ✓。
+     * 规矩和"没有服务就跳过"一致 ✓：**探针只对"真的连上了、但行为不对"负责** ✓。
+     */
+    private fun isConnectProblem(e: Throwable): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            if (t is java.net.ConnectException) return true
+            t = t.cause
+        }
+        return false
+    }
+
     private fun countFrames(port: Int, path: String, ms: Long): Pair<Int, Long> = runBlocking {
         val http = HttpClient { install(WebSockets) }
         try {
@@ -88,7 +105,15 @@ class ScreenFpsProbeTest {
         val window = 10_000L
         println("[fps] 各数 ${window / 1000} 秒（同一台机器、同一个服务 ✓）")
 
-        val (normalN, normalB) = countFrames(port, "/screen?deviceId=fps-probe&pin=1234&caps=$caps", window)
+        val (normalN, normalB) = try {
+            countFrames(port, "/screen?deviceId=fps-probe&pin=1234&caps=$caps", window)
+        } catch (e: Throwable) {
+            if (isConnectProblem(e)) {
+                println("[fps] 连不上（${e.javaClass.simpleName}）—— 跳过 ✓（环境的事，不是这条探针的事 ✓）")
+                return
+            }
+            throw e
+        }
         runBlocking { delay(1500) }
         // ⚠️ **临时码是一次性的**（"连一次就换" ✓）—— 所以第二条连接要**换一个新码** ✓。
         // 这一轮先只跑第一条 ✓（目的是"看到执行端对失败怎么说" ✓，不是数帧 ✓）。

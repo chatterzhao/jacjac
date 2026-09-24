@@ -72,6 +72,11 @@ step "合并完整性（假合并）" \
 # 而 `git status` 看着完全正常 ✓。仓库胖了 29MB 且没人会注意 ✓。
 # 测试函数缺 @Test 会**静默不跑** ✗✓（2026-09-25 一天撞到两次 ✓，其中一次吃掉了
 # 一条专门盯着用户反馈的测试 ✓）—— 这条守卫就盯这个 ✓。
+# 子进程的流不指定字符集会跟 locale 走 ✗ → `LC_ALL=C` / 中文 Windows 下中文变 `?` ✓
+# （实测让一条 E2E 稳定红过 ✓）—— 用户提过的"Windows 乱码"就是这一类 ✓。
+step "子进程 IO 显式指定字符集（防 locale 乱码）" \
+    ./scripts/check-child-io-charset.sh
+
 step "测试函数都带 @Test（缺了会静默不跑）" \
     ./scripts/check-test-annotations.sh
 
