@@ -88,6 +88,13 @@ class ScreenInjectProbeTest {
                     // "目标 App 到底收到了什么" ✓（不是我们这边"发出去了" ✗）。
                     """{"type":"key","name":"A","mods":["ctrl"]}""",
                     """{"type":"key","name":"C","mods":["ctrl"]}""",
+                    // ⑦ **让目标 App 自己把内容写到磁盘** ✓✓ —— 这是最硬的一份判据 ✓：
+                    // Ctrl+S 打开保存框 → 在文件名框里打**完整路径** → 回车 ✓。
+                    // 之后我们从**磁盘上读那个文件** ✓，看到的就是"目标 App 亲手写下来的字" ✓
+                    //（不是我们这边"发出去了" ✗，也不是我从屏幕上"看着像" ✗）。
+                    """{"type":"key","name":"S","mods":["ctrl"]}""",
+                    """{"type":"text","text":"C:\\Users\\chatterzhao\\ac-np.txt"}""",
+                    """{"type":"key","name":"ENTER"}""",
                 )
                 for (f in frames) {
                     session.outgoing.send(Frame.Text(f))
