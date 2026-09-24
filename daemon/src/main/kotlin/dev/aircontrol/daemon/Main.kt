@@ -1116,6 +1116,8 @@ class DaemonServer(
         var statStartMs = System.currentTimeMillis()
         val (encoder, codecReason) = picked
         val streamer = ScreenStreamer(selection.capturer, encoder)
+        // 新连接 = 重新给一次机会 ✓✓（上次失败不该跟着这一次 —— 这正是"授权之后还一直提醒"那个事故的根 ✓）。
+        captureState.reset()
         println(
             "[daemon] /screen attach ${streamer.width}x${streamer.height} @${maxFps}fps" +
                 " 采集=${selection.reason}；编码=$codecReason" +
@@ -1178,8 +1180,7 @@ class DaemonServer(
                             // ⚠️ **第一次失败就告诉手机** ✓✓（2026-09-25 加）：原来只在**连续 3 次之后**才发一个
                             // E_SCREENSHOT ✗ —— 用户要**干等 15 秒** ✓，而且那之前手机界面上什么都没有 ✓
                             //（"看着像卡住了" ✗）。现在第一次失败就把原因推过去 ✓，界面能立刻给「去开权限」✓。
-                            if (captureFailure == null) {
-                                captureFailure = e.message ?: "采集失败"
+                            if (captureState.onFailure(e.message ?: "采集失败")) {
                                 runCatching { sendScreenState() }
                             }
                             delay(interval)
@@ -1228,6 +1229,12 @@ class DaemonServer(
                             )
                             val sendStarted = System.currentTimeMillis()
                             if (extraDelay > 0) delay(extraDelay)
+                            // **这一帧成了 → 之前的毛病一笔勾销** ✓✓（2026-09-25 修）：
+                            // ① 状态从"出不来"变回"好"时，推一次给手机，界面上的提醒**自己消失** ✓；
+                            // ② **失败计数也要清零** ✗ —— 它原来同样只加不减 ✓：偶发失败两次之后，即使画面一直正常 ✓，
+                            //    再来一次偶发失败就会凑满 3 次而**断开连接** ✗（同一类 bug，同一个现场 ✓）。
+                            failures = 0
+                            if (captureState.onFrameOk()) runCatching { sendScreenState() }
                             send(Frame.Binary(true, current))
                             val sendMs = System.currentTimeMillis() - sendStarted
                             // 让心跳能读到当前状态 ✓（每帧更新一次，代价可忽略 ✓）
@@ -1470,8 +1477,22 @@ class DaemonServer(
         )
     }
 
-    /** 最近一次采集失败的原因 ✓（null = 还没失败过 ✓）。见 [sendScreenState]。 */
-    private var captureFailure: String? = null
+    /**
+     * 采集的当前状态 ✓✓ —— **失败过要说，好了也要能自己好** ✓（2026-09-25 修，这是一次真事故）。
+     *
+     * ⚠️ **原来这里只是一个"只写不读回"的字段** ✗：失败时写上原因 ✓，**从此再也不清零** ✗✓ ——
+     * 于是只要**失败过一次**（最常见：当时还没给「屏幕录制」权限 ✓），
+     * 之后**每次连接**都会告诉手机"画面出不来" ✗，哪怕权限早给了、画面早就好了 ✓✓。
+     * 用户看到的就是：**装过、授权过、系统设置里明明是开的，App 还在提醒去开权限** ✗ ——
+     * 报的正是这个 ✓（"安装过开启过还是提醒" ✓）。
+     *
+     * 现在它有三条规矩 ✓：
+     * · **新连接重新给一次机会** ✓（[CaptureState.reset]）
+     * · **这一帧成了，之前的毛病就不算** ✓（[CaptureState.onFrameOk]，界面上的提醒会自己消失 ✓）
+     * · 只有**状态真的变了**才推给手机 ✓（不刷屏 ✓）
+     */
+    private val captureState = CaptureState()
+    private val captureFailure: String? get() = captureState.failure
 
     private val onMacOs: Boolean
         get() = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)
@@ -3489,3 +3510,38 @@ internal fun screenStateFrame(
         put("openSettings", captureFailure != null && captureOpenSettings)
     }
 }.toString()
+
+/**
+ * 采集状态的小状态机 ✓✓（2026-09-25 加，为一次真事故 ✓）。
+ *
+ * 事故经过 ✓：这里原来只是**一个只写不清零的字段** ✗ —— 失败时写原因 ✓，之后永远不清 ✓ →
+ * 只要失败过一次（最常见：**当时还没给「屏幕录制」权限** ✓），**以后每次连接**都告诉手机
+ * "画面出不来" ✗，哪怕权限早给了、画面早就好了 ✓。
+ * 用户的原话就是：**"安装过开启过还是提醒"** ✓ —— 而系统设置里确实是开的 ✓。
+ *
+ * 三条规矩 ✓：新连接重新给机会 ✓ / 这一帧成了之前的毛病不算 ✓ / 状态没变就不推 ✓。
+ * 抽成纯类 ✓：这三条**都能单测** ✓（原来那个字段的行为只能靠真机撞 ✓）。
+ */
+internal class CaptureState {
+    var failure: String? = null
+        private set
+
+    /** 新连接：重新给一次机会 ✓（上次失败不该跟着这一次 ✓）。 */
+    fun reset() {
+        failure = null
+    }
+
+    /** 采集失败 ✓。@return 状态**是否变化**（变了才需要推给手机 ✓）。 */
+    fun onFailure(message: String): Boolean {
+        val changed = failure != message
+        failure = message
+        return changed
+    }
+
+    /** 这一帧采集成功了 ✓ → 之前的毛病一笔勾销 ✓。@return 是否从"有毛病"变成了"好了" ✓。 */
+    fun onFrameOk(): Boolean {
+        val healed = failure != null
+        failure = null
+        return healed
+    }
+}
