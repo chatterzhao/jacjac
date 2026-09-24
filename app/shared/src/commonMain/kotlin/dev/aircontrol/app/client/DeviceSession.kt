@@ -405,6 +405,19 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         buf.write(payload)
         dlChunks = maxOf(dlChunks, chunk.index + 1)
         dlBytes = buf.size().toLong()
+        // 落盘 ✓（顺序是判据的一部分 ✓）：**先写字节** ✓、**再写"我写到哪了"** ✓ ——
+        // 中间被杀掉只会少记 ✓（下次多下一两块 ✓ 无害 ✓）；反过来就会虚报 ✗ → 接错位置 ✗✗。
+        val key = downloadName.ifBlank { chunk.path.substringAfterLast('/') }
+        dev.aircontrol.app.files.PartialStore.append(key, payload)
+        dev.aircontrol.app.files.PartialStore.saveMeta(
+            key,
+            dev.aircontrol.app.files.PartialDownload.Meta(
+                path = chunk.path,
+                chunks = dlChunks,
+                bytes = dlBytes,
+                totalBytes = chunk.totalBytes,
+            ),
+        )
         downloadName = chunk.path.substringAfterLast('/').substringAfterLast('\\')
         downloadTotal = chunk.totalBytes
         if (!chunk.eof) {
@@ -417,6 +430,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         downloadBuffer = null
         dlInterrupted = false
         dlResuming = false
+        dev.aircontrol.app.files.PartialStore.clear(downloadName)
         val saved = dev.aircontrol.app.files.saveDownloadedFile(downloadName, bytes)
         downloadNote = when (saved) {
             is dev.aircontrol.app.files.SaveResult.Ok ->
@@ -434,21 +448,50 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             dev.aircontrol.app.files.DownloadResume.State(dlPath, dlChunks, dlInterrupted),
         )
         dlResuming = plan.resuming
+        // ★ App 被杀掉之后再进来 ✓：内存是空的 ✗，但磁盘上可能还留着半截 ✓ ——
+        // 先把它读回来当"已有进度" ✓，再按同一套规矩决定从第几块接着要 ✓。
+        if (downloadBuffer == null && !plan.resuming) {
+            val key = path.substringAfterLast('/').substringAfterLast('\\')
+            val persisted = dev.aircontrol.app.files.PartialStore.loadMeta(key)
+            if (dev.aircontrol.app.files.PartialDownload.canResumeFrom(persisted, path)) {
+                val restored = dev.aircontrol.app.files.PartialStore.read(key)
+                if (restored != null && restored.isNotEmpty() && persisted != null) {
+                    downloadBuffer = java.io.ByteArrayOutputStream().also { it.write(restored) }
+                    dlChunks = persisted.chunks
+                    dlBytes = restored.size.toLong()
+                    dlPath = path
+                    dlInterrupted = true
+                }
+            }
+        }
         if (!plan.keepPartial) {
             // 换了文件 / 上次下完了 / 什么都没收到 → 旧缓冲必须清掉 ✗（否则新文件接在旧内容后面 ✓）
             downloadBuffer = null
             dlChunks = 0
             dlBytes = 0
         }
+        // ⚠️ 上一步可能刚从磁盘读回了进度 ✓ —— 那 plan 就得**按新状态重算** ✓，
+        // 不然会拿着"从头下"的计划去发请求 ✓，磁盘里那半截白读了 ✗。
+        val plan2 = dev.aircontrol.app.files.DownloadResume.plan(
+            path,
+            dev.aircontrol.app.files.DownloadResume.State(dlPath, dlChunks, dlInterrupted),
+        )
+        dlResuming = plan2.resuming
+        if (!plan2.keepPartial) {
+            downloadBuffer = null
+            dlChunks = 0
+            dlBytes = 0
+        }
         dlPath = path
         dlInterrupted = false
-        downloadNote = if (plan.resuming) {
-            dev.aircontrol.app.files.DownloadResume.resumingNote(plan.fromChunk, dlBytes)
+        val planFinal = plan2
+        downloadNote = if (planFinal.resuming) {
+            dev.aircontrol.app.files.DownloadResume.resumingNote(planFinal.fromChunk, dlBytes)
         } else {
             "正在下载…"
         }
         changed()
-        session.fileDownload(path, plan.fromChunk)
+        session.fileDownload(path, planFinal.fromChunk)
     }
 
     /**
