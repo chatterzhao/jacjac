@@ -2761,6 +2761,20 @@ fun main(args: Array<String>) {
     //
     // 执行端可能在无桌面的云主机上，所以界面做成终端交互式：
     // 有桌面没桌面都能用同一套。
+    // `daemon service …` —— **显式地"这次是服务"** ✓。
+    //
+    // 为什么需要它：管理端从 .app 里起服务时，用的是 **.app 自己的启动器** ✓
+    //（jpackage 的运行时里没有 bin/java ✗，见 DesktopAdmin.serviceCommand 的注释 ✓）。
+    // 而那个启动器一跑就会走"从 .app 启动 = 管理端"的分支 ✗ → 会开出无穷多个窗口 ✗✓。
+    // 所以给服务一个明确的入口名 ✓，并且**最早**处理它 ✓。
+    val isServiceRun = args.firstOrNull() == "service"
+    if (isServiceRun && System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
+        // 服务要 `apple.awt.UIElement=true` ✓（它初始化 AWT 后不能抢前台，否则会抢用户的按键 ✗）——
+        // 而 .app 的启动器**不带**这个 JVM 参数 ✓（那正是"管理窗口能到前台"的原因 ✓）。
+        // 唯一能在两条启动路径下都生效的位置就是这里 ✓：**在任何 AWT 类被加载之前**设好 ✓。
+        System.setProperty("apple.awt.UIElement", "true")
+    }
+
     if (args.firstOrNull() == "setup") {
         kotlin.system.exitProcess(AiSetupCli.run(args.drop(1)))
     }
@@ -2860,7 +2874,8 @@ fun main(args: Array<String>) {
 
     // 双击 .app 启动 = **桌面管理端** ✓（用户的语义：先查有没有服务进程 ✓）。
     // ⚠️ 这段必须在下面"拒绝第二个实例"**之前** ✓：有服务在跑时管理端要**粘上去** ✓，而不是被拦 ✗。
-    if (dev.aircontrol.daemon.desktop.StatusWindow.shouldShow()) {
+    // （`service` 那条已经在最上面 return 了 ✓ —— 所以走到这儿的都是"人双击启动" ✓）
+    if (!isServiceRun && dev.aircontrol.daemon.desktop.StatusWindow.shouldShow()) {
         val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
         val alive = rec != null && ServiceStatus.pidAlive(rec.pid)
         val answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)

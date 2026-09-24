@@ -48,6 +48,40 @@ class DesktopAdminTest {
         assertTrue(cmd.contains("--session"), "会话名带了就传 ✓")
     }
 
+    /**
+     * ★ **从 .app 里起服务，必须用它自己的启动器** ✓（2026-09-24 实测踩到）：
+     * jpackage 的运行时里**没有 `bin/java`** ✗（`Contents/runtime/Contents/Home/` 只有 lib 与 legal ✓），
+     * 而 `java.home` 看起来完全正常 ✓ → "用当前 java 再起一个"在 .app 里必然失败 ✓，**而且是静默的** ✗
+     *（用户双击 → 窗口出来 → 服务永远起不来 ✓，日志 0 字节 ✓）。
+     */
+    @Test
+    fun `从 app 里起服务用启动器而不是 java`() {
+        val cmd = DesktopAdmin.serviceCommand(
+            javaBin = "/不存在的/runtime/bin/java",
+            classpath = "cp",
+            home = Path.of("/h"),
+            port = 8080,
+            session = null,
+            mac = true,
+            bundleLauncher = "/Applications/AirControl.app/Contents/MacOS/AirControl",
+        )
+        assertEquals("/Applications/AirControl.app/Contents/MacOS/AirControl", cmd.first(), "第一段要是启动器 ✓")
+        assertTrue(cmd.contains("service"), "必须显式说明「这次跑服务」✓（否则起来的是管理端 ✗，会开无穷多窗口 ✗）：$cmd")
+        assertFalse(cmd.contains("-cp"), "走启动器时不该再拼 -cp（那是 java 的用法 ✗）：$cmd")
+        assertFalse(cmd.contains("/不存在的/runtime/bin/java"), "绝不该用那个不存在的 java ✗：$cmd")
+        assertEquals(listOf("--home", "/h"), cmd.drop(cmd.indexOf("--home")).take(2))
+    }
+
+    /** 终端/installDist 那条路：还是 java 起，但同样带上 `service` ✓（两条路行为一致 ✓）。 */
+    @Test
+    fun `普通环境下仍然用 java 起，但也带 service`() {
+        val cmd = DesktopAdmin.serviceCommand(
+            "/j/bin/java", "cp", Path.of("/h"), port = 8080, session = null, mac = true, bundleLauncher = null,
+        )
+        assertEquals("/j/bin/java", cmd.first())
+        assertTrue(cmd.contains("service"), "也要显式说明这次是服务 ✓：$cmd")
+    }
+
     @Test
     fun `端口和会话名没给就不传（别传空值 ✗）`() {
         val cmd = DesktopAdmin.serviceCommand("/j/bin/java", "cp", Path.of("/h"), port = null, session = null, mac = true)
@@ -58,7 +92,7 @@ class DesktopAdminTest {
         assertFalse(win.any { it.startsWith("-Dapple.awt") }, "非 macOS 不该带苹果参数 ✗：$win")
         // 断言**整条命令**而不是元素个数 ✓ —— 个数对了、顺序错了照样起不来 ✓
         assertEquals(
-            listOf("/j/bin/java", "-Dapple.awt.UIElement=true", "-cp", "cp", "dev.aircontrol.daemon.MainKt", "--home", "/h"),
+            listOf("/j/bin/java", "-Dapple.awt.UIElement=true", "-cp", "cp", "dev.aircontrol.daemon.MainKt", "service", "--home", "/h"),
             cmd,
         )
     }

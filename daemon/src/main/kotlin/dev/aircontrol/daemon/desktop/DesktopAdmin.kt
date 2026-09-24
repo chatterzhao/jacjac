@@ -52,7 +52,22 @@ object DesktopAdmin {
         port: Int?,
         session: String?,
         mac: Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true),
+        /** 从 .app 里跑时，用**它自己的启动器**（见 [bundleLauncher]）—— 那时不需要 java/-cp ✓。 */
+        bundleLauncher: String? = null,
     ): List<String> = buildList {
+        if (bundleLauncher != null) {
+            // ⚠️ **jpackage 的运行时里没有 `bin/java`** ✗（2026-09-24 实测：`Contents/runtime/Contents/Home/`
+            // 只有 `lib/` 与 `legal/` ✓）—— 所以"用当前这个 java 再起一个"在 .app 里**根本不存在** ✗✓。
+            // 而 `java.class.path` 和 `java.home` 都**看起来很正常** ✓ → 失败是**静默**的 ✓：
+            // 用户双击 → 管理窗口出来 → 服务永远起不来 ✗（日志文件 0 字节 ✓，什么都不说 ✗）。
+            // 正确做法：用 .app **自己的启动器**再起一个自己 ✓，并显式说明"这次跑服务" ✓。
+            add(bundleLauncher)
+            add("service")
+            add("--home"); add(home.toString())
+            if (port != null) { add("--ws-port"); add(port.toString()) }
+            if (session != null) { add("--session"); add(session) }
+            return@buildList
+        }
         add(javaBin)
         // ⚠️ **服务必须自己带上 `apple.awt.UIElement=true`** ✓ —— 这条是 2026-09-24 这轮才想明白的：
         //
@@ -65,11 +80,21 @@ object DesktopAdmin {
         add("-cp")
         add(classpath)
         add("dev.aircontrol.daemon.MainKt")
+        add("service")
         add("--home")
         add(home.toString())
         if (port != null) { add("--ws-port"); add(port.toString()) }
         if (session != null) { add("--session"); add(session) }
     }
+
+    /**
+     * 当前进程是不是从 `.app` 里起来的 ✓；是的话给出**那个启动器**的路径 ✓。
+     *
+     * 判据和 [StatusWindow.restartSelf] 一致 ✓（`…/Xxx.app/Contents/MacOS/…` ✓）——
+     * 两处用同一套判据 ✓，免得一个认得、另一个不认得 ✓。
+     */
+    fun bundleLauncher(exePath: String = ProcessHandle.current().info().command().orElse("")): String? =
+        Regex("^(.*\\.app)/Contents/MacOS/[^/]+$").find(exePath)?.value
 
     /** 当前 JVM 的 java 可执行文件路径 ✓（`java.home` 一定是 JDK/JRE 根 ✓）。 */
     fun currentJavaBin(): String =
@@ -91,12 +116,22 @@ object DesktopAdmin {
             home = home,
             port = port,
             session = session,
+            bundleLauncher = bundleLauncher(),
         )
-        ProcessBuilder(cmd)
+        val proc = ProcessBuilder(cmd)
             .redirectErrorStream(true)
             .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             .start()
-            .pid()
+        // ⚠️ **必须回头看一眼它还活着没有** ✓（2026-09-24 实测踩到）：
+        // 命令写错时 `start()` **照样成功** ✓（进程对象有了、pid 也有了 ✓），孩子一秒后就死 ✗，
+        // 而调用方只看 pid 就会以为"起好了" ✗✓ —— 用户那边表现是"双击没反应" ✓。
+        // 宁可多等 1.5 秒 ✓，也不要报一个假的成功 ✗。
+        Thread.sleep(1_500)
+        if (!proc.isAlive) {
+            println("[admin] 服务进程起来就退了（exit=${proc.exitValue()}）—— 看 ${log.name} 的尾巴 ✓")
+            return@runCatching null
+        }
+        proc.pid()
     }.onFailure { println("[admin] 起服务进程失败：${it.message}") }.getOrNull()
 
     /**
