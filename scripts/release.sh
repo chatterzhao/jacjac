@@ -198,8 +198,6 @@ if [ "$BACKGROUND" = 1 ]; then
     # 用**开头留的那份原样参数** ✓（含版本号与所有开关 ✓）——
     # 别在这里重算 ✗：走到这里 `$@` 早被循环 shift 空了 ✗✓。
     __bg_args="$__BG_ARGS_QUOTED"
-<<<<<<< HEAD
-=======
     # ⚠️ **正在跑就拒绝再起一个** ✓（2026-09-23 加）：共用日志那个坑的另一半 ——
     # 两个任务叠着跑时，谁也说不清"现在这个状态"是谁的 ✓。要再起就先等它结束 ✓
     #（或者 `--status` 看一眼 ✓），别把两个混在一起 ✗。
@@ -220,7 +218,6 @@ if [ "$BACKGROUND" = 1 ]; then
     echo "$__run" > "$BG_LATEST"
     BG_LOG="${__run}.log"
     BG_STATUS="${__run}.status"
->>>>>>> feat/screen-input
     printf 'RUNNING 开始于 %s\n' "$(date '+%F %T')" > "$BG_STATUS"
     echo "==> 后台发布已启动 ✓（前台可以继续干别的 ✓）"
     echo "    日志：${BG_LOG}"
