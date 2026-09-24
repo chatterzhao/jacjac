@@ -83,6 +83,9 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 上传那条提示（选文件 / 传着 / 传到哪儿了 ✓）。 */
     var uploadNote: String = ""
 
+    /** 用户在上传前填的目标（路径框里的内容；空 = 工作目录根下 ✓）。 */
+    private var uploadTargetTyped: String = ""
+
     /** 屏幕流状态那行字（心跳带回来；空 = 没在看屏幕 ✓）。 */
     var screenStatus: String = ""
         private set
@@ -381,7 +384,8 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 真正的字节由宿主（app 模块）读好后回调 [uploadPicked] ✓ ——
      * shared 拿不到 ContentResolver ✓（与扫码同一条分界线 ✓）。
      */
-    fun pickAndUpload() {
+    fun pickAndUpload(typedTarget: String = "") {
+        uploadTargetTyped = typedTarget
         uploadNote = "选一个文件…"
         changed()
         val why = dev.aircontrol.app.files.UploadBridge.start()
@@ -408,10 +412,12 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      */
     fun uploadPicked(name: String, bytes: ByteArray) {
         val clean = dev.aircontrol.app.files.UploadNames.safeName(name)
-        uploadNote = "正在上传 $clean（${bytes.size} 字节）…"
+        // 目标 = 用户在路径框里填的地方 + 文件名 ✓（留空就是工作目录根下 ✓，老行为不变 ✓）
+        val target = dev.aircontrol.app.files.uploadTargetPath(uploadTargetTyped, clean)
+        uploadNote = "正在上传 → $target（${bytes.size} 字节）…"
         changed()
         // app 侧的 session 方法是"发出去就返回" ✓（协程在它内部 ✓），所以这里不用 launch ✓
-        session.fileUpload(clean, bytes)
+        session.fileUpload(target, bytes)
     }
 
     /**

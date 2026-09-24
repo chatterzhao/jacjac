@@ -28,3 +28,27 @@ object UploadNames {
         return n
     }
 }
+
+/**
+ * 算出**该传到哪个路径**（对端视角的相对路径 ✓）。
+ *
+ * 规则（界面上的路径框是"给下载/读用的"，顺过来当上传目标 ✓）：
+ *
+ * | 用户填的 | 结果 | 为什么 |
+ * |---|---|---|
+ * | 空 | `文件名` | 老行为不变 ✓（落在工作目录根下 ✓） |
+ * | `build/`（以斜杠结尾） | `build/文件名` | 明显是"传到这个目录里" ✓ |
+ * | `docs/notes.md` | `docs/文件名` | 填的是**某个文件**时，意思是"传到它旁边" ✓ |
+ * | `文件名`（没有斜杠） | `文件名` | 分不清是目录还是文件 ✓ —— 退回最保守的行为 ✓，不猜 ✗ |
+ *
+ * ⚠️ **这里不负责安全** ✗：`..` 之类由执行端拦 ✓（它只允许写到工作目录里 ✓）。
+ * 这里只决定"用户那句话是什么意思" ✓。
+ */
+fun uploadTargetPath(typed: String, fileName: String): String {
+    val t = typed.trim()
+    if (t.isEmpty()) return fileName
+    if (t.endsWith("/")) return t + fileName
+    val slash = t.lastIndexOf('/')
+    if (slash < 0) return fileName          // 没有斜杠 → 不猜 ✓
+    return t.substring(0, slash + 1) + fileName
+}

@@ -706,7 +706,9 @@ internal class ConsolePage : Pager() {
                                 if (!ctx.connected) {
                                     ctx.status = "还没连上，传不了。"
                                 } else {
-                                    AirClient.active?.pickAndUpload()
+                                    // 目标路径：**路径框里填的那个目录**（或某个文件旁边）✓ ——
+                                    // 留空就还是老行为（工作目录根下 ✓）。安全由执行端把关 ✓。
+                                    AirClient.active?.pickAndUpload(ctx.fileReadPath.trim())
                                     ctx.pollPickedUpload(0)   // 选好之后由轮询取回（见它的注释 ✓）
                                 }
                             }
