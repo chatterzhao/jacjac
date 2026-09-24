@@ -36,6 +36,7 @@ NOTES_FILE=""
 DRY_RUN=0
 SKIP_GITHUB=0
 SKIP_GITEE=0
+ALLOW_MISSING_TMUX=0
 SYNC_DOCS=1
 
 while [ $# -gt 0 ]; do
@@ -49,6 +50,8 @@ while [ $# -gt 0 ]; do
         # 只发 GitHub（Gitee 够不着时用）—— 与 --skip-github 对称 ✓
         # 用户的话："上传如果某个网络不通就另外一个" ✓
         --skip-gitee) SKIP_GITEE=1; shift ;;
+        # 明知道包里没有 tmux 也要发 —— 默认**不允许** ✓，见下面的内容级闸。
+        --allow-missing-tmux) ALLOW_MISSING_TMUX=1; shift ;;
         -h|--help)  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*)         echo "未知参数：$1" >&2; exit 2 ;;
         *)          VERSION="$1"; shift ;;
@@ -714,6 +717,47 @@ if [ "$SYNC_DOCS" = 1 ]; then
         else
             echo "    文档已推送（GitHub + Gitee）"
         fi
+    fi
+fi
+
+# ── 1.5 tmux 内容级闸 ────────────────────────────────────────────────────────
+#
+# 为什么要有这道闸（**实测踩过两次** ✗）：
+#   docs/distribution.md §2.5 对用户承诺的是"tmux 随包发、完全不需要网络" ✓。
+#   而 tmux 是从 GitHub Releases 下的 ✗ —— 网络一抽风，打出来的包就**没有 tmux** ✗，
+#   发布脚本**只警告不拦** ✓ → 于是 0.1.62 那一版真的把"没带 tmux 的 linux 与
+#   macos-x64 包"发出去了 ✗✗（用户装 tmux 时又得联网，而国内对它时通时断 ✓）。
+#
+# 所以改成**看包里的内容**（比标记文件结实 ✓ —— 标记文件会被下一次打包清掉 ✓）：
+# 每个 `aircontrol-daemon-*.zip`（Windows 除外 —— 那边不用 tmux ✓）里必须能找到 tmux ✓。
+# 真要在缺 tmux 的情况下发（比如明知网络不行、又必须发），显式给 --allow-missing-tmux ✓。
+tmux_missing=()
+for z in "$ART_DIR"/aircontrol-daemon-*.zip; do
+    [ -f "$z" ] || continue
+    case "$(basename "$z")" in
+        *windows*) continue ;;   # Windows 包不带 tmux，是正常的 ✓
+    esac
+    # ⚠️ **不要写成 `unzip … | grep -q tmux`**：`grep -q` 一命中就关管道 ✗，
+    # unzip 拿到 SIGPIPE（141 ✓），而本脚本开头是 `set -o pipefail` ✓ →
+    # 整条管道被判成失败 ✗ → **有 tmux 的包也会被报成 "missing"** ✗✓（第一版就这么错了 ✓）。
+    # 先把清单收进变量，再在变量里找 —— 没有管道，也就没有 SIGPIPE ✓。
+    listing="$(unzip -l "$z" 2>/dev/null || true)"
+    case "$listing" in
+        *tmux*) ;;
+        *) tmux_missing+=("$(basename "$z")") ;;
+    esac
+done
+if [ "${#tmux_missing[@]}" -gt 0 ]; then
+    if [ "$ALLOW_MISSING_TMUX" = 1 ]; then
+        echo "⚠️  这些包**没有 tmux**，但 --allow-missing-tmux 明确要求照发：${tmux_missing[*]}"
+        echo "    用户体验会打折：他们装 tmux 时要自己联网（国内时通时断）。"
+    else
+        echo "❌ 这些包**没有 tmux**：${tmux_missing[*]}" >&2
+        echo "   docs/distribution.md §2.5 承诺的是「随包发、完全不需要网络」✓，" >&2
+        echo "   就这么发出去等于**悄悄破坏一条已写进文档的承诺** ✗。" >&2
+        echo "   多半是 GitHub 下载抽风 ✓ —— 重跑打包即可（网络好一点的时候 ✓）。" >&2
+        echo "   确实必须照发就显式加 --allow-missing-tmux ✓（会打警告，但不再拦）。" >&2
+        exit 1
     fi
 fi
 
