@@ -53,6 +53,13 @@ step "daemon：协议镜像 / 往返 / 审批往返 / 合并规则" \
 step "shell 脚本语法 / 冲突标记" \
     ./scripts/check-shell-syntax.sh
 
+# 第 12 项：**合并得像那么回事** ✓（2026-09-23 补的空档 ✗）——
+# 实测：`git merge … | tail -1` 藏掉了失败 ✗，我随后 `git commit -m "merge: …"` ✓
+# 造出一个**假合并**（只有一个父 ✓）—— 分支对已有文件的改动**静静消失** ✗，
+# 而 `git log` 里看着完全正常 ✗。当时是"数 roadmap 条目数"才发现的 ✓。
+step "合并完整性（假合并）" \
+    ./scripts/check-merge-integrity.sh
+
 step "app：转录合并规则" \
     ./gradlew -p app :shared:testDebugUnitTest --console=plain
 
