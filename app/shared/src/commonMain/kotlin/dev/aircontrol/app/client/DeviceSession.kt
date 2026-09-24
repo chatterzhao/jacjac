@@ -464,12 +464,14 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                 }
             }
         }
-        if (!plan.keepPartial) {
-            // 换了文件 / 上次下完了 / 什么都没收到 → 旧缓冲必须清掉 ✗（否则新文件接在旧内容后面 ✓）
-            downloadBuffer = null
-            dlChunks = 0
-            dlBytes = 0
-        }
+        // ⚠️ **这里原来还有一份 `if (!plan.keepPartial) { …清空… }`** ✗✓（2026-09-24 删掉）：
+        // 它排在"从磁盘读回进度"**之后** ✓ —— 于是刚恢复的半截被**立刻清掉** ✗✗，
+        // `fromChunk` 永远算出 0 ✓，而磁盘上那个 `.part` **还留着旧前缀** ✗ →
+        // 下一次真续传就会把新内容接在旧内容后面 ✓ = **坏文件且不报错** ✗✗。
+        // （设备实测：第二次下载执行端打的是"下载："而不是"下载续传：" ✓，App 落盘从
+        //   `共 7864320` 接着涨 ✓ —— 两边的证据一起指向这里 ✓。）
+        // 清不清空**只由下面 `plan2` 决定** ✓，别在这儿再清一次 ✓。
+        //
         // ⚠️ 上一步可能刚从磁盘读回了进度 ✓ —— 那 plan 就得**按新状态重算** ✓，
         // 不然会拿着"从头下"的计划去发请求 ✓，磁盘里那半截白读了 ✗。
         val plan2 = dev.aircontrol.app.files.DownloadResume.plan(
@@ -481,6 +483,10 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             downloadBuffer = null
             dlChunks = 0
             dlBytes = 0
+            // ★ **磁盘上的半截也要清** ✗✓（2026-09-24 补）：内存清了、`.part` 留着的话 ✓，
+            // 那个文件里是**上一次**的内容 ✓ —— 下次要是又判定"能续传" ✗，
+            // 拼出来的就是**旧前缀 + 新数据** ✓ = 坏文件且不报错 ✗✗。
+            dev.aircontrol.app.files.PartialStore.clear(path.substringAfterLast('/').substringAfterLast('\\'))
         }
         dlPath = path
         dlInterrupted = false
