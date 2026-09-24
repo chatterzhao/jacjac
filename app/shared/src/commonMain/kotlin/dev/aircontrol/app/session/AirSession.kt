@@ -354,6 +354,14 @@ class AirSession(
      * 读那台机器上的一个文本文件。**结果不等这里返回** —— 它作为 `FileContent`
      * 从消息流里回来（与其它消息一条路）。
      */
+    /** 列一下那台机器上某个目录里有什么 ✓（"看"的一部分 ✓）。 */
+    fun fileList(path: String) {
+        scope.launch {
+            runCatching { send(encodeMessage(dev.aircontrol.app.protocol.FileList(path))) }
+                .onFailure { notifyError("列目录失败：${it.message}") }
+        }
+    }
+
     fun fileRead(path: String) {
         if (path.isBlank()) return
         scope.launch {
