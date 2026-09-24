@@ -676,11 +676,20 @@ write_latest_json() {
                 # 结果 latest.json 里 `macos` 指向 **Intel 包**、arch 还是空的 ——
                 # Apple 芯片用户照着直链下载会装不上。**实测踩到**。
                 local m_min m_arch
-                m_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
+                # ⚠️⚠️ **改名时这里忘了一起改** ✗✓（2026-09-24 实测踩到，代价是 latest.json 里
+                # **整条 `macos` 都没了** ✗ → macOS 用户照着 latest.json 拿不到下载链接 ✓）。
+                # 0.1.70 发出去之后才发现 ✓：产物名已经改成 `macos11+-silicon-…` ✓，
+                # 而这里还在找 `macos-min11-…` ✗ → `m_min` 解析成空串 ✓ → 下面两个分支都不进 ✓。
+                #
+                # 所以现在：**两种写法都认** ✓（新的优先 ✓，老的留着 ✓ —— 旧产物目录还能解析 ✓）。
+                # JSON 里的 `arch` 仍写 `arm64` / `x64` ✓：那是**协议字段** ✓，老客户端认的就是它 ✓，
+                # 换成 silicon/intel 会把它们全弄瞎 ✗（只有**文件名**改成给人看的词 ✓）。
+                m_min="$(printf '%s' "$n" | sed -n 's/.*macos\([0-9][0-9]*\)+.*/\1/p')"
+                [ -n "$m_min" ] || m_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
                 case "$n" in
-                    *-arm64-*) m_arch="arm64" ;;
-                    *-x64-*)   m_arch="x64" ;;
-                    *)         m_arch="" ;;
+                    *-arm64-*|*-silicon-*) m_arch="arm64" ;;
+                    *-x64-*|*-intel-*)     m_arch="x64" ;;
+                    *)                     m_arch="" ;;
                 esac
                 if [ "$m_arch" = "arm64" ]; then
                     macos_file="$n"; macos_min="$m_min"; macos_arch="$m_arch"
