@@ -525,6 +525,15 @@ trap 'kill "$GRADLE_PID" "$WATCHDOG_PID" 2>/dev/null || true' EXIT
 trap 'kill "$GRADLE_PID" "$WATCHDOG_PID" 2>/dev/null || true; exit 130' INT
 trap 'kill "$GRADLE_PID" "$WATCHDOG_PID" 2>/dev/null || true; exit 143' TERM HUP
 wait "$GRADLE_PID" || GRADLE_RC=$?
+# ⚠️⚠️ **这个脚本不跑测试** ✓✓（2026-09-25 实测确认 ✓）—— 它只跑安全闸（"会不会泄露" ✓），
+#    不跑"功能对不对" ✗。而 `check-all.sh` **默认也只跑 4 个 daemon 测试类** ✗（全量要 --full ✓）。
+#    → 结果就是：**一个失败的测试可以一路发到线上** ✗（2026-09-25 真的撞到过一条稳定失败的用例 ✓）。
+#    所以发版前自己先做三件事（详见 docs/distribution.md §5.5.1 ✓）：
+#      ① 清干净端口：本机别留着占 8080 / 18099 的执行端（残留会让 E2E 红得莫名其妙 ✓）
+#      ② scripts/check-all.sh --full —— **必须全绿**才继续 ✓
+#      ③ 画面类用例若红，先看清是不是"这台机器抓不到屏" ✓（那是环境，不是产品 ✓）
+echo "⚠️  发版前提醒：本脚本不跑测试 —— 请确认已跑过 scripts/check-all.sh --full 且全绿（见 docs/distribution.md §5.5.1）" >&2
+
 phase "构建执行端（Gradle installDist）"
 kill "$WATCHDOG_PID" 2>/dev/null || true
 if [ "$GRADLE_RC" -ne 0 ]; then
