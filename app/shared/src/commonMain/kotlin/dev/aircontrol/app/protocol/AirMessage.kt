@@ -667,3 +667,60 @@ data class AcpAuthMethodInfo(
 data class AcpTurnDone(
     val stopReason: String,
 ) : AirMessage
+
+// ── 上传（手机 → 这台机器）──────────────────────────────────────────────────
+//
+// 为什么要有它：下载（这台机器 → 手机）早就通了 ✓ 且验到**逐字节相同** ✓，
+// 而反过来一直缺 ✗ —— 手机想把一张照片/一个日志丢到电脑上，没有任何办法 ✗。
+// "手机当操作端"这件事里，**两个方向都该通** ✓。
+//
+// 形状刻意与下载对称 ✓（分块、带 index/totalBytes ✓），但**方向相反**：
+// 下载的块是 daemon→客户端 ✓，上传的块是客户端→daemon ✓。
+
+/** 客户端→daemon：我要往 [path] 传一个文件，一共 [totalBytes] 字节。 */
+@Serializable
+@SerialName("file_upload_begin")
+data class FileUploadBegin(
+    val path: String,
+    val totalBytes: Long,
+) : AirMessage
+
+/**
+ * 客户端→daemon：一块内容。
+ *
+ * 与下载同样分块（长帧会阻塞同一连接上的心跳/审批/屏幕帧 ✗）。
+ * [eof] 为 true 的那块是最后一块 —— 执行端**只有到这时才落盘**（先写 .part 再改名 ✓），
+ * 所以"传了一半断了"在目标机器上**不会留下一个看起来完整的文件** ✓。
+ */
+@Serializable
+@SerialName("file_upload_chunk")
+data class FileUploadChunk(
+    val path: String,
+    val index: Int,
+    val dataBase64: String,
+    val eof: Boolean = false,
+) : AirMessage
+
+/**
+ * daemon→客户端：上传收尾（成功或失败都在这里说清）。
+ *
+ * [bytesWritten] 是**真的落到盘上的字节数**（不是"我收到了多少" ✓）——
+ * 两个数不一样就说明写坏了 ✓，界面照着这个说。
+ */
+@Serializable
+@SerialName("file_upload_result")
+data class FileUploadResult(
+    val path: String,
+    val ok: Boolean,
+    val bytesWritten: Long = 0,
+    /** ok=false 时的人话原因。 */
+    val reason: String = "",
+    /**
+     * **真的落到哪儿了**（绝对路径 ✓）。
+     *
+     * 为什么要有：用户在手机上点"上传"，最想知道的是"东西到哪去了" ✓ ——
+     * 只回一个相对路径（甚至什么都没有）会让他去翻半天 ✗。
+     * 测试也靠它：执行端的工作目录是它自己定的 ✓，断言不该去猜那个目录 ✗。
+     */
+    val savedPath: String = "",
+) : AirMessage

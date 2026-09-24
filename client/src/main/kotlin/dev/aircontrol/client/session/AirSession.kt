@@ -2,6 +2,8 @@ package dev.aircontrol.client.session
 
 import dev.aircontrol.client.protocol.FileDownload
 import dev.aircontrol.client.protocol.FileRead
+import dev.aircontrol.client.protocol.FileUploadBegin
+import dev.aircontrol.client.protocol.FileUploadChunk
 import dev.aircontrol.client.protocol.FileWrite
 import dev.aircontrol.client.protocol.FileSearch
 import dev.aircontrol.client.protocol.AirMessage
@@ -251,6 +253,40 @@ class AirSession(
     }
 
     /** 把那台机器上的一个文件分块发过来（手机上存成文件）。 */
+    /**
+     * 上传一个文件到对端（分块发，最后一块带 eof ✓）。
+     *
+     * ⚠️ **调用方要给"对端的路径"** ✓（不是本地路径 ✗）—— 对端只允许写到它的工作目录里 ✓。
+     * 分块大小与下载一致 ✓：一条 WS 帧塞几 MB 会阻塞同一连接上的心跳/审批/屏幕帧 ✗。
+     */
+    suspend fun fileUpload(path: String, bytes: ByteArray, chunkSize: Int = 256 * 1024) {
+        ensureReady()
+        send(encodeMessage(FileUploadBegin(path = path, totalBytes = bytes.size.toLong())))
+        if (bytes.isEmpty()) {
+            // 空文件也要发一块 eof ✓，否则对端永远等不到"完成" ✗（下载那边同一条规矩 ✓）
+            send(encodeMessage(FileUploadChunk(path = path, index = 0, dataBase64 = "", eof = true)))
+            return
+        }
+        var offset = 0
+        var index = 0
+        while (offset < bytes.size) {
+            val end = minOf(offset + chunkSize, bytes.size)
+            val piece = bytes.copyOfRange(offset, end)
+            send(
+                encodeMessage(
+                    FileUploadChunk(
+                        path = path,
+                        index = index,
+                        dataBase64 = java.util.Base64.getEncoder().encodeToString(piece),
+                        eof = end == bytes.size,
+                    ),
+                ),
+            )
+            offset = end
+            index++
+        }
+    }
+
     suspend fun fileDownload(path: String) {
         ensureReady()
         send(encodeMessage(FileDownload(path)))
