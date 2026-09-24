@@ -1311,11 +1311,6 @@ class DaemonServer(
                     else -> HostInput.Button.LEFT
                 }
                 hostInput.tap(nx, ny, button)
-                // ⚠️ **注入失败必须说出来** ✓✓：`SendInput` 返回 0 / 缺辅助功能权限时都不抛异常 ✗，
-                // 表现就是"点了没反应" ✓ —— 不主动报的话，用户和我都只能猜 ✓（2026-09-24 补 ✓）。
-                hostInput.lastInjectionFailure?.let { why ->
-                    println("[daemon] ⚠️ /screen 点击没有真的注入：$why")
-                }
                 // **每次都打一行**（点击本来就少）：这条日志是"那一下到底送到哪了"的唯一凭证 ——
                 // 它同时给出**客户端说的归一化坐标**和**换算到本机屏幕的点**，
                 // 对不上时一眼就能看出是换算错还是客户端算错（真机验过：两边逐位对得上）。
@@ -1414,6 +1409,17 @@ class DaemonServer(
 
             // 缺权限时给用户一条现成的路：直接把系统设置那一页打开
             "input-permission" -> openInputSettings()
+        }
+
+        // ⚠️⚠️ **不管走哪条路，注入失败都要说出来** ✓✓（2026-09-25 统一到这一处 ✓）。
+        //
+        // 起因：上一轮我只在"**点击**"那条加了检查 ✓ —— 于是**文字 / 按键 / 滚轮 / 拖拽**
+        // 失败时**一声不吭** ✗✓。而它们和点击一模一样：`SendInput` 返回 0 ✓、
+        // 或 macOS 缺辅助功能权限时**都不抛异常** ✗ —— 表现全是"操作了没反应" ✓，
+        // 正是这个项目最难查的一类问题 ✓。失败原因里已经带了是哪个操作 ✓
+        //（见 WindowsHostInput.inject 的 `what` ✓），所以这里不用再分辨 ✓。
+        hostInput.lastInjectionFailure?.let { why ->
+            println("[daemon] ⚠️ /screen 这一下没有真的注入：$why")
         }
     }
 

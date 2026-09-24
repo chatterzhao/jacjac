@@ -109,7 +109,8 @@ internal class WindowsHostInput : HostInput {
     private fun mouse(flags: Int, nx: Double, ny: Double, data: Int = 0) {
         val lib = user32 ?: return
         val (w, h) = displaySize ?: return
-        val inp = Input().apply {
+        val arr = contiguous(1)
+        arr[0].apply {
             type = INPUT_MOUSE
             this.u = InputUnion().apply {
                 mi = MouseInput().apply {
@@ -120,8 +121,7 @@ internal class WindowsHostInput : HostInput {
                 }
             }
         }
-        inp.write()
-        inject(arrayOf(inp), "鼠标 0x${flags.toString(16)}")
+        inject(arr, "鼠标 0x${flags.toString(16)}")
     }
 
     override fun tap(nx: Double, ny: Double, button: HostInput.Button) {
@@ -182,7 +182,8 @@ internal class WindowsHostInput : HostInput {
     }
 
     private fun keyEvent(vk: Int, up: Boolean) {
-        val inp = Input().apply {
+        val arr = contiguous(1)
+        arr[0].apply {
             type = INPUT_KEYBOARD
             this.u = InputUnion().apply {
                 ki = KeybdInput().apply {
@@ -191,9 +192,25 @@ internal class WindowsHostInput : HostInput {
                 }
             }
         }
-        inp.write()
-        inject(arrayOf(inp), "键 vk=$vk${if (up) "（抬）" else ""}")
+        inject(arr, "键 vk=$vk${if (up) "（抬）" else ""}")
     }
+
+    /**
+     * **连续内存的结构体数组** ✓✓ —— 这是 JNA 的硬要求 ✗✓。
+     *
+     * 实测（2026-09-25，真机）：直接用 Kotlin 的 `arrayOf(Input(), Input(), …)` 传进去，
+     * JNA 会抛
+     * `IllegalArgumentException: Structure array elements must use contiguous memory
+     *  (bad backing address at Structure array index 1)` ✓ ——
+     * 因为 Kotlin 数组里的每个元素都是**各自 new 出来的** ✗，内存不连续 ✓。
+     * 表现极具迷惑性 ✓：**单元素时不报错** ✓（点击/按键/滚轮都好好的 ✓），
+     * 只有**一次多个**（比如打一串字 ✓）才炸 ✗ —— 而炸的后果被 `getOrDefault(-1)`
+     * 吞成了一句"-1/12 条" ✓，看起来像"环境不给注入" ✗，其实是我们的 bug ✓。
+     * 正解就是 JNA 自己的 [Structure.toArray] ✓：它**一次分配连续内存** ✓。
+     */
+    private fun contiguous(n: Int): Array<Input> =
+        @Suppress("UNCHECKED_CAST")
+        (Input().toArray(n) as Array<Input>).also { it.forEach { one -> one.write() } }
 
     /**
      * **任意 Unicode** ✓ —— 每个 UTF-16 码元一条事件 ✓（代理对拆两条 ✓，`wScan` 放码元本身 ✓，
@@ -201,25 +218,27 @@ internal class WindowsHostInput : HostInput {
      */
     override fun typeText(value: String) {
         val lib = user32 ?: return
-        val events = ArrayList<Input>(value.length * 2)
+        if (value.isEmpty()) return
+        // ⚠️ 必须是**连续内存** ✓（见 [contiguous] 的注释 ✓）—— 一次分配 `2 × 字符数` 个 ✓
+        val events = contiguous(value.length * 2)
+        var i = 0
         for (ch in value) {
-            val code = ch.code
-            events += unicodeEvent(code, up = false)
-            events += unicodeEvent(code, up = true)
+            fillUnicode(events[i++], ch.code, up = false)
+            fillUnicode(events[i++], ch.code, up = true)
         }
-        if (events.isEmpty()) return
-        inject(events.toTypedArray(), "文字 ${value.length} 个字符")
+        inject(events, "文字 ${value.length} 个字符")
     }
 
-    private fun unicodeEvent(code: Int, up: Boolean): Input = Input().apply {
-        type = INPUT_KEYBOARD
-        this.u = InputUnion().apply {
+    private fun fillUnicode(target: Input, code: Int, up: Boolean) {
+        target.type = INPUT_KEYBOARD
+        target.u = InputUnion().apply {
             ki = KeybdInput().apply {
                 wVk = 0
                 wScan = code.toShort()
                 dwFlags = KEYEVENTF_UNICODE or (if (up) KEYEVENTF_KEYUP else 0)
             }
         }
+        target.write()
     }
 
     /**
@@ -231,10 +250,18 @@ internal class WindowsHostInput : HostInput {
     private fun inject(inputs: Array<Input>, what: String) {
         val lib = user32 ?: return
         inputs.forEach { it.write() }
-        val sent = runCatching { lib.SendInput(inputs.size, inputs, inputs[0].size()) }.getOrDefault(-1)
+        // ⚠️ **异常也要看见** ✓✓：原来这里是 `getOrDefault(-1)` ✗ —— 它把 JNA 抛出来的
+        // 参数错误吞成了一句"-1/12 条" ✓，于是"为什么没插进去"反而更难查 ✓
+        //（2026-09-25 实测：文字那条一次 12 个 INPUT 就抛了 ✓，而点击/按键/滚轮/拖拽都好好的 ✓）。
+        var thrown: String? = null
+        val sent = runCatching { lib.SendInput(inputs.size, inputs, inputs[0].size()) }
+            .onFailure { thrown = "${it::class.simpleName}: ${it.message}" }
+            .getOrDefault(-1)
         if (sent != inputs.size) {
-            lastInjectionFailure = "SendInput 只插进去 $sent/${inputs.size} 条（$what）—— " +
-                "常见原因：目标窗口完整性级别更高（UIPI）、或没有交互式桌面会话"
+            lastInjectionFailure = "SendInput 只插进去 $sent/${inputs.size} 条（$what）" +
+                (thrown?.let { "；调用本身抛了：$it" } ?: "") +
+                "—— 常见原因：目标窗口完整性级别更高（UIPI）、或没有交互式桌面会话" +
+                (if (thrown != null) "；也可能是结构/参数不对（这是我们的 bug，不是环境问题）" else "")
         } else {
             lastInjectionFailure = null
         }

@@ -62,7 +62,27 @@ class ScreenInjectProbeTest {
                     path = "/screen?deviceId=probe-device&pin=1234&caps=$caps",
                 )
                 delay(900) // 等它 attach 上（对面日志里会有 `/screen attach WxH @fps` ✓）
-                session.outgoing.send(Frame.Text("""{"type":"click","x":0.25,"y":0.25,"button":"left"}"""))
+                // 一次把**五种原语**都发一遍 ✓✓ —— 每一条在执行端那边都有独立的日志行 ✓，
+                // 所以"哪一条到了、哪一条没到"是分得清的 ✓（这正是它记账的意义 ✓）。
+                val frames = listOf(
+                    // ① 点击 ✓
+                    """{"type":"click","x":0.25,"y":0.25,"button":"left"}""",
+                    // ② **中文 + emoji** ✓✓ —— 项目里程碑那条判据就是这个 ✓
+                    //（Windows 走 KEYEVENTF_UNICODE ✓，每个 UTF-16 码元一条事件 ✓，不经过键盘布局 ✓）
+                    """{"type":"text","text":"中文🙂OK"}""",
+                    // ③ 具名键 ✓（TAB —— 目标端那边是 b'	' ✓）
+                    """{"type":"key","name":"TAB"}""",
+                    // ④ 滚轮 ✓（dy 正 = 向上 ✓）
+                    """{"type":"scroll","x":0.5,"y":0.5,"dy":0.2}""",
+                    // ⑤ 拖拽三段 ✓（down → move → up ✓）
+                    """{"type":"down","x":0.30,"y":0.30,"button":"left"}""",
+                    """{"type":"move","x":0.45,"y":0.45,"button":"left"}""",
+                    """{"type":"up","x":0.45,"y":0.45,"button":"left"}""",
+                )
+                for (f in frames) {
+                    session.outgoing.send(Frame.Text(f))
+                    delay(700)
+                }
                 println("[probe] 发出去了 ✓ —— 判据在**对面执行端的日志**里（要在对的会话里读 ✓）：")
                 println("[probe]   ① `/screen 点击 归一化=(0.25, 0.25) → 屏幕点=(…, …)（本机 WxH）` ✓")
                 println("[probe]   ② 那一下要是没真的插进去，紧接着会有 `⚠️ /screen 点击没有真的注入：…` ✓")
