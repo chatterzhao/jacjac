@@ -1066,6 +1066,28 @@ internal class ConsolePage : Pager() {
                             }
                         }
                     }
+                    // **采集这一半** ✓（2026-09-25 加）：缺「屏幕录制」权限时屏幕上什么都没有 ✓，
+                    // 而用户以前**连原因都看不到** ✗（"连上了但黑屏"）—— 和上面那条同一个规矩：
+                    // **说清缺什么 + 给一条现成的路** ✓。
+                    vif({ ctx.connected && ctx.showsScreen() && ScreenCaptureHint.shouldShowHint(ctx.screenCanCapture, ctx.screenCaptureReason) }) {
+                        Text {
+                            attr {
+                                text(ScreenCaptureHint.text(ctx.screenCaptureReason))
+                                fontSize(11f)
+                                color(Ds.Color2.warning)
+                                marginTop(6f)
+                            }
+                        }
+                        // 同样**只在执行端说"那一页真能解决"时才给按钮** ✓（非 macOS 上没有那一页 ✓）。
+                        vif({ ScreenCaptureHint.shouldShowButton(ctx.screenCanCapture, ctx.screenCanOpenScreenSettings) }) {
+                            View {
+                                attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                                actionButton("去开权限（屏幕录制）", Ds.Color2.action) {
+                                    ctx.screenRef?.view?.openScreenPermissionSettings()
+                                }
+                            }
+                        }
+                    }
                     // 「打得出字」：屏幕视图的第二半（设计文档 §7 的 `text` 事件）。
                     //
                     // 为什么不复用终端那个输入：**两条通道的语义完全不同** ——
@@ -1945,6 +1967,15 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 要不要给「去开权限」——只有执行端说"那一页真能解决"时才 true。 */
     var screenCanOpenSettings by observable(false)
+
+    /** 画面采不采得到 ✓（缺「屏幕录制」权限时 false ✓）。2026-09-25 加。 */
+    var screenCanCapture by observable(true)
+
+    /** 采不到时缺什么（执行端给的原话 ✓，里面就有那一页的路径 ✓）。 */
+    var screenCaptureReason by observable("")
+
+    /** 「去开权限（屏幕录制）」该不该出现 ✓ —— 和 [screenCanOpenSettings] 同一条规矩 ✓。 */
+    var screenCanOpenScreenSettings by observable(false)
 
     /** 执行端能不能**打字**（往当前焦点注入 Unicode）。与"能不能点"是两项独立能力。 */
     var screenCanType by observable(false)
@@ -2989,6 +3020,9 @@ internal class ConsoleCtx(private val pagerId: String) {
             screenCanClick = false
             screenClickReason = ""
             screenCanOpenSettings = false
+            screenCanCapture = true
+            screenCaptureReason = ""
+            screenCanOpenScreenSettings = false
             screenCanType = false
             screenTypeReason = ""
         }
@@ -4017,6 +4051,9 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             input {
                 ctx.screenCanClick = it.canClick
                 ctx.screenClickReason = it.clickReason
+                ctx.screenCanCapture = it.canCapture
+                ctx.screenCaptureReason = it.captureReason
+                ctx.screenCanOpenScreenSettings = it.canOpenScreenSettings
                 ctx.screenCanOpenSettings = it.canOpenSettings
                 ctx.screenCanType = it.canType
                 ctx.screenTypeReason = it.typeReason
@@ -4783,6 +4820,27 @@ data class PendingImage(val dataBase64: String, val mimeType: String, val label:
  *（图在**选中的那一端**就已经缩过 ✓，见 [dev.aircontrol.app.image.ImagePick] ✓）——
  * 与其让用户选到第 8 张才发现发不出去 ✗，不如现在就拦住 ✓，并且**说清为什么** ✓。
  */
+/**
+ * **屏幕采集那两句话的规则** ✓✓（2026-09-25 加）。
+ *
+ * 和 [AcpImageRules] 同一个理由 ✓：这两条判断决定的是**用户会不会看到"画面出不来"和那个按钮** ✓，
+ * 而它们原来内联在 `vif {}` 里 ✗ —— 内联的条件**测不了** ✓（要跑起 Kuikly 才碰得到 ✓），
+ * 于是"缺权限时用户到底看不看得见"只能靠**上真机点**来发现 ✗（而真机上还常常看不到 ✗）。
+ * 抽成纯函数 ✓：能单测 ✓，也就不必靠运气 ✓。
+ */
+object ScreenCaptureHint {
+    /** 那行提示该不该出现 ✓：确实采不到、**而且执行端给了原因** ✓（没原因就别吓唬人 ✗）。 */
+    fun shouldShowHint(canCapture: Boolean, reason: String): Boolean =
+        !canCapture && reason.isNotBlank()
+
+    /** 那个按钮该不该出现 ✓：采不到、**且执行端说那一页真能解决** ✓（同 [AcpImageRules] 那条规矩 ✓）。 */
+    fun shouldShowButton(canCapture: Boolean, canOpenScreenSettings: Boolean): Boolean =
+        !canCapture && canOpenScreenSettings
+
+    /** 提示文案 ✓（原因原样带上 ✓ —— 里面就有"系统设置 → 隐私与安全性 → 屏幕录制" ✓）。 */
+    fun text(reason: String): String = "画面出不来 —— $reason"
+}
+
 object AcpImageRules {
     /** 一条消息最多带几张图。 */
     const val MAX: Int = 4

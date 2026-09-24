@@ -44,6 +44,11 @@ class AirScreenView : DeclarativeBaseView<AirScreenAttr, AirScreenEvent>() {
      * ⚠️ 界面**只在能力上报说"这一页能解决问题"时**才该显示入口 ——
      * 一个按了没用的按钮比不给按钮更糟。
      */
+    fun openScreenPermissionSettings() {
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("screen-permission", "{}")
+        }
+    }
     fun openInputPermissionSettings() {
         performTaskWhenRenderViewDidLoad {
             renderView?.callMethod("input-permission", "{}")
@@ -185,6 +190,9 @@ class AirScreenEvent : Event() {
                     canOpenSettings = o?.optBoolean("canOpenSettings") ?: false,
                     canType = o?.optBoolean("canType") ?: false,
                     typeReason = o?.optString("typeReason") ?: "",
+                    canCapture = o?.optBoolean("canCapture") ?: true,
+                    captureReason = o?.optString("captureReason") ?: "",
+                    canOpenScreenSettings = o?.optBoolean("canOpenScreenSettings") ?: false,
                 ),
             )
         }
@@ -230,6 +238,22 @@ data class ScreenInput(
     val canType: Boolean = false,
     /** 不能打字时缺什么（执行端给的原话）。 */
     val typeReason: String = "",
+    /**
+     * 能不能**采集画面** ✓（2026-09-25 加）。
+     *
+     * 缺「屏幕录制」权限时是 false ✓ —— 而那时屏幕上**什么都没有** ✓，
+     * 用户看到的是"连上了但黑屏" ✗，以前**连原因都看不到** ✗。
+     */
+    val canCapture: Boolean = true,
+    /** 不能采集时缺什么（执行端给的原话 ✓，里面就有"系统设置 → 隐私与安全性 → 屏幕录制" ✓）。 */
+    val captureReason: String = "",
+    /**
+     * 「去开权限（屏幕录制）」该不该出现 ✓。
+     *
+     * 和 [canOpenSettings] 同一条规矩 ✓：**只有执行端说"那一页真能解决"时才是 true** ✓ ——
+     * 非 macOS 上没有那一页 ✓，给它一个按钮等于让用户白跑一趟 ✗。
+     */
+    val canOpenScreenSettings: Boolean = false,
 )
 
 /** 声明式用法：`AirScreen { attr { size(w, h); host(...) } }` */

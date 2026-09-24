@@ -85,6 +85,8 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     /** 「去开权限」入口该不该出现（只有执行端说"那一页能解决"时才是 true）。 */
     @Volatile
     private var canOpenSettings = false
+    private var canCapture = true
+    private var canOpenScreenSettings = false
 
     /**
      * 现在能不能打字（执行端说的）。
@@ -250,6 +252,12 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         when (method) {
             "keyframe" -> {
                 sendKeyframe()
+                null
+            }
+            // 请执行端打开「屏幕录制」设置页 ✓（和上面那条对称 ✓ —— 采集缺权限时用户唯一的出路 ✓）
+            "screen-permission" -> {
+                android.util.Log.d(TAG, "请执行端打开屏幕录制权限设置页")
+                sendControl("""{"type":"screen-permission"}""")
                 null
             }
             // 请执行端打开「辅助功能」设置页（缺权限时用户唯一的出路）
@@ -676,11 +684,17 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         if (obj.optString("type") != "input") return
         val click = obj.optJSONObject("click")
         val type = obj.optJSONObject("text")
+        // 采集这一半 ✓（2026-09-25 加）：缺屏幕录制权限时，用户以前在手机上什么也看不到 ✗ ——
+        // 现在执行端把「能不能采集 / 为什么不能 / 去开权限那一页能不能解决」一起推过来 ✓。
+        val screen = obj.optJSONObject("screen")
         canClick = click?.optBoolean("available") ?: false
         canOpenSettings = click?.optBoolean("openSettings") ?: false
         canType = type?.optBoolean("available") ?: false
+        canCapture = screen?.optBoolean("available") ?: true
+        canOpenScreenSettings = screen?.optBoolean("openSettings") ?: false
         val reason = click?.optString("reason").orEmpty()
         val typeReason = type?.optString("reason").orEmpty()
+        val captureReason = screen?.optString("reason").orEmpty()
         android.util.Log.d(
             TAG,
             "能力：click=$canClick openSettings=$canOpenSettings type=$canType 因为 $reason",
@@ -693,6 +707,9 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 "canOpenSettings" to canOpenSettings,
                 "canType" to canType,
                 "typeReason" to typeReason,
+                "canCapture" to canCapture,
+                "captureReason" to captureReason,
+                "canOpenScreenSettings" to canOpenScreenSettings,
             ),
         )
     }
