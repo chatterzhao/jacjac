@@ -16,6 +16,7 @@ import dev.aircontrol.app.clip.ClipboardBridge
 import dev.aircontrol.app.image.ImageBridge
 import dev.aircontrol.app.image.PickedImage
 import dev.aircontrol.app.scan.NotifyBridge
+import dev.aircontrol.app.files.UploadBridge
 import dev.aircontrol.app.scan.ScanBridge
 import com.tencent.kuikly.core.render.android.adapter.KuiklyRenderAdapterManager
 import com.tencent.kuikly.core.render.android.IKuiklyRenderExport
@@ -63,10 +64,66 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
     private var pendingPickedImage: PickedImage? = null
     private var hasPendingPickedImage = false
 
+    /**
+     * 上传用的文件选择器（手机 → 那台机器 ✓）。
+     *
+     * 用 `OpenDocument` 而不是 `GetContent` ✗：前者能选**任意类型** ✓（getContent 要指定
+     * mime ✓，而"我想把这个文件传上去"不该被类型限制住 ✗）。
+     */
+    private val uploadLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        // ⚠️ 加这行日志是**被逼的** ✗：真机上点了文件之后什么都没发生 ✓，
+        // 而"回调没来""uri 是空""读失败"三种情况在界面上长得一模一样 ✗✓ ——
+        // 分不清就先让它自己说 ✓（这个项目里已经学过好几次了 ✓）。
+        android.util.Log.i("AirControl", "upload launcher 回调：uri=$uri")
+        if (uri == null) {
+            UploadBridge.deliverCancelled()   // 只放槽里 ✓（不能在这里碰 Kuikly ✗）
+            return@registerForActivityResult
+        }
+        val got = runCatching { readPickedFile(uri) }
+            .onFailure { android.util.Log.w("AirControl", "读选中的文件失败", it) }
+            .getOrNull()
+        if (got == null) {
+            UploadBridge.hostNote = "读不到那个文件（可能是权限、太大、或已被移走）"
+            return@registerForActivityResult
+        }
+        android.util.Log.i("AirControl", "upload 拿到文件：${got.first} ${got.second.size} 字节")
+        // ⚠️ **只放槽里** ✓ —— 这一句原来写成"直接回调进 Kuikly" ✗，结果回调跑在 Android
+        // 主线程上 ✓、Kuikly 状态被丢掉 ✗，界面上什么都不动 ✓（实测耗了好几轮才查清 ✓）。
+        UploadBridge.deliver(got.first, got.second)
+    }
+
+    /**
+     * 把选中的文件整个读进来。
+     *
+     * ⚠️ **有上限** ✓（64MB）：手机上一个手滑选到几百 MB 的视频，读进内存会直接 OOM ✗ ——
+     * 界面宁可说"这个太大了，先用别的办法"，也不要闪退 ✗。
+     */
+    private fun readPickedFile(uri: android.net.Uri): Pair<String, ByteArray>? {
+        val resolver = contentResolver
+        val name = queryDisplayName(uri) ?: "upload.bin"
+        val size = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+        if (size > MAX_UPLOAD_BYTES) return null
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (bytes.size > MAX_UPLOAD_BYTES) return null
+        return name to bytes
+    }
+
+    private fun queryDisplayName(uri: android.net.Uri): String? = runCatching {
+        contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+        }
+    }.getOrNull()
+
     private val imageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         pendingPickedImage = uri?.let { readScaledImage(it) }
         hasPendingPickedImage = true
     }
+
+    /** 一次上传的上限（64MB ✓）：超过它读进内存会 OOM ✗。执行端那边另有 256MB 上限 ✓。 */
+    private val MAX_UPLOAD_BYTES = 64L * 1024 * 1024
 
     override fun onPostResume() {
         super.onPostResume()
@@ -154,6 +211,12 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         // 剪贴板要用 Context；这里是唯一拿得到的地方（Kuikly 页面回调里只有页面 id）。
         ClipboardBridge.appContext = applicationContext
         ImageBridge.launcher = { imageLauncher.launch("image/*") }
+        UploadBridge.launcher = {
+            // "*/*" = 任意类型 ✓
+            android.util.Log.i("AirControl", "upload launcher 启动")
+            runCatching { uploadLauncher.launch(arrayOf("*/*")) }
+                .onFailure { android.util.Log.w("AirControl", "upload launcher 起不来", it) }
+        }
         ScanBridge.launcher = {
             scanLauncher.launch(
                 ScanOptions()

@@ -5,6 +5,9 @@ import dev.aircontrol.app.protocol.FileContent
 import dev.aircontrol.app.protocol.FileWrite
 import dev.aircontrol.app.protocol.FileWriteResult
 import dev.aircontrol.app.protocol.FileDownload
+import dev.aircontrol.app.protocol.FileUploadBegin
+import dev.aircontrol.app.protocol.FileUploadChunk
+import dev.aircontrol.app.protocol.FileUploadResult
 import dev.aircontrol.app.protocol.FileRead
 import dev.aircontrol.app.protocol.FileSearch
 import dev.aircontrol.app.protocol.FileSearchResult
@@ -136,6 +139,9 @@ class AirSession(
 
     /** 「看文件」读到的内容。 */
     var onFileContent: ((FileContent) -> Unit)? = null
+
+    /** 上传收尾（成功/失败与**落到哪儿了**都在这里 ✓）。 */
+    var onUploadResult: ((FileUploadResult) -> Unit)? = null
 
     /** 下载：一块一块回来（界面拼、存盘由界面层做）。 */
     var onFileChunk: ((FileChunk) -> Unit)? = null
@@ -591,6 +597,9 @@ class AirSession(
             }
             is FileChunk -> onFileChunk?.invoke(msg)
             is FileWriteResult -> onFileWriteResult?.invoke(msg)
+            is FileUploadResult -> {
+                onUploadResult?.invoke(msg)
+            }
             is FileContent -> {
                 println("[file] <- content ${msg.path} ${msg.text.length} 字符")
                 onFileContent?.invoke(msg)
@@ -618,6 +627,55 @@ class AirSession(
     }
 
     /** 把那台机器上的一个文件下载过来（分块回来，见 [onFileChunk]）。 */
+    /**
+     * 把一个文件传上去（分块发 ✓，最后一块带 eof）。
+     *
+     * 与 [fileDownload] 对称 ✓：这里只管"发出去" ✓，
+     * "到底落到哪儿了"由执行端回 `FileUploadResult.savedPath` ✓。
+     */
+    fun fileUpload(path: String, bytes: ByteArray) {
+        if (path.isBlank()) return
+        scope.launch {
+            runCatching { fileUploadChunks(path, bytes) }
+                .onFailure { notifyError("上传失败：${it.message}") }
+        }
+    }
+
+    /**
+     * 分块把字节发出去（**客户端那边同一套分块大小** ✓ 256KB）。
+     *
+     * 空文件也要发一块 eof ✓ —— 否则对端永远等不到"完成" ✗（下载那边同一条规矩 ✓）。
+     */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    // ⚠️ 这个 opt-in 是**有意的** ✓：`kotlin.io.encoding.Base64` 在当前 Kotlin 版本里还带
+    // 实验标记 ✗，而它是**平台无关**的那个编码器 ✓（Android 侧的 `android.util.Base64` 只存在于
+    // 安卓 ✗ —— 将来 iOS / 鸿蒙还得各写一份 ✗）。作用域就这一个函数 ✓。
+    private suspend fun fileUploadChunks(path: String, bytes: ByteArray, chunkSize: Int = 256 * 1024) {
+        send(encodeMessage(FileUploadBegin(path = path, totalBytes = bytes.size.toLong())))
+        if (bytes.isEmpty()) {
+            send(encodeMessage(FileUploadChunk(path = path, index = 0, dataBase64 = "", eof = true)))
+            return
+        }
+        var offset = 0
+        var index = 0
+        while (offset < bytes.size) {
+            val end = minOf(offset + chunkSize, bytes.size)
+            val piece = bytes.copyOfRange(offset, end)
+            send(
+                encodeMessage(
+                    FileUploadChunk(
+                        path = path,
+                        index = index,
+                        dataBase64 = kotlin.io.encoding.Base64.Default.encode(piece),
+                        eof = end == bytes.size,
+                    ),
+                ),
+            )
+            offset = end
+            index++
+        }
+    }
+
     fun fileDownload(path: String) {
         if (path.isBlank()) return
         scope.launch {

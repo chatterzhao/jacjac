@@ -80,6 +80,9 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      */
     var traffic: Triple<Long, Long, Long>? = null
 
+    /** 上传那条提示（选文件 / 传着 / 传到哪儿了 ✓）。 */
+    var uploadNote: String = ""
+
     /** 屏幕流状态那行字（心跳带回来；空 = 没在看屏幕 ✓）。 */
     var screenStatus: String = ""
         private set
@@ -283,6 +286,16 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             status = message
             changed()
         }
+        session.onUploadResult = { res ->
+            // ⚠️ 提示必须说**真的落盘数**与**真的落在哪** ✓ —— 用户最关心的就是这两件事 ✓；
+            // 执行端说失败时，把它的原因原样带出来 ✓（不要自己编一句"上传失败" ✗）。
+            uploadNote = if (res.ok) {
+                "已传到 ${res.savedPath}（${res.bytesWritten} 字节）"
+            } else {
+                "没传成：${res.reason}"
+            }
+            changed()
+        }
         session.onScreenStats = { fps, quality, sendMs ->
             val text = dev.aircontrol.app.view.screenStatusText(fps, quality, sendMs)
             if (text != screenStatus) {
@@ -360,6 +373,45 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         downloadNote = "正在下载…"
         changed()
         session.fileDownload(path)
+    }
+
+    /**
+     * 发起一次"上传"：弹系统文件选择器 ✓。
+     *
+     * 真正的字节由宿主（app 模块）读好后回调 [uploadPicked] ✓ ——
+     * shared 拿不到 ContentResolver ✓（与扫码同一条分界线 ✓）。
+     */
+    fun pickAndUpload() {
+        uploadNote = "选一个文件…"
+        changed()
+        val why = dev.aircontrol.app.files.UploadBridge.start()
+        if (why != null) {
+            uploadNote = why
+            changed()
+        }
+    }
+
+    /** 由 Kuikly 侧轮询调用 ✓：把宿主/界面的文案写进上传提示（外面碰不到私有的 changed ✓）。 */
+    // ⚠️ 不能叫 `setUploadNote` ✗ —— `uploadNote` 是 var ✓，它生成的 setter 正好叫这个名字 ✓，
+    // JVM 签名冲突（编译器直接报 Platform declaration clash ✓）。
+    fun showUploadNote(text: String) {
+        if (text == uploadNote) return
+        uploadNote = text
+        changed()
+    }
+
+    /**
+     * 宿主选好了文件 → 真的发出去 ✓。
+     *
+     * ⚠️ 目标路径**就在工作目录根下、用原文件名** ✓ —— 界面上不多问一层 ✗；
+     * 落盘到底在哪儿，执行端会在结果里回 `savedPath` ✓，那条提示会写出来 ✓。
+     */
+    fun uploadPicked(name: String, bytes: ByteArray) {
+        val clean = dev.aircontrol.app.files.UploadNames.safeName(name)
+        uploadNote = "正在上传 $clean（${bytes.size} 字节）…"
+        changed()
+        // app 侧的 session 方法是"发出去就返回" ✓（协程在它内部 ✓），所以这里不用 launch ✓
+        session.fileUpload(clean, bytes)
     }
 
     /**
