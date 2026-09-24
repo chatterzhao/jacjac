@@ -956,7 +956,13 @@ else
     gh_retry gh release create "$TAG" --repo "$PUBLIC_REPO" \
         --title "$TAG" --notes-file "$NOTES_FILE"
 fi
-gh_retry gh release upload "$TAG" --repo "$PUBLIC_REPO" --clobber "${ASSETS[@]}"
+# ⚠️⚠️ **这一句原来在 `--skip-github` 的开关外面** ✗✓（2026-09-24 实测踩到，代价是 Gitee 那半永远轮不到）：
+# 给了 `--skip-github` 之后，上面那半确实跳过了 ✓，可这一句**照样跑** ✓ —— 于是脚本卡在
+# "往一个够不着的 GitHub 传 7 个包" 上 ✓（实测子进程 `gh release upload` 一直在 ✓），
+# 而 Gitee 的附件**一个都没轮到** ✗。用户视角：这个开关说了"跳过"，实际没跳过 ✗。
+if [ "$SKIP_GITHUB" != 1 ]; then
+    gh_retry gh release upload "$TAG" --repo "$PUBLIC_REPO" --clobber "${ASSETS[@]}"
+fi
 
 # 数一遍：附件名里带本版本号的应当都在
 want=0
