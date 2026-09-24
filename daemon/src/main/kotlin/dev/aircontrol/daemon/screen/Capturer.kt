@@ -187,21 +187,64 @@ object Capturers {
 
     data class Selection(val capturer: Capturer, val reason: String)
 
-    fun select(maxWidth: Int): Selection {
-        val native = runCatching { ScreenCaptureKitCapturer(maxWidth) }
+    /**
+     * [nativeFactory] / [awtFactory] 是**测试缝** ✓ —— 默认就是真的那两个 ✓，
+     * 单测可以塞一个"一抓就抛"的假后端 ✓，把"兜底到底能不能用"这件事钉住 ✓✓。
+     */
+    fun select(
+        maxWidth: Int,
+        nativeFactory: (Int) -> Capturer = { ScreenCaptureKitCapturer(it) },
+        awtFactory: (Int) -> Capturer = { AwtCapturer(it) },
+    ): Selection {
+        val native = runCatching { nativeFactory(maxWidth) }
         native.getOrNull()?.let {
             return Selection(it, "ScreenCaptureKit 原生采集（${it.width}x${it.height}，maxWidth=$maxWidth）")
         }
         val nativeError = native.exceptionOrNull()
-
-        val awt = runCatching { AwtCapturer(maxWidth) }
-        awt.getOrNull()?.let {
+        val awt = runCatching { awtFactory(maxWidth) }
+        awt.getOrNull()?.let { cap ->
+            // ⚠️⚠️ **兜底也要"真的抓一帧"才算数** ✓✓（2026-09-25 加）。
+            //
+            // 起因：`ScreenCaptureKit` 初始化失败时，这里会**直接宣称**"降级 AWT Robot" ✓ ——
+            // 而实测（本机 macOS）：那条路**一帧都出不来** ✗（两次连接、各 10 秒，0 帧 0 字节 ✓）。
+            // 原因很朴素 ✓：**macOS 上 `Robot` 抓屏同样要「屏幕录制」权限** ✗ ——
+            // 缺的从来不是"哪个后端"，而是那个权限 ✓。于是"降级"承诺的"还能用，只是慢一点"，
+            // 实际变成"什么都没有" ✗✓ —— 典型的**看起来成功了** ✓（本项目最忌讳的一类 ✓）。
+            //
+            // 现在：**先真抓一帧** ✓ —— 抓不动就**别选它** ✓，把两条路的真实原因一起说出来 ✓；
+            // 抓得动但**整屏同色**（权限缺失的典型表现）→ 仍然选 ✓（也可能真是张空桌面 ✓），
+            // 但理由里**如实写清** ✓。
+            val probe = runCatching { cap.capture() }
+            if (probe.isFailure) {
+                throw IOException(
+                    "有采集后端但抓不到画面：原生=${nativeError?.message}；" +
+                        "AWT 兜底抓帧失败=${probe.exceptionOrNull()?.message}。" +
+                        "macOS 上两种后端都要「屏幕录制」权限 —— 去 系统设置 → 隐私与安全性 → 屏幕录制 里放行。",
+                )
+            }
             val why = nativeError?.message ?: "未知"
-            return Selection(it, "降级 AWT Robot（原生不可用：$why）")
+            val uniform = runCatching { probe.getOrNull()?.let { isUniform(it) } ?: false }.getOrDefault(false)
+            return Selection(
+                cap,
+                "降级 AWT Robot（原生不可用：$why）" +
+                    if (uniform) {
+                        " ⚠️ 试抓的那一帧是**整屏同色** —— 多半是**缺屏幕录制权限**（也可能真是一张空桌面）"
+                    } else {
+                        "（已试抓一帧 ✓）"
+                    },
+            )
         }
 
         throw IOException(
             "无可用的采集后端：原生=$nativeError；AWT=${awt.exceptionOrNull()?.message}",
         )
+    }
+
+    /** 一帧是不是"整屏一个颜色" ✓（权限缺失时典型就是这样 ✓）。纯函数 ✓，单独测 ✓。 */
+    internal fun isUniform(pixels: IntArray): Boolean {
+        if (pixels.isEmpty()) return true
+        val first = pixels[0]
+        for (p in pixels) if (p != first) return false
+        return true
     }
 }

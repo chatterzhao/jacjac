@@ -1,0 +1,84 @@
+package dev.aircontrol.daemon
+
+import dev.aircontrol.daemon.screen.Capturer
+import dev.aircontrol.daemon.screen.Capturers
+import java.io.IOException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * **"兜底"不能只是嘴上说说** ✓✓（2026-09-25 加）。
+ *
+ * 起因（本机 macOS 实测 ✓）：`ScreenCaptureKit` 初始化失败时，执行端会打印
+ * 「降级 AWT Robot（原生不可用：…）」✓ —— 听起来"还能用，只是慢一点" ✓，
+ * 而那条路**一帧都出不来** ✗（两次连接、各 10 秒，0 帧 0 字节 ✓）。
+ * 原因：macOS 上 `Robot` 抓屏**同样要「屏幕录制」权限** ✗ —— 缺的从来不是"哪个后端" ✓。
+ *
+ * 这里把两件事钉住 ✓：① 兜底**抓不到就不许被选中** ✓（而且理由里要指向真正的原因 ✓）；
+ * ② 抓得到但**整屏同色**时，理由要如实说 ✓（那是权限缺失的典型表现 ✓）。
+ */
+class CapturerFallbackTest {
+
+    /** 抓帧就抛的假后端 ✓，用来模拟"没有屏幕录制权限"的 macOS ✓。 */
+    private class ThrowingCapturer : Capturer {
+        override val backend = "fake-throw"
+        override val width = 640
+        override val height = 360
+        override fun capture(): IntArray = throw IOException("createScreenCapture 拿不到画面（缺屏幕录制权限）")
+    }
+
+    /** 能抓，但整屏一个颜色 ✓。 */
+    private class UniformCapturer(private val color: Int = 0xFF000000.toInt()) : Capturer {
+        override val backend = "fake-uniform"
+        override val width = 4
+        override val height = 2
+        override fun capture(): IntArray = IntArray(width * height) { color }
+    }
+
+    private fun brokenNative(): Capturer = throw IOException("原生不可用（假装 ScreenCaptureKit 初始化失败）")
+
+    @Test
+    fun `兜底抓不到帧时，不许声称可用，而且要说清真正的原因`() {
+        val e = assertFailsWith<IOException> {
+            Capturers.select(640, nativeFactory = { brokenNative() }, awtFactory = { ThrowingCapturer() })
+        }
+        val msg = e.message.orEmpty()
+        assertTrue(msg.contains("抓不到画面"), "要说清是「抓不到画面」，不能只说「降级了」✓：$msg")
+        assertTrue(msg.contains("屏幕录制"), "要指向**真正的原因**（权限）✓：$msg")
+    }
+
+    @Test
+    fun `兜底能抓就选它，理由里注明已经试抓过`() {
+        val sel = Capturers.select(640, nativeFactory = { brokenNative() }, awtFactory = { UniformCapturer() })
+        assertEquals("fake-uniform", sel.capturer.backend, "能抓就该用它 ✓")
+        assertTrue(sel.reason.contains("已试抓") || sel.reason.contains("整屏同色"), "理由里要有试抓的结论 ✓：${sel.reason}")
+    }
+
+    @Test
+    fun `整屏同色时要如实说（权限缺失的典型表现）`() {
+        val sel = Capturers.select(640, nativeFactory = { brokenNative() }, awtFactory = { UniformCapturer() })
+        assertTrue(sel.reason.contains("整屏同色"), "同色就该说出来 ✓：${sel.reason}")
+        assertTrue(sel.reason.contains("屏幕录制"), "并且提示多半是权限 ✓：${sel.reason}")
+    }
+
+    @Test
+    fun `不是整屏同色时，理由里不要吓唬人`() {
+        val colorful = object : Capturer {
+            override val backend = "fake-color"; override val width = 2; override val height = 2
+            override fun capture() = intArrayOf(1, 2, 3, 4)
+        }
+        val sel = Capturers.select(640, nativeFactory = { brokenNative() }, awtFactory = { colorful })
+        assertFalse(sel.reason.contains("整屏同色"), "有内容就别提同色 ✓：${sel.reason}")
+        assertTrue(sel.reason.contains("已试抓"), "但还是该说明试抓过了 ✓：${sel.reason}")
+    }
+
+    @Test
+    fun `isUniform 本身认得出同色与不同色`() {
+        assertTrue(Capturers.isUniform(intArrayOf(7, 7, 7)), "全一样 = 同色 ✓")
+        assertTrue(Capturers.isUniform(intArrayOf()), "空帧也算同色（没内容）✓")
+        assertFalse(Capturers.isUniform(intArrayOf(7, 7, 8)), "有一个不一样就不是 ✓")
+    }
+}
