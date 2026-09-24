@@ -56,6 +56,15 @@ set -euo pipefail
 # ── 最早处理 --status / --wait ────────────────────────────────────────────────
 # 必须放在"取版本号"之前 ✓：脚本把第一个位置参数当版本号 ✗，
 # 于是 `release.sh --status` 会被吃成 `VERSION=--status` ✗✓（实测就是如此 ✓）。
+# ⚠️ **原样参数要在最开头留一份**：脚本进 while 循环后会把每个参数 shift 掉 ✗，
+# 我第一版的转发逻辑是"循环之后再用 $@" → 结果只剩版本号 ✗✓
+# （实测：`--no-build` 丢了 → 子进程照样去构建、还把产物清了 ✗，最后 rc=127 ✗）。
+__BG_ARGS_QUOTED=""
+for __a in "$@"; do
+    [ "$__a" = "--background" ] && continue
+    __BG_ARGS_QUOTED="${__BG_ARGS_QUOTED} $(printf '%q' "$__a")"
+done
+
 BG_DIR="${TMPDIR:-/tmp}/aircontrol-release"
 BG_LOG="${BG_DIR}/last.log"
 BG_STATUS="${BG_DIR}/last.status"
@@ -165,14 +174,9 @@ if [ "$BACKGROUND" = 1 ]; then
     # ⚠️ 这台机器的 bash 是 **3.2**（macOS 自带）✗ —— 空数组展开 `"${arr[@]}"`
     # 在 `set -u` 下会直接报 unbound variable ✗✓（我前两版都栽在这儿 ✓）。
     # 改用"每个参数过一遍 printf %q 拼成字符串、再 eval"：bash 3.2 也稳 ✓。
-    # ⚠️ **版本号要单独补回来**：脚本在进参数循环之前就 `VERSION="${1:-}"; shift` 了 ✗，
-    # 所以走到这里 `"$@"` **已经不含版本号** ✓ —— 第一版就是漏了它，
-    # 子进程拿到 `VERSION=--dry-run` → 一句"版本号要形如 0.1.0"就退了 ✗✓（日志里就这一行 ✓）。
-    __bg_args="$(printf '%q' "$VERSION")"
-    for __a in "$@"; do
-        [ "$__a" = "--background" ] && continue
-        __bg_args="${__bg_args} $(printf '%q' "$__a")"
-    done
+    # 用**开头留的那份原样参数** ✓（含版本号与所有开关 ✓）——
+    # 别在这里重算 ✗：走到这里 `$@` 早被循环 shift 空了 ✗✓。
+    __bg_args="$__BG_ARGS_QUOTED"
     printf 'RUNNING 开始于 %s\n' "$(date '+%F %T')" > "$BG_STATUS"
     echo "==> 后台发布已启动 ✓（前台可以继续干别的 ✓）"
     echo "    日志：${BG_LOG}"
