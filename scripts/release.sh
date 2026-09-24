@@ -66,17 +66,23 @@ for __a in "$@"; do
 done
 
 BG_DIR="${TMPDIR:-/tmp}/aircontrol-release"
-BG_LOG="${BG_DIR}/last.log"
-BG_STATUS="${BG_DIR}/last.status"
+# ⚠️ **每次运行一个自己的日志与状态文件** ✓（2026-09-23 改）：
+# 原来所有运行共用 `last.log` / `last.status` ✗ —— 我因此**误读过一次** ✓：
+# 两个后台任务叠在一起时，读到的**头**来自 A、**尾**来自 B ✗✓，
+# 于是得出了"没给 --dry-run 却按预演跑、还报 OK"这种假结论 ✗（实际转发是对的 ✓）。
+# 现在：`run-<时间戳>.log/.status` 各自独立 ✓，另外维护一个 `latest` 指针 ✓
+# 给 `--status` / `--wait` 用 ✓。
+BG_LATEST="${BG_DIR}/latest"
 
 __bg_show_status() {
-    if [ ! -f "$BG_STATUS" ]; then
-        echo "没有后台发布的记录（${BG_STATUS} 不存在）"
+    if [ ! -f "$BG_LATEST" ]; then
+        echo "没有后台发布的记录（${BG_DIR} 里还没有 latest 指针 ✓）"
         return 0
     fi
-    echo "状态：$(cat "$BG_STATUS")"
-    echo "日志：${BG_LOG}（最后 5 行）"
-    tail -5 "$BG_LOG" 2>/dev/null | sed 's/^/    /'
+    local run_dir; run_dir="$(cat "$BG_LATEST")"
+    echo "状态：$(cat "${run_dir}.status" 2>/dev/null || echo 无记录)"
+    echo "日志：${run_dir}.log（最后 5 行）"
+    tail -5 "${run_dir}.log" 2>/dev/null | sed 's/^/    /'
 }
 
 for __a in "$@"; do
@@ -84,7 +90,10 @@ for __a in "$@"; do
         --status) __bg_show_status; exit 0 ;;
         --wait)
             for _ in $(seq 1 720); do
-                st="$(cat "$BG_STATUS" 2>/dev/null || echo 无记录)"
+                # ⚠️ 这里**不能用 `local`** ✗ —— 这一整段在脚本顶层（不在函数里）✓，
+                # bash 会直接报 "local: can only be used in a function" ✓（实测撞到 ✓）。
+                __w_dir="$(cat "$BG_LATEST" 2>/dev/null || echo /dev/null)"
+                st="$(cat "${__w_dir}.status" 2>/dev/null || echo 无记录)"
                 case "$st" in
                     RUNNING*) sleep 5 ;;
                     *) echo "状态：$st"; exit 0 ;;
@@ -189,6 +198,29 @@ if [ "$BACKGROUND" = 1 ]; then
     # 用**开头留的那份原样参数** ✓（含版本号与所有开关 ✓）——
     # 别在这里重算 ✗：走到这里 `$@` 早被循环 shift 空了 ✗✓。
     __bg_args="$__BG_ARGS_QUOTED"
+<<<<<<< HEAD
+=======
+    # ⚠️ **正在跑就拒绝再起一个** ✓（2026-09-23 加）：共用日志那个坑的另一半 ——
+    # 两个任务叠着跑时，谁也说不清"现在这个状态"是谁的 ✓。要再起就先等它结束 ✓
+    #（或者 `--status` 看一眼 ✓），别把两个混在一起 ✗。
+    if [ -f "$BG_LATEST" ]; then
+        __prev="$(cat "$BG_LATEST" 2>/dev/null || true)"
+        __prev_st="$(cat "${__prev}.status" 2>/dev/null || echo '')"
+        case "$__prev_st" in
+            RUNNING*)
+                echo "❌ 已经有一个后台发布在跑：${__prev_st}" >&2
+                echo "   日志：${__prev}.log" >&2
+                echo "   等它结束（$0 --wait）或看看状态（$0 --status）；真要多开请先等它跑完。" >&2
+                exit 1
+                ;;
+        esac
+    fi
+    # 每次运行**自己的**日志与状态 ✓（不再共用 last.* ✗）
+    __run="${BG_DIR}/run-$(date '+%Y%m%d-%H%M%S')"
+    echo "$__run" > "$BG_LATEST"
+    BG_LOG="${__run}.log"
+    BG_STATUS="${__run}.status"
+>>>>>>> feat/screen-input
     printf 'RUNNING 开始于 %s\n' "$(date '+%F %T')" > "$BG_STATUS"
     echo "==> 后台发布已启动 ✓（前台可以继续干别的 ✓）"
     echo "    日志：${BG_LOG}"
@@ -727,6 +759,12 @@ if [ "$DRY_RUN" = 1 ]; then
     echo "==> --dry-run：产物在 ${OUT_DIR}，未推送"
     ls -la "$OUT_DIR"
     # 放在**最后**：中间的警告会被几百行构建输出和上面的 ls 淹掉
+    # ⚠️⚠️ **这里必须 `exit 0`** ✓✓（2026-09-23 补）：原来**只打印不退出** ✗ ——
+    # 于是 `--dry-run` 会**一路走到真发布** ✗✗：嘴里说着"未推送" ✓，手上把版本推出去了 ✓。
+    # 实测后果：我 kòng 了几轮都以为"预演没发、真发布发了" ✗，其实是**反的** ✓ ——
+    # 0.1.63 就是被一次 `--dry-run` 发出去的 ✓（所以后来真发布才看到"Release 已存在" ✗）。
+    # **一个会发布的"预演"，比没有预演更危险** ✗：它会让人对发布状态产生错误的确信 ✓。
+    exit 0
 fi
 
     tmux_summary
@@ -761,6 +799,17 @@ fi
 #
 # 真要推送之前再说一次（dry-run 那条路已经说过了）
 tmux_summary
+
+# ⚠️⚠️ **预演在这里一刀切断** ✓✓（2026-09-23 修）：原来 `--dry-run` 的判断散在**构建段里面**
+# 两处 ✗ —— 而 `--no-build` 会把整个构建段跳过 ✗✓，于是 `--no-build --dry-run` **一次都不检查**
+# ✓，直接一路走到真发布 ✗✗：**嘴里说"未推送"、手上把版本推出去了** ✓。
+# 实测代价：我连着几轮把"预演"和"真发布"搞反了 ✓（0.1.63 就是被一次 `--dry-run` 发出去的 ✓）。
+# 现在**只有这一处**判断 ✓，就挡在发布调用前面 ✓ —— 谁也绕不过去 ✓。
+if [ "$DRY_RUN" = 1 ]; then
+    echo
+    echo "==> --dry-run：产物在 ${OUT_DIR}，未推送 ✓（发布调用就在下一行，被这一处挡住 ✓）"
+    exit 0
+fi
 
 # 发布的实现**只有一份**，在 scripts/publish-public.sh 里。
 # 本地和 GitHub Actions 都调它——「同一个脚本，两条路，结果一样」。

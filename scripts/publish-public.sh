@@ -1193,11 +1193,29 @@ if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
         pkill -f "dev.aircontrol.daemon.MainKt" 2>/dev/null || true
         sleep 2
         LOG=/tmp/aircontrol-daemon.log
+        # ⚠️ **等端口真的空出来再起** ✓（2026-09-23 加）：只 `sleep 2` 是不够的 ✗ ——
+        # 旧进程刚被 kill 时端口可能还没松手 ✓，新进程一起来就报"端口被占" ✗，
+        # 而这一步的失败**不该影响已经完成的发布** ✗✓。
+        for _ in $(seq 1 20); do
+            lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 || break
+            sleep 1
+        done
         # shellcheck disable=SC2086
         nohup "$DAEMON_BIN" --ws-port "$PORT" --session "$SESSION" \
             ${APK_IN_DIST:+--apk "$APK_IN_DIST"} > "$LOG" 2>&1 &
         sleep 8
-        PIN="$(grep -aoE '连接码 [0-9]{4}' "$LOG" 2>/dev/null | tail -1 | grep -oE '[0-9]{4}')"
+        # ⚠️⚠️ **这里原来会"发布成功却报失败"** ✗✓：`PIN="$(grep …)"` 读不到时 grep 返回 1 ✓，
+        # 而本脚本开头是 `set -e` ✗ → **整轮被判失败** ✗（2026-09-23 实测就是这样 ✓：
+        # GitHub 7/7 ✓、Gitee 9/7 ✓、latest.json 都写好了 ✓，退出码却是 1 ✗）。
+        # 读不到连接码只说明"没抓到那行" ✓，跟发布成不成毫无关系 ✗ → 加 `|| true` ✓。
+        PIN="$(grep -aoE '连接码 [0-9]{4}' "$LOG" 2>/dev/null | tail -1 | grep -oE '[0-9]{4}' || true)"
+        # 起没起来，用**端口答不答**来说话 ✓（别只看进程在不在 ✗）
+        if curl -s -o /dev/null --max-time 5 "http://127.0.0.1:${PORT}/update"; then
+            echo "    ✅ 本机执行端已换成 ${VERSION}"
+        else
+            echo "    ⚠️  本机执行端**没能起来**（多半是 ${PORT} 还被占着）—— **发布本身已经完成** ✓，" >&2
+            echo "        稍后手工起一下即可：JAVA_HOME=… $DAEMON_BIN --ws-port $PORT --session $SESSION" >&2
+        fi
         LAN="$(ifconfig 2>/dev/null | awk '/inet /{print $2}' | grep -v '^127\.' | grep -v '^100\.' | head -1)"
         TS="$(ifconfig 2>/dev/null | awk '/inet /{print $2}' | grep '^100\.' | head -1)"
         echo
