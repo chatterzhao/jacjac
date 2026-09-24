@@ -308,11 +308,42 @@ security_gate() {
     # ② 产物：二进制也要扫——**这次的泄露就发生在 APK 里**（一个 placeholder 字符串）。
     #    用 strings 把可打印串抠出来再匹配；APK 是 zip，得先解开。
     local tmp; tmp="$(mktemp -d)"
+
+    # ⚠️ **把规则合并成一条**（2026-09-23）✗→✓：原来是"每条规则各扫一遍解压出来的树" ✗ ——
+    # 而包里**带着一个 JRE** ✓（解压后上百 MB、几千个文件 ✓），9 条规则 × 4 个包
+    # = 36 遍全树递归 grep ✗✓，实测这一段 **36 秒** ✓（`⏱ 安全闸…` 打出来的就是这个数 ✓）。
+    # 合并之后：**一次**递归 grep 就能判定"有没有命中" ✓；真命中了再按老办法逐条跑一遍
+    # 把"是哪条规则"说清楚 ✓（报错信息一个字都不少 ✓，而这种命中本来就极罕见 ✓）。
+    # ⚠️ **用 `grep -f` 读规则文件本身**（2026-09-23 改）✗→✓：
+    # 我先试的是"手工拼一条 `( p1 )|( p2 )|…` 的正则" ✗ —— 实测**匹配不上** ✗✓，
+    # 而我把 stderr 丢进 /dev/null 了 ✗ → 于是合并预扫恒等于"没命中" ✓
+    # → **规则检查等于被关掉** ✗✗（自己写优化把闸拆了 ✓，靠"临时加一条规则试试"才抓出来 ✓）。
+    # `grep -f` 是正统做法 ✓：一行一条、天然是"或" ✓、不用管转义 ✓。
+    # 但**必须先把注释和空行剔掉** ✓：`-E` 下空行会匹配一切 ✗，`#…` 会被当成模式 ✗。
+    local pattern_file="$tmp/patterns.txt"
+    : > "$pattern_file"
+    while IFS= read -r __cp; do
+        case "$__cp" in ''|'#'*) continue ;; esac
+        printf '%s\n' "$__cp" >> "$pattern_file"
+    done < "$SENSITIVE_FILE"
+    local n_patterns; n_patterns="$(wc -l < "$pattern_file" | tr -d ' ')"
+    [ "${n_patterns:-0}" -gt 0 ] || {
+        echo "❌ 安全闸：规则文件里一条有效规则都没有 —— 拒绝发布（扫描没跑成 ≠ 没问题）" >&2
+        return 1
+    }
+
+    # ⚠️ **每个产物并行扫**（2026-09-23）✓：解压 + 全树 grep + IP 扫描都是**逐文件独立**的 ✓，
+    # 串着跑就是白白等 ✓ —— 实测串行这一段 ~25 秒 ✓，并行后墙钟≈最慢的那个 ✓。
+    # 每个子 shell 用**自己的**临时目录 ✓（共用 `$tmp/x` 会互相 rm -rf ✗✓，那会扫出假干净 ✗）。
+    local pids=() i=0
     for f in "${ASSETS[@]}"; do
         local name; name="$(basename "$f")"
-        case "$name" in
+        i=$((i + 1))
+        (
+            local atmp="$tmp/x-$i"
+            case "$name" in
             *.apk|*.zip)
-                rm -rf "$tmp/x"; mkdir -p "$tmp/x"
+                rm -rf "$atmp"; mkdir -p "$atmp"
                 # ⚠️ unzip 不在/解包失败时**必须中止**，不能 `|| true` 后去扫一个空目录 ——
                 # 那会让"没解开"看起来像"扫过了没问题"。
                 if ! command -v unzip >/dev/null 2>&1; then
@@ -320,28 +351,54 @@ security_gate() {
                     echo "   装一个再发（brew install unzip / apt install unzip）—— 这一步不能跳。" >&2
                     return 1
                 fi
-                if ! unzip -q -o "$f" -d "$tmp/x" 2>/dev/null; then
+                if ! unzip -q -o "$f" -d "$atmp" 2>/dev/null; then
                     echo "❌ 安全闸：解不开 ${f}（可能损坏或不是 zip）" >&2
                     return 1
                 fi
                 # grep -r 直接扫解开的目录（含 classes.dex 这类二进制，grep 会当文本找）
-                while IFS= read -r pattern; do
-                    case "$pattern" in ''|'#'*) continue ;; esac
-                    if grep -rqE -- "$pattern" "$tmp/x" 2>/dev/null; then
-                        echo "    ❌ $name 命中敏感规则：$pattern" >&2
+                #
+                # ⚠️ **先合并扫一次**（2026-09-23）✗→✓：原来是每条规则各扫一遍全树 ✗ ——
+                # 包里带着一个 JRE ✓（解压后上百 MB、几千个文件 ✓），9 条 × 4 个包
+                # = 36 遍递归 grep ✗✓，实测这一段 **36 秒** ✓。合并后一次就能判定"有没有" ✓；
+                # 真命中了才逐条跑一遍把"是哪条"说清楚 ✓（报错内容一字不少 ✓，命中本就罕见 ✓）。
+                # ⚠️ 退出码要分清：0=没命中 / 1=命中 / **2=扫描器自己出错** ✓ ——
+                # 出错绝不能当成"干净" ✗（那正是"扫描没跑成 ≠ 没问题" ✓）。
+                # ⚠️ 退出码要分清：0=没命中 / 1=命中 / **2=扫描器自己出错** ✓ ——
+                # 出错绝不能当成"干净" ✗（那正是"扫描没跑成 ≠ 没问题" ✓）。
+                set +e
+                grep -rqE -f "$pattern_file" "$atmp" 2>/dev/null
+                local pat_rc=$?
+                set -e
+                case "$pat_rc" in
+                    0)
+                        # 命中了才逐条跑一遍 —— 目的是**说清是哪条** ✓
+                        while IFS= read -r pattern; do
+                            case "$pattern" in ''|'#'*) continue ;; esac
+                            if grep -rqE -- "$pattern" "$atmp" 2>/dev/null; then
+                                echo "    ❌ $name 命中敏感规则：$pattern" >&2
+                                failed=1
+                            fi
+                        done < "$SENSITIVE_FILE"
+                        ;;
+                    1) : ;;   # 干净 ✓
+                    *)
+                        echo "❌ 安全闸：规则扫描器执行失败（文件 ${f}）—— 扫描没跑成 ≠ 没问题" >&2
                         failed=1
-                    fi
-                done < "$SENSITIVE_FILE"
+                        ;;
+                esac
                 # 凭据的**值**：二进制产物里也要查（token 被拼进字符串常量这种事
                 # 完全可能发生，而它不会带任何"看起来像密钥"的形状）
                 local v
+                local sec_args=()   # bash 3.2 下空数组展开会炸 ✗ → 用计数判空 ✓
                 for v in ${secret_values[@]+"${secret_values[@]}"}; do
                     [ ${#v} -ge 8 ] || continue
-                    if grep -rqF -- "$v" "$tmp/x" 2>/dev/null; then
-                        echo "    ❌ $name 里出现了**凭据的实际值**（这条最严重）" >&2
-                        failed=1
-                    fi
+                    sec_args[${#sec_args[@]}]="-e"
+                    sec_args[${#sec_args[@]}]="$v"
                 done
+                if [ "${#sec_args[@]}" -gt 0 ] && grep -rqF "${sec_args[@]}" "$atmp" 2>/dev/null; then
+                    echo "    ❌ $name 里出现了**凭据的实际值**（这条最严重）" >&2
+                    failed=1
+                fi
                 # ⚠️ **IP 也要查**（2026-09-23 补的漏洞 ✗）：这个分支原来只查"规则 + 凭据值" ✓，
                 # **从来不跑 IP 扫描** ✗✓ —— 于是"压缩包里藏一个真实 IP"能大摇大摆过闸 ✓。
                 # 实测：往真包里塞一个**未压缩**的 `8.8.8.8`，旧版本和新版本都放行 ✗
@@ -354,6 +411,18 @@ security_gate() {
                 scan_ips "$f" || failed=1
                 ;;
         esac
+            # ⚠️⚠️ **子 shell 必须把自己的失败"带出去"** ✓✓ ——
+            # 里头那些 `failed=1` 改的是**子 shell 自己的副本** ✗，父进程看不到 ✗✓。
+            # 第一版漏了这一句，实测后果很严重：**闸一边打印"命中敏感规则"、
+            # 一边放行发布** ✗✗（退出码 0 ✓）—— 那比不扫还危险 ✓（"看起来扫过了" ✗）。
+            # `exit $failed` 之后，父进程那句 `wait … || failed=1` 才有意义 ✓。
+            exit "${failed:-0}"
+        ) &
+        pids[${#pids[@]}]=$!
+    done
+    local __pid
+    for __pid in ${pids[@]+"${pids[@]}"}; do
+        wait "$__pid" || failed=1
     done
     rm -rf "$tmp"
 
@@ -688,8 +757,14 @@ fi
 # 实测踩到：闸原来排在文档推送之后——等于"已经发出去了再检查"，
 # 那这道闸就永远拦不住文档里的敏感数据。
 ui_text_lint
+# ── 闸内部也计时（用户问过"发布为什么慢" ✗ —— 一轮预演里这一段占 40 秒 ✓，
+#    而"40 秒花在哪"必须有数 ✓，不能靠猜 ✓）。SECONDS 是 bash 内建 ✓。
+__g0=${SECONDS:-0}
 security_gate
+__g1=${SECONDS:-0}
+echo "     ⏱  安全闸（规则 + 凭据值 + IP）：$((__g1 - __g0)) 秒"
 source_leak_check
+echo "     ⏱  源码泄漏检查（解压 + 扫）：$((${SECONDS:-0} - __g1)) 秒"
 
 # ── 1. 同步用户文档 ───────────────────────────────────────────────────────────
 
