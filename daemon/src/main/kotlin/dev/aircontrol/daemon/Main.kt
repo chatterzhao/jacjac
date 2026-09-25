@@ -1299,7 +1299,18 @@ class DaemonServer(
                                 // 「先出 20 帧 / 13 秒」✓，然后 **240 次全挂** ✗」。
                                 // 单线程的好处 ✓：挂了就只挂**这一个** ✓，
                                 // 不会把别的路（pty 读、文件读写…✓）一起拖死 ✗。
-                                withContext(captureDispatcher) { streamer.next() }
+                                // ⚠️⚠️ **标志必须由"干活的人"清** ✓✓（2026-09-25 改，实测教训 ✓）：
+                                // 第一版是**调用方**清 ✓ —— 但超时（20 秒 ✓）一到调用方就清了 ✗，
+                                // 而那个阻塞的采集**还在跑** ✗ → 下一拍**又派一个** ✗ → 单线程队列照样涨 ✓。
+                                // 实测证据 ✓：改成"调用方清"之后失败率**一点没降**（230 次 / 80 秒 = 2.9 次/秒 ✗）。
+                                // 现在：**worker 真正干完（成功/失败/取消）才清** ✓ → 在飞期间后续每一拍都跳过 ✓（不排队 ✓）。
+                                withContext(captureDispatcher) {
+                                    try {
+                                        streamer.next()
+                                    } finally {
+                                        captureInFlight.set(false)
+                                    }
+                                }
                             } ?: run {
                                 if (streamer.backend == "awt-robot") awtHung = true
                                 throw dev.aircontrol.daemon.screen.CaptureFailedException(
@@ -1308,12 +1319,9 @@ class DaemonServer(
                                         " —— 当作一次失败 ✓（这类「不报错也不返回」最难查 ✓）",
                                 )
                             }
-                            captureInFlight.set(false)   // 成功或超时都到这儿 ✓（try 的正常出口 ✓）
                         } catch (e: CancellationException) {
-                                captureInFlight.set(false)   // 取消也要清 ✓（否则之后永远只跳过 ✗）
                             throw e
                         } catch (e: Throwable) {
-                            captureInFlight.set(false)   // 失败也要清 ✓（不清的话之后永远只跳过 ✗）
                             // ⚠️ **超时（rc=5）是软的** ✓✓（2026-09-25 修）：采集流卡一下很常见 ✓，
                             // 以前一律计数 ✗ → 3 次就**掐掉整个连接** ✗ → 用户看到"画面出不来" ✓。
                             // 现在软的单独数 ✓（给它多点耐心 ✓），而且**一旦有帧就成了**（下面清零 ✓）。
