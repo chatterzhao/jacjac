@@ -243,9 +243,15 @@ object AdminWindow {
 
         refresh()
         Timer(REFRESH_MS) { refresh() }.start()
+        // ⚠️⚠️ **这一行原来漏了** ✗✓（2026-09-25 修，用户报的"窗口是空的"就是这个 ✓）：
+        // `root` 面板建好了 ✓（三段都在 ✓）却**从没挂到窗口上** ✗ → `pack()` 拿到的是一张空内容 ✓
+        // → 窗口只有标题栏、**整片空白** ✗✓。诊断实测：`contentPane 组件数=0 / root 子组件=3 /
+        // root 尺寸=0x0 / frame 尺寸=0x32` ✓ —— "内容压根没挂上" ✓，不是"挂上了没画出来" ✓。
+        // （`StatusWindow` 那边一直有这一行 ✓ —— 我一开始看的就是那一份 ✗，于是张冠李戴了 ✓。）
+        frame.contentPane = root
         frame.pack()
         frame.setLocationRelativeTo(null)
-        frame.isVisible = true
+            frame.isVisible = true
     }
 
     /**
