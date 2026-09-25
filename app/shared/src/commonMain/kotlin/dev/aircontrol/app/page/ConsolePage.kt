@@ -6474,6 +6474,58 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
             // ── IP 连接 ──
             vif({ ctx.newConnOpen && ctx.connectMode == MODE_IP }) {
+                // 🧪🧪 **临时二分实验**（2026-09-25，定位"文本框打不进字"用 ✓，定完就删 ✓）：
+                // A = **裸的 `Input`**（只有 attr ✓）—— 对应终端页那个**能把键盘叫起来**的形态 ✓
+                // B = **和表单里一模一样**（`ref { setText }` + `textDidChange` ✓）
+                // 点 A 弹键盘 → 病在 ref/event ✓；点 A 也不弹 → 病在容器 ✓。
+                Text {
+                    attr {
+                        text("🧪 A：裸 input（点我）")
+                        fontSize(11f)
+                        color(Ds.Color2.textFaint)
+                        marginTop(10f)
+                    }
+                }
+                View {
+                    attr { flexDirectionRow() }
+                    Input {
+                        attr {
+                            flex(1f)
+                            height(42f)
+                            backgroundColor(Ds.Color2.surface)
+                            borderRadius(6f)
+                            placeholder("A 裸的")
+                            placeholderColor(Ds.Color2.textFaint)
+                            fontSize(13f)
+                            color(Ds.Color2.text)
+                        }
+                    }
+                }
+                Text {
+                    attr {
+                        text("🧪 B：ref + event（点我）")
+                        fontSize(11f)
+                        color(Ds.Color2.textFaint)
+                        marginTop(8f)
+                    }
+                }
+                View {
+                    attr { flexDirectionRow() }
+                    Input {
+                        attr {
+                            flex(1f)
+                            height(42f)
+                            backgroundColor(Ds.Color2.surface)
+                            borderRadius(6f)
+                            placeholder("B ref+event")
+                            placeholderColor(Ds.Color2.textFaint)
+                            fontSize(13f)
+                            color(Ds.Color2.text)
+                        }
+                        ref { it.view?.setText("") }
+                        event { textDidChange { } }
+                    }
+                }
                 labeledField(
                     title = "地址",
                     onTap = { ctx.scheduleFormScroll() },
