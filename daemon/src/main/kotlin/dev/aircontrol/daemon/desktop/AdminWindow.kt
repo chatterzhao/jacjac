@@ -309,6 +309,9 @@ object AdminWindow {
          * 每行：标签 / 主机 / 说明 / **复制地址** ✓；端口三行都一样 ✓，
          * 所以**只在顶上放一次** + 一个复制按钮 ✓（每行都放一遍是噪音 ✗）。
          */
+        // ⚠️ 二维码一出现，卡片就**高了一截** ✓ → 得让窗口跟着长一次 ✓（见下面 pack ✓）
+        var qrPacked = false
+
         fun renderCard(port: Int?) {
             cardPanel.removeAll()
             val text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
@@ -316,7 +319,8 @@ object AdminWindow {
                 cardPanel.add(JLabel("（还没有连接卡 —— 服务启动后会写一份到 ${ConnectCardFile.FILE_NAME} ✓）"))
                 cardPanel.revalidate(); cardPanel.repaint(); return
             }
-            val (cardPin, rows) = ConnectCardFile.parse(text)
+            val card = ConnectCardFile.parse(text)
+            val rows = card.rows
             // ── 框内：**两个码并列** ✓（一临时一永久 ✓，用户点名的 ✓）────────────────
             // ⚠️ 永久码**只存哈希** ✓ → 明文只有"刚生成那一刻"才有 ✓（见 `PermCode` ✓）。
             // 所以没明文时**如实说"已设置"** ✓，绝不编一个出来 ✗。
@@ -372,6 +376,32 @@ object AdminWindow {
                 row.add(JButton("复制地址").apply { addActionListener { copyToClipboard(r.host, this) } })
                 cardPanel.add(row)
             }
+            // ── **扫码连接** ✓✓（2026-09-25 加，用户要求 ✓："服务端还没实现二维码" ✓）──
+            // 用 `PairingQr.renderAscii` ✓ —— 和**命令行横幅里那张是同一个函数** ✓，
+            // 所以"横幅上能扫、窗口里也能扫" ✓ 不会两套说法 ✓。纯 Kotlin ✓ 不引库 ✓。
+            cardPanel.add(JPanel().apply { preferredSize = java.awt.Dimension(1, 6); isOpaque = false })
+            if (card.uri != null) {
+                cardPanel.add(JLabel("扫码连接：").apply { font = font.deriveFont(Font.BOLD, 12f) })
+                val qrArea = JTextArea(runCatching { dev.aircontrol.daemon.pairing.PairingQr.renderAscii(card.uri!!) }.getOrDefault("（二维码画不出来）")).apply {
+                    isEditable = false
+                    // 字号要**够小**才装得下整张二维码 ✓（等宽 ✓ 不然会歪 ✗）
+                    font = Font(Font.MONOSPACED, Font.PLAIN, 7)
+                    background = Color.WHITE
+                    lineWrap = false
+                    isOpaque = true
+                }
+                cardPanel.add(qrArea)
+                cardPanel.add(
+                    JLabel("<html><body style='width:520px'>" + card.uri + "</body></html>").apply {
+                        font = font.deriveFont(10f)
+                        foreground = Color.GRAY
+                    },
+                )
+            } else {
+                cardPanel.add(JLabel("（还没拿到连接串 —— 执行端写卡片时会给 ✓）").apply {
+                    foreground = Color.GRAY
+                })
+            }
             cardPanel.add(JPanel().apply {
                 layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
                 isOpaque = false
@@ -384,6 +414,13 @@ object AdminWindow {
                 java.awt.Dimension(560, cardPanel.preferredSize.height + 60)
             cardScroll.revalidate()
             cardPanel.repaint()
+            // ⚠️⚠️ **窗口自己不会跟着面板长** ✗✓（`pack()` 只在建窗口时调过一次 ✓）——
+            // 实测症状：二维码画出来了但**被框裁掉** ✓（截图里只看到顶上一条 ✓）。
+            // 所以：**第一次**画出二维码时补一次 `pack()` ✓（只补一次 ✓ —— 每 2 秒跳一下更糟 ✗）。
+            if (card.uri != null && !qrPacked) {
+                qrPacked = true
+                runCatching { frame.pack() }
+            }
         }
 
         /** 把一次结果贴到界面上 ✓（**必须在界面线程上调** ✓）。 */

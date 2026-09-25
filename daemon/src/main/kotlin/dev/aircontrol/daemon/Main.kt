@@ -2938,6 +2938,11 @@ class DaemonServer(
             connectCode.current,
             rows,
             null,
+            // ⚠️ **连接串也得跟着码重算** ✓✓（用户要求二维码 ✓）—— 不然窗口上那个二维码
+            // 扫出来还是**旧码** ✗（"扫了连不上"是最难查的那种 ✓）。端口从地址行里拿 ✓。
+            rows.firstOrNull()?.let {
+                PairingQr.connectUri(PairingQr.advertiseHost(), it.port, connectCode.current, "")
+            },
         )
     }
 
@@ -3681,11 +3686,15 @@ private fun printConnectCard(
     // ⚠️ **主机与端口分开传** ✓✓（`Addr.host` 现在是纯主机 ✓、端口单独一个字段 ✓）——
     // 见 `ConnectCardFile.CardRow` 的注释（用户要求③ ✓）。
     server.connectCardRows = rows.map { it.toCardRow() }
+    // ⚠️ **连接串** ✓✓（用户要求"服务端要实现二维码" ✓）—— 和命令行横幅里那条**同一个函数**拼 ✓
+    // （`PairingQr.connectUri` ✓），这样"横幅上能扫、窗口里也能扫" ✓ 不会两套说法 ✓。
+    val cardUri = PairingQr.connectUri(PairingQr.advertiseHost(), port, pin.code, "")
     ConnectCardFile.write(
         InstanceHome.file(ConnectCardFile.FILE_NAME),
         pin.code,
         rows.map { it.toCardRow() },
         null,
+        cardUri,
     )
     println()
 

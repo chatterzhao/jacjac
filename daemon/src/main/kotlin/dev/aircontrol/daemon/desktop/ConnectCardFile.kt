@@ -35,22 +35,33 @@ object ConnectCardFile {
      */
     data class CardRow(val label: String, val host: String, val port: Int, val note: String)
 
+    /**
+     * 卡片解析出来的全部东西 ✓。
+     *
+     * [uri] 是**手机扫一下就能连**的那条连接串 ✓✓（2026-09-25 加，用户提的 ✓：
+     * "服务端**还没实现二维码**" ✓）—— 管理窗口拿它画二维码 ✓，画的就是命令行横幅里那张的同款 ✓。
+     */
+    data class Card(val pin: String?, val uri: String?, val rows: List<CardRow>)
+
     /** 卡片正文：**人能直接 `cat` 出来照抄** ✓（这也是它的兜底用途 ✓）。 */
-    fun render(pin: String, addresses: List<CardRow>, expiresAtMs: Long?): String = buildString {
+    fun render(pin: String, addresses: List<CardRow>, expiresAtMs: Long?, uri: String? = null): String = buildString {
         // ⚠️ **版本写进卡片** ✓✓（2026-09-25 加，用户提的 ✓："服务端显示版本" ✓）：
         // 第一行就带上 ✓ —— 用户 `cat connect.txt` ✓、或者看管理窗口的卡片区 ✓，
         // 一眼就知道**这台机器跑的是哪一版** ✓（排查"你装的是哪版"再也不用问 ✓）。
         appendLine("AirControl 执行端连接卡（v${dev.aircontrol.daemon.protocol.DAEMON_VERSION}）")
         appendLine("连接码\t$pin")
+        // ⚠️ **连接串也写进去** ✓✓（用户要求"服务端要实现二维码" ✓）——
+        // 窗口照着它画二维码 ✓；`cat` 出来的人也能直接把它贴进手机 ✓（扫码之外的第二条路 ✓）。
+        if (!uri.isNullOrBlank()) appendLine("连接串\t$uri")
         if (expiresAtMs != null) appendLine("有效期至\t${java.time.Instant.ofEpochMilli(expiresAtMs)}")
         // ⚠️ **四列：标签 / 主机 / 端口 / 说明** ✓✓（端口单独一列 ✓ —— 见 [CardRow] 的注释 ✓）
         addresses.forEach { appendLine("${it.label}\t${it.host}\t${it.port}\t${it.note}") }
     }
 
-    fun write(file: File, pin: String, addresses: List<CardRow>, expiresAtMs: Long?) {
+    fun write(file: File, pin: String, addresses: List<CardRow>, expiresAtMs: Long?, uri: String? = null) {
         runCatching {
             file.parentFile?.mkdirs()
-            file.writeText(render(pin, addresses, expiresAtMs))
+            file.writeText(render(pin, addresses, expiresAtMs, uri))
             // 600：见类注释 ✓（Windows 上拿不到 POSIX 权限会抛 ✓ → 那一层用 runCatching 包住 ✓）
             runCatching {
                 java.nio.file.Files.setPosixFilePermissions(
@@ -70,13 +81,15 @@ object ConnectCardFile {
      *
      * 认不出的行**跳过** ✓（不猜 ✓）；但"连接码"那一行要认出来 ✓（窗口顶部显示的是它 ✓）。
      */
-    fun parse(text: String): Pair<String?, List<CardRow>> {
+    fun parse(text: String): Card {
         var pin: String? = null
+        var uri: String? = null
         val rows = mutableListOf<CardRow>()
         text.lineSequence().forEach { line ->
             val cols = line.split('\t')
             when {
                 cols.size >= 2 && cols[0].trim() == "连接码" -> pin = cols[1].trim()
+                cols.size >= 2 && cols[0].trim() == "连接串" -> uri = cols[1].trim()
                 // 四列 ✓ = 地址行 ✓；端口不是数字就当没有 ✓（宁可少显示一行，也不显示一行错的 ✗）
                 cols.size >= 3 -> {
                     val port = cols[2].trim().toIntOrNull()
@@ -86,7 +99,7 @@ object ConnectCardFile {
                 }
             }
         }
-        return pin to rows
+        return Card(pin, uri, rows)
     }
 
     /** 读回来给窗口用 ✓；文件不在 / 读不动就返回 null ✓（窗口显示"还没有连接卡" ✓）。 */
