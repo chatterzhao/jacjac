@@ -88,14 +88,22 @@ object AdminWindow {
             isEditable = false
             font = Font(Font.MONOSPACED, Font.PLAIN, 12)
             background = Color(0xF7, 0xF7, 0xF7)
-            // 卡片不换行 ✓（地址那几行本来就长 ✓，换行反而更难抄 ✓）
-            lineWrap = false
+            // ⚠️ **换行开着** ✓✓（2026-09-25 改，用户实测反馈 ✓："怎么不会自动换行" ✓）：
+            // 上一版这里写的是 `false` ✗（理由是"地址那几行本来就长 ✓ 换行更难抄" ✓）——
+            // 但结果是**长行直接横着跑出去** ✗，比换行难看得多 ✓。用户是对的 ✓，改成换行 ✓。
+            lineWrap = true
+            // 按**词**换 ✓：地址/端口这类不该在中间断开 ✓
+            wrapStyleWord = true
         }
         val logArea = JTextArea(8, 46).apply {
             isEditable = false
             // 11 → **12** ✓：原来那号字在 Retina 上小得费眼 ✓（用户说丑 ✓，小字是原因之一 ✓）
             font = Font(Font.MONOSPACED, Font.PLAIN, 12)
-            lineWrap = false
+            // ⚠️ **日志也要换行** ✓✓（2026-09-25 改，用户实测反馈 ✓）：
+            // 执行端那些日志行很长（`/screen attach … 采集=… 编码=… 画质=…` ✓）✗ →
+            // 不换行就**只能横着滚** ✓，等于看不见后半句 ✓。日志本来就是给人扫的 ✓，换行更好读 ✓。
+            lineWrap = true
+            wrapStyleWord = true
         }
         val cardScroll = JScrollPane(cardArea)
         cardScroll.preferredSize = java.awt.Dimension(560, 132)
@@ -123,8 +131,13 @@ object AdminWindow {
         buttons.add(dirBtn)
         buttons.add(refreshBtn)
 
+        // ⚠️ **HTML 标签必须给宽度约束才会换行** ✓✓（2026-09-25 改，用户实测反馈 ✓：
+        // "怎么不会自动换行，也没有格式化" ✓）—— 不给宽度时 Swing 按"整句一行"算**首选宽度** ✗，
+        // 于是它要么把窗口撑宽 ✓、要么横着被切掉 ✓，永远不会自己折行 ✓。
+        // 这个 520 是**正文的阅读宽度** ✓（窗口再宽也不跟着变长 ✓，这正是我们要的 ✓）。
         val hint = JLabel(
-            "<html>关闭这个窗口时会问一句：<b>一起退出服务进程</b>，还是<b>只关这个窗口</b> ✓（可记住 ✓）</html>",
+            "<html><body style='width:520px'>关闭这个窗口时会问一句：" +
+                "<b>一起退出服务进程</b>，还是<b>只关这个窗口</b> ✓（可记住 ✓）</body></html>",
         )
         hint.foreground = Color.GRAY
         hint.font = hint.font.deriveFont(12f)
@@ -187,7 +200,12 @@ object AdminWindow {
                 }
             }
             // Swing 的 JLabel 认简单 HTML ✓ —— 不包一层的话 `<br>` 会**原样显示**出来 ✗（这坑谁都踩过 ✓）
-            if (caps != null) capsLabel.text = "<html>" + capsLabel.text + "</html>"
+            // ⚠️ **同样给宽度约束** ✓✓（用户原话："权限相关的也是要合理换行" ✓）：
+            // 权限那两行是长句 ✓（尤其"缺「辅助功能」权限…→ 系统设置 → 隐私与安全性 → 辅助功能 → 勾上…" ✓）
+            // → 不约束宽度就**横着跑出去** ✗。520 和底部提示用同一档 ✓，视觉上对齐 ✓。
+            if (caps != null) {
+                capsLabel.text = "<html><body style='width:520px'>" + capsLabel.text + "</body></html>"
+            }
             settingsBtn.isVisible = caps?.settingsUrl != null || caps?.screenSettingsUrl != null
             settingsBtn.text = "去开权限"
         }

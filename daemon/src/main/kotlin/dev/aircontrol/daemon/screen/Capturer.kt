@@ -13,6 +13,26 @@ import java.io.File
 import java.io.IOException
 
 /**
+ * **"找不到原生采集库"这句话怎么说** ✓✓（2026-09-25 加，纯函数、单独测 ✓）。
+ *
+ * 为什么要抽出来 ✓：这句话原来**写死了 macOS 的库名** ✗ ——
+ * 而 `Capturers.select` 的默认 `nativeFactory` 就是这个 macOS 采集器 ✓、
+ * **没有按平台挑** ✗ → 于是在 **Windows 上**也会看到
+ * "未找到原生采集库 `libaircontrol_capture.dylib`" ✓✓（真机日志里就是这么出现的 ✗），
+ * 而 Windows 上**本来就没有**这个库 ✓ —— 一句话把人往错的方向带 ✓。
+ *
+ * @param osName `System.getProperty("os.name")` ✓（传进来是为了能测 ✓）
+ */
+internal fun nativeLibMissingMessage(osName: String): String =
+    if (osName.startsWith("Mac", ignoreCase = true)) {
+        "未找到原生采集库 libaircontrol_capture.dylib（它随发行版放在应用里 ✓；" +
+            "源码构建时先跑 ./gradlew :daemon:installDist ✓）"
+    } else {
+        "这个平台（$osName）没有原生采集库 —— 它只有 macOS 版 ✓；" +
+            "这里走 AWT 兜底 ✓（慢一点、但能用 ✓）"
+    }
+
+/**
  * 屏幕采集。**只负责「把像素取出来」**——不理解屏幕上是什么应用，
  * 不做逐应用适配（docs/remote-desktop-design.md §1.2）。
  *
@@ -81,7 +101,7 @@ class ScreenCaptureKitCapturer(maxWidth: Int) : Capturer {
 
     init {
         val path = NativeLibrary.resolve()
-            ?: throw IOException("未找到原生采集库 libaircontrol_capture.dylib")
+            ?: throw IOException(nativeLibMissingMessage(System.getProperty("os.name").orEmpty()))
         lib = Native.load(path, CaptureNativeLib::class.java)
         val rc = lib.ac_capture_init(maxWidth)
         if (rc != 0) {
