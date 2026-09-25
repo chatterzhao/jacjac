@@ -3,6 +3,7 @@ package dev.aircontrol.daemon.desktop
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Desktop
+import java.awt.FlowLayout
 import java.awt.Font
 import java.awt.GridLayout
 import java.nio.file.Path
@@ -13,6 +14,7 @@ import javax.swing.JFrame
 import javax.swing.JLabel
 import javax.swing.JOptionPane
 import javax.swing.JPanel
+import javax.swing.JRadioButton
 import javax.swing.JScrollPane
 import javax.swing.JTextArea
 import javax.swing.SwingUtilities
@@ -128,7 +130,41 @@ object AdminWindow {
 
         val stateLabel = JLabel(" ")
         stateLabel.font = stateLabel.font.deriveFont(Font.BOLD, 14f)
-        root.add(stateLabel, BorderLayout.NORTH)
+
+        // ── **连接码：二选一** ✓✓（2026-09-25 加，用户要求② ✓）────────────────────
+        //
+        // 用户原话 ✓："连接码应该是一个**圆圈那种二选一** ✓，**默认选中临时码** ✓，显示码 ✓，
+        // 后面还有给**刷新按钮** ✓，提示**刷新后之前连接将失效** ✓。勾选永久码 → 临时码也灰色 ✓
+        // 提示失效 ✓；从永久码勾选临时码 → 永久码也灰色 ✓ 提示失效 ✓；**下次再选中就重新生成** ✓。"
+        //
+        // ⚠️ 真正的"生成/作废"在**执行端**里做 ✓（`/local/code` ✓ —— 窗口是另一个进程 ✓，
+        // 碰不到执行端内存 ✓）。这里只负责**显示**和**发指令** ✓。
+        val codePanel = JPanel(BorderLayout(0, 4))
+        val codeTop = JPanel(FlowLayout(FlowLayout.LEFT, 6, 0))
+        codeTop.add(JLabel("连接码："))
+        val tempRadio = JRadioButton("临时码", true)
+        val permRadio = JRadioButton("永久码")
+        javax.swing.ButtonGroup().apply {
+            add(tempRadio)
+            add(permRadio)
+        }
+        val refreshCodeBtn = JButton("刷新")
+        codeTop.add(tempRadio)
+        codeTop.add(permRadio)
+        codeTop.add(refreshCodeBtn)
+        val codeValue = JLabel("（还没读到 —— 执行端起来后这里会显示）")
+        // 码要**看得清** ✓（这是用户开这个窗口的主要目的 ✓）—— 大号等宽 ✓
+        codeValue.font = Font(Font.MONOSPACED, Font.BOLD, 22)
+        val codeHint = JLabel(" ")
+        codeHint.font = codeHint.font.deriveFont(11f)
+        codePanel.add(codeTop, BorderLayout.NORTH)
+        codePanel.add(codeValue, BorderLayout.CENTER)
+        codePanel.add(codeHint, BorderLayout.SOUTH)
+
+        val top = JPanel(GridLayout(2, 1, 0, 10))
+        top.add(stateLabel)
+        top.add(codePanel)
+        root.add(top, BorderLayout.NORTH)
 
         // ⚠️ **卡片和日志不再对半分** ✓✓（2026-09-25 改，用户说"UI 太丑" ✓）：
         // 原来 `GridLayout(2,1)` 是**各占一半** ✗ → 卡片（就五六行 ✓）被拉得空荡荡 ✓、
@@ -204,6 +240,78 @@ object AdminWindow {
         var alive = false
         var answers = false
 
+        /** 防止定时器把后台线程堆起来 ✓（同一时刻只允许一个在飞 ✓）。 */
+        val codeBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** 把一次结果贴到界面上 ✓（**必须在界面线程上调** ✓）。 */
+        fun applyCodeState(st: LocalCode.State?) {
+            if (st == null) return
+            // ⚠️ **置灰但不禁用** ✓✓：用户说的是"另一个灰色 + 提示失效" ✓，
+            // 但它**必须还能点** ✗ —— 不然切不回去 ✓（"下次再选中就重新生成"就没法发生了 ✗）。
+            tempRadio.isSelected = !st.isPerm
+            permRadio.isSelected = st.isPerm
+            tempRadio.foreground = if (st.isPerm) Color.GRAY else null
+            permRadio.foreground = if (st.isPerm) null else Color.GRAY
+            codeValue.text = st.code
+            codeHint.text = if (st.isPerm) {
+                "${st.hint}　（当前用永久码 ✓ —— 临时码已失效 ✓）"
+            } else {
+                "${st.hint}　（当前用临时码 ✓ —— 永久码已失效 ✓）"
+            }
+        }
+
+        /** 问一次当前状态 ✓；[port] 为空表示服务没在跑 ✓。 */
+        fun pullCodeState(port: Int?) {
+            if (port == null) {
+                SwingUtilities.invokeLater {
+                    codeValue.text = "（服务没在跑 —— 起来后这里会显示）"
+                    codeHint.text = " "
+                }
+                return
+            }
+            if (!codeBusy.compareAndSet(false, true)) return
+            Thread {
+                runCatching {
+                    val token = LocalCode.readToken(home)
+                    val r = LocalCode.call(port, token, "status")
+                    SwingUtilities.invokeLater {
+                        r.onSuccess { applyCodeState(it) }
+                            .onFailure { codeHint.text = "读连接码失败：${it.message}" }
+                    }
+                }
+                codeBusy.set(false)
+            }.apply { isDaemon = true }.start()
+        }
+
+        /** 切模式 / 刷新 ✓ —— 都是"发一条指令给执行端" ✓，同样走后台线程 ✓。 */
+        fun pushCode(action: String, mode: String?) {
+            val rec = record ?: return
+            if (!answers) {
+                codeHint.text = "服务还没应答 —— 等一下再试 ✓"
+                return
+            }
+            if (!codeBusy.compareAndSet(false, true)) return
+            codeHint.text = "⏳ 正在让执行端换码……"
+            Thread {
+                runCatching {
+                    val token = LocalCode.readToken(home)
+                    val r = LocalCode.call(rec.port, token, action, mode)
+                    SwingUtilities.invokeLater {
+                        r.onSuccess { applyCodeState(it) }
+                            .onFailure { codeHint.text = "换码失败：${it.message}" }
+                        // 卡片是执行端重写的 ✓ → 顺手把它也读一遍 ✓（不然这里还显示旧码 ✓）
+                        cardArea.text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
+                            ?: cardArea.text
+                    }
+                }
+                codeBusy.set(false)
+            }.apply { isDaemon = true }.start()
+        }
+
+        tempRadio.addActionListener { if (tempRadio.isSelected) pushCode("switch", "temp") }
+        permRadio.addActionListener { if (permRadio.isSelected) pushCode("switch", "perm") }
+        refreshCodeBtn.addActionListener { pushCode("refresh", null) }
+
         fun refresh() {
             record = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
             val rec = record
@@ -224,6 +332,11 @@ object AdminWindow {
             cardArea.text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
                 ?: "（还没有连接卡 —— 服务启动后会写一份到 ${ConnectCardFile.FILE_NAME} ✓）"
             logArea.text = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
+
+            // 连接码的状态得**问执行端** ✓（窗口是另一个进程 ✓，见 codePanel 的注释 ✓）。
+            // ⚠️ 放**后台线程** ✓：本地调用正常几毫秒 ✓，但执行端没起来时 connectTimeout 是 1.5 秒 ✗ ——
+            // 而这个函数是**定时器**在界面线程上叫的 ✓，卡在这儿整个窗口就不动了 ✗。
+            pullCodeState(rec?.port)
                 ?: "（还没有日志 —— 由管理端起的服务会把输出写进 ${DesktopAdmin.SERVICE_LOG_NAME} ✓）"
             startBtn.isEnabled = state == ServiceStatus.Launch.START_SERVICE
             stopBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE
