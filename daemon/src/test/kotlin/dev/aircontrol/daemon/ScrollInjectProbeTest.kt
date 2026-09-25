@@ -25,8 +25,11 @@ class ScrollInjectProbeTest {
         val px = dev.aircontrol.daemon.input.HostInput.scrollPixels(0.5, 956)
         println("[scroll] 能力位 available=${caps.available} reason=${caps.reason}")
         println("[scroll] scrollPixels(dyNorm=0.5, height=956) = $px")
+        // ② **点一下**（验"坐标映射对不对" ✓）：点到 TextEdit 正文区 → 它应该跳到前台 ✓
+        input.tap(nx = 0.3224, ny = 0.2950)
+        // ③ **反号滚一下**（验"符号对不对" ✓）：注释说 dyNorm 向下为正、事件里取负 ✓
         val before = System.nanoTime()
-        input.scroll(nx = 0.3224, ny = 0.2950, dyNorm = 0.5)
+        input.scroll(nx = 0.3224, ny = 0.2950, dyNorm = -0.5)
         val ms = (System.nanoTime() - before) / 1_000_000
         println("[scroll] 已经发了一次滚动（dyNorm=0.5 ✓，耗时 ${ms}ms ✓）—— 判据在外面读滚动条 ✓")
     }
