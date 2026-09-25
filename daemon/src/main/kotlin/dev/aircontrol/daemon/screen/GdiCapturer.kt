@@ -68,15 +68,19 @@ internal class GdiCapturer(maxWidth: Int) : Capturer {
     private val dib: Memory = Memory(width.toLong() * height * 4)
 
     override fun capture(): IntArray {
-        // ⚠️ 缩放必须用 StretchBlt ✓（HALFTONE=4 ✓ 比默认的 COLORONCOLOR 好看 ✓）。
-        // 尺寸一样时它照样能用 ✓，所以不额外分叉 ✓。
-        gdi32.SetStretchBltMode(memDc, HALFTONE)
-        val ok = gdi32.StretchBlt(
-            memDc, 0, 0, width, height,
-            screenDc, 0, 0, srcWidth, srcHeight,
-            SRCCOPY,
-        )
-        if (!ok) throw IOException("StretchBlt 失败 ✓（没有桌面会话时常见 ✓）")
+        // ⚠️⚠️ **不需要缩放时绝不能走 StretchBlt** ✗✓（2026-09-25 改 ✓ —— 实测教训）：
+        // 第一版无条件 `StretchBlt` + `HALFTONE` ✓，结果 **1.4 fps** ✗
+        //（日志：`20 帧 / 14.3 秒` ✓，目标是 5fps ✓）→ HALFTONE 是**重采样**路径 ✓，
+        // 即使源和目标一样大也走慢路 ✓；而抓屏这条路上"不缩放"才是常态 ✓
+        //（`maxWidth` 一般就等于桌面宽 ✓）。所以：**同尺寸走 `BitBlt`** ✓（纯内存拷贝 ✓），
+        // 只有真的要缩小时才付 HALFTONE 的代价 ✓。
+        val ok = if (width == srcWidth && height == srcHeight) {
+            gdi32.BitBlt(memDc, 0, 0, width, height, screenDc, 0, 0, SRCCOPY)
+        } else {
+            gdi32.SetStretchBltMode(memDc, HALFTONE)
+            gdi32.StretchBlt(memDc, 0, 0, width, height, screenDc, 0, 0, srcWidth, srcHeight, SRCCOPY)
+        }
+        if (!ok) throw IOException("抓屏调用失败 ✓（没有桌面会话时常见 ✓）")
 
         val info = BITMAPINFO().apply {
             bmiHeader.biWidth = width
@@ -154,6 +158,7 @@ internal interface Gdi32 : Library {
     fun SelectObject(hdc: Pointer?, obj: Pointer?): Pointer?
     fun DeleteObject(obj: Pointer?): Boolean
     fun DeleteDC(hdc: Pointer?): Boolean
+    fun BitBlt(dst: Pointer?, x: Int, y: Int, w: Int, h: Int, src: Pointer?, sx: Int, sy: Int, rop: Int): Boolean
     fun SetStretchBltMode(hdc: Pointer?, mode: Int): Int
     fun StretchBlt(
         dst: Pointer?, x: Int, y: Int, w: Int, h: Int,
