@@ -171,16 +171,14 @@ object AdminWindow {
         // 日志（真正要看的 ✓）反而只有半屏 ✓ —— 比例完全反了 ✓。
         // 现在：卡片按**内容高度**给 ✓、日志吃掉剩下的全部 ✓✓。
         val mid = JPanel(BorderLayout(0, 8))
-        val cardArea = JTextArea(6, 46).apply {
-            isEditable = false
-            font = Font(Font.MONOSPACED, Font.PLAIN, 12)
+        // ⚠️⚠️ **卡片不再是"像输入框"的文本区了** ✓✓（2026-09-25 改，用户要求③ ✓）。
+        //
+        // 用户原话 ✓："我觉得现在上面显示 ip 等**放到一个类似编辑框** ✓，这样的 UI 不合适 ✓。"
+        // 他对 ✓：`JTextArea` 看起来**像能编辑** ✓（其实不能 ✓），而且地址挤成一坨 ✓。
+        // 现在改成**一行一行** ✓：标签 + 主机 + 说明 + **复制按钮** ✓✓ —— 一眼看清、一下抄走 ✓。
+        val cardPanel = JPanel().apply {
+            layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             background = Color(0xF7, 0xF7, 0xF7)
-            // ⚠️ **换行开着** ✓✓（2026-09-25 改，用户实测反馈 ✓："怎么不会自动换行" ✓）：
-            // 上一版这里写的是 `false` ✗（理由是"地址那几行本来就长 ✓ 换行更难抄" ✓）——
-            // 但结果是**长行直接横着跑出去** ✗，比换行难看得多 ✓。用户是对的 ✓，改成换行 ✓。
-            lineWrap = true
-            // 按**词**换 ✓：地址/端口这类不该在中间断开 ✓
-            wrapStyleWord = true
         }
         val logArea = JTextArea(8, 46).apply {
             isEditable = false
@@ -192,7 +190,7 @@ object AdminWindow {
             lineWrap = true
             wrapStyleWord = true
         }
-        val cardScroll = JScrollPane(cardArea)
+        val cardScroll = JScrollPane(cardPanel)
         cardScroll.preferredSize = java.awt.Dimension(560, 132)
         mid.add(cardScroll, BorderLayout.NORTH)
         mid.add(JScrollPane(logArea), BorderLayout.CENTER)
@@ -242,6 +240,68 @@ object AdminWindow {
 
         /** 防止定时器把后台线程堆起来 ✓（同一时刻只允许一个在飞 ✓）。 */
         val codeBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** 复制到剪贴板 ✓（失败不吭声也别崩 ✗ —— 复制不了总比窗口崩了强 ✓）。 */
+        fun copyToClipboard(text: String, button: JButton) {
+            val ok = runCatching {
+                java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(
+                    java.awt.datatransfer.StringSelection(text), null,
+                )
+            }.isSuccess
+            // 回显一下 ✓（不然用户不知道按没按上 ✓）；一秒后还原 ✓
+            val was = button.text
+            button.text = if (ok) "已复制 ✓" else "复制失败 ✗"
+            javax.swing.Timer(1200) { button.text = was }.apply { isRepeats = false }.start()
+        }
+
+        /**
+         * **把连接卡画成一行一行** ✓✓（2026-09-25 加，用户要求③ ✓）。
+         *
+         * 数据靠 [ConnectCardFile.parse] ✓（纯函数、单独测过 ✓）—— 这里只管画 ✓。
+         * 每行：标签 / 主机 / 说明 / **复制地址** ✓；端口三行都一样 ✓，
+         * 所以**只在顶上放一次** + 一个复制按钮 ✓（每行都放一遍是噪音 ✗）。
+         */
+        fun renderCard(port: Int?) {
+            cardPanel.removeAll()
+            val text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
+            if (text == null) {
+                cardPanel.add(JLabel("（还没有连接卡 —— 服务启动后会写一份到 ${ConnectCardFile.FILE_NAME} ✓）"))
+                cardPanel.revalidate(); cardPanel.repaint(); return
+            }
+            val (cardPin, rows) = ConnectCardFile.parse(text)
+            // 第一行：连接码 + 端口（都带复制 ✓）
+            val head = JPanel(FlowLayout(FlowLayout.LEFT, 8, 2))
+            if (cardPin != null) {
+                head.add(JLabel("连接码："))
+                val pinLabel = JLabel(cardPin).apply { font = Font(Font.MONOSPACED, Font.BOLD, 15) }
+                head.add(pinLabel)
+                head.add(JButton("复制连接码").apply { addActionListener { copyToClipboard(cardPin, this) } })
+            }
+            if (port != null) {
+                head.add(JLabel("　端口："))
+                head.add(JLabel("$port").apply { font = Font(Font.MONOSPACED, Font.BOLD, 15) })
+                head.add(JButton("复制端口").apply { addActionListener { copyToClipboard("$port", this) } })
+            }
+            cardPanel.add(head)
+            rows.forEach { r ->
+                val row = JPanel(FlowLayout(FlowLayout.LEFT, 8, 2))
+                row.add(JLabel(r.label).apply { preferredSize = java.awt.Dimension(66, 18) })
+                // 主机用等宽 ✓（数字容易看错位 ✓）
+                row.add(JLabel(r.host).apply {
+                    font = Font(Font.MONOSPACED, Font.PLAIN, 12)
+                    preferredSize = java.awt.Dimension(150, 18)
+                })
+                row.add(JLabel(r.note))
+                row.add(JButton("复制地址").apply { addActionListener { copyToClipboard(r.host, this) } })
+                cardPanel.add(row)
+            }
+            cardPanel.add(JPanel().apply {
+                layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+                isOpaque = false
+            })
+            cardPanel.revalidate()
+            cardPanel.repaint()
+        }
 
         /** 把一次结果贴到界面上 ✓（**必须在界面线程上调** ✓）。 */
         fun applyCodeState(st: LocalCode.State?) {
@@ -300,8 +360,7 @@ object AdminWindow {
                         r.onSuccess { applyCodeState(it) }
                             .onFailure { codeHint.text = "换码失败：${it.message}" }
                         // 卡片是执行端重写的 ✓ → 顺手把它也读一遍 ✓（不然这里还显示旧码 ✓）
-                        cardArea.text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
-                            ?: cardArea.text
+                        renderCard(rec.port)
                     }
                 }
                 codeBusy.set(false)
@@ -329,8 +388,7 @@ object AdminWindow {
             } ?: ""
             if (uptime.isNotEmpty()) stateLabel.text += "　$uptime"
 
-            cardArea.text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
-                ?: "（还没有连接卡 —— 服务启动后会写一份到 ${ConnectCardFile.FILE_NAME} ✓）"
+            renderCard(rec?.port)
             logArea.text = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
 
             // 连接码的状态得**问执行端** ✓（窗口是另一个进程 ✓，见 codePanel 的注释 ✓）。
