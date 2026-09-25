@@ -25,21 +25,10 @@ class ScreenCaptureHintTest {
         )
     }
 
-    @Test
-    fun `按钮只在执行端说那一页真能解决时才给`() {
-        assertTrue(
-            ScreenCaptureHint.shouldShowButton(canCapture = false, canOpenScreenSettings = true),
-            "macOS 上那一页真能解决 → 给 ✓",
-        )
-        assertFalse(
-            ScreenCaptureHint.shouldShowButton(canCapture = false, canOpenScreenSettings = false),
-            "「没有那一页就别给」✗（按了没用比没有按钮更糟）",
-        )
-        assertFalse(
-            ScreenCaptureHint.shouldShowButton(canCapture = true, canOpenScreenSettings = true),
-            "能采的时候不该有「去开权限」✓",
-        )
-    }
+        // ⚠️ **这里原来有 3 条"按钮该不该出现"的用例 —— 2026-09-25 随功能一起删了** ✓✓。
+        //
+        // 用户要求把移动端的"设置权限"入口**移出** ✓（"这完全不合理 ✓ 只有服务端可以处理 ✓"）——
+        // 按钮没了 ✓，"该不该出现"自然不用测了 ✓。**功能删了、测试也删** ✓，不留对着空气的断言 ✗。
 
     @Test
     fun `文案带上原因本身`() {

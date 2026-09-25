@@ -1058,11 +1058,21 @@ internal class ConsolePage : Pager() {
                     // 开关在**那台电脑**上，手机这边做什么都没用 —— 所以这个按钮
                     // 发一条控制报文过去，由执行端把系统设置打开（见 AirScreenView）。
                     // 只在执行端说"这一页真能解决"时才显示：按了没用的按钮比没有按钮更糟。
-                    vif({ !ctx.screenCanClick && ctx.screenCanOpenSettings }) {
-                        View {
-                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                            actionButton("去开权限", Ds.Color2.action) {
-                                ctx.screenRef?.view?.openInputPermissionSettings()
+                    // ⚠️⚠️ **这里原来有个「去开权限」按钮 —— 2026-09-25 按用户要求移出** ✗✓。
+                    //
+                    // 用户原话 ✓："我看移动端有个设置权限的 ✓。这块移出 ✓。**这完全不合理** ✓。
+                    // 权限应该在安装的时候或者每次用到相关功能时检查 ✓，**只有服务端可以处理** ✓，
+                    // 前端**仅仅可以提示**什么权限没有给 ✓，提示到服务端电脑授权 ✓。"
+                    //
+                    // 他对 ✓：开关在**那台电脑**上 ✓，手机点了也只是"请执行端去打开那一页" ✓ ——
+                    // 看起来像"手机能设权限" ✗，语义就是错的 ✓。现在只留**提示** ✓。
+                    vif({ !ctx.screenCanClick }) {
+                        Text {
+                            attr {
+                                text("权限要在那台电脑上开 —— 手机这边只能看和操作，改不了 ✓")
+                                fontSize(11f)
+                                color(Ds.Color2.textDim)
+                                marginTop(6f)
                             }
                         }
                     }
@@ -1078,12 +1088,15 @@ internal class ConsolePage : Pager() {
                                 marginTop(6f)
                             }
                         }
-                        // 同样**只在执行端说"那一页真能解决"时才给按钮** ✓（非 macOS 上没有那一页 ✓）。
-                        vif({ ScreenCaptureHint.shouldShowButton(ctx.screenCanCapture, ctx.screenCanOpenScreenSettings) }) {
-                            View {
-                                attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                                actionButton("去开权限（屏幕录制）", Ds.Color2.action) {
-                                    ctx.screenRef?.view?.openScreenPermissionSettings()
+                        // ⚠️ **同上（2026-09-25 按用户要求移出）** ✗✓：手机不给"去开权限"这种入口 ✓，
+                        // 只提示缺什么、以及要去**那台电脑**上开 ✓（理由见上面那段注释 ✓）。
+                        vif({ !ctx.screenCanCapture }) {
+                            Text {
+                                attr {
+                                    text("「屏幕录制」也要在那台电脑上开 —— 手机这边改不了 ✓")
+                                    fontSize(11f)
+                                    color(Ds.Color2.textDim)
+                                    marginTop(6f)
                                 }
                             }
                         }
@@ -4851,9 +4864,10 @@ object ScreenCaptureHint {
     fun shouldShowHint(canCapture: Boolean, reason: String): Boolean =
         !canCapture && reason.isNotBlank()
 
-    /** 那个按钮该不该出现 ✓：采不到、**且执行端说那一页真能解决** ✓（同 [AcpImageRules] 那条规矩 ✓）。 */
-    fun shouldShowButton(canCapture: Boolean, canOpenScreenSettings: Boolean): Boolean =
-        !canCapture && canOpenScreenSettings
+    // ⚠️ **`shouldShowButton` 已删除** ✓（2026-09-25 按用户要求 ✗✓）：
+    // 手机端不再给"去开权限"这种入口 ✓（理由：开关在**那台电脑**上 ✓，手机给了就是语义错误 ✗），
+    // 所以"按钮该不该出现"这个问题**不存在了** ✓。留着它就是**死代码** ✗ —— 删掉 ✓，
+    // 连同它那 3 条用例一起 ✓（见 `ScreenCaptureHintTest` 的注释 ✓）。
 
     /** 提示文案 ✓（原因原样带上 ✓ —— 里面就有"系统设置 → 隐私与安全性 → 屏幕录制" ✓）。 */
     fun text(reason: String): String = "画面出不来 —— $reason"
