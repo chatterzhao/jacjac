@@ -471,7 +471,7 @@ object AdminWindow {
         }
 
         /** 权限区的一行 ✓：✅/⚠️ + 小字说明 + **缺的时候才出现的「去开权限」** ✓（点开**对应**那一页 ✓）。 */
-        fun capsRow(title: String, ok: Boolean, reason: String, url: String?): JPanel {
+        fun capsRow(title: String, ok: Boolean, desc: String, reason: String, url: String?): JPanel {
             val row = JPanel(BorderLayout(8, 0))
             row.isOpaque = false
             val left = JPanel().apply {
@@ -481,12 +481,20 @@ object AdminWindow {
             left.add(JLabel((if (ok) "✅ " else "⚠️ ") + title).apply {
                 font = font.deriveFont(Font.BOLD, 12f)
             })
-            if (!ok && reason.isNotBlank()) {
-                left.add(JLabel("<html><body style='width:470px'>$reason</body></html>").apply {
-                    font = font.deriveFont(11f)
-                    foreground = Color.GRAY
-                })
-            }
+            // ⚠️ **只写一句"什么功能要用它"** ✓✓（2026-09-25 改，用户原话 ✓：
+            // "权限区域**不需要写那么多内容** ✓。就两行「录屏与系统声音」✓，
+            //  下面一行小字**说明应用什么功能要这个权限** ✓，后面显示一个「去开权限」直达位置 ✓；
+            //  如果检测权限已有**隐藏按钮** ✓。下一行「辅助功能」✓，下面一行小字，
+            //  什么功能要用这个 ✓，**不开什么功能用不了** ✓。"）
+            //
+            // 所以：界面上只有**一句短的** ✓；而执行端给的那段长理由
+            //（"系统设置 → … → 勾上…"＋"列表里那条可能是旧构建留下的…" ✓）
+            // **放进 tooltip** ✓ —— 想要细节的人悬停就能看到 ✓，不想看的人不被它挤 ✓。
+            left.add(JLabel(desc).apply {
+                font = font.deriveFont(11f)
+                foreground = Color.GRAY
+                if (reason.isNotBlank()) toolTipText = "<html><body style='width:420px'>$reason</body></html>"
+            })
             row.add(left, BorderLayout.CENTER)
             if (!ok) {
                 row.add(JButton("去开权限").apply { addActionListener { openSettings(url) } }, BorderLayout.EAST)
@@ -503,13 +511,22 @@ object AdminWindow {
             if (caps == null) {
                 capsPanel.add(JLabel("（还没有能力位信息 —— 服务启动几秒后会写一份 ✓）"))
             } else {
+                // 标题用**系统设置里那一页的名字** ✓✓（用户点名的 ✓）——
+                // 这样他去设置里能一眼对上，不用猜"屏幕录制"在哪个分类下 ✓。
                 capsPanel.add(
-                    capsRow("看画面（屏幕录制）", caps.screenOk, caps.screenReason, caps.screenSettingsUrl),
+                    capsRow(
+                        "录屏与系统声音",
+                        caps.screenOk,
+                        "「看画面」要用它 —— 不开就看不到那台电脑的画面。",
+                        caps.screenReason,
+                        caps.screenSettingsUrl,
+                    ),
                 )
                 capsPanel.add(
                     capsRow(
-                        "控制这台电脑（辅助功能）",
+                        "辅助功能",
                         caps.clickOk && caps.textOk,
+                        "「点哪点哪」「打得出字」要用它 —— 不开就只能看，不能操作。",
                         if (!caps.clickOk) caps.clickReason else caps.textReason,
                         caps.settingsUrl,
                     ),
