@@ -208,10 +208,22 @@ private const val SOFT_RECREATE_EVERY = 5
  */
 private val captureInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
-private val captureDispatcher: kotlinx.coroutines.CoroutineDispatcher =
+/**
+ * **采集专用单线程的 ExecutorService** ✓✓（2026-09-26 加 ✓）。
+ *
+ * 为什么要有它（而不是只用协程的 dispatcher ✓）：**超时必须量"任务"，不能量"协程"** ✗✓。
+ * 实测铁证 ✓：50 秒里 `next` 进 49 次、`GDI` 进 49 次、**出 49 次** ✓（78~557ms ✓ 全毫秒级完成 ✓），
+ * 而 `withTimeoutOrNull(20s)` 照样报了一大堆"采集调用挂住了" ✗ ——
+ * 因为它包的是**跨线程调度** ✓：协程被取消 ≠ 别的线程上的阻塞任务停下 ✓；
+ * 反过来，任务早就干完、协程没被及时唤醒，也会被算成超时 ✗。
+ * 所以改成 `ExecutorService.submit` + `Future.get(超时)` ✓ —— 量的是**任务本身** ✓。
+ */
+private val captureExecutor: java.util.concurrent.ExecutorService =
     java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "aircontrol-capture").apply { isDaemon = true }
-    }.asCoroutineDispatcher()
+    }
+
+private val captureDispatcher: kotlinx.coroutines.CoroutineDispatcher = captureExecutor.asCoroutineDispatcher()
 
 private const val SCREEN_CAPTURE_TIMEOUT_MS = 20_000L
 
@@ -1291,33 +1303,36 @@ class DaemonServer(
                             // 比报错难查得多 ✓）。挂住**不算失败** ✗ → 于是"攒够几次就重建"那条路
                             // **根本触发不了** ✓。现在：**挂过头就当一次软失败** ✓，
                             // 于是重建接得上 ✓（旧线程可能还挂着 ✓ —— 见下面的 awtHung 记账 ✓）。
-                            current = withTimeoutOrNull(SCREEN_CAPTURE_TIMEOUT_MS) {
-                                // ⚠️⚠️ **采集不能用 `Dispatchers.IO`** ✗✓（2026-09-25 改，有实测数据 ✓）：
-                                // `capture()` 是**阻塞**的 JNA 调用 ✓，而 `withTimeoutOrNull` **取消不了**它 ✗
-                                // → 挂住的那个线程**不还** ✓ → IO 池（默认 64 条）被一条条耗光 ✗ →
-                                // 之后**每一次**采集都会超时 ✓。实测就是这个形状 ✓：
-                                // 「先出 20 帧 / 13 秒」✓，然后 **240 次全挂** ✗」。
-                                // 单线程的好处 ✓：挂了就只挂**这一个** ✓，
-                                // 不会把别的路（pty 读、文件读写…✓）一起拖死 ✗。
-                                // ⚠️⚠️ **标志必须由"干活的人"清** ✓✓（2026-09-25 改，实测教训 ✓）：
-                                // 第一版是**调用方**清 ✓ —— 但超时（20 秒 ✓）一到调用方就清了 ✗，
-                                // 而那个阻塞的采集**还在跑** ✗ → 下一拍**又派一个** ✗ → 单线程队列照样涨 ✓。
-                                // 实测证据 ✓：改成"调用方清"之后失败率**一点没降**（230 次 / 80 秒 = 2.9 次/秒 ✗）。
-                                // 现在：**worker 真正干完（成功/失败/取消）才清** ✓ → 在飞期间后续每一拍都跳过 ✓（不排队 ✓）。
-                                withContext(captureDispatcher) {
-                                    try {
-                                        streamer.next()
-                                    } finally {
-                                        captureInFlight.set(false)
-                                    }
+                            // ⚠️⚠️ **超时改成"任务级"的** ✓✓（2026-09-26 改，有实测铁证 ✓）：
+                            // 原来这里是 `withTimeoutOrNull(20s) { withContext(captureDispatcher) { … } }` ✗ ——
+                            // 实测：50 秒里 `next` 进 49 次、`GDI` 进 49 次、**出 49 次** ✓（78~557ms ✓ 全毫秒级完成 ✓），
+                            // **可是**它照样报了一大堆"采集调用挂住了" ✗ → 说明它量的**不是任务** ✗：
+                            // 协程超时**取消的是协程** ✓，而阻塞任务在别的线程上照跑 ✓；
+                            // 反过来，任务早就干完、协程没被及时唤醒，也会被算成超时 ✗✓。
+                            // 现在：提交到那条采集单线程 ✓，用 `Future.get(超时)` 等**任务本身** ✓ ——
+                            // 真超时就 `cancel(true)` 放弃这一帧 ✓，并照旧记一次软失败 ✓（让"攒够几次就重建"能触发 ✓）。
+                            val captureFuture = captureExecutor.submit(java.util.concurrent.Callable {
+                                try {
+                                    streamer.next()
+                                } finally {
+                                    // ⚠️⚠️ **标志必须由"干活的人"清** ✓✓（2026-09-26 补 ✓ —— 这条之前踩过一次 ✓，
+                                    // 我这次改任务级超时时**又漏掉了它** ✗：症状是"**只采了一帧就再也不动了**" ✓ ——
+                                    // 标志永远停在 true ✓ → 之后每一拍都走"在飞就跳过" ✓ → 一帧都没有 ✓）。
+                                    captureInFlight.set(false)
                                 }
-                            } ?: run {
+                            })
+                            try {
+                                current = captureFuture.get(SCREEN_CAPTURE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                            } catch (e: java.util.concurrent.TimeoutException) {
+                                captureFuture.cancel(true)
                                 if (streamer.backend == "awt-robot") awtHung = true
                                 throw dev.aircontrol.daemon.screen.CaptureFailedException(
                                     8,
                                     "采集调用挂住了（超过 ${SCREEN_CAPTURE_TIMEOUT_MS / 1000} 秒没返回）" +
                                         " —— 当作一次失败 ✓（这类「不报错也不返回」最难查 ✓）",
                                 )
+                            } catch (e: java.util.concurrent.ExecutionException) {
+                                throw (e.cause ?: e)
                             }
                         } catch (e: CancellationException) {
                             throw e
