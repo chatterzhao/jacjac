@@ -251,6 +251,22 @@ class DaemonServer(
      * 不限速的永久码等于没锁。见 [PermCode] 与 [AuthThrottle] 的注释。
      */
     private val perm: PermCode = PermCode(defaultHome()),
+    /**
+     * **连接码二选一的状态机** ✓✓（2026-09-25 加，用户要求② ✓）。
+     *
+     * 为什么在这儿 ✓：管理窗口是**另一个进程** ✓（见 `DesktopAdmin` 的注释 ✓），
+     * 它碰不到这里的 `pin`/`perm` ✗ —— 所以由本进程持有状态 ✓，窗口通过
+     * `/local/code` 那个**只认本机**的入口来切 ✓（见 [handleLocalCode] ✓）。
+     */
+    private val connectCode: ConnectCode = ConnectCode(DaemonCodeSource(pin, perm)),
+    /**
+     * 本地控制令牌 ✓。见 [LocalToken] ✓。
+     *
+     * ⚠️ 这里**不能写 ** ✗ —— 它是**构造参数** ✓，而属性委托只能用在类体属性上 ✓
+     *（第一次写的时候就是这么报的："Expecting comma or ')'" ✓）。直接求值挺好 ✓：
+     * 它本来就该在启动时就把文件写好 ✓（窗口随时可能来读 ✓）。
+     */
+    private val localToken: String = LocalToken.ensure(defaultHome()),
     /** 认证失败限速。永久码的安全完全押在它身上。 */
     private val throttle: AuthThrottle = AuthThrottle(),
     /** 配对审批：新设备持对码也要服务端点一下同意。 */
@@ -549,6 +565,19 @@ class DaemonServer(
                     // 去够外网，把结果和文件转给手机——这是国内网络下唯一稳定的结构。
                     get("/update") { call.handleUpdateProbe() }
                     get("/aircontrol.apk") { call.handleApkDownload() }
+                    // ── **本地控制**：给"同机上的管理窗口"用 ✓（2026-09-25 加，用户要求② ✓）──
+                    //
+                    // 为什么需要它 ✓：管理窗口和执行端是**两个进程** ✓（`DesktopAdmin` 的注释写着
+                    // "服务必须是独立进程" ✓）→ 窗口**碰不到**执行端内存里的 `PinCode`/`PermCode` ✗，
+                    // 而"连接码二选一"必须**真的生成/作废** ✓（不能只改界面上的字 ✗）。
+                    //
+                    // ⚠️ **安全**：这个入口只给**本机同一个用户**用 ✓ —— 两道锁：
+                    //   ① **只认环回地址** ✓（`127.0.0.1` / `::1` ✗ 其它一律 403 ✓）——
+                    //      执行端是监听局域网的 ✓，少了这条，同网段任何人都能改你的连接码 ✗
+                    //   ② 一个**本地令牌** ✓：执行端写一个 600 权限的文件 ✓，只有同用户读得到 ✓
+                    // 两道缺一不可 ✓：只靠地址挡不住本机别的用户 ✓，只靠令牌在局域网里也会被撞 ✓。
+                    get("/local/code") { call.handleLocalCode() }
+                    post("/local/code") { call.handleLocalCode() }
                 }
             }
         }
@@ -2849,6 +2878,92 @@ class DaemonServer(
      * **用空字符串而不是 HTTP 错误码**：手机侧只需要知道「这次没问到」，
      * 用 5xx 会让人以为执行端坏了。
      */
+    /**
+     * **本地控制：读/切连接码** ✓✓（2026-09-25 加，用户要求② ✓）。
+     *
+     * 给同机上的**管理窗口**用 ✓ —— 窗口与服务是两个进程 ✓，只能走这个入口 ✓。
+     *
+     * ## 两道锁（缺一不可 ✓）
+     *
+     * ① **只认环回地址** ✓：执行端是**监听局域网**的 ✓（手机要连 ✓），少了这条，
+     *    同网段任何人都能改你的连接码 ✗。
+     * ② **本地令牌** ✓：启动时写一个 600 权限的文件（`local-token` ✓），只有**同一个用户**读得到 ✓。
+     *    只靠地址挡不住本机别的用户 ✗。
+     *
+     * 参数走**查询串** ✓（`?action=switch&mode=perm` ✓）—— 比收 JSON 少一层出错的余地 ✓，
+     * 而且 `curl` 就能试 ✓（排查时很值 ✓）。
+     */
+    private suspend fun ApplicationCall.handleLocalCode() {
+        // ⚠️ **两个来源都看** ✓（2026-09-25 实测踩到 ✓）：第一次只看了 `origin.remoteHost` ✗，
+        // 结果**从 127.0.0.1 发来的请求也被挡了** ✗✓ —— 光看名字猜不出它到底返回什么 ✓，
+        // 所以：① 两个 API 都取 ✓；② 认一组环回写法 ✓；③ **挡住时把看到的地址说出来** ✓
+        //（报错要能诊断 ✓ —— 不然下次还是只能猜 ✓）。
+        val candidates = listOf(
+            runCatching { request.origin.remoteHost }.getOrDefault(""),
+            runCatching { request.origin.remoteAddress }.getOrDefault(""),
+            runCatching { request.local.remoteHost }.getOrDefault(""),
+        ).map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+        val loopbackNames = setOf(
+            "127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "localhost", "localhost.localdomain",
+        )
+        val loopback = candidates.any { it in loopbackNames }
+        if (!loopback) {
+            respondText(
+                """{"error":"这个入口只给本机用（看到的地址：${candidates.joinToString("/")}）"}""",
+                ContentType.Application.Json,
+                HttpStatusCode.Forbidden,
+            )
+            return
+        }
+        val given = request.headers["X-AirControl-Local"]
+        if (given.isNullOrBlank() || given != localToken) {
+            respondText(
+                """{"error":"本地令牌不对 —— 去实例目录读 local-token 那个文件"}""",
+                ContentType.Application.Json,
+                HttpStatusCode.Forbidden,
+            )
+            return
+        }
+        val action = request.queryParameters["action"] ?: "status"
+        val modeParam = request.queryParameters["mode"]
+        when (action) {
+            "switch" -> {
+                val next = when (modeParam) {
+                    "perm" -> CodeMode.PERM
+                    "temp" -> CodeMode.TEMP
+                    else -> {
+                        respondText(
+                            """{"error":"mode 只能是 temp 或 perm"}""",
+                            ContentType.Application.Json,
+                            HttpStatusCode.BadRequest,
+                        )
+                        return
+                    }
+                }
+                connectCode.switchTo(next)
+            }
+            "refresh" -> connectCode.refresh()
+            "status" -> Unit
+            else -> {
+                respondText(
+                    """{"error":"action 只能是 status / switch / refresh"}""",
+                    ContentType.Application.Json,
+                    HttpStatusCode.BadRequest,
+                )
+                return
+            }
+        }
+        // ⚠️ 连接卡的刷新**还没做** ✗（下一轮跟窗口 UI 一起 ✓）——
+        // 现在换了码之后，`connect.txt` 里还是旧的 ✓，窗口要读到新码得等这个补上 ✓。
+        respondText(
+            "{\"mode\":\"${if (connectCode.mode == CodeMode.TEMP) "temp" else "perm"}\"," +
+                "\"code\":\"${connectCode.current}\"," +
+                "\"hint\":\"${connectCode.hint()}\"}",
+            ContentType.Application.Json,
+            HttpStatusCode.OK,
+        )
+    }
+
     private suspend fun ApplicationCall.handleUpdateProbe() {
         // ⚠️ **必须切到 IO 调度器**：ReleaseFeed.latest() 是阻塞的同步 HTTP，
         // 最坏情况（两个源 × 直连/代理 × 3 秒连接 + 3 秒读）能占住调用线程约 24 秒。
