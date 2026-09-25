@@ -128,6 +128,7 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -189,6 +190,18 @@ private const val SOFT_RECREATE_EVERY = 5
  * 采集循环会**永远停在那儿** ✓，界面上就是"没有画面、也没有任何错误" ✓。
  * 给 20 秒 ✓：比原生那 5 秒宽（别误判正常的慢 ✓），又不至于让用户干等 ✓。
  */
+/**
+ * **采集专用单线程** ✓✓（2026-09-25 加 ✓）。
+ *
+ * 为什么不用 `Dispatchers.IO` ✗：`capture()` 是阻塞的 JNA 调用 ✓，超时**取消不了**它 ✗ →
+ * 挂住的线程不还 ✓ → IO 池被耗光 ✗ → 之后每次采集都超时 ✓（实测：先出 13 秒的帧、然后 240 次全挂 ✓）。
+ * 单线程的话，一次挂只影响这一条路 ✓，而且**下一帧立刻能发现**（不用等池子空 ✓）。
+ */
+private val captureDispatcher: kotlinx.coroutines.CoroutineDispatcher =
+    java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "aircontrol-capture").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+
 private const val SCREEN_CAPTURE_TIMEOUT_MS = 20_000L
 
 /** 钩子桥：没有手机在线/迟迟不答复时交还给 CLI 自己的确认流程。 */
@@ -1260,7 +1273,14 @@ class DaemonServer(
                             // **根本触发不了** ✓。现在：**挂过头就当一次软失败** ✓，
                             // 于是重建接得上 ✓（旧线程可能还挂着 ✓ —— 见下面的 awtHung 记账 ✓）。
                             current = withTimeoutOrNull(SCREEN_CAPTURE_TIMEOUT_MS) {
-                                withContext(Dispatchers.IO) { streamer.next() }
+                                // ⚠️⚠️ **采集不能用 `Dispatchers.IO`** ✗✓（2026-09-25 改，有实测数据 ✓）：
+                                // `capture()` 是**阻塞**的 JNA 调用 ✓，而 `withTimeoutOrNull` **取消不了**它 ✗
+                                // → 挂住的那个线程**不还** ✓ → IO 池（默认 64 条）被一条条耗光 ✗ →
+                                // 之后**每一次**采集都会超时 ✓。实测就是这个形状 ✓：
+                                // 「先出 20 帧 / 13 秒」✓，然后 **240 次全挂** ✗」。
+                                // 单线程的好处 ✓：挂了就只挂**这一个** ✓，
+                                // 不会把别的路（pty 读、文件读写…✓）一起拖死 ✗。
+                                withContext(captureDispatcher) { streamer.next() }
                             } ?: run {
                                 if (streamer.backend == "awt-robot") awtHung = true
                                 throw dev.aircontrol.daemon.screen.CaptureFailedException(
