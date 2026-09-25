@@ -277,9 +277,18 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                     .orEmpty()
                 if (value.isNotEmpty()) {
                     android.util.Log.d(TAG, "打字 → 执行端 ${value.length} 个字符")
-                    sendControl(
-                        JSONObject().put("type", "text").put("text", value).toString(),
-                    )
+                    // ⚠️⚠️ **mods 必须一起透传** ✓✓（2026-09-26 修，真机实测暴露 ✓）：
+                    // Kuikly 侧在**带修饰键**时会多发一个 `"mods":[…]` ✓（见 `screenTypeParams` ✓），
+                    // 而这里原来**只搬了 text、把 mods 丢了** ✗ →
+                    // 表现是"屏幕上的 CTRL 明明亮着 ✓，打 a 发出去的还是普通打字" ✓
+                    //（执行端日志 `/screen 打字 1 个字符：a` ✗，而不是 `/screen 按键组合 ctrl+a` ✓）。
+                    // 这类"中间层把字段吃掉"的 bug 最难查 ✓ —— 两头各自的代码看着都是对的 ✓。
+                    val msg = JSONObject().put("type", "text").put("text", value)
+                    runCatching { JSONObject(params ?: "{}").optJSONArray("mods") }
+                        .getOrNull()
+                        ?.takeIf { it.length() > 0 }
+                        ?.let { msg.put("mods", it) }
+                    sendControl(msg.toString())
                 }
                 null
             }
