@@ -181,6 +181,16 @@ private const val SOFT_FAILURE_LIMIT = 30
 /** 软超时每攒够这么多次，就**重建一次采集器** ✓（实测：同一个采集器重试不会自愈 ✗）。 */
 private const val SOFT_RECREATE_EVERY = 5
 
+/**
+ * **一次采集最多等多久** ✓✓（2026-09-25 加）。
+ *
+ * 原生那条自己有 5 秒超时 ✓（`rc=5` ✓）；这条是防**外层**挂住 ✓ ——
+ * 实测：AWT 兜底那条会**无限期挂住** ✗（不报错也不返回 ✓）→ 没有这层超时的话，
+ * 采集循环会**永远停在那儿** ✓，界面上就是"没有画面、也没有任何错误" ✓。
+ * 给 20 秒 ✓：比原生那 5 秒宽（别误判正常的慢 ✓），又不至于让用户干等 ✓。
+ */
+private const val SCREEN_CAPTURE_TIMEOUT_MS = 20_000L
+
 /** 钩子桥：没有手机在线/迟迟不答复时交还给 CLI 自己的确认流程。 */
 private const val HOOK_DEFER = "{}"
 
@@ -1173,7 +1183,23 @@ class DaemonServer(
                         // 取消必须透传，否则连结构化并发都破了。
                         var current: ByteArray? = null
                         try {
-                            current = withContext(Dispatchers.IO) { streamer.next() }
+                            // ⚠️⚠️ **采集调用必须带超时** ✓✓（2026-09-25 加，有实测依据 ✓）：
+                            // 真机撞到过 —— AWT 兜底那条在授权对不上的时候
+                            // `Robot.createScreenCapture` **不报错、也不返回** ✗，采集循环就
+                            // **永远停在那一帧上** ✓（表现是"没有画面、也没有任何错误" ✓，
+                            // 比报错难查得多 ✓）。挂住**不算失败** ✗ → 于是"攒够几次就重建"那条路
+                            // **根本触发不了** ✓。现在：**挂过头就当一次软失败** ✓，
+                            // 于是重建接得上 ✓（旧线程可能还挂着 ✓ —— 见下面的 awtHung 记账 ✓）。
+                            current = withTimeoutOrNull(SCREEN_CAPTURE_TIMEOUT_MS) {
+                                withContext(Dispatchers.IO) { streamer.next() }
+                            } ?: run {
+                                if (streamer.backend == "awt-robot") awtHung = true
+                                throw dev.aircontrol.daemon.screen.CaptureFailedException(
+                                    8,
+                                    "采集调用挂住了（超过 ${SCREEN_CAPTURE_TIMEOUT_MS / 1000} 秒没返回）" +
+                                        " —— 当作一次失败 ✓（这类「不报错也不返回」最难查 ✓）",
+                                )
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Throwable) {
@@ -1188,7 +1214,9 @@ class DaemonServer(
                             // 每攒够 SOFT_RECREATE_EVERY 次就重建 ✓（重建完清零 ✓，好让它**反复换新的** ✓，而不是死等一个 ✓）。
                             if (soft && softFailures % SOFT_RECREATE_EVERY == 0) {
                                 val why = runCatching {
-                                    streamer.recreateCapturer { dev.aircontrol.daemon.screen.Capturers.select(maxWidth) }
+                                    streamer.recreateCapturer {
+            dev.aircontrol.daemon.screen.Capturers.select(maxWidth, allowAwt = !awtHung)
+        }
                                 }
                                 if (why.isSuccess) {
                                     println("[daemon] /screen 采集流卡住了 ${softFailures} 次 → **重建采集器** ✓：${why.getOrNull()}")
@@ -1526,6 +1554,15 @@ class DaemonServer(
 
     /** 软超时（rc=5）的连续次数 ✓ —— 和硬失败分开数 ✓。有帧就成了（下面清零 ✓）。 */
     private var softFailures = 0
+
+    /**
+     * **AWT 兜底挂过没有** ✓✓（2026-09-25 加）。
+     *
+     * 真机实测 ✓：授权和进程对不上的时候，`Robot.createScreenCapture` 会**挂住** ✗
+     *（不报错、不返回 ✓）。挂过一次就记住 ✓ —— 重建采集器时**跳过它** ✓：
+     * 宁可老老实实报"原生不可用" ✓，也别再挂一次 ✓（每次重挂都会漏一个线程 ✓）。
+     */
+    private var awtHung = false
     private val captureFailure: String? get() = captureState.failure
 
     private val onMacOs: Boolean

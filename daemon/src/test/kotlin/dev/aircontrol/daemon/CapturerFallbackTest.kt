@@ -149,6 +149,26 @@ class CaptureCodeExplainTest {
     }
 
     @Test
+    fun `挂住也算软失败 —— 而且 AWT 挂过一次之后就不再选它`() {
+        // 🔴 真机实测 ✓：AWT 兜底那条在授权对不上时会**挂住** ✗（不报错、不返回 ✓）→
+        // 采集循环永远停在那一帧上 ✓（"没有画面、也没有任何错误" ✓，最难查的一类 ✓）。
+        assertTrue(CaptureFailedException(8, "采集调用挂住了").isSoftTimeout, "rc=8（挂住）也是软的 ✓")
+
+        // 挂了就记住 ✓：重建时 allowAwt=false → **绝不碰 AWT** ✓（用一个会记账的假工厂验 ✓）
+        var awtTried = false
+        val e = assertFailsWith<IOException> {
+            Capturers.select(
+                320,
+                nativeFactory = { throw IOException("原生不可用（假装 ✗）") },
+                awtFactory = { awtTried = true; throw IOException("不该走到这里 ✗") },
+                allowAwt = false,
+            )
+        }
+        assertTrue(e.message.orEmpty().contains("挂住"), "要说清为什么跳过它 ✓：${e.message}")
+        assertFalse(awtTried, "**说了不用就一次都别碰** ✗（再挂一次就再漏一个线程 ✓）")
+    }
+
+    @Test
     fun `超时算软失败，别的码不算`() {
         assertTrue(CaptureFailedException(5, "等画面超时").isSoftTimeout, "rc=5 是软的 ✓")
         assertFalse(CaptureFailedException(2, "拿不到图像").isSoftTimeout, "拿不到图像不是超时 ✓")

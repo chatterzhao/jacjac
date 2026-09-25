@@ -249,12 +249,27 @@ object Capturers {
         maxWidth: Int,
         nativeFactory: (Int) -> Capturer = { ScreenCaptureKitCapturer(it) },
         awtFactory: (Int) -> Capturer = { AwtCapturer(it) },
+        /**
+         * 还允不允许用 AWT 兜底 ✓（2026-09-25 加）。
+         *
+         * 为什么要有它 ✓：真机实测过 —— AWT 那条在授权对不上时会**挂住** ✗
+         *（`Robot.createScreenCapture` 不报错也不返回 ✓）→ 于是"重建采集器"如果又挑到它 ✗，
+         * 就**白重建**一次 ✓。挂了就记住它 ✓，下次重建直接跳过 ✓（宁可只报"原生不可用" ✓，
+         * 也别再挂一次 ✓）。
+         */
+        allowAwt: Boolean = true,
     ): Selection {
         val native = runCatching { nativeFactory(maxWidth) }
         native.getOrNull()?.let {
             return Selection(it, "ScreenCaptureKit 原生采集（${it.width}x${it.height}，maxWidth=$maxWidth）")
         }
         val nativeError = native.exceptionOrNull()
+        if (!allowAwt) {
+            throw IOException(
+                "原生采集不可用（${nativeError?.message}），而 AWT 兜底上次**挂住**过 ✗ " +
+                    "（不报错也不返回 ✓）→ 这次直接跳过它，免得再挂一次 ✓。",
+            )
+        }
         val awt = runCatching { awtFactory(maxWidth) }
         awt.getOrNull()?.let { cap ->
             // ⚠️⚠️ **兜底也要"真的抓一帧"才算数** ✓✓（2026-09-25 加）。
@@ -416,6 +431,13 @@ internal fun scaleRgb(src: IntArray, sw: Int, sh: Int, dw: Int, dh: Int): IntArr
  * 原来只抛一个光秃秃的 `IOException` ✗ → 上层只能看**文字**猜 ✗（那是最脆的一种判断 ✓）。
  */
 class CaptureFailedException(val rc: Int, message: String) : java.io.IOException(message) {
-    /** 是不是"这一下没来、但值得继续等"的那种 ✓。 */
-    val isSoftTimeout: Boolean get() = rc == 5
+    /**
+     * 是不是"这一下没来、但值得继续等"的那种 ✓。
+     *
+     * `5` = 等画面超时 ✓（原生那条 ✓）；`8` = **调用整个挂住了** ✗✓（2026-09-25 加 ✓）——
+     * 真机实测：AWT 兜底那条在授权对不上的时候 `Robot.createScreenCapture` **不报错也不返回** ✗，
+     * 采集循环就**永远停在那一帧上** ✓（表现是"没有画面、也没有任何错误" ✓，比报错难查得多 ✓）。
+     * 两种情况都该"当一次失败、然后换一个采集器" ✓，所以都算软的 ✓。
+     */
+    val isSoftTimeout: Boolean get() = rc == 5 || rc == 8
 }

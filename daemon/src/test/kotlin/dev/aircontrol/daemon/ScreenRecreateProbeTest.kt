@@ -45,8 +45,8 @@ class ScreenRecreateProbeTest {
                         host = "127.0.0.1", port = port,
                         path = "/screen?deviceId=rec-probe&pin=1234&caps=$caps",
                     )
-                    println("[rec] 连上了，待 60 秒看它会不会重建 ✓（判据在执行端日志里 ✓）")
-                    withTimeoutOrNull(60_000) {
+                    println("[rec] 连上了，待 180 秒看它会不会重建 ✓（判据在执行端日志里 ✓）")
+                    withTimeoutOrNull(180_000) {
                         for (f in session.incoming) if (f is Frame.Binary) frames++
                     }
                 }
@@ -56,6 +56,6 @@ class ScreenRecreateProbeTest {
                 runCatching { http.close() }
             }
         }
-        println("[rec] 60 秒里收到 $frames 帧 ✓（0 帧 = 这台机器确实抓不到 ✓；判据不在这里 ✓）")
+        println("[rec] 180 秒里收到 $frames 帧 ✓（0 帧 = 这台机器确实抓不到 ✓；判据不在这里 ✓）")
     }
 }
