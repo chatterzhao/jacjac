@@ -32,6 +32,15 @@ import com.sun.jna.Union
  *    → 所以这里的返回值只能**排除明显失败**（返回 0 ✓）；**要证明落地，只能让目标端自己报** ✓✓
  *      （和项目里那条老规矩是同一句 ✓：`key-reporter` / 帧 / 文件 ✓，都不是我们这边说了算 ✓）。
  *
+ * ## ⭐ 还有一层：**"在哪个桌面上"** ✓✓（2026-09-26 加）
+ *
+ * 上面那些都做对了，注入**仍然可能一条不落地** ✗ —— 因为 `SendInput` 只对
+ * **调用线程所在桌面**上的窗口有效 ✓，而 Windows 的"桌面"是会换的 ✗
+ *（UAC 弹窗、锁屏、以及"进程被服务/计划任务起了在别的桌面上" ✓）。
+ * 现在每次注入前都会 `OpenInputDesktop` + `SetThreadDesktop` **站到输入桌面上** ✓
+ *（做法来自 RustDesk 的 `try_change_desktop` ✓，血统是 TigerVNC ✓）——
+ * 并且**把当前桌面名打进诊断** ✓，让"注入去哪了"第一次变成**看得见**的 ✓。
+ *
  * ## 能力面（诚实报 ✓）
  *
  * `click` / `text` 都报可用 ✓（鼠标 + Unicode 都做了 ✓）；`permissionSettings` 为 null ✓
@@ -48,6 +57,42 @@ internal class WindowsHostInput : HostInput {
         fun GetWindowThreadProcessId(hWnd: Pointer?, lpdwProcessId: com.sun.jna.ptr.IntByReference?): Int
         /** 窗口标题（**必须用 W 版** ✓ —— A 版是 ANSI，中文会乱 ✓）。 */
         fun GetWindowTextW(hWnd: Pointer?, lpString: CharArray, nMaxCount: Int): Int
+
+        // ── 「在哪个桌面上」这一族 ✓✓（2026-09-26 加，见 [ensureInputDesktop] ✓）──────────
+        /**
+         * **输入桌面**的句柄 ✓ —— 也就是"**此刻真正在接收用户输入的那个桌面**" ✓
+         *（平时是 `Default` ✓；UAC 弹窗和锁屏时会被系统换成 `Winlogon` ✓）。
+         */
+        fun OpenInputDesktop(dwFlags: Int, fInherit: Boolean, dwDesiredAccess: Int): Pointer?
+
+        /**
+         * 这条线程现在挂在哪个桌面上 ✓。
+         * ⚠️⚠️ **这个句柄属于线程，绝对不许 `CloseDesktop`** ✗✓（关了整个线程的桌面就废了 ✓）。
+         */
+        fun GetThreadDesktop(dwThreadId: Int): Pointer?
+
+        /** 把**当前线程**改挂到那个桌面 ✓ —— **注入能不能落地，全看这一句** ✓✓。 */
+        fun SetThreadDesktop(hDesktop: Pointer?): Boolean
+
+        /** 关掉**我们自己 `Open` 出来的**句柄 ✓（[GetThreadDesktop] 的不在此列 ✗）。 */
+        fun CloseDesktop(hDesktop: Pointer?): Boolean
+
+        /**
+         * 问一个内核对象的**名字** ✓（用 [UOI_NAME] 问，得到的就是桌面的名字 ✓）。
+         * ⚠️ `nLength` 是**字节数**不是字符数 ✗✓（写成 `buf.size` 会少一半，直接失败 ✓）。
+         */
+        fun GetUserObjectInformationW(
+            hObj: Pointer?,
+            nIndex: Int,
+            pvInfo: CharArray,
+            nLength: Int,
+            lpnLengthNeeded: com.sun.jna.ptr.IntByReference?,
+        ): Boolean
+    }
+
+    /** 只要一个 `GetCurrentThreadId` ✓（桌面是按**线程**算的 ✓，所以要问线程 id ✓）。 */
+    private interface Kernel32 : Library {
+        fun GetCurrentThreadId(): Int
     }
 
     /** `MOUSEINPUT` ✓（x64：4+4+4+4+8 = 24 字节 ✓）。 */
@@ -89,7 +134,33 @@ internal class WindowsHostInput : HostInput {
         Native.load("user32", User32::class.java)
     }.getOrNull()
 
+    private val kernel32: Kernel32? = runCatching {
+        Native.load("kernel32", Kernel32::class.java)
+    }.getOrNull()
+
     private val loadError: String? = if (user32 == null) "载入 user32.dll 失败（不在 Windows 上跑？）" else null
+
+    /**
+     * ⭐ **注入专用线程** ✓✓（2026-09-26 加，照 RustDesk 的做法 ✓）。
+     *
+     * 为什么**必须**单独一条线程 ✗：Windows 对 `SetThreadDesktop` 有一条硬规矩 ✓ ——
+     * **调用它的线程不能已经拥有窗口或钩子** ✗（否则返回 `ERROR_BUSY` ✓）。
+     * Ktor 的协程线程是**复用**的 ✓，谁也不知道它之前被谁用过 ✓；
+     * 而我们要在**每次注入之前**把线程切到"输入桌面" ✓（见 [ensureInputDesktop] ✓）——
+     * 所以注入固定走这一条我们自己养的线程 ✓：它**只干注入** ✓，永远不会有窗口 ✓。
+     *
+     * （RustDesk 是让整个"输入服务"跑在用户会话的一条专门线程上 ✓，思路一样 ✓。）
+     */
+    private val injector = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "aircontrol-input").apply { isDaemon = true }
+    }
+
+    /** 我们自己 `Open` 出来、且**正在用**的输入桌面句柄 ✓（切走时把旧的关掉 ✓，不泄漏 ✓）。 */
+    private var heldInputDesktop: Pointer? = null
+
+    /** 上一次桌面探测的结论 ✓ —— 给 `/screen attach` 那行诊断用 ✓（[foregroundInfo] ✓）。 */
+    @Volatile
+    private var desktopNote: String? = null
 
     /** 结构尺寸 —— 单测钉的就是它 ✓（x64 40 / x86 28 ✓）。 */
     val inputSize: Int get() = Input().size()
@@ -263,23 +334,124 @@ internal class WindowsHostInput : HostInput {
      */
     private fun inject(inputs: Array<Input>, what: String) {
         val lib = user32 ?: return
-        inputs.forEach { it.write() }
-        // ⚠️ **异常也要看见** ✓✓：原来这里是 `getOrDefault(-1)` ✗ —— 它把 JNA 抛出来的
-        // 参数错误吞成了一句"-1/12 条" ✓，于是"为什么没插进去"反而更难查 ✓
-        //（2026-09-25 实测：文字那条一次 12 个 INPUT 就抛了 ✓，而点击/按键/滚轮/拖拽都好好的 ✓）。
-        var thrown: String? = null
-        val sent = runCatching { lib.SendInput(inputs.size, inputs, inputs[0].size()) }
-            .onFailure { thrown = "${it::class.simpleName}: ${it.message}" }
-            .getOrDefault(-1)
+        // ⭐ **整段搬到注入线程上跑** ✓：先站到输入桌面 ✓，再发 ✓（顺序不能反 ✗）。
+        val outcome = runCatching {
+            injector.submit(
+                java.util.concurrent.Callable {
+                    val note = ensureInputDesktop(lib)
+                    inputs.forEach { it.write() }
+                    var thrownInWorker: String? = null
+                    val sentInWorker = runCatching { lib.SendInput(inputs.size, inputs, inputs[0].size()) }
+                        .onFailure { thrownInWorker = "${it::class.simpleName}: ${it.message}" }
+                        .getOrDefault(-1)
+                    Triple(sentInWorker, thrownInWorker, note)
+                },
+            ).get(2, java.util.concurrent.TimeUnit.SECONDS)
+        }.getOrElse { e ->
+            Triple(-1, "注入线程没跑成：${e::class.simpleName}: ${e.message}", desktopNote ?: "")
+        }
+        val (sent, thrown, note) = outcome
         if (sent != inputs.size) {
             lastInjectionFailure = "SendInput 只插进去 $sent/${inputs.size} 条（$what）" +
                 (thrown?.let { "；调用本身抛了：$it" } ?: "") +
+                "；$note" +
                 "—— 常见原因：目标窗口完整性级别更高（UIPI）、或没有交互式桌面会话" +
                 (if (thrown != null) "；也可能是结构/参数不对（这是我们的 bug，不是环境问题）" else "")
         } else {
             lastInjectionFailure = null
         }
     }
+
+    /**
+     * ⭐⭐ **注入前先站到"输入桌面"上** ✓✓（2026-09-26 加，做法来自 RustDesk 的 `try_change_desktop` ✓，
+     * 血统是 TigerVNC 的 `win/rfb_win32/Service.cxx` ✓）。
+     *
+     * ## 为什么必须有这一句 ✗✓
+     *
+     * `SendInput` 只对**调用线程所在桌面**上的窗口有效 ✓。而在 Windows 上"桌面"是会**换**的 ✗：
+     * UAC 弹窗、锁屏、以及"进程被服务/计划任务起在了别的桌面上" ✓ —— 这三种情况下，
+     * `SendInput` 的**返回值照样是满的** ✓✓，事件却**一条都落不到目标窗口上** ✗
+     * —— 正是我们在真机上撞了整整一晚的那个形状 ✓（注入计数在涨、记事本一个字没有 ✓）。
+     *
+     * 做法（三步，和 RustDesk 一模一样 ✓）：
+     * ① `OpenInputDesktop` 拿到**输入桌面**句柄 ✓；
+     * ② 用 `GetUserObjectInformation(UOI_NAME)` 比**名字** ✓，看本线程是不是已经在上面了 ✓；
+     * ③ 不在就 `SetThreadDesktop` **切过去** ✓。
+     *
+     * ## ⚠️ 两条容易写错的规矩
+     *
+     * * `GetThreadDesktop` 返回的句柄**归线程所有** ✓ → **绝不能 `CloseDesktop`** ✗（RustDesk 关了 ✓，
+     *   那是它从 TigerVNC 继承来的老毛病 ✓，我们不复刻 ✗）；
+     * * 我们**自己 `Open` 的**那个句柄要留着 ✓（线程正用着它 ✓），切到新桌面时才关旧的 ✓ → 不泄漏 ✓。
+     *
+     * @return 一句**人话**结论 ✓（写进日志和诊断 ✓）—— 成功失败都说 ✓，绝不静默 ✗。
+     */
+    private fun ensureInputDesktop(lib: User32): String {
+        val input = runCatching { lib.OpenInputDesktop(0, false, DESKTOP_ACCESS) }.getOrNull()
+        if (input == null) {
+            val why = "桌面=**问不到输入桌面** ✗（OpenInputDesktop 失败，错误码 ${Native.getLastError()}）" +
+                "—— 这个会话大概没有可交互桌面 ✓，注入会被系统丢掉 ✓"
+            desktopNote = why
+            return why
+        }
+        val inputName = desktopName(lib, input)
+        val tid = kernel32?.let { runCatching { it.GetCurrentThreadId() }.getOrNull() }
+        val currentName = if (tid == null) null else {
+            runCatching { lib.GetThreadDesktop(tid) }.getOrNull()?.let { desktopName(lib, it) }
+        }
+        if (inputName != null && currentName == inputName) {
+            runCatching { lib.CloseDesktop(input) }   // 已经在上面了 ✓：这次开的句柄没必要留 ✓
+            val ok = "桌面=**$currentName** ✓（已经在输入桌面上 ✓）"
+            desktopNote = ok
+            return ok
+        }
+        val switched = runCatching { lib.SetThreadDesktop(input) }.getOrDefault(false)
+        if (switched) {
+            heldInputDesktop?.let { old -> if (old != input) runCatching { lib.CloseDesktop(old) } }
+            heldInputDesktop = input
+            val ok = "桌面=**${currentName ?: "?"}** → **已切到 ${inputName ?: "?"}** ✓" +
+                "（这一步是 UAC 弹窗 / 锁屏期间也能操作的关键 ✓）"
+            desktopNote = ok
+            return ok
+        }
+        runCatching { lib.CloseDesktop(input) }
+        val why = "桌面=**${currentName ?: "?"}** ✗ ≠ 输入桌面 **${inputName ?: "?"}**，" +
+            "而且 **SetThreadDesktop 切不过去** ✗（错误码 ${Native.getLastError()}）" +
+            "—— 注入多半会被系统丢掉 ✓"
+        desktopNote = why
+        return why
+    }
+
+    /** 问一个桌面句柄的**名字** ✓（`UOI_NAME` ✓；`nLength` 给**字节数** ✓）。 */
+    private fun desktopName(lib: User32, h: Pointer): String? = runCatching {
+        val buf = CharArray(128)
+        val needed = com.sun.jna.ptr.IntByReference()
+        if (!lib.GetUserObjectInformationW(h, UOI_NAME, buf, buf.size * 2, needed)) return@runCatching null
+        String(buf).substringBefore('\u0000')
+    }.getOrNull()
+
+    /**
+     * 在**注入线程上**探一次桌面 ✓（只读不切 ✓）—— 给诊断用 ✓，因此**不会**改动别的线程 ✓。
+     */
+    fun currentDesktopInfo(): String = runCatching {
+        injector.submit(
+            java.util.concurrent.Callable {
+                val lib = user32 ?: return@Callable "桌面=**问不了**（user32 没加载 ✓）"
+                val tid = kernel32?.let { runCatching { it.GetCurrentThreadId() }.getOrNull() }
+                val currentName = if (tid == null) null else {
+                    runCatching { lib.GetThreadDesktop(tid) }.getOrNull()?.let { desktopName(lib, it) }
+                }
+                val input = runCatching { lib.OpenInputDesktop(0, false, DESKTOP_ACCESS) }.getOrNull()
+                val inputName = input?.let { desktopName(lib, it) }
+                input?.let { runCatching { lib.CloseDesktop(it) } }
+                when {
+                    inputName == null -> "桌面=**${currentName ?: "?"}**；输入桌面=**开不了** ✗（没有可交互会话 ✓）"
+                    inputName == currentName -> "桌面=**$currentName** ✓（就是输入桌面 ✓）"
+                    else -> "桌面=**${currentName ?: "?"}** ✗ ≠ 输入桌面 **$inputName**（注入前会切过去 ✓）"
+                }
+            },
+        ).get(2, java.util.concurrent.TimeUnit.SECONDS)
+    }.getOrElse { "桌面=**问不到**（${it::class.simpleName}）" }
 
     /** 见 [HostInput.lastInjectionFailure] ✓ —— 由执行端打印出来给用户看 ✓，不闷着 ✗。 */
     override var lastInjectionFailure: String? = null
@@ -314,7 +486,7 @@ internal class WindowsHostInput : HostInput {
         // **整行都不打** ✓ —— 真机上就出现了"这行诊断根本没出现" ✓✓，
         // 和它要诊断的那个毛病（**静默失败** ✗）一模一样 ✓。诊断工具自己静默，是最讽刺的一种 ✓。
         "前台=**问不到**（${it::class.simpleName}: ${it.message}）"
-    }
+    } + "；" + currentDesktopInfo()
 
     override val permissionSettings: String? = null
 
@@ -375,6 +547,24 @@ internal class WindowsHostInput : HostInput {
 
         private const val SM_CXSCREEN = 0
         private const val SM_CYSCREEN = 1
+
+        /** `GetUserObjectInformation` 的索引：问**名字** ✓。 */
+        private const val UOI_NAME = 2
+
+        // 打开"输入桌面"时要申请的权限 ✓ —— 与 RustDesk 同一套 ✓：
+        // 少哪一项，切过去也可能注入不了 ✓（GENERIC_WRITE 尤其不能省 ✓）。
+        private const val DESKTOP_READOBJECTS = 0x0001
+        private const val DESKTOP_CREATEWINDOW = 0x0002
+        private const val DESKTOP_CREATEMENU = 0x0004
+        private const val DESKTOP_HOOKCONTROL = 0x0008
+        private const val DESKTOP_ENUMERATE = 0x0040
+        private const val DESKTOP_WRITEOBJECTS = 0x0080
+        private const val DESKTOP_SWITCHDESKTOP = 0x0100
+        private const val GENERIC_WRITE = 0x40000000
+
+        private const val DESKTOP_ACCESS = DESKTOP_READOBJECTS or DESKTOP_CREATEWINDOW or
+            DESKTOP_CREATEMENU or DESKTOP_HOOKCONTROL or DESKTOP_ENUMERATE or
+            DESKTOP_WRITEOBJECTS or DESKTOP_SWITCHDESKTOP or GENERIC_WRITE
 
         /** Windows 的滚轮一格 = 120 ✓；我们按"每像素多少"折算 ✓（见 [HostInput.scrollPixels] ✓）。 */
         private const val WHEEL_DELTA_PER_PIXEL = 120 / 100
