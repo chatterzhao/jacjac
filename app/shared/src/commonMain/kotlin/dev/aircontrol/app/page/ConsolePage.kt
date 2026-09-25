@@ -3551,8 +3551,10 @@ private fun ViewContainer<*, *>.labeledField(
         }
         ref { it.view?.setText(value) }
         event {
-            textDidChange { onChange(it.text) }
-            click { onTap() }
+            // ⚠️ **这里绝不能再挂 `click`** ✗✓（2026-09-25 修，用户实测"所有文本框都无法输入" ✓）：
+            // `Input` 上的 click 会把**触摸吃掉** ✓ → 输入框拿不到焦点 ✓ → 键盘不起 ✓、字进不去 ✓。
+            // 滚动改在**打字时**顺手做 ✓ —— 那时键盘已经起来了 ✓，逻辑上正是该滚的时刻 ✓✓。
+            textDidChange { onChange(it.text); onTap() }
         }
     }
 }
