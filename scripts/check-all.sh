@@ -83,6 +83,13 @@ step "测试函数都带 @Test（缺了会静默不跑）" \
 step "仓库卫生（大文件）" \
     ./scripts/check-repo-hygiene.sh
 
+# ⚠️ **真机探针有没有静悄悄地不跑** ✓（2026-09-25 加）：那些 `*LiveTest` 默认自己跳过 ✓，
+# 而它们**不在 JUnit 里报 skipped** ✗ —— 只往 stdout 打一句 `[skip] …` ✓ →
+# 于是"全量 0 跳过"这个数字会让人误以为真机也验过了 ✓（实测数过：32 条里 11 条自跳过 ✓）。
+# 这条守卫把"有哪些真机探针"每次打出来 ✓，并拦住"新加一个静悄悄跳过的探针" ✗。
+step "真机探针都有跳过说明" \
+    ./scripts/check-live-probes.sh
+
 step "app：转录合并规则" \
     ./gradlew -p app :shared:testDebugUnitTest --console=plain
 
