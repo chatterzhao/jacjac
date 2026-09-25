@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon.input
 
+import com.sun.jna.Memory
+import com.sun.jna.NativeLibrary
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
@@ -103,6 +105,36 @@ internal class MacHostInput : HostInput {
         /** 有没有「辅助功能」授权。 */
         fun AXIsProcessTrusted(): Boolean
 
+        /**
+         * **带"要不要弹框问一次"的版本** ✓✓（2026-09-25 加）。
+         *
+         * 和屏幕录制**同一个病** ✗：app 是临时签名 ✓ → TCC 里那条旧记录**匹配不上新二进制** ✗ →
+         * 日志里是 `Failed to match existing code requirement … kTCCServiceAccessibility` ✓，
+         * 而用户在系统设置里看到的却是"**开关亮着**" ✗✓（他不会知道"那条记录是旧版本的" ✓）。
+         * 传 `{kAXTrustedCheckOptionPrompt: true}` 过去 ✓ → **系统自己弹框** ✓ → 用户点允许之后，
+         * 记下来的就是**当前这个二进制** ✓✓。
+         */
+        fun AXIsProcessTrustedWithOptions(options: Pointer?): Boolean
+
+    }
+
+    /**
+     * 只用它搭一个 `{kAXTrustedCheckOptionPrompt: true}` 的字典 ✓（别的不碰 ✓）。
+     *
+     * `keys` / `values` 都是**指针数组** ✓ —— JNA 传数组时必须是**连续内存** ✓（这个坑踩过 ✓）。
+     * `keyCallBacks` / `valueCallBacks` 传 null = 用 CFString 的默认回调 ✓，正是我们要的 ✓。
+     */
+    private interface CoreFoundationLib : Library {
+        fun CFDictionaryCreate(
+            allocator: Pointer?,
+            keys: Pointer?,
+            values: Pointer?,
+            numValues: Long,
+            keyCallBacks: Pointer?,
+            valueCallBacks: Pointer?,
+        ): Pointer?
+
+        fun CFRelease(cf: Pointer?)
     }
 
     /**
@@ -189,6 +221,28 @@ internal class MacHostInput : HostInput {
      * 只能靠 cdhash 被认出来 ✗，而 cdhash 一构建就变 ✓，所以"打开设置页让人去拨开关"
      * 对旧记录是**没用**的 ✗（真机日志：`Failed to match existing code requirement` ✓）。
      */
+
+    /**
+     * **请系统弹"辅助功能"授权框** ✓✓（2026-09-25 加，和屏幕录制那边对称 ✓）。
+     *
+     * `AXIsProcessTrusted()` 只**查** ✗，查出来 false 时我们以前只会 `open` 设置页 ✗ ——
+     * 而用户在那儿看到的是**旧记录**（临时签名换了 cdhash ✓）→ 怎么拨都没用 ✗✓。
+     * 这里让**系统自己弹框** ✓ → 记的是**当前这个二进制** ✓✓。
+     */
+    override fun promptAccessibility(): Boolean = runCatching {
+        val asLib = NativeLibrary.getInstance("ApplicationServices")
+        val cfLib = NativeLibrary.getInstance("CoreFoundation")
+        val key = asLib.getGlobalVariableAddress("kAXTrustedCheckOptionPrompt").getPointer(0)
+        val truth = cfLib.getGlobalVariableAddress("kCFBooleanTrue").getPointer(0)
+        // ⚠️ 两个"指针数组"必须各占一块**连续内存** ✓（JNA 传数组的经典坑 ✓）
+        val keys = Memory(Native.POINTER_SIZE.toLong()).apply { setPointer(0, key) }
+        val values = Memory(Native.POINTER_SIZE.toLong()).apply { setPointer(0, truth) }
+        val cf = Native.load("CoreFoundation", CoreFoundationLib::class.java)
+        val dict = cf.CFDictionaryCreate(null, keys, values, 1L, null, null) ?: return@runCatching false
+        val ok = appServices?.AXIsProcessTrustedWithOptions(dict) ?: false
+        runCatching { cf.CFRelease(dict) }
+        ok
+    }.getOrDefault(false)
 
     override fun requestScreenCaptureAccess(): Boolean = runCatching {
         cg?.CGRequestScreenCaptureAccess() ?: false

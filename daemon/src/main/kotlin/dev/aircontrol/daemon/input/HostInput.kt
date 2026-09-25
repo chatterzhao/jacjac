@@ -46,6 +46,13 @@ interface HostInput : AutoCloseable {
     fun requestScreenCaptureAccess(): Boolean = false
 
     /**
+     * **请系统弹"辅助功能"授权框** ✓✓（2026-09-25 加，和 [requestScreenCaptureAccess] 对称 ✓）。
+     *
+     * 非 macOS 上返回 false ✓（调用方会退回到"打开设置页"那条老路 ✓）。
+     */
+    fun promptAccessibility(): Boolean = false
+
+    /**
      * 在归一化位置 (nx, ny) 点一下。两者都在 0..1。
      *
      * 越界的值由实现自己夹住 —— **不抛异常**：客户端算法有点小偏差不该让

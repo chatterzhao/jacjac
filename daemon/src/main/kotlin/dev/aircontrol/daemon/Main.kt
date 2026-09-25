@@ -1618,6 +1618,23 @@ class DaemonServer(
     }
 
     private fun openInputSettings() {
+    // ⚠️⚠️ **先请系统弹框，再兜底打开设置页** ✓✓（2026-09-25 改，和屏幕录制那边对称 ✓）。
+    // 为什么 ✓：app 是**临时签名** ✓ → TCC 里那条旧记录**匹配不上新二进制** ✗
+    //（日志：`Failed to match existing code requirement … kTCCServiceAccessibility` ✓）→
+    // 用户在系统设置里看到的是"**开关亮着**" ✗✓，我们却一直报"缺权限" ✗ —— 怎么拨都没用 ✓。
+    // `AXIsProcessTrustedWithOptions({prompt: true})` 让**系统自己弹框** ✓ →
+    // 用户点允许之后记的就是**当前这个二进制** ✓✓。
+    val asked = runCatching { hostInput.promptAccessibility() }.getOrDefault(false)
+    if (asked) {
+        println("[daemon] /screen 辅助功能权限已就位 ✓（不用再打开设置页了 ✓）")
+        return
+    }
+    println(
+        "[daemon] /screen 已经**请系统弹了授权框** ✓（屏幕上会问一次「允许 AirControl 控制这台电脑」✓）——" +
+            "点「允许」之后**重启执行端**即可 ✓。若那个框没出现／点了还是不行，" +
+            "再去 系统设置 → 隐私与安全性 → 辅助功能 里，把 **AirControl 那条用「−」删掉再加一次** ✓" +
+            "（多半是旧记录匹配不上新版本 ✓）。",
+    )
         val url = hostInput.permissionSettings
         if (url == null) {
             println("[daemon] /screen 没有可打开的权限设置页 —— 这项能力不是靠开权限解决的")
