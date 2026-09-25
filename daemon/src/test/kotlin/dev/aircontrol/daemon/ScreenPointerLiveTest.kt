@@ -37,6 +37,18 @@ class ScreenPointerLiveTest {
         val cx = env("AIRCONTROL_POINTER_X", 0.24)
         val cy = env("AIRCONTROL_POINTER_Y", 0.43)
         assertTrue(reporter.isFile, "记录器文件不存在：${reporter.path}（先跑 scripts/pointer-reporter.sh）")
+        // ⚠️⚠️ **坐标不对，症状和"功能坏了"一模一样** ✗✓（2026-09-25 实测栽过一次 ✓）：
+        // 默认值是按"终端窗口在屏幕左上偏中"给的 ✓ —— 而那次记录器窗口在别处 ✓，
+        // 于是滚轮**打到了 AirControl 管理窗口上** ✓，记录器一个字节都没收到 ✗ →
+        // 报错长这样：`没收到「向下滚」事件（65）` ✓，看着**完全像产品坏了** ✗。
+        // 量法 ✓（用窗口服务器问，别用 System Events —— 后者可能没授权 ✓）：
+        //     swift -e 'import CoreGraphics; …' 或见 roadmap #311 里的那段 Swift ✓
+        // 拿到记录器窗口的 (x, y, w, h) 之后：
+        //     nx = (x + w/2) / 屏幕宽   ny = (y + h/2) / 屏幕高     ← 都是**点**，不是像素 ✓
+        println(
+            "[pointer] 本次落点 = 归一化 ($cx, $cy)；若报「没收到滚轮事件」，" +
+                "先量记录器窗口中心并用 AIRCONTROL_POINTER_X/Y 覆盖 ✓（默认值只对「左上偏中」那个布局有效 ✓）",
+        )
 
         val engine = DaemonServer(
             gate = testGate.gate,
