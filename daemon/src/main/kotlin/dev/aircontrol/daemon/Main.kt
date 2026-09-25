@@ -1564,6 +1564,17 @@ class DaemonServer(
      * 宁可老老实实报"原生不可用" ✓，也别再挂一次 ✓（每次重挂都会漏一个线程 ✓）。
      */
     private var awtHung = false
+
+    /**
+     * **"这一轮问过权限了吗"** ✓✓（2026-09-25 加）。
+     *
+     * 为什么要有它 ✓：app 每次连上都会发 `screen-permission` / `input-permission` 那两帧 ✓，
+     * 而处理函数原来**无条件**去请求 ✗ → **每次启动都弹、弹好几个** ✗✓（用户实测反馈 ✓）。
+     * 记在这儿 ✓ → 同一个进程里**最多问一次** ✓✓（重启执行端才会再问 ✓ —— 而"已经授权过"的情况
+     * 在上面那道"先查"就返回了 ✓，根本走不到这儿 ✓✓）。
+     */
+    private var screenPermissionAsked = false
+    private var inputPermissionAsked = false
     private val captureFailure: String? get() = captureState.failure
 
     private val onMacOs: Boolean
@@ -1585,6 +1596,27 @@ class DaemonServer(
      * 先调 `CGRequestScreenCaptureAccess()` ✓（系统自己弹框 ✓），用户点允许之后就匹配得上了 ✓。
      */
     private fun requestOrOpenScreenRecordingSettings() {
+        // ⚠️⚠️ **先查，再决定要不要问** ✓✓（2026-09-25 改 —— 用户实测反馈 ✓：
+        // "每次启动应用都要提示权限没有设置，但是打开对应地方 AirControl 又都是滑亮的" ✗✓、
+        // "弹窗是很多个，要点好几次" ✗、"正常授权过就不应该重启服务就又要点" ✗）。
+        // 病根 ✓：这个函数原来**无条件**去请求 ✗ —— 而 app 每次连上都发这一帧 ✓ → **每次启动都弹** ✓✓。
+        // 正解照 **RustDesk** 的写法 ✓（`references/rustdesk/src/platform/macos.mm` ✓）：
+        //     bool res = CGPreflightScreenCaptureAccess();
+        //     if (!res && prompt) CGRequestScreenCaptureAccess();     ← ★ 那个 if 是关键 ✓
+        // 也就是：**已授权 → 绝不请求** ✓；只有真没授权、且**这一次是用户要的** → 才弹 ✓。
+        val granted = dev.aircontrol.daemon.screen.ScreenCaptureKitCapturer.permissionGranted()
+        if (granted == true) {
+            println("[daemon] /screen 屏幕录制权限**已就位** ✓ —— 不再打扰你（已授权就不该再弹框 ✓）")
+            return
+        }
+        if (screenPermissionAsked) {
+            println(
+                "[daemon] /screen 屏幕录制权限还没给 ✓（**这一轮已经问过了，不再重复弹框** ✗）——" +
+                    "真要开：系统设置 → 隐私与安全性 → 屏幕录制 → 勾上 AirControl ✓（给完重启执行端 ✓）。",
+            )
+            return
+        }
+        screenPermissionAsked = true
         val asked = runCatching { hostInput.requestScreenCaptureAccess() }.getOrElse { false }
         if (asked) {
             println("[daemon] /screen 屏幕录制权限已就位 ✓（不用再打开设置页了 ✓）")
@@ -1625,6 +1657,21 @@ class DaemonServer(
     // 用户在系统设置里看到的是"**开关亮着**" ✗✓，我们却一直报"缺权限" ✗ —— 怎么拨都没用 ✓。
     // `AXIsProcessTrustedWithOptions({prompt: true})` 让**系统自己弹框** ✓ →
     // 用户点允许之后记的就是**当前这个二进制** ✓✓。
+    // ⚠️⚠️ **同样：已授权就别再问** ✓✓（2026-09-25 改 ✓，理由同上面屏幕那条 ✓ ——
+    // 用户原话："每次启动应用都要提示权限没有设置，但是打开对应地方 AirControl 又都是滑亮的" ✗✓）。
+    val capsNow = runCatching { inputCapabilities() }.getOrNull()
+    if (capsNow != null && capsNow.first.available && capsNow.second.available) {
+        println("[daemon] /screen 辅助功能权限**已就位** ✓ —— 不再打扰你（已授权就不该再弹框 ✓）")
+        return
+    }
+    if (inputPermissionAsked) {
+        println(
+            "[daemon] /screen 辅助功能权限还没给 ✓（**这一轮已经问过了，不再重复弹框** ✗）——" +
+                "真要开：系统设置 → 隐私与安全性 → 辅助功能 → 勾上 AirControl ✓（给完重启执行端 ✓）。",
+        )
+        return
+    }
+    inputPermissionAsked = true
     val asked = runCatching { hostInput.promptAccessibility() }.getOrDefault(false)
     if (asked) {
         println("[daemon] /screen 辅助功能权限已就位 ✓（不用再打开设置页了 ✓）")
