@@ -6486,6 +6486,34 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     value = ctx.host,
                 ) { ctx.host = it }
 
+                // 🧪 **临时实验 C**（2026-09-25，一刀切开 ✓，定完就删 ✓）：
+                // 和 A/B 完全一样的内联块 ✓，但放在**地址框下面** ✓ ——
+                //   · 它还是 1017×110 ✓ → 病在 `labeledField` 这个函数自己 ✓
+                //   · 它变成 2×2 ✗   → 病在**位置**（同一个容器里谁先谁后 / 被裁剪 ✓）
+                Text {
+                    attr {
+                        text("🧪 C：地址下面的内联块（点我）")
+                        fontSize(11f)
+                        color(Ds.Color2.textFaint)
+                        marginTop(10f)
+                    }
+                }
+                View {
+                    attr { flexDirectionRow() }
+                    Input {
+                        attr {
+                            flex(1f)
+                            height(42f)
+                            backgroundColor(Ds.Color2.surface)
+                            borderRadius(6f)
+                            placeholder("C 内联（地址下面）")
+                            placeholderColor(Ds.Color2.textFaint)
+                            fontSize(13f)
+                            color(Ds.Color2.text)
+                        }
+                    }
+                }
+
                 labeledField(
                     title = "端口",
                     onTap = { ctx.scheduleFormScroll() },
