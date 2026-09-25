@@ -65,6 +65,35 @@ object PairingQr {
      * 用上下半块字符（`▀▄█`）把两行并作一行，高度减半——终端字符是高的，
      * 否则二维码在终端里会被拉成竖条。
      */
+        /**
+         * ★★ **画一张真位图二维码** ✓✓（2026-09-25 加，用户实测"**扫码没反应**" ✓）。
+         *
+         * 为什么必须换成位图 ✓：见 `PairingQrTest.ascii qr …` 那条测试 —— **ASCII 那张解不出来** ✗
+         *（`NotFoundException` ✓，实测 ✓）。原因是几何上的 ✓：它用半块字符（`▀▄█`）把两行并作一行 ✓ →
+         * 一个模块 = **一格宽 × 半格高** ✓，只有"格高 ≈ 2 × 格宽"时模块才是**方的** ✓；
+         * 而格子的宽高比**由终端/窗口的字体决定** ✗，我们控制不了 ✓ ——
+         * 换句话说那张字符画**能不能扫是碰运气** ✗，用户碰到的就是不能 ✓。
+         *
+         * 位图没这个问题 ✓：模块由我们按像素画 ✓，**必然是方的** ✓，大小也能定 ✓。
+         */
+        fun renderImage(text: String, targetSize: Int = 240, quietZone: Int = 4): java.awt.image.BufferedImage {
+            val hints = mapOf(
+                EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+                EncodeHintType.MARGIN to quietZone,
+            )
+            val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, hints)
+            val scale = ((targetSize + matrix.width - 1) / matrix.width).coerceAtLeast(1)
+            val side = matrix.width * scale
+            val img = java.awt.image.BufferedImage(side, side, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            for (y in 0 until side) {
+                for (x in 0 until side) {
+                    val on = matrix.get(x / scale, y / scale)
+                    img.setRGB(x, y, if (on) 0x000000 else 0xFFFFFF)
+                }
+            }
+            return img
+        }
+
     fun renderAscii(text: String, quietZone: Int = 4): String {
         val hints = mapOf(
             EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
