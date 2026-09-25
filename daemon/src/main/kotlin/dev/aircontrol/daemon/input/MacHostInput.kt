@@ -102,6 +102,7 @@ internal class MacHostInput : HostInput {
     private interface ApplicationServicesLib : Library {
         /** 有没有「辅助功能」授权。 */
         fun AXIsProcessTrusted(): Boolean
+
     }
 
     /**
@@ -188,6 +189,7 @@ internal class MacHostInput : HostInput {
      * 只能靠 cdhash 被认出来 ✗，而 cdhash 一构建就变 ✓，所以"打开设置页让人去拨开关"
      * 对旧记录是**没用**的 ✗（真机日志：`Failed to match existing code requirement` ✓）。
      */
+
     override fun requestScreenCaptureAccess(): Boolean = runCatching {
         cg?.CGRequestScreenCaptureAccess() ?: false
     }.getOrDefault(false)
