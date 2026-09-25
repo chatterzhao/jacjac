@@ -3,6 +3,7 @@ package dev.aircontrol.daemon.input
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Platform
+import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import com.sun.jna.Union
 
@@ -42,6 +43,11 @@ internal class WindowsHostInput : HostInput {
     private interface User32 : Library {
         fun SendInput(cInputs: Int, pInputs: Array<Input>, cbSize: Int): Int
         fun GetSystemMetrics(nIndex: Int): Int
+        /** 前台窗口 ✓（**注意**：从 SSH 会话里问会得到 0 ✓ —— 见 [foregroundInfo] 的注释 ✓）。 */
+        fun GetForegroundWindow(): Pointer?
+        fun GetWindowThreadProcessId(hWnd: Pointer?, lpdwProcessId: com.sun.jna.ptr.IntByReference?): Int
+        /** 窗口标题（**必须用 W 版** ✓ —— A 版是 ANSI，中文会乱 ✓）。 */
+        fun GetWindowTextW(hWnd: Pointer?, lpString: CharArray, nMaxCount: Int): Int
     }
 
     /** `MOUSEINPUT` ✓（x64：4+4+4+4+8 = 24 字节 ✓）。 */
@@ -278,6 +284,37 @@ internal class WindowsHostInput : HostInput {
     /** 见 [HostInput.lastInjectionFailure] ✓ —— 由执行端打印出来给用户看 ✓，不闷着 ✗。 */
     override var lastInjectionFailure: String? = null
         private set
+
+    /**
+     * **"这会儿前台是谁"** ✓✓（2026-09-25 加，见 [HostInput.foregroundInfo] 的注释 ✓）。
+     *
+     * 为什么这条对 Windows 特别重要 ✓：实测过 `SendInput` **返回值是满的** ✓ 而事件**一条没落地** ✗，
+     * 候选原因是"UIPI / 完整性级别 / **会话规则**" ✓ —— 而"这个会话到底有没有可交互的前台桌面"
+     * 以前**完全看不见** ✗（从 SSH 里问只会得到 `Idle(0)` ✓，窗口站按会话分 ✓）。
+     * 现在执行端会在 `/screen attach` 那一行把它打出来 ✓ → 下次一眼就能分清**环境**还是**代码** ✓。
+     */
+    override fun foregroundInfo(): String = runCatching {
+        val lib = user32 ?: return@runCatching "前台=**问不了**（user32 没加载 ✓）"
+        val hwnd = lib.GetForegroundWindow()
+        if (hwnd == null || com.sun.jna.Pointer.nativeValue(hwnd) == 0L) {
+            // ⚠️ **这本身就是一条结论** ✓：没有前台窗口 → `SendInput` 没有可投递的目标 ✓
+            //（锁屏 / 无交互桌面 / 会话被断开 ✓）—— 那就不该再去猜"是不是结构体写错了" ✗。
+            return@runCatching "前台=**没有**（0）—— 这个会话没有可交互的前台窗口 ✗，" +
+                "注入会被系统丢掉（锁屏 / 无桌面 / 会话断开都可能）"
+        }
+        val pidRef = com.sun.jna.ptr.IntByReference()
+        lib.GetWindowThreadProcessId(hwnd, pidRef)
+        val buf = CharArray(256)
+        lib.GetWindowTextW(hwnd, buf, buf.size)
+        val title = String(buf).substringBefore('\u0000').take(60)
+        "前台=pid ${pidRef.value} 标题「$title」"
+    }.getOrElse {
+        // ⚠️⚠️ **问不到也要说出来** ✗✓（2026-09-25 修，被自己坑了一次 ✓）：
+        // 第一版拿不到时返回**空串** ✓，而调用方写的是 `takeIf { isNotEmpty() }` ✗ →
+        // **整行都不打** ✓ —— 真机上就出现了"这行诊断根本没出现" ✓✓，
+        // 和它要诊断的那个毛病（**静默失败** ✗）一模一样 ✓。诊断工具自己静默，是最讽刺的一种 ✓。
+        "前台=**问不到**（${it::class.simpleName}: ${it.message}）"
+    }
 
     override val permissionSettings: String? = null
 
