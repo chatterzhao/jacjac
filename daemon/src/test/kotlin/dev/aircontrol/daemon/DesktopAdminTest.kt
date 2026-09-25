@@ -102,13 +102,16 @@ class DesktopAdminTest {
         val text = ConnectCardFile.render(
             pin = "1234",
             addresses = listOf(
-                Triple("局域网", "192.168.1.5:8080", "同一个 Wi-Fi 时最快"),
-                Triple("Tailscale", "100.64.0.1:8080", "任何网络"),
+                ConnectCardFile.CardRow("局域网", "192.168.1.5", 8080, "同一个 Wi-Fi 时最快"),
+                ConnectCardFile.CardRow("Tailscale", "100.64.0.1", 8080, "任何网络"),
             ),
             expiresAtMs = null,
         )
         assertTrue(text.contains("1234"), "连接码必须在 ✓")
-        assertTrue(text.contains("192.168.1.5:8080") && text.contains("100.64.0.1:8080"), "两条地址都要在 ✓")
+        // ⚠️ 2026-09-25 改（用户要求③ ✓）：主机与端口**分开放** ✓ —— 所以断言从
+        // "含 192.168.1.5:8080" 改成"主机和端口**各自都在**，且中间是制表符" ✓。
+        assertTrue(text.contains("192.168.1.5\t8080"), "主机与端口要分列 ✓（能用 cat 直接抄 ✓）")
+        assertTrue(text.contains("100.64.0.1\t8080"), "第二条也一样 ✓")
         assertTrue(text.contains("局域网") && text.contains("Tailscale"), "标签也要在（用户按它挑 ✓）")
         assertFalse(text.contains("有效期限至"), "没给有效期就不该编一个出来 ✗")
     }

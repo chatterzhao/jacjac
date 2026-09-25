@@ -520,6 +520,30 @@ object AdminWindow {
     /** 日志尾巴 ✓（读不动 / 没有就 null ✓ —— 窗口显示"还没有日志" ✓，不要假装有 ✗）。 */
     fun tail(file: java.io.File, lines: Int): String? = runCatching {
         if (!file.isFile) return null
-        file.readLines().takeLast(lines).joinToString("\\n")
+        // ⚠️ **条目之间空一行** ✓✓（2026-09-25 加，用户要求④ ✓）—— 见 [separateEntries] ✓。
+        separateEntries(file.readLines().takeLast(lines)).joinToString("\n")
     }.getOrNull()
+
+    /**
+     * **日志条目之间空一行** ✓✓（2026-09-25 加，用户要求④ ✓）。
+     *
+     * 用户原话 ✓："下面是日志框吧 ✓，每条日志应该换行 ✓，**不同条的追加日志应该隔行显示** ✓。"
+     *
+     * 为什么要"认出条目边界" ✗：一条日志常常占**好几行** ✓（换行开着之后更明显 ✓），
+     * 无脑每行都空一行 ✗ 会把一条自己的续行也切开 ✓ —— 那就成了"更难看" ✗。
+     *
+     * 认法 ✓：执行端每条日志都以 `HH:MM:SS [daemon]` **开头** ✓，续行没有时间戳 ✓。
+     * 所以：**遇到带时间戳的行**就在它前面空一行 ✓（第一条除外 ✓）。
+     *
+     * 纯函数 ✓：不碰文件 ✓，能单测 ✓（这种"看起来只是排版"的东西最容易悄悄坏掉 ✓）。
+     */
+    fun separateEntries(lines: List<String>): List<String> {
+        val out = mutableListOf<String>()
+        val stamp = Regex("^\\d{2}:\\d{2}:\\d{2}\\s")
+        lines.forEach { line ->
+            if (stamp.containsMatchIn(line) && out.isNotEmpty() && out.last().isNotEmpty()) out += ""
+            out += line
+        }
+        return out
+    }
 }

@@ -25,18 +25,29 @@ object ConnectCardFile {
 
     const val FILE_NAME: String = "connect.txt"
 
+    /**
+     * 卡片里的一行地址 ✓✓（**主机与端口分开** ✓ —— 2026-09-25 按用户要求改 ✓）。
+     *
+     * 用户原话 ✓："另外是端口 ✓，既然移动端是**分开填**的 ✓ 那么服务端也要**分开显示** ✓，
+     * 这样不熟悉电脑的用户才减少摩擦 ✓。"
+     * 他对 ✓：手机那个表单就是"地址"和"端口"两个框 ✓，卡片却写成 `192.168.43.199:8080` ✗，
+     * 用户得自己把冒号两边**拆开抄** ✓ —— 正是"摩擦" ✓。
+     */
+    data class CardRow(val label: String, val host: String, val port: Int, val note: String)
+
     /** 卡片正文：**人能直接 `cat` 出来照抄** ✓（这也是它的兜底用途 ✓）。 */
-    fun render(pin: String, addresses: List<Triple<String, String, String>>, expiresAtMs: Long?): String = buildString {
+    fun render(pin: String, addresses: List<CardRow>, expiresAtMs: Long?): String = buildString {
         // ⚠️ **版本写进卡片** ✓✓（2026-09-25 加，用户提的 ✓："服务端显示版本" ✓）：
         // 第一行就带上 ✓ —— 用户 `cat connect.txt` ✓、或者看管理窗口的卡片区 ✓，
         // 一眼就知道**这台机器跑的是哪一版** ✓（排查"你装的是哪版"再也不用问 ✓）。
         appendLine("AirControl 执行端连接卡（v${dev.aircontrol.daemon.protocol.DAEMON_VERSION}）")
         appendLine("连接码\t$pin")
         if (expiresAtMs != null) appendLine("有效期至\t${java.time.Instant.ofEpochMilli(expiresAtMs)}")
-        addresses.forEach { (label, host, note) -> appendLine("$label\t$host\t$note") }
+        // ⚠️ **四列：标签 / 主机 / 端口 / 说明** ✓✓（端口单独一列 ✓ —— 见 [CardRow] 的注释 ✓）
+        addresses.forEach { appendLine("${it.label}\t${it.host}\t${it.port}\t${it.note}") }
     }
 
-    fun write(file: File, pin: String, addresses: List<Triple<String, String, String>>, expiresAtMs: Long?) {
+    fun write(file: File, pin: String, addresses: List<CardRow>, expiresAtMs: Long?) {
         runCatching {
             file.parentFile?.mkdirs()
             file.writeText(render(pin, addresses, expiresAtMs))
@@ -48,6 +59,34 @@ object ConnectCardFile {
                 )
             }
         }.onFailure { println("[daemon] 连接卡没写成（不影响服务）：${it.message}") }
+    }
+
+    /**
+     * **把卡片正文解析成一行行** ✓✓（纯函数 ✓ 单独测 ✓）。
+     *
+     * 为什么要有它 ✓：窗口要**一行一行地画** ✓（标签 + 主机 + 端口 + 复制按钮 ✓），
+     * 而不是把整段文本塞进一个像输入框的东西里 ✗（用户原话："这样的 UI 不合适" ✓）。
+     * 解析放在这儿而不是窗口里 ✓ —— 窗口里那部分**测不了** ✓。
+     *
+     * 认不出的行**跳过** ✓（不猜 ✓）；但"连接码"那一行要认出来 ✓（窗口顶部显示的是它 ✓）。
+     */
+    fun parse(text: String): Pair<String?, List<CardRow>> {
+        var pin: String? = null
+        val rows = mutableListOf<CardRow>()
+        text.lineSequence().forEach { line ->
+            val cols = line.split('\t')
+            when {
+                cols.size >= 2 && cols[0].trim() == "连接码" -> pin = cols[1].trim()
+                // 四列 ✓ = 地址行 ✓；端口不是数字就当没有 ✓（宁可少显示一行，也不显示一行错的 ✗）
+                cols.size >= 3 -> {
+                    val port = cols[2].trim().toIntOrNull()
+                    if (port != null) {
+                        rows += CardRow(cols[0].trim(), cols[1].trim(), port, cols.getOrElse(3) { "" }.trim())
+                    }
+                }
+            }
+        }
+        return pin to rows
     }
 
     /** 读回来给窗口用 ✓；文件不在 / 读不动就返回 null ✓（窗口显示"还没有连接卡" ✓）。 */

@@ -268,7 +268,7 @@ class DaemonServer(
      * 地址是那个函数算出来的 ✓（见它上面的注释：只有它同时握着"码"和"地址" ✓）。
      */
     @Volatile
-    var connectCardRows: List<Triple<String, String, String>> = emptyList(),
+    var connectCardRows: List<dev.aircontrol.daemon.desktop.ConnectCardFile.CardRow> = emptyList(),
     /**
      * 本地控制令牌 ✓。见 [LocalToken] ✓。
      *
@@ -3563,7 +3563,11 @@ private fun secondInstanceMessage(other: dev.aircontrol.daemon.desktop.ServiceSt
  * Tailscale → 局域网 → 公网。
  * 用户不需要理解为什么，照着从上往下试就行。
  */
-private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer): List<Triple<String, String, String>> {
+private fun printConnectCard(
+    port: Int,
+    pin: PinCode,
+    server: DaemonServer,
+): List<dev.aircontrol.daemon.desktop.ConnectCardFile.CardRow> {
     val pre = Preflight.inspect()
     val perm = server.permDisplay()
 
@@ -3575,22 +3579,28 @@ private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer): Lis
     // ⚠️ 局域网**不能排前面**：云服务器的内网地址（10.x）对手机是**不可达**的，
     // 而它偏偏是唯一"看起来像本机地址"的那条，用户会先试它然后以为坏了
     // （实测：一台腾讯云机器上，卡片第一行给的是 10.0.0.12，纯粹浪费时间）。
-    data class Addr(val label: String, val host: String, val note: String)
+    /**
+     * 一行地址 ✓（**主机与端口分开** ✓ —— 2026-09-25 按用户要求③ ✓：
+     * "既然移动端是分开填的 ✓ 那么服务端也要分开显示 ✓"）。
+     */
+    data class Addr(val label: String, val host: String, val port: Int, val note: String) {
+        fun toCardRow() = dev.aircontrol.daemon.desktop.ConnectCardFile.CardRow(label, host, port, note)
+    }
     val rows = mutableListOf<Addr>()
     pre.tailscaleIps.firstOrNull()?.let {
-        rows += Addr("Tailscale", "$it:$port", "任何网络可用，无需配置")
+        rows += Addr("Tailscale", it, port, "任何网络可用，无需配置")
     }
     pre.publicIps.firstOrNull()?.let {
-        rows += Addr("公网", "$it:$port", "任何网络可用，端口要放行")
+        rows += Addr("公网", it, port, "任何网络可用，端口要放行")
     }
     if (rows.isEmpty()) {
         // 没有 Tailscale 也没有公网 → 只剩局域网可试，那就排第一
         pre.lanIps.firstOrNull()?.let {
-            rows += Addr("局域网", "$it:$port", "手机需与它同一个网络")
+            rows += Addr("局域网", it, port, "手机需与它同一个网络")
         }
     } else {
         pre.lanIps.firstOrNull()?.let {
-            rows += Addr("局域网", "$it:$port", "同一个 Wi-Fi 时最快")
+            rows += Addr("局域网", it, port, "同一个 Wi-Fi 时最快")
         }
     }
 
@@ -3614,7 +3624,7 @@ private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer): Lis
         row("  （没检测到任何可用地址）")
     } else {
         rows.forEach { a ->
-            row("  " + pad(a.label, 10) + pad(a.host, 24) + a.note)
+            row("  " + pad(a.label, 10) + pad("${a.host}:${a.port}", 24) + a.note)
         }
     }
     println("  ╠" + "═".repeat(W) + "╣")
@@ -3643,16 +3653,18 @@ private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer): Lis
     // 写在这里而不是启动处：**只有这一个函数同时握着"码"和"地址行"** ✓ ——
     // 换个地方写就得再算一遍地址 ✗，而"窗口里显示的码连不上"是最难查的那种 ✗。
     // 顺手把地址行交给 server 存着 ✓ —— 换码时要用它重写卡片 ✓（见 refreshConnectCardForCurrentMode ✓）。
-    server.connectCardRows = rows.map { Triple(it.label, it.host, it.note) }
+    // ⚠️ **主机与端口分开传** ✓✓（`Addr.host` 现在是纯主机 ✓、端口单独一个字段 ✓）——
+    // 见 `ConnectCardFile.CardRow` 的注释（用户要求③ ✓）。
+    server.connectCardRows = rows.map { it.toCardRow() }
     ConnectCardFile.write(
         InstanceHome.file(ConnectCardFile.FILE_NAME),
         pin.code,
-        rows.map { Triple(it.label, it.host, it.note) },
+        rows.map { it.toCardRow() },
         null,
     )
     println()
 
-    return rows.map { Triple(it.label, it.host, it.note) }
+    return rows.map { it.toCardRow() }
 }
 
 /**
