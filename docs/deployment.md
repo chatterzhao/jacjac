@@ -510,3 +510,60 @@ New-NetFirewallRule -DisplayName "AirControl 18080" -Direction Inbound `
 | **画面帧率** | 实测约 **1.5 fps** ✗（目标 5 ✓）—— 已知，`/screen` 日志里有帧统计可对照 ✓ |
 | **输入注入** | 可用 ✓（`/screen 输入注入：click=true text=true` ✓）；实测注入 10 个字符被执行端确认 ✓ |
 | **终端** | 可用 ✓（降级为**单 shell** ✓，因为没有 tmux ✓）；提示符就是那台机器的 PowerShell ✓ |
+
+---
+
+## 9. Windows：启动方式与实测踩过的坑（2026-09-26 补）
+
+> 这一节**全部来自真机实测** ✓ —— 每条都是"现象 → 根因 → 做法"三件套 ✓，不是推测 ✓。
+
+### 9.1 用计划任务常驻（推荐做法）
+
+```bat
+schtasks /create /tn aircontrol /tr "cmd /c C:\path\Start-AirControl.bat" /sc once /st 23:59 /it /rl LIMITED /f
+schtasks /run /tn aircontrol
+```
+
+⚠️ **`/rl LIMITED` 不能省** ✓ —— 原因见 9.2 的 ② ✓。
+
+### 9.2 四个坑（都真机踩过 ✓）
+
+**① 计划任务的最小 PATH 里没有 `powershell` / `java`** ✗
+
+* 现象：任务返回 `-2147024894`（= **0x80070002 系统找不到指定的文件** ✓），
+  看起来"跑了"，但脚本**什么也没做** ✓。
+* 做法：**一律写全路径** ✓，例如
+  `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` ✓；
+  执行端同理要让 `JAVA_HOME` 在任务里可见 ✓（本项目自己踩过一次 ✓）。
+
+**② 计划任务会继承启动者的"高完整性"** ✗ → 执行端会被 **UIPI 挡住注入** ✓
+
+* 现象：日志里注入**计数在涨** ✓（如 `打字 10 个字符：ACPROBE123` ✓），
+  但**目标窗口一个字都没收到** ✓；桌面上还会冒出系统弹窗「**没法访问 / 需要允许它访问**」✓。
+* 根因：Windows 规定**高完整性进程不能用 `SendInput` 往中等完整性的窗口注入** ✓
+  —— 记事本、资源管理器、桌面**都是中等** ✓。
+* 做法：建任务时加 **`/rl LIMITED`** ✓ → 执行端以**中等完整性**运行 ✓ → 注入才能落到普通窗口 ✓。
+* 怎么验证自己这次是不是中等 ✓：用**同样参数**跑一句 `whoami /groups` ✓，
+  应看到 **`Mandatory Label\Medium Mandatory Level`** ✓
+  （若看到 `High Mandatory Level` ✗ 就说明任务没加 `/rl LIMITED` ✓）。
+
+**③ 中文 Windows 上 `AppActivate("notepad")` 匹配不上** ✗
+
+* 现象：`WScript.Shell.AppActivate('notepad')` 恒为 **False** ✓，哪怕记事本进程明明在 ✓。
+* 根因：记事本窗口标题是「**无标题 - 记事本**」✓，而 `AppActivate` 按**标题/进程名**匹配 ✓。
+* 做法：**用 PID** ✓
+
+```powershell
+$p = Get-Process notepad | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object -First 1
+$sh = New-Object -ComObject WScript.Shell
+[void]$sh.AppActivate($p.Id)      # ← 这样才 True
+```
+
+**④ "安全桌面"上的系统提示框，程序点不动** ✗
+
+* 现象：用注入点击**正中**那个提示框的按钮 ✓（执行端日志能看到点击坐标 ✓），
+  但它**毫无反应** ✓。
+* 根因：这类提示属于**安全桌面** ✓，**只接受真人的物理输入** ✓
+  （这也正是它能保护你的原因 ✓）。
+* 做法：**只能由人在机器前点掉** ✓ —— 这是系统设计 ✓，不是缺陷 ✓；
+  写自动化时**不要把它当成"注入失败"来排查** ✓（会白花很多时间 ✓，本项目就花过 ✓）。
