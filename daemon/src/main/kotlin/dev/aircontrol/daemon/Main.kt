@@ -1475,7 +1475,7 @@ class DaemonServer(
             // 屏幕采集缺权限时，同样给一条现成的路 ✓（2026-09-25 加 ✓）——
             // 以前这条**根本不存在** ✗：缺权限时只有执行端终端里那一行 ✓，手机上什么都看不到 ✓，
             // 更没有"点一下就跳到那一页"的按钮 ✓。这一帧就是补它 ✓。
-            "screen-permission" -> openScreenRecordingSettings()
+            "screen-permission" -> requestOrOpenScreenRecordingSettings()
         }
 
         // ⚠️⚠️ **不管走哪条路，注入失败都要说出来** ✓✓（2026-09-25 统一到这一处 ✓）。
@@ -1575,6 +1575,30 @@ class DaemonServer(
      * 打开**屏幕录制**那一页 ✓（和 [openInputSettings] 对称 ✓，理由见那边的注释 ✓：
      * 必须 `/usr/bin/open` ✓，`Desktop.browse` 会"返回成功但什么都没发生" ✗）。
      */
+    /**
+     * **先请系统弹授权框，再兜底打开设置页** ✓✓（2026-09-25 改）。
+     *
+     * 为什么改 ✓：原来直接 `open` 设置页 ✗ —— 而 app 是**临时签名** ✓，TCC 里那条旧记录
+     * **匹配不上新二进制** ✗✓（真机日志：`Failed to match existing code requirement` ✓）→
+     * 用户看到"开关明明亮着" ✓、怎么拨都没用 ✓。**正解是让系统在"当前这个二进制"上现记一次** ✓✓：
+     * 先调 `CGRequestScreenCaptureAccess()` ✓（系统自己弹框 ✓），用户点允许之后就匹配得上了 ✓。
+     */
+    private fun requestOrOpenScreenRecordingSettings() {
+        val asked = runCatching { hostInput.requestScreenCaptureAccess() }.getOrElse { false }
+        if (asked) {
+            println("[daemon] /screen 屏幕录制权限已就位 ✓（不用再打开设置页了 ✓）")
+            return
+        }
+        println(
+            "[daemon] /screen 已经**请系统弹了授权框** ✓（屏幕上会问一次「允许 AirControl 录制屏幕」✓）——" +
+                "点「允许」之后**重启执行端**即可 ✓。若那个框没出现／点了还是不行，" +
+                "再去 系统设置 → 隐私与安全性 → 屏幕录制 里，把 **AirControl 那条用「−」删掉再加一次** ✓" +
+                "（多半是旧记录匹配不上新版本 ✓）。",
+        )
+        // 兜底：把设置页也打开 ✓（用户想手动删掉旧记录时用得着 ✓）
+        openScreenRecordingSettings()
+    }
+
     private fun openScreenRecordingSettings() {
         val url = dev.aircontrol.daemon.screen.SCREEN_RECORDING_SETTINGS_URL
         val onMac = System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)

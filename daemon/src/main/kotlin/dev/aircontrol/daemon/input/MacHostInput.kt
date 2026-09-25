@@ -84,6 +84,19 @@ internal class MacHostInput : HostInput {
         fun CGDisplayBounds(display: Int): CGRect
 
         fun CFRelease(cf: Pointer?)
+
+        /**
+         * **请系统弹"屏幕录制"授权框** ✓✓（2026-09-25 加 —— 这是"开关亮了却匹配不上"的正解 ✓）。
+         *
+         * 原来我们只会**打开设置页** ✗（`CGPreflightScreenCaptureAccess()` 只**查** ✓）——
+         * 而 app 是**临时签名（adhoc）** ✓ → **每重新构建一次 cdhash 就变** ✗ →
+         * TCC 里那条旧记录**匹配不上新二进制** ✗ → 用户看到"开关明明亮着" ✓，
+         * 系统却回 `Failed to match existing code requirement` ✗✓（真机日志原话 ✓）。
+         *
+         * 这个 API 让**系统自己**弹一次框 ✓ —— 用户点「允许」之后，记下来的就是
+         * **当前这个二进制** ✓✓ → 从此匹配得上 ✓。
+         */
+        fun CGRequestScreenCaptureAccess(): Boolean
     }
 
     private interface ApplicationServicesLib : Library {
@@ -168,6 +181,17 @@ internal class MacHostInput : HostInput {
      * 已经授权了就没有"要开的开关"，返回 null —— 免得客户端在那儿摆一个
      * 按了也没用的按钮。
      */
+    /**
+     * **请系统弹"屏幕录制"授权框** ✓✓（2026-09-25 加，覆盖 [HostInput] 的默认实现 ✓）。
+     *
+     * 关键点 ✓：它让系统在**当前这个二进制**上重新记一次授权 ✓ —— 临时签名的 app
+     * 只能靠 cdhash 被认出来 ✗，而 cdhash 一构建就变 ✓，所以"打开设置页让人去拨开关"
+     * 对旧记录是**没用**的 ✗（真机日志：`Failed to match existing code requirement` ✓）。
+     */
+    override fun requestScreenCaptureAccess(): Boolean = runCatching {
+        cg?.CGRequestScreenCaptureAccess() ?: false
+    }.getOrDefault(false)
+
     override val permissionSettings: String?
         get() = if (trusted) null else ACCESSIBILITY_SETTINGS_URL
 
