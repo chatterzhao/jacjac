@@ -40,6 +40,57 @@ object AdminWindow {
     private const val REFRESH_MS = 2_000
     private const val LOG_TAIL_LINES = 14
 
+    /** 管理窗口的"谁开着"记录 ✓（和服务的 `service.pid` 一个路子 ✓）。 */
+    const val WINDOW_LOCK: String = "admin-window.pid"
+
+    /**
+     * **已经开着一个管理窗口吗？开着就把那个抬到前面** ✓✓（2026-09-25 加，用户实测反馈 ✓）。
+     *
+     * 用户的语义 ✓："服务端启动的时候应该会检查是否有应用已经启动 ✓，**已经启动直接打开之前的** ✓ ——
+     * 这是所有应用的逻辑吧 ✓，现在我看会打开**多个服务端，并行运行着**，这很迷惑" ✓。
+     *
+     * ⚠️ **抬窗口用 `/usr/bin/open -a`** ✓✓ —— **不用 AppleScript** ✗：
+     * 那会弹「某个程序想使用 AppleScript」的框 ✓（名字还常显示成别的程序 ✓），点不允许就**静默失效** ✗
+     * —— 这个坑项目在「打开实例目录」上踩过 ✓。`open -a` 对**已在运行**的 app 就是"激活它" ✓
+     *（不会再起进程 ✓），正是这里要的 ✓✓。
+     *
+     * @return true = **已经有一个在跑**（调用方就别再开新窗口了 ✓）；false = 没有，且已经把自己记下 ✓
+     */
+    fun raiseExistingIfAny(home: Path): Boolean {
+        val lock = home.resolve(WINDOW_LOCK)
+        val alive = runCatching {
+            val pid = lock.takeIf { it.toFile().isFile }?.toFile()?.readText()?.trim()?.toLongOrNull()
+            pid != null && ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
+        }.getOrDefault(false)
+        if (alive) {
+            runCatching {
+                bundlePath()?.let { ProcessBuilder("/usr/bin/open", "-a", it).start() }
+            }
+            return true
+        }
+        // 没人在 → **把自己记下** ✓，并挂一个钩子在退出时清掉 ✓（不然下次会把一个死 pid 当成"在跑" ✓）
+        runCatching {
+            lock.toFile().writeText(ProcessHandle.current().pid().toString())
+            Runtime.getRuntime().addShutdownHook(
+                Thread { runCatching { lock.toFile().delete() } },
+            )
+        }
+        return false
+    }
+
+    /**
+     * 这个进程所在的 `.app` 路径 ✓（`java.launcher.path` 给的是
+     * `….app/Contents/MacOS/AirControl` ✓ → 往上三级就是 `….app` ✓）。
+     *
+     * 拿不到就返回 null ✓ —— 调用方会**宁可什么都不做** ✓（抬不起来也别再开一个 ✓）。
+     */
+    private fun bundlePath(): String? {
+        val launcher = System.getProperty("java.launcher.path") ?: return null
+        val macos = java.io.File(launcher).parentFile ?: return null      // …/Contents/MacOS
+        val contents = macos.parentFile ?: return null                    // …/Contents
+        return contents.parentFile?.absolutePath                          // ….app
+    }
+
     fun show(home: Path, port: Int?) {
         SwingUtilities.invokeLater {
             useSystemLookAndFeel()

@@ -3142,6 +3142,19 @@ fun main(args: Array<String>) {
     // ⚠️ 这段必须在下面"拒绝第二个实例"**之前** ✓：有服务在跑时管理端要**粘上去** ✓，而不是被拦 ✗。
     // （`service` 那条已经在最上面 return 了 ✓ —— 所以走到这儿的都是"人双击启动" ✓）
     if (!isServiceRun && dev.aircontrol.daemon.desktop.StatusWindow.shouldShow()) {
+        // ⚠️⚠️ **已经开着一个管理窗口 → 直接把那个抬到前面** ✓✓（2026-09-25 加，用户实测反馈 ✓：
+        // "服务端启动的时候应该会检查是否有应用已经启动，已经启动直接打开之前的 ✓ ——
+        //   这是所有应用的逻辑吧 ✓，现在我看会打开多个服务端，并行运行着，这很迷惑" ✓）。
+        // 以前这里**没有这道检查** ✗ → 每次启动都开一个新窗口 ✓（用户分不清哪个是哪个 ✓）。
+        //
+        // ⚠️ **抬窗口必须用 `/usr/bin/open -a`** ✓✓ —— **绝不能用 AppleScript/osascript** ✗：
+        // 那会弹一个「某个程序想使用 AppleScript」的框 ✓（而且名字还显示成别的程序 ✓），
+        // 点「不允许」就**静默失效** ✗ —— 这个坑项目在「打开实例目录」上踩过 ✓（见 AdminWindow ✓）。
+        // `open -a` 对**已在运行**的 app 是"激活它" ✓（不会再起一个进程 ✓），正是我们要的 ✓✓。
+        if (dev.aircontrol.daemon.desktop.AdminWindow.raiseExistingIfAny(InstanceHome.path())) {
+            println("[admin] 已经有一个管理窗口在跑 ✓ —— 把它抬到前面了（不会再开一个 ✓）")
+            return
+        }
         val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
         val alive = rec != null && ServiceStatus.pidAlive(rec.pid)
         val answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
