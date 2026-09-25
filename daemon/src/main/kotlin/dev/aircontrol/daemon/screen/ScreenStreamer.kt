@@ -83,12 +83,23 @@ class ScreenStreamer(
      * @return 要发送的字节；**无变化时返回 null**。
      */
     fun next(): ByteArray? {
+        // ⚠️⚠️ **分阶段计时** ✓✓（2026-09-26 加 —— 用来定位"挂过 20 秒"到底卡在哪一步 ✗）。
+        //
+        // 为什么**这一层**才测得准 ✓：上一次我把计时打在了 `capture()` **内部** ✓，
+        // 结果 `慢帧: 0` ✓ —— 但那只覆盖了"抓屏/取位/转ARGB" ✓，
+        // **没算上"等那条单线程采集线空出来"的时间** ✗（`withContext(captureDispatcher)` 的排队 ✓）。
+        // 现在从**调用一开始**计时 ✓，四段分开：抓（含排队）/ 差分 / 转图 / 编码（逐块 JPEG ✓）。
+        // 只在总耗时超过 1 秒时打印 ✓（正常一帧远小于它 ✓，打多了会把日志刷爆 ✗）。
+        val t0 = System.nanoTime()
         val pixels = capturer.capture()
+        val t1 = System.nanoTime()
         val rects = diff.diff(pixels)
+        val t2 = System.nanoTime()
         if (rects.isEmpty()) return null
 
         val full = diff.lastWasFull
         val image = FrameImages.toImage(Frame(width, height, pixels))
+        val t3 = System.nanoTime()
 
         val payload = ByteArrayOutputStream(256 * 1024)
         val tiles = ArrayList<ScreenTile>(rects.size)
@@ -97,6 +108,15 @@ class ScreenStreamer(
             val bytes = encoder.encode(image.getSubimage(r.x, r.y, r.w, r.h))
             tiles += ScreenTile(x = r.x, y = r.y, w = r.w, h = r.h, off = payload.size(), len = bytes.size)
             payload.write(bytes)
+        }
+        val t4 = System.nanoTime()
+        val totalMs = (t4 - t0) / 1_000_000
+        if (totalMs > 1000) {
+            println(
+                "[daemon] 慢帧 $totalMs ms：抓=${(t1 - t0) / 1_000_000}（含等采集线）" +
+                    " 差分=${(t2 - t1) / 1_000_000} 转图=${(t3 - t2) / 1_000_000}" +
+                    " 编码=${(t4 - t3) / 1_000_000} ms，分块=${rects.size} ✓",
+            )
         }
         if (tiles.isEmpty()) return null
 
