@@ -169,7 +169,11 @@ object AdminWindow {
             add(tempRadio)
             add(permRadio)
         }
-        val refreshCodeBtn = JButton("刷新")
+        // ⚠️ **改名** ✓✓（2026-09-25 用户实测反馈 ✓："服务端界面有**两个刷新按钮**到底干嘛的，不好理解" ✓）——
+        // 它干的事是"**换一个连接码**" ✓（旧的立刻作废 ✓），和"重画界面"不是一回事 ✓，所以名字得说清 ✓。
+        val refreshCodeBtn = JButton("刷新连接码").apply {
+            toolTipText = "换一个新的连接码（正在用的那个立刻作废 ✓）"
+        }
         codeTop.add(refreshCodeBtn)
         // ⚠️⚠️ **这一行曾经被我误删过** ✗✓（2026-09-25 修）：删 `codeValue`/`codeHint` 那块时，
         // `codePanel.add(codeTop, …)` 正好在删除范围里 ✓ → 结果「刷新」和两个单选**都不在界面树里** ✗，
@@ -249,12 +253,12 @@ object AdminWindow {
         val stopBtn = JButton("停止服务")
         val restartBtn = JButton("重启执行端")
         val dirBtn = JButton("打开实例目录")
-        val refreshBtn = JButton("刷新")
+        // ⚠️ **删掉** ✓（2026-09-25，用户反馈"两个刷新不好理解" ✓）—— 日志本来就**每 2 秒自己刷** ✓，它既多余、又和上面那个**抢名字** ✗；要重画，上面那个「刷新连接码」也会顺带重画 ✓。
         buttons.add(startBtn)
         buttons.add(stopBtn)
         buttons.add(restartBtn)
         buttons.add(dirBtn)
-        buttons.add(refreshBtn)
+        // ⚠️ **删掉** ✓（2026-09-25，用户反馈"两个刷新不好理解" ✓）—— 日志本来就**每 2 秒自己刷** ✓，它既多余、又和上面那个**抢名字** ✗；要重画，上面那个「刷新连接码」也会顺带重画 ✓。
 
         // ⚠️ **HTML 标签必须给宽度约束才会换行** ✓✓（2026-09-25 改，用户实测反馈 ✓：
         // "怎么不会自动换行，也没有格式化" ✓）—— 不给宽度时 Swing 按"整句一行"算**首选宽度** ✗，
@@ -661,7 +665,7 @@ object AdminWindow {
                 ProcessBuilder("/usr/bin/open", home.toFile().absolutePath).start()
             }.onFailure { JOptionPane.showMessageDialog(frame, "打不开目录：${it.message}") }
         }
-        refreshBtn.addActionListener { refresh() }
+        // ⚠️ **删掉** ✓（2026-09-25，用户反馈"两个刷新不好理解" ✓）—— 日志本来就**每 2 秒自己刷** ✓，它既多余、又和上面那个**抢名字** ✗；要重画，上面那个「刷新连接码」也会顺带重画 ✓。
         // 「去开权限」：**必须用 /usr/bin/open** ✓ —— 项目在 macOS 上踩过 `Desktop.browse`
         // 打不开系统设置页的坑（表现为"点了没反应" ✗），换成它就好了 ✓。
         // 「重启执行端」= 先停再起 ✓（权限授了之后要重启才生效 ✓ —— 服务自己也会检测并自动重启一次 ✓）
