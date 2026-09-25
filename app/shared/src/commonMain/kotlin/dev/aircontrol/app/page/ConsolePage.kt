@@ -3539,22 +3539,38 @@ private fun ViewContainer<*, *>.labeledField(
             marginBottom(4f)
         }
     }
-    Input {
-        attr {
-            fontSize(13f)
-            color(Ds.Color2.text)
-            placeholder(placeholder)
-            placeholderColor(Ds.Color2.textFaint)
-            backgroundColor(Ds.Color2.surface)
-            borderRadius(6f)
-            height(42f)
-        }
-        ref { it.view?.setText(value) }
-        event {
-            // ⚠️ **这里绝不能再挂 `click`** ✗✓（2026-09-25 修，用户实测"所有文本框都无法输入" ✓）：
-            // `Input` 上的 click 会把**触摸吃掉** ✓ → 输入框拿不到焦点 ✓ → 键盘不起 ✓、字进不去 ✓。
-            // 滚动改在**打字时**顺手做 ✓ —— 那时键盘已经起来了 ✓，逻辑上正是该滚的时刻 ✓✓。
-            textDidChange { onChange(it.text); onTap() }
+    // ⚠️⚠️ **必须套一层横向容器，输入框才拿得到宽度** ✓✓（2026-09-25 修，用户实测 ✓）。
+    //
+    // 病根 ✓：原来这个 `Input` 只写了 `height(42f)` ✗、**没有宽度** ✓ → Kuikly 背后那个
+    // **原生输入视图**（`KRTextFieldView`）被缩成 **2x2 像素** ✗✓ —— `dumpsys input_method` 里的原话：
+    //     mServedView=…KRTextFieldView{… 32,663-34,665 …}      ← 2 像素宽
+    // 而画面上那个灰底圆角框是 **Kuikly 自己画的** ✓ → 所以"看着像个输入框" ✓，
+    // **点上去却什么都没有** ✗：软键盘不弹 ✓、`adb input text` 打进去的字也无处显示 ✓
+    //（用户原话："所有文本框都无法输入" ✓）。
+    //
+    // 写法照同文件里**能用的那几处** ✓（675 行、4998 行 ✓）：**横向容器 + `flex(1f)`** ✓ ——
+    // 在 Row 里 `flex(1f)` 才是"横向铺满" ✓（在 Column 里它管的是纵向 ✓，那是另一回事 ✓）。
+    View {
+        attr { flexDirectionRow() }
+        Input {
+            attr {
+                // ★ 就是这一句 ✓ —— 少了它，原生输入视图就缩成 2x2 ✓（见上面的注释 ✓）
+                flex(1f)
+                fontSize(13f)
+                color(Ds.Color2.text)
+                placeholder(placeholder)
+                placeholderColor(Ds.Color2.textFaint)
+                backgroundColor(Ds.Color2.surface)
+                borderRadius(6f)
+                height(42f)
+            }
+            ref { it.view?.setText(value) }
+            event {
+                // ⚠️ **这里绝不能再挂 `click`** ✗✓（2026-09-25 修 ✓）：
+                // `Input` 上的 click 会挡输入 ✓（它不是本轮的根因 ✗，但确实是个隐患 ✓）。
+                // 滚动改在**打字时**顺手做 ✓ —— 那时键盘已经起来了 ✓，逻辑上正是该滚的时刻 ✓✓。
+                textDidChange { onChange(it.text); onTap() }
+            }
         }
     }
 }
