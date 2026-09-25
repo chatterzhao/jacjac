@@ -178,6 +178,9 @@ private const val SCREEN_CAPTURE_FAILURE_LIMIT = 3
  *  5fps 下一次超时约 1~5 秒 ✓，30 次 ≈ 半分钟到两分钟 ✓：够它自己缓过来 ✓，也不至于永远黑屏 ✓。 */
 private const val SOFT_FAILURE_LIMIT = 30
 
+/** 软超时每攒够这么多次，就**重建一次采集器** ✓（实测：同一个采集器重试不会自愈 ✗）。 */
+private const val SOFT_RECREATE_EVERY = 5
+
 /** 钩子桥：没有手机在线/迟迟不答复时交还给 CLI 自己的确认流程。 */
 private const val HOOK_DEFER = "{}"
 
@@ -1179,6 +1182,21 @@ class DaemonServer(
                             // 现在软的单独数 ✓（给它多点耐心 ✓），而且**一旦有帧就成了**（下面清零 ✓）。
                             val soft = (e as? dev.aircontrol.daemon.screen.CaptureFailedException)?.isSoftTimeout == true
                             if (soft) softFailures++ else failures++
+                            // ⚠️ **软超时攒够了就换一个采集器** ✓✓（2026-09-25 加，有实测依据 ✓）：
+                            // 实测过：采集流一旦卡住，**在同一个采集器上重试 54 次也不会自愈** ✗（一帧都没来 ✓）——
+                            // 所以"继续等"只是拖时间 ✓。而 macOS 上**重建一次采集流**通常能缓过来 ✓ →
+                            // 每攒够 SOFT_RECREATE_EVERY 次就重建 ✓（重建完清零 ✓，好让它**反复换新的** ✓，而不是死等一个 ✓）。
+                            if (soft && softFailures % SOFT_RECREATE_EVERY == 0) {
+                                val why = runCatching {
+                                    streamer.recreateCapturer { dev.aircontrol.daemon.screen.Capturers.select(maxWidth) }
+                                }
+                                if (why.isSuccess) {
+                                    println("[daemon] /screen 采集流卡住了 ${softFailures} 次 → **重建采集器** ✓：${why.getOrNull()}")
+                                    softFailures = 0
+                                } else {
+                                    println("[daemon] /screen 重建采集器也没成：${why.exceptionOrNull()?.message}")
+                                }
+                            }
                             if (failures >= SCREEN_CAPTURE_FAILURE_LIMIT || softFailures >= SOFT_FAILURE_LIMIT) {
                                 println("[daemon] /screen 连续采集失败 $failures 次，结束本连接：$e")
                                 runCatching { sendJson(Error("E_SCREENSHOT", e.message ?: "capture failed")) }

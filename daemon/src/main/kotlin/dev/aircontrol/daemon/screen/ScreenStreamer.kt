@@ -41,12 +41,12 @@ private val screenJson = Json { encodeDefaults = true }
  * 一概不碰（docs/remote-desktop-design.md §1.2）。
  */
 class ScreenStreamer(
-    private val capturer: Capturer,
+    private var capturer: Capturer,
     private val encoder: FrameEncoder,
-    tileSize: Int = TileDiffer.DEFAULT_TILE,
+    private val tileSize: Int = TileDiffer.DEFAULT_TILE,
 ) : AutoCloseable {
 
-    private val diff = TileDiffer(capturer.width, capturer.height, tileSize)
+    private var diff = TileDiffer(capturer.width, capturer.height, tileSize)
     private var seq = 0
 
     val width: Int get() = capturer.width
@@ -55,6 +55,29 @@ class ScreenStreamer(
 
     /** 客户端重连 / 请求关键帧：丢掉基线，下一帧整屏重发。 */
     fun requestFullFrame() = diff.reset()
+
+    /**
+     * **重建采集器** ✓✓（2026-09-25 加，有实测依据 ✓）。
+     *
+     * 为什么需要它 ✓：实测过 —— 采集流一旦卡住（`rc=5 等画面超时` ✓），**在同一个采集器上重试
+     * 54 次也不会自愈** ✗（一帧都没来 ✓）。也就是说"继续等"只是**拖时间** ✓，不会好 ✓。
+     * 而 macOS 上**重建一次采集流**（重新 init / 重新拿 filter）通常就能缓过来 ✓ ——
+     * 所以软超时攒到一定次数之后，该做的是**换一个采集器**，而不是接着等 ✗。
+     *
+     * ⚠️ **`diff` 必须跟着一起重建** ✓：它是按 [capturer] 的尺寸建的 ✓（`TileDiffer(width, height)` ✓）——
+     * 换了采集器（尤其是换了 maxWidth）尺寸就可能变 ✓，旧 differ 会判"帧大小不符"而把整条流拒掉 ✗
+     *（这个坑 2026-09-24 真踩过：省流量模式整条黑掉 ✓）。
+     *
+     * @return 新后端的名字 ✓（调用方拿去打日志 ✓）；重建失败则**保留旧的** ✓ 并把原因抛出去 ✓。
+     */
+    fun recreateCapturer(select: () -> Capturers.Selection): String {
+        val fresh = select()
+        val old = capturer
+        capturer = fresh.capturer
+        diff = TileDiffer(capturer.width, capturer.height, tileSize)
+        runCatching { old.close() }
+        return fresh.reason
+    }
 
     /**
      * @return 要发送的字节；**无变化时返回 null**。
