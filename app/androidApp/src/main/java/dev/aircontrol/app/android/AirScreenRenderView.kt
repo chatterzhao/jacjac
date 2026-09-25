@@ -666,6 +666,17 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * 只有真在桌面上点才知道偏了。
      */
     private fun sendTap(x: Float, y: Float, bitmap: Bitmap) {
+        // ⚠️⚠️ **三方几何都打出来** ✓✓（2026-09-26 加，有实测依据 ✓）：
+        // 归一化那个纯函数**已经证明是对的** ✓（等比/居中/黑边不发 ✓），
+        // 可真机上出现过"**两次不同的点击算出同一个归一化值**" ✗（都是 (0.592, 0.189) ✓）——
+        // 按公式这不可能 ✓ → 所以问题只可能在**喂给它的几何**上 ✓。
+        // 把这三个值一次打全 ✓：**控件尺寸**（Kuikly 给的 ✓）/ **帧尺寸**（帧头 ✓）/ **触点**（手势 ✓）——
+        // 谁没跟上（比如面板被键盘压扁了、控件却还报旧尺寸 ✓）一眼就能看出来 ✓。
+        android.util.Log.d(
+            TAG,
+            "点击几何：控件=${width}x$height 帧=${bitmap.width}x${bitmap.height}" +
+                " 触点=(${x.toInt()}, ${y.toInt()})",
+        )
         val point = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y)
         if (point == null) {
             // 点在黑边上（画面之外）：**不发**。夹住会让桌面"跟着动一下"，
