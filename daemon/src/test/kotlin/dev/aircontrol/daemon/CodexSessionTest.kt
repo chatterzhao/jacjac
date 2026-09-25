@@ -87,11 +87,15 @@ class CodexSessionTest {
             session.send("跑一下 date")
             waitFor { decision.exists() && decision.readText().isNotBlank() }
             assertEquals("accept", decision.readText(), "对端收到的必须是 accept")
+            // ⚠️ **结束通知要等** ✓✓（2026-09-25 修，它 flaky 过一次 ✓，而发版闸是"全量绿"✓）：
+            // 那条通知在**对端进程收尾之后**才到 ✓ —— 块一结束就断言会撞竞态 ✗
+            //（实测：全量里红一次 ✓、单独重跑三次全绿 ✓ = 典型的"跑得快就过、跑得慢就红" ✓）。
+            waitFor { events.any { it is CodexEvent.TurnFinished } }
         }
         assertTrue(
             events.any { it is CodexEvent.AgentText },
             "agent 的文本增量应当被翻成事件：$events",
-        )
+            )
         assertTrue(
             events.any { it is CodexEvent.TurnFinished },
             "这一轮应当有结束通知：$events",
