@@ -71,6 +71,19 @@ internal class MacHostInput : HostInput {
         fun CGEventSetLocation(event: Pointer?, location: CGPoint)
 
         /**
+         * **读当前光标位置** ✓✓（2026-09-25 加，为了做"注入自检" ✓）。
+         *
+         * 为什么需要它 ✓：`AXIsProcessTrusted()` 说"已授权"**不等于事件真能投进去** ✗✓ ——
+         * `CGEventPost` 在没授权时**不报错、只是什么也不发生** ✓（本文件第 24 行的原话 ✓）。
+         * 结果是：界面显示"屏幕控制：已授权" ✓，用户点了却毫无反应 ✗（"看起来成功了" ✓）。
+         * 自检的办法就是**真的投一个无害事件、再读回来看有没有生效** ✓✓。
+         *
+         * ⚠️ 返回的是**按值**的 `CGPoint` ✓ —— 和 [CGDisplayBounds] 一样，
+         * `CGPoint` 必须带 `Structure.ByValue` ✓（少了的后果见本文件的注释 ✓）。
+         */
+        fun CGEventGetLocation(event: Pointer?): CGPoint
+
+        /**
          * 给事件设修饰位（`CGEventFlags` 是 `uint64_t`，JNA 里用 `Long`）。
          *
          * ⚠️ 与方向键那次的区别：**这次有位级之外的行为证据** ——
@@ -251,12 +264,71 @@ internal class MacHostInput : HostInput {
     override val permissionSettings: String?
         get() = if (trusted) null else ACCESSIBILITY_SETTINGS_URL
 
+    /**
+     * **注入自检** ✓✓（2026-09-25 加 —— 治"能力位会说谎" ✓，这是真机实测逼出来的 ✓）。
+     *
+     * ## 为什么要它
+     *
+     * `AXIsProcessTrusted()` 说"已授权"**不等于事件真投得进去** ✗✓：
+     * `CGEventPost` 在没授权时**不报错、只是什么也不发生** ✓（本文件第 24 行的原话 ✓）。
+     * 实测就是这样 ✓：能力位报 `available=true` ✓，而 TextEdit 的**滚动条纹丝不动** ✗
+     *（判据是一个确定的数字：`scroll bar` 的值 ✓）。
+     *
+     * ## 办法：真投一个、再读回来
+     *
+     * 把光标往右挪 **1 像素** ✓ → 读回来看它动没动 ✓ → **再挪回去** ✓（不留痕迹 ✓）。
+     * 1 像素的抖动肉眼几乎不可见 ✓，但"动没动"这件事**只有真投递成功才会发生** ✓✓。
+     *
+     * ⚠️ **`by lazy`**：只做一次 ✓ —— 因为能力位会被**每 2 秒**问一次（管理窗口的刷新 ✓），
+     * 每次都抖光标就太过分了 ✗。授权变化要重启执行端才生效 ✓，所以"每进程一次"正好 ✓。
+     *
+     * @return `true` 真能注入 ✓ / `false` 系统说行但试了不行 ✗ / `null` 这台机器没有图形界面或库没加载 ✓
+     */
+    internal val injectionVerified: Boolean? by lazy {
+        runCatching {
+            val lib = cg ?: return@runCatching null
+            val bounds = screen ?: return@runCatching null
+            if (!trusted) return@runCatching false
+            val current = lib.CGEventGetLocation(lib.CGEventCreate(null))
+            if (current.x <= 0.0 && current.y <= 0.0) return@runCatching null
+            // ⚠️ **位移要够大、判定要拿"起点"比** ✗✓（2026-09-25 修，第一版在这儿栽了 ✓）：
+            // 第一版挪 **1 像素**、判定写成"和**目标**差 < 2" ✓ → `|473-474| = 1 < 2` ✓ →
+            // **明明没动也判成"真能注入"** ✗✓（假阳性 ✓，而且日志把实测坐标打出来了 ✓，
+            // 是那句"真能注入"和实测数字自相矛盾才露的馅 ✓）。
+            // 现在：**挪 5 像素** ✓（够判定 ✓、肉眼几乎看不出 ✓），判定用**离起点走了多远** ✓。
+            val delta = 5.0
+            val target = CGPoint().apply {
+                x = if (current.x + delta < bounds.first) current.x + delta else current.x - delta
+                y = current.y
+            }
+            post(lib, lib.CGEventCreateMouseEvent(null, kCGEventMouseMoved, target, 0))
+            Thread.sleep(40)
+            val after = lib.CGEventGetLocation(lib.CGEventCreate(null))
+            // 挪回去 ✓（不管成没成，都试着恢复原样 ✓）
+            post(lib, lib.CGEventCreateMouseEvent(null, kCGEventMouseMoved, current, 0))
+            val moved = kotlin.math.abs(after.x - current.x) >= delta - 1.0
+            println(
+                "[daemon] 注入自检：光标 (${current.x.toInt()},${current.y.toInt()}) → " +
+                    "期望 (${target.x.toInt()},${target.y.toInt()}) → 实测 (${after.x.toInt()},${after.y.toInt()})" +
+                    " → ${if (moved) "真能注入 ✓" else "投不进去 ✗（系统说已授权，但事件不生效 ✓）"}",
+            )
+            moved
+        }.getOrNull()
+    }
+
     override val click: HostInput.Capability = when {
         cg == null -> HostInput.Capability.no("加载 CoreGraphics 失败")
         screen == null -> HostInput.Capability.no("这台机器没有图形界面")
         !trusted -> HostInput.Capability.no(
             "缺「辅助功能」权限（和屏幕录制不是同一个）：" +
                 "系统设置 → 隐私与安全性 → 辅助功能 → 勾上运行执行端的那个程序",
+        )
+        // ⚠️⚠️ **别只信 `AXIsProcessTrusted()`** ✗✓（2026-09-25 修，真机实测逼出来的 ✓）：
+        // 它说"已授权"、而 `CGEventPost` 静默丢弃 —— 界面就会显示"已授权"、用户点了没反应 ✗。
+        injectionVerified == false -> HostInput.Capability.no(
+            "系统说已授权，但**注入自检没通过** ✗ —— 事件投不进去（多半是授权记在**旧版本**上）：" +
+                "系统设置 → 隐私与安全性 → 辅助功能 → 把 **AirControl 那条用「−」删掉**再加一次 ✓，" +
+                "给完**重启执行端** ✓",
         )
         else -> HostInput.Capability.ok("可以点击")
     }
@@ -265,6 +337,10 @@ internal class MacHostInput : HostInput {
         cg == null -> HostInput.Capability.no("加载 CoreGraphics 失败")
         !trusted -> HostInput.Capability.no(
             "缺「辅助功能」权限：系统设置 → 隐私与安全性 → 辅助功能",
+        )
+        injectionVerified == false -> HostInput.Capability.no(
+            "系统说已授权，但**注入自检没通过** ✗（事件投不进去）：" +
+                "系统设置 → 隐私与安全性 → 辅助功能 → 把 AirControl 那条**删掉再加一次** ✓",
         )
         else -> HostInput.Capability.ok("可以输入文字（任意 Unicode，不依赖键盘布局）")
     }
