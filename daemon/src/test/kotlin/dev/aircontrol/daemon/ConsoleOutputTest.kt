@@ -101,4 +101,42 @@ class ConsoleOutputTest {
             System.setErr(beforeErr)
         }
     }
+
+    /**
+     * ★★ **有真终端时也必须显式设一次** ✓✓（2026-09-25 加，用户实测"执行 bat 后几乎是乱码" ✓）。
+     *
+     * 为什么值得单测 ✓：原来那条路是 `if (consolePresent) return false` ✗ ——
+     * 等于假设"有终端时 JVM 会按控制台代码页来" ✓，而 **JDK 18 以后默认 stdout 是 UTF-8** ✗，
+     * 控制台却是 **GBK(936)** ✓ → 双击运行时满屏乱码 ✓。
+     *
+     * 判据用**字节** ✓，不用肉眼看控制台：「中」在 GBK 里是 `D6 D0` ✓，
+     * 在 UTF-8 里是 `E4 B8 AD` ✗ —— 这两个字节就是"乱码与否"的分界 ✓。
+     */
+    @Test
+    fun `有真终端时按控制台代码页设输出`() {
+        val savedOut = System.out
+        val savedErr = System.err
+        try {
+            assertTrue(
+                ConsoleOutput.normalize(consolePresent = true, codePage = 936),
+                "有真终端也必须显式设一次 ✓（否则 JDK18+ 的 UTF-8 默认值会和控制台的 GBK 打架 ✗）",
+            )
+            // 问不到代码页时**不硬编、不猜** ✓，维持现状 ✓
+            assertFalse(
+                ConsoleOutput.normalize(consolePresent = true, codePage = null),
+                "问不到控制台代码页就维持现状 ✓",
+            )
+            // 核心主张：按这个字符集写出来的中文，确实是 **GBK 字节** ✓
+            val sink = java.io.ByteArrayOutputStream()
+            ConsoleOutput.printStream(sink, java.nio.charset.Charset.forName("cp936")).print("中")
+            assertTrue(
+                byteArrayOf(0xD6.toByte(), 0xD0.toByte()).contentEquals(sink.toByteArray()),
+                "「中」在 GBK 里必须是 D6 D0 ✓（UTF-8 是 E4 B8 AD ✗ —— 那在 GBK 控制台上就是乱码 ✓）",
+            )
+        } finally {
+            System.setOut(savedOut)
+            System.setErr(savedErr)
+        }
+    }
+
 }
