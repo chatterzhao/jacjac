@@ -30,6 +30,17 @@ object InputStateFile {
         val textOk: Boolean,
         val textReason: String,
         val settingsUrl: String?,
+        /**
+         * **能不能看到画面**（= 「屏幕录制」权限 ✓，**和上面那个不是同一个** ✗✓）。
+         *
+         * 为什么要单独一栏 ✓（2026-09-25 加，用户实测反馈 ✓）：管理员窗口原来只显示
+         * "屏幕控制 / 文字输入" ✓ —— 这两个**都是「辅助功能」** ✓，而**「屏幕录制」从来没露过面** ✗✓ →
+         * 用户在系统设置里看到"AirControl 亮着" ✓，就以为那个开关管画面 ✗ → **怎么对都对不上** ✓。
+         * 现在两条权限**并排显示** ✓，各自说清自己缺不缺 ✓。
+         */
+        val screenOk: Boolean = true,
+        val screenReason: String = "",
+        val screenSettingsUrl: String? = null,
     ) {
         val allOk: Boolean get() = clickOk && textOk
     }
@@ -38,6 +49,8 @@ object InputStateFile {
         appendLine("click\t${if (s.clickOk) "ok" else "no"}\t${s.clickReason}")
         appendLine("text\t${if (s.textOk) "ok" else "no"}\t${s.textReason}")
         s.settingsUrl?.let { appendLine("settings\t$it") }
+        appendLine("screen\t${if (s.screenOk) "ok" else "no"}\t${s.screenReason}")
+        s.screenSettingsUrl?.let { appendLine("screen-settings\t$it") }
     }
 
     fun parse(text: String): InputState? {

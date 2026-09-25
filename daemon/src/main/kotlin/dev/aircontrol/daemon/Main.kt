@@ -3309,12 +3309,28 @@ fun main(args: Array<String>) {
 /** 把执行端当前的能力位翻成一个快照 ✓（服务写文件用 ✓；窗口只读不写 ✓）。 */
 private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState {
     val (click, text) = server.inputCapabilities()
+    // ⚠️ **「屏幕录制」和「辅助功能」不是同一个权限** ✗✓（2026-09-25 加，用户实测反馈 ✓）：
+    // 窗口原来只显示"屏幕控制/文字输入" ✓ —— 那两个**都是辅助功能** ✓，而**屏幕录制从来没露过面** ✗ →
+    // 用户在系统设置里看到"AirControl 亮着" ✓，就以为管画面 ✗ → 怎么对都对不上 ✓。
+    // 现在把这条也写进状态文件 ✓，窗口里**两条并排显示** ✓。
+    // ⚠️ 只有明确 false 才算缺 ✓ —— `null` 表示"这台机器根本不走这个权限"（Windows/Linux ✓ 或库没加载 ✓），
+    //    拿它当"缺权限"会吓人 ✗（判据：`permissionGranted()` 的语义就是"不确定 = null" ✓）。
+    val screenPerm = dev.aircontrol.daemon.screen.ScreenCaptureKitCapturer.permissionGranted()
+    val screenOk = screenPerm != false
     return InputStateFile.InputState(
         clickOk = click.available,
         clickReason = click.reason,
         textOk = text.available,
         textReason = text.reason,
         settingsUrl = if (click.available && text.available) null else server.permissionSettingsUrl(),
+        screenOk = screenOk,
+        screenReason = if (screenOk) {
+            ""
+        } else {
+            "缺「屏幕录制」权限（**和「辅助功能」不是同一个** ✗）：系统设置 → 隐私与安全性 → " +
+                "屏幕录制 → 勾上 AirControl（给完要**重启执行端**才生效 ✓）"
+        },
+        screenSettingsUrl = if (screenOk) null else dev.aircontrol.daemon.screen.SCREEN_RECORDING_SETTINGS_URL,
     )
 }
 

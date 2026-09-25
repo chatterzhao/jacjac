@@ -135,16 +135,29 @@ object AdminWindow {
             restartBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE
 
             val caps = InputStateFile.read(home.resolve(InputStateFile.FILE_NAME).toFile())
+            // ⚠️ **两条权限分开写清** ✓✓（2026-09-25 改，用户实测反馈 ✓）：
+            // 以前只显示"屏幕控制 / 文字输入" ✗ —— 那两个**都是「辅助功能」** ✓，而
+            // **「屏幕录制」从来没出现在界面上** ✗✓ → 用户在系统设置里看到"AirControl 亮着" ✓
+            // 就以为那个开关管画面 ✗ → 怎么对都对不上 ✓。现在**并列两行** ✓，缺哪个一目了然 ✓。
             capsLabel.text = when {
                 caps == null -> "（还没有能力位信息 —— 服务启动几秒后会写一份 ✓）"
-                caps.allOk -> "✅ 屏幕控制：已授权　　✅ 文字输入：已授权"
                 else -> buildString {
-                    append(if (caps.clickOk) "✅ 屏幕控制：已授权" else "⚠️ 屏幕控制：${caps.clickReason}")
-                    append("　　")
-                    append(if (caps.textOk) "✅ 文字输入：已授权" else "⚠️ 文字输入：${caps.textReason}")
+                    append(
+                        if (caps.screenOk) "✅ 看画面（屏幕录制）：已授权"
+                        else "⚠️ 看画面（屏幕录制）：${caps.screenReason}",
+                    )
+                    append("<br>")
+                    if (caps.clickOk && caps.textOk) {
+                        append("✅ 控制这台电脑（辅助功能）：已授权")
+                    } else {
+                        append("⚠️ 控制这台电脑（辅助功能）：")
+                        append(if (!caps.clickOk) caps.clickReason else caps.textReason)
+                    }
                 }
             }
-            settingsBtn.isVisible = caps?.settingsUrl != null
+            // Swing 的 JLabel 认简单 HTML ✓ —— 不包一层的话 `<br>` 会**原样显示**出来 ✗（这坑谁都踩过 ✓）
+            if (caps != null) capsLabel.text = "<html>" + capsLabel.text + "</html>"
+            settingsBtn.isVisible = caps?.settingsUrl != null || caps?.screenSettingsUrl != null
             settingsBtn.text = "去开权限"
         }
 
