@@ -55,6 +55,9 @@ internal class GdiCapturer(maxWidth: Int) : Capturer {
     }
 
 
+    /** 采集序号 ✓（只为了在日志里把"进/出"配上对 ✓）。 */
+    private val enterSeq = java.util.concurrent.atomic.AtomicLong()
+
     /** 桌面 DC ✓（**全程一个** ✓ —— 每帧要一个的话，几秒就把 GDI 资源耗光 ✓）。 */
     private val screenDc: Pointer = user32.GetDC(null)
         ?: throw IOException("拿不到桌面 DC（GetDC 返回空 ✓）——多半是没有桌面会话 ✓")
@@ -68,6 +71,13 @@ internal class GdiCapturer(maxWidth: Int) : Capturer {
     private val dib: Memory = Memory(width.toLong() * height * 4)
 
     override fun capture(): IntArray {
+        // ⚠️⚠️ **进入时也打一行** ✓✓（2026-09-26 加 —— 上一轮的教训 ✓）：
+        // 原来只在**完成时**打印 ✓ → 于是"进去了没出来"的那种卡死**什么都不会打印** ✗，
+        // 表现就是"一条慢帧都没有、但每拍都在超时" ✓（日志里 123 次挂住 ✓）。
+        // 现在进出各一行、带**单调编号** ✓ → **最后一条只有"进"没有"出"的编号**就是卡住的那一次 ✓。
+        val n = enterSeq.incrementAndGet()
+        val enterMs = System.currentTimeMillis()
+        println("[daemon] GDI #$n 进 ✓")
         // ⚠️⚠️ **不需要缩放时绝不能走 StretchBlt** ✗✓（2026-09-25 改 ✓ —— 实测教训）：
         // 第一版无条件 `StretchBlt` + `HALFTONE` ✓，结果 **1.4 fps** ✗
         //（日志：`20 帧 / 14.3 秒` ✓，目标是 5fps ✓）→ HALFTONE 是**重采样**路径 ✓，
@@ -114,6 +124,10 @@ internal class GdiCapturer(maxWidth: Int) : Capturer {
                     "（${width}x$height ✓）",
             )
         }
+        println(
+            "[daemon] GDI #$n 出 ✓（${System.currentTimeMillis() - enterMs} ms，" +
+                "${width}x$height）",
+        )
         return out
     }
 

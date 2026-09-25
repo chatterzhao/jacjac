@@ -90,6 +90,8 @@ class ScreenStreamer(
         // **没算上"等那条单线程采集线空出来"的时间** ✗（`withContext(captureDispatcher)` 的排队 ✓）。
         // 现在从**调用一开始**计时 ✓，四段分开：抓（含排队）/ 差分 / 转图 / 编码（逐块 JPEG ✓）。
         // 只在总耗时超过 1 秒时打印 ✓（正常一帧远小于它 ✓，打多了会把日志刷爆 ✗）。
+        val n = nextSeq.incrementAndGet()
+        println("[daemon] next #$n 进 ✓")
         val t0 = System.nanoTime()
         val pixels = capturer.capture()
         val t1 = System.nanoTime()
@@ -130,6 +132,9 @@ class ScreenStreamer(
         )
         return pack(header, payload.toByteArray())
     }
+
+    /** next 的序号 ✓（同样为了把"进/出"配上对 ✓）。 */
+    private val nextSeq = java.util.concurrent.atomic.AtomicLong()
 
     override fun close() {
         runCatching { encoder.close() }
