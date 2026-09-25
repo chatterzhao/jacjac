@@ -74,6 +74,20 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var inputCallback: KuiklyRenderCallback? = null
 
     /**
+     * **最近一次从执行端收到的能力** ✓✓（2026-09-26 加，真机定位 ✓）。
+     *
+     * 为什么必须有它 ✗：能力是执行端在 **attach 时推一次** ✓（走 [handleControl] ✓），
+     * 而 Kuikly 侧的字段**默认是 false** ✓、**视图子树一重建就回到默认** ✗
+     *（切视图 / 键盘弹起都会引起重建 ✓）→ 新注册回来的回调**永远等不到那一帧** ✗ →
+     * 屏幕上就会出现「**只能看，点不动**」✓，并且**输入框整个消失** ✓
+     *（`vif({ screenCanType })` ✓）。真机实测就是这个形状 ✓。
+     *
+     * 有了它 ✓：谁重新注册回调，就**立刻把最近一次能力喂给它** ✓ —— 重建不再丢状态 ✓。
+     * 没收到过就保持 null ✓（那就什么都不做 ✓，**不猜、也不撒谎** ✓）。
+     */
+    private var lastCapability: Map<String, Any>? = null
+
+    /**
      * 现在能不能点（执行端说的）。
      *
      * `@Volatile`：写在 socket 协程里，读在**主线程**的 `onTouchEvent` 里。
@@ -243,6 +257,9 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         }
         "input" -> {
             inputCallback = propValue as KuiklyRenderCallback
+            // ⚠️⚠️ **重建后立刻重放最近一次能力** ✓✓（见 [lastCapability] 的注释 ✓）——
+            // 不重放的话，这一份新回调会一直等到"下一次执行端推能力" ✓，而那只在 attach 时发生 ✗。
+            lastCapability?.let { cap -> inputCallback?.invoke(cap) }
             true
         }
         else -> super.setProp(propKey, propValue)
@@ -720,8 +737,8 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             "能力：click=$canClick openSettings=$canOpenSettings type=$canType 因为 $reason",
         )
         // ⚠️ 这条是在 socket 协程上（后台线程）调的 —— 只有后台线程才准碰 Kuikly。
-        inputCallback?.invoke(
-            mapOf(
+        // ⚠️ **先记账、再回调** ✓（顺序要紧：回调里可能又触发重建 ✓，那时要能立刻重放 ✓）
+        val capability = mapOf(
                 "canClick" to canClick,
                 "clickReason" to reason,
                 "canOpenSettings" to canOpenSettings,
@@ -729,9 +746,10 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 "typeReason" to typeReason,
                 "canCapture" to canCapture,
                 "captureReason" to captureReason,
-                "canOpenScreenSettings" to canOpenScreenSettings,
-            ),
+            "canOpenScreenSettings" to canOpenScreenSettings,
         )
+        lastCapability = capability
+        inputCallback?.invoke(capability)
     }
 
     /** 手指底下留个圈，让用户知道这一下发出去了（以及发到哪儿了）。 */
