@@ -190,8 +190,17 @@ object AdminWindow {
             }.start()
         }
         dirBtn.addActionListener {
-            runCatching { Desktop.getDesktop().open(home.toFile()) }
-                .onFailure { JOptionPane.showMessageDialog(frame, "打不开目录：${it.message}") }
+            // ⚠️ **必须用 `/usr/bin/open`** ✗✓（2026-09-25 修，实测踩到 ✓）：
+            // 原来用的是 `Desktop.getDesktop().open(...)` ✗ —— 在 macOS 上它走的是 **AppleScript** ✓，
+            // 于是系统弹出「**某个程序想使用 AppleScript**」的框 ✓，实测原话：
+            //     "An application in **Visual Studio Code** wants to use AppleScript." ✗✓
+            //（因为 app 当时是从 VS Code 的终端里 `open` 起来的 ✓，负责人就成了 VS Code ✓）
+            // → 用户**完全看不懂**（"VS Code 关我什么事？"✓），而且点「不允许」之后
+            //   这个按钮**静默失效** ✗（项目最忌讳的"点了没反应" ✗）。
+            // 隔壁「去开权限」的注释里**早就写下这条教训**了 ✓ —— 这里跟着照做 ✓。
+            runCatching {
+                ProcessBuilder("/usr/bin/open", home.toFile().absolutePath).start()
+            }.onFailure { JOptionPane.showMessageDialog(frame, "打不开目录：${it.message}") }
         }
         refreshBtn.addActionListener { refresh() }
         // 「去开权限」：**必须用 /usr/bin/open** ✓ —— 项目在 macOS 上踩过 `Desktop.browse`
