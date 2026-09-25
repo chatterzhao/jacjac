@@ -259,6 +259,16 @@ class DaemonServer(
      * `/local/code` 那个**只认本机**的入口来切 ✓（见 [handleLocalCode] ✓）。
      */
     private val connectCode: ConnectCode = ConnectCode(DaemonCodeSource(pin, perm)),
+
+    /**
+     * 连接卡的**地址行** ✓（`printConnectCard` 在启动时顺手存进来 ✓）。
+     *
+     * 为什么要存 ✓：换码之后要把卡片**重写一份** ✓（不然窗口读到的还是旧码 ✗ ——
+     * "明明换了码，界面上还是旧的" ✓ 正是本项目最难查的那类 ✗）。而重写需要地址 ✓，
+     * 地址是那个函数算出来的 ✓（见它上面的注释：只有它同时握着"码"和"地址" ✓）。
+     */
+    @Volatile
+    var connectCardRows: List<Triple<String, String, String>> = emptyList(),
     /**
      * 本地控制令牌 ✓。见 [LocalToken] ✓。
      *
@@ -2893,6 +2903,25 @@ class DaemonServer(
      * 参数走**查询串** ✓（`?action=switch&mode=perm` ✓）—— 比收 JSON 少一层出错的余地 ✓，
      * 而且 `curl` 就能试 ✓（排查时很值 ✓）。
      */
+    /**
+     * **把连接卡按当前选中的码重写一份** ✓✓（2026-09-25 加）。
+     *
+     * 窗口显示的就是这张卡 ✓（`ConnectCardFile` ✓）—— 换了码不重写 ✗，
+     * 用户看到的就还是旧的 ✓，然后拿着旧码连不上 ✓，最后怀疑"这功能是坏的" ✗。
+     */
+    private fun refreshConnectCardForCurrentMode() {
+        val rows = connectCardRows
+        if (rows.isEmpty()) return
+        ConnectCardFile.write(
+            // ⚠️ `write` 收的是 **File** 不是 Path ✓ —— 第一次漏了 `.toFile()` ✗，
+            // 报错是 "Argument type mismatch: actual type is 'java.nio.…'" ✓（编译器的原话 ✓）。
+            defaultHome().resolve(ConnectCardFile.FILE_NAME).toFile(),
+            connectCode.current,
+            rows,
+            null,
+        )
+    }
+
     private suspend fun ApplicationCall.handleLocalCode() {
         // ⚠️ **两个来源都看** ✓（2026-09-25 实测踩到 ✓）：第一次只看了 `origin.remoteHost` ✗，
         // 结果**从 127.0.0.1 发来的请求也被挡了** ✗✓ —— 光看名字猜不出它到底返回什么 ✓，
@@ -2953,8 +2982,8 @@ class DaemonServer(
                 return
             }
         }
-        // ⚠️ 连接卡的刷新**还没做** ✗（下一轮跟窗口 UI 一起 ✓）——
-        // 现在换了码之后，`connect.txt` 里还是旧的 ✓，窗口要读到新码得等这个补上 ✓。
+        // 换了码就把卡片重写一份 ✓ —— 窗口读的就是那张卡 ✓（见 [refreshConnectCardForCurrentMode] ✓）。
+        runCatching { refreshConnectCardForCurrentMode() }
         respondText(
             "{\"mode\":\"${if (connectCode.mode == CodeMode.TEMP) "temp" else "perm"}\"," +
                 "\"code\":\"${connectCode.current}\"," +
@@ -3613,6 +3642,8 @@ private fun printConnectCard(port: Int, pin: PinCode, server: DaemonServer): Lis
     //
     // 写在这里而不是启动处：**只有这一个函数同时握着"码"和"地址行"** ✓ ——
     // 换个地方写就得再算一遍地址 ✗，而"窗口里显示的码连不上"是最难查的那种 ✗。
+    // 顺手把地址行交给 server 存着 ✓ —— 换码时要用它重写卡片 ✓（见 refreshConnectCardForCurrentMode ✓）。
+    server.connectCardRows = rows.map { Triple(it.label, it.host, it.note) }
     ConnectCardFile.write(
         InstanceHome.file(ConnectCardFile.FILE_NAME),
         pin.code,
