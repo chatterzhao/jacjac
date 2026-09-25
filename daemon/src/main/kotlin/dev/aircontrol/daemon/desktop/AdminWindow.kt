@@ -11,6 +11,7 @@ import javax.swing.BorderFactory
 import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JFrame
+import javax.swing.ImageIcon
 import javax.swing.JLabel
 import javax.swing.JOptionPane
 import javax.swing.JPanel
@@ -389,15 +390,25 @@ object AdminWindow {
             cardPanel.add(JPanel().apply { preferredSize = java.awt.Dimension(1, 6); isOpaque = false })
             if (card.uri != null) {
                 cardPanel.add(JLabel("扫码连接：").apply { font = font.deriveFont(Font.BOLD, 12f) })
-                val qrArea = JTextArea(runCatching { dev.aircontrol.daemon.pairing.PairingQr.renderAscii(card.uri!!) }.getOrDefault("（二维码画不出来）")).apply {
-                    isEditable = false
-                    // 字号要**够小**才装得下整张二维码 ✓（等宽 ✓ 不然会歪 ✗）
-                    font = Font(Font.MONOSPACED, Font.PLAIN, 7)
-                    background = Color.WHITE
-                    lineWrap = false
-                    isOpaque = true
+                // ⚠️⚠️ **必须用位图，不能用 ASCII 字符画** ✗✓（2026-09-25 改，用户实测"扫码没反应" ✓）：
+                // 字符画那张**实测解不出来**（`NotFoundException` ✓，见 `PairingQrTest` 里那条
+                // "ascii qr is font-dependent" ✓）—— 因为模块方不方正取决于**字体格子宽高比** ✓，
+                // 那是我们控制不了的 ✓。位图按像素画 ✓，必然是方的 ✓，而且能指定大小 ✓。
+                // 顺带解决"这块太高把日志挤没了" ✓（用户第 4 条反馈 ✓）：位图是**固定 220px** ✓，
+                // 比原来十几行字符矮得多 ✓，日志能拿回自己的空间 ✓。
+                val qrImage = runCatching {
+                    dev.aircontrol.daemon.pairing.PairingQr.renderImage(card.uri!!, targetSize = 220)
+                }.getOrNull()
+                if (qrImage != null) {
+                    cardPanel.add(
+                        JLabel(ImageIcon(qrImage)).apply {
+                            alignmentX = java.awt.Component.LEFT_ALIGNMENT
+                            toolTipText = "手机扫码即连 ✓（扫不动就把下面那行连接串复制过去 ✓）"
+                        },
+                    )
+                } else {
+                    cardPanel.add(JLabel("（二维码画不出来 —— 用下面那行连接串 ✓）").apply { foreground = Color.GRAY })
                 }
-                cardPanel.add(qrArea)
                 cardPanel.add(
                     JLabel("<html><body style='width:520px'>" + card.uri + "</body></html>").apply {
                         font = font.deriveFont(10f)

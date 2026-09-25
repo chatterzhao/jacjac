@@ -231,7 +231,13 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                     .setPrompt("对准执行端显示的二维码")
                     // 竖屏锁死：二维码贴在电脑屏幕上，横竖晃容易对不上焦
-                    .setOrientationLocked(true)
+                        // ⚠️ **锁"竖屏"** ✓✓（2026-09-25 改，用户反馈 ✓："移动端，扫码界面**不要自动旋转屏幕**" ✓）——
+                        // 原来只有 `setOrientationLocked(true)` ✗：它锁的是**当前方向** ✓，
+                        // 手机本来就横着时就锁成**横屏** ✗，不是用户要的 ✓。
+                        // ⚠️ 竖屏改用**清单**锁 ✓（`ScanOptions` 在 4.3.0 里**没有** `setScreenOrientation` ✗，
+                        // 而且清单里 lock 更可靠 ✓ —— 见 AndroidManifest 里那个 activity 的 `screenOrientation="portrait"` ✓）。
+                        // `setOrientationLocked(true)` 保留 ✓：它管"扫码界面内部不再跟着转" ✓。
+                        .setOrientationLocked(true)
                     .setBeepEnabled(false),
             )
         }

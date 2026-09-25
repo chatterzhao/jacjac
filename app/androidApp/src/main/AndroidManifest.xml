@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- daemon 走 WebSocket，需要联网 -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -35,6 +36,19 @@
                 <data android:scheme="aircontrol" />
             </intent-filter>
         </activity>
+        <!-- ⚠️⚠️ **扫码界面要单独配主题** ✓✓（2026-09-25 加，用户反馈 ✓：
+             "扫码界面左上角或者右上角要有个 x 关闭扫码界面" ✓）。
+             根因 ✓：application 用的是 `Theme.AppCompat.NoActionBar` ✗（Kuikly 页面要全屏 ✓），
+             而 zxing 的 CaptureActivity 靠**标题栏**显示那个返回/关闭按钮 ✓ —— 标题栏被藏了，
+             用户就**什么也点不到** ✗，只能靠系统返回手势 ✓（不是他要的 ✓）。
+             所以这里给**它自己**一个带 ActionBar 的主题 ✓。 -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            tools:replace="android:screenOrientation,android:theme" />
+
     </application>
 
 </manifest>
