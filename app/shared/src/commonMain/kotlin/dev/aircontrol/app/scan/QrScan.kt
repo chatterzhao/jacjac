@@ -38,6 +38,26 @@ object ScanBridge {
     /** 宿主注册的启动器：真正去调起扫码界面。 */
     var launcher: (() -> Unit)? = null
 
+    /**
+     * ⚠️ **宿主注册了没** ✓✓（2026-09-25 加，用户报"扫码没反应" ✓）——
+     * 页面侧拿这个先判一句 ✓：没注册的话**连相机都不会开** ✗，用户却只会看到"没反应" ✓。
+     * 说出来，比让他猜强 ✓。
+     */
+    fun hasLauncher(): Boolean = launcher != null
+
+    /** ⚠️ **真调起了没** ✓（宿主那边一进 launcher 就置位 ✓）—— 用来区分
+     * "相机根本没开" ✗ 和 "开了但没扫到" ✓，这两种在用户眼里都是"没反应" ✓。 */
+    @Volatile
+    private var launchedFlag = false
+
+    /** 供宿主在 launcher 里调一下 ✓。 */
+    fun markLaunched() {
+        launchedFlag = true
+    }
+
+    /** 页面侧问"到底调起了没" ✓。 */
+    fun wasLaunched(): Boolean = launchedFlag
+
     @Volatile
     private var result: String? = null
 

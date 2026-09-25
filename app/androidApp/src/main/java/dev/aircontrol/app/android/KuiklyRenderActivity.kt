@@ -226,6 +226,9 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
                 .onFailure { android.util.Log.w("AirControl", "upload launcher 起不来", it) }
         }
         ScanBridge.launcher = {
+                // ⚠️ **先置位再拉起** ✓（用户报"没反应" ✓）—— 这样页面就能区分
+                // "相机根本没开" ✗ 和 "开了但没扫到" ✓，而不是两种都只看到"没反应" ✓。
+                ScanBridge.markLaunched()
             scanLauncher.launch(
                 ScanOptions()
                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
