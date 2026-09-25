@@ -188,6 +188,41 @@ interface HostInput : AutoCloseable {
         }
 
         /**
+         * **"光标真的挪过去了吗"** —— 纯函数，单独测 ✓（2026-09-25 加）。
+         *
+         * ## 为什么要把它单独拎出来
+         *
+         * 注入自检的第一版在这儿栽过 ✗：位移只有 **1 像素**、判定却写成
+         * "**和目标的距离 < 2**" ✓ → `|473-474| = 1 < 2` ✓ → **明明没动，却判成"真能注入"** ✗✓
+         *（假阳性 ✓，害得"能力位会说谎"这个毛病又多活了一轮 ✓）。
+         *
+         * ## 判据（写清楚，免得再写反）
+         *
+         * **看"离起点走了多远"，不看"离目标多近"** ✓：
+         * 只要**任一轴**离起点走了至少 `delta - 1` ✓ 就算真的挪动了 ✓；
+         * 反过来，"离目标很近"这件事，在 `delta` 很小时**根本区分不出"没动"** ✗✓。
+         *
+         * @param delta 我们**期望**它挪多少（自检里是 5 像素 ✓）
+         */
+        fun injectionMoved(
+            beforeX: Double,
+            beforeY: Double,
+            afterX: Double,
+            afterY: Double,
+            delta: Double,
+        ): Boolean {
+            // ⚠️ **`delta` 太小就一律判"没动"** ✗✓（2026-09-25 修，是被自己的单测抓出来的 ✓）：
+            // 原来只写了 `>= delta - 1` ✓ → `delta = 1` 时阈值成了 **0** ✓ →
+            // **一步都没走也满足** ✗✓（假阳性原封不动地又活了一遍 ✓）。
+            // 位移不到 2 像素的探针**本来就证明不了任何事** ✓ —— 与其给个不可靠的结论，
+            // 不如老实说"这次没验出来" ✓（自检里用的就是 5 像素 ✓）。
+            if (delta < 2.0) return false
+            val dx = kotlin.math.abs(afterX - beforeX)
+            val dy = kotlin.math.abs(afterY - beforeY)
+            return maxOf(dx, dy) >= delta - 1.0
+        }
+
+        /**
          * 按平台挑一个实现。
          *
          * **不支持的平台返回 [UnsupportedHostInput]**，而不是 null ——

@@ -306,7 +306,7 @@ internal class MacHostInput : HostInput {
             val after = lib.CGEventGetLocation(lib.CGEventCreate(null))
             // 挪回去 ✓（不管成没成，都试着恢复原样 ✓）
             post(lib, lib.CGEventCreateMouseEvent(null, kCGEventMouseMoved, current, 0))
-            val moved = kotlin.math.abs(after.x - current.x) >= delta - 1.0
+            val moved = HostInput.injectionMoved(current.x, current.y, after.x, after.y, delta)
             println(
                 "[daemon] 注入自检：光标 (${current.x.toInt()},${current.y.toInt()}) → " +
                     "期望 (${target.x.toInt()},${target.y.toInt()}) → 实测 (${after.x.toInt()},${after.y.toInt()})" +
