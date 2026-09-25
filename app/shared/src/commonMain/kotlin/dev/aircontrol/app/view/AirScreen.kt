@@ -65,13 +65,13 @@ class AirScreenView : DeclarativeBaseView<AirScreenAttr, AirScreenEvent>() {
      * ⚠️ 走的是 `CGEventKeyboardSetUnicodeString` 那条原语，**不是模拟按键序列**：
      * 后者打不出中文、非美式键盘全错。
      */
-    fun typeText(value: String) {
+    fun typeText(value: String, mods: List<String> = emptyList()) {
         if (value.isEmpty()) return
         performTaskWhenRenderViewDidLoad {
             // 报文形状是 `{"type":"text","text":…}`；这里只把参数包成 `{"text":…}`，
             // **转义由 [screenTypeParams] 负责**（引号/反斜杠/换行/控制字符，8 条用例钉着）。
             // 原生侧再解一次、重新拼报文（那边用 org.json）。
-            renderView?.callMethod("type", screenTypeParams(value))
+            renderView?.callMethod("type", screenTypeParams(value, mods))
         }
     }
 

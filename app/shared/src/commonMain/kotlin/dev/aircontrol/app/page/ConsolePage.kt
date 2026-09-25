@@ -2014,7 +2014,8 @@ internal class ConsoleCtx(private val pagerId: String) {
     fun typeIntoHost() {
         val value = screenTypeDraft
         if (value.isEmpty()) return
-        screenRef?.view?.typeText(value)
+        // 带上屏幕上按着的修饰键 ✓ —— 有 CTRL 时执行端会按"按键组合"送 ✓（Ctrl+A / Ctrl+C ✓）
+        screenRef?.view?.typeText(value, screenMods())
         screenTypeDraft = ""
         runCatching { screenTypeRef?.view?.setText("") }
         // 打出去的字**落在执行端的焦点上**，手机这边看不见结果 —— 所以给一句回执。

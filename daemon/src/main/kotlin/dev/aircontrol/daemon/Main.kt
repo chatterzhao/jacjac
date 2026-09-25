@@ -1515,7 +1515,21 @@ class DaemonServer(
             // 打字。**任意 Unicode**，不依赖宿主键盘布局
             "text" -> {
                 val value = obj["text"]?.jsonPrimitive?.contentOrNull ?: return
-                hostInput.typeText(value)
+                // ⚠️⚠️ **带修饰键时改送"按键事件"** ✓✓（2026-09-26 加 ✓）：这样才能发 **Ctrl+A / Ctrl+C** ✓。
+                // 为什么不能只靠 `typeText` ✗：那条路是"**任意 Unicode、不依赖宿主键盘布局**" ✓ ——
+                // 它**表达不了"按着 Ctrl"** ✗（`typeText("a")` 就是打出一个 a ✓，跟 Ctrl 无关 ✓）。
+                // 所以分两条 ✓：**有修饰键 → 一个字符一次按键事件** ✓（`HostInput.key` 本来就支持修饰键 ✓）；
+                //            **没有修饰键 → 照旧走 `typeText`** ✓（那条路更稳、能吃任意 Unicode ✓）。
+                val mods = obj["mods"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+                if (mods.isEmpty()) {
+                    hostInput.typeText(value)
+                } else {
+                    for (ch in value) hostInput.key(ch.toString(), mods)
+                    println(
+                        "[daemon] /screen 按键组合 ${mods.joinToString("+")}+${value.take(20)}" +
+                            "（${value.length} 个字符 ✓）",
+                    )
+                }
                 // 和点击一样：**每次都打一行**。这条日志是"那串字到底送到没有"的唯一凭证
                 // （注入到的是**当前焦点**，焦点在哪个窗口由用户决定，日志里带上原文才追得回来）。
                 println(

@@ -15,7 +15,14 @@ package dev.aircontrol.app.view
  * ⚠️ 控制字符（U+0000–U+001F）**必须转义** —— JSON 规范不允许字符串里出现裸控制字符，
  * 而终端里复制粘贴带个 `\u0007` 是常事。
  */
-internal fun screenTypeParams(value: String): String = """{"text":"${jsonEscape(value)}"}"""
+internal fun screenTypeParams(value: String, mods: List<String> = emptyList()): String =
+    if (mods.isEmpty()) {
+        """{"text":"${jsonEscape(value)}"}"""
+    } else {
+        // ⚠️ **带修饰键时把 mods 一起发** ✓✓（2026-09-26 加 ✓）：执行端收到就会**按"按键事件"送** ✓，
+        // 于是 `Ctrl+A` / `Ctrl+C` 这种组合才发得出去 ✓（`text` 那条路只认字符、表达不了修饰键 ✗）。
+        """{"text":"${jsonEscape(value)}","mods":[${mods.joinToString(",") { "\"${jsonEscape(it)}\"" }}]}"""
+    }
 
 /** JSON 字符串内容的转义（不含两端引号）。**纯函数，单独测。** */
 internal fun jsonEscape(value: String): String = buildString(value.length + 8) {
