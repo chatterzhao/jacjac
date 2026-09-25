@@ -74,6 +74,17 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/input"
 cp "$DIST"/lib/*.jar "$WORK/input/"
 
+# ⚠️⚠️ **原生库也要拷进去** ✗✓（2026-09-25 修，这是个"发给所有人的 dmg 都带着"的 bug ✓）：
+# 原来只 `cp lib/*.jar` ✗ → `libaircontrol_capture.dylib` **被漏掉** ✓ → 装出来的 app 里
+# **找不到原生采集库** ✗（日志：`原生采集不可用（未找到原生采集库 libaircontrol_capture.dylib）` ✓）→
+# 只能降级到 AWT ✓ → 而 AWT 在这类机器上**会挂住** ✗（不报错也不返回 ✓）→ **画面永远出不来** ✗✓。
+# 为什么放这儿就对 ✓：`Capturer.NativeLibrary.resolve()` 是按 **classpath 里每个 jar 的同级目录**
+# 找它的 ✓（`File(jar).parentFile/libaircontrol_capture.dylib` ✓），而 `--input` 里的东西正好都进
+# `Contents/app/` ✓ —— 也就是 jar 的同级 ✓✓。
+cp "$DIST"/lib/*.dylib "$WORK/input/" 2>/dev/null || true
+cp "$DIST"/lib/*.so    "$WORK/input/" 2>/dev/null || true
+cp "$DIST"/lib/*.dll   "$WORK/input/" 2>/dev/null || true
+
 # vendor 从哪来：优先用刚打的 zip 里的，其次用工作区里的
 VENDOR=""
 # zip 可能在两处：本地是 build/release/，**CI 里 release.yml 把它放在仓库根目录**。

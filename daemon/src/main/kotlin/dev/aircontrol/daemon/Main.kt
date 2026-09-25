@@ -1226,7 +1226,8 @@ class DaemonServer(
                                 }
                             }
                             if (failures >= SCREEN_CAPTURE_FAILURE_LIMIT || softFailures >= SOFT_FAILURE_LIMIT) {
-                                println("[daemon] /screen 连续采集失败 $failures 次，结束本连接：$e")
+                                println("\n[daemon] /screen 收摊：硬失败 $failures 次、软超时 $softFailures 次（软超时上限 $SOFT_FAILURE_LIMIT ✓）→ 结束本连接：$e"，
+                                )
                                 runCatching { sendJson(Error("E_SCREENSHOT", e.message ?: "capture failed")) }
                                 break
                             }
