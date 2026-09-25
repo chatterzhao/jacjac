@@ -42,8 +42,29 @@ object AdminWindow {
 
     fun show(home: Path, port: Int?) {
         SwingUtilities.invokeLater {
+            useSystemLookAndFeel()
             runCatching { build(home, port) }
                 .onFailure { println("[admin] 管理窗口没起来：${it.message}") }
+        }
+    }
+
+    /**
+     * **换成系统外观** ✓✓（2026-09-25 加，用户说"UI 太丑" ✓ —— 这条是头号原因 ✓）。
+     *
+     * 以前整个项目**没设过外观** ✗ → Swing 用的是 Java 默认的 **Metal** ✓ ——
+     * 那种灰扑扑的九十年代样子 ✓，和 macOS 上任何一个正常应用摆在一起都很扎眼 ✓。
+     * 设成系统外观之后 macOS 上就是 **Aqua** ✓：原生按钮 ✓、原生滚动条 ✓、系统字体 ✓。
+     *
+     * ⚠️ **必须在创建任何组件之前调** ✓（Swing 的外观是全局的、且只在组件创建时读取 ✓）——
+     * 所以放在 `invokeLater` 的第一行 ✓。
+     * ⚠️ 失败**不能影响窗口** ✓（`runCatching` 包住 ✓）：拿不到系统外观就退回默认的 ✓，
+     * 丑一点总比开不出来强 ✓。
+     */
+    private fun useSystemLookAndFeel() {
+        runCatching {
+            javax.swing.UIManager.setLookAndFeel(
+                javax.swing.UIManager.getSystemLookAndFeelClassName(),
+            )
         }
     }
 
@@ -58,18 +79,28 @@ object AdminWindow {
         stateLabel.font = stateLabel.font.deriveFont(Font.BOLD, 14f)
         root.add(stateLabel, BorderLayout.NORTH)
 
-        val mid = JPanel(GridLayout(2, 1, 0, 8))
-        val cardArea = JTextArea(5, 46).apply {
+        // ⚠️ **卡片和日志不再对半分** ✓✓（2026-09-25 改，用户说"UI 太丑" ✓）：
+        // 原来 `GridLayout(2,1)` 是**各占一半** ✗ → 卡片（就五六行 ✓）被拉得空荡荡 ✓、
+        // 日志（真正要看的 ✓）反而只有半屏 ✓ —— 比例完全反了 ✓。
+        // 现在：卡片按**内容高度**给 ✓、日志吃掉剩下的全部 ✓✓。
+        val mid = JPanel(BorderLayout(0, 8))
+        val cardArea = JTextArea(6, 46).apply {
             isEditable = false
             font = Font(Font.MONOSPACED, Font.PLAIN, 12)
             background = Color(0xF7, 0xF7, 0xF7)
+            // 卡片不换行 ✓（地址那几行本来就长 ✓，换行反而更难抄 ✓）
+            lineWrap = false
         }
         val logArea = JTextArea(8, 46).apply {
             isEditable = false
-            font = Font(Font.MONOSPACED, Font.PLAIN, 11)
+            // 11 → **12** ✓：原来那号字在 Retina 上小得费眼 ✓（用户说丑 ✓，小字是原因之一 ✓）
+            font = Font(Font.MONOSPACED, Font.PLAIN, 12)
+            lineWrap = false
         }
-        mid.add(JScrollPane(cardArea))
-        mid.add(JScrollPane(logArea))
+        val cardScroll = JScrollPane(cardArea)
+        cardScroll.preferredSize = java.awt.Dimension(560, 132)
+        mid.add(cardScroll, BorderLayout.NORTH)
+        mid.add(JScrollPane(logArea), BorderLayout.CENTER)
         root.add(mid, BorderLayout.CENTER)
 
         // 能力位（屏幕控制 / 文字输入 ✓）—— 由**服务**写进 input.txt ✓，窗口只读 ✓。
@@ -96,7 +127,7 @@ object AdminWindow {
             "<html>关闭这个窗口时会问一句：<b>一起退出服务进程</b>，还是<b>只关这个窗口</b> ✓（可记住 ✓）</html>",
         )
         hint.foreground = Color.GRAY
-        hint.font = hint.font.deriveFont(11f)
+        hint.font = hint.font.deriveFont(12f)
 
         val south = JPanel(GridLayout(3, 1, 0, 6))
         south.add(capsLabel)
