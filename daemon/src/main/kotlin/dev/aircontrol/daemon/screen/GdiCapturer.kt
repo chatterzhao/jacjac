@@ -74,12 +74,17 @@ internal class GdiCapturer(maxWidth: Int) : Capturer {
         // 即使源和目标一样大也走慢路 ✓；而抓屏这条路上"不缩放"才是常态 ✓
         //（`maxWidth` 一般就等于桌面宽 ✓）。所以：**同尺寸走 `BitBlt`** ✓（纯内存拷贝 ✓），
         // 只有真的要缩小时才付 HALFTONE 的代价 ✓。
+        // ⚠️ **分阶段计时** ✓✓（2026-09-26 加 —— 用来定位"单次采集为什么会挂过 20 秒" ✗）：
+        // 实测过正常情况下一帧约 400ms ✓，所以**只在超过 1 秒时才打日志** ✓（不然会把日志刷爆 ✗）。
+        // 三段的耗时分开记 ✓：blt（拷像素）/ dib（转 DIB）/ conv（逐像素转 ARGB ✓）。
+        val t0 = System.nanoTime()
         val ok = if (width == srcWidth && height == srcHeight) {
             gdi32.BitBlt(memDc, 0, 0, width, height, screenDc, 0, 0, SRCCOPY)
         } else {
             gdi32.SetStretchBltMode(memDc, HALFTONE)
             gdi32.StretchBlt(memDc, 0, 0, width, height, screenDc, 0, 0, srcWidth, srcHeight, SRCCOPY)
         }
+        val t1 = System.nanoTime()
         if (!ok) throw IOException("抓屏调用失败 ✓（没有桌面会话时常见 ✓）")
 
         val info = BITMAPINFO().apply {
@@ -88,6 +93,7 @@ internal class GdiCapturer(maxWidth: Int) : Capturer {
             bmiHeader.biHeight = -height
         }
         val lines = gdi32.GetDIBits(memDc, bitmap, 0, height, dib, info, DIB_RGB_COLORS)
+        val t2 = System.nanoTime()
         if (lines == 0) throw IOException("GetDIBits 一行都没拿到 ✓")
 
         val out = IntArray(width * height)
@@ -98,6 +104,15 @@ internal class GdiCapturer(maxWidth: Int) : Capturer {
             val r = bytes[i * 4 + 2].toInt() and 0xFF
             // GDI 给的是 BGRA ✓ → 我们统一用 ARGB ✓（和 macOS 那条保持一致 ✓）
             out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val t3 = System.nanoTime()
+        val totalMs = (t3 - t0) / 1_000_000
+        if (totalMs > 1000) {
+            println(
+                "[daemon] GDI 慢帧 $totalMs ms：抓屏=${(t1 - t0) / 1_000_000}ms " +
+                    "取位=${(t2 - t1) / 1_000_000}ms 转ARGB=${(t3 - t2) / 1_000_000}ms " +
+                    "（${width}x$height ✓）",
+            )
         }
         return out
     }

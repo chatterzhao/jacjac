@@ -301,7 +301,11 @@ object Capturers {
     ): Selection {
         val native = runCatching { nativeFactory(maxWidth) }
         native.getOrNull()?.let {
-            return Selection(it, "ScreenCaptureKit 原生采集（${it.width}x${it.height}，maxWidth=$maxWidth）")
+            return Selection(it, // ⚠️ **别写死后端名** ✗✓（2026-09-25 修，Windows 实测暴露 ✓）：
+                // 原来这里写死 "ScreenCaptureKit 原生采集…" ✓ —— 于是**在 Windows 上**（走的是 GDI ✓）
+                // 日志里也照样报 ScreenCaptureKit ✗，用户/我自己都会被带偏 ✓。
+                // 现在用采集器**自己声明的** backend ✓（能力必须说出来、且**不许撒谎** ✓）。
+                "${it.backend}（${it.width}x${it.height}，maxWidth=$maxWidth）")
         }
         val nativeError = native.exceptionOrNull()
         if (!allowAwt) {
