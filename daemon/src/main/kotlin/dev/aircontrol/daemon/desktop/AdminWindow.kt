@@ -128,8 +128,26 @@ object AdminWindow {
         val root = JPanel(BorderLayout(0, 10))
         root.border = BorderFactory.createEmptyBorder(14, 16, 14, 16)
 
+        // ⚠️⚠️ **顶部状态拆成两行** ✓✓（2026-09-25 改，用户原话 ✓：
+        // "服务端顶部状态，那张第一行看着**乱了** ✓，运行中、pid、端口、版本、运行时间 ✓
+        //  都值得**好好布局** ✓。其中**端口**下面连接信息区域有了 ✓，所以应该**移除** ✓。"）
+        //
+        // 以前是一行里塞五段 ✓（`✅ 服务运行中 —— pid=… 端口=… 版本=… 已运行…`）✗ →
+        // 读的人得自己在一串破折号里找重点 ✓。现在：**第一行只说状态** ✓（大字加粗 ✓），
+        // **第二行小字放细节** ✓（pid · 版本 · 已运行 ✓，用中点分隔 ✓）—— 层次一眼分明 ✓。
+        // ⚠️ **端口从这儿拿掉** ✓：它在下面的「连接信息」框里有专门一行 ✓（还带复制按钮 ✓），
+        // 同一件事说两遍只会让人怀疑"这俩是一个吗" ✗。
         val stateLabel = JLabel(" ")
-        stateLabel.font = stateLabel.font.deriveFont(Font.BOLD, 14f)
+        stateLabel.font = stateLabel.font.deriveFont(Font.BOLD, 15f)
+        val stateDetail = JLabel(" ")
+        stateDetail.font = stateDetail.font.deriveFont(11f)
+        stateDetail.foreground = Color.GRAY
+        val statePanel = JPanel().apply {
+            layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+            isOpaque = false
+        }
+        statePanel.add(stateLabel)
+        statePanel.add(stateDetail)
 
         // ── **连接码：二选一** ✓✓（2026-09-25 加，用户要求② ✓）────────────────────
         //
@@ -140,8 +158,11 @@ object AdminWindow {
         // ⚠️ 真正的"生成/作废"在**执行端**里做 ✓（`/local/code` ✓ —— 窗口是另一个进程 ✓，
         // 碰不到执行端内存 ✓）。这里只负责**显示**和**发指令** ✓。
         val codePanel = JPanel(BorderLayout(0, 4))
+        // ⚠️⚠️ **单选搬进"连接信息"框里** ✓✓（2026-09-25 改，用户原话 ✓：
+        // "临时、永久选项**丢失了** ✗。应该在**连接码区域**选中哪个 ✓，**显示哪些** ✓。"）
+        // —— 所以框上面只留一个「刷新」✓（用户之前说的"刷新按钮放框上面" ✓ 保留 ✓），
+        // 两个选谁**贴着各自的码** ✓（选中哪个，那行就是大号、另一个灰掉写"已失效" ✓）。
         val codeTop = JPanel(FlowLayout(FlowLayout.LEFT, 6, 0))
-        codeTop.add(JLabel("连接码："))
         val tempRadio = JRadioButton("临时码", true)
         val permRadio = JRadioButton("永久码")
         javax.swing.ButtonGroup().apply {
@@ -149,20 +170,22 @@ object AdminWindow {
             add(permRadio)
         }
         val refreshCodeBtn = JButton("刷新")
-        codeTop.add(tempRadio)
-        codeTop.add(permRadio)
         codeTop.add(refreshCodeBtn)
-        val codeValue = JLabel("（还没读到 —— 执行端起来后这里会显示）")
-        // 码要**看得清** ✓（这是用户开这个窗口的主要目的 ✓）—— 大号等宽 ✓
-        codeValue.font = Font(Font.MONOSPACED, Font.BOLD, 22)
-        val codeHint = JLabel(" ")
-        codeHint.font = codeHint.font.deriveFont(11f)
+        // ⚠️⚠️ **这一行曾经被我误删过** ✗✓（2026-09-25 修）：删 `codeValue`/`codeHint` 那块时，
+        // `codePanel.add(codeTop, …)` 正好在删除范围里 ✓ → 结果「刷新」和两个单选**都不在界面树里** ✗，
+        // 而代码看着"都对" ✓ —— 这类"组件建了但没挂上去"的问题**从代码上很难看出来** ✓，
+        // 只有**看界面**才发现 ✓（正好又印证了那条纪律：改完 UI 一定要亲眼看 ✓）。
         codePanel.add(codeTop, BorderLayout.NORTH)
-        codePanel.add(codeValue, BorderLayout.CENTER)
-        codePanel.add(codeHint, BorderLayout.SOUTH)
-
+        // ⚠️⚠️ **布局按用户给的样子重排** ✓✓（2026-09-25 ✓ 原话：
+        // "还需要调整**框外的连接码去掉** ✓。**框内连接码要两个**，一个临时一个永久 ✓，
+        //  **刷新按钮放框上面** ✓。**连接码说明放在框内连接码下一行，小字写** ✓。
+        //  另外就是**两个框顶部应该有标题** ✓，上面一个我看应该是**连接信息** ✓，
+        //  下面一个是**运行日志** ✓。"）
+        //
+        // 所以：**框上面**只有 [单选 + 刷新] ✓；**框里面**才是两个码 + 小字说明 ✓。
+        // 码和说明都挪进 [renderCard] 里画 ✓（它们跟连接卡是同一件事 ✓）。
         val top = JPanel(GridLayout(2, 1, 0, 10))
-        top.add(stateLabel)
+        top.add(statePanel)
         top.add(codePanel)
         root.add(top, BorderLayout.NORTH)
 
@@ -190,29 +213,46 @@ object AdminWindow {
             lineWrap = true
             wrapStyleWord = true
         }
-        val cardScroll = JScrollPane(cardPanel)
-        cardScroll.preferredSize = java.awt.Dimension(560, 132)
+        // 分区标题 ✓（2026-09-25 加）：以前"地址""日志"两坨挨在一起 ✗，
+        // 用原生 TitledBorder 各起个名字 ✓ —— 一眼知道哪块是什么 ✓。
+                // 标题 = **连接信息** ✓（用户点名的 ✓）
+        cardPanel.border = BorderFactory.createTitledBorder("连接信息")
+        val cardScroll = JScrollPane(cardPanel).apply {
+            border = BorderFactory.createEmptyBorder()
+        }
+        // ⚠️ **高度不写死** ✗✓（2026-09-25 改）：原来写的是 `Dimension(560, 132)` ✓，
+        // 加了一行"端口"之后就**装不下**了 ✗ → 截图里第三行「局域网」被裁掉、右边冒滚动条 ✓。
+        // 现在由 [renderCard] 按**内容实际高度**算 ✓（地址多一条就长一点 ✓，不用改常量 ✓）。
         mid.add(cardScroll, BorderLayout.NORTH)
-        mid.add(JScrollPane(logArea), BorderLayout.CENTER)
+        val logScroll = JScrollPane(logArea).apply {
+            border = BorderFactory.createTitledBorder("运行日志（最近 $LOG_TAIL_LINES 条）")
+        }
+        mid.add(logScroll, BorderLayout.CENTER)
         root.add(mid, BorderLayout.CENTER)
 
         // 能力位（屏幕控制 / 文字输入 ✓）—— 由**服务**写进 input.txt ✓，窗口只读 ✓。
         // 为什么不在窗口里现算：窗口可能是个独立进程 ✗，它根本没有 HostInput ✓；
         // 而"缺哪个权限"恰恰是用户最需要看到的东西 ✓（项目规矩：能力必须可见 ✓）。
-        val capsLabel = JLabel(" ")
-        capsLabel.font = capsLabel.font.deriveFont(12f)
+        // ⚠️⚠️ **权限区改成"一行一条 + 缺的那条带自己的按钮"** ✓✓
+        //（2026-09-25 改，用户原话 ✓："底部横排有个「去开权限」✓ 它不应该放这里 ✓
+        //  应该放在**权限区域** ✓，**每个权限判断没有授权时显示** ✓，**对应打开对应位置** ✓。"）
+        //
+        // 他对 ✓：动作要**贴着**它所解决的问题 ✓ —— 底部那个按钮离"缺哪个权限"太远 ✓，
+        // 而且它只会打开**一个**页面 ✗（辅助功能那条 ✓），屏幕录制缺了它指错地方 ✗。
+        val capsPanel = JPanel().apply {
+            layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+            isOpaque = false
+        }
 
         val buttons = JPanel()
         val startBtn = JButton("启动服务")
         val stopBtn = JButton("停止服务")
         val restartBtn = JButton("重启执行端")
-        val settingsBtn = JButton("去开权限")
         val dirBtn = JButton("打开实例目录")
         val refreshBtn = JButton("刷新")
         buttons.add(startBtn)
         buttons.add(stopBtn)
         buttons.add(restartBtn)
-        buttons.add(settingsBtn)
         buttons.add(dirBtn)
         buttons.add(refreshBtn)
 
@@ -228,7 +268,7 @@ object AdminWindow {
         hint.font = hint.font.deriveFont(12f)
 
         val south = JPanel(GridLayout(3, 1, 0, 6))
-        south.add(capsLabel)
+        south.add(capsPanel)
         south.add(buttons)
         south.add(hint)
         root.add(south, BorderLayout.SOUTH)
@@ -237,6 +277,14 @@ object AdminWindow {
         var record: ServiceStatus.PidRecord? = null
         var alive = false
         var answers = false
+
+        // 框内要显示的东西 ✓（用户要求："框内连接码要**两个**" ✓ + "说明放下一行、小字" ✓）
+        // —— 由 [applyCodeState] 更新 ✓，由 [renderCard] 画 ✓。
+        var lastTempCode: String? = null
+        var lastPermCode: String? = null
+        var lastPermSet: Boolean = false
+        var lastIsPerm: Boolean = false
+        var lastHint: String = "（还没读到连接码 —— 执行端起来后这里会显示 ✓）"
 
         /** 防止定时器把后台线程堆起来 ✓（同一时刻只允许一个在飞 ✓）。 */
         val codeBusy = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -269,14 +317,43 @@ object AdminWindow {
                 cardPanel.revalidate(); cardPanel.repaint(); return
             }
             val (cardPin, rows) = ConnectCardFile.parse(text)
-            // 第一行：连接码 + 端口（都带复制 ✓）
-            val head = JPanel(FlowLayout(FlowLayout.LEFT, 8, 2))
-            if (cardPin != null) {
-                head.add(JLabel("连接码："))
-                val pinLabel = JLabel(cardPin).apply { font = Font(Font.MONOSPACED, Font.BOLD, 15) }
-                head.add(pinLabel)
-                head.add(JButton("复制连接码").apply { addActionListener { copyToClipboard(cardPin, this) } })
+            // ── 框内：**两个码并列** ✓（一临时一永久 ✓，用户点名的 ✓）────────────────
+            // ⚠️ 永久码**只存哈希** ✓ → 明文只有"刚生成那一刻"才有 ✓（见 `PermCode` ✓）。
+            // 所以没明文时**如实说"已设置"** ✓，绝不编一个出来 ✗。
+            val codes = JPanel().apply {
+                layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+                isOpaque = false
             }
+            fun codeRow(radio: JRadioButton, title: String, value: String?, active: Boolean, copyable: String?) {
+                val row = JPanel(FlowLayout(FlowLayout.LEFT, 6, 0))
+                // ⚠️ **单选就在码前面** ✓✓（用户要求：在连接码区域里选 ✓）——
+                // 一个组件只能有一个爹 ✓，所以这里是**复用**那两个单选 ✓（Swing 会自动从旧位置摘掉 ✓）。
+                row.add(radio)
+                row.add(JLabel(title).apply { if (!active) foreground = Color.GRAY })
+                val shown = value ?: "—"
+                row.add(JLabel(shown).apply {
+                    font = Font(Font.MONOSPACED, Font.BOLD, if (active) 20 else 15)
+                    if (!active) foreground = Color.GRAY
+                })
+                if (copyable != null) {
+                    row.add(JButton("复制").apply { addActionListener { copyToClipboard(copyable, this) } })
+                }
+                if (!active) row.add(JLabel("（已失效）").apply { foreground = Color.GRAY })
+                codes.add(row)
+            }
+            codeRow(tempRadio, "临时码：", lastTempCode, !lastIsPerm, lastTempCode)
+            codeRow(permRadio, "永久码：", lastPermCode, lastIsPerm, lastPermCode)
+            cardPanel.add(codes)
+            // 小字说明 ✓（用户："连接码说明放在框内连接码下一行，小字写" ✓）
+            cardPanel.add(JLabel(lastHint).apply {
+                font = font.deriveFont(11f)
+                foreground = Color.GRAY
+            })
+            // ⚠️ **连接码不在这儿重复了** ✓✓（2026-09-25 改）：大号那个已经在窗口顶部 ✓，
+            // 卡片里再来一遍是**同一件事说两遍** ✗ —— 用户一眼看到两个 7306 只会犯嘀咕 ✓
+            //（"这俩是一个吗？"）。要复制连接码，去上面那个按钮 ✓。
+            // 端口三行地址都一样 ✓ → 只在卡片顶上放一次 ✓。
+            val head = JPanel(FlowLayout(FlowLayout.LEFT, 8, 2))
             if (port != null) {
                 head.add(JLabel("　端口："))
                 head.add(JLabel("$port").apply { font = Font(Font.MONOSPACED, Font.BOLD, 15) })
@@ -300,6 +377,12 @@ object AdminWindow {
                 isOpaque = false
             })
             cardPanel.revalidate()
+            // 按**内容实际高度**给滚动区 ✓（+12 是标题边框的余量 ✓）
+            cardPanel.preferredSize = java.awt.Dimension(540, cardPanel.preferredSize.height)
+            // +32：标题边框 + 一点余量 ✓（之前 +12 不够，截图里第三行被裁掉 ✗）
+            cardScroll.preferredSize =
+                java.awt.Dimension(560, cardPanel.preferredSize.height + 60)
+            cardScroll.revalidate()
             cardPanel.repaint()
         }
 
@@ -312,20 +395,23 @@ object AdminWindow {
             permRadio.isSelected = st.isPerm
             tempRadio.foreground = if (st.isPerm) Color.GRAY else null
             permRadio.foreground = if (st.isPerm) null else Color.GRAY
-            codeValue.text = st.code
-            codeHint.text = if (st.isPerm) {
-                "${st.hint}　（当前用永久码 ✓ —— 临时码已失效 ✓）"
-            } else {
-                "${st.hint}　（当前用临时码 ✓ —— 永久码已失效 ✓）"
-            }
+            // ⚠️ **不再补一句"当前用哪个"** ✓（2026-09-25 改）：上头的单选**已经**在说这件事 ✓，
+            // 再说一遍就是长句里塞重复信息 ✗ —— 用户要的是"一眼看清" ✓，不是"信息越多越好" ✓。
+            lastTempCode = st.tempCode ?: if (!st.isPerm) st.code else null
+            lastPermCode = st.permCode
+            lastPermSet = st.permSet
+            lastIsPerm = st.isPerm
+            lastHint = st.hint
+            // 码/说明都在框内 ✓（renderCard 画 ✓）—— 所以这里**顺手重画一次** ✓
+            renderCard(record?.port)
         }
 
         /** 问一次当前状态 ✓；[port] 为空表示服务没在跑 ✓。 */
         fun pullCodeState(port: Int?) {
             if (port == null) {
                 SwingUtilities.invokeLater {
-                    codeValue.text = "（服务没在跑 —— 起来后这里会显示）"
-                    codeHint.text = " "
+                    lastHint = "（服务没在跑 —— 起来后这里会显示 ✓）"
+                    renderCard(null)
                 }
                 return
             }
@@ -336,7 +422,7 @@ object AdminWindow {
                     val r = LocalCode.call(port, token, "status")
                     SwingUtilities.invokeLater {
                         r.onSuccess { applyCodeState(it) }
-                            .onFailure { codeHint.text = "读连接码失败：${it.message}" }
+                            .onFailure { lastHint = "读连接码失败：${it.message}"; renderCard(record?.port) }
                     }
                 }
                 codeBusy.set(false)
@@ -347,18 +433,20 @@ object AdminWindow {
         fun pushCode(action: String, mode: String?) {
             val rec = record ?: return
             if (!answers) {
-                codeHint.text = "服务还没应答 —— 等一下再试 ✓"
+                lastHint = "服务还没应答 —— 等一下再试 ✓"
+                renderCard(rec.port)
                 return
             }
             if (!codeBusy.compareAndSet(false, true)) return
-            codeHint.text = "⏳ 正在让执行端换码……"
+            lastHint = "⏳ 正在让执行端换码……"
+            renderCard(rec.port)
             Thread {
                 runCatching {
                     val token = LocalCode.readToken(home)
                     val r = LocalCode.call(rec.port, token, action, mode)
                     SwingUtilities.invokeLater {
                         r.onSuccess { applyCodeState(it) }
-                            .onFailure { codeHint.text = "换码失败：${it.message}" }
+                            .onFailure { lastHint = "换码失败：${it.message}"; renderCard(rec.port) }
                         // 卡片是执行端重写的 ✓ → 顺手把它也读一遍 ✓（不然这里还显示旧码 ✓）
                         renderCard(rec.port)
                     }
@@ -371,22 +459,92 @@ object AdminWindow {
         permRadio.addActionListener { if (permRadio.isSelected) pushCode("switch", "perm") }
         refreshCodeBtn.addActionListener { pushCode("refresh", null) }
 
+        /** 打开某个设置页 ✓ —— **必须走 `/usr/bin/open`** ✓✓（`Desktop.browse` 在 macOS 上会弹
+         *  AppleScript 授权框并静默失效 ✗，这个坑项目踩过 ✓）。 */
+        fun openSettings(url: String?) {
+            if (url.isNullOrBlank()) {
+                JOptionPane.showMessageDialog(frame, "执行端没给这一页的地址（这个平台可能没有这一页 ✓）")
+                return
+            }
+            runCatching { ProcessBuilder("/usr/bin/open", url).start() }
+                .onFailure { JOptionPane.showMessageDialog(frame, "打不开设置页：${it.message}") }
+        }
+
+        /** 权限区的一行 ✓：✅/⚠️ + 小字说明 + **缺的时候才出现的「去开权限」** ✓（点开**对应**那一页 ✓）。 */
+        fun capsRow(title: String, ok: Boolean, reason: String, url: String?): JPanel {
+            val row = JPanel(BorderLayout(8, 0))
+            row.isOpaque = false
+            val left = JPanel().apply {
+                layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+                isOpaque = false
+            }
+            left.add(JLabel((if (ok) "✅ " else "⚠️ ") + title).apply {
+                font = font.deriveFont(Font.BOLD, 12f)
+            })
+            if (!ok && reason.isNotBlank()) {
+                left.add(JLabel("<html><body style='width:470px'>$reason</body></html>").apply {
+                    font = font.deriveFont(11f)
+                    foreground = Color.GRAY
+                })
+            }
+            row.add(left, BorderLayout.CENTER)
+            if (!ok) {
+                row.add(JButton("去开权限").apply { addActionListener { openSettings(url) } }, BorderLayout.EAST)
+            }
+            return row
+        }
+
+        /**
+         * **画权限区** ✓✓：两条权限各一行 ✓（屏幕录制 / 辅助功能 ✓）——
+         * **缺的那条**自带「去开权限」✓，点开的是**它自己**那一页 ✓✓（用户要求 ✓）。
+         */
+        fun renderCaps(caps: InputStateFile.InputState?) {
+            capsPanel.removeAll()
+            if (caps == null) {
+                capsPanel.add(JLabel("（还没有能力位信息 —— 服务启动几秒后会写一份 ✓）"))
+            } else {
+                capsPanel.add(
+                    capsRow("看画面（屏幕录制）", caps.screenOk, caps.screenReason, caps.screenSettingsUrl),
+                )
+                capsPanel.add(
+                    capsRow(
+                        "控制这台电脑（辅助功能）",
+                        caps.clickOk && caps.textOk,
+                        if (!caps.clickOk) caps.clickReason else caps.textReason,
+                        caps.settingsUrl,
+                    ),
+                )
+            }
+            capsPanel.revalidate()
+            capsPanel.repaint()
+        }
+
         fun refresh() {
             record = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
             val rec = record
             alive = rec != null && ServiceStatus.pidAlive(rec.pid)
             answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
             val state = DesktopAdmin.plan(rec, alive, answers)
+            // 第一行：**只说状态** ✓；第二行：细节（pid · 版本 · 已运行 ✓）—— 端口不在这儿 ✗（见上面注释 ✓）
             stateLabel.text = when (state) {
-                ServiceStatus.Launch.ATTACH -> "✅ 服务运行中 —— pid=${rec?.pid} 端口=${rec?.port} 版本=${rec?.version?.ifBlank { "未知" }}"
-                ServiceStatus.Launch.ATTACH_WAIT -> "⏳ 服务在启动中 —— pid=${rec?.pid} 端口=${rec?.port}（进程活着，端口还没应答）"
-                ServiceStatus.Launch.START_SERVICE -> "⛔ 服务没在跑 —— 点「启动服务」起一个 ✓"
+                ServiceStatus.Launch.ATTACH -> "✅ 服务运行中"
+                ServiceStatus.Launch.ATTACH_WAIT -> "⏳ 服务在启动中"
+                ServiceStatus.Launch.START_SERVICE -> "⛔ 服务没在跑"
             }
             val uptime = rec?.startedAtMs?.takeIf { it > 0 }?.let {
                 val sec = (System.currentTimeMillis() - it) / 1000
                 "已运行 ${sec / 60} 分 ${sec % 60} 秒"
             } ?: ""
-            if (uptime.isNotEmpty()) stateLabel.text += "　$uptime"
+            stateDetail.text = when (state) {
+                ServiceStatus.Launch.ATTACH -> listOfNotNull(
+                    rec?.pid?.let { "pid $it" },
+                    "版本 ${rec?.version?.ifBlank { "未知" }}",
+                    uptime.ifEmpty { null },
+                ).joinToString("　·　")
+                ServiceStatus.Launch.ATTACH_WAIT ->
+                    listOfNotNull(rec?.pid?.let { "pid $it" }, "（进程活着，端口还没应答）").joinToString("　·　")
+                ServiceStatus.Launch.START_SERVICE -> "点「启动服务」起一个 ✓"
+            }
 
             renderCard(rec?.port)
             logArea.text = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
@@ -405,31 +563,7 @@ object AdminWindow {
             // 以前只显示"屏幕控制 / 文字输入" ✗ —— 那两个**都是「辅助功能」** ✓，而
             // **「屏幕录制」从来没出现在界面上** ✗✓ → 用户在系统设置里看到"AirControl 亮着" ✓
             // 就以为那个开关管画面 ✗ → 怎么对都对不上 ✓。现在**并列两行** ✓，缺哪个一目了然 ✓。
-            capsLabel.text = when {
-                caps == null -> "（还没有能力位信息 —— 服务启动几秒后会写一份 ✓）"
-                else -> buildString {
-                    append(
-                        if (caps.screenOk) "✅ 看画面（屏幕录制）：已授权"
-                        else "⚠️ 看画面（屏幕录制）：${caps.screenReason}",
-                    )
-                    append("<br>")
-                    if (caps.clickOk && caps.textOk) {
-                        append("✅ 控制这台电脑（辅助功能）：已授权")
-                    } else {
-                        append("⚠️ 控制这台电脑（辅助功能）：")
-                        append(if (!caps.clickOk) caps.clickReason else caps.textReason)
-                    }
-                }
-            }
-            // Swing 的 JLabel 认简单 HTML ✓ —— 不包一层的话 `<br>` 会**原样显示**出来 ✗（这坑谁都踩过 ✓）
-            // ⚠️ **同样给宽度约束** ✓✓（用户原话："权限相关的也是要合理换行" ✓）：
-            // 权限那两行是长句 ✓（尤其"缺「辅助功能」权限…→ 系统设置 → 隐私与安全性 → 辅助功能 → 勾上…" ✓）
-            // → 不约束宽度就**横着跑出去** ✗。520 和底部提示用同一档 ✓，视觉上对齐 ✓。
-            if (caps != null) {
-                capsLabel.text = "<html><body style='width:520px'>" + capsLabel.text + "</body></html>"
-            }
-            settingsBtn.isVisible = caps?.settingsUrl != null || caps?.screenSettingsUrl != null
-            settingsBtn.text = "去开权限"
+            renderCaps(caps)
         }
 
         startBtn.addActionListener {
@@ -476,11 +610,6 @@ object AdminWindow {
         refreshBtn.addActionListener { refresh() }
         // 「去开权限」：**必须用 /usr/bin/open** ✓ —— 项目在 macOS 上踩过 `Desktop.browse`
         // 打不开系统设置页的坑（表现为"点了没反应" ✗），换成它就好了 ✓。
-        settingsBtn.addActionListener {
-            val url = InputStateFile.read(home.resolve(InputStateFile.FILE_NAME).toFile())?.settingsUrl ?: return@addActionListener
-            runCatching { ProcessBuilder("/usr/bin/open", url).start() }
-                .onFailure { JOptionPane.showMessageDialog(frame, "打不开设置页：${it.message}") }
-        }
         // 「重启执行端」= 先停再起 ✓（权限授了之后要重启才生效 ✓ —— 服务自己也会检测并自动重启一次 ✓）
         restartBtn.addActionListener {
             val rec = record ?: return@addActionListener

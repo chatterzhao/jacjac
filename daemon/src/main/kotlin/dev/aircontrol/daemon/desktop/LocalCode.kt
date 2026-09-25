@@ -25,8 +25,21 @@ import java.nio.file.Path
  */
 object LocalCode {
 
-    /** 一次调用的结果 ✓。 */
-    data class State(val mode: String, val code: String, val hint: String) {
+    /**
+     * 一次调用的结果 ✓。
+     *
+     * ⚠️ **两个码都在里面** ✓✓（2026-09-25 加，用户要求 ✓："框内连接码要**两个**，
+     * 一个临时一个永久" ✓）。[permCode] **只在刚生成那一刻有** ✓（`PermCode` 只存哈希 ✓，
+     * 重启之后明文找不回来 ✓）→ 那时它是 null ✓，界面要**如实说"已设置"** ✓，绝不编 ✗。
+     */
+    data class State(
+        val mode: String,
+        val code: String,
+        val hint: String,
+        val tempCode: String? = null,
+        val permCode: String? = null,
+        val permSet: Boolean = false,
+    ) {
         val isPerm: Boolean get() = mode == "perm"
     }
 
@@ -47,7 +60,11 @@ object LocalCode {
         val mode = o["mode"]?.jsonPrimitive?.contentOrNull ?: return null
         val code = o["code"]?.jsonPrimitive?.contentOrNull ?: return null
         val hint = o["hint"]?.jsonPrimitive?.contentOrNull ?: ""
-        State(mode, code, hint)
+        // 这两个可能**没有** ✓（旧版执行端不报 ✓）—— 那就当 null ✓，界面显示"已设置/未设置" ✓
+        val tempCode = o["tempCode"]?.jsonPrimitive?.contentOrNull
+        val permCode = o["permCode"]?.jsonPrimitive?.contentOrNull
+        val permSet = o["permSet"]?.jsonPrimitive?.contentOrNull == "true"
+        State(mode, code, hint, tempCode, permCode, permSet)
     }.getOrNull()
 
     /** 解析错误信息 ✓（403 之类 ✓ —— 说出来比"没反应"强 ✓）。 */

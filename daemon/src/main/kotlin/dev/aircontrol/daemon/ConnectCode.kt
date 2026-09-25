@@ -78,8 +78,25 @@ class ConnectCode(private val source: CodeSource) {
     var current: String = ""
         private set
 
+    /** **临时码的明文** ✓（界面上要两个码都显示 ✓，所以两个都得留着 ✓）。 */
+    var tempPlain: String = ""
+        private set
+
+    /**
+     * **永久码的明文** —— 只在**刚生成那一刻**有 ✓✓（`PermCode` 只存哈希 ✓，
+     * 重启之后明文就找不回来了 ✓）。null = 现在没有明文可显示 ✓
+     *（界面要**如实说"已设置"** ✓，绝不编一个出来 ✗）。
+     */
+    var permPlain: String? = null
+        private set
+
+    /** 有没有设过永久码 ✓（决定界面上写"已设置"还是"未设置" ✓）。 */
+    var permSet: Boolean = false
+        private set
+
     init {
-        current = source.newTemp()
+        tempPlain = source.newTemp()
+        current = tempPlain
     }
 
     /** 切到某个模式 ✓：**生成新的 + 作废另一个** ✓（同一个模式再切一次也会重新生成 ✓）。 */
@@ -89,12 +106,17 @@ class ConnectCode(private val source: CodeSource) {
             CodeMode.TEMP -> {
                 // 永久码**删掉** ✓（不是留着不用 ✓ —— 留着就是个"以为失效了其实还能连"的坑 ✗）
                 source.dropPerm()
-                source.newTemp()
+                permPlain = null
+                permSet = false
+                tempPlain = source.newTemp()
+                tempPlain
             }
             CodeMode.PERM -> {
                 // 临时码：换一个新的 ✓（旧的立刻作废 ✓，见 CodeSource 的注释 ✓）
                 val fresh = source.newPerm()
-                source.newTemp()
+                permPlain = fresh
+                permSet = true
+                tempPlain = source.newTemp()
                 fresh
             }
         }
@@ -104,8 +126,8 @@ class ConnectCode(private val source: CodeSource) {
     /** 「刷新」按钮 ✓：只重新生成**当前**这个 ✓，不动另一个 ✓。 */
     fun refresh(): String {
         current = when (mode) {
-            CodeMode.TEMP -> source.newTemp()
-            CodeMode.PERM -> source.newPerm()
+            CodeMode.TEMP -> source.newTemp().also { tempPlain = it }
+            CodeMode.PERM -> source.newPerm().also { permPlain = it; permSet = true }
         }
         return current
     }

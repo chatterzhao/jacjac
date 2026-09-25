@@ -2984,9 +2984,15 @@ class DaemonServer(
         }
         // 换了码就把卡片重写一份 ✓ —— 窗口读的就是那张卡 ✓（见 [refreshConnectCardForCurrentMode] ✓）。
         runCatching { refreshConnectCardForCurrentMode() }
+        // ⚠️ **两个码都报** ✓✓（2026-09-25 改，用户要求"框内连接码要两个，一个临时一个永久" ✓）：
+        // `tempCode` 总有 ✓；`permCode` **只在刚生成那一刻有** ✓（只存哈希 ✓，重启后找不回来 ✓）
+        // → 没有就报 null ✓，界面**如实说"已设置"** ✓，绝不编 ✗。
         respondText(
             "{\"mode\":\"${if (connectCode.mode == CodeMode.TEMP) "temp" else "perm"}\"," +
                 "\"code\":\"${connectCode.current}\"," +
+                "\"tempCode\":\"${connectCode.tempPlain}\"," +
+                "\"permCode\":${connectCode.permPlain?.let { "\"$it\"" } ?: "null"}," +
+                "\"permSet\":${connectCode.permSet}," +
                 "\"hint\":\"${connectCode.hint()}\"}",
             ContentType.Application.Json,
             HttpStatusCode.OK,
