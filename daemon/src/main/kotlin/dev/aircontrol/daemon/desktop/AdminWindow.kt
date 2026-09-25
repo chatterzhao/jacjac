@@ -365,13 +365,28 @@ object AdminWindow {
             // 卡片里再来一遍是**同一件事说两遍** ✗ —— 用户一眼看到两个 7306 只会犯嘀咕 ✓
             //（"这俩是一个吗？"）。要复制连接码，去上面那个按钮 ✓。
             // 端口三行地址都一样 ✓ → 只在卡片顶上放一次 ✓。
+            // ── **三页签：二维码 / IP 地址 / 连接串** ✓✓ ──
+            // 2026-09-25 改，**用户的设计** ✓（原话："服务端我觉得也做页面，二维码，ip，连接串，
+            // 点哪个显示哪页" ✓）—— 它顺带解决了"日志被挤得没空间" ✓：
+            // 一次只显示一块 ✓，卡片高度不再被三样东西叠加撑高 ✓。
+            // ⚠️ 连接码那一行 `codes` **仍然常显** ✓（它是最常用的 ✓，藏进页签反而更难点 ✓）。
+            val tabs = javax.swing.JTabbedPane().apply { font = font.deriveFont(12f) }
+
+            // 页一：IP 地址 ✓
+            val addrPage = JPanel().apply {
+                layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+                isOpaque = false
+                border = javax.swing.BorderFactory.createEmptyBorder(8, 8, 8, 8)
+            }
+            // 端口三行地址都一样 ✓ → 只在顶上放一次 ✓。
             val head = JPanel(FlowLayout(FlowLayout.LEFT, 8, 2))
             if (port != null) {
                 head.add(JLabel("　端口："))
                 head.add(JLabel("$port").apply { font = Font(Font.MONOSPACED, Font.BOLD, 15) })
                 head.add(JButton("复制端口").apply { addActionListener { copyToClipboard("$port", this) } })
             }
-            cardPanel.add(head)
+            head.alignmentX = java.awt.Component.LEFT_ALIGNMENT
+            addrPage.add(head)
             rows.forEach { r ->
                 val row = JPanel(FlowLayout(FlowLayout.LEFT, 8, 2))
                 row.add(JLabel(r.label).apply { preferredSize = java.awt.Dimension(66, 18) })
@@ -382,44 +397,67 @@ object AdminWindow {
                 })
                 row.add(JLabel(r.note))
                 row.add(JButton("复制地址").apply { addActionListener { copyToClipboard(r.host, this) } })
-                cardPanel.add(row)
+                row.alignmentX = java.awt.Component.LEFT_ALIGNMENT
+                addrPage.add(row)
             }
-            // ── **扫码连接** ✓✓（2026-09-25 加，用户要求 ✓："服务端还没实现二维码" ✓）──
-            // 用 `PairingQr.renderAscii` ✓ —— 和**命令行横幅里那张是同一个函数** ✓，
-            // 所以"横幅上能扫、窗口里也能扫" ✓ 不会两套说法 ✓。纯 Kotlin ✓ 不引库 ✓。
-            cardPanel.add(JPanel().apply { preferredSize = java.awt.Dimension(1, 6); isOpaque = false })
+
+            // 页二：二维码 ✓
+            val qrPage = JPanel().apply {
+                layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+                isOpaque = false
+                border = javax.swing.BorderFactory.createEmptyBorder(8, 8, 8, 8)
+            }
             if (card.uri != null) {
-                cardPanel.add(JLabel("扫码连接：").apply { font = font.deriveFont(Font.BOLD, 12f) })
                 // ⚠️⚠️ **必须用位图，不能用 ASCII 字符画** ✗✓（2026-09-25 改，用户实测"扫码没反应" ✓）：
                 // 字符画那张**实测解不出来**（`NotFoundException` ✓，见 `PairingQrTest` 里那条
-                // "ascii qr is font-dependent" ✓）—— 因为模块方不方正取决于**字体格子宽高比** ✓，
-                // 那是我们控制不了的 ✓。位图按像素画 ✓，必然是方的 ✓，而且能指定大小 ✓。
-                // 顺带解决"这块太高把日志挤没了" ✓（用户第 4 条反馈 ✓）：位图是**固定 220px** ✓，
-                // 比原来十几行字符矮得多 ✓，日志能拿回自己的空间 ✓。
+                // "ascii qr is font-dependent" ✓）—— 模块方不方正取决于**字体格子宽高比** ✓，
+                // 那是我们控制不了的 ✓。位图按像素画 ✓，必然是方的 ✓，大小也能定 ✓。
                 val qrImage = runCatching {
                     dev.aircontrol.daemon.pairing.PairingQr.renderImage(card.uri!!, targetSize = 220)
                 }.getOrNull()
                 if (qrImage != null) {
-                    cardPanel.add(
+                    qrPage.add(
                         JLabel(ImageIcon(qrImage)).apply {
                             alignmentX = java.awt.Component.LEFT_ALIGNMENT
-                            toolTipText = "手机扫码即连 ✓（扫不动就把下面那行连接串复制过去 ✓）"
+                            toolTipText = "手机扫码即连 ✓（扫不动就去「连接串」页复制 ✓）"
                         },
                     )
                 } else {
-                    cardPanel.add(JLabel("（二维码画不出来 —— 用下面那行连接串 ✓）").apply { foreground = Color.GRAY })
+                    qrPage.add(JLabel("（二维码画不出来 —— 去「连接串」页复制 ✓）").apply { foreground = Color.GRAY })
                 }
-                cardPanel.add(
-                    JLabel("<html><body style='width:520px'>" + card.uri + "</body></html>").apply {
-                        font = font.deriveFont(10f)
-                        foreground = Color.GRAY
+            } else {
+                qrPage.add(JLabel("（还没拿到连接串 —— 执行端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
+            }
+
+            // 页三：连接串 ✓（给"扫不动 / 想贴进聊天工具"的人 ✓）
+            val uriPage = JPanel().apply {
+                layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+                isOpaque = false
+                border = javax.swing.BorderFactory.createEmptyBorder(8, 8, 8, 8)
+            }
+            if (card.uri != null) {
+                uriPage.add(
+                    JLabel("<html><body style='width:460px'>" + card.uri + "</body></html>").apply {
+                        font = Font(Font.MONOSPACED, Font.PLAIN, 11)
+                        alignmentX = java.awt.Component.LEFT_ALIGNMENT
+                    },
+                )
+                uriPage.add(JPanel().apply { preferredSize = java.awt.Dimension(1, 8); isOpaque = false })
+                uriPage.add(
+                    JButton("复制连接串").apply {
+                        alignmentX = java.awt.Component.LEFT_ALIGNMENT
+                        addActionListener { copyToClipboard(card.uri!!, this) }
                     },
                 )
             } else {
-                cardPanel.add(JLabel("（还没拿到连接串 —— 执行端写卡片时会给 ✓）").apply {
-                    foreground = Color.GRAY
-                })
+                uriPage.add(JLabel("（还没拿到连接串 —— 执行端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
             }
+
+            tabs.addTab("二维码", qrPage)
+            tabs.addTab("IP 地址", addrPage)
+            tabs.addTab("连接串", uriPage)
+            tabs.alignmentX = java.awt.Component.LEFT_ALIGNMENT
+            cardPanel.add(tabs)
             cardPanel.add(JPanel().apply {
                 layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
                 isOpaque = false
@@ -428,7 +466,14 @@ object AdminWindow {
             // 按**内容实际高度**给滚动区 ✓（+12 是标题边框的余量 ✓）
             cardPanel.preferredSize = java.awt.Dimension(540, cardPanel.preferredSize.height)
             // +32：标题边框 + 一点余量 ✓（之前 +12 不够，截图里第三行被裁掉 ✗）
-            cardScroll.preferredSize =
+            // ⚠️⚠️ **必须给高度上限** ✓✓（2026-09-25 修，用户第 4 条反馈 ✓："布局不合理" ✓）——
+            // 实测 ✓：二维码换位图后**框被撑得更高** ✗，把「运行日志」挤成了 **0 行** ✗（比原来更糟 ✓）。
+            // 430 的来由 ✓：窗口总高约 900 ✓，日志要留 ~190 ✓，底部按钮区约 150 ✓，其余给卡片 ✓；
+            // 超出的部分**框内自己滚** ✓（它本来就是 JScrollPane ✓）。
+            cardScroll.preferredSize = java.awt.Dimension(
+                560,
+                (cardPanel.preferredSize.height + 60).coerceAtMost(430),
+            )
                 java.awt.Dimension(560, cardPanel.preferredSize.height + 60)
             cardScroll.revalidate()
             cardPanel.repaint()
