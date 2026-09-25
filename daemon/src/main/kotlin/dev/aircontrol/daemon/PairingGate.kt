@@ -127,6 +127,46 @@ class PairingGate(
 
     companion object {
         /**
+         * **这个进程能不能问到人** ✓✓（2026-09-25 加，用户要求 ✓）。
+         *
+         * 用户原话 ✓："当有设备连接时，应该**弹窗同意** ✓。**只有服务端是在终端启动**才是终端回复 y ✓。"
+         *
+         * 怎么判断 ✓：`System.console()` 只有在 **stdin/stdout 都是终端**时才非空 ✓ ——
+         * 项目里 `StatusWindow.shouldShow()` 用的也是这一条 ✓（同一个判断，别搞两套 ✓）。
+         * 从 .app 双击启动、或 app 起的服务子进程 ✓ → 都是 null ✓ → 那就该**弹框** ✓。
+         */
+        fun hasTerminal(): Boolean = System.console() != null
+
+        /**
+         * **弹框问一次** ✓✓（GUI 形态的审批 ✓ —— app 起的服务没有终端 ✓，不弹框就等于没有路 ✗）。
+         *
+         * ⚠️ **安全默认**：用户**关掉**框（不是点"否" ✓）也算**拒绝** ✓ ——
+         * "没看见"绝不能被当成"同意" ✗。超时同理 ✓（超时由 [requestApproval] 那边管 ✓，
+         * 它会返回 null ✓ → 调用方按拒绝处理 ✓）。
+         *
+         * ⚠️ 框是**异步**弹的 ✓（`invokeLater` ✓）：这里在 WS 协程里 ✓，不能阻塞 ✓；
+         * 答复通过 [decide] 回到同一个待批项 ✓。
+         */
+        fun askByDialog(who: String, source: String, onDecide: (Boolean) -> Unit) {
+            javax.swing.SwingUtilities.invokeLater {
+                val r = runCatching {
+                    javax.swing.JOptionPane.showConfirmDialog(
+                        null,
+                        "设备「" + who + "」想连到这台电脑。\n" +
+                            "它来自 " + source + "。\n\n" +
+                            "如果就是你现在正连的那台，点「是」允许；\n" +
+                            "不认识它就点「否」；不理它的话 " +
+                            (DEFAULT_TIMEOUT_MS / 1000) + " 秒后自动拒绝。",
+                        "有设备想接进来",
+                        javax.swing.JOptionPane.YES_NO_OPTION,
+                        javax.swing.JOptionPane.WARNING_MESSAGE,
+                    )
+                }.getOrDefault(javax.swing.JOptionPane.CLOSED_OPTION)
+                // 只有**明确点了是**才算同意 ✓（关掉 / 点否 / 弹不出来 → 全算拒绝 ✓）
+                onDecide(r == javax.swing.JOptionPane.YES_OPTION)
+            }
+        }
+        /**
          * 等待时限。
          *
          * 60 秒：够用户从手机看到提示、走到电脑前按下 y；

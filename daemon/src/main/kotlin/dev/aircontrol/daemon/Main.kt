@@ -870,13 +870,23 @@ class DaemonServer(
                     // 非空 → 一路走审批 + 发令牌（下面的 run 只是保留原有作用域）
                     run {
                         val who = safeName.ifBlank { source }
+                        // ⚠️ **按"能不能问到人"分两种** ✓✓（2026-09-25 改，用户要求 ✓：
+                        // "当有设备连接时，应该**弹窗同意** ✓。**只有服务端是在终端启动**才是终端回复 y ✓。"）
+                        // · 终端启动 → 还是那几行 + 按 y ✓（不变 ✓）
+                        // · GUI 启动（app 起的服务没有终端 ✗）→ **弹框** ✓✓
+                        //   以前这种情形只能"往 ~/.aircontrol/approve 写个文件" ✓，
+                        //   对普通用户等于**没有路** ✗（我自己测试时都得 printf y ✓）。
                         val approved = gate.requestApproval(who) { name ->
-                            println()
-                            println("[daemon] ──────────────────────────────────────────────")
-                            println("[daemon] 设备「$name」想连接（来自 $source）。")
-                            println("[daemon] 如果就是你现在正在连的这台，按 y 回车允许；")
-                            println("[daemon] 不认识它就按 n 回车拒绝（也可以不理，${PairingGate.DEFAULT_TIMEOUT_MS / 1000} 秒后自动拒绝）。")
-                            println("[daemon] ──────────────────────────────────────────────")
+                            if (PairingGate.hasTerminal()) {
+                                println()
+                                println("[daemon] ──────────────────────────────────────────────")
+                                println("[daemon] 设备「$name」想连接（来自 $source）。")
+                                println("[daemon] 如果就是你现在正在连的这台，按 y 回车允许；")
+                                println("[daemon] 不认识它就按 n 回车拒绝（也可以不理，${PairingGate.DEFAULT_TIMEOUT_MS / 1000} 秒后自动拒绝）。")
+                                println("[daemon] ──────────────────────────────────────────────")
+                            } else {
+                                PairingGate.askByDialog(name, source) { allow -> gate.decide(allow) }
+                            }
                         }
                         if (approved != true) {
                             val why = if (approved == false) "已被拒绝" else "没人确认（超时）"
@@ -885,7 +895,13 @@ class DaemonServer(
                                 Error(
                                     "E_NOT_TRUSTED",
                                     "执行端没有确认这次连接（$why）。" +
-                                        "需要有人在执行端那个终端窗口里按 y 同意。",
+                                        (
+                                            if (PairingGate.hasTerminal()) {
+                                                "需要有人在执行端那个终端窗口里按 y 同意。"
+                                            } else {
+                                                "需要在**那台电脑弹出的确认框**里点「是」同意。"
+                                            }
+                                            ),
                                 ),
                             )
                             delay(150)
