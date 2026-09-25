@@ -163,15 +163,35 @@ class FileReadE2ETest {
         val first = chunks().filter { it.index < 2 }
         assertTrue(first.size >= 2, "该至少收到两块：${first.size}")
 
+        // ⚠️⚠️ **得记住"第二条流是从哪一块开始收的"** ✓✓（2026-09-25 修 ✓ —— 这条测试**偶发红**过 ✓：
+
+        // "续传拼回来的字节必须与源相同（拿到 909312，源 716800）"✓，正好多 192512 ✓）。
+
+        // 根因 ✓：第一条流（`fromChunk = 0`）**不会在发完第 1 块就停下** ✗ —— 它把 2..N 也发完 ✓；
+
+        // 而 `rest` 取的是"**所有** index >= 2 的块" ✗ → 中间那段被**拼两遍** ✗ → 多出一截 ✓。
+
+        // 机器闲的时候它偶尔能过 ✓ —— 那是一条**依赖时序**的断言 ✓，不是产品的问题 ✓。
+
+        // 修法 ✓：只收**第二次请求之后**新到的块 ✓（这才是这条用例想验的"续传那半截" ✓）。
+
+        // ⚠️ **先等第一条流把话说完** ✓✓（这一条是这次修的关键 ✓）：
+        // 它虽然"只是铺垫" ✓，但它是**异步**的 ✓ —— 不等它，它的 2..N 会**迟到** ✗，
+        // 迟到的那批照样落进 `rest` ✓ → 中间那段又被拼两遍 ✓ → 报"拿到 909312，源 716800" ✓。
+        // 等它带 eof ✓ 之后就**没有迟到的块**了 ✓ → 这条用例变成**确定性**的 ✓。
+        deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline && chunks().none { it.eof }) delay(50)
+        val mark = chunks().size
+
         // ② 从第 2 块接着要（就是"断在这儿"）
         session.fileDownload(f.absolutePath, fromChunk = 2)
         deadline = System.currentTimeMillis() + TIMEOUT_MS
         while (System.currentTimeMillis() < deadline) {
-            val rest = chunks().filter { it.index >= 2 }
+            val rest = chunks().drop(mark).filter { it.index >= 2 }   // 只算**新到的** ✓（见上面那条注释 ✓）
             if (rest.isNotEmpty() && rest.last().eof) break
             delay(50)
         }
-        val rest = chunks().filter { it.index >= 2 }
+        val rest = chunks().drop(mark).filter { it.index >= 2 }   // ⚠️ **这个才是参与拼接的** ✓（循环里那个只是等 eof 用 ✓）
         assertTrue(rest.isNotEmpty(), "续传该有内容")
         assertEquals(2, rest.first().index, "续传该从第 2 块开始 —— 块号是绝对的 ✓")
         assertTrue(rest.last().eof, "续传最后一块要带 eof，否则手机永远等不到完成")
