@@ -27,7 +27,10 @@ object ConnectCardFile {
 
     /** 卡片正文：**人能直接 `cat` 出来照抄** ✓（这也是它的兜底用途 ✓）。 */
     fun render(pin: String, addresses: List<Triple<String, String, String>>, expiresAtMs: Long?): String = buildString {
-        appendLine("AirControl 执行端连接卡")
+        // ⚠️ **版本写进卡片** ✓✓（2026-09-25 加，用户提的 ✓："服务端显示版本" ✓）：
+        // 第一行就带上 ✓ —— 用户 `cat connect.txt` ✓、或者看管理窗口的卡片区 ✓，
+        // 一眼就知道**这台机器跑的是哪一版** ✓（排查"你装的是哪版"再也不用问 ✓）。
+        appendLine("AirControl 执行端连接卡（v${dev.aircontrol.daemon.protocol.DAEMON_VERSION}）")
         appendLine("连接码\t$pin")
         if (expiresAtMs != null) appendLine("有效期至\t${java.time.Instant.ofEpochMilli(expiresAtMs)}")
         addresses.forEach { (label, host, note) -> appendLine("$label\t$host\t$note") }

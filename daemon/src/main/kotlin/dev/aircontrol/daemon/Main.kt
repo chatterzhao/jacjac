@@ -3517,6 +3517,10 @@ private fun printPairing(
     println("[daemon] 换一个码：直接按回车。")
     println()
     println("[daemon] ──────────────────────────────────────────────")
+    // ⚠️ **版本要显示出来** ✓✓（2026-09-25 加，用户提的 ✓："服务端显示版本" ✓）：
+    // 以前只有 `daemon status` 和 `/update` 里能看到 ✓ —— 而用户最常看的就是**这个横幅** ✓
+    //（执行端跑起来时它就在眼前 ✓）。"你装的是哪一版"这种问题，看一眼就该有答案 ✓。
+    println("[daemon] AirControl 执行端 v$DAEMON_VERSION")
     println("[daemon] 执行端是个命令行程序：它就跑在这个终端窗口里。")
     println("[daemon] 连接码显示在上面，手机连的时候抄那串（或直接扫二维码）。")
     println("[daemon] 关掉这个窗口 = 停止执行端。")
