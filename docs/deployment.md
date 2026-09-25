@@ -438,3 +438,75 @@ Phase 1 将安装脚本从 Phase 4 前移（roadmap-review.md §5）。
 | [app-client.md](app-client.md) | Android 客户端构建与环境前置 |
 | [pairing.md](pairing.md) | 配对连接串格式、二维码生成 |
 | [daemon/hooks/README.md](../daemon/hooks/README.md) | 钩子桥安装与使用 |
+
+---
+
+## 8. Windows 上怎么装、怎么起（实测版 ✓ 2026-09-25）
+
+> 这一节是**在真 Windows 10 机器上一条条试出来的** ✓ ——
+> 包括踩过的三个坑 ✓（bat 编码 ✗、防火墙阻止规则 ✗、画面采集没实现 ✗）。
+
+### 8.1 装
+
+1. 下 `aircontrol-daemon-windows-x64-<版本>.zip`（release 附件里 ✓），解压到任意目录；
+2. 机器上要有 **Java 17+**（`java -version` 能跑 ✓）；
+3. 启动脚本里把 `JAVA_HOME` 指到你的 JDK（脚本第二行 ✓）。
+
+### 8.2 起
+
+**双击 `Start-AirControl.bat`** ✓：
+
+* 第一次运行会自己把 zip 解压到 `ac\`；
+* 它开一个黑窗口，**这个窗口要一直开着**（关掉 = 停止执行端 ✓）；
+* 退出原因会写进桌面的 **`ac-run.log`** ✓（出问题先看它 ✓）。
+
+> ⚠️ **`.bat` 的编码有讲究** ✗✓：必须是 **ASCII 或 GBK + CRLF** ✓。
+> 带中文注释的 **UTF-8** bat 会让 cmd 解析崩掉 ✓ ——
+> 症状是"**双击没反应**"或满屏乱码 ✓（实测踩过三次 ✗）。
+> 这也是为什么执行端本身在**有真终端**时会显式按**控制台代码页**设输出 ✓
+>（JDK 18+ 默认 stdout 是 UTF-8 ✗，控制台却是 GBK ✓ → 不设就必然乱码 ✓）。
+
+### 8.3 ⚠️ 第一次运行一定要点「允许访问」（防火墙）
+
+**这是最容易卡住的一步** ✗✓：第一次跑 Windows 会弹防火墙询问 ✓。
+
+* 点「**允许访问**」→ 正常 ✓；
+* 点「**取消**」→ Windows 会**记住一条阻止规则** ✗，
+  而且 **Block 规则优先于 Allow** ✓ → 之后无论怎么加放行规则，手机都**连不上** ✓
+  （实测表现：执行端明明在 `0.0.0.0:18080` 上 LISTENING ✓，外面却**超时** ✓）。
+
+补救（**管理员** PowerShell）：
+
+```powershell
+# 1) 先看有没有挡着的阻止规则（名字里带 java / OpenJDK / aircontrol 的）
+Get-NetFirewallRule -Direction Inbound -Action Block -Enabled True |
+  Where-Object { $_.DisplayName -match 'java|OpenJDK|aircontrol' } |
+  Select-Object DisplayName, Profile
+
+# 2) 停用它们
+Get-NetFirewallRule -Direction Inbound -Action Block -Enabled True |
+  Where-Object { $_.DisplayName -match 'java|OpenJDK|aircontrol' } |
+  Disable-NetFirewallRule
+
+# 3) 再补一条按端口的放行
+New-NetFirewallRule -DisplayName "AirControl 18080" -Direction Inbound `
+  -Protocol TCP -LocalPort 18080 -Action Allow -Profile Any
+```
+
+### 8.4 怎么被连上
+
+* 执行端默认听 `0.0.0.0:18080`（`--ws-port` 可改 ✓）；
+* 连接串：`aircontrol://connect?host=<IP>&port=18080#pin=<连接码>` ✓；
+* 连接码：终端/窗口里会显示 ✓；想固定就用 `--pin 1808` 启动 ✓；
+* **想让画面能用，执行端必须跑在"有桌面的会话"里** ✓ —— 也就是**双击**起 ✓，
+  或计划任务勾了「只在用户登录时运行」✓；跑在服务会话（session 0）里抓出来是**整幅同色** ✓。
+
+### 8.5 限制（如实说 ✓）
+
+| 事项 | 现状 |
+| --- | --- |
+| **tmux** | **没有原生版** ✗ → 会话管理（新建/切换/重开、打开智能体）会明确报 **E004** ✓；想用就在 **WSL** 里跑执行端 ✓ |
+| **画面采集** | 走 **GDI**（`BitBlt`/`StretchBlt` ✓，2026-09-25 实现 ✓）。**只在有桌面会话时有像素** ✓；服务会话里会**如实**报"采集不可用 + 原因" ✓（不撒谎 ✓） |
+| **画面帧率** | 实测约 **1.5 fps** ✗（目标 5 ✓）—— 已知，`/screen` 日志里有帧统计可对照 ✓ |
+| **输入注入** | 可用 ✓（`/screen 输入注入：click=true text=true` ✓）；实测注入 10 个字符被执行端确认 ✓ |
+| **终端** | 可用 ✓（降级为**单 shell** ✓，因为没有 tmux ✓）；提示符就是那台机器的 PowerShell ✓ |
