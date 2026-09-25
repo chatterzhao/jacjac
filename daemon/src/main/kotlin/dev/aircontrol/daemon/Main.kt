@@ -197,6 +197,17 @@ private const val SOFT_RECREATE_EVERY = 5
  * 挂住的线程不还 ✓ → IO 池被耗光 ✗ → 之后每次采集都超时 ✓（实测：先出 13 秒的帧、然后 240 次全挂 ✓）。
  * 单线程的话，一次挂只影响这一条路 ✓，而且**下一帧立刻能发现**（不用等池子空 ✓）。
  */
+/**
+ * **有没有一帧还在飞** ✓✓（2026-09-25 加，有实测依据 ✓）。
+ *
+ * 为什么要它 ✗：GDI 抓一帧约 **400ms** ✓，而流按 **5fps** 请求 ✓ → 请求会在单线程队列里
+ * **越堆越多** ✗ → 每一拍都在等前面所有拍 ✗ → 20 秒后**集体超时** ✓
+ *（实测形状：失败 **2.7 次/秒** ✗，而不是"每 20 秒一次" ✓ —— 这个区别就是它暴露的 ✓）。
+ *
+ * 实时画面**不需要旧帧** ✓ —— 排队毫无价值 ✓，跳过才是对的 ✓。
+ */
+private val captureInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
 private val captureDispatcher: kotlinx.coroutines.CoroutineDispatcher =
     java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "aircontrol-capture").apply { isDaemon = true }
@@ -1263,6 +1274,14 @@ class DaemonServer(
                         // 于是「连接关闭导致的正常取消」会被记成「采集失败」进日志
                         // （实测见过 JobCancellationException 混在采集失败里）。
                         // 取消必须透传，否则连结构化并发都破了。
+                        // ⚠️⚠️ **上一帧还在飞就跳过这一拍** ✓✓（2026-09-25 加，有实测依据 ✓）：
+                        // GDI 一帧约 400ms ✓，流却按 5fps 请求 ✓ → 请求在单线程队列里越堆越多 ✗ →
+                        // 每拍都在等前面所有拍 ✗ → 20 秒后集体超时 ✓（实测失败 2.7 次/秒 ✓ 就是这个形状 ✓）。
+                        // 实时画面不需要旧帧 ✓ —— 跳过 ✓，别排队 ✓。
+                        if (!captureInFlight.compareAndSet(false, true)) {
+                            delay(1000L / maxFps)
+                            continue
+                        }
                         var current: ByteArray? = null
                         try {
                             // ⚠️⚠️ **采集调用必须带超时** ✓✓（2026-09-25 加，有实测依据 ✓）：
@@ -1289,9 +1308,12 @@ class DaemonServer(
                                         " —— 当作一次失败 ✓（这类「不报错也不返回」最难查 ✓）",
                                 )
                             }
+                            captureInFlight.set(false)   // 成功或超时都到这儿 ✓（try 的正常出口 ✓）
                         } catch (e: CancellationException) {
+                                captureInFlight.set(false)   // 取消也要清 ✓（否则之后永远只跳过 ✗）
                             throw e
                         } catch (e: Throwable) {
+                            captureInFlight.set(false)   // 失败也要清 ✓（不清的话之后永远只跳过 ✗）
                             // ⚠️ **超时（rc=5）是软的** ✓✓（2026-09-25 修）：采集流卡一下很常见 ✓，
                             // 以前一律计数 ✗ → 3 次就**掐掉整个连接** ✗ → 用户看到"画面出不来" ✓。
                             // 现在软的单独数 ✓（给它多点耐心 ✓），而且**一旦有帧就成了**（下面清零 ✓）。
