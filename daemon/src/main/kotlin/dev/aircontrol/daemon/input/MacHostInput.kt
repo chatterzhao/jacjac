@@ -323,12 +323,15 @@ internal class MacHostInput : HostInput {
             "缺「辅助功能」权限（和屏幕录制不是同一个）：" +
                 "系统设置 → 隐私与安全性 → 辅助功能 → 勾上运行执行端的那个程序",
         )
-        // ⚠️⚠️ **别只信 `AXIsProcessTrusted()`** ✗✓（2026-09-25 修，真机实测逼出来的 ✓）：
-        // 它说"已授权"、而 `CGEventPost` 静默丢弃 —— 界面就会显示"已授权"、用户点了没反应 ✗。
-        injectionVerified == false -> HostInput.Capability.no(
-            "系统说已授权，但**注入自检没通过** ✗ —— 事件投不进去（多半是授权记在**旧版本**上）：" +
-                "系统设置 → 隐私与安全性 → 辅助功能 → 把 **AirControl 那条用「−」删掉**再加一次 ✓，" +
-                "给完**重启执行端** ✓",
+        // ⚠️⚠️ **自检只作参考，不许拿它判"缺权限"** ✗✓（2026-09-25 **二次修正** ✓）：
+        // 第一版让这里直接判 `available=false` ✓ —— 真机一验，它是**假阴性** ✗✓：
+        // `ScreenKeyLiveTest` **2/2 通过** ✓（记录器实实在在收到了 `b'\t'` / `b'\r'` / `b'\x1b'` ✓），
+        // 而**同一台机器**上自检却说"投不进去" ✗ —— 因为"鼠标挪动"这条路**读回来的不是实时值** ✓。
+        // **教训**：一个不可靠的判据**比没有判据更坏** ✗ —— 它会把"能用"说成"不能用" ✓（正是我们一直在治的病 ✓）。
+        // 现在：`available` 仍按 `trusted` 说 ✓，把"自检没确认"只写进**理由**里 ✓（可操作 ✓）。
+        injectionVerified == false -> HostInput.Capability.ok(
+            "可以点击（但**注入自检没能确认** ✓ —— 要是点了真没反应，就把 辅助功能 里 " +
+                "**AirControl 那条删掉再加一次** ✓，给完重启执行端 ✓）",
         )
         else -> HostInput.Capability.ok("可以点击")
     }
@@ -338,9 +341,10 @@ internal class MacHostInput : HostInput {
         !trusted -> HostInput.Capability.no(
             "缺「辅助功能」权限：系统设置 → 隐私与安全性 → 辅助功能",
         )
-        injectionVerified == false -> HostInput.Capability.no(
-            "系统说已授权，但**注入自检没通过** ✗（事件投不进去）：" +
-                "系统设置 → 隐私与安全性 → 辅助功能 → 把 AirControl 那条**删掉再加一次** ✓",
+        // 同 `click`：自检只作参考 ✓（见上面的长注释 ✓）—— 真机验过它是假阴性 ✗✓。
+        injectionVerified == false -> HostInput.Capability.ok(
+            "可以输入文字（任意 Unicode，不依赖键盘布局）" +
+                "（但**注入自检没能确认** ✓ —— 要是真没反应，把 辅助功能 里那条删掉再加一次 ✓）",
         )
         else -> HostInput.Capability.ok("可以输入文字（任意 Unicode，不依赖键盘布局）")
     }
