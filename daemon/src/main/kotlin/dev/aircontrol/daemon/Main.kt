@@ -1510,6 +1510,30 @@ class DaemonServer(
             }
 
             // 滚动。[dy] 是"要看后面的内容"为正的比例（见 HostInput.scroll）。
+            // ⚠️⚠️ **按键事件** ✓✓（2026-09-25 加 —— **Windows 真机上暴露的一个"接错线"** ✓）：
+            // 客户端**一直在发** `key` ✓（`AirScreen.sendKey` → `callMethod("key", payload)` ✓；
+            // 带修饰键时 payload 是 `{"name":"a","mods":["ctrl"]}` ✓，不带就是裸串 `"a"` ✓），
+            // 而这里原来**根本没有这个分支** ✗ → 于是 `key` 落到 `else -> Unit` **被静默丢掉** ✓✓。
+            // 表现：手机上按 ESC / TAB / 方向键**一点反应都没有** ✗ ——
+            // 而且查起来特别像"执行端没做输入" ✓，其实是"**做了、但没接线**" ✓
+            //（`HostInput.key()` 一直都在 ✓，修饰键掩码也早就算好了 ✓）。
+            "key" -> {
+                // 两种形态都认 ✓：`{"type":"key","key":{"name":…,"mods":[…]}}` 与 `{"type":"key","key":"a"}`
+                val raw = obj["key"] ?: obj["name"] ?: return
+                val name: String
+                val mods: List<String>
+                if (raw is kotlinx.serialization.json.JsonObject) {
+                    name = raw["name"]?.jsonPrimitive?.contentOrNull ?: return
+                    mods = raw["mods"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+                } else {
+                    name = raw.jsonPrimitive.contentOrNull ?: return
+                    mods = obj["mods"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+                }
+                hostInput.key(name, mods)
+                // 和点击/打字一样**每次都打一行** ✓ —— 这条日志是"那个键到底送到没有"的唯一凭证 ✓
+                println("[daemon] /screen 按键 $name" + if (mods.isEmpty()) "" else " 修饰=${mods.joinToString("+")}")
+            }
+            
             "scroll" -> {
                 val nx = obj["x"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
                 val ny = obj["y"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
