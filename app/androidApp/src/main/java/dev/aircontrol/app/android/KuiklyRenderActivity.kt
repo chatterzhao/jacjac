@@ -231,6 +231,10 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
                 ScanBridge.markLaunched()
             scanLauncher.launch(
                 ScanOptions()
+                    // ⚠️ **换成我们自己的扫码界面** ✓✓（2026-09-25 加，用户要"右上角有个 ×" ✓）——
+                    // 它继承 zxing 的 CaptureActivity（相机/解码照旧 ✓），只在上面叠一个 × ✓
+                    //（`app/androidApp/.../AirScanActivity.kt` ✓ 里有为什么这么做的完整理由 ✓）。
+                    .setCaptureActivity(AirScanActivity::class.java)
                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                     .setPrompt("对准执行端显示的二维码")
                     // 竖屏锁死：二维码贴在电脑屏幕上，横竖晃容易对不上焦

@@ -42,6 +42,13 @@
              而 zxing 的 CaptureActivity 靠**标题栏**显示那个返回/关闭按钮 ✓ —— 标题栏被藏了，
              用户就**什么也点不到** ✗，只能靠系统返回手势 ✓（不是他要的 ✓）。
              所以这里给**它自己**一个带 ActionBar 的主题 ✓。 -->
+        <!-- ⚠️ **我们自己的扫码界面** ✓✓（2026-09-25 加，用户要"右上角有个 ×" ✓）：
+             继承 zxing 的 CaptureActivity（复用相机/解码 ✓），只叠一个 × 浮层 ✓。
+             主题**继承 application 的 NoActionBar** ✓ —— 不要标题栏 ✓，因为有我们自己的 × 了 ✓。 -->
+        <activity
+            android:name=".AirScanActivity"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.AppCompat.NoActionBar" />
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="portrait"
