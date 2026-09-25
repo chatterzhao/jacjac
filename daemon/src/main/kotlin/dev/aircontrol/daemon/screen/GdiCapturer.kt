@@ -41,58 +41,6 @@ internal class GdiCapturer(maxWidth: Int) : Capturer {
     /** 桌面原始尺寸 ✓（缩放前 ✓），抓帧时用它做源矩形 ✓。 */
     private val srcWidth: Int
     private val srcHeight: Int
-
-    override fun capture(): IntArray {
-        val screenDc = user32.GetDC(null)
-            ?: throw IOException("拿不到桌面 DC（GetDC 返回空 ✓）——多半是没有桌面会话 ✓")
-        val memDc = gdi32.CreateCompatibleDC(screenDc)
-            ?: run { user32.ReleaseDC(null, screenDc); throw IOException("CreateCompatibleDC 失败 ✓") }
-        val bitmap = gdi32.CreateCompatibleBitmap(screenDc, width, height)
-            ?: run {
-                gdi32.DeleteDC(memDc); user32.ReleaseDC(null, screenDc)
-                throw IOException("CreateCompatibleBitmap 失败 ✓")
-            }
-        val oldObj = gdi32.SelectObject(memDc, bitmap)
-        try {
-            // ⚠️ 缩放必须用 StretchBlt ✓（HALFTONE=4 ✓ 比默认的 COLORONCOLOR 好看 ✓）。
-            // 尺寸一样时它也照样能用 ✓，所以不额外分叉 ✓。
-            gdi32.SetStretchBltMode(memDc, HALFTONE)
-            val ok = gdi32.StretchBlt(
-                memDc, 0, 0, width, height,
-                screenDc, 0, 0, srcWidth, srcHeight,
-                SRCCOPY,
-            )
-            if (!ok) throw IOException("StretchBlt 失败 ✓（没有桌面会话时常见 ✓）")
-
-            val info = BITMAPINFO().apply {
-                bmiHeader.biWidth = width
-                // **负高度 = 自上而下的 DIB** ✓✓ —— 省得自己翻行 ✓（翻行最容易写出上下颠倒的 bug ✓）
-                bmiHeader.biHeight = -height
-            }
-            val buf = Memory((width.toLong() * height * 4))
-            val lines = gdi32.GetDIBits(memDc, bitmap, 0, height, buf, info, DIB_RGB_COLORS)
-            if (lines == 0) throw IOException("GetDIBits 一行都没拿到 ✓")
-
-            val out = IntArray(width * height)
-            val bytes = buf.getByteArray(0, width * height * 4)
-            for (i in out.indices) {
-                val b = bytes[i * 4].toInt() and 0xFF
-                val g = bytes[i * 4 + 1].toInt() and 0xFF
-                val r = bytes[i * 4 + 2].toInt() and 0xFF
-                // GDI 给的是 BGRA ✓ → 我们统一用 ARGB ✓（和 macOS 那条保持一致 ✓）
-                out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-            }
-            return out
-        } finally {
-            gdi32.SelectObject(memDc, oldObj)
-            gdi32.DeleteObject(bitmap)
-            gdi32.DeleteDC(memDc)
-            user32.ReleaseDC(null, screenDc)
-        }
-    }
-
-    override fun close() {}
-
     init {
         srcWidth = user32.GetSystemMetrics(SM_CXSCREEN)
         srcHeight = user32.GetSystemMetrics(SM_CYSCREEN)
@@ -105,6 +53,58 @@ internal class GdiCapturer(maxWidth: Int) : Capturer {
         width = (srcWidth * scale).toInt().coerceAtLeast(1)
         height = (srcHeight * scale).toInt().coerceAtLeast(1)
     }
+
+
+    /** 桌面 DC ✓（**全程一个** ✓ —— 每帧要一个的话，几秒就把 GDI 资源耗光 ✓）。 */
+    private val screenDc: Pointer = user32.GetDC(null)
+        ?: throw IOException("拿不到桌面 DC（GetDC 返回空 ✓）——多半是没有桌面会话 ✓")
+    private val memDc: Pointer = gdi32.CreateCompatibleDC(screenDc)
+        ?: throw IOException("CreateCompatibleDC 失败 ✓")
+    private val bitmap: Pointer = gdi32.CreateCompatibleBitmap(screenDc, width, height)
+        ?: throw IOException("CreateCompatibleBitmap 失败 ✓")
+    private val oldObj: Pointer? = gdi32.SelectObject(memDc, bitmap)
+
+    /** 抓帧用的 DIB 缓冲 ✓（也**建一次** ✓ —— 每帧 new 一块 1MB 纯属浪费 ✓）。 */
+    private val dib: Memory = Memory(width.toLong() * height * 4)
+
+    override fun capture(): IntArray {
+        // ⚠️ 缩放必须用 StretchBlt ✓（HALFTONE=4 ✓ 比默认的 COLORONCOLOR 好看 ✓）。
+        // 尺寸一样时它照样能用 ✓，所以不额外分叉 ✓。
+        gdi32.SetStretchBltMode(memDc, HALFTONE)
+        val ok = gdi32.StretchBlt(
+            memDc, 0, 0, width, height,
+            screenDc, 0, 0, srcWidth, srcHeight,
+            SRCCOPY,
+        )
+        if (!ok) throw IOException("StretchBlt 失败 ✓（没有桌面会话时常见 ✓）")
+
+        val info = BITMAPINFO().apply {
+            bmiHeader.biWidth = width
+            // **负高度 = 自上而下的 DIB** ✓✓ —— 省得自己翻行 ✓（翻行最容易写出上下颠倒的 bug ✓）
+            bmiHeader.biHeight = -height
+        }
+        val lines = gdi32.GetDIBits(memDc, bitmap, 0, height, dib, info, DIB_RGB_COLORS)
+        if (lines == 0) throw IOException("GetDIBits 一行都没拿到 ✓")
+
+        val out = IntArray(width * height)
+        val bytes = dib.getByteArray(0, width * height * 4)
+        for (i in out.indices) {
+            val b = bytes[i * 4].toInt() and 0xFF
+            val g = bytes[i * 4 + 1].toInt() and 0xFF
+            val r = bytes[i * 4 + 2].toInt() and 0xFF
+            // GDI 给的是 BGRA ✓ → 我们统一用 ARGB ✓（和 macOS 那条保持一致 ✓）
+            out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        return out
+    }
+
+    override fun close() {
+        runCatching { gdi32.SelectObject(memDc, oldObj) }
+        runCatching { gdi32.DeleteObject(bitmap) }
+        runCatching { gdi32.DeleteDC(memDc) }
+        runCatching { user32.ReleaseDC(null, screenDc) }
+    }
+
 
     private companion object {
         /**
