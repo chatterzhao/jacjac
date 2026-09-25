@@ -138,34 +138,74 @@ class PairingGate(
         fun hasTerminal(): Boolean = System.console() != null
 
         /**
-         * **弹框问一次** ✓✓（GUI 形态的审批 ✓ —— app 起的服务没有终端 ✓，不弹框就等于没有路 ✗）。
+         * **弹一个确认框** ✓✓（GUI 形态的审批 ✓ —— app 起的服务没有终端 ✓，不弹框就等于没有路 ✗）。
          *
-         * ⚠️ **安全默认**：用户**关掉**框（不是点"否" ✓）也算**拒绝** ✓ ——
-         * "没看见"绝不能被当成"同意" ✗。超时同理 ✓（超时由 [requestApproval] 那边管 ✓，
-         * 它会返回 null ✓ → 调用方按拒绝处理 ✓）。
+         * ⚠️⚠️ **别用 `JOptionPane.showConfirmDialog`** ✗✓（2026-09-25 按用户实测反馈改的 ✓）：
+         * 它是**模态**的 ✓，而且**没人管超时** ✗ —— 用户原话 ✓：
+         * "同一台设备连接的弹窗应该是**替换**的 ✓（后面发前面反正失效了 ✓），
+         *  弹窗应该合理处理**不要有很多个** ✓……点了**不关闭** ✗，还是有**太多个弹窗** ✗"。
+         * 病根 ✓：手机每次重试 → 60 秒超时后 `pending` 被清掉 ✓ → 下一次**又弹一个** ✗，
+         * 而旧的那些**谁也不去关** ✗ → 屏幕上堆一排，点哪个都像"没反应" ✓。
          *
-         * ⚠️ 框是**异步**弹的 ✓（`invokeLater` ✓）：这里在 WS 协程里 ✓，不能阻塞 ✓；
-         * 答复通过 [decide] 回到同一个待批项 ✓。
+         * 现在四条 ✓：① 只留**一个**实例 ✓（新的来了先关旧的 ✓ = 用户说的"替换" ✓）；
+         * ② **非模态** ✓（不冻住管理窗口 ✓）；③ 按钮是动词：「**同意连接**」「**拒绝连接**」✓；
+         * ④ 收尾时由调用方叫 [closeDialog] ✓ **自己关掉** ✓（超时也关 ✓）。
          */
         fun askByDialog(who: String, source: String, onDecide: (Boolean) -> Unit) {
             javax.swing.SwingUtilities.invokeLater {
-                val r = runCatching {
-                    javax.swing.JOptionPane.showConfirmDialog(
-                        null,
-                        "设备「" + who + "」想连到这台电脑。\n" +
-                            "它来自 " + source + "。\n\n" +
-                            "如果就是你现在正连的那台，点「是」允许；\n" +
-                            "不认识它就点「否」；不理它的话 " +
-                            (DEFAULT_TIMEOUT_MS / 1000) + " 秒后自动拒绝。",
-                        "有设备想接进来",
-                        javax.swing.JOptionPane.YES_NO_OPTION,
-                        javax.swing.JOptionPane.WARNING_MESSAGE,
+                runCatching {
+                    dialog?.dispose()          // ① 替换：同一时刻只留一个 ✓
+                    var answered = false
+                    val d = javax.swing.JDialog(null as java.awt.Frame?, "有设备想接进来", false)
+                    fun answer(allow: Boolean) {
+                        if (answered) return   // 只算一次 ✓（重复点不该重复生效 ✓）
+                        answered = true
+                        onDecide(allow)
+                        d.dispose()
+                        if (dialog === d) dialog = null
+                    }
+                    d.layout = java.awt.BorderLayout(0, 12)
+                    (d.contentPane as javax.swing.JComponent).border =
+                        javax.swing.BorderFactory.createEmptyBorder(16, 18, 14, 18)
+                    d.add(
+                        javax.swing.JLabel(
+                            "<html><body style='width:320px'>设备「" + who + "」想连到这台电脑。<br>" +
+                                "它来自 " + source + "。<br><br>" +
+                                "如果就是你现在正连的那台，点「同意连接」；<br>" +
+                                "不认识它就点「拒绝连接」。<br>" +
+                                "<span style='color:gray'>不理它的话 " +
+                                (DEFAULT_TIMEOUT_MS / 1000) + " 秒后自动拒绝。</span></body></html>",
+                        ),
+                        java.awt.BorderLayout.CENTER,
                     )
-                }.getOrDefault(javax.swing.JOptionPane.CLOSED_OPTION)
-                // 只有**明确点了是**才算同意 ✓（关掉 / 点否 / 弹不出来 → 全算拒绝 ✓）
-                onDecide(r == javax.swing.JOptionPane.YES_OPTION)
+                    val buttons = javax.swing.JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 8, 0))
+                    buttons.add(javax.swing.JButton("拒绝连接").apply { addActionListener { answer(false) } })
+                    buttons.add(javax.swing.JButton("同意连接").apply { addActionListener { answer(true) } })
+                    d.add(buttons, java.awt.BorderLayout.SOUTH)
+                    // ⚠️ **关掉框 = 拒绝** ✓（"没看见"绝不能被当成"同意" ✗）
+                    d.addWindowListener(object : java.awt.event.WindowAdapter() {
+                        override fun windowClosing(e: java.awt.event.WindowEvent?) = answer(false)
+                    })
+                    d.pack()
+                    d.setLocationRelativeTo(null)
+                    d.isVisible = true
+                    dialog = d
+                }
             }
         }
+
+        /** 把当前那个确认框关掉 ✓（超时 / 收尾时由调用方叫 ✓ —— 不能让框留在屏幕上 ✗）。 */
+        fun closeDialog() {
+            javax.swing.SwingUtilities.invokeLater {
+                runCatching { dialog?.dispose() }
+                dialog = null
+            }
+        }
+
+        /** 只留一个 ✓（用户要求"不要有很多个" ✓）—— 见 [askByDialog] 的注释 ✓。 */
+        @Volatile
+        private var dialog: javax.swing.JDialog? = null
+
         /**
          * 等待时限。
          *

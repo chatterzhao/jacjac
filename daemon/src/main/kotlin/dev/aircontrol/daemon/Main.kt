@@ -888,6 +888,9 @@ class DaemonServer(
                                 PairingGate.askByDialog(name, source) { allow -> gate.decide(allow) }
                             }
                         }
+                            // ⚠️ **不管结果如何，把框关掉** ✓✓（用户实测："点了**不关闭** ✗"）——
+                            // 超时也要关 ✓：不然手机每次重试都会在屏幕上多留一个框 ✗。
+                            if (!PairingGate.hasTerminal()) PairingGate.closeDialog()
                         if (approved != true) {
                             val why = if (approved == false) "已被拒绝" else "没人确认（超时）"
                             println("[daemon] 拒绝设备「$who」的接入：$why")
