@@ -3978,10 +3978,23 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
     //
     // ⚠️ 注意用的词是**会话**不是"终端" —— 因为连接是好的、命令也能发，
     // 缺的只是"会话管理"。说"终端用不了"会把人吓跑。
+    // ⚠️⚠️ **没有 tmux 也要把终端给出来** ✓✓（2026-09-25 修，**Windows 真机实测** ✓）：
+    // 原来这里在 `!executorHasTmux` 时**只显示一整屏空状态** ✗ ——
+    // 但执行端**本来就有裸 shell 降级** ✓（`PtySession(bareShellCommand())` ✓；
+    // 日志原话「没有 tmux，降级为裸 shell（无断线保持）」✓，那边注释还写着"换成裸登录 shell 就能用" ✓），
+    // 客户端却把这条路**堵死**了 ✗ → Windows 用户看到「没有会话可显示」✓，以为终端不能用 ✗。
+    // 现在：**终端照给** ✓（裸 shell 能用 ✓），只在顶上留一句提示说清代价 ✓。
     vif({ !ctx.executorHasTmux }) {
-        noTmuxPane(ctx, gapRight)
+        Text {
+            attr {
+                text("执行端没有 tmux：会话随执行端起落，但终端可以正常用")
+                fontSize(Ds.Type.caption)
+                color(Ds.Color2.textDim)
+                marginTop(Ds.Space.xs)
+            }
+        }
     }
-    vif({ ctx.executorHasTmux }) {
+    vif({ true }) {   // 无条件给终端 ✓（裸 shell 也能用 ✓，见上面那段注释 ✓）
     AirTerminal {
         ref { ctx.terminalRef = it }
         attr {
