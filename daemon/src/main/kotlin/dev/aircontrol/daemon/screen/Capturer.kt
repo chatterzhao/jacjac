@@ -257,6 +257,26 @@ class AwtCapturer(maxWidth: Int) : Capturer {
  * 采集后端选择：**原生优先，AWT 兜底，都不行才报错**。
  * 返回理由，日志与界面都要能说明「为什么用了这个后端」。
  */
+/**
+ * **按平台挑原生采集器** ✓✓（2026-09-25 修 ✓，用户实测"Windows 上画面是黑的" ✗）。
+ *
+ * 原来这里**写死了 macOS 那个** ✗（`{ ScreenCaptureKitCapturer(it) }` ✓）——
+ * 于是在 Windows 上永远走到"原生采集不可用" ✓，再退到 `java.awt.Robot` ✗，
+ * 而那条在服务/无头会话里会**永久阻塞** ✓（日志里就是"采集调用挂住了（超过 20 秒没返回）" ✓）。
+ *
+ * 这条注释的老版本还说过一句自我检讨 ✓："`Capturers.select` 的默认 `nativeFactory` 就是这个
+ * macOS 采集器 ✓、**没有按平台挑** ✗" ✓ —— 现在补上了 ✓。
+ */
+internal fun defaultNativeCapturer(maxWidth: Int): Capturer {
+    val os = System.getProperty("os.name").orEmpty()
+    return when {
+        os.startsWith("Mac") -> ScreenCaptureKitCapturer(maxWidth)
+        os.startsWith("Win") -> GdiCapturer(maxWidth)
+        else -> throw IOException("这个平台（$os）还没有原生采集实现 ✓ —— 缺的不是配置，是这个后端 ✓")
+    }
+}
+
+
 object Capturers {
 
     data class Selection(val capturer: Capturer, val reason: String)
@@ -267,7 +287,7 @@ object Capturers {
      */
     fun select(
         maxWidth: Int,
-        nativeFactory: (Int) -> Capturer = { ScreenCaptureKitCapturer(it) },
+        nativeFactory: (Int) -> Capturer = ::defaultNativeCapturer,
         awtFactory: (Int) -> Capturer = { AwtCapturer(it) },
         /**
          * 还允不允许用 AWT 兜底 ✓（2026-09-25 加）。

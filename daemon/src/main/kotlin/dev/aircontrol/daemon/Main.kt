@@ -3562,7 +3562,17 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
     // ⚠️ 只有明确 false 才算缺 ✓ —— `null` 表示"这台机器根本不走这个权限"（Windows/Linux ✓ 或库没加载 ✓），
     //    拿它当"缺权限"会吓人 ✗（判据：`permissionGranted()` 的语义就是"不确定 = null" ✓）。
     val screenPerm = dev.aircontrol.daemon.screen.ScreenCaptureKitCapturer.permissionGranted()
-    val screenOk = screenPerm != false
+    // ⚠️⚠️ **不许撒谎** ✓✓（2026-09-25 修，用户实测"Windows 上画面是黑的" ✗ 而状态文件却写着 `screen ok` ✗）：
+    // 原来这里只问 macOS 那个权限 ✓ —— 在别的平台上它返回 **null** ✗，
+    // 而 `null != false` 是 **true** ✓ → 于是 Windows 上**永远报 ok** ✓，而且理由栏是空的 ✓。
+    // 现在：macOS 照旧问系统权限 ✓（只有它走 TCC ✓）；**别的平台真去试着建一个采集器** ✓ ——
+    // 建不起来（比如服务会话里 `GetSystemMetrics` 返回 0x0 ✓）就**如实说不** ✓。
+    val osName = System.getProperty("os.name").orEmpty()
+    val screenOk = if (osName.startsWith("Mac")) {
+        screenPerm != false
+    } else {
+        runCatching { dev.aircontrol.daemon.screen.defaultNativeCapturer(320) }.isSuccess
+    }
     return InputStateFile.InputState(
         clickOk = click.available,
         clickReason = click.reason,

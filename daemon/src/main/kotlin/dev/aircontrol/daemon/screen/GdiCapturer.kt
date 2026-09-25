@@ -1,0 +1,172 @@
+package dev.aircontrol.daemon.screen
+
+import com.sun.jna.Library
+import com.sun.jna.Memory
+import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.Structure
+import java.io.IOException
+
+/**
+ * **Windows 原生采集 —— GDI `StretchBlt`** ✓✓（2026-09-25 加 ✓，用户实测"画面那块是黑的" ✗）。
+ *
+ * ## 为什么不能用 `java.awt.Robot`（就是原来那个兜底）
+ *
+ * 它在**无头 / 服务会话**里会**永久阻塞** ✗ ——
+ * `Robot.createScreenCapture` **不报错也不返回** ✓，本项目已经实测挂过 ✓
+ *（日志原话：「采集调用挂住了（超过 20 秒没返回）」✓）。
+ * 而 Windows 上原来**默认就走它** ✗（`Capturers.select` 的 nativeFactory 写死了 macOS 那个 ✓），
+ * 于是手机上永远只有一块黑 ✓ —— 这不是"配置问题"，是**这个平台压根没实现** ✓。
+ *
+ * ## 为什么选 GDI 而不是 DXGI Desktop Duplication
+ *
+ * GDI 的 `StretchBlt` 从桌面 DC 拷一块像素 ✓：**几十行、零依赖、够用** ✓ ——
+ * 这个场景是"看清那台机器在干什么" ✓，不是游戏串流 ✓。
+ * DXGI 那条快得多 ✓，但要写 COM 接口 ✓、独占全屏程序还会拒 ✓ → 作为**第一版**不值得 ✓。
+ *
+ * ## ⚠️ 一条必须如实说清的边界
+ *
+ * **它只在"有真桌面"的会话里才能抓到画面** ✓：
+ * 服务会话（session 0）里抓出来是**整幅同色** ✓（没有桌面可言 ✓）。
+ * 所以调用方拿到帧之后要**继续做那个"整幅同色"的自检** ✓，
+ * 并且**不许**在这种情况下把 `screen` 报成 ok ✗（能力位不许撒谎 ✓）。
+ */
+internal class GdiCapturer(maxWidth: Int) : Capturer {
+
+    override val backend: String = "Windows GDI（StretchBlt ✓）"
+
+    override val width: Int
+    override val height: Int
+
+    /** 桌面原始尺寸 ✓（缩放前 ✓），抓帧时用它做源矩形 ✓。 */
+    private val srcWidth: Int
+    private val srcHeight: Int
+
+    override fun capture(): IntArray {
+        val screenDc = user32.GetDC(null)
+            ?: throw IOException("拿不到桌面 DC（GetDC 返回空 ✓）——多半是没有桌面会话 ✓")
+        val memDc = gdi32.CreateCompatibleDC(screenDc)
+            ?: run { user32.ReleaseDC(null, screenDc); throw IOException("CreateCompatibleDC 失败 ✓") }
+        val bitmap = gdi32.CreateCompatibleBitmap(screenDc, width, height)
+            ?: run {
+                gdi32.DeleteDC(memDc); user32.ReleaseDC(null, screenDc)
+                throw IOException("CreateCompatibleBitmap 失败 ✓")
+            }
+        val oldObj = gdi32.SelectObject(memDc, bitmap)
+        try {
+            // ⚠️ 缩放必须用 StretchBlt ✓（HALFTONE=4 ✓ 比默认的 COLORONCOLOR 好看 ✓）。
+            // 尺寸一样时它也照样能用 ✓，所以不额外分叉 ✓。
+            gdi32.SetStretchBltMode(memDc, HALFTONE)
+            val ok = gdi32.StretchBlt(
+                memDc, 0, 0, width, height,
+                screenDc, 0, 0, srcWidth, srcHeight,
+                SRCCOPY,
+            )
+            if (!ok) throw IOException("StretchBlt 失败 ✓（没有桌面会话时常见 ✓）")
+
+            val info = BITMAPINFO().apply {
+                bmiHeader.biWidth = width
+                // **负高度 = 自上而下的 DIB** ✓✓ —— 省得自己翻行 ✓（翻行最容易写出上下颠倒的 bug ✓）
+                bmiHeader.biHeight = -height
+            }
+            val buf = Memory((width.toLong() * height * 4))
+            val lines = gdi32.GetDIBits(memDc, bitmap, 0, height, buf, info, DIB_RGB_COLORS)
+            if (lines == 0) throw IOException("GetDIBits 一行都没拿到 ✓")
+
+            val out = IntArray(width * height)
+            val bytes = buf.getByteArray(0, width * height * 4)
+            for (i in out.indices) {
+                val b = bytes[i * 4].toInt() and 0xFF
+                val g = bytes[i * 4 + 1].toInt() and 0xFF
+                val r = bytes[i * 4 + 2].toInt() and 0xFF
+                // GDI 给的是 BGRA ✓ → 我们统一用 ARGB ✓（和 macOS 那条保持一致 ✓）
+                out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+            return out
+        } finally {
+            gdi32.SelectObject(memDc, oldObj)
+            gdi32.DeleteObject(bitmap)
+            gdi32.DeleteDC(memDc)
+            user32.ReleaseDC(null, screenDc)
+        }
+    }
+
+    override fun close() {}
+
+    init {
+        srcWidth = user32.GetSystemMetrics(SM_CXSCREEN)
+        srcHeight = user32.GetSystemMetrics(SM_CYSCREEN)
+        // ⚠️ **0x0 = 没有桌面** ✓（服务会话就是这个样子 ✓）→ 直接抛 ✓，
+        // 让上层去报「原生采集不可用 + 原因」✓，而不是给一块黑还说好着呢 ✗。
+        if (srcWidth <= 0 || srcHeight <= 0) {
+            throw IOException("拿不到桌面尺寸（GetSystemMetrics 返回 ${srcWidth}x$srcHeight ✓）——这台机器现在没有可用的桌面会话 ✓")
+        }
+        val scale = if (srcWidth > maxWidth) maxWidth.toDouble() / srcWidth else 1.0
+        width = (srcWidth * scale).toInt().coerceAtLeast(1)
+        height = (srcHeight * scale).toInt().coerceAtLeast(1)
+    }
+
+    private companion object {
+        /**
+         * ⚠️ **Kotlin 的 `interface : Library` 不会像 Java 那样自动生成 `INSTANCE`** ✗✓
+         *（那次编译报的就是 `Unresolved reference 'INSTANCE'` ✓）→ 得自己 `Native.load` ✓。
+         * 放在 companion 里 → **一个进程只加载一次** ✓。
+         */
+        val user32: User32 = Native.load("user32", User32::class.java)
+        val gdi32: Gdi32 = Native.load("gdi32", Gdi32::class.java)
+
+        const val SRCCOPY = 0x00CC0020
+        const val HALFTONE = 4
+        const val DIB_RGB_COLORS = 0
+        const val SM_CXSCREEN = 0
+        const val SM_CYSCREEN = 1
+    }
+}
+
+/** `GetDIBits` 要的那个头 ✓（只要头，不要调色板 —— 32bpp 用不上 ✓）。 */
+@Structure.FieldOrder(
+    "biSize", "biWidth", "biHeight", "biPlanes", "biBitCount", "biCompression",
+    "biSizeImage", "biXPelsPerMeter", "biYPelsPerMeter", "biClrUsed", "biClrImportant",
+)
+internal class BITMAPINFOHEADER : Structure() {
+    @JvmField var biSize: Int = size()
+    @JvmField var biWidth: Int = 0
+    @JvmField var biHeight: Int = 0
+    @JvmField var biPlanes: Short = 1
+    @JvmField var biBitCount: Short = 32
+    @JvmField var biCompression: Int = 0 // BI_RGB
+    @JvmField var biSizeImage: Int = 0
+    @JvmField var biXPelsPerMeter: Int = 0
+    @JvmField var biYPelsPerMeter: Int = 0
+    @JvmField var biClrUsed: Int = 0
+    @JvmField var biClrImportant: Int = 0
+}
+
+/** `BITMAPINFO` = 头 + 调色板 ✓（32bpp 下调色板为空 ✓，但结构体得在 ✓）。 */
+@Structure.FieldOrder("bmiHeader")
+internal class BITMAPINFO : Structure() {
+    @JvmField var bmiHeader: BITMAPINFOHEADER = BITMAPINFOHEADER()
+}
+
+internal interface Gdi32 : Library {
+    fun CreateCompatibleDC(hdc: Pointer?): Pointer?
+    fun CreateCompatibleBitmap(hdc: Pointer?, width: Int, height: Int): Pointer?
+    fun SelectObject(hdc: Pointer?, obj: Pointer?): Pointer?
+    fun DeleteObject(obj: Pointer?): Boolean
+    fun DeleteDC(hdc: Pointer?): Boolean
+    fun SetStretchBltMode(hdc: Pointer?, mode: Int): Int
+    fun StretchBlt(
+        dst: Pointer?, x: Int, y: Int, w: Int, h: Int,
+        src: Pointer?, sx: Int, sy: Int, sw: Int, sh: Int, rop: Int,
+    ): Boolean
+    fun GetDIBits(
+        hdc: Pointer?, hbm: Pointer?, start: Int, lines: Int,
+        bits: Pointer?, info: BITMAPINFO, usage: Int,
+    ): Int
+}
+
+internal interface User32 : Library {
+    fun GetDC(hwnd: Pointer?): Pointer?
+    fun ReleaseDC(hwnd: Pointer?, hdc: Pointer?): Int
+    fun GetSystemMetrics(index: Int): Int
+}
