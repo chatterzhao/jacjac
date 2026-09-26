@@ -1884,6 +1884,11 @@ class DaemonServer(
                     clickOpenSettings = hostInput.permissionSettings != null,
                     textAvailable = hostInput.text.available,
                     textReason = hostInput.text.reason,
+                    // ⭐ **把"键盘会去哪"一起推给手机** ✓✓（2026-09-26 加）：
+                    // 用户看不到执行端的日志 ✓，而 `text`/`key` 的落点由宿主前台决定 ✗
+                    //（实测见 `docs/testing.md` §27）⇒ 推过去，界面就不必猜 ✓。
+                    // 拿不到（Wayland / 无图形会话 / 无权限）就是空串 ⇒ 界面不显示这一句 ✓。
+                    foreground = hostInput.foregroundInfo(),
                     captureFailure = captureFailure,
                     // 只在**确认缺权限**时才让界面给那个按钮 ✓（2026-09-25 修）：
                     // 以前是"只要失败过、又是 macOS 就给" ✗ —— 而 rc=5 的间歇超时**权限是好的** ✓，

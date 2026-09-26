@@ -713,7 +713,24 @@ internal class MacHostInput : HostInput {
      *
      * @return 一行人能读的说明 ✓；拿不到就返回空串 ✓（**不冒充** ✓ —— 调用方会跳过这一行 ✓）。
      */
+    /** `foregroundInfo()` 的缓存（见下 ✓）。 */
+    private var fgCachedAt = 0L
+    private var fgCached = ""
+
     override fun foregroundInfo(): String {
+        // ⚠️⚠️ **必须缓存** ✗✓（2026-09-26 加）：
+        // 状态帧有【四个推送点】，其中一个（首帧成功时）会**跟着推流反复触发** ✓ ——
+        // 不缓存的话，每帧都起一个 `osascript` 子进程 ✗ ⇒ 几秒内几十个进程 ✓。
+        // 5 秒的 TTL：够用来回答"这会儿前台是谁"✓（用户切窗口后最多 5 秒反映过来 ✓），
+        // 又不会把执行端拖垮 ✓。
+        val now = System.currentTimeMillis()
+        if (now - fgCachedAt < 5000L && fgCachedAt != 0L) return fgCached
+        fgCached = queryForeground()
+        fgCachedAt = now
+        return fgCached
+    }
+
+    private fun queryForeground(): String {
         return try {
             val p = ProcessBuilder(
                 "osascript", "-e",

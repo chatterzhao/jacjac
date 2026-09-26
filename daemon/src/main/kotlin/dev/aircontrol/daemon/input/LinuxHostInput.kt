@@ -187,7 +187,21 @@ internal class LinuxHostInput : HostInput {
      *
      * @return 一行人能读的说明 ✓；拿不到就返回空串 ✓（调用方会跳过这一行 ✓）。
      */
+    /** `foregroundInfo()` 的缓存（与 macOS 那份同一个理由：状态帧会被反复推 ✓）。 */
+    private var fgCachedAt = 0L
+    private var fgCached = ""
+
     override fun foregroundInfo(): String {
+        // ⚠️ **必须缓存** ✗✓（2026-09-26）：状态帧四个推送点，其中一个跟着推流反复触发 ✓
+        // ⇒ 不缓存就每帧起一个 `xprop` 子进程 ✗。5 秒 TTL 够用 ✓。
+        val now = System.currentTimeMillis()
+        if (now - fgCachedAt < 5000L && fgCachedAt != 0L) return fgCached
+        fgCached = queryForeground()
+        fgCachedAt = now
+        return fgCached
+    }
+
+    private fun queryForeground(): String {
         if (size == null) return "" // headless / Wayland / DISPLAY 没设 ⇒ 没有"前台窗口"可言 ✓
         return runCatching {
             val rootLine = xprop("-root", "_NET_ACTIVE_WINDOW")
