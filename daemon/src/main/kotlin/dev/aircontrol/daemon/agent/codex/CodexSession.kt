@@ -6,6 +6,9 @@ import dev.aircontrol.daemon.agent.ServerRequest
 import dev.aircontrol.daemon.agent.acp.AcpApproval
 import dev.aircontrol.daemon.agent.acp.AcpOption
 import kotlinx.coroutines.CoroutineScope
+// ⚠️ `consumeEach` **要显式导入** ✗✓（不然编译报 Unresolved reference ✓）——
+// `ReceiveChannel` 的 `for` 在两个候选实现之间有歧义 ✓，所以这边也照 ACP 那条用 consumeEach ✓。
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -284,13 +287,43 @@ class CodexSession private constructor(
             approvalPolicy: String = "untrusted",
         ): CodexSession = kotlinx.coroutines.runBlocking {
             val transport = AgentProcess.start(command)
+            // ⚠️⚠️ **必须有人消费 stderr** ✗✓（2026-09-27 补 ✓，真机踩到 ✓）：
+            // ACP 那条路**早就有**这一段 ✓（`AcpSession` 里那份 `StderrTail` ✓），
+            // 而 codex 这条路**没有** ✗ —— `AgentProcess` 给的是一个**没人读**的通道 ✓，
+            // 于是 codex 临死说的话**全进黑洞** ✓✓。
+            // 真机现场：手机上点「Codex」→ 执行端只打一句"打开 -> codex" ✓ →
+            // 然后**什么都没有** ✗（进程起过又没了 ✓、会话不注册 ✓、**一个字的原因都没有** ✗）——
+            // 我为了这句话翻了好几轮 ✓，所以这次把 ACP 那套原样搬过来 ✓✓。
+            val stderrTail = AgentProcess.StderrTail()
+            val agentLabel = java.io.File(command.firstOrNull().orEmpty()).name.ifBlank { "codex" }
+            scope.launch {
+                transport.stderr.consumeEach { line ->
+                    if (stderrTail.add(line)) println("[agent $agentLabel] $line")
+                }
+                if (stderrTail.isEmpty().not()) {
+                    println("[agent $agentLabel] （stderr 上还有更多，已省略 ✓）")
+                }
+            }
             // ⚠️ 审批是**它反过来问我们**：这个 handler 必须进来就注册好，
             // 否则第一条审批会以 -32601 被顶回去（用户看到的就是"审批没出现" ✗）。
             val peer = JsonRpcPeer(transport, scope) { request ->
                 handleServerRequest(request, onApproval)
             }.start()
             val session = CodexSession(transport, peer, scope, onApproval, onEvent)
-            session.open(cwd, approvalPolicy)
+            // ⚠️ 握手失败时**把 codex 自己的 stderr 带上** ✓✓（同 ACP 那条 ✓）：
+            // 这是真机上唯一能说明白"它为什么起不来"的东西 ✓。
+            runCatching { session.open(cwd, approvalPolicy) }.onFailure { e ->
+                val said = stderrTail.tail()
+                runCatching { session.close() }
+                throw IllegalStateException(
+                    if (said.isBlank()) {
+                        "和 ${command.firstOrNull()} 握手失败：${e.message}"
+                    } else {
+                        "和 ${command.firstOrNull()} 握手失败：${e.message}\n它自己在 stderr 上最后说：\n$said"
+                    },
+                    e,
+                )
+            }
             session
         }
 
