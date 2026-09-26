@@ -1387,6 +1387,12 @@ internal class ConsolePage : Pager() {
                     // 这里只负责把状态显示出来——按下去要能看出"现在是开着的"。
                     View {
                         attr {
+                            // ⭐ 横屏时把两排键行并成一排（2026-09-26 加，与屏幕区同款）：
+                            // 横屏总高只有 1080，两排键行会把终端内容挤没 => 并排省一整排高度。
+                            // 这一层是嵌套 lambda：pagerData 不能隐式调用、也没有 marginLeft（编译报过）
+                            // => 改用 body 的局部量 pageW / pageH（局部量可被捕获）。
+                            if (pageW > pageH) flexDirectionRow()
+                            else flexDirectionColumn()
                             marginTop(6f)
                         }
 
@@ -1403,7 +1409,12 @@ internal class ConsolePage : Pager() {
                         }
                         // 第二行：TAB · CTRL · ALT · ← · ↓ · → · 回车
                         View {
-                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
+                            // 横屏并排时不留上边距（这一层没有 marginLeft => 用局部量条件化）
+                            attr {
+                                flexDirectionRow(); alignItemsCenter()
+                                // 横屏并排时不留上边距（这一层没有 marginLeft => 用局部量条件化）
+                                if (!(pageW > pageH)) marginTop(4f)
+                            }
                             keyButton("TAB", ctx, "TAB")
                             modifierButton("CTRL", ctx.ctrlOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("ctrl") }
                             modifierButton("ALT", ctx.altOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("alt") }
