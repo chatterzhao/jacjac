@@ -1222,6 +1222,8 @@ internal class ConsolePage : Pager() {
                                     ctx.screenTypeDraft = it.text
                                     // ⭐ **实时差分发送** ✓✓ —— 退格/实时输入都靠这一句 ✓
                                     ctx.pushScreenInput(it.text)
+                                    // ⭐ 打字就说明"键盘归屏幕这块" ✓（第 4 条焦点可见性 ✓）
+                                    ctx.noteFocus("screen")
                                 } }
                             }
                             actionButton("打进去", Ds.Color2.action) { ctx.typeIntoHost() }
@@ -1781,6 +1783,18 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var screenCursor by observable(loadFlag(FLAG_SCREEN_CURSOR))
 
+    /**
+     * ⭐ **手机键盘现在打进哪一块** ✓✓（2026-09-26 加 ✓，用户提的第 4 条 ✓）。
+     *
+     * 用户原话 ✓：「终端模式和屏幕模式分屏时，手机键盘到底焦点在哪个输入框 ✓，
+     * 或者怎么判断失焦 ✓ —— 用户即使分屏，还是**最后焦点点那边输入在哪边** ✓」。
+     *
+     * 规矩本来就是"**最后动的那块说了算**" ✓（Android 对输入法就是这么分的 ✓，实测：
+     * 点终端 → 键盘为终端弹起 ✓；点屏幕输入框 → 为输入框弹起 ✓）；
+     * 这里只负责**让人看得见** ✓ —— 值变了就推一句提示 ✓（不变不吵 ✗）。
+     */
+    var focusedPane by observable("")
+
     /** 截图视图开关。 */
     var showShot by observable(false)
 
@@ -1962,6 +1976,15 @@ internal class ConsoleCtx(private val pagerId: String) {
      * ⭐ 切换屏幕输入模式 ✓（触摸 / 光标）—— **记住** ✓ 并**立刻**通知原生视图 ✓。
      * 顺手给一句回执 ✓：两种模式的区别不说清的话，用户只会觉得"拖不动了" ✗。
      */
+    /**
+     * ⭐ 记下"键盘归哪块" ✓，**只在变化时**给一句提示 ✓（每打一个字都提示会很吵 ✗）。
+     */
+    fun noteFocus(which: String) {
+        if (focusedPane == which) return
+        focusedPane = which
+        status = if (which == "terminal") "键盘输入 → 终端 ✓" else "键盘输入 → 屏幕区 ✓"
+    }
+
     fun useScreenCursor(on: Boolean) {
         screenCursor = on
         saveFlag(FLAG_SCREEN_CURSOR, on)
@@ -2545,6 +2568,8 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 输入已经统一交给终端本身（它实现了 onCreateInputConnection）。
      */
     fun showKeyboard() {
+        // ⭐ 终端要键盘 ⇒ 记下"键盘归终端" ✓（第 4 条焦点可见性 ✓，见 [noteFocus] ✓）
+        noteFocus("terminal")
         runCatching { terminalRef?.view?.showKeyboard() }
     }
 
