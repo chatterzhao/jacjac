@@ -100,7 +100,11 @@ step "真机探针都有跳过说明" \
 #   · 所以：**跑完必须再扫一遍输出里的 `e:` 行** ✓ —— 任何 target 的编译失败都不许溜过去 ✓。
 step "app：转录合并规则 + 任何 target 都不许有编译错误" bash -c '
     cd "$(dirname "$0")/.." 2>/dev/null || true
-    out=$(./gradlew -p app :shared:testDebugUnitTest --console=plain 2>&1); rc=$?
+    # ⭐ **必须把打包也跑上** ✓✓（2026-09-26 实测定位 ✓）：`e: Daemon compilation failed`
+    #    **不在** `testDebugUnitTest` 里出现 ✗（那条只编 Android/JVM 目标 ✓），
+    #    只在 **`assembleDebug`**（真打包 ✓）里出现 ✓ —— 所以守卫必须跑打包 ✓，
+    #    否则「非 JVM 目标编不过」这件事**永远溜得过去** ✗✓。
+    out=$(./gradlew -p app :shared:testDebugUnitTest :androidApp:assembleDebug --console=plain 2>&1); rc=$?
     if [ $rc -ne 0 ]; then
         echo "$out" | grep -aE "^e: |FAILED|BUILD FAILED" | head -8
         exit 1
