@@ -644,9 +644,23 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // ⚠️ 临时探针 ✓（2026-09-26 加 ✓）：查"点了屏幕区没反应也不打日志"那条 ✓。
+        // 这两道门原来都是【静默】的 ✗ —— 尤其第二道（bitmap 为空就 return false ✓），
+        // 一旦它挡下来，表现就是"点了没反应、日志里一个字都没有" ✗。
+        android.util.Log.d(
+            "AirScreenTap",
+            "onTouchEvent 进来了：action=${event.actionMasked} canClick=$canClick bitmap=${canvasBitmap != null} 尺寸=${width}x${height}",
+        )
         // 执行端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
-        if (!canClick) return false
-        val bitmap = canvasBitmap ?: return false
+        if (!canClick) {
+            android.util.Log.d("AirScreenTap", "onTouchEvent 直接返回：canClick=false")
+            return false
+        }
+        val bitmap = canvasBitmap
+        if (bitmap == null) {
+            android.util.Log.d("AirScreenTap", "onTouchEvent 直接返回：canvasBitmap 为空 ✗")
+            return false
+        }
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
