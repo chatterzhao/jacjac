@@ -218,6 +218,40 @@ gradlew.bat :daemon:installDist --console=plain
 > 目的：**不依赖另一台机器**就能把"手机连执行端"这条链跑通 ✓。
 > 全部命令行 ✓，装机脚本在 `scripts/win-android-sdk.ps1` ✓。
 
+> ### ⚠️⚠️ 先看这条：**AVD 默认落在 C 盘，能把系统盘塞满** ✗✓（2026-09-26 真踩 ✓）
+>
+> 本机 C 盘只有几十 GB 可用 ✓，而 **AVD 的默认位置是 `%USERPROFILE%\.android\avd`**（= C 盘 ✓）。
+> 当晚建了两个 AVD（一个 2.5GB 级 quickboot `ram.img` + 几百 MB userdata **每个** ✓），
+> 加上系统镜像与 SDK ✓，**`C:\Users\…\.android` 一路涨到 6.7 GB** ✗✓ ——
+> 用户看到的是"**磁盘空间不足**" ✓。
+>
+> **三个数字先记下来** ✓（都是实测 ✓）：
+> * 一个 AVD 的 `snapshots/default_boot/ram.img` ≈ **2.5 GB** ✗（**关掉 quickboot 就用不上** ✓：
+>   启动时加 `-no-snapshot` ✓，或直接把 `snapshots/` 删掉 ✓ —— 下次冷启动会重建目录 ✓）；
+> * `userdata-qemu.img.qcow2` ≈ 0.5–1 GB ✓（**这个别删** ✗：里面是装好的 App 与配对状态 ✓）；
+> * AVD 的 `path=` 写在 `<名字>.ini` 里 ✓ → **搬目录时必须改它** ✓。
+>
+> **做法（一次配好，以后不再落 C 盘 ✓）**：
+>
+> ```powershell
+> # ① 把在用的 AVD 挪到 D 盘（连数据一起）
+> New-Item -ItemType Directory -Force -Path D:\Android\avd | Out-Null
+> Move-Item "$env:USERPROFILE\.android\avd\acwin2.avd" D:\Android\avd\acwin2.avd
+> (Get-Content "$env:USERPROFILE\.android\avd\acwin2.ini") -replace '^path=.*','path=D:\Android\avd\acwin2.avd' |
+>   Set-Content D:\Android\avd\acwin2.ini -Encoding ASCII
+> Remove-Item "$env:USERPROFILE\.android\avd\acwin2.ini"
+> # ② 让**以后新建的** AVD 也别再落 C 盘（永久用户环境变量）
+> setx ANDROID_AVD_HOME 'D:\Android\avd'
+> # ③ 验证：应列出 acwin2，且启动后 sys.boot_completed=1
+> $env:ANDROID_AVD_HOME='D:\Android\avd'; & D:\Android\sdk\emulator\emulator.exe -list-avds
+> ```
+>
+> **实测效果** ✓：C 盘可用 **5.2 GB → 11.7 GB**（+6.5 GB ✓），搬完的 AVD **照常冷启动 80 秒** ✓、
+> 里面装好的 App（v0.1.80）**还在** ✓。撤销那条环境变量：`setx ANDROID_AVD_HOME ""` ✓。
+>
+> 📌 顺带记：**模拟器进程占的内存比它看上去大** ✓ —— 启动时它会把 `-memory` 抬到 2560MB ✓
+> （本机可见内存只有 5.9 GB ✓）→ 开模拟器前先 `gradlew --stop` ✓；**不用了就 `adb emu kill`** ✓。
+
 ### 6.1 装 Android SDK（一次，约 1.4 GB）
 
 ```powershell
@@ -235,16 +269,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\win-android-sdk.ps1
 ### 6.2 建 AVD 并启动
 
 ```powershell
-& D:\Android\sdk\cmdline-tools\latest\bin\avdmanager.bat create avd -n acwin `
-    -k "system-images;android-34;google_apis;x86_64" -d pixel_5
+& D:\Android\sdk\cmdline-tools\latest\bin\avdmanager.bat create avd -n acwin2 `
+    -k "system-images;android-34;default;x86_64" -d pixel_5
 # 内存小的机器（本机 5.9 GB 可见）先把 Gradle 守护进程收掉，模拟器才起得来：
 cd D:\code\aircmd-win; .\gradlew.bat --stop
-& D:\Android\sdk\emulator\emulator.exe -avd acwin -no-snapshot-save -no-boot-anim `
+& D:\Android\sdk\emulator\emulator.exe -avd acwin2 -no-window -no-snapshot -no-boot-anim `
     -no-audio -gpu swiftshader_indirect -port 5554
 ```
 
+⚠️ **两个镜像的取舍**（实测 ✓）：`google_apis` 那套**带 GMS** ✓ —— 它会不停跑
+Play Services 与网络探测 ✓，在**两核**老机器上把 SystemUI 拖到 **ANR**
+（"System UI isn't responding" 一直弹 ✗，还盖住被测界面 ✗）；
+**`default`（AOSP，无 GMS）那套轻得多** ✓ —— 同一台机器上 App 秒开、深链与连接都正常 ✓。
+**本机现在用的是 `acwin2` = `system-images;android-34;default;x86_64`** ✓。
+
 ⚠️ 模拟器**自己会把 RAM 抬到 2560 MB** ✓（哪怕 `config.ini` 里写 1536 ✓）——
 本机可见内存只有 5.9 GB ✓，**别和 Gradle 大构建同时跑** ✓。
+另：**`-no-window`（无头）比带窗口轻得多** ✓，截图/输入照常用 `adb` ✓。
 
 ### 6.3 编客户端 APK（Windows 上原本是断的，已补 ✓）
 
