@@ -294,7 +294,11 @@ class DaemonServer(
      * 它碰不到这里的 `pin`/`perm` ✗ —— 所以由本进程持有状态 ✓，窗口通过
      * `/local/code` 那个**只认本机**的入口来切 ✓（见 [handleLocalCode] ✓）。
      */
-    private val connectCode: ConnectCode = ConnectCode(DaemonCodeSource(pin, perm)),
+    private val connectCode: ConnectCode = ConnectCode(
+        DaemonCodeSource(pin, perm),
+        // ⭐ 给了 `--pin` ⇒ 那就是**永久码** ⇒ 界面也该这么说 ✓（2026-09-26 修 ✓）
+        if (pin.isFixed) CodeMode.PERM else CodeMode.TEMP,
+    ),
 
     /**
      * 连接卡的**地址行** ✓（`printConnectCard` 在启动时顺手存进来 ✓）。
