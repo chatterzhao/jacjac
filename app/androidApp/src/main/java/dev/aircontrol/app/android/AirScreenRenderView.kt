@@ -78,6 +78,8 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     }
 
     private var lastFrameAtMs = 0L
+    /** 是否已经就"这次停顿"报过一次 ✓ —— 用来在恢复时**把提示撤掉** ✓（不然它会一直挂着 ✗）。 */
+    private var stalledNotified = false
     private var watchdogStarted = false
 
     /**
@@ -409,6 +411,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 val now = System.currentTimeMillis()
                 if (connected && ep.isNotEmpty() && lastFrameAtMs > 0 && now - lastFrameAtMs > STALL_MS) {
                     lastFrameAtMs = now      // 先推到当下，避免每 2 秒重复开火 ✓
+                    stalledNotified = true
                     notifyStatus("画面卡住了，正在重连…")
                     reconnect(ep)
                 }
@@ -454,6 +457,11 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 notifyStatus("屏幕已连接 $host:$port")
                 for (frame in ws.incoming) {
                     if (frame is Frame.Binary) {
+                        if (stalledNotified) {
+                            // 画面回来了 ⇒ 把那句"卡住了"撤掉 ✓（发空字符串 ⇒ app 侧那行 vif 自动隐藏 ✓）。
+                            stalledNotified = false
+                            notifyStatus("")
+                        }
                         lastFrameAtMs = System.currentTimeMillis()   // 看门狗的"还活着"信号 ✓
                         val bytes = frame.readBytes()
                         // Bitmap 与 View 都不是线程安全的；解码贴图与绘制都在主线程串行
