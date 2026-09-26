@@ -470,6 +470,13 @@ class DaemonServer(
      * 就要断开** ✓。或者**更换则一次性和永久都断开连接** ✓。」
      * → 要按种类关连接，就得**先记住每条连接是什么种类** ✓（这是本表存在的唯一理由 ✓）。
      */
+    /** `move` 的日志节流：只在"停顿之后的第一下"打一行 ✓（2026-09-26 ✓）。 */
+    @Volatile
+    private var lastMoveLogAt = 0L
+
+    /** 两次 move 日志之间至少隔这么久 ✓ —— 见 `"move"` 分支里的注释 ✓。 */
+    private val MOVE_LOG_GAP_MS = 300L
+
     internal enum class CredKind { TOKEN, PERMANENT, ONE_TIME }
 
     private val sessionCred: MutableMap<WebSocketSession, CredKind> = ConcurrentHashMap()
@@ -1661,6 +1668,21 @@ class DaemonServer(
                 val nx = obj["x"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
                 val ny = obj["y"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
                 hostInput.mouseMove(nx.coerceIn(0.0, 1.0), ny.coerceIn(0.0, 1.0))
+                // ⭐ **和 click / text / key 一样要有日志** ✓✓（2026-09-26 补 ✓）——
+                // 上面三条的注释都写着「这条日志是"那个键到底送到没有"的唯一凭证」✓，
+                // 而**这条分支原来【没有】** ✗ ⇒ 拖拽（光标模式）在日志里**完全不可见** ✓
+                //（实测踩到：我在光标模式下拖了一段，日志里一个字都没有 ✗ ——
+                //  分不清"没发"还是"发了没动" ✓，和 `key` 那次是同一个坑 ✓）。
+                //
+                // ⚠️ 但**不能每帧都打** ✗：一次拖动会发出几十上百个 `move` ✓，
+                // 全打会把执行端日志刷爆 ✓（那是"看得见"变成"看不见"的另一种写法 ✗）。
+                // ⇒ **只在"停顿之后的第一下"打一行** ✓（300ms 阈值 ✓）：够用来确认"这条通不通" ✓，
+                // 又不会在连续拖动时刷屏 ✓。
+                val now = System.currentTimeMillis()
+                if (now - lastMoveLogAt > MOVE_LOG_GAP_MS) {
+                    lastMoveLogAt = now
+                    println("[daemon] /screen 移动 归一化=($nx, $ny)")
+                }
             }
             "text" -> {
                 val value = obj["text"]?.jsonPrimitive?.contentOrNull ?: return

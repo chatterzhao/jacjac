@@ -553,6 +553,7 @@ bash scripts/ui-panel.sh fill-and-press <节点数> <框列> <文本> <按钮列
 | `sendControl`（App ✓） | `socket` 空 ⇒ `return` ✓；`scope` 空 ⇒ 整块不执行 ✓；`send` 抛错 ⇒ `runCatching` 吞掉 ✓ |
 | `onTouchEvent`（App ✓） | `!canClick` ⇒ `return false` ✓；`canvasBitmap` 空 ⇒ `return false` ✓ |
 | `HostInput.key`（执行端 ✓） | `cg` 空 ⇒ `return` ✓；**`!trusted`（没拿到辅助功能权限）⇒ `return`** ✓；名字认不出 ⇒ `return` ✓ |
+| `/screen` 的 `"move"` 分支（执行端 ✓） | **原来【整个没有日志】✗**（`click`/`text`/`key` 三条都有 ✓）⇒ 拖拽在日志里**完全不可见** ✓ ⇒ 分不清「没发」与「发了没动」✗（**2026-09-26 已补** ✓，带 300ms 节流 ✓ —— 每帧都打会把日志刷爆 ✗） |
 
 **⇒ 这份清单怎么用** ✓：**排查输入类问题时，先按这张表问「是不是某一条把它吞了」** ✓ ——
 **比在日志里翻找「为什么没有」快得多** ✓（**这五轮就是活例 ✓**）。
