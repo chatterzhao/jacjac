@@ -464,6 +464,35 @@ class DaemonServer(
     private val sessionDevices: MutableMap<WebSocketSession, String> = ConcurrentHashMap()
 
     /**
+     * **每条连接用的是哪种凭据** ✓✓（2026-09-26 加，用户定的断连策略要用 ✓）。
+     *
+     * 用户原话 ✓：「一旦服务端在**临时与永久切换** ✓，**永久的不断开连接** ✓，但是**一次性的一旦提示失效
+     * 就要断开** ✓。或者**更换则一次性和永久都断开连接** ✓。」
+     * → 要按种类关连接，就得**先记住每条连接是什么种类** ✓（这是本表存在的唯一理由 ✓）。
+     */
+    internal enum class CredKind { TOKEN, PERMANENT, ONE_TIME }
+
+    private val sessionCred: MutableMap<WebSocketSession, CredKind> = ConcurrentHashMap()
+
+    /**
+     * **按凭据种类关连接** ✓✓（策略的执行者 ✓）。
+     *
+     * @param kinds 要关掉哪些种类 ✓（`TOKEN` = 设备令牌 ✓ / `PERMANENT` = 永久码 ✓ / `ONE_TIME` = 一次性码 ✓）
+     * @param why   写进日志与关闭原因 ✓（排查时要知道"是谁关的、按哪条规矩关的" ✓）
+     */
+    internal fun closeSessionsByCred(kinds: Set<CredKind>, why: String) {
+        val victims = sessionCred.entries.filter { it.value in kinds }.map { it.key }
+        if (victims.isEmpty()) return
+        for (sess in victims) {
+            sessionCred.remove(sess)
+            // 用 `cancel()` 而不是 `close()` ✓：后者是 **suspend** 的 ✗ ——
+            // 而这里要能被**顶层线程**（临时码过期那条 ✓）调到 ✓。
+            runCatching { sess.cancel() }
+        }
+        println("[daemon] 按连接码策略断开了 ${victims.size} 条连接 ✓（$why）")
+    }
+
+    /**
      * 当前接入层。它是**智能体**的属性，会随切换智能体变化（ADR-8），
      * 所以不是启动时算一次就完——[watchLoop] 会持续重估并推送变化。
      */
@@ -1007,6 +1036,8 @@ class DaemonServer(
         // AuthThrottle 自己的契约（"成功一次就清零"，还有对应单测）在这里从未兑现。
         throttle.recordSuccess(call.request.origin.remoteHost)
         if (authedDeviceId.isNotBlank()) sessionDevices[this] = authedDeviceId
+        // 走令牌来的 ✓（已信任过的设备 ✓）—— 记下种类，供"换码/切换"时按策略处理 ✓
+        sessionCred[this] = CredKind.TOKEN
         return true
     }
 
@@ -1096,7 +1127,11 @@ class DaemonServer(
         // 用户原话：「**永久码就不要同意就直接连接** ✓，**一次性的就每次连接都要同意** ✓」——
         // 永久码本身就是"我允许了" ✓（它不会过期 ✓、也不会自己变 ✓），再弹一次是多余的 ✓；
         // 而一次性码**每次都要问** ✓（它是"当面给的一次机会" ✓，用完/过期就没了 ✓）。
-        if (!pin.isOneTime) return true
+        if (!pin.isOneTime) {
+            // 永久码直接放行 ✓ —— 但**要记下它是什么种类** ✓，这样"更换连接码"时才能按策略断掉它 ✓
+            sessionCred[this] = CredKind.PERMANENT
+            return true
+        }
         val who = deviceId.ifBlank { "未知设备" }
         val approved = gate.requestApproval(who) { name ->
             if (PairingGate.hasTerminal()) {
@@ -1112,6 +1147,7 @@ class DaemonServer(
             }
         }
         if (!PairingGate.hasTerminal()) PairingGate.closeDialog()
+        if (approved == true) sessionCred[this] = CredKind.ONE_TIME
         if (approved != true) {
             val why = if (approved == false) "已被拒绝" else "没人确认（超时）"
             println("[daemon] 拒绝设备「$who」接入 ${call.request.local.uri}：$why")
@@ -3166,6 +3202,9 @@ class DaemonServer(
         val modeParam = request.queryParameters["mode"]
         when (action) {
             "switch" -> {
+                // ⭐ **临时 ↔ 永久 切换**：**永久的不动** ✓、**一次性的断开** ✓（用户原话 ✓）
+                // 注意：这里**不关 TOKEN** ✓ —— 已经信任过的设备（拿令牌的）不该因为码切换被踢 ✗。
+                closeSessionsByCred(setOf(CredKind.ONE_TIME), "连接码在临时与永久之间切换了 ✓")
                 val next = when (modeParam) {
                     "perm" -> CodeMode.PERM
                     "temp" -> CodeMode.TEMP
@@ -3180,7 +3219,11 @@ class DaemonServer(
                 }
                 connectCode.switchTo(next)
             }
-            "refresh" -> connectCode.refresh()
+            "refresh" -> {
+                connectCode.refresh()
+                // ⭐ **更换连接码 → 一次性和永久的连接都断开** ✓✓（用户原话 ✓）
+                closeSessionsByCred(setOf(CredKind.TOKEN, CredKind.PERMANENT, CredKind.ONE_TIME), "连接码已更换 ✓")
+            }
             "status" -> Unit
             else -> {
                 respondText(
@@ -3680,7 +3723,13 @@ fun main(args: Array<String>) {
     printConnectCard(port, pin, server)
 
     printPairing(port, pin, session, tlsMaterial, wssPort)
-    rotatePinOnExpiry(port, pin)
+    // ⭐ **一次性码失效 → 断开用它建的连接** ✓✓（用户原话："一次性的一旦提示失效就要断开" ✓）
+    rotatePinOnExpiry(port, pin) {
+        server.closeSessionsByCred(
+            setOf(DaemonServer.CredKind.ONE_TIME),
+            "一次性连接码已失效 ✓",
+        )
+    }
     watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate())
     server.watchApprovalFile()
 
@@ -4011,14 +4060,16 @@ private fun printPairing(
  * 不自动换的话，3 分钟后终端上那串就废了，用户得去重启服务——
  * 那还不如不做有效期。远程桌面软件也是自动轮换的：**屏幕上永远有一串能用的**。
  */
-private fun rotatePinOnExpiry(port: Int, pin: PinCode) {
+private fun rotatePinOnExpiry(port: Int, pin: PinCode, onRotated: () -> Unit = {}) {
     if (pin.isFixed) return
     val t = Thread({
         while (true) {
             // 每 5 秒看一次，够及时，也几乎不耗电
             Thread.sleep(5_000)
             // 打印交给 onRotate 回调，这里只管轮换——两处都打会打两遍
-            runCatching { pin.refreshIfExpired() }
+            // ⭐ **一次性码一旦失效（过期/被换掉）→ 用它建的连接要断开** ✓✓（用户原话 ✓）
+            val rotated = runCatching { pin.refreshIfExpired() }.getOrDefault(false)
+            if (rotated) onRotated()   // ⭐ 一次性码失效 → 由调用点按策略断连 ✓
         }
     }, "aircontrol-pin-rotate")
     t.isDaemon = true
