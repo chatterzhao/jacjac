@@ -1479,7 +1479,15 @@ class DaemonServer(
                         // 上行计数：屏幕视图的输入（点击/滑动/按键）也走这条路
                         val text = frame.readText()
                         TrafficMeter.addUp(text.length)
-                        handleScreenControl(text, streamer)
+                        // ⚠️⚠️ **单帧处理失败不能带走整条通道** ✗✓（2026-09-26 加 ✓）：
+                        // 这条循环里一抛异常，后面的输入帧就**全丢** ✓ ——
+                        // 表症是"点一下还能用、之后点哪儿都没反应" ✗，而且**两端都不报错** ✓
+                        //（执行端这边只是一个协程悄悄结束 ✓，手机那边 socket 还活着 ✓）。
+                        // 真机排查时就是它把"滚动为什么没反应"变成了"什么都没反应" ✓。
+                        runCatching { handleScreenControl(text, streamer) }
+                            .onFailure {
+                                println("[daemon] /screen 控制帧处理失败（通道继续，这一帧丢掉）：$it")
+                            }
                     }
                     is Frame.Binary -> Unit // Stage B：输入注入
                     else -> Unit
@@ -1509,8 +1517,19 @@ class DaemonServer(
      * 客户端又缩过一次，传绝对像素必然错位。
      */
     private fun handleScreenControl(text: String, streamer: ScreenStreamer) {
-        val obj = runCatching { airMessageJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
-        when (obj["type"]?.jsonPrimitive?.contentOrNull) {
+        val obj = runCatching { airMessageJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: run {
+            // ⚠️ **解不开要说** ✓✓（2026-09-26 加 ✓）：手机那边"我明明发了" ✗、
+            // 这边"我什么都没收到" ✗ —— 而中间这段是**静默**的 ✓，只能靠猜 ✗。
+            println("[daemon] /screen 控制帧解不开（丢掉）：${text.take(120)}")
+            return
+        }
+        val type = obj["type"]?.jsonPrimitive?.contentOrNull
+        // ⚠️ **收到什么就说什么** ✓✓（除了 `move`：一次拖动能来几十上百条 ✓，逐条打会把日志冲垮 ✗ ——
+        // 真出事时反而看不见别的 ✓）。这条一行就够定位"是没发到、还是没认" ✓。
+        if (type != "move") {
+            println("[daemon] /screen 收到控制帧 type=$type  ${text.take(120)}")
+        }
+        when (type) {
             "keyframe" -> streamer.requestFullFrame()
 
             // 点一下。缺参数就丢掉 —— 不猜坐标（猜错了会在用户桌面上乱点）
