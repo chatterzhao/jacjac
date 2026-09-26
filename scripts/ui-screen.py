@@ -113,7 +113,7 @@ def blocking_dialog(groups):
     for g in groups:
         if len(g) != 1:
             continue
-        x, y = g[0]
+        _, x, y = g[0]          # cells() 存的是 (序号, cx, cy) 三元组
         if x > 900 and y < 200:
             return g
     return None
