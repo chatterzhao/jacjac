@@ -954,6 +954,9 @@ internal class ConsolePage : Pager() {
                             active = { ctx.showTranscript },
                             activeBg = ACCENT_TRANSCRIPT,
                         ) { ctx.showTranscript = !ctx.showTranscript
+                        // ⭐ **让状态可见** ✓✓（2026-09-26 加 ✓）：☰ 面板的开/关从外面**观测不到** ✗，
+                        // 自动化夹具"到底点没点中"只能靠顶部这行提示判断 ✓（亮 6 秒 ✓，见 docs/input-ux.md §5）。
+                        ctx.status = if (ctx.showTranscript) "视图：转录 开 ✓" else "视图：转录 关 ✓"
                         // ⭐ 选完就收面板 ✓（面板使命已完成 ✓；收掉才让得出纵向空间 ✓，见 roadmap #474/#475 ✓）
                         ctx.controlsOpen = false }
                     }
