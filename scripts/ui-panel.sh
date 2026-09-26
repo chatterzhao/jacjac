@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# 面板操作助手：**把"先 dump 再点"这件事机械化** ✓✓
+#
+# 为什么需要它 ✓：2026-09-26 我连着三轮栽在同一个坑上 ✗ ——
+#   把"面板是开关、状态会变"这件事靠记性去管 ✓，结果三次都把面板点关了 ✗，
+#   后面几下全落在别处 ✓（详见 docs/testing.md 的两条必做动作 ✓）。
+#   ⇒ **规则靠记不管用，得让错误做不出来** ✓。
+#
+# 用法 ✓：
+#   scripts/ui-panel.sh rows              # 开面板（必要时）并打印各排按钮坐标
+#   scripts/ui-panel.sh press <排> <第几个>  # 现取坐标 → 按住式点击（1 起）
+#
+# 约定 ✓：排/序号都从 1 开始 ✓；坐标一律**当场 dump 现取** ✓，绝不复用历史值 ✓。
+set -u
+ADB="${ADB:-/opt/homebrew/share/android-commandlinetools/platform-tools/adb}"
+COLS=()
+while IFS= read -r line; do COLS+=("$line"); done < <(python3 - "$1" "${2:-}" "${3:-}" <<'PY'
+import re, subprocess, sys, time, os
+adb = os.environ.get("ADB", "/opt/homebrew/share/android-commandlinetools/platform-tools/adb")
+def dump():
+    subprocess.run([adb, "shell", "uiautomator", "dump", "/sdcard/uipanel.xml"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.run([adb, "shell", "cat", "/sdcard/uipanel.xml"],
+                          capture_output=True, text=True).stdout
+def press(x, y):
+    subprocess.run([adb, "shell", "input", "swipe", str(x), str(y), str(x), str(y), "150"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def rows(xml):
+    out = []
+    for n in re.findall(r'<node[^>]*>', xml):
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        if not b: continue
+        x1, y1, x2, y2 = map(int, b.groups())
+        w, h = x2 - x1, y2 - y1
+        if 60 <= w <= 300 and 40 <= h <= 140 and 250 <= y1 <= 1000 and x1 >= 20:
+            out.append((y1, (x1 + x2) // 2, (y1 + y2) // 2))
+    out.sort()
+    grouped = []
+    for y1, cx, cy in out:
+        if grouped and abs(grouped[-1][0][0] - y1) <= 25:
+            grouped[-1].append((y1, cx, cy))
+        else:
+            grouped.append([(y1, cx, cy)])
+    return grouped
+cmd = sys.argv[1] if len(sys.argv) > 1 else "rows"
+xml = dump()
+g = rows(xml)
+# ⚠️ **不能用"g 为空"判断面板关没关** ✗✓（2026-09-26 实测 ✓）：顶栏那两个按钮
+# （☰ / 控制 ✓）**一直在** ✓ ⇒ g 永远非空 ✗ ⇒ 自动开门永不触发 ✗（我第一版就是这么错的 ✓）。
+# 正确判据：**面板开着时会有好几排** ✓（现在截屏那一排 + 视图 / 布局 / 输入 ✓）；
+# 关着时只剩顶栏那一排 ✓ ⇒ 用**排数 >= 4** 判定 ✓。
+if len(g) < 4:
+    press(294, 263); time.sleep(3); xml = dump(); g = rows(xml)
+    if len(g) < 4:
+        print(f"PANEL_CLOSED rows={len(g)}"); sys.exit(3)
+if cmd == "rows":
+    for i, grp in enumerate(g, 1):
+        cells = " ".join(f"({c[1]},{c[2]})" for c in sorted(grp, key=lambda t: t[1]))
+        print(f"row{i} y~{grp[0][0]}: {cells}")
+elif cmd == "press":
+    r = int(sys.argv[2]); c = int(sys.argv[3])
+    if r < 1 or r > len(g) or c < 1 or c > len(g[r - 1]):
+        print(f"BAD_INDEX rows={len(g)}"); sys.exit(4)
+    grp = sorted(g[r - 1], key=lambda t: t[1])
+    x, y = grp[c - 1][1], grp[c - 1][2]
+    press(x, y)
+    print(f"PRESSED row{r} col{c} -> ({x},{y})")
+else:
+    print("USAGE: ui-panel.sh rows | press <row> <col>"); sys.exit(2)
+PY
+); for line in "${COLS[@]:-}"; do [ -n "$line" ] && echo "  $line"; done
