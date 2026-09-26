@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""把"打开屏幕区"这件事**做成不会做错的动作**。
+
+2026-09-26 加。动机：同一个错误连着三轮 ✗ ——
+我在 shell 里用 `awk` 挑"4~5 格的那一行"当视图行 ✓，
+**而面板没开的时候，App 的键行恰好就是 5 格** ✗ ⇒ 于是点了个键、
+屏幕区当然没开 ✗（round 349 / 351 / 352 三次）。
+
+⇒ 修法不是"下次小心点"，而是**让错误做不出来** ✓：
+  1. **先确保面板真的开着** ✓ —— 点完顶栏那一格后**重新 dump 并断言行数变多** ✗，
+     没变多就直接报 `PANEL_NOT_OPEN` 并退出（不再往下点 ✗）；
+  2. **挑视图行时排除键行区间** ✓ —— 键行永远在屏幕底部（`y > 1900`）✗，
+     视图行在面板里（`y < 1900`）✓；
+  3. **每一步都打印出来** ✓（排数变化、选中哪一行、有几格、点了哪个坐标 ✓），
+     这样"它到底做了什么"是可复查的 ✓。
+
+用法：
+    python3 scripts/ui-screen.py            # 确保面板开着，然后点【视图】行的第 2 格（屏幕）
+    python3 scripts/ui-screen.py status     # 只报告状态，不动手
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+
+ADB = os.environ.get(
+    "ADB", "/opt/homebrew/share/android-commandlinetools/platform-tools/adb"
+)
+DEVNULL = subprocess.DEVNULL
+KEYROW_Y = 1900  # 键行在这个 y 之下（1080x2400 实测 ~2047 起）
+
+
+def dump():
+    subprocess.run(
+        [ADB, "shell", "uiautomator", "dump", "/sdcard/uiscreen.xml"],
+        stdout=DEVNULL, stderr=DEVNULL,
+    )
+    return subprocess.run(
+        [ADB, "shell", "cat", "/sdcard/uiscreen.xml"],
+        capture_output=True, text=True,
+    ).stdout
+
+
+def press(x, y):
+    subprocess.run(
+        [ADB, "shell", "input", "swipe", str(x), str(y), str(x), str(y), "150"],
+        stdout=DEVNULL, stderr=DEVNULL,
+    )
+
+
+def cells(xml):
+    out = []
+    for n in re.findall(r"<node[^>]*>", xml):
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        if not b:
+            continue
+        x1, y1, x2, y2 = map(int, b.groups())
+        w, h = x2 - x1, y2 - y1
+        if 60 <= w <= 300 and 40 <= h <= 140 and 120 <= y1 <= 2300 and x1 >= 20:
+            out.append((y1, (x1 + x2) // 2, (y1 + y2) // 2))
+    out.sort()
+    grouped = []
+    for y1, cx, cy in out:
+        if grouped and abs(grouped[-1][0][0] - y1) <= 25:
+            grouped[-1].append((y1, cx, cy))
+        else:
+            grouped.append([(y1, cx, cy)])
+    return grouped
+
+
+def toolbar_cell(groups):
+    """顶栏那一行：靠上、且有 2 格。取第 2 格（「… 控制」）—— 第 1 格是 ☰（抽屉模态）。"""
+    for g in groups:
+        if g[0][0] < 700 and len(g) >= 2:
+            return g[1]
+    return None
+
+
+def view_row(groups):
+    """视图行：4~5 格、且在键行之上。"""
+    for i, g in enumerate(groups, 1):
+        if 4 <= len(g) <= 5 and g[0][0] < KEYROW_Y:
+            return i, g
+    return None, None
+
+
+def report(groups):
+    print("  排数 = %d" % len(groups))
+    for i, g in enumerate(groups, 1):
+        tag = "  <-键行区间" if g[0][0] >= KEYROW_Y else ""
+        print("    row%d y~%d: %s%s" % (
+            i, g[0][0], " ".join("(%d,%d)" % (cx, cy) for _, cx, cy in g), tag))
+
+
+def main():
+    status_only = len(sys.argv) > 1 and sys.argv[1] == "status"
+    g = cells(dump())
+    print("[1] 初始：", end="")
+    report(g)
+
+    if status_only:
+        i, row = view_row(g)
+        print("    视图行 = %s" % ("row%d" % i if i else "（没找到 ⇒ 面板多半没开）"))
+        return 0
+
+    if view_row(g)[0] is None:
+        tc = toolbar_cell(g)
+        if tc is None:
+            print("  ✗ 找不到顶栏那一格 ⇒ 不猜，退出")
+            return 4
+        _, cx, cy = tc
+        print("[2] 面板像没开 ⇒ 点顶栏第 2 格 (%d,%d)" % (cx, cy))
+        press(cx, cy)
+        time.sleep(4)
+        after = cells(dump())
+        print("[3] 点后：", end="")
+        report(after)
+        if len(after) <= len(g):
+            print("  ✗ PANEL_NOT_OPEN 排数 %d -> %d ⇒ 不往下点" % (len(g), len(after)))
+            return 5
+        g = after
+    else:
+        print("[2] 面板已经开着 ⇒ 不动它")
+
+    i, row = view_row(g)
+    if i is None:
+        print("  ✗ 面板开了但找不到视图行（4~5 格且在 y<%d）⇒ 不猜，退出" % KEYROW_Y)
+        return 6
+    cols = [(cx, cy) for _, cx, cy in row]
+    print("[4] 视图行 = row%d，%d 格：%s" % (i, len(cols), cols))
+    if len(cols) < 2:
+        print("  ✗ 该行不足 2 格 ⇒ 不点")
+        return 7
+    cx, cy = cols[1]
+    print("[5] 点第 2 格（屏幕）(%d,%d)" % (cx, cy))
+    press(cx, cy)
+    time.sleep(20)
+    print("[6] 完成 ✓（接下来看执行端日志里的 /screen attach ✓）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
