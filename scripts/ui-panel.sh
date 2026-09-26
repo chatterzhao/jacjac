@@ -64,18 +64,47 @@ g = rows(xml)
 # 并且**两个朝向的开关位置都要试** ✓（横屏下「… 控制」在 ≈(140,267) ✓，
 # 2026-09-26 从截图上量的 ✓ —— 硬编码一个位置正是上一轮点空的原因 ✗）。
 TOGGLE_SPOTS = [(294, 263), (140, 267)]
-xml = dump(); g = rows(xml)
-for _tx, _ty in TOGGLE_SPOTS:
-    press(_tx, _ty); time.sleep(3)
-    _cur = rows(dump())
-    if len(_cur) > len(g):
-        g = _cur; break          # 开了 ✓
-    if len(_cur) < len(g):
-        press(_tx, _ty); time.sleep(3)
-        g = rows(dump()); break  # 本来是开的，按回来 ✓
-    g = _cur                     # 没变化 ⇒ 换下一个位置 ✓
+# ⚠️⚠️ **开的动作要"慢一点、多试几次、失败自证"** ✓✓（2026-09-26 修 ✓）：
+# 上一版是"按一下、等 3 秒、dump 一次" ✗ ⇒ **连续调用时第二次就失败** ✗
+#（面板展开的动画/布局没画完 ⇒ dump 到"还没展开"的画面 ⇒ 直接判 PANEL_CLOSED ✗）。
+# ⇒ 现在：**每个位置最多等 3 次 × 2 秒 ✓**，并且**失败时把每次尝试的排数打出来** ✓
+#   —— **让失败也能自证，而不是只说一句 PANEL_CLOSED** ✗。
+_trace = []
+
+
+def _snap():
+    return rows(dump())
+
+
+g = _snap()
+_trace.append(f"初始={len(g)}排")
+if len(g) < 6:  # 竖屏"明显开着"是 11 排 ✓；小于 6 就先当成没开 ✓
+    _done = False
+    for _tx, _ty in TOGGLE_SPOTS:
+        press(_tx, _ty)
+        for _ in range(3):
+            time.sleep(2)
+            _cur = _snap()
+            _trace.append(f"按({_tx},{_ty})后={len(_cur)}排")
+            if len(_cur) > len(g):
+                g = _cur; _done = True; break
+            if len(_cur) < len(g):
+                # 本来是开着的、被我按关了 ⇒ 再按一次按回来 ✓
+                press(_tx, _ty)
+                for _ in range(3):
+                    time.sleep(2)
+                    _back = _snap()
+                    _trace.append(f"再按({_tx},{_ty})后={len(_back)}排")
+                    if len(_back) >= len(g):
+                        g = _back; _done = True; break
+                break
+            g = _cur  # 没变化 ⇒ 也许还没画完 ⇒ 继续等 ✓
+        if _done:
+            break
+    if not _done:
+        print("PANEL_FAIL " + " / ".join(_trace)); sys.exit(3)
 if len(g) < 4:
-    print(f"PANEL_CLOSED rows={len(g)}"); sys.exit(3)
+    print(f"PANEL_CLOSED rows={len(g)} ({' / '.join(_trace)})"); sys.exit(3)
 if cmd == "rows":
     for i, grp in enumerate(g, 1):
         cells = " ".join(f"({c[1]},{c[2]})" for c in sorted(grp, key=lambda t: t[1]))
