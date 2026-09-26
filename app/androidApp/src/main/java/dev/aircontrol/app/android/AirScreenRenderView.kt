@@ -457,6 +457,12 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 )
                 socket = ws
                 notifyStatus("屏幕已连接 $host:$port")
+                // ⭐ **主动要一次能力状态**（2026-09-26 加 ✓）：执行端在 attach 时就推过一帧 ✓，
+                // 但它常常【早于本循环就绪】⇒ 丢了 ✗ ⇒ `canClick` 恒 false
+                // ⇒ `onTouchEvent` 第一道门 `if (!canClick) return false` 把每次触摸都吞掉 ✓
+                //（表现：点了没反应、日志一个字都没有 ✓）。
+                // ⇒ 这里补要一次，执行端会再推一帧 ✓（见 `Main.kt` 里 `"state?"` 那一支 ✓）。
+                runCatching { ws.send(Frame.Text("""{"type":"state?"}""")) }
                 for (frame in ws.incoming) {
                     if (frame is Frame.Binary) {
                         if (stalledNotified) {

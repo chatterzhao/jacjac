@@ -1616,6 +1616,14 @@ class DaemonServer(
                         // 上行计数：屏幕视图的输入（点击/滑动/按键）也走这条路
                         val text = frame.readText()
                         TrafficMeter.addUp(text.length)
+                        // ⭐ **客户端主动来要状态**（2026-09-26 加 ✓）：
+                        // 执行端在 attach 时会推一帧能力状态（见 `sendScreenState()` ✓），
+                        // 但它可能【早于客户端读取循环就绪】⇒ 那一帧就丢了 ✗
+                        //（实测：执行端 `推状态帧：click=true …` 打了 ✓，App 那边 `能力：click=…` 一条也没有 ✗）
+                        // ⇒ 于是 App 的 `canClick` 恒为 false ⇒ 触摸被 `onTouchEvent` 第一道门吞掉 ✓。
+                        // ⇒ 客户端在开始读之后补发一条 `{"type":"state?"}` ⇒ 这里顺手再推一次 ✓，
+                        //    彻底绕开时序（不必赌"推得够快"✓）。
+                        if (text.contains("state?")) runCatching { sendScreenState() }
                         handleScreenControl(text, streamer)
                     }
                     is Frame.Binary -> Unit // Stage B：输入注入
