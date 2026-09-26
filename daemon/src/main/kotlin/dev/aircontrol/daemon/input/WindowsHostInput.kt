@@ -78,6 +78,17 @@ internal class WindowsHostInput : HostInput {
         fun CloseDesktop(hDesktop: Pointer?): Boolean
 
         /**
+         * 本进程的**窗口站** ✓✓ —— `WinSta0` = 交互式 ✓；`Service-0x0-…$` = 服务窗口站 ✗。
+         *
+         * ⚠️ **为什么它比桌面名更要紧** ✗✓：不同的窗口站里**可以有一个同名的 `Default` 桌面** ✓，
+         * 所以只比桌面名会得出"我就在输入桌面上 ✓"的**错误结论** ✗ ——
+         * 而 `SendInput` 在这种进程里**静默失效** ✓：返回值是满的 ✓，光标和窗口却一动不动 ✓✓
+         *（2026-09-26 实测：注入点击 → 外部读 `GetCursorPos` **纹丝不动** ✗，
+         *  而日志里一切正常 ✓ —— 就是靠这条才揪出来的 ✓）。
+         */
+        fun GetProcessWindowStation(): Pointer?
+
+        /**
          * 问一个内核对象的**名字** ✓（用 [UOI_NAME] 问，得到的就是桌面的名字 ✓）。
          * ⚠️ `nLength` 是**字节数**不是字符数 ✗✓（写成 `buf.size` 会少一半，直接失败 ✓）。
          */
@@ -390,6 +401,7 @@ internal class WindowsHostInput : HostInput {
         val input = runCatching { lib.OpenInputDesktop(0, false, DESKTOP_ACCESS) }.getOrNull()
         if (input == null) {
             val why = "桌面=**问不到输入桌面** ✗（OpenInputDesktop 失败，错误码 ${Native.getLastError()}）" +
+                stationNote(lib) +
                 "—— 这个会话大概没有可交互桌面 ✓，注入会被系统丢掉 ✓"
             desktopNote = why
             return why
@@ -401,7 +413,7 @@ internal class WindowsHostInput : HostInput {
         }
         if (inputName != null && currentName == inputName) {
             runCatching { lib.CloseDesktop(input) }   // 已经在上面了 ✓：这次开的句柄没必要留 ✓
-            val ok = "桌面=**$currentName** ✓（已经在输入桌面上 ✓）"
+            val ok = "桌面=**$currentName** ✓（已经在输入桌面上 ✓）" + stationNote(lib)
             desktopNote = ok
             return ok
         }
@@ -423,12 +435,40 @@ internal class WindowsHostInput : HostInput {
     }
 
     /** 问一个桌面句柄的**名字** ✓（`UOI_NAME` ✓；`nLength` 给**字节数** ✓）。 */
+    /**
+     * 本进程的**窗口站名** ✓✓（见 [User32.GetProcessWindowStation] 的注释 ✓）。
+     *
+     * `WinSta0` ✓ = 交互式窗口站（能注入 ✓）；其它（如 `Service-0x0-3e7$` ✗）= 服务窗口站，
+     * 那种进程里 `SendInput` **会静默失效** ✓ —— 必须让用户看见 ✗。
+     */
+    private fun windowStationName(lib: User32): String? = runCatching {
+        val h = lib.GetProcessWindowStation() ?: return@runCatching null
+        userObjectName(lib, h)
+    }.getOrNull()
+
+    /** "窗口站=… ✓/✗" 这一小段 ✓ —— 不是 `WinSta0` 就要**明确警告** ✓。 */
+    private fun stationNote(lib: User32): String {
+        val ws = windowStationName(lib) ?: return "；窗口站=**问不到**"
+        return if (ws.equals("WinSta0", ignoreCase = true)) {
+            "；窗口站=**$ws** ✓（交互式 ✓）"
+        } else {
+            "；⚠️ 窗口站=**$ws** ✗（**不是**交互式 WinSta0 ✗）——" +
+                " 这种进程里 `SendInput` **会静默失效** ✗：返回值是满的 ✓，光标和窗口却一动不动 ✓✓" +
+                "（正解：让 **Explorer 拉起**它 ✓，等价于双击 ✓，见 docs/windows-dev.md ✓）"
+        }
+    }
+
     private fun desktopName(lib: User32, h: Pointer): String? = runCatching {
+        userObjectName(lib, h)
+    }.getOrNull()
+
+    /** 问任意一个内核对象的**名字** ✓（`UOI_NAME` ✓；`nLength` 给**字节数** ✓）。 */
+    private fun userObjectName(lib: User32, h: Pointer): String? {
         val buf = CharArray(128)
         val needed = com.sun.jna.ptr.IntByReference()
-        if (!lib.GetUserObjectInformationW(h, UOI_NAME, buf, buf.size * 2, needed)) return@runCatching null
-        String(buf).substringBefore('\u0000')
-    }.getOrNull()
+        if (!lib.GetUserObjectInformationW(h, UOI_NAME, buf, buf.size * 2, needed)) return null
+        return String(buf).substringBefore('\u0000')
+    }
 
     /**
      * 在**注入线程上**探一次桌面 ✓（只读不切 ✓）—— 给诊断用 ✓，因此**不会**改动别的线程 ✓。
