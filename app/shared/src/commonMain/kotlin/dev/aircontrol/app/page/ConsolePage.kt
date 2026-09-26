@@ -915,13 +915,17 @@ internal class ConsolePage : Pager() {
                             "终端",
                             active = { ctx.showTerminal },
                             activeBg = ACCENT_TERMINAL,
-                        ) { ctx.showTerminal = !ctx.showTerminal }
+                        ) { ctx.showTerminal = !ctx.showTerminal
+                        // ⭐ 选完就收面板 ✓（面板使命已完成 ✓；收掉才让得出纵向空间 ✓，见 roadmap #474/#475 ✓）
+                        ctx.controlsOpen = false }
                         toggleChip(
                             "屏幕",
                             active = { ctx.showScreen },
                             activeBg = ACCENT_SCREEN,
                         ) {
                             ctx.showScreen = !ctx.showScreen
+                            // ⭐ 选完就收面板 ✓（面板使命已完成 ✓；收掉才让得出纵向空间 ✓，见 roadmap #474/#475 ✓）
+                            ctx.controlsOpen = false
                             ctx.status = if (ctx.showScreen) "屏幕视图：开 ✓" else "屏幕视图：关 ✓"
                         }
                         // 只在看屏幕时出现：省流量说的是屏幕流，平时冒出来只会占地方
@@ -939,7 +943,9 @@ internal class ConsolePage : Pager() {
                             "截图",
                             active = { ctx.showShot },
                             activeBg = ACCENT_SHOT,
-                        ) { ctx.showShot = !ctx.showShot }
+                        ) { ctx.showShot = !ctx.showShot
+                        // ⭐ 选完就收面板 ✓（面板使命已完成 ✓；收掉才让得出纵向空间 ✓，见 roadmap #474/#475 ✓）
+                        ctx.controlsOpen = false }
                         // 转录 = 结构化会话（ACP）。它和「终端」是两条路，
                         // 但**不是互斥选项** —— 和另外三个视图一样各开各的，
                         // 没打开结构化会话时这块会自己说明该怎么开。
@@ -947,7 +953,9 @@ internal class ConsolePage : Pager() {
                             "转录",
                             active = { ctx.showTranscript },
                             activeBg = ACCENT_TRANSCRIPT,
-                        ) { ctx.showTranscript = !ctx.showTranscript }
+                        ) { ctx.showTranscript = !ctx.showTranscript
+                        // ⭐ 选完就收面板 ✓（面板使命已完成 ✓；收掉才让得出纵向空间 ✓，见 roadmap #474/#475 ✓）
+                        ctx.controlsOpen = false }
                     }
 
                     // ── 布局：只影响选中的视图怎么排 ──
@@ -1991,6 +1999,8 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     fun useScreenCursor(on: Boolean) {
+        // ⭐ 选完模式也收面板 ✓（理由同上 ✓）
+        controlsOpen = false
         screenCursor = on
         saveFlag(FLAG_SCREEN_CURSOR, on)
         screenRef?.view?.setInputMode(on)
