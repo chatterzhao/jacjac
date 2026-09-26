@@ -588,3 +588,32 @@ bash scripts/ui-panel.sh fill-and-press <节点数> <框列> <文本> <按钮列
 **⚠️ 排障时的一条铁律** ✓✓：**读日志之前，先看这份日志的 mtime，并跟当前时间比一下** ✗ ——
 `script -q <log>` 提供的 pty **写入端会悄悄死掉** ✓（守护进程还活着、stdout 却去了空气 ✓），
 此时"日志里没有某一行"**什么都不能说明** ✓。
+
+## 二十一、在本机把执行端跑起来（排障用）：**别用 `script`** ✓✓
+
+**正确姿势** ✓：
+
+```bash
+nohup env JAVA_HOME=$JAVA_HOME PATH=$JAVA_HOME/bin:/usr/bin:/bin \
+  daemon/build/install/daemon/bin/daemon --ws-port 18080 --home <实例目录> [--pin 1808] \
+  > /tmp/macd.log 2>&1 &
+```
+
+**为什么【不需要】pty** ✓✗：`ConsoleOutput` 早就给 stdout / stderr 装了
+**`autoFlush = true`** ✓（`PrintStream(sink, true, charset)` ✓，见 `ConsoleOutput.kt` 的 `:115` 与 `:125`）
+⇒ **`println` 本来就是逐行刷的** ✓ ⇒ 直接重定向到文件就已经是实时的 ✓。
+**当年套 `script -q <log>` 只是为了"拿一个 pty 换行缓冲" ✗ —— 那个需求根本不存在** ✗。
+
+**⚠️ 而套 `script` 会引入一个【会死的 pty】** ✗：
+守护进程还活着 ✓、**stdout 却去了空气** ✓ —— 日志停在上一次写入的时刻 ✓。
+此时"日志里没有某一行" **什么都不能说明** ✗（我为此下过一个错结论 ✓）。
+
+**⇒ 铁律** ✓✓：**读日志之前，先 `stat -f %m <log>` 跟当前时间比一下** ✓ ——
+**日志没在动的时候，它里面的"没有"不是证据** ✗。
+
+**顺手的驱动与观察** ✓：
+
+- `python3 scripts/acws.py <host> <port> <pin> <命令…>` —— **纯标准库的 `/screen` 客户端** ✓
+  （没有手机 / 模拟器时驱动执行端用 ✓）
+- `GET /local/code`（头 `X-AirControl-Local: <token>` ✓，**令牌在实例目录的 `local-token`** ✓）
+  —— 看当前码、看模式、以及 `switch` / `refresh` 两个动作 ✓（详见 §20 ✓）
