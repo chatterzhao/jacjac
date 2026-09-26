@@ -34,14 +34,33 @@ internal class MacHostInput : HostInput {
 
     private interface CoreGraphicsLib : Library {
         fun CGEventCreate(source: Pointer?): Pointer?
+        /**
+         * ⚠️⚠️ **必须用 `CGPoint` 结构体，而且调用前一定要 `write()`** ✓✓
+         *（2026-09-26 定案 —— 两轮实测合起来才看清 ✓）：
+         *
+         * · 拆成两个 `Double` 传（以为"两个 double 反正走寄存器、ABI 等价"✗）→
+         *   实测 `CGEventCreateMouseEvent` **直接返回 null** ✗✓（事件根本没造出来 ✓）。
+         * · 用结构体但不 `write()` → 实测事件**是造出来了** ✓ 但**坐标是错的** ✗
+         *  （本项目早先就记过："点 (500,400) 落到了 **(500,0)**" ✗ —— **y 丢了** ✓✓）。
+         *
+         * 两条合起来就是答案 ✓：**JNA 默认不会把 `Structure` 的字段写进本地内存**
+         *（`autoWrite` 默认关 ✗✓）—— 系统读到的是**未初始化内存** ✓，
+         * 于是 y 是 0 ✗、或者干脆造不出事件 ✗。
+         * → 所以：**签名照 C 的写 ✓，但每次调用前显式 `write()`** ✓✓（见 [mouseEvent] ✓）。
+         */
         fun CGEventCreateMouseEvent(
             source: Pointer?,
             mouseType: Int,
-            mouseCursorPosition: CGPoint,
+            mouseCursorPosition: CGPoint.ByValue,
             mouseButton: Int,
-        ): Pointer?
+        ): Pointer?        fun CGEventPost(tap: Int, event: Pointer?)
 
-        fun CGEventPost(tap: Int, event: Pointer?)
+        /**
+         * **直接把光标挪过去** ✓✓ —— **RustDesk 用的就是它** ✓（`set_cursor_pos` → `CGWarpMouseCursorPosition` ✓）。
+         * 返回 0 表示成功 ✓。它是**另一条路径** ✓：**不经过事件队列** ✓ →
+         * 自检里拿它当对照 ✓，就能分清"是事件发不出去"✗ 还是"光标根本不让动"✗ ✓。
+         */
+        fun CGWarpMouseCursorPosition(x: Double, y: Double): Int
         fun CGEventCreateKeyboardEvent(source: Pointer?, virtualKey: Short, keyDown: Boolean): Pointer?
 
         /**
@@ -68,7 +87,8 @@ internal class MacHostInput : HostInput {
         ): Pointer?
 
         /** 把事件挪到指定位置 —— 滚动事件**打在哪个窗口上由光标位置决定**。 */
-        fun CGEventSetLocation(event: Pointer?, location: CGPoint)
+        // 同上 ✓：用结构体、但调用前要 write() ✓（见 [mouseEvent] ✓）
+        fun CGEventSetLocation(event: Pointer?, location: CGPoint.ByValue)
 
         /**
          * **读当前光标位置** ✓✓（2026-09-25 加，为了做"注入自检" ✓）。
@@ -81,7 +101,7 @@ internal class MacHostInput : HostInput {
          * ⚠️ 返回的是**按值**的 `CGPoint` ✓ —— 和 [CGDisplayBounds] 一样，
          * `CGPoint` 必须带 `Structure.ByValue` ✓（少了的后果见本文件的注释 ✓）。
          */
-        fun CGEventGetLocation(event: Pointer?): CGPoint
+        fun CGEventGetLocation(event: Pointer?): CGPoint.ByValue
 
         /**
          * 给事件设修饰位（`CGEventFlags` 是 `uint64_t`，JNA 里用 `Long`）。
@@ -169,10 +189,28 @@ internal class MacHostInput : HostInput {
      * "Supertype initialization is impossible without a primary constructor"。
      * 赋值用 `CGPoint().apply { … }`。
      */
+    /**
+     * ⚠️⚠️ **按值传/按值返回的结构体，必须写成 JNA 的规范形式** ✓✓
+     *（2026-09-26 定案，代价是三轮实测 ✓）：
+     *
+     * **JNA 认的是"名字正好叫 `ByValue` 的嵌套子类"** ✓ — 给外层类挂
+     * `Structure.ByValue` **接口** ✗、或者起个别的名字（`CGPointByValue` ✗）**都不算数** ✓。
+     *
+     * 判据（同一个进程、同一次启动 ✓）：
+     * · 接口形式 → `CGEventCreateMouseEvent` **返回 NULL** ✗（事件没造出来 ✓ →
+     *   `post()` 见 null 直接 return ✓ → **什么也不发生、也不报错** ✓✓ "调用成功、系统毫无动静" ✓）
+     * · 而 `CGWarpMouseCursorPosition`（参数是两个 double ✓）和 `CGEventCreate(null)`（无参 ✓）
+     *   **都正常** ✓ → 差别**只在按值结构体这条路** ✓✓
+     * · 把外层类的 `ByValue` 摘掉 → `CGEventGetLocation` 的**返回值**也坏了 ✗
+     *   （光标读成 `(0,0)` ✓ —— 说明**返回**方向同样要靠它 ✓）
+     */
     @Structure.FieldOrder("x", "y")
-    class CGPoint : Structure(), Structure.ByValue {
+    open class CGPoint : Structure() {
         @JvmField var x: Double = 0.0
         @JvmField var y: Double = 0.0
+
+        /** 按值传/按值返回时用这个 ✓（JNA 按**类名**识别 ✓）。 */
+        class ByValue : CGPoint(), Structure.ByValue
     }
 
     @Structure.FieldOrder("width", "height")
@@ -337,11 +375,36 @@ internal class MacHostInput : HostInput {
                 x = if (current.x + delta < bounds.first) current.x + delta else current.x - delta
                 y = current.y
             }
-            post(lib, lib.CGEventCreateMouseEvent(null, kCGEventMouseMoved, target, 0))
+            // ⭐⭐ **逐段自白** ✓✓（2026-09-26 加）：光标到底动没动，前面已经排除了权限、
+            // 启动身份、常量、tap、签名 ✓（同一条启动路径里 Swift 能注入 ✓）——
+            // 剩下的可能就是"**JNA 究竟把什么递给了系统**" ✗，所以把中间量全打出来 ✓。
+            val ev = mouseEvent(lib, kCGEventMouseMoved, target, 0)
+            val evPoint = if (ev != null) lib.CGEventGetLocation(ev) else null
+            println(
+                "[daemon] 注入自白：事件=${if (ev == null) "**null（根本没造出来）**" else "非 null ✓"}" +
+                    "；事件里的坐标=(${evPoint?.x?.toInt()},${evPoint?.y?.toInt()})" +
+                    "；期望=(${target.x.toInt()},${target.y.toInt()})",
+            )
+            post(lib, ev)
             Thread.sleep(40)
             val after = lib.CGEventGetLocation(lib.CGEventCreate(null))
+            // 对照路径 ✓：`CGWarpMouseCursorPosition`（RustDesk 用的那条 ✓，不经过事件队列 ✓）
+            val warpRc = lib.CGWarpMouseCursorPosition(target.x, target.y)
+            Thread.sleep(40)
+            val afterWarp = lib.CGEventGetLocation(lib.CGEventCreate(null))
+            val warpMoved = HostInput.injectionMoved(current.x, current.y, afterWarp.x, afterWarp.y, delta)
+            println(
+                "[daemon] 注入对照：CGWarpMouseCursorPosition 返回=$warpRc" +
+                    "（0=成功 ✓）→ 实测 (${afterWarp.x.toInt()},${afterWarp.y.toInt()}) → " +
+                    if (warpMoved) "**它动了 ✓ → 所以锅在「发事件」那一步** ✗" else "它也没动 ✗ → 锅在更底层 ✗",
+            )
+            if (warpMoved) {
+                // 挪回去 ✓（用同一条路径 ✓）
+                lib.CGWarpMouseCursorPosition(current.x, current.y)
+                Thread.sleep(30)
+            }
             // 挪回去 ✓（不管成没成，都试着恢复原样 ✓）
-            post(lib, lib.CGEventCreateMouseEvent(null, kCGEventMouseMoved, current, 0))
+            post(lib, mouseEvent(lib, kCGEventMouseMoved, current, 0))
             val moved = HostInput.injectionMoved(current.x, current.y, after.x, after.y, delta)
             println(
                 "[daemon] 注入自检：光标 (${current.x.toInt()},${current.y.toInt()}) → " +
@@ -435,9 +498,9 @@ internal class MacHostInput : HostInput {
 
         // 先搬光标：直接把 down/up 打在某个坐标上，多数应用收得到，
         // 但**悬停态**（按钮高亮、菜单展开）不会更新 —— 先来一个 moved 才像真人。
-        post(lib, lib.CGEventCreateMouseEvent(null, kCGEventMouseMoved, point, buttonId))
-        post(lib, lib.CGEventCreateMouseEvent(null, downType, point, buttonId))
-        post(lib, lib.CGEventCreateMouseEvent(null, upType, point, buttonId))
+        post(lib, mouseEvent(lib, kCGEventMouseMoved, point, buttonId))
+        post(lib, mouseEvent(lib, downType, point, buttonId))
+        post(lib, mouseEvent(lib, upType, point, buttonId))
     }
 
     /**
@@ -468,7 +531,7 @@ internal class MacHostInput : HostInput {
             0,
         )
         if (event == null) return
-        lib.CGEventSetLocation(event, point)
+        run { val v = CGPoint.ByValue().also { it.x = point.x; it.y = point.y }; v.write(); lib.CGEventSetLocation(event, v) }
         post(lib, event)
     }
 
@@ -512,7 +575,7 @@ internal class MacHostInput : HostInput {
             HostInput.Button.RIGHT -> 1
             HostInput.Button.MIDDLE -> 2
         }
-        post(lib, lib.CGEventCreateMouseEvent(null, type, point, buttonId))
+        post(lib, mouseEvent(lib, type, point, buttonId))
     }
 
     /**
@@ -579,6 +642,19 @@ internal class MacHostInput : HostInput {
     }
 
     /** post 完就把事件释放掉 —— CoreGraphics 是 CF 引用计数，不释放会漏。 */
+    /**
+     * **造鼠标事件** ✓✓ —— 唯一正确姿势：**先把结构体写进本地内存，再调** ✓。
+     *
+     * 为什么非要这一句 `write()` ✗：JNA 的 `Structure.autoWrite` **默认是关的** ✗✓，
+     * 而 `CGPoint` 是**按值**传的 ✓ → 不写的话，系统读到的是**未初始化内存** ✓
+     *（实测：y 变成 0 ✗、或者事件直接造不出来 ✓）。这条是 2026-09-26 用两轮实测定下来的 ✓。
+     */
+    private fun mouseEvent(lib: CoreGraphicsLib, type: Int, pt: CGPoint, button: Int): Pointer? {
+        val v = CGPoint.ByValue().also { it.x = pt.x; it.y = pt.y }
+        v.write()                    // ⭐ 显式写进本地内存 ✓（autoWrite 默认关 ✗）
+        return lib.CGEventCreateMouseEvent(null, type, v, button)
+    }
+
     private fun post(lib: CoreGraphicsLib, event: Pointer?) {
         if (event == null) return
         try {
