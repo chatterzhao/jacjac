@@ -3300,6 +3300,13 @@ fun main(args: Array<String>) {
     // 判据是**系统给的事实**（注入前后的光标位置 ✓），
     // 而且一次运行把几种写法**都试一遍** ✓（见 [WindowsHostInput.injectionProbe] ✓）。
     if (args.contains("--inject-probe")) {
+        // ⭐ macOS 也走同一套自二分 ✓（2026-09-26 加 ✓，照 Windows 那次的五段式 ✓）
+        if (System.getProperty("os.name").orEmpty().startsWith("Mac")) {
+            val mp = dev.aircontrol.daemon.input.MacHostInput()
+            println(mp.injectionProbe())
+            mp.close()
+            return
+        }
         val probe = dev.aircontrol.daemon.input.WindowsHostInput()
         println(probe.injectionProbe())
         probe.close()

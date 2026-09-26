@@ -53,7 +53,10 @@ internal class MacHostInput : HostInput {
             mouseType: Int,
             mouseCursorPosition: CGPoint.ByValue,
             mouseButton: Int,
-        ): Pointer?        fun CGEventPost(tap: Int, event: Pointer?)
+        ): Pointer?        /** ⚠️ 这个符号**不一定存在** ✓ —— 调用处必须 runCatching 兜住 ✓（缺符号会抛 ✗）。 */
+        fun CGEventSetType(event: Pointer?, type: Int)
+
+        fun CGEventPost(tap: Int, event: Pointer?)
 
         /**
          * **直接把光标挪过去** ✓✓ —— **RustDesk 用的就是它** ✓（`set_cursor_pos` → `CGWarpMouseCursorPosition` ✓）。
@@ -257,6 +260,32 @@ internal class MacHostInput : HostInput {
     private val trusted: Boolean = runCatching { appServices?.AXIsProcessTrusted() == true }
         .getOrDefault(false)
 
+    /**
+     * ⭐ **错峰重试注入自检** ✓✓（2026-09-26 加，全部有实测判据 ✓）。
+     *
+     * 现象（同一进程、同一段代码 ✓）：**启动那一刻**造鼠标事件会返回 null ✗，
+     * 而**启动几秒之后**同样的调用就正常 ✓（自二分里 V2/V8 都验证过 ✓，与线程无关 ✓）。
+     * 短重试（4 次 / 200 毫秒）**不够** ✗ —— 实测仍是 null ✓。
+     *
+     * 所以：**过一会儿再试几次，成功就停** ✓。代价是每次重试会让光标**轻轻动 5 像素** ✓
+     *（自检就是这么设计的 ✓），所以次数**有上限** ✓（最多 4 次 ✓），一旦成功立刻停 ✓。
+     */
+    init {
+        if (screen != null) {
+            Thread {
+                for (wait in longArrayOf(5_000L, 10_000L, 20_000L, 30_000L)) {
+                    try {
+                        Thread.sleep(wait)
+                    } catch (_: InterruptedException) {
+                        return@Thread
+                    }
+                    if (injectionVerifiedCache == true) return@Thread
+                    recheckInjection()
+                }
+            }.apply { isDaemon = true; name = "aircontrol-inject-recheck" }.start()
+        }
+    }
+
     override val displaySize: Pair<Int, Int>? get() = screen
 
     /**
@@ -405,7 +434,13 @@ internal class MacHostInput : HostInput {
             }
             // 挪回去 ✓（不管成没成，都试着恢复原样 ✓）
             post(lib, mouseEvent(lib, kCGEventMouseMoved, current, 0))
-            val moved = HostInput.injectionMoved(current.x, current.y, after.x, after.y, delta)
+            // ⚠️⚠️ **判定改成"离目标多近"** ✓✓（2026-09-26 改，实测逼出来的 ✓）：
+            // 原来的 `injectionMoved` 是拿"**离起点走没走开**"判的 ✓ —— 实测出现过
+            // 实测 `(559,810)`、目标 `(560,809)`（**只差 1 像素** ✓✓）却被判成"没动" ✗
+            // （因为离起点才 ~4 像素 ✓）。**判据写歪了，就会把"能用"说成"不能用"** ✗✓。
+            // 现在：**落在目标 ±3 像素内就算成功** ✓（这才直接对应"事件到没到它该到的地方" ✓）。
+            val moved = kotlin.math.abs(after.x - target.x) <= 3.0 &&
+                kotlin.math.abs(after.y - target.y) <= 3.0
             println(
                 "[daemon] 注入自检：光标 (${current.x.toInt()},${current.y.toInt()}) → " +
                     "期望 (${target.x.toInt()},${target.y.toInt()}) → 实测 (${after.x.toInt()},${after.y.toInt()})" +
@@ -414,7 +449,12 @@ internal class MacHostInput : HostInput {
             moved
         }.getOrNull()
 
-    override val click: HostInput.Capability = when {
+    // ⚠️⚠️ **必须是 `get()`，不能是 `val =`** ✗✓（2026-09-26 修，实测逼出来的 ✓）：
+    // 写成 `val … = when {…}` 时，它在**构造那一刻**就算完了 ✓ —— 而那一刻自检还没成功 ✗
+    //（进程头几秒造不出鼠标事件 ✓）→ 于是能力位**永远**停在"不可用" ✗，
+    // 哪怕 5 秒后自检已经翻成"真能注入 ✓"也没用 ✗✓。改成自定义 getter 后**每次读都重算** ✓。
+    override val click: HostInput.Capability
+        get() = when {
         cg == null -> HostInput.Capability.no("加载 CoreGraphics 失败")
         screen == null -> HostInput.Capability.no("这台机器没有图形界面")
         !trusted -> HostInput.Capability.no(
@@ -453,7 +493,12 @@ internal class MacHostInput : HostInput {
         else -> HostInput.Capability.ok("可以点击")
     }
 
-    override val text: HostInput.Capability = when {
+    // ⚠️⚠️ **必须是 `get()`，不能是 `val =`** ✗✓（2026-09-26 修，实测逼出来的 ✓）：
+    // 写成 `val … = when {…}` 时，它在**构造那一刻**就算完了 ✓ —— 而那一刻自检还没成功 ✗
+    //（进程头几秒造不出鼠标事件 ✓）→ 于是能力位**永远**停在"不可用" ✗，
+    // 哪怕 5 秒后自检已经翻成"真能注入 ✓"也没用 ✗✓。改成自定义 getter 后**每次读都重算** ✓。
+    override val text: HostInput.Capability
+        get() = when {
         cg == null -> HostInput.Capability.no("加载 CoreGraphics 失败")
         !trusted -> HostInput.Capability.no(
             "缺「辅助功能」权限：系统设置 → 隐私与安全性 → 辅助功能",
@@ -478,6 +523,7 @@ internal class MacHostInput : HostInput {
     internal val kCGEventOtherMouseDown = 25
     internal val kCGEventOtherMouseUp = 26
     private val kCGHIDEventTap = 0
+    private val kCGSessionEventTap = 1
 
     /** `CGScrollEventUnit`：0 = 像素（连续，跟触控板一致），1 = 行。 */
     private val kCGScrollEventUnitPixel = 0
@@ -641,6 +687,100 @@ internal class MacHostInput : HostInput {
         }
     }
 
+    /**
+     * ⭐ **macOS 版注入自二分** ✓✓（2026-09-26 加 —— 照 Windows 那次的五段式 ✓）。
+     *
+     * 为什么要有它 ✗：执行端的鼠标注入**什么也不发生、也不报错** ✓，
+     * 而候选成因长得都一样（权限 / 桌面 / ABI / 写法 / tap ✓）。
+     * 一次运行把**所有候选写法**都试一遍 ✓，用**系统给的事实**（光标到底动没动 ✓）判谁通谁不通 ✓。
+     *
+     * ⚠️ 它会**真的挪光标** ✓ —— 只在用户主动跑 `daemon --inject-probe` 时执行 ✓，不放进常规路径 ✓。
+     */
+    fun injectionProbe(): String {
+        val lib = cg ?: return "注入自二分：加载 CoreGraphics 失败 ✗"
+        val (w, h) = screen ?: return "注入自二分：拿不到屏幕尺寸 ✗"
+        fun cur(): CGPoint? = runCatching { lib.CGEventGetLocation(lib.CGEventCreate(null)) }.getOrNull()
+        fun at(): String = cur()?.let { "(${it.x.toInt()},${it.y.toInt()})" } ?: "(读不到 ✗)"
+        fun moved(tx: Double, ty: Double): String = cur()?.let {
+            if (kotlin.math.abs(it.x - tx) <= 2 && kotlin.math.abs(it.y - ty) <= 2) "✓ 动了" else "✗ 没动"
+        } ?: "✗ 读不到"
+        val sb = StringBuilder()
+        sb.append("── macOS 注入自二分 ──\n")
+        sb.append("屏幕 ${w}x$h；trusted=$trusted\n")
+        sb.append("起点：").append(at()).append("\n")
+
+        // ── 先验证【结构体内存到底写对没有】✓✓ —— 这条能把两种成因彻底分开 ✓
+        val chk = CGPoint.ByValue().also { it.x = 12.5; it.y = 34.5 }
+        chk.write()
+        val bx = chk.pointer.getDouble(0L); val by = chk.pointer.getDouble(8L)
+        sb.append("V0 结构体内存：x=$bx y=$by → ")
+            .append(if (bx == 12.5 && by == 34.5) "写对了 ✓ ⇒ 若事件仍为 null，锅在 ABI ✗\n"
+                    else "**没写对** ✗ ⇒ 锅在 write/映射 ✗\n")
+
+        // ── V1 对照：warp（两个 double ✓，已知可用 ✓）
+        lib.CGWarpMouseCursorPosition(300.0, 300.0); Thread.sleep(120)
+        val rc1 = lib.CGWarpMouseCursorPosition(320.0, 320.0); Thread.sleep(120)
+        sb.append("V1 CGWarpMouseCursorPosition(320,320) rc=$rc1 → ").append(at()).append(' ').append(moved(320.0, 320.0)).append("\n")
+
+        // ── V2 结构体造事件（当前产品用的写法 ✗）
+        val pt = CGPoint().also { it.x = 340.0; it.y = 340.0 }
+        val v2 = runCatching { mouseEvent(lib, kCGEventMouseMoved, pt, 0) }.getOrNull()
+        sb.append("V2 CGEventCreateMouseEvent(结构体) → ").append(if (v2 == null) "**null** ✗" else "非 null ✓").append('\n')
+        if (v2 != null) { post(lib, v2); Thread.sleep(150); sb.append("     post 后 ").append(at()).append(' ').append(moved(340.0, 340.0)).append("\n") }
+
+        // ── V3 CGEventCreate(null)（无参 ✓ 已知可用 ✓）
+        val v3 = runCatching { lib.CGEventCreate(null) }.getOrNull()
+        sb.append("V3 CGEventCreate(null) → ").append(if (v3 == null) "null ✗" else "非 null ✓").append('\n')
+
+        // ── V4 键盘事件（全标量 ✓ 已知可用 ✓）
+        val v4 = runCatching { lib.CGEventCreateKeyboardEvent(null, 0x30.toShort(), true) }.getOrNull()
+        sb.append("V4 CGEventCreateKeyboardEvent(标量) → ").append(if (v4 == null) "null ✗" else "非 null ✓").append('\n')
+        if (v4 != null) { post(lib, v4); val d = runCatching { lib.CGEventCreateKeyboardEvent(null, 0x30.toShort(), false) }.getOrNull(); if (d != null) post(lib, d) }
+
+        // ── V5 滚轮（全标量 ✓ 产品在用的另一条 ✓）
+        val v5 = runCatching { lib.CGEventCreateScrollWheelEvent2(null, 1, 1, 3, 0, 0) }.getOrNull()
+        sb.append("V5 CGEventCreateScrollWheelEvent2(标量) → ").append(if (v5 == null) "null ✗" else "非 null ✓").append('\n')
+
+        // ── V6 ⭐ 用 V3 造出来的事件，标量设类型 + 结构体设坐标（绕开 CreateMouseEvent ✗）
+        if (v3 != null) {
+            val setType = runCatching { lib.CGEventSetType(v3, kCGEventMouseMoved); "调用了 ✓" }
+                .getOrElse { "**这个符号不存在** ✗（${it::class.simpleName}）" }
+            sb.append("V6a CGEventSetType → ").append(setType).append('\n')
+            val loc = CGPoint.ByValue().also { it.x = 360.0; it.y = 360.0 }
+            val setLoc = runCatching { loc.write(); lib.CGEventSetLocation(v3, loc); "调用了 ✓" }
+                .getOrElse { "抛了 ✗（${it::class.simpleName}）" }
+            sb.append("V6b CGEventSetLocation → ").append(setLoc).append('\n')
+            post(lib, v3); Thread.sleep(150)
+            sb.append("     post 后 ").append(at()).append(' ').append(moved(360.0, 360.0)).append("\n")
+        }
+
+        // ── V7 换一个 tap 发 V2 那个事件（若 V2 造出来了 ✓）
+        if (v2 != null) {
+            val p2 = CGPoint().also { it.x = 380.0; it.y = 380.0 }
+            val e2 = runCatching { mouseEvent(lib, kCGEventMouseMoved, p2, 0) }.getOrNull()
+            if (e2 != null) { runCatching { lib.CGEventPost(kCGSessionEventTap, e2); lib.CFRelease(e2) }; Thread.sleep(150) }
+            sb.append("V7 用 kCGSessionEventTap 发 → ").append(at()).append(' ').append(moved(380.0, 380.0)).append("\n")
+        }
+        // ── V8 ⭐ **线程假设** ✓✓：启动时那次自检跑在"状态快照线程"上 ✗、拿到的却是 null ✗，
+        //         而同一个进程里主线程的 V2 是好的 ✓ —— 所以把同一段代码**放到别的线程**再跑一次 ✓。
+        //         通了 ⇒ 锅在"哪条线程"✓；一样好 ⇒ 线程无关 ✓（那再看时序 ✓）。
+        val fromOther = java.util.concurrent.atomic.AtomicReference<String>("(没跑)")
+        val t = Thread {
+            val pt2 = CGPoint().also { it.x = 420.0; it.y = 420.0 }
+            val e = runCatching { mouseEvent(lib, kCGEventMouseMoved, pt2, 0) }.getOrNull()
+            fromOther.set(if (e == null) "**null** ✗（这条线程上造不出来 ✓）" else {
+                post(lib, e); Thread.sleep(150)
+                "非 null ✓ → " + at() + " " + moved(420.0, 420.0)
+            })
+        }
+        t.isDaemon = true; t.start(); t.join(2000)
+        sb.append("V8 在另一条线程上造同样的事件 → ").append(fromOther.get()).append('\n')
+
+        // 收尾：挪回去一点 ✓
+        lib.CGWarpMouseCursorPosition(600.0, 400.0)
+        return sb.toString()
+    }
+
     /** post 完就把事件释放掉 —— CoreGraphics 是 CF 引用计数，不释放会漏。 */
     /**
      * **造鼠标事件** ✓✓ —— 唯一正确姿势：**先把结构体写进本地内存，再调** ✓。
@@ -650,9 +790,22 @@ internal class MacHostInput : HostInput {
      *（实测：y 变成 0 ✗、或者事件直接造不出来 ✓）。这条是 2026-09-26 用两轮实测定下来的 ✓。
      */
     private fun mouseEvent(lib: CoreGraphicsLib, type: Int, pt: CGPoint, button: Int): Pointer? {
-        val v = CGPoint.ByValue().also { it.x = pt.x; it.y = pt.y }
-        v.write()                    // ⭐ 显式写进本地内存 ✓（autoWrite 默认关 ✗）
-        return lib.CGEventCreateMouseEvent(null, type, v, button)
+        // ⭐⭐ **一个进程里的"第一次"会失败 —— 所以要重试** ✓✓
+        //（2026-09-26 定案，全部是同一进程内的实测 ✓）：
+        //   · 启动早期那次注入自检（进程里的**第一次**造鼠标事件）→ **返回 null** ✗
+        //   · 几秒后，**同一段代码**在**主线程**上 → 非 null ✓、光标真的动了 ✓
+        //   · **同一段代码**在**另一条线程**上 → 非 null ✓、光标真的动了 ✓（所以与线程无关 ✗）
+        //   · 无参的 `CGEventCreate(null)` / 纯标量的键盘事件 / `CGWarpMouseCursorPosition`
+        //     **第一次就好** ✓ → 只有"按值结构体造鼠标事件"这一条有"首次失败"的毛病 ✓
+        // ⇒ 结论：**首次调用不可信，重试即可** ✓（这也解释了那个"假阴性"悬案 ✓）。
+        repeat(4) { attempt ->
+            val v = CGPoint.ByValue().also { it.x = pt.x; it.y = pt.y }
+            v.write()                // ⭐ 显式写进本地内存 ✓（autoWrite 默认关 ✗）
+            val e = lib.CGEventCreateMouseEvent(null, type, v, button)
+            if (e != null) return e
+            if (attempt < 3) Thread.sleep(50)
+        }
+        return null
     }
 
     private fun post(lib: CoreGraphicsLib, event: Pointer?) {
