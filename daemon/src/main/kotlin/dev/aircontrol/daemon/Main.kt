@@ -924,7 +924,13 @@ class DaemonServer(
                         // · GUI 启动（app 起的服务没有终端 ✗）→ **弹框** ✓✓
                         //   以前这种情形只能"往 ~/.aircontrol/approve 写个文件" ✓，
                         //   对普通用户等于**没有路** ✗（我自己测试时都得 printf y ✓）。
-                        val approved = gate.requestApproval(who) { name ->
+                        // ⭐⭐ **永久码直接算"已同意"** ✓✓（2026-09-26 按用户策略改 ✓）：
+                        // 用户原话：「**永久码就不要同意就直接连接** ✓，**一次性的就每次连接都要同意** ✓」。
+                        // ⚠️ **代价说清楚** ✓：上面那段注释的用意是"码不是通行证、**人点的那一下才是**" ✓
+                        //（防的是**永久码被爆破** ✗）—— 按新策略这条路**不再拦** ✓，剩下的防线是
+                        // **限流** ✓（`AuthThrottle` ✓：同一来源连续试错会被拒并给出等待时间 ✓）。
+                        // 一次性码仍然**每次都问** ✓（它本来就是"当面给的一次机会" ✓）。
+                        val approved = if (!pin.isOneTime) true else gate.requestApproval(who) { name ->
                             if (PairingGate.hasTerminal()) {
                                 println()
                                 println("[daemon] ──────────────────────────────────────────────")
@@ -1086,6 +1092,11 @@ class DaemonServer(
         usedPin: Boolean,
     ): Boolean {
         if (!usedPin) return true
+        // ⭐⭐ **永久码直接放行** ✓✓（2026-09-26 按用户策略改 ✓）：
+        // 用户原话：「**永久码就不要同意就直接连接** ✓，**一次性的就每次连接都要同意** ✓」——
+        // 永久码本身就是"我允许了" ✓（它不会过期 ✓、也不会自己变 ✓），再弹一次是多余的 ✓；
+        // 而一次性码**每次都要问** ✓（它是"当面给的一次机会" ✓，用完/过期就没了 ✓）。
+        if (!pin.isOneTime) return true
         val who = deviceId.ifBlank { "未知设备" }
         val approved = gate.requestApproval(who) { name ->
             if (PairingGate.hasTerminal()) {
