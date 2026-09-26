@@ -228,6 +228,22 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     private var connectingEndpoint: String? = null
 
     /**
+     * **连接身份 = 地址 + 凭据** ✓✓（2026-09-26 加）。
+     *
+     * 为什么不能只比 `host:port` ✗✓：`/term` 的凭据会**在会话中途变** ✓ ——
+     * 最典型的是**用永久码首连**：
+     *
+     * ```
+     * t0  用永久码连 /term → 服务端**拒**（永久码在 /term 上不算数，必须凭设备令牌 ✓，这是对的设计 ✓）
+     * t1  /ws 那边服务端点头 → 发来 paired{token} → Kuikly 把 token 这个 prop 设下来 ✓
+     * t2  → 本该拿令牌重连 /term ✓，可"地址没变" → 被判成"同一条连接" → **直接早退** ✗
+     * ```
+     * 用户看到的就是**「已连接」+ 永远空白的终端** ✓（真机实测：执行端那边一条 `/term` 日志都没有 ✓）。
+     * 把凭据也算进身份 ✓，t1 那一步就自然触发重连 ✓。
+     */
+    private fun connectionKey(endpoint: String): String = "$endpoint|pin=$pin|token=$token"
+
+    /**
      * 尝试连接。
      *
      * ⚠️ **每个属性 setter 都要调它**（host/port/pin/deviceId/token），
@@ -259,17 +275,22 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             android.util.Log.d("AirTerminalDiag", "还没连：host=$host port=$port 但 pin 与 token 都空")
             return
         }
-        android.util.Log.d("AirTerminalDiag", "要连：$host:$port（pin空=${pin.isBlank()} token空=${token.isBlank()}）")
         val endpoint = "$host:$port"
-        // 已经连上、或**正在连**同一个地址，都不该再发起——
+        val key = connectionKey(endpoint)
+        android.util.Log.d(
+            "AirTerminalDiag",
+            "要连：$endpoint（pin空=${pin.isBlank()} token空=${token.isBlank()}）" +
+                if (key != connectedEndpoint) "（凭据变了 → 重连）" else "",
+        )
+        // 已经连上、或**正在连**同一个地址**且凭据也一样**，都不该再发起——
         // Kuikly 的 attr{} 会随响应式字段变化反复重跑，每次都设一遍这几个 prop。
         // 少了"正在连"这一条，一次连接还没落地就会再开第二条，
         // 旧的那条没人关 → 服务端看到 attach/detach 反复抖（实测 12 条）。
-        if (endpoint == connectedEndpoint && (connected || connectingEndpoint == endpoint)) return
-        if (connected) reconnect(endpoint) else connect(endpoint)
+        if (key == connectedEndpoint && (connected || connectingEndpoint == key)) return
+        if (connected || connectedEndpoint.isNotEmpty()) reconnect(endpoint) else connect(endpoint, key)
     }
 
-    /** 切设备：断开旧终端，连新的。 */
+    /** 切设备 / 换凭据：断开旧终端，连新的。 */
     private fun reconnect(endpoint: String) {
         connectingEndpoint = null
         val old = socket
@@ -281,15 +302,15 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             runCatching { old?.close() }
             runCatching { oldClient?.close() }
         }
-        connect(endpoint)
+        connect(endpoint, connectionKey(endpoint))
     }
 
     /** 这次 launch 所属的 scope 还是当前那个吗（视图没被销毁/没换连接）。 */
     private fun scopeActive(): Boolean = scope === myScope
 
-    private fun connect(endpoint: String) {
-        connectedEndpoint = endpoint
-        connectingEndpoint = endpoint
+    private fun connect(endpoint: String, key: String) {
+        connectedEndpoint = key
+        connectingEndpoint = key
         connected = true
         val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = s
@@ -338,6 +359,29 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                     connectedEndpoint = ""
                     connectingEndpoint = null
                     socket = null
+                } else {
+                    // ⚠️⚠️ **连接期间凭据变了 → 立刻用新凭据重试** ✓✓（2026-09-26 加 ✓）。
+                    //
+                    // 这是"**永久码首连 → 终端永远空白**"的另一半真因 ✓：
+                    // 第一次用永久码连 `/term` 会被服务端拒 ✗（永久码在 /term 上不算数 ✓，
+                    // 必须凭设备令牌 ✓ —— 这是对的设计 ✓）；而**同一时刻** `/ws` 刚拿到
+                    // `paired{token}` ✓ → `token` 这个 prop 在"正在连"的时候就被设下来了 ✓
+                    // → 那一次 `maybeConnect()` 命中"正在连同一条" → **早退** ✗；
+                    // 等这次连接失败、状态被清干净之后，**再也没有人来叫我们** ✗ ——
+                    // props 都已经设过了，Kuikly 不会再推一遍 ✓。
+                    //
+                    // 症状（真机实测 ✓）：App 显示「已连接 · 通用终端」✓，终端一片空白 ✗，
+                    // 而执行端那边**一条 `/term` 日志都没有** ✓。
+                    // 补这一句之后：失败收尾时发现"想要的凭据 ≠ 刚试过的凭据" → 立刻重连 ✓。
+                    val wanted = connectionKey(endpoint)
+                    connected = false
+                    connectedEndpoint = ""
+                    connectingEndpoint = null
+                    socket = null
+                    if (wanted != key) {
+                        android.util.Log.d("AirTerminalDiag", "这次用的凭据已过期（token 到了）→ 立刻重连")
+                        maybeConnect()
+                    }
                 }
             }
         }
