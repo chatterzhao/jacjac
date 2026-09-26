@@ -842,12 +842,27 @@ class DaemonServer(
         val good = devices.verify(deviceId, token) || pin.verify(candidatePin)
         if (!good) {
             throttle.recordFailure(source)
+            // ⚠️⚠️ **被拒也要说清楚** ✗✓（2026-09-26 加 ✓，⑦「失败路径要说清原因」✓）：
+            // 原来这里**只有客户端知道** ✗ —— 它收到 `1008 credential mismatch` ✓，
+            // 而执行端这边**一个字都不打** ✗✓。于是"手机连不上终端/屏幕"时，
+            // 运维的人翻日志只会看到**一片安静** ✓，只能去猜是网络、端口、还是码 ✓
+            //（实测：我这一轮就是靠**手动** grep 才确认它确实是被拒的 ✓）。
+            // `/ws` 那条路一直有这行 ✓（`认证失败（码不对）：deviceId=… 来源=…` ✓）——
+            // 这两条通道照同一口径补齐 ✓：**谁、从哪来、带没带令牌、拿什么码** ✓。
+            println(
+                "[daemon] 通道认证失败（码不对）：${channelLabelOf()} deviceId=${deviceId.ifBlank { "（空）" }} " +
+                    "带令牌=${token.isNotBlank()} 拿码=${candidatePin.isNotBlank()} 来源=$source",
+            )
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "credential mismatch"))
             return false
         }
         throttle.recordSuccess(source)
         return true
     }
+
+    /** 给上面那行日志用：这两条通道各自叫什么（拒绝时**说得清是哪一条** ✓）。 */
+    private suspend fun DefaultWebSocketServerSession.channelLabelOf(): String =
+        if (call.request.local.uri.startsWith("/term")) "/term" else "/screen"
 
     private suspend fun DefaultWebSocketServerSession.authenticate(): Boolean {
         // 认证用的设备标识，成功后记到 sessionDevices 供撤销时校验归属
