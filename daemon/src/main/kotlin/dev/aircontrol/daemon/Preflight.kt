@@ -300,10 +300,17 @@ object Preflight {
     fun print(report: Report, interactive: Boolean) {
         if (!report.hasTmux) {
             val mux = report.muxName
+            val dep = dev.aircontrol.daemon.setup.Dependencies.tmux()
             println("[daemon] ⚠️ 没有 $mux")
             println("[daemon]    能连、能用单会话，但会话管理用不了：")
             println("[daemon]    新建/切换/重开会话、以及「打开一个智能体」都会报 E004。")
+            // ★ **它是什么 + 项目主页** ✓✓（2026-09-26 用户点名要的 ✓）：一句话 + 一个地址 ✓。
+            // 用户被我们"替他装了个东西"时有权知道那是什么、从哪来 ✓
+            //（Windows 上那个是第三方 psmux ✓ —— 我们钉版本、走官方 release ✓）。
+            println("[daemon]    ${dep.oneLiner}")
+            println("[daemon]    项目主页：${dep.url}")
             println("[daemon]    想用就装一个（不用重装本程序）：")
+            println("[daemon]      · 现在就能装：daemon deps install（不写 PATH、不动系统目录 ✓）")
             // ⚠️⚠️ **Windows 那段改对了** ✗✓（2026-09-26 ✓，用户指正 ✓）：
             // 原来教 Windows 用户"去 WSL 里跑执行端" ✗ —— 那是**方向错了** ✓：
             // WSL 里的 tmux 管的是 **WSL 里的 Linux 进程** ✓，而我们要托管的是
@@ -312,10 +319,8 @@ object Preflight {
             // 我们用的每一条命令 ✓ —— 见 `TmuxInstaller.PSMUX_REPO` ✓）。
             val onWindows = Tmux.isWindows()
             if (onWindows) {
-                println("[daemon]      Windows: winget install marlocarlo.psmux")
-                println("[daemon]               （或者 choco install psmux / scoop install psmux）")
-                println("[daemon]      也可以让我们装：跑一次 `--install-deps`，")
-                println("[daemon]      会从官方 release 下 ${'$'}{TmuxInstaller.PSMUX_TAG} 放进 ~/.aircontrol/bin/（不写 PATH）")
+                println("[daemon]      · 自己装：winget install marlocarlo.psmux（或 choco / scoop install psmux）")
+                println("[daemon]      · 下次启动也会**自动**再试一次（装好就用上，不用改配置 ✓）")
                 println("[daemon]      不折腾也行：能连、单会话可用（就是上面那两条限制）。")
                 // ⚠️ **第一次启动的防火墙询问**（2026-09-25 加 ✓）—— 这一条是**用户必然会遇到**的 ✓：
                 //

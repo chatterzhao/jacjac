@@ -2322,6 +2322,22 @@ class DaemonServer(
     fun currentAgentCwdForLog(): String = agentCwd()
 
     /**
+     * **重新探测一次多路复用器** ✓（2026-09-26 加 ✓）。
+     *
+     * 只在一处调：**自动装完之后** ✓ —— 装之前那次探测的结果已经不作数了 ✓，
+     * 不刷新的话 `available` 会一直说"没有" ✓，刚装好的那份白装 ✗。
+     *
+     * ⚠️ 平时**不要**调 ✗：这条判定会被每 300ms 的推流循环问到 ✓，
+     * 反复起进程去问 `tmux -V` 那是拿用户机器做拒绝服务 ✓（同 [TmuxSession.refreshAvailability] 的注释 ✓）。
+     */
+    fun refreshTmuxAvailability() {
+        // 会话管理这个能力位也会跟着变 ✓ —— 服务端自己那份 `integration` 要重算 ✓，
+        // 免得手机端一直收到旧的 `tmux=false` ✓（"执行端没有 tmux"那条提示就是这么来的 ✓）。
+        runCatching { tmux.refreshAvailability() }
+        runCatching { refreshIntegration() }
+    }
+
+    /**
      * agent 的工作目录。
      *
      * 取当前 tmux 会话的目录（那通常就是用户在做的项目）；拿不到就用 `--cwd`；
@@ -3701,6 +3717,41 @@ fun main(args: Array<String>) {
     section("怎么用")
     printHowTo(port, session)
     println()
+
+    // ── ④ 缺依赖就**自动装**（用户 2026-09-26 点名要的 ✓）──────────────────
+    //
+    // 用户原话 ✓："用户安装 aircontrol，是否自动安装，并在对应目录放好基础配置文件。
+    // 这样就不存在缺 tmux 或 psmux 的情形了。不过也要考虑缺的情况，比如用户后面手工
+    // 卸载了 tmux、psmux。" ✓
+    //
+    // 所以：
+    // ① **启动时自动装一次**（缺了才装 ✓）—— 装的是官方 release ✓、放托管目录 ✓、
+    //    不写 PATH ✓、不碰系统目录 ✓，并顺手把推荐配置写好 ✓（`TmuxConfig.apply` ✓）；
+    // ② ⚠️ **放在后台线程**做 ✗✓：这条路可能要下几 MB（国内还常常很慢 ✓），
+    //    绝不能把启动卡住 ✗ —— 连接卡、二维码、连接码都得先出来 ✓。
+    //    装完**立刻刷新探测** ✓（`refreshAvailability` ✓），于是"会话管理"当场就可用 ✓，
+    //    用户连上来时已经是好的 ✓；
+    // ③ **缺的情况一直留着** ✓：没装上就照常降级 ✓，横幅里写清它是什么、主页在哪、
+    //    以及"下次启动还会再试" ✓（手工卸载之后，下次启动会被自动装回来 ✓）。
+    if (!pre.hasTmux) {
+        val dep = dev.aircontrol.daemon.setup.Dependencies.tmux()
+        if (dep.installable) {
+            println("[daemon] 缺 ${dep.name} —— 正在后台自动安装（不影响使用，装好会自动用上 ✓）")
+            println("[daemon]    ${dep.oneLiner}")
+            println("[daemon]    项目主页：${dep.url}")
+            Thread({
+                runCatching { dev.aircontrol.daemon.setup.DepsCli.install() }
+                    .onFailure { System.err.println("[daemon] 自动安装出错（不影响使用）：${it.message}") }
+                // ★ 装完**必须重新探测** ✓ —— 不然 `available` 会一直停在"没有" ✓，
+                //   刚装好的那份白装 ✓（见 TmuxSession.refreshAvailability 的注释 ✓）。
+                server.refreshTmuxAvailability()
+            }, "aircontrol-auto-deps").apply { isDaemon = true }.start()
+        } else {
+            println("[daemon] 缺 ${dep.name}，本机平台没有官方构建可自动装 —— 照常降级 ✓")
+            println("[daemon]    ${dep.oneLiner}")
+            println("[daemon]    项目主页：${dep.url}")
+        }
+    }
 
     // ── 服务进程的"存在证明" ───────────────────────────────────────────────
     //

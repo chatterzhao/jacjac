@@ -29,13 +29,20 @@ class TmuxSession(
     private var tmuxProbe: ProcessResult? = null
 
     /**
-     * 用哪个 tmux —— **构造时定下来**。
+     * 用哪个 tmux —— **只是个缓存，[refreshAvailability] 会重算** ✓✓（2026-09-26 修 ✓）。
      *
      * 不裸写 `"tmux"`：我们自己可能往 `~/.aircontrol/bin/` 装了一份，
      * 而它**不一定在用户的 PATH 上**（我们不该替他改 PATH —— 那会污染他所有终端）。
      * 详见 [Tmux.executable]。
+     *
+     * ⚠️⚠️ **这里原来是 `val`（构造时定死）** ✗✓ —— 而"装一份进去"正是我们的常规路径 ✓
+     *（首次启动自动装 ✓、用户手工卸载后下次启动再装 ✓，见 `DepsCli.install` ✓）：
+     * 服务启动时那份**还不存在** ✓ → `val` 里存的是裸 `"tmux"` ✓ → 后来自动装好了 ✓，
+     * `refreshAvailability()` 清掉了探测缓存 ✓，**却仍然拿着旧的裸名字去跑** ✗ →
+     * `available` 永远是 false ✓✓（真机实测：会话没建出来 ✓ 而文件明明在托管目录里 ✓）。
+     * 一句话：**"装好了却用不上"** —— 这个项目反复踩过的那一类 ✗。
      */
-    private val tmuxBin: String = Tmux.executable() ?: "tmux"
+    private var tmuxBin: String = Tmux.executable() ?: "tmux"
 
     /** 跑一条 tmux 命令（自动带上 [tmuxBin]）。 */
     private fun tmuxRun(vararg args: String): ProcessResult = run(tmuxBin, *args)
@@ -54,14 +61,22 @@ class TmuxSession(
     /**
      * 重新探测一次。
      *
-     * 只在**刚把 tmux 装上**之后调 —— 装之前那次探测的结果已经不作数了，
-     * 不刷新的话 `available` 会一直说"没有"，刚装好的 tmux 白装。
+     * 只在**刚把它装上**之后调 ✓（首次启动自动装 ✓、或用户手工装回来 ✓）——
+     * 装之前那次探测的结果已经不作数了，不刷新的话 `available` 会一直说"没有"，
+     * 刚装好的那份**白装** ✗。
+     *
+     * ⚠️ **可执行文件的名字也要重算** ✗✓（2026-09-26 修 ✓）：它原来只在构造时算一次 ✓，
+     * 于是"启动时没有 → 后台自动装好"这条路上，探测缓存清是清了 ✓，
+     * 跑的却还是裸 `tmux` ✗ → 依旧 `available=false` ✓（真机踩到 ✓）。
      *
      * 平时**不要调**：这条判定会被每 300ms 的推流循环问到，
      * 反复起进程去问 `tmux -V` 那是拿用户机器做拒绝服务。
      */
     fun refreshAvailability() {
-        synchronized(this) { tmuxProbe = null }
+        synchronized(this) {
+            tmuxBin = Tmux.executable() ?: "tmux"
+            tmuxProbe = null
+        }
     }
 
     /** 首次接入时确保会话存在；已存在则挂接（重连语义）。 */

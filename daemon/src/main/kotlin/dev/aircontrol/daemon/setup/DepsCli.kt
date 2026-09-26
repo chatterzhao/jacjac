@@ -51,6 +51,11 @@ object DepsCli {
         deps.forEach { dep ->
             val mark = if (dep.present) "✓ 已安装" else "— 未安装"
             println("  $mark  ${dep.name}")
+            // ★ **一句简短的话 + 项目主页** ✓✓（2026-09-26 用户点名要的 ✓）：
+            // 我们可能会替用户装它 ✓ —— 那他有**权知道这是什么、来自哪里** ✓
+            //（尤其 Windows 上那个是第三方 psmux ✓，我们钉版本、走官方 release ✓）。
+            println("      ${dep.oneLiner}")
+            println("      主页    ${dep.url}")
             println("      作用    ${dep.role}")
             if (dep.present) {
                 dep.gives.forEach { println("      能做    $it") }
@@ -81,17 +86,23 @@ object DepsCli {
         val dep = Dependencies.tmux(home)
 
         if (dep.present) {
-            println("==> tmux 已经装好了，跳过下载")
+            println("==> ${dep.name} 已经装好了，跳过下载")
             ensureConfig(home)
             return 0
         }
         if (!dep.installable) {
-            println("==> 本机平台没有官方 tmux 构建（Windows 上本来就没有），跳过。")
-            println("    没有 tmux 也能用，只是少了：${dep.missingSummary}")
+            println("==> 本机平台没有官方构建，跳过。")
+            println("    没有 ${dep.name} 也能用，只是少了：${dep.missingSummary}")
+            println("    主页：${dep.url}")
             return 0
         }
 
-        println("==> 装 tmux")
+        // ★ **装之前先把"这是什么、从哪来"说清楚** ✓✓（2026-09-26 用户点名要的 ✓）：
+        // 一句简短的话 + **项目主页** ✓ —— 我们替用户装的是**第三方**二进制 ✓
+        //（Windows 上是 psmux ✓），这件事必须说得出口 ✓。
+        println("==> 装 ${dep.name}")
+        println("    ${dep.oneLiner}")
+        println("    项目主页：${dep.url}")
 
         // 包里捎带的那份**优先** —— 用它就完全不需要网络。
         // 这很重要：GitHub 在国内时通时断，而这一步是替用户做的。
@@ -113,6 +124,8 @@ object DepsCli {
         if (!installed.ok) {
             println("    ✗ 没装上：${installed.reason}")
             println("      不影响使用，只是少了：${dep.missingSummary}")
+            println("      想自己装：${dep.manualHint}")
+            println("      项目主页：${dep.url}")
             return 0
         }
         println("    ✓ 已装到 ${installed.installed}")
@@ -123,10 +136,10 @@ object DepsCli {
 
     /** 把推荐设置安排好 —— 装完 tmux 之后紧接着做，用户不用再管。 */
     private fun ensureConfig(home: Path) {
-        println("==> 配置 tmux（鼠标滚动、历史行数、ESC 延迟等）…")
+        println("==> 写推荐配置（鼠标滚动、历史行数、ESC 延迟等）…")
         val result = runCatching { TmuxConfig.apply(home) }.getOrNull()
         if (result == null) {
-            println("    ✗ 写配置失败，不影响 tmux 本身能否使用")
+            println("    ✗ 写配置失败，不影响它本身能否使用")
             return
         }
         println("    设置文件 ${TmuxConfig.settingsPath(home)}")
