@@ -46,7 +46,21 @@ echo "    产物：$PKG"
 echo "    装到：$REMOTE_DIR    状态：${STATE_DIR}（不动）"
 
 # ── 预检 ────────────────────────────────────────────────────────────────
-[ -f "$PKG" ] || { echo "❌ 找不到产物：$PKG" >&2; echo "   先跑 scripts/release.sh $VERSION --dry-run 出包。" >&2; exit 1; }
+[ -f "$PKG" ] || {
+    echo "❌ 找不到产物：$PKG" >&2
+    # ⚠️ **这台机器可能根本打不出它** ✗✓（2026-09-26 ✓）：`release.sh` 现在
+    # 「各平台只在本机打自己那一份」✓ —— Windows 上不会产 linux 包 ✓（要拉 linux 的 tmux ✓）。
+    # 所以这里要把"两条路"分开说 ✗✓：本机出不来 → 去 CI 拿 ✓；本机能出 → 先跑 release.sh ✓。
+    . "$(cd "$(dirname "$0")" && pwd)/lib-os.sh"
+    if ac_is_windows; then
+        echo "   这台是 Windows，本机**不打 linux 包**（release.sh 会跳过 ✓）—— 从 CI 的产物里取这一份：" >&2
+        echo "     gh release download v$VERSION --repo \${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol} \\" >&2
+        echo "        --pattern 'aircontrol-daemon-linux-x64-*.zip' --dir $ART_DIR" >&2
+    else
+        echo "   先跑 scripts/release.sh $VERSION --dry-run 出包。" >&2
+    fi
+    exit 1
+}
 
 if ! ssh -o ConnectTimeout=8 -o BatchMode=yes "$HOST" true 2>/dev/null; then
     echo "⚠️  连不上 $HOST —— **跳过远端部署**（本机那半不受影响）。" >&2

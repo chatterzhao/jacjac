@@ -69,6 +69,16 @@ fi
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="v$VERSION"
+
+# ── 平台判定：**一处说了算** ✓（macOS / Linux / Windows ✓）──────────────────────
+#
+# 这个脚本原来处处假设 macOS/Linux ✗：提示清一色 `brew install …` ✓，
+# 而且**硬性要求 `zip`** ✗✓ —— 可整个仓库**没有一处真的调用 zip** ✓（只用 `unzip` ✓），
+# 于是在 Windows 的 Git Bash 上（那儿没有 zip ✓）脚本第一步就退出 ✗：
+# 看起来像"发布缺工具" ✗，其实只是**要求了一个根本用不到的命令** ✓。
+# shellcheck source=lib-os.sh
+. "$REPO_ROOT/scripts/lib-os.sh"
+TAG="v$VERSION"
 PUBLIC_REPO="${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol}"
 GITEE_REPO="${AIRCONTROL_GITEE_REPO:-zhaoquan/aircontrol}"
 
@@ -105,11 +115,13 @@ _need() {
     }
 }
 _need git     "装：系统自带；macOS 可 xcode-select --install"
-_need gh      "装：brew install gh（GitHub CLI；发 GitHub Release 用它）"
+_need gh      "装 GitHub CLI（发 GitHub Release 用它）"
 _need unzip   "装：macOS 自带；Linux 用 apt install unzip"
-_need zip     "装：macOS 自带；Linux 用 apt install zip"
-_need python3 "装：brew install python3（IP 规则等检查用它）"
+# ⚠️ **不要求 zip** ✗✓（2026-09-26 删 ✓）：这个脚本**只用 `unzip`** ✓
+#（`zip` 从来没被调用过 ✓，只在注释里出现过 ✓）—— 而 Windows 的 Git Bash 默认**没有 zip** ✗，
+# 于是"缺一个用不到的命令"会让整个发布在第一步退出 ✗✓。要求工具要**对着真调用**来 ✓。
 _need curl    "装：系统自带"
+if ! ac_need_python; then exit 2; fi
 
 # 凭据：**只在真要推的时候**要求 —— 预演（--dry-run）不需要，别误伤它。
 if [ "$DRY_RUN" != 1 ]; then
