@@ -1203,6 +1203,9 @@ internal class ConsolePage : Pager() {
                                 keyButton("ESC", ctx, "ESC") {
                                     ctx.screenRef?.view?.sendKey("ESC", ctx.screenMods())
                                 }
+                                // ☰ 抽屉（与终端第一行对齐 ✓）。⚠️ `⌨` 是**终端专用** ✓ ——
+                                // 屏幕这边的键盘由**输入框自己唤起** ✓，硬塞一个只会让人误按 ✓。
+                                iconKeyButton(icon = { IconMenu(Ds.Color2.text) }) { ctx.drawerOpen = true }
                                 modifierButton("SHIFT", ctx.screenShiftOn, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenShiftOn = !ctx.screenShiftOn
                                 }
