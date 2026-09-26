@@ -1228,7 +1228,15 @@ internal class ConsolePage : Pager() {
                             // （实测截图：`ESC SHIFT ↑ END PGUP` 与 `TAB CTRL ALT` 挤成了一行 ✗）。
                             // 这一条老注释里早就写过（"必须独占一行" ✓），换布局时**照做**就行 ✓。
                             View {
-                                attr { flexDirectionColumn() }
+                                attr {
+                                    // ⭐⭐ **横屏时把两排键行【并成一排】** ✓✓（2026-09-26 加 ✓）：
+                                    // 横屏高只有 1080 ✓，而"状态+工具栏+提示+键行+输入行"这些兄弟块要 ~1000 ✗
+                                    // ⇒ 主区域被挤到 91（甚至 0）✗（实测见主区域 minHeight(220f) 旁的注释 ✓）。
+                                    // 而**横屏本来就宽**（2400 ✓）：两排并成一排既省一整排高度 ✓、又不缩小按键 ✓。
+                                    // 判据用视口宽高比 ✓，不依赖 App 传朝向 ✓。
+                                    if (pagerData.pageViewWidth > pagerData.pageViewHeight) flexDirectionRow()
+                                    else flexDirectionColumn()
+                                }
                             // 第一行：ESC · SHIFT · ↑ · END · PGUP（与终端第一行一致 ✓）
                             View {
                                 attr { flexDirectionRow(); alignItemsCenter() }
@@ -1253,7 +1261,12 @@ internal class ConsolePage : Pager() {
                             }
                             // 第二行：TAB · CTRL · ALT · ← · ↓ · → · ↵（与终端第二行一致 ✓）
                             View {
-                                attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
+                                attr {
+                                    flexDirectionRow(); alignItemsCenter()
+                                    // 并排时（横屏）改成左边距 ✓，否则两排会贴在一起 ✓
+                                    if (pagerData.pageViewWidth > pagerData.pageViewHeight) marginLeft(4f)
+                                    else marginTop(4f)
+                                }
                                 keyButton("TAB", ctx, "TAB") {
                                     ctx.screenRef?.view?.sendKey("TAB", ctx.screenMods())
                                 }
