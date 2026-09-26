@@ -1045,7 +1045,16 @@ internal class ConsolePage : Pager() {
                                 if (ctx.screenCanClick) {
                                     "点一下 = 点一下 · 拖动 = 滚动 · 长按后拖 = 拖拽"
                                 } else {
+                                    // ⚠️ **只取执行端那句原因的【首行】** ✓✓（2026-09-26 改，与桌面端对齐 ✓）：
+                                    // 执行端给的理由是**"短首行 + 换行 + 细节"**的格式 ✓（首行能独立成句 ✓），
+                                    // 而手机屏幕窄 ✗ —— 整段糊上来会变成一大块字 ✓，
+                                    // 用户反而看不到"到底怎么了" ✓。细节留给需要的人（执行端日志/桌面端 ✓）。
+                                    // ⚠️ 用 `substringBefore` 而**不是** `lineSequence()` ✗✓：
+                                    // 后者是 **JVM 专有**的扩展 ✓ —— 这段是 Kuikly 的**公共代码** ✓，
+                                    // 用了它 Android 端编不过（实测：`Daemon compilation failed` ✗）。
                                     "只能看，点不动 —— " + ctx.screenClickReason
+                                        .substringBefore('\n').trim()
+                                        .let { if (it.length > 60) it.take(60) + "…" else it }
                                 },
                             )
                             fontSize(11f)
@@ -1069,7 +1078,14 @@ internal class ConsolePage : Pager() {
                     vif({ !ctx.screenCanClick }) {
                         Text {
                             attr {
-                                text("权限要在那台电脑上开 —— 手机这边只能看和操作，改不了 ✓")
+                                // **说清楚"下一步做什么"** ✓（2026-09-26 改）：原来只说"改不了" ✓ ——
+                                // 用户会卡在原地 ✗。执行端那边确实有个「重新检测」按钮 ✓（2026-09-26 加的 ✓），
+                                // 而且授权变化**要重启执行端才生效** ✓ —— 这两句就是他能照做的动作 ✓。
+                                text(
+                                    "权限要在那台电脑上开 —— 手机这边改不了 ✓；" +
+                                        "在那台电脑的 AirControl 窗口里点「重新检测」✓" +
+                                        "（改完系统设置要重启执行端才生效 ✓）",
+                                )
                                 fontSize(11f)
                                 color(Ds.Color2.textDim)
                                 marginTop(6f)
