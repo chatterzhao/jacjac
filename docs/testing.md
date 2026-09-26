@@ -1408,3 +1408,27 @@ curl -s -H "X-AirControl-Local: $(cat <home>/local-token)" http://127.0.0.1:1808
 
 ⇒ **"0／空／没反应"这三个读数天然多义** ✗ ——
 **看到它们，先排除"对象根本不在"（或"还没到"）那一种** ✓。
+
+### §31 补：策略的**实现**与用户原话**一一对应**（2026-09-26 ✓✓✓）
+
+代码里已经按用户原话做好了 —— **凭据分三种**，而"断谁不断谁"是**按凭据种类**选的 ✓：
+
+```kotlin
+internal enum class CredKind { TOKEN, PERMANENT, ONE_TIME }        // :484
+private val sessionCred: MutableMap<WebSocketSession, CredKind>    // :486 每个会话记着它是怎么进来的
+…
+sessionCred[this] = CredKind.TOKEN        // :1059 拿令牌连的
+sessionCred[this] = CredKind.PERMANENT    // :1151 用永久码连的
+if (approved == true) sessionCred[this] = CredKind.ONE_TIME   // :1169 一次性码【同意之后】连的
+```
+
+| 用户原话 | 实现 | 关掉哪几种 |
+|---|---|---|
+| 临时 ↔ 永久 **切换** ⇒ **永久的不断开**、**一次性的断开** | `?action=switch&mode=…`（`:3279`） | **只关 `ONE_TIME`** ✓（`:3282`） |
+| **更换**则一次性和永久**都断开** | `?action=change`（`:3300` 一带） | **`TOKEN + PERMANENT + ONE_TIME` 全关** ✓ |
+
+⇒ **注意"切换"里那句注释**（`:3281`）：「这里**不关 TOKEN** —— 已经信任过的设备（拿令牌的）
+**不该因为码切换被踢**」⇒ 所以"永久的不断开"在实现里 = **不在一性的那一组**（`TOKEN` 与 `PERMANENT` 都留下 ✓）。
+
+⇒ **API**：`GET/POST /local/code?action=status|switch|change&mode=perm|temp`
+（要带 `X-AirControl-Local: <实例目录里的 local-token>` ✓，且**只认本机环回地址** ✓）。
