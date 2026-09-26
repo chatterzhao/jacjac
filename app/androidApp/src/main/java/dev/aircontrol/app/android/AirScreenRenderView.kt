@@ -564,6 +564,23 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         )
     }
 
+    /**
+     * ⭐ **焦点归属：让用户一眼看出"手机键盘现在打进哪一块"** ✓✓（2026-09-26 加 ✓，用户提的 ✓）。
+     *
+     * 用户原话 ✓：「终端模式和屏幕模式分屏时，手机键盘到底焦点在哪个输入框 ✓，
+     * 或者怎么判断失焦 ✓ —— 用户即使分屏，还是**最后焦点点那边输入在哪边** ✓」。
+     * 规矩本来就是 Android 的规矩 ✓（**最后点的那个拿焦点** ✓，两个视图都会 `requestFocus()` ✓）；
+     * 缺的只是**让人看得见** ✗ → 焦点一变就推一句状态提示 ✓（复用现成的 status 通道 ✓，零新管道 ✓）。
+     */
+    override fun onFocusChanged(
+        focused: Boolean,
+        direction: Int,
+        previouslyFocusedRect: android.graphics.Rect?,
+    ) {
+        super.onFocusChanged(focused, direction, previouslyFocusedRect)
+        if (focused) notifyStatus("键盘输入 → 屏幕区 ✓")
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // 执行端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
         if (!canClick) return false
