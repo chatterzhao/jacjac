@@ -1432,3 +1432,30 @@ if (approved == true) sessionCred[this] = CredKind.ONE_TIME   // :1169 一次性
 
 ⇒ **API**：`GET/POST /local/code?action=status|switch|change&mode=perm|temp`
 （要带 `X-AirControl-Local: <实例目录里的 local-token>` ✓，且**只认本机环回地址** ✓）。
+
+### §31 补二：切换实验的**实测读数**，以及 `mode` 与 `permSet` 到底各说什么（2026-09-26 ✓✓✓✓✓）
+
+**实验**（一条 curl 序列，`X-AirControl-Local: <home>/local-token` ✓）：
+
+| 步骤 | `POST/GET /local/code…` | 返回 | `ESTABLISHED` |
+|---|---|---|---|
+| ① 读 | `?action=status` | `mode:"perm"`、`code:"1808"`、**`permCode:null`**、**`permSet:false`** | 12 |
+| ③ 切 | `?action=switch&mode=temp` | `mode:"temp"`、`code:"1808"` | **12（没变 ✓）** |
+| ⑤ 读 | `?action=status` | `mode:"temp"` ✓（切换生效 ✓） | — |
+| ⑥ 切回 | `?action=switch&mode=perm` | **`mode:"perm"`、`code:"LAVi-U"`、`permCode:"LAVi-U"`、`permSet:true`** | — |
+
+**⇒ 两个结论** ✓✓：
+
+1. **「永久的不断开」成立** ✓：切换前后 `ESTABLISHED` **12 → 12** ✓ ——
+   与 `:3281` 那句注释一致（「拿令牌的**不该因为码切换被踢**」✓）。
+   ⚠️ **而"一次性那条应断"本次【没验到】** ✗（当时没有一次性码的连接 ✓）⇒ 如实记 ✓。
+2. ⭐ **`mode` 与 `permSet` 说的不是一件事** ✓✓ —— 之前那条"不一致"由此解释：
+
+   | 字段 | 含义 |
+   |---|---|
+   | `mode` | **当前**用哪种码（`perm` / `temp`） |
+   | `permSet` / `permCode` | **有没有存过**一个永久码（以及它是什么） |
+
+   ⇒ `--pin 1808` 启动只设了 `mode` ✓、**不落"永久码存储"** ✗ ⇒ 所以 `permSet:false` ✓，
+   **不是自相矛盾** ✓。
+   ⇒ 而**从临时切到永久**时，系统会**生成并存下一个永久码**（本次：`LAVi-U` ✓，`permSet:true` ✓）。
