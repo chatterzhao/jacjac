@@ -3428,6 +3428,10 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 连接：把当前填写的参数作为**一台设备**加进注册表（已存在则切过去）。 */
     fun connect() {
+        // ⚠️ **重新连上就必须把自动重连打开** ✓✓（2026-09-26 补 ✓）：
+        // 断开时置了 false ✓（见那个字段的注释 ✓），**只有在这里置回 true 才能恢复** ✓ ——
+        // 否则**用户断过一次之后，终端就再也不会自动重连了** ✗（"只关不开"是这类补丁的典型缺口 ✓）。
+        autoReconnect = true
         // 连接过程的**三步追踪**。留着不是为了调试方便，是为了**用户报"连不上"时能问出东西**：
         // "麻烦跑一次 `adb logcat | grep connect` 再点一次连接" —— 一眼就能看出
         // 是端口不合法、指纹形状不对，还是已经发出去在等对端。
@@ -3519,6 +3523,10 @@ internal class ConsoleCtx(private val pagerId: String) {
      * （可能只是网断了，也可能对端重启了）。
      */
     fun reconnectDevice(id: String) {
+        // ⚠️ **重新连上就必须把自动重连打开** ✓✓（2026-09-26 补 ✓）：
+        // 断开时置了 false ✓（见那个字段的注释 ✓），**只有在这里置回 true 才能恢复** ✓ ——
+        // 否则**用户断过一次之后，终端就再也不会自动重连了** ✗（"只关不开"是这类补丁的典型缺口 ✓）。
+        autoReconnect = true
         AirClient.reconnectDevice(id)
         connectTarget = id
         connectError = ""
