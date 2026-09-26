@@ -8,6 +8,15 @@ import com.sun.jna.Structure
 import java.io.IOException
 
 /**
+ * 每多少帧打一次"进/出" ✓（2026-09-26 加 ✓ —— 每帧两行在 5fps 下就是**每秒 10 行** ✓，
+ * 而 Windows 控制台输出很贵 ✓，叠上 `--log` 的 tee 写文件更贵 ✓）。
+ *
+ * 60 帧 ≈ 12 秒一行 ✓：既不刷屏 ✓，又保住"编号在走"这个关键判据 ✓
+ *（**慢帧**另有单独日志 ✓，卡死照样看得见 ✓）。
+ */
+private const val LOG_EVERY_FRAMES = 60L
+
+/**
  * **Windows 原生采集 —— GDI `StretchBlt`** ✓✓（2026-09-25 加 ✓，用户实测"画面那块是黑的" ✗）。
  *
  * ## 为什么不能用 `java.awt.Robot`（就是原来那个兜底）
@@ -109,7 +118,18 @@ internal class GdiCapturer(maxWidth: Int) : Capturer {
         // 现在进出各一行、带**单调编号** ✓ → **最后一条只有"进"没有"出"的编号**就是卡住的那一次 ✓。
         val n = enterSeq.incrementAndGet()
         val enterMs = System.currentTimeMillis()
-        println("[daemon] GDI #$n 进 ✓")
+        // ⚠️⚠️ **每帧两行日志本身也是成本** ✗✓（2026-09-26 改 ✓，被"吃算力/耗电"那份分析逼出来 ✓）：
+        //
+        // 5fps × 两行 = **每秒 10 行** ✓ —— 而 Windows 上控制台输出**很贵** ✓（同步、进内核 ✓），
+        // 再叠上 `--log` 的 tee 写文件 ✓ → 一开一整天光是"打日志"就吃掉可观的 CPU ✓✓，
+        // 日志文件也会长到几百 MB ✓（实测 307 KB / 十来个钟头里的一小段 ✓）。
+        //
+        // 但**不能干脆不打** ✗ —— 上一轮正是靠"进/出 + 单调编号"才定位到"进去了没出来"的卡死 ✓
+        //（注释就在下面 ✓）。所以照样打 ✓，只是**挑着打** ✓：
+        // 开头几帧（确认链路通了 ✓）+ 每 [LOG_EVERY_FRAMES] 帧一行 ✓ + **慢帧一律打** ✓
+        //（慢帧本来就有单独一行 ✓）。这样正常情况下**从每秒 10 行降到每 12 秒 2 行** ✓✓。
+        val verbose = n <= 3 || n % LOG_EVERY_FRAMES == 0L
+        if (verbose) println("[daemon] GDI #$n 进 ✓")
         // ⚠️⚠️ **不需要缩放时绝不能走 StretchBlt** ✗✓（2026-09-25 改 ✓ —— 实测教训）：
         // 第一版无条件 `StretchBlt` + `HALFTONE` ✓，结果 **1.4 fps** ✗
         //（日志：`20 帧 / 14.3 秒` ✓，目标是 5fps ✓）→ HALFTONE 是**重采样**路径 ✓，
@@ -148,10 +168,12 @@ internal class GdiCapturer(maxWidth: Int) : Capturer {
                     "（${width}x$height ✓）",
             )
         }
-        println(
-            "[daemon] GDI #$n 出 ✓（${System.currentTimeMillis() - enterMs} ms，" +
-                "${width}x$height）",
-        )
+        if (verbose) {
+            println(
+                "[daemon] GDI #$n 出 ✓（${System.currentTimeMillis() - enterMs} ms，" +
+                    "${width}x$height）",
+            )
+        }
         return out
     }
 

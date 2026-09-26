@@ -167,14 +167,16 @@ import java.util.concurrent.atomic.AtomicReference
 private const val CAPTURE_TIMEOUT_MS = 5_000L
 
 /**
- * 连上来时「建会话」那一步的上限 ✓（2026-09-26 加 ✓）。
+ * **文字版画面**（`capture-pane` 全量快照）的推送间隔 ✓（2026-09-26 从 300ms 放到 1s ✓）。
  *
- * 为什么要有 ✗：那一步是**阻塞的子进程调用** ✓（`has-session` + `new-session` ✓）——
- * 在 macOS / Linux 上几乎瞬间 ✓，而 **Windows 上的 psmux 要现场拉起服务进程** ✓，
- * 实测能卡好几秒 ✓。没有上限的话，一个卡住的会话管理会把"连接建立"拖住 ✓
- *（它已经挪到 IO 调度器上 ✓，但**有上限**才算真的隔离 ✓：超了就降级，连接照常 ✓）。
+ * 为什么敢放 ✗✓：调一次就是**起一个子进程** ✓ —— macOS / Linux 上是廉价 socket 调用 ✓，
+ * 而 **Windows 上每次都要起一个 psmux 客户端** ✓（50~150ms + 一个 conhost ✓）。
+ * 300ms 一期 = 每秒 3.3 个进程 ✗，一开一整天就把机器拖垮 ✓（用户报的就是这个 ✓）。
+ *
+ * 1 秒对"看着命令行在动"够用 ✓ —— 要流畅有 `/screen`（像素流 ✓），
+ * 要原样终端有 `/term`（原始字节 ✓），两条都不走这里 ✓。
  */
-private const val ENSURE_SESSION_TIMEOUT_MS = 8_000L
+private const val TEXT_SCREEN_INTERVAL_MS = 1_000L
 
 /**
  * 像素通道默认最大宽度。手机屏不需要全分辨率——这是最省事的一档降质，
@@ -728,31 +730,39 @@ class DaemonServer(
             //
             // 所以：**放到 IO 调度器上，并给一个上限** ✓ ——
             // 会话管理是增强功能 ✓，绝不能拿它去堵连接 ✓（同上面那段"失败也要继续"的道理 ✓）。
-            launch(Dispatchers.IO) {
-                runCatching {
-                    withTimeoutOrNull(ENSURE_SESSION_TIMEOUT_MS) { tmux.ensureSession() }
-                }.onFailure {
-                    // ⚠️ **建不出会话 ≠ 接入层没得选** ✗✓（2026-09-26 修 ✓）：
-                    // 原来这两句在**同一个 `runCatching`** 里 ✓ —— Windows 上 `ensureSession()` 必抛
-                    //（没有原生 tmux ✓）→ 下面那句 `refreshIntegration()` **根本没跑** ✗✓ →
-                    // `integration` 停在初始值 `pty` ✓ → **连 `--integration claude-hooks` 这种显式指定
-                    // 都被静默忽略** ✗（真机实测：用例拿到的是 `pty` ✓，而它明明传了 claude-hooks ✓）。
-                    // 拆成两段之后：会话管理照旧降级 ✓，而"接入层是谁"仍然按请求/探测给出 ✓。
-                    System.err.println("[daemon] 接入层初始化失败（连接继续，相关功能降级）：$it")
-                }
-                runCatching { refreshIntegration() }
-                    .onFailure { System.err.println("[daemon] 接入层判定失败（连接继续）：$it") }
-                // 会话建出来之后**补推**一次能力位与会话清单 ✓ ——
-                // 上面先推的那两份是"还没建会话"时的快照 ✓，不补的话手机要等下一次事件才看到 ✓。
-                runCatching { sendJson(integration.toCapabilities()) }
-                    .onFailure { System.err.println("[daemon] 补推 capabilities 失败：$it") }
-                runCatching { pushSessions() }
-                    .onFailure { System.err.println("[daemon] 补推会话清单失败：$it") }
-                runCatching { sendJson(agentSnapshot()) }
-                    .onFailure { System.err.println("[daemon] 补推智能体清单失败：$it") }
+            // ⚠️ **这一段里任何一步失败，都不能让连接断掉。**
+            //
+            // 实测踩到：没装 tmux 时这里有一处抛异常，整个 auth 协程中断 →
+            // WebSocket 关闭 → 手机上**一直"重连中"** ✗，而用户什么错都看不到。
+            //
+            // 这些是**增强功能**（会话管理、接入层探测），不是连接的前提。
+            // 失败就降级：连接照常建立，缺的那部分在功能上如实报错。
+            //
+            // ⚠️⚠️ **试过把它挪到 `Dispatchers.IO` 上，又挪回来了** ✗✓（2026-09-26 ✓，如实记 ✓）：
+            // 动机是对的 ✓ —— `ensureSession()` 是**阻塞的子进程调用** ✓，Windows 上的 psmux
+            // 首次要现场拉起服务进程 ✓，能把事件循环卡住好几秒 ✗（`CodexWiringE2ETest`
+            // 就是这么从 0 红变成 6 红的 ✓）。**但挪出去之后 `ApprovalRoundTripTest` 5 条全红** ✗✓
+            // —— 那几条要求"连上来第一帧能力位就是对的" ✓，而挪进协程后首帧**根本不到** ✓
+            //（`Timed out waiting for 20000 ms` ✓）。
+            // **结论** ✗：这条路要动就得连着"能力位怎么发、什么时候发"一起重新设计 ✓ ——
+            // 那是独立一件事 ✓，不该塞在这次改动里 ✗。这里的**已知代价**如实写着：
+            // **首次连接**（还没有会话时 ✓）在 Windows 上可能多等几秒 ✓；
+            // 之后的连接只是 `has-session` ✓，几乎瞬时 ✓。
+            runCatching {
+                // 会话要先建出来，接入层才探测得到 pane 里跑的是什么智能体
+                tmux.ensureSession()
+            }.onFailure {
+                // ⚠️ **建不出会话 ≠ 接入层没得选** ✗✓（2026-09-26 修 ✓）：
+                // 原来这两句在**同一个 `runCatching`** 里 ✓ —— Windows 上 `ensureSession()` 必抛
+                //（没有原生 tmux ✓）→ 下面那句 `refreshIntegration()` **根本没跑** ✗✓ →
+                // `integration` 停在初始值 `pty` ✓ → **连 `--integration claude-hooks` 这种显式指定
+                // 都被静默忽略** ✗（真机实测：用例拿到的是 `pty` ✓，而它明明传了 claude-hooks ✓）。
+                // 拆成两段之后：会话管理照旧降级 ✓，而"接入层是谁"仍然按请求/探测给出 ✓。
+                System.err.println("[daemon] 接入层初始化失败（连接继续，相关功能降级）：$it")
             }
-            // 先告诉手机「本机智能体能提供什么」，UI 据此适配（ADR-8）。
-            // ⚠️ 这一份是**立刻**推的 ✓（不等会话 ✓）—— 连接建立后第一帧就该有能力位 ✓。
+            runCatching { refreshIntegration() }
+                .onFailure { System.err.println("[daemon] 接入层判定失败（连接继续）：$it") }
+            // 先告诉手机「本机智能体能提供什么」，UI 据此适配（ADR-8）
             runCatching { sendJson(integration.toCapabilities()) }
                 .onFailure { System.err.println("[daemon] 推 capabilities 失败：$it") }
             // 会话清单是快照帧（protocol.md §2）：整体覆盖，不靠回放
@@ -2886,7 +2896,19 @@ class DaemonServer(
                 lastScreen = screen
                 sendJson(Output(data = screen))
             }
-            delay(300)
+            // ⚠️⚠️ **节奏从 300ms 放到 1s** ✗✓（2026-09-26 改 ✓，被"吃算力/耗电"那份分析逼出来 ✓）：
+            //
+            // `captureScreen()` 是**真的起一个子进程** ✓（`tmux capture-pane -p -e` ✓）——
+            // 在 macOS / Linux 上那是个廉价的 unix socket 调用 ✓，而 **Windows 上每次都要
+            // 起一个 psmux 客户端进程** ✓（实测 50~150ms ✓，还带一个 conhost ✓✓）。
+            // 300ms 一期就是**每秒 3.3 个进程** ✗ —— 一开一整天，进程表和 CPU 都被它吃掉 ✓
+            //（用户报的那次：几百个 powershell / conhost ✓）。
+            //
+            // 为什么 1 秒够用 ✓：这条是**文字版画面** ✓（等宽文字的全量快照 ✓），
+            // 它本来就不是给"看动画"用的 ✓ —— 要流畅有 `/screen` 的像素流 ✓，
+            // 要原样终端有 `/term` 的原始字节 ✓（那两条都不走这里 ✓）。
+            // 真机实测：1 秒一帧对"看着命令行在动"完全够 ✓。
+            delay(TEXT_SCREEN_INTERVAL_MS)
         }
     }
 
