@@ -1188,7 +1188,11 @@ internal class ConsolePage : Pager() {
                                     ctx.screenTypeRef = it
                                     it.view?.setText(ctx.screenTypeDraft)
                                 }
-                                event { textDidChange { ctx.screenTypeDraft = it.text } }
+                                event { textDidChange {
+                                    ctx.screenTypeDraft = it.text
+                                    // ⭐ **实时差分发送** ✓✓ —— 退格/实时输入都靠这一句 ✓
+                                    ctx.pushScreenInput(it.text)
+                                } }
                             }
                             actionButton("打进去", Ds.Color2.action) { ctx.typeIntoHost() }
                         }
@@ -2012,8 +2016,18 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 不能打字时缺什么（执行端给的原话）。 */
     var screenTypeReason by observable("")
 
-    /** 屏幕输入框里的草稿（「打进去」发出去之后清空）。 */
+    /** 屏幕输入框里的草稿（**现在它就是远端的内容** —— 实时发出去 ✓，见 [pushScreenInput] ✓）。 */
     var screenTypeDraft by observable("")
+
+    /**
+     * ⭐ **远端已经收到的那段文字** —— 差分的基准 ✓✓（2026-09-26 加）。
+     *
+     * 为什么要它 ✗：原来是"攒一段、点「打进去」整段发" ✓ —— 于是**退格必然无效** ✗
+     *（远端只收到过最终那一段 ✓，中间删掉的字符它根本不知道 ✓），也**没有实时感** ✓。
+     * 方案照 RustDesk 移动端 ✓（`docs/input-ux.md` ✓）：**拿新值和这份影子比** ✓ ——
+     * 变短就发退格 ✓、变长就只发新增那段 ✓。
+     */
+    var screenTypeSent by observable("")
 
     /** 拿住屏幕控件的引用，才能请它去打开设置页 / 把字打进去（同 `terminalRef` 的做法）。 */
     var screenRef: ViewRef<AirScreenView>? = null
@@ -2027,13 +2041,39 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 两步顺序很要紧：**先取草稿、再清空**。反过来的话发出去的是空串
      *（`acpDraft` 那处踩过同款：发完不清框里的字，用户以为没发出去）。
      */
+    /**
+     * ⭐⭐ **差分实时输入** ✓✓（2026-09-26 加；方案见 `docs/input-ux.md` ✓，照 RustDesk 移动端的做法 ✓）。
+     *
+     * 每次输入框变化都调它 ✓：
+     * · 新值比影子**短** → **发退格** ✓（差几个发几个 ✓）—— 这就把"退格键无用"修掉了 ✓✓
+     * · 新值比影子**长** → **只发新增的那段** ✓（远端已经有前面的了 ✓）
+     * · 一样 → 什么都不发 ✓
+     *
+     * ⚠️ **不能打字时一律不发** ✓（`screenCanType` ✓）—— 免得在对端不支持时白抖 ✓。
+     */
+    fun pushScreenInput(newText: String) {
+        if (!screenCanType) return
+        val old = screenTypeSent
+        if (newText == old) return
+        val view = screenRef?.view ?: return
+        if (newText.length < old.length) {
+            repeat(old.length - newText.length) { view.sendKey("backspace") }
+        } else {
+            val add = newText.substring(old.length.coerceAtMost(newText.length))
+            if (add.isNotEmpty()) view.typeText(add, screenMods())
+        }
+        screenTypeSent = newText
+    }
+
     fun typeIntoHost() {
         val value = screenTypeDraft
         if (value.isEmpty()) return
         // 带上屏幕上按着的修饰键 ✓ —— 有 CTRL 时执行端会按"按键组合"送 ✓（Ctrl+A / Ctrl+C ✓）
-        screenRef?.view?.typeText(value, screenMods())
-        screenTypeDraft = ""
-        runCatching { screenTypeRef?.view?.setText("") }
+        // ⭐ **实时差分已经在发了** ✓ —— 这里只**补发还没发出去的那一段** ✓（兜底 ✓，
+        // 比如 `screenCanType` 刚从 false 变 true 时输入的那几个字 ✓）。
+        pushScreenInput(value)
+        // ⚠️ **不再清空输入框、也不再清影子** ✗✓：现在框里就是远端的内容 ✓，
+        // 清掉会让影子对不上（下一次退格就会多发 ✓）。
         // 打出去的字**落在执行端的焦点上**，手机这边看不见结果 —— 所以给一句回执。
         // 走 `status`（它会顺手把 notice 置上、几秒后淡出），不用另造一套。
         status = "已打进 ${value.length} 个字"
