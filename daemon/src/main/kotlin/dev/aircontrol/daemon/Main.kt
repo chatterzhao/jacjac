@@ -489,6 +489,14 @@ class DaemonServer(
      */
     internal fun closeSessionsByCred(kinds: Set<CredKind>, why: String) {
         val victims = sessionCred.entries.filter { it.value in kinds }.map { it.key }
+        // ⚠️⚠️ **必须打这一行** ✓✓（2026-09-26 加 ✓）：原来 `victims.isEmpty()` 就【静默 return】✗ ⇒
+        // 排查"切换时该断的没断"这类问题时，**分不清【没有匹配的会话】和【匹配了但没关掉】**
+        //（实测：切到 perm 后连接数 `2 → 2` ✓，日志里一个字都没有 ✗ ⇒ 我无法下结论 ✓）。
+        // 这一行把两件事分开 ✓：在册几条、种类是什么、匹配到几条、以及是谁触发的 ✓。
+        println(
+            "[daemon] 按凭据关连接：在册 ${sessionCred.size} 条 / 匹配 ${victims.size} 条" +
+                "（要关的种类 ${kinds.joinToString("/")}）—— $why",
+        )
         if (victims.isEmpty()) return
         for (sess in victims) {
             sessionCred.remove(sess)
@@ -1155,6 +1163,9 @@ class DaemonServer(
         }
         if (!PairingGate.hasTerminal()) PairingGate.closeDialog()
         if (approved == true) sessionCred[this] = CredKind.ONE_TIME
+        if (approved == true) {
+            println("[daemon] 凭据登记：本会话记为 ONE_TIME（用一次性码 + 已同意）")
+        }
         if (approved != true) {
             val why = if (approved == false) "已被拒绝" else "没人确认（超时）"
             println("[daemon] 拒绝设备「$who」接入 ${call.request.local.uri}：$why")
