@@ -252,6 +252,20 @@ gradlew.bat :daemon:installDist --console=plain
 > 📌 顺带记：**模拟器进程占的内存比它看上去大** ✓ —— 启动时它会把 `-memory` 抬到 2560MB ✓
 > （本机可见内存只有 5.9 GB ✓）→ 开模拟器前先 `gradlew --stop` ✓；**不用了就 `adb emu kill`** ✓。
 
+> ### 🧹 清 C 盘时量到的两条（2026-09-26，都是"看着能省其实不能" ✗✓）
+>
+> * **`%LOCALAPPDATA%\npm-cache` 可能根本不是 npm 在用的那份** ✗✓：本机 `npm config get cache`
+>   指向 **D 盘**（scoop 的 nodejs22 目录下 ✓）→ C 盘那份是 **2024-09 的老缓存** ✓，
+>   `npm cache clean --force` **清不到它** ✗（它清的是"配置里的那个" ✓）→ 想清得**手删目录** ✓
+>   （删前先看 `LastWriteTime` ✓，确认没人用 ✓）。
+> * **pnpm 的 store 删了不省空间** ✗✓：`pnpm store prune` 报 `Removed 0 packages` ✓ ——
+>   因为 store 里的包是**硬链接**进各项目 `node_modules` 的 ✓，删掉 store 里的**名字**
+>   并不释放数据块 ✓（同一份 inode 还是活的 ✓），只会让下次安装重新下载 ✗。
+>   → **pnpm store 的大小不是"垃圾"，是"共享的已用空间"** ✓，别把它算进可清列表 ✓。
+> * 顺带一条：`Remove-Item -Recurse` 遇到 **>260 字符的深路径**会**删一半**就报错 ✗✓
+>   （`.nupkg` 那类嵌套目录最容易超 ✓）→ 用 `[System.IO.Directory]::Delete("\\?\<路径>", $true)` ✓
+>   或 `robocopy /MIR` 空目录法 ✓。
+
 ### 6.1 装 Android SDK（一次，约 1.4 GB）
 
 ```powershell
