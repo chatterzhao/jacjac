@@ -14,7 +14,9 @@
 set -u
 ADB="${ADB:-/opt/homebrew/share/android-commandlinetools/platform-tools/adb}"
 COLS=()
-while IFS= read -r line; do COLS+=("$line"); done < <(python3 - "$1" "${2:-}" "${3:-}" <<'PY'
+while IFS= read -r line; do COLS+=("$line"); # ⚠️ 必须透传**全部**参数 ✗✓（2026-09-26 修 ✓）：原来只传 $1..$3 ⇒
+# `fill-and-press` 的第 4、5 个参数是空的 ⇒ IndexError ✓（我加模式时踩的 ✓）。
+done < <(python3 - "$@" <<'PY'
 import re, subprocess, sys, time, os
 adb = os.environ.get("ADB", "/opt/homebrew/share/android-commandlinetools/platform-tools/adb")
 def dump():
@@ -65,6 +67,33 @@ elif cmd == "press":
     x, y = grp[c - 1][1], grp[c - 1][2]
     press(x, y)
     print(f"PRESSED row{r} col{c} -> ({x},{y})")
+elif cmd == "fill-and-press":
+    # ⚠️⚠️ **一次调用完成"点输入框 → 打字 → 收起键盘 → 点按钮"** ✓✓（2026-09-26 加 ✓）。
+    # 为什么不能分两次 `press-shape` 做 ✗：**点输入框会弹键盘 ⇒ 面板整体挪位** ✓
+    # （实测同一条命令里 y 从 489 变 532，正好一行 ✓）⇒ 第二次按的是**别的行** ✗。
+    # 所以这里：**打完字、按 Back 收键盘、等布局稳定、【重新 dump】** ✓✓ 再按按钮 ✓。
+    want = int(sys.argv[2]); fc = int(sys.argv[3]); txt = sys.argv[4]; bc = int(sys.argv[5])
+    cand = [grp for grp in g if len(grp) == want]
+    if not cand:
+        print(f"NO_SHAPE nodes={want} shapes={[len(x) for x in g]}"); sys.exit(5)
+    grp = sorted(cand[0], key=lambda t: t[1])
+    fx, fy = grp[fc - 1][1], grp[fc - 1][2]
+    press(fx, fy); time.sleep(2)
+    subprocess.run([adb, "shell", "input", "keyevent", "123"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(40):
+        subprocess.run([adb, "shell", "input", "keyevent", "67"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run([adb, "shell", "input", "text", txt], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    subprocess.run([adb, "shell", "input", "keyevent", "4"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(5)                                     # 等键盘收完、布局稳定 ✓
+    xml = dump(); g2 = rows(xml)                      # ⭐ 重新 dump（这一步是关键 ✓）
+    cand2 = [grp for grp in g2 if len(grp) == want]
+    if not cand2:
+        print(f"NO_SHAPE_AFTER nodes={want} shapes={[len(x) for x in g2]}"); sys.exit(5)
+    grp2 = sorted(cand2[0], key=lambda t: t[1])
+    bx, by = grp2[bc - 1][1], grp2[bc - 1][2]
+    press(bx, by)
+    print(f"FILLED ({fx},{fy}) <- {txt}   PRESSED ({bx},{by})")
 elif cmd == "press-shape":
     # ⚠️ **按"形状"按压，而不是按"排号"** ✓✓（2026-09-26 加 ✓）：
     # 排号会随展开/收起整体漂移 ✗ —— 实测栽过：`rows` 说工具条在 row3，
@@ -81,6 +110,6 @@ elif cmd == "press-shape":
     press(x, y)
     print(f"PRESSED shape={want} col{c} -> ({x},{y})")
 else:
-    print("USAGE: ui-panel.sh rows | press <row> <col> | press-shape <节点数> <列>"); sys.exit(2)
+    print("USAGE: ui-panel.sh rows | press <排> <列> | press-shape <节点数> <列> | fill-and-press <节点数> <框列> <文本> <按钮列>"); sys.exit(2)
 PY
 ); for line in "${COLS[@]:-}"; do [ -n "$line" ] && echo "  $line"; done
