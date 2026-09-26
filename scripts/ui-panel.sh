@@ -34,7 +34,8 @@ def rows(xml):
         if not b: continue
         x1, y1, x2, y2 = map(int, b.groups())
         w, h = x2 - x1, y2 - y1
-        if 60 <= w <= 300 and 40 <= h <= 140 and 250 <= y1 <= 1000 and x1 >= 20:
+        # range_loosened: 原来 y1 下界写 250、上界 1000 => 工具栏(y1=199)被滤掉、键行(2075)也被滤掉 => 换个分辨率就静默失效(2026-09-26 修)
+        if 60 <= w <= 300 and 40 <= h <= 140 and 120 <= y1 <= 2300 and x1 >= 20:
             out.append((y1, (x1 + x2) // 2, (y1 + y2) // 2))
     out.sort()
     grouped = []
@@ -63,7 +64,40 @@ g = rows(xml)
 #   * 排数不变 ⇒ 这个位置不是开关 ⇒ 试下一个 ✓
 # 并且**两个朝向的开关位置都要试** ✓（横屏下「… 控制」在 ≈(140,267) ✓，
 # 2026-09-26 从截图上量的 ✓ —— 硬编码一个位置正是上一轮点空的原因 ✗）。
-TOGGLE_SPOTS = [(294, 263), (140, 267)]
+# ⚠️⚠️ **开关位置【不能硬编码】** ✓✓（2026-09-26 修 ✓）：
+# 原来是写死的 `[(294,263), (140,267)]` ✗ —— 那是按 `1080` 宽校准的 ✓，
+# 换到平板（`1600x2560`）后**两个位置全点空** ✗ ⇒ 面板一直打不开 ✓
+#（实测：七次尝试全是 `0排` ✓，见 roadmap #707 ✓）。
+# ⇒ 现在**从 dump 自己算** ✓：
+#   * 候选一：**dump 第一行的每个格子** ✓ —— 「☰ / … 控制」永远在**最左上那一行** ✓，
+#     而且 dump 给的**就是真实坐标** ✓ ⇒ **天然适配任何分辨率** ✓；
+#   * 候选二：**按 dump 推出的屏宽/屏高**，在左上角再撒两个点 ✓（兜底 ✓）。
+# 判据仍然是"按一下看排数变多变少" ✓（那套逻辑没动 ✓）。
+def _toggle_spots(gs):
+    spots = []
+    if gs:
+        for _c in sorted(gs[0], key=lambda t: t[1]):
+            spots.append((_c[1], _c[2]))
+    _maxx = 0
+    _maxy = 0
+    for _grp in gs:
+        for _c in _grp:
+            _maxx = max(_maxx, _c[1])
+            _maxy = max(_maxy, _c[2])
+    if _maxx > 0 and _maxy > 0:
+        spots.append((int(_maxx * 0.10), int(_maxy * 0.115)))
+        spots.append((int(_maxx * 0.18), int(_maxy * 0.115)))
+    # 去重、保序
+    _seen = set()
+    _out = []
+    for _p in spots:
+        if _p not in _seen:
+            _seen.add(_p)
+            _out.append(_p)
+    return _out
+
+
+TOGGLE_SPOTS = []
 # ⚠️⚠️ **开的动作要"慢一点、多试几次、失败自证"** ✓✓（2026-09-26 修 ✓）：
 # 上一版是"按一下、等 3 秒、dump 一次" ✗ ⇒ **连续调用时第二次就失败** ✗
 #（面板展开的动画/布局没画完 ⇒ dump 到"还没展开"的画面 ⇒ 直接判 PANEL_CLOSED ✗）。
@@ -77,7 +111,8 @@ def _snap():
 
 
 g = _snap()
-_trace.append(f"初始={len(g)}排")
+TOGGLE_SPOTS = _toggle_spots(g)
+_trace.append(f"初始={len(g)}排 候选={TOGGLE_SPOTS}")
 if len(g) < 6:  # 竖屏"明显开着"是 11 排 ✓；小于 6 就先当成没开 ✓
     _done = False
     for _tx, _ty in TOGGLE_SPOTS:
