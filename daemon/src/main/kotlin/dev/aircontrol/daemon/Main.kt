@@ -1237,6 +1237,12 @@ class DaemonServer(
                 // 上行计数：按键与控制指令都从这里过
                 when (frame) {
                     is Frame.Binary -> {
+                        // ⭐ **临时诊断** ✓✓（2026-09-26 加）：看清 app 到底发了什么字节 ✓
+                        // —— 终端里那串 `;31;40t…` 已经确认【真的写进了 shell】✓ 且【天生没有 ESC】✓，
+                        // 所以要看的是"**发出来的原始字节**" ✓（十六进制最不含糊 ✓）。
+                        val dbg = frame.data
+                        println("[daemon] /term 收到二进制 ${dbg.size} 字节：" +
+                            dbg.take(24).joinToString(" ") { "%02x".format(it) })
                         TrafficMeter.addUp(frame.data.size)
                         pty.write(frame.data)
                     }
