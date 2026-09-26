@@ -2266,6 +2266,15 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var pendingConfirm by observable<PendingConfirm?>(null)
 
+    /**
+     * 是否允许终端**自动重连** ✓（2026-09-26 加 ✓）。
+     *
+     * **主动断开时必须置 false** ✗✓：否则终端那条"2 秒自动重试"会把它又连回来
+     * （实测：按「断开」后 32 秒 `/term attach` 又出现 ✓）。
+     * 连接时置回 true ✓。
+     */
+    var autoReconnect by observable(true)
+
     /** 弹一个确认框。 */
     fun askConfirm(
         title: String,
@@ -3540,6 +3549,7 @@ internal class ConsoleCtx(private val pagerId: String) {
                 "（如果只是想重连，点「重新连接」就好，那个不影响授权。）",
             confirmLabel = "断开",
         ) {
+            autoReconnect = false      // ⚠️ 先关掉自动重连，否则终端会自己连回来 ✗（见该字段注释 ✓）
             AirClient.disconnectAndRevoke(id)
             if (connectTarget == id) connectPhase = ConnectPhase.IDLE
             status = "已断开，并撤销了本机授权。下次连接要用执行端上的新连接码。"
@@ -4223,6 +4233,7 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
             // 把"有没有浮层"告诉原生侧 ✓（自绘浮层不接管返回键 ✗，见 AirTerminalAttr.overlayOpen 的注释 ✓）
             overlayOpen(ctx.pendingConfirm != null)
             connected(ctx.connected)      // 连着时 Back 只退后台、不退出（见 AirTerminalAttr.connected ✓）
+            autoReconnect(ctx.autoReconnect)   // 主动断开后不再自动重连（见该 prop 的注释 ✓）
         }
         event {
             // 通道自己的状态（「终端已连接/已断开」）单独放，

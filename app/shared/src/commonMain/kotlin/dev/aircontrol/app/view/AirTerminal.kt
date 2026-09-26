@@ -133,6 +133,20 @@ class AirTerminalAttr : Attr() {
      * ⇒ 这时应该**退到后台**（连接留着 ✓）。**没连着时保持惯例** ✓（主界面返回即退出 ✓）。
      * Activity 读不到 Kuikly 的状态 ✗，所以和 [overlayOpen] 一样借这个常驻视图带出去 ✓。
      */
+    /**
+     * 是否**允许自动重连** ✓（2026-09-26 加 ✓）。
+     *
+     * ⚠️ 为什么需要它 ✗✓：终端视图里有一条"掉线后 2 秒自动重试" ✓ ——
+     * 它是为"**执行端重启/网络抖动**"加的 ✓（修"终端永不恢复"那个 bug ✓）。
+     * 但它**无条件**重连 ✗ ⇒ **用户主动按「断开」之后，终端过一会儿又自己连回来了** ✗✗
+     * （实测：`/term detach` 之后 32 秒又 `/term attach` ✓）。
+     * ⇒ 主动断开时必须把它关掉 ✓，重新连接时再打开 ✓。
+     */
+    fun autoReconnect(value: Boolean): AirTerminalAttr {
+        "autoReconnect" with value
+        return this
+    }
+
     fun connected(value: Boolean): AirTerminalAttr {
         "connected" with value
         return this

@@ -115,6 +115,12 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             maybeConnect()
             true
         }
+        "autoReconnect" -> {
+            // 用户主动断开时页面会置 false ✓ ⇒ 那条"2 秒自动重试"就停下 ✓
+            // （否则终端会在断开后又自己连回来 ✗ —— 实测：/term detach 后 32 秒又 attach ✓）。
+            autoReconnect = propValue as? Boolean ?: true
+            true
+        }
         "connected" -> {
             // 和 overlayOpen 一样只是"中转站"：Activity 的 onBackPressed 读它 ✓。
             OverlayGate.connected = propValue as? Boolean ?: false
@@ -375,7 +381,8 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                 val v = this@AirTerminalRenderView      // ⚠️ 这里在协程作用域里，`this` 不是 View ✓
                 v.postDelayed(object : Runnable {
                     override fun run() {
-                        if (v.scope != null) v.maybeConnect()   // 视图还在才重试 ✓
+                        // 视图还在、**且页面允许**才重试 ✓（用户主动断开后不许连回来 ✗）
+                        if (v.scope != null && v.autoReconnect) v.maybeConnect()
                     }
                 }, RETRY_MS)
             }
@@ -396,6 +403,10 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     // ---- 触摸：单指点按取焦；两指上下滑 = 滚动 ----
 
     /** 往上翻多少行（0 = 停在底部）。 */
+    /** 页面允许时才自动重连 ✓（用户主动断开后置 false ✓，见 setProp 的 "autoReconnect" ✓）。 */
+    @Volatile
+    private var autoReconnect = true
+
     private var scrollOffset = 0
     private var scrolling = false
     private var lastScrollY = 0f
