@@ -224,6 +224,9 @@ class AirScreenEvent : Event() {
                     captureReason = screen?.optString("reason") ?: (o?.optString("captureReason") ?: ""),
                     canOpenScreenSettings = screen?.optBoolean("openSettings")
                         ?: (o?.optBoolean("canOpenScreenSettings") ?: false),
+                    // 顶层标量 ✓（执行端 `screenStateFrame` 里 `put("foreground", …)` ✓）。
+                    // 读不到就是空串 ⇒ 界面不显示那一句 ✓（不猜、也不撒谎 ✓）。
+                    foreground = o?.optString("foreground") ?: "",
                 ),
             )
         }
@@ -285,6 +288,20 @@ data class ScreenInput(
      * 非 macOS 上没有那一页 ✓，给它一个按钮等于让用户白跑一趟 ✗。
      */
     val canOpenScreenSettings: Boolean = false,
+    /**
+     * **此刻宿主的前台窗口是谁**（执行端推的原话 ✓，2026-09-26 加）。
+     *
+     * 为什么必须有它 ✗：`text` / `key` 的落点**由系统前台决定** ✗ ——
+     * 实测（`docs/testing.md` §27）：前台是终端 ⇒ 字真的进了终端 ✓；
+     * 前台是浏览器 ⇒ **同一段代码把那串命令打进了浏览器** ✗。
+     * 而用户以为"字会进我在屏幕上看到的那个终端" ✓ ——
+     * 不说清楚，界面就在**替执行端猜** ✗，而那正是这个文件反复吃过的亏 ✓
+     *（见 [canClick] 那条注释：扁平键读错 ⇒ 界面永远说"点不动"✗）。
+     *
+     * 空串 = 执行端拿不到（Wayland / 没装 x11-utils / 无图形会话 / 还没 attach ✓）
+     * ⇒ **界面就不显示这一句** ✓（不猜、也不撒谎 ✓）。
+     */
+    val foreground: String = "",
 )
 
 /** 声明式用法：`AirScreen { attr { size(w, h); host(...) } }` */

@@ -1141,6 +1141,26 @@ internal class ConsolePage : Pager() {
                             marginTop(6f)
                         }
                     }
+                    // ⭐ **"键盘会注进哪"** ✓✓（2026-09-26 加）：`text` / `key` 的落点由**宿主前台**决定 ✗
+                    //（实测见 `docs/testing.md` §27：前台是终端 ⇒ 字进了终端 ✓；前台是浏览器 ⇒ 进了浏览器 ✗）。
+                    // 用户看不到执行端日志 ✓ ⇒ 把执行端观察到的那句话**原样**带到这里 ✓。
+                    // 空串（没拿到 / 没 attach / 已断开）⇒ **整块不显示** ✓（不猜、也不撒谎 ✓）。
+                    vif({ ctx.screenForeground.isNotEmpty() }) {
+                        Text {
+                            attr {
+                                // 与上面那句同一个做法 ✓：**只取首行 ＋ 超长截断** ✓ ——
+                                // 手机屏幕窄 ✗，整段糊上来会变成一大块字 ✓。
+                                text(
+                                    ctx.screenForeground
+                                        .substringBefore('\n').trim()
+                                        .let { if (it.length > 60) it.take(60) + "…" else it },
+                                )
+                                fontSize(11f)
+                                color(Ds.Color2.textDim)
+                                marginTop(4f)
+                            }
+                        }
+                    }
                     // 缺权限时给一条**现成的路**：请执行端打开那一页设置。
                     //
                     // 开关在**那台电脑**上，手机这边做什么都没用 —— 所以这个按钮
@@ -2196,6 +2216,12 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 执行端能不能**打字**（往当前焦点注入 Unicode）。与"能不能点"是两项独立能力。 */
     var screenCanType by observable(false)
+    /**
+     * 执行端说的**前台窗口是谁**（2026-09-26 加 ✓）。
+     *
+     * 空串 = 没拿到 / 还没 attach / 已断开 ⇒ **不显示那一句** ✓（不猜、也不撒谎 ✓）。
+     */
+    var screenForeground by observable("")
 
     /** 不能打字时缺什么（执行端给的原话）。 */
     var screenTypeReason by observable("")
@@ -3309,6 +3335,9 @@ internal class ConsoleCtx(private val pagerId: String) {
             screenCanOpenScreenSettings = false
             screenCanType = false
             screenTypeReason = ""
+            // 同一条规矩 ✓：**"键盘会注进哪"是上一台机器的答案** ✗ ——
+            // 留着它，下一个执行端在 attach 之前就会显示成【别人的结论】✗。
+            screenForeground = ""
         }
         terminal = device.terminal
         screenshotUri = device.screenshotUri
@@ -4425,6 +4454,7 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
                 ctx.screenCanOpenScreenSettings = it.canOpenScreenSettings
                 ctx.screenCanOpenSettings = it.canOpenSettings
                 ctx.screenCanType = it.canType
+                ctx.screenForeground = it.foreground
                 ctx.screenTypeReason = it.typeReason
             }
         }
