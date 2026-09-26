@@ -65,7 +65,22 @@ elif cmd == "press":
     x, y = grp[c - 1][1], grp[c - 1][2]
     press(x, y)
     print(f"PRESSED row{r} col{c} -> ({x},{y})")
+elif cmd == "press-shape":
+    # ⚠️ **按"形状"按压，而不是按"排号"** ✓✓（2026-09-26 加 ✓）：
+    # 排号会随展开/收起整体漂移 ✗ —— 实测栽过：`rows` 说工具条在 row3，
+    # 可 `press` 内部重新 dump 后它变成了别的排 ⇒ 点到了别处 ✗。
+    # **形状（这一排有几个节点）是稳的** ✓：文件工具条恒为 6 个 ✓。
+    want = int(sys.argv[2]); c = int(sys.argv[3])
+    cand = [grp for grp in g if len(grp) == want]
+    if not cand:
+        print(f"NO_SHAPE nodes={want} shapes={[len(x) for x in g]}"); sys.exit(5)
+    grp = sorted(cand[0], key=lambda t: t[1])
+    if c < 1 or c > len(grp):
+        print(f"BAD_COL col={c} nodes={want}"); sys.exit(6)
+    x, y = grp[c - 1][1], grp[c - 1][2]
+    press(x, y)
+    print(f"PRESSED shape={want} col{c} -> ({x},{y})")
 else:
-    print("USAGE: ui-panel.sh rows | press <row> <col>"); sys.exit(2)
+    print("USAGE: ui-panel.sh rows | press <row> <col> | press-shape <节点数> <列>"); sys.exit(2)
 PY
 ); for line in "${COLS[@]:-}"; do [ -n "$line" ] && echo "  $line"; done
