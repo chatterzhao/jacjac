@@ -1866,7 +1866,9 @@ class DaemonServer(
                     // 以前是"只要失败过、又是 macOS 就给" ✗ —— 而 rc=5 的间歇超时**权限是好的** ✓，
                     // 用户跑去系统设置只会看到"已经开好了" ✗✓（这就是他反馈的那个现象 ✓）。
                     // 直接问系统 ✓：null（问不出来）也算"不能确定" ✗ → 不给按钮 ✓，宁可少给别给错 ✓。
-                    captureOpenSettings = dev.aircontrol.daemon.screen.ScreenCaptureKitCapturer.permissionGranted() == false
+                    captureOpenSettings = dev.aircontrol.daemon.screen.ScreenCaptureKitCapturer.permissionGranted() == false,
+                    // 顺带告诉客户端"本机是永久码还是临时码"。
+                    codePermanent = pin.isFixed,
                 ),
             ),
         )
@@ -4254,8 +4256,17 @@ internal fun screenStateFrame(
     textReason: String,
     captureFailure: String?,
     captureOpenSettings: Boolean,
+    /**
+     * 本机的连接码是不是【永久码】。手机端据此换措辞。
+     *
+     * 为什么要推给客户端：永久码不过期、不轮换；临时码才是
+     * "3 分钟过期、用一次作废、按回车能换一个"。以前两边各自假设，
+     * 同一件事有四处说法，其中三处会说错。推这一个字段就不必猜了。
+     */
+    codePermanent: Boolean = false,
 ): String = buildJsonObject {
     put("type", "input")
+    put("codePermanent", codePermanent)
     putJsonObject("click") {
         put("available", clickAvailable)
         put("reason", clickReason)
