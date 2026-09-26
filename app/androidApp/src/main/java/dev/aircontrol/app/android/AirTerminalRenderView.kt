@@ -359,13 +359,6 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     /** 把按键/输入字节送回 daemon——**daemon 不理解语义，原样写进 PTY**。 */
     private fun sendBytes(bytes: ByteArray) {
-        // ⭐ **临时诊断** ✓（2026-09-26 ✓，roadmap #515 ✓）：查 `;11;40t` 是从哪个调用点发出去的 ✓。
-        // 打字节内容 + **调用者方法名** ✓（两者一起才够定性 ✓）。
-        runCatching {
-            val who = Throwable().stackTrace.getOrNull(1)?.methodName ?: "?"
-            val hex = bytes.take(24).joinToString("") { b -> "%02x".format(b) }
-            println("[ac] sendBytes($who) ${bytes.size}B: $hex")
-        }
         val ws = socket ?: return
         scope?.launch { runCatching { ws.send(Frame.Binary(true, bytes)) } }
     }
