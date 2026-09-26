@@ -51,6 +51,9 @@ internal class WindowsHostInput : HostInput {
 
     private interface User32 : Library {
         fun SendInput(cInputs: Int, pInputs: Array<Input>, cbSize: Int): Int
+
+        /** 同一个 API 的**裸指针**重载 ✓ —— [injectionProbe] 用 ✓（见它的注释 ✓）。 */
+        fun SendInput(cInputs: Int, pInputs: com.sun.jna.Pointer, cbSize: Int): Int
         fun GetSystemMetrics(nIndex: Int): Int
         /** 前台窗口 ✓（**注意**：从 SSH 会话里问会得到 0 ✓ —— 见 [foregroundInfo] 的注释 ✓）。 */
         fun GetForegroundWindow(): Pointer?
@@ -507,6 +510,131 @@ internal class WindowsHostInput : HostInput {
     override var lastInjectionFailure: String? = null
         private set
 
+    /**
+     * 用**裸内存**写一条 `INPUT`（不经过 JNA 的 `Structure`/`Union` ✓✓）。
+     *
+     * 为什么要有它 ✗✓：JNA 的 `Union` 在"写出去的是哪个成员"这件事上**依赖 `setType`** ✓，
+     * 而"结构写歪了"在 Windows 上的表现正是**`SendInput` 返回成功、系统里什么也没发生** ✗✓
+     * —— 和"环境不给注入"长得一模一样 ✓（本项目已经被这个形状坑过一整晚 ✓）。
+     * 裸内存按**明确偏移**写 ✓，把这一类不确定性一次消掉 ✓。
+     *
+     * x64 上 `INPUT` 的布局（与 C 的 `INPUT` 逐字节对应 ✓）：
+     * ```
+     * 0  type(int)   4  填充        8  dx(int)      12 dy(int)
+     * 16 mouseData   20 dwFlags     24 time(int)   28 填充
+     * 32 dwExtraInfo(long)          → 共 40 字节 ✓（单测钉过 ✓）
+     * ```
+     */
+    private fun rawMouseInput(nx: Double, ny: Double, w: Int, h: Int, flags: Int, relative: Pair<Int, Int>? = null): Pair<com.sun.jna.Memory, Int> {
+        val size = INPUT_SIZE_X64
+        val m = com.sun.jna.Memory(size.toLong())
+        m.clear()
+        m.setInt(0, INPUT_MOUSE)                       // type
+        m.setInt(8, relative?.first ?: absOf(nx, w))   // dx
+        m.setInt(12, relative?.second ?: absOf(ny, h)) // dy
+        m.setInt(16, 0)                                // mouseData
+        m.setInt(20, flags)                            // dwFlags
+        m.setInt(24, 0)                                // time
+        m.setLong(32, 100L)                            // dwExtraInfo：**标记是我们注入的** ✓（学 RustDesk ✓）
+        return m to size
+    }
+
+    /**
+     * ⭐⭐⭐ **注入自检（自二分）** ✓✓ —— **一次运行**就把"哪种写法能让光标真的动"问出来 ✓。
+     *
+     * 为什么这么设计 ✗✓：Windows 上"注入无效"有一堆**长得一样**的成因 ✓
+     *（UIPI / 桌面 / 窗口站 / 结构写歪 / 参数不对 ✓），逐个猜要跑很多轮 ✓。
+     * 而"**发之前光标在哪、发之后在哪**"是**系统自己给的事实** ✓ —— 一次把几种写法都试一遍 ✓，
+     * 哪种动了就一目了然 ✓（顺带把没动的那几种**排除**掉 ✓）。
+     *
+     * ⚠️ 这是**别人的机器** ✗：每试完一种都**把光标放回原位** ✓，跑完不留痕迹 ✓。
+     */
+    fun injectionProbe(): String {
+        val lib = user32 ?: return "注入自检=**问不了**（user32 没加载 ✓）"
+        val (w, h) = displaySize ?: return "注入自检=**问不到屏幕尺寸**"
+        val out = StringBuilder()
+        val cx = w / 2
+        val cy = h / 2
+        out.appendLine("屏幕=${w}x$h 目标=$cx,$cy（每次试完都放回原位 ✓）")
+
+        fun cursor(): Pair<Int, Int>? = cursorPos(lib)
+
+        fun restore(p: Pair<Int, Int>) {
+            val (m, sz) = rawMouseInput(0.0, 0.0, w, h, MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE, p.first to p.second)
+            runCatching { lib.SendInput(1, m, sz) }
+            Thread.sleep(120)
+        }
+
+        fun shot(tag: String, send: () -> Int) {
+            val before = cursor()
+            if (before == null) {
+                out.appendLine("$tag：**读不到光标** ✗（GetCursorPos 失败）")
+                return
+            }
+            val ret = runCatching(send).getOrElse { -1 }
+            Thread.sleep(220)
+            val after = cursor()
+            val moved = after != null && (after.first != before.first || after.second != before.second)
+            out.appendLine(
+                "$tag：返回=$ret，光标 ${before.first},${before.second} → " +
+                    (after?.let { "${it.first},${it.second}" } ?: "?") +
+                    if (moved) "  **动了 ✓**" else "  **没动 ✗**",
+            )
+            if (moved) restore(before)
+        }
+
+        // ① 现在线上那条路（JNA Structure + Union ✓）
+        shot("① 现状（JNA Structure+Union）") {
+            val arr = contiguous(1)
+            arr[0].apply {
+                type = INPUT_MOUSE
+                this.u = InputUnion().apply {
+                    mi = MouseInput().apply {
+                        dx = absOf(0.5, w); dy = absOf(0.5, h); mouseData = 0
+                        dwFlags = MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE
+                    }
+                }
+            }
+            arr.forEach { it.write() }
+            lib.SendInput(1, arr, arr[0].size())
+        }
+        // ② 现状 + 明确 setType("mi") ✓（JNA 文档要求的写法 ✓）
+        shot("② 现状+setType(\"mi\")") {
+            val arr = contiguous(1)
+            arr[0].apply {
+                type = INPUT_MOUSE
+                this.u = InputUnion().apply {
+                    mi = MouseInput().apply {
+                        dx = absOf(0.5, w); dy = absOf(0.5, h); mouseData = 0
+                        dwFlags = MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE
+                    }
+                    setType("mi")
+                }
+            }
+            arr.forEach { it.write() }
+            lib.SendInput(1, arr, arr[0].size())
+        }
+        // ③ 裸内存 + 绝对移动 ✓
+        shot("③ 裸内存+绝对移动") {
+            val (m, sz) = rawMouseInput(0.5, 0.5, w, h, MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE)
+            lib.SendInput(1, m, sz)
+        }
+        // ④ 裸内存 + 相对移动（+60,+0 ✓）
+        shot("④ 裸内存+相对移动") {
+            val (m, sz) = rawMouseInput(0.0, 0.0, w, h, MOUSEEVENTF_MOVE, 60 to 0)
+            lib.SendInput(1, m, sz)
+        }
+        // ⑤ 裸内存 + VIRTUALDESK（多屏/缩放场景 ✓）
+        shot("⑤ 裸内存+VIRTUALDESK") {
+            val (m, sz) = rawMouseInput(
+                0.5, 0.5, w, h,
+                MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE or MOUSEEVENTF_VIRTUALDESK,
+            )
+            lib.SendInput(1, m, sz)
+        }
+        return out.toString().trimEnd()
+    }
+
     /** 读一次光标位置 ✓（问系统 ✓，不是我们自己记的 ✓）。 */
     private fun cursorPos(lib: User32): Pair<Int, Int>? = runCatching {
         val p = Point()
@@ -661,6 +789,10 @@ internal class WindowsHostInput : HostInput {
         private const val MOUSEEVENTF_MIDDLEUP = 0x0040
         private const val MOUSEEVENTF_WHEEL = 0x0800
         private const val MOUSEEVENTF_ABSOLUTE = 0x8000
+
+        /** x64 上 `INPUT` 的字节数 ✓（40 ✓，与单测钉的是同一个数 ✓）。 */
+        private const val INPUT_SIZE_X64 = 40
+        private const val MOUSEEVENTF_VIRTUALDESK = 0x4000
 
         private const val KEYEVENTF_KEYUP = 0x0002
         private const val KEYEVENTF_UNICODE = 0x0004

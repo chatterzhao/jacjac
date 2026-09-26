@@ -3274,6 +3274,20 @@ fun main(args: Array<String>) {
     // 见 [LogStamp] 的注释：没有时间戳时 `tail` 会把人骗到错误的方向 ✓。
     installLogTimestamps()
 
+    // ⭐ **注入自检**（一次性 ✓）：`daemon --inject-probe`
+    //
+    // 为什么做成**命令行开关**、而不是开机就跑 ✗：它会**动光标** ✓
+    //（虽然每次都放回原位 ✓）—— 在别人的机器上不该自己动 ✓；
+    // 等机器空了、要查"注入到底有没有用"时，**手动跑一次** ✓。
+    // 判据是**系统给的事实**（注入前后的光标位置 ✓），
+    // 而且一次运行把几种写法**都试一遍** ✓（见 [WindowsHostInput.injectionProbe] ✓）。
+    if (args.contains("--inject-probe")) {
+        val probe = dev.aircontrol.daemon.input.WindowsHostInput()
+        println(probe.injectionProbe())
+        probe.close()
+        return
+    }
+
     // ── 子命令：配置界面 ───────────────────────────────────────────────────
     //
     // **这是服务端本地才有的入口。** 写配置（生成 CLI 配置、改 .zshrc）权限太敏感，
