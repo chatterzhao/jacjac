@@ -28,7 +28,8 @@ ADB = os.environ.get(
     "ADB", "/opt/homebrew/share/android-commandlinetools/platform-tools/adb"
 )
 DEVNULL = subprocess.DEVNULL
-KEYROW_Y = 1500  # 屏幕区的行从 y~1712 就开始了（实测），1500 更稳
+KEYROW_Y = 1200  # 控制面板的行在 y≈600~1100（反复实测）；1500 会抓到屏幕区上方那条提示（y~1437）
+PANEL_BAND = (400, 1250)  # 控制面板各行所在的 y 带；选中的行必须落在这里
 
 
 def dump():
@@ -100,9 +101,16 @@ def blocking_dialog(groups):
 
 
 def view_row(groups):
-    """视图行：4~5 格、且在键行之上。"""
+    """视图行：4~5 格、且**落在控制面板的 y 带里**。
+
+    ⚠️ 为什么要加"面板带"（2026-09-26 修）：原来只判 `y < 1500` ✗，
+    结果在实跑里抓到了 `row4`（5 格、`y~1437`）—— 那是**屏幕区上方那条提示**，
+    不是视图行 ✗ ⇒ 点下去屏幕通道压根没建（日志里没有 `/screen attach` ✓ 才发现 ✓）。
+    实测：**控制面板的行在 `y≈600~1100`** ✓ ⇒ 用 `PANEL_BAND` 卡住，选错就返回 None。
+    """
     for i, g in enumerate(groups, 1):
-        if 4 <= len(g) <= 5 and g[0][0] < KEYROW_Y:
+        y = g[0][0]
+        if 4 <= len(g) <= 5 and PANEL_BAND[0] <= y <= PANEL_BAND[1]:
             return i, g
     return None, None
 
