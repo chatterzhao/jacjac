@@ -31,7 +31,7 @@ if [ -z "${JAVA_HOME:-}" ] && command -v java >/dev/null 2>&1; then
 fi
 if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "${ANDROID_HOME:-/nonexistent}" ]; then
     # 同理：SDK 位置也按"真的存在"来挑 ✓（Windows 上常见的是 D:\Android\sdk ✓）
-    for cand in "$HOME/Android/Sdk" /d/Android/sdk "$ANDROID_SDK_ROOT"; do
+    for cand in "$HOME/Android/Sdk" /d/Android/sdk "${ANDROID_SDK_ROOT:-}"; do
         [ -n "$cand" ] && [ -d "$cand" ] && { export ANDROID_HOME="$cand"; break; }
     done
 fi
