@@ -22,6 +22,7 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readBytes
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -546,9 +547,32 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * socket 不在就**丢掉**：这条通道是尽力而为的（画面本身断了，控制报文也没有意义），
      * 而让调用方到处判空只会把错误处理撒得到处都是。
      */
+    /**
+     * 发一条控制帧 ✓。
+     *
+     * ⚠️⚠️ **不许静默失败** ✗✓（2026-09-26 修 ✓）：原来是
+     * `val ws = socket ?: return` + 协程里 `runCatching { ws.send(...) }` ✗ ——
+     * 于是"socket 为空 / 协程已停 / send 抛异常"这三种情况**全都无声无息** ✓。
+     * 真机上就是这样：App 日志明明写着「打字 → 执行端 10 个字符」✓，
+     * 而执行端**一个字都没收到** ✗、也不报错 ✓ —— 排查时只能靠猜 ✗。
+     *
+     * 现在三种情况各留一条 warning ✓（`AirScreenTap` 这个 tag 一 grep 就知道卡在哪一步 ✓）。
+     */
     private fun sendControl(text: String) {
-        val ws = socket ?: return
-        scope?.launch { runCatching { ws.send(Frame.Text(text)) } }
+        val ws = socket
+        if (ws == null) {
+            android.util.Log.w(TAG, "控制帧没发出去：socket 为空（还没连上或已断开）")
+            return
+        }
+        val s = scope
+        if (s == null || !s.isActive) {
+            android.util.Log.w(TAG, "控制帧没发出去：scope 已停（换过连接或视图已销毁）")
+            return
+        }
+        s.launch {
+            runCatching { ws.send(Frame.Text(text)) }
+                .onFailure { android.util.Log.w(TAG, "控制帧发失败：${it.message}", it) }
+        }
     }
 
     // ---- 触摸 → 点击 / 拖动滚动 ----

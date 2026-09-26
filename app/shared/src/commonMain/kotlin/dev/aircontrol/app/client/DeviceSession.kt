@@ -60,8 +60,23 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         // 载入已保存的设备令牌：**配对过的机器重连不用再输连接码**
         deviceToken = loadDeviceToken(device.id)
         // 服务端发来令牌 → 存下来
-        onPaired = { _, token -> saveDeviceToken(device.id, token) }
+        //
+        // ⚠️ 存下来还不够 ✗✓：**还要通知页面** —— 终端/屏幕那两条通道此刻正拿着
+        // "已被 /ws 用掉的连接码"在重试 ✗，它们只有拿到令牌之后才会改用令牌重连 ✓
+        //（完整时序写在 ConsolePage.deviceTokensVersion 的注释里 ✓）。
+        onPaired = { _, token ->
+            saveDeviceToken(device.id, token)
+            onTokenSaved?.invoke()
+        }
     }
+
+    /**
+     * 令牌**刚存下来**时的回调 ✓（页面据此让终端/屏幕两条通道改用令牌重连 ✓）。
+     *
+     * 为什么与 `onChanged` 分开 ✗✓：那个说的是"连接状态变了" ✓，这个说的是"**凭据**变了" ✓ ——
+     * 只有后者才会让 `/term`、`/screen` 从"被拒"变成"连上" ✓。
+     */
+    var onTokenSaved: (() -> Unit)? = null
 
     var state: SessionState = SessionState.CLOSED
         private set
