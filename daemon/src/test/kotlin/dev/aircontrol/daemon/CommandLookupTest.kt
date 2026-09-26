@@ -127,4 +127,52 @@ class CommandLookupTest {
         )
         assertEquals(java, CommandLookup.find(java, path = null, pathext = null, windows = true))
     }
+
+    /**
+     * ⭐⭐ **真机回归**（2026-09-26 踩到 ✓）：`.exe` **必须**排在任何垫片前面 ✓✓。
+     *
+     * 现场 ✗：从 PowerShell 里起的执行端，`PATHEXT` 里**末尾带 `.PS1`** ✓
+     *（PowerShell 会往里塞 ✓）。而磁盘上 `codex` 同时有 `codex.cmd` 与 `codex.ps1` ✓ ——
+     * 不管命中哪个 ✓，`ProcessBuilder` **都起不来** ✗（抛"不是有效的 Win32 应用程序" ✓）→
+     * 手机上点「Codex」时**一个进程都起不来** ✓，日志里只有一句"打开 -> codex" ✗✓。
+     */
+    @Test
+    fun `Windows 上 exe 排在垫片前面`() {
+        val dir = tmp()
+        File(dir, "codex.cmd").writeText("@echo off\n")
+        File(dir, "codex.ps1").writeText("# fake\n")
+        File(dir, "codex.exe").writeText("(fake)\n")
+        assertEquals(
+            File(dir, "codex.exe").absolutePath,
+            CommandLookup.find("codex", path = dir.absolutePath, pathext = ".PS1;.CMD;.EXE", windows = true),
+            "三种都在时，`.exe` 才是唯一能直接被 CreateProcess 起的 ✓",
+        )
+    }
+
+    /**
+     * ⭐⭐ **真机回归**：`.cmd` / `.bat` / `.ps1` 这三种**都要包进解释器** ✓✓。
+     *
+     * 这条守的是"找到了 ≠ 起得来" ✗✓：Scoop / npm 装的 CLI 全是这种垫片 ✓，
+     * 不包解释器的话 `ProcessBuilder` 直接抛 ✓。
+     */
+    @Test
+    fun `Windows 上垫片要被包进解释器`() {
+        assertEquals(
+            listOf("cmd.exe", "/c", "C:\\x\\codex.cmd", "app-server"),
+            CommandLookup.toSpawnCommand("C:\\x\\codex.cmd", listOf("app-server")),
+        )
+        assertEquals(
+            listOf("cmd.exe", "/c", "C:\\x\\codex.bat"),
+            CommandLookup.toSpawnCommand("C:\\x\\codex.bat"),
+        )
+        assertEquals(
+            listOf("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\x\\opencode.ps1", "--version"),
+            CommandLookup.toSpawnCommand("C:\\x\\opencode.ps1", listOf("--version")),
+        )
+        // `.exe` 原样 ✓（别再套一层 shell ✗：那会把参数里的引号/空格重新解释一遍 ✓）
+        assertEquals(
+            listOf("C:\\x\\claude.exe", "-p"),
+            CommandLookup.toSpawnCommand("C:\\x\\claude.exe", listOf("-p")),
+        )
+    }
 }

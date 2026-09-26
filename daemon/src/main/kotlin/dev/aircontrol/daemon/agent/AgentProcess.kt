@@ -133,7 +133,18 @@ class AgentProcess private constructor(
             workDir: java.io.File? = null,
             env: Map<String, String> = emptyMap(),
         ): AgentProcess {
-            val builder = ProcessBuilder(command).redirectErrorStream(false)
+            // ⚠️⚠️ **Windows 上要先把"垫片"包进解释器** ✗✓（2026-09-26 修 ✓，真机踩到 ✓）：
+            // Scoop / npm 装的 CLI 全是 `.cmd` + `.ps1` 垫片 ✓（`codex.cmd` ✓、`opencode.ps1` ✓ …）——
+            // 而这两种 `ProcessBuilder` **都起不来** ✗（抛"不是有效的 Win32 应用程序" ✓）。
+            // 真机表现：手机上点「Codex」→ 执行端只打一句"打开 -> codex" ✓ → **然后什么都没有** ✗
+            //（会话清单一直空着 ✓ —— 我就是追这个空清单追出来的 ✓）。
+            // 见 [CommandLookup.toSpawnCommand] ✓。
+            val shaped = if (command.isEmpty()) {
+                command
+            } else {
+                dev.aircontrol.daemon.CommandLookup.toSpawnCommand(command.first(), command.drop(1))
+            }
+            val builder = ProcessBuilder(shaped).redirectErrorStream(false)
             workDir?.let { builder.directory(it) }
             builder.environment().putAll(env)
 
