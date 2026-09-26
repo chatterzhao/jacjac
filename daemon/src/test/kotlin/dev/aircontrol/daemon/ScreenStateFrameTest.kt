@@ -21,6 +21,34 @@ class ScreenStateFrameTest {
         Json.parseToJsonElement(json).jsonObject[block]!!.jsonObject[key]!!.jsonPrimitive.content
 
     @Test
+    fun `前台窗口原样带出去，拿不到就是空串`() {
+        val fg = "前台窗口：Terminal —— **键盘（text/key）会注进这里**"
+        val j = screenStateFrame(
+            clickAvailable = true, clickReason = "", clickOpenSettings = false,
+            textAvailable = true, textReason = "",
+            captureFailure = null, captureOpenSettings = false,
+            foreground = fg,
+        )
+        assertEquals(
+            fg,
+            Json.parseToJsonElement(j).jsonObject["foreground"]!!.jsonPrimitive.content,
+            "前台窗口要原样带出去 ✓（界面靠它说清\"键盘会去哪\"✓）",
+        )
+
+        // 拿不到（Wayland / 没装 x11-utils / 无图形会话）⇒ 空串 ⇒ 界面不显示这一句 ✓（不冒充 ✓）
+        val j2 = screenStateFrame(
+            clickAvailable = true, clickReason = "", clickOpenSettings = false,
+            textAvailable = true, textReason = "",
+            captureFailure = null, captureOpenSettings = false,
+        )
+        assertEquals(
+            "",
+            Json.parseToJsonElement(j2).jsonObject["foreground"]!!.jsonPrimitive.content,
+            "默认是空串 ✓（拿不到就别编 ✓）",
+        )
+    }
+
+    @Test
     fun `没失败过时说采集可用，而且不给按钮`() {
         val j = screenStateFrame(
             clickAvailable = true, clickReason = "", clickOpenSettings = false,

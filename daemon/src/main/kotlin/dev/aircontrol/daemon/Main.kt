@@ -4287,9 +4287,23 @@ internal fun screenStateFrame(
      * 同一件事有四处说法，其中三处会说错。推这一个字段就不必猜了。
      */
     codePermanent: Boolean = false,
+    /**
+     * **此刻宿主的前台窗口是谁**（`hostInput.foregroundInfo()` 的结果 ✓）。
+     *
+     * 为什么要推给客户端 ✗：`text` / `key` 的落点**由系统前台决定** ✗ ——
+     * 实测（`docs/testing.md` §27）：前台是终端 ⇒ 字真的进了终端 ✓；
+     * 前台是浏览器 ⇒ **同一段代码把那串命令打进了浏览器** ✗。
+     * 而用户的心智模型是"字会进我在 AirControl 里看到的那个终端" ✓ ——
+     * **两边各自假设，就会说错话** ✗（与 `codePermanent` 那条注释同一个道理 ✓）。
+     *
+     * 空串 = 这个平台拿不到（Wayland / 没装 x11-utils / 无图形会话 ✓）⇒
+     * **界面就不显示这一句** ✓（不冒充 ✓）。
+     */
+    foreground: String = "",
 ): String = buildJsonObject {
     put("type", "input")
     put("codePermanent", codePermanent)
+    put("foreground", foreground)
     putJsonObject("click") {
         put("available", clickAvailable)
         put("reason", clickReason)
