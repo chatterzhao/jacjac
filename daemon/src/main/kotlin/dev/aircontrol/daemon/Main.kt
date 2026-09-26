@@ -318,6 +318,25 @@ class DaemonServer(
     /** 配对审批：新设备持对码也要服务端点一下同意。 */
     private val gate: PairingGate = PairingGate(),
     private val tmux: TmuxSession = TmuxSession(),
+    /**
+     * **工作目录**（`--cwd`）✓✓（2026-09-26 加 —— Windows 上逼出来的 ✓）。
+     *
+     * ## 为什么需要它 ✗✓
+     *
+     * 「agent 的工作目录」（[agentCwd]）原来只有两个来源：**tmux 会话的目录** ✓、
+     * 拿不到就**家目录** ✓。这在 macOS / Linux 上够用 ✓（用户总会开个 tmux ✓），
+     * 而 **Windows 上根本没有 tmux** ✗ → 于是"搜文件 / 读文件 / 传文件 / agent 的 cwd"
+     * **全都落在家目录上** ✗✓：手机上打 `@` 会去翻 `C:\Users\<你>\AppData\…` ✗，
+     * 传文件也只能传到家目录里 ✗ —— 用户看到的是一堆跟自己项目无关的路径 ✓。
+     *
+     * 给了这个参数，用户（或启动脚本）就能**明确告诉执行端"我的项目在这儿"** ✓，
+     * 这也是 Windows 上唯一说得清的做法 ✓（没有 tmux 就没有"当前目录"这个概念 ✓）。
+     *
+     * 优先级：`--cwd` ✓ → tmux 会话目录 ✓ → 家目录 ✓（见 [agentCwd] ✓）。
+     * 传了一个**不存在**的目录时**不静默忽略** ✓：会打一行说明并继续用后面的来源 ✓
+     *（启动时写错一个字母就静静换目录，是"看起来成功了"那一类 ✗）。
+     */
+    private val cwd: String? = null,
     /** `auto` 或具体接入层 id（`--integration`），见 [IntegrationSelector]。 */
     private val requestedIntegration: String = "auto",
     private val broker: ApprovalBroker = ApprovalBroker(),
@@ -698,10 +717,17 @@ class DaemonServer(
             runCatching {
                 // 会话要先建出来，接入层才探测得到 pane 里跑的是什么智能体
                 tmux.ensureSession()
-                refreshIntegration()
             }.onFailure {
+                // ⚠️ **建不出会话 ≠ 接入层没得选** ✗✓（2026-09-26 修 ✓）：
+                // 原来这两句在**同一个 `runCatching`** 里 ✓ —— Windows 上 `ensureSession()` 必抛
+                //（没有原生 tmux ✓）→ 下面那句 `refreshIntegration()` **根本没跑** ✗✓ →
+                // `integration` 停在初始值 `pty` ✓ → **连 `--integration claude-hooks` 这种显式指定
+                // 都被静默忽略** ✗（真机实测：用例拿到的是 `pty` ✓，而它明明传了 claude-hooks ✓）。
+                // 拆成两段之后：会话管理照旧降级 ✓，而"接入层是谁"仍然按请求/探测给出 ✓。
                 System.err.println("[daemon] 接入层初始化失败（连接继续，相关功能降级）：$it")
             }
+            runCatching { refreshIntegration() }
+                .onFailure { System.err.println("[daemon] 接入层判定失败（连接继续）：$it") }
             // 先告诉手机「本机智能体能提供什么」，UI 据此适配（ADR-8）
             runCatching { sendJson(integration.toCapabilities()) }
                 .onFailure { System.err.println("[daemon] 推 capabilities 失败：$it") }
@@ -1993,13 +2019,15 @@ class DaemonServer(
         return Agents(available = available, current = tmux.currentCommand().orEmpty())
     }
 
-    private fun whichSucceeds(command: String): Boolean =
-        runCatching {
-            ProcessBuilder("which", command)
-                .redirectErrorStream(true)
-                .start()
-                .waitFor() == 0
-        }.getOrDefault(false)
+    /**
+     * 这个命令在这台机器上**起不起得来** ✓✓。
+     *
+     * ⚠️ **不能 shell out 到 `which`** ✗✓（2026-09-26 修 ✓）：**Windows 上没有 `which`** ✗ →
+     * IO 异常被吞 → **智能体列表永远是空的** ✓（"打开一个智能体"在 Windows 上整个是死的 ✗，
+     * 而日志里一个字都不说 ✓）。换成纯 Kotlin 的 [CommandLookup] ✓
+     *（`PATH` + `PATHEXT`，绝对路径就地看 ✓ —— 每一条都能单测 ✓）。
+     */
+    private fun whichSucceeds(command: String): Boolean = CommandLookup.exists(command)
 
     /**
      * **打开**一个智能体：新建一个会话（tmux 窗口）跑这个 CLI，成功后 tmux 会切到它。
@@ -2271,18 +2299,31 @@ class DaemonServer(
         pushToClient(agentSnapshot())
     }
 
+    /** 给启动横幅用 ✓（[agentCwd] 是私有的 ✓，而"它在哪个目录干活"必须说得出来 ✓）。 */
+    fun currentAgentCwdForLog(): String = agentCwd()
+
     /**
      * agent 的工作目录。
      *
-     * 取当前 tmux 会话的目录（那通常就是用户在做的项目）；拿不到就用家目录。
+     * 取当前 tmux 会话的目录（那通常就是用户在做的项目）；拿不到就用 `--cwd`；
+     * 都没有就用家目录。
      * **不能默认用 daemon 自己的 cwd** —— 那会让 agent 在"我们的"目录里读写文件，
      * 而用户看到的是"它说改了，可我在项目里找不到"。
+     *
+     * ⚠️ **Windows 上没有 tmux** ✗✓（2026-09-26 实测 ✓）→ 那条路永远拿不到 ✓，
+     * 于是**必须**让 `--cwd` 站在它前面 ✓（否则搜文件/传文件全落在家目录 ✓，
+     * 用户打 `@` 看到的是一堆 `AppData\…` ✗）。
      */
-    private fun agentCwd(): String =
-        runCatching { tmux.describe(tmux.current).second }
+    private fun agentCwd(): String {        cwd?.takeIf { it.isNotBlank() }?.let { given ->
+            if (java.io.File(given).isDirectory) return java.io.File(given).absolutePath
+            // 不静默忽略 ✓：写错一个字母就悄悄换目录，属于"看起来成功了" ✗
+            System.err.println("[daemon] --cwd 指向的不是目录，忽略它：$given")
+        }
+        return runCatching { tmux.describe(tmux.current).second }
             .getOrNull()
             ?.takeIf { it.isNotBlank() && java.io.File(it).isDirectory }
             ?: System.getProperty("user.home")
+    }
 
     /**
      * ACP 的审批 → **已有**那张审批卡。
@@ -3480,6 +3521,8 @@ fun main(args: Array<String>) {
 
     val session = args.getOption("--session") ?: "aircontrol"
     val requested = args.getOption("--integration") ?: "auto"
+    // 工作目录：Windows 上没有 tmux，这个是"我的项目在哪"的唯一来源（见 agentCwd 的注释）
+    val cwd = args.getOption("--cwd")
     // 必须在 Netty 协程启动前，用普通线程把 AWT Toolkit 初始化好
     ScreenCapture.warmUp()
     val apkPath = args.getOption("--apk")
@@ -3493,6 +3536,7 @@ fun main(args: Array<String>) {
         perm = PermCode(defaultHome()),
         tmux = TmuxSession(session),
         requestedIntegration = requested,
+        cwd = cwd,
         apkPath = apkPath,
     )
     if (tlsMaterial != null) {
@@ -3502,6 +3546,9 @@ fun main(args: Array<String>) {
     }
     // 状态目录先说出来：并排跑两个实例时，这是**一眼分清哪个是哪个**的唯一线索。
     println("[daemon] 状态目录：${InstanceHome.path()}")
+    // 工作目录也说一次 ✓：手机上 `@` 搜索、看文件、传文件都以它为根 ✓ ——
+    // "它到底在哪个目录里干活"必须是**看得见**的（Windows 上尤其：没有 tmux，全靠它 ✓）。
+    println("[daemon] 工作目录（agent / 文件面板的根）：${server.currentAgentCwdForLog()}")
     // 输入注入能力也启动时就说一次 —— 见 logInputCapability() 的注释。
     server.logInputCapability()
     // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定

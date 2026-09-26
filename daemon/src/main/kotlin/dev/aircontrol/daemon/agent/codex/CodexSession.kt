@@ -166,6 +166,11 @@ class CodexSession private constructor(
      *
      * 每条结果里的 `path` 是**相对 `root`** 的（实测形状）→ 这里**拼成绝对路径**再给上层，
      * 否则手机插进输入框的路径是错的（而"路径错了"在手机上看起来只是"AI 说找不到文件" ✗）。
+     *
+     * ⚠️ **拼接要用 `File(root, rel)`，不能手写 `"$root/$rel"`** ✗✓（2026-09-26 修 ✓）：
+     * 手写斜杠在 POSIX 上没问题 ✓，而 Windows 上会拼出
+     * `C:\Users\你/src/Foo.kt` 这种**混着两种分隔符**的路径 ✗✓
+     *（真机实测就是这么被测试抓住的 ✓）。`File` 在两个平台都会给出**本机规矩**的路径 ✓。
      */
     suspend fun fuzzyFileSearch(
         query: String,
@@ -188,7 +193,8 @@ class CodexSession private constructor(
             val rel = o["path"]?.jsonPrimitive?.contentOrNull.orEmpty()
             if (rel.isEmpty()) return@mapNotNull null
             CodexFileMatch(
-                path = if (rel.startsWith("/")) rel else "$root/$rel",
+                // 已经是绝对路径就照用 ✓；否则按本平台规矩拼 ✓（`File(rel)` 是绝对的时 `File(root, rel)` 会忽略 root ✓）
+                path = java.io.File(rel).takeIf { it.isAbsolute }?.path ?: java.io.File(root, rel).path,
                 fileName = o["file_name"]?.jsonPrimitive?.contentOrNull ?: rel.substringAfterLast('/'),
                 matchType = o["match_type"]?.jsonPrimitive?.contentOrNull ?: "file",
                 score = o["score"]?.jsonPrimitive?.intOrNull ?: 0,

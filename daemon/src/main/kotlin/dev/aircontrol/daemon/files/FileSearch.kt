@@ -44,6 +44,18 @@ object FileSearch {
      *
      * 匹配规则：[query] 的字符要**按顺序**出现在"相对路径"里（子序列匹配 ✓，
      * 像编辑器那样 `smk` 能搜到 `src/main/kotlin` ✓）；大小写不敏感 ✓。
+     *
+     * ## ⚠️ 返回的路径**一律用 `/`** ✓✓（2026-09-26 修 ✓）
+     *
+     * 原因不是审美 ✗：这条路径会**原样进到手机上的输入框** ✓（`@src/main/kotlin/Main.kt` ✓），
+     * 而且 [score] 里"文件名那一段"是用 `substringAfterLast('/')` 取的 ✓ ——
+     * 一旦在 Windows 上返回 `src\main\kotlin\Main.kt` ✗，那一句取到的就是**整条路径** ✗✓，
+     * 于是"文件名命中加分"这套**全部失效** ✓：搜 `main` 会先给 `docs\main-notes.md` ✗，
+     * 而 `src\main\kotlin\Main.kt` 排在后面 ✓（真机实测就是这条把测试跑红的 ✓）。
+     *
+     * 协议上**没有**规定分隔符 ✗ —— 所以这里定一条 ✓：**线上永远是 `/`** ✓
+     *（`invariantSeparatorsPath` 就是 Kotlin 给这件事准备的 ✓）。
+     * Java 的 `File` 在 Windows 上**同时认**两种分隔符 ✓，所以读回来照样能用 ✓。
      */
     fun search(root: File, query: String, limit: Int = DEFAULT_LIMIT): List<String> {
         val q = query.trim().lowercase()
@@ -69,7 +81,8 @@ object FileSearch {
                 walk(root, f, depth + 1, out)
             } else {
                 if (name.startsWith(".")) continue
-                out.add(f.relativeTo(root).path)
+                // ⚠️ **`invariantSeparatorsPath` 不能省** ✗✓（见 KDoc：`\` 会让打分与 `@` 补全一起走样 ✓）
+                out.add(f.relativeTo(root).invariantSeparatorsPath)
             }
         }
     }

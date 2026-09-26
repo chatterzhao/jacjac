@@ -66,8 +66,12 @@ object TlsIdentity {
 
     private fun generate(file: File) {
         val javaHome = System.getProperty("java.home")
-        val keytool = File(javaHome, "bin/keytool")
-        check(keytool.canExecute()) { "找不到 keytool（$keytool）—— daemon 需要在 JDK 上跑，不是 JRE" }
+        val candidates = keytoolCandidates(javaHome)
+        val keytool = candidates.firstOrNull { it.canExecute() }
+        check(keytool != null) {
+            "找不到 keytool —— daemon 需要在 **JDK** 上跑，不是 JRE。找过这些位置：\n" +
+                candidates.joinToString("\n") { "  $it${if (it.exists()) "" else "（不存在）"}" }
+        }
         val proc = ProcessBuilder(
             keytool.absolutePath,
             "-genkeypair",
@@ -93,4 +97,30 @@ object TlsIdentity {
         /** 证书 SHA-256 指纹，给手机固定用。 */
         val fingerprintSha256: String,
     )
+}
+
+/**
+ * `keytool` 的候选路径 ✓（**纯函数** ✓ —— 所以"Windows 上要找 `.exe`"这件事在任何机器上都测得了 ✓）。
+ *
+ * ## 为什么需要它 ✗✓（2026-09-26 真机踩到 ✓）
+ *
+ * 原来写的是 `File(javaHome, "bin/keytool")` ✗ —— 在 macOS / Linux 上没问题 ✓，
+ * 而 **Windows 上的可执行文件叫 `keytool.exe`** ✗ → `canExecute()` 永远 false ✓ →
+ * `TlsIdentity.generate` 直接抛"找不到 keytool（…）—— daemon 需要在 JDK 上跑" ✓✓。
+ * 后果不是"少个小功能" ✗：**`--tls` / wss 那条路在 Windows 上根本起不来** ✗，
+ * 而且报错把锅推给"你得用 JDK" ✗（用户明明就是 JDK ✓）—— 典型的**报错指向错的方向** ✓。
+ *
+ * ⚠️ 同族的一条：**Windows 上的 `canExecute()` 认的是扩展名** ✓（`.exe`/`.bat`/`.cmd`/`.com` ✓），
+ * 所以这里**不能**靠"少写后缀碰运气"✗ —— 必须真的把 `.exe` 列出来 ✓。
+ */
+internal fun keytoolCandidates(
+    javaHome: String,
+    osName: String = System.getProperty("os.name").orEmpty(),
+): List<File> {
+    val bin = File(javaHome, "bin")
+    return if (osName.startsWith("Windows", ignoreCase = true)) {
+        listOf(File(bin, "keytool.exe"), File(bin, "keytool"))
+    } else {
+        listOf(File(bin, "keytool"))
+    }
 }

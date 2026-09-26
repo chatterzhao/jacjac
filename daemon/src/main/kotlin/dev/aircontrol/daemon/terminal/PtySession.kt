@@ -198,40 +198,17 @@ class PtySession(
         )
 
         /**
-         * [onPath] 的纯函数形态 —— 把它从环境里摘出来才测得到。
+         * 在 PATH 上找可执行文件 ✓。
          *
-         * ⚠️ **名字本身已经带扩展名时，不能再拼一次 `PATHEXT`。**
-         *
-         * 这条是实测踩出来的：先前无条件拼后缀，于是 `powershell.exe` 被拼成
-         * `powershell.exe.EXE`，永远找不到 —— Windows 上于是**静默掉到 `cmd.exe`**。
-         * 而 cmd **不读 PowerShell profile**，我们写进去的快速启动别名全部失效，
-         * 且完全不报错。
-         *
-         * 发现方式是**真的在 Windows 上连了一次 `/term`**，看它回显的横幅是
-         * cmd 的而不是 PowerShell 的（单元测试测不到，因为 `onPath` 被注入替代了）。
+         * ⚠️ 现在是**委托**给 [dev.aircontrol.daemon.CommandLookup] ✓（2026-09-26 ✓）——
+         * 那份还多管了"**给的是绝对路径**"（测试夹具与 `--cwd` 那条路会这么给 ✓）
+         * 与"带扩展名就不再拼 `PATHEXT`"✓。两份实现放一起迟早会漂 ✗，所以只留一份 ✓。
          */
         internal fun findOnPath(
             name: String,
             path: String?,
             pathext: String?,
             windows: Boolean,
-        ): Boolean {
-            val dirs = path?.takeIf { it.isNotBlank() }?.split(java.io.File.pathSeparatorChar)
-                ?: return false
-
-            // 带扩展名就按原名找；不带才逐个 PATHEXT 后缀试。
-            val names = if (name.contains('.')) {
-                listOf(name)
-            } else if (windows) {
-                val exts = (pathext?.takeIf { it.isNotBlank() } ?: ".COM;.EXE;.BAT;.CMD").split(';')
-                exts.filter { it.isNotBlank() }.map { name + it }
-            } else {
-                listOf(name)
-            }
-
-            return dirs.any { dir ->
-                dir.isNotBlank() && names.any { java.io.File(dir, it).isFile }
-            }
-        }
+        ): Boolean = dev.aircontrol.daemon.CommandLookup.exists(name, path, pathext, windows)
     }
 }

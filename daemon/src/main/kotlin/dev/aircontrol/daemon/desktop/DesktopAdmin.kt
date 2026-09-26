@@ -96,9 +96,14 @@ object DesktopAdmin {
     fun bundleLauncher(exePath: String = ProcessHandle.current().info().command().orElse("")): String? =
         Regex("^(.*\\.app)/Contents/MacOS/[^/]+$").find(exePath)?.value
 
-    /** 当前 JVM 的 java 可执行文件路径 ✓（`java.home` 一定是 JDK/JRE 根 ✓）。 */
-    fun currentJavaBin(): String =
-        File(File(System.getProperty("java.home"), "bin"), if (System.getProperty("os.name").lowercase().contains("win")) "java.exe" else "java").absolutePath
+    /**
+     * 当前 JVM 的 java 可执行文件路径 ✓（`java.home` 一定是 JDK/JRE 根 ✓）。
+     *
+     * ⚠️ **走 [dev.aircontrol.daemon.JavaExecutable]** ✓（2026-09-26 改 ✓）——
+     * 这里原来手写着"Windows 就用 java.exe" ✓，而项目里另外还有 6 处手拼 `bin/java` ✗，
+     * 于是 Windows 上它们全指向一个**不存在的文件** ✓（详见那个文件的注释 ✓）。
+     */
+    fun currentJavaBin(): String = dev.aircontrol.daemon.JavaExecutable.path()
 
     fun serviceLog(home: Path): File = home.resolve(SERVICE_LOG_NAME).toFile()
 
