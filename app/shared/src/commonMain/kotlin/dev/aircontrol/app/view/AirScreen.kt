@@ -91,7 +91,19 @@ class AirScreenView : DeclarativeBaseView<AirScreenAttr, AirScreenEvent>() {
      */
     /** ⭐ 输入模式：true = 光标模式（手指当触控板 ✓），false = 触摸模式（点哪点哪 ✓）。 */
     fun setInputMode(cursor: Boolean) {
-        renderView?.callMethod("inputMode", """{"cursor":$cursor}""")
+        // ⚠️⚠️ **必须走 `performTaskWhenRenderViewDidLoad`** ✓✓（2026-09-26 修 ✓）：
+        // 原来直接 `renderView?.callMethod(...)` ✗ —— **视图还不存在时，`?.` 会静默地什么都不做** ✗，
+        // 而调用方（`useScreenCursor`）以为已经设好了 ✓：**面板高亮变了** ✓、**持久标志也存了** ✓，
+        // **唯独原生视图一无所知** ✗。
+        // ⇒ 用户"**先选光标模式、再切到屏幕视图**"时，拖动**变成滚动** ✗ ——
+        //   而界面明写着「拖动 = 移动光标」✗（2026-09-26 实测：执行端收到的是 `/screen 滚动` 而不是 `/screen 移动` ✓）。
+        //
+        // 这个包装器是**本项目既有的模式** ✓（`keyframe` ✓ / `screen-permission` ✓ / `key` ✓ 都这么发 ✓）：
+        // **视图已加载就立刻执行 ✓；还没加载就排队，等加载完再执行** ✓ ——
+        // 正好补上"设模式时视图还没在"这个缺口 ✓。
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("inputMode", """{"cursor":$cursor}""")
+        }
     }
 
     fun sendKey(name: String, mods: List<String> = emptyList()) {
