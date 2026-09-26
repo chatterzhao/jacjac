@@ -1121,3 +1121,62 @@ sips --cropOffset <y> <x> -c <高> <宽> shot.png --out c.png       # 那一条�
 ⇒ 而 `(775,279)` 正好是我那次点击落到的点 ✓ —— **两条独立路径对上了** ✓。
 ⇒ `'zsh' 无已知结构化接入，用 L4` ✓ 也正是**转录视图为空**的原因 ✓
 （与转录那句"还没有已验证支持结构化的 CLI"**互相印证** ✓）。
+
+## 二十七、注入落点、屏幕区时延、`acws.py` 用法（2026-09-26 ✓✓✓）
+
+### ⚠️⚠️ **键盘注入的落点 = 宿主【当前前台窗口】—— 不是 tmux 里的那个终端**
+
+**实测（两次对照，判据是文件系统 ＋ `osascript`）：**
+
+| 步骤 | 宿主前台 | 结果 |
+|---|---|---|
+| `acws.py … "text echo AAAA" "key Return"` | **Terminal** | 终端里真的出现 `echo AAAA` ＋ 输出 `AAAA` ✓ |
+| `acws.py … "text echo $PATH > /tmp/p445.txt" "key Return"` | **Safari** | **文件没生成** ✗（那串字进了 Safari） |
+
+⇒ **同一段代码、同一条命令，只因前台不同，落点就不同。**
+
+**判据（一条命令）**：
+
+```bash
+osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true'
+```
+
+**这意味着**（对用户是真问题）：
+用户以为"我在 AirControl 的终端里打字 ⇒ 字进 tmux"，
+而实际是"字进**宿主当前前台窗口**" ⇒
+他切去浏览器查个东西、回来再打字 ⇒ **字进了浏览器**
+（可能触发搜索、甚至提交表单）✗。
+
+**而 `click` 没有这个问题** ✓：它按**绝对坐标**点（`屏幕点=(775,279)`），
+与该窗口是否在前**无关**。⇒ **鼠标稳、键盘漂。**
+
+**修法方向**：
+1. 注入前把目标终端窗口**激活**（daemon 既然管着那个 tmux pane，就能记下它的窗口）；
+2. 或者至少**说清楚** —— 项目已有"能力必须可见"（`integration-strategy.md §4`），
+   在 attach 时推一条"键盘会去当前前台窗口"；
+3. 顺手：`MacHostInput.typeText` 开头 `if (!trusted || value.isEmpty()) return`
+   **早退不留痕** ✗ ⇒ 建议补一行（`click`/`text`/`key` 都有日志，唯独这里没有）。
+
+### ⚠️ 屏幕区的画面是**异步**的 —— 别"拍一张就走"
+
+**实测**：`text` 注入**确实生效**（终端里执行了 `echo AAAA` ✓），
+而我**同一秒**截的图里**还没有它** ✗ ⇒ 差点判成"没生效"。
+
+⇒ 屏幕通道是 `@5fps` 推流 ⇒ 画面**滞后**。
+⇒ 判"注入有没有落地"**要用日志**（`打字 N 个字符：…` 是即时的 ✓），
+   或者**等画面真的换了**（隔几秒再拍一张对比），**别用单张截图**。
+
+### `acws.py` 的正确用法（错三次才写下来）
+
+```bash
+python3 scripts/acws.py <host> <port> <pin> "text echo hi442" "key Return"
+```
+
+- **每条命令用一个引号包起来** ✓ —— `cmds = sys.argv[4:]`，**每个 argv 是一条命令**
+  （写成 `text "echo hi"` 会被拆成两条 ⇒ 发出去的是**空串** ✗）。
+- **在本机跑用 `127.0.0.1`** ✓；`10.0.2.2` 只在**模拟器内部**有意义 ✗（在外面连必然 timeout）。
+- 命令词汇：`click <nx> <ny> [按钮]` / `move <nx> <ny>` / `text <文字>` /
+  `combo <ctrl+shift> <文字>` / `key <键名> [修饰键]` / `read [秒]`。
+- **它退出时会发 `/screen detach`** ⇒ 会把 App 那边的画面也断掉 ⇒ 测完要重新 attach。
+- 查日志时**grep 词表要含「按键」** ✗ —— 我曾用 `打字|点击|attach|detach` 过滤，
+  于是把 `按键 Return` 那行漏掉，误判成"key 没有日志"。
