@@ -1269,3 +1269,31 @@ V8 在另一条线程上造同样的事件 → 非 null ✓ → (420,420) ✓ �
   Linux 视会话类型（X11 有 `_NET_ACTIVE_WINDOW`；Wayland 受限）。
 
 ⇒ ⚠️ **而 objective 的范围正是 macOS / Linux** ⇒ **这条缺口值得优先补** ✓。
+
+### §27 升级：从"观察"到**受控实验**（2026-09-26 ✓✓✓）
+
+**同一条命令、同一份代码，只改【宿主前台】**：
+
+| 宿主前台 | 命令 | 判据（文件系统） |
+|---|---|---|
+| **Safari** | `text echo $PATH > /tmp/p445.txt` ＋ `key Return` | **文件没生成** ✗ |
+| **Terminal** | `text echo hi450 > /tmp/p450.txt` ＋ `key Return` | **文件生成了，内容 `hi450`** ✓ |
+
+⇒ **「键盘注入的落点由宿主前台决定」—— 证明 ✓**（不再是"两次观察凑巧"）。
+
+**而 daemon 自己在日志里就把这件事说清了** ✓（本次新加的 `foregroundInfo()`）：
+
+```
+11:57:57 [daemon] /screen 前台窗口：Terminal —— **键盘（text/key）会注进这里**，
+                  不是你在 AirControl 里看到的那个终端（见 docs/testing.md §27）
+11:58:00 [daemon] /screen 打字 26 个字符：echo hi450 > /tmp/p450.txt
+11:58:01 [daemon] /screen 按键 Return
+```
+
+**复现方法**（三步）：
+
+```bash
+osascript -e 'tell application "Terminal" to activate'      # ① 把前台切到终端
+python3 scripts/acws.py 127.0.0.1 18080 <pin> "text echo hi450 > /tmp/p450.txt" "key Return"
+ls -l /tmp/p450.txt                                          # ③ 有 ⇒ 落点对；没有 ⇒ 前台不是终端
+```
