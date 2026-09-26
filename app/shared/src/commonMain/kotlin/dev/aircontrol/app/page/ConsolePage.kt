@@ -1183,29 +1183,44 @@ internal class ConsolePage : Pager() {
                     vif({ ctx.screenCanClick }) {
                         View {
                             attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                            for (k in listOf(
-                                "ESC" to "ESC", "TAB" to "TAB",
-                                "←" to "LEFT", "↑" to "UP", "↓" to "DOWN", "→" to "RIGHT",
-                                "↵" to "ENTER",
-                            )) {
-                                keyButton(k.first, ctx, k.second) {
-                                    ctx.screenRef?.view?.sendKey(k.second, ctx.screenMods())
-                                }
-                            }
-                            // 修饰键：**Shift+Tab / Ctrl+C 这类才是有用的那半边** ✓
+                            // ⭐⭐ **与终端页同一套按键、同一套排法** ✓✓（2026-09-26 按用户要求统一 ✓）：
+                            // 用户原话「**虚拟键盘按键与终端模式页面布局一样**」✓。
+                            // 当初这两条键条是**故意分开**的 ✓（注释：两条通道去向不同、怕用户
+                            // 说不清按的 ESC 去了哪儿 ✗）—— 那个顾虑现在由**焦点提示**兜住了 ✓
+                            //（顶部会写「键盘输入 → 屏幕区 / 终端 ✓」✓），所以布局可以统一 ✓。
+                            // ⚠️ 但**通道与修饰键状态仍然各用各的** ✓：这里发的是屏幕通道
+                            //（`ctx.screenRef…sendKey` ✓）、用的是 `screenShiftOn/…` ✓。
                             //
-                            // ⚠️ 与终端那条键条**不共用状态**（`ctx.screenShiftOn` 等是独立字段）——
-                            // 两条通道去向不同，共用一个开关会变成「给终端加了 Shift，
-                            // 屏幕这边也跟着变」，而用户根本看不出发生了什么 ✗。
-                            //
-                            // ⚠️ **必须独占一行**：父容器是横向的，直接塞进来会和主键条
-                            // 拼成一行 —— 真机实测（2026-09-23）：`SHIFT` 勉强露在最右边，
-                            // **CTRL / ALT 被整个挤出屏幕** ✗（看不见 = 点不到 = 白做 ✓→✗）。
-                            // 用 column 包一层就不会被父容器的方向摆布 ✓。
+                            // ⚠️⚠️ **两行必须用 column 包住** ✓✓（2026-09-26 实测踩到 ✓）：
+                            // 父容器是**横向**的 ✗ —— 直接把两个 `View` 塞进来，它们会**并排**
+                            // （实测截图：`ESC SHIFT ↑ END PGUP` 与 `TAB CTRL ALT` 挤成了一行 ✗）。
+                            // 这一条老注释里早就写过（"必须独占一行" ✓），换布局时**照做**就行 ✓。
                             View {
-                                attr { flexDirectionColumn(); marginTop(4f) }
+                                attr { flexDirectionColumn() }
+                            // 第一行：ESC · SHIFT · ↑ · END · PGUP（与终端第一行一致 ✓）
+                            View {
+                                attr { flexDirectionRow(); alignItemsCenter() }
+                                keyButton("ESC", ctx, "ESC") {
+                                    ctx.screenRef?.view?.sendKey("ESC", ctx.screenMods())
+                                }
                                 modifierButton("SHIFT", ctx.screenShiftOn, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenShiftOn = !ctx.screenShiftOn
+                                }
+                                keyButton("↑", ctx, "UP") {
+                                    ctx.screenRef?.view?.sendKey("UP", ctx.screenMods())
+                                }
+                                keyButton("END", ctx, "END") {
+                                    ctx.screenRef?.view?.sendKey("END", ctx.screenMods())
+                                }
+                                keyButton("PGUP", ctx, "PAGEUP") {
+                                    ctx.screenRef?.view?.sendKey("PAGEUP", ctx.screenMods())
+                                }
+                            }
+                            // 第二行：TAB · CTRL · ALT · ← · ↓ · → · ↵（与终端第二行一致 ✓）
+                            View {
+                                attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
+                                keyButton("TAB", ctx, "TAB") {
+                                    ctx.screenRef?.view?.sendKey("TAB", ctx.screenMods())
                                 }
                                 modifierButton("CTRL", ctx.screenCtrlOn, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenCtrlOn = !ctx.screenCtrlOn
@@ -1213,6 +1228,19 @@ internal class ConsolePage : Pager() {
                                 modifierButton("ALT", ctx.screenAltOn, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenAltOn = !ctx.screenAltOn
                                 }
+                                keyButton("←", ctx, "LEFT") {
+                                    ctx.screenRef?.view?.sendKey("LEFT", ctx.screenMods())
+                                }
+                                keyButton("↓", ctx, "DOWN") {
+                                    ctx.screenRef?.view?.sendKey("DOWN", ctx.screenMods())
+                                }
+                                keyButton("→", ctx, "RIGHT") {
+                                    ctx.screenRef?.view?.sendKey("RIGHT", ctx.screenMods())
+                                }
+                                keyButton("↵", ctx, "ENTER") {
+                                    ctx.screenRef?.view?.sendKey("ENTER", ctx.screenMods())
+                                }
+                            }
                             }
                         }
                     }
