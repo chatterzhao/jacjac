@@ -3612,7 +3612,14 @@ internal class ConsoleCtx(private val pagerId: String) {
             terminalStatus = ""
             AirClient.disconnectAndRevoke(id)
             if (connectTarget == id) connectPhase = ConnectPhase.IDLE
-            status = "已断开，并撤销了本机授权。下次连接要用执行端上的新连接码。"
+            // ⚠️⚠️ **这句原来只对【临时码】成立** ✗（2026-09-26 修 ✓）：
+            // 原文是「…下次连接要用执行端上的新连接码。」✗ —— 可执行端用 `--pin` 启动时
+            // 给的是**永久码** ✓（不过期、不轮换 ✓）⇒ **断开撤销的是【设备授权】，码本身没变** ✓。
+            // 实测：断开后用【同一个码】重连，直接「已授权设备」连上了 ✓ ⇒ 那句会误导用户
+            //（他会以为码变了、跑去执行端找新码 ✗）。
+            // ⇒ 改成**两种模式都成立**的说法 ✓（与 round 344 手机端那句同一个处理 ✓）。
+            status = "已断开，并撤销了本机授权。下次连接需要重新确认；" +
+                "如果用的是临时码，还要回执行端取一个新的。"
         }
     }
 
