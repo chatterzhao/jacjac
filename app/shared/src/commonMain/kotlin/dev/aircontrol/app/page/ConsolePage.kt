@@ -4217,6 +4217,8 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
             // 通道认证也要带上设备令牌：连接码是一次性的，/ws 已经用掉了它
             deviceId(loadOrCreateDeviceId())
             token(loadDeviceToken("${ctx.activeHost}:${ctx.activePort}"))
+            // 把"有没有浮层"告诉原生侧 ✓（自绘浮层不接管返回键 ✗，见 AirTerminalAttr.overlayOpen 的注释 ✓）
+            overlayOpen(ctx.pendingConfirm != null)
         }
         event {
             // 通道自己的状态（「终端已连接/已断开」）单独放，

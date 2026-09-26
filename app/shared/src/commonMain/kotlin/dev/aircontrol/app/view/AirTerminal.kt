@@ -96,6 +96,20 @@ class AirTerminalAttr : Attr() {
         "pin" with value
         return this
     }
+
+    /**
+     * 页面上**有没有自绘浮层**（确认框）盖着 ✓。
+     *
+     * ⚠️ 为什么要把它报给原生侧 ✗✓（2026-09-26 修 ✓）：**自绘浮层不接管返回键** ✗ ——
+     * 用户在确认框上按 Back，**不会取消对话框**，而是**穿透到 Activity ⇒ 直接退出 app** ✓
+     * （实测：退到 Android 桌面 ✓，还顺带把终端连接也拆了 ✓）。
+     * Activity 读不到 Kuikly 的状态 ✗，所以借这个**无条件存在**的视图把状态带出去 ✓
+     * （app 本来就用 `setProp` 给原生视图传值 ✓，不必新建桥 ✓）。
+     */
+    fun overlayOpen(value: Boolean): AirTerminalAttr {
+        "overlayOpen" with value
+        return this
+    }
 }
 
 /** 终端事件：连接状态 + 粘滞修饰键状态。 */

@@ -115,6 +115,11 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             maybeConnect()
             true
         }
+        "overlayOpen" -> {
+            // 只是个"中转站"：Kuikly 侧把浮层状态带出来 ✓，Activity 的 onBackPressed 读它 ✓。
+            OverlayGate.open = propValue as? Boolean ?: false
+            true
+        }
         "deviceId" -> {
             deviceId = propValue as? String ?: ""
             maybeConnect()
@@ -742,4 +747,16 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         const val MAX_TEXT_SIZE = 44f
         const val DEFAULT_BG = 0xFF14171A.toInt()
     }
+}
+
+/**
+ * 「页面上有没有自绘浮层」这个状态要跨到 Activity 去 ✓。
+ *
+ * ⚠️ 为什么需要它 ✗✓（2026-09-26 修 ✓）：自绘浮层**不接管返回键** ✗ ——
+ * 确认框开着时按 Back 会**穿透到 Activity ⇒ 直接退出 app** ✓（实测 ✓）。
+ * Kuikly 的状态在页面侧 ✓，Activity 读不到 ✗ ⇒ 用它当中转 ✓。
+ */
+internal object OverlayGate {
+    @Volatile
+    var open: Boolean = false
 }

@@ -133,6 +133,20 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
     /** 一次上传的上限（64MB ✓）：超过它读进内存会 OOM ✗。执行端那边另有 256MB 上限 ✓。 */
     private val MAX_UPLOAD_BYTES = 64L * 1024 * 1024
 
+    /**
+     * ⚠️ **自绘浮层要吃掉返回键** ✓✓（2026-09-26 修 ✓）。
+     *
+     * 实测：确认框【断开连接？】开着时按 Back ✗ —— **对话框不会被取消**，
+     * 而是**穿透到这里 ⇒ 直接退出 app** ✓（退到 Android 桌面 ✓，还顺带把终端连接拆了 ✓）。
+     * 这里挡一下：**浮层开着就不退**（用户点「取消」即可 ✓，出口是明确的 ✓）；
+     * **没浮层时照旧交给系统** ✓（无浮层时 Back 退出是正常行为 ✓，不能改 ✗）。
+     */
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (OverlayGate.open) return
+        super.onBackPressed()
+    }
+
     override fun onPostResume() {
         super.onPostResume()
         if (hasPendingPickedImage) {
