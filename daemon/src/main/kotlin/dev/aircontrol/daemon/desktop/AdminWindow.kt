@@ -756,7 +756,15 @@ object AdminWindow {
         }
 
         // [refresh] 定义好了 ✓ → 把「重新检测」接上 ✓（它本来就会重读状态并重画 ✓）
-        recheckCaps = { refresh() }
+        recheckCaps = {
+            // ⚠️ **点了必须有反馈** ✗✓（2026-09-26 手工走查发现 ✓）：
+            // 第一版就是 `refresh()` ✓ —— 而"什么都没变"的时候界面**一模一样** ✗，
+            // 用户根本不知道这一下有没有生效 ✓（"点了没反应"是最容易被当成坏掉的一种 ✓）。
+            refresh()
+            lastHint = "已重新检测 ✓ —— 结果没变的话，说明系统那边还是老样子 ✓；" +
+                "改完「系统设置」要**重启执行端**才生效 ✓（下面有按钮 ✓）"
+            renderCard(record?.port)
+        }
 
         startBtn.addActionListener {
             startBtn.isEnabled = false

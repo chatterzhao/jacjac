@@ -262,7 +262,15 @@ internal class MacHostInput : HostInput {
     }.getOrDefault(false)
 
     override val permissionSettings: String?
-        get() = if (trusted) null else ACCESSIBILITY_SETTINGS_URL
+        // ⚠️⚠️ **"已授权"不等于"这一页没用"** ✗✓（2026-09-26 修，手工走查发现 ✓）：
+        // 原来写的是 `if (trusted) null else …` ✗ —— 于是**只要 `AXIsProcessTrusted()` 说 true** ✓，
+        // 这一页的地址就被吞成 null ✓。可我们现在**正处在**那个反例上 ✓✓：
+        // `trusted == true` ✓（系统说已授权），**而注入实测投不进去** ✗ →
+        // 能力位如实报不可用 ✓ → 界面于是给出「去开权限」✓ → **而它手里是 null** ✗ →
+        // 点了只能弹一句"执行端没给这一页的地址" ✓（一条**死胡同** ✓，正是用户最需要出路的时候 ✗）。
+        // 现在：**永远把地址交出去** ✓ —— 用不用它由调用方决定 ✓
+        //（`Main.kt` 只在能力**不可用**时才取这一项 ✓）。
+        get() = ACCESSIBILITY_SETTINGS_URL
 
     /** 认不认得这个名字 ✓ —— 直接问那张键码表 ✓（[macKeyCode] ✓），**不另抄一份** ✗。 */
     override fun knowsKey(name: String): Boolean = macKeyCode(name) != null
