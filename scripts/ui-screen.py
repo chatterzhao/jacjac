@@ -225,52 +225,25 @@ def main():
 
     dlg = blocking_dialog(g)
     if dlg is not None:
-        print("[1.5] 有挡路的东西，它的关闭在 (%d,%d)" % (dlg[0][1], dlg[0][2]))
-        # 先把它拍下来再关（2026-09-26 加）：上次直接按 BACK，模态连同 App 一起没了，
-        # 事后想看它是什么都看不到。
+        # ⚠️⚠️ **2026-09-26 降级：只记录，不动手。**
+        #
+        # 原来这里会"按 BACK"或"按它的第 2 格"去关这个"挡路模态" —— 两条路都错过：
+        #   * 按 BACK ⇒ 把整个 App 退到后台（前台变 SearchActivity、排数变 0）；
+        #   * 按第 2 格 ⇒ 实测按的是控制台里一颗正常按钮，什么也关不掉。
+        #
+        # 而更要紧的是：**这个判据本身可能是误报** ——
+        # 实测 `am force-stop` 全新启动之后（设置面板必然不在），
+        # `row1 (982,147)` / `row2 (84,208)(216,208)` / `row4 (125,272)(990,292)`
+        # **一字不差地还在** ⇒ 那些是**控制台的正常布局**，不是模态。
+        #
+        # ⇒ 控制台本来就没有"挡路模态"，这一步就不该存在。
+        # ⇒ 改成：发现了就**存图 + 打印坐标**，然后继续往下做；
+        #    真遇到点不动，让后面自然失败并打印现场（这条规矩早就有了）。
         with open("/tmp/ui_modal.png", "wb") as _f:
             _f.write(subprocess.run([ADB, "exec-out", "screencap", "-p"],
                                     capture_output=True).stdout)
-        print("      已存 /tmp/ui_modal.png（先读再关）")
-        # 别用 BACK —— 实测它会把 App 整个退到后台（模态是整屏状态时）。
-        # 改成"把本 App 拉回前台"：这既是回到 App，也常顺手把整屏模态收掉。
-        # ⭐ **点那一格自己，不要按 BACK**（2026-09-26 改）：
-        # 存图之后才看清 —— 那个"挡路模态"其实是【设置面板】（整屏页），
-        # 而它那一行的第 2 格就是右上角的【关闭】按钮。
-        # BACK 会把这个整屏页连同 App 一起退掉（前台变 SearchActivity、排数变 0），
-        # 而点【关闭】只关它自己。
-        _, dx, dy = dlg[0]
-        print("      点它的第 2 格（%d,%d）—— 那是它的【关闭】" % (dx, dy))
-        press(dx, dy)
-        time.sleep(2)
-        ensure_foreground("1.5")
-        time.sleep(1)
-        # ⚠️ **关完模态要【等界面重建完】，不能死等固定秒数** ✗（2026-09-26 改 ✓）。
-        #
-        # 实测：BACK 会把页面级状态改掉 ⇒ `vif` 摘子树重建 ⇒ 有【几秒】整屏是白的 ✗
-        # （`排数 = 0` ✓、截图全白 ✓）。原来这里 `sleep(3)` 就去找顶栏 ✗，
-        # 于是正好落在白屏那几秒里 ⇒ 报"找不到顶栏那一格"✗ 而停手 ✓。
-        #
-        # 现在改成【轮询】：每 2 秒看一次，最多 10 次（20 秒），
-        # 只要顶栏回来了、或模态确实没了，就继续 ✓；一直不回来才停手 ✓。
-        after_dlg = None
-        for _try in range(10):
-            time.sleep(2)
-            after_dlg = cells(dump())
-            if blocking_dialog(after_dlg) is not None:
-                continue                      # 模态还在 ⇒ 再等等 ✓
-            if toolbar_cell(after_dlg) is not None:
-                break                         # 顶栏回来了 ⇒ 界面到位 ✓
-            if view_row(after_dlg)[0] is not None:
-                break                         # 面板在了 ⇒ 也够用 ✓
-        else:
-            after_dlg = cells(dump())
-        print("[1.6] 关后：", end="")
-        report(after_dlg)
-        if blocking_dialog(after_dlg) is not None:
-            print("  ✗ DIALOG_STILL_THERE ⇒ 不往下点（模态在，点了也白点）")
-            return 8
-        g = after_dlg
+        print("      [1.5] 疑似挡路：单格 (%d,%d) —— 只记录不动作（存 /tmp/ui_modal.png）"
+              % (dlg[0][1], dlg[0][2]))
 
     if view_row(g)[0] is None:
         tc = toolbar_cell(g)
