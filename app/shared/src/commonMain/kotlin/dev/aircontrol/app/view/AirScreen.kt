@@ -200,16 +200,30 @@ class AirScreenEvent : Event() {
     fun input(handler: (ScreenInput) -> Unit) {
         register(EVENT_INPUT) {
             val o = it as? JSONObject
+            // ⚠️⚠️ **键名曾经对不上，这里必须读【嵌套】的** ✓✓（2026-09-26 修 ✓）：
+            // 执行端发的是 `{"click":{"available":…,"reason":…,"openSettings":…},
+            // "text":{…},"screen":{…}}` ✓（见 `screenStateFrame` ✓，字段名有单测钉着 ✓），
+            // 而这里原来读的是【扁平键】`canClick` / `clickReason` / `canType` … ✗ ——
+            // 执行端【从不发】这些键 ✓ ⇒ `optBoolean` 全部落到默认值 ✓
+            // ⇒ 界面永远认为"点不动、打不了"✗。
+            // 实测症状（round 349 复现 ✓）：屏幕区底下那行写着「只能看，点不动 ——」✗，
+            // 而**原生侧其实点得动** ✓（`AirScreenRenderView` 按嵌套读 ✓）⇒ 坏的只是那句话 ✓。
+            // 现在：**先读嵌套 ✓，读不到再退回扁平 ✓**（兼容历史发送方 ✓）。
+            val click = o?.optJSONObject("click")
+            val text = o?.optJSONObject("text")
+            val screen = o?.optJSONObject("screen")
             handler(
                 ScreenInput(
-                    canClick = o?.optBoolean("canClick") ?: false,
-                    clickReason = o?.optString("clickReason") ?: "",
-                    canOpenSettings = o?.optBoolean("canOpenSettings") ?: false,
-                    canType = o?.optBoolean("canType") ?: false,
-                    typeReason = o?.optString("typeReason") ?: "",
-                    canCapture = o?.optBoolean("canCapture") ?: true,
-                    captureReason = o?.optString("captureReason") ?: "",
-                    canOpenScreenSettings = o?.optBoolean("canOpenScreenSettings") ?: false,
+                    canClick = click?.optBoolean("available") ?: (o?.optBoolean("canClick") ?: false),
+                    clickReason = click?.optString("reason") ?: (o?.optString("clickReason") ?: ""),
+                    canOpenSettings = click?.optBoolean("openSettings")
+                        ?: (o?.optBoolean("canOpenSettings") ?: false),
+                    canType = text?.optBoolean("available") ?: (o?.optBoolean("canType") ?: false),
+                    typeReason = text?.optString("reason") ?: (o?.optString("typeReason") ?: ""),
+                    canCapture = screen?.optBoolean("available") ?: (o?.optBoolean("canCapture") ?: true),
+                    captureReason = screen?.optString("reason") ?: (o?.optString("captureReason") ?: ""),
+                    canOpenScreenSettings = screen?.optBoolean("openSettings")
+                        ?: (o?.optBoolean("canOpenScreenSettings") ?: false),
                 ),
             )
         }
