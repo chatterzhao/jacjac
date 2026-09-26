@@ -167,6 +167,16 @@ import java.util.concurrent.atomic.AtomicReference
 private const val CAPTURE_TIMEOUT_MS = 5_000L
 
 /**
+ * 连上来时「建会话」那一步的上限 ✓（2026-09-26 加 ✓）。
+ *
+ * 为什么要有 ✗：那一步是**阻塞的子进程调用** ✓（`has-session` + `new-session` ✓）——
+ * 在 macOS / Linux 上几乎瞬间 ✓，而 **Windows 上的 psmux 要现场拉起服务进程** ✓，
+ * 实测能卡好几秒 ✓。没有上限的话，一个卡住的会话管理会把"连接建立"拖住 ✓
+ *（它已经挪到 IO 调度器上 ✓，但**有上限**才算真的隔离 ✓：超了就降级，连接照常 ✓）。
+ */
+private const val ENSURE_SESSION_TIMEOUT_MS = 8_000L
+
+/**
  * 像素通道默认最大宽度。手机屏不需要全分辨率——这是最省事的一档降质，
  * 且不引入任何编码依赖（ADR-10 §4.2）。
  */
@@ -707,28 +717,42 @@ class DaemonServer(
                 return
             }
             clients.add(this)
-            // ⚠️ **这一段里任何一步失败，都不能让连接断掉。**
+            // ⚠️⚠️ **这一段要挪出事件循环** ✗✓（2026-09-26 修 ✓，被 `CodexWiringE2ETest` 抓出来 ✓）：
             //
-            // 实测踩到：没装 tmux 时这里有一处抛异常，整个 auth 协程中断 →
-            // WebSocket 关闭 → 手机上**一直"重连中"** ✗，而用户什么错都看不到。
+            // `ensureSession()` 是**阻塞的**子进程调用 ✓（`has-session` + `new-session` ✓）——
+            // 在 macOS / Linux 上它几乎瞬间返回 ✓（unix socket ✓），所以一直没暴露 ✗；
+            // 而 **Windows 上的 psmux 要现场把服务进程拉起来** ✓ → 这一下能卡**好几秒** ✗✓。
+            // 卡住的不是"这一条连接" ✓ —— 是**整个 Netty 事件循环** ✗✓：
+            // 同一时刻所有连接都收不到任何帧 ✓（真机表现：连上之后好几秒没反应 ✓；
+            // 测试里的表现更干脆：`已经收到的：[]` ✓ —— 连 `Paired` 都没出来 ✓✓）。
             //
-            // 这些是**增强功能**（会话管理、接入层探测），不是连接的前提。
-            // 失败就降级：连接照常建立，缺的那部分在功能上如实报错。
-            runCatching {
-                // 会话要先建出来，接入层才探测得到 pane 里跑的是什么智能体
-                tmux.ensureSession()
-            }.onFailure {
-                // ⚠️ **建不出会话 ≠ 接入层没得选** ✗✓（2026-09-26 修 ✓）：
-                // 原来这两句在**同一个 `runCatching`** 里 ✓ —— Windows 上 `ensureSession()` 必抛
-                //（没有原生 tmux ✓）→ 下面那句 `refreshIntegration()` **根本没跑** ✗✓ →
-                // `integration` 停在初始值 `pty` ✓ → **连 `--integration claude-hooks` 这种显式指定
-                // 都被静默忽略** ✗（真机实测：用例拿到的是 `pty` ✓，而它明明传了 claude-hooks ✓）。
-                // 拆成两段之后：会话管理照旧降级 ✓，而"接入层是谁"仍然按请求/探测给出 ✓。
-                System.err.println("[daemon] 接入层初始化失败（连接继续，相关功能降级）：$it")
+            // 所以：**放到 IO 调度器上，并给一个上限** ✓ ——
+            // 会话管理是增强功能 ✓，绝不能拿它去堵连接 ✓（同上面那段"失败也要继续"的道理 ✓）。
+            launch(Dispatchers.IO) {
+                runCatching {
+                    withTimeoutOrNull(ENSURE_SESSION_TIMEOUT_MS) { tmux.ensureSession() }
+                }.onFailure {
+                    // ⚠️ **建不出会话 ≠ 接入层没得选** ✗✓（2026-09-26 修 ✓）：
+                    // 原来这两句在**同一个 `runCatching`** 里 ✓ —— Windows 上 `ensureSession()` 必抛
+                    //（没有原生 tmux ✓）→ 下面那句 `refreshIntegration()` **根本没跑** ✗✓ →
+                    // `integration` 停在初始值 `pty` ✓ → **连 `--integration claude-hooks` 这种显式指定
+                    // 都被静默忽略** ✗（真机实测：用例拿到的是 `pty` ✓，而它明明传了 claude-hooks ✓）。
+                    // 拆成两段之后：会话管理照旧降级 ✓，而"接入层是谁"仍然按请求/探测给出 ✓。
+                    System.err.println("[daemon] 接入层初始化失败（连接继续，相关功能降级）：$it")
+                }
+                runCatching { refreshIntegration() }
+                    .onFailure { System.err.println("[daemon] 接入层判定失败（连接继续）：$it") }
+                // 会话建出来之后**补推**一次能力位与会话清单 ✓ ——
+                // 上面先推的那两份是"还没建会话"时的快照 ✓，不补的话手机要等下一次事件才看到 ✓。
+                runCatching { sendJson(integration.toCapabilities()) }
+                    .onFailure { System.err.println("[daemon] 补推 capabilities 失败：$it") }
+                runCatching { pushSessions() }
+                    .onFailure { System.err.println("[daemon] 补推会话清单失败：$it") }
+                runCatching { sendJson(agentSnapshot()) }
+                    .onFailure { System.err.println("[daemon] 补推智能体清单失败：$it") }
             }
-            runCatching { refreshIntegration() }
-                .onFailure { System.err.println("[daemon] 接入层判定失败（连接继续）：$it") }
-            // 先告诉手机「本机智能体能提供什么」，UI 据此适配（ADR-8）
+            // 先告诉手机「本机智能体能提供什么」，UI 据此适配（ADR-8）。
+            // ⚠️ 这一份是**立刻**推的 ✓（不等会话 ✓）—— 连接建立后第一帧就该有能力位 ✓。
             runCatching { sendJson(integration.toCapabilities()) }
                 .onFailure { System.err.println("[daemon] 推 capabilities 失败：$it") }
             // 会话清单是快照帧（protocol.md §2）：整体覆盖，不靠回放
