@@ -587,6 +587,35 @@ object AdminWindow {
         }
 
         /** 权限区的一行 ✓：✅/⚠️ + 小字说明 + **缺的时候才出现的「去开权限」** ✓（点开**对应**那一页 ✓）。 */
+        /**
+         * **红底白字的按钮** ✓✓（用户要求 ✓）。
+         *
+         * ⚠️ 在 macOS 上直接 `background = 红` **不生效** ✗✓ —— Aqua 外观的 ButtonUI
+         * 会**忽略** background ✓（画的是系统样式 ✓）。要让它生效，得把 UI 换成
+         * `BasicButtonUI` ✓ —— 这是 Swing 里的老办法 ✓，换完 background/foreground 才作数 ✓。
+         */
+        fun dangerButton(text: String, onClick: () -> Unit): JButton = JButton(text).apply {
+            ui = javax.swing.plaf.basic.BasicButtonUI()
+            background = java.awt.Color(0xD9, 0x36, 0x36)
+            foreground = java.awt.Color.WHITE
+            isOpaque = true
+            isContentAreaFilled = true
+            isBorderPainted = false
+            isFocusPainted = false
+            font = font.deriveFont(Font.BOLD, 11f)
+            margin = java.awt.Insets(3, 10, 3, 10)
+            addActionListener { onClick() }
+        }
+
+        /**
+         * 「重新检测」按下时做什么 ✓ —— **先声明、后赋值** ✓✓（2026-09-26 加）。
+         *
+         * 为什么绕这一下 ✗：Kotlin 的**局部函数不能前向引用** ✗ ——
+         * 按钮是在 [capsRow] 里造的（靠前 ✓），而它要调的 [refresh] 定义在**后面** ✓。
+         * 所以用一个先声明为空、等 [refresh] 定义好再赋值的 lambda ✓。
+         */
+        var recheckCaps: () -> Unit = { }
+
         fun capsRow(title: String, ok: Boolean, desc: String, reason: String, url: String?): JPanel {
             val row = JPanel(BorderLayout(8, 0))
             row.isOpaque = false
@@ -619,8 +648,21 @@ object AdminWindow {
                 if (reason.isNotBlank()) toolTipText = "<html><body style='width:420px'>$reason</body></html>"
             })
             row.add(left, BorderLayout.CENTER)
-            if (!ok && !deadEnd) {
-                row.add(JButton("去开权限").apply { addActionListener { openSettings(url) } }, BorderLayout.EAST)
+            // ⚠️ **没授权时，这一行右侧给两个按钮** ✓✓（2026-09-26 用户要求 ✓：
+            // "每个权限行，自右侧，当权限没有授权显示两个按钮 ✓。仅仅当权限没授权时显示 ✓。
+            //  建议用红色背景、白色字体的按钮 ✓"）——
+            // **授权了就不显示** ✗（不占地方、也不制造"这里有活儿要干"的错觉 ✓）。
+            //
+            // 两个按钮各管一件事 ✓：
+            //   「去开权限」= 打开**这一条**对应的系统设置页 ✓（两条各开各的 ✓，不指错门 ✓）
+            //   「重新检测」= 立刻再看一遍 ✓（不用等下一次刷新、也不用重启窗口 ✓）
+            if (!ok) {
+                val buttons = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0)).apply {
+                    isOpaque = false
+                    add(dangerButton("去开权限") { openSettings(url) })
+                    add(dangerButton("重新检测") { recheckCaps() })
+                }
+                row.add(buttons, BorderLayout.EAST)
             }
             return row
         }
@@ -638,7 +680,7 @@ object AdminWindow {
                 // 这样他去设置里能一眼对上，不用猜"屏幕录制"在哪个分类下 ✓。
                 capsPanel.add(
                     capsRow(
-                        "录屏与系统声音",
+                        "录屏与系统录音",
                         caps.screenOk,
                         "「看画面」要用它 —— 不开就看不到那台电脑的画面。",
                         caps.screenReason,
@@ -712,6 +754,9 @@ object AdminWindow {
             // 就以为那个开关管画面 ✗ → 怎么对都对不上 ✓。现在**并列两行** ✓，缺哪个一目了然 ✓。
             renderCaps(caps)
         }
+
+        // [refresh] 定义好了 ✓ → 把「重新检测」接上 ✓（它本来就会重读状态并重画 ✓）
+        recheckCaps = { refresh() }
 
         startBtn.addActionListener {
             startBtn.isEnabled = false

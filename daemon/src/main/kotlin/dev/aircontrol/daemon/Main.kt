@@ -3675,8 +3675,15 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
     // 现在：macOS 照旧问系统权限 ✓（只有它走 TCC ✓）；**别的平台真去试着建一个采集器** ✓ ——
     // 建不起来（比如服务会话里 `GetSystemMetrics` 返回 0x0 ✓）就**如实说不** ✓。
     val osName = System.getProperty("os.name").orEmpty()
+    // ⚠️⚠️ **"不知道"不许算成"已授权"** ✗✓（2026-09-26 修，用户实测 ✓）：
+    // 用户原话："录屏与系统录音、辅助功能都没授权，但是服务端显示录屏授权了 ✓"。
+    // 病根就在这一行：原来写的是 `screenPerm != false` ✗ ——
+    // 而**上面那段注释自己就写着**"`permissionGranted()` 的语义是**不确定 = null**" ✓ →
+    // `null != false` 是 `true` ✓ → 于是**每次问不出结果，都显示成"已授权"** ✗✓。
+    // 现在：**只有正面确认（== true）才 ✅** ✓；`null`（不确定）走 ⚠️ + 让人点「重新检测」✓ ——
+    // 这是**安全的方向** ✓（宁可让人多确认一次，也不能让人以为权限好了 ✗）。
     val screenOk = if (osName.startsWith("Mac")) {
-        screenPerm != false
+        screenPerm == true
     } else {
         runCatching { dev.aircontrol.daemon.screen.defaultNativeCapturer(320) }.isSuccess
     }
@@ -3687,11 +3694,19 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
         textReason = text.reason,
         settingsUrl = if (click.available && text.available) null else server.permissionSettingsUrl(),
         screenOk = screenOk,
-        screenReason = if (screenOk) {
-            ""
-        } else {
-            "缺「屏幕录制」权限（**和「辅助功能」不是同一个** ✗）：系统设置 → 隐私与安全性 → " +
-                "屏幕录制 → 勾上 AirControl（给完要**重启执行端**才生效 ✓）"
+        screenReason = when {
+            screenOk -> ""
+            // **不确定**这一档要说清楚 ✓：macOS 的授权是**按启动执行端的那个 App** 算的 ✓，
+            // 所以"系统设置里 AirControl 那条是关的"与"这个进程其实采得到"**可以同时成立** ✓✓
+            //（2026-09-26 实测：两个 API 在两种上下文里都返回 true ✓，实拍也都拿到了真画面 ✓）。
+            screenPerm == null ->
+                "**没问出结果** ✗ —— 不能确定录屏权限到底有没有 ✓。点「重新检测」再看一次 ✓。\n" +
+                    "⚠️ 另外：macOS 的授权是按**启动执行端的那个 App** 算的 ✓ —— " +
+                    "系统设置里「AirControl」那条**可能是关的** ✓，而这个进程其实采得到 ✓；" +
+                    "以**画面真的能看到**为准 ✓。"
+            else ->
+                "缺「录屏与系统录音」权限（**和「辅助功能」不是同一个** ✗）：" +
+                    "系统设置 → 隐私与安全性 → 屏幕录制 → 勾上 AirControl（给完要**重启执行端**才生效 ✓）"
         },
         screenSettingsUrl = if (screenOk) null else dev.aircontrol.daemon.screen.SCREEN_RECORDING_SETTINGS_URL,
     )
