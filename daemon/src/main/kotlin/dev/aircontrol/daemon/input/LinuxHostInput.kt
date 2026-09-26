@@ -166,7 +166,54 @@ internal class LinuxHostInput : HostInput {
         }.getOrElse { "光标自检：抛了 ✗（${it::class.simpleName}）" }
     }
 
-    override fun foregroundInfo(): String = ""
+    /**
+     * **"这会儿前台是谁"** ✓✓（2026-09-26 加 —— 补上 Linux 这一格 ✓）。
+     *
+     * 为什么必须有它 ✗：`text` / `key` 的落点**由系统前台决定** ✗，
+     * 而用户以为"字会进我在 AirControl 里看到的那个终端" ✓。
+     * 实测（两次对照 ＋ 一次受控实验，见 `docs/testing.md` §27）：
+     * 前台是终端 ⇒ 命令真的执行了 ✓；前台是浏览器 ⇒ 同一段代码把那串命令**打进了浏览器** ✗。
+     *
+     * ⇒ 有了这行日志 ✓：以后任何"注入了却没反应 / 注进了别处"，
+     *   第一眼看日志就知道**前台是谁** ✓ —— 与 macOS / Windows 那两格同一个目的 ✓。
+     *
+     * 实现：X11 下问 `_NET_ACTIVE_WINDOW` 拿到窗口 id ✓，再取它的标题 ✓。
+     * 为什么用 `xprop` 子进程 ✗ —— 与 macOS 那份用 `osascript` 同一个思路 ✓：
+     * **不引入新依赖** ✓（`xprop` 属于 `x11-utils`，桌面发行版基本都有 ✓）、**不写原生代码** ✓，
+     * 而这件事**一个 attach 只问一次** ✓ ⇒ 一个子进程的代价可以接受 ✓。
+     *
+     * ⚠️ **Wayland 下拿不到** ✗（`xprop` 读的是 X11 的 root 属性 ✓）⇒ 返回空串 ✓（**不冒充** ✓，
+     *    与 [why] 那段对本平台局限的处理方式一致 ✓）。
+     *
+     * @return 一行人能读的说明 ✓；拿不到就返回空串 ✓（调用方会跳过这一行 ✓）。
+     */
+    override fun foregroundInfo(): String {
+        if (size == null) return "" // headless / Wayland / DISPLAY 没设 ⇒ 没有"前台窗口"可言 ✓
+        return runCatching {
+            val rootLine = xprop("-root", "_NET_ACTIVE_WINDOW")
+            // 形如：`_NET_ACTIVE_WINDOW(WINDOW): window id # 0x3400007`
+            val id = Regex("0x[0-9a-fA-F]+").find(rootLine)?.value ?: return@runCatching ""
+            val nameLine = xprop("-id", id, "_NET_WM_NAME", "WM_NAME")
+            // 形如：`_NET_WM_NAME(UTF8_STRING) = "Firefox"` 或 `WM_NAME(STRING) = "Firefox"`
+            val title = Regex("\"([^\"]*)\"").find(nameLine)?.groupValues?.get(1)
+            if (title.isNullOrBlank()) {
+                // 有窗口但读不到标题：也别说空话 ✓ —— 至少把 id 报出来 ✓。
+                "前台窗口：窗口 $id（标题读不到 ✗）—— **键盘（text/key）会注进这里**（见 docs/testing.md §27）"
+            } else {
+                "前台窗口：$title —— **键盘（text/key）会注进这里**，" +
+                    "不是你在 AirControl 里看到的那个终端（见 docs/testing.md §27）"
+            }
+        }.getOrElse { "" } // 拿不到就别冒充 ✓（调用方会跳过这一行 ✓）
+    }
+
+    /** 跑一次 `xprop`，拿它的输出 ✓（超时 2 秒 ✓，拿不到就空串 ✓）。 */
+    private fun xprop(vararg args: String): String = runCatching {
+        val p = ProcessBuilder(listOf("xprop") + args).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().use { it.readText() }.trim()
+        p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+        out
+    }.getOrDefault("")
+
 
     /** **这个 JVM 有没有 X11 版的 AWT 库** ✓（headless 版 JDK 就是缺它 ✓）。 */
     private fun hasXawtLib(): Boolean = runCatching {
