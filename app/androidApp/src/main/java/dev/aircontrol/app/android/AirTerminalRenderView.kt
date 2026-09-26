@@ -115,6 +115,11 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             maybeConnect()
             true
         }
+        "connected" -> {
+            // 和 overlayOpen 一样只是"中转站"：Activity 的 onBackPressed 读它 ✓。
+            OverlayGate.connected = propValue as? Boolean ?: false
+            true
+        }
         "overlayOpen" -> {
             // 只是个"中转站"：Kuikly 侧把浮层状态带出来 ✓，Activity 的 onBackPressed 读它 ✓。
             OverlayGate.open = propValue as? Boolean ?: false
@@ -765,4 +770,8 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 internal object OverlayGate {
     @Volatile
     var open: Boolean = false
+
+    /** 是否连着机器 ✓。连着时 Back 只退后台（否则会同时断掉 /ws 与 /term ✗）。 */
+    @Volatile
+    var connected: Boolean = false
 }

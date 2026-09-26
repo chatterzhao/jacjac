@@ -143,7 +143,15 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
      */
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (OverlayGate.open) return
+        if (OverlayGate.open) return                 // 浮层开着 ⇒ 不退（用户点「取消」即可 ✓）
+        // ⚠️ **连着机器时，Back 只退后台、不退出** ✓✓（2026-09-26 加 ✓）：
+        // 退出会**同时断掉 `/ws` 与 `/term`** ✗，而用户往往只是想"先干点别的" ✓；
+        // 退后台则连接留着 ✓，回来还在原处 ✓。
+        // **没连着时保持 Android 惯例** ✓（主界面返回即退出 ✓，不能一起改掉 ✗）。
+        if (OverlayGate.connected) {
+            moveTaskToBack(true)
+            return
+        }
         super.onBackPressed()
     }
 

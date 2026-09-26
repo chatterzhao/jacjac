@@ -125,6 +125,19 @@ class AirTerminalAttr : Attr() {
      * Activity 读不到 Kuikly 的状态 ✗，所以借这个**无条件存在**的视图把状态带出去 ✓
      * （app 本来就用 `setProp` 给原生视图传值 ✓，不必新建桥 ✓）。
      */
+    /**
+     * 当前**是否连着机器** ✓（`/ws` 那条连接 ✓）。
+     *
+     * ⚠️ 为什么要报给原生侧 ✗✓（2026-09-26 加 ✓）：**连着的时候，Back 不该直接退出** ✗ ——
+     * 退出会**同时断掉 `/ws` 与 `/term`** ✓，而用户往往只是想"先干点别的" ✓
+     * ⇒ 这时应该**退到后台**（连接留着 ✓）。**没连着时保持惯例** ✓（主界面返回即退出 ✓）。
+     * Activity 读不到 Kuikly 的状态 ✗，所以和 [overlayOpen] 一样借这个常驻视图带出去 ✓。
+     */
+    fun connected(value: Boolean): AirTerminalAttr {
+        "connected" with value
+        return this
+    }
+
     fun overlayOpen(value: Boolean): AirTerminalAttr {
         "overlayOpen" with value
         return this
