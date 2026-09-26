@@ -65,6 +65,21 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     private var statusCallback: KuiklyRenderCallback? = null
 
+    // ── 画面看门狗（2026-09-26 加 ✓）──────────────────────────────────────────
+    // 为什么需要 ✓：执行端的画面流会**间歇性停顿**（实测帧计数在
+    // `1388→1779` 与 `1867→1867` 之间来回 ✓）—— 停顿期间面板里是**一张冻住的图** ✗，
+    // 而"冻住"与"对方电脑睡着了"在用户眼里**一模一样** ✗。所以这里主动察觉 ✓：
+    // 超时没有新帧 ⇒ 说一句人话 ✓ + 自动重连 ✓。
+    private companion object {
+        /** 多久没有新帧就认为"卡住了"✓（实测停顿可达十几秒 ✓，6 秒足够保守 ✓）。 */
+        const val STALL_MS = 6_000L
+        /** 看门狗检查间隔 ✓。 */
+        const val TICK_MS = 2_000L
+    }
+
+    private var lastFrameAtMs = 0L
+    private var watchdogStarted = false
+
     /**
      * 输入注入能力（执行端 attach 时推的 `{"type":"input"}`）转发给页面的回调。
      *
@@ -380,6 +395,28 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     }
 
     /** 切设备：断开旧的，连新的。 */
+    /**
+     * 画面看门狗：**新帧迟到超过 [STALL_MS]** ⇒ 提示一句人话 ✓ + 自动重连 ✓。
+     *
+     * ⚠️ **只在"自以为连着"时才开火** ✓ —— 正常断开/重连由 socket 那条路管 ✓，不在这里插一脚 ✗。
+     */
+    private fun startWatchdog() {
+        if (watchdogStarted) return
+        watchdogStarted = true
+        postDelayed(object : Runnable {
+            override fun run() {
+                val ep = connectedEndpoint
+                val now = System.currentTimeMillis()
+                if (connected && ep.isNotEmpty() && lastFrameAtMs > 0 && now - lastFrameAtMs > STALL_MS) {
+                    lastFrameAtMs = now      // 先推到当下，避免每 2 秒重复开火 ✓
+                    notifyStatus("画面卡住了，正在重连…")
+                    reconnect(ep)
+                }
+                postDelayed(this, TICK_MS)
+            }
+        }, TICK_MS)
+    }
+
     private fun reconnect(endpoint: String) {
         connectingEndpoint = null
         val old = socket
@@ -399,6 +436,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     private fun connect(endpoint: String) {
         connectedEndpoint = endpoint
+        startWatchdog()
         connectingEndpoint = endpoint
         connected = true
         val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -416,6 +454,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 notifyStatus("屏幕已连接 $host:$port")
                 for (frame in ws.incoming) {
                     if (frame is Frame.Binary) {
+                        lastFrameAtMs = System.currentTimeMillis()   // 看门狗的"还活着"信号 ✓
                         val bytes = frame.readBytes()
                         // Bitmap 与 View 都不是线程安全的；解码贴图与绘制都在主线程串行
                         withContext(Dispatchers.Main) {
