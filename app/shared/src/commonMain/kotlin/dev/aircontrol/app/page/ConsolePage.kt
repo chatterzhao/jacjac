@@ -3238,7 +3238,17 @@ internal class ConsoleCtx(private val pagerId: String) {
             slowConnectGen += 1        // 让还挂着的那次计时作废 ✓
             connectSlow = false
         }
-        connected = device.state == SessionState.READY
+        // ⚠️ **自动重连的开关，放在"变成已连接"的这【一个】收口处，而且是【边沿触发】**
+        // ✓✓（2026-09-26 修 ✓）：
+        // 我先前把它放在 `fun connect()` / `fun reconnectDevice()` 里 ✗ —— 探针实测
+        // **`收到 autoReconnect=true` 零次** ✗✗（"要连"的真实路径没走那两个函数 ✓），
+        // 于是视图停在上一次断开留下的 `false` ✗ ⇒ **掉线再也不会自愈** ✓。
+        // ⚠️ 但不能写成"只要已连接就置 true" ✗：`mirror()` 会反复跑 ✓，
+        // 那样会在用户主动断开之后**立刻把闸门又打开** ✗✗（等于断开无效 ✓）。
+        // ⇒ **只在 false→true 的那一次置位** ✓。
+        val nowConnected = device.state == SessionState.READY
+        if (nowConnected && !connected) autoReconnect = true
+        connected = nowConnected
         // **第一次连上之后**才问通知权限 —— 见 `askNotificationPermissionIfNeeded` 的注释：
         // 一启动就问会被大多数人拒掉，而 Android 拒两次就不再问了，能力**永久丢失**。
         //
