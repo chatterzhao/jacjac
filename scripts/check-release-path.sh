@@ -34,15 +34,44 @@ bad()  { echo "  ❌ $1" >&2; fail=1; }
 [ -f "$PACK" ] || { echo "找不到 $PACK" >&2; exit 1; }
 
 # ── ① 发布调用存在，而且只有一处 ✓ ─────────────────────────────────────────
-publish_lines="$(grep -n 'exec "\$REPO_ROOT/scripts/publish-public.sh"' "$REL" | cut -d: -f1)"
-n="$(printf '%s\n' "$publish_lines" | grep -c . || true)"
+#
+# ⚠️⚠️ **2026-09-26 改** ✓✓：原来这里只认**带 `exec` 的那一种写法** ✗
+#（`grep -n 'exec "$REPO_ROOT/scripts/publish-public.sh"'` ✓）——
+# 而 `exec` 会把当前 shell **替换掉** ✓，于是"发布之后再清理构建产物"这种收尾
+# **永远不会跑** ✗✓（实测就是被这个坑到的 ✓：`release.sh` 末尾那几行 `gradlew clean`
+# 从来没执行过 ✓）。改成不带 `exec` 之后 ✓，这个守卫立刻报
+# 「发布调用应当**恰好一处**，实际 0 处」✗ —— **守卫把"更正确的写法"判成了错的** ✗✓。
+#
+# 现在两条写法都收 ✓，但**得各自守各自的规矩** ✓：
+#   * 不带 `exec` ✓ → 后面**可以**有收尾代码 ✓（这正是我们的用法 ✓）；
+#   * 带 `exec` ✗ → 后面**只许**有注释/空行 ✓，有一行真代码就是 bug ✗（它跑不到 ✓）。
+publish_all="$(grep -n '"\$REPO_ROOT/scripts/publish-public.sh"' "$REL" | cut -d: -f1)"
+publish_lines="$(printf '%s\n' "$publish_all" | grep -c . || true)"
+# 只统计**顶格调用**（前面的缩进说明它在 if/函数里 ✓，那属于别的语义 ✓）
+publish_top="$(grep -n '^\(exec \)\?"\$REPO_ROOT/scripts/publish-public.sh"' "$REL" | cut -d: -f1)"
+n="$(printf '%s\n' "$publish_top" | grep -c . || true)"
 if [ "$n" = "1" ]; then
-    ok "发布调用只有一处（第 ${publish_lines} 行）"
+    ok "发布调用只有一处（第 ${publish_top} 行）"
+    publish_lines="$publish_top"
 else
-    bad "发布调用应当**恰好一处**，实际 ${n} 处：${publish_lines:-（没有）}"
+    bad "顶格的发布调用应当**恰好一处**，实际 ${n} 处：${publish_top:-（没有）}"
     echo "     —— 没有它，脚本跑到最后也不会发布；多于一处则可能发两次。" >&2
+    echo "     （全部匹配行：${publish_all:-（一处都没有）}）" >&2
     # 后面两条规则都依赖它，先退出（否则行号比较没有意义）
     exit 1
+fi
+
+# ①b 用了 `exec` 就**不许**再跟真代码 ✓（那几行永远跑不到 ✗）──────────────────
+if grep -q '^exec "\$REPO_ROOT/scripts/publish-public.sh"' "$REL"; then
+    after="$(awk -v pub="$publish_lines" 'NR > pub' "$REL" \
+        | grep -vE '^[[:space:]]*(#|$)' | head -3)"
+    if [ -z "$after" ]; then
+        ok "用了 exec（后面没有跑不到的代码）"
+    else
+        bad "发布调用用了 exec，但后面还有代码 —— 那几行**永远不会执行** ✗"
+        printf '     跑不到的：%s\n' "$after" >&2
+        echo "     —— exec 会用新进程**替换**当前 shell ✓。要留收尾代码就别用 exec ✓。" >&2
+    fi
 fi
 
 # ── ② 发布调用之前**不许**有顶格的 exit ✗✓（bug ① 的签名）────────────────────
