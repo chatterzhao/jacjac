@@ -1317,3 +1317,28 @@ ls -l /tmp/p450.txt                                          # ③ 有 ⇒ 落�
 
 ⇒ **① 键盘会去哪 ✓；② 我到底动得了动不了 ✓** ——
 而这两件事，正是 §27／§29 花了一整天才查清的东西 ⇒ **现在它们自己会说话** ✓。
+
+### 补记：`foregroundInfo()` 三平台**现在都补上了**（2026-09-26 ✓）
+
+| 平台 | 状态 | 实现 | 实测 |
+|---|---|---|---|
+| Windows | 原有 ✓ | `GetForegroundWindow()` 那套 | 之前验过 ✓ |
+| macOS | **本次补** ✓ | `osascript` 问 `System Events` 拿前台 App 名 | **实测过 ✓**（`前台窗口：Terminal` / `Safari`，与外部 `osascript` 一致 ✓） |
+| Linux | **本次补** ⚠️ | `xprop -root _NET_ACTIVE_WINDOW` 拿窗口 id ⇒ `xprop -id` 拿标题 | **未实测** ✗（本机没有 Linux 图形会话） |
+
+**Linux 那份的诚实说明**（必须写清 ✗✓）：
+
+- **只证明了【编译通过】** ✓（`gradlew :daemon:installDist` 退出码 0）——
+  **没证明它在 X11 上真的能读到标题** ✗。
+- **Wayland 下会返回空串** ✓（`xprop` 读的是 X11 的 root 属性）⇒
+  这是**有意**的（不冒充 ✓），与这个文件对 Wayland 的既有处理一致 ✓。
+- **`xprop` 属于 `x11-utils`** ⇒ 没装就返回空串 ✓（不报错、不冒充 ✓）。
+
+**怎么验它（留给有 Linux 图形会话的人 / 以后的自己）**：
+
+```bash
+# 在一台 X11 Linux 上起 daemon，然后让它 attach 一次 /screen，日志里应出现：
+#   [daemon] /screen 前台窗口：<你的窗口标题> —— **键盘（text/key）会注进这里**…
+# 前置检查（一条命令）：
+xprop -root _NET_ACTIVE_WINDOW     # 有输出 ⇒ 这条路通；报错 ⇒ Wayland 或缺 x11-utils
+```
