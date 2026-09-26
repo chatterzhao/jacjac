@@ -466,6 +466,11 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 // 若在这里直接发，回复会【早于下面的 `for (frame in ws.incoming)` 开始】到达 ✗ ⇒ 照样没人接 ✓
 //（实测：执行端打了两次「推状态帧」✓，App 仍一条「能力」都没有 ✗ ⇒ 就是"要得太早"✓）。
 // ⇒ 挪进一个协程、延迟 300ms ⇒ 那时循环已经在消费了 ✓。
+// ⭐ **这条往返【留着】，不是补丁残留**（2026-09-26 决定 ✓）：
+// 后来的排查证明：能力帧【本来就会到达】✓ —— 我之前判它"没到"✗，是因为 logcat 标签写错 ✓。
+// 但它仍然值得留 ✓：执行端在 attach 那一刻推状态 ✓，若客户端读循环恰好晚一步，
+// 帧就丢了 ✗（`SharedFlow` 无 replay ✓）⇒ 这一条"客户端主动来要"把那种时序不确定性【彻底消掉】✓，
+// 代价只是一条几十字节的请求 ✓ ⇒ **用确定性换一点点流量，值** ✓。
 launch {
                 kotlinx.coroutines.delay(300)
                 runCatching { ws.send(Frame.Text("""{"type":"state?"}""")) }
