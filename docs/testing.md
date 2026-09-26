@@ -1342,3 +1342,35 @@ ls -l /tmp/p450.txt                                          # ③ 有 ⇒ 落�
 # 前置检查（一条命令）：
 xprop -root _NET_ACTIVE_WINDOW     # 有输出 ⇒ 这条路通；报错 ⇒ Wayland 或缺 x11-utils
 ```
+
+## 三十、"键盘会注进哪"——送到手机上（2026-09-26 ✓✓✓✓✓）
+
+**这是 §27~§29 那条线的终点** ✓：执行端查清的事（键盘注入的落点是宿主前台），
+**用户看不到日志** ✗ ⇒ 于是把它**推上界面** ✓。
+
+**实测（手机屏幕区，2026-09-26 ✓）**：
+
+```
+前台窗口：Terminal —— **键盘（text/key）会注进这里**，不是你在 AirControl 里看到的那…
+                                   ↑ 超长截断（60 字 + "…"，与上面那句提示同一个做法 ✓）
+```
+
+### 六段链路（少一段都不显示 ✓）
+
+| # | 位置 | 做什么 |
+|---|---|---|
+| ① | `MacHostInput.foregroundInfo()` | `osascript` 问前台（5 秒 TTL 缓存 ✓） |
+| ② | `Main.kt` `screenStateFrame(foreground = …)` | 进状态帧**顶层标量** ✓ |
+| ③ | `AirScreenRenderView.handleControl` | 从**根对象**取（它不在 `click`/`text`/`screen` 那三个嵌套里 ✗） |
+| ④ | 同文件，喂给 Kuikly 的 **`capability` Map** | **扁平键** ✓（`"foreground" to foreground`） |
+| ⑤ | `AirScreen.kt` 的 `input(...)` | **先读嵌套 ⇒ 读不到退回扁平** ✓ |
+| ⑥ | `ConsolePage`：`screenForeground` | 声明 / `:4421` 赋值 / **断开时清空** ✓ / `vif` 渲染 ✓ |
+
+### ⚠️ 规矩：**往这条帧里加字段，要数三层**
+
+**执行端 → 原生侧（`handleControl`）→ Kuikly（`ConsolePage`）** ✓。
+而**原生侧那层用的是【扁平键】** ✗（`"canClick" to …`），**与执行端发的【嵌套】不同** ✗ ——
+所以字段很容易**只加在一层** ✅ 而**这正是 `foreground` 第一次没显示的原因** ✗
+（执行端发了 ✓、共享侧会读 ✓，**但中间那层没搬** ✗）。
+
+⇒ 加字段时对照上表**从上往下走一遍** ✓，别只改两头 ✓。
