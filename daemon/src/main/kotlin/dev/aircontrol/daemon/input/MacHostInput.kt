@@ -696,6 +696,43 @@ internal class MacHostInput : HostInput {
      *
      * ⚠️ 它会**真的挪光标** ✓ —— 只在用户主动跑 `daemon --inject-probe` 时执行 ✓，不放进常规路径 ✓。
      */
+    /**
+     * **"这会儿前台是谁"** ✓✓（2026-09-26 加 —— 补上 macOS 这一格 ✓）。
+     *
+     * 为什么必须有它 ✗：`text` / `key` 走的是 `CGEventPost` ⇒ 落点**由系统前台决定** ✗，
+     * 而用户以为"字会进我在 AirControl 里看到的那个终端" ✓。
+     * 实测（两次对照，见 `docs/testing.md` §27）：前台是 Terminal ⇒ 终端里真的执行了 ✓；
+     * 前台是 Safari ⇒ 同一段代码把那串命令**打进了浏览器** ✗。
+     *
+     * ⇒ 有了这行日志 ✓：以后任何"注入了却没反应 / 注进了别处"，
+     *   第一眼看日志就知道**前台是谁** ✓ —— 与 Windows 那格同一个目的 ✓。
+     *
+     * 实现：起一个 `osascript` 子进程问系统 ✓。为什么不走 JNA/AppKit ✗ ——
+     * 那要额外加载 AppKit 框架 ＋ `objc_msgSend`，而这件事**一个 attach 只问一次** ✓，
+     * 一个子进程的代价可以接受 ✓（也【不引入新依赖】✓）。
+     *
+     * @return 一行人能读的说明 ✓；拿不到就返回空串 ✓（**不冒充** ✓ —— 调用方会跳过这一行 ✓）。
+     */
+    override fun foregroundInfo(): String {
+        return try {
+            val p = ProcessBuilder(
+                "osascript", "-e",
+                "tell application \"System Events\" to get name of first " +
+                    "application process whose frontmost is true",
+            ).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().use { it.readText() }.trim()
+            p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+            if (out.isEmpty()) {
+                ""
+            } else {
+                "前台窗口：$out —— **键盘（text/key）会注进这里**，" +
+                    "不是你在 AirControl 里看到的那个终端（见 docs/testing.md §27）"
+            }
+        } catch (e: Exception) {
+            "" // 拿不到就别冒充 ✓（调用方会跳过这一行 ✓）
+        }
+    }
+
     fun injectionProbe(): String {
         val lib = cg ?: return "注入自二分：加载 CoreGraphics 失败 ✗"
         val (w, h) = screen ?: return "注入自二分：拿不到屏幕尺寸 ✗"
