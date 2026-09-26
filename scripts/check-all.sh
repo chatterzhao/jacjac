@@ -90,33 +90,19 @@ step "仓库卫生（大文件）" \
 step "真机探针都有跳过说明" \
     ./scripts/check-live-probes.sh
 
-# ⚠️⚠️ **这一步必须同时盯"任何 target 的编译错误"** ✗✓（2026-09-26 补，实测逼出来的 ✓）：
-#   · 只跑 `:shared:testDebugUnitTest` 时，它编的是 **Android（JVM）** 目标 ✓ ——
-#     而 `lineSequence()` 这类 **JVM 专有**的扩展在 JVM 上**是有的** ✓ → 编得过 ✓；
-#     真正编不过的是**非 JVM 那个 target**（Kuikly Daemon ✓），它只在打包时才被碰 ✓。
-#   · **实测**（2026-09-26 ✓）：故意塞一个 `lineSequence()` 进去 ✗ →
-#     这一步的**退出码是 0** ✗、还报 `BUILD SUCCESSFUL` ✗ —— 日志里只有一行
-#     `e: Daemon compilation failed: null` ✓ → **守卫完全没挡住** ✗✓。
-#   · 所以：**跑完必须再扫一遍输出里的 `e:` 行** ✓ —— 任何 target 的编译失败都不许溜过去 ✓。
-step "app：转录合并规则 + 任何 target 都不许有编译错误" bash -c '
-    cd "$(dirname "$0")/.." 2>/dev/null || true
-    # ⭐ **必须把打包也跑上** ✓✓（2026-09-26 实测定位 ✓）：`e: Daemon compilation failed`
-    #    **不在** `testDebugUnitTest` 里出现 ✗（那条只编 Android/JVM 目标 ✓），
-    #    只在 **`assembleDebug`**（真打包 ✓）里出现 ✓ —— 所以守卫必须跑打包 ✓，
-    #    否则「非 JVM 目标编不过」这件事**永远溜得过去** ✗✓。
-    out=$(./gradlew -p app :shared:testDebugUnitTest :androidApp:assembleDebug --console=plain 2>&1); rc=$?
-    if [ $rc -ne 0 ]; then
-        echo "$out" | grep -aE "^e: |FAILED|BUILD FAILED" | head -8
-        exit 1
-    fi
-    # ⭐ 关键的一句 ✓：退出码是 0 也**不算过** ✗ —— 还要看有没有 `e:` 编译错误行 ✓
-    if echo "$out" | grep -aqE "^e: .*compilation failed|^e: .*\.kt:"; then
-        echo "⚠️ Gradle 退出码是 0，但输出里有编译错误行 ✗（非 JVM target 的失败会被吞掉 ✓）："
-        echo "$out" | grep -aE "^e: " | head -8
-        exit 1
-    fi
-    true
-' 
+# ⚠️ **这一步要连打包一起跑** ✓（2026-09-26 加）：`testDebugUnitTest` 编的是 Android/JVM 目标 ✓，
+# 打包（`assembleDebug`）才会走完整条链 ✓ —— 判据仍用 **Gradle 的退出码** ✓（这是可靠的 ✓）。
+#
+# ⚠️⚠️ **不要拿"输出里有没有 `e:` 行"当判据** ✗✓（2026-09-26 差点犯的错 ✓，记下来 ✓）：
+#   Kuikly 插件会**恒定**打一行 `e: Daemon compilation failed: null` ✗（它前面就是
+#   `[KuiklyGradle]… JS config not configured, skipping JS split processing` ✓）——
+#   而**构建其实是成功的** ✓（退出码 0 ✓、APK 正常产出 ✓）。
+#   我一度据此断定"守卫有洞" ✗，还写了个"扫 e: 行就判失败"的版本 ✗ ——
+#   **那会让守卫从此永远失败** ✗✓（因为那行永远在 ✓）。**实验一做，假设当场被推翻** ✓✓。
+#   ⇒ 规矩照旧：**判据要拿系统给的事实**（退出码 ✓），别拿日志里的字符串猜 ✗。
+step "app：转录合并规则 + 打包" \
+    ./gradlew -p app :shared:testDebugUnitTest :androidApp:assembleDebug --console=plain
+
 
 if [ "$FULL" = "1" ]; then
     step "daemon：完整测试套件" ./gradlew :daemon:test --console=plain
