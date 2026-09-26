@@ -14,6 +14,10 @@
 # 规矩很简单 ✓：`fun \`…\`` 的**前 3 行**里必须出现 `@Test` ✓（允许中间夹注解/注释 ✓）。
 set -u
 cd "$(dirname "$0")/.."
+# ⚠️ Windows（Git Bash / MSYS）上 Python 的 stdout 默认是 GBK ✗✓（2026-09-26 实测 ✓）：
+# 下面带 ✅/❌ 的 print 会抛 UnicodeEncodeError ✓ —— **守卫自己崩了**，
+# 看起来像"检查失败" ✗（其实一个检查都没跑 ✓）。钉成 UTF-8 ✓。
+export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
 bad=0
 while IFS= read -r f; do
     case "$f" in */build/*) continue ;; esac

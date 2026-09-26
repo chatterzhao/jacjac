@@ -21,6 +21,10 @@
 # 编号自动取当前最大 +1，插在**末尾**（这份文件自己的约定：新条目接在末尾）。
 # 写完会**立刻跑一次结构守卫**，不通过就回滚 —— 不允许它自己产出坏表。
 set -euo pipefail
+# ⚠️ Windows（Git Bash / MSYS）上 Python 的 stdout 默认是 GBK ✗✓（2026-09-26 实测 ✓）：
+# 脚本里带 ✅/❌ 的 print 会抛 UnicodeEncodeError ✓ —— **守卫自己崩了**，
+# 看起来像"检查失败" ✗（其实一个检查都没跑 ✓）。钉成 UTF-8 ✓（macOS/Linux 本来就 UTF-8 ✓）。
+export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
 cd "$(dirname "$0")/.." || exit 2
 F="docs/roadmap.md"
 

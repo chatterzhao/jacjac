@@ -22,6 +22,10 @@ cd "$(dirname "$0")/.." || exit 2
 F="docs/roadmap.md"
 [ -f "$F" ] || { echo "❌ 找不到 $F" >&2; exit 2; }
 
+# ⚠️ Windows 上 Python 的 stdout 默认是 GBK ✗ → 下面那句 `print("✅ …")` 会抛
+# UnicodeEncodeError（看着像"检查失败"，其实一个检查都没跑 ✓）。2026-09-26 实测 ✓。
+export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
+
 python3 - "$F" <<'PY'
 import re, sys
 

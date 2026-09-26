@@ -17,6 +17,13 @@ FULL=0
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 
+# ⚠️ **Windows（Git Bash / MSYS）上 Python 的 stdout 默认是 GBK** ✗✓（2026-09-26 实测 ✓）：
+# 下面几个守卫的 python 段会 `print("✅ …")` → 直接抛
+# `UnicodeEncodeError: 'gbk' codec can't encode character '\u2705'` ✓，
+# **守卫自己崩了**，看起来像"检查失败" ✗（其实一个检查都没跑 ✓）。
+# 钉成 UTF-8 即可 ✓ —— 这一行不影响 macOS / Linux（那边本来就是 UTF-8 ✓）。
+export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
+
 pass=(); fail=()
 
 step() {   # step <名字> <命令…>
