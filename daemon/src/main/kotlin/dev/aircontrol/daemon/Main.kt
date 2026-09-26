@@ -3315,6 +3315,23 @@ fun main(args: Array<String>) {
     // 见 [LogStamp] 的注释：没有时间戳时 `tail` 会把人骗到错误的方向 ✓。
     installLogTimestamps()
 
+    // `--log <文件>`：**再留一份能 grep 的存档** ✓✓（2026-09-26 加 ✓，见 [LogTee]）。
+    //
+    // 为什么要 ✓：Windows 上执行端常是双击 .bat 起的 ✓ → 输出只活在窗口的回滚缓冲里 ✗
+    //（窗口一关就没了 ✓）；被管理窗口/服务方式拉起来时**连窗口都没有** ✗ →
+    // 出问题时一个字都留不下 ✓ —— 那次手机连不上、连"有新设备要你批准"都没人看见 ✓，就是它 ✓。
+    //
+    // 位置：在 ConsoleOutput 之后（这样文件里也是 UTF-8 ✓）、在子命令分发之前（`setup` 也要留档 ✓）。
+    args.getOption("--log")?.takeIf { it.isNotBlank() }?.let { path ->
+        val file = java.io.File(path)
+        if (LogTee.install(file)) {
+            println("[daemon] 日志同时写入：${file.absolutePath}")
+        } else {
+            // **不静默** ✗：写不了就说清楚，别让人以为"日志在这儿"却找不到 ✓
+            System.err.println("[daemon] --log 打不开，只有控制台输出：${file.absolutePath}")
+        }
+    }
+
     // ── 子命令：配置界面 ───────────────────────────────────────────────────
     //
     // **这是服务端本地才有的入口。** 写配置（生成 CLI 配置、改 .zshrc）权限太敏感，
