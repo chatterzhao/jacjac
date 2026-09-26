@@ -98,10 +98,25 @@ class PreflightTest {
         val out = buf.toString("UTF-8")
         // 说清"什么会坏"而不是"缺个东西"
         assertTrue(out.contains("E004"), "要说清用不了什么：\n$out")
-        // 三个平台的安装命令都要给（用户可能在任何平台上）
-        assertTrue(out.contains("brew install tmux"), "缺 macOS 的安装命令")
-        assertTrue(out.contains("apt install tmux"), "缺 Debian/Ubuntu 的安装命令")
-        assertTrue(out.contains("dnf install tmux"), "缺 RHEL 系的安装命令")
+        // ⚠️ **安装指引是"按本机平台给"** ✓✓（2026-09-26 修 ✓，见 roadmap #39 ✓）：
+        // 原来要求**三个平台的命令都打印** ✗（`brew`/`apt`/`dnf` 一起上 ✓）——
+        // 而 Windows 上真实情况是"没有原生 tmux"，给用户看 `brew install tmux` 是**噪音** ✗
+        //（用户会去敲它，然后得到"命令不存在" ✓）。现在产品按平台给一条**能走通**的路 ✓，
+        // 所以断言也跟着按平台来 ✓ —— 判据没变松 ✓：**那一条必须真的说清怎么装** ✓。
+        val os = System.getProperty("os.name").orEmpty()
+        when {
+            os.startsWith("Win", ignoreCase = true) ->
+                assertTrue(
+                    out.contains("wsl --install") || out.contains("WSL"),
+                    "Windows 上要指到 WSL 那条路（那里才有 tmux）✓：\n$out",
+                )
+            os.startsWith("Mac", ignoreCase = true) ->
+                assertTrue(out.contains("brew install tmux"), "macOS 上要给 brew 那条 ✓：\n$out")
+            else -> {
+                assertTrue(out.contains("apt install tmux"), "Debian/Ubuntu 上要给 apt 那条 ✓：\n$out")
+                assertTrue(out.contains("dnf install tmux"), "RHEL 系上要给 dnf 那条 ✓：\n$out")
+            }
+        }
     }
 }
 

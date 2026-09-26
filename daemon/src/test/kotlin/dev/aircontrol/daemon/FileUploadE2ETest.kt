@@ -42,6 +42,10 @@ class FileUploadE2ETest {
             pin = PinCode(fixed = PIN),
             gate = testGate.gate,
             tmux = TmuxSession("aircontrol-upload-e2e-${ProcessHandle.current().pid()}"),
+            // ⚠️ 工作目录显式给 ✓（2026-09-26 ✓）：本文件下面的 `DAEMON_CWD` 写的就是
+            // "执行端按 `user.dir` 走" ✓ —— 那在 POSIX 上是 tmux 给的 ✓，
+            // 而 **Windows 没有 tmux** ✗ → 显式传，两边才一致 ✓（否则会退到家目录 ✓）。
+            cwd = System.getProperty("user.dir"),
             registry = SessionRegistry(File(cwd, "sessions.tsv")),
             devices = DeviceTokens(File(cwd, "devices.tsv")),
             perm = PermCode(cwd.toPath()),
@@ -145,7 +149,14 @@ class FileUploadE2ETest {
         assertTrue(res.ok, "该成功：${res.reason}")
         val onDisk = File(res.savedPath)
         assertTrue(onDisk.isFile, "该落在 ${onDisk.path}")
-        assertTrue(res.savedPath.endsWith("sub/dir/inner.bin"), "路径要照发的走：${res.savedPath}")
+        // ⚠️ 期望值要**用 `File` 拼**（2026-09-26 ✓）：Windows 上落盘路径是
+        // `…\sub\dir\inner.bin` ✗，`endsWith("sub/dir/inner.bin")` 那种写法只在 POSIX 上成立 ✓。
+        // 用 `File(daemonDir, …)` 拼出来两边都对 ✓ —— 而且断言**更硬**（连目录都对得上 ✓）。
+        assertEquals(
+            File(daemonDir, "sub/dir/inner.bin").path,
+            res.savedPath,
+            "路径要照发的走（相对路径按执行端的工作目录解析 ✓）",
+        )
         assertTrue(content.contentEquals(onDisk.readBytes()), "子目录里也要逐字节相同 ✓")
     }
 

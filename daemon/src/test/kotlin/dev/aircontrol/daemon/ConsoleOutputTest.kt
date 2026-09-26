@@ -10,7 +10,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * 执行端输出的编码：**重定向时切 UTF-8，交互式不动**。
+ * 执行端输出的编码：**重定向时切 UTF-8；交互式按控制台代码页显式设一次**。
  *
  * ## 这条守的是什么
  *
@@ -18,18 +18,20 @@ import kotlin.test.assertTrue
  * ANSI 代码页编码，中文变成 GBK 字节；而现代工具都按 UTF-8 读 → 满屏乱码。
  * 典型触发：`bin\daemon.bat > log.txt`、ssh 里跑、任务计划/服务方式启动。
  *
- * 反过来，**交互式控制台绝不能动** —— 用户的控制台还是 936，
- * 我们输出 UTF-8 反而会把本来正常的配对卡片弄成乱码。
+ * 交互式那条**也踩过一次** ✓（2026-09-25，用户实测"双击后几乎是乱码" ✓）：
+ * **JDK 18 以后 stdout 默认是 UTF-8** ✗，而控制台是 GBK ✓ →
+ * "有终端就什么都不做"**恰恰**会乱码 ✓。所以现在：有终端 → **按控制台代码页显式设** ✓；
+ * 问不到代码页 → 维持现状 ✓（不硬编、不猜 ✓）。
  *
  * ## ⚠️ 这组测试**测不到**的部分（说清楚，免得以为是全覆盖）
  *
- * "Windows 上 Java 默认真的用 GBK" 这件事，**本机（macOS）复现不出来**：
- * 试过 `-Dfile.encoding=GBK` 和 `-Dsun.stdout.encoding=GBK`，macOS 上 JVM 的
- * `System.out` 都还是 UTF-8 —— 换不动。
+ * "Windows 上 Java 默认真的用 GBK" 这件事，在非 Windows 机器上**复现不出来**：
+ * 试过 `-Dfile.encoding=GBK` 和 `-Dsun.stdout.encoding=GBK`，JVM 的 `System.out` 都还是 UTF-8。
  *
  * 所以那一点是靠**真机前后对比**验的（有 Windows 主机时做的）：
  * 修之前 ssh 抓下来是 `[daemon] ������ʼ`，修之后是完整可读的中文。
- * 这里只锁住两件能在本机确定性验证的事：**流真是 UTF-8**、**有控制台时不动它**。
+ * 这里锁住的是能在**任何**机器上确定性验证的两件事：**流真是 UTF-8 / GBK 字节**、
+ * **两条分支各自的行为**（都用注入的参数 ✓，不依赖宿主的控制台 ✓）。
  */
 class ConsoleOutputTest {
 
@@ -56,18 +58,26 @@ class ConsoleOutputTest {
     }
 
     /**
-     * **有真终端时一个字都不能动。**
+     * **有真终端、而且问得到控制台代码页** → 必须显式设一次 ✓；
+     * **问不到代码页** → 一个字都不动 ✓（不硬编、不猜 ✓）。
      *
-     * 这条是安全阀：动了就会把交互式控制台里的中文（尤其配对卡片）弄成乱码，
-     * 而那正是用户唯一能拿到连接码的地方。
+     * ⚠️ **这条的契约在 2026-09-25 改过** ✗✓（真机实测：双击 bat 满屏乱码 ✓）：
+     * 原来是"有终端就 `return false`"（不动 ✓），而 **JDK 18+ 的 stdout 默认是 UTF-8** ✗、
+     * 控制台却是 GBK(936) ✓ → 什么都不做**才是**乱码的来源 ✗。
+     * 所以现在"有终端"**不再是**"不动"的理由 ✗ —— "**问不到代码页**"才是 ✓
+     *（那时维持现状是对的 ✓：硬编一个 UTF-8 会把本来正常的控制台弄乱 ✓）。
+     *
+     * 本用例在 macOS 上之所以一直是绿的 ✓，是因为那边 `consoleCodePage()` 本来就是 `null` ✓
+     * —— 换了平台才暴露出来 ✓（所以这里改成**显式传 `codePage = null`** ✓，
+     * 测的是"那条分支"本身 ✓，而不是"碰巧这台机器没有代码页" ✗）。
      */
     @Test
-    fun `有控制台时不碰 System_out`() {
+    fun `问不到控制台代码页时不动 System_out`() {
         val before = System.out
-        val changed = ConsoleOutput.normalize(consolePresent = true)
+        val changed = ConsoleOutput.normalize(consolePresent = true, codePage = null)
 
-        assertFalse(changed, "有控制台时不该报告切了编码")
-        assertSame(before, System.out, "有控制台时 System.out 必须原样不动")
+        assertFalse(changed, "问不到控制台代码页时不该报告切了编码 ✓（维持现状 ✓）")
+        assertSame(before, System.out, "那种情况下 System.out 必须原样不动 ✓")
     }
 
     /** 没控制台时应当报告"切了"（并真的换成 UTF-8 的流）。 */

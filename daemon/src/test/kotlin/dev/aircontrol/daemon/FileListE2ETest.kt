@@ -40,6 +40,8 @@ class FileListE2ETest {
             pin = PinCode(fixed = PIN),
             gate = testGate.gate,
             tmux = TmuxSession("aircontrol-list-e2e-${ProcessHandle.current().pid()}"),
+            // ⚠️ 工作目录显式给 —— 理由同 FileReadE2ETest（Windows 没有 tmux ✓）。
+            cwd = System.getProperty("user.dir"),
             registry = SessionRegistry(File(cwd, "sessions.tsv")),
             devices = DeviceTokens(File(cwd, "devices.tsv")),
             perm = PermCode(cwd.toPath()),

@@ -3,6 +3,7 @@ package dev.aircontrol.daemon
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -234,5 +235,27 @@ class ProtocolMirrorTest {
             "ApprovalRequest 的字段读错了：$approval",
         )
         assertTrue(serialNames(daemon).contains("approval_request"), "SerialName 读错了")
+    }
+
+    /**
+     * ⭐⭐ **自报的帧，自己必须认得** ✓✓（2026-09-26 加 —— 真机上抓到的 ✗）。
+     *
+     * 真机日志（执行端自己打的 ✓）：
+     * ```
+     * <- {"type":"ping","ts":1790399837189}
+     * [daemon] dropping undecodable frame: {"type":"ping","ts":1790399837189}
+     * ```
+     * 也就是说：**心跳 `ping` 被当成"看不懂的帧"丢掉了** ✗✓ —— 手机不会报错 ✓、
+     * 执行端也只是一行 debug ✓，而**心跳与它搭车带的流量统计全都不工作** ✗。
+     *
+     * 这条用**字面 JSON**（不是 `encodeMessage` 出来的 ✗）来钉 ✓ ——
+     * 差别很关键 ✓：三份协议"互相编码得出来"不等于"**线上那一串真能解**" ✓。
+     */
+    @Test
+    fun `心跳 ping 的字面 JSON 必须解得出来`() {
+        val raw = """{"type":"ping","ts":1790399837189}"""
+        val msg = dev.aircontrol.daemon.protocol.decodeMessageOrNull(raw)
+        assertNotNull(msg, "解不出来就会被当坏帧丢掉（真机日志：dropping undecodable frame ✗）：$raw")
+        assertTrue(msg is dev.aircontrol.daemon.protocol.Ping, "应当是 Ping，实际 ${msg::class.simpleName}")
     }
 }

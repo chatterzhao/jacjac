@@ -31,18 +31,62 @@ class PtySessionTest {
     /**
      * 默认用**裸 Shell**：PtySession 的单元行为不该被 tmux 的状态栏、尺寸策略污染。
      * tmux 集成另有专门的用例。
+     *
+     * ⚠️ **起来之后要等它先说话** ✓✓（2026-09-26 加 ✓）：POSIX 上 shell 秒起 ✓，
+     * 而 **Windows 上 PowerShell 要加载用户的 profile** ✓（实测那台机器上会打出一行横幅 ✓）——
+     * 在它之前就把命令塞进去，**命令会赶在提示符之前** ✓：dump 里只有 profile 的横幅、
+     * 我们发的那条 `echo …` 根本没执行 ✗。
+     * 这和验证手册里那条"刚启动/刚连上之后，第一下会被吞掉"是同一族 ✓。
      */
     private fun start(cols: Int = 80, rows: Int = 24): PtyHarness {
         val name = "aircontrol-pty-${ProcessHandle.current().pid()}-${System.nanoTime()}"
-        return PtyHarness(name, cols, rows, PtySession.bareShellCommand()).also { harness = it }
+        return PtyHarness(name, cols, rows, PtySession.bareShellCommand())
+            .also { it.awaitAnyOutput() }
+            .also { harness = it }
     }
 
     /** PTY 里跑的是**真 tty**——CLI 会因此启用交互模式、颜色、行编辑。 */
     @Test
     fun `pty provides a real tty`() {
+        // `test -t 0` 是 POSIX 的写法 ✓ —— 这条在 Windows 上只能用 PowerShell 的等价物，
+        // 而那句 `echo IS_TTY` 在**终端回显**里也会出现 ✓ → 断言本来就不够硬 ✗。
+        // 所以：没 `sh` 就跳过 ✓，别让一条"回显也算过"的断言假装它在 Windows 上验过了 ✗。
+        TestTools.assume("sh", "这条用 `test -t 0` 判 isatty（POSIX 写法）")
         val h = start()
         h.send("test -t 0 && echo IS_TTY || echo NOT_TTY\n")
         assertTrue(h.awaitText("IS_TTY"), "PTY 里 isatty 应为真；实际输出：\n${h.dump()}")
+    }
+
+    /**
+     * ⭐ **两个 Shell 都认的那一条** ✓✓（2026-09-26 加 ✓）：回车驱动 shell、命令**真的被执行**。
+     *
+     * 为什么值得单开 ✗✓：上面那条用的是 POSIX 判据（`test -t 0` ✓、`$token\r\n` 行尾 ✓），
+     * 在 Windows 的 PowerShell 上不成立 ✗ —— 于是 **Windows 上整个 PTY 层就没有直接覆盖了** ✗。
+     * 而它恰恰是 Windows 上终端的**唯一**通路 ✓（没有 tmux ✓）：真机验过一次
+     *（手机上打出 `PS D:\code\aircmd>` ✓），但真机验不能每次 CI 都跑 ✓。
+     *
+     * 判据挑的是**与 Shell 无关**的那个 ✓：token 在输出里出现**两次** ——
+     * 第一次是终端的**回显**（我们打进去的字 ✓），第二次是命令**真的执行**的输出 ✓。
+     * 只出现一次就说明"字打进去了、但没被执行" ✗（PTY 写坏了正是这个形状 ✓）。
+     */
+    @Test
+    fun `回车驱动 shell 且命令真的被执行（POSIX 与 PowerShell 都成立）`() {
+        val h = start()
+        val token = "pty-echo-${System.nanoTime()}"
+        h.send("echo $token\r")
+        assertTrue(h.awaitText(token), "命令应当先被回显（PTY 至少收到了字节）—— 实际：\n${h.dump()}")
+
+        // 等第二次出现：回显之外的**那一次执行结果** ✓
+        val deadline = System.currentTimeMillis() + 20_000
+        var twice = false
+        while (System.currentTimeMillis() < deadline && !twice) {
+            twice = Regex(Regex.escape(token)).findAll(h.dump()).count() >= 2
+            if (!twice) Thread.sleep(100)
+        }
+        assertTrue(
+            twice,
+            "token 应当在输出里出现**两次**（回显 + 执行结果）—— 只出现一次就说明命令没被执行 ✗。实际：\n${h.dump()}",
+        )
     }
 
     /**
@@ -52,6 +96,7 @@ class PtySessionTest {
      */
     @Test
     fun `vim enters and leaves the alternate screen`() {
+        TestTools.assume("vim", "这条验的是 vim 的备用屏转义（ESC[?1049h/l）—— 机器上没装 vim 就无从验起")
         val h = start()
         // 回车在终端里是 \r（raw 模式下行规程不翻译 \n），按键一律发 \r
         h.send("vim\r")
@@ -78,6 +123,7 @@ class PtySessionTest {
      */
     @Test
     fun `a terminal emulator turns the byte stream into vim's screen`() {
+        TestTools.assume("vim", "这条把 vim 的字节流喂给 xterm 模拟器 —— 没装 vim 就没得喂")
         val tool = File("tools/xterm-render.mjs")
         if (!tool.exists() || !File("tools/node_modules/@xterm/headless").exists()) {
             println("[skip] 未安装渲染工具（cd daemon/tools && npm install）")
@@ -114,6 +160,7 @@ class PtySessionTest {
      */
     @Test
     fun `tmux attach reports a pane size that follows the client`() {
+        TestTools.assume("tmux", "这条验的是 tmux attach 的 pane 尺寸语义 —— Windows 没有原生 tmux")
         val name = "aircontrol-pty-tmux-${ProcessHandle.current().pid()}-${System.nanoTime()}"
         val h = PtyHarness(name, 80, 24, PtySession.tmuxAttachCommand(name))
         harness = h
@@ -132,6 +179,10 @@ class PtySessionTest {
     /** 回车键在 PTY 里就是 `\r`——上层不需要理解任何按键语义，原样转发即可。 */
     @Test
     fun `carriage return drives the shell`() {
+        // ⚠️ 断言里那条"输出行是 `$token\r\n`"**是 POSIX Shell 的行尾** ✓ ——
+        // PowerShell 上回显与输出行的形态不同 ✗（真机实测：只有用户 profile 的横幅 ✓），
+        // 所以只在 POSIX 登录 Shell 上验这一条 ✓。
+        TestTools.assumePosixShell("这条验的是「回车 → shell 回显 + 一行输出」的 POSIX 形态")
         val h = start()
         val token = "pty-echo-${System.nanoTime()}"
         h.send("echo $token\r")
@@ -145,6 +196,7 @@ class PtySessionTest {
      */
     @Test
     fun `ctrl-c interrupts the foreground process`() {
+        TestTools.assumePosixShell("这条验的是 POSIX 行规程：字节 0x03 被内核翻译成 SIGINT，再由 shell 交回提示符")
         val h = start()
         h.send("sleep 30\r")
         Thread.sleep(1_500) // 等 sleep 真的跑起来
@@ -167,6 +219,7 @@ class PtySessionTest {
      */
     @Test
     fun `terminal size follows the client and triggers SIGWINCH`() {
+        TestTools.assume("stty", "这条用 stty 读回尺寸、并验 SIGWINCH —— Windows 上两者都没有")
         val h = start(cols = 80, rows = 24)
         h.send("stty size\r")
         assertTrue(h.awaitText("24 80"), "初始尺寸应为 24 80；实际输出：\n${h.dump()}")
@@ -240,6 +293,16 @@ private class PtyHarness(
             Thread.sleep(50)
         }
         synchronized(lock) { return buffer.contains(needle) }
+    }
+
+    /** 等 shell **开口说话**（有任意输出就算 ✓）—— 见 [PtySessionTest.start] 的注释 ✓。 */
+    fun awaitAnyOutput(timeoutMs: Long = 15_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            synchronized(lock) { if (buffer.isNotEmpty()) return true }
+            Thread.sleep(50)
+        }
+        return synchronized(lock) { buffer.isNotEmpty() }
     }
 
     fun dump(): String = synchronized(lock) { buffer.toString().takeLast(2000) }

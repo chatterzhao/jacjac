@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon
 
+
+import dev.aircontrol.daemon.JavaExecutable
 import dev.aircontrol.daemon.agent.acp.AcpApproval
 import dev.aircontrol.daemon.agent.acp.AcpOption
 import dev.aircontrol.daemon.agent.acp.AcpPromptImage
@@ -45,7 +47,7 @@ class AcpSessionTest {
 
     /** 假 agent 跑在**同一个 classpath** 的另一个 JVM 上 —— 不依赖任何外部解释器。 */
     private fun fakeAcpCommand(): List<String> = listOf(
-        File(System.getProperty("java.home"), "bin/java").absolutePath,
+        JavaExecutable.path(),
         "-cp", System.getProperty("java.class.path"),
         "dev.aircontrol.daemon.FakeAcpAgent",
     )

@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon
 
+
+import dev.aircontrol.daemon.JavaExecutable
 import dev.aircontrol.daemon.agent.acp.AcpClient
 import dev.aircontrol.daemon.agent.acp.AcpBusyException
 import dev.aircontrol.daemon.agent.acp.AcpTranscriptEntry
@@ -42,7 +44,7 @@ class AcpClientTest {
      * 不依赖本机装没装 AI CLI。
      */
     private fun fakeSpec(): AgentSpec = AgentSpec(
-        command = File(System.getProperty("java.home"), "bin/java").absolutePath,
+        command = JavaExecutable.path(),
         label = "假 ACP agent",
         acpArgs = listOf(
             "-cp", System.getProperty("java.class.path"),

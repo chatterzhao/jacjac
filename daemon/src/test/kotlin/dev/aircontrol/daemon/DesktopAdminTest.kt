@@ -23,6 +23,17 @@ import kotlin.test.assertTrue
  */
 class DesktopAdminTest {
 
+    /**
+     * `Path.of("/h")` 的**字符串形态** ✓✓（2026-09-26 加 ✓）。
+     *
+     * ⚠️ **不能在断言里直接写 `"/h"`** ✗✓：`serviceCommand` 的 `home` 是 `java.nio.file.Path` ✓，
+     * 而 `Path.toString()` 在 **Windows 上就是 `\h`** ✓（`Path` 会把分隔符按本机规矩规范化 ✓）。
+     * 手写 `"/h"` 的断言于是只在 POSIX 上成立 ✗ —— 真机实测就是这么红的 ✓
+     *（`expected: <[--home, /h]> but was: <[--home, \h]>` ✓）。
+     * 让期望值**同样由 `Path` 生成** ✓，两边就永远一致 ✓，而且断言依然很硬 ✓。
+     */
+    private val H: String = Path.of("/h").toString()
+
     private fun tempDir(): File =
         File(System.getProperty("java.io.tmpdir"), "ac-admin-test-${System.nanoTime()}").apply { mkdirs() }
 
@@ -43,7 +54,7 @@ class DesktopAdminTest {
         assertTrue(cmd.contains("-Dapple.awt.UIElement=true"), "macOS 上服务必须带这个标志 ✓：$cmd")
         assertTrue(cmd.contains("-cp") && cmd.contains("/a/daemon.jar:/b/lib.jar"), "classpath 要原样带上 ✓：$cmd")
         assertTrue(cmd.contains("dev.aircontrol.daemon.MainKt"), "入口类要写全 ✓：$cmd")
-        assertEquals(listOf("--home", "/tmp/ac-home"), cmd.drop(cmd.indexOf("--home")).take(2), "home 要传 ✓")
+        assertEquals(listOf("--home", Path.of("/tmp/ac-home").toString()), cmd.drop(cmd.indexOf("--home")).take(2), "home 要传 ✓")
         assertEquals(listOf("--ws-port", "8099"), cmd.drop(cmd.indexOf("--ws-port")).take(2), "端口要传 ✓")
         assertTrue(cmd.contains("--session"), "会话名带了就传 ✓")
     }
@@ -69,7 +80,7 @@ class DesktopAdminTest {
         assertTrue(cmd.contains("service"), "必须显式说明「这次跑服务」✓（否则起来的是管理端 ✗，会开无穷多窗口 ✗）：$cmd")
         assertFalse(cmd.contains("-cp"), "走启动器时不该再拼 -cp（那是 java 的用法 ✗）：$cmd")
         assertFalse(cmd.contains("/不存在的/runtime/bin/java"), "绝不该用那个不存在的 java ✗：$cmd")
-        assertEquals(listOf("--home", "/h"), cmd.drop(cmd.indexOf("--home")).take(2))
+        assertEquals(listOf("--home", H), cmd.drop(cmd.indexOf("--home")).take(2))
     }
 
     /** 终端/installDist 那条路：还是 java 起，但同样带上 `service` ✓（两条路行为一致 ✓）。 */
@@ -92,7 +103,7 @@ class DesktopAdminTest {
         assertFalse(win.any { it.startsWith("-Dapple.awt") }, "非 macOS 不该带苹果参数 ✗：$win")
         // 断言**整条命令**而不是元素个数 ✓ —— 个数对了、顺序错了照样起不来 ✓
         assertEquals(
-            listOf("/j/bin/java", "-Dapple.awt.UIElement=true", "-cp", "cp", "dev.aircontrol.daemon.MainKt", "service", "--home", "/h"),
+            listOf("/j/bin/java", "-Dapple.awt.UIElement=true", "-cp", "cp", "dev.aircontrol.daemon.MainKt", "service", "--home", H),
             cmd,
         )
     }

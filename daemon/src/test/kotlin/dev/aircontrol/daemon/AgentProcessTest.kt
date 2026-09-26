@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon
 
+
+import dev.aircontrol.daemon.JavaExecutable
 import dev.aircontrol.daemon.agent.AgentOutput
 import dev.aircontrol.daemon.agent.AgentProcess
 import dev.aircontrol.daemon.agent.JsonRpcException
@@ -53,7 +55,7 @@ class AgentProcessTest {
 
     /** 假 agent 跑在**同一个 classpath** 的另一个 JVM 上 —— 不依赖任何外部解释器。 */
     private fun fakeAgentCommand(): List<String> = listOf(
-        File(System.getProperty("java.home"), "bin/java").absolutePath,
+        JavaExecutable.path(),
         "-cp", System.getProperty("java.class.path"),
         "dev.aircontrol.daemon.FakeAgentKt",
     )

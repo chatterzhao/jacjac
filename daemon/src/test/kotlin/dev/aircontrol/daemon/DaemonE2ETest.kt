@@ -8,6 +8,9 @@ import dev.aircontrol.client.session.AirSessionException
 import dev.aircontrol.client.session.SessionState
 import dev.aircontrol.daemon.protocol.Hello
 import dev.aircontrol.daemon.protocol.Output as DaemonOutput
+import dev.aircontrol.daemon.protocol.Paired
+import dev.aircontrol.daemon.protocol.Ping
+import dev.aircontrol.daemon.protocol.Pong as DaemonPong
 import dev.aircontrol.daemon.protocol.Prompt
 import dev.aircontrol.daemon.protocol.PROTOCOL_VERSION
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
@@ -33,6 +36,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
@@ -192,6 +196,7 @@ class DaemonE2ETest {
 
     @Test
     fun `correct pin reaches Ready and prompt echoes through real tmux`() = e2eTest {
+        TestTools.assume("tmux", "这条验的是「Prompt 经 tmux 送进 pane 再回显」—— Windows 没有原生 tmux")
         val port = startDaemon(PIN)
         withSession(port) { session ->
             session.connect()
@@ -277,15 +282,20 @@ class DaemonE2ETest {
         try {
             withSession(port, deviceToken = RECONNECT_TOKEN) { session ->
                 session.connect()
-                val token1 = "ac-reconnect-1-${System.nanoTime()}"
-                session.sendPrompt("echo $token1")
-                withTimeout(CONNECT_TIMEOUT_MS) {
-                    session.messages.first { it is Output && it.data.contains(token1) }
+                // 断线前先确认链路可用 ✓ —— 这一步**走 tmux**（Prompt → pane → 回显 ✓），
+                // 所以在没有 tmux 的机器上（Windows ✓）跳过它、**保留重连那一段** ✓：
+                // "进程死了 → Reconnecting → 重新拉起 → Ready" 才是这条用例守的契约 ✓，
+                // 而它与 tmux 无关 ✓。
+                if (TestTools.available("tmux")) {
+                    val token1 = "ac-reconnect-1-${System.nanoTime()}"
+                    session.sendPrompt("echo $token1")
+                    withTimeout(CONNECT_TIMEOUT_MS) {
+                        session.messages.first { it is Output && it.data.contains(token1) }
+                    }
                 }
 
-                // 真断线：杀掉 daemon 进程
-                proc.destroy()
-                proc.waitFor()
+                // 真断线：杀掉 daemon 进程（**整棵树** ✓ —— 见 killTree 的注释）
+                killTree(proc)
                 val reconnecting = withTimeout(CONNECT_TIMEOUT_MS) {
                     session.state.first { it is SessionState.Reconnecting }
                 }
@@ -295,19 +305,37 @@ class DaemonE2ETest {
                 proc = startDaemonProcess(port, sessionName)
                 withTimeout(CONNECT_TIMEOUT_MS) { session.state.first { it is SessionState.Ready } }
 
-                // 重连后链路仍可用
-                val token2 = "ac-reconnect-2-${System.nanoTime()}"
-                session.sendPrompt("echo $token2")
-                val out = withTimeout(CONNECT_TIMEOUT_MS) {
-                    session.messages.first { it is Output && it.data.contains(token2) } as Output
+                // 重连后链路仍可用（同样只在有 tmux 时能验 ✓）
+                if (TestTools.available("tmux")) {
+                    val token2 = "ac-reconnect-2-${System.nanoTime()}"
+                    session.sendPrompt("echo $token2")
+                    val out = withTimeout(CONNECT_TIMEOUT_MS) {
+                        session.messages.first { it is Output && it.data.contains(token2) } as Output
+                    }
+                    assertTrue(out.data.contains(token2), "post-reconnect echo missing: ${out.data}")
                 }
-                assertTrue(out.data.contains(token2), "post-reconnect echo missing: ${out.data}")
                 session.close()
             }
         } finally {
-            proc.destroy()
+            killTree(proc)
             runCatching { ProcessBuilder("tmux", "kill-session", "-t", sessionName).start().waitFor() }
         }
+    }
+
+    /**
+     * 杀掉**整棵进程树** ✓✓（2026-09-26 加 ✓）。
+     *
+     * 为什么不能只 `destroy()` ✗：Windows 上那个启动器是 **`daemon.bat`** ✓ ——
+     * `destroy()` 只杀得到 **cmd.exe 那一层** ✓，真正在监听的 **java 子进程还活着** ✗ →
+     * 端口没释放 ✓ → "杀掉了却没断线" ✓ → 用例只能以**超时**收场 ✗（真机实测 ✓）。
+     * 先杀后代、再杀自己 ✓ —— 两个平台上都成立 ✓（Java 9+ 的 `descendants()` ✓）。
+     */
+    private fun killTree(proc: Process) {
+        runCatching { proc.descendants().forEach { d -> runCatching { d.destroy() } } }
+        runCatching { proc.destroy() }
+        runCatching { proc.waitFor() }
+        // 后代退干净之前别急着往下走（端口要真的释放掉 ✓）
+        Thread.sleep(300)
     }
 
     /** 拿一个空闲端口（绑 0 后立刻释放）。 */
@@ -385,8 +413,16 @@ class DaemonE2ETest {
 
     /** 以独立进程启动 daemon 发行版，并等它开始监听。 */
     private fun startDaemonProcess(port: Int, sessionName: String): Process {
-        val bin = java.io.File("build/install/daemon/bin/daemon")
-        check(bin.canExecute()) { "daemon dist missing: ${bin.absolutePath}（先跑 :daemon:installDist）" }
+        // ⚠️ **启动器按平台选** ✓✓（2026-09-26 修 ✓）：Gradle 的 `installDist` 会生成
+        // **两个**脚本 —— `bin/daemon`（POSIX ✓）与 `bin/daemon.bat`（Windows ✓）。
+        // 原来写死前者 ✗ → Windows 上 `canExecute()` 为 false ✓（`.bat` 之外的东西它不认 ✓），
+        // 于是这条用例直接报"daemon dist missing" ✗ —— 而产物其实好好地在那儿 ✓。
+        val bin = if (System.getProperty("os.name").orEmpty().startsWith("Win")) {
+            java.io.File("build/install/daemon/bin/daemon.bat")
+        } else {
+            java.io.File("build/install/daemon/bin/daemon")
+        }
+        check(bin.isFile) { "daemon dist missing: ${bin.absolutePath}（先跑 :daemon:installDist）" }
         // 子进程用的是**它自己的** HOME → 会写进用户真实的 ~/.aircontrol/sessions.tsv。
         // 给它一个临时 HOME，测试就不再污染用户档案（实测踩过：档案里塞满测试垃圾）。
         val fakeHome = java.nio.file.Files.createTempDirectory("aircontrol-test-home").toFile()
@@ -447,6 +483,9 @@ class DaemonE2ETest {
      */
     @Test
     fun `agent_state reports a non-shell process starting and exiting`() = e2eTest(120.seconds) {
+        // `agent_state` 是**从 tmux pane 探测**出来的（pane 当前命令是谁 ✓）——
+        // 没有 tmux 就没有 pane ✓，这条在那种机器上无从验起 ✓（真机上的替代判据见 roadmap ✓）。
+        TestTools.assume("tmux", "agent_state 来自 tmux pane 探测 —— Windows 没有原生 tmux")
         val port = startDaemon(PIN)
         withSession(port) { session ->
             session.connect()
@@ -472,7 +511,13 @@ class DaemonE2ETest {
 
     /**
      * protocol.md 第 1 节：坏帧/未知 type 必须降级跳过，不得中断整条事件流。
-     * 用裸 WS 客户端发脏帧，再发合法 Prompt，验证仍能收到回显。
+     *
+     * ⚠️ **判据用 `ping`/`pong`，不是"Prompt 回显"** ✓✓（2026-09-26 改 ✓）：
+     * 原来发一条 Prompt 看 pane 回显 ✓ —— 而那条路走 **tmux** ✗（Windows 没有 ✓，
+     * 它上面的交互走 `/term` ✓），于是"流还活着"这件事在 Windows 上**根本测不出来** ✗：
+     * 用例会红 ✓，而红的原因跟"坏帧"**毫无关系** ✗。
+     * `ping` 是协议里**不依赖 tmux** 的活体探针 ✓ —— 换过来之后，判据守的还是原来那条契约 ✓，
+     * 而且在任何平台上都成立 ✓。
      */
     @Test
     fun `malformed frame does not kill the event stream`() = e2eTest {
@@ -483,23 +528,42 @@ class DaemonE2ETest {
                 val ws = client.webSocketSession(host = "127.0.0.1", port = port, path = "/ws")
                 try {
                     ws.send(Frame.Text(encodeMessage(Hello(PIN, "raw-e2e", protocol = PROTOCOL_VERSION, deviceId = "test-device-raw"))))
+                    // ⚠️ **先等握手完成再发脏帧** ✓✓（2026-09-26 修 ✓）：
+                    // 原来 Hello 之后立刻发脏帧+探针 ✗ → 那时**还没配对** ✓，
+                    // 于是 ping 石沉大海 ✓（实测：15 秒超时 ✗），而红的原因跟"坏帧"**毫无关系** ✗。
+                    withTimeout(CONNECT_TIMEOUT_MS) {
+                        for (frame in ws.incoming) {
+                            val text = (frame as? Frame.Text)?.readText() ?: continue
+                            if (decodeMessageOrNull(text) is Paired) return@withTimeout
+                        }
+                    }
                     ws.send(Frame.Text("not-json"))
                     ws.send(Frame.Text("""{"type":"future_frame","payload":"x"}"""))
 
-                    val token = "ac-e2e-raw-${System.nanoTime()}"
-                    ws.send(Frame.Text(encodeMessage(Prompt("echo $token"))))
+                    // 坏帧之后，这条流**必须还活着** —— 用 ping 探一下 ✓
+                    ws.send(Frame.Text(encodeMessage(Ping(ts = System.currentTimeMillis()))))
 
-                    val echoed = withTimeout(CONNECT_TIMEOUT_MS) {
+                    // ⚠️ 收不到 pong 时，**把这一路收到的帧都打出来** ✓✓ ——
+                    // 不然失败信息只有一句"超时" ✓，看不出到底是"流死了"还是"帧被吞了" ✗。
+                    val seenFrames = mutableListOf<String>()
+                    val pong = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
                         for (frame in ws.incoming) {
                             val text = (frame as? Frame.Text)?.readText() ?: continue
+                            seenFrames.add(text.take(60))
                             val msg = decodeMessageOrNull(text)
-                            if (msg is DaemonOutput && msg.data.contains(token)) {
-                                return@withTimeout msg.data
-                            }
+                            // ⚠️ **必须比 daemon 那一份 `Pong`** ✗✓（2026-09-26 ✓）：
+                            // 这个裸客户端解码用的是 **daemon 的**协议 ✓，而本文件上面 import 的
+                            // `Pong` 是**客户端**那一份 ✓（给 `AirSession` 用的 ✓）——
+                            // 两份是**不同的类** ✓，`is` 永远为假 ✗ → 明明收到了 pong ✓
+                            // 却报"流死了" ✗（真机实测：诊断把收到的帧打出来才看清 ✓）。
+                            if (msg is DaemonPong) return@withTimeoutOrNull msg
                         }
                         null
                     }
-                    assertNotNull(echoed, "event stream died after malformed frame")
+                    assertNotNull(
+                        pong,
+                        "坏帧之后这条流死了（没等到 pong）—— 这一路收到过：$seenFrames",
+                    )
                 } finally {
                     runCatching { ws.close() }
                 }
