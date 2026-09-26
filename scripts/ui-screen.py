@@ -130,7 +130,29 @@ def report(groups):
 def main():
     status_only = len(sys.argv) > 1 and sys.argv[1] == "status"
     g = cells(dump())
-    print("[1] 初始：", end="")
+    # ⚠️⚠️ **前台断言**（2026-09-26 加 ✓）：`排数 = 0` 有两种完全不同的原因 ✗ ——
+    #   ① 页面正在重建 ✓；② **App 根本不在前台** ✓（实测：某次 BACK 把它退到了后台，
+    #      前台变成 `com.android.quicksearchbox/.SearchActivity`，于是屏幕上没有顶栏可找 ✗）。
+    # 原来这里直接报"找不到顶栏那一格"✗ ⇒ 让人以为是布局问题 ✗。
+    # 现在：**先看一眼前台是谁** ✓ —— 不是本 App 就先把它拉起来 ✓，再继续 ✓。
+    _fg = subprocess.run([ADB, "shell", "dumpsys", "activity", "activities"],
+                         capture_output=True, text=True).stdout
+    _m = re.search(r"topResumedActivity.*?\s(\S+/\S+)", _fg)
+    _top = _m.group(1) if _m else "?"
+    if "dev.aircontrol.app" not in _top:
+        print("[0] 前台是 %s ⇒ **不是本 App** ✓ ⇒ 先把它拉起来" % _top)
+        subprocess.run([ADB, "shell", "monkey", "-p", "dev.aircontrol.app",
+                        "-c", "android.intent.category.LAUNCHER", "1"],
+                       stdout=DEVNULL, stderr=DEVNULL)
+        time.sleep(6)
+        _fg = subprocess.run([ADB, "shell", "dumpsys", "activity", "activities"],
+                             capture_output=True, text=True).stdout
+        _m = re.search(r"topResumedActivity.*?\s(\S+/\S+)", _fg)
+        print("[0] 拉起后前台 = %s" % (_m.group(1) if _m else "?"))
+    else:
+        print("[0] 前台是本 App ✓")
+
+
     report(g)
 
     if status_only:
