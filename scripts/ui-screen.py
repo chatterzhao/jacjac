@@ -165,8 +165,26 @@ def main():
     if dlg is not None:
         print("[1.5] 有一个挡路的模态对话框（第 2 格 x=%d）⇒ 按 BACK 关掉它" % dlg[1][1])
         subprocess.run([ADB, "shell", "input", "keyevent", "4"], stdout=DEVNULL, stderr=DEVNULL)
-        time.sleep(3)
-        after_dlg = cells(dump())
+        # ⚠️ **关完模态要【等界面重建完】，不能死等固定秒数** ✗（2026-09-26 改 ✓）。
+        #
+        # 实测：BACK 会把页面级状态改掉 ⇒ `vif` 摘子树重建 ⇒ 有【几秒】整屏是白的 ✗
+        # （`排数 = 0` ✓、截图全白 ✓）。原来这里 `sleep(3)` 就去找顶栏 ✗，
+        # 于是正好落在白屏那几秒里 ⇒ 报"找不到顶栏那一格"✗ 而停手 ✓。
+        #
+        # 现在改成【轮询】：每 2 秒看一次，最多 10 次（20 秒），
+        # 只要顶栏回来了、或模态确实没了，就继续 ✓；一直不回来才停手 ✓。
+        after_dlg = None
+        for _try in range(10):
+            time.sleep(2)
+            after_dlg = cells(dump())
+            if blocking_dialog(after_dlg) is not None:
+                continue                      # 模态还在 ⇒ 再等等 ✓
+            if toolbar_cell(after_dlg) is not None:
+                break                         # 顶栏回来了 ⇒ 界面到位 ✓
+            if view_row(after_dlg)[0] is not None:
+                break                         # 面板在了 ⇒ 也够用 ✓
+        else:
+            after_dlg = cells(dump())
         print("[1.6] 关后：", end="")
         report(after_dlg)
         if blocking_dialog(after_dlg) is not None:
