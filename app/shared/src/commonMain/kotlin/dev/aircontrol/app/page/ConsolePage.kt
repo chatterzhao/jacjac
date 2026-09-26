@@ -1980,6 +1980,11 @@ internal class ConsoleCtx(private val pagerId: String) {
      * ⭐ 记下"键盘归哪块" ✓，**只在变化时**给一句提示 ✓（每打一个字都提示会很吵 ✗）。
      */
     fun noteFocus(which: String) {
+        // ⚠️⚠️ **键盘一起来就把 ☰ 面板收掉** ✓✓（2026-09-26 实测逼出来的 ✓）：
+        // 面板 + 键盘同时占着，纵向会被挤扁到画面区只剩 **258** 高（app 自报几何实测 ✓），
+        // **输入框那一行直接看不见** ✗ —— 而"打字"恰恰是键盘已经起来的时刻 ✓，
+        // 这时候面板既没用、又碍事 ✓。收掉它，输入行和面板区就都回来了 ✓。
+        controlsOpen = false
         if (focusedPane == which) return
         focusedPane = which
         status = if (which == "terminal") "键盘输入 → 终端 ✓" else "键盘输入 → 屏幕区 ✓"
