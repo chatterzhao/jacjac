@@ -1853,6 +1853,21 @@ class DaemonServer(
      * 现在两边对称 ✓：`screen.available=false` + `reason`（人话 ✓）+ `openSettings`（那一页能不能解决 ✓）。
      */
     private suspend fun DefaultWebSocketServerSession.sendScreenState() {
+        // ⚠️ **加这一行是为了分开两种可能**（2026-09-26 ✓）：
+        // 现象：手机端 `logcat -s AirControl` 里【没有】`能力：click=…`（那行由
+        // `AirScreenRenderView.handleControl` 无条件打 ✓）⇒ 于是 `canClick` 恒为 `false`
+        // ⇒ `onTouchEvent` 第一道门 `if (!canClick) return false` 把每次触摸都吞掉 ✓
+        // ⇒ 表现就是"点了没反应、日志一个字都没有"✗（正是 objective 里那条最高优先 ✓）。
+        //
+        // 但状态帧【有三个推送点】（attach / 之后再推 / 首帧成功时再推 ✓），
+        // 按理应当反复送到 ⇒ 与"App 收不到"矛盾 ✗ ⇒ 只能靠这一行把三种可能分开：
+        //   ① 压根没走到这里 ⇒ 本行不出现 ✓
+        //   ② 走到了、`send()` 也调了 ⇒ 本行出现而 App 无日志 ⇒ 传输或 App 侧 ✓
+        //   ③ 走到了、但发的是陈旧/异常内容 ⇒ 看这里的取值 ✓
+        println(
+            "[daemon] 推状态帧：click=${hostInput.click.available}" +
+                " text=${hostInput.text.available} 固定码=${pin.isFixed}",
+        )
         send(
             Frame.Text(
                 screenStateFrame(
