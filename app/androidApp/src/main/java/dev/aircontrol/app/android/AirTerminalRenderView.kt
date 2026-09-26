@@ -436,11 +436,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                 lastScrollY = event.getY(0)
             }
             android.view.MotionEvent.ACTION_MOVE -> {
-                if (!scrolling && kotlin.math.abs(event.getY() - downY) > touchSlop) {
-                    scrolling = true
-                    // ⚠️ 临时探针 ✓（2026-09-26 ✓）：拖动到底有没有被当成"滚动" ✓
-                    android.util.Log.d("AirTerminalDiag", "开始滚动：dy=${event.getY() - downY} slop=$touchSlop")
-                }
+                if (!scrolling && kotlin.math.abs(event.getY() - downY) > touchSlop) scrolling = true
                 if (scrolling) {
                     // 手指下滑 = 内容下拉 = 看更早的内容（与所有滚动视图一致）
                     val dy = event.getY(0) - lastScrollY
@@ -482,11 +478,6 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
      * [dyPixels] 为正表示「想看更早的内容」（手指下滑）。
      */
     private fun scrollBy(dyPixels: Float) {
-        // ⚠️ 临时探针 ✓：分清"没收到 MOVE"还是"收到了但滚不动（rows=0）" ✓
-        android.util.Log.d(
-            "AirTerminalDiag",
-            "scrollBy dy=$dyPixels 可滚行=${screen.scrollbackRows} 当前偏移=$scrollOffset 备用屏=${screen.isAlternateBuffer}",
-        )
         if (cellH <= 0f) return
         // 滑动是一连串小位移，每次都不足一行；必须把余量攒起来，
         // 否则「每帧取整」会把所有零头丢掉，表现为**完全滚不动**。
