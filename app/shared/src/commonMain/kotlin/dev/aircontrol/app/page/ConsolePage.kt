@@ -4302,6 +4302,12 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             it.view?.setInputMode(ctx.screenCursor)
         }
         event {
+            // ⭐ **屏幕视图自己的状态消息** ✓✓（2026-09-26 加 ✓，修一个真洞 ✓）：
+            // 原来屏幕视图**没人接** `status` ✗ ⇒ 视图侧发出来的话（例如看门狗的
+            // 「画面卡住了，正在重连…」✓）**发出去就丢了** ✗ —— 只有 device 推来的
+            // `screenStatus` 能显示 ✓。现在两条都落到 `screenNote`（它有现成的显示位 ✓）。
+            // ⚠️ 必须放在 `event { }` 里 ✓：`status` 声明在 `AirScreenEvent` 上 ✗（放块开头会 Unresolved ✓）。
+            status { ctx.screenNote = it }
             // 通道自己的状态（「终端已连接/已断开」）单独放，
             // 不覆盖顶栏那个连接状态——两者是两件事：
             // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
