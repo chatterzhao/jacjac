@@ -4012,7 +4012,15 @@ private fun printConnectCard(
     }
     println("  ╠" + "═".repeat(W) + "╣")
     row("连接码")
-    row("  临时  " + pad(pin.code, 10) + "3 分钟，连一次就换")
+    // ⚠️⚠️ **这一栏也要看 ** ✓✓（2026-09-26 修 ✓）：
+    // 原来它【无条件】把 `pin.code` 贴成"临时"✗ ⇒ 用 `--pin` 启动时，
+    // 同一个码在上一条日志里写着"固定，不过期"✓、在这里却写着"3 分钟，连一次就换"✗
+    // ⇒ 一份横幅自相矛盾 ✓（与 `/local/code` 那处是同一个 bug 的两个副本 ✓）。
+    if (pin.isFixed) {
+        row("  永久  " + pad(pin.code, 10) + "固定，不过期（--pin 指定的）")
+    } else {
+        row("  临时  " + pad(pin.code, 10) + "3 分钟，连一次就换")
+    }
     if (perm.isNotEmpty()) {
         row("  永久  " + pad(perm, 10) + "按 d 可删掉重生成")
     } else {
