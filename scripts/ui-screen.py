@@ -29,7 +29,11 @@ ADB = os.environ.get(
 )
 DEVNULL = subprocess.DEVNULL
 KEYROW_Y = 1200  # 控制面板的行在 y≈600~1100（反复实测）；1500 会抓到屏幕区上方那条提示（y~1437）
-PANEL_BAND = (400, 1250)  # 控制面板各行所在的 y 带；选中的行必须落在这里
+# 控制面板各行所在的 y 带；选中的行必须落在这里。
+# ⚠️ **2026-09-26 收窄 1250 -> 950**：原来 1250 太宽，屏幕区打开时它的键行会上移到 y≈1042~1540，
+# 其中 y~1070 那行【5 格】会被当成视图行，于是"面板明明关着、工具却说开着"
+#（close 因此三次都关不掉 = CLOSE_FAILED）。实测真视图行在 y≈601，收到 950 足够。
+PANEL_BAND = (400, 950)
 
 
 def dump():
@@ -133,6 +137,29 @@ def main():
         i, row = view_row(g)
         print("    视图行 = %s" % ("row%d" % i if i else "（没找到 ⇒ 面板多半没开）"))
         return 0
+
+    # ⭐ `close`：把面板关掉，**以"视图行消失"为判据**（2026-09-26 加 ✓）。
+    # 为什么不用排数 ✗：软键盘弹起会把布局压扁 ⇒ 排数既可能"关着+键盘"也可能"开着但被压扁" ✓
+    #（round 369 / 375 各吃一次 ✓）⇒ 只有"视图行在不在"是可靠的 ✓。
+    if len(sys.argv) > 1 and sys.argv[1] == "close":
+        for attempt in range(3):
+            g = cells(dump())
+            if view_row(g)[0] is None:
+                print("  ✅ 面板已经关着（视图行不在）✓")
+                return 0
+            tc = toolbar_cell(g)
+            if tc is None:
+                print("  ✗ 找不到顶栏那一格 ⇒ 不猜，退出")
+                return 4
+            _, cx, cy = tc
+            print("  第 %d 次：点顶栏那一格 (%d,%d)" % (attempt + 1, cx, cy))
+            press(cx, cy)
+            time.sleep(4)
+            if view_row(cells(dump()))[0] is None:
+                print("  ✅ 面板已关（视图行消失了）✓")
+                return 0
+        print("  ✗ CLOSE_FAILED 三次都没关掉 ⇒ 不往下做")
+        return 9
 
     dlg = blocking_dialog(g)
     if dlg is not None:
