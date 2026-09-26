@@ -225,7 +225,7 @@ def main():
 
     dlg = blocking_dialog(g)
     if dlg is not None:
-        print("[1.5] 有一个挡路的模态对话框（第 2 格 x=%d）" % dlg[1][1])
+        print("[1.5] 有挡路的东西，它的关闭在 (%d,%d)" % (dlg[0][1], dlg[0][2]))
         # 先把它拍下来再关（2026-09-26 加）：上次直接按 BACK，模态连同 App 一起没了，
         # 事后想看它是什么都看不到。
         with open("/tmp/ui_modal.png", "wb") as _f:
@@ -239,7 +239,7 @@ def main():
         # 而它那一行的第 2 格就是右上角的【关闭】按钮。
         # BACK 会把这个整屏页连同 App 一起退掉（前台变 SearchActivity、排数变 0），
         # 而点【关闭】只关它自己。
-        _, dx, dy = dlg[1]
+        _, dx, dy = dlg[0]
         print("      点它的第 2 格（%d,%d）—— 那是它的【关闭】" % (dx, dy))
         press(dx, dy)
         time.sleep(2)
