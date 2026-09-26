@@ -205,6 +205,25 @@ internal class ConsolePage : Pager() {
                 // 主屏原来只在**未连接**时显示 `status`（`else ctx.status`）✗ ——
                 // 于是**连着的时候**做了什么事（复制了地址 ✓、打开了会话 ✓）就没有反馈。
                 // 这一行只在有消息时出现 ✓（没消息时布局与从前一致 ✓）。
+                // ⭐⭐ **屏幕/终端视图自己的状态，放在顶栏下面（常驻可见）** ✓✓
+                // （2026-09-26 加 ✓）：原来它只出现在 ☰ 面板里 ✗ ——
+                // 而面板默认关着、选完视图还会自动收起 ✓ ⇒ **几乎永远看不见** ✗✗
+                // （看门狗的「画面卡住了，正在重连…」就是这么丢的 ✓）。
+                // 这条与下面的 `notice` 并列，**任何面板状态下都看得见** ✓。
+                vif({ ctx.screenNote.isNotEmpty() || ctx.terminalStatus.isNotEmpty() }) {
+                    Text {
+                        attr {
+                            text(
+                                if (ctx.screenNote.isNotEmpty()) ctx.screenNote
+                                else ctx.terminalStatus,
+                            )
+                            fontSize(12f)
+                            color(Ds.Color2.link)
+                            marginTop(2f)
+                        }
+                    }
+                }
+
                 vif({ ctx.notice.isNotEmpty() }) {
                     Text {
                         attr {
