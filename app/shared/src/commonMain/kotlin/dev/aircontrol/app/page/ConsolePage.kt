@@ -2783,6 +2783,9 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 常用键条：把特殊键送进终端。 */
     fun onKey(key: String) {
+        // ⭐ **按终端的键 = 焦点归终端** ✓✓（2026-09-26 加 ✓，补上"点终端区不切焦点"的缺口 ✓）：
+        // 用户的原话是「最后焦点点那边输入在哪边」✓ —— 往终端按键就是最明确的"我在跟终端说话" ✓。
+        noteFocus("terminal")
         terminalRef?.view?.sendKey(key)
     }
 
