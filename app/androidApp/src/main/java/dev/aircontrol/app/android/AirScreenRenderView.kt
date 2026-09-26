@@ -462,7 +462,14 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 // ⇒ `onTouchEvent` 第一道门 `if (!canClick) return false` 把每次触摸都吞掉 ✓
                 //（表现：点了没反应、日志一个字都没有 ✓）。
                 // ⇒ 这里补要一次，执行端会再推一帧 ✓（见 `Main.kt` 里 `"state?"` 那一支 ✓）。
+                // ⚠️ **必须【晚一点】发**（2026-09-26 修 ✓）：执行端是毫秒级回复 ✓，
+// 若在这里直接发，回复会【早于下面的 `for (frame in ws.incoming)` 开始】到达 ✗ ⇒ 照样没人接 ✓
+//（实测：执行端打了两次「推状态帧」✓，App 仍一条「能力」都没有 ✗ ⇒ 就是"要得太早"✓）。
+// ⇒ 挪进一个协程、延迟 300ms ⇒ 那时循环已经在消费了 ✓。
+launch {
+                kotlinx.coroutines.delay(300)
                 runCatching { ws.send(Frame.Text("""{"type":"state?"}""")) }
+}
                 for (frame in ws.incoming) {
                     if (frame is Frame.Binary) {
                         if (stalledNotified) {
