@@ -295,7 +295,32 @@ internal class MacHostInput : HostInput {
      *
      * @return `true` 真能注入 ✓ / `false` 系统说行但试了不行 ✗ / `null` 这台机器没有图形界面或库没加载 ✓
      */
-    internal val injectionVerified: Boolean? by lazy {
+    /** 上次自检的结果 ✓（见 [injectionVerified] 的注释 ✓）。 */
+    @Volatile
+    private var injectionVerifiedCache: Boolean? = null
+
+    /**
+     * **强制重新自检一次** ✓✓（2026-09-26 加 —— 用户实测逼出来的 ✓）。
+     *
+     * 原来这里是 `by lazy` ✗：**一个进程只算一次** ✓ —— 于是用户**后来才给的权限**
+     * **永远不会生效** ✗✓（实测：给完权限、点「重新检测」，界面**还是"没有权限"** ✓）。
+     * 而且它还**连带废掉了自动重启** ✗：`PermissionWatch` 靠"`allOk` 从 false 变 true"来决定重启 ✓，
+     * 自检不变 → `allOk` 永远 false → **重启永远不触发** ✓。
+     *
+     * ⚠️ 为什么不能每次刷新都自检 ✗：它会**把光标挪 5 像素再挪回来** ✓ ——
+     * 每 2 秒抖一次用户的光标是不可接受的 ✗✓。所以：**只在用户明确要求时做** ✓
+     *（窗口点「重新检测」→ 放一个 `recheck` 信令文件 → 服务下一轮看到就调这里 ✓）。
+     */
+    internal fun recheckInjection(): Boolean? {
+        val r = runCatching { probeInjection() }.getOrNull()
+        injectionVerifiedCache = r
+        return r
+    }
+
+    internal val injectionVerified: Boolean?
+        get() = injectionVerifiedCache ?: recheckInjection()
+
+    private fun probeInjection(): Boolean? =
         runCatching {
             val lib = cg ?: return@runCatching null
             val bounds = screen ?: return@runCatching null
@@ -325,7 +350,6 @@ internal class MacHostInput : HostInput {
             )
             moved
         }.getOrNull()
-    }
 
     override val click: HostInput.Capability = when {
         cg == null -> HostInput.Capability.no("加载 CoreGraphics 失败")
@@ -356,11 +380,12 @@ internal class MacHostInput : HostInput {
         injectionVerified == false -> HostInput.Capability.no(
             // ⚠️ **第一行要能独立成句** ✗✓（2026-09-26 加）：桌面端只显示**首行** ✓，
             // 细节留给悬停 ✓ —— 见 AdminWindow.capsRow ✓。
-            "点击**实测投不进去** ✗（系统说「已授权」，但实测不生效）\n" +
-                "macOS 的授权是按**启动执行端的那个 App** 算的 ✓ —— 请在「终端」里手动启动执行端 ✓，" +
-                "并把**那个终端**加进 系统设置 → 隐私与安全性 → 辅助功能 ✓；" +
-                "**只把 java / AirControl 加进去没用** ✗。\n" +
-                "判据：2026-09-26 本机对照实验 ✓（有权限的进程注入有效 ✓，本执行端无效 ✗）。",
+            "点击**实测投不进去** ✗（系统说「已授权」，而**系统设置里 AirControl 那条也是开的**）\n" +
+                "⚠️ 所以这**不是权限问题** —— 2026-09-26 逐页截图核对过：辅助功能里 " +
+                "AirControl / 终端 / VS Code **全是开的**；录屏与系统录音里终端和 VS Code 开着，" +
+                "而且**画面确实采得到**。两处权限都对，事件却仍然不生效。\n" +
+                "真凶在**我们自己的调用链**上 ✗ —— 下一步：加一个 macOS 版的注入自二分" +
+                "（照 Windows 那次的 `--inject-probe` 做法），看断在哪一步。",
         )
         else -> HostInput.Capability.ok("可以点击")
     }
@@ -372,9 +397,8 @@ internal class MacHostInput : HostInput {
         )
         // 同 `click` ✓ —— **自检说了算** ✓（理由与那次的对照实验都写在上面 ✓）。
         injectionVerified == false -> HostInput.Capability.no(
-            "输入文字**实测投不进去** ✗（系统说「已授权」，但实测不生效）\n" +
-                "同上：把**启动执行端的那个终端**加进 系统设置 → 隐私与安全性 → 辅助功能 ✓，" +
-                "只加 java / AirControl 没用 ✗。",
+            "输入文字**实测投不进去** ✗（系统说「已授权」，设置里那条也是开的）\n" +
+                "同上：**不是权限问题** ✓ —— 真凶在我们自己的调用链上 ✓（待用自二分定位 ✓）。",
         )
         else -> HostInput.Capability.ok("可以输入文字（任意 Unicode，不依赖键盘布局）")
     }

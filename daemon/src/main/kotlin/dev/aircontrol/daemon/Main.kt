@@ -366,6 +366,18 @@ class DaemonServer(
      */
     private val hostInput: HostInput = HostInput.create()
 
+    /**
+     * **让输入层当场重跑一次注入自检** ✓✓（2026-09-26 加）。
+     *
+     * 为什么非要开这个口子 ✗：`hostInput` 是**私有**的 ✓，外面够不着 ✓；
+     * 而「重新检测」这个动作**必须落在服务进程里** ✓（能力位是服务算的 ✓，窗口只读结果 ✗）。
+     * 触发方式是实例目录里的 `recheck` 信令文件 ✓（见能力位那个循环 ✓）；
+     * 真正的重测在 [dev.aircontrol.daemon.input.MacHostInput.recheckInjection] ✓。
+     */
+    fun recheckInput() {
+        (hostInput as? dev.aircontrol.daemon.input.MacHostInput)?.recheckInjection()
+    }
+
     /** `/update` 的结果缓存（见 UpdateProbeCache 的 KDoc：上游连不上时每次要 6.6 秒 ✗）。 */
     private val updateProbeCache = UpdateProbeCache()
 
@@ -3618,6 +3630,17 @@ fun main(args: Array<String>) {
         Thread {
             while (true) {
                 Thread.sleep(2_000)
+                // ⚠️ **「重新检测」的信令** ✓✓（2026-09-26 加）：窗口点按钮 = 在这里放一个
+                // `recheck` 文件 ✓ —— 服务每一轮（2 秒 ✓）看一眼，看到就**当场重跑注入自检** ✓
+                // 然后删掉它 ✓。用文件而不是 IPC ✗：这个项目本来就用"放文件"当信令 ✓（`approve` ✓）。
+                runCatching {
+                    val f = InstanceHome.file("recheck")
+                    if (f.exists()) {
+                        f.delete()
+                        server.recheckInput()
+                        println("[daemon] 收到「重新检测」✓ —— 已重跑注入自检并重写能力位 ✓")
+                    }
+                }
                 val now = inputStateSnapshot(server)
                 InputStateFile.write(inputFile, now)
                 if (PermissionWatch.shouldRestart(initialAllOk, restarted, now.allOk)) {
@@ -3661,6 +3684,7 @@ fun main(args: Array<String>) {
  */
 /** 把执行端当前的能力位翻成一个快照 ✓（服务写文件用 ✓；窗口只读不写 ✓）。 */
 private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState {
+
     val (click, text) = server.inputCapabilities()
     // ⚠️ **「屏幕录制」和「辅助功能」不是同一个权限** ✗✓（2026-09-25 加，用户实测反馈 ✓）：
     // 窗口原来只显示"屏幕控制/文字输入" ✓ —— 那两个**都是辅助功能** ✓，而**屏幕录制从来没露过面** ✗ →
@@ -3695,7 +3719,17 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
         settingsUrl = if (click.available && text.available) null else server.permissionSettingsUrl(),
         screenOk = screenOk,
         screenReason = when {
-            screenOk -> ""
+            // ⚠️ **✅ 也要写一句解释** ✗✓（2026-09-26 加，用户实测 ✓）：
+            // 用户原话："系统上录屏与系统录音 AirControl **没有权限**，但是我们服务端却是**有权限**的状态 ✓"。
+            // 两件事**同时为真** ✓：系统设置里「AirControl」那条**是关的** ✓（截图 ✓），
+            // 而我们**真的采得到画面** ✓（实拍 1104 KB ✓）—— 因为 macOS 把录屏授权算在
+            // **启动执行端的那个 App** 上 ✓（实测：终端 / VS Code 那两条是开着的 ✓）。
+            // 所以 ✅ 那一行必须说清这件事 ✓，否则用户会以为我们在撒谎 ✗✓。
+            // （窗口把这段放进**悬停提示** ✓ —— 因为权限区按用户要求只显示一行小字 ✓。）
+            screenOk ->
+                "⚠️ 注意：系统设置里「AirControl」这条**可能是关的** ✓ —— 这**不代表**用不了 ✓。" +
+                    "macOS 把「录屏与系统录音」的授权算在**启动执行端的那个 App** 上 ✓" +
+                    "（比如「终端」或 VS Code ✓）；以**画面真的能看到**为准 ✓ —— 现在就是能看到的 ✓。"
             // **不确定**这一档要说清楚 ✓：macOS 的授权是**按启动执行端的那个 App** 算的 ✓，
             // 所以"系统设置里 AirControl 那条是关的"与"这个进程其实采得到"**可以同时成立** ✓✓
             //（2026-09-26 实测：两个 API 在两种上下文里都返回 true ✓，实拍也都拿到了真画面 ✓）。
