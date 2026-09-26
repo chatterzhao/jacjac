@@ -342,12 +342,26 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                 // 为什么难复现 ✓：重启 **App** 时视图是新的（`connected = false`）→ 一切正常 ✓；
                 // 只有**执行端先死、后活**这条序列才会踩到 —— 我头几轮重复了 10 次"重启 App"，
                 // 一次都没复现，就是没走这条序列 ✓。
-                if (!scopeActive()) {          // 视图还活着才清理（销毁时 onDetachedFromWindow 管）
+                // ⚠️⚠️ **条件原来写反了** ✗✓（2026-09-26 修 ✓）—— 这是"执行端重启后终端永远空白"的
+                // **另一半真因** ✓：`scopeActive()` 的语义是「**当前 scope 还是我这次 launch 用的那个**」
+                // （即"没被更新的连接顶替"✓）。原来写 `if (!scopeActive())` ✗ ⇒ **只在被顶替之后才清理** ✓，
+                // 而**正常的 socket 断开**（还是当前连接 ✓）**反而不清理** ✗✗ ⇒ `connected` 永远停在 true
+                // ⇒ `maybeConnect()` 一直早退 ⇒ **永不重连** ✓。
+                if (scopeActive() || scope == null) {      // 没被顶替就清理 ✓（视图已销毁也清一次，无害 ✓）
                     connected = false
                     connectedEndpoint = ""
                     connectingEndpoint = null
                     socket = null
                 }
+                // ⚠️ **清理之后必须主动重试** ✓✓：光清理还不够 —— `maybeConnect()` 只在 Kuikly 重跑
+                // `attr{}` 设 prop 时才被调用 ✓，而**执行端重启并不会触发它** ✗ ⇒ 不重试就还是连不上 ✓。
+                // 用固定间隔（够便宜 ✓）；视图已销毁就不再重试 ✓。
+                val v = this@AirTerminalRenderView      // ⚠️ 这里在协程作用域里，`this` 不是 View ✓
+                v.postDelayed(object : Runnable {
+                    override fun run() {
+                        if (v.scope != null) v.maybeConnect()   // 视图还在才重试 ✓
+                    }
+                }, RETRY_MS)
             }
         }
     }
@@ -688,6 +702,9 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     }
 
     private companion object {
+        /** 连接掉线后多久重试一次 ✓（2026-09-26 加 ✓，配合 connect() 里的主动重试 ✓）。 */
+        const val RETRY_MS = 2_000L
+
         /** 常用键条用的键名 → Android 按键码；编码交给 vendored 的 KeyHandler。 */
         val SPECIAL_KEYS = mapOf(
             "ESC" to KeyEvent.KEYCODE_ESCAPE,
