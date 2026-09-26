@@ -113,6 +113,13 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var canType = false
 
     private var scope: CoroutineScope? = null
+
+    /**
+     * 这次连接所属的 scope ✓ —— 配合 `myScope !== s` 判断"我是否还是当前那次连接" ✓
+     * （退出时**只有还属于当前那次**才清状态 ✓：视图已销毁/已换连接时，
+     * 那些字段归新的那条管 ✗，乱清会把新连接踩掉 ✓）。
+     */
+    private var myScope: CoroutineScope? = null
     private var client: HttpClient? = null
     private var socket: DefaultClientWebSocketSession? = null
     private var connected = false
@@ -344,6 +351,19 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     // ---- 连接 ----
 
     /**
+     * **连接身份 = 地址 + 凭据** ✓✓（2026-09-26 加 —— 与终端那边同一个坑 ✓）。
+     *
+     * `/screen` 的凭据规矩与 `/term` 一样 ✓：**永久码不算数，必须凭设备令牌** ✓
+     *（永久码在 `/ws` 上要过服务端点头 ✓，这两个通道直接认它就等于绕过了那个点头 ✗ ——
+     * 这是**对的设计** ✓）。而客户端**第一次**连的时候手上还没有令牌 ✓ →
+     * 第一次必然被拒 ✓ → 之后 `/ws` 发来 `paired{token}` ✓ → 该拿令牌重连 ✓。
+     *
+     * 只比 `host:port` 的话，这一步**不会触发重连** ✗（真机实测：`/screen` 在服务端
+     * **一条 attach 都没有** ✓，而手机上的屏幕页一直空着 ✗）。
+     */
+    private fun screenConnectionKey(endpoint: String): String = "$endpoint|pin=$pin|token=$token"
+
+    /**
      * 尝试连接。
      *
      * ⚠️ **每个属性 setter 都要调它**（host/port/pin/deviceId/token），
@@ -364,15 +384,18 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         // 终端**永远连不上**（实测踩到：一直显示"终端已断开"）。
         if (pin.isBlank() && token.isBlank()) return
         val endpoint = "$host:$port"
-        // 已经连上、或**正在连**同一个地址，都不该再发起——
+        val key = screenConnectionKey(endpoint)
+        android.util.Log.d(TAG, "要连：$endpoint（pin空=${pin.isBlank()} token空=${token.isBlank()})" +
+            if (key != connectedEndpoint) "（凭据变了 → 重连）" else "")
+        // 已经连上、或**正在连**同一个地址**且凭据也一样**，都不该再发起——
         // Kuikly 的 attr{} 会随响应式字段变化反复重跑，每次都设一遍这几个 prop。
         // 少了"正在连"这一条，一次连接还没落地就会再开第二条，
         // 旧的那条没人关 → 服务端看到 attach/detach 反复抖（实测 12 条）。
-        if (endpoint == connectedEndpoint && (connected || connectingEndpoint == endpoint)) return
-        if (connected) reconnect(endpoint) else connect(endpoint)
+        if (key == connectedEndpoint && (connected || connectingEndpoint == key)) return
+        if (connected || connectedEndpoint.isNotEmpty()) reconnect(endpoint) else connect(endpoint, key)
     }
 
-    /** 切设备：断开旧的，连新的。 */
+    /** 切设备 / 换凭据：断开旧的，连新的。 */
     private fun reconnect(endpoint: String) {
         connectingEndpoint = null
         val old = socket
@@ -387,15 +410,16 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             runCatching { oldClient?.close() }
         }
         postInvalidate()
-        connect(endpoint)
+        connect(endpoint, screenConnectionKey(endpoint))
     }
 
-    private fun connect(endpoint: String) {
-        connectedEndpoint = endpoint
-        connectingEndpoint = endpoint
+    private fun connect(endpoint: String, key: String) {
+        connectedEndpoint = key
+        connectingEndpoint = key
         connected = true
         val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = s
+        myScope = s
         s.launch {
             try {
                 val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
@@ -424,6 +448,25 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 notifyStatus("屏幕已断开")
             } catch (e: Exception) {
                 notifyStatus("屏幕连接失败：${e.message}")
+            } finally {
+                // ⚠️⚠️ **必须把"我以为还连着"清掉** ✓✓（2026-09-26 加 ✓）——
+                // 这里原来**连 `finally` 都没有** ✗：`connected` 一开始就乐观地设成 true ✓，
+                // 于是第一次失败之后 **每一次 `maybeConnect()` 都命中"已连接"直接早退** ✗
+                // → 屏幕页**永远**不会再 attach（真机实测：服务端一条 `/screen` 都没有 ✓）。
+                if (myScope !== s) {
+                    // 视图已销毁或已经换过一条连接 —— 那种情况下状态归新的那条管，别乱清
+                } else {
+                    val wanted = screenConnectionKey(endpoint)
+                    connected = false
+                    connectedEndpoint = ""
+                    connectingEndpoint = null
+                    socket = null
+                    // 连接期间凭据变了（典型：永久码首连 → /ws 点头后发来设备令牌）→ 立刻重试 ✓
+                    if (wanted != key) {
+                        android.util.Log.d(TAG, "这次用的凭据已过期（token 到了）→ 立刻重连")
+                        maybeConnect()
+                    }
+                }
             }
         }
     }
