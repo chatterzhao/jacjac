@@ -17,6 +17,26 @@ FULL=0
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 
+# ⚠️⚠️ **上面那两个默认值是 macOS 的** ✗✓（2026-09-26 真机实测 ✓）：
+# Windows（Git Bash）上 `JAVA_HOME` 常常压根没设 ✓ → 于是它被指到
+# `/opt/homebrew/opt/openjdk@17/...`（一个不存在的目录 ✓）→ 后面**每一个 gradle 步骤都失败** ✗，
+# 而那看起来像"检查不过" ✓ —— 其实一个用例都没跑 ✓（那天的三项"❌"就是这么来的 ✓）。
+#
+# 修法：**只在没设的时候**从 PATH 上的 `java` 反推 ✓ ——
+# 两个平台都成立 ✓，macOS 上（本来就设了 JAVA_HOME，或者压根没 java）行为不变 ✓。
+if [ -z "${JAVA_HOME:-}" ] && command -v java >/dev/null 2>&1; then
+    JAVA_HOME="$(java -XshowSettings:properties -version 2>&1 \
+        | awk -F'= *' '/^ *java\.home *=/{print $2; exit}')"
+    [ -n "$JAVA_HOME" ] && export JAVA_HOME
+fi
+if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "${ANDROID_HOME:-/nonexistent}" ]; then
+    # 同理：SDK 位置也按"真的存在"来挑 ✓（Windows 上常见的是 D:\Android\sdk ✓）
+    for cand in "$HOME/Android/Sdk" /d/Android/sdk "$ANDROID_SDK_ROOT"; do
+        [ -n "$cand" ] && [ -d "$cand" ] && { export ANDROID_HOME="$cand"; break; }
+    done
+fi
+echo "[check-all] JAVA_HOME=${JAVA_HOME:-（未设）}  ANDROID_HOME=${ANDROID_HOME:-（未设）}"
+
 # ⚠️ **Windows（Git Bash / MSYS）上 Python 的 stdout 默认是 GBK** ✗✓（2026-09-26 实测 ✓）：
 # 下面几个守卫的 python 段会 `print("✅ …")` → 直接抛
 # `UnicodeEncodeError: 'gbk' codec can't encode character '\u2705'` ✓，
