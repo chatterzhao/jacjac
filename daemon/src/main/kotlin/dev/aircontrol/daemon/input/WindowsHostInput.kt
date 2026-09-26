@@ -215,19 +215,9 @@ internal class WindowsHostInput : HostInput {
     private fun mouse(flags: Int, nx: Double, ny: Double, data: Int = 0) {
         val lib = user32 ?: return
         val (w, h) = displaySize ?: return
-        val arr = contiguous(1)
-        arr[0].apply {
-            type = INPUT_MOUSE
-            this.u = InputUnion().apply {
-                mi = MouseInput().apply {
-                    dx = absOf(nx, w)
-                    dy = absOf(ny, h)
-                    mouseData = data
-                    dwFlags = flags
-                }
-            }
+        rawSend(1, "鼠标 0x${flags.toString(16)}") { m, off ->
+            rawMouse(m, off, absOf(nx, w), absOf(ny, h), data, flags)
         }
-        inject(arr, "鼠标 0x${flags.toString(16)}")
     }
 
     override fun tap(nx: Double, ny: Double, button: HostInput.Button) {
@@ -288,17 +278,42 @@ internal class WindowsHostInput : HostInput {
     }
 
     private fun keyEvent(vk: Int, up: Boolean) {
-        val arr = contiguous(1)
-        arr[0].apply {
-            type = INPUT_KEYBOARD
-            this.u = InputUnion().apply {
-                ki = KeybdInput().apply {
-                    wVk = vk.toShort()
-                    dwFlags = if (up) KEYEVENTF_KEYUP else 0
-                }
-            }
+        rawSend(1, "键 vk=$vk${if (up) "（抬）" else ""}") { m, off ->
+            rawKey(m, off, vk, 0, if (up) KEYEVENTF_KEYUP else 0)
         }
-        inject(arr, "键 vk=$vk${if (up) "（抬）" else ""}")
+    }
+
+
+    /**
+     * 发一批**裸内存** `INPUT` ✓ —— 与 [inject] 同一条路（注入线程 + 先站到输入桌面 ✓），
+     * 只是结构的写法换成了"按偏移" ✓。
+     */
+    private fun rawSend(count: Int, what: String, fill: (com.sun.jna.Memory, Long) -> Unit) {
+        val lib = user32 ?: return
+        val mem = com.sun.jna.Memory((INPUT_SIZE_X64.toLong()) * count)
+        mem.clear()
+        for (i in 0 until count) fill(mem, (i.toLong()) * INPUT_SIZE_X64)
+        val outcome = runCatching {
+            injector.submit(
+                java.util.concurrent.Callable {
+                    val note = ensureInputDesktop(lib)
+                    var thrown: String? = null
+                    val sent = runCatching { lib.SendInput(count, mem, INPUT_SIZE_X64) }
+                        .onFailure { thrown = "${it::class.simpleName}: ${it.message}" }
+                        .getOrDefault(-1)
+                    Triple(sent, thrown, note)
+                },
+            ).get(2, java.util.concurrent.TimeUnit.SECONDS)
+        }.getOrElse { e -> Triple(-1, "注入线程没跑成：${e::class.simpleName}: ${e.message}", desktopNote ?: "") }
+        val (sent, thrown, note) = outcome
+        if (sent != count) {
+            lastInjectionFailure = "SendInput 只插进去 $sent/$count 条（$what）" +
+                (thrown?.let { "；调用本身抛了：$it" } ?: "") +
+                "；$note" +
+                "—— 常见原因：目标窗口完整性级别更高（UIPI）、或没有交互式桌面会话"
+        } else {
+            lastInjectionFailure = null
+        }
     }
 
     /**
@@ -326,25 +341,12 @@ internal class WindowsHostInput : HostInput {
         val lib = user32 ?: return
         if (value.isEmpty()) return
         // ⚠️ 必须是**连续内存** ✓（见 [contiguous] 的注释 ✓）—— 一次分配 `2 × 字符数` 个 ✓
-        val events = contiguous(value.length * 2)
-        var i = 0
-        for (ch in value) {
-            fillUnicode(events[i++], ch.code, up = false)
-            fillUnicode(events[i++], ch.code, up = true)
+        rawSend(value.length * 2, "文字 ${value.length} 个字符") { m, off ->
+            // 偶数条 = 按下 ✓，奇数条 = 抬起 ✓（每个 UTF-16 码元两条 ✓，代理对拆开也正确 ✓）
+            val idx = (off / INPUT_SIZE_X64).toInt()
+            val ch = value[idx / 2]
+            rawKey(m, off, 0, ch.code, KEYEVENTF_UNICODE or (if (idx % 2 == 1) KEYEVENTF_KEYUP else 0))
         }
-        inject(events, "文字 ${value.length} 个字符")
-    }
-
-    private fun fillUnicode(target: Input, code: Int, up: Boolean) {
-        target.type = INPUT_KEYBOARD
-        target.u = InputUnion().apply {
-            ki = KeybdInput().apply {
-                wVk = 0
-                wScan = code.toShort()
-                dwFlags = KEYEVENTF_UNICODE or (if (up) KEYEVENTF_KEYUP else 0)
-            }
-        }
-        target.write()
     }
 
     /**
@@ -583,8 +585,29 @@ internal class WindowsHostInput : HostInput {
             if (moved) restore(before)
         }
 
-        // ① 现在线上那条路（JNA Structure + Union ✓）
-        shot("① 现状（JNA Structure+Union）") {
+        // ① **线上现在这条路**：裸内存 + 绝对移动 ✓（2026-09-26 换过来的 ✓）
+        shot("① 裸内存+绝对移动（线上 ✓）") {
+            val (m, sz) = rawMouseInput(0.5, 0.5, w, h, MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE)
+            lib.SendInput(1, m, sz)
+        }
+        // ② 裸内存 + 相对移动（不依赖屏幕尺寸 ✓）
+        shot("② 裸内存+相对移动") {
+            val (m, sz) = rawMouseInput(0.0, 0.0, w, h, MOUSEEVENTF_MOVE, 60 to 0)
+            lib.SendInput(1, m, sz)
+        }
+        // ③ 裸内存 + VIRTUALDESK（多屏/缩放场景 ✓）
+        shot("③ 裸内存+VIRTUALDESK") {
+            val (m, sz) = rawMouseInput(
+                0.5, 0.5, w, h,
+                MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE or MOUSEEVENTF_VIRTUALDESK,
+            )
+            lib.SendInput(1, m, sz)
+        }
+        // ④ **对照组**：旧写法（JNA Structure+Union，**没有 setType** ✗）——
+        //    留在这里是为了**留证据** ✓：它应该【没动 ✗】，而 ① 应该【动了 ✓】
+        //（2026-09-26 的诊断：不 setType 时 JNA 把 union 写成整块零 → dwFlags=0 → 什么也不做 ✓，
+        //  而 SendInput 照样返回成功 ✓✓）
+        shot("④ 旧写法（JNA Union，无 setType）") {
             val arr = contiguous(1)
             arr[0].apply {
                 type = INPUT_MOUSE
@@ -598,8 +621,8 @@ internal class WindowsHostInput : HostInput {
             arr.forEach { it.write() }
             lib.SendInput(1, arr, arr[0].size())
         }
-        // ② 现状 + 明确 setType("mi") ✓（JNA 文档要求的写法 ✓）
-        shot("② 现状+setType(\"mi\")") {
+        // ⑤ 旧写法 + `setType("mi")` ✓ —— 用来**确认诊断**：加了它应当【动了 ✓】
+        shot("⑤ 旧写法+setType(\"mi\")") {
             val arr = contiguous(1)
             arr[0].apply {
                 type = INPUT_MOUSE
@@ -613,24 +636,6 @@ internal class WindowsHostInput : HostInput {
             }
             arr.forEach { it.write() }
             lib.SendInput(1, arr, arr[0].size())
-        }
-        // ③ 裸内存 + 绝对移动 ✓
-        shot("③ 裸内存+绝对移动") {
-            val (m, sz) = rawMouseInput(0.5, 0.5, w, h, MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE)
-            lib.SendInput(1, m, sz)
-        }
-        // ④ 裸内存 + 相对移动（+60,+0 ✓）
-        shot("④ 裸内存+相对移动") {
-            val (m, sz) = rawMouseInput(0.0, 0.0, w, h, MOUSEEVENTF_MOVE, 60 to 0)
-            lib.SendInput(1, m, sz)
-        }
-        // ⑤ 裸内存 + VIRTUALDESK（多屏/缩放场景 ✓）
-        shot("⑤ 裸内存+VIRTUALDESK") {
-            val (m, sz) = rawMouseInput(
-                0.5, 0.5, w, h,
-                MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE or MOUSEEVENTF_VIRTUALDESK,
-            )
-            lib.SendInput(1, m, sz)
         }
         return out.toString().trimEnd()
     }
@@ -739,6 +744,45 @@ internal class WindowsHostInput : HostInput {
     override fun knowsKey(name: String): Boolean = virtualKey(name) != null
 
     companion object {
+
+        // ── 裸内存写 `INPUT` ✓✓（2026-09-26 换过来的，见类注释与 [injectionProbe] ✓）──────
+        //
+        // ⚠️⚠️ **为什么不用 JNA 的 Structure/Union 了** ✗✓ —— 真机定位到的 bug：
+        // 之前三条注入路径都写成 `InputUnion().apply { mi = … }` ✓，**但从来没调 `setType()`** ✗。
+        // JNA 的 `Union` 在没设类型时，写出去的是**整块零** ✗ →
+        // `dwFlags = 0` → 事件**结构合法、系统收下、但什么也不做** ✓✓，
+        // 而 `SendInput` **照样返回成功** ✓✓ —— 正是"返回值是满的、系统里毫无动静"那个形状 ✓，
+        // 害我们查了两晚 ✓（鼠标/按键/打字三条路**一起**失效 ✓，这个"一起"本身就是线索 ✓）。
+        //
+        // 现在改成**按明确偏移写裸内存** ✓：不依赖 JNA 对 union 的语义 ✓，每个字节都在我们手里 ✓。
+        // 偏移与 C 的 `INPUT` 逐字节对应 ✓（x64 ✓，单测钉过总长 40 ✓）：
+        // ```
+        // 0 type   4 填充 | 8 dx/mouseData…（union 起点 ✓）
+        // MOUSEINPUT ： 8 dx   12 dy   16 mouseData  20 dwFlags  24 time  32 dwExtraInfo
+        // KEYBDINPUT ： 8 wVk  10 wScan 12 dwFlags    16 time    24 dwExtraInfo
+        // ```
+
+        private fun rawType(m: com.sun.jna.Memory, off: Long, type: Int) = m.setInt(off, type)
+
+        internal fun rawMouse(m: com.sun.jna.Memory, off: Long, dx: Int, dy: Int, data: Int, flags: Int) {
+            m.setInt(off, INPUT_MOUSE)
+            m.setInt(off + 8L, dx)
+            m.setInt(off + 12L, dy)
+            m.setInt(off + 16L, data)
+            m.setInt(off + 20L, flags)
+            m.setInt(off + 24L, 0)
+            m.setLong(off + 32L, 0)
+        }
+
+        internal fun rawKey(m: com.sun.jna.Memory, off: Long, vk: Int, scan: Int, flags: Int) {
+            m.setInt(off, INPUT_KEYBOARD)
+            m.setShort(off + 8L, vk.toShort())
+            m.setShort(off + 10L, scan.toShort())
+            m.setInt(off + 12L, flags)
+            m.setInt(off + 16L, 0)
+            m.setLong(off + 24L, 0)
+        }
+
         /**
          * 键名 → **Windows 虚拟键码**（VK_*）✓。
          *
