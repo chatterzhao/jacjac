@@ -225,6 +225,13 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private val dstRect = RectF()
 
     init {
+        // ⭐ **必须可聚焦、且在触摸模式下可聚焦**（2026-09-26 补 ✓）：
+        // objective ④ 要求"最后点的那块拥有输入"✓ —— 终端侧早就设了这两行 ✓
+        //（`AirTerminalRenderView` 的 `isFocusable = true` / `isFocusableInTouchMode = true` ✓），
+        // **而画面侧一直没设** ✗ ⇒ 它拿不到焦点 ⇒ `onFocusChanged` 永不触发
+        // ⇒ 「键盘输入 → 屏幕区」这条提示【永远不出现】✗（实测：交替点两边都不出 ✓）。
+        isFocusable = true
+        isFocusableInTouchMode = true
         setBackgroundColor(Color.BLACK)
     }
 
@@ -664,6 +671,10 @@ launch {
         val bitmap = canvasBitmap ?: return false
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // ⭐ **点一下就抢焦点**（2026-09-26 补 ✓）：这样"键盘打进哪一块"才跟手 ✓。
+                // 终端侧在它的手势里也这么做 ✓（`AirTerminalRenderView` 的 `requestFocus()` ✓）；
+                // 画面侧原来【一次都没调过】✗ ⇒ 焦点永远留在终端 ✓ ⇒ 那条提示也就永远只报"终端" ✓。
+                requestFocus()
                 downX = event.x
                 downY = event.y
                 lastMoveX = event.x
