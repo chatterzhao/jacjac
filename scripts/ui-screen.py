@@ -69,11 +69,33 @@ def cells(xml):
     return grouped
 
 
+TOOLBAR_MAX_CX = 400  # 工具栏第 2 格在 x≈244；对话框按钮在 450/945
+
+
 def toolbar_cell(groups):
-    """顶栏那一行：靠上、且有 2 格。取第 2 格（「… 控制」）—— 第 1 格是 ☰（抽屉模态）。"""
+    """顶栏那一行：靠上、有 2 格、**且第 2 格靠左**。
+
+    取第 2 格（「… 控制」）—— 第 1 格是 ☰（会话抽屉，是模态，点了会盖住一切）。
+
+    ⚠️ **为什么必须判 `cx < TOOLBAR_MAX_CX`**（2026-09-26 加）：我原来只判"靠上、≥2 格"，
+    结果**抓到了对话框那一行** ✗ —— 对话框也是"靠上的 2 格行"，而它的按钮在 x≈450/945。
+    实测（round 353）：抓错之后点下去，排数 `7 -> 5`，是**把对话框点掉**了，
+    面板压根没开 ⇒ 后面全落空。工具栏与对话框靠 x 一眼可分 ⇒ 就用 x 判。
+    """
     for g in groups:
-        if g[0][0] < 700 and len(g) >= 2:
+        if g[0][0] < 700 and len(g) >= 2 and g[1][1] < TOOLBAR_MAX_CX:
             return g[1]
+    return None
+
+
+def blocking_dialog(groups):
+    """有没有【挡路的模态对话框】：靠上的 2 格行，且**第 2 格不靠左**（不是工具栏）。
+
+    模态在的时候，底下什么都点不动 ✗ —— 所以动手前必须先把它关掉。
+    """
+    for g in groups:
+        if g[0][0] < 700 and len(g) >= 2 and g[1][1] >= TOOLBAR_MAX_CX:
+            return g
     return None
 
 
@@ -103,6 +125,19 @@ def main():
         i, row = view_row(g)
         print("    视图行 = %s" % ("row%d" % i if i else "（没找到 ⇒ 面板多半没开）"))
         return 0
+
+    dlg = blocking_dialog(g)
+    if dlg is not None:
+        print("[1.5] 有一个挡路的模态对话框（第 2 格 x=%d）⇒ 按 BACK 关掉它" % dlg[1][1])
+        subprocess.run([ADB, "shell", "input", "keyevent", "4"], stdout=DEVNULL, stderr=DEVNULL)
+        time.sleep(3)
+        after_dlg = cells(dump())
+        print("[1.6] 关后：", end="")
+        report(after_dlg)
+        if blocking_dialog(after_dlg) is not None:
+            print("  ✗ DIALOG_STILL_THERE ⇒ 不往下点（模态在，点了也白点）")
+            return 8
+        g = after_dlg
 
     if view_row(g)[0] is None:
         tc = toolbar_cell(g)
