@@ -147,3 +147,84 @@ gradlew.bat :daemon:installDist --console=plain
 1. **`.bat` 一律纯 ASCII + CRLF** ✓✓ —— 中文注释会让 cmd 解析崩 ✗（本项目为此交付过一个坏包 ✗）；
 2. 通过 ssh 跑远程命令时，**别在 `cmd` 里塞中文** ✗ —— 系统代码页是 936，我这边按 UTF-8 读会全乱 ✓
    （仓库里已经有 `scripts/win-run.sh` 专门处理这件事 ✓：先 `chcp 65001` 再跑 ✓）。
+
+> ⚠️ **`.ps1` 也有一条同族的坑** ✓（2026-09-26 实测 ✓）：**Windows PowerShell 5.1 读 `.ps1`
+> 时按 ANSI（= 本机 GBK）解**，除非文件**带 BOM** ✗✓ —— 无 BOM 的 UTF-8 中文注释会让
+> **解析器直接崩** ✓（报错还很不像：`Missing property name after reference operator` ✓）。
+> 两条出路：**脚本写成纯 ASCII** ✓（`scripts/win-android-sdk.ps1` 就是这么做的 ✓）
+> 或者**存成带 BOM 的 UTF-8** ✓。
+
+## 6. 在 Windows 上自己调试：模拟器 + 执行端（2026-09-26 建成 ✓）
+
+> 目的：**不依赖另一台机器**就能把"手机连执行端"这条链跑通 ✓。
+> 全部命令行 ✓，装机脚本在 `scripts/win-android-sdk.ps1` ✓。
+
+### 6.1 装 Android SDK（一次，约 1.4 GB）
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\win-android-sdk.ps1
+```
+
+四件事 ✓：下 cmdline-tools（143 MB ✓）→ 解到 `D:\Android\sdk\cmdline-tools\latest` ✓
+→ 接受许可 ✓ → 装 `platform-tools` / `emulator` / `platforms;android-34` /
+`build-tools;34.0.0` / `system-images;android-34;google_apis;x86_64` ✓。
+
+**本机实测** ✓：`emulator -accel-check` → `WHPX(10.0.19045) is installed and usable` ✓
+（**硬件加速可用** ✓，不用装 HAXM ✓）；冷启动到 `sys.boot_completed=1` **160 秒** ✓
+（`-gpu swiftshader_indirect` ✓）。
+
+### 6.2 建 AVD 并启动
+
+```powershell
+& D:\Android\sdk\cmdline-tools\latest\bin\avdmanager.bat create avd -n acwin `
+    -k "system-images;android-34;google_apis;x86_64" -d pixel_5
+# 内存小的机器（本机 5.9 GB 可见）先把 Gradle 守护进程收掉，模拟器才起得来：
+cd D:\code\aircmd-win; .\gradlew.bat --stop
+& D:\Android\sdk\emulator\emulator.exe -avd acwin -no-snapshot-save -no-boot-anim `
+    -no-audio -gpu swiftshader_indirect -port 5554
+```
+
+⚠️ 模拟器**自己会把 RAM 抬到 2560 MB** ✓（哪怕 `config.ini` 里写 1536 ✓）——
+本机可见内存只有 5.9 GB ✓，**别和 Gradle 大构建同时跑** ✓。
+
+### 6.3 编客户端 APK（Windows 上原本是断的，已补 ✓）
+
+`app/` 原来只有 Unix 的 `gradlew` ✗、**没有 `gradlew.bat`** ✗ → Windows 上编不了 ✓。
+现在补上了 ✓（用根工程同一个 Gradle 8.10.2 生成 ✓）：
+
+```powershell
+cd D:\code\aircmd-win
+.\gradlew.bat -p app wrapper                  # 生成 app\gradlew.bat（一次性，已入库）
+cd app
+.\gradlew.bat :androidApp:assembleDebug --console=plain
+# 产物：app\androidApp\build\outputs\apk\debug\androidApp-debug.apk
+& D:\Android\sdk\platform-tools\adb.exe install -r <apk>
+& D:\Android\sdk\platform-tools\adb.exe shell am force-stop dev.aircontrol.app
+```
+
+⚠️ **`adb install -r` 不会重启正在跑的应用** ✗✓（仓库 `scripts/adb-install.sh` 的注释里
+记着这个坑 ✓）→ **装完必须 `force-stop`** ✓，否则你验的是**旧进程里的旧代码** ✗。
+
+### 6.4 起执行端（本机、会话语境正确 ✓）
+
+```powershell
+$env:JAVA_HOME='D:\jdk17'
+D:\code\aircmd-win\daemon\build\install\daemon\bin\daemon.bat `
+    --ws-port 18080 --pin 1808 --home D:\aircontroltest\daemon-win\home
+```
+
+* 输出里**有两行必须看** ✓：`屏幕自检：采到的是真画面 ✓（1366×768）` ✓
+  与 `/screen 前台=…；桌面=**Default** ✓；窗口站=**WinSta0** ✓` ✓；
+* 新设备首次连接要批准 ✓：没有可交互终端就 `echo y > <home>\approve` ✓；
+* **从会话 3（console）启动** ✓ 才是"有真桌面"的那一份 ✓ ——
+  计划任务 / 服务会话里采到的是**空桌面** ✓（见 `deployment.md` §9 ✓）。
+
+## 7. 怎么验"注入真的落地了"（别只看自己的日志 ✓）
+
+判据工具与方法论都在 [verification-handbook.md](verification-handbook.md) §18 ✓：
+**光标采样**（事件进没进系统 ✓）、**自报窗口**（点到没有 / 坐标对不对 / 有没有激活 ✓）、
+**剪贴板回读**（组合键真的落地了吗 ✓），以及"**发之前先把字节 dump 出来**" ✓。
+
+本机的现成工具（测试沙箱 `D:\aircontroltest\scripts\` ✓，不进仓库 ✓）：
+`acws.mjs`（纯标准库 WS 客户端 ✓，可发 click/text/key/scroll ✓）、
+`cursor-sampler.ps1`、`click-target.ps1`（自报窗口 ✓）、`SITest.java`（JNA 隔离实验 ✓）。
