@@ -550,6 +550,26 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var curX = 0.5
     private var curY = 0.5
 
+    // ⭐⭐ **临时诊断** ✓✓（2026-09-26 ✓，roadmap #466 ✓）：这个视图**挂上了吗、有多大** ✓
+    // 为什么非用它不可 ✗：触摸收不到时，**只有生命周期回调还会说话** ✓（不依赖触摸 ✓）。
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        android.util.Log.i(
+            "AirControl",
+            "screen view ATTACHED: ${width}x$height vis=$visibility clickable=$isClickable",
+        )
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        android.util.Log.i(
+            "AirControl",
+            "screen view SIZE: $w x $h at (${loc[0]},${loc[1]}) vis=$visibility (was $ow x $oh)",
+        )
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // ⭐ **临时诊断** ✓✓（2026-09-26 ✓，roadmap #464 ✓）：画面区的手势到底有没有到这儿 ✓
         // 只在按下时打一行（不刷屏 ✓）。看 logcat：`adb logcat -s AirControl` ✓
