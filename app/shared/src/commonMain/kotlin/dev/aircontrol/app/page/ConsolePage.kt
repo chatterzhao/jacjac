@@ -1019,6 +1019,16 @@ internal class ConsolePage : Pager() {
                             // `if (!stacked) flexDirectionRow()` 在不满足时不会把方向复位成
                             // 纵向，上一次设的 ROW 会留着——表现就是切到「上下」后面板仍并排
                             // （实测踩过）。
+                            // ⭐⭐ **给主区域一个最小高度** ✓✓（2026-09-26 加 ✓）：
+                            // 为什么必须有它：**横屏下这一块会被兄弟块挤到几乎为零** ✗ ——
+                            // 实测（`AirScreenSize` / `AirTerminalSize` ✓）：
+                            //   **竖屏** `pane=493x1242` ✓（够用 ✓）
+                            //   **横屏·左右** `1089x91` ✗、**横屏·上下** `2195x0` ✗（**与方向无关** ✓）
+                            // 原因是**兄弟块的行高是按竖屏定的** ✓：状态三行 + 工具栏 + 屏幕区提示
+                            // + 两排屏幕键行 + 输入行 + 两排终端键行 ≈ `1000` ✗ —— 竖屏 `2400` 够分 ✓，
+                            // 横屏只有 `1080` ✗ ⇒ **主区域被挤成 0~91** ✗ ⇒ 画面完全没法看 ✓。
+                            // ⇒ 画面是这块屏幕的**第一优先级** ✓ ⇒ 先保底 ✓，让别的块去挤 ✓。
+                            minHeight(220f)
                             if (ctx.stacked) flexDirectionColumn() else flexDirectionRow()
                         }
                         vif({ ctx.showsTerminal() }) { terminalPane(ctx, gapRight = !ctx.stacked) }
