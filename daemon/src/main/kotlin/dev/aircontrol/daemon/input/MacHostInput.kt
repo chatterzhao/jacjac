@@ -733,6 +733,51 @@ internal class MacHostInput : HostInput {
         }
     }
 
+    /**
+     * **注入自检**：读一次光标 → 挪 5 像素 → 再读一次 ✓✓（2026-09-26 加 —— 补上 macOS 这一格 ✓）。
+     *
+     * 为什么这条比"返回值"值钱 ✗✓（`HostInput.kt:62-68` 的原话）：
+     * 返回值只证明"排队了几条" ✓，**不证明落地** ✗
+     *（真机实测过：返回值是满的 ✓，光标一动没动 ✗）。
+     * 而"发之前光标在哪、发之后在哪"是**系统自己给的事实** ✓ —— 骗不了人 ✓。
+     *
+     * 与 [probeInjection] 的分工 ✓：那个是**启动时**跑一次、把中间量全打出来（逐段自白 ✓）；
+     * 这个是**每次 `/screen` attach** 都跑 ✓ ⇒ 于是【每次连上都自证"我点得动、我打得了字"】✓，
+     * 不必再手动去跑 `--inject-probe` ✓。
+     *
+     * 判定用**公共的** [HostInput.injectionMoved] ✓（挪 5 像素、比"离起点走了多远" ✓）——
+     * 不在这里另写一套 ✗：本项目已经被"抄一份名单、漂一份"咬过一次 ✓（见 `key` 分支的注释 ✓）。
+     *
+     * @return 一行人能读的说明 ✓；拿不到就返回空串 ✓（**不冒充** ✓）。
+     */
+    override fun cursorSelfTest(): String {
+        return try {
+            val lib = cg ?: return ""
+            val bounds = screen ?: return ""
+            if (!trusted) return "光标自检：**没有辅助功能权限** ✗ ⇒ 点不动也打不了字 ✓"
+            val before = lib.CGEventGetLocation(lib.CGEventCreate(null))
+            if (before.x <= 0.0 && before.y <= 0.0) return ""
+            val delta = 5.0
+            val target = CGPoint().apply {
+                x = if (before.x + delta < bounds.first) before.x + delta else before.x - delta
+                y = before.y
+            }
+            val rc = lib.CGWarpMouseCursorPosition(target.x, target.y)
+            Thread.sleep(40)
+            val after = lib.CGEventGetLocation(lib.CGEventCreate(null))
+            // ⚠️ 挪回去 ✓ —— 自检不该在用户屏幕上留痕 ✓。
+            lib.CGWarpMouseCursorPosition(before.x, before.y)
+            val moved = HostInput.injectionMoved(before.x, before.y, after.x, after.y, delta)
+            "光标自检：(${before.x.toInt()},${before.y.toInt()})" +
+                " → 期望 (${target.x.toInt()},${target.y.toInt()})" +
+                " → 实测 (${after.x.toInt()},${after.y.toInt()})" +
+                "（rc=$rc）→ " +
+                if (moved) "**真能注入** ✓" else "**没动** ✗（点了也不会有反应）"
+        } catch (e: Exception) {
+            "" // 拿不到就别冒充 ✓
+        }
+    }
+
     fun injectionProbe(): String {
         val lib = cg ?: return "注入自二分：加载 CoreGraphics 失败 ✗"
         val (w, h) = screen ?: return "注入自二分：拿不到屏幕尺寸 ✗"

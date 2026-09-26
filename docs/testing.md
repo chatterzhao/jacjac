@@ -1297,3 +1297,23 @@ osascript -e 'tell application "Terminal" to activate'      # ① 把前台切�
 python3 scripts/acws.py 127.0.0.1 18080 <pin> "text echo hi450 > /tmp/p450.txt" "key Return"
 ls -l /tmp/p450.txt                                          # ③ 有 ⇒ 落点对；没有 ⇒ 前台不是终端
 ```
+
+### §28 补：macOS 现在也 `cursorSelfTest()` 了（2026-09-26 ✓✓✓）
+
+**之前**：`MacHostInput` **没有** override ⇒ `Main.kt:1409` 那行"注入自检"在 macOS 上**从不打印** ✗
+（`WindowsHostInput` 有 ✓、`LinuxHostInput` 有 ✓）⇒ 想拿自检只能**手动**跑 `--inject-probe`。
+
+**现在**：补上了 ✓，实现照 Linux 那份的模板（读光标 → 挪 5 像素 → 再读 → **挪回去** ✓ ——
+自检不该在用户屏幕上留痕 ✓），判定复用**公共的** `HostInput.injectionMoved` ✓
+（**不另写一套** ✗ —— 本项目已被"抄一份名单、漂一份"咬过一次）。
+
+⇒ **于是每次 `/screen` attach 都会自证两件事** ✓✓（实测 `12:00:18`）：
+
+```
+[daemon] /screen 前台窗口：Terminal —— **键盘（text/key）会注进这里**，
+          不是你在 AirControl 里看到的那个终端（见 docs/testing.md §27）
+[daemon] /screen 光标自检：(600,400) → 期望 (605,400) → 实测 (605,400)（rc=0）→ **真能注入** ✓
+```
+
+⇒ **① 键盘会去哪 ✓；② 我到底动得了动不了 ✓** ——
+而这两件事，正是 §27／§29 花了一整天才查清的东西 ⇒ **现在它们自己会说话** ✓。
