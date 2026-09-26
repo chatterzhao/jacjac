@@ -62,9 +62,10 @@ set -euo pipefail
 
 # ── 平台判定：**一处说了算** ✓（macOS / Linux / Windows 各打各的 ✓）────────────
 #
-# 以前这些脚本处处假设 macOS ✗：Java 默认路径是 Homebrew 的 ✓、提示清一色 brew ✓、
-# 而且"这台机器该打哪几个平台的包"从来没判过 ✓ —— Windows 上跑起来像"脚本坏了" ✗，
-# 其实只是平台不对 ✓。判定与提示都收在 lib-os.sh 里 ✓（AC_OS / AC_ARCH / ac_skip / ac_hint ✓）。
+# ⚠️ 这段被覆盖过一次 ✗✓（2026-09-26 晚 ✓：同一个 worktree 里有人在改这个文件 ✓）——
+# 合并/回退时如果又发现它没了 ✓，把三处一起捡回来 ✓：
+# ① 这里 source `lib-os.sh` ✓；② JDK 缺失的提示按平台分 ✓；③ 打包段里
+# Windows 跳过 macOS / Linux 的 zip ✓（用的是 `ac_skip` ✓）。
 # shellcheck source=lib-os.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib-os.sh"
 aircontrol_network_probe
@@ -604,11 +605,11 @@ fi
 
 # ⚠️⚠️ **Windows 上不打 macOS / Linux 的包** ✗✓（2026-09-26 用户定 ✓）：
 # 执行端本身是纯 JVM ✓（同一份 jar 哪儿都能跑 ✓），但**包**不是：
-#   · linux 包要捎上 `tmux-*-linux-x86_64.tar.gz` ✓（得从 GitHub 拉 ✓）、
-#   · macOS 包要用 **clang + macOS SDK** 现场编采集 shim ✓（`pack-daemon.sh` 里就有这道闸 ✓：
-#     `[ "$(uname -s)" = "Darwin" ] || 打 macOS 包必须在 macOS 上` ✓）。
-# 在 Windows 上做这些：要么下载一堆用不上的二进制 ✗、要么当场失败 ✗ —— 都是噪音 ✓。
-# 所以规矩是：**各平台只在本机打自己那一份** ✓，别的平台交给 CI 的 matrix ✓（它本来就是干这个的 ✓）。
+#   · linux 包要捎上 `tmux-*-linux-x86_64.tar.gz` ✓（得从 GitHub 拉 ✓）；
+#   · macOS 包要用 **clang + macOS SDK** 现场编采集 shim ✓（`pack-daemon.sh` 里就有那道闸 ✓：
+#     `打 macOS 包必须在 macOS 上` ✓）。
+# 在 Windows 上做这些：要么下一堆用不上的二进制 ✗、要么当场失败 ✗ —— 都是噪音 ✓。
+# 规矩：**各平台只在本机打自己那一份** ✓，别的平台交给 CI 的 matrix ✓（它本来就是干这个的 ✓）。
 # macOS / Linux 上**照旧三个 zip 都打** ✓（那条路是刻意的 ✓：以前在 macOS 上发版只产 macOS 包 ✗，
 # Linux 用户拿不到东西 ✗ —— 见上面那段注释 ✓，别顺手给"统一"掉 ✗）。
 if [ "$OS" = "windows" ]; then
@@ -886,4 +887,11 @@ fi
 # 本地和 GitHub Actions 都调它——「同一个脚本，两条路，结果一样」。
 # 早先本地一套、CI 一套，那正是"每次结果不一样"的根源。
 
-exec "$REPO_ROOT/scripts/publish-public.sh" "$VERSION" --dir "$OUT_DIR"
+"$REPO_ROOT/scripts/publish-public.sh" "$VERSION" --dir "$OUT_DIR"
+
+# ── 清理构建产物 ──────────────────────────────────────────────────
+# 发布完成后，build/ 目录不再需要。清理掉释放空间。
+echo "==> 清理构建产物"
+./gradlew clean --console=plain 2>/dev/null || true
+
+exit $?
