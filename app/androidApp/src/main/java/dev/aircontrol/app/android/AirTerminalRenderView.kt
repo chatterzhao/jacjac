@@ -84,7 +84,16 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     init {
         // 模拟器会生成要回灌给 PTY 的字节（光标位置查询的应答、鼠标事件…），
         // 不接上这条就全丢了——远端会一直等不到应答。
-        screen.onWriteToPty = { sendBytes(it) }
+        // ⚠️⚠️ **实验：先掐掉这条转发** ✗（2026-09-26 ✓，见 roadmap #454 ✓）
+        // 现象：tmux 的 pane 里被回显出一堆 `;31;40t;30;40t;…` ✗（`capture-pane` 命中 9 行 ✓），
+        //       而 hex 日志证明**字节本身是对的** ✓（`1b 5b 38 3b 31 36 3b 34 30 74` = ESC[8;16;40t ✓），
+        //       所以问题在"**这些应答该不该穿过 tmux 落到 shell 的输入里**" ✓。
+        // 这条转发本来是给"**光标位置查询的应答、鼠标事件**"用的 ✓（见上面注释 ✓）——
+        // 但我们的链路上中间有 **tmux** ✓（它自己就是终端模拟器 ✓、也自己应答 ✓），
+        // 转发过去反而变成**多余输入**被回显 ✗。先用实验分清：掐掉之后
+        //   ① pane 里还会不会有垃圾 ✓   ② 敲键盘/退格还正不正常 ✓   ③ 画面/尺寸还对不对 ✓
+        // screen.onWriteToPty = { sendBytes(it) }
+
         setBackgroundColor(DEFAULT_BG)
         isFocusable = true
         isFocusableInTouchMode = true
