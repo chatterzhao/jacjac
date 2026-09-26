@@ -1245,3 +1245,27 @@ V8 在另一条线程上造同样的事件 → 非 null ✓ → (420,420) ✓ �
 **为什么不能"换个法子注入"** ✗：探针证明**八种写法都通**（§28）——
 问题不在注入 API，而在**注入的落点由系统前台决定**，
 所以只能"把它换回来"，或者"告诉用户"。
+
+### ⚠️ 补记：`foregroundInfo()` 三个平台**不一样**（2026-09-26 ✓）
+
+`§29` 那个修法的第 1、2 步**都依赖"读得到前台"** —— 而实测：
+
+| 平台 | `foregroundInfo()` |
+|---|---|
+| Windows | **有实现** ✓（`WindowsHostInput.kt:711` 一带 ← 「"这会儿前台是谁"」） |
+| macOS | ❌ **没有 override** ⇒ 用基类默认（**返回空串**） |
+| Linux | **显式返回空串** ✗（`LinuxHostInput.kt:169`） |
+
+基类默认就是空串（`HostInput.kt:59` `open fun foregroundInfo(): String = ""`），
+而 `Main.kt:1402` 对此的处理是**有意的** ✓：
+
+> 不支持的平台它返回空串 → 这行就不打（**不冒充** ✓）
+
+⇒ **这条"不冒充"是对的** ✓ —— 但它也意味着：
+- **macOS / Linux 上，§29 只能走第 3 步**（把"键盘会去当前前台窗口"告诉用户），
+  **第 1、2 步（记住目标窗口、注入前激活）暂时做不了** ✗；
+- 想做得先给 macOS / Linux **补上 `foregroundInfo()`** ——
+  macOS 可以用 `NSWorkspace.shared.frontmostApplication`，
+  Linux 视会话类型（X11 有 `_NET_ACTIVE_WINDOW`；Wayland 受限）。
+
+⇒ ⚠️ **而 objective 的范围正是 macOS / Linux** ⇒ **这条缺口值得优先补** ✓。
