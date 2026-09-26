@@ -1062,6 +1062,63 @@ class DaemonServer(
      * 每个连接一条 [PtySession]。因为默认挂在同一个 tmux 会话上，
      * **重连 = 重新 attach，tmux 会自动重绘整屏**——这正是 protocol.md §4.3 的挂接语义。
      */
+    /**
+     * ⭐⭐ **`/term` 与 `/screen` 也要"服务端点头"** ✓✓（2026-09-26 加，用户实测逼出来的 ✓）。
+     *
+     * ## 为什么（用户原话 ✓）
+     * 「扫码连接，**没点 PC 的同意连接的弹窗**，手机端就进终端页面 ✓。正常应该是**在连接中**，
+     *   信息变为**等待服务端同意** ✓」。
+     *
+     * ## 原来为什么会这样 ✗
+     * 这两个通道**故意**认**临时连接码** ✓（本文件上面那段注释写着理由："它本来就是
+     * 一次性、当面给的 ✓，本身即等价于已确认" ✓）—— 可 `/ws` **仍然会弹窗要同意** ✗✓，
+     * 于是**同一台设备**出现两种待遇 ✓：弹窗还在等人点 ✓，终端已经开了 ✓。
+     * 用户看到的就是这个不一致 ✓，而且它还是个**口子** ✗：未点头的设备拿到了 shell 和画面 ✓。
+     *
+     * ## 现在的规矩 ✓
+     * · **凭设备令牌**来的 ✓ → 令牌本身就是 `/ws` 点头之后才发的 ✓ → **不再打扰** ✓
+     * · **凭连接码**来的 ✓ → **要有人在执行端点一次同意** ✓（和 `/ws` 同一道闸 ✓、同一套提示 ✓）
+     *
+     * @return `true` = 放行 ✓；`false` = **已经回过错误并关掉了** ✓，调用方直接 `return` ✓
+     */
+    private suspend fun DefaultWebSocketServerSession.ensureChannelApproved(
+        deviceId: String,
+        usedPin: Boolean,
+    ): Boolean {
+        if (!usedPin) return true
+        val who = deviceId.ifBlank { "未知设备" }
+        val approved = gate.requestApproval(who) { name ->
+            if (PairingGate.hasTerminal()) {
+                println()
+                println("[daemon] ────────────────────────────────────────")
+                println("[daemon] 设备「$name」想连接（来自 $who）。")
+                println("[daemon] 如果就是你现在正在连的这台，按 y 回车允许；")
+                println("[daemon] 不认识它就按 n 回车拒绝（也可以不理，${PairingGate.DEFAULT_TIMEOUT_MS / 1000} 秒后自动拒绝）。")
+                println("[daemon] ────────────────────────────────────────")
+                println()
+            } else {
+                PairingGate.askByDialog(name, who) { allow -> gate.decide(allow) }
+            }
+        }
+        if (!PairingGate.hasTerminal()) PairingGate.closeDialog()
+        if (approved != true) {
+            val why = if (approved == false) "已被拒绝" else "没人确认（超时）"
+            println("[daemon] 拒绝设备「$who」接入 ${call.request.local.uri}：$why")
+            runCatching {
+                send(
+                    Frame.Text(
+                        """{"type":"error","code":"E_NOT_TRUSTED","message":"执行端没有确认这次连接（$why）。""" +
+                            """需要在**那台电脑弹出的确认框**里点「是」同意。"}""",
+                    ),
+                )
+            }
+            delay(150)
+            runCatching { close(CloseReason(CloseReason.Codes.NORMAL, "not trusted")) }
+            return false
+        }
+        return true
+    }
+
     private suspend fun DefaultWebSocketServerSession.handleTerminal() {
         val params = call.request.queryParameters
         // 认证顺序与 /ws 一致：**先设备令牌，再连接码**。
@@ -1084,6 +1141,14 @@ class DaemonServer(
                 deviceId = params["deviceId"].orEmpty(),
                 token = params["token"].orEmpty(),
                 candidatePin = params["pin"].orEmpty(),
+            )
+        ) {
+            return
+        }
+        // ⭐ **用连接码来的，要有人在那台电脑上点一次同意** ✓✓（见 [ensureChannelApproved] ✓）
+        if (!ensureChannelApproved(
+                deviceId = params["deviceId"].orEmpty(),
+                usedPin = params["token"].orEmpty().isBlank(),
             )
         ) {
             return
@@ -1200,6 +1265,16 @@ class DaemonServer(
                 deviceId = params["deviceId"].orEmpty(),
                 token = params["token"].orEmpty(),
                 candidatePin = params["pin"].orEmpty(),
+            )
+        ) {
+            return
+        }
+
+        // ⭐ **同上：用连接码来的，要有人在那台电脑上点一次同意** ✓✓（见 [ensureChannelApproved] ✓）
+        // 画面这条**尤其**要堵 ✓ —— 未点头就能看到那台电脑的桌面，比终端更容易被忽视 ✗。
+        if (!ensureChannelApproved(
+                deviceId = params["deviceId"].orEmpty(),
+                usedPin = params["token"].orEmpty().isBlank(),
             )
         ) {
             return
