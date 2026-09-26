@@ -288,9 +288,12 @@ interface HostInput : AutoCloseable {
                 // 而那个"真机"现在有了 ✓：结构尺寸有**确定性单测**钉住 ✓（见 WindowsHostInputTest ✓），
                 // 注入是否真的生效由 `SendInput` 的**返回值**兜底 ✓（返回 0 = 没插进去 ✓ → 明确报 ✓）。
                 os.startsWith("Windows", ignoreCase = true) -> WindowsHostInput()
+                // Linux ✓（2026-09-26 加）：走 `java.awt.Robot`（X11 ✓）。
+                // Linux 上没有 macOS 那种"AWT 会抢前台"的副作用 ✓，所以用它最省事 ✓。
+                // 没有图形界面（服务器 / Wayland / 没 DISPLAY）时，它会**如实报**为什么 ✗✓。
+                os.startsWith("Linux", ignoreCase = true) -> LinuxHostInput()
                 else -> UnsupportedHostInput(
-                    "当前平台（$os）还没做输入注入。" +
-                        "Linux 上 X11 与 Wayland 要分别处理，属于后续工作。",
+                    "当前平台（$os）还没做输入注入。",
                 )
             }
         }
