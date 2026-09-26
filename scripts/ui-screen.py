@@ -127,6 +127,31 @@ def report(groups):
             i, g[0][0], " ".join("(%d,%d)" % (cx, cy) for _, cx, cy in g), tag))
 
 
+def ensure_foreground(tag=""):
+    """确保本 App 在前台（2026-09-26 加）。
+
+    为什么需要：`排数 = 0` 有两种完全不同的原因 ——
+      ① 页面正在重建；② **App 根本不在前台**。
+    实测：`[1.5]` 原来用 `BACK` 关那个"挡路模态"，而 **BACK 直接把 App 退到了后台**
+    （前台变成 `com.android.quicksearchbox/.SearchActivity`），
+    于是屏幕上没有顶栏可找 —— 而报错却是"找不到顶栏那一格"，让人以为是布局问题。
+
+    ⇒ 凡是要看界面之前、或动过 BACK 之后，都调它一次。
+    """
+    out = subprocess.run([ADB, "shell", "dumpsys", "activity", "activities"],
+                         capture_output=True, text=True).stdout
+    m = re.search(r"topResumedActivity.*?\s(\S+/\S+)", out)
+    top = m.group(1) if m else "?"
+    if "dev.aircontrol.app" in top:
+        return True
+    print("      [%s] 前台是 %s -> 拉起本 App" % (tag, top))
+    subprocess.run([ADB, "shell", "monkey", "-p", "dev.aircontrol.app",
+                    "-c", "android.intent.category.LAUNCHER", "1"],
+                   stdout=DEVNULL, stderr=DEVNULL)
+    time.sleep(6)
+    return False
+
+
 def main():
     status_only = len(sys.argv) > 1 and sys.argv[1] == "status"
     g = cells(dump())
@@ -185,8 +210,17 @@ def main():
 
     dlg = blocking_dialog(g)
     if dlg is not None:
-        print("[1.5] 有一个挡路的模态对话框（第 2 格 x=%d）⇒ 按 BACK 关掉它" % dlg[1][1])
-        subprocess.run([ADB, "shell", "input", "keyevent", "4"], stdout=DEVNULL, stderr=DEVNULL)
+        print("[1.5] 有一个挡路的模态对话框（第 2 格 x=%d）" % dlg[1][1])
+        # 先把它拍下来再关（2026-09-26 加）：上次直接按 BACK，模态连同 App 一起没了，
+        # 事后想看它是什么都看不到。
+        with open("/tmp/ui_modal.png", "wb") as _f:
+            _f.write(subprocess.run([ADB, "exec-out", "screencap", "-p"],
+                                    capture_output=True).stdout)
+        print("      已存 /tmp/ui_modal.png（先读再关）")
+        # 别用 BACK —— 实测它会把 App 整个退到后台（模态是整屏状态时）。
+        # 改成"把本 App 拉回前台"：这既是回到 App，也常顺手把整屏模态收掉。
+        ensure_foreground("1.5")
+        time.sleep(1)
         # ⚠️ **关完模态要【等界面重建完】，不能死等固定秒数** ✗（2026-09-26 改 ✓）。
         #
         # 实测：BACK 会把页面级状态改掉 ⇒ `vif` 摘子树重建 ⇒ 有【几秒】整屏是白的 ✗
