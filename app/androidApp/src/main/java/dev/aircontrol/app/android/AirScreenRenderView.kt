@@ -215,6 +215,17 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     init {
         setBackgroundColor(Color.BLACK)
+        // ⚠️⚠️ **必须显式声明"可点/可聚焦"** ✗✓（2026-09-26 实测 ✓）：
+        // Kuikly 的容器会先过一遍触摸 ✓，而一个既不可点也不可聚焦的子 View 往往**收不到**
+        // `onTouchEvent` ✗ —— 表症正是"桌面好好画出来了、点哪儿都没反应" ✓：
+        // 控件可见 ✓、`dumpsys` 里它的边界也对 ✓（`AirScreenRenderView{… 0,636-998,1180}` ✓），
+        // 但触摸探针**一行都不打** ✗（我是靠这行探针才分清"没点到"和"canClick=false"的 ✓）。
+        //
+        // 终端控件那边一直有这两句 ✓（所以它一直能收按键 ✓，见 AirTerminalRenderView.init ✓）；
+        // 屏幕控件当初漏了 ✗ —— 这就是"点一下/拖动/打进去"全都石沉大海的真因 ✓。
+        isClickable = true
+        isFocusable = true
+        isFocusableInTouchMode = true
     }
 
     // ---- Kuikly 属性 / 方法 ----
@@ -592,6 +603,12 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * 在这里既别扭又难被发现）；单指既然已经用来点了，就让位移来分这两件事。
      */
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // ⚠️ **探针**（2026-09-26 加 ✓）：这一行在最前面 —— 分得清两种"点了没反应" ✗✓：
+        //   * **完全看不到这行** → 触摸**根本没到**这个控件（被上层吃掉了 / 位置不对 ✓）；
+        //   * 看到这行但后面没有「点击/滚动」→ 是 `canClick` 或 `canvasBitmap` 把它挡了 ✓。
+        // 之前只能靠猜 ✗（两种情况的表症一模一样 ✓）。
+        // 用 verbose ✓：正常使用不刷屏 ✓，排查时 `logcat -s AirScreenTap:V` 就能看见 ✓。
+        android.util.Log.v(TAG, "onTouchEvent ${event.actionMasked} @(${event.x.toInt()},${event.y.toInt()}) canClick=$canClick 有图=${canvasBitmap != null} 尺寸=${width}x${height}")
         // 执行端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
         if (!canClick) return false
         val bitmap = canvasBitmap ?: return false
