@@ -898,6 +898,11 @@ launch {
         val reason = click?.optString("reason").orEmpty()
         val typeReason = type?.optString("reason").orEmpty()
         val captureReason = screen?.optString("reason").orEmpty()
+        // ⭐ **"键盘会注进哪"** ✓✓（2026-09-26 加）：执行端在状态帧**顶层**推的 ✓
+        //（`screenStateFrame` 里的 `put("foreground", …)` ✓）—— 注意它**不在** `click`/`text`/`screen`
+        // 那三个嵌套对象里 ✗，所以要从 `obj` 直接取 ✓。
+        // 空串 = 执行端没拿到（Wayland / 无图形会话 / 还没 attach ✓）⇒ 界面不显示那一句 ✓。
+        val foreground = obj.optString("foreground").orEmpty()
         android.util.Log.d(
             TAG,
             "能力：click=$canClick openSettings=$canOpenSettings type=$canType 因为 $reason",
@@ -913,6 +918,9 @@ launch {
                 "canCapture" to canCapture,
                 "captureReason" to captureReason,
             "canOpenScreenSettings" to canOpenScreenSettings,
+            // ⚠️ 这个 Map 用的是【扁平键】✗（与上面 `handleControl` 读的嵌套不同 ✓）——
+            // 而共享侧（`AirScreen.kt`）**先读嵌套、读不到再退回扁平** ✓ ⇒ 这里补上就够 ✓。
+            "foreground" to foreground,
         )
         lastCapability = capability
         inputCallback?.invoke(capability)
