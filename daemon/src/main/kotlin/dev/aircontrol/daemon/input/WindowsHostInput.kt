@@ -485,9 +485,9 @@ internal class WindowsHostInput : HostInput {
                 val inputName = input?.let { desktopName(lib, it) }
                 input?.let { runCatching { lib.CloseDesktop(it) } }
                 when {
-                    inputName == null -> "桌面=**${currentName ?: "?"}**；输入桌面=**开不了** ✗（没有可交互会话 ✓）"
-                    inputName == currentName -> "桌面=**$currentName** ✓（就是输入桌面 ✓）"
-                    else -> "桌面=**${currentName ?: "?"}** ✗ ≠ 输入桌面 **$inputName**（注入前会切过去 ✓）"
+                    inputName == null -> "桌面=**${currentName ?: "?"}**；输入桌面=**开不了** ✗（没有可交互会话 ✓）" + stationNote(lib)
+                    inputName == currentName -> "桌面=**$currentName** ✓（就是输入桌面 ✓）" + stationNote(lib)
+                    else -> "桌面=**${currentName ?: "?"}** ✗ ≠ 输入桌面 **$inputName**（注入前会切过去 ✓）" + stationNote(lib)
                 }
             },
         ).get(2, java.util.concurrent.TimeUnit.SECONDS)
