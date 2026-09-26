@@ -96,6 +96,28 @@ class FileReaderTest {
         assertTrue(r.reason.contains("二进制"), "要说清是二进制：${r.reason}")
     }
 
+    /**
+     * ⭐⭐ **大文本被截断在多字节字符中间时，不许误判成二进制** ✓✓
+     *（2026-09-26 真机踩到 ✓：950 KB 的 `docs/roadmap.md` 被拒 ✓，6.4 KB 的 `docs/README.md` 正常 ✓）。
+     *
+     * 为什么值得单独立一条 ✗✓：这条路径**只在"文件比上限大"时**才走到 ✓ ——
+     * 小文件永远正常 ✓，所以单元测试里不特意造一个大文件 + 中文，就一直发现不了 ✓。
+     * 真机的表症还是"看起来像文件坏了" ✗（用户会以为那份文档是二进制 ✓）。
+     */
+    @Test
+    fun `大中文文本截断在多字节字符中间也不算二进制`() {
+        val big = dir.resolve("big-cn.md")
+        // 每个汉字 3 字节；总长刚好越过上限，保证截断点**落在某个汉字中间** ✓
+        big.writeText("中文文档内容\n".repeat(FileReader.MAX_BYTES / 6))
+
+        val r = FileReader.read(big.absolutePath, dir.absolutePath)
+        assertTrue(
+            r is FileReader.Result.Ok,
+            "纯文本（哪怕被截断在多字节字符中间）也必须能读，不能判成二进制：$r",
+        )
+        assertNotNull(r.truncatedNote, "它是被截断的，必须说清楚 ✓")
+    }
+
     // ── 二进制判定本身（纯函数） ────────────────────────────────────────────
 
     @Test
@@ -108,6 +130,23 @@ class FileReaderTest {
         )
         assertTrue(!FileReader.looksBinary("中文 UTF-8 文本\n".toByteArray()), "正常 UTF-8 不是二进制")
         assertTrue(!FileReader.looksBinary(ByteArray(0)), "空文件不是二进制（它只是空）")
+
+        // ⚠️ **结尾被切在多字节字符中间** ✗✓：整段严格解会失败 ✓，
+        //    但那是"读的时候截断了"，不是"这文件是二进制" ✓ —— 只有**前面那一段**算数 ✓。
+        //    这里必须让正文**比嗅探长度还长** ✓ —— 真实场景就是这样 ✓
+        //    （只有比 MAX_BYTES 大的文件才会被截断 ✓，而 MAX_BYTES ≫ SNIFF_BYTES ✓）。
+        val longHead = "前面都是正常中文，这一行会重复很多次。\n"
+            .repeat(FileReader.SNIFF_BYTES / 8) // 按**字符串**重复（按字节切会把汉字切坏 ✗，那才是真二进制 ✓）
+            .toByteArray(Charsets.UTF_8)
+        val cut = "中".toByteArray(Charsets.UTF_8).copyOf(2) // 只留前两个字节（一个不完整的汉字）
+        assertTrue(
+            !FileReader.looksBinary(longHead + cut),
+            "前缀是正常文本、结尾被切掉半个字 —— 不能因此判成二进制（真机就是栽在这儿 ✓）",
+        )
+        // 但**超出嗅探范围之外**的 NUL 仍然要算二进制 ✓（NUL 是可靠信号，扫全量 ✓）
+        val withNulDeep = ByteArray(FileReader.SNIFF_BYTES + 16) { 'a'.code.toByte() }
+        withNulDeep[withNulDeep.size - 1] = 0
+        assertTrue(FileReader.looksBinary(withNulDeep), "深处有 NUL 也要判成二进制 ✓")
     }
 
     // ── 下载（分块）────────────────────────────────────────────────────────

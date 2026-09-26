@@ -76,20 +76,47 @@ object FileReader {
     }
 
     /**
-     * 像不像二进制：**含 NUL，或不是合法 UTF-8**。
+     * 像不像二进制：**含 NUL，或开头一段不是合法 UTF-8**。
      *
      * 两条都要：只看 NUL 会放过"GBK 编码的中文文本"（那种解码出来是乱码 ✗），
      * 而只看 UTF-8 合法性会放过"开头一段 ASCII、后面全是二进制"的混合文件 ✗。
-     * 用 CharsetDecoder 的 `REPORT` 模式严格判：解不出来就是二进制。
+     *
+     * ⚠️⚠️ **UTF-8 那条只能看前缀** ✗✓（2026-09-26 修 —— 真机踩到 ✓）：
+     * 大文件是按 [MAX_BYTES] **截断读**的 ✓，截断点**很可能落在一个多字节汉字的中间** ✗ ——
+     * 那样对整个缓冲区做严格解码**必然失败** ✓，于是**纯文本被误判成二进制** ✗✓
+     * （真机：950 KB 的 `docs/roadmap.md` 被拒 ✓，而 6.4 KB 的 `docs/README.md` 正常 ✓ ——
+     * 差别就在"有没有被截断" ✓）。
+     *
+     * 所以现在的规矩：**NUL 扫全量**（那是可靠的二进制信号 ✓，且在哪儿出现都算 ✓）；
+     * **UTF-8 合法性只看前 [SNIFF_BYTES] 字节** ✓（足够判断"这是不是文本" ✓，
+     * 也不会因为截断而冤枉它 ✓）。
      */
     internal fun looksBinary(bytes: ByteArray): Boolean {
         if (bytes.isEmpty()) return false
         if (bytes.any { it == 0.toByte() }) return true
-        val decoder = Charsets.UTF_8.newDecoder()
+        val head = if (bytes.size <= SNIFF_BYTES) bytes else bytes.copyOf(SNIFF_BYTES)
+        // ⚠️ 允许**尾部最多 3 字节**是一个不完整的字符 ✗✓（UTF-8 一个字符最多 4 字节 ✓）：
+        // 两种情况都会这样切 ✓ —— ① 大文件按 MAX_BYTES 截断 ✓；
+        // ② **嗅探窗口本身**正好切在汉字中间 ✓（真的会 ✓：8 KB 不是"每行字节数"的整数倍时必然发生 ✓）。
+        // 这两种都不是"这文件是二进制" ✓ —— 真正是二进制的（GBK 文本、混合二进制）在**前面**就解不过去了 ✓。
+        for (trim in 0..3) {
+            val n = head.size - trim
+            if (n <= 0) break
+            if (decodesAsUtf8(head, n)) return false
+        }
+        return true
+    }
+
+    /** [len] 个字节能不能严格按 UTF-8 解出来（多一个坏字节就 false ✓）。 */
+    private fun decodesAsUtf8(bytes: ByteArray, len: Int): Boolean = runCatching {
+        Charsets.UTF_8.newDecoder()
             .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
             .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-        return runCatching { decoder.decode(java.nio.ByteBuffer.wrap(bytes)) }.isFailure
-    }
+            .decode(java.nio.ByteBuffer.wrap(bytes, 0, len))
+    }.isSuccess
+
+    /** 判"是不是文本"时看多少字节就够 ✓（多了没意义 ✓，还容易被截断点坑 ✓）。 */
+    const val SNIFF_BYTES: Int = 8 * 1024
 
     /** 人话的大小（界面直接用，不自己再算一遍）。 */
     fun humanSize(bytes: Long): String = when {
