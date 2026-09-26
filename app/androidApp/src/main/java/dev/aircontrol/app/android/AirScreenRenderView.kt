@@ -623,8 +623,12 @@ launch {
         super.onSizeChanged(w, h, ow, oh)
         val loc = IntArray(2)
         getLocationOnScreen(loc)
+        // ⚠️ **用 TAG，别再写字面量**（2026-09-26 统一 ✓）：
+        // 这里原来是字面量 `"AirControl"` ✗，而本文件其余日志用 `TAG = "AirScreenTap"` ✓ ⇒
+        // 同一个文件【两条日志通道】、只差几个字母 ✗ ⇒ 我用 `logcat -s AirControl` 过滤时，
+        // `handleControl` 那行「能力：click=…」【永远看不到】✗ ⇒ 据此误判了二十轮 ✓。
         android.util.Log.d(
-            "AirControl",
+            TAG,
             "screen view geometry: ${w}x$h at (${loc[0]},${loc[1]})",
         )
     }
@@ -989,4 +993,13 @@ private const val MAX_FRAME_DIM = 4096
 private const val MAX_FRAME_PIXELS = 16_000_000L
 
 /** 点击那条路的日志标签（与 `AirScreenSize` 同一个用法：现场问题时直接可查）。 */
+/**
+ * ⚠️⚠️ **本文件所有日志都用这一个标签** ✓✓（2026-09-26 统一 ✓）。
+ *
+ * 为什么写这条注释 ✗：这里原来是【两条通道】—— 这里叫 `AirScreenTap` ✓、
+ * 而 `onSizeChanged` 那处写的是字面量 `"AirControl"` ✗。
+ * 排查时我用 `logcat -s AirControl` 过滤 ✓ ⇒ `handleControl` 打的「能力：click=…」
+ * **永远看不到** ✗ ⇒ 于是断定"能力帧没到、触摸被吞"，**追了二十轮** ✓。
+ * ⇒ 新增日志请一律用 `TAG` ✓，不要再写字面量 ✓。
+ */
 private const val TAG = "AirScreenTap"
