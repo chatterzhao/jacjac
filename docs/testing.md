@@ -1180,3 +1180,68 @@ python3 scripts/acws.py <host> <port> <pin> "text echo hi442" "key Return"
 - **它退出时会发 `/screen detach`** ⇒ 会把 App 那边的画面也断掉 ⇒ 测完要重新 attach。
 - 查日志时**grep 词表要含「按键」** ✗ —— 我曾用 `打字|点击|attach|detach` 过滤，
   于是把 `按键 Return` 那行漏掉，误判成"key 没有日志"。
+
+## 二十八、注入探针：`daemon --inject-probe`（2026-09-26 ✓✓✓）
+
+**这是"注入到底行不行"的权威证据 —— 一条命令自证，不用猜。**
+
+```bash
+JAVA_HOME=<jdk17> daemon/build/install/daemon/bin/daemon \
+  --inject-probe --home /tmp/ac-probe-home --ws-port 18099
+```
+
+**它有零副作用** ✓：**跑完就退**（不常驻）、用**独立 home ＋ 端口** ⇒ 不碰正在跑的那个 daemon。
+（⚠️ 但仍要**带上 home/port 防护** —— 那个启动脚本**不认参数时会真启动** ✗，见本文档前面那条。）
+
+**实测输出（macOS，2026-09-26）**：
+
+```
+── macOS 注入自二分 ──
+屏幕 1470x956；trusted=true
+起点：(775,279)
+V0 结构体内存：x=12.5 y=34.5 → 写对了 ✓ ⇒ 若事件仍为 null，锅在 ABI ✗
+V1 CGWarpMouseCursorPosition(320,320) rc=0 → (320,320) ✓ 动了
+V2 CGEventCreateMouseEvent(结构体) → 非 null ✓
+     post 后 (340,340) ✓ 动了
+V3 CGEventCreate(null) → 非 null ✓
+V4 CGEventCreateKeyboardEvent(标量) → 非 null ✓
+V5 CGEventCreateScrollWheelEvent2(标量) → 非 null ✓
+V6a CGEventSetType → 调用了 ✓
+V6b CGEventSetLocation → 调用了 ✓
+     post 后 (360,360) ✓ 动了
+V7 用 kCGSessionEventTap 发 → (380,380) ✓ 动了
+V8 在另一条线程上造同样的事件 → 非 null ✓ → (420,420) ✓ 动了
+```
+
+⇒ **八个变体全部通过 ＋ `trusted=true`** ⇒ **注入能力完全正常** ✓。
+⇒ 所以"键盘的字进了别的窗口"**不是能力问题，是【目标选择】问题** ✓（见 §27）。
+⇒ `起点：(775,279)` 与 round 430 那次点击落点（`屏幕点=(775, 279)`）**一致** ⇒ 三条独立路径对齐 ✓。
+
+**方法论**（值得抄）：**一次运行把候选写法全试一遍，用【系统给的事实】**（光标到底动没动）
+**判谁通谁不通** —— 把"试遍所有写法"从临场手忙脚乱，变成**一条命令**。
+
+---
+
+## 二十九、【待修】键盘注入的目标窗口漂移（2026-09-26 ✓）
+
+**问题**：`text` / `key` 注入到**宿主当前前台窗口**，
+而用户以为"字会进我在 AirControl 里看到的那个终端"（见 §27 的两次对照）。
+
+**修法（具体到落点）**：
+
+`Main.kt:1402` 已经有 `hostInput.foregroundInfo()` —— **daemon 已经能读前台** ✓
+（它把结果打进日志：「把"这会儿前台是谁"打出来」，就是为了这种场景）。
+⇒ **只差三步**：
+
+1. **`attach` 时记下来**：那一刻前台若是终端类 App（Terminal / iTerm / WezTerm…），
+   就把它的 bundle id ＋ pid 存进会话状态（**记不到就不记** —— 不要猜 ✗）。
+2. **注入前对一下**：`text`/`key` 落地前调一次 `foregroundInfo()`；
+   若**不再是那个 App** ⇒ 用 `NSRunningApplication(processIdentifier:).activate()` 把它**激活**，
+   等一小会儿（`~150ms`）再注入。
+3. **对不上就【说出来】**：真激活不了（App 已退出 / 权限不足）⇒
+   走项目的"能力必须可见"原则（`integration-strategy.md §4`），
+   给客户端推一条"**键盘会去当前前台窗口**"，让界面能提示用户。
+
+**为什么不能"换个法子注入"** ✗：探针证明**八种写法都通**（§28）——
+问题不在注入 API，而在**注入的落点由系统前台决定**，
+所以只能"把它换回来"，或者"告诉用户"。
