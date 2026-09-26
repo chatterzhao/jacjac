@@ -215,6 +215,8 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var canvasBitmap: Bitmap? = null
     private var lastLogW = -1
     private var lastLogH = -1
+    private var lastLogPaneW = -1
+    private var lastLogPaneH = -1
     private var canvasValid = false
     private var keyframePending = false
 
@@ -919,8 +921,16 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         // 而这里的数字是**画图用的真值**，一眼就能比。
         //
         // 只在变化时打（不是每帧），所以不会刷屏；排查现场问题时也直接可用。
-        if (lastLogW != bitmap.width || lastLogH != bitmap.height) {
+        // ⚠️⚠️ **触发条件必须同时看"控件尺寸"** ✓✓（2026-09-26 修 ✓）：
+        // 原来只看【图像尺寸】✗ ⇒ **旋转屏幕时视频帧还是 640x416 ⇒ 一个字都不打** ✗
+        // ⇒ **"横屏下控件被挤成多宽"这类问题，在日志里【完全看不见】** ✗
+        //（实测踩到：清空 logcat 后转横屏、读三次都是空，一度以为日志坏了 ✗）。
+        // 而 `pane=` 那个数**恰恰是随旋转变的那个** ✓ —— 它才是排查布局问题的关键 ✓。
+        if (lastLogW != bitmap.width || lastLogH != bitmap.height ||
+            lastLogPaneW != width || lastLogPaneH != height
+        ) {
             lastLogW = bitmap.width; lastLogH = bitmap.height
+            lastLogPaneW = width; lastLogPaneH = height
             android.util.Log.d(
                 "AirScreenSize",
                 "pane=${width}x${height} 图=${bitmap.width}x${bitmap.height} " +
