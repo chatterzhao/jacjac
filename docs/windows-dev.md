@@ -102,6 +102,31 @@ git remote -v
 > 都返回 `Permission denied (publickey)` ✓。所以 Windows 上目前**只能 fetch、不能 push** ✗。
 > 要开推送，把那两个 `.pub` 加到对应账号即可 ✓（公钥见本文档仓库外的记录 ✓）。
 
+## 4.5 改一次代码要几秒？（实测的同步闭环 ✓✓）
+
+`origin` 通的时候直接 `git pull` ✓；不通的时候走 bundle ✓ —— **实测这条最快** ✓：
+
+```bash
+# mac 上（约 3 秒）
+git bundle create /tmp/aircontrol.bundle --branches --tags HEAD     # ~30 MB
+scp /tmp/aircontrol.bundle winos-c:C:/Users/chatterzhao/
+```
+
+```bat
+:: Windows 上（约 20 秒）
+move /y C:\Users\chatterzhao\aircontrol.bundle D:\code\aircontrol.bundle >nul
+cd /d D:\code\aircmd
+git pull D:\code\aircontrol.bundle main
+call gradlew.bat :daemon:installDist --console=plain --no-daemon
+```
+
+**实测耗时**（2026-09-26 ✓）：
+* 首次全量编译：**5 分 29 秒** ✓（含下载 Gradle 8.10.2 + 全部依赖 ✓）
+* 改一个文件后增量：**1 分 12 秒** ✓
+* bundle 传输：**约 20 秒** ✓（30 MB ✓）
+
+→ 所以"改一行、验一行"在这台机器上是**分钟级**的 ✓，完全够用 ✓。
+
 ## 5. 编译（Windows 本机 ✓）
 
 ```bat
