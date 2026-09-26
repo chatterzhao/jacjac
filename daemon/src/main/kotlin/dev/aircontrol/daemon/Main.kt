@@ -3341,6 +3341,13 @@ fun main(args: Array<String>) {
     // 出问题时一个字都留不下 ✓ —— 那次手机连不上、连"有新设备要你批准"都没人看见 ✓，就是它 ✓。
     //
     // 位置：在 ConsoleOutput 之后（这样文件里也是 UTF-8 ✓）、在子命令分发之前（`setup` 也要留档 ✓）。
+    //
+    // ⚠️⚠️ **`--home` 要先认** ✗✓（2026-09-26 加 ✓）：下面默认那份日志按 home 落 ✓，
+    // 而 `--home` 原来在**很后面**才处理 ✓ → 用 `--home` 起的时候会写到**默认目录**去 ✗
+    //（"日志跑到别处去了"正是最难查的那一类 ✓）。
+    args.getOption("--home")?.takeIf { it.isNotBlank() }?.let { h ->
+        InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
+    }
     args.getOption("--log")?.takeIf { it.isNotBlank() }?.let { path ->
         val file = java.io.File(path)
         if (LogTee.install(file)) {
@@ -3351,6 +3358,23 @@ fun main(args: Array<String>) {
         }
     }
 
+    // ⚠️⚠️ **没显式给 `--log` 时，默认也留一份** ✓✓（2026-09-26 加，用户提的"主面板"✓）：
+    // 桌面版主面板的"日志尾巴"读的是 `<home>/service.log` ✓ —— 而在此之前，
+    // **只有面板自己起的服务**才写这个文件 ✗（面板把子进程的输出重定向到那儿 ✓）→
+    // 于是"你在终端里跑服务、面板里永远显示还没有日志" ✗✓（真机实测 ✓）。
+    // 服务自己写之后，两种起法**都**有日志可看 ✓ —— 主面板才谈得上"配合" ✓。
+    // 显式 `--log` 就不重复装了 ✓（用户指定的位置优先 ✓）。
+    // ⚠️ **只有"服务"才写这份** ✗✓（2026-09-26 ✓）：`admin` / `setup` / `deps` 也会走到这里 ✓，
+    // 而它们写进去就是**往服务的日志里掺别人的话** ✗（实测：点一次「主面板」，
+    // service.log 里就多几行管理端的输出 ✓ —— 看日志的人会以为是服务说的 ✓）。
+    if (args.getOption("--log").isNullOrBlank() && !args.contains("--no-default-log") &&
+        args.firstOrNull() != "admin" && args.firstOrNull() != "setup" && args.firstOrNull() != "deps"
+    ) {
+        val file = InstanceHome.file(dev.aircontrol.daemon.desktop.DesktopAdmin.SERVICE_LOG_NAME)
+        if (LogTee.install(file)) {
+            println("[daemon] 日志同时写入：${file.absolutePath}（主面板的日志区读它 ✓）")
+        }
+    }
     // ── 子命令：配置界面 ───────────────────────────────────────────────────
     //
     // **这是服务端本地才有的入口。** 写配置（生成 CLI 配置、改 .zshrc）权限太敏感，
@@ -3429,6 +3453,10 @@ fun main(args: Array<String>) {
             ServiceStatus.Launch.ATTACH_WAIT ->
                 println("[admin] 进程活着但端口还没应答（pid=${rec!!.pid}）→ 开窗口等它 ✓")
         }
+        // 开窗口前**把自己登记下来** ✓ —— 锁里必须是**管理窗口自己的** pid ✓：
+        // 服务进程也会调 `raiseExistingIfAny`（终端里按 `a` ✓），
+        // 若让它顺手登记 ✓，锁里就变成服务的 pid ✓ → 窗口关掉后用户**再也打不开**面板 ✗（见 AdminWindow.register ✓）。
+        AdminWindow.register(home)
         AdminWindow.show(home, adminPort ?: rec?.port)
         return
     }
@@ -3489,8 +3517,17 @@ fun main(args: Array<String>) {
         // 那会弹一个「某个程序想使用 AppleScript」的框 ✓（而且名字还显示成别的程序 ✓），
         // 点「不允许」就**静默失效** ✗ —— 这个坑项目在「打开实例目录」上踩过 ✓（见 AdminWindow ✓）。
         // `open -a` 对**已在运行**的 app 是"激活它" ✓（不会再起一个进程 ✓），正是我们要的 ✓✓。
-        if (dev.aircontrol.daemon.desktop.AdminWindow.raiseExistingIfAny(InstanceHome.path())) {
-            println("[admin] 已经有一个管理窗口在跑 ✓ —— 把它抬到前面了（不会再开一个 ✓）")
+        val existing = dev.aircontrol.daemon.desktop.AdminWindow.raiseExistingIfAny(InstanceHome.path())
+        if (existing != dev.aircontrol.daemon.desktop.AdminWindow.Existing.NONE) {
+            println(
+                if (existing == dev.aircontrol.daemon.desktop.AdminWindow.Existing.RAISED) {
+                    "[admin] 已经有一个管理窗口在跑 ✓ —— 把它抬到前面了（不会再开一个 ✓）"
+                } else {
+                    // ⚠️ **抬不起来就如实说** ✗✓（2026-09-26 ✓）：以前这里无论如何都说"抬到前面了" ✓，
+                    // 而 Windows 上那句话**是假的** ✗（那边当时没有抬窗口的实现 ✓）。
+                    "[admin] 已经有一个管理窗口在跑 ✓ —— 但没能把它抬到前台，请自己在任务栏里找一下 ✓"
+                },
+            )
             return
         }
         val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
@@ -3499,6 +3536,7 @@ fun main(args: Array<String>) {
         if (DesktopAdmin.plan(rec, alive, answers) == ServiceStatus.Launch.START_SERVICE) {
             DesktopAdmin.startService(InstanceHome.path(), port)
         }
+        AdminWindow.register(InstanceHome.path())
         AdminWindow.show(InstanceHome.path(), port)
         return
     }
@@ -3587,22 +3625,21 @@ fun main(args: Array<String>) {
         println("[daemon] 证书指纹 SHA-256：${tlsMaterial.fingerprintSha256}")
         println("[daemon] 手机端应固定这个指纹 —— 换了证书就应当连不上。")
     }
-    // 状态目录先说出来：并排跑两个实例时，这是**一眼分清哪个是哪个**的唯一线索。
-    println("[daemon] 状态目录：${InstanceHome.path()}")
-    // 工作目录也说一次 ✓：手机上 `@` 搜索、看文件、传文件都以它为根 ✓ ——
-    // "它到底在哪个目录里干活"必须是**看得见**的（Windows 上尤其：没有 tmux，全靠它 ✓）。
-    println("[daemon] 工作目录（agent / 文件面板的根）：${server.currentAgentCwdForLog()}")
     // 输入注入能力也启动时就说一次 —— 见 logInputCapability() 的注释。
     server.logInputCapability()
-    // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定
-    val initial = server.initialIntegration()
-    println("[daemon] 接入层初始 ${initial.integration.id}：${initial.reason}")
-    println("[daemon] 会话 '$session'，钩子端点 POST /hook/permission，--integration=$requested")
 
-    // 环境自检：**在用户撞墙之前把话说清楚**（tmux 缺不缺、该走哪条网络路）。
-    // 非交互（AI/CI/nohup）时只报告、不提问——没人回答的话程序会卡住。
+    // ══ 分三层打：**连接信息 → 本机状态 → 怎么用** ══════════════════════════════
+    //
+    // ⚠️⚠️ 为什么重排 ✗✓（2026-09-26 用户提的 ✓："打印的信息有些重复的，应该整理分层。
+    // 比如连接信息就在开头一个部分，日志信息部分等一个区域，比如当前目录什么的" ✓）：
+    // 原来地址散在**三处**（自检里念一遍 ✓、卡片里一遍 ✓、二维码上方再来一遍 ✓），
+    // 而"这个程序是干什么的/怎么关"埋在最后 ✓，"当前目录"孤零零挂在最前面 ✓ ——
+    // 用户打开窗口最想要的**地址和码**反而要自己拼 ✓。
+    // 现在：**要抄的东西在最上面** ✓，**这台机器的状态在中间** ✓，**怎么操作在最后** ✓。
     val pre = Preflight.inspect()
-    Preflight.print(pre, interactive = Preflight.isInteractive())
+
+    // ── ① 连接信息（最要紧，放开头）────────────────────────────────────────
+    section("连接信息")
     // 永久码：只在**首次生成**时能打印明文（之后只存哈希，读不回来）。
     // 所以这里必须提示用户"抄下来"——错过这次就只能换一个。
     if (server.permDisplay().isNotEmpty()) {
@@ -3638,9 +3675,32 @@ fun main(args: Array<String>) {
     printConnectCard(port, pin, server)
 
     printPairing(port, pin, session, tlsMaterial, wssPort)
+    // 卡片给不出的动作（手机端装 Tailscale、公网放行端口…）✓ —— 也归"连接信息"这一节 ✓
+    Preflight.printConnectionNotes(pre)
+
+    // ── ② 本机状态（这台机器现在具备什么、缺什么）──────────────────────────
+    section("本机状态")
+    // 状态目录先说出来：并排跑两个实例时，这是**一眼分清哪个是哪个**的唯一线索。
+    println("[daemon]   状态目录：${InstanceHome.path()}")
+    // 工作目录也说一次 ✓：手机上 `@` 搜索、看文件、传文件都以它为根 ✓ ——
+    // "它到底在哪个目录里干活"必须是**看得见**的（Windows 上尤其：没有 tmux 时全靠它 ✓）。
+    println("[daemon]   工作目录：${server.currentAgentCwdForLog()}（agent / 文件面板的根）")
+    // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定
+    val initial = server.initialIntegration()
+    println("[daemon]   接入层：${initial.integration.id}（${initial.reason}）")
+    println("[daemon]   会话：'$session'，钩子端点 POST /hook/permission，--integration=$requested")
+    // 环境自检：**在用户撞墙之前把话说清楚**（会话管理缺不缺、防火墙要不要点 ✓）。
+    // 非交互（AI/CI/nohup）时只报告、不提问——没人回答的话程序会卡住。
+    Preflight.print(pre, interactive = Preflight.isInteractive())
+
     rotatePinOnExpiry(port, pin)
-    watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate())
+    watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate(), port)
     server.watchApprovalFile()
+
+    // ── ③ 怎么用（版本、这个窗口的规矩、下次怎么起）────────────────────────
+    section("怎么用")
+    printHowTo(port, session)
+    println()
 
     // ── 服务进程的"存在证明" ───────────────────────────────────────────────
     //
@@ -3911,19 +3971,38 @@ private fun printPairing(
     println(PairingQr.renderAscii(uri))
     println("[daemon] $uri")
     println("[daemon] 换一个码：直接按回车。")
+}
+
+/**
+ * 分节标题 ✓ —— 终端输出**按用途分三层**：连接信息 → 本机状态 → 怎么用 ✓
+ *（2026-09-26 用户提的："打印的信息有些重复的，应该整理分层" ✓）。
+ *
+ * 为什么值得统一：分节标题以前各处手写 `── xxx ───` ✓，横线长度不一、有的还有的前后空行不对 ✓，
+ * 于是屏幕上看起来像"一堆并列的段落" ✗，而不是"三节" ✓。
+ */
+private fun section(title: String) {
     println()
-    println("[daemon] ──────────────────────────────────────────────")
-    // ⚠️ **版本要显示出来** ✓✓（2026-09-25 加，用户提的 ✓："服务端显示版本" ✓）：
-    // 以前只有 `daemon status` 和 `/update` 里能看到 ✓ —— 而用户最常看的就是**这个横幅** ✓
-    //（执行端跑起来时它就在眼前 ✓）。"你装的是哪一版"这种问题，看一眼就该有答案 ✓。
+    println("[daemon] ── $title " + "─".repeat(maxOf(2, 44 - title.length)))
+}
+
+/**
+ * 「怎么用」那一节 ✓ —— 版本、这个窗口的规矩、以及**下次怎么起**。
+ *
+ * ⚠️ 从 [printPairing] 里搬出来的 ✗✓（2026-09-26 用户提的"打印信息该分层" ✓）：
+ * 原来这段跟在二维码后面 ✓ —— 于是"连接信息"和"怎么操作这个程序"混在一块 ✓，
+ * 而它其实**每次换码都会被重打一遍** ✗（换码重打的是整张卡 ✓）——
+ * 那些话（版本、关窗口=停止）说一次就够 ✓。
+ */
+private fun printHowTo(port: Int, sessionForHint: String) {
     println("[daemon] AirControl 执行端 v$DAEMON_VERSION")
     println("[daemon] 执行端是个命令行程序：它就跑在这个终端窗口里。")
     println("[daemon] 连接码显示在上面，手机连的时候抄那串（或直接扫二维码）。")
     println("[daemon] 关掉这个窗口 = 停止执行端。")
+    // ★ 主面板的入口 ✓（2026-09-26 加，用户提的"实现主面板"✓）：
+    // 这个窗口里**只提一句**就够 ✓ —— 上面那行帮助 `h` 里也有 ✓，两处都看得见 ✓。
+    println("[daemon] 想要桌面窗口（看状态 / 启停服务 / 看日志）：按 a")
     println("[daemon] 下次启动（复制这条粘进终端）：")
-    println("[daemon]     aircontrol-daemon --ws-port $port --session ${sessionForHint}")
-    println("[daemon] ──────────────────────────────────────────────")
-    println()
+    println("[daemon]     aircontrol-daemon --ws-port $port --session $sessionForHint")
 }
 
 /**
@@ -3959,6 +4038,8 @@ private fun watchStdinForRefresh(
     pin: PinCode,
     onRotatePerm: (() -> String)? = null,
     gate: PairingGate? = null,
+    /** 按 `a` 开主面板时要带上它 ✓（面板据此 attach 到同一个服务 ✓）。 */
+    port: Int? = null,
 ) {
     val t = Thread({
         runCatching {
@@ -3992,11 +4073,35 @@ private fun watchStdinForRefresh(
                         println("[daemon] ══════════════════════════════════════════════════")
                         println()
                     }
+                    // a = 打开**主面板**（桌面版管理窗口）✓✓（2026-09-26 加，用户提的"实现主面板"✓）
+                    //
+                    // 为什么要有这个键 ✗✓：Windows 上主面板的入口只有 `daemon.bat admin` ✓ ——
+                    // 而用户是**在终端里跑服务**的 ✓，他永远不会知道那个窗口存在 ✗
+                    //（macOS 上双击 .app 就进来了 ✓，所以那边没这个问题 ✓）。
+                    // 键选 a（admin）✓：回车/r 换码、d 换永久码、y/n 批准、h 帮助 ✓ —— 都不冲突 ✓。
+                    cmd == "a" -> {
+                        val existing = AdminWindow.raiseExistingIfAny(InstanceHome.path())
+                        if (existing != AdminWindow.Existing.NONE) {
+                            println(
+                                if (existing == AdminWindow.Existing.RAISED) {
+                                    "[daemon] 已经有一个主面板在跑 ✓ —— 把它抬到前面了（不会再开一个 ✓）"
+                                } else {
+                                    "[daemon] 已经有一个主面板在跑 ✓ —— 但没能把它抬到前台，请在任务栏里找一下 ✓"
+                                },
+                            )
+                        } else {
+                            println("[daemon] 正在打开主面板…（桌面版管理窗口；关掉它不会停服务 ✓）")
+                            val pid = DesktopAdmin.startAdmin(InstanceHome.path(), port)
+                            if (pid == null) println("[daemon] ✗ 主面板没起来 —— 上面的报错是原因 ✓")
+                        }
+                    }
                     // h = 帮助：终端上没有任何提示的话，没人知道能敲什么
                     cmd == "h" || cmd == "?" -> {
                         println()
                         println("[daemon] 回车/r = 换一个临时连接码（3 分钟那个）")
                         println("[daemon] d      = 删掉永久连接码并换一个新的")
+                        println("[daemon] a      = 打开主面板（桌面版管理窗口：看状态、启停服务、看日志）")
+                        println("[daemon] y / n  = 有设备等着批准时，允许 / 拒绝")
                         println("[daemon] h      = 显示这段帮助")
                         println()
                     }

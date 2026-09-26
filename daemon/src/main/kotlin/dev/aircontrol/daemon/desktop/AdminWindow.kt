@@ -46,6 +46,27 @@ object AdminWindow {
     /** 管理窗口的"谁开着"记录 ✓（和服务的 `service.pid` 一个路子 ✓）。 */
     const val WINDOW_LOCK: String = "admin-window.pid"
 
+    /** 管理窗口的标题 ✓（**一处定义** ✓：建 `JFrame` 用它 ✓，Windows 上按它找窗口也用它 ✓）。 */
+    const val WINDOW_TITLE: String = "AirControl 管理端"
+
+    /**
+     * 「已经有一个在跑吗」—— **三态** ✓✓（2026-09-26 改 ✓）。
+     *
+     * 为什么不是 `Boolean` ✗：以前只有"有/没有" ✓，于是 Windows 上（那时**没有**抬窗口的实现 ✗）
+     * 照样打印「已经把它抬到前面了」✓，而屏幕上什么都没发生 ✗ —— "看起来成功了"正是最坏的一类 ✓。
+     * 现在**抬没抬起来分开说** ✓：做不到就老实说"已经开着，但没能抬到前台" ✓。
+     */
+    enum class Existing {
+        /** 没有别的窗口 ✓（**并且已经把自己记下了** ✓）。 */
+        NONE,
+
+        /** 有，而且**真的抬到前台了** ✓。 */
+        RAISED,
+
+        /** 有，但**没抬起来** ✗（比如 Windows 上按标题没找到 ✓）—— 调用方别谎报 ✓。 */
+        RUNNING,
+    }
+
     /**
      * **已经开着一个管理窗口吗？开着就把那个抬到前面** ✓✓（2026-09-25 加，用户实测反馈 ✓）。
      *
@@ -57,28 +78,45 @@ object AdminWindow {
      * —— 这个坑项目在「打开实例目录」上踩过 ✓。`open -a` 对**已在运行**的 app 就是"激活它" ✓
      *（不会再起进程 ✓），正是这里要的 ✓✓。
      *
-     * @return true = **已经有一个在跑**（调用方就别再开新窗口了 ✓）；false = 没有，且已经把自己记下 ✓
+     * ⚠️ Windows 上原来**只判不抬** ✗✓（2026-09-26 补 ✓）：那边没有 `open -a` ✓，
+     * 于是照样报"抬起来了"却什么都没发生 ✗ —— 现在按窗口标题抬 ✓（见 [WindowRaise] ✓）。
+     *
+     * ⚠️⚠️ **这个函数只"看"，不"记"** ✗✓（2026-09-26 修 ✓）：
+     * 原来它在"没人在"时顺手把**调用它的进程**的 pid 记下来 ✓ ——
+     * 而它现在还会被**服务进程**调用（终端里按 `a` ✓）→ 锁里存的就变成**服务的 pid** ✗✓。
+     * 后果实测过 ✗：窗口关掉之后锁还在（服务还活着 ✓）→ 再按 `a` 会说
+     * 「已经有一个主面板在跑」✓，然后去抬一个**已经不在的窗口** ✗ → 用户**再也打不开面板** ✗✓。
+     * 所以：**登记只能由管理窗口自己来** ✓（见 [register] ✓）。
      */
-    fun raiseExistingIfAny(home: Path): Boolean {
+    fun raiseExistingIfAny(home: Path): Existing {
         val lock = home.resolve(WINDOW_LOCK)
         val alive = runCatching {
             val pid = lock.takeIf { it.toFile().isFile }?.toFile()?.readText()?.trim()?.toLongOrNull()
             pid != null && ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
         }.getOrDefault(false)
-        if (alive) {
-            runCatching {
-                bundlePath()?.let { ProcessBuilder("/usr/bin/open", "-a", it).start() }
-            }
-            return true
-        }
-        // 没人在 → **把自己记下** ✓，并挂一个钩子在退出时清掉 ✓（不然下次会把一个死 pid 当成"在跑" ✓）
+        if (!alive) return Existing.NONE
+
         runCatching {
-            lock.toFile().writeText(ProcessHandle.current().pid().toString())
+            bundlePath()?.let { ProcessBuilder("/usr/bin/open", "-a", it).start() }
+        }
+        val raised = runCatching { WindowRaise.byTitle(WINDOW_TITLE) }.getOrDefault(false)
+        return if (raised) Existing.RAISED else Existing.RUNNING
+    }
+
+    /**
+     * **管理窗口把自己登记下来** ✓（写出自己的 pid ✓ + 退出时清掉 ✓）。
+     *
+     * ⚠️ 只有**真的要开窗口**的那条路才能调 ✓（`admin` 分支 ✓）；
+     * **服务进程绝不能调** ✗ —— 那会把服务的 pid 记成"窗口在跑" ✓，
+     * 于是窗口关掉之后用户**再也打不开**面板 ✗✓（理由见 [raiseExistingIfAny] ✓）。
+     */
+    fun register(home: Path) {
+        runCatching {
+            home.resolve(WINDOW_LOCK).toFile().writeText(ProcessHandle.current().pid().toString())
             Runtime.getRuntime().addShutdownHook(
-                Thread { runCatching { lock.toFile().delete() } },
+                Thread { runCatching { home.resolve(WINDOW_LOCK).toFile().delete() } },
             )
         }
-        return false
     }
 
     /**
@@ -123,7 +161,7 @@ object AdminWindow {
     }
 
     private fun build(home: Path, requestedPort: Int?) {
-        val frame = JFrame("AirControl 管理端")
+        val frame = JFrame(WINDOW_TITLE)
         frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
 
         val root = JPanel(BorderLayout(0, 10))

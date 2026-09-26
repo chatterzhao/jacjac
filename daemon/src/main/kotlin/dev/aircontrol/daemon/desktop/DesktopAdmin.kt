@@ -31,8 +31,30 @@ import java.nio.file.Path
  */
 object DesktopAdmin {
 
-    /** 起服务进程时把它的输出写哪 —— 管理窗口的"日志尾巴"读的就是它 ✓。 */
+    /** 起服务进程时把它的输出写哪 —— 管理窗口的"日志尾巴"读的是它 ✓。 */
     const val SERVICE_LOG_NAME: String = "service.log"
+
+    /**
+     * 服务进程**自己**那份日志（`<home>/service.log` ✓）—— 不管它是**怎么**起的。
+     *
+     * ⚠️ 这里说的是**两件不同的事** ✗✓（2026-09-26 理清 ✓，用户提的"主面板"✓）：
+     *
+     * | 谁写的 | 文件 | 什么时候有 |
+     * |---|---|---|
+     * | **服务自己**（`Main` 一进来就 tee ✓） | `service.log` ✓ | **永远**（终端起 / 面板起 / 服务起 ✓） |
+     * | 管理端给子进程接的 stdout/stderr | `service.child.log` ✓ | 只有面板起的那次 ✓ |
+     *
+     * 为什么要分开 ✗：以前**只有**面板起的服务才写 `service.log` ✓（面板把子进程的输出重定向到那儿 ✓），
+     * 于是"你在终端里跑服务、面板的日志区永远显示还没日志" ✗✓（真机实测 ✓）。
+     * 服务自己写之后，`service.log` 对**两种起法都成立** ✓ —— 面板尾巴这才有意义 ✓。
+     *
+     * 那份 child 日志留着是为了"**服务起来就退了**"这种情况 ✓：
+     * 那时它连 tee 都还没装上 ✓，唯一留痕的就是它 ✓（见 [startService] ✓）。
+     */
+    const val SERVICE_CHILD_LOG_NAME: String = "service.child.log"
+
+    /** 管理端子进程的输出（`<home>/admin.log` ✓）—— 它起不来时**唯一**的线索 ✓。 */
+    const val ADMIN_LOG_NAME: String = "admin.log"
 
     /** 管理端该做什么：**直接复用** [ServiceStatus.decide] ✓（判断只有一份 ✓，别在这里再写一遍 ✗）。 */
     fun plan(existing: ServiceStatus.PidRecord?, pidAlive: Boolean, portAnswers: Boolean): ServiceStatus.Launch =
@@ -107,13 +129,16 @@ object DesktopAdmin {
 
     fun serviceLog(home: Path): File = home.resolve(SERVICE_LOG_NAME).toFile()
 
+    /** 管理端给**子进程**接的那份（只在面板起服务时有意义 ✓，见 [SERVICE_CHILD_LOG_NAME] ✓）。 */
+    fun childLog(home: Path): File = home.resolve(SERVICE_CHILD_LOG_NAME).toFile()
+
     /**
-     * 起一个**独立**的服务进程 ✓，输出写进 [serviceLog] ✓。
+     * 起一个**独立**的服务进程 ✓，输出写进 [childLog] ✓。
      *
      * @return 起来的进程 pid ✓；起不来返回 null ✓（调用方要**说出来** ✓，别静默 ✗）。
      */
     fun startService(home: Path, port: Int?, session: String? = null): Long? = runCatching {
-        val log = serviceLog(home)
+        val log = childLog(home)
         log.parentFile?.mkdirs()
         val cmd = serviceCommand(
             javaBin = currentJavaBin(),
@@ -138,6 +163,62 @@ object DesktopAdmin {
         }
         proc.pid()
     }.onFailure { println("[admin] 起服务进程失败：${it.message}") }.getOrNull()
+
+    /**
+     * 起一个**独立的管理端进程** ✓（`MainKt admin` ✓）—— 终端里按 `a` 走的就是这条 ✓。
+     *
+     * ## 为什么不在**服务进程里**直接开窗口 ✗✓（2026-09-26 ✓）
+     *
+     * ① macOS 上服务带着 `-Dapple.awt.UIElement=true` ✓（故意不让它抢前台 ✓，见 [serviceCommand] ✓）
+     *    → 它自己弹的窗口**根本不会正常出现** ✗；
+     * ② 就算在 Windows 上能弹出来 ✓，"管理窗口"和"服务"搅在同一个进程里 ✓
+     *    就把 [DesktopAdmin] 那条铁律毁了 ✗ —— 关窗口 = 停服务 ✓，而用户要的是"只关页面" ✓。
+     *
+     * 所以按和 [startService] **完全对称**的方式起 ✓：新进程 ✓、独立生死 ✓、attach 到同一个服务 ✓。
+     */
+    fun startAdmin(home: Path, port: Int?): Long? = runCatching {
+        val cmd = adminCommand(
+            javaBin = currentJavaBin(),
+            classpath = System.getProperty("java.class.path"),
+            home = home,
+            port = port,
+            bundleLauncher = bundleLauncher(),
+        )
+        // ⚠️ **输出要留档，不能 DISCARD** ✗✓（2026-09-26 实测后改 ✓）：
+        // 管理窗口起不来时（无桌面 / 字体 / 布局异常…）它自己会打一行
+        // 「管理窗口没起来：…」✓ —— 丢掉就只剩"按了 a 没反应" ✗，那是没法查的 ✓。
+        val log = adminLog(home)
+        log.parentFile?.mkdirs()
+        ProcessBuilder(cmd)
+            .redirectErrorStream(true)
+            .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+            .start().pid()
+    }.onFailure { println("[admin] 起管理窗口失败：${it.message}") }.getOrNull()
+
+    /** 管理端子进程的输出（起不来时**唯一**的线索 ✓）。 */
+    fun adminLog(home: Path): File = home.resolve(ADMIN_LOG_NAME).toFile()
+
+    /** [startAdmin] 用的命令行 ✓（纯函数 ✓，能单测 ✓）。 */
+    fun adminCommand(
+        javaBin: String,
+        classpath: String,
+        home: Path,
+        port: Int?,
+        bundleLauncher: String? = null,
+    ): List<String> = buildList {
+        if (bundleLauncher != null) {
+            // .app 里没有 bin/java ✓，用它自己的启动器 ✓（同 serviceCommand 的理由 ✓）
+            add(bundleLauncher)
+            add("admin")
+        } else {
+            add(javaBin)
+            add("-cp"); add(classpath)
+            add("dev.aircontrol.daemon.MainKt")
+            add("admin")
+        }
+        add("--home"); add(home.toString())
+        if (port != null) { add("--ws-port"); add(port.toString()) }
+    }
 
     /**
      * 等服务**真的应答**再开窗口 ✓（最多 [timeoutMs] ✓）。

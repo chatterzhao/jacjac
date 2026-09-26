@@ -34,6 +34,37 @@ object TmuxInstaller {
     /** 官方构建仓库。**tmux 组织自己发的**，不是第三方打包。 */
     const val BUILDS_REPO = "tmux/tmux-builds"
 
+    /**
+     * Windows 上换成 **psmux**（[psmux/psmux](https://github.com/psmux/psmux) ✓）。
+     *
+     * ## 为什么（2026-09-26 ✓）
+     *
+     * **tmux 没有 Windows 版** ✗ —— 它是 POSIX 程序（termios / `forkpty` / Unix socket ✓），
+     * 官方 `tmux/tmux-builds` 只发 macOS 与 Linux ✓。想在 Windows 上用真 tmux 只有
+     * WSL / MSYS2 两条路 ✓，而那两边的 tmux 管的是**那个 POSIX 环境里的进程** ✗ ——
+     * 我们要托管的恰恰是 PowerShell / cmd 会话 ✓，方向正好相反 ✓。
+     *
+     * psmux 是用 Rust 重写的「Windows 上的 tmux」✓，产物里带 `psmux.exe` / `pmux.exe` /
+     * **`tmux.exe`** 三个同体异名的可执行文件 ✓，而且 `tmux -V` 报的是 `tmux 3.3.8` ✓
+     *（版本串做成 tmux 形状 ✓ → 已有的版本判断不用改 ✓）。
+     *
+     * ⚠️ **它是第三方** ✗✓（不是 tmux 官方 ✓）—— 所以：装的是**官方仓库的 release** ✓、
+     * 版本**钉在常量里** ✓、装完仍然跑 `tmux -V` 验一遍 ✓（见 [installDetailed] 的最后一步 ✓）。
+     *
+     * ## 我们真正用到的那些命令，逐条实测过 ✓（2026-09-26，psmux 3.3.8 ✓）
+     *
+     * `has-session`（不存在 rc=1 ✓）/ `new-session -d -s` ✓ / `set-option`（mouse、status、
+     * history-limit ✓）/ `list-windows -F` ✓ / `display-message -p`（`#{pane_current_path}`、
+     * `#{pane_current_command}` ✓）/ `send-keys -l` + `Enter` ✓（**capture-pane 能读回注入的文字** ✓）/
+     * `capture-pane -p -e` ✓ / `new-window -n` + `select-window` ✓ / `send-keys C-c` ✓ /
+     * `kill-session` ✓ —— 而且**无效目标一律非零退出** ✓（`psmux: can't find pane/window` ✓），
+     * 不会静默落到当前窗口 ✓（这一点对我们是硬要求 ✓）。
+     */
+    const val PSMUX_REPO = "psmux/psmux"
+
+    /** psmux 的版本**钉死** ✓ —— 第三方二进制，不允许"今天装出来和昨天不一样" ✓。 */
+    const val PSMUX_TAG = "v3.3.8"
+
     /** 单次操作的总预算。GitHub 在国内可能慢，但也不能无限等。 */
     private const val DOWNLOAD_TIMEOUT_SEC = "240"
 
@@ -48,29 +79,44 @@ object TmuxInstaller {
      * 命名规则（实测）：tag 是 `v3.7c`，文件是 `tmux-3.7c-<os>-<arch>.tar.gz`
      * —— **文件名里的版本不带 `v`**。踩过一次：拿 tag 原样拼会 404。
      *
-     * 返回 null 表示这个平台官方没有构建（Windows 就是 —— 那边本来也没有 tmux）。
+     * Windows 走 **psmux** ✓（见 [PSMUX_REPO] ✓），产物名是
+     * `psmux-v<版本>-windows-x64.zip` ✓（**带 `v`** ✓ —— 和 tmux 那条正好相反 ✗✓，
+     * 两个都记在这儿，免得下次凭印象拼错 ✗）。
+     *
+     * 返回 null 表示这个平台官方没有构建。
      */
     internal fun assetName(tag: String, os: String, arch: String): String? {
         val version = tag.removePrefix("v")
         if (version.isEmpty()) return null
 
+        val windows = os.startsWith("Windows", ignoreCase = true)
         val osSeg = when {
             os.startsWith("Mac", ignoreCase = true) -> "macos"
             os.startsWith("Linux", ignoreCase = true) -> "linux"
+            windows -> "windows"
             else -> return null
         }
         // 各家报的架构名不一样，归一到官方用的两种
         val archSeg = when (arch.lowercase()) {
-            "arm64", "aarch64" -> "arm64"
-            "x86_64", "amd64" -> "x86_64"
+            "arm64", "aarch64" -> if (windows) "arm64" else "arm64"
+            "x86_64", "amd64" -> if (windows) "x64" else "x86_64"
             else -> return null
         }
+        // Windows：psmux 的命名是 `psmux-v3.3.8-windows-x64.zip`（**版本带 v** ✓）
+        if (windows) return "psmux-v$version-$osSeg-$archSeg.zip"
         return "tmux-$version-$osSeg-$archSeg.tar.gz"
     }
 
-    /** 某个 tag 下这个平台的下载地址。 */
-    internal fun downloadUrl(tag: String, asset: String): String =
-        "https://github.com/$BUILDS_REPO/releases/download/$tag/$asset"
+    /** 某个平台该问哪个仓库（Windows 是 psmux ✓，其余是 tmux 官方 ✓）。 */
+    internal fun repoFor(os: String): String =
+        if (os.startsWith("Windows", ignoreCase = true)) PSMUX_REPO else BUILDS_REPO
+
+    /** 某个 tag 下这个平台的下载地址（**仓库按平台挑** ✓：Windows 是 psmux ✓）。 */
+    internal fun downloadUrl(
+        tag: String,
+        asset: String,
+        os: String = System.getProperty("os.name").orEmpty(),
+    ): String = "https://github.com/${repoFor(os)}/releases/download/$tag/$asset"
 
     /** 本机能不能装（**不联网**，只看平台）。 */
     internal fun supported(
@@ -84,23 +130,33 @@ object TmuxInstaller {
      * 问 GitHub「最新版是哪个」，拼出下载方案。
      *
      * 返回 null 表示**拿不到**（没网 / 限流 / 平台不支持），调用方照常往下走。
+     *
+     * ⚠️ **Windows 上不问"最新版"** ✗✓（2026-09-26 ✓）：那边装的是**第三方** psmux ✓，
+     * 版本钉死在 [PSMUX_TAG] ✓ —— 第三方二进制"今天装出来和昨天不一样"是不能接受的 ✓；
+     * 顺带也省掉一次网络请求 ✓（这台机器上 `api.github.com` 常常连不上 ✓）。
      */
     fun plan(
         os: String = System.getProperty("os.name").orEmpty(),
         arch: String = System.getProperty("os.arch").orEmpty(),
     ): Plan? {
         if (!supported(os, arch)) return null
+
+        if (os.startsWith("Windows", ignoreCase = true)) {
+            val asset = assetName(PSMUX_TAG, os, arch) ?: return null
+            return Plan(PSMUX_TAG, asset, downloadUrl(PSMUX_TAG, asset, os))
+        }
+
         val tag = runCatching {
             val out = ProcessBuilder(
                 "curl", "-fsSL", "--max-time", "30",
                 "https://api.github.com/repos/$BUILDS_REPO/releases/latest",
             ).redirectErrorStream(true).start()
                 .inputStream.bufferedReader().readText()
-            Regex(""""tag_name"\s*:\s*"([^"]+)"""").find(out)?.groupValues?.get(1)
+            Regex(""" "tag_name"\s*:\s*"([^"]+)"""".trim()).find(out)?.groupValues?.get(1)
         }.getOrNull() ?: return null
 
         val asset = assetName(tag, os, arch) ?: return null
-        return Plan(tag, asset, downloadUrl(tag, asset))
+        return Plan(tag, asset, downloadUrl(tag, asset, os))
     }
 
     /** 一次安装的结果。**失败必须带原因** —— 不然线上只能看到一个"没成功"。 */
@@ -135,7 +191,9 @@ object TmuxInstaller {
             .map { it.toPath() }
             .firstOrNull {
                 val n = it.fileName.toString()
-                n.startsWith("tmux-") && n.endsWith(".tar.gz") && !n.contains("LICENSES")
+                // 带许可证的那个 tar.gz 不算 ✓；Windows 上捎带的是 psmux 的 zip ✓
+                (n.startsWith("tmux-") && n.endsWith(".tar.gz") && !n.contains("LICENSES")) ||
+                    (n.startsWith("psmux-") && n.endsWith(".zip", ignoreCase = true))
             }
     }
 
@@ -184,23 +242,45 @@ object TmuxInstaller {
                 "刚从 GitHub 下的（${plan.asset}）"
             }
 
-            // 官方包里就一个 `tmux`
-            val untar = ProcessBuilder("tar", "xzf", tarball.toString(), "-C", tmp.toString())
-                .redirectErrorStream(true).start()
-            val untarExit = untar.waitFor()
-            val untarErr = untar.inputStream.bufferedReader().readText().trim().takeLast(200)
-            if (untarExit != 0) {
-                return InstallResult(null, "解压失败（tar $untarExit，来自 $from）：$untarErr")
+            // Windows 那份是个 **zip** ✓（psmux ✓），而且里面**没有** "可执行位"这回事 ✓；
+            // 其余平台是官方 tmux 的 tar.gz ✓。两条路的落点都是同一个 `target` ✓。
+            val isZip = tarball.fileName.toString().endsWith(".zip", ignoreCase = true)
+            if (isZip) {
+                val err = extractZip(tarball, tmp)
+                if (err != null) return InstallResult(null, "解压失败（$err，来自 $from）")
+            } else {
+                val untar = ProcessBuilder("tar", "xzf", tarball.toString(), "-C", tmp.toString())
+                    .redirectErrorStream(true).start()
+                val untarExit = untar.waitFor()
+                val untarErr = untar.inputStream.bufferedReader().readText().trim().takeLast(200)
+                if (untarExit != 0) {
+                    return InstallResult(null, "解压失败（tar $untarExit，来自 $from）：$untarErr")
+                }
             }
 
-            val extracted = tmp.resolve("tmux")
+            // 官方包里就一个 `tmux`；psmux 的 zip 里有 psmux.exe / pmux.exe / tmux.exe 三个同名程序 ✓
+            val wanted = if (isZip) "tmux.exe" else "tmux"
+            val extracted = tmp.resolve(wanted)
             if (!Files.isRegularFile(extracted)) {
-                return InstallResult(null, "解压出来没有 tmux 这个文件（来自 $from）")
+                return InstallResult(null, "解压出来没有 $wanted 这个文件（来自 $from）")
             }
 
             Files.createDirectories(target.parent)
             Files.move(extracted, target, StandardCopyOption.REPLACE_EXISTING)
             makeExecutable(target)
+
+            // 许可证跟着二进制一起放 ✓（psmux 是第三方，许可证更要留痕 ✓）
+            runCatching {
+                val license = (tmp.toFile().listFiles() ?: emptyArray())
+                    .firstOrNull { it.isFile && it.name.startsWith("LICENSE", ignoreCase = true) }
+                if (license != null) {
+                    Files.move(
+                        license.toPath(),
+                        target.resolveSibling("${target.fileName}.LICENSE.txt"),
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                }
+            }
 
             // **装完必须验一下。** 下到一个坏文件（截断、架构不对）却不报错，
             // 用户拿到的是"装好了但一用就失败"，最难查。
@@ -221,6 +301,35 @@ object TmuxInstaller {
         ProcessBuilder(bin.toAbsolutePath().toString(), "-V")
             .redirectErrorStream(true).start().waitFor() == 0
     }.getOrDefault(false)
+
+    /**
+     * 把 psmux 的 zip 解开到 [into]。
+     *
+     * 用 `java.util.zip`（纯 JVM ✓）而不是去 shell 调 `unzip`/`tar` ✗ ——
+     * Windows 的 Git Bash 里**默认没有 `unzip`** ✓（这个仓库已经为同一件事踩过两次 ✗），
+     * 而解压这点活没必要让用户先去装个工具 ✓。
+     *
+     * 只解**顶层文件** ✓（那个 zip 是平的 ✓），顺带把名字里的目录部分剥掉 ✓。
+     * 返回 null 表示成功，否则是给用户看的原因 ✓。
+     */
+    private fun extractZip(zip: Path, into: Path): String? = runCatching {
+        java.util.zip.ZipInputStream(Files.newInputStream(zip)).use { zin ->
+            var entry = zin.nextEntry
+            var took = 0
+            while (entry != null) {
+                val name = entry.name.substringAfterLast('/')
+                if (!entry.isDirectory && name.isNotEmpty()) {
+                    val out = into.resolve(name)
+                    Files.newOutputStream(out).use { zin.copyTo(it) }
+                    took++
+                }
+                zin.closeEntry()
+                entry = zin.nextEntry
+            }
+            if (took == 0) return "zip 里一个文件都没有"
+        }
+        null
+    }.getOrElse { "zip 解开时出错：${it.message ?: it::class.simpleName}" }
 
     private fun makeExecutable(path: Path) {
         runCatching {

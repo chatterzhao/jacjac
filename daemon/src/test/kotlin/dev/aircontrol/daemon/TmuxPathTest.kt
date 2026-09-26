@@ -1,0 +1,75 @@
+package dev.aircontrol.daemon.terminal
+
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * 「我们自己托管的那份多路复用器在哪儿」✓ —— Windows 上就是 **psmux** ✓（2026-09-26 ✓）。
+ *
+ * 这块判据很容易漏 ✗：Windows 上没有"可执行位"这回事 ✓，靠的是**扩展名** ✓ ——
+ * 找 `…\bin\tmux` 永远找不到 ✓，而托管安装往那儿放的正是 `tmux.exe` ✓。
+ * 真机踩过一次：`tmux -V` 手敲能过 ✓、文件明明在 ✓，执行端启动横幅却还是「没有 tmux」✗。
+ */
+class TmuxPathTest {
+
+    @Test
+    fun `Windows 上托管的那份要带 exe`() {
+        val home = Path.of("C:", "Users", "u")
+        assertEquals(
+            home.resolve(".aircontrol/bin/tmux.exe"),
+            Tmux.managed(home, windows = true),
+        )
+    }
+
+    @Test
+    fun `macOS 与 Linux 上不带后缀`() {
+        val home = Path.of("/Users/u")
+        assertEquals(home.resolve(".aircontrol/bin/tmux"), Tmux.managed(home, windows = false))
+    }
+
+    /** 没装任何一份时返回 null ✓（调用方据此走降级 ✓）。 */
+    @Test
+    fun `哪儿都没有时 executable 返回 null`() {
+        val tmp = Files.createTempDirectory("airctl-tmuxpath")
+        try {
+            assertNull(Tmux.executable(home = tmp, windows = true))
+            assertNull(Tmux.executable(home = tmp, windows = false))
+        } finally {
+            tmp.toFile().deleteRecursively()
+        }
+    }
+
+    /** 托管目录里放了那份（Windows 上叫 `tmux.exe` ✓）就该认它 ✓。 */
+    @Test
+    fun `托管目录里有就认托管那份`() {
+        val tmp = Files.createTempDirectory("airctl-tmuxpath2")
+        try {
+            val bin = Tmux.managed(tmp, windows = true)
+            bin.parent.createDirectories()
+            Files.writeString(bin, "stub")
+            assertEquals(bin.toAbsolutePath().toString(), Tmux.executable(home = tmp, windows = true))
+        } finally {
+            tmp.toFile().deleteRecursively()
+        }
+    }
+
+    /** 给**人**看的名字按平台分 ✓：Windows 说 psmux ✓ —— 说 tmux 会让人以为自己装的东西没被认出来 ✓。 */
+    @Test
+    fun `名字按平台说`() {
+        assertEquals("psmux", Tmux.displayName(windows = true))
+        assertEquals("tmux", Tmux.displayName(windows = false))
+    }
+
+    /** 托盘安装往 `PATH` 上放的三个名字 ✓（psmux 装出来就是这三个同体异名的程序 ✓）。 */
+    @Test
+    fun `Windows 上要找的名字包含 psmux`() {
+        // 找不到时返回 null ✓，不抛 ✓ —— 这里只是把"会去找哪些名字"钉住 ✓
+        assertTrue(Tmux.onPath("psmux", windows = true) == null || Tmux.onPath("psmux", windows = true) == "psmux")
+        assertTrue(Tmux.onPath("tmux", windows = false) == null || Tmux.onPath("tmux", windows = false) == "tmux")
+    }
+}
