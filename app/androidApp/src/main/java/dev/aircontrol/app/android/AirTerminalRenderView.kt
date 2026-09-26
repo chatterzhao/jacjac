@@ -278,6 +278,17 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         //
         // 留着的理由：这**一类**问题的代价很高（用户第一眼就是空白），而探针零成本。
         // 用 debug 级别，生产日志不会刷屏 ✓。
+        // ⚠️⚠️ **闸门必须在【入口】** ✓✓（2026-09-26 修 ✓）：我先前只把闸门加在"2 秒自动重试"
+        // 那一条路上 ✗ ⇒ **等于没加** ✓ —— 因为 `maybeConnect()` 还有【五个】调用点：
+        // `host` / `port` / `pin` / `deviceId` / `token` 的 setProp 各一处 ✓，
+        // 而 Kuikly 的 `attr{}` 会随响应式字段重跑 ✓ ⇒ **任何 prop 变化都会重新触发连接** ✗
+        // （实测：主动断开后 40 秒，`/term attach` 又出现了 ✓）。
+        // `autoReconnect = false` 的语义 = **用户主动断开，别再连** ✓
+        // ⇒ 此时**任何**连接尝试都该被挡住 ✓（用户要重连就走连接流程，那里会置回 true ✓）。
+        if (!autoReconnect) {
+            android.util.Log.d("AirTerminalDiag", "不连：用户已主动断开（autoReconnect=false）")
+            return
+        }
         if (host.isBlank()) {
             android.util.Log.d("AirTerminalDiag", "还没连：host 空（port=$port pin空=${pin.isBlank()} token空=${token.isBlank()}）")
             return
