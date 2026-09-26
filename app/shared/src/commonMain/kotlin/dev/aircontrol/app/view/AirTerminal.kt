@@ -28,15 +28,6 @@ class AirTerminalView : DeclarativeBaseView<AirTerminalAttr, AirTerminalEvent>()
      * 发一个「特殊键」。软键盘打不出来的键（Esc/Tab/Ctrl/方向键）靠它——
      * 没有这一条，vim / htop 在手机上根本没法用。
      */
-    /**
-     * ⭐ 告诉原生终端视图"☰ 面板开着了" ✓✓ —— 开着时它**不接管触摸** ✓，
-     * 否则面板画在它上面却点不着 ✗（实测，见 roadmap #458 ✓）。
-     */
-    fun setPanelOpen(open: Boolean) {
-        val v = renderView ?: return
-        v.callMethod("panelOpen", """{"open":$open}""")
-    }
-
     fun sendKey(name: String) {
         performTaskWhenRenderViewDidLoad {
             renderView?.callMethod("key", """{"name":"$name"}""")

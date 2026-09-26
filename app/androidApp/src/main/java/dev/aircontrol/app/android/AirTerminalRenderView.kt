@@ -138,15 +138,6 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     override fun call(method: String, params: String?, callback: KuiklyRenderCallback?): Any? =
         when (method) {
-            // ⭐ 面板开合：开着时**别接管触摸** ✓（不然面板点不着 ✗，见上面说明 ✓）
-            "panelOpen" -> {
-                // ⭐ **临时诊断** ✓：确认这个开关到底有没有被调到（`adb logcat -s AirControl` ✓）
-                android.util.Log.i("AirControl", "panelOpen -> ${params ?: "{}"}")
-                panelOpen = runCatching {
-                    org.json.JSONObject(params ?: "{}").optBoolean("open", false)
-                }.getOrDefault(false)
-                null
-            }
             "key" -> {
                 sendSpecialKey(org.json.JSONObject(params ?: "{}").optString("name"))
                 null
@@ -390,18 +381,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     /** 超过这个位移才当滚动，避免把点按误判成滑动（单位：像素）。 */
     private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
-    /**
-     * ⭐⭐ **"☰ 面板开着"时，终端视图【不接管触摸】** ✓✓（2026-09-26 加 ✓，见 roadmap #458 ✓）。
-     *
-     * 为什么必须这样 ✗：终端是本视图（**Android 原生子 View** ✓），Kuikly 的面板画在**它上面** ✓ ——
-     * 但**子 View 在触摸分发里优先** ✗ → 面板看得见、**点不着** ✗（实测：同一面板里
-     * 上半截能点 ✓（在终端范围之外 ✓）、「视图/布局」那两排全死 ✗）。
-     * 返回 `false` ⇒ 触摸交回**父视图**（Kuikly 画布 ✓）→ 面板就点得到了 ✓。
-     */
-    private var panelOpen = false
-
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (panelOpen) return false
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 downY = event.getY()

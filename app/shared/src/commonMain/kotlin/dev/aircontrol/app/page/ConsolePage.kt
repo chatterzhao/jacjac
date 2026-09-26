@@ -319,12 +319,7 @@ internal class ConsolePage : Pager() {
                             label = if (ctx.controlsOpen) "收起" else "控制",
                             bg = if (ctx.controlsOpen) Ds.Color2.surfaceHi else Ds.Color2.neutralAction,
                             icon = { IconMore(Ds.Color2.text) },
-                        ) {
-                            ctx.controlsOpen = !ctx.controlsOpen
-                            // ⭐⭐ **面板开着时，别让原生终端视图吃掉触摸** ✓✓（2026-09-26 ✓，见 roadmap #458 ✓）：
-                            // 终端是 Android 原生子 View ✓，它在触摸分发里优先 ✗ → 面板会"看得见、点不着" ✗。
-                            ctx.terminalRef?.view?.setPanelOpen(ctx.controlsOpen)
-                        }
+                        ) { ctx.controlsOpen = !ctx.controlsOpen }
                     }
                     // 当前设备的状态点也放一个到顶栏：抽屉关着时也能一眼看到
                     // 「有没有人在等我」——这是参考实现里最有用的一处设计。
@@ -924,7 +919,10 @@ internal class ConsolePage : Pager() {
                             "屏幕",
                             active = { ctx.showScreen },
                             activeBg = ACCENT_SCREEN,
-                        ) { ctx.showScreen = !ctx.showScreen }
+                        ) {
+                            ctx.showScreen = !ctx.showScreen
+                            ctx.status = if (ctx.showScreen) "屏幕视图：开 ✓" else "屏幕视图：关 ✓"
+                        }
                         // 只在看屏幕时出现：省流量说的是屏幕流，平时冒出来只会占地方
                         vif({ ctx.showScreen }) {
                             toggleChip(
