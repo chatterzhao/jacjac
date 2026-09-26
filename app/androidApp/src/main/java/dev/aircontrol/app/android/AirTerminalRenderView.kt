@@ -119,6 +119,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             // 用户主动断开时页面会置 false ✓ ⇒ 那条"2 秒自动重试"就停下 ✓
             // （否则终端会在断开后又自己连回来 ✗ —— 实测：/term detach 后 32 秒又 attach ✓）。
             autoReconnect = propValue as? Boolean ?: true
+            android.util.Log.d("AirTerminalDiag", "收到 autoReconnect=$autoReconnect")
             true
         }
         "connected" -> {
@@ -285,6 +286,10 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         // （实测：主动断开后 40 秒，`/term attach` 又出现了 ✓）。
         // `autoReconnect = false` 的语义 = **用户主动断开，别再连** ✓
         // ⇒ 此时**任何**连接尝试都该被挡住 ✓（用户要重连就走连接流程，那里会置回 true ✓）。
+        android.util.Log.d(
+            "AirTerminalDiag",
+            "maybeConnect 进入：autoReconnect=$autoReconnect 已连=$connected 端点=$connectedEndpoint",
+        )
         if (!autoReconnect) {
             android.util.Log.d("AirTerminalDiag", "不连：用户已主动断开（autoReconnect=false）")
             return
@@ -330,6 +335,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     private fun scopeActive(): Boolean = scope === myScope
 
     private fun connect(endpoint: String) {
+        android.util.Log.d("AirTerminalDiag", "connect() 被直接调用：$endpoint")
         connectedEndpoint = endpoint
         connectingEndpoint = endpoint
         connected = true
