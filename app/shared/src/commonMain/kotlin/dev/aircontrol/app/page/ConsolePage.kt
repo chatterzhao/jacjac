@@ -1053,13 +1053,27 @@ internal class ConsolePage : Pager() {
                 // 为什么必须写：这块画面用户上手就会去戳。
                 // **能点而不说** → 他根本不知道能点（于是白用终端）；
                 // **不能点而不说** → 他会以为坏了、反复戳（"点了没反应"是这个项目的老毛病）。
-                vif({ ctx.connected && ctx.showsScreen() }) {
+                // ⚠️⚠️ **同一句文案要拆成两个 `vif`** ✓✓（2026-09-26 实测 ✓）：
+                // Kuikly 的 `attr { }` **只在创建时求值一次** ✗ —— 写成 `if (…) "a" else "b"`
+                // 的话，**切换模式不会重绘** ✗（截图实测：模式已是光标、底下还写着"拖动 = 滚动" ✗）。
+                // 拆成两个 `vif`、把 `screenCursor` 放进条件里就一定能重生 ✓
+                //（这招在本文件到处在用 —— 屏幕面板本身就是这么显隐的 ✓）。
+                vif({ ctx.connected && ctx.showsScreen() && ctx.screenCursor && ctx.screenCanClick }) {
+                    Text {
+                        attr {
+                            text("拖动 = 移动光标 · 点一下 = 在光标处点击")
+                            fontSize(11f)
+                            color(Ds.Color2.textDim)
+                            marginTop(6f)
+                        }
+                    }
+                }
+                vif({ ctx.connected && ctx.showsScreen() && !ctx.screenCursor }) {
                     Text {
                         attr {
                             text(
                                 if (ctx.screenCanClick) {
-                                    if (ctx.screenCursor) "拖动 = 移动光标 · 点一下 = 在光标处点击"
-                                        else "点一下 = 点一下 · 拖动 = 滚动 · 长按后拖 = 拖拽"
+                                    "点一下 = 点一下 · 拖动 = 滚动 · 长按后拖 = 拖拽"
                                 } else {
                                     // ⚠️ **只取执行端那句原因的【首行】** ✓✓（2026-09-26 改，与桌面端对齐 ✓）：
                                     // 执行端给的理由是**"短首行 + 换行 + 细节"**的格式 ✓（首行能独立成句 ✓），

@@ -546,6 +546,24 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var curX = 0.5
     private var curY = 0.5
 
+    /**
+     * ⭐ **有意保留的 debug 日志** ✓✓（2026-09-26 ✓，roadmap #469 ✓）：报出画面区**当前**的几何 ✓。
+     *
+     * 为什么留着 ✗：这个视图的位置**随"键盘是否弹起 / 面板是否打开"在变** ✓
+     *（实测 y 在 946 ↔ 902 ↔ 946 之间跳 ✓），而自动化测试要点它 ——
+     * 靠目测截图或复用旧坐标已经**栽过三次** ✗✓。用 `Log.d` 级别 ✓：平时不吵 ✓、
+     * `adb logcat -s AirControl` 一喊就有 ✓。
+     */
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        android.util.Log.d(
+            "AirControl",
+            "screen view geometry: ${w}x$h at (${loc[0]},${loc[1]})",
+        )
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // 执行端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
         if (!canClick) return false
