@@ -51,10 +51,31 @@ g = rows(xml)
 # （☰ / 控制 ✓）**一直在** ✓ ⇒ g 永远非空 ✗ ⇒ 自动开门永不触发 ✗（我第一版就是这么错的 ✓）。
 # 正确判据：**面板开着时会有好几排** ✓（现在截屏那一排 + 视图 / 布局 / 输入 ✓）；
 # 关着时只剩顶栏那一排 ✓ ⇒ 用**排数 >= 4** 判定 ✓。
+# ⚠️⚠️ **不能靠"排数阈值"猜面板开没开** ✗✗（2026-09-26 实测更正 ✓）：
+# 老写法是 `if len(g) < 4: 点开关` ✓ —— 它**在竖屏下够用** ✓，但**在横屏下失效** ✗：
+# 横屏时【关着】的状态本来就有 4 排（工具栏 + 折行后的两排按键行 ✓）
+# ⇒ `len(g) < 4` 为假 ⇒ **它压根没去点开关** ✗ ⇒ 我以为面板开着、其实没开 ✗
+#（代价：我据此写了一条"横屏下面板只有 4 行"的假陷阱 ✗，下一轮才用截图自我更正 ✓）。
+#
+# ⇒ 改成**看"按一下之后排数怎么变"** ✓✓：
+#   * 排数【变多】⇒ 刚才是关的、现在开了 ✓
+#   * 排数【变少】⇒ 刚才是开的、被我按关了 ⇒ **再按一次回来** ✓
+#   * 排数不变 ⇒ 这个位置不是开关 ⇒ 试下一个 ✓
+# 并且**两个朝向的开关位置都要试** ✓（横屏下「… 控制」在 ≈(140,267) ✓，
+# 2026-09-26 从截图上量的 ✓ —— 硬编码一个位置正是上一轮点空的原因 ✗）。
+TOGGLE_SPOTS = [(294, 263), (140, 267)]
+xml = dump(); g = rows(xml)
+for _tx, _ty in TOGGLE_SPOTS:
+    press(_tx, _ty); time.sleep(3)
+    _cur = rows(dump())
+    if len(_cur) > len(g):
+        g = _cur; break          # 开了 ✓
+    if len(_cur) < len(g):
+        press(_tx, _ty); time.sleep(3)
+        g = rows(dump()); break  # 本来是开的，按回来 ✓
+    g = _cur                     # 没变化 ⇒ 换下一个位置 ✓
 if len(g) < 4:
-    press(294, 263); time.sleep(3); xml = dump(); g = rows(xml)
-    if len(g) < 4:
-        print(f"PANEL_CLOSED rows={len(g)}"); sys.exit(3)
+    print(f"PANEL_CLOSED rows={len(g)}"); sys.exit(3)
 if cmd == "rows":
     for i, grp in enumerate(g, 1):
         cells = " ".join(f"({c[1]},{c[2]})" for c in sorted(grp, key=lambda t: t[1]))
