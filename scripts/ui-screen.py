@@ -28,7 +28,7 @@ ADB = os.environ.get(
     "ADB", "/opt/homebrew/share/android-commandlinetools/platform-tools/adb"
 )
 DEVNULL = subprocess.DEVNULL
-KEYROW_Y = 1900  # 键行在这个 y 之下（1080x2400 实测 ~2047 起）
+KEYROW_Y = 1500  # 屏幕区的行从 y~1712 就开始了（实测），1500 更稳
 
 
 def dump():
