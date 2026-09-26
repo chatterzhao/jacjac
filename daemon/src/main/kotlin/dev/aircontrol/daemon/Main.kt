@@ -1247,6 +1247,13 @@ class DaemonServer(
             println("[daemon] /screen $it")
         }
 
+        // ⭐ **注入自检** ✓✓（2026-09-26 加）：同一个进程、同一条注入线程上，
+        // 读光标 → 发一次移动 → 再读 ✓。判据是**系统给的事实** ✓，
+        // 比"SendInput 返回值"硬得多 ✓（真机实测过：返回值是满的 ✓，光标一动没动 ✗）。
+        hostInput.cursorSelfTest().takeIf { it.isNotEmpty() }?.let {
+            println("[daemon] /screen $it")
+        }
+
         // 输入注入的能力**必须在连上时就说清楚**。
         //
         // 屏幕视图最难受的状态是"看得见但点不动"——如果只是静默不响应，

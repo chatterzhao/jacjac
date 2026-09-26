@@ -58,6 +58,9 @@ internal class WindowsHostInput : HostInput {
         /** 窗口标题（**必须用 W 版** ✓ —— A 版是 ANSI，中文会乱 ✓）。 */
         fun GetWindowTextW(hWnd: Pointer?, lpString: CharArray, nMaxCount: Int): Int
 
+        /** 光标现在在屏幕的哪个像素 ✓ —— [cursorSelfTest] 靠它拿"系统给的事实" ✓。 */
+        fun GetCursorPos(lpPoint: Point): Boolean
+
         // ── 「在哪个桌面上」这一族 ✓✓（2026-09-26 加，见 [ensureInputDesktop] ✓）──────────
         /**
          * **输入桌面**的句柄 ✓ —— 也就是"**此刻真正在接收用户输入的那个桌面**" ✓
@@ -139,6 +142,13 @@ internal class WindowsHostInput : HostInput {
     open class Input : Structure() {
         @JvmField var type: Int = 0
         @JvmField var u: InputUnion? = null
+    }
+
+    /** `POINT` ✓（x/y 各 4 字节 ✓）。 */
+    @Structure.FieldOrder("x", "y")
+    open class Point : Structure() {
+        @JvmField var x: Int = 0
+        @JvmField var y: Int = 0
     }
 
     private val user32: User32? = runCatching {
@@ -496,6 +506,73 @@ internal class WindowsHostInput : HostInput {
     /** 见 [HostInput.lastInjectionFailure] ✓ —— 由执行端打印出来给用户看 ✓，不闷着 ✗。 */
     override var lastInjectionFailure: String? = null
         private set
+
+    /** 读一次光标位置 ✓（问系统 ✓，不是我们自己记的 ✓）。 */
+    private fun cursorPos(lib: User32): Pair<Int, Int>? = runCatching {
+        val p = Point()
+        if (!lib.GetCursorPos(p)) return@runCatching null
+        p.x to p.y
+    }.getOrNull()
+
+    /**
+     * ⭐⭐ **注入自检**：在**注入线程上** 读光标 → 发一次绝对移动 → 再读 ✓✓。
+     *
+     * 判据是**系统给的事实** ✓：光标有没有动 ✓。
+     * 动 = 这条调用链有效 ✓；没动 = 系统收了（返回值满 ✓）却什么也没发生 ✗ ——
+     * 那就是**我们这边**的问题（结构 / 参数 / 线程），与 UIPI、桌面、窗口站都无关 ✓。
+     *
+     * ⚠️ 这是**别人的机器** ✗：自检完**把光标放回原位** ✓，不留痕迹 ✓。
+     */
+    override fun cursorSelfTest(): String = runCatching {
+        injector.submit(
+            java.util.concurrent.Callable {
+                val lib = user32 ?: return@Callable ""
+                val (w, h) = displaySize ?: return@Callable "光标自检=**问不到屏幕尺寸**"
+                val before = cursorPos(lib) ?: return@Callable "光标自检=**读不到光标**（GetCursorPos 失败）"
+                val tx = w / 2
+                val ty = h / 2
+                val arr = contiguous(1)
+                arr[0].apply {
+                    type = INPUT_MOUSE
+                    this.u = InputUnion().apply {
+                        mi = MouseInput().apply {
+                            dx = absOf(0.5, w)
+                            dy = absOf(0.5, h)
+                            mouseData = 0
+                            dwFlags = MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE
+                        }
+                    }
+                }
+                arr.forEach { it.write() }
+                val sent = runCatching { lib.SendInput(1, arr, arr[0].size()) }.getOrDefault(-1)
+                Thread.sleep(250)
+                val after = cursorPos(lib)
+                // **放回原位** ✓（别人的机器 ✓，自检不该留下痕迹 ✓）
+                if (after != null && (after.first != before.first || after.second != before.second)) {
+                    val back = contiguous(1)
+                    back[0].apply {
+                        type = INPUT_MOUSE
+                        this.u = InputUnion().apply {
+                            mi = MouseInput().apply {
+                                dx = absOf(before.first.toDouble() / w, w)
+                                dy = absOf(before.second.toDouble() / h, h)
+                                mouseData = 0
+                                dwFlags = MOUSEEVENTF_MOVE or MOUSEEVENTF_ABSOLUTE
+                            }
+                        }
+                    }
+                    back.forEach { it.write() }
+                    runCatching { lib.SendInput(1, back, back[0].size()) }
+                }
+                val ok = after != null &&
+                    kotlin.math.abs(after.first - tx) <= 4 && kotlin.math.abs(after.second - ty) <= 4
+                "光标自检=${before.first},${before.second} → " +
+                    (after?.let { "${it.first},${it.second}" } ?: "**读不到**") +
+                    "（SendInput 返回 $sent，期望 ≈$tx,$ty）" +
+                    if (ok) " → **注入有效 ✓**" else " → **注入没生效 ✗**（系统收了但光标没动 ✓ = 我们这条调用链 ✗）"
+            },
+        ).get(3, java.util.concurrent.TimeUnit.SECONDS)
+    }.getOrElse { "光标自检=**没跑成**（${it::class.simpleName}）" }
 
     /**
      * **"这会儿前台是谁"** ✓✓（2026-09-25 加，见 [HostInput.foregroundInfo] 的注释 ✓）。
