@@ -320,6 +320,12 @@ object AdminWindow {
         // ⚠️ 二维码一出现，卡片就**高了一截** ✓ → 得让窗口跟着长一次 ✓（见下面 pack ✓）
         var qrPacked = false
 
+        // ⚠️⚠️ **记住用户选的是哪一页** ✓✓（2026-09-26 手工走查发现 ✓）：
+        // 这个窗口每 2 秒**整块重建**一次卡片 ✓，而页签是在重建里 new 出来的 ✗ →
+        // 不记住的话，**选中的页 2 秒内就被打回第一页** ✓✓ —— 用户根本用不了另外两页 ✓
+        //（实测：切到「IP 地址」后标签高亮 ✓、但下一次刷新就回到「二维码」✓，内容也跟着回去 ✓）。
+        var selectedTab = 0
+
         fun renderCard(port: Int?) {
             cardPanel.removeAll()
             val text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
@@ -456,6 +462,9 @@ object AdminWindow {
             tabs.addTab("二维码", qrPage)
             tabs.addTab("IP 地址", addrPage)
             tabs.addTab("连接串", uriPage)
+            // 重建之后**把用户选的那一页还给他** ✓（见 [selectedTab] 的注释 ✓）
+            tabs.addChangeListener { selectedTab = tabs.selectedIndex }
+            tabs.selectedIndex = selectedTab.coerceIn(0, tabs.tabCount - 1)
             tabs.alignmentX = java.awt.Component.LEFT_ALIGNMENT
             cardPanel.add(tabs)
             cardPanel.add(JPanel().apply {
@@ -522,7 +531,14 @@ object AdminWindow {
                     val r = LocalCode.call(port, token, "status")
                     SwingUtilities.invokeLater {
                         r.onSuccess { applyCodeState(it) }
-                            .onFailure { lastHint = "读连接码失败：${it.message}"; renderCard(record?.port) }
+                            .onFailure {
+                                // ⚠️ **别把英文异常甩给用户** ✗✓（2026-09-26 手工走查 ✓：
+                                // 界面上出现过一句「读连接码失败：Read timed out」✓ ——
+                                // 用户既不知道发生了什么、也不知道该做什么 ✓）。
+                                lastHint = "和服务的连接超时了 —— 窗口每 2 秒会自己重试 ✓；" +
+                                    "要是它一直这样，用下面的「重启执行端」✓"
+                                renderCard(record?.port)
+                            }
                     }
                 }
                 codeBusy.set(false)
@@ -590,13 +606,20 @@ object AdminWindow {
             // 所以：界面上只有**一句短的** ✓；而执行端给的那段长理由
             //（"系统设置 → … → 勾上…"＋"列表里那条可能是旧构建留下的…" ✓）
             // **放进 tooltip** ✓ —— 想要细节的人悬停就能看到 ✓，不想看的人不被它挤 ✓。
-            left.add(JLabel(desc).apply {
+            // ⚠️⚠️ **"授权在、但实测不生效"这一类，光放 tooltip 不够** ✗✓（2026-09-26 手工走查 ✓）：
+            // 那种情况下「去开权限」是**死胡同** ✓ —— 用户跑进系统设置，看到权限明明都在、
+            // 问题却依旧 ✓；而执行端**已经算出了真正的原因** ✓，只是没显示出来 ✗。
+            // 所以：把原因的**第一行**直接显示 ✓（首行是能独立成句的一句短话 ✓，
+            // 见 MacHostInput 里那两段理由 ✓），并且**不给那个按钮** ✗。
+            val deadEnd = reason.contains("实测投不进去")
+            val firstLine = reason.lineSequence().firstOrNull()?.trim().orEmpty()
+            left.add(JLabel(if (deadEnd && firstLine.isNotEmpty()) firstLine else desc).apply {
                 font = font.deriveFont(11f)
-                foreground = Color.GRAY
+                foreground = if (deadEnd) java.awt.Color(0xB0, 0x5A, 0x00) else Color.GRAY
                 if (reason.isNotBlank()) toolTipText = "<html><body style='width:420px'>$reason</body></html>"
             })
             row.add(left, BorderLayout.CENTER)
-            if (!ok) {
+            if (!ok && !deadEnd) {
                 row.add(JButton("去开权限").apply { addActionListener { openSettings(url) } }, BorderLayout.EAST)
             }
             return row
@@ -664,7 +687,14 @@ object AdminWindow {
             }
 
             renderCard(rec?.port)
-            logArea.text = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
+            // ⚠️ **空的时候要说清为什么空** ✗✓（2026-09-26 手工走查 ✓：标题写着
+            // 「最近 14 条」而框里一条没有 ✓ —— 自相矛盾 ✓，用户会以为窗口坏了 ✓）。
+            val logText = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
+            logArea.text = logText?.takeIf { it.isNotBlank() }
+                ?: ("（这一栏暂时是空的 ✓）\n\n" +
+                    "服务跑在**另一个进程**里 ✓，它的完整输出在那个终端窗口里 ✓。\n" +
+                    "这里显示的是它写下的日志文件的尾部 ✓ —— 没有内容，说明这次服务\n" +
+                    "还没往日志里写过东西（刚启动时就是这样 ✓）。")
 
             // 连接码的状态得**问执行端** ✓（窗口是另一个进程 ✓，见 codePanel 的注释 ✓）。
             // ⚠️ 放**后台线程** ✓：本地调用正常几毫秒 ✓，但执行端没起来时 connectTimeout 是 1.5 秒 ✗ ——

@@ -3261,6 +3261,12 @@ class DaemonServer(
 fun defaultHome(): java.nio.file.Path = InstanceHome.path()
 
 fun main(args: Array<String>) {
+    // macOS 的**菜单栏应用名** ✓✓（2026-09-26 手工走查发现 ✓）：
+    // 不设的话，菜单里显示的是 **JVM 类名 `MainKt`** ✗ —— 用户看到的是
+    // "About MainKt / Hide MainKt / Quit MainKt" ✓，像个半成品 ✓。
+    // 必须在**任何 AWT 初始化之前**设 ✓（所以放在 main 的第一行 ✓）。
+    System.setProperty("apple.awt.application.name", "AirControl")
+
     // ⚠️ **必须最先做。**
     //
     // Windows 上输出被重定向（管道 / 文件 / ssh / 服务）时，Java 按系统 ANSI
