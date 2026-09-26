@@ -259,7 +259,11 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             inputCallback = propValue as KuiklyRenderCallback
             // ⚠️⚠️ **重建后立刻重放最近一次能力** ✓✓（见 [lastCapability] 的注释 ✓）——
             // 不重放的话，这一份新回调会一直等到"下一次执行端推能力" ✓，而那只在 attach 时发生 ✗。
-            lastCapability?.let { cap -> inputCallback?.invoke(cap) }
+            // ⭐ **临时诊断** ✓：看看执行端到底告诉了我们什么（尤其 click.available ✓）
+            lastCapability?.let { cap ->
+                android.util.Log.i("AirControl", "screen input caps -> ${cap.toString().take(180)}")
+                inputCallback?.invoke(cap)
+            }
             true
         }
         else -> super.setProp(propKey, propValue)
@@ -547,6 +551,14 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var curY = 0.5
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // ⭐ **临时诊断** ✓✓（2026-09-26 ✓，roadmap #464 ✓）：画面区的手势到底有没有到这儿 ✓
+        // 只在按下时打一行（不刷屏 ✓）。看 logcat：`adb logcat -s AirControl` ✓
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            android.util.Log.i(
+                "AirControl",
+                "screen DOWN: canClick=$canClick bitmap=${canvasBitmap != null} size=${width}x$height",
+            )
+        }
         // 执行端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
         if (!canClick) return false
         val bitmap = canvasBitmap ?: return false
