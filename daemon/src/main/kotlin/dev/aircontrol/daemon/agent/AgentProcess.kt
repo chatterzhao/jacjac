@@ -139,16 +139,36 @@ class AgentProcess private constructor(
             // 真机表现：手机上点「Codex」→ 执行端只打一句"打开 -> codex" ✓ → **然后什么都没有** ✗
             //（会话清单一直空着 ✓ —— 我就是追这个空清单追出来的 ✓）。
             // 见 [CommandLookup.toSpawnCommand] ✓。
-            val shaped = if (command.isEmpty()) {
+            // ⚠️⚠️ **两步都要做，少一步都不行** ✗✓（2026-09-27 补齐 ✓，真机踩到 ✓）：
+            //
+            // ① **先把裸名字解析成真路径** ✓✓ —— 这一步原来**漏了** ✗：
+            //    `AgentCatalog` 里写的是 `command = "codex"` ✓（裸名字 ✓），
+            //    于是 `toSpawnCommand("codex", …)` 看到的**根本不是一个 `.cmd` 文件** ✓
+            //    → 判定"不是垫片" ✓ → 原样交给 `ProcessBuilder` ✗ → 起不来 ✓。
+            //    真机证据（诊断打出来的那一行 ✓）：`[agent] 起进程：codex app-server` ✗
+            //    —— 还是裸名字 ✓，解释器那层**压根没生效** ✓。
+            // ② 再**按后缀包解释器** ✓（`.cmd`/`.bat` → `cmd /c` ✓、`.ps1` → `powershell -File` ✓）。
+            //
+            // 顺序不能反 ✗：先包解释器的话，它拿到的是裸名字 ✓，永远判不出"这是垫片" ✓。
+            val head = command.firstOrNull()
+            val resolved = head?.let { dev.aircontrol.daemon.CommandLookup.find(it) ?: it }
+            val shaped = if (head == null || resolved == null) {
                 command
             } else {
-                dev.aircontrol.daemon.CommandLookup.toSpawnCommand(command.first(), command.drop(1))
+                dev.aircontrol.daemon.CommandLookup.toSpawnCommand(resolved, command.drop(1))
             }
             val builder = ProcessBuilder(shaped).redirectErrorStream(false)
             workDir?.let { builder.directory(it) }
             builder.environment().putAll(env)
 
+            // ⚠️ **把"最终起的到底是什么"打出来** ✓✓（2026-09-27 加 ✓）——
+            // 就是为了这种局面：CLI 起得来 ✓（进程表里看得到 node ✓）却**不回话** ✗，
+            // 而日志里没有任何线索 ✗。第一件要知道的事就是"我们到底起了谁" ✓
+            //（`.cmd` 垫片？`.ps1` 垫片？路径对不对？✓）。
+            println("[agent] 起进程：${shaped.joinToString(" ")}${workDir?.let { "（cwd=$it）" } ?: ""}")
+
             val process = builder.start()
+            println("[agent] 进程已起：pid=${process.pid()} alive=${process.isAlive}")
             val out = process.outputStream.bufferedWriter(Charsets.UTF_8)
             val incoming = Channel<AgentOutput>(Channel.UNLIMITED)
             val errors = Channel<String>(Channel.UNLIMITED)

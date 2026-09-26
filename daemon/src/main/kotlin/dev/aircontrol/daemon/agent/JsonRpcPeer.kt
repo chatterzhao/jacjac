@@ -164,6 +164,11 @@ class JsonRpcPeer(
         val deferred = CompletableDeferred<JsonElement>()
         pending[idKey(id)] = deferred
 
+        // ⚠️ **收发各留一行** ✓✓（2026-09-27 加 ✓）：真机上出现过"进程活着、请求发出去了、
+        // 对方就是不回" ✗ —— 没有这两行时，根本分不清是**没写出去** ✓、
+        // **读循环没在跑** ✓、还是**对方真没回** ✓（那就要靠它自己的 stderr 了 ✓）。
+        println("[agent] -> $method (id=$id)")
+
         transport.send(
             buildJsonObject {
                 put("jsonrpc", "2.0")
@@ -174,9 +179,12 @@ class JsonRpcPeer(
         )
 
         return try {
-            withTimeout(timeoutMs) { deferred.await() }
+            val reply = withTimeout(timeoutMs) { deferred.await() }
+            println("[agent] <- $method 有回应了 ✓")
+            reply
         } catch (e: TimeoutCancellationException) {
             pending.remove(idKey(id))
+            println("[agent] <- $method **没有回应**（等了 ${timeoutMs}ms）✗")
             throw JsonRpcException(-32000, "等待 $method 响应超时（${timeoutMs}ms）", null)
         }
     }
