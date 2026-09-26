@@ -1076,11 +1076,20 @@ internal class ConsolePage : Pager() {
                         }
                     }
                 }
-                vif({ ctx.connected && ctx.showsScreen() && !ctx.screenCursor }) {
+                // ⚠️⚠️ **这里原来还带 `&& !ctx.screenCursor`** ✗✓（2026-09-26 修 ✓）——
+                // 那个条件把**后面的输入行与屏幕按键行一起关在了"触摸模式"里** ✗，
+                // 于是切到光标模式后：**输入框整块不建** ✓、屏幕按键行也没了 ✗
+                //（实测：点哪儿都不弹键盘、dump 里查无此节点 ✓）。
+                // 现在这个块两种模式都进 ✓；触摸模式那句提示由它自己那句留空来管 ✓（见下 ✓）。
+                vif({ ctx.connected && ctx.showsScreen() }) {
                     Text {
                         attr {
                             text(
-                                if (ctx.screenCanClick) {
+                                // ⭐ 光标模式下**这句留空** ✓✓（空文本不显示 ✓，零括号改动最安全 ✓）：
+                                // 光标模式那句提示在它自己那个 `vif` 里 ✓（见上面 ✓）。
+                                if (ctx.screenCursor) {
+                                    ""
+                                } else if (ctx.screenCanClick) {
                                     "点一下 = 点一下 · 拖动 = 滚动 · 长按后拖 = 拖拽"
                                 } else {
                                     // ⚠️ **只取执行端那句原因的【首行】** ✓✓（2026-09-26 改，与桌面端对齐 ✓）：
