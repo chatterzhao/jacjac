@@ -38,6 +38,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [macos-permissions.md](macos-permissions.md) | **macOS 权限与更新惯例**：TCC 是**应用级**（按 bundle id ✓，RustDesk 源码判据 ✓）、它查哪三条权限、怎么装 LaunchDaemon、更新/单实例的行业惯例；**以及我们"裸 java"跑法的坑** | 做 macOS 端的人 |
 | [input-ux.md](input-ux.md) | **输入交互**：RustDesk 移动端怎么做（触摸/光标模式分开 ✓、隐藏输入框**差分**实现实时+退格 ✓、粘滞修饰键的按键行 ✓、两个 FocusNode 的焦点规则 ✓）＋**我们的现状与实现计划** | 做手机端输入的人 |
 | [testing.md](testing.md) | **测试与夹具**：五个视图（终端/屏幕/截图/省流量/转录）各自的**验证结论与判据** ✓ + **六条夹具纪律** ✓（别凭记忆猜 ☰ 面板状态 ✓、`uiautomator dump` 不会关面板 ✓、下结论前先裁图放大 ✓、别拿"日志里没失败"当成功 ✓、两个执行端会抢 ScreenCaptureKit ✓、chip 坐标用 dump 现取 ✓）|
+| [user-machine-issues.md](user-machine-issues.md) | **用户机器上的待处理事项**：不属于本项目代码、但会影响使用的问题 ✓（目前 1 条：**`/opt/homebrew/bin/brew` 被换成假脚本** ✗ ⇒ 这台机器上 `brew install` 会"假装成功"✓；含证据、时间线与官方修法 ✓）|
 
 ## 改了什么 → 该同步哪份文档 → 跑哪个守卫
 
