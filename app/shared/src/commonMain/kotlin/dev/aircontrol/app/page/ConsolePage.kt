@@ -85,6 +85,7 @@ import dev.aircontrol.app.store.saveConnHistory
 import dev.aircontrol.app.store.saveDeviceToken
 import dev.aircontrol.app.store.loadFlag
 import dev.aircontrol.app.store.saveFlag
+import dev.aircontrol.app.store.FLAG_SCREEN_CURSOR
 import dev.aircontrol.app.store.FLAG_SCREEN_THRIFT
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
@@ -962,6 +963,17 @@ internal class ConsolePage : Pager() {
                             tabButton("截图全屏", { ctx.shotFullscreen }) { ctx.shotFullscreen = true }
                         }
                     }
+                    // ⭐⭐ **输入模式** ✓✓（2026-09-26 加，用户要求"触摸/光标分开、一个按钮切" ✓）
+                    // 触摸 = 手指就是鼠标（点哪点哪 ✓）；光标 = 手指当触控板（拖=移光标 ✓、点=在光标处点 ✓）
+                    // 见 docs/input-ux.md ✓
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                        Text {
+                            attr { text("输入"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
+                        }
+                        tabButton("触摸", { !ctx.screenCursor }) { ctx.useScreenCursor(false) }
+                        tabButton("光标", { ctx.screenCursor }) { ctx.useScreenCursor(true) }
+                    }
                 }
 
                 // ── 主区域 ──
@@ -1748,6 +1760,12 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var screenThrift by observable(loadFlag(FLAG_SCREEN_THRIFT))
 
+    /**
+     * ⭐ **屏幕输入模式** ✓✓（2026-09-26 加）：false = 触摸（点哪点哪 ✓）、true = 光标（手指当触控板 ✓）。
+     * 记住在本地 ✓（下次进来还是上次那个模式 ✓）。
+     */
+    var screenCursor by observable(loadFlag(FLAG_SCREEN_CURSOR))
+
     /** 截图视图开关。 */
     var showShot by observable(false)
 
@@ -1925,6 +1943,17 @@ internal class ConsoleCtx(private val pagerId: String) {
     fun showsTerminal(): Boolean = showTerminal
 
     /** 屏幕视图此刻是否可见。 */
+    /**
+     * ⭐ 切换屏幕输入模式 ✓（触摸 / 光标）—— **记住** ✓ 并**立刻**通知原生视图 ✓。
+     * 顺手给一句回执 ✓：两种模式的区别不说清的话，用户只会觉得"拖不动了" ✗。
+     */
+    fun useScreenCursor(on: Boolean) {
+        screenCursor = on
+        saveFlag(FLAG_SCREEN_CURSOR, on)
+        screenRef?.view?.setInputMode(on)
+        status = if (on) "光标模式：拖动移光标，点一下在光标处点击 ✓" else "触摸模式：点哪点哪 ✓"
+    }
+
     fun showsScreen(): Boolean = showScreen
 
     /** 转录视图此刻是否可见。 */
@@ -4166,7 +4195,11 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
         }
         // 拿住控件引用：缺「辅助功能」时要请它去**执行端**打开那一页设置
         // （开关在那台电脑上，手机这边做什么都没用）。做法同 `terminalRef`。
-        ref { ctx.screenRef = it }
+        ref {
+            ctx.screenRef = it
+            // ⭐ 进屏幕视图时**把记住的模式应用上** ✓（不然"上次选了光标，这次进来还是触摸" ✗）
+            it.view?.setInputMode(ctx.screenCursor)
+        }
         event {
             // 通道自己的状态（「终端已连接/已断开」）单独放，
             // 不覆盖顶栏那个连接状态——两者是两件事：

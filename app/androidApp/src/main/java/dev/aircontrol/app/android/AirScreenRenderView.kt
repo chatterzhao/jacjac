@@ -267,6 +267,13 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     override fun call(method: String, params: String?, callback: KuiklyRenderCallback?): Any? =
         when (method) {
+            // ⭐ 输入模式开关 ✓（触摸 / 光标 ✓，见 docs/input-ux.md ✓）
+            "inputMode" -> {
+                cursorMode = runCatching {
+                    org.json.JSONObject(params ?: "{}").optBoolean("cursor", false)
+                }.getOrDefault(false)
+                null
+            }
             "keyframe" -> {
                 sendKeyframe()
                 null
@@ -524,6 +531,21 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * 为什么不是"两指 = 滚动"：手机上**拖动才是滚动的通用手势**（触控板那套两指
      * 在这里既别扭又难被发现）；单指既然已经用来点了，就让位移来分这两件事。
      */
+    /**
+     * ⭐⭐ **光标模式** ✓✓（2026-09-26 加 ✓，用户要求"触摸/光标分开、一个按钮切" ✓，见 `docs/input-ux.md` ✓）。
+     *
+     * · **触摸模式**（默认 ✓）：手指就是鼠标 —— 点哪儿点哪儿 ✓、拖 = 滚动 ✓、长按后拖 = 拖拽 ✓。
+     * · **光标模式**：手指当**触控板** ✓ —— 拖动 = **移动远端光标** ✓（相对位移 ✓），
+     *   点一下 = **在光标处点击** ✓（注意：**不是手指的位置** ✗ —— 这正是两种模式的分水岭 ✓）。
+     *
+     * 远端光标的归一化位置由这里记着（`curX/curY` ✓，初始在屏幕正中 ✓）。
+     */
+    private var lastMoveX = 0f
+    private var lastMoveY = 0f
+    private var cursorMode = false
+    private var curX = 0.5
+    private var curY = 0.5
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // 执行端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
         if (!canClick) return false
@@ -532,6 +554,8 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
+                lastMoveX = event.x
+                lastMoveY = event.y
                 moved = false
                 scrolling = false
                 scrollAccum = 0f
@@ -545,6 +569,19 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (cursorMode) {
+                    // 相对位移 → 移动远端光标 ✓（除以视图尺寸 = 归一化增量 ✓，乘 1.6 增益：
+                    // 手机屏比桌面小得多，1:1 会"拖半天挪不动" ✗）
+                    val nx = (curX + (event.x - lastMoveX) / width * 1.6).coerceIn(0.0, 1.0)
+                    val ny = (curY + (event.y - lastMoveY) / height * 1.6).coerceIn(0.0, 1.0)
+                    lastMoveX = event.x
+                    lastMoveY = event.y
+                    if (nx != curX || ny != curY) {
+                        curX = nx; curY = ny
+                        sendControl("""{"type":"move","x":$curX,"y":$curY}""")
+                    }
+                    return true
+                }
                 if (dragging) {
                     val now = System.currentTimeMillis()
                     // 限频 40ms：拖拽要的是"跟得上"，不是"每秒一百条"
@@ -587,6 +624,12 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(startDrag)
+                if (cursorMode) {
+                    // ⭐ **点一下 = 在【光标处】点击** ✓（不是手指处 ✗ —— 这就是触控板的手感 ✓）
+                    sendControl("""{"type":"click","x":$curX,"y":$curY}""")
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
                 if (dragging) {
                     endDrag(event.x, event.y, bitmap)
                     parent?.requestDisallowInterceptTouchEvent(false)

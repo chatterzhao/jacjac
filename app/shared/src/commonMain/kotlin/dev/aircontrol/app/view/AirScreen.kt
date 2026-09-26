@@ -89,6 +89,11 @@ class AirScreenView : DeclarativeBaseView<AirScreenAttr, AirScreenEvent>() {
      * `Ctrl+C` / `Cmd+W` 更是完全不同的操作 ✗ —— 不带修饰键发出去，
      * 对面收到的就是**另一件事**（而且不报错 ✗）。
      */
+    /** ⭐ 输入模式：true = 光标模式（手指当触控板 ✓），false = 触摸模式（点哪点哪 ✓）。 */
+    fun setInputMode(cursor: Boolean) {
+        renderView?.callMethod("inputMode", """{"cursor":$cursor}""")
+    }
+
     fun sendKey(name: String, mods: List<String> = emptyList()) {
         if (name.isEmpty()) return
         // 有修饰键就发 JSON，没有就还是**裸名字**（老形态）——
