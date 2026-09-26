@@ -102,6 +102,65 @@ git remote -v
 > 都返回 `Permission denied (publickey)` ✓。所以 Windows 上目前**只能 fetch、不能 push** ✗。
 > 要开推送，把那两个 `.pub` 加到对应账号即可 ✓（公钥见本文档仓库外的记录 ✓）。
 
+### 🔁 2026-09-26 复核：**结论没变，但两条路都堵着**（如实记 ✓）
+
+`.git/config` **本来就是 ssh** ✓（`origin` = `git@github.com:chatterzhao/aircontrol.git` ✓、
+`gitee` = `git@gitee.com:zhaoquan/aircontrol.git` ✓），不用改 ✓。当晚逐条复核：
+
+| 路径 | 结果 |
+|---|---|
+| `ssh -T git@github.com` | **`Permission denied (publickey)`** ✗（TCP/握手都通 ✓ —— 只差账号上那把公钥 ✓）|
+| `ssh -T git@gitee.com` | 同上 ✗ |
+| `git ls-remote https://github.com/…` | `Recv failure: Connection was reset` ✗（这台机器**没有代理** ✓，直连被重置 ✓）|
+| `git ls-remote https://gitee.com/zhaoquan/aircontrol.git` | **通** ✓（200 ✓）—— 但那个仓的 `HEAD` = `d9845556` ✓，**不在本仓历史里** ✗（它是**公开发布仓** ✓，不是源码仓 ✓），所以**当不了同步源** ✗ |
+| `gh` CLI | **没装** ✓、也没有任何 git 凭据（`~/.git-credentials` 不存在 ✓）→ **无法自己把公钥挂上账号** ✗ |
+
+→ 所以这一轮的做法是：**照用户要求把 `.git/config` 保持成 ssh** ✓、
+**在本机把提交做扎实**（`feat/windows` 工作树 ✓，5 个提交 ✓），
+把"能推送"这一步留给**账号侧的一次操作** ✓：
+
+```powershell
+# 要开推送，把这两把公钥加到对应账号（GitHub → Settings → SSH keys；Gitee → 设置 → SSH 公钥）：
+Get-Content $env:USERPROFILE\.ssh\dell_new_disk_access_github.pub
+Get-Content $env:USERPROFILE\.ssh\dell_access_gitee.pub
+```
+
+⚠️ **MINGW/Git-Bash 里 `ssh` 与 Windows 版可能不是同一个** ✗✓：判断"账号上有没有这把钥匙"时，
+用**同一个 ssh**（本机是 Windows 自带的 OpenSSH ✓）再测一次，别拿 Git Bash 内置的那份下结论 ✓。
+
+> ⚠️ 还试过两件**都没走通**的（记下来省得重试 ✓）：
+> ① **代理**：这台机器上 `http_proxy` / 监听端口都没有 ✗（Clash/FlClash 装了但没在跑 ✓）；
+> ② **https + 凭据**：Gitee 需要账号令牌 ✗ —— 而 `.git/config` 的用户名邮箱是仓库里的作者信息 ✓，
+> 不是凭据 ✓。
+
+## 4.6 Windows 上跑测试：现状（2026-09-26 实测 ✓，如实记 ✗）
+
+`:daemon:test` 现在**能跑完** ✓（在此之前会**挂死** ✗ —— 真因见 roadmap #423 ✓）：
+**590 条 / 33 条红** ✗。红的那批**按类**如下（每条都还没修 ✓）：
+
+| 套件 | 红/总 | 大概率原因 |
+|---|---|---|
+| `PtySessionTest` | 5/7 | 依赖 tmux / 交互式 shell 语义（Windows 没有原生 tmux ✓）|
+| `ClaudeOnceTest` | 4/5 | 用 **bash 假 CLI 脚本**当被测进程 ✗（Windows 跑不了 ✓）|
+| `DaemonE2ETest` | 4/7 | 真 tmux 会话 ✗ |
+| `DesktopAdminTest` | 3/8 | 桌面管理窗口与「已有服务进程」探测（Windows 上路径/进程名都不同 ✓）|
+| `TlsIdentityTest` | 3/3 | 自签证书/密钥库（要 `keytool` / 平台差异 ✓）|
+| `CodexWiringE2ETest` | 3/8 | 同 `ClaudeOnceTest`（假 CLI 脚本 ✓）|
+| `FileSearchTest` | 2/6 | 路径与大小写语义 ✓ |
+| `TerminalStreamTest` | 2/3 | 真 tmux ✗ |
+| `TerminalScreenTest` | 1/1 | 真 tmux + vim ✗ |
+| `AcpWiringE2ETest` | 1/6 | 假 CLI 脚本 ✓ |
+| `PreflightTest` | 1/6 | 平台文案断言 ✓ |
+| `ConsoleOutputTest` | 1/5 | 控制台代码页（Windows 上本来就是重点 ✓）|
+| `ApprovalRoundTripTest` | 1/6 | 待查 ✗ |
+| `FileUploadE2ETest` / `FileReadE2ETest` | 1/5、1/11 | 路径/编码 ✓ |
+
+**怎么读这张表** ✓：它**不是**"Windows 平台不能用" ✗ —— 终端/画面/注入/配对这几条主链
+都已在真机上验过 ✓；它记的是"**测试本身还没为 Windows 适配**" ✓。
+下一轮从**性价比最高**的下手 ✓：`ConsoleOutputTest`（那是产品代码的编码行为 ✓）、
+`PreflightTest`（平台文案 ✓）、`FileSearch/Upload/Read`（路径语义 ✓）；
+`tmux` / 假 CLI 那几类要么加 `assumeTrue` 明确跳过 ✓、要么给 Windows 一份等价的假 CLI ✓。
+
 ## 4.5 改一次代码要几秒？（实测的同步闭环 ✓✓）
 
 `origin` 通的时候直接 `git pull` ✓；不通的时候走 bundle ✓ —— **实测这条最快** ✓：
