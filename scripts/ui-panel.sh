@@ -66,7 +66,19 @@ elif cmd == "press":
     grp = sorted(g[r - 1], key=lambda t: t[1])
     x, y = grp[c - 1][1], grp[c - 1][2]
     press(x, y)
-    print(f"PRESSED row{r} col{c} -> ({x},{y})")
+    # ⚠️⚠️ **必须把"这一行有几格、每格在哪"一起打出来** ✓✓（2026-09-26 加 ✓）：
+    # 面板的**格子数会随状态变** ✗ —— 例如「视图」那一行：
+    #   * 平时 **4 格**（终端 / 屏幕 / 截图 / 转录 ✓）
+    #   * **屏幕开着时 5 格**（终端 / 屏幕 / **省流量** / 截图 / 转录 ✓
+    #     —— 源码里 `vif({ ctx.showScreen }) { toggleChip("省流量", …) }` ✓）
+    # ⇒ **同一对 `(row, col)` 在不同状态下指向【不同的按钮】** ✗
+    #（实测代价：我按 `row6 col2` 时它插进来过 ⇒ 我把「省流量」点关了 ✗，
+    #  还误判成"重连丢失设置"✗，白追两轮 ✓）。
+    # ⇒ 所以每次 press 都把该行的布局打出来 ✓ —— **"格子数变了"在日志里就看得见** ✓。
+    _cells = sorted(g[r - 1], key=lambda t: t[1])
+    _layout = " ".join(f"{i + 1}:({cc[1]},{cc[2]})" for i, cc in enumerate(_cells))
+    print(f"PRESSED row{r} col{c}/{len(_cells)} -> ({x},{y})")
+    print(f"  该行 {len(_cells)} 格: {_layout}")
 elif cmd == "fill-and-press":
     # ⚠️⚠️ **一次调用完成"点输入框 → 打字 → 收起键盘 → 点按钮"** ✓✓（2026-09-26 加 ✓）。
     # 为什么不能分两次 `press-shape` 做 ✗：**点输入框会弹键盘 ⇒ 面板整体挪位** ✓
