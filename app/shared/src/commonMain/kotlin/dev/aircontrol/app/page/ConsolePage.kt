@@ -3558,6 +3558,14 @@ internal class ConsoleCtx(private val pagerId: String) {
             confirmLabel = "断开",
         ) {
             autoReconnect = false      // ⚠️ 先关掉自动重连，否则终端会自己连回来 ✗（见该字段注释 ✓）
+            // ⚠️⚠️ **常驻状态必须有人负责清除** ✓✓（2026-09-26 修 ✓）：
+            // 断开后界面一度【自相矛盾】✗ —— 一边写「已断开，并撤销了本机授权」✓，
+            // 一边还挂着「终端已连接 10.0.2.2:18080」✗（那是终端/屏幕视图早先报上来的 ✓，
+            // 而**没有任何人在断开时清它** ✗ ⇒ 它就永远挂着 ✓）。
+            // ⚠️ 这与 round 146"看门狗消息不复位"是**同一类错误** ✗ ——
+            // **凡是常驻显示的状态，都要在这里点名"谁负责清除"** ✓。
+            screenNote = ""
+            terminalStatus = ""
             AirClient.disconnectAndRevoke(id)
             if (connectTarget == id) connectPhase = ConnectPhase.IDLE
             status = "已断开，并撤销了本机授权。下次连接要用执行端上的新连接码。"
