@@ -286,6 +286,10 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         // （实测：主动断开后 40 秒，`/term attach` 又出现了 ✓）。
         // `autoReconnect = false` 的语义 = **用户主动断开，别再连** ✓
         // ⇒ 此时**任何**连接尝试都该被挡住 ✓（用户要重连就走连接流程，那里会置回 true ✓）。
+        // ⚠️ 这三处 `AirTerminalDiag` 探针是**临时的** ✓（2026-09-26 加 ✓）：
+        // 用来盯"自动重连开关"那一对相互拉扯的行为 ✓（主动断开不重连 ✓ / 被动掉线自愈 ✓）。
+        // **两者都稳定之后就该删掉** ✗；`Log.d` 是 debug 级 ✓，生产日志不会刷屏 ✓，
+        // 所以留到"下一次间歇问题也被解释掉"再删也安全 ✓。
         android.util.Log.d(
             "AirTerminalDiag",
             "maybeConnect 进入：autoReconnect=$autoReconnect 已连=$connected 端点=$connectedEndpoint",

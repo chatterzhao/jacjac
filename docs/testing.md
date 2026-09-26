@@ -398,3 +398,16 @@ bash scripts/ui-panel.sh fill-and-press <节点数> <框列> <文本> <按钮列
    多跑只能"等到它出现" ✓，**探针能在它出现时直接指出走的哪条路** ✓
    （本项目为 `autoReconnect` 那件事在三处加了探针 ✓：prop 到达 ✓ /
    `maybeConnect()` 入口 ✓ / `connect()` 直接调用 ✓）。
+
+### 4. `replace` 的锚点必须唯一；不是 1 就【停下】 ✗✓
+
+**栽了两次** ✗：
+
+* **round 192**：锚点 `keyButton("↵", …)` 在**两排按键**里都出现 ✓
+  ⇒ 插到了**屏幕那排** ✗（那里没有 `terminalRef` ✓ ⇒ 编译错 ✓）；
+* **round 213**：锚点 `connected = device.state == SessionState.READY` 出现 **2 次** ✓，
+  其中一处在**具名参数列表**里（**行尾带逗号** ✓）
+  ⇒ 插入的多语句**把语法弄坏了** ✗（`Syntax error: Expecting an expression` ✓）。
+
+**⇒ 纪律** ✓✓：**批量替换前先数出现次数** ✓；**不是 1 就停下、把锚点改得更长更独特** ✓
+（**别用 `replace_all` 蒙过去** ✗；**也别"打印了数量却照样往下走"** ✗ —— 第二次就是这么栽的 ✓）。
