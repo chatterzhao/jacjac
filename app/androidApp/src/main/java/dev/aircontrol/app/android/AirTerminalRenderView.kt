@@ -559,6 +559,12 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        // ⭐ **和 `AirScreenRenderView` 那条 `AirScreenSize` 对称的一行** ✓✓（2026-09-26 加 ✓）：
+        // 为什么要有它：排查"横屏下分栏不对称"时，**只量屏幕那一栏是不够的** ✗ ——
+        // 必须**同时知道终端那一栏多高** ✓，才能判断"是屏幕被压扁 ✗"还是"两个都扁 ✗"。
+        //（实测背景：2026-09-26 横屏下 `AirScreenSize` 报 `pane=1089x91` ✗，
+        //  而竖屏是 `pane=493x1242` ✓ —— 差 98% ✓，但不知道终端那边是多少 ✓）。
+        android.util.Log.d("AirTerminalSize", "pane=${w}x$h")
         if (w <= 0 || h <= 0) return
         // ⚠️ **先按屏宽定字号，再由字号算列数**（原来是反的、而且字号根本没变过）。
         //
