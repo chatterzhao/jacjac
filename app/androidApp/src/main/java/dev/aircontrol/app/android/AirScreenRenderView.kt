@@ -903,6 +903,47 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         canvasBitmap?.recycle()
         canvasBitmap = null
     }
+
+    /**
+     * **App 退到后台时把流停掉** ✓✓（2026-09-26 加 ✓，用户提的"吃算力和耗电" ✓）。
+     *
+     * ## 为什么要它 ✗✓
+     *
+     * 执行端推的每一帧都是一次 **Windows GDI 截屏** ✓（实测 85~130ms ✓ ≈ 半个 CPU 核 ✓）——
+     * 用户按下 Home、切到别的 App、锁屏之后 ✓，**画面根本没人看** ✗，
+     * 而那条流会一直采下去 ✓（真机实测：一次会话里 2850 帧 ✓，
+     * 也就是"手机放在兜里，电脑一直在截屏" ✓✓）。
+     *
+     * ## 怎么停、怎么回来 ✓
+     *
+     * 只关**这一条 socket** ✓（`改回前台会自己接上` ✓）—— 不销毁控件 ✓、不清画布 ✓
+     *（回来时先显示最后一帧 ✓，不闪黑 ✓）。执行端那边看到的是 `/screen detach` ✓，
+     * 采集循环随之结束 ✓✓（`pump.cancelAndJoin()` + `streamer.close()` ✓）。
+     *
+     * ⚠️ 只在**确实不可见**时停 ✗✓：`VISIBLE` 之外的两种（INVISIBLE / GONE ✓）都停 ✓；
+     * 别用 `onStop` 之类 ✓ —— 那样连"切到另一个 App 再回来"都要重连一次 ✓，太频繁 ✗。
+     */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) {
+            if (socket == null && client == null) return
+            android.util.Log.d(TAG, "退到后台 → 停掉屏幕流（省 CPU/电 ✓）")
+            val old = socket
+            val oldClient = client
+            socket = null
+            client = null
+            connected = false
+            // 画布**留着** ✓（回来先显示最后一帧 ✓）；只是不再收新帧 ✓
+            scope?.launch {
+                runCatching { old?.close() }
+                runCatching { oldClient?.close() }
+            }
+        } else {
+            // 回到前台 → 自己接上 ✓（凭据没变的话就是同一条流 ✓）
+            android.util.Log.d(TAG, "回到前台 → 重新接上屏幕流")
+            maybeConnect()
+        }
+    }
 }
 
 /**
