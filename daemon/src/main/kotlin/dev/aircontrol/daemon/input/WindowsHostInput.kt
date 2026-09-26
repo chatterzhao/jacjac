@@ -490,6 +490,9 @@ internal class WindowsHostInput : HostInput {
 
     override val permissionSettings: String? = null
 
+    /** 认不认得这个名字 ✓ —— 直接问那张键码表 ✓（[virtualKey] ✓），**不另抄一份** ✗。 */
+    override fun knowsKey(name: String): Boolean = virtualKey(name) != null
+
     companion object {
         /**
          * 键名 → **Windows 虚拟键码**（VK_*）✓。

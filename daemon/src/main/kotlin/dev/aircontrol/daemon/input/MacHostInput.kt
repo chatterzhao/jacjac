@@ -264,6 +264,9 @@ internal class MacHostInput : HostInput {
     override val permissionSettings: String?
         get() = if (trusted) null else ACCESSIBILITY_SETTINGS_URL
 
+    /** 认不认得这个名字 ✓ —— 直接问那张键码表 ✓（[macKeyCode] ✓），**不另抄一份** ✗。 */
+    override fun knowsKey(name: String): Boolean = macKeyCode(name) != null
+
     /**
      * **注入自检** ✓✓（2026-09-25 加 —— 治"能力位会说谎" ✓，这是真机实测逼出来的 ✓）。
      *

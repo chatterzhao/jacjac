@@ -1560,7 +1560,16 @@ class DaemonServer(
                 }
                 hostInput.key(name, mods)
                 // 和点击/打字一样**每次都打一行** ✓ —— 这条日志是"那个键到底送到没有"的唯一凭证 ✓
-                println("[daemon] /screen 按键 $name" + if (mods.isEmpty()) "" else " 修饰=${mods.joinToString("+")}")
+                // 和点击/打字一样**每次都打一行** ✓ —— 这条日志是"那个键到底送到没有"的唯一凭证 ✓。
+                // ⚠️ **认不认得，问实现** ✓（[dev.aircontrol.daemon.input.HostInput.knowsKey] ✓），
+                //     **不要在这里抄一份名单** ✗ —— 抄一份漂一份 ✓，本项目已经被咬过一次 ✓。
+                val known = hostInput.knowsKey(name)
+                println(
+                    "[daemon] /screen 按键 " +
+                        (if (mods.isEmpty()) "" else mods.joinToString("+", postfix = "+") { it }) +
+                        name +
+                        if (known) "" else "（**认不出这个名字**，什么都没做）",
+                )
             }
             
             "scroll" -> {
@@ -1609,38 +1618,6 @@ class DaemonServer(
             }
 
             // 具名按键（方向键/ESC/回车…）→ 宿主的当前焦点。
-            "key" -> {
-                val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: return
-                // 修饰键：`mods: ["shift","ctrl", …]`（可选 —— 老客户端不带这个字段，
-                // 那就等于"不按修饰键"，行为与以前一致 ✓）
-                val mods = obj["mods"]?.jsonArray
-                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
-                    .orEmpty()
-                hostInput.key(name, mods)
-                // 认不出的名字**如实说**（否则用户只会看到"按了没反应"，而原因在日志里 ✗）
-                // ⚠️ 这份清单**必须和两端实现的映射一致** ✗✓（2026-09-25 实测踩到）：
-                // 原来是手写的十几个名字 ✓，**漏了字母和数字** ✗ —— 而两端的映射都是认的 ✓
-                //（`A`…`Z` / `0`…`9` ✓，见 WindowsHostInput.virtualKey / MacHostInput 的键码表 ✓）。
-                // 后果极具讽刺 ✓：你按了 Ctrl+A ✓，**它真的按下去了** ✓，
-                // 日志却写"**认不出这个名字，什么都没做**" ✗✓ —— 一句会撒谎的日志 ✓，
-                // 比没有日志更糟 ✓（用户会以为功能坏了，然后不再用它 ✓）。
-                // 所以现在：单字母 / 单数字也算认得 ✓，并且有测试把"这张清单"和"实现的映射"
-                // 交叉钉住 ✓（见 ScreenKeyNameTest ✓）。
-                val upper = name.uppercase()
-                val known = upper in setOf(
-                    "ESC", "ESCAPE", "TAB", "ENTER", "RETURN", "SPACE", "BACKSPACE", "DELETE",
-                    "FORWARDDELETE", "UP", "DOWN", "LEFT", "RIGHT", "HOME", "END",
-                    "PAGEUP", "PAGEDOWN",
-                ) ||
-                    (upper.length == 1 && (upper[0] in 'A'..'Z' || upper[0] in '0'..'9')) ||
-                    Regex("^F([1-9]|1[0-2])$").matches(upper)
-                println(
-                    "[daemon] /screen 按键 " +
-                        (if (mods.isEmpty()) "" else mods.joinToString("+", postfix = "+") { it }) +
-                        name +
-                        if (known) "" else "（**认不出这个名字**，什么都没做）",
-                )
-            }
 
             // 缺权限时给用户一条现成的路：直接把系统设置那一页打开
             "input-permission" -> openInputSettings()
