@@ -155,6 +155,12 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             // 键条上那个键盘键：把系统输入法叫回来。
             // 和点终端走同一条路——终端自己实现了 onCreateInputConnection，
             // 所以不需要任何中间输入框。
+            "enterCopyMode" -> {
+                // tmux 的 copy-mode 进入键 `Ctrl-B [` ✓（0x02 = Ctrl-B ✓，`[` = 0x5b ✓）。
+                // 为什么由原生侧发而不是页面发字符串 ✗：**不让页面有机会传任意字节给 PTY** ✓。
+                sendBytes(byteArrayOf(0x02, 0x5b))
+                true
+            }
             "showKeyboard" -> {
                 requestFocus()
                 val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)

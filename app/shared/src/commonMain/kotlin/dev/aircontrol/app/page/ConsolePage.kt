@@ -1389,6 +1389,9 @@ internal class ConsolePage : Pager() {
                             keyButton("→", ctx, "RIGHT")
                             // 回车：单行输入框的软键盘有「换行」但没有「提交」，
                             // TUI 里到处要回车（确认、执行、翻页），必须给一个实体键。
+                            keyButton("历史", ctx, "") {
+                                ctx.terminalRef?.view?.enterCopyMode()
+                            }
                             keyButton("↵", ctx, "ENTER")
                         }
                     }

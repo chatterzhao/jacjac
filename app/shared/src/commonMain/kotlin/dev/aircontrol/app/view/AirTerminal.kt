@@ -47,6 +47,25 @@ class AirTerminalView : DeclarativeBaseView<AirTerminalAttr, AirTerminalEvent>()
     }
 
     /**
+     * 让远端进入「历史/翻页」模式 ✓（2026-09-26 加 ✓）。
+     *
+     * ⚠️ 为什么需要它 ✗✓：终端跑在 **tmux** 里时，**tmux 客户端必然占用外层终端的备用屏** ✓，
+     * 而**备用屏按设计不保留回滚** ✓（真实终端也一样 ✓）⇒ app 那 1000 行回滚**在这条路径上用不上** ✗，
+     * 历史其实在 **tmux 自己的 copy-mode** 里 ✓。而 app 的拖动在备用屏下发的是方向键 ✓，
+     * 在 shell 提示符下**毫无作用** ✗ ⇒ 用户"翻不了历史" ✓。
+     *
+     * 这里发的就是 tmux 的 copy-mode 进入键 **`Ctrl-B [`** ✓（两个字节 ✓）。
+     * ⚠️ **刻意不做成"拖动就自动发"** ✗：app 无法可靠判断对面是不是 tmux ✓，
+     * 在普通 shell 里自动发会注入 Ctrl-B（readline 的 backward-char ✓）+ 一个方括号 ✓ ⇒
+     * 用户会看到莫名其妙的行为 ✓。**交给用户按一下** ✓，风险为零 ✓。
+     */
+    fun enterCopyMode() {
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("enterCopyMode", "{}")
+        }
+    }
+
+    /**
      * 切换粘滞修饰键。[mode] 为 `"tap"`（一次性，用过即清）或 `"lock"`（长按锁定）。
      * 状态由原生侧持有——它才是翻译按键的人。
      */
