@@ -558,8 +558,23 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * 而让调用方到处判空只会把错误处理撒得到处都是。
      */
     private fun sendControl(text: String) {
-        val ws = socket ?: return
-        scope?.launch { runCatching { ws.send(Frame.Text(text)) } }
+        // ⚠️ 临时探针 ✓（2026-09-26 加 ✓，查"屏幕控制消息不生效也不打日志"那条 ✓）：
+        // 这个函数原来有三条【静默】失败路径 ✗（socket 空 ⇒ return ✓；
+        // scope 空 ⇒ 整块不执行 ✓；send 抛错 ⇒ 被 runCatching 吞掉 ✓）
+        // ⇒ 出问题时一个字都不说 ✗。探针把这三条都显出来 ✓，定案后删掉。
+        val ws = socket
+        val sc = scope
+        android.util.Log.d(
+            "AirScreenTap",
+            "sendControl：socket=${if (ws != null) "有" else "【空】"} scope=${if (sc != null) "有" else "【空】"} 内容=${text.take(70)}",
+        )
+        if (ws == null) return
+        if (sc == null) return
+        sc.launch {
+            runCatching { ws.send(Frame.Text(text)) }
+                .onSuccess { android.util.Log.d("AirScreenTap", "sendControl 发出去了 ✓") }
+                .onFailure { android.util.Log.d("AirScreenTap", "sendControl 【发送失败】${it.message}") }
+        }
     }
 
     // ---- 触摸 → 点击 / 拖动滚动 ----
