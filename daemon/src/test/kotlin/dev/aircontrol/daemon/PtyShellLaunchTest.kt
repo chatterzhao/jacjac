@@ -292,18 +292,23 @@ class PtyShellLaunchTest {
     }
 
     /**
-     * [TmuxSession.available] 必须**如实**反映本机 tmux 的有无。
+     * [TmuxSession.available] 必须**如实**反映本机多路复用器的有无。
      *
-     * 它是 `/term` 选「attach tmux」还是「降级裸 shell」的唯一依据 ——
+     * 它是 `/term` 选「attach 会话」还是「降级裸 shell」的唯一依据 ——
      * 判错了要么用不了，要么白降级。
      *
-     * 本机（macOS/Linux）通常有 tmux；**Windows 上这条会断言出 false**，
-     * 那正是我们要的行为。
+     * ⚠️⚠️ **判据本身也得走 `Tmux.executable()`** ✗✓（2026-09-26 修 ✓，用户指正 ✓）：
+     * 这条用例原来用 `ProcessBuilder("tmux", "-V")` 当"真值" ✗ —— 那是**裸 PATH** 查法 ✓，
+     * 而产品查的是**托管目录 + 按平台的名字** ✓（我们自己装的那份在 `~/.aircontrol/bin/` ✓，
+     * Windows 上还叫 psmux ✓）。两边判据不一致的后果 ✓：本机明明装好了 ✓（psmux ✓，
+     * `TmuxSession.available` = true ✓），用例却因为 PATH 上没有 `tmux` 而断言 false ✗
+     * —— **红的是用例，不是产品** ✓。现在两边用**同一个**访问器 ✓，测的才是同一件事 ✓。
      */
     @Test
-    fun `available 与本机 tmux 是否真的存在一致`() {
-        val reallyThere = runCatching {
-            ProcessBuilder("tmux", "-V")
+    fun `available 与本机多路复用器是否真的存在一致`() {
+        val bin = dev.aircontrol.daemon.terminal.Tmux.executable()
+        val reallyThere = bin != null && runCatching {
+            ProcessBuilder(bin, "-V")
                 .redirectErrorStream(true)
                 .start()
                 .waitFor() == 0
@@ -312,7 +317,7 @@ class PtyShellLaunchTest {
         assertEquals(
             reallyThere,
             TmuxSession().available,
-            "available 应如实反映本机 tmux 的有无（真的在不在：$reallyThere）",
+            "available 应如实反映本机多路复用器的有无（真的在不在：$reallyThere，用的是 ${bin ?: "（哪儿都没有）"}）",
         )
     }
 
