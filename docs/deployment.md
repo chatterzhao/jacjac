@@ -567,3 +567,58 @@ $sh = New-Object -ComObject WScript.Shell
   （这也正是它能保护你的原因 ✓）。
 * 做法：**只能由人在机器前点掉** ✓ —— 这是系统设计 ✓，不是缺陷 ✓；
   写自动化时**不要把它当成"注入失败"来排查** ✓（会白花很多时间 ✓，本项目就花过 ✓）。
+
+---
+
+## Linux 上跑执行端（2026-09-26 实测 ✓）
+
+**可行性** ✓：执行端是 JVM 的 ✓ → 同一个 `daemon/build/install/daemon/` 目录**原样拷到 Linux 就能跑** ✓
+（实测目标机：OpenCloudOS 9.6 / kernel 6.6 / x86_64 ✓）。
+
+```bash
+# 1) 本机打包（macOS/Linux 都能打 ✓）
+./gradlew :daemon:installDist
+tar czf /tmp/acd-linux.tgz -C daemon/build/install daemon
+
+# 2) 传过去、解开
+scp /tmp/acd-linux.tgz <主机>:/tmp/
+ssh <主机> 'mkdir -p ~/aclinux && tar xzf /tmp/acd-linux.tgz -C ~/aclinux && chmod +x ~/aclinux/daemon/bin/*'
+
+# 3) 跑（用**独立**的 --home ✓，别踩已有的状态目录）
+cd ~/aclinux && ./daemon/bin/daemon --ws-port 18080 --home ~/aclinux/home --pin 1808
+```
+
+### ⚠️ 三个实测过的坑
+
+**① `tmux` 没装 → 会话管理不可用**（终端本身还能用 ✓）
+执行端启动时会**自己说** ✓，并给出对应发行版的安装命令（`dnf install tmux` ✓）。
+
+**② 服务器没有图形界面 → 注入不可用** ✓（这是**如实报**的 ✓，不是 bug ✓）
+```
+输入注入：click=false text=false（这台机器没有图形界面（服务器）—— Linux 的注入需要 X11 桌面 ✓
+          （判据：isHeadless()=true ✓、DISPLAY=[空] ✓））
+```
+想在没有物理桌面的机器上用，就起一个虚拟显示 ✓：
+```bash
+dnf install -y xorg-x11-server-Xvfb        # 或 apt install xvfb
+Xvfb :99 -screen 0 1470x956x24 &
+DISPLAY=:99 ./daemon/bin/daemon --ws-port 18080 --home ~/aclinux/home --pin 1808
+```
+
+**③ ⭐ 装的是 `headless` 版 JDK → 明明有 `DISPLAY` 也强制 headless** ✗✓（最难查的一个 ✓）
+```
+实测：DISPLAY=:99 设了 ✓、Xvfb 也在跑 ✓，可 isHeadless() 仍是 true ✗
+铁证：装的包是 java-17-konajdk-headless ✗ → 【缺 libawt_xawt.so】✗
+修法：dnf install java-17-openjdk（或 apt install openjdk-17-jre）→ 立刻可用 ✓✓
+     修完实测：click=true text=true ✓、注入自检「光标 (735,478) → 期望 (740,478) → 实测 (740,478) → 真能注入 ✓」
+```
+执行端现在会**自己查**这件事 ✓：`isHeadless()` 为真时会去看 `java.home/lib/libawt_xawt.so` 在不在 ✓，
+不在就**直接把上面这条建议写进提示里** ✓（查不出来时**不乱说** ✓ —— 不把"不确定"说成"缺库" ✗）。
+
+### 能力对照（同一台机器实测 ✓）
+
+| 能力 | 无图形 | Xvfb + 完整 JDK |
+|---|---|---|
+| 终端 | ✅ 可用 ✓ | ✅ 可用 ✓ |
+| 画面 | ⚠️ 如实说不可用 ✓ | ✅ 可用（**降级 AWT Robot** ✓ —— Linux 原生采集还没实现 ✗） |
+| 点击 / 打字 | ⚠️ 如实说不可用 ✓ | ✅ **真能注入 ✓**（ASCII ✓；中文暂不支持 ✗，能力位里写明 ✓） |

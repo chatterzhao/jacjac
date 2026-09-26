@@ -95,7 +95,9 @@ for c in cmds:
         msg = {"type": "key", "name": parts[1],
                "mods": parts[2].split("+") if len(parts) > 2 else []}
     elif kind == "read":
-        time.sleep(float(parts[1])); continue
+        # ⚠️ **秒数要是可选的** ✗✓（2026-09-26 修）：原来写的是 `float(parts[1])` ✗，
+        # 于是裸写一个 `read` 就 IndexError ✓（在 lefi 上实测撞到 ✓）。
+        time.sleep(float(parts[1]) if len(parts) > 1 else 2.0); continue
     else:
         print("[ws] 跳过未知命令:", c); continue
     send_text(s, json.dumps(msg))

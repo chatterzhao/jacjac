@@ -42,9 +42,21 @@ internal class LinuxHostInput : HostInput {
     private val why: String = when {
         // ⚠️ **把判据本身也报出来** ✓✓（2026-09-26 加）：不然"没有图形界面"这句话
         // 用户没法核对 ✗（到底是没 DISPLAY ✓、还是 Xvfb 没起来 ✓、还是 JVM 被 headless 了 ✓）。
-        GraphicsEnvironment.isHeadless() ->
-            "这台机器没有图形界面（服务器）—— Linux 的注入需要 X11 桌面 ✓" +
-                "（判据：isHeadless()=true ✓、DISPLAY=[" + (System.getenv("DISPLAY") ?: "空") + "] ✓）"
+        // ⭐ **服务器上最常见的原因，直接查出来说清楚** ✓✓（2026-09-26 在 lefi 上实测过 ✓）：
+        //   装了 **headless 版 JDK** ✗ → 缺 `libawt_xawt.so` ✓ → JVM **强制 headless** ✓
+        //   （`DISPLAY` 明明设了 ✓、Xvfb 也在跑 ✓，可 `isHeadless()` 照样是 true ✓）。
+        //   这是一句**用户能照着做**的话 ✓，比"没有图形界面"强太多 ✓。
+        GraphicsEnvironment.isHeadless() -> buildString {
+            append("这台机器没有图形界面（服务器）—— Linux 的注入需要 X11 桌面 ✓")
+            append("（判据：isHeadless()=true ✓、DISPLAY=[")
+            append(System.getenv("DISPLAY") ?: "空")
+            append("] ✓）")
+            if (!hasXawtLib()) {
+                append("\n⚠️ **多半是装了 headless 版 JDK** ✗ —— 缺 `libawt_xawt.so` ✓。")
+                append("装完整版就好：`dnf install java-17-openjdk` ✓ / `apt install openjdk-17-jre` ✓")
+                append("（本机实测：装上完整 JDK 后**立刻可用** ✓）。")
+            }
+        }
         size == null -> "拿不到屏幕尺寸 ✓（DISPLAY 没设？或者跑在 Wayland 下 ✗）"
         robot == null -> "建不出 AWT Robot ✗（连不上 X11 ✓）"
         else -> ""
@@ -155,6 +167,15 @@ internal class LinuxHostInput : HostInput {
     }
 
     override fun foregroundInfo(): String = ""
+
+    /** **这个 JVM 有没有 X11 版的 AWT 库** ✓（headless 版 JDK 就是缺它 ✓）。 */
+    private fun hasXawtLib(): Boolean = runCatching {
+        val home = System.getProperty("java.home") ?: return@runCatching true
+        val candidates = listOf("lib/libawt_xawt.so", "lib/amd64/libawt_xawt.so", "jre/lib/amd64/libawt_xawt.so")
+        candidates.any { java.io.File(home, it).isFile }
+    }.getOrDefault(true)   // 查不出来就**不吓人** ✓（别把"不确定"说成"缺库" ✗）
+
+
 
     override fun close() {}
 
