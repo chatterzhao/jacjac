@@ -87,6 +87,9 @@ for c in cmds:
     if kind == "click":
         msg = {"type": "click", "x": float(parts[1]), "y": float(parts[2]),
                "button": parts[3] if len(parts) > 3 else "left"}
+    elif kind == "move":
+        # ⭐ 只挪光标、不点击 ✓（光标模式用 ✓）：`move <nx> <ny>`（归一化 0..1 ✓）
+        msg = {"type": "move", "x": float(parts[1]), "y": float(parts[2])}
     elif kind == "text":
         msg = {"type": "text", "text": " ".join(parts[1:])}
     elif kind == "combo":

@@ -1654,6 +1654,14 @@ class DaemonServer(
             }
 
             // 打字。**任意 Unicode**，不依赖宿主键盘布局
+            // ⭐ **只挪光标、不点击** ✓✓（2026-09-26 加 ✓）：给手机端"**光标模式**"用 ✓
+            // （手指当触控板 ✓：拖动 = 移动远端光标 ✓，点一下 = 在光标处点击 ✓，见 docs/input-ux.md ✓）。
+            // 归一化坐标与 `click` **同一套约定** ✓（相对客户端看到的那一帧 ✓），转换交给 HostInput ✓。
+            "move" -> {
+                val nx = obj["x"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
+                val ny = obj["y"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
+                hostInput.mouseMove(nx.coerceIn(0.0, 1.0), ny.coerceIn(0.0, 1.0))
+            }
             "text" -> {
                 val value = obj["text"]?.jsonPrimitive?.contentOrNull ?: return
                 // ⚠️⚠️ **带修饰键时改送"按键事件"** ✓✓（2026-09-26 加 ✓）：这样才能发 **Ctrl+A / Ctrl+C** ✓。
