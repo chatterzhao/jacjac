@@ -36,6 +36,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [windows-input-injection.md](windows-input-injection.md) | **Windows 注入调研**：RustDesk 怎么做（注入前切输入桌面 / 检查 `SendInput` 返回值），我们缺哪一层 | 做 Windows 端的人 |
 | [handover-windows.md](handover-windows.md) | **Windows 端交接单**：真凶与修法、已验过的清单、十二个实测坑、现成工具、下一步 | **接手 Windows 的人，先读这篇** |
 | [macos-permissions.md](macos-permissions.md) | **macOS 权限与更新惯例**：TCC 是**应用级**（按 bundle id ✓，RustDesk 源码判据 ✓）、它查哪三条权限、怎么装 LaunchDaemon、更新/单实例的行业惯例；**以及我们"裸 java"跑法的坑** | 做 macOS 端的人 |
+| [input-ux.md](input-ux.md) | **输入交互**：RustDesk 移动端怎么做（触摸/光标模式分开 ✓、隐藏输入框**差分**实现实时+退格 ✓、粘滞修饰键的按键行 ✓、两个 FocusNode 的焦点规则 ✓）＋**我们的现状与实现计划** | 做手机端输入的人 |
 
 ## 改了什么 → 该同步哪份文档 → 跑哪个守卫
 

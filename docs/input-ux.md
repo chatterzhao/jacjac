@@ -1,0 +1,114 @@
+# 输入交互：RustDesk 怎么做 + 我们的计划
+
+> 2026-09-26 ✓。起因是用户的一批实测反馈 ✓（原话）：
+> 「屏幕模式现在是**触摸模式和光标模式结合了** ✓，看看 rustdesk 他们是不是区分开 ✓，通过一个模式按钮切换 ✓」
+> 「输入框『打出去』正常 ✓，但是**退格键就无用了** ✗」
+> 「能否实现**手机键盘实时输入** ✓，一切操作都翻译过去 ✓，含快捷键 ✓，包括对方设置了自定义键都按对方的翻译 ✓」
+> 「虚拟键盘按键与**终端模式页面布局一样** ✓」
+> 「**分屏时手机键盘到底焦点在哪个输入框** ✓，或者怎么判断失焦 ✓ —— 用户即使分屏，还是**最后焦点点那边输入在哪边** ✓」
+
+## 一、RustDesk 的移动端怎么做（源码级 ✓）
+
+来源：`flutter/lib/mobile/pages/remote_page.dart` ✓（另参考桌面端 `desktop/pages/remote_page.dart` ✓）。
+
+### 1. 触摸模式 / 鼠标模式是**分开**的 ✓ —— 而且是个**开关按钮**
+
+```dart
+gFFI.ffiModel.touchMode                    // 布尔状态 ✓
+gFFI.ffiModel.toggleTouchMode()            // 切换 ✓
+bind.mainSetLocalOption(key: kOptionTouchMode, value: v ? 'Y' : 'N')   // 记住 ✓
+```
+* 按钮图标直接体现模式 ✓：`Icons.touch_app` ↔ `Icons.mouse` ✓（就是用户说的"一个模式按钮" ✓）
+* 开关住在 **手势帮助面板**里 ✓（`getGestureHelp()` → `GestureHelp(touchMode:, onTouchModeChange:)` ✓）
+* **它决定手势怎么解释** ✓：
+```dart
+inputModel.isPhysicalMouse.value
+  ? getBodyForMobile()                                   // 直接当鼠标 ✓
+  : RawTouchGestureDetectorRegion(child: getBodyForMobile(), ffi: gFFI)   // 当触摸 ✓
+```
+* 鼠标模式另有 `mobile/widgets/floating_mouse.dart` ✓ —— 一个**悬浮光标** / 虚拟触控板 ✓
+  （手指拖动 → 移动远端光标 ✓；点 → 在光标处点击 ✓）
+
+### 2. 软键盘：**隐藏输入框 + 差分**（退格就是这么做出来的 ✓✓）
+
+```dart
+final initText = '1' * 1024;                    // 初值：1024 个 '1' ✓（防自动纠错/联想干扰 ✓）
+final _textController = TextEditingController(text: initText);
+
+void _handleNonIOSSoftKeyboardInput(String newValue) {
+  final oldValue = _value; _value = newValue;
+  if (newValue.length == oldValue.length) { /* ? */ }
+  else if (newValue.length < oldValue.length) {
+    inputModel.inputKey('VK_BACK');             // ⭐ 变短 → 发退格 ✓✓
+  } else {
+    final content = newValue.substring(oldValue.length);   // 只发**新增的那段** ✓
+    if (content.length > 1) bind.sessionInputString(value: content);
+    else inputChar(content);                    // 单字符走按键 ✓
+  }
+}
+```
+* **多字符**：`bind.sessionInputString` ✓（一次把一段塞过去 ✓）
+* **单字符**：`inputChar()` ✓ —— 并且把 `'\n'`→`VK_RETURN` ✓、`' '`→`VK_SPACE` ✓
+* **自动配对特判** ✓：`""` `()` `[]` `<>` `{}` `“”` `《》` `（）` `【】` 这些**成对**的，
+  输入时整段发 ✓（不然第二个括号永远打不进去 ✓ —— 输入法会自动补第一个 ✓）
+* **iOS 另有一套** ✓ `_handleIOSSoftKeyboardInput` ✓：按 `composing range`（拼音候选未上屏 ✓）
+  和**公共前缀**算增量 ✓ —— 还在拼的时候**不发**，避免把候选字发过去 ✓
+* **开键盘** ✓ `openKeyboard()` → `enable_soft_keyboard(true)` → **延时** `setState(_showEdit = true)`
+  → **再延时** `_mobileFocusNode.requestFocus()` ✓（两次延时是为了**防键盘显示/隐藏来回跳** ✓）
+
+### 3. 按键行（`KeyHelpTools`）：粘滞修饰键 + 分组
+
+* 修饰键是**开关**（点一下粘住 ✓）：`Ctrl` / `Alt` / `Shift` / `Cmd`(Mac) 或 `Win`(其他) ✓
+* 三个分组按钮：`Fn`（→ **F1..F12** ✓）、`📌`（常驻）、`...`（→ 更多键 ✓）
+* 「更多」里是：`Esc` `Tab` `Home` `End` `Ins` `Del` `PgUp` `PgDn`（Win/Linux 还有 `PrtScr`
+  `ScrollLock` `Pause` `Menu` ✓）+ `Enter` + **方向键** + **`Ctrl+C` / `Ctrl+V` / `Ctrl+S`** ✓
+* 组合键用 `sendPrompt(isMac, 'VK_C')` ✓：**临时置位修饰键** → 发键 → **恢复原值** ✓
+* 它还会 `_updateRect()` 把自己的矩形告诉 `cursorModel` ✓ —— 免得**远端光标画到按键行底下** ✓
+
+### 4. 焦点：**两个 FocusNode + 键盘可见性**
+
+```dart
+final _mobileFocusNode   = FocusNode();   // 软键盘那个隐藏输入框 ✓
+final _physicalFocusNode = FocusNode();   // 物理键盘 ✓
+final keyboardVisibilityController = KeyboardVisibilityController();
+// onSoftKeyboardChanged(visible): 不可见 → 收键盘 + physical 拿焦点；
+//                                可见   → 延时后 mobile 拿焦点 ✓
+```
+* 桌面端还把"**指针按下**"当作**重新宣告所有权**的时机 ✓（`onPointerDown` → 置
+  `_cursorOverImage = true` → `_syncMacOSKeyboardGrab()` ✓）—— 也就是用户说的
+  **「最后点的哪边，输入就在哪边」** ✓✓
+
+### 5. 其它值得抄的两条 ✓
+
+* **自定义键 / 对方布局** ✓：物理键盘走 `sessionSetKeyboardMode('map')` ✓（Map 模式：
+  按**对方**的键盘布局翻译 ✓，Wayland 上还会自动切到 map 模式 ✓）
+* **不能乱发** ✓：`inputModel.keyboardInputAllowed` ✓ —— Wayland 对端要先弹框确认
+  （因为那条路会走剪贴板 ✓）✓
+
+## 二、我们现在是什么样（实测核对 ✓）
+
+| 项 | RustDesk ✓ | 我们 |
+|---|---|---|
+| 触摸/光标模式 | **分开** ✓ + 模式按钮 ✓ + 记住 ✓ | **混在一起** ✗（代码里根本没有"模式"这个概念 ✓） |
+| 软键盘 | 隐藏输入框**差分** ✓ → 实时 ✓、退格 ✓ | **草稿 + 「打进去」整段发** ✗（`ScreenTypeText.kt`：`{"text":"…"}` ✓）→ **退格必然无效** ✗、也无法实时 ✓ |
+| 按键行 | 粘滞修饰键 + Fn/更多/方向/组合键 ✓ | 有（带 `mods` ✓），但布局与终端页不统一 ✗ |
+| 焦点 | 两个 FocusNode + 可见性 ✓ / 指针按下重新宣告 ✓ | 未定义 ✗（分屏时"输入去哪儿"没有规则 ✗） |
+
+## 三、我们的实现计划（按性价比排序 ✓）
+
+1. **屏幕输入改成"差分实时"** ✓✓（收益最大 ✓，退格/实时/快捷键一起解决 ✓）
+   * 本地维护一份 shadow 字符串 ✓
+   * 每次输入 → 比长度：**变短** → 发 `/screen` 的 **`key: backspace`** ✓；
+     **变长** → 发新增的那段（多字符走 `text` ✓、单字符可走 `key` ✓）
+   * 保留「打进去」按钮 ✓ 但语义改成"把这段补发一次" ✓（兼容旧习惯 ✓）
+   * 成对符号特判 ✓（照抄 RustDesk ✓）
+2. **加"触摸 / 光标"模式开关** ✓（一个按钮 ✓ + 记住 ✓）
+   * **触摸模式**：手指就是鼠标 ✓ —— 点 = 那边的点 ✓、拖 = 拖 ✓（现在就是这套 ✓）
+   * **光标模式**：手指当**触控板** ✓ —— 拖 = **移动远端光标** ✓、点 = **在光标处点击** ✓
+     （需要新的 `move` 报文 ✓；协议侧已有 `mouseMove` ✓，补一条归一化相对位移即可 ✓）
+3. **按键行与终端页统一** ✓（同一套组件/布局 ✓，屏幕页复用终端的那个 ✓）
+4. **焦点规则写死一句话** ✓✓：**最后点的那块拥有输入** ✓ ——
+   点屏幕区 → 屏幕输入框拿焦点 & 终端输入框失焦 ✓；点终端 → 反过来 ✓；
+   并在界面上**标出当前焦点在哪边** ✓（用户要求 ✓）
+5. **对端布局/自定义键** ✓：接 RustDesk 的 **map 模式**思路 ✓ ——
+   我们目前只发字符 ✓；具名键按**对端**解释 ✓ 这条要在协议里写清（`key` 的 `name` 用**标准名** ✓）
