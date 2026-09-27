@@ -8644,3 +8644,39 @@ logcat（我没看）         ⇒ 【客户端】自己的动作 ✓
 * **§151**：看错【地方】（**界面 vs 代码**）✗
 * **§153**：看错【日志来源】（**服务端 vs 客户端**）✗
 **⇒ 三次都是"我在对的地方找错了东西"** ✓✓。
+
+## 一百五十四、📖 **`pollPickedUpload` 读通了** —— 三条路径，一条静默（2026-09-27 ✓）
+
+### 原文（`ConsolePage:3167` ✓）
+
+```kotlin
+fun pollPickedUpload(attempt: Int) {
+    setTimeout(pagerId, 200) {
+        if (!alive) return@setTimeout                                  // ① 界面没了
+        val hostNote = UploadBridge.hostNote
+        if (hostNote != null) { …; AirClient.active?.showUploadNote(hostNote) }
+        if (!UploadBridge.hasResult()) {
+            if (attempt < PICK_TIMEOUT_TICKS) pollPickedUpload(attempt + 1)
+            return@setTimeout                                          // ② 超时就停
+        }
+        val picked = UploadBridge.takeResult()
+        if (picked.isEmpty()) { AirClient.active?.showUploadNote(""); return@setTimeout }  // 取消 ⇒ 静默
+        AirClient.active?.uploadQueue(picked)                          // ③ 才发
+    }
+}
+```
+
+### 📌 三个可疑点（**按可疑度排** ✓）
+
+1. ⭐⭐⭐ **`AirClient.active?.uploadQueue(picked)`** ✓ ——
+   **若 `AirClient.active` 是 null** ✗ ⇒ **这一句【什么都不做，而且不报错** ✗✓。
+   **⇒ "取到了文件却没发"最可能就是这里** ✓。
+2. **超时**（`attempt < PICK_TIMEOUT_TICKS` ✓）—— 但 logcat 显示
+   **`回调` 和 `拿到文件` 只差 1 秒** ✓ ⇒ **200ms × N 完全够** ✓ ⇒ **不太可能** ✓。
+3. **`alive` 为 false** ✓ —— **界面被销毁** ✓ ⇒ **也可能，但同样没证据** ✗。
+
+**⚠️ 而这三条【全都没有日志** ✗✓ ——
+**`uploadQueue` 不发之前没有任何打印** ✓ ⇒ **从日志看不出走到哪一步** ✗。
+**⇒ 那本身是一个可改进点** ✓：**这条链在关键处【该有日志** ✓（**否则"没上传"永远查不出** ✓）。
+
+**⇒ 下一轮**：**读 `uploadQueue` / `UploadQueue.next()`** ✓ ⇒ **看它发的是什么消息** ✓。
