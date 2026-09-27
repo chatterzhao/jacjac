@@ -8545,3 +8545,27 @@ fun pickAndUpload(typedTarget: String = "") {
 **最后才怀疑功能** ✗。**而日志只能证明"消息没发"** ✓，**它【证不了"为什么"** ✗✓。
 
 **⇒ 下一轮**：**再点一次「传上去」⇒ 选文件 ⇒ 【立刻拍图看提示行** ✓（**`uploadNote`** ✓）。
+
+### 而真代码是（**`DeviceSession.kt:538` 原文** ✓）
+
+```kotlin
+fun pickAndUpload(typedTarget: String = "") {
+    uploadTargetTyped = typedTarget
+    uploadNote = "选一个文件…"
+    changed()
+    val why = dev.aircontrol.app.files.UploadBridge.start()   // ⭐ 平台桥
+    if (why != null) {
+        uploadNote = why                                       // ⭐ 原因写这儿
+        changed()
+    }
+}
+```
+
+**⇒ 所以真正干活的是 `UploadBridge.start()`** ✓（**各平台自己的实现** ✓）——
+**它返回非空 ⇒ 就是失败原因** ✓，**而那个原因【会被写进 `uploadNote`** ✓、
+**由 `showUploadNote` 持续更新** ✓（**第 15 行那个函数** ✓）。
+
+**⇒ 所以答案【一直在界面上** ✓** —— 而我这几轮【一次没看那一行** ✗✓（**只盯日志** ✓）。
+
+**⇒ 下一轮**：**直接拍图看那行** ✓（**`uploadNote`** ✓）——
+**若它还写着原因 ⇒ 答案就在那儿** ✓，**不用再猜** ✗。
