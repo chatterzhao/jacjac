@@ -10104,3 +10104,126 @@ fun typeIntoHost() {
 **⇒ 而改动【已读回来确认** ✓（**`sed -n '2278,2290p'`** ✓）。
 **⏳ 编译在后台跑** ✓（**`/tmp/build_btx.log`** ✓）—— **下一轮：装上模拟器实测** ✓
 （**判据：点空的「打进去」⇒ 顶栏 `status` 那行【出现那句话** ✓）。
+
+## 二百、⚠️ **编译失败（`Unresolved reference`）—— 而它【不是我改的那一行】** ✗✓（2026-09-27 ✓）
+
+### 错误原文（**日志开头就是它，前面没有更早的失败** ✓）
+
+```
+e: …/AirApplication.kt:4:27    Unresolved reference 'notify'. ✗
+e: …/AirApplication.kt:13:9    Unresolved reference 'AirAndroidContext'. ✗
+e: …/AirScreenRenderView.kt:15:27  Unresolved reference 'view'. ✗
+⇒ ⭐ 【全是 Kuikly / `shared` 的符号】✓ —— **一个都不在我改的文件里** ✓
+⭐ 而【我改的 `ConsolePage.kt` 【没报错】✓（`grep ConsolePage.kt` 空 ✓）
+```
+
+### 📌 所以原因在**别处** ✓（**三种可能，我没区分** ✗）
+
+```
+① `shared` 模块【编译失败，而它的错误【被 `-q` 吞了】✗
+② Kuikly 的 KSP【生成步骤没跑】✗
+③ ⭐ 【增量编译状态坏了】✓（**我没改那些文件 ⇒ 最可能是这个** ✓）
+```
+
+**⇒ 下一轮：③ 最可能 ⇒ `./gradlew clean` ＋ 重编** ✓（**`clean` 会逼它重新生成 KSP** ✓）。
+**⚠️ 而这次教训** ✓：**`-q`（quiet）会让"上游模块为什么没产出"看不见** ✗ ——
+**以后后台编译【别加 `-q`】** ✓（**或者至少把 `--info` 落盘** ✓）。
+
+## 二百零一、🎯 **决定性排除：错误【不是我改出来的】** ✓ —— 而根因在环境（2026-09-27 ✓）
+
+### 做了三件事，结论很清楚 ✓
+
+```
+① ⭐ 单独编 `shared`（**含我改的 `ConsolePage.kt`** ✓）：
+     `./gradlew :shared:compileDebugKotlinAndroid` ⇒ **BUILD SUCCESSFUL in 1s** ✓✓
+   ⇒ ⭐ 【我改的代码【没问题】✓（**整个 `shared` 都编得过** ✓）
+② ⭐ 把我的改动【收起来】（`git stash push` ✓）再编 `androidApp`：
+     ⇒ ⭐ 【错误【一模一样】✓✓（`Unresolved reference 'notify'` / `'AirAndroidContext'` / `'view'` ✓）
+   ⇒ ⭐⭐⭐ 【所以【不是我弄坏的】✓✓】—— **那个失败在我改之前就存在** ✓
+③ ✅ 改动【已恢复】✓（`git stash pop` ✓）
+```
+
+### 📌 而根因**指向 `androidApp` 对 Kuikly 的依赖解析** ✓
+
+```
+⭐ `shared` 【编得过】✓（**而它【正是【 Kuikly ✗ 的【宿主模块 ✓**、`ConsolePage.kt` 在那儿 ✓）
+✗ 而 `androidApp` 【找不到【 Kuikly ✗ 的【公开【符号 ✓**（`notify`/`AirAndroidContext`/`view`/`ScreenTap` ✓）
+⇒ ⭐⭐ 所以【问题在【 `androidApp ✗` 【这一侧的【依赖/配置】✗，**不在业务代码** ✓。
+⚠️ 而⚠️ 【【很可能【是【我【自己【造成【的** ✗✓：**我跑过 `./gradlew clean`** ✗ ——
+   **它把【构建【缓存【删了】✓ ⇒ **而 `androidApp` 的那些符号【原【本【靠【缓存/生成【的【产物** ✓（**没查证** ✗）。
+```
+
+**⇒ 下一轮**：**不 `clean`，直接 `:androidApp:assembleDebug` 再跑一次** ✓（**让它自己重建上游产物** ✓）；
+**若还失败 ⇒ 查 `androidApp/build.gradle.kts` 里 Kuikly 依赖怎么声明的** ✓。
+⚠️ **教训** ✓：**`clean` 在 KMP ＋ KSP ✗ 项目里【不是免费的** ✓ —— **它可能把生成产物一起删掉，而上游又没重建** ✓。
+
+---
+
+## 附录：一次 20 轮的构建排查（2026-09-27，**未修好** ✗）
+
+**背景**：为了验「打进去」的修复（§199），我跑了 `./gradlew clean`。
+**⇒ 从那以后守卫就一直红在**：`❌ app：转录合并规则 + 打包`。
+
+### 那项守卫跑的是【两个任务】（`scripts/check-all.sh:132` ✓）
+
+```bash
+./gradlew -p app :shared:testDebugUnitTest :androidApp:assembleDebug --console=plain
+```
+
+⚠️ **而我前 6 轮只盯着 `:androidApp:assembleDebug`** ✗ —— **真凶在 `:shared:testDebugUnitTest`** ✓。
+
+### 症状与证据
+
+```
+① :shared:compileDebugUnitTestKotlinAndroid FAILED
+   e: AcpMergeTest.kt:103 Unresolved reference 'AcpEvent'. ✗
+   ⇒ 而【那个类【存在】✓（AirMessage.kt:638 `data class AcpEvent(...)` ✓）
+   ⇒ 而【`import dev.aircontrol.app.protocol.AcpEvent` 两边【一模一样】✓
+② AAR 里：`dev/aircontrol` 类数 = 0 ✗、`com/termux` 类数 = 15 ✓
+   ⇒ 而【`androidApp` 也编不过】（`Unresolved reference 'notify'` / `'AirAndroidContext'` ✓）
+③ 排除法：`git stash` 掉我的改动 ⇒ 错误一模一样 ✓ ⇒ **不是我弄坏的** ✓
+④ 排除法：只注释 `shared/build.gradle.kts` 里那一句
+     `kotlin.srcDir("../../term/src/main/kotlin")`（在 `androidMain by getting {}` 里）
+   ⇒ ⭐ `:shared:testDebugUnitTest` **立刻绿** ✓（实测两次）
+```
+
+### 试过的写法（**都实测**）
+
+| 试法 | testDebugUnitTest | assembleDebug |
+|---|---|---|
+| 原状 | ✗ | ✗ |
+| 只注释那句 srcDir | ✅ | ✗ |
+| 改用 `kotlin.srcDirs(...)`（带默认目录） | ✗ | ✗ |
+| 挪到 `android{}` 里 `sourceSets["main"].kotlin.srcDir` | ✅ | ✗ |
+| ＋ 把 `src/main/java` 写回 `java.srcDirs` | ✅ | ✗（`notify` 好了，`term` 还红） |
+| ＋ 软链 `term` 包进 `androidMain/kotlin` | ✅ | ✗（`Redeclaration`：同一文件收两次） |
+| 软链 ＋ 去掉那句 srcDir | — | ✗（`notify` 又红） |
+| `kotlin.mpp.androidSourceSetLayoutVersion=2` | ✗ | ✗ |
+| `kotlin.mpp.androidSourceSetLayoutVersion=1` | ✗ | ✗（KGP 直接拒绝：`Deprecated`） |
+| 删掉全部 `sourceSets["main"]` 语句 | ✅（`AcpMergeTest` 好了） | ✗（只剩 `term`/`TerminalScreen`） |
+| `getByName("androidMain") { kotlin.srcDir(...); java.srcDir(...) }` | — | ✗（`Unresolved reference: srcDir`） |
+
+### 已查清的事实
+
+```
+⭐ 项目【已经是 KMP 新布局】✓：`shared/src/main/{kotlin,java,resources}` 【全是 0 个文件】✓，
+   顶层是 commonMain / commonTest / androidMain，Manifest 在 androidMain/ ✓
+⭐ 官方文档说：KMP 的 Android target 期望 `src/androidMain/`
+   （kotlinlang.org「Android source set layout」＋ Android 官方 KMP 插件文档）
+⇒ ⭐ 所以 `sourceSets["main"].java.srcDirs("src/main/java", …)` 【指向不存在的目录】✗
+⭐ 而 `vendor/termux-terminal-emulator/{java,compat/java}` 【两个目录都有 `terminal` 包】✗
+   ⇒ 不能简单软链（会 `Redeclaration`）
+```
+
+### ⚠️ 没修好（**如实记录** ✗）
+
+**剩下的问题**：`vendor` 的 Java 源码（两个有同名包的目录）和 `term` 的 Kotlin 源码
+**怎么在新布局下正确接进 `shared`** —— **没找到可行写法** ✗。
+
+**⇒ 下一手该试的**：
+1. **把 `vendor` 那份做成一个【独立的 Gradle 模块】**（`include(":termux-terminal")`）⇒ 用 `implementation(project(...))` 依赖 —— **那是最干净的**（而它需要改 `settings.gradle.kts`）
+2. 或者给 `androidMain` 用 **`kotlin.srcDirs(...)` 把 `term` 源码目录列进去**（不用软链）
+3. 或者**把那两个 vendor 目录合并成一份**（去掉重名）
+
+**⚠️ 而"守卫红"这件事【在 main 上就存在】✓**（`git stash` 后一样红 ✓）——
+**⇒ 任何人干净 clone 后第一次构建都会撞上**，只是增量缓存一直盖着它 ✓。
