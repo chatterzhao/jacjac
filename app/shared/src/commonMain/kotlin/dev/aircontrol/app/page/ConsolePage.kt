@@ -1122,7 +1122,7 @@ internal class ConsolePage : Pager() {
                                 if (ctx.screenCursor) {
                                     ""
                                 } else if (ctx.screenCanClick) {
-                                    "点一下 = 点一下 · 拖动 = 滚动 · 长按后拖 = 拖拽"
+                                    "点一下 = 点击 · 拖动 = 滚动 · 长按后拖 = 拖拽"
                                 } else {
                                     // ⚠️ **只取执行端那句原因的【首行】** ✓✓（2026-09-26 改，与桌面端对齐 ✓）：
                                     // 执行端给的理由是**"短首行 + 换行 + 细节"**的格式 ✓（首行能独立成句 ✓），
@@ -2123,7 +2123,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         screenCursor = on
         saveFlag(FLAG_SCREEN_CURSOR, on)
         screenRef?.view?.setInputMode(on)
-        status = if (on) "光标模式：拖动移光标，点一下在光标处点击 ✓" else "触摸模式：点哪点哪 ✓"
+        status = if (on) "光标模式：拖动 = 移动光标 · 点一下 = 在光标处点击 ✓" else "触摸模式：点哪点哪 ✓"
     }
 
     fun showsScreen(): Boolean = showScreen
@@ -3625,10 +3625,14 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 终端取一个新连接码。所以先问一句——误触一下就得跑一趟电脑，代价太大。
         askConfirm(
             title = "断开连接？",
-            body = "断开后本机的授权会被撤销——" +
-                "下次连接需要去执行端那个终端窗口取一个新的连接码。" +
+            // ⚠️ 措辞与下面 `status` 那句【同一口径】✓（2026-09-26 修 ✓）：
+            // 执行端用 `--pin` 启动时给的是**永久码** ✓（不过期、不轮换 ✓）⇒
+            // 断开撤销的是【设备授权】，码本身没变 ✓ ⇒ 不能无条件说"去取一个新码" ✗
+            //（那句只对临时码成立 ✓）。同一个事件的两句话，别只改一句 ✓。
+            body = "断开后本机的授权会被撤销——下次连接需要重新确认；" +
+                "如果用的是临时码，还要回执行端那个终端窗口取一个新的。" +
                 "（如果只是想重连，点「重新连接」就好，那个不影响授权。）",
-            confirmLabel = "断开",
+            confirmLabel = "断开连接",
         ) {
             autoReconnect = false      // ⚠️ 先关掉自动重连，否则终端会自己连回来 ✗（见该字段注释 ✓）
             // ⚠️⚠️ **常驻状态必须有人负责清除** ✓✓（2026-09-26 修 ✓）：
