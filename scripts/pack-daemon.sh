@@ -467,7 +467,23 @@ copy_psmux_license() {
     elif [ -s "${src}/psmux-${tag}-LICENSE.txt" ]; then
         cp "${src}/psmux-${tag}-LICENSE.txt" "${vendor}/psmux-${tag}-LICENSE.txt"
     else
-        echo "    （psmux 的许可证没捎上，不影响使用）"
+        # ⚠️⚠️ **兜底：从 zip 里取** ✗✓（2026-09-27 修 ✓）——
+        # 官方发的那个 `psmux-<tag>-windows-x64.zip` **里面本来就有 `LICENSE`** ✓
+        #（实测：`LICENSE` 1082 字节 ＋ 三个 exe ＋ README ✓），
+        # 而**缓存目录里【没有】单独的 `LICENSE` 文件** ✗ ——
+        # 于是原来那两条分支都落空 ✓ ⇒ 打出「（psmux 的许可证没捎上，不影响使用）」✓。
+        # ⚠️ 而**这个坑只在 Mac 上露** ✗✓：Windows 那边打包时它拿到了许可证 ✓
+        #（它的缓存/vendor 目录形态不同 ✓）⇒ **同一份 main，两个平台打出来的包不一致** ✗ ——
+        # 实测差异就是这一个文件 ✓（Mac 53 项 / Windows 54 项 ✓）。
+        # ⇒ 再分发第三方二进制**必须带许可证** ✓，所以这里把 zip 里那份取出来 ✓。
+        local z="${src}/psmux-${tag}-windows-x64.zip"
+        if [ -s "$z" ] && unzip -p "$z" LICENSE > "${vendor}/psmux-${tag}-LICENSE.txt" 2>/dev/null \
+            && [ -s "${vendor}/psmux-${tag}-LICENSE.txt" ]; then
+            echo "    （从 ${tag} 的 zip 里取出 LICENSE ✓）"
+        else
+            rm -f "${vendor}/psmux-${tag}-LICENSE.txt"
+            echo "    （psmux 的许可证没捎上，不影响使用）"
+        fi
     fi
 }
 
