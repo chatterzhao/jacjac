@@ -108,8 +108,17 @@ step "测试函数都带 @Test（缺了会静默不跑）" \
     ./scripts/check-test-annotations.sh
 
 step "仓库卫生（大文件）" \
-step "dev 包含 main 的一切（main 有的自己一定要有）" ./scripts/check-dev-contains-main.sh
     ./scripts/check-repo-hygiene.sh
+
+# ⚠️ **2026-09-27 修**：上面那句原本被**插在"仓库卫生"和它自己的命令之间** ✗ ——
+#    于是 `step "仓库卫生（大文件）"` 后面直接换行（空命令，必红）✓，
+#    而 `./scripts/check-repo-hygiene.sh` 变成了**下一项的参数** ✓。
+#    ⇒ 顺带给下面这条守卫接上**判据自测** ✓（它以前从没被验过 ✓，而实测它在 Windows 上
+#      打了半年"跳过 ✓"然后 exit 0 ✗ —— 一条永远绿的检查 ✗）。
+step "平台线包含 main 的一切（main 有的自己一定要有）" ./scripts/check-dev-contains-main.sh
+
+step "上面那条守卫的判据自测（该红的会红）" \
+    ./scripts/test-guard-main-containment.sh
 
 # ⚠️ **真机探针有没有静悄悄地不跑** ✓（2026-09-25 加）：那些 `*LiveTest` 默认自己跳过 ✓，
 # 而它们**不在 JUnit 里报 skipped** ✗ —— 只往 stdout 打一句 `[skip] …` ✓ →
