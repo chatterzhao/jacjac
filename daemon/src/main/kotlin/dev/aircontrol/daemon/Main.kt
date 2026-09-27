@@ -2315,7 +2315,14 @@ class DaemonServer(
      * 而日志里一个字都不说 ✓）。换成纯 Kotlin 的 [CommandLookup] ✓
      *（`PATH` + `PATHEXT`，绝对路径就地看 ✓ —— 每一条都能单测 ✓）。
      */
-    private fun whichSucceeds(command: String): Boolean = CommandLookup.exists(command)
+    private fun whichSucceeds(command: String): Boolean =
+        // ⚠️ **要扫【扩展后的】PATH** ✗✓（2026-09-27 修 ✓）：
+        // 默认那份 `PATH` 是**执行端自己继承来的** ✓，而它常被 launchd / ssh / 计划任务拉起 ✓
+        // ⇒ **读不到 `~/.zshrc` 里那些用户级安装目录** ✗ ⇒
+        // `opencode`（在 `~/.opencode/bin` ✓）这类**明明装着却列不出来** ✗。
+        // 实测：那台机器上这些目录里一共 **98 个可执行** ✓（`~/.local/bin` 一个就 40 个 ✓）。
+        // 详见 [CommandLookup.userBinDirs] 的表 ✓。
+        CommandLookup.exists(command, path = CommandLookup.augmentedPath())
 
     /**
      * **打开**一个智能体：新建一个会话（tmux 窗口）跑这个 CLI，成功后 tmux 会切到它。

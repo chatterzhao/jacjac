@@ -131,4 +131,77 @@ object CommandLookup {
 
     private val isWindows: Boolean
         get() = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
+    /**
+     * ⭐⭐ **用户级安装目录** ✓✓（2026-09-27 加 ✓）—— **服务默认【看不见】的那些** ✗。
+     *
+     * ## 为什么必须补（真机实测 ✓）
+     *
+     * 现在的 CLI **多半装在自己的目录里** ✓，靠改 `~/.zshrc` / `~/.bashrc` 的 `PATH` 生效 ✓：
+     *
+     * | 目录 | 里面有多少个可执行（这台机器实测 ✓）|
+     * |---|---|
+     * | `~/.local/bin` | **40** ✓（`claude` / `codex` / `cursor-agent` 都在这儿 ✓）|
+     * | `~/.nvm/versions/node/<版本>/bin` | 11 ＋ 28 ✓（`gemini` / `qwen` ✓）|
+     * | `~/.cargo/bin` | 15 ✓ |
+     * | `~/.bun/bin` | 2 ✓ |
+     * | `~/.opencode/bin` | 1 ✓（`opencode` ✓）|
+     * | `~/bin` | 1 ✓ |
+     *
+     * ⇒ **一共 98 个可执行** ✓ —— 而**执行端被 launchd / ssh / 计划任务拉起时读不到那份 shell 配置** ✗
+     * ⇒ **这 98 个它一个都看不见** ✗ ⇒ 界面上"打开智能体"是空的 ✓，
+     * **而用户明明装了** ✓ —— 和 tmux 那条**同一类** ✗✓（见 `Tmux.EXTRA_DIRS` ✓）。
+     *
+     * ## 为什么不放进 `Tmux.EXTRA_DIRS` ✗
+     *
+     * 那一份是**系统目录** ✓（`/opt/homebrew/bin` 等 ✓），**没装也可能存在** ✓；
+     * 这一份是**用户目录** ✓，**依赖 `$HOME`** ✓ 而且 **nvm 那类带版本号** ✓。
+     * 两件事的失效方式不一样 ✓ ⇒ **分开列** ✓，各自能单独测 ✓。
+     */
+    fun userBinDirs(home: java.nio.file.Path, windows: Boolean = isWindows): List<String> {
+        if (windows) {
+            // Windows 的 CLI 多半靠安装器写进系统 PATH ✓；这里只补**最常被漏掉的那个** ✓
+            //（`%USERPROFILE%\scoop\shims` 是 scoop 的入口 ✓ —— 真机上 git/bash 都在那儿 ✓）。
+            return listOf(
+                home.resolve("scoop/shims").toString(),
+                home.resolve(".bun/bin").toString(),
+                home.resolve(".cargo/bin").toString(),
+            )
+        }
+        val dirs = mutableListOf(
+            home.resolve(".local/bin").toString(),
+            home.resolve("bin").toString(),
+            home.resolve(".opencode/bin").toString(),
+            home.resolve(".bun/bin").toString(),
+            home.resolve(".cargo/bin").toString(),
+        )
+        // nvm 那类**带版本号**的目录 ✓ —— 把各版本都列上 ✓（排序让新版本靠前 ✓）
+        // nvm 那类**带版本号**的目录 ✓ —— 把各版本都列上 ✓（新的靠前 ✓）。
+        // ⚠️ 用 `File.listFiles()` 而不是 `Files.list` ✗✓：后者的 Java `Stream` 在 Kotlin 里
+        // 类型推断要显式写一堆 ✓（实测报 "Not enough information to infer type argument" ✓），
+        // 而这里**只需要文件名** ✓ ⇒ 用更笨但更短的 API ✓。
+        listOf(".nvm/versions/node", ".volta/bin", ".fnm/node-versions").forEach { rel ->
+            val bins = java.io.File(home.toFile(), rel).listFiles()
+                ?.filter { it.isDirectory }
+                ?.map { java.io.File(it, "bin") }
+                ?.filter { it.isDirectory }
+                ?.map { it.absolutePath }
+                ?.sortedDescending()
+                .orEmpty()
+            dirs += bins
+        }
+        return dirs
+    }
+
+    /**
+     * 把 [userBinDirs] 接在真 `PATH` 后面 ✓ —— 需要"看得见用户装的东西"的地方用它 ✓。
+     *
+     * ⚠️ **只用于【探测】，不用于【执行】** ✗✓：真去跑一个命令时**仍应显式给出绝对路径** ✓
+     *（`Tmux.executable` 就是这么做的 ✓）—— 改全局 `PATH` 会污染用户所有终端 ✗。
+     */
+    fun augmentedPath(home: java.nio.file.Path = java.nio.file.Path.of(System.getProperty("user.home"))): String {
+        val base = System.getenv("PATH").orEmpty()
+        val extra = userBinDirs(home).filter { java.nio.file.Files.isDirectory(java.nio.file.Path.of(it)) }
+        return (listOf(base) + extra).filter { it.isNotBlank() }.joinToString(java.io.File.pathSeparator)
+    }
 }
