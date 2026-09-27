@@ -2649,6 +2649,34 @@ internal class ConsoleCtx(private val pagerId: String) {
     var activePort by observable(8080)
     var activePin by observable("")
 
+    /**
+     * **设备令牌的版本号** ✓✓（2026-09-26 加 —— 这条是"连上了但终端/屏幕一片空白"的最后一环 ✗✓）。
+     *
+     * 令牌**不是**连之前就有的 ✓：它是 `/ws` 认证通过、服务端点头之后才发下来的
+     * （`paired{deviceId, token}` ✓）。而 `/term` 与 `/screen` 的规矩是
+     * **一次性连接码不算数**（它已经被 `/ws` 用掉了 ✗）—— 必须凭令牌 ✓。
+     *
+     * 于是顺序天然是错的 ✗：视图**先**建出来（那时令牌还是空的 ✗）→ 拿那个已被用掉的码去连 →
+     * 被拒 → **一片空白** ✓；等令牌真的存下来时，没有任何人再去读它 ✗ ——
+     * `attr { token(loadDeviceToken(...)) }` 只在 attr 块执行时读一次 ✓，而它不会再执行 ✓。
+     *
+     * 所以：**让 attr 块订阅这个版本号** ✓（读过 observable 就会订阅 ✓，这是 Kuikly 的模型 ✓），
+     * 令牌一存下就自增 ✓ → 两个视图的 `token` 属性重新下发 ✓ → 视图自己发现"凭据变了" →
+     * 用令牌重连 ✓✓（两端都改好了：客户端的重连在 [AirTerminalRenderView]/[AirScreenRenderView] ✓）。
+     */
+    var deviceTokensVersion by observable(0)
+
+    /**
+     * 读某一台设备的令牌 ✓。
+     *
+     * ⚠️ **先碰一下 [deviceTokensVersion]** ✗✓ —— 这一行看着多余，其实是"订阅"本身 ✓：
+     * 少了它，令牌存下来也不会触发 attr 块重跑 ✓（见那个字段的注释里的完整时序 ✓）。
+     */
+    fun tokenFor(host: String, port: Int): String {
+        deviceTokensVersion
+        return dev.aircontrol.app.store.loadDeviceToken("$host:$port")
+    }
+
     /** 当前设备是否已连接（区别于「本页是否已发起连接」）。 */
     var deviceConnected by observable(false)
 
@@ -3239,6 +3267,11 @@ internal class ConsoleCtx(private val pagerId: String) {
     private fun mirror() {
         devices.clear()
         devices.addAll(AirClient.devices)
+        // 令牌一存下就自增版本号 ✓ → 终端/屏幕两个 attr 块重跑 ✓ → 它们改用令牌重连 ✓
+        // （少了这一句，"用连接码连上"这条路上那两条通道永远是空的 ✗，见 deviceTokensVersion 的注释 ✓）
+        AirClient.devices.forEach { s ->
+            s.onTokenSaved = { deviceTokensVersion++ }
+        }
 
         val device = AirClient.active
         if (device == null) {
@@ -4336,8 +4369,9 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
             pin(ctx.activePin)
             // 通道认证也要带上设备令牌：连接码是一次性的，/ws 已经用掉了它
             deviceId(loadOrCreateDeviceId())
-            token(loadDeviceToken("${ctx.activeHost}:${ctx.activePort}"))
-            // 把"有没有浮层"告诉原生侧 ✓（自绘浮层不接管返回键 ✗，见 AirTerminalAttr.overlayOpen 的注释 ✓）
+            // ⚠️ 用 ctx.tokenFor（它会订阅"令牌版本号" ✓）—— 直接 loadDeviceToken 的话，
+            // 令牌**后来才存下来**时这个 attr 块不会再跑 ✗ → 终端永远拿那个被用掉的码去重试 ✗
+            token(ctx.tokenFor(ctx.activeHost, ctx.activePort))
             overlayOpen(ctx.pendingConfirm != null)
             connected(ctx.connected)      // 连着时 Back 只退后台、不退出（见 AirTerminalAttr.connected ✓）
             autoReconnect(ctx.autoReconnect)   // 主动断开后不再自动重连（见该 prop 的注释 ✓）
@@ -4423,7 +4457,9 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             port(ctx.activePort)
             pin(ctx.activePin)
             deviceId(loadOrCreateDeviceId())
-            token(loadDeviceToken("${ctx.activeHost}:${ctx.activePort}"))
+            // 同终端那处：必须走 ctx.tokenFor（订阅"令牌版本号" ✓）——
+            // 否则令牌**后来才到**时这条通道不会改用令牌重连 ✗（屏幕一片空白 ✓）。
+            token(ctx.tokenFor(ctx.activeHost, ctx.activePort))
             if (thrift) {
                 // 省流量：三个杠杆一起收 ——
                 // **面积**降到 1/4、**帧率**降到 1/5、**画质**降到 low（实测同一张图

@@ -12,6 +12,10 @@
 # 于是它**永远返回"通过"**，是个假守卫（我故意种错试出来的）。
 # 所以这里用 python3 扫。
 set -uo pipefail
+# ⚠️ Windows（Git Bash / MSYS）上 Python 的 stdout 默认是 GBK ✗✓（2026-09-26 实测 ✓）：
+# 脚本里带 ✅/❌ 的 print 会抛 UnicodeEncodeError ✓ —— **守卫自己崩了**，
+# 看起来像"检查失败" ✗（其实一个检查都没跑 ✓）。钉成 UTF-8 ✓（macOS/Linux 本来就 UTF-8 ✓）。
+export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
 cd "$(dirname "$0")/.." || exit 2
 
 python3 - <<'PY'

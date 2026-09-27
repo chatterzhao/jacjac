@@ -46,6 +46,27 @@ object AdminWindow {
     /** 管理窗口的"谁开着"记录 ✓（和服务的 `service.pid` 一个路子 ✓）。 */
     const val WINDOW_LOCK: String = "admin-window.pid"
 
+    /** 管理窗口的标题 ✓（**一处定义** ✓：建 `JFrame` 用它 ✓，Windows 上按它找窗口也用它 ✓）。 */
+    const val WINDOW_TITLE: String = "AirControl 管理端"
+
+    /**
+     * 「已经有一个在跑吗」—— **三态** ✓✓（2026-09-26 改 ✓）。
+     *
+     * 为什么不是 `Boolean` ✗：以前只有"有/没有" ✓，于是 Windows 上（那时**没有**抬窗口的实现 ✗）
+     * 照样打印「已经把它抬到前面了」✓，而屏幕上什么都没发生 ✗ —— "看起来成功了"正是最坏的一类 ✓。
+     * 现在**抬没抬起来分开说** ✓：做不到就老实说"已经开着，但没能抬到前台" ✓。
+     */
+    enum class Existing {
+        /** 没有别的窗口 ✓（**并且已经把自己记下了** ✓）。 */
+        NONE,
+
+        /** 有，而且**真的抬到前台了** ✓。 */
+        RAISED,
+
+        /** 有，但**没抬起来** ✗（比如 Windows 上按标题没找到 ✓）—— 调用方别谎报 ✓。 */
+        RUNNING,
+    }
+
     /**
      * **已经开着一个管理窗口吗？开着就把那个抬到前面** ✓✓（2026-09-25 加，用户实测反馈 ✓）。
      *
@@ -57,28 +78,45 @@ object AdminWindow {
      * —— 这个坑项目在「打开实例目录」上踩过 ✓。`open -a` 对**已在运行**的 app 就是"激活它" ✓
      *（不会再起进程 ✓），正是这里要的 ✓✓。
      *
-     * @return true = **已经有一个在跑**（调用方就别再开新窗口了 ✓）；false = 没有，且已经把自己记下 ✓
+     * ⚠️ Windows 上原来**只判不抬** ✗✓（2026-09-26 补 ✓）：那边没有 `open -a` ✓，
+     * 于是照样报"抬起来了"却什么都没发生 ✗ —— 现在按窗口标题抬 ✓（见 [WindowRaise] ✓）。
+     *
+     * ⚠️⚠️ **这个函数只"看"，不"记"** ✗✓（2026-09-26 修 ✓）：
+     * 原来它在"没人在"时顺手把**调用它的进程**的 pid 记下来 ✓ ——
+     * 而它现在还会被**服务进程**调用（终端里按 `a` ✓）→ 锁里存的就变成**服务的 pid** ✗✓。
+     * 后果实测过 ✗：窗口关掉之后锁还在（服务还活着 ✓）→ 再按 `a` 会说
+     * 「已经有一个主面板在跑」✓，然后去抬一个**已经不在的窗口** ✗ → 用户**再也打不开面板** ✗✓。
+     * 所以：**登记只能由管理窗口自己来** ✓（见 [register] ✓）。
      */
-    fun raiseExistingIfAny(home: Path): Boolean {
+    fun raiseExistingIfAny(home: Path): Existing {
         val lock = home.resolve(WINDOW_LOCK)
         val alive = runCatching {
             val pid = lock.takeIf { it.toFile().isFile }?.toFile()?.readText()?.trim()?.toLongOrNull()
             pid != null && ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
         }.getOrDefault(false)
-        if (alive) {
-            runCatching {
-                bundlePath()?.let { ProcessBuilder("/usr/bin/open", "-a", it).start() }
-            }
-            return true
-        }
-        // 没人在 → **把自己记下** ✓，并挂一个钩子在退出时清掉 ✓（不然下次会把一个死 pid 当成"在跑" ✓）
+        if (!alive) return Existing.NONE
+
         runCatching {
-            lock.toFile().writeText(ProcessHandle.current().pid().toString())
+            bundlePath()?.let { ProcessBuilder("/usr/bin/open", "-a", it).start() }
+        }
+        val raised = runCatching { WindowRaise.byTitle(WINDOW_TITLE) }.getOrDefault(false)
+        return if (raised) Existing.RAISED else Existing.RUNNING
+    }
+
+    /**
+     * **管理窗口把自己登记下来** ✓（写出自己的 pid ✓ + 退出时清掉 ✓）。
+     *
+     * ⚠️ 只有**真的要开窗口**的那条路才能调 ✓（`admin` 分支 ✓）；
+     * **服务进程绝不能调** ✗ —— 那会把服务的 pid 记成"窗口在跑" ✓，
+     * 于是窗口关掉之后用户**再也打不开**面板 ✗✓（理由见 [raiseExistingIfAny] ✓）。
+     */
+    fun register(home: Path) {
+        runCatching {
+            home.resolve(WINDOW_LOCK).toFile().writeText(ProcessHandle.current().pid().toString())
             Runtime.getRuntime().addShutdownHook(
-                Thread { runCatching { lock.toFile().delete() } },
+                Thread { runCatching { home.resolve(WINDOW_LOCK).toFile().delete() } },
             )
         }
-        return false
     }
 
     /**
@@ -123,7 +161,7 @@ object AdminWindow {
     }
 
     private fun build(home: Path, requestedPort: Int?) {
-        val frame = JFrame("AirControl 管理端")
+        val frame = JFrame(WINDOW_TITLE)
         frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
 
         val root = JPanel(BorderLayout(0, 10))
@@ -462,11 +500,12 @@ object AdminWindow {
             tabs.addTab("二维码", qrPage)
             tabs.addTab("IP 地址", addrPage)
             tabs.addTab("连接串", uriPage)
-            // 重建之后**把用户选的那一页还给他** ✓（见 [selectedTab] 的注释 ✓）
-            tabs.addChangeListener { selectedTab = tabs.selectedIndex }
-            tabs.selectedIndex = selectedTab.coerceIn(0, tabs.tabCount - 1)
             tabs.alignmentX = java.awt.Component.LEFT_ALIGNMENT
             cardPanel.add(tabs)
+            // 重建之后**把用户选的那一页还给他** ✓（见 [selectedTab] 的注释 ✓）——
+            // 先装监听（用户点了就记下来 ✓），再把上次那页选回去 ✓。
+            tabs.addChangeListener { selectedTab = tabs.selectedIndex }
+            tabs.selectedIndex = selectedTab.coerceIn(0, tabs.tabCount - 1)
             cardPanel.add(JPanel().apply {
                 layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
                 isOpaque = false
@@ -535,6 +574,7 @@ object AdminWindow {
                                 // ⚠️ **别把英文异常甩给用户** ✗✓（2026-09-26 手工走查 ✓：
                                 // 界面上出现过一句「读连接码失败：Read timed out」✓ ——
                                 // 用户既不知道发生了什么、也不知道该做什么 ✓）。
+                                // 按"发生了什么 → 会怎样 → 怎么办"写 ✓（不出现异常原文 ✓）。
                                 lastHint = "和服务的连接超时了 —— 窗口每 2 秒会自己重试 ✓；" +
                                     "要是它一直这样，用下面的「重启执行端」✓"
                                 renderCard(record?.port)
@@ -586,13 +626,15 @@ object AdminWindow {
                 .onFailure { JOptionPane.showMessageDialog(frame, "打不开设置页：${it.message}") }
         }
 
-        /** 权限区的一行 ✓：✅/⚠️ + 小字说明 + **缺的时候才出现的「去开权限」** ✓（点开**对应**那一页 ✓）。 */
         /**
-         * **红底白字的按钮** ✓✓（用户要求 ✓）。
+         * **红底白字的按钮** ✓✓（用户要求 ✓）—— 用在**缺权限时**那两颗上 ✓：
+         * 它们是"要你现在去做点什么"，所以在整片灰底里必须**一眼能找到** ✓。
          *
          * ⚠️ 在 macOS 上直接 `background = 红` **不生效** ✗✓ —— Aqua 外观的 ButtonUI
          * 会**忽略** background ✓（画的是系统样式 ✓）。要让它生效，得把 UI 换成
          * `BasicButtonUI` ✓ —— 这是 Swing 里的老办法 ✓，换完 background/foreground 才作数 ✓。
+         * ⚠️ 所以**别把它用在普通按钮上** ✗：绕开系统样式是有代价的（hover/按下态本来由系统画 ✓），
+         * 只在这两处"缺权限"的号召性按钮上用 ✓。
          */
         fun dangerButton(text: String, onClick: () -> Unit): JButton = JButton(text).apply {
             ui = javax.swing.plaf.basic.BasicButtonUI()
@@ -612,10 +654,10 @@ object AdminWindow {
          *
          * 为什么绕这一下 ✗：Kotlin 的**局部函数不能前向引用** ✗ ——
          * 按钮是在 [capsRow] 里造的（靠前 ✓），而它要调的 [refresh] 定义在**后面** ✓。
-         * 所以用一个先声明为空、等 [refresh] 定义好再赋值的 lambda ✓。
+         * 所以先声明一个空的，等 [refresh] 定义好再赋值 ✓。
          */
         var recheckCaps: () -> Unit = { }
-
+        /** 权限区的一行 ✓：✅/⚠️ + 小字说明 + **缺的时候才出现的「去开权限」** ✓（点开**对应**那一页 ✓）。 */
         fun capsRow(title: String, ok: Boolean, desc: String, reason: String, url: String?): JPanel {
             val row = JPanel(BorderLayout(8, 0))
             row.isOpaque = false
@@ -635,28 +677,16 @@ object AdminWindow {
             // 所以：界面上只有**一句短的** ✓；而执行端给的那段长理由
             //（"系统设置 → … → 勾上…"＋"列表里那条可能是旧构建留下的…" ✓）
             // **放进 tooltip** ✓ —— 想要细节的人悬停就能看到 ✓，不想看的人不被它挤 ✓。
-            // ⚠️⚠️ **"授权在、但实测不生效"这一类，光放 tooltip 不够** ✗✓（2026-09-26 手工走查 ✓）：
-            // 那种情况下「去开权限」是**死胡同** ✓ —— 用户跑进系统设置，看到权限明明都在、
-            // 问题却依旧 ✓；而执行端**已经算出了真正的原因** ✓，只是没显示出来 ✗。
-            // 所以：把原因的**第一行**直接显示 ✓（首行是能独立成句的一句短话 ✓，
-            // 见 MacHostInput 里那两段理由 ✓），并且**不给那个按钮** ✗。
-            val deadEnd = reason.contains("实测投不进去")
-            val firstLine = reason.lineSequence().firstOrNull()?.trim().orEmpty()
-            left.add(JLabel(if (deadEnd && firstLine.isNotEmpty()) firstLine else desc).apply {
+            left.add(JLabel(desc).apply {
                 font = font.deriveFont(11f)
-                foreground = if (deadEnd) java.awt.Color(0xB0, 0x5A, 0x00) else Color.GRAY
+                foreground = Color.GRAY
                 if (reason.isNotBlank()) toolTipText = "<html><body style='width:420px'>$reason</body></html>"
             })
             row.add(left, BorderLayout.CENTER)
-            // ⚠️ **没授权时，这一行右侧给两个按钮** ✓✓（2026-09-26 用户要求 ✓：
-            // "每个权限行，自右侧，当权限没有授权显示两个按钮 ✓。仅仅当权限没授权时显示 ✓。
-            //  建议用红色背景、白色字体的按钮 ✓"）——
-            // **授权了就不显示** ✗（不占地方、也不制造"这里有活儿要干"的错觉 ✓）。
-            //
-            // 两个按钮各管一件事 ✓：
-            //   「去开权限」= 打开**这一条**对应的系统设置页 ✓（两条各开各的 ✓，不指错门 ✓）
-            //   「重新检测」= 立刻再看一遍 ✓（不用等下一次刷新、也不用重启窗口 ✓）
             if (!ok) {
+                // 两个按钮各管一件事 ✓（用户原话："每个权限判断没有授权时显示" ✓）：
+                //   「去开权限」= 打开**这一条**对应的系统设置页 ✓（两条各开各的 ✓，不指错门 ✓）
+                //   「重新检测」= 让**服务当场重测一遍** ✓（不是只重读状态文件 ✗ —— 见 [recheckCaps] ✓）
                 val buttons = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0)).apply {
                     isOpaque = false
                     add(dangerButton("去开权限") { openSettings(url) })
@@ -680,7 +710,7 @@ object AdminWindow {
                 // 这样他去设置里能一眼对上，不用猜"屏幕录制"在哪个分类下 ✓。
                 capsPanel.add(
                     capsRow(
-                        "录屏与系统录音",
+                        "录屏与系统声音",
                         caps.screenOk,
                         "「看画面」要用它 —— 不开就看不到那台电脑的画面。",
                         caps.screenReason,
@@ -700,6 +730,7 @@ object AdminWindow {
             capsPanel.revalidate()
             capsPanel.repaint()
         }
+
 
         fun refresh() {
             record = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
@@ -729,14 +760,7 @@ object AdminWindow {
             }
 
             renderCard(rec?.port)
-            // ⚠️ **空的时候要说清为什么空** ✗✓（2026-09-26 手工走查 ✓：标题写着
-            // 「最近 14 条」而框里一条没有 ✓ —— 自相矛盾 ✓，用户会以为窗口坏了 ✓）。
-            val logText = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
-            logArea.text = logText?.takeIf { it.isNotBlank() }
-                ?: ("（这一栏暂时是空的 ✓）\n\n" +
-                    "服务跑在**另一个进程**里 ✓，它的完整输出在那个终端窗口里 ✓。\n" +
-                    "这里显示的是它写下的日志文件的尾部 ✓ —— 没有内容，说明这次服务\n" +
-                    "还没往日志里写过东西（刚启动时就是这样 ✓）。")
+            logArea.text = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
 
             // 连接码的状态得**问执行端** ✓（窗口是另一个进程 ✓，见 codePanel 的注释 ✓）。
             // ⚠️ 放**后台线程** ✓：本地调用正常几毫秒 ✓，但执行端没起来时 connectTimeout 是 1.5 秒 ✗ ——
@@ -755,7 +779,7 @@ object AdminWindow {
             renderCaps(caps)
         }
 
-        // [refresh] 定义好了 ✓ → 把「重新检测」接上 ✓（它本来就会重读状态并重画 ✓）
+        // [refresh] 定义好了 ✓ → 把「重新检测」接上 ✓
         recheckCaps = {
             // ⚠️⚠️ **光 refresh() 是没用的** ✗✓（2026-09-26 用户实测 ✓："点击重新检测，
             // 按钮没有交互，是点不动还是检测不到"✓）—— 因为 `refresh()` 只是**重读**
@@ -771,6 +795,7 @@ object AdminWindow {
                 "改完「系统设置」要**重启执行端**才生效 ✓（下面有按钮 ✓）"
             renderCard(record?.port)
         }
+
 
         startBtn.addActionListener {
             startBtn.isEnabled = false

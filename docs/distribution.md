@@ -145,6 +145,37 @@ CI 那条路**保留代码、但当前不启用**。
 > 约 650 KB，含许可证）。见下面「为什么 tmux 要随包发」。
 **需要 Java 17+**；打包内置 JRE（jlink）属后续工作。
 
+### 2.7 按平台打包：**各平台只在本机打自己那一份** ✓
+
+（2026-09-26 定 ✓；判定与提示都收在 **`scripts/lib-os.sh`** 一份实现里 ✓。）
+
+| 本机 | 打的 zip | 安装器 | 不打的 |
+|---|---|---|---|
+| macOS | `macos-arm64` ✓ + `linux-x64` ✓ + `windows-x64` ✓ | `dmg` | Intel zip（CI 计费问题，见上 ✓） |
+| Linux | 三个 zip 都打 ✓ | `deb` | — |
+| **Windows** | **只打 `windows-x64`** ✓ | `msi`（**要 WiX** ✓，没有就明确跳过 ✓） | **macOS ✓ / Linux 的 zip 一律跳过** ✓ |
+
+**为什么 Windows 不打别的平台** ✓（不是偷懒 ✓）：
+* **linux 包**要捎上 `tmux-*-linux-x86_64.tar.gz` ✓（得从 GitHub 拉 ✓）；
+* **macOS 包**要用 **clang + macOS SDK** 现场编原生采集库 ✓ ——
+  `pack-daemon.sh` 里本来就有这道闸 ✓（`打 macOS 包必须在 macOS 上` ✓）。
+
+在 Windows 上做这两件事：要么下一堆用不上的二进制 ✗、要么当场失败 ✗ —— 都是噪音 ✓。
+**别的平台交给 CI 的 matrix** ✓（`.github/workflows/release.yml` ✓，它本来就是干这个的 ✓）。
+
+三条相关规矩（都写成注释了 ✓，改动时别踩回去 ✗）：
+1. **要求工具要对着真调用** ✓ —— `publish-public.sh` 以前硬性要求 `zip` ✗，
+   而全仓**没有一处真的调用 zip** ✓（只用 `unzip` ✓）；Git Bash 默认没 zip ✗ →
+   发布脚本**第一步就退出** ✓，看起来像"缺工具" ✗。
+2. **平台不对 ≠ 失败** ✓ —— 该跳过的一律 `⏭ 跳过：<为什么>` 并且**退出码 0** ✓；
+   一堆红会把人（和后面的排查）引偏 ✓。
+3. **先判平台、再判工具** ✓ —— 反过来的话，macOS 上要 `msi` 会先得到一句
+   "找不到 jpackage" ✗，那是**误导** ✓。
+
+**判据** ✓（真跑过 ✓）：Windows 上 `scripts/release.sh 0.1.80 --dry-run` →
+`⏭ 跳过：macOS / Linux 的 zip` ✓ + `⏭ Windows 上打 msi 需要 WiX…` ✓ →
+产物目录里**只有** `aircontrol-daemon-windows-x64-0.1.80.zip` ✓ + `SHA-256SUMS` ✓。
+
 ## 2.5 为什么 tmux 要随包发
 
 执行端需要 tmux：没有它，会话管理就是残的（新建/切换/重开会话全报 E004、

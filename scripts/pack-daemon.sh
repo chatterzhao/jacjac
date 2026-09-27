@@ -260,6 +260,12 @@ resolve_tmux_tag() {
 TMUX_OK=""
 TMUX_MISSING=""
 
+# 同理，但这是 **Windows 那一份** ✓：它该带的是 **psmux** ✓（2026-09-26 ✓）。
+# 两个计数器分开 ✓ —— 混在一起的话，"macOS 包缺 tmux"和"Windows 包缺 psmux"
+# 会打印成同一句话 ✓，看的人根本分不清该去修哪个 ✗。
+PSMUX_OK=""
+PSMUX_MISSING=""
+
 bundle_tmux() {
     local stage="$1" os_seg="$2" arch_seg="$3"
 
@@ -344,8 +350,93 @@ bundle_tmux() {
     return 0
 }
 
-# Windows 没有官方 tmux 构建（那边本来也没有 tmux），不用捎
-if [ "$PLATFORM" != "windows-x64" ]; then
+# ── psmux：**Windows 包的那份** ✓✓（2026-09-26 ✓，用户定的 ✓）
+#
+# 为什么是 psmux 而不是 tmux ✗：**tmux 没有 Windows 版** ✓（POSIX 程序 ✓，官方
+# `tmux/tmux-builds` 只发 macOS / Linux ✓）。Windows 上原生能跑的是 **psmux** ✓
+#（Rust 重写的 Windows tmux ✓，产物里带 `psmux.exe` / `pmux.exe` / `tmux.exe` 三个
+# 同体异名 ✓，`tmux -V` 报 `tmux 3.3.8` ✓ —— 我们的命令面逐条实测过 ✓）。
+#
+# 捎上它的意义和执行端那边一样 ✓：用户**装完就有会话管理** ✓，
+# 不必自己 winget / choco，也不必联网 ✓（GitHub 在国内时通时断 ✓）。
+#
+# ⚠️ 版本**钉死**，而且**只写在 Kotlin 那份常量里** ✓（`TmuxInstaller.PSMUX_TAG` ✓）——
+# 这里从源码里读出来 ✓，免得两处各写一份、迟早跑偏 ✗（"同一个事实只写一次" ✓）。
+psmux_tag() {
+    sed -n 's/.*const val PSMUX_TAG = "\([^"]*\)".*/\1/p' \
+        "${REPO_ROOT}/daemon/src/main/kotlin/dev/aircontrol/daemon/terminal/TmuxInstaller.kt" | head -1
+}
+
+bundle_psmux() {
+    local stage="$1"
+    local vendor="${stage}/vendor"
+    local tag
+    tag="$(psmux_tag)"
+    if [ -z "$tag" ]; then
+        echo "    ⚠️  读不出 PSMUX_TAG（TmuxInstaller.kt 改过？）—— 这次不捎 psmux" >&2
+        PSMUX_MISSING=" ${PLATFORM}"
+        return 0
+    fi
+
+    # 命名规则实测：`psmux-v3.3.8-windows-x64.zip` ✓ —— **版本带 `v`** ✓，
+    # 而 tmux 那条**不带** ✗✓（`tmux-3.7c-…` ✓）。两个都记着，免得凭印象拼错 ✓。
+    local asset="psmux-${tag}-windows-x64.zip"
+    local url="https://github.com/psmux/psmux/releases/download/${tag}/${asset}"
+
+    local vendor_src="${REPO_ROOT}/vendor/psmux/${tag}"
+    local cache_dir="${HOME}/.cache/aircontrol/psmux/${tag}"
+    local cached="${cache_dir}/${asset}"
+    mkdir -p "$cache_dir" "$vendor"
+
+    # ① 仓库里的素材（跟代码一起走 ✓，断网也能打包 ✓）→ ② 本机缓存 → ③ 下载
+    if [ -s "${vendor_src}/${asset}" ]; then
+        echo "    （用仓库里的素材 ${asset} ✓ —— 不联网 ✓）"
+        cp "${vendor_src}/${asset}" "${vendor}/${asset}"
+        copy_psmux_license "$vendor_src" "$vendor" "$tag"
+        PSMUX_OK="${PSMUX_OK} ${PLATFORM}"
+        return 0
+    fi
+    if [ ! -s "$cached" ]; then
+        local tmp="${cached}.part"
+        if curl -fL --retry 3 --retry-delay 2 --retry-all-errors \
+                --connect-timeout 20 --max-time 240 -o "$tmp" "$url" 2>/dev/null; then
+            mv "$tmp" "$cached"
+            echo "    （下载并缓存 ${asset} ✓）"
+        else
+            rm -f "$tmp"
+            echo "    （下不到 ${asset}，这次不捎 psmux）" >&2
+            PSMUX_MISSING=" ${PLATFORM}"
+            rmdir "$vendor" 2>/dev/null || true
+            return 0
+        fi
+    else
+        echo "    （复用缓存里的 ${asset} ✓）"
+    fi
+    cp "$cached" "${vendor}/${asset}"
+    copy_psmux_license "$cache_dir" "$vendor" "$tag"
+
+    echo "    已捎上 psmux ${tag}（${asset}）"
+    PSMUX_OK="${PSMUX_OK} ${PLATFORM}"
+    return 0
+}
+
+# psmux 是**第三方**二进制 ✓ —— 再分发更要带许可证 ✓（zip 里那份 `LICENSE` ✓）。
+# 拿不到不影响主产物 ✓（同 tmux 那条的取舍 ✓），但要说一声 ✓。
+copy_psmux_license() {
+    local src="$1" vendor="$2" tag="$3"
+    if [ -s "${src}/LICENSE" ]; then
+        cp "${src}/LICENSE" "${vendor}/psmux-${tag}-LICENSE.txt"
+    elif [ -s "${src}/psmux-${tag}-LICENSE.txt" ]; then
+        cp "${src}/psmux-${tag}-LICENSE.txt" "${vendor}/psmux-${tag}-LICENSE.txt"
+    else
+        echo "    （psmux 的许可证没捎上，不影响使用）"
+    fi
+}
+
+# Windows **没有官方 tmux 构建** ✓（那边本来也没有 tmux ✓）—— 但它有 **psmux** ✓✓
+if [ "$PLATFORM" = "windows-x64" ]; then
+    bundle_psmux "$STAGE"
+else
     case "$PLATFORM" in
         macos-arm64) bundle_tmux "$STAGE" macos arm64 ;;
         macos-x64)   bundle_tmux "$STAGE" macos x86_64 ;;
@@ -504,6 +595,23 @@ else
     if [ -n "$TMUX_OK" ]; then
         echo "    已捎 tmux：${TMUX_OK# }"
     fi
+fi
+
+# ── Windows 那份：**psmux** ✓（2026-09-26 ✓）────────────────────────────────
+#
+# 口径和 tmux 那条一样 ✓：**不静默** ✓，但也不把一次网络抖动变成硬失败 ✓。
+# 差别在后果那句话 ✓ —— Windows 上没有 psmux 就**没有会话管理** ✓（会一直报 E004 ✓），
+# 所以这里说得更重一点 ✓，而且要**说清装哪一份** ✓（那份是第三方，版本是钉死的 ✓）。
+if [ -n "$PSMUX_MISSING" ]; then
+    printf '%s\n' "$PLATFORM" >> "$(dirname "$OUT")/.psmux-missing" 2>/dev/null || true
+    echo "" >&2
+    echo "⚠️  这个包（${PLATFORM}）**没有捎上 psmux** —— Windows 上那份会话底座。" >&2
+    echo "    后果：用户要么自己 winget install marlocarlo.psmux，要么等首次启动时联网下。" >&2
+    echo "    包本身可用（会自动降级），但"装完就有会话管理"这件事就不成立了。" >&2
+    echo "    想要离线可用：把 psmux-<版本>-windows-x64.zip 放进 vendor/psmux/<版本>/ ✓" >&2
+    echo "" >&2
+elif [ -n "$PSMUX_OK" ]; then
+    echo "    已捎 psmux：${PSMUX_OK# }"
 fi
 
 echo "    ${ARTIFACT}"

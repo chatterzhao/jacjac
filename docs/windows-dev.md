@@ -102,6 +102,65 @@ git remote -v
 > 都返回 `Permission denied (publickey)` ✓。所以 Windows 上目前**只能 fetch、不能 push** ✗。
 > 要开推送，把那两个 `.pub` 加到对应账号即可 ✓（公钥见本文档仓库外的记录 ✓）。
 
+### 🔁 2026-09-26 复核：**结论没变，但两条路都堵着**（如实记 ✓）
+
+`.git/config` **本来就是 ssh** ✓（`origin` = `git@github.com:chatterzhao/aircontrol.git` ✓、
+`gitee` = `git@gitee.com:zhaoquan/aircontrol.git` ✓），不用改 ✓。当晚逐条复核：
+
+| 路径 | 结果 |
+|---|---|
+| `ssh -T git@github.com` | **`Permission denied (publickey)`** ✗（TCP/握手都通 ✓ —— 只差账号上那把公钥 ✓）|
+| `ssh -T git@gitee.com` | 同上 ✗ |
+| `git ls-remote https://github.com/…` | `Recv failure: Connection was reset` ✗（这台机器**没有代理** ✓，直连被重置 ✓）|
+| `git ls-remote https://gitee.com/zhaoquan/aircontrol.git` | **通** ✓（200 ✓）—— 但那个仓的 `HEAD` = `d9845556` ✓，**不在本仓历史里** ✗（它是**公开发布仓** ✓，不是源码仓 ✓），所以**当不了同步源** ✗ |
+| `gh` CLI | **没装** ✓、也没有任何 git 凭据（`~/.git-credentials` 不存在 ✓）→ **无法自己把公钥挂上账号** ✗ |
+
+→ 所以这一轮的做法是：**照用户要求把 `.git/config` 保持成 ssh** ✓、
+**在本机把提交做扎实**（`feat/windows` 工作树 ✓，5 个提交 ✓），
+把"能推送"这一步留给**账号侧的一次操作** ✓：
+
+```powershell
+# 要开推送，把这两把公钥加到对应账号（GitHub → Settings → SSH keys；Gitee → 设置 → SSH 公钥）：
+Get-Content $env:USERPROFILE\.ssh\dell_new_disk_access_github.pub
+Get-Content $env:USERPROFILE\.ssh\dell_access_gitee.pub
+```
+
+⚠️ **MINGW/Git-Bash 里 `ssh` 与 Windows 版可能不是同一个** ✗✓：判断"账号上有没有这把钥匙"时，
+用**同一个 ssh**（本机是 Windows 自带的 OpenSSH ✓）再测一次，别拿 Git Bash 内置的那份下结论 ✓。
+
+> ⚠️ 还试过两件**都没走通**的（记下来省得重试 ✓）：
+> ① **代理**：这台机器上 `http_proxy` / 监听端口都没有 ✗（Clash/FlClash 装了但没在跑 ✓）；
+> ② **https + 凭据**：Gitee 需要账号令牌 ✗ —— 而 `.git/config` 的用户名邮箱是仓库里的作者信息 ✓，
+> 不是凭据 ✓。
+
+## 4.6 Windows 上跑测试：现状（2026-09-26 实测 ✓，如实记 ✗）
+
+`:daemon:test` 现在**能跑完** ✓（在此之前会**挂死** ✗ —— 真因见 roadmap #423 ✓）：
+**590 条 / 33 条红** ✗。红的那批**按类**如下（每条都还没修 ✓）：
+
+| 套件 | 红/总 | 大概率原因 |
+|---|---|---|
+| `PtySessionTest` | 5/7 | 依赖 tmux / 交互式 shell 语义（Windows 没有原生 tmux ✓）|
+| `ClaudeOnceTest` | 4/5 | 用 **bash 假 CLI 脚本**当被测进程 ✗（Windows 跑不了 ✓）|
+| `DaemonE2ETest` | 4/7 | 真 tmux 会话 ✗ |
+| `DesktopAdminTest` | 3/8 | 桌面管理窗口与「已有服务进程」探测（Windows 上路径/进程名都不同 ✓）|
+| `TlsIdentityTest` | 3/3 | 自签证书/密钥库（要 `keytool` / 平台差异 ✓）|
+| `CodexWiringE2ETest` | 3/8 | 同 `ClaudeOnceTest`（假 CLI 脚本 ✓）|
+| `FileSearchTest` | 2/6 | 路径与大小写语义 ✓ |
+| `TerminalStreamTest` | 2/3 | 真 tmux ✗ |
+| `TerminalScreenTest` | 1/1 | 真 tmux + vim ✗ |
+| `AcpWiringE2ETest` | 1/6 | 假 CLI 脚本 ✓ |
+| `PreflightTest` | 1/6 | 平台文案断言 ✓ |
+| `ConsoleOutputTest` | 1/5 | 控制台代码页（Windows 上本来就是重点 ✓）|
+| `ApprovalRoundTripTest` | 1/6 | 待查 ✗ |
+| `FileUploadE2ETest` / `FileReadE2ETest` | 1/5、1/11 | 路径/编码 ✓ |
+
+**怎么读这张表** ✓：它**不是**"Windows 平台不能用" ✗ —— 终端/画面/注入/配对这几条主链
+都已在真机上验过 ✓；它记的是"**测试本身还没为 Windows 适配**" ✓。
+下一轮从**性价比最高**的下手 ✓：`ConsoleOutputTest`（那是产品代码的编码行为 ✓）、
+`PreflightTest`（平台文案 ✓）、`FileSearch/Upload/Read`（路径语义 ✓）；
+`tmux` / 假 CLI 那几类要么加 `assumeTrue` 明确跳过 ✓、要么给 Windows 一份等价的假 CLI ✓。
+
 ## 4.5 改一次代码要几秒？（实测的同步闭环 ✓✓）
 
 `origin` 通的时候直接 `git pull` ✓；不通的时候走 bundle ✓ —— **实测这条最快** ✓：
@@ -186,3 +245,139 @@ gradlew.bat :daemon:installDist --console=plain
 1. **`.bat` 一律纯 ASCII + CRLF** ✓✓ —— 中文注释会让 cmd 解析崩 ✗（本项目为此交付过一个坏包 ✗）；
 2. 通过 ssh 跑远程命令时，**别在 `cmd` 里塞中文** ✗ —— 系统代码页是 936，我这边按 UTF-8 读会全乱 ✓
    （仓库里已经有 `scripts/win-run.sh` 专门处理这件事 ✓：先 `chcp 65001` 再跑 ✓）。
+
+> ⚠️ **`.ps1` 也有一条同族的坑** ✓（2026-09-26 实测 ✓）：**Windows PowerShell 5.1 读 `.ps1`
+> 时按 ANSI（= 本机 GBK）解**，除非文件**带 BOM** ✗✓ —— 无 BOM 的 UTF-8 中文注释会让
+> **解析器直接崩** ✓（报错还很不像：`Missing property name after reference operator` ✓）。
+> 两条出路：**脚本写成纯 ASCII** ✓（`scripts/win-android-sdk.ps1` 就是这么做的 ✓）
+> 或者**存成带 BOM 的 UTF-8** ✓。
+
+## 6. 在 Windows 上自己调试：模拟器 + 执行端（2026-09-26 建成 ✓）
+
+> 目的：**不依赖另一台机器**就能把"手机连执行端"这条链跑通 ✓。
+> 全部命令行 ✓，装机脚本在 `scripts/win-android-sdk.ps1` ✓。
+
+> ### ⚠️⚠️ 先看这条：**AVD 默认落在 C 盘，能把系统盘塞满** ✗✓（2026-09-26 真踩 ✓）
+>
+> 本机 C 盘只有几十 GB 可用 ✓，而 **AVD 的默认位置是 `%USERPROFILE%\.android\avd`**（= C 盘 ✓）。
+> 当晚建了两个 AVD（一个 2.5GB 级 quickboot `ram.img` + 几百 MB userdata **每个** ✓），
+> 加上系统镜像与 SDK ✓，**`C:\Users\…\.android` 一路涨到 6.7 GB** ✗✓ ——
+> 用户看到的是"**磁盘空间不足**" ✓。
+>
+> **三个数字先记下来** ✓（都是实测 ✓）：
+> * 一个 AVD 的 `snapshots/default_boot/ram.img` ≈ **2.5 GB** ✗（**关掉 quickboot 就用不上** ✓：
+>   启动时加 `-no-snapshot` ✓，或直接把 `snapshots/` 删掉 ✓ —— 下次冷启动会重建目录 ✓）；
+> * `userdata-qemu.img.qcow2` ≈ 0.5–1 GB ✓（**这个别删** ✗：里面是装好的 App 与配对状态 ✓）；
+> * AVD 的 `path=` 写在 `<名字>.ini` 里 ✓ → **搬目录时必须改它** ✓。
+>
+> **做法（一次配好，以后不再落 C 盘 ✓）**：
+>
+> ```powershell
+> # ① 把在用的 AVD 挪到 D 盘（连数据一起）
+> New-Item -ItemType Directory -Force -Path D:\Android\avd | Out-Null
+> Move-Item "$env:USERPROFILE\.android\avd\acwin2.avd" D:\Android\avd\acwin2.avd
+> (Get-Content "$env:USERPROFILE\.android\avd\acwin2.ini") -replace '^path=.*','path=D:\Android\avd\acwin2.avd' |
+>   Set-Content D:\Android\avd\acwin2.ini -Encoding ASCII
+> Remove-Item "$env:USERPROFILE\.android\avd\acwin2.ini"
+> # ② 让**以后新建的** AVD 也别再落 C 盘（永久用户环境变量）
+> setx ANDROID_AVD_HOME 'D:\Android\avd'
+> # ③ 验证：应列出 acwin2，且启动后 sys.boot_completed=1
+> $env:ANDROID_AVD_HOME='D:\Android\avd'; & D:\Android\sdk\emulator\emulator.exe -list-avds
+> ```
+>
+> **实测效果** ✓：C 盘可用 **5.2 GB → 11.7 GB**（+6.5 GB ✓），搬完的 AVD **照常冷启动 80 秒** ✓、
+> 里面装好的 App（v0.1.80）**还在** ✓。撤销那条环境变量：`setx ANDROID_AVD_HOME ""` ✓。
+>
+> 📌 顺带记：**模拟器进程占的内存比它看上去大** ✓ —— 启动时它会把 `-memory` 抬到 2560MB ✓
+> （本机可见内存只有 5.9 GB ✓）→ 开模拟器前先 `gradlew --stop` ✓；**不用了就 `adb emu kill`** ✓。
+
+> ### 🧹 清 C 盘时量到的两条（2026-09-26，都是"看着能省其实不能" ✗✓）
+>
+> * **`%LOCALAPPDATA%\npm-cache` 可能根本不是 npm 在用的那份** ✗✓：本机 `npm config get cache`
+>   指向 **D 盘**（scoop 的 nodejs22 目录下 ✓）→ C 盘那份是 **2024-09 的老缓存** ✓，
+>   `npm cache clean --force` **清不到它** ✗（它清的是"配置里的那个" ✓）→ 想清得**手删目录** ✓
+>   （删前先看 `LastWriteTime` ✓，确认没人用 ✓）。
+> * **pnpm 的 store 删了不省空间** ✗✓：`pnpm store prune` 报 `Removed 0 packages` ✓ ——
+>   因为 store 里的包是**硬链接**进各项目 `node_modules` 的 ✓，删掉 store 里的**名字**
+>   并不释放数据块 ✓（同一份 inode 还是活的 ✓），只会让下次安装重新下载 ✗。
+>   → **pnpm store 的大小不是"垃圾"，是"共享的已用空间"** ✓，别把它算进可清列表 ✓。
+> * 顺带一条：`Remove-Item -Recurse` 遇到 **>260 字符的深路径**会**删一半**就报错 ✗✓
+>   （`.nupkg` 那类嵌套目录最容易超 ✓）→ 用 `[System.IO.Directory]::Delete("\\?\<路径>", $true)` ✓
+>   或 `robocopy /MIR` 空目录法 ✓。
+
+### 6.1 装 Android SDK（一次，约 1.4 GB）
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\win-android-sdk.ps1
+```
+
+四件事 ✓：下 cmdline-tools（143 MB ✓）→ 解到 `D:\Android\sdk\cmdline-tools\latest` ✓
+→ 接受许可 ✓ → 装 `platform-tools` / `emulator` / `platforms;android-34` /
+`build-tools;34.0.0` / `system-images;android-34;google_apis;x86_64` ✓。
+
+**本机实测** ✓：`emulator -accel-check` → `WHPX(10.0.19045) is installed and usable` ✓
+（**硬件加速可用** ✓，不用装 HAXM ✓）；冷启动到 `sys.boot_completed=1` **160 秒** ✓
+（`-gpu swiftshader_indirect` ✓）。
+
+### 6.2 建 AVD 并启动
+
+```powershell
+& D:\Android\sdk\cmdline-tools\latest\bin\avdmanager.bat create avd -n acwin2 `
+    -k "system-images;android-34;default;x86_64" -d pixel_5
+# 内存小的机器（本机 5.9 GB 可见）先把 Gradle 守护进程收掉，模拟器才起得来：
+cd D:\code\aircmd-win; .\gradlew.bat --stop
+& D:\Android\sdk\emulator\emulator.exe -avd acwin2 -no-window -no-snapshot -no-boot-anim `
+    -no-audio -gpu swiftshader_indirect -port 5554
+```
+
+⚠️ **两个镜像的取舍**（实测 ✓）：`google_apis` 那套**带 GMS** ✓ —— 它会不停跑
+Play Services 与网络探测 ✓，在**两核**老机器上把 SystemUI 拖到 **ANR**
+（"System UI isn't responding" 一直弹 ✗，还盖住被测界面 ✗）；
+**`default`（AOSP，无 GMS）那套轻得多** ✓ —— 同一台机器上 App 秒开、深链与连接都正常 ✓。
+**本机现在用的是 `acwin2` = `system-images;android-34;default;x86_64`** ✓。
+
+⚠️ 模拟器**自己会把 RAM 抬到 2560 MB** ✓（哪怕 `config.ini` 里写 1536 ✓）——
+本机可见内存只有 5.9 GB ✓，**别和 Gradle 大构建同时跑** ✓。
+另：**`-no-window`（无头）比带窗口轻得多** ✓，截图/输入照常用 `adb` ✓。
+
+### 6.3 编客户端 APK（Windows 上原本是断的，已补 ✓）
+
+`app/` 原来只有 Unix 的 `gradlew` ✗、**没有 `gradlew.bat`** ✗ → Windows 上编不了 ✓。
+现在补上了 ✓（用根工程同一个 Gradle 8.10.2 生成 ✓）：
+
+```powershell
+cd D:\code\aircmd-win
+.\gradlew.bat -p app wrapper                  # 生成 app\gradlew.bat（一次性，已入库）
+cd app
+.\gradlew.bat :androidApp:assembleDebug --console=plain
+# 产物：app\androidApp\build\outputs\apk\debug\androidApp-debug.apk
+& D:\Android\sdk\platform-tools\adb.exe install -r <apk>
+& D:\Android\sdk\platform-tools\adb.exe shell am force-stop dev.aircontrol.app
+```
+
+⚠️ **`adb install -r` 不会重启正在跑的应用** ✗✓（仓库 `scripts/adb-install.sh` 的注释里
+记着这个坑 ✓）→ **装完必须 `force-stop`** ✓，否则你验的是**旧进程里的旧代码** ✗。
+
+### 6.4 起执行端（本机、会话语境正确 ✓）
+
+```powershell
+$env:JAVA_HOME='D:\jdk17'
+D:\code\aircmd-win\daemon\build\install\daemon\bin\daemon.bat `
+    --ws-port 18080 --pin 1808 --home D:\aircontroltest\daemon-win\home
+```
+
+* 输出里**有两行必须看** ✓：`屏幕自检：采到的是真画面 ✓（1366×768）` ✓
+  与 `/screen 前台=…；桌面=**Default** ✓；窗口站=**WinSta0** ✓` ✓；
+* 新设备首次连接要批准 ✓：没有可交互终端就 `echo y > <home>\approve` ✓；
+* **从会话 3（console）启动** ✓ 才是"有真桌面"的那一份 ✓ ——
+  计划任务 / 服务会话里采到的是**空桌面** ✓（见 `deployment.md` §9 ✓）。
+
+## 7. 怎么验"注入真的落地了"（别只看自己的日志 ✓）
+
+判据工具与方法论都在 [verification-handbook.md](verification-handbook.md) §18 ✓：
+**光标采样**（事件进没进系统 ✓）、**自报窗口**（点到没有 / 坐标对不对 / 有没有激活 ✓）、
+**剪贴板回读**（组合键真的落地了吗 ✓），以及"**发之前先把字节 dump 出来**" ✓。
+
+本机的现成工具（测试沙箱 `D:\aircontroltest\scripts\` ✓，不进仓库 ✓）：
+`acws.mjs`（纯标准库 WS 客户端 ✓，可发 click/text/key/scroll ✓）、
+`cursor-sampler.ps1`、`click-target.ps1`（自报窗口 ✓）、`SITest.java`（JNA 隔离实验 ✓）。

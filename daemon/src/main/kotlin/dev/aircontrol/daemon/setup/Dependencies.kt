@@ -36,6 +36,22 @@ data class Dependency(
     val installable: Boolean,
     /** 自动装不了时，给用户一条自己装的路。 */
     val manualHint: String?,
+    /**
+     * 它的**项目主页**（GitHub）✓✓ —— 2026-09-26 用户点名要的 ✓：
+     * "安装的时候不同系统弹出 psmux 或 tmux 安装时要给他们的 github 地址，
+     * 并说明这个是干嘛的。一句简短的话。" ✓
+     *
+     * 为什么要给：用户被我们"替他装了个东西"时，**有权知道那是什么、从哪来的** ✓
+     *（尤其 psmux 是第三方 ✓ —— 我们钉版本、走官方 release ✓，这些都得说得出来 ✓）。
+     */
+    val url: String,
+    /**
+     * **一句简短的话**说明它是干嘛的 ✓（用户原话 ✓）。
+     *
+     * 和 [role] 的区别：role 是摊开讲（可以长 ✓），这句是**一行说完** ✓ ——
+     * 装的那一刻用户只想知道"这是个啥" ✓。
+     */
+    val oneLiner: String,
 ) {
     /** 缺了它时，一句话总结"少什么"。 */
     val missingSummary: String get() = missingCapabilities.joinToString("；")
@@ -54,17 +70,31 @@ object Dependencies {
 
     // ── tmux ─────────────────────────────────────────────────────────────────
 
+    /**
+     * 多路复用器：macOS / Linux 上是 **tmux** ✓，**Windows 上是 psmux** ✓✓
+     *（2026-09-26 用户指正 ✓：tmux 本身没有 Windows 版 ✓，那边原生能跑的是 psmux ✓）。
+     *
+     * 名字、能装不能装、给了什么、缺了什么、项目主页、以及**一句简短的话** ✓
+     * 全部按平台给 ✓ —— 对 Windows 用户说"去装 tmux"是**方向错了** ✓。
+     */
     fun tmux(home: Path = Path.of(System.getProperty("user.home"))): Dependency {
         val present = Tmux.executable(home) != null
+        val windows = Tmux.isWindows()
+        val label = Tmux.displayName(windows)
+
         return Dependency(
             id = "tmux",
-            name = "tmux",
-            role = "会话的底座：它让「会话」能独立于连接活着，也是屏幕画面的来源",
+            name = label,
+            role = if (windows) {
+                "会话的底座（Windows 上的 tmux）：让「会话」能独立于连接活着，也是屏幕画面的来源"
+            } else {
+                "会话的底座：它让「会话」能独立于连接活着，也是屏幕画面的来源"
+            },
             gives = listOf(
                 "新建 / 切换 / 重开会话",
                 "「打开一个智能体」——在同一个会话里再开一个窗口跑别的 CLI",
                 "断线重连后画面还在（手机切后台、换网、锁屏都不丢现场）",
-                "手机上看「实时画面」（那条路读的是 tmux 的屏幕缓冲）",
+                "手机上看「实时画面」（那条路读的是会话的屏幕缓冲）",
             ),
             missingCapabilities = listOf(
                 "新建 / 切换 / 重开会话（会报 E004）",
@@ -73,9 +103,24 @@ object Dependencies {
                 "手机上的「实时画面」",
             ),
             present = present,
-            // 官方静态构建，curl 下来解压就能用：不用 sudo、不用包管理器、无需交互
+            // 官方静态构建（Windows 上是 psmux 的官方 release ✓）：下载解压就能用，
+            // 不用 sudo、不用包管理器、无需交互 ✓
             installable = TmuxInstaller.supported(),
-            manualHint = "也可以自己装：macOS `brew install tmux`；Debian/Ubuntu `sudo apt install tmux`",
+            manualHint = if (windows) {
+                "也可以自己装：winget install marlocarlo.psmux（或 choco / scoop install psmux）"
+            } else {
+                "也可以自己装：macOS `brew install tmux`；Debian/Ubuntu `sudo apt install tmux`"
+            },
+            url = if (windows) {
+                "https://github.com/${TmuxInstaller.PSMUX_REPO}"
+            } else {
+                "https://github.com/${TmuxInstaller.BUILDS_REPO}"
+            },
+            oneLiner = if (windows) {
+                "psmux：Windows 上原生跑的 tmux（不用 WSL）——会话活在后台，断线重连现场还在。"
+            } else {
+                "tmux：终端复用器——会话活在后台，断线重连现场还在，手机看的就是它那块屏。"
+            },
         )
     }
 
@@ -100,6 +145,8 @@ object Dependencies {
             // **做不到真正的免交互** —— 所以只报状态、给命令，不替用户动手
             installable = false,
             manualHint = "官方安装：https://tailscale.com/download —— 两端登同一个账号即可",
+            url = "https://tailscale.com/download",
+            oneLiner = "Tailscale：组网工具——手机用流量也能连回这台机器，不必在同一个 Wi-Fi。",
         )
     }
 

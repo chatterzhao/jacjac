@@ -1,6 +1,7 @@
 package dev.aircontrol.daemon.integration
 
 import dev.aircontrol.daemon.protocol.Capabilities
+import dev.aircontrol.daemon.terminal.Tmux
 
 /**
  * 接入层（architecture.md ADR-8 / docs/integration-strategy.md）。
@@ -51,6 +52,14 @@ enum class AgentIntegration(
      *
      * 直接问一次 `tmux -V` —— 比查 PATH 可靠：PATH 里有但跑不起来（权限、
      * 架构不匹配）的情况也存在。
+     *
+     * ⚠️⚠️ **但不能裸写 `tmux`** ✗✓（2026-09-26 修 ✓，用户指正 ✓）：
+     * ① 我们**自己装的那份在托管目录里**（`~/.aircontrol/bin/tmux.exe` ✓），
+     *    裸写 PATH 上的 `tmux` **看不见它** ✗ → 手机会一直挂着
+     *    「执行端没有 tmux」的提示 ✓，而执行端那边**会话管理明明是好的** ✓✓
+     *    （真机实测就是这么对不上的 ✗）；
+     * ② Windows 上那个东西叫 **psmux** ✓（tmux 本身没有 Windows 版 ✓）——
+     *    名字与查找顺序都在 [Tmux.executable] 里一处说了算 ✓。
      */
     private fun hasTmux(): Boolean =
         runCatching {

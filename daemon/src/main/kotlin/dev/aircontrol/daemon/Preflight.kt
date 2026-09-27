@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon
 
+import dev.aircontrol.daemon.terminal.Tmux
+import dev.aircontrol.daemon.terminal.TmuxInstaller
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.NetworkInterface
@@ -49,6 +51,13 @@ object Preflight {
         val tailscaleIps: List<String>,
         val publicIps: List<String>,
         val hasTmux: Boolean,
+        /**
+         * 这台机器上那个多路复用器**叫什么** ✓（macOS / Linux 是 `tmux` ✓，Windows 是 **`psmux`** ✓）。
+         *
+         * 只用于**文案** ✓ —— 但对 Windows 用户很关键 ✗✓：跟他说"没有 tmux"是**错的方向** ✓，
+         * tmux 压根没有 Windows 版 ✓（2026-09-26 用户指正 ✓）。
+         */
+        val muxName: String = "tmux",
         /** 给用户看的建议行（已经排好序）。 */
         val advice: List<String>,
         /**
@@ -117,6 +126,11 @@ object Preflight {
         // 真的公网地址只能问外面。
         val realPublic = if (probePublic) queryPublicIp() else null
 
+        // ⚠️⚠️ **这里原来裸写了 `ProcessBuilder("tmux", "-V")`** ✗✓（2026-09-26 修 ✓）——
+        // 于是**装在托管位置**的那份（`~/.aircontrol/bin/tmux.exe` ✓）它**看不见** ✓：
+        // 真机实测：psmux 明明装好了、`tmux -V` 手敲也通 ✓，启动横幅却还是"⚠️ 没有 tmux" ✗。
+        // 这正是 [Tmux.executable] 的 KDoc 里点名的那个坑（"明明装好了却用不上"）✗。
+        // 现在统一走那个访问器 ✓ —— 它认识托管路径 ✓、也认识 Windows 上的 `psmux.exe` ✓。
         val hasTmux = runCatching {
             // ⚠️⚠️ **别用裸 `tmux`** ✗✓（2026-09-26 修，用户实测：「当前服务端有 tmux，但是提示没有」✓）：
                 // 裸名字走的是**执行端自己的 PATH** ✗ —— 执行端常被 launchd / ssh / 计划任务拉起 ✓，
@@ -143,6 +157,8 @@ object Preflight {
 
         return Report(
             reach, lan.distinct(), ts.distinct(), publicList, hasTmux,
+            // 名字按平台说 ✓：Windows 上那个东西叫 psmux ✓（别对 Windows 用户说 tmux ✗）
+            Tmux.displayName(),
             advice(reach, lan, ts, publicList),
             // 只有"没有 v4 可用"时才把 v6 单独提一下
             if (ts.isEmpty()) tsV6.distinct() else emptyList(),
@@ -180,7 +196,18 @@ object Preflight {
     private fun tailscaleOctet(ip: String): Int =
         ip.split('.').getOrNull(1)?.toIntOrNull() ?: -1
 
-    private fun advice(
+    /**
+     * 「该走哪条网络路」里**卡片没说到的**那部分 ✓。
+     *
+     * ⚠️ **不再重复地址本身** ✗✓（2026-09-26 改，用户提的 ✓）：地址已经在
+     * **连接信息**那张卡里列全了 ✓（还标了"任何网络可用 / 同一 Wi-Fi 最快" ✓）——
+     * 这里再念一遍"检测到 Tailscale 地址 100.x"就是**同一件事说两遍** ✗，
+     * 用户的话是"打印的信息有些重复的，应该整理分层" ✓。
+     *
+     * 所以这里只留**卡片给不出的动作** ✓：手机端要装 Tailscale ✓、
+     * 公网要放行端口 ✓、以及**一个地址都没找到时**怎么自己查 ✓。
+     */
+    internal fun advice(
         reach: Reach,
         lan: List<String>,
         ts: List<String>,
@@ -188,15 +215,10 @@ object Preflight {
     ): List<String> = buildList {
         when (reach) {
             Reach.TAILSCALE -> {
-                if (ts.isNotEmpty()) {
-                    add("检测到 Tailscale 地址 ${ts.first()} —— 手机也用这个地址最稳。")
-                } else {
-                    add("检测到 Tailscale（只有 IPv6 地址）—— 手机端也要装并登录同一账号。")
+                if (ts.isEmpty()) {
+                    add("检测到 Tailscale，但只有 IPv6 地址 —— 手机端也要装并登录同一账号。")
                 }
                 add("手机端也要装 Tailscale 并登录同一个账号，否则连不上。")
-                if (lan.isNotEmpty()) {
-                    add("如果手机和这台机器在同一个 Wi-Fi，也可以用局域网地址 ${lan.first()}（通常更快）。")
-                }
             }
             Reach.PUBLIC -> {
                 add("这台机器有公网地址 ${pub.first()}（手机在任何网络都能连它）。")
@@ -206,18 +228,19 @@ object Preflight {
                 add("  不确定的话，也可以用 Tailscale，那条路不用碰网络配置。")
             }
             Reach.LAN_ONLY -> {
-                add("只检测到局域网地址 ${lan.firstOrNull() ?: "（无）"}。")
-                add("  · 手机和这台机器在同一个 Wi-Fi → 直接填这个地址就能连。")
-                add("  · 手机在 4G/5G 或在别处 → 连不上，这不是软件的问题。")
-                add("    这种情况用 Tailscale：电脑和手机各装一个、登录同一账号，")
-                add("    然后用 Tailscale 给这台机器的 100.x 地址。")
+                if (lan.isEmpty()) {
+                    // **只有这种情况才教他怎么查地址** ✓ —— 有地址时那是废话 ✓
+                    add("没有找到可用的本机地址（只有回环）。看本机地址的命令：")
+                    add("  macOS:   ipconfig getifaddr en0")
+                    add("  Linux:   ip -4 addr show | grep inet")
+                    add("  Windows: ipconfig | findstr IPv4")
+                } else {
+                    add("只检测到局域网地址 —— 手机在 4G/5G 或不在同一个 Wi-Fi 时连不上。")
+                    add("  那种情况用 Tailscale：电脑和手机各装一个、登录同一账号，")
+                    add("  然后用 Tailscale 给这台机器的 100.x 地址。")
+                }
             }
         }
-        add("")
-        add("看本机地址的命令：")
-        add("  macOS:   ipconfig getifaddr en0")
-        add("  Linux:   ip -4 addr show | grep inet")
-        add("  Windows: ipconfig | findstr IPv4")
     }
 
     /**
@@ -277,24 +300,41 @@ object Preflight {
      * 但**不在这里真的去装** —— 装系统包是改用户环境的事，
      * 交给他自己决定；这里的职责是**说清楚**，不是替他做决定。
      */
+    /**
+     * 把「本机状态」那一段打出来。
+     *
+     * ⚠️ **这里只管环境，不管连接** ✗✓（2026-09-26 改，用户提的"打印信息重复、该分层" ✓）：
+     * 地址、连接码、二维码全部归 **连接信息** 那一节 ✓（见 `Main.printConnectCard` ✓）——
+     * 这一节只说"这台机器现在具备什么能力、缺什么、缺了怎么办" ✓。
+     *
+     * [interactive] 为 true 时**只多说一句**"装完重启即可"，
+     * 但**不在这里真的去装** —— 装系统包是改用户环境的事，
+     * 交给他自己决定；这里的职责是**说清楚**，不是替他做决定。
+     */
     fun print(report: Report, interactive: Boolean) {
-        println()
-        println("[daemon] ── 环境自检 ─────────────────────────────────────")
         if (!report.hasTmux) {
-            println("[daemon] ⚠️ 没有 tmux")
+            val mux = report.muxName
+            val dep = dev.aircontrol.daemon.setup.Dependencies.tmux()
+            println("[daemon] ⚠️ 没有 $mux")
             println("[daemon]    能连、能用单会话，但会话管理用不了：")
             println("[daemon]    新建/切换/重开会话、以及「打开一个智能体」都会报 E004。")
+            // ★ **它是什么 + 项目主页** ✓✓（2026-09-26 用户点名要的 ✓）：一句话 + 一个地址 ✓。
+            // 用户被我们"替他装了个东西"时有权知道那是什么、从哪来 ✓
+            //（Windows 上那个是第三方 psmux ✓ —— 我们钉版本、走官方 release ✓）。
+            println("[daemon]    ${dep.oneLiner}")
+            println("[daemon]    项目主页：${dep.url}")
             println("[daemon]    想用就装一个（不用重装本程序）：")
-            // ⚠️ **Windows 要单独说。**
-            //
-            // 原来这里只列 macOS / Debian / RHEL 三条 —— 而在**真的 Windows 上跑**
-            // 才发现（2026-09-22，用 SSH 连一台 Windows 10 实测）：
-            // **tmux 没有原生 Windows 版**，那三条命令一条都用不上，
-            // 于是 Windows 用户被晾在"想用就装一个"这句后面，不知道该装什么 ✗。
-            val onWindows = System.getProperty("os.name").orEmpty().startsWith("Win", ignoreCase = true)
+            println("[daemon]      · 现在就能装：daemon deps install（不写 PATH、不动系统目录 ✓）")
+            // ⚠️⚠️ **Windows 那段改对了** ✗✓（2026-09-26 ✓，用户指正 ✓）：
+            // 原来教 Windows 用户"去 WSL 里跑执行端" ✗ —— 那是**方向错了** ✓：
+            // WSL 里的 tmux 管的是 **WSL 里的 Linux 进程** ✓，而我们要托管的是
+            // **PowerShell / cmd 会话** ✓。现在 Windows 上有原生选择 ✓：**psmux** ✓
+            //（Rust 重写的 Windows tmux ✓，带 `tmux.exe` 别名 ✓，我们实测过它认得
+            // 我们用的每一条命令 ✓ —— 见 `TmuxInstaller.PSMUX_REPO` ✓）。
+            val onWindows = Tmux.isWindows()
             if (onWindows) {
-                println("[daemon]      Windows: 没有原生 tmux —— 要用会话管理，就在 WSL 里跑执行端：")
-                println("[daemon]               wsl --install   然后进 WSL 装 tmux（sudo apt install tmux）")
+                println("[daemon]      · 自己装：winget install marlocarlo.psmux（或 choco / scoop install psmux）")
+                println("[daemon]      · 下次启动也会**自动**再试一次（装好就用上，不用改配置 ✓）")
                 println("[daemon]      不折腾也行：能连、单会话可用（就是上面那两条限制）。")
                 // ⚠️ **第一次启动的防火墙询问**（2026-09-25 加 ✓）—— 这一条是**用户必然会遇到**的 ✓：
                 //
@@ -316,10 +356,20 @@ object Preflight {
                 println("[daemon]    （装完重新启动本程序即可，不需要别的操作。）")
             }
         } else {
-            println("[daemon] ✓ tmux 已装 —— 会话管理可用")
+            // 名字按平台说 ✓：Windows 上装的那个叫 **psmux** ✓ —— 回一句"tmux 已装"会让人
+            // 以为自己装的 psmux 没被认出来 ✗（用户 2026-09-26 指正 ✓）。
+            println("[daemon]   会话管理：✓ ${report.muxName} 已装")
         }
+        // 连接建议（该走哪条网络路 ✓）**归连接信息那一节** ✓ —— 由调用方在卡片之后打 ✓。
+    }
+
+    /**
+     * 「连接信息」那一节里、**卡片之后**要补的话 ✓（手机端装 Tailscale、公网放行端口…）。
+     *
+     * 单独一个入口是为了让"哪一节说什么"在代码里也看得见 ✓：
+     * 地址/码/二维码 = 卡片 ✓；这里 = 卡片给不出的动作 ✓；环境能力 = [print] ✓。
+     */
+    fun printConnectionNotes(report: Report) {
         report.advice.forEach { println("[daemon] $it") }
-        println("[daemon] ─────────────────────────────────────────────────")
-        println()
     }
 }

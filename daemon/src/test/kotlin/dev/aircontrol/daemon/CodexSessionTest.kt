@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon
 
+
+import dev.aircontrol.daemon.JavaExecutable
 import dev.aircontrol.daemon.agent.ServerRequest
 import dev.aircontrol.daemon.agent.acp.AcpApproval
 import dev.aircontrol.daemon.agent.codex.CodexEvent
@@ -32,7 +34,7 @@ import kotlin.test.assertTrue
  */
 class CodexSessionTest {
 
-    private fun javaBin() = File(System.getProperty("java.home"), "bin/java").absolutePath
+    private fun javaBin() = JavaExecutable.path()
 
     /**
      * 起一个假的 codex app-server。

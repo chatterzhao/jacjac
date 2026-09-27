@@ -32,11 +32,36 @@ V="9.9.9"
 mkdir -p "$TMP/app"
 printf 'class Demo { // %s }\n' "$SECRET" > "$TMP/app/Demo.class"
 mkdir -p "$TMP/dir"
-(cd "$TMP/app" && zip -q "$TMP/dir/daemon.jar" Demo.class)
+# ⚠️ **不能用 `zip`** ✗✓（2026-09-26 实测 ✓）：Windows 的 Git Bash **不带 `zip`** ✓ →
+# `zip: command not found` → jar 没造出来 → 扫描器扫了个空目录 ✓ →
+# 报"**它放行了**"✗ —— 看起来像"安全闸被改弱了" ✓，而真相是**这项检查压根没跑** ✗。
+# 用 python 打（标准库 ✓，两个平台都有 ✓ —— 这个仓库的守卫本来就依赖 python ✓）。
+# ⚠️ 写 `python3` 而不是 `python` ✗✓（2026-09-26 修 ✓，macOS 上实测 ✓）：
+# **全仓约定是 `python3`** ✓ —— Windows 上 `python3` 往往不存在 ✗，由 `scripts/lib-os.sh`
+# 补一个同名函数顶上 ✓（见那里的注释 ✓）。而裸写 `python` 在 **macOS 上不存在** ✗ →
+# 这一行失败 → jar 没造出来 → 扫描器扫了个空目录 → 报"它放行了" ✗
+# —— 看起来像"**安全闸被改弱了**" ✗，和上面 `zip` 那个坑**一模一样** ✓。
+python3 - "$TMP/app/Demo.class" "$TMP/dir/daemon.jar" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as z:
+    z.write(sys.argv[1], "Demo.class")
+PY
 cp "$TMP/dir/daemon.jar" "$TMP/aircontrol-daemon-macos11+-silicon-${V}.zip"
 rm -rf "$TMP/app"
 
 fail=0
+skip_pub=0
+
+# ⚠️ **发布闸那半在缺工具时明确跳过** ✗✓（2026-09-26 实测 ✓）：
+# 它要 `gh`（GitHub CLI ✓）才能走完 ✓，而 Windows 上默认**没装** ✓ →
+# 于是它失败的原因**永远**是"缺少 gh"✗ → 本脚本报"两个扫描器行为不一致"✗ ——
+# 那看起来像"安全闸被改弱了" ✓，其实**发布闸那一半压根没跑** ✗（构建期那一半是真跑了的 ✓）。
+# 所以：缺 gh 就把那一半标成**跳过**并说清 ✓，别把它算成不一致 ✗。
+if ! command -v gh >/dev/null 2>&1; then
+    skip_pub=1
+    echo "⚠️  本机没有 \`gh\`（GitHub CLI）—— **发布闸那一半跳过** ✓" >&2
+    echo "    （构建期扫描器那一半照跑 ✓；装了 gh 之后这里会自动恢复对比 ✓）" >&2
+fi
 
 echo "── ① 构建期扫描器（check-artifact-safe.sh）"
 if ./scripts/check-artifact-safe.sh "$TMP/dir" >"$TMP/o1" 2>&1; then
@@ -51,7 +76,9 @@ echo "── ② 发布前扫描器（publish-public.sh 的 security_gate）"
 # publish-public.sh 要一个产物目录；里面放那个含敏感串的 zip
 mkdir -p "$TMP/arts"
 cp "$TMP/aircontrol-daemon-macos11+-silicon-${V}.zip" "$TMP/arts/"
-if ./scripts/publish-public.sh "$V" --dir "$TMP/arts" --dry-run >"$TMP/o2" 2>&1; then
+if [ "$skip_pub" = "1" ]; then
+    echo "   ⏭  跳过（本机没有 gh ✓）"
+elif ./scripts/publish-public.sh "$V" --dir "$TMP/arts" --dry-run >"$TMP/o2" 2>&1; then
     echo "   ❌ 它放行了 —— 种进去的敏感串没被拦住" >&2
     tail -5 "$TMP/o2" | sed 's/^/     /' >&2
     fail=1
@@ -81,7 +108,9 @@ if ./scripts/check-artifact-safe.sh "$TMP/ip/AirControl-test-${V}.dmg" >"$TMP/i1
 else
     echo "   ✓ 构建期扫描器拦住了"
 fi
-if ./scripts/publish-public.sh "$V" --dir "$TMP/ip" --dry-run >"$TMP/i2" 2>&1; then
+if [ "$skip_pub" = "1" ]; then
+    echo "   ⏭  发布闸跳过（本机没有 gh ✓）"
+elif ./scripts/publish-public.sh "$V" --dir "$TMP/ip" --dry-run >"$TMP/i2" 2>&1; then
     echo "   ❌ 发布闸放行了一个真 IP" >&2; fail=1
 elif grep -q "真实 IP" "$TMP/i2"; then
     echo "   ✓ 发布闸拦住了"

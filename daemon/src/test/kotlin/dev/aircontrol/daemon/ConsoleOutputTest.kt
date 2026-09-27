@@ -10,7 +10,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * 执行端输出的编码：**重定向时切 UTF-8，交互式不动**。
+ * 执行端输出的编码：**重定向时切 UTF-8；交互式按控制台代码页显式设一次**。
  *
  * ## 这条守的是什么
  *
@@ -18,18 +18,20 @@ import kotlin.test.assertTrue
  * ANSI 代码页编码，中文变成 GBK 字节；而现代工具都按 UTF-8 读 → 满屏乱码。
  * 典型触发：`bin\daemon.bat > log.txt`、ssh 里跑、任务计划/服务方式启动。
  *
- * 反过来，**交互式控制台绝不能动** —— 用户的控制台还是 936，
- * 我们输出 UTF-8 反而会把本来正常的配对卡片弄成乱码。
+ * 交互式那条**也踩过一次** ✓（2026-09-25，用户实测"双击后几乎是乱码" ✓）：
+ * **JDK 18 以后 stdout 默认是 UTF-8** ✗，而控制台是 GBK ✓ →
+ * "有终端就什么都不做"**恰恰**会乱码 ✓。所以现在：有终端 → **按控制台代码页显式设** ✓；
+ * 问不到代码页 → 维持现状 ✓（不硬编、不猜 ✓）。
  *
  * ## ⚠️ 这组测试**测不到**的部分（说清楚，免得以为是全覆盖）
  *
- * "Windows 上 Java 默认真的用 GBK" 这件事，**本机（macOS）复现不出来**：
- * 试过 `-Dfile.encoding=GBK` 和 `-Dsun.stdout.encoding=GBK`，macOS 上 JVM 的
- * `System.out` 都还是 UTF-8 —— 换不动。
+ * "Windows 上 Java 默认真的用 GBK" 这件事，在非 Windows 机器上**复现不出来**：
+ * 试过 `-Dfile.encoding=GBK` 和 `-Dsun.stdout.encoding=GBK`，JVM 的 `System.out` 都还是 UTF-8。
  *
  * 所以那一点是靠**真机前后对比**验的（有 Windows 主机时做的）：
  * 修之前 ssh 抓下来是 `[daemon] ������ʼ`，修之后是完整可读的中文。
- * 这里只锁住两件能在本机确定性验证的事：**流真是 UTF-8**、**有控制台时不动它**。
+ * 这里锁住的是能在**任何**机器上确定性验证的两件事：**流真是 UTF-8 / GBK 字节**、
+ * **两条分支各自的行为**（都用注入的参数 ✓，不依赖宿主的控制台 ✓）。
  */
 class ConsoleOutputTest {
 
@@ -56,18 +58,64 @@ class ConsoleOutputTest {
     }
 
     /**
-     * **有真终端时一个字都不能动。**
+     * ⭐⭐ **控制台不是 UTF-8 → 把它拨到 65001，并且我们的流也是 UTF-8** ✓✓
+     *（这条契约 2026-09-26 又改过一次 ✗✓ —— 见下面那段实测 ✓）。
      *
-     * 这条是安全阀：动了就会把交互式控制台里的中文（尤其配对卡片）弄成乱码，
-     * 而那正是用户唯一能拿到连接码的地方。
+     * 实测（用户一眼看出来的 ✓）：`daemon.bat` 起来的窗口里，
+     * ASCII 部分清清楚楚 ✓（`aircontrol://connect?host=…&port=18080#pin=2430` ✓），
+     * 中文全是 `鎵ц绔?` 那一族 ✓ —— 把「执行端」的 UTF-8 字节按 GBK 解，正是 `鎵ц绔?` ✓，
+     * 也就是说：**我们写的是 UTF-8，而窗口按 GBK 在解** ✗。
+     *
+     * 为什么老判据会走到这一步 ✗：那条判据是 `System.console() != null` ✓ ——
+     * 而它要求 **stdin 与 stdout 都是终端** ✓；从别的程序里拉起来（`Start-Process` ✓、
+     * 服务方式 ✓）时 stdin 往往是被重定向的 ✗ → `console()` 是 **null** ✓ →
+     * 于是按"没控制台"那一支走 ✓ → UTF-8 字节写进 GBK 窗口 ✓ → 窗口里还是乱码 ✓。
+     *
+     * 所以现在不再靠那个判据 ✓：**只看控制台代码页** ✓ ——
+     * 不是 65001 就拨过去（`SetConsoleOutputCP`）✓，同时我们的流一律 UTF-8 ✓，
+     * **两边永远一致** ✓。
      */
     @Test
-    fun `有控制台时不碰 System_out`() {
+    fun `控制台不是 UTF-8 时拨到 65001 且我们的流是 UTF-8`() {
         val before = System.out
-        val changed = ConsoleOutput.normalize(consolePresent = true)
+        val beforeErr = System.err
+        val asked = mutableListOf<Int>()
+        try {
+            val changed = ConsoleOutput.normalize(codePage = 936, setCodePage = { asked.add(it); true })
 
-        assertFalse(changed, "有控制台时不该报告切了编码")
-        assertSame(before, System.out, "有控制台时 System.out 必须原样不动")
+            assertTrue(changed, "应当报告动过（拨了控制台 / 换了流）✓")
+            assertEquals(listOf(ConsoleOutput.UTF8_CODE_PAGE), asked, "必须把控制台拨到 65001 ✓（935/936 那种 GBK 窗口才对得上）")
+            assertTrue(System.out !== before, "System.out 应当换成 UTF-8 的流 ✓")
+            assertTrue(System.err !== beforeErr, "System.err 也一样 ✓")
+        } finally {
+            System.setOut(before)
+            System.setErr(beforeErr)
+        }
+    }
+
+    /**
+     * **本来就是 65001** → 不重复拨 ✗（拨一次会清屏/影响同窗口的其他程序 ✓，没必要就别动 ✓）；
+     * **问不到代码页**（非 Windows ✓ / 被重定向 ✓）→ 也拨不了 ✓，但**流仍然是 UTF-8** ✓
+     * —— 这两条合起来就是"只写一种编码、能一致就让它一致" ✓。
+     */
+    @Test
+    fun `已经是 UTF-8 或问不到代码页时不拨，但流仍是 UTF-8`() {
+        val before = System.out
+        val beforeErr = System.err
+        try {
+            val asked = mutableListOf<Int>()
+            ConsoleOutput.normalize(codePage = ConsoleOutput.UTF8_CODE_PAGE, setCodePage = { asked.add(it); true })
+            assertTrue(asked.isEmpty(), "本来就是 65001 就不该再拨 ✗：$asked")
+
+            val asked2 = mutableListOf<Int>()
+            val changed = ConsoleOutput.normalize(codePage = null, setCodePage = { asked2.add(it); true })
+            assertTrue(asked2.isEmpty(), "问不到代码页就拨不了 ✗：$asked2")
+            assertTrue(changed, "但流仍然要换成 UTF-8 ✓（重定向到文件/管道时这正是对的 ✓）")
+            assertTrue(System.out !== before, "System.out 应当是新的 UTF-8 流 ✓")
+        } finally {
+            System.setOut(before)
+            System.setErr(beforeErr)
+        }
     }
 
     /** 没控制台时应当报告"切了"（并真的换成 UTF-8 的流）。 */
@@ -76,7 +124,7 @@ class ConsoleOutputTest {
         val before = System.out
         val beforeErr = System.err
         try {
-            val changed = ConsoleOutput.normalize(consolePresent = false)
+            val changed = ConsoleOutput.normalize(codePage = null, setCodePage = { true })
             assertTrue(changed, "重定向时应当切到 UTF-8")
             assertTrue(System.out !== before, "应当换掉了 System.out")
             assertTrue(System.err !== beforeErr, "应当换掉了 System.err")
@@ -87,15 +135,14 @@ class ConsoleOutputTest {
         }
     }
 
-    /** 默认参数走的是进程级事实（测试 JVM 里 stdout 被 Gradle 接走 ⇒ 无控制台）。 */
+    /** 默认参数读的是**进程级事实**（测试 JVM 里 stdout 被 Gradle 接走 ⇒ 问得到/问不到都行，但流必须换 ✓）。 */
     @Test
     fun `默认参数读的是进程事实`() {
         val before = System.out
         val beforeErr = System.err
         try {
-            // 测试 JVM 的 stdout 是 Gradle 的管道，所以这里必然"没控制台"
             val changed = ConsoleOutput.normalize()
-            assertTrue(changed, "测试环境的 stdout 是管道，应当被判为无控制台")
+            assertTrue(changed, "无论如何都该把流换成 UTF-8 ✓（测试环境的 stdout 是 Gradle 的管道 ✓）")
         } finally {
             System.setOut(before)
             System.setErr(beforeErr)
@@ -103,40 +150,26 @@ class ConsoleOutputTest {
     }
 
     /**
-     * ★★ **有真终端时也必须显式设一次** ✓✓（2026-09-25 加，用户实测"执行 bat 后几乎是乱码" ✓）。
-     *
-     * 为什么值得单测 ✓：原来那条路是 `if (consolePresent) return false` ✗ ——
-     * 等于假设"有终端时 JVM 会按控制台代码页来" ✓，而 **JDK 18 以后默认 stdout 是 UTF-8** ✗，
-     * 控制台却是 **GBK(936)** ✓ → 双击运行时满屏乱码 ✓。
-     *
-     * 判据用**字节** ✓，不用肉眼看控制台：「中」在 GBK 里是 `D6 D0` ✓，
-     * 在 UTF-8 里是 `E4 B8 AD` ✗ —— 这两个字节就是"乱码与否"的分界 ✓。
+     * **字节判据**：UTF-8 与 GBK 的「中」不是同一串 ✓ ——
+     * 这是"乱码长什么样"的可复算判据 ✓（用户看到的窗口里就是前者被当成了后者 ✓）。
      */
     @Test
-    fun `有真终端时按控制台代码页设输出`() {
-        val savedOut = System.out
-        val savedErr = System.err
-        try {
-            assertTrue(
-                ConsoleOutput.normalize(consolePresent = true, codePage = 936),
-                "有真终端也必须显式设一次 ✓（否则 JDK18+ 的 UTF-8 默认值会和控制台的 GBK 打架 ✗）",
-            )
-            // 问不到代码页时**不硬编、不猜** ✓，维持现状 ✓
-            assertFalse(
-                ConsoleOutput.normalize(consolePresent = true, codePage = null),
-                "问不到控制台代码页就维持现状 ✓",
-            )
-            // 核心主张：按这个字符集写出来的中文，确实是 **GBK 字节** ✓
-            val sink = java.io.ByteArrayOutputStream()
-            ConsoleOutput.printStream(sink, java.nio.charset.Charset.forName("cp936")).print("中")
-            assertTrue(
-                byteArrayOf(0xD6.toByte(), 0xD0.toByte()).contentEquals(sink.toByteArray()),
-                "「中」在 GBK 里必须是 D6 D0 ✓（UTF-8 是 E4 B8 AD ✗ —— 那在 GBK 控制台上就是乱码 ✓）",
-            )
-        } finally {
-            System.setOut(savedOut)
-            System.setErr(savedErr)
-        }
-    }
+    fun `两个编码的中文字节确实不同（乱码判据）`() {
+        val sinkUtf8 = java.io.ByteArrayOutputStream()
+        ConsoleOutput.utf8PrintStream(sinkUtf8).print("中")
+        val utf8 = sinkUtf8.toByteArray()
+        assertTrue(
+            byteArrayOf(0xE4.toByte(), 0xB8.toByte(), 0xAD.toByte()).contentEquals(utf8),
+            "「中」在 UTF-8 里必须是 E4 B8 AD ✓",
+        )
 
+        val sinkGbk = java.io.ByteArrayOutputStream()
+        ConsoleOutput.printStream(sinkGbk, java.nio.charset.Charset.forName("gbk")).print("中")
+        val gbk = sinkGbk.toByteArray()
+        assertTrue(
+            byteArrayOf(0xD6.toByte(), 0xD0.toByte()).contentEquals(gbk),
+            "「中」在 GBK 里是 D6 D0 ✓ —— 两个不一样，所以「写错了编码」一定会花 ✓",
+        )
+        assertFalse(utf8.contentEquals(gbk), "两串必须不同 ✓")
+    }
 }

@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon
 
+
+import dev.aircontrol.daemon.JavaExecutable
 import dev.aircontrol.client.protocol.AcpEvent
 import dev.aircontrol.client.protocol.AcpHistory
 import dev.aircontrol.client.protocol.AcpState
@@ -61,7 +63,7 @@ class CodexWiringE2ETest {
     private val decisionFile: File = File(sandbox, "codex-decision.txt").apply { delete() }
 
     private fun fakeCodexSpec(): AgentSpec = AgentSpec(
-        command = File(System.getProperty("java.home"), "bin/java").absolutePath,
+        command = JavaExecutable.path(),
         label = "假 Codex",
         // `appServerCommand()` = command + 这里这些 —— 与真实调用**同构**
         appServerArgs = listOf(
@@ -79,6 +81,12 @@ class CodexWiringE2ETest {
             pin = PinCode(fixed = PIN),
             gate = testGate.gate,
             tmux = TmuxSession("aircontrol-codex-e2e-${ProcessHandle.current().pid()}"),
+            // ⚠️ **工作目录要显式给** ✓（2026-09-26 加 ✓）：在 macOS 上是 **tmux** 提供的
+            //（会话的 `pane_current_path` = 测试 JVM 的 cwd ✓），而 **Windows 上没有 tmux** ✗ →
+            // 不给的话它会一路退到**家目录** ✓，于是这条用例去搜 `C:\Users\<你>` ✗
+            //（实测：搜出来一堆 `AppData\Local\Microsoft\Edge\…` ✓）。
+            // 给成 `user.dir`（= 模块目录 ✓）就等于把 tmux 在 POSIX 上提供的那件事显式补上 ✓。
+            cwd = System.getProperty("user.dir"),
             registry = SessionRegistry(File(sandbox, "sessions.tsv")),
             agentProvider = AgentProvider(listOf(fakeCodexSpec())),
             devices = DeviceTokens(File(sandbox, "devices.tsv")),
@@ -92,10 +100,18 @@ class CodexWiringE2ETest {
     companion object {
         const val PIN = "135790"
         const val DEVICE_ID = "codex-e2e-device"
-        // ⚠️ 要比 runTest 的默认超时（10s）**短**：否则 awaitIn 还没来得及报
-        // "我等的是什么、已经收到了什么"，runTest 就先抛 UncompletedCoroutinesError ✗
-        // （那样只能看到"没跑完"，看不到原因 —— 排查时间全花在这上面）。
-        const val TIMEOUT_MS = 8_000L
+        // ⚠️⚠️ **这一条 2026-09-26 从 8 秒放到 60 秒** ✗✓ —— 两条理由，都是实测出来的 ✓：
+        //
+        // ① **原来那个 8 秒是给 `runTest` 让路的** ✓（它的默认超时 10 秒 ✓，短一点才能
+        //    先打印"我等的是什么、已经收到了什么" ✓）。而这个类**早就改成 `runBlocking`** 了 ✓
+        //    （真实调度器 + 真实时间 ✓，见 `runWithSession` ✓）→ 那个上界**不存在了** ✓，
+        //    8 秒纯粹是**从别处抄来的** ✓。
+        // ② 这条链路里有**两个 JVM 子进程**要起 ✓（假 codex 自己是一个 JVM ✓；
+        //    Windows 上还要现场拉起 psmux 的 server ✓）—— 在 2 核机器上，
+        //    **光起进程就能吃掉好几秒** ✓，于是"会话就绪"经常赶不上 8 秒 ✗
+        //（真机实测：同一个类从 0 红变成 6 红 ✓，而每条单独跑都过 ✓）。
+        //    60 秒与 `AcpWiringE2ETest` 对齐 ✓ —— 那个数是被"卡死"验过的 ✓（不是被"慢"逼出来的 ✓）。
+        const val TIMEOUT_MS = 60_000L
         const val STOP_GRACE_MS = 1_000L
         const val STOP_TIMEOUT_MS = 5_000L
     }
@@ -162,7 +178,10 @@ class CodexWiringE2ETest {
     @Test
     fun `app-server 型的 CLI 在列表里也算结构化`() = runWithSession { _, seen ->
         val agents = awaitIn(seen, "Agents") { it as? Agents }
-        val fake = agents.available.firstOrNull { it.command.endsWith("java") }
+        // ⚠️ 用**文件名开头**匹配，别用 `endsWith("java")` ✗✓（2026-09-26 ✓）：
+        // Windows 上假 codex 的命令是 `…\bin\java.exe` ✓ —— `endsWith("java")` 会漏掉它 ✓
+        //（真机实测：列表里明明有它 ✓，断言却报"空" ✗ —— 因为过滤那一步先把它筛掉了 ✓）。
+        val fake = agents.available.firstOrNull { File(it.command).name.startsWith("java") }
         assertTrue(fake != null, "假 codex 应当在列表里：${agents.available.map { it.command }}")
         assertTrue(
             fake.acp,
@@ -291,7 +310,9 @@ class CodexWiringE2ETest {
         assertEquals("Codex", res.query, "回来的结果要带着是哪次查询（手机可能连发几次）")
         assertTrue(res.paths.isNotEmpty(), "应当有候选：$res")
         assertTrue(
-            res.paths.all { it.startsWith("/") },
+            // ⚠️ **不能断言 `startsWith("/")`** ✗✓（POSIX 专属 ✓）：Windows 的绝对路径长这样
+            // `C:\Users\…\CodexSession.kt` ✓ —— 用 `File(...).isAbsolute` 才是两边都对的说法 ✓。
+            res.paths.all { java.io.File(it).isAbsolute },
             "路径必须是绝对的（协议给的是相对 root 的）：${res.paths}",
         )
         assertTrue(

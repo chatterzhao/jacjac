@@ -21,15 +21,41 @@ class PreflightTest {
     }
 
     @Test
-    fun `无论哪种网络环境，都告诉用户怎么查本机地址`() {
-        // 这条是**可用性断言**：用户最常问的就是"我该填什么地址"，
-        // 所以无论检测到什么，都得给命令。
-        val r = Preflight.inspect()
-        val joined = r.advice.joinToString("\n")
+    fun `查地址的命令只在"一个地址都没有"时才给`() {
+        // ⚠️ **这条断言 2026-09-26 改过** ✗✓（用户提的"打印信息重复、该分层"✓）：
+        // 原来要求"无论检测到什么，建议里都要有查地址的命令" ✓ ——
+        // 而地址**已经列在「连接信息」那张卡里**了 ✓（还标了哪条最快 ✓），
+        // 再念一遍命令就是**同一件事说两遍** ✗。
+        // 现在：**有可用地址时不给命令** ✓；**只剩回环时才教他怎么查** ✓。
+        val withAddresses = Preflight.advice(
+            Preflight.Reach.TAILSCALE,
+            lan = listOf("192.168.43.160"),
+            ts = listOf("100.98.221.122"),
+            pub = emptyList(),
+        ).joinToString("\n")
+        assertFalse(
+            withAddresses.contains("ipconfig getifaddr") || withAddresses.contains("ip -4 addr"),
+            "有地址时不该再给查地址的命令（那是重复 ✗）：\n$withAddresses",
+        )
+        assertFalse(
+            withAddresses.contains("192.168.43.160") || withAddresses.contains("100.98.221.122"),
+            "地址已经在卡片里了，建议里不该再念一遍 ✗：\n$withAddresses",
+        )
         assertTrue(
-            joined.contains("ipconfig getifaddr") || joined.contains("ip -4 addr") ||
-                joined.contains("ipconfig | findstr"),
-            "建议里必须包含查地址的命令，实际：\n$joined",
+            withAddresses.contains("Tailscale"),
+            "但**手机端也要装 Tailscale** 这句必须留着 —— 那是卡片给不出的动作 ✓：\n$withAddresses",
+        )
+
+        val noAddress = Preflight.advice(
+            Preflight.Reach.LAN_ONLY,
+            lan = emptyList(),
+            ts = emptyList(),
+            pub = emptyList(),
+        ).joinToString("\n")
+        assertTrue(
+            noAddress.contains("ipconfig getifaddr") || noAddress.contains("ip -4 addr") ||
+                noAddress.contains("ipconfig | findstr"),
+            "**一个地址都没找到**时必须给查地址的命令，否则用户无从下手 ✗：\n$noAddress",
         )
     }
 
@@ -98,10 +124,35 @@ class PreflightTest {
         val out = buf.toString("UTF-8")
         // 说清"什么会坏"而不是"缺个东西"
         assertTrue(out.contains("E004"), "要说清用不了什么：\n$out")
-        // 三个平台的安装命令都要给（用户可能在任何平台上）
-        assertTrue(out.contains("brew install tmux"), "缺 macOS 的安装命令")
-        assertTrue(out.contains("apt install tmux"), "缺 Debian/Ubuntu 的安装命令")
-        assertTrue(out.contains("dnf install tmux"), "缺 RHEL 系的安装命令")
+        // ⚠️ **安装指引是"按本机平台给"** ✓✓（2026-09-26 修 ✓，见 roadmap #39 ✓）：
+        // 原来要求**三个平台的命令都打印** ✗（`brew`/`apt`/`dnf` 一起上 ✓）——
+        // 而 Windows 上给用户看 `brew install tmux` 是**噪音** ✗（敲了只会得到"命令不存在" ✓）。
+        // 现在产品按平台给一条**能走通**的路 ✓，所以断言也跟着按平台来 ✓ —— 判据没变松 ✓：
+        // **那一条必须真的说清怎么装** ✓。
+        //
+        // ⚠️⚠️ **Windows 那一条 2026-09-26 又改了一次** ✗✓（用户指正 ✓）：
+        // 原来断言的是「必须指到 WSL」✗ —— 那是**方向错了** ✓：WSL 里的 tmux 管的是
+        // WSL 里的 Linux 进程 ✓，而我们要托管的是 **PowerShell / cmd 会话** ✓。
+        // 现在 Windows 上的正路是 **psmux** ✓（原生 Windows tmux ✓，我们逐条实测过 ✓）。
+        val os = System.getProperty("os.name").orEmpty()
+        when {
+            os.startsWith("Win", ignoreCase = true) -> {
+                assertTrue(
+                    out.contains("psmux"),
+                    "Windows 上必须给 psmux 那条路（原生、能托管 PowerShell 会话）✓：\n$out",
+                )
+                assertFalse(
+                    out.contains("wsl --install"),
+                    "**别再教人去 WSL** ✗ —— 那边的 tmux 管不了 Windows 会话，方向是错的 ✓：\n$out",
+                )
+            }
+            os.startsWith("Mac", ignoreCase = true) ->
+                assertTrue(out.contains("brew install tmux"), "macOS 上要给 brew 那条 ✓：\n$out")
+            else -> {
+                assertTrue(out.contains("apt install tmux"), "Debian/Ubuntu 上要给 apt 那条 ✓：\n$out")
+                assertTrue(out.contains("dnf install tmux"), "RHEL 系上要给 dnf 那条 ✓：\n$out")
+            }
+        }
     }
 }
 

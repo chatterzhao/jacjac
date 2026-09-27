@@ -17,11 +17,58 @@ import kotlin.test.assertTrue
  */
 class ClaudeOnceTest {
 
+    /**
+     * 造一个"像 claude 的命令行" ✓。
+     *
+     * ⚠️ **Windows 上不能写 `#!/bin/sh` 脚本** ✗✓（2026-09-26 真机实测 ✓：
+     * `CreateProcess error=193, %1 不是有效的 Win32 应用程序` ✓）——
+     * 但**能直接起 `.cmd`** ✓✓（实测过：Java 的 `ProcessBuilder` 认它 ✓，
+     * 所以这条路**不需要** `cmd /c` 包一层 ✓）。
+     *
+     * 于是：能跑 `sh` 的机器走原来那套 ✓；跑不了的（Windows 默认环境）把**同一段 body**
+     * 翻成 `cmd` 写法 ✓ —— 这样"起进程 / 解析 stream-json / 收 stderr / 超时杀掉"
+     * 这几条链在**两个平台上都真的被验到了** ✓，而不是在 Windows 上静默降级成"跳过" ✗。
+     *
+     * 翻译只覆盖**本文件用到的那四种**写法 ✓（不做通用 shell 翻译 ✗ —— 那种东西一定会漂 ✓）。
+     */
     private fun fakeClaude(body: String): String {
-        val f = File(Files.createTempDirectory("fake-claude").toFile(), "claude")
-        f.writeText("#!/bin/sh\n$body\n")
-        f.setExecutable(true)
-        return f.absolutePath
+        val dir = Files.createTempDirectory("fake-claude").toFile()
+        // ⚠️ 判据是"**能不能直接把 shebang 脚本当可执行文件起**" ✗✓（不是"PATH 上有没有 sh" ✗）：
+        // 装了 Git for Windows 的机器上 `sh` 在 ✓，而 `ProcessBuilder("<脚本>")` 照样 193 ✗
+        //（真机实测：换了判据之后这四条才真的转绿 ✓）。
+        if (TestTools.canExecShebangScripts) {
+            return File(dir, "claude").apply {
+                writeText("#!/bin/sh\n$body\n")
+                setExecutable(true)
+            }.absolutePath
+        }
+        val lines = body.trimIndent().lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val script = if (lines.any { it.startsWith("while ") }) floodScript() else lines.joinToString("\r\n") { translateToCmd(it) }
+        return File(dir, "claude.cmd").apply {
+            writeText("@echo off\r\n$script\r\n")
+        }.absolutePath
+    }
+
+    /** 「写 200KB stderr」那条夹具的 `cmd` 版 ✓（一样的量、一样的最后一行结论 ✓）。 */
+    private fun floodScript(): String = """
+        set i=0
+        :_body
+        echo stderr 第 %i% 行：这是一些足够长的噪音，用来把管道缓冲区写满 1>&2
+        set /a i+=1
+        if %i% lss 4000 goto _body
+        echo {"type":"result","is_error":false,"result":"ok","total_cost_usd":0}
+    """.trimIndent().replace("\n", "\r\n")
+
+    /** 把夹具里那几种 shell 写法翻成 `cmd` ✓（逐条对应 ✓，见 [fakeClaude] 的注释 ✓）。 */
+    private fun translateToCmd(line: String): String = when {
+        // `exit 1` → `exit /b 1`（用 /b，不然会把整个 cmd 宿主一起结束 ✗）
+        line == "exit 1" -> "exit /b 1"
+        // `sleep 30` → 用 ping 当定时器（Windows 上没有 sleep 命令 ✓）
+        line.startsWith("sleep ") ->
+            "ping -n ${line.removePrefix("sleep ").trim().toInt() + 1} 127.0.0.1 >nul"
+        // `echo '{json}'` → cmd 的 echo 会把单引号原样打出来 ✗ → 去掉外层单引号 ✓
+        line.startsWith("echo ") -> "echo " + line.removePrefix("echo ").trim().removeSurrounding("'")
+        else -> line
     }
 
     @Test

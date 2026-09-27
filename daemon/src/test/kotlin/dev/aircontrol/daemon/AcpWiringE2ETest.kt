@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon
 
+
+import dev.aircontrol.daemon.JavaExecutable
 import dev.aircontrol.client.protocol.AcpEvent
 import dev.aircontrol.client.protocol.AcpHistory
 import dev.aircontrol.client.protocol.AcpState
@@ -63,7 +65,7 @@ class AcpWiringE2ETest {
      *（靠环境变量 ✓ —— 这也正是 `AgentSpec.env` 那个字段存在的理由之一 ✓）。
      */
     private fun fakeAgentSpec(noImage: Boolean = false, promptFile: File? = null): AgentSpec = AgentSpec(
-        command = File(System.getProperty("java.home"), "bin/java").absolutePath,
+        command = JavaExecutable.path(),
         label = "假 ACP agent",
         acpArgs = listOf(
             "-cp", System.getProperty("java.class.path"),

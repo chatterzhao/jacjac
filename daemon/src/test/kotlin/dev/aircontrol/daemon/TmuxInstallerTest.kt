@@ -46,12 +46,38 @@ class TmuxInstallerTest {
     }
 
     /**
-     * **Windows 必须返回 null** —— 官方没有 Windows 构建，那边本来也没有 tmux。
-     * 返回一个不存在的文件名只会让用户等到一个 404。
+     * **Windows 走 psmux** ✓✓（2026-09-26 改 ✓，用户指正 ✓）。
+     *
+     * 这条原来断言的是「Windows 返回 null」✗ —— 那时 Windows 上确实没有多路复用器 ✓
+     *（tmux 是 POSIX 程序，官方不发 Windows 构建 ✓）。现在有 **psmux** 了 ✓：
+     * Rust 重写的 Windows tmux ✓，带 `tmux.exe` 别名 ✓，我们**逐条实测过**
+     * 执行端真正会发的那些命令 ✓（见 [TmuxInstaller.PSMUX_REPO] 的 KDoc ✓）。
+     *
+     * ⚠️ 命名规则和 tmux 那条**不一样** ✗✓：psmux 的文件名**带 `v`**（`psmux-v3.3.8-windows-x64.zip` ✓），
+     * 而官方 tmux 的**不带**（`tmux-3.7c-…` ✓）—— 凭印象拼必错一个 ✓，所以两个都钉在用例里 ✓。
      */
     @Test
-    fun `Windows 与不认识的架构返回 null`() {
-        assertNull(TmuxInstaller.assetName("v3.7c", "Windows 11", "amd64"))
+    fun `Windows 用 psmux 的产物名（带 v，且是 zip）`() {
+        assertEquals("psmux-v3.3.8-windows-x64.zip", TmuxInstaller.assetName("v3.3.8", "Windows 11", "amd64"))
+        assertEquals("psmux-v3.3.8-windows-arm64.zip", TmuxInstaller.assetName("v3.3.8", "Windows 10", "aarch64"))
+    }
+
+    /** 仓库也要按平台挑 ✓：Windows 是 `psmux/psmux` ✓，其余是 tmux 官方 ✓。 */
+    @Test
+    fun `下载地址按平台挑仓库`() {
+        assertTrue(
+            TmuxInstaller.downloadUrl("v3.3.8", "psmux-v3.3.8-windows-x64.zip", "Windows 11")
+                .startsWith("https://github.com/psmux/psmux/releases/download/"),
+        )
+        assertTrue(
+            TmuxInstaller.downloadUrl("v3.7c", "tmux-3.7c-linux-x86_64.tar.gz", "Linux")
+                .startsWith("https://github.com/tmux/tmux-builds/releases/download/"),
+        )
+    }
+
+    /** 不认识的平台/架构**仍然要返回 null** ✓ —— 那才是"这个平台官方没有构建" ✓。 */
+    @Test
+    fun `不认识的平台与架构返回 null`() {
         assertNull(TmuxInstaller.assetName("v3.7c", "FreeBSD", "x86_64"))
         assertNull(TmuxInstaller.assetName("v3.7c", "Linux", "riscv64"))
         assertNull(TmuxInstaller.assetName("", "Linux", "x86_64"), "空 tag 拼不出东西")
@@ -62,14 +88,17 @@ class TmuxInstallerTest {
     fun `supported 与 assetName 的判断一致`() {
         assertTrue(TmuxInstaller.supported(os = "Mac OS X", arch = "aarch64"))
         assertTrue(TmuxInstaller.supported(os = "Linux", arch = "amd64"))
-        assertFalse(TmuxInstaller.supported(os = "Windows 10", arch = "amd64"))
+        assertTrue(TmuxInstaller.supported(os = "Windows 10", arch = "amd64"), "Windows 上装的是 psmux ✓")
         assertFalse(TmuxInstaller.supported(os = "Linux", arch = "mips"))
     }
 
     /** 下载地址指向**官方 tmux 组织**的仓库，不是第三方打包站。 */
     @Test
     fun `下载地址指向官方仓库`() {
-        val url = TmuxInstaller.downloadUrl("v3.7c", "tmux-3.7c-macos-arm64.tar.gz")
+        // ⚠️ **必须显式给平台** ✗✓（2026-09-26 ✓）：不传就走**本机**的 `os.name` ✓，
+        // 而在 Windows 上这条路现在指向 **psmux** ✓（见上面那条用例 ✓）——
+        // 这条要验的是 **tmux 官方**那条路 ✓，所以把平台写死 ✓。
+        val url = TmuxInstaller.downloadUrl("v3.7c", "tmux-3.7c-macos-arm64.tar.gz", os = "Mac OS X")
         assertEquals(
             "https://github.com/tmux/tmux-builds/releases/download/v3.7c/tmux-3.7c-macos-arm64.tar.gz",
             url,

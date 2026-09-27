@@ -241,6 +241,9 @@ class AirSession(
     private var authOutcome = CompletableDeferred<Unit>()
     private var sessionEnded: CompletableDeferred<String>? = null
 
+    /** 最近一次**收到任何帧**的时刻 ✓（心跳看门狗用它判链路还活着吗 ✓，见 [startHeartbeat] ✓）。 */
+    private var lastFrameAt = nowMillis()
+
     private var pendingScreenshot: CompletableDeferred<String?>? = null
 
     /** 连接参数由调用方传入：模拟器用 `10.0.2.2`，真机用 daemon 机器的 Tailscale IP。 */
@@ -325,8 +328,45 @@ class AirSession(
         }
     }
 
-    /** 切换智能体：终止当前 CLI，在同一会话里换上另一个。 */
     /**
+     * **心跳看门狗**：连上之后一直在跑 ✓✓（2026-09-26 加 ✓，⑦「网络断开」逼出来的 ✓）。
+     *
+     * ## 为什么必须有它 ✗✓
+     *
+     * 实测（模拟器 + 本机执行端 ✓）：把执行端**直接杀掉**之后 ✓，
+     * 手机上**仍然显示「已连接」** ✗、也不重连 ✗ —— 一直到我手动点「重新连接」为止 ✓✓。
+     * 根因是 TCP 层面的**半开连接** ✗：对面进程没了 ✓，但那个 RST 不一定传到（模拟器的
+     * 用户态 NAT 就会吞掉 ✓；真机上换 Wi-Fi、NAT 重绑定同样会造成 ✓）。
+     * 而 `supervise()` 只在 `readLoop` **结束**时才会重连 ✓ —— 读循环卡着 ✗，
+     * 于是界面**说着"已连接"、实际什么都做不了** ✗✓ —— 正是最该避免的那种"看起来成功了" ✗。
+     *
+     * ## 怎么判 ✓
+     *
+     * 每 [HEARTBEAT_INTERVAL_MS] 发一个 `Ping` ✓；只要**任何**帧在
+     * [HEARTBEAT_TIMEOUT_MS] 内到过 ✓，就认为链路活着 ✓（不要求一定是 Pong ✓ ——
+     * 屏幕上一直在推帧时也没必要再要求它回话 ✓）；超了就把 socket **主动关掉** ✓，
+     * 让读循环正常收尾 ✓ → `supervise()` 接手重连 ✓✓。
+     */
+    private fun startHeartbeat(gen: Int, s: DefaultClientWebSocketSession) {
+        scope.launch {
+            while (!terminated.get() && gen == generation) {
+                delay(HEARTBEAT_INTERVAL_MS)
+                if (terminated.get() || gen != generation) return@launch
+                val silenceMs = nowMillis() - lastFrameAt
+                runCatching { send(encodeMessage(Ping(nowMillis()))) }
+                if (silenceMs > HEARTBEAT_TIMEOUT_MS) {
+                    notifyState(
+                        SessionState.RECONNECTING,
+                        "链路没动静（${silenceMs / 1000} 秒）—— 当作断开，重连中…",
+                    )
+                    runCatching { s.close() }
+                    return@launch
+                }
+            }
+        }
+    }
+
+    /** 切换智能体：终止当前 CLI，在同一会话里换上另一个。 */    /**
      * 请求服务端把**配好的 AI 档案列表**推过来（结果从 [onAiProfiles] 回来）。
      *
      * 只读操作——移动端不提供"新增/删除档案"，那类写入权限太敏感，
@@ -495,6 +535,10 @@ class AirSession(
         // daemon 对正确 pin 静默回帧；宽限期内没收到 E_AUTH 即视为握手通过
         withTimeoutOrNull(AUTH_GRACE_MS) { outcome.await() }
         notifyState(SessionState.READY, "已连接")
+        // ★ 连上就把**看门狗**挂上 ✓（2026-09-26 加 ✓）：TCP 半开时读循环会一直卡着 ✗，
+        //   `supervise()` 等不到它结束 ✓ → 界面就"说着已连接、实际什么都做不了" ✗✓。
+        //   看门狗靠"多久没收到任何帧"判死 ✓，主动关掉 socket ✓ → 读循环收尾 ✓ → 重连 ✓。
+        startHeartbeat(gen, s)
     }
 
     private suspend fun supervise() {
@@ -546,6 +590,7 @@ class AirSession(
         try {
             for (frame in s.incoming) {
                 if (gen != generation) return
+                lastFrameAt = nowMillis()
                 val text = (frame as? Frame.Text)?.readText() ?: continue
                 dispatch(text)
             }
@@ -740,6 +785,18 @@ class AirSession(
         const val AUTH_GRACE_MS = 1_000L
         const val SCREENSHOT_TIMEOUT_MS = 15_000L
         const val PING_TIMEOUT_MS = 5_000L
+
+        /**
+         * 心跳看门狗的节奏 ✓（2026-09-26 加 ✓，见 [startHeartbeat] ✓）。
+         *
+         * 为什么是"10 秒发一次 / 25 秒没动静就判死" ✗✓：
+         * * **别太勤** ✓ —— 手机在兜里、屏幕关着时也要省电 ✓（每 10 秒一个几十字节的帧 ✓，
+         *   可以忽略 ✓）；
+         * * **别太钝** ✗ —— 半开连接下用户会一直以为"还连着" ✓；25 秒是个能接受的上限 ✓
+         *（比任何人的耐心短 ✓，又比一次正常的网络抖动长 ✓）。
+         */
+        const val HEARTBEAT_INTERVAL_MS = 10_000L
+        const val HEARTBEAT_TIMEOUT_MS = 25_000L
     }
 }
 

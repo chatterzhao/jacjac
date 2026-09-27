@@ -146,6 +146,8 @@ class TerminalStreamTest {
      */
     @Test
     fun `streams raw bytes and follows the client's terminal size`() = e2eTest(90.seconds) {
+        TestTools.assume("tmux", "这条验的是 tmux attach 的 pane 尺寸（Windows 没有原生 tmux）")
+        TestTools.assume("stty", "尺寸是用 stty 读回来的 —— Windows 上没有它")
         val port = startDaemon()
         withRealTimeout {
             withTerm(port, cols = 80, rows = 24) { client ->
@@ -171,6 +173,8 @@ class TerminalStreamTest {
     /** 备用屏：在真终端里起 vim，字节流里应出现 `ESC[?1049h`。 */
     @Test
     fun `a TUI program's alternate screen reaches the client`() = e2eTest(90.seconds) {
+        TestTools.assume("tmux", "这条走的是 tmux attach 那条流（Windows 没有原生 tmux）")
+        TestTools.assume("vim", "要在真终端里起 vim 才能验备用屏 —— 机器上没装 vim 就没得验")
         val port = startDaemon()
         withRealTimeout {
             withTerm(port) { client ->

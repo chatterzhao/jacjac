@@ -28,6 +28,7 @@ class TerminalScreenTest {
      */
     @Test
     fun `pty bytes render into vim's screen through the emulator`() {
+        TestTools.assume("vim", "这条把 vim 的字节流渲染成屏幕 —— 机器上没装 vim 就没有字节流可渲染")
         val screen = TerminalScreen(COLS, ROWS)
         val pty = PtySession(
             sessionName = "aircontrol-screen-${ProcessHandle.current().pid()}-${System.nanoTime()}",

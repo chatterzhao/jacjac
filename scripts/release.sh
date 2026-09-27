@@ -59,6 +59,15 @@ set -euo pipefail
 # 上轮实测那些调用**没被覆盖** ✗，于是发布本体全对、收尾却撞 TLS 超时 ✓，整轮报 FAILED ✗。
 # shellcheck source=lib-network.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib-network.sh"
+
+# ── 平台判定：**一处说了算** ✓（macOS / Linux / Windows 各打各的 ✓）────────────
+#
+# ⚠️ 这段被覆盖过一次 ✗✓（2026-09-26 晚 ✓：同一个 worktree 里有人在改这个文件 ✓）——
+# 合并/回退时如果又发现它没了 ✓，把三处一起捡回来 ✓：
+# ① 这里 source `lib-os.sh` ✓；② JDK 缺失的提示按平台分 ✓；③ 打包段里
+# Windows 跳过 macOS / Linux 的 zip ✓（用的是 `ac_skip` ✓）。
+# shellcheck source=lib-os.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib-os.sh"
 aircontrol_network_probe
 
 # ── 最早处理 --status / --wait ────────────────────────────────────────────────
@@ -139,9 +148,15 @@ if ! command -v java >/dev/null 2>&1; then
         echo "==> 没找到 java，自动用 Homebrew 的 JDK 17：$JAVA_HOME"
     else
         echo "❌ 找不到 java —— 打包执行端需要 JDK 17+。" >&2
-        echo "   装一个（macOS）：brew install openjdk@17" >&2
+        # ⚠️ 提示要**按平台**给 ✗✓（原来不管在哪儿都教人敲 brew ✓ —— Windows 上照着敲只会更迷惑 ✗）
+        case "$AC_OS" in
+            macos)   echo "   装一个：brew install openjdk@17" >&2 ;;
+            linux)   echo "   装一个：sudo apt install openjdk-17-jdk" >&2 ;;
+            windows) echo "   装一个：winget install EclipseAdoptium.Temurin.17.JDK（装完重开一个 Git Bash）" >&2 ;;
+            *)       echo "   装一个 JDK 17 或更高版本。" >&2 ;;
+        esac
         echo "   然后让这个 shell 用它：" >&2
-        echo "     export JAVA_HOME=$HB_JAVA" >&2
+        echo "     export JAVA_HOME=<JDK 的目录>" >&2
         echo "   再重跑这条命令。" >&2
         exit 2
     fi
@@ -588,7 +603,21 @@ bash "$PACK" macos-arm64 "$VERSION" "$DIST" "$OUT_DIR"
     # bash "$PACK" macos-x64   "$VERSION" "$DIST" "$OUT_DIR"
 fi
 
-bash "$PACK" linux-x64   "$VERSION" "$DIST" "$OUT_DIR"
+# ⚠️⚠️ **Windows 上不打 macOS / Linux 的包** ✗✓（2026-09-26 用户定 ✓）：
+# 执行端本身是纯 JVM ✓（同一份 jar 哪儿都能跑 ✓），但**包**不是：
+#   · linux 包要捎上 `tmux-*-linux-x86_64.tar.gz` ✓（得从 GitHub 拉 ✓）；
+#   · macOS 包要用 **clang + macOS SDK** 现场编采集 shim ✓（`pack-daemon.sh` 里就有那道闸 ✓：
+#     `打 macOS 包必须在 macOS 上` ✓）。
+# 在 Windows 上做这些：要么下一堆用不上的二进制 ✗、要么当场失败 ✗ —— 都是噪音 ✓。
+# 规矩：**各平台只在本机打自己那一份** ✓，别的平台交给 CI 的 matrix ✓（它本来就是干这个的 ✓）。
+# macOS / Linux 上**照旧三个 zip 都打** ✓（那条路是刻意的 ✓：以前在 macOS 上发版只产 macOS 包 ✗，
+# Linux 用户拿不到东西 ✗ —— 见上面那段注释 ✓，别顺手给"统一"掉 ✗）。
+if [ "$OS" = "windows" ]; then
+    ac_skip "macOS / Linux 的 zip（Windows 本机不打别的平台 ✓ —— 那两条路要 clang 编 shim / 拉 linux 的 tmux ✓）"
+    echo "   别的平台交给 CI 的 matrix ✓（.github/workflows/release.yml ✓）—— 它本来就是干这个的 ✓"
+else
+    bash "$PACK" linux-x64   "$VERSION" "$DIST" "$OUT_DIR"
+fi
 bash "$PACK" windows-x64 "$VERSION" "$DIST" "$OUT_DIR"
 
 # ── 安装器（自带运行时）────────────────────────────────────────────────────
@@ -858,4 +887,11 @@ fi
 # 本地和 GitHub Actions 都调它——「同一个脚本，两条路，结果一样」。
 # 早先本地一套、CI 一套，那正是"每次结果不一样"的根源。
 
-exec "$REPO_ROOT/scripts/publish-public.sh" "$VERSION" --dir "$OUT_DIR"
+"$REPO_ROOT/scripts/publish-public.sh" "$VERSION" --dir "$OUT_DIR"
+
+# ── 清理构建产物 ──────────────────────────────────────────────────
+# 发布完成后，build/ 目录不再需要。清理掉释放空间。
+echo "==> 清理构建产物"
+./gradlew clean --console=plain 2>/dev/null || true
+
+exit $?

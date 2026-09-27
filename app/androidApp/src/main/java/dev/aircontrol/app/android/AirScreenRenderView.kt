@@ -22,6 +22,7 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readBytes
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -130,6 +131,13 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var canType = false
 
     private var scope: CoroutineScope? = null
+
+    /**
+     * 这次连接所属的 scope ✓ —— 配合 `myScope !== s` 判断"我是否还是当前那次连接" ✓
+     * （退出时**只有还属于当前那次**才清状态 ✓：视图已销毁/已换连接时，
+     * 那些字段归新的那条管 ✗，乱清会把新连接踩掉 ✓）。
+     */
+    private var myScope: CoroutineScope? = null
     private var client: HttpClient? = null
     private var socket: DefaultClientWebSocketSession? = null
     private var connected = false
@@ -233,6 +241,17 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         isFocusable = true
         isFocusableInTouchMode = true
         setBackgroundColor(Color.BLACK)
+        // ⚠️⚠️ **必须显式声明"可点/可聚焦"** ✗✓（2026-09-26 实测 ✓）：
+        // Kuikly 的容器会先过一遍触摸 ✓，而一个既不可点也不可聚焦的子 View 往往**收不到**
+        // `onTouchEvent` ✗ —— 表症正是"桌面好好画出来了、点哪儿都没反应" ✓：
+        // 控件可见 ✓、`dumpsys` 里它的边界也对 ✓（`AirScreenRenderView{… 0,636-998,1180}` ✓），
+        // 但触摸探针**一行都不打** ✗（我是靠这行探针才分清"没点到"和"canClick=false"的 ✓）。
+        //
+        // 终端控件那边一直有这两句 ✓（所以它一直能收按键 ✓，见 AirTerminalRenderView.init ✓）；
+        // 屏幕控件当初漏了 ✗ —— 这就是"点一下/拖动/打进去"全都石沉大海的真因 ✓。
+        isClickable = true
+        isFocusable = true
+        isFocusableInTouchMode = true
     }
 
     // ---- Kuikly 属性 / 方法 ----
@@ -377,6 +396,19 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     // ---- 连接 ----
 
     /**
+     * **连接身份 = 地址 + 凭据** ✓✓（2026-09-26 加 —— 与终端那边同一个坑 ✓）。
+     *
+     * `/screen` 的凭据规矩与 `/term` 一样 ✓：**永久码不算数，必须凭设备令牌** ✓
+     *（永久码在 `/ws` 上要过服务端点头 ✓，这两个通道直接认它就等于绕过了那个点头 ✗ ——
+     * 这是**对的设计** ✓）。而客户端**第一次**连的时候手上还没有令牌 ✓ →
+     * 第一次必然被拒 ✓ → 之后 `/ws` 发来 `paired{token}` ✓ → 该拿令牌重连 ✓。
+     *
+     * 只比 `host:port` 的话，这一步**不会触发重连** ✗（真机实测：`/screen` 在服务端
+     * **一条 attach 都没有** ✓，而手机上的屏幕页一直空着 ✗）。
+     */
+    private fun screenConnectionKey(endpoint: String): String = "$endpoint|pin=$pin|token=$token"
+
+    /**
      * 尝试连接。
      *
      * ⚠️ **每个属性 setter 都要调它**（host/port/pin/deviceId/token），
@@ -397,15 +429,18 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         // 终端**永远连不上**（实测踩到：一直显示"终端已断开"）。
         if (pin.isBlank() && token.isBlank()) return
         val endpoint = "$host:$port"
-        // 已经连上、或**正在连**同一个地址，都不该再发起——
+        val key = screenConnectionKey(endpoint)
+        android.util.Log.d(TAG, "要连：$endpoint（pin空=${pin.isBlank()} token空=${token.isBlank()})" +
+            if (key != connectedEndpoint) "（凭据变了 → 重连）" else "")
+        // 已经连上、或**正在连**同一个地址**且凭据也一样**，都不该再发起——
         // Kuikly 的 attr{} 会随响应式字段变化反复重跑，每次都设一遍这几个 prop。
         // 少了"正在连"这一条，一次连接还没落地就会再开第二条，
         // 旧的那条没人关 → 服务端看到 attach/detach 反复抖（实测 12 条）。
-        if (endpoint == connectedEndpoint && (connected || connectingEndpoint == endpoint)) return
-        if (connected) reconnect(endpoint) else connect(endpoint)
+        if (key == connectedEndpoint && (connected || connectingEndpoint == key)) return
+        if (connected || connectedEndpoint.isNotEmpty()) reconnect(endpoint) else connect(endpoint, key)
     }
 
-    /** 切设备：断开旧的，连新的。 */
+    /** 切设备 / 换凭据：断开旧的，连新的。 */
     /**
      * 画面看门狗：**新帧迟到超过 [STALL_MS]** ⇒ 提示一句人话 ✓ + 自动重连 ✓。
      *
@@ -443,16 +478,17 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             runCatching { oldClient?.close() }
         }
         postInvalidate()
-        connect(endpoint)
+        connect(endpoint, screenConnectionKey(endpoint))
     }
 
-    private fun connect(endpoint: String) {
-        connectedEndpoint = endpoint
+    private fun connect(endpoint: String, key: String) {
+        connectedEndpoint = key
         startWatchdog()
-        connectingEndpoint = endpoint
+        connectingEndpoint = key
         connected = true
         val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = s
+        myScope = s
         s.launch {
             try {
                 val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
@@ -505,6 +541,25 @@ launch {
                 notifyStatus("屏幕已断开")
             } catch (e: Exception) {
                 notifyStatus("屏幕连接失败：${e.message}")
+            } finally {
+                // ⚠️⚠️ **必须把"我以为还连着"清掉** ✓✓（2026-09-26 加 ✓）——
+                // 这里原来**连 `finally` 都没有** ✗：`connected` 一开始就乐观地设成 true ✓，
+                // 于是第一次失败之后 **每一次 `maybeConnect()` 都命中"已连接"直接早退** ✗
+                // → 屏幕页**永远**不会再 attach（真机实测：服务端一条 `/screen` 都没有 ✓）。
+                if (myScope !== s) {
+                    // 视图已销毁或已经换过一条连接 —— 那种情况下状态归新的那条管，别乱清
+                } else {
+                    val wanted = screenConnectionKey(endpoint)
+                    connected = false
+                    connectedEndpoint = ""
+                    connectingEndpoint = null
+                    socket = null
+                    // 连接期间凭据变了（典型：永久码首连 → /ws 点头后发来设备令牌）→ 立刻重试 ✓
+                    if (wanted != key) {
+                        android.util.Log.d(TAG, "这次用的凭据已过期（token 到了）→ 立刻重连")
+                        maybeConnect()
+                    }
+                }
             }
         }
     }
@@ -584,12 +639,32 @@ launch {
      * socket 不在就**丢掉**：这条通道是尽力而为的（画面本身断了，控制报文也没有意义），
      * 而让调用方到处判空只会把错误处理撒得到处都是。
      */
+    /**
+     * 发一条控制帧 ✓。
+     *
+     * ⚠️⚠️ **不许静默失败** ✗✓（2026-09-26 修 ✓）：原来是
+     * `val ws = socket ?: return` + 协程里 `runCatching { ws.send(...) }` ✗ ——
+     * 于是"socket 为空 / 协程已停 / send 抛异常"这三种情况**全都无声无息** ✓。
+     * 真机上就是这样：App 日志明明写着「打字 → 执行端 10 个字符」✓，
+     * 而执行端**一个字都没收到** ✗、也不报错 ✓ —— 排查时只能靠猜 ✗。
+     *
+     * 现在三种情况各留一条 warning ✓（`AirScreenTap` 这个 tag 一 grep 就知道卡在哪一步 ✓）。
+     */
     private fun sendControl(text: String) {
-        // ⚠️ **三条静默失败路径** ✓（详见 `docs/testing.md` §19.B ✓）：socket 空 ⇒ return ✓；
-        // scope 空 ⇒ 整块不执行 ✓；send 抛错 ⇒ 被 runCatching 吞掉 ✓ ——
-        // **排查"点了没反应也不打日志"时，先怀疑这里** ✓（2026-09-26 实测踩过 ✓）。
-        val ws = socket ?: return
-        scope?.launch { runCatching { ws.send(Frame.Text(text)) } }
+        val ws = socket
+        if (ws == null) {
+            android.util.Log.w(TAG, "控制帧没发出去：socket 为空（还没连上或已断开）")
+            return
+        }
+        val s = scope
+        if (s == null || !s.isActive) {
+            android.util.Log.w(TAG, "控制帧没发出去：scope 已停（换过连接或视图已销毁）")
+            return
+        }
+        s.launch {
+            runCatching { ws.send(Frame.Text(text)) }
+                .onFailure { android.util.Log.w(TAG, "控制帧发失败：${it.message}", it) }
+        }
     }
 
     // ---- 触摸 → 点击 / 拖动滚动 ----
@@ -663,6 +738,12 @@ launch {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // ⚠️ **探针**（2026-09-26 加 ✓）：这一行在最前面 —— 分得清两种"点了没反应" ✗✓：
+        //   * **完全看不到这行** → 触摸**根本没到**这个控件（被上层吃掉了 / 位置不对 ✓）；
+        //   * 看到这行但后面没有「点击/滚动」→ 是 `canClick` 或 `canvasBitmap` 把它挡了 ✓。
+        // 之前只能靠猜 ✗（两种情况的表症一模一样 ✓）。
+        // 用 verbose ✓：正常使用不刷屏 ✓，排查时 `logcat -s AirScreenTap:V` 就能看见 ✓。
+        android.util.Log.v(TAG, "onTouchEvent ${event.actionMasked} @(${event.x.toInt()},${event.y.toInt()}) canClick=$canClick 有图=${canvasBitmap != null} 尺寸=${width}x${height}")
         // 执行端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
         //
         // ⚠️ 这两道门都是【静默】的 ✓（详见 `docs/testing.md` §19.B ✓）：
@@ -1000,6 +1081,47 @@ launch {
         scope = null
         canvasBitmap?.recycle()
         canvasBitmap = null
+    }
+
+    /**
+     * **App 退到后台时把流停掉** ✓✓（2026-09-26 加 ✓，用户提的"吃算力和耗电" ✓）。
+     *
+     * ## 为什么要它 ✗✓
+     *
+     * 执行端推的每一帧都是一次 **Windows GDI 截屏** ✓（实测 85~130ms ✓ ≈ 半个 CPU 核 ✓）——
+     * 用户按下 Home、切到别的 App、锁屏之后 ✓，**画面根本没人看** ✗，
+     * 而那条流会一直采下去 ✓（真机实测：一次会话里 2850 帧 ✓，
+     * 也就是"手机放在兜里，电脑一直在截屏" ✓✓）。
+     *
+     * ## 怎么停、怎么回来 ✓
+     *
+     * 只关**这一条 socket** ✓（`改回前台会自己接上` ✓）—— 不销毁控件 ✓、不清画布 ✓
+     *（回来时先显示最后一帧 ✓，不闪黑 ✓）。执行端那边看到的是 `/screen detach` ✓，
+     * 采集循环随之结束 ✓✓（`pump.cancelAndJoin()` + `streamer.close()` ✓）。
+     *
+     * ⚠️ 只在**确实不可见**时停 ✗✓：`VISIBLE` 之外的两种（INVISIBLE / GONE ✓）都停 ✓；
+     * 别用 `onStop` 之类 ✓ —— 那样连"切到另一个 App 再回来"都要重连一次 ✓，太频繁 ✗。
+     */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) {
+            if (socket == null && client == null) return
+            android.util.Log.d(TAG, "退到后台 → 停掉屏幕流（省 CPU/电 ✓）")
+            val old = socket
+            val oldClient = client
+            socket = null
+            client = null
+            connected = false
+            // 画布**留着** ✓（回来先显示最后一帧 ✓）；只是不再收新帧 ✓
+            scope?.launch {
+                runCatching { old?.close() }
+                runCatching { oldClient?.close() }
+            }
+        } else {
+            // 回到前台 → 自己接上 ✓（凭据没变的话就是同一条流 ✓）
+            android.util.Log.d(TAG, "回到前台 → 重新接上屏幕流")
+            maybeConnect()
+        }
     }
 }
 

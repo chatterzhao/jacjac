@@ -59,7 +59,32 @@ done
 
 JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 JPACKAGE="$JAVA_HOME/bin/jpackage"
+
+# ⚠️⚠️ **平台不匹配时提前说清楚，而不是让它半路炸** ✗✓（2026-09-26 ✓）
+#
+# jpackage **不能交叉编** ✓（它要拿本机的运行时镜像去打包 ✓）—— 而且各平台的安装器类型也不同 ✓：
+# msi 只在 Windows 上打得出来 ✓、dmg 只在 macOS 上 ✓、deb 只在 Linux 上 ✓。
+# 以前不问就跑 ✓ → Windows 上要 dmg 会在 jpackage 里绕一大圈才报一句看不懂的错 ✗，
+# 看起来像"打包脚本坏了" ✗（其实只是"这台机器打不了那个平台的安装器" ✓）。
+#
+# ⚠️ 顺序也是刻意的 ✗✓：**先判平台、再判工具** ✓ —— 反过来的话，
+# macOS 上要 msi 会先得到一句"找不到 jpackage" ✗，那是**误导** ✓。
+case "$TYPE" in
+    dmg) [ "$(uname -s)" = "Darwin" ] || { echo "⏭  dmg 只能在 macOS 上打（jpackage 不能交叉编）—— 跳过安装器 ✓"; exit 0; } ;;
+    deb) [ "$(uname -s)" = "Linux" ]  || { echo "⏭  deb 只能在 Linux 上打（jpackage 不能交叉编）—— 跳过安装器 ✓"; exit 0; } ;;
+    msi) case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) : ;; *) echo "⏭  msi 只能在 Windows 上打（jpackage 不能交叉编）—— 跳过安装器 ✓"; exit 0 ;; esac ;;
+esac
+
 [ -x "$JPACKAGE" ] || { echo "❌ 找不到 jpackage：${JPACKAGE}（设 JAVA_HOME 到 JDK 17+）" >&2; exit 1; }
+
+# ⚠️ **Windows 上打 msi 还得有 WiX** ✗✓：jpackage 自己不产 msi ✓ —— 它去调 WiX 的 `candle`/`light` ✓。
+# 没装时它报的是一串内部错误 ✓，看着像脚本坏了 ✗。所以**先查、先说、明确是"可跳过的一项"** ✓
+#（zip 与 APK 才是主产物 ✓，安装器只是"多一种装法" ✓）。
+if [ "$TYPE" = "msi" ] && ! command -v candle >/dev/null 2>&1 && ! command -v light >/dev/null 2>&1; then
+    echo "⏭  Windows 上打 msi 需要 WiX Toolset 3（candle / light），这台机器没有 —— 跳过安装器 ✓"
+    echo "   想打就装一个：winget install WiXToolset.WiXToolset（或 choco install wixtoolset）✓"
+    exit 0
+fi
 
 DIST="daemon/build/install/daemon"
 [ -d "$DIST/lib" ] || { echo "❌ 没有 $DIST/lib —— 先跑 ./gradlew :daemon:installDist" >&2; exit 1; }

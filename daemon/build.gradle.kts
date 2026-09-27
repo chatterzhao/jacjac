@@ -127,4 +127,59 @@ tasks.test {
     dependsOn(tasks.installDist)
     // 像素通道的用例要能加载到原生采集库
     dependsOn(buildNativeMacos)
+
+    // ⚠️⚠️ **跑完把测试留下的多路复用器会话清掉** ✗✓（2026-09-26 加 ✓，真机被拖死过 ✓）。
+    //
+    // 为什么必须清 ✗：**psmux（Windows 上的那份）是"一个会话一个 server 进程"** ✗✓
+    // —— 和 tmux 的"一个 server 管所有会话"**不一样** ✓。而我们的 E2E 用例
+    // **各自用唯一会话名** ✓（`aircontrol-….e2e-<pid>` ✓、`ac-probe-<nanoTime>` ✓ ……），
+    // 于是**每跑一次测试就留下一批 server 进程** ✗✓：
+    // 实测一次全量 ≈ 十几个 ✓，跑几轮就是**几十个进程 / 几百 MB** ✓，
+    // 加上 `/screen` 的采集循环，机器直接卡死 ✓（用户报的那次：40 个 tmux 进程 ✓）。
+    //
+    // 为什么放在**测试任务末尾**（而不是每个用例自己清 ✗）：
+    // 用例有二十来个类 ✓，逐个加清理必然漏 ✗；而 `doLast` 在所有测试 JVM 都结束**之后**跑 ✓，
+    // 一次清干净 ✓、也不会误伤正在跑的用例 ✓。
+    //
+    // 只清**我们自己的**前缀 ✓ —— 用户自己开的 tmux 会话（`work` / `dev` …）一根汗毛都不动 ✓。
+    doLast {
+        // ⚠️ **构建脚本里引用不到项目的类** ✗✓（第一版写成 `Tmux.executable()` ✓ → 编译不过 ✓）——
+        // 这里只用**文件系统 + 进程**办事 ✓，不碰项目代码 ✓。
+        val home = System.getProperty("user.home")
+        // ⚠️ **不能写 `java.io.File`** ✗✓：Kotlin DSL 里 `java` 是 **Java 插件那个扩展** ✓
+        // → 报 `Unresolved reference: io` ✓（踩过一次 ✓）。用默认导入的 `File` ✓。
+        val candidates = listOf(
+            File(home, ".aircontrol/bin/tmux.exe"),
+            File(home, ".aircontrol/bin/tmux"),
+            File("/usr/local/bin/tmux"),
+            File("/opt/homebrew/bin/tmux"),
+            File("/usr/bin/tmux"),
+        )
+        val tmux = candidates.firstOrNull { it.canExecute() || it.isFile } ?: run {
+            println("[test] 本机没有多路复用器，跳过后置清理")
+            return@doLast
+        }
+        val prefixes = listOf("aircontrol-", "ac-probe-", "sz", "probe")
+        fun run(vararg args: String): String = runCatching {
+            ProcessBuilder(listOf(tmux.absolutePath) + args)
+                .redirectErrorStream(true).start()
+                .inputStream.bufferedReader().readText()
+        }.getOrDefault("")
+        val ours = run("list-sessions", "-F", "#{session_name}")
+            .lines().map { it.trim() }.filter { it.isNotEmpty() }
+            .filter { name -> prefixes.any { name.startsWith(it) } }
+        if (ours.isEmpty()) {
+            println("[test] 没有测试留下的会话 ✓")
+            return@doLast
+        }
+        var killed = 0
+        ours.forEach { name ->
+            if (runCatching {
+                    ProcessBuilder(tmux.absolutePath, "kill-session", "-t", name)
+                        .redirectErrorStream(true).start().waitFor() == 0
+                }.getOrDefault(false)
+            ) killed++
+        }
+        println("[test] 清掉测试留下的会话 $killed/${ours.size} 个（psmux 是一个会话一个 server 进程）")
+    }
 }

@@ -45,6 +45,9 @@ class FileReadE2ETest {
             pin = PinCode(fixed = PIN),
             gate = testGate.gate,
             tmux = TmuxSession("aircontrol-file-e2e-${ProcessHandle.current().pid()}"),
+            // ⚠️ 工作目录**显式给**（2026-09-26 ✓）：POSIX 上它来自 tmux 的 `pane_current_path` ✓，
+            // 而 Windows 没有 tmux ✗ → 不给就会退到家目录 ✓，于是"搜 `Main.kt`"会去翻整个用户目录 ✗。
+            cwd = System.getProperty("user.dir"),
             registry = SessionRegistry(File(cwd, "sessions.tsv")),
             devices = DeviceTokens(File(cwd, "devices.tsv")),
             perm = PermCode(cwd.toPath()),

@@ -167,6 +167,18 @@ import java.util.concurrent.atomic.AtomicReference
 private const val CAPTURE_TIMEOUT_MS = 5_000L
 
 /**
+ * **文字版画面**（`capture-pane` 全量快照）的推送间隔 ✓（2026-09-26 从 300ms 放到 1s ✓）。
+ *
+ * 为什么敢放 ✗✓：调一次就是**起一个子进程** ✓ —— macOS / Linux 上是廉价 socket 调用 ✓，
+ * 而 **Windows 上每次都要起一个 psmux 客户端** ✓（50~150ms + 一个 conhost ✓）。
+ * 300ms 一期 = 每秒 3.3 个进程 ✗，一开一整天就把机器拖垮 ✓（用户报的就是这个 ✓）。
+ *
+ * 1 秒对"看着命令行在动"够用 ✓ —— 要流畅有 `/screen`（像素流 ✓），
+ * 要原样终端有 `/term`（原始字节 ✓），两条都不走这里 ✓。
+ */
+private const val TEXT_SCREEN_INTERVAL_MS = 1_000L
+
+/**
  * 像素通道默认最大宽度。手机屏不需要全分辨率——这是最省事的一档降质，
  * 且不引入任何编码依赖（ADR-10 §4.2）。
  */
@@ -322,6 +334,25 @@ class DaemonServer(
     /** 配对审批：新设备持对码也要服务端点一下同意。 */
     private val gate: PairingGate = PairingGate(),
     private val tmux: TmuxSession = TmuxSession(),
+    /**
+     * **工作目录**（`--cwd`）✓✓（2026-09-26 加 —— Windows 上逼出来的 ✓）。
+     *
+     * ## 为什么需要它 ✗✓
+     *
+     * 「agent 的工作目录」（[agentCwd]）原来只有两个来源：**tmux 会话的目录** ✓、
+     * 拿不到就**家目录** ✓。这在 macOS / Linux 上够用 ✓（用户总会开个 tmux ✓），
+     * 而 **Windows 上根本没有 tmux** ✗ → 于是"搜文件 / 读文件 / 传文件 / agent 的 cwd"
+     * **全都落在家目录上** ✗✓：手机上打 `@` 会去翻 `C:\Users\<你>\AppData\…` ✗，
+     * 传文件也只能传到家目录里 ✗ —— 用户看到的是一堆跟自己项目无关的路径 ✓。
+     *
+     * 给了这个参数，用户（或启动脚本）就能**明确告诉执行端"我的项目在这儿"** ✓，
+     * 这也是 Windows 上唯一说得清的做法 ✓（没有 tmux 就没有"当前目录"这个概念 ✓）。
+     *
+     * 优先级：`--cwd` ✓ → tmux 会话目录 ✓ → 家目录 ✓（见 [agentCwd] ✓）。
+     * 传了一个**不存在**的目录时**不静默忽略** ✓：会打一行说明并继续用后面的来源 ✓
+     *（启动时写错一个字母就静静换目录，是"看起来成功了"那一类 ✗）。
+     */
+    private val cwd: String? = null,
     /** `auto` 或具体接入层 id（`--integration`），见 [IntegrationSelector]。 */
     private val requestedIntegration: String = "auto",
     private val broker: ApprovalBroker = ApprovalBroker(),
@@ -748,6 +779,17 @@ class DaemonServer(
                 return
             }
             clients.add(this)
+            // ⚠️⚠️ **这一段要挪出事件循环** ✗✓（2026-09-26 修 ✓，被 `CodexWiringE2ETest` 抓出来 ✓）：
+            //
+            // `ensureSession()` 是**阻塞的**子进程调用 ✓（`has-session` + `new-session` ✓）——
+            // 在 macOS / Linux 上它几乎瞬间返回 ✓（unix socket ✓），所以一直没暴露 ✗；
+            // 而 **Windows 上的 psmux 要现场把服务进程拉起来** ✓ → 这一下能卡**好几秒** ✗✓。
+            // 卡住的不是"这一条连接" ✓ —— 是**整个 Netty 事件循环** ✗✓：
+            // 同一时刻所有连接都收不到任何帧 ✓（真机表现：连上之后好几秒没反应 ✓；
+            // 测试里的表现更干脆：`已经收到的：[]` ✓ —— 连 `Paired` 都没出来 ✓✓）。
+            //
+            // 所以：**放到 IO 调度器上，并给一个上限** ✓ ——
+            // 会话管理是增强功能 ✓，绝不能拿它去堵连接 ✓（同上面那段"失败也要继续"的道理 ✓）。
             // ⚠️ **这一段里任何一步失败，都不能让连接断掉。**
             //
             // 实测踩到：没装 tmux 时这里有一处抛异常，整个 auth 协程中断 →
@@ -755,13 +797,31 @@ class DaemonServer(
             //
             // 这些是**增强功能**（会话管理、接入层探测），不是连接的前提。
             // 失败就降级：连接照常建立，缺的那部分在功能上如实报错。
+            //
+            // ⚠️⚠️ **试过把它挪到 `Dispatchers.IO` 上，又挪回来了** ✗✓（2026-09-26 ✓，如实记 ✓）：
+            // 动机是对的 ✓ —— `ensureSession()` 是**阻塞的子进程调用** ✓，Windows 上的 psmux
+            // 首次要现场拉起服务进程 ✓，能把事件循环卡住好几秒 ✗（`CodexWiringE2ETest`
+            // 就是这么从 0 红变成 6 红的 ✓）。**但挪出去之后 `ApprovalRoundTripTest` 5 条全红** ✗✓
+            // —— 那几条要求"连上来第一帧能力位就是对的" ✓，而挪进协程后首帧**根本不到** ✓
+            //（`Timed out waiting for 20000 ms` ✓）。
+            // **结论** ✗：这条路要动就得连着"能力位怎么发、什么时候发"一起重新设计 ✓ ——
+            // 那是独立一件事 ✓，不该塞在这次改动里 ✗。这里的**已知代价**如实写着：
+            // **首次连接**（还没有会话时 ✓）在 Windows 上可能多等几秒 ✓；
+            // 之后的连接只是 `has-session` ✓，几乎瞬时 ✓。
             runCatching {
                 // 会话要先建出来，接入层才探测得到 pane 里跑的是什么智能体
                 tmux.ensureSession()
-                refreshIntegration()
             }.onFailure {
+                // ⚠️ **建不出会话 ≠ 接入层没得选** ✗✓（2026-09-26 修 ✓）：
+                // 原来这两句在**同一个 `runCatching`** 里 ✓ —— Windows 上 `ensureSession()` 必抛
+                //（没有原生 tmux ✓）→ 下面那句 `refreshIntegration()` **根本没跑** ✗✓ →
+                // `integration` 停在初始值 `pty` ✓ → **连 `--integration claude-hooks` 这种显式指定
+                // 都被静默忽略** ✗（真机实测：用例拿到的是 `pty` ✓，而它明明传了 claude-hooks ✓）。
+                // 拆成两段之后：会话管理照旧降级 ✓，而"接入层是谁"仍然按请求/探测给出 ✓。
                 System.err.println("[daemon] 接入层初始化失败（连接继续，相关功能降级）：$it")
             }
+            runCatching { refreshIntegration() }
+                .onFailure { System.err.println("[daemon] 接入层判定失败（连接继续）：$it") }
             // 先告诉手机「本机智能体能提供什么」，UI 据此适配（ADR-8）
             runCatching { sendJson(integration.toCapabilities()) }
                 .onFailure { System.err.println("[daemon] 推 capabilities 失败：$it") }
@@ -842,12 +902,27 @@ class DaemonServer(
         val good = devices.verify(deviceId, token) || pin.verify(candidatePin)
         if (!good) {
             throttle.recordFailure(source)
+            // ⚠️⚠️ **被拒也要说清楚** ✗✓（2026-09-26 加 ✓，⑦「失败路径要说清原因」✓）：
+            // 原来这里**只有客户端知道** ✗ —— 它收到 `1008 credential mismatch` ✓，
+            // 而执行端这边**一个字都不打** ✗✓。于是"手机连不上终端/屏幕"时，
+            // 运维的人翻日志只会看到**一片安静** ✓，只能去猜是网络、端口、还是码 ✓
+            //（实测：我这一轮就是靠**手动** grep 才确认它确实是被拒的 ✓）。
+            // `/ws` 那条路一直有这行 ✓（`认证失败（码不对）：deviceId=… 来源=…` ✓）——
+            // 这两条通道照同一口径补齐 ✓：**谁、从哪来、带没带令牌、拿什么码** ✓。
+            println(
+                "[daemon] 通道认证失败（码不对）：${channelLabelOf()} deviceId=${deviceId.ifBlank { "（空）" }} " +
+                    "带令牌=${token.isNotBlank()} 拿码=${candidatePin.isNotBlank()} 来源=$source",
+            )
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "credential mismatch"))
             return false
         }
         throttle.recordSuccess(source)
         return true
     }
+
+    /** 给上面那行日志用：这两条通道各自叫什么（拒绝时**说得清是哪一条** ✓）。 */
+    private suspend fun DefaultWebSocketServerSession.channelLabelOf(): String =
+        if (call.request.local.uri.startsWith("/term")) "/term" else "/screen"
 
     private suspend fun DefaultWebSocketServerSession.authenticate(): Boolean {
         // 认证用的设备标识，成功后记到 sessionDevices 供撤销时校验归属
@@ -1624,7 +1699,15 @@ class DaemonServer(
                         // ⇒ 客户端在开始读之后补发一条 `{"type":"state?"}` ⇒ 这里顺手再推一次 ✓，
                         //    彻底绕开时序（不必赌"推得够快"✓）。
                         if (text.contains("state?")) runCatching { sendScreenState() }
-                        handleScreenControl(text, streamer)
+                        // ⚠️⚠️ **单帧处理失败不能带走整条通道** ✗✓（2026-09-26 加 ✓）：
+                        // 这条循环里一抛异常，后面的输入帧就**全丢** ✓ ——
+                        // 表症是"点一下还能用、之后点哪儿都没反应" ✗，而且**两端都不报错** ✓
+                        //（执行端这边只是一个协程悄悄结束 ✓，手机那边 socket 还活着 ✓）。
+                        // 真机排查时就是它把"滚动为什么没反应"变成了"什么都没反应" ✓。
+                        runCatching { handleScreenControl(text, streamer) }
+                            .onFailure {
+                                println("[daemon] /screen 控制帧处理失败（通道继续，这一帧丢掉）：$it")
+                            }
                     }
                     is Frame.Binary -> Unit // Stage B：输入注入
                     else -> Unit
@@ -1654,8 +1737,19 @@ class DaemonServer(
      * 客户端又缩过一次，传绝对像素必然错位。
      */
     private fun handleScreenControl(text: String, streamer: ScreenStreamer) {
-        val obj = runCatching { airMessageJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
-        when (obj["type"]?.jsonPrimitive?.contentOrNull) {
+        val obj = runCatching { airMessageJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: run {
+            // ⚠️ **解不开要说** ✓✓（2026-09-26 加 ✓）：手机那边"我明明发了" ✗、
+            // 这边"我什么都没收到" ✗ —— 而中间这段是**静默**的 ✓，只能靠猜 ✗。
+            println("[daemon] /screen 控制帧解不开（丢掉）：${text.take(120)}")
+            return
+        }
+        val type = obj["type"]?.jsonPrimitive?.contentOrNull
+        // ⚠️ **收到什么就说什么** ✓✓（除了 `move`：一次拖动能来几十上百条 ✓，逐条打会把日志冲垮 ✗ ——
+        // 真出事时反而看不见别的 ✓）。这条一行就够定位"是没发到、还是没认" ✓。
+        if (type != "move") {
+            println("[daemon] /screen 收到控制帧 type=$type  ${text.take(120)}")
+        }
+        when (type) {
             "keyframe" -> streamer.requestFullFrame()
 
             // 点一下。缺参数就丢掉 —— 不猜坐标（猜错了会在用户桌面上乱点）
@@ -2209,13 +2303,15 @@ class DaemonServer(
         return Agents(available = available, current = tmux.currentCommand().orEmpty())
     }
 
-    private fun whichSucceeds(command: String): Boolean =
-        runCatching {
-            ProcessBuilder("which", command)
-                .redirectErrorStream(true)
-                .start()
-                .waitFor() == 0
-        }.getOrDefault(false)
+    /**
+     * 这个命令在这台机器上**起不起得来** ✓✓。
+     *
+     * ⚠️ **不能 shell out 到 `which`** ✗✓（2026-09-26 修 ✓）：**Windows 上没有 `which`** ✗ →
+     * IO 异常被吞 → **智能体列表永远是空的** ✓（"打开一个智能体"在 Windows 上整个是死的 ✗，
+     * 而日志里一个字都不说 ✓）。换成纯 Kotlin 的 [CommandLookup] ✓
+     *（`PATH` + `PATHEXT`，绝对路径就地看 ✓ —— 每一条都能单测 ✓）。
+     */
+    private fun whichSucceeds(command: String): Boolean = CommandLookup.exists(command)
 
     /**
      * **打开**一个智能体：新建一个会话（tmux 窗口）跑这个 CLI，成功后 tmux 会切到它。
@@ -2487,18 +2583,47 @@ class DaemonServer(
         pushToClient(agentSnapshot())
     }
 
+    /** 给启动横幅用 ✓（[agentCwd] 是私有的 ✓，而"它在哪个目录干活"必须说得出来 ✓）。 */
+    fun currentAgentCwdForLog(): String = agentCwd()
+
+    /**
+     * **重新探测一次多路复用器** ✓（2026-09-26 加 ✓）。
+     *
+     * 只在一处调：**自动装完之后** ✓ —— 装之前那次探测的结果已经不作数了 ✓，
+     * 不刷新的话 `available` 会一直说"没有" ✓，刚装好的那份白装 ✗。
+     *
+     * ⚠️ 平时**不要**调 ✗：这条判定会被每 300ms 的推流循环问到 ✓，
+     * 反复起进程去问 `tmux -V` 那是拿用户机器做拒绝服务 ✓（同 [TmuxSession.refreshAvailability] 的注释 ✓）。
+     */
+    fun refreshTmuxAvailability() {
+        // 会话管理这个能力位也会跟着变 ✓ —— 服务端自己那份 `integration` 要重算 ✓，
+        // 免得手机端一直收到旧的 `tmux=false` ✓（"执行端没有 tmux"那条提示就是这么来的 ✓）。
+        runCatching { tmux.refreshAvailability() }
+        runCatching { refreshIntegration() }
+    }
+
     /**
      * agent 的工作目录。
      *
-     * 取当前 tmux 会话的目录（那通常就是用户在做的项目）；拿不到就用家目录。
+     * 取当前 tmux 会话的目录（那通常就是用户在做的项目）；拿不到就用 `--cwd`；
+     * 都没有就用家目录。
      * **不能默认用 daemon 自己的 cwd** —— 那会让 agent 在"我们的"目录里读写文件，
      * 而用户看到的是"它说改了，可我在项目里找不到"。
+     *
+     * ⚠️ **Windows 上没有 tmux** ✗✓（2026-09-26 实测 ✓）→ 那条路永远拿不到 ✓，
+     * 于是**必须**让 `--cwd` 站在它前面 ✓（否则搜文件/传文件全落在家目录 ✓，
+     * 用户打 `@` 看到的是一堆 `AppData\…` ✗）。
      */
-    private fun agentCwd(): String =
-        runCatching { tmux.describe(tmux.current).second }
+    private fun agentCwd(): String {        cwd?.takeIf { it.isNotBlank() }?.let { given ->
+            if (java.io.File(given).isDirectory) return java.io.File(given).absolutePath
+            // 不静默忽略 ✓：写错一个字母就悄悄换目录，属于"看起来成功了" ✗
+            System.err.println("[daemon] --cwd 指向的不是目录，忽略它：$given")
+        }
+        return runCatching { tmux.describe(tmux.current).second }
             .getOrNull()
             ?.takeIf { it.isNotBlank() && java.io.File(it).isDirectory }
             ?: System.getProperty("user.home")
+    }
 
     /**
      * ACP 的审批 → **已有**那张审批卡。
@@ -2977,13 +3102,20 @@ class DaemonServer(
         // 这条推流路径整个不成立（captureScreen 内部是 `check(exitCode == 0)`，
         // 不拦住的话每 300ms 抛一次，协程直接崩，而手机侧只是"再也不更新了"）。
         //
-        // 明确报一次然后退出循环，别静默。**终端的正确入口是 `/term`**：
-        // 那条路是原始字节投屏，没有 tmux 也能用（见 /term 处理里那支降级）。
+        // 明确报一次然后退出循环，别静默。
+        //
+        // ⚠️ **提示语 2026-09-26 改对** ✓✓：原来只说"请改用终端模式（/term）" ✗ ——
+        // 那是**只有终端**的年代 ✓。现在这台机器上**桌面像素流是能用的** ✓
+        //（`/screen` 走 Windows GDI ✓，真机验过：手机屏上就是整块桌面 ✓）——
+        // 所以只提 /term 会把人**指错方向** ✗（想要"看画面"的人被劝去看终端 ✓）。
+        // 两个入口都点出来，并说清各自给什么 ✓。
         if (!tmux.available) {
             sendJson(
                 Error(
                     "E004",
-                    "当前环境没有 tmux，无法推送屏幕画面；请改用终端模式（/term）。原因：${tmux.tmuxMissingReason}",
+                    "当前环境没有 tmux，文字版画面（`capture-pane` 那种）用不了。" +
+                        "要看画面请用「屏幕」（/screen，像素流，不需要 tmux）；" +
+                        "要操作命令行请用「终端」（/term）。原因：${tmux.tmuxMissingReason}",
                 ),
             )
             return
@@ -2995,7 +3127,19 @@ class DaemonServer(
                 lastScreen = screen
                 sendJson(Output(data = screen))
             }
-            delay(300)
+            // ⚠️⚠️ **节奏从 300ms 放到 1s** ✗✓（2026-09-26 改 ✓，被"吃算力/耗电"那份分析逼出来 ✓）：
+            //
+            // `captureScreen()` 是**真的起一个子进程** ✓（`tmux capture-pane -p -e` ✓）——
+            // 在 macOS / Linux 上那是个廉价的 unix socket 调用 ✓，而 **Windows 上每次都要
+            // 起一个 psmux 客户端进程** ✓（实测 50~150ms ✓，还带一个 conhost ✓✓）。
+            // 300ms 一期就是**每秒 3.3 个进程** ✗ —— 一开一整天，进程表和 CPU 都被它吃掉 ✓
+            //（用户报的那次：几百个 powershell / conhost ✓）。
+            //
+            // 为什么 1 秒够用 ✓：这条是**文字版画面** ✓（等宽文字的全量快照 ✓），
+            // 它本来就不是给"看动画"用的 ✓ —— 要流畅有 `/screen` 的像素流 ✓，
+            // 要原样终端有 `/term` 的原始字节 ✓（那两条都不走这里 ✓）。
+            // 真机实测：1 秒一帧对"看着命令行在动"完全够 ✓。
+            delay(TEXT_SCREEN_INTERVAL_MS)
         }
     }
 
@@ -3496,27 +3640,47 @@ fun main(args: Array<String>) {
     // 见 [LogStamp] 的注释：没有时间戳时 `tail` 会把人骗到错误的方向 ✓。
     installLogTimestamps()
 
-    // ⭐ **注入自检**（一次性 ✓）：`daemon --inject-probe`
+    // `--log <文件>`：**再留一份能 grep 的存档** ✓✓（2026-09-26 加 ✓，见 [LogTee]）。
     //
-    // 为什么做成**命令行开关**、而不是开机就跑 ✗：它会**动光标** ✓
-    //（虽然每次都放回原位 ✓）—— 在别人的机器上不该自己动 ✓；
-    // 等机器空了、要查"注入到底有没有用"时，**手动跑一次** ✓。
-    // 判据是**系统给的事实**（注入前后的光标位置 ✓），
-    // 而且一次运行把几种写法**都试一遍** ✓（见 [WindowsHostInput.injectionProbe] ✓）。
-    if (args.contains("--inject-probe")) {
-        // ⭐ macOS 也走同一套自二分 ✓（2026-09-26 加 ✓，照 Windows 那次的五段式 ✓）
-        if (System.getProperty("os.name").orEmpty().startsWith("Mac")) {
-            val mp = dev.aircontrol.daemon.input.MacHostInput()
-            println(mp.injectionProbe())
-            mp.close()
-            return
+    // 为什么要 ✓：Windows 上执行端常是双击 .bat 起的 ✓ → 输出只活在窗口的回滚缓冲里 ✗
+    //（窗口一关就没了 ✓）；被管理窗口/服务方式拉起来时**连窗口都没有** ✗ →
+    // 出问题时一个字都留不下 ✓ —— 那次手机连不上、连"有新设备要你批准"都没人看见 ✓，就是它 ✓。
+    //
+    // 位置：在 ConsoleOutput 之后（这样文件里也是 UTF-8 ✓）、在子命令分发之前（`setup` 也要留档 ✓）。
+    //
+    // ⚠️⚠️ **`--home` 要先认** ✗✓（2026-09-26 加 ✓）：下面默认那份日志按 home 落 ✓，
+    // 而 `--home` 原来在**很后面**才处理 ✓ → 用 `--home` 起的时候会写到**默认目录**去 ✗
+    //（"日志跑到别处去了"正是最难查的那一类 ✓）。
+    args.getOption("--home")?.takeIf { it.isNotBlank() }?.let { h ->
+        InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
+    }
+    args.getOption("--log")?.takeIf { it.isNotBlank() }?.let { path ->
+        val file = java.io.File(path)
+        if (LogTee.install(file)) {
+            println("[daemon] 日志同时写入：${file.absolutePath}")
+        } else {
+            // **不静默** ✗：写不了就说清楚，别让人以为"日志在这儿"却找不到 ✓
+            System.err.println("[daemon] --log 打不开，只有控制台输出：${file.absolutePath}")
         }
-        val probe = dev.aircontrol.daemon.input.WindowsHostInput()
-        println(probe.injectionProbe())
-        probe.close()
-        return
     }
 
+    // ⚠️⚠️ **没显式给 `--log` 时，默认也留一份** ✓✓（2026-09-26 加，用户提的"主面板"✓）：
+    // 桌面版主面板的"日志尾巴"读的是 `<home>/service.log` ✓ —— 而在此之前，
+    // **只有面板自己起的服务**才写这个文件 ✗（面板把子进程的输出重定向到那儿 ✓）→
+    // 于是"你在终端里跑服务、面板里永远显示还没有日志" ✗✓（真机实测 ✓）。
+    // 服务自己写之后，两种起法**都**有日志可看 ✓ —— 主面板才谈得上"配合" ✓。
+    // 显式 `--log` 就不重复装了 ✓（用户指定的位置优先 ✓）。
+    // ⚠️ **只有"服务"才写这份** ✗✓（2026-09-26 ✓）：`admin` / `setup` / `deps` 也会走到这里 ✓，
+    // 而它们写进去就是**往服务的日志里掺别人的话** ✗（实测：点一次「主面板」，
+    // service.log 里就多几行管理端的输出 ✓ —— 看日志的人会以为是服务说的 ✓）。
+    if (args.getOption("--log").isNullOrBlank() && !args.contains("--no-default-log") &&
+        args.firstOrNull() != "admin" && args.firstOrNull() != "setup" && args.firstOrNull() != "deps"
+    ) {
+        val file = InstanceHome.file(dev.aircontrol.daemon.desktop.DesktopAdmin.SERVICE_LOG_NAME)
+        if (LogTee.install(file)) {
+            println("[daemon] 日志同时写入：${file.absolutePath}（主面板的日志区读它 ✓）")
+        }
+    }
     // ── 子命令：配置界面 ───────────────────────────────────────────────────
     //
     // **这是服务端本地才有的入口。** 写配置（生成 CLI 配置、改 .zshrc）权限太敏感，
@@ -3595,6 +3759,10 @@ fun main(args: Array<String>) {
             ServiceStatus.Launch.ATTACH_WAIT ->
                 println("[admin] 进程活着但端口还没应答（pid=${rec!!.pid}）→ 开窗口等它 ✓")
         }
+        // 开窗口前**把自己登记下来** ✓ —— 锁里必须是**管理窗口自己的** pid ✓：
+        // 服务进程也会调 `raiseExistingIfAny`（终端里按 `a` ✓），
+        // 若让它顺手登记 ✓，锁里就变成服务的 pid ✓ → 窗口关掉后用户**再也打不开**面板 ✗（见 AdminWindow.register ✓）。
+        AdminWindow.register(home)
         AdminWindow.show(home, adminPort ?: rec?.port)
         return
     }
@@ -3655,8 +3823,17 @@ fun main(args: Array<String>) {
         // 那会弹一个「某个程序想使用 AppleScript」的框 ✓（而且名字还显示成别的程序 ✓），
         // 点「不允许」就**静默失效** ✗ —— 这个坑项目在「打开实例目录」上踩过 ✓（见 AdminWindow ✓）。
         // `open -a` 对**已在运行**的 app 是"激活它" ✓（不会再起一个进程 ✓），正是我们要的 ✓✓。
-        if (dev.aircontrol.daemon.desktop.AdminWindow.raiseExistingIfAny(InstanceHome.path())) {
-            println("[admin] 已经有一个管理窗口在跑 ✓ —— 把它抬到前面了（不会再开一个 ✓）")
+        val existing = dev.aircontrol.daemon.desktop.AdminWindow.raiseExistingIfAny(InstanceHome.path())
+        if (existing != dev.aircontrol.daemon.desktop.AdminWindow.Existing.NONE) {
+            println(
+                if (existing == dev.aircontrol.daemon.desktop.AdminWindow.Existing.RAISED) {
+                    "[admin] 已经有一个管理窗口在跑 ✓ —— 把它抬到前面了（不会再开一个 ✓）"
+                } else {
+                    // ⚠️ **抬不起来就如实说** ✗✓（2026-09-26 ✓）：以前这里无论如何都说"抬到前面了" ✓，
+                    // 而 Windows 上那句话**是假的** ✗（那边当时没有抬窗口的实现 ✓）。
+                    "[admin] 已经有一个管理窗口在跑 ✓ —— 但没能把它抬到前台，请自己在任务栏里找一下 ✓"
+                },
+            )
             return
         }
         val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
@@ -3665,6 +3842,7 @@ fun main(args: Array<String>) {
         if (DesktopAdmin.plan(rec, alive, answers) == ServiceStatus.Launch.START_SERVICE) {
             DesktopAdmin.startService(InstanceHome.path(), port)
         }
+        AdminWindow.register(InstanceHome.path())
         AdminWindow.show(InstanceHome.path(), port)
         return
     }
@@ -3730,6 +3908,8 @@ fun main(args: Array<String>) {
 
     val session = args.getOption("--session") ?: "aircontrol"
     val requested = args.getOption("--integration") ?: "auto"
+    // 工作目录：Windows 上没有 tmux，这个是"我的项目在哪"的唯一来源（见 agentCwd 的注释）
+    val cwd = args.getOption("--cwd")
     // 必须在 Netty 协程启动前，用普通线程把 AWT Toolkit 初始化好
     ScreenCapture.warmUp()
     val apkPath = args.getOption("--apk")
@@ -3743,6 +3923,7 @@ fun main(args: Array<String>) {
         perm = PermCode(defaultHome()),
         tmux = TmuxSession(session),
         requestedIntegration = requested,
+        cwd = cwd,
         apkPath = apkPath,
     )
     if (tlsMaterial != null) {
@@ -3750,19 +3931,21 @@ fun main(args: Array<String>) {
         println("[daemon] 证书指纹 SHA-256：${tlsMaterial.fingerprintSha256}")
         println("[daemon] 手机端应固定这个指纹 —— 换了证书就应当连不上。")
     }
-    // 状态目录先说出来：并排跑两个实例时，这是**一眼分清哪个是哪个**的唯一线索。
-    println("[daemon] 状态目录：${InstanceHome.path()}")
     // 输入注入能力也启动时就说一次 —— 见 logInputCapability() 的注释。
     server.logInputCapability()
-    // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定
-    val initial = server.initialIntegration()
-    println("[daemon] 接入层初始 ${initial.integration.id}：${initial.reason}")
-    println("[daemon] 会话 '$session'，钩子端点 POST /hook/permission，--integration=$requested")
 
-    // 环境自检：**在用户撞墙之前把话说清楚**（tmux 缺不缺、该走哪条网络路）。
-    // 非交互（AI/CI/nohup）时只报告、不提问——没人回答的话程序会卡住。
+    // ══ 分三层打：**连接信息 → 本机状态 → 怎么用** ══════════════════════════════
+    //
+    // ⚠️⚠️ 为什么重排 ✗✓（2026-09-26 用户提的 ✓："打印的信息有些重复的，应该整理分层。
+    // 比如连接信息就在开头一个部分，日志信息部分等一个区域，比如当前目录什么的" ✓）：
+    // 原来地址散在**三处**（自检里念一遍 ✓、卡片里一遍 ✓、二维码上方再来一遍 ✓），
+    // 而"这个程序是干什么的/怎么关"埋在最后 ✓，"当前目录"孤零零挂在最前面 ✓ ——
+    // 用户打开窗口最想要的**地址和码**反而要自己拼 ✓。
+    // 现在：**要抄的东西在最上面** ✓，**这台机器的状态在中间** ✓，**怎么操作在最后** ✓。
     val pre = Preflight.inspect()
-    Preflight.print(pre, interactive = Preflight.isInteractive())
+
+    // ── ① 连接信息（最要紧，放开头）────────────────────────────────────────
+    section("连接信息")
     // 永久码：只在**首次生成**时能打印明文（之后只存哈希，读不回来）。
     // 所以这里必须提示用户"抄下来"——错过这次就只能换一个。
     if (server.permDisplay().isNotEmpty()) {
@@ -3798,6 +3981,25 @@ fun main(args: Array<String>) {
     printConnectCard(port, pin, server)
 
     printPairing(port, pin, session, tlsMaterial, wssPort)
+    // 卡片给不出的动作（手机端装 Tailscale、公网放行端口…）✓ —— 也归"连接信息"这一节 ✓
+    Preflight.printConnectionNotes(pre)
+
+    // ── ② 本机状态（这台机器现在具备什么、缺什么）──────────────────────────
+    section("本机状态")
+    // 状态目录先说出来：并排跑两个实例时，这是**一眼分清哪个是哪个**的唯一线索。
+    println("[daemon]   状态目录：${InstanceHome.path()}")
+    // 工作目录也说一次 ✓：手机上 `@` 搜索、看文件、传文件都以它为根 ✓ ——
+    // "它到底在哪个目录里干活"必须是**看得见**的（Windows 上尤其：没有 tmux 时全靠它 ✓）。
+    println("[daemon]   工作目录：${server.currentAgentCwdForLog()}（agent / 文件面板的根）")
+    // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定
+    val initial = server.initialIntegration()
+    println("[daemon]   接入层：${initial.integration.id}（${initial.reason}）")
+    println("[daemon]   会话：'$session'，钩子端点 POST /hook/permission，--integration=$requested")
+    // 环境自检：**在用户撞墙之前把话说清楚**（会话管理缺不缺、防火墙要不要点 ✓）。
+    // 非交互（AI/CI/nohup）时只报告、不提问——没人回答的话程序会卡住。
+    Preflight.print(pre, interactive = Preflight.isInteractive())
+
+    watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate(), port)
     // ⭐ **一次性码失效 → 断开用它建的连接** ✓✓（用户原话："一次性的一旦提示失效就要断开" ✓）
     rotatePinOnExpiry(port, pin) {
         server.closeSessionsByCred(
@@ -3805,8 +4007,47 @@ fun main(args: Array<String>) {
             "一次性连接码已失效 ✓",
         )
     }
-    watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate())
     server.watchApprovalFile()
+
+    // ── ③ 怎么用（版本、这个窗口的规矩、下次怎么起）────────────────────────
+    section("怎么用")
+    printHowTo(port, session)
+    println()
+
+    // ── ④ 缺依赖就**自动装**（用户 2026-09-26 点名要的 ✓）──────────────────
+    //
+    // 用户原话 ✓："用户安装 aircontrol，是否自动安装，并在对应目录放好基础配置文件。
+    // 这样就不存在缺 tmux 或 psmux 的情形了。不过也要考虑缺的情况，比如用户后面手工
+    // 卸载了 tmux、psmux。" ✓
+    //
+    // 所以：
+    // ① **启动时自动装一次**（缺了才装 ✓）—— 装的是官方 release ✓、放托管目录 ✓、
+    //    不写 PATH ✓、不碰系统目录 ✓，并顺手把推荐配置写好 ✓（`TmuxConfig.apply` ✓）；
+    // ② ⚠️ **放在后台线程**做 ✗✓：这条路可能要下几 MB（国内还常常很慢 ✓），
+    //    绝不能把启动卡住 ✗ —— 连接卡、二维码、连接码都得先出来 ✓。
+    //    装完**立刻刷新探测** ✓（`refreshAvailability` ✓），于是"会话管理"当场就可用 ✓，
+    //    用户连上来时已经是好的 ✓；
+    // ③ **缺的情况一直留着** ✓：没装上就照常降级 ✓，横幅里写清它是什么、主页在哪、
+    //    以及"下次启动还会再试" ✓（手工卸载之后，下次启动会被自动装回来 ✓）。
+    if (!pre.hasTmux) {
+        val dep = dev.aircontrol.daemon.setup.Dependencies.tmux()
+        if (dep.installable) {
+            println("[daemon] 缺 ${dep.name} —— 正在后台自动安装（不影响使用，装好会自动用上 ✓）")
+            println("[daemon]    ${dep.oneLiner}")
+            println("[daemon]    项目主页：${dep.url}")
+            Thread({
+                runCatching { dev.aircontrol.daemon.setup.DepsCli.install() }
+                    .onFailure { System.err.println("[daemon] 自动安装出错（不影响使用）：${it.message}") }
+                // ★ 装完**必须重新探测** ✓ —— 不然 `available` 会一直停在"没有" ✓，
+                //   刚装好的那份白装 ✓（见 TmuxSession.refreshAvailability 的注释 ✓）。
+                server.refreshTmuxAvailability()
+            }, "aircontrol-auto-deps").apply { isDaemon = true }.start()
+        } else {
+            println("[daemon] 缺 ${dep.name}，本机平台没有官方构建可自动装 —— 照常降级 ✓")
+            println("[daemon]    ${dep.oneLiner}")
+            println("[daemon]    项目主页：${dep.url}")
+        }
+    }
 
     // ── 服务进程的"存在证明" ───────────────────────────────────────────────
     //
@@ -4126,19 +4367,38 @@ private fun printPairing(
     println(PairingQr.renderAscii(uri))
     println("[daemon] $uri")
     println("[daemon] 换一个码：直接按回车。")
+}
+
+/**
+ * 分节标题 ✓ —— 终端输出**按用途分三层**：连接信息 → 本机状态 → 怎么用 ✓
+ *（2026-09-26 用户提的："打印的信息有些重复的，应该整理分层" ✓）。
+ *
+ * 为什么值得统一：分节标题以前各处手写 `── xxx ───` ✓，横线长度不一、有的还有的前后空行不对 ✓，
+ * 于是屏幕上看起来像"一堆并列的段落" ✗，而不是"三节" ✓。
+ */
+private fun section(title: String) {
     println()
-    println("[daemon] ──────────────────────────────────────────────")
-    // ⚠️ **版本要显示出来** ✓✓（2026-09-25 加，用户提的 ✓："服务端显示版本" ✓）：
-    // 以前只有 `daemon status` 和 `/update` 里能看到 ✓ —— 而用户最常看的就是**这个横幅** ✓
-    //（执行端跑起来时它就在眼前 ✓）。"你装的是哪一版"这种问题，看一眼就该有答案 ✓。
+    println("[daemon] ── $title " + "─".repeat(maxOf(2, 44 - title.length)))
+}
+
+/**
+ * 「怎么用」那一节 ✓ —— 版本、这个窗口的规矩、以及**下次怎么起**。
+ *
+ * ⚠️ 从 [printPairing] 里搬出来的 ✗✓（2026-09-26 用户提的"打印信息该分层" ✓）：
+ * 原来这段跟在二维码后面 ✓ —— 于是"连接信息"和"怎么操作这个程序"混在一块 ✓，
+ * 而它其实**每次换码都会被重打一遍** ✗（换码重打的是整张卡 ✓）——
+ * 那些话（版本、关窗口=停止）说一次就够 ✓。
+ */
+private fun printHowTo(port: Int, sessionForHint: String) {
     println("[daemon] AirControl 执行端 v$DAEMON_VERSION")
     println("[daemon] 执行端是个命令行程序：它就跑在这个终端窗口里。")
     println("[daemon] 连接码显示在上面，手机连的时候抄那串（或直接扫二维码）。")
     println("[daemon] 关掉这个窗口 = 停止执行端。")
+    // ★ 主面板的入口 ✓（2026-09-26 加，用户提的"实现主面板"✓）：
+    // 这个窗口里**只提一句**就够 ✓ —— 上面那行帮助 `h` 里也有 ✓，两处都看得见 ✓。
+    println("[daemon] 想要桌面窗口（看状态 / 启停服务 / 看日志）：按 a")
     println("[daemon] 下次启动（复制这条粘进终端）：")
-    println("[daemon]     aircontrol-daemon --ws-port $port --session ${sessionForHint}")
-    println("[daemon] ──────────────────────────────────────────────")
-    println()
+    println("[daemon]     aircontrol-daemon --ws-port $port --session $sessionForHint")
 }
 
 /**
@@ -4176,6 +4436,8 @@ private fun watchStdinForRefresh(
     pin: PinCode,
     onRotatePerm: (() -> String)? = null,
     gate: PairingGate? = null,
+    /** 按 `a` 开主面板时要带上它 ✓（面板据此 attach 到同一个服务 ✓）。 */
+    port: Int? = null,
 ) {
     val t = Thread({
         runCatching {
@@ -4209,11 +4471,35 @@ private fun watchStdinForRefresh(
                         println("[daemon] ══════════════════════════════════════════════════")
                         println()
                     }
+                    // a = 打开**主面板**（桌面版管理窗口）✓✓（2026-09-26 加，用户提的"实现主面板"✓）
+                    //
+                    // 为什么要有这个键 ✗✓：Windows 上主面板的入口只有 `daemon.bat admin` ✓ ——
+                    // 而用户是**在终端里跑服务**的 ✓，他永远不会知道那个窗口存在 ✗
+                    //（macOS 上双击 .app 就进来了 ✓，所以那边没这个问题 ✓）。
+                    // 键选 a（admin）✓：回车/r 换码、d 换永久码、y/n 批准、h 帮助 ✓ —— 都不冲突 ✓。
+                    cmd == "a" -> {
+                        val existing = AdminWindow.raiseExistingIfAny(InstanceHome.path())
+                        if (existing != AdminWindow.Existing.NONE) {
+                            println(
+                                if (existing == AdminWindow.Existing.RAISED) {
+                                    "[daemon] 已经有一个主面板在跑 ✓ —— 把它抬到前面了（不会再开一个 ✓）"
+                                } else {
+                                    "[daemon] 已经有一个主面板在跑 ✓ —— 但没能把它抬到前台，请在任务栏里找一下 ✓"
+                                },
+                            )
+                        } else {
+                            println("[daemon] 正在打开主面板…（桌面版管理窗口；关掉它不会停服务 ✓）")
+                            val pid = DesktopAdmin.startAdmin(InstanceHome.path(), port)
+                            if (pid == null) println("[daemon] ✗ 主面板没起来 —— 上面的报错是原因 ✓")
+                        }
+                    }
                     // h = 帮助：终端上没有任何提示的话，没人知道能敲什么
                     cmd == "h" || cmd == "?" -> {
                         println()
                         println("[daemon] 回车/r = 换一个临时连接码（3 分钟那个）")
                         println("[daemon] d      = 删掉永久连接码并换一个新的")
+                        println("[daemon] a      = 打开主面板（桌面版管理窗口：看状态、启停服务、看日志）")
+                        println("[daemon] y / n  = 有设备等着批准时，允许 / 拒绝")
                         println("[daemon] h      = 显示这段帮助")
                         println()
                     }

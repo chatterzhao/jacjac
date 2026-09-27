@@ -27,6 +27,8 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [kuikly-thread-discipline.md](kuikly-thread-discipline.md) | **线程纪律**：谁能在哪儿碰 Kuikly（主线程碰它必崩，含两个已知例外） | 改控制端的人**必读** |
 | [verification-handbook.md](verification-handbook.md) | **验证手册**：什么叫"验过了"、自动化点屏幕的铁律、写检查的纪律 | 所有人，尤其动手验之前 |
 | [deployment.md](deployment.md) | **部署与调试手册**：编译打包、本地运行、容器化部署、模拟器调试、联调矩阵、常见问题 | 开发者 |
+| [windows-dev.md](windows-dev.md) | **在 Windows 上开发**：bundle 直传、CRLF/JDK17 两个坑、双仓库与 ssh 差异、本机编译、**自己搭模拟器+执行端调试**（2026-09-26 起） | 开发者 |
+| [windows-input-injection.md](windows-input-injection.md) | **Windows 输入注入**：RustDesk 那套（服务拉起/切输入桌面/查返回值）+ **本机隔离实验推翻的结论**（真因是 JNA 结构没写进原生内存 + 合成点击进不了非前台窗口） | 改注入的人**必读** |
 | [device-debugging.md](device-debugging.md) | **真机调试（无数据线）**：Tailscale/局域网、装 APK、adb 无线调试、SSH——**已脱敏** | 开发者 |
 | [phase0-acceptance.md](phase0-acceptance.md) | Phase 0 验收报告：链路矩阵、逐项对照、复现步骤 | 所有人 |
 | [app-client.md](app-client.md) | Kuikly 控制端客户端（Android）：结构、设计依据、构建验证 | 开发者 |
