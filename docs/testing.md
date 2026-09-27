@@ -8280,3 +8280,37 @@ actionButton("传上去", …) { … pickAndUpload(ctx.fileReadPath.trim()) }   
 **⇒ 两个方向都会骗人** ✓ ⇒ **判据要放在【协议层** ✓**。
 
 **✅ 而 §142 的正面结论仍然成立** ✓：**「读」真的能读文件** ✓（**5329 字符 / 8.6 KB / `# AirControl 文档体系`** ✓）。
+
+## 一百四十四、✅ **「传上去」调起了系统文件选择器** ✓（2026-09-27 ✓）
+
+### 判据（**两条独立证据** ✓）
+
+```
+① 前台 Activity 变了：
+     topResumedActivity=com.android.documentsui/.picker.PickActivity ✓
+② 拍图（**等 6 秒**，第一次是白屏 ✓）：
+     【Recent】/【Images】【Audio】【Videos】【Documents…】
+     【Recent files】：
+       uipanel.xml  6:25 AM, 20.95 kB, XML document
+       u5.xml / u4.xml / u3.xml / u2.xml / u1.xml
+       fs.xml       Sep 26, 29.22 kB
+       w2.xml       Sep 26, 25.59 kB
+```
+
+**⇒ 「传上去」真的走的是【系统文件选择器** ✓**（代码里 `pickAndUpload` ✓）** ✓。
+
+### 📌 一个细节（**第一次拍是白屏** ✗✓）
+
+```
+点「传上去」⇒ sleep 8 ⇒ 拍图 ⇒ 【3591 字节，纯白】✗
+⇒ sleep 6 ⇒ 再拍 ⇒ 【19021 字节，完整界面】✓
+```
+
+**⇒ DocumentsUI 启动【要几秒** ✓ ⇒ **"拍图必须看"还要加一条：**
+**拍完发现是空白/异常 ⇒ 先【等一下再拍一次** ✓ **，别急着下结论** ✓
+（**"它没起来"和"我拍早了"长得一样** ✗✓ —— **§141/§143 的第三次同族** ✓）。
+
+### ⚠️ 而"选一个文件之后传不传得上去"**还没验** ✗
+
+**⇒ 下一轮**：**在选择器里选一个文件** ✓ ⇒ **看 `file_upload_*` 那串消息走不走** ✓
+（**协议里有 `file_upload_begin` / `file_upload_chunk`** ✓）✓。
