@@ -6838,3 +6838,36 @@ WebSocket 一直没断** ✓ ⇒ **根本不走 READY** ✗。
 **重开 app 后转录面板是收起的** ✓ ⇒ **用户得自己再点一次「转录」** ✓。
 **这不算 bug** ✓（**和"记不记得住视图开关"是另一件事** ✓），
 **但值得知道** ✓ —— **别把"面板没显示"误判成"转录没恢复"** ✗✓。
+
+## 一百一十二、§108 **第二步的侦察**：还差什么（**只侦察，没做** ✗）（2026-09-27 ✓）
+
+### 现状（判据 ✓）
+
+| 项 | 现状 |
+|---|---|
+| `AcpSession` 会发的请求 | `session/new` ✓、`session/prompt` ✓、`session/cancel` ✓ —— **没有 `session/load`** ✗ |
+| `loadSession` 能力 | **已经解析出来了** ✓（`AcpAgentInfo.loadSession` ✓，来自 `initialize` 响应 ✓）—— **但没人用它** ✗ |
+| `sessionId` | 只在**内存**里 ✓（`lateinit var sessionId` ✓，`session/new` 的返回 ✓）—— **没落盘** ✗ |
+| 执行端的 home | `--home` 在 `Main.kt:3742` 处理 ✓、`userHome()` 在 2347/2359 ✓ —— **落盘有地方放** ✓ |
+
+### 要做的三件事（**下一轮** ✓）
+
+```
+① AcpSession 加 session/load（带 sessionId + cwd + mcpServers，和 session/new 同形 ✓）
+② 执行端把 {command, sessionId, cwd} 落盘到 home 下（原子写 ✓，用一个 json ✓）
+③ 重连/重启后：若【存了】＋ agent 报 loadSession=true ⇒ 用它调 session/load ✓
+   失败就【退回 session/new】✓ —— 不能因为恢复失败就整个用不了 ✗
+```
+
+### ⚠️ 而**先要验一件事**（**别直接写** ✗✓）
+
+**`opencode` 真的支持 `session/load` 吗？** —— 它报了 `loadSession: true` ✓，
+**但"报了"不等于"能用"** ✗✓（§106 那条教训 ✓：**能力表不是功能清单** ✗）。
+
+**验法**（下一轮第一件事 ✓）：**手工起 `opencode acp`，喂它一串 JSON-RPC** ✓：
+```
+initialize → session/new → （记下 sessionId）→ 退出 → 重起 →
+initialize → session/load(sessionId) ⇒ 看它是【成功】还是【报错】
+```
+
+**⇒ 这一步要是不过，第二步就不该做** ✗ —— **做了也是白做** ✓。
