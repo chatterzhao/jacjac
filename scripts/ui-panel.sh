@@ -45,6 +45,27 @@ def rows(xml):
         else:
             grouped.append([(y1, cx, cy)])
     return grouped
+# ⚠️⚠️ **动手之前先验前台** ✓✓（2026-09-26 加 ✓）——
+# 这个脚本【会点屏幕】✗（探路那几下 ✓），而它以前**不检查前台是谁** ✗。
+# 实测踩到：App 不在前台时（比如停在 Android 设置页 ✓），
+# 它会【拿那个界面的格子当候选】✗ ⇒ **按到别处** ✗ ⇒
+# 表现为"莫名其妙跳进设置页 / 抽屉被收了" ✗，而且现场看起来像是**我**点的 ✗。
+# ⇒ 判据要拿**系统给的事实**（`dumpsys` 的前台 Activity ✓），别猜 ✓。
+def foreground():
+    r = subprocess.run([adb, "shell", "dumpsys", "activity", "activities"],
+                       capture_output=True, text=True).stdout
+    for ln in r.split("\n"):
+        if "topResumedActivity" in ln:
+            # 形如 `topResumedActivity=ActivityRecord{... u0 dev.aircontrol.app/.android.X t123}`
+            m = re.search(r"u0\s+([\w.]+/[\w.$]+)", ln)
+            if m: return m.group(1)
+    return ""
+
+_fg = foreground()
+if "aircontrol" not in _fg:
+    print("NOT_IN_APP 前台=%s ⇒ 不点任何东西就退出 ✓（先把它切回 AirControl ✗）" % (_fg or "?"))
+    sys.exit(4)
+
 cmd = sys.argv[1] if len(sys.argv) > 1 else "rows"
 xml = dump()
 g = rows(xml)
