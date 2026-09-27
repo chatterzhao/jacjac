@@ -181,7 +181,11 @@ class AcpClient(
      * 一条可走的路。抛异常的话调用方只剩"报错"这一种表达方式，而用户需要的是
      * "用哪种方式登录"。
      */
-    suspend fun open(env: Map<String, String> = emptyMap()) {
+    suspend fun open(
+        env: Map<String, String> = emptyMap(),
+        /** 要接着哪一轮（`null` = 开新的）。见 [AcpSession.open] 的 `resumeSessionId`。 */
+        resumeSessionId: String? = null,
+    ) {
         val command = spec.acpCommand()
             ?: error("${spec.command} 没有已验证的 ACP 启动参数 —— 它只能走终端")
         // ⚠️ **分步日志** ✓✓（2026-09-27 加 ✓）—— 起因：这个类【一句 println 都没有】✗，
@@ -196,6 +200,7 @@ class AcpClient(
                 onApproval = onApproval,
                 onUpdate = { update -> handleUpdate(update) },
                 env = env,
+                resumeSessionId = resumeSessionId,
             )
         } catch (e: AcpAuthRequiredException) {
             println("[acp] 需要登录，没建起会话：${e.methods.map { it.id }}")

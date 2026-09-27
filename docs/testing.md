@@ -6983,3 +6983,85 @@ val created: JsonObject = if (resumed != null) { resumed } else { try { … } ca
 ```
 
 **⚠️ 别把"函数支持了"当成"功能好了"** ✗✓ —— **这正是 §105/§109 那两条教训** ✓。
+
+## 一百一十五、§108 第二步**三件事全做完**（**代码层面** ✓，**还没验** ✗）（2026-09-27 ✓）
+
+### ① `AcpSessionStore`（新文件，116 行）
+
+```
+位置：<home>/acp-session.json      ← 服务端自己的目录 ✓，不碰用户家目录 ✓
+内容：{command, sessionId, cwd}    ← 只这三样 ✓
+写：  先写 .tmp 再 move（ATOMIC_MOVE ✓，不支持就退回普通 move ✓）
+读：  没有 / 坏了 ⇒ null ✓（不抛 ✗）
+```
+
+**为什么是这三样** ✓：
+* `command` —— **换个 CLI 就是另一个 agent 的会话** ✗
+* `cwd` —— **换目录等于换上下文** ✗
+* `sessionId` —— agent 自己认的那个 id ✓
+
+**为什么原子写** ✓：执行端**可能在任意时刻被杀** ✓ ——
+**半个 json 比没有 json 更糟** ✗（会走到"恢复不了"那条路 ✓，而那**恰好是安全的兜底** ✓，
+**但没必要让它发生** ✓）。
+
+**它不负责什么** ✗：**不判断该不该恢复** ✓ —— 那是调用方的事 ✓。
+
+### ② `AcpClient.open(env, resumeSessionId)` —— 透传 ✓
+
+### ③ `openAcpClient` 读/写 ✓
+
+```kotlin
+val remembered = sessionStore.load()
+val resume = remembered?.takeIf { it.command == spec.command && it.cwd == agentCwd() }?.sessionId
+agent.open(spec.env, resumeSessionId = resume)
+// …会话就绪之后：
+opened.sessionId?.let { sessionStore.remember(Entry(spec.command, it, agentCwd())) }
+```
+
+**三个条件缺一不可** ✓（**少一个都可能接到别人的会话上** ✗）；
+**而"agent 到底支不支持"交给 `session/load` 自己去失败** ✓（§114 那条兜底 ✓）。
+
+**接上了也重记一次** ✓ —— **id 可能被 agent 换掉** ✓（**它有权这么做** ✓）。
+
+### 📌 一个 Kotlin 细节
+
+`sessionStore` 必须 **`by lazy`** ✗✓ —— `userHome()` 读的是 `user.home` 系统属性 ✓，
+而 **`--home` 是在 `main()` 里改那个属性**的 ✓ ⇒ **类初始化时它还没处理** ✗。
+**写成字段初始化会在 `--home` 生效前就定死路径** ✗（那样记忆会写到默认目录去 ✓）。
+
+### ⚠️ 状态
+
+```
+✅ 三件事都做完，:daemon:compileKotlin 退出码 0
+✗ 【没在模拟器上验】—— 要重打包 daemon，
+   然后「建会话 ⇒ 发一句 ⇒ 杀掉执行端 ⇒ 重起 ⇒ 看它有没有 session/load、转录回没回」才算数
+```
+
+**⚠️ 又一次：编译过了 ≠ 功能好了** ✓（§105 / §109 / §114 那条教训 ✓）。
+
+### §115 补：**守卫红了一次，而它是 flaky** ✓（2026-09-27 ✓）
+
+```
+第一次跑：❌ daemon：协议镜像 / 往返 / 审批往返 / 合并规则
+手动跑那四个测试：BUILD SUCCESSFUL（退出码 0）✓
+再跑一次守卫：18/18 绿 ✓
+```
+
+**⇒ 那一次红是 flaky** ✗ —— **和前面遇到过的那次同类** ✓
+（**Kotlin 编译守护进程偶发崩在启动** ✓ / **或多个 gradle 抢锁** ✓）。
+
+#### 📌 处理它的正确顺序（**这次做对了** ✓）
+
+```
+① 看到红 ⇒ 【别提交】✓
+② 【手动跑那一条】✓（守卫的日志会把命令原样打出来 ✓）
+③ 手动过 ⇒ 【再跑一遍守卫】✓
+④ 绿 ⇒ 是 flaky，记一笔，继续 ✓
+⑤ 还红 ⇒ 才是真问题 ✓
+```
+
+**⚠️ 反面做法** ✗：**看到红就 `--no-verify` 推上去** ✗，
+或者**看到红就改代码** ✗（**而它其实没问题** ⇒ 白改 ✓）。
+
+**⚠️ 也别反过来** ✗：**手动过了一次就认定守卫在骗人** ✗ ——
+**要跑第二遍才算数** ✓（**这次就是这么确认的** ✓）。

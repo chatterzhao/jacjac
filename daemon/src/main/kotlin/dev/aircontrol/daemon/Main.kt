@@ -613,6 +613,17 @@ class DaemonServer(
     @Volatile
     private var acpEventLogCount = 0
 
+    /**
+     * 结构化会话的落盘记忆 ✓（2026-09-27 加 ✓）。
+     *
+     * ⚠️ **懒建**：`userHome()` 读的是 `user.home` 系统属性 ✓，
+     * 而 `--home` 是**在 main 里改那个属性**的 ✓（所以不能在这里求值 ✗ ——
+     * 类初始化时 `--home` 还没处理 ✓）。
+     */
+    private val sessionStore: dev.aircontrol.daemon.agent.acp.AcpSessionStore by lazy {
+        dev.aircontrol.daemon.agent.acp.AcpSessionStore(userHome())
+    }
+
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
     fun start(wait: Boolean = true): ApplicationEngine {
         // 预生成钩子密钥：让 `~/.aircontrol/hook-token` 在**任何请求之前**就存在。
@@ -2578,9 +2589,33 @@ class DaemonServer(
         acpEventLogCount = 0
         installAgentShutdownHook()
 
+        // ⚠️ **先看能不能接上上一轮** ✓✓（2026-09-27 加 ✓）——
+        // 执行端重启后 `sessionId` 本来会丢 ✓（只在内存里 ✗），
+        // 而它**跨进程有效** ✓（前置验证 §113 ✓）⇒ 存下来就能接着聊 ✓。
+        //
+        // 三个条件都要满足才试 ✓（**少一个都可能接到别人的会话上** ✗）：
+        //   ① 存过 ✓  ② 【同一个 command】✓（换个 CLI 就是另一个 agent 的会话 ✗）
+        //   ③ 【同一个 cwd】✓（换目录等于换上下文 ✗）
+        // 而 agent 到底支不支持，交给 `session/load` 自己去失败 ✓（§114 那条兜底 ✓）。
+        val remembered = sessionStore.load()
+        val resume = remembered?.takeIf {
+            it.command == spec.command && it.cwd == agentCwd()
+        }?.sessionId
+        if (resume != null) println("[acp] 存过一次会话，试试接上：$resume")
+        else if (remembered != null) println("[acp] 存过会话，但 command/cwd 不一样 ⇒ 忽略 ✓")
+
         // 登录没走完时 open() 不抛：它把状态填好，界面据此给出可走的路
-        agent.open(spec.env)
+        agent.open(spec.env, resumeSessionId = resume)
         val opened = agent.state()
+        // ⚠️ **建好/接上之后立刻记住** ✓（2026-09-27 加 ✓）——
+        // 接上了也要重记一次 ✓：id 可能被 agent 换掉（它有权这么做 ✓）。
+        opened.sessionId?.let { sid ->
+            sessionStore.remember(
+                dev.aircontrol.daemon.agent.acp.AcpSessionStore.Entry(
+                    command = spec.command, sessionId = sid, cwd = agentCwd(),
+                ),
+            )
+        }
         println(
             "[daemon] ACP 会话就绪：id=${opened.sessionId ?: "（没建起来）"}" +
                 " cwd=${agentCwd()}" +
