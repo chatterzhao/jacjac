@@ -496,3 +496,50 @@ base ⇒ fun connect(endpoint: String)
 
 **下一轮必须先查的签名** ✓（**第 11 块卡在这里** ✓）：
 `rotatePinOnExpiry` ／ `watchStdinForRefresh` ／ `Tmux.onPath` 的**三态定义与调用点** ✓。
+
+
+### ⭐⭐⭐ 第 12~14 块（三个签名）—— 而它们立了第三条规矩：**看新参数有没有默认值**
+
+**方法同上** ✓（`git cat-file blob` 取三态 ⇒ `grep` 定义与调用 ⇒ **工作区一次没动** ✓）：
+
+```
+rotatePinOnExpiry
+  base ⇒ fun rotatePinOnExpiry(port: Int, pin: PinCode)
+  我的  ⇒ fun rotatePinOnExpiry(port: Int, pin: PinCode, onRotated: () -> Unit = {})   ← ⭐ 加了【带默认值】的参
+  对方  ⇒ fun rotatePinOnExpiry(port: Int, pin: PinCode)                                ← 没改
+
+watchStdinForRefresh（调用点）
+  base ⇒ watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate())          ← 3 参
+  我的  ⇒ watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate())          ← 3 参（没动）
+  对方  ⇒ watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate(), port)    ← ⭐ 加了 port
+
+Tmux.onPath / executable
+  base ⇒ fun onPath(): String? = if (…)      ／ fun executable(home: Path = defaultHome())
+  我的  ⇒ fun onPath(): String? { … }        ／ fun executable(home: Path = defaultHome())
+  对方  ⇒ fun onPath(name: String = "tmux", windows: Boolean = isWindows()): String?
+        ／ fun executable(home: Path = defaultHome(), windows: Boolean = isWindows())
+```
+
+### ⭐⭐⭐⭐⭐ 三条结论，每条都直接影响怎么解
+
+**① `rotatePinOnExpiry`：我加的参【有默认值】⇒ 两边的调用都能编译** ✓
+⇒ **取我的定义** ✓（**对方的旧调用照样合法** ✓），**而调用处【必须用我那个带 lambda 的** ✓
+—— **因为 `closeSessionsByCred`（"一次性码失效就断开" ✓，用户原话 ✓）是靠它传进去的** ✓。
+
+**② `watchStdinForRefresh`：对方加了 `port`** ✓ ⇒ **必须跟对方的定义和调用** ✓
+（**我的 3 参调用会编译失败** ✗）。**这一条是"不跟就断"** ✓。
+
+**③ `Tmux.onPath` / `executable`：对方加的参也【有默认值】** ✓
+⇒ **取对方的签名** ✓（**`onPath()` ／ `executable(home)` 这些旧调用都还合法** ✓），
+**而把我那五处补查搬进 `onPath(name, windows)` 的实现里** ✓
+—— **两边的能力就此合起来** ✓（**Windows 认 `psmux` ✓ ＋ macOS 认 Homebrew ✓**）。
+
+### ⭐ 于是"接口变更类"要再分两小类
+
+| 小类 | 判据 | 处理 |
+|---|---|---|
+| **加参【有】默认值** ✓ | **旧调用仍合法** ✓ | **取新签名 ＋ 两边实现合并** ✓（**①③** ✓） |
+| **加参【没有】默认值** ✓ | **旧调用编译失败** ✗ | **必须跟** ✓（**②** ✓） |
+
+⇒ **判据就是一行 `grep`** ✓：**看新参数后面有没有 `=`** ✓。
+**有 ⇒ 可以谈"合并"** ✓；**没有 ⇒ 只能"跟"** ✗。
