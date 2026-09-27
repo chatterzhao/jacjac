@@ -6356,3 +6356,48 @@ grep -ac "结构化 / ACP" … | sed 's/^/「打开 -> …」出现 /'
 ⇒ 因为替换文本里有个 `(` 之后的 `A`…其实是 `/` 和 `(` 的组合被 sed 当成了分隔符
 ⇒ 教训：**替换文本里有斜杠/括号时，别用 s/// 的简写** ✗（改用 `s|…|…|` 或 python ✓）
 ```
+
+## 一百零二、**分步日志生效 ⇒ 卡点缩到「三行以内」** ✓✓（2026-09-27 ✓）
+
+### 加的四句日志
+
+```
+AcpClient.open()      [acp] 开始建会话：<命令>（cwd=…）        ← 进去
+                      [acp] 会话建好了：<摘要>                 ← 出来
+                      [acp] 需要登录，没建起会话：<id>          ← 另一条出口
+AcpSession.open()     [acp] 进程起来了，接下来握手（initialize） ← ⭐ 关键那句
+```
+
+### 实测（点完 `OpenCode` ✓）
+
+```
+04:22:22 [daemon] <- OpenAgent                                   ← 消息到了 ✓
+[acp] 开始建会话：opencode acp（cwd=…/AirControl-dev）            ← 进去了 ✓
+[agent] 起进程：opencode acp（cwd=…/AirControl-dev）              ← 进程起了 ✓
+✗ [acp] 进程起来了，接下来握手（initialize）                      ← 【没出现】✗
+```
+
+**⇒ 卡点从「`AcpClient.kt` 整片黑箱」缩到「`AcpSession.open` 里的三行」** ✓：
+
+```kotlin
+val transport = AgentProcess.start(…)                        // ← 起进程 ✓（日志证明了）
+val stderrTail = AgentProcess.StderrTail()                    // ┐
+val agentLabel = java.io.File(…).name.ifBlank { … }           // ├ 就这三行
+scope.launch { transport.stderr.consumeEach { … } }           // ┘
+println("[acp] 进程起来了，接下来握手（initialize）")            // ← 没到 ✗
+```
+
+⇒ **`AgentProcess.start(…)` 起了进程却没返回** ✓ —— 而**它内部**那句
+`[agent] 进程已起：pid=… alive=…` **同样没打** ✓（§100 已记 ✓）。
+
+**⇒ 两处证据指向同一件事** ✓：**`start()` 在 `builder.start()` 之后没往下走** ✓。
+
+### 📌 这一轮的价值：**把"看不见"变成了"看得见"**
+
+```
+之前：卡在 AcpClient.open() 里 —— 那是个【一句话都没有】的类 ✗
+现在：卡在 start() 内部 —— 一行之差 ✓
+⇒ 下一轮直接看 AgentProcess.start 的后半段就行，不用再猜
+```
+
+**⚠️ 而"为什么卡"仍未查明** ✗ —— **这轮只把范围缩小了** ✓，**没修** ✗。

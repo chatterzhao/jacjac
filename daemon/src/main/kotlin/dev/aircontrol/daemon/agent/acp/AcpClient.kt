@@ -184,6 +184,10 @@ class AcpClient(
     suspend fun open(env: Map<String, String> = emptyMap()) {
         val command = spec.acpCommand()
             ?: error("${spec.command} 没有已验证的 ACP 启动参数 —— 它只能走终端")
+        // ⚠️ **分步日志** ✓✓（2026-09-27 加 ✓）—— 起因：这个类【一句 println 都没有】✗，
+        // 于是"起了进程却不回话"变成了一团黑箱 ✓（实测卡在下面那句 AcpSession.open 里，
+        // 而日志里【看不出来】✗）。现在进去/出来各留一句：**卡在哪一步，就是日志的最后一行** ✓。
+        println("[acp] 开始建会话：${command.joinToString(" ")}（cwd=$cwd）")
         val created = try {
             AcpSession.open(
                 command = command,
@@ -194,12 +198,14 @@ class AcpClient(
                 env = env,
             )
         } catch (e: AcpAuthRequiredException) {
+            println("[acp] 需要登录，没建起会话：${e.methods.map { it.id }}")
             authRequired = e.methods
             // 会话没建成，但状态要报出去 —— 界面据此显示"去登录"
             agentSummary = "需要登录：${e.methods.joinToString { it.name }}"
             emitState()
             return
         }
+        println("[acp] 会话建好了：${created.agent.summary()}")
         session = created
         agentSummary = created.agent.summary()
         promptImage = created.agent.promptImage

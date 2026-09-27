@@ -196,6 +196,7 @@ class AcpSession private constructor(
                     println("[agent $agentLabel] （stderr 上还有更多，已省略 ✓）")
                 }
             }
+            println("[acp] 进程起来了，接下来握手（initialize）")
             val peer = JsonRpcPeer(
                 transport,
                 scope,
