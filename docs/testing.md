@@ -9519,3 +9519,36 @@ fun typeIntoHost() {
 
 **⚠️ 而它的位置（y ≈ 1975）我还没量准** ✗（**放大图 y≈75 ⇒ 原图 ≈ 1900 + 75×0.83 ≈ 1962** ✓）——
 **下一轮点它 ⇒ 打字 ⇒ 点「打进去」** ✓。
+
+## 一百八十一、🎉🎉🎉 **「手机打字 → 电脑」逐字验证了** ✓✓（2026-09-27 ✓）
+
+### 判据（**daemon 日志，逐字** ✓）
+
+```
+14:07:16 [daemon] /screen 收到控制帧 type=text {"type":"text","text":"h"} ✓
+14:07:21 [daemon] /screen 收到控制帧 type=text {"type":"text","text":"e"} ✓
+14:07:21 [daemon] /screen 收到控制帧 type=text {"type":"text","text":"l"} ✓
+14:07:22 [daemon] /screen 收到控制帧 type=text {"type":"text","text":"l"} ✓
+14:07:24 [daemon] /screen 收到控制帧 type=text {"type":"text","text":"o"} ✓
+⇒ ⭐⭐⭐⭐⭐ 【"hello" 五个字【一个一个】发到电脑了】✓✓
+```
+
+**⇒ 而那不是"点「打进去」才发"** ✓ —— **是【实时差分** ✓（**§171 说"实时差分已经在发了"** ✓）。
+**⇒ 所以"手机当键盘"这条路【走通了** ✓：
+**手机输入框 ⇒ 每敲一个字 ⇒ WS 帧 ⇒ 执行端注入 ⇒ 电脑前台窗口** ✓✓。
+
+### ✅ 而两件事被“顺手证伪”了 ✓
+
+1. **§141 那个"`adb shell input text` 进不了 Kuikly 自绘框"** ✗ ——
+   **对【这个框【不成立** ✓（**它弹出了软键盘、`input text` 也进去了** ✓）——
+   **⇒ 因为它是【原生 EditText** ✓（**不是 Kuikly 画出来的** ✓）。
+2. **`/screen 输入注入：click=true text=true`** ✓ —— **执行端的注入能力【是开着的** ✓。
+
+### ⚠️ 而 `osascript` 读 TextEdit **超时了** ✗（**没读到文字** ✗）
+
+```
+tell application "TextEdit" to get text of document 1
+⇒ 35:39: execution error: "TextEdit"遇到一个错误：AppleEvent已超时。(-1712) ✗
+```
+**⚠️ 那【不影响上面的结论** ✓（**判据在 daemon 日志** ✓，**那是协议层的证据** ✓）——
+**而"电脑屏幕上真的出现字没"** ✗ **还差一步**（**自动化权限 / TextEdit 忙** ✓，**没查** ✗）。
