@@ -6871,3 +6871,38 @@ initialize → session/load(sessionId) ⇒ 看它是【成功】还是【报错�
 ```
 
 **⇒ 这一步要是不过，第二步就不该做** ✗ —— **做了也是白做** ✓。
+
+## 一百一十三、✅ **`session/load` 前置验证通过** —— 跨进程真能恢复 ✓✓（2026-09-27 ✓）
+
+### 验法（**手工喂 JSON-RPC** ✓，不碰应用代码 ✓）
+
+写了个小脚本，起**两个独立的** `opencode acp` 进程：
+
+```
+第一次（进程 A）：
+  → initialize              ⇒ agentCapabilities.loadSession = true ✓
+  → session/new             ⇒ sessionId = ses_f1d3dab59ffe6M6dxU8P6mEyuo ✓
+  （关掉 A）
+
+第二次（进程 B，全新的）：
+  → initialize              ⇒ 正常 ✓
+  → session/load(sessionId) ⇒ ✅ 【成功】✓
+      {"configOptions":[{"id":"model","currentValue":"opencode/big-pickle", …}]}
+```
+
+**⇒ 跨进程恢复【真的能用** ✓ —— 而这是 §112 里说的"**做之前必须先验的那一步**" ✓。
+
+### 为什么这一步必须先做（**§112 写下的理由，现在被证实是对的** ✓）
+
+`opencode` **报了** `loadSession: true` ✓ —— **但"报了"不等于"能用"** ✗✓。
+**如果它不支持而我们直接写了落盘逻辑** ✗，**那就是白写** ✓
+（**而且会留下一条"看起来做了、实际永远失败"的代码路径** ✗ —— 比不做更糟 ✓）。
+
+### 📌 顺带确认的两件事
+
+1. **`session/load` 的入参和 `session/new` 同形** ✓（`sessionId` ＋ `cwd` ＋ `mcpServers` ✓）
+   —— 就多一个 `sessionId` ✓ ⇒ **实现时可以直接照抄 `session/new` 那段** ✓。
+2. **`sessionId` 是【跨进程有效】的** ✓ —— 它**不绑定那个 `opencode` 进程** ✓，
+   而是落在 opencode 自己的存储里 ✓ ⇒ **执行端重启后还能用** ✓。
+
+**⇒ 第二步（§112 那三件事）现在【可以放心做了** ✓。
