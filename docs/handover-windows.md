@@ -291,3 +291,59 @@ bash scripts/check-all.sh
 ⇒ **所以处理这 18 块的规矩是** ✓：
 **逐块把两边的内容和注释读出来** ⇒ **说清"各自想解决什么"** ⇒
 **再决定"取谁、还是两个都要"** ⇒ **18 块全定完才动手** ✓。
+
+
+### ⭐⭐ 第 2~3 块读完 —— 而它们立了第二条规矩：**看谁改了接口**
+
+**判断冲突时，最硬的证据不是"谁改得多"，是【三态的签名对比】**
+（`git cat-file blob` 取三态，`grep` 出定义与调用点 ✓ —— **全程不动工作区** ✓）。
+
+#### 第 2 块 `AgentIntegration.kt` 行~66 —— `hasTmux()`
+
+```
+我 ✓：  // ⚠️ 别用裸 tmux ✗✓（2026-09-26 修，用户实测"有 tmux 却提示没有"✓）：
+        // 裸名字走的是【执行端自己的 PATH】✗ —— 被 launchd/ssh 拉起时那个 PATH 很窄 ✓，
+        // 于是"装了也说没有"✓。改用项目自己的解析器 ✓（它现在也会补查 Homebrew 等位置 ✓）。
+        val exe = Tmux.executable(Path.of(System.getProperty("user.home"))) ?: return false
+对方 ✓：  val bin = Tmux.executable() ?: return false
+```
+
+**三态签名** ✓：
+
+```
+base ⇒ fun executable(home: Path = defaultHome()): String?
+我的  ⇒ fun executable(home: Path = defaultHome()): String?          ← 与 base 同
+对方  ⇒ fun executable(home: Path = defaultHome(), windows: Boolean = isWindows()): String?
+```
+
+⇒ **两边【都能编译** ✓（**两个参数都有默认值** ✓）⇒ **这一块取【我的** ✓：
+**显式传 `home` ＋ 那段注释解释了"为什么不能用裸 `tmux`"** ✓ —— **取我的没有功能损失** ✓。
+
+#### 第 3 块 `AirTerminalRenderView.kt` 行~362 —— `connect(...)`
+
+```
+base ⇒ fun connect(endpoint: String)
+        调用：if (connected) reconnect(endpoint) else connect(endpoint) ／ connect(endpoint)
+我的  ⇒ fun connect(endpoint: String)                                 ← 签名【没动】
+        调用：connect(endpoint)                                       ← 调用点【也没动】
+        （我只在函数体第一行加了 AirTerminalDiag 诊断日志 ✓）
+对方  ⇒ fun connect(endpoint: String, key: String)                    ← ⭐ 加了 key
+        调用：if (connected || connectedEndpoint.isNotEmpty()) reconnect(endpoint)
+              else connect(endpoint, key) ／ connect(endpoint, connectionKey(endpoint))
+```
+
+⇒ **这一块【只能取对方的签名和调用点** ✓ —— **不跟就不编译** ✗。
+**而我的诊断日志可以保留** ✓（**加在函数体开头** ✓）。
+
+### ⭐⭐⭐ 于是"非常谨慎"有了可操作的三分类
+
+| 类 | 判据 | 处理 |
+|---|---|---|
+| **① 接口变更类** ✓ | **三态签名不同**（**谁加了参数、谁改了调用点** ✓） | **跟改接口的一方** ✓（**不跟不编译** ✗） |
+| **② 各行其是类** ✓ | **两边在同一区域各加各的** ✓ | **两个都要** ✓（**如第 1 块的 token 行 ＋ 我加的三个 attr** ✓） |
+| **③ 同一行两种写法** ✓ | **改的是同一处、且都"能用"** ✓ | **读注释，看谁的理由站得住** ✓（**如第 2 块取我的** ✓） |
+
+⇒ **所以每一块都要做两件事** ✓：
+**（a）读两边的代码和注释** ✓；**（b）查被改到的符号的【三态签名与调用点** ✓。
+**只看冲突块内的几行是不够的** ✗ —— **第 3 块就是例子**：
+**块内只看到签名不同，得看调用点才知道必须跟** ✓。
