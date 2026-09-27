@@ -7111,3 +7111,62 @@ AcpSessionStore(InstanceHome.path())
 **"写到哪儿"也要有判据** ✗✓ —— 这次是因为**多看了一眼 `ls` 的输出**（空的 ✓）才发现的 ✓。
 **如果我只验"日志说接上了"** ✗，**这个 bug 会一直留着** ✓
 （**功能能用 ✓，而它在用户的 home 里拉了个文件** ✗）。
+
+## 一百一十七、🎯 **同一类 bug 的【另一半】**：子进程也要看得到用户级目录 ✓✓（2026-09-27 ✓）
+
+### 怎么发现的（**又在用模拟器点东西的时候** ✓）
+
+点「qwen」⇒ 日志：
+
+```
+[agent] 起进程：/Users/zhaoyu/.nvm/versions/node/v22.19.0/bin/qwen --experimental-acp
+[agent] 进程已起：pid=92186 alive=true
+[acp] 进程起来了，接下来握手（initialize）
+[agent] -> initialize (id=1)
+[agent qwen] env: node: No such file or directory        ← ⭐⭐⭐
+```
+
+**⇒ 我们【找得到】`qwen`** ✓（§103 修过了 ✓）—— **而 `qwen` 自己找不到 `node`** ✗。
+
+### 根因：**§103 只修了一半** ✗✓
+
+```
+§103 修的是「【我们】用哪份 PATH 去找 CLI」✓（CommandLookup.augmentedPath ✓）
+而【子进程继承的 PATH 还是执行端自己那份（窄的）】✗
+⇒ 我们找得到 qwen ✓，而 qwen 找不到 node ✗
+```
+
+`ProcessBuilder` **默认让子进程继承父进程的环境** ✓ —— 而父进程（执行端）那份 PATH
+**没有** `~/.nvm/.../bin` ✓（那正是 `qwen` 需要的 ✓）。
+
+### 修法（一行 ✓）
+
+```kotlin
+// AgentProcess.start 里
+builder.environment()["PATH"] = CommandLookup.augmentedPath()
+builder.environment().putAll(env)   // ⚠️ 要在后面 —— 调用方给的 env 优先级更高 ✓
+```
+
+### 验证 ✓
+
+```
+[agent] 起进程：/Users/zhaoyu/.nvm/…/qwen --experimental-acp
+[acp] 进程起来了，接下来握手（initialize）
+[agent] -> initialize (id=1)
+[agent] <- initialize 有回应了 ✓          ← ⭐ 握手成功了（之前连 initialize 都发不出去）
+✗ node: No such file or directory        ← 这行【没了】✓
+```
+
+**（而 stderr 里还有 `qwen` 自己的报错 ✓——那是【另一件事** ✓**：
+`GeminiClient.initialize` 抛的 ✓，**不是"找不到 node"** ✓。**没查** ✗。）**
+
+### 📌 记住
+
+**"我们找得到"和"它找得到"是两件事** ✗✓ ——
+`CommandLookup` 决定**我们**用哪份 PATH ✓，**而子进程拿的是另一份** ✗。
+**同一个 PATH 问题，在【两个地方】各出现一次** ✓ ——
+**§103 修了第一个 ✓，这次是第二个 ✓**。
+
+**⚠️ 而这类 bug 的形状值得记** ✗：**"我们起了它 ✓、它活着 ✓、而它什么也不说"** ✓ ——
+**和 §103 那次一模一样** ✓（**只是这次它终于说了一句** ✓，
+**因为我们把 stderr 接出来了** ✓ —— 那是 `AgentProcess` 早就做的事 ✓）。

@@ -177,6 +177,22 @@ class AgentProcess private constructor(
             }
             val builder = ProcessBuilder(shaped).redirectErrorStream(false)
             workDir?.let { builder.directory(it) }
+            // ⚠️⚠️ **子进程也要看到用户级安装目录** ✗✓（2026-09-27 修 ✓）——
+            // 这是 §103 那个 bug 的**另一半** ✗：
+            //
+            // §103 修的是"**我们**找不到 CLI"（用 `augmentedPath()` 去查 ✓）；
+            // 而**子进程继承的 `PATH` 还是执行端自己那份（窄的）** ✗ ⇒
+            // 我们**找得到** `qwen` ✓，**而 `qwen` 自己找不到 `node`** ✗。
+            //
+            // 实测（真机日志 ✓）：
+            //   [agent] 起进程：/Users/zhaoyu/.nvm/versions/node/v22.19.0/bin/qwen --experimental-acp
+            //   [agent] 进程已起：pid=92186 alive=true
+            //   [agent qwen] env: node: No such file or directory      ← ⭐ 它找不到 node
+            //
+            // ⇒ **同一类问题，只修了一半** ✗✓。这里把那份扩展过的 `PATH`
+            // **显式设给子进程** ✓ —— 不和用户自己的环境混（用户的 shell 里那份不受影响 ✓）。
+            builder.environment()["PATH"] = dev.aircontrol.daemon.CommandLookup.augmentedPath()
+            // ⚠️ 这一行要在【设 PATH 之后】✓ —— 调用方给的 `env` 优先级更高 ✓（显式覆盖 ✓）。
             builder.environment().putAll(env)
 
             // ⚠️ **把"最终起的到底是什么"打出来** ✓✓（2026-09-27 加 ✓）——
