@@ -231,6 +231,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                     // 连上就取一次档案列表——用户点「+」时就不用等。
                     // 只读操作，服务端只把结果推回来，不产生任何写。
                     session.listAiProfiles()
+                    // ⚠️ **也把结构化会话的现状要一次** ✗✓（2026-09-27 加 ✓）——
+                    // 转录只在服务端内存里，而推送是纯推的 ✗：
+                    // 切后台、重开 app、断线回来之后**没人推给它** ✗ ⇒ 界面停在空态 ✓
+                    //（实测 §107 ✓）。同样只读 ✓。
+                    session.acpSync()
                 }
                 SessionState.CLOSED -> {
                     stopKeepAlive()

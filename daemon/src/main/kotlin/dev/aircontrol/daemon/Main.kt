@@ -37,6 +37,7 @@ import dev.aircontrol.daemon.protocol.AcpAuth
 import dev.aircontrol.daemon.protocol.AcpCancel
 import dev.aircontrol.daemon.protocol.AcpEvent
 import dev.aircontrol.daemon.protocol.AcpHistory
+import dev.aircontrol.daemon.protocol.AcpSync
 import dev.aircontrol.daemon.protocol.AcpPlanEntryInfo
 import dev.aircontrol.daemon.protocol.AcpPrompt
 import dev.aircontrol.daemon.protocol.AcpAuthMethodInfo
@@ -3307,6 +3308,34 @@ class DaemonServer(
                 // 落地写入由服务端本地界面完成，这里只把结果读给手机看。
                 is ListTerminals -> handleListTerminals()
                 is ListAiProfiles -> handleListAiProfiles()
+
+                // ⚠️ **客户端要一份结构化会话的现状** ✓✓（2026-09-27 加 ✓）——
+                // 起因：转录的状态**全在本进程内存里** ✓，而推送是纯推的 ✗
+                // ⇒ 客户端重连（切后台 / 重开 app / 断线回来 ✓）之后**没人推给它** ✗
+                // ⇒ 转录是空的 ✓（实测 §107 ✓）。
+                //
+                // 这里**只回现状，不重建会话** ✗ —— 重建要 sessionId 落盘，
+                // 是另一件事（§108 第二步 ✓）。会话还在就回真的 ✓，不在就回空的 ✓ ——
+                // **回空的比不回重要** ✓：界面能据此说"这边没了" ✓，
+                // 而不是停在一个和"正在恢复"长得一样的状态里 ✗✓。
+                is AcpSync -> {
+                    val live = acp
+                    if (live == null) {
+                        println("[daemon] <- AcpSync（这边没有会话，回空的 ✓）")
+                        // ⚠️ `pushAcpState` 要的是 [AcpClientState]（非空 ✓），
+                        // 而"没有会话"该发的是 **wire 层的空 [AcpState]** ✓ ——
+                        // 它和"从来没有过会话"是同一个语义 ✓（界面本来就在那个状态 ✓），
+                        // **而"回一个空的"比"什么都不回"重要** ✓：
+                        // 客户端能据此确定"那边真没有" ✓，而不是一直等 ✓。
+                        pushToClient(AcpState(agent = "", label = ""))
+                    } else {
+                        println("[daemon] <- AcpSync（会话还在，回状态 + 转录 ✓）")
+                        pushAcpState(live.state())
+                        pushToClient(
+                            AcpHistory(live.spec.command, live.transcript().map { it.toWire() }),
+                        )
+                    }
+                }
 
                 else -> sendJson(Error("E_UNSUPPORTED", "unexpected message"))
             }

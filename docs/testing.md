@@ -6669,3 +6669,80 @@ fun summary(): String =
 
 **⚠️ 而"执行端重启也能恢复"是第二步** ✗ —— **别把它和第一步混在一起做** ✗✓，
 否则又会变成"改了但验不了" ✗。
+
+## 一百零九、✅ **`AcpSync` 实现完了**（**代码层面** ✓，**还没在模拟器上验** ✗）（2026-09-27 ✓）
+
+### 三处改动（§108 的设计 ✓）
+
+**① 协议三副本各加一条** ✓（`AcpSync` ✓，挨着 `ListAiProfiles` ✓）：
+
+```kotlin
+@Serializable
+@SerialName("acp_sync")
+object AcpSync : AirMessage
+```
+
+**② daemon 侧处理** ✓（`Main.kt` 的 `when (msg)` ✓）：
+
+```kotlin
+is AcpSync -> {
+    val live = acp
+    if (live == null) {
+        println("[daemon] <- AcpSync（这边没有会话，回空的 ✓）")
+        pushToClient(AcpState(agent = "", label = ""))     // ⚠️ 见下
+    } else {
+        println("[daemon] <- AcpSync（会话还在，回状态 + 转录 ✓）")
+        pushAcpState(live.state())
+        pushToClient(AcpHistory(live.spec.command, live.transcript().map { it.toWire() }))
+    }
+}
+```
+
+**③ 客户端连上就发一次** ✓（`DeviceSession` 的 `SessionState.READY` ✓，
+挨着已有的 `session.listAiProfiles()` ✓）：`session.acpSync()` ✓，
+经 `AirClient.acpSync()` → `AirSession.acpSync()` ✓。
+
+### ⚠️ 两个中途踩到的坑（**都记下来** ✓）
+
+**① `pushAcpState(null)` 编译不过** ✗ —— 它要的是**非空**的 `AcpClientState` ✓。
+**而"没有会话"该发的是 wire 层的空 `AcpState`** ✓（`AcpState(agent = "", label = "")` ✓，
+只有这两个字段没有默认值 ✓）。**它和"从来没有过会话"是同一个语义** ✓ —— **而那是对的** ✓。
+
+**② 编译 app 忘了带 `ANDROID_HOME`** ✗ ⇒ `SDK location not found` ✓。
+**而 `grep -E "^e: "` 什么都没输出** ✗ ⇒ 差点以为"没有错误" ✓。
+⇒ **又一次："grep 没输出" ≠ "没有错误"** ✓ —— **要看原文** ✓（§100 那条教训 ✓）。
+
+### 状态
+
+```
+✅ daemon 编译过 ✓（:daemon:compileKotlin 退出码 0）
+✅ app 编译过 ✓（:shared:compileDebugKotlinAndroid 退出码 0）
+✗ 【还没在模拟器上验】—— 要重打包 app + daemon，
+   然后「切后台/重开 app ⇒ 转录自己回来」才算数
+```
+
+**⚠️ 别把"编译过了"当成"功能好了"** ✓ —— **这正是 §105 那条教训** ✓。
+
+### §109 补：**守卫【当场】拦住了我** ✓✓（2026-09-27 ✓）
+
+加完 `AcpSync` 之后跑守卫 ⇒ **红** ✗：
+
+```
+❌ daemon：协议镜像 / 往返 / 审批往返 / 合并规则
+```
+
+而它给的原因**清楚到可以直接照着做** ✓（`ProtocolRoundTripTest` 的断言消息 ✓）：
+
+```
+这些消息类型没有往返样本（在 daemonSamples 里补一行）：[acp_sync]
+```
+
+**⇒ 补一行 `AcpSync,`** ✓ ⇒ 四个测试 `BUILD SUCCESSFUL` ✓ ⇒ 守卫转绿 ✓。
+
+#### 📌 三件事值得记
+
+1. **守卫的设计是对的** ✓ —— **它不猜、不模糊，直接说"哪个消息缺样本、去哪补"** ✓。
+   **这正是"加了新消息必须同步三副本 ＋ 补往返样本"这条规矩的落地方式** ✓。
+2. **我差点用"编译过了"结案** ✗ —— daemon 编译过 ✓、app 编译过 ✓，
+   **而守卫红** ✗。**编译只证明语法通，守卫才证明契约没破** ✓✓。
+3. **"守卫红 ⇒ 别提交"** ✓ —— 这次守住了 ✓（§105 那条教训的兑现 ✓）。

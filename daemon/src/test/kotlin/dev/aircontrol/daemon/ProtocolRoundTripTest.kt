@@ -82,6 +82,10 @@ class ProtocolRoundTripTest {
         ListTerminals,
         Terminals(emptyList()),
         ListAiProfiles,
+        // ⚠️ **加了新消息就要在这里补一行** ✗✓（2026-09-27 ✓）——
+        // 守卫【当场】报了"这些消息类型没有往返样本：[acp_sync]" ✓，
+        // 连怎么补都说了 ✓。这正是它该干的事 ✓。
+        AcpSync,
         AiProfiles(emptyList()),
 
         // ── 结构化（ACP）：这一组是新加的，也是最需要被钉住的 ──────────────

@@ -27,6 +27,7 @@ import dev.aircontrol.app.protocol.AcpHistory
 import dev.aircontrol.app.protocol.AcpImage
 import dev.aircontrol.app.protocol.AcpPrompt
 import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.protocol.AcpSync
 import dev.aircontrol.app.protocol.AcpTurnDone
 import dev.aircontrol.app.protocol.Error as ProtocolError
 import dev.aircontrol.app.protocol.Hello
@@ -429,6 +430,19 @@ class AirSession(
      */
     fun listAiProfiles() {
         scope.launch { runCatching { send(encodeMessage(ListAiProfiles)) } }
+    }
+
+    /**
+     * 要一份**结构化会话的现状**（状态 ＋ 转录全量）。
+     *
+     * 为什么要它：转录只在 daemon 的内存里，而推送是**纯推**的 ——
+     * 切后台、重开 app、断线回来之后**没人推给你**，界面就停在空态。
+     * 连上后主动要一次，界面就自己回来了（见 `docs/testing.md` §108）。
+     *
+     * **只读**：服务端只回 [AcpState] ＋ [AcpHistory]，不重建会话、不写任何东西。
+     */
+    fun acpSync() {
+        scope.launch { runCatching { send(encodeMessage(AcpSync)) } }
     }
 
     /**
