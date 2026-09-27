@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dev 必须包含 main 的一切 —— **"main 有的自己一定要有"** ✓（2026-09-26 用户定的规矩 ✓）。
+# 平台分支必须包含 main 的一切 —— **"main 有的自己一定要有"** ✓（2026-09-26 用户定的规矩 ✓）。
 #
 # 为什么值得单独一条守卫 ✓：
 #   这套工作方式里 **main 是集成分支** ✓（只在验证通过后往里并、并完就推两个远程 ✓），
@@ -14,22 +14,24 @@ set -uo pipefail
 
 cd "$(git rev-parse --show-toplevel)" 2>/dev/null || exit 0
 
-for b in main dev; do
+DEV="${PLATFORM_BRANCH:-feat/macos-linux}"
+
+for b in main "$DEV"; do
     git rev-parse --verify --quiet "refs/heads/$b" >/dev/null || {
         echo "  （没有 $b 分支 ⇒ 这套检查不适用，跳过 ✓）"
         exit 0
     }
 done
 
-if git merge-base --is-ancestor main dev; then
-    ahead=$(git rev-list --count main..dev)
-    echo "  main ⊆ dev ✓（dev 另领先 $ahead 个提交 ✓）"
+if git merge-base --is-ancestor main "$DEV"; then
+    ahead=$(git rev-list --count main.."$DEV")
+    echo "  main ⊆ $DEV ✓（$DEV 另领先 $ahead 个提交 ✓）"
     exit 0
 fi
 
-missing=$(git rev-list --count dev..main)
-echo "  ✗ **dev 落后 main $missing 个提交** —— main 上有的，dev 没有。"
+missing=$(git rev-list --count "$DEV"..main)
+echo "  ✗ **$DEV 落后 main $missing 个提交** —— main 上有的，$DEV 没有。"
 echo "     那几个（最新的在前）："
-git log --oneline dev..main | head -5 | sed 's/^/       /'
-echo "     合一下就行：git -C <dev worktree> merge main"
+git log --oneline "$DEV"..main | head -5 | sed 's/^/       /'
+echo "     合一下就行：git -C <那个 worktree> merge main"
 exit 1
