@@ -129,6 +129,13 @@ class TmuxPathTest {
             val legacy = Tmux.managedFor("tmux", tmp, windows = true)
             legacy.parent.createDirectories()
             Files.writeString(legacy, "stub")
+            // ⚠️ **必须给可执行位** ✗✓（2026-09-27 修 ✓）：`executable()` 会问
+            // `Files.isExecutable` ✓，而 `Files.writeString` **不给 +x** ✗ ⇒
+            // 这份"老版本装的"会被跳过 ✓ → 返回 null → 这条断言在 **macOS/Linux 上必红** ✗。
+            // ⚠️ 而 **Windows 上没有"可执行位"这回事** ✓ ⇒ `isExecutable` 恒真 ✓
+            // ⇒ **这个坑只在一个平台上露** ✗✓ —— 全仓已经踩过三次 ✓
+            //（"托管目录里有就认托管那份" ✓、那条的补丁 ✓、以及本条 ✓）。
+            legacy.toFile().setExecutable(true)
             assertEquals(legacy.toAbsolutePath().toString(), Tmux.executable(home = tmp, windows = true))
         } finally {
             tmp.toFile().deleteRecursively()
