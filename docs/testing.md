@@ -9056,3 +9056,50 @@ vif({ ctx.showScreen }) {
 ⇒ ⭐ 那是【崩溃报告】✓ ⇒ 模拟器启动时崩了 ✓
 ⚠️ 而【为什么崩】✗ —— 没查（下一轮：看完整的 emu2.log ✓）。
 ```
+
+## 一百六十六、🔧 **模拟器起不来的两层原因** ✓ —— 都找到了（2026-09-27 ✓）
+
+### 症状
+
+```
+`zoom.sh` 报 `error: no devices/emulators found` ✗
+⇒ 我起了一次（pid 28588）⇒ 45 秒后【死了】✗（`/tmp/emu2.log` 有 crashpad 报告 ✓）
+```
+
+### 📌 第一层：**GPU 模式已经不被支持** ✗
+
+```
+/tmp/emu3.log 里：
+  ERROR | gpuChoiceBasedOnGpuOptions: Selected GPU option 'swiftshader_indirect'
+          is not valid, switching to 'auto' mode. ✓
+  …detected a hanging thread 'QEMU2 CPU3 thread'. No response for 15027 ms ✓
+  …detected a hanging thread 'QEMU2 main loop'.  No response for 15001 ms ✓
+⇒ ⭐ AVD 的 config.ini 里写着 `hw.gpu.mode = swiftshader_indirect` ✓
+⇒ 新版模拟器【不认这个名字】✗ ⇒ 降级到 `auto` ⇒ 【QEMU 卡死】✗
+```
+
+**⇒ 修** ✓：**`config.ini`: `hw.gpu.mode = swiftshader`** ✓（**新名字** ✓）。
+
+### 📌 第二层：**上一次那个实例还占着 AVD** ✗
+
+```
+/tmp/emu3.log 里（第二次起的）：
+  FATAL | Running multiple emulators with the same AVD is an experimental feature.
+          Please use -read-only flag to enable… ✓
+⇒ ⭐ pid 28588（**第一次起的那个**）【还占着】这个 AVD ✗
+   ⇒ 而它自己【卡死了】✗（**adb 里看不到、但进程还在** ✓）
+```
+
+**⇒ 修** ✓：**`kill -9 28588`** ✓ ⇒ **再起 ⇒ `emulator-5554 device` ✓**。
+
+### ✅ 而这条链值得记（**因为两层是叠着的** ✓）
+
+```
+"模拟器起不来" ✗
+  第一层：GPU 名字过时 ⇒ 卡死 ✓
+  第二层：卡死的那个还占着 AVD ⇒ 新的被拒 ✓
+⇒ ⭐ 只看第一层会以为"改了 GPU 就好"，而其实【还得先把尸首收掉】✗✓
+```
+
+**⚠️ 而 `-gpu swiftshader` 这个改法【写进了 AVD 的 config.ini** ✓ ——
+**那是【改环境** ✓，**不是改代码** ✓（**下次谁用这个 AVD 都受益** ✓）。
