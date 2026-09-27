@@ -192,3 +192,32 @@ bash scripts/check-all.sh
 - **`git push --force` 到对方在用的分支** ✗（他的本地会烂）
 - **`git rebase` 对方的分支** ✗（同上，而且下次他 push 必冲突）
 - **盲合** ✗（**这次就会撞 10 个文件** ✓）
+
+
+### 2026-09-26 的冲突全貌（**18 块 / 10 文件**，`git merge-file` 试合量的 ✓）
+
+**方法**（不动工作区 ✓）：`git merge-tree --write-tree main gitee-mac/feat/windows`
+拿到每个文件的三态 blob（base／ours／theirs）⇒ 落到 `/tmp` ⇒ `git merge-file -p` 试合 ⇒ 数冲突块。
+
+| 文件 | 冲突块 | 我改 | 对方改 |
+|---|---|---|---|
+| `app/.../AirScreenRenderView.kt` | **3** | +192/-1 | +135/-10 |
+| `app/.../AirTerminalRenderView.kt` | 1 | +115/-2 | +53/-9 |
+| `app/.../page/ConsolePage.kt` | **1** | **+399/-40** | +39/-2 |
+| `daemon/.../Main.kt` | **3** | +347/-17 | +344/-37 |
+| `daemon/.../Preflight.kt` | 1 | +13/-1 | +84/-36 |
+| `daemon/.../desktop/AdminWindow.kt` | **0** ✅ | +95/-6 | +891/-853 |
+| `daemon/.../input/WindowsHostInput.kt` | **5** ⚠️ | +293/-40 | +407/-76 |
+| `daemon/.../integration/AgentIntegration.kt` | 1 | +7/-1 | +11/-1 |
+| `daemon/.../terminal/Tmux.kt` | 1 | +37/-12 | +34/-10 |
+| `docs/roadmap.md` | 2 | **+740/-0** | +38/-1 |
+
+**读这张表能读出三件事** ✓：
+
+1. **`AdminWindow.kt` 零冲突** ✓ —— 对方大改了 891/-853，**但没撞上我改的那 95 行**。
+2. **`ConsolePage.kt` 只撞 1 块** ✓ —— 我改了 399 行、对方 39 行，**重叠只有一处**。
+   **⇒ 所以"文件被两边都改过"≠"会冲突"** ✓（**§3 那 15 个重叠文件里，只有 10 个真冲突** ✓）。
+3. **`docs/roadmap.md` 两边都是纯追加** ✓（**我 +740/-0** ✓）⇒ **追加式冲突，机械可解** ✓。
+
+**最难的是 `WindowsHostInput.kt`（5 块，两边都大改）** ⚠️
+—— **而它恰好是 Windows 侧的核心文件**，**手不能抖** ✓。
