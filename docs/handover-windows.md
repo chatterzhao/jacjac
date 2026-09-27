@@ -526,8 +526,23 @@ Tmux.onPath / executable
 ⇒ **取我的定义** ✓（**对方的旧调用照样合法** ✓），**而调用处【必须用我那个带 lambda 的** ✓
 —— **因为 `closeSessionsByCred`（"一次性码失效就断开" ✓，用户原话 ✓）是靠它传进去的** ✓。
 
-**② `watchStdinForRefresh`：对方加了 `port`** ✓ ⇒ **必须跟对方的定义和调用** ✓
-（**我的 3 参调用会编译失败** ✗）。**这一条是"不跟就断"** ✓。
+**② `watchStdinForRefresh`：对方加了 `port` —— 而它【也有默认值】** ✓（**⚠️ 见下面的更正** ✓）
+
+```
+base ⇒ private fun watchStdinForRefresh(pin: PinCode, onRotatePerm: (() -> String)? = null, gate: PairingGate? = null)
+我的  ⇒ 同上（没动）
+对方  ⇒ private fun watchStdinForRefresh(…, gate: PairingGate? = null,
+                                        /** 按 `a` 开主面板时要带上它（面板据此 attach 到同一个服务）。 */
+                                        port: Int? = null)
+```
+
+⇒ **`port: Int? = null`** ✓ —— **有默认值** ✓ ⇒ **我的 3 参调用【照样能编译** ✓
+（**所以"不跟就断"这句话是错的** ✗ —— **更正见下** ✓）。
+
+⇒ **真正的理由是"功能"** ✓：**`port` 是对方新加的能力** ✓
+（**"按 `a` 开主面板时要 attach 到同一个服务"** ✓）——
+**不带它，代码能跑，但那个功能就白加了** ✗。
+⇒ **所以处理是：取对方的定义【和】对方的调用** ✓（**这次的理由是"要那个功能"，不是"不跟不编译"** ✓）。
 
 **③ `Tmux.onPath` / `executable`：对方加的参也【有默认值】** ✓
 ⇒ **取对方的签名** ✓（**`onPath()` ／ `executable(home)` 这些旧调用都还合法** ✓），
@@ -543,3 +558,20 @@ Tmux.onPath / executable
 
 ⇒ **判据就是一行 `grep`** ✓：**看新参数后面有没有 `=`** ✓。
 **有 ⇒ 可以谈"合并"** ✓；**没有 ⇒ 只能"跟"** ✗。
+
+
+### ⚠️ 而这一节本身犯了一个错，值得单独记
+
+**上一轮我写的是** ✗：「**`watchStdinForRefresh`：对方加了 `port` ⇒ 必须跟** ✓
+（**我的 3 参调用会编译失败** ✗）」——
+**而这一轮把定义完整打出来，才发现 `port: Int? = null`【有默认值** ✓，**我的调用根本不会失败** ✗。
+
+**为什么会错** ✓：**上一轮我用 `grep 'fun watchStdinForRefresh'` 取定义** ✓ ——
+**而那个签名【跨了四行** ✓，**`grep` 只给了第一行** ✗（**`private fun watchStdinForRefresh(`** ✓），
+**参数一个都没看见** ✗ ⇒ **我却据此断言"没有默认值"** ✗。
+
+⇒ **这正是本仓库那条老规矩的又一次** ✓：**"判据要拿全，别拿半截输出下结论"** ✓
+（**`docs/verification-handbook.md` 里记过"用正则读没确认过格式的输出"** ✓，**这是第四个实例** ✓）。
+
+⇒ **所以查签名要【把定义整段打出来** ✓，**不能 `grep` 一行** ✗ ——
+**多行签名在这个项目里很常见** ✓（**`watchStdinForRefresh` 就是四行** ✓）。
