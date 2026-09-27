@@ -6401,3 +6401,65 @@ println("[acp] 进程起来了，接下来握手（initialize）")            //
 ```
 
 **⚠️ 而"为什么卡"仍未查明** ✗ —— **这轮只把范围缩小了** ✓，**没修** ✗。
+
+## 一百零三、🎉 **真根因找到并修好：`AgentProcess` 用的是窄 PATH** ✓✓（2026-09-27 ✓）
+
+### 根因（一条链 ✓）
+
+```
+执行端被 launchd / ssh / 计划任务拉起 ⇒ PATH 里【没有用户级安装目录】✗
+  （~/.opencode/bin / ~/.local/bin / ~/.bun/bin / nvm 那些）
+⇒ CommandLookup.find("opencode") 返回 null ✗
+⇒ 兜底成【裸名字】"opencode" ✗
+⇒ ProcessBuilder(["opencode", "acp"]).start()
+⇒ 抛 IOException: Cannot run program "opencode": No such file or directory ✗
+⇒ 异常冒到上层 ⇒ 日志里【只剩前一句"起进程"】✗
+⇒ 表现：【点了没反应、进程表里也看不到】✗
+```
+
+**复现** ✓（照执行端的环境跑 ✓）：
+```bash
+$ env -i PATH=<窄 PATH> HOME=$HOME sh -c 'echo "" | opencode acp'
+sh: opencode: command not found          # 退出码 127
+```
+而 `opencode` 是**原生二进制**（`Mach-O 64-bit executable arm64` ✓），装在 `~/.opencode/bin` ✓。
+
+### 修法：**两处必须用同一份 PATH** ✗✓
+
+`whichSucceeds`（§92 已修 ✓）用的是 `CommandLookup.augmentedPath()` ✓，
+而 `AgentProcess.start` **用的是进程自带那份** ✗ ⇒ **"列表里列得出来、点下去起不来"** ✗。
+
+```kotlin
+val lookupPath = CommandLookup.augmentedPath()
+val resolved = head?.let { CommandLookup.find(it, path = lookupPath) ?: it }
+```
+
+### 验证：全链路通了 ✓✓
+
+```
+[acp] 开始建会话：opencode acp（cwd=…/AirControl-dev）
+[agent] 起进程：/Users/zhaoyu/.opencode/bin/opencode acp（cwd=…）   ← ⭐ 变成【全路径】了
+[agent] 进程已起：pid=97380 alive=true                             ← ⭐⭐ 这句终于打了
+[acp] 进程起来了，接下来握手（initialize）
+[agent] -> initialize (id=1)
+[agent] <- initialize 有回应了 ✓
+[agent] -> session/new (id=2)
+[agent] <- session/new 有回应了 ✓
+[acp] 会话建好了：ACP v1；认证 [opencode-login]；会话恢复 true；提示 image=true audio=false
+04:26:56 [daemon] ACP 会话就绪：id=ses_f1d61c05dffeIiXAZRrIZ00Bxf cwd=…/AirControl-dev  ← ⭐⭐⭐ 会话 id
+```
+
+⇒ **从「起了进程却不回话」到「会话就绪、id 都出来了」** ✓✓。
+
+### 📌 这条链是怎么被追出来的（**五轮** ✓）
+
+| 轮 | 做了什么 | 结果 |
+|---|---|---|
+| §100 | 三个假设，自己推翻两个 | 发现 `opencode acp` 是 stdin 驱动的服务 ✓ |
+| §101 | 看 `openAcpClient` 的两句日志 | 定位到 `agent.open()` 里 ✗ |
+| §102 | **给 `AcpClient`/`AcpSession` 装分步日志** | 范围缩到"三行以内" ✓ |
+| §103 | 读 `AgentProcess.start` 开头 | 发现它自己查 PATH ✗ |
+| §103 | 用窄 PATH 复现 | `command not found` ✓ ⇒ 修 ⇒ 验成 ✓ |
+
+**⇒ 其中 §102 那句"把看不见变成看得见"是关键的一步** ✓ ——
+**没有它，后面两轮都只能靠猜** ✗。

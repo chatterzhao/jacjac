@@ -151,7 +151,25 @@ class AgentProcess private constructor(
             //
             // 顺序不能反 ✗：先包解释器的话，它拿到的是裸名字 ✓，永远判不出"这是垫片" ✓。
             val head = command.firstOrNull()
-            val resolved = head?.let { dev.aircontrol.daemon.CommandLookup.find(it) ?: it }
+            // ⚠️⚠️ **必须扫【扩展后的】PATH** ✗✓（2026-09-27 修 ✓）—— 这是那个
+            // "起了进程却不回话"的真根因 ✓：
+            //
+            // 执行端被 launchd / ssh / 计划任务拉起时，`PATH` 里**没有用户级安装目录**
+            // （`~/.opencode/bin` / `~/.local/bin` / `~/.bun/bin` / nvm 那些 ✓）。
+            // 于是 `find("opencode")` **返回 null** ⇒ 兜底成**裸名字** ✗ ⇒
+            // `ProcessBuilder(["opencode", "acp"])` ⇒ `start()` 抛
+            // `IOException: Cannot run program "opencode": No such file or directory` ✗
+            // ⇒ 而异常**冒到上层**，日志里只剩前一句"起进程" ✓，
+            // **表现就是"点了没反应、进程表里也看不到"** ✗。
+            //
+            // 实测（复现执行端的环境 ✓）：
+            //   env -i PATH=<窄 PATH> sh -c 'opencode acp'  ⇒  command not found，退出码 127
+            // 而 `opencode` 是**原生二进制**（Mach-O arm64 ✓），装在 `~/.opencode/bin` ✓。
+            //
+            // 判据：`whichSucceeds`（§92 已修 ✓）和这里**必须用同一份 PATH** ✗✓ ——
+            // 否则会出现"列表里列得出来、点下去起不来"这种自相矛盾 ✗。
+            val lookupPath = dev.aircontrol.daemon.CommandLookup.augmentedPath()
+            val resolved = head?.let { dev.aircontrol.daemon.CommandLookup.find(it, path = lookupPath) ?: it }
             val shaped = if (head == null || resolved == null) {
                 command
             } else {
