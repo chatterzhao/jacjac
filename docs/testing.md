@@ -8680,3 +8680,46 @@ fun pollPickedUpload(attempt: Int) {
 **⇒ 那本身是一个可改进点** ✓：**这条链在关键处【该有日志** ✓（**否则"没上传"永远查不出** ✓）。
 
 **⇒ 下一轮**：**读 `uploadQueue` / `UploadQueue.next()`** ✓ ⇒ **看它发的是什么消息** ✓。
+
+## 一百五十五、🎯🎯 **决定性的一行：`uploadPicked` 会写 `uploadNote`** ✓✓（2026-09-27 ✓）
+
+### 原文（`DeviceSession.kt:593` 起 ✓）
+
+```kotlin
+private fun nextUpload() {
+    val item = uploadPending?.next()
+    if (item == null) { uploadPending = null; return }      // 队空就返回，不报错
+    uploadSeqLabel = item.progressLabel
+    uploadPicked(item.name, item.bytes)
+}
+
+fun uploadPicked(name: String, bytes: ByteArray) {
+    val target = dev.aircontrol.app.files.uploadTargetPath(uploadTargetTyped, clean)
+    ⭐ uploadNote = "正在上传$uploadSeqLabel → $target（${bytes.size} 字节）…"   // ← 它！
+    changed()
+    session.fileUpload(target, bytes)                       // 真正发出去
+}
+```
+
+### 📌 于是判据变得非常干净 ✓✓
+
+```
+若这一步行过 ⇒ 【uploadNote 会写着"正在上传…"】✓
+⇒ 而 §152 我拍图看到的是【「读」的结果】✗（uploadNote 那行没出现 ✓）
+⇒ ⭐ 【所以 uploadPicked 没跑】✓
+⇒ ⭐⭐ 【所以断点在它之前】✓ —— 就是 §154 那三条之一：
+     ① `AirClient.active` 是 null ✗
+     ② 超时（不太可能，logcat 差 1 秒 ✓）
+     ③ `alive` 为 false ✗
+```
+
+### ✅ 而**这一轮的结论是可执行的** ✓
+
+**不用再猜** ✓ —— **加三行日志**（**`pollPickedUpload` 里** ✓）：
+```
+进入轮询时打"poll 第 N 次" / hasResult 为真时打"取到了" / 调 uploadQueue 前打"要传了"
+⇒ 跑一次 ⇒ 【哪一行没打出来，断点就在那儿】✓✓
+```
+
+**⇒ 而"这条链缺日志"本身就是一个【该修的问题** ✓**（§154 已记** ✓）——
+**查了六轮全靠读代码推** ✗✓ ⇒ **加日志不是"为了这次调试"，是【这个功能本来就该有** ✓**。
