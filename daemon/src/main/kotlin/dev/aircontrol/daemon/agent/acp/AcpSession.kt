@@ -622,8 +622,24 @@ data class AcpAgentInfo(
     /** 登录方式的 id 列表（界面做选项、日志用）。 */
     val authMethods: List<String> get() = methods.map { it.id }
 
+    /**
+     * 一句话摘要（**要给人看** ✓，会出现在手机顶栏 ✓）。
+     *
+     * ⚠️⚠️ **措辞改过** ✗✓（2026-09-27 ✓）：原来写的是
+     * `认证 ${authMethods.ifEmpty { listOf("不需要") }}` ✓ ——
+     * 而 `authMethods` 是 **agent 自报的"支持哪些登录方式"** ✓
+     *（来自 `initialize` 成功响应里的 `authMethods` 字段 ✓，见 [AcpAgentInfo.parse] ✓），
+     * **不是"当前需要登录"** ✗。
+     *
+     * 实测踩到 ✓：界面显示「需要认证：opencode-login」✓，
+     * **而同一时刻对话是通的** ✓（`session/prompt` 有回应 ✓、回了 `Hi!` ✓）——
+     * 看起来自相矛盾 ✓，其实**只是那句话被读错了** ✗。
+     *
+     * ⇒ 改成 **`可登录：…`** ✓（"可"说明是"能用的手段" ✓，不是"当前状态" ✗）；
+     * 空的时候写 **`无需登录`** ✓（比 `不需要` 更像人话 ✓）。
+     */
     fun summary(): String =
-        "ACP v$protocolVersion；认证 ${authMethods.ifEmpty { listOf("不需要") }}；会话恢复 $loadSession；" +
+        "ACP v$protocolVersion；可登录：${authMethods.ifEmpty { listOf("无需登录") }.joinToString("、")}；会话恢复 $loadSession" +
             "提示 image=$promptImage audio=$promptAudio embeddedContext=$promptEmbeddedContext"
 
     companion object {
