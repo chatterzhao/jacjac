@@ -2277,7 +2277,15 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     fun typeIntoHost() {
         val value = screenTypeDraft
-        if (value.isEmpty()) return
+        // ⚠️ **空的时候要说一句** ✓（照「读」那条规矩 —— `ConsolePage:745`
+        // 「没连接时说清楚，而不是发一个注定没人收的请求」✓）。
+        // 之前这里是裸 `return` ✗ ⇒ 用户点了什么都不发生、也没有提示 ✗。
+        // 而它【真的会空】✓：`screenTypeDraft` 只在 `textDidChange` 里更新 ✓
+        // （见 1334~1340 ✓）⇒ **系统输入法/别的输入路径塞字时它就是空的** ✓。
+        if (value.isEmpty()) {
+            status = "屏幕上还没字可送 —— 先在手机键盘上敲几个字。"
+            return
+        }
         // 带上屏幕上按着的修饰键 ✓ —— 有 CTRL 时执行端会按"按键组合"送 ✓（Ctrl+A / Ctrl+C ✓）
         // ⭐ **实时差分已经在发了** ✓ —— 这里只**补发还没发出去的那一段** ✓（兜底 ✓，
         // 比如 `screenCanType` 刚从 false 变 true 时输入的那几个字 ✓）。
