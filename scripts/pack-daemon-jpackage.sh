@@ -128,7 +128,19 @@ fi
 # 中间**没有机会把 vendor 放进 Contents/vendor** —— dmg 里的 app **会缺 tmux**，
 # 而且不报错（只表现为"没有 tmux"）。所以：先出 app-image → 放 vendor → 再从它出安装包。
 echo "==> 第 1 段：app-image（这一步要几十秒）"
-rm -rf "$OUT/AirControl.app"
+rm -rf "$OUT/AirControl.app" "$OUT/AirControl"
+
+# ⚠️⚠️ **Windows 上【不加】`--win-console`** ✓✓（2026-09-27 用户定的 ✓）：
+#    jpackage 在 Windows 上默认把启动器打成 **GUI 子系统**（PE `Subsystem=2` ✓，实测 ✓）。
+#    我一度加了 `--win-console` 想让它"双击能看到横幅" ✗ —— 那**方向错了** ✗：
+#    用户的原话是「**我们安装后启动的是需要桌面端，不是终端类型的**」✓✓。
+#    `--win-console` 恰恰是把它变成**终端类型** ✗（双击弹一个黑控制台窗口 ✓，
+#    关掉窗口 = 停服务 ✓）—— 那是 zip 那条路（`daemon.bat`）的行为 ✓，不是安装包的 ✓。
+#    ⇒ 所以这里保持 GUI ✓，缺的那块（**桌面窗口**）由 `StatusWindow` 补 ✓ ——
+#      见下面 `StatusWindow.shouldShow()` 的 Windows 分支 ✓。
+#
+#    ⚠️ 别用"从终端跑有没有输出"当判据 ✗：GUI 子系统**继承了终端的控制台**照样能写 ✓，
+#      所以判据只能看 **PE 头** ✓（自检里有这一条 ✓）。
 "$JPACKAGE" --type app-image \
     --name AirControl \
     --input "$WORK/input" \
@@ -148,16 +160,24 @@ rm -rf "$OUT/AirControl.app"
 #
 # ⚠️ 我第一版写死了 macOS 的 `.app`，于是 Linux/Windows 上第二段直接失败：
 #     Error: App image directory ".../AirControl.app" does not exist
-# 实际布局：
-#   macOS            → AirControl.app/Contents/app/*.jar  → vendor 放 Contents/vendor
-#   Linux / Windows  → AirControl/lib/app/*.jar           → vendor 放 lib/vendor
-# （依据是 TmuxInstaller.bundledTarball：它从 **jar 的上一级的上一级** 找 vendor。）
+#
+# ⚠️⚠️ **2026-09-27 补上 Windows 那一行** ✗✓（实测踩到 ✓）：
+#    下面原来只有 macOS 与 `lib/app` 两条 ✗，而 **Windows 的布局是第三条** ✓：
+#      实测 jpackage 在 Windows 上把 jar 放在 **`AirControl/app/*.jar`** ✓（不是 `lib/app` ✓）
+#      → 两条都不匹配 ⇒ `VENDOR_DIR=""` ⇒ 打出一句"认不出 app-image 的布局" ✓
+#      → **psmux 没进包** ✗✓（147M 的 exe 装出来会说"没有 tmux/psmux" ✓，而且不报错 ✓）。
+#    实际布局（`TmuxInstaller.bundledTarball` 的判据是 **"jar 的上一级的上一级"** ✓）：
+#      macOS   → AirControl.app/Contents/app/*.jar → vendor 放 Contents/vendor ✓
+#      Windows → AirControl/app/*.jar              → vendor 放 AirControl/vendor ✓
+#      Linux   → AirControl/lib/app/*.jar          → vendor 放 lib/vendor ✓
 APP_DIR="$OUT/AirControl.app"
 [ -d "$APP_DIR" ] || APP_DIR="$OUT/AirControl"
 if [ -d "$APP_DIR/Contents/app" ]; then
     VENDOR_DIR="$APP_DIR/Contents/vendor"
 elif [ -d "$APP_DIR/lib/app" ]; then
     VENDOR_DIR="$APP_DIR/lib/vendor"
+elif [ -d "$APP_DIR/app" ]; then
+    VENDOR_DIR="$APP_DIR/vendor"
 else
     VENDOR_DIR=""
 fi
@@ -234,7 +254,7 @@ if [ "$TYPE" != "app-image" ]; then
     done
 fi
 
-# ④ **自检：位置放错了不会报错，只会静默地"没有 tmux"** —— 所以这里必须验
+# ④ **自检：位置放错了不会报错，只会静默地"没有 tmux / 没有 psmux"** —— 所以这里必须验
 if [ -d "$APP_DIR" ]; then
     echo "==> 自检（app-image 在 ${APP_DIR}）"
     if [ -d "$APP_DIR/Contents/runtime" ] || [ -d "$APP_DIR/runtime" ]; then
@@ -242,10 +262,56 @@ if [ -d "$APP_DIR" ]; then
     else
         echo "    ❌ 没有自带运行时" >&2
     fi
-    if [ -n "$VENDOR_DIR" ] && ls "$VENDOR_DIR"/tmux-*.tar.gz >/dev/null 2>&1; then
-        echo "    ✓ 自带 tmux 在 $VENDOR_DIR"
+    # ⚠️ **Windows 那份捎的是 psmux 的 zip，不是 tmux 的 tar.gz** ✗✓（2026-09-27 修 ✓）：
+    #    原来只数 `tmux-*.tar.gz` ✓ ⇒ Windows 上**明明放对了也照报"没找到"** ✗
+    #    （实测：修好布局之后，"放对了"与"那句红字"会同时出现 ✓ —— 那种自检比没有还坏 ✗）。
+    if [ -n "$VENDOR_DIR" ] && [ -d "$VENDOR_DIR" ]; then
+        # ⚠️⚠️ **`ls` 匹配不到文件 ⇒ 整条管道失败 ⇒ `set -e` 把脚本带走** ✗✓（2026-09-27 实测 ✓，踩了两次 ✓）：
+        #   第一次写成 `tmux_n="$(ls … | wc -l | tr -d ' ')"` ✗ ⇒ Windows 上（本来就没有 tmux 包 ✓）
+        #   脚本**在自检中途退出、退出码 2** ✓，而且只打了一半自检（"✓ 自带运行时在"之后戛然而止 ✓），
+        #   看着像"打包脚本坏了" ✗ —— 其实是自检自己 ✗。
+        #   第二次我加了 `2>/dev/null` ✗ —— **没用** ✓：失败的不是 stderr 有没有输出，
+        #   而是 `ls` 的**退出码** ✓，而 `set -o pipefail` 让它在管道里**照样决定整条的成败** ✓✓。
+        #   ⇒ 真正的修法是 `|| true` 收尾 ✓（计数在"没有匹配"时本来就该是 0 ✓）。
+        tmux_n="$(ls "$VENDOR_DIR"/tmux-*.tar.gz 2>/dev/null | wc -l | tr -d ' ' || true)"
+        psmux_n="$(ls "$VENDOR_DIR"/psmux-*.zip    2>/dev/null | wc -l | tr -d ' ' || true)"
+        if [ "${tmux_n:-0}" -gt 0 ]; then
+            echo "    ✓ 自带 tmux 在 $VENDOR_DIR（${tmux_n} 个包）"
+        fi
+        if [ "${psmux_n:-0}" -gt 0 ]; then
+            echo "    ✓ 自带 psmux 在 $VENDOR_DIR（${psmux_n} 个包）"
+        fi
+        if [ "${tmux_n:-0}" = 0 ] && [ "${psmux_n:-0}" = 0 ]; then
+            echo "    ⚠️  vendor 目录在（${VENDOR_DIR}）但里面没有 tmux/psmux 包（离线装会用不了）" >&2
+        fi
     else
-        echo "    ⚠️  没找到自带 tmux（离线装 tmux 会不可用）" >&2
+        echo "    ⚠️  没找到 vendor 目录（离线装 tmux / psmux 会不可用）" >&2
+    fi
+
+    # ⚠️ **Windows：这里只报"是不是终端类型"，不当成败判据** ✓✓（2026-09-27 改 ✓）。
+    #
+    #   我第一版把它写成"Subsystem=2 ⇒ ❌ 加 --win-console" ✗ —— 那是把**方向搞反了** ✗：
+    #   用户的原话是「安装后启动的**需要桌面端，不是终端类型**」✓✓ ⇒
+    #   **GUI（Subsystem=2）正是要的那个** ✓，加 `--win-console` 反而是错的方向 ✗。
+    #   这一条自检真正该防的是"**我以为它是 GUI，结果它是控制台**" ✗（那才是双击弹黑框 ✓）⇒
+    #   所以两种都只是**如实报出来** ✓，让人一眼看到装出来的是哪种 ✓。
+    if [ -f "$APP_DIR/AirControl.exe" ]; then
+        if command -v python3 >/dev/null 2>&1; then
+            subsys="$(python3 - "$APP_DIR/AirControl.exe" <<'PY'
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+off = struct.unpack_from("<I", b, 0x3C)[0]
+print(struct.unpack_from("<H", b, off + 24 + 68)[0])
+PY
+)"
+            case "$subsys" in
+                2) echo "    ✓ AirControl.exe 是桌面程序（PE Subsystem=2：双击不弹控制台，界面由状态窗口给）" ;;
+                3) echo "    ℹ️  AirControl.exe 是控制台程序（PE Subsystem=3：双击会弹一个黑窗口）" ;;
+                *) echo "    ⚠️  认不出 AirControl.exe 的子系统（读到 $subsys）" >&2 ;;
+            esac
+        else
+            echo "    （没有 python3，跳过启动器子系统自检）"
+        fi
     fi
     du -sh "$APP_DIR" 2>/dev/null | awk '{print "    体积：" $1}'
 fi
