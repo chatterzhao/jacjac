@@ -106,3 +106,51 @@ export PATH="/d/jdk17/bin:$PATH"
 ⑤ 需要"后台跑很久"的：nohup ... > log 2>&1 & 然后【轮询日志文件】，
    别让 ssh 挂着等（会 Operation timed out 断掉，而构建其实还在跑）
 ```
+
+## 6. 真跑通了一次：**Windows 上打的包比 Mac 打的更完整** ✓✓（2026-09-27 ✓）
+
+**这一整条路终于通了** ✓ —— 而那正是"各平台各打各的"要证明的事 ✓。
+
+```bash
+# 1) 拉最新
+printf 'cd /d/code/aircmd\ngit fetch origin --prune\ngit reset --hard origin/main\n' | ssh winos-c "$BASH -s"
+
+# 2) 用 JDK 17 后台打包（只出 windows-x64）
+printf 'cd /d/code/aircmd\nrm -f release-win.log\nexport JAVA_HOME=/d/jdk17\nexport PATH="/d/jdk17/bin:$PATH"\nnohup bash scripts/release.sh 0.1.82 --dry-run > release-win.log 2>&1 &\n' | ssh winos-c "$BASH -s"
+
+# 3) 产物在 build/release/（不是 dist/ ✗），轮询它
+```
+
+**结果** ✓：
+```
+build/release/aircontrol-daemon-windows-x64-0.1.82.zip   29194568 字节  ✓
+build/release/SHA-256SUMS                                109 字节      ✓
+release-win.log 尾行：==> --dry-run：产物在 /d/code/aircmd/build/release，未推送 ✓
+unzip -t ⇒ No errors detected ✓
+```
+
+### ⭐ 而两边打出来的包**不一样** —— 差一个许可证文件
+
+| | 大小 | 项数 | `psmux-v3.3.8-LICENSE.txt` |
+|---|---|---|---|
+| **Mac 打的** | 29195446 | 53 | **没有** ✗ |
+| **Windows 打的** | 29194568 | **54** | **有** ✓ |
+
+**Mac 那边打包时的日志原话就是** ✓：「（psmux 的许可证没捎上，不影响使用）」✓ ——
+**而 Windows 上打的时候它捎上了** ✓ ⇒ **那一份更完整** ✓（许可证文件本就该在包里 ✓）。
+
+⇒ **所以"各平台各打各的"不是形式主义** ✓ —— **同一份 `main`，两个平台打出来的东西
+真的会差一点** ✓，而**差的这一份恰好是更合规的那份** ✓。
+
+### 📌 产物路径记住：`build/release/`，不是 `dist/`
+
+`dist/` 里只有 `public-repo/`（文档）✓ —— **zip 在 `build/release/`** ✓。
+（我第一遍去 `dist/` 找，扑了个空 ✗。）
+
+### 📌 把包拿回 Mac：用 `cat`，别用 `scp` ✗
+
+```bash
+ssh winos-c "$BASH -c \"cat /d/code/aircmd/build/release/aircontrol-daemon-windows-x64-0.1.82.zip\"" > w.zip
+```
+**`scp winos-c:D:/code/...` 实测报 `No such file or directory`** ✗（路径解析不对 ✓），
+**而 `cat` + 重定向稳定** ✓。
