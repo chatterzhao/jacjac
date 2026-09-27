@@ -108,6 +108,7 @@ step "测试函数都带 @Test（缺了会静默不跑）" \
     ./scripts/check-test-annotations.sh
 
 step "仓库卫生（大文件）" \
+step "dev 包含 main 的一切（main 有的自己一定要有）" ./scripts/check-dev-contains-main.sh
     ./scripts/check-repo-hygiene.sh
 
 # ⚠️ **真机探针有没有静悄悄地不跑** ✓（2026-09-25 加）：那些 `*LiveTest` 默认自己跳过 ✓，

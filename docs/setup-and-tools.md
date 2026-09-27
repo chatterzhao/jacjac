@@ -600,3 +600,60 @@ set -g scroll-enter-copy-mode on     # 默认就是 on ✓，显式写一遍免�
 
 **⇒ 两条合起来一句话** ✓：**"写进文件"和"写对文件"是两件事** ✓ ——
 **前者看退出码** ✓，**后者看回读的字节** ✓（**本会话 §42 补 已记过同一件事** ✓）。
+
+---
+
+## 7. 测 harness 用 **opencode**（免费 ✓）—— 别的别碰（2026-09-26 用户定的 ✓）
+
+### 用户的原话
+
+> **注意如果要测试 harness，测试 opencode，它是免费的。其他如 claude code、codex cli 等都是要收费，我们没登录。**
+
+⇒ **所以本机验「转录 / 结构化会话」那条支，只用 `opencode`** ✓ ——
+**别去调 `claude` / `codex` / `cursor-agent`** ✗（**它们要收费、而我们没登录** ✓，
+**跑起来只会得到"要你登录"** ✗，**那是环境限制，不是产品缺陷** ✓ ——
+**分不清这两件事，就会把一个不存在的 bug 记进 roadmap** ✗）。
+
+### 这台机器上的实测（2026-09-26 ✓）
+
+```
+opencode            /Users/zhaoyu/.opencode/bin/opencode    版本 1.18.32 ✓
+opencode acp        ★ 就是我们要的：start ACP (Agent Client Protocol) server ✓
+可用模型（10 个，其中 7 个带 -free ✓）：
+  opencode/big-pickle · ling-3.0-flash-fin-free · longcat-2.5-preview-free
+  mimo-v2.6-flash-free · muse-spark-1.3-contributor-free · nemotron-3-ultra-free
+  nemotron-3.5-lightning-free · space-bunny-free
+  deepseek/deepseek-flash · deepseek/deepseek-v4-pro
+认证：~/.local/share/opencode/auth.json ⇒ ● DeepSeek (api)  ← **已登录 ✓**
+```
+
+### ⭐ 而项目**本来就认它** —— 只差版本号那一格
+
+`daemon/.../integration/AgentCatalog.kt` 里早就有这一条 ✓：
+
+```kotlin
+AgentSpec(
+    command = "opencode",
+    label = "OpenCode",
+    acpArgs = listOf("acp"),          // ← 和 `opencode acp` 对得上 ✓
+    promptImage = true,
+    loadSession = true,
+    evidence = "opencode 1.18.31 / 2026-…：初始化回 protocolVersion=1，" +
+        "loadSession=true，sessionCapabilities{close,fork,list,resume}，…",
+)
+```
+
+⇒ **验过的是 1.18.31** ✓，**而这台装的是 1.18.32** ✓ —— 所以**那份 evidence 值得复验一次** ✓。
+
+### ⇒ 于是它解锁了一个卡了很久的待办
+
+**「转录 / ACP 支」** ✓ 一直是**「等一个 ACP CLI 来验」** ✗（**`docs/testing.md` §7.5 记着** ✓：
+界面上的文案「这台机器还没有已被验证支持结构化的 CLI」✓，**而那正是当时的事实** ✓）。
+**现在有了** ✓ —— **`opencode acp` ＋ 已认证的 DeepSeek** ✓ ⇒ **那条支可以真的验一遍了** ✓。
+
+**判据**（照 §7.5 那条链 ✓）：
+```
+① 执行端 `<- ListAiProfiles` 该不再是 `AiProfiles 0 个`
+② 手机上「转录」视图该从"还没有结构化会话"变成**真的事件流**（一块一块来的那种 ✓）
+③ 而 `AgentCatalog` 的 evidence 要按**这次实测**更新（版本号 + 真实握手内容 ✓）
+```
