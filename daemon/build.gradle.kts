@@ -142,24 +142,72 @@ tasks.test {
     // 一次清干净 ✓、也不会误伤正在跑的用例 ✓。
     //
     // 只清**我们自己的**前缀 ✓ —— 用户自己开的 tmux 会话（`work` / `dev` …）一根汗毛都不动 ✓。
+    //
+    // ⚠️⚠️ **收尾必须是 `finalizedBy` 指向的独立任务，不能是这里的 `doLast`** ✗✓
+    //（2026-09-27 修 ✓，这一条是**量出来**的 ✓）。
+    //
+    // 为什么 ✗：`doLast` **只在任务成功之后才跑** ✓ —— 测试**一失败**（哪怕只红一条 ✓）
+    // `> Task :daemon:test FAILED` 一打出来 ✓，那段清理**一个字都不会执行** ✗✓。
+    // 实测就是这么中的：一次全量里红了 4 条 ✓ → 清理没跑 ✗ → `mux=5`、
+    // 挂在它们下面的子进程 **28 个** ✓✓ 一个都没少（而日志上看起来"清理那块代码明明写了" ✓）。
+    // `finalizedBy` 则**无论任务成败都会跑** ✓ —— 失败的时候恰恰**最需要**它 ✓
+    //（失败的那次留下最多半开的东西 ✓）。
+    //
+    // ⚠️ 任务定义写在**这个块外面** ✓（文件末尾 ✓）：`finalizedBy` 只接任务引用 ✓，
+    // 把长定义塞进参数里既不好读 ✓，任务名也容易注册不上 ✓（实测踩过 ✓）。
+    finalizedBy("cleanupMuxSessions")
+}
+
+/**
+ * 清掉测试留下的多路复用器会话**及其进程树** ✓✓（2026-09-27 ✓）。
+ *
+ * 定义成独立任务、由 `tasks.test` 用 `finalizedBy` 挂上 ✓ —— 见那边 KDoc 里"为什么不能是
+ * `doLast`"的实测经过 ✓（一句话：**测试失败时 `doLast` 不跑**，而失败那次留下的东西最多 ✓）。
+ *
+ * 也可以单独跑 ✓：`./gradlew :daemon:cleanupMuxSessions` ✓ —— 排障时很有用 ✓
+ *（比如上一轮跑崩了、进程还挂在那儿 ✓）。
+ */
+tasks.register("cleanupMuxSessions") {
+    group = "verification"
+    description = "清掉测试留下的多路复用器会话与其进程树（测试失败时也要跑）"
     doLast {
-        // ⚠️ **构建脚本里引用不到项目的类** ✗✓（第一版写成 `Tmux.executable()` ✓ → 编译不过 ✓）——
-        // 这里只用**文件系统 + 进程**办事 ✓，不碰项目代码 ✓。
-        val home = System.getProperty("user.home")
-        // ⚠️ **不能写 `java.io.File`** ✗✓：Kotlin DSL 里 `java` 是 **Java 插件那个扩展** ✓
-        // → 报 `Unresolved reference: io` ✓（踩过一次 ✓）。用默认导入的 `File` ✓。
-        val candidates = listOf(
-            File(home, ".aircontrol/bin/tmux.exe"),
-            File(home, ".aircontrol/bin/tmux"),
-            File("/usr/local/bin/tmux"),
-            File("/opt/homebrew/bin/tmux"),
-            File("/usr/bin/tmux"),
-        )
-        val tmux = candidates.firstOrNull { it.canExecute() || it.isFile } ?: run {
-            println("[test] 本机没有多路复用器，跳过后置清理")
-            return@doLast
-        }
-        val prefixes = listOf("aircontrol-", "ac-probe-", "sz", "probe")
+            // ⚠️ **构建脚本里引用不到项目的类** ✗✓（第一版写成 `Tmux.executable()` ✓ → 编译不过 ✓）——
+            // 这里只用**文件系统 + 进程**办事 ✓，不碰项目代码 ✓。
+            val home = System.getProperty("user.home")
+            // ⚠️ **不能写 `java.io.File`** ✗✓：Kotlin DSL 里 `java` 是 **Java 插件那个扩展** ✓
+            // → 报 `Unresolved reference: io` ✓（踩过一次 ✓）。用默认导入的 `File` ✓。
+            val candidates = listOf(
+                // ⚠️ **`psmux.exe` 必须排在前面** ✗✓（2026-09-27 补 ✓）：托管目录里的主名
+                // 已经从 `tmux.exe` 改成 `psmux.exe` 了（见 `Tmux.managedName` ✓）——
+                // 只在**老机器**上才还有 `tmux.exe` ✓。漏了它的话，全新安装的机器上
+                // 这段清理会**找不到可执行文件** → 打印"本机没有多路复用器" ✓ → **一个会话都不清** ✗✓，
+                // 而且看起来像"没什么要清的" ✓（正是最不该有的那种静默 ✗）。
+                File(home, ".aircontrol/bin/psmux.exe"),
+                File(home, ".aircontrol/bin/pmux.exe"),
+                File(home, ".aircontrol/bin/tmux.exe"),
+                File(home, ".aircontrol/bin/tmux"),
+                File("/usr/local/bin/tmux"),
+                File("/opt/homebrew/bin/tmux"),
+                File("/usr/bin/tmux"),
+            )
+            // ⚠️ **托管目录那份也认** ✗✓（见上面 candidates 的注释 ✓）；PATH 上的那份也认 ✓，
+            // 因为"用户自己 winget 装了 psmux"是很常见的情况 ✓（这台机器就是这样 ✓）。
+            //
+            // ⚠️ 这里用"算出 null 就早退"而不是从 lambda 里 `return@doLast` ✗✓：
+            // 外面的 `?: run { … }` 是非局部返回 ✓，标签指到底是谁**很容易写错** ✓
+            //（而且这一层套了 `register {}` → `doLast {}` 两层 ✓，标签只会更难读 ✗）。
+            val tmux = candidates.firstOrNull { it.canExecute() || it.isFile }
+            if (tmux == null) {
+                println("[test] 本机没有多路复用器，跳过后置清理")
+                return@doLast
+            }
+        // ⚠️ **前缀必须覆盖测试真正用到的每一个** ✗✓（2026-09-27 补 `airctl-` ✓）：
+        // 实测漏了一个 —— `TmuxSessionConfigTest` 用的是 `airctl-cfg-<pid>-<nano>` ✓，
+        // 它**一个前缀都不匹配** ✗ → 那个会话连同它里面的 shell **永远清不掉** ✓。
+        // 要加前缀之前，先去测试目录里把所有会话名捞一遍 ✓（`sessionName = "…"` ✓），
+        // 别凭印象 ✗ —— `airctl-` 是 AirControl 自己的命名空间 ✓（见 `AiProfile.PREFIX` ✓），
+        // 拿它当前缀不会误伤用户自己起的会话名 ✓（`work` / `dev` 那种 ✓）。
+        val prefixes = listOf("aircontrol-", "airctl-", "ac-probe-", "sz", "probe")
         fun run(vararg args: String): String = runCatching {
             ProcessBuilder(listOf(tmux.absolutePath) + args)
                 .redirectErrorStream(true).start()
@@ -168,7 +216,131 @@ tasks.test {
         val ours = run("list-sessions", "-F", "#{session_name}")
             .lines().map { it.trim() }.filter { it.isNotEmpty() }
             .filter { name -> prefixes.any { name.startsWith(it) } }
-        if (ours.isEmpty()) {
+
+        // ⚠️⚠️ **必须顺带杀掉会话里的进程树** ✗✓（2026-09-27 实测量出来的 ✓）——
+        // 这一步原来只有 `kill-session` ✗，而实测：**`kill-session` 不收会话里跑着的 shell** ✗✓
+        //（真机对照：会话里起一个带标记的长命 shell ✓ → `kill-session` ✓ → **那个 shell 还活着** ✗）。
+        //
+        // 后果攒起来很凶 ✗：一次全量跑完实测留下 **27 个孤儿子进程** ✓
+        //（15 个 `conhost` + 10 个 `powershell` + 2 个嵌套 psmux ✓），
+        // 而**会话本身已经被"清掉了"** ✓ —— 于是日志上看起来干净 ✓✓、
+        // 进程表里却越积越多 ✗（这正是"跑测试不断创建进程不处理" ✓）。
+        //
+        // 用 PowerShell 的 `Get-CimInstance` 拿进程表 ✓（构建脚本里够用 ✓，不引新依赖 ✓）。
+        //
+        // ⚠️⚠️ **只用"能安全穿过两层解释器"的那一小撮语法** ✗✓（2026-09-27 连踩两次才收敛 ✓）：
+        // 这段脚本要穿过 **Kotlin 字符串 → `powershell -Command`** 两层 ✓，实测两个坑：
+        //
+        // ① **不能出现 `$`** ✗ —— `"$($_.ProcessId)"` 那种，PowerShell 收到的是**字面**
+        //    `\$_.ProcessId` ✓ → 报 *"The term '\$_.ProcessId' is not recognized"* ✓
+        //    → **输出为空** ✓ → "一个进程都没找到" ✓✓（而我读到的现象只是"没什么要清的" ✗）。
+        // ② **不能出现内层引号** ✗ —— `-Filter "Name='psmux.exe' or …"` 里那对引号
+        //    **会在传给 PowerShell 之前就被剥掉** ✓ → 报
+        //    *"Get-CimInstance : A positional parameter cannot be found that accepts argument 'or'"* ✓✓
+        //    —— 也就是**连过滤条件都不成立** ✓。
+        //
+        // 所以这里的规矩是 ✓：**Python 式的"最小语法"** ——
+        // 只用 `%`（ForEach-Object 的别名 ✓）、`$_`（PowerShell 自己的循环变量 ✓，**不是 Kotlin 模板** ✓）、
+        // 字符串字面量、`-join` ✓；**不带任何参数过滤器** ✓、**不嵌引号** ✓。
+        // 需要"只挑某几个进程"这种判断，一律**拿回 Kotlin 里做** ✓（那边想怎么写都行 ✓）。
+        // ⚠️⚠️ **走 `-File` + 仓库里的脚本，不要用 `-Command` + 字符串拼接** ✗✓
+        //（2026-09-27 连踩三轮才收敛 ✓，三种死法都记在 `scripts/list-processes.ps1` 的文件头 ✓）。
+        //
+        // 一句话 ✗：拼出来的那段脚本要穿过 **Kotlin 字符串 → `powershell -Command`** 两层 ✓，
+        // `$` / 内层引号 / 管道引号**三种都会被打坏** ✓，而且**三种的表现都是"输出为空"** ✓ ——
+        // 也就是"看起来没什么要清的" ✓（这一整轮的病根就是这个 ✗）。
+        // `-File` **没有内层引号这回事** ✓：PowerShell 直接读文件执行 ✓，管道随便写 ✓。
+        val procScript = rootProject.file("scripts/list-processes.ps1")
+        if (!procScript.isFile) {
+            println("[test] ⚠️ 找不到 ${procScript.path} —— 跳过后置清理（进程会留下）")
+            return@doLast
+        }
+        val procOutput = runCatching {
+            ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-File", procScript.absolutePath)
+                .redirectErrorStream(true).start().inputStream.bufferedReader().readText()
+        }.getOrDefault("")
+
+        // ⭐ **一次拿全表** ✓：`pid|ppid|名字|命令行` ✓ —— 后面父子关系、找服务器、
+        // 找 warm server **全都靠这一份** ✓（别每个用途各查一次 ✗：查一次几百毫秒 ✓）。
+        val procRows = procOutput.lines().mapNotNull { line ->
+            val p = line.trim().split('|')
+            if (p.size < 3) return@mapNotNull null
+            val pid = p[0].toIntOrNull() ?: return@mapNotNull null
+            val ppid = p[1].toIntOrNull() ?: return@mapNotNull null
+            // 命令行自己可能含 `|` ✓ → 剩下的全部拼回去 ✓（别只取 p[3] ✗）
+            Triple(pid, ppid, p[2] to p.drop(3).joinToString("|"))
+        }
+
+        // pid -> ppid 全表（只取一次，别在循环里反复问 ✗）
+        val pairs = procRows.map { it.first to it.second }
+
+        fun descendants(rootPid: Int): List<Int> {
+            val out = mutableListOf<Int>()
+            var frontier = listOf(rootPid)
+            var guard = 0
+            while (frontier.isNotEmpty() && guard++ < 12) {
+                val next = pairs.filter { frontier.contains(it.second) }.map { it.first }
+                out += next
+                frontier = next
+            }
+            return out
+        }
+
+        fun killPid(pid: Int) {
+            runCatching { ProcessBuilder("taskkill", "/F", "/PID", pid.toString()).start().waitFor() }
+        }
+
+        // 先杀后代、再杀根 ✓（反过来根先没了，就不好确认还有谁属于它 ✗）。
+        fun killTree(rootPid: Int): Int {
+            val kids = descendants(rootPid)
+            kids.forEach { killPid(it) }
+            killPid(rootPid)
+            return kids.size
+        }
+
+        // **按会话名找服务器进程** ✓：psmux 一个会话一个 server ✓，
+        // 命令行里就有 `server -s <名字>` ✓ —— 所以"会话已经没了、进程还在"那种也能认出来 ✓✓
+        //（前面那 27 个正是这种状态 ✓）。
+        //
+        // ⚠️⚠️ **`__warm__` 必须单独算一类** ✗✓（2026-09-27 量出来补的 ✓）：
+        // 第一版只按**测试会话名前缀**匹配 ✓ → 实测清完还剩 `mux=1`、**挂着 5 个 shell** ✗✓ ——
+        // 那个是 psmux 自己的**预热服务器**（`server -s __warm__` ✓）。
+        // 它**不叫** `probe-…` / `aircontrol-…` ✓，所以前缀永远匹配不到 ✗，
+        // 而**它才是那 27 个孤儿里的大头** ✓✓（每个 warm server 牵着 5~6 个子进程 ✓，
+        // psmux 又有个已知的"spawn 之间没锁"竞态会攒出好几个 ✓ —— 见 `process_analysis.md` ✓）。
+        //
+        // 杀它是安全的 ✓：那只是 psmux 的**进程预热缓存** ✓，下次真起会话时会自己重建 ✓
+        //（实测：杀完之后 `list-sessions` 正常 ✓、再开会话也正常 ✓）。
+        // 不杀它的代价则是**每一轮测试都多留 5~6 个进程** ✓，跑几轮就把机器拖住 ✓
+        //（这正是"跑测试不断创建进程不处理"的来源 ✓）。
+        // ⚠️ 这里**不再单独查一次进程表** ✓ —— 复用上面那份 [procRows] ✓：
+        // 原来那条命令带了 `-Filter "Name='psmux.exe' or …"` ✓，而那对内层引号
+        // **会在传给 PowerShell 之前就被剥掉** ✓ → 报
+        // *"Get-CimInstance : A positional parameter cannot be found that accepts argument 'or'"* ✓✓
+        // —— 于是**一个服务器都找不到** ✓，而日志只说"没什么要清的" ✓（同一个病根第三次 ✗）。
+        // 现在过滤全在 Kotlin 里做 ✓（想怎么写都行 ✓，不用跟解释器打架 ✓）。
+        val serverPids = procRows.mapNotNull { (pid, _, pair) ->
+            val (name, cmd) = pair
+            if (!name.matches(Regex("^(psmux|pmux|tmux)\\.exe$", RegexOption.IGNORE_CASE))) return@mapNotNull null
+            // 会话名就是 `server -s` 后面那个词 ✓（路径里就算有空格也不影响 ✓，
+            // 因为我们找的是 `-s ` 之后到下一个空格为止 ✓）。
+            val session = cmd.substringAfter("server -s ", "").substringBefore(' ').trim()
+            val isOurs = session.isNotEmpty() && prefixes.any { session.startsWith(it) }
+            val isWarm = session == "__warm__"
+            if (isOurs || isWarm) pid else null
+        }.distinct()
+
+        var trees = 0
+        var kidsTotal = 0
+        serverPids.forEach { pid ->
+            val n = killTree(pid)
+            if (n > 0) {
+                kidsTotal += n
+                trees++
+            }
+        }
+
+        if (ours.isEmpty() && serverPids.isEmpty()) {
             println("[test] 没有测试留下的会话 ✓")
             return@doLast
         }
@@ -180,6 +352,10 @@ tasks.test {
                 }.getOrDefault(false)
             ) killed++
         }
-        println("[test] 清掉测试留下的会话 $killed/${ours.size} 个（psmux 是一个会话一个 server 进程）")
+        println(
+            "[test] 清掉测试留下的会话 $killed/${ours.size} 个（psmux 是一个会话一个 server 进程）" +
+                "；另收掉服务器进程树 $trees 棵 / 后代 $kidsTotal 个" +
+                "（⚠️ `kill-session` **不收会话里的 shell** —— 所以必须自己杀树 ✓）",
+        )
     }
 }

@@ -58,7 +58,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -241,8 +243,51 @@ class AirSession(
     private var authOutcome = CompletableDeferred<Unit>()
     private var sessionEnded: CompletableDeferred<String>? = null
 
+    /**
+     * 正在跑的那条**重连监督协程** ✓（2026-09-27 加 ✓）。
+     *
+     * ## 为什么必须有它 ✗✓ —— 否则每点一次「连接」就多一条重连循环
+     *
+     * [connect] 每次都会 `scope.launch { … supervise() }` ✓，而 [supervise] 是个
+     * **等断线 → 重连 → 再等** 的 `while` 循环 ✓✓。它**没有**"上一轮先结束"的保证 ✗：
+     * * `terminated` 拦不住 ✗ —— `connect` 头一件事就是把它复位成 false ✓；
+     * * 连上之后再点一次「连接」✓、自动重连**还没跑完**时用户再点一次 ✓、
+     *   或者 UI 两条路都触发了同一件事 ✓ —— 都会**叠出第二条 supervise** ✓。
+     *
+     * 叠出来的后果不只是"多发一次连接" ✗✓：两条循环**共用同一个 [sessionEnded]** ✓，
+     * 于是一次断线会把**两条都唤醒** ✓ → 两个 socket ✓、两条 [readLoop] ✓、
+     * 两条心跳看门狗 ✓，而 [generation] 只认最后一个 ✓ → 前面那些谁也不会去收 ✗
+     *（半开连接 + 心跳协程就是这么攒起来的 ✓，见 [startHeartbeat] ✓）。
+     *
+     * 所以规矩很简单 ✓：**同一时刻只允许一条** ✓ —— 起新的之前，先把旧的取消掉 ✓。
+     * 取消是安全的 ✓：[supervise] 里所有等待（`ended.await()` / `delay(backoff)`）都是
+     * 可取消的挂起点 ✓，不会有"取消失不干净"的残留 ✓。
+     */
+    private var supervisor: Job? = null
+
     /** 最近一次**收到任何帧**的时刻 ✓（心跳看门狗用它判链路还活着吗 ✓，见 [startHeartbeat] ✓）。 */
     private var lastFrameAt = nowMillis()
+
+    /** 最近一次**发出**帧的时刻 ✓（只看门狗归因用 ✓，见 [dropCause] ✓）。 */
+    private var lastSendAt = nowMillis()
+
+    /**
+     * **谁最先发现链路断了** ✓✓（2026-09-27 加 ✓）。
+     *
+     * 加它的原因：看门狗与读循环**能同时**发现断开 ✓ —— 看门狗 `s.close()` 之后，
+     * socket 收尾也会让读循环结束 ✓。只看到"重连了、提示是链路没动静"**分不出**是谁先动的手 ✗：
+     * * 看门狗先喊 ✓ → 说明 TCP 半开、读循环当时**还卡着** ✓（这正是看门狗存在的意义 ✓）；
+     * * 读循环先结束 ✓ → 说明 socket 自己**报了**断（FIN/RST 到了 ✓），看门狗只是没来得及 ✗。
+     * 这两者的修法完全不同 ✗✓，所以必须**记第一个**（`takeIf` 之后不再写 ✓）。
+     */
+    @Volatile
+    private var dropCause: String? = null
+
+    private fun noteDrop(who: String, detail: String) {
+        val line = "$who｜$detail"
+        if (dropCause == null) dropCause = line
+        println("[acp] 断开归因：$line")
+    }
 
     private var pendingScreenshot: CompletableDeferred<String?>? = null
 
@@ -255,7 +300,11 @@ class AirSession(
         // 连上了，supervise() 的循环也会立刻退出——之后网络抖动不再自动重连。
         // 而"断开之后重新连"恰恰是最需要自动重连的场景。
         terminated.set(false)
-        scope.launch {
+        // ⭐ **同一时刻只留一条监督循环** ✓（见 [supervisor] 的注释 ✓）——
+        // 不取消旧的，每点一次「连接」就多一条循环 ✓，一次断线唤醒两条 ✓
+        // → 两个 socket / 两条读循环 / 两个看门狗，而只有一个会被收 ✓。
+        supervisor?.cancel()
+        supervisor = scope.launch {
             notifyState(SessionState.CONNECTING, "连接中 $host:$port …")
             try {
                 open()
@@ -354,7 +403,13 @@ class AirSession(
                 if (terminated.get() || gen != generation) return@launch
                 val silenceMs = nowMillis() - lastFrameAt
                 runCatching { send(encodeMessage(Ping(nowMillis()))) }
+                    .onSuccess { lastSendAt = nowMillis() }
+                    .onFailure {
+                        // 连 Ping 都发不出去 → 这本身就是一条**独立**的判据 ✓（通常是 RST 已到 ✓）。
+                        noteDrop("看门狗", "Ping 发出即失败：${it.message ?: it::class.simpleName}（已静默 ${silenceMs / 1000} 秒）")
+                    }
                 if (silenceMs > HEARTBEAT_TIMEOUT_MS) {
+                    noteDrop("看门狗", "静默 ${silenceMs / 1000} 秒 > ${HEARTBEAT_TIMEOUT_MS / 1000} 秒，主动关 socket")
                     notifyState(
                         SessionState.RECONNECTING,
                         "链路没动静（${silenceMs / 1000} 秒）—— 当作断开，重连中…",
@@ -534,6 +589,11 @@ class AirSession(
         )
         // daemon 对正确 pin 静默回帧；宽限期内没收到 E_AUTH 即视为握手通过
         withTimeoutOrNull(AUTH_GRACE_MS) { outcome.await() }
+        // ⭐ 新连接建立 → **归因复位** ✓（不清的话上一轮的断开原因会串到这一轮 ✓，见 [dropCause] ✓）。
+        dropCause = null
+        val nowAtReady = nowMillis()
+        lastFrameAt = nowAtReady
+        lastSendAt = nowAtReady
         notifyState(SessionState.READY, "已连接")
         // ★ 连上就把**看门狗**挂上 ✓（2026-09-26 加 ✓）：TCP 半开时读循环会一直卡着 ✗，
         //   `supervise()` 等不到它结束 ✓ → 界面就"说着已连接、实际什么都做不了" ✗✓。
@@ -594,16 +654,30 @@ class AirSession(
                 val text = (frame as? Frame.Text)?.readText() ?: continue
                 dispatch(text)
             }
-            if (!terminated.get()) reason = "连接已被 daemon 关闭"
+            if (!terminated.get()) {
+                // 读循环自己走完了 → 说明 socket **自己报了断**（对端关帧 / FIN / RST 到了 ✓）。
+                // 这条与"看门狗主动关"是**两种不同的断法** ✓，归因要分开记 ✓。
+                noteDrop("读循环", "incoming 正常收尾（对端发了关帧，或 socket 自己 EOF）")
+                reason = "连接已被 daemon 关闭"
+            }
         } catch (e: CancellationException) {
             ended.complete("cancelled")
             throw e
         } catch (e: Exception) {
             reason = e.message ?: "读取中断"
+            noteDrop("读循环", "抛异常：${e::class.simpleName}: $reason")
         } finally {
             if (gen == generation) {
                 pendingScreenshot?.complete(null)
                 ended.complete(reason)
+                // ⭐ 一行收口 ✓：谁先发现的、距最后一次收到帧/发出帧各多久 ✓（见 [dropCause] ✓）。
+                val now = nowMillis()
+                println(
+                    "[acp] 断开收口：${dropCause ?: "没有任何一方报断（进程被杀？）"}" +
+                        "；距最后收到帧 ${(now - lastFrameAt) / 1000} 秒" +
+                        "、距最后发出帧 ${(now - lastSendAt) / 1000} 秒" +
+                        "；原因=$reason",
+                )
             }
         }
     }
@@ -770,6 +844,7 @@ class AirSession(
     private suspend fun send(text: String) {
         val s = ws ?: error("not connected")
         s.send(Frame.Text(text))
+        lastSendAt = nowMillis()
     }
 
     private fun notifyState(state: SessionState, detail: String) = onState?.invoke(state, detail)

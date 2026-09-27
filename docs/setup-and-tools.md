@@ -31,9 +31,35 @@
 | 依赖 | 必需？ | 谁负责装 | 现状 |
 |---|---|---|---|
 | **Java 17+** | ✅ **必需** | Linux：`install.sh` **自动下便携 JRE**（不动系统）<br>macOS：⚠️ **目前要用户自己装** | 见下 |
-| **tmux** | 🟡 强烈建议 | AI 装 / 用户装 | 没有会降级（少会话管理） |
+| **tmux**（Windows 上是 **psmux**） | 🟡 强烈建议 | AI 装 / 用户装 | 没有会降级（少会话管理） |
 | **Tailscale** | ⬜ 可选 | 用户自己装并登录 | 只在"手机在外面也要连"时才需要 |
 | **AI CLI** | ✅ **必需** | AI 装 | **没它连上了也没意义** |
+
+#### ⚠️ Windows 上那个 `tmux` 不是 tmux
+
+**真正的 tmux 没有 Windows 版**（POSIX 程序，官方构建只有 Linux / macOS）。
+Windows 上原生能跑的是 **[psmux](https://github.com/psmux/psmux)**——用 Rust 重写的 tmux 替代品。
+
+所以无论用 `winget install psmux` 装、还是从官方 release 下 zip 解压，都出来**三个文件**：
+
+```
+psmux.exe    pmux.exe    tmux.exe
+```
+
+**它们是同一个 psmux 的三个别名版本，不是真正的 tmux。**
+摆三个名字纯粹是**照顾敲命令的习惯**（大家用惯了 `tmux`），敲哪个都一样——
+官方 README 的原话是 *"Use `psmux`, `pmux`, or `tmux`. They're identical."*
+
+实测（2026-09-27）：三个文件**大小完全相同**（7180288 字节）、SHA-256 不同
+（内嵌的自更新元数据不同）、**共享同一个 socket、看得到彼此建的会话**——
+确实是"一个程序、三个名字"。
+
+**为什么值得写清楚**：看到 `tmux.exe` 很容易以为"这台机器上有 tmux"，
+然后按真 tmux 的行为去预期、报问题报到 tmux 项目去。
+**Windows 上的 psmux 问题要去找 [psmux](https://github.com/psmux/psmux)，不是 tmux。**
+
+AirControl 自己的做法：**主名用 `psmux.exe`**（别在托管目录里摆一个 `tmux.exe` 让人误会），
+**别名照样放齐**（用户敲 `tmux` 的习惯得照顾）。托管目录是 `~/.aircontrol/bin/`。
 
 **执行端是 JVM 程序**（Kotlin 编译成字节码），所以**它绕不开 Java**——
 这是打包成 19.5 MB 也解决不了的事：**发布包里没有 JRE**。

@@ -87,6 +87,16 @@ object DepsCli {
 
         if (dep.present) {
             println("==> ${dep.name} 已经装好了，跳过下载")
+            // ⚠️⚠️ **"跳过下载"不等于"什么都不用做"** ✗✓（2026-09-27 实测踩到 ✓）：
+            // 这里原来直接 return ✓ —— 于是**已经装好的机器永远拿不到新补齐的别名** ✗。
+            // 具体后果：主名从 `tmux.exe` 改成 `psmux.exe` 之后 ✓，
+            // 老用户的目录里仍然只有 `tmux.exe` ✓，他敲 `psmux` 会说"没这个命令" ✓ ——
+            // 而这台机器**明明是装好的** ✓✓（正是本项目最忌讳的"装好了却用不上" ✗）。
+            // 所以这条路也要把别名补一遍 ✓（幂等：已经有了就覆盖成同一份内容 ✓）。
+            val made = TmuxInstaller.ensureAliases(home)
+            if (made.isNotEmpty()) {
+                println("    顺便把别名补齐了：${made.joinToString("、") { it.fileName.toString() }}")
+            }
             ensureConfig(home)
             return 0
         }

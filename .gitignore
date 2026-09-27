@@ -31,3 +31,23 @@ node_modules/
 # 第 13 项守卫（check-repo-hygiene.sh）现在盯着这件事 ✓ —— 但根上还是别再造在这儿 ✓。
 resume-e2e.bin
 *.part
+
+# ⚠️⚠️ **第三方大二进制别进版本库** ✓✓（2026-09-27 用户定的 ✓）
+#
+# psmux 的 zip 有 7.9 MB（解压后 21 MB ✗）—— 它**不是源码** ✓，
+# 而且每次升级版本都会再压进一份**新的**历史 ✓（旧的那份还永远留在 git 历史里 ✗，
+# 仓库只会一路变大 ✓）。7.9 MB 对 clone 的每个人都是净负担 ✓。
+#
+# 那"打包要离线可用"怎么办 ✗：脚本按这个顺序找它 ✓（见 scripts/pack-daemon.sh 的
+# `bundle_psmux` ✓）——
+#   ① `AIRCONTROL_PSMUX_ZIP=<路径>` 点名 ✓
+#   ② 本机缓存：Windows `%LOCALAPPDATA%\aircontrol\cache\psmux\<tag>\` ✓
+#              其它 `${XDG_CACHE_HOME:-~/.cache}/aircontrol/psmux/<tag>/` ✓
+#   ③ `vendor/psmux/<tag>/`（**本目录** ✓ —— 想让换机器/CI 也离线可用时，
+#      临时放进来即可 ✓；不进 git 但打包脚本照样认 ✓）
+#   ④ 都没有才去 GitHub 下 ✓（并落进缓存 ✓）
+#
+# ⚠️ 这条**只忽略二进制** ✓：`LICENSE` 仍然入库 ✓（再分发第三方要留许可证 ✓，
+# 1082 字节，跟代码一起走最省事 ✓）。
+vendor/psmux/*/*.zip
+vendor/psmux/*/*.tar.gz

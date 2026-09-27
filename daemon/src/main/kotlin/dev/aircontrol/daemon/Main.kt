@@ -792,6 +792,10 @@ class DaemonServer(
             // 只在**最后一个**客户端断开时作废在途审批——
             // 还有别的手机在线的话，那个审批对它们仍然有效
             clients.remove(this)
+            // ⚠️ 连接收尾时把**这条连接在途的上传**作废 ✓（见 [abortUploadsOf] ✓）——
+            // 不做这一步的话，用户传一半就断的那些会话会永远留在表里 ✓，
+            // 连带一个半截的目标文件 ✓（而日志一个字都不说 ✗）。
+            abortUploadsOf(this)
             if (clients.isEmpty()) broker.cancelAll()
         }
     }
@@ -2556,9 +2560,43 @@ class DaemonServer(
 
     /**
      * 上传会话：**按连接**存 ✓（同一条 WS 上的多次上传互不干扰 ✓）。
-     * 用 path 当键 ✓ —— 手机一次只会传一个文件 ✓（协议也是这个语义 ✓）。
+     *
+     * ⚠️⚠️ **两处 2026-09-27 修掉的问题** ✗✓（原来是一个 `mutableMapOf<String, Session>` ✓）：
+     *
+     * ① **键只有 `path`，没有连接** ✗ —— 于是**两台手机同时在线**时，
+     *    它们上传的 `path` 一样就**撞进同一个会话** ✓✓：A 传了一半的字节会被算进 B 的文件里 ✓
+     *    （协议上"一次传一个文件"是**对单条连接**说的 ✓，不是对整台执行端说的 ✗）。
+     *    现在键是 `(连接, path)` ✓ —— 正是 KDoc 里那句"按连接存"本来该有的意思 ✓。
+     *
+     * ② **连接断了不清** ✗ —— 用户传一个大文件、中途手机锁屏/切网/退到后台 ✓，
+     *    那条连接没了 ✓，而**在途的会话永远留在表里** ✓（连带一个已经截断的半成品文件 ✓）。
+     *    传几次就攒几个 ✓，而且没有任何一行日志说它还在 ✓ —— 详见 [abortUploadsOf] ✓。
+     *
+     * ⚠️ 用 `ConcurrentHashMap` 而不是原来的 `mutableMapOf` ✗✓：这张表被**多条连接的协程并发**
+     * 碰（`handleFileUploadBegin` / `Chunk` / 连接收尾 ✓）✓ —— `mutableMapOf` 并发写会丢更新甚至死循环 ✓，
+     * 而这类问题在测试里几乎撞不到 ✗、在用户那儿表现为"偶发传坏" ✓。
      */
-    private val uploadSessions = mutableMapOf<String, dev.aircontrol.daemon.files.FileUploader.Session>()
+    private val uploadSessions =
+        java.util.concurrent.ConcurrentHashMap<Pair<WebSocketSession, String>, dev.aircontrol.daemon.files.FileUploader.Session>()
+
+    /**
+     * 这条连接走的时候，把它**在途的上传**全部作废 ✓（2026-09-27 加 ✓）。
+     *
+     * 为什么要 `abort()` 而不只是从表里删掉 ✗：会话手里**已经有一个打开的输出流** ✓
+     *（`Session.begin` 就截断创建了目标文件 ✓）—— 只删引用的话，那个流要等 GC 才关 ✓，
+     * 而目标是**用户目录里一个半截的文件** ✓（看起来像"传完了"，其实是残废的 ✗）。
+     * `abort()` 会关流 ✓，日志里也留一句 ✓（不闷着 ✗）。
+     */
+    private fun abortUploadsOf(session: WebSocketSession) {
+        val mine = uploadSessions.keys.filter { it.first === session }
+        if (mine.isEmpty()) return
+        mine.forEach { key ->
+            uploadSessions.remove(key)?.let { s ->
+                runCatching { s.abort() }
+                println("[daemon] 连接断开：在途上传已作废（${key.second}）")
+            }
+        }
+    }
 
     private suspend fun WebSocketSession.handleFileUploadBegin(path: String, totalBytes: Long) {
         val cwd = agentCwd()
@@ -2575,7 +2613,7 @@ class DaemonServer(
             sendJson(Error("E_FILE_UPLOAD", bad))
             return
         }
-        uploadSessions[path] = session
+        uploadSessions[this to path] = session
         println("[daemon] 上传开始：${target.name}（${totalBytes} 字节）→ ${target.parent}")
     }
 
@@ -2585,7 +2623,8 @@ class DaemonServer(
         dataBase64: String,
         eof: Boolean,
     ) {
-        val session = uploadSessions[path]
+        val key = this to path
+        val session = uploadSessions[key]
         if (session == null) {
             // ⚠️ 没 begin 就来块 = 协议顺序错了 ✓ —— 明确报错，别悄悄丢弃 ✗
             sendJson(Error("E_FILE_UPLOAD", "没有对应的上传会话（要先 file_upload_begin）"))
@@ -2594,13 +2633,13 @@ class DaemonServer(
         val bad = session.append(dataBase64)
         if (bad != null) {
             session.abort()
-            uploadSessions.remove(path)
+            uploadSessions.remove(key)
             println("[daemon] 上传失败：$bad")
             sendJson(Error("E_FILE_UPLOAD", bad))
             return
         }
         if (eof) {
-            uploadSessions.remove(path)
+            uploadSessions.remove(key)
             val r = session.finish()
             println(
                 if (r.ok) "[daemon] 上传完成：${session.target.name}（${r.bytesWritten} 字节）"
@@ -2869,13 +2908,26 @@ class DaemonServer(
      * agent 是 daemon 的子进程；daemon 被 Ctrl-C / kill 掉时不收的话，
      * 那些 CLI 会**变成孤儿继续活着**（还占着它们的会话与配额），
      * 而用户以为已经关了。
+     *
+     * ⚠️⚠️ **`codex` 原来漏了** ✗✓（2026-09-27 修 ✓）：这个钩子由 [openCodexClient] **和**
+     * ACP 那条路都调 ✓，但里面只 `acp?.close()` ✓ → 于是**开着 codex 会话时关掉执行端**，
+     * 那个 `codex app-server` 会**继续活着** ✗ —— 正是本函数 KDoc 里写着要避免的那件事 ✓
+     *（它还占着模型会话与配额 ✓，而用户以为已经关了 ✓）。
+     *
+     * 为什么不是"两条路各注册一个钩子" ✗：`agentHookInstalled` 只让**第一次**装 ✓，
+     * 后装的那个会被直接 return 掉 ✓ —— 所以**必须在一个钩子里把两个都收干净** ✓。
+     * 结构化会话同一时刻只留一个（见 [openCodexClient] 的注释 ✓），
+     * 所以这里两个都 close 是安全的 ✓（另一个本来就是 null ✓）。
      */
     private fun installAgentShutdownHook() {
         if (agentHookInstalled) return
         agentHookInstalled = true
         runCatching {
             Runtime.getRuntime().addShutdownHook(
-                Thread({ runCatching { acp?.close() } }, "aircontrol-agent-shutdown"),
+                Thread({
+                    runCatching { acp?.close() }
+                    runCatching { codex?.close() }
+                }, "aircontrol-agent-shutdown"),
             )
         }
     }

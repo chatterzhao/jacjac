@@ -319,7 +319,19 @@ object Preflight {
             // 我们用的每一条命令 ✓ —— 见 `TmuxInstaller.PSMUX_REPO` ✓）。
             val onWindows = Tmux.isWindows()
             if (onWindows) {
-                println("[daemon]      · 自己装：winget install marlocarlo.psmux（或 choco / scoop install psmux）")
+                // ⚠️ 报的是 **winget 的短包名** ✓（用户照抄，短的不容易抄错 ✓）——
+                // `winget install psmux` 实测解析到 `marlocarlo.psmux` ✓。
+                // release 页也给一句 ✓：国内 winget 源有时不通，直接下 zip 是最稳的那条路 ✓。
+                println("[daemon]      · 自己装：winget install psmux（或 choco / scoop install psmux）")
+                println("[daemon]      · 自己升级同理；下不来就手动下 release：https://github.com/${TmuxInstaller.PSMUX_REPO}/releases")
+                // ⭐⭐ **把"三个名字"说清楚** ✓✓（2026-09-27 用户点名要的 ✓）：
+                // 用户装完（或者我们替他装完 ✓）会在目录里看到 `psmux.exe` / `pmux.exe` / `tmux.exe` ✓，
+                // 而**最自然的误读就是"这台机器上有 tmux"** ✗✓ —— Windows 上根本没有真 tmux ✓。
+                // 误读的代价很具体 ✗：报问题时报到 tmux 那边去 ✓、按真 tmux 的行为去预期 ✓、
+                // 甚至以为"我们自己塞了个 tmux 进来" ✗ —— 所以这句话值一行 ✓。
+                println("[daemon]      ⚠️ 注意：psmux 装完有**三个文件** —— psmux.exe、pmux.exe、tmux.exe，")
+                println("[daemon]         它们是**同一个 psmux 的三个别名**，**不是真正的 tmux**（Windows 上没有真 tmux）；")
+                println("[daemon]         摆三个名字只是照顾敲命令的习惯，敲哪个都一样。")
                 println("[daemon]      · 下次启动也会**自动**再试一次（装好就用上，不用改配置 ✓）")
                 println("[daemon]      不折腾也行：能连、单会话可用（就是上面那两条限制）。")
                 // ⚠️ **第一次启动的防火墙询问**（2026-09-25 加 ✓）—— 这一条是**用户必然会遇到**的 ✓：

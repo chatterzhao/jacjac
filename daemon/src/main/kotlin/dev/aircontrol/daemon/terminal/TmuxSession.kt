@@ -147,8 +147,8 @@ class TmuxSession(
      * 用 `|` 分隔：会话名里可能有空格。
      */
     fun listSessions(): List<SessionSummary> {
-        val result = run(
-            "tmux", "list-sessions",
+        val result = tmuxRun(
+            "list-sessions",
             "-F", "#{session_name}|#{session_windows}",
         )
         // tmux 没在跑时 list-sessions 会非零退出——那不是错误，就是"一个会话都没有"
@@ -188,7 +188,7 @@ class TmuxSession(
         // 用户看到这个完全不知道是什么。（**让用户先想名字是多余的负担，
         // 但甩一个 `251` 给他更糟**。）
         val picked = name?.takeIf { it.isNotBlank() } ?: nextFreeName()
-        val args = mutableListOf("tmux", "new-session", "-d")
+        val args = mutableListOf(tmuxBin, "new-session", "-d")
         args.addAll(listOf("-s", picked))
         // 目录：重开旧会话时必须回到**原来那个目录**，否则 CLI 读不到工程、
         // 等于开了个空壳（而且 CLI 的「接着上次」也是按目录找的）。
@@ -213,8 +213,8 @@ class TmuxSession(
      * 界面不该暴露 tmux 的概念。
      */
     fun listWindows(): List<WindowInfo> {
-        val result = run(
-            "tmux", "list-windows", "-t", current,
+        val result = tmuxRun(
+            "list-windows", "-t", current,
             "-F", "#{window_index}|#{window_name}|#{pane_current_command}|#{window_active}",
         )
         if (result.exitCode != 0) return emptyList()
@@ -282,7 +282,7 @@ class TmuxSession(
         // 那个档案的配置。用 A 的话，用户点了半天，起来的还是个默认配置的 CLI。
         //
         // 所以必须先建窗口（拿到一个交互式 shell），再把命令**当键盘输入发进去**。
-        val args = mutableListOf("tmux", "new-window", "-t", current, "-n", name)
+        val args = mutableListOf(tmuxBin, "new-window", "-t", current, "-n", name)
         cwd?.let { args.addAll(listOf("-c", it)) }
         val result = run(*args.toTypedArray())
         if (result.exitCode == 0 && command.isNotBlank()) {

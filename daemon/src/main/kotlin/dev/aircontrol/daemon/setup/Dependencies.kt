@@ -86,7 +86,10 @@ object Dependencies {
             id = "tmux",
             name = label,
             role = if (windows) {
-                "会话的底座（Windows 上的 tmux）：让「会话」能独立于连接活着，也是屏幕画面的来源"
+                // ⚠️ 别说成"Windows 上的 tmux" ✗（原来就是这么写的 ✓）—— 那会让人以为
+                // 它是 tmux 移植过来的 ✓，而它是**独立重写**的 psmux ✓（只是提供了 `tmux` 这个别名 ✓）。
+                "会话的底座（Windows 上用 psmux；它自带的 `tmux` 只是别名，不是真 tmux）：" +
+                    "让「会话」能独立于连接活着，也是屏幕画面的来源"
             } else {
                 "会话的底座：它让「会话」能独立于连接活着，也是屏幕画面的来源"
             },
@@ -107,7 +110,13 @@ object Dependencies {
             // 不用 sudo、不用包管理器、无需交互 ✓
             installable = TmuxInstaller.supported(),
             manualHint = if (windows) {
-                "也可以自己装：winget install marlocarlo.psmux（或 choco / scoop install psmux）"
+                // ⚠️ 给的是 **winget 的包名**（`psmux`）而不是那个带发布者前缀的完整 ID ✗✓：
+                // 两个都能装 ✓，但用户照抄时**短的更不容易抄错** ✓
+                //（`winget install psmux` 实测会解析到 `marlocarlo.psmux` ✓）。
+                // 顺带给一句"想自己升级怎么办" ✓ —— 我们钉死版本，用户想更新得知道该敲什么 ✓。
+                "也可以自己装/自己升级：winget install psmux" +
+                    "（choco / scoop 也有：choco install psmux）" +
+                    "；或直接下 release：https://github.com/${TmuxInstaller.PSMUX_REPO}/releases"
             } else {
                 "也可以自己装：macOS `brew install tmux`；Debian/Ubuntu `sudo apt install tmux`"
             },
@@ -117,7 +126,13 @@ object Dependencies {
                 "https://github.com/${TmuxInstaller.BUILDS_REPO}"
             },
             oneLiner = if (windows) {
-                "psmux：Windows 上原生跑的 tmux（不用 WSL）——会话活在后台，断线重连现场还在。"
+                // ⚠️ 这句里那半句"**不是真的 tmux**"是**必须有的** ✗✓（2026-09-27 用户点名 ✓）：
+                // 装完目录里有 `psmux.exe` / `pmux.exe` / `tmux.exe` 三个文件 ✓ ——
+                // 而 `tmux.exe` 最容易被误读成"这台机器上有 tmux" ✗（Windows 上根本没有真 tmux ✓）。
+                // 用户有权在**我们替他装东西**的那一刻就知道：那三个名字是**同一个 psmux 的别名** ✓。
+                "psmux：Windows 上原生跑的 tmux 替代品（不用 WSL）——同一个程序的三个名字 " +
+                    "psmux.exe / pmux.exe / tmux.exe 只是一套别名，**不是真正的 tmux**" +
+                    "（Windows 上没有真 tmux）；会话活在后台，断线重连现场还在。"
             } else {
                 "tmux：终端复用器——会话活在后台，断线重连现场还在，手机看的就是它那块屏。"
             },

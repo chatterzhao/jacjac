@@ -269,6 +269,22 @@ object TmuxInstaller {
             Files.move(extracted, target, StandardCopyOption.REPLACE_EXISTING)
             makeExecutable(target)
 
+            // ⭐ Windows 上把别名也放好 ✓✓（2026-09-27 加 ✓）。
+            //   psmux 的 zip 里本来就带齐了三个名字 ✓，但**我们只装主名那一份** ✓ ——
+            //   别名由我们复制出来 ✓（逐字节相同 ✓，省得包里/盘上各躺三份 ✗，
+            //   见 Tmux.aliases 的注释 ✓）。
+            //
+            //   判据用**平台**而不是"文件名带 .exe" ✗✓：后者只是碰巧在这台机器上成立 ✓，
+            //   换个平台（或者测试里传了个 .exe 名字 ✓）就会做出错误的决定 ✓。
+            if (Tmux.isWindows()) {
+                val made = installAliases(target)
+                if (made.isNotEmpty()) {
+                    // 记账 ✓：别名失败不影响可用性 ✓，但"到底放成没放成"得能从日志看出来 ✓
+                    //（不打印的话，用户敲 `tmux` 失败时我们只能猜 ✗）。
+                    println("[daemon] 会话工具别名已放好：${made.joinToString("、") { it.fileName.toString() }}")
+                }
+            }
+
             // 许可证跟着二进制一起放 ✓（psmux 是第三方，许可证更要留痕 ✓）
             runCatching {
                 val license = (tmp.toFile().listFiles() ?: emptyArray())
@@ -296,11 +312,67 @@ object TmuxInstaller {
         }
     }
 
+    /**
+     * 光把**别名**补齐 ✓✓（2026-09-27 加 ✓）—— 给"已经装好了"那条路用 ✓。
+     *
+     * 为什么单独要一个入口 ✗✓：`DepsCli.install` 在"已经装好"时**跳过了下载** ✓，
+     * 于是新加的别名校验根本没机会跑 ✗ → 老用户的机器上永远只有旧名字 ✓。
+     * 而"装好了却敲不出来"正是最难查的那类 ✗。
+     *
+     * **幂等** ✓：别名已存在就覆盖成同一份内容 ✓（主名那份没变时，字节完全一样 ✓），
+     * 所以每次启动都调也不会越跑越乱 ✓。
+     *
+     * 非 Windows 平台上是空操作 ✓（那边没有别名这回事 ✓）。
+     *
+     * @return 真正新放好的路径 ✓（空 = 该有的都有了、或主名那份不在这儿 ✓）
+     */
+    fun ensureAliases(home: Path = Path.of(System.getProperty("user.home"))): List<Path> {
+        if (!Tmux.isWindows()) return emptyList()
+        // 认**托管目录里现有的任何一个名字** ✓（老的 `tmux.exe` 也算 ✓）——
+        // 拿它当源去复制 ✓，这样"主名还没改名"的机器也能被补齐 ✓。
+        val source = Tmux.managedCandidates(home, windows = true)
+            .firstOrNull { Files.isRegularFile(it) }
+            ?: return emptyList()
+        return installAliases(source)
+    }
+
     /** 跑一下 `tmux -V`，确认这份二进制真的能用。 */
     private fun runs(bin: Path): Boolean = runCatching {
         ProcessBuilder(bin.toAbsolutePath().toString(), "-V")
             .redirectErrorStream(true).start().waitFor() == 0
     }.getOrDefault(false)
+
+    /**
+     * 把主名那份**复制**成别名 ✓（Windows 上 `pmux.exe` / `tmux.exe` ✓）。
+     *
+     * 为什么是复制而不是符号链接 ✗✓：Windows 上建符号链接要么需要管理员
+     * （`SYMBOLIC_LINK_FLAG` 的那个要求 ✓），要么得开发者模式 ✓ ——
+     * 而"装个会话工具"绝不该跟用户要权限 ✓（这条在 [installDetailed] 的取舍里已经定过 ✓）。
+     * 硬链接倒是不要权限 ✓，但**跨卷不行** ✗，而且 NTFS 之外的盘符上不一定有 ✓ ——
+     * 为 7 MB 的磁盘去换一类难查的失败，不划算 ✓。
+     *
+     * 失败**不影响安装** ✓（主名好好的就能用 ✓）：别名只是顺手 ✓，
+     * 所以这里吞掉异常 ✓，但把结果返回给调用方**记账** ✓（不闷着 ✗）。
+     */
+    private fun installAliases(target: Path): List<Path> {
+        val parent = target.parent ?: return emptyList()
+        val stem = target.fileName.toString().removeSuffix(".exe")
+        // ⚠️ **主名与别名一视同仁** ✗✓（2026-09-27 实测纠正 ✓）：
+        // 第一版只用 [Tmux.aliases] 当清单 ✓ → 在老机器上（源是 `tmux.exe` ✓）
+        // 只会补出 `pmux.exe` ✗，**`psmux.exe` 反而没补** ✓✓ ——
+        // 而 `psmux` 正是我们要主推、也是 [Tmux.displayName] 对用户说的那个名字 ✓。
+        // 结果就是用户敲 `psmux` 仍然"没这个命令" ✗（正是这次要根治的那类 ✗）。
+        // 所以清单 = 主名 + 别名 ✓，去掉和源**同一个**的那个 ✓（自己复制自己没意义 ✓）。
+        val wanted = (listOf(Tmux.managedName(windows = true)) + Tmux.aliases(windows = true))
+            .filter { !it.equals(stem, ignoreCase = true) }
+        return wanted.mapNotNull { name ->
+            val dest = parent.resolve("$name.exe")
+            runCatching {
+                Files.copy(target, dest, StandardCopyOption.REPLACE_EXISTING)
+                dest
+            }.getOrNull()
+        }
+    }
 
     /**
      * 把 psmux 的 zip 解开到 [into]。

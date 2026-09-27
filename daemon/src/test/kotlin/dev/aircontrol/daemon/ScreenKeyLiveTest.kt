@@ -61,11 +61,8 @@ class ScreenKeyLiveTest {
                 var cursor = reporter.readBytes().size
                 for (name in KEYS) {
                     client.sendKey(name)
-                    delay(500)
-                    val now = reporter.readBytes()
-                    val fresh = String(now.copyOfRange(cursor.coerceAtMost(now.size), now.size), Charsets.UTF_8)
-                        .trim().replace("\n", " | ")
-                    cursor = now.size
+                    val fresh = awaitFreshBytes(reporter, cursor)
+                    cursor = reporter.readBytes().size
                     results[name] = fresh
                     println("[带外] $name → ${if (fresh.isEmpty()) "（什么都没到 ✗）" else fresh}")
                 }
@@ -77,10 +74,21 @@ class ScreenKeyLiveTest {
         // 判据一：**这些键必须原样到达目标端**（形状逐字节对）✓
         // 终端 raw 模式下：TAB=`b'\t'`、回车=`b'\r'`（不是我一开始猜的 `\n`，实测纠正 ✓）、
         // 空格=`b' '`、退格=`b'\x7f'`、ESC=`b'\x1b'`
+        //
+        // ⚠️ **唯一的平台差异是退格** ✗✓（2026-09-27 在 Windows 上实测出来的 ✓）：
+        // Windows 控制台在 raw 模式下回的是 **`b'\x08'`（BS / ^H）** ✓，
+        // 而 macOS/Linux 的终端回的是 **`b'\x7f'`（DEL）** ✓。
+        // 这不是执行端的问题 —— 它两边都老老实实发了 `VK_BACK`（0x08）✓，
+        // 是**终端自己**把它编码成了不同的字节 ✓（`HostInput` 的键码表里 `BACKSPACE` 就是 0x08 ✓）。
+        // 所以这里按平台取期望值 ✓，而不是把某一端的形状当成"正确"去要求另一端 ✗。
+        val backspaceByte = if (isWindows) "b'\\x08'" else "b'\\x7f'"
         assertTrue(results.getValue("TAB").contains("b'\\t'"), "TAB 形状不对：${results["TAB"]}")
         assertTrue(results.getValue("ENTER").contains("b'\\r'"), "回车形状不对：${results["ENTER"]}")
         assertTrue(results.getValue("SPACE").contains("b' '"), "空格形状不对：${results["SPACE"]}")
-        assertTrue(results.getValue("BACKSPACE").contains("b'\\x7f'"), "退格形状不对：${results["BACKSPACE"]}")
+        assertTrue(
+            results.getValue("BACKSPACE").contains(backspaceByte),
+            "退格形状不对（这台上该是 $backspaceByte）：${results["BACKSPACE"]}",
+        )
         assertTrue(results.getValue("ESC").contains("b'\\x1b'"), "ESC 形状不对：${results["ESC"]}")
 
         // 判据二：**方向键必须是完整的三段转义序列** ✓
@@ -141,13 +149,8 @@ class ScreenKeyLiveTest {
                     Triple("Ctrl+C", "C", listOf("ctrl")),
                 )) {
                     client.sendKey(name, mods)
-                    delay(700)
-                    val now = reporter.readBytes()
-                    got[label] = String(
-                        now.copyOfRange(cursor.coerceAtMost(now.size), now.size),
-                        Charsets.UTF_8,
-                    ).trim().replace("\n", " | ")
-                    cursor = now.size
+                    got[label] = awaitFreshBytes(reporter, cursor)
+                    cursor = reporter.readBytes().size
                     println("[带外] $label → ${got[label]}")
                 }
             }
@@ -172,10 +175,43 @@ class ScreenKeyLiveTest {
         )
     }
 
+    /**
+     * 等**新字节**出现，最多 [timeoutMs]；等到了就返回这一段的可读形状 ✓。
+     *
+     * ## 为什么不能只 `delay(500)` 然后读一次 ✗✓（2026-09-27 改）
+     *
+     * 原来每个键固定等 500ms 就读 ✓。在 Windows 上实测：**同一批按键**里
+     * TAB/回车/空格/退格都读到了 ✓，而 ESC 与四个方向键读成了空 ✗ ——
+     * 看起来像"这几个键没送到" ✗，其实多半只是**读得太早** ✗
+     *（这条测试自己的注释里早就记过一次同类教训：*"判据是字节流时，测量窗口要 patient"* ✓，
+     * 那次是方向键被 500ms 的窗口**切成两半** ✓）。
+     *
+     * 所以这里改成**轮询**：新字节一到就走 ✓（快的情况不用白等 ✓），
+     * 没到就最多等 [timeoutMs] ✓ —— 这样"空"才真的等于"没送到" ✓✓。
+     *
+     * ⚠️ 轮询**不是放宽**：超时仍然是失败 ✓（空字符串照样过不了断言 ✓）。
+     */
+    private suspend fun awaitFreshBytes(reporter: File, cursor: Int, timeoutMs: Long = 3_000): String {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            val now = reporter.readBytes()
+            if (now.size > cursor) {
+                return String(now.copyOfRange(cursor, now.size), Charsets.UTF_8)
+                    .trim().replace("\n", " | ")
+            }
+            if (System.currentTimeMillis() >= deadline) return ""
+            delay(30)
+        }
+    }
+
     private val testGate = TestGate()
 
     private companion object {
         const val PIN = "7777"
+
+        /** 目标端的**控制台/终端**把退格编码成什么 —— 见判据一那里的长注释 ✓。 */
+        val isWindows: Boolean =
+            System.getProperty("os.name").orEmpty().lowercase().contains("win")
 
         /** 要逐个验的键。覆盖：普通键（TAB/回车/空格/退格）、控制键（ESC）、修饰区（方向键）。 */
         val KEYS = listOf("TAB", "ENTER", "SPACE", "BACKSPACE", "ESC", "UP", "DOWN", "LEFT", "RIGHT")
