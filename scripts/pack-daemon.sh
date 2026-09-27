@@ -294,12 +294,13 @@ bundle_tmux() {
     # 网络一抽风，一次发布就在这三个平台上白等好几分钟 ✗✓（"发布脚本越来越慢"
     # 有很大一块是这个 ✓）。同 tag 的构建产物**不会变** ✓，下一份就是纯浪费 ✓。
     #
-    # 缓存放 `~/.cache/aircontrol/tmux/`（跨版本、跨 worktree 复用 ✓）。
+    # 缓存放 `$(mux_cache_root)/tmux/`（跨版本、跨 worktree 复用 ✓；Windows 上是
+    # `%LOCALAPPDATA%\aircontrol\cache` ✓ —— 见 [mux_cache_root] 的注释 ✓）。
     # ① **先看仓库里的素材** ✓（用户的要求：包里当素材存着，别每次下载 ✗）：
     #    `vendor/tmux/<tag>/` 是**跟代码一起走**的 ✓ —— 换机器、换 CI、断网都能打包 ✓✓。
-    # ② 再看本机缓存（`~/.cache` ✓，可能是素材进仓库之前下的 ✓）。
+    # ② 再看本机缓存（可能是素材进仓库之前下的 ✓）。
     # ③ 都没有才下载（并把结果落进缓存 ✓）。
-    local cache_dir="${HOME}/.cache/aircontrol/tmux/${tag}"
+    local cache_dir="$(mux_cache_root)/tmux/${tag}"
     local vendor_src="${REPO_ROOT}/vendor/tmux/${tag}"
     mkdir -p "$cache_dir"
     local cached="${cache_dir}/${asset}"
@@ -367,6 +368,25 @@ psmux_tag() {
         "${REPO_ROOT}/daemon/src/main/kotlin/dev/aircontrol/daemon/terminal/TmuxInstaller.kt" | head -1
 }
 
+# ── 第三方素材放哪儿（tmux / psmux 共用）────────────────────────────────────
+#
+# 为什么需要这个函数 ✗✓：`${HOME}/.cache` 是 **XDG 的习惯** ✓，Windows 上并不存在 ✓ ——
+# 而本项目**主要在 Windows 上开发** ✓（执行端就是 Windows 那块）✓。
+# 原来写死 `~/.cache/aircontrol/...` ✗ → 在 Windows 上等于往一个没人用的角落放东西 ✓，
+# 用户自己下好的包也不会被认出来 ✓（于是每次都重新下 ✗，GitHub 在国内时通时断 ✗）。
+#
+# Windows 上真正的"用户级缓存"是 `%LOCALAPPDATA%`（`…\AppData\Local` ✓）——
+# 它是**每用户、可写、不漫游、也不该进版本库** ✓，正好符合这里的要求 ✓。
+mux_cache_root() {
+    if [ -n "${AIRCONTROL_MUX_CACHE:-}" ]; then
+        printf '%s\n' "${AIRCONTROL_MUX_CACHE}"
+    elif [ -n "${LOCALAPPDATA:-}" ]; then
+        printf '%s\n' "${LOCALAPPDATA}/aircontrol/cache"
+    else
+        printf '%s\n' "${HOME}/.cache/aircontrol"
+    fi
+}
+
 bundle_psmux() {
     local stage="$1"
     local vendor="${stage}/vendor"
@@ -384,15 +404,33 @@ bundle_psmux() {
     local url="https://github.com/psmux/psmux/releases/download/${tag}/${asset}"
 
     local vendor_src="${REPO_ROOT}/vendor/psmux/${tag}"
-    local cache_dir="${HOME}/.cache/aircontrol/psmux/${tag}"
+    local cache_dir="$(mux_cache_root)/psmux/${tag}"
     local cached="${cache_dir}/${asset}"
     mkdir -p "$cache_dir" "$vendor"
 
-    # ① 仓库里的素材（跟代码一起走 ✓，断网也能打包 ✓）→ ② 本机缓存 → ③ 下载
+    # ① 环境变量点名的那份（**推荐**：把下好的 zip 放这儿，不占版本库 ✓）
+    # ② 仓库里的素材（真提交了的话跟代码一起走 ✓，断网也能打包 ✓）
+    # ③ 本机缓存（上次打包/上次手工下的 ✓）
+    # ④ 下载
+    local explicit="${AIRCONTROL_PSMUX_ZIP:-}"
+    if [ -n "$explicit" ] && [ -s "$explicit" ]; then
+        echo "    （用 AIRCONTROL_PSMUX_ZIP 指定的那份 ✓ —— 不联网 ✓）"
+        cp "$explicit" "${vendor}/${asset}"
+        copy_psmux_license "$(dirname "$explicit")" "$vendor" "$tag"
+        PSMUX_OK="${PSMUX_OK} ${PLATFORM}"
+        return 0
+    fi
     if [ -s "${vendor_src}/${asset}" ]; then
         echo "    （用仓库里的素材 ${asset} ✓ —— 不联网 ✓）"
         cp "${vendor_src}/${asset}" "${vendor}/${asset}"
         copy_psmux_license "$vendor_src" "$vendor" "$tag"
+        PSMUX_OK="${PSMUX_OK} ${PLATFORM}"
+        return 0
+    fi
+    if [ -s "$cached" ]; then
+        echo "    （用本机缓存里的 ${asset} ✓ —— 不联网 ✓）"
+        cp "$cached" "${vendor}/${asset}"
+        copy_psmux_license "$cache_dir" "$vendor" "$tag"
         PSMUX_OK="${PSMUX_OK} ${PLATFORM}"
         return 0
     fi
@@ -606,9 +644,12 @@ if [ -n "$PSMUX_MISSING" ]; then
     printf '%s\n' "$PLATFORM" >> "$(dirname "$OUT")/.psmux-missing" 2>/dev/null || true
     echo "" >&2
     echo "⚠️  这个包（${PLATFORM}）**没有捎上 psmux** —— Windows 上那份会话底座。" >&2
-    echo "    后果：用户要么自己 winget install marlocarlo.psmux，要么等首次启动时联网下。" >&2
-    echo "    包本身可用（会自动降级），但"装完就有会话管理"这件事就不成立了。" >&2
-    echo "    想要离线可用：把 psmux-<版本>-windows-x64.zip 放进 vendor/psmux/<版本>/ ✓" >&2
+    echo "    后果：用户要么自己 winget install psmux，要么等首次启动时联网下。" >&2
+    echo "    包本身可用（会自动降级），但“装完就有会话管理”这件事就不成立了。" >&2
+    echo "    想要离线可用，三种办法（**都不需要把 zip 提交进版本库**）：" >&2
+    echo "      · 把 zip 放进缓存：$(mux_cache_root)/psmux/<版本>/" >&2
+    echo "      · 或打包时点名：AIRCONTROL_PSMUX_ZIP=/path/to/psmux-<版本>-windows-x64.zip" >&2
+    echo "      · 或（真想让换机器也离线可用时）提交到 vendor/psmux/<版本>/" >&2
     echo "" >&2
 elif [ -n "$PSMUX_OK" ]; then
     echo "    已捎 psmux：${PSMUX_OK# }"
