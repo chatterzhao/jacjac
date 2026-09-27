@@ -9103,3 +9103,27 @@ vif({ ctx.showScreen }) {
 
 **⚠️ 而 `-gpu swiftshader` 这个改法【写进了 AVD 的 config.ini** ✓ ——
 **那是【改环境** ✓，**不是改代码** ✓（**下次谁用这个 AVD 都受益** ✓）。
+
+## 一百六十七、✅ **环境全恢复了** ✓（2026-09-27 ✓）
+
+### 恢复动作（**都有判据** ✓）
+
+```
+① 模拟器：`emulator-5554 device` ✓
+   （GPU 配置改成 `swiftshader` ＋ 清掉残留实例 ✓，见 §166）
+② `sys.boot_completed=1` ✓（**第 1 次查就是 1** ⇒ 起得快 ✓）
+③ app 还在（`pm list packages | grep aircontrol` ⇒ 1 个 ✓）
+④ 装新 APK：`Success` ✓
+⑤ 启动：前台 = `dev.aircontrol.app/.android.KuiklyRenderActivity` ✓
+   ⚠️ 中间弹了一个【`System UI isn't responding`】✗（**ANR** ✓）
+   ⇒ ⭐ 那是 **SystemUI 的 ANR** ✓，**不是 app 的** ✓
+   ⇒ 点「Wait」(752,1251) ⇒ 缓过来了 ✓
+⑥ 拍图：⭐【未连接】/【连接历史】/【重新连接】(蓝)/【修改】/【删除】/【+ 新建连接】✓
+   ⇒ **app 正常，只差连接** ✓
+   （Ping 1204 → 1204 ⇒ 【断着】✓，符合"未连接" ✓）
+```
+
+**⇒ 环境回到「可继续验」的状态** ✓ —— **下一轮点「重新连接」就能接着走** ✓。
+
+**⚠️ 而这一轮证明了 §166 那个诊断是对的** ✓：
+**改掉 `hw.gpu.mode` ＋ 清掉卡死的实例** ⇒ **模拟器就起来了** ✓（**不再是 crashpad 报告** ✓）。
