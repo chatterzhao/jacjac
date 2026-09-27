@@ -153,19 +153,101 @@ rmdir /S /Q D:\aircontroltest
 | 本地发一版 | `scripts/release.sh <版本号> [--app <APK路径>]`（**不加 `--dry-run` 就是真发布**） |
 | 只发已有产物 | `scripts/publish-public.sh <版本号> --dir <产物目录>`（不构建） |
 
-发布前要先改版本号（`app` / `daemon` / `client` 三处 `CLIENT_VERSION`）并重新构建。
+发布前要先改版本号（**三处**：`app`/`client` 的 `CLIENT_VERSION` + `daemon` 的 `DAEMON_VERSION`）
+并重新构建；**还要写 CHANGELOG**（App 的「检查更新」靠它显示改了什么）。
+⚠️ **打包只从 `main` 打**，四条线的规矩见 [§3.1](#31-分支提交合并push打包这套是硬规矩-)。
 细节见 [docs/distribution.md](docs/distribution.md)。
 
 ## 3. 贡献约定
 
-### 3.1 分支与 worktree
+### 3.1 分支、提交、合并、push、打包（**这套是硬规矩** ✓）
 
-`main` 是主干。功能开发建议开 worktree，一个阶段一个：
+#### 三条线，各管一段
+
+| 分支 | 谁在上面干活 | 生命周期 |
+|---|---|---|
+| **`main`** | **没人直接开发** —— 只接受合入 | 永久，**唯一可发布的** |
+| **`feat/macos-linux`** | 这台 Mac（macOS / Linux / 前端 / App） | **长期存在**，不是用完即删 |
+| **`feat/windows`** | 那台 Windows（Windows 侧） | **长期存在** |
+
+**⚠️ 这不是 gitflow** ✗ —— gitflow 的 `feature/*` 是**用完即删**的短期分支，
+而这里两条平台线**活到项目结束**。它更像「一条集成分支 + 每平台一条长期线」，
+是 gitflow 的**简化变体**（没有 `release/*` 和 `hotfix/*`，因为随时能从 main 打）。
+
+#### 五步流程（**每一步都有强制手段** ✓）
+
+```
+① 开发        在自己那条平台线（或它的 worktree）上干活
+                git worktree add ../AirControl-dev feat/macos-linux
+
+② 提交        小步、能独立解释。信息用 Conventional Commits + 中文正文，
+               正文说清「为什么」（见 §3.2）。
+
+③ push 之前   **先从 main 拉最新，把冲突在自己这边解完** ✗✓
+                git fetch origin --prune
+                git merge main          # ← 在自己的线里解，别让别人替你解
+                bash scripts/check-all.sh
+
+④ 合进 main   平台线验证通过后，才合进 main：
+                git checkout main && git merge --ff-only feat/<平台>
+                （--ff-only：合不进去说明你的线落后了，回第③步）
+
+⑤ push        **先 GitHub，后 Gitee** ✗✓（先推权威、后推镜像 ——
+               万一第二步失败，权威那份已经在）
+                git push origin main && git push gitee-mac main
+```
+
+#### ⚠️ 「main 有的，平台线一定要有」——**这是守卫，不是口号**
 
 ```bash
-git worktree add ../aircontrol-<阶段> -b feature/<阶段>
-git worktree list
+scripts/check-dev-contains-main.sh     # 已接进 check-all.sh（第 18 项）
 ```
+
+**判据**是 `git merge-base --is-ancestor main <平台线>` ✓ ——
+**不是比文件内容** ✗（内容相同但历史分叉，照样是「没合」）。
+
+**为什么值得一条守卫** ✓：出急事时容易直接改 main、推走 ✓ ——
+**而那几个提交不在平台线上** ✗，接着在平台线干活就会**把它悄悄丢掉** ✗
+（**等下次合回 main 时才发现，或者更糟：没发现** ✗）。
+**所以它被做成了会红的东西** ✓。
+
+#### ⚠️ push 被挡下来时，**不要用 `--no-verify`** ✗
+
+`.git/hooks/pre-push` 会在推之前跑 `scripts/check-all.sh`
+（**注释原话：「CI 停摆期间这是唯一一道网」** ✓）。
+**它红就是真有东西没弄好** ✓ —— 去修，别绕。
+
+#### 打包：**只从 `main` 打** ✓✓
+
+```
+四个平台的包**必须来自同一份 main** ✗✓ ——
+否则会出现「我本地那份和发布那份不一样」，而那是最难查的一类问题。
+
+正式发版  不执行文件：git tag v0.1.x && git push origin v0.1.x，CI 接手
+本地发一版 scripts/release.sh <版本号> [--app <APK路径>]
+只发产物   scripts/publish-public.sh <版本号> --dir <产物目录>
+```
+
+**各平台各打各的** ✓（`release.sh` 内部按 `OS` 分流 ✓）：
+
+```
+macOS   → 自己那份 shim 只有 mac 编得出来，所以 mac 的 zip 只能在 mac 上打
+Windows → 在 Windows 上跑同一个 release.sh，它走 windows 分支，只打 windows-x64
+          （**Windows 上不打 macOS/Linux 的包** —— 那两条路要 clang 编 shim / 拉 linux 二进制）
+⇒ 因为「Windows 那台机器不是总在线」，所以**平台分头打，但都从同一份 main** ✓
+```
+
+**发版前必须先改版本号** —— 三处，**别漏**（0.1.81 就漏过两处 ✓）：
+
+```
+app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt:  CLIENT_VERSION
+client/src/main/kotlin/dev/aircontrol/client/protocol/AirMessage.kt:         CLIENT_VERSION
+daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt:         DAEMON_VERSION
+```
+
+**还有 `dist/public-repo/CHANGELOG.md`** ✓ —— `scripts/release-notes-brief.py`
+会把它那一节压成一句话塞进 `latest.json` 的 `notes`，
+**那是 App「检查更新」唯一能看到的内容** ✓ ⇒ **不写就等于用户看不到这版改了什么** ✗。
 
 ### 3.2 提交信息
 

@@ -1,0 +1,63 @@
+# AGENTS.md —— 给 AI / 新同事的第一页
+
+**先读这三条，再动手。**
+
+## 1. 分支（**硬规矩，细节在 [CONTRIBUTING.md §3.1](CONTRIBUTING.md)**）
+
+```
+main                  集成分支，没人直接开发；【只接受合入】，【只从它打包】
+feat/macos-linux      这台 Mac（macOS / Linux / 前端 / App）—— 长期存在
+feat/windows          那台 Windows —— 长期存在
+```
+
+**五步**：① 在自己那条线上开发 → ② 小步提交（正文说「为什么」）→
+③ **push 前先 `git merge main` 把冲突在自己这边解完** → ④ `git merge --ff-only` 合进 main →
+⑤ **先推 GitHub，后推 Gitee**。
+
+- ⚠️ **「main 有的，平台线一定要有」是守卫**：`scripts/check-dev-contains-main.sh`
+  （已接进 `check-all.sh`）。**它红了就去 `git merge main`**，别绕。
+- ⚠️ **push 被 `.git/hooks/pre-push` 挡下时，不要用 `--no-verify`** ——
+  它跑的就是 `scripts/check-all.sh`，**红了就是真有东西没弄好**。
+
+## 2. 验证（**结论必须来自实测**）
+
+```bash
+bash scripts/check-all.sh          # 独占跑（别和 gradle 并行）；❌ 必须 0
+```
+
+- **文档里的验证状态分三档：已实测 / 待复核 / 当前不可用** —— 不许含糊，**没验到就写没验到**。
+- 行为改动**必须有测试**；环境相关的用例（要真屏幕/模拟器）**用 skip 而不是 fail**，
+  但**别用 skip 掩盖「根本没跑」**。
+- **守卫说绿 ≠ 问题没了**：单元测试钉的是你改的那个函数，
+  **元凶可能在它的调用方** ⇒ 每修一处都回到端到端那条判据再看一眼。
+
+## 3. 打包发布
+
+**只从 `main` 打** —— 四个平台的包**必须来自同一份 main**。
+**各平台各打各的**（`release.sh` 按 `OS` 分流，Windows 上只打 windows-x64）。
+
+发版前**必须**改三处版本号 + 写 CHANGELOG：
+
+```
+app/shared/.../protocol/AirMessage.kt:     CLIENT_VERSION
+client/src/main/.../protocol/AirMessage.kt: CLIENT_VERSION
+daemon/src/main/.../protocol/AirMessage.kt: DAEMON_VERSION
+dist/public-repo/CHANGELOG.md              ← App「检查更新」唯一能看到的内容
+```
+
+## 4. 几件容易踩的（**都真踩过**）
+
+- **别拿 `main` 当「新加文件的对照」**：对方新加的测试类在 `main` 上**压根不存在**，
+  「main 上没失败」只是因为它没跑。对照要用**对方那条分支**。
+- **`Files.writeString` 不给可执行位**：拿它造「假可执行文件」的测试
+  **只在 Unix 上红**（`Files.isExecutable` 恒假），**Windows 上看不出来**（已踩三次）。
+- **工具装在用户目录时（`~/.opencode/bin` / `~/.local/bin`）**，
+  被 launchd/nohup 拉起的执行端**读不到 `~/.zshrc` 里的 PATH** ⇒
+  「装了却说没有」。（tmux 与 opencode 都撞过这一类。）
+- **别用正则跨行匹配 Kotlin**：它的 `=` 和值**可能分两行**。
+- **插代码前先 `repr()` 看原文**：按「层次推断」缩进，**十次错八次**。
+- **别把子命令的错误重定向到 `/dev/null`**：你会看不到它为什么失败。
+
+## 5. 文档地图
+
+新增 `docs/*.md` **必须登记进 [docs/README.md](docs/README.md)**（`check-docs-map.sh` 会查）。
