@@ -108,6 +108,7 @@ step "测试函数都带 @Test（缺了会静默不跑）" \
     ./scripts/check-test-annotations.sh
 
 step "仓库卫生（大文件）" \
+step "dev 包含 main 的一切（main 有的自己一定要有）" ./scripts/check-dev-contains-main.sh
     ./scripts/check-repo-hygiene.sh
 
 # ⚠️ **真机探针有没有静悄悄地不跑** ✓（2026-09-25 加）：那些 `*LiveTest` 默认自己跳过 ✓，
@@ -117,8 +118,19 @@ step "仓库卫生（大文件）" \
 step "真机探针都有跳过说明" \
     ./scripts/check-live-probes.sh
 
-step "app：转录合并规则" \
-    ./gradlew -p app :shared:testDebugUnitTest --console=plain
+# ⚠️ **这一步要连打包一起跑** ✓（2026-09-26 加）：`testDebugUnitTest` 编的是 Android/JVM 目标 ✓，
+# 打包（`assembleDebug`）才会走完整条链 ✓ —— 判据仍用 **Gradle 的退出码** ✓（这是可靠的 ✓）。
+#
+# ⚠️⚠️ **不要拿"输出里有没有 `e:` 行"当判据** ✗✓（2026-09-26 差点犯的错 ✓，记下来 ✓）：
+#   Kuikly 插件会**恒定**打一行 `e: Daemon compilation failed: null` ✗（它前面就是
+#   `[KuiklyGradle]… JS config not configured, skipping JS split processing` ✓）——
+#   而**构建其实是成功的** ✓（退出码 0 ✓、APK 正常产出 ✓）。
+#   我一度据此断定"守卫有洞" ✗，还写了个"扫 e: 行就判失败"的版本 ✗ ——
+#   **那会让守卫从此永远失败** ✗✓（因为那行永远在 ✓）。**实验一做，假设当场被推翻** ✓✓。
+#   ⇒ 规矩照旧：**判据要拿系统给的事实**（退出码 ✓），别拿日志里的字符串猜 ✗。
+step "app：转录合并规则 + 打包" \
+    ./gradlew -p app :shared:testDebugUnitTest :androidApp:assembleDebug --console=plain
+
 
 if [ "$FULL" = "1" ]; then
     step "daemon：完整测试套件" ./gradlew :daemon:test --console=plain

@@ -188,6 +188,9 @@ expect fun saveFlag(key: String, value: Boolean)
 /** 省流量模式在存储里的键。 */
 const val FLAG_SCREEN_THRIFT: String = "screen-thrift"
 
+/** ⭐ 屏幕视图的**输入模式**：true = 光标模式（手指当触控板 ✓），false = 触摸模式（点哪点哪 ✓）。见 docs/input-ux.md ✓ */
+const val FLAG_SCREEN_CURSOR: String = "screen_cursor_mode"
+
 /**
  * 这条历史**还需不需要一个新的连接码**。
  *

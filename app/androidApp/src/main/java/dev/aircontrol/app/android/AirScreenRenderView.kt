@@ -66,6 +66,23 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     private var statusCallback: KuiklyRenderCallback? = null
 
+    // ── 画面看门狗（2026-09-26 加 ✓）──────────────────────────────────────────
+    // 为什么需要 ✓：执行端的画面流会**间歇性停顿**（实测帧计数在
+    // `1388→1779` 与 `1867→1867` 之间来回 ✓）—— 停顿期间面板里是**一张冻住的图** ✗，
+    // 而"冻住"与"对方电脑睡着了"在用户眼里**一模一样** ✗。所以这里主动察觉 ✓：
+    // 超时没有新帧 ⇒ 说一句人话 ✓ + 自动重连 ✓。
+    private companion object {
+        /** 多久没有新帧就认为"卡住了"✓（实测停顿可达十几秒 ✓，6 秒足够保守 ✓）。 */
+        const val STALL_MS = 6_000L
+        /** 看门狗检查间隔 ✓。 */
+        const val TICK_MS = 2_000L
+    }
+
+    private var lastFrameAtMs = 0L
+    /** 是否已经就"这次停顿"报过一次 ✓ —— 用来在恢复时**把提示撤掉** ✓（不然它会一直挂着 ✗）。 */
+    private var stalledNotified = false
+    private var watchdogStarted = false
+
     /**
      * 输入注入能力（执行端 attach 时推的 `{"type":"input"}`）转发给页面的回调。
      *
@@ -206,6 +223,8 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var canvasBitmap: Bitmap? = null
     private var lastLogW = -1
     private var lastLogH = -1
+    private var lastLogPaneW = -1
+    private var lastLogPaneH = -1
     private var canvasValid = false
     private var keyframePending = false
 
@@ -214,6 +233,13 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private val dstRect = RectF()
 
     init {
+        // ⭐ **必须可聚焦、且在触摸模式下可聚焦**（2026-09-26 补 ✓）：
+        // objective ④ 要求"最后点的那块拥有输入"✓ —— 终端侧早就设了这两行 ✓
+        //（`AirTerminalRenderView` 的 `isFocusable = true` / `isFocusableInTouchMode = true` ✓），
+        // **而画面侧一直没设** ✗ ⇒ 它拿不到焦点 ⇒ `onFocusChanged` 永不触发
+        // ⇒ 「键盘输入 → 屏幕区」这条提示【永远不出现】✗（实测：交替点两边都不出 ✓）。
+        isFocusable = true
+        isFocusableInTouchMode = true
         setBackgroundColor(Color.BLACK)
         // ⚠️⚠️ **必须显式声明"可点/可聚焦"** ✗✓（2026-09-26 实测 ✓）：
         // Kuikly 的容器会先过一遍触摸 ✓，而一个既不可点也不可聚焦的子 View 往往**收不到**
@@ -286,6 +312,13 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     override fun call(method: String, params: String?, callback: KuiklyRenderCallback?): Any? =
         when (method) {
+            // ⭐ 输入模式开关 ✓（触摸 / 光标 ✓，见 docs/input-ux.md ✓）
+            "inputMode" -> {
+                cursorMode = runCatching {
+                    org.json.JSONObject(params ?: "{}").optBoolean("cursor", false)
+                }.getOrDefault(false)
+                null
+            }
             "keyframe" -> {
                 sendKeyframe()
                 null
@@ -408,6 +441,29 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     }
 
     /** 切设备 / 换凭据：断开旧的，连新的。 */
+    /**
+     * 画面看门狗：**新帧迟到超过 [STALL_MS]** ⇒ 提示一句人话 ✓ + 自动重连 ✓。
+     *
+     * ⚠️ **只在"自以为连着"时才开火** ✓ —— 正常断开/重连由 socket 那条路管 ✓，不在这里插一脚 ✗。
+     */
+    private fun startWatchdog() {
+        if (watchdogStarted) return
+        watchdogStarted = true
+        postDelayed(object : Runnable {
+            override fun run() {
+                val ep = connectedEndpoint
+                val now = System.currentTimeMillis()
+                if (connected && ep.isNotEmpty() && lastFrameAtMs > 0 && now - lastFrameAtMs > STALL_MS) {
+                    lastFrameAtMs = now      // 先推到当下，避免每 2 秒重复开火 ✓
+                    stalledNotified = true
+                    notifyStatus("画面卡住了，正在重连…")
+                    reconnect(ep)
+                }
+                postDelayed(this, TICK_MS)
+            }
+        }, TICK_MS)
+    }
+
     private fun reconnect(endpoint: String) {
         connectingEndpoint = null
         val old = socket
@@ -427,6 +483,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     private fun connect(endpoint: String, key: String) {
         connectedEndpoint = key
+        startWatchdog()
         connectingEndpoint = key
         connected = true
         val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -443,8 +500,32 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 )
                 socket = ws
                 notifyStatus("屏幕已连接 $host:$port")
+                // ⭐ **主动要一次能力状态**（2026-09-26 加 ✓）：执行端在 attach 时就推过一帧 ✓，
+                // 但它常常【早于本循环就绪】⇒ 丢了 ✗ ⇒ `canClick` 恒 false
+                // ⇒ `onTouchEvent` 第一道门 `if (!canClick) return false` 把每次触摸都吞掉 ✓
+                //（表现：点了没反应、日志一个字都没有 ✓）。
+                // ⇒ 这里补要一次，执行端会再推一帧 ✓（见 `Main.kt` 里 `"state?"` 那一支 ✓）。
+                // ⚠️ **必须【晚一点】发**（2026-09-26 修 ✓）：执行端是毫秒级回复 ✓，
+// 若在这里直接发，回复会【早于下面的 `for (frame in ws.incoming)` 开始】到达 ✗ ⇒ 照样没人接 ✓
+//（实测：执行端打了两次「推状态帧」✓，App 仍一条「能力」都没有 ✗ ⇒ 就是"要得太早"✓）。
+// ⇒ 挪进一个协程、延迟 300ms ⇒ 那时循环已经在消费了 ✓。
+// ⭐ **这条往返【留着】，不是补丁残留**（2026-09-26 决定 ✓）：
+// 后来的排查证明：能力帧【本来就会到达】✓ —— 我之前判它"没到"✗，是因为 logcat 标签写错 ✓。
+// 但它仍然值得留 ✓：执行端在 attach 那一刻推状态 ✓，若客户端读循环恰好晚一步，
+// 帧就丢了 ✗（`SharedFlow` 无 replay ✓）⇒ 这一条"客户端主动来要"把那种时序不确定性【彻底消掉】✓，
+// 代价只是一条几十字节的请求 ✓ ⇒ **用确定性换一点点流量，值** ✓。
+launch {
+                kotlinx.coroutines.delay(300)
+                runCatching { ws.send(Frame.Text("""{"type":"state?"}""")) }
+}
                 for (frame in ws.incoming) {
                     if (frame is Frame.Binary) {
+                        if (stalledNotified) {
+                            // 画面回来了 ⇒ 把那句"卡住了"撤掉 ✓（发空字符串 ⇒ app 侧那行 vif 自动隐藏 ✓）。
+                            stalledNotified = false
+                            notifyStatus("")
+                        }
+                        lastFrameAtMs = System.currentTimeMillis()   // 看门狗的"还活着"信号 ✓
                         val bytes = frame.readBytes()
                         // Bitmap 与 View 都不是线程安全的；解码贴图与绘制都在主线程串行
                         withContext(Dispatchers.Main) {
@@ -602,6 +683,60 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * 为什么不是"两指 = 滚动"：手机上**拖动才是滚动的通用手势**（触控板那套两指
      * 在这里既别扭又难被发现）；单指既然已经用来点了，就让位移来分这两件事。
      */
+    /**
+     * ⭐⭐ **光标模式** ✓✓（2026-09-26 加 ✓，用户要求"触摸/光标分开、一个按钮切" ✓，见 `docs/input-ux.md` ✓）。
+     *
+     * · **触摸模式**（默认 ✓）：手指就是鼠标 —— 点哪儿点哪儿 ✓、拖 = 滚动 ✓、长按后拖 = 拖拽 ✓。
+     * · **光标模式**：手指当**触控板** ✓ —— 拖动 = **移动远端光标** ✓（相对位移 ✓），
+     *   点一下 = **在光标处点击** ✓（注意：**不是手指的位置** ✗ —— 这正是两种模式的分水岭 ✓）。
+     *
+     * 远端光标的归一化位置由这里记着（`curX/curY` ✓，初始在屏幕正中 ✓）。
+     */
+    private var lastMoveX = 0f
+    private var lastMoveY = 0f
+    private var cursorMode = false
+    private var curX = 0.5
+    private var curY = 0.5
+
+    /**
+     * ⭐ **有意保留的 debug 日志** ✓✓（2026-09-26 ✓，roadmap #469 ✓）：报出画面区**当前**的几何 ✓。
+     *
+     * 为什么留着 ✗：这个视图的位置**随"键盘是否弹起 / 面板是否打开"在变** ✓
+     *（实测 y 在 946 ↔ 902 ↔ 946 之间跳 ✓），而自动化测试要点它 ——
+     * 靠目测截图或复用旧坐标已经**栽过三次** ✗✓。用 `Log.d` 级别 ✓：平时不吵 ✓、
+     * `adb logcat -s AirControl` 一喊就有 ✓。
+     */
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        // ⚠️ **用 TAG，别再写字面量**（2026-09-26 统一 ✓）：
+        // 这里原来是字面量 `"AirControl"` ✗，而本文件其余日志用 `TAG = "AirScreenTap"` ✓ ⇒
+        // 同一个文件【两条日志通道】、只差几个字母 ✗ ⇒ 我用 `logcat -s AirControl` 过滤时，
+        // `handleControl` 那行「能力：click=…」【永远看不到】✗ ⇒ 据此误判了二十轮 ✓。
+        android.util.Log.d(
+            TAG,
+            "screen view geometry: ${w}x$h at (${loc[0]},${loc[1]})",
+        )
+    }
+
+    /**
+     * ⭐ **焦点归属：让用户一眼看出"手机键盘现在打进哪一块"** ✓✓（2026-09-26 加 ✓，用户提的 ✓）。
+     *
+     * 用户原话 ✓：「终端模式和屏幕模式分屏时，手机键盘到底焦点在哪个输入框 ✓，
+     * 或者怎么判断失焦 ✓ —— 用户即使分屏，还是**最后焦点点那边输入在哪边** ✓」。
+     * 规矩本来就是 Android 的规矩 ✓（**最后点的那个拿焦点** ✓，两个视图都会 `requestFocus()` ✓）；
+     * 缺的只是**让人看得见** ✗ → 焦点一变就推一句状态提示 ✓（复用现成的 status 通道 ✓，零新管道 ✓）。
+     */
+    override fun onFocusChanged(
+        focused: Boolean,
+        direction: Int,
+        previouslyFocusedRect: android.graphics.Rect?,
+    ) {
+        super.onFocusChanged(focused, direction, previouslyFocusedRect)
+        if (focused) notifyStatus("键盘输入 → 屏幕区 ✓")
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // ⚠️ **探针**（2026-09-26 加 ✓）：这一行在最前面 —— 分得清两种"点了没反应" ✗✓：
         //   * **完全看不到这行** → 触摸**根本没到**这个控件（被上层吃掉了 / 位置不对 ✓）；
@@ -610,12 +745,21 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         // 用 verbose ✓：正常使用不刷屏 ✓，排查时 `logcat -s AirScreenTap:V` 就能看见 ✓。
         android.util.Log.v(TAG, "onTouchEvent ${event.actionMasked} @(${event.x.toInt()},${event.y.toInt()}) canClick=$canClick 有图=${canvasBitmap != null} 尺寸=${width}x${height}")
         // 执行端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
+        //
+        // ⚠️ 这两道门都是【静默】的 ✓（详见 `docs/testing.md` §19.B ✓）：
+        // 挡下来时表现就是"点了没反应、日志里一个字都没有" ✗ —— 排查时先怀疑这里 ✓。
         if (!canClick) return false
         val bitmap = canvasBitmap ?: return false
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // ⭐ **点一下就抢焦点**（2026-09-26 补 ✓）：这样"键盘打进哪一块"才跟手 ✓。
+                // 终端侧在它的手势里也这么做 ✓（`AirTerminalRenderView` 的 `requestFocus()` ✓）；
+                // 画面侧原来【一次都没调过】✗ ⇒ 焦点永远留在终端 ✓ ⇒ 那条提示也就永远只报"终端" ✓。
+                requestFocus()
                 downX = event.x
                 downY = event.y
+                lastMoveX = event.x
+                lastMoveY = event.y
                 moved = false
                 scrolling = false
                 scrollAccum = 0f
@@ -629,6 +773,19 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (cursorMode) {
+                    // 相对位移 → 移动远端光标 ✓（除以视图尺寸 = 归一化增量 ✓，乘 1.6 增益：
+                    // 手机屏比桌面小得多，1:1 会"拖半天挪不动" ✗）
+                    val nx = (curX + (event.x - lastMoveX) / width * 1.6).coerceIn(0.0, 1.0)
+                    val ny = (curY + (event.y - lastMoveY) / height * 1.6).coerceIn(0.0, 1.0)
+                    lastMoveX = event.x
+                    lastMoveY = event.y
+                    if (nx != curX || ny != curY) {
+                        curX = nx; curY = ny
+                        sendControl("""{"type":"move","x":$curX,"y":$curY}""")
+                    }
+                    return true
+                }
                 if (dragging) {
                     val now = System.currentTimeMillis()
                     // 限频 40ms：拖拽要的是"跟得上"，不是"每秒一百条"
@@ -671,6 +828,12 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(startDrag)
+                if (cursorMode) {
+                    // ⭐ **点一下 = 在【光标处】点击** ✓（不是手指处 ✗ —— 这就是触控板的手感 ✓）
+                    sendControl("""{"type":"click","x":$curX,"y":$curY}""")
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
                 if (dragging) {
                     endDrag(event.x, event.y, bitmap)
                     parent?.requestDisallowInterceptTouchEvent(false)
@@ -816,6 +979,11 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         val reason = click?.optString("reason").orEmpty()
         val typeReason = type?.optString("reason").orEmpty()
         val captureReason = screen?.optString("reason").orEmpty()
+        // ⭐ **"键盘会注进哪"** ✓✓（2026-09-26 加）：执行端在状态帧**顶层**推的 ✓
+        //（`screenStateFrame` 里的 `put("foreground", …)` ✓）—— 注意它**不在** `click`/`text`/`screen`
+        // 那三个嵌套对象里 ✗，所以要从 `obj` 直接取 ✓。
+        // 空串 = 执行端没拿到（Wayland / 无图形会话 / 还没 attach ✓）⇒ 界面不显示那一句 ✓。
+        val foreground = obj.optString("foreground").orEmpty()
         android.util.Log.d(
             TAG,
             "能力：click=$canClick openSettings=$canOpenSettings type=$canType 因为 $reason",
@@ -831,6 +999,9 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 "canCapture" to canCapture,
                 "captureReason" to captureReason,
             "canOpenScreenSettings" to canOpenScreenSettings,
+            // ⚠️ 这个 Map 用的是【扁平键】✗（与上面 `handleControl` 读的嵌套不同 ✓）——
+            // 而共享侧（`AirScreen.kt`）**先读嵌套、读不到再退回扁平** ✓ ⇒ 这里补上就够 ✓。
+            "foreground" to foreground,
         )
         lastCapability = capability
         inputCallback?.invoke(capability)
@@ -872,8 +1043,16 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         // 而这里的数字是**画图用的真值**，一眼就能比。
         //
         // 只在变化时打（不是每帧），所以不会刷屏；排查现场问题时也直接可用。
-        if (lastLogW != bitmap.width || lastLogH != bitmap.height) {
+        // ⚠️⚠️ **触发条件必须同时看"控件尺寸"** ✓✓（2026-09-26 修 ✓）：
+        // 原来只看【图像尺寸】✗ ⇒ **旋转屏幕时视频帧还是 640x416 ⇒ 一个字都不打** ✗
+        // ⇒ **"横屏下控件被挤成多宽"这类问题，在日志里【完全看不见】** ✗
+        //（实测踩到：清空 logcat 后转横屏、读三次都是空，一度以为日志坏了 ✗）。
+        // 而 `pane=` 那个数**恰恰是随旋转变的那个** ✓ —— 它才是排查布局问题的关键 ✓。
+        if (lastLogW != bitmap.width || lastLogH != bitmap.height ||
+            lastLogPaneW != width || lastLogPaneH != height
+        ) {
             lastLogW = bitmap.width; lastLogH = bitmap.height
+            lastLogPaneW = width; lastLogPaneH = height
             android.util.Log.d(
                 "AirScreenSize",
                 "pane=${width}x${height} 图=${bitmap.width}x${bitmap.height} " +
@@ -960,4 +1139,13 @@ private const val MAX_FRAME_DIM = 4096
 private const val MAX_FRAME_PIXELS = 16_000_000L
 
 /** 点击那条路的日志标签（与 `AirScreenSize` 同一个用法：现场问题时直接可查）。 */
+/**
+ * ⚠️⚠️ **本文件所有日志都用这一个标签** ✓✓（2026-09-26 统一 ✓）。
+ *
+ * 为什么写这条注释 ✗：这里原来是【两条通道】—— 这里叫 `AirScreenTap` ✓、
+ * 而 `onSizeChanged` 那处写的是字面量 `"AirControl"` ✗。
+ * 排查时我用 `logcat -s AirControl` 过滤 ✓ ⇒ `handleControl` 打的「能力：click=…」
+ * **永远看不到** ✗ ⇒ 于是断定"能力帧没到、触摸被吞"，**追了二十轮** ✓。
+ * ⇒ 新增日志请一律用 `TAG` ✓，不要再写字面量 ✓。
+ */
 private const val TAG = "AirScreenTap"

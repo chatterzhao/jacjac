@@ -358,6 +358,12 @@ object AdminWindow {
         // ⚠️ 二维码一出现，卡片就**高了一截** ✓ → 得让窗口跟着长一次 ✓（见下面 pack ✓）
         var qrPacked = false
 
+        // ⚠️⚠️ **记住用户选的是哪一页** ✓✓（2026-09-26 手工走查发现 ✓）：
+        // 这个窗口每 2 秒**整块重建**一次卡片 ✓，而页签是在重建里 new 出来的 ✗ →
+        // 不记住的话，**选中的页 2 秒内就被打回第一页** ✓✓ —— 用户根本用不了另外两页 ✓
+        //（实测：切到「IP 地址」后标签高亮 ✓、但下一次刷新就回到「二维码」✓，内容也跟着回去 ✓）。
+        var selectedTab = 0
+
         fun renderCard(port: Int?) {
             cardPanel.removeAll()
             val text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
@@ -496,6 +502,10 @@ object AdminWindow {
             tabs.addTab("连接串", uriPage)
             tabs.alignmentX = java.awt.Component.LEFT_ALIGNMENT
             cardPanel.add(tabs)
+            // 重建之后**把用户选的那一页还给他** ✓（见 [selectedTab] 的注释 ✓）——
+            // 先装监听（用户点了就记下来 ✓），再把上次那页选回去 ✓。
+            tabs.addChangeListener { selectedTab = tabs.selectedIndex }
+            tabs.selectedIndex = selectedTab.coerceIn(0, tabs.tabCount - 1)
             cardPanel.add(JPanel().apply {
                 layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
                 isOpaque = false
@@ -560,7 +570,15 @@ object AdminWindow {
                     val r = LocalCode.call(port, token, "status")
                     SwingUtilities.invokeLater {
                         r.onSuccess { applyCodeState(it) }
-                            .onFailure { lastHint = "读连接码失败：${it.message}"; renderCard(record?.port) }
+                            .onFailure {
+                                // ⚠️ **别把英文异常甩给用户** ✗✓（2026-09-26 手工走查 ✓：
+                                // 界面上出现过一句「读连接码失败：Read timed out」✓ ——
+                                // 用户既不知道发生了什么、也不知道该做什么 ✓）。
+                                // 按"发生了什么 → 会怎样 → 怎么办"写 ✓（不出现异常原文 ✓）。
+                                lastHint = "和服务的连接超时了 —— 窗口每 2 秒会自己重试 ✓；" +
+                                    "要是它一直这样，用下面的「重启执行端」✓"
+                                renderCard(record?.port)
+                            }
                     }
                 }
                 codeBusy.set(false)
@@ -608,6 +626,37 @@ object AdminWindow {
                 .onFailure { JOptionPane.showMessageDialog(frame, "打不开设置页：${it.message}") }
         }
 
+        /**
+         * **红底白字的按钮** ✓✓（用户要求 ✓）—— 用在**缺权限时**那两颗上 ✓：
+         * 它们是"要你现在去做点什么"，所以在整片灰底里必须**一眼能找到** ✓。
+         *
+         * ⚠️ 在 macOS 上直接 `background = 红` **不生效** ✗✓ —— Aqua 外观的 ButtonUI
+         * 会**忽略** background ✓（画的是系统样式 ✓）。要让它生效，得把 UI 换成
+         * `BasicButtonUI` ✓ —— 这是 Swing 里的老办法 ✓，换完 background/foreground 才作数 ✓。
+         * ⚠️ 所以**别把它用在普通按钮上** ✗：绕开系统样式是有代价的（hover/按下态本来由系统画 ✓），
+         * 只在这两处"缺权限"的号召性按钮上用 ✓。
+         */
+        fun dangerButton(text: String, onClick: () -> Unit): JButton = JButton(text).apply {
+            ui = javax.swing.plaf.basic.BasicButtonUI()
+            background = java.awt.Color(0xD9, 0x36, 0x36)
+            foreground = java.awt.Color.WHITE
+            isOpaque = true
+            isContentAreaFilled = true
+            isBorderPainted = false
+            isFocusPainted = false
+            font = font.deriveFont(Font.BOLD, 11f)
+            margin = java.awt.Insets(3, 10, 3, 10)
+            addActionListener { onClick() }
+        }
+
+        /**
+         * 「重新检测」按下时做什么 ✓ —— **先声明、后赋值** ✓✓（2026-09-26 加）。
+         *
+         * 为什么绕这一下 ✗：Kotlin 的**局部函数不能前向引用** ✗ ——
+         * 按钮是在 [capsRow] 里造的（靠前 ✓），而它要调的 [refresh] 定义在**后面** ✓。
+         * 所以先声明一个空的，等 [refresh] 定义好再赋值 ✓。
+         */
+        var recheckCaps: () -> Unit = { }
         /** 权限区的一行 ✓：✅/⚠️ + 小字说明 + **缺的时候才出现的「去开权限」** ✓（点开**对应**那一页 ✓）。 */
         fun capsRow(title: String, ok: Boolean, desc: String, reason: String, url: String?): JPanel {
             val row = JPanel(BorderLayout(8, 0))
@@ -635,7 +684,15 @@ object AdminWindow {
             })
             row.add(left, BorderLayout.CENTER)
             if (!ok) {
-                row.add(JButton("去开权限").apply { addActionListener { openSettings(url) } }, BorderLayout.EAST)
+                // 两个按钮各管一件事 ✓（用户原话："每个权限判断没有授权时显示" ✓）：
+                //   「去开权限」= 打开**这一条**对应的系统设置页 ✓（两条各开各的 ✓，不指错门 ✓）
+                //   「重新检测」= 让**服务当场重测一遍** ✓（不是只重读状态文件 ✗ —— 见 [recheckCaps] ✓）
+                val buttons = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0)).apply {
+                    isOpaque = false
+                    add(dangerButton("去开权限") { openSettings(url) })
+                    add(dangerButton("重新检测") { recheckCaps() })
+                }
+                row.add(buttons, BorderLayout.EAST)
             }
             return row
         }
@@ -673,6 +730,7 @@ object AdminWindow {
             capsPanel.revalidate()
             capsPanel.repaint()
         }
+
 
         fun refresh() {
             record = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
@@ -720,6 +778,24 @@ object AdminWindow {
             // 就以为那个开关管画面 ✗ → 怎么对都对不上 ✓。现在**并列两行** ✓，缺哪个一目了然 ✓。
             renderCaps(caps)
         }
+
+        // [refresh] 定义好了 ✓ → 把「重新检测」接上 ✓
+        recheckCaps = {
+            // ⚠️⚠️ **光 refresh() 是没用的** ✗✓（2026-09-26 用户实测 ✓："点击重新检测，
+            // 按钮没有交互，是点不动还是检测不到"✓）—— 因为 `refresh()` 只是**重读**
+            // 那个状态文件 ✓，而**文件里的值是服务启动时算的** ✗ →
+            // 用户后来给的权限**永远进不到这里** ✓（自检在服务里被 `by lazy` 缓存死了 ✗）。
+            // 现在：**放一个信令文件**，让**服务当场重测** ✓（见 Main.kt 的 `recheck` ✓），
+            // 测完它会自己把结果写回状态文件 ✓ → 下一轮刷新这里就变了 ✓。
+            runCatching { java.io.File(home.toFile(), "recheck").writeText("1") }
+            lastHint = "已请执行端重新检测 ✓ —— 几秒后这一行会自己刷新 ✓" +
+                "（画面会**轻轻动一下**是正常的 ✓，那正是它在真试一次 ✓）"
+            refresh()
+            lastHint = "已重新检测 ✓ —— 结果没变的话，说明系统那边还是老样子 ✓；" +
+                "改完「系统设置」要**重启执行端**才生效 ✓（下面有按钮 ✓）"
+            renderCard(record?.port)
+        }
+
 
         startBtn.addActionListener {
             startBtn.isEnabled = false

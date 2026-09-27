@@ -59,6 +59,17 @@ interface HostInput : AutoCloseable {
     open fun foregroundInfo(): String = ""
 
     /**
+     * **注入自检**：读一次光标 → 发一次"移动" → 再读一次 ✓✓（2026-09-26 加）。
+     *
+     * 为什么这条比"返回值"值钱 ✗✓：`SendInput` 返回"排队了几条" ✓，
+     * **不证明落地** ✗（真机实测：返回值是满的 ✓，光标一动没动 ✗）。
+     * 而"发之前光标在哪、发之后在哪"是**系统自己给的事实** ✓ —— 骗不了人 ✓。
+     *
+     * 支持的平台返回一句话 ✓；不支持的返回空串 ✓ → 那行就不打 ✓（不冒充 ✓）。
+     */
+    open fun cursorSelfTest(): String = ""
+
+    /**
      * **请系统弹"屏幕录制"授权框** ✓✓（2026-09-25 加）。
      *
      * 非 macOS 上没有任何东西可申请 ✓ → 返回 false ✓（调用方会退回到"打开设置页"那条老路 ✓）。
@@ -277,9 +288,12 @@ interface HostInput : AutoCloseable {
                 // 而那个"真机"现在有了 ✓：结构尺寸有**确定性单测**钉住 ✓（见 WindowsHostInputTest ✓），
                 // 注入是否真的生效由 `SendInput` 的**返回值**兜底 ✓（返回 0 = 没插进去 ✓ → 明确报 ✓）。
                 os.startsWith("Windows", ignoreCase = true) -> WindowsHostInput()
+                // Linux ✓（2026-09-26 加）：走 `java.awt.Robot`（X11 ✓）。
+                // Linux 上没有 macOS 那种"AWT 会抢前台"的副作用 ✓，所以用它最省事 ✓。
+                // 没有图形界面（服务器 / Wayland / 没 DISPLAY）时，它会**如实报**为什么 ✗✓。
+                os.startsWith("Linux", ignoreCase = true) -> LinuxHostInput()
                 else -> UnsupportedHostInput(
-                    "当前平台（$os）还没做输入注入。" +
-                        "Linux 上 X11 与 Wayland 要分别处理，属于后续工作。",
+                    "当前平台（$os）还没做输入注入。",
                 )
             }
         }

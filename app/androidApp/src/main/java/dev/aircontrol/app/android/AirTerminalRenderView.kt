@@ -84,7 +84,16 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     init {
         // 模拟器会生成要回灌给 PTY 的字节（光标位置查询的应答、鼠标事件…），
         // 不接上这条就全丢了——远端会一直等不到应答。
-        screen.onWriteToPty = { sendBytes(it) }
+        // ⚠️⚠️ **实验：先掐掉这条转发** ✗（2026-09-26 ✓，见 roadmap #454 ✓）
+        // 现象：tmux 的 pane 里被回显出一堆 `;31;40t;30;40t;…` ✗（`capture-pane` 命中 9 行 ✓），
+        //       而 hex 日志证明**字节本身是对的** ✓（`1b 5b 38 3b 31 36 3b 34 30 74` = ESC[8;16;40t ✓），
+        //       所以问题在"**这些应答该不该穿过 tmux 落到 shell 的输入里**" ✓。
+        // 这条转发本来是给"**光标位置查询的应答、鼠标事件**"用的 ✓（见上面注释 ✓）——
+        // 但我们的链路上中间有 **tmux** ✓（它自己就是终端模拟器 ✓、也自己应答 ✓），
+        // 转发过去反而变成**多余输入**被回显 ✗。先用实验分清：掐掉之后
+        //   ① pane 里还会不会有垃圾 ✓   ② 敲键盘/退格还正不正常 ✓   ③ 画面/尺寸还对不对 ✓
+        // screen.onWriteToPty = { sendBytes(it) }
+
         setBackgroundColor(DEFAULT_BG)
         isFocusable = true
         isFocusableInTouchMode = true
@@ -104,6 +113,23 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         "pin" -> {
             pin = propValue as? String ?: ""
             maybeConnect()
+            true
+        }
+        "autoReconnect" -> {
+            // 用户主动断开时页面会置 false ✓ ⇒ 那条"2 秒自动重试"就停下 ✓
+            // （否则终端会在断开后又自己连回来 ✗ —— 实测：/term detach 后 32 秒又 attach ✓）。
+            autoReconnect = propValue as? Boolean ?: true
+            android.util.Log.d("AirTerminalDiag", "收到 autoReconnect=$autoReconnect")
+            true
+        }
+        "connected" -> {
+            // 和 overlayOpen 一样只是"中转站"：Activity 的 onBackPressed 读它 ✓。
+            OverlayGate.connected = propValue as? Boolean ?: false
+            true
+        }
+        "overlayOpen" -> {
+            // 只是个"中转站"：Kuikly 侧把浮层状态带出来 ✓，Activity 的 onBackPressed 读它 ✓。
+            OverlayGate.open = propValue as? Boolean ?: false
             true
         }
         "deviceId" -> {
@@ -141,6 +167,12 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             // 键条上那个键盘键：把系统输入法叫回来。
             // 和点终端走同一条路——终端自己实现了 onCreateInputConnection，
             // 所以不需要任何中间输入框。
+            "enterCopyMode" -> {
+                // tmux 的 copy-mode 进入键 `Ctrl-B [` ✓（0x02 = Ctrl-B ✓，`[` = 0x5b ✓）。
+                // 为什么由原生侧发而不是页面发字符串 ✗：**不让页面有机会传任意字节给 PTY** ✓。
+                sendBytes(byteArrayOf(0x02, 0x5b))
+                true
+            }
             "showKeyboard" -> {
                 requestFocus()
                 val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
@@ -263,6 +295,25 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         //
         // 留着的理由：这**一类**问题的代价很高（用户第一眼就是空白），而探针零成本。
         // 用 debug 级别，生产日志不会刷屏 ✓。
+        // ⚠️⚠️ **闸门必须在【入口】** ✓✓（2026-09-26 修 ✓）：我先前只把闸门加在"2 秒自动重试"
+        // 那一条路上 ✗ ⇒ **等于没加** ✓ —— 因为 `maybeConnect()` 还有【五个】调用点：
+        // `host` / `port` / `pin` / `deviceId` / `token` 的 setProp 各一处 ✓，
+        // 而 Kuikly 的 `attr{}` 会随响应式字段重跑 ✓ ⇒ **任何 prop 变化都会重新触发连接** ✗
+        // （实测：主动断开后 40 秒，`/term attach` 又出现了 ✓）。
+        // `autoReconnect = false` 的语义 = **用户主动断开，别再连** ✓
+        // ⇒ 此时**任何**连接尝试都该被挡住 ✓（用户要重连就走连接流程，那里会置回 true ✓）。
+        // ⚠️ 这三处 `AirTerminalDiag` 探针是**临时的** ✓（2026-09-26 加 ✓）：
+        // 用来盯"自动重连开关"那一对相互拉扯的行为 ✓（主动断开不重连 ✓ / 被动掉线自愈 ✓）。
+        // **两者都稳定之后就该删掉** ✗；`Log.d` 是 debug 级 ✓，生产日志不会刷屏 ✓，
+        // 所以留到"下一次间歇问题也被解释掉"再删也安全 ✓。
+        android.util.Log.d(
+            "AirTerminalDiag",
+            "maybeConnect 进入：autoReconnect=$autoReconnect 已连=$connected 端点=$connectedEndpoint",
+        )
+        if (!autoReconnect) {
+            android.util.Log.d("AirTerminalDiag", "不连：用户已主动断开（autoReconnect=false）")
+            return
+        }
         if (host.isBlank()) {
             android.util.Log.d("AirTerminalDiag", "还没连：host 空（port=$port pin空=${pin.isBlank()} token空=${token.isBlank()}）")
             return
@@ -309,6 +360,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     private fun scopeActive(): Boolean = scope === myScope
 
     private fun connect(endpoint: String, key: String) {
+        android.util.Log.d("AirTerminalDiag", "connect() 被直接调用：$endpoint")
         connectedEndpoint = key
         connectingEndpoint = key
         connected = true
@@ -354,7 +406,12 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                 // 为什么难复现 ✓：重启 **App** 时视图是新的（`connected = false`）→ 一切正常 ✓；
                 // 只有**执行端先死、后活**这条序列才会踩到 —— 我头几轮重复了 10 次"重启 App"，
                 // 一次都没复现，就是没走这条序列 ✓。
-                if (!scopeActive()) {          // 视图还活着才清理（销毁时 onDetachedFromWindow 管）
+                // ⚠️⚠️ **条件原来写反了** ✗✓（2026-09-26 修 ✓）—— 这是"执行端重启后终端永远空白"的
+                // **另一半真因** ✓：`scopeActive()` 的语义是「**当前 scope 还是我这次 launch 用的那个**」
+                // （即"没被更新的连接顶替"✓）。原来写 `if (!scopeActive())` ✗ ⇒ **只在被顶替之后才清理** ✓，
+                // 而**正常的 socket 断开**（还是当前连接 ✓）**反而不清理** ✗✗ ⇒ `connected` 永远停在 true
+                // ⇒ `maybeConnect()` 一直早退 ⇒ **永不重连** ✓。
+                if (scopeActive() || scope == null) {      // 没被顶替就清理 ✓（视图已销毁也清一次，无害 ✓）
                     connected = false
                     connectedEndpoint = ""
                     connectingEndpoint = null
@@ -383,6 +440,16 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                         maybeConnect()
                     }
                 }
+                // ⚠️ **清理之后必须主动重试** ✓✓：光清理还不够 —— `maybeConnect()` 只在 Kuikly 重跑
+                // `attr{}` 设 prop 时才被调用 ✓，而**执行端重启并不会触发它** ✗ ⇒ 不重试就还是连不上 ✓。
+                // 用固定间隔（够便宜 ✓）；视图已销毁就不再重试 ✓。
+                val v = this@AirTerminalRenderView      // ⚠️ 这里在协程作用域里，`this` 不是 View ✓
+                v.postDelayed(object : Runnable {
+                    override fun run() {
+                        // 视图还在、**且页面允许**才重试 ✓（用户主动断开后不许连回来 ✗）
+                        if (v.scope != null && v.autoReconnect) v.maybeConnect()
+                    }
+                }, RETRY_MS)
             }
         }
     }
@@ -401,6 +468,10 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     // ---- 触摸：单指点按取焦；两指上下滑 = 滚动 ----
 
     /** 往上翻多少行（0 = 停在底部）。 */
+    /** 页面允许时才自动重连 ✓（用户主动断开后置 false ✓，见 setProp 的 "autoReconnect" ✓）。 */
+    @Volatile
+    private var autoReconnect = true
+
     private var scrollOffset = 0
     private var scrolling = false
     private var lastScrollY = 0f
@@ -415,6 +486,23 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     /** 超过这个位移才当滚动，避免把点按误判成滑动（单位：像素）。 */
     private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+
+    /**
+     * ⭐ **焦点归属：让用户一眼看出"手机键盘现在打进哪一块"** ✓✓（2026-09-26 加 ✓，用户提的 ✓）。
+     *
+     * 用户原话 ✓：「终端模式和屏幕模式分屏时，手机键盘到底焦点在哪个输入框 ✓，
+     * 或者怎么判断失焦 ✓ —— 用户即使分屏，还是**最后焦点点那边输入在哪边** ✓」。
+     * 规矩本来就是 Android 的规矩 ✓（**最后点的那个拿焦点** ✓，两个视图都会 `requestFocus()` ✓）；
+     * 缺的只是**让人看得见** ✗ → 焦点一变就推一句状态提示 ✓（复用现成的 status 通道 ✓，零新管道 ✓）。
+     */
+    override fun onFocusChanged(
+        focused: Boolean,
+        direction: Int,
+        previouslyFocusedRect: android.graphics.Rect?,
+    ) {
+        super.onFocusChanged(focused, direction, previouslyFocusedRect)
+        if (focused) notifyStatus("键盘输入 → 终端 ✓")
+    }
 
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -515,6 +603,12 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        // ⭐ **和 `AirScreenRenderView` 那条 `AirScreenSize` 对称的一行** ✓✓（2026-09-26 加 ✓）：
+        // 为什么要有它：排查"横屏下分栏不对称"时，**只量屏幕那一栏是不够的** ✗ ——
+        // 必须**同时知道终端那一栏多高** ✓，才能判断"是屏幕被压扁 ✗"还是"两个都扁 ✗"。
+        //（实测背景：2026-09-26 横屏下 `AirScreenSize` 报 `pane=1089x91` ✗，
+        //  而竖屏是 `pane=493x1242` ✓ —— 差 98% ✓，但不知道终端那边是多少 ✓）。
+        android.util.Log.d("AirTerminalSize", "pane=${w}x$h")
         if (w <= 0 || h <= 0) return
         // ⚠️ **先按屏宽定字号，再由字号算列数**（原来是反的、而且字号根本没变过）。
         //
@@ -706,6 +800,9 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     }
 
     private companion object {
+        /** 连接掉线后多久重试一次 ✓（2026-09-26 加 ✓，配合 connect() 里的主动重试 ✓）。 */
+        const val RETRY_MS = 2_000L
+
         /** 常用键条用的键名 → Android 按键码；编码交给 vendored 的 KeyHandler。 */
         val SPECIAL_KEYS = mapOf(
             "ESC" to KeyEvent.KEYCODE_ESCAPE,
@@ -743,4 +840,20 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         const val MAX_TEXT_SIZE = 44f
         const val DEFAULT_BG = 0xFF14171A.toInt()
     }
+}
+
+/**
+ * 「页面上有没有自绘浮层」这个状态要跨到 Activity 去 ✓。
+ *
+ * ⚠️ 为什么需要它 ✗✓（2026-09-26 修 ✓）：自绘浮层**不接管返回键** ✗ ——
+ * 确认框开着时按 Back 会**穿透到 Activity ⇒ 直接退出 app** ✓（实测 ✓）。
+ * Kuikly 的状态在页面侧 ✓，Activity 读不到 ✗ ⇒ 用它当中转 ✓。
+ */
+internal object OverlayGate {
+    @Volatile
+    var open: Boolean = false
+
+    /** 是否连着机器 ✓。连着时 Back 只退后台（否则会同时断掉 /ws 与 /term ✗）。 */
+    @Volatile
+    var connected: Boolean = false
 }

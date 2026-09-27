@@ -381,3 +381,42 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
   （但我们的 daemon 是 JVM，跑不了 Node —— 所以 **Phase 1 继续用 tmux 是务实选择**）。
 - **远程桌面**：远期照 Guacamole 的分层做；短期不碰 RustDesk（AGPL）。落地设计见
   [remote-desktop-design.md](remote-desktop-design.md)（含完整许可证矩阵）。
+
+## ⚠️ tmux 客户端必然占用备用屏（2026-09-26 实测并定案 ✓✓）
+
+### 事实
+
+daemon 起 PTY 的命令是 **`tmux -u new-session -A -s <会话>`** ✓（`terminal/PtySession.kt:87` ✓）。
+**tmux 客户端一 attach，就必然占用外层终端的【备用屏】** ✓ ——
+而**备用屏按设计不保留回滚** ✓（真实终端亦然 ✓；vendored 模拟器里
+`mAltBuffer = new TerminalBuffer(columns, rows, rows)` ✓ 就是"没有历史" ✓）。
+
+### 两个后果
+
+1. **app 自己那 1000 行回滚（`DEFAULT_TRANSCRIPT_ROWS` ✓）在 tmux 路径下用不上** ✓ ——
+   **只有 tmux 不可用、daemon 直连裸 shell 时才生效** ✓（设计上没错 ✓，但要知道 ✓）；
+2. **拖动滚动在备用屏下只发 UP/DOWN 方向键** ✓ ⇒ 在 shell 提示符下**毫无作用** ✗
+   ⇒ 用户"翻不了历史" ✓。
+
+### ⚠️ 不要试图用 `alternate-screen` 关掉它 ✗（实测无效 ✓）
+
+那个选项管的是「**tmux 要不要把 pane 里应用的 smcup/rmcup 转发给外层终端**」✓，
+**不是**「tmux 客户端自己要不要用备用屏」✗ —— 后者是 tmux 的工作方式 ✓。
+（我为此设过会话级 `alternate-screen off` ✓、重启过 daemon ✓、全新启动过 app ✓，**三次都无效** ✗。）
+
+### 正确解法：给用户一个「历史」键 ✓✓（2026-09-26 已实现并验成 ✓）
+
+按它发 **`Ctrl-B [`**（两个字节，`0x02 0x5b` ✓）⇒ tmux 客户端从 **PTY（它的 stdin）**
+读到前缀 ⇒ **进 copy-mode** ✓ ⇒ 方向键随后自然生效 ✓。
+
+* **判据（文本级 ✓✓）**：`tmux display-message -p '#{pane_in_mode}'` 由 **0 变 1** ✓；
+* **字节由原生侧产生** ✓（`AirTerminalRenderView` 的 `"enterCopyMode"` 分支 ✓）——
+  **不让页面有机会给 PTY 塞任意字节** ✓；
+* **⚠️ 刻意不做"拖动自动进 copy-mode"** ✗：app 无法可靠判断对面是不是 tmux ✓，
+  在普通 shell 里自动发会注入 Ctrl-B（readline 的 backward-char ✓）+ 一个方括号 ✗
+  ⇒ 用户会看到莫名其妙的行为 ✓。**交给用户按一下，风险为零** ✓。
+
+### 以后若要做"自动" ✓
+
+前提是**让 daemon 通过一个 prop 告诉 app「这台机器用的是 tmux」** ✓
+（可复用 `AirTerminal` 那条现成的 prop 通道 ✓，例如 `overlayOpen` 就是这么加的 ✓）。
