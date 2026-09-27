@@ -69,9 +69,19 @@ class DaemonCodeSource(private val pin: PinCode, private val perm: PermCode) : C
  * 那就是**安全问题** ✓，不是 UI 问题 ✓ —— 所以测试里专门有一条用**真的** `PinCode`/`PermCode`
  * 去 `verify()` 旧码，断言它连不上 ✓✓。
  */
-class ConnectCode(private val source: CodeSource) {
+class ConnectCode(
+    private val source: CodeSource,
+    initialMode: CodeMode = CodeMode.TEMP,
+) {
 
-    var mode: CodeMode = CodeMode.TEMP
+    // ⚠️⚠️ **初值不能无脑写 `TEMP`** ✗✗（2026-09-26 修 ✓）：
+    // `DaemonCodeSource.newTemp()` 取的是 **`pin.refresh()`** ✓ ——
+    // 也就是说：**用 `--pin` 启动时，"临时码"就是这个固定码本身** ✗。
+    // 而鉴权层看的是 `PinCode.isFixed`（`--pin` 在 ⇒ 永久 ✓、直接放行 ✓、永不过期 ✓）。
+    // 两处不一致的后果是**用户会被界面误导** ✗：明明给的是永久码 ✓，
+    // 界面却写着「临时码：3 分钟过期、用一次就作废」✗（我为此追了十几轮 ✓）。
+    // ⇒ 初值跟着 `pin.isFixed` 走 ✓（见 `Main.kt` 的装配处 ✓）。
+    var mode: CodeMode = initialMode
         private set
 
     /** 当前该显示的那个码 ✓。 */

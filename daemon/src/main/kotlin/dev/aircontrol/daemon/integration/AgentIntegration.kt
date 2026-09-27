@@ -63,8 +63,13 @@ enum class AgentIntegration(
      */
     private fun hasTmux(): Boolean =
         runCatching {
-            val bin = Tmux.executable() ?: return false
-            ProcessBuilder(bin, "-V").redirectErrorStream(true).start().waitFor() == 0
+            // ⚠️ **别用裸 `tmux`** ✗✓（2026-09-26 修，用户实测"有 tmux 却提示没有" ✓）：
+            // 裸名字走的是**执行端自己的 PATH** ✗ —— 被 launchd/ssh 拉起时那个 PATH 很窄 ✓，
+            // 于是"装了也说没有" ✓。改用项目自己的解析器 ✓（它现在也会补查 Homebrew 等位置 ✓）。
+            val exe = dev.aircontrol.daemon.terminal.Tmux.executable(
+                java.nio.file.Path.of(System.getProperty("user.home")),
+            ) ?: return false
+            ProcessBuilder(exe, "-V").redirectErrorStream(true).start().waitFor() == 0
         }.getOrDefault(false)
 
     private fun hasDesktop(): Boolean =

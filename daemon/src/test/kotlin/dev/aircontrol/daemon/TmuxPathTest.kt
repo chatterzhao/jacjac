@@ -54,20 +54,42 @@ class TmuxPathTest {
     /**
      * 没装任何一份时返回 null ✓（调用方据此走降级 ✓）。
      *
-     * ⚠️⚠️ **必须把 PATH 也弄空，不能只给一个空 home** ✗✓（2026-09-27 修 ✓）：
+     * ⚠️⚠️ **必须把 PATH 也弄空，不能只给一个空 home** ✗✓（2026-09-27 ✓）：
      * 这条用例原来只传了个空临时目录当 home ✓ —— 而 `executable()` **还会扫 PATH** ✓，
      * 于是它测的其实是"**这台机器装没装 psmux**" ✓✓，跟名字里说的"哪儿都没有"不是一回事 ✗。
-     * 它以前能过只是因为当时机器上恰好没装 ✓；为了改 psmux 的别名我把它装上了 ✓ → 立刻红：
+     * 它以前能过只是因为当时机器上恰好没装 ✓；为改 psmux 的别名把它装上之后 ✓ → 立刻红：
      * `expected: <null> but was: <psmux>` ✓。
-     * 现在走 [Tmux.executableWith] 并显式给一个**什么都没有的环境** ✓ —— 这才真的在测它声称的事 ✓。
+     *
+     * ⚠️ **合并时发现两条线各自独立修过同一个问题** ✓✓（2026-09-27 ✓）：
+     * 上游（main ✓）给 [Tmux.executable] 加了 `extraDirs` / `path` 两个透传参数 ✓，
+     * 我这边加了 `env` ✓ —— 三方合并时它们**撞在同一个函数上** ✓。
+     * 现在统一成**一套**：`executable(home, windows, extraDirs, path, pathext, env)` ✓
+     *（见那边的 KDoc ✓），这里把**三个口子全部关掉** ✓ —— 比任何一边单独关掉都更严 ✓。
      */
     @Test
     fun `哪儿都没有时 executable 返回 null`() {
         val tmp = Files.createTempDirectory("airctl-tmuxpath")
         val emptyEnv: (String) -> String? = { null }
         try {
-            assertNull(Tmux.executableWith(home = tmp, windows = true, env = emptyEnv))
-            assertNull(Tmux.executableWith(home = tmp, windows = false, env = emptyEnv))
+            // ⚠️ `extraDirs = emptyList()` **不能省** ✗✓（2026-09-26 上游加，macOS 上实测 ✓）：
+            // 默认会补查 `/opt/homebrew/bin` 等**这台机器上真实存在的**位置 ✓ ——
+            // 于是"空环境"里也能翻出一个真 tmux ✗，这条断言就永远红 ✓。
+            // ⚠️ **`path = null` 也不能省** ✗✓（同上 ✓）：查的是**跑测试那个进程的 PATH** ✓ ——
+            // 而那**就是这台机器的 PATH** ✓，机器上装了 tmux 就一定找得到 ✗ ⇒ 断言会变成
+            // "**只在一台没装 tmux 的机器上才绿**"✗（实测：Mac 上装了 ⇒ 必红 ✓）。
+            // ⚠️ `env` 一起关掉 ✓：不然 `AIRCONTROL_TMUX` 那个逃生口一被设上，这条又假绿 ✓。
+            assertNull(
+                Tmux.executable(
+                    home = tmp, windows = true,
+                    extraDirs = emptyList(), path = null, env = emptyEnv,
+                ),
+            )
+            assertNull(
+                Tmux.executable(
+                    home = tmp, windows = false,
+                    extraDirs = emptyList(), path = null, env = emptyEnv,
+                ),
+            )
         } finally {
             tmp.toFile().deleteRecursively()
         }
@@ -81,7 +103,13 @@ class TmuxPathTest {
             val bin = Tmux.managed(tmp, windows = true)
             bin.parent.createDirectories()
             Files.writeString(bin, "stub")
-            assertEquals(bin.toAbsolutePath().toString(), Tmux.executable(home = tmp, windows = true))
+            // ⚠️ **必须给可执行位** ✗✓（2026-09-26 加，macOS 上实测 ✓）：
+            // `executable()` 会问 `Files.isExecutable` ✓ —— 而 `Files.writeString` **不给 +x** ✗，
+            // 于是托管那份被跳过 ✓ → 走到 PATH/补查去 ✓。
+            // Windows 上没有"可执行位"这回事 ✓，所以这条**只在 Unix 上才露** ✓。
+            bin.toFile().setExecutable(true)
+            val got = Tmux.executable(home = tmp, windows = true, extraDirs = emptyList(), path = null)
+            assertEquals(bin.toAbsolutePath().toString(), got)
         } finally {
             tmp.toFile().deleteRecursively()
         }
@@ -118,7 +146,21 @@ class TmuxPathTest {
     @Test
     fun `Windows 上要找的名字包含 psmux`() {
         // 找不到时返回 null ✓，不抛 ✓ —— 这里只是把"会去找哪些名字"钉住 ✓
-        assertTrue(Tmux.onPath("psmux", windows = true) == null || Tmux.onPath("psmux", windows = true) == "psmux")
-        assertTrue(Tmux.onPath("tmux", windows = false) == null || Tmux.onPath("tmux", windows = false) == "tmux")
+        //
+        // ⚠️⚠️ **这里【不能【钉"返回值等于那个名字"** ✗✓（2026-09-26 改，模拟器上实测 ✓）：
+        // 原来两个断言写的都是 `… == null || … == "psmux"` ✓ —— 而 `onPath` 返回的是
+        // **解析出来的实际路径** ✓（`/opt/homebrew/bin/tmux` 这种 ✓），**不是裸名字** ✗。
+        // 那个写法**恰好把"返回裸名字"这个 bug 钉成了"正确行为"** ✗✓ ——
+        // 而裸名字正是"装了却说没有"的根因 ✓（见 `Tmux.onPath` 里的长注释 ✓）。
+        // ⇒ 判据改成：**找不到就是 null ✓；找到了，路径的【文件名】必须是那个名字（含 .exe ✓）** ✓。
+        fun looksLike(p: String?, name: String): Boolean =
+            p != null &&
+                (p.endsWith("/$name") || p.endsWith("\\$name") ||
+                    p.endsWith("/$name.exe") || p.endsWith("\\$name.exe"))
+
+        val psmux = Tmux.onPath("psmux", windows = true)
+        assertTrue(psmux == null || looksLike(psmux, "psmux"), "找 psmux 却拿到：$psmux")
+        val tmux = Tmux.onPath("tmux", windows = false)
+        assertTrue(tmux == null || looksLike(tmux, "tmux"), "找 tmux 却拿到：$tmux")
     }
 }

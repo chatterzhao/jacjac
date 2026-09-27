@@ -85,6 +85,7 @@ import dev.aircontrol.app.store.saveConnHistory
 import dev.aircontrol.app.store.saveDeviceToken
 import dev.aircontrol.app.store.loadFlag
 import dev.aircontrol.app.store.saveFlag
+import dev.aircontrol.app.store.FLAG_SCREEN_CURSOR
 import dev.aircontrol.app.store.FLAG_SCREEN_THRIFT
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
@@ -204,6 +205,25 @@ internal class ConsolePage : Pager() {
                 // 主屏原来只在**未连接**时显示 `status`（`else ctx.status`）✗ ——
                 // 于是**连着的时候**做了什么事（复制了地址 ✓、打开了会话 ✓）就没有反馈。
                 // 这一行只在有消息时出现 ✓（没消息时布局与从前一致 ✓）。
+                // ⭐⭐ **屏幕/终端视图自己的状态，放在顶栏下面（常驻可见）** ✓✓
+                // （2026-09-26 加 ✓）：原来它只出现在 ☰ 面板里 ✗ ——
+                // 而面板默认关着、选完视图还会自动收起 ✓ ⇒ **几乎永远看不见** ✗✗
+                // （看门狗的「画面卡住了，正在重连…」就是这么丢的 ✓）。
+                // 这条与下面的 `notice` 并列，**任何面板状态下都看得见** ✓。
+                vif({ ctx.screenNote.isNotEmpty() || ctx.terminalStatus.isNotEmpty() }) {
+                    Text {
+                        attr {
+                            text(
+                                if (ctx.screenNote.isNotEmpty()) ctx.screenNote
+                                else ctx.terminalStatus,
+                            )
+                            fontSize(12f)
+                            color(Ds.Color2.link)
+                            marginTop(2f)
+                        }
+                    }
+                }
+
                 vif({ ctx.notice.isNotEmpty() }) {
                     Text {
                         attr {
@@ -914,12 +934,19 @@ internal class ConsolePage : Pager() {
                             "终端",
                             active = { ctx.showTerminal },
                             activeBg = ACCENT_TERMINAL,
-                        ) { ctx.showTerminal = !ctx.showTerminal }
+                        ) { ctx.showTerminal = !ctx.showTerminal
+                        // ⭐ 选完就收面板 ✓（面板使命已完成 ✓；收掉才让得出纵向空间 ✓，见 roadmap #474/#475 ✓）
+                        ctx.controlsOpen = false }
                         toggleChip(
                             "屏幕",
                             active = { ctx.showScreen },
                             activeBg = ACCENT_SCREEN,
-                        ) { ctx.showScreen = !ctx.showScreen }
+                        ) {
+                            ctx.showScreen = !ctx.showScreen
+                            // ⭐ 选完就收面板 ✓（面板使命已完成 ✓；收掉才让得出纵向空间 ✓，见 roadmap #474/#475 ✓）
+                            ctx.controlsOpen = false
+                            ctx.status = if (ctx.showScreen) "屏幕视图：开 ✓" else "屏幕视图：关 ✓"
+                        }
                         // 只在看屏幕时出现：省流量说的是屏幕流，平时冒出来只会占地方
                         vif({ ctx.showScreen }) {
                             toggleChip(
@@ -935,7 +962,9 @@ internal class ConsolePage : Pager() {
                             "截图",
                             active = { ctx.showShot },
                             activeBg = ACCENT_SHOT,
-                        ) { ctx.showShot = !ctx.showShot }
+                        ) { ctx.showShot = !ctx.showShot
+                        // ⭐ 选完就收面板 ✓（面板使命已完成 ✓；收掉才让得出纵向空间 ✓，见 roadmap #474/#475 ✓）
+                        ctx.controlsOpen = false }
                         // 转录 = 结构化会话（ACP）。它和「终端」是两条路，
                         // 但**不是互斥选项** —— 和另外三个视图一样各开各的，
                         // 没打开结构化会话时这块会自己说明该怎么开。
@@ -943,7 +972,12 @@ internal class ConsolePage : Pager() {
                             "转录",
                             active = { ctx.showTranscript },
                             activeBg = ACCENT_TRANSCRIPT,
-                        ) { ctx.showTranscript = !ctx.showTranscript }
+                        ) { ctx.showTranscript = !ctx.showTranscript
+                        // ⭐ **让状态可见** ✓✓（2026-09-26 加 ✓）：☰ 面板的开/关从外面**观测不到** ✗，
+                        // 自动化夹具"到底点没点中"只能靠顶部这行提示判断 ✓（亮 6 秒 ✓，见 docs/input-ux.md §5）。
+                        ctx.status = if (ctx.showTranscript) "视图：转录 开 ✓" else "视图：转录 关 ✓"
+                        // ⭐ 选完就收面板 ✓（面板使命已完成 ✓；收掉才让得出纵向空间 ✓，见 roadmap #474/#475 ✓）
+                        ctx.controlsOpen = false }
                     }
 
                     // ── 布局：只影响选中的视图怎么排 ──
@@ -958,6 +992,17 @@ internal class ConsolePage : Pager() {
                         vif({ ctx.showsShot() }) {
                             tabButton("截图全屏", { ctx.shotFullscreen }) { ctx.shotFullscreen = true }
                         }
+                    }
+                    // ⭐⭐ **输入模式** ✓✓（2026-09-26 加，用户要求"触摸/光标分开、一个按钮切" ✓）
+                    // 触摸 = 手指就是鼠标（点哪点哪 ✓）；光标 = 手指当触控板（拖=移光标 ✓、点=在光标处点 ✓）
+                    // 见 docs/input-ux.md ✓
+                    View {
+                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                        Text {
+                            attr { text("输入"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
+                        }
+                        tabButton("触摸", { !ctx.screenCursor }) { ctx.useScreenCursor(false) }
+                        tabButton("光标", { ctx.screenCursor }) { ctx.useScreenCursor(true) }
                     }
                 }
 
@@ -974,6 +1019,16 @@ internal class ConsolePage : Pager() {
                             // `if (!stacked) flexDirectionRow()` 在不满足时不会把方向复位成
                             // 纵向，上一次设的 ROW 会留着——表现就是切到「上下」后面板仍并排
                             // （实测踩过）。
+                            // ⭐⭐ **给主区域一个最小高度** ✓✓（2026-09-26 加 ✓）：
+                            // 为什么必须有它：**横屏下这一块会被兄弟块挤到几乎为零** ✗ ——
+                            // 实测（`AirScreenSize` / `AirTerminalSize` ✓）：
+                            //   **竖屏** `pane=493x1242` ✓（够用 ✓）
+                            //   **横屏·左右** `1089x91` ✗、**横屏·上下** `2195x0` ✗（**与方向无关** ✓）
+                            // 原因是**兄弟块的行高是按竖屏定的** ✓：状态三行 + 工具栏 + 屏幕区提示
+                            // + 两排屏幕键行 + 输入行 + 两排终端键行 ≈ `1000` ✗ —— 竖屏 `2400` 够分 ✓，
+                            // 横屏只有 `1080` ✗ ⇒ **主区域被挤成 0~91** ✗ ⇒ 画面完全没法看 ✓。
+                            // ⇒ 画面是这块屏幕的**第一优先级** ✓ ⇒ 先保底 ✓，让别的块去挤 ✓。
+                            minHeight(220f)
                             if (ctx.stacked) flexDirectionColumn() else flexDirectionRow()
                         }
                         vif({ ctx.showsTerminal() }) { terminalPane(ctx, gapRight = !ctx.stacked) }
@@ -1038,19 +1093,72 @@ internal class ConsolePage : Pager() {
                 // 为什么必须写：这块画面用户上手就会去戳。
                 // **能点而不说** → 他根本不知道能点（于是白用终端）；
                 // **不能点而不说** → 他会以为坏了、反复戳（"点了没反应"是这个项目的老毛病）。
+                // ⚠️⚠️ **同一句文案要拆成两个 `vif`** ✓✓（2026-09-26 实测 ✓）：
+                // Kuikly 的 `attr { }` **只在创建时求值一次** ✗ —— 写成 `if (…) "a" else "b"`
+                // 的话，**切换模式不会重绘** ✗（截图实测：模式已是光标、底下还写着"拖动 = 滚动" ✗）。
+                // 拆成两个 `vif`、把 `screenCursor` 放进条件里就一定能重生 ✓
+                //（这招在本文件到处在用 —— 屏幕面板本身就是这么显隐的 ✓）。
+                vif({ ctx.connected && ctx.showsScreen() && ctx.screenCursor && ctx.screenCanClick }) {
+                    Text {
+                        attr {
+                            text("拖动 = 移动光标 · 点一下 = 在光标处点击")
+                            fontSize(11f)
+                            color(Ds.Color2.textDim)
+                            marginTop(6f)
+                        }
+                    }
+                }
+                // ⚠️⚠️ **这里原来还带 `&& !ctx.screenCursor`** ✗✓（2026-09-26 修 ✓）——
+                // 那个条件把**后面的输入行与屏幕按键行一起关在了"触摸模式"里** ✗，
+                // 于是切到光标模式后：**输入框整块不建** ✓、屏幕按键行也没了 ✗
+                //（实测：点哪儿都不弹键盘、dump 里查无此节点 ✓）。
+                // 现在这个块两种模式都进 ✓；触摸模式那句提示由它自己那句留空来管 ✓（见下 ✓）。
                 vif({ ctx.connected && ctx.showsScreen() }) {
                     Text {
                         attr {
                             text(
-                                if (ctx.screenCanClick) {
-                                    "点一下 = 点一下 · 拖动 = 滚动 · 长按后拖 = 拖拽"
+                                // ⭐ 光标模式下**这句留空** ✓✓（空文本不显示 ✓，零括号改动最安全 ✓）：
+                                // 光标模式那句提示在它自己那个 `vif` 里 ✓（见上面 ✓）。
+                                if (ctx.screenCursor) {
+                                    ""
+                                } else if (ctx.screenCanClick) {
+                                    "点一下 = 点击 · 拖动 = 滚动 · 长按后拖 = 拖拽"
                                 } else {
+                                    // ⚠️ **只取执行端那句原因的【首行】** ✓✓（2026-09-26 改，与桌面端对齐 ✓）：
+                                    // 执行端给的理由是**"短首行 + 换行 + 细节"**的格式 ✓（首行能独立成句 ✓），
+                                    // 而手机屏幕窄 ✗ —— 整段糊上来会变成一大块字 ✓，
+                                    // 用户反而看不到"到底怎么了" ✓。细节留给需要的人（执行端日志/桌面端 ✓）。
+                                    // ⚠️ 用 `substringBefore` 而**不是** `lineSequence()` ✗✓：
+                                    // 后者是 **JVM 专有**的扩展 ✓ —— 这段是 Kuikly 的**公共代码** ✓，
+                                    // 用了它 Android 端编不过（实测：`Daemon compilation failed` ✗）。
                                     "只能看，点不动 —— " + ctx.screenClickReason
+                                        .substringBefore('\n').trim()
+                                        .let { if (it.length > 60) it.take(60) + "…" else it }
                                 },
                             )
                             fontSize(11f)
                             color(if (ctx.screenCanClick) Ds.Color2.textDim else Ds.Color2.warning)
                             marginTop(6f)
+                        }
+                    }
+                    // ⭐ **"键盘会注进哪"** ✓✓（2026-09-26 加）：`text` / `key` 的落点由**宿主前台**决定 ✗
+                    //（实测见 `docs/testing.md` §27：前台是终端 ⇒ 字进了终端 ✓；前台是浏览器 ⇒ 进了浏览器 ✗）。
+                    // 用户看不到执行端日志 ✓ ⇒ 把执行端观察到的那句话**原样**带到这里 ✓。
+                    // 空串（没拿到 / 没 attach / 已断开）⇒ **整块不显示** ✓（不猜、也不撒谎 ✓）。
+                    vif({ ctx.screenForeground.isNotEmpty() }) {
+                        Text {
+                            attr {
+                                // 与上面那句同一个做法 ✓：**只取首行 ＋ 超长截断** ✓ ——
+                                // 手机屏幕窄 ✗，整段糊上来会变成一大块字 ✓。
+                                text(
+                                    ctx.screenForeground
+                                        .substringBefore('\n').trim()
+                                        .let { if (it.length > 60) it.take(60) + "…" else it },
+                                )
+                                fontSize(11f)
+                                color(Ds.Color2.textDim)
+                                marginTop(4f)
+                            }
                         }
                     }
                     // 缺权限时给一条**现成的路**：请执行端打开那一页设置。
@@ -1069,7 +1177,14 @@ internal class ConsolePage : Pager() {
                     vif({ !ctx.screenCanClick }) {
                         Text {
                             attr {
-                                text("权限要在那台电脑上开 —— 手机这边只能看和操作，改不了 ✓")
+                                // **说清楚"下一步做什么"** ✓（2026-09-26 改）：原来只说"改不了" ✓ ——
+                                // 用户会卡在原地 ✗。执行端那边确实有个「重新检测」按钮 ✓（2026-09-26 加的 ✓），
+                                // 而且授权变化**要重启执行端才生效** ✓ —— 这两句就是他能照做的动作 ✓。
+                                text(
+                                    "权限要在那台电脑上开 —— 手机这边改不了 ✓；" +
+                                        "在那台电脑的 AirControl 窗口里点「重新检测」✓" +
+                                        "（改完系统设置要重启执行端才生效 ✓）",
+                                )
                                 fontSize(11f)
                                 color(Ds.Color2.textDim)
                                 marginTop(6f)
@@ -1120,29 +1235,60 @@ internal class ConsolePage : Pager() {
                     vif({ ctx.screenCanClick }) {
                         View {
                             attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                            for (k in listOf(
-                                "ESC" to "ESC", "TAB" to "TAB",
-                                "←" to "LEFT", "↑" to "UP", "↓" to "DOWN", "→" to "RIGHT",
-                                "↵" to "ENTER",
-                            )) {
-                                keyButton(k.first, ctx, k.second) {
-                                    ctx.screenRef?.view?.sendKey(k.second, ctx.screenMods())
-                                }
-                            }
-                            // 修饰键：**Shift+Tab / Ctrl+C 这类才是有用的那半边** ✓
+                            // ⭐⭐ **与终端页同一套按键、同一套排法** ✓✓（2026-09-26 按用户要求统一 ✓）：
+                            // 用户原话「**虚拟键盘按键与终端模式页面布局一样**」✓。
+                            // 当初这两条键条是**故意分开**的 ✓（注释：两条通道去向不同、怕用户
+                            // 说不清按的 ESC 去了哪儿 ✗）—— 那个顾虑现在由**焦点提示**兜住了 ✓
+                            //（顶部会写「键盘输入 → 屏幕区 / 终端 ✓」✓），所以布局可以统一 ✓。
+                            // ⚠️ 但**通道与修饰键状态仍然各用各的** ✓：这里发的是屏幕通道
+                            //（`ctx.screenRef…sendKey` ✓）、用的是 `screenShiftOn/…` ✓。
                             //
-                            // ⚠️ 与终端那条键条**不共用状态**（`ctx.screenShiftOn` 等是独立字段）——
-                            // 两条通道去向不同，共用一个开关会变成「给终端加了 Shift，
-                            // 屏幕这边也跟着变」，而用户根本看不出发生了什么 ✗。
-                            //
-                            // ⚠️ **必须独占一行**：父容器是横向的，直接塞进来会和主键条
-                            // 拼成一行 —— 真机实测（2026-09-23）：`SHIFT` 勉强露在最右边，
-                            // **CTRL / ALT 被整个挤出屏幕** ✗（看不见 = 点不到 = 白做 ✓→✗）。
-                            // 用 column 包一层就不会被父容器的方向摆布 ✓。
+                            // ⚠️⚠️ **两行必须用 column 包住** ✓✓（2026-09-26 实测踩到 ✓）：
+                            // 父容器是**横向**的 ✗ —— 直接把两个 `View` 塞进来，它们会**并排**
+                            // （实测截图：`ESC SHIFT ↑ END PGUP` 与 `TAB CTRL ALT` 挤成了一行 ✗）。
+                            // 这一条老注释里早就写过（"必须独占一行" ✓），换布局时**照做**就行 ✓。
                             View {
-                                attr { flexDirectionColumn(); marginTop(4f) }
+                                attr {
+                                    // ⭐⭐ **横屏时把两排键行【并成一排】** ✓✓（2026-09-26 加 ✓）：
+                                    // 横屏高只有 1080 ✓，而"状态+工具栏+提示+键行+输入行"这些兄弟块要 ~1000 ✗
+                                    // ⇒ 主区域被挤到 91（甚至 0）✗（实测见主区域 minHeight(220f) 旁的注释 ✓）。
+                                    // 而**横屏本来就宽**（2400 ✓）：两排并成一排既省一整排高度 ✓、又不缩小按键 ✓。
+                                    // 判据用视口宽高比 ✓，不依赖 App 传朝向 ✓。
+                                    if (pagerData.pageViewWidth > pagerData.pageViewHeight) flexDirectionRow()
+                                    else flexDirectionColumn()
+                                }
+                            // 第一行：ESC · SHIFT · ↑ · END · PGUP（与终端第一行一致 ✓）
+                            View {
+                                attr { flexDirectionRow(); alignItemsCenter() }
+                                keyButton("ESC", ctx, "ESC") {
+                                    ctx.screenRef?.view?.sendKey("ESC", ctx.screenMods())
+                                }
+                                // ☰ 抽屉（与终端第一行对齐 ✓）。⚠️ `⌨` 是**终端专用** ✓ ——
+                                // 屏幕这边的键盘由**输入框自己唤起** ✓，硬塞一个只会让人误按 ✓。
+                                iconKeyButton(icon = { IconMenu(Ds.Color2.text) }) { ctx.drawerOpen = true }
                                 modifierButton("SHIFT", ctx.screenShiftOn, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenShiftOn = !ctx.screenShiftOn
+                                }
+                                keyButton("↑", ctx, "UP") {
+                                    ctx.screenRef?.view?.sendKey("UP", ctx.screenMods())
+                                }
+                                keyButton("END", ctx, "END") {
+                                    ctx.screenRef?.view?.sendKey("END", ctx.screenMods())
+                                }
+                                keyButton("PGUP", ctx, "PAGEUP") {
+                                    ctx.screenRef?.view?.sendKey("PAGEUP", ctx.screenMods())
+                                }
+                            }
+                            // 第二行：TAB · CTRL · ALT · ← · ↓ · → · ↵（与终端第二行一致 ✓）
+                            View {
+                                attr {
+                                    flexDirectionRow(); alignItemsCenter()
+                                    // 并排时（横屏）改成左边距 ✓，否则两排会贴在一起 ✓
+                                    if (pagerData.pageViewWidth > pagerData.pageViewHeight) marginLeft(4f)
+                                    else marginTop(4f)
+                                }
+                                keyButton("TAB", ctx, "TAB") {
+                                    ctx.screenRef?.view?.sendKey("TAB", ctx.screenMods())
                                 }
                                 modifierButton("CTRL", ctx.screenCtrlOn, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenCtrlOn = !ctx.screenCtrlOn
@@ -1150,6 +1296,19 @@ internal class ConsolePage : Pager() {
                                 modifierButton("ALT", ctx.screenAltOn, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenAltOn = !ctx.screenAltOn
                                 }
+                                keyButton("←", ctx, "LEFT") {
+                                    ctx.screenRef?.view?.sendKey("LEFT", ctx.screenMods())
+                                }
+                                keyButton("↓", ctx, "DOWN") {
+                                    ctx.screenRef?.view?.sendKey("DOWN", ctx.screenMods())
+                                }
+                                keyButton("→", ctx, "RIGHT") {
+                                    ctx.screenRef?.view?.sendKey("RIGHT", ctx.screenMods())
+                                }
+                                keyButton("↵", ctx, "ENTER") {
+                                    ctx.screenRef?.view?.sendKey("ENTER", ctx.screenMods())
+                                }
+                            }
                             }
                         }
                     }
@@ -1172,7 +1331,13 @@ internal class ConsolePage : Pager() {
                                     ctx.screenTypeRef = it
                                     it.view?.setText(ctx.screenTypeDraft)
                                 }
-                                event { textDidChange { ctx.screenTypeDraft = it.text } }
+                                event { textDidChange {
+                                    ctx.screenTypeDraft = it.text
+                                    // ⭐ **实时差分发送** ✓✓ —— 退格/实时输入都靠这一句 ✓
+                                    ctx.pushScreenInput(it.text)
+                                    // ⭐ 打字就说明"键盘归屏幕这块" ✓（第 4 条焦点可见性 ✓）
+                                    ctx.noteFocus("screen")
+                                } }
                             }
                             actionButton("打进去", Ds.Color2.action) { ctx.typeIntoHost() }
                         }
@@ -1242,6 +1407,12 @@ internal class ConsolePage : Pager() {
                     // 这里只负责把状态显示出来——按下去要能看出"现在是开着的"。
                     View {
                         attr {
+                            // ⭐ 横屏时把两排键行并成一排（2026-09-26 加，与屏幕区同款）：
+                            // 横屏总高只有 1080，两排键行会把终端内容挤没 => 并排省一整排高度。
+                            // 这一层是嵌套 lambda：pagerData 不能隐式调用、也没有 marginLeft（编译报过）
+                            // => 改用 body 的局部量 pageW / pageH（局部量可被捕获）。
+                            if (pageW > pageH) flexDirectionRow()
+                            else flexDirectionColumn()
                             marginTop(6f)
                         }
 
@@ -1258,7 +1429,12 @@ internal class ConsolePage : Pager() {
                         }
                         // 第二行：TAB · CTRL · ALT · ← · ↓ · → · 回车
                         View {
-                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(4f) }
+                            // 横屏并排时不留上边距（这一层没有 marginLeft => 用局部量条件化）
+                            attr {
+                                flexDirectionRow(); alignItemsCenter()
+                                // 横屏并排时不留上边距（这一层没有 marginLeft => 用局部量条件化）
+                                if (!(pageW > pageH)) marginTop(4f)
+                            }
                             keyButton("TAB", ctx, "TAB")
                             modifierButton("CTRL", ctx.ctrlOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("ctrl") }
                             modifierButton("ALT", ctx.altOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("alt") }
@@ -1267,6 +1443,9 @@ internal class ConsolePage : Pager() {
                             keyButton("→", ctx, "RIGHT")
                             // 回车：单行输入框的软键盘有「换行」但没有「提交」，
                             // TUI 里到处要回车（确认、执行、翻页），必须给一个实体键。
+                            keyButton("历史", ctx, "") {
+                                ctx.terminalRef?.view?.enterCopyMode()
+                            }
                             keyButton("↵", ctx, "ENTER")
                         }
                     }
@@ -1725,6 +1904,24 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var screenThrift by observable(loadFlag(FLAG_SCREEN_THRIFT))
 
+    /**
+     * ⭐ **屏幕输入模式** ✓✓（2026-09-26 加）：false = 触摸（点哪点哪 ✓）、true = 光标（手指当触控板 ✓）。
+     * 记住在本地 ✓（下次进来还是上次那个模式 ✓）。
+     */
+    var screenCursor by observable(loadFlag(FLAG_SCREEN_CURSOR))
+
+    /**
+     * ⭐ **手机键盘现在打进哪一块** ✓✓（2026-09-26 加 ✓，用户提的第 4 条 ✓）。
+     *
+     * 用户原话 ✓：「终端模式和屏幕模式分屏时，手机键盘到底焦点在哪个输入框 ✓，
+     * 或者怎么判断失焦 ✓ —— 用户即使分屏，还是**最后焦点点那边输入在哪边** ✓」。
+     *
+     * 规矩本来就是"**最后动的那块说了算**" ✓（Android 对输入法就是这么分的 ✓，实测：
+     * 点终端 → 键盘为终端弹起 ✓；点屏幕输入框 → 为输入框弹起 ✓）；
+     * 这里只负责**让人看得见** ✓ —— 值变了就推一句提示 ✓（不变不吵 ✗）。
+     */
+    var focusedPane by observable("")
+
     /** 截图视图开关。 */
     var showShot by observable(false)
 
@@ -1902,6 +2099,33 @@ internal class ConsoleCtx(private val pagerId: String) {
     fun showsTerminal(): Boolean = showTerminal
 
     /** 屏幕视图此刻是否可见。 */
+    /**
+     * ⭐ 切换屏幕输入模式 ✓（触摸 / 光标）—— **记住** ✓ 并**立刻**通知原生视图 ✓。
+     * 顺手给一句回执 ✓：两种模式的区别不说清的话，用户只会觉得"拖不动了" ✗。
+     */
+    /**
+     * ⭐ 记下"键盘归哪块" ✓，**只在变化时**给一句提示 ✓（每打一个字都提示会很吵 ✗）。
+     */
+    fun noteFocus(which: String) {
+        // ⚠️⚠️ **键盘一起来就把 ☰ 面板收掉** ✓✓（2026-09-26 实测逼出来的 ✓）：
+        // 面板 + 键盘同时占着，纵向会被挤扁到画面区只剩 **258** 高（app 自报几何实测 ✓），
+        // **输入框那一行直接看不见** ✗ —— 而"打字"恰恰是键盘已经起来的时刻 ✓，
+        // 这时候面板既没用、又碍事 ✓。收掉它，输入行和面板区就都回来了 ✓。
+        controlsOpen = false
+        if (focusedPane == which) return
+        focusedPane = which
+        status = if (which == "terminal") "键盘输入 → 终端 ✓" else "键盘输入 → 屏幕区 ✓"
+    }
+
+    fun useScreenCursor(on: Boolean) {
+        // ⭐ 选完模式也收面板 ✓（理由同上 ✓）
+        controlsOpen = false
+        screenCursor = on
+        saveFlag(FLAG_SCREEN_CURSOR, on)
+        screenRef?.view?.setInputMode(on)
+        status = if (on) "光标模式：拖动 = 移动光标 · 点一下 = 在光标处点击 ✓" else "触摸模式：点哪点哪 ✓"
+    }
+
     fun showsScreen(): Boolean = showScreen
 
     /** 转录视图此刻是否可见。 */
@@ -1992,12 +2216,28 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 执行端能不能**打字**（往当前焦点注入 Unicode）。与"能不能点"是两项独立能力。 */
     var screenCanType by observable(false)
+    /**
+     * 执行端说的**前台窗口是谁**（2026-09-26 加 ✓）。
+     *
+     * 空串 = 没拿到 / 还没 attach / 已断开 ⇒ **不显示那一句** ✓（不猜、也不撒谎 ✓）。
+     */
+    var screenForeground by observable("")
 
     /** 不能打字时缺什么（执行端给的原话）。 */
     var screenTypeReason by observable("")
 
-    /** 屏幕输入框里的草稿（「打进去」发出去之后清空）。 */
+    /** 屏幕输入框里的草稿（**现在它就是远端的内容** —— 实时发出去 ✓，见 [pushScreenInput] ✓）。 */
     var screenTypeDraft by observable("")
+
+    /**
+     * ⭐ **远端已经收到的那段文字** —— 差分的基准 ✓✓（2026-09-26 加）。
+     *
+     * 为什么要它 ✗：原来是"攒一段、点「打进去」整段发" ✓ —— 于是**退格必然无效** ✗
+     *（远端只收到过最终那一段 ✓，中间删掉的字符它根本不知道 ✓），也**没有实时感** ✓。
+     * 方案照 RustDesk 移动端 ✓（`docs/input-ux.md` ✓）：**拿新值和这份影子比** ✓ ——
+     * 变短就发退格 ✓、变长就只发新增那段 ✓。
+     */
+    var screenTypeSent by observable("")
 
     /** 拿住屏幕控件的引用，才能请它去打开设置页 / 把字打进去（同 `terminalRef` 的做法）。 */
     var screenRef: ViewRef<AirScreenView>? = null
@@ -2011,13 +2251,39 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 两步顺序很要紧：**先取草稿、再清空**。反过来的话发出去的是空串
      *（`acpDraft` 那处踩过同款：发完不清框里的字，用户以为没发出去）。
      */
+    /**
+     * ⭐⭐ **差分实时输入** ✓✓（2026-09-26 加；方案见 `docs/input-ux.md` ✓，照 RustDesk 移动端的做法 ✓）。
+     *
+     * 每次输入框变化都调它 ✓：
+     * · 新值比影子**短** → **发退格** ✓（差几个发几个 ✓）—— 这就把"退格键无用"修掉了 ✓✓
+     * · 新值比影子**长** → **只发新增的那段** ✓（远端已经有前面的了 ✓）
+     * · 一样 → 什么都不发 ✓
+     *
+     * ⚠️ **不能打字时一律不发** ✓（`screenCanType` ✓）—— 免得在对端不支持时白抖 ✓。
+     */
+    fun pushScreenInput(newText: String) {
+        if (!screenCanType) return
+        val old = screenTypeSent
+        if (newText == old) return
+        val view = screenRef?.view ?: return
+        if (newText.length < old.length) {
+            repeat(old.length - newText.length) { view.sendKey("backspace") }
+        } else {
+            val add = newText.substring(old.length.coerceAtMost(newText.length))
+            if (add.isNotEmpty()) view.typeText(add, screenMods())
+        }
+        screenTypeSent = newText
+    }
+
     fun typeIntoHost() {
         val value = screenTypeDraft
         if (value.isEmpty()) return
         // 带上屏幕上按着的修饰键 ✓ —— 有 CTRL 时执行端会按"按键组合"送 ✓（Ctrl+A / Ctrl+C ✓）
-        screenRef?.view?.typeText(value, screenMods())
-        screenTypeDraft = ""
-        runCatching { screenTypeRef?.view?.setText("") }
+        // ⭐ **实时差分已经在发了** ✓ —— 这里只**补发还没发出去的那一段** ✓（兜底 ✓，
+        // 比如 `screenCanType` 刚从 false 变 true 时输入的那几个字 ✓）。
+        pushScreenInput(value)
+        // ⚠️ **不再清空输入框、也不再清影子** ✗✓：现在框里就是远端的内容 ✓，
+        // 清掉会让影子对不上（下一次退格就会多发 ✓）。
         // 打出去的字**落在执行端的焦点上**，手机这边看不见结果 —— 所以给一句回执。
         // 走 `status`（它会顺手把 notice 置上、几秒后淡出），不用另造一套。
         status = "已打进 ${value.length} 个字"
@@ -2059,6 +2325,15 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 可逆的**不能**加确认——那会变成打断。**判断标准是「能不能撤销」**。
      */
     var pendingConfirm by observable<PendingConfirm?>(null)
+
+    /**
+     * 是否允许终端**自动重连** ✓（2026-09-26 加 ✓）。
+     *
+     * **主动断开时必须置 false** ✗✓：否则终端那条"2 秒自动重试"会把它又连回来
+     * （实测：按「断开」后 32 秒 `/term attach` 又出现 ✓）。
+     * 连接时置回 true ✓。
+     */
+    var autoReconnect by observable(true)
 
     /** 弹一个确认框。 */
     fun askConfirm(
@@ -2470,6 +2745,8 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 输入已经统一交给终端本身（它实现了 onCreateInputConnection）。
      */
     fun showKeyboard() {
+        // ⭐ 终端要键盘 ⇒ 记下"键盘归终端" ✓（第 4 条焦点可见性 ✓，见 [noteFocus] ✓）
+        noteFocus("terminal")
         runCatching { terminalRef?.view?.showKeyboard() }
     }
 
@@ -2659,6 +2936,9 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 常用键条：把特殊键送进终端。 */
     fun onKey(key: String) {
+        // ⭐ **按终端的键 = 焦点归终端** ✓✓（2026-09-26 加 ✓，补上"点终端区不切焦点"的缺口 ✓）：
+        // 用户的原话是「最后焦点点那边输入在哪边」✓ —— 往终端按键就是最明确的"我在跟终端说话" ✓。
+        noteFocus("terminal")
         terminalRef?.view?.sendKey(key)
     }
 
@@ -3051,7 +3331,17 @@ internal class ConsoleCtx(private val pagerId: String) {
             slowConnectGen += 1        // 让还挂着的那次计时作废 ✓
             connectSlow = false
         }
-        connected = device.state == SessionState.READY
+        // ⚠️ **自动重连的开关，放在"变成已连接"的这【一个】收口处，而且是【边沿触发】**
+        // ✓✓（2026-09-26 修 ✓）：
+        // 我先前把它放在 `fun connect()` / `fun reconnectDevice()` 里 ✗ —— 探针实测
+        // **`收到 autoReconnect=true` 零次** ✗✗（"要连"的真实路径没走那两个函数 ✓），
+        // 于是视图停在上一次断开留下的 `false` ✗ ⇒ **掉线再也不会自愈** ✓。
+        // ⚠️ 但不能写成"只要已连接就置 true" ✗：`mirror()` 会反复跑 ✓，
+        // 那样会在用户主动断开之后**立刻把闸门又打开** ✗✗（等于断开无效 ✓）。
+        // ⇒ **只在 false→true 的那一次置位** ✓。
+        val nowConnected = device.state == SessionState.READY
+        if (nowConnected && !connected) autoReconnect = true
+        connected = nowConnected
         // **第一次连上之后**才问通知权限 —— 见 `askNotificationPermissionIfNeeded` 的注释：
         // 一启动就问会被大多数人拒掉，而 Android 拒两次就不再问了，能力**永久丢失**。
         //
@@ -3078,6 +3368,9 @@ internal class ConsoleCtx(private val pagerId: String) {
             screenCanOpenScreenSettings = false
             screenCanType = false
             screenTypeReason = ""
+            // 同一条规矩 ✓：**"键盘会注进哪"是上一台机器的答案** ✗ ——
+            // 留着它，下一个执行端在 attach 之前就会显示成【别人的结论】✗。
+            screenForeground = ""
         }
         terminal = device.terminal
         screenshotUri = device.screenshotUri
@@ -3241,6 +3534,10 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 连接：把当前填写的参数作为**一台设备**加进注册表（已存在则切过去）。 */
     fun connect() {
+        // ⚠️ **重新连上就必须把自动重连打开** ✓✓（2026-09-26 补 ✓）：
+        // 断开时置了 false ✓（见那个字段的注释 ✓），**只有在这里置回 true 才能恢复** ✓ ——
+        // 否则**用户断过一次之后，终端就再也不会自动重连了** ✗（"只关不开"是这类补丁的典型缺口 ✓）。
+        autoReconnect = true
         // 连接过程的**三步追踪**。留着不是为了调试方便，是为了**用户报"连不上"时能问出东西**：
         // "麻烦跑一次 `adb logcat | grep connect` 再点一次连接" —— 一眼就能看出
         // 是端口不合法、指纹形状不对，还是已经发出去在等对端。
@@ -3332,6 +3629,10 @@ internal class ConsoleCtx(private val pagerId: String) {
      * （可能只是网断了，也可能对端重启了）。
      */
     fun reconnectDevice(id: String) {
+        // ⚠️ **重新连上就必须把自动重连打开** ✓✓（2026-09-26 补 ✓）：
+        // 断开时置了 false ✓（见那个字段的注释 ✓），**只有在这里置回 true 才能恢复** ✓ ——
+        // 否则**用户断过一次之后，终端就再也不会自动重连了** ✗（"只关不开"是这类补丁的典型缺口 ✓）。
+        autoReconnect = true
         AirClient.reconnectDevice(id)
         connectTarget = id
         connectError = ""
@@ -3357,14 +3658,41 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 终端取一个新连接码。所以先问一句——误触一下就得跑一趟电脑，代价太大。
         askConfirm(
             title = "断开连接？",
-            body = "断开后本机的授权会被撤销——" +
-                "下次连接需要去执行端那个终端窗口取一个新的连接码。" +
+            // ⚠️ 措辞与下面 `status` 那句【同一口径】✓（2026-09-26 修 ✓）：
+            // 执行端用 `--pin` 启动时给的是**永久码** ✓（不过期、不轮换 ✓）⇒
+            // 断开撤销的是【设备授权】，码本身没变 ✓ ⇒ 不能无条件说"去取一个新码" ✗
+            //（那句只对临时码成立 ✓）。同一个事件的两句话，别只改一句 ✓。
+            body = "断开后本机的授权会被撤销——下次连接需要重新确认；" +
+                "如果用的是临时码，还要回执行端那个终端窗口取一个新的。" +
                 "（如果只是想重连，点「重新连接」就好，那个不影响授权。）",
+            // ⚠️ **按钮保持 2 字** ✓（2026-09-26 改回来 ✓）——
+            // 曾按"确认按钮要重述动作和对象"那条规则改成「断开连接」✓，
+            // **而按钮宽度是固定值**（`Ds.Size.actionBtnW = 56f` ✓，见 Ds.kt:235 ✓）
+            // ⇒ **四字在真机上被折成两行** ✗（§62 有实拍 ✓）。
+            // 另外六处确认按钮**全是 2 字**（删除／清空／连接／忘掉 ✓）⇒ 这才是本项目的惯例 ✓。
+            // ⇒ 那条规则的本意是"**别用 OK／Yes／Confirm 这种没信息的词**" ✓，
+            //   而「断开」**有信息** ✓，**对象由标题「断开连接？」承担** ✓（就在它正上方 ✓）。
             confirmLabel = "断开",
         ) {
+            autoReconnect = false      // ⚠️ 先关掉自动重连，否则终端会自己连回来 ✗（见该字段注释 ✓）
+            // ⚠️⚠️ **常驻状态必须有人负责清除** ✓✓（2026-09-26 修 ✓）：
+            // 断开后界面一度【自相矛盾】✗ —— 一边写「已断开，并撤销了本机授权」✓，
+            // 一边还挂着「终端已连接 10.0.2.2:18080」✗（那是终端/屏幕视图早先报上来的 ✓，
+            // 而**没有任何人在断开时清它** ✗ ⇒ 它就永远挂着 ✓）。
+            // ⚠️ 这与 round 146"看门狗消息不复位"是**同一类错误** ✗ ——
+            // **凡是常驻显示的状态，都要在这里点名"谁负责清除"** ✓。
+            screenNote = ""
+            terminalStatus = ""
             AirClient.disconnectAndRevoke(id)
             if (connectTarget == id) connectPhase = ConnectPhase.IDLE
-            status = "已断开，并撤销了本机授权。下次连接要用执行端上的新连接码。"
+            // ⚠️⚠️ **这句原来只对【临时码】成立** ✗（2026-09-26 修 ✓）：
+            // 原文是「…下次连接要用执行端上的新连接码。」✗ —— 可执行端用 `--pin` 启动时
+            // 给的是**永久码** ✓（不过期、不轮换 ✓）⇒ **断开撤销的是【设备授权】，码本身没变** ✓。
+            // 实测：断开后用【同一个码】重连，直接「已授权设备」连上了 ✓ ⇒ 那句会误导用户
+            //（他会以为码变了、跑去执行端找新码 ✗）。
+            // ⇒ 改成**两种模式都成立**的说法 ✓（与 round 344 手机端那句同一个处理 ✓）。
+            status = "已断开，并撤销了本机授权。下次连接需要重新确认；" +
+                "如果用的是临时码，还要回执行端取一个新的。"
         }
     }
 
@@ -4044,6 +4372,9 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
             // ⚠️ 用 ctx.tokenFor（它会订阅"令牌版本号" ✓）—— 直接 loadDeviceToken 的话，
             // 令牌**后来才存下来**时这个 attr 块不会再跑 ✗ → 终端永远拿那个被用掉的码去重试 ✗
             token(ctx.tokenFor(ctx.activeHost, ctx.activePort))
+            overlayOpen(ctx.pendingConfirm != null)
+            connected(ctx.connected)      // 连着时 Back 只退后台、不退出（见 AirTerminalAttr.connected ✓）
+            autoReconnect(ctx.autoReconnect)   // 主动断开后不再自动重连（见该 prop 的注释 ✓）
         }
         event {
             // 通道自己的状态（「终端已连接/已断开」）单独放，
@@ -4144,8 +4475,18 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
         }
         // 拿住控件引用：缺「辅助功能」时要请它去**执行端**打开那一页设置
         // （开关在那台电脑上，手机这边做什么都没用）。做法同 `terminalRef`。
-        ref { ctx.screenRef = it }
+        ref {
+            ctx.screenRef = it
+            // ⭐ 进屏幕视图时**把记住的模式应用上** ✓（不然"上次选了光标，这次进来还是触摸" ✗）
+            it.view?.setInputMode(ctx.screenCursor)
+        }
         event {
+            // ⭐ **屏幕视图自己的状态消息** ✓✓（2026-09-26 加 ✓，修一个真洞 ✓）：
+            // 原来屏幕视图**没人接** `status` ✗ ⇒ 视图侧发出来的话（例如看门狗的
+            // 「画面卡住了，正在重连…」✓）**发出去就丢了** ✗ —— 只有 device 推来的
+            // `screenStatus` 能显示 ✓。现在两条都落到 `screenNote`（它有现成的显示位 ✓）。
+            // ⚠️ 必须放在 `event { }` 里 ✓：`status` 声明在 `AirScreenEvent` 上 ✗（放块开头会 Unresolved ✓）。
+            status { ctx.screenNote = it }
             // 通道自己的状态（「终端已连接/已断开」）单独放，
             // 不覆盖顶栏那个连接状态——两者是两件事：
             // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
@@ -4160,6 +4501,7 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
                 ctx.screenCanOpenScreenSettings = it.canOpenScreenSettings
                 ctx.screenCanOpenSettings = it.canOpenSettings
                 ctx.screenCanType = it.canType
+                ctx.screenForeground = it.foreground
                 ctx.screenTypeReason = it.typeReason
             }
         }
@@ -5283,7 +5625,15 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
                         // 短句 + 手动换行：分栏后半屏只有 ~170dp 宽，
                         // 一整句会被裁成半截（实测："截图。点上面的…" 两头都没了）。
                         // 窄容器里靠自动换行不可靠，宁可自己断行。
-                        text("还没有截图\n点上面「现在截屏」")
+                        // ⚠️ **路径要说全** ✓✓（2026-09-26 修 ✓）：原先写的是
+                        // 「点**上面**「现在截屏」」✗ —— 可那个按钮在 **☰ 面板【里面】** ✓，
+                        // 面板默认关着时**"上面"什么都没有** ✗（实测裁图确认 ✓）。
+                        // 用户照着提示找不到东西，是本项目最忌的那种"指了个到不了的地方" ✗。
+                        // ⚠️⚠️ **别用 `☰` 这个字符** ✗✓（2026-09-26 实测 ✓）：写成「点 ☰ 里的…」，
+                        // 屏幕上渲染出来是「点**三**里的…」✗ —— 那个符号**字体里没有字形** ✓
+                        // （app 左上角那个是**画出来的图标** ✓，不是文字 ✓）。
+                        // ⇒ 文案里**只用汉字** ✓，别依赖符号字形 ✓。
+                        text("还没有截图\n点左上角菜单 → 现在截屏")
                         fontSize(12f)
                         color(Ds.Color2.textDim)
                         textAlignCenter()
@@ -5678,9 +6028,17 @@ private fun friendlyConnectError(raw: String): String = when {
         raw.contains("Failed to parse HTTP response", ignoreCase = true) ||
         raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ->
         "连接码不对，或者已经失效。\n\n" +
-            "连接码 3 分钟自动换一次，用过一次也立刻作废。\n\n" +
+            // ⚠️⚠️ **这里【不能写死"3 分钟自动换一次"】** ✗✗（2026-09-26 修 ✓）：
+            // 执行端用 `--pin` 启动时给的是**永久码** ✓（不过期、不轮换、用多少次都不作废），
+            // 只有**不带 `--pin`** 时才是真正的临时码 ✓（3 分钟过期、用一次作废）。
+            // 两种模式都可能遇到 ⇒ 这句话必须【两种模式下都成立】才行 ✓。
+            // 同理后面那句"按一下回车可以立刻换一个新的"也只对临时码成立 ✗
+            //（永久码时按回车不换码 ✓ —— 见 `Main.kt` 的 `if (!pin.isFixed) pin.refresh()`）。
+            // 实测：执行端跑 `--pin 1808` 时，用错码连它会弹出"3 分钟自动换一次"，与事实不符 ✗。
+            "以【执行端窗口里最新显示的那个】为准。\n\n" +
             "去看你启动执行端的那个终端窗口——最新那串就显示在里面" +
-            "（图省事就直接扫它上面的二维码）。在那个窗口里按一下回车可以立刻换一个新的。"
+            "（图省事就直接扫它上面的二维码）。\n" +
+            "如果它是临时码，在那个窗口里按一下回车就会换一个新的。"
     // 等待服务端批准 —— 这条**必须说清"现在该去做什么"**。
     //
     // 用户此时看到的是"连不上"，而真实情况是：**请求已经送到执行端了，

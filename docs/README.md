@@ -34,6 +34,13 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [app-client.md](app-client.md) | Kuikly 控制端客户端（Android）：结构、设计依据、构建验证 | 开发者 |
 | [kuikly-h5-feasibility.md](kuikly-h5-feasibility.md) | ⛔ 已否决的 H5 验证路径记录（非产品路线，留作 spike 存档） | 历史追溯 |
 | [archive/raw-talk.md](archive/raw-talk.md) | 原始讨论稿存档（代号 JacJac，未加工） | 历史追溯 |
+| [windows-dev.md](windows-dev.md) | **在 Windows 上开发**：bundle 直传、CRLF 坑、JDK 17、双仓库与 ssh 差异（和 mac 不一样）、本机编译、`--inject-probe` 注入自检 | 做 Windows 端的人 |
+| [windows-input-injection.md](windows-input-injection.md) | **Windows 注入调研**：RustDesk 怎么做（注入前切输入桌面 / 检查 `SendInput` 返回值），我们缺哪一层 | 做 Windows 端的人 |
+| [handover-windows.md](handover-windows.md) | **Windows 端交接单**：真凶与修法、已验过的清单、十二个实测坑、现成工具、下一步 | **接手 Windows 的人，先读这篇** |
+| [macos-permissions.md](macos-permissions.md) | **macOS 权限与更新惯例**：TCC 是**应用级**（按 bundle id ✓，RustDesk 源码判据 ✓）、它查哪三条权限、怎么装 LaunchDaemon、更新/单实例的行业惯例；**以及我们"裸 java"跑法的坑** | 做 macOS 端的人 |
+| [input-ux.md](input-ux.md) | **输入交互**：RustDesk 移动端怎么做（触摸/光标模式分开 ✓、隐藏输入框**差分**实现实时+退格 ✓、粘滞修饰键的按键行 ✓、两个 FocusNode 的焦点规则 ✓）＋**我们的现状与实现计划** | 做手机端输入的人 |
+| [testing.md](testing.md) | **测试与夹具**：五个视图（终端/屏幕/截图/省流量/转录）各自的**验证结论与判据** ✓ + **六条夹具纪律** ✓（别凭记忆猜 ☰ 面板状态 ✓、`uiautomator dump` 不会关面板 ✓、下结论前先裁图放大 ✓、别拿"日志里没失败"当成功 ✓、两个执行端会抢 ScreenCaptureKit ✓、chip 坐标用 dump 现取 ✓）|
+| [user-machine-issues.md](user-machine-issues.md) | **用户机器上的待处理事项**：不属于本项目代码、但会影响使用的问题 ✓（目前 1 条：**`/opt/homebrew/bin/brew` 被换成假脚本** ✗ ⇒ 这台机器上 `brew install` 会"假装成功"✓；含证据、时间线与官方修法 ✓）|
 
 ## 改了什么 → 该同步哪份文档 → 跑哪个守卫
 

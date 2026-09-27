@@ -71,6 +71,15 @@ class PinCode(
 
     val isFixed: Boolean get() = fixedCode != null
 
+    /**
+     * **这张码是不是"一次性"的** ✓✓（2026-09-26 加，用户定的策略要用 ✓）。
+     *
+     * 用户原话 ✓：「**永久码就不要同意就直接连接** ✓，**一次性的就每次连接都要同意** ✓」。
+     * 判据就在这儿 ✓：`--pin` 指定的是**永久码**（`isFixed=true` ✓，永不过期 ✓）；
+     * 随机生成的那种 **3 分钟过期** ✓（`isFixed=false` = 一次性 ✓✓）。
+     */
+    val isOneTime: Boolean get() = !isFixed
+
     /** 还剩多少毫秒；固定模式返回 [Long.MAX_VALUE]。 */
     fun remainingMs(now: Long = System.currentTimeMillis()): Long =
         if (isFixed) Long.MAX_VALUE else (state.get().issuedAt + ttlMs - now).coerceAtLeast(0L)

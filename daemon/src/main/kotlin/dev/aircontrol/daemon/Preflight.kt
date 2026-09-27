@@ -131,7 +131,21 @@ object Preflight {
         // 真机实测：psmux 明明装好了、`tmux -V` 手敲也通 ✓，启动横幅却还是"⚠️ 没有 tmux" ✗。
         // 这正是 [Tmux.executable] 的 KDoc 里点名的那个坑（"明明装好了却用不上"）✗。
         // 现在统一走那个访问器 ✓ —— 它认识托管路径 ✓、也认识 Windows 上的 `psmux.exe` ✓。
-        val hasTmux = runCatching { Tmux.executable() != null }.getOrDefault(false)
+        val hasTmux = runCatching {
+            // ⚠️⚠️ **别用裸 `tmux`** ✗✓（2026-09-26 修，用户实测：「当前服务端有 tmux，但是提示没有」✓）：
+                // 裸名字走的是**执行端自己的 PATH** ✗ —— 执行端常被 launchd / ssh / 计划任务拉起 ✓，
+                // 那种 PATH **极窄**（实测不含 `/opt/homebrew/bin` ✗），而 Apple Silicon 上
+                // Homebrew 的 tmux 恰好装在那儿 ✓ → 于是"装了也说没有" ✗✓。
+                // 用项目自己的解析器 ✓（它先查 PATH ✓，再补查 Homebrew / MacPorts 等常见位置 ✓，
+                // 并且会认我们自己随包带的那份 ✓）。用 `run { }` 是为了**放在表达式位置也成立** ✓。
+                run {
+                    val tmuxExe = dev.aircontrol.daemon.terminal.Tmux.executable(
+                        java.nio.file.Path.of(System.getProperty("user.home")),
+                    )
+                    tmuxExe != null &&
+                        ProcessBuilder(tmuxExe, "-V").redirectErrorStream(true).start().waitFor() == 0
+                }
+        }.getOrDefault(false)
 
         val publicList = realPublic?.let { listOf(it) } ?: emptyList()
 
