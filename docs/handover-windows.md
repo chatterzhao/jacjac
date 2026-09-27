@@ -412,3 +412,87 @@ base ⇒ fun connect(endpoint: String)
 
 ⇒ **④ 是最需要警惕的** ⚠️：**它不是"我的没了"，是"我的被对方超越了"** ✓ ——
 **而如果只看"谁改得多"就会判反** ✗。
+
+
+### ⭐⭐ 第 8~11 块 —— 两块"接口变更"，一块"各加各的"（`Tmux.kt` ＋ `Main.kt` 三块）
+
+#### 第 8 块 `Tmux.kt` 行~61：⚠️ **两边的 `onPath` 签名完全不同 —— 而正解是把两边【合起来】**
+
+```
+我 ✓：  // ⚠️ 要返回解析出来的那个路径（2026-09-26 修）：原来这里 `?.let { "tmux" }`
+        // 把刚解析出的绝对路径又丢回成裸名字 —— 进程 PATH 很窄时，拿到的名字跑不起来。
+        return onPath()
+        fun onPath(): String? {                                   ← ⭐ 无参
+            if (PtySession.findOnPath(name = "tmux", path = System.getenv("PATH"), …)) return "tmux"
+            val extra = listOf("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/bin")
+            for (dir in extra) { val f = File(dir, "tmux"); if (f.isFile && f.canExecute()) return f.absolutePath }
+            return null
+        }
+
+对方 ✓：val names = if (windows) listOf("psmux", "pmux", "tmux") else listOf("tmux")   ← ⭐ Windows 上找三个名字
+        return names.firstOrNull { onPath(it, windows) != null }                      ← ⭐ onPath 带参
+```
+
+**⇒ 这一块【不能选一边** ✗ —— **两边的能力是不同的** ✓：
+
+| | 我有的 | 对方有的 |
+|---|---|---|
+| **多名字** ✓ | ✗ | **`psmux` / `pmux` / `tmux`** ✓（**Windows** ✓） |
+| **补查常见位置** ✓ | **`/opt/homebrew/bin` 等五处** ✓（**macOS** ✓） | ✗ |
+| **返回绝对路径** ✓ | ✓ | （**靠 `onPath` 内部** ✓） |
+
+⇒ **正解** ✓：**用对方的签名 `onPath(name, windows)`** ✓ ＋ **把我那五处补查搬进它** ✓。
+（**两边都是真需求**：**他在 Windows 上要认 `psmux`** ✓，**我在 macOS 上要认 Homebrew** ✓。）
+
+#### 第 9 块 `Main.kt` 行~1694：典型的**各加各的** ⇒ 两个都要
+
+```
+我 ✓：  // ⭐ 客户端主动来要状态：执行端 attach 时推的那帧能力状态，可能早于客户端读取循环就绪 ⇒ 丢了
+        // ⇒ App 的 canClick 恒为 false ⇒ 触摸被 onTouchEvent 第一道门吞掉
+        // ⇒ 客户端补发 {"type":"state?"} ⇒ 这里顺手再推一次，彻底绕开时序
+        if (text.contains("state?")) runCatching { sendScreenState() }
+        handleScreenControl(text, streamer)
+
+对方 ✓：// ⚠️⚠️ 单帧处理失败不能带走整条通道：循环里一抛异常，后面的输入帧就全丢
+        // 表症是"点一下还能用、之后点哪儿都没反应"，而且两端都不报错
+        runCatching { handleScreenControl(text, streamer) }
+            .onFailure { println("[daemon] /screen 控制帧处理失败（通道继续，这一帧丢掉）：$it") }
+```
+
+⇒ **正解：两个都要** ✓ —— **改的是同一个调用点的前后，加的是两样不同的东西** ✓。
+
+#### 第 10 块 `Main.kt` 行~3647：**各加各的启动参数** ⇒ 两个都要
+
+```
+我 ✓：    --inject-probe（注入自检，一次性；会动光标所以做成开关而不是开机就跑）
+对方 ✓：  --home 要先认 ＋ --log <文件>（再留一份能 grep 的存档；Windows 双击 .bat 时输出只活在窗口里）
+```
+
+⇒ **完全不重叠** ✓ ⇒ **两个都要** ✓。
+
+#### 第 11 块 `Main.kt` 行~4012：⚠️ **又是接口变更** —— 得查定义
+
+```
+我 ✓：  rotatePinOnExpiry(port, pin) { server.closeSessionsByCred(setOf(CredKind.ONE_TIME), "一次性连接码已失效") }
+        watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate())          ← 3 个参数
+        （用户原话："一次性的一旦提示失效就要断开" ✓ —— 这段功能是用户要求的 ✓）
+
+对方 ✓：… Preflight.printConnectionNotes(pre) ／ section("本机状态") ／ 四行 println（状态目录/工作目录/接入层/会话）
+        rotatePinOnExpiry(port, pin)                                                      ← ⭐ 无 lambda
+        watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate(), port)     ← ⭐ 4 个参数（多了 port）
+```
+
+⇒ **这里要做两件事** ✓：
+**（a）查 `rotatePinOnExpiry` 和 `watchStdinForRefresh` 的三态签名** ✓
+（**我的 lambda 版和对方的无 lambda 版，哪个是 main 上的** ✓）；
+**（b）我的 `closeSessionsByCred` 那段【功能要保住** ✓（**用户明确要求过** ✓），
+**必要时挪到对方那套签名能接受的位置** ✓；
+**（c）对方那四行 `println`（状态目录／工作目录／接入层／会话）保留** ✓。
+
+### 进度与待办
+
+**已定 11 / 18 块** ✓（**上面 4 块 ＋ 前面 7 块** ✓）。**还剩** ✓：
+**`WindowsHostInput.kt` 五块**（**最难，两边都大改** ⚠️）＋ **`docs/roadmap.md` 一块**（**纯追加，两个都留** ✓）。
+
+**下一轮必须先查的签名** ✓（**第 11 块卡在这里** ✓）：
+`rotatePinOnExpiry` ／ `watchStdinForRefresh` ／ `Tmux.onPath` 的**三态定义与调用点** ✓。
