@@ -113,3 +113,82 @@ D:\code\aircontrol.bundle    git bundle（可再 clone ✓）
 我的临时大文件清了 ✓、**没有留下任何会自动跑的东西** ✓。
 ⚠️ 唯一要留意：我最后一次清理时，`taskkill` 报成功但进程还在 ✓ ——
 **接手后先 `tasklist | findstr java` 看一眼**有没有残留 ✓（我后来补杀了 ✓）。
+
+
+---
+
+## 附：回传那条线怎么走（2026-09-26 实测，双方都该按这个来 ✓）
+
+### 事实：Gitee 上现在只有一条分支
+
+```
+git fetch gitee-mac --prune 的输出（真实抓取 ✓）：
+  - [deleted]  (none)  -> gitee-mac/handover-mac      ← 旧交付通道，已被删
+  - [deleted]  (none)  -> gitee-mac/main              ← 旧的文档镜像，已被删
+  * [new branch]  feat/windows -> gitee-mac/feat/windows   ← 现在的回传通道
+```
+
+⇒ **分支的增删由【写的一方】决定** ✓ —— **读的一方只跟着 `fetch --prune` 走** ✓，
+**不要去删远程分支** ✗。
+
+### 为什么不该删（三个都实测过）
+
+1. **对方会自己删、自己建** ✓ —— 上面那次就是：两条旧的没了，新的来了。
+   你删它，等于替别人管他的写入端。
+2. **删了之后对方 push 会重建** ✓（技术上没错），
+   **但你就【看不见"这条线换过名字"** ✗ ——
+   这次是靠 `--prune` 的那三行输出才知道的。
+3. **删的语义是"这条线结束了"** ✓。对方**还在 push** ⇒ **没结束** ✗。
+
+⇒ **要清理就清理【本地** ✓：`git fetch --prune` 会把本地那些远程已不存在的
+remote-tracking ref 摘掉 ✓（**它不动你的任何分支** ✓）。
+
+### 正确流程（对方不提 PR 时就用这个）
+
+```bash
+# ① 拿最新 + 顺手清理，【并且要读它的输出】（换名/删分支都在这里显形）
+git fetch gitee-mac --prune
+
+# ② 先看对方加了什么 —— 【不盲合】
+git log --oneline main..gitee-mac/feat/windows
+git diff --stat $(git merge-base main gitee-mac/feat/windows) gitee-mac/feat/windows
+
+# ③ 预演冲突：【只写 object，不动工作区】
+git merge-tree --write-tree main gitee-mac/feat/windows | head -40
+#    退出码 0 = 干净；1 = 有冲突（冲突文件会在输出里列出来）
+
+# ④ 确认后才合
+git merge gitee-mac/feat/windows
+
+# ⑤ 解完冲突【跑守卫】—— 这是代替 PR 的 CI
+bash scripts/check-all.sh
+```
+
+### 不提 PR 时，必须用别的东西补上 PR 给的三件事
+
+| PR 提供 | 没有 PR 时怎么办 |
+|---|---|
+| **CI 跑守卫** ✓ | **合并前本地 `bash scripts/check-all.sh`** ✓ |
+| **合之前有人看 diff** ✓ | **自己先 `git diff --stat` 看一遍** ✓（步骤 ②） |
+| **评审记录** ✓ | **合并时写清"合了对方哪几条"** ✓ |
+
+### 2026-09-26 那次的真实数字（下次照这个量）
+
+```
+共同祖先 = b9105bc（2026-09-25 17:14）
+对方独有 = 52 条    我独有 = 702 条
+对方改了 89 个文件（6001 insertions / 1377 deletions）
+我改了   48 个文件
+【重叠 15 个】⇒ 预演合并【10 个文件冲突】✗
+
+重叠里包含：docs/roadmap.md、docs/verification-handbook.md、docs/README.md、
+           docs/deployment.md、docs/windows-dev.md、scripts/check-all.sh
+⇒ ⚠️ **文档和守卫脚本也撞** —— 所以"谁改哪些文件"最好有个约定，
+  否则每次合都要手工解十来个冲突。
+```
+
+### ⛔ 永远不要做的三件事
+
+- **`git push --force` 到对方在用的分支** ✗（他的本地会烂）
+- **`git rebase` 对方的分支** ✗（同上，而且下次他 push 必冲突）
+- **盲合** ✗（**这次就会撞 10 个文件** ✓）
