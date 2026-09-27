@@ -5770,3 +5770,44 @@ Warning: Activity not started, intent has been delivered to
 **深链（`onNewIntent`）到达时自动重试一次连接** ✓ ——
 判据：**扫码后不点任何按钮，界面自己从「连接失败」变成「已连接」** ✓，
 而执行端日志里出现 `<- ListAiProfiles` ＋ `/term attach` ✓。
+
+### ⭐ 根因（同轮查清 ✓，并**更正**了上面第一条的措辞 ✓）
+
+**不是"界面没收到新意图"** ✗ —— 链路每一环都是通的 ✓，实测可查 ✓：
+
+```
+onNewIntent ⇒ Thread { DeepLink.deliver(uri) } ✓
+DeepLink.deliver ⇒ onArrive != null ? 回调 : 存 pending ✓
+ConsolePage.created ⇒ DeepLink.onArrive = { setTimeout { handleDeepLink(uri) } } ✓
+handleDeepLink ⇒ Connect ＋ 连接历史里有这台 ⇒ pair() ✓
+```
+
+**真根因在 `pair()`** ✗✓：**它是一段 `connect()` 的复制品，而少了一步** ✓。
+
+```kotlin
+// pair()（深链走这条）—— 原来
+pendingSave = ConnEntry(...)
+connectTarget = ...; connectError = ""; connectPhase = CONNECTING
+status = "连接中 …"; setTimeout { 超时 ⇒ FAILED }
+// ⇒ ⚠️ 没有 autoReconnect = true，也【没有把上一次的失败状态清掉】
+
+// retryConnect()（「重试」按钮走这条）—— 它能成
+connectPhase = ConnectPhase.IDLE      // ← ⭐ 就差这一步
+connect()
+```
+
+⇒ **同一个目标第二次收到深链时** ✓：`AirClient.addDevice` 对**同一 `host:port` 是幂等的** ✓
+（代码注释自己写着「重复点「配对」是幂等的」✓）⇒ **没有任何东西去触发重连** ✗ ⇒
+状态停在 `CONNECTING` ⇒ 看门狗把它判成 `FAILED` ⇒ **界面显示「连接失败」** ✓ ——
+**而执行端那边一个新连接都没有** ✓（判据：`<- ListAiProfiles` 没有新增 ✓）。
+
+**而用户手点「重试」就好了** ✓ —— 因为 `retryConnect()` 会先置 `IDLE` ✓。
+
+### 修法：**两条路合成一条**
+
+`pair()` 回填完字段后**直接调 `connect()`** ✓，不再自己写一遍 ✓。
+⇒ 复制品最容易出的就是这种「**看着一样、少一句**」的错 ✗✓，**而它不在编译期露** ✗。
+
+⚠️ **状态** ✓：**代码已改、`:shared:compileDebugKotlinAndroid` 编译通过** ✓；
+**而"扫码后不用点重试"这条判据【还没在模拟器上验** ✗（要重编 APK 再装 ✓）——
+**下一轮验它** ✓，**验过之前不算完成** ✗。

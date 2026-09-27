@@ -3750,20 +3750,25 @@ internal class ConsoleCtx(private val pagerId: String) {
         AirClient.addDevice(
             Device(id = info.deviceId, name = info.host, host = info.host, port = info.port, pin = info.pin, fp = info.fp),
         )
-        // 扫码/粘贴这条路也**连上才落库**（跟手填表单一致）
-        pendingSave = ConnEntry(info.host, info.port, info.pin, fp = info.fp)
-        // 粘贴/扫码这条路同样要有"连接中"的反馈
-        connectTarget = info.host + ":" + info.port
-        connectError = ""
-        connectPhase = ConnectPhase.CONNECTING
-        status = "连接中 $connectTarget …"
         settingsOpen = false
-        setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
-            if (connectPhase == ConnectPhase.CONNECTING) {
-                connectPhase = ConnectPhase.FAILED
-                connectError = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
-            }
-        }
+        // ⚠️⚠️ **回填完就直接走 `connect()`，别在这里自己再写一遍** ✗✓（2026-09-27 修 ✓）。
+        //
+        // 原来这里是一段**和 `connect()` 几乎逐行相同**的复制品 ✓：
+        // `AirClient.addDevice` ＋ `pendingSave` ＋ `CONNECTING` ＋ 一个超时看门狗 ✓ ——
+        // 看起来一样，**但少了 `connect()` 里那句 `autoReconnect = true`** ✓，
+        // 而且**它没把上一次的失败状态清掉** ✗。
+        //
+        // 后果实测过（模拟器 ✓）：**同一个目标【第二次】收到深链时不会重连** ✗ ——
+        // 界面停在「连接失败」，而执行端日志里**一个新连接都没有** ✓
+        //（判据：`grep '<- ListAiProfiles' daemon.log` 没有新增 ✓）。
+        // 用户得自己想到去点那个「重试」按钮 ✓ ⇒ 扫码之后还得多点一下 ✓。
+        //
+        // 而「重试」按钮走的是 `retryConnect()` ⇒ **先把 `connectPhase` 置回 `IDLE`** ✓
+        // ⇒ 再 `connect()` ✓ —— 它能成，靠的正是**这里缺的那一步** ✓。
+        //
+        // ⇒ 现在两条路合成一条：回填 → `connect()` ✓。
+        //   复制品最容易出的就是这种「看着一样、少一句」的错 ✗✓，而它**不在编译期露** ✗。
+        connect()
         // 故意不清空输入框：Kuikly 的 Input 不会同步外部改值（ref {} 只在创建时执行一次），
         // 清了状态反而会让「框里有串、状态是空」对不上。留着也正好让人看见刚才连的是哪儿。
         // 重复点「配对」是幂等的（addDevice 对同一 host:port 直接切焦点）。
