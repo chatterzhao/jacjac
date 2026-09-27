@@ -6030,3 +6030,55 @@ $ daemon setup
 ③ 缺的：本地那套界面还太"终端"（要人 SSH 上去敲菜单 ✓）
    ⇒ 而【"应用管理"该做得更好用】✓ 这件事，做在【服务端本地】✓，不是做在协议上 ✗
 ```
+
+## 九十五、⚠️ **第 1064 条的现状：我连判错三轮** ✓✓（2026-09-27 ✓）
+
+### 三次错判，逐条更正
+
+| 轮次 | 我写的 | 实际 |
+|---|---|---|
+| ① | 「加个协议消息调 `AiSetup.save` ⇒ 那颗 `+` 里就有东西了」 | ✗ **那正是一条 RCE 链** ✓（§94 ✓）|
+| ② | 「缺的是『一个应用多份配置互不干扰』」 | ✗ **它已经实现了** ✓（见下 ✓）|
+| ③ | ——（这轮才看清）| ✓ **核心机制全在** ✓，**缺的是「好用的入口」** ✓ |
+
+### ② 为什么错：**那条机制早就在，而且有测试守着**
+
+`AiProfile.configPathOf` 按**档案名**分目录 ✓，`aliasLine` 把环境变量**指向那个目录** ✓：
+
+```kotlin
+fun configPathOf(home, spec) = when (spec.tool) {
+    Tool.CLAUDE, Tool.OPENCODE -> dirOf(home, spec.name).resolve("config/settings.json")  // 单文件型
+    Tool.CODEX, Tool.CLINE     -> dirOf(home, spec.name).resolve("config")               // 目录型
+    Tool.DSH                   -> dirOf(home, spec.name).resolve("dsh")
+}
+fun aliasLine(home, spec) = "…\$HOME/${ROOT}/${spec.name}…"   // 每条别名指向【自己那个目录】
+```
+
+**每个工具用的是它自己的"指配置"开关** ✓ —— 实测（`AiProfileTest` ✓，`BUILD SUCCESSFUL` ✓）：
+
+```
+claude   ⇒ `claude --settings $HOME/.aircontrol/ai-auth/<档案>/config/settings.json` ✓
+codex    ⇒ `CODEX_HOME=$HOME/.aircontrol/ai-auth/<档案>/config` ✓（目录型 ✓）
+opencode ⇒ `OPENCODE_CONFIG …` ✓
+cline    ⇒ `--config …` ✓
+dsh      ⇒ `DSH_HOME` ＋ profile ✓
+```
+
+⇒ **这正是用户说的那件事** ✓✓：
+> 「一个 claude 可以配 openai 一份、deepseek 一份，**通过 alias 设置对应的配置文件就不互相干扰**」✓
+
+⇒ **已实现** ✓，**有 14 条测试守着** ✓，**全绿** ✓。
+
+### ③ 那第 1064 条**到底缺什么**（重新盘一遍 ✓）
+
+```
+✅ 核心机制：一应用多份配置、互不干扰            —— 已实现 ✓（configPathOf + aliasLine + 14 条测试 ✓）
+✅ 服务端本地写入路径：建档案/写配置/同步别名      —— 已实现 ✓（`daemon setup`，实测能跑 ✓）
+✅ 手机端读 ＋ 选：设备行那颗 `+`                —— 已实现 ✓（§93 ✓）
+✗ 缺 ①：`templates/` 目录不存在                 —— `config-templates.md` 说的那套"TOML 模板 → 表单"没落地 ✗
+✗ 缺 ②：手机上看不到「装了哪些 CLI」              —— 只看得到「已建的档案」，那是两件事 ✗
+✗ 缺 ③：本地那套菜单要 SSH 上去敲                —— "好用"这件事没做在界面上 ✗
+```
+
+⇒ **所以第 1064 条不是"从零做"，也不是"补一个核心机制"** ✓ ——
+**是"给已经能用的东西装一个像样的门面"** ✓。**而门面做在服务端本地** ✓（§94 的安全边界 ✓）。
