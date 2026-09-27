@@ -616,12 +616,20 @@ class DaemonServer(
     /**
      * 结构化会话的落盘记忆 ✓（2026-09-27 加 ✓）。
      *
-     * ⚠️ **懒建**：`userHome()` 读的是 `user.home` 系统属性 ✓，
-     * 而 `--home` 是**在 main 里改那个属性**的 ✓（所以不能在这里求值 ✗ ——
-     * 类初始化时 `--home` 还没处理 ✓）。
+     * ⚠️⚠️ **必须用 `InstanceHome.path()`，不能用 `userHome()`** ✗✓
+     * —— 这是我实测踩到的 ✓：
+     *
+     * `userHome()` 读的是 `user.home` 系统属性 ✓，而 **`--home` 并不改那个属性** ✗
+     *（它调的是 `InstanceHome.set(…)` ✓，见 main 里的处理 ✓）。
+     * ⇒ 用 `userHome()` 的结果是：**会话记忆写到了用户家目录** ✗
+     *（实测出现了 `/Users/zhaoyu/acp-session.json` ✓）——
+     * **跑到服务端自己的目录之外去了** ✗，那是真错 ✓。
+     *
+     * ⚠️ 还要 **`by lazy`** ✗✓：`InstanceHome.set(…)` 是在 `main()` 里做的 ✓，
+     * 类初始化时它还没跑 ✓。
      */
     private val sessionStore: dev.aircontrol.daemon.agent.acp.AcpSessionStore by lazy {
-        dev.aircontrol.daemon.agent.acp.AcpSessionStore(userHome())
+        dev.aircontrol.daemon.agent.acp.AcpSessionStore(dev.aircontrol.daemon.InstanceHome.path())
     }
 
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */

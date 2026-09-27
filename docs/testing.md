@@ -7065,3 +7065,49 @@ opened.sessionId?.let { sessionStore.remember(Entry(spec.command, it, agentCwd()
 
 **⚠️ 也别反过来** ✗：**手动过了一次就认定守卫在骗人** ✗ ——
 **要跑第二遍才算数** ✓（**这次就是这么确认的** ✓）。
+
+## 一百一十六、🎉 **执行端重启后真的接上了** ✓✓（2026-09-27 ✓）
+
+### 判据与实测
+
+```
+① 建会话 ⇒ 落盘：
+     /tmp/mac-ac-home2/acp-session.json（129 字节 ✓）
+     {"command":"opencode","sessionId":"ses_f1d2e5e73ffezBty44hKjujxe5","cwd":"…/AirControl-dev"}
+     （而 ~/acp-session.json 【不在】✓ —— 见下面那个 bug ✓）
+
+② 杀 daemon + 重起（同一个 --home ✓）⇒ 连手机 ⇒ 点 OpenCode：
+
+     [acp] 存过一次会话，试试接上：ses_f1d2e5e73ffezBty44hKjujxe5   ← 读到了 ✓
+     [agent] -> session/load (id=2)                                  ← 发了 ✓
+     [agent] <- session/load 有回应了 ✓                               ← 回了 ✓
+     [acp] 用 session/load 接上了：ses_f1d2e5e73ffezBty44hKjujxe5     ← ⭐⭐⭐
+     05:24:11 ACP 会话就绪：id=ses_f1d2e5e73ffezBty44hKjujxe5        ← 同一个 id ✓
+```
+
+**⇒ 从 §107（"会话恢复没做"）追到这里，闭环了** ✓✓。
+
+### ⚠️ 而中途**抓到一个真 bug** ✗✓（**判据是"东西写到了不该写的地方"** ✓）
+
+**第一次验的时候**：`--home` 目录下**没有** store ✓，
+而**全盘一找，它在 `~/acp-session.json`** ✗ —— **跑到用户家目录去了** ✗。
+
+**根因** ✓：我把 `--home` 当成了"改 `user.home` 系统属性" ✗ ——
+**而它调的是 `InstanceHome.set(…)`** ✓（`Main.kt:3777` ✓）；
+`userHome()` 读的是 `System.getProperty("user.home")` ✓ ⇒ **两者根本不是一个东西** ✗。
+
+```kotlin
+// 错 ✗
+AcpSessionStore(userHome())
+// 对 ✓
+AcpSessionStore(InstanceHome.path())
+```
+
+**⇒ 这个 bug 的表现是"功能看起来完全正常"** ✗✓ ——
+**只是文件写错了地方** ✓，**而那是最容易蒙混过关的一类** ✗。
+
+#### 📌 记住
+
+**"写到哪儿"也要有判据** ✗✓ —— 这次是因为**多看了一眼 `ls` 的输出**（空的 ✓）才发现的 ✓。
+**如果我只验"日志说接上了"** ✗，**这个 bug 会一直留着** ✓
+（**功能能用 ✓，而它在用户的 home 里拉了个文件** ✗）。
