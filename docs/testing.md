@@ -6906,3 +6906,80 @@ initialize → session/load(sessionId) ⇒ 看它是【成功】还是【报错�
    而是落在 opencode 自己的存储里 ✓ ⇒ **执行端重启后还能用** ✓。
 
 **⇒ 第二步（§112 那三件事）现在【可以放心做了** ✓。
+
+## 一百一十四、§108 第二步**第一件事做完**：`AcpSession` 支持恢复 ✓（2026-09-27 ✓）
+
+### 改了什么
+
+```kotlin
+suspend fun open(
+    …,
+    /** 要接着哪一轮（null = 开新的）。**执行端重启后还能继续**的关键。 */
+    resumeSessionId: String? = null,
+): AcpSession
+```
+
+```kotlin
+// 先试恢复；失败就退回新开（只记一行日志，不打断 ✓）
+val resumed: JsonObject? = resumeSessionId?.let { sid ->
+    try { peer.request("session/load", {sessionId, cwd, mcpServers}, 60_000).jsonObject }
+    catch (e: Exception) { println("[acp] session/load 没成（$sid）：… ⇒ 退回新开 ✓"); null }
+}
+
+val created: JsonObject = if (resumed != null) {
+    println("[acp] 用 session/load 接上了：$resumeSessionId")
+    resumed
+} else {
+    try { peer.request("session/new", …).jsonObject }
+    catch (e: JsonRpcException) { /* 未登录那条翻译保留 ✓ */ }
+}
+// 恢复时 agent 可能不回 sessionId ⇒ 用传进来那个兜底 ✓
+session.sessionId = created["sessionId"]?.… ?: resumeSessionId ?: error(…)
+```
+
+**`:daemon:compileKotlin` 退出码 0** ✓。
+
+### ⚠️ 而这一改**踩了一串坑**（**都值得记** ✓）
+
+**① `runCatching { peer.request(…) }` 编译不过** ✗✓ ——
+**它的 lambda 不是 `suspend`** ✓，而 `peer.request` 是 suspend ✓。
+**而编译器【不这么说** ✗ —— 它报的是：
+
+```
+AcpSession.kt:320:15 Unresolved reference 'catch'.
+Main.kt:7:40    Unresolved reference 'AcpApproval'.
+Main.kt:2459:28 Unresolved reference 'AcpApproval'.
+```
+
+⇒ **一堆"找不到 catch"、"找不到 AcpApproval"** ✗ ——
+**而 `AcpApproval` 明明在同一个文件的 602 行** ✓（`grep` 一下就看见了 ✓）。
+**⇒ 这些是级联错误** ✗✓，**根因在第一行** ✓。
+
+**② 一个"修不好就重写"的判断** ✓ ——
+我先按"补括号"的思路修了两轮（**删一个 `}`、再补一个 `}`** ✗），
+**而括号差从 1 变 0 了、错误一点没变** ✗ ⇒ **说明不是括号问题** ✓。
+**换成"先算再 try"的写法之后一次就过** ✓：
+
+```kotlin
+val created: JsonObject = if (resumed != null) { resumed } else { try { … } catch { … } }
+```
+
+**⇒ 同一个逻辑，写法换了就没有嵌套的 `try` 套 `if`** ✓ ——
+**读起来也清楚得多** ✓（**"先算再 try"比"try 里套 if"好读** ✓）。
+
+### 📌 记住两条
+
+1. **Kotlin 的级联错误会指到别的文件去** ✗✓ ——
+   **看到"某个明明存在的符号找不到"时，先怀疑【前面】有语法错** ✓，**别去改那个符号** ✗。
+2. **括号差能算，但它只证明"数量对"，不证明"位置对"** ✗✓ ——
+   这次差从 1 修到 0 而错误不变 ✓ ⇒ **数量对 ≠ 结构对** ✓。
+
+### 还差什么（**下一步** ✓）
+
+```
+① 落盘：执行端把 {command, sessionId, cwd} 写到 home 下（原子写 ✓）—— 【没做】✗
+② 调用方把 resumeSessionId 传进来（openAcpClient ⇒ AcpClient.open ⇒ AcpSession.open）—— 【没做】✗
+   ⇒ 现在这个能力【还没接上】，只是"函数支持了" ✓
+```
+
+**⚠️ 别把"函数支持了"当成"功能好了"** ✗✓ —— **这正是 §105/§109 那两条教训** ✓。
