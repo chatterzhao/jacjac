@@ -512,3 +512,67 @@ Linux 是 GNU sed（`-i` 不带），**写错一个 `.zshrc` 就烂了**。
 **为什么必须扩写**：原来那条**假设 CLI 已经装好了**。但对真实用户
 （教师、职员）来说，**「装 CLI」和「配 API Key」才是真正的门槛**——
 跨不过这一步，「一键切换智能体」根本无从谈起。
+
+---
+
+## 6. Windows / psmux：tmux 配置怎么落（2026-09-26 ✓✓✓✓✓）
+
+**背景** ✓：Windows 上**没有 tmux** ✗ —— 那边装的是
+[psmux](https://github.com/psmux/psmux) ✓（WinGet 包 `marlocarlo.psmux` ✓），
+**并且它装了一个 `tmux.exe` 别名** ✓ ⇒ **在 Windows 上敲 `tmux`，跑的是 psmux** ✓。
+
+### ⚠️ 第一个坑：psmux 的配置搜索顺序**和 tmux 不一样** ✗
+
+| | 按顺序找，**第一个找到的就停** |
+|---|---|
+| **tmux** | `~/.tmux.conf` → `~/.config/tmux/tmux.conf` → `/etc/tmux.conf` ✓ |
+| **psmux** | **`~/.psmux.conf` → `~/.psmuxrc` → `~/.tmux.conf` → `~/.config/psmux/psmux.conf`** ✓ |
+
+⇒ **两条结论** ✓：
+1. **psmux 【会读 `~/.tmux.conf`】** ✓ ⇒ **我们那套布置在 Windows 上【不用改路径】就生效** ✓（**实测见下** ✓）；
+2. ⚠️ **但谁要是新建了 `~/.psmux.conf`，`~/.tmux.conf` 就【不再被读】** ✗ ⇒
+   **AirControl 那块会【静默失效** ✗。⇒ **所以：不要在 Windows 上随手建 `~/.psmux.conf`** ✓；
+   **真要建，第一行必须是 `source-file ~/.tmux.conf`** ✓。
+
+### ⭐ 实测（winos-c，psmux 3.3.8 ✓）
+
+```
+psmux -V                     ⇒ tmux 3.3.8 psmux 3.3.8 (66cf613 2026-08-18)
+~/.tmux.conf                 ⇒ 标记块 3 行 + 块外的 psmux 专属项
+~/.aircontrol/tmux.conf      ⇒ 2078 字节，合法 UTF-8，LF 行尾（AirControl 生成的那份）
+psmux show-options -g -v …   ⇒ 六条【全部生效】✓
+```
+
+**⇒ 关键一条** ✓：**`source-file ~/.aircontrol/tmux.conf` 里的 `~`，psmux 【会展开】** ✓
+（**文档只承诺 `PSMUX_CONFIG_FILE` 的 `~` 会展开** ✗ ⇒ **这条是【实测出来的** ✓）。
+
+### ⚠️ 第二个坑：**`bind -n WheelUpPane …` 在 psmux 上【无效** ✗
+
+`TmuxConfig.settings()` 里那条 ✓：
+```
+bind -n WheelUpPane if-shell -F -t = "#{mouse_any_flag}" "send-keys -M" "if -Ft= '#{pane_in_mode}' …"
+```
+**那个键名是 tmux 的特殊键** ✗ ⇒ **psmux 不认** ✓
+（**实测：`psmux list-keys` 共 63 行，里面【没有 WheelUpPane** ✗，**而其余六条设置都生效** ✓）。
+
+**psmux 的等价物是它自己的选项** ✓：
+```
+set -g scroll-enter-copy-mode on     # 默认就是 on ✓，显式写一遍免得将来版本改默认
+```
+
+⇒ **所以 Windows 上要补这一条** ✓（**放在 `~/.tmux.conf` 的【标记块之外】** ✓，见下）。
+
+### ⭐ 三个文件的分工（Windows 与 macOS 一致 ✓）
+
+| 文件 | 谁管 | 能不能手改 |
+|---|---|---|
+| `~/.aircontrol/tmux.conf` | **AirControl 生成** ✓ | ❌ **改了会被覆盖** ✗ |
+| `~/.tmux.conf` 的**标记块内** | **AirControl** ✓（`# >>> airctl managed >>>` … `# <<< airctl managed <<<` ✓） | ❌ |
+| `~/.tmux.conf` 的**标记块外** | **人** ✓ | ✅ **平台专属项写这儿** ✓ |
+
+### ⚠️ 未验的一件事（如实记 ✗）
+
+**`default-terminal "screen-256color"` 在 Windows 上会不会碍事** ✗ ——
+它设的是 **pane 里的 `TERM` 环境变量** ✓。**Windows 原生程序不看 `TERM`** ✓，
+**但 Git Bash 里的 ncurses 程序会看** ✓（**Git 自带 terminfo，含 `screen-256color`** ✓）
+⇒ **推测无害，但【没实测过** ✗（**要验得在 pane 里跑 `infocmp` / `less`** ✓）。
