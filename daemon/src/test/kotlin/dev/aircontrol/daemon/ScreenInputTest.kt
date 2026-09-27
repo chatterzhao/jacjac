@@ -241,9 +241,24 @@ class ScreenInputTest {
      */
     @Test
     fun `CGPoint 必须按值传`() {
+        // ⚠️⚠️ **要断言的是【嵌套的 `CGPoint.ByValue`】，不是 `CGPoint` 自己** ✗✓
+        //（2026-09-27 修 ✓ —— 这条断言从 main 合进来时就是错的，**在 Windows 上也照样红** ✓）。
+        //
+        // 为什么 ✗：JNA 认的是「**名字正好叫 `ByValue` 的嵌套子类**」✓ ——
+        // 所以 `MacHostInput` 里声明的是
+        //     `open class CGPoint : Structure()`          // ← **不**实现 ByValue
+        //     `class ByValue : CGPoint(), Structure.ByValue`   // ← 这个才是按值的那份
+        // 而原来这里判的是 `isAssignableFrom(CGPoint::class.java)` ✗ ——
+        // `CGPoint` **故意**没有实现 `ByValue` ✓（它只是基类 ✓），
+        // 于是 `isAssignableFrom` 永远 false ✓ → **这条用例永远红** ✓✓，
+        // 而且它红的原因**跟它要守的那个坑毫无关系** ✗（典型的"判据写错了、不是产品错了" ✓）。
+        //
+        // 这条断言的价值不变 ✓：它守的是"按值传"这个**不可能靠跑一遍发现**的性质 ✓
+        //（单测里不注入真事件 ✓），只是要问对**哪一个类** ✓。
         assertTrue(
-            com.sun.jna.Structure.ByValue::class.java.isAssignableFrom(MacHostInput.CGPoint::class.java),
-            "CGPoint 少了 Structure.ByValue：JNA 会按引用传，坐标会错（Y 被吃掉）—— " +
+            com.sun.jna.Structure.ByValue::class.java
+                .isAssignableFrom(MacHostInput.CGPoint.ByValue::class.java),
+            "CGPoint.ByValue 少了 Structure.ByValue：JNA 会按引用传，坐标会错（Y 被吃掉）—— " +
                 "而 CGEventPost 不会报任何错",
         )
     }

@@ -36,7 +36,12 @@ mkdir -p "$TMP/dir"
 # `zip: command not found` → jar 没造出来 → 扫描器扫了个空目录 ✓ →
 # 报"**它放行了**"✗ —— 看起来像"安全闸被改弱了" ✓，而真相是**这项检查压根没跑** ✗。
 # 用 python 打（标准库 ✓，两个平台都有 ✓ —— 这个仓库的守卫本来就依赖 python ✓）。
-python - "$TMP/app/Demo.class" "$TMP/dir/daemon.jar" <<'PY'
+# ⚠️ 写 `python3` 而不是 `python` ✗✓（2026-09-26 修 ✓，macOS 上实测 ✓）：
+# **全仓约定是 `python3`** ✓ —— Windows 上 `python3` 往往不存在 ✗，由 `scripts/lib-os.sh`
+# 补一个同名函数顶上 ✓（见那里的注释 ✓）。而裸写 `python` 在 **macOS 上不存在** ✗ →
+# 这一行失败 → jar 没造出来 → 扫描器扫了个空目录 → 报"它放行了" ✗
+# —— 看起来像"**安全闸被改弱了**" ✗，和上面 `zip` 那个坑**一模一样** ✓。
+python3 - "$TMP/app/Demo.class" "$TMP/dir/daemon.jar" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as z:
     z.write(sys.argv[1], "Demo.class")

@@ -89,6 +89,23 @@ class AirScreenView : DeclarativeBaseView<AirScreenAttr, AirScreenEvent>() {
      * `Ctrl+C` / `Cmd+W` 更是完全不同的操作 ✗ —— 不带修饰键发出去，
      * 对面收到的就是**另一件事**（而且不报错 ✗）。
      */
+    /** ⭐ 输入模式：true = 光标模式（手指当触控板 ✓），false = 触摸模式（点哪点哪 ✓）。 */
+    fun setInputMode(cursor: Boolean) {
+        // ⚠️⚠️ **必须走 `performTaskWhenRenderViewDidLoad`** ✓✓（2026-09-26 修 ✓）：
+        // 原来直接 `renderView?.callMethod(...)` ✗ —— **视图还不存在时，`?.` 会静默地什么都不做** ✗，
+        // 而调用方（`useScreenCursor`）以为已经设好了 ✓：**面板高亮变了** ✓、**持久标志也存了** ✓，
+        // **唯独原生视图一无所知** ✗。
+        // ⇒ 用户"**先选光标模式、再切到屏幕视图**"时，拖动**变成滚动** ✗ ——
+        //   而界面明写着「拖动 = 移动光标」✗（2026-09-26 实测：执行端收到的是 `/screen 滚动` 而不是 `/screen 移动` ✓）。
+        //
+        // 这个包装器是**本项目既有的模式** ✓（`keyframe` ✓ / `screen-permission` ✓ / `key` ✓ 都这么发 ✓）：
+        // **视图已加载就立刻执行 ✓；还没加载就排队，等加载完再执行** ✓ ——
+        // 正好补上"设模式时视图还没在"这个缺口 ✓。
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("inputMode", """{"cursor":$cursor}""")
+        }
+    }
+
     fun sendKey(name: String, mods: List<String> = emptyList()) {
         if (name.isEmpty()) return
         // 有修饰键就发 JSON，没有就还是**裸名字**（老形态）——
@@ -183,16 +200,33 @@ class AirScreenEvent : Event() {
     fun input(handler: (ScreenInput) -> Unit) {
         register(EVENT_INPUT) {
             val o = it as? JSONObject
+            // ⚠️⚠️ **键名曾经对不上，这里必须读【嵌套】的** ✓✓（2026-09-26 修 ✓）：
+            // 执行端发的是 `{"click":{"available":…,"reason":…,"openSettings":…},
+            // "text":{…},"screen":{…}}` ✓（见 `screenStateFrame` ✓，字段名有单测钉着 ✓），
+            // 而这里原来读的是【扁平键】`canClick` / `clickReason` / `canType` … ✗ ——
+            // 执行端【从不发】这些键 ✓ ⇒ `optBoolean` 全部落到默认值 ✓
+            // ⇒ 界面永远认为"点不动、打不了"✗。
+            // 实测症状（round 349 复现 ✓）：屏幕区底下那行写着「只能看，点不动 ——」✗，
+            // 而**原生侧其实点得动** ✓（`AirScreenRenderView` 按嵌套读 ✓）⇒ 坏的只是那句话 ✓。
+            // 现在：**先读嵌套 ✓，读不到再退回扁平 ✓**（兼容历史发送方 ✓）。
+            val click = o?.optJSONObject("click")
+            val text = o?.optJSONObject("text")
+            val screen = o?.optJSONObject("screen")
             handler(
                 ScreenInput(
-                    canClick = o?.optBoolean("canClick") ?: false,
-                    clickReason = o?.optString("clickReason") ?: "",
-                    canOpenSettings = o?.optBoolean("canOpenSettings") ?: false,
-                    canType = o?.optBoolean("canType") ?: false,
-                    typeReason = o?.optString("typeReason") ?: "",
-                    canCapture = o?.optBoolean("canCapture") ?: true,
-                    captureReason = o?.optString("captureReason") ?: "",
-                    canOpenScreenSettings = o?.optBoolean("canOpenScreenSettings") ?: false,
+                    canClick = click?.optBoolean("available") ?: (o?.optBoolean("canClick") ?: false),
+                    clickReason = click?.optString("reason") ?: (o?.optString("clickReason") ?: ""),
+                    canOpenSettings = click?.optBoolean("openSettings")
+                        ?: (o?.optBoolean("canOpenSettings") ?: false),
+                    canType = text?.optBoolean("available") ?: (o?.optBoolean("canType") ?: false),
+                    typeReason = text?.optString("reason") ?: (o?.optString("typeReason") ?: ""),
+                    canCapture = screen?.optBoolean("available") ?: (o?.optBoolean("canCapture") ?: true),
+                    captureReason = screen?.optString("reason") ?: (o?.optString("captureReason") ?: ""),
+                    canOpenScreenSettings = screen?.optBoolean("openSettings")
+                        ?: (o?.optBoolean("canOpenScreenSettings") ?: false),
+                    // 顶层标量 ✓（执行端 `screenStateFrame` 里 `put("foreground", …)` ✓）。
+                    // 读不到就是空串 ⇒ 界面不显示那一句 ✓（不猜、也不撒谎 ✓）。
+                    foreground = o?.optString("foreground") ?: "",
                 ),
             )
         }
@@ -254,6 +288,20 @@ data class ScreenInput(
      * 非 macOS 上没有那一页 ✓，给它一个按钮等于让用户白跑一趟 ✗。
      */
     val canOpenScreenSettings: Boolean = false,
+    /**
+     * **此刻宿主的前台窗口是谁**（执行端推的原话 ✓，2026-09-26 加）。
+     *
+     * 为什么必须有它 ✗：`text` / `key` 的落点**由系统前台决定** ✗ ——
+     * 实测（`docs/testing.md` §27）：前台是终端 ⇒ 字真的进了终端 ✓；
+     * 前台是浏览器 ⇒ **同一段代码把那串命令打进了浏览器** ✗。
+     * 而用户以为"字会进我在屏幕上看到的那个终端" ✓ ——
+     * 不说清楚，界面就在**替执行端猜** ✗，而那正是这个文件反复吃过的亏 ✓
+     *（见 [canClick] 那条注释：扁平键读错 ⇒ 界面永远说"点不动"✗）。
+     *
+     * 空串 = 执行端拿不到（Wayland / 没装 x11-utils / 无图形会话 / 还没 attach ✓）
+     * ⇒ **界面就不显示这一句** ✓（不猜、也不撒谎 ✓）。
+     */
+    val foreground: String = "",
 )
 
 /** 声明式用法：`AirScreen { attr { size(w, h); host(...) } }` */

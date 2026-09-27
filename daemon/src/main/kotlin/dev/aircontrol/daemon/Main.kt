@@ -306,7 +306,11 @@ class DaemonServer(
      * 它碰不到这里的 `pin`/`perm` ✗ —— 所以由本进程持有状态 ✓，窗口通过
      * `/local/code` 那个**只认本机**的入口来切 ✓（见 [handleLocalCode] ✓）。
      */
-    private val connectCode: ConnectCode = ConnectCode(DaemonCodeSource(pin, perm)),
+    private val connectCode: ConnectCode = ConnectCode(
+        DaemonCodeSource(pin, perm),
+        // ⭐ 给了 `--pin` ⇒ 那就是**永久码** ⇒ 界面也该这么说 ✓（2026-09-26 修 ✓）
+        if (pin.isFixed) CodeMode.PERM else CodeMode.TEMP,
+    ),
 
     /**
      * 连接卡的**地址行** ✓（`printConnectCard` 在启动时顺手存进来 ✓）。
@@ -397,6 +401,18 @@ class DaemonServer(
      */
     private val hostInput: HostInput = HostInput.create()
 
+    /**
+     * **让输入层当场重跑一次注入自检** ✓✓（2026-09-26 加）。
+     *
+     * 为什么非要开这个口子 ✗：`hostInput` 是**私有**的 ✓，外面够不着 ✓；
+     * 而「重新检测」这个动作**必须落在服务进程里** ✓（能力位是服务算的 ✓，窗口只读结果 ✗）。
+     * 触发方式是实例目录里的 `recheck` 信令文件 ✓（见能力位那个循环 ✓）；
+     * 真正的重测在 [dev.aircontrol.daemon.input.MacHostInput.recheckInjection] ✓。
+     */
+    fun recheckInput() {
+        (hostInput as? dev.aircontrol.daemon.input.MacHostInput)?.recheckInjection()
+    }
+
     /** `/update` 的结果缓存（见 UpdateProbeCache 的 KDoc：上游连不上时每次要 6.6 秒 ✗）。 */
     private val updateProbeCache = UpdateProbeCache()
 
@@ -481,6 +497,50 @@ class DaemonServer(
      * 任何已认证的连接都能指定别人的标识把对方踢下线。
      */
     private val sessionDevices: MutableMap<WebSocketSession, String> = ConcurrentHashMap()
+
+    /**
+     * **每条连接用的是哪种凭据** ✓✓（2026-09-26 加，用户定的断连策略要用 ✓）。
+     *
+     * 用户原话 ✓：「一旦服务端在**临时与永久切换** ✓，**永久的不断开连接** ✓，但是**一次性的一旦提示失效
+     * 就要断开** ✓。或者**更换则一次性和永久都断开连接** ✓。」
+     * → 要按种类关连接，就得**先记住每条连接是什么种类** ✓（这是本表存在的唯一理由 ✓）。
+     */
+    /** `move` 的日志节流：只在"停顿之后的第一下"打一行 ✓（2026-09-26 ✓）。 */
+    @Volatile
+    private var lastMoveLogAt = 0L
+
+    /** 两次 move 日志之间至少隔这么久 ✓ —— 见 `"move"` 分支里的注释 ✓。 */
+    private val MOVE_LOG_GAP_MS = 300L
+
+    internal enum class CredKind { TOKEN, PERMANENT, ONE_TIME }
+
+    private val sessionCred: MutableMap<WebSocketSession, CredKind> = ConcurrentHashMap()
+
+    /**
+     * **按凭据种类关连接** ✓✓（策略的执行者 ✓）。
+     *
+     * @param kinds 要关掉哪些种类 ✓（`TOKEN` = 设备令牌 ✓ / `PERMANENT` = 永久码 ✓ / `ONE_TIME` = 一次性码 ✓）
+     * @param why   写进日志与关闭原因 ✓（排查时要知道"是谁关的、按哪条规矩关的" ✓）
+     */
+    internal fun closeSessionsByCred(kinds: Set<CredKind>, why: String) {
+        val victims = sessionCred.entries.filter { it.value in kinds }.map { it.key }
+        // ⚠️⚠️ **必须打这一行** ✓✓（2026-09-26 加 ✓）：原来 `victims.isEmpty()` 就【静默 return】✗ ⇒
+        // 排查"切换时该断的没断"这类问题时，**分不清【没有匹配的会话】和【匹配了但没关掉】**
+        //（实测：切到 perm 后连接数 `2 → 2` ✓，日志里一个字都没有 ✗ ⇒ 我无法下结论 ✓）。
+        // 这一行把两件事分开 ✓：在册几条、种类是什么、匹配到几条、以及是谁触发的 ✓。
+        println(
+            "[daemon] 按凭据关连接：在册 ${sessionCred.size} 条 / 匹配 ${victims.size} 条" +
+                "（要关的种类 ${kinds.joinToString("/")}）—— $why",
+        )
+        if (victims.isEmpty()) return
+        for (sess in victims) {
+            sessionCred.remove(sess)
+            // 用 `cancel()` 而不是 `close()` ✓：后者是 **suspend** 的 ✗ ——
+            // 而这里要能被**顶层线程**（临时码过期那条 ✓）调到 ✓。
+            runCatching { sess.cancel() }
+        }
+        println("[daemon] 按连接码策略断开了 ${victims.size} 条连接 ✓（$why）")
+    }
 
     /**
      * 当前接入层。它是**智能体**的属性，会随切换智能体变化（ADR-8），
@@ -991,7 +1051,13 @@ class DaemonServer(
                         // · GUI 启动（app 起的服务没有终端 ✗）→ **弹框** ✓✓
                         //   以前这种情形只能"往 ~/.aircontrol/approve 写个文件" ✓，
                         //   对普通用户等于**没有路** ✗（我自己测试时都得 printf y ✓）。
-                        val approved = gate.requestApproval(who) { name ->
+                        // ⭐⭐ **永久码直接算"已同意"** ✓✓（2026-09-26 按用户策略改 ✓）：
+                        // 用户原话：「**永久码就不要同意就直接连接** ✓，**一次性的就每次连接都要同意** ✓」。
+                        // ⚠️ **代价说清楚** ✓：上面那段注释的用意是"码不是通行证、**人点的那一下才是**" ✓
+                        //（防的是**永久码被爆破** ✗）—— 按新策略这条路**不再拦** ✓，剩下的防线是
+                        // **限流** ✓（`AuthThrottle` ✓：同一来源连续试错会被拒并给出等待时间 ✓）。
+                        // 一次性码仍然**每次都问** ✓（它本来就是"当面给的一次机会" ✓）。
+                        val approved = if (!pin.isOneTime) true else gate.requestApproval(who) { name ->
                             if (PairingGate.hasTerminal()) {
                                 println()
                                 println("[daemon] ──────────────────────────────────────────────")
@@ -1068,6 +1134,8 @@ class DaemonServer(
         // AuthThrottle 自己的契约（"成功一次就清零"，还有对应单测）在这里从未兑现。
         throttle.recordSuccess(call.request.origin.remoteHost)
         if (authedDeviceId.isNotBlank()) sessionDevices[this] = authedDeviceId
+        // 走令牌来的 ✓（已信任过的设备 ✓）—— 记下种类，供"换码/切换"时按策略处理 ✓
+        sessionCred[this] = CredKind.TOKEN
         return true
     }
 
@@ -1129,6 +1197,76 @@ class DaemonServer(
      * 每个连接一条 [PtySession]。因为默认挂在同一个 tmux 会话上，
      * **重连 = 重新 attach，tmux 会自动重绘整屏**——这正是 protocol.md §4.3 的挂接语义。
      */
+    /**
+     * ⭐⭐ **`/term` 与 `/screen` 也要"服务端点头"** ✓✓（2026-09-26 加，用户实测逼出来的 ✓）。
+     *
+     * ## 为什么（用户原话 ✓）
+     * 「扫码连接，**没点 PC 的同意连接的弹窗**，手机端就进终端页面 ✓。正常应该是**在连接中**，
+     *   信息变为**等待服务端同意** ✓」。
+     *
+     * ## 原来为什么会这样 ✗
+     * 这两个通道**故意**认**临时连接码** ✓（本文件上面那段注释写着理由："它本来就是
+     * 一次性、当面给的 ✓，本身即等价于已确认" ✓）—— 可 `/ws` **仍然会弹窗要同意** ✗✓，
+     * 于是**同一台设备**出现两种待遇 ✓：弹窗还在等人点 ✓，终端已经开了 ✓。
+     * 用户看到的就是这个不一致 ✓，而且它还是个**口子** ✗：未点头的设备拿到了 shell 和画面 ✓。
+     *
+     * ## 现在的规矩 ✓
+     * · **凭设备令牌**来的 ✓ → 令牌本身就是 `/ws` 点头之后才发的 ✓ → **不再打扰** ✓
+     * · **凭连接码**来的 ✓ → **要有人在执行端点一次同意** ✓（和 `/ws` 同一道闸 ✓、同一套提示 ✓）
+     *
+     * @return `true` = 放行 ✓；`false` = **已经回过错误并关掉了** ✓，调用方直接 `return` ✓
+     */
+    private suspend fun DefaultWebSocketServerSession.ensureChannelApproved(
+        deviceId: String,
+        usedPin: Boolean,
+    ): Boolean {
+        if (!usedPin) return true
+        // ⭐⭐ **永久码直接放行** ✓✓（2026-09-26 按用户策略改 ✓）：
+        // 用户原话：「**永久码就不要同意就直接连接** ✓，**一次性的就每次连接都要同意** ✓」——
+        // 永久码本身就是"我允许了" ✓（它不会过期 ✓、也不会自己变 ✓），再弹一次是多余的 ✓；
+        // 而一次性码**每次都要问** ✓（它是"当面给的一次机会" ✓，用完/过期就没了 ✓）。
+        if (!pin.isOneTime) {
+            // 永久码直接放行 ✓ —— 但**要记下它是什么种类** ✓，这样"更换连接码"时才能按策略断掉它 ✓
+            sessionCred[this] = CredKind.PERMANENT
+            return true
+        }
+        val who = deviceId.ifBlank { "未知设备" }
+        val approved = gate.requestApproval(who) { name ->
+            if (PairingGate.hasTerminal()) {
+                println()
+                println("[daemon] ────────────────────────────────────────")
+                println("[daemon] 设备「$name」想连接（来自 $who）。")
+                println("[daemon] 如果就是你现在正在连的这台，按 y 回车允许；")
+                println("[daemon] 不认识它就按 n 回车拒绝（也可以不理，${PairingGate.DEFAULT_TIMEOUT_MS / 1000} 秒后自动拒绝）。")
+                println("[daemon] ────────────────────────────────────────")
+                println()
+            } else {
+                PairingGate.askByDialog(name, who) { allow -> gate.decide(allow) }
+            }
+        }
+        if (!PairingGate.hasTerminal()) PairingGate.closeDialog()
+        if (approved == true) sessionCred[this] = CredKind.ONE_TIME
+        if (approved == true) {
+            println("[daemon] 凭据登记：本会话记为 ONE_TIME（用一次性码 + 已同意）")
+        }
+        if (approved != true) {
+            val why = if (approved == false) "已被拒绝" else "没人确认（超时）"
+            println("[daemon] 拒绝设备「$who」接入 ${call.request.local.uri}：$why")
+            runCatching {
+                send(
+                    Frame.Text(
+                        """{"type":"error","code":"E_NOT_TRUSTED","message":"执行端没有确认这次连接（$why）。""" +
+                            """需要在**那台电脑弹出的确认框**里点「是」同意。"}""",
+                    ),
+                )
+            }
+            delay(150)
+            runCatching { close(CloseReason(CloseReason.Codes.NORMAL, "not trusted")) }
+            return false
+        }
+        return true
+    }
+
     private suspend fun DefaultWebSocketServerSession.handleTerminal() {
         val params = call.request.queryParameters
         // 认证顺序与 /ws 一致：**先设备令牌，再连接码**。
@@ -1151,6 +1289,14 @@ class DaemonServer(
                 deviceId = params["deviceId"].orEmpty(),
                 token = params["token"].orEmpty(),
                 candidatePin = params["pin"].orEmpty(),
+            )
+        ) {
+            return
+        }
+        // ⭐ **用连接码来的，要有人在那台电脑上点一次同意** ✓✓（见 [ensureChannelApproved] ✓）
+        if (!ensureChannelApproved(
+                deviceId = params["deviceId"].orEmpty(),
+                usedPin = params["token"].orEmpty().isBlank(),
             )
         ) {
             return
@@ -1192,7 +1338,7 @@ class DaemonServer(
                 // 上行计数：按键与控制指令都从这里过
                 when (frame) {
                     is Frame.Binary -> {
-                        TrafficMeter.addUp(frame.data.size)
+                                                TrafficMeter.addUp(frame.data.size)
                         pty.write(frame.data)
                     }
                     is Frame.Text -> {
@@ -1271,6 +1417,16 @@ class DaemonServer(
         ) {
             return
         }
+
+        // ⭐ **同上：用连接码来的，要有人在那台电脑上点一次同意** ✓✓（见 [ensureChannelApproved] ✓）
+        // 画面这条**尤其**要堵 ✓ —— 未点头就能看到那台电脑的桌面，比终端更容易被忽视 ✗。
+        if (!ensureChannelApproved(
+                deviceId = params["deviceId"].orEmpty(),
+                usedPin = params["token"].orEmpty().isBlank(),
+            )
+        ) {
+            return
+        }
         val caps = params["caps"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
         val maxWidth = params["maxWidth"]?.toIntOrNull()?.coerceIn(160, 4096) ?: DEFAULT_SCREEN_MAX_WIDTH
         val maxFps = (params["maxFps"]?.toIntOrNull() ?: ScreenStreamer.DEFAULT_MAX_FPS).coerceIn(1, 30)
@@ -1323,6 +1479,13 @@ class DaemonServer(
         // **环境**（前台=没有 ✓ = 锁屏/无桌面 ✓）还是**我们的代码** ✓。
         // 不支持的平台它返回空串 ✓ → 这行就不打 ✓（不冒充 ✓）。
         hostInput.foregroundInfo().takeIf { it.isNotEmpty() }?.let {
+            println("[daemon] /screen $it")
+        }
+
+        // ⭐ **注入自检** ✓✓（2026-09-26 加）：同一个进程、同一条注入线程上，
+        // 读光标 → 发一次移动 → 再读 ✓。判据是**系统给的事实** ✓，
+        // 比"SendInput 返回值"硬得多 ✓（真机实测过：返回值是满的 ✓，光标一动没动 ✗）。
+        hostInput.cursorSelfTest().takeIf { it.isNotEmpty() }?.let {
             println("[daemon] /screen $it")
         }
 
@@ -1532,6 +1695,14 @@ class DaemonServer(
                         // 上行计数：屏幕视图的输入（点击/滑动/按键）也走这条路
                         val text = frame.readText()
                         TrafficMeter.addUp(text.length)
+                        // ⭐ **客户端主动来要状态**（2026-09-26 加 ✓）：
+                        // 执行端在 attach 时会推一帧能力状态（见 `sendScreenState()` ✓），
+                        // 但它可能【早于客户端读取循环就绪】⇒ 那一帧就丢了 ✗
+                        //（实测：执行端 `推状态帧：click=true …` 打了 ✓，App 那边 `能力：click=…` 一条也没有 ✗）
+                        // ⇒ 于是 App 的 `canClick` 恒为 false ⇒ 触摸被 `onTouchEvent` 第一道门吞掉 ✓。
+                        // ⇒ 客户端在开始读之后补发一条 `{"type":"state?"}` ⇒ 这里顺手再推一次 ✓，
+                        //    彻底绕开时序（不必赌"推得够快"✓）。
+                        if (text.contains("state?")) runCatching { sendScreenState() }
                         // ⚠️⚠️ **单帧处理失败不能带走整条通道** ✗✓（2026-09-26 加 ✓）：
                         // 这条循环里一抛异常，后面的输入帧就**全丢** ✓ ——
                         // 表症是"点一下还能用、之后点哪儿都没反应" ✗，而且**两端都不报错** ✓
@@ -1611,6 +1782,29 @@ class DaemonServer(
             }
 
             // 打字。**任意 Unicode**，不依赖宿主键盘布局
+            // ⭐ **只挪光标、不点击** ✓✓（2026-09-26 加 ✓）：给手机端"**光标模式**"用 ✓
+            // （手指当触控板 ✓：拖动 = 移动远端光标 ✓，点一下 = 在光标处点击 ✓，见 docs/input-ux.md ✓）。
+            // 归一化坐标与 `click` **同一套约定** ✓（相对客户端看到的那一帧 ✓），转换交给 HostInput ✓。
+            "move" -> {
+                val nx = obj["x"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
+                val ny = obj["y"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return
+                hostInput.mouseMove(nx.coerceIn(0.0, 1.0), ny.coerceIn(0.0, 1.0))
+                // ⭐ **和 click / text / key 一样要有日志** ✓✓（2026-09-26 补 ✓）——
+                // 上面三条的注释都写着「这条日志是"那个键到底送到没有"的唯一凭证」✓，
+                // 而**这条分支原来【没有】** ✗ ⇒ 拖拽（光标模式）在日志里**完全不可见** ✓
+                //（实测踩到：我在光标模式下拖了一段，日志里一个字都没有 ✗ ——
+                //  分不清"没发"还是"发了没动" ✓，和 `key` 那次是同一个坑 ✓）。
+                //
+                // ⚠️ 但**不能每帧都打** ✗：一次拖动会发出几十上百个 `move` ✓，
+                // 全打会把执行端日志刷爆 ✓（那是"看得见"变成"看不见"的另一种写法 ✗）。
+                // ⇒ **只在"停顿之后的第一下"打一行** ✓（300ms 阈值 ✓）：够用来确认"这条通不通" ✓，
+                // 又不会在连续拖动时刷屏 ✓。
+                val now = System.currentTimeMillis()
+                if (now - lastMoveLogAt > MOVE_LOG_GAP_MS) {
+                    lastMoveLogAt = now
+                    println("[daemon] /screen 移动 归一化=($nx, $ny)")
+                }
+            }
             "text" -> {
                 val value = obj["text"]?.jsonPrimitive?.contentOrNull ?: return
                 // ⚠️⚠️ **带修饰键时改送"按键事件"** ✓✓（2026-09-26 加 ✓）：这样才能发 **Ctrl+A / Ctrl+C** ✓。
@@ -1765,6 +1959,21 @@ class DaemonServer(
      * 现在两边对称 ✓：`screen.available=false` + `reason`（人话 ✓）+ `openSettings`（那一页能不能解决 ✓）。
      */
     private suspend fun DefaultWebSocketServerSession.sendScreenState() {
+        // ⚠️ **加这一行是为了分开两种可能**（2026-09-26 ✓）：
+        // 现象：手机端 `logcat -s AirControl` 里【没有】`能力：click=…`（那行由
+        // `AirScreenRenderView.handleControl` 无条件打 ✓）⇒ 于是 `canClick` 恒为 `false`
+        // ⇒ `onTouchEvent` 第一道门 `if (!canClick) return false` 把每次触摸都吞掉 ✓
+        // ⇒ 表现就是"点了没反应、日志一个字都没有"✗（正是 objective 里那条最高优先 ✓）。
+        //
+        // 但状态帧【有三个推送点】（attach / 之后再推 / 首帧成功时再推 ✓），
+        // 按理应当反复送到 ⇒ 与"App 收不到"矛盾 ✗ ⇒ 只能靠这一行把三种可能分开：
+        //   ① 压根没走到这里 ⇒ 本行不出现 ✓
+        //   ② 走到了、`send()` 也调了 ⇒ 本行出现而 App 无日志 ⇒ 传输或 App 侧 ✓
+        //   ③ 走到了、但发的是陈旧/异常内容 ⇒ 看这里的取值 ✓
+        println(
+            "[daemon] 推状态帧：click=${hostInput.click.available}" +
+                " text=${hostInput.text.available} 固定码=${pin.isFixed}",
+        )
         send(
             Frame.Text(
                 screenStateFrame(
@@ -1773,12 +1982,19 @@ class DaemonServer(
                     clickOpenSettings = hostInput.permissionSettings != null,
                     textAvailable = hostInput.text.available,
                     textReason = hostInput.text.reason,
+                    // ⭐ **把"键盘会去哪"一起推给手机** ✓✓（2026-09-26 加）：
+                    // 用户看不到执行端的日志 ✓，而 `text`/`key` 的落点由宿主前台决定 ✗
+                    //（实测见 `docs/testing.md` §27）⇒ 推过去，界面就不必猜 ✓。
+                    // 拿不到（Wayland / 无图形会话 / 无权限）就是空串 ⇒ 界面不显示这一句 ✓。
+                    foreground = hostInput.foregroundInfo(),
                     captureFailure = captureFailure,
                     // 只在**确认缺权限**时才让界面给那个按钮 ✓（2026-09-25 修）：
                     // 以前是"只要失败过、又是 macOS 就给" ✗ —— 而 rc=5 的间歇超时**权限是好的** ✓，
                     // 用户跑去系统设置只会看到"已经开好了" ✗✓（这就是他反馈的那个现象 ✓）。
                     // 直接问系统 ✓：null（问不出来）也算"不能确定" ✗ → 不给按钮 ✓，宁可少给别给错 ✓。
-                    captureOpenSettings = dev.aircontrol.daemon.screen.ScreenCaptureKitCapturer.permissionGranted() == false
+                    captureOpenSettings = dev.aircontrol.daemon.screen.ScreenCaptureKitCapturer.permissionGranted() == false,
+                    // 顺带告诉客户端"本机是永久码还是临时码"。
+                    codePermanent = pin.isFixed,
                 ),
             ),
         )
@@ -3257,6 +3473,9 @@ class DaemonServer(
         val modeParam = request.queryParameters["mode"]
         when (action) {
             "switch" -> {
+                // ⭐ **临时 ↔ 永久 切换**：**永久的不动** ✓、**一次性的断开** ✓（用户原话 ✓）
+                // 注意：这里**不关 TOKEN** ✓ —— 已经信任过的设备（拿令牌的）不该因为码切换被踢 ✗。
+                closeSessionsByCred(setOf(CredKind.ONE_TIME), "连接码在临时与永久之间切换了 ✓")
                 val next = when (modeParam) {
                     "perm" -> CodeMode.PERM
                     "temp" -> CodeMode.TEMP
@@ -3271,7 +3490,11 @@ class DaemonServer(
                 }
                 connectCode.switchTo(next)
             }
-            "refresh" -> connectCode.refresh()
+            "refresh" -> {
+                connectCode.refresh()
+                // ⭐ **更换连接码 → 一次性和永久的连接都断开** ✓✓（用户原话 ✓）
+                closeSessionsByCred(setOf(CredKind.TOKEN, CredKind.PERMANENT, CredKind.ONE_TIME), "连接码已更换 ✓")
+            }
             "status" -> Unit
             else -> {
                 respondText(
@@ -3450,6 +3673,12 @@ class DaemonServer(
 fun defaultHome(): java.nio.file.Path = InstanceHome.path()
 
 fun main(args: Array<String>) {
+    // macOS 的**菜单栏应用名** ✓✓（2026-09-26 手工走查发现 ✓）：
+    // 不设的话，菜单里显示的是 **JVM 类名 `MainKt`** ✗ —— 用户看到的是
+    // "About MainKt / Hide MainKt / Quit MainKt" ✓，像个半成品 ✓。
+    // 必须在**任何 AWT 初始化之前**设 ✓（所以放在 main 的第一行 ✓）。
+    System.setProperty("apple.awt.application.name", "AirControl")
+
     // ⚠️ **必须最先做。**
     //
     // Windows 上输出被重定向（管道 / 文件 / ssh / 服务）时，Java 按系统 ANSI
@@ -3822,8 +4051,14 @@ fun main(args: Array<String>) {
     // 非交互（AI/CI/nohup）时只报告、不提问——没人回答的话程序会卡住。
     Preflight.print(pre, interactive = Preflight.isInteractive())
 
-    rotatePinOnExpiry(port, pin)
     watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate(), port)
+    // ⭐ **一次性码失效 → 断开用它建的连接** ✓✓（用户原话："一次性的一旦提示失效就要断开" ✓）
+    rotatePinOnExpiry(port, pin) {
+        server.closeSessionsByCred(
+            setOf(DaemonServer.CredKind.ONE_TIME),
+            "一次性连接码已失效 ✓",
+        )
+    }
     server.watchApprovalFile()
 
     // ── ③ 怎么用（版本、这个窗口的规矩、下次怎么起）────────────────────────
@@ -3905,6 +4140,17 @@ fun main(args: Array<String>) {
         Thread {
             while (true) {
                 Thread.sleep(2_000)
+                // ⚠️ **「重新检测」的信令** ✓✓（2026-09-26 加）：窗口点按钮 = 在这里放一个
+                // `recheck` 文件 ✓ —— 服务每一轮（2 秒 ✓）看一眼，看到就**当场重跑注入自检** ✓
+                // 然后删掉它 ✓。用文件而不是 IPC ✗：这个项目本来就用"放文件"当信令 ✓（`approve` ✓）。
+                runCatching {
+                    val f = InstanceHome.file("recheck")
+                    if (f.exists()) {
+                        f.delete()
+                        server.recheckInput()
+                        println("[daemon] 收到「重新检测」✓ —— 已重跑注入自检并重写能力位 ✓")
+                    }
+                }
                 val now = inputStateSnapshot(server)
                 InputStateFile.write(inputFile, now)
                 if (PermissionWatch.shouldRestart(initialAllOk, restarted, now.allOk)) {
@@ -3948,6 +4194,7 @@ fun main(args: Array<String>) {
  */
 /** 把执行端当前的能力位翻成一个快照 ✓（服务写文件用 ✓；窗口只读不写 ✓）。 */
 private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState {
+
     val (click, text) = server.inputCapabilities()
     // ⚠️ **「屏幕录制」和「辅助功能」不是同一个权限** ✗✓（2026-09-25 加，用户实测反馈 ✓）：
     // 窗口原来只显示"屏幕控制/文字输入" ✓ —— 那两个**都是辅助功能** ✓，而**屏幕录制从来没露过面** ✗ →
@@ -3962,8 +4209,15 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
     // 现在：macOS 照旧问系统权限 ✓（只有它走 TCC ✓）；**别的平台真去试着建一个采集器** ✓ ——
     // 建不起来（比如服务会话里 `GetSystemMetrics` 返回 0x0 ✓）就**如实说不** ✓。
     val osName = System.getProperty("os.name").orEmpty()
+    // ⚠️⚠️ **"不知道"不许算成"已授权"** ✗✓（2026-09-26 修，用户实测 ✓）：
+    // 用户原话："录屏与系统录音、辅助功能都没授权，但是服务端显示录屏授权了 ✓"。
+    // 病根就在这一行：原来写的是 `screenPerm != false` ✗ ——
+    // 而**上面那段注释自己就写着**"`permissionGranted()` 的语义是**不确定 = null**" ✓ →
+    // `null != false` 是 `true` ✓ → 于是**每次问不出结果，都显示成"已授权"** ✗✓。
+    // 现在：**只有正面确认（== true）才 ✅** ✓；`null`（不确定）走 ⚠️ + 让人点「重新检测」✓ ——
+    // 这是**安全的方向** ✓（宁可让人多确认一次，也不能让人以为权限好了 ✗）。
     val screenOk = if (osName.startsWith("Mac")) {
-        screenPerm != false
+        screenPerm == true
     } else {
         runCatching { dev.aircontrol.daemon.screen.defaultNativeCapturer(320) }.isSuccess
     }
@@ -3974,11 +4228,29 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
         textReason = text.reason,
         settingsUrl = if (click.available && text.available) null else server.permissionSettingsUrl(),
         screenOk = screenOk,
-        screenReason = if (screenOk) {
-            ""
-        } else {
-            "缺「屏幕录制」权限（**和「辅助功能」不是同一个** ✗）：系统设置 → 隐私与安全性 → " +
-                "屏幕录制 → 勾上 AirControl（给完要**重启执行端**才生效 ✓）"
+        screenReason = when {
+            // ⚠️ **✅ 也要写一句解释** ✗✓（2026-09-26 加，用户实测 ✓）：
+            // 用户原话："系统上录屏与系统录音 AirControl **没有权限**，但是我们服务端却是**有权限**的状态 ✓"。
+            // 两件事**同时为真** ✓：系统设置里「AirControl」那条**是关的** ✓（截图 ✓），
+            // 而我们**真的采得到画面** ✓（实拍 1104 KB ✓）—— 因为 macOS 把录屏授权算在
+            // **启动执行端的那个 App** 上 ✓（实测：终端 / VS Code 那两条是开着的 ✓）。
+            // 所以 ✅ 那一行必须说清这件事 ✓，否则用户会以为我们在撒谎 ✗✓。
+            // （窗口把这段放进**悬停提示** ✓ —— 因为权限区按用户要求只显示一行小字 ✓。）
+            screenOk ->
+                "⚠️ 注意：系统设置里「AirControl」这条**可能是关的** ✓ —— 这**不代表**用不了 ✓。" +
+                    "macOS 把「录屏与系统录音」的授权算在**启动执行端的那个 App** 上 ✓" +
+                    "（比如「终端」或 VS Code ✓）；以**画面真的能看到**为准 ✓ —— 现在就是能看到的 ✓。"
+            // **不确定**这一档要说清楚 ✓：macOS 的授权是**按启动执行端的那个 App** 算的 ✓，
+            // 所以"系统设置里 AirControl 那条是关的"与"这个进程其实采得到"**可以同时成立** ✓✓
+            //（2026-09-26 实测：两个 API 在两种上下文里都返回 true ✓，实拍也都拿到了真画面 ✓）。
+            screenPerm == null ->
+                "**没问出结果** ✗ —— 不能确定录屏权限到底有没有 ✓。点「重新检测」再看一次 ✓。\n" +
+                    "⚠️ 另外：macOS 的授权是按**启动执行端的那个 App** 算的 ✓ —— " +
+                    "系统设置里「AirControl」那条**可能是关的** ✓，而这个进程其实采得到 ✓；" +
+                    "以**画面真的能看到**为准 ✓。"
+            else ->
+                "缺「录屏与系统录音」权限（**和「辅助功能」不是同一个** ✗）：" +
+                    "系统设置 → 隐私与安全性 → 屏幕录制 → 勾上 AirControl（给完要**重启执行端**才生效 ✓）"
         },
         screenSettingsUrl = if (screenOk) null else dev.aircontrol.daemon.screen.SCREEN_RECORDING_SETTINGS_URL,
     )
@@ -4062,12 +4334,24 @@ private fun printConnectCard(
         }
     }
     println("  ╠" + "═".repeat(W) + "╣")
+    // ⚠️ **两栏必须能分清** ✓✓（2026-09-26 改 ✓）：
+    // 这两行是【两个不同的对象】—— 一行是 `--pin` 给的固定码 ✓、
+    // 一行是界面自己生成的永久码（`PermCode` 存储 ✓）。原来两行都叫"永久"✗，
+    // 读者会以为是同一个东西 ✓ ⇒ 现在分别标「永久(参数)」「永久(界面)」✓。
     row("连接码")
-    row("  临时  " + pad(pin.code, 10) + "3 分钟，连一次就换")
-    if (perm.isNotEmpty()) {
-        row("  永久  " + pad(perm, 10) + "按 d 可删掉重生成")
+    // ⚠️⚠️ **这一栏也要看 ** ✓✓（2026-09-26 修 ✓）：
+    // 原来它【无条件】把 `pin.code` 贴成"临时"✗ ⇒ 用 `--pin` 启动时，
+    // 同一个码在上一条日志里写着"固定，不过期"✓、在这里却写着"3 分钟，连一次就换"✗
+    // ⇒ 一份横幅自相矛盾 ✓（与 `/local/code` 那处是同一个 bug 的两个副本 ✓）。
+    if (pin.isFixed) {
+        row("  永久(参数)  " + pad(pin.code, 10) + "固定，不过期（--pin 指定的）")
     } else {
-        row("  永久  " + pad("（已生成过）", 10) + "只存哈希读不回来，按 d 换一个")
+        row("  临时  " + pad(pin.code, 10) + "3 分钟，连一次就换")
+    }
+    if (perm.isNotEmpty()) {
+        row("  永久(界面)  " + pad(perm, 10) + "按 d 可删掉重生成")
+    } else {
+        row("  永久(界面)  " + pad("（已生成过）", 10) + "只存哈希读不回来，按 d 换一个")
     }
     println("  ╚" + "═".repeat(W) + "╝")
     println()
@@ -4175,14 +4459,16 @@ private fun printHowTo(port: Int, sessionForHint: String) {
  * 不自动换的话，3 分钟后终端上那串就废了，用户得去重启服务——
  * 那还不如不做有效期。远程桌面软件也是自动轮换的：**屏幕上永远有一串能用的**。
  */
-private fun rotatePinOnExpiry(port: Int, pin: PinCode) {
+private fun rotatePinOnExpiry(port: Int, pin: PinCode, onRotated: () -> Unit = {}) {
     if (pin.isFixed) return
     val t = Thread({
         while (true) {
             // 每 5 秒看一次，够及时，也几乎不耗电
             Thread.sleep(5_000)
             // 打印交给 onRotate 回调，这里只管轮换——两处都打会打两遍
-            runCatching { pin.refreshIfExpired() }
+            // ⭐ **一次性码一旦失效（过期/被换掉）→ 用它建的连接要断开** ✓✓（用户原话 ✓）
+            val rotated = runCatching { pin.refreshIfExpired() }.getOrDefault(false)
+            if (rotated) onRotated()   // ⭐ 一次性码失效 → 由调用点按策略断连 ✓
         }
     }, "aircontrol-pin-rotate")
     t.isDaemon = true
@@ -4336,8 +4622,31 @@ internal fun screenStateFrame(
     textReason: String,
     captureFailure: String?,
     captureOpenSettings: Boolean,
+    /**
+     * 本机的连接码是不是【永久码】。手机端据此换措辞。
+     *
+     * 为什么要推给客户端：永久码不过期、不轮换；临时码才是
+     * "3 分钟过期、用一次作废、按回车能换一个"。以前两边各自假设，
+     * 同一件事有四处说法，其中三处会说错。推这一个字段就不必猜了。
+     */
+    codePermanent: Boolean = false,
+    /**
+     * **此刻宿主的前台窗口是谁**（`hostInput.foregroundInfo()` 的结果 ✓）。
+     *
+     * 为什么要推给客户端 ✗：`text` / `key` 的落点**由系统前台决定** ✗ ——
+     * 实测（`docs/testing.md` §27）：前台是终端 ⇒ 字真的进了终端 ✓；
+     * 前台是浏览器 ⇒ **同一段代码把那串命令打进了浏览器** ✗。
+     * 而用户的心智模型是"字会进我在 AirControl 里看到的那个终端" ✓ ——
+     * **两边各自假设，就会说错话** ✗（与 `codePermanent` 那条注释同一个道理 ✓）。
+     *
+     * 空串 = 这个平台拿不到（Wayland / 没装 x11-utils / 无图形会话 ✓）⇒
+     * **界面就不显示这一句** ✓（不冒充 ✓）。
+     */
+    foreground: String = "",
 ): String = buildJsonObject {
     put("type", "input")
+    put("codePermanent", codePermanent)
+    put("foreground", foreground)
     putJsonObject("click") {
         put("available", clickAvailable)
         put("reason", clickReason)

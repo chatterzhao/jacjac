@@ -145,68 +145,114 @@ object Tmux {
      * ④ 最后才是 PATH 上的 `tmux` ✓（psmux 的别名 ✓，或者 MSYS2/WSL 里那份 ✓）。
      * 名字只用于**找**；对外说话用 [displayName] ✓（别对 Windows 用户说"没有 tmux" ✗）。
      */
-    fun executable(home: Path = defaultHome(), windows: Boolean = isWindows()): String? =
-        executableWith(
-            home = home,
-            windows = windows,
-            env = System::getenv,
-        )
-
-    /**
-     * [executable] 的实现，**环境变量可注入** ✓✓（2026-09-27 加 ✓）。
-     *
-     * ⚠️ 为什么必须能注入 ✗✓（这是被我自己的改动逼出来的 ✓）：
-     * `executable()` 除了看托管目录 ✓，**还会扫 PATH** ✓ ——
-     * 于是"托管目录里什么都没有"**并不等于** `executable()` 返回 null ✗：
-     * 这台机器上只要 PATH 上有 `psmux` ✓（winget 装一个就有了 ✓），它就会返回那个名字 ✓。
-     *
-     * 实测就是这么红的 ✗：`TmuxPathTest > 哪儿都没有时 executable 返回 null` 报
-     * `expected: <null> but was: <psmux>` ✓✓ —— 那个用例传了个空临时目录当 home ✓，
-     * 却**没法把 PATH 也弄空** ✗ → 于是它测的其实是"这台机器装没装 psmux" ✓，
-     * 跟它名字里说的"哪儿都没有"**根本不是一回事** ✗。
-     * 它以前能过，只是因为当时的机器上恰好没装 ✓（我为了改 psmux 的别名把它装上了 ✓ → 就红了 ✓）。
-     *
-     * 所以把查找的**三个输入**（home / windows / env ✓）全部显式化 ✓：
-     * 生产路径照旧走 [System.getenv] ✓，测试可以传一个"什么都没有"的环境 ✓，
-     * 于是那条用例才真正在测它声称要测的东西 ✓。
-     */
-    internal fun executableWith(
-        home: Path,
-        windows: Boolean,
-        env: (String) -> String?,
+    fun executable(
+        home: Path = defaultHome(),
+        windows: Boolean = isWindows(),
+        /** 透传给 [onPath] ✓ —— 测试用它把补查关掉，造一个真正的空环境 ✓。 */
+        extraDirs: List<String> = EXTRA_DIRS,
+        /** 也透传 ✓ —— 空环境要连 `PATH` 一起空掉 ✓。 */
+        path: String? = System.getenv("PATH"),
+        pathext: String? = System.getenv("PATHEXT"),
+        /**
+         * `AIRCONTROL_TMUX` 那个逃生口的取值 ✓（默认走真环境 ✓，测试可注入空 ✓）。
+         *
+         * ⚠️ 合并时补上的（2026-09-27 ✓）：两边的"可测性"做法在这里**撞了** ——
+         * 上游（main）给 [executable] 加了 `extraDirs` / `path` / `pathext` 三个参数 ✓
+         *（为的是让测试能造一个**真空环境** ✓，见 [onPath] 的注释 ✓）；
+         * 我这边原来另开了一个 `executableWith(home, windows, env)` ✓。
+         * 两者解决的是**同一个问题** ✓ —— 保留上游那套（它已经在主线上了 ✓，
+         * 而且顺带修了一个真 bug ✓：见下面那段"要返回 `onPath` 的结果本身" ✓），
+         * 把 `env` 这一个口子也并进来 ✓，于是 `executableWith` **不需要存在** ✓
+         *（少一个函数、少一处会漂的重复 ✓）。
+         */
+        env: (String) -> String? = System::getenv,
     ): String? {
         env("AIRCONTROL_TMUX")?.takeIf { it.isNotBlank() }?.let { return it }
 
+        // ⚠️⚠️ **托管目录要认【一组】名字，不是一个** ✗✓（2026-09-27 ✓）：
+        // 主名从 `tmux.exe` 改成 `psmux.exe` 之后（见 [managedName] ✓），
+        // **老用户机器上已经装好的那份仍叫 `tmux.exe`** ✓ ——
+        // 只认新名字的话，他们那台会突然"明明装着却用不上" ✗✓，
+        // 然后被判成"没装"再下一份 ✓（白耗流量，还多出一份重复的二进制 ✗）。
+        // 认一组就没这个问题 ✓：老的那份照样能用 ✓，新版安装会补齐别名 ✓（见 [aliases] ✓）。
+        //
+        // 顺序：主名 → `pmux` → `tmux` ✓（主名优先 ✓，与 [managedCandidates] 一致 ✓）。
         managedCandidates(home, windows).firstOrNull {
             Files.isRegularFile(it) && Files.isExecutable(it)
         }?.let { return it.toAbsolutePath().toString() }
 
         val names = if (windows) listOf("psmux", "pmux", "tmux") else listOf("tmux")
-        return names.firstOrNull {
-            PtySession.findOnPath(
-                name = it,
-                path = env("PATH"),
-                pathext = env("PATHEXT"),
-                windows = windows,
-            )
-        }
+        // ⚠️⚠️ **要返回 `onPath` 的结果【本身】，不是那个名字** ✗✓（2026-09-26 修，模拟器上实测 ✓）：
+        // 原来这里写的是 `firstOrNull { onPath(it, …) != null }` ✗ ——
+        // 它**只把 `onPath` 当布尔用** ✓，然后返回**循环变量 `it`（裸名字 `"tmux"`）** ✗。
+        // ⇒ 于是**就算 `onPath` 已经正确解析出 `/opt/homebrew/bin/tmux`** ✓，**这里照样把它丢掉** ✗
+        //  （我先把 `onPath` 修成返回实际路径 ✓，跑完测试全绿 ✓，**而这个函数一点没变** ✗ ——
+        //    最后是探针打印 `executable() = tmux` 才把它揪出来 ✓）。
+        // 后果和 `onPath` 那条一样 ✓：`TmuxSession` 拿裸名字去跑 `tmux -V` ✓，
+        // 窄 PATH 下必失败 ✗ ⇒ `available = false` ⇒ 界面说"没有 tmux"✗（而机器上装着 ✓）。
+        return names.firstNotNullOfOrNull { onPath(it, windows, extraDirs, path, pathext) }
     }
 
-    /** 这台机器上那个多路复用器**该叫什么**（只影响给人看的文案 ✓）。 */
+    /**
+     * 装了、但**不在进程 PATH 里**的常见位置 ✓（顺序：越"用户自己装的"越靠前 ✓）。
+     *
+     * 为什么要它们（2026-09-26 修，用户实测 ✓：「当前服务端有 tmux，但是提示没有」✓）：
+     * 执行端常被 **launchd / ssh / 计划任务**拉起来 ✓，那种 PATH **极窄** ✗
+     *（实测不含 `/opt/homebrew/bin` ✗），而 Apple Silicon 上 Homebrew 的 tmux 恰好装在那儿 ✓。
+     */
+    private val EXTRA_DIRS = listOf(
+        "/opt/homebrew/bin",   // Apple Silicon 的 Homebrew ✓
+        "/usr/local/bin",      // Intel 的 Homebrew ✓ / 手动装 ✓
+        "/opt/local/bin",      // MacPorts ✓
+        "/usr/bin",
+        "/bin",
+    )
+
     fun displayName(windows: Boolean = isWindows()): String = if (windows) "psmux" else "tmux"
 
     /** PATH 上有没有叫 [name] 的可执行文件（Windows 上认 PATHEXT ✓）。 */
-    fun onPath(name: String = "tmux", windows: Boolean = isWindows()): String? = if (
-        PtySession.findOnPath(
-            name = name,
-            path = System.getenv("PATH"),
-            pathext = System.getenv("PATHEXT"),
-            windows = windows,
-        )
-    ) {
-        name
-    } else {
-        null
+    fun onPath(
+        name: String = "tmux",
+        windows: Boolean = isWindows(),
+        /**
+         * 补查用的目录 ✓ —— **可注入是为了让测试能关掉它** ✗✓（2026-09-26 合并时发现 ✓）：
+         * 测试要在**一个人为的空环境**里验"哪儿都没有 ⇒ 返回 null"✓，
+         * 而默认那五处是**这台机器上真实存在的路径** ✓ ⇒ 沙箱挡不住它 ✗，
+         * 于是"空环境"里也能翻出一个真 tmux ✗（Mac 上实测 ✓）。
+         * 传 `emptyList()` 就得到一个真正的空环境 ✓。
+         */
+        extraDirs: List<String> = EXTRA_DIRS,
+        /**
+         * 查哪个 `PATH` ✓ —— **也可注入** ✗✓（同上，2026-09-26 加 ✓）：
+         * 测试要在真空白里验"哪儿都没有"✓，而跑测试那个进程的 `PATH`
+         * **就是这台机器的 PATH** ✓ ⇒ 机器上装了 tmux 就一定找得到 ✗，
+         * 于是这条断言**只在一台没装 tmux 的机器上才绿** ✗（Mac 上实测 ✓）。
+         * 传 `null` 就是"没有 PATH 可查"✓。
+         */
+        path: String? = System.getenv("PATH"),
+        pathext: String? = System.getenv("PATHEXT"),
+    ): String? {
+        // ⚠️⚠️ **必须返回【解析出来的实际路径】** ✗✓（2026-09-26 修，模拟器上实测 ✓）：
+        // 原来这里返回的是【裸名字 `name`】✗ —— 而调用方（[TmuxSession]）拿它去
+        // `ProcessBuilder(tmuxBin, "-V")` 跑 ✓，**裸名字要靠进程自己的 PATH 才起得来** ✗。
+        // 而执行端常被 **launchd / nohup / 计划任务**拉起 ✓，那种 PATH **极窄** ✗
+        //（实测：`nohup env PATH=…:/usr/bin:/bin` 起的执行端，PATH 里没有 `/opt/homebrew/bin` ✓）
+        // ⇒ `tmux -V` 找不到 ⇒ `available = false` ⇒ **界面上说"没有 tmux"** ✗，
+        //   而**这台机器明明装了** ✓（`/opt/homebrew/bin/tmux` ✓）——
+        //   正是本节注释开头那个"装了却说没有"✓。
+        // ⇒ 复用 [dev.aircontrol.daemon.CommandLookup.find] ✓：它返回**实际路径** ✓，
+        //   而且**顺带把 Windows 的 PATHEXT / 绝对路径那两件事也交给同一处** ✓（两套逻辑合一 ✓）。
+        dev.aircontrol.daemon.CommandLookup.find(name, path, pathext, windows)?.let { return it }
+        // ⭐ 补查：**装了、但没在进程 PATH 里**的常见位置 ✓（顺序：越"用户自己装的"越靠前 ✓）
+        // 为什么必须（2026-09-26 修，用户实测：「当前服务端有 tmux，但是提示没有」✓）：
+        // 执行端常被 launchd / ssh / 计划任务拉起 ✓，那种 PATH **极窄** ✗
+        //（实测不含 `/opt/homebrew/bin` ✗），而 Apple Silicon 上 Homebrew 的 tmux 恰好装在那儿 ✓。
+        val suffix = if (windows) ".exe" else ""
+        for (dir in extraDirs) {
+            val f = java.io.File(dir, name + suffix)
+            if (f.isFile && f.canExecute()) return f.absolutePath
+        }
+        return null
     }
 
     /** 这台机器是不是 Windows（`os.name` 判，测试里可以显式传 ✓）。 */
