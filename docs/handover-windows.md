@@ -633,3 +633,53 @@ for sym in ('rawSend','rawKey','rawMouse','INPUT_SIZE_X64'):
 **我加的 `--inject-probe` / `injectionProbe`（第 10 块）在对方版本里还在不在** ✓ ——
 **他块 12 的注释里提到"`[inject]` 里那句 dump"** ✓ ⇒ **像是他【另做了一套诊断** ✓。
 **⇒ 若他的更全 ⇒ 跟第 6 块一样：取他的，我的删** ✓（**而不是两套都留** ✗）。
+
+
+### ⭐⭐⭐ 最后一件：我加的 `--inject-probe` 要【删掉】
+
+```
+injectionProbe     base=0   我的=3   对方=0     ← ⭐ 他的版本里【零引用】
+--inject-probe     base=0   我的=2   对方=0
+dump               base=0   我的=0   对方=5     ← ⭐ 他【另加了 5 处 dump】（在 inject 里）
+```
+
+**两个人的诊断思路不同** ✓：
+**我的是【一次性命令行开关** ✓（**`daemon --inject-probe`** ✓，**会动光标所以做成开关** ✓）；
+**对方的是【每次注入都 dump** ✓（**"我写的字节"和"内核读到的字节"是不是同一块** ✓）。
+
+**⇒ 而决定性的不是"谁更好"，是【它依赖什么** ✓：
+**我的 `injectionProbe` 是建在我那套 `rawSend` / `rawKey` 上的** ✗ ——
+**而那套已经作废** ✓（**他在他版本里零引用** ✓）⇒ **留着它【编译不过** ✗。
+
+⇒ **所以删我的** ✓。**而"注入到底有没有用"这个问题并不会没人回答** ✓：
+**对方的 5 处 dump** ✓ ＋ **`lastInjectionFailure`**（**"SendInput 只插进去 $sent/$count"** ✓）**已经覆盖了** ✓。
+⇒ **这是第 6 块那个模式的第二次** ✓：**"我的被对方超越了 ⇒ 删我的，别留两套"** ✓。
+
+---
+
+## ✅ 17 块全部定完 —— 合并时的操作清单
+
+| # | 文件／行 | 决定 |
+|---|---|---|
+| 1 | `ConsolePage.kt` 4372 | **token 那行取对方**（**他指出了我的 bug** ✓）**＋ 我加的 overlayOpen/connected/autoReconnect 保留** ✓ |
+| 2 | `AgentIntegration.kt` 66 | **取我的**（**两边都编译，我的注释解释了"为什么不用裸 tmux"** ✓） |
+| 3 | `AirTerminalRenderView.kt` 362 | **跟对方的 `connect(endpoint, key)` 签名与调用点** ✓ **＋ 我的诊断日志** ✓ |
+| 4 | `AirScreenRenderView.kt` 443 | **对方的注释（"切设备 / 换凭据"）＋ 我的 `startWatchdog`** ✓ |
+| 5 | `AirScreenRenderView.kt` 488 | **跟对方的 `connect` 签名 ＋ 我的 `startWatchdog()` 调用** ✓ |
+| 6 | `AirScreenRenderView.kt` 664 | **取对方的**（**他把三条静默路径变成三条日志** ✓）**，我的注释删** ✓ |
+| 7 | `Preflight.kt` 129 | **取我的检查（多跑 `-V`，更严）＋ 对方的注释（Windows 的 psmux）** ✓ |
+| 8 | `Tmux.kt` 61 | **用对方的签名 `onPath(name, windows)`／`executable(…, windows)` ＋ 我那五处补查搬进去** ✓ |
+| 9 | `Main.kt` 1694 | **两个都要**（**`state?` 补推 ＋ `runCatching` 包住** ✓） |
+| 10 | `Main.kt` 3647 | **两个都要**（**`--inject-probe` 改成取对方的 `--home`/`--log`** ⚠️ **见末尾** ✓） |
+| 11 | `Main.kt` 4012 | **跟对方的 `watchStdinForRefresh(…, port)` ＋ 保住我的 `closeSessionsByCred`** ✓ |
+| 12 | `WindowsHostInput.kt` 113 | **取对方的**（**只留 `Pointer` 重载** ✓） |
+| 13 | `WindowsHostInput.kt` 378 | **取对方的**（**多屏虚拟桌面归一化 ＋ VIRTUALDESK** ✓） |
+| 14 | `WindowsHostInput.kt` 489 | **取对方的**（**`keyInputs` + `inject`** ✓） |
+| 15 | `WindowsHostInput.kt` 564 | **取对方的**（**`fillUnicodeKey`** ✓） |
+| 16 | `WindowsHostInput.kt` 1200 | **取对方的 `MOUSE_ABSOLUTE_FLAGS`** ✓（**并删我的 `INPUT_SIZE_X64`** ✓） |
+| 17 | `docs/roadmap.md` 806 | **两个都留**（**两边都是纯追加** ✓） |
+| — | **`--inject-probe`**（第 10 块那半） | **删我的** ✓（**依赖已作废的 `rawSend` ⇒ 编译不过** ✗；**对方 dump ＋ `lastInjectionFailure` 已覆盖** ✓） |
+
+**⇒ 汇总一下"取谁"** ✓：**取对方 6 块**（**6／12／13／14／15／16 ＋ 半个 10** ✓）、
+**取我 2 块**（**2／7** ✓）、**合并 6 块**（**1／3／4／5／8／11** ✓）、**都要 2 块**（**9／17** ✓）
+—— **而每一块都写明了理由** ✓，**没有一块是"随便选一个"** ✓。
