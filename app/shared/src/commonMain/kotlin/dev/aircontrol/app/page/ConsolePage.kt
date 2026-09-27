@@ -3173,18 +3173,31 @@ internal class ConsoleCtx(private val pagerId: String) {
                 AirClient.active?.showUploadNote(hostNote)
             }
             if (!dev.aircontrol.app.files.UploadBridge.hasResult()) {
+                println("[upload] poll #$attempt：还没有结果（alive=$alive active=${AirClient.active != null}）")
                 if (attempt < PICK_TIMEOUT_TICKS) pollPickedUpload(attempt + 1)
                 return@setTimeout
             }
             // 取到空 = 用户取消 ✓：不打扰用户，只把提示收回去 ✓
             val picked = dev.aircontrol.app.files.UploadBridge.takeResult()
+            println("[upload] poll #$attempt：取到 ${picked.size} 个（active=${AirClient.active != null}）")
             if (picked.isEmpty()) {
                 AirClient.active?.showUploadNote("")
                 return@setTimeout
             }
             // 一次选了多个就**一个一个传** ✓（不并发 ✗ —— 一堆大文件同时冲一个 WebSocket，
             // 会把心跳/屏幕帧全挤住 ✓）。
-            AirClient.active?.uploadQueue(picked)
+            //
+            // ⚠️ 这里**不能**写成 `AirClient.active?.uploadQueue(picked)` ✗ ——
+            // `active` 为 null 时那句【静默什么都不做】✗✓，日志里也看不出来
+            //（§154/§155：查"选了文件却没上传"时，就是卡在这个问号上）。
+            // 展开成 if/else ⇒ null 会被**明说**出来 ✓。
+            val client = AirClient.active
+            if (client == null) {
+                println("[upload] ✗ AirClient.active == null ⇒ 传不出去（断点就在这儿）")
+            } else {
+                println("[upload] ⇒ 交给 uploadQueue：${picked.joinToString { it.first }}")
+                client.uploadQueue(picked)
+            }
         }
     }
 

@@ -8723,3 +8723,88 @@ fun uploadPicked(name: String, bytes: ByteArray) {
 
 **⇒ 而"这条链缺日志"本身就是一个【该修的问题** ✓**（§154 已记** ✓）——
 **查了六轮全靠读代码推** ✗✓ ⇒ **加日志不是"为了这次调试"，是【这个功能本来就该有** ✓**。
+
+## 一百五十六、🔧 **给上传那条链加了日志** ✓ —— 并把那个"静默问号"展开（2026-09-27 ✓）
+
+### 改了什么（`ConsolePage.kt:3167` ✓）
+
+```kotlin
+if (!UploadBridge.hasResult()) {
+    println("[upload] poll #$attempt：还没有结果（alive=$alive active=${AirClient.active != null}）")
+    …
+}
+val picked = UploadBridge.takeResult()
+println("[upload] poll #$attempt：取到 ${picked.size} 个（active=${AirClient.active != null}）")
+…
+// ⚠️ 不能写成 `AirClient.active?.uploadQueue(picked)` ✗ ——
+// active 为 null 时【静默什么都不做】，日志里也看不出来
+//（§154/§155：查"选了文件却没上传"，就是卡在这个问号上）。
+val client = AirClient.active
+if (client == null) {
+    println("[upload] ✗ AirClient.active == null ⇒ 传不出去（断点就在这儿）")
+} else {
+    println("[upload] ⇒ 交给 uploadQueue：${picked.joinToString { it.first }}")
+    client.uploadQueue(picked)
+}
+```
+
+**⇒ 两件事一起做了** ✓：
+1. **加日志** ✓（**`[upload]` 前缀，方便 `grep`** ✓）
+2. ⭐ **把 `?.` 展开成 `if/else`** ✓ —— **那才是"静默"的根** ✓
+   （**null 时既不发、也不说** ✗ ⇒ **现在它会自己喊出来** ✓）
+
+### 📌 而这一条是**这一整轮（§148~§156）的落点** ✓
+
+**九轮里做的** ✓：
+```
+§148  想通"对原生控件用 dump 读，就不需要看图"  ⇒ 那条串终于能自动化
+§149  dump 会偶发静默失败                     ⇒ 加"查大小 + 重试"
+§150  选中了文件却没上传                       ⇒ 开始查
+§153  ⭐ 判据在 logcat，不在 daemon 日志        ⇒ 客户端真的拿到了文件
+§154  读通 pollPickedUpload 的三条路径          ⇒ 一条静默
+§155  读通 uploadPicked 会写 uploadNote         ⇒ 断点缩到三条
+§156  ⭐ 加日志 + 展开那个问号                  ⇒ 让代码自己说断点在哪
+```
+
+**⚠️ 而"加日志"这件事本身** ✓：**它是【功能该有的** ✓，**不是"为了这次调试"** ——
+**一个上传功能，从选择器到发消息之间【一句日志都没有** ✗✓，
+**那意味着用户报"传不上去"时，开发者【只能靠猜** ✗✓（**而我这九轮就是活例子** ✓）。
+
+### ⚠️ 编译中（`app/gradlew :androidApp:assembleDebug` ✓）
+
+**⇒ 守卫要独占跑** ✓ ⇒ **这一轮【不提交** ✗（**gradle 在跑，守卫会和它抢** ✓）——
+**等编译完 + 装到模拟器 + 跑一次，再一起提交** ✓。
+
+## 一百五十七、🎯 **新 APK 装上了，而那个按钮叫「重新连接」** ✓✓（2026-09-27 ✓）
+
+### 编译 + 安装
+
+```
+① 第一次编译失败：`SDK location not found` ✗
+   ⇒ 根因：我把 `export ANDROID_HOME` 写在**外层** shell ✓，
+     而 `nohup bash -c '…'` 是【新 shell】✗ ⇒ 它没拿到 ✓
+   ⇒ 重写（export 放进 `bash -c` 里面 ✓）⇒ ⭐ `BUILD SUCCESSFUL in 1m 53s` ✓
+② APK：`androidApp-debug.apk` 6891441 字节，`Sep 27 11:38` ✓
+③ 装：`Success` ✓ ⇒ 启动 ⇒ 前台是 app ✓
+④ 而【重装把连接断了】✗（Ping 998 → 998，新增 0 ✓）
+```
+
+### ⭐ 而列表页上那个蓝按钮，**现在写着「重新连接」** ✓
+
+```
+【未连接】
+【连接历史】
+10.0.2.2:18080  ----【已断开连接】
+⭐【重新连接】(蓝)  【修改】(灰)  【删除】(红)
+【+ 新建连接】
+```
+
+**⇒ 而 §137 我记的是「填新码」** ✗✓ —— **两个原因都可能** ✓：
+1. **§137 那次看的是缩略图** ✓ ⇒ **「重新连接」四个字被读成三个** ✗
+2. 或者**它是条件变化的** ✓（**码失效 vs 只是断开** ✓）
+
+**⇒ 而这一条【把 §130+ 那个疑问解开了** ✓✓：
+**确认框说「点『重新连接』即可」** ✓ ⇒ **界面上【真有】这么个按钮** ✓ ——
+**§137 我以为"文案和界面对不上"，那是我读错了字** ✗✓。
+
+**⚠️ 而"填新码"是否存在** ✗ —— **没查** ✗（**可能两个都会出现，看状态** ✓）。
