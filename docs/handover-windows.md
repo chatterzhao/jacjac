@@ -575,3 +575,61 @@ base ⇒ private fun watchStdinForRefresh(pin: PinCode, onRotatePerm: (() -> Str
 
 ⇒ **所以查签名要【把定义整段打出来** ✓，**不能 `grep` 一行** ✗ ——
 **多行签名在这个项目里很常见** ✓（**`watchStdinForRefresh` 就是四行** ✓）。
+
+
+### ⭐⭐⭐ 第 12~16 块（`WindowsHostInput.kt` 五块）—— **整体取对方的**，而判据是"数引用"
+
+**这五块最像"两边都大改"** ⚠️（**我 +293/-40 ／ 对方 +407/-76** ✓），
+**而一数引用就清楚了** ✓（**`git cat-file blob` 取三态 ⇒ 数符号出现次数 ⇒ 不动工作区** ✓）：
+
+```
+我引入的符号         base   我的   对方
+  rawSend              0      4      0     ← ⭐ 他的版本里【零引用】
+  rawKey               0      3      0     ← ⭐
+  rawMouse             0      2      0     ← ⭐
+  INPUT_SIZE_X64       0      6      0     ← ⭐
+  absOf                3     13      0     ← ⭐
+
+对方引入的符号       base   我的   对方
+  keyInputs            0      0      4
+  mouseInputs          0      0      2
+  fillKey / fillMouse  0      0      2 / 2
+  fillUnicodeKey       0      0      3
+  desktopBounds        0      0      5
+  toVirtualNormalized  0      0      3
+  MOUSE_ABSOLUTE_FLAGS 0      0     10
+
+SendInput 那个重载：base 只有 `Array<Input>` 版 ⇒ 我加了 `Pointer` 版
+                 ⇒ 对方【删掉了数组版】，只留 `Pointer` 版
+```
+
+### ⭐⭐⭐⭐⭐ 于是这五块不用一块一块纠结
+
+**对方把"发输入"这整块【重写了** ✓：**从"按偏移写裸内存"（我的 `rawSend` 那套 ✓）
+换成"结构体数组 ＋ 统一 `inject`"** ✓ —— **而那正是块 12 那段注释说的** ✓：
+**数组形态出过 bug ⇒ 改成传首元素指针 ⇒ "我写的字节"和"内核读到的字节"是同一块内存** ✓。
+
+⇒ **所以五块【一律取对方的** ✓，**而我那套 `rawSend` / `rawKey` / `rawMouse` / `INPUT_SIZE_X64`
+【整套作废** ✗（**他在他的版本里一次都没引用** ✓）——
+**留着就是【死代码** ✗，**而且会让"到底哪套在跑"变得说不清** ✓。
+
+### ⭐ 于是又多了一条可操作的判据
+
+**判"我的东西还有没有用"，不用读代码 —— 数引用** ✓：
+
+```python
+# 对每个我引入的符号，数它在【对方版本】里出现几次
+for sym in ('rawSend','rawKey','rawMouse','INPUT_SIZE_X64'):
+    n = len(re.findall(r'\b%s\b' % sym, theirs_content))
+    # n == 0  ⇒ 死代码，删
+```
+
+⇒ **比"读一遍看有没有人用"快，而且不会看漏** ✓。
+**这也解释了为什么"谁改得多"完全不能当判据** ✓：
+**我 +293／对方 +407，而真正的情况是"他重写了、我的成了孤儿"** ✓。
+
+### ⚠️ 还剩一件要查的
+
+**我加的 `--inject-probe` / `injectionProbe`（第 10 块）在对方版本里还在不在** ✓ ——
+**他块 12 的注释里提到"`[inject]` 里那句 dump"** ✓ ⇒ **像是他【另做了一套诊断** ✓。
+**⇒ 若他的更全 ⇒ 跟第 6 块一样：取他的，我的删** ✓（**而不是两套都留** ✗）。
