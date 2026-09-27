@@ -67,7 +67,15 @@ object Tmux {
         if (Files.isRegularFile(ours) && Files.isExecutable(ours)) return ours.toAbsolutePath().toString()
 
         val names = if (windows) listOf("psmux", "pmux", "tmux") else listOf("tmux")
-        return names.firstOrNull { onPath(it, windows, extraDirs, path, pathext) != null }
+        // ⚠️⚠️ **要返回 `onPath` 的结果【本身】，不是那个名字** ✗✓（2026-09-26 修，模拟器上实测 ✓）：
+        // 原来这里写的是 `firstOrNull { onPath(it, …) != null }` ✗ ——
+        // 它**只把 `onPath` 当布尔用** ✓，然后返回**循环变量 `it`（裸名字 `"tmux"`）** ✗。
+        // ⇒ 于是**就算 `onPath` 已经正确解析出 `/opt/homebrew/bin/tmux`** ✓，**这里照样把它丢掉** ✗
+        //  （我先把 `onPath` 修成返回实际路径 ✓，跑完测试全绿 ✓，**而这个函数一点没变** ✗ ——
+        //    最后是探针打印 `executable() = tmux` 才把它揪出来 ✓）。
+        // 后果和 `onPath` 那条一样 ✓：`TmuxSession` 拿裸名字去跑 `tmux -V` ✓，
+        // 窄 PATH 下必失败 ✗ ⇒ `available = false` ⇒ 界面说"没有 tmux"✗（而机器上装着 ✓）。
+        return names.firstNotNullOfOrNull { onPath(it, windows, extraDirs, path, pathext) }
     }
 
     /** 这台机器上那个多路复用器**该叫什么**（只影响给人看的文案 ✓）。 */
@@ -110,16 +118,17 @@ object Tmux {
         path: String? = System.getenv("PATH"),
         pathext: String? = System.getenv("PATHEXT"),
     ): String? {
-        if (
-            PtySession.findOnPath(
-                name = name,
-                path = path,
-                pathext = pathext,
-                windows = windows,
-            )
-        ) {
-            return name
-        }
+        // ⚠️⚠️ **必须返回【解析出来的实际路径】** ✗✓（2026-09-26 修，模拟器上实测 ✓）：
+        // 原来这里返回的是【裸名字 `name`】✗ —— 而调用方（[TmuxSession]）拿它去
+        // `ProcessBuilder(tmuxBin, "-V")` 跑 ✓，**裸名字要靠进程自己的 PATH 才起得来** ✗。
+        // 而执行端常被 **launchd / nohup / 计划任务**拉起 ✓，那种 PATH **极窄** ✗
+        //（实测：`nohup env PATH=…:/usr/bin:/bin` 起的执行端，PATH 里没有 `/opt/homebrew/bin` ✓）
+        // ⇒ `tmux -V` 找不到 ⇒ `available = false` ⇒ **界面上说"没有 tmux"** ✗，
+        //   而**这台机器明明装了** ✓（`/opt/homebrew/bin/tmux` ✓）——
+        //   正是本节注释开头那个"装了却说没有"✓。
+        // ⇒ 复用 [dev.aircontrol.daemon.CommandLookup.find] ✓：它返回**实际路径** ✓，
+        //   而且**顺带把 Windows 的 PATHEXT / 绝对路径那两件事也交给同一处** ✓（两套逻辑合一 ✓）。
+        dev.aircontrol.daemon.CommandLookup.find(name, path, pathext, windows)?.let { return it }
         // ⭐ 补查：**装了、但没在进程 PATH 里**的常见位置 ✓（顺序：越"用户自己装的"越靠前 ✓）
         // 为什么必须（2026-09-26 修，用户实测：「当前服务端有 tmux，但是提示没有」✓）：
         // 执行端常被 launchd / ssh / 计划任务拉起 ✓，那种 PATH **极窄** ✗

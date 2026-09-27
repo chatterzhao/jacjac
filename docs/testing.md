@@ -5605,3 +5605,65 @@ row7 y~441: 6 格（看文件 / … / 读）
 ⇒ **两条独立证据指向同一结论** ✓：**`dump` 的行（抽屉回来了 ✓）＋ 截图的高亮（全屏那颗灭了 ✓）** ✓。
 ⇒ **而这一轮我什么都没点** ✓ —— **只是把上一轮拍的那张图看了** ✓。
 **硬规矩 ①"拍了图就必须看"** ✓ —— **它今天第三次兑现** ✓。
+
+## 八十九、**「装了 tmux 却说没有」——两层元凶，而第二层是探针揪出来的**（2026-09-26 ✓✓✓✓✓）
+
+### 怎么发现的：**合并后按用户要求真的连了一次模拟器**
+
+```
+用合并后的代码重新打包 daemon ⇒ 起（窄 PATH）⇒ 模拟器深链连上 ⇒ 看执行端日志：
+  [daemon] 接入层初始化失败（连接继续，相关功能降级）：IllegalStateException: failed to …
+  [daemon] /term：没有 tmux，降级为裸 shell（无断线保持）
+⇒ ⭐ 而这台机器【明明装了 tmux】✓（`/opt/homebrew/bin/tmux` ✓，`tmux -V` 手敲能过 ✓）
+```
+
+**⇒ 这正是本节开头那个用户实测过的老 bug** ✓（「当前服务端有 tmux，但是提示没有」✓）——
+**而它又回来了** ✓，**因为我在这次合并里重写了 `onPath`** ✓。
+
+### 元凶两层，而**第一层修完测试全绿、问题却还在** ✗
+
+**① `onPath` 在 PATH 命中时返回裸名字** ✓（`return name` ✓）
+⇒ 改成走 `CommandLookup.find` ✓（它返回**实际路径** ✓）。
+
+**⇒ 改完 `TmuxPathTest` 全绿 ✓ —— 可端到端【还是说没有 tmux** ✗。**
+
+**② 而真正的元凶在 `executable` 里** ✗✓：
+
+```kotlin
+val names = if (windows) listOf("psmux", "pmux", "tmux") else listOf("tmux")
+return names.firstOrNull { onPath(it, windows, extraDirs, path, pathext) != null }   // ⚠️ 这里
+```
+
+**它把 `onPath` 【只当布尔用】** ✗，**然后返回【循环变量 `it`】—— 也就是裸名字 `"tmux"`** ✗。
+⇒ **`onPath` 就算正确解析出 `/opt/homebrew/bin/tmux`，也被这里【丢掉** ✗。
+
+### ⭐ 而第二层是【探针】揪出来的，不是读代码读出来的
+
+**我先改的是 `onPath`** ✓（**读代码时它最像元凶** ✓），**改完测试全绿 ⇒ 以为成了** ✓。
+**而端到端复验时那句话还在** ✓ ⇒ **只好写一个临时探针测试直接问** ✓：
+
+```
+[probe] executable()     = tmux                       ← ⭐ 裸名字！元凶在这儿
+[probe] onPath(tmux)     = /opt/homebrew/bin/tmux     ← 它已经是对的
+[probe] managed()        = /Users/zhaoyu/.aircontrol/bin/tmux   （不存在 ✓）
+[probe] /opt/homebrew/bin/tmux 可跑吗 = 0             （能跑 ✓）
+```
+
+**⇒ 一句话定位** ✓。**修完再问一次** ✓：`executable() = /opt/homebrew/bin/tmux` ✓。
+
+### 端到端判据（**用户能看到的那一行** ✓）
+
+```
+改之前：[daemon] /term：没有 tmux，降级为裸 shell（无断线保持）   ✗
+改之后：[daemon]   会话管理：✓ tmux 已装                        ✓
+        [daemon] /term attach（80x24）                          ✓（不降级了）
+```
+
+### 两条教训
+
+**① 测试全绿 ≠ 问题没了** ✗✓ —— 单元测试钉的是**我改的那个函数** ✓，
+而**元凶在它的调用方** ✗。**所以每修一处都要回到端到端那条判据上再看一眼** ✓。
+
+**② 「探针」比「读代码」快** ✓ —— 我读 `onPath` 读得很仔细 ✓（连注释都写了 ✓），
+**却漏了 `executable` 那一行** ✗。**打印一次真实返回值，胜过读三遍** ✓。
+（**探针用完就删** ✓ —— 它是临时的，不该留在测试集里 ✓。）

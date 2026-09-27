@@ -83,7 +83,21 @@ class TmuxPathTest {
     @Test
     fun `Windows 上要找的名字包含 psmux`() {
         // 找不到时返回 null ✓，不抛 ✓ —— 这里只是把"会去找哪些名字"钉住 ✓
-        assertTrue(Tmux.onPath("psmux", windows = true) == null || Tmux.onPath("psmux", windows = true) == "psmux")
-        assertTrue(Tmux.onPath("tmux", windows = false) == null || Tmux.onPath("tmux", windows = false) == "tmux")
+        //
+        // ⚠️⚠️ **这里【不能【钉"返回值等于那个名字"** ✗✓（2026-09-26 改，模拟器上实测 ✓）：
+        // 原来两个断言写的都是 `… == null || … == "psmux"` ✓ —— 而 `onPath` 返回的是
+        // **解析出来的实际路径** ✓（`/opt/homebrew/bin/tmux` 这种 ✓），**不是裸名字** ✗。
+        // 那个写法**恰好把"返回裸名字"这个 bug 钉成了"正确行为"** ✗✓ ——
+        // 而裸名字正是"装了却说没有"的根因 ✓（见 `Tmux.onPath` 里的长注释 ✓）。
+        // ⇒ 判据改成：**找不到就是 null ✓；找到了，路径的【文件名】必须是那个名字（含 .exe ✓）** ✓。
+        fun looksLike(p: String?, name: String): Boolean =
+            p != null &&
+                (p.endsWith("/$name") || p.endsWith("\\$name") ||
+                    p.endsWith("/$name.exe") || p.endsWith("\\$name.exe"))
+
+        val psmux = Tmux.onPath("psmux", windows = true)
+        assertTrue(psmux == null || looksLike(psmux, "psmux"), "找 psmux 却拿到：$psmux")
+        val tmux = Tmux.onPath("tmux", windows = false)
+        assertTrue(tmux == null || looksLike(tmux, "tmux"), "找 tmux 却拿到：$tmux")
     }
 }
