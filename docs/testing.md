@@ -5667,3 +5667,61 @@ return names.firstOrNull { onPath(it, windows, extraDirs, path, pathext) != null
 **② 「探针」比「读代码」快** ✓ —— 我读 `onPath` 读得很仔细 ✓（连注释都写了 ✓），
 **却漏了 `executable` 那一行** ✗。**打印一次真实返回值，胜过读三遍** ✓。
 （**探针用完就删** ✓ —— 它是临时的，不该留在测试集里 ✓。）
+
+## 九十、**`AiProfiles 0 个` 被我误读了两轮 —— 而真问题是 PATH**（2026-09-26 ✓✓✓✓）
+
+### 先更正一个错
+
+**我（并写进 §7.5 与 objective）把 `AiProfiles 0 个` 当成了**
+**「这台机器没有 ACP CLI」的证据** ✗ —— **那是误读** ✓。
+
+**读了代码才知道 `handleListAiProfiles` 列的是什么** ✓：
+
+```kotlin
+private suspend fun WebSocketSession.handleListAiProfiles() {
+    val home = userHome()
+    val items = AiProfile.list(home).map { spec -> … }     // ← 这个
+    println("[daemon] -> AiProfiles ${items.size} 个：…")
+}
+```
+
+**而 `AiProfile.list(home)` 扫的是 `home/.aircontrol/ai-auth/`** ✓ ——
+**读每个子目录的 `meta.json`** ✓ ⇒ **它列的是「用户建过的 AI 配置档案」** ✓，
+**不是「装了哪些 CLI」** ✗。
+
+⇒ **`0 个` 的意思是「用户还没建过档案」** ✓ ——
+**和装没装 `opencode` 【完全无关** ✗（`/tmp/mac-ac-home2/` 下压根没有 `ai-auth/` ✓）。
+
+### 那"装了哪些 CLI"该问谁
+
+`AgentCatalog` / `AgentProvider` ✓（**`Main.kt:2292`** ✓）：
+
+```kotlin
+val available = agentProvider.available(::whichSucceeds).map { … }
+…
+private fun whichSucceeds(command: String): Boolean = CommandLookup.exists(command)
+```
+
+⇒ **它查的是【进程自己的 `PATH`】** ✓（`CommandLookup.exists` 的默认参数就是 `System.getenv("PATH")` ✓）。
+
+### ⇒ 于是真问题浮出来：**`opencode` 不在 PATH 上**
+
+```
+which opencode  ⇒  /Users/zhaoyu/.opencode/bin/opencode
+而 /usr/local/bin · /usr/bin · /bin · /opt/homebrew/bin 里【都没有】✓
+```
+
+**而这不是我起 daemon 时 PATH 窄才有的** ✗ ——
+**`opencode` 官方安装就是装到 `~/.opencode/bin`** ✓，**靠改 `~/.zshrc` 的 `PATH` 生效** ✓；
+**而执行端被 launchd / nohup / 计划任务拉起时【读不到那份 `~/.zshrc`** ✗
+⇒ **"打开智能体"的列表里【永远看不到 opencode** ✗ —— **而用户明明装了** ✓。
+
+⇒ **和上一轮那个 tmux 是【同一类** ✓（§89 ✓）：**工具装在用户目录、而服务端只看系统 PATH** ✗。
+**`~/.local/bin` 同理** ✓（`claude` / `codex` / `cursor-agent` 都在那儿 ✓）。
+
+### 📌 待办（下一轮做）
+
+**给 `whichSucceeds` 也加上"用户目录补查"** ✓ ——
+把 `~/.opencode/bin`、`~/.local/bin`、`~/.nvm/.../bin`、`~/bin` 这类**用户级安装位置**一并看 ✓。
+**判据** ✓：**在窄 PATH 下起 daemon** ⇒ `detect` 该能列出这台机器上**真实装了的**那些 ✓；
+**而手机「打开」里该看得见 OpenCode** ✓（**然后才谈得上验"转录"那条支** ✓）。
