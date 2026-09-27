@@ -340,7 +340,39 @@ tasks.register("cleanupMuxSessions") {
             }
         }
 
-        if (ours.isEmpty() && serverPids.isEmpty()) {
+        // ⭐⭐ **收掉"测试起的执行端"孤儿** ✓✓（2026-09-27 加 ✓，实测复现过 ✓）。
+        //
+        // 为什么会有这种东西 ✗：`DaemonE2ETest` 会以**独立进程**启动发行版 ✓
+        //（`daemon.bat --ws-port … --pin … --session …` ✓），它自己**有** `killTree` ✓ ——
+        // 但那只在用例**正常收尾**时跑得到 ✓。**测试 JVM 一旦被硬杀**（改到一半 Ctrl-C ✓、
+        // 构建被中断 ✓、机器卡住 ✓），`@AfterTest` 根本不会执行 ✗ → 那个执行端**变成孤儿** ✓✓：
+        // 还在监听一个端口 ✓、还占着几百 MB ✓，而**没有任何人知道它在那儿** ✓
+        //（实测抓到一个 `--ws-port 52792 --session aircontrol-reconnect-1508` 的 java ✓，
+        //  测试结束后很久还活着 ✓）。
+        //
+        // 怎么认出它 ✓：它启动时被显式塞了 **`-Duser.home=<临时目录>`** ✓、
+        // 那个临时目录的名字是 `Files.createTempDirectory("aircontrol-test-home")` ✓ ——
+        // 于是命令行里**必然**有 `aircontrol-test-home` ✓✓（实测：命令行 3867 字符 ✓，
+        // 这个标记在里面 ✓）。**身份判据只有这一个** ✓ —— 窄到不会误伤用户自己跑的执行端 ✓
+        //（用户那台是 `-Duser.home=C:\Users\<他>` ✓，不带这个标记 ✓）。
+        val orphanDaemons = procRows
+            // 只看 java 那两个名字 ✓（执行端就是 java 起的 ✓）——
+            // 解构成 `(name, _)`：用不到的 `cmd` 别声明 ✗（Kotlin 会报
+            // "Variable 'cmd' is never used" ✓，这种警告留着会把真的警告淹掉 ✓）。
+            .filter { (_, _, pair) ->
+                val (name, _) = pair
+                name.equals("java.exe", ignoreCase = true) || name.equals("javaw.exe", ignoreCase = true)
+            }
+            // 身份判据：命令行里带测试专用的临时 home 标记 ✓（见上面长注释 ✓）
+            .filter { (_, _, pair) -> pair.second.contains("aircontrol-test-home") }
+            .map { it.first }
+        var orphans = 0
+        orphanDaemons.forEach { pid ->
+            killTree(pid)
+            orphans++
+        }
+
+        if (ours.isEmpty() && serverPids.isEmpty() && orphanDaemons.isEmpty()) {
             println("[test] 没有测试留下的会话 ✓")
             return@doLast
         }
@@ -355,7 +387,10 @@ tasks.register("cleanupMuxSessions") {
         println(
             "[test] 清掉测试留下的会话 $killed/${ours.size} 个（psmux 是一个会话一个 server 进程）" +
                 "；另收掉服务器进程树 $trees 棵 / 后代 $kidsTotal 个" +
-                "（⚠️ `kill-session` **不收会话里的 shell** —— 所以必须自己杀树 ✓）",
+                "；孤儿执行端 $orphans 个" +
+                "（⚠️ `kill-session` **不收会话里的 shell** —— 所以必须自己杀树 ✓；" +
+                "⚠️ 测试 JVM 被硬杀时它起的执行端会活下来 ✓ —— 所以这里按 " +
+                "`aircontrol-test-home` 标记收 ✓）",
         )
     }
 }
