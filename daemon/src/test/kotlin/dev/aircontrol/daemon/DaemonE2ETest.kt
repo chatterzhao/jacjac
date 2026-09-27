@@ -485,7 +485,13 @@ class DaemonE2ETest {
     fun `agent_state reports a non-shell process starting and exiting`() = e2eTest(120.seconds) {
         // `agent_state` 是**从 tmux pane 探测**出来的（pane 当前命令是谁 ✓）——
         // 没有 tmux 就没有 pane ✓，这条在那种机器上无从验起 ✓（真机上的替代判据见 roadmap ✓）。
-        TestTools.assume("tmux", "agent_state 来自 tmux pane 探测 —— Windows 没有原生 tmux")
+        //
+        // ⚠️⚠️ **「有 tmux」不够，要「真 tmux」** ✗✓（2026-09-27 修 ✓）：
+        // 原来这里是 `TestTools.assume("tmux", …)` ✗ —— 而 **Windows 上那个 `tmux` 就是 psmux** ✓✓
+        //（psmux 产物里有个 `tmux.exe` ✓、`-V` 退出码 0 ✓）⇒ 守卫**照样放行** ✗ →
+        // 这条用例在 Windows 上一直跑、一直以 **15 秒超时**收场 ✗✓，
+        // 而它看起来像"agent 探测坏了" ✓ —— **指向错的方向** ✗（真相是"这台机器上没有真 tmux 的 pane 可探" ✓）。
+        TestTools.assumeRealTmux("agent_state 来自 tmux pane 探测")
         val port = startDaemon(PIN)
         withSession(port) { session ->
             session.connect()

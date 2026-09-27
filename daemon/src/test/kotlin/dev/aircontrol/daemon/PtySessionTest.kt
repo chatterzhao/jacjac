@@ -160,7 +160,13 @@ class PtySessionTest {
      */
     @Test
     fun `tmux attach reports a pane size that follows the client`() {
-        TestTools.assume("tmux", "这条验的是 tmux attach 的 pane 尺寸语义 —— Windows 没有原生 tmux")
+        // ⚠️⚠️ **判据必须是"真 tmux"，不能只是"有 tmux 这个名字"** ✗✓（2026-09-27 修 ✓）：
+        // 原来这里写的是 `TestTools.assume("tmux", …)` ✗ —— 而 **Windows 上那个 `tmux` 就是 psmux** ✓✓
+        // （psmux 的产物里有个 `tmux.exe` ✓，`-V` 退出码 0 ✓）⇒ 守卫**照样放行** ✗ →
+        // 这条用例在 Windows 上一直跑、一直红 ✗，而它红在 `stty size` 的输出形态上 ✓ ——
+        // 那是 **tmux 自己的实现细节** ✓，跟我们要验的东西没关系 ✗。
+        // 现在按**行为**判（`-V` 自报 psmux 就不算 ✓，见 TestTools.hasRealTmux ✓）。
+        TestTools.assumeRealTmux("这条验的是 tmux attach 的 pane 尺寸语义")
         val name = "aircontrol-pty-tmux-${ProcessHandle.current().pid()}-${System.nanoTime()}"
         val h = PtyHarness(name, 80, 24, PtySession.tmuxAttachCommand(name))
         harness = h

@@ -38,6 +38,59 @@ internal object TestTools {
     }
 
     /**
+     * **本机那个多路复用器是真 tmux 吗** ✓✓（2026-09-27 加 ✓）—— 这一点比它看起来重要得多 ✓。
+     *
+     * ## 为什么"有没有 tmux"这个判据在 Windows 上会骗人 ✗✓
+     *
+     * Windows 上**没有真 tmux** ✓（POSIX 程序 ✓），那边能跑的是 **psmux** ✓ ——
+     * 而 psmux 的产物里**有一个就叫 `tmux.exe`** ✓✓（官方 README：*"Use `psmux`, `pmux`, or
+     * `tmux`. They're identical."* ✓，见 `Tmux.managedName` 的 KDoc ✓）。
+     * 于是 `ProcessBuilder("tmux", "-V")` **在 Windows 上是成功的**（退出码 0 ✓）——
+     * 也就是说 `assume("tmux", …)` / 各种 `hasTmux()` **全部会放行** ✗✓。
+     *
+     * 后果（实测 ✓）：一批**验 tmux 独有语义**的用例在 Windows 上照样跑 ✓，
+     * 然后红在**它们根本没打算覆盖的地方** ✗ —— 而那些红**指向的是错的方向** ✗
+     *（看起来像"会话/窗口坏了" ✓，真相是"这台机器上的多路复用器是另一个实现" ✓）。
+     * 这正是 [assume] 的 KDoc 里点名要避免的那一类 ✗。
+     *
+     * ## 判据只能是**行为**，不能是名字 ✗✓
+     *
+     * 名字判不出来 ✓：`tmux` 这个名字在 Windows 上指向的恰恰是 psmux ✓。
+     * 所以看 `-V` 的**输出**：psmux 会额外报一句自己 ✓ —— 实测两边各是什么：
+     * ```
+     * 真 tmux : tmux 3.7c
+     * psmux   : tmux 3.3.8
+     *           psmux 3.3.8 (66cf613 2026-08-18)      ← 这一行就是判据 ✓
+     * ```
+     * 也就是：**它自报 psmux 就不是真 tmux** ✓（有没有真 tmux 我们说了不算 ✓）。
+     *
+     * ⚠️ **不是"Windows 就跳过"** ✗：判据是"这个二进制说自己是谁" ✓ ——
+     * MSYS2 / Cygwin / WSL 里那份真 tmux 在 Windows 上照样能过 ✓（那才是对的 ✓）。
+     */
+    val hasRealTmux: Boolean
+        get() = runCatching {
+            val exe = dev.aircontrol.daemon.terminal.Tmux.executable() ?: return@runCatching false
+            val p = ProcessBuilder(exe, "-V").redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            p.waitFor() == 0 && !out.contains("psmux", ignoreCase = true)
+        }.getOrDefault(false)
+
+    /**
+     * 本机那个多路复用器**不是真 tmux**（例如 Windows 上的 psmux）就跳过 ✓✓。
+     *
+     * 用在**验 tmux 独有语义**的用例上 ✓：`stty size` 跟随 pane、`send-keys` 进新窗口、
+     * pane 探测、会话级 vs 全局选项的继承行为 ✓ —— 这些是 tmux 自己的实现细节 ✓，
+     * psmux 是**另一个实现** ✓（兼容度是它自己的事 ✓），不该拿 tmux 的行为去要求它 ✗。
+     */
+    fun assumeRealTmux(why: String) {
+        assumeTrue(
+            hasRealTmux,
+            "本机那个多路复用器不是真 tmux（Windows 上是 psmux，它连 `tmux` 这个名字都占着）—— $why；" +
+                "psmux 的兼容度是它自己的事，不该拿 tmux 的行为去要求它",
+        )
+    }
+
+    /**
      * 这台机器能不能跑 **`#!/bin/sh` 假 CLI** ✓（测试夹具里大量用它 ✓）。
      *
      * 判据是"有没有 `sh`" ✓，而不是"是不是 Windows" ✓ —— 装了 Git Bash / Cygwin 的机器
