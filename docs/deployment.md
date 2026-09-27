@@ -677,3 +677,31 @@ DISPLAY=:99 ./daemon/bin/daemon --ws-port 18080 --home ~/aclinux/home --pin 1808
 * **先发起连接**（请求挂起 ✓）→ **再**写 `approve` ✓ → 立刻放行 ✓✓（实测 ✓）
 
 另外：**永久码不需要这一步** ✓（按用户策略直接放行 ✓）；只有**一次性码**才要 ✓。
+
+### 安装版与开发版**可以同时在一台机器上** ✓✓（2026-09-27 实测 ✓）
+
+**结论：可以** ✓ —— **前提是换掉两样东西**：`--home` 和 `--ws-port`。
+
+```bash
+# 已装的正式版（它自己那份状态 + 默认端口）
+aircontrol-daemon
+
+# 开发版：换一个状态目录、换一个端口
+daemon/build/install/daemon/bin/daemon --ws-port 18099 --home /tmp/mac-ac-home3
+```
+
+**实测判据**（`ps -eo pid,etime,command` ✓，两个都在）：
+```
+14218  00:40  …install/daemon/bin/...  ← --ws-port 18099 --home /tmp/mac-ac-home3
+14269  00:20  …install/daemon/bin/...  ← --ws-port 18088 --home /tmp/mac-ac-home4
+⇒ 同时活着 ✓，各写各的 service.log ✓，谁也不报"已经有在跑的" ✓
+```
+
+⚠️ **而上面表格里那条「绝不会起第二个」说的是【同一个安装版被启动两次】** ✗✓ ——
+**不是**"一台机器只能跑一个执行端" ✓。它防的是**两个进程抢同一份状态目录** ✓，
+而**换掉 `--home` 就绕开了那个前提** ✓ —— 于是开发版和正式版互不干扰 ✓：
+**你调试的那个坏了，正在用的那个照常跑** ✓。
+
+⚠️ **判据别用 `lsof -ti :PORT`** ✗✓（2026-09-27 踩过 ✓）：它在 macOS 上**取不到**
+这两个 java 进程 ✓（实测返回空 ✓），于是"两个都没起来"是**假警报** ✗。
+**用 `ps -eo pid,etime,command | grep install/daemon/bin`** ✓ —— 它一定看得见 ✓。

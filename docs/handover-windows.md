@@ -927,3 +927,49 @@ ScreenChannelE2ETest × 1
 ⇒ **四条都验到了** ✓：**连接 ✓／`/term` 真有内容 ✓／各视图高亮 ✓／文件页那四个动作还在 ✓**。
 ⇒ **而这一眼顺带抓到了「装了 tmux 却说没有」那个回归** ✓（见 `docs/testing.md` §89 ✓）——
 **如果不连这一下，它会一直躺在那里** ✗。
+
+### ⚠️ Windows 那台机器上打包：**卡在 JDK 17** ✓✓（2026-09-27 实测 ✓）
+
+**症状** ✓：`release.sh 0.1.82 --dry-run` 跑起来后 **12 分钟没有任何文件变化** ✓
+（`find . -newermt "-6 minutes"` 为空 ✓、`dist/` 里没有新 zip ✓）——
+**看起来像"卡住了"，其实是根本没走进去** ✓。
+
+**根因** ✓（分段跑第一段就露出来了 ✓）：
+
+```
+$ ./gradlew :daemon:installDist
+FAILURE: Could not determine the dependencies of task ':daemon:installDist'.
+> Could not resolve all dependencies for configuration ':daemon:runtimeClasspath'.
+   > Cannot find a Java installation matching this tasks requirements:
+     {languageVersion=17, vendor=any vendor, implementation=vendor-specific} for WINDOWS on x86_64.
+```
+
+**而那台机器【有】JDK 17** ✓ —— 在 **`D:\jdk17`**（openjdk 17.0.2 ✓），
+只是 `JAVA_HOME` 指向的是 **Scoop 的 `openjdk/current`（21）** ✓，
+而 `D:\jdk17` **不在 Gradle 的自动探测位置** ✗ ⇒ `daemon/build.gradle.kts:34` 的
+`jvmToolchain(17)` 找不到 17 ⇒ 直接 BUILD FAILED ✓。
+
+**绕法**（不改仓库 ✓）：跑之前把 JAVA_HOME 指过去 ✓
+
+```bash
+export JAVA_HOME=/d/jdk17
+export PATH="/d/jdk17/bin:$PATH"
+./gradlew :daemon:installDist
+```
+
+### ⚠️ ssh 进那台机器的两个坑（都真踩过 ✓）
+
+1. **默认 shell 是 `cmd.exe`** ✗ ⇒ `./scripts/release.sh` 和 `|` 都不认 ✓
+   （报 `'.' 不是内部或外部命令` ✓）。**用 `bash -s` 从 stdin 喂脚本** ✓ 才干净：
+   ```bash
+   printf 'cd /d/code/aircmd\nbash scripts/release.sh 0.1.82 --dry-run\n' \
+     | ssh winos-c "$BASH -s"
+   ```
+2. **没有 `C:\Program Files\Git\bin\bash.exe`** ✗ —— 那台机器上能用的是
+   **`D:\Scoop_Installed_App\Scoop_UserApps\shims\bash.exe`**（MINGW64 ✓）。
+
+### 📌 如果自动打包还是走不通
+
+**就告诉 Windows 那边的负责人自己打** ✓ —— 这条路径本来就是为"各平台各打各的"设计的 ✓
+（`release.sh` 在 Windows 上会走 `OS=windows` 分支，**只打 windows-x64** ✓）。
+**他那边只需要**：拉 `main` ⇒ `JAVA_HOME=D:\jdk17` ⇒ 跑 `release.sh <版本>` ✓。
