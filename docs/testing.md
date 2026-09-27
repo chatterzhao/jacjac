@@ -10227,3 +10227,19 @@ e: …/AirScreenRenderView.kt:15:27  Unresolved reference 'view'. ✗
 
 **⚠️ 而"守卫红"这件事【在 main 上就存在】✓**（`git stash` 后一样红 ✓）——
 **⇒ 任何人干净 clone 后第一次构建都会撞上**，只是增量缓存一直盖着它 ✓。
+
+### 追加（第 21 轮）：又试了两种，**还是没成** ✗
+
+```
+⑫ 把 `vendor` 做成【独立 Gradle 模块】——
+   ⇒ 而先查了它的结构：`java/` 有 11 个 .java、`compat/java/` 有 1 个 .java
+   ⇒ ⭐【两个目录【不重名】】✓（那推翻了我上一轮的"重名所以不能软链"的猜测 ✗）
+⑬ 既然不重名 ⇒ **直接把 12 个 .java ＋ 12 个 .kt【复制】进 `androidMain/{java,kotlin}`** ✓
+   ⇒ 删掉 `android{}` 里所有 `sourceSets["main"]` 语句（复制进去了，不需要它们）
+   ⇒ ⭐ 结果：`AcpMergeTest` 那半【好了】✓（测试绿），
+     而 `TerminalScreen.kt` 还红 ✗ ——
+     ⭐⭐ 因为它 import 的 `com.termux.terminal.*` 【【没被编译】】✗
+     （那 12 个 .java 在 `androidMain/java/` 里，而 **KMP 的 `androidMain` 只收 Kotlin** ✗）
+⇒ ⇒ 所以结论是：**Java 源码在 KMP 的 Android 源集里【要单独接】** ✗
+   —— 而那一手的正确写法【没找到】✗（`java.srcDir` 在 KMP 源集对象上不存在 ✓）
+```
