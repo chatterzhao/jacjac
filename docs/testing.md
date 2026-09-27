@@ -6463,3 +6463,56 @@ val resolved = head?.let { CommandLookup.find(it, path = lookupPath) ?: it }
 
 **⇒ 其中 §102 那句"把看不见变成看得见"是关键的一步** ✓ ——
 **没有它，后面两轮都只能靠猜** ✗。
+
+## 一百零四、🎉🎉 **转录这条线端到端走通了** ✓✓（2026-09-27 ✓）
+
+### 手机上的操作（**真的在模拟器里做的** ✓）
+
+```
+转录面板 → 点输入框（原生 EditText ✓）→ adb shell input text "say-hi-in-one-word"
+→ 收输入法（返回键 ✓）→ 点「发送」
+```
+
+⚠️ **`adb shell input text` 对 Kuikly 的输入框是有效的** ✓✓ ——
+**判据**：聚焦后 Kuikly 用的是**原生隐藏 `EditText`** ✓（`uiautomator dump` 里
+`class="android.widget.EditText"` ✓）⇒ 输入法接管 ⇒ `input text` 就能用 ✓。
+**这推翻了本文档"模拟器上验不了输入"的旧结论** ✗✓（那条说的是**别的**输入框 ✗）。
+
+### 执行端日志（全链路 ✓）
+
+```
+04:31:27 [daemon] ACP 发一轮：say-hi-in-one-word
+         [agent] -> session/prompt (id=3)
+04:31:34 [daemon] ACP 事件 agent_message_chunk：Hi!          ← ⭐ AI 回话了
+         [agent] <- session/prompt 有回应了 ✓
+04:31:35 [daemon] ACP 事件 usage_update：
+04:31:35 [daemon] ACP 一轮结束：end_turn
+```
+
+### 手机界面（**用户真能看到的** ✓）
+
+```
+【上下文 99%（19356/200000）· 5H】           ← 成本条也活了
+【转录 3 条 · 上一轮：说完了】
+【ACP v1 · Claude/opencode-agent · 需要认证：opencode-login · 会话恢复 true】
+【+ 命令 9 个】
+  ╭──────╮
+  │ Hi!  │                                   ← ⭐ 回复显示在界面上
+  ╰──────╯
+【说点什么…】【图片】【发送】
+```
+
+### 📌 结论
+
+**「转录」不是"未实现"** ✗✓ —— **它整条是通的** ✓：
+**点 CLI ⇒ 建会话 ⇒ 打字 ⇒ 发送 ⇒ AI 回话 ⇒ 显示在手机上** ✓✓。
+
+**之前看起来不通，是因为 `AgentProcess` 用窄 PATH** ✓（§103 ✓）——
+**一个 bug 让一整条功能看起来"没做"** ✗✓。
+
+### ⚠️ 仍未验的
+
+* **认证那一步**（`opencode-login` ✓）：界面说"需要认证" ✓，**而这次能直接对话** ✓ ——
+  两者**是否矛盾**、**认证到底影响什么**，**没查** ✗。
+* **会话恢复**（`会话恢复 true` ✓）、**图片/音频**（`image=true audio=false` ✓）
+  这些能力**界面有没有兑现**，**没查** ✗。
