@@ -245,3 +245,49 @@ bash scripts/check-all.sh
 
 **最难的是 `WindowsHostInput.kt`（5 块，两边都大改）** ⚠️
 —— **而它恰好是 Windows 侧的核心文件**，**手不能抖** ✓。
+
+
+### ⭐⭐ 第一块读完了 —— 而它立了一个规矩：**读注释，不读行数**
+
+**`ConsolePage.kt` 行~4372**（**最小的一块：我 5 行 vs 对方 3 行** ✓）：
+两边改的是**同一行 `token(...)` 调用** ✓，而各自在它周围加了东西 ✓。
+
+```
+两边共有的上文：
+    port(ctx.activePort)
+    pin(ctx.activePin)
+    // 通道认证也要带上设备令牌：连接码是一次性的，/ws 已经用掉了它
+    deviceId(loadOrCreateDeviceId())
+
+我这边 ✓：
+    token(loadDeviceToken("${ctx.activeHost}:${ctx.activePort}"))
+    // 把"有没有浮层"告诉原生侧 ✓（自绘浮层不接管返回键 ✗，见 AirTerminalAttr.overlayOpen 的注释 ✓）
+    overlayOpen(ctx.pendingConfirm != null)
+    connected(ctx.connected)      // 连着时 Back 只退后台、不退出
+    autoReconnect(ctx.autoReconnect)   // 主动断开后不再自动重连
+
+对方那边 ✓：
+    // ⚠️ 用 ctx.tokenFor（它会订阅"令牌版本号"✓）—— 直接 loadDeviceToken 的话，
+    // 令牌**后来才存下来**时这个 attr 块不会再跑 ✗ → 终端永远拿那个被用掉的码去重试 ✗
+    token(ctx.tokenFor(ctx.activeHost, ctx.activePort))
+```
+
+### ⭐⭐⭐⭐⭐ 而对方的注释【指出了我那个写法的一个真 bug】
+
+**"令牌后来才存下来时，这个 attr 块不会再跑 → 终端永远拿那个被用掉的码去重试"** ✓
+
+⇒ **所以这一块的正解【不是选一边** ✗，**是取两边各自对的部分** ✓：
+**token 那行用对方的** ✓（**它订阅了版本号** ✓），**我加的那 4 行保留** ✓
+（**overlayOpen ／ connected ／ autoReconnect 是对方没有的功能** ✓）。
+
+### ⚠️ 这一块教了三件事，后面 17 块都按它来
+
+**① 不能默认"我的版本更新"** ✗ —— **对方在 Windows 上跑，踩到的是我这边的问题** ✓。
+**② 冲突块里的【注释比代码更重要** ✓ —— **它写着"为什么"** ✓，
+**而"为什么"才是判断依据** ✓。
+**③ 一把梭 `--ours` / `--theirs` 在这里【会真的出事** ✗：
+**`--ours` ⇒ 留下我的 bug** ✗；**`--theirs` ⇒ 丢掉我加的三个 attr** ✗。
+
+⇒ **所以处理这 18 块的规矩是** ✓：
+**逐块把两边的内容和注释读出来** ⇒ **说清"各自想解决什么"** ⇒
+**再决定"取谁、还是两个都要"** ⇒ **18 块全定完才动手** ✓。
