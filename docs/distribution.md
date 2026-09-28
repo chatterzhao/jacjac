@@ -113,6 +113,16 @@ CI 那条路**保留代码、但当前不启用**。
 **触发方式**：打 tag（`git tag v0.1.0 && git push origin v0.1.0`），
 或在 Actions 页面手动跑，或本地 `scripts/release.sh`（默认也会去派发 CI）。
 
+## 1.5 只保留最近 3 个 Release（**硬规矩 ✓**）
+
+**免费版空间不足** ⇒ **每个站只留最近 3 个 Release**（用户定，2026-09-28）。
+`publish-public.sh` 发成功之后**自动**跑 `scripts/prune-releases.sh 3 <版本>` ✓；
+手工：`scripts/prune-releases.sh 3 --dry-run`（先看要删什么）。
+
+⚠️ **只删 Release ÷ 不删 tag** —— tag 不占空间，源码历史留着 ✓。
+
+---
+
 ## 2. 产物清单
 
 | 产物 | 平台 | 说明 |

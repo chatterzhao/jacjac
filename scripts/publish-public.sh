@@ -632,14 +632,18 @@ shopt -u nullglob
 #   只做一处的话，SUMS 会列一个**根本没发出去的文件** ✗ ⇒ 用户照着校验**必然失败** ✗✗。
 # 想临时恢复（比如重发一个老目录）：`AIRCONTROL_KEEP_MACOS_ZIP=1` ✓。
 if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
+    # ⚠️⚠️ `"${arr[@]}"` 在 **bash 3.2**（macOS 自带那份 ✗）**＋ `set -u`**
+    # **展开【空数组】时会报 `unbound variable`** ✗✗ —— 而它是**写入**也会炸 ✗
+    # （实测：守卫里那个只有 `SHA-256SUMS` 的临时产物目录就把它踩出来了 ✓）。
+    # ⇒ 一律用 `${arr[@]+"${arr[@]}"}` 这个惯用法 ✓（**空数组时展开成空 ✓**）。
     _ac_kept=()
-    for _ac_a in "${ASSETS[@]}"; do
+    for _ac_a in ${ASSETS[@]+"${ASSETS[@]}"}; do
         case "${_ac_a##*/}" in
             aircontrol-daemon-macos*.zip) ;;          # ← 丢掉 macOS 的 zip
             *) _ac_kept+=("$_ac_a") ;;
         esac
     done
-    ASSETS=("${_ac_kept[@]}")
+    ASSETS=(${_ac_kept[@]+"${_ac_kept[@]}"})
 fi
 
 if [ ${#ASSETS[@]} -eq 0 ]; then
@@ -662,13 +666,13 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
     # ⚠️ 和上面 `ASSETS` 那道过滤**必须一致** ✓（不然 SUMS 会列一个没发出去的文件 ✗）
     if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
         _ac_kept2=()
-        for _ac_f in "${local_files[@]}"; do
+        for _ac_f in ${local_files[@]+"${local_files[@]}"}; do   # 同上：空数组要躲开 bash 3.2
             case "${_ac_f##*/}" in
                 aircontrol-daemon-macos*.zip) ;;
                 *) _ac_kept2+=("$_ac_f") ;;
             esac
         done
-        local_files=("${_ac_kept2[@]}")
+        local_files=(${_ac_kept2[@]+"${_ac_kept2[@]}"})
     fi
     shopt -u nullglob
     rm -f SHA-256SUMS
@@ -1319,6 +1323,18 @@ if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
         done
     fi
     if [ -z "${JAVA_HOME:-}" ] || [ ! -x "${JAVA_HOME}/bin/java" ]; then
+# ⭐ **只保留最近 3 个 Release** ✓（用户定的规矩 ✓ 2026-09-28：
+#   「历史发布版本，从 github，gitee，全部删除。……永远只保留最近三个版本。
+#     因为我们是免费版空间不足。」）
+#
+# ⚠️ 放在**发布成功之后** ✓ ÷ 而**在本机执行端重启之前** ✓ ——
+#   清理失败**不该**影响"本机执行端换新版"这件正事 ✓（反过来也一样 ✓）。
+#   实现全在 `scripts/prune-releases.sh` ✓（它自己会跳过"正在发的这个版本" ✓）。
+if [ -x "$REPO_ROOT/scripts/prune-releases.sh" ]; then
+    "$REPO_ROOT/scripts/prune-releases.sh" 3 "$VERSION" || \
+        echo "⚠️  清理旧 Release 失败（不影响这次发布 ✓）—— 可手工跑 scripts/prune-releases.sh ✓"
+fi
+
         echo "⚠️  找不到 JDK，跳过自动重启本地执行端（**发布本身已经完成**）。"
         echo "    设好 JAVA_HOME 后手工重启："
         echo "      JAVA_HOME=<你的JDK> $DAEMON_BIN --ws-port $PORT --session $SESSION"

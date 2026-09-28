@@ -46,7 +46,15 @@ import sys, zipfile
 with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as z:
     z.write(sys.argv[1], "Demo.class")
 PY
-cp "$TMP/dir/daemon.jar" "$TMP/aircontrol-daemon-macos11+-silicon-${V}.zip"
+# ⚠️⚠️ **载体【不能再用 mac 的 zip**】✗✓（2026-09-28 改 ✓）：
+#   `publish-public.sh` 从 2026-09-28 起**不再发 macOS 的 zip** ✓（只发 dmg ✓，
+#   用户决定：「macos 不应该打包 zip，有 dmg 就够了」✓）——
+#   它会在扫描**之前**就把那个文件**过滤掉** ✓ ⇒ 产物目录里**啥也没有** ✗ ⇒
+#   安全闸会以「**IP 扫描器执行失败**」中止 ✗（**而不是「命中敏感规则」** ✗）⇒
+#   这一项就报"两个扫描器行为不一致" ✗ —— **看起来像安全闸被改弱了 ✗，
+#   而真相是【这项检查压根没扫到东西**】✓（和上面 `zip` ✗ ÷ `python` ✗ 那两个坑**同一族** ✓）。
+#   ⇒ 换成一个**仍然会发**的产物名（linux 的 zip ✓）。
+cp "$TMP/dir/daemon.jar" "$TMP/aircontrol-daemon-linux-x64-${V}.zip"
 rm -rf "$TMP/app"
 
 fail=0
@@ -75,7 +83,7 @@ fi
 echo "── ② 发布前扫描器（publish-public.sh 的 security_gate）"
 # publish-public.sh 要一个产物目录；里面放那个含敏感串的 zip
 mkdir -p "$TMP/arts"
-cp "$TMP/aircontrol-daemon-macos11+-silicon-${V}.zip" "$TMP/arts/"
+cp "$TMP/aircontrol-daemon-linux-x64-${V}.zip" "$TMP/arts/"
 if [ "$skip_pub" = "1" ]; then
     echo "   ⏭  跳过（本机没有 gh ✓）"
 elif ./scripts/publish-public.sh "$V" --dir "$TMP/arts" --dry-run >"$TMP/o2" 2>&1; then
