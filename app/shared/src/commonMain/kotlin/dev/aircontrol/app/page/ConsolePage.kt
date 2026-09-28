@@ -4213,12 +4213,15 @@ private fun ViewContainer<*, *>.keyButton(
     key: String = "",
     onClick: (() -> Unit)? = null,
 ) {
-    // ⚠️⚠️ **必须是 `Button` ✗✓，不能是 `View` ＋ 内层 `Text`**（2026-09-28 修 ✓）：
-    //   原来是 `View { attr { … } Text { label } event { … } }` ✗ ——
-    //   **那种"`View` 里只放一个 `Text`"的形状【点上去【毫无反应 ✗**
-    //   （先在"打开 AI CLI"那排芯片上实测到 ✓，见 §276 ✓）。
-    //   而这里更严重：**它是【虚拟键盘的每一个键 ✓** —— 用户按不动键，
-    //   在他眼里就是"这个 App 坏了" ✗。判据用 `cat -v` 验（见 §277 ✓）。
+    // ⚠️⚠️ **必须是 `Button` ＋ 内容【直接放里面】**（2026-09-28 实测 ✓）：
+    //   · 原来是裸 `View` ✗ ⇒ **渲染得出来 ÷ 【点上去【毫无反应 ✗**（见 §276/§278 ✓）。
+    //   · 而**改成 `Button` ＋ `titleAttr` 也【不行 ✗**（§278 实测：装了新包、位置也对、还是不通 ✓）——
+    //     ⭐ **因为 `titleAttr` 只负责【画】÷ 【不参与【命中测试 ✗**。
+    //   · ✅ **能工作的样子【就在隔壁**】：[iconKeyButton]（键行上的 ☰ / ⌨ ✓）
+    //     是 `Button { attr { … } icon() event { … } }` —— **内容【直接【塞【进 Button ✗ 里 ✓**。
+    //     ⇒ **这里照它写** ✓：只把 `View` 换成 `Button` ✓ ÷ 内容【保持【原来的【直接【子节点 ✓。
+    //   ⚠️ 判据（**三条一起看 ✓**）：点 `SHIFT` 它【亮】✓ ÷ 点 `TAB` 终端里【出字面 TAB】✓ ÷
+    //     点字母键【进终端】✓（见 §280 ✓）。
     Button {
         attr {
             marginRight(5f)
@@ -4232,12 +4235,8 @@ private fun ViewContainer<*, *>.keyButton(
             padding(6f)
             borderRadius(4f)
             backgroundColor(Ds.Color2.border)
-            titleAttr {
-                text(label)
-                fontSize(KEY_FONT)
-                color(Color(0xFFD0D0D0))
-            }
         }
+        Text { attr { text(label); fontSize(KEY_FONT); color(Color(0xFFD0D0D0)) } }
         event {
             click {
                 if (onClick != null) onClick() else ctx.onKey(key)
