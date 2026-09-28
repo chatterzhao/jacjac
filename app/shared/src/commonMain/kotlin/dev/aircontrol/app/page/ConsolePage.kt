@@ -243,7 +243,14 @@ internal class ConsolePage : Pager() {
                         actionButton("设置", Ds.Color2.neutralAction) { ctx.openSettings() }
                     }
                     // 控制区折叠开关。连上之后才有可折叠的东西。
-                    vif({ ctx.connected }) {
+                    //
+                    // ⚠️ **只在【没有键行】时留** ✓（2026-09-28 按用户要求 ✓）：
+                    // 键行上的 ☰ ⇒ 抽屉 ⇒ 抽屉底部的「控制」 ✓ —— 那条路走通之后，
+                    // 顶栏这一个就是**重复入口** ✗，而它**撑着顶栏那一行的高度** ✗
+                    //（一个带文字的按钮 ≈70px ✓ ÷ 而一行文字只要 ≈40px ✓）。
+                    // 而**不能无条件去掉** ✗：没连上 ÷ 或四个视图全关时**没有键行** ✓，
+                    // 那时它就是唯一入口 ✓（和 ☰ 那条规则**一模一样** ✓）。
+                    vif({ ctx.connected && !ctx.showsTerminal() && !ctx.showsScreen() }) {
                         iconActionButton(
                             label = if (ctx.controlsOpen) "收起" else "控制",
                             bg = if (ctx.controlsOpen) Ds.Color2.surfaceHi else Ds.Color2.neutralAction,
@@ -5847,6 +5854,15 @@ private const val DRAWER_TITLE_H = 40f
 /** 抽屉底部齿轮行高度。 */
 private const val DRAWER_GEAR_H = 48f
 
+/**
+ * 抽屉底部**「控制」行**的高度（2026-09-28 加 ✓）。
+ *
+ * ⚠️ 它**必须**和 `DRAWER_GEAR_H` 一样被从 Scroller 的算式里减掉 ✗ ——
+ * 见下面 `Scroller` 那段的长注释：Kuikly 的 `flex(1f)` **只 grow 不 shrink** ✓，
+ * 少减一行，底部的行就会被**顶出可视区** ✗（实测踩到过 ✓）。
+ */
+private const val DRAWER_CONTROL_H = 48f
+
 /** 抽屉宽度。手机竖屏下 240 够放「设备 + 会话」两级列表，又不至于盖住整屏。 */
 private const val DRAWER_WIDTH = 240f
 
@@ -5932,7 +5948,7 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
             // 于是底部的齿轮被顶出可视区、完全看不见（实测踩到）。
             // 显式高度没有这个歧义：总高 - 上下内边距 - 标题行 - 齿轮行。
             Scroller {
-                attr { height(pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H - DRAWER_GEAR_H) }
+                attr { height(pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H - DRAWER_GEAR_H - DRAWER_CONTROL_H) }
 
                 vif({ ctx.devices.isEmpty() }) {
                     Text {
@@ -5977,6 +5993,42 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                         }
                     } else {
                         vfor({ ctx.sessions }) { session -> sessionRow(session, ctx) }
+                    }
+                }
+            }
+
+            // ── 底部：「控制」（2026-09-28 加 ✓）──
+            //
+            // ⭐ **用户要的就是这条** ✓：「在虚拟键盘上放一个"三"图标，左上角的"三"图标
+            // 去掉，**点击打开抽屉，里面进行控制**」✓ ——
+            // 而以前 `control` 只能从**顶栏那个按钮**进 ✗ ⇒ 顶栏就永远省不掉那一行 ✗。
+            //
+            // ⇒ 现在：**键行上的 ☰ ⇒ 抽屉 ⇒ 这里 ⇒ 控制** ✓ 一条路走通 ✓
+            //   （而顶栏那个按钮改成"**只在没有键行时才留**" ✓ —— 和 ☰ 同一条规则 ✓，
+            //    否则没连上 ÷ 四个视图全关时就**没有入口**了 ✗）。
+            //
+            // ⚠️ 做成**独立一行**（而不是和「设置」挤一行）✗✓：Kuikly 的点击挂在**整行**上 ✓，
+            // 两个可点目标放同一行会**互相抢** ✓（谁赢看实现细节 ✗）⇒ 不赌这个 ✓。
+            View {
+                attr {
+                    height(DRAWER_CONTROL_H)
+                    flexDirectionRow()
+                    alignItemsCenter()
+                    padding(12f)
+                    borderRadius(6f)
+                    backgroundColor(Ds.Color2.surfaceHi)
+                }
+                Text {
+                    attr {
+                        text("控制")
+                        fontSize(Ds.Type.body)
+                        color(Ds.Color2.link)
+                    }
+                }
+                event {
+                    click {
+                        ctx.controlsOpen = true
+                        ctx.drawerOpen = false
                     }
                 }
             }
