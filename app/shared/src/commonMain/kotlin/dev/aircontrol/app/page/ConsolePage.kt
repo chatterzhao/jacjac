@@ -5356,7 +5356,7 @@ private fun ViewContainer<*, *>.transcriptStream(ctx: ConsoleCtx) {
     vif({ ctx.acpEvents.isEmpty() }) {
         Text {
             attr {
-                text("正在等它开口…（上面输入框发一句）")
+                text("正在等它开口…（上面输入框发一句；@ 可以找文件）")
                 fontSize(Ds.Type.caption)
                 color(Ds.Color2.textFaint)
                 marginTop(Ds.Space.sm)
