@@ -2867,6 +2867,23 @@ internal class ConsoleCtx(private val pagerId: String) {
         openAgent(aliasName)
     }
 
+    /**
+     * **现在【能不能【开【这个 agent** ✓✓（2026-09-28 加 ✓ ÷ 见 §318 ✗）。
+     *
+     * ⚠️⚠️ 原来是**硬拦**：`if (openingAgent.isEmpty())` ✗ ⇒
+     * **只要有【一个【在【飞 ÷ 【【【换【一【个【也【不【让【开 ✗** ⇒
+     * **而【失败【路径【（**比如 `cline` ✗ "**需要【登录 ⇒ 没【建起【会话 ✗"✗ ✓**）
+     * 【【【不【一定【有【状态【回报 ⇒ `openingAgent ✗` 【永远【不【清 ✗** ⇒
+     * ⭐⭐ **"**一次【打开【失败 ÷ 【以【后【再也【开【不了【任何 agent ✗"✗**（**实测撞到 ✓ ÷ 【而【那【是【把【人【堵死 ✓**）✗✗。
+     *
+     * ⇒ **改成【软拦 ✓**：**同一个【还在【飞 ⇒ 忽略（**防【连【点 ✓**）÷ 【换【一【个【【【放行 ✓**】✓
+     *   （**用户【换了【目标 ⇒ 【那【就【是【一个【明确【的【新【意图 ✓** ÷ **挡【它【没有【道理 ✓**）✓
+     */
+    fun canOpenAgent(command: String): Boolean {
+        val name = command.substringAfterLast('/').substringBefore(' ')
+        return openingAgent.isEmpty() || openingAgent != name
+    }
+
     fun openAgent(command: String) {
         val name = command.substringAfterLast('/').substringBefore(' ')
         status = "正在打开 ${name}…"
@@ -4225,7 +4242,7 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
                     )
                 }
             }
-            event { click { if (ctx.openingAgent.isEmpty()) ctx.openAgent(agent.command) } }
+            event { click { if (ctx.canOpenAgent(agent.command)) ctx.openAgent(agent.command) } }
         }
     }
 
@@ -5748,7 +5765,7 @@ private fun ViewContainer<*, *>.structuredChip(agent: AgentOption, ctx: ConsoleC
                 color(Color.WHITE)
             }
         }
-        event { click { if (ctx.openingAgent.isEmpty()) ctx.openAgent(agent.command) } }
+        event { click { if (ctx.canOpenAgent(agent.command)) ctx.openAgent(agent.command) } }
     }
 }
 
