@@ -10436,3 +10436,39 @@ daemon 侧（**同时刻** ✓）：
 
 **⇒ 而这一条【是今天最有价值的一个发现** ✓ —— **因为它是一个【功能的一半** ✓：
 **执行端做好了（搜得到 ✓）、纯函数做好了（有测试 ✓），而【用户看不到** ✗**。
+
+### ⭐ 断点缩到最后一环（**代码 + logcat 双证 ✓**）
+
+```
+① daemon 【确实发了】✓（`Main.kt:3050~3056` ✓）：
+     sendJson(FileSearchResult(query = query,
+                                paths = hits,                                  ✅ 20 条
+                                names = hits.map { it.substringAfterLast('/') })) ✅ 20 个名字
+② 手机【确实收到了】✓（**logcat** ✓）：
+     09-27 17:02:25.500  System.out: [acp] <- file search a → 20 条      ✓
+     09-27 17:02:25.879  System.out: [acp] <- file search ab → 20 条     ✓
+     09-27 17:02:25.887  System.out: [acp] <- file search abc → 20 条    ✓✓
+     （那行是 `AirSession.kt:766` 的 `println` ✓）
+③ 而界面【什么都没显示】✗（**拍图两次** ✓）
+⇒ ⇒ ⭐⭐⭐ 【所以断点在【"`onFileSearchResult` 之后 ÷ 渲染之前"】✓✓
+```
+
+### 📌 而那一环的两处代码**都读过** ✓（**所以是个"看着对但没生效"的问题** ✓）
+
+```
+⭐ `DeviceSession.kt:328~333`  session.onFileSearchResult = { res ->
+                                 fileSearchQuery = res.query
+                                 filePaths = res.paths        ✅
+                                 fileNames = res.names        ✅
+                                 changed()                    ✅ }
+⭐ `ConsolePage.kt:3459~3465`  镜像（**用 `!==` 比实例** ✓）：
+                                 if (device.filePaths !== mirroredFilePaths) {
+                                     mirroredFilePaths = device.filePaths
+                                     fileCandidates.clear(); fileCandidates.addAll(device.filePaths)
+                                     fileCandidateNames.clear(); fileCandidateNames.addAll(device.fileNames) }
+⭐ `ConsolePage.kt:5422`       渲染条件：`vif({ ctx.fileCandidateNames.isNotEmpty() })` ✅
+⇒ ⚠️ **两处看着都对** ✗ ⇒ **所以问题在更细的地方**（**下一轮：读 `changed()` ÷ 看镜像【真的跑了没** ✓）
+```
+
+**⇒ 而这一条【已经是本会话定位最深的 UI 问题** ✓ —— **四个环节（daemon 搜 ✓ / daemon 发 ✓ /
+手机收 ✓ / 渲染 ✗）里，只有最后一环没兑现** ✓。
