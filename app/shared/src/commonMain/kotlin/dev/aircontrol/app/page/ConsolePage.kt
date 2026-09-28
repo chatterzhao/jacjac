@@ -319,10 +319,22 @@ internal class ConsolePage : Pager() {
                 // ══ 顶栏：两个入口。主页面只放控制台，配置与列表都收进抽屉/设置 ══
                 View {
                     attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                    iconOnlyButton(
-                        bg = Ds.Color2.neutralAction,
-                        icon = { IconMenu(Ds.Color2.text) },
-                    ) { ctx.drawerOpen = true }
+                    // ⚠️⚠️ **只在【没有键行】的时候才留顶栏这个 ☰** ✓✓
+                    //（2026-09-27 按用户要求改 ✓：「在虚拟键盘上放一个"三"图标，
+                    //  左上角的"三"图标去掉，点击打开抽屉」✓）
+                    //
+                    // 键行上**已经有一个 ☰** ✓（屏幕那边 `1280` ÷ 终端那边 `1435` ✓）
+                    // ⇒ 两个重复，而且顶栏那个还占着**画布最上面那行**的位置 ✗。
+                    //
+                    // ⚠️ 但**不能无条件去掉** ✗：**没连上** ÷ 或者**四个视图都没开**时
+                    // **没有键行** ✓ ⇒ 那样子用户就**没有任何入口**开抽屉了
+                    //（设备列表、会话列表、配置都在里面 ✓）⇒ 会把人堵死 ✗。
+                    vif({ !ctx.showsTerminal() && !ctx.showsScreen() }) {
+                        iconOnlyButton(
+                            bg = Ds.Color2.neutralAction,
+                            icon = { IconMenu(Ds.Color2.text) },
+                        ) { ctx.drawerOpen = true }
+                    }
                     // 设置平时在**抽屉底部**（齿轮），不占顶栏。
                     // 但**一台设备都没有**的时候顶栏得留个入口——
                     // 否则新用户打开 App 会不知道从哪开始（抽屉里也没什么可看的）。
