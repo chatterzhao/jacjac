@@ -5863,15 +5863,6 @@ private const val DRAWER_TITLE_H = 40f
 /** 抽屉底部齿轮行高度。 */
 private const val DRAWER_GEAR_H = 48f
 
-/**
- * 抽屉底部**「控制」行**的高度（2026-09-28 加 ✓）。
- *
- * ⚠️ 它**必须**和 `DRAWER_GEAR_H` 一样被从 Scroller 的算式里减掉 ✗ ——
- * 见下面 `Scroller` 那段的长注释：Kuikly 的 `flex(1f)` **只 grow 不 shrink** ✓，
- * 少减一行，底部的行就会被**顶出可视区** ✗（实测踩到过 ✓）。
- */
-private const val DRAWER_CONTROL_H = 48f
-
 /** 抽屉宽度。手机竖屏下 240 够放「设备 + 会话」两级列表，又不至于盖住整屏。 */
 private const val DRAWER_WIDTH = 240f
 
@@ -5957,7 +5948,7 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
             // 于是底部的齿轮被顶出可视区、完全看不见（实测踩到）。
             // 显式高度没有这个歧义：总高 - 上下内边距 - 标题行 - 齿轮行。
             Scroller {
-                attr { height(pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H - DRAWER_GEAR_H - DRAWER_CONTROL_H) }
+                attr { height(pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H - DRAWER_GEAR_H) }
 
                 vif({ ctx.devices.isEmpty() }) {
                     Text {
@@ -6006,46 +5997,22 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                 }
             }
 
-            // ── 底部：「控制」（2026-09-28 加 ✓）──
+            // ── 底部：**控制 ＋ 设置（一行两个可点目标）** ✓（2026-09-28 ✓）──
             //
-            // ⭐ **用户要的就是这条** ✓：「在虚拟键盘上放一个"三"图标，左上角的"三"图标
-            // 去掉，**点击打开抽屉，里面进行控制**」✓ ——
-            // 而以前 `control` 只能从**顶栏那个按钮**进 ✗ ⇒ 顶栏就永远省不掉那一行 ✗。
+            // ⭐ 「控制」是用户要的（「**点击打开抽屉，里面进行控制**」✓）÷ 「设置」本来就在 ✓。
             //
-            // ⇒ 现在：**键行上的 ☰ ⇒ 抽屉 ⇒ 这里 ⇒ 控制** ✓ 一条路走通 ✓
-            //   （而顶栏那个按钮改成"**只在没有键行时才留**" ✓ —— 和 ☰ 同一条规则 ✓，
-            //    否则没连上 ÷ 四个视图全关时就**没有入口**了 ✗）。
+            // ⚠️⚠️ **为什么是"两个子 View"而不是"一行 + 一个整行 click"** ✗✓：
+            //   Kuikly 的尾部 `event {}` 挂在**它所在那一层** ✓ ⇒ 整行一个 click 的话
+            //   两个目标**互相抢** ✗（谁赢看实现 ✗）。而「各自一个子 View + 各自的 event」
+            //   是**这个文件里已经有的模式** ✓（`sessionRow` 就是这么写的 ✓）。
             //
-            // ⚠️ 做成**独立一行**（而不是和「设置」挤一行）✗✓：Kuikly 的点击挂在**整行**上 ✓，
-            // 两个可点目标放同一行会**互相抢** ✓（谁赢看实现细节 ✗）⇒ 不赌这个 ✓。
-            View {
-                attr {
-                    height(DRAWER_CONTROL_H)
-                    flexDirectionRow()
-                    alignItemsCenter()
-                    padding(12f)
-                    borderRadius(6f)
-                    backgroundColor(Ds.Color2.surfaceHi)
-                }
-                Text {
-                    attr {
-                        text("控制")
-                        fontSize(Ds.Type.body)
-                        color(Ds.Color2.link)
-                    }
-                }
-                event {
-                    click {
-                        ctx.controlsOpen = true
-                        ctx.drawerOpen = false
-                    }
-                }
-            }
-
-            // ── 底部：设置齿轮 ──
-            //
-            // 固定在抽屉底部（`flex(1f)` 的 Scroller 之外），不随列表滚动。
-            // 放这里而不是顶栏：设置是**低频**操作，顶栏那点位置留给高频的会话切换。
+            // ⚠️⚠️ **而更重要的是**：第一版我给「控制」**单独开了一行** ✗ ⇒
+            //   **`Scroller` 矮了 `DRAWER_CONTROL_H`（48f ⇒ 这台模拟器上 ≈126 真机像素 ✓）** ⇒
+            //   **列表最底下那几行【画得出来【却【点【不【到**】✗✗ —— **实测：`work-5`（`y≈1173` ✓）
+            //   点得到 ÷ 而最下面的 `session-1`（`y≈1302` ✓）点不到 ✓**（**两次不同 x 都不行 ✓，
+            //   而屏幕上也没有"被拦"那个弹层 ✓ ⇒ 是**触摸区被裁掉了** ✓）。
+            //   ⇒ **而"点了没反应"正是这个文件最忌讳的** ✗（`sessionRow` 的注释自己写着 ✓）。
+            //   ⇒ ⭐ **合成一行 ⇒ 高度回到原样 ⇒ 那几行又能点了** ✓✓。
             View {
                 attr {
                     height(DRAWER_GEAR_H)
@@ -6053,30 +6020,57 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                     alignItemsCenter()
                     padding(12f)
                     borderRadius(6f)
-                    // ⚠️ 用设计 token，别硬编码颜色。
-                    // 这里原来是 `Color(IDLE_BG)`，和上面会话项的 surface/surfaceHi
-                    // 不是一套值，于是同一个抽屉里两块卡片长得不一样（实测截图发现）。
                     backgroundColor(Ds.Color2.surfaceHi)
                 }
-                // 抽屉底部用文字而不是图标：齿轮在 16px 下画不准
-                // （试过两版滑杆都糊），规范里"纯文字"是可接受的一档。
-                //
-                // ⚠️ 这里**只能有一个 Text**。之前是"图标位 + 文字"两个 Text，
-                // 而两个都写了 text("设置")，渲染出来就是「设置 设置」（实测截图发现）。
-                Text {
+                View {
                     attr {
-                        text("设置")
-                        fontSize(Ds.Type.body)
-                        color(Ds.Color2.text)
+                        flex(1f)
+                        height(DRAWER_GEAR_H)
+                        flexDirectionRow()
+                        alignItemsCenter()
+                    }
+                    Text {
+                        attr {
+                            text("控制")
+                            fontSize(Ds.Type.body)
+                            color(Ds.Color2.link)
+                        }
+                    }
+                    event {
+                        click {
+                            ctx.controlsOpen = true
+                            ctx.drawerOpen = false
+                        }
                     }
                 }
-                event {
-                    click {
-                        ctx.openSettings()      // 从抽屉进：连接区**折叠**
-                        ctx.drawerOpen = false
+                View {
+                    attr {
+                        height(DRAWER_GEAR_H)
+                        flexDirectionRow()
+                        alignItemsCenter()
+                    }
+                    // 抽屉底部用文字而不是图标：齿轮在 16px 下画不准（试过两版滑杆都糊），
+                    // 规范里"纯文字"是可接受的一档。
+                    Text {
+                        attr {
+                            text("设置")
+                            fontSize(Ds.Type.body)
+                            color(Ds.Color2.text)
+                        }
+                    }
+                    event {
+                        click {
+                            ctx.openSettings()
+                            ctx.drawerOpen = false
+                        }
                     }
                 }
             }
+
+            // ── 原来的「设置齿轮」那行已经并到上面 ✓ ──
+            //
+            // 固定在抽屉底部（`flex(1f)` 的 Scroller 之外），不随列表滚动。
+            // 放这里而不是顶栏：设置是**低频**操作，顶栏那点位置留给高频的会话切换。
         }
     }
 }
