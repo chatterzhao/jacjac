@@ -162,16 +162,6 @@ internal class ConsolePage : Pager() {
         // 于是点设置里的输入框时键盘一弹，正在填的那一栏就被顶出去了。
         val pageH = pagerData.pageViewHeight - ctx.keyboardHeight
 
-        // ⚠️⚠️ **修饰键状态必须【在这一层 ✗】读出来**（2026-09-28 修 ✓）——
-        //   键行在【`vif ✗` 的 lambda ✗ 里 ✓，而 **`vif ✗` 只在【它自己那个条件【变化【时【重建子树 ✗** ⇒
-        //   **在它【里面】读的 `observable ✗` 【不会【触发【重绘 ✗**。
-        //   实测就是：**`SHIFT ✗` 按下去【灯不亮 ✗ ÷ 【而【功能【完全【是【对的（**`^[[Z ✗` 出得来 ✓**）✓**。
-        //   ⇒ **在 `body ✗` 这【一层【读 ✓ ÷ 【它【会【重绘 ✓** ——
-        //     同一个文件里 `pageH ✗`（**上面那行 ✓**）就是这么做的 ✓，
-        //     **而【键盘一弹【画布就缩 ✓ 【证明【这【条【路【是【通【的 ✓**。
-        val shiftOn = ctx.shiftOn
-        val ctrlOn = ctx.ctrlOn
-        val altOn = ctx.altOn
 
         // DSL builder 的隐式接收者会遮蔽页面成员，按参考项目做法取局部引用
         val ctx = this.ctx
@@ -1330,7 +1320,7 @@ internal class ConsolePage : Pager() {
                                 // ☰ 抽屉（与终端第一行对齐 ✓）。⚠️ `⌨` 是**终端专用** ✓ ——
                                 // 屏幕这边的键盘由**输入框自己唤起** ✓，硬塞一个只会让人误按 ✓。
                                 iconKeyButton(icon = { IconMenu(Ds.Color2.text) }) { ctx.drawerOpen = true }
-                                modifierButton("SHIFT", ctx.screenShiftOn, Ds.Color2.actionPressed, ctx) {
+                                modifierButton("SHIFT", { ctx.screenShiftOn }, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenShiftOn = !ctx.screenShiftOn
                                 }
                                 keyButton("↑", ctx, "UP") {
@@ -1354,10 +1344,10 @@ internal class ConsolePage : Pager() {
                                 keyButton("TAB", ctx, "TAB") {
                                     ctx.screenRef?.view?.sendKey("TAB", ctx.screenMods())
                                 }
-                                modifierButton("CTRL", ctx.screenCtrlOn, Ds.Color2.actionPressed, ctx) {
+                                modifierButton("CTRL", { ctx.screenCtrlOn }, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenCtrlOn = !ctx.screenCtrlOn
                                 }
-                                modifierButton("ALT", ctx.screenAltOn, Ds.Color2.actionPressed, ctx) {
+                                modifierButton("ALT", { ctx.screenAltOn }, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenAltOn = !ctx.screenAltOn
                                 }
                                 keyButton("←", ctx, "LEFT") {
@@ -1486,7 +1476,7 @@ internal class ConsolePage : Pager() {
                             keyButton("ESC", ctx, "ESC")
                             iconKeyButton(icon = { IconMenu(Ds.Color2.text) }) { ctx.drawerOpen = true }
                             iconKeyButton(icon = { IconKeyboard(Ds.Color2.text) }) { ctx.showKeyboard() }
-                            modifierButton("SHIFT", shiftOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("shift") }
+                            modifierButton("SHIFT", { ctx.shiftOn }, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("shift") }
                             keyButton("↑", ctx, "UP")
                             keyButton("END", ctx, "END")
                             keyButton("PGUP", ctx, "PAGEUP")
@@ -1500,8 +1490,8 @@ internal class ConsolePage : Pager() {
                                 if (!(pageW > pageH)) marginTop(4f)
                             }
                             keyButton("TAB", ctx, "TAB")
-                            modifierButton("CTRL", ctrlOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("ctrl") }
-                            modifierButton("ALT", altOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("alt") }
+                            modifierButton("CTRL", { ctx.ctrlOn }, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("ctrl") }
+                            modifierButton("ALT", { ctx.altOn }, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("alt") }
                             keyButton("←", ctx, "LEFT")
                             keyButton("↓", ctx, "DOWN")
                             keyButton("→", ctx, "RIGHT")
@@ -4267,7 +4257,7 @@ private fun ViewContainer<*, *>.keyButton(
 /** 修饰键：高亮表示生效中。 */
 private fun ViewContainer<*, *>.modifierButton(
     label: String,
-    active: Boolean,
+    active: () -> Boolean,
     activeColor: Color,
     ctx: ConsoleCtx,
     onClick: () -> Unit,
@@ -4287,9 +4277,9 @@ private fun ViewContainer<*, *>.modifierButton(
             alignItemsCenter()
             justifyContentCenter()
             borderRadius(4f)
-            backgroundColor(if (active) activeColor else Ds.Color2.border)
+            backgroundColor(if (active()) activeColor else Ds.Color2.border)
         }
-        Text { attr { text(label); fontSize(KEY_FONT); color(if (active) Color.WHITE else Color(0xFFD0D0D0)) } }
+        Text { attr { text(label); fontSize(KEY_FONT); color(if (active()) Color.WHITE else Color(0xFFD0D0D0)) } }
         event { click { onClick() } }
     }
 }
