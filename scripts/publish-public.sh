@@ -621,6 +621,27 @@ ASSETS=("$ART_DIR"/*-"$VERSION".zip "$ART_DIR"/*-"$VERSION".apk \
         "$ART_DIR"/SHA-256SUMS)
 shopt -u nullglob
 
+# ⚠️⚠️ **macOS 的 zip 不发** ✓（2026-09-28，用户决定 ✓：
+#   「**macos 不应该打包 zip，有 dmg 就够了**」✓）
+#
+# 理由（`docs/distribution.md:80~85` ✓）：`dmg` 是**双击安装 ＋ 自带运行时**，
+# 而 zip 是**手动 ＋ 要先有 Java 17+** ⇒ ⭐ **dmg 是 zip 的超集** ✓。
+# 两个都发只会让用户**不知道该下哪个** ✗（在 Gitee 上还会看着像"重复资产" ✗）。
+#
+# ⚠️ 而**这道过滤必须【两处都做**】✗（这里 ＋ 下面生成 `SHA-256SUMS` 那段 ✓）：
+#   只做一处的话，SUMS 会列一个**根本没发出去的文件** ✗ ⇒ 用户照着校验**必然失败** ✗✗。
+# 想临时恢复（比如重发一个老目录）：`AIRCONTROL_KEEP_MACOS_ZIP=1` ✓。
+if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
+    _ac_kept=()
+    for _ac_a in "${ASSETS[@]}"; do
+        case "${_ac_a##*/}" in
+            aircontrol-daemon-macos*.zip) ;;          # ← 丢掉 macOS 的 zip
+            *) _ac_kept+=("$_ac_a") ;;
+        esac
+    done
+    ASSETS=("${_ac_kept[@]}")
+fi
+
 if [ ${#ASSETS[@]} -eq 0 ]; then
     echo "⚠️  产物目录里没有 ${VERSION} 的文件，发布中止" >&2
     exit 1
@@ -638,6 +659,17 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
     shopt -s nullglob
     local_files=(./*-"$VERSION".zip ./*-"$VERSION".apk \
                  ./*-"$VERSION".dmg ./*-"$VERSION".deb ./*-"$VERSION".msi)
+    # ⚠️ 和上面 `ASSETS` 那道过滤**必须一致** ✓（不然 SUMS 会列一个没发出去的文件 ✗）
+    if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
+        _ac_kept2=()
+        for _ac_f in "${local_files[@]}"; do
+            case "${_ac_f##*/}" in
+                aircontrol-daemon-macos*.zip) ;;
+                *) _ac_kept2+=("$_ac_f") ;;
+            esac
+        done
+        local_files=("${_ac_kept2[@]}")
+    fi
     shopt -u nullglob
     rm -f SHA-256SUMS
     if [ ${#local_files[@]} -gt 0 ]; then
@@ -677,6 +709,27 @@ write_latest_json() {
             aircontrol-app-android*.apk)
                 android_file="$n"
                 android_min="$(printf '%s' "$n" | sed -n 's/.*android-min\([0-9L.]*\)-[0-9].*/\1/p')"
+                ;;
+            AirControl-macos*.dmg)
+                # ⚠️⚠️ **这条分支【必须有**】✗（2026-09-28 加 ✓）：
+                # 以前只认 `aircontrol-daemon-macos*.zip` ✗ —— 而 zip 现在**不发了** ✓
+                # ⇒ 没有这条的话 `macos_file` 会是**空串** ✗
+                # ⇒ **`latest.json` 里整条 `macos` 都没了** ✗✗
+                # ⇒ macOS 用户在「检查更新」里**拿不到任何下载链接** ✗。
+                # 而那个坑**这个文件自己踩过一次** ✓（见下面 mac 那段的长注释 ✓）。
+                local d_min d_arch
+                d_min="$(printf '%s' "$n" | sed -n 's/.*macos\([0-9][0-9]*\)+.*/\1/p')"
+                [ -n "$d_min" ] || d_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
+                case "$n" in
+                    *-arm64-*|*-silicon-*) d_arch="arm64" ;;
+                    *-x64-*|*-intel-*)     d_arch="x64" ;;
+                    *)                     d_arch="" ;;
+                esac
+                if [ "$d_arch" = "arm64" ]; then
+                    macos_file="$n"; macos_min="$d_min"; macos_arch="$d_arch"
+                elif [ "$d_arch" = "x64" ]; then
+                    macos_x64_file="$n"; macos_x64_min="$d_min"
+                fi
                 ;;
             aircontrol-daemon-macos*.zip)
                 # ⚠️ macOS 现在有**两个**包（arm64 / x64），这里必须按架构分开。
@@ -718,6 +771,15 @@ write_latest_json() {
         esac
     done
 
+    # ⚠️⚠️ **Gitee 会把文件名里的 `+` 规范化成【空格**】✗（2026-09-28 实测 ✓）：
+    #   上传后它叫 `AirControl-macos11 -silicon-….dmg` ✓，而它 API 给的下载地址是
+    #   `…/AirControl-macos11%20-silicon-….dmg` ✓；**GitHub 则保留原样的 `+`** ✓。
+    #   ⇒ ⭐ **同一个文件名，两个站的直链【不一样**】✗ —— 以前两边都拼 `+` ✗
+    #   ⇒ ⭐ **Gitee 上那条【必然 404**】✗（macOS 用户点「检查更新」**下载失败** ✗）。
+    #     而 `macos` 恰好是**唯一带 `+` 的文件名** ⇒ **只有 macOS 中招** ✓。
+    #   （`scripts/pack-daemon.sh:157` **早就记过这件事** ✓，只是**没接到这里** ✗。）
+    gitee_name() { printf '%s' "$1" | sed 's/+/%20/g'; }
+
     {
         printf '{\n'
         printf '  "client": "%s",\n' "$VERSION"
@@ -735,18 +797,18 @@ write_latest_json() {
         printf '    "page": "%s",\n' "$page_gitee"
         printf '    "pageGithub": "%s",\n' "$page_github"
         [ -n "$android_file" ] && printf '    "android": { "minOs": "%s", "file": "%s", "url": "%s/%s" },\n' \
-            "$android_min" "$android_file" "$dl_gitee" "$android_file"
+            "$android_min" "$android_file" "$dl_gitee" "$(gitee_name "$android_file")"
         [ -n "$macos_file" ] && printf '    "macos": { "minOs": "%s", "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
-            "$macos_min" "$macos_arch" "$macos_file" "$dl_gitee" "$macos_file"
+            "$macos_min" "$macos_arch" "$macos_file" "$dl_gitee" "$(gitee_name "$macos_file")"
         # Intel 单独一个键。
         #
         # `macos` **保持 arm64**：老客户端只认那个键，而 Apple 芯片是绝大多数。
         # 新客户端按本机架构在 `macos` / `macosIntel` 之间挑。
         [ -n "$macos_x64_file" ] && printf '    "macosIntel": { "minOs": "%s", "arch": "x64", "file": "%s", "url": "%s/%s" },\n' \
-            "$macos_x64_min" "$macos_x64_file" "$dl_gitee" "$macos_x64_file"
+            "$macos_x64_min" "$macos_x64_file" "$dl_gitee" "$(gitee_name "$macos_x64_file")"
         # Linux 没有"最低系统版本"这个概念，所以只有 arch
         [ -n "$linux_file" ] && printf '    "linux": { "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
-            "$linux_arch" "$linux_file" "$dl_gitee" "$linux_file"
+            "$linux_arch" "$linux_file" "$dl_gitee" "$(gitee_name "$linux_file")"
         printf '    "github": "%s"\n' "$page_github"
         printf '  }\n'
         printf '}\n'

@@ -117,13 +117,21 @@ CI 那条路**保留代码、但当前不启用**。
 
 | 产物 | 平台 | 说明 |
 |---|---|---|
-| `aircontrol-daemon-macos11+-silicon-<ver>.zip` | macOS Apple 芯片 | **含** `libaircontrol_capture.dylib`（silicon） |
+| ~~`aircontrol-daemon-macos11+-silicon-<ver>.zip`~~ | macOS Apple 芯片 | ⚠️ **不再发**（2026-09-28 起 **macOS 只发 dmg** ✓ —— `dmg` 是**双击安装 ＋ 自带运行时**，而 zip 是**手动 ＋ 要先有 Java 17+** ⇒ **dmg 是 zip 的超集** ✓，两个都发只会让人不知道下哪个 ✗）；原本**含** `libaircontrol_capture.dylib`（silicon） |
 | `AirControl-macos11+-silicon-<ver>.dmg` | macOS Apple 芯片 | 双击安装（自带运行时 ✓）；**封条在打包时验过** ✓ |
 | ~~`…macos11+-intel…zip`~~ | macOS Intel | ⚠️ **暂时不发** ✗，见下面的说明 |
 | `aircontrol-daemon-linux-x64-<ver>.zip` | Linux x64 | 屏幕捕获走降级方案；**不含** macOS 的 dylib |
 | `aircontrol-daemon-windows-x64-<ver>.zip` | Windows 10+ | 同上；**不含** dylib |
 | `aircontrol-app-android-<ver>.apk` | Android | ⚠️ 当前是 **debug** 包，需要签名 release 包 |
 | `SHA-256SUMS` | — | 用户校验用 |
+
+> ⚠️⚠️ **Gitee 会把文件名里的 `+` 规范化成【空格**】✗（2026-09-28 实测 ✓，
+> 而 `scripts/pack-daemon.sh:157` 早就记过这件事 ✓，只是**没接到直链生成那里** ✗）：
+> 传上去叫 `AirControl-macos11 -silicon-….dmg` ✓，它 API 给的下载地址是
+> `…/AirControl-macos11%20-silicon-….dmg` ✓；**GitHub 则保留 `+`** ✓。
+> ⇒ ⭐ **同一个文件名，两个站的直链不一样** —— 所以 `publish-public.sh` 里
+> **Gitee 那条要用 `gitee_name()` 把 `+` 转成 `%20`** ✓（不然 **macOS 用户点「检查更新」必然 404** ✗，
+> 而 `macos` 恰好是唯一带 `+` 的文件名 ⇒ **只有 macOS 中招** ✓）。
 
 > **命名**：`macos11+` 里的 `11+` 是"**大于等于 11**"（11 = Big Sur ✓）—— 别写成 `min11` ✗，
 > 那是我们自己的黑话 ✓；`silicon` / `intel` 是大家认的词 ✓（别用 `arm64` / `x64` ✗，那是架构内部叫法 ✓）。
