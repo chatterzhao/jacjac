@@ -1186,11 +1186,16 @@ class DaemonServer(
         if (reportedAgentOnce && running == agentRunning && (!running || command == lastAgentCommand)) return
         reportedAgentOnce = true
         val wasRunning = agentRunning
+        // ⚠️ **退出【时【要【报【的【是【"**刚【走的【那个 ✗"✗ ÷ 【不【是【"**现在【这个 ✗"✗**（2026-09-28 修 ✓ ÷ 见 §352 ✓）：
+        //   `command` 是**此刻**窗格里的命令 ✓ —— 智能体退出后它就是 shell 名 ✗，
+        //   于是通知里写成「「zsh」已结束」✗（**实测撞到 ✓** ÷ 而真正走的是 `amp` ✓）。
+        //   `lastAgentCommand` 记的正是**上一个** ✓ ⇒ 退出时报它 ✓。
+        val prevCommand = lastAgentCommand
         agentRunning = running
         lastAgentCommand = command
-        if (wasRunning && !running) println("[daemon] 智能体已退出（原命令 '$command'）")
+        if (wasRunning && !running) println("[daemon] 智能体已退出（原命令 '$prevCommand'）")
         if (!wasRunning && running) println("[daemon] 智能体已启动（'$command'）")
-        sendJson(AgentState(running = running, command = command, atMs = System.currentTimeMillis()))
+        sendJson(AgentState(running = running, command = if (running) command else prevCommand, atMs = System.currentTimeMillis()))
     }
 
     /**
