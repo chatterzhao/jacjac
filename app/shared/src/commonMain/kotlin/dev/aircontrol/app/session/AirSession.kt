@@ -317,11 +317,13 @@ class AirSession(
             var attempt = 0
             while (true) {
                 attempt++
-                notifyState(
-                    SessionState.CONNECTING,
-                    if (attempt == 1) "连接中 $host:$port …"
-                    else "连接中 $host:$port …（第 $attempt 次）",
-                )
+                // ⚠️ **只有第一次【用"连接中…"** ✗✓（2026-09-28 改 ✓ ÷ 见 §298 ✗ 的观察 ✓）——
+                //   原来每次尝试都设它 ⇒ 而退避才 1~2 秒 ⇒ **界面在两句之间【来回跳 ✗**，
+                //   用户看到的是"闪"。⇒ **第一次说"连接中" ÷ 【之后【保持上一轮那句
+                //   "连接失败 ÷ 重试中（第 N 次）" ✓**（**它【本身【就【说明【"正在【试 ✗"✗ ✓**）。
+                if (attempt == 1) {
+                    notifyState(SessionState.CONNECTING, "连接中 $host:$port …")
+                }
             try {
                 open()
                 break
