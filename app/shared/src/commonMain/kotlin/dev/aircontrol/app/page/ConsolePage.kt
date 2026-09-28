@@ -4213,21 +4213,31 @@ private fun ViewContainer<*, *>.keyButton(
     key: String = "",
     onClick: (() -> Unit)? = null,
 ) {
-    View {
+    // ⚠️⚠️ **必须是 `Button` ✗✓，不能是 `View` ＋ 内层 `Text`**（2026-09-28 修 ✓）：
+    //   原来是 `View { attr { … } Text { label } event { … } }` ✗ ——
+    //   **那种"`View` 里只放一个 `Text`"的形状【点上去【毫无反应 ✗**
+    //   （先在"打开 AI CLI"那排芯片上实测到 ✓，见 §276 ✓）。
+    //   而这里更严重：**它是【虚拟键盘的每一个键 ✓** —— 用户按不动键，
+    //   在他眼里就是"这个 App 坏了" ✗。判据用 `cat -v` 验（见 §277 ✓）。
+    Button {
         attr {
             marginRight(5f)
             // ⚠️ **宽度固定，不能由内容决定**。
             //
-            // 方向键的设计意图是 ↑↓ 同一列、←→ 分列两侧（跟真键盘一致），
+            // 方向键的设计意图是 ↑↓ 同一列、←→ 分列两侧（跟真键盘一样），
             // 但内边距 + 文字宽度会让 `SHIFT` 比 `ALT` 宽、`PGUP` 比 `↵` 宽，
-            // 于是每一列都被顶偏，箭头**视觉上完全错位** —— 意图是对的，实现没兜住。
+            // 于是每一列都被顶偏，箭头**视觉上完全错位** —— 意图是对的、
             // 7 列等宽才排得下，所以这里定死宽度并把字号收到 10.5f。
             width(KEY_WIDTH)
             padding(6f)
             borderRadius(4f)
             backgroundColor(Ds.Color2.border)
+            titleAttr {
+                text(label)
+                fontSize(KEY_FONT)
+                color(Color(0xFFD0D0D0))
+            }
         }
-        Text { attr { text(label); fontSize(KEY_FONT); color(Color(0xFFD0D0D0)) } }
         event {
             click {
                 if (onClick != null) onClick() else ctx.onKey(key)
@@ -5638,7 +5648,12 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
 /** 只列结构化智能体的芯片（转录视图为空时用）。 */
 private fun ViewContainer<*, *>.structuredChip(agent: AgentOption, ctx: ConsoleCtx) {
     val name = agent.command.substringAfterLast('/').substringBefore(' ')
-    View {
+    // ⚠️⚠️ **`Button` ✗✓，不是 `View`**（2026-09-28 修 ✓）——
+    //   和 [agentChip] 同一个坑：`View { … Text { … } event { … } }` ✗
+    //   **渲染得出来 ÷ 【点上去【一点【反应【没有 ✗**（见 §276 ✓）。
+    //   这块是**转录视图为空时**给用户的入口 ✓（**没装结构化 CLI ✗ 的机器上【天天【看到它 ✓**），
+    //   所以它必须是活的 ✓。
+    Button {
         attr {
             marginRight(Ds.Space.xs)
             marginBottom(Ds.Space.xs)
@@ -5646,9 +5661,7 @@ private fun ViewContainer<*, *>.structuredChip(agent: AgentOption, ctx: ConsoleC
             borderRadius(Ds.Radius.control)
             backgroundColor(Ds.Color2.action)
             highlightBackgroundColor(dim(Ds.Color2.action))
-        }
-        Text {
-            attr {
+            titleAttr {
                 text(if (ctx.openingAgent == name) "${agent.label} 打开中" else "✦ ${agent.label}")
                 fontSize(Ds.Type.caption)
                 color(Color.WHITE)
