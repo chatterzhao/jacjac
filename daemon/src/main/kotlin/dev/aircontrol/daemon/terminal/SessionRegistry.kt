@@ -238,3 +238,27 @@ fun mergeSessionList(
 
     return alive + gone
 }
+
+
+/** 会话要活够这么久（**秒**）才值得记进档案 —— 理由见 [worthRemembering]。 */
+const val REMEMBER_AFTER_SECONDS = 30L
+
+/**
+ * 这个会话**够老**到值得记档吗？
+ *
+ * ## 为什么要有这道门槛（2026-09-28 ✓）
+ *
+ * daemon 会**旁观**所有 tmux 会话 ✓ 并把"它跑什么 ÷ 在哪个目录"记进档案 ✓ ——
+ * 档案的用途是「**重启机器之后接着干**」✓。
+ *
+ * ⚠️ **而一个只活了几秒的会话不配进档案** ✗：实测【用户【打开抽屉【看到【满屏
+ * `aircontrol-approval-<pid>-<nano>`】✓ —— **那是【测试【跑【出来的【临时会话 ✓**，
+ * 而**某个【恰好【在【跑【的【 daemon ✗ 【把它们【记【下来【了 ✓** ⇒
+ * **会话【早【就【没【了 ÷ 【而【档案【里【那【条【还【在 ✓ ⇒ 【列表里【就【成【了【"**已结束 ✗"✗ 的垃圾 ✓**。
+ *
+ * ⚠️ **"不知道创建时间"（`createdSec <= 0`）⇒ 不记** ✓ ——
+ * 宁可少记一条（**用户【自己【开【的【会【在 `openWindow` ✗ 【那【条【路上【显式【记 ✓**），
+ * 也不要往用户档案里塞垃圾 ✓。
+ */
+fun worthRemembering(createdSec: Long, nowSec: Long): Boolean =
+    createdSec > 0 && nowSec - createdSec >= REMEMBER_AFTER_SECONDS

@@ -136,7 +136,13 @@ class TmuxSession(
     }
 
     /** 一个 tmux 会话。[windows] 是它下面的窗口数，[active] 表示当前挂接的是不是它。 */
-    data class SessionSummary(val name: String, val windows: Int, val active: Boolean)
+    data class SessionSummary(
+        val name: String,
+        val windows: Int,
+        val active: Boolean,
+        /** tmux 给的创建时间（**Unix 秒 ✓**）。拿不到是 `0`（**"不知道" ⇒ 不记档 ✓**）。 */
+        val createdSec: Long = 0L,
+    )
 
     /**
      * 本机**所有** tmux 会话。
@@ -149,7 +155,10 @@ class TmuxSession(
     fun listSessions(): List<SessionSummary> {
         val result = tmuxRun(
             "list-sessions",
-            "-F", "#{session_name}|#{session_windows}",
+            // ⚠️ **带上创建时间** ✓（2026-09-28 加 ✓）：判断"这个会话值不值得记档"要靠它 ✓
+            //（**tmux 自己就知道 ÷ 【比【我们【记【第一次【看到【的【时间【更【准 ✓**，
+            //  而【重启 daemon ✗ 【也【不【会【丢 ✓）。
+            "-F", "#{session_name}|#{session_windows}|#{session_created}",
         )
         // tmux 没在跑时 list-sessions 会非零退出——那不是错误，就是"一个会话都没有"
         if (result.exitCode != 0) return emptyList()
@@ -162,6 +171,8 @@ class TmuxSession(
                 name = name,
                 windows = parts[1].toIntOrNull() ?: 1,
                 active = name == current,
+                // 拿不到就是 0（**"不知道" ⇒ 不记档 ✓**，见 worthRemembering ✓）
+                createdSec = parts.getOrNull(2)?.trim()?.toLongOrNull() ?: 0L,
             )
         }
     }
