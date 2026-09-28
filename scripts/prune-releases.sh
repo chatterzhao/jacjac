@@ -49,7 +49,7 @@ if command -v gh >/dev/null 2>&1; then
         [ -z "$t" ] && continue
         # ⚠️ 保险：正在发的那个**绝不删** ✓
         if [ -n "$KEEP_VER" ] && [ "$t" = "v${KEEP_VER}" ]; then
-            echo "    ⏭  GitHub 跳过 $t（正在发的版本 ✓）"
+            echo "    ⏭  GitHub 跳过 ${t}（正在发的版本 ✓）"
             continue
         fi
         if [ "$DRY" = "1" ]; then
@@ -91,11 +91,11 @@ for x in a[${KEEP}:]:
 | while IFS=$'\t' read -r rid tag; do
     [ -z "$rid" ] && continue
     if [ -n "$KEEP_VER" ] && [ "$tag" = "v${KEEP_VER}" ]; then
-        echo "    ⏭  Gitee 跳过 $tag（正在发的版本 ✓）"
+        echo "    ⏭  Gitee 跳过 ${tag}（正在发的版本 ✓）"
         continue
     fi
     if [ "$DRY" = "1" ]; then
-        echo "    [dry-run] Gitee 会删 $tag（id=$rid）"
+        echo "    [dry-run] Gitee 会删 ${tag}（id=${rid}）"
     elif curl -s --max-time 40 -X DELETE \
             "https://gitee.com/api/v5/repos/${GITEE_REPO}/releases/${rid}?access_token=${TOKEN}" \
             -o /dev/null -w '%{http_code}' | grep -q '^20'; then
