@@ -2168,7 +2168,14 @@ internal class ConsoleCtx(private val pagerId: String) {
         controlsOpen = false
         if (focusedPane == which) return
         focusedPane = which
-        status = if (which == "terminal") "键盘输入 → 终端 ✓" else "键盘输入 → 屏幕区 ✓"
+        // ⚠️ **三【个【目标【了】✗✓**（2026-09-28 修 ✓ ÷ 见 §312 ✗ 的"**指示器【撒谎 ✗"✗ ✓）——
+        //   原来只有两种 ⇒ **往【转录【里【打字【时【【【它还【写【着 `键盘输入 → 终端 ✔ ✗` ✗**（**实测 ✓**）⇒
+        //   ⭐ **一个【撒谎【的【指示器【比【没有【指示器【更糟 ✓**（**它【会【让【人【判断【错 ✓**）✗。
+        status = when (which) {
+            "terminal" -> "键盘输入 → 终端 ✓"
+            "screen" -> "键盘输入 → 屏幕区 ✓"
+            else -> "键盘输入 → 转录 ✓"
+        }
     }
 
     fun useScreenCursor(on: Boolean) {
@@ -5643,6 +5650,13 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
             }
             event {
                 textDidChange {
+                    // ⭐ **往转录里打字 ⇒ 键盘就【归转录** ✓✓（2026-09-28 加 ✓ ÷ 见 §312 ✗ ✓）。
+                    //   ⚠️ **这里【没有【焦点事件【可用**（全仓【没人【用过 ✓ ÷ 而 Kuikly ✗ 的
+                    //   `Input ✗` 在【这【个【版本【里【没【暴露【焦点【回调 ✓）⇒ **只能【在【"**第一个
+                    //   按键 ✗"✗ 【时【纠正 ✓** —— ⭐ **而【那【足够【了 ✓：**"**撒谎 ✗"✗ 【【【只【出现【在
+                    //   "**用户【已经【在【往【转录【里【打字 ÷ 【而【表头【还【说【键盘【归【终端 ✗"✗ ✓**，
+                    //   **而【第一【个【字【就【会【把它【纠正【过来 ✓**（**实测【判据【见 §313 ✗ ✓**）✓。
+                    ctx.noteFocus("transcript")
                     ctx.acpDraft = it.text
                     // 每打一个字就搜一次：搜索是**执行端本地**的（codex 自带索引），
                     // 一个来回几毫秒；而"打完再按个键才搜"会让人以为没这个功能。
