@@ -1287,6 +1287,25 @@ class DaemonServer(
         return true
     }
 
+    /**
+     * **当前挂着 PTY 的连接**（每个 `deviceId` 一条）。
+     *
+     * ⚠️⚠️ **为什么需要它**（2026-09-28 ✓，用户要求查泄露时钉死的 ✓）：
+     * `/term` 的设计是「**每个连接一条 [PtySession]**」✓（见上面那段注释 ✓），
+     * 而清理挂在 `finally` 上 ✓ —— **如果那条 WebSocket 在 daemon 看来还活着**
+     *（**而客户端其实已经换了新连接** ✓，手机上「重启 app」就是这个形状 ✓），
+     * **`finally` 就永远不会跑** ✗ ⇒ **PTY 泄漏** ✗✗。
+     *
+     * **实测证据**（不是推测 ✓）：`/tmp/macd1400.log` 里
+     * `/term attach` = **259** ÷ `/term detach` = **257** ⇒ **差 2** ✓，
+     * 而 `tmux list-clients` 里**正好**多出两个**没人要的** `new-session -A -s work-5` ✓
+     *（同一个父进程、同一秒创建 ✓）。
+     *
+     * ⇒ ⭐ 所以：**新连接进来时，先把同一个设备上那条旧 PTY 关掉** ✓ ——
+     * 和 `/screen` 那边（[ScreenStreamer] 的旧流）**同一个处理方式** ✓。
+     */
+    private val activeTermPtys = java.util.concurrent.ConcurrentHashMap<String, PtySession>()
+
     private suspend fun DefaultWebSocketServerSession.handleTerminal() {
         val params = call.request.queryParameters
         // 认证顺序与 /ws 一致：**先设备令牌，再连接码**。
@@ -1321,6 +1340,8 @@ class DaemonServer(
         ) {
             return
         }
+        // 同一台设备算同一个 key（老客户端没有 `deviceId` ⇒ 空串 ✓，那时全局只有一条 ✓）
+        val termKey = params["deviceId"].orEmpty()
         val cols = params["cols"]?.toIntOrNull()?.coerceIn(20, 500) ?: PtySession.DEFAULT_COLS
         val rows = params["rows"]?.toIntOrNull()?.coerceIn(5, 200) ?: PtySession.DEFAULT_ROWS
 
@@ -1338,6 +1359,12 @@ class DaemonServer(
                 initialRows = rows,
                 command = PtySession.bareShellCommand(),
             )
+        }
+        // ⚠️ **先把同一个设备上的旧 PTY 关掉** ✓（理由见 [activeTermPtys] 的注释 ✓）——
+        // 不关的话它会**一直挂着**（**进程 ＋ PTY ＋ 内存 ✓**），而 `finally` 永远等不到 ✗。
+        activeTermPtys.put(termKey, pty)?.let { stale ->
+            runCatching { stale.close() }
+            println("[daemon] /term 关掉了上一条还挂着的 PTY（同一个设备重连 ✓）")
         }
         println("[daemon] /term attach（${cols}x$rows）")
         try {
@@ -1373,6 +1400,9 @@ class DaemonServer(
         } catch (_: ClosedReceiveChannelException) {
             // 客户端正常断开
         } finally {
+            // ⚠️ **两参 `remove(key, value)`** ✓：**只在自己还是"当前那条"时才摘** ✗✓ ——
+            // 否则**旧连接的 `finally` 会把新连接刚登记的那条顶掉** ✓（竞态 ✓）。
+            activeTermPtys.remove(termKey, pty)
             runCatching { pty.close() }
             println("[daemon] /term detach")
         }
