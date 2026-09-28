@@ -628,6 +628,15 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
 
     /** 看那台机器上的一个文本文件。 */
     fun fileRead(path: String) {
+        // ⚠️⚠️ **读【之前，把上一次【"**列目录 ✗"✗ 【的结果【清掉】✗✓**（2026-09-28 加 ✓ ÷ 见 §338 ✗）——
+        //   **为什么**：两个【东西【抢【面板【里【同【一【块【地方（**列表【在上 ÷ 内容【在下 ✓**）⇒
+        //   **先【列了【一个【大【目录（**实测 `docs ✗` 有 36 ✗ 项 ✓**）⇒ 【再【读【文件 ⇒
+        //   **内容【落【在【旧【列表【下面 ⇒ **用户【看【不【到 ✗**（**实测【撞到 ✓ ÷ 而【把【列表【清空【后【就【显示 ✓**）✗✗
+        //   ⇒ ⭐ **规矩：**"**一个【新【动作 ÷ 【替【换【掉【上【一个【视图 ✗"✗** ✓
+        //     （**而【那【是【产品【判断 ÷ 【不【是【技术【判断 ✓** —— **三个【候选【方案【里【它【最【可【预【测 ✓**）✓
+        fileEntries = emptyList()
+        fileListTruncated = false
+        fileListNote = ""
         if (path.isBlank()) return
         fileContent = null
         fileReadError = ""
