@@ -36,6 +36,12 @@ bash scripts/check-all.sh          # 独占跑（别和 gradle 并行）；❌ �
 **只从 `main` 打** —— 四个平台的包**必须来自同一份 main**。
 **各平台各打各的**（`release.sh` 按 `OS` 分流，Windows 上只打 windows-x64）。
 
+**发完自动清理旧版本**：只保留**最近 3 个** Release（**GitHub ＋ Gitee**）——
+**免费版空间有限**，这是**用户定的硬规矩**（2026-09-28）。它由
+`scripts/prune-releases.sh` 做（`publish-public.sh` 成功后**自动跑** ✓，也可以手工：
+`scripts/prune-releases.sh 3 --dry-run`）。⚠️ **只删 Release ÷ 不删 tag**（tag 不占空间，源码历史留着）。
+（那天清理时 GitHub 上已经堆了 **82 个** —— 靠人记着删一定会忘，所以它必须自动。）
+
 发版前**必须**改三处版本号 + 写 CHANGELOG：
 
 ```
