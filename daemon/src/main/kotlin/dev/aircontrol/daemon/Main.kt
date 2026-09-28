@@ -98,6 +98,7 @@ import dev.aircontrol.daemon.screen.ScreenStats
 import dev.aircontrol.daemon.screen.ScreenSendDelay
 import dev.aircontrol.daemon.screen.ScreenStreamer
 import dev.aircontrol.daemon.terminal.PtySession
+import dev.aircontrol.daemon.terminal.TakeoverRegistry
 import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.mergeSessionList
 import dev.aircontrol.daemon.terminal.TmuxInstaller
@@ -1304,7 +1305,7 @@ class DaemonServer(
      * ⇒ ⭐ 所以：**新连接进来时，先把同一个设备上那条旧 PTY 关掉** ✓ ——
      * 和 `/screen` 那边（[ScreenStreamer] 的旧流）**同一个处理方式** ✓。
      */
-    private val activeTermPtys = java.util.concurrent.ConcurrentHashMap<String, PtySession>()
+    private val activeTermPtys = TakeoverRegistry<PtySession>()
 
     private suspend fun DefaultWebSocketServerSession.handleTerminal() {
         val params = call.request.queryParameters
@@ -1362,7 +1363,7 @@ class DaemonServer(
         }
         // ⚠️ **先把同一个设备上的旧 PTY 关掉** ✓（理由见 [activeTermPtys] 的注释 ✓）——
         // 不关的话它会**一直挂着**（**进程 ＋ PTY ＋ 内存 ✓**），而 `finally` 永远等不到 ✗。
-        activeTermPtys.put(termKey, pty)?.let { stale ->
+        activeTermPtys.takeOver(termKey, pty)?.let { stale ->
             runCatching { stale.close() }
             println("[daemon] /term 关掉了上一条还挂着的 PTY（同一个设备重连 ✓）")
         }
@@ -1402,7 +1403,7 @@ class DaemonServer(
         } finally {
             // ⚠️ **两参 `remove(key, value)`** ✓：**只在自己还是"当前那条"时才摘** ✗✓ ——
             // 否则**旧连接的 `finally` 会把新连接刚登记的那条顶掉** ✓（竞态 ✓）。
-            activeTermPtys.remove(termKey, pty)
+            activeTermPtys.release(termKey, pty)
             runCatching { pty.close() }
             println("[daemon] /term detach")
         }
