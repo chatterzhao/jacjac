@@ -306,9 +306,25 @@ class AirSession(
         // → 两个 socket / 两条读循环 / 两个看门狗，而只有一个会被收 ✓。
         supervisor?.cancel()
         supervisor = scope.launch {
-            notifyState(SessionState.CONNECTING, "连接中 $host:$port …")
+            // ⚠️⚠️ **第一次连接【也要重试** ✗✓（2026-09-28 修 ✓ ÷ 见 §297 ✗ 的根因 ✓）——
+            //   原来是：`open()` 抛了 ⇒ `notifyState(CLOSED, …)` ⇒ **`return@launch` ✗** ⇒
+            //   ⭐ **"**第一次【没连上 ⇒ 【【【永远【不【再【试 ✗"✗** ⇒
+            //   **而【用户【看到【的【是【【【"**连接中… ✗"✗ 【一直【转 ✓**（**因为 UI ✗ 没跟上 `CLOSED ✗` ✓**）✗✗。
+            //   ⭐ **而"**app ✗ 刚【起来【而【网络【还没【就绪 ✗"✗ 【【【正是【用户【最【常【遇到【的【形状 ✓**：
+            //     **地铁里打开 app ✗ ÷ 信号刚回来 ÷ 或者【 daemon ✗ 刚好在重启 ✓**。
+            //   ⇒ **修法**：**把【那【一【段【包进【重试【循环 ✓ ÷ 【复用【同【一套【退避【和【上限 ✓** ——
+            //     **`supervise() ✗` 【一个【字【都【不【用【改 ✓**（**它【本来【就【负责【"**断开【之后【怎么【重连 ✗"✗ ✓**）。
+            var attempt = 0
+            while (true) {
+                attempt++
+                notifyState(
+                    SessionState.CONNECTING,
+                    if (attempt == 1) "连接中 $host:$port …"
+                    else "连接中 $host:$port …（第 $attempt 次）",
+                )
             try {
                 open()
+                break
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -318,13 +334,23 @@ class AirSession(
                 // —— 一个**没有 cause 链**的裸 EOFException，而"连接码不对"抛出来的
                 // **一模一样**。所以异常本身分不出"对面不是那台机器"和"码过期了"。
                 // 真正能区分的是信任管理器留下的记号（见 PinGuard 的注释）。
-                val detail = if (PinGuard.takeMismatch() != null) {
+                val certChanged = PinGuard.takeMismatch() != null
+                val detail = if (certChanged) {
                     CERT_CHANGED_MESSAGE
                 } else {
                     "连接失败：${e.message ?: e::class.simpleName}"
                 }
-                notifyState(SessionState.CLOSED, detail)
-                return@launch
+                // 证书不对：**重试一万次也不会变对** ✗ ⇒ 直接说清（和 `supervise()` 里同一个判断 ✓）
+                if (certChanged || attempt >= maxReconnectAttempts) {
+                    notifyState(SessionState.CLOSED, detail)
+                    return@launch
+                }
+                // 其余失败：**退避之后【再来 ✓** —— 而【界面【上【要【说得【清【楚 ✓
+                // （**"**连接中… ✗"✗ 【和【"**连接失败 ÷ 重试中 ✗"✗ 【【【对用户【是【两【件【事 ✓**）
+                notifyState(SessionState.RECONNECTING, "$detail ÷ 重试中（第 $attempt 次）…")
+                delay(backoffMs(attempt))
+                if (terminated.get()) return@launch
+            }
             }
             supervise()
         }
