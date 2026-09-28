@@ -651,6 +651,12 @@ internal class ConsolePage : Pager() {
                                     fontSize(10f)
                                     color(Ds.Color2.textDim)
                                     marginLeft(8f)
+                                    // ⚠️ **必须给个宽度上限**（2026-09-27 实测 ✗）：这三个说明【没有 flex】，
+                                    // 于是它们按内容宽度撑开 —— 而「已传到 /Users/…」那种长路径
+                                    // 会把同一行末尾的【「断开」整个挤出屏幕】✗（实测：那个红按钮消失不见了，
+                                    // 用户于是【没法断开】）。和上面那条 URL 同款修法 ✓。
+                                    flex(1f)
+                                    lines(1)
                                 }
                             }
                         }
@@ -661,6 +667,9 @@ internal class ConsolePage : Pager() {
                                     fontSize(10f)
                                     color(Ds.Color2.textDim)
                                     marginLeft(8f)
+                                    // 同上：说明文字给宽度上限，别把「断开」挤出屏幕 ✓
+                                    flex(1f)
+                                    lines(1)
                                 }
                             }
                         }
@@ -671,6 +680,9 @@ internal class ConsolePage : Pager() {
                                     fontSize(10f)
                                     color(Ds.Color2.textDim)
                                     marginLeft(8f)
+                                    // 同上：说明文字给宽度上限，别把「断开」挤出屏幕 ✓
+                                    flex(1f)
+                                    lines(1)
                                 }
                             }
                         }
