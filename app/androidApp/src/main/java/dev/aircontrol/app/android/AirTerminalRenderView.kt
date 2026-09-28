@@ -161,10 +161,6 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             }
             "modifier" -> {
                 val obj = org.json.JSONObject(params ?: "{}")
-                // ⚠️ **临时诊断日志**（2026-09-28 ✓）：为了定"**修饰键那一跳【丢【在【哪 ✗"✗** ——
-                //   如果【点了 SHIFT ✗ 【而【这行【不【出现 ⇒ 【【【"**Kotlin ✗ 那一侧【就没【发【出来 ✗"✗（**或没点到 ✓**）；
-                //   如果【它【出现【了 ⇒ 【【【"**到了渲染端 ÷ 【而【后面【用【它【的【地方【不对 ✗"✗ ✓。
-                android.util.Log.i("AirTerminalDiag", "modifier 到了：name=" + obj.optString("name") + " mode=" + obj.optString("mode", "tap"))
                 toggleModifier(obj.optString("name"), obj.optString("mode", "tap"))
                 null
             }
@@ -198,7 +194,6 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     private fun toggleModifier(name: String, mode: String) {
         val lock = mode == "lock"
-        android.util.Log.i("AirTerminalDiag", "toggleModifier: name=" + name + " mode=" + mode + " lock=" + lock)
         when (name.lowercase()) {
             "ctrl" -> {
                 ctrlLocked = if (lock) !ctrlLocked else false
