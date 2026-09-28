@@ -11777,3 +11777,60 @@ if (thrift) {          // 省流量：三个杠杆一起收 —— 面积 1/4、
 ```
 
 **⚠️ 而两个发现【都【没【修** ✗）—— **它们【是【下【一轮【的【活** ✓。
+
+---
+
+## 二百四十二、🐛 **屏幕流的根因 ＋ 修掉一处**（**而【还有第二处** ✗）✓（2026-09-27 ✓）
+
+### ① 设计意图（**代码里写得很清楚** ✓）
+
+```
+`ConsolePage:1897~1904` ✓（`showScreen` 的文档注释 ✓）：
+  「**省电就靠它**：关掉时 `AirScreen` 根本不进视图树 → 控件 `onDetachedFromWindow`
+   → **关掉 `/screen` socket** → daemon 侧那条采集协程随之结束（daemon 只在有客户端
+   连着时采集）。所以关掉屏幕是**根本不截屏**，不是截了再丢掉。」
+⇒ ⭐ 而【 socket ✗ 在【原生侧**】✓（`AirScreen.kt:16`：「**原生侧自持**到 daemon `/screen` 的 WebSocket」✓）
+   ⇒ **所以"关掉"这件事【必须【在【`AirScreenRenderView` ✗ 里【做对 ✓** ✓
+```
+
+### ② 根因①（**已确认 ＋ 已修 ✓**）：`launch { close() }` 之后【立刻 cancel】✗
+
+```kotlin
+// 改之前（AirScreenRenderView.kt:1068~1084 ✓）：
+socket = null; client = null; connected = false; canvasValid = false
+scope?.launch { runCatching { old?.close() }; runCatching { oldClient?.close() } }
+scope?.cancel()        // ← ⚠️⚠️ **刚 launch 完就取消** ⇒ 那个 close 协程【可能【根本【跑不到** ✗
+scope = null
+⇒ ⇒ ⭐⭐⭐ 【而【这就是【漏的【来源**】✗ —— **socket 没关 ⇒ daemon 那条流【继续【采【继续【发** ✓
+⭐ 而【对照组**】✓：**`onWindowVisibilityChanged`（**退到后台那条 ✓**）走的是【同一段 close ÷ 而【不取消 scope** ✓
+   ⇒ **所以【那条路【一直【是对的 ✓**（**注释里也写了它实测有效 ✓**）—— **只有"控件被卸载"这条路漏** ✗
+```
+
+**修法**（**`if (oldScope != null) oldScope.launch { close…; oldScope.cancel() }`** ✓）——
+**把取消放到 close 【跑完之后 ✓**；**而 `close()` 是挂起函数（Ktor ✓）⇒ 不能直接调 ÷ 所以仍然要 launch** ✓。
+
+### ③ ⚠️ 而【还有【第二处【泄漏** ✗（**如实记** ✓）
+
+```
+⭐ 装上新包 ⇒ 重启（**顺带又验了判据①：`21:04:24 /term attach` ✓**）
+⭐ 开「屏幕」⇒ 日志：
+     `21:05:01 /screen attach 640x416 @1fps` × **2** ✗   ← **一次开视图【连了两条** ✗
+     `21:05:17 /screen detach`                × 1
+   ⇒ **attach 2 ÷ detach 1 ⇒ 净漏 1 条** ✗
+⭐ 而【统计行【还在【涨**】✗：`640x` 从 `1038` ⇒ `1042`（**90 秒 ÷ 而那时【已经【关了视图** ✓）
+⇒ ⇒ ⚠️【所以【修掉①【只是【一半**】✗ —— **还有一条路径【开了 socket 而【没人关** ✓
+⭐ 而【候选**（**已读到 ÷ 【未【确认** ✓**）**：`reconnect()`（`467~481` ✓）
+     scope?.launch { old?.close(); oldClient?.close() }     ← **同一【脆弱【写法** ✗
+     connect(endpoint, …)                                   ← **而 `connect()` 会【换掉 `scope`** ✓
+   ⇒ ⚠️ 而【如果【那个【旧 scope 【已经【被【取消【过（**比如【上一次【卸载 ✓**）
+     ⇒ **`scope?.launch` 就【不【跑 ⇒ **旧 socket 【没人关** ✗
+```
+
+### 📌 而这一轮的账（**如实** ✓）
+
+```
+✅ ⭐ 根因①【确认 ＋ 修掉**＋ 编译过 ✓（**`BUILD SUCCESSFUL in 1m 17s` ✓**）
+✅ ⭐ 而【关视图【现在【真的【会 `detach`**】（`21:05:17` ✓）✓
+⚠️ 而【还漏一条** ✗ —— **而【它【到底【是【`reconnect` ÷ 【还是【两个 view 实例 ✓ ⇒ 【下一轮** ✓
+⚠️ 而【"省流量要重开视图才生效"（**§241①**）**这一轮【没动** ✗ —— **而它【很【可能【和【这条【同源** ✓
+```

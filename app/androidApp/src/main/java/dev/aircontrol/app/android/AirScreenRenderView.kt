@@ -1069,16 +1069,35 @@ launch {
         super.onDetachedFromWindow()
         val old = socket
         val oldClient = client
+        val oldScope = scope
         socket = null
         client = null
         connected = false
         canvasValid = false
-        scope?.launch {
-            runCatching { old?.close() }
+        scope = null
+        // ⚠️⚠️ **先关完，再取消 scope** ✓✓（2026-09-27 修一个真漏 ✗）：
+        //
+        // 原来这两句是**反的** ✗ —— `scope.launch { close() }` 之后**立刻** `scope.cancel()`
+        // ⇒ 那个刚起来的 close 协程**还没跑到就被取消了** ✗ ⇒ **socket 根本没关** ✓。
+        // ⚠️ 为什么以前没暴露：`onWindowVisibilityChanged`（退到后台那条 ✓）走的是**同一段
+        // close 代码但【不取消 scope】** ✓ ⇒ 那条路一直是对的 ✓，只有"控件被卸载"这条路漏 ✗。
+        //
+        // 实测后果（2026-09-27 ✓）：反复开关「屏幕」视图 ⇒ **多条 `/screen` 流同时在跑** ✗ ——
+        // 日志里 `640x416 @1fps` 与 `1280x832 @5fps` **只差 56 秒交错出现** ✓，
+        // 而 daemon 侧**每个 WS 各起一条流**（`Main.kt:1484`）⇒ 旧的没人关 ⇒
+        // **白耗带宽 ＋ 白耗 CPU（每次截屏 85~130ms）** ✗。
+        //
+        // ⚠️ **close() 是挂起函数**（Ktor 的 `WebSocketSession.close` ✓）⇒ 不能直接调 ✓，
+        // 所以仍然要 `launch` ✓ —— 只是**取消【放在它跑完之后】** ✓。
+        if (oldScope != null) {
+            oldScope.launch {
+                runCatching { old?.close() }
+                runCatching { oldClient?.close() }
+                oldScope.cancel()      // ← 关完了才取消 ✓
+            }
+        } else {
             runCatching { oldClient?.close() }
         }
-        scope?.cancel()
-        scope = null
         canvasBitmap?.recycle()
         canvasBitmap = null
     }
