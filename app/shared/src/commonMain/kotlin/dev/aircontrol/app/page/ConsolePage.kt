@@ -280,31 +280,40 @@ internal class ConsolePage : Pager() {
                             }
                         }
                     }
+                    // ⭐ **设备状态【并进这一行**】✓（2026-09-28 再压一刀 ✓）：
+                    // 左边那句「已连接 · 通用终端」和它说的是**同一件事的两面** ✓
+                    //（**接入方式** ÷ **具体连到谁 ＋ 画面档位 ＋ 看门狗的话** ✓）——
+                    // 拆成两行**白占 ≈60px** ✗（而用户那句抱怨的正是"移动工作页面应该足够大" ✓）。
+                    //
+                    // ⚠️ 而它**不能收起来** ✗：**看门狗的「画面卡住了，正在重连…」就是从这儿出的** ✓
+                    //（§208~212 那条注释记着**它是怎么丢过一次的** ✓ —— 那次它藏在 ☰ 面板里，
+                    //  而面板默认关着 ⇒ 几乎永远看不见 ✗）。
+                    vif({ ctx.screenNote.isNotEmpty() || ctx.terminalStatus.isNotEmpty() }) {
+                        Text {
+                            attr {
+                                text(
+                                    if (ctx.screenNote.isNotEmpty()) ctx.screenNote
+                                    else ctx.terminalStatus,
+                                )
+                                fontSize(12f)
+                                color(Ds.Color2.link)
+                                // ⚠️ 在行里**必须夹** ✓（和左边那条同一个理由 ✓：
+                                // 不夹的话长文字会把右边的按钮/圆点挤出去 ✗）。
+                                flex(1f)
+                                lines(1)
+                                marginLeft(12f)
+                            }
+                        }
+                    }
                 }
-
                 // ── 刚刚发生的那件事 ──
                 //
                 // 主屏原来只在**未连接**时显示 `status`（`else ctx.status`）✗ ——
                 // 于是**连着的时候**做了什么事（复制了地址 ✓、打开了会话 ✓）就没有反馈。
                 // 这一行只在有消息时出现 ✓（没消息时布局与从前一致 ✓）。
-                // ⭐⭐ **屏幕/终端视图自己的状态，放在顶栏下面（常驻可见）** ✓✓
-                // （2026-09-26 加 ✓）：原来它只出现在 ☰ 面板里 ✗ ——
-                // 而面板默认关着、选完视图还会自动收起 ✓ ⇒ **几乎永远看不见** ✗✗
-                // （看门狗的「画面卡住了，正在重连…」就是这么丢的 ✓）。
-                // 这条与下面的 `notice` 并列，**任何面板状态下都看得见** ✓。
-                vif({ ctx.screenNote.isNotEmpty() || ctx.terminalStatus.isNotEmpty() }) {
-                    Text {
-                        attr {
-                            text(
-                                if (ctx.screenNote.isNotEmpty()) ctx.screenNote
-                                else ctx.terminalStatus,
-                            )
-                            fontSize(12f)
-                            color(Ds.Color2.link)
-                            marginTop(2f)
-                        }
-                    }
-                }
+                //
+                // ⭐⭐ 屏幕/终端视图自己的状态（含看门狗那句）**已经并进上面那一行** ✓
+                //（2026-09-28 ✓）—— 它常驻可见这条要求不变 ✓，只是不再单占一行 ✓。
 
                 vif({ ctx.notice.isNotEmpty() }) {
                     Text {
