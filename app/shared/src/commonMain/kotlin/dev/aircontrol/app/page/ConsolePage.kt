@@ -5608,7 +5608,12 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
                 height(44f)
                 backgroundColor(Ds.Color2.surface)
                 borderRadius(Ds.Radius.control)
-                placeholder(if (busy) "它还在跑…" else "说点什么（@ 可以找文件）")
+                // ⚠️ **占位【要短到【放得下】 ✗✓**（2026-09-28 改 ✓ ÷ 见 §301 ✗ 的观察 ✓）：
+                //   原来是"说点什么（@ 可以找文件）" ✗ ⇒ **在【左右分栏【的【窄【输入框【里
+                //   最后那个 `）` 【被【挤【掉【了 ✓**（**截图【实测 ✓**）—— 用户看到的是
+                //   "…（@ 可以找文件" ✗ ÷ **一个【不【闭合【的【提示 ✓**。
+                //   ⇒ 去掉"可以"两个字 ⇒ **同样【说清【用法 ÷ 【而【放得下 ✓**。
+                placeholder(if (busy) "它还在跑…" else "说点什么（@ 找文件）")
                 placeholderColor(Ds.Color2.textFaint)
                 fontSize(Ds.Type.body)
                 color(Ds.Color2.text)
