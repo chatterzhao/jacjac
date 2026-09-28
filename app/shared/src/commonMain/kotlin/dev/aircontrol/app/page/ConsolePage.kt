@@ -3091,6 +3091,45 @@ internal class ConsoleCtx(private val pagerId: String) {
             portText = last.port.toString()
             pinText = last.pin
         }
+        // ⚠️ **进程重建后自动恢复上一次的连接** ✓（2026-09-27 加 ✓）。
+        //
+        // 为什么：app 在后台待久了会被 Android 回收进程 ✗ ⇒ 用户切回来看到的是
+        // 「已断开」的连接页 —— 而他的感觉是"我刚才还连着，怎么断了？"✗。
+        // （实测：§202 那次进程只活了 1 分 57 秒就没了 ✓）
+        //
+        // ⚠️ **只在【有设备令牌】时做** ✓✓ —— 那一句就够，**不需要额外的标志位** ✓：
+        //   · 有令牌 = 上次配对成功过，且**没手工断开过** ✓（`disconnectDevice` 会清掉它 ✓）
+        //   · 用户手工断开 ⇒ 令牌空 ⇒ **不会自动连** ✓（那正是他要的 ✓）
+        //   · 而 `pin`（4 位短码）**不能**拿来做这件事 ✓ —— 当长期凭证等于没设防 ✓。
+        //
+        // ⚠️ 而 `reconnectDevice` 会顺手把 `autoReconnect` 置回 true ✓
+        //（它开头那句注释写了为什么 ✓）—— 所以这里不用自己碰那个开关 ✓。
+        connHistory.firstOrNull()?.takeIf { it.deviceToken.isNotEmpty() }?.let { last ->
+            // ⚠️ **必须走 `addDevice`，不是 `reconnectDevice`** ✗✓（2026-09-27 实测 ✓）：
+            // `reconnectDevice(id)` 是「把【清单里已有】的那条重建一遍」✓ ——
+            // 它第一步就 `_devices.firstOrNull { it.device.id == id }` ✗，
+            // 而**进程刚重建时那个清单是空的** ⇒ 找不到 ⇒ **静默什么都不做** ⇒
+            // 界面停在「连接中」12 秒后报「重新连接超时」✓（实测踩到 ✓）。
+            //
+            // 而 `addDevice` 才是「**从零连一台设备**」的入口 ✓ ——
+            // 它自己判断"在清单里就复用、不在就新建并连" ✓。
+            //
+            // ⚠️ **`id` 必须是 `"host:port"`** ✓✓ —— 和正常连接路径【同一个约定】✓
+            //（见 `connect()` 里那句 `id = "$h:$port"` 和它的注释 ✓）。
+            // 而它【也是】`ConnEntry.key` ✓ —— 所以 `last.key` 是对的 ✓。
+            // ⚠️ 这个 id 还有个副作用是**必须的**：`DeviceSession` 用它去
+            // `loadDeviceToken(device.id)` 把设备令牌捞出来 ✓（那样重连才不用连接码 ✓）。
+            AirClient.addDevice(
+                Device(
+                    id = last.key,
+                    name = last.host,
+                    host = last.host,
+                    port = last.port,
+                    pin = last.pin,
+                    fp = last.fp,
+                ),
+            )
+        }
         mirror()
     }
 

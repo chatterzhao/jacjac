@@ -10769,3 +10769,37 @@ fun reconnectDevice(id: String) {
 **⇒ 修法方向（下一轮 ✓）**：不在 `init` 里调 `AirClient.reconnectDevice(id)` ✗，
 **而是走"新建连接"那条路** ✓（**带 `host` / `port` / `deviceToken` / `fp`** ✓）——
 **那才是进程重建后【从零连一台设备】的正确入口** ✓。
+
+---
+
+## 二百一十八、🎉🎉 **「重开自动恢复连接」修好了 —— 判据①成立** ✓✓（2026-09-27 ✓）
+
+### 修的是什么（**换入口** ✓）
+
+```
+❌ 原来：`reconnectDevice(last.key)` ✗
+   ⇒ `AirClient.reconnectDevice` 是「把【清单里已有】的那条重建一遍」✗
+     —— 它第一步就 `_devices.firstOrNull { it.device.id == id }`，
+     而**进程刚重建时那个清单是空的** ⇒ 找不到 ⇒ **静默什么都不做** ⇒ 12 秒后超时 ✗
+✅ 现在：`AirClient.addDevice(Device(id = last.key, …))` ✓
+   ⇒ `addDevice` 才是「**从零连一台设备**」的入口 ✓（它自己判断"复用还是新建" ✓）
+   ⇒ 而 `id` 用 `"host:port"`，和正常连接路径【同一个约定】✓
+     （`connect()` 里那句 `id = "$h:$port"` ✓ —— 而它【也是】`ConnEntry.key` ✓）
+   ⇒ ⚠️ 而这个 id 还有个**必须的副作用**：`DeviceSession` 用它去
+     `loadDeviceToken(device.id)` 把设备令牌捞出来 ✓（**那样重连才不用连接码** ✓）
+```
+
+### 判据① ✅ **成立**（**拍图 ＋ 日志，双证** ✓）
+
+```
+① `adb install -r`（**装上新 APK** ✓）
+② `adb shell am force-stop dev.aircontrol.app`（**模拟进程被回收** ✓）
+③ `adb shell am start …`（**重开** ✓）⇒ 等 15 秒
+④ ⭐ 日志：`18:35:19 [daemon] /term attach（80x24）` ✓ ×2 ✓（**而当时是 18:35:32** ✓）
+⑤ ⭐ 拍图：「**已连接 · 通用终端**」＋「**终端已连接 10.0.2.2:18080**」＋【终端内容在跑】✓
+⇒ ⇒ ⭐⭐⭐ 【【全程【没碰任何按钮】】✓✓ ——
+     **装 ⇒ force-stop ⇒ 启 ⇒ 等 ⇒ 它自己连上了** ✓
+```
+
+**⚠️ 而判据②（断开后重开 ⇒ 【不该】自动连）这轮【没验** ✗）——
+**下一轮做** ✓（**那一条是"没弄坏东西"的证明** ✓，比判据①更重要 ✓）。
