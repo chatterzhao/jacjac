@@ -192,11 +192,86 @@ internal class ConsolePage : Pager() {
                 // 用户唯一在意的是：**批准前能不能在手机上看到完整命令**。
                 // 那由 `approvals` 决定（structured = 能，keystroke = 只能注入按键），
                 // 所以这里翻成人话，而不是把内部标识摆上去。
-                Text {
-                    attr {
-                        text(if (ctx.connected) "已连接 · ${ctx.accessLabel()}" else ctx.status)
-                        fontSize(13f)
-                        color(if (ctx.connected) Color(0xFF5DD37C) else Ds.Color2.link)
+                // ── 顶栏：**压成一行** ✓（2026-09-28 按用户要求改 ✓）──
+                //
+                // 用户：「**当连上某个服务端，页面就应该是上面全部是画布**」✓
+                // 原来是**两行**（状态一行 ÷ 按钮一行）✗ —— 并成一行**给画布让出 ~90px** ✓
+                //（2400px 竖屏上约 4% ✓ —— 而用户那句话的由头正是
+                //  「**移动工作页面应该足够大**」✓）。
+                //
+                // ⚠️ 而**中间那几块（设备状态 ÷ notice ÷ 通知提示）留在行【外面**】✓：
+                // 它们在 `flexDirectionRow` 里会被摆成**一横排** ✗（那种错法一眼能看出来 ✓）。
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter() }
+                    Text {
+                        attr {
+                            text(if (ctx.connected) "已连接 · ${ctx.accessLabel()}" else ctx.status)
+                            fontSize(13f)
+                            color(if (ctx.connected) Color(0xFF5DD37C) else Ds.Color2.link)
+                            // ⚠️ **必须 flex(1f) ＋ lines(1)** ✓：不夹的话，长状态文字会把右边的
+                            // 按钮**整排挤出屏幕** ✗ —— 这个文件为同一件事**踩过两次** ✓
+                            //（URL 那行 ✓ ÷ 「断开」那行 ✓）。
+                            flex(1f)
+                            lines(1)
+                            marginRight(8f)
+                        }
+                    }
+                    // ⚠️⚠️ **只在【没有键行】的时候才留顶栏这个 ☰** ✓✓
+                    //（2026-09-27 按用户要求改 ✓：「在虚拟键盘上放一个"三"图标，
+                    //  左上角的"三"图标去掉，点击打开抽屉」✓）
+                    //
+                    // 键行上**已经有一个 ☰** ✓（屏幕那边 `1280` ÷ 终端那边 `1435` ✓）
+                    // ⇒ 两个重复，而且顶栏那个还占着**画布最上面那行**的位置 ✗。
+                    //
+                    // ⚠️ 但**不能无条件去掉** ✗：**没连上** ÷ 或者**四个视图都没开**时
+                    // **没有键行** ✓ ⇒ 那样子用户就**没有任何入口**开抽屉了
+                    //（设备列表、会话列表、配置都在里面 ✓）⇒ 会把人堵死 ✗。
+                    vif({ !ctx.showsTerminal() && !ctx.showsScreen() }) {
+                        iconOnlyButton(
+                            bg = Ds.Color2.neutralAction,
+                            icon = { IconMenu(Ds.Color2.text) },
+                        ) { ctx.drawerOpen = true }
+                    }
+                    // 设置平时在**抽屉底部**（齿轮），不占顶栏。
+                    // 但**一台设备都没有**的时候顶栏得留个入口——
+                    // 否则新用户打开 App 会不知道从哪开始（抽屉里也没什么可看的）。
+                    vif({ ctx.devices.isEmpty() }) {
+                        // 纯文字，不带符号：
+                        // `⚙` 是 emoji（规范里"零 emoji"是硬规则），
+                        // 而齿轮**画不准**——16px 下会糊成一坨（试过滑杆，也糊）。
+                        // 规范允许"纯文字"这一档，那就用文字。
+                        actionButton("设置", Ds.Color2.neutralAction) { ctx.openSettings() }
+                    }
+                    // 控制区折叠开关。连上之后才有可折叠的东西。
+                    vif({ ctx.connected }) {
+                        iconActionButton(
+                            label = if (ctx.controlsOpen) "收起" else "控制",
+                            bg = if (ctx.controlsOpen) Ds.Color2.surfaceHi else Ds.Color2.neutralAction,
+                            icon = { IconMore(Ds.Color2.text) },
+                        ) { ctx.controlsOpen = !ctx.controlsOpen }
+                    }
+                    // 当前设备的状态点也放一个到顶栏：抽屉关着时也能一眼看到
+                    // 「有没有人在等我」——这是参考实现里最有用的一处设计。
+                    vif({ ctx.connected }) {
+                        View {
+                            attr { marginLeft(10f); flexDirectionRow(); alignItemsCenter() }
+                            StatusDot(ctx.activeDot(), 11f)
+                            // ⚠️ 光有颜色不够：设计规范自己写着"语义交给旁边的文字标签，
+                            // 这样色盲用户也能靠文字读懂"，而这里一直只有一个孤零零的点。
+                            //
+                            // 只在"在等你"时补字——那才是用户需要停下手头事去处理的状态；
+                            // 平时保持安静，不让一个常驻标签天天占着顶栏。
+                            vif({ ctx.activeDot() == DotState.WARNING }) {
+                                Text {
+                                    attr {
+                                        text("待你处理")
+                                        fontSize(11f)
+                                        color(statusColor(ConnStatus.DISCONNECTED))
+                                        marginLeft(4f)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -312,68 +387,6 @@ internal class ConsolePage : Pager() {
                             fontSize(12f)
                             color(Ds.Color2.warning)
                             marginTop(4f)
-                        }
-                    }
-                }
-
-                // ══ 顶栏：两个入口。主页面只放控制台，配置与列表都收进抽屉/设置 ══
-                View {
-                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                    // ⚠️⚠️ **只在【没有键行】的时候才留顶栏这个 ☰** ✓✓
-                    //（2026-09-27 按用户要求改 ✓：「在虚拟键盘上放一个"三"图标，
-                    //  左上角的"三"图标去掉，点击打开抽屉」✓）
-                    //
-                    // 键行上**已经有一个 ☰** ✓（屏幕那边 `1280` ÷ 终端那边 `1435` ✓）
-                    // ⇒ 两个重复，而且顶栏那个还占着**画布最上面那行**的位置 ✗。
-                    //
-                    // ⚠️ 但**不能无条件去掉** ✗：**没连上** ÷ 或者**四个视图都没开**时
-                    // **没有键行** ✓ ⇒ 那样子用户就**没有任何入口**开抽屉了
-                    //（设备列表、会话列表、配置都在里面 ✓）⇒ 会把人堵死 ✗。
-                    vif({ !ctx.showsTerminal() && !ctx.showsScreen() }) {
-                        iconOnlyButton(
-                            bg = Ds.Color2.neutralAction,
-                            icon = { IconMenu(Ds.Color2.text) },
-                        ) { ctx.drawerOpen = true }
-                    }
-                    // 设置平时在**抽屉底部**（齿轮），不占顶栏。
-                    // 但**一台设备都没有**的时候顶栏得留个入口——
-                    // 否则新用户打开 App 会不知道从哪开始（抽屉里也没什么可看的）。
-                    vif({ ctx.devices.isEmpty() }) {
-                        // 纯文字，不带符号：
-                        // `⚙` 是 emoji（规范里"零 emoji"是硬规则），
-                        // 而齿轮**画不准**——16px 下会糊成一坨（试过滑杆，也糊）。
-                        // 规范允许"纯文字"这一档，那就用文字。
-                        actionButton("设置", Ds.Color2.neutralAction) { ctx.openSettings() }
-                    }
-                    // 控制区折叠开关。连上之后才有可折叠的东西。
-                    vif({ ctx.connected }) {
-                        iconActionButton(
-                            label = if (ctx.controlsOpen) "收起" else "控制",
-                            bg = if (ctx.controlsOpen) Ds.Color2.surfaceHi else Ds.Color2.neutralAction,
-                            icon = { IconMore(Ds.Color2.text) },
-                        ) { ctx.controlsOpen = !ctx.controlsOpen }
-                    }
-                    // 当前设备的状态点也放一个到顶栏：抽屉关着时也能一眼看到
-                    // 「有没有人在等我」——这是参考实现里最有用的一处设计。
-                    vif({ ctx.connected }) {
-                        View {
-                            attr { marginLeft(10f); flexDirectionRow(); alignItemsCenter() }
-                            StatusDot(ctx.activeDot(), 11f)
-                            // ⚠️ 光有颜色不够：设计规范自己写着"语义交给旁边的文字标签，
-                            // 这样色盲用户也能靠文字读懂"，而这里一直只有一个孤零零的点。
-                            //
-                            // 只在"在等你"时补字——那才是用户需要停下手头事去处理的状态；
-                            // 平时保持安静，不让一个常驻标签天天占着顶栏。
-                            vif({ ctx.activeDot() == DotState.WARNING }) {
-                                Text {
-                                    attr {
-                                        text("待你处理")
-                                        fontSize(11f)
-                                        color(statusColor(ConnStatus.DISCONNECTED))
-                                        marginLeft(4f)
-                                    }
-                                }
-                            }
                         }
                     }
                 }
