@@ -227,7 +227,7 @@ internal class ConsolePage : Pager() {
                     // ⚠️ 但**不能无条件去掉** ✗：**没连上** ÷ 或者**四个视图都没开**时
                     // **没有键行** ✓ ⇒ 那样子用户就**没有任何入口**开抽屉了
                     //（设备列表、会话列表、配置都在里面 ✓）⇒ 会把人堵死 ✗。
-                    vif({ !ctx.showsTerminal() && !ctx.showsScreen() }) {
+                    vif({ !ctx.keyRowVisible() }) {
                         iconOnlyButton(
                             bg = Ds.Color2.neutralAction,
                             icon = { IconMenu(Ds.Color2.text) },
@@ -251,7 +251,7 @@ internal class ConsolePage : Pager() {
                     //（一个带文字的按钮 ≈70px ✓ ÷ 而一行文字只要 ≈40px ✓）。
                     // 而**不能无条件去掉** ✗：没连上 ÷ 或四个视图全关时**没有键行** ✓，
                     // 那时它就是唯一入口 ✓（和 ☰ 那条规则**一模一样** ✓）。
-                    vif({ ctx.connected && !ctx.showsTerminal() && !ctx.showsScreen() }) {
+                    vif({ ctx.connected && !ctx.keyRowVisible() }) {
                         iconActionButton(
                             label = if (ctx.controlsOpen) "收起" else "控制",
                             bg = if (ctx.controlsOpen) Ds.Color2.surfaceHi else Ds.Color2.neutralAction,
@@ -2181,6 +2181,21 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     fun showsScreen(): Boolean = showScreen
+
+    /**
+     * **虚拟键行现在可见吗** ✓✓（2026-09-28 加 ✓）。
+     *
+     * ⚠️⚠️ 加它的原因是一个**真把人堵死的 bug** ✗✓：顶栏那两个入口按钮
+     * （`☰` / `⋯ 控制`）的条件原来是 `!showsTerminal() && !showsScreen()` ✗，
+     * 而**键行**的条件是 `connected && showsTerminal() && !showsTranscript()` ✗。
+     * 两条**不是互补**的 ✗ ⇒ **转录视图里（showsTerminal 仍为 true）两边都不显示** ✗ ⇒
+     * **用户一个入口都没有** ✗（只能杀 App ✗）。
+     *
+     * ⇒ 现在**只有这一个判据** ✓：顶栏入口用 `!keyRowVisible()` ✓ ——
+     * 它俩**再也不会各自漂移** ✓（这正是修法的要点 ✓，而不是把某一边的条件抄一遍 ✗）。
+     */
+    fun keyRowVisible(): Boolean =
+        (connected && showsTerminal() && !showsTranscript()) || screenCanClick
 
     /** 转录视图此刻是否可见。 */
     fun showsTranscript(): Boolean = showTranscript
