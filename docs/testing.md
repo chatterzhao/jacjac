@@ -10500,3 +10500,33 @@ daemon 侧（**同时刻** ✓）：
 **⇒ 而这是一个【可修的真 bug** ✓（**注释里连"为什么会有 `mirror()`"都写了** ✓）——
 **⚠️ 而修法没做** ✗（**下一轮：看 `mirror()` 搬 `fileCandidateNames` 的那两行是不是【缺了什么** ✓，
 **比如 `acpEvents` 那边有 `acpScrollerRef` 跟着滚之类的"顺带碰一下"** ✓）。
+
+### 🎯 排除 `mirror()`：两段的搬法**一模一样** ✓
+
+```kotlin
+if (device.filePaths !== mirroredFilePaths) {          // ← 条件：实例变了
+    mirroredFilePaths = device.filePaths
+    fileCandidates.clear();      fileCandidates.addAll(device.filePaths)
+    fileCandidateNames.clear();  fileCandidateNames.addAll(device.fileNames)
+}
+if (device.acpEvents !== mirroredAcpEvents) {          // ← 同款条件
+    mirroredAcpEvents = device.acpEvents
+    acpEvents.clear();           acpEvents.addAll(device.acpEvents)
+    scrollTranscriptToBottom()                         // ← 只多这一步
+}
+⇒ ⭐⭐⭐ 【两段结构【一模一样】】✓（**只差 `scrollTranscriptToBottom()`** ✓）
+   ⇒ ⚠️ 所以【问题不在 `mirror()` 的搬法】✗ —— **那是我上一轮的猜想，被推翻了** ✓
+```
+
+### ⇒ 而 §209 的实验**把根因钉死在另一个地方** ✓
+
+```
+§209 实验：打 `@abc` ⇒ 不出现 ✗；**切一下视图** ⇒ ⭐【出现了】✓
+⇒ ⭐⭐⭐ 【那说明【数据早就在 `fileCandidates` 里了】✓ ——
+   只是【那个 `vif` 没重算】✗（**不然切换视图不会"补上"** ✓）
+⇒ ⇒ ⭐⭐ 所以根因是【"`vif` 没重算"】✓，而**不是** `mirror()` 没搬 ✓
+```
+
+**⇒ 下一个猜想** ✓（**下一轮验** ✓）：**`vif({ ctx.fileCandidateNames.isNotEmpty() })` 读的是【长度】** ✓
+—— 而 Kuikly 可能**不把"列表长度变化"当成依赖** ✓。
+**⇒ 判据**：看那段 `vif` 里到底读了什么（**如果只读了 `isNotEmpty()`，那就说得通** ✓）。
