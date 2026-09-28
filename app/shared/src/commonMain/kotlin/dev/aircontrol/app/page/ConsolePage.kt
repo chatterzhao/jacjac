@@ -4153,7 +4153,13 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
      */
     private fun ViewContainer<*, *>.agentChip(agent: AgentOption, ctx: ConsoleCtx) {
         val name = agent.command.substringAfterLast('/').substringBefore(' ')
-        View {
+        // ⚠️⚠️ **必须是 `Button` ✗✓，不能是 `View` ＋ 内层 `Text`**（2026-09-28 实测 ✓）：
+        //   原来这里是 `View { … Text { … } event { click { … } } }` ✗ ——
+        //   **它【渲染【得【出来 ✓ ÷ 【而【点上去【一点【反应【都没有 ✗**（**实测：那排「打开」
+        //   七个芯片【全是【死【的 ✓；而【同一个【面板【里【的「视图」那几个（**用 `Button` ✗**）
+        //   **个个【都【能【点 ✓**）。
+        //   ⇒ 改用 `tabButton` 那个**已经在工作**的写法 ✓：**`Button` ＋ `titleAttr` ＋ `event` ✓**。
+        Button {
             attr {
                 marginRight(Ds.Space.xs)
                 padding(Ds.Space.sm)
@@ -4167,17 +4173,15 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
                 }
                 backgroundColor(bg)
                 highlightBackgroundColor(dim(bg))
-            }
-            Text {
-                attr {
-                    val running = agent.command == ctx.currentAgent
-                    val opening = ctx.openingAgent == name
+                titleAttr {
+                    val runningText = agent.command == ctx.currentAgent
+                    val openingText = ctx.openingAgent == name
                     // 结构化能力直接标在芯片上：用户得先知道"点它会进转录视图"
                     // 还是"点它会进终端"。不标的话差异要靠点了才知道。
                     val tag = if (agent.acp) "✦" else ""
                     text(
                         when {
-                            opening -> "${agent.label} 打开中"
+                            openingText -> "${agent.label} 打开中"
                             tag.isEmpty() -> agent.label
                             else -> "$tag ${agent.label}"
                         },
@@ -4185,8 +4189,8 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
                     fontSize(Ds.Type.caption)
                     color(
                         when {
-                            opening -> Ds.Color2.text
-                            running -> Ds.Color2.agentActiveText
+                            openingText -> Ds.Color2.text
+                            runningText -> Ds.Color2.agentActiveText
                             else -> Ds.Color2.textDim
                         },
                     )
@@ -6014,11 +6018,16 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
             //   ⇒ **而"点了没反应"正是这个文件最忌讳的** ✗（`sessionRow` 的注释自己写着 ✓）。
             //   ⇒ ⭐ **合成一行 ⇒ 高度回到原样 ⇒ 那几行又能点了** ✓✓。
             View {
+                // ⚠️⚠️ **这一行【不能有 `padding` ✗**（2026-09-28 实测踩到 ✓）：
+                //   子 View 写的是 `height(DRAWER_GEAR_H)`（= 整行高 ✓），
+                //   而父行若再有 `padding(12f)` ✓ ⇒ **内容区只剩 `48 − 24` ✗** ⇒
+                //   **子 View 溢出** ✗ ⇒ **它们的触摸区被裁掉** ✗✗ ⇒
+                //   **点了没反应** ✗（**实测：点「控制」两次都没换页 ✓ —— 而那就是"最糟"的那种 ✓**）。
+                //   ⇒ 现在：**父行不留 padding ÷ 子 View 吃满整行** ✓ ÷ 间距交给文字自己的 `margin` ✓。
                 attr {
                     height(DRAWER_GEAR_H)
                     flexDirectionRow()
                     alignItemsCenter()
-                    padding(12f)
                     borderRadius(6f)
                     backgroundColor(Ds.Color2.surfaceHi)
                 }
@@ -6034,6 +6043,7 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                             text("控制")
                             fontSize(Ds.Type.body)
                             color(Ds.Color2.link)
+                            marginLeft(12f)
                         }
                     }
                     event {
