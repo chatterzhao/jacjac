@@ -1349,7 +1349,22 @@ fi
         fi
 
         echo "==> 重启本地执行端（换成刚发布的 ${VERSION}）"
-        pkill -f "dev.aircontrol.daemon.MainKt" 2>/dev/null || true
+        # ⚠️⚠️ **只杀【这个端口上】那一个** ✗✓（2026-09-28 改 ✓）——
+        # 原来这里是 `pkill -f "dev.aircontrol.daemon.MainKt"` ✗：
+        # **它会把机器上【所有】** daemon 一起杀掉 ✓ ——
+        # **包括开发/调试用的那个**（**比如 `18080` ✗**）✗✗，
+        # 而本脚本之后**只会起回 `$PORT`（默认 `8080`）这一个** ✗ ⇒
+        # **别人那条就【再也没人拉回来** ✗（**实测踩到：调试用的 daemon 被发布脚本杀掉 ✓**）。
+        # ⇒ 现在：**只按端口找** ✓ ÷ 而且**明确说清楚"没动别的"** ✓。
+        OLD_PIDS="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)"
+        if [ -n "$OLD_PIDS" ]; then
+            # shellcheck disable=SC2086
+            kill $OLD_PIDS 2>/dev/null || true
+            echo "    停掉了 ${PORT} 上那个（pid: $(echo "$OLD_PIDS" | tr '\n' ' '))"
+        else
+            echo "    ${PORT} 上本来就没有在跑的 —— 不用停"
+        fi
+        echo "    ⚠️ 别的端口上的 daemon（比如开发用的 18080）**没动** ✓"
         sleep 2
         LOG=/tmp/aircontrol-daemon.log
         # ⚠️ **等端口真的空出来再起** ✓（2026-09-23 加）：只 `sleep 2` 是不够的 ✗ ——
