@@ -10556,3 +10556,45 @@ if (device.acpEvents !== mirroredAcpEvents) {          // ← 同款条件
     虽然它碰的可能是 `acpScrollerRef` ✓）
 ⇒ 判据【不变】：打 `@abc` ⇒ **不切视图【就该出现】** ✓
 ```
+
+---
+
+## 二百一十二、🎉🎉 **修法验证成功：`@` 补全【当场出候选】了** ✓✓（2026-09-27 ✓）
+
+### 判据：**打完 `@abc`，候选当场列出来 —— 没切视图** ✓（**拍图 ✓**）
+
+```
+⭐ 输入框里：`@abc`（光标在闪 ✓）
+⭐ ⭐⭐⭐ 【候选【当场【出现】】✓✓（**没碰任何别的 observable** ✓）：
+     clawbot-cli.ts        …/cli/clawbot-cli.ts
+     sandbox-cli.ts        …/cli/sandbox-cli.ts
+     capability-cli.ts     …/cli/capability-cli.ts
+     audio_playback.rs     …/client/audio_playback.rs
+     …/server/
+⇒ ⇒ ⭐⭐⭐⭐⭐ 【【所以 §211 那个"兄弟 `vif`"的修法是【对的】】✓✓**
+```
+
+### 改的是什么（**一处，六行** ✓）
+
+```kotlin
+// ConsolePage.kt（在原来那个 vif 前面加了一个"什么也不画"的兄弟）
+vif({ ctx.fileCandidateNames.isEmpty() }) {
+    View { attr { height(0f) } }   // 纯依赖声明，不改视觉
+}
+vif({ ctx.fileCandidateNames.isNotEmpty() }) { …原来的候选列表… }
+```
+**理由（写进代码注释了 ✓）**：`acpEvents` 那边**一直是成对的**（`isEmpty()` ÷ `isNotEmpty()` ✓），
+所以它没这个毛病；而 `fileCandidateNames` **只有一个 `vif` 读它** ✗ ⇒ 候选来了界面不重算 ✗。
+
+### 📌 而这一轮的两个方法论收获 ✓
+
+```
+① ⭐ **`read_image` 自己会缩图** —— 我为了"缩图"在 `sips` 上耗了三轮 ✗
+   而它【根本不需要】（`read_image /tmp/x.png` 直接读 1080×2400 ✓）
+② ⭐ **`sips -Z` 的 `1×1` 之谜**：宽度 1→2→3→4→5→6 逐次递增 ✓
+   ⇒ 而它【只在键盘弹着时出现】✗（**那批成功的图都是键盘关着的** ✓）
+   ⇒ ⚠️ 【**没查到底**】✗（**而绕过它的办法已经有了：不缩图** ✓）
+```
+
+**⇒ 所以这一条【是本会话第一个【修好并验证】的真 bug** ✓：
+**§207 发现 ⇒ §208 缩到最后一环 ⇒ §209 根因 ⇒ §210~211 找到差别与修法 ⇒ §212 验证成功** ✓。

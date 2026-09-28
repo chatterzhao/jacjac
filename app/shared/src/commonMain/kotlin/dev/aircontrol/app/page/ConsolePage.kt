@@ -5413,6 +5413,19 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
         //
         // 只有搜到了才出现（搜不到就什么都不显示 —— 空列表的意思是"这台机器上没有"，
         // 而"不支持搜索"由 daemon 明确回绝、走错误提示，两者不能混）。
+        // ⚠️ **这一个 `vif` 什么也不画** —— 它只是**依赖声明** ✓（2026-09-27 加 ✓）。
+        //
+        // 为什么要有它：`fileCandidateNames` 原来**只有一个 `vif` 读它**（下面那个）✗，
+        // 而 Kuikly 只把 `attr{}`/`vif{}` 里读到的 observable 算作依赖 ⇒
+        // **候选来了界面不重算**，要碰巧改到别的 observable（**比如切一下视图**）才补上 ✓。
+        // 实测：打 `@abc` 屏幕上是空的，切一下视图候选才冒出来 ✓（见 docs/testing.md §207~§211 ✓）。
+        //
+        // 而 `acpEvents` 那边**一直是成对的** ✓（`isEmpty()` ÷ `isNotEmpty()` 两个 `vif` ✓），
+        // 所以它没这个毛病 —— 这里补上同一个形状 ✓。
+        vif({ ctx.fileCandidateNames.isEmpty() }) {
+            // 空的时候画一个零高度的东西：**不改视觉**，只把依赖挂上 ✓
+            View { attr { height(0f) } }
+        }
         vif({ ctx.fileCandidateNames.isNotEmpty() }) {
             Scroller {
                 attr {
