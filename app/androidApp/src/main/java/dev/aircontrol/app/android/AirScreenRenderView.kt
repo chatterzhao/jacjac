@@ -464,6 +464,31 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         }, TICK_MS)
     }
 
+    /**
+     * 把一条屏幕 socket 连它的 client 一起关掉。
+     *
+     * ⚠️⚠️ **必须用一个【独立的、不会被取消的】scope** ✗✓（2026-09-27 修，实测踩到 ✓）：
+     *
+     * `WebSocketSession.close()` 是**挂起函数** ⇒ 只能 `launch` ✓；但**不能**借用
+     * `scope` / `myScope` ✗ —— 那两个都可能在关闭之前就被取消（卸载时 `scope.cancel()` ✓、
+     * 看门狗重连 ✓）⇒ 那样 `launch` 的 body **根本不会跑** ⇒ **旧 socket 没人关** ✗。
+     *
+     * 后果实测（2026-09-27 ✓）：一次开「屏幕」出现**两条** `/screen attach`，
+     * 而关掉只有**一条** `/screen detach` ⇒ **净漏一条** ✓；而 daemon 侧
+     * **每个 WS 各起一条采集流**（`Main.kt:1484` ✓）⇒ 漏掉的那条**继续采、继续发** ✗
+     *（每次截屏 85~130ms ≈ 半个 CPU 核 ✓ —— 而这正是"省电就靠它"要防的事 ✗）。
+     */
+    private fun closeScreenSocketQuietly(
+        old: DefaultClientWebSocketSession?,
+        oldClient: HttpClient?,
+    ) {
+        runCatching { oldClient?.close() }      // `HttpClient.close()` 不是挂起函数 ✓
+        if (old == null) return
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { old.close() }
+        }
+    }
+
     private fun reconnect(endpoint: String) {
         connectingEndpoint = null
         val old = socket
@@ -473,10 +498,11 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         connected = false
         canvasValid = false
         canvasBitmap = null
-        scope?.launch {
-            runCatching { old?.close() }
-            runCatching { oldClient?.close() }
-        }
+        // ⚠️ **不能借 `scope` 来关** ✗（2026-09-27 修【第二处】漏 ✓）：
+        // 它可能已经被取消过（上一次卸载 ✓ / 看门狗 ✓）⇒ `launch` 的 body
+        // **根本不会跑** ⇒ 旧 socket 没人关 ✗
+        //（实测：一次开视图出现**两条** `attach`，而关掉只有**一条** `detach` ✓）。
+        closeScreenSocketQuietly(old, oldClient)
         postInvalidate()
         connect(endpoint, screenConnectionKey(endpoint))
     }
@@ -1089,15 +1115,8 @@ launch {
         //
         // ⚠️ **close() 是挂起函数**（Ktor 的 `WebSocketSession.close` ✓）⇒ 不能直接调 ✓，
         // 所以仍然要 `launch` ✓ —— 只是**取消【放在它跑完之后】** ✓。
-        if (oldScope != null) {
-            oldScope.launch {
-                runCatching { old?.close() }
-                runCatching { oldClient?.close() }
-                oldScope.cancel()      // ← 关完了才取消 ✓
-            }
-        } else {
-            runCatching { oldClient?.close() }
-        }
+        closeScreenSocketQuietly(old, oldClient)
+        oldScope?.cancel()      // ← 关的动作已经交给独立 scope ✓ ⇒ 这时取消才安全 ✓
         canvasBitmap?.recycle()
         canvasBitmap = null
     }
@@ -1132,10 +1151,7 @@ launch {
             client = null
             connected = false
             // 画布**留着** ✓（回来先显示最后一帧 ✓）；只是不再收新帧 ✓
-            scope?.launch {
-                runCatching { old?.close() }
-                runCatching { oldClient?.close() }
-            }
+            closeScreenSocketQuietly(old, oldClient)   // 同 reconnect：别借 `scope` ✓
         } else {
             // 回到前台 → 自己接上 ✓（凭据没变的话就是同一条流 ✓）
             android.util.Log.d(TAG, "回到前台 → 重新接上屏幕流")
