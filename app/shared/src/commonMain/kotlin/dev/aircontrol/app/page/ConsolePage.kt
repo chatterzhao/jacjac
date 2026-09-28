@@ -4232,6 +4232,14 @@ private fun ViewContainer<*, *>.keyButton(
             // 于是每一列都被顶偏，箭头**视觉上完全错位** —— 意图是对的、
             // 7 列等宽才排得下，所以这里定死宽度并把字号收到 10.5f。
             width(KEY_WIDTH)
+            // ⚠️⚠️ **这三行是从 `iconKeyButton` 搬过来的**（2026-09-28 ✓）——
+            //   它是键行上**唯一一直能点的那个**（点它会弹输入法，实测 ✓）。
+            //   原来这里只有 `width` ＋ `padding(6f)` —— **没有 `height`、也不居中** ⇒
+            //   现象是"画得出来，点上去毫无反应"（见 §276~§281）。
+            height(KEY_WIDTH)
+            padding(0f)
+            alignItemsCenter()
+            justifyContentCenter()
             padding(6f)
             borderRadius(4f)
             backgroundColor(Ds.Color2.border)
@@ -4257,6 +4265,14 @@ private fun ViewContainer<*, *>.modifierButton(
         attr {
             marginRight(5f)
             width(KEY_WIDTH)          // 与 keyButton 同宽，否则整列会被顶偏（见 keyButton 的说明）
+            // ⚠️⚠️ **这三行是从 `iconKeyButton` 搬过来的**（2026-09-28 ✓）——
+            //   它是键行上**唯一一直能点的那个**（点它会弹输入法，实测 ✓）。
+            //   原来这里只有 `width` ＋ `padding(6f)` —— **没有 `height`、也不居中** ⇒
+            //   现象是"画得出来，点上去毫无反应"（见 §276~§281）。
+            height(KEY_WIDTH)
+            padding(0f)
+            alignItemsCenter()
+            justifyContentCenter()
             padding(6f)
             borderRadius(4f)
             backgroundColor(if (active) activeColor else Ds.Color2.border)
