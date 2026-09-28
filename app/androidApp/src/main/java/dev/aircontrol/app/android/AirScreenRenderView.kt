@@ -143,6 +143,23 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var connected = false
     private var connectedEndpoint = ""
 
+    /**
+     * **连接代际号** ✓✓（2026-09-27 加 ✓，修一个真漏 ✗）。
+     *
+     * 为什么需要它：`connect()` 里 `client` / `socket` **是在 `launch` 里才赋值的**（异步 ✓），
+     * 而 `maybeConnect()` 会被【五个 attr setter】各调一次（`262/267/272/277/282` ✓）
+     * ⇒ **凭据（token）后到 ⇒ key 一变 ⇒ `reconnect()`** ✓，而那一刻 `socket` 还是 `null`
+     * ⇒ **`reconnect()` 没有旧的可关** ⇒ **第一条 socket 没人关** ✗。
+     *
+     * 实测（2026-09-27 ✓）：一次开「屏幕」⇒ `21:13:30 /screen attach` **两条**，
+     * 而关掉只有**一条** `detach` ⇒ **净漏一条**，那条流**继续采、继续发** ✗
+     *（跑 40 秒仍多出 3 条统计行 ✓）。
+     *
+     * 修法：每次 `connect()` 领一个号 ✓；`launch` 回来先看号**还是不是自己的** ✓ ——
+     * **不是就自己关掉** ✓（标准的「过期请求自己清理」写法 ✓）。
+     */
+    private var gen = 0
+
     // ── 触摸 → 点击 ──
 
     /** 一次「点」的判定：按下到抬起之间没有明显移动才算（否则那是在滚动/拖）。 */
@@ -508,6 +525,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     }
 
     private fun connect(endpoint: String, key: String) {
+        val myGen = ++gen          // ⚠️ 领号 ⇒ launch 回来要核对（见 [gen] 的注释 ✓）
         connectedEndpoint = key
         startWatchdog()
         connectingEndpoint = key
@@ -518,12 +536,21 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         s.launch {
             try {
                 val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
+                if (myGen != gen) {            // 过期了 ⇒ 自己收拾，别占着 daemon 那条流 ✗
+                    runCatching { http.close() }
+                    return@launch
+                }
                 client = http
                 val ws = http.webSocketSession(
                     "ws://$host:$port/screen?pin=$pin&caps=jpeg&maxWidth=$maxWidth&maxFps=$maxFps&q=$quality" +
                         "&deviceId=${java.net.URLEncoder.encode(deviceId, "UTF-8")}" +
                         "&token=${java.net.URLEncoder.encode(token, "UTF-8")}",
                 )
+                if (myGen != gen) {            // 期间又连过一次 ⇒ 这条是废的，关掉 ✓
+                    runCatching { ws.close() }
+                    runCatching { http.close() }
+                    return@launch
+                }
                 socket = ws
                 notifyStatus("屏幕已连接 $host:$port")
                 // ⭐ **主动要一次能力状态**（2026-09-26 加 ✓）：执行端在 attach 时就推过一帧 ✓，
