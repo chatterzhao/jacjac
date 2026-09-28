@@ -10530,3 +10530,29 @@ if (device.acpEvents !== mirroredAcpEvents) {          // ← 同款条件
 **⇒ 下一个猜想** ✓（**下一轮验** ✓）：**`vif({ ctx.fileCandidateNames.isNotEmpty() })` 读的是【长度】** ✓
 —— 而 Kuikly 可能**不把"列表长度变化"当成依赖** ✓。
 **⇒ 判据**：看那段 `vif` 里到底读了什么（**如果只读了 `isNotEmpty()`，那就说得通** ✓）。
+
+### 🎯🎯🎯 找到差别了：`acpEvents` 的 `vif` 是【成对】的，而 `fileCandidateNames` **只有一个** ✗✓
+
+```
+⭐ `5187:  vif({ ctx.acpEvents.isEmpty() })`      ← ✅ 兄弟 1
+⭐ `5198:  vif({ ctx.acpEvents.isNotEmpty() })`   ← ✅ 兄弟 2（**成对！**）
+⭐ `5416:  vif({ ctx.fileCandidateNames.isNotEmpty() })`  ← ⚠️【只有一个】✗
+⇒ ⇒ ⭐⭐⭐ 【而那正是"切一下视图就补上"的机制】✓：
+     `acpEvents` 有两个 `vif` 读它 ⇒ 一个变了另一个也跟着重算 ⇒
+     而且**两处读的都是 `isEmpty()/isNotEmpty()`**，互相触发 ✓
+     ⚠️ 而 `fileCandidateNames` 只有**一个** `vif` 读它 ⇒ 没有"兄弟"帮它触发 ✗
+```
+
+### 📌 而这两处的**读法一模一样** ✓（**都是 `isNotEmpty()`** ✓）—— 所以"读长度不算依赖"那个猜想**不成立** ✗
+
+**⇒ 所以差别在【数量】上** ✓：**成对的 `vif` ⇒ 其中一个重算时会把另一个也带上** ✓。
+
+**⇒ 修法方向**（**下一轮试** ✓）：
+```
+① ⭐ 给 `fileCandidateNames` 也配一个【兄弟 `vif`】（**比如空态占位** ✓）——
+   和 `acpEvents` 那边一样成对 ✓
+② 或者【在 `mirror()` 里【搬完顺手碰一个【它依赖的 observable】✓
+   （`acpEvents` 那边就有 `scrollTranscriptToBottom()` 那一步 ✓ ——
+    虽然它碰的可能是 `acpScrollerRef` ✓）
+⇒ 判据【不变】：打 `@abc` ⇒ **不切视图【就该出现】** ✓
+```
