@@ -4261,7 +4261,9 @@ private fun ViewContainer<*, *>.modifierButton(
     ctx: ConsoleCtx,
     onClick: () -> Unit,
 ) {
-    View {
+    // ⚠️⚠️ **必须 `Button` ✗✓**（2026-09-28 ✓）：裸 `View` ＋ 一个 `Text` ⇒ **点上去毫无反应 ✗**
+    //   （见 §276 ✓；而 `keyButton` ✗ 也是这么修好的 ✓ ÷ 【而【我【这次【差点【又【只【补【属性【不【换【壳 ✗**）
+    Button {
         attr {
             marginRight(5f)
             width(KEY_WIDTH)          // 与 keyButton 同宽，否则整列会被顶偏（见 keyButton 的说明）
