@@ -289,11 +289,17 @@ internal class ConsolePage : Pager() {
                     // ⚠️ 而它**不能收起来** ✗：**看门狗的「画面卡住了，正在重连…」就是从这儿出的** ✓
                     //（§208~212 那条注释记着**它是怎么丢过一次的** ✓ —— 那次它藏在 ☰ 面板里，
                     //  而面板默认关着 ⇒ 几乎永远看不见 ✗）。
-                    vif({ ctx.screenNote.isNotEmpty() || ctx.terminalStatus.isNotEmpty() }) {
+                    vif({ ctx.focusedPane == "transcript" || ctx.screenNote.isNotEmpty() || ctx.terminalStatus.isNotEmpty() }) {
                         Text {
                             attr {
                                 text(
-                                    if (ctx.screenNote.isNotEmpty()) ctx.screenNote
+                        // ⚠️⚠️ **键盘【归【谁 ⇒ 就在【这儿【说清】✗✓**（2026-09-28 修 ✓ ÷ 见 §312 ✗/§313 ✗ ✓）——
+                                    //   **终端【那【种【情况【不用【管 ✓**：**终端【渲染器【自己【会【推
+                                    //   `键盘输入 → 终端 ✔ ✗` ✓**（**而【那【就是 `terminalStatus ✗` ✓**）。
+                                    //   ⭐ **而【转录【那【种【以前【【【没有【人【说 ✗**（**指示器【写进 `status ✗` ÷
+                                    //   而【连上之后 `status ✗` 不显示 ✗**）⇒ **这里【补【上 ✓**。
+                                    if (ctx.focusedPane == "transcript") "键盘输入 → 转录 ✓"
+                                    else if (ctx.screenNote.isNotEmpty()) ctx.screenNote
                                     else ctx.terminalStatus,
                                 )
                                 fontSize(12f)
