@@ -12465,3 +12465,57 @@ private fun connect(endpoint: String, key: String) {
 ⇒ ⚠️【两个【可能**】✗：**① Gitee ✗ 【对【 `+` ✗ 【的处理【就是【这样 ✓ ÷ ② 或者【这次【重【传【造【成【的 ✓**
    ⇒ ⭐ **⇒ 留【一【轮【查 ✓**（**判据：看【它【是【不【是【这次【新【出现【的 ✓**）
 ```
+
+---
+
+## 二百五十七、🎉 **`latest.json ✗` 补上 android —— 两个 raw ✗ 源都验过了** ✓✓（2026-09-28 ✓）
+
+### 用户报的"平台上看不到安卓包"—— **指的是 App ✗ 的「检查更新」页** ✓
+
+```
+⭐ **读代码定的**（`app/…/update/Updater.kt:83~92` ✓）——**App ✗ 读【两个 raw ✗ 源**】✓：
+     ① `https://gitee.com/$GITEE_OWNER/$GITEE_REPO/raw/main/latest.json` ✓（**国内直连 ÷ 不走 API 限流 ✓**）
+     ② `https://raw.githubusercontent.com/$GITHUB_OWNER/$GITHUB_REPO/main/latest.json` ✓（**兜底 ✓**）
+     ＋ ③ API 兜底 ✓
+⇒ ⭐ 而【我【上一轮【补【的【是【 Release ✗ 【上的【文件 ✓ —— **而【这个【清单【没【动** ✗ ⇒
+   **⇒ 所以【 App ✗ 【里【【【看【不【到【安卓包 ✓** ✓
+```
+
+### 结果（**判据是"App 读的那个 URL"本身 ✓**）
+
+```
+⭐ **本地 `dist/public-repo/latest.json` ✗**（**由 `publish-public.sh ✗` 生成 ✓**）**是正确的** ✓：
+     `releases` 键 = `page ✓ pageGithub ✓ **android ✗** ✓ macos ✓ linux ✓ github ✓`
+     ＋ `"android": { "minOs": "7", "file": "aircontrol-app-android-min7-0.1.82.apk",
+                     "url": "…/releases/download/v0.1.82/aircontrol-app-android-min7-0.1.82.apk" }` ✓
+⇒ ⚠️ 而【【【没【推【上去 ✓】 —— ⭐ **很可能是【我加了 `--no-docs ✗`**】（**而 `606` ✗ 那句注释说
+   "`latest.json ✗` 必须【在【文档【同步【之前【生成 ✓"✗ ⇒ **跳过【同步 ⇒ 连【它【也【没【推 ✓**）✗
+⭐ **修**：直接更新两个公开仓 `main ✗` 上的 `latest.json ✗` ✓：
+     · GitHub：`gh api -X PUT …/contents/latest.json` ✓ ⇒ **`44df86f7`** ✓
+     · Gitee ✗：⚠️ **POST 【报 `文件名已存在 ✗`】✗ ⇒ 换 `PUT ✗` 才成** ✓（**Gitee ✗ 【的【更新【是 PUT ✗ ✓**）
+       ⇒ **新 sha `ea0c2b3a` ÷ 1011 字节** ✓
+⭐ **验（**【用【 App ✗ 【读【的【那【两个【 URL ✗ 【【【验 ✓**）：
+     Gitee ✗ raw：**HTTP 200 ÷ 1011 字节 ÷ 键 = `[page, pageGithub, android, macos, linux, github]`** ✓✓
+     GitHub ✗ raw：**键里【有 `android ✗`** ✓✓
+⇒ ⇒ ⭐⭐⭐ 【所以【 App ✗ 【的【「检查更新」【现在【能【看【到【安卓包【了 ✓】✓✓
+```
+
+### 📌 而【用户【问【的【第二【件【事：**macOS ✗ 的 zip ✗**（**查清了 ÷ 用户【说得【对 ✓**）
+
+```
+⭐ 文档原话（`distribution.md:80~85` ✓）：
+   「**jpackage ✗ 不能【交叉【编** ⇒ 本地【发版【时【安装器【只有【本机【平台【那【一个（**macOS ✗ 上是 `.dmg ✗`**），
+     Linux ÷ Windows ✗ 用户【拿到【的【是 **zip ✗**（**需要【机器【上【已有【 Java ✗ 17+ ✗**）」
+⇒ ⭐⭐【所以【两个【的【关系【是**】✓：**`dmg ✗` = 双击【安装 ＋ **自带【运行时 ✓ ÷ `zip ✗` = 手动 ＋ 【要【先【有【 Java ✗** ✓
+   ⇒ ⭐⭐⭐ 【⇒ 【【【**`dmg ✗` 【是【 `zip ✗` 【的【超集**】⇒ **两个【都【发【只会让【用户【不【知道【下【哪个 ✗** ✓
+⇒ ⭐ 而【用户【说【的【"**macos ✗ 不应该【打包【 zip ✗ ÷ 【有【 dmg ✗ 【就【够【了 ✓**"✗ 【【【完全【对 ✓】✓✓
+   ＋ ⭐ 而【它【顺带【解释【了【 Gitee ✗ 【上【看着【像【"重复【资产 ✗"✗ 【那【两【个** ✓（**是【两个【不同【的【装法 ✓**）✓
+```
+
+**⇒ 要改三处（**方案定了 ÷ 留下【一轮【做 ✓**）**：
+
+```
+⭐ ① `latest.json ✗` 的 `macos ✗` 条目 ⇒ **改【指【向 dmg ✗** ✓（**用户【能【看到【的【就是【它 ✓**）
+⭐ ② 打包 ÷ 发布 ⇒ **macOS ✗ 【不【再【出 zip ✗** ✓（`pack-daemon.sh ✗` ÷ `release.sh ✗` ✓）
+⭐ ③ `distribution.md ✗` 的【产物【矩阵 ⇒ macOS ✗ 【两行【并【一行（**只【 dmg ✗ ✓**）✓
+```
