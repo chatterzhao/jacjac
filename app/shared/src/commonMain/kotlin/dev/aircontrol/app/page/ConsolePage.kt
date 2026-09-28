@@ -4286,7 +4286,6 @@ private fun ViewContainer<*, *>.modifierButton(
             padding(0f)
             alignItemsCenter()
             justifyContentCenter()
-            padding(6f)
             borderRadius(4f)
             backgroundColor(if (active) activeColor else Ds.Color2.border)
         }
