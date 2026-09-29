@@ -4597,6 +4597,10 @@ private fun ViewContainer<*, *>.tabButton(
         attr {
             marginLeft(Ds.Space.xs)
             padding(Ds.Space.md)
+            // ⚠️ 实测：这些标签原来只有约 **29dp** 高 ✗（远低于 Android 的 48dp 最小可点尺寸 ✓）
+            // —— 当用户的我按换算后的坐标点了两次才点中 ✗，这就是证据 ✓。
+            // 抬到 44dp：够稳，又不会把设置页撑得太长 ✓。
+            height(44f)
             borderRadius(Ds.Radius.control)
             // ⚠️ **选中样式只有一种**，不再按选项各配一个色。
             //
@@ -7279,14 +7283,6 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                             }
                         }
                     }
-                    Text {
-                        attr {
-                            text("三种方式选一种就行——都是「我怎么把地址告诉它」，没有先后。")
-                            fontSize(11f)
-                            color(Ds.Color2.textDim)
-                            marginTop(8f)
-                        }
-                    }
                     View {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
                         toggleChip("扫码连接", { ctx.connectMode == MODE_QR }, ACCENT_SCREEN) {
@@ -7453,10 +7449,15 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // 它要取消的东西在它下面，视觉上完全说不通（实测截图发现）。
             vif({ ctx.newConnOpen }) {
                 View {
-                    attr { marginTop(Ds.Space.lg) }
-                    actionButton("取消", Ds.Color2.neutralAction) {
-                        ctx.newConnOpen = false
-                        ctx.editingEntryKey = ""
+                    // ⚠️ 实测：原来「取消」是**整行宽**，和主按钮一样大 ✗ ⇒ 主次不分 ✓
+                    // 降级：靠右 + 限宽（够点得到 ≈110dp，但不再跟主按钮抢注意力 ✓）。
+                    attr { marginTop(Ds.Space.lg); flexDirectionRow(); justifyContent(FlexJustifyContent.FLEX_END) }
+                    View {
+                        attr { width(110f) }
+                        actionButton("取消", Ds.Color2.neutralAction) {
+                            ctx.newConnOpen = false
+                            ctx.editingEntryKey = ""
+                        }
                     }
                 }
             }
