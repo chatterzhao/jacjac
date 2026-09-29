@@ -325,17 +325,11 @@ internal class ConsolePage : Pager() {
                 // ⭐⭐ 屏幕/终端视图自己的状态（含看门狗那句）**已经并进上面那一行** ✓
                 //（2026-09-28 ✓）—— 它常驻可见这条要求不变 ✓，只是不再单占一行 ✓。
 
-                vif({ ctx.notice.isNotEmpty() }) {
-                    Text {
-                        attr {
-                            text(ctx.notice)
-                            fontSize(12f)
-                            color(Ds.Color2.link)
-                            marginTop(2f)
-                            opacity(ctx.noticeAlpha)
-                        }
-                    }
-                }
+                // ⚠️ **提示不再内联在这里** ✗✓（2026-09-29 实测后搬到浮层去了 ✓）：
+                //   原来它就在这一行下面 ✓ —— 而输入法一弹、整页被顶上去时，
+                //   顶栏跟着出屏 ⇒ **用户看不到任何反馈** ✗（复制地址 / 打开会话 /
+                //   按「历史」全都一样 ✗）。现在渲染在根容器上的浮层里 ✓（见下面
+                //   `settingsOverlay` 旁边那段 ✓），不随页面被顶走 ✓。
 
                 // 通知被关了要**明说**。
                 //
@@ -1561,6 +1555,35 @@ internal class ConsolePage : Pager() {
 
                 vif({ ctx.settingsOpen }) {
                     settingsOverlay(ctx, pageW, pageH)
+                }
+
+                // ── 提示浮层：**钉在屏幕上**，不随页面被顶走 ✓✓ ──
+                //
+                // ⚠️⚠️ 为什么必须是浮层（2026-09-29 实测 ✓）：
+                //   `notice` 原来内联在顶栏那一行里 ✓ ⇒ 输入法一弹、整页被顶上去了，
+                //   顶栏（连同提示）**一起出屏** ✗ —— 于是"做了事、界面不吭声" ✗：
+                //   复制了地址 ✓、打开了会话 ✓、按了「历史」✓……用户全看不到反馈 ✓。
+                //   ⇒ 挂到根容器上做绝对定位 ✓：它的位置只跟屏幕走 ✓。
+                vif({ ctx.notice.isNotEmpty() && ctx.noticeAlpha > 0.01f }) {
+                    View {
+                        attr {
+                            absolutePosition(0f, 0f)
+                            width(pageW)
+                            // ⚠️ `padding` / `backgroundColor` **只有容器认** ✗✓
+                            //（我第一版写在 Text 的 attr 里 ⇒ 编译报 `Unresolved reference 'padding'` ✓）
+                            //   ⇒ 外层 View 负责"整条横幅"的样子 ✓，Text 只管文字 ✓。
+                            backgroundColor(Ds.Color2.surfaceHi)
+                            padding(8f)
+                            opacity(ctx.noticeAlpha)
+                        }
+                        Text {
+                            attr {
+                                text(ctx.notice)
+                                fontSize(12f)
+                                color(Ds.Color2.text)
+                            }
+                        }
+                    }
                 }
 
                 vif({ ctx.connectPhase != ConnectPhase.IDLE }) {
