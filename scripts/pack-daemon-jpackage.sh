@@ -224,11 +224,51 @@ fi
 # ③.5 安装器形态（dmg/pkg/msi/deb…）从**刚修好的** app-image 出，这样 vendor 一定在里面
 if [ "$TYPE" != "app-image" ]; then
     echo "==> 第 2 段：从上面的 app-image 出 ${TYPE}"
+
+    # ⚠️⚠️ **Windows 的 msi 必须加 `--win-per-user-install`** ✓✓（2026-09-27 实测 ✓）：
+    #   不加的话 jpackage 产出的那个 msi 是 **`ALLUSERS=1`（机器级安装）** ✓ ——
+    #   实测（非提权 shell，静默装）**直接失败** ✗：
+    #     `Error 1925. You do not have sufficient privileges to complete this installation
+    #      for all users of the machine. Log on as administrator and then retry.`
+    #     `MSI_LUA: Installation UI level is silent, no credential elevation is possible`
+    #   我又试了强行 `ALLUSERS=""` 降级 ✗ —— 还是失败 ✓，只是换了个说法：
+    #     `Error 1303. The installer has insufficient privileges to access this directory:
+    #      C:\Program Files\AirControl.` ✓
+    #   （因为机器级安装的目标目录就是 `C:\Program Files\AirControl` ✓。）
+    #
+    #   ⇒ 加 `--win-per-user-install` 之后**装到用户目录、不要管理员** ✓✓，
+    #     双击 msi 就能装完 ✓ —— 这对"用户自己从 Release 页下下来装"是**决定性**的 ✓：
+    #     我们的用户多半不是管理员 ✓，让他们去提权等于把功能砍掉一半 ✗。
+    #     （代价：装的是当前用户 ✓，别的用户看不到 ✓ —— 对"执行端装在自己机器上"正合适 ✓。）
+    #
+    #   ⚠️ 顺带：`--win-menu` 给开始菜单项 ✓（不然装完了在开始菜单里找不到 ✗ ——
+    #     "装了个寂寞"是 Windows 用户最直接的差评来源 ✓）。
+    WIN_ARGS=()
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*)
+            case "$TYPE" in
+                msi|exe)
+                    WIN_ARGS=(--win-per-user-install --win-menu)
+                    # ⚠️ **元数据必须给** ✓✓（2026-09-27 实测 ✓）：不给 `--vendor` / `--description` 时，
+                    #    jpackage 写进去的是 `Manufacturer = 未知` ✓ ⇒ 实测后果有两个，都很难看 ✓：
+                    #      ① 开始菜单里那个文件夹叫 **`未知`** ✓（`…\Start Menu\Programs\未知\AirControl.lnk` ✓）
+                    #      ② 「应用和功能」里那一列写着 **`Publisher: 未知`** ✓
+                    #    —— 用户装完看到的就是"这软件是谁发的都不知道" ✗。
+                    #    ⚠️ 注意 `--description` 在这个 JDK 上**不在 `--help` 里但被接受** ✓（实测 ✓）；
+                    #      给之前先确认它不是空串 ✓（空的话宁可不传 ✓，免得 jpackage 报错 ✓）。
+                    WIN_ARGS+=(--vendor "AirControl")
+                    WIN_ARGS+=(--description "AirControl 执行端：手机连这台电脑的终端 / 画面 / 文件")
+                    ;;
+            esac
+            ;;
+    esac
+
     "$JPACKAGE" --type "$TYPE" \
         --name AirControl \
         --app-image "$APP_DIR" \
         --dest "$OUT" \
-        --app-version "$JPKG_VERSION"
+        --app-version "$JPKG_VERSION" \
+        "${WIN_ARGS[@]+"${WIN_ARGS[@]}"}"
 fi
 
 # ③.6 产物改名成**产品版本**：jpackage 只能把 `1.52` 写进文件名，
@@ -251,6 +291,27 @@ if [ "$TYPE" != "app-image" ]; then
         fi
         mv "$f" "$target"
         echo "==> 产物：$(basename "$target")"
+
+        # ⚠️⚠️ **msi 的开始菜单目录名要修** ✓✓（2026-09-27 实测 ✓）：
+        #   实测装完是 `…\Start Menu\Programs\未知\AirControl.lnk` ✗ —— 而查 MSI 自己的
+        #   `Directory` 表，**那个 `DefaultDir` 字面就是 `未知`** ✓（不是我们写的 ✗，报告出来的 ✓）。
+        #   根因：jpackage 只声明 `ProductLanguage=1033`（英文）✓，而 **WiX v3 的本地化字符串
+        #   在这台中文 Windows 上取不到** ✓ ⇒ 落成 `未知` ✓。
+        #   「只给 `--vendor`」改不掉它 ✗（那改的是 `Manufacturer` ✓，已生效 ✓）。
+        #   ⇒ 所以在这一步（**我们本来就在改产物名** ✓）顺手改 MSI 的表 ✓，脚本自己会读回校验 ✓。
+        #   pywin32 不在 / 不是 msi ⇒ 脚本打一句"跳过"就过 ✓，**绝不因此让打包失败** ✗。
+        case "$target" in
+            *.msi)
+                # ⚠️ `$REPO_ROOT` 这个变量在本脚本里**不存在** ✗（我第一版顺手写了它 ✓ ——
+                #    本脚本只在开头 `cd "$(dirname "$0")/.."` ✓，没有那个变量 ✓）。
+                #    按脚本自身位置算绝对路径 ✓，别依赖调用者的当前目录 ✓。
+                if command -v python3 >/dev/null 2>&1; then
+                    _script_dir="$(cd "$(dirname "$0")" && pwd)"
+                    python3 "$_script_dir/fix-msi-menu.py" "$target" "AirControl" \
+                        || echo "    ⚠️ 开始菜单目录名没改成（不影响安装本身 ✓；见那个脚本的注释 ✓）"
+                fi
+                ;;
+        esac
     done
 fi
 
