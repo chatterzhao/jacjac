@@ -17863,3 +17863,67 @@ Gradle 在那边给出的失败信息**只有数字**（`27`）✗ ⇒ 不要跟
 **去跑那个真正干活的脚本**（`pack-daemon-jpackage.sh`）✓ —— 它一句中文就把根因说清了 ✓。
 ＝「答案可能就写在你正在改的那个文件里」的又一次 ✓。
 ```
+
+---
+
+## 三百六十四、🎉 **v0.2.0 发出去了**（四个平台五个附件，两个站都齐）（2026-09-29）
+
+### 一、判据（直接问两个平台的 Release API，不是看本地）
+
+```
+GitHub chatterzhao/aircontrol v0.2.0：msi ✓  apk ✓  linux zip ✓  dmg ✓  SHA-256SUMS ✓   （5/5）
+Gitee  zhaoquan/aircontrol  v0.2.0：同上 5 件 ✓（另有平台自动生成的源码 zip/tar.gz ✓）
+latest.json（GitHub raw 实测）：client = 0.2.0 / daemon = 0.2.0，三个平台的 file 都指向 0.2.0 ✓
+```
+
+### 二、⭐ msi 这一路查到底（用户的抱怨 → 两个独立原因）
+
+```
+① **rc 版本打不出安装器**（§363 已记）：jpackage 不收带后缀的版本号
+   ⇒ `0.2.0-rc1` 既没 dmg 也没 msi ✓；转正成 `0.2.0` 之后——
+   ⭐ **实测验证**：Mac 上 `jpackage 元数据用 2.0` ⇒ **dmg 一次就打出来了** ✓
+   （AirControl-macos11+-silicon-0.2.0.dmg，72.7 MB ✓）
+② **打出来了、却在上传时被静默漏掉** ✗（这才是"漏打包上传"的真身 ✓）：
+   收集产物的 glob 写的是 `*-<版本>.msi` ✗，而 Windows 那边定的名字是
+   **`AirControl-<版本>-x64.msi`**（版本号后面还有 `-x64` ✗）⇒ **匹配不上** ✗
+   ⇒ 发布脚本只收了 4 件就报"附件 4/4 ✅" ✓（**它并不觉得自己漏了** ✗）。
+   ⭐ 线索是日志里那句 **"产物 4 个"**（本该 5 个 ✓）。
+   修法：`*-<版本>*.msi` / `*-<版本>*.deb`（版本号仍必须出现 ✓，后面跟什么都认 ✓）。
+   判据：改后同一目录收进 5 件 ✓ ⇒ 补发 ⇒ **GitHub 5/5、Gitee 8/5** ✓✓
+```
+
+### 三、Windows 那条路（按 §4.9 走通了，方向与分工都对）
+
+```
+① Mac 上 `ssh winos-c` ⇒ `D:\code\aircmd` ⇒ fetch + checkout **release/0.2**
+   ⇒ 那台机器到 `e51b4c5d` ✓（**与 Mac 同一个提交** ✓）
+② ⚠️ vendor 缺 ⇒ 用对了命令就有了 ✓：
+   `bash scripts/pack-daemon.sh windows-x64 0.2.0 daemon/build/install/daemon build/release --vendor-only`
+   （之前那次是被吞了错误 ✗ —— 它的用法要求 `<平台> <版本> <installDist> <输出> --vendor-only` ✓）
+③ `bash scripts/pack-daemon-jpackage.sh 0.2.0 --type msi` ⇒
+   「==> 产物：AirControl-0.2.0-x64.msi」＋自检三项全过（自带运行时 ✓ 自带 psmux ✓ exe 是桌面程序 ✓）
+   ⭐ 产物在 `build/release-jpackage/`（**不是** `build/release/` ✓ —— 我第一次就找错了目录 ✗）
+④ **在 Mac 上把它拉回来**（scp 由 Mac 发起 ✓）：78,290,944 字节 ✓
+⑤ Mac 这边的 dmg ＋ linux zip ＋ apk ＋ 重算的 SHA-256SUMS（要覆盖 **5 件** ✓）
+⑥ 在同一个目录上**只发一次** ✓ ⇒ 两个平台的 aircontrol 仓库都有了 ✓
+```
+
+### 四、gitflow 收尾（都做了）
+
+```
+release/0.2 -> main（--no-ff 里程碑合并 ✓）⇒ 在 main 打 tag **v0.2.0** ✓
+main -> develop（发版回流 ✓）⇒ develop -> feat/macos-linux（往下合 ✓）
+推送顺序：先 GitHub 后 Gitee ✓；tag 两个远端都推了 ✓
+⭐ 守卫在这一轮**挡了三次 push，三次都是对的** ✓：
+   main 一往前（打里程碑合并）⇒ `main ⊆ develop` 不成立 ⇒ 挡住 ✓
+   ⇒ 回流 develop 之后就通了 ✓（**这就是规矩在干活** ✓）
+```
+
+### 五、⚠️ 还欠两条小的（记下来）
+
+```
+① Gitee 上 v0.2.0 的 dmg **重复了一条** ✗（补发时又传了一次；Gitee 没有附件级删除接口 ✓）
+   ⇒ 无害，但下载页看着会奇怪 ⇒ 以后补发前先确认清单 ✓。
+② 发布脚本尾部那句「本机执行端没能起来（多半是 8080 还被占着）」✗ ——
+   而"正式那个执行端"现在到底在不在、用的是哪份代码，值得单独查一次 ✓。
+```
