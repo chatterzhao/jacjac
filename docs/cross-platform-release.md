@@ -350,6 +350,23 @@ scripts/publish-public.sh 0.2.0 --dir ~/ac-release-0.2.0
 #   latest.json 指的版本对不对、手机「检查更新」说不说新版本 ✓
 ```
 
+### ⚠️ 万一那台 Windows **连不上**（2026-09-29 真遇到 ✓）
+
+```
+现象：`ssh winos-c …` ⇒ `connect to host 100.98.221.122 port 22: Operation timed out` ✓
+查法（一眼就定性）：
+  tailscale status | grep desktop
+    ⇒ `… windows  active; relay "nue"; **offline, last seen 10m ago**` ✓ ⇒ 机器关机/睡眠了 ✓
+  ping -c 2 100.98.221.122 ⇒ 100% packet loss ✓（确认不是 SSH 单独的毛病 ✓）
+
+⭐ 这时候**只有一个正确动作：不发** ✗ ——
+   缺 msi 正是用户抱怨过的那件事 ✓（"gitee 上 windows 该打包的是 msi" ✓）。
+   该做的：
+     ① 本机该建的照建 ✓（dmg / linux zip / apk 都备好 ✓，放在一个"精选目录"里 ✓）
+     ② 发布分支照推 ✓（`release/0.2.1` ✓）—— 姿态停在"**已备好、等 Windows**" ✓
+     ③ **等那台回来了再补 msi ⇒ 然后只发一次** ✓
+   ⚠️ 千万别为了"今天发出去了"而少一个包 ✗ —— 发布是个里程碑，宁可晚一天 ✓。
+```
 ### 三个必须记住的判据
 
 ```
