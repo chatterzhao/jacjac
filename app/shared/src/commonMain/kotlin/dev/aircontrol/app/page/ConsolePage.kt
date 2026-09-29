@@ -208,7 +208,10 @@ internal class ConsolePage : Pager() {
                         attr {
                             text(if (ctx.connected) "已连接 · ${ctx.accessLabel()}" else ctx.status)
                             fontSize(13f)
-                            color(if (ctx.connected) Color(0xFF5DD37C) else Ds.Color2.link)
+                            // ⚠️ 未连接时**不能用链接色** ✗（实测：那行蓝字看着就是个超链接 ✓，
+                            // 而它是**状态**，不是可点的东西 ✗）。状态就用状态的颜色：
+                            // 连上=绿（有生机 ✓）、没连=中灰（安静地"没在跑" ✓）。
+                            color(if (ctx.connected) Color(0xFF5DD37C) else Ds.Color2.textDim)
                             // ⚠️ **必须 flex(1f) ＋ lines(1)** ✓：不夹的话，长状态文字会把右边的
                             // 按钮**整排挤出屏幕** ✗ —— 这个文件为同一件事**踩过两次** ✓
                             //（URL 那行 ✓ ÷ 「断开」那行 ✓）。
@@ -489,6 +492,12 @@ internal class ConsolePage : Pager() {
                     // 空状态的原则：**说明 + 一个直达下一步的入口**。
                     // 光说明不给出路，等于把用户扔在原地。
                     vif({ ctx.connHistory.isEmpty() && ctx.devices.isEmpty() }) {
+                        // ⚠️ 实测：这组内容原来只占屏幕顶部约 20%，下面 80% 是空的 ✗
+                        // ⇒ 看起来像"页面塌了"，而不是"一张有意的欢迎屏" ✓。
+                        // 修法：**竖着居中**（横向仍左对齐 —— 文案左对齐、按钮整行宽 ✓）。
+                        // 不新增任何文案：目的只有一个 —— 让人连上自己的电脑 ✓。
+                        View {
+                            attr { flex(1f); justifyContent(FlexJustifyContent.CENTER) }
                         Text {
                             attr {
                                 text("还没有任何连接配置")
@@ -512,6 +521,7 @@ internal class ConsolePage : Pager() {
                             // 他此刻连"要有连接配置"这件事都还不知道。
                             actionButton("去设置连接 →", Ds.Color2.action) { ctx.startNewConnection() }
                         }
+                        }  // ← 关掉上面那层"竖向居中"容器
                     }
                     // 有记录但没连上时**不说"没有连接任何服务端"**——
                     // 上面明明列着一条失败的记录，这句话跟它自相矛盾（实测截图发现）。
@@ -7487,6 +7497,16 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // 这里只放**控制端自己**的版本。
             View {
                 attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                Text {
+                    attr {
+                        // 实测：这个按钮孤零零悬着，没说它更新的是什么 ✗
+                        // （上方「版本」区放的是**执行端**的版本 ⇒ 更容易误会 ✓）
+                        text("看看 App 有没有新版：")
+                        fontSize(11f)
+                        color(Ds.Color2.textDim)
+                        marginRight(8f)
+                    }
+                }
                 actionButton(
                     label = { if (ctx.pickingSource) "正在测速…" else "检查更新" },
                     bg = { Color(IDLE_BG) },
