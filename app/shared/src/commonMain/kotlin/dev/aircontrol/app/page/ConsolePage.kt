@@ -4348,7 +4348,7 @@ private fun ViewContainer<*, *>.keyButton(
             //   它是键行上**唯一一直能点的那个**（点它会弹输入法，实测 ✓）。
             //   原来这里只有 `width` ＋ `padding(6f)` —— **没有 `height`、也不居中** ⇒
             //   现象是"画得出来，点上去毫无反应"（见 §276~§281）。
-            height(KEY_WIDTH)
+            height(KEY_HEIGHT)
             padding(0f)
             alignItemsCenter()
             justifyContentCenter()
@@ -4391,7 +4391,7 @@ private fun ViewContainer<*, *>.modifierButton(
             //   它是键行上**唯一一直能点的那个**（点它会弹输入法，实测 ✓）。
             //   原来这里只有 `width` ＋ `padding(6f)` —— **没有 `height`、也不居中** ⇒
             //   现象是"画得出来，点上去毫无反应"（见 §276~§281）。
-            height(KEY_WIDTH)
+            height(KEY_HEIGHT)
             padding(0f)
             alignItemsCenter()
             justifyContentCenter()
@@ -4510,7 +4510,7 @@ private fun ViewContainer<*, *>.iconKeyButton(
             //   ⚠️ 代价说清楚：两行的键数不同（7 / 8）⇒ 两行的键宽会略不一样，
             //   「↑↓ 与上一行同列」这个原来的意图**保不住**了 —— 但**不许切边优先** ✓。
             flex(1f)          // 与文字键同宽，否则整列会被顶偏（见 keyButton 的说明）
-            height(KEY_WIDTH)
+            height(KEY_HEIGHT)
             padding(0f)
             borderRadius(Ds.Radius.control)
             backgroundColor(Ds.Color2.neutralAction)
@@ -7567,6 +7567,15 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
  * 宽度一致是**方向键不错位**的前提（见 [keyButton] 的说明）。
  */
 private const val KEY_WIDTH = 46f
+/**
+ * 虚拟键的**高度**（dp）。
+ *
+ * ⚠️ 为什么不再拿 [KEY_WIDTH] 当高度用（2026-09-29 量的 ✓）：
+ *   实测截图里键高 ≈ **43.8~45.7dp** ✗ —— 而 Android 的可点最小尺寸是 **48dp** ✗
+ *   ⇒ 手指按不准（两排之间还只有 ≈5.7dp 间隙 ✓ ⇒ 很容易按到隔壁那排 ✗）。
+ *   抬到 50dp：两排一共多占 8dp ≈ 21px ✓（画布几乎不受影响 ✓），换来按得准 ✓。
+ */
+private const val KEY_HEIGHT = 50f
 private const val KEY_FONT = 10.5f
 
 
