@@ -149,8 +149,8 @@ rmdir /S /Q D:\aircontroltest
 
 | 你要做的事 | 执行什么 |
 |---|---|
-| **正式发版** | **不执行文件**：`git tag v0.1.x && git push origin v0.1.x`，CI 接手（`.github/workflows/release.yml`） |
-| 本地发一版 | `scripts/release.sh <版本号> [--app <APK路径>]`（**不加 `--dry-run` 就是真发布**） |
+| **正式发版** | `scripts/release.sh <版本号> --app <APK路径>`（**当前官方路** —— 本机打包）。⚠️ 这一格原来写的是"打 tag 让 CI 接手"，而 **CI 现在用不了**：私有仓要付费，开源与否还没定（用户 2026-09-28 定：「先本地打包」）⇒ `.github/workflows/release.yml` 留着不删，等开源/付费了 tag 触发直接能用。|
+| 本地发一版 | 同上（`release.sh` 本来就在本机跑）|
 | 只发已有产物 | `scripts/publish-public.sh <版本号> --dir <产物目录>`（不构建） |
 
 发布前要先改版本号（**三处**：`app`/`client` 的 `CLIENT_VERSION` + `daemon` 的 `DAEMON_VERSION`）
@@ -274,11 +274,12 @@ scripts/check-branch-flow.sh     # 已接进 check-all.sh
 
 #### 打包：**只从 `main` 打** ✓✓
 
-```
+四个平台的包**必须来自同一份代码**（gitflow 下是 `release/<x.y>`，它从 `develop` 切出来）✗✓ ——
 四个平台的包**必须来自同一份 main** ✗✓ ——
 否则会出现「我本地那份和发布那份不一样」，而那是最难查的一类问题。
 
-正式发版  不执行文件：git tag v0.1.x && git push origin v0.1.x，CI 接手
+正式发版  scripts/release.sh <版本号> --app <APK路径>     ← 当前官方路（本机打包）
+          （原来这里写"打 tag 让 CI 接手" —— CI 现在跑不了，那条留着等开源/付费）
 本地发一版 scripts/release.sh <版本号> [--app <APK路径>]
 只发产物   scripts/publish-public.sh <版本号> --dir <产物目录>
 ```
