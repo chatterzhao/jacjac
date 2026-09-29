@@ -1445,12 +1445,12 @@ fi
             echo "    永久码：用 AIRCONTROL_PIN 给的那个"
         elif [ -f "$PERM_PIN_FILE" ]; then
             PERM_PIN="$(tr -dc '0-9' < "$PERM_PIN_FILE" | head -c 6)"
-            echo "    永久码：沿用上次记下的（$PERM_PIN_FILE）"
+            echo "    永久码：沿用上次记下的（${PERM_PIN_FILE}）"
         else
             PERM_PIN="$(python3 -c 'import secrets;print("%06d" % secrets.randbelow(1000000))')"
             mkdir -p "$(dirname "$PERM_PIN_FILE")"
             ( umask 077; printf '%s\n' "$PERM_PIN" > "$PERM_PIN_FILE" )
-            echo "    永久码：新生成并存到 $PERM_PIN_FILE（只此一份明文，请自己留好）"
+            echo "    永久码：新生成并存到 ${PERM_PIN_FILE}（只此一份明文，请自己留好）"
         fi
         if ! printf '%s' "$PERM_PIN" | grep -qE '^[0-9]{6}$'; then
             echo "    ⚠️  永久码不是 6 位数字（${PERM_PIN}）—— 这次退回一次性码 ✗"
