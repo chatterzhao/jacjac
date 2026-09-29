@@ -17757,3 +17757,54 @@ origin/feat/windows  = 3a99b5ae（gitee-mac 同）—— **领先 develop 14 / �
 ③ ⭐ 发布目标是 **aircontrol 仓库**（`chatterzhao/aircontrol` / `zhaoquan/aircontrol`）✓，
    **不是 jacjac** ✗ —— 核对时看的也是那边 ✓。
 ```
+
+---
+
+## 三百六十三、msi 为什么没有：**rc 版本打不出安装器**（那个 `27` 的真身）（2026-09-29）
+
+用户报：「gitee 平台 windows 要打包的是 msi（ssh winos-c 到 D 盘 code 目录下的 aircmd，
+去按 gitflow 规范拉正确分支下来打包 msi），漏打包上传 android apk」
+
+### 一、先核对事实（两个平台的 v0.2.0-rc1 附件）
+
+```
+GitHub chatterzhao/aircontrol：apk ✓  linux zip ✓  windows zip ✓  SHA-256SUMS ✓   ← **没有 msi** ✗
+Gitee  zhaoquan/aircontrol  ：同上四项 ✓（＋ 平台自动生成的源码 zip/tar.gz）      ← **没有 msi** ✗
+⭐ 发布目标确认是 **aircontrol** 仓库 ✓（不是 jacjac ✗）
+```
+
+### 二、⭐ 去 Windows 打 msi 的过程，以及**真正的拦路虎**
+
+```
+① 按 §4.9 `ssh winos-c` ⇒ `D:\code\aircmd` ⇒ fetch + checkout **release/0.2**
+   ⇒ 那台机器到 `e51b4c5d` ✓（**和 Mac 同一个提交** ✓，gitflow 要求的那一条 ✓）
+② 但在那边 `scripts/release.sh 0.2.0-rc1 --dry-run --with-installer` **失败** ✗，
+   而 Gradle 给出的 "What went wrong" **只有一个数字 `27`** ✗ ——
+   ⚠️ 我为此绕了三圈（换 UTF-8、按 GBK 读、加 --stacktrace ✗），`27` 一直在 ✓。
+③ ⭐ **真身**：直接跑打包脚本，它自己把话说清了 ✓：
+      错误：版本 [2.0-rc1] 包含无效组件 [0-rc1]
+   ⇒ **jpackage 不接受带后缀的版本号** ⇒ `0.2.0-rc1` **既打不出 dmg、也打不出 msi** ✗✗
+   ⇒ 所以 rc 版**结构上不可能有安装器** ✓✓（不是"漏打包"✗，是版本号形态决定的 ✓）
+   ⭐ 这一条我其实**早就为 dmg 记过**（§360 末尾）✓ —— 只是**没想到它对 msi 同样成立** ✗。
+④ 另一个真前置：那台机器上**没有 vendor（自带运行时）** ✗
+   （脚本说「找不到 vendor（自带运行时）」⇒ msi 里就带不上运行时 ⇒ 装完还得有 JDK ✗）。
+```
+
+### 三、结论与下一步（写死）
+
+```
+① **rc 阶段不要指望安装器** ✓ —— 它只能出 zip / apk ✓（我们就是这么发的 ✓）。
+② 要 msi/dmg，**版本号必须没有后缀** ⇒ 走正式版 `0.2.0`：
+   Mac：dmg ＋ linux zip ＋ apk ✓；Windows：msi ✓（两台的**同一个 `release/0.2` 提交** ✓）
+③ ⚠️ 去打 msi 之前，先在 Windows 上把 **vendor** 准备好 ✗（否则 msi 不带运行时 ✗，等于白打）。
+④ 然后按"一次发布"收齐到一个目录 ⇒ `publish-public.sh 0.2.0 --dir <那个目录>` ⇒
+   核对 **aircontrol** 仓库（不是 jacjac ✗）四个包齐不齐 ✓。
+```
+
+### 四、⚠️ 顺带一条工作方式的教训
+
+```
+Gradle 在那边给出的失败信息**只有数字**（`27`）✗ ⇒ 不要跟它纠缠 ✓，
+**去跑那个真正干活的脚本**（`pack-daemon-jpackage.sh`）✓ —— 它一句中文就把根因说清了 ✓。
+＝「答案可能就写在你正在改的那个文件里」的又一次 ✓。
+```
