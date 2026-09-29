@@ -59,26 +59,46 @@ ref_of() {
     return 1
 }
 
-# 上游基准：优先 `origin/main` / `origin/develop`（多人多机下这才是共享事实 ✓，见上面②）。
-# 顺手刷一下 ✓；拉不动就用现有那份 ✓，只标一句 ✓。
-fetch_upstream() {
-    git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null || { printf '%s' "$1"; return 0; }
-    err="$(git fetch --quiet origin "$1" 2>&1)" || \
-        echo "  ⚠️ 拉 origin/$1 失败（用现有那份比 ✓，可能不是最新 ✓）：$(printf '%s' "$err" | head -1)"
-    printf 'origin/%s' "$1"
+# 上游基准：**优先 `origin/<名字>`** ✓（多人多机下这才是共享事实 ✓，见上面②）；
+# origin 上没有就退回光名字 ✓（临时/本地仓库 ✓）。顺手 fetch 刷一下 ✓，拉不动只标一句 ✓。
+base_of() {
+    if git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then
+        # ⚠️⚠️ **这句警告必须走 stderr** ✗✓（2026-09-27 自测当场抓到 ✓）：
+        #   它原来是个裸 `echo` ✓ ⇒ 打到 **stdout** ✓ ⇒ 而本函数的返回值是
+        #   `$(base_of main)` **命令替换**出来的 ✓ ⇒ 警告被**一起吃进 `BASE_MAIN`** ✗✓
+        #   （值变成 `⚠️ 拉 origin/main 失败……\norigin/main` ✓）⇒
+        #   后面 `git rev-parse --verify "$BASE_MAIN"` 当然失败 ✓ ⇒ 整个守卫打
+        #   「（连 main 都没有 ⇒ 这条不适用，跳过 ✓）」并**绿着退出** ✗✓。
+        #   ⇒ **在命令替换里，任何诊断输出都必须去 stderr** ✓。
+        err="$(git fetch --quiet origin "$1" 2>&1)" || \
+            echo "  ⚠️ 拉 origin/$1 失败（用现有那份比 ✓，可能不是最新 ✓）：$(printf '%s' "$err" | head -1)" >&2
+        printf 'origin/%s' "$1"
+    else
+        printf '%s' "$1"
+    fi
 }
 
-UP_MAIN="$(fetch_upstream main)"
-UP_DEV="$UP_MAIN"
-up_dev_ref="$(ref_of develop)"
-[ -z "$up_dev_ref" ] || UP_DEV="$(fetch_upstream develop)"
+# ⚠️ **两个基准各归各** ✗✓（第一版把它们混成一个变量的两条分支 ⇒ 上游被解析错 ✓，
+#    自测的 c 用例当场抓到 ✓，见 `check_pair` 上面那段注释 ✓）。
+BASE_MAIN="$(base_of main)"
+BASE_DEV="$(base_of develop)"
 
 FAIL=0
 
 # $1=上游（名字，用来找 ref） $2=下游（名字） $3=hard|soft
+#
+# ⚠️⚠️ **`ref_of` 是按名字解析的，别把"上游基准"和"下游名字"搞混** ✗✓
+#   （2026-09-27 自测当场抓到 ✓）：第一版我写了 `UP_MAIN=…` / `UP_DEV="$UP_MAIN"` 两个变量 ✓，
+#   结果 `check_pair main develop` 里**上游 `.` 去解析的是 `main`** ✓ ——
+#   而 `main` 本地就在、于是它**比的是本地 main ⊆ develop** ✗✓，
+#   **`origin/main` 那条基准根本没被用上** ✗（c 用例因此假绿 ✓）。
+#   ⇒ 现在只有"下游"走 `ref_of`（本地优先、退远端 ✓），
+#     "上游基线"由 `base_ref` 显式给 ✓ —— 两个概念不共用一个函数 ✓。
 check_pair() {
     up="$1"; down="$2"; mode="${3:-hard}"
-    up_ref="$(ref_of "$up")" || {
+    up_ref="$4"
+    [ -n "$up_ref" ] || up_ref="$(ref_of "$up")"
+    { [ -n "$up_ref" ] && git rev-parse --verify --quiet "$up_ref" >/dev/null; } || {
         echo "  （连 ${up} 都没有 ⇒ 这条不适用，跳过 ✓）"
         return 0
     }
@@ -120,9 +140,9 @@ if [ -z "$MINE" ]; then MINE="$MINE_DEFAULT"; fi
 [ "$MINE" = feat/windows ] && OTHER=feat/macos-linux || OTHER=feat/windows
 
 # 链条：main ⊆ develop ⊆ 本机那条线（硬 ✓）；另一条线只提示（soft ✓）—— 理由见文件头第二条 ✓。
-check_pair main develop hard
-check_pair develop "$MINE" hard
-check_pair develop "$OTHER" soft
+check_pair main develop hard "$BASE_MAIN"
+check_pair develop "$MINE" hard "$BASE_DEV"
+check_pair develop "$OTHER" soft "$BASE_DEV"
 
 # 顺手把"本地 main / develop 有多旧"说出来 ✓ —— 它就是上面②那个坑的现场证据 ✓（但**不算失败** ✗）。
 for b in main develop; do
