@@ -26,6 +26,23 @@
 #   scripts/release.sh 0.1.0 --via ci        # 强制 CI，不可用就直接失败（不降级）
 #   scripts/release.sh 0.1.0 --app out.apk   # 顺手带上移动端 APK（隐含走本地）
 #   scripts/release.sh 0.1.0 --dry-run       # 只构建打包，不推送（隐含走本地）
+#   scripts/release.sh 0.1.0 --with-installer  # **这一版必须有安装器**（.msi/.dmg/.deb），
+#                                              # 打不出来就当场失败、不许发（见下）
+#
+# ══ 安装器（.msi / .dmg / .deb）：参数还是环境？════════════════════════════
+#
+# **两个都要，但分工不同** ✓（2026-09-27 用户点名要这条 ✓）：
+#
+#   · **环境检测是必须的** ✓ —— 没有 jpackage（JDK 17+）/ 没有 WiX（Windows 的 msi）/
+#     没有 hdiutil（macOS 的 dmg），就是**物理上打不出来** ✓，这不是选择问题 ✓。
+#   · 但**只**靠环境检测有个很难查的后果 ✗✓：**"要不要发安装器"由"我这台机器装了什么"替你决定** ✓
+#     —— 同一句 `release.sh 0.1.0`，A 机器发出的 Release 里多一个 msi ✓，B 机器少一个 ✓，
+#     而两边**看起来都成功** ✓（`SHA-256SUMS` 也自洽 ✓：少一个文件就少一行 ✓，条数照样对得上 ✓）。
+#     实测就是这么发生的 ✓：0.1.82 那次本地发布**只出了 zip、没有 msi** ✓，原因是这台机器
+#     当时没装 WiX ✓ —— 而这件事**直到构建完看 `ls` 才知道** ✗。
+#   ⇒ 所以默认行为**保持自动检测** ✓（缺什么就**明说**跳过 ✓，并且**在开工前**先说 ✓），
+#     另给 **`--with-installer`** ✓ 把"要不要它"变成一个**显式决定** ✓：
+#     要了就**要到位** ✓，打不出来 → `exit 1`、**不许发** ✗。
 #
 # ══ 为什么默认交给 CI ══════════════════════════════════════════════════════
 #
@@ -173,6 +190,10 @@ NO_BUILD=0
 BACKGROUND=0
 STATUS_ONLY=0
 WAIT_BG=0
+# 安装器（.msi/.dmg/.deb）：**默认自动**（缺工具就明说跳过 ✓，与改动前一致 ✓）；
+# `--with-installer` ⇒ **这一版必须有它**，打不出来当场失败、不许发 ✓。
+# 判据与取舍写在下面"安装器：到底会不会有"那一段的注释里 ✓。
+WITH_INSTALLER=0
 # ⚠️ **默认是本地**（2026-09-22 起）。
 #
 # 原来默认 `auto` = 先去派发 CI、起不来再降级到本地 ✓。但现在 CI 这条路**已经放弃**
@@ -187,6 +208,14 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --app) APP_PATH="${2:?--app 需要路径}"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
+        # ⚠️ **这一版必须有安装器** ✓（2026-09-27 加 ✓，用户点名的"传参数还是检查环境" ✓）。
+        #
+        # 为什么值得一个**显式**开关 ✗✓：只靠环境检测的话，
+        # **"要不要发安装器"就由"我这台机器装没装 WiX"替你决定** ✓ ——
+        # 而这件事**在发布产物上看不出来** ✗（Release 页面照样成功 ✓，
+        # `SHA-256SUMS` 照样自洽 ✓，只是少一个文件、少一行 ✓）。
+        # 加了它之后：想要就明确要 ✓，要不到就**红** ✓，而不是悄悄降级 ✓。
+        --with-installer) WITH_INSTALLER=1; shift ;;
         # 跳过构建打包，直接用 $OUT_DIR 里**已有**的产物 ✓（做发布闸检查/补发时用）。
         # 为什么要它：一次全量构建 = 执行端 dist ×4 + APK + dmg（jpackage），
         # 几分钟起步 ✗ —— 而"只是想再核一遍产物"根本不需要重造它们 ✓。
@@ -370,6 +399,71 @@ case "$(uname -m)" in
     *) ARCH="$(uname -m)" ;;
 esac
 
+# 本机平台的安装器 = 哪个类型 + 哪个 slug ✓（**一处定义** ✓）。
+#
+# 为什么抽出来 ✗✓（2026-09-27 ✓）：这段映射原来**只写在下面打安装器那一段里** ✓，
+# 于是"**这台机器会产出什么**"这件事在脚本开头**问不出来** ✗ ——
+# 而发布最怕的正是"跑完才发现少了一个产物" ✓（实测：0.1.82 那次本地发布
+# **只出了 zip、没有 msi** ✓，因为这台机器当时没装 WiX ✓ —— 而这件事
+# 直到构建完、看 `ls` 才知道 ✗）。抽成函数之后，**开头就能先说清楚** ✓（见下面那段预检 ✓）。
+local_installer_plan() {
+    case "$OS" in
+        macos) echo "$([ "$ARCH" = arm64 ] && echo macos-arm64 || echo macos-x64) dmg" ;;
+        linux) echo "linux-x64 deb" ;;
+        *)     echo "windows-x64 msi" ;;
+    esac
+}
+
+# ── 安装器：到底会不会有？（**先问清楚，再干活** ✓）────────────────────────────
+#
+# ⚠️ **为什么不能只靠"检查环境"** ✗✓（用户这一轮问的就是这个 ✓）：
+# 环境检查（有没有 jpackage / WiX / clang）**是必须的** ✓ —— 没有工具就是打不出来 ✓。
+# 但**只**靠它有一个更难查的后果 ✗：**同一句命令，在 A 机器上发出去的包里多一个安装器，
+# 在 B 机器上少一个** ✓ —— 而用户拿到的 Release 页面看起来都"成功" ✓，
+# `SHA-256SUMS` 也自洽 ✓（少一个文件就少一行 ✓，条数照样对得上 ✓）。
+# 这个项目已经为同类问题付过代价 ✓（"同一个脚本、两条路、结果不一样" ✓，
+# 见上面那段注释 ✓；还有 CI 发布与本机发布分头走那次 ✓）。
+# ⇒ 所以：**默认照旧（自动检测 ✓，缺工具就明说跳过 ✓）**，
+#    但**多一个 `--with-installer`** ✓：明确要求"这一版必须有安装器" ✓，
+#    打不出来就**当场失败、不许发** ✗ —— 把"要不要它"变成一个**显式决定** ✓，
+#    而不是让"我装没装 WiX"替你做决定 ✗。
+installer_plan="$(local_installer_plan)"
+INSTALLER_TYPE="${installer_plan##* }"
+INSTALLER_OK=1
+INSTALLER_WHY=""
+if [ ! -x "$JAVA_HOME/bin/jpackage" ]; then
+    INSTALLER_OK=0
+    INSTALLER_WHY="没有 jpackage（要 JDK 17+，并让 JAVA_HOME 指过去）"
+elif [ "$OS" = "windows" ]; then
+    # jpackage 自己不产 msi ✓ —— 它去调 WiX 的 candle/light ✓（实测确认过 ✓）。
+    if ! command -v candle >/dev/null 2>&1 || ! command -v light >/dev/null 2>&1; then
+        INSTALLER_OK=0
+        INSTALLER_WHY="没有 WiX Toolset 3（candle/light）—— 不打它 jpackage 产不出 msi"
+    fi
+elif [ "$OS" = "macos" ] && [ "$INSTALLER_TYPE" = "dmg" ]; then
+    command -v hdiutil >/dev/null 2>&1 || { INSTALLER_OK=0; INSTALLER_WHY="没有 hdiutil"; }
+fi
+
+if [ "$INSTALLER_OK" = 1 ]; then
+    echo "==> 这一版会有安装器：${INSTALLER_TYPE}（自带运行时）"
+else
+    if [ "$WITH_INSTALLER" = 1 ]; then
+        echo "❌ --with-installer：这台机器打不出 ${INSTALLER_TYPE} —— ${INSTALLER_WHY}" >&2
+        case "$OS" in
+            windows) echo "   Windows 上装 WiX 3 的两种办法（**不需要管理员**那种在最后 ✓）：" >&2
+                     echo "     winget install WiXToolset.WiXToolset        # 要管理员（还要 NetFx3）" >&2
+                     echo "     scoop install wixtoolset3                    # 用户级，实测可用 ✓" >&2 ;;
+            macos)   echo "   macOS 上 dmg 靠系统自带的 hdiutil —— 正常机器都有。" >&2 ;;
+        esac
+        exit 1
+    fi
+    echo "⚠️  这一版**不会有安装器**（${INSTALLER_TYPE}）：${INSTALLER_WHY}"
+    echo "   ⇒ 只有 zip / APK ✓。**要不许缺，就加 --with-installer** ✓（打不出来当场失败 ✓）。"
+    case "$OS" in
+        windows) echo "   想让它有：scoop install wixtoolset3（用户级、不要管理员 ✓）" ;;
+    esac
+fi
+
 # ── 产物命名 ─────────────────────────────────────────────────────────────────
 #
 # **不在这里拼名字。** 命名（含 macOS 的最低系统版本段）和打包规则只有在
@@ -503,7 +597,12 @@ tmux_summary() {
 
 if [ "$NO_BUILD" = 1 ]; then
     echo "==> --no-build：跳过构建打包，直接用 ${OUT_DIR} 里已有的产物 ✓"
-    have="$(find "$OUT_DIR" -maxdepth 1 -type f \( -name '*.zip' -o -name '*.apk' -o -name '*.dmg' \) | wc -l | tr -d ' ')"
+    # ⚠️ **这个清单必须和上面清理用的 `STALE_GLOBS` 一致** ✗✓（2026-09-27 修 ✓）：
+    #   它原来少了 `*.deb` 与 `*.msi` ✗ —— 而 Windows 自 0.1.82 起**只发 msi** ✓
+    #   ⇒ `--no-build` 在这台机器上数出 **0 个** ✓ ⇒ 判自己"几乎没有产物"并 `exit 1` ✗✓
+    #   （实测就是这样 ✓：产物目录里明明躺着 73.6MB 的 msi ✓）。
+    #   改法：**直接复用同一个数组** ✓ —— 两处各写一份清单，迟早会再次不一致 ✗。
+    have="$(find "$OUT_DIR" -maxdepth 1 -type f \( "${STALE_GLOBS[@]}" \) | wc -l | tr -d ' ')"
     if [ "${have:-0}" -lt 2 ]; then
         echo "❌ --no-build 但 ${OUT_DIR} 里几乎没有产物（找到 ${have} 个）——" >&2
         echo "   先去掉 --no-build 跑一次完整构建 ✓（或确认产物目录对不对 ✓）。" >&2
@@ -612,13 +711,26 @@ fi
 # 规矩：**各平台只在本机打自己那一份** ✓，别的平台交给 CI 的 matrix ✓（它本来就是干这个的 ✓）。
 # macOS / Linux 上**照旧三个 zip 都打** ✓（那条路是刻意的 ✓：以前在 macOS 上发版只产 macOS 包 ✗，
 # Linux 用户拿不到东西 ✗ —— 见上面那段注释 ✓，别顺手给"统一"掉 ✗）。
+#
+# ⚠️⚠️ **Windows 不再打 zip 了** ✗✓（2026-09-27 用户定 ✓："windows不再打 zip 包了吧，直接打 msi"✓）：
+#   理由（三条都是实测过的 ✓）：
+#     ① **zip 那条路上用户还得自己装 JDK 17** ✓ —— 而我们要发的是一个**能双击装上的软件** ✓
+#        （`docs/distribution.md` 里那句"Windows 10+"下面，现在写的是 msi ✓）；
+#     ② 同一个东西发两种形态 ⇒ **用户不知道该下哪个** ✗（实测这次我就在两个目录里各留了一份 ✓）；
+#     ③ msi 里**自带运行时 + psmux** ✓，zip 能给的东西它一样不少 ✓（见 `pack-daemon-jpackage.sh` ✓）。
+#   ⇒ `windows-x64` 这个 slug **只喂给下面打安装器那一步** ✓（那步会按需请 `pack-daemon.sh`
+#     现捎一份 vendor ✓，所以**不需要先有一个 zip** ✓ —— 这一条是这次改动的关键 ✓，
+#     否则装出来的包会静默地少掉 psmux ✗）。
+#   ⚠️ `pack-daemon.sh windows-x64` **本身还能用** ✓（CI 与调试仍会调它 ✓）——
+#     只是**发布路径不再产这个 zip** ✓。
 if [ "$OS" = "windows" ]; then
     ac_skip "macOS / Linux 的 zip（Windows 本机不打别的平台 ✓ —— 那两条路要 clang 编 shim / 拉 linux 的 tmux ✓）"
     echo "   别的平台交给 CI 的 matrix ✓（.github/workflows/release.yml ✓）—— 它本来就是干这个的 ✓"
+    echo "   Windows 本机：**只出 msi**（不再出 zip ✓）—— 见下面那步 ✓"
 else
     bash "$PACK" linux-x64   "$VERSION" "$DIST" "$OUT_DIR"
+    bash "$PACK" windows-x64 "$VERSION" "$DIST" "$OUT_DIR"
 fi
-bash "$PACK" windows-x64 "$VERSION" "$DIST" "$OUT_DIR"
 
 # ── 安装器（自带运行时）────────────────────────────────────────────────────
 #
@@ -631,23 +743,27 @@ bash "$PACK" windows-x64 "$VERSION" "$DIST" "$OUT_DIR"
 #
 # 它自己会从刚打好的 zip 里找 vendor，所以必须放在上面几行**之后**。
 if [ -x "$JAVA_HOME/bin/jpackage" ]; then
-    case "$OS" in
-        macos)
-            case "$(uname -m)" in
-                arm64) LOCAL_SLUG="macos-arm64" ;;
-                *)     LOCAL_SLUG="macos-x64" ;;
-            esac
-            LOCAL_TYPE="dmg" ;;
-        linux) LOCAL_SLUG="linux-x64";   LOCAL_TYPE="deb" ;;
-        *)     LOCAL_SLUG="windows-x64"; LOCAL_TYPE="msi" ;;
-    esac
+    read -r LOCAL_SLUG LOCAL_TYPE <<EOF
+$(local_installer_plan)
+EOF
     echo "==> 打包安装器（自带运行时；本机平台 $LOCAL_SLUG / ${LOCAL_TYPE}）"
     # 失败**不中止发布**：安装器是"多一种装法"，zip 与 APK 才是主产物。
+    # ⚠️ 但 `--with-installer` 时下面有另一条路（见那段注释 ✓）。
     if ! bash "$REPO_ROOT/scripts/pack-daemon-jpackage.sh" "$VERSION" \
             --out "$OUT_DIR" --type "$LOCAL_TYPE" --slug "$LOCAL_SLUG"; then
+        if [ "$WITH_INSTALLER" = 1 ]; then
+            echo "❌ --with-installer：安装器（${LOCAL_TYPE}）没打出来 —— 这一版**不该发**。" >&2
+            echo "   要么把它修好，要么去掉 --with-installer 并接受『这一版没有安装器』。" >&2
+            exit 1
+        fi
         echo "⚠️  安装器没打出来 —— **不影响 zip 与 APK**，它们的发布照常。"
     fi
 else
+    if [ "$WITH_INSTALLER" = 1 ]; then
+        echo "❌ --with-installer：本机没有 jpackage（JDK 17+ 才有）—— 打不出安装器。" >&2
+        echo "   装一个 JDK 17+ 并把 JAVA_HOME 指过去，或去掉 --with-installer。" >&2
+        exit 1
+    fi
     echo "⚠️  没有 jpackage（JDK 17+ 才有）—— 跳过安装器；zip 与 APK 照常。"
 fi
 

@@ -99,7 +99,7 @@ done
 
 mine_ref="$(ref_of "$mine")"
 if [ -z "$mine_ref" ]; then
-    echo "  ✗ **本地和 origin 上都没有那条平台线（$mine）** ⇒ 这套检查【没跑】，不是"不适用"。"
+    echo "  ✗ **本地和 origin 上都没有那条平台线（${mine}）** ⇒ 这套检查【没跑】，不是"不适用"。"
     echo "     名字写错、或这条线还没建，都会落在这里 ✓ ——"
     echo "     用 PLATFORM_BRANCH=<你这台在开发的那条线> 跑 ✓，别让守卫静悄悄地绿 ✗。"
     exit 1
