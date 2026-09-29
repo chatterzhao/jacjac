@@ -272,7 +272,7 @@ if [ -f "$APP_DIR/Contents/Info.plist" ]; then
     # Finder 的"简介"那行也带上版本 ✓（`CFBundleGetInfoString` ✓）
     /usr/libexec/PlistBuddy -c "Set :CFBundleGetInfoString AirControl $VERSION" "$PL" 2>/dev/null \
         || /usr/libexec/PlistBuddy -c "Add :CFBundleGetInfoString string AirControl $VERSION" "$PL" 2>/dev/null
-    echo "==> 版本元数据：CFBundleShortVersionString=$VERSION（CFBundleVersion 仍是 $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PL" 2>/dev/null) ✓）"
+    echo "==> 版本元数据：CFBundleShortVersionString=${VERSION}（CFBundleVersion 仍是 $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PL" 2>/dev/null) ✓）"
 fi
 if [ -d "$APP_DIR/Contents/app" ]; then
     VENDOR_DIR="$APP_DIR/Contents/vendor"
