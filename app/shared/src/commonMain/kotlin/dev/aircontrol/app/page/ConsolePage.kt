@@ -435,12 +435,16 @@ internal class ConsolePage : Pager() {
                         // 他看到的是**这一屏**（连接历史 + 每台机器的状态）✓。
                         // 实测：杀执行端 30 秒后，界面上只有「连接中」两个字 ✓。
                         //
-                        // 连不上最常见的原因就是**执行端没在跑**（它是个命令行程序，
-                        // 关掉那个窗口它就退了）—— 这句话得说在他**看得见**的地方 ✓。
+                        // 连不上有两类常见原因，**别说成一种** ✗：
+                        //   ① 执行端没在跑（它可能是个后台服务，也可能是终端里前台跑着的）
+                        //   ② 它在跑，但**不认识这个设备**了（换过实例目录 / 换过连接码 / 码过期）
+                        // 原来这里只说了①，而且断言"它是个命令行程序，关掉窗口就退了" ✗ ——
+                        // 用户 2026-09-28 指出这句不对（后台装的执行端关窗口根本不停）。
+                        // 所以改成两件都提，并且**不下断言**。
                         vif({ ctx.connectSlow }) {
                             Text {
                                 attr {
-                                    text("一直连不上？确认执行端还在跑 —— 它是个命令行程序，关掉那个窗口它就退了。")
+                                    text("一直连不上？先看两件事：执行端还在那台机器上跑着吗；以及它是不是不认识这个设备了 —— 那样的话，重新输入一次连接码。")
                                     fontSize(11f)
                                     color(Ds.Color2.textFaint)
                                     marginTop(6f)
@@ -3689,6 +3693,14 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 一直到自己那 12 秒看门狗到点，才统一报「连接超时」——
         // **把人往网络问题上引**。而真实原因是连接码不对/过期/用过了。
         // （实测被这么误导过：拿着过期的码连，看到的是"连接超时"。）
+        // ⭐ **执行端明确说了原因，就先用它**（2026-09-28 加）——
+        //   它比"连接超时"有用得多，而且**跟状态时序无关**（见 DeviceSession.lastAuthError）。
+        if (connectPhase == ConnectPhase.CONNECTING && device.lastAuthError.isNotEmpty()) {
+            connectPhase = ConnectPhase.FAILED
+            connectError = friendlyConnectError(device.lastAuthError)
+            noteConnectError(connectTarget, connectError)
+        }
+        // 它没说原因、只是断了 ⇒ 才退回按状态判断
         if (connectPhase == ConnectPhase.CONNECTING && device.state == SessionState.CLOSED) {
             connectPhase = ConnectPhase.FAILED
             connectError = friendlyConnectError(device.status)
@@ -3771,9 +3783,14 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 看门狗：超时就明说超时，而不是一直转圈转到天荒地老。
         // 用户最需要的不是"还在试"，而是"到底行不行"。
         setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
+            // ⚠️ 只在**还没有具体原因**时才说"超时" ✗ ——
+            //    否则会把执行端刚说清的那句（"连接码不对或已失效"）盖掉 ✓
+            //    （实测 2026-09-28：用户看到的一直是"连接超时"，真实原因被冲没了）
             if (connectPhase == ConnectPhase.CONNECTING) {
                 connectPhase = ConnectPhase.FAILED
-                connectError = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+                if (connectError.isEmpty()) {
+                    connectError = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+                }
             }
         }
     }
