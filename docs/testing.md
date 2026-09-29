@@ -17683,3 +17683,77 @@ origin/feat/windows  = 3a99b5ae（gitee-mac 同）—— **领先 develop 14 / �
 ✅ 文档拍板："只有负责人合 develop"（CONTRIBUTING §3.1 第④步 ＋ cross-platform-release.md）✓
 ❌ :daemon:test 红（5 失败 ＋ 挂住）⇒ **合并未落 develop** ✗
 ```
+
+---
+
+## 三百六十二、分支合并总盘点（gitflow）＋ 一次**我自己造成**的 worktree 事故（2026-09-29）
+
+用户：「主要是看看目前多个分支之间的合并情况，上面有的要合并到下面，下面根据实现进度合并到上面。
+根据 gitflow 规范进行」
+
+### 一、盘点（当时的实况）
+
+```
+本地: develop=2640d09c  feat/macos-linux=7b8acdb4(领先 develop 162/落后 1)  release/0.2=9715e2fd(落后 22)
+      ⚠️ main=2640d09c ✗（本地 main 被带到 develop 的提交上了 —— 违反"main 只放已发布里程碑"）
+远端: GitHub main=f6b8241c develop=d552ecc2 feat/macos-linux=fed22533 feat/windows=3a99b5ae
+      Gitee  main=f6b8241c develop=d552ecc2 feat/windows=3a99b5ae
+      release/0.2 两个远端都还没有
+```
+
+### 二、⚠️⚠️ 事故：**我把 dev worktree 弄坏了**（根因是我自己的 workaround ✗）
+
+```
+起因：这几轮 `git status` 偶发报 `fatal: this operation must be run in a work tree` ✗，
+     我为了绕开它，导出过 `GIT_DIR=<主仓库>/.git GIT_WORK_TREE=<主仓库>` ✗。
+后果（两条，都很重）：
+  ① 那个 worktree 的 **index 文件没了** ⇒ 整个工作区显示成"全部未跟踪" ✗
+  ② 更重：**守卫自测的夹具跑到了真仓库上** ✗ —— 它 `git init/add/commit/branch -f/update-ref`
+     全打在真仓库里 ⇒ **feat/macos-linux 被顶成了一个只有 1 个文件（`f`）的提交** ✗✗、
+     `main` 与 `feat/windows` 被 `update-ref` 挪走 ✗（我盘点时看到的"领先 162"里，
+     有一大截其实是夹具的 m1/m2/m3 ✗）。
+怎么发现的：合并时报 `The following untracked working tree files would be overwritten` ⇒
+  一看 `git ls-tree HEAD` 只有 `f` 一个文件 ⇒ 顺藤摸到 reflog 里一串 `m1/m2/m3` ✓。
+怎么救的（**内容一点没丢** ✓）：三条线各自回到权威位置 ——
+  feat/macos-linux ← `origin/feat/macos-linux`（fed22533，树里 456 个文件 ✓）
+  main ← `origin/main`（f6b8241c）／ feat/windows ← `origin/feat/windows`（3a99b5ae）
+  ＋ 把 dev worktree **删掉重建**（它那堆"未跟踪"其实是 develop 的文件 ✓，没有真实未提交工作 ✓）
+```
+
+### 三、⭐ 顺手把那个自测**加固了两层**（这类事故不能再有）
+
+```
+① `mk()` 里 unset GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE / GIT_OBJECT_DIRECTORY / GIT_COMMON_DIR
+② **硬断言**：夹具路径不在 `$TMP` 下就 `exit 2` —— **宁可自测不跑，也绝不碰真仓库** ✓
+判据（都跑过）：带泄漏环境 ⇒ 改前 **5 次 pathspec、退出码 1** ✗ / 改后 **5/5、退出码 0** ✓；
+  干净环境 ⇒ 0 次、退出码 0 ✓；两次跑完三条线 sha 都没动 ✓。
+```
+
+### 四、按"上→下、下→上"做的合并（gitflow）
+
+```
+往上：feat/macos-linux -> develop   ✅ **自动合并成功、0 冲突**（a284df91）
+往下：develop -> feat/macos-linux   ✅ 干净（feat/macos-linux = a284df91 = develop）
+往下：develop -> release/0.2        ⚠️ **1 处冲突**：docs/testing.md 两边各自在末尾加了日志章节
+      （release/0.2 是 §360 rc1 发布；develop 是 §361 合 feat/windows）
+      ⇒ 正解**不是二选一**，而是**两块都留、按时间顺序** ✓ ⇒ e51b4c5d ✓
+其它：main 回到 origin/main（f6b8241c ✓，已发布态）；merge/windows-20260929 已完成使命
+推送：develop（GitHub ✓ Gitee ✓）、release/0.2（GitHub ✓ Gitee ✓，两个远端都是新建分支 ✓）
+```
+
+### 五、发布流程那两件（用户指出的）
+
+```
+① ⚠️ **Windows 的 msi 没打** ✗ —— 核对两个平台的 v0.2.0-rc1 附件，都只有
+   apk ＋ linux zip ＋ windows zip ＋ SHA-256SUMS ✓，**没有 msi** ✗
+   （Windows 的 msi 只能在 Windows 上打 ✓ ⇒ 这就是 §4.9 那两步存在的理由 ✓）
+   已在做：`ssh winos-c` → `D:\code\aircmd` → fetch + checkout **release/0.2**
+   ⇒ 那台机器现在是 `e51b4c5d` ✓（**和 Mac 同一个提交** ✓）→ 正在跑
+   `scripts/release.sh 0.2.0-rc1 --dry-run --with-installer`
+② ⭐ 用户强调的**方向**与**分工**已写进 §4.9：
+   **永远是 Mac 连 Windows**（`ssh winos-c` 从 Mac 发起 ✓；Windows 不主动连 Mac、也不往 Mac 推 ✗；
+   `scp` 同样是 **Mac 拉** ✓）
+   Mac 打：dmg ＋ **linux zip** ＋ apk ✓；Windows 打：msi ✓（jpackage 不能交叉编 ✓）
+③ ⭐ 发布目标是 **aircontrol 仓库**（`chatterzhao/aircontrol` / `zhaoquan/aircontrol`）✓，
+   **不是 jacjac** ✗ —— 核对时看的也是那边 ✓。
+```
