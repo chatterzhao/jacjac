@@ -147,12 +147,12 @@ object ServiceStatus {
     fun writeIfFree(
         file: File,
         record: PidRecord,
-        pidAlive: (Long) -> Boolean = ::pidAlive,
+        alive: (PidRecord) -> Boolean = ::pidAlive,
         portAnswers: (Int) -> Boolean = ::portAnswers,
     ): Boolean {
         val existing = read(file)
         if (existing != null && existing.pid != record.pid &&
-            shouldRefuseStart(existing, pidAlive(existing.pid), portAnswers(existing.port))
+            shouldRefuseStart(existing, alive(existing), portAnswers(existing.port))
         ) {
             return false
         }
@@ -169,7 +169,51 @@ object ServiceStatus {
         return if (mine) runCatching { file.delete() }.getOrDefault(false) else false
     }
 
-    fun pidAlive(pid: Long): Boolean =
+    /**
+     * 这条记录**现在还算数**吗 ✓✓ —— 两问都要过：**pid 活着** ✓ ＋ **它确实是记录里那个进程** ✓。
+     *
+     * ## 为什么要问第二句（2026-09-29 真机逮到 ✓，是在 Windows 上跑「一起退出服务进程」时暴露的 ✓）
+     *
+     * `pidAlive(pid)` 只回答了"**有这么个进程**" ✓ —— 而 pid 是**会被系统复用**的 ✗。
+     * 平时这没事 ✓（记录写完就被 `clearIfOurs` 删掉 ✓），但有两条路会**留下陈旧记录** ✗：
+     *
+     * * **硬杀** ✗：`kill -9` / 任务管理器 / 断电 ✓ —— 退出钩子跑不到 ✓，文件留下了 ✓；
+     * * ⭐ **Windows 上 `ProcessHandle.destroy()` 本身就是硬杀** ✗✓（实测 ✓）：
+     *   Windows 没有 `SIGTERM` ✓，Java 的 `destroy()` 落到 `TerminateProcess` ✓
+     *   ⇒ `Main` 里那个 `addShutdownHook { clearIfOurs(...) }` **一行都不会跑** ✓
+     *   ⇒ 桌面端每点一次「一起退出服务进程」就留一份陈旧记录 ✓（macOS/Linux 上没这问题 ✓）。
+     *
+     * 而陈旧的 pid 一旦被**别的程序**领走 ✓，只问第一句就会答"在跑" ✗ ⇒
+     * [decide] 给出 `ATTACH_WAIT` ✓ ⇒ 管理端**不起服务** ✓、`Main` 还会 `exitProcess(3)` **拒绝启动** ✓
+     * ⇒ 用户双击之后**屏幕上什么都没有** ✗✓ —— 正是这个项目最怕的那种"双击没反应" ✓。
+     *
+     * ## 怎么识破：记录里有 `startedAtMs` ✓，进程自己也知道自己什么时候起的 ✓
+     *
+     * 两个时刻**必须对得上** ✓（记录是进程起来之后马上写的 ✓，所以差值是秒级 ✓）。
+     * 差得远 ⇒ 这个 pid 上挂的是**另一个进程** ✓。
+     *
+     * ⚠️ 拿不到信息时**不猜** ✓（老记录没填 `startedAtMs` ✓、或系统不给启动时刻 ✓）⇒
+     * 退回今天的行为（当作还是我们的 ✓）—— 宁可维持现状，也不要凭猜把一个真在跑的服务判死 ✗。
+     */
+    fun pidAlive(rec: PidRecord?): Boolean {
+        if (rec == null || !pidAliveRaw(rec.pid)) return false
+        if (rec.startedAtMs <= 0L) return true          // 老记录没这个字段 ⇒ 不猜 ✓
+        val real = runCatching {
+            ProcessHandle.of(rec.pid).map { it.info().startInstant().orElse(null) }.orElse(null)
+        }.getOrNull() ?: return true                    // 系统不给 ⇒ 不猜 ✓
+        return kotlin.math.abs(real.toEpochMilli() - rec.startedAtMs) <= PID_REUSE_SLACK_MS
+    }
+
+    /** `startedAtMs` 与"进程真实启动时刻"允许差多少 ✓ —— 记录是起来之后马上写的 ✓，60 秒足够宽 ✓。 */
+    const val PID_REUSE_SLACK_MS: Long = 60_000
+
+    /**
+     * **这个 pid 上有活进程吗** ✓ —— 只是 [pidAlive] 的前半句 ✓。
+     *
+     * ⚠️ 特意**不公开** ✗：外面只问"pid 活着吗"就会踩上面那个 pid 复用的坑 ✓
+     * （实测就是这么踩的 ✓）。要用就用 [pidAlive] ✓，编译器替你记住这一条 ✓。
+     */
+    private fun pidAliveRaw(pid: Long): Boolean =
         pid > 0 && runCatching { ProcessHandle.of(pid).map { it.isAlive }.orElse(false) }.getOrDefault(false)
 
     /**

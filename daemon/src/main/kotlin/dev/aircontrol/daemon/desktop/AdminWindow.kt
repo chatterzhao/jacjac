@@ -735,7 +735,7 @@ object AdminWindow {
         fun refresh() {
             record = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
             val rec = record
-            alive = rec != null && ServiceStatus.pidAlive(rec.pid)
+            alive = ServiceStatus.pidAlive(rec)
             answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
             val state = DesktopAdmin.plan(rec, alive, answers)
             // 第一行：**只说状态** ✓；第二行：细节（pid · 版本 · 已运行 ✓）—— 端口不在这儿 ✗（见上面注释 ✓）
@@ -875,7 +875,7 @@ object AdminWindow {
                     return@Thread
                 }
                 val rec = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile()) ?: return@Thread
-                if (ServiceStatus.pidAlive(rec.pid)) {
+                if (ServiceStatus.pidAlive(rec)) {
                     println("[admin] 退出：按记住的选择一起停掉服务（pid=" + rec.pid + "）✓")
                     DesktopAdmin.stopService(rec.pid)
                 }
@@ -929,7 +929,7 @@ object AdminWindow {
         if (remember.isSelected) ServiceStatus.writeRememberedClose(closeFile, action)
         if (action == ServiceStatus.CloseAction.QUIT_SERVICE) {
             val rec = ServiceStatus.read(closeFile.parentFile.resolve(ServiceStatus.FILE_NAME))
-            rec?.takeIf { ServiceStatus.pidAlive(it.pid) }?.let { DesktopAdmin.stopService(it.pid) }
+            rec?.takeIf { ServiceStatus.pidAlive(it) }?.let { DesktopAdmin.stopService(it.pid) }
         }
         onDone()
         frame.dispose()
