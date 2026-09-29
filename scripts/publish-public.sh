@@ -713,6 +713,10 @@ write_latest_json() {
     local android_file="" android_min="" macos_file="" macos_min="" macos_arch=""
     local macos_x64_file="" macos_x64_min=""
     local linux_file="" linux_arch=""
+    # Windows：2026-09-29 补 ✗ —— 此前 latest.json **从来没有 windows 这一项** ✓
+    # （用户问"是不是命名方式变了、没有直接下载对应文件"指的就是这个 ✓：
+    #   发布页里有 AirControl-<版本>-x64.msi ✓，latest.json 里却没有任何可直下的 windows 条目 ✗）
+    local windows_file="" windows_arch=""
     for f in "${ASSETS[@]}"; do
         local n; n="$(basename "$f")"
         case "$n" in
@@ -778,6 +782,13 @@ write_latest_json() {
                 linux_file="$n"
                 linux_arch="$(printf '%s' "$n" | sed -n 's/.*-linux-\([a-z0-9_]*\)-[0-9].*/\1/p')"
                 ;;
+            # Windows 安装器：`AirControl-<版本>-x64.msi` ✓
+            # ⚠️ 名字里**没有 windows 这个词** ✗ ⇒ 不能靠 "windows" 认它 ✓，只能靠 `.msi` ✓
+            *.msi)
+                windows_file="$n"
+                windows_arch="$(printf '%s' "$n" | sed -n 's/.*-\([A-Za-z0-9_]*\)\.msi$/\1/p')"
+                [ -n "$windows_arch" ] || windows_arch="x64"
+                ;;
         esac
     done
 
@@ -829,6 +840,8 @@ fi
         # Linux 没有"最低系统版本"这个概念，所以只有 arch
         [ -n "$linux_file" ] && printf '    "linux": { "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
             "$linux_arch" "$linux_file" "$dl_gitee" "$(gitee_name "$linux_file")"
+        [ -n "$windows_file" ] && printf '    "windows": { "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
+            "$windows_arch" "$windows_file" "$dl_gitee" "$(gitee_name "$windows_file")"
         printf '    "github": "%s"\n' "$page_github"
         printf '  }\n'
         printf '}\n'
@@ -846,6 +859,13 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    # 防回归：产物里有 Windows 安装器，latest.json 里就必须有 windows 字段。
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*.msi >/dev/null 2>&1; then
+        grep -q '"windows": *{' "$LATEST_JSON" || {
+            echo "❌ 产物里有 Windows 安装器（.msi），但 latest.json 里没有 windows 字段 —— Windows 用户拿不到直链" >&2
+            exit 1
+        }
+    fi
     if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-linux-*.zip >/dev/null 2>&1; then
         grep -q '"linux"' "$LATEST_JSON" || {
             echo "❌ 产物里有 Linux 包，但 latest.json 里没有 linux 字段" >&2

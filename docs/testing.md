@@ -18240,3 +18240,53 @@ minor  下载区两条长 URL（手机上要自己粘到浏览器 ✗；GitHub �
 ③ 「检查更新」没头没脑     ⇒ 已加说明行 ✓（§369）
 ④ 下载链接只能看不能点     ⇒ 已可点、真能打开 ✓（本节）
 ```
+
+---
+
+## 三百七十一、用户问的"没有直接下载对应文件"是**真的**：latest.json 从来没有 windows 项（2026-09-29）
+
+用户问：「是不是命名方式变了没有直接下载对应文件」
+
+### 一、事实（以对端为准）
+
+```
+发布出去的 latest.json 只有 android / macos / linux（＋ page / pageGithub / github）
+**没有 windows** ✗ —— 而 Release 里躺着 `AirControl-0.2.0-x64.msi` ✓
+⇒ Windows 用户拿不到那条直链 ✓
+```
+
+### 二、根因与修法
+
+```
+根因（读代码）：生成那段里 android_file / macos_file / macos_x64_file / linux_file 都算得出来 ✓，
+  **唯独没有 windows_file** ✗ —— 而 Windows 这一版从 zip 换成了 **msi** ✓，
+  名字里**没有 "windows" 一词** ✗ ⇒ 更容易被漏 ✓（不是被丢掉，是**从来没写过** ✗）。
+修法：① 加 windows_file / windows_arch（按 `.msi` 后缀认，别按 "windows" 认 ✗）
+     ② 写出 "windows": { arch, file, url }
+     ③ **加一致性检查**：产物里有 .msi ⇒ latest.json 必须有 windows 字段，否则当场退出 ✓
+     ④ 已发出的 0.2.0 手工补齐两份公开仓 ✓
+判据：GitHub 走 API（绕 CDN 缓存 ✓）与 Gitee 走 curl -L ⇒ windows = AirControl-0.2.0-x64.msi ✓；
+     四条直链全 **200** ✓（apk / dmg / linux zip / **msi**，msi 78,290,944 字节 ✓）
+```
+
+### 三、⚠️⚠️ 我在做这件事时自己捅的篓子（照实记）
+
+```
+起因：为了"只更新 latest.json、不重跑全量发布" ✗，我进了 `dist/public-repo/` 去改去推 ✓。
+      ⚠️ 那个目录**没有 `.git`** ✗ ⇒ `git -C dist/public-repo …` **向上走到了源码仓** ✗✗
+⇒ ① 我把 latest.json 的提交**推到了源码仓 jacjac 的 main** 上 ✗（main 只该收发版合并 ✗）
+   ② 在那儿跑的 `git remote set-url origin/gitee-mac` **把源码仓的远端改成了公开仓** ✗✗
+   ③ 更早那一下 `git reset --hard` 也重置的是**源码仓自己** ✗ ⇒ 本地 develop 被带偏了 ✓
+发现：守卫**当场报红**（`develop 落后 main 2 个提交 … latest.json 补上 windows 项` ✓）＋
+      报错里目标写着 `aircontrol.git` ✗（源码仓怎么会推公开仓 ✓）
+      ＋ `--force-with-lease` 因 **stale info 被拒** ✓ ⇒ **一次都没覆盖成功** ✓
+恢复（都核过）：源码仓远端改回 jacjac ✓；两个 jacjac 的 main 强制退回 `1cf60b35` ✓；
+      本地 develop 回到 `origin/develop` ✓（错的三个提交丢掉、我的修复手工重加 ✓）；
+      公开仓**改成真的 `git clone` 一份公开仓**再改再推 ✓（GitHub ✓ Gitee ✓）
+教训（写死）：
+  ⚠️ `git -C <目录>` 会**向上找最近的仓库** ✗ ⇒ 改配置/推之前先
+     `git -C <目录> rev-parse --show-toplevel` 确认"到底在哪个仓库里" ✓✓
+  ⚠️ 公开仓只能在**真正的公开仓克隆**里更新 ✓；`dist/public-repo/` 是**生成物目录**、不是仓库 ✓
+     （发布脚本没事，是因为它每次都传**显式 URL** ✓，从不依赖当前目录的远端 ✓）
+  ⭐ 今天两件（漏传 msi / 漏写 windows 项）同一类：**改了产物命名 ⇒ 某处按老名字找 ⇒ 静默丢** ✓
+     ⇒ 以后改产物名，必须 grep 一遍**所有按名字找它的地方** ✓
