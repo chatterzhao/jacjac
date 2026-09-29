@@ -2,6 +2,7 @@ package dev.aircontrol.daemon
 
 import java.io.File
 import java.nio.file.Files
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -120,6 +121,7 @@ class CommandLookupTest {
      */
     @Test
     fun `绝对路径在 Windows 语义下也要找得到（真机那个 bug 的回归）`() {
+        assumeTrue(TestTools.isWindows, "这条守的是 **Windows 语义**（拿本机绝对路径套 Windows 的 PATHEXT 去找）—— 本机不是 Windows，验不了 ⇒ 跳过 ✓")
         val java = JavaExecutable.path()
         assertTrue(
             CommandLookup.exists(java, path = "C:\\Windows;C:\\Windows\\System32", pathext = ".COM;.EXE;.BAT;.CMD", windows = true),
@@ -138,6 +140,7 @@ class CommandLookupTest {
      */
     @Test
     fun `Windows 上 exe 排在垫片前面`() {
+        assumeTrue(TestTools.isWindows, "这条守的是 **Windows 语义**（`.exe` 要排在 `.cmd`/`.ps1` 垫片前面）—— 本机不是 Windows，验不了 ⇒ 跳过 ✓")
         val dir = tmp()
         File(dir, "codex.cmd").writeText("@echo off\n")
         File(dir, "codex.ps1").writeText("# fake\n")
@@ -157,6 +160,7 @@ class CommandLookupTest {
      */
     @Test
     fun `Windows 上垫片要被包进解释器`() {
+        assumeTrue(TestTools.isWindows, "这条守的是 **Windows 语义**（`.cmd`/`.bat`/`.ps1` 垫片要包进解释器）—— 本机不是 Windows，验不了 ⇒ 跳过 ✓")
         assertEquals(
             listOf("cmd.exe", "/c", "C:\\x\\codex.cmd", "app-server"),
             CommandLookup.toSpawnCommand("C:\\x\\codex.cmd", listOf("app-server")),
