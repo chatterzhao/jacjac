@@ -17624,3 +17624,59 @@ private fun connect(endpoint: String, key: String) {
   `service.pid` 和端口都是**最后**才就绪的 ✓ ⇒ **我"检查太早"的毛病又犯了一次** ✗
   （连着两次把"还在启动"读成"卡死" ✓ —— 线程转储证明它正正常常停在 Netty 主循环上 ✓）。
 ```
+
+---
+
+## 三百六十、0.2.0-rc1 发出去了（2026-09-29）
+
+### 一、流程（按 `docs/release-formal.md` §5 走）
+
+```
+① 切冻结线：git checkout -b release/0.2 develop ✓
+② scripts/bump-version.sh 0.2.0-rc1 ✓（三处：app/daemon/client ✓）
+③ 构建 APK ⇒ **实测包内版本** versionName='0.2.0-rc1' / versionCode=200 ✓
+   （发布脚本有一道"包内版本必须等于发布版本"的闸 ✓）
+④ scripts/release.sh 0.2.0-rc1 --app <APK> ✓
+⑤ **装机真跑**：装机 ✓ 自动连上 ✓（执行端日志 `/term attach` ＋ `<- Ping` ✓）
+   界面确认三处 UI 修复都在这个包里 ✓（顶栏只有两条 / 键行两排铺满 / 回车键完整）
+   ⭐ **核心功能端到端**：手机键盘敲 `echo HELLO-FROM-PHONE` ⇒ 按**虚拟键 ↵** ⇒
+     电脑终端真的执行了并回显 `HELLO-FROM-PHONE` ✓✓（截图 `/tmp/type_04_small.png`）
+```
+
+### 二、⭐ 预发布那两处修复都在真实发布里生效了
+
+```
+==> 生成 latest.json
+    ⚠️ 0.2.0-rc1 是**预发布** ⇒ **不更新 latest.json** ✓
+    ✓ latest.json 保持原样（还是上一个正式版 ✓）
+```
+＋ 而**第一次跑时它 exit 1** ✗，原因是"预发布跳过了写、却被后面的对账要求有" ✗ ——
+已修（那 5 条检查加"预发布时跳过" ✓），第二次跑通 ✓。
+
+### 三、判据（两个平台都核过）
+
+```
+✅ GitHub 附件 4/4   → https://github.com/chatterzhao/aircontrol/releases/tag/v0.2.0-rc1
+✅ Gitee  附件 6/4   → https://gitee.com/zhaoquan/aircontrol/releases/tag/v0.2.0-rc1
+   附件：apk / linux zip / windows zip / SHA-256SUMS
+   清理旧 release：已删 v0.1.81（只留最近 3 个 ✓）
+```
+
+### 四、⚠️ 两个要处理的（正式版之前必须解决）
+
+```
+① **公开仓同步失败** ✗（`拉 GitHub 失败 / 拉 Gitee 失败：Please make sure you have
+   the correct access rights and the repository exists.`）——
+   这正是我上一轮改成"先拉再推"的那条路 ✓，而它现在拉不动 ✗。
+   ⚠️ **正式版必须修好它**：`latest.json` 和下载页都在那个公开仓里 ✗。
+② 本地 `dist/public-repo/latest.json` 现在是 **0.1.82** ✗（我手改过的两个**远端**是 0.1.83 ✓）
+   ⇒ 正式版会重新生成成 0.2.0 ✓，但这条链路要盯住（**别让远端被旧值覆盖回去** ✗）。
+
+### 五、另记一个真实的发布工程事实
+
+```
+jpackage **不接受带后缀的版本号** ✗：
+  `Version [2.0-rc1] contains invalid component [0-rc1]` ⇒ **rc 打不出 macOS dmg** ✗
+  （脚本容忍了：zip 与 APK 照常发 ✓）。
+⇒ 正式版 `0.2.0` **没有后缀** ⇒ jpackage 元数据是 `2.0` ✓ 能打 dmg ✓。
+```
