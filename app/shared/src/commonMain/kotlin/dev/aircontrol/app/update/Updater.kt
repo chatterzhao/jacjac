@@ -194,6 +194,14 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
     // 2) 公开源
     var lastDetail = "没有可用的源"
     var sawRateLimit = false
+    // ⚠️⚠️ **两个平台都要问，取最新那个**（2026-09-28 按用户要求改 ✓ ÷ 见 §354）——
+    //   以前是**第一个成功就 return** ✗：Gitee 排在前面 ✓，而**两个平台可能各自滞后**
+    //   （实测：0.1.83 发出去 ÷ Gitee 的 latest.json 还停在 0.1.82 ✗）⇒
+    //   于是**用户看到的、和下载按钮指向的，都是旧的那个** ✗✓。
+    //   ⇒ 现在：两个 raw 文件都问 ✓ ÷ 取**版本最高**的那个 ✓ ÷ **下载链接跟着它走** ✓
+    //     （= "一个平台滞后不影响用户拿到新版本" ✓ ÷ 而 API 那两条仍是兜底 ✓）。
+    var bestOk: UpdateResult.Ok? = null
+    var jsonTried = 0
     for (source in PUBLIC_SOURCES) {
         val client = newClient()
         try {
@@ -262,7 +270,7 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
                         githubUrl?.let { add(DownloadSource("GitHub", it)) }
                     }
 
-                    return UpdateResult.Ok(
+                    val ok = UpdateResult.Ok(
                         latest = version,
                         source = source.name,
                         apkUrl = apkUrl,
@@ -271,6 +279,13 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
                             ?: DOWNLOAD_PAGE,
                         candidates = candidates,
                     )
+                    // ⭐ 记下"目前最高的那个"÷ 而不是立刻 return ✓
+                    val cur = bestOk
+                    if (cur == null || compareVersions(version, cur.latest) > 0) bestOk = ok
+                    jsonTried++
+                    // 两个 raw 文件都问过了 ⇒ 够了（API 是兜底 ÷ 不必每次都打 ✓）
+                    if (jsonTried >= 2) bestOk?.let { return it }
+                    continue
                 }
                 SourceKind.RELEASE_ARRAY, SourceKind.RELEASE_OBJECT -> {
                     val element = Json.parseToJsonElement(body)
@@ -316,6 +331,8 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
             runCatching { client.close() }
         }
     }
+    // 循环走完还没早退（比如某个 raw 文件没答上来）⇒ 把问到的最高那个给出去 ✓
+    bestOk?.let { return it }
     // 全部源都试过了：都被限流才说"频繁"，否则说具体原因
     return if (sawRateLimit) UpdateResult.RateLimited else UpdateResult.Failed(lastDetail)
 }
