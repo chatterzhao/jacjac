@@ -110,13 +110,31 @@ object DesktopAdmin {
     }
 
     /**
-     * 当前进程是不是从 `.app` 里起来的 ✓；是的话给出**那个启动器**的路径 ✓。
+     * 当前进程是不是从**打包好的应用**里起来的 ✓；是的话给出**那个启动器**的路径 ✓。
      *
-     * 判据和 [StatusWindow.restartSelf] 一致 ✓（`…/Xxx.app/Contents/MacOS/…` ✓）——
-     * 两处用同一套判据 ✓，免得一个认得、另一个不认得 ✓。
+     * 两套判据（同一件事、两种打包形态 ✓）：
+     *
+     * * **macOS `.app`** ✓：`…/Xxx.app/Contents/MacOS/…` ✓（和 [StatusWindow.restartSelf] 一致 ✓，
+     *   两处用同一套判据 ✓，免得一个认得、另一个不认得 ✓）；
+     * * **Windows jpackage app-image / msi** ✓✓（2026-09-27 补 ✓）：那边没有 `.app` 这层壳 ✓，
+     *   所以走 `jpackage.app-path` ✓ —— **jpackage 的启动器自己会设这个系统属性** ✓，
+     *   指向 `…/AirControl/AirControl.exe` ✓。
+     *
+     * ⚠️ **补这条之前 Windows 上是坏的** ✗✓（真机实测 ✓）：`bundleLauncher()` 只认 `.app` ⇒
+     * 在打包好的 Windows 程序里返回 null ✗ ⇒ 退回 `JavaExecutable.path()` = `runtime\bin\java.exe` ✓
+     * —— 而**那个文件根本不存在** ✗（jpackage 的运行时故意不带头 ✓，实测列过 `runtime\bin\`：
+     * 只有 `server\` 和一堆 dll ✓）⇒ `CreateProcess error=2, 系统找不到指定的文件` ✓
+     * ⇒ 界面出来了、**服务永远起不来** ✗（和当年 macOS 那个坑一模一样 ✓，
+     * 见 [serviceCommand] 里那段注释 ✓ —— 连失败方式都一样：静默 ✓）。
      */
-    fun bundleLauncher(exePath: String = ProcessHandle.current().info().command().orElse("")): String? =
-        Regex("^(.*\\.app)/Contents/MacOS/[^/]+$").find(exePath)?.value
+    fun bundleLauncher(
+        exePath: String = ProcessHandle.current().info().command().orElse(""),
+        appPath: String = System.getProperty("jpackage.app-path").orEmpty(),
+    ): String? {
+        Regex("^(.*\\.app)/Contents/MacOS/[^/]+$").find(exePath)?.value?.let { return it }
+        if (appPath.isNotBlank() && java.io.File(appPath).isFile) return appPath
+        return null
+    }
 
     /**
      * 当前 JVM 的 java 可执行文件路径 ✓（`java.home` 一定是 JDK/JRE 根 ✓）。

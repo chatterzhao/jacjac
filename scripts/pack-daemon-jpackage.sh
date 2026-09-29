@@ -110,31 +110,96 @@ cp "$DIST"/lib/*.dylib "$WORK/input/" 2>/dev/null || true
 cp "$DIST"/lib/*.so    "$WORK/input/" 2>/dev/null || true
 cp "$DIST"/lib/*.dll   "$WORK/input/" 2>/dev/null || true
 
-# vendor 从哪来：优先用刚打的 zip 里的，其次用工作区里的
+# vendor 从哪来 ✓（2026-09-27 改过 ✓，**这条改动是"Windows 不再发 zip"的前提** ✓）
+#
+# 改动前：只认"从刚打好的 zip 里掏" ✗ + 一个永远为空的 `$DIST/vendor` ✓。
+# ⇒ **一旦 Windows 不再产 zip，安装器就会悄悄地少掉 psmux** ✗✓ ——
+#   而它的表现是"装完了说没有 tmux/psmux" ✓（不是报错 ✗），最难查的那一类 ✓。
+#   实测确认过 `daemon/build/install/daemon/vendor/` **是空的** ✓（`installDist` 不管 vendor ✓，
+#   vendor 是 `pack-daemon.sh` 在**它自己的临时 STAGE** 里拷的 ✓）。
+#
+# 现在三级：
+#   ① `$DIST/vendor`（有人手工放了 / 将来 installDist 会管 ✓）
+#   ② 已经打好的 zip 里掏（**CI 与本地旧流程都还有这一步** ✓，保持能用 ✓）
+#   ③ **都没有 ⇒ 请 `pack-daemon.sh` 现捎一份** ✓：它是最懂 vendor 的人 ✓
+#      （素材 / 缓存 / 下载三条路都在它里面 ✓），我们只要它产出的 `daemon/vendor` ✓，
+#      打完就把那个临时 zip 删掉 ✓ —— **用户手上不会多一个 zip** ✓。
 VENDOR=""
-# zip 可能在两处：本地是 build/release/，**CI 里 release.yml 把它放在仓库根目录**。
-for cand in build/release/aircontrol-daemon-*-"$VERSION".zip aircontrol-daemon-*-"$VERSION".zip; do
-    [ -f "$cand" ] || continue
-    unzip -q -o "$cand" 'daemon/vendor/*' -d "$WORK/zip" 2>/dev/null && VENDOR="$WORK/zip/daemon/vendor"
-    break
-done
-if [ -z "$VENDOR" ] && [ -d "$DIST/vendor" ]; then VENDOR="$DIST/vendor"; fi
+if [ -d "$DIST/vendor" ]; then
+    VENDOR="$DIST/vendor"
+    echo "==> vendor 用 ${DIST}/vendor ✓"
+fi
+
 if [ -z "$VENDOR" ]; then
-    echo "⚠️  找不到 vendor（自带 tmux）—— 打出来的包将**不能离线装 tmux**。" >&2
-    echo "    先跑 scripts/pack-daemon.sh $VERSION 生成 zip，或放开 daemon/vendor 目录。" >&2
+    # zip 可能在两处：本地是 build/release/，**CI 里 release.yml 把它放在仓库根目录**。
+    for cand in build/release/aircontrol-daemon-*-"$VERSION".zip aircontrol-daemon-*-"$VERSION".zip; do
+        [ -f "$cand" ] || continue
+        unzip -q -o "$cand" 'daemon/vendor/*' -d "$WORK/zip" 2>/dev/null && VENDOR="$WORK/zip/daemon/vendor"
+        break
+    done
+    [ -n "$VENDOR" ] && echo "==> vendor 从现成的 zip 里掏 ✓"
+fi
+
+if [ -z "$VENDOR" ]; then
+    # ③ 都没有 ⇒ **请 `pack-daemon.sh` 现捎一份** ✓。
+    #
+    # ⚠️ **别指望它产出的那个 zip，我们只要它里面的 vendor** ✓（2026-09-29 改 ✓）：
+    #   上一版是"跑一遍 pack-daemon.sh（它会打 zip）→ 从 zip 里掏 → 删 zip" ✗ ——
+    #   能work ✓，但**每次打安装器都要白打一遍 zip** ✗（CI 上 Windows 已经不产 zip 了 ✓、
+    #   `release.sh` 本地也不产了 ✓ ⇒ 那一步纯粹是浪费 ✓，而它自己还会去下载 tmux/psmux ✓）。
+    #   现在改用**同一个脚本的 `--vendor-only`** ✓：它在临时目录里组装 stage、
+    #   把 vendor 拷进去就停 ✓（不压缩、不产出 zip ✓），我们再把那个目录拿走 ✓。
+    #   ⇒ 一条实现、两种用法 ✓ —— 素材 / 缓存 / 下载那三条路仍然只有它一份 ✓。
+    echo "==> 没有现成的 vendor ⇒ 请 pack-daemon.sh 现捎一份（只组装，不打 zip）"
+    vt="$(mktemp -d)"
+    if bash "$(cd "$(dirname "$0")" && pwd)/pack-daemon.sh" windows-x64 "$VERSION" "$DIST" "$vt" --vendor-only >/dev/null 2>&1 \
+       && [ -d "$vt/daemon/vendor" ]; then
+        VENDOR="$vt/daemon/vendor"
+        echo "==> vendor 已就绪（$(ls "${VENDOR}" 2>/dev/null | tr '\n' ' '))"
+    fi
+fi
+
+if [ -z "$VENDOR" ]; then
+    echo "⚠️  找不到 vendor（自带 tmux / psmux）—— 打出来的包将**不能离线装会话管理**。" >&2
+    echo "    手工放一份到 ${DIST}/vendor，或设 AIRCONTROL_PSMUX_ZIP=<下好的 zip>。" >&2
 fi
 
 # ⚠️ **必须两段式**：直接 `--type dmg` 时 jpackage 自己先建 app-image 再打包，
 # 中间**没有机会把 vendor 放进 Contents/vendor** —— dmg 里的 app **会缺 tmux**，
 # 而且不报错（只表现为"没有 tmux"）。所以：先出 app-image → 放 vendor → 再从它出安装包。
 echo "==> 第 1 段：app-image（这一步要几十秒）"
-rm -rf "$OUT/AirControl.app"
+
+# ⚠️ **不是要 app-image 时，中间产物放临时目录** ✓（2026-09-27 改 ✓）：
+#   原来一律 `--dest "$OUT"` ✗ ⇒ 产 msi 时，`$OUT` 里除了 msi **还会多一个 154MB 的
+#   `AirControl/` 目录** ✓（app-image 的中间产物 ✓）—— 而 `$OUT` 就是**要发出去的产物目录** ✓
+#   （`release.sh` 把它直接交给 `publish-public.sh` ✓）⇒ 那个目录会**跟着一起被发布** ✗
+#   （一个装好的 exe 目录躺在 Release 附件里 ✓，用户不知道那是什么 ✓）。
+#   现在：只要 `--type` 不是 app-image ✓，app-image 就建在临时目录里 ✓，用完即删 ✓。
+if [ "$TYPE" = "app-image" ]; then
+    STAGE="$OUT"
+else
+    STAGE="$WORK/appimage"
+    mkdir -p "$STAGE"
+fi
+rm -rf "$STAGE/AirControl.app" "$STAGE/AirControl"
+
+# ⚠️⚠️ **Windows 上【不加】`--win-console`** ✓✓（2026-09-27 用户定的 ✓）：
+#    jpackage 在 Windows 上默认把启动器打成 **GUI 子系统**（PE `Subsystem=2` ✓，实测 ✓）。
+#    我一度加了 `--win-console` 想让它"双击能看到横幅" ✗ —— 那**方向错了** ✗：
+#    用户的原话是「**我们安装后启动的是需要桌面端，不是终端类型的**」✓✓。
+#    `--win-console` 恰恰是把它变成**终端类型** ✗（双击弹一个黑控制台窗口 ✓，
+#    关掉窗口 = 停服务 ✓）—— 那是 zip 那条路（`daemon.bat`）的行为 ✓，不是安装包的 ✓。
+#    ⇒ 所以这里保持 GUI ✓，缺的那块（**桌面窗口**）由 `StatusWindow` 补 ✓ ——
+#      见下面 `StatusWindow.shouldShow()` 的 Windows 分支 ✓。
+#
+#    ⚠️ 别用"从终端跑有没有输出"当判据 ✗：GUI 子系统**继承了终端的控制台**照样能写 ✓，
+#      所以判据只能看 **PE 头** ✓（自检里有这一条 ✓）。
 "$JPACKAGE" --type app-image \
     --name AirControl \
     --input "$WORK/input" \
     --main-jar daemon.jar \
     --main-class dev.aircontrol.daemon.MainKt \
-    --dest "$OUT" \
+    --dest "$STAGE" \
     --app-version "$JPKG_VERSION" \
     # ⚠️ **不要再加 `-Dapple.awt.UIElement=true`** ✗（2026-09-23 去掉）：
     #    它在 macOS 上的含义是"**没有 Dock 图标、没有菜单栏、不显示窗口**" ✓ ——
@@ -148,16 +213,24 @@ rm -rf "$OUT/AirControl.app"
 #
 # ⚠️ 我第一版写死了 macOS 的 `.app`，于是 Linux/Windows 上第二段直接失败：
 #     Error: App image directory ".../AirControl.app" does not exist
-# 实际布局：
-#   macOS            → AirControl.app/Contents/app/*.jar  → vendor 放 Contents/vendor
-#   Linux / Windows  → AirControl/lib/app/*.jar           → vendor 放 lib/vendor
-# （依据是 TmuxInstaller.bundledTarball：它从 **jar 的上一级的上一级** 找 vendor。）
-APP_DIR="$OUT/AirControl.app"
-[ -d "$APP_DIR" ] || APP_DIR="$OUT/AirControl"
+#
+# ⚠️⚠️ **2026-09-27 补上 Windows 那一行** ✗✓（实测踩到 ✓）：
+#    下面原来只有 macOS 与 `lib/app` 两条 ✗，而 **Windows 的布局是第三条** ✓：
+#      实测 jpackage 在 Windows 上把 jar 放在 **`AirControl/app/*.jar`** ✓（不是 `lib/app` ✓）
+#      → 两条都不匹配 ⇒ `VENDOR_DIR=""` ⇒ 打出一句"认不出 app-image 的布局" ✓
+#      → **psmux 没进包** ✗✓（147M 的 exe 装出来会说"没有 tmux/psmux" ✓，而且不报错 ✓）。
+#    实际布局（`TmuxInstaller.bundledTarball` 的判据是 **"jar 的上一级的上一级"** ✓）：
+#      macOS   → AirControl.app/Contents/app/*.jar → vendor 放 Contents/vendor ✓
+#      Windows → AirControl/app/*.jar              → vendor 放 AirControl/vendor ✓
+#      Linux   → AirControl/lib/app/*.jar          → vendor 放 lib/vendor ✓
+APP_DIR="$STAGE/AirControl.app"
+[ -d "$APP_DIR" ] || APP_DIR="$STAGE/AirControl"
 if [ -d "$APP_DIR/Contents/app" ]; then
     VENDOR_DIR="$APP_DIR/Contents/vendor"
 elif [ -d "$APP_DIR/lib/app" ]; then
     VENDOR_DIR="$APP_DIR/lib/vendor"
+elif [ -d "$APP_DIR/app" ]; then
+    VENDOR_DIR="$APP_DIR/vendor"
 else
     VENDOR_DIR=""
 fi
@@ -204,21 +277,81 @@ fi
 # ③.5 安装器形态（dmg/pkg/msi/deb…）从**刚修好的** app-image 出，这样 vendor 一定在里面
 if [ "$TYPE" != "app-image" ]; then
     echo "==> 第 2 段：从上面的 app-image 出 ${TYPE}"
+
+    # ⚠️⚠️ **Windows 的 msi 必须加 `--win-per-user-install`** ✓✓（2026-09-27 实测 ✓）：
+    #   不加的话 jpackage 产出的那个 msi 是 **`ALLUSERS=1`（机器级安装）** ✓ ——
+    #   实测（非提权 shell，静默装）**直接失败** ✗：
+    #     `Error 1925. You do not have sufficient privileges to complete this installation
+    #      for all users of the machine. Log on as administrator and then retry.`
+    #     `MSI_LUA: Installation UI level is silent, no credential elevation is possible`
+    #   我又试了强行 `ALLUSERS=""` 降级 ✗ —— 还是失败 ✓，只是换了个说法：
+    #     `Error 1303. The installer has insufficient privileges to access this directory:
+    #      C:\Program Files\AirControl.` ✓
+    #   （因为机器级安装的目标目录就是 `C:\Program Files\AirControl` ✓。）
+    #
+    #   ⇒ 加 `--win-per-user-install` 之后**装到用户目录、不要管理员** ✓✓，
+    #     双击 msi 就能装完 ✓ —— 这对"用户自己从 Release 页下下来装"是**决定性**的 ✓：
+    #     我们的用户多半不是管理员 ✓，让他们去提权等于把功能砍掉一半 ✗。
+    #     （代价：装的是当前用户 ✓，别的用户看不到 ✓ —— 对"执行端装在自己机器上"正合适 ✓。）
+    #
+    #   ⚠️ 顺带：`--win-menu` 给开始菜单项 ✓（不然装完了在开始菜单里找不到 ✗ ——
+    #     "装了个寂寞"是 Windows 用户最直接的差评来源 ✓）。
+    WIN_ARGS=()
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*)
+            case "$TYPE" in
+                msi|exe)
+                    WIN_ARGS=(--win-per-user-install --win-menu)
+                    # ⚠️ **元数据必须给** ✓✓（2026-09-27 实测 ✓）：不给 `--vendor` / `--description` 时，
+                    #    jpackage 写进去的是 `Manufacturer = 未知` ✓ ⇒ 实测后果有两个，都很难看 ✓：
+                    #      ① 开始菜单里那个文件夹叫 **`未知`** ✓（`…\Start Menu\Programs\未知\AirControl.lnk` ✓）
+                    #      ② 「应用和功能」里那一列写着 **`Publisher: 未知`** ✓
+                    #    —— 用户装完看到的就是"这软件是谁发的都不知道" ✗。
+                    #    ⚠️ 注意 `--description` 在这个 JDK 上**不在 `--help` 里但被接受** ✓（实测 ✓）；
+                    #      给之前先确认它不是空串 ✓（空的话宁可不传 ✓，免得 jpackage 报错 ✓）。
+                    WIN_ARGS+=(--vendor "AirControl")
+                    WIN_ARGS+=(--description "AirControl 执行端：手机连这台电脑的终端 / 画面 / 文件")
+                    ;;
+            esac
+            ;;
+    esac
+
     "$JPACKAGE" --type "$TYPE" \
         --name AirControl \
         --app-image "$APP_DIR" \
         --dest "$OUT" \
-        --app-version "$JPKG_VERSION"
+        --app-version "$JPKG_VERSION" \
+        "${WIN_ARGS[@]+"${WIN_ARGS[@]}"}"
 fi
 
-# ③.6 产物改名成**产品版本**：jpackage 只能把 `1.52` 写进文件名，
-# 而用户认的是 `0.1.52` —— 不改名的话，下载页上会有两个对不上的版本号。
+#   ⚠️ 本机架构（不跟 SLUG 走 ✗）：SLUG 是**调用者给的标签** ✓，而这里要的是"**这份产物跑在什么架构上**" ✓
+#      —— jpackage **不能交叉编** ✓，所以后者就是本机 ✓。两个来源分开写，免得哪天 SLUG 传了别的还照抄 ✓。
+case "$(uname -m)" in
+    arm64|aarch64) ARCH_TAG="arm64" ;;
+    x86_64|amd64)  ARCH_TAG="x64"   ;;
+    *)             ARCH_TAG="$(uname -m)" ;;
+esac
+
+# ③.6 产物改名成**产品版本 + 行业命名** ✓（2026-09-27 改 ✓）：
+#   · `jpackage` 只会把 `1.52` 写进文件名 ✓，而用户认的是 `0.1.52` ✓（不改名就有两个对不上的版本号 ✓）；
+#   · **命名按行业习惯** ✓✓（用户点名要的 ✓）：
+#       `.msi` / `.dmg` / `.deb` **本身就已经说明了操作系统** ✓ ⇒ OS 前缀是**冗余**的 ✗
+#       （`AirControl-0.1.82-windows-x64.msi` 里的 `windows` 一个字节的信息量都没有 ✓）。
+#     ⇒ Windows：`AirControl-<版本>-x64.msi` / `AirControl-<版本>-arm64.msi` ✓
+#        用 **`x64` / `arm64`** 而不是 `amd64` / `aarch64` ✓ —— Windows 这一侧的通行叫法是前者 ✓
+#        （微软的 RID 是 `win-x64` / `win-arm64` ✓，GitHub / winget 上的 Windows 包也这么写 ✓；
+#          `amd64` / `aarch64` 是 Debian / Linux 那边的习惯 ✓，用在 msi 上反而显得生 ✓）。
+#     · macOS 那两个**故意不动** ✗✓：`macos11+-silicon` / `macos11+-intel` 是**已经在用的发布名** ✓
+#       （用户手上的下载链接、更新检查都指着它 ✓）—— 改名要**单独一轮**、并且要和 Mac 那条线对齐 ✓，
+#       不跟 Windows 这次一起动 ✓（改发布名不能让用户下到 404 ✓）。
 if [ "$TYPE" != "app-image" ]; then
     for f in "$OUT"/AirControl-"$JPKG_VERSION".*; do
         [ -f "$f" ] || continue
         ext="${f##*.}"
-        # 名字里带平台 slug —— 见上面 SLUG 的注释（不带就会互相覆盖）
-        if [ -n "$SLUG" ]; then
+        if [ "$ext" = "msi" ]; then
+            # Windows：`.msi` 已经说明平台 ✓ ⇒ 只留架构 ✓。
+            target="$OUT/AirControl-${VERSION}-${ARCH_TAG}.${ext}"
+        elif [ -n "$SLUG" ]; then
             # 安装器名跟 zip 一套规矩 ✓：`macos11+-silicon` / `macos11+-intel` ✓（见 pack-daemon.sh 的注释 ✓）
             case "$SLUG" in
                 macos-arm64) nice="macos11+-silicon" ;;
@@ -231,10 +364,31 @@ if [ "$TYPE" != "app-image" ]; then
         fi
         mv "$f" "$target"
         echo "==> 产物：$(basename "$target")"
+
+        # ⚠️⚠️ **msi 的开始菜单目录名要修** ✓✓（2026-09-27 实测 ✓）：
+        #   实测装完是 `…\Start Menu\Programs\未知\AirControl.lnk` ✗ —— 而查 MSI 自己的
+        #   `Directory` 表，**那个 `DefaultDir` 字面就是 `未知`** ✓（不是我们写的 ✗，报告出来的 ✓）。
+        #   根因：jpackage 只声明 `ProductLanguage=1033`（英文）✓，而 **WiX v3 的本地化字符串
+        #   在这台中文 Windows 上取不到** ✓ ⇒ 落成 `未知` ✓。
+        #   「只给 `--vendor`」改不掉它 ✗（那改的是 `Manufacturer` ✓，已生效 ✓）。
+        #   ⇒ 所以在这一步（**我们本来就在改产物名** ✓）顺手改 MSI 的表 ✓，脚本自己会读回校验 ✓。
+        #   pywin32 不在 / 不是 msi ⇒ 脚本打一句"跳过"就过 ✓，**绝不因此让打包失败** ✗。
+        case "$target" in
+            *.msi)
+                # ⚠️ `$REPO_ROOT` 这个变量在本脚本里**不存在** ✗（我第一版顺手写了它 ✓ ——
+                #    本脚本只在开头 `cd "$(dirname "$0")/.."` ✓，没有那个变量 ✓）。
+                #    按脚本自身位置算绝对路径 ✓，别依赖调用者的当前目录 ✓。
+                if command -v python3 >/dev/null 2>&1; then
+                    _script_dir="$(cd "$(dirname "$0")" && pwd)"
+                    python3 "$_script_dir/fix-msi-menu.py" "$target" "AirControl" \
+                        || echo "    ⚠️ 开始菜单目录名没改成（不影响安装本身 ✓；见那个脚本的注释 ✓）"
+                fi
+                ;;
+        esac
     done
 fi
 
-# ④ **自检：位置放错了不会报错，只会静默地"没有 tmux"** —— 所以这里必须验
+# ④ **自检：位置放错了不会报错，只会静默地"没有 tmux / 没有 psmux"** —— 所以这里必须验
 if [ -d "$APP_DIR" ]; then
     echo "==> 自检（app-image 在 ${APP_DIR}）"
     if [ -d "$APP_DIR/Contents/runtime" ] || [ -d "$APP_DIR/runtime" ]; then
@@ -242,10 +396,56 @@ if [ -d "$APP_DIR" ]; then
     else
         echo "    ❌ 没有自带运行时" >&2
     fi
-    if [ -n "$VENDOR_DIR" ] && ls "$VENDOR_DIR"/tmux-*.tar.gz >/dev/null 2>&1; then
-        echo "    ✓ 自带 tmux 在 $VENDOR_DIR"
+    # ⚠️ **Windows 那份捎的是 psmux 的 zip，不是 tmux 的 tar.gz** ✗✓（2026-09-27 修 ✓）：
+    #    原来只数 `tmux-*.tar.gz` ✓ ⇒ Windows 上**明明放对了也照报"没找到"** ✗
+    #    （实测：修好布局之后，"放对了"与"那句红字"会同时出现 ✓ —— 那种自检比没有还坏 ✗）。
+    if [ -n "$VENDOR_DIR" ] && [ -d "$VENDOR_DIR" ]; then
+        # ⚠️⚠️ **`ls` 匹配不到文件 ⇒ 整条管道失败 ⇒ `set -e` 把脚本带走** ✗✓（2026-09-27 实测 ✓，踩了两次 ✓）：
+        #   第一次写成 `tmux_n="$(ls … | wc -l | tr -d ' ')"` ✗ ⇒ Windows 上（本来就没有 tmux 包 ✓）
+        #   脚本**在自检中途退出、退出码 2** ✓，而且只打了一半自检（"✓ 自带运行时在"之后戛然而止 ✓），
+        #   看着像"打包脚本坏了" ✗ —— 其实是自检自己 ✗。
+        #   第二次我加了 `2>/dev/null` ✗ —— **没用** ✓：失败的不是 stderr 有没有输出，
+        #   而是 `ls` 的**退出码** ✓，而 `set -o pipefail` 让它在管道里**照样决定整条的成败** ✓✓。
+        #   ⇒ 真正的修法是 `|| true` 收尾 ✓（计数在"没有匹配"时本来就该是 0 ✓）。
+        tmux_n="$(ls "$VENDOR_DIR"/tmux-*.tar.gz 2>/dev/null | wc -l | tr -d ' ' || true)"
+        psmux_n="$(ls "$VENDOR_DIR"/psmux-*.zip    2>/dev/null | wc -l | tr -d ' ' || true)"
+        if [ "${tmux_n:-0}" -gt 0 ]; then
+            echo "    ✓ 自带 tmux 在 ${VENDOR_DIR}（${tmux_n} 个包）"
+        fi
+        if [ "${psmux_n:-0}" -gt 0 ]; then
+            echo "    ✓ 自带 psmux 在 ${VENDOR_DIR}（${psmux_n} 个包）"
+        fi
+        if [ "${tmux_n:-0}" = 0 ] && [ "${psmux_n:-0}" = 0 ]; then
+            echo "    ⚠️  vendor 目录在（${VENDOR_DIR}）但里面没有 tmux/psmux 包（离线装会用不了）" >&2
+        fi
     else
-        echo "    ⚠️  没找到自带 tmux（离线装 tmux 会不可用）" >&2
+        echo "    ⚠️  没找到 vendor 目录（离线装 tmux / psmux 会不可用）" >&2
+    fi
+
+    # ⚠️ **Windows：这里只报"是不是终端类型"，不当成败判据** ✓✓（2026-09-27 改 ✓）。
+    #
+    #   我第一版把它写成"Subsystem=2 ⇒ ❌ 加 --win-console" ✗ —— 那是把**方向搞反了** ✗：
+    #   用户的原话是「安装后启动的**需要桌面端，不是终端类型**」✓✓ ⇒
+    #   **GUI（Subsystem=2）正是要的那个** ✓，加 `--win-console` 反而是错的方向 ✗。
+    #   这一条自检真正该防的是"**我以为它是 GUI，结果它是控制台**" ✗（那才是双击弹黑框 ✓）⇒
+    #   所以两种都只是**如实报出来** ✓，让人一眼看到装出来的是哪种 ✓。
+    if [ -f "$APP_DIR/AirControl.exe" ]; then
+        if command -v python3 >/dev/null 2>&1; then
+            subsys="$(python3 - "$APP_DIR/AirControl.exe" <<'PY'
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+off = struct.unpack_from("<I", b, 0x3C)[0]
+print(struct.unpack_from("<H", b, off + 24 + 68)[0])
+PY
+)"
+            case "$subsys" in
+                2) echo "    ✓ AirControl.exe 是桌面程序（PE Subsystem=2：双击不弹控制台，界面由状态窗口给）" ;;
+                3) echo "    ℹ️  AirControl.exe 是控制台程序（PE Subsystem=3：双击会弹一个黑窗口）" ;;
+                *) echo "    ⚠️  认不出 AirControl.exe 的子系统（读到 ${subsys}）" >&2 ;;
+            esac
+        else
+            echo "    （没有 python3，跳过启动器子系统自检）"
+        fi
     fi
     du -sh "$APP_DIR" 2>/dev/null | awk '{print "    体积：" $1}'
 fi

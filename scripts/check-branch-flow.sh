@@ -1,51 +1,156 @@
 #!/usr/bin/env bash
-# 平台分支必须包含 main 的一切 —— **"main 有的自己一定要有"** ✓（2026-09-26 用户定的规矩 ✓）。
+# 分支链条守卫：`main ⊆ develop ⊆ 每条平台线` ✓（见 CONTRIBUTING.md §3.1 ✓）。
 #
 # 为什么值得单独一条守卫 ✓：
-#   这套工作方式里 **main 是集成分支** ✓（只在验证通过后往里并、并完就推两个远程 ✓），
-#   而**日常开发在 dev 那条 worktree 上** ✓。于是出现一个**只在热修复时才会踩的坑** ✗：
-#   出了急事直接在 main 上改、改完推走 ✓ —— 而**那几个提交【不在 dev 上** ✗，
-#   接着在 dev 上干活就会**把那个修复悄悄丢掉** ✗（等下次并回 main 时才发现 ✓，或者更糟：没发现 ✓）。
-#   ⇒ 所以把"main ⊆ dev"变成**一条会红的检查** ✓，而不是一句要人记住的话 ✓。
+#   出急事时容易直接在 `main` 上改、推走 ✓ —— 而**那几个提交不在 `develop` 和平台线上** ✗，
+#   接着在平台线干活就会**把它悄悄丢掉** ✗（等下次合回时才发现 ✓，或者更糟：没发现 ✓）。
+#   发版与急修都要求"**同时合回两边**" ✓ —— 这条守卫就是那句话的机器版 ✓。
 #
-# 判据用 `merge-base --is-ancestor` ✓ —— 它问的正是"main 的每个提交是不是都在 dev 的历史里" ✓，
+# 判据用 `merge-base --is-ancestor` ✓ —— 它问的正是"上游的每个提交是不是都在下游的历史里" ✓，
 # 而不是比较文件内容 ✗（内容相同但历史分叉，照样是"没合" ✗）。
+#
+# ⚠️⚠️ **2026-09-27 修掉两处「假绿」** ✓✓（Windows 那台上实测出来的 ✓；改链条模型时一并移植过来 ✓）：
+#
+#   ① **别的分支名，在你这台的 worktree 里可能压根不存在** ✗：
+#      `refs/heads/...` 是**按 worktree 分的** ✗（每个 worktree 各一套 ✓），
+#      只有 `refs/remotes/...` 是共享的 ✓。⇒ 原来那句"没有 X 分支 ⇒ 跳过 ✓"
+#      在 **Windows 上对 `feat/macos-linux` 与 `develop` 恒成立** ✗✗ ——
+#      于是守卫**一次都没真跑过** ✓（实测：改前两个 worktree 都打"跳过"并 exit 0 ✓）。
+#      ⇒ 现在：**本地分支优先，没有就退到 `refs/remotes/origin/<同名>`** ✓；
+#        两个都没有才算"这条分支还不存在" ✓（那才是真不适用 ✓）。
+#   ② **基准拿的是「本地 main / 本地 develop」** ✗：Windows 那份 worktree 的 `main`
+#      落后 `origin/main` **784 个提交** ✓（实测 ✓），于是 `is-ancestor(main, …)` 白送真 ✗。
+#      **基准过期，判据就是装饰** ✗。⇒ 一律优先 **`origin/<那条上游>`** ✓（顺手 fetch 刷新 ✓，
+#        拉不动就用现有那份并明确标一句 ✓）。
+#
+#   ⚠️ 并且**把实际比的是哪两个 ref 打出来** ✓ —— 不然下次又是"看着绿、其实没跑" ✗。
+#
+# ⚠️ **2026-09-27 第二处修正：本机那条线硬判、另一条线只提示** ✓。
+#   原来（单线模型时）默认恒查 `feat/macos-linux` ✓ ⇒ **Windows 上恒红** ✗，
+#   而**我这台该看的那条其实是绿的** ✓。**一条恒红的检查和一条恒绿的一样坏** ✗：
+#   都会被当成"噪音"划过去 ✓。⇒ 判据分两层：
+#     · **本机那条线**（`feat/windows` / `feat/macos-linux`，按 `OSTYPE` 认，可被
+#       `PLATFORM_BRANCH` 覆盖）落后上游 ⇒ **红** ✓（这条我改得了 ✓）；
+#     · **另一条线**落后上游 ⇒ **只报一行 ℹ️** ✓（它得由那台机自己 merge ✓，
+#       在这儿红它既改不了、也拦不住我这边的 push ✗）。
+
 set -uo pipefail
 
-cd "$(git rev-parse --show-toplevel)" 2>/dev/null || exit 0
-
-DEV="${PLATFORM_BRANCH:-feat/macos-linux}"
-
-for b in main "$DEV"; do
-    git rev-parse --verify --quiet "refs/heads/$b" >/dev/null || {
-        echo "  （没有 $b 分支 ⇒ 这套检查不适用，跳过 ✓）"
-        exit 0
-    }
+# 只认 `--repo=<路径>` 这种**显式**写法 ✓：它给自测当挂载点用 ✓（指一个假仓库去验这套判据本身 ✓），
+# 而**不**把位置参数当仓库根 ✗ —— 那样 `check-all.sh` 万一传进来 `--changed` 之类，
+# 就会被误当成路径，检查随即静悄悄地绿 ✗。
+ROOT=""
+for a in "$@"; do
+    case "$a" in
+        --repo=*) ROOT="${a#--repo=}" ;;
+    esac
 done
+[ -n "$ROOT" ] || ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
+[ -n "$ROOT" ] || exit 0
+cd "$ROOT" || exit 0
 
-check_pair() {   # $1=上游 $2=下游
-    up="$1"; down="$2"
-    git rev-parse --verify --quiet "refs/heads/$up" >/dev/null || return 0
-    git rev-parse --verify --quiet "refs/heads/$down" >/dev/null || {
-        echo "  （没有 $down 分支 ⇒ 这条不适用，跳过）"
+DEV="${PLATFORM_BRANCH:-}"
+
+# 取某个分支"最好的那一份" ref ✓：本地分支优先 ✓，没有就退到 origin 上的同名分支 ✓。
+ref_of() {
+    for c in "refs/heads/$1" "refs/remotes/origin/$1"; do
+        if git rev-parse --verify --quiet "$c" >/dev/null; then printf '%s' "$c"; return 0; fi
+    done
+    return 1
+}
+
+# 上游基准：**优先 `origin/<名字>`** ✓（多人多机下这才是共享事实 ✓，见上面②）；
+# origin 上没有就退回光名字 ✓（临时/本地仓库 ✓）。顺手 fetch 刷一下 ✓，拉不动只标一句 ✓。
+base_of() {
+    if git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then
+        # ⚠️⚠️ **这句警告必须走 stderr** ✗✓（2026-09-27 自测当场抓到 ✓）：
+        #   它原来是个裸 `echo` ✓ ⇒ 打到 **stdout** ✓ ⇒ 而本函数的返回值是
+        #   `$(base_of main)` **命令替换**出来的 ✓ ⇒ 警告被**一起吃进 `BASE_MAIN`** ✗✓
+        #   （值变成 `⚠️ 拉 origin/main 失败……\norigin/main` ✓）⇒
+        #   后面 `git rev-parse --verify "$BASE_MAIN"` 当然失败 ✓ ⇒ 整个守卫打
+        #   「（连 main 都没有 ⇒ 这条不适用，跳过 ✓）」并**绿着退出** ✗✓。
+        #   ⇒ **在命令替换里，任何诊断输出都必须去 stderr** ✓。
+        err="$(git fetch --quiet origin "$1" 2>&1)" || \
+            echo "  ⚠️ 拉 origin/$1 失败（用现有那份比 ✓，可能不是最新 ✓）：$(printf '%s' "$err" | head -1)" >&2
+        printf 'origin/%s' "$1"
+    else
+        printf '%s' "$1"
+    fi
+}
+
+# ⚠️ **两个基准各归各** ✗✓（第一版把它们混成一个变量的两条分支 ⇒ 上游被解析错 ✓，
+#    自测的 c 用例当场抓到 ✓，见 `check_pair` 上面那段注释 ✓）。
+BASE_MAIN="$(base_of main)"
+BASE_DEV="$(base_of develop)"
+
+FAIL=0
+
+# $1=上游（名字，用来找 ref） $2=下游（名字） $3=hard|soft
+#
+# ⚠️⚠️ **`ref_of` 是按名字解析的，别把"上游基准"和"下游名字"搞混** ✗✓
+#   （2026-09-27 自测当场抓到 ✓）：第一版我写了 `UP_MAIN=…` / `UP_DEV="$UP_MAIN"` 两个变量 ✓，
+#   结果 `check_pair main develop` 里**上游 `.` 去解析的是 `main`** ✓ ——
+#   而 `main` 本地就在、于是它**比的是本地 main ⊆ develop** ✗✓，
+#   **`origin/main` 那条基准根本没被用上** ✗（c 用例因此假绿 ✓）。
+#   ⇒ 现在只有"下游"走 `ref_of`（本地优先、退远端 ✓），
+#     "上游基线"由 `base_ref` 显式给 ✓ —— 两个概念不共用一个函数 ✓。
+check_pair() {
+    up="$1"; down="$2"; mode="${3:-hard}"
+    up_ref="$4"
+    [ -n "$up_ref" ] || up_ref="$(ref_of "$up")"
+    { [ -n "$up_ref" ] && git rev-parse --verify --quiet "$up_ref" >/dev/null; } || {
+        echo "  （连 ${up} 都没有 ⇒ 这条不适用，跳过 ✓）"
         return 0
     }
-    if git merge-base --is-ancestor "$up" "$down"; then
-        echo "  $up ⊆ $down ✓（$down 另领先 $(git rev-list --count "$up".."$down") 个提交）"
+    down_ref="$(ref_of "$down")" || {
+        if [ "$mode" = soft ]; then
+            echo "  （origin 上也没有 ${down} 这号分支 ⇒ 这条不适用，跳过 ✓）"
+            return 0
+        fi
+        echo "  ✗ **本地和 origin 上都没有 ${down}** ⇒ 这套检查【没跑】，不是"不适用" ✗"
+        echo "     名字写错、或这条线还没建，都会落在这里 ✓ ——"
+        echo "     用 PLATFORM_BRANCH=<你这台在开发的那条线> 跑 ✓，别让守卫静悄悄地绿 ✗。"
+        FAIL=1
+        return 1
+    }
+    if git merge-base --is-ancestor "$up_ref" "$down_ref"; then
+        echo "  ${up} ⊆ ${down} ✓（${up_ref} → ${down_ref}；${down} 另领先 $(git rev-list --count "$up_ref".."$down_ref") 个提交 ✓）"
         return 0
     fi
-    echo "  ✗ $down 落后 $up $(git rev-list --count "$down".."$up") 个提交 —— $up 上有的，$down 没有。"
+    if [ "$mode" = soft ]; then
+        echo "  ℹ️ 另一条线 ${down} 落后 ${up} $(git rev-list --count "$down_ref".."$up_ref") 个提交 ✓（得由那台机 merge 它 ✓，不拦这台）"
+        return 0
+    fi
+    echo "  ✗ ${down} 落后 ${up} $(git rev-list --count "$down_ref".."$up_ref") 个提交 —— ${up} 上有的，${down} 没有。"
     echo "     那几个（最新的在前）："
-    git log --oneline "$down".."$up" | head -5 | sed 's/^/       /'
-    echo "     合一下就行：git merge $up"
+    git log --oneline "$down_ref".."$up_ref" | head -5 | sed 's/^/       /'
+    echo "     比的是 ${up_ref} ⊆ ${down_ref} ✓"
+    echo "     合一下就行：git merge ${up}"
     FAIL=1
     return 1
 }
 
-FAIL=0
-# 链条：main ⊆ develop ⊆ 每条平台线（见 CONTRIBUTING.md §3.1）
-check_pair main develop
-check_pair develop feat/macos-linux
-check_pair develop feat/windows
-[ "$FAIL" = 0 ] && echo "  ✓ 分支链条完整（main ⊆ develop ⊆ 平台线）"
+# 本机那条线：显式指定优先 ✓，否则按平台认 ✓，再否则看哪条本地存在 ✓。
+case "${OSTYPE:-}" in
+    msys*|cygwin*|win32) MINE_DEFAULT=feat/windows ;;
+    *)                   MINE_DEFAULT=feat/macos-linux ;;
+esac
+MINE="$DEV"
+if [ -z "$MINE" ]; then MINE="$MINE_DEFAULT"; fi
+[ "$MINE" = feat/windows ] && OTHER=feat/macos-linux || OTHER=feat/windows
+
+# 链条：main ⊆ develop ⊆ 本机那条线（硬 ✓）；另一条线只提示（soft ✓）—— 理由见文件头第二条 ✓。
+check_pair main develop hard "$BASE_MAIN"
+check_pair develop "$MINE" hard "$BASE_DEV"
+check_pair develop "$OTHER" soft "$BASE_DEV"
+
+# 顺手把"本地 main / develop 有多旧"说出来 ✓ —— 它就是上面②那个坑的现场证据 ✓（但**不算失败** ✗）。
+for b in main develop; do
+    if git rev-parse --verify --quiet "refs/heads/$b" >/dev/null \
+       && ! git merge-base --is-ancestor "origin/$b" "$b" 2>/dev/null; then
+        echo "     ⚠️ 本地 $b 落后 origin/$b $(git rev-list --count "$b".."origin/$b") 个提交 —— 本次比的是 origin/$b ✓（别拿本地那份当基准 ✗）"
+    fi
+done
+
+[ "$FAIL" = 0 ] && echo "  ✓ 分支链条完整（main ⊆ develop ⊆ ${MINE}）"
 exit "$FAIL"

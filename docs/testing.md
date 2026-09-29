@@ -17679,4 +17679,62 @@ jpackage **不接受带后缀的版本号** ✗：
   `Version [2.0-rc1] contains invalid component [0-rc1]` ⇒ **rc 打不出 macOS dmg** ✗
   （脚本容忍了：zip 与 APK 照常发 ✓）。
 ⇒ 正式版 `0.2.0` **没有后缀** ⇒ jpackage 元数据是 `2.0` ✓ 能打 dmg ✓。
+
+---
+
+## 三百六十一、合 `feat/windows` 进 develop（2026-09-29）：**合并本身干净，但闸红了 ⇒ 没落地**
+
+用户：「windows 推了 feat/windows，你看按规范你要怎么做，合并处理冲突然后按 gitflow 分支做」
+
+### 一、事实（都从远端读的，不看本地跟踪引用）
+
+```
+origin/feat/windows  = 3a99b5ae（gitee-mac 同）—— **领先 develop 14 / 落后 1** ✓
+❌ **没有冲突** ✓ —— 因为他们那边已经把 develop 合进过自己的线（694b3460 ✓）⇒
+  这次是干净的：19 个文件 / +1701 / -177 ✓
+带来：Windows 只发 msi（不再发 zip）＋ fix-msi-menu.py ＋ release.yml 的 Windows job
+     ＋ daemon 桌面端两处改动 ＋ 两个测试（StatusWindowShouldShowTest 是新的）
+     ＋ **docs/cross-platform-release.md（新）** ＋ **scripts/test-guard-branch-flow.sh（新，给我上轮
+     改名的那条链条守卫写的测试）** ＋ check-branch-flow.sh / check-all.sh / release.sh 等
+```
+
+### 二、按 gitflow 怎么做（**已在专用分支上做完合并** ✓）
+
+```
+① 从 develop 切专用分支 merge/windows-20260929 ✓
+② 在上面合 feat/windows（无冲突）✓ ⇒ 提交 6c223aaa ✓
+③ **不直接落 develop** ✗ —— 先过闸（见下）✓
+④ 落 develop 用 `--ff-only` ✓；⑤ 之后再让 feat/macos-linux 接上 develop ✓；
+⑥ push 先 GitHub 后 Gitee ✓
+```
+
+### 三、⚠️ 闸红了（所以停在这一步）
+
+```
+`./gradlew :daemon:installDist :daemon:test` ⇒ **5 个失败 ＋ 卡住** ✗
+  · AcpWiringE2ETest × 3（都在 `AcpWiringE2ETest.kt:214`）
+  · CommandLookupTest × 2（Windows 相关，`:160` / `:124`）
+  · 而 gradle 跑了 **16 分 50 秒、CPU 0.1%** ⇒ **不是慢，是挂住了** ✗✓
+  ⇒ 判定：**这一步没过**，所以合并**没有落进 develop** ✓（规矩：闸红了不往下走 ✓）
+```
+
+### 四、下一轮要做的（写死，别忘）
+
+```
+① **先取基线**：在 `develop`（**合并之前**的 9e6d9bbe）上带超时跑一次 `:daemon:test` ✓ ——
+   因为**我这个会话从来没单独跑过它** ✗，所以"这 5 个失败是不是合并带进来的"**还不知道** ✗。
+   判据：两边同样失败 ⇒ 与我这次合并无关（是既有的，单独记一条）✓；
+        只有合并后失败 ⇒ 是 Windows 那条线带来的，**退回去让他们修** ✓。
+② 查**挂住**是哪个测试（多半是某个 E2E 在等外部进程 ✓）：带 `timeout` 跑 ＋ 看
+   `build/test-results/` ✓。
+③ ⭐ 顺带记一条：测试名在日志里全是 `?????` ✗（中文名被 `LC_ALL=C` 的编码吃掉了 ✓）——
+   而本项目**本来就有**一条 `check-child-io-charset.sh` 在管这类事 ✓ ⇒ 值得看看它为什么没盖住 ✓。
+```
+
+### 五、判据（这一轮的）
+
+```
+✅ 合并无冲突（19 文件 / +1701 / -177）、已提交在专用分支 ✓
+✅ 文档拍板："只有负责人合 develop"（CONTRIBUTING §3.1 第④步 ＋ cross-platform-release.md）✓
+❌ :daemon:test 红（5 失败 ＋ 挂住）⇒ **合并未落 develop** ✗
 ```

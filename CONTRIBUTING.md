@@ -216,9 +216,17 @@ rc 从它打 -> 验完合回 `main` 和 `develop`，在 `main` 上打 tag -> 发
                 git merge develop       # 在自己的线里解，别让别人替你解
                 bash scripts/check-all.sh
 
-④ 合进 develop 平台线验证通过后，才合进 develop：
+④ 交接          ⭐ **平台线推自己的线，到此为止** —— **不要自己合 develop** ✗✓
+                （2026-09-29 用户拍板：「你只是一个开发 Windows 分支的，
+                 按行业规矩谁负责合并到 develop」✓）
+                git push origin feat/<平台> && git push gitee-mac feat/<平台>
+                git request-pull origin/develop origin feat/<平台>   # ← 交接单
+           负责人合     **只有项目负责人**动 develop：
+                git fetch origin --prune
                 git checkout develop && git merge --ff-only feat/<平台>
-                （--ff-only：合不进去说明你的线落后了，回第③步）
+                （--ff-only：合不进去 = 那条线落后了 ⇒ **退回去让它先 `git merge develop`** ✓，
+                 别在 develop 上解冲突 ✗）
+                git push origin develop && git push gitee-mac develop
                 ⚠️ 不是合进 main。main 只在发版时动。
 
 ⑤ push        先 GitHub，后 Gitee（先推权威、后推镜像 ——
