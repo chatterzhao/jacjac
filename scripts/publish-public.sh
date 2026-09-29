@@ -904,6 +904,7 @@ echo "     ⏱  源码泄漏检查（解压 + 扫）：$((${SECONDS:-0} - __g1))
 
 if [ "$SYNC_DOCS" = 1 ]; then
     echo "==> 同步用户文档到公开仓"
+    push_failed=0
     PUBLIC_DIR="${AIRCONTROL_PUBLIC_DIR:-}"
     if [ -z "$PUBLIC_DIR" ]; then
         # 本地：与私有仓平级的克隆；CI：工作区下的临时目录
@@ -943,34 +944,58 @@ if [ "$SYNC_DOCS" = 1 ]; then
         git -C "$PUBLIC_DIR" remote set-url --add --push origin "$GITEE_REMOTE"
     fi
 
-    rsync -a --delete --exclude '.git' "$REPO_ROOT/dist/public-repo/" "$PUBLIC_DIR/"
-    # ⚠️⚠️ **"没改动"不等于"两个远端都有"** ✗✓（2026-09-24 踩到，代价是 GitHub 那份 latest.json
-    # 一直是旧的 ✓，而**本机检查全绿** ✗）。
-    # 经过：先用 `--skip-github` 发了一次 ✓ → 文档同步**提交了**并推到 Gitee ✓；
-    # 之后再用**不带** `--skip-github` 发一次 ✓ → 这一步看到"没改动" ✓ → **直接跳过推送** ✗ →
-    # GitHub 那边永远停在旧版本 ✓✓。教训：**"本地干净"和"远端一致"是两件事** ✓。
-    if git -C "$PUBLIC_DIR" diff --quiet && git -C "$PUBLIC_DIR" diff --cached --quiet; then
-        echo "    文档无变化（**本地**没有新改动 ✓）—— 但仍然要推一次 ✓："
-        echo "      远端可能落后于本地（上一次可能只推了其中一个远端 ✗）"
-        if [ "$DRY_RUN" = 1 ]; then
-            echo "    [dry-run] 未推送"
-        else
-            git -C "$PUBLIC_DIR" push -q origin HEAD 2>&1 | tail -2 | sed 's/^/      /' || true
-            echo "    已推（幂等 ✓）"
+    # ⚠️⚠️ **推之前必须先拉**（2026-09-28 修 ✓ ÷ 见 §353 ÷ 用户指出的 ✓）：
+    #   原来这里**只推不拉** ✗ ⇒ 克隆停在旧的地方 ⇒ 推被拒（`! [rejected]` ✗）÷
+    #   而脚本**不看退出码** ⇒ 还以为推送成功了 ✗ ⇒ `latest.json` 停在旧版本 ✗ ÷
+    #   **手机上的"检查更新"就一直是旧的** ✗✓（0.1.83 那次实测：线上还是 0.1.82 ✗）。
+    #
+    # ⚠️ **两个远端会各自往前跑**（实测 GitHub c5cffe7 ÷ Gitee a2c8017 ✗）⇒
+    #   **一个提交没法同时快进两边** ✗ ⇒ 所以**每个远端各来一遍**：
+    #     拉它 → 对齐到它的尖 → 灌生成物 → 有改动就提交 → 推 → **从它读回来核对** ✓
+    push_targets=()
+    [ "$SKIP_GITHUB" = 1 ] || push_targets+=("$PUBLIC_REMOTE:GitHub")
+    [ "$SKIP_GITEE" = 1 ] || push_targets+=("$GITEE_REMOTE:Gitee")
+    for t in ${push_targets[@]+"${push_targets[@]}"}; do
+        url="${t%%:*}"; name="${t##*:}"
+        if [ "$DRY_RUN" = 1 ]; then echo "    [dry-run] 跳过 ${name}（未拉未推）"; continue; fi
+        # ① **先拉**（这一步以前没有 ✗ —— 它是这整件事故的根 ✓）
+        if ! git -C "$PUBLIC_DIR" fetch -q "$url" main 2>&1 | tail -2 | sed 's/^/      /'; then
+            echo "    ⚠️ 拉 $name 失败（上面是原文）✗"
+            push_failed=1
+            continue
         fi
-    elif [ "$DRY_RUN" = 1 ]; then
-        echo "    [dry-run] 文档有变化，未推送"
-    else
-        git -C "$PUBLIC_DIR" add -A
-        git -C "$PUBLIC_DIR" commit -q -m "docs: 同步用户文档（${TAG}）"
-        git -C "$PUBLIC_DIR" push -q origin HEAD
-        if [ "$SKIP_GITHUB" = 1 ]; then
-            echo "    文档已推送（**只有 Gitee** —— GitHub 侧待补 ✓）"
-        elif [ "$SKIP_GITEE" = 1 ]; then
-            echo "    文档已推送（**只有 GitHub** —— Gitee 侧待补 ✓）"
-        else
-            echo "    文档已推送（GitHub + Gitee）"
+        git -C "$PUBLIC_DIR" reset --hard -q FETCH_HEAD   # 对齐到该远端此刻的尖
+        # ② 灌生成物（latest.json 等）
+        rsync -a --delete --exclude '.git' "$REPO_ROOT/dist/public-repo/" "$PUBLIC_DIR/"
+        if ! git -C "$PUBLIC_DIR" diff --quiet || ! git -C "$PUBLIC_DIR" diff --cached --quiet; then
+            git -C "$PUBLIC_DIR" add -A
+            git -C "$PUBLIC_DIR" commit -q -m "docs: 同步用户文档（${TAG}）"
         fi
+        local_head="$(git -C "$PUBLIC_DIR" rev-parse HEAD)"
+        # ③ 推
+        if ! git -C "$PUBLIC_DIR" push -q "$url" HEAD:main 2>&1 | tail -3 | sed 's/^/      /'; then
+            echo "    ⚠️ 推 $name 失败（上面是原文）✗"
+            push_failed=1
+            continue
+        fi
+        # ④ **判据永远是对端** ✓：从远端读回来核对（不看本地 ✓）
+        remote_head="$(git -C "$PUBLIC_DIR" ls-remote "$url" refs/heads/main 2>/dev/null | cut -f1)"
+        if [ "$remote_head" = "$local_head" ]; then
+            echo "    ✓ ${name} 已推并核对（远端 = ${local_head}）"
+        else
+            echo "    ⚠️ $name 核对不符：远端 ${remote_head:-<读不到>} ÷ 本地 $local_head ✗"
+            push_failed=1
+        fi
+    done
+
+    # ⚠️⚠️ **失败必须炸出来**（2026-09-28 加 ✓ ÷ 见 §353 ✓）：上面每一处失败都置了
+    #   `push_failed=1` ✓，而**如果不在这儿拦**，脚本会带着"发布成功"的假象退出 0 ✗ ⇒
+    #   于是线上 `latest.json` 停在旧版本 ÷ **而手机上"检查更新"一直说旧版本** ✗✓
+    #   （实测：0.1.83 发出去 ÷ 用户报"还是 0.1.82" ✗）。
+    if [ "$push_failed" = 1 ]; then
+        echo "  ⚠️ 公开仓同步有失败（上面写了是哪个远端）—— **发布不算完成** ✗" >&2
+        echo "     修法：到 $PUBLIC_DIR 里看 'git status -sb'（常见是克隆落后于远端 ✗）" >&2
+        exit 1
     fi
 fi
 
