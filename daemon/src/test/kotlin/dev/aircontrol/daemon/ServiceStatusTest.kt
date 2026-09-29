@@ -8,6 +8,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -139,7 +140,7 @@ class ServiceStatusTest {
         // 1111 活着且端口应答 → 第二个（2222）不许写 ✓
         val ok = ServiceStatus.writeIfFree(
             f, PidRecord(pid = 2222, port = 8080, startedAtMs = 2, version = "0.1.67"),
-            pidAlive = { it == 1111L }, portAnswers = { true },
+            alive = { it.pid == 1111L }, portAnswers = { true },
         )
         assertFalse(ok, "有活实例时必须拒绝 ✓")
         assertEquals(first, ServiceStatus.read(f), "第一个的记录必须原封不动 ✓")
@@ -152,15 +153,63 @@ class ServiceStatusTest {
         val mine = PidRecord(pid = 2222, port = 8080, startedAtMs = 2, version = "0.1.67")
 
         // 1111 已经死了 → 允许接管 ✓（这正是"上次没退干净"之后的正常启动 ✓）
-        assertTrue(ServiceStatus.writeIfFree(f, mine, pidAlive = { false }, portAnswers = { false }), "陈旧记录该被接管 ✓")
+        assertTrue(ServiceStatus.writeIfFree(f, mine, alive = { false }, portAnswers = { false }), "陈旧记录该被接管 ✓")
         assertEquals(mine, ServiceStatus.read(f))
 
         // 记录就是自己的（重启场景里 pid 相同不可能，但逻辑上不该自我拒绝 ✓）
-        assertTrue(ServiceStatus.writeIfFree(f, mine, pidAlive = { true }, portAnswers = { true }), "自己的记录可以刷新 ✓")
+        assertTrue(ServiceStatus.writeIfFree(f, mine, alive = { true }, portAnswers = { true }), "自己的记录可以刷新 ✓")
 
         // 压根没有记录 → 直接写 ✓
         val g = tempFile()
-        assertTrue(ServiceStatus.writeIfFree(g, mine, pidAlive = { true }, portAnswers = { true }))
+        assertTrue(ServiceStatus.writeIfFree(g, mine, alive = { true }, portAnswers = { true }))
         assertEquals(mine, ServiceStatus.read(g))
+    }
+
+    // ── ★★ pid 复用：**"这个 pid 活着"不等于"那个进程是我们的"** ✗✓ ────────────────
+    //
+    // 2026-09-29 在真机上逮到（Windows 上点「一起退出服务进程」之后 ✓）：Windows 没有 SIGTERM ✓，
+    // `ProcessHandle.destroy()` 落到 `TerminateProcess`（硬杀）✓ ⇒ 服务那边的
+    // `addShutdownHook { clearIfOurs(...) }` **一行都不跑** ✓ ⇒ `service.pid` **留在原地** ✓。
+    //
+    // 而那个 pid 一旦被**别的程序**领走 ✓，只问"pid 活着吗"就会答"在跑" ✗ ⇒
+    // 管理端**不起服务** ✗、`Main` 还会 `exitProcess(3)` **拒绝启动** ✗
+    // ⇒ 用户双击之后**屏幕上什么都没有** ✗✓（正是这个项目最怕的那一幕 ✓）。
+    //
+    // 解药：记录里有 `startedAtMs` ✓，跟进程真实启动时刻对一下就识破了 ✓（对不上 = 这个号换人了 ✓）。
+
+    @Test
+    fun `pid 复用被识破：启动时刻对不上就不算我们的`() {
+        val me = ProcessHandle.current()
+        val real = me.info().startInstant().orElse(null)
+        assertNotNull(real, "本进程必须拿得到启动时刻，否则这条验不了 ✓")
+        val now = System.currentTimeMillis()
+
+        assertTrue(
+            ServiceStatus.pidAlive(PidRecord(me.pid(), 8080, real.toEpochMilli(), "x")),
+            "记录里写的就是这个进程的真实启动时刻 → 是我们的 ✓",
+        )
+        assertFalse(
+            ServiceStatus.pidAlive(PidRecord(me.pid(), 8080, now - 3_600_000, "x")),
+            "★ 同一个 pid、但记录说它 1 小时前就起了 —— 那时这个进程还不存在 ✓ ⇒ 号被复用了 ✓",
+        )
+        assertTrue(
+            ServiceStatus.pidAlive(PidRecord(me.pid(), 8080, 0, "x")),
+            "老记录没填 startedAtMs → **不猜**，维持原来的判法 ✓（宁可维持现状，也别凭猜把真在跑的服务判死 ✗）",
+        )
+        assertFalse(ServiceStatus.pidAlive(null), "没有记录不算在跑 ✓")
+        assertFalse(ServiceStatus.pidAlive(PidRecord(-1, 8080, 0, "x")), "非法 pid ✓")
+    }
+
+    /** ★ 这条钉的是**用户看到的那一幕** ✗✓：pid 一被复用，双击就没反应。 */
+    @Test
+    fun `陈旧记录碰上 pid 复用 —— 也必须敢起服务，不许拒绝启动`() {
+        val rec = PidRecord(ProcessHandle.current().pid(), 8080, System.currentTimeMillis() - 3_600_000, "0.2.0")
+        val alive = ServiceStatus.pidAlive(rec)
+        assertFalse(alive, "号被复用了 ⇒ 不算在跑 ✓")
+        assertEquals(Launch.START_SERVICE, ServiceStatus.decide(rec, alive, portAnswers = false), "必须新起一个 ✓")
+        assertFalse(
+            ServiceStatus.shouldRefuseStart(rec, alive, portAnswers = false),
+            "★ 真 bug 的回归守卫：以前这里返回 true ⇒ 拒绝启动 ⇒ 双击后屏幕上什么都没有 ✗",
+        )
     }
 }

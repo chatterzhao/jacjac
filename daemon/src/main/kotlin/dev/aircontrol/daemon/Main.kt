@@ -3922,7 +3922,7 @@ fun main(args: Array<String>) {
         val adminPort = args.getOption("--ws-port")?.toIntOrNull()
         val home = InstanceHome.path()
         val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
-        val alive = rec != null && ServiceStatus.pidAlive(rec.pid)
+        val alive = ServiceStatus.pidAlive(rec)
         val answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
         when (DesktopAdmin.plan(rec, alive, answers)) {
             ServiceStatus.Launch.START_SERVICE -> {
@@ -3956,7 +3956,7 @@ fun main(args: Array<String>) {
             InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
         }
         val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
-        val alive = rec != null && ServiceStatus.pidAlive(rec.pid)
+        val alive = ServiceStatus.pidAlive(rec)
         val answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
         when (ServiceStatus.decide(rec, alive, answers)) {
             ServiceStatus.Launch.ATTACH -> {
@@ -4035,7 +4035,7 @@ fun main(args: Array<String>) {
             println("not running（没有 ${pidFile}）")
             kotlin.system.exitProcess(1)
         }
-        if (!dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec.pid)) {
+        if (!dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec)) {
             // 记录还在、进程没了 ⇒ 这是**过期记录**，顺手清掉（不然下次 status 会说"stale"）
             runCatching { pidFile.delete() }
             println("stale pid=${rec.pid} —— 进程已经不在，记录已清掉")
@@ -4044,11 +4044,11 @@ fun main(args: Array<String>) {
         // 先礼：SIGTERM，给它时间自己收尾（关连接、写日志、退 tmux 子进程）
         ProcessHandle.of(rec.pid).ifPresent { it.destroy() }
         var waited = 0
-        while (dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec.pid) && waited < 10_000) {
+        while (dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec) && waited < 10_000) {
             Thread.sleep(200)
             waited += 200
         }
-        if (dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec.pid)) {
+        if (dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec)) {
             // 后兵：10 秒还不退 ⇒ 强杀，并且**如实说**（别让人以为它是自己退的）
             ProcessHandle.of(rec.pid).ifPresent { it.destroyForcibly() }
             println("强杀 pid=${rec.pid}（它 10 秒内没自己退）")
@@ -4101,7 +4101,7 @@ fun main(args: Array<String>) {
             return
         }
         val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
-        val alive = rec != null && ServiceStatus.pidAlive(rec.pid)
+        val alive = ServiceStatus.pidAlive(rec)
         val answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
         if (DesktopAdmin.plan(rec, alive, answers) == ServiceStatus.Launch.START_SERVICE) {
             DesktopAdmin.startService(InstanceHome.path(), port)
@@ -4117,7 +4117,7 @@ fun main(args: Array<String>) {
     run {
         val early = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
         if (early != null && early.pid != ProcessHandle.current().pid() &&
-            ServiceStatus.shouldRefuseStart(early, ServiceStatus.pidAlive(early.pid), ServiceStatus.portAnswers(early.port))
+            ServiceStatus.shouldRefuseStart(early, ServiceStatus.pidAlive(early), ServiceStatus.portAnswers(early.port))
         ) {
             System.err.println(secondInstanceMessage(early))
             kotlin.system.exitProcess(3)

@@ -233,7 +233,119 @@ CI 那条路**保留代码、但当前不启用**。
 3. **先判平台、再判工具** ✓ —— 反过来的话，macOS 上要 `msi` 会先得到一句
    "找不到 jpackage" ✗，那是**误导** ✓。
 
-### 2.7.1 安装器：**参数还是环境检测？两个都要** ✓（2026-09-27 定 ✓）
+### 2.7.1 装出来的 Windows 安装包长什么样（**用户拿到手的那四件事** ✓ 2026-09-29 补 ✓）
+
+用户 2026-09-29 的原话（四条一起提的 ✓）：
+
+> 「安装过程**没有选择安装位置** ✓，**重装不会记住之前的安装位置**自动选中那个位置 ✓，
+> 另外是**安装或桌面没有图标** ✓，我们打包的 msi 安装后是要有**桌面端**的 ✓。
+> **系统图标您帮我生成合适的** ✓。」
+
+**先摆改前的事实**（不是猜 ✓ —— 是直接在**发出去的 v0.2.0 msi** 上读出来的 ✓）：
+
+```
+$ python3 scripts/fix-msi.py <那份 msi> --report
+    向导对话框：**一张 UI 表都没有** ✗ ⇒ 双击是**全静默安装**（没有向导、没有进度、更没得选目录 ✗）
+    桌面快捷方式：**没有** ✗（装完桌面上找不到 ✗）
+    图标：1 个 JpARPPRODUCTICON(518656 字节)      ← jpackage 自带的默认图标 ✗
+    记住安装位置：**没有** ✗
+```
+
+四条**逐条对上** ✓。根因和修法：
+
+| # | 现象 | 根因（实测 ✓） | 修法 |
+|---|---|---|---|
+| ① | 装的时候没得选目录 | jpackage **不加 `--win-dir-chooser` 时一张 UI 表都不产** ✓（25 张表里没有 `Dialog`/`Control`/`UIText` ✓）⇒ 全静默装 ✓ | 加 `--win-dir-chooser` ✓ |
+| ② | 装完桌面没图标 | `Shortcut` 表只有 1 行、`Directory_` 是 `ProgramMenuFolder` ✓（只有开始菜单 ✓） | 加 `--win-shortcut` ✓ |
+| ③ | 图标是默认那张 | 仓库里**一个图标资源都没有** ✓ ⇒ jpackage 用自带的 ✓ | `scripts/make-icons.py` 生成 ✓ + `--icon` ✓ |
+| ④ | 重装记不住位置 | 见下面单独一段 ✓（jpackage 那条路**从来没接上** ✓） | `scripts/fix-msi.py` 补 3 行表 ✓ |
+
+**改后的判据**（同一份 msi、同一个 `--report` ✓）：
+
+```
+    向导对话框：23 个（有 ⇒ 会问安装位置 ✓）
+    桌面快捷方式：有 ✓
+    开始菜单快捷方式：有 ✓
+    图标：2 个 JpARPPRODUCTICON(440320 字节), icon_696305692(31705 字节)   ← 后者就是我们那张 ico ✓
+    记住安装位置：有 ✓ Software\AirControl\InstallDir → INSTALLDIR ✓
+```
+
+⭐ **`JpARPPRODUCTICON` 是个 PE 可执行文件**（开头 `4d 5a` = `MZ` ✓），**不是图标** ✓ ——
+jpackage 是拿**启动器 exe 本身**当"应用和功能"的图标源 ✓（Windows 从 exe 里抽图标 ✓）。
+所以"图标到底换没换"**不能看那个字节数** ✗，得看**装出来的 exe 里的图标** ✓：
+
+```
+$ [System.Drawing.Icon]::ExtractAssociatedIcon("D:\AC-Test\AirControl.exe")   → 32x32
+（放大看就是蓝底白屏 + 深蓝 >_ 提示符 —— 我们自己那张 ✓）
+桌面快捷方式的 IconLocation → …\Installer\{…}\icon_696305692,0               ← 指的就是它 ✓
+```
+
+#### ★ ④ 为什么"记住安装位置"从来没成功过（两处都坏 ✓）
+
+用 `scripts/msi-tables.py` 读 jpackage 生成的 MSI（原文 ✓，不是猜 ✓）：
+
+```
+RegLocator : Software\AirControl\AirControl\1.82    ← ⚠️ 版本号写死在 key 里 ✗
+AppSearch  : RM_RF48431AECBD69377EA800D62616352F20  ← 搜出来的属性叫这个名字
+Property   : （没有 INSTALLDIR 这一行）
+```
+
+* **key 带版本号** ✗ ⇒ 装 `1.82` 写进 `…\1.82` ✓，升到 `1.83` 时它去读 `…\1.83` ✓
+  —— 那个键**还不存在** ✓ ⇒ 必然读空 ✓（**跨版本记住位置，从来没可能成功** ✗）；
+* **搜出来的东西没人用** ✗ ⇒ `AppSearch` 填的是 `RM_RF…` ✓，而 **`INSTALLDIR` 没有任何一行去赋值** ✓
+  （`Property` 表里没有 ✓，`CustomAction` 里也没有一条 `Type=51` 去设它 ✓）。
+  查清了：`RM_RF…` 只喂给 `WixRemoveFolderEx`（升级时**删掉旧目录树** ✓），**跟"记住位置"不是一回事** ✓。
+
+⇒ `scripts/fix-msi.py` **只增不改**地补三行 ✓（jpackage 自己那套**一行都不动** ✗）：
+
+```
+INSERT Registry   : Software\AirControl  InstallDir = [INSTALLDIR]
+INSERT RegLocator : Signature=ACRememberInstallDir  Root=HKCU  Key=Software\AirControl  Name=InstallDir
+INSERT AppSearch  : Property=INSTALLDIR  ←  ACRememberInstallDir
+```
+
+**为什么这样一定对**（顺序是命门 ✓，两张序列表都核过 ✓）：
+
+```
+   50  AppSearch             ← 先把上次的目录读进 INSTALLDIR ✓（**此时旧版本还在** ✓）
+  798  RemoveExistingProducts ← 升级到这儿才删旧版本（连带删掉旧的那格注册表 ✓）
+ 1000  CostFinalize          ← 目录定案：INSTALLDIR 有值就用它 ✓
+ 5000  WriteRegistryValues   ← 把这次选的目录写回去 ✓（供下一次用 ✓）
+```
+
+**实测判据 ✓✓**（静默装也能验 ✓，因为 `InstallExecuteSequence` 里也有 `AppSearch@50` ✓）：
+
+```
+A) msiexec /i AirControl-0.2.1-x64.msi /qn INSTALLDIR="D:\AC-Test"   → exit 0
+   D:\AC-Test\AirControl.exe ✓   桌面 AirControl.lnk ✓   InstallDir=D:\AC-Test\ ✓
+B) msiexec /i AirControl-0.2.2-x64.msi /qn        （★ **不给 INSTALLDIR**）→ exit 0
+   D:\AC-Test\AirControl.exe ✓   ← ★ **自己回到上次那个目录了** ✓
+   %LOCALAPPDATA%\AirControl   ✗ ← **没有退回默认位置** ✓
+日志原文（它就是机制的现场 ✓）：
+   PROPERTY CHANGE: Adding INSTALLDIR property. Its value is 'D:\AC-Test\'.
+   Dir (target): Key: INSTALLDIR , Object: D:\AC-Test\
+   Executing op: RegRemoveValue(Name=InstallDir,Value=[INSTALLDIR],)   ← 旧版本这时才被移除
+```
+
+#### ⚠️ 一条**必须知道**的副作用：卸载会把**整棵安装目录**删掉 ✓✓（2026-09-29 亲测 ✓）
+
+jpackage 的 msi 里有一个 `WixRemoveFolderEx` ✓（`On=2` = 卸载时 ✓）——
+它拿注册表里记的路径（就是上面那条 `RM_RF…` ✓）**递归强删整个目录树** ✗，**不管那目录里还有什么** ✓。
+
+**我自己就踩了** ✓：上一轮把应用装进了 `D:\aircontroltest`（我的临时目录 ✓，里面还有脚本和日志 ✓），
+一执行卸载 ✓ ⇒ **整个目录被清空** ✓✓（连我写在里面的探测脚本一起没了 ✓）。
+
+⇒ 两条操作约定（**写在这里，因为它一定会再发生** ✓）：
+
+1. ⚠️ **安装位置一定要选一个"只属于 AirControl"的目录** ✓（默认的 `%LOCALAPPDATA%\AirControl` 就是 ✓）
+   —— 选一个装着别的东西的目录，卸载时那些东西**会一起没** ✗。
+2. ⚠️ **测安装器时别把目录和"别的工作"共用** ✗（我踩的就是这条 ✓）。
+
+> ⏭ **待办（没做，如实记 ✓）**：要不要把这条"递归删"改成标准 MSI 的"只删自己装的文件 + 只删空目录" ✓
+> —— 代价是**升级时可能残留旧版本的孤立文件** ✓（那正是 jpackage 用它的原因 ✓）。
+> 两种各有代价 ✓，**没定** ✗；定了再改 `scripts/fix-msi.py`（删 `WixRemoveFolderEx` 那一行即可 ✓）。
+
+### 2.7.2 安装器：**参数还是环境检测？两个都要** ✓（2026-09-27 定 ✓）
 
 | 手段 | 作用 | 为什么不能只有它 |
 |---|---|---|
