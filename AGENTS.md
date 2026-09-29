@@ -5,17 +5,24 @@
 ## 1. 分支（**硬规矩，细节在 [CONTRIBUTING.md §3.1](CONTRIBUTING.md)**）
 
 ```
-main                  集成分支，没人直接开发；【只接受合入】，【只从它打包】
+main                  只放已发布的里程碑；只有 release/* 和 hotfix/* 合进来
+develop               日常集成分支；两条平台线往这里合
 feat/macos-linux      这台 Mac（macOS / Linux / 前端 / App）—— 长期存在
 feat/windows          那台 Windows —— 长期存在
+feat/* fix/* diag/*   短期分支，用完即删
 ```
 
-**五步**：① 在自己那条线上开发 → ② 小步提交（正文说「为什么」）→
-③ **push 前先 `git merge main` 把冲突在自己这边解完** → ④ `git merge --ff-only` 合进 main →
+**日常五步**：① 在自己那条线上开发 → ② 小步提交（正文说「为什么」）→
+③ **push 前先 `git merge develop` 把冲突在自己这边解完** →
+④ `git merge --ff-only` **合进 `develop`**（**不是 main** —— main 只在发版时动）→
 ⑤ **先推 GitHub，后推 Gitee**。
 
+**发版（里程碑）**：`develop` 攒够 → 切 `release/<x.y>` → 冻结期只修 → rc 装机验 →
+合回 `main` 和 `develop` → 在 `main` 打 tag。细节在 [CONTRIBUTING.md §3.1](CONTRIBUTING.md)。
+
 - ⚠️ **「main ⊆ develop ⊆ 平台线」是守卫**：`scripts/check-branch-flow.sh`
-  （已接进 `check-all.sh`）。**它红了就去 `git merge main`**，别绕。
+  （已接进 `check-all.sh`）。**它红了就去 `git merge <它说落后的那个上游>`**，别绕
+  （平台线落后 ⇒ `git merge develop`；`develop` 落后 ⇒ `git merge main`）。
 - ⚠️ **push 被 `.git/hooks/pre-push` 挡下时，不要用 `--no-verify`** ——
   它跑的就是 `scripts/check-all.sh`，**红了就是真有东西没弄好**。
 

@@ -93,6 +93,55 @@ class DesktopAdminTest {
         assertTrue(cmd.contains("service"), "也要显式说明这次是服务 ✓：$cmd")
     }
 
+    /**
+     * **Windows 打包形态（jpackage app-image / msi）也要认得出来** ✓✓（2026-09-27 补，真机实测逼出来的 ✓）。
+     *
+     * 改前 `bundleLauncher()` 只认 `.app` ✗ ⇒ 打包好的 Windows 程序里返回 null ✗ ⇒
+     * 退回 `JavaExecutable.path()` = `runtime\bin\java.exe` ✓ —— 而**那个文件不存在** ✗
+     * （实测列过 `runtime\bin\`：只有 `server\` 与一堆 dll ✓，jpackage 的运行时故意不带头 ✓）
+     * ⇒ `CreateProcess error=2, 系统找不到指定的文件` ✓ ⇒ 界面出来了、**服务永远起不来** ✗✓。
+     *
+     * 判据是 **`jpackage.app-path`** ✓ —— 那是 jpackage 的启动器**自己会设**的系统属性 ✓，
+     * 指向 `…/AirControl/AirControl.exe` ✓（和 macOS 那条用 `ProcessHandle` 是同一个用意 ✓）。
+     */
+    @Test
+    fun `从 Windows 打包的 exe 里起服务也用启动器（不是 runtime 里那个不存在的 java）`() {
+        val exe = java.nio.file.Files.createTempFile("AirControl", ".exe")
+        java.nio.file.Files.writeString(exe, "fake launcher")
+        val cmd = DesktopAdmin.serviceCommand(
+            javaBin = """C:\AirControl\runtime\bin\java.exe""",
+            classpath = "cp",
+            home = Path.of("/h"),
+            port = 18080,
+            session = null,
+            mac = false,
+            bundleLauncher = DesktopAdmin.bundleLauncher(exePath = "", appPath = exe.toAbsolutePath().toString()),
+        )
+        assertEquals(exe.toAbsolutePath().toString(), cmd.first(), "Windows 打包形态也要用启动器 ✓")
+        assertTrue(cmd.contains("service"), "必须显式说明这次跑服务 ✓：$cmd")
+        assertFalse(cmd.contains("-cp"), "走启动器时不该再拼 -cp ✗：$cmd")
+        assertFalse(
+            cmd.any { it.contains("runtime") && it.endsWith("java.exe") },
+            "绝不该用 runtime 里那个不存在的 java ✗（真机 error=2 就是它 ✓）：$cmd",
+        )
+    }
+
+    /** 没有打包痕迹（`jpackage.app-path` 没设 / 指向不存在的文件）⇒ 一律返回 null ✓，别猜 ✗。 */
+    @Test
+    fun `没有打包痕迹时不认启动器`() {
+        assertEquals(null, DesktopAdmin.bundleLauncher(exePath = "", appPath = ""), "空属性 ⇒ null ✓")
+        assertEquals(
+            null,
+            DesktopAdmin.bundleLauncher(exePath = "", appPath = """C:\不存在\AirControl.exe"""),
+            "属性指向不存在的文件 ⇒ null ✓（别把一个跑不起来的路径当启动器 ✗）",
+        )
+        assertEquals(
+            null,
+            DesktopAdmin.bundleLauncher(exePath = "/usr/bin/java", appPath = ""),
+            "普通 java 启动 ⇒ null ✓（走 javaBin 那条路 ✓）",
+        )
+    }
+
     @Test
     fun `端口和会话名没给就不传（别传空值 ✗）`() {
         val cmd = DesktopAdmin.serviceCommand("/j/bin/java", "cp", Path.of("/h"), port = null, session = null, mac = true)

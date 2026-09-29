@@ -154,7 +154,17 @@ jobs:
       # `matrix.slug` 拼名字，而本地 release.sh 拼的是另一套名字 ——
       # **两条路产出的文件名不一样**，于是文档和线上产物对不上。收敛到一份实现后，
       # 名字里该有的 minos（macOS 最低系统版本）两边都有。
-      - name: 打包
+      #
+      # ⚠️⚠️ **Windows 不再产 zip**（2026-09-29 用户定：「改了只出 msi」）：
+      #   它与 `release.sh` 保持一致 ✓（那边 2026-09-27 起 Windows 只出 msi ✓）。
+      #   ⚠️ 这条**不只是少一个产物** ✗✓：`pack-daemon.sh` 在 Windows 上**不只会压缩** ——
+      #   它还是**唯一知道 tmux / psmux 从哪来**的那份实现（仓库素材 / 本机缓存 / 下载 ✓）✓。
+      #   所以打安装器那一步**必须还能拿到 vendor** ✓ ⇒
+      #   给 `pack-daemon.sh` 加了 `--vendor-only` ✓（只组装、不压缩、不产出 zip ✓），
+      #   由 `pack-daemon-jpackage.sh` 自己按需调用 ✓（见那个脚本里的三级查找 ✓）。
+      #   ⇒ 于是"少一个 zip"与"安装器里仍有 psmux"这两件事不冲突 ✓。
+      - name: 打包（zip）
+        if: matrix.slug != 'windows-x64'
         shell: bash
         run: |
           chmod +x scripts/pack-daemon.sh
@@ -165,6 +175,10 @@ jobs:
             "$GITHUB_WORKSPACE"
 
       - uses: actions/upload-artifact@v4
+        # Windows：**不上传 zip**（那边没有 ✓）—— 它的产物是下面那个 msi ✓。
+        # ⚠️ `if-no-files-found` 保持 `error` ✓：万一哪天别的平台打不出 zip ✓，
+        #   那是真出了问题 ✓，不该静默放过 ✗。
+        if: matrix.slug != 'windows-x64'
         with:
           name: daemon-${{ matrix.slug }}
           # 不能用 `aircontrol-daemon-${{ matrix.slug }}-*.zip`：

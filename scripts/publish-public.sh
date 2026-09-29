@@ -616,8 +616,14 @@ shopt -s nullglob
 # ⚠️ 安装器（dmg/deb/msi）也要发 —— 它们是"双击就能装"的那条路。
 # 安全闸对它们走的是**原始内容扫描**那条 fallback：压缩格式只能扫到未压缩的部分，
 # 所以真正的保障是**它们由同一份 installDist 打出来**（那份的 zip 是被完整解开扫过的）。
+# ⚠️⚠️ **安装器的文件名里，版本号后面还可能有别的东西** ✗✓（2026-09-29 实测踩到）：
+#   Windows 那边定的是 `AirControl-<版本>-x64.msi` ✓（版本号后面还有 `-x64` ✗），
+#   而这里原来只匹配 `*-<版本>.msi` ✗ ⇒ **msi 一个都收不进来** ✗✗ ⇒
+#   于是 0.2.0 那次发布"成功"了、四个包也核对了 ✓，**唯独 msi 没上传** ✗
+#   （日志里那句"产物 4 个"就是线索 ✓ —— 本该是 5 个 ✓）。
+#   ⇒ 改成 `*-<版本>*.msi` / `*-<版本>*.deb`：版本号仍必须出现 ✓，后面跟什么都认 ✓。
 ASSETS=("$ART_DIR"/*-"$VERSION".zip "$ART_DIR"/*-"$VERSION".apk \
-        "$ART_DIR"/*-"$VERSION".dmg "$ART_DIR"/*-"$VERSION".deb "$ART_DIR"/*-"$VERSION".msi \
+        "$ART_DIR"/*-"$VERSION".dmg "$ART_DIR"/*-"$VERSION"*.deb "$ART_DIR"/*-"$VERSION"*.msi \
         "$ART_DIR"/SHA-256SUMS)
 shopt -u nullglob
 
@@ -837,7 +843,10 @@ fi
 
     # 防回归：产物里有 Linux 包，latest.json 里就必须有 linux 字段。
     # （这条断言的存在理由就是上一条注释里那个漏 —— 它悄悄漏了好几个版本。）
-    if ls "$ART_DIR"/aircontrol-daemon-linux-*.zip >/dev/null 2>&1; then
+    # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
+    #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
+    #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-linux-*.zip >/dev/null 2>&1; then
         grep -q '"linux"' "$LATEST_JSON" || {
             echo "❌ 产物里有 Linux 包，但 latest.json 里没有 linux 字段" >&2
             exit 1
@@ -851,7 +860,10 @@ fi
     #（见 release.sh 里那行注释 ✓），整段就被跳过 ✓ → 于是"产物名一改、解析写死老写法、
     # `macos` 整条不写"这件事，**从生成到发布一路没人拦** ✗✓。
     # 教训：**断言不要挂在"另一个可选产物存在"这个前提上** ✓ —— 要按"我有什么"来断言 ✓。
-    if ls "$ART_DIR"/aircontrol-daemon-macos*.zip >/dev/null 2>&1; then
+    # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
+    #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
+    #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-macos*.zip >/dev/null 2>&1; then
         grep -q '"macos": *{' "$LATEST_JSON" || {
             echo "❌ 有 macOS 产物，但 latest.json 里没有 macos 字段 —— macOS 用户会拿不到下载链接" >&2
             exit 1
@@ -861,13 +873,19 @@ fi
             exit 1
         }
     fi
-    if ls "$ART_DIR"/aircontrol-app-android*.apk >/dev/null 2>&1; then
+    # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
+    #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
+    #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-app-android*.apk >/dev/null 2>&1; then
         grep -q '"android": *{' "$LATEST_JSON" || {
             echo "❌ 有 APK，但 latest.json 里没有 android 字段" >&2
             exit 1
         }
     fi
-    if ls "$ART_DIR"/aircontrol-daemon-linux*.zip >/dev/null 2>&1; then
+    # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
+    #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
+    #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-linux*.zip >/dev/null 2>&1; then
         grep -q '"linux": *{' "$LATEST_JSON" || {
             echo "❌ 有 Linux 产物，但 latest.json 里没有 linux 字段" >&2
             exit 1
@@ -876,7 +894,10 @@ fi
 
     # 防回归：有 Intel 包就必须有 macosIntel，而且 **`macos` 那条必须是 arm64**。
     # 后者正是踩过的坑 —— 两个包在时 `macos` 会被 glob 顺序里的 x64 覆盖掉。
-    if ls "$ART_DIR"/aircontrol-daemon-macos*-intel-*.zip >/dev/null 2>&1; then
+    # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
+    #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
+    #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-macos*-intel-*.zip >/dev/null 2>&1; then
         grep -q '"macosIntel"' "$LATEST_JSON" || {
             echo "❌ 产物里有 macOS Intel 包，但 latest.json 里没有 macosIntel 字段" >&2
             exit 1
@@ -970,15 +991,26 @@ if [ "$SYNC_DOCS" = 1 ]; then
     #   **一个提交没法同时快进两边** ✗ ⇒ 所以**每个远端各来一遍**：
     #     拉它 → 对齐到它的尖 → 灌生成物 → 有改动就提交 → 推 → **从它读回来核对** ✓
     push_targets=()
-    [ "$SKIP_GITHUB" = 1 ] || push_targets+=("$PUBLIC_REMOTE:GitHub")
-    [ "$SKIP_GITEE" = 1 ] || push_targets+=("$GITEE_REMOTE:Gitee")
+    # ⚠️⚠️ **分隔符不能用 `:`** ✗✓（2026-09-28 我自己栽的 ✓）：URL 里本来就有冒号
+    #   （`git@github-chatterzhao:chatterzhao/aircontrol.git` ✓）⇒ `url="${t%%:*}"`
+    #   会把 URL **截成主机名** ✗ ⇒ fetch 报「Please make sure you have the correct
+    #   access rights and the repository exists.」✗✓（实测：rc 发布时 GitHub 和 Gitee
+    #   **同时**报这句 ✓ —— 两边同时坏，正是"解析错了"的特征 ✓）。改用 `|` ✓。
+    [ "$SKIP_GITHUB" = 1 ] || push_targets+=("$PUBLIC_REMOTE|GitHub")
+    [ "$SKIP_GITEE" = 1 ] || push_targets+=("$GITEE_REMOTE|Gitee")
     # ⚠️ **一个成功就够**（2026-09-28 ÷ 用户的话 ✓）：两个平台各自可能网络抽风 ✓ ⇒
     #   "只成了一个" **不算发布失败** ✓（app 那边两个都查、取最新 ⇒ 用户照样拿到新版 ✓）。
     #   **两个都失败**才真算失败 ✗。所以这里数数 ÷ 而不是见错就炸 ✓。
     push_ok=0
     push_bad=0
     for t in ${push_targets[@]+"${push_targets[@]}"}; do
-        url="${t%%:*}"; name="${t##*:}"
+        url="${t%%|*}"; name="${t##*|}"
+        # 防御：拆出来的必须像个 URL（有 @ 或 /），否则**当场停下**别去 fetch ✗
+        case "$url" in
+            *@*|*/*) ;;
+            *) echo "    ⚠️ 远端地址解析错（'$url' 不像 URL）—— 停下，别拿它去 fetch ✗" >&2
+               push_failed=1; push_bad=$((push_bad + 1)); continue ;;
+        esac
         if [ "$DRY_RUN" = 1 ]; then echo "    [dry-run] 跳过 ${name}（未拉未推）"; continue; fi
         # ① **先拉**（这一步以前没有 ✗ —— 它是这整件事故的根 ✓）
         if ! git -C "$PUBLIC_DIR" fetch -q "$url" main 2>&1 | tail -2 | sed 's/^/      /'; then
@@ -1416,6 +1448,11 @@ fi
         # 而本脚本之后**只会起回 `$PORT`（默认 `8080`）这一个** ✗ ⇒
         # **别人那条就【再也没人拉回来** ✗（**实测踩到：调试用的 daemon 被发布脚本杀掉 ✓**）。
         # ⇒ 现在：**只按端口找** ✓ ÷ 而且**明确说清楚"没动别的"** ✓。
+        # ⚠️ **优先用 `daemon stop`**（2026-09-28 改）✗✓：它会读 `service.pid`（服务自己的自述）
+        #   ⇒ **只停我们那一个** ✓。原来用 `lsof -tiTCP:$PORT | kill` ✗ —— 那会**误杀
+        #   任何**占用这个端口的别的进程 ✓（用户机器上那个端口未必只属于我们 ✓）。
+        #   读不到记录（比如第一次、或手起的）才退回按端口找 ✓。
+        "$DAEMON_BIN" stop --home "${AIRCONTROL_HOME:-$HOME/.aircontrol}" >/dev/null 2>&1 || true
         OLD_PIDS="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)"
         if [ -n "$OLD_PIDS" ]; then
             # shellcheck disable=SC2086
@@ -1434,15 +1471,58 @@ fi
             lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 || break
             sleep 1
         done
+        # 永久连接码（用户 2026-09-28 的要求：「每次打包后就重启正式的，并给出永久连接码」）
+        #
+        # 服务端只存 SHA-256，明文是找不回来的 —— 所以**这个码由本脚本自己记住**：
+        #   AIRCONTROL_PIN（显式给）-> ~/.aircontrol/permanent-pin（上次记下的）-> 新生成一个并存下
+        # 它放在**默认 home** 里（正式那台），而开发用的那个是另一个 home（见 docs/daemon-lifecycle.md）。
+        # ⚠️ 永久码的真实格式是 **6 位混合字符**（大小写字母+数字，60 个字符的字母表），
+        #    不是 6 位纯数字 —— 纯数字只有 10^6 种，太弱（`PermCode.kt:11~33` 有对照表）。
+        #    也**不要自己造**：让执行端自己生成（首次），从它的启动日志里抓下来存住，
+        #    以后每次用存下的那个显式传 `--pin`（同一个码 ⇒ 设备不用重新配对）。
+        #    为什么必须自己存：它只落 SHA-256 的哈希，**明文不可恢复**，
+        #    重启后它只肯说"已有一个"，不会再显示（`PermCode.load()`）。
+        PERM_PIN_FILE="${AIRCONTROL_PIN_FILE:-$HOME/.aircontrol/permanent-pin}"
+        PERM_PIN=""
+        if [ -n "${AIRCONTROL_PIN:-}" ]; then
+            PERM_PIN="$AIRCONTROL_PIN"
+            echo "    永久码：用 AIRCONTROL_PIN 给的那个"
+        elif [ -f "$PERM_PIN_FILE" ]; then
+            PERM_PIN="$(tr -d '[:space:]' < "$PERM_PIN_FILE" | head -c 32)"
+            echo "    永久码：沿用上次记下的（${PERM_PIN_FILE}）"
+        else
+            echo "    永久码：还没有 —— 这次让它自己生成，起来后从日志里抓下来存住"
+        fi
+        if [ -n "$PERM_PIN" ] && ! printf '%s' "$PERM_PIN" | grep -qE '^[0-9A-Za-z]{4,16}$'; then
+            echo "    ⚠️  记下的永久码形状不对（${PERM_PIN}）—— 这次不传，让它自己生成 ✗"
+            PERM_PIN=""
+        fi
+
         # shellcheck disable=SC2086
         nohup "$DAEMON_BIN" --ws-port "$PORT" --session "$SESSION" \
+            ${PERM_PIN:+--pin "$PERM_PIN"} \
             ${APK_IN_DIST:+--apk "$APK_IN_DIST"} > "$LOG" 2>&1 &
         sleep 8
         # ⚠️⚠️ **这里原来会"发布成功却报失败"** ✗✓：`PIN="$(grep …)"` 读不到时 grep 返回 1 ✓，
         # 而本脚本开头是 `set -e` ✗ → **整轮被判失败** ✗（2026-09-23 实测就是这样 ✓：
         # GitHub 7/7 ✓、Gitee 9/7 ✓、latest.json 都写好了 ✓，退出码却是 1 ✗）。
         # 读不到连接码只说明"没抓到那行" ✓，跟发布成不成毫无关系 ✗ → 加 `|| true` ✓。
-        PIN="$(grep -aoE '连接码 [0-9]{4}' "$LOG" 2>/dev/null | tail -1 | grep -oE '[0-9]{4}' || true)"
+        # 首次它自己生成的那个永久码，只在启动日志里出现这一次 ⇒ 抓下来存住
+        if [ -z "$PERM_PIN" ]; then
+            GRABBED="$(grep -aoE '永久连接码[：:] *[0-9A-Za-z]{4,16}' "$LOG" 2>/dev/null | tail -1 | grep -oE '[0-9A-Za-z]{4,16}$' || true)"
+            if [ -n "$GRABBED" ]; then
+                mkdir -p "$(dirname "$PERM_PIN_FILE")"
+                ( umask 077; printf '%s\n' "$GRABBED" > "$PERM_PIN_FILE" )
+                PERM_PIN="$GRABBED"
+                echo "    永久码：抓到并存到 ${PERM_PIN_FILE}（下次起会显式带上它）"
+            else
+                echo "    ⚠️  没抓到永久码（它可能已经有哈希了，只肯说'已有一个'）"
+            fi
+        fi
+        # 码卡是服务端自己写的，权威；读它（**别假设格式**：永久码是混合字符，一次性码是 4 位数字）
+        CARD="${AIRCONTROL_HOME:-$HOME/.aircontrol}/connect.txt"
+        PIN="$(grep -aE '^连接码' "$CARD" 2>/dev/null | tail -1 | grep -oE '[0-9A-Za-z]{4,16}' | head -1 || true)"
+        [ -n "$PIN" ] || PIN="${PERM_PIN:-}"
         # 起没起来，用**端口答不答**来说话 ✓（别只看进程在不在 ✗）
         if curl -s -o /dev/null --max-time 5 "http://127.0.0.1:${PORT}/update"; then
             echo "    ✅ 本机执行端已换成 ${VERSION}"
@@ -1454,12 +1534,13 @@ fi
         TS="$(ifconfig 2>/dev/null | awk '/inet /{print $2}' | grep '^100\.' | head -1)"
         echo
         echo "  ┌────────────────────────────────────────────────┐"
-        printf "  │  连接码    %-35s│\n" "${PIN:-（没读到，看 ${LOG}）}"
+        printf "  │  永久码    %-35s│\n" "${PIN:-（没读到，看 ${LOG}）}"
         echo "  ├────────────────────────────────────────────────┤"
         printf "  │  局域网     %-34s│\n" "${LAN:-（无）}:${PORT}"
         printf "  │  Tailscale  %-34s│\n" "${TS:-（无）}:${PORT}"
         echo "  └────────────────────────────────────────────────┘"
-        echo "  连接码 3 分钟有效、连一次就换。日志：$LOG"
+        echo "  **永久码**：不失效、不用每次重配（换码见 docs/daemon-lifecycle.md）。日志：$LOG"
+        echo "  开发用的那个是另一套（默认 18080 + /tmp 里的 home），和这个正式的各跑各的。"
     elif [ -n "$DAEMON_BIN" ]; then
         echo "（没找到 ${DAEMON_BIN}，跳过重启——先跑 :daemon:installDist）"
     fi

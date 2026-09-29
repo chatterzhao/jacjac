@@ -131,7 +131,7 @@ CI 那条路**保留代码、但当前不启用**。
 | `AirControl-macos11+-silicon-<ver>.dmg` | macOS Apple 芯片 | 双击安装（自带运行时 ✓）；**封条在打包时验过** ✓ |
 | ~~`…macos11+-intel…zip`~~ | macOS Intel | ⚠️ **暂时不发** ✗，见下面的说明 |
 | `aircontrol-daemon-linux-x64-<ver>.zip` | Linux x64 | 屏幕捕获走降级方案；**不含** macOS 的 dylib |
-| `aircontrol-daemon-windows-x64-<ver>.zip` | Windows 10+ | 同上；**不含** dylib |
+| **`AirControl-<ver>-x64.msi`** | **Windows 10+（x64）** | **双击即装、不需要管理员**（按用户装 ✓）；**自带运行时 + psmux** ✓ |
 | `aircontrol-app-android-<ver>.apk` | Android | ⚠️ 当前是 **debug** 包，需要签名 release 包 |
 | `SHA-256SUMS` | — | 用户校验用 |
 
@@ -143,10 +143,29 @@ CI 那条路**保留代码、但当前不启用**。
 > **Gitee 那条要用 `gitee_name()` 把 `+` 转成 `%20`** ✓（不然 **macOS 用户点「检查更新」必然 404** ✗，
 > 而 `macos` 恰好是唯一带 `+` 的文件名 ⇒ **只有 macOS 中招** ✓）。
 
+> ⚠️ **Windows 自 0.1.82 起只发 `.msi`，不再发 zip** ✓（2026-09-27 用户定 ✓）：
+> 那个 zip 要用户自己先装 Java 17 ✓，而 msi 把运行时带上了 ✓ ——
+> 同一个东西发两种形态，只会让人不知道该下哪个 ✗。
+> （**和上面 macOS 那条是同一个道理** ✓：`dmg` 是 zip 的超集 ⇒ 只发 dmg ✓。）
+>
+> **`.msi` 这个后缀本身就说明是 Windows** ✓ ⇒ 名字里**不带 `windows-`** ✓（冗余 ✓），只留架构 ✓：
+> `AirControl-<版本>-x64.msi` / `AirControl-<版本>-arm64.msi` ✓。
+> **架构词用 `x64` / `arm64`** ✓（不是 `amd64` / `aarch64` ✗）：那是 **Windows 这一侧**的通行叫法 ✓
+> （微软自己的 RID 就是 `win-x64` / `win-arm64` ✓，GitHub 与 winget 上的 Windows 包也都这么写 ✓）；
+> `amd64` / `aarch64` 是 Debian / Linux 那边的习惯 ✓，安在 `.msi` 上反而显得生 ✓。
+> ⚠️ Windows 这个名字里**没有 `+`** ✓ —— 所以上面那条 Gitee 直链的坑**不涉及它** ✓
+> （这也是"名字里少一个会变的字符"的额外好处 ✓）。
+
 > **命名**：`macos11+` 里的 `11+` 是"**大于等于 11**"（11 = Big Sur ✓）—— 别写成 `min11` ✗，
-> 那是我们自己的黑话 ✓；`silicon` / `intel` 是大家认的词 ✓（别用 `arm64` / `x64` ✗，那是架构内部叫法 ✓）。
+> 那是我们自己的黑话 ✓；`silicon` / `intel` 是大家认的词 ✓。
 > 数字从原生库的 `LC_BUILD_VERSION` 里读出来 ✓，不靠人记 ✓。命名规则只有
-> `scripts/pack-daemon.sh` 一份实现 ✓，CI 和本地都调它 ✓。
+> `scripts/pack-daemon.sh`（zip ✓）与 `scripts/pack-daemon-jpackage.sh`（安装器 ✓）各一份实现 ✓，
+> CI 和本地都调它们 ✓。
+>
+> ⚠️ **macOS 那两个安装器名故意不动** ✗✓（`macos11+-silicon` / `macos11+-intel` ✓）：
+> 它们是**已经在用的发布名** ✓，用户手上的下载链接与更新检查都指着它 ✓ ——
+> 改名要**单独一轮**、并且要和 Mac 那条线对齐 ✓，不跟 Windows 这次一起动 ✓
+> （改发布名不能让用户下到 404 ✓）。
 >
 > ⚠️ **macOS Intel 暂时不发** ✗（2026-09-24 定的）：`jpackage` 与运行时都**不能跨架构** ✓ ——
 > 本机是 Apple 芯片，打不出 Intel 的自带运行时 ✓；唯一的正道是让 **Intel 的 CI runner**
@@ -167,11 +186,35 @@ CI 那条路**保留代码、但当前不启用**。
 
 （2026-09-26 定 ✓；判定与提示都收在 **`scripts/lib-os.sh`** 一份实现里 ✓。）
 
-| 本机 | 打的 zip | 安装器 | 不打的 |
+| 本机 | 打的包 | 安装器 | 不打的 |
 |---|---|---|---|
 | macOS | `macos-arm64` ✓ + `linux-x64` ✓ + `windows-x64` ✓ | `dmg` | Intel zip（CI 计费问题，见上 ✓） |
 | Linux | 三个 zip 都打 ✓ | `deb` | — |
-| **Windows** | **只打 `windows-x64`** ✓ | `msi`（**要 WiX** ✓，没有就明确跳过 ✓） | **macOS ✓ / Linux 的 zip 一律跳过** ✓ |
+| **Windows** | **一个 zip 都不打** ✓（**只出 msi** ✓，见下 ✓） | `msi`（**要 WiX** ✓；没有就明确说跳过 ✓） | **macOS ✓ / Linux 的 zip 一律跳过** ✓ |
+
+**⚠️ Windows 这条路 2026-09-27 改过** ✓✓（用户定：「windows不再打 zip 包了吧，直接打 msi」✓）：
+
+* **zip 不发了** ✓ —— 理由见 §2 那条（要用户自己装 JDK ✓ / 两种形态让人不知道下哪个 ✓）；
+* 但 **`windows-x64` 这个 slug 还在用** ✓ —— 它现在只喂给打安装器那一步 ✓；
+* ⚠️ **关键的一环**：`pack-daemon-jpackage.sh` 原来只会**从现成的 zip 里掏 vendor** ✗
+  ⇒ 一旦不产 zip，装出来的包就会**静默地少掉 psmux** ✗（表现是"装完了说没有 tmux/psmux" ✓，
+  不是报错 ✗）。现在它会**按需请 `pack-daemon.sh` 现捎一份** ✓、只取 `daemon/vendor` ✓、
+  打完把那个临时 zip 删掉 ✓ —— **用户手上不会多一个 zip** ✓。
+  （实测：`==> 没有现成的 vendor ⇒ 请 pack-daemon.sh 现捎一份` ✓ → `vendor 已就绪（psmux…）` ✓。）
+* 中间产物（那个 154MB 的 app-image 目录）**改放临时目录** ✓：以前它落在产物目录里 ✗，
+  而那个目录是**直接交给发布脚本**的 ✓ ⇒ 一个装好的 exe 目录会躺在 Release 附件里 ✗。
+
+⚠️ **CI 也改成只出 msi 了** ✓（2026-09-29 用户定：「改了只出 msi」✓）——
+`.github/workflows/release.yml` 的 Windows job 里，"打包（zip）"与"上传 zip"两步
+各加了一句 `if: matrix.slug != 'windows-x64'` ✓ ⇒ 两条路（本地 / CI）产出的东西一致了 ✓。
+
+⚠️ **这条不只是少一个产物** ✗✓（改的时候要记住 ✓）：`pack-daemon.sh` 在 Windows 上
+**还是唯一知道 tmux / psmux 从哪来**的那份实现 ✓（仓库素材 / 本机缓存 / 下载那三条路 ✓），
+而它原来只能在"打 zip"这个过程里顺带把 vendor 拷进去 ✓ ⇒
+少打那个 zip 之后，**打安装器那一步得换个办法拿 vendor** ✓ ⇒
+给它加了 **`--vendor-only`** ✓（只组装 stage、把 vendor 拷进去就停，不压缩、不产出 zip ✓），
+由 `pack-daemon-jpackage.sh` 按需调用 ✓（见那个脚本里的三级查找 ✓）。
+⇒ "少一个 zip"与"安装器里仍有 psmux"这两件事就不冲突了 ✓。
 
 **为什么 Windows 不打别的平台** ✓（不是偷懒 ✓）：
 * **linux 包**要捎上 `tmux-*-linux-x86_64.tar.gz` ✓（得从 GitHub 拉 ✓）；
@@ -190,9 +233,36 @@ CI 那条路**保留代码、但当前不启用**。
 3. **先判平台、再判工具** ✓ —— 反过来的话，macOS 上要 `msi` 会先得到一句
    "找不到 jpackage" ✗，那是**误导** ✓。
 
-**判据** ✓（真跑过 ✓）：Windows 上 `scripts/release.sh 0.1.80 --dry-run` →
-`⏭ 跳过：macOS / Linux 的 zip` ✓ + `⏭ Windows 上打 msi 需要 WiX…` ✓ →
-产物目录里**只有** `aircontrol-daemon-windows-x64-0.1.80.zip` ✓ + `SHA-256SUMS` ✓。
+### 2.7.1 安装器：**参数还是环境检测？两个都要** ✓（2026-09-27 定 ✓）
+
+| 手段 | 作用 | 为什么不能只有它 |
+|---|---|---|
+| **环境检测**（默认 ✓） | 有没有 `jpackage` / WiX / `hdiutil` —— 没有就是**物理上打不出来** ✓ | 只靠它 ⇒ "**要不要发安装器**"由"我这台机器装了什么"替你决定 ✗，而这在产物上看不出来 ✗（Release 照样成功 ✓、`SHA-256SUMS` 照样自洽 ✓，只是少一个文件少一行 ✓） |
+| **`--with-installer`** ✓ | **这一版必须有安装器**：要不到就 `exit 1`、**不许发** ✗ | 只靠它 ⇒ 每台机器都得多打一个参数 ✓，忘了就又回到上一条 ✗ |
+
+**做法**：默认**保持自动检测** ✓，但**在开工之前就把结论说出来** ✓
+（`==> 这一版会有安装器：msi` ✓ / `⚠️ 这一版不会有安装器（msi）：<为什么>` ✓
+＋告诉你怎么补 ✓）；要"不许缺"就加 `--with-installer` ✓。
+
+**判据**（都真跑过 ✓，2026-09-27 ✓）：
+```
+$ scripts/release.sh 0.1.82 --dry-run --with-installer            # 有 WiX
+  ==> 这一版会有安装器：msi（自带运行时）
+  ==> 没有现成的 vendor ⇒ 请 pack-daemon.sh 现捎一份（只取 vendor，zip 当场删掉）
+  ==> 产物：AirControl-0.1.82-x64.msi
+  ✓ 开始菜单目录名已从「未知」改成 AirControl（读回校验通过 ✓）
+  8cd5385…  *./AirControl-0.1.82-x64.msi                     ← 校验和里只有它
+
+$ JAVA_HOME=<没有 jpackage 的目录> scripts/release.sh 0.1.82 --dry-run --with-installer
+  ❌ --with-installer：这台机器打不出 msi —— 没有 jpackage（要 JDK 17+…）   exit 1
+
+$ 同一个环境、去掉 --with-installer
+  ⚠️  这一版不会有安装器（msi）：没有 jpackage…                              exit 0
+```
+⚠️ 顺带修掉一处**同族**的缺陷 ✓：`--no-build` 那条预检用的是**另一份**通配符清单 ✗
+（少了 `*.deb` / `*.msi` ✓）⇒ Windows 只发 msi 之后它数出 **0 个** ✓ ⇒
+判自己"几乎没有产物"并 `exit 1` ✗（产物目录里明明躺着 73.6MB 的 msi ✓）。
+现在两处**共用同一个数组** ✓（各写一份，迟早再次不一致 ✗）。
 
 ## 2.5 为什么 tmux 要随包发
 

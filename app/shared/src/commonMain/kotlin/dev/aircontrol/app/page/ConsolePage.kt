@@ -435,12 +435,16 @@ internal class ConsolePage : Pager() {
                         // 他看到的是**这一屏**（连接历史 + 每台机器的状态）✓。
                         // 实测：杀执行端 30 秒后，界面上只有「连接中」两个字 ✓。
                         //
-                        // 连不上最常见的原因就是**执行端没在跑**（它是个命令行程序，
-                        // 关掉那个窗口它就退了）—— 这句话得说在他**看得见**的地方 ✓。
+                        // 连不上有两类常见原因，**别说成一种** ✗：
+                        //   ① 执行端没在跑（它可能是个后台服务，也可能是终端里前台跑着的）
+                        //   ② 它在跑，但**不认识这个设备**了（换过实例目录 / 换过连接码 / 码过期）
+                        // 原来这里只说了①，而且断言"它是个命令行程序，关掉窗口就退了" ✗ ——
+                        // 用户 2026-09-28 指出这句不对（后台装的执行端关窗口根本不停）。
+                        // 所以改成两件都提，并且**不下断言**。
                         vif({ ctx.connectSlow }) {
                             Text {
                                 attr {
-                                    text("一直连不上？确认执行端还在跑 —— 它是个命令行程序，关掉那个窗口它就退了。")
+                                    text("一直连不上？先看两件事：执行端还在那台机器上跑着吗；以及它是不是不认识这个设备了 —— 那样的话，重新输入一次连接码。")
                                     fontSize(11f)
                                     color(Ds.Color2.textFaint)
                                     marginTop(6f)
@@ -3449,15 +3453,26 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 而且**它其实是某一条连接的事**，不该占着全屏的状态位。
         // 失败原因归到对应的连接历史行里（`连接失败：…`），
         // 顶栏只说**当前处于什么状态**，一句话。
-        status = when (device.state) {
-            // ⚠️ **不要在这里拼 integration**——下面渲染时还会
-            // `"${status} · ${integration}"` 再加一次，结果就是"已连接 · pty · pty"
-            // （实测截图发现）。一个值只在一处拼。
-            SessionState.READY -> "已连接"
-            SessionState.CONNECTING -> "连接中…"
-            SessionState.RECONNECTING -> "重连中…"
-            SessionState.CLOSED ->
+        // ⚠️⚠️ **这里必须写 `statusRaw`（安静那条），不能写 `status`** ✗✓
+        //   （2026-09-28 实测第三次才找准 ✓）：`status` 的 setter **会顺手把同一句话
+        //   也塞进 `notice`**（那条会淡入淡出），于是：
+        //     · 连上时 ⇒ 顶栏说「已连接 · 通用终端」，下面又淡入一条「已连接」✗
+        //     · 断线重连时同理 ⇒ 同一句话说两遍 ✓
+        //   ⭐ 而那个 setter 自己的注释就把规矩写清了：**环境状态（未连接/已连接）归主屏那行管**，
+        //     `notice` 只留给"**刚刚发生的一件事**"（"已复制 x 地址" / "端口不合法"）✓
+        //   ⇒ 这里是**周期性同步环境状态**，不是"宣布一件事" ⇒ 用安静那条 ✓。
+        statusRaw = when {
+            // ⭐ 执行端明确说"码不对 / 不认这个设备"时**不许再说"重连中"** ✗ ——
+            //   那会让用户以为"再等等就好了"，而实际是必须有新码才行（实测 2026-09-28：
+            //   弹窗已经说"连接失败"，顶栏还在"重连中…"，两处自相矛盾）。
+            device.lastAuthError.isNotEmpty() && device.state != SessionState.READY ->
+                "未连接（连接码失效）"
+            device.state == SessionState.READY -> "已连接"
+            device.state == SessionState.CONNECTING -> "连接中…"
+            device.state == SessionState.RECONNECTING -> "重连中…"
+            device.state == SessionState.CLOSED ->
                 if (connectPhase == ConnectPhase.CONNECTING) "连接中…" else "未连接"
+            else -> "未连接"
         }
         // ── 慢连接提示：等久了才给一句"该去检查什么" ──
         // ⚠️ **判据要用 `device.state`，不是 `connectPhase`** ✓✓
@@ -3656,12 +3671,24 @@ internal class ConsoleCtx(private val pagerId: String) {
         lastRttMs = device.lastRttMs
         pingingHeartbeat = device.pinging
         approvalsSupported = device.capabilities?.approvals == "structured"
-        // 连上了就把「连接中」弹窗收掉——它就是给"还没连上"这段时间用的
-        if (connected && connectPhase == ConnectPhase.CONNECTING) {
+        // 连上了就把「连接中 / 连接失败」那个弹窗收掉 —— 它就是给"还没连上"这段时间用的。
+        //
+        // ⚠️⚠️ **不能只收 CONNECTING 那一种** ✗✓（2026-09-28 实测抓到）：
+        //   原来条件是 `connectPhase == CONNECTING`，所以**先失败过一次、后来又连上**时
+        //   （很常见：第一次码被限速锁了、隔一会儿重试成功），phase 停在 `FAILED` ⇒
+        //   那个「连接失败」弹窗**永远收不掉** ✗ ——
+        //   实测截图：页面顶部已经写着「已连接」、底部写着「执行端：0.1.83 · 协议 2」，
+        //   而中间还压着一个"连接码不对或已失效"的失败弹窗，按钮还是灰的 ✓。
+        //   ⇒ 只要**当前是连上的**，就把这个弹窗收掉（不管之前是什么 phase）✓。
+        if (connected && connectPhase != ConnectPhase.IDLE) {
             connectPhase = ConnectPhase.IDLE
+            connectError = ""
             // 同上：**别把地址和 integration 拼进 status**，
             // 渲染时会再拼一次 → "已连接 · host:port · pty"。一个值只在一处拼。
-            status = "已连接"
+            // ⚠️ 这里必须用"安静"那条 ✗✓（2026-09-28 实测）：`status = "已连接"`
+            //   会**顺手弹一条 notice**，而顶栏同一时刻已经在说「已连接 · 通用终端」
+            //   ⇒ 屏幕上同一句话说两遍 ✗。连通这件事由顶栏宣布就够了 ✓。
+            statusRaw = "已连接"
             // 连上了就清掉这台之前的失败记录——失败了又连上了，就该翻篇
             noteConnectError(connectTarget, "")
 
@@ -3689,6 +3716,23 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 一直到自己那 12 秒看门狗到点，才统一报「连接超时」——
         // **把人往网络问题上引**。而真实原因是连接码不对/过期/用过了。
         // （实测被这么误导过：拿着过期的码连，看到的是"连接超时"。）
+        // ⭐ **执行端明确说了原因，就先用它**（2026-09-28 加）——
+        //   它比"连接超时"有用得多，而且**跟状态时序无关**（见 DeviceSession.lastAuthError）。
+        if (connectPhase == ConnectPhase.CONNECTING && device.lastAuthError.isNotEmpty()) {
+            connectPhase = ConnectPhase.FAILED
+            connectError = friendlyConnectError(device.lastAuthError)
+            noteConnectError(connectTarget, connectError)
+        }
+        // ⭐ **认证失败之后不许再自动重拨**（2026-09-28 加）——
+        //   它不是"网络抖一下"：重试一万次也不会变对，只会**一直打执行端**
+        //   （实测：一次点击之后执行端那边的"认证失败"计数从 2 涨到 4 ✗），
+        //   而且界面永远停在"重连中"，用户看不出已经没救了 ✓。
+        //   关掉这个闸门 = 停下来等用户**重新输入连接码**；
+        //   用户点「连接」/「重新连接」时会自己把它打开 ✓（见那两处 `autoReconnect = true`）。
+        if (device.lastAuthError.isNotEmpty() && autoReconnect) {
+            autoReconnect = false
+        }
+        // 它没说原因、只是断了 ⇒ 才退回按状态判断
         if (connectPhase == ConnectPhase.CONNECTING && device.state == SessionState.CLOSED) {
             connectPhase = ConnectPhase.FAILED
             connectError = friendlyConnectError(device.status)
@@ -3771,9 +3815,14 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 看门狗：超时就明说超时，而不是一直转圈转到天荒地老。
         // 用户最需要的不是"还在试"，而是"到底行不行"。
         setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
+            // ⚠️ 只在**还没有具体原因**时才说"超时" ✗ ——
+            //    否则会把执行端刚说清的那句（"连接码不对或已失效"）盖掉 ✓
+            //    （实测 2026-09-28：用户看到的一直是"连接超时"，真实原因被冲没了）
             if (connectPhase == ConnectPhase.CONNECTING) {
                 connectPhase = ConnectPhase.FAILED
-                connectError = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+                if (connectError.isEmpty()) {
+                    connectError = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+                }
             }
         }
     }
@@ -4286,7 +4335,15 @@ private fun ViewContainer<*, *>.keyButton(
             // 但内边距 + 文字宽度会让 `SHIFT` 比 `ALT` 宽、`PGUP` 比 `↵` 宽，
             // 于是每一列都被顶偏，箭头**视觉上完全错位** —— 意图是对的、
             // 7 列等宽才排得下，所以这里定死宽度并把字号收到 10.5f。
-            width(KEY_WIDTH)
+            // ⚠️⚠️ **用弹性宽度，不用定宽**（2026-09-28 实测抓到溢出 ✗✓）：
+            //   原来是 `width(KEY_WIDTH)`（46f）定死 ⇒ 第一行 7 个键、**第二行 8 个键**
+            //   ⇒ 8 × (46 + 5 边距) ≈ 408dp **超过屏幕可用宽度** ⇒
+            //   **第二行最右边的回车键被屏幕切掉** ✗（截图 `/tmp/keys_crop.png`：
+            //   只能看到它左边缘一条）—— 而回车恰恰是终端里最常用的键 ✓。
+            //   ⇒ 改成 `flex(1f)`：每一行**各自**把可用宽度分完，谁也不越界 ✓。
+            //   ⚠️ 代价说清楚：两行的键数不同（7 / 8）⇒ 两行的键宽会略不一样，
+            //   「↑↓ 与上一行同列」这个原来的意图**保不住**了 —— 但**不许切边优先** ✓。
+            flex(1f)
             // ⚠️⚠️ **这三行是从 `iconKeyButton` 搬过来的**（2026-09-28 ✓）——
             //   它是键行上**唯一一直能点的那个**（点它会弹输入法，实测 ✓）。
             //   原来这里只有 `width` ＋ `padding(6f)` —— **没有 `height`、也不居中** ⇒
@@ -4321,7 +4378,15 @@ private fun ViewContainer<*, *>.modifierButton(
     Button {
         attr {
             marginRight(5f)
-            width(KEY_WIDTH)          // 与 keyButton 同宽，否则整列会被顶偏（见 keyButton 的说明）
+            // ⚠️⚠️ **用弹性宽度，不用定宽**（2026-09-28 实测抓到溢出 ✗✓）：
+            //   原来是 `width(KEY_WIDTH)`（46f）定死 ⇒ 第一行 7 个键、**第二行 8 个键**
+            //   ⇒ 8 × (46 + 5 边距) ≈ 408dp **超过屏幕可用宽度** ⇒
+            //   **第二行最右边的回车键被屏幕切掉** ✗（截图 `/tmp/keys_crop.png`：
+            //   只能看到它左边缘一条）—— 而回车恰恰是终端里最常用的键 ✓。
+            //   ⇒ 改成 `flex(1f)`：每一行**各自**把可用宽度分完，谁也不越界 ✓。
+            //   ⚠️ 代价说清楚：两行的键数不同（7 / 8）⇒ 两行的键宽会略不一样，
+            //   「↑↓ 与上一行同列」这个原来的意图**保不住**了 —— 但**不许切边优先** ✓。
+            flex(1f)          // 与 keyButton 同宽，否则整列会被顶偏（见 keyButton 的说明）
             // ⚠️⚠️ **这三行是从 `iconKeyButton` 搬过来的**（2026-09-28 ✓）——
             //   它是键行上**唯一一直能点的那个**（点它会弹输入法，实测 ✓）。
             //   原来这里只有 `width` ＋ `padding(6f)` —— **没有 `height`、也不居中** ⇒
@@ -4436,7 +4501,15 @@ private fun ViewContainer<*, *>.iconKeyButton(
     Button {
         attr {
             marginRight(5f)
-            width(KEY_WIDTH)          // 与文字键同宽，否则整列会被顶偏（见 keyButton 的说明）
+            // ⚠️⚠️ **用弹性宽度，不用定宽**（2026-09-28 实测抓到溢出 ✗✓）：
+            //   原来是 `width(KEY_WIDTH)`（46f）定死 ⇒ 第一行 7 个键、**第二行 8 个键**
+            //   ⇒ 8 × (46 + 5 边距) ≈ 408dp **超过屏幕可用宽度** ⇒
+            //   **第二行最右边的回车键被屏幕切掉** ✗（截图 `/tmp/keys_crop.png`：
+            //   只能看到它左边缘一条）—— 而回车恰恰是终端里最常用的键 ✓。
+            //   ⇒ 改成 `flex(1f)`：每一行**各自**把可用宽度分完，谁也不越界 ✓。
+            //   ⚠️ 代价说清楚：两行的键数不同（7 / 8）⇒ 两行的键宽会略不一样，
+            //   「↑↓ 与上一行同列」这个原来的意图**保不住**了 —— 但**不许切边优先** ✓。
+            flex(1f)          // 与文字键同宽，否则整列会被顶偏（见 keyButton 的说明）
             height(KEY_WIDTH)
             padding(0f)
             borderRadius(Ds.Radius.control)
@@ -6971,7 +7044,15 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
     View {
         attr {
             absolutePosition(0f, 0f)
-            size(pageWidth, pageHeight)
+            // ⚠️⚠️ **高度要扣掉软键盘**（2026-09-28 实测抓到 ✗✓）：
+            //   原来写的是 `size(pageWidth, pageHeight)` 定死整屏 ⇒ 输入法一弹起来，
+            //   表单底部（含主按钮「连接并保存」）就**落在键盘底下** ⇒
+            //   **连滚动都救不回来**（内容滚到底也还是在键盘下面 ✗）——
+            //   用户输完连接码会发现"没有下一步可点"（实测截图 `/tmp/pair_03.png`）。
+            //   扣掉键盘高度之后，内部滚动区的下边界就在键盘之上 ⇒ 滚到底能看见也能点到 ✓。
+            //   写法与根容器一致（见本文件开头 `height(pageViewHeight - keyboardHeight)` ✓），
+            //   而且 `ctx.keyboardHeight` 是 observable、在 `attr{}` 里读**才会被跟踪** ✓。
+            size(pageWidth, (pageHeight - ctx.keyboardHeight).coerceAtLeast(0f))
             backgroundColor(Ds.Color2.bg)
             padding(12f)
         }

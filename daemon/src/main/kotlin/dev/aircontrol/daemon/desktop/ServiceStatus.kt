@@ -179,15 +179,17 @@ object ServiceStatus {
      * 卡住 = 不应答 ✓（保守：宁可多起一次服务，也别让用户对着空窗口等 ✓）。
      */
     fun portAnswers(port: Int, timeoutMs: Int = 800): Boolean = runCatching {
-        val conn = (URL("http://127.0.0.1:$port/update").openConnection() as HttpURLConnection).apply {
-            connectTimeout = timeoutMs
-            readTimeout = timeoutMs
-            requestMethod = "GET"
-        }
-        try {
-            conn.responseCode in 200..299
-        } finally {
-            conn.disconnect()
+        // ⚠️⚠️ **只做 TCP 连接，不打 `/update`** ✗✓（2026-09-28 改）：
+        //   原来探的是 `http://127.0.0.1:$port/update` 且要求 2xx ✗ ——
+        //   而那个端点**会去做外网查询**（它的响应里带着 `"source":"gitee"` ✓）
+        //   ⇒ 网络一慢就超过这 800ms ✗ ⇒ **一个健康的执行端被判成"端口还没应答（正在启动 / 卡住）"** ✗✓
+        //   （实测撞到：daemon 明明在服务、app 也连着，`status` 却说"卡住" ✗ ——
+        //    而人看到"卡住"会去重启它，那才是真的把好好的服务弄断 ✓）。
+        //   ⭐ 而这个函数问的问题本来就是"**端口答不答**" ✓ ⇒ 一次 TCP 连接就够，
+        //     快、确定、不依赖对端业务逻辑 ✓。
+        java.net.Socket().use { sock ->
+            sock.connect(java.net.InetSocketAddress("127.0.0.1", port), timeoutMs)
+            true
         }
     }.getOrDefault(false)
 }

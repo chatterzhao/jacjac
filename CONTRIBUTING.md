@@ -149,8 +149,8 @@ rmdir /S /Q D:\aircontroltest
 
 | 你要做的事 | 执行什么 |
 |---|---|
-| **正式发版** | **不执行文件**：`git tag v0.1.x && git push origin v0.1.x`，CI 接手（`.github/workflows/release.yml`） |
-| 本地发一版 | `scripts/release.sh <版本号> [--app <APK路径>]`（**不加 `--dry-run` 就是真发布**） |
+| **正式发版** | `scripts/release.sh <版本号> --app <APK路径>`（**当前官方路** —— 本机打包）。⚠️ 这一格原来写的是"打 tag 让 CI 接手"，而 **CI 现在用不了**：私有仓要付费，开源与否还没定（用户 2026-09-28 定：「先本地打包」）⇒ `.github/workflows/release.yml` 留着不删，等开源/付费了 tag 触发直接能用。|
+| 本地发一版 | 同上（`release.sh` 本来就在本机跑）|
 | 只发已有产物 | `scripts/publish-public.sh <版本号> --dir <产物目录>`（不构建） |
 
 发布前要先改版本号（**三处**：`app`/`client` 的 `CLIENT_VERSION` + `daemon` 的 `DAEMON_VERSION`）
@@ -216,9 +216,17 @@ rc 从它打 -> 验完合回 `main` 和 `develop`，在 `main` 上打 tag -> 发
                 git merge develop       # 在自己的线里解，别让别人替你解
                 bash scripts/check-all.sh
 
-④ 合进 develop 平台线验证通过后，才合进 develop：
+④ 交接          ⭐ **平台线推自己的线，到此为止** —— **不要自己合 develop** ✗✓
+                （2026-09-29 用户拍板：「你只是一个开发 Windows 分支的，
+                 按行业规矩谁负责合并到 develop」✓）
+                git push origin feat/<平台> && git push gitee-mac feat/<平台>
+                git request-pull origin/develop origin feat/<平台>   # ← 交接单
+           负责人合     **只有项目负责人**动 develop：
+                git fetch origin --prune
                 git checkout develop && git merge --ff-only feat/<平台>
-                （--ff-only：合不进去说明你的线落后了，回第③步）
+                （--ff-only：合不进去 = 那条线落后了 ⇒ **退回去让它先 `git merge develop`** ✓，
+                 别在 develop 上解冲突 ✗）
+                git push origin develop && git push gitee-mac develop
                 ⚠️ 不是合进 main。main 只在发版时动。
 
 ⑤ push        先 GitHub，后 Gitee（先推权威、后推镜像 ——
@@ -274,11 +282,12 @@ scripts/check-branch-flow.sh     # 已接进 check-all.sh
 
 #### 打包：**只从 `main` 打** ✓✓
 
-```
+四个平台的包**必须来自同一份代码**（gitflow 下是 `release/<x.y>`，它从 `develop` 切出来）✗✓ ——
 四个平台的包**必须来自同一份 main** ✗✓ ——
 否则会出现「我本地那份和发布那份不一样」，而那是最难查的一类问题。
 
-正式发版  不执行文件：git tag v0.1.x && git push origin v0.1.x，CI 接手
+正式发版  scripts/release.sh <版本号> --app <APK路径>     ← 当前官方路（本机打包）
+          （原来这里写"打 tag 让 CI 接手" —— CI 现在跑不了，那条留着等开源/付费）
 本地发一版 scripts/release.sh <版本号> [--app <APK路径>]
 只发产物   scripts/publish-public.sh <版本号> --dir <产物目录>
 ```
