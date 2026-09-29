@@ -19241,3 +19241,73 @@ $ ./scripts/check-version-parity.sh --selftest        ← 判据自测（防"永
   scripts/check-version-parity.sh（新守卫 ✓，已接进 check-all.sh ✓）
 · 守卫：全量 20 项 ✅（含本轮新增的两条：Gitee 附件名 ✓、版本号两份不漂移 ✓）
 ```
+
+---
+
+## 三百九十一、`aircontrolpublicrepo` 那个"ahead 7 / behind 5"**查清了，无害**；另有一个**假设被实验推翻**（2026-09-29）
+
+### 一、起因：看着很吓人的一个状态
+
+```
+$ git -C aircontrolpublicrepo status
+On branch main
+Your branch is ahead of 'origin/main' by 7 commits and behind by 5.
+```
+
+⇒ 而 `latest.json`（App"检查更新"唯一读的东西 ✓）在这份**本地**克隆里是 **0.1.82** ✗，
+**没有 `windows` 项** ✗ —— 一眼看过去像"线上要回退了"✓。
+
+### 二、查清：这是**设计如此**，不是坏了
+
+```
+① 本地 main = b79a0ad ✓ —— 它就是**Gitee 那条线**的倒数第二条 ✓
+   （Gitee 远端现在 = 7c8027f ✓ = b79a0ad + 一条"latest.json 补 windows 项" ✓）
+② origin/main = e25df46 ✓ —— **GitHub 那条线**（内容等价、历史不同 ✓）
+⇒ 两个远端的公开仓 main **本来就会各自往前跑** ✓ —— 这件事 `publish-public.sh`
+  自己的注释里早就写了（"实测 GitHub c5cffe7 ÷ Gitee a2c8017" ✓）✓
+⇒ 所以"ahead/behind"是**两条线之间的差**，不是"本地落下了" ✗。
+```
+
+**为什么不会写坏东西** ✓：发布脚本对**每个远端各来一遍** ✓ ——
+`fetch` → **`reset --hard FETCH_HEAD`** → 灌生成物 → 提交 → 推 → **从远端读回来核对** ✓
+（判据永远是对端 ✓）。也就是说这份本地克隆的历史**压根不参与** ✓。
+⚠️ 还有一处细节是对的、值得留着 ✓：脚本是 `set -o pipefail` ✓
+⇒ `if ! git … fetch … | tail -2 | sed …` 里 fetch 的失败**会被抓到** ✓
+⇒ 那条远端走 `continue` ✓、**不会**接着用**上一个远端的 FETCH_HEAD** 去 reset ✗
+（那条路才是真会写坏东西的 ✓）。
+
+### 三、线上核对（判据取对端 ✓）
+
+```
+Gitee  raw（会 302 到 raw.giteeusercontent.com ✓，跟随跳转后 ✓）：
+   client 0.2.0 ✓ daemon 0.2.0 ✓ windows: AirControl-0.2.0-x64.msi ✓
+GitHub raw：
+   client 0.2.0 ✓ daemon 0.2.0 ✓ windows: AirControl-0.2.0-x64.msi ✓
+⇒ **两个平台都有 windows 项** ✓（§371 那条"latest.json 从来没有 windows 项"确实修好了 ✓✓）
+```
+
+### 四、⭐ 一个**被实验推翻**的假设（如实记，别让它变成"结论"）
+
+```
+我看到的：Gitee 的 raw 地址会 302 到 raw.giteeusercontent.com ✓
+我据此推的：App 的 Ktor 客户端**没装 HttpRedirect** ✓（读代码看到的 ✓）
+            ⇒ "Gitee 这条 raw 源一直是坏的" ✗ —— 听起来很有道理 ✓
+实测（App 同款 `HttpClient { }` ＋ 同一份依赖 ✓，临时用例、跑完即删 ✓）：
+   [tmp-probe] Gitee  raw 状态码 = **200** ✓ 正文 `{ "client": "0.2.0", …` ✓
+   [tmp-probe] GitHub raw 状态码 = **200** ✓
+⇒ **假设不成立** ✓：跳转是跟得上的 ✓，App 那条路是好的 ✓。
+⚠️ 教训（这个项目已经记过好几次了 ✓）：**"读代码推出来的机制"必须过一遍实验** ✓ ——
+   这一轮如果直接写进文档，就会留下一条**看起来很像真的**假结论 ✗。
+```
+
+### 五、顺带量到的两条现状（都不是本轮造成的 ✓）
+
+```
+· 未认证 API：Gitee `/releases?per_page=20` ⇒ **200** ✓（执行端那条主路可用 ✓）
+              GitHub `/releases/latest`   ⇒ **403** ✗（本机 IP 限流 ✓）
+  ⇒ 执行端的 GitHub 兜底**当下不可用** ✓ —— 但 Gitee 排在前 ✓，不影响用户 ✓。
+· ⚠️ **本机正在跑的执行端还是旧构建**（06:26 起的 ✓）⇒ 它现在仍然回 `0.2.0-rc1` ✓
+  —— 修复要等它**按新构建重启**才生效 ✓。本轮**没动它** ✓：
+  那会打断用户正在用的终端会话（tmux `aircontrol` 处于 attached ✓）。
+  重启后的判据：`curl -sS http://127.0.0.1:18080/update` ⇒ `"version":"0.2.0"` ✓
+```
