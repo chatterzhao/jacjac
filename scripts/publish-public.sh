@@ -955,6 +955,11 @@ if [ "$SYNC_DOCS" = 1 ]; then
     push_targets=()
     [ "$SKIP_GITHUB" = 1 ] || push_targets+=("$PUBLIC_REMOTE:GitHub")
     [ "$SKIP_GITEE" = 1 ] || push_targets+=("$GITEE_REMOTE:Gitee")
+    # ⚠️ **一个成功就够**（2026-09-28 ÷ 用户的话 ✓）：两个平台各自可能网络抽风 ✓ ⇒
+    #   "只成了一个" **不算发布失败** ✓（app 那边两个都查、取最新 ⇒ 用户照样拿到新版 ✓）。
+    #   **两个都失败**才真算失败 ✗。所以这里数数 ÷ 而不是见错就炸 ✓。
+    push_ok=0
+    push_bad=0
     for t in ${push_targets[@]+"${push_targets[@]}"}; do
         url="${t%%:*}"; name="${t##*:}"
         if [ "$DRY_RUN" = 1 ]; then echo "    [dry-run] 跳过 ${name}（未拉未推）"; continue; fi
@@ -982,6 +987,7 @@ if [ "$SYNC_DOCS" = 1 ]; then
         remote_head="$(git -C "$PUBLIC_DIR" ls-remote "$url" refs/heads/main 2>/dev/null | cut -f1)"
         if [ "$remote_head" = "$local_head" ]; then
             echo "    ✓ ${name} 已推并核对（远端 = ${local_head}）"
+            push_ok=$((push_ok + 1))
         else
             echo "    ⚠️ $name 核对不符：远端 ${remote_head:-<读不到>} ÷ 本地 $local_head ✗"
             push_failed=1
@@ -992,10 +998,17 @@ if [ "$SYNC_DOCS" = 1 ]; then
     #   `push_failed=1` ✓，而**如果不在这儿拦**，脚本会带着"发布成功"的假象退出 0 ✗ ⇒
     #   于是线上 `latest.json` 停在旧版本 ÷ **而手机上"检查更新"一直说旧版本** ✗✓
     #   （实测：0.1.83 发出去 ÷ 用户报"还是 0.1.82" ✗）。
-    if [ "$push_failed" = 1 ]; then
-        echo "  ⚠️ 公开仓同步有失败（上面写了是哪个远端）—— **发布不算完成** ✗" >&2
+    # ⭐ **一个成功就够**（用户 2026-09-28 的话 ✓）：两个平台各自可能网络抽风 ÷
+    #   只成了一个 **不算失败** ✓ —— 因为 app 那边两个都查、取最新 ⇒ 用户照样拿到新版 ✓。
+    #   **两个都没成**才真算失败 ✗（那才是"没人能看到新版本" ✗）。
+    if [ "$push_ok" = 0 ] && [ "$push_bad" -gt 0 ]; then
+        echo "  ⚠️ 公开仓同步**两边都没成**（上面写了原文）—— 发布不算完成 ✗" >&2
         echo "     修法：到 $PUBLIC_DIR 里看 'git status -sb'（常见是克隆落后于远端 ✗）" >&2
         exit 1
+    fi
+    if [ "$push_bad" -gt 0 ]; then
+        echo "  ⚠️ 公开仓同步**只成了一边**（$push_ok 成 ÷ $push_bad 败）—— 发布算完成 ✓" >&2
+        echo "     app 那边两个源都查、取最新 ✓ ⇒ 用户仍能拿到新版 ✓（下次发版会补上落后那边 ✓）" >&2
     fi
 fi
 
