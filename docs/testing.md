@@ -19046,3 +19046,198 @@ var notice by observable("")    // ← 直接写它（`ctx.notice = "…"`）**�
    （终端类操作看 `tmux list-panes -t aircontrol -F '#{pane_in_mode}'` ✓；
      其它操作看 daemon 日志 ✓）—— **命中了仪器会变** ✓✓，根本不用截图量 ✓。
 ```
+
+---
+
+## 三百八十九、把上一轮**没提交**的那处修复收尾：Gitee 附件名 `+` → 空格，并**抽出可测的判据**（2026-09-29）
+
+### 一、接手时的状态（`git status` 说了算）
+
+```
+$ git -C AirControl status --short
+ M scripts/publish-public.sh      ← 只有这一处，**没提交** ✗
+⇒ 这就是上一轮落下的活：修是修对了 ✓，但**没进版本库** ✓、也**没有测试钉住** ✗。
+```
+
+### 二、先把结论**核到对端**（不靠注释里那句"实测踩到"）
+
+```
+$ curl -sS "https://gitee.com/api/v5/repos/zhaoquan/aircontrol/releases/tags/v0.2.0?access_token=…" \
+    | python3 -c '…印 assets 的 name…'
+   'aircontrol-daemon-linux-x64-0.2.0.zip'
+   'aircontrol-app-android-min7-0.2.0.apk'
+   'AirControl-macos11 -silicon-0.2.0.dmg'      ← ★ **真空格**（本地是 `11+-silicon` ✓）
+   'SHA-256SUMS'
+   'AirControl-macos11 -silicon-0.2.0.dmg'      ← ★ **同名两条**（重传的后果 ✓）
+   'AirControl-0.2.0-x64.msi'
+   'v0.2.0.zip'
+   'v0.2.0.tar.gz'
+```
+
+⇒ 三件事**一次全核实** ✓✓：① Gitee 确实把 `+` 规范化成**一个空格** ✓；
+② 旧的比较逻辑确实**永远比不上** ✓；③ 后果确实是**挂了两条** ✓（不是"可能会" ✓）。
+⚠️ 顺带确认 GitHub 侧不受影响 ✓：那边传附件用的是 `--clobber` ✓，同名是**覆盖**不是**再挂一份** ✓。
+
+### 三、改法（比原来多一步：**把判据抽出来，才测得到**）
+
+```
+① 新增 scripts/lib-gitee-assets.sh ✓ —— `gitee_asset_norm()` ＋ `gitee_asset_present()` ✓
+   规矩写进文件头 ✓：**两边都规范化** ✓（只规范化一边正是原来的错 ✗）、
+   `grep -Fx` **整行精确** ✓（附件名常常只差个平台后缀 ✓）、
+   **空清单返回"不在"** ✓（"查不到" ≠ "都在" ✗ —— 本项目在 0.1.57 那次栽过 ✓）。
+② publish-public.sh 改为 source 它、调 `gitee_asset_present` ✓（判据只剩一处 ✓）。
+③ 新增守卫 scripts/check-gitee-asset-skip.sh ✓（7 条行为用例 ＋ 1 条**接线** ✓），
+   接进 check-all.sh ✓。接线那条是防"守卫测死代码"✓：它查发布脚本**确实**用了这个函数 ✓。
+```
+
+### 四、判据（**双向**——绿不算数，得看它会不会红 ✓）
+
+```
+$ ./scripts/check-gitee-asset-skip.sh
+  ✅ Gitee 的「空格」与本地「+」认成同一个（v0.2.0 事故原样）
+  ✅ 清单里没有它 ⇒ 该传
+  ✅ 清单为空（没查到）⇒ 该传，不能当成『都在』
+  ✅ 只差后缀的两个名字不许互相匹配（整行精确）    ← 正反两条
+  ✅ 多行清单里第 3 行命中 ⇒ 跳过
+  ✅ publish-public.sh 用的是这一份判据（source + 调用都在）
+⇒ exit 0 ✓
+
+⭐ 把 lib 换成**修之前**那句（`printf … | grep -Fxq "$2"`，两边都不规范化 ✓）再跑：
+  ❌ Gitee 的「空格」与本地「+」认成同一个 —— 期望 present，实际 absent
+  ❌ 多行清单里第 3 行命中 ⇒ 跳过      —— 期望 present，实际 absent
+⇒ exit 1 ✓✓ **该红的会红** ✓（在临时目录里跑的 ✓，没碰工作区 ✓）。
+```
+
+其余守卫（都跑过 ✓）：`check-shell-syntax`（43 个脚本 ✓）/ `check-shell-cjk-vars` ✓ /
+`check-scanner-parity`（**它真的会调一次 `publish-public.sh --dry-run`** ✓，也就是说
+新 source 的那份 lib 在真发布路径上被走通过 ✓）/ `check-docs-map` ✓ / `check-repo-hygiene` ✓。
+
+### 五、⚠️ 说清这条修复**做不到**什么（别读成"已经清干净了"）
+
+```
+✗ Gitee 上**已经多挂的那一条删不掉** ✓ —— 它没有附件级删除接口 ✓
+  （`assets` 里只有 name / browser_download_url，**没有 id** ✓）。
+⇒ 这条修的是"**以后不再重复**" ✓，不是"把已有的清掉" ✗。
+  要真清，只能**整条 release 删掉重建** —— 那会把 v0.2.0 已经发出去的下载链接**打断** ✗，
+  为一个"多一条同名附件"赔上断链，不划算 ✓ ⇒ 决定：**不动它** ✓，如实记在这里 ✓。
+```
+
+### 六、状态
+
+```
+· 0.2.1：仍等 Windows ✓（这一轮第三次看 `tailscale status`：`windows … offline, last seen 1h ago` ✓）
+  ⇒ 按 §4.9 的规矩：**不发** ✓
+· 「按 q 退出」那句提示：§387 已结案 ✓（`toast()` ＋ 真机截图 ✓）
+· 本轮动的：scripts/lib-gitee-assets.sh（新）✓ / scripts/check-gitee-asset-skip.sh（新）✓ /
+  scripts/publish-public.sh（接线 ✓）/ scripts/check-all.sh（接守卫 ✓）
+```
+
+---
+
+## 三百九十、⭐ 线上抓到一个真 bug：**执行端把 `0.2.0-rc1` 当成"最新版"**（2026-09-29）
+
+### 一、怎么发现的（顺着上一条"核对公开仓"往下问，就问出来了）
+
+```
+$ curl -sS http://127.0.0.1:18080/update
+{"version":"0.2.0-rc1","source":"gitee","apkReady":false,"apk":"/aircontrol.apk","apkVersion":""}
+                     ^^^^^^^^^^ ★ 最新版**早就不是 rc 了**（0.2.0 正式版已发布 ✓）
+```
+
+⭐ 这条是**执行端 `/update` 的真实回答** ✓（App 点「检查更新」时**第一个问的就是它** ✓）——
+也就是说：**一个还在 0.1.83 的用户，会被告知"最新版是 0.2.0-rc1"** ✗。
+
+### 二、根因（两层，都在一行代码里）
+
+```
+Gitee 的 releases 数组实测顺序（`curl …/releases?per_page=20` ✓）：
+    ['v0.1.83', 'v0.2.0-rc1', 'v0.2.0']      ← **最旧在前**（这点早有注释 ✓）
+
+① 数组顺序不可信 ⇒ 代码自己比版本号挑最大 ✓（这步没错 ✓）
+② 而旧的 `compareVersions` 是 `split('.', '-')` 逐段转数字 ✓：
+     0.2.0-rc1 → [0,2,0,"rc1"] → "rc1" 转不成数字 ⇒ **按 0 算** ✗
+     0.2.0     → [0,2,0]
+   ⇒ 第 3 段之后 x=y=0 ⇒ **判成"相等"** ✗
+③ `maxWith` 遇到相等**保留先出现的那个** ✗ ⇒ `0.2.0-rc1` 胜出 ✗✓
+```
+
+⇒ 用户视角的后果：**被推去做预发布版的用户** ✗ ——
+而项目自己的规矩（`docs/release-formal.md` §4-A）写的是「**预发布不能变成 Latest**」✓，
+只是那条规矩当时**只覆盖了 `latest.json` 那条路** ✗（发布脚本对预发布不写它 ✓），
+**API 这条路（Gitee 数组 / GitHub 对象）从来没被那条规矩覆盖** ✗✓。
+
+### 三、改法与判据
+
+```
+改法（两边同一份规则 ✓，App 与执行端各有一份实现、本来就要求一致 ✓）：
+ ① `compareVersions` 按 semver ✓：主段相同 ⇒ **没有后缀的更大**（0.2.0 > 0.2.0-rc1 ✓）；
+    后缀之间也排（`beta.1` < `rc1` < `rc2` ✓；数字 < 字母 ✓）
+ ② 新增 `pickLatestTag()` / 执行端同款过滤 ✓：挑"最新"时**整体跳过预发布** ✓，
+    **只剩预发布 ⇒ 返回 null** ✓（交给下一个源 ✓）——
+    这才和另外两条路的口径对上 ✓（GitHub `/releases/latest` 不含预发布 ✓；
+    `latest.json` 对预发布不写 ✓）。
+```
+
+**判据 ①（该红会红）** —— 先把用例写出来、在旧代码上跑：
+
+```
+$ ./gradlew :daemon:test --tests '*ReleaseFeedNetworkTest'
+ReleaseFeedNetworkTest > 正式版与 rc 同在时，最新是正式版（rc 不能胜出）() FAILED
+ReleaseFeedNetworkTest > 只剩预发布时返回 null，不拿 rc 顶替最新() FAILED
+10 tests completed, 2 failed          ← ★ 两条新用例红 ✓（= bug 的真实在 ✓）
+```
+
+**判据 ②（修完全绿）**：
+
+```
+$ ./gradlew :daemon:test --tests '*ReleaseFeedNetworkTest'      ⇒ BUILD SUCCESSFUL ✓
+    TEST-…ReleaseFeedNetworkTest.xml: tests=10 failures=0 ✓
+$ ./gradlew -p app :shared:testDebugUnitTest --tests '*UpdateVersionTest'
+    ⇒ BUILD SUCCESSFUL ✓；TEST-…UpdateVersionTest.xml: tests=9 failures=0 ✓（9 条全跑 ✓，不是零匹配 ✓）
+```
+
+**判据 ③（端到端，用真实网络）** —— 临时探针（跑完就删 ✓，没提交 ✓）：
+
+```
+[tmp-live] /update 现在会回：version=0.2.0 source=gitee ✓✓
+```
+
+⇒ 同一个真实 Gitee 响应，**改之前**挑出 `0.2.0-rc1` ✗、**改之后**挑出 `0.2.0` ✓。
+
+**判据 ④（新增守卫：两份实现不许漂移）** —— 这个函数**在两边各有一份** ✓
+（执行端 `ReleaseFeed.kt` / App `Updater.kt`，跨 Gradle 工程、共享不了代码 ✓），
+而**两份回答会同时摆到用户面前** ✓（先问执行端、问不到才自查 ✓）⇒
+漂移了就会"随执行端在不在而变" ✗。新增 `scripts/check-version-parity.sh` ✓
+（规范化后逐行比函数体 ✓：去掉注释/缩进，并把 `internal`/`private` 这类可见性归一 ——
+比的是**规则**不是排版 ✓）：
+
+```
+$ ./scripts/check-version-parity.sh
+  ✅ compareVersions：两份规则一致（24 行规范化后逐行相同 ✓）
+  ✅ splitVersion：两份规则一致（4 行 ✓）
+$ ./scripts/check-version-parity.sh --selftest        ← 判据自测（防"永远绿的摆设"✓）
+  ✅ 故意改坏 compareVersions ⇒ 报出了差异 ✓
+  ✅ 函数找不到 ⇒ 会被报红（不是静悄悄放过）✓
+⭐ **该红会红**还拿真代码验了一次 ✓：把 App 那份的 `if (preA.isEmpty()) return 1`
+  改成 `return 0` ⇒ 守卫当场报红 ✓ 并打出
+  `-if (preA.isEmpty()) return 1 / +if (preA.isEmpty()) return 0` ✓✓（随后已还原 ✓）。
+```
+
+### 四、顺带说明（为什么不是"把预发布也允许"）
+
+```
+· 用户看到的字是「有新版本 X（当前 Y）· 来自执行端」✓ ⇒ 报 rc 就是**在让用户装 rc** ✗；
+· 而 `apkReady && apkVersion == version` 时 App 会**直接给执行端那个 APK 的直链** ✓ ——
+  本轮实测 `apkReady:false` ✓（所以当下只是**说错版本** ✓，还没到"装错包" ✓），
+  但只要执行端哪天缓存了 rc 的 APK，就会真的把 rc 递出去 ✗ ⇒ 这条必须现在就修 ✓。
+```
+
+### 五、状态
+
+```
+· 0.2.1：仍等 Windows ✓（`tailscale status`：`windows … offline, last seen 1h ago` ✓）
+· 本轮动的：daemon/…/ReleaseFeed.kt ✓ / app/…/update/Updater.kt ✓ /
+  daemon/…/ReleaseFeedNetworkTest.kt（+3 条 ✓）/ app/…/update/UpdateVersionTest.kt（新，9 条 ✓）/
+  scripts/check-version-parity.sh（新守卫 ✓，已接进 check-all.sh ✓）
+· 守卫：全量 20 项 ✅（含本轮新增的两条：Gitee 附件名 ✓、版本号两份不漂移 ✓）
+```

@@ -163,19 +163,77 @@ sealed interface UpdateResult {
  *
  * 逐段比数值，不按字符串比——字符串比会把 `0.10.0` 判成比 `0.9.0` 旧。
  *
- * ⚠️ 局限：预发布后缀（`0.2.0-beta.1`）里的非数字段会被当 0。
- * 当前发版都是纯数字版本，够用；**真要用预发布再补语义化版本比较**。
+ * ⚠️ **预发布这一段是 2026-09-29 补上的** ✗✓（以前这里写的是"当前发版都是纯数字版本，
+ * 够用；真要用预发布再补"✗ —— 而**预发布早就在用了** ✓，`0.2.0-rc1` 就发过 ✓）。
+ * 原来 `split('.', '-')` 把 `0.2.0-rc1` 拆成 4 段、第 4 段 `rc1` 转不成数字就当 0 ✓
+ * ⇒ 与 `0.2.0` **判成相等** ✗ ⇒ 挑"最新"时顺序在前的那个胜出 ✗
+ * ⇒ 线上实测：执行端 `/update` 回的"最新"是 **`0.2.0-rc1`** ✗（正式版 0.2.0 早就发了 ✓）。
+ * 现在的规矩按 semver ✓：主段相同 ⇒ **没有后缀的更大**（`0.2.0` > `0.2.0-rc1` ✓），
+ * 后缀之间也会排（`beta.1` < `rc1` < `rc2` ✓）。
  */
 fun compareVersions(a: String, b: String): Int {
-    val pa = a.trim().removePrefix("v").split('.', '-')
-    val pb = b.trim().removePrefix("v").split('.', '-')
-    repeat(maxOf(pa.size, pb.size)) { i ->
-        val x = pa.getOrNull(i)?.toIntOrNull() ?: 0
-        val y = pb.getOrNull(i)?.toIntOrNull() ?: 0
+    val (coreA, preA) = splitVersion(a)
+    val (coreB, preB) = splitVersion(b)
+    repeat(maxOf(coreA.size, coreB.size)) { i ->
+        val x = coreA.getOrNull(i)?.toIntOrNull() ?: 0
+        val y = coreB.getOrNull(i)?.toIntOrNull() ?: 0
         if (x != y) return x - y
+    }
+    // 主段一样 ⇒ 没后缀的更大（0.2.0 > 0.2.0-rc1）✓
+    if (preA.isEmpty() && preB.isEmpty()) return 0
+    if (preA.isEmpty()) return 1
+    if (preB.isEmpty()) return -1
+    // 都有后缀 ⇒ 数字 < 字母；数字按数值、字母按字典序；标识符少的更小 ✓
+    repeat(maxOf(preA.size, preB.size)) { i ->
+        val x = preA.getOrNull(i) ?: return -1
+        val y = preB.getOrNull(i) ?: return 1
+        val xn = x.toIntOrNull()
+        val yn = y.toIntOrNull()
+        val cmp = when {
+            xn != null && yn != null -> xn - yn
+            xn != null -> -1
+            yn != null -> 1
+            else -> x.compareTo(y)
+        }
+        if (cmp != 0) return cmp
     }
     return 0
 }
+
+/** 拆成 `(主段, 预发布标识符)` —— `v0.2.0-rc.1` ⇒ `([0,2,0], [rc,1])`。 */
+private fun splitVersion(v: String): Pair<List<String>, List<String>> {
+    val s = v.trim().removePrefix("v")
+    val core = s.substringBefore('-').split('.').filter { it.isNotBlank() }
+    val pre = s.substringAfter('-', "").split('.').filter { it.isNotBlank() }
+    return core to pre
+}
+
+/**
+ * 这是不是**预发布**（`0.2.0-rc1` / `1.0.0-beta.2` 这种带后缀的）。
+ *
+ * 规矩来自 `docs/release-formal.md` §4-A：「**预发布不能变成 Latest**」✓ ——
+ * 发布脚本对预发布**不写 `latest.json`** ✓、GitHub 的 `/releases/latest` 本身
+ * 也**不含预发布** ✓；这个函数是让 **Gitee 的 releases 数组**那条路对上同样的口径 ✓
+ * （Gitee 没有 "latest" 端点，只能列出来自己挑 ✓）。
+ */
+fun isPrerelease(v: String): Boolean = v.trim().removePrefix("v").contains('-')
+
+/**
+ * 从一串 tag 里挑"最新" —— **整体跳过预发布** ✓。
+ *
+ * 跳过而不是"预发布排在正式版后面"就够：**只剩预发布时返回 null** ✓ ——
+ * 这样调用方会去试下一个源 ✓，而另外两条路的口径本来就是"不含预发布" ✓
+ * （GitHub `/releases/latest` ✓；`latest.json` ✓）。
+ * 返回的字符串**不带 `v`**（拿到就能直接跟 `CLIENT_VERSION` 比 ✓）。
+ *
+ * ⚠️ 里面必须 `maxWith` **两两比较**：`maxBy { compareVersions(it, "0") }` 不是有效的
+ * 排序键（`0.1.1` 和 `0.1.2` 跟 `"0"` 比都返回 1）⇒ 等于没挑 ✗（踩过 ✓）。
+ */
+fun pickLatestTag(tags: List<String>): String? =
+    tags.map { it.removePrefix("v") }
+        .filter { it.isNotBlank() }
+        .filterNot { isPrerelease(it) }
+        .maxWithOrNull { a, b -> compareVersions(a, b) }
 
 /**
  * 查最新版本。按 执行端 → Gitee → GitHub 的顺序试，返回第一个成功的。
@@ -297,21 +355,26 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
                     } else {
                         listOf(element.jsonObject)
                     }
-                    val best = candidates
-                        .mapNotNull { obj ->
-                            val tag = obj["tag_name"]?.jsonPrimitive?.content?.removePrefix("v")
-                            if (tag.isNullOrBlank()) null else obj to tag
-                        }
-                        // ⚠️ 必须 maxWith **两两比较**：`maxBy { compareVersions(it, "0") }`
-                        // 不是有效的排序键（0.1.1 和 0.1.2 跟 "0" 比都返回 1），等于没修。
-                        .maxWithOrNull { a, b -> compareVersions(a.second, b.second) }
+                    val entries = candidates.mapNotNull { obj ->
+                        val tag = obj["tag_name"]?.jsonPrimitive?.content?.removePrefix("v")
+                        if (tag.isNullOrBlank()) null else obj to tag
+                    }
+                    // ⚠️⚠️ **预发布不参与"最新"** ✗✓（2026-09-29 线上实测抓到的真 bug ✓，
+                    //   见 [compareVersions] 的注释与 [pickLatestTag] ✓）：Gitee 数组实测是
+                    //   `v0.1.83, v0.2.0-rc1, v0.2.0` ✓，而旧的比较把 rc 与正式版判成相等 ✗
+                    //   ⇒ **rc 靠"先出现"胜出** ✗ ⇒ 用户被告知最新版是个 rc ✗。
+                    //   现在：[pickLatestTag] 整体跳过预发布 ✓，只剩预发布时返回 null ✓
+                    //   ⇒ 这条源就算"没查到"，交给下一个源（与 GitHub `/releases/latest`
+                    //   不含预发布的口径一致 ✓）。
+                    val latest = pickLatestTag(entries.map { it.second })
+                    val best = latest?.let { v -> entries.firstOrNull { it.second == v } }
                     if (best == null) {
-                        lastDetail = "${source.name} 返回里没有版本号"
+                        lastDetail = "${source.name} 返回里没有可用的正式版"
                         continue
                     }
-                    val (obj, latest) = best
+                    val (obj, latestTag) = best
                     return UpdateResult.Ok(
-                        latest = latest,
+                        latest = latestTag,
                         source = source.name,
                         apkUrl = apkAssetUrl(obj),
                         pageUrl = if (source.name.startsWith("gitee")) GITEE_PAGE else DOWNLOAD_PAGE,

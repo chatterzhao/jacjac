@@ -152,8 +152,21 @@ object ReleaseFeed {
             }
             // ⚠️ maxWith 两两比较，不能用 maxBy + compareVersions(x,"0")——
             // 那个键函数会把 0.1.1 和 0.1.2 都映成同一个值，max 恒取第一个。
+            //
+            // ⚠️⚠️ **预发布不参与"最新"** ✗✓（2026-09-29 线上实测抓到的真 bug ✓）：
+            //   现场：这台执行端 `/update` 回的是 `0.2.0-rc1` ✗ —— 而正式版 `0.2.0`
+            //   **早就发出去了** ✓（Gitee 数组实测是 `v0.1.83, v0.2.0-rc1, v0.2.0` ✓）。
+            //   两层根因：① 数组顺序不可信 ✓；② 旧 [compareVersions] 把
+            //   `0.2.0-rc1` 与 `0.2.0` 判成**相等** ✗（`rc1` 转不成数字 ⇒ 按 0 算 ✓）
+            //   ⇒ `maxWith` 遇到相等**保留先出现的那个** ⇒ rc1 胜出 ✗。
+            //   ⇒ 后果：0.1.83 的用户点「检查更新」**被告知最新版是个 rc** ✗ ——
+            //     而 `docs/release-formal.md` §4-A 定的是「预发布不能变成 Latest」✓，
+            //     只是那条规矩当时只覆盖 `latest.json` 那条路 ✗。
+            //   ⇒ 现在**整体跳过预发布** ✓（与 GitHub `/releases/latest` 的语义一致 ✓；
+            //     只剩预发布时返回 null ✓ ⇒ 交给下一个源 ✓，三条路口径这才一样 ✓）。
             tags.map { it.removePrefix("v") }
                 .filter { it.isNotBlank() }
+                .filterNot { isPrerelease(it) }
                 .maxWithOrNull { a, b -> compareVersions(a, b) }
         } finally {
             runCatching { conn.disconnect() }
@@ -182,18 +195,60 @@ object ReleaseFeed {
 }
 
 /**
+ * 这是不是**预发布**（`0.2.0-rc1` / `1.0.0-beta.2` 这种带后缀的）。
+ *
+ * 规矩来自 `docs/release-formal.md` §4-A：「**预发布不能变成 Latest**」✓ ——
+ * 发布脚本对预发布**不写 `latest.json`** ✓、GitHub 的 `/releases/latest` 本身
+ * 也**不含预发布** ✓；这条函数是让 **Gitee 的 releases 数组**那条路对上同样的口径 ✓
+ * （Gitee 没有 "latest" 端点，只能列出来自己挑 ✓）。
+ */
+internal fun isPrerelease(v: String): Boolean = v.trim().removePrefix("v").contains('-')
+
+/**
  * 比较 `a.b.c` 版本号：a 比 b 新返回正数。
  *
  * 逐段比数值而不是字符串——字符串比会把 `0.10.0` 判成比 `0.9.0` 旧。
- * 与 App 侧 update/Updater.kt 里的实现保持同一规则。
+ * 主段相同时按 semver：**没有后缀的更大**（`0.2.0` > `0.2.0-rc1`）。
+ * 与 App 侧 `update/Updater.kt` 里的实现保持同一规则。
+ *
+ * ⚠️ **"没有后缀的更大"这一条是 2026-09-29 补的** ✗✓：原来 `split('.', '-')` 把
+ * `0.2.0-rc1` 拆成 4 段、第 4 段 `rc1` 转不成数字就当 0 ✓ ⇒ 与 `0.2.0` **判成相等** ✗
+ * ⇒ 挑最新时 rc 靠"先出现"胜出 ✗（线上 `/update` 实测回的就是 `0.2.0-rc1` ✓）。
  */
 internal fun compareVersions(a: String, b: String): Int {
-    val pa = a.trim().removePrefix("v").split('.', '-')
-    val pb = b.trim().removePrefix("v").split('.', '-')
-    repeat(maxOf(pa.size, pb.size)) { i ->
-        val x = pa.getOrNull(i)?.toIntOrNull() ?: 0
-        val y = pb.getOrNull(i)?.toIntOrNull() ?: 0
+    val (coreA, preA) = splitVersion(a)
+    val (coreB, preB) = splitVersion(b)
+    repeat(maxOf(coreA.size, coreB.size)) { i ->
+        val x = coreA.getOrNull(i)?.toIntOrNull() ?: 0
+        val y = coreB.getOrNull(i)?.toIntOrNull() ?: 0
         if (x != y) return x - y
     }
+    // 主段一样 ⇒ 没后缀的更大（0.2.0 > 0.2.0-rc1）✓
+    if (preA.isEmpty() && preB.isEmpty()) return 0
+    if (preA.isEmpty()) return 1
+    if (preB.isEmpty()) return -1
+    // 都有后缀 ⇒ 按 semver 比标识符：数字 < 字母；数字按数值、字母按字典序；
+    // 标识符少的更小（1.0.0-alpha < 1.0.0-alpha.1）✓
+    repeat(maxOf(preA.size, preB.size)) { i ->
+        val x = preA.getOrNull(i) ?: return -1
+        val y = preB.getOrNull(i) ?: return 1
+        val xn = x.toIntOrNull()
+        val yn = y.toIntOrNull()
+        val cmp = when {
+            xn != null && yn != null -> xn - yn
+            xn != null -> -1
+            yn != null -> 1
+            else -> x.compareTo(y)
+        }
+        if (cmp != 0) return cmp
+    }
     return 0
+}
+
+/** 拆成 `(主段, 预发布标识符)` —— `v0.2.0-rc.1` ⇒ `([0,2,0], [rc,1])`。 */
+private fun splitVersion(v: String): Pair<List<String>, List<String>> {
+    val s = v.trim().removePrefix("v")
+    val core = s.substringBefore('-').split('.').filter { it.isNotBlank() }
+    val pre = s.substringAfter('-', "").split('.').filter { it.isNotBlank() }
+    return core to pre
 }
