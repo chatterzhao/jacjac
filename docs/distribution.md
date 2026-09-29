@@ -204,6 +204,18 @@ CI 那条路**保留代码、但当前不启用**。
 * 中间产物（那个 154MB 的 app-image 目录）**改放临时目录** ✓：以前它落在产物目录里 ✗，
   而那个目录是**直接交给发布脚本**的 ✓ ⇒ 一个装好的 exe 目录会躺在 Release 附件里 ✗。
 
+⚠️ **CI 也改成只出 msi 了** ✓（2026-09-29 用户定：「改了只出 msi」✓）——
+`.github/workflows/release.yml` 的 Windows job 里，"打包（zip）"与"上传 zip"两步
+各加了一句 `if: matrix.slug != 'windows-x64'` ✓ ⇒ 两条路（本地 / CI）产出的东西一致了 ✓。
+
+⚠️ **这条不只是少一个产物** ✗✓（改的时候要记住 ✓）：`pack-daemon.sh` 在 Windows 上
+**还是唯一知道 tmux / psmux 从哪来**的那份实现 ✓（仓库素材 / 本机缓存 / 下载那三条路 ✓），
+而它原来只能在"打 zip"这个过程里顺带把 vendor 拷进去 ✓ ⇒
+少打那个 zip 之后，**打安装器那一步得换个办法拿 vendor** ✓ ⇒
+给它加了 **`--vendor-only`** ✓（只组装 stage、把 vendor 拷进去就停，不压缩、不产出 zip ✓），
+由 `pack-daemon-jpackage.sh` 按需调用 ✓（见那个脚本里的三级查找 ✓）。
+⇒ "少一个 zip"与"安装器里仍有 psmux"这两件事就不冲突了 ✓。
+
 **为什么 Windows 不打别的平台** ✓（不是偷懒 ✓）：
 * **linux 包**要捎上 `tmux-*-linux-x86_64.tar.gz` ✓（得从 GitHub 拉 ✓）；
 * **macOS 包**要用 **clang + macOS SDK** 现场编原生采集库 ✓ ——

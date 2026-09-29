@@ -231,8 +231,10 @@ git push origin main develop v0.2.1
    （GitHub --clobber / Gitee 同名跳过）、预发布不写 latest.json、rc 带 --prerelease、
    bump-version.sh、release.sh 的 --dry-run / --with-installer / --no-build、
    Windows 只出 msi（0.1.82 起 ✓）、macOS 只出 dmg
-⚠️ 还没做的：CI（release.yml）仍会打 Windows zip ⇒ 与本机这条路不一致，
-   要么把它也改了、要么别用它（见 release-formal.md §4-C）
+✅ 已对齐：CI（release.yml）的 Windows job 现在**也不打 zip**（2026-09-29 改 ✓）——
+   那两步各带一句 `if: matrix.slug != 'windows-x64'` ✓，产物只有那个 msi ✓
+   ⚠️ 但这条改动**没在 CI 上跑过**（CI 停着 ✓）：本地验的是新代码路径
+   （`--vendor-only` ⇒ 0 个 zip + msi 里自检说 psmux 在 ✓）与 YAML 能解析 ✓
 ⚠️ 还没验过的：**"两台机器各构建一次、收齐、发一次"这条完整流程，还没端到端跑过一遍** ✗
    —— 它是照着两个站的真实语义推出来的 ✓（§3 那两条机制都是实测的 ✓），
      但**第一次真走的时候要盯紧 4.5 那五条** ✓。

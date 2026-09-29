@@ -105,9 +105,16 @@ feat/<主题> fix/<主题> diag/<主题>   <- 短期分支，用完即删
    或者说没考虑好开源。**所以先本地打包**。」
 ⇒ **当前官方路 = `scripts/release.sh`（本地路）** ✓，文档按这个来 ✓；
   `.github/workflows/release.yml` 留着不删 ✓，等哪天真开源/付费了，tag 触发那条路直接能用 ✓。
-⚠️ **由此留下一个不一致（还没修）** ✗：CI 那个 workflow 仍会打 **Windows zip** ✓，
-   而本机这条路自 0.1.82 起**只出 msi** ✓ ⇒ **两条路结果不一样** ✗ ——
-   要么把 CI 的 Windows 分支也改成只出 msi ✓、要么明确别用那条路 ✓。
+✅ **那个不一致已经修了**（2026-09-29 用户定：「改了只出 msi」✓）：
+   `.github/workflows/release.yml` 的 Windows job **不再打 zip、也不上传 zip** ✓
+   （那两步各加了一句 `if: matrix.slug != 'windows-x64'` ✓，它的产物就是那个 msi ✓）。
+   ⚠️ 这条**不只是少一个产物** ✗✓：`pack-daemon.sh` 在 Windows 上还是**唯一知道
+   tmux / psmux 从哪来**的那份实现 ✓ ⇒ 少打那个 zip 之后，打安装器那一步得换个办法拿 vendor ✓
+   ⇒ 给它加了 **`--vendor-only`** ✓（只组装、不压缩 ✓），由 `pack-daemon-jpackage.sh`
+   按需调用 ✓ ⇒ "少一个 zip"与"安装器里仍有 psmux"不冲突 ✓。
+   ⚠️ **但这条改动本身没在 CI 上跑过** ✗（CI 停着 ✓）：本地只验了那条**新代码路径**
+   （`--vendor-only` ⇒ 产物目录里 0 个 zip、msi 端到端打出来且自检说 psmux 在 ✓）
+   与 YAML 能解析 ✓。**第一次真跑 CI 时要盯 `server` 那个 job 的 Windows 分支** ✓。
 ```
 
 ### D. ✅ **模型层面已经有了**（09-28 换 gitflow 时加的 ✓）：`release/*` 冻结线

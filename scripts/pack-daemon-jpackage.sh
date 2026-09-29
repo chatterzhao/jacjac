@@ -141,20 +141,22 @@ if [ -z "$VENDOR" ]; then
 fi
 
 if [ -z "$VENDOR" ]; then
-    echo "==> 没有现成的 vendor ⇒ 请 pack-daemon.sh 现捎一份（只取 vendor，zip 当场删掉）"
+    # ③ 都没有 ⇒ **请 `pack-daemon.sh` 现捎一份** ✓。
+    #
+    # ⚠️ **别指望它产出的那个 zip，我们只要它里面的 vendor** ✓（2026-09-29 改 ✓）：
+    #   上一版是"跑一遍 pack-daemon.sh（它会打 zip）→ 从 zip 里掏 → 删 zip" ✗ ——
+    #   能work ✓，但**每次打安装器都要白打一遍 zip** ✗（CI 上 Windows 已经不产 zip 了 ✓、
+    #   `release.sh` 本地也不产了 ✓ ⇒ 那一步纯粹是浪费 ✓，而它自己还会去下载 tmux/psmux ✓）。
+    #   现在改用**同一个脚本的 `--vendor-only`** ✓：它在临时目录里组装 stage、
+    #   把 vendor 拷进去就停 ✓（不压缩、不产出 zip ✓），我们再把那个目录拿走 ✓。
+    #   ⇒ 一条实现、两种用法 ✓ —— 素材 / 缓存 / 下载那三条路仍然只有它一份 ✓。
+    echo "==> 没有现成的 vendor ⇒ 请 pack-daemon.sh 现捎一份（只组装，不打 zip）"
     vt="$(mktemp -d)"
-    if bash "$(cd "$(dirname "$0")" && pwd)/pack-daemon.sh" windows-x64 "$VERSION" "$DIST" "$vt" >/dev/null 2>&1; then
-        for cand in "$vt"/aircontrol-daemon-*.zip; do
-            [ -f "$cand" ] || continue
-            unzip -q -o "$cand" 'daemon/vendor/*' -d "$WORK/zip2" 2>/dev/null && VENDOR="$WORK/zip2/daemon/vendor"
-            rm -f "$cand"
-            break
-        done
-    fi
-    if [ -n "$VENDOR" ]; then
+    if bash "$(cd "$(dirname "$0")" && pwd)/pack-daemon.sh" windows-x64 "$VERSION" "$DIST" "$vt" --vendor-only >/dev/null 2>&1 \
+       && [ -d "$vt/daemon/vendor" ]; then
+        VENDOR="$vt/daemon/vendor"
         echo "==> vendor 已就绪（$(ls "${VENDOR}" 2>/dev/null | tr '\n' ' '))"
     fi
-    rm -rf "$vt"
 fi
 
 if [ -z "$VENDOR" ]; then
