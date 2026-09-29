@@ -3453,15 +3453,18 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 而且**它其实是某一条连接的事**，不该占着全屏的状态位。
         // 失败原因归到对应的连接历史行里（`连接失败：…`），
         // 顶栏只说**当前处于什么状态**，一句话。
-        status = when (device.state) {
-            // ⚠️ **不要在这里拼 integration**——下面渲染时还会
-            // `"${status} · ${integration}"` 再加一次，结果就是"已连接 · pty · pty"
-            // （实测截图发现）。一个值只在一处拼。
-            SessionState.READY -> "已连接"
-            SessionState.CONNECTING -> "连接中…"
-            SessionState.RECONNECTING -> "重连中…"
-            SessionState.CLOSED ->
+        status = when {
+            // ⭐ 执行端明确说"码不对 / 不认这个设备"时**不许再说"重连中"** ✗ ——
+            //   那会让用户以为"再等等就好了"，而实际是必须有新码才行（实测 2026-09-28：
+            //   弹窗已经说"连接失败"，顶栏还在"重连中…"，两处自相矛盾）。
+            device.lastAuthError.isNotEmpty() && device.state != SessionState.READY ->
+                "未连接（连接码失效）"
+            device.state == SessionState.READY -> "已连接"
+            device.state == SessionState.CONNECTING -> "连接中…"
+            device.state == SessionState.RECONNECTING -> "重连中…"
+            device.state == SessionState.CLOSED ->
                 if (connectPhase == ConnectPhase.CONNECTING) "连接中…" else "未连接"
+            else -> "未连接"
         }
         // ── 慢连接提示：等久了才给一句"该去检查什么" ──
         // ⚠️ **判据要用 `device.state`，不是 `connectPhase`** ✓✓
@@ -3699,6 +3702,15 @@ internal class ConsoleCtx(private val pagerId: String) {
             connectPhase = ConnectPhase.FAILED
             connectError = friendlyConnectError(device.lastAuthError)
             noteConnectError(connectTarget, connectError)
+        }
+        // ⭐ **认证失败之后不许再自动重拨**（2026-09-28 加）——
+        //   它不是"网络抖一下"：重试一万次也不会变对，只会**一直打执行端**
+        //   （实测：一次点击之后执行端那边的"认证失败"计数从 2 涨到 4 ✗），
+        //   而且界面永远停在"重连中"，用户看不出已经没救了 ✓。
+        //   关掉这个闸门 = 停下来等用户**重新输入连接码**；
+        //   用户点「连接」/「重新连接」时会自己把它打开 ✓（见那两处 `autoReconnect = true`）。
+        if (device.lastAuthError.isNotEmpty() && autoReconnect) {
+            autoReconnect = false
         }
         // 它没说原因、只是断了 ⇒ 才退回按状态判断
         if (connectPhase == ConnectPhase.CONNECTING && device.state == SessionState.CLOSED) {
