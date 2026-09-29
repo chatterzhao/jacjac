@@ -162,54 +162,109 @@ rmdir /S /Q D:\aircontroltest
 
 ### 3.1 分支、提交、合并、push、打包（**这套是硬规矩** ✓）
 
-#### 三条线，各管一段
+#### 分支模型：gitflow（2026-09-28 起）
 
-| 分支 | 谁在上面干活 | 生命周期 |
-|---|---|---|
-| **`main`** | **没人直接开发** —— 只接受合入 | 永久，**唯一可发布的** |
-| **`feat/macos-linux`** | 这台 Mac（macOS / Linux / 前端 / App） | **长期存在**，不是用完即删 |
-| **`feat/windows`** | 那台 Windows（Windows 侧） | **长期存在** |
+用户那天的话：「流程需要按 gitflow 分支管理，似乎才不会乱。因为开发是持续的，
+打包是一个里程碑」。在这之前是「一条集成分支 + 每平台一条长期线」，而它已经乱了：
+仓库里躺着 5 条用完没删的死分支，另有一条废弃的 `dev`，而「哪条是集成分支」
+注释里说的和实际对不上。
 
-**⚠️ 这不是 gitflow** ✗ —— gitflow 的 `feature/*` 是**用完即删**的短期分支，
-而这里两条平台线**活到项目结束**。它更像「一条集成分支 + 每平台一条长期线」，
-是 gitflow 的**简化变体**（没有 `release/*` 和 `hotfix/*`，因为随时能从 main 打）。
+现在是 gitflow，加上本项目自己的两条平台线：
 
-#### 五步流程（**每一步都有强制手段** ✓）
+```
+main                <- 只放已发布的里程碑。只有 release/* 和 hotfix/* 合进来。
+  ^
+develop             <- 日常集成分支。两条平台线往这里合。
+  ^
+feat/macos-linux    <- 这台 Mac 长期干活的那条线（必须含 develop 的一切）
+feat/windows        <- 那台 Windows 长期干活的那条线（同上）
+  ^
+feat/<主题>          <- 短期分支，用完即删（这才是 gitflow 的 feature/*）
+fix/<主题>  diag/<主题>
+```
+
+| 分支 | 谁在上面干活 | 生命周期 | 谁能合进来 |
+|---|---|---|---|
+| `main` | 没人开发 | 永久 | 只有 `release/*`、`hotfix/*` |
+| `develop` | 没人直接开发（只接受合入） | 永久 | 两条平台线、`feat/*`、`hotfix/*` |
+| `feat/macos-linux` | 这台 Mac | 长期 | 它自己的 `feat/*`、`fix/*` |
+| `feat/windows` | 那台 Windows | 长期 | 同上 |
+| `release/<x.y>` | 冻结期只修 bug | 发完就删 | 只有修复 |
+| `feat/*`、`fix/*`、`diag/*` | 一个人一件事 | **用完即删** | —— |
+| `hotfix/<主题>` | 线上急修 | 发完就删 | —— |
+
+**里程碑长什么样**：`develop` 攒够一批 -> 切 `release/0.2` -> 冻结期只进修复、
+rc 从它打 -> 验完合回 `main` 和 `develop`，在 `main` 上打 tag -> 发完删掉
+`release/0.2`。
+
+**急修长什么样**：从出问题的那个 tag 切 `hotfix/<主题>` -> 修完**同时**合回
+`main` 和 `develop` -> 在 `main` 打补丁 tag。少合一边，守卫会红。
+
+#### 日常五步（每一步都有强制手段）
 
 ```
 ① 开发        在自己那条平台线（或它的 worktree）上干活
                 git worktree add ../AirControl-dev feat/macos-linux
+               小改动可以直接在这条线上；一件事值得单独一条线时，
+               切 feat/<主题>，做完合回平台线并删掉它。
 
 ② 提交        小步、能独立解释。信息用 Conventional Commits + 中文正文，
                正文说清「为什么」（见 §3.2）。
 
-③ push 之前   **先从 main 拉最新，把冲突在自己这边解完** ✗✓
+③ push 之前   先从 develop 拉最新，把冲突在自己这边解完
                 git fetch origin --prune
-                git merge main          # ← 在自己的线里解，别让别人替你解
+                git merge develop       # 在自己的线里解，别让别人替你解
                 bash scripts/check-all.sh
 
-④ 合进 main   平台线验证通过后，才合进 main：
-                git checkout main && git merge --ff-only feat/<平台>
+④ 合进 develop 平台线验证通过后，才合进 develop：
+                git checkout develop && git merge --ff-only feat/<平台>
                 （--ff-only：合不进去说明你的线落后了，回第③步）
+                ⚠️ 不是合进 main。main 只在发版时动。
 
-⑤ push        **先 GitHub，后 Gitee** ✗✓（先推权威、后推镜像 ——
+⑤ push        先 GitHub，后 Gitee（先推权威、后推镜像 ——
                万一第二步失败，权威那份已经在）
-                git push origin main && git push gitee-mac main
+                git push origin develop && git push gitee-mac develop
 ```
 
-#### ⚠️ 「main 有的，平台线一定要有」——**这是守卫，不是口号**
+#### 里程碑六步（发版那天）
+
+```
+① 冻结        git checkout -b release/0.2 develop
+              从这一刻起，release/0.2 上只进修复，不进新功能。
+
+② 版本号      scripts/bump-version.sh 0.2.0        # 一次改三处并校验
+
+③ 打候选      cd app && ./gradlew :androidApp:assembleDebug
+              scripts/release.sh 0.2.0-rc1 --app <APK路径>
+              （带 - 后缀就是预发布：会标 prerelease，而且不写 latest.json）
+
+④ 装机验      模拟器 + 那台 Windows（交出去的那台）各连一遍，走一遍主要功能。
+
+⑤ 发正式      scripts/bump-version.sh 0.2.0
+              构建、scripts/release.sh 0.2.0 --app <APK路径>
+              这次会写 latest.json（手机上的「检查更新」读的就是它）。
+
+⑥ 合回        release/0.2 -> main（打 tag v0.2.0）-> develop
+              再让两条平台线各自合上 main（守卫会盯着）
+              最后删掉 release/0.2
+```
+
+#### ⚠️ 「上游有的，下游一定要有」——这是守卫，不是口号
 
 ```bash
-scripts/check-dev-contains-main.sh     # 已接进 check-all.sh（第 18 项）
+scripts/check-branch-flow.sh     # 已接进 check-all.sh
 ```
 
-**判据**是 `git merge-base --is-ancestor main <平台线>` ✓ ——
-**不是比文件内容** ✗（内容相同但历史分叉，照样是「没合」）。
+链条是 `main ⊆ develop ⊆ 每条平台线`，**判据**用
+`git merge-base --is-ancestor <上游> <下游>`，不是比文件内容
+（内容相同但历史分叉，照样算「没合」）。
 
-**为什么值得一条守卫** ✓：出急事时容易直接改 main、推走 ✓ ——
-**而那几个提交不在平台线上** ✗，接着在平台线干活就会**把它悄悄丢掉** ✗
-（**等下次合回 main 时才发现，或者更糟：没发现** ✗）。
-**所以它被做成了会红的东西** ✓。
+**为什么值得一条守卫**：出急事时容易直接在 main 上改、推走 —— 而那几个提交
+不在 develop 和平台线上，接着在平台线干活就会把它悄悄丢掉（等下次合回时才发现，
+或者更糟：没发现）。发版和急修都要求「同时合回两边」，这条守卫就是那句话的机器版。
+
+（这条守卫原来叫 `check-dev-contains-main.sh`，只查「平台线含 main」。
+分支模型换成 gitflow 之后它查的是上面那条链，名字跟着改了。）
 
 #### ⚠️ push 被挡下来时，**不要用 `--no-verify`** ✗
 
