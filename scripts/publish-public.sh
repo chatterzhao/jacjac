@@ -78,6 +78,9 @@ TAG="v$VERSION"
 # 看起来像"发布缺工具" ✗，其实只是**要求了一个根本用不到的命令** ✓。
 # shellcheck source=lib-os.sh
 . "$REPO_ROOT/scripts/lib-os.sh"
+# Gitee 附件名的规范化比较（`+` 会被它换成一个空格 ✓）—— 抽成一份，守卫能直接测 ✓。
+# shellcheck source=lib-gitee-assets.sh
+. "$REPO_ROOT/scripts/lib-gitee-assets.sh"
 TAG="v$VERSION"
 PUBLIC_REPO="${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol}"
 GITEE_REPO="${AIRCONTROL_GITEE_REPO:-zhaoquan/aircontrol}"
@@ -1294,9 +1297,16 @@ try:
     for a in (json.load(sys.stdin).get("assets") or []): print(a.get("name",""))
 except Exception: pass')"
 
+    # ⚠️⚠️ **比之前要先把两边都规范化** ✗✓（2026-09-29 实测踩到 ✓）：
+    #   Gitee 会把文件名里的 `+` 规范化成**一个空格** ✗ ——
+    #   本地叫 `AirControl-macos11+-silicon-0.2.0.dmg` ✓，
+    #   传上去它叫 `AirControl-macos11 -silicon-0.2.0.dmg` ✓（它 API 给的下载地址里是 `%20` ✓）。
+    #   而这里原来拿**本地名**去 `grep -Fxq` 精确比**它报回来的名** ✗ ⇒ 永远比不上 ✓
+    #   ⇒ 每次补发都**重传一份** ⇒ v0.2.0 的 dmg 在 Gitee 上挂了**两条** ✗（实测 ✓）。
+    #   判据本体抽在 `scripts/lib-gitee-assets.sh` ✓（守卫 `check-gitee-asset-skip.sh` 打的就是它 ✓）。
     for f in "${ASSETS[@]}"; do
         name="$(basename "$f")"
-        if printf '%s\n' "$existing_names" | grep -Fxq "$name"; then
+        if gitee_asset_present "$existing_names" "$name"; then
             echo "    跳过 ${name}（同名附件已存在；Gitee 无附件级删除接口）"
             continue
         fi

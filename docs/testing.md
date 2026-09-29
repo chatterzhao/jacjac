@@ -19046,3 +19046,88 @@ var notice by observable("")    // ← 直接写它（`ctx.notice = "…"`）**�
    （终端类操作看 `tmux list-panes -t aircontrol -F '#{pane_in_mode}'` ✓；
      其它操作看 daemon 日志 ✓）—— **命中了仪器会变** ✓✓，根本不用截图量 ✓。
 ```
+
+---
+
+## 三百八十九、把上一轮**没提交**的那处修复收尾：Gitee 附件名 `+` → 空格，并**抽出可测的判据**（2026-09-29）
+
+### 一、接手时的状态（`git status` 说了算）
+
+```
+$ git -C AirControl status --short
+ M scripts/publish-public.sh      ← 只有这一处，**没提交** ✗
+⇒ 这就是上一轮落下的活：修是修对了 ✓，但**没进版本库** ✓、也**没有测试钉住** ✗。
+```
+
+### 二、先把结论**核到对端**（不靠注释里那句"实测踩到"）
+
+```
+$ curl -sS "https://gitee.com/api/v5/repos/zhaoquan/aircontrol/releases/tags/v0.2.0?access_token=…" \
+    | python3 -c '…印 assets 的 name…'
+   'aircontrol-daemon-linux-x64-0.2.0.zip'
+   'aircontrol-app-android-min7-0.2.0.apk'
+   'AirControl-macos11 -silicon-0.2.0.dmg'      ← ★ **真空格**（本地是 `11+-silicon` ✓）
+   'SHA-256SUMS'
+   'AirControl-macos11 -silicon-0.2.0.dmg'      ← ★ **同名两条**（重传的后果 ✓）
+   'AirControl-0.2.0-x64.msi'
+   'v0.2.0.zip'
+   'v0.2.0.tar.gz'
+```
+
+⇒ 三件事**一次全核实** ✓✓：① Gitee 确实把 `+` 规范化成**一个空格** ✓；
+② 旧的比较逻辑确实**永远比不上** ✓；③ 后果确实是**挂了两条** ✓（不是"可能会" ✓）。
+⚠️ 顺带确认 GitHub 侧不受影响 ✓：那边传附件用的是 `--clobber` ✓，同名是**覆盖**不是**再挂一份** ✓。
+
+### 三、改法（比原来多一步：**把判据抽出来，才测得到**）
+
+```
+① 新增 scripts/lib-gitee-assets.sh ✓ —— `gitee_asset_norm()` ＋ `gitee_asset_present()` ✓
+   规矩写进文件头 ✓：**两边都规范化** ✓（只规范化一边正是原来的错 ✗）、
+   `grep -Fx` **整行精确** ✓（附件名常常只差个平台后缀 ✓）、
+   **空清单返回"不在"** ✓（"查不到" ≠ "都在" ✗ —— 本项目在 0.1.57 那次栽过 ✓）。
+② publish-public.sh 改为 source 它、调 `gitee_asset_present` ✓（判据只剩一处 ✓）。
+③ 新增守卫 scripts/check-gitee-asset-skip.sh ✓（7 条行为用例 ＋ 1 条**接线** ✓），
+   接进 check-all.sh ✓。接线那条是防"守卫测死代码"✓：它查发布脚本**确实**用了这个函数 ✓。
+```
+
+### 四、判据（**双向**——绿不算数，得看它会不会红 ✓）
+
+```
+$ ./scripts/check-gitee-asset-skip.sh
+  ✅ Gitee 的「空格」与本地「+」认成同一个（v0.2.0 事故原样）
+  ✅ 清单里没有它 ⇒ 该传
+  ✅ 清单为空（没查到）⇒ 该传，不能当成『都在』
+  ✅ 只差后缀的两个名字不许互相匹配（整行精确）    ← 正反两条
+  ✅ 多行清单里第 3 行命中 ⇒ 跳过
+  ✅ publish-public.sh 用的是这一份判据（source + 调用都在）
+⇒ exit 0 ✓
+
+⭐ 把 lib 换成**修之前**那句（`printf … | grep -Fxq "$2"`，两边都不规范化 ✓）再跑：
+  ❌ Gitee 的「空格」与本地「+」认成同一个 —— 期望 present，实际 absent
+  ❌ 多行清单里第 3 行命中 ⇒ 跳过      —— 期望 present，实际 absent
+⇒ exit 1 ✓✓ **该红的会红** ✓（在临时目录里跑的 ✓，没碰工作区 ✓）。
+```
+
+其余守卫（都跑过 ✓）：`check-shell-syntax`（43 个脚本 ✓）/ `check-shell-cjk-vars` ✓ /
+`check-scanner-parity`（**它真的会调一次 `publish-public.sh --dry-run`** ✓，也就是说
+新 source 的那份 lib 在真发布路径上被走通过 ✓）/ `check-docs-map` ✓ / `check-repo-hygiene` ✓。
+
+### 五、⚠️ 说清这条修复**做不到**什么（别读成"已经清干净了"）
+
+```
+✗ Gitee 上**已经多挂的那一条删不掉** ✓ —— 它没有附件级删除接口 ✓
+  （`assets` 里只有 name / browser_download_url，**没有 id** ✓）。
+⇒ 这条修的是"**以后不再重复**" ✓，不是"把已有的清掉" ✗。
+  要真清，只能**整条 release 删掉重建** —— 那会把 v0.2.0 已经发出去的下载链接**打断** ✗，
+  为一个"多一条同名附件"赔上断链，不划算 ✓ ⇒ 决定：**不动它** ✓，如实记在这里 ✓。
+```
+
+### 六、状态
+
+```
+· 0.2.1：仍等 Windows ✓（这一轮第三次看 `tailscale status`：`windows … offline, last seen 1h ago` ✓）
+  ⇒ 按 §4.9 的规矩：**不发** ✓
+· 「按 q 退出」那句提示：§387 已结案 ✓（`toast()` ＋ 真机截图 ✓）
+· 本轮动的：scripts/lib-gitee-assets.sh（新）✓ / scripts/check-gitee-asset-skip.sh（新）✓ /
+  scripts/publish-public.sh（接线 ✓）/ scripts/check-all.sh（接守卫 ✓）
+```
