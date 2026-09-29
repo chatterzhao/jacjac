@@ -277,7 +277,16 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
 
     /** Android 13+ 起通知要运行时授权；不给就没有「摇醒人」的能力。 */
     /** 本进程是否已经问过 —— 权限被拒后再刷一次页面不该**再弹一次** ✗。 */
-    private var notifyAsked = false
+    // ⚠️⚠️ **必须"问过就永不再问"，而且要跨进程记住** ✗✓（2026-09-29 真机实测踩到 ✓）：
+    //   原来这里是 `private var notifyAsked = false` ✗ —— 一个**进程内**的标志 ✓
+    //   ⇒ 它只能防"同一次运行里重复弹" ✓，**每次冷启动都重置** ✗
+    //   ⇒ 结果：用户明明点了「不允许」，**每次打开 App 都再弹一遍** ✗（这就是骚扰 ✓）。
+    //   改成写进 SharedPreferences ✓ ⇒ 一次安装最多问一次 ✓；
+    //   想开的人走 App 里那条「去开启通知」✓（它跳系统设置页 ✓）—— 这也是 Android 推荐的做法 ✓。
+    private val notifyPrefs by lazy { getSharedPreferences("aircontrol", MODE_PRIVATE) }
+    private var notifyAsked: Boolean
+        get() = notifyPrefs.getBoolean("notify_asked", false)
+        set(v) { notifyPrefs.edit().putBoolean("notify_asked", v).apply() }
 
     private fun requestNotificationPermission() {
         // ⚠️ **`requestPermissions` 只在主线程调。**
