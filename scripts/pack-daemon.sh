@@ -61,11 +61,30 @@ VERSION="${2:-}"
 DIST="${3:-}"
 OUT_DIR="${4:-}"
 
+# `--vendor-only`：**只组装 + 捎 vendor，不压缩、不产出 zip** ✓（2026-09-29 加 ✓）。
+#
+# 为什么需要它 ✗✓：打安装器（`pack-daemon-jpackage.sh`）要的是 `daemon/vendor/`
+# 那一小撮素材 ✓，而它原来**只能先打一个完整 zip、再从里面掏** ✗ ——
+# 于是**每次打安装器都要白打一遍 zip** ✓（光压 21MB 不说 ✓，它还会去下 tmux/psmux ✓）。
+# 而自 2026-09-27 / 09-29 起，**Windows 与 macOS 的发布路径都不再产 zip** ✓
+# ⇒ 那个 zip 纯属浪费 ✓。⇒ 让它能"组装完就停" ✓。
+#
+# ⚠️ **留在同一个脚本里是刻意的** ✓：素材从哪来有**三条路**（仓库素材 / 本机缓存 / 下载 ✓），
+# 那段逻辑只该有一份 ✓ —— 另开一个脚本必然跟它漂 ✗。
+VENDOR_ONLY=0
+for a in "$@"; do
+    case "$a" in
+        --vendor-only) VENDOR_ONLY=1 ;;
+    esac
+done
+
 if [ -z "$PLATFORM" ] || [ -z "$VERSION" ] || [ -z "$DIST" ] || [ -z "$OUT_DIR" ]; then
     cat >&2 <<'USAGE'
-用法：scripts/pack-daemon.sh <平台> <版本> <installDist 目录> <输出目录>
+用法：scripts/pack-daemon.sh <平台> <版本> <installDist 目录> <输出目录> [--vendor-only]
 
   <平台>  macos-arm64 | macos-x64 | linux-x64 | windows-x64
+  --vendor-only  只组装 stage 并捎上 vendor（tmux / psmux），**不压缩、不产出 zip**
+                 —— 给 pack-daemon-jpackage.sh 取 vendor 用
 
 例：scripts/pack-daemon.sh macos-arm64 0.1.47 daemon/build/install/daemon build/release
 USAGE
@@ -122,11 +141,24 @@ esac
 #
 # 所以现在**所有平台一律先复制一份**，改的永远是副本。
 # 代价是一次 20MB 的本地拷贝，换"打包无副作用"。
+#
+# ⚠️ **`--vendor-only` 时把这个副本放在【调用方给的 `OUT_DIR`】里** ✓（2026-09-29 改 ✓）：
+#   它存在的意义就是"把这个组装好的目录交出去" ✓ ⇒ 放在调用方指定的地方 ✓，
+#   调用方取 `$OUT_DIR/daemon/vendor` 就行 ✓（原来放在 `mktemp -d` 里 ✓，
+#   调用方只能靠"它自己也知道那个临时路径"来取 ✓ —— 能work ✓、但没必要 ✓）。
 STAGE=""
-TMP_DIR="$(mktemp -d)"
-STAGE="${TMP_DIR}/daemon"
-cp -R "$DIST" "$STAGE"
-cleanup() { [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR" || true; }
+if [ "$VENDOR_ONLY" = 1 ]; then
+    TMP_DIR=""
+    STAGE="${OUT_DIR}/daemon"
+    rm -rf "$STAGE"
+    cp -R "$DIST" "$STAGE"
+    cleanup() { :; }          # 调用方负责收（那是它要的东西 ✓）
+else
+    TMP_DIR="$(mktemp -d)"
+    STAGE="${TMP_DIR}/daemon"
+    cp -R "$DIST" "$STAGE"
+    cleanup() { [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR" || true; }
+fi
 trap cleanup EXIT
 
 ARTIFACT=""
@@ -499,6 +531,16 @@ else
 fi
 
 # ---- 打包 --------------------------------------------------------------------
+
+# ⚠️ **`--vendor-only` 在这里就收工** ✓（2026-09-29 加 ✓）：stage 已经组装好、
+# vendor 已经拷进去了 ✓ ⇒ 调用方（`pack-daemon-jpackage.sh`）要的就是
+# **`$OUT_DIR/daemon/vendor`** ✓，**压缩与校验那两步对它毫无意义** ✓（还白压 21MB ✓）。
+# 退出前**什么都不清** ✓（上面 `cleanup()` 在那个模式下是空操作 ✓ —— 那是调用方要的东西 ✓，
+# 由它自己控制生命周期 ✓）。
+if [ "$VENDOR_ONLY" = 1 ]; then
+    echo "==> --vendor-only：组装完成，不压缩（vendor 在 ${STAGE}/vendor）"
+    exit 0
+fi
 
 # 排除模式：Linux / Windows 包里不要 macOS 的 dylib（理由见文件头）。
 #

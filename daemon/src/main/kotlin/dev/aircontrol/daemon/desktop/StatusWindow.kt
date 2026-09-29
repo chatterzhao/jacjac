@@ -46,16 +46,47 @@ object StatusWindow {
     /**
      * 该不该弹窗口。
      *
-     * 判据是"**我是不是被打包成 .app 并且不是从终端起的**" ✓ ——
+     * 判据是"**我是被打包好的桌面程序、而且不是从终端起的**" ✓ ——
      * 不能用 `System.console() == null` 一条 ✗：测试和 CI 也没有终端 ✓，
      * 那样它们会一起弹窗、挂在里面 ✗✓。
+     *
+     * ⚠️⚠️ **2026-09-27：Windows 也走这条路** ✓✓（用户定的 ✓，原话：
+     * 「**我们安装后启动的是需要桌面端，不是终端类型的**」✓）。
+     *
+     * 在这之前这里第一句就是 `if (!os.name.contains("mac")) return false` ✗ ⇒
+     * **Windows 上双击 `AirControl.exe` 永远不弹窗** ✗✓ —— 而 jpackage 在 Windows 上
+     * 打出来的启动器是 **GUI 子系统**（PE `Subsystem=2` ✓ 实测 ✓）⇒ **双击什么都不发生** ✗：
+     * 横幅、二维码、连接码、防火墙提醒**全都进了虚空** ✓（连"已经有一个执行端在跑了"那句
+     * 拒绝启动的话也看不见 ✓，实测：它 `exitProcess(3)` 退出、屏幕上一片安静 ✓）。
+     * 用户看到的就是**"双击了没反应"** ✓ —— 和当年 macOS 那个坑**一模一样** ✓。
+     *
+     * 判据（Windows）：**是从打包好的 app-image 里起的** ✓ ——
+     * `java.launcher.path` 指向 `…/AirControl.exe` ✓，或 `jpackage.app-path` 被设上 ✓
+     *（jpackage 的启动器会设它 ✓）。开发时 `./gradlew installDist` 那条路上两者都没有 ✓，
+     * 所以开发机不会突然弹窗 ✓（和 macOS 的 `__CFBundleIdentifier` 是同一个用意 ✓）。
      */
-    fun shouldShow(): Boolean {
-        if (!System.getProperty("os.name").lowercase().contains("mac")) return false
-        val bundleId = System.getenv("__CFBundleIdentifier") ?: ""
-        val fromBundle = bundleId == "dev.aircontrol.daemon" ||
-            System.getProperty("java.launcher.path")?.contains(".app/Contents/MacOS") == true
-        return fromBundle && System.console() == null
+    fun shouldShow(
+        // ⚠️ 这几个入参只为**能测** ✓（默认值就是原来读的那些环境事实 ✓，
+        //    所以调用点一个字都不用改 ✓）。这正是仓里那条规矩的做法 ✓：
+        //    "行为改动必须有测试" —— 而直接读 static 的函数**测不了** ✓，
+        //    上一版就是因为没法注入、所以一直没测 ✓（`shouldShow` 全仓零测试 ✓）。
+        osName: String = System.getProperty("os.name").orEmpty(),
+        launcherPath: String = System.getProperty("java.launcher.path").orEmpty(),
+        appPath: String = System.getProperty("jpackage.app-path").orEmpty(),
+        bundleId: String = System.getenv("__CFBundleIdentifier") ?: "",
+        hasTerminal: Boolean = System.console() != null,
+    ): Boolean {
+        val os = osName.lowercase()
+        val fromBundle = when {
+            os.contains("mac") ->
+                bundleId == "dev.aircontrol.daemon" ||
+                    launcherPath.contains(".app/Contents/MacOS")
+            os.contains("win") ->
+                launcherPath.contains("AirControl", ignoreCase = true) ||
+                    appPath.contains("AirControl", ignoreCase = true)
+            else -> false
+        }
+        return fromBundle && !hasTerminal
     }
 
     /** [addresses] 是 `(标签, 主机:端口, 备注)` 三元组 ✓（与终端横幅同一份数据 ✓）。 */

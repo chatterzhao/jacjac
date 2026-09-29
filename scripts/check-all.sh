@@ -107,9 +107,25 @@ step "子进程 IO 显式指定字符集（防 locale 乱码）" \
 step "测试函数都带 @Test（缺了会静默不跑）" \
     ./scripts/check-test-annotations.sh
 
+# ⚠️⚠️ **这个位置被插坏过两次** ✗✓（2026-09-27 ✓，两次合并都踩 ✓）：
+#   下面那句 `step "仓库卫生（大文件）" \` **是靠行尾反斜杠接下一行的** ✓，
+#   而两次都有人把新 step **插进了那两行之间** ✗ ⇒
+#   `step` 拿到**空命令**（必红）✓，而 `./scripts/check-repo-hygiene.sh` 反倒成了
+#   **下一项的参数** ✗✓（实测就是这样 ✓）。
+#   ⇒ 加新 step 时**认准两行一组** ✓：名字行 + 它的命令行 ✓，插在**整组之后** ✓。
 step "仓库卫生（大文件）" \
-step "分支链条完整（main ⊆ develop ⊆ 平台线）" ./scripts/check-branch-flow.sh
     ./scripts/check-repo-hygiene.sh
+
+# 链条守卫：`main ⊆ develop ⊆ 每条平台线` ✓（2026-09-28 换 gitflow 时从
+# `check-dev-contains-main.sh` 改名而来 ✓；2026-09-27 那两处「假绿」修复一并移植了过来 ✓，
+# 见那个脚本文件头的注释 ✓）。
+step "分支链条完整（main ⊆ develop ⊆ 平台线）" ./scripts/check-branch-flow.sh
+
+# 上面那条守卫的**判据自测** ✓ —— 它自己以前从没被验过 ✓，而实测它在 Windows 上
+# 打了半年"跳过 ✓"然后 exit 0 ✗（一条永远绿的检查 ✗）。自测放在**单独一步** ✓：
+# 守卫内部绝不回头调它 ✓（否则互相调用 ⇒ 无限递归，实测挂出过 18 层 bash ✓）。
+step "上面那条守卫的判据自测（该红的会红）" \
+    ./scripts/test-guard-branch-flow.sh
 
 # ⚠️ **真机探针有没有静悄悄地不跑** ✓（2026-09-25 加）：那些 `*LiveTest` 默认自己跳过 ✓，
 # 而它们**不在 JUnit 里报 skipped** ✗ —— 只往 stdout 打一句 `[skip] …` ✓ →
