@@ -1536,6 +1536,14 @@ internal class ConsolePage : Pager() {
                             //   ⇒ 已改回 copy mode ✓；要看它生效，看**右上角的 `[0/n]`** ✓。
                             keyButton("历史", ctx, "") {
                                 ctx.terminalRef?.view?.enterCopyMode()
+                                // ⚠️ **必须告诉用户怎么出去** ✗✓（2026-09-29 实测查清 ✓）：
+                                //   按这个键进的是 **tmux 的 copy mode** ✓，而执行端那台 tmux 的
+                                //   `mode-keys` 是 **vi** ✗ ⇒ **ESC 退不出来** ✓（实测：
+                                //   宿主机直接 `tmux send-keys Escape` 也退不出 ✓，只有 `q` 能 ✓）。
+                                //   于是用户按了「历史」之后，App 上**没有任何一个键能出去** ✗
+                                //   —— 只能靠软键盘敲一个 q ✓（太隐晦了 ✓）。
+                                //   ⇒ 就在这里给一句 ✓（浮层，几秒后自己消失 ✓，不挡事 ✓）。
+                                ctx.notice = "已进入 tmux 翻页/复制模式 —— 按 q 退出"
                             }
                             keyButton("↵", ctx, "ENTER")
                         }
