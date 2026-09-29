@@ -18349,3 +18349,56 @@ minor  下载区两条长 URL（手机上要自己粘到浏览器 ✗；GitHub �
   关了之后 App 会自己提示并给入口 ✓（这条做得好 ✓）
 · 那个"连接"按钮在**开了输入法**时仍然可见可点 ✓（早先那条"输入法盖住主按钮"的修复 ✓）
 ```
+
+---
+
+## 三百七十三、把 feat/windows 合进 develop（再合到平台线）：**逐字核验"没丢东西"**（2026-09-29）
+
+用户：「到合适的时候，把 feat/windows 合并到 develop 还是哪个分支，处理好冲突，冲突处理一定要慎重。
+仔细评审。之后再合并到你现在开发的分支，也要非常慎重的处理冲突。对吧。不要把 windows 的东西
+丢失或者弄了不好。当然公共的东西要设计最好的。取舍好。」
+
+### 一、先评审（不是上来就合）
+
+```
+`feat/windows` 上有 **2 个** develop 没有的真实提交（另 3 个是它把 develop 合上去的合并提交 ✓）：
+  ef01a890  feat(win): msi 像个正经安装包（可选安装位置/记住位置/桌面快捷方式）
+            ＋ assets/icons（ico/icns/png）＋ make-icons.py
+            ＋**公共文件**：Main.kt(14) / AdminWindow.kt(6) / ServiceStatus.kt(50) /
+              ServiceStatusTest.kt(57) / pack-daemon-jpackage.sh(62) / docs 两份
+  05cf79ed  fix(win): msi 卸载不再递归强删整棵安装目录 ⇒ 只删自己装的 ＋ fix-msi.py
+develop 比它多 **2 个**提交（我最后那两条：docs/testing.md 与 publish-public.sh）⇒ **文件不重叠** ✓
+```
+
+### 二、合的方式（慎重：先看清，再落地）
+
+```
+① `git merge --no-commit --no-ff` 先试 ⇒ 「Automatic merge went well」＋ **0 冲突** ✓
+② ⭐ **硬核验（用户最在意那条）**：把 Windows 碰过的**每一个路径**列出来，
+   逐字比合并结果与 `origin/feat/windows`：
+     assets/icons ／ Main.kt ／ AdminWindow.kt ／ ServiceStatus.kt ／ ServiceStatusTest.kt
+     ／ fix-msi.py ／ make-icons.py ／ pack-daemon-jpackage.sh
+   ⇒ `git diff --cached origin/feat/windows -- <这些路径>` **为空** ✓✓
+   ＝ **Windows 那批改动一个字都没被盖掉** ✓（这比"没冲突"强：没冲突也可能被某边覆盖 ✗）
+③ 往下合到 `feat/macos-linux` 用同一套流程 ⇒ 0 冲突 ✓ ＋ 同样逐字核验 ✓ 为空 ✓
+④ 守卫 19/19 ✓（含 Windows 那批新测试）
+```
+
+### 三、公共部分"取最好的那一版"（用户特意强调）
+
+```
+ServiceStatus.kt 里新加的这道防护值得记：`shouldRefuseStart` 不只看 **pid 活着**，
+还要问 **那个端口上到底是不是它**（`portAnswers`）✓。
+理由（它自己写的、来自 **Windows 真机**）：
+  * `pidAlive(pid)` 只回答"有这么个进程" ✗ —— 而 **pid 会被系统复用** ✓ ⇒ 陈旧的 pidfile 会**假活** ✗
+  * ⭐ **Windows 上 `ProcessHandle.destroy()` 本身就是硬杀** ✗（实测 ✓）⇒ 退出钩子跑不到 ⇒ 更容易留下陈旧记录 ✓
+⇒ 这是**平台中立**的加固 ✓（两边都受益 ✓），正是"公共的东西设计最好的" ✓。
+另外它改过的 `ServiceStatusTest` 在 **macOS 上直接通过** ✓（不需要按平台 skip ✓）。
+```
+
+### 四、结果
+
+```
+develop          0b06992d（GitHub ✓ Gitee ✓）
+feat/macos-linux d2f9a8fe（GitHub ✓）
+守卫 19/19 ✓；Windows 路径逐字一致 ✓
