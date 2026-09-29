@@ -14,7 +14,7 @@ feat/windows          那台 Windows —— 长期存在
 ③ **push 前先 `git merge main` 把冲突在自己这边解完** → ④ `git merge --ff-only` 合进 main →
 ⑤ **先推 GitHub，后推 Gitee**。
 
-- ⚠️ **「main 有的，平台线一定要有」是守卫**：`scripts/check-dev-contains-main.sh`
+- ⚠️ **「main ⊆ develop ⊆ 平台线」是守卫**：`scripts/check-branch-flow.sh`
   （已接进 `check-all.sh`）。**它红了就去 `git merge main`**，别绕。
 - ⚠️ **push 被 `.git/hooks/pre-push` 挡下时，不要用 `--no-verify`** ——
   它跑的就是 `scripts/check-all.sh`，**红了就是真有东西没弄好**。

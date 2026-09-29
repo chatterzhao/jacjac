@@ -23,15 +23,29 @@ for b in main "$DEV"; do
     }
 done
 
-if git merge-base --is-ancestor main "$DEV"; then
-    ahead=$(git rev-list --count main.."$DEV")
-    echo "  main ⊆ $DEV ✓（$DEV 另领先 $ahead 个提交 ✓）"
-    exit 0
-fi
+check_pair() {   # $1=上游 $2=下游
+    up="$1"; down="$2"
+    git rev-parse --verify --quiet "refs/heads/$up" >/dev/null || return 0
+    git rev-parse --verify --quiet "refs/heads/$down" >/dev/null || {
+        echo "  （没有 $down 分支 ⇒ 这条不适用，跳过）"
+        return 0
+    }
+    if git merge-base --is-ancestor "$up" "$down"; then
+        echo "  $up ⊆ $down ✓（$down 另领先 $(git rev-list --count "$up".."$down") 个提交）"
+        return 0
+    fi
+    echo "  ✗ $down 落后 $up $(git rev-list --count "$down".."$up") 个提交 —— $up 上有的，$down 没有。"
+    echo "     那几个（最新的在前）："
+    git log --oneline "$down".."$up" | head -5 | sed 's/^/       /'
+    echo "     合一下就行：git merge $up"
+    FAIL=1
+    return 1
+}
 
-missing=$(git rev-list --count "$DEV"..main)
-echo "  ✗ **$DEV 落后 main $missing 个提交** —— main 上有的，$DEV 没有。"
-echo "     那几个（最新的在前）："
-git log --oneline "$DEV"..main | head -5 | sed 's/^/       /'
-echo "     合一下就行：git -C <那个 worktree> merge main"
-exit 1
+FAIL=0
+# 链条：main ⊆ develop ⊆ 每条平台线（见 CONTRIBUTING.md §3.1）
+check_pair main develop
+check_pair develop feat/macos-linux
+check_pair develop feat/windows
+[ "$FAIL" = 0 ] && echo "  ✓ 分支链条完整（main ⊆ develop ⊆ 平台线）"
+exit "$FAIL"
