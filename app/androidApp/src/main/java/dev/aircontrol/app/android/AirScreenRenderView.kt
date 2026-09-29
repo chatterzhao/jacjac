@@ -81,6 +81,11 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var lastFrameAtMs = 0L
     /** 是否已经就"这次停顿"报过一次 ✓ —— 用来在恢复时**把提示撤掉** ✓（不然它会一直挂着 ✗）。 */
     private var stalledNotified = false
+    /**
+     * **这一条连接里见过帧没有** ✓（2026-09-29 加 ✓）—— 只用来**发一次**"第一帧到了"的信号 ✓
+     *（每帧都发就是白刷事件通道 ✗）。共享侧那块「画面还没来」靠它消失 ✓。
+     */
+    private var frameSeen = false
     private var watchdogStarted = false
 
     /**
@@ -552,6 +557,9 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                     return@launch
                 }
                 socket = ws
+                // ⚠️ **新连接 ⇒ "见过帧"归零** ✓（2026-09-29 ✓）：不归零的话，重连之后
+                // 共享侧会以为"画面已经有了" ✗ ⇒ 那块「画面还没来」永远不出现 ✓（等于白加 ✗）。
+                frameSeen = false
                 notifyStatus("屏幕已连接 $host:$port")
                 // ⭐ **主动要一次能力状态**（2026-09-26 加 ✓）：执行端在 attach 时就推过一帧 ✓，
                 // 但它常常【早于本循环就绪】⇒ 丢了 ✗ ⇒ `canClick` 恒 false
@@ -579,6 +587,13 @@ launch {
                             notifyStatus("")
                         }
                         lastFrameAtMs = System.currentTimeMillis()   // 看门狗的"还活着"信号 ✓
+                        // ⭐ **本连接的第一帧 ⇒ 告诉共享侧一声** ✓✓（2026-09-29 加 ✓）：
+                        // 共享侧那块「画面还没来」就靠这条信号自己消失 ✓（见 `AirScreenEvent.FRAME_ARRIVED` ✓）。
+                        // ⚠️ 只在**第一次**发 ✓（每帧都发就是白刷事件通道 ✓）：判据是 `!frameSeen` ✓。
+                        if (!frameSeen) {
+                            frameSeen = true
+                            notifyStatus(dev.aircontrol.app.view.AirScreenEvent.FRAME_ARRIVED)
+                        }
                         val bytes = frame.readBytes()
                         // Bitmap 与 View 都不是线程安全的；解码贴图与绘制都在主线程串行
                         withContext(Dispatchers.Main) {
@@ -1037,9 +1052,13 @@ launch {
         // 那三个嵌套对象里 ✗，所以要从 `obj` 直接取 ✓。
         // 空串 = 执行端没拿到（Wayland / 无图形会话 / 还没 attach ✓）⇒ 界面不显示那一句 ✓。
         val foreground = obj.optString("foreground").orEmpty()
+        // ⚠️ **采集这一半也要打出来** ✓✓（2026-09-29 加 ✓）：排查"连上了但没画面"时，
+        // 最要紧的一条就是"执行端到底说自己能不能采集" ✗ —— 原来这行只打点击/打字 ✓，
+        // 于是只能靠**猜**（实测：我为此多跑了一轮 ✗）。判据是**执行端给的那个布尔** ✓。
         android.util.Log.d(
             TAG,
-            "能力：click=$canClick openSettings=$canOpenSettings type=$canType 因为 $reason",
+            "能力：click=$canClick openSettings=$canOpenScreenSettings type=$canType " +
+                "capture=$canCapture 因为 captureReason=$captureReason | clickReason=$reason",
         )
         // ⚠️ 这条是在 socket 协程上（后台线程）调的 —— 只有后台线程才准碰 Kuikly。
         // ⚠️ **先记账、再回调** ✓（顺序要紧：回调里可能又触发重建 ✓，那时要能立刻重放 ✓）

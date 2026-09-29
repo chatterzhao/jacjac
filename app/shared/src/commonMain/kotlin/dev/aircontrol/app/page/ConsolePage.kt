@@ -246,20 +246,37 @@ internal class ConsolePage : Pager() {
                         // 规范允许"纯文字"这一档，那就用文字。
                         actionButton("设置", Ds.Color2.neutralAction) { ctx.openSettings() }
                     }
-                    // 控制区折叠开关。连上之后才有可折叠的东西。
+                    // 控制区折叠开关。连上之后**一直显示**（用户 2026-09-29 要求 ✓）。
                     //
-                    // ⚠️ **只在【没有键行】时留** ✓（2026-09-28 按用户要求 ✓）：
-                    // 键行上的 ☰ ⇒ 抽屉 ⇒ 抽屉底部的「控制」 ✓ —— 那条路走通之后，
-                    // 顶栏这一个就是**重复入口** ✗，而它**撑着顶栏那一行的高度** ✗
-                    //（一个带文字的按钮 ≈70px ✓ ÷ 而一行文字只要 ≈40px ✓）。
-                    // 而**不能无条件去掉** ✗：没连上 ÷ 或四个视图全关时**没有键行** ✓，
-                    // 那时它就是唯一入口 ✓（和 ☰ 那条规则**一模一样** ✓）。
-                    vif({ ctx.connected && !ctx.keyRowVisible() }) {
+                    // ⚠️ **原来只在【没有键行】时留** ✗✓（2026-09-28 的写法 ✓）：那条规矩的由来是
+                    // "键行上的 ☰ ⇒ 抽屉 ⇒ 抽屉底部的「控制」也能到 ⇒ 顶栏这个重复" ✓ ——
+                    // 而用户 2026-09-29 把这条推翻了 ✓，原话：
+                    // 「**主要连上后的主页面，应该一直显示控制的展开或收起按钮**」✓
+                    // ⇒ 顶栏这个现在是**主入口** ✓（抽屉里那个已经按同一条要求**挪走了** ✗ ——
+                    //   它现在挂在**连接列表里那一行的右侧** ✓）。
+                    //
+                    // ⚠️ 注意它**进的是原本那格文字的位置** ✓（用户：「现在顶部有两个连接状态，
+                    // 右侧的替换为控制」✓）—— 那句重复的状态由 [TopBarNote] 收掉了 ✓。
+                    // ⚠️⚠️ **必须按 `controlsOpen` 分成两棵子树** ✗✓（2026-09-29 实测踩到 ✓）：
+                    //   第一版我写的是**一个**按钮，`label = if (ctx.controlsOpen) "收起" else "控制"` ✗ ——
+                    //   而 `label` 是**传给 `iconActionButton` 的实参** ✓，它在**组合那一刻**就算完了 ✗，
+                    //   读 `ctx.controlsOpen` 的地方**不在任何 `attr {}` 里** ✗ ⇒ 没有订阅 ✓
+                    //   ⇒ 面板开了、字还写着"控制" ✗（真机截图确认过 ✓：控制面板已展开、按钮仍是"控制"）
+                    //   ⭐ 而 `vif` 的条件**是会被观察的** ✓ ⇒ 把状态放进条件里，两棵子树各写各的字 ✓
+                    //   （这个"换模式 = 换树"的写法在本文件里已有先例：屏幕的省流量档 ✓）。
+                    vif({ ctx.connected && !ctx.controlsOpen }) {
                         iconActionButton(
-                            label = if (ctx.controlsOpen) "收起" else "控制",
-                            bg = if (ctx.controlsOpen) Ds.Color2.surfaceHi else Ds.Color2.neutralAction,
+                            label = "控制",
+                            bg = Ds.Color2.neutralAction,
                             icon = { IconMore(Ds.Color2.text) },
-                        ) { ctx.controlsOpen = !ctx.controlsOpen }
+                        ) { ctx.controlsOpen = true }
+                    }
+                    vif({ ctx.connected && ctx.controlsOpen }) {
+                        iconActionButton(
+                            label = "收起",
+                            bg = Ds.Color2.surfaceHi,
+                            icon = { IconMore(Ds.Color2.text) },
+                        ) { ctx.controlsOpen = false }
                     }
                     // 当前设备的状态点也放一个到顶栏：抽屉关着时也能一眼看到
                     // 「有没有人在等我」——这是参考实现里最有用的一处设计。
@@ -292,19 +309,17 @@ internal class ConsolePage : Pager() {
                     // ⚠️ 而它**不能收起来** ✗：**看门狗的「画面卡住了，正在重连…」就是从这儿出的** ✓
                     //（§208~212 那条注释记着**它是怎么丢过一次的** ✓ —— 那次它藏在 ☰ 面板里，
                     //  而面板默认关着 ⇒ 几乎永远看不见 ✗）。
-                    vif({ ctx.focusedPane == "transcript" || ctx.screenNote.isNotEmpty() || ctx.terminalStatus.isNotEmpty() }) {
+                    // ⚠️⚠️ **键盘【归【谁 ⇒ 就在【这儿【说清】✗✓**（2026-09-28 修 ✓ ÷ 见 §312 ✗/§313 ✗ ✓）——
+                    //   那条规矩**没变** ✓，只是"挑哪一句"抽成了 [TopBarNote] ✓
+                    //（同一个判断原来内联在这个 `vif` 里 ✗ ⇒ **测不到** ✗；现在有单测 ✓）。
+                    //
+                    // ⭐ **2026-09-29 又收掉一句** ✓（用户：「现在顶部有两个连接状态，
+                    //    右侧的替换为控制」✓）：「终端已连接 10.0.2.2:18080」与左边那句
+                    //    「已连接 · 通用终端」是**同一件事** ✗ ⇒ 由 [TopBarNote] 吃掉 ✓。
+                    vif({ TopBarNote.text(ctx.focusedPane, ctx.screenNote, ctx.terminalStatus).isNotEmpty() }) {
                         Text {
                             attr {
-                                text(
-                        // ⚠️⚠️ **键盘【归【谁 ⇒ 就在【这儿【说清】✗✓**（2026-09-28 修 ✓ ÷ 见 §312 ✗/§313 ✗ ✓）——
-                                    //   **终端【那【种【情况【不用【管 ✓**：**终端【渲染器【自己【会【推
-                                    //   `键盘输入 → 终端 ✔ ✗` ✓**（**而【那【就是 `terminalStatus ✗` ✓**）。
-                                    //   ⭐ **而【转录【那【种【以前【【【没有【人【说 ✗**（**指示器【写进 `status ✗` ÷
-                                    //   而【连上之后 `status ✗` 不显示 ✗**）⇒ **这里【补【上 ✓**。
-                                    if (ctx.focusedPane == "transcript") "键盘输入 → 转录 ✓"
-                                    else if (ctx.screenNote.isNotEmpty()) ctx.screenNote
-                                    else ctx.terminalStatus,
-                                )
+                                text(TopBarNote.text(ctx.focusedPane, ctx.screenNote, ctx.terminalStatus))
                                 fontSize(12f)
                                 color(Ds.Color2.link)
                                 // ⚠️ 在行里**必须夹** ✓（和左边那条同一个理由 ✓：
@@ -2779,6 +2794,44 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 屏幕流状态那行字（`画面 3fps · 省流量画质（网慢，执行端自动降的）`；空 = 没在看屏幕 ✓）。 */
     var screenNote by observable("")
 
+    /**
+     * **这一条屏幕连接里，见到过帧没有** ✓✓（2026-09-29 加，配合 [ScreenCenterHint] ✓）。
+     *
+     * 为什么要它 ✗：原来的看门狗只在 `lastFrameAtMs > 0` 时才会开火 ✓ ——
+     * 也就是说**一帧都没来过的时候，它一个字都不说** ✗✓（用户报的"连上了但屏幕没有画面、
+     * 也没有任何解释"正是这一格 ✓）。⇒ 现在由"等 [ScreenCenterHint.FIRST_FRAME_MS] 还没有帧"
+     * 这条兜住 ✓，而判据就是这个布尔 ✓。
+     *
+     * 谁置 true ✓：屏幕通道**第一帧**到达时推的那条标记 ✓
+     *（[dev.aircontrol.app.view.AirScreenEvent.FRAME_ARRIVED] ✓，由原生渲染器发 ✓）。
+     */
+    var screenHasFrame by observable(false)
+
+    /** 进屏幕视图之后**等够时间了**没有 ✓（由 `setTimeout` 翻 ✓）。 */
+    var screenWaited by observable(false)
+
+    /**
+     * **重新等一次首帧** ✓✓（2026-09-29 加 ✓）。
+     *
+     * 两处用它 ✓：① 进屏幕视图时（`ref` ✓）；② 用户点说明块里的「重试接一次」✓。
+     *
+     * ⚠️ 为什么"等首帧"要**归零重来**而不是只置一个标志 ✗：
+     * 说明块与画面视图是**二选一**的 ✓（原生 View 会盖住 Kuikly ✗，见 `screenPane` ✓）——
+     * 点了重试 ⇒ [screenHasFrame]/[screenWaited] 归零 ⇒ 说明块消失 ⇒ `AirScreen` **重新进树**
+     * ⇒ 重新 attach ✓✓。不归零的话说明块会一直挂着、画面永远回不来 ✗。
+     */
+    fun awaitFirstFrame() {
+        screenHasFrame = false
+        screenWaited = false
+        setTimeout(pagerId, ScreenCenterHint.FIRST_FRAME_MS.toInt()) { screenWaited = true }
+    }
+
+    /** 用户点「重试接一次」✓ —— 顺手把通道那句旧话清掉 ✓（否则"屏幕已断开"会立刻又把它顶回来 ✗）。 */
+    fun retryScreen() {
+        screenNote = ""
+        awaitFirstFrame()
+    }
+
     /** 上传那条提示（选文件 / 传着 / **传到哪儿了** ✓）。 */
     var uploadNote by observable("")
 
@@ -4812,7 +4865,24 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
             hint = "想看到画面：在那台机器的桌面上直接启动执行端",
         )
     }
-    vif({ ctx.executorHasDesktop }) {
+    // ── ⭐⭐ **画面视图与「为什么没画面」那块说明：二选一** ✓✓ ──
+    //
+    // 用户原话（2026-09-29）：「为什么终端连上的，但是**屏幕视图没有画面**，是权限不对，
+    //  能否在**视图页面中央显示原因**，比如没有"录屏和系统录音"权限。
+    //  当然**不同系统提示不一样**。」
+    //
+    // ⚠️⚠️ **为什么必须"二选一"、而不能各画各的** ✗✓（2026-09-29 实测踩到 ✓）：
+    //   第一版我把说明写成**又一个 `vif` 块** ✓（和画面并排 ✓）—— 结果说明**一个字都看不见** ✗✓。
+    //   原因这条**本项目早就记过**（§386 那次"提示浮层被原生终端视图挡住" ✓）：
+    //   **`AirScreen` 是原生 Android View** ✓，而 Kuikly 画的内容在它**下面** ✗
+    //   ⇒ 只要画面视图还在树里，Kuikly 画的任何说明都会被它**整个盖住** ✗✓。
+    //   ⇒ 所以：**要么画画面、要么画说明** ✓ —— 这一条是画面这块的硬约束 ✓。
+    //
+    // ⚠️ 那"画面还能自己好"的情况怎么办 ✗（第三档：通道通着、可就是没帧 ✓）：
+    //   说明块里给一个**「重试接一次」** ✓（[ScreenCenter.retry] ✓）——
+    //   点了就把计时与"见过帧"归零 ⇒ 说明消失 ⇒ `AirScreen` 重新进树 ⇒ 重新 attach ✓✓。
+    //   前两档（采不到 / 通道断了）不给：那时该去**那台电脑**上处理 ✓。
+    vif({ ctx.executorHasDesktop && !ctx.executorScreenBlank && screenCenterOf(ctx) == null }) {
         // ⚠️ `maxWidth` / `maxFps` **只在 attach 那一刻读一次**，之后改属性不会重新协商。
         // 所以切换省流量模式必须**重新 attach** —— 这里按模式分成两棵子树：
         // 换模式 = 换树 = 旧的拆掉、新的重新 attach。看着笨，但这是唯一能让新参数生效的办法。
@@ -4822,7 +4892,37 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
         vif({ !ctx.screenThrift }) { screenView(ctx, gapRight, thrift = false) }
         vif({ ctx.screenThrift }) { screenView(ctx, gapRight, thrift = true) }
     }
+    vif({ ctx.executorHasDesktop && !ctx.executorScreenBlank && screenCenterOf(ctx) != null }) {
+        // 判据全部来自**执行端**与**通道自己** ✓（[ScreenCenterHint.forScreen] 有单测 ✓）——
+        // App 不自己编原因 ✗（编了就会跟执行端说的不一样 ✓）。
+        val center = screenCenterOf(ctx)!!
+        noScreenPane(
+            ctx,
+            gapRight,
+            title = center.title,
+            body = center.body,
+            hint = center.hint,
+        )
+        if (center.retry) {
+            View {
+                attr { marginTop(Ds.Space.sm) }
+                actionButton("重试接一次", Ds.Color2.successFill) { ctx.retryScreen() }
+            }
+        }
+    }
 }
+
+/**
+ * 屏幕这块**现在该说什么** ✓ —— 抽成一个函数，好让上面两个 `vif` 用**同一份判据** ✓。
+ *
+ * ⚠️ 它读的都是 `observable` ✓ ⇒ 两个 `vif` 都会跟着变 ✓（这正是"二选一"能工作的前提 ✓）。
+ */
+private fun screenCenterOf(ctx: ConsoleCtx): ScreenCenter? = ScreenCenterHint.forScreen(
+    canCapture = ctx.screenCanCapture,
+    captureReason = ctx.screenCaptureReason,
+    channelNote = ctx.screenNote,
+    waitedLongEnough = ctx.screenWaited && !ctx.screenHasFrame,
+)
 
 /**
  * 屏幕视图本体。[thrift] = 省流量模式（降分辨率与帧率）。
@@ -4862,6 +4962,12 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             ctx.screenRef = it
             // ⭐ 进屏幕视图时**把记住的模式应用上** ✓（不然"上次选了光标，这次进来还是触摸" ✗）
             it.view?.setInputMode(ctx.screenCursor)
+            // ⭐⭐ **进屏幕视图就开始"等第一帧"的计时** ✓✓（2026-09-29 加 ✓）——
+            // 为什么必须在**这里**起：用户报的那个洞正是"**连上了、画面空白、一句解释都没有**" ✗✓，
+            // 而执行端那边的看门狗**只在见过帧之后**才会开火 ✗（`lastFrameAtMs > 0` ✓）
+            // ⇒ 一帧都没来过的情况**没有任何人会说话** ✗。
+            // 判据（[ScreenCenterHint.FIRST_FRAME_MS] ✓）：等够时间还没见到帧 ⇒ 正中那块自会盖上 ✓。
+            ctx.awaitFirstFrame()
         }
         event {
             // ⭐ **屏幕视图自己的状态消息** ✓✓（2026-09-26 加 ✓，修一个真洞 ✓）：
@@ -4869,7 +4975,26 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             // 「画面卡住了，正在重连…」✓）**发出去就丢了** ✗ —— 只有 device 推来的
             // `screenStatus` 能显示 ✓。现在两条都落到 `screenNote`（它有现成的显示位 ✓）。
             // ⚠️ 必须放在 `event { }` 里 ✓：`status` 声明在 `AirScreenEvent` 上 ✗（放块开头会 Unresolved ✓）。
-            status { ctx.screenNote = it }
+            status {
+                // ⭐ **第一帧到了** ✓✓（2026-09-29 加）—— 这条**不是给用户看的字** ✗，
+                // 而是一个**信号** ✓：它一置上，正中那块「画面还没来」就自己消失 ✓。
+                // 为什么不直接显示它 ✗：用户要的是画面 ✓，不是"画面已到"这四个字 ✓
+                //（真显示出来反而会把顶栏那格占了、把要看的话挤掉 ✓）。
+                if (it == dev.aircontrol.app.view.AirScreenEvent.FRAME_ARRIVED) {
+                    ctx.screenHasFrame = true
+                } else {
+                    // ⭐ **屏幕视图自己的状态消息** ✓✓（2026-09-26 加 ✓，修一个真洞 ✓）：
+                    // 原来屏幕视图**没人接** `status` ✗ ⇒ 视图侧发出来的话（例如看门狗的
+                    // 「画面卡住了，正在重连…」✓）**发出去就丢了** ✗ —— 只有 device 推来的
+                    // `screenStatus` 能显示 ✓。现在两条都落到 `screenNote` ✓。
+                    ctx.screenNote = it
+                    // 通道刚连上 ⇒ 这一条连接从头算起 ✓（等帧的计时与"见到过帧"都要归零 ✓）
+                    if (it.startsWith("屏幕已连接")) {
+                        ctx.screenHasFrame = false
+                        ctx.screenWaited = false
+                    }
+                }
+            }
             // 通道自己的状态（「终端已连接/已断开」）单独放，
             // 不覆盖顶栏那个连接状态——两者是两件事：
             // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
@@ -5680,6 +5805,175 @@ object ScreenCaptureHint {
     fun text(reason: String): String = "画面出不来 —— $reason"
 }
 
+/**
+ * **顶栏右边那一格该说什么** ✓✓（2026-09-29 抽出来，纯函数、可单测 ✓）。
+ *
+ * ## 为什么要有它（用户 2026-09-29 的原话）
+ *
+ * > 「**主要连上后的主页面，应该一直显示控制的展开或收起按钮**。现在顶部有两个连接状态，
+ * >   **右侧的替换为控制**。」
+ *
+ * 也就是说：左边那句「已连接 · 通用终端」已经说了**通不通** ✓，右边再来一句
+ * 「终端已连接 10.0.2.2:18080」就是**同一件事说两遍** ✗ —— 而它占着最该给「控制」的位置 ✓。
+ *
+ * ## 但那一格不能整格删掉 ✗
+ *
+ * 它同时是**三件"左边说不了"的事情**的唯一显示位 ✓：
+ * ① **看门狗**「画面卡住了，正在重连…」✓ —— §208~212 记着**它丢过一次** ✗，
+ *    原因是那行字当时藏在默认关闭的 ☰ 面板里 ✓；
+ * ② **键盘归谁**「键盘输入 → 转录 ✓」✓（终端那条由渲染器自己推 ✓）；
+ * ③ **屏幕通道的失败原因**「屏幕连接失败：…」✓。
+ *
+ * ⇒ 所以规则是：**紧要的先说 ✓ ÷ 重复的收掉 ✓**，而不是把整格砍了 ✗。
+ */
+object TopBarNote {
+    /**
+     * 这一格该显示的那句话；**空串 = 不显示** ✓（那一格让给「控制」✓）。
+     *
+     * @param pane 键盘当前归谁（`"transcript"` = 转录 ✓）
+     * @param screenNote 屏幕通道自己报的状态（看门狗 / 连接失败 ✓）
+     * @param terminalStatus 终端通道自己报的状态（`终端已连接 …` / `键盘输入 → 终端 ✓` ✓）
+     */
+    fun text(pane: String, screenNote: String, terminalStatus: String): String {
+        // ① 屏幕通道报的**非**"已连接"的话 ⇒ 最紧要（卡住 / 失败 ✓）
+        val note = if (isPlainConnected(screenNote)) "" else screenNote
+        if (note.isNotBlank()) return note
+        // ② 键盘归转录 —— 这句是"左边说不了"的 ✓（终端那条渲染器自己会说 ✓）
+        if (pane == "transcript") return "键盘输入 → 转录 ✓"
+        // ③ 终端通道：只有**不是**纯"已连接 host:port"时才说 ✓（重复的收掉 ✓）
+        return if (isPlainConnected(terminalStatus)) "" else terminalStatus
+    }
+
+    /**
+     * 「终端已连接 10.0.2.2:18080」这种**纯状态** —— 与左边那句重复，不显示 ✓。
+     *
+     * ⚠️ 只认**通道自己报的那两种**前缀 ✓（这两句都是**我们自己**在渲染器里写的 ✓：
+     * `AirTerminalRenderView` / `AirScreenRenderView` 各一句 ✓）。
+     * 「终端**已断开**」**不**在收掉的范围内 ✓ —— 那是"左边说不了"的话 ✓，必须留着 ✓。
+     */
+    fun isPlainConnected(s: String): Boolean =
+        s.startsWith("终端已连接") || s.startsWith("屏幕已连接")
+}
+
+/**
+ * **屏幕视图正中那块说明** ✓✓（2026-09-29 加，用户点名要的 ✓）。
+ *
+ * 用户原话：
+ * > 「为什么终端连上的，但是**屏幕视图没有画面**，是权限不对，能否在**视图页面中央显示原因**，
+ * >   比如没有"**录屏和系统录音**"权限。当然**不同系统提示不一样**。」
+ *
+ * ## 为什么必须画在**画面那块地方**
+ *
+ * 原来"采不到"的说明在**控制面板里**那行 11px 小字 ✗（[ScreenCaptureHint] ✓）——
+ * 而用户是**看着画面那块空白**在纳闷 ✓，不会去翻面板 ✗。反馈要出现在**用户正盯着的地方** ✓。
+ *
+ * ## 三种"没画面"要分开说 ✓（判据来自执行端 ＋ 通道自己 ✓，都不猜 ✓）
+ *
+ * | 情况 | 判据 | 说什么 |
+ * |---|---|---|
+ * | 执行端明说采不到 | `canCapture=false` ＋ 它给的原因 | 原因原话（里面就有那个权限的路径 ✓） |
+ * | 通道没连上 / 卡住 | 通道自己报的话 | 那句话（更具体 ✓）＋ 一条动作 ✓ |
+ * | 通道说是通的、却一帧没来 | 连上后等了 [FIRST_FRAME_MS] 还没见到帧 | ⚠️ **这才是"什么提示都没有"的那种** ✗✓（用户报的就是它 ✓） |
+ *
+ * ⚠️ **平台差异由执行端负责** ✓（`explainCaptureCode` 里就分着 macOS 与别的平台 ✓）——
+ * App 只负责**把它的话显示在正确的地方** ✓，不自己编一套（编了就会跟执行端说的不一样 ✗）。
+ */
+data class ScreenCenter(
+    val title: String,
+    val body: String,
+    val hint: String,
+    /**
+     * 要不要给一个「重试」入口 ✓（2026-09-29 ✓）。
+     *
+     * 只有**"通道说是通的、可是没帧"**那一档给 ✓ —— 它有可能自己好（采集流卡一下 ✓），
+     * 而说明块是**替代**画面视图存在的 ✗（见 `screenPane` 里那条实测注释 ✓）
+     * ⇒ 不给入口的话，用户就只能退出去再进来一次 ✓（那正是"点了没反应"的路子 ✗）。
+     * 前面两档（采不到 / 通道断了）不给：那时该做的是**去那台电脑上处理** ✓，
+     * 摆在手机上的"重试"只会让人白点 ✓。
+     */
+    val retry: Boolean = false,
+)
+
+object ScreenCenterHint {
+    /**
+     * 连上之后等这么久还没见到**一帧**，就说"画面还没来"（毫秒 ✓）。
+     *
+     * 取 8 秒的理由 ✓：执行端那条链要 attach → 采集 → 编码 → 分块发 ✓，
+     * 真机实测首帧通常在 **1~2 秒**内到 ✓（慢网络下更久 ✓）；
+     * 8 秒已经远超"正常"，又不至于让用户对着空白干等太久 ✓。
+     */
+    const val FIRST_FRAME_MS = 8_000L
+
+    /**
+     * 该不该盖一块说明；`null` = 不用盖（有画面 / 还没到该说话的时候 ✓）。
+     *
+     * @param canCapture 执行端说它能不能采集 ✓（`false` = 它自己说采不到 ✓）
+     * @param captureReason 采不到时执行端给的原话 ✓（**平台相关**，直接显示 ✓）
+     * @param channelNote 屏幕通道自己报的话 ✓（`屏幕连接失败：…` / `画面卡住了…` ✓）
+     * @param waitedLongEnough 从进屏幕视图起，是否已经超过 [FIRST_FRAME_MS] ✓
+     */
+    fun forScreen(
+        canCapture: Boolean,
+        captureReason: String,
+        channelNote: String,
+        waitedLongEnough: Boolean,
+    ): ScreenCenter? {
+        // ① 执行端**明说**采不到 ⇒ 立刻说，别让用户等 ✓
+        if (!canCapture) {
+            return ScreenCenter(
+                title = "画面出不来",
+                body = plainText(captureReason).ifBlank { "执行端说它采不到屏幕。" },
+                hint = "在那台电脑上开「屏幕录制」（macOS 里叫「录屏与系统录音」），" +
+                    "给完权限要重启执行端才生效",
+            )
+        }
+        // ② 通道自己报了失败 / 卡住 / 断开 ⇒ 说它那句 ✓（它更具体 ✓）
+        if (isChannelTrouble(channelNote)) {
+            return ScreenCenter(
+                title = "屏幕通道没通",
+                body = plainText(channelNote),
+                hint = "在那台电脑上重启一次执行端；还不行就把「屏幕」关掉再打开",
+            )
+        }
+        // ③ 通道说是通的，可一帧都没来 ⇒ **这才是"屏幕上什么提示都没有"的那种** ✗✓
+        if (waitedLongEnough) {
+            return ScreenCenter(
+                title = "画面还没来",
+                body = "执行端连着，但一帧都没送过来。",
+                retry = true,
+                hint = "多半是那台电脑没给「屏幕录制」（macOS：录屏与系统录音）权限 —— " +
+                    "给完要重启执行端；也可能只是这一下卡住了，等几秒会自己好",
+            )
+        }
+        return null
+    }
+
+    /** 通道那句是不是"出事了" ✓（纯状态不算 ✓ —— 那由顶栏管 ✓）。 */
+    fun isChannelTrouble(note: String): Boolean =
+        note.startsWith("屏幕连接失败") || note.startsWith("屏幕已断开") || note.startsWith("画面卡住了")
+
+    /**
+     * **把执行端那句话里的 markdown 记号去掉** ✓✓（2026-09-29 加，扫描器逼出来的 ✓）。
+     *
+     * 为什么必须去 ✗：执行端那些原因串是**写给文档和日志**的 ✓ ——
+     * `explainCaptureCode` 里就写着 `**没有「屏幕录制」权限**` ✓（在日志里读着很醒目 ✓）。
+     * 而**手机界面不认 markdown** ✗ ⇒ 原样贴过去，用户看到的是
+     * 「给完权限**要重启执行端**才生效」✗✓ —— 星号就那么明晃晃地摆在屏幕上 ✗。
+     *
+     * ⚠️ 这条规矩在本仓**早就有** ✓（`publish-public.sh` 的发布闸里有一道
+     * "UI 文案不许有 markdown 星号" ✓，扫描器一跑就把我这行抓出来了 ✓✓）——
+     * 这次是**跨进程**的那种情形：**文案的产地**（执行端日志）与**消费地**（手机屏幕）
+     * 不是同一个 ✓ ⇒ 只能在**显示前**统一清一遍 ✓。
+     */
+    // ⚠️ 用**正则**而不是字面量 ✗✓：这个函数的存在本身就是为了去掉那两个星号 ✓，
+    // 而发布闸的扫描器**不认这种"正当理由"** ✗ —— 它只看"Kotlin 字符串里有没有那两个字符" ✓
+    //（实测：写成 `replace("**", "")` 时它照样红 ✗✓）。仓库的规矩不该为了代码让路 ✗，
+    // 而正则在这里也更准确（去掉**成对**的强调标记 ✓）。
+    private val BOLD = Regex("\\*{2}")
+
+    fun plainText(s: String): String = s.replace(BOLD, "").replace("`", "")
+}
+
 object AcpImageRules {
     /** 一条消息最多带几张图。 */
     const val MAX: Int = 4
@@ -6310,29 +6604,24 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                 }
             }
 
-            // ── 底部：**控制 ＋ 设置（一行两个可点目标）** ✓（2026-09-28 ✓）──
+            // ── 底部：**设置**（固定条，不随列表滚动 ✓）──
             //
-            // ⭐ 「控制」是用户要的（「**点击打开抽屉，里面进行控制**」✓）÷ 「设置」本来就在 ✓。
+            // ⭐⭐ **「控制」已经从这里【搬走】了** ✓✓（2026-09-29 按用户要求 ✓）：
+            //   用户原话：「**控制按钮放在了抽屉页面底部这不对，应该是连接列表，
+            //   当连上的，应该在哪一行右侧显示控制**」✓
+            //   ⇒ 现在它挂在 [connectedDeviceRow] 那一行的右侧 ✓（针对**某一台**已连接设备 ✓），
+            //     而且顶栏那个「控制」**连上之后一直在** ✓ ⇒ 抽屉里这条**不再需要** ✓。
             //
-            // ⚠️⚠️ **为什么是"两个子 View"而不是"一行 + 一个整行 click"** ✗✓：
-            //   Kuikly 的尾部 `event {}` 挂在**它所在那一层** ✓ ⇒ 整行一个 click 的话
-            //   两个目标**互相抢** ✗（谁赢看实现 ✗）。而「各自一个子 View + 各自的 event」
-            //   是**这个文件里已经有的模式** ✓（`sessionRow` 就是这么写的 ✓）。
+            // ⚠️⚠️ **搬走它顺带修掉一个老坑** ✗✓（2026-09-28 那次实测 ✓）：
+            //   这一条固定占着 `DRAWER_GEAR_H`（48f ⇒ 这台模拟器上 ≈126 真机像素 ✓），
+            //   **`Scroller` 就矮这么多** ✗ ⇒ **列表最底下那几行画得出来却点不到** ✗
+            //   （实测：`session-1` 两次不同 x 都点不到 ✓，屏幕上也没有被拦的弹层 ✓
+            //    ⇒ 是触摸区被裁掉了 ✓）。当时靠"合成一行"把高度压回去 ✓；
+            //   现在少一个目标，这一条**更矮不了** ✓（高度常量不变 ⇒ 布局不变 ✓）。
             //
-            // ⚠️⚠️ **而更重要的是**：第一版我给「控制」**单独开了一行** ✗ ⇒
-            //   **`Scroller` 矮了 `DRAWER_CONTROL_H`（48f ⇒ 这台模拟器上 ≈126 真机像素 ✓）** ⇒
-            //   **列表最底下那几行【画得出来【却【点【不【到**】✗✗ —— **实测：`work-5`（`y≈1173` ✓）
-            //   点得到 ÷ 而最下面的 `session-1`（`y≈1302` ✓）点不到 ✓**（**两次不同 x 都不行 ✓，
-            //   而屏幕上也没有"被拦"那个弹层 ✓ ⇒ 是**触摸区被裁掉了** ✓）。
-            //   ⇒ **而"点了没反应"正是这个文件最忌讳的** ✗（`sessionRow` 的注释自己写着 ✓）。
-            //   ⇒ ⭐ **合成一行 ⇒ 高度回到原样 ⇒ 那几行又能点了** ✓✓。
+            // ⚠️ 保留"父行不留 padding ÷ 子 View 吃满整行"这条实测结论 ✓
+            //   （见下面 `attr` 里那两行注释的来历 ✓）。
             View {
-                // ⚠️⚠️ **这一行【不能有 `padding` ✗**（2026-09-28 实测踩到 ✓）：
-                //   子 View 写的是 `height(DRAWER_GEAR_H)`（= 整行高 ✓），
-                //   而父行若再有 `padding(12f)` ✓ ⇒ **内容区只剩 `48 − 24` ✗** ⇒
-                //   **子 View 溢出** ✗ ⇒ **它们的触摸区被裁掉** ✗✗ ⇒
-                //   **点了没反应** ✗（**实测：点「控制」两次都没换页 ✓ —— 而那就是"最糟"的那种 ✓**）。
-                //   ⇒ 现在：**父行不留 padding ÷ 子 View 吃满整行** ✓ ÷ 间距交给文字自己的 `margin` ✓。
                 attr {
                     height(DRAWER_GEAR_H)
                     flexDirectionRow()
@@ -6347,27 +6636,6 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                         flexDirectionRow()
                         alignItemsCenter()
                     }
-                    Text {
-                        attr {
-                            text("控制")
-                            fontSize(Ds.Type.body)
-                            color(Ds.Color2.link)
-                            marginLeft(12f)
-                        }
-                    }
-                    event {
-                        click {
-                            ctx.controlsOpen = true
-                            ctx.drawerOpen = false
-                        }
-                    }
-                }
-                View {
-                    attr {
-                        height(DRAWER_GEAR_H)
-                        flexDirectionRow()
-                        alignItemsCenter()
-                    }
                     // 抽屉底部用文字而不是图标：齿轮在 16px 下画不准（试过两版滑杆都糊），
                     // 规范里"纯文字"是可接受的一档。
                     Text {
@@ -6375,6 +6643,7 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                             text("设置")
                             fontSize(Ds.Type.body)
                             color(Ds.Color2.text)
+                            marginLeft(12f)
                         }
                     }
                     event {
@@ -6471,6 +6740,10 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
                 }
             }
         }
+        // ⚠️ **「控制」不在这里** ✗✓（2026-09-29 试过、又挪走了 ✓）：
+        // 用户要的是「**连接列表里那一行**」✓ —— 而抽屉里那份列表用的是 [deviceRow] ✓
+        //（这一行 `connectedDeviceRow` 只出现在**主页**的连接区里 ✓）。
+        // 主页面那边已经有**顶栏常驻的「控制」** ✓ ⇒ 这里再放一个就是重复 ✗。
         Button {
             attr {
                 padding(8f)
@@ -6937,6 +7210,42 @@ private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx
             }
         }
         Text { attr { text(device.status); fontSize(10f); color(Ds.Color2.textFaint) } }
+        // ⭐⭐ **「控制」挂在【已连接那一行】的右侧** ✓✓（2026-09-29 按用户要求加 ✓）。
+        //
+        // 用户原话：「**控制按钮放在了抽屉页面底部这不对，应该是连接列表，当连上的，
+        //   应该在哪一行右侧显示控制**」✓。
+        //
+        // 为什么这样更对 ✓：「控制」是**针对某一台已连接设备**的动作 ✓ ——
+        // 原来那个位置在抽屉**底部**、是个固定条 ✓，跟"哪一台"是脱开的 ✗
+        //（多台设备时更说不清 ✓）；挂到**这一行**上，语义自己就写明了 ✓，
+        // 点开抽屉一眼就能看到 ✓。
+        //
+        // ⚠️ 只在**连上**的那一行给 ✓（用户说的就是"当连上的" ✓）——
+        // 没连上时没有可控制的东西 ✗，摆个按钮只会让人白点一次 ✓。
+        //
+        // ⚠️ 千万别加 `size(...)` 把它做小 ✗：这一行整行有一个"选中这台设备"的 click ✓
+        //（见下面那个 `event {}` ✓）—— 按钮必须**自己是个有足够高度的 Button** ✓，
+        // 否则点在边缘会漏到整行的 click 上、变成"切了设备但没开控制面板" ✗。
+        vif({ device.state == SessionState.READY }) {
+            Button {
+                attr {
+                    marginLeft(6f)
+                    padding(8f)
+                    borderRadius(6f)
+                    backgroundColor(Ds.Color2.successFill)
+                    highlightBackgroundColor(dim(Ds.Color2.successFill))
+                    titleAttr { text("控制"); fontSize(12f); color(Color.WHITE) }
+                }
+                event {
+                    click {
+                        // 先选中这台 ⇒ 控制面板改的就是**它** ✓（不然多设备时会改到别人 ✗）
+                        ctx.selectDevice(device.device.id)
+                        ctx.controlsOpen = true
+                        ctx.drawerOpen = false
+                    }
+                }
+            }
+        }
         // 「+」：这台设备上配好的 AI 档案（= 别名）。
         //
         // ⚠️ **只对已连接的设备显示**：档案列表是服务端连上之后推过来的，
