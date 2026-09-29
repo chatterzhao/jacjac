@@ -46,9 +46,18 @@ NEW="$1"
 }
 
 # ⚠️ **拒绝降级**（手滑写成旧版本 ⇒ 会把已经发出去的东西"改回去" ✗）
-newest() { printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1; }
-if [ "$(newest "$NEW" "$cur_app")" != "$NEW" ] || [ "$NEW" = "$cur_app" ]; then
-    if [ "$NEW" != "$cur_app" ]; then
+# ⚠️⚠️ **rc → 正式版是"转正"，不是降级** ✗✓（2026-09-29 实测踩到）：
+#   原来直接拿 `sort -V` 比 ⇒ `0.2.0-rc1` 排在 `0.2.0` **后面** ✗ ⇒
+#   于是 `bump-version.sh 0.2.0`（rc 转正那一步 ✓）被自己的守卫**拒了** ✗✗ ——
+#   而那一步是发正式版必经的 ✓。⇒ 先剥掉 `-后缀` 再比 **基础版本** ✓：
+#     基础版本相同 ⇒ 允许（rc → 正式 ✓，或正式 → 它的 rc ✓，两个方向都合法 ✓）
+#     基础版本变小 ⇒ 才是真降级 ✗
+base() { printf '%s' "$1" | sed 's/[-+].*$//'; }
+_newest() { printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1; }
+if [ "$NEW" != "$cur_app" ]; then
+    same_base=0
+    [ "$(base "$NEW")" = "$(base "$cur_app")" ] && same_base=1
+    if [ "$same_base" != 1 ] && [ "$(_newest "$(base "$NEW")" "$(base "$cur_app")")" != "$(base "$NEW")" ]; then
         echo "❌ 新版本 $NEW 比现在的 $cur_app 旧 —— 拒绝（要降级请手改并说明原因）" >&2
         exit 3
     fi
