@@ -616,8 +616,14 @@ shopt -s nullglob
 # ⚠️ 安装器（dmg/deb/msi）也要发 —— 它们是"双击就能装"的那条路。
 # 安全闸对它们走的是**原始内容扫描**那条 fallback：压缩格式只能扫到未压缩的部分，
 # 所以真正的保障是**它们由同一份 installDist 打出来**（那份的 zip 是被完整解开扫过的）。
+# ⚠️⚠️ **安装器的文件名里，版本号后面还可能有别的东西** ✗✓（2026-09-29 实测踩到）：
+#   Windows 那边定的是 `AirControl-<版本>-x64.msi` ✓（版本号后面还有 `-x64` ✗），
+#   而这里原来只匹配 `*-<版本>.msi` ✗ ⇒ **msi 一个都收不进来** ✗✗ ⇒
+#   于是 0.2.0 那次发布"成功"了、四个包也核对了 ✓，**唯独 msi 没上传** ✗
+#   （日志里那句"产物 4 个"就是线索 ✓ —— 本该是 5 个 ✓）。
+#   ⇒ 改成 `*-<版本>*.msi` / `*-<版本>*.deb`：版本号仍必须出现 ✓，后面跟什么都认 ✓。
 ASSETS=("$ART_DIR"/*-"$VERSION".zip "$ART_DIR"/*-"$VERSION".apk \
-        "$ART_DIR"/*-"$VERSION".dmg "$ART_DIR"/*-"$VERSION".deb "$ART_DIR"/*-"$VERSION".msi \
+        "$ART_DIR"/*-"$VERSION".dmg "$ART_DIR"/*-"$VERSION"*.deb "$ART_DIR"/*-"$VERSION"*.msi \
         "$ART_DIR"/SHA-256SUMS)
 shopt -u nullglob
 
@@ -837,7 +843,10 @@ fi
 
     # 防回归：产物里有 Linux 包，latest.json 里就必须有 linux 字段。
     # （这条断言的存在理由就是上一条注释里那个漏 —— 它悄悄漏了好几个版本。）
-    if ls "$ART_DIR"/aircontrol-daemon-linux-*.zip >/dev/null 2>&1; then
+    # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
+    #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
+    #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-linux-*.zip >/dev/null 2>&1; then
         grep -q '"linux"' "$LATEST_JSON" || {
             echo "❌ 产物里有 Linux 包，但 latest.json 里没有 linux 字段" >&2
             exit 1
@@ -851,7 +860,10 @@ fi
     #（见 release.sh 里那行注释 ✓），整段就被跳过 ✓ → 于是"产物名一改、解析写死老写法、
     # `macos` 整条不写"这件事，**从生成到发布一路没人拦** ✗✓。
     # 教训：**断言不要挂在"另一个可选产物存在"这个前提上** ✓ —— 要按"我有什么"来断言 ✓。
-    if ls "$ART_DIR"/aircontrol-daemon-macos*.zip >/dev/null 2>&1; then
+    # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
+    #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
+    #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-macos*.zip >/dev/null 2>&1; then
         grep -q '"macos": *{' "$LATEST_JSON" || {
             echo "❌ 有 macOS 产物，但 latest.json 里没有 macos 字段 —— macOS 用户会拿不到下载链接" >&2
             exit 1
@@ -861,13 +873,19 @@ fi
             exit 1
         }
     fi
-    if ls "$ART_DIR"/aircontrol-app-android*.apk >/dev/null 2>&1; then
+    # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
+    #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
+    #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-app-android*.apk >/dev/null 2>&1; then
         grep -q '"android": *{' "$LATEST_JSON" || {
             echo "❌ 有 APK，但 latest.json 里没有 android 字段" >&2
             exit 1
         }
     fi
-    if ls "$ART_DIR"/aircontrol-daemon-linux*.zip >/dev/null 2>&1; then
+    # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
+    #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
+    #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-linux*.zip >/dev/null 2>&1; then
         grep -q '"linux": *{' "$LATEST_JSON" || {
             echo "❌ 有 Linux 产物，但 latest.json 里没有 linux 字段" >&2
             exit 1
@@ -876,7 +894,10 @@ fi
 
     # 防回归：有 Intel 包就必须有 macosIntel，而且 **`macos` 那条必须是 arm64**。
     # 后者正是踩过的坑 —— 两个包在时 `macos` 会被 glob 顺序里的 x64 覆盖掉。
-    if ls "$ART_DIR"/aircontrol-daemon-macos*-intel-*.zip >/dev/null 2>&1; then
+    # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
+    #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
+    #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-macos*-intel-*.zip >/dev/null 2>&1; then
         grep -q '"macosIntel"' "$LATEST_JSON" || {
             echo "❌ 产物里有 macOS Intel 包，但 latest.json 里没有 macosIntel 字段" >&2
             exit 1
