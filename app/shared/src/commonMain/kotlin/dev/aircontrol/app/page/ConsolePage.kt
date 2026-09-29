@@ -3663,9 +3663,18 @@ internal class ConsoleCtx(private val pagerId: String) {
         lastRttMs = device.lastRttMs
         pingingHeartbeat = device.pinging
         approvalsSupported = device.capabilities?.approvals == "structured"
-        // 连上了就把「连接中」弹窗收掉——它就是给"还没连上"这段时间用的
-        if (connected && connectPhase == ConnectPhase.CONNECTING) {
+        // 连上了就把「连接中 / 连接失败」那个弹窗收掉 —— 它就是给"还没连上"这段时间用的。
+        //
+        // ⚠️⚠️ **不能只收 CONNECTING 那一种** ✗✓（2026-09-28 实测抓到）：
+        //   原来条件是 `connectPhase == CONNECTING`，所以**先失败过一次、后来又连上**时
+        //   （很常见：第一次码被限速锁了、隔一会儿重试成功），phase 停在 `FAILED` ⇒
+        //   那个「连接失败」弹窗**永远收不掉** ✗ ——
+        //   实测截图：页面顶部已经写着「已连接」、底部写着「执行端：0.1.83 · 协议 2」，
+        //   而中间还压着一个"连接码不对或已失效"的失败弹窗，按钮还是灰的 ✓。
+        //   ⇒ 只要**当前是连上的**，就把这个弹窗收掉（不管之前是什么 phase）✓。
+        if (connected && connectPhase != ConnectPhase.IDLE) {
             connectPhase = ConnectPhase.IDLE
+            connectError = ""
             // 同上：**别把地址和 integration 拼进 status**，
             // 渲染时会再拼一次 → "已连接 · host:port · pty"。一个值只在一处拼。
             status = "已连接"
@@ -4315,7 +4324,15 @@ private fun ViewContainer<*, *>.keyButton(
             // 但内边距 + 文字宽度会让 `SHIFT` 比 `ALT` 宽、`PGUP` 比 `↵` 宽，
             // 于是每一列都被顶偏，箭头**视觉上完全错位** —— 意图是对的、
             // 7 列等宽才排得下，所以这里定死宽度并把字号收到 10.5f。
-            width(KEY_WIDTH)
+            // ⚠️⚠️ **用弹性宽度，不用定宽**（2026-09-28 实测抓到溢出 ✗✓）：
+            //   原来是 `width(KEY_WIDTH)`（46f）定死 ⇒ 第一行 7 个键、**第二行 8 个键**
+            //   ⇒ 8 × (46 + 5 边距) ≈ 408dp **超过屏幕可用宽度** ⇒
+            //   **第二行最右边的回车键被屏幕切掉** ✗（截图 `/tmp/keys_crop.png`：
+            //   只能看到它左边缘一条）—— 而回车恰恰是终端里最常用的键 ✓。
+            //   ⇒ 改成 `flex(1f)`：每一行**各自**把可用宽度分完，谁也不越界 ✓。
+            //   ⚠️ 代价说清楚：两行的键数不同（7 / 8）⇒ 两行的键宽会略不一样，
+            //   「↑↓ 与上一行同列」这个原来的意图**保不住**了 —— 但**不许切边优先** ✓。
+            flex(1f)
             // ⚠️⚠️ **这三行是从 `iconKeyButton` 搬过来的**（2026-09-28 ✓）——
             //   它是键行上**唯一一直能点的那个**（点它会弹输入法，实测 ✓）。
             //   原来这里只有 `width` ＋ `padding(6f)` —— **没有 `height`、也不居中** ⇒
@@ -4350,7 +4367,15 @@ private fun ViewContainer<*, *>.modifierButton(
     Button {
         attr {
             marginRight(5f)
-            width(KEY_WIDTH)          // 与 keyButton 同宽，否则整列会被顶偏（见 keyButton 的说明）
+            // ⚠️⚠️ **用弹性宽度，不用定宽**（2026-09-28 实测抓到溢出 ✗✓）：
+            //   原来是 `width(KEY_WIDTH)`（46f）定死 ⇒ 第一行 7 个键、**第二行 8 个键**
+            //   ⇒ 8 × (46 + 5 边距) ≈ 408dp **超过屏幕可用宽度** ⇒
+            //   **第二行最右边的回车键被屏幕切掉** ✗（截图 `/tmp/keys_crop.png`：
+            //   只能看到它左边缘一条）—— 而回车恰恰是终端里最常用的键 ✓。
+            //   ⇒ 改成 `flex(1f)`：每一行**各自**把可用宽度分完，谁也不越界 ✓。
+            //   ⚠️ 代价说清楚：两行的键数不同（7 / 8）⇒ 两行的键宽会略不一样，
+            //   「↑↓ 与上一行同列」这个原来的意图**保不住**了 —— 但**不许切边优先** ✓。
+            flex(1f)          // 与 keyButton 同宽，否则整列会被顶偏（见 keyButton 的说明）
             // ⚠️⚠️ **这三行是从 `iconKeyButton` 搬过来的**（2026-09-28 ✓）——
             //   它是键行上**唯一一直能点的那个**（点它会弹输入法，实测 ✓）。
             //   原来这里只有 `width` ＋ `padding(6f)` —— **没有 `height`、也不居中** ⇒
@@ -4465,7 +4490,15 @@ private fun ViewContainer<*, *>.iconKeyButton(
     Button {
         attr {
             marginRight(5f)
-            width(KEY_WIDTH)          // 与文字键同宽，否则整列会被顶偏（见 keyButton 的说明）
+            // ⚠️⚠️ **用弹性宽度，不用定宽**（2026-09-28 实测抓到溢出 ✗✓）：
+            //   原来是 `width(KEY_WIDTH)`（46f）定死 ⇒ 第一行 7 个键、**第二行 8 个键**
+            //   ⇒ 8 × (46 + 5 边距) ≈ 408dp **超过屏幕可用宽度** ⇒
+            //   **第二行最右边的回车键被屏幕切掉** ✗（截图 `/tmp/keys_crop.png`：
+            //   只能看到它左边缘一条）—— 而回车恰恰是终端里最常用的键 ✓。
+            //   ⇒ 改成 `flex(1f)`：每一行**各自**把可用宽度分完，谁也不越界 ✓。
+            //   ⚠️ 代价说清楚：两行的键数不同（7 / 8）⇒ 两行的键宽会略不一样，
+            //   「↑↓ 与上一行同列」这个原来的意图**保不住**了 —— 但**不许切边优先** ✓。
+            flex(1f)          // 与文字键同宽，否则整列会被顶偏（见 keyButton 的说明）
             height(KEY_WIDTH)
             padding(0f)
             borderRadius(Ds.Radius.control)
