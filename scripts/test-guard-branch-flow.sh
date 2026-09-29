@@ -62,6 +62,14 @@ fails=0
 #   永远绿不了 ✓，而那是**真实里不会出现的形态** ✗）。
 #   且 `m2` 是 `m3` 的祖先 ✓ —— 所以"上一个提交"这个造法是稳的 ✓。
 mk() {
+    # ⚠️⚠️ **必须把外来的 GIT_DIR / GIT_WORK_TREE 清掉** ✗✓（2026-09-29 实测，可复现）：
+    #   这个夹具要 `git init` 一个**临时仓库** ✓，可一旦调用方的环境里带着
+    #   `GIT_DIR` / `GIT_WORK_TREE`（我在用 `git -C` 绕开 git 抖动时就导出过 ✗），
+    #   `git add f` 就会打到**真仓库**上去 ✗ ⇒ 报
+    #   `fatal: pathspec 'f' did not match any files` ✗ ⇒ 整个自测假红 ✓。
+    #   判据（都跑过）：带 `GIT_DIR=… GIT_WORK_TREE=…` 跑 ⇒ **5 次 pathspec、退出码 1** ✗；
+    #   干净环境跑 ⇒ **0 次、退出码 0** ✓。
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR 2>/dev/null || true
     r="$TMP/$1"
     rm -rf "$r"
     git init -q --initial-branch=main "$r" >/dev/null 2>&1 || return 1
