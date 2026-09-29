@@ -7033,7 +7033,15 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
     View {
         attr {
             absolutePosition(0f, 0f)
-            size(pageWidth, pageHeight)
+            // ⚠️⚠️ **高度要扣掉软键盘**（2026-09-28 实测抓到 ✗✓）：
+            //   原来写的是 `size(pageWidth, pageHeight)` 定死整屏 ⇒ 输入法一弹起来，
+            //   表单底部（含主按钮「连接并保存」）就**落在键盘底下** ⇒
+            //   **连滚动都救不回来**（内容滚到底也还是在键盘下面 ✗）——
+            //   用户输完连接码会发现"没有下一步可点"（实测截图 `/tmp/pair_03.png`）。
+            //   扣掉键盘高度之后，内部滚动区的下边界就在键盘之上 ⇒ 滚到底能看见也能点到 ✓。
+            //   写法与根容器一致（见本文件开头 `height(pageViewHeight - keyboardHeight)` ✓），
+            //   而且 `ctx.keyboardHeight` 是 observable、在 `attr{}` 里读**才会被跟踪** ✓。
+            size(pageWidth, (pageHeight - ctx.keyboardHeight).coerceAtLeast(0f))
             backgroundColor(Ds.Color2.bg)
             padding(12f)
         }
