@@ -18440,3 +18440,46 @@ feat/macos-linux d2f9a8fe（GitHub ✓）
 ✅ 已经把**为什么**和**怎么清理**（选中旧行 → 点 `−`）写进**给用户看的**
    `docs/deployment.md` ✓（原来那里只写了"要重新授权一次" ✓，没说原因、也没说列表会累积 ✗）。
 ```
+
+---
+
+## 三百七十五、修掉"系统信息看不出装的是哪个版本"（2026-09-29）
+
+用户 ③ 的另一半：「dmg 里 `.app` 的版本元数据是 `1.83` 而不是 `0.1.83` ⇒ 系统信息看不出装的是哪个版本」
+
+### 一、根因与**正规修法**（不是绕过 jpackage ✗）
+
+```
+根因：jpackage 把 **`CFBundleVersion` 和 `CFBundleShortVersionString` 都**写成那个
+      "去掉前导 `0.`" 的数字版 ✗（0.2.0 ⇒ `2.0`；0.1.83 ⇒ `1.83`）✓
+      ⇒ Finder「显示简介」与系统信息里**看不出这是 0.2.0** ✗
+⭐ 而 Apple 的规矩本来就把这两件事分开了 ✓：
+      `CFBundleVersion`              **必须**是点分数字 ✓（保持 jpackage 写的 `2.0` ✓）
+      `CFBundleShortVersionString`   **允许** `0.2.0` 这种字符串 ✓✓
+   ⇒ 所以正解是**只改后者** ✓（jpackage 不收 `0.x` 是因为它把同一个值往两处塞 ✗）
+改法：在 `pack-daemon-jpackage.sh` 里，**app-image 建好之后、出 dmg 之前**（位置很关键 ✗）：
+      PlistBuddy 把 `CFBundleShortVersionString` 设成真实版本 ✓
+      ＋ `CFBundleGetInfoString = AirControl <版本>`（Finder 简介那行也带上 ✓）
+```
+
+### 二、判据（从**发出去的那份 dmg 里**读，不是读本地构建目录 ✓）
+
+```
+==> 版本元数据：CFBundleShortVersionString=0.2.0（CFBundleVersion 仍是 2.0 ✓）
+dmg 里的 .app：CFBundleShortVersionString = **0.2.0** ✓
+               CFBundleVersion            = 2.0 ✓
+               CFBundleGetInfoString      = AirControl 0.2.0 ✓
+装到 /Applications 后：**1 份**，系统可见版本 = **0.2.0** ✓
+（`mdls` 读出来是 null ✗ —— 那只是 Spotlight 还没索引刚拷进去的 app ✓，不影响 ✓）
+```
+
+### 三、⚠️ 已发出去的 0.2.0 那份 dmg 不带这个修复（说清楚）
+
+```
+0.2.0 是**在改这条之前**发的 ✓ ⇒ 它那份 dmg 里的版本仍显示 `2.0` ✗。
+决定：**不动 0.2.0 的附件** ✗ —— 因为 Gitee 没有附件级删除接口 ✓，
+      重传只会**多挂一份** ✗（今天已经因为 `+` 那个 bug 多挂过一条 ✓）；
+      而 GitHub 的替换又会造成两边不一致 ✗。
+      ⇒ 这个修复跟着**下一个版本**发出去 ✓（代码已在 develop ✓，
+        并且我**本机已经装上了带修复的这份** ✓ ⇒ 这台机器现在显示的就是 0.2.0 ✓）。
+```

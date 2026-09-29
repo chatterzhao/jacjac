@@ -256,6 +256,24 @@ rm -rf "$STAGE/AirControl.app" "$STAGE/AirControl"
 #      Linux   → AirControl/lib/app/*.jar          → vendor 放 lib/vendor ✓
 APP_DIR="$STAGE/AirControl.app"
 [ -d "$APP_DIR" ] || APP_DIR="$STAGE/AirControl"
+
+# ⚠️⚠️ **把真实版本号写回 Info.plist** ✗✓（2026-09-29 加 ✓，用户报过 ✓）：
+#   用户的原话：「系统信息看不出装的是哪个版本」✓ ——
+#   因为 jpackage 把 **`CFBundleVersion` 和 `CFBundleShortVersionString` 都**写成那个
+#   "去掉前导 0." 的数字版 ✗（0.2.0 ⇒ `2.0` ✓，0.1.83 ⇒ `1.83` ✓）
+#   ⇒ Finder「显示简介」和系统信息里**看不出这是 0.2.0** ✗。
+#   按 Apple 的规矩：`CFBundleVersion` **必须是**点分数字 ✓（保持 jpackage 写的值 ✓），
+#   而 `CFBundleShortVersionString` **允许** `0.2.0` 这种字符串 ✓ ⇒ 只改后者 ✓。
+#   位置很关键：**必须在出 dmg 之前**改 ✓（dmg 是从这个 app-image 打的 ✓）。
+if [ -f "$APP_DIR/Contents/Info.plist" ]; then
+    PL="$APP_DIR/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PL" 2>/dev/null \
+        || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" "$PL" 2>/dev/null
+    # Finder 的"简介"那行也带上版本 ✓（`CFBundleGetInfoString` ✓）
+    /usr/libexec/PlistBuddy -c "Set :CFBundleGetInfoString AirControl $VERSION" "$PL" 2>/dev/null \
+        || /usr/libexec/PlistBuddy -c "Add :CFBundleGetInfoString string AirControl $VERSION" "$PL" 2>/dev/null
+    echo "==> 版本元数据：CFBundleShortVersionString=${VERSION}（CFBundleVersion 仍是 $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PL" 2>/dev/null) ✓）"
+fi
 if [ -d "$APP_DIR/Contents/app" ]; then
     VENDOR_DIR="$APP_DIR/Contents/vendor"
 elif [ -d "$APP_DIR/lib/app" ]; then
