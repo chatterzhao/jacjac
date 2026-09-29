@@ -71,6 +71,19 @@ mk() {
     #   干净环境跑 ⇒ **0 次、退出码 0** ✓。
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR 2>/dev/null || true
     r="$TMP/$1"
+    # ⚠️⚠️ **硬断言：夹具路径必须在 $TMP 里** ✗✓（2026-09-29 加，血的教训 ✓）：
+    #   上面那次事故里，夹具的 `git init/add/commit/branch -f` **打到了真仓库**上 ⇒
+    #   **把 feat/macos-linux 顶成了一个只有 1 个文件的提交** ✗、
+    #   把 `main` / `feat/windows` 也 `update-ref` 挪走了 ✗（都用 reflog/远端救回来了 ✓）。
+    #   所以这里不再"相信 $TMP 非空" ✗，而是**当场验路径形状** ✓：
+    #   不在 $TMP 下就直接退出（宁可自测不跑，也绝不碰真仓库 ✓）。
+    case "$r" in
+        "$TMP"/*) ;;
+        *) echo "❌ 自测夹具路径不在 \$TMP 里（'$r'）—— 拒绝运行，防误伤真仓库 ✗" >&2; exit 2 ;;
+    esac
+    if [ -z "$TMP" ] || [ ! -d "$TMP" ]; then
+        echo "❌ \$TMP 没建起来 —— 拒绝运行 ✗" >&2; exit 2
+    fi
     rm -rf "$r"
     git init -q --initial-branch=main "$r" >/dev/null 2>&1 || return 1
     cd "$r" || return 1
