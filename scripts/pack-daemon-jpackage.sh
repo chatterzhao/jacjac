@@ -60,6 +60,36 @@ done
 JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 JPACKAGE="$JAVA_HOME/bin/jpackage"
 
+# ── 图标 ──────────────────────────────────────────────────────────────────────
+#
+# ⚠️⚠️ **不给 `--icon` 的后果是"装出来的东西没有自己的脸"** ✗✓（2026-09-29 修 ✓）：
+#   在那之前**仓库里一个图标资源都没有** ✓（`git ls-files '*.ico' '*.icns'` 是空的 ✓），
+#   于是 jpackage 用**它自带的默认图标** ✓ —— 实测这份 msi：
+#       Icon 表 = JpARPPRODUCTICON(434176 字节) + icon_696305692(25214 字节)  ← 都是 java 那张 ✗
+#       桌面**没有**快捷方式 ✗、开始菜单那个 .lnk 也是默认图标 ✗
+#   用户的原话是「**系统图标您帮我生成合适的**」✓ ⇒ 设计在 `scripts/make-icons.py` ✓
+#   （一份设计 → `.ico`（Windows）/ `.icns`（macOS）/ `.png`（Linux）✓）。
+#
+# ⚠️ **产物是入库的** ✓（`assets/icons/` ✓）⇒ 打包**不依赖 Python/Pillow** ✓：
+#   这里只是"把已经生成好的那张图交给 jpackage" ✓。想重画才需要跑那个脚本 ✓。
+#
+# ⚠️ 格式要**按平台**给 ✓（jpackage 在 Windows 上只认 `.ico` ✓、macOS 只认 `.icns` ✓、
+#   Linux 认 `.png` ✓）—— 给错了它**不报错**，只是**悄悄用默认图标** ✗✓（最难发现的那类 ✗）。
+ICON=""
+case "$(uname -s)" in
+    Darwin)                ICON="assets/icons/aircontrol.icns" ;;
+    MINGW*|MSYS*|CYGWIN*)  ICON="assets/icons/aircontrol.ico" ;;
+    *)                     ICON="assets/icons/aircontrol-256.png" ;;
+esac
+if [ -f "$ICON" ]; then
+    ICON_ARGS=(--icon "$ICON")
+    echo "==> 图标：${ICON} ✓"
+else
+    ICON_ARGS=()
+    echo "⚠️  找不到图标 ${ICON} ⇒ jpackage 会用**自带默认图标**（装出来没有自己的脸 ✗）。" >&2
+    echo "    生成一次：python3 scripts/make-icons.py（要 Pillow，与 scripts/adb-shot.sh 同一个依赖）✓" >&2
+fi
+
 # ⚠️⚠️ **平台不匹配时提前说清楚，而不是让它半路炸** ✗✓（2026-09-26 ✓）
 #
 # jpackage **不能交叉编** ✓（它要拿本机的运行时镜像去打包 ✓）—— 而且各平台的安装器类型也不同 ✓：
@@ -201,6 +231,7 @@ rm -rf "$STAGE/AirControl.app" "$STAGE/AirControl"
     --main-class dev.aircontrol.daemon.MainKt \
     --dest "$STAGE" \
     --app-version "$JPKG_VERSION" \
+    "${ICON_ARGS[@]+"${ICON_ARGS[@]}"}" \
     # ⚠️ **不要再加 `-Dapple.awt.UIElement=true`** ✗（2026-09-23 去掉）：
     #    它在 macOS 上的含义是"**没有 Dock 图标、没有菜单栏、不显示窗口**" ✓ ——
     #    于是从访达双击启动的用户：弹完授权、**屏幕上什么都没有** ✗✓，
@@ -301,7 +332,23 @@ if [ "$TYPE" != "app-image" ]; then
         MINGW*|MSYS*|CYGWIN*)
             case "$TYPE" in
                 msi|exe)
-                    WIN_ARGS=(--win-per-user-install --win-menu)
+                    # ⚠️⚠️ **这四个参数缺一个，用户就少一样东西** ✓✓（2026-09-29 补齐 ✓，改前实测 ✓）：
+                    #
+                    #   `--win-per-user-install`  装到用户目录、**不要管理员** ✓（见下面那段长注释 ✓）
+                    #   `--win-menu`              开始菜单项 ✓
+                    #   `--win-shortcut`          ★ **桌面快捷方式** ✓✓
+                    #   `--win-dir-chooser`       ★ **安装位置可选** ✓✓（而且它是"有没有向导"的开关 ✓，见下）
+                    #
+                    # ⚠️⚠️ **`--win-dir-chooser` 不只是"加一个选目录的框"** ✗✓（2026-09-29 查清 ✓）：
+                    #   不加它时，jpackage 打出来的 msi **一张 UI 表都没有** ✓
+                    #   （实测：25 张表里没有 `Dialog` / `Control` / `UIText` ✓）⇒ 双击是
+                    #   **全静默安装** ✗ —— 没有向导 ✓、没有进度 ✓、**连"装到哪了"都不说** ✓
+                    #   （用户原话：「**安装过程没有选择安装位置**」✓ 就是这个 ✓）。
+                    #   加上它就是 WiX 的 `WixUI_InstallDir` 那一套 ✓：欢迎 → **选目录** → 进度 → 完成 ✓。
+                    #
+                    # ⚠️ 而"装完桌面上没有图标"是**另一件事** ✗：那要 `--win-shortcut` ✓
+                    #   （实测改前 `Shortcut` 表只有 1 行、`Directory_` 是 `ProgramMenuFolder` ✓）。
+                    WIN_ARGS=(--win-per-user-install --win-menu --win-shortcut --win-dir-chooser)
                     # ⚠️ **元数据必须给** ✓✓（2026-09-27 实测 ✓）：不给 `--vendor` / `--description` 时，
                     #    jpackage 写进去的是 `Manufacturer = 未知` ✓ ⇒ 实测后果有两个，都很难看 ✓：
                     #      ① 开始菜单里那个文件夹叫 **`未知`** ✓（`…\Start Menu\Programs\未知\AirControl.lnk` ✓）
@@ -321,6 +368,7 @@ if [ "$TYPE" != "app-image" ]; then
         --app-image "$APP_DIR" \
         --dest "$OUT" \
         --app-version "$JPKG_VERSION" \
+        "${ICON_ARGS[@]+"${ICON_ARGS[@]}"}" \
         "${WIN_ARGS[@]+"${WIN_ARGS[@]}"}"
 fi
 
@@ -378,10 +426,18 @@ if [ "$TYPE" != "app-image" ]; then
                 # ⚠️ `$REPO_ROOT` 这个变量在本脚本里**不存在** ✗（我第一版顺手写了它 ✓ ——
                 #    本脚本只在开头 `cd "$(dirname "$0")/.."` ✓，没有那个变量 ✓）。
                 #    按脚本自身位置算绝对路径 ✓，别依赖调用者的当前目录 ✓。
+                #
+                # ⚠️ **注意它在"改名之后"跑** ✓（`$target` 是新名字 ✓）—— 因为那一步本来就在
+                #    改产物名 ✓，而 MSI 表里跟文件名无关 ✓，顺序不影响正确性 ✓，
+                #    但**自检要读的是最终那个文件** ✓，所以放这儿顺手 ✓。
                 if command -v python3 >/dev/null 2>&1; then
                     _script_dir="$(cd "$(dirname "$0")" && pwd)"
-                    python3 "$_script_dir/fix-msi-menu.py" "$target" "AirControl" \
-                        || echo "    ⚠️ 开始菜单目录名没改成（不影响安装本身 ✓；见那个脚本的注释 ✓）"
+                    python3 "$_script_dir/fix-msi.py" "$target" --menu-name "AirControl" \
+                        || echo "    ⚠️ MSI 没修成（不影响安装本身 ✓；见那个脚本的注释 ✓）"
+                else
+                    # ⚠️ **没有 python3 时要说出来** ✓，别静默 ✗ —— 这份 msi 会带着
+                    #    「开始菜单叫未知」+「选不了安装位置」+「记不住位置」发出去 ✓。
+                    echo "    ⚠️ 没有 python3 ⇒ MSI 没修（开始菜单会叫「未知」、选不了安装位置 ✓）" >&2
                 fi
                 ;;
         esac
