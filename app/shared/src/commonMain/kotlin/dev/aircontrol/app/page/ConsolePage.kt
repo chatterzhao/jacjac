@@ -6512,6 +6512,10 @@ private fun ViewContainer<*, *>.downloadLinkRow(
                 fontSize(Ds.Type.caption)
                 color(Ds.Color2.link)
                 flex(1f)
+                // ⚠️ 实测（2026-09-29）：这条链接原来**只能看、不能点** ✗ ⇒
+                // 想升级的用户得「复制 → 切到浏览器 → 粘贴 → 回车」四步 ✗。
+                // 蓝色 + 可点 = 用户早就以为是能点的 ✓ ⇒ 现在让它真的能点 ✓。
+                // （「复制」按钮保留：有人就是想要纯文本 ✓ —— 但主路径变成"点一下"✓。）
                 // ⚠️ 不加 maxLines/省略号的话，窄屏（360dp）、放大字体、
                 // 或者更长的 URL 会把链接**挤到贴着复制按钮**——
                 // 实测 GitHub 那行只剩 4px 余量（Gitee 有 132px）。
@@ -6520,6 +6524,9 @@ private fun ViewContainer<*, *>.downloadLinkRow(
                 // 让它最多两行：宁可换行，也别把 URL 挤到贴着复制按钮。
                 lines(2)
             }
+            // ⚠️ `event` 必须写在**视图上**、`attr {}` **之外** ✗✓
+            //（放进 attr 里编译器会说：'cannot be called in this context with an implicit receiver' ✓）
+            event { click { openUrl(url) } }
         }
         Button {
             attr {
