@@ -1474,6 +1474,23 @@ internal class ConsolePage : Pager() {
                     // 长按=锁定。逻辑在原生侧（它才是翻译按键的人），
                     // 这里只负责把状态显示出来——按下去要能看出"现在是开着的"。
                     View {
+                        // ⚠️⚠️ **提示条必须放在这儿** ✗✓（2026-09-29 实测后定的 ✓）：
+                        //   终端是**原生视图**（AirTerminal 走 renderView ✓）——
+                        //   **原生视图盖在 Kuikly 画布之上** ✗ ⇒ 挂在根容器上的浮层**会被它挡住** ✓
+                        //   （上一轮就是这么失败的 ✓：仪器确认进了 copy mode ✓，屏幕上却什么都没有 ✗）。
+                        //   而这条键行是 **Kuikly 画的、又在终端下面** ✓ ⇒ 提示放这里**一定看得见** ✓✓。
+                        vif({ ctx.notice.isNotEmpty() && ctx.noticeAlpha > 0.01f }) {
+                            Text {
+                                attr {
+                                    text(ctx.notice)
+                                    fontSize(11.5f)
+                                    color(Ds.Color2.textDim)
+                                    lines(2)
+                                    marginBottom(4f)
+                                    opacity(ctx.noticeAlpha)
+                                }
+                            }
+                        }
                         attr {
                             // ⭐ 横屏时把两排键行并成一排（2026-09-26 加，与屏幕区同款）：
                             // 横屏总高只有 1080，两排键行会把终端内容挤没 => 并排省一整排高度。
@@ -1537,7 +1554,9 @@ internal class ConsolePage : Pager() {
                                 //   于是用户按了「历史」之后，App 上**没有任何一个键能出去** ✗
                                 //   —— 只能靠软键盘敲一个 q ✓（太隐晦了 ✓）。
                                 //   ⇒ 就在这里给一句 ✓（浮层，几秒后自己消失 ✓，不挡事 ✓）。
-                                ctx.notice = "已进入 tmux 翻页/复制模式 —— 按 q 退出"
+                                // ⚠️ 必须用 `toast(...)` ✗✓ —— 直接写 `ctx.notice` 不会跑淡入，
+                                //   `noticeAlpha` 恒为 0 ⇒ 提示永远透明（我为此白折腾两轮 ✗）。
+                                ctx.toast("已进入 tmux 翻页/复制模式 —— 按 q 退出")
                             }
                             keyButton("↵", ctx, "ENTER")
                         }
@@ -1557,35 +1576,10 @@ internal class ConsolePage : Pager() {
                     settingsOverlay(ctx, pageW, pageH)
                 }
 
-                // ── 提示浮层：**钉在屏幕上**，不随页面被顶走 ✓✓ ──
-                //
-                // ⚠️⚠️ 为什么必须是浮层（2026-09-29 实测 ✓）：
-                //   `notice` 原来内联在顶栏那一行里 ✓ ⇒ 输入法一弹、整页被顶上去了，
-                //   顶栏（连同提示）**一起出屏** ✗ —— 于是"做了事、界面不吭声" ✗：
-                //   复制了地址 ✓、打开了会话 ✓、按了「历史」✓……用户全看不到反馈 ✓。
-                //   ⇒ 挂到根容器上做绝对定位 ✓：它的位置只跟屏幕走 ✓。
-                vif({ ctx.notice.isNotEmpty() && ctx.noticeAlpha > 0.01f }) {
-                    View {
-                        attr {
-                            absolutePosition(0f, 0f)
-                            width(pageW)
-                            // ⚠️ `padding` / `backgroundColor` **只有容器认** ✗✓
-                            //（我第一版写在 Text 的 attr 里 ⇒ 编译报 `Unresolved reference 'padding'` ✓）
-                            //   ⇒ 外层 View 负责"整条横幅"的样子 ✓，Text 只管文字 ✓。
-                            backgroundColor(Ds.Color2.surfaceHi)
-                            padding(8f)
-                            opacity(ctx.noticeAlpha)
-                        }
-                        Text {
-                            attr {
-                                text(ctx.notice)
-                                fontSize(12f)
-                                color(Ds.Color2.text)
-                            }
-                        }
-                    }
-                }
-
+                // ⚠️ 提示**不再**挂根浮层 ✗✓（2026-09-29 撤 ✓）：
+                //   它照样透明的（原因见 `toast()` 的注释 ✗），而且真正能保证
+                //   "在终端上也看得见"的位置是**键行那一条** ✓（已在上面 ✓）。
+                //   两处都留会**重复显示** ✗ ⇒ 只留键行那条 ✓。
                 vif({ ctx.connectPhase != ConnectPhase.IDLE }) {
                     View {
                         attr {
@@ -1921,6 +1915,31 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     /** 提示的不透明度（0→1 淡入；1→0 淡出）。 */
     var noticeAlpha by observable(0f)
+
+    /**
+     * **只弹一条提示**，不动环境状态 ✓✓（2026-09-29 加 ✓）。
+     *
+     * ⚠️⚠️ 为什么必须有它（我为此白折腾了两轮 ✗）：
+     *   `notice` 是 `observable("")` ✓ —— **直接给它赋值**（`ctx.notice = "…"` ✗）
+     *   **不会**走进 [status] 那个 setter ⇒ **淡入动画不跑** ⇒ `noticeAlpha` **一直是 0** ✗
+     *   ⇒ 而所有渲染点都带 `opacity(noticeAlpha)` / `noticeAlpha > 0.01f` ✗
+     *   ⇒ **提示永远是透明的** ✓（看起来就像"根本没显示" ✗，害我一度误判成"被原生视图盖住" ✗）。
+     *   这个函数把 setter 里那段**淡入 → 等几秒 → 淡出 → 清掉**照搬过来 ✓，
+     *   但**不碰 `statusRaw`** ✓（所以不会把"环境状态"改成一句临时提示 ✓）。
+     */
+    fun toast(msg: String) {
+        notice = msg
+        noticeSeq += 1
+        val gen = noticeSeq
+        fadeNotice(from = 0f, to = 1f, steps = NOTICE_FADE_IN_STEPS, stepMs = NOTICE_FADE_IN_STEP_MS, gen = gen)
+        setTimeout(pagerId, NOTICE_MS) {
+            if (gen != noticeSeq) return@setTimeout
+            fadeNotice(
+                from = 1f, to = 0f,
+                steps = NOTICE_FADE_OUT_STEPS, stepMs = NOTICE_FADE_OUT_STEP_MS, gen = gen,
+            ) { if (gen == noticeSeq) notice = "" }
+        }
+    }
 
     /**
      * 一步一步改 [noticeAlpha] —— **不用平台的动画 API**：
