@@ -22,6 +22,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [roadmap-review.md](roadmap-review.md) | 路线图评审：阶段排序的问题与修订后的阶段（2026-09-09） | 所有人 |
 | [setup-and-tools.md](setup-and-tools.md) | **安装与工具管理**：三种安装方式（skill / 脚本 / 安装包）+ 工具管理界面 | 用户、开发者 |
 | [config-templates.md](config-templates.md) | **配置模板**：TOML 模板 + 注释驱动 UI，官方变更不用发版 | 开发者 |
+| [release-formal.md](release-formal.md) | **发正式版够不够**：分支模型（非 gitflow 的简化变体）、两条发版路、差哪几件（rc/冻结线/hotfix/版本号）| 
 | [daemon-lifecycle.md](daemon-lifecycle.md) | **执行端的生命周期**：什么时候活/死、谁来收它（**进程泄露的防线** ✓） |
 | [distribution.md](distribution.md) | **分发**：该执行哪个脚本、CI 配置、发布后核对 | 发布者 |
 | [structured-agents.md](structured-agents.md) | **结构化智能体**：受管子进程 + ACP 适配器 + 实测矩阵（能力阶梯的 L1） | 开发者 |
