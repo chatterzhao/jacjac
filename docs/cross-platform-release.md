@@ -206,6 +206,69 @@ git branch -d release/0.2 && git push origin --delete release/0.2
 
 ---
 
+## 4.8 ⭐ 谁负责合并（**这一条是规矩，不是建议**）
+
+```
+平台线（feat/windows / feat/macos-linux）  ← 各机器自己推，谁开发谁推
+        │
+        │  ① 开发机：把自己的平台线推上去，**到此为止**
+        │     git push origin feat/windows && git push gitee feat/windows
+        │
+        ▼
+      develop                              ← ⭐ **只有项目负责人合**（他合、他推）
+        │     git fetch origin --prune
+        │     git checkout develop && git merge --ff-only feat/windows
+        │     git push origin develop
+        │
+        ▼
+      release/<版本> → main → tag          ← 发版时才动，同样只有负责人动
+```
+
+**为什么平台线开发者不该自己合 develop** ✓（用户 2026-09-29 的原话：
+「**你只是一个开发 Windows 分支的，按行业规矩谁负责合并到 develop**」✓）：
+
+* `develop` 是**集成分支** ✓ —— 合进去意味着"这条线的东西我担保" ✓，
+  而**担保要由看得见全貌的人做** ✓（那边还有 macOS / Linux / App / 前端几条线 ✓）；
+* 平台线开发者**看不到"这一版整体是什么样"** ✓：他验的是自己那半边 ✓，
+  而"这一版能不能发"是另一件事 ✓；
+* 出问题时**责任链要清楚** ✓：`develop` 上的东西谁合的、谁负责回退 ✓。
+
+⚠️ **本机提不了 PR** ✗✓（`gh` 那个 token 看不见这个私有仓 ✓，实测 `gh api repos/…` 是 404 ✓）
+⇒ 于是交接就靠**"推自己的线 + 给负责人一份可核对的交接单"** ✓。
+
+### 交接单（不用 PR API 也拿得到）
+
+```bash
+# 负责人要的那几件事：起点是什么、终点是什么、改了哪些文件
+git request-pull origin/develop origin feat/windows
+```
+
+它会打印：**起点提交**（`develop` 那个）✓、**终点提交**（我这条线的头 ✓）、
+**13 个提交的标题** ✓、**逐文件的增删行数** ✓ —— 正好是一份 PR 描述 ✓。
+
+### 负责人那一步（**FF-only，所以他那边不用解冲突**）
+
+```bash
+git fetch origin --prune
+git checkout develop
+git merge --ff-only feat/windows     # 合不进去 = 我这边的线落后了，回给我，别硬合
+git push origin develop
+```
+
+⭐ **`--ff-only` 是关键** ✓：它把"能不能干净合"变成一个**当场可判**的事实 ✓ ——
+合不进去就说明我这条线没跟上 `develop` ✓（那正是 `scripts/check-branch-flow.sh` 在盯的事 ✓），
+**该退回来让我先 `git merge develop`** ✓，而不是在负责人那边解冲突 ✗
+（在自己线里解，别让别人替你解 ✓ —— CONTRIBUTING §3.1 第③步就是这么写的 ✓）。
+
+⚠️ **合并归属这件事，项目文档与行业惯例目前不完全一致** ✗✓：
+`CONTRIBUTING.md §3.1` 第④步写的是"**平台线验证通过后，才合进 `develop`**" ✓，
+读起来像是"平台线的人自己合" ✓ —— 那是这个项目**两台机器两个人**的简化写法 ✓。
+若要走"**只有负责人合**"这条更严的规矩 ✓，那 §3.1 与本节**要一起改** ✓
+（并且可以在 GitHub 上给 `develop` 开分支保护 ✓，把"谁能推"变成机器管的 ✓）。
+**这一条等负责人拍板** ✓ —— 我不擅自改项目文档里的流程定义 ✓。
+
+---
+
 ## 5. 急修（`hotfix`）
 
 ```bash
