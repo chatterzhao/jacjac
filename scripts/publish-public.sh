@@ -616,8 +616,14 @@ shopt -s nullglob
 # ⚠️ 安装器（dmg/deb/msi）也要发 —— 它们是"双击就能装"的那条路。
 # 安全闸对它们走的是**原始内容扫描**那条 fallback：压缩格式只能扫到未压缩的部分，
 # 所以真正的保障是**它们由同一份 installDist 打出来**（那份的 zip 是被完整解开扫过的）。
+# ⚠️⚠️ **安装器的文件名里，版本号后面还可能有别的东西** ✗✓（2026-09-29 实测踩到）：
+#   Windows 那边定的是 `AirControl-<版本>-x64.msi` ✓（版本号后面还有 `-x64` ✗），
+#   而这里原来只匹配 `*-<版本>.msi` ✗ ⇒ **msi 一个都收不进来** ✗✗ ⇒
+#   于是 0.2.0 那次发布"成功"了、四个包也核对了 ✓，**唯独 msi 没上传** ✗
+#   （日志里那句"产物 4 个"就是线索 ✓ —— 本该是 5 个 ✓）。
+#   ⇒ 改成 `*-<版本>*.msi` / `*-<版本>*.deb`：版本号仍必须出现 ✓，后面跟什么都认 ✓。
 ASSETS=("$ART_DIR"/*-"$VERSION".zip "$ART_DIR"/*-"$VERSION".apk \
-        "$ART_DIR"/*-"$VERSION".dmg "$ART_DIR"/*-"$VERSION".deb "$ART_DIR"/*-"$VERSION".msi \
+        "$ART_DIR"/*-"$VERSION".dmg "$ART_DIR"/*-"$VERSION"*.deb "$ART_DIR"/*-"$VERSION"*.msi \
         "$ART_DIR"/SHA-256SUMS)
 shopt -u nullglob
 
