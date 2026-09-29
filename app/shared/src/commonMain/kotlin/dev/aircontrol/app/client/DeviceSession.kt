@@ -81,6 +81,17 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     var state: SessionState = SessionState.CLOSED
         private set
     var status: String = "未连接"
+    /**
+     * 执行端**明确告诉我们的**认证失败原因（`E_AUTH` 那一帧带的人话）。
+     *
+     * 为什么单独存一份，而不是让页面去看 `state`：
+     * 会话 CLOSED 之后，页面要等到下一次 `mirror()` 才可能看到 —— 而它自己那个
+     * 12 秒看门狗到点时，会把「连接超时」盖上去，**把真实原因冲掉**
+     * （实测 2026-09-28：执行端明明回了「连接码不对或已失效」，用户看到的却是
+     * 「连接超时（12 秒）」，于是一直在重试网络）。
+     * 存下来 ⇒ 页面一读到就立刻说真话 ✓，跟状态时序无关 ✓。
+     */
+    var lastAuthError: String = ""
         internal set
     var capabilities: Capabilities? = null
         private set
@@ -227,6 +238,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             status = detail
             when (next) {
                 SessionState.READY -> {
+                    lastAuthError = ""      // 连上了就把上一次的认证失败翻篇
                     startKeepAlive("已连接 ${device.host}:${device.port}")
                     // 连上就取一次档案列表——用户点「+」时就不用等。
                     // 只读操作，服务端只把结果推回来，不产生任何写。
@@ -313,6 +325,10 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         session.onFileChunk = { chunk -> onDownloadChunk(chunk) }
         // 列目录失败要**明确显示** ✓（不能悄悄留个空列表 ✗ —— 那看起来像"目录是空的" ✗）
         session.onProtocolError = { code, message ->
+            if (code == "E_AUTH") {
+                lastAuthError = message
+                changed()
+            }
             if (code == "E_FILE_LIST") {
                 fileEntries = emptyList()
                 fileListTruncated = false

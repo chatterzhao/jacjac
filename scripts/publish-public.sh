@@ -1434,15 +1434,58 @@ fi
             lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 || break
             sleep 1
         done
+        # 永久连接码（用户 2026-09-28 的要求：「每次打包后就重启正式的，并给出永久连接码」）
+        #
+        # 服务端只存 SHA-256，明文是找不回来的 —— 所以**这个码由本脚本自己记住**：
+        #   AIRCONTROL_PIN（显式给）-> ~/.aircontrol/permanent-pin（上次记下的）-> 新生成一个并存下
+        # 它放在**默认 home** 里（正式那台），而开发用的那个是另一个 home（见 docs/daemon-lifecycle.md）。
+        # ⚠️ 永久码的真实格式是 **6 位混合字符**（大小写字母+数字，60 个字符的字母表），
+        #    不是 6 位纯数字 —— 纯数字只有 10^6 种，太弱（`PermCode.kt:11~33` 有对照表）。
+        #    也**不要自己造**：让执行端自己生成（首次），从它的启动日志里抓下来存住，
+        #    以后每次用存下的那个显式传 `--pin`（同一个码 ⇒ 设备不用重新配对）。
+        #    为什么必须自己存：它只落 SHA-256 的哈希，**明文不可恢复**，
+        #    重启后它只肯说"已有一个"，不会再显示（`PermCode.load()`）。
+        PERM_PIN_FILE="${AIRCONTROL_PIN_FILE:-$HOME/.aircontrol/permanent-pin}"
+        PERM_PIN=""
+        if [ -n "${AIRCONTROL_PIN:-}" ]; then
+            PERM_PIN="$AIRCONTROL_PIN"
+            echo "    永久码：用 AIRCONTROL_PIN 给的那个"
+        elif [ -f "$PERM_PIN_FILE" ]; then
+            PERM_PIN="$(tr -d '[:space:]' < "$PERM_PIN_FILE" | head -c 32)"
+            echo "    永久码：沿用上次记下的（${PERM_PIN_FILE}）"
+        else
+            echo "    永久码：还没有 —— 这次让它自己生成，起来后从日志里抓下来存住"
+        fi
+        if [ -n "$PERM_PIN" ] && ! printf '%s' "$PERM_PIN" | grep -qE '^[0-9A-Za-z]{4,16}$'; then
+            echo "    ⚠️  记下的永久码形状不对（${PERM_PIN}）—— 这次不传，让它自己生成 ✗"
+            PERM_PIN=""
+        fi
+
         # shellcheck disable=SC2086
         nohup "$DAEMON_BIN" --ws-port "$PORT" --session "$SESSION" \
+            ${PERM_PIN:+--pin "$PERM_PIN"} \
             ${APK_IN_DIST:+--apk "$APK_IN_DIST"} > "$LOG" 2>&1 &
         sleep 8
         # ⚠️⚠️ **这里原来会"发布成功却报失败"** ✗✓：`PIN="$(grep …)"` 读不到时 grep 返回 1 ✓，
         # 而本脚本开头是 `set -e` ✗ → **整轮被判失败** ✗（2026-09-23 实测就是这样 ✓：
         # GitHub 7/7 ✓、Gitee 9/7 ✓、latest.json 都写好了 ✓，退出码却是 1 ✗）。
         # 读不到连接码只说明"没抓到那行" ✓，跟发布成不成毫无关系 ✗ → 加 `|| true` ✓。
-        PIN="$(grep -aoE '连接码 [0-9]{4}' "$LOG" 2>/dev/null | tail -1 | grep -oE '[0-9]{4}' || true)"
+        # 首次它自己生成的那个永久码，只在启动日志里出现这一次 ⇒ 抓下来存住
+        if [ -z "$PERM_PIN" ]; then
+            GRABBED="$(grep -aoE '永久连接码[：:] *[0-9A-Za-z]{4,16}' "$LOG" 2>/dev/null | tail -1 | grep -oE '[0-9A-Za-z]{4,16}$' || true)"
+            if [ -n "$GRABBED" ]; then
+                mkdir -p "$(dirname "$PERM_PIN_FILE")"
+                ( umask 077; printf '%s\n' "$GRABBED" > "$PERM_PIN_FILE" )
+                PERM_PIN="$GRABBED"
+                echo "    永久码：抓到并存到 ${PERM_PIN_FILE}（下次起会显式带上它）"
+            else
+                echo "    ⚠️  没抓到永久码（它可能已经有哈希了，只肯说'已有一个'）"
+            fi
+        fi
+        # 码卡是服务端自己写的，权威；读它（**别假设格式**：永久码是混合字符，一次性码是 4 位数字）
+        CARD="${AIRCONTROL_HOME:-$HOME/.aircontrol}/connect.txt"
+        PIN="$(grep -aE '^连接码' "$CARD" 2>/dev/null | tail -1 | grep -oE '[0-9A-Za-z]{4,16}' | head -1 || true)"
+        [ -n "$PIN" ] || PIN="${PERM_PIN:-}"
         # 起没起来，用**端口答不答**来说话 ✓（别只看进程在不在 ✗）
         if curl -s -o /dev/null --max-time 5 "http://127.0.0.1:${PORT}/update"; then
             echo "    ✅ 本机执行端已换成 ${VERSION}"
@@ -1454,12 +1497,13 @@ fi
         TS="$(ifconfig 2>/dev/null | awk '/inet /{print $2}' | grep '^100\.' | head -1)"
         echo
         echo "  ┌────────────────────────────────────────────────┐"
-        printf "  │  连接码    %-35s│\n" "${PIN:-（没读到，看 ${LOG}）}"
+        printf "  │  永久码    %-35s│\n" "${PIN:-（没读到，看 ${LOG}）}"
         echo "  ├────────────────────────────────────────────────┤"
         printf "  │  局域网     %-34s│\n" "${LAN:-（无）}:${PORT}"
         printf "  │  Tailscale  %-34s│\n" "${TS:-（无）}:${PORT}"
         echo "  └────────────────────────────────────────────────┘"
-        echo "  连接码 3 分钟有效、连一次就换。日志：$LOG"
+        echo "  **永久码**：不失效、不用每次重配（换码见 docs/daemon-lifecycle.md）。日志：$LOG"
+        echo "  开发用的那个是另一套（默认 18080 + /tmp 里的 home），和这个正式的各跑各的。"
     elif [ -n "$DAEMON_BIN" ]; then
         echo "（没找到 ${DAEMON_BIN}，跳过重启——先跑 :daemon:installDist）"
     fi
