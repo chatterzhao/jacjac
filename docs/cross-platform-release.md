@@ -1,0 +1,239 @@
+# 一份代码、两个平台打包、发到同一个 Release
+
+> 用户 2026-09-29 的要求原话：
+> 「**主要是看未来，怎么在 windows、macos 测试通过后，一份代码分别在不同系统上打包
+> 同一个版本并发布到 github 和 gitee 的公开仓库 aircontrol。注意不是 jacjac 仓库。**」
+
+这份文档**只回答这一件事** ✓ —— 而且要回答到"照着敲就能做对"的程度 ✓。
+分支模型本身在 [CONTRIBUTING.md §3.1](../CONTRIBUTING.md) ✓，这里不重复 ✓；
+"发正式版还差哪几件"在 [release-formal.md](release-formal.md) ✓。
+
+---
+
+## 0. 一句话版
+
+```
+① 代码在 develop 上攒够 ⇒ 切 release/<版本> 冻结
+② 两台机器各自【只构建、先不发布】同一份 release/<版本>：
+     Windows  → 出 AirControl-<版本>-x64.msi
+     macOS    → 出 AirControl-<版本>-macos11+-silicon.dmg（＋ Linux zip，若在 mac 上打）
+     Android  → 出 aircontrol-app-android-<版本>.apk
+③ 把三份产物收进**同一个目录**
+④ 在那个目录上跑**一次** publish-public.sh ⇒ 同时写 GitHub + Gitee 的公开仓 aircontrol
+⑤ 核一遍（附件 / 两个站 / latest.json / 检查更新）
+```
+
+⭐ **第 ③ 步是这条流程的命门** ✓ —— 不是"两台机器各发一次" ✗（那样会互相顶掉 ✓，
+见 §3 的两条实测机制 ✓）。
+
+---
+
+## 1. 公开仓是哪个（**用户特意强调过** ✓）
+
+| 角色 | 仓库 | 说明 |
+|---|---|---|
+| **源码仓**（私有） | `chatterzhao/jacjac`（origin）/ `zhaoquan/jacjac`（gitee） | 日常开发、`feat/*`、`develop`、`main` 都在这儿 ✓ |
+| ⭐ **公开分发仓** | **`chatterzhao/aircontrol`（GitHub）＋ `zhaoquan/aircontrol`（Gitee）** | **用户下载的地方** ✓ —— Release 附件 + `latest.json` + 用户文档 ✓ |
+
+⚠️ **两者不是一个仓** ✗：`scripts/release.sh` 里那句 `PUBLIC_REPO="${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol}"`
+说的就是"发到哪儿" ✓。**源码一行都不会进公开仓** ✓（`publish-public.sh` 里有源码泄漏检查 ✓）。
+⭐ **用户的原话**：「发到 github 和 gitee 的公开仓库 **aircontrol**。注意**不是 jacjac** 仓库」✓
+—— 所以核对发布结果时，要看的也是 `aircontrol` 那边的 Release ✓，不是 `jacjac` ✓。
+
+---
+
+## 2. 分支怎么用（gitflow，2026-09-28 起）
+
+```
+main                <- 只放已发布的里程碑。只有 release/* 和 hotfix/* 合进来。
+  ^
+develop             <- 日常集成分支。两条平台线往这里合。
+  ^
+feat/macos-linux    <- 这台 Mac 长期干活的那条线（必须含 develop 的一切）
+feat/windows        <- 那台 Windows 长期干活的那条线（同上）
+  ^
+feat/<主题> fix/<主题> diag/<主题>   <- 短期分支，用完即删
+＋ release/<x.y>（里程碑冻结，发完删）  hotfix/<主题>（急修，同时合回 main 和 develop）
+```
+
+**守卫盯着整条链** ✓：`scripts/check-branch-flow.sh`（已接进 `check-all.sh` ✓）——
+
+```bash
+main ⊆ develop ⊆ 每条平台线      # 判据是 merge-base --is-ancestor，不是比文件内容
+```
+
+它红了就 `git merge develop` ✓，别绕 ✓。**这条守卫在 Windows 上也真的会跑** ✓
+（本地没有 `develop` / `feat/macos-linux` 时它会退到 `refs/remotes/origin/*` ✓ ——
+这条是 2026-09-27 修的 ✓，之前它在 Windows 上恒打"跳过"并绿 ✓）。
+
+---
+
+## 3. ⚠️ 为什么必须"收齐产物再发一次"（**两条实测机制** ✓）
+
+`publish-public.sh` 对两个站的更新语义**不一样** ✓，而它们凑起来决定了你**只能发一次** ✗：
+
+| 站 | 重复发布时 | 后果 |
+|---|---|---|
+| **GitHub** | `gh release upload --clobber` ⇒ **同名覆盖** ✓ | 第二次发布如果**产物少了** ⇒ 那个 Release 的附件**就只剩少的那些** ✗（前一次多传的不见了 ✓） |
+| **Gitee** | **同名跳过**（`Gitee 无附件级删除接口` ✓） | 第二次多传的**会补上** ✓；但**改不了**已经在的那份 ✗ |
+
+⇒ ⭐ **结论**：
+* **各平台各发一次 ✗** —— 后发的那次会把前一次在 GitHub 上的附件顶掉 ✓（用户看到"某个平台没了" ✓）；
+* **收齐一次发 ✓** —— 一次调用里所有附件都在 ✓，两个站都完整 ✓。
+
+⚠️ 另外两条与"发"有关的、值得先知道的：
+
+* **rc 是预发布** ✓：版本号带 `-` 后缀（`1.0.0-rc1` ✓）⇒ 会自动加 `--prerelease` ✓
+  **且不写 `latest.json`** ✓（否则手机上"检查更新"会把 rc 推给所有人 ✗）；
+* **`latest.json` 只在正式版写** ✓，而它和文档是**推到公开仓**的 ✓ ——
+  所以"手机上能查到新版本"这件事的判据在**公开仓的 `latest.json` 里** ✓，不在本地 ✓。
+
+---
+
+## 4. 照着做（**里程碑一次完整流程**）
+
+### 4.1 冻结（在 Mac 上，或任意一台）
+
+```bash
+git fetch origin --prune
+git checkout -b release/0.2 develop        # 从 develop 切，不是从 main
+scripts/bump-version.sh 0.2.0-rc1          # 一次改三处版本号（app / daemon / client）
+git commit -am "release: 0.2.0-rc1"
+git push origin release/0.2
+```
+
+> ⚠️ **从这一刻起 `release/0.2` 上只进修复** ✓，不进新功能 ✓（那是冻结的意思 ✓）。
+
+### 4.2 两台机器各自**只构建**
+
+**在那台 Windows 上**（`feat/windows` 的 worktree）：
+
+```bash
+git fetch origin --prune
+git checkout release/0.2                   # 两台机器打的是同一个提交 ⇒ 同一份代码
+# ✅ 先跑守卫（这一步不能省）
+bash scripts/check-all.sh
+# ✅ 只构建、不发布（--dry-run 就是"到此为止"）
+scripts/release.sh 0.2.0-rc1 --dry-run --with-installer
+#   产物：build/release/AirControl-0.2.0-rc1-x64.msi  + SHA-256SUMS
+#   --with-installer 的意思是"这一版必须有安装器"：打不出来就当场失败，不许悄悄少一个
+```
+
+**在那台 Mac 上**：
+
+```bash
+git checkout release/0.2                   # 同一个提交
+bash scripts/check-all.sh
+scripts/release.sh 0.2.0-rc1 --dry-run --app <APK 路径>
+#   产物：AirControl-macos11+-silicon-0.2.0-rc1.dmg
+#         aircontrol-daemon-linux-x64-0.2.0-rc1.zip
+#         aircontrol-app-android-0.2.0-rc1.apk
+#         SHA-256SUMS
+```
+
+> ⚠️ **`--dry-run` 是必须的** ✗✓ —— 不加它就是**真发布** ✓。
+> 而这里要的正是"先各自构建好、最后只发一次" ✓，所以两台都加 `--dry-run` ✓。
+>
+> ⚠️ **Windows 上不再产 zip** ✓（2026-09-27 起 ✓）：那边只有 `.msi` ✓。
+> ⚠️ **macOS 上只产 dmg** ✓（zip 已停发 ✓，理由与 Windows 同：安装包是 zip 的超集 ✓）。
+
+### 4.3 收齐产物（**关键一步**）
+
+把两台的 `build/release/` 里那几份产物**集中到一个目录** ✓（比如 Mac 上
+`~/ac-release-0.2.0-rc1/` ✓）：
+
+```
+AirControl-0.2.0-rc1-x64.msi                    ← Windows
+AirControl-macos11+-silicon-0.2.0-rc1.dmg       ← macOS
+aircontrol-daemon-linux-x64-0.2.0-rc1.zip       ← Linux
+aircontrol-app-android-0.2.0-rc1.apk            ← Android
+SHA-256SUMS（可选：会被重新生成 ✓）
+```
+
+> ⚠️ **别把两台的 `SHA-256SUMS` 一起拷过去** ✗ —— 那是**按目录内容重算**的 ✓，
+> 发布脚本会自己生成一份完整的 ✓。
+
+### 4.4 发一次（在那个收齐的目录上）
+
+```bash
+# 先预演：走完整条发布闸，但不推送
+scripts/publish-public.sh 0.2.0-rc1 --dir ~/ac-release-0.2.0-rc1 --dry-run
+
+# 正式发（这一步**真的会推** GitHub + Gitee 的 aircontrol 公开仓）
+scripts/publish-public.sh 0.2.0-rc1 --dir ~/ac-release-0.2.0-rc1
+```
+
+### 4.5 核五条（**判据在对端，不在本地**）
+
+```bash
+# ① GitHub 附件齐不齐
+gh release view v0.2.0-rc1 --repo chatterzhao/aircontrol
+
+# ② Gitee 附件齐不齐（网页看一眼即可；API 要给 token）
+#    https://gitee.com/zhaoquan/aircontrol/releases
+
+# ③ latest.json 有没有**按预发布的规矩**保持不动（rc 不该改它）
+curl -s https://raw.githubusercontent.com/chatterzhao/aircontrol/main/latest.json
+
+# ④ 下载链接真的能下（挑 macOS 那条 —— 它的文件名带 + ，历史上踩过 Gitee 把 + 转成空格的坑）
+# ⑤ 手机装正式版之后「检查更新」说了什么（正式版才该说"有新版"）
+```
+
+### 4.6 转正式版
+
+```bash
+scripts/bump-version.sh 0.2.0              # 去掉 -rc1
+git commit -am "release: 0.2.0"
+# 两台机器重新构建（同 4.2，去掉 -rc1）⇒ 收齐（同 4.3）⇒ 发一次（同 4.4）
+# 这次是正式版 ⇒ 会写 latest.json ✓ 而且不带 prerelease 标记 ✓
+```
+
+### 4.7 合回
+
+```bash
+# release/0.2 -> main（打 tag）
+git checkout main && git merge --ff-only release/0.2
+git tag v0.2.0 && git push origin main && git push origin v0.2.0
+# 再让 develop 与两条平台线都合上 main（守卫会盯着）
+git checkout develop && git merge main && git push origin develop
+# 最后删掉 release/0.2
+git branch -d release/0.2 && git push origin --delete release/0.2
+```
+
+⚠️ **合回这一步不做完，守卫就会红** ✓ —— 而它红得有道理 ✓：
+`main` 上那个 tag 对应的提交如果不在 `develop` / 平台线上 ✓，
+下次在平台线干活就会**把它悄悄丢掉** ✓。
+
+---
+
+## 5. 急修（`hotfix`）
+
+```bash
+git checkout -b hotfix/0.2.1 v0.2.0        # 从**那个 tag** 切，不是从 develop
+# 修 + 测
+scripts/bump-version.sh 0.2.1
+# 两台机器各自构建（4.2）⇒ 收齐（4.3）⇒ 发一次（4.4）
+# 然后**同时**合回两边：
+git checkout main    && git merge --no-ff hotfix/0.2.1 && git tag v0.2.1
+git checkout develop && git merge --no-ff hotfix/0.2.1
+git push origin main develop v0.2.1
+```
+
+⭐ **"同时合回 main 和 develop"** 就是 `check-branch-flow.sh` 在机器上盯的那句话 ✓ ——
+**少合一边，守卫会红** ✓。
+
+---
+
+## 6. 这份文档的边界
+
+```
+✅ 已实测的：分支链条守卫（含它在 Windows 上真跑得起来 ✓）、publish-public.sh 的两站语义
+   （GitHub --clobber / Gitee 同名跳过）、预发布不写 latest.json、rc 带 --prerelease、
+   bump-version.sh、release.sh 的 --dry-run / --with-installer / --no-build、
+   Windows 只出 msi（0.1.82 起 ✓）、macOS 只出 dmg
+⚠️ 还没做的：CI（release.yml）仍会打 Windows zip ⇒ 与本机这条路不一致，
+   要么把它也改了、要么别用它（见 release-formal.md §4-C）
+⚠️ 还没验过的：**"两台机器各构建一次、收齐、发一次"这条完整流程，还没端到端跑过一遍** ✗
+   —— 它是照着两个站的真实语义推出来的 ✓（§3 那两条机制都是实测的 ✓），
+     但**第一次真走的时候要盯紧 4.5 那五条** ✓。
+```
