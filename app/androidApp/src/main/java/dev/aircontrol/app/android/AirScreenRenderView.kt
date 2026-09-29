@@ -143,6 +143,23 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var connected = false
     private var connectedEndpoint = ""
 
+    /**
+     * **连接代际号** ✓✓（2026-09-27 加 ✓，修一个真漏 ✗）。
+     *
+     * 为什么需要它：`connect()` 里 `client` / `socket` **是在 `launch` 里才赋值的**（异步 ✓），
+     * 而 `maybeConnect()` 会被【五个 attr setter】各调一次（`262/267/272/277/282` ✓）
+     * ⇒ **凭据（token）后到 ⇒ key 一变 ⇒ `reconnect()`** ✓，而那一刻 `socket` 还是 `null`
+     * ⇒ **`reconnect()` 没有旧的可关** ⇒ **第一条 socket 没人关** ✗。
+     *
+     * 实测（2026-09-27 ✓）：一次开「屏幕」⇒ `21:13:30 /screen attach` **两条**，
+     * 而关掉只有**一条** `detach` ⇒ **净漏一条**，那条流**继续采、继续发** ✗
+     *（跑 40 秒仍多出 3 条统计行 ✓）。
+     *
+     * 修法：每次 `connect()` 领一个号 ✓；`launch` 回来先看号**还是不是自己的** ✓ ——
+     * **不是就自己关掉** ✓（标准的「过期请求自己清理」写法 ✓）。
+     */
+    private var gen = 0
+
     // ── 触摸 → 点击 ──
 
     /** 一次「点」的判定：按下到抬起之间没有明显移动才算（否则那是在滚动/拖）。 */
@@ -464,6 +481,31 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         }, TICK_MS)
     }
 
+    /**
+     * 把一条屏幕 socket 连它的 client 一起关掉。
+     *
+     * ⚠️⚠️ **必须用一个【独立的、不会被取消的】scope** ✗✓（2026-09-27 修，实测踩到 ✓）：
+     *
+     * `WebSocketSession.close()` 是**挂起函数** ⇒ 只能 `launch` ✓；但**不能**借用
+     * `scope` / `myScope` ✗ —— 那两个都可能在关闭之前就被取消（卸载时 `scope.cancel()` ✓、
+     * 看门狗重连 ✓）⇒ 那样 `launch` 的 body **根本不会跑** ⇒ **旧 socket 没人关** ✗。
+     *
+     * 后果实测（2026-09-27 ✓）：一次开「屏幕」出现**两条** `/screen attach`，
+     * 而关掉只有**一条** `/screen detach` ⇒ **净漏一条** ✓；而 daemon 侧
+     * **每个 WS 各起一条采集流**（`Main.kt:1484` ✓）⇒ 漏掉的那条**继续采、继续发** ✗
+     *（每次截屏 85~130ms ≈ 半个 CPU 核 ✓ —— 而这正是"省电就靠它"要防的事 ✗）。
+     */
+    private fun closeScreenSocketQuietly(
+        old: DefaultClientWebSocketSession?,
+        oldClient: HttpClient?,
+    ) {
+        runCatching { oldClient?.close() }      // `HttpClient.close()` 不是挂起函数 ✓
+        if (old == null) return
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { old.close() }
+        }
+    }
+
     private fun reconnect(endpoint: String) {
         connectingEndpoint = null
         val old = socket
@@ -473,15 +515,17 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         connected = false
         canvasValid = false
         canvasBitmap = null
-        scope?.launch {
-            runCatching { old?.close() }
-            runCatching { oldClient?.close() }
-        }
+        // ⚠️ **不能借 `scope` 来关** ✗（2026-09-27 修【第二处】漏 ✓）：
+        // 它可能已经被取消过（上一次卸载 ✓ / 看门狗 ✓）⇒ `launch` 的 body
+        // **根本不会跑** ⇒ 旧 socket 没人关 ✗
+        //（实测：一次开视图出现**两条** `attach`，而关掉只有**一条** `detach` ✓）。
+        closeScreenSocketQuietly(old, oldClient)
         postInvalidate()
         connect(endpoint, screenConnectionKey(endpoint))
     }
 
     private fun connect(endpoint: String, key: String) {
+        val myGen = ++gen          // ⚠️ 领号 ⇒ launch 回来要核对（见 [gen] 的注释 ✓）
         connectedEndpoint = key
         startWatchdog()
         connectingEndpoint = key
@@ -492,12 +536,21 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         s.launch {
             try {
                 val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
+                if (myGen != gen) {            // 过期了 ⇒ 自己收拾，别占着 daemon 那条流 ✗
+                    runCatching { http.close() }
+                    return@launch
+                }
                 client = http
                 val ws = http.webSocketSession(
                     "ws://$host:$port/screen?pin=$pin&caps=jpeg&maxWidth=$maxWidth&maxFps=$maxFps&q=$quality" +
                         "&deviceId=${java.net.URLEncoder.encode(deviceId, "UTF-8")}" +
                         "&token=${java.net.URLEncoder.encode(token, "UTF-8")}",
                 )
+                if (myGen != gen) {            // 期间又连过一次 ⇒ 这条是废的，关掉 ✓
+                    runCatching { ws.close() }
+                    runCatching { http.close() }
+                    return@launch
+                }
                 socket = ws
                 notifyStatus("屏幕已连接 $host:$port")
                 // ⭐ **主动要一次能力状态**（2026-09-26 加 ✓）：执行端在 attach 时就推过一帧 ✓，
@@ -1069,16 +1122,28 @@ launch {
         super.onDetachedFromWindow()
         val old = socket
         val oldClient = client
+        val oldScope = scope
         socket = null
         client = null
         connected = false
         canvasValid = false
-        scope?.launch {
-            runCatching { old?.close() }
-            runCatching { oldClient?.close() }
-        }
-        scope?.cancel()
         scope = null
+        // ⚠️⚠️ **先关完，再取消 scope** ✓✓（2026-09-27 修一个真漏 ✗）：
+        //
+        // 原来这两句是**反的** ✗ —— `scope.launch { close() }` 之后**立刻** `scope.cancel()`
+        // ⇒ 那个刚起来的 close 协程**还没跑到就被取消了** ✗ ⇒ **socket 根本没关** ✓。
+        // ⚠️ 为什么以前没暴露：`onWindowVisibilityChanged`（退到后台那条 ✓）走的是**同一段
+        // close 代码但【不取消 scope】** ✓ ⇒ 那条路一直是对的 ✓，只有"控件被卸载"这条路漏 ✗。
+        //
+        // 实测后果（2026-09-27 ✓）：反复开关「屏幕」视图 ⇒ **多条 `/screen` 流同时在跑** ✗ ——
+        // 日志里 `640x416 @1fps` 与 `1280x832 @5fps` **只差 56 秒交错出现** ✓，
+        // 而 daemon 侧**每个 WS 各起一条流**（`Main.kt:1484`）⇒ 旧的没人关 ⇒
+        // **白耗带宽 ＋ 白耗 CPU（每次截屏 85~130ms）** ✗。
+        //
+        // ⚠️ **close() 是挂起函数**（Ktor 的 `WebSocketSession.close` ✓）⇒ 不能直接调 ✓，
+        // 所以仍然要 `launch` ✓ —— 只是**取消【放在它跑完之后】** ✓。
+        closeScreenSocketQuietly(old, oldClient)
+        oldScope?.cancel()      // ← 关的动作已经交给独立 scope ✓ ⇒ 这时取消才安全 ✓
         canvasBitmap?.recycle()
         canvasBitmap = null
     }
@@ -1113,10 +1178,7 @@ launch {
             client = null
             connected = false
             // 画布**留着** ✓（回来先显示最后一帧 ✓）；只是不再收新帧 ✓
-            scope?.launch {
-                runCatching { old?.close() }
-                runCatching { oldClient?.close() }
-            }
+            closeScreenSocketQuietly(old, oldClient)   // 同 reconnect：别借 `scope` ✓
         } else {
             // 回到前台 → 自己接上 ✓（凭据没变的话就是同一条流 ✓）
             android.util.Log.d(TAG, "回到前台 → 重新接上屏幕流")

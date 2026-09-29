@@ -225,10 +225,19 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         )
     }
 
+    // ⚠️⚠️ **这里【必须【用 `KeyHandler` ✗ 自己那套位** ✗✓（2026-09-28 修 ✓）——
+    //   踩到的现象：**`SHIFT` ✗ 按下去【灯亮不了 ÷ 【而 `TAB` ✗ 【还是【普通 TAB ✗**（**不是反向制表 ✗**）。
+    //
+    //   **根因【就是【这几【个【数 ✗**：原来写的是 `1 / 2 / 4` ✗ ÷
+    //   而 `com.termux.terminal.KeyHandler` ✗ 要的是**它【自己【那【一套**（`KeyHandler.java:59~61` ✓）：
+    //     `KEYMOD_ALT = 0x80000000` ✗ ÷ `KEYMOD_CTRL = 0x40000000` ✗ ÷ `KEYMOD_SHIFT = 0x20000000` ✗
+    //   ⇒ **`1` ✗ 【在【它【眼里【【【不【是 SHIFT ✗ ⇒ 【所以【修饰【【【完全【没【生效 ✓**（**而【普通键【全【好 ⇒ 【所以【一直【没【被【发【现 ✓**）✓
+    //
+    //   ⚠️ **别再【自己【编【一套【位** ✗：**直接用【对面【的【常量 ✓**（**`stickyMask()` ✗ 的【唯一【消费者【就是 `KeyHandler.getCode(…) ✗` ✓**）。
     private fun stickyMask(): Int =
-        (if (shiftActive || shiftLocked) 1 else 0) or
-            (if (altActive || altLocked) 2 else 0) or
-            (if (ctrlActive || ctrlLocked) 4 else 0)
+        (if (shiftActive || shiftLocked) com.termux.terminal.KeyHandler.KEYMOD_SHIFT else 0) or
+            (if (altActive || altLocked) com.termux.terminal.KeyHandler.KEYMOD_ALT else 0) or
+            (if (ctrlActive || ctrlLocked) com.termux.terminal.KeyHandler.KEYMOD_CTRL else 0)
 
     /**
      * 特殊键 → 终端字节。**翻译用 vendored 的按键表**，并按 DECCKM 决定方向键编码——

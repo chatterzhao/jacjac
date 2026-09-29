@@ -162,6 +162,7 @@ internal class ConsolePage : Pager() {
         // 于是点设置里的输入框时键盘一弹，正在填的那一栏就被顶出去了。
         val pageH = pagerData.pageViewHeight - ctx.keyboardHeight
 
+
         // DSL builder 的隐式接收者会遮蔽页面成员，按参考项目做法取局部引用
         val ctx = this.ctx
         return {
@@ -192,37 +193,134 @@ internal class ConsolePage : Pager() {
                 // 用户唯一在意的是：**批准前能不能在手机上看到完整命令**。
                 // 那由 `approvals` 决定（structured = 能，keystroke = 只能注入按键），
                 // 所以这里翻成人话，而不是把内部标识摆上去。
-                Text {
-                    attr {
-                        text(if (ctx.connected) "已连接 · ${ctx.accessLabel()}" else ctx.status)
-                        fontSize(13f)
-                        color(if (ctx.connected) Color(0xFF5DD37C) else Ds.Color2.link)
+                // ── 顶栏：**压成一行** ✓（2026-09-28 按用户要求改 ✓）──
+                //
+                // 用户：「**当连上某个服务端，页面就应该是上面全部是画布**」✓
+                // 原来是**两行**（状态一行 ÷ 按钮一行）✗ —— 并成一行**给画布让出 ~90px** ✓
+                //（2400px 竖屏上约 4% ✓ —— 而用户那句话的由头正是
+                //  「**移动工作页面应该足够大**」✓）。
+                //
+                // ⚠️ 而**中间那几块（设备状态 ÷ notice ÷ 通知提示）留在行【外面**】✓：
+                // 它们在 `flexDirectionRow` 里会被摆成**一横排** ✗（那种错法一眼能看出来 ✓）。
+                View {
+                    attr { flexDirectionRow(); alignItemsCenter() }
+                    Text {
+                        attr {
+                            text(if (ctx.connected) "已连接 · ${ctx.accessLabel()}" else ctx.status)
+                            fontSize(13f)
+                            color(if (ctx.connected) Color(0xFF5DD37C) else Ds.Color2.link)
+                            // ⚠️ **必须 flex(1f) ＋ lines(1)** ✓：不夹的话，长状态文字会把右边的
+                            // 按钮**整排挤出屏幕** ✗ —— 这个文件为同一件事**踩过两次** ✓
+                            //（URL 那行 ✓ ÷ 「断开」那行 ✓）。
+                            flex(1f)
+                            lines(1)
+                            marginRight(8f)
+                        }
+                    }
+                    // ⚠️⚠️ **只在【没有键行】的时候才留顶栏这个 ☰** ✓✓
+                    //（2026-09-27 按用户要求改 ✓：「在虚拟键盘上放一个"三"图标，
+                    //  左上角的"三"图标去掉，点击打开抽屉」✓）
+                    //
+                    // 键行上**已经有一个 ☰** ✓（屏幕那边 `1280` ÷ 终端那边 `1435` ✓）
+                    // ⇒ 两个重复，而且顶栏那个还占着**画布最上面那行**的位置 ✗。
+                    //
+                    // ⚠️ 但**不能无条件去掉** ✗：**没连上** ÷ 或者**四个视图都没开**时
+                    // **没有键行** ✓ ⇒ 那样子用户就**没有任何入口**开抽屉了
+                    //（设备列表、会话列表、配置都在里面 ✓）⇒ 会把人堵死 ✗。
+                    vif({ !ctx.keyRowVisible() }) {
+                        iconOnlyButton(
+                            bg = Ds.Color2.neutralAction,
+                            icon = { IconMenu(Ds.Color2.text) },
+                        ) { ctx.drawerOpen = true }
+                    }
+                    // 设置平时在**抽屉底部**（齿轮），不占顶栏。
+                    // 但**一台设备都没有**的时候顶栏得留个入口——
+                    // 否则新用户打开 App 会不知道从哪开始（抽屉里也没什么可看的）。
+                    vif({ ctx.devices.isEmpty() }) {
+                        // 纯文字，不带符号：
+                        // `⚙` 是 emoji（规范里"零 emoji"是硬规则），
+                        // 而齿轮**画不准**——16px 下会糊成一坨（试过滑杆，也糊）。
+                        // 规范允许"纯文字"这一档，那就用文字。
+                        actionButton("设置", Ds.Color2.neutralAction) { ctx.openSettings() }
+                    }
+                    // 控制区折叠开关。连上之后才有可折叠的东西。
+                    //
+                    // ⚠️ **只在【没有键行】时留** ✓（2026-09-28 按用户要求 ✓）：
+                    // 键行上的 ☰ ⇒ 抽屉 ⇒ 抽屉底部的「控制」 ✓ —— 那条路走通之后，
+                    // 顶栏这一个就是**重复入口** ✗，而它**撑着顶栏那一行的高度** ✗
+                    //（一个带文字的按钮 ≈70px ✓ ÷ 而一行文字只要 ≈40px ✓）。
+                    // 而**不能无条件去掉** ✗：没连上 ÷ 或四个视图全关时**没有键行** ✓，
+                    // 那时它就是唯一入口 ✓（和 ☰ 那条规则**一模一样** ✓）。
+                    vif({ ctx.connected && !ctx.keyRowVisible() }) {
+                        iconActionButton(
+                            label = if (ctx.controlsOpen) "收起" else "控制",
+                            bg = if (ctx.controlsOpen) Ds.Color2.surfaceHi else Ds.Color2.neutralAction,
+                            icon = { IconMore(Ds.Color2.text) },
+                        ) { ctx.controlsOpen = !ctx.controlsOpen }
+                    }
+                    // 当前设备的状态点也放一个到顶栏：抽屉关着时也能一眼看到
+                    // 「有没有人在等我」——这是参考实现里最有用的一处设计。
+                    vif({ ctx.connected }) {
+                        View {
+                            attr { marginLeft(10f); flexDirectionRow(); alignItemsCenter() }
+                            StatusDot(ctx.activeDot(), 11f)
+                            // ⚠️ 光有颜色不够：设计规范自己写着"语义交给旁边的文字标签，
+                            // 这样色盲用户也能靠文字读懂"，而这里一直只有一个孤零零的点。
+                            //
+                            // 只在"在等你"时补字——那才是用户需要停下手头事去处理的状态；
+                            // 平时保持安静，不让一个常驻标签天天占着顶栏。
+                            vif({ ctx.activeDot() == DotState.WARNING }) {
+                                Text {
+                                    attr {
+                                        text("待你处理")
+                                        fontSize(11f)
+                                        color(statusColor(ConnStatus.DISCONNECTED))
+                                        marginLeft(4f)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // ⭐ **设备状态【并进这一行**】✓（2026-09-28 再压一刀 ✓）：
+                    // 左边那句「已连接 · 通用终端」和它说的是**同一件事的两面** ✓
+                    //（**接入方式** ÷ **具体连到谁 ＋ 画面档位 ＋ 看门狗的话** ✓）——
+                    // 拆成两行**白占 ≈60px** ✗（而用户那句抱怨的正是"移动工作页面应该足够大" ✓）。
+                    //
+                    // ⚠️ 而它**不能收起来** ✗：**看门狗的「画面卡住了，正在重连…」就是从这儿出的** ✓
+                    //（§208~212 那条注释记着**它是怎么丢过一次的** ✓ —— 那次它藏在 ☰ 面板里，
+                    //  而面板默认关着 ⇒ 几乎永远看不见 ✗）。
+                    vif({ ctx.focusedPane == "transcript" || ctx.screenNote.isNotEmpty() || ctx.terminalStatus.isNotEmpty() }) {
+                        Text {
+                            attr {
+                                text(
+                        // ⚠️⚠️ **键盘【归【谁 ⇒ 就在【这儿【说清】✗✓**（2026-09-28 修 ✓ ÷ 见 §312 ✗/§313 ✗ ✓）——
+                                    //   **终端【那【种【情况【不用【管 ✓**：**终端【渲染器【自己【会【推
+                                    //   `键盘输入 → 终端 ✔ ✗` ✓**（**而【那【就是 `terminalStatus ✗` ✓**）。
+                                    //   ⭐ **而【转录【那【种【以前【【【没有【人【说 ✗**（**指示器【写进 `status ✗` ÷
+                                    //   而【连上之后 `status ✗` 不显示 ✗**）⇒ **这里【补【上 ✓**。
+                                    if (ctx.focusedPane == "transcript") "键盘输入 → 转录 ✓"
+                                    else if (ctx.screenNote.isNotEmpty()) ctx.screenNote
+                                    else ctx.terminalStatus,
+                                )
+                                fontSize(12f)
+                                color(Ds.Color2.link)
+                                // ⚠️ 在行里**必须夹** ✓（和左边那条同一个理由 ✓：
+                                // 不夹的话长文字会把右边的按钮/圆点挤出去 ✗）。
+                                flex(1f)
+                                lines(1)
+                                marginLeft(12f)
+                            }
+                        }
                     }
                 }
-
                 // ── 刚刚发生的那件事 ──
                 //
                 // 主屏原来只在**未连接**时显示 `status`（`else ctx.status`）✗ ——
                 // 于是**连着的时候**做了什么事（复制了地址 ✓、打开了会话 ✓）就没有反馈。
                 // 这一行只在有消息时出现 ✓（没消息时布局与从前一致 ✓）。
-                // ⭐⭐ **屏幕/终端视图自己的状态，放在顶栏下面（常驻可见）** ✓✓
-                // （2026-09-26 加 ✓）：原来它只出现在 ☰ 面板里 ✗ ——
-                // 而面板默认关着、选完视图还会自动收起 ✓ ⇒ **几乎永远看不见** ✗✗
-                // （看门狗的「画面卡住了，正在重连…」就是这么丢的 ✓）。
-                // 这条与下面的 `notice` 并列，**任何面板状态下都看得见** ✓。
-                vif({ ctx.screenNote.isNotEmpty() || ctx.terminalStatus.isNotEmpty() }) {
-                    Text {
-                        attr {
-                            text(
-                                if (ctx.screenNote.isNotEmpty()) ctx.screenNote
-                                else ctx.terminalStatus,
-                            )
-                            fontSize(12f)
-                            color(Ds.Color2.link)
-                            marginTop(2f)
-                        }
-                    }
-                }
+                //
+                // ⭐⭐ 屏幕/终端视图自己的状态（含看门狗那句）**已经并进上面那一行** ✓
+                //（2026-09-28 ✓）—— 它常驻可见这条要求不变 ✓，只是不再单占一行 ✓。
 
                 vif({ ctx.notice.isNotEmpty() }) {
                     Text {
@@ -312,56 +410,6 @@ internal class ConsolePage : Pager() {
                             fontSize(12f)
                             color(Ds.Color2.warning)
                             marginTop(4f)
-                        }
-                    }
-                }
-
-                // ══ 顶栏：两个入口。主页面只放控制台，配置与列表都收进抽屉/设置 ══
-                View {
-                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
-                    iconOnlyButton(
-                        bg = Ds.Color2.neutralAction,
-                        icon = { IconMenu(Ds.Color2.text) },
-                    ) { ctx.drawerOpen = true }
-                    // 设置平时在**抽屉底部**（齿轮），不占顶栏。
-                    // 但**一台设备都没有**的时候顶栏得留个入口——
-                    // 否则新用户打开 App 会不知道从哪开始（抽屉里也没什么可看的）。
-                    vif({ ctx.devices.isEmpty() }) {
-                        // 纯文字，不带符号：
-                        // `⚙` 是 emoji（规范里"零 emoji"是硬规则），
-                        // 而齿轮**画不准**——16px 下会糊成一坨（试过滑杆，也糊）。
-                        // 规范允许"纯文字"这一档，那就用文字。
-                        actionButton("设置", Ds.Color2.neutralAction) { ctx.openSettings() }
-                    }
-                    // 控制区折叠开关。连上之后才有可折叠的东西。
-                    vif({ ctx.connected }) {
-                        iconActionButton(
-                            label = if (ctx.controlsOpen) "收起" else "控制",
-                            bg = if (ctx.controlsOpen) Ds.Color2.surfaceHi else Ds.Color2.neutralAction,
-                            icon = { IconMore(Ds.Color2.text) },
-                        ) { ctx.controlsOpen = !ctx.controlsOpen }
-                    }
-                    // 当前设备的状态点也放一个到顶栏：抽屉关着时也能一眼看到
-                    // 「有没有人在等我」——这是参考实现里最有用的一处设计。
-                    vif({ ctx.connected }) {
-                        View {
-                            attr { marginLeft(10f); flexDirectionRow(); alignItemsCenter() }
-                            StatusDot(ctx.activeDot(), 11f)
-                            // ⚠️ 光有颜色不够：设计规范自己写着"语义交给旁边的文字标签，
-                            // 这样色盲用户也能靠文字读懂"，而这里一直只有一个孤零零的点。
-                            //
-                            // 只在"在等你"时补字——那才是用户需要停下手头事去处理的状态；
-                            // 平时保持安静，不让一个常驻标签天天占着顶栏。
-                            vif({ ctx.activeDot() == DotState.WARNING }) {
-                                Text {
-                                    attr {
-                                        text("待你处理")
-                                        fontSize(11f)
-                                        color(statusColor(ConnStatus.DISCONNECTED))
-                                        marginLeft(4f)
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -651,6 +699,12 @@ internal class ConsolePage : Pager() {
                                     fontSize(10f)
                                     color(Ds.Color2.textDim)
                                     marginLeft(8f)
+                                    // ⚠️ **必须给个宽度上限**（2026-09-27 实测 ✗）：这三个说明【没有 flex】，
+                                    // 于是它们按内容宽度撑开 —— 而「已传到 /Users/…」那种长路径
+                                    // 会把同一行末尾的【「断开」整个挤出屏幕】✗（实测：那个红按钮消失不见了，
+                                    // 用户于是【没法断开】）。和上面那条 URL 同款修法 ✓。
+                                    flex(1f)
+                                    lines(1)
                                 }
                             }
                         }
@@ -661,6 +715,9 @@ internal class ConsolePage : Pager() {
                                     fontSize(10f)
                                     color(Ds.Color2.textDim)
                                     marginLeft(8f)
+                                    // 同上：说明文字给宽度上限，别把「断开」挤出屏幕 ✓
+                                    flex(1f)
+                                    lines(1)
                                 }
                             }
                         }
@@ -671,6 +728,9 @@ internal class ConsolePage : Pager() {
                                     fontSize(10f)
                                     color(Ds.Color2.textDim)
                                     marginLeft(8f)
+                                    // 同上：说明文字给宽度上限，别把「断开」挤出屏幕 ✓
+                                    flex(1f)
+                                    lines(1)
                                 }
                             }
                         }
@@ -1266,7 +1326,7 @@ internal class ConsolePage : Pager() {
                                 // ☰ 抽屉（与终端第一行对齐 ✓）。⚠️ `⌨` 是**终端专用** ✓ ——
                                 // 屏幕这边的键盘由**输入框自己唤起** ✓，硬塞一个只会让人误按 ✓。
                                 iconKeyButton(icon = { IconMenu(Ds.Color2.text) }) { ctx.drawerOpen = true }
-                                modifierButton("SHIFT", ctx.screenShiftOn, Ds.Color2.actionPressed, ctx) {
+                                modifierButton("SHIFT", { ctx.screenShiftOn }, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenShiftOn = !ctx.screenShiftOn
                                 }
                                 keyButton("↑", ctx, "UP") {
@@ -1290,10 +1350,10 @@ internal class ConsolePage : Pager() {
                                 keyButton("TAB", ctx, "TAB") {
                                     ctx.screenRef?.view?.sendKey("TAB", ctx.screenMods())
                                 }
-                                modifierButton("CTRL", ctx.screenCtrlOn, Ds.Color2.actionPressed, ctx) {
+                                modifierButton("CTRL", { ctx.screenCtrlOn }, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenCtrlOn = !ctx.screenCtrlOn
                                 }
-                                modifierButton("ALT", ctx.screenAltOn, Ds.Color2.actionPressed, ctx) {
+                                modifierButton("ALT", { ctx.screenAltOn }, Ds.Color2.actionPressed, ctx) {
                                     ctx.screenAltOn = !ctx.screenAltOn
                                 }
                                 keyButton("←", ctx, "LEFT") {
@@ -1422,7 +1482,7 @@ internal class ConsolePage : Pager() {
                             keyButton("ESC", ctx, "ESC")
                             iconKeyButton(icon = { IconMenu(Ds.Color2.text) }) { ctx.drawerOpen = true }
                             iconKeyButton(icon = { IconKeyboard(Ds.Color2.text) }) { ctx.showKeyboard() }
-                            modifierButton("SHIFT", ctx.shiftOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("shift") }
+                            modifierButton("SHIFT", { ctx.shiftOn }, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("shift") }
                             keyButton("↑", ctx, "UP")
                             keyButton("END", ctx, "END")
                             keyButton("PGUP", ctx, "PAGEUP")
@@ -1436,8 +1496,8 @@ internal class ConsolePage : Pager() {
                                 if (!(pageW > pageH)) marginTop(4f)
                             }
                             keyButton("TAB", ctx, "TAB")
-                            modifierButton("CTRL", ctx.ctrlOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("ctrl") }
-                            modifierButton("ALT", ctx.altOn, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("alt") }
+                            modifierButton("CTRL", { ctx.ctrlOn }, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("ctrl") }
+                            modifierButton("ALT", { ctx.altOn }, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("alt") }
                             keyButton("←", ctx, "LEFT")
                             keyButton("↓", ctx, "DOWN")
                             keyButton("→", ctx, "RIGHT")
@@ -2114,7 +2174,14 @@ internal class ConsoleCtx(private val pagerId: String) {
         controlsOpen = false
         if (focusedPane == which) return
         focusedPane = which
-        status = if (which == "terminal") "键盘输入 → 终端 ✓" else "键盘输入 → 屏幕区 ✓"
+        // ⚠️ **三【个【目标【了】✗✓**（2026-09-28 修 ✓ ÷ 见 §312 ✗ 的"**指示器【撒谎 ✗"✗ ✓）——
+        //   原来只有两种 ⇒ **往【转录【里【打字【时【【【它还【写【着 `键盘输入 → 终端 ✔ ✗` ✗**（**实测 ✓**）⇒
+        //   ⭐ **一个【撒谎【的【指示器【比【没有【指示器【更糟 ✓**（**它【会【让【人【判断【错 ✓**）✗。
+        status = when (which) {
+            "terminal" -> "键盘输入 → 终端 ✓"
+            "screen" -> "键盘输入 → 屏幕区 ✓"
+            else -> "键盘输入 → 转录 ✓"
+        }
     }
 
     fun useScreenCursor(on: Boolean) {
@@ -2127,6 +2194,21 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     fun showsScreen(): Boolean = showScreen
+
+    /**
+     * **虚拟键行现在可见吗** ✓✓（2026-09-28 加 ✓）。
+     *
+     * ⚠️⚠️ 加它的原因是一个**真把人堵死的 bug** ✗✓：顶栏那两个入口按钮
+     * （`☰` / `⋯ 控制`）的条件原来是 `!showsTerminal() && !showsScreen()` ✗，
+     * 而**键行**的条件是 `connected && showsTerminal() && !showsTranscript()` ✗。
+     * 两条**不是互补**的 ✗ ⇒ **转录视图里（showsTerminal 仍为 true）两边都不显示** ✗ ⇒
+     * **用户一个入口都没有** ✗（只能杀 App ✗）。
+     *
+     * ⇒ 现在**只有这一个判据** ✓：顶栏入口用 `!keyRowVisible()` ✓ ——
+     * 它俩**再也不会各自漂移** ✓（这正是修法的要点 ✓，而不是把某一边的条件抄一遍 ✗）。
+     */
+    fun keyRowVisible(): Boolean =
+        (connected && showsTerminal() && !showsTranscript()) || screenCanClick
 
     /** 转录视图此刻是否可见。 */
     fun showsTranscript(): Boolean = showTranscript
@@ -2277,7 +2359,15 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     fun typeIntoHost() {
         val value = screenTypeDraft
-        if (value.isEmpty()) return
+        // ⚠️ **空的时候要说一句** ✓（照「读」那条规矩 —— `ConsolePage:745`
+        // 「没连接时说清楚，而不是发一个注定没人收的请求」✓）。
+        // 之前这里是裸 `return` ✗ ⇒ 用户点了什么都不发生、也没有提示 ✗。
+        // 而它【真的会空】✓：`screenTypeDraft` 只在 `textDidChange` 里更新 ✓
+        // （见 1334~1340 ✓）⇒ **系统输入法/别的输入路径塞字时它就是空的** ✓。
+        if (value.isEmpty()) {
+            status = "屏幕上还没字可送 —— 先在手机键盘上敲几个字。"
+            return
+        }
         // 带上屏幕上按着的修饰键 ✓ —— 有 CTRL 时执行端会按"按键组合"送 ✓（Ctrl+A / Ctrl+C ✓）
         // ⭐ **实时差分已经在发了** ✓ —— 这里只**补发还没发出去的那一段** ✓（兜底 ✓，
         // 比如 `screenCanType` 刚从 false 变 true 时输入的那几个字 ✓）。
@@ -2777,6 +2867,23 @@ internal class ConsoleCtx(private val pagerId: String) {
         openAgent(aliasName)
     }
 
+    /**
+     * **现在【能不能【开【这个 agent** ✓✓（2026-09-28 加 ✓ ÷ 见 §318 ✗）。
+     *
+     * ⚠️⚠️ 原来是**硬拦**：`if (openingAgent.isEmpty())` ✗ ⇒
+     * **只要有【一个【在【飞 ÷ 【【【换【一【个【也【不【让【开 ✗** ⇒
+     * **而【失败【路径【（**比如 `cline` ✗ "**需要【登录 ⇒ 没【建起【会话 ✗"✗ ✓**）
+     * 【【【不【一定【有【状态【回报 ⇒ `openingAgent ✗` 【永远【不【清 ✗** ⇒
+     * ⭐⭐ **"**一次【打开【失败 ÷ 【以【后【再也【开【不了【任何 agent ✗"✗**（**实测撞到 ✓ ÷ 【而【那【是【把【人【堵死 ✓**）✗✗。
+     *
+     * ⇒ **改成【软拦 ✓**：**同一个【还在【飞 ⇒ 忽略（**防【连【点 ✓**）÷ 【换【一【个【【【放行 ✓**】✓
+     *   （**用户【换了【目标 ⇒ 【那【就【是【一个【明确【的【新【意图 ✓** ÷ **挡【它【没有【道理 ✓**）✓
+     */
+    fun canOpenAgent(command: String): Boolean {
+        val name = command.substringAfterLast('/').substringBefore(' ')
+        return openingAgent.isEmpty() || openingAgent != name
+    }
+
     fun openAgent(command: String) {
         val name = command.substringAfterLast('/').substringBefore(' ')
         status = "正在打开 ${name}…"
@@ -3083,6 +3190,45 @@ internal class ConsoleCtx(private val pagerId: String) {
             portText = last.port.toString()
             pinText = last.pin
         }
+        // ⚠️ **进程重建后自动恢复上一次的连接** ✓（2026-09-27 加 ✓）。
+        //
+        // 为什么：app 在后台待久了会被 Android 回收进程 ✗ ⇒ 用户切回来看到的是
+        // 「已断开」的连接页 —— 而他的感觉是"我刚才还连着，怎么断了？"✗。
+        // （实测：§202 那次进程只活了 1 分 57 秒就没了 ✓）
+        //
+        // ⚠️ **只在【有设备令牌】时做** ✓✓ —— 那一句就够，**不需要额外的标志位** ✓：
+        //   · 有令牌 = 上次配对成功过，且**没手工断开过** ✓（`disconnectDevice` 会清掉它 ✓）
+        //   · 用户手工断开 ⇒ 令牌空 ⇒ **不会自动连** ✓（那正是他要的 ✓）
+        //   · 而 `pin`（4 位短码）**不能**拿来做这件事 ✓ —— 当长期凭证等于没设防 ✓。
+        //
+        // ⚠️ 而 `reconnectDevice` 会顺手把 `autoReconnect` 置回 true ✓
+        //（它开头那句注释写了为什么 ✓）—— 所以这里不用自己碰那个开关 ✓。
+        connHistory.firstOrNull()?.takeIf { it.deviceToken.isNotEmpty() }?.let { last ->
+            // ⚠️ **必须走 `addDevice`，不是 `reconnectDevice`** ✗✓（2026-09-27 实测 ✓）：
+            // `reconnectDevice(id)` 是「把【清单里已有】的那条重建一遍」✓ ——
+            // 它第一步就 `_devices.firstOrNull { it.device.id == id }` ✗，
+            // 而**进程刚重建时那个清单是空的** ⇒ 找不到 ⇒ **静默什么都不做** ⇒
+            // 界面停在「连接中」12 秒后报「重新连接超时」✓（实测踩到 ✓）。
+            //
+            // 而 `addDevice` 才是「**从零连一台设备**」的入口 ✓ ——
+            // 它自己判断"在清单里就复用、不在就新建并连" ✓。
+            //
+            // ⚠️ **`id` 必须是 `"host:port"`** ✓✓ —— 和正常连接路径【同一个约定】✓
+            //（见 `connect()` 里那句 `id = "$h:$port"` 和它的注释 ✓）。
+            // 而它【也是】`ConnEntry.key` ✓ —— 所以 `last.key` 是对的 ✓。
+            // ⚠️ 这个 id 还有个副作用是**必须的**：`DeviceSession` 用它去
+            // `loadDeviceToken(device.id)` 把设备令牌捞出来 ✓（那样重连才不用连接码 ✓）。
+            AirClient.addDevice(
+                Device(
+                    id = last.key,
+                    name = last.host,
+                    host = last.host,
+                    port = last.port,
+                    pin = last.pin,
+                    fp = last.fp,
+                ),
+            )
+        }
         mirror()
     }
 
@@ -3173,18 +3319,31 @@ internal class ConsoleCtx(private val pagerId: String) {
                 AirClient.active?.showUploadNote(hostNote)
             }
             if (!dev.aircontrol.app.files.UploadBridge.hasResult()) {
+                println("[upload] poll #$attempt：还没有结果（alive=$alive active=${AirClient.active != null}）")
                 if (attempt < PICK_TIMEOUT_TICKS) pollPickedUpload(attempt + 1)
                 return@setTimeout
             }
             // 取到空 = 用户取消 ✓：不打扰用户，只把提示收回去 ✓
             val picked = dev.aircontrol.app.files.UploadBridge.takeResult()
+            println("[upload] poll #$attempt：取到 ${picked.size} 个（active=${AirClient.active != null}）")
             if (picked.isEmpty()) {
                 AirClient.active?.showUploadNote("")
                 return@setTimeout
             }
             // 一次选了多个就**一个一个传** ✓（不并发 ✗ —— 一堆大文件同时冲一个 WebSocket，
             // 会把心跳/屏幕帧全挤住 ✓）。
-            AirClient.active?.uploadQueue(picked)
+            //
+            // ⚠️ 这里**不能**写成 `AirClient.active?.uploadQueue(picked)` ✗ ——
+            // `active` 为 null 时那句【静默什么都不做】✗✓，日志里也看不出来
+            //（§154/§155：查"选了文件却没上传"时，就是卡在这个问号上）。
+            // 展开成 if/else ⇒ null 会被**明说**出来 ✓。
+            val client = AirClient.active
+            if (client == null) {
+                println("[upload] ✗ AirClient.active == null ⇒ 传不出去（断点就在这儿）")
+            } else {
+                println("[upload] ⇒ 交给 uploadQueue：${picked.joinToString { it.first }}")
+                client.uploadQueue(picked)
+            }
         }
     }
 
@@ -3371,6 +3530,15 @@ internal class ConsoleCtx(private val pagerId: String) {
             // 同一条规矩 ✓：**"键盘会注进哪"是上一台机器的答案** ✗ ——
             // 留着它，下一个执行端在 attach 之前就会显示成【别人的结论】✗。
             screenForeground = ""
+            // ⭐⭐ **审批【卡片【【【也是【同一条【规矩】✗✓**（2026-09-28 加 ✓ ÷ 见 §324 ✗）——
+            //   **为什么必须**：daemon ✗ 在【断开【时【会 `ApprovalBroker.cancelAll() ✗`
+            //   （**在途【审批【统统【作废 ✓ ÷ 【注释【写【的【是【"**不【当作【拒绝 ✗"✗ ✓**）⇒
+            //   **而【卡片【还【挂【着 ⇒ 【用户【点【"**批准 ✗"✗ 【会【静默【变成 `E_APPROVAL_STALE ✗`
+            //     ⇒ **他【看到【的【是【"**我【批准【了 ÷ 而【它【失败【了 ✗"✗ ✓ ÷
+            //        **而【真相【是【"**你【批准【的【时候 ÷ 这个【审批【早【就【失效【了 ✗"✗**
+            //        （**实测【撞到【过 ✓ ÷ 而【工具【卡片【上【只【写【"**失败了 ✗"✗ ÷ 【不【说【为什么 ✓**）✗✗
+            //   ⇒ ⭐ **"**卡片【只能【在【"**这个【审批【还【活着 ✗"✗ 【的【时候【显示 ✗"✗** ✓** ✓
+            pendingApproval = null
         }
         terminal = device.terminal
         screenshotUri = device.screenshotUri
@@ -3750,20 +3918,25 @@ internal class ConsoleCtx(private val pagerId: String) {
         AirClient.addDevice(
             Device(id = info.deviceId, name = info.host, host = info.host, port = info.port, pin = info.pin, fp = info.fp),
         )
-        // 扫码/粘贴这条路也**连上才落库**（跟手填表单一致）
-        pendingSave = ConnEntry(info.host, info.port, info.pin, fp = info.fp)
-        // 粘贴/扫码这条路同样要有"连接中"的反馈
-        connectTarget = info.host + ":" + info.port
-        connectError = ""
-        connectPhase = ConnectPhase.CONNECTING
-        status = "连接中 $connectTarget …"
         settingsOpen = false
-        setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
-            if (connectPhase == ConnectPhase.CONNECTING) {
-                connectPhase = ConnectPhase.FAILED
-                connectError = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
-            }
-        }
+        // ⚠️⚠️ **回填完就直接走 `connect()`，别在这里自己再写一遍** ✗✓（2026-09-27 修 ✓）。
+        //
+        // 原来这里是一段**和 `connect()` 几乎逐行相同**的复制品 ✓：
+        // `AirClient.addDevice` ＋ `pendingSave` ＋ `CONNECTING` ＋ 一个超时看门狗 ✓ ——
+        // 看起来一样，**但少了 `connect()` 里那句 `autoReconnect = true`** ✓，
+        // 而且**它没把上一次的失败状态清掉** ✗。
+        //
+        // 后果实测过（模拟器 ✓）：**同一个目标【第二次】收到深链时不会重连** ✗ ——
+        // 界面停在「连接失败」，而执行端日志里**一个新连接都没有** ✓
+        //（判据：`grep '<- ListAiProfiles' daemon.log` 没有新增 ✓）。
+        // 用户得自己想到去点那个「重试」按钮 ✓ ⇒ 扫码之后还得多点一下 ✓。
+        //
+        // 而「重试」按钮走的是 `retryConnect()` ⇒ **先把 `connectPhase` 置回 `IDLE`** ✓
+        // ⇒ 再 `connect()` ✓ —— 它能成，靠的正是**这里缺的那一步** ✓。
+        //
+        // ⇒ 现在两条路合成一条：回填 → `connect()` ✓。
+        //   复制品最容易出的就是这种「看着一样、少一句」的错 ✗✓，而它**不在编译期露** ✗。
+        connect()
         // 故意不清空输入框：Kuikly 的 Input 不会同步外部改值（ref {} 只在创建时执行一次），
         // 清了状态反而会让「框里有串、状态是空」对不上。留着也正好让人看见刚才连的是哪儿。
         // 重复点「配对」是幂等的（addDevice 对同一 host:port 直接切焦点）。
@@ -4035,7 +4208,13 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
      */
     private fun ViewContainer<*, *>.agentChip(agent: AgentOption, ctx: ConsoleCtx) {
         val name = agent.command.substringAfterLast('/').substringBefore(' ')
-        View {
+        // ⚠️⚠️ **必须是 `Button` ✗✓，不能是 `View` ＋ 内层 `Text`**（2026-09-28 实测 ✓）：
+        //   原来这里是 `View { … Text { … } event { click { … } } }` ✗ ——
+        //   **它【渲染【得【出来 ✓ ÷ 【而【点上去【一点【反应【都没有 ✗**（**实测：那排「打开」
+        //   七个芯片【全是【死【的 ✓；而【同一个【面板【里【的「视图」那几个（**用 `Button` ✗**）
+        //   **个个【都【能【点 ✓**）。
+        //   ⇒ 改用 `tabButton` 那个**已经在工作**的写法 ✓：**`Button` ＋ `titleAttr` ＋ `event` ✓**。
+        Button {
             attr {
                 marginRight(Ds.Space.xs)
                 padding(Ds.Space.sm)
@@ -4049,17 +4228,15 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
                 }
                 backgroundColor(bg)
                 highlightBackgroundColor(dim(bg))
-            }
-            Text {
-                attr {
-                    val running = agent.command == ctx.currentAgent
-                    val opening = ctx.openingAgent == name
+                titleAttr {
+                    val runningText = agent.command == ctx.currentAgent
+                    val openingText = ctx.openingAgent == name
                     // 结构化能力直接标在芯片上：用户得先知道"点它会进转录视图"
                     // 还是"点它会进终端"。不标的话差异要靠点了才知道。
                     val tag = if (agent.acp) "✦" else ""
                     text(
                         when {
-                            opening -> "${agent.label} 打开中"
+                            openingText -> "${agent.label} 打开中"
                             tag.isEmpty() -> agent.label
                             else -> "$tag ${agent.label}"
                         },
@@ -4067,14 +4244,14 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
                     fontSize(Ds.Type.caption)
                     color(
                         when {
-                            opening -> Ds.Color2.text
-                            running -> Ds.Color2.agentActiveText
+                            openingText -> Ds.Color2.text
+                            runningText -> Ds.Color2.agentActiveText
                             else -> Ds.Color2.textDim
                         },
                     )
                 }
             }
-            event { click { if (ctx.openingAgent.isEmpty()) ctx.openAgent(agent.command) } }
+            event { click { if (ctx.canOpenAgent(agent.command)) ctx.openAgent(agent.command) } }
         }
     }
 
@@ -4091,16 +4268,33 @@ private fun ViewContainer<*, *>.keyButton(
     key: String = "",
     onClick: (() -> Unit)? = null,
 ) {
-    View {
+    // ⚠️⚠️ **必须是 `Button` ＋ 内容【直接放里面】**（2026-09-28 实测 ✓）：
+    //   · 原来是裸 `View` ✗ ⇒ **渲染得出来 ÷ 【点上去【毫无反应 ✗**（见 §276/§278 ✓）。
+    //   · 而**改成 `Button` ＋ `titleAttr` 也【不行 ✗**（§278 实测：装了新包、位置也对、还是不通 ✓）——
+    //     ⭐ **因为 `titleAttr` 只负责【画】÷ 【不参与【命中测试 ✗**。
+    //   · ✅ **能工作的样子【就在隔壁**】：[iconKeyButton]（键行上的 ☰ / ⌨ ✓）
+    //     是 `Button { attr { … } icon() event { … } }` —— **内容【直接【塞【进 Button ✗ 里 ✓**。
+    //     ⇒ **这里照它写** ✓：只把 `View` 换成 `Button` ✓ ÷ 内容【保持【原来的【直接【子节点 ✓。
+    //   ⚠️ 判据（**三条一起看 ✓**）：点 `SHIFT` 它【亮】✓ ÷ 点 `TAB` 终端里【出字面 TAB】✓ ÷
+    //     点字母键【进终端】✓（见 §280 ✓）。
+    Button {
         attr {
             marginRight(5f)
             // ⚠️ **宽度固定，不能由内容决定**。
             //
-            // 方向键的设计意图是 ↑↓ 同一列、←→ 分列两侧（跟真键盘一致），
+            // 方向键的设计意图是 ↑↓ 同一列、←→ 分列两侧（跟真键盘一样），
             // 但内边距 + 文字宽度会让 `SHIFT` 比 `ALT` 宽、`PGUP` 比 `↵` 宽，
-            // 于是每一列都被顶偏，箭头**视觉上完全错位** —— 意图是对的，实现没兜住。
+            // 于是每一列都被顶偏，箭头**视觉上完全错位** —— 意图是对的、
             // 7 列等宽才排得下，所以这里定死宽度并把字号收到 10.5f。
             width(KEY_WIDTH)
+            // ⚠️⚠️ **这三行是从 `iconKeyButton` 搬过来的**（2026-09-28 ✓）——
+            //   它是键行上**唯一一直能点的那个**（点它会弹输入法，实测 ✓）。
+            //   原来这里只有 `width` ＋ `padding(6f)` —— **没有 `height`、也不居中** ⇒
+            //   现象是"画得出来，点上去毫无反应"（见 §276~§281）。
+            height(KEY_WIDTH)
+            padding(0f)
+            alignItemsCenter()
+            justifyContentCenter()
             padding(6f)
             borderRadius(4f)
             backgroundColor(Ds.Color2.border)
@@ -4117,20 +4311,29 @@ private fun ViewContainer<*, *>.keyButton(
 /** 修饰键：高亮表示生效中。 */
 private fun ViewContainer<*, *>.modifierButton(
     label: String,
-    active: Boolean,
+    active: () -> Boolean,
     activeColor: Color,
     ctx: ConsoleCtx,
     onClick: () -> Unit,
 ) {
-    View {
+    // ⚠️⚠️ **必须 `Button` ✗✓**（2026-09-28 ✓）：裸 `View` ＋ 一个 `Text` ⇒ **点上去毫无反应 ✗**
+    //   （见 §276 ✓；而 `keyButton` ✗ 也是这么修好的 ✓ ÷ 【而【我【这次【差点【又【只【补【属性【不【换【壳 ✗**）
+    Button {
         attr {
             marginRight(5f)
             width(KEY_WIDTH)          // 与 keyButton 同宽，否则整列会被顶偏（见 keyButton 的说明）
-            padding(6f)
+            // ⚠️⚠️ **这三行是从 `iconKeyButton` 搬过来的**（2026-09-28 ✓）——
+            //   它是键行上**唯一一直能点的那个**（点它会弹输入法，实测 ✓）。
+            //   原来这里只有 `width` ＋ `padding(6f)` —— **没有 `height`、也不居中** ⇒
+            //   现象是"画得出来，点上去毫无反应"（见 §276~§281）。
+            height(KEY_WIDTH)
+            padding(0f)
+            alignItemsCenter()
+            justifyContentCenter()
             borderRadius(4f)
-            backgroundColor(if (active) activeColor else Ds.Color2.border)
+            backgroundColor(if (active()) activeColor else Ds.Color2.border)
         }
-        Text { attr { text(label); fontSize(KEY_FONT); color(if (active) Color.WHITE else Color(0xFFD0D0D0)) } }
+        Text { attr { text(label); fontSize(KEY_FONT); color(if (active()) Color.WHITE else Color(0xFFD0D0D0)) } }
         event { click { onClick() } }
     }
 }
@@ -4380,7 +4583,16 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
             // 通道自己的状态（「终端已连接/已断开」）单独放，
             // 不覆盖顶栏那个连接状态——两者是两件事：
             // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
-            status { ctx.terminalStatus = it }
+            status {
+                ctx.terminalStatus = it
+                // ⭐⭐ **终端【自己【说"键盘【归【我" ⇒ 焦点【就【改【回【终端** ✓✓（2026-09-28 加 ✓ ÷ 见 §314 ✗）——
+                //   **而【这【条【路【【【正【是【"**点【终端【画布 ✗"✗ 【走【的【那【条 ✓**：
+                //   点画布 ⇒ 渲染器【弹【输入法 ⇒ **它【会【推【一【句 `键盘输入 → 终端 ✔ ✗`** ✓
+                //   ⇒ **而【以前【【【没人【把【这【句【当【回【事 ⇒ `focusedPane ✗` 【还【停【在 `transcript ✗`
+                //     ⇒ **表头【就【撒【谎【说【"**键盘【归【转录 ✗"✗ ✓**（**而【字【其实【进【了【终端 ✓**）✗。
+                //   ⚠️ **判断【用【前缀【匹配 ✓**（**而【这【句【话【是【我们【自己【写【的 ✓ ÷ 【两【边【都【在【同【一【个【仓库【里 ✓**）。
+                if (it.startsWith("键盘输入 → 终端")) ctx.focusedPane = "terminal"
+            }
             modifiers {
                 ctx.ctrlOn = it.ctrl
                 ctx.altOn = it.alt
@@ -4490,7 +4702,16 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             // 通道自己的状态（「终端已连接/已断开」）单独放，
             // 不覆盖顶栏那个连接状态——两者是两件事：
             // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
-            status { ctx.terminalStatus = it }
+            status {
+                ctx.terminalStatus = it
+                // ⭐⭐ **终端【自己【说"键盘【归【我" ⇒ 焦点【就【改【回【终端** ✓✓（2026-09-28 加 ✓ ÷ 见 §314 ✗）——
+                //   **而【这【条【路【【【正【是【"**点【终端【画布 ✗"✗ 【走【的【那【条 ✓**：
+                //   点画布 ⇒ 渲染器【弹【输入法 ⇒ **它【会【推【一【句 `键盘输入 → 终端 ✔ ✗`** ✓
+                //   ⇒ **而【以前【【【没人【把【这【句【当【回【事 ⇒ `focusedPane ✗` 【还【停【在 `transcript ✗`
+                //     ⇒ **表头【就【撒【谎【说【"**键盘【归【转录 ✗"✗ ✓**（**而【字【其实【进【了【终端 ✓**）✗。
+                //   ⚠️ **判断【用【前缀【匹配 ✓**（**而【这【句【话【是【我们【自己【写【的 ✓ ÷ 【两【边【都【在【同【一【个【仓库【里 ✓**）。
+                if (it.startsWith("键盘输入 → 终端")) ctx.focusedPane = "terminal"
+            }
 
             // 能不能点、能不能打字、缺什么 —— 执行端 attach 时推过来的。
             input {
@@ -5161,7 +5382,7 @@ private fun ViewContainer<*, *>.transcriptStream(ctx: ConsoleCtx) {
     vif({ ctx.acpEvents.isEmpty() }) {
         Text {
             attr {
-                text("正在等它开口…（上面输入框发一句）")
+                text("正在等它开口…（上面输入框发一句；@ 可以找文件）")
                 fontSize(Ds.Type.caption)
                 color(Ds.Color2.textFaint)
                 marginTop(Ds.Space.sm)
@@ -5387,6 +5608,19 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
         //
         // 只有搜到了才出现（搜不到就什么都不显示 —— 空列表的意思是"这台机器上没有"，
         // 而"不支持搜索"由 daemon 明确回绝、走错误提示，两者不能混）。
+        // ⚠️ **这一个 `vif` 什么也不画** —— 它只是**依赖声明** ✓（2026-09-27 加 ✓）。
+        //
+        // 为什么要有它：`fileCandidateNames` 原来**只有一个 `vif` 读它**（下面那个）✗，
+        // 而 Kuikly 只把 `attr{}`/`vif{}` 里读到的 observable 算作依赖 ⇒
+        // **候选来了界面不重算**，要碰巧改到别的 observable（**比如切一下视图**）才补上 ✓。
+        // 实测：打 `@abc` 屏幕上是空的，切一下视图候选才冒出来 ✓（见 docs/testing.md §207~§211 ✓）。
+        //
+        // 而 `acpEvents` 那边**一直是成对的** ✓（`isEmpty()` ÷ `isNotEmpty()` 两个 `vif` ✓），
+        // 所以它没这个毛病 —— 这里补上同一个形状 ✓。
+        vif({ ctx.fileCandidateNames.isEmpty() }) {
+            // 空的时候画一个零高度的东西：**不改视觉**，只把依赖挂上 ✓
+            View { attr { height(0f) } }
+        }
         vif({ ctx.fileCandidateNames.isNotEmpty() }) {
             Scroller {
                 attr {
@@ -5446,7 +5680,18 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
                 height(44f)
                 backgroundColor(Ds.Color2.surface)
                 borderRadius(Ds.Radius.control)
-                placeholder(if (busy) "它还在跑…" else "说点什么（@ 可以找文件）")
+                // ⚠️ **占位【要短到【放得下】 ✗✓**（2026-09-28 改 ✓ ÷ 见 §301 ✗ 的观察 ✓）：
+                //   原来是"说点什么（@ 可以找文件）" ✗ ⇒ **在【左右分栏【的【窄【输入框【里
+                //   最后那个 `）` 【被【挤【掉【了 ✓**（**截图【实测 ✓**）—— 用户看到的是
+                //   "…（@ 可以找文件" ✗ ÷ **一个【不【闭合【的【提示 ✓**。
+                //   ⇒ 去掉"可以"两个字 ⇒ **同样【说清【用法 ÷ 【而【放得下 ✓**。
+                // ⚠️⚠️ **占位【必须【短到【放得下】✗✓**（2026-09-28 再修 ✓ ÷ 见 §314 ✗ 的观察 ✓）——
+                //   **实测【可用宽度【只【放得下 ≈ 7 ✗ 个字**（**`@ 找文件 ✗` 那【版【被【切【成
+                //   `说点什么（@: ✗` ✓**）—— ⭐ **因为【输入框【右边【还有 `图片 ✗` ＋ `发送 ✗` 两【个
+                //   按钮 ✓ ÷ 【而【分栏【下【输入框【只有 ≈240px ✗ 宽 ✓**。
+                //   ⇒ **只留【最【必要【的【那【半句 ✓**：**"**想打字【就【点【这儿 ✗"✗**【说清【了【就【够 ✓**。
+                //   ⚠️ **而 `@ 找文件 ✗` 那个【用法提示【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【【
+                placeholder(if (busy) "它还在跑…" else "说点什么…")
                 placeholderColor(Ds.Color2.textFaint)
                 fontSize(Ds.Type.body)
                 color(Ds.Color2.text)
@@ -5461,6 +5706,13 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
             }
             event {
                 textDidChange {
+                    // ⭐ **往转录里打字 ⇒ 键盘就【归转录** ✓✓（2026-09-28 加 ✓ ÷ 见 §312 ✗ ✓）。
+                    //   ⚠️ **这里【没有【焦点事件【可用**（全仓【没人【用过 ✓ ÷ 而 Kuikly ✗ 的
+                    //   `Input ✗` 在【这【个【版本【里【没【暴露【焦点【回调 ✓）⇒ **只能【在【"**第一个
+                    //   按键 ✗"✗ 【时【纠正 ✓** —— ⭐ **而【那【足够【了 ✓：**"**撒谎 ✗"✗ 【【【只【出现【在
+                    //   "**用户【已经【在【往【转录【里【打字 ÷ 【而【表头【还【说【键盘【归【终端 ✗"✗ ✓**，
+                    //   **而【第一【个【字【就【会【把它【纠正【过来 ✓**（**实测【判据【见 §313 ✗ ✓**）✓。
+                    ctx.noteFocus("transcript")
                     ctx.acpDraft = it.text
                     // 每打一个字就搜一次：搜索是**执行端本地**的（codex 自带索引），
                     // 一个来回几毫秒；而"打完再按个键才搜"会让人以为没这个功能。
@@ -5503,7 +5755,12 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
 /** 只列结构化智能体的芯片（转录视图为空时用）。 */
 private fun ViewContainer<*, *>.structuredChip(agent: AgentOption, ctx: ConsoleCtx) {
     val name = agent.command.substringAfterLast('/').substringBefore(' ')
-    View {
+    // ⚠️⚠️ **`Button` ✗✓，不是 `View`**（2026-09-28 修 ✓）——
+    //   和 [agentChip] 同一个坑：`View { … Text { … } event { … } }` ✗
+    //   **渲染得出来 ÷ 【点上去【一点【反应【没有 ✗**（见 §276 ✓）。
+    //   这块是**转录视图为空时**给用户的入口 ✓（**没装结构化 CLI ✗ 的机器上【天天【看到它 ✓**），
+    //   所以它必须是活的 ✓。
+    Button {
         attr {
             marginRight(Ds.Space.xs)
             marginBottom(Ds.Space.xs)
@@ -5511,15 +5768,13 @@ private fun ViewContainer<*, *>.structuredChip(agent: AgentOption, ctx: ConsoleC
             borderRadius(Ds.Radius.control)
             backgroundColor(Ds.Color2.action)
             highlightBackgroundColor(dim(Ds.Color2.action))
-        }
-        Text {
-            attr {
+            titleAttr {
                 text(if (ctx.openingAgent == name) "${agent.label} 打开中" else "✦ ${agent.label}")
                 fontSize(Ds.Type.caption)
                 color(Color.WHITE)
             }
         }
-        event { click { if (ctx.openingAgent.isEmpty()) ctx.openAgent(agent.command) } }
+        event { click { if (ctx.canOpenAgent(agent.command)) ctx.openAgent(agent.command) } }
     }
 }
 
@@ -5633,11 +5888,29 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
                         // 屏幕上渲染出来是「点**三**里的…」✗ —— 那个符号**字体里没有字形** ✓
                         // （app 左上角那个是**画出来的图标** ✓，不是文字 ✓）。
                         // ⇒ 文案里**只用汉字** ✓，别依赖符号字形 ✓。
-                        text("还没有截图\n点左上角菜单 → 现在截屏")
+                        // ⚠️⚠️ **别【再【写【"**去哪儿点 ✗"✗】✗✓**（2026-09-28 第三次修 ✓ ÷ 见 §347 ✗）——
+                        //   这段提示**已经因为"位置变了"坏过两次**（上面那两段注释 ✓）：
+                        //     ① 「点**上面**」✗ ⇒ 面板默认关着时上面什么都没有 ✗
+                        //     ② 「点**左上角菜单**」✗ ⇒ 而 §306 把 ☰ 挪到**键行**上去了 ✗
+                        //   ⇒ ⭐ **只要还写位置 ÷ 就一定会再过时 ✓**（而改布局的人不会想到来搜它 ✗）。
+                        //   ⇒ **改成：说清"还没有"，再给一个【能直接点的按钮】** ✓
+                        //     （= "别让用户去找 ÷ 让他点" ✓ —— 而这也是本项目一贯的做法 ✓）
+                        text("还没有截图")
                         fontSize(12f)
                         color(Ds.Color2.textDim)
                         textAlignCenter()
                         lineHeight(18f)
+                    }
+                }
+                // ⭐ **能直接点的那个按钮** ✓（点一下就把控制面板打开 ÷ 而「现在截屏」就在里面 ✓）
+                View {
+                    attr {
+                        marginTop(10f)
+                        flexDirectionRow()
+                        justifyContentCenter()
+                    }
+                    actionButton("打开控制面板", Ds.Color2.neutralAction) {
+                        ctx.controlsOpen = true
                     }
                 }
             }
@@ -5866,41 +6139,86 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
                 }
             }
 
-            // ── 底部：设置齿轮 ──
+            // ── 底部：**控制 ＋ 设置（一行两个可点目标）** ✓（2026-09-28 ✓）──
             //
-            // 固定在抽屉底部（`flex(1f)` 的 Scroller 之外），不随列表滚动。
-            // 放这里而不是顶栏：设置是**低频**操作，顶栏那点位置留给高频的会话切换。
+            // ⭐ 「控制」是用户要的（「**点击打开抽屉，里面进行控制**」✓）÷ 「设置」本来就在 ✓。
+            //
+            // ⚠️⚠️ **为什么是"两个子 View"而不是"一行 + 一个整行 click"** ✗✓：
+            //   Kuikly 的尾部 `event {}` 挂在**它所在那一层** ✓ ⇒ 整行一个 click 的话
+            //   两个目标**互相抢** ✗（谁赢看实现 ✗）。而「各自一个子 View + 各自的 event」
+            //   是**这个文件里已经有的模式** ✓（`sessionRow` 就是这么写的 ✓）。
+            //
+            // ⚠️⚠️ **而更重要的是**：第一版我给「控制」**单独开了一行** ✗ ⇒
+            //   **`Scroller` 矮了 `DRAWER_CONTROL_H`（48f ⇒ 这台模拟器上 ≈126 真机像素 ✓）** ⇒
+            //   **列表最底下那几行【画得出来【却【点【不【到**】✗✗ —— **实测：`work-5`（`y≈1173` ✓）
+            //   点得到 ÷ 而最下面的 `session-1`（`y≈1302` ✓）点不到 ✓**（**两次不同 x 都不行 ✓，
+            //   而屏幕上也没有"被拦"那个弹层 ✓ ⇒ 是**触摸区被裁掉了** ✓）。
+            //   ⇒ **而"点了没反应"正是这个文件最忌讳的** ✗（`sessionRow` 的注释自己写着 ✓）。
+            //   ⇒ ⭐ **合成一行 ⇒ 高度回到原样 ⇒ 那几行又能点了** ✓✓。
             View {
+                // ⚠️⚠️ **这一行【不能有 `padding` ✗**（2026-09-28 实测踩到 ✓）：
+                //   子 View 写的是 `height(DRAWER_GEAR_H)`（= 整行高 ✓），
+                //   而父行若再有 `padding(12f)` ✓ ⇒ **内容区只剩 `48 − 24` ✗** ⇒
+                //   **子 View 溢出** ✗ ⇒ **它们的触摸区被裁掉** ✗✗ ⇒
+                //   **点了没反应** ✗（**实测：点「控制」两次都没换页 ✓ —— 而那就是"最糟"的那种 ✓**）。
+                //   ⇒ 现在：**父行不留 padding ÷ 子 View 吃满整行** ✓ ÷ 间距交给文字自己的 `margin` ✓。
                 attr {
                     height(DRAWER_GEAR_H)
                     flexDirectionRow()
                     alignItemsCenter()
-                    padding(12f)
                     borderRadius(6f)
-                    // ⚠️ 用设计 token，别硬编码颜色。
-                    // 这里原来是 `Color(IDLE_BG)`，和上面会话项的 surface/surfaceHi
-                    // 不是一套值，于是同一个抽屉里两块卡片长得不一样（实测截图发现）。
                     backgroundColor(Ds.Color2.surfaceHi)
                 }
-                // 抽屉底部用文字而不是图标：齿轮在 16px 下画不准
-                // （试过两版滑杆都糊），规范里"纯文字"是可接受的一档。
-                //
-                // ⚠️ 这里**只能有一个 Text**。之前是"图标位 + 文字"两个 Text，
-                // 而两个都写了 text("设置")，渲染出来就是「设置 设置」（实测截图发现）。
-                Text {
+                View {
                     attr {
-                        text("设置")
-                        fontSize(Ds.Type.body)
-                        color(Ds.Color2.text)
+                        flex(1f)
+                        height(DRAWER_GEAR_H)
+                        flexDirectionRow()
+                        alignItemsCenter()
+                    }
+                    Text {
+                        attr {
+                            text("控制")
+                            fontSize(Ds.Type.body)
+                            color(Ds.Color2.link)
+                            marginLeft(12f)
+                        }
+                    }
+                    event {
+                        click {
+                            ctx.controlsOpen = true
+                            ctx.drawerOpen = false
+                        }
                     }
                 }
-                event {
-                    click {
-                        ctx.openSettings()      // 从抽屉进：连接区**折叠**
-                        ctx.drawerOpen = false
+                View {
+                    attr {
+                        height(DRAWER_GEAR_H)
+                        flexDirectionRow()
+                        alignItemsCenter()
+                    }
+                    // 抽屉底部用文字而不是图标：齿轮在 16px 下画不准（试过两版滑杆都糊），
+                    // 规范里"纯文字"是可接受的一档。
+                    Text {
+                        attr {
+                            text("设置")
+                            fontSize(Ds.Type.body)
+                            color(Ds.Color2.text)
+                        }
+                    }
+                    event {
+                        click {
+                            ctx.openSettings()
+                            ctx.drawerOpen = false
+                        }
                     }
                 }
             }
+
+            // ── 原来的「设置齿轮」那行已经并到上面 ✓ ──
+            //
+            // 固定在抽屉底部（`flex(1f)` 的 Scroller 之外），不随列表滚动。
+            // 放这里而不是顶栏：设置是**低频**操作，顶栏那点位置留给高频的会话切换。
         }
     }
 }

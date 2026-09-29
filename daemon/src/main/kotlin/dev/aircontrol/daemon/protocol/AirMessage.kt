@@ -33,7 +33,7 @@ const val MIN_SUPPORTED_CLIENT_PROTOCOL: Int = 2
  * CI 会核对它与 git tag 一致，不一致直接让发布失败——防止出现
  * 「tag 是 0.2.0、程序里却报 0.1.0」这种查起来最烦的漂移。
  */
-const val DAEMON_VERSION: String = "0.1.82"
+const val DAEMON_VERSION: String = "0.1.83"
 
 /**
  * 客户端→daemon 首条消息；pin 不符即断开。
@@ -586,6 +586,30 @@ data class TerminalInfo(
 @Serializable
 @SerialName("list_ai_profiles")
 object ListAiProfiles : AirMessage
+
+/**
+ * 客户端→daemon：**把结构化会话的现状再给我一份**。
+ *
+ * ## 为什么需要它
+ *
+ * 结构化会话的状态（转录、用量、命令表）**全在 daemon 的内存里** ✓，
+ * 而推送是**纯推**的 ✗ —— 打开会话时推一次 ✓，之后靠增量 ✓。
+ * ⇒ **客户端重连后，没人给它推** ✗ ⇒ 转录是空的 ✓（离线/切后台/重开 app 都会踩到 ✓）。
+ *
+ * ## 它做两件事（都在 daemon 那侧 ✓）
+ *
+ * 1. **有会话** ⇒ 回 [AcpState] ＋ [AcpHistory] ✓（都是已有消息，不新增回包 ✓）
+ * 2. **没会话** ⇒ 回一个**空 [AcpState]** ✓ —— 让界面知道"这边没了" ✓，
+ *    而不是**干等**（干等和"正在恢复"长得一模一样 ✗✓）
+ *
+ * ## 它【不做】什么
+ *
+ * **不重建会话** ✗ —— 那需要 `sessionId` 落盘，是另一件事 ✓（见 `docs/testing.md` §108 ✓）。
+ * 这里只解决"daemon 还活着、客户端断了又回来"这个最常见的情况 ✓。
+ */
+@Serializable
+@SerialName("acp_sync")
+object AcpSync : AirMessage
 
 /** daemon→客户端：AI 档案列表。 */
 @Serializable

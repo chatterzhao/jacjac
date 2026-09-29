@@ -151,7 +151,25 @@ class AgentProcess private constructor(
             //
             // 顺序不能反 ✗：先包解释器的话，它拿到的是裸名字 ✓，永远判不出"这是垫片" ✓。
             val head = command.firstOrNull()
-            val resolved = head?.let { dev.aircontrol.daemon.CommandLookup.find(it) ?: it }
+            // ⚠️⚠️ **必须扫【扩展后的】PATH** ✗✓（2026-09-27 修 ✓）—— 这是那个
+            // "起了进程却不回话"的真根因 ✓：
+            //
+            // 执行端被 launchd / ssh / 计划任务拉起时，`PATH` 里**没有用户级安装目录**
+            // （`~/.opencode/bin` / `~/.local/bin` / `~/.bun/bin` / nvm 那些 ✓）。
+            // 于是 `find("opencode")` **返回 null** ⇒ 兜底成**裸名字** ✗ ⇒
+            // `ProcessBuilder(["opencode", "acp"])` ⇒ `start()` 抛
+            // `IOException: Cannot run program "opencode": No such file or directory` ✗
+            // ⇒ 而异常**冒到上层**，日志里只剩前一句"起进程" ✓，
+            // **表现就是"点了没反应、进程表里也看不到"** ✗。
+            //
+            // 实测（复现执行端的环境 ✓）：
+            //   env -i PATH=<窄 PATH> sh -c 'opencode acp'  ⇒  command not found，退出码 127
+            // 而 `opencode` 是**原生二进制**（Mach-O arm64 ✓），装在 `~/.opencode/bin` ✓。
+            //
+            // 判据：`whichSucceeds`（§92 已修 ✓）和这里**必须用同一份 PATH** ✗✓ ——
+            // 否则会出现"列表里列得出来、点下去起不来"这种自相矛盾 ✗。
+            val lookupPath = dev.aircontrol.daemon.CommandLookup.augmentedPath()
+            val resolved = head?.let { dev.aircontrol.daemon.CommandLookup.find(it, path = lookupPath) ?: it }
             val shaped = if (head == null || resolved == null) {
                 command
             } else {
@@ -159,6 +177,22 @@ class AgentProcess private constructor(
             }
             val builder = ProcessBuilder(shaped).redirectErrorStream(false)
             workDir?.let { builder.directory(it) }
+            // ⚠️⚠️ **子进程也要看到用户级安装目录** ✗✓（2026-09-27 修 ✓）——
+            // 这是 §103 那个 bug 的**另一半** ✗：
+            //
+            // §103 修的是"**我们**找不到 CLI"（用 `augmentedPath()` 去查 ✓）；
+            // 而**子进程继承的 `PATH` 还是执行端自己那份（窄的）** ✗ ⇒
+            // 我们**找得到** `qwen` ✓，**而 `qwen` 自己找不到 `node`** ✗。
+            //
+            // 实测（真机日志 ✓）：
+            //   [agent] 起进程：/Users/zhaoyu/.nvm/versions/node/v22.19.0/bin/qwen --experimental-acp
+            //   [agent] 进程已起：pid=92186 alive=true
+            //   [agent qwen] env: node: No such file or directory      ← ⭐ 它找不到 node
+            //
+            // ⇒ **同一类问题，只修了一半** ✗✓。这里把那份扩展过的 `PATH`
+            // **显式设给子进程** ✓ —— 不和用户自己的环境混（用户的 shell 里那份不受影响 ✓）。
+            builder.environment()["PATH"] = dev.aircontrol.daemon.CommandLookup.augmentedPath()
+            // ⚠️ 这一行要在【设 PATH 之后】✓ —— 调用方给的 `env` 优先级更高 ✓（显式覆盖 ✓）。
             builder.environment().putAll(env)
 
             // ⚠️ **把"最终起的到底是什么"打出来** ✓✓（2026-09-27 加 ✓）——

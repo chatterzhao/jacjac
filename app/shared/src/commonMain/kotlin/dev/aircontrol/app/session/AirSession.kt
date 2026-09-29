@@ -27,6 +27,7 @@ import dev.aircontrol.app.protocol.AcpHistory
 import dev.aircontrol.app.protocol.AcpImage
 import dev.aircontrol.app.protocol.AcpPrompt
 import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.protocol.AcpSync
 import dev.aircontrol.app.protocol.AcpTurnDone
 import dev.aircontrol.app.protocol.Error as ProtocolError
 import dev.aircontrol.app.protocol.Hello
@@ -305,9 +306,27 @@ class AirSession(
         // → 两个 socket / 两条读循环 / 两个看门狗，而只有一个会被收 ✓。
         supervisor?.cancel()
         supervisor = scope.launch {
-            notifyState(SessionState.CONNECTING, "连接中 $host:$port …")
+            // ⚠️⚠️ **第一次连接【也要重试** ✗✓（2026-09-28 修 ✓ ÷ 见 §297 ✗ 的根因 ✓）——
+            //   原来是：`open()` 抛了 ⇒ `notifyState(CLOSED, …)` ⇒ **`return@launch` ✗** ⇒
+            //   ⭐ **"**第一次【没连上 ⇒ 【【【永远【不【再【试 ✗"✗** ⇒
+            //   **而【用户【看到【的【是【【【"**连接中… ✗"✗ 【一直【转 ✓**（**因为 UI ✗ 没跟上 `CLOSED ✗` ✓**）✗✗。
+            //   ⭐ **而"**app ✗ 刚【起来【而【网络【还没【就绪 ✗"✗ 【【【正是【用户【最【常【遇到【的【形状 ✓**：
+            //     **地铁里打开 app ✗ ÷ 信号刚回来 ÷ 或者【 daemon ✗ 刚好在重启 ✓**。
+            //   ⇒ **修法**：**把【那【一【段【包进【重试【循环 ✓ ÷ 【复用【同【一套【退避【和【上限 ✓** ——
+            //     **`supervise() ✗` 【一个【字【都【不【用【改 ✓**（**它【本来【就【负责【"**断开【之后【怎么【重连 ✗"✗ ✓**）。
+            var attempt = 0
+            while (true) {
+                attempt++
+                // ⚠️ **只有第一次【用"连接中…"** ✗✓（2026-09-28 改 ✓ ÷ 见 §298 ✗ 的观察 ✓）——
+                //   原来每次尝试都设它 ⇒ 而退避才 1~2 秒 ⇒ **界面在两句之间【来回跳 ✗**，
+                //   用户看到的是"闪"。⇒ **第一次说"连接中" ÷ 【之后【保持上一轮那句
+                //   "连接失败 ÷ 重试中（第 N 次）" ✓**（**它【本身【就【说明【"正在【试 ✗"✗ ✓**）。
+                if (attempt == 1) {
+                    notifyState(SessionState.CONNECTING, "连接中 $host:$port …")
+                }
             try {
                 open()
+                break
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -317,13 +336,23 @@ class AirSession(
                 // —— 一个**没有 cause 链**的裸 EOFException，而"连接码不对"抛出来的
                 // **一模一样**。所以异常本身分不出"对面不是那台机器"和"码过期了"。
                 // 真正能区分的是信任管理器留下的记号（见 PinGuard 的注释）。
-                val detail = if (PinGuard.takeMismatch() != null) {
+                val certChanged = PinGuard.takeMismatch() != null
+                val detail = if (certChanged) {
                     CERT_CHANGED_MESSAGE
                 } else {
                     "连接失败：${e.message ?: e::class.simpleName}"
                 }
-                notifyState(SessionState.CLOSED, detail)
-                return@launch
+                // 证书不对：**重试一万次也不会变对** ✗ ⇒ 直接说清（和 `supervise()` 里同一个判断 ✓）
+                if (certChanged || attempt >= maxReconnectAttempts) {
+                    notifyState(SessionState.CLOSED, detail)
+                    return@launch
+                }
+                // 其余失败：**退避之后【再来 ✓** —— 而【界面【上【要【说得【清【楚 ✓
+                // （**"**连接中… ✗"✗ 【和【"**连接失败 ÷ 重试中 ✗"✗ 【【【对用户【是【两【件【事 ✓**）
+                notifyState(SessionState.RECONNECTING, "$detail ÷ 重试中（第 $attempt 次）…")
+                delay(backoffMs(attempt))
+                if (terminated.get()) return@launch
+            }
             }
             supervise()
         }
@@ -429,6 +458,19 @@ class AirSession(
      */
     fun listAiProfiles() {
         scope.launch { runCatching { send(encodeMessage(ListAiProfiles)) } }
+    }
+
+    /**
+     * 要一份**结构化会话的现状**（状态 ＋ 转录全量）。
+     *
+     * 为什么要它：转录只在 daemon 的内存里，而推送是**纯推**的 ——
+     * 切后台、重开 app、断线回来之后**没人推给你**，界面就停在空态。
+     * 连上后主动要一次，界面就自己回来了（见 `docs/testing.md` §108）。
+     *
+     * **只读**：服务端只回 [AcpState] ＋ [AcpHistory]，不重建会话、不写任何东西。
+     */
+    fun acpSync() {
+        scope.launch { runCatching { send(encodeMessage(AcpSync)) } }
     }
 
     /**

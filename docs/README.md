@@ -22,6 +22,8 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [roadmap-review.md](roadmap-review.md) | 路线图评审：阶段排序的问题与修订后的阶段（2026-09-09） | 所有人 |
 | [setup-and-tools.md](setup-and-tools.md) | **安装与工具管理**：三种安装方式（skill / 脚本 / 安装包）+ 工具管理界面 | 用户、开发者 |
 | [config-templates.md](config-templates.md) | **配置模板**：TOML 模板 + 注释驱动 UI，官方变更不用发版 | 开发者 |
+| [release-formal.md](release-formal.md) | **发正式版够不够**：分支模型（非 gitflow 的简化变体）、两条发版路、差哪几件（rc/冻结线/hotfix/版本号）| 
+| [daemon-lifecycle.md](daemon-lifecycle.md) | **执行端的生命周期**：什么时候活/死、谁来收它（**进程泄露的防线** ✓） |
 | [distribution.md](distribution.md) | **分发**：该执行哪个脚本、CI 配置、发布后核对 | 发布者 |
 | [structured-agents.md](structured-agents.md) | **结构化智能体**：受管子进程 + ACP 适配器 + 实测矩阵（能力阶梯的 L1） | 开发者 |
 | [kuikly-thread-discipline.md](kuikly-thread-discipline.md) | **线程纪律**：谁能在哪儿碰 Kuikly（主线程碰它必崩，含两个已知例外） | 改控制端的人**必读** |
@@ -37,6 +39,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [windows-dev.md](windows-dev.md) | **在 Windows 上开发**：bundle 直传、CRLF 坑、JDK 17、双仓库与 ssh 差异（和 mac 不一样）、本机编译、`--inject-probe` 注入自检 | 做 Windows 端的人 |
 | [windows-input-injection.md](windows-input-injection.md) | **Windows 注入调研**：RustDesk 怎么做（注入前切输入桌面 / 检查 `SendInput` 返回值），我们缺哪一层 | 做 Windows 端的人 |
 | [handover-windows.md](handover-windows.md) | **Windows 端交接单**：真凶与修法、已验过的清单、十二个实测坑、现成工具、下一步 | **接手 Windows 的人，先读这篇** |
+| [windows-shell.md](windows-shell.md) | **在 Windows 上跑 `.sh`**：三种跑法各自的实测结果、`bash -s` 从 stdin 喂（绕开 cmd 的引号规则）、`JAVA_HOME=/d/jdk17`、以及 lsof/ps/timeout 在那边的替代 | **要在那台机器上跑脚本前，先读这篇** |
 | [macos-permissions.md](macos-permissions.md) | **macOS 权限与更新惯例**：TCC 是**应用级**（按 bundle id ✓，RustDesk 源码判据 ✓）、它查哪三条权限、怎么装 LaunchDaemon、更新/单实例的行业惯例；**以及我们"裸 java"跑法的坑** | 做 macOS 端的人 |
 | [input-ux.md](input-ux.md) | **输入交互**：RustDesk 移动端怎么做（触摸/光标模式分开 ✓、隐藏输入框**差分**实现实时+退格 ✓、粘滞修饰键的按键行 ✓、两个 FocusNode 的焦点规则 ✓）＋**我们的现状与实现计划** | 做手机端输入的人 |
 | [testing.md](testing.md) | **测试与夹具**：五个视图（终端/屏幕/截图/省流量/转录）各自的**验证结论与判据** ✓ + **六条夹具纪律** ✓（别凭记忆猜 ☰ 面板状态 ✓、`uiautomator dump` 不会关面板 ✓、下结论前先裁图放大 ✓、别拿"日志里没失败"当成功 ✓、两个执行端会抢 ScreenCaptureKit ✓、chip 坐标用 dump 现取 ✓）|

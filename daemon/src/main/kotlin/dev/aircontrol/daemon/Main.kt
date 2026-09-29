@@ -37,6 +37,7 @@ import dev.aircontrol.daemon.protocol.AcpAuth
 import dev.aircontrol.daemon.protocol.AcpCancel
 import dev.aircontrol.daemon.protocol.AcpEvent
 import dev.aircontrol.daemon.protocol.AcpHistory
+import dev.aircontrol.daemon.protocol.AcpSync
 import dev.aircontrol.daemon.protocol.AcpPlanEntryInfo
 import dev.aircontrol.daemon.protocol.AcpPrompt
 import dev.aircontrol.daemon.protocol.AcpAuthMethodInfo
@@ -97,6 +98,8 @@ import dev.aircontrol.daemon.screen.ScreenStats
 import dev.aircontrol.daemon.screen.ScreenSendDelay
 import dev.aircontrol.daemon.screen.ScreenStreamer
 import dev.aircontrol.daemon.terminal.PtySession
+import dev.aircontrol.daemon.terminal.TakeoverRegistry
+import dev.aircontrol.daemon.terminal.worthRemembering
 import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.mergeSessionList
 import dev.aircontrol.daemon.terminal.TmuxInstaller
@@ -611,6 +614,25 @@ class DaemonServer(
     /** 已经打过日志的 ACP 事件条数（只打前几条，别刷屏）。 */
     @Volatile
     private var acpEventLogCount = 0
+
+    /**
+     * 结构化会话的落盘记忆 ✓（2026-09-27 加 ✓）。
+     *
+     * ⚠️⚠️ **必须用 `InstanceHome.path()`，不能用 `userHome()`** ✗✓
+     * —— 这是我实测踩到的 ✓：
+     *
+     * `userHome()` 读的是 `user.home` 系统属性 ✓，而 **`--home` 并不改那个属性** ✗
+     *（它调的是 `InstanceHome.set(…)` ✓，见 main 里的处理 ✓）。
+     * ⇒ 用 `userHome()` 的结果是：**会话记忆写到了用户家目录** ✗
+     *（实测出现了 `/Users/zhaoyu/acp-session.json` ✓）——
+     * **跑到服务端自己的目录之外去了** ✗，那是真错 ✓。
+     *
+     * ⚠️ 还要 **`by lazy`** ✗✓：`InstanceHome.set(…)` 是在 `main()` 里做的 ✓，
+     * 类初始化时它还没跑 ✓。
+     */
+    private val sessionStore: dev.aircontrol.daemon.agent.acp.AcpSessionStore by lazy {
+        dev.aircontrol.daemon.agent.acp.AcpSessionStore(dev.aircontrol.daemon.InstanceHome.path())
+    }
 
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
     fun start(wait: Boolean = true): ApplicationEngine {
@@ -1164,11 +1186,16 @@ class DaemonServer(
         if (reportedAgentOnce && running == agentRunning && (!running || command == lastAgentCommand)) return
         reportedAgentOnce = true
         val wasRunning = agentRunning
+        // ⚠️ **退出【时【要【报【的【是【"**刚【走的【那个 ✗"✗ ÷ 【不【是【"**现在【这个 ✗"✗**（2026-09-28 修 ✓ ÷ 见 §352 ✓）：
+        //   `command` 是**此刻**窗格里的命令 ✓ —— 智能体退出后它就是 shell 名 ✗，
+        //   于是通知里写成「「zsh」已结束」✗（**实测撞到 ✓** ÷ 而真正走的是 `amp` ✓）。
+        //   `lastAgentCommand` 记的正是**上一个** ✓ ⇒ 退出时报它 ✓。
+        val prevCommand = lastAgentCommand
         agentRunning = running
         lastAgentCommand = command
-        if (wasRunning && !running) println("[daemon] 智能体已退出（原命令 '$command'）")
+        if (wasRunning && !running) println("[daemon] 智能体已退出（原命令 '$prevCommand'）")
         if (!wasRunning && running) println("[daemon] 智能体已启动（'$command'）")
-        sendJson(AgentState(running = running, command = command, atMs = System.currentTimeMillis()))
+        sendJson(AgentState(running = running, command = if (running) command else prevCommand, atMs = System.currentTimeMillis()))
     }
 
     /**
@@ -1267,6 +1294,25 @@ class DaemonServer(
         return true
     }
 
+    /**
+     * **当前挂着 PTY 的连接**（每个 `deviceId` 一条）。
+     *
+     * ⚠️⚠️ **为什么需要它**（2026-09-28 ✓，用户要求查泄露时钉死的 ✓）：
+     * `/term` 的设计是「**每个连接一条 [PtySession]**」✓（见上面那段注释 ✓），
+     * 而清理挂在 `finally` 上 ✓ —— **如果那条 WebSocket 在 daemon 看来还活着**
+     *（**而客户端其实已经换了新连接** ✓，手机上「重启 app」就是这个形状 ✓），
+     * **`finally` 就永远不会跑** ✗ ⇒ **PTY 泄漏** ✗✗。
+     *
+     * **实测证据**（不是推测 ✓）：`/tmp/macd1400.log` 里
+     * `/term attach` = **259** ÷ `/term detach` = **257** ⇒ **差 2** ✓，
+     * 而 `tmux list-clients` 里**正好**多出两个**没人要的** `new-session -A -s work-5` ✓
+     *（同一个父进程、同一秒创建 ✓）。
+     *
+     * ⇒ ⭐ 所以：**新连接进来时，先把同一个设备上那条旧 PTY 关掉** ✓ ——
+     * 和 `/screen` 那边（[ScreenStreamer] 的旧流）**同一个处理方式** ✓。
+     */
+    private val activeTermPtys = TakeoverRegistry<PtySession>()
+
     private suspend fun DefaultWebSocketServerSession.handleTerminal() {
         val params = call.request.queryParameters
         // 认证顺序与 /ws 一致：**先设备令牌，再连接码**。
@@ -1301,6 +1347,8 @@ class DaemonServer(
         ) {
             return
         }
+        // 同一台设备算同一个 key（老客户端没有 `deviceId` ⇒ 空串 ✓，那时全局只有一条 ✓）
+        val termKey = params["deviceId"].orEmpty()
         val cols = params["cols"]?.toIntOrNull()?.coerceIn(20, 500) ?: PtySession.DEFAULT_COLS
         val rows = params["rows"]?.toIntOrNull()?.coerceIn(5, 200) ?: PtySession.DEFAULT_ROWS
 
@@ -1318,6 +1366,12 @@ class DaemonServer(
                 initialRows = rows,
                 command = PtySession.bareShellCommand(),
             )
+        }
+        // ⚠️ **先把同一个设备上的旧 PTY 关掉** ✓（理由见 [activeTermPtys] 的注释 ✓）——
+        // 不关的话它会**一直挂着**（**进程 ＋ PTY ＋ 内存 ✓**），而 `finally` 永远等不到 ✗。
+        activeTermPtys.takeOver(termKey, pty)?.let { stale ->
+            runCatching { stale.close() }
+            println("[daemon] /term 关掉了上一条还挂着的 PTY（同一个设备重连 ✓）")
         }
         println("[daemon] /term attach（${cols}x$rows）")
         try {
@@ -1353,6 +1407,9 @@ class DaemonServer(
         } catch (_: ClosedReceiveChannelException) {
             // 客户端正常断开
         } finally {
+            // ⚠️ **两参 `remove(key, value)`** ✓：**只在自己还是"当前那条"时才摘** ✗✓ ——
+            // 否则**旧连接的 `finally` 会把新连接刚登记的那条顶掉** ✓（竞态 ✓）。
+            activeTermPtys.release(termKey, pty)
             runCatching { pty.close() }
             println("[daemon] /term detach")
         }
@@ -2216,10 +2273,21 @@ class DaemonServer(
         // 只在**没见过**的时候去问它跑什么、在哪个目录。每个会话每次都 spawn
         // 几个 tmux 进程太贵，而档案记过一次就够了；我们自己"打开"的会话
         // 会在开的时候显式记一条更准的。
+        val nowSec = System.currentTimeMillis() / 1000
         live.forEach { s ->
             if (registry.find(s.name) == null) {
-                val (cmd, cwd) = tmux.describe(s.name)
-                registry.remember(s.name, cmd, cwd)
+                // ⚠️ **太新的不记** ✗✓（2026-09-28 加 ✓）：旁观到的会话里，
+                // 有一类是**别人（测试/脚本）起的临时会话** ✓ —— 它们几秒后就没了 ✓，
+                // 而记下来的那条会**永远留在用户档案里** ✗ ⇒ 抽屉里满屏「已结束」✗。
+                // 判据用 **tmux 给的创建时间**（比"自己记第一次看到"更准 ✓）。见 worthRemembering ✓。
+                if (!worthRemembering(s.createdSec, nowSec)) {
+                    if (s.createdSec > 0) {
+                        println("[daemon] 会话 ${s.name} 才 ${nowSec - s.createdSec} 秒 ⇒ 先不记档（太新）")
+                    }
+                } else {
+                    val (cmd, cwd) = tmux.describe(s.name)
+                    registry.remember(s.name, cmd, cwd)
+                }
             }
         }
         return Sessions(items = mergeSessionList(live, registry.all()))
@@ -2315,7 +2383,14 @@ class DaemonServer(
      * 而日志里一个字都不说 ✓）。换成纯 Kotlin 的 [CommandLookup] ✓
      *（`PATH` + `PATHEXT`，绝对路径就地看 ✓ —— 每一条都能单测 ✓）。
      */
-    private fun whichSucceeds(command: String): Boolean = CommandLookup.exists(command)
+    private fun whichSucceeds(command: String): Boolean =
+        // ⚠️ **要扫【扩展后的】PATH** ✗✓（2026-09-27 修 ✓）：
+        // 默认那份 `PATH` 是**执行端自己继承来的** ✓，而它常被 launchd / ssh / 计划任务拉起 ✓
+        // ⇒ **读不到 `~/.zshrc` 里那些用户级安装目录** ✗ ⇒
+        // `opencode`（在 `~/.opencode/bin` ✓）这类**明明装着却列不出来** ✗。
+        // 实测：那台机器上这些目录里一共 **98 个可执行** ✓（`~/.local/bin` 一个就 40 个 ✓）。
+        // 详见 [CommandLookup.userBinDirs] 的表 ✓。
+        CommandLookup.exists(command, path = CommandLookup.augmentedPath())
 
     /**
      * **打开**一个智能体：新建一个会话（tmux 窗口）跑这个 CLI，成功后 tmux 会切到它。
@@ -2570,9 +2645,33 @@ class DaemonServer(
         acpEventLogCount = 0
         installAgentShutdownHook()
 
+        // ⚠️ **先看能不能接上上一轮** ✓✓（2026-09-27 加 ✓）——
+        // 执行端重启后 `sessionId` 本来会丢 ✓（只在内存里 ✗），
+        // 而它**跨进程有效** ✓（前置验证 §113 ✓）⇒ 存下来就能接着聊 ✓。
+        //
+        // 三个条件都要满足才试 ✓（**少一个都可能接到别人的会话上** ✗）：
+        //   ① 存过 ✓  ② 【同一个 command】✓（换个 CLI 就是另一个 agent 的会话 ✗）
+        //   ③ 【同一个 cwd】✓（换目录等于换上下文 ✗）
+        // 而 agent 到底支不支持，交给 `session/load` 自己去失败 ✓（§114 那条兜底 ✓）。
+        val remembered = sessionStore.load()
+        val resume = remembered?.takeIf {
+            it.command == spec.command && it.cwd == agentCwd()
+        }?.sessionId
+        if (resume != null) println("[acp] 存过一次会话，试试接上：$resume")
+        else if (remembered != null) println("[acp] 存过会话，但 command/cwd 不一样 ⇒ 忽略 ✓")
+
         // 登录没走完时 open() 不抛：它把状态填好，界面据此给出可走的路
-        agent.open(spec.env)
+        agent.open(spec.env, resumeSessionId = resume)
         val opened = agent.state()
+        // ⚠️ **建好/接上之后立刻记住** ✓（2026-09-27 加 ✓）——
+        // 接上了也要重记一次 ✓：id 可能被 agent 换掉（它有权这么做 ✓）。
+        opened.sessionId?.let { sid ->
+            sessionStore.remember(
+                dev.aircontrol.daemon.agent.acp.AcpSessionStore.Entry(
+                    command = spec.command, sessionId = sid, cwd = agentCwd(),
+                ),
+            )
+        }
         println(
             "[daemon] ACP 会话就绪：id=${opened.sessionId ?: "（没建起来）"}" +
                 " cwd=${agentCwd()}" +
@@ -3300,6 +3399,34 @@ class DaemonServer(
                 // 落地写入由服务端本地界面完成，这里只把结果读给手机看。
                 is ListTerminals -> handleListTerminals()
                 is ListAiProfiles -> handleListAiProfiles()
+
+                // ⚠️ **客户端要一份结构化会话的现状** ✓✓（2026-09-27 加 ✓）——
+                // 起因：转录的状态**全在本进程内存里** ✓，而推送是纯推的 ✗
+                // ⇒ 客户端重连（切后台 / 重开 app / 断线回来 ✓）之后**没人推给它** ✗
+                // ⇒ 转录是空的 ✓（实测 §107 ✓）。
+                //
+                // 这里**只回现状，不重建会话** ✗ —— 重建要 sessionId 落盘，
+                // 是另一件事（§108 第二步 ✓）。会话还在就回真的 ✓，不在就回空的 ✓ ——
+                // **回空的比不回重要** ✓：界面能据此说"这边没了" ✓，
+                // 而不是停在一个和"正在恢复"长得一样的状态里 ✗✓。
+                is AcpSync -> {
+                    val live = acp
+                    if (live == null) {
+                        println("[daemon] <- AcpSync（这边没有会话，回空的 ✓）")
+                        // ⚠️ `pushAcpState` 要的是 [AcpClientState]（非空 ✓），
+                        // 而"没有会话"该发的是 **wire 层的空 [AcpState]** ✓ ——
+                        // 它和"从来没有过会话"是同一个语义 ✓（界面本来就在那个状态 ✓），
+                        // **而"回一个空的"比"什么都不回"重要** ✓：
+                        // 客户端能据此确定"那边真没有" ✓，而不是一直等 ✓。
+                        pushToClient(AcpState(agent = "", label = ""))
+                    } else {
+                        println("[daemon] <- AcpSync（会话还在，回状态 + 转录 ✓）")
+                        pushAcpState(live.state())
+                        pushToClient(
+                            AcpHistory(live.spec.command, live.transcript().map { it.toWire() }),
+                        )
+                    }
+                }
 
                 else -> sendJson(Error("E_UNSUPPORTED", "unexpected message"))
             }

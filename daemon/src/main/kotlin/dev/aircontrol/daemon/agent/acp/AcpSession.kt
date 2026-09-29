@@ -177,6 +177,17 @@ class AcpSession private constructor(
             onApproval: suspend (AcpApproval) -> Boolean?,
             onUpdate: suspend (AcpUpdate) -> Unit = {},
             env: Map<String, String> = emptyMap(),
+            /**
+             * 要**接着哪一轮**（`null` = 开新的 ✓）。
+             *
+             * ⚠️ 这是"执行端自己重启后还能继续"的关键 ✓（2026-09-27 加 ✓）：
+             * 调用方从落盘里读出上次的 `sessionId` 传进来 ✓，
+             * ⇒ 这里**优先**用 `session/load` 恢复 ✓；**失败就退回 `session/new`** ✓
+             *（**不能因为恢复失败就整个用不了** ✗✓）。
+             *
+             * 前置验证过（`docs/testing.md` §113 ✓）：跨进程 `session/load` 真的能用 ✓。
+             */
+            resumeSessionId: String? = null,
         ): AcpSession {
             lateinit var session: AcpSession
 
@@ -196,6 +207,7 @@ class AcpSession private constructor(
                     println("[agent $agentLabel] （stderr 上还有更多，已省略 ✓）")
                 }
             }
+            println("[acp] 进程起来了，接下来握手（initialize）")
             val peer = JsonRpcPeer(
                 transport,
                 scope,
@@ -271,27 +283,59 @@ class AcpSession private constructor(
             session.agent = AcpAgentInfo.parse(init)
 
             // ② 开一个会话。`mcpServers` 是必填（给空数组）
-            val created = try {
-                peer.request(
-                    "session/new",
-                    buildJsonObject {
-                        put("cwd", cwd)
-                        put("mcpServers", buildJsonArray { })
-                    },
-                    timeoutMs = 60_000,
-                ).jsonObject
-            } catch (e: JsonRpcException) {
-                // 未登录是最常见的拦路虎（实测 gemini 就是）。把它翻成一个
-                // **界面能说人话**的异常，而不是把 -32000 甩给用户。
-                if (e.code == ERR_AUTH_REQUIRED) {
-                    throw AcpAuthRequiredException(
-                        message = "agent 要求先登录：${e.message}",
-                        methods = session.agent.methods,
-                    )
+            //
+            // ⚠️ **先试恢复** ✓✓（2026-09-27 加 ✓）：执行端重启后，
+            // 上次的 `sessionId` 还在（agent 自己存着 ✓，实测跨进程有效 ✓，见 §113 ✓）
+            // ⇒ 能用就接着聊 ✓，**用户的转录和上下文都还在** ✓。
+            // 失败（agent 不支持 / id 过期 / 别的错 ✓）⇒ **安静地退回 `session/new`** ✓ ——
+            // **恢复失败不该让整个功能用不了** ✗✓，所以这里**只记一行日志** ✓。
+            // ⚠️ **不能用 `runCatching`** ✗✓ —— 它的 lambda **不是 suspend** ✓，
+            // 而 `peer.request` 是 suspend ✓（编译器会报一堆莫名其妙的级联错 ✗，
+            // 我踩了：从"Unresolved reference 'catch'"一直报到 Main.kt 里 ✓）。
+            val resumed: JsonObject? = resumeSessionId?.let { sid ->
+                try {
+                    peer.request(
+                        "session/load",
+                        buildJsonObject {
+                            put("sessionId", sid)
+                            put("cwd", cwd)
+                            put("mcpServers", buildJsonArray { })
+                        },
+                        timeoutMs = 60_000,
+                    ).jsonObject
+                } catch (e: Exception) {
+                    println("[acp] session/load 没成（$sid）：${e.message?.take(120)} ⇒ 退回新开 ✓")
+                    null
                 }
-                throw e
             }
+            val created: JsonObject = if (resumed != null) {
+                println("[acp] 用 session/load 接上了：$resumeSessionId")
+                resumed
+            } else {
+                try {
+                    peer.request(
+                        "session/new",
+                        buildJsonObject {
+                            put("cwd", cwd)
+                            put("mcpServers", buildJsonArray { })
+                        },
+                        timeoutMs = 60_000,
+                    ).jsonObject
+                } catch (e: JsonRpcException) {
+                    // 未登录是最常见的拦路虎（实测 gemini 就是）。把它翻成一个
+                    // **界面能说人话**的异常，而不是把 -32000 甩给用户。
+                    if (e.code == ERR_AUTH_REQUIRED) {
+                        throw AcpAuthRequiredException(
+                            message = "agent 要求先登录：${e.message}",
+                            methods = session.agent.methods,
+                        )
+                    }
+                    throw e
+                }
+            }
+            // 恢复时 agent **可能不回 sessionId**（它已经知道是哪个 ✓）⇒ 用传进来那个兜底 ✓
             session.sessionId = created["sessionId"]?.jsonPrimitive?.contentOrNull
+                ?: resumeSessionId
                 ?: error("ACP session/new 没返回 sessionId：$created")
 
             return session
@@ -621,8 +665,24 @@ data class AcpAgentInfo(
     /** 登录方式的 id 列表（界面做选项、日志用）。 */
     val authMethods: List<String> get() = methods.map { it.id }
 
+    /**
+     * 一句话摘要（**要给人看** ✓，会出现在手机顶栏 ✓）。
+     *
+     * ⚠️⚠️ **措辞改过** ✗✓（2026-09-27 ✓）：原来写的是
+     * `认证 ${authMethods.ifEmpty { listOf("不需要") }}` ✓ ——
+     * 而 `authMethods` 是 **agent 自报的"支持哪些登录方式"** ✓
+     *（来自 `initialize` 成功响应里的 `authMethods` 字段 ✓，见 [AcpAgentInfo.parse] ✓），
+     * **不是"当前需要登录"** ✗。
+     *
+     * 实测踩到 ✓：界面显示「需要认证：opencode-login」✓，
+     * **而同一时刻对话是通的** ✓（`session/prompt` 有回应 ✓、回了 `Hi!` ✓）——
+     * 看起来自相矛盾 ✓，其实**只是那句话被读错了** ✗。
+     *
+     * ⇒ 改成 **`可登录：…`** ✓（"可"说明是"能用的手段" ✓，不是"当前状态" ✗）；
+     * 空的时候写 **`无需登录`** ✓（比 `不需要` 更像人话 ✓）。
+     */
     fun summary(): String =
-        "ACP v$protocolVersion；认证 ${authMethods.ifEmpty { listOf("不需要") }}；会话恢复 $loadSession；" +
+        "ACP v$protocolVersion；可登录：${authMethods.ifEmpty { listOf("无需登录") }.joinToString("、")}；会话恢复 $loadSession" +
             "提示 image=$promptImage audio=$promptAudio embeddedContext=$promptEmbeddedContext"
 
     companion object {
@@ -653,3 +713,4 @@ data class AcpAgentInfo(
         }
     }
 }
+

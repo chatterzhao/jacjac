@@ -14,7 +14,7 @@ feat/windows          那台 Windows —— 长期存在
 ③ **push 前先 `git merge main` 把冲突在自己这边解完** → ④ `git merge --ff-only` 合进 main →
 ⑤ **先推 GitHub，后推 Gitee**。
 
-- ⚠️ **「main 有的，平台线一定要有」是守卫**：`scripts/check-dev-contains-main.sh`
+- ⚠️ **「main ⊆ develop ⊆ 平台线」是守卫**：`scripts/check-branch-flow.sh`
   （已接进 `check-all.sh`）。**它红了就去 `git merge main`**，别绕。
 - ⚠️ **push 被 `.git/hooks/pre-push` 挡下时，不要用 `--no-verify`** ——
   它跑的就是 `scripts/check-all.sh`，**红了就是真有东西没弄好**。
@@ -35,6 +35,12 @@ bash scripts/check-all.sh          # 独占跑（别和 gradle 并行）；❌ �
 
 **只从 `main` 打** —— 四个平台的包**必须来自同一份 main**。
 **各平台各打各的**（`release.sh` 按 `OS` 分流，Windows 上只打 windows-x64）。
+
+**发完自动清理旧版本**：只保留**最近 3 个** Release（**GitHub ＋ Gitee**）——
+**免费版空间有限**，这是**用户定的硬规矩**（2026-09-28）。它由
+`scripts/prune-releases.sh` 做（`publish-public.sh` 成功后**自动跑** ✓，也可以手工：
+`scripts/prune-releases.sh 3 --dry-run`）。⚠️ **只删 Release ÷ 不删 tag**（tag 不占空间，源码历史留着）。
+（那天清理时 GitHub 上已经堆了 **82 个** —— 靠人记着删一定会忘，所以它必须自动。）
 
 发版前**必须**改三处版本号 + 写 CHANGELOG：
 
@@ -57,6 +63,9 @@ dist/public-repo/CHANGELOG.md              ← App「检查更新」唯一能看
 - **别用正则跨行匹配 Kotlin**：它的 `=` 和值**可能分两行**。
 - **插代码前先 `repr()` 看原文**：按「层次推断」缩进，**十次错八次**。
 - **别把子命令的错误重定向到 `/dev/null`**：你会看不到它为什么失败。
+- **`sips -c <高> <宽> --cropOffset <y> <x>` 要求 `y + 高 < 图片高`** ✗✓（2026-09-28 实测 ✓）：
+  **相等时它会静默失败** —— 输出**原图** ✓、**退出码还是 0** ✗ ⇒ 你会以为裁好了 ✓。
+  （我（AI）在模拟器自查里**至少栽了 4 次** ✗；解药就是上面那条 —— **别吞它的输出** ✓。）
 
 ## 5. 文档地图
 

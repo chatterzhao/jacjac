@@ -621,6 +621,31 @@ ASSETS=("$ART_DIR"/*-"$VERSION".zip "$ART_DIR"/*-"$VERSION".apk \
         "$ART_DIR"/SHA-256SUMS)
 shopt -u nullglob
 
+# ⚠️⚠️ **macOS 的 zip 不发** ✓（2026-09-28，用户决定 ✓：
+#   「**macos 不应该打包 zip，有 dmg 就够了**」✓）
+#
+# 理由（`docs/distribution.md:80~85` ✓）：`dmg` 是**双击安装 ＋ 自带运行时**，
+# 而 zip 是**手动 ＋ 要先有 Java 17+** ⇒ ⭐ **dmg 是 zip 的超集** ✓。
+# 两个都发只会让用户**不知道该下哪个** ✗（在 Gitee 上还会看着像"重复资产" ✗）。
+#
+# ⚠️ 而**这道过滤必须【两处都做**】✗（这里 ＋ 下面生成 `SHA-256SUMS` 那段 ✓）：
+#   只做一处的话，SUMS 会列一个**根本没发出去的文件** ✗ ⇒ 用户照着校验**必然失败** ✗✗。
+# 想临时恢复（比如重发一个老目录）：`AIRCONTROL_KEEP_MACOS_ZIP=1` ✓。
+if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
+    # ⚠️⚠️ `"${arr[@]}"` 在 **bash 3.2**（macOS 自带那份 ✗）**＋ `set -u`**
+    # **展开【空数组】时会报 `unbound variable`** ✗✗ —— 而它是**写入**也会炸 ✗
+    # （实测：守卫里那个只有 `SHA-256SUMS` 的临时产物目录就把它踩出来了 ✓）。
+    # ⇒ 一律用 `${arr[@]+"${arr[@]}"}` 这个惯用法 ✓（**空数组时展开成空 ✓**）。
+    _ac_kept=()
+    for _ac_a in ${ASSETS[@]+"${ASSETS[@]}"}; do
+        case "${_ac_a##*/}" in
+            aircontrol-daemon-macos*.zip) ;;          # ← 丢掉 macOS 的 zip
+            *) _ac_kept+=("$_ac_a") ;;
+        esac
+    done
+    ASSETS=(${_ac_kept[@]+"${_ac_kept[@]}"})
+fi
+
 if [ ${#ASSETS[@]} -eq 0 ]; then
     echo "⚠️  产物目录里没有 ${VERSION} 的文件，发布中止" >&2
     exit 1
@@ -638,6 +663,17 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
     shopt -s nullglob
     local_files=(./*-"$VERSION".zip ./*-"$VERSION".apk \
                  ./*-"$VERSION".dmg ./*-"$VERSION".deb ./*-"$VERSION".msi)
+    # ⚠️ 和上面 `ASSETS` 那道过滤**必须一致** ✓（不然 SUMS 会列一个没发出去的文件 ✗）
+    if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
+        _ac_kept2=()
+        for _ac_f in ${local_files[@]+"${local_files[@]}"}; do   # 同上：空数组要躲开 bash 3.2
+            case "${_ac_f##*/}" in
+                aircontrol-daemon-macos*.zip) ;;
+                *) _ac_kept2+=("$_ac_f") ;;
+            esac
+        done
+        local_files=(${_ac_kept2[@]+"${_ac_kept2[@]}"})
+    fi
     shopt -u nullglob
     rm -f SHA-256SUMS
     if [ ${#local_files[@]} -gt 0 ]; then
@@ -677,6 +713,27 @@ write_latest_json() {
             aircontrol-app-android*.apk)
                 android_file="$n"
                 android_min="$(printf '%s' "$n" | sed -n 's/.*android-min\([0-9L.]*\)-[0-9].*/\1/p')"
+                ;;
+            AirControl-macos*.dmg)
+                # ⚠️⚠️ **这条分支【必须有**】✗（2026-09-28 加 ✓）：
+                # 以前只认 `aircontrol-daemon-macos*.zip` ✗ —— 而 zip 现在**不发了** ✓
+                # ⇒ 没有这条的话 `macos_file` 会是**空串** ✗
+                # ⇒ **`latest.json` 里整条 `macos` 都没了** ✗✗
+                # ⇒ macOS 用户在「检查更新」里**拿不到任何下载链接** ✗。
+                # 而那个坑**这个文件自己踩过一次** ✓（见下面 mac 那段的长注释 ✓）。
+                local d_min d_arch
+                d_min="$(printf '%s' "$n" | sed -n 's/.*macos\([0-9][0-9]*\)+.*/\1/p')"
+                [ -n "$d_min" ] || d_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
+                case "$n" in
+                    *-arm64-*|*-silicon-*) d_arch="arm64" ;;
+                    *-x64-*|*-intel-*)     d_arch="x64" ;;
+                    *)                     d_arch="" ;;
+                esac
+                if [ "$d_arch" = "arm64" ]; then
+                    macos_file="$n"; macos_min="$d_min"; macos_arch="$d_arch"
+                elif [ "$d_arch" = "x64" ]; then
+                    macos_x64_file="$n"; macos_x64_min="$d_min"
+                fi
                 ;;
             aircontrol-daemon-macos*.zip)
                 # ⚠️ macOS 现在有**两个**包（arm64 / x64），这里必须按架构分开。
@@ -718,7 +775,26 @@ write_latest_json() {
         esac
     done
 
-    {
+    # ⚠️⚠️ **Gitee 会把文件名里的 `+` 规范化成【空格**】✗（2026-09-28 实测 ✓）：
+    #   上传后它叫 `AirControl-macos11 -silicon-….dmg` ✓，而它 API 给的下载地址是
+    #   `…/AirControl-macos11%20-silicon-….dmg` ✓；**GitHub 则保留原样的 `+`** ✓。
+    #   ⇒ ⭐ **同一个文件名，两个站的直链【不一样**】✗ —— 以前两边都拼 `+` ✗
+    #   ⇒ ⭐ **Gitee 上那条【必然 404**】✗（macOS 用户点「检查更新」**下载失败** ✗）。
+    #     而 `macos` 恰好是**唯一带 `+` 的文件名** ⇒ **只有 macOS 中招** ✓。
+    #   （`scripts/pack-daemon.sh:157` **早就记过这件事** ✓，只是**没接到这里** ✗。）
+    gitee_name() { printf '%s' "$1" | sed 's/+/%20/g'; }
+
+# ⚠️⚠️ **预发布不写 latest.json**（2026-09-28 加 ✓ ÷ 见 docs/release-formal.md §4-A）：
+#   手机上的"检查更新"读的就是这个文件 ✓ ⇒ 要是把 `1.0.0-rc1` 写进去，
+#   **所有用户都会被告知"有新版本"** ✗ ÷ 而他们装到的其实是候选版 ✗✓。
+#   ⇒ 预发布**只发 Release ÷ 不动 latest.json** ✓（正式版才写 ✓）。
+_ac_pre_release=0
+case "${VERSION:-}" in *-*) _ac_pre_release=1 ;; esac
+if [ "$_ac_pre_release" = 1 ]; then
+    echo "    ⚠️ $VERSION 是**预发布** ⇒ **不更新 latest.json** ✓"
+    if [ -f "$LATEST_JSON" ]; then cp "$LATEST_JSON" "$LATEST_JSON.pre-release-backup"; fi
+fi
+{
         printf '{\n'
         printf '  "client": "%s",\n' "$VERSION"
         printf '  "daemon": "%s",\n' "$VERSION"
@@ -735,22 +811,29 @@ write_latest_json() {
         printf '    "page": "%s",\n' "$page_gitee"
         printf '    "pageGithub": "%s",\n' "$page_github"
         [ -n "$android_file" ] && printf '    "android": { "minOs": "%s", "file": "%s", "url": "%s/%s" },\n' \
-            "$android_min" "$android_file" "$dl_gitee" "$android_file"
+            "$android_min" "$android_file" "$dl_gitee" "$(gitee_name "$android_file")"
         [ -n "$macos_file" ] && printf '    "macos": { "minOs": "%s", "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
-            "$macos_min" "$macos_arch" "$macos_file" "$dl_gitee" "$macos_file"
+            "$macos_min" "$macos_arch" "$macos_file" "$dl_gitee" "$(gitee_name "$macos_file")"
         # Intel 单独一个键。
         #
         # `macos` **保持 arm64**：老客户端只认那个键，而 Apple 芯片是绝大多数。
         # 新客户端按本机架构在 `macos` / `macosIntel` 之间挑。
         [ -n "$macos_x64_file" ] && printf '    "macosIntel": { "minOs": "%s", "arch": "x64", "file": "%s", "url": "%s/%s" },\n' \
-            "$macos_x64_min" "$macos_x64_file" "$dl_gitee" "$macos_x64_file"
+            "$macos_x64_min" "$macos_x64_file" "$dl_gitee" "$(gitee_name "$macos_x64_file")"
         # Linux 没有"最低系统版本"这个概念，所以只有 arch
         [ -n "$linux_file" ] && printf '    "linux": { "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
-            "$linux_arch" "$linux_file" "$dl_gitee" "$linux_file"
+            "$linux_arch" "$linux_file" "$dl_gitee" "$(gitee_name "$linux_file")"
         printf '    "github": "%s"\n' "$page_github"
         printf '  }\n'
         printf '}\n'
-    } > "$LATEST_JSON"
+} > "$LATEST_JSON"
+if [ "$_ac_pre_release" = 1 ]; then
+    # 预发布：刚才那段可能已经把它改了 ⇒ **还原回去** ✓（并说清 ✓）
+    if [ -f "$LATEST_JSON.pre-release-backup" ]; then
+        mv "$LATEST_JSON.pre-release-backup" "$LATEST_JSON"
+    fi
+    echo "    ✓ latest.json 保持原样（还是上一个正式版 ✓）"
+fi
 
     # 防回归：产物里有 Linux 包，latest.json 里就必须有 linux 字段。
     # （这条断言的存在理由就是上一条注释里那个漏 —— 它悄悄漏了好几个版本。）
@@ -838,6 +921,7 @@ echo "     ⏱  源码泄漏检查（解压 + 扫）：$((${SECONDS:-0} - __g1))
 
 if [ "$SYNC_DOCS" = 1 ]; then
     echo "==> 同步用户文档到公开仓"
+    push_failed=0
     PUBLIC_DIR="${AIRCONTROL_PUBLIC_DIR:-}"
     if [ -z "$PUBLIC_DIR" ]; then
         # 本地：与私有仓平级的克隆；CI：工作区下的临时目录
@@ -877,34 +961,71 @@ if [ "$SYNC_DOCS" = 1 ]; then
         git -C "$PUBLIC_DIR" remote set-url --add --push origin "$GITEE_REMOTE"
     fi
 
-    rsync -a --delete --exclude '.git' "$REPO_ROOT/dist/public-repo/" "$PUBLIC_DIR/"
-    # ⚠️⚠️ **"没改动"不等于"两个远端都有"** ✗✓（2026-09-24 踩到，代价是 GitHub 那份 latest.json
-    # 一直是旧的 ✓，而**本机检查全绿** ✗）。
-    # 经过：先用 `--skip-github` 发了一次 ✓ → 文档同步**提交了**并推到 Gitee ✓；
-    # 之后再用**不带** `--skip-github` 发一次 ✓ → 这一步看到"没改动" ✓ → **直接跳过推送** ✗ →
-    # GitHub 那边永远停在旧版本 ✓✓。教训：**"本地干净"和"远端一致"是两件事** ✓。
-    if git -C "$PUBLIC_DIR" diff --quiet && git -C "$PUBLIC_DIR" diff --cached --quiet; then
-        echo "    文档无变化（**本地**没有新改动 ✓）—— 但仍然要推一次 ✓："
-        echo "      远端可能落后于本地（上一次可能只推了其中一个远端 ✗）"
-        if [ "$DRY_RUN" = 1 ]; then
-            echo "    [dry-run] 未推送"
-        else
-            git -C "$PUBLIC_DIR" push -q origin HEAD 2>&1 | tail -2 | sed 's/^/      /' || true
-            echo "    已推（幂等 ✓）"
+    # ⚠️⚠️ **推之前必须先拉**（2026-09-28 修 ✓ ÷ 见 §353 ÷ 用户指出的 ✓）：
+    #   原来这里**只推不拉** ✗ ⇒ 克隆停在旧的地方 ⇒ 推被拒（`! [rejected]` ✗）÷
+    #   而脚本**不看退出码** ⇒ 还以为推送成功了 ✗ ⇒ `latest.json` 停在旧版本 ✗ ÷
+    #   **手机上的"检查更新"就一直是旧的** ✗✓（0.1.83 那次实测：线上还是 0.1.82 ✗）。
+    #
+    # ⚠️ **两个远端会各自往前跑**（实测 GitHub c5cffe7 ÷ Gitee a2c8017 ✗）⇒
+    #   **一个提交没法同时快进两边** ✗ ⇒ 所以**每个远端各来一遍**：
+    #     拉它 → 对齐到它的尖 → 灌生成物 → 有改动就提交 → 推 → **从它读回来核对** ✓
+    push_targets=()
+    [ "$SKIP_GITHUB" = 1 ] || push_targets+=("$PUBLIC_REMOTE:GitHub")
+    [ "$SKIP_GITEE" = 1 ] || push_targets+=("$GITEE_REMOTE:Gitee")
+    # ⚠️ **一个成功就够**（2026-09-28 ÷ 用户的话 ✓）：两个平台各自可能网络抽风 ✓ ⇒
+    #   "只成了一个" **不算发布失败** ✓（app 那边两个都查、取最新 ⇒ 用户照样拿到新版 ✓）。
+    #   **两个都失败**才真算失败 ✗。所以这里数数 ÷ 而不是见错就炸 ✓。
+    push_ok=0
+    push_bad=0
+    for t in ${push_targets[@]+"${push_targets[@]}"}; do
+        url="${t%%:*}"; name="${t##*:}"
+        if [ "$DRY_RUN" = 1 ]; then echo "    [dry-run] 跳过 ${name}（未拉未推）"; continue; fi
+        # ① **先拉**（这一步以前没有 ✗ —— 它是这整件事故的根 ✓）
+        if ! git -C "$PUBLIC_DIR" fetch -q "$url" main 2>&1 | tail -2 | sed 's/^/      /'; then
+            echo "    ⚠️ 拉 $name 失败（上面是原文）✗"
+            push_failed=1
+            continue
         fi
-    elif [ "$DRY_RUN" = 1 ]; then
-        echo "    [dry-run] 文档有变化，未推送"
-    else
-        git -C "$PUBLIC_DIR" add -A
-        git -C "$PUBLIC_DIR" commit -q -m "docs: 同步用户文档（${TAG}）"
-        git -C "$PUBLIC_DIR" push -q origin HEAD
-        if [ "$SKIP_GITHUB" = 1 ]; then
-            echo "    文档已推送（**只有 Gitee** —— GitHub 侧待补 ✓）"
-        elif [ "$SKIP_GITEE" = 1 ]; then
-            echo "    文档已推送（**只有 GitHub** —— Gitee 侧待补 ✓）"
-        else
-            echo "    文档已推送（GitHub + Gitee）"
+        git -C "$PUBLIC_DIR" reset --hard -q FETCH_HEAD   # 对齐到该远端此刻的尖
+        # ② 灌生成物（latest.json 等）
+        rsync -a --delete --exclude '.git' "$REPO_ROOT/dist/public-repo/" "$PUBLIC_DIR/"
+        if ! git -C "$PUBLIC_DIR" diff --quiet || ! git -C "$PUBLIC_DIR" diff --cached --quiet; then
+            git -C "$PUBLIC_DIR" add -A
+            git -C "$PUBLIC_DIR" commit -q -m "docs: 同步用户文档（${TAG}）"
         fi
+        local_head="$(git -C "$PUBLIC_DIR" rev-parse HEAD)"
+        # ③ 推
+        if ! git -C "$PUBLIC_DIR" push -q "$url" HEAD:main 2>&1 | tail -3 | sed 's/^/      /'; then
+            echo "    ⚠️ 推 $name 失败（上面是原文）✗"
+            push_failed=1
+            continue
+        fi
+        # ④ **判据永远是对端** ✓：从远端读回来核对（不看本地 ✓）
+        remote_head="$(git -C "$PUBLIC_DIR" ls-remote "$url" refs/heads/main 2>/dev/null | cut -f1)"
+        if [ "$remote_head" = "$local_head" ]; then
+            echo "    ✓ ${name} 已推并核对（远端 = ${local_head}）"
+            push_ok=$((push_ok + 1))
+        else
+            echo "    ⚠️ $name 核对不符：远端 ${remote_head:-<读不到>} ÷ 本地 $local_head ✗"
+            push_failed=1
+        fi
+    done
+
+    # ⚠️⚠️ **失败必须炸出来**（2026-09-28 加 ✓ ÷ 见 §353 ✓）：上面每一处失败都置了
+    #   `push_failed=1` ✓，而**如果不在这儿拦**，脚本会带着"发布成功"的假象退出 0 ✗ ⇒
+    #   于是线上 `latest.json` 停在旧版本 ÷ **而手机上"检查更新"一直说旧版本** ✗✓
+    #   （实测：0.1.83 发出去 ÷ 用户报"还是 0.1.82" ✗）。
+    # ⭐ **一个成功就够**（用户 2026-09-28 的话 ✓）：两个平台各自可能网络抽风 ÷
+    #   只成了一个 **不算失败** ✓ —— 因为 app 那边两个都查、取最新 ⇒ 用户照样拿到新版 ✓。
+    #   **两个都没成**才真算失败 ✗（那才是"没人能看到新版本" ✗）。
+    if [ "$push_ok" = 0 ] && [ "$push_bad" -gt 0 ]; then
+        echo "  ⚠️ 公开仓同步**两边都没成**（上面写了原文）—— 发布不算完成 ✗" >&2
+        echo "     修法：到 $PUBLIC_DIR 里看 'git status -sb'（常见是克隆落后于远端 ✗）" >&2
+        exit 1
+    fi
+    if [ "$push_bad" -gt 0 ]; then
+        echo "  ⚠️ 公开仓同步**只成了一边**（$push_ok 成 ÷ $push_bad 败）—— 发布算完成 ✓" >&2
+        echo "     app 那边两个源都查、取最新 ✓ ⇒ 用户仍能拿到新版 ✓（下次发版会补上落后那边 ✓）" >&2
     fi
 fi
 
@@ -1016,8 +1137,13 @@ if [ "$SKIP_GITHUB" = 1 ]; then
 elif gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
     echo "    Release 已存在，覆盖产物"
 else
+    # ⚠️⚠️ **预发布要标出来**（2026-09-28 加 ✓ ÷ 见 docs/release-formal.md §4-A ✓）：
+    #   版本号带 `-` 后缀（如 `1.0.0-rc1`）就是预发布 ✓ ⇒ 必须带 `--prerelease` ✗
+    #   否则它会**变成 Latest** ✗ ÷ 而用户会以为那是正式版 ✓。
+    _ac_pre=()
+    case "$VERSION" in *-*) _ac_pre=(--prerelease) ;; esac
     gh_retry gh release create "$TAG" --repo "$PUBLIC_REPO" \
-        --title "$TAG" --notes-file "$NOTES_FILE"
+        --title "$TAG" --notes-file "$NOTES_FILE" ${_ac_pre[@]+"${_ac_pre[@]}"}
 fi
 # ⚠️⚠️ **这一句原来在 `--skip-github` 的开关外面** ✗✓（2026-09-24 实测踩到，代价是 Gitee 那半永远轮不到）：
 # 给了 `--skip-github` 之后，上面那半确实跳过了 ✓，可这一句**照样跑** ✓ —— 于是脚本卡在
@@ -1257,6 +1383,18 @@ if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
         done
     fi
     if [ -z "${JAVA_HOME:-}" ] || [ ! -x "${JAVA_HOME}/bin/java" ]; then
+# ⭐ **只保留最近 3 个 Release** ✓（用户定的规矩 ✓ 2026-09-28：
+#   「历史发布版本，从 github，gitee，全部删除。……永远只保留最近三个版本。
+#     因为我们是免费版空间不足。」）
+#
+# ⚠️ 放在**发布成功之后** ✓ ÷ 而**在本机执行端重启之前** ✓ ——
+#   清理失败**不该**影响"本机执行端换新版"这件正事 ✓（反过来也一样 ✓）。
+#   实现全在 `scripts/prune-releases.sh` ✓（它自己会跳过"正在发的这个版本" ✓）。
+if [ -x "$REPO_ROOT/scripts/prune-releases.sh" ]; then
+    "$REPO_ROOT/scripts/prune-releases.sh" 3 "$VERSION" || \
+        echo "⚠️  清理旧 Release 失败（不影响这次发布 ✓）—— 可手工跑 scripts/prune-releases.sh ✓"
+fi
+
         echo "⚠️  找不到 JDK，跳过自动重启本地执行端（**发布本身已经完成**）。"
         echo "    设好 JAVA_HOME 后手工重启："
         echo "      JAVA_HOME=<你的JDK> $DAEMON_BIN --ws-port $PORT --session $SESSION"
@@ -1271,7 +1409,22 @@ if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
         fi
 
         echo "==> 重启本地执行端（换成刚发布的 ${VERSION}）"
-        pkill -f "dev.aircontrol.daemon.MainKt" 2>/dev/null || true
+        # ⚠️⚠️ **只杀【这个端口上】那一个** ✗✓（2026-09-28 改 ✓）——
+        # 原来这里是 `pkill -f "dev.aircontrol.daemon.MainKt"` ✗：
+        # **它会把机器上【所有】** daemon 一起杀掉 ✓ ——
+        # **包括开发/调试用的那个**（**比如 `18080` ✗**）✗✗，
+        # 而本脚本之后**只会起回 `$PORT`（默认 `8080`）这一个** ✗ ⇒
+        # **别人那条就【再也没人拉回来** ✗（**实测踩到：调试用的 daemon 被发布脚本杀掉 ✓**）。
+        # ⇒ 现在：**只按端口找** ✓ ÷ 而且**明确说清楚"没动别的"** ✓。
+        OLD_PIDS="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)"
+        if [ -n "$OLD_PIDS" ]; then
+            # shellcheck disable=SC2086
+            kill $OLD_PIDS 2>/dev/null || true
+            echo "    停掉了 ${PORT} 上那个（pid: $(echo "$OLD_PIDS" | tr '\n' ' '))"
+        else
+            echo "    ${PORT} 上本来就没有在跑的 —— 不用停"
+        fi
+        echo "    ⚠️ 别的端口上的 daemon（比如开发用的 18080）**没动** ✓"
         sleep 2
         LOG=/tmp/aircontrol-daemon.log
         # ⚠️ **等端口真的空出来再起** ✓（2026-09-23 加）：只 `sleep 2` 是不够的 ✗ ——

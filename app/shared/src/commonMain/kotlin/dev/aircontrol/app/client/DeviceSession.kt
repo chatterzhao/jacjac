@@ -231,6 +231,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                     // 连上就取一次档案列表——用户点「+」时就不用等。
                     // 只读操作，服务端只把结果推回来，不产生任何写。
                     session.listAiProfiles()
+                    // ⚠️ **也把结构化会话的现状要一次** ✗✓（2026-09-27 加 ✓）——
+                    // 转录只在服务端内存里，而推送是纯推的 ✗：
+                    // 切后台、重开 app、断线回来之后**没人推给它** ✗ ⇒ 界面停在空态 ✓
+                    //（实测 §107 ✓）。同样只读 ✓。
+                    session.acpSync()
                 }
                 SessionState.CLOSED -> {
                     stopKeepAlive()
@@ -623,6 +628,15 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
 
     /** 看那台机器上的一个文本文件。 */
     fun fileRead(path: String) {
+        // ⚠️⚠️ **读【之前，把上一次【"**列目录 ✗"✗ 【的结果【清掉】✗✓**（2026-09-28 加 ✓ ÷ 见 §338 ✗）——
+        //   **为什么**：两个【东西【抢【面板【里【同【一【块【地方（**列表【在上 ÷ 内容【在下 ✓**）⇒
+        //   **先【列了【一个【大【目录（**实测 `docs ✗` 有 36 ✗ 项 ✓**）⇒ 【再【读【文件 ⇒
+        //   **内容【落【在【旧【列表【下面 ⇒ **用户【看【不【到 ✗**（**实测【撞到 ✓ ÷ 而【把【列表【清空【后【就【显示 ✓**）✗✗
+        //   ⇒ ⭐ **规矩：**"**一个【新【动作 ÷ 【替【换【掉【上【一个【视图 ✗"✗** ✓
+        //     （**而【那【是【产品【判断 ÷ 【不【是【技术【判断 ✓** —— **三个【候选【方案【里【它【最【可【预【测 ✓**）✓
+        fileEntries = emptyList()
+        fileListTruncated = false
+        fileListNote = ""
         if (path.isBlank()) return
         fileContent = null
         fileReadError = ""

@@ -138,6 +138,9 @@ object AirClient {
      */
     fun listAiProfiles() = active?.session?.listAiProfiles()
 
+    /** 要一份结构化会话的现状（见 AirSession.acpSync 的注释）。 */
+    fun acpSync() = active?.session?.acpSync()
+
     fun openAgent(command: String) {
         active?.let {
             it.status = "打开中：$command …"

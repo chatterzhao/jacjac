@@ -113,11 +113,21 @@ CI 那条路**保留代码、但当前不启用**。
 **触发方式**：打 tag（`git tag v0.1.0 && git push origin v0.1.0`），
 或在 Actions 页面手动跑，或本地 `scripts/release.sh`（默认也会去派发 CI）。
 
+## 1.5 只保留最近 3 个 Release（**硬规矩 ✓**）
+
+**免费版空间不足** ⇒ **每个站只留最近 3 个 Release**（用户定，2026-09-28）。
+`publish-public.sh` 发成功之后**自动**跑 `scripts/prune-releases.sh 3 <版本>` ✓；
+手工：`scripts/prune-releases.sh 3 --dry-run`（先看要删什么）。
+
+⚠️ **只删 Release ÷ 不删 tag** —— tag 不占空间，源码历史留着 ✓。
+
+---
+
 ## 2. 产物清单
 
 | 产物 | 平台 | 说明 |
 |---|---|---|
-| `aircontrol-daemon-macos11+-silicon-<ver>.zip` | macOS Apple 芯片 | **含** `libaircontrol_capture.dylib`（silicon） |
+| ~~`aircontrol-daemon-macos11+-silicon-<ver>.zip`~~ | macOS Apple 芯片 | ⚠️ **不再发**（2026-09-28 起 **macOS 只发 dmg** ✓ —— `dmg` 是**双击安装 ＋ 自带运行时**，而 zip 是**手动 ＋ 要先有 Java 17+** ⇒ **dmg 是 zip 的超集** ✓，两个都发只会让人不知道下哪个 ✗）；原本**含** `libaircontrol_capture.dylib`（silicon） |
 | `AirControl-macos11+-silicon-<ver>.dmg` | macOS Apple 芯片 | 双击安装（自带运行时 ✓）；**封条在打包时验过** ✓ |
 | ~~`…macos11+-intel…zip`~~ | macOS Intel | ⚠️ **暂时不发** ✗，见下面的说明 |
 | `aircontrol-daemon-linux-x64-<ver>.zip` | Linux x64 | 屏幕捕获走降级方案；**不含** macOS 的 dylib |
@@ -125,16 +135,27 @@ CI 那条路**保留代码、但当前不启用**。
 | `aircontrol-app-android-<ver>.apk` | Android | ⚠️ 当前是 **debug** 包，需要签名 release 包 |
 | `SHA-256SUMS` | — | 用户校验用 |
 
+> ⚠️⚠️ **Gitee 会把文件名里的 `+` 规范化成【空格**】✗（2026-09-28 实测 ✓，
+> 而 `scripts/pack-daemon.sh:157` 早就记过这件事 ✓，只是**没接到直链生成那里** ✗）：
+> 传上去叫 `AirControl-macos11 -silicon-….dmg` ✓，它 API 给的下载地址是
+> `…/AirControl-macos11%20-silicon-….dmg` ✓；**GitHub 则保留 `+`** ✓。
+> ⇒ ⭐ **同一个文件名，两个站的直链不一样** —— 所以 `publish-public.sh` 里
+> **Gitee 那条要用 `gitee_name()` 把 `+` 转成 `%20`** ✓（不然 **macOS 用户点「检查更新」必然 404** ✗，
+> 而 `macos` 恰好是唯一带 `+` 的文件名 ⇒ **只有 macOS 中招** ✓）。
+
 > ⚠️ **Windows 自 0.1.82 起只发 `.msi`，不再发 zip** ✓（2026-09-27 用户定 ✓）：
 > 那个 zip 要用户自己先装 Java 17 ✓，而 msi 把运行时带上了 ✓ ——
 > 同一个东西发两种形态，只会让人不知道该下哪个 ✗。
+> （**和上面 macOS 那条是同一个道理** ✓：`dmg` 是 zip 的超集 ⇒ 只发 dmg ✓。）
 >
 > **`.msi` 这个后缀本身就说明是 Windows** ✓ ⇒ 名字里**不带 `windows-`** ✓（冗余 ✓），只留架构 ✓：
 > `AirControl-<版本>-x64.msi` / `AirControl-<版本>-arm64.msi` ✓。
 > **架构词用 `x64` / `arm64`** ✓（不是 `amd64` / `aarch64` ✗）：那是 **Windows 这一侧**的通行叫法 ✓
 > （微软自己的 RID 就是 `win-x64` / `win-arm64` ✓，GitHub 与 winget 上的 Windows 包也都这么写 ✓）；
 > `amd64` / `aarch64` 是 Debian / Linux 那边的习惯 ✓，安在 `.msi` 上反而显得生 ✓。
->
+> ⚠️ Windows 这个名字里**没有 `+`** ✓ —— 所以上面那条 Gitee 直链的坑**不涉及它** ✓
+> （这也是"名字里少一个会变的字符"的额外好处 ✓）。
+
 > **命名**：`macos11+` 里的 `11+` 是"**大于等于 11**"（11 = Big Sur ✓）—— 别写成 `min11` ✗，
 > 那是我们自己的黑话 ✓；`silicon` / `intel` 是大家认的词 ✓。
 > 数字从原生库的 `LC_BUILD_VERSION` 里读出来 ✓，不靠人记 ✓。命名规则只有
