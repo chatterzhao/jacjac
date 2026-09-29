@@ -1536,6 +1536,14 @@ internal class ConsolePage : Pager() {
                             //   ⇒ 已改回 copy mode ✓；要看它生效，看**右上角的 `[0/n]`** ✓。
                             keyButton("历史", ctx, "") {
                                 ctx.terminalRef?.view?.enterCopyMode()
+                                // ⚠️ **必须告诉用户怎么出去** ✗✓（2026-09-29 实测查清 ✓）：
+                                //   按这个键进的是 **tmux 的 copy mode** ✓，而执行端那台 tmux 的
+                                //   `mode-keys` 是 **vi** ✗ ⇒ **ESC 退不出来** ✓（实测：
+                                //   宿主机直接 `tmux send-keys Escape` 也退不出 ✓，只有 `q` 能 ✓）。
+                                //   于是用户按了「历史」之后，App 上**没有任何一个键能出去** ✗
+                                //   —— 只能靠软键盘敲一个 q ✓（太隐晦了 ✓）。
+                                //   ⇒ 就在这里给一句 ✓（浮层，几秒后自己消失 ✓，不挡事 ✓）。
+                                ctx.notice = "已进入 tmux 翻页/复制模式 —— 按 q 退出"
                             }
                             keyButton("↵", ctx, "ENTER")
                         }
@@ -7590,6 +7598,44 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // 放到连接服务端里（见那一块）。
 
             // ══════════ 安全 ══════════
+            // ══════════ 连接诊断 ══════════
+            //
+            // ⚠️ 为什么要有这一块（2026-09-29 加 ✓）：用户报「**经常提示断开重连**」✗，
+            //   而断开归因原本**只 println 进 logcat** ✗ —— 手机在他手上，他看不到 ✓，
+            //   于是"怎么会经常断"这个问题**没有证据可查** ✗。
+            //   现在把最近几次断开的原因显示出来 ✓：他截个图，就能判是
+            //   TCP 半开 / 读循环报断 / 还是看门狗判定静默 ✓（三者修法完全不同 ✓）。
+            sectionTitle("连接诊断")
+            val drops = ctx.devices.firstOrNull()?.recentDrops.orEmpty().takeLast(4)
+            if (drops.isEmpty()) {
+                Text {
+                    attr {
+                        text("还没有断开记录 ✓（一直连着的话这里就是空的）")
+                        fontSize(11f)
+                        color(Ds.Color2.textFaint)
+                        marginTop(4f)
+                    }
+                }
+            } else {
+                Text {
+                    attr {
+                        text("最近 ${drops.size} 次断开的原因（最新在最后）：")
+                        fontSize(11f)
+                        color(Ds.Color2.textDim)
+                        marginTop(4f)
+                    }
+                }
+                drops.forEach { (_, why) ->
+                    Text {
+                        attr {
+                            text("· $why")
+                            fontSize(11f)
+                            color(Ds.Color2.textFaint)
+                            marginTop(2f)
+                        }
+                    }
+                }
+            }
             sectionTitle("安全")
             Text {
                 attr {

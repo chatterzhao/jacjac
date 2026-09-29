@@ -18690,3 +18690,165 @@ Gitee 的 v0.2.0 发布页上：
 ✅ 通知"只问一次"验证通过（标志落盘 + 冷启动不再弹 + 自动连上 ✓）
 ✅ 键行确实露在输入法上方（打字时 ESC/TAB/CTRL/方向键仍够得到 ✓）
 ```
+
+---
+
+## 三百八十一、0.2.1 **已备好、等 Windows**；另得一个"照妖镜"式的好仪器（2026-09-29）
+
+### 一、0.2.1 走到哪一步了（发到一半停在一个正当的理由上 ✓）
+
+```
+✅ release/0.2.1 已从 develop 切出 ✓，三处版本号改成 0.2.1 ✓，已推 GitHub ✓
+✅ 本机构建完成（--dry-run 只构建不发 ✓）：
+     AirControl-macos11+-silicon-0.2.1.dmg        72,302,230
+     aircontrol-daemon-linux-x64-0.2.1.zip        22,309,390
+     aircontrol-app-android-min7-0.2.1.apk         6,641,480（内含版本 0.2.1 ✓）
+✅ 精选目录 ~/ac-release-0.2.1/ 已收好这三件 ✓（按 0.2.0 的形态：**不发** macos/windows 的 zip ✗）
+✅ 守卫 19/19 ✓
+⭐ **版本元数据修复在发布产物里验证通过** ✓：那份 dmg 里
+     CFBundleShortVersionString = **0.2.1** ✓（CFBundleVersion = 2.1 保持数字 ✓）
+     ⇒ 用户装完，系统信息里**终于看得出装的是哪一版** ✓✓
+✗ **卡在 Windows**：`ssh winos-c` ⇒ `connect to host 100.98.221.122 port 22: Operation timed out`
+     `tailscale status` 明说：`… windows … **offline, last seen 10m ago**` ✓；ping 100% 丢包 ✓
+     ⇒ 机器关机/睡眠了 ✓ ⇒ **这轮打不出 msi** ✗
+⇒ 决定：**不发** ✗ —— 缺 msi 正是用户抱怨过的那件事 ✓；姿态停在"已备好、等 Windows" ✓
+  （这条"万一连不上怎么办"已经写进 `docs/cross-platform-release.md` §4.9 ✓）
+```
+
+### 二、⭐ 得到一个好得多的"照妖镜"：别再用截图猜终端状态，**直接问 tmux**
+
+```
+在宿主机上：
+  tmux list-panes -t aircontrol -F '#{pane_in_mode} #{pane_current_command}'
+  ⇒ `1 zsh` = 这个 pane **正在 copy mode** ✓；`0 zsh` = 不在 ✓
+它比"看截图里有没有黄标"可靠得多 ✓✓（我这一步之前正因为看漏黄标而误判过一次 ✗）。
+用它做的两个判定（都是**服务端证据** ✓，不是我看图猜的 ✓）：
+  ① 按 App 的「历史」键 ⇒ `pane_in_mode` **0 → 1** ✓✓
+     ⇒ **App 的按键确实能送到 tmux** ✓（连坐标也是对的 ✓）
+  ② 按 App 的虚拟 **ESC** ⇒ `pane_in_mode` **仍是 1** ✗
+     ⇒ **ESC 没能退出 copy mode** ✗（而宿主机直接 `tmux send-keys q` ⇒ 变 0 ✓，"出路"是存在的 ✓）
+⚠️ ②的原因**未查清** ✗（可能是键名映射 ✓，也可能是 tmux 对该键的处理 ✓）——常见问题：
+  用户按了「历史」进了 copy mode 之后，**用 App 的键退不出来** ✗（得靠软键盘敲 `q` ✓）。
+  下一轮用这把照妖镜查 ✓（先看 ESC 到底往 pty 里写了什么 ✓）。
+```
+
+### 三、顺带（这一轮按规矩"自己用了一遍"的部分）
+
+```
+✓ App 仍连着 ✓（「已连接 · 通用终端」＋「终端已连接 10.0.2.2:18080」✓）
+✓ 反复按「历史」进 copy mode ✓（黄标 `[0/2] → [7/2] → [9/2]` 一路走 ✓）
+✓ 用照妖镜证实按键链路通 ✓（见上）
+✗ 虚拟 ESC 退不出 copy mode（未查清 ✓，已记）
+⚠️ 我又量错一次坐标 ✗（这次是把 1360 点在**两排键中间的空隙**里 ✓）——
+   **每次输入法状态一变，键行的 y 就变** ✓ ⇒ 点之前必须重截屏重量 ✓（这条我已经记过三次了 ✗）
+```
+
+---
+
+## 三百八十二、"怎么会经常断开"——查 RustDesk 的设计 ＋ 量我们自己的 ＋ 补上"能看见原因"（2026-09-29）
+
+用户：「连接稳定性，你可以看看 rustdesk 他们是怎么设计的，之前我发现手机与电脑连接局域网都
+经常提示断开重连。」＋「还要看怎么会经常断开呢」
+
+### 一、RustDesk 怎么做的（查的是它的源码与官方讨论，不是二手说法）
+
+```
+· `src/common.rs`:  `pub const DEFAULT_KEEP_ALIVE: i32 = 60_000`   ← 保活 **60 秒**（长！）
+· `src/hbbs_http/sync.rs`: `TIME_HEARTBEAT = 15s`                 ← 对服务端心跳 15 秒
+· `src/ui/common.tis`: `var reconnectTimeout = 1000`              ← 重连**每 1 秒**试一次
+· `src/ui_session_interface.rs`: `reconnect()` 里第一句是
+    "If current session is connecting, do not reconnect."        ← **防重连风暴**
+· 传输层：`src/kcp_stream.rs` 有 KCP（可靠 UDP）＋自己的超时参数
+· `src/server/service.rs`: `HIBERNATE_TIMEOUT = 30` / `MAX_ERROR_TIMEOUT = 1000`
+参考：[rustdesk/src/common.rs](https://github.com/rustdesk/rustdesk/blob/master/src/common.rs) ／
+      [Discussion #772（"retries every second"）](https://github.com/rustdesk/rustdesk-server-pro/discussions/772) ／
+      [Client Connection & Session Lifecycle](https://deepwiki.com/nujabes226/rustdesk/2.2-client-connection-and-session-lifecycle)（本机被 429 挡了 ✗）
+```
+
+### 二、我们自己的参数（读代码，不猜）
+
+```
+`AirSession.kt`:  HEARTBEAT_INTERVAL_MS = 10_000   ← 每 **10 秒**发一个 Ping
+                  HEARTBEAT_TIMEOUT_MS  = 25_000   ← **静默 > 25 秒**才判断开（任何帧都算"活着" ✓）
+                  PING_TIMEOUT_MS       =  5_000   ← 手动测速那次等的上限
+                  backoffMs = 1 秒 起、翻倍、**封顶 10 秒** ✓；连上后 `attempt = 0` ✓ 清零
+执行端：`Main.kt:3381` **收到 Ping 会回 Pong** ✓（所以空闲链路**不会静默** ✓）
+⇒ 结论：**我们的重连节奏和 RustDesk 是同一个量级** ✓（他们 1 秒一次，我们 1 秒起、封顶 10 秒 ✓），
+  传输保活我们更勤（10 秒 vs 他们 60 秒 ✓）—— **策略层面没有明显短板** ✓。
+```
+
+### 三、⭐ 实测：在这套环境里我们**很稳**（四个真实触发条件，全部 0 次重连）
+
+```
+切后台 60 秒            ⇒ 重连 **0** 次 ✓
+回前台 20 秒            ⇒ 0 ✓
+锁屏 40 秒 / 解锁       ⇒ 0 ✓
+**长后台 + 熄屏 150 秒** ⇒ 0 ✓（而且执行端**一直在收 `<- Ping`** ✓ ⇒ socket 活着 ✓
+                            ⇒ 前台服务在干活 ✓）
+完全空闲 180 秒          ⇒ 0 ✓
+（对照：那天累计的 9 次"同一个设备重连"，时间线上对得上我**反复装 APK** 与**重启执行端** ✓
+  —— `install -r` 每次都会 force-stop ✓）
+⚠️ 所以"经常断开"**不是这套环境里能复现的** ✗ —— 它必然与**真机/真网络**有关
+  （Wi-Fi 省电、漫游、Doze、路由器 NAT 超时 ✓），我这儿复现不了 ✗，**如实说明** ✓。
+```
+
+### 四、⭐ 所以补上"能看见原因"这件事（本轮的产品改动）
+
+```
+问题：断开归因原本**只 `println` 进 logcat** ✗（`AirSession.noteDrop` ✓）——
+      手机在用户手上，他看不到 ✓ ⇒ "**怎么会经常断开**"这个问题**根本没有证据可查** ✗。
+改动：
+  · `AirSession`：新增 `recentDrops`（最近 8 条：毫秒时间戳 ＋ 那句归因 ✓）＋ `onDrop` 回调 ✓
+  · `DeviceSession`：暴露 `recentDrops` 并接线 ✓
+  · 设置页新增「**连接诊断**」块 ✓：显示最近 ≤4 条断开原因（一条都没有时写
+    「还没有断开记录 ✓（一直连着的话这里就是空的）」✓）
+判据（下一轮补验 ✗）：制造一次真断开（杀执行端 ✓）⇒ 设置页里应当出现那一条原因 ✓
+      —— 本轮**已编译已装机** ✓，但我两次点「设置」都没点中（真机 x≈1034，我点了 997 ✗）
+      ⇒ **还没亲眼看到那一块** ✗，如实记下 ✓，下一轮第一件事就是它 ✓。
+```
+
+---
+
+## 三百八十三、"ESC 退不出 copy mode"结案：**不是我们的 bug**；但补了一句"怎么出去"（2026-09-29）
+
+### 一、一行实验就分清了责任（宿主机直接对 tmux 说）
+
+```
+tmux list-panes -t aircontrol -F '#{pane_in_mode}'   ⇒ 1（在 copy mode）
+tmux send-keys -t aircontrol Escape                  ⇒ **仍是 1** ✗（ESC 退不出！）
+tmux send-keys -t aircontrol q                       ⇒ 0 ✓（q 能退出）
+tmux show-options -g mode-keys                       ⇒ **vi** ✗（不是默认的 emacs）
+⇒ ⭐ **结论：这不是我们的 bug** ✓ —— 我们的 ESC 发得对 ✓
+  （`MacHostInput.kt:935` 把 "ESC" 映射成 53 键码 ✓；终端那条路发 `b'\x1b'` ✓），
+  是**执行端那台 tmux 自己**的 `mode-keys = vi` 决定"要用 q 退出" ✓。
+```
+
+### 二、但体验上**确实是个坑**，所以补了一句提示
+
+```
+坑在哪 ✗：用户按「历史」进了 copy mode ✓ ⇒ App 上**没有任何一个键能出去** ✗
+（ESC 按 tmux 的 vi 规矩不管用 ✓，而标签「历史」也没给任何提示 ✓）
+⇒ 只能靠软键盘敲一个 `q` ✓ —— 太隐晦 ✓。
+改法（小、稳、零风险 ✓）：按「历史」时**同时**给一句浮层提示 ✓：
+   「已进入 tmux 翻页/复制模式 —— **按 q 退出**」✓
+状态：已编译、已装机 ✓。⚠️ **视觉还没验成** ✗ —— 我按的那一下没打中「历史」键
+（输入法一收，键行整体下移 ✓ —— 这是**第四次**栽在同一件事上 ✗）。
+```
+
+### 三、这一轮另外两件（都还没验成，如实记）
+
+```
+① 「连接诊断」块：上一轮加的 ✓、已装机 ✓，但**还没亲眼看到** ✗ ——
+   我三次都没把设置页打开（连上之后顶栏**没有**「设置」按钮 ✓，入口在**抽屉**里 ✓；
+   而抽屉我那两下也没点开 ✓）。下一轮换法子：直接点抽屉那个 ☰（不是键行里的 ☰ ✗）。
+② 0.2.1 仍卡在 Windows ✗（`tailscale status` 第二次看：`offline, last seen 38m ago` ✓）
+   ⇒ msi 打不出 ⇒ 按规矩**不发** ✓（姿态继续停在"已备好、等 Windows"✓）。
+```
+
+### 四、⭐ 又一条坐标教训（第四次，必须改行为）
+
+```
+**输入法一升一收，键行的 y 就会变** ✓（实测两套位置：输入法弹着时第一排 ≈1261／第二排 ≈1415；
+收起时 ≈1920／≈2075 ✓）⇒ 凡是要按虚拟键，**先截屏量当前那一套** ✓，
+不要拿上一次的数字用 ✗。这一轮我因此白按了两下 ✗。
+```

@@ -92,6 +92,14 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 存下来 ⇒ 页面一读到就立刻说真话 ✓，跟状态时序无关 ✓。
      */
     var lastAuthError: String = ""
+
+    /**
+     * **最近几次断开的原因**（最新的在最后 ✓）—— 给页面显示用 ✓。
+     *
+     * 用户的手机上看得到 ✓ ⇒ "怎么会经常断开"才有据可查 ✓
+     * （TCP 半开 / 读循环报断 / 看门狗判定静默，三者修法完全不同 ✓）。
+     */
+    var recentDrops: List<Pair<Long, String>> = emptyList()
         internal set
     var capabilities: Capabilities? = null
         private set
@@ -233,6 +241,8 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     }
 
     init {
+        // 断开归因有更新 ⇒ 页面能显示「最近为什么断」✓
+        session.onDrop = { list -> recentDrops = list }
         session.onState = { next, detail ->
             state = next
             status = detail

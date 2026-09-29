@@ -288,7 +288,26 @@ class AirSession(
         val line = "$who｜$detail"
         if (dropCause == null) dropCause = line
         println("[acp] 断开归因：$line")
+        // ⚠️ **光打 logcat 不够** ✗✓（2026-09-29 加 ✓）：
+        //   用户报"经常提示断开重连" ✓，可 `println` 只进 logcat ✗ ——
+        //   手机在他手上，他看不到 ✓；而「怎么会经常断开」这个问题，
+        //   **必须能看到"每次断在哪一步"** 才答得上来 ✓（TCP 半开？读循环报断？
+        //   还是看门狗判定静默？这三者的修法完全不同 ✓）。
+        //   ⇒ 这里留一份**最近几次**的（毫秒时间戳 + 原因 ✓），由页面显示 ✓。
+        recentDrops.add(nowMillis() to line)
+        while (recentDrops.size > 8) recentDrops.removeAt(0)
+        onDrop?.invoke(recentDrops.toList())
     }
+
+    /**
+     * 最近几次断开的归因（毫秒时间戳 ＋ 那句原因 ✓），最新的在最后 ✓。
+     *
+     * 页面把它显示出来 ✓ —— 用户的手机上看得到 ✓，截图就能当证据 ✓。
+     */
+    val recentDrops: MutableList<Pair<Long, String>> = mutableListOf()
+
+    /** 断开归因有更新时回调（页面拿来刷新 ✓）。 */
+    var onDrop: ((List<Pair<Long, String>>) -> Unit)? = null
 
     private var pendingScreenshot: CompletableDeferred<String?>? = null
 
