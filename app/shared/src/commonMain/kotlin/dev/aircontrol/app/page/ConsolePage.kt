@@ -2255,6 +2255,18 @@ internal class ConsoleCtx(private val pagerId: String) {
     fun layoutLabel(): String = if (stacked) "上下" else "左右"
     /** 配对连接串（扫码/粘贴来的）；填了它就不用手输地址、端口、PIN。 */
     var pairingText by observable("")
+
+    /**
+     * 连接串**认不出来**时贴给用户看的那句话（空 = 没问题 ✓）。
+     *
+     * ⚠️ 为什么不让它走 `status`（2026-09-29 真机实测踩到 ✓）：
+     *   我（当用户）在「连接串」面板里填了个 **6 位连接码**（执行端终端上给的就是这个 ✓）
+     *   ⇒ `parseConnectUri` 认不出来 ✓ ⇒ 原来这里只写 `status` ✗ ⇒ **屏幕上什么也没出现** ✗
+     *   （`status` 是"环境状态"，冒出来的是几秒就没的浮层 ✓）。
+     *   实测判据：点完「连接并保存」等 8 秒截图 ⇒ 顶部**一片空白、没有任何提示** ✗。
+     *   ⇒ 表单校验错误必须**贴在输入框下面、一直留着** ✓（Nielsen #9：让用户能诊断 ✓）。
+     */
+    var pairingError by observable("")
     var host by observable(DEFAULT_HOST)
     var portText by observable("8080")
     /**
@@ -3957,9 +3969,14 @@ internal class ConsoleCtx(private val pagerId: String) {
     fun pair() {
         val info = parseConnectUri(pairingText)
         if (info == null) {
-            status = "连接串认不出来，应为 aircontrol://connect?host=…&port=…#pin=…"
+            // 贴在输入框下面（一直留着 ✓），不走 status（那是几秒就没的浮层 ✗）
+            // ⚠️ 界面上这些字**不解析 Markdown** ✗ —— 别在给用户看的句子里写 `**强调**` ✓
+            //（2026-09-29 我自己踩过：第一版写了 `**整条**`，真机上把两个星号原样显示出来了 ✗）
+            pairingError = "这串认不出来。要么粘执行端打印的整条 aircontrol://connect?…，" +
+                "要么用上面的「扫码连接」或「IP 连接」。"
             return
         }
+        pairingError = ""
         // 回填到输入框，让人看得见「连的是哪儿」
         host = info.host
         portText = info.port.toString()
@@ -7408,7 +7425,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 }
                 View {
                     attr { flexDirectionRow(); alignItemsCenter(); marginTop(10f) }
-                    field("aircontrol://connect?…", ctx.pairingText, flex = 1f) { ctx.pairingText = it }
+                    field("aircontrol://connect?…", ctx.pairingText, flex = 1f) { ctx.pairingText = it; ctx.pairingError = "" }
                     actionButton(
                         label = {
                             if (ctx.connectPhase == ConnectPhase.CONNECTING) "连接中…" else "连接并保存"
@@ -7418,6 +7435,16 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                             else Ds.Color2.action
                         },
                     ) { ctx.pair() }
+                }
+                vif({ ctx.pairingError.isNotEmpty() }) {
+                    Text {
+                        attr {
+                            text(ctx.pairingError)
+                            fontSize(11.5f)
+                            color(Ds.Color2.danger)
+                            marginTop(8f)
+                        }
+                    }
                 }
             }
 
