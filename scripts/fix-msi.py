@@ -298,7 +298,44 @@ def patch_remember_dir(hdb):
     return root, old_key
 
 
-# ── ③ 报"装出来用户会看到什么" ────────────────────────────────────────────────
+# ── ③ 卸载时别递归强删整棵安装目录 ────────────────────────────────────────────
+def patch_uninstall_safety(hdb):
+    """★ 把 jpackage 那条"**卸载时递归强删整个安装目录**"去掉 ✓✓（2026-09-29 加 ✓）。
+
+    ## 它是什么、为什么会伤人（我自己踩的 ✓）
+
+    jpackage 的 msi 里有一张 `WixRemoveFolderEx` 表 ✓（`On=2` = 卸载时 ✓），
+    它照着注册表里记的那个路径（就是上面那条 `RM_RF…` ✓）**把整个目录树递归删掉** ✗ ——
+    **不管那目录里还有没有别的东西** ✓。
+
+    实测（2026-09-29 ✓）：我把应用装进 `D:\\aircontroltest`（我的临时目录 ✓，里面还有脚本和日志 ✓），
+    执行卸载 ⇒ **整个目录被清空** ✓✓（探测脚本、日志、测试用的 msi 一起没了 ✓）。
+
+    ## 为什么去掉它是对的（**收益几乎为零，代价却是删用户的文件** ✓）
+
+    * 它的本意是"升级时把旧目录清干净" ✓ —— 但**旧版本自己的卸载本来就会删掉它装的那些文件** ✓
+      （398 行 `RemoveFile` ✓，一个个都记着 ✓）；
+    * 而执行端**自己写的东西不在安装目录里** ✗✓：状态全在 `~/.aircontrol` ✓（连接码 / 设备表 /
+      日志 / tmux 配置 ✓）⇒ **安装目录里不会长出"没人认领的文件"** ✓；
+    * 去掉它之后退回**标准 MSI 语义** ✓：只删自己装的文件 ✓ ＋ 只删**空**目录 ✓
+      （jpackage 自己的 `RemoveFolder On="uninstall"` 本来就是"空了才删" ✓）。
+
+    ⇒ 唯一代价是"万一某个版本留下过没人认领的文件，它会留在那儿" ✓ —— 那比**误删用户的东西**轻得多 ✓。
+
+    ⚠️ **只删那张表里的行** ✓，**不动** `CustomAction` / `InstallExecuteSequence` ✓：
+    那个 deferred action（`WixRemoveFoldersEx`）在表为空时就是**空转** ✓
+    —— 少改一处就少一个能弄坏安装的点 ✓。
+    """
+    rows = query(hdb, "SELECT `WixRemoveFolderEx`, `Property` FROM `WixRemoveFolderEx`")
+    targets = [r[0] for r in rows if r[1].startswith("RM_RF")]
+    if not targets:
+        return None
+    for t in targets:
+        execute(hdb, f"DELETE FROM `WixRemoveFolderEx` WHERE `WixRemoveFolderEx` = '{t}'")
+    return targets
+
+
+# ── ④ 报"装出来用户会看到什么" ────────────────────────────────────────────────
 def report(hdb):
     """把用户会看到的东西逐条报出来 ✓ —— 打包脚本拿它当自检 ✓（别靠"我以为配了" ✗）。"""
     print("==> 这份 msi 装出来会是什么样")
@@ -334,6 +371,17 @@ def report(hdb):
     else:
         print("    记住安装位置：**没有** ✗（重装不会默认选中上次那个目录 ✗）")
 
+    try:
+        rf = [r for r in query(hdb, "SELECT `WixRemoveFolderEx`, `Property` FROM `WixRemoveFolderEx`")
+              if r[1].startswith("RM_RF")]
+        if rf:
+            print("    卸载清理：**会递归强删整个安装目录** ✗"
+                  "（用户把应用装进一个还有别的东西的目录 ⇒ 卸载时那些东西一起没 ✗）")
+        else:
+            print("    卸载清理：只删自己装的文件 ＋ 只删空目录 ✓（不会碰用户的别的东西 ✓）")
+    except Skip:
+        print("    卸载清理：这张表不存在 ⇒ 本来就只删自己的 ✓")
+
 
 def open_db(path, mode):
     hdb = wintypes.HANDLE()
@@ -365,6 +413,7 @@ def main():
 
     menu_target = None
     remember = None
+    uninstall = None
     try:
         try:
             menu_target = patch_menu_name(hdb, args.menu_name)
@@ -374,6 +423,10 @@ def main():
             remember = patch_remember_dir(hdb)
         except Skip as e:
             print(f"   · 记住安装位置：跳过（{e}）", file=sys.stderr)
+        try:
+            uninstall = patch_uninstall_safety(hdb)
+        except Skip as e:
+            print(f"   · 卸载安全：跳过（{e}）", file=sys.stderr)
         _check(msi.MsiDatabaseCommit(hdb), "提交")
     finally:
         msi.MsiCloseHandle(hdb)
@@ -399,6 +452,13 @@ def main():
                 print(f"       （jpackage 原来那条 key 是 {old_key} —— 带版本号，跨版本必然读空 ✗，我们一行都没动它 ✓）")
             else:
                 bad.append(f"记住安装位置读回来不对：locator={loc} appsearch={app} registry={reg}")
+        if uninstall is not None:
+            left = [r for r in query(hdb2, "SELECT `WixRemoveFolderEx`, `Property` FROM `WixRemoveFolderEx`")
+                    if r[1].startswith("RM_RF")]
+            if left:
+                bad.append(f"卸载安全那条没删干净，还剩 {left}")
+            else:
+                print(f"   ✓ 卸载时不再递归强删整个安装目录（删了 {len(uninstall)} 行，读回校验 ✓）")
         report(hdb2)
     finally:
         msi.MsiCloseHandle(hdb2)
