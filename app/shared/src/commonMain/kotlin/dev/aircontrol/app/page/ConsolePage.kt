@@ -7590,6 +7590,44 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // 放到连接服务端里（见那一块）。
 
             // ══════════ 安全 ══════════
+            // ══════════ 连接诊断 ══════════
+            //
+            // ⚠️ 为什么要有这一块（2026-09-29 加 ✓）：用户报「**经常提示断开重连**」✗，
+            //   而断开归因原本**只 println 进 logcat** ✗ —— 手机在他手上，他看不到 ✓，
+            //   于是"怎么会经常断"这个问题**没有证据可查** ✗。
+            //   现在把最近几次断开的原因显示出来 ✓：他截个图，就能判是
+            //   TCP 半开 / 读循环报断 / 还是看门狗判定静默 ✓（三者修法完全不同 ✓）。
+            sectionTitle("连接诊断")
+            val drops = ctx.devices.firstOrNull()?.recentDrops.orEmpty().takeLast(4)
+            if (drops.isEmpty()) {
+                Text {
+                    attr {
+                        text("还没有断开记录 ✓（一直连着的话这里就是空的）")
+                        fontSize(11f)
+                        color(Ds.Color2.textFaint)
+                        marginTop(4f)
+                    }
+                }
+            } else {
+                Text {
+                    attr {
+                        text("最近 ${drops.size} 次断开的原因（最新在最后）：")
+                        fontSize(11f)
+                        color(Ds.Color2.textDim)
+                        marginTop(4f)
+                    }
+                }
+                drops.forEach { (_, why) ->
+                    Text {
+                        attr {
+                            text("· $why")
+                            fontSize(11f)
+                            color(Ds.Color2.textFaint)
+                            marginTop(2f)
+                        }
+                    }
+                }
+            }
             sectionTitle("安全")
             Text {
                 attr {

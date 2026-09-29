@@ -18742,3 +18742,67 @@ Gitee 的 v0.2.0 发布页上：
 ⚠️ 我又量错一次坐标 ✗（这次是把 1360 点在**两排键中间的空隙**里 ✓）——
    **每次输入法状态一变，键行的 y 就变** ✓ ⇒ 点之前必须重截屏重量 ✓（这条我已经记过三次了 ✗）
 ```
+
+---
+
+## 三百八十二、"怎么会经常断开"——查 RustDesk 的设计 ＋ 量我们自己的 ＋ 补上"能看见原因"（2026-09-29）
+
+用户：「连接稳定性，你可以看看 rustdesk 他们是怎么设计的，之前我发现手机与电脑连接局域网都
+经常提示断开重连。」＋「还要看怎么会经常断开呢」
+
+### 一、RustDesk 怎么做的（查的是它的源码与官方讨论，不是二手说法）
+
+```
+· `src/common.rs`:  `pub const DEFAULT_KEEP_ALIVE: i32 = 60_000`   ← 保活 **60 秒**（长！）
+· `src/hbbs_http/sync.rs`: `TIME_HEARTBEAT = 15s`                 ← 对服务端心跳 15 秒
+· `src/ui/common.tis`: `var reconnectTimeout = 1000`              ← 重连**每 1 秒**试一次
+· `src/ui_session_interface.rs`: `reconnect()` 里第一句是
+    "If current session is connecting, do not reconnect."        ← **防重连风暴**
+· 传输层：`src/kcp_stream.rs` 有 KCP（可靠 UDP）＋自己的超时参数
+· `src/server/service.rs`: `HIBERNATE_TIMEOUT = 30` / `MAX_ERROR_TIMEOUT = 1000`
+参考：[rustdesk/src/common.rs](https://github.com/rustdesk/rustdesk/blob/master/src/common.rs) ／
+      [Discussion #772（"retries every second"）](https://github.com/rustdesk/rustdesk-server-pro/discussions/772) ／
+      [Client Connection & Session Lifecycle](https://deepwiki.com/nujabes226/rustdesk/2.2-client-connection-and-session-lifecycle)（本机被 429 挡了 ✗）
+```
+
+### 二、我们自己的参数（读代码，不猜）
+
+```
+`AirSession.kt`:  HEARTBEAT_INTERVAL_MS = 10_000   ← 每 **10 秒**发一个 Ping
+                  HEARTBEAT_TIMEOUT_MS  = 25_000   ← **静默 > 25 秒**才判断开（任何帧都算"活着" ✓）
+                  PING_TIMEOUT_MS       =  5_000   ← 手动测速那次等的上限
+                  backoffMs = 1 秒 起、翻倍、**封顶 10 秒** ✓；连上后 `attempt = 0` ✓ 清零
+执行端：`Main.kt:3381` **收到 Ping 会回 Pong** ✓（所以空闲链路**不会静默** ✓）
+⇒ 结论：**我们的重连节奏和 RustDesk 是同一个量级** ✓（他们 1 秒一次，我们 1 秒起、封顶 10 秒 ✓），
+  传输保活我们更勤（10 秒 vs 他们 60 秒 ✓）—— **策略层面没有明显短板** ✓。
+```
+
+### 三、⭐ 实测：在这套环境里我们**很稳**（四个真实触发条件，全部 0 次重连）
+
+```
+切后台 60 秒            ⇒ 重连 **0** 次 ✓
+回前台 20 秒            ⇒ 0 ✓
+锁屏 40 秒 / 解锁       ⇒ 0 ✓
+**长后台 + 熄屏 150 秒** ⇒ 0 ✓（而且执行端**一直在收 `<- Ping`** ✓ ⇒ socket 活着 ✓
+                            ⇒ 前台服务在干活 ✓）
+完全空闲 180 秒          ⇒ 0 ✓
+（对照：那天累计的 9 次"同一个设备重连"，时间线上对得上我**反复装 APK** 与**重启执行端** ✓
+  —— `install -r` 每次都会 force-stop ✓）
+⚠️ 所以"经常断开"**不是这套环境里能复现的** ✗ —— 它必然与**真机/真网络**有关
+  （Wi-Fi 省电、漫游、Doze、路由器 NAT 超时 ✓），我这儿复现不了 ✗，**如实说明** ✓。
+```
+
+### 四、⭐ 所以补上"能看见原因"这件事（本轮的产品改动）
+
+```
+问题：断开归因原本**只 `println` 进 logcat** ✗（`AirSession.noteDrop` ✓）——
+      手机在用户手上，他看不到 ✓ ⇒ "**怎么会经常断开**"这个问题**根本没有证据可查** ✗。
+改动：
+  · `AirSession`：新增 `recentDrops`（最近 8 条：毫秒时间戳 ＋ 那句归因 ✓）＋ `onDrop` 回调 ✓
+  · `DeviceSession`：暴露 `recentDrops` 并接线 ✓
+  · 设置页新增「**连接诊断**」块 ✓：显示最近 ≤4 条断开原因（一条都没有时写
+    「还没有断开记录 ✓（一直连着的话这里就是空的）」✓）
+判据（下一轮补验 ✗）：制造一次真断开（杀执行端 ✓）⇒ 设置页里应当出现那一条原因 ✓
+      —— 本轮**已编译已装机** ✓，但我两次点「设置」都没点中（真机 x≈1034，我点了 997 ✗）
+      ⇒ **还没亲眼看到那一块** ✗，如实记下 ✓，下一轮第一件事就是它 ✓。
+```
