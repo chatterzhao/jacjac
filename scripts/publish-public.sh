@@ -784,7 +784,17 @@ write_latest_json() {
     #   （`scripts/pack-daemon.sh:157` **早就记过这件事** ✓，只是**没接到这里** ✗。）
     gitee_name() { printf '%s' "$1" | sed 's/+/%20/g'; }
 
-    {
+# ⚠️⚠️ **预发布不写 latest.json**（2026-09-28 加 ✓ ÷ 见 docs/release-formal.md §4-A）：
+#   手机上的"检查更新"读的就是这个文件 ✓ ⇒ 要是把 `1.0.0-rc1` 写进去，
+#   **所有用户都会被告知"有新版本"** ✗ ÷ 而他们装到的其实是候选版 ✗✓。
+#   ⇒ 预发布**只发 Release ÷ 不动 latest.json** ✓（正式版才写 ✓）。
+_ac_pre_release=0
+case "${VERSION:-}" in *-*) _ac_pre_release=1 ;; esac
+if [ "$_ac_pre_release" = 1 ]; then
+    echo "    ⚠️ $VERSION 是**预发布** ⇒ **不更新 latest.json** ✓"
+    if [ -f "$LATEST_JSON" ]; then cp "$LATEST_JSON" "$LATEST_JSON.pre-release-backup"; fi
+fi
+{
         printf '{\n'
         printf '  "client": "%s",\n' "$VERSION"
         printf '  "daemon": "%s",\n' "$VERSION"
@@ -816,7 +826,14 @@ write_latest_json() {
         printf '    "github": "%s"\n' "$page_github"
         printf '  }\n'
         printf '}\n'
-    } > "$LATEST_JSON"
+} > "$LATEST_JSON"
+if [ "$_ac_pre_release" = 1 ]; then
+    # 预发布：刚才那段可能已经把它改了 ⇒ **还原回去** ✓（并说清 ✓）
+    if [ -f "$LATEST_JSON.pre-release-backup" ]; then
+        mv "$LATEST_JSON.pre-release-backup" "$LATEST_JSON"
+    fi
+    echo "    ✓ latest.json 保持原样（还是上一个正式版 ✓）"
+fi
 
     # 防回归：产物里有 Linux 包，latest.json 里就必须有 linux 字段。
     # （这条断言的存在理由就是上一条注释里那个漏 —— 它悄悄漏了好几个版本。）
@@ -1120,8 +1137,13 @@ if [ "$SKIP_GITHUB" = 1 ]; then
 elif gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
     echo "    Release 已存在，覆盖产物"
 else
+    # ⚠️⚠️ **预发布要标出来**（2026-09-28 加 ✓ ÷ 见 docs/release-formal.md §4-A ✓）：
+    #   版本号带 `-` 后缀（如 `1.0.0-rc1`）就是预发布 ✓ ⇒ 必须带 `--prerelease` ✗
+    #   否则它会**变成 Latest** ✗ ÷ 而用户会以为那是正式版 ✓。
+    _ac_pre=()
+    case "$VERSION" in *-*) _ac_pre=(--prerelease) ;; esac
     gh_retry gh release create "$TAG" --repo "$PUBLIC_REPO" \
-        --title "$TAG" --notes-file "$NOTES_FILE"
+        --title "$TAG" --notes-file "$NOTES_FILE" ${_ac_pre[@]+"${_ac_pre[@]}"}
 fi
 # ⚠️⚠️ **这一句原来在 `--skip-github` 的开关外面** ✗✓（2026-09-24 实测踩到，代价是 Gitee 那半永远轮不到）：
 # 给了 `--skip-github` 之后，上面那半确实跳过了 ✓，可这一句**照样跑** ✓ —— 于是脚本卡在
