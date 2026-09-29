@@ -114,6 +114,54 @@ class ReleaseFeedNetworkTest {
         assertEquals("0.1.10", ReleaseFeed.fetchVia(source, Proxy.NO_PROXY))
     }
 
+    /**
+     * ⚠️⚠️ **预发布不能当"最新"** ✗✓（2026-09-29 线上实测抓到的真 bug ✓）。
+     *
+     * 现场：本机执行端的 `/update` 回的是
+     * `{"version":"0.2.0-rc1","source":"gitee",…}` ✗ —— 而正式版 `0.2.0` **早就发出去了** ✓。
+     *
+     * 根因有**两层**（这条用例把两层都钉住 ✓）：
+     *  ① Gitee 的数组按「最旧在前」⇒ 顺序是 `v0.1.83, v0.2.0-rc1, v0.2.0` ✓；
+     *  ② 旧的 [compareVersions] 把 `0.2.0-rc1` 与 `0.2.0` 判成**相等** ✓
+     *     （第 4 段 `rc1` 转不成数字 ⇒ 按 0 算 ⇒ 两边都是 0 ✓），
+     *     而 `maxWith` 遇到相等**保留先出现的那个** ✓ ⇒ rc1 胜出 ✗。
+     * ⇒ 后果（用户视角）：**0.1.83 的用户点「检查更新」，被告知最新版是个 rc** ✗
+     *   （`release-formal.md §4-A` 明明定了「预发布不能变成 Latest」✓，而这条 API 路没被那条覆盖 ✗）。
+     *
+     * 现在的规矩 ✓：主段相同 ⇒ **没有后缀的更大**（`0.2.0 > 0.2.0-rc1` ✓）；
+     * 且挑"最新"时**整体跳过预发布** ✓（与 GitHub `/releases/latest` 的语义一致 ✓）。
+     */
+    @Test
+    fun `正式版与 rc 同在时，最新是正式版（rc 不能胜出）`() {
+        val (source, _) = localSource(
+            """[{"tag_name":"v0.1.83"},{"tag_name":"v0.2.0-rc1"},{"tag_name":"v0.2.0"}]"""
+        )
+        assertEquals("0.2.0", ReleaseFeed.fetchVia(source, Proxy.NO_PROXY))
+    }
+
+    /** 预发布**混在中间**也一样（不是靠顺序碰运气 ✓）。 */
+    @Test
+    fun `rc 排在最后也不能当最新`() {
+        val (source, _) = localSource(
+            """[{"tag_name":"v0.2.0"},{"tag_name":"v0.1.83"},{"tag_name":"v0.2.0-rc1"}]"""
+        )
+        assertEquals("0.2.0", ReleaseFeed.fetchVia(source, Proxy.NO_PROXY))
+    }
+
+    /**
+     * 只有预发布时**不许**拿它顶替 —— 返回 null，让调用方接着试下一个源 ✓
+     * （下一个源是 GitHub 的 `/releases/latest`，它本来就**不含预发布** ✓；
+     *  再往后是 `latest.json`，发布脚本对预发布**不写**它 ✓ ⇒ 三条路的口径这才一致 ✓）。
+     */
+    @Test
+    fun `只剩预发布时返回 null，不拿 rc 顶替最新`() {
+        val (source, _) = localSource("""[{"tag_name":"v0.2.0-rc1"},{"tag_name":"v0.2.0-rc2"}]""")
+        assertTrue(
+            ReleaseFeed.fetchVia(source, Proxy.NO_PROXY).isNullOrBlank(),
+            "只剩预发布 ⇒ 该返回 null（实际 ${ReleaseFeed.fetchVia(source, Proxy.NO_PROXY)}）",
+        )
+    }
+
     @Test
     fun `服务器不在也能干净地返回 null，不抛`() {
         // 关掉一个端口上的监听，制造"连不上"

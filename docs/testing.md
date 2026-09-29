@@ -19131,3 +19131,113 @@ $ ./scripts/check-gitee-asset-skip.sh
 · 本轮动的：scripts/lib-gitee-assets.sh（新）✓ / scripts/check-gitee-asset-skip.sh（新）✓ /
   scripts/publish-public.sh（接线 ✓）/ scripts/check-all.sh（接守卫 ✓）
 ```
+
+---
+
+## 三百九十、⭐ 线上抓到一个真 bug：**执行端把 `0.2.0-rc1` 当成"最新版"**（2026-09-29）
+
+### 一、怎么发现的（顺着上一条"核对公开仓"往下问，就问出来了）
+
+```
+$ curl -sS http://127.0.0.1:18080/update
+{"version":"0.2.0-rc1","source":"gitee","apkReady":false,"apk":"/aircontrol.apk","apkVersion":""}
+                     ^^^^^^^^^^ ★ 最新版**早就不是 rc 了**（0.2.0 正式版已发布 ✓）
+```
+
+⭐ 这条是**执行端 `/update` 的真实回答** ✓（App 点「检查更新」时**第一个问的就是它** ✓）——
+也就是说：**一个还在 0.1.83 的用户，会被告知"最新版是 0.2.0-rc1"** ✗。
+
+### 二、根因（两层，都在一行代码里）
+
+```
+Gitee 的 releases 数组实测顺序（`curl …/releases?per_page=20` ✓）：
+    ['v0.1.83', 'v0.2.0-rc1', 'v0.2.0']      ← **最旧在前**（这点早有注释 ✓）
+
+① 数组顺序不可信 ⇒ 代码自己比版本号挑最大 ✓（这步没错 ✓）
+② 而旧的 `compareVersions` 是 `split('.', '-')` 逐段转数字 ✓：
+     0.2.0-rc1 → [0,2,0,"rc1"] → "rc1" 转不成数字 ⇒ **按 0 算** ✗
+     0.2.0     → [0,2,0]
+   ⇒ 第 3 段之后 x=y=0 ⇒ **判成"相等"** ✗
+③ `maxWith` 遇到相等**保留先出现的那个** ✗ ⇒ `0.2.0-rc1` 胜出 ✗✓
+```
+
+⇒ 用户视角的后果：**被推去做预发布版的用户** ✗ ——
+而项目自己的规矩（`docs/release-formal.md` §4-A）写的是「**预发布不能变成 Latest**」✓，
+只是那条规矩当时**只覆盖了 `latest.json` 那条路** ✗（发布脚本对预发布不写它 ✓），
+**API 这条路（Gitee 数组 / GitHub 对象）从来没被那条规矩覆盖** ✗✓。
+
+### 三、改法与判据
+
+```
+改法（两边同一份规则 ✓，App 与执行端各有一份实现、本来就要求一致 ✓）：
+ ① `compareVersions` 按 semver ✓：主段相同 ⇒ **没有后缀的更大**（0.2.0 > 0.2.0-rc1 ✓）；
+    后缀之间也排（`beta.1` < `rc1` < `rc2` ✓；数字 < 字母 ✓）
+ ② 新增 `pickLatestTag()` / 执行端同款过滤 ✓：挑"最新"时**整体跳过预发布** ✓，
+    **只剩预发布 ⇒ 返回 null** ✓（交给下一个源 ✓）——
+    这才和另外两条路的口径对上 ✓（GitHub `/releases/latest` 不含预发布 ✓；
+    `latest.json` 对预发布不写 ✓）。
+```
+
+**判据 ①（该红会红）** —— 先把用例写出来、在旧代码上跑：
+
+```
+$ ./gradlew :daemon:test --tests '*ReleaseFeedNetworkTest'
+ReleaseFeedNetworkTest > 正式版与 rc 同在时，最新是正式版（rc 不能胜出）() FAILED
+ReleaseFeedNetworkTest > 只剩预发布时返回 null，不拿 rc 顶替最新() FAILED
+10 tests completed, 2 failed          ← ★ 两条新用例红 ✓（= bug 的真实在 ✓）
+```
+
+**判据 ②（修完全绿）**：
+
+```
+$ ./gradlew :daemon:test --tests '*ReleaseFeedNetworkTest'      ⇒ BUILD SUCCESSFUL ✓
+    TEST-…ReleaseFeedNetworkTest.xml: tests=10 failures=0 ✓
+$ ./gradlew -p app :shared:testDebugUnitTest --tests '*UpdateVersionTest'
+    ⇒ BUILD SUCCESSFUL ✓；TEST-…UpdateVersionTest.xml: tests=9 failures=0 ✓（9 条全跑 ✓，不是零匹配 ✓）
+```
+
+**判据 ③（端到端，用真实网络）** —— 临时探针（跑完就删 ✓，没提交 ✓）：
+
+```
+[tmp-live] /update 现在会回：version=0.2.0 source=gitee ✓✓
+```
+
+⇒ 同一个真实 Gitee 响应，**改之前**挑出 `0.2.0-rc1` ✗、**改之后**挑出 `0.2.0` ✓。
+
+**判据 ④（新增守卫：两份实现不许漂移）** —— 这个函数**在两边各有一份** ✓
+（执行端 `ReleaseFeed.kt` / App `Updater.kt`，跨 Gradle 工程、共享不了代码 ✓），
+而**两份回答会同时摆到用户面前** ✓（先问执行端、问不到才自查 ✓）⇒
+漂移了就会"随执行端在不在而变" ✗。新增 `scripts/check-version-parity.sh` ✓
+（规范化后逐行比函数体 ✓：去掉注释/缩进，并把 `internal`/`private` 这类可见性归一 ——
+比的是**规则**不是排版 ✓）：
+
+```
+$ ./scripts/check-version-parity.sh
+  ✅ compareVersions：两份规则一致（24 行规范化后逐行相同 ✓）
+  ✅ splitVersion：两份规则一致（4 行 ✓）
+$ ./scripts/check-version-parity.sh --selftest        ← 判据自测（防"永远绿的摆设"✓）
+  ✅ 故意改坏 compareVersions ⇒ 报出了差异 ✓
+  ✅ 函数找不到 ⇒ 会被报红（不是静悄悄放过）✓
+⭐ **该红会红**还拿真代码验了一次 ✓：把 App 那份的 `if (preA.isEmpty()) return 1`
+  改成 `return 0` ⇒ 守卫当场报红 ✓ 并打出
+  `-if (preA.isEmpty()) return 1 / +if (preA.isEmpty()) return 0` ✓✓（随后已还原 ✓）。
+```
+
+### 四、顺带说明（为什么不是"把预发布也允许"）
+
+```
+· 用户看到的字是「有新版本 X（当前 Y）· 来自执行端」✓ ⇒ 报 rc 就是**在让用户装 rc** ✗；
+· 而 `apkReady && apkVersion == version` 时 App 会**直接给执行端那个 APK 的直链** ✓ ——
+  本轮实测 `apkReady:false` ✓（所以当下只是**说错版本** ✓，还没到"装错包" ✓），
+  但只要执行端哪天缓存了 rc 的 APK，就会真的把 rc 递出去 ✗ ⇒ 这条必须现在就修 ✓。
+```
+
+### 五、状态
+
+```
+· 0.2.1：仍等 Windows ✓（`tailscale status`：`windows … offline, last seen 1h ago` ✓）
+· 本轮动的：daemon/…/ReleaseFeed.kt ✓ / app/…/update/Updater.kt ✓ /
+  daemon/…/ReleaseFeedNetworkTest.kt（+3 条 ✓）/ app/…/update/UpdateVersionTest.kt（新，9 条 ✓）/
+  scripts/check-version-parity.sh（新守卫 ✓，已接进 check-all.sh ✓）
+· 守卫：全量 20 项 ✅（含本轮新增的两条：Gitee 附件名 ✓、版本号两份不漂移 ✓）
+```
