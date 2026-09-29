@@ -1416,6 +1416,11 @@ fi
         # 而本脚本之后**只会起回 `$PORT`（默认 `8080`）这一个** ✗ ⇒
         # **别人那条就【再也没人拉回来** ✗（**实测踩到：调试用的 daemon 被发布脚本杀掉 ✓**）。
         # ⇒ 现在：**只按端口找** ✓ ÷ 而且**明确说清楚"没动别的"** ✓。
+        # ⚠️ **优先用 `daemon stop`**（2026-09-28 改）✗✓：它会读 `service.pid`（服务自己的自述）
+        #   ⇒ **只停我们那一个** ✓。原来用 `lsof -tiTCP:$PORT | kill` ✗ —— 那会**误杀
+        #   任何**占用这个端口的别的进程 ✓（用户机器上那个端口未必只属于我们 ✓）。
+        #   读不到记录（比如第一次、或手起的）才退回按端口找 ✓。
+        "$DAEMON_BIN" stop --home "${AIRCONTROL_HOME:-$HOME/.aircontrol}" >/dev/null 2>&1 || true
         OLD_PIDS="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)"
         if [ -n "$OLD_PIDS" ]; then
             # shellcheck disable=SC2086

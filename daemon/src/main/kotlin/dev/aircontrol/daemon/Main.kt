@@ -3853,7 +3853,12 @@ fun main(args: Array<String>) {
     // 而它们写进去就是**往服务的日志里掺别人的话** ✗（实测：点一次「主面板」，
     // service.log 里就多几行管理端的输出 ✓ —— 看日志的人会以为是服务说的 ✓）。
     if (args.getOption("--log").isNullOrBlank() && !args.contains("--no-default-log") &&
-        args.firstOrNull() != "admin" && args.firstOrNull() != "setup" && args.firstOrNull() != "deps"
+        args.firstOrNull() != "admin" && args.firstOrNull() != "setup" && args.firstOrNull() != "deps" &&
+        // ⚠️ **只读子命令也要排除** ✗✓（2026-09-28 实测）：跑几次 `status` / `stop` 之后，
+        // 服务自己那份 `service.log` 里混进了一堆自己的输出
+        //（实测：「not running（…）」连着三行 ✓）—— 排障时"日志里是谁说的话"最要紧，
+        // 掺进去就分不清了 ✓（和上面 admin/setup/deps 是同一条理由 ✓）。
+        args.firstOrNull() != "status" && args.firstOrNull() != "stop"
     ) {
         val file = InstanceHome.file(dev.aircontrol.daemon.desktop.DesktopAdmin.SERVICE_LOG_NAME)
         if (LogTee.install(file)) {
@@ -3971,6 +3976,86 @@ fun main(args: Array<String>) {
                 kotlin.system.exitProcess(1)
             }
         }
+    }
+
+    // ── `--dev`：调试/测试模式 ⇒ **父进程没了就自己退出**（不留进程）──────
+    //
+    // 用户 2026-09-28 的原话：「**后台默认，调试或测试模式，自动收进程等**……
+    // **因为他要防止进程泄露**」✓
+    // 设计写在 `docs/daemon-lifecycle.md` §1：后台（默认，关终端不停）／前台（关终端就停）／
+    // **调试测试（父死即退 ＋ 可选 TTL）** ✓
+    //
+    // ⚠️ **必须显式开**（`--dev` 或 `AIRCONTROL_DEV=1`）✗ —— 不能默认开：
+    //   用 `nohup daemon &` 起的时候，**父进程就是那个马上要退出的 shell** ✗
+    //   ⇒ 默认开的话，正式那个执行端会**刚起来就自杀** ✓（那比泄露还糟 ✗）。
+    if (args.contains("--dev") || System.getenv("AIRCONTROL_DEV") == "1") {
+        val parentPid = ProcessHandle.current().parent().map { it.pid() }.orElse(-1L)
+        if (parentPid > 0) {
+            Thread {
+                while (true) {
+                    Thread.sleep(2_000)
+                    val alive = ProcessHandle.of(parentPid).map { it.isAlive }.orElse(false)
+                    if (!alive) {
+                        System.err.println(
+                            "[daemon] --dev：父进程 $parentPid 已经不在了 ⇒ 自己退出（不留进程）",
+                        )
+                        kotlin.system.exitProcess(0)
+                    }
+                }
+            }.apply { isDaemon = true; name = "dev-parent-watch" }.start()
+            println("[daemon] --dev：父进程 $parentPid 一退出，我也会退出（调试模式，不留进程）")
+        }
+        // 可选：到点自己退（给"跑一会儿就收"的测试用）
+        args.getOption("--ttl")?.toLongOrNull()?.let { sec ->
+            if (sec > 0) {
+                Thread {
+                    Thread.sleep(sec * 1000)
+                    System.err.println("[daemon] --ttl ${sec}s 到点 ⇒ 自己退出")
+                    kotlin.system.exitProcess(0)
+                }.apply { isDaemon = true; name = "dev-ttl" }.start()
+                println("[daemon] --ttl：${sec} 秒后自己退出")
+            }
+        }
+    }
+
+    // ── `stop`：把这个 home 里那个执行端停掉 ──────────────────────────
+    //
+    // 为什么必须有它（用户 2026-09-28：「**防止进程泄露**」）：
+    // 之前"停服务"只有两条路 —— 桌面窗口里点一下 ✓，或者自己去 `ps` 找到 pid 再 `kill` ✗。
+    // 而**发布脚本**要"每次打包后重启正式那个" ✓ ⇒ 没有一句能脚本化的停服命令，
+    // 就只能靠 `lsof -tiTCP:8080 | xargs kill` 这种写法 ✗ —— 那会误杀**别的**占用该端口的进程 ✓。
+    // 现在：读 `service.pid`（那是服务自己写的自述）⇒ **只停它自己** ✓。
+    if (args.firstOrNull() == "stop") {
+        args.getOption("--home")?.let { h ->
+            InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
+        }
+        val pidFile = InstanceHome.file(dev.aircontrol.daemon.desktop.ServiceStatus.FILE_NAME)
+        val rec = dev.aircontrol.daemon.desktop.ServiceStatus.read(pidFile)
+        if (rec == null) {
+            println("not running（没有 ${pidFile}）")
+            kotlin.system.exitProcess(1)
+        }
+        if (!dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec.pid)) {
+            // 记录还在、进程没了 ⇒ 这是**过期记录**，顺手清掉（不然下次 status 会说"stale"）
+            runCatching { pidFile.delete() }
+            println("stale pid=${rec.pid} —— 进程已经不在，记录已清掉")
+            kotlin.system.exitProcess(1)
+        }
+        // 先礼：SIGTERM，给它时间自己收尾（关连接、写日志、退 tmux 子进程）
+        ProcessHandle.of(rec.pid).ifPresent { it.destroy() }
+        var waited = 0
+        while (dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec.pid) && waited < 10_000) {
+            Thread.sleep(200)
+            waited += 200
+        }
+        if (dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec.pid)) {
+            // 后兵：10 秒还不退 ⇒ 强杀，并且**如实说**（别让人以为它是自己退的）
+            ProcessHandle.of(rec.pid).ifPresent { it.destroyForcibly() }
+            println("强杀 pid=${rec.pid}（它 10 秒内没自己退）")
+        } else {
+            println("已停 pid=${rec.pid} port=${rec.port} version=${rec.version.ifBlank { "未知" }}")
+        }
+        kotlin.system.exitProcess(0)
     }
 
     val port = args.getOption("--ws-port")?.toIntOrNull() ?: 8080

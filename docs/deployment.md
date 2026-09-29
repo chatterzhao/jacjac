@@ -133,6 +133,12 @@ cd aircontrol-phase0/app
 命令行里看状态（脚本里也能用）：
 
 ```bash
+# 停掉这个 home 里的那个执行端（先 SIGTERM，10 秒不退才强杀；退出码 0=停成功 / 1=本来就没在跑）
+daemon stop --home ~/.aircontrol
+
+# 调试/测试模式：父进程一退出，它自己就退（**不留进程**）；也可给 --ttl <秒> 到点自退
+daemon --home /tmp/scratch --ws-port 18099 --dev --ttl 600
+
 daemon status --home ~/.aircontrol
 #   running pid=12345 port=8080 version=0.1.68   → 退出码 0
 #   not running                                  → 退出码 1
