@@ -271,6 +271,92 @@ git push origin develop
 
 ---
 
+## 4.9 ⭐ CI 没就位时的标准动作（**远程把 Windows 那份打出来**）
+
+> 用户 2026-09-29 的要求原话：
+> 「**你看要 windows 打包 Windows，你看是哪一步你需要 ssh winos-c，之后在 D 盘 code 目录下的
+> aircmd 目录内拉哪个分支，然后执行打包 msi，之后你用局域网地址发回来，然后一起发布到
+> github、gitee 上。写成一个规范流程，以后只要 CI 没有就位就这样干**」
+> ＋「**按 gitflow 规范来哦**」
+
+**这一节就是那句话的可执行版** ✓ —— CI 一旦就位，这一节整段作废、回到 tag 触发即可 ✓。
+
+### 前提（那台机器长什么样，实测）
+
+```
+ssh 别名     winos-c                （~/.ssh/config 里：100.98.221.122 / 用户 chatterzhao / 密钥 id_ed25519_win）
+仓库目录     D:\code\aircmd
+它那边的远端 origin = git@github.com:chatterzhao/jacjac.git
+             gitee  = git@gitee.com:zhaoquan/jacjac.git
+             ⚠️ 与 Mac 那边名字**不一样**（Mac 是 origin / gitee-mac）⇒ 命令别照抄错的 ✗
+⚠️ 中文乱码  ssh 过去默认是 GBK ⇒ 中文输出会变成 `ͨ��` ✗。
+             所以：**要么只发英文命令/看英文输出**，要么先 `chcp 65001` ✓
+             （项目里 `scripts/check-child-io-charset.sh` 管的就是这一类 ✓）。
+```
+
+### 标准动作（六步，一格都不用想）
+
+```bash
+# ── ① 在 Mac 上冻结（gitflow）────────────────────────────────
+git fetch origin --prune
+git checkout -b release/0.2 develop          # 从 develop 切，不是从 main
+scripts/bump-version.sh 0.2.0                # 一次改三处版本号
+git commit -am "release: 0.2.0"
+git push origin release/0.2 && git push gitee-mac release/0.2
+
+# ── ② 让 Windows 那台拿到同一个提交（ssh 过去）──────────────
+ssh winos-c "powershell -NoProfile -Command \"cd D:\code\aircmd; git fetch origin --prune; git checkout release/0.2; git log --oneline -1\""
+
+# ── ③ 在那边**只构建**（--dry-run = 到此为止，不发布）────────
+ssh winos-c "powershell -NoProfile -Command \"cd D:\code\aircmd; bash scripts/check-all.sh; scripts/release.sh 0.2.0 --dry-run --with-installer\""
+#   产物：D:\code\aircmd\build\release\AirControl-0.2.0-x64.msi  ＋ SHA-256SUMS
+
+# ── ④ 把 msi 用局域网地址收回来（在 Mac 上拉，不用那边推）────
+mkdir -p ~/ac-release-0.2.0
+scp winos-c:'D:/code/aircmd/build/release/AirControl-0.2.0-x64.msi' ~/ac-release-0.2.0/
+#   ⚠️ 走 Tailscale（100.x）也行；同一 Wi-Fi 时可以直接用那边的**局域网地址**更快 ✓
+
+# ── ⑤ Mac 这边也只构建，然后把产物收进**同一个目录** ────────
+git checkout release/0.2
+bash scripts/check-all.sh
+scripts/release.sh 0.2.0 --dry-run --app <APK 路径>
+cp build/release/AirControl-macos11+-silicon-0.2.0.dmg \
+   build/release/aircontrol-daemon-linux-x64-0.2.0.zip \
+   build/release/aircontrol-app-android-min7-0.2.0.apk \
+   build/release/SHA-256SUMS  ~/ac-release-0.2.0/
+
+# ── ⑥ 在那个目录上**只发一次** ⇒ 同时写 GitHub + Gitee 的公开仓 ──
+scripts/publish-public.sh 0.2.0 --dir ~/ac-release-0.2.0
+#   然后核对：GitHub/Gitee 的 **aircontrol** 仓库（不是 jacjac ✗）附件齐不齐、
+#   latest.json 指的版本对不对、手机「检查更新」说不说新版本 ✓
+```
+
+### 三个必须记住的判据
+
+```
+① **两台打的是同一个提交** ✓ —— 所以②里必须 `git checkout release/0.2` 并核对 `git log -1` ✓
+② **一次发布** ✓ —— 两台都带 `--dry-run` ✓；`--with-installer` 表示"这一版必须有安装器"，
+   打不出来就**当场失败** ✓（免得悄悄少一个包 ✗）
+③ **核的是公开仓 `aircontrol`** ✓，不是源码仓 `jacjac` ✗（用户特意强调过 ✓）
+```
+
+### Gitee 令牌从哪来（本机实测）
+
+```
+发布脚本读 `GITEE_ACCESS_TOKEN` ✓（`check-release-assets.sh` / `prune-releases.sh` 都用它 ✓）。
+本机的**单一来源**是 `~/.config/freely/credentials.env` ✓（那是另一个项目的凭据文件 ✓，
+`publish-public.sh` 会提示"令牌取自那里" ✓）。
+
+⭐ 2026-09-29 起，`~/.zshrc` 末尾**追加了一段带保护的导出** ✓：
+  · 只读那一个变量、**不复制明文** ✓（那个文件一改，跟着变 ✓）
+  · 已有值**不覆盖** ✓；文件不在**安静跳过** ✓（不动任何现有配置 ✓）
+  · 追加前已备份 `~/.zshrc.bak-<时间戳>` ✓
+  · 同时把那个凭据文件的权限从 644 收到 **600** ✓（里面是密钥 ✓）
+判据：新开一个交互 shell，`echo ${#GITEE_ACCESS_TOKEN}` ⇒ **32** ✓（不打印明文 ✓）。
+```
+
+---
+
 ## 5. 急修（`hotfix`）
 
 ```bash
