@@ -281,6 +281,25 @@ git push origin develop
 
 **这一节就是那句话的可执行版** ✓ —— CI 一旦就位，这一节整段作废、回到 tag 触发即可 ✓。
 
+### ⭐ 方向（**这条最容易搞反，先说死**）
+
+```
+        ┌──────────── 永远是 Mac 连 Windows ────────────┐
+        │  Mac 上执行：ssh winos-c …                    │
+        │  Windows **不主动连 Mac** ✗（也不往 Mac 推东西 ✗）│
+        └───────────────────────────────────────────────┘
+
+  ⭐ 谁打什么（两台各打各的，**最后只发一次**）：
+
+    这台 Mac（macOS）   →  AirControl-macos11+-silicon-<版本>.dmg     （macOS 安装包）
+                        →  aircontrol-daemon-linux-x64-<版本>.zip    （**Linux 包也归这台 Mac 打** ✓）
+                        →  aircontrol-app-android-min7-<版本>.apk    （Android）
+    那台 Windows        →  AirControl-<版本>-x64.msi                 （Windows 安装包，**只能在 Windows 上打** ✓）
+
+  ⚠️ 所以：**Linux 不是"Linux 机器打的"，是 Mac 上打出来的** ✓（jpackage/交叉打包在这台就能出 ✓）。
+  ⚠️ 而 Windows 的 msi **必须在 Windows 上打**（jpackage 不能交叉编 ✓）⇒ 才有了下面②③两步。
+```
+
 ### 前提（那台机器长什么样，实测）
 
 ```
@@ -311,7 +330,7 @@ ssh winos-c "powershell -NoProfile -Command \"cd D:\code\aircmd; git fetch origi
 ssh winos-c "powershell -NoProfile -Command \"cd D:\code\aircmd; bash scripts/check-all.sh; scripts/release.sh 0.2.0 --dry-run --with-installer\""
 #   产物：D:\code\aircmd\build\release\AirControl-0.2.0-x64.msi  ＋ SHA-256SUMS
 
-# ── ④ 把 msi 用局域网地址收回来（在 Mac 上拉，不用那边推）────
+# ── ④ 把 msi 收回来：**在 Mac 上拉**（scp 由 Mac 发起 ✓ —— 别搞反成那边推 ✗）──
 mkdir -p ~/ac-release-0.2.0
 scp winos-c:'D:/code/aircmd/build/release/AirControl-0.2.0-x64.msi' ~/ac-release-0.2.0/
 #   ⚠️ 走 Tailscale（100.x）也行；同一 Wi-Fi 时可以直接用那边的**局域网地址**更快 ✓
