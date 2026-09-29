@@ -19394,3 +19394,69 @@ GitHub raw：
 · 本轮动的：app/…/page/ConsolePage.kt ✓ / app/…/view/AirScreen.kt ✓ /
   app/…/android/AirScreenRenderView.kt ✓ / 新增 app/…/page/TopNoteAndScreenCenterTest.kt（13 条 ✓）
 ```
+
+---
+
+## 三百九十三、0.2.2：**代码与产物都备好了，只等 Windows 的 msi**（2026-09-29）
+
+### 一、走到哪一步了（按 `cross-platform-release.md` §4 的顺序 ✓）
+
+```
+✅ 版本号：`bump-version.sh 0.2.2` ⇒ 三处一致（app / daemon / client ✓）
+   ⚠️ **为什么不是 0.2.1** ✗：那一版**从没发出去**（卡在 Windows 的 msi ✓，见 §381 ✓），
+      而这一版又多了三条用户点名的新东西 ✓ ⇒ 按 gitflow 往后推一位 ✓。
+✅ CHANGELOG（App「检查更新」唯一能看到的 ✓）写了四段 ✓
+✅ `release/0.2.2` 从 develop 切出 ✓ 已推 GitHub ✓
+✅ 本机构建（`release.sh 0.2.2 --dry-run --with-installer --app <APK>` ✓）：
+     AirControl-macos11+-silicon-0.2.2.dmg      72,303,978
+     aircontrol-daemon-linux-x64-0.2.2.zip      22,311,203
+     aircontrol-app-android-min7-0.2.2.apk       6,649,696（内含版本 0.2.2 ✓ minSdk 24 ✓）
+   ⚠️ 按 0.2.0 的形态**不发** macos / windows 的 zip ✗（精选目录只有上面三件 ＋ SHA-256SUMS ✓）
+✅ 精选目录 `~/ac-release-0.2.2/` ✓ —— 逐字节核过（与 `build/release/SHA-256SUMS` 一致 ✓）
+✅ 发布**预演**跑通 ✓（`publish-public.sh 0.2.2 --dir ~/ac-release-0.2.2 --dry-run`）：
+     产物 4 个 ✓ / UI 文案检查 ✅ / 安全闸 ✅ / 源码泄漏检查 ✅ /
+     `latest.json 将写为 0.2.2`（dry-run 未落盘 ✓）
+✅ 合回 gitflow ✓：`release/0.2.2` ⇒ `main`（ff ✓）⇒ 打 tag **v0.2.2** ✓ ⇒
+   `develop` 与 `feat/macos-linux` 都合上 main ✓；**四个 ref 都推了 GitHub ＋ Gitee** ✓
+```
+
+### 二、✗ 卡在哪、为什么不发（**规矩不是建议**）
+
+```
+$ tailscale status | grep windows
+100.98.221.122  desktop-vi9pce4  windows  **offline, last seen 4h ago** ✗
+$ ssh -o ConnectTimeout=5 winos-c 'echo up'
+ssh: connect to host 100.98.221.122 port 22: Operation timed out ✗
+```
+⇒ **`AirControl-0.2.2-x64.msi` 打不出来** ✗（jpackage 不能交叉编 ✓，只能在那台机器上打 ✓）。
+按 `cross-platform-release.md` §4.9（用户定过的规矩 ✓）：
+**唯一的正确动作是「不发」** ✓ —— 缺 msi 正是用户抱怨过的那件事 ✓（§371 ✓）。
+数字证据在这儿 ✓：`~/ac-release-0.2.2/` 里**只有 3 个产物** ✓，而一次完整发布是 **4 个**（＋ msi ✓）。
+
+### 三、Windows 回来之后，接着做这三步（**判据都在对端** ✓）
+
+```bash
+# ① 在那台 Windows 上（它自己的 worktree ✓，D:\code\aircmd ✓）：
+#    这次**不用重打别的平台** —— 四个平台的包必须来自同一份 main ✓ ⇒ 直接 checkout **tag** ✓
+git fetch origin --prune && git checkout v0.2.2
+bash scripts/check-all.sh
+scripts/release.sh 0.2.2 --dry-run --with-installer      # 产物：AirControl-0.2.2-x64.msi
+
+# ② 把 msi 拿回 Mac，放进精选目录（局域网/tailscale 都行 ✓）
+#    ~/ac-release-0.2.2/AirControl-0.2.2-x64.msi
+
+# ③ 发一次（**真的会推** GitHub ＋ Gitee 的公开仓 ✓），然后核五条
+scripts/publish-public.sh 0.2.2 --dir ~/ac-release-0.2.2
+gh release view v0.2.2 --repo chatterzhao/aircontrol     # ① 附件齐
+curl -s https://raw.githubusercontent.com/chatterzhao/aircontrol/main/latest.json   # ③ latest.json → 0.2.2
+# ② Gitee 页面看一眼；④ 挑 macOS 那条直链真下一次（文件名带 + ，历史上踩过 ✓）；
+# ⑤ 手机装 0.2.2 之后点「检查更新」应说「已是最新」（而 0.1.83 用户应被告知 0.2.2 —— 不再是 rc ✓）
+```
+
+### 四、状态
+
+```
+· 守卫：21/21 ✓（构建前在 release/0.2.2 上跑过 ✓；每次 push 的 pre-push 又跑了一遍 ✓）
+· 分支链：`main` ＝ `develop` ＝ `feat/macos-linux` ＝ `bb63d3f2` ✓（`release/0.2.2` 留着，发完再删 ✓）
+· ⏭ **唯一没做的一步**：`publish-public.sh`（等 msi ✓）——**不发**是刻意的 ✓，不是漏了 ✓
+```
