@@ -19440,6 +19440,23 @@ ssh: connect to host 100.98.221.122 port 22: Operation timed out ✗
 **唯一的正确动作是「不发」** ✓ —— 缺 msi 正是用户抱怨过的那件事 ✓（§371 ✓）。
 数字证据在这儿 ✓：`~/ac-release-0.2.2/` 里**只有 3 个产物** ✓，而一次完整发布是 **4 个**（＋ msi ✓）。
 
+### 二·补、发布物**本身**也验过（不是"构建成功"就算 ✓）
+
+```
+① dmg 里的版本号（`hdiutil attach` 后读 `Info.plist` ✓）：
+     CFBundleShortVersionString = **0.2.2** ✓（§"系统信息看不出装的是哪版"那个修复在包里生效 ✓）
+     CFBundleVersion = 2.2 ✓（保持纯数字 ✓）
+② APK：`aapt dump badging` ⇒ versionName=**0.2.2** ✓ minSdk 24 ✓；
+   **装机**（模拟器 ✓）后逐条看过三条改动 ✓：
+     · 顶栏「控制」常驻、右侧那句重复状态已收掉 ✓
+     · 抽屉连接列表里那行右侧是「控制」✓（底部只剩「设置」✓）
+     · 屏幕视图正中是「画面还没来」＋原因＋「重试接一次」✓（本机 `/screen` 连不上时的样子 ✓）
+③ 对端现状（**还没发** ✓，与"按 §4.9 不发"一致 ✓）：
+     `gh release view v0.2.2` ⇒ release not found ✓
+     Gitee `releases/tags/v0.2.2` ⇒ null ✓
+     两个平台的 `latest.json` 都还是 **0.2.0**（windows 项在 ✓）
+```
+
 ### 三、Windows 回来之后，接着做这三步（**判据都在对端** ✓）
 
 ```bash
