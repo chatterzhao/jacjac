@@ -112,6 +112,25 @@ internal object TestTools {
     val canExecShebangScripts: Boolean
         get() = !System.getProperty("os.name").orEmpty().startsWith("Win", ignoreCase = true)
 
+    /** 本机是不是 Windows ✓（"Windows 语义"的用例靠它决定跳不跳 ✓）。 */
+    val isWindows: Boolean
+        get() = System.getProperty("os.name").orEmpty().startsWith("Win", ignoreCase = true)
+
+    /**
+     * **只该在 Windows 上跑的用例** ⇒ 不是 Windows 就**跳过**，并说清为什么 ✓✓。
+     *
+     * 为什么要有它（2026-09-29 实测）：`CommandLookupTest` 里有两条用例断言的是
+     * **Windows 语义**（`.exe` 排在 `.cmd`/`.ps1` 垫片前面 ✓；拿本机绝对路径套
+     * `PATHEXT` 去找 ✓）—— 在 macOS 上它们**本来就过不去** ✗，
+     * 于是一直红着 ✓（`9 tests completed, 2 failed` ✓，而且**在合并前后一模一样** ✗ ——
+     * 这一点我是拿合并前的 develop 跑基线量出来的 ✓）。
+     * 而项目自己的规矩（AGENTS.md §2）写着：「**环境相关的用例用 skip 而不是 fail**」✓
+     * ⇒ 这就是那条规矩的落点 ✓。
+     */
+    fun assumeWindows(what: String) {
+        assumeTrue(isWindows, "这条守的是 **Windows 语义**（$what）—— 本机不是 Windows，验不了 ⇒ 跳过 ✓")
+    }
+
     /** 跑不了 `sh` 脚本就跳过 ✓ —— 现在（Windows 默认环境）这类夹具会以 **193 不是有效的 Win32 程序** 失败 ✗。 */
     fun assumeShellScripts(what: String) {
         assumeTrue(

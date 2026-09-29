@@ -970,15 +970,26 @@ if [ "$SYNC_DOCS" = 1 ]; then
     #   **一个提交没法同时快进两边** ✗ ⇒ 所以**每个远端各来一遍**：
     #     拉它 → 对齐到它的尖 → 灌生成物 → 有改动就提交 → 推 → **从它读回来核对** ✓
     push_targets=()
-    [ "$SKIP_GITHUB" = 1 ] || push_targets+=("$PUBLIC_REMOTE:GitHub")
-    [ "$SKIP_GITEE" = 1 ] || push_targets+=("$GITEE_REMOTE:Gitee")
+    # ⚠️⚠️ **分隔符不能用 `:`** ✗✓（2026-09-28 我自己栽的 ✓）：URL 里本来就有冒号
+    #   （`git@github-chatterzhao:chatterzhao/aircontrol.git` ✓）⇒ `url="${t%%:*}"`
+    #   会把 URL **截成主机名** ✗ ⇒ fetch 报「Please make sure you have the correct
+    #   access rights and the repository exists.」✗✓（实测：rc 发布时 GitHub 和 Gitee
+    #   **同时**报这句 ✓ —— 两边同时坏，正是"解析错了"的特征 ✓）。改用 `|` ✓。
+    [ "$SKIP_GITHUB" = 1 ] || push_targets+=("$PUBLIC_REMOTE|GitHub")
+    [ "$SKIP_GITEE" = 1 ] || push_targets+=("$GITEE_REMOTE|Gitee")
     # ⚠️ **一个成功就够**（2026-09-28 ÷ 用户的话 ✓）：两个平台各自可能网络抽风 ✓ ⇒
     #   "只成了一个" **不算发布失败** ✓（app 那边两个都查、取最新 ⇒ 用户照样拿到新版 ✓）。
     #   **两个都失败**才真算失败 ✗。所以这里数数 ÷ 而不是见错就炸 ✓。
     push_ok=0
     push_bad=0
     for t in ${push_targets[@]+"${push_targets[@]}"}; do
-        url="${t%%:*}"; name="${t##*:}"
+        url="${t%%|*}"; name="${t##*|}"
+        # 防御：拆出来的必须像个 URL（有 @ 或 /），否则**当场停下**别去 fetch ✗
+        case "$url" in
+            *@*|*/*) ;;
+            *) echo "    ⚠️ 远端地址解析错（'$url' 不像 URL）—— 停下，别拿它去 fetch ✗" >&2
+               push_failed=1; push_bad=$((push_bad + 1)); continue ;;
+        esac
         if [ "$DRY_RUN" = 1 ]; then echo "    [dry-run] 跳过 ${name}（未拉未推）"; continue; fi
         # ① **先拉**（这一步以前没有 ✗ —— 它是这整件事故的根 ✓）
         if ! git -C "$PUBLIC_DIR" fetch -q "$url" main 2>&1 | tail -2 | sed 's/^/      /'; then
