@@ -746,6 +746,7 @@ class AirSession(
      * 那正是"没点同意却显示已连接"的由来 ✓。
      */
     private fun markAuthorized(why: String) {
+        dev.aircontrol.app.util.probeLog("[probe] markAuthorized(why=$why, already=$authorized)")
         if (authorized) return
         authorized = true
         notifyState(SessionState.READY, "已连接（$why）")
@@ -789,6 +790,9 @@ class AirSession(
     }
 
     private suspend fun dispatch(text: String) {
+        // ⚠️ **临时探针**（2026-09-30 ✓，查明即撤 ✗）—— 回答一个具体问题 ✓：
+        //   「执行端说 `Paired` 已发出 ✓，界面却还写连接中 ✗」⇒ 到底是**帧没到** ✗ 还是**到了没处理** ✗。
+        dev.aircontrol.app.util.probeLog("[probe] ← " + text.take(140))
         when (val msg = decodeMessageOrNull(text)) {
             // 容错：未知 type / 坏帧直接忽略
             null -> {
@@ -843,12 +847,24 @@ class AirSession(
                 //   同时把"在等 Server服务端同意"显示出来 ✓✓（这才是用户要的那句话 ✓）。
                 onAwaitingApproval?.invoke(msg)
             }
-            is AgentState -> onAgentState?.invoke(msg)
-            is Sessions -> onSessions?.invoke(msg)
-            is Agents -> onAgents?.invoke(msg)
-            is AiProfiles -> onAiProfiles?.invoke(msg)
+            // ⚠️⚠️ **每一条"真数据"都要补上 READY 的信号** ✗✓（2026-09-30 修 ✓，用户第 1 条的根因之一 ✓）
+            //
+            // **原来只有 `Capabilities` 那一处调 `markAuthorized`** ✗ ——
+            // 而它上面那句注释**明明承诺**的是"用**第一条真实数据**补上这个信号" ✓。
+            // 实测（探针原文 ✓）：连上 0.7 秒后**自动重连** ✗，
+            // 重连走**令牌**那条路 ⇒ 执行端**既不发 `Paired` 也不发 `Capabilities`** ✗，
+            // 只发 `agent_state` / `pong` ✓ ⇒ **`markAuthorized` 再也不触发** ✗
+            // ⇒ **界面永远停在「连接中…」** ✗✗（正是用户第 1 条说的那个现象 ✓）。
+            //
+            // ⇒ 凡是"执行端主动推来的真东西"，都足以证明**它认我们、并且在对我们说话** ✓
+            //   ⇒ 都可以当 READY 的证据 ✓（`markAuthorized` 幂等 ✓，多调无害 ✓）。
+            is AgentState -> { markAuthorized("已连上"); onAgentState?.invoke(msg) }
+            is Sessions -> { markAuthorized("已连上"); onSessions?.invoke(msg) }
+            is Agents -> { markAuthorized("已连上"); onAgents?.invoke(msg) }
+            is AiProfiles -> { markAuthorized("已连上"); onAiProfiles?.invoke(msg) }
             is AcpState -> {
                 println("[acp] <- state busy=${msg.busy} events 由 history/event 累计")
+                markAuthorized("已连上")   // ⚠️ 同上：真数据 ⇒ 也是"被认了"的证据 ✓
                 onAcpState?.invoke(msg)
             }
             is AcpHistory -> {
@@ -970,7 +986,10 @@ class AirSession(
         lastSendAt = nowMillis()
     }
 
-    private fun notifyState(state: SessionState, detail: String) = onState?.invoke(state, detail)
+    private fun notifyState(state: SessionState, detail: String): Unit {
+        dev.aircontrol.app.util.probeLog("[probe] notifyState($state, $detail) onState=${onState != null}")
+        onState?.invoke(state, detail)
+    }
 
     private fun notifyOutput(data: String) = onOutput?.invoke(data)
 
