@@ -56,7 +56,25 @@ object AirClient {
             // 什么都不会发生（实测）：设备对象还在清单里、只是 state 是 CLOSED，
             // 于是按钮点了等于没点。连接码按这次传进来的用——断开时授权
             // 已经撤销，旧码是失效的。
-            if (existing.state != SessionState.READY) {
+            // ⚠️⚠️ **"正在连"时绝不能再连一次** ✗✓（2026-09-30 修 ✓，**用户第 8 条的根因** ✓）
+            //
+            // 原来只有一句 `if (state != READY) connect()` ✗ —— 而 **`CONNECTING` 也不等于 `READY`** ✗✓
+            // ⇒ 连接**还在建的时候**（等 `Paired`／等审批 ✓）任何一次 `addDevice` 都会
+            // **再 `connect()` 一遍** ✗ ⇒ `generation++` ⇒ **把在途的那条打断** ✗
+            // ⇒ 状态退回 `CONNECTING` ⇒ 下一次 `addDevice` 又满足条件 ⇒ **无限抖** ✗✗。
+            //
+            // **实测（探针原文 ✓）**：READY 之后 0.2 秒就出现 `CONNECTING`（`open()` 里的那句 ✓），
+            // 1.3 秒后 `markAuthorized(already=false)` ⇒ **又是一个全新会话** ✓；
+            // 而 `readLoop 收尾` 探针**一条都不打** ✓ ⇒ 旧会话是被 `gen != generation` **静默顶掉**的 ✓。
+            // **界面表现**就是用户第 8 条：「**整体连接不稳定：经常停在"断开自动重连中"**」✓。
+            //
+            // ⇒ 判据改成"**不在连接中**才去连" ✓：
+            //   · `CONNECTING` / `RECONNECTING` ⇒ **正在连，别打断** ✓（`supervise()` 自己会重连 ✓）；
+            //   · `CLOSED` ⇒ **确实该连** ✓（这正是下面那段注释说的场景 ✓）；
+            //   · `READY` ⇒ 已经连着 ✓。
+            val busy = existing.state == SessionState.CONNECTING ||
+                existing.state == SessionState.RECONNECTING
+            if (existing.state != SessionState.READY && !busy) {
                 existing.connect(device.pin)
             }
             changed()

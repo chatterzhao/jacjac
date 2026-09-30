@@ -701,7 +701,6 @@ class AirSession(
             //     （原来只有"重连失败（N 次）：原因"那一句带 ✓，而它只在**放弃**时才说 ✗）；
             //   ② **用户**：他看到的"断开自动重连中"背后到底为什么，现在有据可依 ✓
             //     —— 用户第 8 条「整体连接不稳定：经常停在"断开自动重连中"」问的就是这个 ✓。
-            dev.aircontrol.app.util.probeLog("[probe] supervise: ended reason=$reason attempt=$attempt")
             notifyState(SessionState.RECONNECTING, "连接断开（$reason），重连中（第 $attempt 次）…")
             delay(backoffMs(attempt))
             if (terminated.load()) return
@@ -752,7 +751,6 @@ class AirSession(
      * 那正是"没点同意却显示已连接"的由来 ✓。
      */
     private fun markAuthorized(why: String) {
-        dev.aircontrol.app.util.probeLog("[probe] markAuthorized(why=$why, already=$authorized)")
         if (authorized) return
         authorized = true
         notifyState(SessionState.READY, "已连接（$why）")
@@ -782,7 +780,6 @@ class AirSession(
         } finally {
             if (gen == generation) {
                 pendingScreenshot?.complete(null)
-                dev.aircontrol.app.util.probeLog("[probe] readLoop 收尾 gen=$gen reason=$reason")
         ended.complete(reason)
                 // ⭐ 一行收口 ✓：谁先发现的、距最后一次收到帧/发出帧各多久 ✓（见 [dropCause] ✓）。
                 val now = nowMillis()
@@ -797,9 +794,6 @@ class AirSession(
     }
 
     private suspend fun dispatch(text: String) {
-        // ⚠️ **临时探针**（2026-09-30 ✓，查明即撤 ✗）—— 回答一个具体问题 ✓：
-        //   「执行端说 `Paired` 已发出 ✓，界面却还写连接中 ✗」⇒ 到底是**帧没到** ✗ 还是**到了没处理** ✗。
-        dev.aircontrol.app.util.probeLog("[probe] ← " + text.take(140))
         when (val msg = decodeMessageOrNull(text)) {
             // 容错：未知 type / 坏帧直接忽略
             null -> {
@@ -994,7 +988,6 @@ class AirSession(
     }
 
     private fun notifyState(state: SessionState, detail: String): Unit {
-        dev.aircontrol.app.util.probeLog("[probe] notifyState($state, $detail) onState=${onState != null}")
         onState?.invoke(state, detail)
     }
 
