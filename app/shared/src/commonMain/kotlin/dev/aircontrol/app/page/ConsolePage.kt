@@ -127,6 +127,41 @@ private const val IDLE_BG = 0xFF2A3038
  */
 @Page("console")
 internal class ConsolePage : Pager() {
+    /**
+     * ⚠️⚠️ **接上 Kuikly 官方的线程校验** ✗✓（2026-09-30 加 ✓）
+     *
+     * ## 为什么必须有它
+     *
+     * 这一族 bug 已经咬了本仓**很多次** ✓：**Kuikly 的所有 UI 操作只能在 Kuikly 线程做** ✗✓
+     *（`kuikly-coroutines-threading` 技能第一条 ✓）—— 而 iOS 的 Kuikly 线程**不是主线程** ✗，
+     * 反方向也一样会出事 ✓（最新一例：`ScanHost.present()` 在 Kuikly 线程调 UIKit ⇒
+     * `NSInternalInconsistencyException` ⇒ **整个应用 abort** ✗，见 `docs/architecture.md` ✓）。
+     *
+     * 光靠"每次小心"是**防不住**的 ✗ —— 官方给了开关 ✓，就该用它 ✓
+     *（**"按官方推荐来，不要自己发明"** ✓）。
+     *
+     * ## 处置方式：**大声记日志，不抛异常** ✗✓
+     *
+     * 技能原文提醒 ✓：「**验证失败通常发生在非 Kuikly 线程，不能调用 UI API**」✓
+     * ⇒ 所以这里**只能**记日志 ✓（绝不能弹窗/改状态 ✓）。
+     * ⚠️ 也**故意不抛异常** ✗：抛了会让**用户手上的 Release 版直接崩** ✗ ——
+     * 而我们**真正想要的**是"**在开发期看见它**" ✓，不是"把它变成线上事故" ✗。
+     *
+     * ⚠️ 代价很低 ✓：这两项就是**每次访问前比一下线程 id** ✓，微秒级 ✓。
+     */
+    override fun willInit() {
+        super.willInit()
+        Pager.VERIFY_THREAD = true
+        Pager.VERIFY_REACTIVE_OBSERVER = true
+        Pager.verifyFailed { e ->
+            // ⚠️ 这里**在错误的线程上** ✗ —— 只能记日志，不能碰任何 UI/observable ✓
+            // ⚠️ **iOS 上怎么看这条** ✓：`println` 走 stdout ✓，
+            //   而 `simctl spawn … log show` **抓不到** ✗（踩过 ✓）
+            //   ⇒ 要么 `simctl launch --console` ✓，要么从 Xcode 跑 ✓。
+            println("[acp] ⚠️ Kuikly 线程校验失败：${e.message}")
+        }
+    }
+
 
     private lateinit var ctx: ConsoleCtx
 

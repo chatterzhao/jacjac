@@ -134,6 +134,16 @@ final class AirControlUITests: XCTestCase {
                 break
             }
         }
+        // ⚠️⚠️ **无论成败，最后都留一张** ✗✓（2026-09-30 加 ✓）
+        //
+        // **为什么** ✓：原来只在"检测到变化"时才存图 ✗ ⇒ **失败时一张图都不留** ✗✓
+        // ⇒ 我上一次只能靠"手动把应用再起来拍一张"才还原现场 ✓（费了一整轮 ✓）。
+        // **失败时的现场比成功时更值钱** ✓ —— 它带着"为什么没进去"的全部信息 ✓。
+        let final = XCTAttachment(screenshot: app.screenshot())
+        final.name = "9-结束时的界面（无论成败都留 ✓）"
+        final.lifetime = .keepAlways
+        add(final)
+
         XCTAssertGreaterThan(
             consoleBytes, 0,
             "等了 60 秒，界面**始终没有明显变化** ⇒ 没进控制台 ✗。"
