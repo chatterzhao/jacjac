@@ -17953,7 +17953,7 @@ main -> develop（发版回流 ✓）⇒ develop -> feat/macos-linux（往下合
    `Contents/runtime` ＋ `Contents/vendor` **都在** ✓（自带运行时和 psmux ⇒ 装完不依赖系统 JDK ✓）；148 MB
 ② 数字版本元数据 = **`2.0`** ✓（对比 0.1.83 那版的 `1.83` ✓ —— 每代可区分 ✓，只是 jpackage 会把前导 `0.` 去掉 ✓）
 ③ **装两次**：装前 0 份 ⇒ 第一次 **1 份** ✓ ⇒ 再装一次 **还是 1 份** ✓（**覆盖 ✓**，不累积 ✓）
-④ **启动装好的 app（管理窗口）**：8080 **还是同一个 pid** ✓、MainKt 进程数 **没变** ✓
+④ **启动装好的 app（Server服务端窗口）**：8080 **还是同一个 pid** ✓、MainKt 进程数 **没变** ✓
    ⇒ **它检测到已有实例 ⇒ 只开窗口，没有再起第二个Server服务端** ✓（不抢端口 ✓）
 ⑤ **退出那扇窗口**：8080 **仍然是 52802** ✓ ⇒ 实测证实文档那句「**退出窗口 ≠ 停服务**」✓
 ```
@@ -19636,7 +19636,7 @@ curl -s https://raw.githubusercontent.com/chatterzhao/aircontrol/main/latest.jso
 daemon/Main.kt：  private val pin: PinCode            ← **认证**用它（`pin.verify(...)` ✓ 第 928/1000 行 ✓）
                                                       ← **终端横幅那张卡**也用它（`printConnectCard(port, pin, …)` ✓）
                   private val connectCode: ConnectCode = ConnectCode(DaemonCodeSource(pin, perm), …)
-                                                      ← **管理窗口 / connect.txt / `/local/code`** 用它 ✓
+                                                      ← **Server服务端窗口 / connect.txt / `/local/code`** 用它 ✓
 ConnectCode：      var tempPlain: String = ""         ← **它自己缓存了一份明文** ✗
                    tempPlain = source.newTemp()       ← 初始化时取一次 ✓（= `pin.refresh()` ✓）
                    `pin` 之后**自己转**（3 分钟到期 `refreshIfExpired` ✓、用过即废 `verify` ✓）时 ✗
@@ -19650,7 +19650,7 @@ ConnectCode：      var tempPlain: String = ""         ← **它自己缓存了�
 
 ```
 ① **照着Server服务端【终端里打印的那张卡】抄码** ✓（它读的是 `pin` ✓ = 认证认的那个 ✓）——
-   ⚠️ **不要**照管理窗口 / `connect.txt` / `/local/code` 抄 ✗（那三个走 `connectCode` ✗，可能是旧的 ✓）。
+   ⚠️ **不要**照Server服务端窗口 / `connect.txt` / `/local/code` 抄 ✗（那三个走 `connectCode` ✗，可能是旧的 ✓）。
 ② 想彻底不用码：让Server服务端带**永久码**跑（`--pin <码>` ✓ 或窗口里切"永久" ✓）——
    永久码不过期、且 `/ws` **不需要人工同意** ✓✓（用户 2026-09-26 定的策略 ✓）。
    配上对之后，令牌就一直有效 ⇒ ① 的"过一会断开"和 ② 的"通道空白"都不会再有 ✓。

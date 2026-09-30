@@ -4,8 +4,8 @@
 
 | 指谁 | 一律叫 | 不许再出现 |
 |---|---|---|
-| 跑在电脑上那一侧（服务、管理窗口、采集、注入…） | **Server服务端**（简称 **Server**） | 执行端 ✗、服务端 ✗、桌面端 ✗、管理端 ✗ |
-| 跑在手机上那一侧（App、界面、通道…） | **Client客户端**（简称 **Client**） | 控制端 ✗、客户端 ✗、手机端 ✗、移动端 ✗ |
+| 跑在电脑上那一侧（服务、Server服务端窗口、采集、注入…） | **Server服务端**（简称 **Server**） | Server服务端 ✗、Server服务端 ✗、Server服务端 ✗、Server服务端窗口 ✗ |
+| 跑在手机上那一侧（App、界面、通道…） | **Client客户端**（简称 **Client**） | Client客户端 ✗、Client客户端 ✗、Client客户端 ✗、Client客户端 ✗ |
 
 **判据就一条**（2026-09-30 用户定 ✓）：**按"这段代码/这句话站在哪一侧"选词** ✓ ——
 站在**电脑侧**看对面 ⇒ 对面是 **Client客户端**；站在**手机侧**看对面 ⇒ 对面是 **Server服务端**。
@@ -35,11 +35,11 @@ for r in ['app','daemon','client','core','term','scripts','docs']:
         if any(x in str(f) for x in ('/build/','/.git/','/dist/')): continue
         try: t = f.read_text(encoding='utf-8', errors='ignore')
         except Exception: continue
-        for w in ['执行端','桌面端','手机端','移动端','控制端','对端','两端','目标端','管理端']:
+        for w in ['Server服务端','Server服务端','Client客户端','Client客户端','Client客户端','对方','两边','Client客户端','Server服务端窗口']:
             c = t.count(w)
             if c: bad[w] += c
-        bad['独立服务端'] += len(re.findall(r'(?<![A-Za-z])(?<!Server)服务端', t))
-        bad['独立客户端'] += len(re.findall(r'(?<![A-Za-z])(?<!Client)客户端', t))
+        bad['独立Server服务端'] += len(re.findall(r'(?<![A-Za-z])(?<!Server)Server服务端', t))
+        bad['独立Client客户端'] += len(re.findall(r'(?<![A-Za-z])(?<!Client)Client客户端', t))
 print(dict(bad) if bad else '✓ 角色名清零')
 PY
 ```

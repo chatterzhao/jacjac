@@ -143,7 +143,7 @@ Get-Content $env:USERPROFILE\.ssh\dell_access_gitee.pub
 | `PtySessionTest` | 5/7 | 依赖 tmux / 交互式 shell 语义（Windows 没有原生 tmux ✓）|
 | `ClaudeOnceTest` | 4/5 | 用 **bash 假 CLI 脚本**当被测进程 ✗（Windows 跑不了 ✓）|
 | `DaemonE2ETest` | 4/7 | 真 tmux 会话 ✗ |
-| `DesktopAdminTest` | 3/8 | 桌面管理窗口与「已有服务进程」探测（Windows 上路径/进程名都不同 ✓）|
+| `DesktopAdminTest` | 3/8 | 桌面Server服务端窗口与「已有服务进程」探测（Windows 上路径/进程名都不同 ✓）|
 | `TlsIdentityTest` | 3/3 | 自签证书/密钥库（要 `keytool` / 平台差异 ✓）|
 | `CodexWiringE2ETest` | 3/8 | 同 `ClaudeOnceTest`（假 CLI 脚本 ✓）|
 | `FileSearchTest` | 2/6 | 路径与大小写语义 ✓ |

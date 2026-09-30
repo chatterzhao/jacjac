@@ -108,9 +108,9 @@ cd aircontrol-phase0/app
 2. 配对二维码（手机扫码即连）
 3. 连接串（可粘贴到 App）
 
-### 3.1.1 桌面管理窗口（窗口）
+### 3.1.1 桌面Server服务端窗口（窗口）
 
-Server服务端现在有个**桌面管理窗口**：装好的 `.app` 双击就是它；从终端也能开：
+Server服务端现在有个**桌面Server服务端窗口**：装好的 `.app` 双击就是它；从终端也能开：
 
 ```bash
 ./daemon/build/install/daemon/bin/daemon admin --home ~/.aircontrol --ws-port 8080
@@ -150,7 +150,7 @@ daemon status --home ~/.aircontrol
 | 文件 | 是什么 |
 |---|---|
 | `service.pid` | 服务自述：进程号 / 端口 / 启动时刻 / 版本（一行制表符分隔） |
-| `connect.txt` | 连接卡（连接码 + 可用地址）—— 管理窗口读的就是它 |
+| `connect.txt` | 连接卡（连接码 + 可用地址）—— Server服务端窗口读的就是它 |
 | `input.txt` | 输入能力位与缺失的权限、以及该去哪一页开 |
 
 #### 为什么换了新版本就要重新授权一次？怎么让那份列表别越积越长
