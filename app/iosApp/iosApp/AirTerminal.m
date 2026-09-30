@@ -269,16 +269,23 @@
 
 /** ANSI 色索引 → UIColor ✓（`-1` = 默认 ✓；`0..15` = 基本 16 色 ✓；`>=16` 先按默认 ✓）。 */
 - (UIColor *)p_colorForIndex:(int32_t)idx default:(UIColor *)fallback {
-    static const int kRgb[16][3] = {
-        { 0x3B, 0x40, 0x46 }, { 0xE0, 0x5A, 0x5A }, { 0x5A, 0xC9, 0x6E }, { 0xE0, 0xB0, 0x5A },
-        { 0x5A, 0x8F, 0xE0 }, { 0xB0, 0x7A, 0xE0 }, { 0x5A, 0xC9, 0xC9 }, { 0xC8, 0xCC, 0xD0 },
-        { 0x6B, 0x72, 0x7A }, { 0xFF, 0x7B, 0x72 }, { 0x7B, 0xE8, 0x8E }, { 0xFF, 0xCF, 0x7B },
-        { 0x7B, 0xAF, 0xFF }, { 0xD0, 0x9B, 0xFF }, { 0x7B, 0xE8, 0xE8 }, { 0xFF, 0xFF, 0xFF },
-    };
-    if (idx < 0 || idx > 15) return fallback;        // 256 色/真彩先按默认 ✓（下一轮再补 ✓）
-    return [UIColor colorWithRed:kRgb[idx][0] / 255.0
-                           green:kRgb[idx][1] / 255.0
-                            blue:kRgb[idx][2] / 255.0
+    // ⚠️⚠️ **颜色表现在在共有层** ✗✓（2026-09-30 收上去 ✓）—— 这里只负责"把 RGB 变成 UIColor" ✓。
+    //
+    // **为什么收** ✓：索引空间**早就定义在共有层**（`TerminalStyles` 的 fg/bg ✓：
+    // `-1` 默认 ✓、`0..15` 基本 16 色 ✓、`16..255` 256 色表 ✓、`>= 0x1000000` 真彩 ✓），
+    // 而"索引怎么变成颜色"**两端各写了一份** ✗ —— 更要紧的是：
+    // **iOS 这份只做到 16 色** ✗（原注释就写着「256 色/真彩**先按默认**，下一轮再补」✗），
+    // 而 Android 借 Termux 的**一直是完整 256** ✓ ⇒ **同一段 256 色输出，两端颜色不一样** ✗✓。
+    //
+    // ⇒ 现在：**查表在共有层** ✓（`AnsiPalette.rgb` ✓，有 6 条单测钉着 ✓），
+    //   **这里只做 `Int → UIColor`** ✓（那才是渲染的事 ✓）。
+    //   ⚠️ **顺带 iOS 补上了缺的 240 色** ✓ —— 这是**前进**，不是"行为变化" ✗。
+    NSNumber *rgb = [SharedAnsiPalette.shared rgb:idx];
+    if (rgb == nil) return fallback;      // 默认色/越界 ⇒ 由调用方给 ✓（两端默认色本来就不同 ✓）
+    int32_t v = rgb.intValue;
+    return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0
+                           green:((v >> 8) & 0xFF) / 255.0
+                            blue:(v & 0xFF) / 255.0
                            alpha:1.0];
 }
 
