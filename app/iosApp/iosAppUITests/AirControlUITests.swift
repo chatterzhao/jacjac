@@ -47,12 +47,13 @@ final class AirControlUITests: XCTestCase {
     /// **点「重新连接」之后，界面进入"等 Server服务端同意"** ✓✓ ——
     /// 这是用户第 1 条的正解 ✓，也是 iOS 上一直没验到的那一步 ✓。
     func testTapReconnectShowsWaitingForServer() throws {
-        // 「重新连接」按钮 ✓ —— ⚠️ 坐标是**量出来的** ✗✓，不是估的：
-        //   截图 1206×2622（点）⇒ 按钮中心约 (742, 335) 点
-        //   ⇒ 归一化 (742/1206, 335/2622) = (0.615, 0.128) ✓
-        //   ⚠️ 第一版我写 (0.53, 0.19) ✗ —— 那是**从别处的截图估的** ✓，
-        //   实测点空了（执行端一条日志都没有 ✓）。⇒ **每次改布局都要重新量** ✓。
-        tap(dx: 0.615, dy: 0.128)
+        // 「重新连接」按钮 ✓ —— ⚠️ 坐标是**量出来的** ✗✓，不是估的。
+        // ⚠️⚠️ **2026-09-30 重量过一次** ✗✓：iOS 那边去掉了 `.ignoresSafeArea()`
+        //   （安全区修复 ✓ ⇒ 界面**整体下移了一个状态栏的高度** ✓）
+        //   ⇒ 老坐标 (0.615, **0.128**) **当场失效** ✗✓ —— 这正是
+        //   「**每次改布局都要重新量**」那句话的又一次应验 ✓。
+        //   新截图 1206×2622 ⇒ 按钮中心约 (540/876, 380/1904) = **(0.616, 0.200)** ✓。
+        tap(dx: 0.616, dy: 0.200)
         sleep(5)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.lifetime = .keepAlways
@@ -105,7 +106,8 @@ final class AirControlUITests: XCTestCase {
         list.lifetime = .keepAlways
         add(list)
 
-        tap(dx: 0.30, dy: 0.16)            // 点连接行**左边** ⇒ 进控制台（避开右边三个按钮 ✓）
+        // ⚠️ 同上，随安全区修复**一起重量** ✓（老值 (0.30, **0.16**) 已失效 ✗）
+        tap(dx: 0.30, dy: 0.200)           // 点连接行**左边** ⇒ 进控制台（避开右边三个按钮 ✓）
         sleep(8)
         let console = XCTAttachment(screenshot: app.screenshot())
         console.name = "2-控制台"
