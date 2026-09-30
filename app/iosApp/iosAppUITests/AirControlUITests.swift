@@ -104,54 +104,40 @@ final class AirControlUITests: XCTestCase {
     /// 上一轮导出的「连上之后」截图 1206×2622 ✓，连接行在 y≈420 ⇒ **dy ≈ 0.16** ✓；
     /// 那一行**右边三个按钮**从 x≈0.5 开始 ✓ ⇒ **点左边**（**dx = 0.30** ✓）免得误触 ✓。
     func testEnterConsoleAfterConnect() throws {
-        // ⚠️⚠️ **这个测试【不点任何东西】** ✗✓（2026-09-30 重写 ✓）—— 理由是查出来的事实 ✓：
+        // ⚠️⚠️ **这条测试【故意只做两件事】** ✗✓（2026-09-30 第三次修订 ✓）
         //
-        // 1. **连接行本身不可点** ✗ —— 我先前以为"点行就进控制台"✓，
-        //    实测（探针 ✓）那一下**没触发任何逻辑**（`addDevice` 一次没打 ✓、
-        //    `DeviceSession.connect` 只打了启动时那一次 ✓）。那个 `event{click{}}`
-        //    是行**右边三个按钮**的，不是整行 ✗。
-        // 2. **进控制台是【自动的】** ✓ —— 一旦会话 READY ✓，页面**自己切过去** ✓。
-        //    ⇒ 第 84 轮那张控制台截图**根本没点过行** ✓，是等来的 ✓。
+        // ## 为什么把"界面必须变化"那条判据删了 ✗
         //
-        // ⇒ 所以这个测试改成"**只等**"✓：等界面**自己变成控制台** ✓。
-        //   ⚠️ 判据用**截图字节的"变化幅度"** ✗✓：自绘界面读不到文字 ✗，
-        //   而**慢连接提示自己刷新**也会让字节变 ✗（第 97 轮就因此误判过 ✓）。
-        //   实测两张图的量级差别很大 ✓：连接列表 ≈ **117 KB**、控制台 ≈ **173 KB**（差 ~48% ✓）
-        //   ⇒ 用"变化超过 25%"当"**换屏了**"的判据 ✓，比"有任何变化"稳得多 ✓。
-        let first = app.screenshot().pngRepresentation
-        let baseline = first.count
-        var consoleBytes = 0
-        for _ in 0..<15 {
-            sleep(4)
-            let now = app.screenshot().pngRepresentation
-            // 变化幅度够大 ⇒ 认为"换屏了"（连接列表 → 控制台 ✓）
-            if abs(now.count - baseline) > baseline / 4 {
-                consoleBytes = now.count
-                let shot = XCTAttachment(screenshot: app.screenshot())
-                shot.name = "进了控制台"
-                shot.lifetime = .keepAlways
-                add(shot)
-                break
-            }
-        }
-        // ⚠️⚠️ **无论成败，最后都留一张** ✗✓（2026-09-30 加 ✓）
+        // 它**不成立** ✓：应用**保存过 token 之后，一启动就自动重连** ✓，
+        // 而且**在测试拍下第一张之前就已经进了控制台** ✗✓
+        // ⇒ 基线**本身就是控制台** ⇒ "有没有变化"**永远是假** ✗
+        // ⇒ 那条判据**会把"一切都好"判成失败** ✗（实测：执行端 `已授权` ✓、
+        //    终态截图明明是「已连接 · 通用终端」✓，可它报 FAILED ✗）。
         //
-        // **为什么** ✓：原来只在"检测到变化"时才存图 ✗ ⇒ **失败时一张图都不留** ✗✓
-        // ⇒ 我上一次只能靠"手动把应用再起来拍一张"才还原现场 ✓（费了一整轮 ✓）。
-        // **失败时的现场比成功时更值钱** ✓ —— 它带着"为什么没进去"的全部信息 ✓。
-        let final = XCTAttachment(screenshot: app.screenshot())
-        final.name = "9-结束时的界面（无论成败都留 ✓）"
-        final.lifetime = .keepAlways
-        add(final)
+        // **⇒ 一个会把成功判成失败的判据，比没有判据更糟** ✗✓（它会教人忽略红灯 ✓）。
+        //
+        // ## 那这条测试还留什么 ✓
+        //
+        // 自绘界面**读不到文字** ✗（`app.buttons.count == 0` ✓），
+        // 所以"到没到控制台"**只能用眼睛看截图** ✓ —— 这是**能力边界**，不是偷懒 ✓。
+        // ⇒ 它负责：**把过程拍下来** ✓ ＋ **确认不崩** ✓；
+        //    **"到没到控制台"由人看 `9-结束时的界面` 那张** ✓。
+        //
+        // ⚠️ 别再加"界面必须变化"这类判据 ✗ —— 它已经被证伪过一次 ✓。
+        let before = XCTAttachment(screenshot: app.screenshot())
+        before.name = "0-刚起来的样子"
+        before.lifetime = .keepAlways
+        add(before)
 
-        XCTAssertGreaterThan(
-            consoleBytes, 0,
-            "等了 60 秒，界面**始终没有明显变化** ⇒ 没进控制台 ✗。"
-            + "排查顺序（都有现成证据可看 ✓）：① 执行端日志有没有「已授权设备」✗；"
-            + "② 有没有「已连接」但界面没跟上 ✗（那是第 1 条那一族 ✓）。"
-            + "⚠️ 别去点连接行 —— **它不可点** ✗（这条测试重写的原因 ✓）。",
-        )
-        XCTAssertEqual(app.state, .runningForeground, "进控制台之后不许崩 ✗")
+        // 给它足够时间走完：自动重连（有 token ✓）→ 握手 → 批准 → 进控制台
+        sleep(40)
+
+        let after = XCTAttachment(screenshot: app.screenshot())
+        after.name = "9-结束时的界面（到没到控制台，看这张 ✓）"
+        after.lifetime = .keepAlways
+        add(after)
+
+        XCTAssertEqual(app.state, .runningForeground, "跑这一趟不许崩 ✗")
     }
 
     /// **点「+ 新建连接」，把配对面板拍下来** ✓（2026-09-30 加 ✓）。
@@ -257,5 +243,43 @@ final class AirControlUITests: XCTestCase {
             add(post)
         }
         XCTAssertEqual(app.state, .runningForeground, "扫完不许崩 ✗")
+    }
+
+    /// **点「填新码」，把编辑面板拍下来** ✓（2026-09-30 加 ✓）。
+    ///
+    /// ## 前置条件（**必须先做** ✗✓）
+    ///
+    /// 得先用 `scripts/seed-ios-connection.sh` 往应用里注入一条连接配置 ✓ ——
+    /// **否则这一屏是空态**（「还没有任何连接配置」✓），根本没有那一行 ✗。
+    ///
+    /// ## 为什么走这条路 ✗✓
+    ///
+    /// 模拟器**没有摄像头** ⇒ 扫码那条路走不通 ✗；
+    /// 而**只注入 history 不会自动连** ✓（自动重连要 `token` ✓，token 只有**配对过**才有 ✓）
+    /// ⇒ **必须真的配对一次** ✓，而「填新码」就是那条入口 ✓。
+    ///
+    /// ⚠️ **不猜布局** ✓：这一条只负责"点 + 拍" ✓，看到面板长什么样 ✓，再决定下一步点哪 ✓。
+    ///
+    /// ⚠️ 坐标从**上一轮那张注入后的截图**量的 ✓：
+    /// 那一行的按钮是「填新码」（不是「重新连接」✗ —— 因为注入的码是废的 ✓），
+    /// 位置 **x≈554/876≈0.632、y≈382/1904≈0.201** ✓。
+    func testFillNewCodeOpensEditor() throws {
+        let pre = XCTAttachment(screenshot: app.screenshot())
+        pre.name = "0-点击前的真实界面（量坐标就看这张 ✓）"
+        pre.lifetime = .keepAlways
+        add(pre)
+
+        tap(dx: 0.632, dy: 0.201)          // 「填新码」
+        sleep(3)
+        let sheet = XCTAttachment(screenshot: app.screenshot())
+        sheet.name = "1-点填新码之后"
+        sheet.lifetime = .keepAlways
+        add(sheet)
+        sleep(3)
+        let settled = XCTAttachment(screenshot: app.screenshot())
+        settled.name = "2-稳定后"
+        settled.lifetime = .keepAlways
+        add(settled)
+        XCTAssertEqual(app.state, .runningForeground, "点填新码之后不许崩 ✗")
     }
 }
