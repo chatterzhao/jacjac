@@ -2482,7 +2482,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      *
      * 为什么要它 ✗：原来是"攒一段、点「打进去」整段发" ✓ —— 于是**退格必然无效** ✗
      *（远端只收到过最终那一段 ✓，中间删掉的字符它根本不知道 ✓），也**没有实时感** ✓。
-     * 方案照 RustDesk Client客户端 ✓（`docs/input-ux.md` ✓）：**拿新值和这份影子比** ✓ ——
+     * 方案（见 `docs/input-ux.md` ✓）：**拿新值和这份影子比** ✓ ——
      * 变短就发退格 ✓、变长就只发新增那段 ✓。
      */
     var screenTypeSent by observable("")
@@ -2500,7 +2500,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      *（`acpDraft` 那处踩过同款：发完不清框里的字，用户以为没发出去）。
      */
     /**
-     * ⭐⭐ **差分实时输入** ✓✓（2026-09-26 加；方案见 `docs/input-ux.md` ✓，照 RustDesk Client客户端的做法 ✓）。
+     * ⭐⭐ **差分实时输入** ✓✓（2026-09-26 加 ✓；方案见 `docs/input-ux.md` ✓）。
      *
      * 每次输入框变化都调它 ✓：
      * · 新值比影子**短** → **发退格** ✓（差几个发几个 ✓）—— 这就把"退格键无用"修掉了 ✓✓

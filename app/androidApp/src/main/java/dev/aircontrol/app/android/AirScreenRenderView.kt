@@ -757,13 +757,18 @@ launch {
      * · **光标模式**：手指当**触控板** ✓ —— 拖动 = **移动远端光标** ✓（相对位移 ✓），
      *   点一下 = **在光标处点击** ✓（注意：**不是手指的位置** ✗ —— 这正是两种模式的分水岭 ✓）。
      *
-     * 远端光标的归一化位置由这里记着（`curX/curY` ✓，初始在屏幕正中 ✓）。
+     * 远端光标的归一化位置由**共有层**记着 ✓（`ScreenCursor` ✓，初始在屏幕正中 ✓）。
+     *
+     * ⚠️ **它原来内联在这里** ✗✓（2026-09-30 收上去 ✓）—— 两个字段 ＋ 三行算式 ✓。
+     * 判据是那条：**这段里没有 `MotionEvent`，只有"位移进、位置出"的算术**
+     * ⇒ **它就该在 `commonMain`** ✓（而且 iOS 那边还没写第二份 ✓，正好赶在前面 ✓）。
      */
     private var lastMoveX = 0f
     private var lastMoveY = 0f
     private var cursorMode = false
-    private var curX = 0.5
-    private var curY = 0.5
+
+    /** 光标模式的**状态机** ✓（增益／夹紧／边界／变化检测都在它里面 ✓，有单测钉着 ✓）。 */
+    private val cursor = dev.aircontrol.app.view.ScreenCursor()
 
     /**
      * ⭐ **有意保留的 debug 日志** ✓✓（2026-09-26 ✓，roadmap #469 ✓）：报出画面区**当前**的几何 ✓。
@@ -841,15 +846,17 @@ launch {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (cursorMode) {
-                    // 相对位移 → 移动远端光标 ✓（除以视图尺寸 = 归一化增量 ✓，乘 1.6 增益：
-                    // 手机屏比桌面小得多，1:1 会"拖半天挪不动" ✗）
-                    val nx = (curX + (event.x - lastMoveX) / width * 1.6).coerceIn(0.0, 1.0)
-                    val ny = (curY + (event.y - lastMoveY) / height * 1.6).coerceIn(0.0, 1.0)
+                    // 手指位移 → **归一化增量** ✓（除以控件尺寸 ✓）⇒ 交给**共有层**的状态机 ✓。
+                    // ⚠️ 增益／单步夹紧／边界／"真的变了才发"**全在 `ScreenCursor` 里** ✓ ——
+                    //   这一层只干两件平台的事：**读手指在哪** ✓、**把结果发出去** ✓。
+                    val dx = (event.x - lastMoveX) / width
+                    val dy = (event.y - lastMoveY) / height
                     lastMoveX = event.x
                     lastMoveY = event.y
-                    if (nx != curX || ny != curY) {
-                        curX = nx; curY = ny
-                        sendControl(dev.aircontrol.app.screen.ScreenInputMessages.move(curX, curY))
+                    if (cursor.drag(dx.toDouble(), dy.toDouble())) {
+                        sendControl(
+                            dev.aircontrol.app.screen.ScreenInputMessages.move(cursor.x, cursor.y),
+                        )
                     }
                     return true
                 }
@@ -897,7 +904,9 @@ launch {
                 removeCallbacks(startDrag)
                 if (cursorMode) {
                     // ⭐ **点一下 = 在【光标处】点击** ✓（不是手指处 ✗ —— 这就是触控板的手感 ✓）
-                    sendControl(dev.aircontrol.app.screen.ScreenInputMessages.click(curX, curY))
+                    sendControl(
+                        dev.aircontrol.app.screen.ScreenInputMessages.click(cursor.x, cursor.y),
+                    )
                     parent?.requestDisallowInterceptTouchEvent(false)
                     return true
                 }

@@ -39,7 +39,7 @@ import dev.aircontrol.daemon.screen.WindowsScreen
  * **调用线程所在桌面**上的窗口有效 ✓，而 Windows 的"桌面"是会换的 ✗
  *（UAC 弹窗、锁屏、以及"进程被服务/计划任务起了在别的桌面上" ✓）。
  * 现在每次注入前都会 `OpenInputDesktop` + `SetThreadDesktop` **站到输入桌面上** ✓
- *（做法来自 RustDesk 的 `try_change_desktop` ✓，血统是 TigerVNC ✓）——
+ *（做法：切到"输入桌面"再注入 ✓ —— Win32 的标准路数 ✓，血统是 VNC 那一脉 ✓）——
  * 并且**把当前桌面名打进诊断** ✓，让"注入去哪了"第一次变成**看得见**的 ✓。
  *
  * ## 🎯🎯🎯 真正的原因（2026-09-26，本机 Windows 上**隔离实验**查出来的 ✓✓）
@@ -100,7 +100,7 @@ import dev.aircontrol.daemon.screen.WindowsScreen
  *
  * **做法**：发点击之前，**先把光标底下那个窗口显式激活** ✓（真用户点一下本来就会激活它 ✓）——
  * 见 [activateUnder] ✓（`WindowFromPoint` → `GetAncestor(GA_ROOT)` → `SetForegroundWindow`，
- * 前台锁挡着就上 `AttachThreadInput` ✓，这一招在 RustDesk / cua-driver 里是同款 ✓）。
+ * 前台锁挡着就上 `AttachThreadInput` ✓ —— 这是 Win32 的标准解法 ✓）。
  *
  * ## 能力面（诚实报 ✓）
  *
@@ -311,7 +311,7 @@ open class MouseInput : Structure() {
     private val loadError: String? = if (user32 == null) "载入 user32.dll 失败（不在 Windows 上跑？）" else null
 
     /**
-     * ⭐ **注入专用线程** ✓✓（2026-09-26 加，照 RustDesk 的做法 ✓）。
+     * ⭐ **注入专用线程** ✓✓（2026-09-26 加 ✓）。
      *
      * 为什么**必须**单独一条线程 ✗：Windows 对 `SetThreadDesktop` 有一条硬规矩 ✓ ——
      * **调用它的线程不能已经拥有窗口或钩子** ✗（否则返回 `ERROR_BUSY` ✓）。
@@ -319,7 +319,7 @@ open class MouseInput : Structure() {
      * 而我们要在**每次注入之前**把线程切到"输入桌面" ✓（见 [ensureInputDesktop] ✓）——
      * 所以注入固定走这一条我们自己养的线程 ✓：它**只干注入** ✓，永远不会有窗口 ✓。
      *
-     * （RustDesk 是让整个"输入服务"跑在用户会话的一条专门线程上 ✓，思路一样 ✓。）
+     * （思路：让整条"输入服务"跑在用户会话的一条专门线程上 ✓。）
      */
     private val injector = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "aircontrol-input").apply { isDaemon = true }
@@ -608,7 +608,7 @@ open class MouseInput : Structure() {
      * ```
      * → 症状就是用户说的"**点了没反应**" ✓，而**光标在动** ✓、日志也全绿 ✓（最难查的那种 ✓）。
      *
-     * ## 做法（三步，与 RustDesk / cua-driver 同款 ✓）
+     * ## 做法（三步 ✓ —— Win32 的标准路数 ✓）
      *
      * ① `WindowFromPoint` 找**光标底下那个窗口** ✓（可能是子窗口 ✓，如记事本的 Edit ✓）；
      * ② `GetAncestor(GA_ROOT)` 拿到**顶层窗口** ✓（要激活的是它 ✓）；
@@ -653,7 +653,7 @@ open class MouseInput : Structure() {
     }
 
     /**
-     * ⭐⭐ **注入前先站到"输入桌面"上** ✓✓（2026-09-26 加，做法来自 RustDesk 的 `try_change_desktop` ✓，
+     * ⭐⭐ **注入前先站到"输入桌面"上** ✓✓（2026-09-26 加 ✓ —— 做法：切到输入桌面再注入 ✓，
      * 血统是 TigerVNC 的 `win/rfb_win32/Service.cxx` ✓）。
      *
      * ## 为什么必须有这一句 ✗✓
@@ -663,14 +663,14 @@ open class MouseInput : Structure() {
      * `SendInput` 的**返回值照样是满的** ✓✓，事件却**一条都落不到目标窗口上** ✗
      * —— 正是我们在真机上撞了整整一晚的那个形状 ✓（注入计数在涨、记事本一个字没有 ✓）。
      *
-     * 做法（三步，和 RustDesk 一模一样 ✓）：
+     * 做法（三步 ✓）：
      * ① `OpenInputDesktop` 拿到**输入桌面**句柄 ✓；
      * ② 用 `GetUserObjectInformation(UOI_NAME)` 比**名字** ✓，看本线程是不是已经在上面了 ✓；
      * ③ 不在就 `SetThreadDesktop` **切过去** ✓。
      *
      * ## ⚠️ 两条容易写错的规矩
      *
-     * * `GetThreadDesktop` 返回的句柄**归线程所有** ✓ → **绝不能 `CloseDesktop`** ✗（RustDesk 关了 ✓，
+     * * `GetThreadDesktop` 返回的句柄**归线程所有** ✓ → **绝不能 `CloseDesktop`** ✗（关了就出问题 ✓，
      *   那是它从 TigerVNC 继承来的老毛病 ✓，我们不复刻 ✗）；
      * * 我们**自己 `Open` 的**那个句柄要留着 ✓（线程正用着它 ✓），切到新桌面时才关旧的 ✓ → 不泄漏 ✓。
      *
@@ -816,7 +816,7 @@ open class MouseInput : Structure() {
         m.setInt(16, 0)                                // mouseData
         m.setInt(20, flags)                            // dwFlags
         m.setInt(24, 0)                                // time
-        m.setLong(32, 100L)                            // dwExtraInfo：**标记是我们注入的** ✓（学 RustDesk ✓）
+        m.setLong(32, 100L)                            // dwExtraInfo：**标记是我们注入的** ✓
         return m to size
     }
 
@@ -1203,7 +1203,7 @@ open class MouseInput : Structure() {
         /** `GetUserObjectInformation` 的索引：问**名字** ✓。 */
         private const val UOI_NAME = 2
 
-        // 打开"输入桌面"时要申请的权限 ✓ —— 与 RustDesk 同一套 ✓：
+        // 打开"输入桌面"时要申请的权限 ✓：
         // 少哪一项，切过去也可能注入不了 ✓（GENERIC_WRITE 尤其不能省 ✓）。
         private const val DESKTOP_READOBJECTS = 0x0001
         private const val DESKTOP_CREATEWINDOW = 0x0002

@@ -59,7 +59,7 @@ internal class MacHostInput : HostInput {
         fun CGEventPost(tap: Int, event: Pointer?)
 
         /**
-         * **直接把光标挪过去** ✓✓ —— **RustDesk 用的就是它** ✓（`set_cursor_pos` → `CGWarpMouseCursorPosition` ✓）。
+         * **直接把光标挪过去** ✓✓ —— 用它：`CGWarpMouseCursorPosition` ✓。
          * 返回 0 表示成功 ✓。它是**另一条路径** ✓：**不经过事件队列** ✓ →
          * 自检里拿它当对照 ✓，就能分清"是事件发不出去"✗ 还是"光标根本不让动"✗ ✓。
          */
@@ -438,7 +438,7 @@ internal class MacHostInput : HostInput {
             post(lib, ev)
             Thread.sleep(40)
             val after = lib.CGEventGetLocation(lib.CGEventCreate(null))
-            // 对照路径 ✓：`CGWarpMouseCursorPosition`（RustDesk 用的那条 ✓，不经过事件队列 ✓）
+            // 对照路径 ✓：`CGWarpMouseCursorPosition`（不经过事件队列 ✓）
             val warpRc = lib.CGWarpMouseCursorPosition(target.x, target.y)
             Thread.sleep(40)
             val afterWarp = lib.CGEventGetLocation(lib.CGEventCreate(null))

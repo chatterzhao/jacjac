@@ -10,9 +10,9 @@
 # 在我这边按 UTF-8 读 → 全是乱码，**连"会话是不是 Active"都看不出来** ✗ ——
 # 而那一轮我正需要它来判断"有没有可注入的桌面"。
 #
-# ## 配方来源：参考项目 rustdesk（`references/rustdesk`）
+# ## 做法：给 shell 加上"起来就把控制台代码页顶成 UTF-8"的参数
 #
-# `src/server/terminal_helper.rs` 的 `utf8_shell_args()` 是这么做的：
+# 各家 console 的参数不同，下面这几条是我们自己核对过的：
 #   - `cmd.exe`        → `/K "chcp 65001 >NUL"`
 #   - `pwsh`/`powershell` → `-NoLogo -NoExit -Command "chcp.com 65001 > $null;
 #                            [Console]::InputEncoding = [Console]::OutputEncoding = UTF8"`

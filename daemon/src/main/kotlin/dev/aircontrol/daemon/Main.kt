@@ -2294,10 +2294,9 @@ class DaemonServer(
         // "每次启动应用都要提示权限没有设置，但是打开对应地方 AirControl 又都是滑亮的" ✗✓、
         // "弹窗是很多个，要点好几次" ✗、"正常授权过就不应该重启服务就又要点" ✗）。
         // 病根 ✓：这个函数原来**无条件**去请求 ✗ —— 而 app 每次连上都发这一帧 ✓ → **每次启动都弹** ✓✓。
-        // 正解照 **RustDesk** 的写法 ✓（`references/rustdesk/src/platform/macos.mm` ✓）：
-        //     bool res = CGPreflightScreenCaptureAccess();
-        //     if (!res && prompt) CGRequestScreenCaptureAccess();     ← ★ 那个 if 是关键 ✓
-        // 也就是：**已授权 → 绝不请求** ✓；只有真没授权、且**这一次是用户要的** → 才弹 ✓。
+        // 正解是**先查、再决定要不要问** ✓ —— 那个 `if` 是关键 ✓：
+        //   **已授权 → 绝不请求** ✓；只有真没授权、且**这一次是用户要的** → 才弹 ✓。
+        //（查 ＝ `CGPreflightScreenCaptureAccess()` ✓；问 ＝ `CGRequestScreenCaptureAccess()` ✓。）
         val granted = dev.aircontrol.daemon.screen.ScreenCaptureKitCapturer.permissionGranted()
         if (granted == true) {
             println("[daemon] /screen 屏幕录制权限**已就位** ✓ —— 不再打扰你（已授权就不该再弹框 ✓）")

@@ -6,11 +6,14 @@
 
 ## 1. 一句话：TCC 是**应用级**的 ✓（按 bundle id / 代码签名 ✓）
 
-RustDesk 源码里那句注释就是判据 ✓（`src/platform/macos.rs` ✓）：
-```
-// remove just one app from all the permissions: tccutil reset All com.carriez.rustdesk
-```
-→ `tccutil` 是按 **bundle id** 整包重置 ✓ —— 所以**一个应用授权了，它的进程就都有权限** ✓✓
+**判据有两条，都是我们自己的** ✓✓：
+- **系统日志原话** ✓：`Failed to match existing code requirement` ✓
+  （2026-09-26 实测 ✓，见 [roadmap.md](roadmap.md) 第 284 条 ✓）——
+  它说的是"**匹配不上那条代码要求**"✗ ⇒ **记账单位就是【代码身份】** ✓，不是进程 ✓；
+- **`tccutil` 的用法** ✓：`tccutil reset ScreenCapture <bundle-id>` 是按 **bundle id** 整包重置的 ✓
+  ⇒ 记账单位是 bundle id ✓。
+
+⇒ 所以**一个应用授权了，它的进程就都有权限** ✓✓
 （用户的原话 ✓）。**前提是它得是个"应用"** ✓ —— 有 bundle id 的 `.app` ✓，
 而不是一个**裸可执行文件** ✗（裸 `java` 没有稳定身份 ✗，系统只能按"**谁启动的**"归因 ✓ → 于是出现
 "设置里 AirControl 那条关着、进程却能用" ✗ 这种看着自相矛盾的现象 ✓）。

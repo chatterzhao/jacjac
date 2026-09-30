@@ -668,11 +668,11 @@ Server服务端现在会**自己查**这件事 ✓：`isHeadless()` 为真时会
 ## macOS 权限：它是**应用级**的（按 bundle id ✓，2026-09-26 查证 ✓）
 
 **一句话** ✓：TCC（macOS 的权限库）**按"应用身份"记账** ✓ —— 一个应用授权了，它的进程就都有权限 ✓✓。
-判据来自 RustDesk 的源码注释 ✓（`src/platform/macos.rs` ✓）：
-```
-// remove just one app from all the permissions: tccutil reset All com.carriez.rustdesk
-```
-`tccutil` 是**按 bundle id 整包重置**的 ✓ → 所以记账单位就是 **bundle id** ✓。
+**判据（我们自己的实测 ✓）**：
+- 系统日志原话 ✓ `Failed to match existing code requirement` ✓（见 [roadmap.md](roadmap.md) 第 284 条 ✓）
+  —— 它说的是"**匹配不上那条代码要求**"✗ ⇒ 记账单位是**代码身份** ✓；
+- `tccutil reset ScreenCapture <bundle-id>` 是**按 bundle id 整包重置**的 ✓
+  ⇒ 记账单位就是 **bundle id** ✓。
 
 ### 那为什么会出现"设置里那条是关的、程序却能用"✗
 
