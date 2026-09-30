@@ -1,5 +1,9 @@
 package dev.aircontrol.app.session
 
+import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+
 import dev.aircontrol.app.protocol.FileChunk
 import dev.aircontrol.app.protocol.FileContent
 import dev.aircontrol.app.protocol.FileWrite
@@ -82,6 +86,7 @@ enum class SessionState { CONNECTING, READY, RECONNECTING, CLOSED }
  *
  * 回调在调用方线程触发；切回 Kuikly 线程由 UI 层负责（setTimeout(pagerId, 0)）。
  */
+@OptIn(ExperimentalAtomicApi::class)
 class AirSession(
     private val clientName: String = "aircontrol-app",
     /** 服务端证书指纹。非空则走 `wss://` 并**固定**这张证书（见 [airWebSocketClient]）。 */
@@ -239,7 +244,7 @@ class AirSession(
         }
     }
 
-    private val terminated = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val terminated = AtomicBoolean(false)
     private var generation = 0
     private var authOutcome = CompletableDeferred<Unit>()
     private var sessionEnded: CompletableDeferred<String>? = null
@@ -319,7 +324,7 @@ class AirSession(
         // ⚠️ 必须复位终止标志：手动断开把它置成了 true，不复位的话即使这次
         // 连上了，supervise() 的循环也会立刻退出——之后网络抖动不再自动重连。
         // 而"断开之后重新连"恰恰是最需要自动重连的场景。
-        terminated.set(false)
+        terminated.store(false)
         // ⭐ **同一时刻只留一条监督循环** ✓（见 [supervisor] 的注释 ✓）——
         // 不取消旧的，每点一次「连接」就多一条循环 ✓，一次断线唤醒两条 ✓
         // → 两个 socket / 两条读循环 / 两个看门狗，而只有一个会被收 ✓。
@@ -370,7 +375,7 @@ class AirSession(
                 // （**"**连接中… ✗"✗ 【和【"**连接失败 ÷ 重试中 ✗"✗ 【【【对用户【是【两【件【事 ✓**）
                 notifyState(SessionState.RECONNECTING, "$detail ÷ 重试中（第 $attempt 次）…")
                 delay(backoffMs(attempt))
-                if (terminated.get()) return@launch
+                if (terminated.load()) return@launch
             }
             }
             supervise()
@@ -446,9 +451,9 @@ class AirSession(
      */
     private fun startHeartbeat(gen: Int, s: DefaultClientWebSocketSession) {
         scope.launch {
-            while (!terminated.get() && gen == generation) {
+            while (!terminated.load() && gen == generation) {
                 delay(HEARTBEAT_INTERVAL_MS)
-                if (terminated.get() || gen != generation) return@launch
+                if (terminated.load() || gen != generation) return@launch
                 val silenceMs = nowMillis() - lastFrameAt
                 runCatching { send(encodeMessage(Ping(nowMillis()))) }
                     .onSuccess { lastSendAt = nowMillis() }
@@ -664,10 +669,10 @@ class AirSession(
 
     private suspend fun supervise() {
         var attempt = 0
-        while (!terminated.get()) {
+        while (!terminated.load()) {
             val ended = sessionEnded ?: return
             val reason = ended.await()
-            if (terminated.get()) return
+            if (terminated.load()) return
 
             attempt++
             if (attempt > maxReconnectAttempts) {
@@ -676,7 +681,7 @@ class AirSession(
             }
             notifyState(SessionState.RECONNECTING, "连接断开，重连中（第 $attempt 次）…")
             delay(backoffMs(attempt))
-            if (terminated.get()) return
+            if (terminated.load()) return
 
             try {
                 open()
@@ -684,7 +689,7 @@ class AirSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (terminated.get()) return
+                if (terminated.load()) return
                 // 证书不对：**重试一万次也不会变对**，而且它意味着"对面可能不是同一台机器"。
                 // 一直显示"重连中"会让用户以为只是网络不好 —— 那是最糟的结果：
                 // 一个安全事件被当成网络抖动。
@@ -715,7 +720,7 @@ class AirSession(
                 val text = (frame as? Frame.Text)?.readText() ?: continue
                 dispatch(text)
             }
-            if (!terminated.get()) {
+            if (!terminated.load()) {
                 // 读循环自己走完了 → 说明 socket **自己报了断**（对端关帧 / FIN / RST 到了 ✓）。
                 // 这条与"看门狗主动关"是**两种不同的断法** ✓，归因要分开记 ✓。
                 noteDrop("读循环", "incoming 正常收尾（对端发了关帧，或 socket 自己 EOF）")
@@ -755,7 +760,7 @@ class AirSession(
                 onProtocolError?.invoke(msg.code, msg.message)
                 if (msg.code == "E_AUTH") {
                     // 认证失败是永久错误：终止会话，不重连
-                    terminated.set(true)
+                    terminated.store(true)
                     authOutcome.completeExceptionally(IllegalStateException("auth failed: ${msg.message}"))
                     notifyError("认证失败：${msg.message}")
                     notifyState(SessionState.CLOSED, "认证失败：${msg.message}")

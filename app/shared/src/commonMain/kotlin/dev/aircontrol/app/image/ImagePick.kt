@@ -1,5 +1,7 @@
 package dev.aircontrol.app.image
 
+import kotlin.concurrent.Volatile
+
 /**
  * 选一张图片，把**已经缩过、编好 base64** 的结果回调回来。
  *

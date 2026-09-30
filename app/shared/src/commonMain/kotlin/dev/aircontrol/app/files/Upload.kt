@@ -1,5 +1,7 @@
 package dev.aircontrol.app.files
 
+import kotlin.concurrent.Volatile
+
 /**
  * **上传（手机 → 那台机器）** 的平台入口。
  *

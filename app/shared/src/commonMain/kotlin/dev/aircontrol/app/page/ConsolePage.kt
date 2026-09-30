@@ -6961,10 +6961,27 @@ private fun isFingerprintShape(s: String): Boolean {
 }
 
 private fun humanBytes(n: Long): String = when {
-    n >= 1024L * 1024 * 1024 -> "%.1fG".format(n / 1024.0 / 1024 / 1024)
-    n >= 1024L * 1024 -> "%.1fM".format(n / 1024.0 / 1024)
-    n >= 1024 -> "%.0fK".format(n / 1024.0)
+    n >= 1024L * 1024 * 1024 -> oneDecimal(n / 1024.0 / 1024 / 1024) + "G"
+    n >= 1024L * 1024 -> oneDecimal(n / 1024.0 / 1024) + "M"
+    n >= 1024 -> kotlin.math.round(n / 1024.0).toLong().toString() + "K"
     else -> "$n"
+}
+
+/**
+ * 一位小数的数字 —— **手写的 `"%.1f"`** ✓（2026-09-30 ✓）。
+ *
+ * ⚠️ **为什么不用 `String.format`** ✗✓：它是 **JVM 专有**的 ✓，编 iOS 时当场报
+ * `Unresolved reference 'format'` ✓。Kotlin 标准库里**没有**跨平台的格式化 ✓
+ *（`printf` 那套是 C 的 ✓）⇒ 只能自己算 ✓。
+ *
+ * ⚠️ **舍入方式要对齐 Java 的 `%.1f`** ✓：Java 用的是 **HALF_UP**（四舍五入 ✓），
+ * 而 `kotlin.math.round` 是"**远离零**"✓ —— 对**正数**这两者一致 ✓
+ *（这个函数只处理字节数 ✓，永远非负 ✓）。**负数是唯一的分歧点** ✓，
+ * 而它到不了这儿 ✓；真要复用这个函数，先想清楚那一点 ✗。
+ */
+private fun oneDecimal(v: Double): String {
+    val scaled = kotlin.math.round(v * 10.0).toLong()
+    return "${scaled / 10}.${scaled % 10}"
 }
 
 private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: ConsoleCtx) {

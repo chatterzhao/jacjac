@@ -1,5 +1,7 @@
 package dev.aircontrol.app.scan
 
+import kotlin.concurrent.Volatile
+
 /**
  * 扫码配对：调起相机扫执行端的二维码，把连接串拿回来。
  *

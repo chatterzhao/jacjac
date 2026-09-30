@@ -1,5 +1,7 @@
 package dev.aircontrol.app.client
 
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import dev.aircontrol.app.notify.postApprovalNotification
 import dev.aircontrol.app.notify.postAgentExitedNotification
 import dev.aircontrol.app.notify.startKeepAlive
@@ -201,7 +203,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     var fileWriteNote: String = ""
 
     /** 攒下载块的缓冲；null = 当前没有在下载。 */
-    private var downloadBuffer: java.io.ByteArrayOutputStream? = null
+    private var downloadBuffer: dev.aircontrol.app.files.ByteAccumulator? = null
     private var downloadName: String = "download.bin"
     private var downloadTotal: Long = 0
 
@@ -441,16 +443,19 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * ⚠️ 攒齐之前**绝不写盘** —— 写一个半截文件比失败更糟：用户以为拿到了 ✗。
      * 攒的内存也有限（下载上限 32MB），不会失控。
      */
+    // ⚠️ `kotlin.io.encoding.Base64` 到 2.1.21 还是 **@ExperimentalEncodingApi** ✓ ——
+    //    这是**唯一**一处需要 opt-in 的地方 ✓（换掉 java.util.Base64 的代价 ✓）。
+    @OptIn(ExperimentalEncodingApi::class)
     private fun onDownloadChunk(chunk: FileChunk) {
-        val buf = downloadBuffer ?: java.io.ByteArrayOutputStream().also { downloadBuffer = it }
+        val buf = downloadBuffer ?: dev.aircontrol.app.files.ByteAccumulator().also { downloadBuffer = it }
         // ⚠️ **不能只看 `index == 0` 就清缓冲** ✗✓（2026-09-23 续传时发现的坑 ✓）：
         // 续传那一批的**首块 index 是 N > 0** ✓ —— 这时候清掉 = 把已经下好的前半截扔了 ✗，
         // 文件就少一截 ✓。只有"这次是从头下"（dlResuming == false）才清 ✓。
         if (chunk.index == 0 && !dlResuming) buf.reset()
-        val payload = runCatching { java.util.Base64.getDecoder().decode(chunk.dataBase64) }.getOrDefault(ByteArray(0))
+        val payload = runCatching { Base64.decode(chunk.dataBase64) }.getOrDefault(ByteArray(0))
         buf.write(payload)
         dlChunks = maxOf(dlChunks, chunk.index + 1)
-        dlBytes = buf.size().toLong()
+        dlBytes = buf.size.toLong()
         // 落盘 ✓（顺序是判据的一部分 ✓）：**先写字节** ✓、**再写"我写到哪了"** ✓ ——
         // 中间被杀掉只会少记 ✓（下次多下一两块 ✓ 无害 ✓）；反过来就会虚报 ✗ → 接错位置 ✗✗。
         val key = downloadName.ifBlank { chunk.path.substringAfterLast('/') }
@@ -476,7 +481,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         downloadName = chunk.path.substringAfterLast('/').substringAfterLast('\\')
         downloadTotal = chunk.totalBytes
         if (!chunk.eof) {
-            downloadNote = "正在下载… ${buf.size()} / ${chunk.totalBytes} 字节"
+            downloadNote = "正在下载… ${buf.size} / ${chunk.totalBytes} 字节"
             changed()
             return
         }
@@ -511,7 +516,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             if (dev.aircontrol.app.files.PartialDownload.canResumeFrom(persisted, path)) {
                 val restored = dev.aircontrol.app.files.PartialStore.read(key)
                 if (restored != null && restored.isNotEmpty() && persisted != null) {
-                    downloadBuffer = java.io.ByteArrayOutputStream().also { it.write(restored) }
+                    downloadBuffer = dev.aircontrol.app.files.ByteAccumulator().also { it.write(restored) }
                     dlChunks = persisted.chunks
                     dlBytes = restored.size.toLong()
                     dlPath = path
