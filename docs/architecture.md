@@ -244,6 +244,59 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### 🔴🔴 仔细查了 Kuikly 文档：**安全区它有现成的一等公民，我们一个都没用**（2026-09-30 ✓）
+
+用户让"仔细看 Kuikly 文档或 skill 里有没有顶部/底部自适应布局"✓ —— **查了，有，而且我们没按官方做** ✗✓。
+
+**① 13 篇官方 skill 里：没有** ✗（广搜 `safeArea/安全区/insets/状态栏/导航栏/沉浸式/刘海/notch` ✓，
+唯一命中是 `kuikly-visibility-exposure` 讲"悬浮层遮挡列表项时的曝光判定"✓，跟安全区无关 ✓）。
+
+**② 但 Kuikly 文档里【有】，而且是两个正解** ✓✓：
+
+```kotlin
+import com.tencent.kuikly.core.views.SafeArea   // 官方组件（带 SafeAreaExamplePage 示例 ✓）
+SafeArea { View { … } }                          // 自动把内容放进安全区 ✓
+```
+- 数据侧：**`pagerData.safeAreaInsets.top / .bottom`** ✓（`DevGuide/page-data.md:68` ✓）
+  官方定义：**"被系统界面（状态栏、导航栏、工具栏、底部 Home 指示器、刘海屏底部边距）遮挡的视图区域"** ✓
+- iOS 侧可重写 **`viewControllerHostWindow`** ✓ 指定参考窗口（多 Window / 悬浮窗 / 分屏时才需要 ✓）
+
+**③ ⚠️ 而我们的 iOS 用的是文档【明令禁止】的类** ✗✗：
+```objc
+app/iosApp/iosApp/KuiklyRenderViewController.m:27,39
+  KuiklyRenderViewControllerBaseDelegator     ← 我们用的这个 ✗
+官方 docs/QuickStart/iOS.md:301 原文：
+  ::: warning 重要提示
+  必须使用 KuiklyRenderViewControllerDelegator 类，
+  不要使用 KuiklyRenderViewControllerBaseDelegator，否则会导致功能异常。
+```
+**⇒ "否则会导致功能异常"** ✓ —— 而 `viewControllerHostWindow`（取安全区的那个方法 ✓）
+**正是 delegator 上的** ✓ ⇒ **用错的类 ⇒ 安全区拿不到正确的值** ✗✓。
+
+**④ ⚠️ Android 那边，Kuikly 的模板【自己就是 edge-to-edge】** ✗✓（`QuickStart/android.md:113` ✓）：
+```kotlin
+private fun setupImmersiveMode() {
+    addFlags(FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+    statusBarColor = Color.TRANSPARENT                        // 透明状态栏
+    systemUiVisibility = SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN …    // 铺到状态栏下
+}
+```
+**⇒ 框架的预期是"你铺满，它（`SafeArea`）来让内容避开"** ✓——
+**我们的 Android 没调这个方法** ✗（搜过 `statusBarColor` 等，全空 ✓）
+⇒ 现在是**系统帮我们避开** ✓（所以上一轮我看到的"Android 正常"✓ 是真的 ✓），
+**但那是另一套机制** ✗ ⇒ **两端机制不同 = 又一个"两个真相"** ✓。
+
+**⇒ 正解（一步到位，两端一套）** ✓✓：
+1. **页面里用 `SafeArea { … }`** ✓ —— **写在 `commonMain`，两端共用** ✓✓
+   （正是 goal 那句"能共用的逻辑必须在 commonMain"✓）；
+2. **iOS 换成 `KuiklyRenderViewControllerDelegator`** ✓（官方硬要求 ✓），
+   必要时实现 `viewControllerHostWindow` ✓；
+3. **Android 也按 Kuikly 模板做 edge-to-edge** ✓（`setupImmersiveMode()` ✓）——
+   **否则一端 edge-to-edge、一端不是，`SafeArea` 的 padding 会一端刚好、一端加倍** ✗✓；
+4. 做完之后**原生侧就该恢复铺满** ✓（`.ignoresSafeArea()` ✓ = Kuikly 的预期 ✓）——
+   ⚠️ 也就是说**本轮那个"去掉 ignoresSafeArea"是权宜之计** ✓，
+   **正解落地后要把它换回来** ✗✓（否则成了"原生避开一次 ＋ 页面再避开一次" ⇒ 双重留白 ✗）。
+
 ### ✅ 总闸第一次全绿 —— 而那块"红"其实是**假红**（2026-09-30 ✓✓）
 
 按 `AGENTS.md` 的硬规矩去处理「`main ⊆ develop ⊆ 平台线`」那条红 ✓
