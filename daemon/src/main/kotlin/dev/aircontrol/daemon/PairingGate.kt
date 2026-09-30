@@ -169,6 +169,21 @@ class PairingGate(
                     println("[daemon]     echo y > ${'$'}{dev.aircontrol.daemon.InstanceHome.path()}/approve   # 同意")
                     runCatching { d.isAlwaysOnTop = true }
                     runCatching { d.toFront() }
+                    // ⚠️ 2026-09-29 ④ 的另一半：**同一句提示也要落到 `connect.txt`** ✓✓ ——
+                    // 那是用户抄码/抄动作的那个文件 ✓；而"看不见弹窗"的人只会去翻它 ✓。
+                    // 只**追加**、失败也不影响审批 ✓（`connect.txt` 随后会被连接卡重写 ✓，
+                    // 所以这只是尽力而为 —— 这一条在注释里说清楚 ✓）。
+                    runCatching {
+                        val f = dev.aircontrol.daemon.InstanceHome.path().resolve("connect.txt")
+                        val line = "\n⚠️ 有设备想接进来：「" + who + "」（来自 " + source + "）\n" +
+                            "   同意：点执行端弹窗里的「同意」，或执行 echo y > " +
+                            dev.aircontrol.daemon.InstanceHome.path().resolve("approve") + "\n"
+                        java.nio.file.Files.write(
+                            f, line.toByteArray(),
+                            java.nio.file.StandardOpenOption.CREATE,
+                            java.nio.file.StandardOpenOption.APPEND,
+                        )
+                    }
                     fun answer(allow: Boolean) {
                         if (answered) return   // 只算一次 ✓（重复点不该重复生效 ✓）
                         answered = true
