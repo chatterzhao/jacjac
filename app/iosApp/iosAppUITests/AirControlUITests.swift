@@ -324,38 +324,39 @@ final class AirControlUITests: XCTestCase {
         app.swipeUp()
         sleep(2)
         let scrolled1 = XCTAttachment(screenshot: app.screenshot())
-        scrolled1.name = "2-往下滚一次"
+        scrolled1.name = "2-往下滚一次（表单在这一屏 ✓）"
         scrolled1.lifetime = .keepAlways
         add(scrolled1)
 
-        app.swipeUp()
-        sleep(2)
-        let scrolled2 = XCTAttachment(screenshot: app.screenshot())
-        scrolled2.name = "3-往下滚两次"
-        scrolled2.lifetime = .keepAlways
-        add(scrolled2)
-
-        // ⚠️ **滚回顶部** ✗✓：`swipeUp()`（手指往上滑）＝ 内容往下走 ✓，
-        //   一次之后按钮已经在屏幕上半部 ✓，而**连接按钮是在【一次】之后露出来的** ✓
-        //   （见附件的 `2-往下滚一次` ✓：那才是表单所在的位置 ✓）。
-        //   ⇒ 这里先滑回去一次，回到「2-往下滚一次」那个位置 ✓，再点 ✓。
-        app.swipeDown()
-        sleep(2)
-
-        // ⚠️⚠️ **「连接并保存」的坐标是量出来的** ✗✓（从 `2-往下滚一次` 那张 ✓，1206×2622 ✓）：
-        //   按钮中心 x≈438/876≈0.500、y≈658/1904≈0.345 ✓。
-        //   ⚠️ **注意别的**：同一屏上「取消」在 y≈0.406 ✓ —— 别点错 ✗（点错了就是白白退出 ✓）。
+        // ⚠️⚠️ **就在这里点「连接并保存」** ✗✓（2026-09-30 第二次修订 ✓）
+        //
+        // ## 上一版错在哪 ✗（实测 ✓）
+        //
+        // 上一版在滚完之后又 `swipeDown()` 滑回顶部 ✗，**再**按 `(0.5, 0.345)` 点 ✓ ——
+        // 而那个坐标是**在这一屏（滚过一次）量的** ✓ ⇒ **滑回去之后它对应的是「地址」输入框** ✗
+        //（证据：截图里**键盘弹起来了** ✓，那是输入框被聚焦的样子 ✓）。
+        // ⇒ **教训：坐标和它所在的"屏"是绑在一起的** ✓ ——
+        //   **量在哪一屏，就在哪一屏点** ✗✓，中间别再滚 ✓。
+        //
+        // ## 所以现在：滚一次 ⇒ 直接点 ✓
+        //
+        // 坐标从附件的 `2-往下滚一次` 那张量的 ✓（1206×2622 ✓）：
+        // **「连接并保存」按钮中心 x≈438/876≈0.500、y≈658/1904≈0.345** ✓。
+        // ⚠️ 别点成同屏的「取消」（y≈0.406 ✓）。
         tap(dx: 0.500, dy: 0.345)          // 「连接并保存」
         sleep(4)
         let afterConnect = XCTAttachment(screenshot: app.screenshot())
-        afterConnect.name = "4-点了连接并保存之后"
+        afterConnect.name = "3-点了连接并保存之后"
         afterConnect.lifetime = .keepAlways
         add(afterConnect)
 
-        // 等它走完"等 Server服务端同意 → 批准 → 进控制台"（批准由外部循环写 approve 文件做 ✓）
-        sleep(12)
+        // 等它走完"等 Server服务端同意 → 批准 → 进控制台"
+        //（**批准由外部循环往执行端的 approve 文件里写 y 来做** ✓ ——
+        //  ⚠️ 所以跑这条之前**必须先确认执行端在跑** ✗✓：`curl 127.0.0.1:18088/update` 得是 200 ✓，
+        //  否则这里等多久都是白等 ✓ —— 上一轮就是这么白等了一次 ✓）。
+        sleep(15)
         let settled = XCTAttachment(screenshot: app.screenshot())
-        settled.name = "5-等完之后（到没到控制台，看这张 ✓）"
+        settled.name = "4-等完之后（到没到控制台，看这张 ✓）"
         settled.lifetime = .keepAlways
         add(settled)
 
