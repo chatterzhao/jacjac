@@ -625,8 +625,19 @@ shopt -s nullglob
 #   于是 0.2.0 那次发布"成功"了、四个包也核对了 ✓，**唯独 msi 没上传** ✗
 #   （日志里那句"产物 4 个"就是线索 ✓ —— 本该是 5 个 ✓）。
 #   ⇒ 改成 `*-<版本>*.msi` / `*-<版本>*.deb`：版本号仍必须出现 ✓，后面跟什么都认 ✓。
-ASSETS=("$ART_DIR"/*-"$VERSION".zip "$ART_DIR"/*-"$VERSION".apk \
-        "$ART_DIR"/*-"$VERSION".dmg "$ART_DIR"/*-"$VERSION"*.deb "$ART_DIR"/*-"$VERSION"*.msi \
+# ⚠️⚠️ **一律用 `*<版本>*`，不许写字面的 `-`** ✗✓（2026-09-30 修 ✓，**这次发布就死在这上面** ✓）
+#
+# 现场：产物是 `AirControl-Client-Android-v0.2.4.apk` ✓（产物改名之后**版本号前面多了一个 `v`** ✗），
+#   而这里写的是 `*-"$VERSION".apk` ⇒ 它要求**版本号前面紧跟一个 `-`** ✗ ⇒ **一个都匹配不上** ✗✗。
+#   后果：脚本认为"产物 1 个：SHA-256SUMS"✓、`SHA-256SUMS` **覆盖 0 个文件** ✓，
+#   接着安全闸去扫那个（空的）校验和文件 ⇒ 报"文件不存在"⇒ **整次发布中止** ✓。
+#
+# ⚠️ **同一段注释里早就写过这条教训** ✗✓（见上面 `.deb`/`.msi` 那段：0.2.0 那次"msi 没上传"✓）——
+#   当时的结论是「**版本号仍必须出现，后面跟什么都认**」✓，**但只改了那两个后缀** ✗，
+#   `.zip`/`.apk`/`.dmg` **漏了** ✗✓ ⇒ 同一个坑踩了第二次 ✓。
+#   ⇒ 现在**六个后缀一个写法** ✓：`*"$VERSION"*` ✓ —— 版本号必须出现 ✓，前后跟什么都认 ✓。
+ASSETS=("$ART_DIR"/*"$VERSION"*.zip "$ART_DIR"/*"$VERSION"*.apk \
+        "$ART_DIR"/*"$VERSION"*.dmg "$ART_DIR"/*"$VERSION"*.deb "$ART_DIR"/*"$VERSION"*.msi \
         "$ART_DIR"/SHA-256SUMS)
 shopt -u nullglob
 
@@ -670,8 +681,14 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
     # sha256sum 报错 → `set -e` → **整个脚本在这里就死了**，
     # 后面的安全闸根本没机会跑（实测踩到：阳性对照一直"通过"，因为压根没跑到闸）。
     shopt -s nullglob
-    local_files=(./*-"$VERSION".zip ./*-"$VERSION".apk \
-                 ./*-"$VERSION".dmg ./*-"$VERSION".deb ./*-"$VERSION".msi)
+    # ⚠️⚠️ **写法必须和上面 `ASSETS` 那一处完全一致** ✗✓（2026-09-30 修 ✓，**同一个坑的第二份拷贝** ✓）
+    #   这里原来也写 `*-"$VERSION".ext` ✗ ⇒ 产物叫 `…-v0.2.4.apk`（版本号前有个 `v` ✓）
+    #   ⇒ **一个都匹配不上** ✗ ⇒ `local_files` 为空 ⇒ **写出一个空的 SHA-256SUMS** ✗
+    #   ⇒ 安全闸去扫它 ⇒ "文件不存在" ⇒ 退出 2 ⇒ **整次发布中止** ✓✓。
+    #   ⚠️ 两处必须同步改 ✗：只改一处的话，这里仍会写出"覆盖 0 个文件"的校验和 ✓，
+    #     而它照样会拦住发布 ✓（这次就是先只改了一处、又跑了一轮才发现的 ✓）。
+    local_files=(./*"$VERSION"*.zip ./*"$VERSION"*.apk \
+                 ./*"$VERSION"*.dmg ./*"$VERSION"*.deb ./*"$VERSION"*.msi)
     # ⚠️ 和上面 `ASSETS` 那道过滤**必须一致** ✓（不然 SUMS 会列一个没发出去的文件 ✗）
     if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
         _ac_kept2=()
