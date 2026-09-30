@@ -48,6 +48,9 @@ static NSString *StripANSI(NSString *s) {
     NSString *_host, *_deviceId, *_token, *_pin;
     NSInteger _port;
     BOOL _wantConnectedOnce;
+    /// 同 `AirScreen`：**事件回调是当属性传下来的** ✓（键名就是事件名 ✓）。
+    KuiklyRenderCallback _statusCallback;
+    KuiklyRenderCallback _modifiersCallback;
 }
 
 - (instancetype)init {
@@ -172,6 +175,9 @@ static NSString *StripANSI(NSString *s) {
         });
         return;
     }
+    // 事件回调（键名即事件名）—— 与 `AirScreen` 同一套机制，那边注释更详细。
+    if ([propKey isEqualToString:@"status"])         { _statusCallback = propValue; return; }
+    if ([propKey isEqualToString:@"modifiers"])      { _modifiersCallback = propValue; return; }
     if ([propKey isEqualToString:@"host"])        _host = [propValue description];
     else if ([propKey isEqualToString:@"port"])   _port = [propValue integerValue];
     else if ([propKey isEqualToString:@"deviceId"]) _deviceId = [propValue description];
@@ -269,21 +275,11 @@ static NSString *StripANSI(NSString *s) {
 }
 
 - (void)p_status:(NSString *)text {
-    // 事件回传给 Kuikly ✓（页面用 `AirTerminalEvent.status` 收 ✓）。
-    //
-    // ⚠️⚠️ **必须发在 Kuikly 的 context 线程上** ✗✓（2026-09-30 惨痛教训 ✓）：
-    // iOS 的断言要求 `currentThread == gContextThread` ✓ ——
-    // **既不是主线程、也不是随便哪条后台线程** ✗✗（切主队列试过，照崩 ✓）。
-    // ⇒ 用 Kuikly 自己的 `performOnContextQueueWithTask:` ✓（它在公共头里 ✓，
-    //   `@import OpenKuiklyIOSRender;` 之后就能直接用 ✓）。
-    //
-    // ⚠️ 注意**两套队列别搞混** ✗✓：
-    //   · **UI 操作**（改 `_text` ✓）要在**主线程** ✓（UIKit 的规矩 ✓）；
-    //   · **回传 Kuikly 事件**要在它的 **context 线程** ✓。
-    dispatch_block_t fire = ^{
-        // 试过带 sync:YES 的那个口 -- 对"画面还没来"**没有效果**，已撤回（不留没验过的改动）。
-        [self.hr_rootView sendWithEvent:@"status" data:@{@"text": text ?: @""}];
-    };
+    // 用页面传下来的回调 ✓（不是"发事件" ✗ —— 见 `AirScreen` 的 setProp 注释 ✓）。
+    KuiklyRenderCallback cb = _statusCallback;
+    if (cb == nil) return;
+    dispatch_block_t fire = ^{ cb(@{@"text": text ?: @""}); };
+    // ⚠️ 必须发在 Kuikly 的 context 线程上 ✓（主线程、后台线程都不行 ✓）。
     [KuiklyRenderThreadManager performOnContextQueueWithTask:fire delay:0];
 }
 

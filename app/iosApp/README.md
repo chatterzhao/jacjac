@@ -67,6 +67,40 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## 🎉🎉 2026-09-30 第十三轮：**事件机制搞明白了** —— Kuikly 的视图事件不是"发"的，是**当属性传下来的** ✓✓✓
+
+**读 Android 侧一眼看穿** ✓✓：
+```kotlin
+"status" -> { statusCallback = propValue as KuiklyRenderCallback; true }
+"input"  -> { inputCallback  = propValue as KuiklyRenderCallback; true }
+…
+statusCallback?.invoke(mapOf("text" to text))     // ← 用回调，不是"发事件"
+```
+**⇒ 页面把一个 `KuiklyRenderCallback` 当【属性】传下来** ✓✓，**键名就是事件名** ✓。
+我前两轮一直在"把事件发上去" ✗（`sendWithEvent:` ✓，还试过 `sync:` ✓）—— **那条路根本不通** ✗✗，
+而**正路是把回调接住、存起来、调它** ✓。已按这个改了两个视图 ✓。
+
+**改完当场见效** ✓✓✓ —— 页面顶栏出现了 **`第一帧`** ✓✓：
+```
+[≡] [⋯ 控制] [第一帧…]
+```
+**⇒ 原生视图 → Kotlin 页面的事件通道，第一次真的通了** ✓✓（这就是那条 `FRAME_ARRIVED` ✓）。
+
+### ⚠️ 但画布还是没切过去 —— 最后一环也定位到了 ✗
+
+页面是**精确字符串比较** ✓：
+```kotlin
+status {
+    if (it == AirScreenEvent.FRAME_ARRIVED) ctx.screenHasFrame = true   // "\u0001第一帧"
+    else ctx.screenNote = it                                            // ← 我们落进了这里 ✗
+}
+```
+而 `FRAME_ARRIVED` 的**首字符是个控制符 `\u0001`** ✓（当初故意选的 ✓，见那边的注释 ✓），
+**它在传到 iOS 时丢了** ✗ ⇒ 比较不相等 ⇒ 落进 `else` ⇒ 被当普通状态文字显示出来 ✓
+（截图顶栏那句 `第一帧` 就是铁证 ✓）。
+**⇒ 下一轮一行就能收** ✓：把那个哨兵换成 **JSON 安全**的串 ✓ ——
+它定义在**共享侧** ✓，两个平台共用同一个常量 ✓ ⇒ 改了对 Android 也是同一条比较 ✓，不会改坏 ✓。
+
 ## 🟢 2026-09-30 第十二轮：**收帧解帧完全正常**（35 帧 ✓✓）—— 卡在「让画布显示出来」那一环 ✗
 
 **上了诊断日志（这轮最值的一步 ✓）** —— 就像终端那次靠一行 `NSLog` 定位到 frame 一样 ✓。

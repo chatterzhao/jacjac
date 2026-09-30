@@ -11,6 +11,8 @@
     NSInteger _canvasW, _canvasH;
     NSUInteger _frameCount, _keepAliveCount;
     BOOL _reportedFirstFrame;
+    /// **页面传下来的事件回调** ✓✓（2026-09-30 才弄明白，见下面 setProp 那段注释 ✓）。
+    KuiklyRenderCallback _statusCallback;
     /// **连接身份 ＝ 地址 ＋ 凭据** ✓✓（照 Android 的 `screenConnectionKey` ✓）。
     ///
     /// ⚠️⚠️ 为什么非有它不可 ✗✓（2026-09-30 实测撞到 ✓）：
@@ -55,6 +57,18 @@
             self.frame = f;
             [self setNeedsLayout];
         });
+        return;
+    }
+    // ⚠️⚠️ **视图事件是当【属性】传下来的** ✗✓（2026-09-30 读 Android 侧才明白 ✓）——
+    // 它的值是 **`KuiklyRenderCallback`（一个 block）** ✓，键名**就是事件名** ✓。
+    // Android 那边一字不差 ✓：
+    //     "status" -> { statusCallback = propValue as KuiklyRenderCallback; true }
+    //     "input"  -> { inputCallback  = propValue as KuiklyRenderCallback; true }
+    // ⇒ **必须自己接住并存起来** ✓，回调时用它 ✓。
+    // 我原来一直想"把事件发上去" ✗（`sendWithEvent:` ✓，还试过 `sync:` ✓）——
+    // **那条路根本不通** ✗：页面收不到 ✓，所以「画面还没来」永远不消失 ✓（实测两轮 ✓）。
+    if ([propKey isEqualToString:@"status"]) {
+        _statusCallback = [propValue isKindOfClass:[NSNull class]] ? nil : propValue;
         return;
     }
     if ([propKey isEqualToString:@"host"])          _host = [propValue description];
@@ -233,10 +247,14 @@
 /// ⚠️ **必须发在 Kuikly 的 context 线程上** ✗✓ —— 主线程、后台线程都不行 ✓
 ///（理由与 `AirTerminal` 那处一字不差 ✓，见那边的长注释 ✓）。
 - (void)p_fireStatus:(NSString *)text {
+    // 用**页面传下来的那个回调** ✓（不是"发事件" ✗ —— 见 setProp 那段 ✓）。
+    KuiklyRenderCallback cb = _statusCallback;
+    if (cb == nil) return;
     dispatch_block_t fire = ^{
-        // 试过带 sync:YES 的那个口 -- 对"画面还没来"**没有效果**，已撤回（不留没验过的改动）。
-        [self.hr_rootView sendWithEvent:@"status" data:@{@"text": text ?: @""}];
+        // ⚠️ 参数必须是 **JSON 能表达的东西** ✓（Kuikly 的事件通道按 JSON 解析 ✓，传字典 ✓）。
+        cb(@{@"text": text ?: @""});
     };
+    // ⚠️ 必须发在 **Kuikly 的 context 线程**上 ✗✓（主线程和后台线程都不行 ✓）。
     [KuiklyRenderThreadManager performOnContextQueueWithTask:fire delay:0];
 }
 
