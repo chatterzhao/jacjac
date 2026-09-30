@@ -358,3 +358,53 @@ fatal: /: '/' is outside repository at '/Users/…/AirControl-dev'
 ⚠️ **它仍然值得修** ✗✓：**"成功"看起来像"失败"，会让下一个人以为发版挂了** ✓ ——
 真正的风险不是这次，是**下一次有人照着退出码判断、然后把已经成功的发布重跑一遍** ✓。
 
+---
+
+## 9. **产物改名漏掉的那批 case —— `latest.json` 少了各平台直链**（2026-09-30 ✗✓）
+
+**现场** ✓（线上核验的 ✓）：`latest.json` 里**没有**各平台的直下条目 ✓
+（App 的「检查更新」靠它给用户"点一下就下"的链接 ✓ ⇒ 用户只能自己去发布页翻 ✓）。
+
+**根因** ✓：用**产物名**匹配的 `case` 还是**旧命名** ✗ ⇒ **一个都匹配不上** ⇒ 字段从来没被写进去 ✓。
+
+**⇒ 又是"改了一半"** ✗✓：
+```
+AirControl-macos*.dmg)          ← 已经改成新名字了 ✓（注释还写着"以前只认 aircontrol-daemon-macos*.zip"）
+aircontrol-daemon-macos*.zip)   ← 第二处 macOS ✗
+aircontrol-app-android*.apk)    ← 旧的 ✗
+aircontrol-daemon-linux*.zip)   ← 旧的 ✗
+```
+
+### ✅ 这一轮修好的
+
+| 修了什么 | 判据 |
+|---|---|
+| **4 处 `case` 全换成新命名** ✓ | 复刻那段循环验过：`android` / `macos` / `linux` 三条**都对上** ✓，macOS 的 zip 正确跳过 ✓ |
+| **`minSdk` 不再从文件名抠** ✓ —— 新名字里没有 `min` 了 ✗ ⇒ 新增 `read_apk_min_sdk()` **从 APK 里读** ✓ | `read_apk_min_sdk <apk>` ⇒ **`24`** ✓ |
+| **3 处 `ls …` 断言换成新命名** ✓ —— 它们原来匹配不上 ⇒ **整条断言被跳过** ✗（"看着在断言、其实没断言" ✓） | 修好之后**当场就响了** ✓（见下 ✓） |
+| **`deploy-remote.sh` 的旧命名** ✓（上一轮 ✓） | `--dry-run` 预检全过 ✓ |
+
+**⚠️ 而修 `case` 的过程里，大小写又咬了两次** ✗✓（**这一轮第三次** ✓）：
+`Linux` 首字母大写 ✓、`macOS` 里的 **S 大写** ✓ ⇒ 写成 `*linux*` / `AirControl-macos*` **一个都不匹配** ✓
+（bash 的 `case`/glob **区分大小写** ✓，没有开关 ✓）。
+
+### ✅ 已经确认生效的
+
+**本地生成的 `latest.json`** ✓（`dist/public-repo/latest.json` ✓）：
+```
+android: { "minOs": "24", "file": "AirControl-Client-Android-v0.2.4.apk", "url": … }  ✓ 有了
+linux:   { "arch": "", "file": "AirControl-Server-Linux-x64-v0.2.4.zip", "url": … }  ✓ 有了
+```
+⇒ **`android` 那条连 `minOs` 都是对的** ✓（正是新加的 `read_apk_min_sdk` 读出来的 ✓）。
+
+### ⚠️ 还没成的（**如实记着** ✗）
+
+**`macos` 那条仍然没写进去** ✗ ⇒ **macOS 用户的直下链接还是缺的** ✓
+（App 会退回到"去发布页" ✓，不是完全不可用 ✓，但**不如其它平台** ✗）。
+
+**⇒ 而且断言【正确地拦住了发布】** ✓（`❌ 有 macOS 产物，但 latest.json 里没有 macos 字段` ✓）
+⇒ **线上那份 `latest.json` 还是旧的** ✗ —— **本地这份是新的、还没推上去** ✓。
+**⇒ 下一轮**：查清 `macos_file` 为什么在写入那一刻是空的 ✓
+（`case` 本身已证明能匹配 ✓ ⇒ 嫌疑在 **`.dmg` 与 `.zip` 两个分支谁覆盖谁** ✓ ——
+源码里就有一条注释写着"② `macos_file="$n"` 把 arm64 那条**覆盖掉**" ✓）。
+

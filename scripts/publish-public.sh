@@ -775,7 +775,14 @@ write_latest_json() {
                 # ⚠️ 读不到就**留空** ✗ —— 绝不猜一个数 ✗（猜错会让老设备下到装不上的包 ✓）。
                 android_min="$(read_apk_min_sdk "$f")"
                 ;;
-            AirControl-macos*.dmg)
+            # ⚠️⚠️ **大小写** ✗✓（2026-09-30 修 ✓，**这一轮第三次栽在它上面** ✓）：
+            #   实际文件名是 `AirControl-Server-macOS-Apple-Silicon-v<版本>.dmg` ✓ ——
+            #   `macOS` 里的 **S 是大写** ✓，而这里原来写的是 `AirControl-macos*.dmg` ✗
+            #   ⇒ **一个都匹配不上** ✗ ⇒ `macos_file` 一直为空 ✗ ⇒ `latest.json` 里没有 macos 字段 ✓
+            #   （bash 的 `case`/glob **区分大小写** ✓，没有"忽略大小写"的开关 ✓）。
+            # ⚠️ 而它**直到这一轮才被发现** ✗ —— 因为下面那条断言原来也匹配不上、被整条跳过了 ✓
+            #   （"看着在断言、其实没断言" ✓）。修好断言之后它**当场就响了** ✓ —— 这就是断言的价值 ✓。
+            AirControl-Server-macOS*.dmg)
                 # ⚠️⚠️ **这条分支【必须有**】✗（2026-09-28 加 ✓）：
                 # 以前只认 `aircontrol-daemon-macos*.zip` ✗ —— 而 zip 现在**不发了** ✓
                 # ⇒ 没有这条的话 `macos_file` 会是**空串** ✗
