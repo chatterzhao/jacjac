@@ -656,14 +656,28 @@ class AirSession(
                 ),
             ),
         )
-        // daemon 对正确 pin 静默回帧；宽限期内没收到 E_AUTH 即视为握手通过
+        // daemon 对正确 pin 静默回帧；宽限期内没收到 E_AUTH 即视为**没被当场拒绝**。
         withTimeoutOrNull(AUTH_GRACE_MS) { outcome.await() }
         // ⭐ 新连接建立 → **归因复位** ✓（不清的话上一轮的断开原因会串到这一轮 ✓，见 [dropCause] ✓）。
         dropCause = null
         val nowAtReady = nowMillis()
         lastFrameAt = nowAtReady
         lastSendAt = nowAtReady
-        notifyState(SessionState.READY, "已连接")
+        // ⚠️⚠️ **这里【不】置 READY** ✗✓（2026-09-30 改 ✓，用户当场指出 ✓）——
+        //
+        // 原来写的是 `notifyState(READY, "已连接")` ✗，理由是"宽限期内没收到 E_AUTH 就算握手通过" ✓。
+        // 而**执行端对正确的连接码是静默的** ✗ —— 它正在 `gate.requestApproval` 里**等人点同意** ✓
+        // ⇒ **服务端还转着圈等人点，客户端先说了"已连接"** ✗✓。用户原话：
+        //   「server服务端弹窗没点，client 就显示已连接，这不对啊。client 应该是转圈等待点击同意」✓。
+        //
+        // ⇒ 改成：**READY 只由"被批准了的证据"触发** ✓✓ ——
+        //   · 收到 `Paired`（执行端明说"你被授权了" ✓）；或
+        //   · 收到**第一条真实数据**（`Capabilities` 等 ✓）—— 那是给"凭令牌重连"那条路的 ✓
+        //     （它**不发** `Paired` ✗✓，见 `byToken` 分支 ✓）。
+        //   在那之前状态**停在 CONNECTING** ✓ ⇒ 界面转圈 ✓；
+        //   收到 `awaiting_approval` 时，再把"在等 Server服务端同意"显示出来 ✓✓。
+        authorized = false
+        notifyState(SessionState.CONNECTING, "连接中…")
         // ★ 连上就把**看门狗**挂上 ✓（2026-09-26 加 ✓）：TCP 半开时读循环会一直卡着 ✗，
         //   `supervise()` 等不到它结束 ✓ → 界面就"说着已连接、实际什么都做不了" ✗✓。
         //   看门狗靠"多久没收到任何帧"判死 ✓，主动关掉 socket ✓ → 读循环收尾 ✓ → 重连 ✓。
@@ -713,6 +727,29 @@ class AirSession(
         minOf(reconnectMaxDelayMs, reconnectBaseDelayMs shl minOf(attempt - 1, 10))
 
     // ---- 读循环 ----
+
+    /**
+     * **这一次连接有没有拿到"被批准"的证据** ✓✓（`connect()` 里复位 ✓）。
+     *
+     * ⚠️ 用它而不是"代号" ✗✓：`markAuthorized` 是在**消息分发**那个函数里调的 ✓，
+     * 那里拿不到 `gen` ✓（实测编译报 `Unresolved reference 'gen'` ✓）——
+     * 而每次 `connect()` 都会先复位它 ✓，语义一样清楚 ✓。
+     */
+    @Volatile
+    private var authorized: Boolean = false
+
+    /**
+     * **"被批准了"的收口** ✓✓ —— 只有走到这里，界面才会从"转圈"变成"已连接" ✓。
+     *
+     * ⚠️ 判据是**执行端给了真东西** ✗✓（`Paired` / 第一条真实数据 ✓），
+     * 而**不是**"我把 Hello 发出去了、它没当场骂我" ✗ —— 后者在"等人点同意"时**也成立** ✓✓，
+     * 那正是"没点同意却显示已连接"的由来 ✓。
+     */
+    private fun markAuthorized(why: String) {
+        if (authorized) return
+        authorized = true
+        notifyState(SessionState.READY, "已连接（$why）")
+    }
 
     private suspend fun readLoop(gen: Int, s: DefaultClientWebSocketSession, ended: CompletableDeferred<String>) {
         var reason = "connection closed"
@@ -788,15 +825,22 @@ class AirSession(
             }
             // server 端发来设备令牌 → 存下来，之后重连免连接码
             is Paired -> {
+                // ★ **执行端明说"你被授权了"** ✓✓ —— 最权威的那一个 ✓
+                markAuthorized("已授权")
                 deviceToken = msg.token
                 onPaired?.invoke(msg.deviceId, msg.token)
             }
-            is Capabilities -> onCapabilities?.invoke(msg)
+            is Capabilities -> {
+                // ⚠️ **凭令牌重连那条路不发 `Paired`** ✗✓（见 `byToken` 分支 ✓）
+                //   ⇒ 用"收到第一条真实数据"补上这个信号 ✓，否则那条路会**永远转圈** ✗。
+                markAuthorized("已连上")
+                onCapabilities?.invoke(msg)
+            }
             is ApprovalRequest -> onApprovalRequest?.invoke(msg)
             is AwaitingApproval -> {
-                // ⚠️ **临时诊断**（2026-09-30 ✓）：真机上"那句话没显示" ✓，
-                //   要分清是"消息没到"还是"到了但没显示" ✓。查完删 ✗。
-                println("[aircontrol] 收到 awaiting_approval: hint=${msg.hint}")
+                // ⚠️⚠️ **这里【绝不能】置 READY** ✗✓ —— 它恰恰说明"还没被批准" ✓。
+                //   状态继续停在 CONNECTING ✓ ⇒ 界面转圈 ✓，
+                //   同时把"在等 Server服务端同意"显示出来 ✓✓（这才是用户要的那句话 ✓）。
                 onAwaitingApproval?.invoke(msg)
             }
             is AgentState -> onAgentState?.invoke(msg)

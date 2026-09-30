@@ -449,6 +449,12 @@ class AirSession(
     }
 
     private suspend fun dispatch(text: String) {
+        // ⚠️ **原始帧转储**（2026-09-30 ✓，诊断用 ✓）——
+        //   为的是回答一个具体问题 ✓：执行端说"已发出" ✓，而应用**没收到** ✗
+        //   ⇒ 到底是「没发到线上」✗ 还是「客户端丢了解码」✗ ✓。
+        //   打**原始文本**（不是解析后的类型 ✓）⇒ 两种情况一眼可分 ✓。
+        //   ⚠️ 只在 client（命令行探针 ✓）里加 ✓ —— 应用那边另有一句更克制的 ✓。
+        println("[probe] ← " + text.take(300))
         when (val msg = decodeMessageOrNull(text)) {
             // 宽容错：未知 type / 坏帧直接忽略
             null -> Unit

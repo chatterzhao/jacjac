@@ -321,6 +321,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         //   我原先在这儿重新赋一次值 ✗ ⇒ **把原来那个覆盖掉** ✗✓ ⇒ 令牌会**存不下来** ✓，
         //   而它的后果正是"每次重连都得回电脑前抄码" ✓（用户报过的连接不稳定 ✓）。
         //   ⇒ 清提示这件事，挂到**原来那一处**里去 ✓（见上面 `apply` 块 ✓）。
+        println("[aircontrol] DeviceSession 正在接 onAwaitingApproval")
         session.onAwaitingApproval = onPage1 { msg ->
             awaitingApprovalHint = msg.hint
             awaitingApprovalUntil = msg.deadlineMs
