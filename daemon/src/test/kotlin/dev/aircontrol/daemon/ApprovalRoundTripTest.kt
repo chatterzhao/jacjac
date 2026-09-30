@@ -264,6 +264,13 @@ class ApprovalRoundTripTest {
             val session = AirSession("127.0.0.1", port, PIN)
             val collector = collectMessages(session)
             try {
+                // ⚠️⚠️ **先让替身别抢答** ✓✓（2026-09-30 修，**Windows 上逮到的** ✓）：
+                // 这条用例的判据就是"**连接时必须问一次**" ✓ —— 它得**亲眼看到** `awaiting` ✓。
+                // 而 `TestGate` 每 50ms 会 `decide(true)` 一次 ✗ ⇒ 那个"待批"瞬间只存在不到 50ms ✓，
+                // 而这里每 20ms 才看一眼 ✓ ⇒ 两个循环**抢** ✓ ⇒ 2 核的 Windows 上**每次必输** ✗✓
+                //（实测 `Timed out waiting for 20000 ms`，稳定复现 ✗）。
+                // 错的是"替身偷偷替人答了" ✗，不是这条判据 ✓ —— 所以这里让它停手，看完自己答 ✓。
+                testGate.hold()
                 session.connect()
                 // ⚠️⚠️ **2026-09-29 新策略带来的改动** ✓（不是回归 ✗）：
                 // 用户要求「**永久码也是一样的，每个码第一次连接也弹窗**」✓ ⇒
