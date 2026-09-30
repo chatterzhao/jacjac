@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 #
-# 一次改好三处版本号（app / daemon / client），并做几道检查。
+# 一次改好**两处**版本号（app / daemon），并做几道检查。
+#
+# ⚠️⚠️ **原来是"三处（app / daemon / client）"** ✗✓（2026-09-30 修 ✓）——
+#   而 `client/src/main/kotlin/dev/aircontrol/client/protocol/AirMessage.kt`
+#   **这个文件已经不存在了** ✗ ⇒ 脚本一跑就死在 `grep: No such file or directory` ✓，
+#   **版本号一个都没改** ✗✗ —— 而"改版本号"是发版必经的第一步 ✓（实测撞到 ✓）。
+#   ⇒ 顺带加了一句人话检查 ✓：文件不在就**明说哪个文件不在** ✗，
+#     而不是甩一句 grep 报错让人猜 ✓（本仓那条"别吞子命令的错误"的同族 ✓）。
 #
 # 用户 2026-09-28：「**因为产品要发正式版了**」——而版本号一直是**手改三个文件** ✗，
 # 漏一处就靠 CI 的一致性检查兜——**而 CI 现在停着** ✗（见 docs/release-formal.md §4-B）。
@@ -15,27 +22,32 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt"
 DAEMON="$ROOT/daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt"
-CLIENT="$ROOT/client/src/main/kotlin/dev/aircontrol/client/protocol/AirMessage.kt"
 
-# 三处各自的常量名不一样（app/client 是 CLIENT_VERSION ✓ ÷ daemon 是 DAEMON_VERSION ✓）
+for f in "$APP" "$DAEMON"; do
+    if [ ! -f "$f" ]; then
+        echo "❌ 找不到版本号文件：$f" >&2
+        echo "   （路径写死在脚本里 ⇒ 目录挪过就得跟着改 ✓ —— 别只改一半 ✗）" >&2
+        exit 1
+    fi
+done
+
+# 两处的常量名不一样（app 是 CLIENT_VERSION ✓ ÷ daemon 是 DAEMON_VERSION ✓）
 read_version() {  # $1=文件
     grep -oE '"[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?"' "$1" | head -1 | tr -d '"'
 }
 
 cur_app="$(read_version "$APP")"
 cur_daemon="$(read_version "$DAEMON")"
-cur_client="$(read_version "$CLIENT")"
 
 if [ "${1:-}" = "--check" ] || [ -z "${1:-}" ]; then
-    echo "  三处版本号："
+    echo "  两处版本号："
     printf "    %-8s %s\n" "app" "$cur_app"
     printf "    %-8s %s\n" "daemon" "$cur_daemon"
-    printf "    %-8s %s\n" "client" "$cur_client"
-    if [ "$cur_app" = "$cur_daemon" ] && [ "$cur_app" = "$cur_client" ]; then
-        echo "  ✓ 三处一致"
+    if [ "$cur_app" = "$cur_daemon" ]; then
+        echo "  ✓ 两处一致"
         exit 0
     fi
-    echo "  ❌ 三处不一致 —— 改成一致再发版（用：scripts/bump-version.sh <版本号>）" >&2
+    echo "  ❌ 两处不一致 —— 改成一致再发版（用：scripts/bump-version.sh <版本号>）" >&2
     exit 1
 fi
 
@@ -63,12 +75,14 @@ if [ "$NEW" != "$cur_app" ]; then
     fi
 fi
 
-if [ "$NEW" = "$cur_app" ] && [ "$cur_app" = "$cur_daemon" ] && [ "$cur_app" = "$cur_client" ]; then
-    echo "  ✓ 三处已经是 ${NEW}（没有要改的）"
+if [ "$NEW" = "$cur_app" ] && [ "$cur_app" = "$cur_daemon" ]; then
+    echo "  ✓ 两处已经是 ${NEW}（没有要改的）"
     exit 0
 fi
 
-for f in "$APP" "$DAEMON" "$CLIENT"; do
+# ⚠️ **这一行是循环头** ✗✓（2026-09-30 修脚本时被我误删过一次 ✓，症状是 `done` 悬空 +
+#   只改了 daemon 没改 app ⇒ **两处版本号不一致** ✗✓ —— 而 `--check` 会当场报出来 ✓）。
+for f in "$APP" "$DAEMON"; do
     python3 - "$f" "$NEW" <<'PY'
 import io, re, sys
 path, new = sys.argv[1], sys.argv[2]
@@ -82,6 +96,5 @@ print("    ✓ %s" % path.replace("/Users", "~").split("AirControl/")[-1])
 PY
 done
 
-echo "  改完三处：$(read_version "$APP") / $(read_version "$DAEMON") / $(read_version "$CLIENT")"
 echo "  下一步：构建 APK（cd app && ./gradlew :androidApp:assembleDebug）"
 echo "          然后 scripts/release.sh $NEW --app <APK 路径>"
