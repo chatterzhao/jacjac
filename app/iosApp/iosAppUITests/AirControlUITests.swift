@@ -173,7 +173,16 @@ final class AirControlUITests: XCTestCase {
         beforeTap.lifetime = .keepAlways
         add(beforeTap)
 
-        tap(dx: 0.5, dy: 0.265)          // 「+ 新建连接」
+        // ⚠️⚠️ **坐标按"全新安装那一屏"给** ✗✓（2026-09-30 又重量了一次 ✓，教训见下 ✓）
+        //
+        // **踩过的坑** ✗：我先量的是一张**有历史**的截图 ⇒ 那一屏有「+ 新建连接」（y≈0.265 ✓）；
+        // 而**全新安装**（`simctl erase` 之后 ✓）根本没有那一行 ✗ ——
+        // 它显示的是**空态**：「还没有任何连接配置」＋ 一个蓝色按钮「**去设置连接 →**」✓，
+        // 位置在 **y ≈ 1110/1904 ≈ 0.583** ✓✓。
+        // ⇒ 点在 0.265 上**什么都没有** ✗（三张截图字节完全相同 ✓ —— 那一下确实没作用 ✓）。
+        //
+        // ⇒ **两种状态的坐标不一样** ✗✓，而这个测试跑的是**全新安装** ✓ ⇒ 用 0.583 ✓。
+        tap(dx: 0.5, dy: 0.583)          // 「去设置连接 →」（全新安装的空态 ✓）
         sleep(3)
         let sheet = XCTAttachment(screenshot: app.screenshot())
         sheet.name = "1-新建连接面板"
@@ -185,7 +194,28 @@ final class AirControlUITests: XCTestCase {
         settled.name = "2-面板稳定后"
         settled.lifetime = .keepAlways
         add(settled)
-        XCTAssertEqual(app.state, .runningForeground, "打开面板之后不许崩 ✗")
+
+        // ⚠️⚠️ **点「打开相机扫码」—— 这是 iOS 那三个 hook 里最久没验到的那个** ✗✓
+        //
+        // 坐标从「1-新建连接面板」那张量的 ✓：绿色大按钮 **y≈556/1904 ≈ 0.292** ✓
+        //（面板里「扫码连接」是**默认页签** ✓ —— 印证了本仓那句"第一次配 ⇒ 默认走扫码"✓）。
+        //
+        // **期望看到什么** ✓（模拟器**没有摄像头** ✓）：
+        // `ScanHost` 该**弹出一个全屏取景界面** ✓，并且**把话说清楚**
+        //（"这台设备没有可用的相机（模拟器就是这样；真机上正常）"✓）**并立刻 `deliver(nil)`** ✓
+        // —— 而不是**静默无反应** ✗（那是接上之前的老毛病 ✓）。
+        tap(dx: 0.5, dy: 0.292)
+        sleep(4)
+        let scan = XCTAttachment(screenshot: app.screenshot())
+        scan.name = "3-点扫码之后"
+        scan.lifetime = .keepAlways
+        add(scan)
+        sleep(3)
+        let scan2 = XCTAttachment(screenshot: app.screenshot())
+        scan2.name = "4-扫码界面稳定后"
+        scan2.lifetime = .keepAlways
+        add(scan2)
+        XCTAssertEqual(app.state, .runningForeground, "点扫码之后不许崩 ✗")
     }
 
     /// **把"点的映射关系"测出来** ✓（2026-09-30 加 ✓，一次性的诊断用 ✗）。
