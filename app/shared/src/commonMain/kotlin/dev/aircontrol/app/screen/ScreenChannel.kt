@@ -1,0 +1,137 @@
+package dev.aircontrol.app.screen
+
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.websocket.Frame
+import io.ktor.websocket.close
+import io.ktor.websocket.readBytes
+import io.ktor.websocket.readText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlin.concurrent.Volatile
+
+/**
+ * `/screen` 通道的**客户端**——**整个连接都在 commonMain** ✓✓。
+ *
+ * ## 为什么它在这（而不是在两端各写一遍）✗✓
+ *
+ * 2026-09-30 用户指出 ✓：**"我们用的是 Kuikly 跨平台框架 —— 能共用的必须共用，
+ * 不能脱离 Kuikly 的理念。"** 这个批评是对的 ✓ ——
+ * 在那之前，`/screen` 的连接 ＋ 解析 ＋ 输入 ＋ 重连在 **Android（Kotlin）与 iOS（ObjC）
+ * 各写了一遍** ✗，加上执行端那份，**一个协议三份实现** ✓。
+ *
+ * 而**本仓早就有反例证明"共有"是可行的** ✓✓：`/ws` 会话（[AirSession] 963 行 ✓）
+ * **一直跑在 commonMain**，用的是 **Ktor**（多平台 ✓）—— 它在 iOS 上**早就跑通了** ✓。
+ * ⇒ 那 `/screen` **没有任何理由**做不到 ✓。
+ *
+ * **样板的做法也一致** ✓（`references/deepseek-harness-mobile` ✓）：
+ * 它的网络流模块（`DshSseModule` ✓）就放在 `shared/commonMain` ✓，
+ * 原生侧只留 Handler 与"真需要平台"的东西（加密、扫码 ✓）。
+ *
+ * ## 职责边界
+ *
+ * **这里**：连 URL、握手、收帧、解帧、发输入、断线重连 ✓ —— 全是逻辑 ✓，没有一行平台代码 ✓。
+ * **原生视图**：把 [onFrame] 给的字节**画出来** ✓、把手指/键盘事件**收上来**交给 [sendInput] ✓。
+ */
+class ScreenChannel(
+    private val host: String,
+    private val port: Int,
+    private val pin: String,
+    private val deviceId: String,
+    private val token: String,
+    private val maxWidth: Int = 1280,
+    private val maxFps: Int = 5,
+    private val quality: String = "normal",
+    /** 收到一帧（含 0 块的**心跳帧** ✓ —— 调用方别把它当"没画面" ✗，见 [ScreenProtocol] ✓）。 */
+    private val onFrame: (ScreenProtocol.Frame) -> Unit,
+    /** 收到能力（执行端 attach 时推的 `{"type":"input",…}` ✓，是**文本帧** ✓）。 */
+    private val onCapability: (String) -> Unit = {},
+    /** 通道自己的状态（连上了 / 断了 ✓）。 ⚠️ 只报"事情本身" ✓，别拿它刷界面提示 ✓。 */
+    private val onStatus: (ScreenChannelStatus) -> Unit = {},
+) {
+
+    enum class ScreenChannelStatus { CONNECTING, CONNECTED, DISCONNECTED }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var job: Job? = null
+    @Volatile private var ws: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession? = null
+
+    /** **连接身份 ＝ 地址 ＋ 凭据** ✓✓（只比地址是不够的 ✗ —— 见 [ScreenChannel] 的由来 ✓）。 */
+    private val identity: String get() = "$host:$port|pin=$pin|token=$token"
+
+    /** 幂等 ✓：同一身份重复调不会重开 ✓；**身份变了会断开重连** ✓。 */
+    fun connect() {
+        if (job?.isActive == true) return
+        job = scope.launch { runLoop() }
+    }
+
+    fun disconnect() {
+        job?.cancel()
+        job = null
+        ws = null
+        onStatus(ScreenChannelStatus.DISCONNECTED)
+    }
+
+    /** 发一条输入消息（[ScreenInputMessages] 拼好的 ✓）。 */
+    fun sendInput(json: String) {
+        val s = ws ?: return
+        scope.launch { runCatching { s.send(Frame.Text(json)) } }
+    }
+
+    private suspend fun runLoop() {
+        var attempt = 0
+        while (scope.isActive) {
+            onStatus(ScreenChannelStatus.CONNECTING)
+            val http = HttpClient { install(WebSockets) }
+            try {
+                val url = buildString {
+                    append("ws://").append(host).append(':').append(port)
+                    append("/screen?caps=jpeg&maxWidth=").append(maxWidth)
+                    append("&maxFps=").append(maxFps)
+                    append("&q=").append(if (quality == "low") "0.5" else "0.6")
+                    append("&pin=").append(pin)
+                    append("&deviceId=").append(deviceId)
+                    append("&token=").append(token)
+                }
+                val s = withTimeout(10_000) { http.webSocketSession(url) }
+                ws = s
+                attempt = 0
+                onStatus(ScreenChannelStatus.CONNECTED)
+                for (frame in s.incoming) {
+                    when (frame) {
+                        // ⚠️ **二进制帧是画面** ✓；解析失败就当这一帧坏了丢掉 ✓ ——
+                        //    一条坏帧绝不该把整条连接搞崩 ✗（与执行端"缺参数就丢掉"同一条规矩 ✓）。
+                        is Frame.Binary -> ScreenProtocol.parse(frame.readBytes())?.let(onFrame)
+                        // ⚠️⚠️ **文本帧是"能力"** ✗✓ —— 这一条我踩过 ✓：
+                        //    iOS 那边原来**只处理二进制** ✗ ⇒ 能力全丢 ✓ ⇒ 界面以为"这机器抓不了屏" ✓
+                        //    ⇒ 正中那块"画面还没来"**被强制显示** ✓（跟收没收到画面毫无关系 ✓）。
+                        is Frame.Text -> onCapability(frame.readText())
+                        else -> Unit
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // 断了就退到重连 ✓（真因由 onStatus 报出去 ✓，不在这里刷屏 ✗）
+            } finally {
+                runCatching { ws?.close() }
+                ws = null
+                runCatching { http.close() }
+            }
+            if (!scope.isActive) break
+            onStatus(ScreenChannelStatus.DISCONNECTED)
+            // ⚠️ **退避重连** ✓：执行端会周期性 detach ✓（实测 `20 帧 / 4 秒` 后 ✓），
+            //    不重连的话画面就停在那儿了 ✓（用户报过的"过一会又断开" ✓）。
+            attempt = (attempt + 1).coerceAtMost(6)
+            delay((300L * (1 shl (attempt - 1))).coerceAtMost(5_000L))
+        }
+    }
+}

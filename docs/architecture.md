@@ -129,6 +129,51 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 - 重连状态机（世代号、请求取消、就绪顺序、`adoptLiveStream` 式恢复）放 KMP 共享层，三端同一套补齐顺序；
 - 流式 Markdown/终端输出按“冻结已封口块、只解析尾部”的增量策略渲染，16ms 合帧。
 
+### ADR-11 用 Kuikly 就必须真用：逻辑共有、只有"画"和"收事件"分平台 `[补充]`
+
+**背景（2026-09-30，用户指出）**：iOS 侧最初是按"原生视图自持连接"写出来的 ——
+`/screen` 的**帧解析**、**输入消息**、**归一化几何**，`/term` 的**转义剥离**、**行缓冲**、
+**修饰键状态机**，**两端各写了一遍**（Android 一份 Kotlin、iOS 一份 ObjC），
+加上执行端那份，**一个协议三份实现**。
+
+这**直接违反 ADR-7**（"重连状态机放 KMP 共享层"）✗ —— 而且后果不是"多写代码"，
+是**同一件事有两个真相**：一边修的边界（例如"0 块帧是心跳"、
+"点落在画面黑边上就不发"），另一边**照旧错**。用户反馈里那些"两端表现不一样"，
+正是这个土壤长出来的。
+
+**决定**：
+
+1. **判据（可机械执行）**：**一段代码如果不含 UIKit / Android View 类型，它就不该待在原生视图里。**
+   原生视图只留两件事：**把像素画出来**、**把手指/键盘事件收上来**。
+2. **能共用的能力不需要 Module**：Kuikly 的 `Module` 机制（见 `docs/DevGuide/expand-native-api.md`）
+   是给**只有平台能做**的事（日志、扫码、加密）用的。
+   而**网络 Ktor 本来就是多平台的** —— 本仓 `/ws` 会话一直跑在 `commonMain` 就是活证据，
+   所以 `/term`、`/screen` 的**连接**同样直接写在 `commonMain`，不必包一层 Module。
+3. **原生 View 的定位以官方文档为准**：`docs/DevGuide/expand-native-ui.md` 说得很清楚 ——
+   扩展原生 View 是"**把原生 UI 组件暴露给 Kuikly**"（`viewName` / `Attr` / `Event` / 方法），
+   **不是**放协议与业务逻辑的地方。
+4. **搬了必须接上**：只建共有层、两端还在用自己那份 ⇒ 等于**又多了一份** ✗。
+   每条都必须做到"两端都改成调它、并删掉旧的那份"。
+
+**落地位置**：`shared/src/commonMain/kotlin/dev/aircontrol/app/screen/`
+—— `ScreenProtocol`（帧解析，与执行端 `pack()` 逐字一致）、`ScreenInputMessages`、
+`StickyModifiers`、`ScreenGeometry`、`ScreenChannel`（连接本身）。
+判据由 `shared/src/commonTest/…/ScreenProtocolTest.kt` 钉住（含**大端**、
+**0 块帧是心跳不是坏帧**、**归一化基准是"画面实际显示的矩形"**）。
+
+**迁移进度**（诚实记录）：
+
+| 部分 | 状态 |
+|---|---|
+| iOS `AirScreen` 的帧解析 / 输入消息 / 归一化几何 | ✅ 已改调共有层，**画面实测照常** |
+| iOS `AirScreen` 的**连接**（仍 `NSURLSession`） | ⏳ 待改用 `ScreenChannel` |
+| iOS `AirTerminal` 的转义剥离 / 行缓冲 / Ctrl 映射 / 修饰键状态机 | ⏳ 待搬入 commonMain |
+| Android 侧对应的两份 | ⏳ 待改并删旧 |
+| 终端 ANSI 渲染模型（iOS 一份、Android 靠 Termux 一份） | ⏳ 待收进共有层 |
+
+`NSData` ⇄ Kotlin `ByteArray` 的互操作只在**一处**（`iosApp/iosApp/KotlinBytes.h`）——
+它是 KMP 的标准动作，**不是业务逻辑**，所以既不进视图、也不许抄第二份。
+
 ### ADR-9 安全模型：配对 / 授权 / 加密三件事分开，屏幕单独授权 `[补充]`
 
 **PIN 是配对凭证，不是会话凭证。** 三者必须分离：配对（这台手机有没有资格）→ 授权（此刻被允许做哪类事）→ 加密（链路上有没有人看见）。

@@ -1,5 +1,10 @@
 #import <UIKit/UIKit.h>
 @import OpenKuiklyIOSRender;
+// ⚠️⚠️ **必须导入 `Shared`** ✗✓（2026-09-30 拽回共有层时才需要 ✓）：
+// 那些 `SharedScreenGeometry` / `SharedScreenInputMessages` 是 **Kotlin 侧编译出来的类** ✓，
+// 纯 ObjC 文件不导入就**一个都看不见** ✓（实测报 `use of undeclared identifier` ✓，
+// 而且会**连带**把它后面的变量也报成"未声明" ✗ —— 看着像两个错，其实是同一个 ✓）。
+@import Shared;
 
 /**
  * Kuikly 里 `AirScreen` 组件的 **iOS 版**（2026-09-30 ✓）。

@@ -67,6 +67,51 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## ✅ 2026-09-30 第三十一轮：**拽回来了，而且验过了** ✓✓
+
+### 先把官方文档读了（用户要求 ✓）
+
+Kuikly 的文档就在源码树里（`docs/DevGuide/` ✓），关键三篇：
+
+| 文档 | 说的是什么 | 对本项目的含义 |
+|---|---|---|
+| `expand-native-ui.md` ✓ | 扩展原生 View ＝ **把原生 UI 组件暴露给 Kuikly**（`viewName`/`Attr`/`Event`/方法） | 原生 View **不是**放协议与逻辑的地方 ✗ |
+| `expand-native-api.md` ✓ | 平台能力走 **`Module`** 机制 | 那是给"**只有平台能做**"的事（日志/扫码/加密）|
+| `network.md` ✓ | Kuikly 自己有 `NetworkModule` | 而我们更直接用 **Ktor**（多平台 ✓，`/ws` 早已证明 ✓）|
+
+**⇒ 结论**：**逻辑/协议/连接 ＝ 普通 Kotlin 写在 `commonMain`（不需要 Module）** ✓；
+**原生侧只做"画"和"收事件"** ✓。
+
+### 还发现：仓库里**早就有这条 ADR** ✗✓
+
+`docs/architecture.md` 的 **ADR-7** 白纸黑字写着 ✓：
+> 重连状态机（世代号、请求取消、就绪顺序）**放 KMP 共享层**，三端同一套补齐顺序
+
+**⇒ 我这几轮的做法违反了它** ✗ —— 现在补的正是这条 ✓。
+（已把它展开成 **ADR-11**：判据、`Module` 的适用边界、迁移进度表 ✓。）
+
+### 这一轮真接上了什么 ✓
+
+| 部分 | 之前 ✗ | 现在 ✓ |
+|---|---|---|
+| `/screen` **帧解析**（大端 ＋ JSON 头 ＋ 块） | `AirScreen.m` 手写一份 | **调 `SharedScreenProtocol`** ✓ |
+| **输入消息**（click/scroll/move） | 手写 JSON 字面量 | **调 `SharedScreenInputMessages`** ✓ |
+| **归一化几何**（等比铺满 ＋ 黑边判定） | 手写数学 | **调 `SharedScreenGeometry`** ✓ |
+| `NSData` ⇄ Kotlin `ByteArray` | —— | **只此一份**（`KotlinBytes.h/.m` ✓）|
+
+**实测判据** ✓✓：改完之后**画面照常**（Mac 桌面、Dock、菜单栏都在 ✓）——
+**帧解析这条链换成共有层，画面没坏** ✓。
+
+⚠️ 两个踩到的坑，都记在这 ✓：
+· 纯 ObjC 文件要 `@import Shared;` 才看得见 Kotlin 类 ✓（不导入会**连带**把后面的变量也报成未声明 ✗，看着像两个错 ✓）；
+· 构建要用**具体模拟器**作 destination ✗✓ —— 用 `generic/platform=iOS Simulator` 会**同时编 x86_64** ✓，
+  而 Kotlin 目标只有 `iosArm64` ＋ `iosSimulatorArm64` ✓ ⇒ 链接必失败 ✓（之前没暴露是因为 ObjC 还没引用 Kotlin 符号 ✓）。
+
+### ⏳ 还没接完（诚实记录 ✓）
+
+`/screen` 的**连接**（仍是 `NSURLSession` ✓，共有层的 `ScreenChannel` 已写好待用 ✓）、
+`AirTerminal` 的转义/行缓冲/修饰键 ✓、**Android 侧两份** ✓、终端 ANSI 渲染模型 ✓。
+
 ## ⚠️ 2026-09-30 第三十轮：**架构纠偏 —— 能共用的逻辑必须共用**（用户指出 ✓）
 
 用户指出 ✓：**"我们用的是 Kuikly 跨平台框架 —— 哪些该共有、哪些该分平台，能共用的必须共用，

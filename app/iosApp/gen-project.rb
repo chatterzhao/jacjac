@@ -43,7 +43,7 @@ group = project.main_group.new_group(APP_NAME, APP_NAME)
 # 少一个页面就崩在 `创建View组件失败 ViewName:… 找不到对应View实现` ✓。
 %w[iOSApp.swift ContentView.swift KuiklyRenderViewPage.swift
    KuiklyRenderViewController.m
-   AirTerminal.m AirScreen.m].each do |f|
+   AirTerminal.m AirScreen.m KotlinBytes.m].each do |f|
   target.add_file_references([group.new_reference(f)])
 end
 fd = group.new_group('FDFullscreenPopGesture', 'FDFullscreenPopGesture')

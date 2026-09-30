@@ -1,4 +1,5 @@
 #import "AirScreen.h"
+#import "KotlinBytes.h"
 
 @implementation AirScreen {
     UIImageView *_image;
@@ -65,25 +66,28 @@
 /// `UIViewContentModeScaleAspectFit` 的 ✓ ⇒ 上下（或左右）会有**黑边** ✓；
 /// 拿整个 `bounds` 去归一化的话，**点黑边也会被当成点了画面** ✗ ⇒ 坐标整体偏移 ✓。
 - (CGPoint)p_normalizedFromViewPoint:(CGPoint)pt {
-    if (_screenW <= 0 || _screenH <= 0 || self.bounds.size.width <= 0 || self.bounds.size.height <= 0) {
-        return CGPointMake(-1, -1);
-    }
-    // 等比铺满后，画面在视图里占的那块矩形（与 UIImageView 的 aspectFit 一致 ✓）
-    CGFloat scale = MIN(self.bounds.size.width / _screenW, self.bounds.size.height / _screenH);
-    CGFloat dw = _screenW * scale, dh = _screenH * scale;
-    CGFloat ox = (self.bounds.size.width - dw) / 2.0, oy = (self.bounds.size.height - dh) / 2.0;
-    CGFloat nx = (pt.x - ox) / dw, ny = (pt.y - oy) / dh;
-    // 落在黑边上就不发（**宁可不发，也不要在人家桌面上乱点** ✓ —— 与执行端"缺参数就丢掉"同一条规矩 ✓）
-    if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return CGPointMake(-1, -1);
-    return CGPointMake(nx, ny);
+    // ⚠️⚠️ **算法在共有层** ✓✓（2026-09-30 拽回来 ✓）——
+    // 这一段原来是**我自己在这儿手写的** ✗，而 Android 那边也有一份一模一样的 ✗
+    //（"一个协议、三份实现" ✓）。现在只调 `ScreenGeometry` ✓：
+    // 它是**纯数学、零平台类型** ✓ ⇒ 本来就该待在 `commonMain` ✓。
+    //
+    // **本方法剩下的唯一职责**：把 UIKit 的坐标系（`bounds` ＋ 触摸点 ✓）喂进去 ✓。
+    // 这才是"必须分平台"的那一小块 ✓。
+    SharedScreenGeometry *g = [SharedScreenGeometry shared];
+    SharedKotlinPair *n = [g normalizeViewW:self.bounds.size.width
+                                      viewH:self.bounds.size.height
+                                    screenW:(int32_t)_screenW
+                                    screenH:(int32_t)_screenH
+                                         px:pt.x
+                                         py:pt.y];
+    // nil ＝ 这个点**落在黑边上** ✓ ⇒ 调用方**不要发** ✓
+    //（"宁可不发，也不要在人家桌面上乱点" ✓ —— 与执行端"缺参数就丢掉、不猜坐标"同一条规矩 ✓）。
+    if (n == nil) return CGPointMake(-1, -1);
+    return CGPointMake([(SharedDouble *)n.first doubleValue], [(SharedDouble *)n.second doubleValue]);
 }
 
-- (void)p_sendControl:(NSDictionary *)dict {
-    if (_ws == nil) return;
-    NSData *d = [NSJSONSerialization dataWithJSONObject:dict options:0 error:NULL];
-    if (d == nil) return;
-    NSString *json = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
-    if (json.length == 0) return;
+- (void)p_sendControlJSON:(NSString *)json {
+    if (_ws == nil || json.length == 0) return;
     [_ws sendMessage:[[NSURLSessionWebSocketMessage alloc] initWithString:json]
    completionHandler:^(NSError *e) {
         if (e) [self p_note:[NSString stringWithFormat:@"发控制帧失败：%@", e.localizedDescription]];
@@ -93,7 +97,8 @@
 - (void)p_onTap:(UITapGestureRecognizer *)g {
     CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
     if (n.x < 0) return;
-    [self p_sendControl:@{@"type": @"click", @"x": @(n.x), @"y": @(n.y), @"button": @"left"}];
+    // 消息**由共有层拼** ✓（字段名与执行端 `when (type)` 一字不差 ✓，两端共用同一份 ✓）
+    [self p_sendControlJSON:[[SharedScreenInputMessages shared] clickNx:n.x ny:n.y button:@"left"]];
 }
 
 /// **拖动 = 滚动** ✓（dy 用位移比例 ✓，往上拖 ⇒ 内容往下走 ⇒ dy 取负 ✓）。
@@ -108,7 +113,7 @@
     if (scale <= 0) return;
     CGFloat dy = -t.y / (_screenH * scale);
     if (fabs(dy) < 0.0005) return;          // 太小就别发 ✓（几十上百条会把日志冲垮 ✓，执行端也这么想 ✓）
-    [self p_sendControl:@{@"type": @"scroll", @"x": @(n.x), @"y": @(n.y), @"dy": @(dy)}];
+    [self p_sendControlJSON:[[SharedScreenInputMessages shared] scrollNx:n.x ny:n.y dy:dy]];
 }
 
 /// **长按后拖 = 拖拽** ✓ —— 用长按识别器（它按住之后会继续给 `.changed` ✓，正好当拖动 ✓）。
@@ -119,7 +124,7 @@
         [self p_note:@"长按 → 开始拖拽"];
     }
     if (g.state == UIGestureRecognizerStateBegan || g.state == UIGestureRecognizerStateChanged) {
-        [self p_sendControl:@{@"type": @"move", @"x": @(n.x), @"y": @(n.y)}];
+        [self p_sendControlJSON:[[SharedScreenInputMessages shared] moveNx:n.x ny:n.y]];
     }
 }
 
@@ -292,33 +297,37 @@
 #pragma mark - 帧解析（格式与 `ScreenStreamer.pack` 一字不差 ✓）
 
 - (void)p_onFrame:(NSData *)data {
-    [self p_note:[NSString stringWithFormat:@"解帧：收到 %lu 字节", (unsigned long)data.length]];
-    if (data.length < 4) { [self p_note:@"解帧失败：不足 4 字节"]; return; }
-    const uint8_t *b = data.bytes;
-    // ⚠️ **大端** ✓（服务端是 `ByteBuffer.putInt` ✓，默认大端 ✓）
-    uint32_t headLen = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
-    if (data.length < 4 + headLen) { [self p_note:[NSString stringWithFormat:@"解帧失败：头长 %u 超出", headLen]]; return; }
-    NSData *headData = [data subdataWithRange:NSMakeRange(4, headLen)];
-    id obj = [NSJSONSerialization JSONObjectWithData:headData options:0 error:NULL];
-    if (![obj isKindOfClass:[NSDictionary class]]) return;
-    NSDictionary *head = obj;
-    NSArray *tiles = head[@"tiles"];
-    if (![tiles isKindOfClass:[NSArray class]]) return;
+    // ⚠️⚠️ **解析在共有层** ✓✓（2026-09-30 拽回来 ✓）——
+    // 这一段原来是**我在这儿手写的** ✗（大端读长度 ✓、切 JSON 头 ✓、数块 ✓），
+    // 而 Android 那边有一份一模一样的 ✗，执行端还有第三份 ✓ ⇒ **一个协议三份实现** ✓。
+    // 现在只调 `ScreenProtocol.parse` ✓ —— 它与执行端 `pack()` **逐字对齐** ✓，还有单测钉着 ✓
+    //（`ScreenProtocolTest` ✓：大端 ✓、**0 块帧是心跳不是坏帧** ✓ —— 后者正是踩过的坑 ✓）。
+    //
+    // **本方法剩下的唯一职责**：把 `NSData` 递给共有层 ✓（Kotlin 侧收 `ByteArray` ✓，
+    // 所以这里要做一次**逐字节拷贝** ✓ —— 这是 KMP 互操作的标准动作 ✓，不是逻辑 ✓）。
+    SharedScreenProtocol *proto = [SharedScreenProtocol shared];
+    SharedScreenProtocolFrame *f = [proto parseBytes:ACKotlinBytesFromData(data)];
+    if (f == nil) {
+        [self p_note:@"收到一帧但解不开（当坏帧丢掉）"];
+        return;
+    }
+    SharedScreenProtocolHeader *h = f.header;
+    NSInteger w = h.width, hh = h.height;
+    if (w <= 0 || hh <= 0) return;
+    _screenW = w; _screenH = hh;
 
-    // ★ **0 块 = 心跳，不是坏帧** ✓（见头文件那段 ✓）。数一下就走 ✓，别断连接 ✗。
-    [self p_note:[NSString stringWithFormat:@"解帧 OK：full=%@ %@x%@ 块数=%lu",
-                   head[@"full"], head[@"width"], head[@"height"], (unsigned long)tiles.count]];
+    // ★ **0 块 = 心跳，不是坏帧** ✓✓（见 `ScreenProtocol` 的注释 ✓）—— 数一下就走 ✓，别断连接 ✗。
+    NSArray *tiles = h.tiles;
     if (tiles.count == 0) {
         _keepAliveCount++;
         return;
     }
-    NSData *payload = [data subdataWithRange:NSMakeRange(4 + headLen, data.length - 4 - headLen)];
-    [self p_drawTiles:tiles payload:payload head:head];
+    [self p_drawTiles:tiles payload:ACDataFromKotlinBytes(f.payload) head:h];
 }
 
-- (void)p_drawTiles:(NSArray *)tiles payload:(NSData *)payload head:(NSDictionary *)head {
-    NSInteger w = [head[@"width"] integerValue], h = [head[@"height"] integerValue];
-    BOOL full = [head[@"full"] boolValue];
+- (void)p_drawTiles:(NSArray *)tiles payload:(NSData *)payload head:(SharedScreenProtocolHeader *)head {
+    NSInteger w = head.width, h = head.height;
+    BOOL full = head.full;
     if (w <= 0 || h <= 0) return;
     _screenW = w; _screenH = h;
     const uint8_t *pb = payload.bytes;
@@ -336,8 +345,8 @@
             }
         }
         if (self->_canvas == NULL) return;
-        for (NSDictionary *t in tiles) {
-            NSInteger off = [t[@"off"] integerValue], len = [t[@"len"] integerValue];
+        for (SharedScreenProtocolTile *t in tiles) {
+            NSInteger off = t.off, len = t.len;
             if (off < 0 || len <= 0 || off + len > (NSInteger)payload.length) continue;
             NSData *jpeg = [NSData dataWithBytes:pb + off length:len];
             UIImage *img = [UIImage imageWithData:jpeg];
@@ -345,10 +354,10 @@
             // ⚠️ **画布的 y 轴朝上** ✗✓（CoreGraphics 的规矩 ✓）——
             // 服务端给的 y 是**从上往下**的屏幕坐标 ✓ ⇒ 要翻一下 ✓，
             // 否则画面会**上下颠倒** ✓（这类错很难一眼看出来 ✓）。
-            CGFloat x = [t[@"x"] integerValue];
-            CGFloat y = [t[@"y"] integerValue];
-            CGFloat tw = [t[@"w"] integerValue];
-            CGFloat th = [t[@"h"] integerValue];
+            CGFloat x = t.x;
+            CGFloat y = t.y;
+            CGFloat tw = t.w;
+            CGFloat th = t.h;
             CGContextDrawImage(self->_canvas,
                                CGRectMake(x, h - y - th, tw, th), img.CGImage);
         }
