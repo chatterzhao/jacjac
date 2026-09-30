@@ -9,6 +9,8 @@
     // 画布：把每块贴上去 ✓（`full` 帧或首帧时重建 ✓）
     CGContextRef _canvas;
     NSInteger _canvasW, _canvasH;
+    /// **远端画面的尺寸**（每帧头里带着 ✓）—— 触摸归一化要用它 ✓。
+    NSInteger _screenW, _screenH;
     NSUInteger _frameCount, _keepAliveCount;
     NSTimeInterval _lastAnnounceAt;
     BOOL _reconnectScheduled;
@@ -46,6 +48,79 @@
 - (void)layoutSubviews {
     [super layoutSubviews];
     _image.frame = self.bounds;
+}
+
+#pragma mark - 触摸 → 输入注入（2026-09-30 补 ✓）
+
+/// ⚠️⚠️ **补这个是因为界面在撒谎** ✗✓：屏幕页底下写着
+/// 「点一下 = 点击 · 拖动 = 滚动 · 长按后拖 = 拖拽」✓ —— 而 iOS 这边**根本没有触摸处理** ✗，
+/// 一行都没实现 ✓。**界面承诺了就得做到** ✓（这正是本仓"界面不许撒谎"那条规矩 ✓）。
+///
+/// 协议（与执行端 `Main.kt` 的 `when (type)` 一字不差 ✓，坐标全是 **0..1 归一化** ✓）：
+///     {"type":"click",  "x":0..1, "y":0..1, "button":"left"}   ✓
+///     {"type":"scroll", "x":0..1, "y":0..1, "dy":<像素比例>}    ✓
+///     {"type":"move",   "x":0..1, "y":0..1}                     ✓（拖动过程，几十上百条 ✓）
+///
+/// ⚠️ **归一化必须相对【画面实际显示的那块矩形】** ✗✓ —— 图像是
+/// `UIViewContentModeScaleAspectFit` 的 ✓ ⇒ 上下（或左右）会有**黑边** ✓；
+/// 拿整个 `bounds` 去归一化的话，**点黑边也会被当成点了画面** ✗ ⇒ 坐标整体偏移 ✓。
+- (CGPoint)p_normalizedFromViewPoint:(CGPoint)pt {
+    if (_screenW <= 0 || _screenH <= 0 || self.bounds.size.width <= 0 || self.bounds.size.height <= 0) {
+        return CGPointMake(-1, -1);
+    }
+    // 等比铺满后，画面在视图里占的那块矩形（与 UIImageView 的 aspectFit 一致 ✓）
+    CGFloat scale = MIN(self.bounds.size.width / _screenW, self.bounds.size.height / _screenH);
+    CGFloat dw = _screenW * scale, dh = _screenH * scale;
+    CGFloat ox = (self.bounds.size.width - dw) / 2.0, oy = (self.bounds.size.height - dh) / 2.0;
+    CGFloat nx = (pt.x - ox) / dw, ny = (pt.y - oy) / dh;
+    // 落在黑边上就不发（**宁可不发，也不要在人家桌面上乱点** ✓ —— 与执行端"缺参数就丢掉"同一条规矩 ✓）
+    if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return CGPointMake(-1, -1);
+    return CGPointMake(nx, ny);
+}
+
+- (void)p_sendControl:(NSDictionary *)dict {
+    if (_ws == nil) return;
+    NSData *d = [NSJSONSerialization dataWithJSONObject:dict options:0 error:NULL];
+    if (d == nil) return;
+    NSString *json = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+    if (json.length == 0) return;
+    [_ws sendMessage:[[NSURLSessionWebSocketMessage alloc] initWithString:json]
+   completionHandler:^(NSError *e) {
+        if (e) [self p_note:[NSString stringWithFormat:@"发控制帧失败：%@", e.localizedDescription]];
+    }];
+}
+
+- (void)p_onTap:(UITapGestureRecognizer *)g {
+    CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
+    if (n.x < 0) return;
+    [self p_sendControl:@{@"type": @"click", @"x": @(n.x), @"y": @(n.y), @"button": @"left"}];
+}
+
+/// **拖动 = 滚动** ✓（dy 用位移比例 ✓，往上拖 ⇒ 内容往下走 ⇒ dy 取负 ✓）。
+- (void)p_onPan:(UIPanGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateChanged) return;
+    CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
+    if (n.x < 0) return;
+    CGPoint t = [g translationInView:self];
+    [g setTranslation:CGPointZero inView:self];
+    // 把"视图里的像素位移"换算成"画面的比例位移" ✓（与归一化同一套几何 ✓）
+    CGFloat scale = MIN(self.bounds.size.width / MAX(_screenW, 1), self.bounds.size.height / MAX(_screenH, 1));
+    if (scale <= 0) return;
+    CGFloat dy = -t.y / (_screenH * scale);
+    if (fabs(dy) < 0.0005) return;          // 太小就别发 ✓（几十上百条会把日志冲垮 ✓，执行端也这么想 ✓）
+    [self p_sendControl:@{@"type": @"scroll", @"x": @(n.x), @"y": @(n.y), @"dy": @(dy)}];
+}
+
+/// **长按后拖 = 拖拽** ✓ —— 用长按识别器（它按住之后会继续给 `.changed` ✓，正好当拖动 ✓）。
+- (void)p_onLongPressDrag:(UILongPressGestureRecognizer *)g {
+    CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
+    if (n.x < 0) return;
+    if (g.state == UIGestureRecognizerStateBegan) {
+        [self p_note:@"长按 → 开始拖拽"];
+    }
+    if (g.state == UIGestureRecognizerStateBegan || g.state == UIGestureRecognizerStateChanged) {
+        [self p_sendControl:@{@"type": @"move", @"x": @(n.x), @"y": @(n.y)}];
+    }
 }
 
 - (void)dealloc {
@@ -245,6 +320,7 @@
     NSInteger w = [head[@"width"] integerValue], h = [head[@"height"] integerValue];
     BOOL full = [head[@"full"] boolValue];
     if (w <= 0 || h <= 0) return;
+    _screenW = w; _screenH = h;
     const uint8_t *pb = payload.bytes;
 
     dispatch_async(dispatch_get_main_queue(), ^{
