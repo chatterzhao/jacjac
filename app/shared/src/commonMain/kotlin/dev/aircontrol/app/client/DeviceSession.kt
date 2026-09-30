@@ -92,6 +92,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         onPaired = { _, token ->
             saveDeviceToken(device.id, token)
             onTokenSaved?.invoke()
+            // ★ **"在等你点同意"的提示到这儿作废** ✓✓（2026-09-30 加 ✓）——
+            //   ⚠️ `Paired` **才是**"你被授权了"的权威信号 ✓（执行端只在**批准之后**才发它 ✓）；
+            //   而**不能**拿客户端的 `READY` 当判据 ✗✓ —— 那是"发了 Hello 且宽限期内没收到 E_AUTH" ✓，
+            //   执行端对正确的码是**静默**的 ✗ ⇒ 它**在还等人点同意的时候就已经 READY 了** ✓。
+            awaitingApprovalHint = ""
         }
     }
 
@@ -311,6 +316,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             changed()
         }
         // ⚠️ **配对前的"等你同意"** ✓（用户第 1 条 ✓）—— 它比 ApprovalRequest 更早到 ✓
+        // ⚠️⚠️ **这里【绝对不能】再写 `session.onPaired = …`** ✗✓（2026-09-30 我自己踩了 ✓）：
+        //   `onPaired` **早就在上面那个 `AirSession(…).apply { }` 里接好了** ✓（存令牌 + 通知页面 ✓）——
+        //   我原先在这儿重新赋一次值 ✗ ⇒ **把原来那个覆盖掉** ✗✓ ⇒ 令牌会**存不下来** ✓，
+        //   而它的后果正是"每次重连都得回电脑前抄码" ✓（用户报过的连接不稳定 ✓）。
+        //   ⇒ 清提示这件事，挂到**原来那一处**里去 ✓（见上面 `apply` 块 ✓）。
         session.onAwaitingApproval = onPage1 { msg ->
             awaitingApprovalHint = msg.hint
             awaitingApprovalUntil = msg.deadlineMs

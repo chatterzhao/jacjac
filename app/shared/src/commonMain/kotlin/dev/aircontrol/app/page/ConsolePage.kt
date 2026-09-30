@@ -3624,11 +3624,13 @@ internal class ConsoleCtx(private val pagerId: String) {
             // 这一条要排在**最前面** ✓：它比下面那句笼统的"连接中…"**具体得多** ✓，
             // 而且它描述的正是用户此刻**唯一该做的动作** ✓（去电脑上点一下 ✓）。
             // ⚠️ 只在**还没连上**时显示 ✓ —— 连上之后它就该消失 ✓（不然会自相矛盾 ✓）。
-            // ⚠️ 判据只用"提示还在 + 还没连上" ✓ —— **不引入时钟** ✗✓：
-            // 提示的生命周期由"连上 / 报错"两个事件收口 ✓（见下面 mirror 里清它的那两处 ✓），
-            // 而**等超时**那条路由执行端自己走完 ✓（它会回一条 Error ✓ ⇒ 同样把提示清掉 ✓）。
-            device.awaitingApprovalHint.isNotEmpty() &&
-                device.state != SessionState.READY -> device.awaitingApprovalHint
+            // ⚠️⚠️ **判据里【不能】有 `state != READY`** ✗✓（2026-09-30 修 ✓，我第一版就错在这儿 ✓）：
+            //   客户端的 `READY` 是"发了 Hello 且**宽限期内没收到 E_AUTH**" ✓ ——
+            //   而执行端对**正确的连接码是静默的** ✗ ⇒ 它在**还等着人点同意**的时候，
+            //   客户端**早就 READY 了** ✓✓ ⇒ 加上那个条件，这句提示**永远不会显示** ✗。
+            //   ⇒ 提示的生命周期改由**权威事件**收口 ✓：收到 `Paired`（执行端说"你被授权了" ✓）
+            //     或者报错 ✓ —— 见下面 mirror 里清它的那两处 ✓。
+            device.awaitingApprovalHint.isNotEmpty() -> device.awaitingApprovalHint
             // ⭐ 执行端明确说"码不对 / 不认这个设备"时**不许再说"重连中"** ✗ ——
             //   那会让用户以为"再等等就好了"，而实际是必须有新码才行（实测 2026-09-28：
             //   弹窗已经说"连接失败"，顶栏还在"重连中…"，两处自相矛盾）。
@@ -3681,8 +3683,12 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 那样会在用户主动断开之后**立刻把闸门又打开** ✗✗（等于断开无效 ✓）。
         // ⇒ **只在 false→true 的那一次置位** ✓。
         val nowConnected = device.state == SessionState.READY
-        // ★ **"等同意"的提示到这儿就作废** ✓✓（连上了 ✓ 或者报错了 ✓ ⇒ 都不该再说"在等你点同意" ✗）
-        if (nowConnected || device.lastAuthError.isNotEmpty()) device.awaitingApprovalHint = ""
+        // ★ **"等同意"的提示由【权威事件】收口** ✓✓（2026-09-30 修 ✓）：
+        //   ⚠️ **不能拿 `nowConnected` 当判据** ✗✓ —— 它（`READY`）在"还等着人点同意"时**就已经是 true** ✓
+        //   （见上面状态行那段注释 ✓）⇒ 那样写会把提示**一上来就清掉** ✗。
+        //   真正的"你被授权了"是执行端发来的 `Paired` ✓（它只会在批准之后发 ✓）
+        //   ⇒ 那一路由 [DeviceSession] 的 `onPaired` 清 ✓；这里只管**报错**那条 ✓。
+        if (device.lastAuthError.isNotEmpty()) device.awaitingApprovalHint = ""
         if (nowConnected && !connected) autoReconnect = true
         connected = nowConnected
         // **第一次连上之后**才问通知权限 —— 见 `askNotificationPermissionIfNeeded` 的注释：
