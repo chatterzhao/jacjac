@@ -193,7 +193,31 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 **⇒ 通用判据** ✓：**"用途不同"不等于"知识可以各写一份"** ✗✓ ——
 该分开的是**面向场景的 API** ✓，该合并的是**底下那份规则** ✓。
 
-### ✅ 澄清一件事：**两端都不会"启动即连"** —— 不是 iOS 的 bug（2026-09-30 ✓✓）
+### ✅ iOS **发布归档**已验证可跑（2026-09-30 ✓✓）—— 只差签名身份
+
+**做法** ✓：`xcodebuild … -configuration Release -destination "generic/platform=iOS" archive`
+＋ `CODE_SIGNING_ALLOWED=NO` ✓ —— **不需要开发者账号就能归档** ✓，
+于是能在**账号下来之前**把 App Store 会挑的每一项先过一遍 ✓✓：
+
+| 检查 | 结果 |
+|---|---|
+| **bundle id** | **`com.aircontrol.client.ios.zhaoyu`** ✓✓（正是目标要求的 ✓）|
+| 版本 / 构建号 | 0.2.3 / 1 ✓ |
+| 显示名 / 最低系统 | AirControl ✓ / 15.0 ✓ |
+| **出口合规** | `ITSAppUsesNonExemptEncryption = false` ✓✓ |
+| **URL scheme** | **`aircontrol`** ✓✓（进正式包了 ✓ —— 上一轮的修复带过来了 ✓）|
+| **应用图标** | `AppIcon60x60@2x.png` ✓ ＋ iPad 版 ✓ ＋ `Assets.car` ✓ ＋ `CFBundleIconName=AppIcon` ✓ |
+| 架构 | **arm64** ✓ |
+| **dSYM** | `iosApp.app.dSYM` ✓（崩溃符号化必需 ✓）|
+| 签名 | **无** ✗（`CODE_SIGNING_ALLOWED=NO` 的预期结果 ✓）|
+
+⇒ **归档管线端到端可用** ✓；**唯一缺的是签名身份** ✗ =
+**Apple 开发者账号** ✓（与 macOS 那边卡在同一个点 ✓）。
+
+⚠️ 这条也说明一件事 ✓：**"能不能发布"里属于代码/工程的部分，现在是可以自查的** ✓✓ ——
+不必等账号下来才发现"图标没进包""合规字段漏了"这种 ✗。
+
+### ✅ 澄清一件事：**两端都不会"启动即连" —— 不是 iOS 的 bug（2026-09-30 ✓✓）
 
 我先前怀疑"iOS 往存储里写了新连接、应用却不自动去连"是 **iOS 特有的 bug** ✗ ——
 **读代码后不成立** ✓，如实更正 ✓：
