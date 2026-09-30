@@ -2746,3 +2746,48 @@ AWT-EventQueue-0：WAITING (parking) ✗
 （Kuikly 是自绘 ✓ ⇒ 只能按归一化坐标点 ＋ 用截图验证 ✓，本仓已有这套 UI 测试 ✓）。
 **⇒ 下一轮就做这个** ✓：连上之后才能验**终端视图**与**屏幕视图** ✓（**目标 ② 那两条的最后一环** ✓）。
 
+---
+
+## 2026-09-30 ⚠️ **`testEnterConsoleAfterConnect` 会"通过"，但它没到控制台**（"看起来成功了" ✗✓）
+
+### 怎么发现的 ✓
+
+想用它验"连上之后进控制台" ✓，于是按 `app/iosApp/README.md` 的写法跑 ✓：
+```
+xcodebuild test -project iosApp.xcodeproj -scheme iosAppUITests \
+  -destination "id=DFD97829-…" -only-testing:iosAppUITests/AirControlUITests/testEnterConsoleAfterConnect
+⇒ Test Case '…testEnterConsoleAfterConnect' passed (52.3 秒) ✓
+⇒ ** TEST SUCCEEDED ** ✓
+```
+**⚠️ 但它【通过】不代表连上了** ✗✓ —— 这一条测试的判据**只是"不许崩"** ✓
+（它自己注释里写着「别再加'界面必须变化'这类判据 ✗ —— 它已经被证伪过一次 ✓」）。
+
+### 于是去挖它自己的截图（**它每次都附两张** ✓）
+
+```
+xcrun xcresulttool export attachments --path <xcresult> --output-path /tmp/xcatt
+⇒ '0-刚起来的样子' ✓ ＋ '9-结束时的界面（到没到控制台，看这张 ✓）' ✓
+```
+
+**看那张"结束时的界面"** ✓：**还是【连接列表】** ✗ ——
+`127.0.0.1:18088` ＋「**连接码已失效，请修改后连接**」＋ 按钮「**填新码**」＋「+ 新建连接」✓。
+**⇒ 它根本【没连上、也没进控制台】** ✗✓。
+
+### 而旁证也对得上 ✓
+
+- **应用容器里的 plist：`token = None`** ✗ ⇒ **从没配对成功过** ✓；
+- **执行端（18088）日志：从启动横幅之后再无动静** ✗ ⇒ **一次连接都没收到** ✓。
+
+### ⇒ 这一条的性质 ✓（**本仓最警惕的那一类** ✗✓）
+
+**测试名字叫 `testEnterConsoleAfterConnect`** ✓，**而它实际验证的只是"点了两下没崩"** ✗ ——
+**名字承诺了它并不验证的事** ✓。它本身**没有说谎**（注释里写清了 ✓），
+**但它很容易让人以为"控制台验过了"** ✗✓。
+
+### ⚠️ 下一轮怎么做才对（**坐标已经量出来了** ✓）
+
+从这张 1206×2622 的截图量 ✓：**「填新码」按钮中心约 (0.63, 0.20)** ✓（归一化 ✓）——
+**先点它 ⇒ 输入 `7788` ⇒ 再等"等 Server服务端同意" ⇒ 批准 ⇒ 才可能进控制台** ✓。
+**而 `testTapReconnectShowsWaitingForServer`（点「重新连接」✓）在"只有 history"时按不到东西** ✗
+—— 因为那时按钮是「**填新码**」而不是「重新连接」✗✓（**这个状态差异也是这一轮才看清的** ✓）。
+
