@@ -2401,3 +2401,50 @@ AirTerminalRenderView.kt:712  AnsiPalette.rgb(value)?.let { return it }         
 **下次如果要在无人值守的机器上验桌面 UI，先想办法确认"窗口到底在不在可见区域"** ✓
 （比如读 `frame.location` / 用 `screencapture -l <windowid>` ✓），**别靠一张全屏截图下结论** ✗✓。
 
+---
+
+## 2026-09-30 ⚠️ **发现一个真 bug：`daemon admin` 在"服务已经在跑"时开出来的是【空窗口】** ✗✓
+
+### 怎么发现的 ✓（用的正是上一轮自己记下的教训 ✓）
+
+上一轮的教训是「**别靠一张全屏截图下结论** ✗ —— 先确认'窗口到底在不在可见区域'」✓。
+这一轮就把它做实了 ✓：
+- `osascript` **看不见 Swing 窗口** ✗（Mac 辅助功能默认不列它们 ✓）；
+- pyobjc **没装** ✗；
+- ⇒ **自己用 Swift ＋ CoreGraphics 写了个窗口列举器** ✓（`CGWindowListCopyWindowInfo` ✓）
+  —— **它能看见 Swing ✓**，而且**能直接拿到窗口号和尺寸 ✓**。
+
+### 证据（**两样，都是硬的** ✓）
+
+```
+① Swift 列全部窗口（含屏幕外 ✓）:
+   ⭐ [AirControl] "有设备想接进来"                        484x178 @ (493,389) ✓ 正常
+   ⭐ [AirControl] "AirControl Server服务端 · Server服务端窗口" 【80x32】@ (56,2) ✗✗
+   （等 15 秒再看，还是 80x32 ✗ ⇒ 不是"还没 pack" ✓）
+
+② 用窗口号单独截那个窗口（screencapture -l 9599 ✓）:
+   160x64 像素（= 80x32 点 @2x ✓）—— 【只有三个红绿灯按钮 ＋ 被截断的标题 "A…"】✗
+   ⇒ 里面一点内容都没有 ✓
+```
+
+### 代码这边的情况 ✓（读出来的 ✓）
+
+- `AdminWindow.show()` ✓：`SwingUtilities.invokeLater { useSystemLookAndFeel(); runCatching { build(home, port) }.onFailure { println("…窗口没起来：…") } }` ✓；
+- **日志里【没有】那句 "窗口没起来"** ✓ ⇒ **`build()` 没抛异常** ✓；
+- `build()` 从 `AdminWindow.kt:163` 到 `:1074` ✓（**911 行** ✓），里面**确实有**
+  `frame.contentPane = pageScroll` ✓（`:1046`）＋ `frame.pack()` ✓（`:1047`）＋ `frame.isVisible = true` ✓（`:1073`）✓；
+- `Main.kt:4084~4086` ✓：`AdminWindow.register(home)` → `AdminWindow.show(home, …)` → **`return`** ✓
+  （`show()` 用 `invokeLater` 投递后立刻返回 ✓，进程仍然活着 ✓ —— 所以 EDT 本该跑完 ✓）。
+
+### ⇒ **结论与【没查清】的部分**（如实分开写 ✓）
+
+**已确证** ✓：**`daemon admin` 在"服务已经在跑"这个分支上 ✓，开出来的是一个 80×32、没有内容的窗口** ✗✓
+（截图为准 ✓）。**而 `Main.kt:4085` 的调用链看起来是对的** ✓ ⇒ **所以问题在那 911 行的 `build()` 内部** ✗
+—— **具体在哪一步没走到 / 走到哪一步 `pack()` 量出来是空的** ✓，**这一轮没查清** ✗✓。
+
+**⇒ 下一轮**：在 `build()` 的关键节点（`contentPane` 赋值前后 ✓、`pack()` 前后 ✓）加**临时**打印 ✓
+（**查明即撤** ✓），或者用 `jstack` 看那个 admin 进程的 EDT 停在哪 ✓。
+
+⚠️ **这条属于"看起来成功了"** ✗✓：**打印了「只开窗口」✓、进程活着 ✓、窗口号也在 ✓，
+但用户看到的是一片空白** ✗ —— **和本仓最警惕的那一类是同一个形状** ✓。
+
