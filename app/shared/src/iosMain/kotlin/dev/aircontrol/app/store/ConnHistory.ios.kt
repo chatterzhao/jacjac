@@ -27,14 +27,19 @@ import platform.UIKit.UIDevice
  * 要更强的话下一步是把令牌挪进 **Keychain** ✓（`kSecAttrAccessibleWhenUnlockedThisDeviceOnly` ✓
  * 能把"跟着备份跑到别的设备"这条堵掉 ✓）—— 那是独立的一件活 ✓，**这一轮没做** ✗。
  *
- * 格式与 Android **逐字节一致** ✓（同一套 TSV ＋ 同一份字段顺序 ✓）——
- * 两边不共用代码 ✓，所以那块"怎么序列化"的规则是**两份实现** ✓；
- * 好在它们**不互相读** ✓（各读各的沙箱 ✓），漂移了也不会互相带坏 ✓，
- * 但**改字段时两边都要改** ✓（`parseConnHistory` 与这里的 `joinToString` ✓）。
+ * 格式与 Android **逐字节一致** ✓ —— ⚠️ **而且现在真的是同一份代码** ✓✓
+ *（2026-09-30 改 ✓）：编解码都在 `commonMain` 的
+ * `encodeConnHistory` / `parseConnHistory` ✓，**键名**也在共同层（`CONN_HISTORY_KEY` ✓）。
+ * 这里只留**平台独有的那一半**：`NSUserDefaults` 的读写 ✓。
+ *
+ * ⚠️ 原来这一段承认过"**两边不共用代码 ⇒ 序列化是两份实现**" ✗ ——
+ * 那正是用户点出的架构问题 ✓（不含平台类型的代码不该待在原生侧 ✓），已纠正 ✓。
  */
-private const val KEY_HISTORY = "history"
-private const val FIELD_SEP = '\t'
-private const val LINE_SEP = '\n'
+/*
+ * ⚠️ **键名与分隔符都移到 commonMain 了** ✓✓（见 `encodeConnHistory` 的 KDoc ✓）——
+ * 原来两端各留一份 ✗，一旦写歪就是"**静默丢历史**"✗（最难查的那种 ✓）。
+ */
+private const val KEY_HISTORY = CONN_HISTORY_KEY
 
 /** 与 Android 同一份 `NSUserDefaults` 替身 ✓（Android 那边叫 prefs() ✓）。 */
 private fun defaults(): NSUserDefaults = NSUserDefaults.standardUserDefaults
@@ -46,11 +51,8 @@ actual fun loadConnHistory(): List<ConnEntry> {
 }
 
 actual fun saveConnHistory(entries: List<ConnEntry>) {
-    val raw = entries.take(MAX_CONN_HISTORY)
-        .joinToString(LINE_SEP.toString()) {
-            listOf(it.host, it.port.toString(), it.pin, it.lastUsedMs.toString(), it.fp)
-                .joinToString(FIELD_SEP.toString())
-        }
+    // 编码在**共享层** ✓（原来两端各写一遍 ✗ —— 见 encodeConnHistory ✓）
+    val raw = encodeConnHistory(entries)
     // 写失败就失败：缓存是便利，不该拖垮连接流程（和 Android 那份同一条规矩 ✓）
     defaults().setObject(raw, forKey = KEY_HISTORY)
 }

@@ -87,6 +87,45 @@ const val MAX_CONN_HISTORY = 8
  *
  * [tokenOf] 由平台侧提供（读 SharedPreferences）；纯函数拿它当参数，于是这段逻辑可测 ✓。
  */
+/**
+ * **编码**（与 [parseConnHistory] 成对 ✓）—— ⚠️ **必须在 commonMain** ✗✓。
+ *
+ * ## 为什么（2026-09-30 改 ✓，用户点出的架构问题 ✓）
+ *
+ * 这一段原来**两端各写一遍** ✗（`ConnHistory.android.kt` 与 `ConnHistory.ios.kt` 里
+ * 逐字相同的 `joinToString` ✓，连 `FIELD_SEP`/`LINE_SEP` 都各定义一份 ✗）——
+ * 而它**不含任何平台类型** ✗（纯字符串拼接 ✓）⇒ 按 Kuikly 的规矩
+ *「**不含 UIKit / Android View 的代码不该待在原生侧**」✓ ⇒ 它就该在这儿 ✓✓。
+ *
+ * ⚠️ 两份实现的**真实风险不是"多写几行"** ✗，而是**改字段时只改一边** ✗✓：
+ * 两端写出的格式一旦不一致 ✓，**同一份历史在换端/同步时就读不出来** ✓
+ *（而 [parseConnHistory] 是"坏行跳过" ✓ ⇒ 表现是**静默丢历史** ✗，最难查 ✓）。
+ * 有往返测试钉住 ✓（`ConnHistoryRoundTripTest` ✓）。
+ *
+ * ⚠️ **字段顺序与分隔符是磁盘格式** ✗✓ —— 改了就读不出老数据 ✓
+ *（第 5 列 `fp` 是后加的 ✓，靠 [parseConnHistory] 里的 `getOrNull(4)` 兼容老文件 ✓）。
+ */
+internal fun encodeConnHistory(entries: List<ConnEntry>): String =
+    entries.take(MAX_CONN_HISTORY)
+        .joinToString(CONN_LINE_SEP.toString()) {
+            listOf(it.host, it.port.toString(), it.pin, it.lastUsedMs.toString(), it.fp)
+                .joinToString(CONN_FIELD_SEP.toString())
+        }
+
+/** 字段分隔符（**磁盘格式** ✓，两端共用一份 ✗✓）。 */
+private const val CONN_FIELD_SEP = '\t'
+
+/** 条目分隔符（同上 ✓）。 */
+private const val CONN_LINE_SEP = '\n'
+
+/**
+ * 历史在平台存储里的**键名** ✓ —— 两端共用一份 ✗✓。
+ *
+ * ⚠️ **必须一样** ✗：Android 落 `SharedPreferences` ✓、iOS 落 `NSUserDefaults` ✓，
+ * 但键名不同就等于**换端后历史全丢** ✓（第 5 列那种"静默丢数据"最难查 ✓）。
+ */
+internal const val CONN_HISTORY_KEY = "history"
+
 internal fun parseConnHistory(raw: String, tokenOf: (String, Int) -> String): List<ConnEntry> =
     raw.lineSequence()
         .mapNotNull { line ->
