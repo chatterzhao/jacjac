@@ -178,6 +178,25 @@ class PairingGate(
                     // 那是用户抄码/抄动作的那个文件 ✓；而"看不见弹窗"的人只会去翻它 ✓。
                     // 只**追加**、失败也不影响审批 ✓（`connect.txt` 随后会被连接卡重写 ✓，
                     // 所以这只是尽力而为 —— 这一条在注释里说清楚 ✓）。
+                    // ⚠️⚠️ **正解的一半：让能到前台的那个进程来问** ✓✓（2026-09-30 ✓）
+                    //
+                    // 上面那段对照实验说明了：**UIElement 进程拿不到焦点** ✗ ⇒
+                    // 这个弹窗再怎么调 `toFront()` 都可能躲在别的窗口后面 ✓。
+                    // 而**管理窗口是普通应用** ✓（能到前台 ✓）⇒ 让它来问这一句 ✓。
+                    //
+                    // 分工 ✓：
+                    //   · 服务端（本进程）：写出**待批标记** ✓ ＋ **把管理窗口抬起来** ✓（现成的 ✓）；
+                    //   · 管理窗口：`refresh()` 里发现标记 ⇒ 弹一个显眼的框 ✓
+                    //     ⇒ 用户点「同意」⇒ 写 `approve` 文件 ✓ ⇒ 本进程本来就在轮询它 ✓✓。
+                    // ⇒ **两个目标不再冲突** ✓：服务仍然不抢前台 ✓，而"要人点头"这件事由**能到前台的窗口**完成 ✓。
+                    runCatching {
+                        val pend = dev.aircontrol.daemon.InstanceHome.path().resolve("pending-approval")
+                        java.nio.file.Files.write(
+                            pend,
+                            ("$who\t$source\t" + (System.currentTimeMillis() + 60_000L) + "\n").toByteArray(),
+                        )
+                    }
+                    runCatching { dev.aircontrol.daemon.desktop.AdminWindow.raiseExistingIfAny(dev.aircontrol.daemon.InstanceHome.path()) }
                     runCatching {
                         val f = dev.aircontrol.daemon.InstanceHome.path().resolve("connect.txt")
                         val line = "\n⚠️ 有设备想接进来：「" + who + "」（来自 " + source + "）\n" +
@@ -192,6 +211,12 @@ class PairingGate(
                     fun answer(allow: Boolean) {
                         if (answered) return   // 只算一次 ✓（重复点不该重复生效 ✓）
                         answered = true
+                        // 已经有人拍板了 ⇒ 把待批标记撤掉 ✓（不然管理窗口那边还会弹一次 ✓）
+                        runCatching {
+                            java.nio.file.Files.deleteIfExists(
+                                dev.aircontrol.daemon.InstanceHome.path().resolve("pending-approval"),
+                            )
+                        }
                         onDecide(allow)
                         d.dispose()
                         if (dialog === d) dialog = null

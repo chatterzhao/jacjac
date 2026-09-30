@@ -780,7 +780,58 @@ object AdminWindow {
         }
 
 
+        /// ⚠️ `refresh()` 是 `build()` 里的**局部函数** ✗✓ ⇒ 这个标志也必须是**局部 var** ✓
+        ///（写成 `private var` 会报 "Modifier 'private' is not applicable to 'local function'" ✓ 实测 ✓）。
+        var approvalDialogUp = false
+
+        /// 有待批的连接请求就弹一个**显眼的模态框** ✓（本窗口能到前台 ✓）。
+        ///
+        /// ⚠️ 三个细节 ✗✓：
+        /// · **用模态** ✓ —— 它一出现就挡住本窗口 ✓，用户不会以为"没什么事" ✓；
+        /// · **"关掉框" = 拒绝** ✗✓ —— "没看见"绝不能被当成"同意" ✓（与 `PairingGate` 那边同一条规矩 ✓）；
+        /// · **答完把标记删掉** ✓ —— 否则 `refresh` 每 1.2 秒会再弹一次 ✓，用户会被框淹掉 ✓。
+        fun checkPendingApproval() {
+            if (approvalDialogUp) return
+            val homeDir = home
+            val f = homeDir.resolve("pending-approval")
+            if (!java.nio.file.Files.exists(f)) return
+            val parts = runCatching {
+                java.nio.file.Files.readString(f).trim().split("\t")
+            }.getOrNull() ?: return
+            approvalDialogUp = true
+            try {
+                val who = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "一台设备"
+                val source = parts.getOrNull(1).orEmpty()
+                // 先说清楚"这是谁、从哪来" ✓ —— 盲批等于把电脑交出去 ✓
+                val msg = "设备「" + who + "」想接进来" + (if (source.isNotBlank()) "（来自 " + source + "）" else "") + "。\n\n" +
+                    "就是你现在正在连的那台吗？是的话点「同意连接」。\n" +
+                    "不认识它就点「拒绝」—— 不理它，约 1 分钟后自动拒绝。"
+                val choice = javax.swing.JOptionPane.showConfirmDialog(
+                    frame, msg, "有设备想接进来",
+                    javax.swing.JOptionPane.YES_NO_OPTION,
+                    javax.swing.JOptionPane.WARNING_MESSAGE,
+                )
+                val allow = choice == javax.swing.JOptionPane.YES_OPTION
+                // 写 `approve` 文件 ✓ —— 服务端那条件轮询读的就是它 ✓（读 `y` 开头 = 同意 ✓）
+                runCatching {
+                    java.nio.file.Files.write(homeDir.resolve("approve"), (if (allow) "y" else "n").toByteArray())
+                }
+            } finally {
+                runCatching { java.nio.file.Files.deleteIfExists(f) }
+                approvalDialogUp = false
+            }
+        }
+
         fun refresh() {
+            // ⚠️⚠️ **"有设备想接进来"这一句，由【能到前台】的窗口来问** ✓✓（2026-09-30 ✓）
+            //
+            // 为什么挪到这儿 ✗✓：服务进程带 `-Dapple.awt.UIElement=true` ✓（**故意**不让它抢前台 ✓），
+            // 而对照实验实测 **`focused` 两种顺序都是 false** ✓ ⇒ 它弹的框**根本拿不到焦点** ✓，
+            // 用户第二次报的"弹窗躲在其他窗口后面"就是这么来的 ✓。
+            // **管理窗口是普通应用** ✓ ⇒ 它来问，就**一定在前面** ✓✓。
+            // 分工：服务端写 `pending-approval` 标记 + 把本窗口抬起来 ✓（见 `PairingGate.askByDialog` ✓）；
+            // 本窗口发现标记就弹框 ✓；用户点完 ⇒ 写 `approve` ✓ ⇒ 服务端本来就在轮询它 ✓。
+            checkPendingApproval()
             record = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
             val rec = record
             alive = ServiceStatus.pidAlive(rec)
