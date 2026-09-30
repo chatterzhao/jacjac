@@ -23,6 +23,7 @@ import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.Output
 import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.AirSession
+import dev.aircontrol.app.util.postToKuikly
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.util.stripAnsi
 
@@ -50,6 +51,24 @@ data class Device(
  * 也该被摇醒。这正是「多机器」相对「切来切去」的价值所在。
  */
 class DeviceSession(val device: Device) {
+    /**
+     * **把回调包一层：保证它在 Kuikly 的页面上执行** ✓✓（2026-09-30 加 ✓）。
+     *
+     * 为什么必须包 ✓：`AirSession` 的这些回调是从 **WebSocket 的读循环**里发出来的 ✓ ——
+     * 也就是**后台线程** ✗。而回调体里改的都是 Kuikly 的 `observable` ✓
+     *（改一下就触发 Kuikly 更新 ⇒ 走到 native ✓）。
+     *
+     * ⇒ 两个平台的断言**不一样** ✗✓：
+     *   · Android：只禁**主线程** ✓ ⇒ 后台线程改 observable **一直没事** ✓（所以这问题从没暴露过 ✓）；
+     *   · iOS：只认 **Kuikly 自己那条 context 线程** ✗ ⇒ **后台线程一改就崩** ✓。
+     * ⇒ 所以在**接线处**统一包一层 ✓（`postToKuikly` 的 Android 实现就是**直接跑** ✓ ⇒ 对 Android 零改动 ✓）。
+     *
+     * ⚠️ 只包"第一行赋值"而不是去改回调体 ✗✓：回调体是多行的 ✓，手改括号极易出错 ✓；
+     *   包在赋值处**一处一行** ✓，改坏了编译立刻就知道 ✓。
+     */
+    private fun <A, B> onPage(f: (A, B) -> Unit): (A, B) -> Unit = { a, b -> postToKuikly { f(a, b) } }
+
+    private fun <A> onPage(f: (A) -> Unit): (A) -> Unit = { a -> postToKuikly { f(a) } }
 
     // ⚠️ **名字要报"手机自己"，不要报执行端地址。**
 //
@@ -243,9 +262,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     }
 
     init {
+
+
         // 断开归因有更新 ⇒ 页面能显示「最近为什么断」✓
-        session.onDrop = { list -> recentDrops = list }
-        session.onState = { next, detail ->
+        session.onDrop = onPage { list: List<Pair<Long, String>> -> recentDrops = list }
+        session.onState = onPage { next: SessionState, detail: String ->
             state = next
             status = detail
             when (next) {
@@ -275,7 +296,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             }
             changed()
         }
-        session.onCapabilities = { caps ->
+        session.onCapabilities = onPage { caps: Capabilities ->
             capabilities = caps
             if (caps.host.isNotBlank()) remoteName = caps.host
             changed()
@@ -364,11 +385,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             acpLastStop = done.stopReason
             changed()
         }
-        session.onOutput = { pane ->
+        session.onOutput = onPage { pane: String ->
             terminal = stripAnsi(pane)
             changed()
         }
-        session.onScreenshot = { b64 ->
+        session.onScreenshot = onPage { b64: String ->
             screenshotUri = "data:image/png;base64,$b64"
             status = "截图已收到（${b64.length} 字符）"
             changed()

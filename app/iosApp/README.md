@@ -67,6 +67,36 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## 🎉🎉 2026-09-30 第五轮：**连上了！线程那味药对症** ✓✓✓
+
+**做了什么** ✓：给"平台侧 → Kuikly"加了一座桥 ✓ ——
+`shared/src/commonMain/.../util/KuiklyThread.kt` 里的 **`postToKuikly { … }`** ✓：
+· **commonMain**：一句 `expect` ✓；
+· **androidMain**：`actual = block()` —— **就是直接跑** ✓✓（Android 后台线程本来就允许 ✓ ⇒ **对 Android 零改动** ✓）；
+· **iosMain**：`com_tencent_kuikly_ScheduleContextTask(...)` ✓✓ ——
+  用的是 **Kuikly 渲染器自己给的 C 桥** ✓（`core-render-ios/Thread/KuiklyRenderThreadBridge.h` ✓），
+  而 `core-cinterop-kuikly` **早就把它导给 Kotlin 了** ✓（在 klib 里能搜到那个符号 ✓）。
+  回调是 **C 函数指针**（捕获不了 Kotlin 状态 ✗）⇒ 只能"**平台侧放槽 ＋ 静态回调在 context 线程取槽**" ✓，
+  `IsCurrentOnContextThread` 已经在 context 线程上时**直接跑** ✓（不多排一次队 ✓）。
+  接线上：`DeviceSession` 里 5 个回调包了 `onPage { … }` ✓。
+
+**结果（实测 ✓✓）**：
+```
+01:42:04 [daemon] ⚠️ 有设备想接进来：「iPhone (iOS)」（来自 localhost）
+```
+—— **执行端收到连接了** ✓✓，而且应用**没崩在线程断言上** ✓（它自报的设备名也对 ✓）。
+
+**⇒ 下一个崩溃换了种类，而那正说明线程问题解决了** ✓✓：
+```
+*** Terminating app … reason: '创建View组件失败 ViewName:AirTerminal 找不到对应View实现'
+```
+**⇒ 它连上了 ✓、要渲染【终端视图】时才崩** ✗ —— 而那个原生视图 **iOS 上还没做** ✓（本来就预期要另做 ✓）。
+
+### ⚠️ 还没做完的（这下很清楚了 ✓）
+· **iOS 原生视图（终端 / 画面）** ✗ —— 现在这就是**唯一的拦路石** ✓（Android 侧 2649 行 ✓，Termux 是 Java ✗）；
+· `DeviceSession` 里**还有十几个回调没包** `onPage` ✗（`onApprovalRequest` / `onSessions` / `onAcpState` … ✓）——
+  它们在连接后也会从后台线程碰 Kuikly ✓ ⇒ **迟早会崩同样的一个断言** ✗（下一轮一并包掉 ✓）。
+
 ### 🟢 2026-09-30 第四轮：**完整病因拼出来了** —— 是个系统性问题 ✓✓
 
 **先纠正我上一轮的一个误读** ✗✓：栈里那帧 `p_initContextHandlerWithContextCode` **不是"正在初始化"** ✗ ——
