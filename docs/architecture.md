@@ -244,6 +244,32 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### 🔍 「已授权却还写连接中」—— 查到每一环都"看着对"，断点还没定位（2026-09-30 ✗）
+
+**这一轮逐环读代码，把范围收窄了 ✓**（都有行号 ✓）：
+
+| 环 | 代码 | 结论 |
+|---|---|---|
+| 界面判据 | `ConsolePage.kt:3114/3136`：`ConnStatus.CONNECTED` **只在 `SessionState.READY` 时** ✓；`:3662` 顶栏 `CONNECTING -> "连接中…"` ✓ | ⇒ **就是 `device.state` 没变成 READY** ✗ |
+| 收口 | `AirSession.kt:748` `markAuthorized` ⇒ `notifyState(READY, …)` ✓ | 逻辑没问题 ✓ |
+| 两条路 | `:829` 收到 `Paired` ✓ ／ `:836` 收到 `Capabilities`（补"凭令牌重连不发 Paired"那条 ✓）| 两条都在 ✓ |
+| 执行端 | `Main.kt:1214` `sendJson(Paired(...))` **紧接着**打印「已授权设备」✓ | 而那行日志**出现了** ✓ ⇒ **`Paired` 确实发出去了** ✓✓ |
+| 会话→页面 | `DeviceSession.kt:283` `session.onState = onPage2 { state = next; … }` ✓ | 接线在 ✓ |
+| 线程跳板 | `onPage2` ⇒ `postToKuikly` ✓；iOS actual（`KuiklyThread.ios.kt:59`）**入队 (`slot.addLast`) ＋ `ScheduleContextTask`** ✓ | **不会丢** ✓ ⇒ 不是这里 ✗ |
+
+**⇒ 断点一定更靠前** ✗：要么**应用没收到/没处理 `Paired`** ✗，
+要么 `markAuthorized` 被**提前置位过** ✗（`authorized` 复位在 `connect()` 里 ✓）。
+
+**⚠️ 下一轮怎么一击定位** ✓✓：**在应用侧加 `NSLog` 探针** ✗✓ ——
+⚠️ 关键：Kotlin 的 `println` 在 iOS 上**不进 `simctl` 的系统日志** ✗✓，
+必须用 **`platform.Foundation.NSLog`** ✓（`simctl spawn … log show` 才看得到 ✓✓）。
+三处各打一行即可 ✓：**`dispatch` 收到的每一帧类型** ✓ ／ **`markAuthorized` 被调用时** ✓ ／ **`notifyState` 时** ✓。
+⇒ 一跑就能看出是"**帧没到**"✗ 还是"**到了没处理**"✗。
+
+**⚠️ 另一个待排除的假设** ✗✓：执行端日志里 **`/term attach` 出现了两次** ✓ ——
+若应用**中途重连过** ✓，`authorized` 会复位 ✓、第二次多半**用刚存下的令牌** ✓（不发 `Paired` ✓）
+⇒ 那就只能靠 `Capabilities` 那条路 ✓ —— **两条假设用同一套探针一起验** ✓。
+
 ### 🔴🔴 **现场复现了用户第 1 条**：执行端"已授权"，界面却还写「连接中…」（2026-09-30 ✗✗）
 
 **证据（同一跑，时间戳对得上 ✓）**：
