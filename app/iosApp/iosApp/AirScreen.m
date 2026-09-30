@@ -10,6 +10,16 @@
     CGContextRef _canvas;
     NSInteger _canvasW, _canvasH;
     NSUInteger _frameCount, _keepAliveCount;
+    /// **连接身份 ＝ 地址 ＋ 凭据** ✓✓（照 Android 的 `screenConnectionKey` ✓）。
+    ///
+    /// ⚠️⚠️ 为什么非有它不可 ✗✓（2026-09-30 实测撞到 ✓）：
+    /// Kuikly 是**一个属性一个属性**设下来的 ✓，顺序不保证 ✗ ⇒
+    /// 视图很可能在**令牌还没到**的时候就先连了一次 ✓ ——
+    /// 那一连必然被拒 ✓（执行端日志：`/screen deviceId=（空） 带令牌=false 拿码=false` ✓），
+    /// 而如果"连过就不再连" ✗，**后面令牌到了也不会重连** ✗ ⇒ 屏幕永远黑的 ✓。
+    /// ⇒ 只比 `host:port` 是不够的 ✗（那样的 key 没变过 ✓，重连永远不触发 ✓）——
+    ///   **必须把凭据也算进 key** ✓✓。
+    NSString *_connectionKey;
 }
 
 - (instancetype)init {
@@ -67,14 +77,26 @@
 - (void)p_maybeConnect {
     if (_host.length == 0 || _port <= 0) return;
     if (_token.length == 0 && _pin.length == 0) return;   // 凭据：令牌或一次性码 ✓
-    if (_ws != nil) return;
+
+    // ★ 连接身份 ＝ 地址 ＋ 凭据 ✓（只比地址的话，令牌后到就永远不重连 ✗ —— 见 ivar 那段注释 ✓）
+    NSString *key = [NSString stringWithFormat:@"%@:%ld|pin=%@|token=%@",
+                     _host, (long)_port, _pin ?: @"", _token ?: @""];
+    if ([key isEqualToString:_connectionKey] && _ws != nil) return;   // 已经连着同一个身份 ✓
+    if (_ws != nil) {
+        [self p_note:@"凭据变了 → 重连"];
+        [self p_close];                                               // 换身份：断开旧的 ✓
+    }
+    _connectionKey = key;
 
     NSString *q = @"caps=jpeg&maxWidth=1280&maxFps=5&q=0.6";
+    // ⚠️ **`pin` 也要带上** ✗✓（2026-09-30 补 ✓）：一次性码走的正是这条路 ✓ ——
+    // 我第一版把 pin 只用在"要不要连"的判断上 ✗，URL 里漏了它 ✓
+    // ⇒ 执行端那边看到的是"没令牌、也没码" ✓（实测日志 ✓）。
     NSString *url = [NSString stringWithFormat:
-        @"ws://%@:%ld/screen?%@&deviceId=%@&token=%@",
-        _host, (long)_port, q,
-        [self p_enc:_deviceId], [self p_enc:_token]];
-    [self p_note:[NSString stringWithFormat:@"连 %@:%ld/screen…", _host, (long)_port]];
+        @"ws://%@:%ld/screen?%@&pin=%@&deviceId=%@&token=%@",
+        _host, (long)_port, q, [self p_enc:_pin], [self p_enc:_deviceId], [self p_enc:_token]];
+    [self p_note:[NSString stringWithFormat:@"连 %@:%ld/screen（凭据：%@）…", _host, (long)_port,
+                                            _token.length ? @"令牌" : @"一次性码"]];
 
     _session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration];
     _ws = [_session webSocketTaskWithURL:[NSURL URLWithString:url]];
@@ -88,9 +110,17 @@
 
 - (void)p_receiveLoop {
     __weak typeof(self) weakSelf = self;
-    [_ws receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage *msg, NSError *err) {
-        typeof(weakSelf) self = weakSelf;
+    NSURLSessionWebSocketTask *task = _ws;         // 记下「我这条」-- 见下面那段注释
+    [task receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage *msg, NSError *err) {
+        __strong typeof(weakSelf) self = weakSelf;   // 必须 __strong -- 只写 typeof 的话 self 仍是 weak，取成员会被编译器拦下
         if (self == nil) return;
+        // 先确认回调属于「当前那条」socket（2026-09-30 实测撞到，是竞态）：
+        // 换凭据时会 p_close 旧 socket 再开新的，而**旧 socket 的取消回调是异步到的** --
+        // 它一到就调 p_close，而那时 _ws 已经是**新** socket 了，就把新连接也取消了。
+        // 现场日志：凭据变了 -> 重连 -> 连 ...（凭据：令牌）-> **屏幕断开：cancelled**，
+        // 而且 /screen attach 在服务端**一次都没出现**（连握手都没走完）。
+        // 判据就是这个 task 还是不是 _ws -- 不是就直接返回，什么都别做。
+        if (task != self->_ws) return;
         if (err != nil) {
             [self p_note:[NSString stringWithFormat:@"屏幕断开：%@", err.localizedDescription]];
             [self p_close];
@@ -104,6 +134,7 @@
 - (void)p_close {
     [_ws cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:nil];
     _ws = nil;
+    _connectionKey = nil;      // ⚠️ 清掉身份 ✓ —— 不然"断开之后想再连同一个人"会被 `if` 挡掉 ✓
 }
 
 #pragma mark - 帧解析（格式与 `ScreenStreamer.pack` 一字不差 ✓）

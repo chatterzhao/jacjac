@@ -209,9 +209,13 @@ static NSString *StripANSI(NSString *s) {
 
 - (void)p_receiveLoop {
     __weak typeof(self) weakSelf = self;
-    [_ws receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage *msg, NSError *err) {
+    NSURLSessionWebSocketTask *task = _ws;   // 同 AirScreen：回调要先认领「这是我这条」
+    [task receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage *msg, NSError *err) {
         __strong typeof(weakSelf) self = weakSelf;
         if (self == nil) return;
+        // 换了 socket 之后，**旧 socket 的取消回调**会异步到 --
+        // 不认领就会把新连接一起关掉（AirScreen 上实测撞到过，那边注释更详细）。
+        if (task != self->_ws) return;
         if (err != nil) {
             [self p_note:[NSString stringWithFormat:@"socket 出错：%@", err.localizedDescription]];
             [self p_status:[NSString stringWithFormat:@"终端断开：%@", err.localizedDescription]];
