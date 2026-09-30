@@ -281,6 +281,7 @@ static NSString *StripANSI(NSString *s) {
     //   · **UI 操作**（改 `_text` ✓）要在**主线程** ✓（UIKit 的规矩 ✓）；
     //   · **回传 Kuikly 事件**要在它的 **context 线程** ✓。
     dispatch_block_t fire = ^{
+        // 试过带 sync:YES 的那个口 -- 对"画面还没来"**没有效果**，已撤回（不留没验过的改动）。
         [self.hr_rootView sendWithEvent:@"status" data:@{@"text": text ?: @""}];
     };
     [KuiklyRenderThreadManager performOnContextQueueWithTask:fire delay:0];

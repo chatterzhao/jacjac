@@ -127,6 +127,9 @@
             [self p_close];
             return;
         }
+        // 诊断（临时的，定位完撤）：**每条消息都记**，证明 socket 到底有没有数据
+        [self p_note:[NSString stringWithFormat:@"收到消息 type=%ld 字节=%lu",
+                       (long)msg.type, (unsigned long)(msg.data.length ?: msg.string.length)]];
         if (msg.type == NSURLSessionWebSocketMessageTypeData) [self p_onFrame:msg.data];
         [self p_receiveLoop];
     }];
@@ -141,11 +144,12 @@
 #pragma mark - 帧解析（格式与 `ScreenStreamer.pack` 一字不差 ✓）
 
 - (void)p_onFrame:(NSData *)data {
-    if (data.length < 4) return;
+    [self p_note:[NSString stringWithFormat:@"解帧：收到 %lu 字节", (unsigned long)data.length]];
+    if (data.length < 4) { [self p_note:@"解帧失败：不足 4 字节"]; return; }
     const uint8_t *b = data.bytes;
     // ⚠️ **大端** ✓（服务端是 `ByteBuffer.putInt` ✓，默认大端 ✓）
     uint32_t headLen = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
-    if (data.length < 4 + headLen) return;
+    if (data.length < 4 + headLen) { [self p_note:[NSString stringWithFormat:@"解帧失败：头长 %u 超出", headLen]]; return; }
     NSData *headData = [data subdataWithRange:NSMakeRange(4, headLen)];
     id obj = [NSJSONSerialization JSONObjectWithData:headData options:0 error:NULL];
     if (![obj isKindOfClass:[NSDictionary class]]) return;
@@ -154,6 +158,8 @@
     if (![tiles isKindOfClass:[NSArray class]]) return;
 
     // ★ **0 块 = 心跳，不是坏帧** ✓（见头文件那段 ✓）。数一下就走 ✓，别断连接 ✗。
+    [self p_note:[NSString stringWithFormat:@"解帧 OK：full=%@ %@x%@ 块数=%lu",
+                   head[@"full"], head[@"width"], head[@"height"], (unsigned long)tiles.count]];
     if (tiles.count == 0) {
         _keepAliveCount++;
         return;
@@ -228,6 +234,7 @@
 ///（理由与 `AirTerminal` 那处一字不差 ✓，见那边的长注释 ✓）。
 - (void)p_fireStatus:(NSString *)text {
     dispatch_block_t fire = ^{
+        // 试过带 sync:YES 的那个口 -- 对"画面还没来"**没有效果**，已撤回（不留没验过的改动）。
         [self.hr_rootView sendWithEvent:@"status" data:@{@"text": text ?: @""}];
     };
     [KuiklyRenderThreadManager performOnContextQueueWithTask:fire delay:0];
