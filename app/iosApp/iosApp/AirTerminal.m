@@ -280,7 +280,7 @@
     // ⇒ 现在：**查表在共有层** ✓（`AnsiPalette.rgb` ✓，有 6 条单测钉着 ✓），
     //   **这里只做 `Int → UIColor`** ✓（那才是渲染的事 ✓）。
     //   ⚠️ **顺带 iOS 补上了缺的 240 色** ✓ —— 这是**前进**，不是"行为变化" ✗。
-    NSNumber *rgb = [SharedAnsiPalette.shared rgb:idx];
+    NSNumber *rgb = [SharedAnsiPalette.shared rgbIndex:idx];
     if (rgb == nil) return fallback;      // 默认色/越界 ⇒ 由调用方给 ✓（两端默认色本来就不同 ✓）
     int32_t v = rgb.intValue;
     return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0
