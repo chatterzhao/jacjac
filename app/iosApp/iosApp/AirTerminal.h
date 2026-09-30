@@ -1,30 +1,29 @@
 #import <UIKit/UIKit.h>
-// ⚠️ **别写成 `#import <OpenKuiklyIOSRender/…>`** ✗✓（2026-09-30 我又踩了一次 ✓）：
-// SPM 用的是 umbrella modulemap ✓，**根本没有** `OpenKuiklyIOSRender/` 这个目录 ✗
-// ⇒ 那种写法必然 `file not found` ✓（CocoaPods 时代才能那么写 ✓）。
 @import OpenKuiklyIOSRender;
 
 /**
- * Kuikly 里那个 `AirTerminal` 组件的 **iOS 版**（当前是**占位实现** ✗✓，2026-09-30 加 ✓）。
+ * Kuikly 里 `AirTerminal` 组件的 **iOS 版**（2026-09-30 ✓）。
  *
- * ## 为什么现在才有它
+ * ## 职责（与 Android 版一致 ✓，见 `docs/terminal-pipe-design.md` §5.1）
  *
- * Kuikly iOS 是**按类名反射**找原生视图的 ✓（`KuiklyRenderLayerHandler.mm` ✓）：
- * ```objc
- * renderViewHandler = [[KRClassFromString(viewName) alloc] init];
- * if ([renderViewHandler isKindOfClass:[UIView class]] &&
- *     [renderViewHandler conformsToProtocol:@protocol(KuiklyRenderViewExportProtocol)]) { … }
- * else { NSAssert(NO, @"创建View组件失败 ViewName:%@ 找不到对应View实现", viewName); }
- * ```
- * ⇒ **没有这个类，页面一渲染到它就整个崩** ✗✓ ——
- * 而那正是"iOS 连上之后立刻退回主屏"的原因 ✓
- *（`'创建View组件失败 ViewName:AirTerminal 找不到对应View实现'` ✓）。
+ * **字节不走 Kuikly 的属性/方法通道** ✗（Kuikly 的 View 方法传不了二进制 ✓）——
+ * 这个视图**自持一条到 daemon `/term` 的 WebSocket** ✓，收字节、显示、发按键全在原生侧 ✓
+ *（这也是 ttyd 的模型 ✓：终端组件自己管自己的 socket ✓）。
  *
- * ## ⚠️ 现在它**不是**真终端 ✗
+ * ## ⚠️ 与 Android 版的差距（如实写 ✗）
  *
- * **Android 那边**的终端是真家伙 ✓（vendored 的 Termux 终端模拟器 ✓，**是 Java** ✗ ⇒ iOS 抄不了 ✓）。
- * 这里目前只把**收到的文字原样显示出来** ✓ —— 目的是让整条链路（连接 → 配对 → 页面 → 数据）
- * **先跑通** ✓，而不是让人以为终端已经能用了 ✗。**真终端是下一步的正事** ✓。
+ * Android 侧用的是 **vendored 的 Termux 终端模拟器** ✓（完整 ANSI ✓、备用屏 ✓、光标 ✓、复制模式 ✓），
+ * 而它**是 Java** ✗ ⇒ iOS 抄不了 ✓。
+ * 现在这一版是**够用的第一版** ✓：
+ *   · ✓ 真的连 `/term`（凭 `deviceId` ＋ `token` ✓）
+ *   · ✓ 真的显示远端输出（等宽字体 ＋ 自动滚到底 ✓）
+ *   · ✓ 能发按键（`key` 方法 ＋ 点终端唤起键盘 ✓）
+ *   · ✗ **不做完整 ANSI 渲染**（只把转义序列剥掉 ✓ —— 没有颜色、没有光标定位、没有备用屏）
+ *   · ✗ 不做鼠标/触摸映射、不做复制模式
+ * ⇒ **能用，但不是完整终端** ✓。完整版是下一步 ✓。
  */
-@interface AirTerminal : UIView <KuiklyRenderViewExportProtocol>
+@interface AirTerminal : UIView <KuiklyRenderViewExportProtocol, UITextViewDelegate>
+
+/** Kuikly 注入的根视图 ✓（事件靠它回传 ✓，见 `KuiklyRenderLayerHandler` 里的 `setHr_rootView:` ✓）。 */
+@property (nonatomic, weak) KuiklyRenderView *hr_rootView;
 @end

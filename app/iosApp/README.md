@@ -67,6 +67,29 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## 🟡 2026-09-30 第七轮：真终端**协议层通了**，但**画不出来**（frame 是零 ✗）
+
+**做到哪一步** ✓：`AirTerminal.m` 从"占位"换成了**真实现** ✓ ——
+自持 `NSURLSessionWebSocketTask` 连 `/term` ✓、收字节 → 剥 ANSI → 追加显示 ✓、
+`UIKeyInput` 收键盘输入 ✓、`hrv_callWithMethod:` 处理 `key`/`showKeyboard`/`enterCopyMode` ✓、
+用 `performOnContextQueueWithTask:` 回传事件 ✓（**不再手工 cinterop** ✗ —— 公共头里就有 ✓）。
+**协议层判据（实测 ✓✓）**：执行端日志出现
+`01:50:22 [daemon] /term attach（80x24）` ✓✓ —— **真终端连上了** ✓，而且断线后会自动重连 ✓
+（`/term detach` → 46 秒后又一次 `/term attach（80x24）` ✓）。
+
+**但屏幕上什么都看不见** ✗ —— 连我自己写进视图的**诊断行**都不显示 ✓
+⇒ 说明**这个视图根本没被显示** ✓。加了一行 `NSLog` 打 frame ✓，**一次定位** ✓✓：
+```
+[AirTerminal] layoutSubviews self={{0, 0}, {0, 0}} text={{0, 0}, {0, 0}} hidden=0 alpha=1.00 super=KRView
+```
+**⇒ frame 是零** ✗✓ —— 它在 Kuikly 的 `KRView` 里 ✓，但**没拿到尺寸** ✗。
+
+**⚠️ 下一轮从这儿接** ✓：Kuikly 的 `KuiklyRenderViewExportProtocol` 里有个**可选**的
+`+ (id<KuiklyRenderShadowProtocol>)hrv_createShadow` ✓，而 `KuiklyRenderShadowProtocol` 的 `@required` 里
+正是 **`hrv_calculateRenderViewSizeWithConstraintSize:`** ✓ ——
+**多半就是"没有 shadow ⇒ Kuikly 算不出尺寸 ⇒ 给零 frame"** ✓（下一步先验这一条 ✓）。
+⚠️ 那行 `NSLog` **暂时留着** ✓（它是现在唯一能看见 frame 的手段 ✓），等布局修好了再撤 ✓。
+
 ## 🎉🎉🎉 2026-09-30 第六轮：**iOS 客户端连上了，而且在稳定跑真协议** ✓✓✓
 
 **执行端日志（实测 ✓✓）**：
