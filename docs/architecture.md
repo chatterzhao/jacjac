@@ -244,6 +244,30 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### 📋 逐项核对 goal 那份「跑偏清单」：**①② 已完成，③④ 只做了一半**（2026-09-30 ✓）
+
+goal 里那份清单写着"已建共有层，尚未接完" ✓。**逐项查了代码** ✓，结论如下 ✓
+（**清单本身是旧的** ✗ —— 其中两项早就做完了 ✓，另两项比"未接"更准确的说法是"**接了一半**"✗）：
+
+| goal 第几项 | 实际状态 | 证据 |
+|---|---|---|
+| ① iOS `AirScreen.m` 帧解析改用 `ScreenProtocol` | ✅ **已完成** | `AirScreen.m` 里 **12 处**调共有层 ✓；注释写着"**共有层已经解好帧了** ✓（大端、JSON 头、块 —— 全在 `ScreenProtocol` ✓，还有单测钉着 ✓）" |
+| ② iOS `AirTerminal.m` 的转义/行缓冲/Ctrl/修饰键搬进 commonMain | ✅ **已完成** | `AirTerminal.m` 只剩 **288 行** ✓（绘制 ✓）、**13 处**调共有层 ✓；`TerminalBuffer`/`TerminalKeys`/`StickyModifiers` 都在 commonMain ✓ |
+| ③ Android 同样改、删掉重复 | ⚠️ **只做了一半** | Android **确实**用了共有的 `StickyModifiers` ✓（注释："**iOS 用的也是它** ✓"）；但 **渲染仍靠 Termux** ✗（`com.termux.terminal.TerminalColors`/`TextStyle` ✓），`AirTerminalRenderView.kt` **855 行** ✓（对照 iOS 288 行 ✓）|
+| ④ 终端 **ANSI 渲染模型**收进共有层 | ⚠️ **只做了一半** | 共有的 `TerminalBuffer`（164 行 ✓）**只建模"文本"** ✗ —— 有 `text` ＋ `col`（回车覆写 ✓），**没有颜色/样式** ✗ ⇒ 颜色仍由 Termux 提供 ✓ |
+
+**共有层现在有什么** ✓（1438 行 ✓，一行平台代码都没有 ✓）：
+`terminal/TerminalBuffer.kt` 164 ✓、`terminal/TerminalKeys.kt` 100 ✓、`terminal/TerminalChannel.kt` 116 ✓、
+`screen/ScreenProtocol.kt` 151 ✓、`screen/ScreenChannel.kt` 137 ✓、`util/Ansi.kt` 51 ✓、
+`view/AirScreen.kt` 375 ✓、`view/AirTerminal.kt` 199 ✓。
+
+⚠️ **③④ 剩下的部分比"搬代码"大** ✗✓ —— 因为**两端能力本来就不一样** ✓：
+**iOS 不渲染颜色** ✗（本轮截图里「绿 红 普通」是**剥离转义后的文本** ✓），
+**Android 渲染颜色** ✓（Termux ✓）⇒ 把 ANSI **渲染模型**收进共有层 ✓
+= **给共有缓冲加一个样式模型** ✓ ＋ **两端都按它画** ✓
+⇒ **这不只是重构，还是给 iOS 补上颜色能力** ✓（顺带把"两个真相"合成一个 ✓）。
+⚠️ 这也意味着**它会改动已验证过的 iOS 绘制路径** ✗ ⇒ 得**小步走 ＋ 每步都拿截图验** ✓。
+
 ### 🎉 iOS 控制台**拿到视觉证据了**（2026-09-30 ✓✓）—— 并且排除一个疑似 bug ✓
 
 **怎么拿到的** ✓：上几轮打通的「**XCUITest 截图附件 + `xcresulttool export`**」✓
