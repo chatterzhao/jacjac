@@ -451,27 +451,46 @@ final class AirControlUITests: XCTestCase {
         //   它是个开关 ✗ ⇒ **这一版每次都点两下「控制」** ✓（一下开、一下关？✗）
         //   ⇒ **不行** ✗。**改成：每次循环开头都点一下「控制」，并接受"可能错位一行"** ✓，
         //   **但每一张都拍** ✓ ⇒ **哪一张里终端没了，就是它** ✓（错位也看得见 ✓）。
-        let tries: [(CGFloat, CGFloat)] = [
-            (0.177, 0.26),
-            (0.177, 0.30),
-            (0.177, 0.34),
-            (0.177, 0.38),
-            (0.177, 0.42),
-        ]
-        for (i, t) in tries.enumerated() {
-            tap(dx: 0.830, dy: 0.113)      // 「控制」—— 每次都要重开 ✓
-            sleep(2)
-            tap(dx: t.0, dy: t.1)
-            sleep(4)
-            let shot = XCTAttachment(screenshot: app.screenshot())
-            shot.name = "6-\(i + 1)点了 (\(t.0), \(t.1))（中了的话状态行会变成「屏幕视图：开」✓）"
-            shot.lifetime = .keepAlways
-            add(shot)
-        }
+        // ⚠️⚠️ **病根是【动画】** ✗✓（2026-09-30 第六次修订，实测推出来的 ✓）
+        //
+        // ## 上一轮怎么推出来的 ✗
+        //
+        // 上一轮拿「终端」chip 当探针 ✓（`x≈0.177` ✓，它一翻整块终端会消失 ✓），
+        // 扫了 `y ∈ {0.26…0.42}` ✓ —— **结果面板【收了】但终端【没翻】** ✗✓：
+        //   · 面板收了 ⇒ **确实点到了一个 chip** ✓（只有点 chip 会收面板 ✓）；
+        //   · 终端没翻 ⇒ **点到的不是「终端」** ✗。
+        // 而坐标是拿**同一趟**的截图量的 ✓（「终端」中心 `0.177 × 1206 = 213` ✓），
+        // **算得没错** ✗ ⇒ **那就只能是"点的时候它不在那儿"** ✓
+        // ⇒ **面板是动画展开的，`sleep(2)` 点在了滑出来的中途** ✗✓。
+        //（**这也解释了前几轮"每次都差一点"** ✓ —— 不是差一点，是**一直在点一个移动中的东西** ✗。）
+        //
+        // ## 所以这一版只做一件事：**等它停稳，再用精确坐标点一下** ✓
+        //
+        // · 坐标用上一趟从**它自己那张面板截图**量的 ✓：**「屏幕」= (0.308, 0.347)** ✓
+        //   （那一趟「视图」行 y≈661/1904≈0.347 ✓，「屏幕」x≈270/876≈0.308 ✓）；
+        // · **等 6 秒**（原来 2 秒 ✗）—— 宁可多等 ✓，也别点移动中的面板 ✗；
+        // · 点完再等 6 秒（画面那条连接要握手 ＋ 等第一帧 ✓）；
+        // · **判据照旧用执行端的 `/screen`** ✓（最硬 ✓）。
+        //
+        // ⚠️ **只点一次** ✗✓ —— 上一版扫五个点，**每多一次就多一次"点到移动面板"的机会** ✗；
+        //   而这次的目标是**验证"等稳了就能点中"** ✓，**一次就够** ✓。
+        tap(dx: 0.830, dy: 0.113)          // 「控制」
+        sleep(6)                            // ⚠️ 等面板【停稳】✗（上一版这里只等 2 秒 ✗）
+        let panelOpen = XCTAttachment(screenshot: app.screenshot())
+        panelOpen.name = "6-面板开好且停稳（按钮该是「收起」✓）"
+        panelOpen.lifetime = .keepAlways
+        add(panelOpen)
+
+        tap(dx: 0.308, dy: 0.347)          // 「屏幕」（精确坐标 ✓）
+        sleep(6)
+        let afterScreen = XCTAttachment(screenshot: app.screenshot())
+        afterScreen.name = "7-点了「屏幕」之后（该看到画面/重试提示 ✓）"
+        afterScreen.lifetime = .keepAlways
+        add(afterScreen)
 
         sleep(8)
         let screenView2 = XCTAttachment(screenshot: app.screenshot())
-        screenView2.name = "7-最后（画面第一帧来没来，看这张 ✓）"
+        screenView2.name = "8-再等一会儿（画面第一帧来没来 ✓）"
         screenView2.lifetime = .keepAlways
         add(screenView2)
 
