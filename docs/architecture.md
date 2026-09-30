@@ -790,6 +790,45 @@ pagerData.safeAreaInsets.top / .bottom / .left / .right     // EdgeInsets ✓
 Android 走"系统自动避开"✓ —— **两端都对，但是两套机制** ✓。
 ⇒ 这个"两个真相"要等上面三处一起改完才消掉 ✓。**在那之前不要单独动任何一处** ✗✓。
 
+### 🔍 跑偏清单复核：**①②已经做完**，真正剩下的只有 Android 终端那一件（2026-09-30 ✓✓）
+
+**先复核** ✓（免得照着一份**过期的清单**干活 ✗）：
+
+| 清单条目 | 实况 |
+|---|---|
+| **① iOS `AirScreen.m` 帧解析改用 `ScreenProtocol`、连接改用 `ScreenChannel`** | ✅ **早就做完了** ✓ —— 文件头就写着「**这个视图不再自己开 socket** ✗：连 URL、握手、收帧、解帧、重连**全在 `ScreenChannel`**」✓；`p_onSharedFrame` 收的就是 `SharedScreenProtocolFrame` ✓ |
+| **② iOS `AirTerminal.m` 的转义剥离/行缓冲/Ctrl 映射/修饰键状态机搬进 commonMain** | ✅ **也做完了** ✓ —— `TerminalKeys.kt:14` 有完整的 `StickyModifiers`（含锁定语义 ✓）、`bytes()`（含 Shift+Tab 特例 ✓）、`applyModifiers()`（Ctrl⇒控制字符 / Alt⇒ESC / Shift 不动 ✓）；iOS 那 7 个方法**只是在调它们** ✓ |
+| **③ Android 同样改** / **④ 终端 ANSI 渲染模型收进共有层** | ❌ **剩下的就是这两条，而且是同一件事** ✗ |
+
+**⇒ 剩下那一件的准确范围** ✓（grep 出来的 ✓）：
+
+```
+AirTerminalRenderView.kt（855 行）用到的 Termux：
+  com.termux.terminal.KeyHandler.getCode(...)   ← 键→字节（749 行也用了 ✓）
+  com.termux.terminal.TerminalColors            ← 256 色调色板
+  com.termux.terminal.TextStyle                 ← 样式位
+而它**完全不用**共有层：TerminalBuffer / TerminalChannel / TerminalKeys / TerminalStyle —— 全空 ✗
+它有自己的屏幕模型：private val screen = TerminalScreen(cols, rows)；screen.feed(bytes) ✗
+```
+
+**⚠️⚠️ 而这里有个【必须先想清楚】的问题** ✗✓ —— **两者不是一回事** ✗：
+
+| | 是什么 | 能干什么 |
+|---|---|---|
+| **共有层 `TerminalBuffer`** | **带样式的滚动文本缓冲**（20000 字上限 ✓、行式 ✓）| 终端输出（含颜色 ✓）|
+| **Android `TerminalScreen(cols, rows)`** | **列×行 的整屏模型** ✗ | **光标寻址** ✓ ⇒ 才跑得了 vim/htop 那类**全屏程序** ✓ |
+
+**⇒ 所以 ④ 不能"直接换"** ✗✓ —— 硬搬会**要么改变 iOS 的行为** ✗、**要么丢掉 Android 的能力** ✗。
+**两条路都得付代价** ✓，得挑一条并写清楚：
+- **(a) 把共有层升级成整屏模型** ✓：能力对齐 ✓，但**动的是两端** ✗（iOS 也要跟着改 ✓），**风险大** ✗；
+- **(b) 只共有"能共有的"** ✓：**样式模型 ✓ / 按键映射 ✓ / 转义解析 ✓** 收进共有层，
+  **整屏模型留在各自平台** ✓（它是**渲染**的事 ✓）—— **代价小 ✓、且不丢能力** ✓。
+
+**⇒ 倾向 (b)** ✓（符合那条判据：**"一段代码若不含 UIKit / Android View 类型，它就不该待在原生视图里"** ✓ ——
+而**整屏模型是纯逻辑** ✗ ⇒ 严格说它也该共有 ✓；但**它已经被 Termux 实现好了** ✓，
+**重写它是一笔大账** ✗）⇒ **下一轮先把 (b) 里最干净的那块做掉：`KeyHandler` → `TerminalKeys`** ✓
+（**纯替换 ✓、零行为变化 ✓、还能顺带删掉 Termux 的一个依赖** ✓）。
+
 ### ✅✅✅ **配对链路全通** —— 而且删掉了一条"会把成功判成失败"的判据（2026-09-30 ✓✓✓）
 
 **这一轮打通的** ✓（**每一步都有硬证据** ✓）：
