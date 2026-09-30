@@ -10,6 +10,7 @@
     CGContextRef _canvas;
     NSInteger _canvasW, _canvasH;
     NSUInteger _frameCount, _keepAliveCount;
+    BOOL _reportedFirstFrame;
     /// **连接身份 ＝ 地址 ＋ 凭据** ✓✓（照 Android 的 `screenConnectionKey` ✓）。
     ///
     /// ⚠️⚠️ 为什么非有它不可 ✗✓（2026-09-30 实测撞到 ✓）：
@@ -202,7 +203,34 @@
             CGImageRelease(out);
         }
         self->_frameCount++;
+        // ⚠️⚠️ **必须把"第一帧到了"这件事报回 Kuikly** ✗✓（2026-09-30 补，这是屏幕一片黑的真因 ✓✓）
+        //
+        // 页面上「说明块」和「画面视图」是**二选一**的 ✓
+        //（`ConsolePage` 里那个 `vif({ !ctx.screenHasFrame })` ✓ —— 原生 View 会盖住 Kuikly ✓），
+        // 而**切过去的那条信号**就是 `AirScreenEvent.FRAME_ARRIVED` ✓：
+        //     const val FRAME_ARRIVED = "\u0001第一帧"    // 首字符是控制符，故意的
+        // Android 侧收到首帧就 `notifyStatus(FRAME_ARRIVED)` ✓；
+        // 我这边**一个事件都没发** ✗ ⇒ 页面一直停在"画面还没来" ✓ ⇒ **画面永远是黑的** ✗✓
+        //（实测：执行端明明推了 20 帧 ✓，界面上却写着"一帧都没送过来" ✓）。
+        // ⚠️ 只在**首帧**发一次 ✓（每帧都发就是白刷事件通道 ✓）。
+        if (!self->_reportedFirstFrame) {
+            self->_reportedFirstFrame = YES;
+            // ⚠️ **不能写成 @"\u0001第一帧"** -- ObjC 编译器直接报
+            // "universal character name refers to a control character"（控制字符不许出现在字面量里）。
+            // 用 %C 把那个控制符构造出来 ✓（与 Kotlin 那边 `"\u0001第一帧"` 拼出来的**是同一个串** ✓）。
+            [self p_fireStatus:[NSString stringWithFormat:@"%C第一帧", (unichar)0x0001]];
+        }
     });
+}
+
+/// 回传事件给 Kuikly ✓（页面用 `AirScreenEvent.status` 收 ✓）。
+/// ⚠️ **必须发在 Kuikly 的 context 线程上** ✗✓ —— 主线程、后台线程都不行 ✓
+///（理由与 `AirTerminal` 那处一字不差 ✓，见那边的长注释 ✓）。
+- (void)p_fireStatus:(NSString *)text {
+    dispatch_block_t fire = ^{
+        [self.hr_rootView sendWithEvent:@"status" data:@{@"text": text ?: @""}];
+    };
+    [KuiklyRenderThreadManager performOnContextQueueWithTask:fire delay:0];
 }
 
 /// 视图内可见的诊断 ✓（屏幕上就能看出卡在哪一步 ✓ —— 上一轮靠它才定位到 frame 的问题 ✓）。
