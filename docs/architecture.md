@@ -2186,3 +2186,65 @@ iOS 走 `Clipboard.ios.kt`（`UIPasteboard` ✓）✓ ⇒ **iOS 不注册它是�
 `NotifyBridge` 是**当下最小的一处** ✓ ⇒ **可以拿它当第一个迁移样板** ✓
 （动手前按技能要求：**先读官方 `kuikly-expand-api` ✓ ＋ `docs/DevGuide/expand-native-api.md` 原文** ✓）。
 
+---
+
+## 2026-09-30 ⚠️ **更正上一节**（技能审计那一节里有一处**说错了** ✗✓）
+
+上一节我写了「**`NotifyBridge` 在 iOS 上没注册 ⇒ iOS 上通知权限永远不会被请求**」✗。
+**这条是错的** ✗✓ —— **原因是我搜的范围太窄** ✗：
+
+我只搜了 `app/iosApp/` ✓，**而那段代码在 `shared/src/iosMain/`** ✗✓
+⇒ 「全仓搜不到 `UNUserNotificationCenter`」这句话**不成立** ✓。
+
+**实际情况（认真核实过 ✓）** ✓：`QrScan.ios.kt` 里的
+`actual fun askNotificationPermissionIfNeeded()` **已经实现得完整** ✓ ——
+```kotlin
+onMainThread {
+    val opts = UNAuthorizationOptionAlert or UNAuthorizationOptionSound or UNAuthorizationOptionBadge
+    UNUserNotificationCenter.currentNotificationCenter()
+        .requestAuthorizationWithOptions(opts) { _, _ -> }
+}
+```
+而且它**就在 2026-09-30 当天修好的** ✓，注释里留着完整来龙去脉（"以前这里只写了一句
+`NotifyBridge.ask()` ✗ —— 而那个 Bridge 是等宿主注册的，iOS 宿主从来没注册过 ✗"✓）。
+
+### ⚠️⚠️ 而更要紧的是：**它那段注释直接否掉了我原本的迁移计划** ✗✓
+
+我这一轮本来准备「把 `NotifyBridge` 迁成 Kuikly `Module` 当样板」✗ ——
+**而代码里早就把这个问题想清楚了** ✓，原话（有官方文档依据 ✓）：
+
+> **⚠️ 为什么不改成 Kuikly 的 Module** ✗✓：官方文档说得很清楚 ——
+> **纯内置类型**（我们这个）**可以直接依赖平台能力** ✓，
+> **`expect/actual` 本身就是官方列出的机制之一** ✓；
+> **Module 是给【要动态化】的页面用的** ✓。**问题从来不是机制** ✗，
+> **而是这个 `actual` 没干活** ✗✓。
+
+**⇒ 我核对了官方原文** ✓（`docs/DevGuide/thread-and-coroutines.md` 的"概念和术语"节 ✓）：
+**它把两者【并列】列出来** ✓ ——
+`### Kuikly Module 机制：将 Native 的 API 暴露给 kuikly 使用的方案` ✓、
+`### KMP 的 expect 和 actual 机制：expect/actual 是 KMP 的核心机制，用于定义和实现跨平台的接口` ✓。
+⇒ **Module 不是唯一被认可的机制** ✗✓，**本仓这个选择有据** ✓。
+
+### ✅ 三个 Bridge 也都核实过了（这次搜全树 ✓）
+
+| Bridge | iOS 注册 | 位置 |
+|---|---|---|
+| `ScanBridge` | ✅ 注册了 ✓ | `ScanHost.swift` ✓ |
+| `ImageBridge` | ✅ 注册了 ✓ | `ImagePickHost.swift` ✓ |
+| `UploadBridge` | ✅ 注册了 ✓ | `UploadHost.swift` ✓ |
+| `ClipboardBridge` | ✅ **不需要**注册 ✓ | `var appContext` 是 **Android 的 Context** ✓，iOS 走 `Clipboard.ios.kt` 的 `UIPasteboard` ✓ |
+| `NotifyBridge` | ✅ **不需要**注册 ✓ | 已改成直接 `expect/actual` ✓ |
+
+### ⇒ 那么技能那条"偏离"还要不要改 ✗
+
+**要，但没那么急** ✓（**如实分档** ✓）：
+- **`Bridge` ＋ 手动注册这个模式【确实是偏离】** ✗ —— 而它**真的造成过四次静默失效** ✓
+  （扫码 / 选图 / 上传 在 iOS 上曾经全是空操作 ✓）；
+- **官方的 `Module` 在这里确实更好** ✓：**iOS 侧靠【类名】动态创建** ✓
+  ⇒ **少了类就是响的** ✓，**而不是 `nil` 静默跳过** ✗；
+- **但现在三处都已注册** ✓ ⇒ **风险已经降下来了** ✓ ⇒ **属于"该收拢、不紧急"** ✓；
+- ⚠️ **而 `Notify` 那处【不用改】** ✗✓ —— 它本来就不需要宿主 ✓（**已经是对的** ✓）。
+
+**⇒ 教训（记在最显眼处）** ✗✓：**"全仓搜不到"这句话要说出口，先确认自己搜的是不是全仓** ✓ ——
+我上一条只搜了一个模块目录 ✓，就把结论写成了"整条路径不存在" ✗。
+
