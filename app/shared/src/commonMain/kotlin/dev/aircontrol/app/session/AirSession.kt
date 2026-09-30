@@ -696,7 +696,13 @@ class AirSession(
                 notifyState(SessionState.CLOSED, "重连失败（$attempt 次）：$reason")
                 return
             }
-            notifyState(SessionState.RECONNECTING, "连接断开，重连中（第 $attempt 次）…")
+            // ⚠️ **把断开原因带上** ✗✓（2026-09-30 加 ✓）—— 两重价值 ✓：
+            //   ① **诊断**：查"为什么一秒抖一次"时，这一句直接给出原因 ✓
+            //     （原来只有"重连失败（N 次）：原因"那一句带 ✓，而它只在**放弃**时才说 ✗）；
+            //   ② **用户**：他看到的"断开自动重连中"背后到底为什么，现在有据可依 ✓
+            //     —— 用户第 8 条「整体连接不稳定：经常停在"断开自动重连中"」问的就是这个 ✓。
+            dev.aircontrol.app.util.probeLog("[probe] supervise: ended reason=$reason attempt=$attempt")
+            notifyState(SessionState.RECONNECTING, "连接断开（$reason），重连中（第 $attempt 次）…")
             delay(backoffMs(attempt))
             if (terminated.load()) return
 
@@ -776,7 +782,8 @@ class AirSession(
         } finally {
             if (gen == generation) {
                 pendingScreenshot?.complete(null)
-                ended.complete(reason)
+                dev.aircontrol.app.util.probeLog("[probe] readLoop 收尾 gen=$gen reason=$reason")
+        ended.complete(reason)
                 // ⭐ 一行收口 ✓：谁先发现的、距最后一次收到帧/发出帧各多久 ✓（见 [dropCause] ✓）。
                 val now = nowMillis()
                 println(

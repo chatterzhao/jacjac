@@ -244,6 +244,41 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### 🎯 用户第 8 条（抖动）—— 范围压到**一个函数**了（2026-09-30 ✓，未修完 ✗）
+
+接着上面往下查 ✓。探针（`NSLog` ✓）给出的模式**非常干净** ✓：
+
+```
+30:29.890  READY（已授权）✓
+30:30.17x  ← capabilities/sessions/agents/ai_profiles/output/acp_state（一大批数据 ✓）
+30:30.388  CONNECTING（"连接中…" ← open() 里那一句 ✓）      ★ 0.2 秒后【又开了一次新会话】✗
+32:05.714  markAuthorized(already=**false**) → READY ✓        ★ false ⇒ 确实是【全新会话】✓
+（执行端那边 /term attach 也在一遍遍重挂 ✓）
+```
+
+**⇒ 两条硬证据** ✓：
+1. **每 ~1–2 秒就是一个【全新的会话】** ✓（`authorized` 被复位成 false ✓ 是铁证 ✓）；
+2. **旧会话是【静默退出】的** ✗ —— 新加的 `readLoop 收尾` 探针**一条都没打印** ✓
+   ⇒ 它走的不是"正常收尾"那条路 ✓，而是 `gen != generation`（**世代被顶掉**✓）。
+
+**⇒ 世代被顶掉 ＝ 有人在反复调 `connect()`** ✗✓。**链条已经查到只剩一个函数** ✓：
+
+```
+reconnectActive()                       ConsolePage.kt:3165
+  ⇒ reconnectDevice(id)                  :3168（同一个文件里 ✓）
+    ⇒ AirClient.reconnectDevice(id)      AirClient.kt:81
+      ⇒ removeDevice(id) + addDevice(device)      ← "先取消再连"✓（注释解释了为什么 ✓）
+        ⇒ session.connect()              AirClient.kt:69     ★ 这里 bump generation ✓
+```
+
+**⚠️ 下一轮就一件事** ✓✓：**列出 `reconnectActive()` 的全部调用者** ✓
+（`reconnectDevice` 的三处里有两处是**按钮点击** ✓:6797/7122 ✓；剩下 `reconnectActive` 的调用者**还没枚举** ✗）
+—— 找出那个"自动的"路径 ✓ ⇒ 就是用户第 8 条的真身 ✓。
+
+**⚠️ 顺带一条已完成的改进** ✓：`supervise()` 那句「连接断开，重连中（第 N 次）…」
+**原来不带原因** ✗ ⇒ 已改成 **「连接断开（$reason），重连中（第 N 次）…」** ✓✓
+—— 它同时服务两件事 ✓：**诊断**（查抖动时直接给原因 ✓）＋ **用户**（第 8 条问的就是"为什么老在重连"✓）。
+
 ### ✅✅✅ 用户第 1 条**定位并修好了** —— 探针一击命中（2026-09-30 ✓✓）
 
 上一节的方案（应用侧打 `NSLog` 探针 ✓）**一次就命中了** ✓✓。探针原文（时间线 ✓）：
