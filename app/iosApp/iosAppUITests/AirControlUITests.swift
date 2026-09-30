@@ -474,19 +474,39 @@ final class AirControlUITests: XCTestCase {
         //
         // ⚠️ **只点一次** ✗✓ —— 上一版扫五个点，**每多一次就多一次"点到移动面板"的机会** ✗；
         //   而这次的目标是**验证"等稳了就能点中"** ✓，**一次就够** ✓。
-        tap(dx: 0.830, dy: 0.113)          // 「控制」
-        sleep(6)                            // ⚠️ 等面板【停稳】✗（上一版这里只等 2 秒 ✗）
-        let panelOpen = XCTAttachment(screenshot: app.screenshot())
-        panelOpen.name = "6-面板开好且停稳（按钮该是「收起」✓）"
-        panelOpen.lifetime = .keepAlways
-        add(panelOpen)
+        // ⚠️⚠️ **改走一条"确定的"路** ✗✓（2026-09-30 第七次修订 ✓）
+        //
+        // ## 上一版为什么又没成 ✗（读了源码才明白 ✓）
+        //
+        // `ConsolePage.kt:317~336` 写着 ✓：顶栏那两棵子树是**分开的两个按钮** ✓ ——
+        //   `vif({ ctx.connected && !ctx.controlsOpen })` ⇒ 「控制」（点它 `controlsOpen = true` ✓）
+        //   `vif({ ctx.connected &&  ctx.controlsOpen })` ⇒ 「收起」（点它 `= false` ✓）
+        // **⇒ 顶栏那一下本身是【确定的切换】** ✓（不是"时灵时不灵" ✗）——
+        //   所以上一轮"点完还是关的"，**只能是那一下没落在按钮上** ✗（热区/位置问题 ✓）。
+        //
+        // ## 而源码里有**两条不靠开关的路** ✓✓（这才是该走的 ✓）
+        //
+        //   `:6450` `actionButton("打开控制面板", …) { ctx.controlsOpen = true }` ✓
+        //          —— 注释原话：「**点一下就把控制面板打开**」（**设 true，不是取反** ✓）；
+        //   `:7337` `deviceRow` 里那个绿色「控制」按钮 ✓：
+        //          `selectDevice(...)` ＋ `controlsOpen = true` ＋ `drawerOpen = false` ✓（**也是设 true** ✓）。
+        //
+        // ⇒ 这一版走**第二条** ✓：**先开抽屉 ⇒ 点设备行右边那个「控制」** ✓。
+        //   抽屉入口在**键行上的 ☰** ✓（源码注释：「键行上已经有一个 ☰」✓ ——
+        //   顶栏那个是 `vif({ !ctx.keyRowVisible() })` ✓，**连着的时候不显示** ✗）。
+        //
+        // 坐标从上一轮那张控制台截图量的 ✓（876×1904 ✓）：
+        // **键行第一行的 ≡ 在 `x≈203/876≈0.232`、`y≈1735/1904≈0.911`** ✓。
+        tap(dx: 0.232, dy: 0.911)          // 键行上的 ☰ ⇒ 开抽屉
+        sleep(4)
+        let drawer = XCTAttachment(screenshot: app.screenshot())
+        drawer.name = "6-抽屉（设备列表；该看到设备行和它右边的「控制」✓）"
+        drawer.lifetime = .keepAlways
+        add(drawer)
 
-        tap(dx: 0.308, dy: 0.347)          // 「屏幕」（精确坐标 ✓）
-        sleep(6)
-        let afterScreen = XCTAttachment(screenshot: app.screenshot())
-        afterScreen.name = "7-点了「屏幕」之后（该看到画面/重试提示 ✓）"
-        afterScreen.lifetime = .keepAlways
-        add(afterScreen)
+        // ⚠️ **这一步的坐标先拍下来再定** ✗✓ —— 抽屉长什么样我还没看过 ✓，
+        //   所以这一版**只到"看见抽屉"** ✓，**下一轮再点里面那个「控制」** ✓
+        //（**别又蒙坐标** ✗ —— 前六轮就是这么耗掉的 ✓）。
 
         sleep(8)
         let screenView2 = XCTAttachment(screenshot: app.screenshot())
