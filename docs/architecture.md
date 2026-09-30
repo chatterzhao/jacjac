@@ -244,6 +244,25 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### ✅ 两个交付物都按最新代码重打过（2026-09-30 ✓✓）
+
+**为什么必须重打** ✗✓：我在这之前改过**共享层的字符串**（UI 文案里的 markdown 星号 ✓）
+⇒ **已打好的 dmg 和 iOS 归档当场过期** ✗。实测确认 ✓：
+旧 dmg 是 **06:47** ✓，而那次改动是 **06:54** ✓ —— **确实是旧的** ✓。
+
+| 产物 | 重打后核验 |
+|---|---|
+| **macOS** `…-v0.2.3.dmg` | 79 MB ✓、`codesign --verify` 通过 ✓、bundle id = `com.aircontrol.server.mac.zhaoyu` ✓ |
+| **iOS** `iosApp.xcarchive` | `** ARCHIVE SUCCEEDED **` ✓、bundle id = `com.aircontrol.client.ios.zhaoyu` ✓、<br>版本 0.2.3 ✓、**URL scheme = `aircontrol`** ✓、**arm64** ✓、**dSYM** ✓、图标 ×2 ✓、<br>`ITSAppUsesNonExemptEncryption = false` ✓、最低系统 15.0 ✓ |
+
+**⇒ 两个产物现在都是"最新代码"的产物** ✓（放到 `build/release-jpackage/` ✓ 与 `build/release-ios/` ✓）。
+
+⚠️ **一条该固化的规矩** ✗✓：**改完共享层就要重打产物** ✓ ——
+否则交付的东西和代码对不上 ✓（这次是我自己发现的 ✓，但**该由守卫来管** ✗）。
+
+**仓库总闸** ✓（`check-all.sh --full` ✓）：**22 项过 21** ✓ ——
+唯一不过的是 `origin/main ⊄ develop` ✓（**develop 那边的活儿** ✓，守卫写着"合一下就行：git merge main"✓）。
+
 ### 🔍 `ApprovalRoundTripTest` 3 条失败：**查到倒数第二层**（2026-09-30 ✓，未定案 ✗）
 
 **它不是"不稳定"，是【确定性失败】** ✗✓ —— 单跑同一份代码，**每次都是同样那 3 条** ✓
