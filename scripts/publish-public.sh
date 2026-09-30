@@ -845,6 +845,10 @@ write_latest_json() {
                 fi
                 ;;
             # ⚠️ **新命名** ✗✓（2026-09-30 修 ✓）：`AirControl-Server-Linux-*.zip`
+            # ⚠️ Windows 的 msi 由**另一条分支**收 ✓（`*.msi)` ✓）——
+            #   我一度以为"没有分支认它" ✗，其实是我那条**新守卫的抠法不够全** ✗✓
+            #   （只抠了 `AirControl*` 开头的 ✓，漏了 `*` 开头的 ✓）。
+            #   ⇒ 教训：**守卫报红时，先怀疑守卫自己** ✗✓（它也可能是假的 ✓）。
             AirControl-Server-Linux*.zip)
                 # ⚠️ 这里以前**漏了 Linux**——产物明明在，latest.json 里却没有它。
                 # 后果：Client客户端按 latest.json 取 Linux 包会取到空。补上，并加断言防回归。

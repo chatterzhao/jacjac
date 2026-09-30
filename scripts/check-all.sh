@@ -56,6 +56,7 @@ step() {   # step <名字> <命令…>
 step "Kuikly 线程纪律（桥里不许存 Kuikly 回调）" ./scripts/check-bridge-discipline.sh
 step "合并规则两张用例表一致" ./scripts/check-merge-rule-parity.sh
 step "文档地图完整（docs 下每份都在 docs/README.md 里）" ./scripts/check-docs-map.sh
+step "产物名模式认得出每个真要发的产物（这一族咬过六次）" ./scripts/check-artifact-name-patterns.sh
 step "shell 里没有 \$VAR 紧跟中文（三次踩过的坑）" ./scripts/check-shell-cjk-vars.sh
 # 这个守卫顺带补了一个盲区：**发布前的那些检查**（UI 文案里的 markdown 星号、
 # 敏感数据）原本只在真发版时跑 —— CI 的构建预演（publish=false）跑不到它们。
