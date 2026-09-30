@@ -51,7 +51,13 @@ class PairingGate(
 ) {
 
     /** 待批的设备名 + 它的答复通道。同时只允许一个待批，见 [requestApproval]。 */
-    private class Pending(val name: String, val deferred: CompletableDeferred<Boolean?>)
+    /**
+     * @param key **去重键** ✓ —— 必须**跨通道一致** ✗✓：一台手机同时连 `/ws`、`/term`、`/screen` ✓，
+     *   三条都要批准 ✓，只有键相同才能"搭同一个答复" ✓。
+     *   ⚠️ **不能用显示名当键** ✗：`/ws` 拿得到设备名 ✓，而 `/term`/`/screen` 只有 deviceId ✓
+     *   ⇒ 用名字去重会**永远搭不上** ✓（三条各问一次 ✓，又回到"分不清哪个 y"✗）。
+     */
+    private class Pending(val key: String, val name: String, val deferred: CompletableDeferred<Boolean?>)
 
     @Volatile
     private var pending: Pending? = null
@@ -67,17 +73,39 @@ class PairingGate(
      * @param onAsk 把提示写到**执行端**（终端）。
      * @return true 批准 / false 拒绝 / null 超时或没人回答
      */
-    suspend fun requestApproval(name: String, onAsk: (String) -> Unit): Boolean? {
-        synchronized(this) {
-            if (pending != null) return false      // 有别的在等 → 直接拒，不排队
-            pending = Pending(name, CompletableDeferred())
+    suspend fun requestApproval(
+        key: String,
+        name: String = key,
+        onAsk: (String) -> Unit,
+    ): Boolean? {
+        var joined = false
+        val p = synchronized(this) {
+            val cur = pending
+            // ⚠️⚠️ **同一台设备已经在等 ⇒ 搭同一个答复** ✓✓（2026-09-30 加 ✓）——
+            //
+            // 为什么必须这样 ✗✓：一台手机同时连**三条**通道（`/ws` 会话 ✓、`/term` 终端 ✓、
+            // `/screen` 画面 ✓），它们各自都要批准 ✓。按原来那句"有别的在等就直接拒" ✗
+            // ⇒ **同一台设备的第 2、3 条会被当成攻击者拒掉** ✗✓
+            //（真机上实测过 ✓：`/ws` 还在等人点同意时 `/term` 就已经在跑了 ✓ —— 那还是旧的、
+            //  不需要批准的版本 ✓；改成三条都要批准之后，这个碰撞会变成常态 ✗）。
+            //
+            // ⚠️ 而**"同一时刻只允许一个待批"这条设计本身要保住** ✓（见上面那段注释 ✓）：
+            //   它防的是"用户分不清哪个 y 是回答谁的" ✓ ——
+            //   **同一台设备**只问一次 ✗✓ ⇒ 不会出现两条提示 ✓ ⇒ 原意不受损 ✓；
+            //   **不同设备**仍然直接拒 ✓ ⇒ 防攻击者的行为**一字未改** ✓。
+            if (cur != null && cur.key == key) { joined = true; cur }
+            else if (cur != null) null
+            else Pending(key, name, CompletableDeferred()).also { pending = it }
         }
-        val p = pending!!
+        // 不同设备在等 ⇒ 维持原行为：直接拒（让攻击者排队等时间窗口 ✓）
+        if (p == null) return false
         return try {
-            onAsk(name)
+            // ⚠️ **搭车的那一条不要再弹一次提示** ✗✓ —— 同一个决定，问一次就够 ✓
+            if (!joined) onAsk(name)
             withTimeoutOrNull(timeoutMs) { p.deferred.await() }
         } finally {
-            synchronized(this) { if (pending === p) pending = null }
+            // ⚠️ 只有**发起**的那一条负责收摊 ✓（搭车的清掉会把发起者的 pending 抹掉 ✗）
+            if (!joined) synchronized(this) { if (pending === p) pending = null }
         }
     }
 
@@ -92,6 +120,9 @@ class PairingGate(
 
     /** 有没有正在等回答的。终端用它决定"这一行 y/n 是回答谁"。 */
     val awaiting: Boolean get() = pending != null
+
+    /** ⚠️ **只为测试** ✓：当前待批的键（null = 没人在等 ✓）—— 测试要等"真的挂上了"再发第二条 ✓。 */
+    internal val pendingKeyForTest: String? get() = synchronized(this) { pending?.key }
 
     /**
      * 轮询文件形式的答复 —— 给**没有 tmux、又是 nohup 起的**服务器用。

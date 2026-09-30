@@ -1149,7 +1149,8 @@ class DaemonServer(
                                         "${e::class.simpleName}: ${e.message}（本机弹窗那条路不受影响 ✓）",
                                 )
                             }
-                            gate.requestApproval(who) { name ->
+                            // ⚠️ **键用 deviceId** ✓（跨通道一致 ✓）、显示名另传 ✓
+                            gate.requestApproval(key = safeDeviceId, name = who) { name ->
                             if (PairingGate.hasTerminal()) {
                                 println()
                                 println("[daemon] ──────────────────────────────────────────────")

@@ -2,6 +2,7 @@ package dev.aircontrol.daemon
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlin.test.assertNotNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -122,5 +123,68 @@ class PairingGateTest {
         val gate = PairingGate(timeoutMs = 1_000)
         assertFalse(gate.decide(true), "没有待批项时 decide 应当返回 false（幂等）")
         assertFalse(gate.awaiting)
+    }
+}
+
+/**
+ * **同一台设备搭同一个答复** ✓✓（2026-09-30 加 ✓）。
+ *
+ * ## 为什么值得单独钉一条
+ *
+ * 一台手机同时连**三条**通道（`/ws` 会话 ✓、`/term` 终端 ✓、`/screen` 画面 ✓），
+ * 而**三条各自都要批准** ✓（`ensureChannelApproved` ✓）。原来那句
+ * `if (pending != null) return false` ✗ ⇒ **同一台设备的第 2、3 条会被当成攻击者拒掉** ✗✓ ——
+ * 现象就是"终端连上了、会话被拒"或者反过来 ✓，用户完全看不懂 ✓。
+ *
+ * ⚠️ 而"**同一时刻只允许一个待批**"这条设计**必须保住** ✓（它防的是
+ * "用户分不清哪个 y 是回答谁的" ✓ —— 分辨不清的确认比没有确认更危险 ✓）：
+ * 所以这里**同时**钉两件事 ✓：
+ * · **同键** ⇒ 搭车 ✓，而且**只问一次** ✓（不会出现两条提示 ✓）；
+ * · **不同键** ⇒ 仍然直接拒 ✓（防攻击者的行为一字未改 ✓）。
+ */
+class PairingGateJoinTest {
+
+    private fun gate() = PairingGate(timeoutMs = 5_000L)
+
+    @Test
+    fun `同一台设备的三条通道只问一次`() = runBlocking {
+        val g = gate()
+        var asked = 0
+        val a = async { g.requestApproval("dev-1", "OPPO") { asked++ } }
+        // 等第一条真的挂上 ✓
+        while (g.pendingKeyForTest == null) delay(5)
+        val b = async { g.requestApproval("dev-1", "OPPO") { asked++ } }
+        val c = async { g.requestApproval("dev-1", "OPPO") { asked++ } }
+        delay(80)
+        assertEquals(1, asked, "同一台设备只该问一次 —— 问三次用户根本分不清哪个 y 是回答谁的")
+        g.decide(true)
+        assertEquals(true, a.await(), "发起者拿到批准")
+        assertEquals(true, b.await(), "搭车者拿到同一个批准")
+        assertEquals(true, c.await(), "搭车者拿到同一个批准")
+    }
+
+    @Test
+    fun `不同设备仍然直接拒`() = runBlocking {
+        val g = gate()
+        val a = async { g.requestApproval("dev-1", "A") { } }
+        while (g.pendingKeyForTest == null) delay(5)
+        // ⚠️ 防攻击者的原意**不能丢** ✗：另一台设备来 ⇒ 直接 false（让它排队等时间窗口 ✓）
+        assertEquals(false, g.requestApproval("dev-2", "B") { })
+        g.decide(false)
+        assertEquals(false, a.await())
+    }
+
+    @Test
+    fun `搭车的不会把发起者的待批清掉`() = runBlocking {
+        val g = gate()
+        val a = async { g.requestApproval("dev-1", "A") { } }
+        while (g.pendingKeyForTest == null) delay(5)
+        val b = async { g.requestApproval("dev-1", "A") { } }
+        delay(60)
+        // 搭车的那条**不能**负责收摊 ✗ —— 否则发起者还挂着，pending 却没了
+        assertNotNull(g.pendingKeyForTest, "搭车者不该把 pending 清掉")
+        g.decide(true)
+        assertEquals(true, a.await())
+        assertEquals(true, b.await())
     }
 }
