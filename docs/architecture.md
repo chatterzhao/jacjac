@@ -244,6 +244,41 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### 🔴 iOS 的通知**从来没请求过授权** —— 已修（2026-09-30 ✓✓）
+
+**症状** ✗：iOS 上收不到任何通知 ✓。
+
+**根因**（读代码坐实 ✓）：
+- `QrScan.ios.kt` 的 `askNotificationPermissionIfNeeded()` **只写了一句 `NotifyBridge.ask()`** ✗ ——
+  而那个 Bridge 是"**等宿主注册**"的 ✓，**iOS 宿主从来没注册过** ✗
+  （全仓搜不到 `NotifyBridge.ask = …` ✓）；
+- 而 `Notify.ios.kt` **只【读】授权状态** ✓（`getNotificationSettings` ✓）、**从不请求** ✗
+  （**没有 `requestAuthorization`** ✗）。
+⇒ **权限从没被问过** ⇒ `notifyAllowed` 永远 false ⇒ **通知永远发不出来** ✗✓。
+
+⚠️ 而且那个文件的 KDoc **自己就写着**"iOS 侧：通知授权要由宿主去要
+（`UNUserNotificationCenter.requestAuthorization`）"✓ —— **作者知道，宿主没做** ✗✓
+（和"两份实现"是同一族毛病 ✓）。
+
+**修法** ✓：**就地做实** ✓ —— 在那个 `actual` 里直接调
+`UNUserNotificationCenter.requestAuthorizationWithOptions` ✓，并且
+**过一层 `onMainThread`** ✓（调用方在 Kuikly 线程 ✓，而这 API 属 UIKit 那一侧 ✓）。
+
+⚠️ **为什么【不】改成 Kuikly 的 Module** ✗✓（这点很重要，别误伤 ✓）：官方文档写明
+**纯内置类型可直接依赖平台能力** ✓，而且 `expect/actual` **本身就是官方列出的机制之一** ✓
+（`docs/DevGuide/thread-and-coroutines.md` 的"概念和术语"✓）。Module 是给**要动态化**的页面用的 ✓。
+⇒ **问题从来不是机制** ✗，而是这个 `actual` **没干活** ✗✓。
+
+**已验证** ✓：iOS 编译通过 ✓；**UI 测试跑通** ✓（连接 → 等同意 → 批准 → `/term attach` ✓）。
+⚠️ **未验到的** ✗（如实记）：**"系统授权弹窗真的弹出来"这一眼没拿到** ——
+`simctl io screenshot` 在测试运行期间抓到的是**静态主屏图** ✗（12 张字节数完全相同 ✓），
+拿不到测试里那个前台应用的画面 ✓ ⇒ **这条留待真机确认** ✓。
+
+**同类没修的还有两处** ✗（下一次）：`startQrScan` / `startImagePick` 在 iOS 上同样是
+"等宿主注册、而宿主没注册" ✓ ⇒ **iOS 上扫码/选图点了没反应** ✓ ——
+这两个要**在 iOS 侧真写原生实现**（AVFoundation 取景 / `PHPickerViewController` ✓），
+比通知这条大得多 ✓。
+
 ### ⚠️⚠️ 更正：官方 Kuikly skill **早就装了，但链接全断**（2026-09-30 ✓✓）
 
 用户提醒：「**注意看 Kuikly 官方，哪些 skill 是。有些设计可能不是 Kuikly 的**」✓✓ ——
