@@ -60,6 +60,23 @@ if [ "$checked" = "0" ]; then
     exit 0
 fi
 
+# ⚠️ **顺手报出"这份产物是从哪条线打的"** ✗✓（2026-09-30 加 ✓）——
+#    AGENTS.md 的硬规矩是「**产物只从 `main` 打**」（四个平台的包必须来自同一份 main ✓），
+#    而打包脚本会把来源写进 `build-info.txt` ✓。
+#    ⚠️ 这里**只提醒、不拦** ✗：日常开发本来就要在平台线上打产物来验 ✓，
+#       硬拦会把日常流程堵死 ✗；但**"这份能不能发布"必须一眼看见** ✓
+#      （本仓原话：「靠人记着一定会忘，所以它必须自动」✓ —— 这里做到"自动看见" ✓）。
+for info in build/release-jpackage/build-info.txt; do
+    [ -f "$info" ] || continue
+    src_branch="$(grep '^分支:' "$info" 2>/dev/null | sed 's/分支: *//')"
+    if [ "$src_branch" = "main" ]; then
+        echo "    ✅ 产物来源：main（可发布 ✓）"
+    else
+        echo "    ⚠️ 产物来源：${src_branch} —— 【不是 main，只能验不能发】✗"
+        echo "       （发布流程：develop → release/<x.y> → main → 再从 main 打 ✓）"
+    fi
+done
+
 if [ "$fail" = "0" ]; then
     echo "  ✅ ${checked} 个交付物都不比源码旧（源码最后改动 ${src_human}）"
 fi

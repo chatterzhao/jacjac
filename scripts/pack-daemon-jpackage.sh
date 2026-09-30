@@ -810,3 +810,43 @@ PY
     du -sh "$APP_DIR" 2>/dev/null | awk '{print "    体积：" $1}'
 fi
 echo "==> 完成：$OUT"
+
+# ⚠️⚠️ **给产物写一份"我是哪条线编的"** ✗✓（2026-09-30 加 ✓）
+#
+# ## 为什么 ✗✓
+#
+# AGENTS.md 里有条硬规矩：**产物只从 `main` 打** ✓ ——
+# 四个平台的包**必须来自同一份 main** ✓（不然"同一个版本"其实是四份不同的代码 ✓）。
+#
+# ⚠️ **而这条规矩【原来没有任何守卫】** ✗✓：打包脚本不认分支 ✓、
+# 守卫也只看"新不新" ✓ ⇒ **在平台线上打出来的 dmg 和从 main 打的长得一模一样** ✗✓，
+# **靠人记着** ✗ —— 而本仓自己那句话是：「**靠人记着删一定会忘，所以它必须自动**」✓。
+#
+# ⇒ 这里做两件事 ✓：
+#   1. **把分支/提交记进 `build-info.txt`** ✓（和产物放在一起 ✓）⇒ 谁都能查 ✓；
+#   2. **不在 main 上就【大声说】** ✓（不是硬拦 ✗ —— 日常开发也要打产物来验 ✓，
+#      硬拦会把日常流程堵死 ✗；**但"这是不是一份能发布的产物"必须一眼看见** ✓）。
+BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo '?')"
+DIRTY="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+{
+    echo "分支:   $BRANCH"
+    echo "提交:   $COMMIT"
+    echo "未提交: $DIRTY 个文件"
+    echo "时间:   $(date '+%Y-%m-%d %H:%M:%S')"
+    echo "版本:   $VERSION"
+    echo
+    if [ "$BRANCH" = "main" ]; then
+        echo "✅ 从 main 打的 —— 这份【可以发布】✓"
+    else
+        echo "⚠️⚠️ 【不是从 main 打的】—— 这份【只能用来验】，不能发布 ✗"
+        echo "    （AGENTS.md：产物只从 main 打；四个平台的包必须来自同一份 main）"
+    fi
+} > "$OUT/build-info.txt" 2>/dev/null || true
+
+if [ "$BRANCH" = "main" ]; then
+    echo "  ✅ 产物来源：main @ ${COMMIT}（可发布 ✓）"
+else
+    echo "  ⚠️⚠️ 产物来源：${BRANCH} @ ${COMMIT} —— 【不是 main，这份不能发布】✗"
+    echo "      （发布请走：develop → release/<x.y> → main → 再从 main 打 ✓）"
+fi
