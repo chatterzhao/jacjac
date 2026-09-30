@@ -39,6 +39,26 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
 
+    // ⭐ **给两个 iOS target 各生成一个 framework** ✓✓（2026-09-30 加 ✓）——
+    // 这是"iOS 能在模拟器里跑起来"的**前提** ✓：Swift 那边总得有个东西可 `import` ✓。
+    //
+    // ⚠️ `isStatic = true`（静态框架 ✓）：Kotlin/Native 的**动态**框架还要额外处理
+    //   "怎么把 .framework 嵌进 app 包、怎么跟着一起签名" ✓，静态的省掉一整摊事 ✓；
+    //   本项目只有一个 framework ✓，不存在多框架重复符号那条顾虑 ✓。
+    //
+    // ⚠️ `baseName = "Shared"` ✓：Swift 里就是 `import Shared` ✓ ——
+    //   **这个名字定了就别改** ✗（Xcode 工程的链接配置跟着它走 ✓，改了要两边一起改 ✓）。
+    //
+    // ⚠️ 这里再写一次 `iosArm64()` / `iosSimulatorArm64()` 是**故意的** ✓：
+    //   KMP 里重复声明同一个 target 是幂等的（拿到的是同一个 ✓），
+    //   而这样写能让"目标 + 它的产物"挨在一起 ✓（官方样板就是这个写法 ✓）。
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "Shared"
+            isStatic = true
+        }
+    }
+
     sourceSets {
         val commonMain by getting {
             dependencies {

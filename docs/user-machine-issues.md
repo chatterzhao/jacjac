@@ -71,3 +71,63 @@ exit 0
 **测试替身绝不能写到系统的真实路径上** ✗（无论哪个项目 ✓）；
 用替身时要**用临时前缀隔离**（`HOMEBREW_PREFIX` 之类 ✓），
 并在调用外部工具前**确认拿到的是真的**（例如 `brew --version` 的输出 ✓）。
+
+---
+
+## 2. 🚨 `xcode-select` 指向 CommandLineTools，不是 Xcode（2026-09-30 发现 ✓）
+
+### 证据（可随时复查 ✓）
+
+```bash
+xcode-select -p
+# /Library/Developer/CommandLineTools        ← 不是 Xcode ✗
+ls -d /Applications/Xcode.app                 # 但 Xcode 27.0 是装着的 ✓
+```
+
+⇒ 后果：**`xcrun` 找不到 `xcodebuild`** ✗。任何要走 Xcode 的构建都会以这句收场 ✓：
+
+```
+org.jetbrains.kotlin.konan.MissingXcodeException:
+  An error occurred during an xcrun execution. Make sure that Xcode and its
+  command line tools are properly installed.
+  Failed command: /usr/bin/xcrun xcodebuild -version
+```
+
+### 影响 ✗
+
+**iOS 那一整条线都过不去** ✓ —— 具体是：
+`app/shared` 的 `linkDebugFrameworkIosSimulatorArm64`（Kotlin/Native 链接 iOS framework ✓）
+直接失败 ✓；而它是"iOS 能在模拟器里跑起来"的**前提** ✓。
+
+⚠️ **注意这个报错的误导性** ✗✓：它还说了一句
+`e: Failed to build cache for …core-iosSimulatorArm64Cinterop…` ✓ ——
+看着像 **Kuikly 的制品有问题** ✗，其实**不是** ✓：真异常在**同一段日志下面十几行** ✓
+（`java.lang.OutOfMemoryError: Metaspace` ✓ —— 那条**已经修掉** ✓：
+`app/gradle.properties` 里 `kotlin.daemon.jvmargs` 原来只有 `-Xmx1024m` 且**没设 Metaspace 上限** ✗，
+现在给了 `-Xmx2g -XX:MaxMetaspaceSize=1g` ✓，本机只有 8 GB 内存所以取值克制 ✓。**那是本仓配置问题 ✓，不记在这份文档里** ✗）。
+**两次都被这行带偏过** ✓ —— 以后看到 `Failed to build cache` 先往下翻 ✗。
+
+### 怎么修（两条，任选 ✓）
+
+```bash
+# ① 一次到位（要管理员密码 ✓ —— 设完对**所有**工具都生效 ✓）：
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+# ② 不改系统（只在当前这条命令里生效 ✓）：
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
+```
+
+⚠️ ② 必须**连 Gradle 守护进程一起重启**才生效 ✓
+（守护进程继承的是**它被启动时**的环境 ✓）：`./gradlew --stop` 再跑 ✓ —— 实测如此 ✓。
+
+### 时间线（谁造成的 ✓）
+
+`xcode-select` 的指向是**这台机器本来的状态** ✓，与本次会话无关 ✓
+（本次会话只在第 1 天读过它、记下过 ✓）。
+
+### 现状（2026-09-30 ✓）
+
+**用 ② 已经验证可以走通** ✓：`linkDebugFrameworkIosSimulatorArm64` **BUILD SUCCESSFUL in 39s** ✓，
+产物 `app/shared/build/bin/iosSimulatorArm64/debugFramework/Shared.framework` ✓
+（arm64 ✓、76 MB ✓、`current ar archive` ＝ 静态库 ✓，与 `isStatic = true` 一致 ✓）。
+①**还没做** ✗（需要密码 ✓）—— 做了之后就不必每次带 `DEVELOPER_DIR` ✓。
