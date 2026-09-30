@@ -213,7 +213,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         val (nx, ny) = point
         android.util.Log.d(TAG, "拖拽开始 ($nx, $ny)")
-        sendControl("""{"type":"down","x":$nx,"y":$ny}""")
+        sendControl(dev.aircontrol.app.screen.ScreenInputMessages.down(nx, ny))
     }
 
     /** 超过这个距离就不算"点一下"了（View 标准值，和系统手势一致）。 */
@@ -697,7 +697,7 @@ launch {
         if (keyframePending) return
         if (socket == null) return
         keyframePending = true
-        sendControl("""{"type":"keyframe"}""")
+        sendControl(dev.aircontrol.app.screen.ScreenInputMessages.keyframe())
     }
 
     /**
@@ -849,7 +849,7 @@ launch {
                     lastMoveY = event.y
                     if (nx != curX || ny != curY) {
                         curX = nx; curY = ny
-                        sendControl("""{"type":"move","x":$curX,"y":$curY}""")
+                        sendControl(dev.aircontrol.app.screen.ScreenInputMessages.move(curX, curY))
                     }
                     return true
                 }
@@ -863,7 +863,7 @@ launch {
                         if (p != null) {
                             lastDragAt = now
                             dragSegments += 1
-                            sendControl("""{"type":"move","x":${p.first},"y":${p.second}}""")
+                            sendControl(dev.aircontrol.app.screen.ScreenInputMessages.move(p.first, p.second))
                         }
                     }
                     return true
@@ -897,7 +897,7 @@ launch {
                 removeCallbacks(startDrag)
                 if (cursorMode) {
                     // ⭐ **点一下 = 在【光标处】点击** ✓（不是手指处 ✗ —— 这就是触控板的手感 ✓）
-                    sendControl("""{"type":"click","x":$curX,"y":$curY}""")
+                    sendControl(dev.aircontrol.app.screen.ScreenInputMessages.click(curX, curY))
                     parent?.requestDisallowInterceptTouchEvent(false)
                     return true
                 }
@@ -935,8 +935,8 @@ launch {
         dragging = false
         val p = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y)
         if (p != null) {
-            sendControl("""{"type":"move","x":${p.first},"y":${p.second}}""")
-            sendControl("""{"type":"up","x":${p.first},"y":${p.second}}""")
+            sendControl(dev.aircontrol.app.screen.ScreenInputMessages.move(p.first, p.second))
+            sendControl(dev.aircontrol.app.screen.ScreenInputMessages.up(p.first, p.second))
         }
         android.util.Log.d(TAG, "拖拽结束（中间 $dragSegments 段移动）")
         dragSegments = 0
@@ -987,7 +987,7 @@ launch {
         val dyNorm = (-dyPanePx / drawnHeight).toDouble()
         val (nx, ny) = point
         android.util.Log.d(TAG, "滚动 dy=${"%.3f".format(dyNorm)} 位置=($nx, $ny)")
-        sendControl("""{"type":"scroll","x":$nx,"y":$ny,"dy":$dyNorm}""")
+        sendControl(dev.aircontrol.app.screen.ScreenInputMessages.scroll(nx, ny, dyNorm))
     }
 
     /**
@@ -1021,7 +1021,7 @@ launch {
             TAG,
             "点击 → 归一化 ($nx, $ny)  [面板 ${width}x$height 图 ${bitmap.width}x${bitmap.height}]",
         )
-        sendControl("""{"type":"click","x":$nx,"y":$ny}""")
+        sendControl(dev.aircontrol.app.screen.ScreenInputMessages.click(nx, ny))
     }
 
     /**

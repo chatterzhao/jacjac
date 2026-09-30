@@ -120,11 +120,27 @@
 - (void)p_onLongPressDrag:(UILongPressGestureRecognizer *)g {
     CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
     if (n.x < 0) return;
-    if (g.state == UIGestureRecognizerStateBegan) {
-        [self p_note:@"长按 → 开始拖拽"];
-    }
-    if (g.state == UIGestureRecognizerStateBegan || g.state == UIGestureRecognizerStateChanged) {
-        [self p_sendControlJSON:[[SharedScreenInputMessages shared] moveNx:n.x ny:n.y]];
+    // ⚠️⚠️ **拖拽是【三件套】** ✗✓（2026-09-30 修 ✓，而且这个 bug 是"共用"之后才暴露的 ✓）：
+    // 执行端本来就支持 `down`/`move`/`up` ✓（`Main.kt` 里 `hostInput.mouseDown/mouseMove` ✓），
+    // **Android 也一直在发** ✓ —— 而 iOS 这里**原来只发 `move`** ✗✓
+    // ⇒ 远端只看到**光标在动、按键从没按下** ⇒ **根本没在拖** ✗✓（界面上却写着"长按后拖 = 拖拽" ✗）。
+    // 两端各写一份时，这种"一边有、一边漏"没人会发现 ✓；收进共有层就一眼现形 ✓✓。
+    switch (g.state) {
+        case UIGestureRecognizerStateBegan:
+            [self p_note:@"长按 → 开始拖拽"];
+            [self p_sendControlJSON:[[SharedScreenInputMessages shared] downNx:n.x ny:n.y button:@"left"]];
+            break;
+        case UIGestureRecognizerStateChanged:
+            [self p_sendControlJSON:[[SharedScreenInputMessages shared] moveNx:n.x ny:n.y]];
+            break;
+        case UIGestureRecognizerStateEnded:
+        case UIGestureRecognizerStateCancelled:
+        case UIGestureRecognizerStateFailed:
+            // ⚠️ **松手必须发 `up`** ✗✓ —— 不发的话远端会一直以为按键还按着 ✓（然后就"粘"住了 ✓）。
+            [self p_sendControlJSON:[[SharedScreenInputMessages shared] upNx:n.x ny:n.y button:@"left"]];
+            break;
+        default:
+            break;
     }
 }
 

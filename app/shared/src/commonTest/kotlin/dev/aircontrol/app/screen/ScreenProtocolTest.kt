@@ -111,6 +111,12 @@ class ScreenProtocolTest {
             ScreenInputMessages.scroll(0.1, 0.2, -0.03))
         assertEquals("""{"type":"move","x":0.1,"y":0.2}""", ScreenInputMessages.move(0.1, 0.2))
         assertEquals("""{"type":"keyframe"}""", ScreenInputMessages.keyframe())
+        // ⚠️ 拖拽是**三件套** ✗✓ —— 少了 down/up 就变成"光标在动、按键没按下"（iOS 原来就是这样 ✗）
+        assertEquals("""{"type":"down","x":0.5,"y":0.5,"button":"left"}""",
+            ScreenInputMessages.down(0.5, 0.5))
+        assertEquals("""{"type":"up","x":0.5,"y":0.5,"button":"left"}""",
+            ScreenInputMessages.up(0.5, 0.5))
+        assertEquals("""{"type":"move","x":0.5,"y":0.5}""", ScreenInputMessages.move(0.5, 0.5))
     }
 
     // ── 归一化几何 ──

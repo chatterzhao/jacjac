@@ -125,8 +125,26 @@ object ScreenInputMessages {
     fun scroll(nx: Double, ny: Double, dy: Double): String =
         """{"type":"scroll","x":$nx,"y":$ny,"dy":$dy}"""
 
-    /** 拖动过程用 ✓（一次拖动能来几十上百条 ✓，执行端刻意不为它打日志 ✓）。 */
+    /**
+     * **拖拽是一条完整的手势** ✗✓ —— 必须 `down`（按下）→ 若干 `move`（移动）→ `up`（松手）✓。
+     *
+     * ⚠️ 这一条是**共有一份**之后才暴露出来的 ✗✓（2026-09-30 ✓）：
+     * 执行端**本来就支持** `down`/`move`/`up` 三件套 ✓（`Main.kt` 里
+     * `"down", "move", "up" -> { … hostInput.mouseDown/mouseMove … }` ✓），
+     * **Android 也一直在发** ✓ —— 而 **iOS 的"长按后拖"只发 `move`** ✗✓
+     * ⇒ 远端那边只看到**光标在动、按键从没按下** ⇒ **根本没在拖** ✗✓（界面却写着"长按后拖 = 拖拽" ✗）。
+     * ⇒ 两端各写一份时，这种"**一边有、一边漏**"的缺口没人会发现 ✓；
+     *   收进共有层之后，它一眼就现形了 ✓✓。
+     */
+    fun down(nx: Double, ny: Double, button: String = "left"): String =
+        """{"type":"down","x":$nx,"y":$ny,"button":"$button"}"""
+
+    /** 拖拽过程用 ✓（一次拖动能来几十上百条 ✓，执行端刻意不为它打日志 ✓）。 */
     fun move(nx: Double, ny: Double): String = """{"type":"move","x":$nx,"y":$ny}"""
+
+    /** 拖拽收尾 ✓ —— **不发这个，远端会一直以为按键还按着** ✗✓。 */
+    fun up(nx: Double, ny: Double, button: String = "left"): String =
+        """{"type":"up","x":$nx,"y":$ny,"button":"$button"}"""
 
     /** 请求一帧完整画面 ✓。 */
     fun keyframe(): String = """{"type":"keyframe"}"""

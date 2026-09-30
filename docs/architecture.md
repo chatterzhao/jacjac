@@ -161,6 +161,16 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 **落地位置**：`shared/src/commonMain/kotlin/dev/aircontrol/app/{screen,terminal}/`
 —— 两个包各有：**协议/消息** ✓、**连接**（Ktor ✓）、**状态机** ✓。
 
+### 🎯 共用之后**立刻抓到的一个真 bug**（2026-09-30 ✓）
+
+把输入消息收进共有层时，发现执行端**本来就支持** `down`/`move`/`up` 三件套 ✓
+（`Main.kt` 里 `hostInput.mouseDown/mouseMove` ✓，是**真正的按下-拖动-松手** ✓），
+**Android 也一直在发** ✓ —— 而 **iOS 的"长按后拖"只发 `move`** ✗✓
+⇒ 远端只看到**光标在动、按键从没按下** ⇒ **根本没在拖** ✗✓（界面上却写着"长按后拖 = 拖拽" ✗）。
+
+**⇒ 这就是"两端各写一份"的真实代价** ✓✓：一边有、一边漏，**没人会发现** ✓；
+收进共有层之后，**一眼现形** ✓。已修（iOS 现在发完整三件套 ✓，松手必发 `up` ✓ 否则远端会"粘住" ✓）。
+
 ### ⚠️ 一处需要**重新界定**的目标（2026-09-30 查证 ✓）
 
 本 ADR 原先写的第四条是"终端 ANSI 渲染模型也收进共有层" ✗ —— 查证之后**要改口径** ✓：
@@ -196,7 +206,8 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 | iOS `AirTerminal` 的**修饰键状态机 / 按键表 / Ctrl 映射** | ✅ 已搬入 `terminal/TerminalKeys.kt` 并接上，**CTRL 高亮实测** |
 | iOS `AirTerminal` 的**连接** | ✅ 已改用 `TerminalChannel`（Ktor），**终端实测正常**；视图里再无 socket |
 | Android `/screen` 的**拆帧** | ✅ 已改调 `ScreenProtocol.parse`（大端/JSON 头/块数全归共有层）|
-| Android `/screen` 的输入消息 / 归一化几何 / 连接 | ⏳ 待改 |
+| Android `/screen` 的**输入消息**（click/scroll/move/**down/up**/keyframe） | ✅ 已改调 `ScreenInputMessages`（9 处）|
+| Android `/screen` 的归一化几何 / 连接 | ⏳ 待改 |
 | Android `/term` 的**修饰键状态机** | ⏳ 待改（⚠️ 但它落到字节上要用 **Termux 自己的掩码** ✗✓ —— 见下）|
 | 终端**模拟器**（颜色 / 光标定位 / 备用屏） | ⚠️ **需要重新界定**，见下 |
 | 终端 ANSI 渲染模型（iOS 一份、Android 靠 Termux 一份） | ⏳ 待收进共有层 |
