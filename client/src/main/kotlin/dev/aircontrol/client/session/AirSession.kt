@@ -1,26 +1,26 @@
 package dev.aircontrol.client.session
 
-import dev.aircontrol.client.protocol.FileDownload
-import dev.aircontrol.client.protocol.FileList
-import dev.aircontrol.client.protocol.FileRead
-import dev.aircontrol.client.protocol.FileUploadBegin
-import dev.aircontrol.client.protocol.FileUploadChunk
-import dev.aircontrol.client.protocol.FileWrite
-import dev.aircontrol.client.protocol.FileSearch
-import dev.aircontrol.client.protocol.AirMessage
-import dev.aircontrol.client.protocol.AcpAuth
-import dev.aircontrol.client.protocol.AcpCancel
-import dev.aircontrol.client.protocol.AcpPrompt
-import dev.aircontrol.client.protocol.OpenAgent
-import dev.aircontrol.client.protocol.ApprovalDecision
-import dev.aircontrol.client.protocol.ApprovalRequest
-import dev.aircontrol.client.protocol.Capabilities
-import dev.aircontrol.client.protocol.Error as ProtocolError
-import dev.aircontrol.client.protocol.Hello
-import dev.aircontrol.client.protocol.Ping
-import dev.aircontrol.client.protocol.Prompt
-import dev.aircontrol.client.protocol.Screenshot
-import dev.aircontrol.client.protocol.ScreenshotReq
+import dev.aircontrol.app.protocol.FileDownload
+import dev.aircontrol.app.protocol.FileList
+import dev.aircontrol.app.protocol.FileRead
+import dev.aircontrol.app.protocol.FileUploadBegin
+import dev.aircontrol.app.protocol.FileUploadChunk
+import dev.aircontrol.app.protocol.FileWrite
+import dev.aircontrol.app.protocol.FileSearch
+import dev.aircontrol.app.protocol.AirMessage
+import dev.aircontrol.app.protocol.AcpAuth
+import dev.aircontrol.app.protocol.AcpCancel
+import dev.aircontrol.app.protocol.AcpPrompt
+import dev.aircontrol.app.protocol.OpenAgent
+import dev.aircontrol.app.protocol.ApprovalDecision
+import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.Capabilities
+import dev.aircontrol.app.protocol.Error as ProtocolError
+import dev.aircontrol.app.protocol.Hello
+import dev.aircontrol.app.protocol.Ping
+import dev.aircontrol.app.protocol.Prompt
+import dev.aircontrol.app.protocol.Screenshot
+import dev.aircontrol.app.protocol.ScreenshotReq
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
@@ -252,7 +252,7 @@ class AirSession(
      * **能测到带图那条路** ✓：执行端对"不支持图片的 CLI"要明确回绝 ✓，
      * 那条门得有客户端能构造出带图的帧才验得了 ✓。
      */
-    suspend fun acpPrompt(text: String, images: List<dev.aircontrol.client.protocol.AcpImage> = emptyList()) {
+    suspend fun acpPrompt(text: String, images: List<dev.aircontrol.app.protocol.AcpImage> = emptyList()) {
         ensureReady()
         send(encodeMessage(AcpPrompt(text, images)))
     }

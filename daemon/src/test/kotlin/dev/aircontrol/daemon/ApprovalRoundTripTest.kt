@@ -1,8 +1,8 @@
 package dev.aircontrol.daemon
 import java.io.File
 
-import dev.aircontrol.client.protocol.ApprovalRequest
-import dev.aircontrol.client.protocol.Capabilities
+import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.approval.ApprovalBroker
 import dev.aircontrol.daemon.integration.AgentIntegration

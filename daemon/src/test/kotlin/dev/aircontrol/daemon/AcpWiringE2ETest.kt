@@ -2,14 +2,14 @@ package dev.aircontrol.daemon
 
 
 import dev.aircontrol.daemon.JavaExecutable
-import dev.aircontrol.client.protocol.AcpEvent
-import dev.aircontrol.client.protocol.AcpHistory
-import dev.aircontrol.client.protocol.AcpState
-import dev.aircontrol.client.protocol.AcpTurnDone
-import dev.aircontrol.client.protocol.AirMessage
-import dev.aircontrol.client.protocol.ApprovalRequest
-import dev.aircontrol.client.protocol.Agents
-import dev.aircontrol.client.protocol.Error
+import dev.aircontrol.app.protocol.AcpEvent
+import dev.aircontrol.app.protocol.AcpHistory
+import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.protocol.AcpTurnDone
+import dev.aircontrol.app.protocol.AirMessage
+import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.Agents
+import dev.aircontrol.app.protocol.Error
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.integration.AgentProvider
 import dev.aircontrol.daemon.integration.AgentSpec
@@ -385,7 +385,7 @@ class AcpWiringE2ETest {
         // 让假 agent 自己报"不支持图片" ✓ + 记账（这次它**不该**有任何记录 ✓）
         session.openAgent(fakeAgentSpec(noImage = true, promptFile = promptFile).command)
         awaitIn(seen, "会话就绪") { (it as? AcpState)?.takeIf { st -> st.sessionId != null } }
-        session.acpPrompt("看看这张", listOf(dev.aircontrol.client.protocol.AcpImage(dataBase64 = "AAAA", mimeType = "image/png")))
+        session.acpPrompt("看看这张", listOf(dev.aircontrol.app.protocol.AcpImage(dataBase64 = "AAAA", mimeType = "image/png")))
         val err = awaitIn(seen, "E_NO_IMAGE") { (it as? Error)?.takeIf { e -> e.code == "E_NO_IMAGE" } }
         assertTrue(err.message.isNotBlank(), "错误要带一句人话（说清是哪个 CLI 不支持、以及还能怎么做）：${err.message}")
         assertTrue(err.message.contains("图片"), "要说清「图片没发出去」：${err.message}")

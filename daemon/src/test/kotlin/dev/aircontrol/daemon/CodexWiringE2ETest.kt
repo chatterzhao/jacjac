@@ -2,15 +2,15 @@ package dev.aircontrol.daemon
 
 
 import dev.aircontrol.daemon.JavaExecutable
-import dev.aircontrol.client.protocol.AcpEvent
-import dev.aircontrol.client.protocol.AcpHistory
-import dev.aircontrol.client.protocol.AcpState
-import dev.aircontrol.client.protocol.AcpTurnDone
-import dev.aircontrol.client.protocol.AirMessage
-import dev.aircontrol.client.protocol.ApprovalRequest
-import dev.aircontrol.client.protocol.Error
-import dev.aircontrol.client.protocol.FileSearchResult
-import dev.aircontrol.client.protocol.Agents
+import dev.aircontrol.app.protocol.AcpEvent
+import dev.aircontrol.app.protocol.AcpHistory
+import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.protocol.AcpTurnDone
+import dev.aircontrol.app.protocol.AirMessage
+import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.Error
+import dev.aircontrol.app.protocol.FileSearchResult
+import dev.aircontrol.app.protocol.Agents
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.integration.AgentProvider
 import dev.aircontrol.daemon.integration.AgentSpec

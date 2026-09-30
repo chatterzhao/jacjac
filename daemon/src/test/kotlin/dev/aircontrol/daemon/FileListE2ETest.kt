@@ -1,8 +1,8 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.client.protocol.AirMessage
-import dev.aircontrol.client.protocol.Error
-import dev.aircontrol.client.protocol.FileListResult
+import dev.aircontrol.app.protocol.AirMessage
+import dev.aircontrol.app.protocol.Error
+import dev.aircontrol.app.protocol.FileListResult
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.TmuxSession

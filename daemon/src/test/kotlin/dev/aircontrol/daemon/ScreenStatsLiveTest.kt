@@ -1,7 +1,7 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.client.protocol.AirMessage
-import dev.aircontrol.client.protocol.Pong
+import dev.aircontrol.app.protocol.AirMessage
+import dev.aircontrol.app.protocol.Pong
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.client.screen.ScreenClient
 import kotlinx.coroutines.delay

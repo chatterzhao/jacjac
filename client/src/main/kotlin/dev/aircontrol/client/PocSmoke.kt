@@ -1,6 +1,6 @@
 package dev.aircontrol.client
 
-import dev.aircontrol.client.protocol.Output
+import dev.aircontrol.app.protocol.Output
 import dev.aircontrol.client.session.AirSession
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay

@@ -2,6 +2,8 @@ package dev.aircontrol.daemon
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -31,12 +33,39 @@ import kotlin.test.assertTrue
  */
 class ProtocolMirrorTest {
 
-    /** 三份副本。相对仓库根。 */
+    /**
+     * **还有几份副本** ✓（相对仓库根 ✓）。
+     *
+     * ⚠️ **原来是三份** ✗✓（`daemon` / `client` / `app` ✓）—— 2026-09-30 把 `client` 那份**收掉了** ✓：
+     * `client` 现在**直接编 `app` 那一份** ✓（见 `client/build.gradle.kts` 里的 `srcDir` ✓）。
+     * 收它的理由 ✓：实测两份会各自漂移 ✓（当时 `app` 47 个 `@SerialName`、`client` 46 个 ✓，
+     * 差的正是新加的 `awaiting_approval` ✓）—— 而**执行端的 E2E 测试用的就是 `client`** ✓
+     * ⇒ 应用侧改协议，**测试根本覆盖不到** ✓（"测试绿着"≠"协议对得上" ✓）。
+     *
+     * ⇒ 所以这里**只剩两份** ✓；而"`client` 不许再长出自己的副本"这件事，
+     * 由下面 [`client 不许再有自己的协议副本`] 那条测试盯着 ✓✓ —— 别只靠这句注释 ✓。
+     */
     private val copies = mapOf(
         "daemon" to "daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt",
-        "client" to "client/src/main/kotlin/dev/aircontrol/client/protocol/AirMessage.kt",
         "app" to "app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt",
     )
+
+    @Test
+    fun `client 不许再有自己的协议副本`() {
+        val root = repoRoot()
+        val stale = File(root, "client/src/main/kotlin/dev/aircontrol/client/protocol/AirMessage.kt")
+        assertFalse(
+            stale.exists(),
+            "client 又长出了自己的协议副本 ✗：${stale.path}\n" +
+                "它应当直接编 app 那一份（见 client/build.gradle.kts 里的 srcDir）—— " +
+                "否则两份会各自漂移，而且【执行端 E2E 测的就不是应用在用的协议】了。",
+        )
+        val build = File(root, "client/build.gradle.kts").readText()
+        assertTrue(
+            build.contains("app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol"),
+            "client/build.gradle.kts 里那句 srcDir 不见了 ✗ —— 协议共用的唯一机制就是它。",
+        )
+    }
 
     private fun repoRoot(): File {
         // Gradle 的 test 任务工作目录是子项目目录，但别依赖它 —— 显式往上找，
@@ -203,11 +232,11 @@ class ProtocolMirrorTest {
     fun `daemon 与客户端的协议版本对得上`() {
         assertEquals(
             dev.aircontrol.daemon.protocol.PROTOCOL_VERSION,
-            dev.aircontrol.client.protocol.CLIENT_PROTOCOL_VERSION,
+            dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION,
             "daemon 与 client 的协议版本不一致 —— 两端必须同时升",
         )
         assertTrue(
-            dev.aircontrol.client.protocol.CLIENT_PROTOCOL_VERSION >=
+            dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION >=
                 dev.aircontrol.daemon.protocol.MIN_SUPPORTED_CLIENT_PROTOCOL,
             "客户端协议版本低于 daemon 的最低要求 —— **每一台手机都会被拒**。" +
                 "升了 daemon 的最低要求就必须同时升客户端。",

@@ -1,6 +1,6 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.client.protocol.Paired
+import dev.aircontrol.app.protocol.Paired
 import dev.aircontrol.client.session.AirSession
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

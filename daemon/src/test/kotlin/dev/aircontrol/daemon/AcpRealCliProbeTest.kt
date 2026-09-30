@@ -1,8 +1,8 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.client.protocol.AcpState
-import dev.aircontrol.client.protocol.Error
-import dev.aircontrol.client.protocol.AirMessage
+import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.protocol.Error
+import dev.aircontrol.app.protocol.AirMessage
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.integration.AgentProvider
 import dev.aircontrol.daemon.terminal.SessionRegistry
@@ -127,13 +127,13 @@ class AcpRealCliProbeTest {
                                     // 带图的一轮 ✓（1×1 PNG ✓ —— 要的是"带图这条路" ✓）
                                     val png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
                                     val before2 = seen.size
-                                    session.acpPrompt("这是一张 1×1 的测试图", listOf(dev.aircontrol.client.protocol.AcpImage(png, "image/png")))
+                                    session.acpPrompt("这是一张 1×1 的测试图", listOf(dev.aircontrol.app.protocol.AcpImage(png, "image/png")))
                                     var w2 = 0
                                     while (w2 < 60_000) {
                                         delay(5_000); w2 += 5_000
                                         val fresh = seen.drop(before2)
                                         val err2 = fresh.filterIsInstance<Error>().lastOrNull()
-                                        val ev = fresh.filterIsInstance<dev.aircontrol.client.protocol.AcpEvent>()
+                                        val ev = fresh.filterIsInstance<dev.aircontrol.app.protocol.AcpEvent>()
                                         if (err2 != null) { println("[probe] ⚠️ 带图那轮被明确拒绝：${err2.code} — ${err2.message}"); break }
                                         if (ev.isNotEmpty()) { println("[probe] ✅ 带图那轮有回音：${ev.size} 条事件（最后是 ${ev.last()::class.simpleName}）"); break }
                                     }

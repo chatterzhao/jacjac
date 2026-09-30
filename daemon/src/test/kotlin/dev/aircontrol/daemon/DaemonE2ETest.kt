@@ -1,8 +1,8 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.client.protocol.AgentState
-import dev.aircontrol.client.protocol.Output
-import dev.aircontrol.client.protocol.Pong
+import dev.aircontrol.app.protocol.AgentState
+import dev.aircontrol.app.protocol.Output
+import dev.aircontrol.app.protocol.Pong
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.client.session.AirSessionException
 import dev.aircontrol.client.session.SessionState
