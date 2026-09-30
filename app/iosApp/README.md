@@ -67,6 +67,66 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## ⚠️ 2026-09-30 第三十轮：**架构纠偏 —— 能共用的逻辑必须共用**（用户指出 ✓）
+
+用户指出 ✓：**"我们用的是 Kuikly 跨平台框架 —— 哪些该共有、哪些该分平台，能共用的必须共用，
+不能脱离 Kuikly 的理念。"** —— **这个批评是对的** ✗✓。
+
+### 我这几轮确实跑偏了 ✗
+
+翻了一下自己写的 iOS 原生视图 ✓，发现**一大批本该共有的东西被我写成了 iOS 专属** ✗：
+
+| 逻辑 | 我写在哪 ✗ | 本该在哪 ✓ |
+|---|---|---|
+| `/screen` 帧解析（大端长度 ＋ JSON 头 ＋ 块 ✓） | `AirScreen.m` ✗ | **commonMain** |
+| 输入消息（`click`/`scroll`/`move` ✓） | `AirScreen.m` ✗ | **commonMain** |
+| 归一化几何（等比铺满 ＋ 黑边 ✓） | `AirScreen.m` ✗ | **commonMain** |
+| 粘滞修饰键状态机 ✓ | `AirTerminal.m` ✗ | **commonMain** |
+| `Ctrl+字母 ⇒ 控制字符` 的映射 ✓ | `AirTerminal.m` ✗ | **commonMain** |
+| 终端行缓冲 / 回车覆写 / 转义剥离 ✓ | `AirTerminal.m` ✗ | **commonMain** |
+
+**⇒ 而且 Android 那边每一份都有对应的实现** ✗✓ —— 于是变成**一个协议、三份实现**
+（执行端一份 ✓、Android 一份 ✓、iOS 一份 ✓）✗。
+后果不是"多写代码" ✗，而是**同一件事有两个真相** ✓：一边修的边界，另一边**照旧错** ✓ ——
+**这正是"两端表现不一样"那类反馈的温床** ✓。
+
+### 架构上的规矩（记下来 ✓）
+
+· **Kuikly 的理念**：**页面/状态/逻辑在 commonMain** ✓；**只有"把像素画出来"和"把手指/键盘收上来"分平台** ✓。
+· **Ktor 本来就是多平台的** ✓✓ —— 本仓的 `/ws` 会话（`AirSession` 963 行 ✓）**早就跑在 commonMain** ✓，
+  它**已经证明了** iOS 上这条路是通的 ✓ ⇒ `/term`、`/screen` 的**连接**同样**可以也应该**共有 ✓✓
+  （现在两端各写一遍 ✗）。
+· **判据** ✓：一段代码如果**不含 UIKit / Android View 类型** ✓，那它就**不该**待在原生视图里 ✗。
+
+### 本轮做了什么（第一步 ✓）
+
+建了 **`shared/src/commonMain/…/screen/ScreenProtocol.kt`** ✓ —— 把**平台无关的那一半**收进去：
+`ScreenProtocol`（帧解析 ✓，与执行端 `pack()` 逐字一致 ✓）、
+`ScreenInputMessages`（三种输入消息 ✓）、`StickyModifiers`（状态机 ✓）、
+`ScreenGeometry`（归一化 ＋ 黑边判定 ✓）。
+
+**单测** ✓：`ScreenProtocolTest` **10 条** ✓ —— 全绿 ✓（`137 → 147 条，失败 0` ✓）。
+钉住的正是**最容易各写各的**地方 ✓：**大端** ✗（按小端读长度会变成天文数字 ✓）、
+**0 块帧是心跳不是坏帧** ✓（踩过的坑 ✓）、**归一化基准是"画面实际显示的矩形"** ✗（拿整个控件算会整体偏移 ✓）。
+
+**并且确认了"两端都能用"这条路是通的** ✓✓ —— 链接出来的 ObjC 头里有：
+```objc
+@interface SharedScreenProtocol : SharedBase
++ (instancetype)screenProtocol;
+- (SharedScreenProtocolFrame *)parseBytes:(SharedKotlinByteArray *)bytes;
+@end
+SharedScreenGeometry / SharedScreenInputMessages / …Tile/Header/Frame   都可见 ✓
+```
+
+### ⚠️ 但**还没接上** —— 这一步不做，等于又多了第三份 ✗
+
+**现在的状态是"建好了共有层，但两端还在用自己那份"** ✗✓ ——
+**只有把两端都改成调它 ✓，这次搬迁才算数** ✓。**这是下一步的第一件事** ✓：
+① iOS 的 `AirScreen.m`/`AirTerminal.m` 改成调 `SharedScreenProtocol` 等（ObjC 调 Kotlin ✓ 已验证可行 ✓）；
+② Android 同样改 ✓（并删掉它那份重复 ✓）；
+③ 之后再把 **`/term`、`/screen` 的连接**搬进 commonMain（Ktor ✓ 与 `/ws` 同一套 ✓），
+原生视图最终只剩下**画布 ＋ 事件源** ✓。
+
 ## 🎉🎉🎉 2026-09-30 第二十九轮：**那个 `B` 修掉了** ✓✓✓ —— 三字节转义
 
 ### 真因：`ESC ( B` 是**三字节**的
