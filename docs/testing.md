@@ -19518,3 +19518,76 @@ curl -s https://raw.githubusercontent.com/chatterzhao/aircontrol/main/latest.jso
 · 分支链：`main` ＝ `develop` ＝ `feat/macos-linux` ＝ `bb63d3f2` ✓（`release/0.2.2` 留着，发完再删 ✓）
 · ⏭ **唯一没做的一步**：`publish-public.sh`（等 msi ✓）——**不发**是刻意的 ✓，不是漏了 ✓
 ```
+
+
+---
+
+## 三百九十四、🎉🎉 **v0.2.2 发出去了**（四个平台五个附件，两个站都齐）（2026-09-30）
+
+### 一、怎么发出去的（Windows 一上线就接着做完）
+
+```
+① Windows 那台（`winos-c`）就绪情况（都实测过 ✓）：
+     仓库 /d/code/aircmd ✓；代码 `git checkout v0.2.2` ⇒ **bb63d3f2**（与 Mac 的 main 同一个提交 ✓）
+     JDK：`/d/jdk17` = OpenJDK **17.0.2** ✓（它 PATH 上默认是 **27** ✗ —— 构建时显式指了 17 ✓）
+     WiX（jpackage 打 msi 要用）：`candle`/`light` 在 ✓（Scoop shims ✓）；Android SDK `/d/Android/sdk` ✓
+② 守卫：第一次跑 **20 ✅ / 1 ❌** ✗ —— 红的正是「分支链条」：
+     那台机的平台线 `feat/windows` 落后 `develop`（它自己的规矩：**平台线自己 merge develop** ✓）。
+     ⚠️ 它在**另一个 worktree**（`D:/code/aircmd-win` ✓，干净 ✓）⇒ 去那个工作树里
+     `git merge develop` ⇒ **快进**到 `c9fa93b6` ✓（没冲突 ✓）⇒ 再跑守卫 **21/21** ✓✓。
+③ 打 msi：`release.sh 0.2.2 --dry-run --with-installer` ⇒ `MSI_RC=0` ✓
+     产物 `AirControl-0.2.2-x64.msi` **77,631,488 字节** ✓（08:06 ✓）
+④ 取回 Mac：`scp winos-c:'D:/code/aircmd/build/release/AirControl-0.2.2-x64.msi' ~/ac-release-0.2.2/` ✓（40 秒 ✓）
+     ⭐ **逐字节核过**：Windows PowerShell 算的 SHA-256 与 Mac 上 `shasum -a 256` **一模一样** ✓
+        （`3261a284…3819` ✓）
+⑤ 发一次：`publish-public.sh 0.2.2 --dir ~/ac-release-0.2.2` ⇒ `PUBLISH_RC=0` ✓
+```
+
+### 二、核五条（**判据全在对端** ✓）
+
+```
+① GitHub 附件：**5 个** ✓ 且 `prerelease=false` ✓
+     AirControl-0.2.2-x64.msi 77,631,488 ✓ / aircontrol-app-android-min7-0.2.2.apk 6,649,696 ✓ /
+     aircontrol-daemon-linux-x64-0.2.2.zip 22,311,203 ✓ /
+     AirControl-macos11+-silicon-0.2.2.dmg 72,303,978 ✓ / SHA-256SUMS ✓
+② Gitee 附件：同样 **5 个** ✓（＋它自带的源码 zip/tar.gz 两条 ✓）
+     ⭐ **这次 dmg 只有一条** ✓✓ —— §389 那个"Gitee 把 `+` 变空格 ⇒ 每次重发都再挂一份"的修复**生效了**
+       （v0.2.0 的 dmg 当时挂了两条 ✓，可以对比 ✓）。
+③ `latest.json`：两个 raw 都是 **client=0.2.2 / daemon=0.2.2 / windows 有** ✓
+④ 直链真能下（四条都试了 ✓）：
+     Gitee·macOS dmg（历史上会 404 的 `%20` 那条 ✓）⇒ **HTTP 200**、整份 72,303,978 字节 ✓
+     Gitee·Windows msi ⇒ HTTP 200、77,631,488 ✓ ／ Gitee·Android apk ⇒ HTTP 200、6,649,696 ✓
+     GitHub·dmg（文件名带 `+` ✓）⇒ **HTTP 206 + 2048 字节**（range 生效 ✓）
+⑤ 手机那一条：**走 App 自己的代码**问了一次线上 ✓（临时探针、跑完即删 ✓）：
+     `checkForUpdate(daemonBase = null)` ⇒ `Ok(latest=**0.2.2**, source=gitee,`
+     `apkUrl=…/v0.2.2/aircontrol-app-android-min7-0.2.2.apk ✓, candidates=[Gitee, GitHub] ✓)`
+   ⚠️ **如实说**：**没有**在手机上真按那一下 ✓ —— 因为本机**开发用的**执行端（18080 ✓）还是改动前的
+     构建 ✗，App 会**先问它**、而它仍回 `0.2.0-rc1` ✗（§390 修好的那个行为要等它重启才生效 ✓）。
+     重启它会打断用户正在用的终端会话 ⇒ 没动 ✓。**这不是产品问题** ✓：
+     发出去的那份 0.2.2 执行端已经不再那样（隔离实例上实测过 ✓ §390 判据③ ✓）。
+```
+
+### 三、我自己这轮犯的两个错（都在本仓的"容易踩的"清单里 ✗）
+
+```
+① **把远端那一跑的输出接进了 `tail`** ✗：`ssh … 'bash -s' | tail -32` ——
+   Gradle daemon 会一直握着 stdout ✓ ⇒ 管道**永远等不到 EOF** ✗ ⇒
+   我对着一个**其实 07:25 就跑完**的守卫等了 **29 分钟** ✗✓。
+   ⇒ 规矩（已照做 ✓）：**远端长任务把输出写进文件 ✓，然后读文件** ✓，不要用管道等它结束 ✗。
+② **把子命令的 stderr 重定向进了 `/dev/null`** ✗：`git checkout feat/windows 2>/dev/null || git checkout -b …` ✓
+   ⇒ 真正的错误（`fatal: 'feat/windows' is already used by worktree at 'D:/code/aircmd-win'` ✓）
+   被我吞掉了 ✗ ⇒ 我一度以为"分支不存在" ✗✓。
+   ⇒ 这条 AGENTS.md 里**写着**（"别把子命令的错误重定向到 /dev/null —— 你会看不到它为什么失败" ✓）
+     —— 我照着犯了一遍 ✓，记在这儿 ✓。
+```
+
+### 四、收尾与现状
+
+```
+· `release/0.2.2` 分支：**已删** ✓（本地 ＋ GitHub ＋ Gitee ✓）—— 它的内容全在 `main`（tag v0.2.2 ✓）
+· 两个站的 Release：已发 ✓；`latest.json` = 0.2.2 ✓；旧的 Release 由脚本按"只留最近 3 个"自动清理 ✓
+· Windows 那台机的 `feat/windows`：**已在它本地合上 develop** ✓（快进到 c9fa93b6 ✓）——
+  **没有替它推远端** ✓（§4.8：平台线自己推自己的线 ✓），那台机主人推一下即可 ✓
+· ⚠️ 本机**开发用的**执行端（18080 ✓）仍是旧构建 ✓ ⇒ 它 `/update` 还回 `0.2.0-rc1` ✓；
+  要用上 0.2.2 的行为：把它重启一次 ✓（会打断正在用的终端会话 ✓，所以留着让人决定 ✓）
+· 本轮动的：`docs/testing.md`（§389~§394 ✓）；代码在上几轮已经定稿 ✓（无新代码改动 ✓）
