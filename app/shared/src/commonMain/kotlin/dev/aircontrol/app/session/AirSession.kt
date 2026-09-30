@@ -628,7 +628,6 @@ class AirSession(
 
     private suspend fun open() {
         val gen = ++generation
-        dev.aircontrol.app.util.probeLog("[probe] open(): ++generation -> $gen（上一个世代被顶掉 ✓）")
         // 截图帧是几百 KB 的 base64，必须放开默认帧上限（默认 64KB）
         val http = airWebSocketClient(fp)
         client = http
@@ -677,8 +676,27 @@ class AirSession(
         //     （它**不发** `Paired` ✗✓，见 `byToken` 分支 ✓）。
         //   在那之前状态**停在 CONNECTING** ✓ ⇒ 界面转圈 ✓；
         //   收到 `awaiting_approval` 时，再把"在等 Server服务端同意"显示出来 ✓✓。
-        authorized = false
-        notifyState(SessionState.CONNECTING, "连接中…")
+        // ⚠️⚠️ **只有"还没被授权"时才能说"连接中"** ✗✓（2026-09-30 修 ✓，**用户第 1 条的第二个根因** ✓）
+        //
+        // 现场（探针原文 ✓）：
+        //   59.208  notifyState(CONNECTING, "连接中 127.0.0.1:8080 …")   ← connect() 开场
+        //   59.208  open(): ++generation -> 1
+        //   00.145  notifyState(READY, "已连接（已授权）")                ← ★ Paired 在【宽限期内】就到了 ✓
+        //   00.454  notifyState(CONNECTING, "连接中…")                   ← ★★ 被这一句【覆盖】✗✗
+        //
+        // **为什么会这样** ✓：`open()` 从递增世代（630 行 ✓）走到这句（681 行 ✓）**要花 1.25 秒** ——
+        // 中间是 WebSocket 握手 ＋ `withTimeoutOrNull(AUTH_GRACE_MS=1 秒)` 那段等待 ✓。
+        // 而**执行端批准得快的时候，`Paired` 会在宽限期【之内】就到达** ✓ ⇒ `markAuthorized` 先跑 ✓
+        // ⇒ READY 已经正确置上了 ✓ —— **然后 `open()` 走到这里，又把它摁回 CONNECTING** ✗✗。
+        //
+        // ⇒ 后果：**只要那条路上没有后续的真数据（`Capabilities` 等 ✓）来"救"一次** ✓，
+        //   界面就**永久停在「连接中…」** ✗ —— 那正是用户第 1 条 ✓
+        //（"实际直接连上了，界面却表现成转圈等待"✓）。
+        //
+        // ⇒ 判据：**已经 authorized 就别再喊"连接中"** ✓（`authorized` 正是"这次连接拿到证据了"✓）。
+        if (!authorized) {
+            notifyState(SessionState.CONNECTING, "连接中…")
+        }
         // ★ 连上就把**看门狗**挂上 ✓（2026-09-26 加 ✓）：TCP 半开时读循环会一直卡着 ✗，
         //   `supervise()` 等不到它结束 ✓ → 界面就"说着已连接、实际什么都做不了" ✗✓。
         //   看门狗靠"多久没收到任何帧"判死 ✓，主动关掉 socket ✓ → 读循环收尾 ✓ → 重连 ✓。
@@ -690,7 +708,6 @@ class AirSession(
         while (!terminated.load()) {
             val ended = sessionEnded ?: return
             val reason = ended.await()
-            dev.aircontrol.app.util.probeLog("[probe] supervise 拿到 ended：$reason")
             if (terminated.load()) return
 
             attempt++
@@ -708,7 +725,6 @@ class AirSession(
             if (terminated.load()) return
 
             try {
-                dev.aircontrol.app.util.probeLog("[probe] supervise 要 open（第 $attempt 次）")
                 open()
                 attempt = 0
             } catch (e: CancellationException) {
@@ -754,7 +770,6 @@ class AirSession(
      * 那正是"没点同意却显示已连接"的由来 ✓。
      */
     private fun markAuthorized(why: String) {
-        dev.aircontrol.app.util.probeLog("[probe] markAuthorized(why=$why, already=$authorized)")
         if (authorized) return
         authorized = true
         notifyState(SessionState.READY, "已连接（$why）")
@@ -776,7 +791,6 @@ class AirSession(
                 reason = "连接已被 daemon 关闭"
             }
         } catch (e: CancellationException) {
-            dev.aircontrol.app.util.probeLog("[probe] readLoop 被取消 gen=$gen（当前=$generation）")
             ended.complete("cancelled")
             throw e
         } catch (e: Exception) {
@@ -785,7 +799,6 @@ class AirSession(
         } finally {
             if (gen == generation) {
                 pendingScreenshot?.complete(null)
-        dev.aircontrol.app.util.probeLog("[probe] readLoop 收尾 gen=$gen reason=$reason")
         ended.complete(reason)
                 // ⭐ 一行收口 ✓：谁先发现的、距最后一次收到帧/发出帧各多久 ✓（见 [dropCause] ✓）。
                 val now = nowMillis()
