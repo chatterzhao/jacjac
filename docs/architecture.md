@@ -3846,3 +3846,56 @@ AirTerminal.m:19 「转义剥离 ✓、行缓冲 ✓、UTF-8 跨帧 ✓、回车
 
 ⚠️ **而这一条同时也是"iOS 手势验不了"的原因** ✓ —— **连接停在重连态就没法验手势** ✓。
 
+---
+
+## 2026-09-30 🔴 **点「连接并保存」时崩了一次：又是 `assertContextQueue`** ✗✓（栈很干净 ✓）
+
+### 现场
+
+```
+进程: iosApp ｜ com.aircontrol.client.ios.zhaoyu
+时间: 16:33:00 ／ 终止: Abort trap: 6
+崩溃线程（自下往上）:
+  kfun:…BridgeManager.callNativeMethod#internal          ← Kotlin 侧发起 ✓
+  kfun:…NativeBridge#toNative(…) ／ IOSNativeBridgeDelegate#callNative(…)
+  kfun:KuiklyCoreEntry.Delegate#callNative(…)
+  -[KuiklyRenderFrameworkContextHandler callNativeMethodId:arg0:…]
+  __72-[KuiklyRenderCore p_initContextHandlerWithContextCode:pageName:params:]_block_invoke
+  +[KuiklyRenderThreadManager assertContextQueue]        ← ★ 断在这 ✓
+  __assert_rtn → abort → pthread_kill
+```
+
+**测试挂在 `AirControlUITests.swift:348`** ✓ —— 就是**点「连接并保存」**那一下 ✓。
+
+### 它意味着什么 ✗✓
+
+`assertContextQueue` 断的是"**这个原生桥方法必须在 Kuikly 线程上被调**" ✓ ——
+而栈是 **Kotlin → 原生桥 → 断言失败** ✓ ⇒ **Kotlin 侧从【非 Kuikly 线程】发起了这次调用** ✗✓。
+
+⚠️ **这不是新病** ✓ —— **2026-09-30 早先修过一次同类** ✓（commit `97caa2d9` 加的 `postToKuikly` C 桥 ✓，
+当时连着三条 01:54/01:56/01:59 的 `assertContextQueue` ✓）。**这是它的一个新实例** ✗，
+而且**落在"连接"这条路上** ✓（不是渲染 ✓）。
+
+### ⚠️ 但要如实说两点 ✗
+
+1. **没能复现第二次** ✗ —— 这一趟之前的几趟（round 172/174）都是 `TEST SUCCEEDED` ✓，
+   同样的代码路径没崩 ✓ ⇒ **可能是时序相关的偶发** ✓（本仓那条：一次崩溃报告不等于稳定复现 ✓）。
+2. **崩点与"没验到"是同一处** ✗ —— 崩在点「连接并保存」之后 ✓，
+   ⇒ 后面的"开屏幕视图 / 点一下 / 拖一下"**根本没跑到** ✓
+   ⇒ **这一趟对"iOS 手势"和"那句假话"两个判据都没有产出** ✗✓。
+
+### ⇒ 下一步（**两条，顺序不能反** ✓）
+
+1. **先修这个崩溃** ✗ —— 抓手是现成的 ✓：栈上写明是 `p_initContextHandlerWithContextCode` 那条初始化路 ✓，
+   而本仓已经有一个能用的桥（`postToKuikly` ✓）⇒ **照它把这条调用也挪到 Kuikly 线程上** ✓；
+   ⚠️ 但**先要找到"谁在非 Kuikly 线程上发起的"** ✗（`BridgeManager.callNativeMethod` 的调用点 ✓）——
+   **别照着症状改** ✓。
+2. 崩掉之后 ✓，才谈得上验"那句假话走没走"（round 176 的 `clear()`+`addAll()` 修复 ✓）
+   和"iOS 手势收不收得到" ✓。
+
+⚠️ **而这两条又都绕回同一个前提** ✗：**画面能采到时 `AirScreen` 才会进树** ✓
+（说明块与画面视图**二选一** ✓，见 `:5014` ✓）——
+**而"能采到"卡在真实签名/TCC** ✗（与第 7 条②、App Store 同一个根 ✓）。
+⇒ **手势那条在本机是【结构性地验不了】** ✓（不是没验，是**验不到** ✓），
+**要验得换一台能采屏的执行端** ✓。
+

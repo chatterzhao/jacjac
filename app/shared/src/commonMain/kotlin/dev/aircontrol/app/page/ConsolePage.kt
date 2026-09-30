@@ -3670,9 +3670,21 @@ internal class ConsoleCtx(private val pagerId: String) {
         //   "行为改动必须有测试" ✓。
         val fresh = loadConnHistory().associateBy { it.key }
         val merged = dev.aircontrol.app.store.mergeDeviceTokens(connHistory.toList(), fresh)
-        for (i in merged.indices) {
-            if (merged[i] != connHistory[i]) connHistory[i] = merged[i]
-        }
+        // ⚠️⚠️ **替换要用 `clear()` ＋ `addAll()`，不能用角标赋值** ✗✓（2026-09-30 实测返工 ✓）
+        //
+        // 第一版我写的是 `connHistory[i] = merged[i]` ✗ —— **编得过、单测也过** ✓
+        //（因为纯函数那层是对的 ✓），**可界面上那行字纹丝不动** ✗✓：
+        // `observableList` 的角标赋值**不保证触发重组** ✗ ⇒ 数据改了、视图没重画 ✓。
+        // ⇒ 本仓**已知能用**的写法就在上面 `persist()` 里 ✓：`clear()` ＋ `addAll()` ✓（`:3351` ✓）。
+        //
+        // ⇒ 教训 ✓：**"数据对"和"界面变了"是两件事** ✗✓ ——
+        //   Kuikly 里改 `observable*` 的**方式**本身是有讲究的 ✓，
+        //   不能拿"单测过了"当"界面会更新" ✓。
+        var changed = false
+        for (i in merged.indices) if (merged[i] != connHistory[i]) { changed = true; break }
+        if (!changed) return                       // 没变就别重建（重建会重置列表的滚动位置 ✓）
+        connHistory.clear()
+        connHistory.addAll(merged)
     }
 
     private fun mirror() {
