@@ -295,7 +295,7 @@ class DaemonE2ETest {
                 }
 
                 // 真断线：杀掉 daemon 进程（**整棵树** ✓ —— 见 killTree 的注释）
-                killTree(proc)
+                killTree(proc, sessionName)
                 val reconnecting = withTimeout(CONNECT_TIMEOUT_MS) {
                     session.state.first { it is SessionState.Reconnecting }
                 }
@@ -317,7 +317,7 @@ class DaemonE2ETest {
                 session.close()
             }
         } finally {
-            killTree(proc)
+            killTree(proc, sessionName)
             runCatching { ProcessBuilder("tmux", "kill-session", "-t", sessionName).start().waitFor() }
         }
     }
@@ -330,12 +330,51 @@ class DaemonE2ETest {
      * 端口没释放 ✓ → "杀掉了却没断线" ✓ → 用例只能以**超时**收场 ✗（真机实测 ✓）。
      * 先杀后代、再杀自己 ✓ —— 两个平台上都成立 ✓（Java 9+ 的 `descendants()` ✓）。
      */
-    private fun killTree(proc: Process) {
+    private fun killTree(proc: Process, sessionName: String) {
         runCatching { proc.descendants().forEach { d -> runCatching { d.destroy() } } }
         runCatching { proc.destroy() }
         runCatching { proc.waitFor() }
         // 后代退干净之前别急着往下走（端口要真的释放掉 ✓）
         Thread.sleep(300)
+        sweepBySession(sessionName)
+    }
+
+    /**
+     * **杀完复核一遍** ✓✓（2026-09-30 加 —— 真踩到，而且是**跨用例**的祸 ✗）。
+     *
+     * ## 为什么要复核
+     *
+     * 上面那句 `proc.descendants()` 是**在杀之前枚举一次**的 ✗ ——
+     * 于是"杀的过程中新冒出来的子进程"会**漏网** ✓。这条用例恰好最容易撞上 ✓：
+     * 它自己就会「**杀掉 → 再拉起**」✓，而执行端那边还有**自动重启**那条路 ✓。
+     *
+     * ## 漏网的后果**不止这一条用例** ✗✗
+     *
+     * 残留的执行端**会去抢屏幕** ✓ ⇒ 后面 `ScreenChannelE2ETest` 直接报
+     * 「**15 秒内没收到任何帧**」✗ —— 那条用例的注释里正好写着这个已知现象 ✓：
+     * 「ScreenCaptureKit 的 `SCScreenshotManager` 在多进程并发取屏时会互相拖死」✓。
+     * **实测抓到一个跑了 40 分钟的残留** ✓（`--session aircontrol-reconnect-5968` ✓），
+     * 杀掉之后那条用例**立刻转绿** ✓✓ —— 也就是说：**一条用例没收干净，会让另一条用例背锅** ✓。
+     *
+     * ## 判据
+     *
+     * 用**这条用例专属的 session 名** ✓（启动时就保证了唯一 ✓，
+     * 见 `aircontrol-reconnect-${pid}-${nanoTime}` 那一带 ✓），扫全进程表 ✓。
+     */
+    private fun sweepBySession(sessionName: String) {
+        // ⚠️ `ProcessHandle.allProcesses()` 返回的是 **Java `Stream`** ✗✓（不是 Kotlin 集合 ✓）——
+        // 所以这里是 `peek`（不是 `onEach` ✗）、`count()` 回的是 `Long` ✓。
+        val swept = runCatching {
+            ProcessHandle.allProcesses()
+                .filter { p: ProcessHandle ->
+                    p.info().commandLine().orElse("").contains("--session $sessionName")
+                }
+                .peek { p: ProcessHandle -> runCatching { p.destroyForcibly() } }
+                .count()
+        }.getOrDefault(0L)
+        if (swept > 0) {
+            println("[e2e] 收尾复核：又收掉 $swept 个漏网的 daemon（session=$sessionName）")
+        }
     }
 
     /** 拿一个空闲端口（绑 0 后立刻释放）。 */

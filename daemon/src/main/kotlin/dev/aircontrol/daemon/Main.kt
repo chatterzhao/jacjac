@@ -4505,7 +4505,68 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
     // 而 `null != false` 是 **true** ✓ → 于是 Windows 上**永远报 ok** ✓，而且理由栏是空的 ✓。
     // 现在：macOS 照旧问系统权限 ✓（只有它走 TCC ✓）；**别的平台真去试着建一个采集器** ✓ ——
     // 建不起来（比如服务会话里 `GetSystemMetrics` 返回 0x0 ✓）就**如实说不** ✓。
+    // ⚠️⚠️ **macOS 也要"真抓一帧"，不许只信 preflight** ✗✓（2026-09-30 改 —— 有实测依据 ✓）
+    //
+    // ## 原来错在哪
+    //
+    // 原来 macOS 这一支写的是 `screenPerm == true` ✗ —— **只信 `CGPreflightScreenCaptureAccess()`** ✓。
+    // 而那个接口有两个要命的地方 ✓：
+    //   ① **结果被 macOS 按进程缓存** ✓ ⇒ 用户刚在系统设置里打开，进程内问它**还是旧答案** ✗
+    //      ⇒ 界面只能让人"重启Server服务端" ✓（用户为这件事专门问过："每次要删除重新启动应用，
+    //      这就是死局？"✓ —— 而这个"必须重启"里有相当一部分是**我们问错了对象** ✗✓）；
+    //   ② **它答不了"这个进程到底拿不拿得到画面"** ✗✓ —— 本仓自己实测过两件事同时成立 ✓：
+    //      系统设置里「AirControl」那条**是关的** ✓，而画面**真的采得到** ✓
+    //      —— 因为 macOS 把录屏授权算在**启动Server服务端的那个 App** 上（终端 / VS Code ✓）。
+    //      ⇒ **哪个 App 持有授权**，preflight 根本说不清 ✓，它只会照着"当前进程"去查 ✓。
+    //
+    // ## 为什么"抓成功"还不够，必须再查"整屏同色"
+    //
+    // 没权限时采集**不会抛异常** ✗✓ —— 它会降级到 AWT Robot ✓、**成功返回一张整屏同色的图** ✓
+    //（2026-09-30 实测 ✓：日志里写着"试抓的那一帧是整屏同色 —— 多半是缺屏幕录制权限" ✓）。
+    // ⇒ 只看"抓成功了吗"会把**一张黑屏报成 ✅** ✗✓ —— 而这正是 2026-09-25 在 Windows 上
+    //   已经修过一次的**同一个病** ✓（"Windows 上画面是黑的，而状态文件却写着 `screen ok`"✓）。
+    //
+    // ## 判据（与 `Capturers.select` 内部那条完全一致 ✓ —— 不另立一套 ✗）
+    //
+    // `Capturers.select(320)` **自己就会真抓一帧** ✓（抓不动直接抛 ✓）；这里再抓一帧专门查同色 ✓。
+    // 顺带把**理由**也一并带出来 ✓，界面上那一行就能说人话 ✓。
     val osName = System.getProperty("os.name").orEmpty()
+    val macScreenProbe: Pair<Boolean, String>? = if (osName.startsWith("Mac")) {
+        runCatching {
+            val sel = dev.aircontrol.daemon.screen.Capturers.select(320)
+            try {
+                val pixels = sel.capturer.capture()
+                if (dev.aircontrol.daemon.screen.Capturers.isUniform(pixels)) {
+                    // ⚠️ 同色**不等于**一定没权限 ✓（也可能真是一张空桌面 ✓）—— 所以话要说得像人话 ✓，
+                    //    不能一口咬定"你没授权" ✗（那正是用户抱怨过的"照着提示去开，发现早开好了"✓）。
+                    false to (
+                        "**抓得到画面，但整屏是一个颜色** —— 多半是**屏幕录制权限**没真的生效 ✓" +
+                            "（也可能桌面本来就是空的 ✓）。macOS 把这条授权算在**启动Server服务端的那个 App** 上" +
+                            "（比如「终端」或 VS Code ✓）—— 去 系统设置 → 隐私与安全性 → **屏幕录制** 里" +
+                            "**给那个 App 打勾** ✓；给完要**退出再启动**（已经跑着的进程拿不到新给的权限 ✓）。"
+                        )
+                } else {
+                    true to (
+                        "**画面真的能看到** ✓（已试抓一帧 ✓）。" +
+                            "⚠️ 系统设置里「AirControl」那条**可能是关的** ✓ —— 这**不代表**用不了 ✓：" +
+                            "macOS 把这条授权算在**启动Server服务端的那个 App** 上（终端 / VS Code ✓）。"
+                        )
+                }
+            } finally {
+                runCatching { sel.capturer.close() }
+            }
+        }.getOrElse { e ->
+            false to (
+                "**抓不到画面**：${e.message ?: e::class.simpleName}。" +
+                    "macOS 上两种采集后端都要「屏幕录制」权限 —— 去 系统设置 → 隐私与安全性 → 屏幕录制 里放行 ✓" +
+                    "（授权算在**启动Server服务端的那个 App** 上 ✓，给完要**退出再启动** ✓）。"
+                )
+        }
+    } else {
+        null
+    }
+    val screenOk = macScreenProbe?.first
+        ?: runCatching { dev.aircontrol.daemon.screen.defaultNativeCapturer(320) }.isSuccess
     // ⚠️⚠️ **"不知道"不许算成"已授权"** ✗✓（2026-09-26 修，用户实测 ✓）：
     // 用户原话："录屏与系统录音、辅助功能都没授权，但是服务端显示录屏授权了 ✓"。
     // 病根就在这一行：原来写的是 `screenPerm != false` ✗ ——
@@ -4513,11 +4574,8 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
     // `null != false` 是 `true` ✓ → 于是**每次问不出结果，都显示成"已授权"** ✗✓。
     // 现在：**只有正面确认（== true）才 ✅** ✓；`null`（不确定）走 ⚠️ + 让人点「重新检测」✓ ——
     // 这是**安全的方向** ✓（宁可让人多确认一次，也不能让人以为权限好了 ✗）。
-    val screenOk = if (osName.startsWith("Mac")) {
-        screenPerm == true
-    } else {
-        runCatching { dev.aircontrol.daemon.screen.defaultNativeCapturer(320) }.isSuccess
-    }
+    // ⚠️ `screenOk` 已经在上面那一段里算好了 ✓（macOS 走"真抓一帧"✓，别的平台照旧试建采集器 ✓）——
+    // 别再在这里写第二份 ✗：两份判断迟早分叉 ✓（这个仓在这类事上踩过不止一次 ✓）。
     return InputStateFile.InputState(
         clickOk = click.available,
         clickReason = click.reason,
@@ -4525,29 +4583,15 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
         textReason = text.reason,
         settingsUrl = if (click.available && text.available) null else server.permissionSettingsUrl(),
         screenOk = screenOk,
-        screenReason = when {
-            // ⚠️ **✅ 也要写一句解释** ✗✓（2026-09-26 加，用户实测 ✓）：
-            // 用户原话："系统上录屏与系统录音 AirControl **没有权限**，但是我们服务端却是**有权限**的状态 ✓"。
-            // 两件事**同时为真** ✓：系统设置里「AirControl」那条**是关的** ✓（截图 ✓），
-            // 而我们**真的采得到画面** ✓（实拍 1104 KB ✓）—— 因为 macOS 把录屏授权算在
-            // **启动执行端的那个 App** 上 ✓（实测：终端 / VS Code 那两条是开着的 ✓）。
-            // 所以 ✅ 那一行必须说清这件事 ✓，否则用户会以为我们在撒谎 ✗✓。
-            // （窗口把这段放进**悬停提示** ✓ —— 因为权限区按用户要求只显示一行小字 ✓。）
-            screenOk ->
-                "⚠️ 注意：系统设置里「AirControl」这条**可能是关的** ✓ —— 这**不代表**用不了 ✓。" +
-                    "macOS 把「录屏与系统录音」的授权算在**启动Server服务端的那个 App** 上 ✓" +
-                    "（比如「终端」或 VS Code ✓）；以**画面真的能看到**为准 ✓ —— 现在就是能看到的 ✓。"
-            // **不确定**这一档要说清楚 ✓：macOS 的授权是**按启动执行端的那个 App** 算的 ✓，
-            // 所以"系统设置里 AirControl 那条是关的"与"这个进程其实采得到"**可以同时成立** ✓✓
-            //（2026-09-26 实测：两个 API 在两种上下文里都返回 true ✓，实拍也都拿到了真画面 ✓）。
-            screenPerm == null ->
-                "**没问出结果** ✗ —— 不能确定录屏权限到底有没有 ✓。点「重新检测」再看一次 ✓。\n" +
-                    "⚠️ 另外：macOS 的授权是按**启动Server服务端的那个 App** 算的 ✓ —— " +
-                    "系统设置里「AirControl」那条**可能是关的** ✓，而这个进程其实采得到 ✓；" +
-                    "以**画面真的能看到**为准 ✓。"
+        // ⚠️ **macOS 那一份理由由探针给** ✓✓（2026-09-30 改 ✓）—— 它是**真抓一帧**得出的 ✓，
+        // 比下面那几支（靠被缓存的 preflight 推）都准 ✓，而且**抓不到 / 抓到同色 / 真看到**三种
+        // 情况的措辞它自己都写好了 ✓（见上面那段长注释 ✓）。
+        // 下面几支留给**其它平台** ✓（它们不走 TCC ✓，本来就没有"系统设置那一页"这回事 ✓）。
+        screenReason = macScreenProbe?.second ?: when {
+            screenOk -> "**画面真的能看到** ✓（已试建采集器并成功 ✓）。"
             else ->
-                "缺「录屏与系统录音」权限（**和「辅助功能」不是同一个** ✗）：" +
-                    "系统设置 → 隐私与安全性 → 屏幕录制 → 勾上 AirControl（给完要**重启Server服务端**才生效 ✓）"
+                "**建不起采集器** —— 这台机器上采集后端不可用 ✓。" +
+                    "（Windows / Linux 走的是各自的桌面会话权限，没有 macOS 那种「去系统设置里打勾」的步骤 ✓）"
         },
         screenSettingsUrl = if (screenOk) null else dev.aircontrol.daemon.screen.SCREEN_RECORDING_SETTINGS_URL,
     )
