@@ -75,3 +75,100 @@ post 之后的光标 ✓）。**RustDesk 的提示** ✓：它**移动光标用 
    "我现在不是从 .app 起的，权限会算在别的 App 头上" ✓ —— 而不是让用户去设置里对不上 ✗。
 3. **注入失败这条与权限无关** ✓（已用 `.app` 实测排除 ✓）—— 是我们调用链的 bug ✓，
    下一步用自二分定位 ✓。
+
+---
+
+## 8. 开通 Apple 开发者账号之后：签名与公证凭据怎么拿（脱敏记录 ✓ 2026-09-29）
+
+> ⚠️ **本节所有值都是占位符** ✓ —— 真实 Team ID / 密钥 / 密码**绝不写进仓库** ✗
+> （`references/`、`build/`、`*.p12`、`*.p8`、`AuthKey_*` 都不该出现在 `git status` 里 ✓）。
+
+### 8.1 为什么值得开（对 macOS 的直接好处）
+
+| | 自签名 / ad-hoc（默认 ✗） | **Developer ID ＋ 公证** ✓ |
+|---|---|---|
+| 重启、重建、升级后 | 可能**要重新授权** ✗（DR 里是 cdhash ✓） | ✅ 不用（DR 里是证书 ✓） |
+| Gatekeeper | "未验证开发者"，要右键打开 ✗ | ✅ 双击直接开 |
+| "开关亮着却黑屏"（`rc=5`） | 常见 ✗ | ✅ 不会 |
+
+### 8.2 开通（个人 Individual，$99/年）
+
+1. 前置：一个**开了双重认证**的 Apple ID ✓、法定姓名（英文/拼音 ✓）、英文地址 ✓、手机号 ✓、可付美元的卡 ✓（**App Store 余额不可用** ✗）；
+2. 打开 <https://developer.apple.com/programs/enroll/> ✓ ⇒ 登录 ✓ ⇒ Entity Type 选 **Individual** ✓；
+3. 填信息 ⇒ 同意协议 ⇒ **付款** ⇒ 等审核（通常 **24~48 小时** ✓）；
+4. 通过后：**Team ID** 在 <https://appstoreconnect.apple.com> → **Membership** ✓（10 位，形如 `ABCDE12345` ✓）。
+
+⚠️ 个人账号的 App Store **销售者名称 = 你本人姓名** ✓（想显示公司名要走 Organization ＋ D-U-N-S ✓）；
+⚠️ **每年续费** ✓（过期 ⇒ 证书失效、已上架 App 下架 ✗）。
+
+### 8.3 签名证书（Developer ID Application）
+
+```
+Xcode → Settings…(⌘,) → Accounts → 左下 + → Apple ID → 登录（密码 + 双重认证，只能本人输 ✓）
+   → 选中你的 Team → Manage Certificates… → 左下 + → Developer ID Application ✓
+```
+
+导出给构建机 ✓：
+
+```bash
+# 钥匙串访问 → 右键那条证书 → 导出 → 存成 .p12（设一个导出密码 ✓）
+security import AirControl-DeveloperID.p12 -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign
+security find-identity -v -p codesigning          # 应能看到 "Developer ID Application: 你的名字 (ABCDE12345)"
+rm -f AirControl-DeveloperID.p12                  # ⭐ 导入后立刻删掉临时文件 ✓
+```
+
+校验：
+
+```bash
+codesign -dv --verbose=2 AirControl.app | grep -E "Authority|TeamIdentifier"   # 不再是 adhoc ✓
+spctl -a -vv AirControl.app                                                    # 公证后应写 Notarized Developer ID ✓
+```
+
+### 8.4 公证（notarize）两种凭据（**都可单独撤销** ✓，比账号密码安全 ✓）
+
+**A. App Store Connect API Key（推荐 ✓ 适合 CI ✓）**
+<https://appstoreconnect.apple.com> → Users and Access → Integrations → App Store Connect API → `+`
+⇒ 下载 `.p8`（**只能下一次** ✗）＋ 记下 **Key ID** 与 **Issuer ID** ✓，放到：
+
+```
+~/.appstoreconnect/private_keys/AuthKey_XXXXXXXXXX.p8     # chmod 600 ✓，目录 700 ✓
+```
+
+```bash
+xcrun notarytool submit AirControl-Server-macOS-Apple-Silicon-v0.2.3.dmg \
+  --key ~/.appstoreconnect/private_keys/AuthKey_XXXXXXXXXX.p8 \
+  --key-id XXXXXXXXXX --issuer 00000000-0000-0000-0000-000000000000 \
+  --wait
+xcrun stapler staple AirControl-Server-macOS-Apple-Silicon-v0.2.3.dmg
+```
+
+**B. App 专用密码（更省事 ✓）**
+<https://appleid.apple.com> → 登录与安全 → App 专用密码 → 生成 ✓（形如 `abcd-efgh-ijkl-mnop` ✓）
+
+```bash
+xcrun notarytool store-credentials aircontrol-notary \
+  --apple-id "you@example.com" --team-id ABCDE12345 --password "abcd-efgh-ijkl-mnop"
+xcrun notarytool submit <文件> --keychain-profile aircontrol-notary --wait
+xcrun stapler staple <文件>
+```
+
+### 8.5 泄露了怎么办（都能补救 ✓，但代价不同 ✗）
+
+| 泄露的东西 | 怎么处理 | 影响面 |
+|---|---|---|
+| **API Key / App 专用密码** | 后台**一键撤销重建** ✓ | ⭐ 不影响任何已发布的 App ✓ |
+| **Developer ID 证书（.p12 ＋ 密码）** | 证书页 **Revoke** ⇒ 重新生成 ⇒ 重签重发 ✓ | ⚠️ 吊销会让**尚未安装**的用户联网校验失败 ✗ ⇒ 尽快轮换 ✓，别只删不换 ✗ |
+| Apple ID 密码 | 立刻改密码 ✓（会踢掉所有会话 ✓） | 双重认证下风险有限 ✓，但别把密码交给任何工具 ✗ |
+
+### 8.6 本项目现状（如实记 ✓）
+
+- `scripts/pack-daemon-jpackage.sh`：已接**优先序**——`AIRCONTROL_CODESIGN_IDENTITY` ✓ → 钥匙串里的 `AirControl Local`（自签名 ✓）→ 都没有才退回 **ad-hoc** ✓（默认行为不变 ✓）；
+- ⏭ **待接**：有 Developer ID 时走它 ＋ 自动 `notarytool submit` ＋ `stapler staple`（判据：`spctl -a -vv` 打出 `Notarized Developer ID` ✓）；
+- ⏭ **待接**：iOS 目标（本仓目前**没有** iOS target ✗ —— 见 `docs/roadmap.md` 的对应条目 ✓）。
+
+### 8.7 绝对不要做 ✗（这一节是给未来的自己和 AI 看的）
+
+1. 别把任何密钥/密码/Team ID 写进仓库、写进命令行历史、写进截图 ✗；
+2. 别让别人（包括 AI）替你输 Apple ID 密码 ✗ —— 需要登录时，**本人输** ✓；
+3. 别用"第三方签名服务"当发布渠道 ✗（那类靠系统漏洞 ✓，随时失效 ✓）；
+4. 别在 `.p12` 导出后忘了删 ✓（脚本里已经有 `rm` ✓，人工操作时也要记得 ✓）。
