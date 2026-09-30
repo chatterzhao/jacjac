@@ -159,6 +159,11 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 （`AirTerminalEvent` 才有 `modifiers` ✓，`AirScreenEvent` 没有 ✓）⇒ 已归位到 `terminal/` ✓。
 
 **落地位置**：`shared/src/commonMain/kotlin/dev/aircontrol/app/{screen,terminal}/`
+—— 两个包各有：**协议/消息** ✓、**连接**（Ktor ✓）、**状态机** ✓。
+
+**⇒ iOS 原生视图现在已经"干净"了** ✓✓：`AirScreen.m` / `AirTerminal.m` 里
+**没有 socket ✗、没有协议解析 ✗、没有状态机 ✗** —— 只剩**把像素画出来** ＋ **把事件收上来** ✓，
+正是官方文档给原生 View 的定位 ✓。
 —— `ScreenProtocol`（帧解析，与执行端 `pack()` 逐字一致）、`ScreenInputMessages`、
 `StickyModifiers`、`ScreenGeometry`、`ScreenChannel`（连接本身）。
 判据由单测钉住 ✓：`ScreenProtocolTest`（10 条，含**大端**、**0 块帧是心跳不是坏帧**、
@@ -171,10 +176,10 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 | 部分 | 状态 |
 |---|---|
 | iOS `AirScreen` 的帧解析 / 输入消息 / 归一化几何 | ✅ 已改调共有层，**画面实测照常** |
-| iOS `AirScreen` 的**连接**（仍 `NSURLSession`） | ⏳ 待改用 `ScreenChannel` |
+| iOS `AirScreen` 的**连接** | ✅ 已改用 `ScreenChannel`（Ktor）|
 | iOS `AirTerminal` 的**转义剥离 / 行缓冲 / UTF-8 跨帧 / 回车覆写** | ✅ 已搬入 `TerminalBuffer` 并接上，**终端实测正常**（含中文）|
 | iOS `AirTerminal` 的**修饰键状态机 / 按键表 / Ctrl 映射** | ✅ 已搬入 `terminal/TerminalKeys.kt` 并接上，**CTRL 高亮实测** |
-| iOS `AirTerminal` 的**连接**（仍 `NSURLSession`） | ⏳ 待改用共有通道 |
+| iOS `AirTerminal` 的**连接** | ✅ 已改用 `TerminalChannel`（Ktor），**终端实测正常**；视图里再无 socket |
 | Android 侧对应的两份 | ⏳ 待改并删旧 |
 | 终端 ANSI 渲染模型（iOS 一份、Android 靠 Termux 一份） | ⏳ 待收进共有层 |
 

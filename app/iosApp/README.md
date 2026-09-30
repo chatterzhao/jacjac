@@ -67,6 +67,32 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## ✅✅ 2026-09-30 第三十四轮：**iOS 原生视图彻底"干净"了 —— 两个视图里都没有 socket** ✓✓✓
+
+新建 **`shared/commonMain/…/terminal/TerminalChannel.kt`** ✓ —— 与 `ScreenChannel` 同一个模式 ✓：
+
+| | 之前 ✗ | 现在 ✓ |
+|---|---|---|
+| `/term` 的连接 | `AirTerminal.m` 自己开 `NSURLSessionWebSocketTask` | **`TerminalChannel`（Kotlin ＋ Ktor）** |
+| URL / 凭据 / 重连 | 视图里手写 | 全在共有层 |
+| 发按键字节 | 视图直接 `sendMessage:` | `[_channel sendBytes:]` |
+
+**`grep NSURLSession AirTerminal.m` ⇒ 0** ✓✓（与上一轮的 `AirScreen` 一样 ✓）。
+
+**实测判据** ✓✓：往 tmux 打一条 —— 应用里显示
+```
+echo "终端的连接也搬进共有层了 ✓"
+终端的连接也搬进共有层了 ✓
+```
+
+### ⇒ iOS 原生视图的最终形态
+
+`AirScreen.m` / `AirTerminal.m` 里现在**没有 socket ✗、没有协议解析 ✗、没有状态机 ✗** ——
+只剩**把像素画出来** ＋ **把事件收上来** ✓，正是官方 `expand-native-ui.md` 给原生 View 的定位 ✓。
+
+⚠️ 记一个小瑕疵 ✓（两个通道都有 ✓）：凭据从"一次性码"换成"令牌"时会**短暂连两次** ✓
+（旧通道 `disconnect` 与新通道 `connect` 有一点竞态 ✓）—— 功能无碍，值得收一下 ✓。
+
 ## ✅ 2026-09-30 第三十三轮：**终端的显示逻辑也搬进共有层** ✓✓✓
 
 这一轮把 `AirTerminal.m` 里**自己写的那一整套**删掉了 ✗ ——

@@ -6,8 +6,12 @@
 ///    那是下一步 ✓。剥掉至少让文字是干净的 ✓，而不是满屏 `[0m` ✓。
 @implementation AirTerminal {
     UITextView *_text;
-    NSURLSession *_session;
-    NSURLSessionWebSocketTask *_ws;
+    /// ⚠️⚠️ **连接本身在共有层** ✓✓（2026-09-30 拽回来 ✓）——
+    /// 这个视图**不再自己开 socket** ✗：URL、握手、收字节、重连全在 `TerminalChannel`（Kotlin ✓）。
+    /// 视图只剩两件事 ✓：**把字节喂给显示缓冲**、**把按键字节发出去** ✓。
+    SharedTerminalChannel *_channel;
+    /// **连接身份 ＝ 地址 ＋ 凭据** ✓（只比地址不够 ✗ —— 令牌后到时不会重连 ✓，踩过 ✓）。
+    NSString *_connectionKey;
     NSString *_host, *_deviceId, *_token, *_pin;
     NSInteger _port;
     BOOL _wantConnectedOnce;
@@ -110,13 +114,13 @@
 }
 
 - (void)p_sendBytes:(const uint8_t *)bytes length:(NSUInteger)len {
-    if (_ws == nil) return;
+    if (bytes == NULL || len == 0) return;
     NSData *raw = [NSData dataWithBytes:bytes length:len];
-    // 修饰键在这里生效 ✓（`key` 与键盘打字**共用这一条出口** ✓ ⇒ 一处接上，两处都生效 ✓）
+    // 修饰键在**唯一出口**生效 ✓（`key` 与键盘打字共用 ✓ ⇒ 一处接上、两处都生效 ✓）
     NSData *d = [self p_applyModifiersToBytes:raw];
-    if (d != raw) [self p_consumeSticky];     // 一次性修饰键用完即清 ✓（锁定的保持 ✓）
-    [_ws sendMessage:[[NSURLSessionWebSocketMessage alloc] initWithData:d]
-   completionHandler:^(NSError *e) { if (e) [self p_status:[NSString stringWithFormat:@"发送失败：%@", e.localizedDescription]]; }];
+    if (d != raw) [self p_consumeSticky];
+    // **发也在共有层** ✓（它知道连接状态 ✓）
+    [_channel sendBytes:ACKotlinBytesFromData(d)];
 }
 
 #pragma mark - 属性（连哪台机器）
@@ -162,57 +166,39 @@
 
 - (void)p_maybeConnect {
     if (_host.length == 0 || _port <= 0) return;
-    // 凭据：**令牌或一次性码**，有一个就行 ✓（与 Android 版同一条规矩 ✓ ——
-    // 只认 pin 的话，配对过的机器重连（pin 为空）会永远连不上 ✗，那边实测踩过 ✓）。
     if (_token.length == 0 && _pin.length == 0) return;
-    if (_ws != nil) return;                     // 已经连了就别重复开 ✗（Kuikly 会反复设 prop ✓）
 
-    NSString *url = [NSString stringWithFormat:
-        @"ws://%@:%ld/term?pin=%@&cols=80&rows=24&deviceId=%@&token=%@",
-        _host, (long)_port,
-        [_pin stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet] ?: @"",
-        [_deviceId stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet] ?: @"",
-        [_token stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet] ?: @""];
-    [self p_status:[NSString stringWithFormat:@"正在连终端 %@:%ld…", _host, (long)_port]];
-    [self p_note:[NSString stringWithFormat:@"开始连 %@:%ld…", _host, (long)_port]];
+    NSString *key = [NSString stringWithFormat:@"%@:%ld|pin=%@|token=%@", _host, (long)_port, _pin ?: @"", _token ?: @""];
+    if ([key isEqualToString:_connectionKey] && _channel != nil) return;
+    [_channel disconnect];
+    _connectionKey = key;
 
-    _session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration];
-    _ws = [_session webSocketTaskWithURL:[NSURL URLWithString:url]];
     [self p_note:[NSString stringWithFormat:@"连 %@:%ld/term（凭据：%@）…", _host, (long)_port,
                                             _token.length ? @"令牌" : @"一次性码"]];
-    [_ws resume];
-    [self p_receiveLoop];
-    // ⚠️ 连接是否成功，靠**收到的第一帧**来判断 ✓ —— `resume` 不告诉你握手成没成 ✗
-    //（Android 版那边也是这个结论 ✓）。
+    __weak typeof(self) weakSelf = self;
+    _channel = [[SharedTerminalChannel alloc]
+        initWithHost:_host port:(int32_t)_port pin:_pin ?: @""
+            deviceId:_deviceId ?: @"" token:_token ?: @""
+                cols:80 rows:24
+             onBytes:^(SharedKotlinByteArray *b) {
+                 // ⚠️ **原样把字节交下去** ✗✓ —— 这里**不解码** ✓（汉字可能被分帧劈开 ✓，
+                 //    等齐是 `TerminalBuffer` 的事 ✓）。⚠️ block 在**共有层协程线程**上被调 ✓
+                 //    ⇒ 转成 NSData 后**跳主线程**再碰 UIKit ✓。
+                 __strong typeof(weakSelf) self = weakSelf;
+                 if (self == nil) return;
+                 NSData *d = ACDataFromKotlinBytes(b);
+                 [self p_appendBytes:d];
+             }
+            onStatus:^(SharedTerminalChannelStatus *st) {
+                __strong typeof(weakSelf) self = weakSelf;
+                if (self == nil) return;
+                // 只记日志 ✓ —— 别拿它刷界面提示 ✗（页面那边的状态会被普通状态打回 ✓，踩过 ✓）
+                [self p_note:[NSString stringWithFormat:@"通道状态：%@", st.name]];
+            }];
+    [_channel connect];
 }
 
-- (void)p_receiveLoop {
-    __weak typeof(self) weakSelf = self;
-    NSURLSessionWebSocketTask *task = _ws;   // 同 AirScreen：回调要先认领「这是我这条」
-    [task receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage *msg, NSError *err) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (self == nil) return;
-        // 换了 socket 之后，**旧 socket 的取消回调**会异步到 --
-        // 不认领就会把新连接一起关掉（AirScreen 上实测撞到过，那边注释更详细）。
-        if (task != self->_ws) return;
-        if (err != nil) {
-            [self p_note:[NSString stringWithFormat:@"socket 出错：%@", err.localizedDescription]];
-            [self p_status:[NSString stringWithFormat:@"终端断开：%@", err.localizedDescription]];
-            [self p_closeSocket];
-            return;
-        }
-        // ⚠️ **原样把字节交下去** ✗✓ —— 自己不解码 ✓（解码要跨帧等齐 ✓，那是共有层的事 ✓）。
-        NSData *data = nil;
-        if (msg.type == NSURLSessionWebSocketMessageTypeData) {
-            data = msg.data;
-        } else if (msg.type == NSURLSessionWebSocketMessageTypeString) {
-            data = [msg.string dataUsingEncoding:NSUTF8StringEncoding];
-        }
-        [self p_note:[NSString stringWithFormat:@"收到一帧 %lu 字节", (unsigned long)data.length]];
-        if (data.length) [self p_appendBytes:data];
-        [self p_receiveLoop];                   // 递归收下一帧 ✓
-    }];
-}
+
 
 - (void)p_note:(NSString *)line {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -241,11 +227,7 @@
     });
 }
 
-- (void)p_closeSocket {
-    [_ws cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:nil];
-    _ws = nil;
-    _wantConnectedOnce = NO;
-}
+
 
 - (void)p_status:(NSString *)text {
     // 用页面传下来的回调 ✓（不是"发事件" ✗ —— 见 `AirScreen` 的 setProp 注释 ✓）。
@@ -298,6 +280,9 @@
     return ACDataFromKotlinBytes(out);
 }
 
-- (void)dealloc { [self p_closeSocket]; }
+- (void)dealloc {
+    // 视图没了 ⇒ 断掉共有通道 ✓（连接的生命周期归视图管 ✓，但**连接本身**在共有层 ✓）
+    [_channel disconnect];
+}
 
 @end
