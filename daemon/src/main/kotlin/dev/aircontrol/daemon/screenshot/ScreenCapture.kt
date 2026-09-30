@@ -122,13 +122,42 @@ object ScreenCapture {
             // ⇒ 改成**带超时** ✓：超时就当"采集不可用" ✓ ——
             //   和上面那条 headless 分支**同一个处理方式** ✓（说清楚原因、别的功能照常 ✓）。
             //   宁可屏幕功能不可用，也不能让执行端起不来 ✓。
+            val t0 = System.nanoTime()
             runCatching { f.get(20, java.util.concurrent.TimeUnit.SECONDS) }
+                .onSuccess {
+                    // ⚠️ **把实测耗时打出来** ✗✓（2026-09-30 ✓）——
+                    // 原来只在超时那条路上出声 ✓，于是"到底几秒"永远是个谜 ✓。
+                    // 实测这台机器是 **29 秒** ✓（三次都是 ✓）⇒ 20 秒的预算太小了 ✓。
+                    val ms = (System.nanoTime() - t0) / 1_000_000
+                    System.err.println("[daemon] 屏幕采集预热用了 ${ms}ms ✓")
+                }
                 .onFailure { e ->
                     if (e is java.util.concurrent.TimeoutException) {
-                        System.err.println("[daemon] ⚠️ 屏幕采集预热超过 20 秒没返回 —— 当作【采集不可用】✓")
+                        val ms = (System.nanoTime() - t0) / 1_000_000
+                        // ⚠️⚠️ **超时 ≠ 没有图形界面** ✗✓（2026-09-30 修 ✓）
+                        //
+                        // 原来这里写的是 `headlessDetected = true` ✗ ——
+                        // 于是**"采得慢"被记成了"这台机器没有桌面"** ✓，
+                        // 而后果是**手机那边显示「没有图形界面」、根本不去开画面通道** ✗
+                        // ⇒ **"屏幕视图总是连不上"** ✓（用户第 7 条的形状 ✓）。
+                        //
+                        // ⚠️ 而**同一个函数里其实已经有正确的机制** ✓：
+                        // 上面那个 `runAsync { … }` **还在跑** ✓ —— 它采完会自己
+                        // `headlessDetected = false` ✓（真没桌面时则走 headless 分支置真 ✓）。
+                        // ⇒ **这里【不该抢答】** ✗✓：把判断留给它 ✓。
+                        //
+                        // 实测（这台机器，三次）：预热要 **29~30 秒** ✓ ⇒ **20 秒必然超时** ✗
+                        // ⇒ 原来那个写法**每次启动都把屏幕功能误判成不可用** ✗✓。
+                        System.err.println(
+                            "[daemon] 屏幕采集预热超过 20 秒还没返回（已等 ${ms}ms）—— " +
+                                "**先不当它没有桌面** ✓，让它继续采 ✓"
+                        )
                         System.err.println("[daemon]   终端、命令、会话、审批都不受影响，照常能用 ✓。")
-                        System.err.println("[daemon]   常见原因：这台机器没有图形界面、或屏幕录制权限没给到位 ✓。")
-                        headlessDetected = true
+                        System.err.println(
+                            "[daemon]   采完了会自己定：真采到画面就当【可用】✓、" +
+                                "真没图形界面才标【不可用】✓（两者都会打日志 ✓）。"
+                        )
+                        // ⚠️ **不要在这里写 `headlessDetected = true`** ✗✓
                     } else {
                         System.err.println("[daemon] 屏幕采集预热异常（不影响终端）：$e")
                     }
