@@ -3231,3 +3231,65 @@ vif({ ctx.connected &&  ctx.controlsOpen }) { …「收起」… { ctx.controlsO
 ⚠️ **仍然没验的** ✗：**"真有桌面时画面里的内容"** —— 那要一台**有图形界面**的执行端 ✓
 （本机那个正式的在跑 ✓ 但它是给用户用的 ✓；**要验得另起一个有桌面的实例** ✓，**下一轮可以做** ✓）。
 
+---
+
+## 2026-09-30 Kuikly 架构审计（**按官方口径逐条核过 ✓** —— 结论：**干净** ✓✓）
+
+### 用的是什么判据 ✓
+
+装了官方那份 `kuikly-architecture` skill ✓（它是一张"**选哪个机制**"的索引 ✓，
+判据一律以官方 13 篇 skill 与 `docs/DevGuide/*` 为准 ✓）。它的**一句话判据**是 ✓：
+
+> **不含平台类型（UIKit / Android View / NSUserDefaults…）的代码，就不该待在平台侧** ✓
+> ⇒ 放 `commonMain` ✓；平台侧最终只留 **把像素画出来** ✓ ＋ **把手指/键盘事件收上来** ✓。
+
+### 审计一：平台源集里有没有"纯逻辑漏在外面" ✗ ✓
+
+**判据用的是**：**平台文件里的声明，`commonMain` 有没有对应的 `expect`** ✓
+（**有 ⇒ 它是 `actual` ⇒ 天然合法** ✓；**没有 ⇒ 才可疑** ✗）。
+
+```
+commonMain 里的 expect 共 26 个 ✓
+androidMain 13 个文件、iosMain 14 个文件 —— 每个文件的 actual 都对得上 ✓
+只有 3 个文件"没有任何 actual" ✓，而它们都是合法的平台专有件 ✓：
+  · AirControlService.kt（Android）—— 一个 Service ✓，平台专有 ✓
+  · DeepLinkIOS.kt（iOS）—— deliverDeepLinkFromHost ✓
+  · MainThread.ios.kt（iOS）—— onMainThread ✓
+  ⇒ 后两个是【线程桥】✓ —— skill 里明确写着"线程桥必须留平台侧"✓（iOS 要 Kuikly 自己的 context 线程 ✓）
+```
+
+### 审计二：那五套 `Bridge` ＋ 手动注册 ✓
+
+skill 把这条列为**本仓偏离** ✗（**`object XxxBridge { var launcher }` 没有 `moduleName` 那种契约** ✓
+⇒ **宿主漏注册就【静默无效】** ✗✓ —— **实测：iOS 侧曾经从未注册** ✓）。
+**这一轮把五套逐个查了一遍** ✓：
+
+| Bridge | Android | iOS |
+|---|---|---|
+| `ScanBridge` | ✓ | **✓ `ScanHost.swift:40`**（还打日志确认 ✓）|
+| `ImageBridge` | ✓ | **✓ `ImagePickHost.swift:33`**（同一份注释里记着"iOS 从来没注册过 ✗"⇒ 已修 ✓）|
+| `UploadBridge` | **✓ `KuiklyRenderActivity:281`** | **✓ `UploadHost.swift:35`**（同样记着"iOS 从来没注册过"✓）|
+| `NotifyBridge` | **✓ `:275`** | **不需要** ✓ —— iOS 那条走的是 `actual askNotificationPermissionIfNeeded` ✓（真 `UNUserNotificationCenter` ✓）|
+| `ClipboardBridge` | **✓ `:279`** | **不需要** ✓ —— 走 `actual copyToClipboard` ✓ |
+
+**⇒ 五套全都有落点** ✓✓。**而且 `ConsolePage.kt:3535` 用了 `UploadBridge.hostNote`** ✓ ——
+**没有宿主注册时，界面会如实说** ✓（**这正是给 Bridge 那套"静默无效"打的补丁 ✓**）。
+⇒ **它的性质仍是"该收拢、不紧急"** ✓（**改成 Module 会"响亮地失败"而不是静默 no-op** ✓），**但不是当前的窟窿** ✓。
+
+### ⚠️ 审计方法上的一条教训（**我自己先踩了一下** ✗✓）
+
+第一版探测器是**正则找平台类型**（`android.` / `androidx.` / `UIKit` / `platform.Foundation`…）✓，
+结果报了 5 个"零平台类型 ⇒ 可疑" ✗ —— **其中 `Digest.android.kt` / `Digest.ios.kt` 是假警报** ✗✓：
+```
+Digest.android.kt  用 java.security.MessageDigest   ← 我的正则没覆盖 java.security ✗
+Digest.ios.kt      用 platform.CoreCrypto.CC_SHA256 ← 我的正则只找了 platform.Foundation/UIKit ✗
+```
+**而那一对的注释写得很足** ✓（**为什么用 CommonCrypto 而不是 CryptoKit** ✓ —— CryptoKit 是 Swift 框架 ✓、
+Kotlin/Native 的 cinterop 看不到它 ✓；**空输入那个坑** ✓ —— `addressOf(0)` 在空数组上会抛 ✓）。
+
+**⇒ 教训** ✓：**"找类型名"这种正则审计会漏** ✗✓ ——
+**更稳的判据是"这个平台声明有没有对应的 `expect`"** ✓（**结构性判据 > 字符串判据** ✓）。
+**⇒ 而"同名两文件行数差一倍"这条启发式也差点骗了我** ✗✓（13 行 vs 37 行看着像"只改了一边" ✓）——
+**但它其实只是"Android 一行、iOS 要处理 cinterop"** ✓。
+**⇒ 启发式只能用来【挑出要读的文件】✓，不能用来【下结论】✗** ✓。
+
