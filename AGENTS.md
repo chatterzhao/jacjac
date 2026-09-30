@@ -49,14 +49,23 @@ bash scripts/check-all.sh          # 独占跑（别和 gradle 并行）；❌ �
 `scripts/prune-releases.sh 3 --dry-run`）。⚠️ **只删 Release ÷ 不删 tag**（tag 不占空间，源码历史留着）。
 （那天清理时 GitHub 上已经堆了 **82 个** —— 靠人记着删一定会忘，所以它必须自动。）
 
-发版前**必须**改三处版本号 + 写 CHANGELOG：
+发版前**必须**改版本号 + 写 CHANGELOG。**别手改** ✗ —— 用现成的脚本 ✓：
+
+```bash
+bash scripts/bump-version.sh <版本号>   # 一次改全（改完跑 check-version-parity.sh 复核 ✓）
+```
+
+⚠️ **本文件原来在这里列了三处路径，其中 `client/src/main/.../AirMessage.kt` 已经不存在了** ✗✓
+（2026-09-30 核对 ✓）。**版本号现在只有两处** ✓：
 
 ```
-app/shared/.../protocol/AirMessage.kt:     CLIENT_VERSION
-client/src/main/.../protocol/AirMessage.kt: CLIENT_VERSION
-daemon/src/main/.../protocol/AirMessage.kt: DAEMON_VERSION
+app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt:  CLIENT_VERSION
+daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt:         DAEMON_VERSION
 dist/public-repo/CHANGELOG.md              ← App「检查更新」唯一能看到的内容
 ```
+
+⇒ **判据交给守卫** ✓（`scripts/check-version-parity.sh` ✓，已接进 `check-all.sh` ✓）——
+**别再往文档里抄路径** ✗：抄一次就会过期一次 ✓（这份就是活证据 ✓）。
 
 ## 4. 几件容易踩的（**都真踩过**）
 
