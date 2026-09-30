@@ -40,7 +40,57 @@ xcodebuild -project iosApp.xcodeproj -scheme iosApp \
 | 6 | 部署目标合法 | 14.1 → **15.0** ✓（Xcode 27 的下限是 15.0 ✓） |
 | 7 | Kuikly 的模块被编出来了 | `DerivedData/…/OpenKuiklyIOSRender.build` ＋ `.modulemap` ＋ `.o` 都在 ✓ |
 
-## 当前卡点（**下一轮从这儿接着做** ✗）
+## 🔴 起不来的真因（2026-09-30 查清 ✓✓）—— **两侧 Kuikly 版本错配**
+
+**症状** ✓：构建 ✓、安装 ✓、图标都在主屏上 ✓，**一启动就闪回主屏** ✗。崩溃报告说：
+
+```
+*** Terminating app due to uncaught exception 'NSInternalInconsistencyException',
+    reason: 'entry未实现该方法，请check下entry文件'
+  KuiklyRenderFrameworkContextHandler.m:84
+    ← KuiklyRenderCore initWithRootView:contextCode:contextParam:param:
+```
+
+**查法（这条链值得记 ✓）**：
+① 那句话在 Kuikly 源码里是 `NSAssert([_coreEntryInstance respondsToSelector:@selector(callKotlinMethodMethodId:…)]` ✓
+  —— 意思是"**入口实例拿到了 ✓，但它不响应这个方法**" ✗；
+② 往上读，实例来自 `entryClassWithFrameworkName:` ✓，它按名字去 `NSClassFromString` ✓，
+   找不到就 log 一句 `framework:%@ 名字错误，找不到对应 **KuiklyKotlinCoreEntry**` ✓；
+③ 于是去**看我这个框架到底导出了什么类名** ✓（`nm -gU Shared.framework/Shared | grep OBJC_CLASS` ✓）：
+
+```
+_OBJC_CLASS_$_SharedKuiklyCoreEntry        ← 我这边生成的 ✓
+```
+
+**⇒ 两边差一个词** ✗✓：
+
+| 侧 | 版本 | 类名 |
+|---|---|---|
+| Gradle 侧（**生成** entry 的那个 ✓） | `2.24.0-2.1.21` | `Shared` + `Kuikly` + `CoreEntry` ✗ |
+| SPM 侧（渲染器**要找**的那个 ✓） | `2.26.0` | `Shared` + `Kuikly` + **`Kotlin`** + `CoreEntry` ✗ |
+
+**⇒ 真因：KSP 生成的入口类名在某个版本上改过**（`KuiklyCoreEntry` → `KuiklyKotlinCoreEntry` ✓），
+而**本项目两条线用了不同版本** ✗：
+Gradle/Maven 侧还停在 **2.24.0** ✓（当初就是为了避开升级 ✓），
+SPM 侧按"必须 ≥2.26.0"取了 **2.26.0** ✓ ⇒ **一个用旧名字生成、一个按新名字去找** ✗✓。
+
+⚠️ **这也正是「走 SPM 必须 ≥2.26.0」那条备注背后的真东西** ✓ ——
+原来只记着"那版修了 SPM release 构建错误" ✓，**现在知道它还改了入口类名** ✓✓。
+
+### 下一轮的做法（二选一 ✓，推荐前者 ✓）
+
+① **把 Gradle 侧升到 2.28.0-2.1.21** ✓（最新 ✓，前面已经逐个制品核实过 HTTP 200 ✓）
+   —— 然后**必须重跑 Android** ✗：137 条单测 ＋ APK 构建都要绿 ✓
+   （Kuikly 版本是**全局**的 ✓，升了 Android 那边一起变 ✓，**不能只顾 iOS** ✗）。
+② 把 SPM 侧降到 2.24.0 ✗ —— **不可行** ✗：2.24.0 那版 SPM 接进来 release 构建编不过 ✓
+   （正是当初定"必须 ≥2.26.0"的原因 ✓）。
+
+⚠️ **升完记得回来验这一条** ✓：`nm -gU Shared.framework/Shared | grep OBJC_CLASS | grep Kuikly`
+应当出现 **`SharedKuiklyKotlinCoreEntry`** ✓（带 `Kotlin` ✓）。
+
+## 历史卡点（已解决 ✓，留作记录）
+
+### SPM 与 CocoaPods 在头文件上的那道沟
 
 ```
 iosApp/KuiklyRenderViewController.m:13:9:

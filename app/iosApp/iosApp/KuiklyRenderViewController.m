@@ -10,8 +10,16 @@
 @import OpenKuiklyIOSRender;
 #import "KuiklyRenderViewController.h"
 #import "UINavigationController+FDFullscreenPopGesture.h"
-#import <OpenKuiklyIOSRender/KuiklyRenderViewControllerBaseDelegator.h>
-#import <OpenKuiklyIOSRender/KuiklyRenderContextProtocol.h>
+// ⚠️⚠️ **原来这里还有两行 `#import <OpenKuiklyIOSRender/某某.h>`，2026-09-30 删掉了** ✗✓
+//
+// 它们**本来就是多余的** ✓：上面那句 `@import OpenKuiklyIOSRender;` 已经把整个模块
+//（连同 `KuiklyRenderViewControllerBaseDelegator` / `KuiklyRenderContextProtocol` 这些声明 ✓）
+// 全引进来了 ✓ —— 再写一遍 `<模块/头.h>` 只是重复 ✓，而且在 **SPM 下必然失败** ✗✓：
+// 那种写法在模块外是**按路径**解析的 ✓，而 SPM 生成的是 umbrella modulemap ✓、
+// **根本没有** `OpenKuiklyIOSRender/` 这个目录 ✗（详见 app/iosApp/README.md「当前卡点」✓）。
+//
+// ⇒ 结论 ✓：**SPM 接入时，模块内的头不要用 `<模块/头.h>` 那种写法** ✗ ——
+//   一句 `@import 模块名;` 就够 ✓（CocoaPods 时代能那么写，是因为它把头摆成了真目录 ✓）。
 
 #define HRWeakSelf __weak typeof(self) weakSelf = self;
 @interface KuiklyRenderViewController()<KuiklyRenderViewControllerBaseDelegatorDelegate>
@@ -95,8 +103,21 @@
 
 - (void)fetchContextCodeWithPageName:(NSString *)pageName resultCallback:(KuiklyContextCodeCallback)callback {
     if (callback) {
-        // 返回对应framework名字
-        callback(@"shared", nil);
+        // ⚠️⚠️ **这里返回的是「框架名」，必须与 Gradle 侧的 `baseName` 一字不差** ✗✓
+        //（2026-09-30 修 —— 这是 iOS 起不来的真因 ✓）。
+        //
+        // 现场 ✓：照样板写 `@"shared"`（小写 ✓）⇒ 启动直接崩 ✓：
+        //     *** Terminating app due to uncaught exception 'NSInternalInconsistencyException',
+        //         reason: 'entry未实现该方法，请check下entry文件'
+        //     栈：KuiklyRenderFrameworkContextHandler initWithContext:contextParam:
+        //         ← KuiklyRenderCore initWithRootView:contextCode:contextParam:param:
+        // ⇒ **Kuikly 拿这个名字去找入口类** ✓，找不到就抛这句 ✓。
+        //
+        // ⚠️ 样板那边为什么是小写 ✓：它的 Podfile 写的是 `pod 'shared'` ✓，
+        //    框架名就是小写 `shared` ✓；而本项目的 `baseName = "Shared"`（大写 ✓，
+        //    见 `app/shared/build.gradle.kts` ✓）⇒ **这里必须跟着大写** ✓。
+        // ⇒ 两边改名时**要一起改** ✗（Gradle 的 baseName ✓ ↔ 这一行 ✓ ↔ Swift 的 `import` ✓）。
+        callback(@"Shared", nil);
     }
 }
 
