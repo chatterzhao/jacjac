@@ -360,6 +360,53 @@ final class AirControlUITests: XCTestCase {
         settled.lifetime = .keepAlways
         add(settled)
 
-        XCTAssertEqual(app.state, .runningForeground, "点了连接之后不许崩 ✗")
+        // ── 进「画面（屏幕）」视图 ✓（2026-09-30 加 ✓）────────────────────────
+        //
+        // ## 路径是【读源码】找到的 ✓（不是猜的 ✗）
+        //
+        // `ConsolePage.kt` 里有一行「**视图**」✓（`:1068` ✓），放着三个 `toggleChip` ✓：
+        //   `toggleChip("终端", …)` ✓ ／ `toggleChip("屏幕", active = { ctx.showScreen }, …)` ✓
+        //   （点完会 `ctx.controlsOpen = false` —— 注释写着"选完就收面板 ✓"）
+        // ⇒ **要进画面，就是"开控制面板 → 点「屏幕」"** ✓。
+        //
+        // ## 这一轮【只做"开面板 + 拍"】✗✓
+        //
+        // **不猜「屏幕」那个 chip 在哪** ✗ —— 先看见面板长什么样 ✓，量出坐标 ✓，下一轮再点 ✓。
+        //（这两轮的教训就是这个 ✓：坐标和它所在的"屏"绑在一起 ✓，别蒙 ✗。）
+        //
+        // 「控制」按钮的位置从上一轮那张控制台截图量的 ✓（876×1904 ✓）：
+        // 右上角「… 控制」中心 **x≈727/876≈0.83、y≈215/1904≈0.113** ✓。
+        tap(dx: 0.830, dy: 0.113)          // 「控制」
+        sleep(3)
+        let controls = XCTAttachment(screenshot: app.screenshot())
+        controls.name = "5-点开「控制」之后（量「屏幕」chip 的坐标就看这张 ✓）"
+        controls.lifetime = .keepAlways
+        add(controls)
+
+        // ── 点「屏幕」⇒ 进画面视图 ✓（2026-09-30 加 ✓）──────────────────────
+        //
+        // 坐标从附件的 `5-点开「控制」之后` 那张量的 ✓（1206×2622 ✓）：
+        // 面板里「视图」那一行是 `终端 ／ 屏幕 ／ 截图 ／ 转录` ✓（源码 `:1068` 起 ✓），
+        // 而 **「屏幕」是第二个 chip** ✓ ⇒ 中心 **x≈270/876≈0.308、y≈876/1904≈0.460** ✓。
+        // ⚠️ 别点到左边的「终端」（x≈0.176 ✓，它本来就是选中态 ✓）或者右边的「截图」✗。
+        tap(dx: 0.308, dy: 0.460)          // 「屏幕」
+        sleep(5)
+
+        // ⚠️ **等一会儿再拍** ✗✓：画面是**另一条连接**（`/screen` ✓）——
+        //   它要重新握手 + 等第一帧 ✓；而"采集可能挂住"这条本仓是已知的 ✓
+        //   （服务端日志里 199 次'挂住了'✓）⇒ **这一张可能拍到"重试接一次"** ✓，
+        //   **那也是有效证据** ✓（说明连接建立了、但采集没给帧 ✓）。
+        let screenView = XCTAttachment(screenshot: app.screenshot())
+        screenView.name = "6-点「屏幕」之后（画面视图，第一帧可能还没来 ✓）"
+        screenView.lifetime = .keepAlways
+        add(screenView)
+
+        sleep(10)
+        let screenView2 = XCTAttachment(screenshot: app.screenshot())
+        screenView2.name = "7-再等 10 秒（看第一帧来没来 ✓）"
+        screenView2.lifetime = .keepAlways
+        add(screenView2)
+
+        XCTAssertEqual(app.state, .runningForeground, "点屏幕之后不许崩 ✗")
     }
 }
