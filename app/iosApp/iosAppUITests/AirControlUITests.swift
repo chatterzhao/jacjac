@@ -143,4 +143,48 @@ final class AirControlUITests: XCTestCase {
         )
         XCTAssertEqual(app.state, .runningForeground, "进控制台之后不许崩 ✗")
     }
+
+    /// **点「+ 新建连接」，把配对面板拍下来** ✓（2026-09-30 加 ✓）。
+    ///
+    /// ## 为什么单开这一条 ✗✓
+    ///
+    /// iOS 上那三个 hook 界面（**扫码 / 选图 / 上传**）一直**没验到** ✗ ——
+    /// 而**扫码的入口就在这一屏** ✓（本仓注释：「第一次配（没有任何历史）→ **默认走扫码**」✓）。
+    /// 先把面板拍下来 ✓，才知道下一步该点哪 ✓（**不猜坐标** ✗）。
+    ///
+    /// ## 坐标怎么来的 ✓
+    ///
+    /// 从**上一轮那张全新启动的截图**上量的 ✓：「+ 新建连接」按钮中心
+    /// **y ≈ 505/1904 ≈ 0.265**、x ≈ 0.5 ✓。
+    /// ⚠️ **量的时候界面没有"慢连接提示"** ✗✓ —— 而这一屏**本来就不该有** ✓
+    ///（提示只在"正在连某台设备"时出现 ✓；这一条测试**不连任何设备** ✓）。
+    func testOpenPairingSheet() throws {
+        // ⚠️⚠️ **点之前先拍一张** ✗✓（2026-09-30 加 ✓，**这条是被坑出来的** ✓）
+        //
+        // **为什么必须有它** ✓：我量的那张截图（全新启动 ✓）和**点击时**的界面**不一样** ✗ ——
+        // 因为测试会**重新拉起 App** ✓，而它**可能已经自动连上** ✓ ⇒ 布局整个变了 ✓。
+        // 结果：我点 (0.5, 0.265) 想点「+ 新建连接」✓，**实际打开了「设置」** ✗✓（第四次栽在这上面 ✗）。
+        //
+        // ⇒ 规矩：**坐标必须在"和点击时同一状态"的截图上量** ✓，
+        //   而**保证这一点的唯一办法**就是**让测试自己把点击前的画面拍下来** ✓✓ ——
+        //   拍下来的那张，就是**该量的那张** ✓。
+        let beforeTap = XCTAttachment(screenshot: app.screenshot())
+        beforeTap.name = "0-点击前的真实界面（量坐标就看这张 ✓）"
+        beforeTap.lifetime = .keepAlways
+        add(beforeTap)
+
+        tap(dx: 0.5, dy: 0.265)          // 「+ 新建连接」
+        sleep(3)
+        let sheet = XCTAttachment(screenshot: app.screenshot())
+        sheet.name = "1-新建连接面板"
+        sheet.lifetime = .keepAlways
+        add(sheet)
+        // ⚠️ 再等一会 —— 面板里若有异步内容（历史/能力探测 ✓）也让它铺开 ✓
+        sleep(4)
+        let settled = XCTAttachment(screenshot: app.screenshot())
+        settled.name = "2-面板稳定后"
+        settled.lifetime = .keepAlways
+        add(settled)
+        XCTAssertEqual(app.state, .runningForeground, "打开面板之后不许崩 ✗")
+    }
 }
