@@ -628,6 +628,7 @@ class AirSession(
 
     private suspend fun open() {
         val gen = ++generation
+        dev.aircontrol.app.util.probeLog("[probe] open(): ++generation -> $gen（上一个世代被顶掉 ✓）")
         // 截图帧是几百 KB 的 base64，必须放开默认帧上限（默认 64KB）
         val http = airWebSocketClient(fp)
         client = http
@@ -689,6 +690,7 @@ class AirSession(
         while (!terminated.load()) {
             val ended = sessionEnded ?: return
             val reason = ended.await()
+            dev.aircontrol.app.util.probeLog("[probe] supervise 拿到 ended：$reason")
             if (terminated.load()) return
 
             attempt++
@@ -706,6 +708,7 @@ class AirSession(
             if (terminated.load()) return
 
             try {
+                dev.aircontrol.app.util.probeLog("[probe] supervise 要 open（第 $attempt 次）")
                 open()
                 attempt = 0
             } catch (e: CancellationException) {
@@ -773,6 +776,7 @@ class AirSession(
                 reason = "连接已被 daemon 关闭"
             }
         } catch (e: CancellationException) {
+            dev.aircontrol.app.util.probeLog("[probe] readLoop 被取消 gen=$gen（当前=$generation）")
             ended.complete("cancelled")
             throw e
         } catch (e: Exception) {
