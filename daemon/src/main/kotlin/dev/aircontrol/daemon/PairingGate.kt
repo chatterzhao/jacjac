@@ -166,7 +166,12 @@ class PairingGate(
                     // 而且"设备名 + 来源"都在 ✓）；② 弹窗**置顶并抢到前面** ✓，别让它静默超时 ✗。
                     println("[daemon] ⚠️ 有设备想接进来：「$who」（来自 $source）")
                     println("[daemon]     有桌面：点它弹窗里的「同意」；无桌面/看不见弹窗：")
-                    println("[daemon]     echo y > ${'$'}{dev.aircontrol.daemon.InstanceHome.path()}/approve   # 同意")
+                    // ⚠️⚠️ **这里必须打印【真实路径】** ✗✓（2026-09-30 修 ✓）——
+                    //   原来写的是 `${'$'}{…}` ✓：那个 `${'$'}` 把美元符**转义**了 ✗ ⇒
+                    //   打印出来是**字面量** `${dev.aircontrol.daemon.InstanceHome.path()}/approve` ✗✓ ——
+                    //   用户照着这条命令抄，拿到的是一个**跑不通的字符串** ✓（实测在日志里看到过 ✓）。
+                    //   ⇒ 转义在这里**没有任何理由** ✗：这就是普通字符串插值 ✓。
+                    println("[daemon]     echo y > " + dev.aircontrol.daemon.InstanceHome.path() + "/approve   # 同意")
                     // ⚠️⚠️ **别在这儿置顶/抢前台** ✗✓（2026-09-30 修，用户第二次报同一个问题 ✓）：
                     //   原来这两句写在这儿 ✓ —— 而**这一刻对话框还没显示** ✗（`isVisible = true` 在下面很远 ✓）。
                     //   `Window.toFront()` 对**尚未显示**的窗口是**空操作** ✗✓（AWT 的规矩 ✓），

@@ -1129,12 +1129,16 @@ class DaemonServer(
                             // ⚠️ **用当前会话直接发** ✓，**不能**用 `pushToClient` ✗ ——
                             // 这一刻配对还没完成 ✓，客户端还没进 `clients` ✓，广播发不到它 ✓。
                             runCatching {
-                                sendJson(
+                                val ok = sendJson(
                                     AwaitingApproval(
                                         hint = "请在 Server服务端电脑上点一下「同意连接」",
                                         deadlineMs = System.currentTimeMillis() + PairingGate.DEFAULT_TIMEOUT_MS,
                                     ),
                                 )
+                                // ⚠️ **发没发出去要留痕** ✓（2026-09-30 ✓）——
+                                // 这条只在"要人点头"时才走 ✓，正是最需要排障的时刻 ✓；
+                                // 没有它的话，"手机有没有被通知到"只能靠猜 ✓（我这次就卡在这儿 ✓）。
+                                println("[daemon] 已告知「$who」：正在等 Server服务端确认（发出=$ok ✓）")
                             }
                             gate.requestApproval(who) { name ->
                             if (PairingGate.hasTerminal()) {
