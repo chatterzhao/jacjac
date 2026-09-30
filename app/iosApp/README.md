@@ -67,6 +67,36 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## 🎉🎉 2026-09-30 第二十五轮：**Info.plist 两处提交摩擦 ＋ Release 真跑** ✓✓
+
+### ① 出口合规声明（缺了每次上传都被拦 ✗）
+
+`ITSAppUsesNonExemptEncryption` **原来没有** ✗✓ —— 后果是**每次上传**都要人工回答一次
+"用了什么加密" ✓，而且 **TestFlight 构建会一直卡在"缺少合规信息"** ✓。
+本应用只用 **HTTPS/TLS 这类标准加密** ✓ ⇒ 属于**豁免**范围 ⇒ 按 Apple 的规矩填 **`false`** ✓✓。
+**判据** ✓：构建后的 Info.plist 里 `ITSAppUsesNonExemptEncryption => false` ✓。
+
+### ② iPad 方向不全（会被拒 ✗）
+
+工程声明了 `TARGETED_DEVICE_FAMILY = '1,2'`（含 iPad ✓），
+而 Apple 的规矩是「**支持 iPad 就必须四个方向都支持**」✓ ——
+原来只写了三个 ✗（缺 `PortraitUpsideDown` ✓）⇒ **提交会被拒** ✓✓。
+补上完整的 `UISupportedInterfaceOrientations~ipad` ✓（四个方向 ✓）。
+⚠️ 另一条路是显式声明 `UIRequiresFullScreen` 并放弃 iPad 分屏 ✓ ——
+这里选**补齐四个** ✓，因为 Kuikly 的 flex 布局本来就跟着尺寸走 ✓。
+**判据** ✓：`plutil -lint` OK ✓、构建后 Info.plist 里四个方向齐 ✓。
+
+### ③ Release 构建**真跑了一遍**（不只是"能编" ✗✓）
+
+Release 与 Debug 是**两条不同的路径** ✓（Release 关断言、开优化 ✓）——
+上一轮只验了"编得过" ✗，这一轮把 **Release 包装进模拟器真跑** ✓✓：
+```
+02:57:05 <- AcpSync ＋ ListAiProfiles      ← 应用在查询 ✓
+02:57:06 /term attach（80x24）             ← ★ 终端连上了 ✓
+02:57:15 / <- Ping                         ← 心跳稳 ✓，无崩溃 ✓
+```
+**⇒ Release 包能跑、能连、终端能用** ✓✓。
+
 ## 🎉🎉 2026-09-30 第二十四轮：**转向"发布"，清掉两个会被拒的拦路石** ✓✓
 
 ### ① 应用图标（原来**根本没有** ✗✓ —— 提交必被拒 ✓）
