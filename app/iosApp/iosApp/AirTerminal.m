@@ -86,8 +86,20 @@ static NSString *StripANSI(NSString *s) {
 
 - (void)p_focus { [self becomeFirstResponder]; }
 
-- (void)hrv_callWithMethod:(NSString *)method args:(NSArray *)args {
-    NSDictionary *arg = [args.firstObject isKindOfClass:[NSDictionary class]] ? args.firstObject : nil;
+/// ⚠️ **签名必须是 `params:` ＋ `callback:`** ✗✓（2026-09-30 修 ✓）——
+/// 我原来写的是 `args:` ✗，那是个**不存在**的签名 ✓ ⇒ **方法根本不会被调用** ✓
+///（也就是"按键按了没反应" ✓）。正确的是协议里这条 ✓：
+///     - (void)hrv_callWithMethod:(NSString *)method params:(NSString *)params callback:(KuiklyRenderCallback)callback;
+/// 其中 `params` 是 **JSON 字符串** ✓（不是字典 ✗）。
+- (void)hrv_callWithMethod:(NSString *)method
+                    params:(NSString *)params
+                  callback:(KuiklyRenderCallback)callback {
+    NSDictionary *arg = nil;
+    if ([params isKindOfClass:[NSString class]] && params.length) {
+        NSData *d = [params dataUsingEncoding:NSUTF8StringEncoding];
+        id obj = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
+        if ([obj isKindOfClass:[NSDictionary class]]) arg = obj;
+    }
     NSString *name = arg[@"name"];
     if ([method isEqualToString:@"showKeyboard"]) {
         dispatch_async(dispatch_get_main_queue(), ^{ [self becomeFirstResponder]; });
@@ -101,6 +113,7 @@ static NSString *StripANSI(NSString *s) {
         // ⚠️ **粘滞修饰键这一版没做** ✗ —— 如实回一句状态，别让页面以为生效了 ✓。
         [self p_status:[NSString stringWithFormat:@"iOS 版暂不支持粘滞修饰键（%@）", name ?: @""]];
     }
+    if (callback) callback(@{});
 }
 
 - (void)p_sendKeyNamed:(NSString *)name {
@@ -143,6 +156,22 @@ static NSString *StripANSI(NSString *s) {
 #pragma mark - 属性（连哪台机器）
 
 - (void)hrv_setPropWithKey:(NSString *)propKey propValue:(id)propValue {
+    // ⚠️⚠️ **`frame` 也是从这条属性通道来的** ✗✓（2026-09-30 查了一整轮才明白 ✓）：
+    // Kuikly **不自己设 `view.frame`** ✗ —— 它的 `KuiklyRenderLayerHandler` 里是这么干的 ✓：
+    //     - (void)setRenderViewFrameWithTag:(NSNumber *)tag frame:(CGRect)frame {
+    //         [viewHandler hrv_setPropWithKey:@"frame" propValue:@(frame)];   // ← 当属性发!
+    //     }
+    // ⇒ **视图得自己接** ✓，而且值是 **`NSValue` 包着的 `CGRect`** ✓（要 `CGRectValue` ✓）。
+    // 我原来只认 host/port/… 就把其它一律 `return` 掉了 ✗ ⇒ frame 永远是零 ✓✓
+    //（现场证据：`NSLog` 打出 `self={{0, 0}, {0, 0}}` ✓）。
+    if ([propKey isEqualToString:@"frame"]) {
+        CGRect f = [propValue isKindOfClass:[NSValue class]] ? [propValue CGRectValue] : CGRectZero;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.frame = f;
+            [self setNeedsLayout];
+        });
+        return;
+    }
     if ([propKey isEqualToString:@"host"])        _host = [propValue description];
     else if ([propKey isEqualToString:@"port"])   _port = [propValue integerValue];
     else if ([propKey isEqualToString:@"deviceId"]) _deviceId = [propValue description];

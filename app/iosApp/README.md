@@ -67,6 +67,40 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## 🎉🎉🎉 2026-09-30 第八轮：**iOS 终端真的显示出来了** ✓✓✓
+
+**屏幕上是真画面** ✓（实测截图 ✓）：
+```
+[aircontrol] 收到一帧 544 字节
+zhaoyu@zhaoyudeMacBook-Air AirControl-dev % echo
+"你好，iOS 真终端 $(date +%H:%M:%S)"
+你好，iOS 真终端 01:51:11                       ← 我从 Mac 上发的命令 ✓
+zhaoyu@zhaoyudeMacBook-Air AirControl-dev %      ← shell 提示符 ✓
+```
+
+**上一轮那个"零 frame"，一次读到两个真 bug** ✓✓：
+
+**① `frame` 是**从**属性通道来的** ✗✓ —— Kuikly **不自己设 `view.frame`** ✗：
+```objc
+// KuiklyRenderLayerHandler.mm
+- (void)setRenderViewFrameWithTag:(NSNumber *)tag frame:(CGRect)frame {
+    [viewHandler hrv_setPropWithKey:@"frame" propValue:@(frame)];   // ← 当属性发!
+}
+```
+⇒ **视图得自己接** ✓，而且值是 **`NSValue` 包着的 `CGRect`** ✓（要 `CGRectValue` ✓）。
+我原来只认 `host/port/deviceId/token/pin`，其余一律 `return` ✗ —— **`frame` 就这么被丢掉了** ✗✓
+⇒ 永远是零尺寸 ✓（上一轮 `NSLog` 打出的 `{{0, 0}, {0, 0}}` 就是它 ✓）。
+⚠️ `AirScreen` **同一个坑** ✓ —— 一起修了 ✓。
+
+**② 方法入口的签名我也写错了** ✗✓：
+正确的是 **`hrv_callWithMethod:params:callback:`** ✓（`params` 是 **JSON 字符串** ✗ 不是字典 ✓），
+我写的是 `args:` ✗ —— 那是个**不存在**的签名 ✓ ⇒ **方法根本不会被调用** ✓
+（也就是说：`key`/`showKeyboard`/`enterCopyMode` **一次都没生效过** ✓）。
+
+**⚠️ 还没做的（照旧 ✓）**：完整 ANSI 渲染 ✗（现在只剥转义序列 —— 没颜色/光标定位/备用屏 ✓；
+截图里那行 `B/opt/homebrew/bin/brew…` 开头多出来的 `B` 就是**剥残的转义序列** ✓）、粘滞修饰键 ✗、
+触摸映射 ✗、以及 `AirScreen` 的**真画面**（它现在只是接了 frame ＋ 回显属性 ✓）。
+
 ## 🟡 2026-09-30 第七轮：真终端**协议层通了**，但**画不出来**（frame 是零 ✗）
 
 **做到哪一步** ✓：`AirTerminal.m` 从"占位"换成了**真实现** ✓ ——
