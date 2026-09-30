@@ -2136,3 +2136,53 @@ ADR-4 的落地细化（**意图不变**：高质量单帧、不做视频硬编�
 
 **⚠️ 仍未验到** ✗：**终端里颜色到底长什么样** ✓ —— 留到下次设备醒着、能配对时顺手看一眼 ✓。
 
+---
+
+## 2026-09-30 装了 `kuikly-architecture` 技能之后，按它审了一遍本仓
+
+技能（`~/.dsh/skills/kuikly-architecture` ✓，**索引官方那 13 篇** ✓）把本仓的落点分成三类 ✓。
+下面是**核对结果** ✓ —— **不美化** ✗。
+
+### ✅ 已经对的（技能也确认了 ✓）
+
+`ScreenProtocol` / `TerminalBuffer` / `TerminalKeys` / `StickyModifiers` /
+`encodeConnHistory` / `parseConnHistory` / `ScreenChannel` **都在 `commonMain`** ✓；
+`ConnHistory.ios.kt` / `.android.kt` **只剩存取** ✓；
+原生视图**只画像素 ＋ 收事件** ✓ —— **与判据一致** ✓。
+
+### ⚠️ 技能点名、而本仓**确实**踩了的（`Bridge` ＋ 宿主手动注册 ✗）
+
+技能原话 ✓：**「`object XxxBridge { var launcher }` ＋ 宿主手动注册 ⇒
+没有 `moduleName` 那种契约 ⇒ **宿主漏注册就【静默无效】**」** ✗✓ —— 而它**在本仓真的发生过** ✓：
+
+| Bridge | iOS 注册了吗 | 后果 |
+|---|---|---|
+| `ScanBridge` | 曾经**没有** ✗ | iOS 扫码**空操作** ✓（用户报"扫码没反应" ✓）—— **已修** ✓ |
+| `ImageBridge` | 曾经**没有** ✗ | iOS 选图**空操作** ✓ —— **已修** ✓ |
+| `UploadBridge` | 曾经**没有** ✗ | iOS 上传**空操作** ✓ —— **已修** ✓ |
+| **`NotifyBridge`** | **仍然没有** ✗✗ | **iOS 上通知权限【永远不会问】** ✗ —— **见下** ✓ |
+
+### ✗ **仍然存在的缺口：`NotifyBridge` 在 iOS 上没注册**
+
+**事实（全仓搜过的 ✓）** ✓：
+- `NotifyBridge.ask` 定义在 `commonMain` 的 `QrScan.kt` ✓，默认值是 **`{}`** ✓
+  （注释写着「**没注册就什么都不做**（如单测环境）」✓）；
+- **Android 侧注册了** ✓（`KuiklyRenderActivity` ✓）；
+- **iOS 侧【搜不到任何注册】** ✗ —— 而且**全仓在 `iosApp` 里也搜不到 `UNUserNotificationCenter`** ✗
+  ⇒ **iOS 上这条路径整条不存在** ✓。
+
+**⇒ 后果** ✓：iOS 上**通知权限永远不会被请求** ✓ ⇒ 依赖通知的那条功能**静默不发生** ✓
+（**和用户第 1 / 7 / 8 条同一类：界面照常、事情没做** ✗✓）。
+
+**⚠️ 而 `ClipboardBridge` 不算缺口** ✓（一并说明，免得下次误判 ✗）：
+它是 `var appContext: Any?` ✓ —— **那是 Android 的 Context** ✓；
+iOS 走 `Clipboard.ios.kt`（`UIPasteboard` ✓）✓ ⇒ **iOS 不注册它是对的** ✓。
+
+### ⇒ 下一步（**技能给的路** ✓，不是我自己发明的 ✗）
+
+技能 §四说这类**该改成官方的 `Module`** ✓（`moduleName` 全端一致 ✓，**注册是契约的一部分** ✓）
+⇒ **根治办法**是把这个 `Bridge ＋ 手动注册` 的模式整体收成 Module ✓，
+**而不是再补一个"记得注册"的宿主** ✓（补了也还是会漏 ✗ —— 已经漏过四次 ✓）。
+`NotifyBridge` 是**当下最小的一处** ✓ ⇒ **可以拿它当第一个迁移样板** ✓
+（动手前按技能要求：**先读官方 `kuikly-expand-api` ✓ ＋ `docs/DevGuide/expand-native-api.md` 原文** ✓）。
+
