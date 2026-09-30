@@ -1,17 +1,31 @@
 #import <UIKit/UIKit.h>
-// ⚠️ **别写成 `#import <OpenKuiklyIOSRender/…>`** ✗✓（2026-09-30 我又踩了一次 ✓）：
-// SPM 用的是 umbrella modulemap ✓，**根本没有** `OpenKuiklyIOSRender/` 这个目录 ✗
-// ⇒ 那种写法必然 `file not found` ✓（CocoaPods 时代才能那么写 ✓）。
 @import OpenKuiklyIOSRender;
 
 /**
- * Kuikly 里那个 `AirScreen` 组件的 **iOS 版**（当前是**占位实现** ✗✓，2026-09-30 加 ✓）。
+ * Kuikly 里 `AirScreen` 组件的 **iOS 版**（2026-09-30 ✓）。
  *
- * 与 `AirTerminal` 是**一对** ✓：Kuikly 按类名反射找视图 ✓，
- * **两个都缺不得** ✗✓ —— 只补一个，页面渲染到另一个时照样崩 ✓（所以一起加 ✓）。
+ * ## 它干什么
  *
- * ⚠️ 现在它**不显示任何画面** ✗ —— 真画面要接自持 WebSocket（Android 侧是 `AirScreenRenderView` ✓，
- * 1232 行 ✓）。这里只把收到的属性回显出来 ✓，为的是**先把链路跑通** ✓。
+ * 和 `AirTerminal` 一样的形状 ✓：**自持一条到 daemon `/screen` 的 WebSocket** ✓，
+ * 字节不走 Kuikly 的属性/方法通道 ✗（那条通道传不了二进制 ✓）。
+ * 收到的是**分块增量帧** ✓（只发改动的块 ✓ —— 这是省流量的全部依据 ✓），
+ * 这里把块贴到一张画布上 ✓ 再显示 ✓。
+ *
+ * ## 帧格式（与 `ScreenStreamer.pack` 一字不差 ✓）
+ *
+ * ```
+ * [4 字节大端 header 长度][JSON header][载荷]
+ * header = { seq, full, width, height, encoding, tiles: [ {x,y,w,h,off,len} ] }
+ * ```
+ * 每块是一段 **JPEG 字节** ✓，位置是 `载荷[off ..< off+len]` ✓。
+ *
+ * ## ⚠️ 必须容忍【0 块帧】✗✓
+ *
+ * 执行端在**画面静止**时会定期发一个**没有块的帧**当心跳 ✓
+ *（2026-09-30 加 ✓，为了治"看一会儿就断"✓ —— 见 daemon 的 `ScreenStreamer.keepAlive` ✓）。
+ * ⇒ **0 块不是错误** ✓，是"我还活着、画面没变" ✓ —— 别把它当坏帧丢掉整条连接 ✗。
  */
 @interface AirScreen : UIView <KuiklyRenderViewExportProtocol>
+
+@property (nonatomic, weak) KuiklyRenderView *hr_rootView;
 @end
