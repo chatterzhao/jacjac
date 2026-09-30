@@ -193,9 +193,38 @@
 }
 
 /// ⚠️ 签名必须是 `params:callback:` ✓（上一轮在 `AirTerminal` 上写错成 `args:` ✗ ⇒ 方法一次都没被调用 ✓）。
+///
+/// ## ⚠️⚠️ 这里原来是**空实现** ✗✓（2026-09-30 补 ✓ —— 用户第 7 条②的另一面 ✓）
+///
+/// 原来整个方法体只有 `if (callback) callback(@{});` ✗ ⇒ **共有层递过来什么都当没看见** ✓。
+/// 而共有层（`AirScreen.kt:105`）和 Android（`AirScreenRenderView.kt:336` 起）**两边都是通的** ✓
+/// ⇒ 只有 iOS 这端是空的 ✓ —— 正是本仓那条"**搬了就必须接上**" ✗✓。
+///
+/// **实测后果** ✓：iOS 上「请 Server服务端打开屏幕录制设置页」点了**毫无反应** ✗ ——
+/// 而 Android 那边的注释写着它是「**采集缺权限时用户唯一的出路**」✓
+///（采集缺权限 → 画面出不来 → 用户唯一能自救的动作就是"去那台电脑上开权限" ✓）。
+///
+/// ⚠️ **`inputMode`（触摸／光标）【有意不在这里补】** ✗✓：
+/// 它必须**连手势一起改** ✓（拖动＝移动光标 ✗、点＝在光标处点击 ✗），
+/// 而**只存一个布尔、没人用**，会比不补更糟 ✗ —— 那正是"看着接上了、其实还是不动" ✓。
+/// ⇒ 它与 iOS 的手势分支**一起做**（下一步 ✓）。
 - (void)hrv_callWithMethod:(NSString *)method
                     params:(NSString *)params
                   callback:(KuiklyRenderCallback)callback {
+    if ([method isEqualToString:@"keyframe"]) {
+        // 请 Server服务端**立刻补一帧** ✓（画面卡住时用户唯一的自救动作 ✓，与 Android 同名同义 ✓）
+        [self p_sendControlJSON:@"{\"type\":\"keyframe\"}"];
+    } else if ([method isEqualToString:@"screen-permission"]) {
+        // 请 Server服务端打开「屏幕录制」设置页 ✓ —— **采集缺权限时用户唯一的出路** ✓
+        //（开关在那台电脑上 ✓；手机这边做什么都没用 ✓）
+        NSLog(@"[AirControl] 请 Server服务端打开屏幕录制权限设置页");
+        [self p_sendControlJSON:@"{\"type\":\"screen-permission\"}"];
+    } else if ([method isEqualToString:@"input-permission"]) {
+        // 同上，但那条是「辅助功能」✓（两条各开各的 ✓，不指错门 ✓）
+        NSLog(@"[AirControl] 请 Server服务端打开输入权限设置页");
+        [self p_sendControlJSON:@"{\"type\":\"input-permission\"}"];
+    }
+    // ⚠️ 认不出的 method **照样回声** ✓（保持与以前一致 ✓，也让共有层知道"收到了" ✓）
     if (callback) callback(@{});
 }
 
