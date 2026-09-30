@@ -1,0 +1,15 @@
+{
+  "originHash" : "dced16bab5b7cb78e94f8a98987883d1c0f422c09c628d20d701a3015fda0102",
+  "pins" : [
+    {
+      "identity" : "kuiklyui",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Tencent-TDS/KuiklyUI",
+      "state" : {
+        "revision" : "3dfc24e8807d1374c598abf684fa2b7fa5191181",
+        "version" : "2.26.0"
+      }
+    }
+  ],
+  "version" : 3
+}
