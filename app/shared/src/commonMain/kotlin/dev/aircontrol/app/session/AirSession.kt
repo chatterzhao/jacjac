@@ -781,6 +781,7 @@ class AirSession(
         } finally {
             if (gen == generation) {
                 pendingScreenshot?.complete(null)
+        dev.aircontrol.app.util.probeLog("[probe] readLoop 收尾 gen=$gen reason=$reason")
         ended.complete(reason)
                 // ⭐ 一行收口 ✓：谁先发现的、距最后一次收到帧/发出帧各多久 ✓（见 [dropCause] ✓）。
                 val now = nowMillis()

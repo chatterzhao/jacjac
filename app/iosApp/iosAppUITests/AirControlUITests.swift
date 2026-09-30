@@ -104,61 +104,43 @@ final class AirControlUITests: XCTestCase {
     /// 上一轮导出的「连上之后」截图 1206×2622 ✓，连接行在 y≈420 ⇒ **dy ≈ 0.16** ✓；
     /// 那一行**右边三个按钮**从 x≈0.5 开始 ✓ ⇒ **点左边**（**dx = 0.30** ✓）免得误触 ✓。
     func testEnterConsoleAfterConnect() throws {
-        tap(dx: 0.615, dy: 0.128)          // 「重新连接」
-        sleep(26)                          // 等外面批准 + 连上（上一条实测 22 秒够 ✓）
-        let list = XCTAttachment(screenshot: app.screenshot())
-        list.name = "1-连上之后的连接列表"
-        list.lifetime = .keepAlways
-        add(list)
-
-        // ⚠️⚠️ **点了必须确认"界面真的变了"** ✗✓（2026-09-30 加 ✓）
+        // ⚠️⚠️ **这个测试【不点任何东西】** ✗✓（2026-09-30 重写 ✓）—— 理由是查出来的事实 ✓：
         //
-        // 为什么必须加 ✗：**我自己栽过一次** ✓ —— 那一轮执行端日志一切正常 ✓、
-        // 测试也**通过**了 ✓，可截图里**还停在连接列表** ✓ ⇒
-        // 那一下**点空了** ✗，而我**拿着一张错误的截图当了证据** ✓✗。
-        // 根因是时序：连接**还没建立**时那一行是"连接中" ✓，点了不跳转 ✓；
-        // 而"睡够 26 秒"这种**等秒数**的写法**不保证状态到了** ✗。
+        // 1. **连接行本身不可点** ✗ —— 我先前以为"点行就进控制台"✓，
+        //    实测（探针 ✓）那一下**没触发任何逻辑**（`addDevice` 一次没打 ✓、
+        //    `DeviceSession.connect` 只打了启动时那一次 ✓）。那个 `event{click{}}`
+        //    是行**右边三个按钮**的，不是整行 ✗。
+        // 2. **进控制台是【自动的】** ✓ —— 一旦会话 READY ✓，页面**自己切过去** ✓。
+        //    ⇒ 第 84 轮那张控制台截图**根本没点过行** ✓，是等来的 ✓。
         //
-        // ⇒ 判据改成**等状态**：拿点击前后的**截图字节**比 ✓ ——
-        //   **一模一样就是没跳转** ✗ ⇒ **再点一次**（最多 3 回 ✓）；
-        //   三回都不动 ⇒ **直接失败并说清原因** ✓（绝不再拿错截图当证据 ✗）。
-        let beforeTap = app.screenshot().pngRepresentation
-        var afterTap = beforeTap
-        var tries = 0
-        while afterTap == beforeTap && tries < 3 {
-            tries += 1
-            tap(dx: 0.30, dy: 0.278)       // 点连接行**左边** ⇒ 进控制台（避开右边三个按钮 ✓）
-            sleep(7)
-            afterTap = app.screenshot().pngRepresentation
+        // ⇒ 所以这个测试改成"**只等**"✓：等界面**自己变成控制台** ✓。
+        //   ⚠️ 判据用**截图字节的"变化幅度"** ✗✓：自绘界面读不到文字 ✗，
+        //   而**慢连接提示自己刷新**也会让字节变 ✗（第 97 轮就因此误判过 ✓）。
+        //   实测两张图的量级差别很大 ✓：连接列表 ≈ **117 KB**、控制台 ≈ **173 KB**（差 ~48% ✓）
+        //   ⇒ 用"变化超过 25%"当"**换屏了**"的判据 ✓，比"有任何变化"稳得多 ✓。
+        let first = app.screenshot().pngRepresentation
+        let baseline = first.count
+        var consoleBytes = 0
+        for _ in 0..<15 {
+            sleep(4)
+            let now = app.screenshot().pngRepresentation
+            // 变化幅度够大 ⇒ 认为"换屏了"（连接列表 → 控制台 ✓）
+            if abs(now.count - baseline) > baseline / 4 {
+                consoleBytes = now.count
+                let shot = XCTAttachment(screenshot: app.screenshot())
+                shot.name = "进了控制台"
+                shot.lifetime = .keepAlways
+                add(shot)
+                break
+            }
         }
-        // ⚠️⚠️ **这条断言只能证明"界面有反应"，不能证明"进了控制台"** ✗✓（2026-09-30 更正 ✓）
-        //
-        // **怎么发现的** ✓：加完它之后跑了一遍 ✓ —— 断言**过了** ✓，
-        // 可我**导出截图一看**：**还停在连接列表** ✗（顶栏「连接中…」✓）。
-        // 原因是**比对整屏字节太弱** ✗：那几秒里**慢连接提示**（「还在连？先看电脑…」✓）
-        // **自己冒出来了** ✓ ⇒ 字节变了 ⇒ **断言误判成"点中了"** ✗✓。
-        //
-        // ⇒ **真相**：自绘界面**读不到文字** ✗ ⇒ 这一层**只能证明"点了有反应"** ✓；
-        //    **"到底进没进控制台"必须由人（或 agent）看截图判** ✓✓ ——
-        //    这不是缺陷，是这个测试的**能力边界** ✓，写清楚比假装能判强 ✓。
-        XCTAssertNotEqual(
-            beforeTap, afterTap,
-            "点了连接行之后界面【一点反应都没有】⇒ 多半是点空了 ✗（最多试了 3 回）。"
-            + "⚠️ 但请注意：**这条过了也不代表进了控制台** ✗ —— 提示文案自己刷新也会让字节变 ✓。"
-            + "要确认进没进，得看截图 ✓。",
+        XCTAssertGreaterThan(
+            consoleBytes, 0,
+            "等了 60 秒，界面**始终没有明显变化** ⇒ 没进控制台 ✗。"
+            + "排查顺序（都有现成证据可看 ✓）：① 执行端日志有没有「已授权设备」✗；"
+            + "② 有没有「已连接」但界面没跟上 ✗（那是第 1 条那一族 ✓）。"
+            + "⚠️ 别去点连接行 —— **它不可点** ✗（这条测试重写的原因 ✓）。",
         )
-        sleep(8)
-        let console = XCTAttachment(screenshot: app.screenshot())
-        console.name = "2-控制台"
-        console.lifetime = .keepAlways
-        add(console)
-
-        sleep(10)                          // 让终端/画面把内容铺开 ✓
-        let settled = XCTAttachment(screenshot: app.screenshot())
-        settled.name = "3-控制台稳定后"
-        settled.lifetime = .keepAlways
-        add(settled)
-
         XCTAssertEqual(app.state, .runningForeground, "进控制台之后不许崩 ✗")
     }
 }
