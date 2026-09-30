@@ -74,6 +74,7 @@ object AirClient {
             //   · `READY` ⇒ 已经连着 ✓。
             val busy = existing.state == SessionState.CONNECTING ||
                 existing.state == SessionState.RECONNECTING
+            dev.aircontrol.app.util.probeLog("[probe] addDevice: existing state=${existing.state} busy=$busy -> ${if (existing.state != SessionState.READY && !busy) "连" else "跳过"}")
             if (existing.state != SessionState.READY && !busy) {
                 existing.connect(device.pin)
             }

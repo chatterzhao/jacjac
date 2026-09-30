@@ -751,6 +751,7 @@ class AirSession(
      * 那正是"没点同意却显示已连接"的由来 ✓。
      */
     private fun markAuthorized(why: String) {
+        dev.aircontrol.app.util.probeLog("[probe] markAuthorized(why=$why, already=$authorized)")
         if (authorized) return
         authorized = true
         notifyState(SessionState.READY, "已连接（$why）")

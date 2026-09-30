@@ -795,6 +795,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     fun connect(pinOverride: String? = null) {
         status = "连接中 ${device.host}:${device.port} …"
         changed()
+        dev.aircontrol.app.util.probeLog("[probe] DeviceSession.connect(${device.host}:${device.port}) pinOverride=${pinOverride != null}")
         session.connect(device.host, device.port, pinOverride ?: device.pin)
     }
 
