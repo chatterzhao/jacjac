@@ -11,6 +11,7 @@
     NSInteger _canvasW, _canvasH;
     NSUInteger _frameCount, _keepAliveCount;
     BOOL _reportedFirstFrame;
+    BOOL _reconnectScheduled;
     /// **页面传下来的事件回调** ✓✓（2026-09-30 才弄明白，见下面 setProp 那段注释 ✓）。
     KuiklyRenderCallback _statusCallback;
     /// **连接身份 ＝ 地址 ＋ 凭据** ✓✓（照 Android 的 `screenConnectionKey` ✓）。
@@ -138,7 +139,13 @@
         if (task != self->_ws) return;
         if (err != nil) {
             [self p_note:[NSString stringWithFormat:@"屏幕断开：%@", err.localizedDescription]];
+            // ⚠️ **不要把这个当"状态"报给页面** ✗✓（2026-09-30 定位到的真凶之二 ✓）：
+            // 页面的 `status` 处理里，**任何一条普通状态都会把 `screenHasFrame` 打回 false** ✗
+            //（`ConsolePage` 第 4993 行 ✓）⇒ 断线一报 ✓，刚显示出来的画布**立刻被收回** ✗✓
+            //（实测：执行端 4 秒后 detach ✓，画面就再也没回来 ✓）。
+            // ⇒ 断线只记日志 ✓，**不占用页面那条状态通道** ✓。
             [self p_close];
+            [self p_scheduleReconnect];
             return;
         }
         // 诊断（临时的，定位完撤）：**每条消息都记**，证明 socket 到底有没有数据
@@ -153,6 +160,10 @@
     [_ws cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:nil];
     _ws = nil;
     _connectionKey = nil;      // ⚠️ 清掉身份 ✓ —— 不然"断开之后想再连同一个人"会被 `if` 挡掉 ✓
+    // ⚠️⚠️ **首帧标记也要复位** ✗✓（2026-09-30 定位到的真凶之一 ✓）：
+    // 它原来只置一次、**从不复位** ✗ ⇒ 一旦断线 ✓，下一条连接即使收到帧 ✓
+    // 也**不会再播报 `画面已到`** ✗ ⇒ 页面那边的 `screenHasFrame` 永远回不到 true ✓✓。
+    _reportedFirstFrame = NO;
 }
 
 #pragma mark - 帧解析（格式与 `ScreenStreamer.pack` 一字不差 ✓）
@@ -240,6 +251,24 @@
             // 页面上的精确比较永远不成立 ✓（实测：反而把"第一帧"三个字显示到了顶栏 ✓）。
             [self p_fireStatus:@"画面已到"];
         }
+    });
+}
+
+/// **意外断开后自己重连** ✓（与终端那条 `autoReconnect` 同样的做法 ✓）。
+///
+/// ⚠️ 为什么必须有 ✗✓：执行端那边**会在几秒后主动 detach** ✓
+///（实测两次都是 `20 帧 / 4.2 秒` 后 `/screen detach` ✓）。
+/// 没有自动重连的话，画布就**停在最后一帧或者干脆空着** ✗✓（正是用户报的第 7 条 ✓）。
+- (void)p_scheduleReconnect {
+    if (_reconnectScheduled) return;
+    _reconnectScheduled = YES;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;   // 必须 __strong（只写 typeof 的话 self 仍是 weak）
+        if (self == nil) return;
+        self->_reconnectScheduled = NO;
+        [self p_maybeConnect];
     });
 }
 

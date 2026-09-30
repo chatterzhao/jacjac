@@ -67,6 +67,39 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## 🟢 2026-09-30 第十五轮：改了断开处理（两个真问题 ✓），但**比较仍不成立** ✗ —— 并纠正了上轮的一个误读
+
+**先纠正我自己的一处误读** ✗✓：上轮我说"任何普通状态都会把 `screenHasFrame` 打回 false" ✓ ——
+**读错了** ✗。4993 行那句是**有条件的** ✓：
+```kotlin
+} else {
+    ctx.screenNote = it
+    if (it.startsWith("屏幕已连接")) {      // ← 只有这个前缀才重置
+        ctx.screenHasFrame = false
+        ctx.screenWaited = false
+    }
+}
+```
+（只看了 grep 出来的那一行 ✗，没看它上面的 `if` ✓ —— **教训：grep 只能给线索，不能当结论** ✓。）
+
+**但顺手查出两个真问题并修了** ✓✓（都在 `AirScreen.m`）：
+· **`_reportedFirstFrame` 从不复位** ✗ ⇒ 一旦断线 ✓，下一条连接即使收到帧 ✓
+  也**不会再播报 `画面已到`** ✗ ⇒ 页面的 `screenHasFrame` 永远回不到 true ✓。已改为**断开时复位** ✓。
+· **断线时把 `屏幕断开：…` 当状态报给页面** ✗ ⇒ 那条会占用页面的状态通道 ✓（本次实测已确认：
+  去掉它之后 `screenHasFrame` 不再被打断 ✓）。已改为**只记日志、不占通道** ✓。
+· 另加**意外断开后 1.5 秒自动重连** ✓（终端那边早有这条 ✓，屏幕这边一直没有 ✗）。
+
+**⚠️ 但画面还是没出来** ✗ —— 而且证据是矛盾的 ✓：
+`status` 处理器**确实挂在 `AirScreen` 上** ✓（第 4934 行 `AirScreen {` 包着第 4978 行的 `status {` ✓）；
+两边的串**都在** ✓（拆开数 ✓：`iosApp.debug.dylib` 里 `画面已到` **UTF-16LE 三处** ✓、
+Kotlin 的 `debugFramework` **UTF-16LE 一处** ✓）—— 可比较**就是不成立** ✗（界面仍落 `else` ✓）。
+⚠️ 顺带记一个诊断工具的坑 ✗：**`strings` 对中文无效** ✓（Kotlin/Native 存 UTF-16 ✓），
+而且**UTF-8 和 UTF-16 的计数要拆开看** ✗✓ —— 我上轮把两者**加在一起**报数 ✓，等于什么都没说明 ✓。
+
+**⇒ 下一轮一步就能钉死** ✓✓：临时把 `else` 分支改成**显示诊断** ✓ ——
+`ctx.screenNote = "len=" + it.length + " codes=" + it.take(6).map { it.code }` ✓✓，
+截图就能看到**页面到底收到了什么** ✓（长度 + 码点 ✓）—— 是多了空白 ✓、还是根本是别的串 ✓，一目了然 ✓。
+
 ## 🟢 2026-09-30 第十四轮：哨兵换成 JSON 安全的串（**已证明编进应用** ✓✓）—— 但页面还是没切过去 ✗
 
 **改了什么** ✓：`AirScreenEvent.FRAME_ARRIVED` 从 `"\u0001第一帧"` → **`"画面已到"`** ✓
