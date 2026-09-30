@@ -793,7 +793,15 @@ write_latest_json() {
                 d_min="$(printf '%s' "$n" | sed -n 's/.*macos\([0-9][0-9]*\)+.*/\1/p')"
                 [ -n "$d_min" ] || d_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
                 case "$n" in
-                    *-arm64-*|*-silicon-*) d_arch="arm64" ;;
+                    # ⚠️⚠️ **大小写** ✗✓（2026-09-30 修 ✓，**这一轮的第三次** ✓）：
+                    #   实际是 `…-Apple-Silicon-…` ✓ —— **`S` 大写** ✗，
+                    #   而这里原来写的是 `*-silicon-*` ✗ ⇒ **认不出架构** ✗
+                    #   ⇒ 下面那两个 `if/elif` **一个都不进** ✗ ⇒ `macos_file` **保持空** ✓
+                    #   ⇒ `latest.json` 里整条 `macos` 都没了 ✗（macOS 用户拿不到直链 ✓）。
+                    #   ⚠️ **失败方式是静默的** ✗✓：`d_arch=""` 不报错 ✓、`case` 不报错 ✓，
+                    #   只是两个分支都不赋值 ✓ —— 比崩更难查 ✓。
+                    # ⇒ 用**字符类**同时认大小写 ✓（`[Ss]` ✓），别再赌产物名的写法 ✗。
+                    *-arm64-*|*-[Ss]ilicon-*) d_arch="arm64" ;;
                     *-x64-*|*-intel-*)     d_arch="x64" ;;
                     *)                     d_arch="" ;;
                 esac
@@ -825,7 +833,8 @@ write_latest_json() {
                 m_min="$(printf '%s' "$n" | sed -n 's/.*macos\([0-9][0-9]*\)+.*/\1/p')"
                 [ -n "$m_min" ] || m_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
                 case "$n" in
-                    *-arm64-*|*-silicon-*) m_arch="arm64" ;;
+                    # ⚠️ 同上面 dmg 那处：产物里是 `-Apple-Silicon-`（S 大写 ✗）⇒ 用 [Ss] ✓
+                    *-arm64-*|*-[Ss]ilicon-*) m_arch="arm64" ;;
                     *-x64-*|*-intel-*)     m_arch="x64" ;;
                     *)                     m_arch="" ;;
                 esac
