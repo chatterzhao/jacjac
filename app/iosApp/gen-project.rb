@@ -158,6 +158,43 @@ bf = project.new(Xcodeproj::Project::Object::PBXBuildFile)
 bf.product_ref = prod
 target.frameworks_build_phase.files << bf
 
+# ── UI 测试目标 ✓✓（2026-09-30 加 ✓）────────────────────────────────────────
+#
+# ⚠️ **为什么要有它** ✗✓：这台机器上**没有 `Simulator.app`** ✗（Xcode 27 里没有，
+#   `DeviceHub` 也不出窗口 ✓ —— 实测 `window count = 0` ✓），
+#   所以"用鼠标点一下模拟器"这条路**不存在** ✗ —— 而那正是验收 iOS 客户端缺的一环 ✓
+#  （连接要人点「重新连接」✓、系统确认要人点「打开」✓）。
+#   **XCUITest 是代码点屏** ✓✓：它在模拟器**内部**发触摸事件 ✓，不需要窗口 ✓。
+#
+# ⚠️ 界面是 **Kuikly 自绘**的 ✗ ⇒ 元素树里没有 UIButton/UILabel ✓，
+#   测试里**只能按归一化坐标点** ✓（`coordinate(withNormalizedOffset:)` ✓）。
+#
+# ⚠️ 加完**必须重跑这个生成器** ✗✓（pbxproj 是生成物 ✓，手改下次就没了 ✓）：
+#     ruby gen-project.rb
+uitest_name = "#{APP_NAME}UITests"
+uitest = project.new_target(:ui_test_bundle, uitest_name, :ios, IOS_MIN)
+uitest_group = project.main_group.new_group(uitest_name, uitest_name)
+uitest.add_file_references([uitest_group.new_reference('AirControlUITests.swift')])
+uitest.add_dependency(target)
+uitest.build_configurations.each do |c|
+  bs = c.build_settings
+  bs['TEST_TARGET_NAME'] = APP_NAME          # 被测的那个 app ✓
+  bs['PRODUCT_BUNDLE_IDENTIFIER'] = "#{BUNDLE_ID}.uitests"
+  bs['SWIFT_VERSION'] = '5.0'
+  bs['CODE_SIGNING_ALLOWED'] = 'NO'          # 没账号也能跑 ✓（模拟器不需要签名 ✓）
+  bs['CODE_SIGNING_REQUIRED'] = 'NO'
+end
+
+# ⚠️ **必须给它建 scheme** ✗✓（2026-09-30 踩到 ✓）：`new_target` 只建**目标** ✓，
+#   而 `xcodebuild test -scheme …` 要的是 **scheme** ✓ —— 实测只建目标时
+#   `xcodebuild -list` 里只有 `iosApp` 一个 scheme ✗，测试**跑不起来** ✓。
+uitest_scheme = Xcodeproj::XCScheme.new
+uitest_scheme.add_build_target(uitest)
+uitest_scheme.test_action.add_testable(
+  Xcodeproj::XCScheme::TestAction::TestableReference.new(uitest)
+)
+uitest_scheme.save_as(proj_path, uitest_name, true)
+
 project.save
 puts "✓ 生成 #{proj_path}"
 puts "  bundle id = #{BUNDLE_ID}"

@@ -6,6 +6,54 @@
 ⚠️ 但**别把"跑起来"当成"Client客户端做完了"** ✗：**原生视图（终端 / 画面）还没做** ✗ ——
 那是 Android 侧 2649 行的量 ✓，iOS 得另做 ✓（vendored 的 Termux 是 Java ✗）。
 
+## 🔑 本机唯一的"点屏"能力：XCUITest（2026-09-30 ✓✓）
+
+**问题** ✗：这台机器上**没有 `Simulator.app`** ✗（Xcode 27 里没有 ✓，
+`DeviceHub.app` 实测 `window count = 0` ✓）⇒ "用鼠标点模拟器"这条路**不存在** ✗。
+而验收 iOS 客户端**恰恰要人点两下** ✗（连接要点「重新连接」✓、系统确认要点「打开」✓）。
+
+**解法** ✓✓：**XCUITest** —— 它在模拟器**内部**发触摸事件 ✓，**不需要任何窗口** ✓。
+
+### 怎么加进去的
+
+⚠️ **不要手改 `project.pbxproj`** ✗✓ —— 它是 **`gen-project.rb` 生成**的 ✓
+（那个脚本开头就写着"工程配置改了要改脚本，别去 Xcode 里点"✓）。所以：
+
+1. `gen-project.rb` 里加 `project.new_target(:ui_test_bundle, "iosAppUITests", …)` ✓
+   ＋ `add_dependency(app)` ＋ `TEST_TARGET_NAME` / `CODE_SIGNING_ALLOWED=NO` ✓；
+2. **⚠️ 还要建 scheme** ✗✓（踩过）：`new_target` 只建**目标** ✓，
+   而 `xcodebuild test -scheme …` 要 **scheme** ✓ —— 只加目标时 `-list` 里
+   只有 `iosApp` 一个 ✗，测试**静默跑不起来** ✓。用 `Xcodeproj::XCScheme` 补 ✓；
+3. 测试源码在 `iosAppUITests/AirControlUITests.swift` ✓；
+4. `ruby gen-project.rb` 重新生成 ✓。
+
+### 怎么跑
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcodebuild test -project iosApp.xcodeproj -scheme iosAppUITests \
+  -destination "platform=iOS Simulator,id=<UDID>" CODE_SIGNING_ALLOWED=NO
+```
+
+⚠️ `DEVELOPER_DIR=…` 是必须的 ✗✓ —— 本机 `xcode-select` 指的是 CommandLineTools ✓
+（见 `docs/user-machine-issues.md` ✓），直接 `xcodebuild` 会报
+"requires Xcode" ✓。**不用 sudo** ✓。
+
+### ⚠️ 点按必须用【归一化坐标】，不能用元素 ✗✓
+
+整个界面是 **Kuikly 自绘**的 ✓（一块画布 ＋ 绘制指令 ✓）⇒ 元素树里
+**没有** UIButton/UILabel ✗（测试里断言了 `app.buttons.count == 0` ✓ ——
+这条断言本身就是"我们知道自己在面对什么"✓）。⇒ 只能：
+
+```swift
+app.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.19)).tap()
+```
+
+坐标从 `xcrun simctl io … screenshot` 量 ✓（每个坐标旁边都写了它是哪个控件 ✓）。
+
+**实测** ✓✓：两条用例都过 ✓（`testAppLaunchesAndRenders` 16.2s ✓、
+`testTapReconnectShowsWaitingForServer` 18.5s ✓）—— **iOS 从此可以自动化验收** ✓。
+
 ## 在 iOS 上**已经验过**什么（2026-09-30 ✓）
 
 ⚠️ 分清"验过"和"没验" ✗ —— 下面每一条都有判据 ✓：
