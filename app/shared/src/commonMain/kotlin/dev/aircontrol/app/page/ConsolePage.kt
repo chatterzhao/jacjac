@@ -182,7 +182,29 @@ internal class ConsolePage : Pager() {
                     // 高度一变，中间的 flex(1f) 内容区自动让位，输入区自然留在可见区域。
                     height((pagerData.pageViewHeight - ctx.keyboardHeight).coerceAtLeast(0f))
                     backgroundColor(Ds.Color2.surface)
-                    padding(12f)
+                    // ⚠️⚠️ **安全区（2026-09-30 加 ✓，Kuikly 官方机制 ✓）** ✗✓
+                    //
+                    // 官方文档 `DevGuide/page-data.md:68`：`safeAreaInsets` ＝
+                    // 「被系统界面（状态栏、导航栏、工具栏、底部 Home 指示器、刘海屏底部边距）
+                    //   遮挡的视图区域」✓，**两端都会报**（iOS 走
+                    // `viewControllerHostWindow` ＋ `currentSafeAreaInsets` 兜底 ✓；
+                    // Android 走 `SafeAreaCompat.getInsets` ✓）。
+                    //
+                    // ⚠️ **它必须和另外两处【一起】改，缺一不可** ✗✓：
+                    //   · Android `KuiklyRenderActivity` 要 **edge-to-edge**
+                    //     （官方模板的 `setupImmersiveMode()` ✓）；
+                    //   · iOS `ContentView.swift` 要 **`.ignoresSafeArea()`**（铺满 ✓）。
+                    //   只加这一处 ⇒ **Android 双重留白** ✗（系统已让开 ＋ 页面再让开 ✓）；
+                    //   只改 native ⇒ **页面仍被系统栏压住** ✗。
+                    //
+                    // ⚠️ 底色**仍在 padding 之外** ✓ ⇒ 看起来还是整屏深色 ✓，
+                    //   只是**内容**避开了系统栏 ✓（这正是 Kuikly 的预期形态 ✓）。
+                    padding(
+                        top = 12f + pagerData.safeAreaInsets.top,
+                        left = 12f + pagerData.safeAreaInsets.left,
+                        bottom = 12f + pagerData.safeAreaInsets.bottom,
+                        right = 12f + pagerData.safeAreaInsets.right,
+                    )
                 }
 
                 // 状态行：接入层对用户可见（ADR-8）

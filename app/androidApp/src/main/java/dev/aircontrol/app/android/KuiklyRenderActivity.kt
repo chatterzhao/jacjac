@@ -1,5 +1,8 @@
 package dev.aircontrol.app.android
 
+import android.view.View
+import android.view.WindowManager
+import android.graphics.Color
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -221,8 +224,42 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         )
     }
 
+    /**
+     * **让窗口铺满**（edge-to-edge ✓）—— 2026-09-30 加 ✓，照 Kuikly 官方模板 ✓。
+     *
+     * ⚠️ 铺满之后**内容会顶到系统栏下面** ✗ —— 所以**必须配合页面侧的安全区**
+     * （`ConsolePage.kt` 根节点把 `pagerData.safeAreaInsets` 加进 padding ✓）。
+     * **两者是一件事的两半**，单独改任何一半都是坏的 ✗✓。
+     */
+    @Suppress("DEPRECATION")
+    private fun setupImmersiveMode() {
+        window?.apply {
+            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            statusBarColor = Color.TRANSPARENT
+            // ⚠️ 不要加 SYSTEM_UI_FLAG_LIGHT_STATUS_BAR ✗ —— 本应用是深色底，
+            //    那一位会把状态栏图标变黑 ⇒ 压在黑底上看不见 ✓（官方模板是给浅色应用的 ✓）。
+            decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // ⚠️⚠️ **edge-to-edge（2026-09-30 加 ✓，照 Kuikly 官方模板 ✓）** ✗✓
+        //
+        // 官方 `docs/QuickStart/android.md:113` 的 `setupImmersiveMode()` 就是这个意思 ✓：
+        // Kuikly 的预期是**你把窗口铺满** ✓，**安全区由页面侧的
+        // `pagerData.safeAreaInsets` 来让开** ✓（见 `ConsolePage.kt` 根节点的 padding ✓）。
+        //
+        // ⚠️ **为什么非做不可** ✗✓：Android 的 `SafeAreaCompat.getInsets(view)`
+        // 读的是**窗口的系统栏 inset** ✓ —— **不管你铺没铺满，它照样报高度** ✓。
+        // ⇒ 我们**不铺满**的话，就是"系统让一次 ＋ 页面再让一次" ⇒ **双重留白** ✗✗。
+        //
+        // ⚠️ **和官方模板的唯一差别** ✗✓：模板里有 `SYSTEM_UI_FLAG_LIGHT_STATUS_BAR`
+        //（深色图标 ✓）—— 那是给**浅色应用**的 ✓。**本应用是深色底** ✗，
+        // 照抄会让**状态栏图标变黑、压在黑底上 ⇒ 看不见** ✗。
+        // ⇒ 这里**不加**那一位 ✓（保持系统默认的浅色图标 ✓）。
+        setupImmersiveMode()
         // 必须先于 onAttach：截图是 base64 data URI，默认适配器不认
         KuiklyRenderAdapterManager.krImageAdapter = AirImageAdapter()
         setContentView(R.layout.activity_main)
