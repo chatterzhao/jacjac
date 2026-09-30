@@ -16,6 +16,14 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     // 屏幕采集原生桥（ADR-4/ADR-10）。Apache-2.0；仅用来加载自写的 C ABI shim
     implementation("net.java.dev.jna:jna:5.14.0")
+    // ⚠️ **SLF4J 的 no-op provider** ✓✓（2026-09-30 加 ✓）——
+    //   `slf4j-api` 是 Ktor/Netty **传递依赖**带进来的 ✓ ⇒ 没有 provider 时它会在**启动时**打三行：
+    //     `SLF4J(W): No SLF4J providers were found. / Defaulting to no-operation (NOP) ... / See https://...`
+    //   而那三行**混进了用户可见的运行日志** ✗✓（实测在管理窗口的日志框里就能看到 ✓）——
+    //   用户看到的是"这东西是不是没配好"✓，而这**跟他的使用毫无关系** ✗。
+    //   ⇒ 挂一个 no-op 实现 ✓：警告消失 ✓，而且**不会**和本仓自己的 `[daemon]` 日志重复 ✓。
+    //   ⚠️ 版本要跟着 `slf4j-api` 走 ✓（现为 2.0.13 ✓，不一致会另外报警告 ✓）。
+    runtimeOnly("org.slf4j:slf4j-nop:2.0.13")
     testImplementation(kotlin("test"))
     // 真实链路 E2E：daemon 起真服务，用 client 的 AirSession 驱动
     testImplementation(project(":client"))
