@@ -43,6 +43,22 @@ cd app/iosApp && xcodebuild test -project iosApp.xcodeproj -scheme iosAppUITests
 | **`cfprefsd` 缓存** ✗ | **plist 明明写对了，界面上还是旧值** ✗ | **`simctl shutdown` ＋ `boot`** ✓ |
 | **执行端起得慢** ✗ | `curl` 是 `000` 就跑测试 ⇒ **白等** ✗ | **死等到 `200` 再跑** ✓（它要等屏幕采集预热那次 20 秒超时 ✓，实测 30~100 秒 ✓）|
 
+### ⚠️⚠️ 跑完**必须**顺手看一眼崩溃报告（**这是用户提醒我才补上的** ✗✓）
+
+**`** TEST SUCCEEDED **` 只说明断言过了** ✓ —— **它【不说明】进程没崩过** ✗✓
+（**崩在收尾阶段就不算失败** ✗）。实测：某天 `~/Library/Logs/DiagnosticReports/` 里
+堆了 **12+ 份 `iosApp` 崩溃** ✓，而测试**一路全绿** ✓ —— 屏幕上甚至攒了四个「意外退出」框 ✗。
+
+```bash
+ls -t ~/Library/Logs/DiagnosticReports/*.ips | head -5     # 跑完就看这一眼 ✓
+```
+**有新的就看栈顶那几帧** ✓（`.ips` 第一行是 JSON 头、第二行起是主体 ✓，
+`threads` 里 `triggered: true` 那个就是出事线程 ✓）—— **分得清是"我们的代码"还是"XCTest／UIKit 的基础设施"** ✓。
+
+⚠️ **而且别忘了看屏幕** ✗✓：这台机器**没有 `Simulator.app`** ✓，但**系统级的「意外退出」框照样会弹** ✓
+—— 它在 `UserNotificationCenter` 里 ✓，按钮是「忽略」／「报告…」✓（**点左边那个** ✗）。
+（**我做 UI 自动化做得太顺手，一度忘了屏幕是有的** ✗。）
+
 ### 看结果：**截图在 `xcresult` 里，要主动导出来** ✓
 
 ```bash
