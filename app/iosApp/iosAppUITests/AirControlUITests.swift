@@ -47,8 +47,12 @@ final class AirControlUITests: XCTestCase {
     /// **点「重新连接」之后，界面进入"等 Server服务端同意"** ✓✓ ——
     /// 这是用户第 1 条的正解 ✓，也是 iOS 上一直没验到的那一步 ✓。
     func testTapReconnectShowsWaitingForServer() throws {
-        // 「重新连接」按钮：第一行记录右侧 ✓（截图量出来的 ✓）
-        tap(dx: 0.53, dy: 0.19)
+        // 「重新连接」按钮 ✓ —— ⚠️ 坐标是**量出来的** ✗✓，不是估的：
+        //   截图 1206×2622（点）⇒ 按钮中心约 (742, 335) 点
+        //   ⇒ 归一化 (742/1206, 335/2622) = (0.615, 0.128) ✓
+        //   ⚠️ 第一版我写 (0.53, 0.19) ✗ —— 那是**从别处的截图估的** ✓，
+        //   实测点空了（执行端一条日志都没有 ✓）。⇒ **每次改布局都要重新量** ✓。
+        tap(dx: 0.615, dy: 0.128)
         sleep(5)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.lifetime = .keepAlways
@@ -56,6 +60,15 @@ final class AirControlUITests: XCTestCase {
         // 这一条的**判据在界面文字上** ✗（自绘 ⇒ 读不到 ✗）⇒ 由外面的脚本读截图 + 执行端日志判 ✓。
         // 测试本身只保证"点下去了、界面还在、没崩" ✓。
         XCTAssertEqual(app.state, .runningForeground, "点完之后应用必须在运行（崩了就是回归 ✗）")
+        // ⚠️ **再等一会儿，让"批准之后连上终端"这件事发生** ✗✓：
+        //   批准是**外面**给的 ✓（执行端侧写 `approve` ✓），所以要留出时间 ✓。
+        //   然后把画面钉下来 ✓ —— 这张图就是"连上了"的视觉证据 ✓。
+        sleep(22)
+        let after = XCTAttachment(screenshot: app.screenshot())
+        after.name = "连上之后"
+        after.lifetime = .keepAlways
+        add(after)
+        XCTAssertEqual(app.state, .runningForeground, "连上之后也不许崩 ✗")
     }
 
     /// 按**归一化坐标**点一下 ✓（Kuikly 自绘界面唯一的点法 ✓）。
