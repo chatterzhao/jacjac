@@ -244,6 +244,35 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### ⚠️⚠️ 更正：官方 Kuikly skill **早就装了，但链接全断**（2026-09-30 ✓✓）
+
+用户提醒：「**注意看 Kuikly 官方，哪些 skill 是。有些设计可能不是 Kuikly 的**」✓✓ ——
+**两条都成立** ✓，而且第一条我此前**判断错了** ✗：
+
+**① 官方 skill 在哪** ✓：本仓 **`.claude/skills/kuikly-*`** 有 **13 篇官方 Kuikly skill** ✓
+（`kuikly-expand-api` 300 行 ✓、`kuikly-expand-view` 355 行 ✓、`kuikly-ui-framework` 511 行 ✓、
+`kuikly-coroutines-threading` 188 行 ✓ … 共 3000+ 行 ✓）。
+
+⚠️ **但它们在本机是【断链接】** ✗✓：`~/.dsh/skills/kuikly-*` 全都指向
+`…/aircontrol-phase1/.claude/skills/…` ✗ —— **那个仓库已经改名成 `AirControl-dev`** ✓
+⇒ **13 条链接全断** ✓（catalog 里**列着**它们 ✓，**内容却读不到** ✗）。
+**已重指到真实位置并逐个验证可读** ✓✓。
+
+**② 本仓有些设计【确实不是 Kuikly 的】** ✗✓ —— 官方口径（`kuikly-expand-api` ✓）：
+
+> 平台 API 应走 **Module**：Kuikly 侧继承 `Module` 定义 API ✓，Native 侧实现 ✓，
+> **靠 `moduleName` 关联**，**名字必须全端一致** ✓。
+
+而本仓用的是**自创的 `Bridge` object ＋ 可变 hook** ✗（`ScanBridge.launcher` / `NotifyBridge.ask` ✓）——
+它**没有 `moduleName` 那种契约** ✗ ⇒ **宿主漏注册就静默无效** ✗✓。
+**这就是"iOS 上扫码/选图/通知权限全是空操作"的根因** ✓✓
+（`app/iosApp/` 里搜不到任何 `ScanBridge.launcher = …` ✓）。
+⇒ **待办**：这两处（含 `ImageBridge`）**应改走 Module** ✓，或至少**在 iOS 侧补上注册** ✓。
+
+**③ 已做的更正** ✓：把 `~/.dsh/skills/kuikly-architecture` 从"我总结的规矩" ✗
+改成 **"选哪个机制"的索引** ✓ —— **判据一律以官方那 13 篇为准** ✓，
+并**单列一节写清本仓的偏离** ✗（含上面那条 Bridge 教训 ✓）。
+
 ### ✅ macOS 交付物已按新代码重打并核验；Android 真机验完那两个"发布版没有"的修复（2026-09-30 ✓✓）
 
 **① macOS dmg** ✓：`scripts/pack-daemon-jpackage.sh 0.2.3 --type dmg` ⇒
