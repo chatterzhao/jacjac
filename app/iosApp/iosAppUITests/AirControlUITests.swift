@@ -528,6 +528,40 @@ final class AirControlUITests: XCTestCase {
         screenView2.lifetime = .keepAlways
         add(screenView2)
 
-        XCTAssertEqual(app.state, .runningForeground, "点屏幕之后不许崩 ✗")
+        // ── ⭐ **验"手势真的接上了"** ✓✓（2026-09-30 加 ✓）────────────────────────
+        //
+        // ## 为什么必须验这一下 ✗✓
+        //
+        // 原来 `AirScreen.m` 里那三个处理方法（`p_onTap` / `p_onPan` / `p_onLongPressDrag`）
+        // **写好了却没有任何人创建识别器** ✗ —— 每个方法名各自只出现 1 次（就是它自己的定义 ✓）
+        // ⇒ **一次都没被调用过** ⇒ iOS 的画面视图**收不到任何触摸** ✗✓。
+        // 这一轮挂上了四个识别器 ✓ —— 而**"挂上了"和"真收到了"是两件事** ✗✓，
+        // 所以这里必须**真点一下、真拖一下** ✓。
+        //
+        // ## 判据（**不在这个文件里，在执行端日志里** ✓✓）
+        //
+        // 手指真被收到 ⇒ 执行端会打：
+        //     `/screen 收到控制帧 type=click …` ／ `… type=scroll …`
+        // **改之前那里什么都不会有** ✗ ⇒ 这一条是硬的 ✓。
+        //
+        // 📍 坐标：画面面板在**右半边** ✓（round 156 那张截图里是左右分栏 ✓ ——
+        //    左边终端、右边画面 ✓）⇒ 取 x≈0.72 ✓、y 取面板中部 ✓。
+        tap(dx: 0.72, dy: 0.50)                       // 点一下（触摸模式 = 点哪儿点哪儿 ✓）
+        sleep(2)
+
+        // 拖一下 —— 触摸模式下它是**滚动** ✓（光标模式下才是移光标 ✓ ——
+        // 那一条下一轮连同"远端光标回传"一起验 ✓，因为要先切模式、
+        // 而模式开关的坐标会随面板高度漂 ✗）。
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.45))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.62))
+        from.press(forDuration: 0.15, thenDragTo: to)
+        sleep(3)
+
+        let afterTouch = XCTAttachment(screenshot: app.screenshot())
+        afterTouch.name = "10-点过也拖过之后（判据在执行端日志里 ✓）"
+        afterTouch.lifetime = .keepAlways
+        add(afterTouch)
+
+        XCTAssertEqual(app.state, .runningForeground, "点/拖之后不许崩 ✗")
     }
 }
