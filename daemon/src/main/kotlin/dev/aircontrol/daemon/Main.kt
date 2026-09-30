@@ -1079,7 +1079,7 @@ class DaemonServer(
                         //（防的是**永久码被爆破** ✗）—— 按新策略这条路**不再拦** ✓，剩下的防线是
                         // **限流** ✓（`AuthThrottle` ✓：同一来源连续试错会被拒并给出等待时间 ✓）。
                         // 一次性码仍然**每次都问** ✓（它本来就是"当面给的一次机会" ✓）。
-                        val approved = if (!pin.isOneTime) true else gate.requestApproval(who) { name ->
+                        val approved = if (!pin.isOneTime && permApprovedCode == pin.code) true else gate.requestApproval(who) { name ->
                             if (PairingGate.hasTerminal()) {
                                 println()
                                 println("[daemon] ──────────────────────────────────────────────")
@@ -1094,6 +1094,8 @@ class DaemonServer(
                             // ⚠️ **不管结果如何，把框关掉** ✓✓（用户实测："点了**不关闭** ✗"）——
                             // 超时也要关 ✓：不然手机每次重试都会在屏幕上多留一个框 ✗。
                             if (!PairingGate.hasTerminal()) PairingGate.closeDialog()
+                        // 永久码批准之后**记住这个码** ✓（同一个码第二次连接就不再问 ✓；换码/重启 ⇒ 清空 ⇒ 重新问 ✓）
+                        if (!pin.isOneTime) permApprovedCode = pin.code
                         if (approved != true) {
                             val why = if (approved == false) "已被拒绝" else "没人确认（超时）"
                             println("[daemon] 拒绝设备「$who」的接入：$why")
