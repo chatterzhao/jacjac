@@ -99,7 +99,10 @@
 
 - (void)p_sendKeyNamed:(NSString *)name {
     // 按键表与 Shift+Tab 那条特例全在共有层 ✓（Shift+Tab 换的是**另一个序列** ✓，不是"加个标志" ✓）
-    SharedKotlinByteArray *b = [SharedTerminalKeys.shared bytesName:name ?: @"" mods:_mods];
+    SharedKotlinByteArray *b = // ⚠️ **第三个参数＝应用光标键模式** ✗✓（2026-09-30 加 ✓）——
+        //   它在共有层由 `TerminalBuffer` **从字节流里跟踪** ✓（`ESC[?1h` / `?1l` ✓），
+        //   这里只是把它**传进去** ✓。不传的话，`vim`/`less` 里方向键就是坏的 ✗。
+        [SharedTerminalKeys.shared bytesName:name mods:_mods appCursorKeys:_buffer.appCursorKeys];
     if (b == nil) {
         [self p_status:[NSString stringWithFormat:@"iOS 版还不认识这个键：%@", name ?: @""]];
         return;

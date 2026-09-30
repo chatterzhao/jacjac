@@ -2,6 +2,7 @@ package dev.aircontrol.app.terminal
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -117,5 +118,47 @@ class TerminalBufferStyleTest {
         assertEquals(1, runs[2].style.fg, "红 = fg 1（ESC[31m ✓）")
         assertTrue(runs[2].style.bold, "红也是粗体 ✓")
         assertEquals(TerminalStyles.DEFAULT, runs[3].style.fg, "reset 之后回到默认")
+    }
+
+    /**
+     * ⚠️⚠️ **方向键要认"应用光标键模式"（DECCKM）** ✗✓（2026-09-30 加 ✓）
+     *
+     * **为什么单独立一条** ✓：这不是"多一种写法"的洁癖 ✗ —— 它是**两边行为不一致**的直接来源 ✓：
+     * Android 靠 Termux 的 `screen.cursorKeysApplicationMode` **一直是对的** ✓，
+     * 而 iOS 写死了 `ESC[A` ✗ ⇒ **同一个 App、同一个远端，方向键两种结果** ✗✓。
+     * 而 **vim / less / htop 一进去就发 `ESC[?1h`** ✓ ⇒ 不认它，iOS 的方向键在全屏程序里就是坏的 ✗。
+     */
+    @Test
+    fun `应用光标键模式——开关要认得出来，而且不能漏进正文`() {
+        val b = TerminalBuffer()
+        b.feed("hello")
+        assertFalse(b.appCursorKeys, "默认是普通模式")
+
+        b.feed("\u001B[?1h")
+        assertTrue(b.appCursorKeys, "ESC[?1h ⇒ 切到应用模式")
+        assertEquals("hello", b.text, "模式开关不能变成正文 ✗")
+
+        b.feed("\u001B[?1l")
+        assertFalse(b.appCursorKeys, "ESC[?1l ⇒ 切回来")
+        assertEquals("hello", b.text, "切回来也不能漏字 ✗")
+    }
+
+    @Test
+    fun `应用光标键模式——参数一串时也要认（问号1分号25h）`() {
+        val b = TerminalBuffer()
+        b.feed("\u001B[?1;25h")
+        assertTrue(b.appCursorKeys, "串里含 1 就得认 ⇒ 别的参数不能把它盖掉")
+    }
+
+    @Test
+    fun `应用光标键模式——方向键两种编码`() {
+        fun hex(bs: ByteArray) = bs.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+        assertEquals("1B 5B 41", hex(TerminalKeys.bytes("up", null, false)!!), "普通模式：ESC [ A")
+        assertEquals("1B 4F 41", hex(TerminalKeys.bytes("up", null, true)!!), "应用模式：ESC O A")
+        assertEquals("1B 5B 44", hex(TerminalKeys.bytes("left", null, false)!!), "普通模式：ESC [ D")
+        assertEquals("1B 4F 44", hex(TerminalKeys.bytes("left", null, true)!!), "应用模式：ESC O D")
+        // ⚠️ **别的键不受影响** ✓ —— 改了模式不能把 Tab/Enter 也带偏 ✗
+        assertEquals("09", hex(TerminalKeys.bytes("tab", null, true)!!), "Tab 与模式无关")
+        assertEquals("0D", hex(TerminalKeys.bytes("enter", null, true)!!), "Enter 与模式无关")
     }
 }

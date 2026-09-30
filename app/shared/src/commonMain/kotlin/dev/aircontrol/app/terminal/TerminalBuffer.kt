@@ -51,6 +51,16 @@ class TerminalBuffer(private val maxChars: Int = 20_000) {
     }
     private var curStyle = 0
 
+    /**
+     * **应用光标键模式（DECCKM ✓）** —— 由 `ESC [ ? 1 h / l` 开关 ✓（见 `consume` 里那段 ✓）。
+     *
+     * ⚠️ 它**必须由这里跟踪** ✗✓：模式是**从字节流里来的** ✓，
+     * 而"看着字节流过去"的只有这个类 ✓ ⇒ 别让调用方自己去猜 ✓。
+     * 调用方（按键那一侧 ✓）只需把它**当参数**传给 `TerminalKeys.bytes` ✓。
+     */
+    var appCursorKeys = false
+        private set
+
     /** 与 [committed] **逐字符并行**的样式索引 ✓（回车覆写要改它、裁剪要删它 ✓）。 */
     private var committedStyle = IntArray(256)
     private var committedStyleN = 0
@@ -171,6 +181,21 @@ class TerminalBuffer(private val maxChars: Int = 20_000) {
                     val params = s.substring(i + 2, r - 1)
                     val next = TerminalStyles.apply(stylePalette[curStyle], params)
                     curStyle = paletteIndexFor(next)
+                }
+                // ⚠️⚠️ **`ESC [ ? … h / l` 是【模式开关】，不是"跳过就算"** ✗✓（2026-09-30 加 ✓）
+                //   —— 其中 `?1` 就是**应用光标键模式**（DECCKM ✓），它决定方向键发哪种编码 ✓
+                //   （见 `TerminalKeys.bytes` 的注释 ✓）。**远端程序全靠它** ✗✓：
+                //   vim / less / htop 一进去就发 `?1h` ✓，退出时发 `?1l` ✓。
+                //   ⇒ **原来跳过之后模式信息就丢了** ✗ ⇒ iOS 的方向键在全屏程序里是坏的 ✗✓。
+                if (s[i + 1] == '[' && i + 2 < s.length && s[i + 2] == '?') {
+                    val set = s[r - 1] == 'h'
+                    val unset = s[r - 1] == 'l'
+                    if (set || unset) {
+                        // 参数可能是 `?1` 也可能是 `?1;25` 这种一串 ✓ ⇒ 逐个看 ✓
+                        for (part in s.substring(i + 3, r - 1).split(';')) {
+                            if (part.trim() == "1") appCursorKeys = set
+                        }
+                    }
                 }
                 i = r
                 continue

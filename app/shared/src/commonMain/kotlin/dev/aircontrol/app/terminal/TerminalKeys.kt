@@ -48,17 +48,33 @@ object TerminalKeys {
      * ⚠️ **Shift+Tab 是特例** ✗✓：它不是"TAB 加个 Shift 标志"，而是**换一个序列** ✓
      *（`ESC [ Z` ✓，终端界的反向制表 ✓）。
      */
-    fun bytes(name: String, mods: StickyModifiers? = null): ByteArray? {
+    fun bytes(name: String, mods: StickyModifiers? = null, appCursorKeys: Boolean = false): ByteArray? {
         val n = name.lowercase()
         if (n == "tab" && mods?.shift == true) return byteArrayOf(0x1B, '['.code.toByte(), 'Z'.code.toByte())
+        // ⚠️⚠️ **方向键有两种编码，取决于【远端程序切没切模式】** ✗✓（2026-09-30 修 ✓）
+        //
+        // 终端有个几十年的约定 ✓：程序可以发 `ESC [ ? 1 h` 要求"**应用光标键模式**" ✓
+        //（DECCKM ✓），此时**方向键必须发 `ESC O A`** ✗✓ 而不是 `ESC [ A` ✓；
+        // 退出（`ESC [ ? 1 l`）就换回来 ✓。
+        //
+        // **vim / less / htop 这类全屏程序【全都开着它】** ✓ ——
+        // 所以**不认这个模式的时候，方向键在它们里面就是坏的** ✗✓。
+        //
+        // ⚠️ **这不是"多一种写法"的洁癖** ✗✓：它是**两边行为不一致**的直接来源 ✓ ——
+        // Android 靠 Termux 的 `screen.cursorKeysApplicationMode` **一直是对的** ✓，
+        // 而 iOS 这边**写死了 `ESC[A`** ✗ ⇒ **同一个 App、同一个远端、方向键两种结果** ✗✓。
+        //
+        // 模式由 `TerminalBuffer` **从字节流里跟踪** ✓（它才是"看着转义过去"的那一方 ✓），
+        // 这里只收一个**纯参数** ✓ ⇒ 这个函数仍然是**纯函数** ✓、也仍然可单测 ✓。
+        val arrow = if (appCursorKeys) 'O' else '['
         return when (n) {
             "esc" -> byteArrayOf(0x1B)
             "tab" -> byteArrayOf(0x09)
             "enter" -> byteArrayOf(0x0D)
-            "up" -> byteArrayOf(0x1B, '['.code.toByte(), 'A'.code.toByte())
-            "down" -> byteArrayOf(0x1B, '['.code.toByte(), 'B'.code.toByte())
-            "right" -> byteArrayOf(0x1B, '['.code.toByte(), 'C'.code.toByte())
-            "left" -> byteArrayOf(0x1B, '['.code.toByte(), 'D'.code.toByte())
+            "up" -> byteArrayOf(0x1B, arrow.code.toByte(), 'A'.code.toByte())
+            "down" -> byteArrayOf(0x1B, arrow.code.toByte(), 'B'.code.toByte())
+            "right" -> byteArrayOf(0x1B, arrow.code.toByte(), 'C'.code.toByte())
+            "left" -> byteArrayOf(0x1B, arrow.code.toByte(), 'D'.code.toByte())
             "ctrlc" -> byteArrayOf(0x03)
             else -> null
         }
