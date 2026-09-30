@@ -167,8 +167,13 @@ class PairingGate(
                     println("[daemon] ⚠️ 有设备想接进来：「$who」（来自 $source）")
                     println("[daemon]     有桌面：点它弹窗里的「同意」；无桌面/看不见弹窗：")
                     println("[daemon]     echo y > ${'$'}{dev.aircontrol.daemon.InstanceHome.path()}/approve   # 同意")
-                    runCatching { d.isAlwaysOnTop = true }
-                    runCatching { d.toFront() }
+                    // ⚠️⚠️ **别在这儿置顶/抢前台** ✗✓（2026-09-30 修，用户第二次报同一个问题 ✓）：
+                    //   原来这两句写在这儿 ✓ —— 而**这一刻对话框还没显示** ✗（`isVisible = true` 在下面很远 ✓）。
+                    //   `Window.toFront()` 对**尚未显示**的窗口是**空操作** ✗✓（AWT 的规矩 ✓），
+                    //   而 `setAlwaysOnTop` 在窗口还没被 order-in 之前设的层级**也会被随后的显示覆盖** ✗✓。
+                    //   ⇒ 所以"上一次的修"等于没修 ✓：用户第二次报的还是同一句
+                    //     「弹窗层级不够，躲在其他窗口后面了」✓✓ —— **加在了错的位置** ✗。
+                    //   ⇒ 挪到 `isVisible = true` **之后**（见下面 ✓）。**顺序**才是这两句的成败关键 ✓。
                     // ⚠️ 2026-09-29 ④ 的另一半：**同一句提示也要落到 `connect.txt`** ✓✓ ——
                     // 那是用户抄码/抄动作的那个文件 ✓；而"看不见弹窗"的人只会去翻它 ✓。
                     // 只**追加**、失败也不影响审批 ✓（`connect.txt` 随后会被连接卡重写 ✓，
@@ -216,6 +221,37 @@ class PairingGate(
                     d.pack()
                     d.setLocationRelativeTo(null)
                     d.isVisible = true
+                    // ⚠️⚠️ **必须【先显示、后抢前台】** ✓✓（2026-09-30 修 —— 这两句的位置是成败关键 ✓）：
+                    //   见上面那段注释 ✓：`toFront()` 对未显示的窗口是空操作 ✗，
+                    //   而层级要在窗口被 order-in 之后设才留得住 ✓。
+                    //   用户为这一条报过**两次** ✓（原话："弹窗层级不够，躲在其他窗口后面了" ✓）——
+                    //   第一次的修就错在**只加了这两句、没挪位置** ✗✓。**"加了代码"不等于"加对了地方"** ✓。
+                    //
+                    // ⚠️ **这一条的实测结果（2026-09-30，做了对照实验 ✓ —— 它否掉了我一半的假设 ✗）**：
+                    //
+                    // 拿一个独立程序（同一个 UIElement 进程 ✓）分别用**旧顺序 / 新顺序**弹同一个对话框 ✓：
+                    //     旧：visible=true alwaysOnTop=true focused=false
+                    //     新：visible=true alwaysOnTop=true focused=false
+                    // ⇒ 两条结论 ✓：
+                    //   ① **`isAlwaysOnTop` 两种顺序都成立** ✗ —— 我原来以为"层级会被随后的显示覆盖"是**错的** ✓
+                    //      （AWT 会保住这个标志 ✓）。**挪位置修的是 `toFront()` 的空操作** ✓，不是层级 ✓。
+                    //   ② **`focused` 两种顺序都是 false** ✗✓ ⇒ **UIElement 进程根本拿不到焦点** ✓
+                    //      ⇒ 这才是**主导因素** ✓ ⇒ `toFront()`/`requestFocus()` 很可能**都治不好**
+                    //      "躲在别的窗口后面"这件事 ✗。
+                    //
+                    // ⇒ **所以这个修复很可能不够** ✗（如实记 ✓）：真正卡住的是"服务被刻意设成
+                    //   不能成为活跃应用"✓（`-Dapple.awt.UIElement=true` ✓，那是**故意**的 ✓ ——
+                    //   不让服务抢前台 ✓）。**两个目标在这里正面冲突** ✓：
+                    //   服务不该抢前台 ✓ vs 审批弹窗必须抢到前台 ✓。
+                    // ⇒ **正解应当是换个进程弹** ✓✓：让**管理窗口**（普通应用 ✓，能到前台 ✓）来问这一句 ✓ ——
+                    //   执行端把"有人想连进来"写进 `connect.txt` ✓（下面已经在做 ✓）并**把管理窗口抬起来/拉起来** ✓
+                    //   （`AdminWindow.raiseExistingIfAny` / `DesktopAdmin.startAdmin` 都有现成的 ✓），
+                    //   管理窗口那边发现有待批请求就弹一个显眼的框 ✓，用户点完写 `approve` 文件 ✓
+                    //   （那条路执行端本来就在轮询 ✓）。
+                    //   **这一块是下一轮的正事** ✓，本轮只把顺序修对 + 把这个结论钉在这儿 ✗（免得下次又以为"改了顺序就好了"✓）。
+                    runCatching { d.isAlwaysOnTop = true }
+                    runCatching { d.toFront() }
+                    runCatching { d.requestFocus() }
                     dialog = d
                 }
             }
