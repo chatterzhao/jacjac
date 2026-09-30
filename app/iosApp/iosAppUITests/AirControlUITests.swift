@@ -504,13 +504,27 @@ final class AirControlUITests: XCTestCase {
         drawer.lifetime = .keepAlways
         add(drawer)
 
-        // ⚠️ **这一步的坐标先拍下来再定** ✗✓ —— 抽屉长什么样我还没看过 ✓，
-        //   所以这一版**只到"看见抽屉"** ✓，**下一轮再点里面那个「控制」** ✓
-        //（**别又蒙坐标** ✗ —— 前六轮就是这么耗掉的 ✓）。
+        // ⚠️ 上一轮拍到的这一屏**就是控制面板**（按钮写着「收起」✓），
+        //   而且当场量到了「屏幕」的位置 ✓ ⇒ **这一版就点它** ✓。
+        //
+        // 坐标（上一轮 876×1904 那张量的 ✓）：「**屏幕**」中心 **x≈270/876≈0.308、y≈661/1904≈0.347** ✓。
+        // ⚠️ 别点成左边的「终端」（x≈0.177，本来就是选中态 ✓）或右边的「截图」（x≈0.451 ✓）。
+        tap(dx: 0.308, dy: 0.347)          // 「屏幕」
+        sleep(6)
+        let afterScreen = XCTAttachment(screenshot: app.screenshot())
+        afterScreen.name = "7-点了「屏幕」之后（该看到画面/或「重试接一次」✓）"
+        afterScreen.lifetime = .keepAlways
+        add(afterScreen)
+
+        sleep(10)
+        let screenSettled = XCTAttachment(screenshot: app.screenshot())
+        screenSettled.name = "8-再等 10 秒（画面第一帧来没来 ✓）"
+        screenSettled.lifetime = .keepAlways
+        add(screenSettled)
 
         sleep(8)
         let screenView2 = XCTAttachment(screenshot: app.screenshot())
-        screenView2.name = "8-再等一会儿（画面第一帧来没来 ✓）"
+        screenView2.name = "9-最终（画面第一帧来没来 ✓）"
         screenView2.lifetime = .keepAlways
         add(screenView2)
 
