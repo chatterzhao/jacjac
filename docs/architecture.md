@@ -193,6 +193,35 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 **⇒ 通用判据** ✓：**"用途不同"不等于"知识可以各写一份"** ✗✓ ——
 该分开的是**面向场景的 API** ✓，该合并的是**底下那份规则** ✓。
 
+### 🔴 iOS 深链以前**根本没注册** —— 已修（2026-09-30 ✓✓）
+
+**症状** ✗：`simctl openurl aircontrol://…` 报
+`LSApplicationWorkspaceErrorDomain error 115` ✓ —— 也就是 **iOS 压根不认识这个 scheme** ✓。
+
+**根因** ✓：Android 的 `AndroidManifest.xml` 里有 `intent-filter`（`aircontrol` ＋ BROWSABLE ✓），
+而 **iOS 的 `Info.plist` 里没有 `CFBundleURLTypes`** ✗✓，也**没有接收深链的代码** ✗
+（只有对外 `openURL` ✓，那是"检查更新"用的 ✓）。
+
+**⇒ 对发布的影响** ✗：**扫码/深链配对在 iOS 上完全不可用** ✓ —— 而 Android 一直是好的 ✓。
+
+**修法**（守 Kuikly 那条"原生只收集事件、逻辑在共享层" ✓）：
+1. **`Info.plist`** 加 `CFBundleURLTypes` ⇒ 注册 `aircontrol` ✓；
+2. **共享层 `iosMain` 加 `deliverDeepLinkFromHost(uri)`** ✓ —— 它内部用
+   **`postToKuikly`** 把活儿送回 Kuikly 的 context 线程 ✓✓
+   （⚠️ iOS 的 `onOpenURL` 是**主线程**回调 ✗，直接 `DeepLink.deliver` 会让页面回调跑错线程 ✓）；
+3. **Swift 只写一行** ✓：`.onOpenURL { DeepLinkIOSKt.deliverDeepLinkFromHost(uri: $0.absoluteString) }` ✓
+   —— **原生不掺逻辑** ✓，与 Android 的 `onNewIntent` 对称 ✓（两端共用同一个 `DeepLink` ✓）。
+
+**实测** ✓✓：重装后 `simctl openurl` **不再报 115** ✓，iOS 弹出系统确认
+「**在 "AirControl" 中打开?**」✓✓ ⇒ **scheme 注册生效** ✓。
+
+**⚠️ 同时纠正一个会挡发布的错** ✗：`CFBundleShortVersionString` 还停在 **0.2.2** ✗
+（要发的是 0.2.3 ✓）—— 已改 ✓。**App Store 看到的就是这个号** ✗✓。
+
+**⚠️ 仍未端到端验完** ✗（如实记 ✓）：iOS 对外来 URL 会弹**系统确认** ✓，
+而**本机没有触摸输入** ✗（只有无头模拟器 ✓）⇒ 那一下「打开」点不了 ✓，
+所以"配对 → 等同意 → 连上"这条链**在 iOS 上还没跑通验证** ✗。
+
 ### 🎉🎉🎉 用户当场点出的那个错，**已修并真机验证**（2026-09-30 ✓✓✓）
 
 用户原话 ✓：**「server服务端弹窗没点，client 就显示已连接，这不对啊。client 应该是转圈等待点击同意」** ✓

@@ -1,4 +1,6 @@
 import SwiftUI
+// ⚠️ 必须 import：`DeepLinkIOSKt` 来自共享层（Gradle 的 baseName = "Shared" ✓）
+import Shared
 
 /**
  * iOS Client客户端的入口 ✓。
@@ -12,6 +14,13 @@ struct AirControlApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                    // ⚠️ **深链入口** ✓✓（2026-09-30 加 ✓）：`aircontrol://connect?host=…&port=…#pin=…`
+                    //   ⇒ 交给**共享层**（`deliverDeepLinkFromHost` ✓）——
+                    //   线程规矩（Kuikly 的 context 线程 ✓）留在共享层一处 ✓，
+                    //   这里只负责**把字符串交上去** ✓。与 Android 的 onNewIntent 对称 ✓。
+                    .onOpenURL { url in
+                        DeepLinkIOSKt.deliverDeepLinkFromHost(uri: url.absoluteString)
+                    }
         }
     }
 }
