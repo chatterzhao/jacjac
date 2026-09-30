@@ -3,8 +3,12 @@
 
 @implementation AirScreen {
     UIImageView *_image;
-    NSURLSession *_session;
-    NSURLSessionWebSocketTask *_ws;
+    /// ⚠️⚠️ **连接本身在共有层** ✓✓（2026-09-30 拽回来 ✓）——
+    /// 这个视图**不再自己开 socket** ✗：连 URL、握手、收帧、解帧、重连**全在 `ScreenChannel`**（Kotlin ✓）。
+    /// 视图只剩两件事 ✓：**把帧画出来**、**把手指事件交上去** ✓。
+    ///（这正是官方 `expand-native-ui.md` 说的定位 ✓：原生 View 是"把原生 UI 暴露给 Kuikly" ✓，
+    ///  不是放协议与连接的地方 ✗。）
+    SharedScreenChannel *_channel;
     NSString *_host, *_deviceId, *_token, *_pin;
     NSInteger _port;
     // 画布：把每块贴上去 ✓（`full` 帧或首帧时重建 ✓）
@@ -14,7 +18,6 @@
     NSInteger _screenW, _screenH;
     NSUInteger _frameCount, _keepAliveCount;
     NSTimeInterval _lastAnnounceAt;
-    BOOL _reconnectScheduled;
     /// **页面传下来的事件回调** ✓✓（2026-09-30 才弄明白，见下面 setProp 那段注释 ✓）。
     KuiklyRenderCallback _statusCallback;
     /// **输入/抓屏能力**这条通道（`AirScreenEvent.input` ✓）—— 2026-09-30 才接上 ✓✓。
@@ -87,11 +90,8 @@
 }
 
 - (void)p_sendControlJSON:(NSString *)json {
-    if (_ws == nil || json.length == 0) return;
-    [_ws sendMessage:[[NSURLSessionWebSocketMessage alloc] initWithString:json]
-   completionHandler:^(NSError *e) {
-        if (e) [self p_note:[NSString stringWithFormat:@"发控制帧失败：%@", e.localizedDescription]];
-    }];
+    // **发输入也在共有层** ✓（它知道连接状态 ✓、也知道怎么重试 ✓）
+    [_channel sendInputJson:json ?: @""];
 }
 
 - (void)p_onTap:(UITapGestureRecognizer *)g {
@@ -130,7 +130,8 @@
 
 - (void)dealloc {
     if (_canvas) CGContextRelease(_canvas);
-    [self p_close];
+    // 视图没了 ⇒ 断掉共有通道 ✓（连接的生命周期归视图管 ✓，但**连接本身**在共有层 ✓）
+    [_channel disconnect];
 }
 
 #pragma mark - Kuikly 属性/方法
@@ -184,93 +185,46 @@
     if (_host.length == 0 || _port <= 0) return;
     if (_token.length == 0 && _pin.length == 0) return;   // 凭据：令牌或一次性码 ✓
 
-    // ★ 连接身份 ＝ 地址 ＋ 凭据 ✓（只比地址的话，令牌后到就永远不重连 ✗ —— 见 ivar 那段注释 ✓）
-    NSString *key = [NSString stringWithFormat:@"%@:%ld|pin=%@|token=%@",
-                     _host, (long)_port, _pin ?: @"", _token ?: @""];
-    if ([key isEqualToString:_connectionKey] && _ws != nil) return;   // 已经连着同一个身份 ✓
-    if (_ws != nil) {
-        [self p_note:@"凭据变了 → 重连"];
-        [self p_close];                                               // 换身份：断开旧的 ✓
-    }
+    // **连接身份 ＝ 地址 ＋ 凭据** ✓ —— 这个判断也在共有层（`ScreenChannel.identity` ✓），
+    // 这里只负责"要不要新建一个通道" ✓。
+    NSString *key = [NSString stringWithFormat:@"%@:%ld|pin=%@|token=%@", _host, (long)_port, _pin ?: @"", _token ?: @""];
+    if ([key isEqualToString:_connectionKey] && _channel != nil) return;
+    [_channel disconnect];
     _connectionKey = key;
 
-    NSString *q = @"caps=jpeg&maxWidth=1280&maxFps=5&q=0.6";
-    // ⚠️ **`pin` 也要带上** ✗✓（2026-09-30 补 ✓）：一次性码走的正是这条路 ✓ ——
-    // 我第一版把 pin 只用在"要不要连"的判断上 ✗，URL 里漏了它 ✓
-    // ⇒ 执行端那边看到的是"没令牌、也没码" ✓（实测日志 ✓）。
-    NSString *url = [NSString stringWithFormat:
-        @"ws://%@:%ld/screen?%@&pin=%@&deviceId=%@&token=%@",
-        _host, (long)_port, q, [self p_enc:_pin], [self p_enc:_deviceId], [self p_enc:_token]];
     [self p_note:[NSString stringWithFormat:@"连 %@:%ld/screen（凭据：%@）…", _host, (long)_port,
                                             _token.length ? @"令牌" : @"一次性码"]];
-
-    _session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration];
-    _ws = [_session webSocketTaskWithURL:[NSURL URLWithString:url]];
-    [_ws resume];
-    [self p_receiveLoop];
-}
-
-- (NSString *)p_enc:(NSString *)s {
-    return [s stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet] ?: @"";
-}
-
-- (void)p_receiveLoop {
     __weak typeof(self) weakSelf = self;
-    NSURLSessionWebSocketTask *task = _ws;         // 记下「我这条」-- 见下面那段注释
-    [task receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage *msg, NSError *err) {
-        __strong typeof(weakSelf) self = weakSelf;   // 必须 __strong -- 只写 typeof 的话 self 仍是 weak，取成员会被编译器拦下
-        if (self == nil) return;
-        // 先确认回调属于「当前那条」socket（2026-09-30 实测撞到，是竞态）：
-        // 换凭据时会 p_close 旧 socket 再开新的，而**旧 socket 的取消回调是异步到的** --
-        // 它一到就调 p_close，而那时 _ws 已经是**新** socket 了，就把新连接也取消了。
-        // 现场日志：凭据变了 -> 重连 -> 连 ...（凭据：令牌）-> **屏幕断开：cancelled**，
-        // 而且 /screen attach 在服务端**一次都没出现**（连握手都没走完）。
-        // 判据就是这个 task 还是不是 _ws -- 不是就直接返回，什么都别做。
-        if (task != self->_ws) return;
-        // ⚠️⚠️ **空消息也是"断开"** ✗✓（2026-09-30 定位 ✓）：
-        // 对端**优雅关闭**时，`receiveMessage` 回的是 **`msg=nil, err=nil`** ✓（不是错误 ✗），
-        // 而我原来只处理 `err != nil` ✗ ⇒ 空消息被当成"再收一次" ✓ ⇒ **死循环** ✓✓，
-        // **既不断开、也不重连** ✓ —— 实测现场：执行端日志里**只有一次** `/screen attach` ✓，
-        // 而应用侧**一条 "屏幕断开" 都没有** ✓，之后画面就再没动过 ✓。
-        if (msg == nil && err == nil) {
-            [self p_note:@"对端关闭了屏幕连接（收到空消息）"];
-            [self p_close];
-            [self p_scheduleReconnect];
-            return;
+    _channel = [[SharedScreenChannel alloc]
+        initWithHost:_host
+                port:(int32_t)_port
+                 pin:_pin ?: @""
+            deviceId:_deviceId ?: @""
+               token:_token ?: @""
+            maxWidth:1280
+              maxFps:5
+             quality:@"normal"
+             onFrame:^(SharedScreenProtocolFrame *f) {
+                 // ⚠️ Kuikly/Kotlin 的 lambda 映射成 **ObjC block** ✓ ⇒ 桥的形状很自然 ✓。
+                 //    ⚠️ 这个 block 在**共有层的协程线程**上被调 ✓ —— 所以里面**只做**两件事：
+                 //    把数据转成 NSData ✓、然后**跳回主线程**再碰 UIKit ✓（UIKit 的规矩 ✓）。
+                 __strong typeof(weakSelf) self = weakSelf;
+                 if (self == nil) return;
+                 [self p_onSharedFrame:f];
+             }
+        onCapability:^(NSString *json) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (self == nil) return;
+            dispatch_async(dispatch_get_main_queue(), ^{ [self p_onTextMessage:json]; });
         }
-        if (err != nil) {
-            [self p_note:[NSString stringWithFormat:@"屏幕断开：%@", err.localizedDescription]];
-            // ⚠️ **不要把这个当"状态"报给页面** ✗✓（2026-09-30 定位到的真凶之二 ✓）：
-            // 页面的 `status` 处理里，**任何一条普通状态都会把 `screenHasFrame` 打回 false** ✗
-            //（`ConsolePage` 第 4993 行 ✓）⇒ 断线一报 ✓，刚显示出来的画布**立刻被收回** ✗✓
-            //（实测：执行端 4 秒后 detach ✓，画面就再也没回来 ✓）。
-            // ⇒ 断线只记日志 ✓，**不占用页面那条状态通道** ✓。
-            [self p_close];
-            [self p_scheduleReconnect];
-            return;
-        }
-        // 诊断（临时的，定位完撤）：**每条消息都记**，证明 socket 到底有没有数据
-        [self p_note:[NSString stringWithFormat:@"收到消息 type=%ld 字节=%lu",
-                       (long)msg.type, (unsigned long)(msg.data.length ?: msg.string.length)]];
-        if (msg.type == NSURLSessionWebSocketMessageTypeData) {
-            [self p_onFrame:msg.data];
-        } else if (msg.type == NSURLSessionWebSocketMessageTypeString) {
-            // ⚠️⚠️ **文本帧就是"能力"那条通道** ✗✓（2026-09-30 修 ✓）：
-            // 这里原来**只处理二进制** ✗ ⇒ 执行端 attach 时推的
-            // `{"type":"input","click":{…},"text":{…},"screen":{…}}` ✓ **全被丢掉** ✓✓
-            // ⇒ 页面以为"这机器抓不了屏" ✓ ⇒ 说明块赖着不走 ✓。
-            [self p_onTextMessage:msg.string];
-        }
-        [self p_receiveLoop];
-    }];
-}
-
-- (void)p_close {
-    [_ws cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:nil];
-    _ws = nil;
-    _connectionKey = nil;      // ⚠️ 清掉身份 ✓ —— 不然"断开之后想再连同一个人"会被 `if` 挡掉 ✓
-    // 重连后**立刻**允许再播报一次 ✓（不要等下一个 2 秒窗口 ✓）。
-    _lastAnnounceAt = 0;
+            onStatus:^(SharedScreenChannelScreenChannelStatus *st) {
+                __strong typeof(weakSelf) self = weakSelf;
+                if (self == nil) return;
+                // ⚠️ **不要拿它去刷界面提示** ✗✓（页面的 `screenHasFrame` 会被普通状态打回 false ✓，
+                //    这个坑踩过 ✓）。这里只记日志 ✓。
+                [self p_note:[NSString stringWithFormat:@"通道状态：%@", st.name]];
+            }];
+    [_channel connect];
 }
 
 #pragma mark - 能力消息（文本帧）
@@ -296,7 +250,20 @@
 
 #pragma mark - 帧解析（格式与 `ScreenStreamer.pack` 一字不差 ✓）
 
-- (void)p_onFrame:(NSData *)data {
+- (void)p_onSharedFrame:(SharedScreenProtocolFrame *)f {
+    // 共有层已经**解好帧**了 ✓（大端、JSON 头、块 —— 全在 `ScreenProtocol` ✓，还有单测钉着 ✓）。
+    // 这里只做**跨语言的数据交接** ✓：Kotlin `ByteArray` ⇒ `NSData`（逐字节 ✓，KMP 标准动作 ✓）。
+    SharedScreenProtocolHeader *h = f.header;
+    if (h.width <= 0 || h.height <= 0) return;
+    _screenW = h.width; _screenH = h.height;
+    NSArray *tiles = h.tiles;
+    // ★ **0 块 = 心跳，不是坏帧** ✓✓（这条踩过 ✓，所以专测钉着 ✓）—— 数一下就走 ✓，别当没画面 ✗。
+    if (tiles.count == 0) { _keepAliveCount++; return; }
+    NSData *payload = ACDataFromKotlinBytes(f.payload);
+    [self p_drawTiles:tiles payload:payload head:h];
+}
+
+- (void)p_onFrameUnused:(NSData *)data {
     // ⚠️⚠️ **解析在共有层** ✓✓（2026-09-30 拽回来 ✓）——
     // 这一段原来是**我在这儿手写的** ✗（大端读长度 ✓、切 JSON 头 ✓、数块 ✓），
     // 而 Android 那边有一份一模一样的 ✗，执行端还有第三份 ✓ ⇒ **一个协议三份实现** ✓。
@@ -399,22 +366,6 @@
 /// ⚠️ 为什么必须有 ✗✓：执行端那边**会在几秒后主动 detach** ✓
 ///（实测两次都是 `20 帧 / 4.2 秒` 后 `/screen detach` ✓）。
 /// 没有自动重连的话，画布就**停在最后一帧或者干脆空着** ✗✓（正是用户报的第 7 条 ✓）。
-- (void)p_scheduleReconnect {
-    if (_reconnectScheduled) return;
-    _reconnectScheduled = YES;
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        __strong typeof(weakSelf) self = weakSelf;   // 必须 __strong（只写 typeof 的话 self 仍是 weak）
-        if (self == nil) return;
-        self->_reconnectScheduled = NO;
-        [self p_maybeConnect];
-    });
-}
-
-/// 回传事件给 Kuikly ✓（页面用 `AirScreenEvent.status` 收 ✓）。
-/// ⚠️ **必须发在 Kuikly 的 context 线程上** ✗✓ —— 主线程、后台线程都不行 ✓
-///（理由与 `AirTerminal` 那处一字不差 ✓，见那边的长注释 ✓）。
 - (void)p_fireStatus:(NSString *)text {
     // 用**页面传下来的那个回调** ✓（不是"发事件" ✗ —— 见 setProp 那段 ✓）。
     KuiklyRenderCallback cb = _statusCallback;

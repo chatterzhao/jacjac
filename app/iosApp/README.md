@@ -67,6 +67,37 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## ✅ 2026-09-30 第三十二轮：**连接也搬进共有层了 —— iOS 里再也没有 socket** ✓✓✓
+
+上一轮搬的是"解析" ✓，这一轮搬的是**连接本身** ✓✓：
+
+| | 之前 ✗ | 现在 ✓ |
+|---|---|---|
+| `/screen` 的连接 | `AirScreen.m` 自己开 `NSURLSessionWebSocketTask` | **`ScreenChannel`（Kotlin ＋ Ktor）** ✓ |
+| URL 拼接 / 凭据 / 重连 | 视图里手写 | 全在 `ScreenChannel` ✓ |
+| 发输入 | 视图直接 `sendMessage:` | `[_channel sendInputJson:]` ✓ |
+
+**`grep NSURLSession AirScreen.m` ⇒ 0** ✓✓ —— 视图里**一行 socket 代码都不剩** ✓。
+它现在只剩：**把帧画出来** ＋ **把手指事件收上来** ✓ —— 正是官方文档给原生 View 的定位 ✓。
+
+**桥的形状**（顺手记下来 ✓，以后照这个写 ✓）：**Kotlin 的 lambda 会被映射成 ObjC `block`** ✓✓：
+```objc
+_channel = [[SharedScreenChannel alloc]
+    initWithHost:… port:… pin:… deviceId:… token:… maxWidth:1280 maxFps:5 quality:@"normal"
+         onFrame:^(SharedScreenProtocolFrame *f) { [self p_onSharedFrame:f]; }
+    onCapability:^(NSString *json) { … }
+        onStatus:^(SharedScreenChannelScreenChannelStatus *st) { … }];
+[_channel connect];
+```
+⚠️ 两个 block 的线程规矩 ✗✓：它们在**共有层的协程线程**上被调 ✓ ⇒
+里面**只做数据转换**（`KotlinByteArray` ⇒ `NSData` ✓）然后**跳回主线程**再碰 UIKit ✓。
+
+**实测判据** ✓✓：改完之后**画面照常**（Mac 桌面、Dock、菜单栏、终端窗口都在 ✓）——
+**整条 `/screen` 连接换成共有层，画面没坏** ✓。
+
+⚠️ 一个小瑕疵，记着 ✓：凭据从"一次性码"换成"令牌"时，会**短暂连两次** ✓
+（旧通道 `disconnect` 与新通道 `connect` 有一点竞态 ✓）—— 功能无碍 ✓，但值得收一下 ✓。
+
 ## ✅ 2026-09-30 第三十一轮：**拽回来了，而且验过了** ✓✓
 
 ### 先把官方文档读了（用户要求 ✓）
