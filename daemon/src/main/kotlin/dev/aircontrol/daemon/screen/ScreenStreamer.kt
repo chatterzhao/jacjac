@@ -133,6 +133,42 @@ class ScreenStreamer(
         return pack(header, payload.toByteArray())
     }
 
+    /**
+     * 一个**不含任何块**的帧 —— 只说一句"我还活着，只是画面没变" ✓✓（2026-09-30 加 ✓）。
+     *
+     * ## 为什么非有它不可（这是真机上"屏幕看一会儿就断"的根因 ✓✓）
+     *
+     * [next] 在画面没变化时返回 `null` ✓，调用方"什么都不发" ✓ —— 那**本来是对的** ✓
+     *（只发变化块正是这套东西省流量的全部依据 ✓）。
+     *
+     * ⚠️ 但客户端**分不出**这两件事 ✗✓：
+     *   · "没有变化、所以没有帧" ✓（健康 ✓）
+     *   · "采集挂了、所以没有帧" ✗（病 ✓）
+     * 它只有一根绳：**新帧迟到超过 6 秒就当掉线**（`AirScreenRenderView.STALL_MS` ✓）⇒
+     * 屏幕一静止（看文档、看视频、发呆 ✓）就**误判** ⇒ 自动重连 ⇒ 又能看一会儿 ⇒ 再静止 ⇒ 再断 ✓✓✓
+     * —— 用户看到的就是「**过一会又断开**」✓。
+     *
+     * ⇒ 修法：**静止时也定期发一个空帧** ✓。它对客户端是**安全的空操作** ✓✓
+     *（那边是 `for (i in 0 until tiles.length())` ✓，0 个块就是什么都不画 ✓），
+     * 而且**会刷新"最后收到帧的时刻"** ✓（任何二进制帧都刷新 ✓）⇒ 看门狗不再误判 ✓。
+     * 顺带还有个好处 ✓：客户端那段 `stalledNotified`（"画面卡住了"）**会被自动撤掉** ✓。
+     *
+     * ⚠️ **代价很小但要说清** ✓：每个空帧是一个 JSON 头（百来字节 ✓），
+     * 按 [KEEPALIVE_MS] 的间隔发 ⇒ 每秒几十字节 ✓，相对"每秒几 KB 的画面流"可忽略 ✓。
+     */
+    fun keepAlive(): ByteArray {
+        val header = ScreenFrameHeader(
+            seq = ++seq,
+            // **不是关键帧** ✓：没有任何块要画 ✓，客户端那边 `full` 只影响"要不要重建位图" ✓。
+            full = false,
+            width = width,
+            height = height,
+            encoding = encoder.id,
+            tiles = emptyList(),
+        )
+        return pack(header, ByteArray(0))
+    }
+
     /** next 的序号 ✓（同样为了把"进/出"配上对 ✓）。 */
     private val nextSeq = java.util.concurrent.atomic.AtomicLong()
 
@@ -144,6 +180,18 @@ class ScreenStreamer(
     companion object {
         /** 帧率上限。远程桌面用于「看清楚 + 必要时点一下」，不是看视频——低帧率 + 只发变化足够。 */
         const val DEFAULT_MAX_FPS = 5
+
+        /**
+         * 画面**没变化**时，多久发一个空帧报活 ✓（见 [keepAlive] ✓）。
+         *
+         * ⚠️ **必须明显小于客户端的 `STALL_MS`** ✗✓（那边是 **6 秒** ✓，
+         * 见 `AirScreenRenderView.STALL_MS` ✓）—— 这里取 **3 秒** ✓，留一倍余量 ✓：
+         * 客户端那个判断是"距上一帧超过 6 秒" ✓，只要我们在 3 秒内必有一帧 ✓，
+         * 再算上网络抖动也够 ✓。
+         * ⚠️ **改这一边的时候必须同时看那边** ✓：两个数分居两个模块 ✓，
+         * 没有任何东西会把它们锁在一起 ✗（写在这儿就是给下一个改的人看的 ✓）。
+         */
+        const val KEEPALIVE_MS = 3_000L
 
         fun pack(header: ScreenFrameHeader, payload: ByteArray): ByteArray {
             val head = screenJson.encodeToString(ScreenFrameHeader.serializer(), header).toByteArray()

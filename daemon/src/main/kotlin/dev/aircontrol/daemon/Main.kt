@@ -1586,6 +1586,30 @@ class DaemonServer(
                 ScreenSendDelay.announceIfActive()
                 var interval = 1000L / maxFps
                 var failures = 0
+                // ⚠️⚠️ **"上次真发了东西的时刻"必须声明在循环【外面】** ✗✓（2026-09-30 ——
+                // **我第一版就写在了里面** ✓，而它**编译得过、看着也对、就是什么都不做** ✗✓✓：
+                // 每进一轮循环都被重新赋成"现在" ⇒ `now - lastSentAt` **恒为 0** ⇒
+                // 下面那个"静止超过 KEEPALIVE_MS 就报活"的判据**永远不成立** ✓。
+                // **抓到它的不是读代码，是实测** ✓：起了个真客户端数帧 ✓ —— 30 秒只来了 1 帧 ✗。
+                // 教训：**"状态"类变量声明在循环里 = 每轮清零** ✓，这类错编译器一句话都不会说 ✓。
+                var lastSentAt = System.currentTimeMillis()
+                /**
+                 * 距上次真发东西超过 [ScreenStreamer.KEEPALIVE_MS] 就发一个空帧报活 ✓。
+                 *
+                 * ⚠️ **采集失败那条路也要调它** ✗✓（2026-09-30 补）：那条路是
+                 * `delay(interval); continue` ✓ —— 直接在循环中途跳走 ✓，
+                 * 把"报活"整段**跳过**了 ✗。而采集一直失败时**恰恰最需要报活** ✓：
+                 * 客户端那边只看"帧来没来" ✓，帧一停它就当成掉线、开始重连 ✓，
+                 * 而真正的原因（权限 / 采集挂了）是走**状态帧**告诉它的 ✓（见 `sendScreenState` ✓）——
+                 * 两条路各说各的事 ✓，**别让看门狗抢了状态帧的活** ✓。
+                 */
+                suspend fun keepAliveIfIdle() {
+                    if (System.currentTimeMillis() - lastSentAt < ScreenStreamer.KEEPALIVE_MS) return
+                    val ka = streamer.keepAlive()
+                    runCatching { send(Frame.Binary(true, ka)) }
+                        .onFailure { println("[daemon] /screen 报活帧没发出去（多半是客户端走了）：$it") }
+                    lastSentAt = System.currentTimeMillis()
+                }
                 try {
                     while (true) {
                         val started = System.currentTimeMillis()
@@ -1681,6 +1705,7 @@ class DaemonServer(
                             if (captureState.onFailure(e.message ?: "采集失败")) {
                                 runCatching { sendScreenState() }
                             }
+                            keepAliveIfIdle()
                             delay(interval)
                             continue
                         }
@@ -1735,6 +1760,7 @@ class DaemonServer(
                             failures = 0
                             if (captureState.onFrameOk()) runCatching { sendScreenState() }
                             send(Frame.Binary(true, current))
+                            lastSentAt = System.currentTimeMillis()
                             val sendMs = System.currentTimeMillis() - sendStarted
                             // 让心跳能读到当前状态 ✓（每帧更新一次，代价可忽略 ✓）
                             ScreenStats.update(pacing.fps, qualityTag, sendMs.toInt())
@@ -1744,6 +1770,10 @@ class DaemonServer(
                                 interval = 1000L / pacing.fps
                             }
                         }
+                        // ⚠️⚠️ **画面没变化时，定期发一个空帧** ✓✓（2026-09-30 加 —— 见 [lastSentAt] 那段注释 ✓）。
+                        // 判据用的是**同一个** lastSentAt ✓：真发过帧就顺延 ✓，所以
+                        // "一直在动"的画面**根本不会**多发这些空帧 ✓（不会白费流量 ✓）。
+                        if (current == null) keepAliveIfIdle()
                         delay((interval - (System.currentTimeMillis() - started)).coerceAtLeast(0))
                     }
                 } catch (e: CancellationException) {
