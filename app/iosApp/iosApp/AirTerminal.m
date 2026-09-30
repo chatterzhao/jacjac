@@ -201,8 +201,24 @@
 
 
 - (void)p_note:(NSString *)line {
+    // ⚠️⚠️ **不能用 `_text.text = …`** ✗✓（2026-09-30 修 ✓，**终端颜色一直出不来的真凶** ✓）
+    //
+    // 给一个**已经有 `attributedText`** 的 `UITextView` 设 `.text` ✗ ⇒
+    // **整个内容会被换成纯字符串、属性全部丢掉** ✗✗。
+    // 而 `p_note` 是**通道状态回调**（见 `onStatus` ✓），**一连接就会连着调好几次** ✓
+    // ⇒ 刚由 `p_appendBytes` 染上的颜色，**转眼被这一行抹平** ✓✓
+    //（这就是为什么真抓包里有 8 个 SGR ✓、共享层也解得出来 ✓，**界面上却一个颜色都没有** ✗）。
+    //
+    // ⇒ 改成：**从同一条带样式的路重建** ✓，再把这条通知**当纯文本接在后面** ✓。
     dispatch_async(dispatch_get_main_queue(), ^{
-        self->_text.text = [self->_text.text stringByAppendingFormat:@"\n[aircontrol] %@\n", line];
+        NSMutableAttributedString *m = [[self p_attributedText] mutableCopy];
+        NSString *tail = [NSString stringWithFormat:@"\n[aircontrol] %@\n", line];
+        [m appendAttributedString:[[NSAttributedString alloc] initWithString:tail
+                                                                 attributes:@{
+            NSFontAttributeName: self->_text.font ?: [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular],
+            NSForegroundColorAttributeName: [UIColor colorWithWhite:0.55 alpha:1.0],   // 比正文暗一点 ⇒ 一眼看出是"通知"✓
+        }]];
+        self->_text.attributedText = m;
         [self->_text scrollRangeToVisible:NSMakeRange(self->_text.text.length, 0)];
     });
 }
@@ -227,9 +243,19 @@
         [[NSMutableAttributedString alloc] initWithString:(plain ?: @"")
                                                attributes:@{ NSFontAttributeName: base,
                                                              NSForegroundColorAttributeName: defaultColor }];
+    // ⚠️ **按顺序用游标推进** ✗✓（2026-09-30 修 ✓）——
+    //    原来用 `[out.string rangeOfString:run.text]` ✗：它找的是**首次出现** ✓，
+    //    而终端里**重复的串太多了**（同一个提示符、同一句输出 ✓）⇒
+    //    后面的段全会**落到前面那一次**上 ⇒ 颜色整体错位 ✗（比没颜色更糟 ✓）。
+    NSUInteger cursor = 0;
     for (SharedTerminalStylesStyledRun *run in self->_buffer.styledRuns) {
-        NSRange r = [out.string rangeOfString:run.text];
-        if (r.location == NSNotFound) continue;      // 对不上就不动它 ✓（宁可没颜色，也不能画错 ✗）
+        NSRange r = NSMakeRange(cursor, run.text.length);
+        if (NSMaxRange(r) > out.length) break;       // 对不上就不动它 ✓（宁可没颜色，也不能画错 ✗）
+        if (![[out.string substringWithRange:r] isEqualToString:run.text]) {
+            r = [out.string rangeOfString:run.text options:0 range:NSMakeRange(cursor, out.length - cursor)];
+            if (r.location == NSNotFound) continue;
+        }
+        cursor = NSMaxRange(r);
         SharedTerminalStylesTerminalStyle *st = run.style;
         UIFont *f = st.bold ? bold : base;
         UIColor *fg = [self p_colorForIndex:st.fg default:defaultColor];

@@ -89,4 +89,33 @@ class TerminalBufferStyleTest {
         b.feed("\u001B[31m红\u001B[0m普通\u001B[42;37m底\u001B[0m\n第二行\r\u001B[33m黄")
         assertEquals(b.text, b.styledRuns.joinToString("") { it.text }, "段拼回去必须逐字等于 text")
     }
+
+    /**
+     * ⚠️ **用【真抓包】当输入** ✗✓（2026-09-30 加 ✓）—— 这条是"颜色到底能不能出来"的判据 ✓。
+     *
+     * 输入不是我自己编的 ✓，而是**从真机上抓下来的那一行** ✓：
+     * `tmux capture-pane -p -e -t aircontrol` ✓（执行端上报的就是它 ✓），
+     * 第 12 行的原始字节是 ↓（`python3` 读出来的 ✓）：
+     *
+     * ```
+     * b'\x1b[1m\x1b[32m绿\x1b[0m \x1b[1m\x1b[31m红\x1b[0m 普通'
+     * ```
+     *
+     * ⚠️ **关键差别** ✗✓：真抓包里粗体和颜色是**两个独立序列**（`ESC[1m` ＋ `ESC[32m` ✓），
+     * 而我自己编的那条是**合成一个**（`ESC[1;32m` ✓）—— **形状不同** ✓。
+     * 只测自己编的那种，就漏掉了真实形状 ✓（这条就是为此补的 ✓）。
+     */
+    @Test
+    fun `真抓包那一行——分开的序列也要解出颜色`() {
+        val b = TerminalBuffer()
+        b.feed("\u001B[1m\u001B[32m绿\u001B[0m \u001B[1m\u001B[31m红\u001B[0m 普通")
+        assertEquals("绿 红 普通", b.text, "text 照旧是剥干净的纯文本")
+        val runs = b.styledRuns
+        assertEquals(listOf("绿", " ", "红", " 普通"), runs.map { it.text })
+        assertEquals(2, runs[0].style.fg, "绿 = fg 2（ESC[32m ✓）")
+        assertTrue(runs[0].style.bold, "而且粗体也要在（ESC[1m ✓）")
+        assertEquals(1, runs[2].style.fg, "红 = fg 1（ESC[31m ✓）")
+        assertTrue(runs[2].style.bold, "红也是粗体 ✓")
+        assertEquals(TerminalStyles.DEFAULT, runs[3].style.fg, "reset 之后回到默认")
+    }
 }
