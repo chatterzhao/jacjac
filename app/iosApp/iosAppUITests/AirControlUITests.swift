@@ -282,4 +282,83 @@ final class AirControlUITests: XCTestCase {
         add(settled)
         XCTAssertEqual(app.state, .runningForeground, "点填新码之后不许崩 ✗")
     }
+
+    /// **点「填新码」之后往下滚，把「连接 Server服务端」那张表单露出来** ✓（2026-09-30 加 ✓）。
+    ///
+    /// ## 为什么要单开一条 ✗✓
+    ///
+    /// 上一条（`testFillNewCodeOpensEditor` ✓）已经跑通且稳定 ✓ —— **不去动它** ✗，
+    /// 新开一条 ✓（"别拿已验证的东西冒险" ✓，和当初加 `testEnterConsoleAfterConnect` 同一个理由 ✓）。
+    ///
+    /// ## 这条要回答什么 ✓
+    ///
+    /// 上一条拍到的那一屏是【设置】页 ✓（顶部「正在修改「host:port」」✓），
+    /// 而**那一屏上没看到输入连接码的地方** ✗ ⇒ "填新码之后码填在哪"一直是个空白 ✓。
+    ///
+    /// **读源码找到了答案** ✓（`ConsolePage.kt` ✓）：
+    /// - `editConnection()` 里 `pinText = entry.pin` ✓ ⇒ **码会自动填回表单** ✓
+    ///   （也就是说用户不用手打 ✓ —— 表单里已经有那条历史里的码 ✓）；
+    /// - `newConnOpen = true` ＋ `settingsOpen = true` ✓ ⇒ **表单是开着的** ✓；
+    /// - 表单是一个**可折叠区块**，标题是「**连接 Server服务端**」✓（`:7659` ✓），
+    ///   而它的注释写着：「从首页点『新建/修改』进来 → 要干活 → **展开**」✓
+    ///   ⇒ **它应该是展开的，只是在上一条那张截图的【下方】** ✓ ⇒ **往下滚就该看见** ✓。
+    ///
+    /// ⇒ 所以这一条只做**"滚 + 拍"** ✓ —— **先看见表单长什么样、连接按钮在哪** ✓，
+    ///   再决定下一步点哪 ✓（**不猜布局** ✗✓，和上一条一个路子 ✓）。
+    func testScrollToConnectFormAfterFillNewCode() throws {
+        let pre = XCTAttachment(screenshot: app.screenshot())
+        pre.name = "0-滚动前"
+        pre.lifetime = .keepAlways
+        add(pre)
+
+        tap(dx: 0.632, dy: 0.201)          // 「填新码」（坐标同上一条，已量过 ✓）
+        sleep(3)
+
+        let afterTap = XCTAttachment(screenshot: app.screenshot())
+        afterTap.name = "1-点完填新码"
+        afterTap.lifetime = .keepAlways
+        add(afterTap)
+
+        // ⚠️ 用 swipeUp 而不是精确滚动 ✗ —— 这一条的目的是**先看见** ✓，
+        //   滚多少合适等看到之后再定 ✓（Kuikly 页面在手势上就是一个整块 ✓）。
+        app.swipeUp()
+        sleep(2)
+        let scrolled1 = XCTAttachment(screenshot: app.screenshot())
+        scrolled1.name = "2-往下滚一次"
+        scrolled1.lifetime = .keepAlways
+        add(scrolled1)
+
+        app.swipeUp()
+        sleep(2)
+        let scrolled2 = XCTAttachment(screenshot: app.screenshot())
+        scrolled2.name = "3-往下滚两次"
+        scrolled2.lifetime = .keepAlways
+        add(scrolled2)
+
+        // ⚠️ **滚回顶部** ✗✓：`swipeUp()`（手指往上滑）＝ 内容往下走 ✓，
+        //   一次之后按钮已经在屏幕上半部 ✓，而**连接按钮是在【一次】之后露出来的** ✓
+        //   （见附件的 `2-往下滚一次` ✓：那才是表单所在的位置 ✓）。
+        //   ⇒ 这里先滑回去一次，回到「2-往下滚一次」那个位置 ✓，再点 ✓。
+        app.swipeDown()
+        sleep(2)
+
+        // ⚠️⚠️ **「连接并保存」的坐标是量出来的** ✗✓（从 `2-往下滚一次` 那张 ✓，1206×2622 ✓）：
+        //   按钮中心 x≈438/876≈0.500、y≈658/1904≈0.345 ✓。
+        //   ⚠️ **注意别的**：同一屏上「取消」在 y≈0.406 ✓ —— 别点错 ✗（点错了就是白白退出 ✓）。
+        tap(dx: 0.500, dy: 0.345)          // 「连接并保存」
+        sleep(4)
+        let afterConnect = XCTAttachment(screenshot: app.screenshot())
+        afterConnect.name = "4-点了连接并保存之后"
+        afterConnect.lifetime = .keepAlways
+        add(afterConnect)
+
+        // 等它走完"等 Server服务端同意 → 批准 → 进控制台"（批准由外部循环写 approve 文件做 ✓）
+        sleep(12)
+        let settled = XCTAttachment(screenshot: app.screenshot())
+        settled.name = "5-等完之后（到没到控制台，看这张 ✓）"
+        settled.lifetime = .keepAlways
+        add(settled)
+
+        XCTAssertEqual(app.state, .runningForeground, "点了连接之后不许崩 ✗")
+    }
 }
