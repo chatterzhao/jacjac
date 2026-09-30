@@ -66,9 +66,13 @@ class DeviceSession(val device: Device) {
      * ⚠️ 只包"第一行赋值"而不是去改回调体 ✗✓：回调体是多行的 ✓，手改括号极易出错 ✓；
      *   包在赋值处**一处一行** ✓，改坏了编译立刻就知道 ✓。
      */
-    private fun <A, B> onPage(f: (A, B) -> Unit): (A, B) -> Unit = { a, b -> postToKuikly { f(a, b) } }
+    private fun <A> onPage1(f: (A) -> Unit): (A) -> Unit = { a -> postToKuikly { f(a) } }
 
-    private fun <A> onPage(f: (A) -> Unit): (A) -> Unit = { a -> postToKuikly { f(a) } }
+    private fun <A, B> onPage2(f: (A, B) -> Unit): (A, B) -> Unit = { a, b -> postToKuikly { f(a, b) } }
+
+    private fun <A, B, C> onPage3(f: (A, B, C) -> Unit): (A, B, C) -> Unit =
+        { a, b, c -> postToKuikly { f(a, b, c) } }
+
 
     // ⚠️ **名字要报"手机自己"，不要报执行端地址。**
 //
@@ -265,8 +269,8 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
 
 
         // 断开归因有更新 ⇒ 页面能显示「最近为什么断」✓
-        session.onDrop = onPage { list: List<Pair<Long, String>> -> recentDrops = list }
-        session.onState = onPage { next: SessionState, detail: String ->
+        session.onDrop = onPage1 { list: List<Pair<Long, String>> -> recentDrops = list }
+        session.onState = onPage2 { next: SessionState, detail: String ->
             state = next
             status = detail
             when (next) {
@@ -296,31 +300,31 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             }
             changed()
         }
-        session.onCapabilities = onPage { caps: Capabilities ->
+        session.onCapabilities = onPage1 { caps: Capabilities ->
             capabilities = caps
             if (caps.host.isNotBlank()) remoteName = caps.host
             changed()
         }
-        session.onApprovalRequest = { req ->
+        session.onApprovalRequest = onPage1 { req ->
             // 摇醒人：手机在口袋里也该知道智能体卡住了。**任何一台设备都要能叫醒你。**
             postApprovalNotification(req.tool, req.detail)
             pendingApproval = req
             changed()
         }
-        session.onAgents = { snapshot ->
+        session.onAgents = onPage1 { snapshot ->
             agents = snapshot.available
             currentAgent = snapshot.current
             changed()
         }
-        session.onAiProfiles = { snapshot ->
+        session.onAiProfiles = onPage1 { snapshot ->
             aiProfiles = snapshot.items
             changed()
         }
-        session.onSessions = { snapshot ->
+        session.onSessions = onPage1 { snapshot ->
             sessions = snapshot.items
             changed()
         }
-        session.onAgentState = { agent ->
+        session.onAgentState = onPage1 { agent ->
             // 只在**由有变无**这个转换上通知。
             // daemon 首次观测必报一次状态（否则客户端不知道起点），
             // 那不是「退出」——一开始就没有智能体，不该弹通知。
@@ -329,7 +333,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             if (wasRunning && !agent.running) postAgentExitedNotification(agent.command)
             changed()
         }
-        session.onAcpState = { st ->
+        session.onAcpState = onPage1 { st ->
             acpState = st
             acpPlan = st.plan
             // 换了一个智能体（或会话重开）→ 旧转录必须清掉，
@@ -341,23 +345,23 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             }
             changed()
         }
-        session.onAcpHistory = { history ->
+        session.onAcpHistory = onPage1 { history ->
             // 快照**整体覆盖**：重连/打开时把上面那块区域补回来
             acpEvents = history.events.takeLast(ACP_EVENT_LIMIT)
             changed()
         }
-        session.onAcpEvent = { event ->
+        session.onAcpEvent = onPage1 { event ->
             acpEvents = mergeAcpEvent(acpEvents, event)
             changed()
         }
-        session.onFileWriteResult = { res ->
+        session.onFileWriteResult = onPage1 { res ->
             fileWriteNote = "已写回「${res.path}」（${res.bytesWritten} 字节）" +
                 if (res.backupPath.isNotBlank()) " · 改错了去这里找：${res.backupPath}" else ""
             changed()
         }
-        session.onFileChunk = { chunk -> onDownloadChunk(chunk) }
+        session.onFileChunk = onPage1 { chunk -> onDownloadChunk(chunk) }
         // 列目录失败要**明确显示** ✓（不能悄悄留个空列表 ✗ —— 那看起来像"目录是空的" ✗）
-        session.onProtocolError = { code, message ->
+        session.onProtocolError = onPage2 { code, message ->
             if (code == "E_AUTH") {
                 lastAuthError = message
                 changed()
@@ -369,43 +373,43 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                 changed()
             }
         }
-        session.onFileContent = { content ->
+        session.onFileContent = onPage1 { content ->
             fileContent = content
             fileReadError = ""
             changed()
         }
-        session.onFileSearchResult = { res ->
+        session.onFileSearchResult = onPage1 { res ->
             // 每次都是整份结果（不是增量）：搜的是"当前这个词"，旧候选没有意义
             fileSearchQuery = res.query
             filePaths = res.paths
             fileNames = res.names
             changed()
         }
-        session.onAcpTurnDone = { done ->
+        session.onAcpTurnDone = onPage1 { done ->
             acpLastStop = done.stopReason
             changed()
         }
-        session.onOutput = onPage { pane: String ->
+        session.onOutput = onPage1 { pane: String ->
             terminal = stripAnsi(pane)
             changed()
         }
-        session.onScreenshot = onPage { b64: String ->
+        session.onScreenshot = onPage1 { b64: String ->
             screenshotUri = "data:image/png;base64,$b64"
             status = "截图已收到（${b64.length} 字符）"
             changed()
         }
-        session.onError = { message ->
+        session.onError = onPage1 { message ->
             status = message
             changed()
         }
-        session.onFileListResult = { res ->
+        session.onFileListResult = onPage1 { res ->
             fileListPath = res.path
             fileEntries = res.entries
             fileListTruncated = res.truncated
             fileListNote = dev.aircontrol.app.files.FileListText.summary(res.entries, res.truncated)
             changed()
         }
-        session.onUploadResult = { res ->
+        session.onUploadResult = onPage1 { res ->
             // ⚠️ 提示必须说**真的落盘数**与**真的落在哪** ✓ —— 用户最关心的就是这两件事 ✓；
             // 执行端说失败时，把它的原因原样带出来 ✓（不要自己编一句"上传失败" ✗）。
             uploadNote = if (res.ok) {
@@ -417,18 +421,18 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             // 队里还有就接着传 ✓（前一个成没成都继续：一个失败不该把后面几个全丢掉 ✗）
             nextUpload()
         }
-        session.onScreenStats = { fps, quality, sendMs ->
+        session.onScreenStats = onPage3 { fps, quality, sendMs ->
             val text = dev.aircontrol.app.view.screenStatusText(fps, quality, sendMs)
             if (text != screenStatus) {
                 screenStatus = text
                 changed()
             }
         }
-        session.onTraffic = { up, down, screen ->
+        session.onTraffic = onPage3 { up, down, screen ->
             traffic = Triple(up, down, screen)
             changed()
         }
-        session.onRtt = { rtt ->
+        session.onRtt = onPage1 { rtt ->
             // ⚠️ **不要写 status**：页面每次同步都会把 status 重算成
             // 「已连接」，写进去立刻被覆盖——用户只会看到闪一下然后没了，
             // 比不显示更糊涂。结果只落 lastRttMs，由「心跳」按钮自己显示。

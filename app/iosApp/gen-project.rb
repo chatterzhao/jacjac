@@ -38,8 +38,12 @@ target  = project.new_target(:application, APP_NAME, :ios, IOS_MIN)
 # ⚠️ ObjC 那几个（KuiklyRenderViewController / FDFullscreenPopGesture）**必须一起编进来** ✗✓ ——
 # Swift 那边靠桥接头引用它们 ✓。
 group = project.main_group.new_group(APP_NAME, APP_NAME)
+# ⚠️ **AirTerminal / AirScreen 必须编进来** ✗✓（2026-09-30 加 ✓）：
+# Kuikly 是**按类名反射**找原生视图的 ✓（`KRClassFromString(viewName)` ✓），
+# 少一个页面就崩在 `创建View组件失败 ViewName:… 找不到对应View实现` ✓。
 %w[iOSApp.swift ContentView.swift KuiklyRenderViewPage.swift
-   KuiklyRenderViewController.m].each do |f|
+   KuiklyRenderViewController.m
+   AirTerminal.m AirScreen.m].each do |f|
   target.add_file_references([group.new_reference(f)])
 end
 fd = group.new_group('FDFullscreenPopGesture', 'FDFullscreenPopGesture')

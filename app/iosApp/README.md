@@ -67,6 +67,39 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## 🎉🎉🎉 2026-09-30 第六轮：**iOS 客户端连上了，而且在稳定跑真协议** ✓✓✓
+
+**执行端日志（实测 ✓✓）**：
+```
+01:45:11 已授权设备「iPhone (iOS)」（TW_-rrQX…）      ← 配对拿到令牌 ✓
+01:46:50 <- AcpSync                                    ← 应用在查询 ✓
+01:46:50 <- ListAiProfiles
+01:47:00 <- Ping   01:47:10 <- Ping
+01:47:20 <- Ping   01:47:30 <- Ping                    ← 每 10 秒心跳，一路稳 ✓
+```
+**界面上是完整控制台** ✓：`已连接` ＋ `终端` 页签 ＋ 整条键盘条（`ESC`/`TAB`/`CTRL`/方向键/`历史`/`↵` ✓）✓。
+
+**这一轮补上的两块** ✓：
+① **`DeviceSession` 里全部 25 个回调都包了 `onPage1/2/3`** ✓✓（上一轮只包了 5 个 ✓，
+   剩下的连接后照样从后台线程碰 Kuikly ⇒ 崩同一个断言 ✓ —— 实测又崩了一次，正是它 ✓）；
+② **两个原生视图的 iOS 版** ✓ —— Kuikly 是**按类名反射**找视图的 ✓
+   （`KuiklyRenderLayerHandler.mm` 里 `[[KRClassFromString(viewName) alloc] init]` ✓，不符合就 `NSAssert` ✓），
+   所以 `AirTerminal` / `AirScreen` **两个都得有** ✗✓ —— 少一个页面就崩 ✓。
+
+### ⚠️⚠️ 但这两个视图现在是**占位实现，不是真终端** ✗
+
+`AirTerminal.m` / `AirScreen.m` 目前只把**收到的属性回显出来** ✓，
+目的明确：**让整条链路先跑通** ✓，而**不是**让人以为终端/画面已经能用了 ✗。
+· 真终端：Android 侧用的是 vendored 的 **Termux 终端模拟器** ✓，而它**是 Java** ✗ ⇒ iOS 抄不了 ✓，得另做 ✓；
+· 真画面：Android 侧是 `AirScreenRenderView`（1232 行 ✓，自持 WebSocket ✓）⇒ iOS 同样要另做 ✓。
+**⇒ 下一步的正事就是它们** ✓。
+
+### ⚠️ 顺带记一个我自己又踩的坑 ✗
+
+新写的 `AirTerminal.h` / `AirScreen.h` 里，我**又**写了 `#import <OpenKuiklyIOSRender/…>` ✗✓ ——
+就是第 9 轮那个"SPM 下没有这个目录、必然 file not found"的坑 ✓。
+⇒ 改成 `@import OpenKuiklyIOSRender;` ✓ 才对 ✓（教训写在 `KuiklyRenderViewController.m` 里 ✓，**这次仍然没先看到** ✗）。
+
 ## 🎉🎉 2026-09-30 第五轮：**连上了！线程那味药对症** ✓✓✓
 
 **做了什么** ✓：给"平台侧 → Kuikly"加了一座桥 ✓ ——
