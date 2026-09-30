@@ -81,7 +81,23 @@ class StatusWindowShouldShowTest {
             mac(launcher = "/Applications/AirControl.app/Contents/MacOS/AirControl"),
             "macOS 那条路是用户实测反馈逼出来的 ✓，别退化 ✗",
         )
-        assertTrue(mac(bundle = "dev.aircontrol.daemon"), "__CFBundleIdentifier 那条线索也要认 ✓")
+        assertTrue(
+            mac(bundle = StatusWindow.MAC_BUNDLE_ID),
+            "__CFBundleIdentifier 那条线索也要认 ✓ —— 值本身与打包脚本的 MAC_BUNDLE_ID " +
+                "**必须一致** ✓（这里引用常量 ✓，跨文件那条由 check-bundle-id-parity.sh 钉 ✓）",
+        )
+    }
+
+    @Test
+    fun `macOS 别的 app 的 bundle id 不算数`() {
+        // ⚠️ **2026-09-29 加** ✓：`__CFBundleIdentifier` 是**环境变量** ✓，会被子进程**继承** ✓
+        // ⇒ 在别的 .app（终端模拟器之类 ✓）里起执行端时，它带的是**那个 app 的 id** ✗。
+        // 这条是防"哪天有人把精确匹配改成 `isNotEmpty()`" ✗ —— 那会让它误判成
+        // 「我是打包好的应用」✓，然后在别人的 app 里弹窗 ✗（判据从"身份"退化成"有没有值" ✗）。
+        assertFalse(
+            mac(bundle = "com.googlecode.iterm2"),
+            "别的应用的 bundle id 不能被当成「我是那个打包好的 AirControl」✗",
+        )
     }
 
     @Test

@@ -44,6 +44,21 @@ import javax.swing.WindowConstants
 object StatusWindow {
 
     /**
+     * 打包时用的 macOS bundle id —— 与 `scripts/pack-daemon-jpackage.sh` 的
+     * `MAC_BUNDLE_ID`（`--mac-package-identifier`）**必须一致** ✓。
+     *
+     * ⚠️ **这一份是副本，不是源头** ✗✓（脚本在 shell 里，读不到 Kotlin 常量 ✓）——
+     * 两边漂移的症状特别难发现 ✓：从访达双击时这里认不出"我是打包好的 .app" ⇒
+     * **窗口不弹** ✗（用户看到的是"双击了没反应" ✓），而且**一句错都不报** ✗。
+     * ⇒ 有守卫钉着：`scripts/check-bundle-id-parity.sh` ✓。
+     *
+     * 为什么是**精确匹配**、而不是"非空就算" ✓：`__CFBundleIdentifier` 是**环境变量** ✓，
+     * 会被子进程**继承** ✓ ⇒ 在某个 .app（终端模拟器之类 ✓）里起执行端时，
+     * 它带的是**那个 app 的 id** ✗。只有精确匹配才问得出"我是不是**那个**打包好的应用" ✓。
+     */
+    const val MAC_BUNDLE_ID = "com.aircontrol.server.mac.zhaoyu"
+
+    /**
      * 该不该弹窗口。
      *
      * 判据是"**我是被打包好的桌面程序、而且不是从终端起的**" ✓ ——
@@ -79,7 +94,7 @@ object StatusWindow {
         val os = osName.lowercase()
         val fromBundle = when {
             os.contains("mac") ->
-                bundleId == "dev.aircontrol.daemon" ||
+                bundleId == MAC_BUNDLE_ID ||
                     launcherPath.contains(".app/Contents/MacOS")
             os.contains("win") ->
                 launcherPath.contains("AirControl", ignoreCase = true) ||

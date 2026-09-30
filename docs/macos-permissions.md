@@ -41,7 +41,7 @@ RustDesk 源码里那句注释就是判据 ✓（`src/platform/macos.rs` ✓）�
 
 | 项 | RustDesk ✓ | 我们 |
 |---|---|---|
-| 应用身份 | 真 `.app` + bundle id ✓，服务由 launchd 拉起 ✓ | **有** `.app` ✓（`build/release/AirControl.app` ✓，bundle id `dev.aircontrol.daemon` ✓）**但开发/测试一直用裸 java 跑** ✗ |
+| 应用身份 | 真 `.app` + bundle id ✓，服务由 launchd 拉起 ✓ | **有** `.app` ✓（`build/release/AirControl.app` ✓，bundle id `com.aircontrol.server.mac.zhaoyu` ✓，2026-09-29 起 ✓）**但开发/测试一直用裸 java 跑** ✗ |
 | 服务安装 | LaunchDaemon + LaunchAgent ✓ | 从终端/计划任务起 ✗ |
 | 权限条数 | 三条 ✓ | 两条 ✓（够用 ✓） |
 | 查录屏 | API + 兜底枚举 ✓ | API + **真截一张** ✓（更强 ✓） |
@@ -120,3 +120,87 @@ AIRCONTROL_CODESIGN_IDENTITY="AirControl Local" scripts/release.sh <版本> …
 
 ⚠️ 仍然要说清的边界 ✗：自签名**不会**让 Gatekeeper 的"未验证开发者"提示消失 ✓
 （那只有 Developer ID ＋ 公证才行 ✓）；而且证书若换掉，还是要重授一次 ✓。
+
+---
+
+## 7. 买了开发者账号之后：签名 ＋ 公证（2026-09-29 接进打包脚本 ✓）
+
+### 身份现在是**三档**，自动挑 ✓
+
+`scripts/pack-daemon-jpackage.sh` 按这个顺序选，**不用改脚本** ✓：
+
+```
+① Developer ID Application（真证书）  → 强化运行时 ＋ 时间戳 ＋ entitlements ✓ 还能过公证 ✓✓
+② AirControl Local（自签名）          → 身份稳定 ✓ 但**过不了公证** ✗
+③ ad-hoc（兜底）                      → 每次重建都变 ⇒ 升级要重授 ✓
+```
+
+想指定某一个：`AIRCONTROL_CODESIGN_IDENTITY="…" scripts/release.sh <版本> …` ✓
+
+⚠️ 挑身份**只认 `security find-identity -v`（有效身份）** ✗✓（2026-09-29 实测 ✓）：
+不带 `-v` 那份会把「**有证书但没有配对私钥**」的也报出来 ✓ ——
+本机当时正好有这么一条，拿它去签名是**一定失败**的 ✓，而失败点在几十秒后 ✗。
+
+### 公证怎么开 ✓（凭据不进仓库 ✓）
+
+一次性把凭据存进钥匙串 ✓：
+
+```bash
+xcrun notarytool store-credentials AirControlNotary \
+    --apple-id <你的 Apple ID> --team-id <Team ID> --password <App 专用密码>
+```
+
+然后打包时把 profile 名字给它 ✓：
+
+```bash
+AIRCONTROL_NOTARY_PROFILE=AirControlNotary scripts/release.sh <版本> …
+```
+
+没设这个变量时是**跳过公证**（不是失败 ✓ —— 本地打一份自己装的包不该被卡住 ✓），
+但脚本会**明确打一句"这一份没公证"** ✗✓（不许静默 ✗：一份没公证的 dmg 发出去，
+用户看到的是"已损坏"✓，而发版的人以为一切正常 ✗）。
+
+### 强化运行时为什么要那份 entitlements ✓
+
+公证的硬要求是「Developer ID ＋ **强化运行时**」✓，而强化运行时会关掉 JVM / JNA 赖以为生的能力 ✗
+⇒ 不开就变成「**公证过了、用户一开就崩**」✗（发布那步全绿 ✓）。
+文件在 `assets/mac/entitlements.plist` ✓，三条各自的理由写在打包脚本的 ③.4 段里 ✓。
+
+⚠️ **那个文件里不许出现两个连续的减号** ✗✓（2026-09-29 实测 ✓）：那是 XML 注释的硬规矩 ✓，
+连命令行示例都不行 ✓ —— 写了就是**非法 XML** ✓，而 **`plutil -lint` 照样报 OK** ✗
+（只有真正消费它的 **AMFI** 会拒：`syntax error near line N` ✓）。**"看着没问题"的典型** ✓。
+
+### ⚠️ 三条实测结论（2026-09-29，本机 ✓）
+
+```
+① jpackage 的签名是【静默降级】的 ✗✓：
+   给一个【不存在】的证书名 ⇒ 退出码 0 ＋ 输出 0 字节 ＋ 照样吐出一个 ad-hoc 包 ✓✓
+   ⇒ 「命令没报错」在签名这件事上一点证明力都没有 ✓ ⇒ 脚本现在回读产物来判 ✓
+     （要 Developer ID 却读到 ad-hoc / 没有 TeamIdentifier ⇒ 直接失败 ✓，已实测会红 ✓）
+
+② `--mac-entitlements` 单独给（不给证书）时，jpackage【接受但静默不写进去】✗✓
+   ⇒ 只出现在参数里不算数，必须在产物里 `codesign -d --entitlements -` 读得到 ✓
+
+③ `--options runtime` ＋ `--entitlements` 配 ad-hoc 是**能签成功**的 ✓（实测 ✓），
+   所以"签上了"和"签对了"是两件事 ✓
+```
+
+### ⚠️ 还没验到的（如实记 ✗）
+
+**这一段没有在真凭据下跑过一次** ✗ —— 本机现在**没有 Developer ID 证书、也没有 notarytool 凭据** ✓
+（钥匙串里只有一张 **Personal Team** 的 `Apple Development`，而且**没有配对私钥** ✗，
+所以 `security find-identity -v` 报的是 **0 个有效身份** ✓）。
+拿到凭据后必须实测三件 ✓：
+
+1. `notarytool submit` 返回 **Accepted** ✓；
+2. `stapler staple` ＋ `stapler validate` 成功 ✓；
+3. **在一台没装过它的机器上双击能开** ✓✓（这才是公证真正要买到的东西 ✓）。
+   ⚠️ 顺带要盯 `disable-library-validation` 那条 ✓：如果实测发现**去掉它 JNA 也正常**，
+   就该去掉 ✓（少一条特权就少一分攻击面 ✓）—— **别因为"模板里有"就留着** ✗。
+
+### 换 bundle id 的代价（这次改动的真实影响 ✓）
+
+id 从 `dev.aircontrol.daemon`（jpackage 拿包名当的 ✗）换成 `com.aircontrol.server.mac.zhaoyu` ✓，
+而 id 是 **DR 的一半** ✓ ⇒ **系统眼里这是另一个应用** ✗ ⇒ 升级到这一版要**重新授权一次** ✓
+（录屏 ＋ 辅助功能 ✓，一次性 ✓）。想彻底不再折腾：**把 Developer ID 证书装上** ✓ ——
+之后系统认的是「**团队 ＋ bundle id**」✓，升级、重建都稳 ✓✓。

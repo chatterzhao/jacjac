@@ -677,14 +677,19 @@ DISPLAY=:99 ./daemon/bin/daemon --ws-port 18080 --home ~/aclinux/home --pin 1808
 ### 那为什么会出现"设置里那条是关的、程序却能用"✗
 
 因为**裸可执行文件没有稳定的应用身份** ✗✓：
-* 从 `.app` 里启动 ✓ → 记账在**那个 `.app`**（`dev.aircontrol.daemon` ✓）上 ✓
+* 从 `.app` 里启动 ✓ → 记账在**那个 `.app`**（`com.aircontrol.server.mac.zhaoyu` ✓）上 ✓
 * 从一个**裸 `java`** 启动 ✗ → 系统只能按"**谁启动的**"归因 ✓（终端 / VS Code / sshd ✓…）
   → 于是你在设置里看 **AirControl** 那条是关的 ✓，而它的进程**其实采得到画面** ✓（因为授权算在
   **启动它的那个 App** 头上 ✓）—— 两件事**同时为真** ✓，看着自相矛盾 ✓。
 
 **照做就行** ✓：
-1. **正式用法一律装 `.app`** ✓（`build/release/AirControl.app` ✓，bundle id `dev.aircontrol.daemon` ✓）——
+1. **正式用法一律装 `.app`** ✓（`build/release/AirControl.app` ✓，bundle id `com.aircontrol.server.mac.zhaoyu` ✓）——
    这样授权就是**应用级**的 ✓，授权一次到处生效 ✓。
+   ⚠️ **这个 id 是 2026-09-29 才定下来的** ✓（在那之前 jpackage 拿 `--main-class` 的**包名**
+   `dev.aircontrol.daemon` 当了 bundle id ✗ —— 那是我们的 Kotlin 包名，不是注册过的应用身份 ✗）。
+   ⇒ **换 id ＝ 系统眼里另一个应用** ✓ ⇒ 升级到这一版的机器，**录屏与辅助功能要重新授权一次** ✓
+   （一次性代价 ✓；之后只要证书与 id 不变就稳定 ✓）。id 在两处，有守卫钉着：
+   `scripts/check-bundle-id-parity.sh` ✓。
 2. **开发/调试**用裸 `java` 跑时要有自知之明 ✓：界面必须说清"我现在不是从 `.app` 起的" ✓，
    而不是让用户去设置里对不上 ✗。
 3. **两条权限各管一件事** ✓，别混：
