@@ -790,6 +790,40 @@ pagerData.safeAreaInsets.top / .bottom / .left / .right     // EdgeInsets ✓
 Android 走"系统自动避开"✓ —— **两端都对，但是两套机制** ✓。
 ⇒ 这个"两个真相"要等上面三处一起改完才消掉 ✓。**在那之前不要单独动任何一处** ✗✓。
 
+### ✅✅✅ 点「打开相机扫码」崩溃**已修** —— 真因又是"Kuikly 线程 ≠ 主线程"（2026-09-30 ✓✓✓）
+
+**崩溃原文** ✓（模拟器系统日志捞到的 ✓ —— 之前只看到栈、**没看到那句话** ✗）：
+```
+*** Terminating app due to uncaught exception 'NSInternalInconsistencyException',
+    reason: 'Modifications to the layout engine must not be performed from a background thread
+             after it has been accessed from the main thread.'
+```
+
+**⇒ 真因** ✓✓：`ScanHost.present()` 是**从 Kotlin 侧调进来的**（`ScanBridge.start()` ✓），
+而 **Kuikly 线程【不是】主线程** ✗✓ ⇒ 直接在后台线程 `root.present(...)` ⇒ UIKit 碰布局引擎 ⇒ 抛异常 ✓
+⇒ **Kotlin/Native 的 terminate handler 接住** ⇒ **整个进程 abort（SIGABRT）** ✗✗。
+
+**⚠️ 这已经是"Kuikly 线程 ≠ 主线程"这个病第 N 次咬人了** ✓ ——
+本仓早就为它写过桥（`postToKuikly` ✓，管的是**反方向**：平台 → Kuikly ✓），
+而**这个方向**（Kuikly → 平台 ✓）**一直没有统一处理** ✗✓ ⇒ 三处宿主各自踩 ✓。
+
+**修法** ✓：**三处宿主一起修**（`ImagePickHost` / `UploadHost` 是同一个病 ✓，
+只是**还没被点到** ✗✓）：`present`/`presentPicker` 一律 `DispatchQueue.main.async` 里做 UIKit 的事 ✓。
+⚠️ `ScanBridge.markLaunched()` **仍留在外面** ✓：它是**纯字段写入**（`@Volatile` ✓），
+任何线程都安全 ✓，而且要**在拉起之前**置位 ✓（那是 Android 用真机换来的教训 ✓）。
+
+**判据（实测，两跑对照 ✓✓）**：
+| | |
+|---|---|
+| **修前** ✗ | `TEST FAILED` ＋ **Crash Log（SIGABRT）**，应用直接挂 ✓ |
+| **修后** ✓✓ | `TEST SUCCEEDED`，附件里**没有 `.ips`** ✓，而且多出两张**全新界面**的截图（76 KB ✓ 稳定 ✓）|
+
+**截图内容** ✓✓：全屏黑色取景区 ✓ ＋ **右上角白色 ✕** ✓（`addCloseButton` 能画出来 ✓）
+＋ 屏幕正中央 **「这台设备没有可用的相机（模拟器就是这样；真机上正常）」** ✓✓
+⇒ **扫码界面【弹出来了】** ✓ ＋ **把话说清楚了**（**不是静默无反应** ✗✓）＋ **不崩** ✓。
+
+**⇒ 挂了十几轮的"未验到"（iOS 扫码界面到底弹不弹）当场关闭** ✓✓。
+
 ### 🔴🔴 仔细查了 Kuikly 文档：**安全区它有现成的一等公民，我们一个都没用**（2026-09-30 ✓）
 
 用户让"仔细看 Kuikly 文档或 skill 里有没有顶部/底部自适应布局"✓ —— **查了，有，而且我们没按官方做** ✗✓。
