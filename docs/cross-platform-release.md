@@ -15,7 +15,7 @@
 ```
 ① 代码在 develop 上攒够 ⇒ 切 release/<版本> 冻结
 ② 两台机器各自【只构建、先不发布】同一份 release/<版本>：
-     Windows  → 出 AirControl-<版本>-x64.msi
+     Windows  → 出 AirControl-Server-Windows-x64-v<版本>.msi
      macOS    → 出 AirControl-<版本>-macos11+-silicon.dmg（＋ Linux zip，若在 mac 上打）
      Android  → 出 aircontrol-app-android-<版本>.apk
 ③ 把三份产物收进**同一个目录**
@@ -115,7 +115,7 @@ git checkout release/0.2                   # 两台机器打的是同一个提�
 bash scripts/check-all.sh
 # ✅ 只构建、不发布（--dry-run 就是"到此为止"）
 scripts/release.sh 0.2.0-rc1 --dry-run --with-installer
-#   产物：build/release/AirControl-0.2.0-rc1-x64.msi  + SHA-256SUMS
+#   产物：build/release/AirControl-Server-Windows-x64-v0.2.0-rc1.msi  + SHA-256SUMS
 #   --with-installer 的意思是"这一版必须有安装器"：打不出来就当场失败，不许悄悄少一个
 ```
 
@@ -125,9 +125,9 @@ scripts/release.sh 0.2.0-rc1 --dry-run --with-installer
 git checkout release/0.2                   # 同一个提交
 bash scripts/check-all.sh
 scripts/release.sh 0.2.0-rc1 --dry-run --app <APK 路径>
-#   产物：AirControl-macos11+-silicon-0.2.0-rc1.dmg
-#         aircontrol-daemon-linux-x64-0.2.0-rc1.zip
-#         aircontrol-app-android-0.2.0-rc1.apk
+#   产物：AirControl-Server-macOS-Apple-Silicon-v0.2.0-rc1.dmg
+#         AirControl-Server-Linux-x64-v0.2.0-rc1.zip
+#         AirControl-Client-Android-v0.2.0-rc1.apk
 #         SHA-256SUMS
 ```
 
@@ -143,10 +143,10 @@ scripts/release.sh 0.2.0-rc1 --dry-run --app <APK 路径>
 `~/ac-release-0.2.0-rc1/` ✓）：
 
 ```
-AirControl-0.2.0-rc1-x64.msi                    ← Windows
-AirControl-macos11+-silicon-0.2.0-rc1.dmg       ← macOS
-aircontrol-daemon-linux-x64-0.2.0-rc1.zip       ← Linux
-aircontrol-app-android-0.2.0-rc1.apk            ← Android
+AirControl-Server-Windows-x64-v0.2.0-rc1.msi                    ← Windows
+AirControl-Server-macOS-Apple-Silicon-v0.2.0-rc1.dmg       ← macOS
+AirControl-Server-Linux-x64-v0.2.0-rc1.zip       ← Linux
+AirControl-Client-Android-v0.2.0-rc1.apk            ← Android
 SHA-256SUMS（可选：会被重新生成 ✓）
 ```
 
@@ -291,10 +291,10 @@ git push origin develop
 
   ⭐ 谁打什么（两台各打各的，**最后只发一次**）：
 
-    这台 Mac（macOS）   →  AirControl-macos11+-silicon-<版本>.dmg     （macOS 安装包）
-                        →  aircontrol-daemon-linux-x64-<版本>.zip    （**Linux 包也归这台 Mac 打** ✓）
-                        →  aircontrol-app-android-min7-<版本>.apk    （Android）
-    那台 Windows        →  AirControl-<版本>-x64.msi                 （Windows 安装包，**只能在 Windows 上打** ✓）
+    这台 Mac（macOS）   →  AirControl-Server-macOS-Apple-Silicon-v<版本>.dmg     （macOS 安装包）
+                        →  AirControl-Server-Linux-x64-v<版本>.zip    （**Linux 包也归这台 Mac 打** ✓）
+                        →  AirControl-Client-Android-v<版本>.apk    （Android）
+    那台 Windows        →  AirControl-Server-Windows-x64-v<版本>.msi                 （Windows 安装包，**只能在 Windows 上打** ✓）
 
   ⚠️ 所以：**Linux 不是"Linux 机器打的"，是 Mac 上打出来的** ✓（jpackage/交叉打包在这台就能出 ✓）。
   ⚠️ 而 Windows 的 msi **必须在 Windows 上打**（jpackage 不能交叉编 ✓）⇒ 才有了下面②③两步。
@@ -328,20 +328,20 @@ ssh winos-c "powershell -NoProfile -Command \"cd D:\code\aircmd; git fetch origi
 
 # ── ③ 在那边**只构建**（--dry-run = 到此为止，不发布）────────
 ssh winos-c "powershell -NoProfile -Command \"cd D:\code\aircmd; bash scripts/check-all.sh; scripts/release.sh 0.2.0 --dry-run --with-installer\""
-#   产物：D:\code\aircmd\build\release\AirControl-0.2.0-x64.msi  ＋ SHA-256SUMS
+#   产物：D:\code\aircmd\build\release\AirControl-Server-Windows-x64-v0.2.0.msi  ＋ SHA-256SUMS
 
 # ── ④ 把 msi 收回来：**在 Mac 上拉**（scp 由 Mac 发起 ✓ —— 别搞反成那边推 ✗）──
 mkdir -p ~/ac-release-0.2.0
-scp winos-c:'D:/code/aircmd/build/release/AirControl-0.2.0-x64.msi' ~/ac-release-0.2.0/
+scp winos-c:'D:/code/aircmd/build/release/AirControl-Server-Windows-x64-v0.2.0.msi' ~/ac-release-0.2.0/
 #   ⚠️ 走 Tailscale（100.x）也行；同一 Wi-Fi 时可以直接用那边的**局域网地址**更快 ✓
 
 # ── ⑤ Mac 这边也只构建，然后把产物收进**同一个目录** ────────
 git checkout release/0.2
 bash scripts/check-all.sh
 scripts/release.sh 0.2.0 --dry-run --app <APK 路径>
-cp build/release/AirControl-macos11+-silicon-0.2.0.dmg \
-   build/release/aircontrol-daemon-linux-x64-0.2.0.zip \
-   build/release/aircontrol-app-android-min7-0.2.0.apk \
+cp build/release/AirControl-Server-macOS-Apple-Silicon-v0.2.0.dmg \
+   build/release/AirControl-Server-Linux-x64-v0.2.0.zip \
+   build/release/AirControl-Client-Android-v0.2.0.apk \
    build/release/SHA-256SUMS  ~/ac-release-0.2.0/
 
 # ── ⑥ 在那个目录上**只发一次** ⇒ 同时写 GitHub + Gitee 的公开仓 ──

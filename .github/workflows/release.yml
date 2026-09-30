@@ -288,12 +288,12 @@ jobs:
       - name: 改名
         run: |
           mv app/androidApp/build/outputs/apk/debug/androidApp-debug.apk \
-             "aircontrol-app-android-${{ needs.meta.outputs.version }}.apk"
+             "AirControl-Client-Android-v${{ needs.meta.outputs.version }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: app-android
-          path: aircontrol-app-android-*.apk
+          path: AirControl-Client-Android-v*.apk
           if-no-files-found: error
 
   # ── 等构建全部成功，再发布 ──

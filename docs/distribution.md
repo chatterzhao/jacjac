@@ -127,11 +127,11 @@ CI 那条路**保留代码、但当前不启用**。
 
 | 产物 | 平台 | 说明 |
 |---|---|---|
-| ~~`aircontrol-daemon-macos11+-silicon-<ver>.zip`~~ | macOS Apple 芯片 | ⚠️ **不再发**（2026-09-28 起 **macOS 只发 dmg** ✓ —— `dmg` 是**双击安装 ＋ 自带运行时**，而 zip 是**手动 ＋ 要先有 Java 17+** ⇒ **dmg 是 zip 的超集** ✓，两个都发只会让人不知道下哪个 ✗）；原本**含** `libaircontrol_capture.dylib`（silicon） |
-| `AirControl-macos11+-silicon-<ver>.dmg` | macOS Apple 芯片 | 双击安装（自带运行时 ✓）；**封条在打包时验过** ✓ |
+| ~~`AirControl-Server-macOS-Apple-Silicon-v<ver>.zip`~~ | macOS Apple 芯片 | ⚠️ **不再发**（2026-09-28 起 **macOS 只发 dmg** ✓ —— `dmg` 是**双击安装 ＋ 自带运行时**，而 zip 是**手动 ＋ 要先有 Java 17+** ⇒ **dmg 是 zip 的超集** ✓，两个都发只会让人不知道下哪个 ✗）；原本**含** `libaircontrol_capture.dylib`（silicon） |
+| `AirControl-Server-macOS-Apple-Silicon-v<ver>.dmg` | macOS Apple 芯片 | 双击安装（自带运行时 ✓）；**封条在打包时验过** ✓ |
 | ~~`…macos11+-intel…zip`~~ | macOS Intel | ⚠️ **暂时不发** ✗，见下面的说明 |
-| `aircontrol-daemon-linux-x64-<ver>.zip` | Linux x64 | 屏幕捕获走降级方案；**不含** macOS 的 dylib |
-| **`AirControl-<ver>-x64.msi`** | **Windows 10+（x64）** | **双击即装、不需要管理员**（按用户装 ✓）；**自带运行时 + psmux** ✓ |
+| `AirControl-Server-Linux-x64-v<ver>.zip` | Linux x64 | 屏幕捕获走降级方案；**不含** macOS 的 dylib |
+| **`AirControl-Server-Windows-x64-v<ver>.msi`** | **Windows 10+（x64）** | **双击即装、不需要管理员**（按用户装 ✓）；**自带运行时 + psmux** ✓ |
 | `aircontrol-app-android-<ver>.apk` | Android | ⚠️ 当前是 **debug** 包，需要签名 release 包 |
 | `SHA-256SUMS` | — | 用户校验用 |
 
@@ -148,25 +148,50 @@ CI 那条路**保留代码、但当前不启用**。
 > 同一个东西发两种形态，只会让人不知道该下哪个 ✗。
 > （**和上面 macOS 那条是同一个道理** ✓：`dmg` 是 zip 的超集 ⇒ 只发 dmg ✓。）
 >
-> **`.msi` 这个后缀本身就说明是 Windows** ✓ ⇒ 名字里**不带 `windows-`** ✓（冗余 ✓），只留架构 ✓：
-> `AirControl-<版本>-x64.msi` / `AirControl-<版本>-arm64.msi` ✓。
-> **架构词用 `x64` / `arm64`** ✓（不是 `amd64` / `aarch64` ✗）：那是 **Windows 这一侧**的通行叫法 ✓
-> （微软自己的 RID 就是 `win-x64` / `win-arm64` ✓，GitHub 与 winget 上的 Windows 包也都这么写 ✓）；
-> `amd64` / `aarch64` 是 Debian / Linux 那边的习惯 ✓，安在 `.msi` 上反而显得生 ✓。
-> ⚠️ Windows 这个名字里**没有 `+`** ✓ —— 所以上面那条 Gitee 直链的坑**不涉及它** ✓
-> （这也是"名字里少一个会变的字符"的额外好处 ✓）。
+> ⭐⭐ **命名规范（2026-09-29 定的新规范 ✓，以 `scripts/` 里的实现为准 ✓）**：
+>
+> ```
+> AirControl-<Server|Client>-<系统>-<架构>-v<版本>.<后缀>
+> ```
+>
+> | 产物 | 名字 |
+> |---|---|
+> | Windows 安装包 | `AirControl-Server-Windows-x64-v<版本>.msi` |
+> | macOS 安装包 | `AirControl-Server-macOS-Apple-Silicon-v<版本>.dmg` |
+> | macOS zip | `AirControl-Server-macOS-Apple-Silicon-v<版本>.zip` |
+> | Linux zip | `AirControl-Server-Linux-x64-v<版本>.zip` |
+> | Android | `AirControl-Client-Android-v<版本>.apk` |
+>
+> 为什么是这几段 ✓：`Server` / `Client` 区分**执行端**与**控制端** ✓；
+> **系统与架构都要写全** ✓（`Windows-x64` / `macOS-Apple-Silicon` ✓）——
+> 因为同一个 Release 里躺着好几个平台的包 ✓，光看后缀要猜 ✗；
+> 架构词用大家认的词 ✓：**`Apple-Silicon` / `Intel` / `x64` / `ARM64`** ✓
+> （不是 `silicon` / `amd64` / `aarch64` ✗ —— `silicon` 是旧的简写 ✓，
+> 见 `pack-daemon.sh` 里那段 `_zip_arch` 映射 ✓，实测直接拿 slug 拼会拼出 `macOS-silicon` ✗）。
+>
+> ⚠️⚠️ **旧名字只是历史** ✗✓（`AirControl-<版本>-x64.msi` / `aircontrol-daemon-macos11+-silicon-…` ✓）：
+> 已经发出去的 Release 里就是那些名字 ✓（用户的下载链接、`latest.json`、更新检查都指着它们 ✓），
+> 所以 `publish-public.sh` 里那段 `gitee_name()`（`+` → `%20`）**对老版本仍然必须留着** ✓，别删 ✗；
+> 但**新产物一律不许再用旧名** ✗ —— 2026-09-30 就在这儿逮到过一个
+> **只有 Windows 能测出来的死代码** ✓（`pack-daemon-jpackage.sh` 里一条 `if [ "$ext" = "msi" ]`
+> 把 msi 直接命名成旧样子 ⇒ 新命名对 msi 是死代码 ✗；macOS 打 dmg 走另一条路 ✓、
+> 而 jpackage 不能交叉编 ⇒ 这条只有 Windows 能走的路一直没人走 ✓）。
+>
+> ⚠️ **新名字里一个 `+` 都没有** ✓ ⇒ §389 那类「Gitee 把 `+` 变成空格」的坑**对新产物不再有** ✓。
+>
+> ⚠️ **改名不是"改个字符串"就完了** ✗✓（2026-09-30 的教训 ✓）：
+> 改名的那三条提交只动了 **3 个脚本** ✓，**文档 / CI / 用户安装说明一处都没跟** ✗
+> ⇒ 照着文档操作的人会去找一个**根本不会存在**的文件名 ✗。所以这次一并统一了：
+> `docs/cross-platform-release.md` ✓、`docs/distribution.md`（本节 ✓）、
+> `dist/public-repo/docs/install-server.md` ✓、`dist/public-repo/aircontrol-skill.md` ✓、
+> `.github/workflows/release.yml` ✓（`CHANGELOG.md` / `roadmap.md` / `testing.md` 里的是**历史记录** ✓，不改 ✗）。
+>
+> > **命名来源**：`macos11+` 里的 `11+` 原本是"**大于等于 11**"（11 = Big Sur ✓）——
+> > 新规范里已经不再出现它 ✓；`silicon` / `intel` 那套也换成 `Apple-Silicon` / `Intel` ✓。
+> > 最低系统版本仍从原生库的 `LC_BUILD_VERSION` 读 ✓，不靠人记 ✓。
+> > 命名只有**两处实现** ✓：`scripts/pack-daemon.sh`（zip ✓）与
+> > `scripts/pack-daemon-jpackage.sh`（安装器 ✓），CI 和本地都调它们 ✓。
 
-> **命名**：`macos11+` 里的 `11+` 是"**大于等于 11**"（11 = Big Sur ✓）—— 别写成 `min11` ✗，
-> 那是我们自己的黑话 ✓；`silicon` / `intel` 是大家认的词 ✓。
-> 数字从原生库的 `LC_BUILD_VERSION` 里读出来 ✓，不靠人记 ✓。命名规则只有
-> `scripts/pack-daemon.sh`（zip ✓）与 `scripts/pack-daemon-jpackage.sh`（安装器 ✓）各一份实现 ✓，
-> CI 和本地都调它们 ✓。
->
-> ⚠️ **macOS 那两个安装器名故意不动** ✗✓（`macos11+-silicon` / `macos11+-intel` ✓）：
-> 它们是**已经在用的发布名** ✓，用户手上的下载链接与更新检查都指着它 ✓ ——
-> 改名要**单独一轮**、并且要和 Mac 那条线对齐 ✓，不跟 Windows 这次一起动 ✓
-> （改发布名不能让用户下到 404 ✓）。
->
 > ⚠️ **macOS Intel 暂时不发** ✗（2026-09-24 定的）：`jpackage` 与运行时都**不能跨架构** ✓ ——
 > 本机是 Apple 芯片，打不出 Intel 的自带运行时 ✓；唯一的正道是让 **Intel 的 CI runner**
 > （`macos-13`）去原生打 ✓，而 CI 现在**卡在计费** ✗。所以先只发 Apple Silicon ✓。

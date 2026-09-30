@@ -64,7 +64,7 @@ curl -fsSL https://gitee.com/zhaoquan/aircontrol/raw/main/install.sh | bash
 > | 系统 | 架构 | 文件 |
 > |---|---|---|
 > | macOS | arm64 | `aircontrol-daemon-macos-min11-arm64-<版本>.zip` |
-> | Linux | x86_64 | `aircontrol-daemon-linux-x64-<版本>.zip` |
+> | Linux | x86_64 | `AirControl-Server-Linux-x64-v<版本>.zip` |
 > | **Windows** | 任意 | **下 Linux 包**——同一个 zip 里同时有 `bin/daemon` 和 `bin/daemon.bat` |
 > | macOS | x86_64（Intel） | ⚠️ **目前没有 Intel 包**，停下来告诉用户 |
 >
@@ -199,7 +199,7 @@ daemon\bin\daemon.bat --ws-port 8080 --session aircontrol
 
 ```bash
 # 从同一个 Release 下载
-aircontrol-app-android-min7-<版本>.apk
+AirControl-Client-Android-v<版本>.apk
 ```
 
 把这**一个文件**交给用户，让他自己传到手机上安装（需要允许"安装未知应用"）。

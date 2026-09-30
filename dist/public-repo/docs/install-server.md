@@ -41,10 +41,10 @@ sudo dnf install tmux      # Fedora/RHEL
 
 | 系统 | 下载 |
 |---|---|
-| **Windows 10 / 11（x64）** | **`AirControl-<版本>-x64.msi`** ← **双击就装** |
+| **Windows 10 / 11（x64）** | **`AirControl-Server-Windows-x64-v<版本>.msi`** ← **双击就装** |
 | macOS（Apple 芯片） | `aircontrol-daemon-macos-min11-arm64-<版本>.zip` |
 | macOS（Intel） | `aircontrol-daemon-macos-min11-x64-<版本>.zip` |
-| Linux (x64) | `aircontrol-daemon-linux-x64-<版本>.zip` |
+| Linux (x64) | `AirControl-Server-Linux-x64-v<版本>.zip` |
 
 > **Windows 上就是这一个文件**：`.msi` 里**自带 Java 运行时**，所以你不用先装 JDK，
 > 也不用解压、不用开命令行 —— 双击、下一步、装完在开始菜单里找「AirControl」。
@@ -65,7 +65,7 @@ sudo dnf install tmux      # Fedora/RHEL
 shasum -a 256 -c SHA-256SUMS
 
 # Windows (PowerShell)
-Get-FileHash .\AirControl-<版本>-x64.msi -Algorithm SHA256
+Get-FileHash .\AirControl-Server-Windows-x64-v<版本>.msi -Algorithm SHA256
 # 把结果跟 SHA-256SUMS 里那一行对一下
 ```
 
@@ -75,7 +75,7 @@ Get-FileHash .\AirControl-<版本>-x64.msi -Algorithm SHA256
 
 **Windows（推荐，双击即可）**
 
-1. 双击 `AirControl-<版本>-x64.msi` → 下一步到底（**不需要管理员**）；
+1. 双击 `AirControl-Server-Windows-x64-v<版本>.msi` → 下一步到底（**不需要管理员**）；
 2. 从**开始菜单**打开「AirControl」；
 3. 屏幕上会出现一个**管理窗口**：里面有连接码、可用地址、以及"服务有没有在跑"。
 
