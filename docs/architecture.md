@@ -2652,3 +2652,45 @@ AWT-EventQueue-0：WAITING (parking) ✗
 改成"断久了就少试"只会让恢复更慢 ✗。**该治的是采集为什么挂住** ✓
 —— 那条线与"屏幕录制授权／代码身份（真实签名）"相关 ✓，**而真实签名卡在 Apple 账号** ✗。
 
+---
+
+## 2026-09-30 iOS 侧：**从构建到跑起来，一次真验**（Release ＋ 具体模拟器 ✓）
+
+### 做了什么 ✓
+
+```
+① 核目标的两个 bundle id（**不靠记忆，读工程/读包** ✗✓）
+   iOS  : app/iosApp/iosApp.xcodeproj/project.pbxproj
+          PRODUCT_BUNDLE_IDENTIFIER = com.aircontrol.client.ios.zhaoyu      ✓✓（两套配置都是 ✓）
+   macOS: 两个 dmg 各自挂载后读 Info.plist
+          release-jpackage/…dmg → com.aircontrol.server.mac.zhaoyu         ✓✓
+          release/…dmg          → com.aircontrol.server.mac.zhaoyu         ✓✓
+          （脚本里是 MAC_BUNDLE_ID="${AIRCONTROL_MAC_BUNDLE_ID:-com.aircontrol.server.mac.zhaoyu}" ✓）
+② iOS Release 构建（**用具体模拟器作 destination** ✓ —— 这条是踩过坑的 ✓）
+   destination: id=DFD97829-F60D-4BF8-ABEA-C7A38E3B30BA（iPhone 17 Pro，Booted ✓）
+   ⇒ ** BUILD SUCCEEDED ** ✓
+③ 装 ＋ 起 ＋ 截图 ✓（com.aircontrol.client.ios.zhaoyu: 50888 ✓）
+```
+
+### ✅ 截图里看到的（**都是用户可见的东西** ✓）
+
+- **应用起来了** ✓：标题「**未连接（连接码失效）**」✓、菜单按钮 ✓、
+  「**连接历史**」✓、一行 **`127.0.0.1:8080`** ＋「**重新连接／修改／删除**」＋「**连接中**」✓、
+  「**+ 新建连接**」✓；
+- **术语是对的** ✓（没有裸的「服务端」✗）；
+- **⚠️ 而最重要的一条** ✓✓：**通知权限弹窗真的出来了** ✓✓ ——
+  「**"AirControl" 想给你发送通知** —— 通知可能包括提醒、声音和图标标记。可在"设置"中配置相关功能。」
+  ＋「不允许／允许」✓。
+
+### ⇒ 这条把第 132 轮那个【错误结论】彻底钉死了 ✓✓
+
+132 轮我说「**iOS 上通知权限永远不会被请求**」✗ —— 133 轮更正过一次（代码里其实是好的 ✓），
+**这一轮则是【眼见为实】**✓：**弹窗在真模拟器上真的弹出来了** ✓✓
+⇒ `QrScan.ios.kt` 里那条 `UNUserNotificationCenter.requestAuthorizationWithOptions`
+**在端到端这条路上是通的** ✓。
+
+⚠️ **而"连不上"是预期的** ✗✓：那行历史里存的连接码跟本机执行端现在的不一样 ✓
+⇒ 界面如实说「**连接码失效**」✓（**没有假装在转圈** ✓）—— **这正是用户第 1 条要的行为** ✓✓。
+
+⚠️ **没验到的** ✗：**终端视图与屏幕视图**（要连上才看得见 ✓）—— **留到下次能配对时** ✓。
+
