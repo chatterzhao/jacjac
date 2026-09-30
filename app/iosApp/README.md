@@ -67,6 +67,43 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## 🎉🎉 2026-09-30 第二十四轮：**转向"发布"，清掉两个会被拒的拦路石** ✓✓
+
+### ① 应用图标（原来**根本没有** ✗✓ —— 提交必被拒 ✓）
+
+查出来的现场 ✓：**没有 `Assets.xcassets`** ✗、`Info.plist` 里也没有图标声明 ✓
+⇒ 以"发布"为目标的话，这是**硬拦路石** ✓（App Store 无图标直接拒 ✓）。
+
+**做法** ✓：仓库里本就有现成图源 ✓（`assets/icons/aircontrol.icns` ✓）——
+用 `iconutil` 拆开 ✓，取里面的 **`icon_512x512@2x.png` ＝ 1024×1024** ✓✓（正好是 iOS 要的那张 ✓）。
+
+**⚠️ 又一个会被拒的点** ✗✓：那张图**带透明通道** ✓（macOS 图标本来就是圆角透明 ✓）——
+而 **App Store 明确不许**（*Invalid App Store Icon … can't be transparent* ✓）。
+`sips --deleteProperty hasAlpha` **不起作用** ✗（实测 ✓）⇒ 改用 **JPEG 往返**（JPEG 无 alpha ✓，
+最高画质 ✓）压平 ✓✓。
+
+**接进工程** ✓：`gen-project.rb` 里加资源引用 ＋ `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon` ✓。
+⚠️ 资源**必须进 Resources 构建阶段** ✗✓ —— 只 `new_reference` 的话文件在工程里"看得见" ✓
+但**不会被打进 app** ✓（这种"看得见却没生效"最容易骗过自己 ✓）。
+⚠️ 还踩了一下 ✗：第一版用了 `fd`（那个 `FDFullscreenPopGesture` 子 group ✓）
+⇒ 路径拼成 `iosApp/FDFullscreenPopGesture/iosApp/Assets.xcassets` ✗ ⇒ 报
+*"None of the input catalogs contained a matching … named AppIcon"* ✓ —— 换成**主 group** 才对 ✓✓。
+
+**判据（两个都实测 ✓✓）**：
+```
+Assets.car                                  ✓ 257528 字节
+Info.plist → CFBundleIcons → AppIcon        ✓（含 CFBundleIcons~ipad ✓）
+```
+**外加肉眼验证** ✓✓：装到模拟器上，**主屏出现了 `AirControl` 的图标** ✓（iOS 自己做了圆角遮罩 ✓）。
+
+### ② Release 构建（发布必须用 Release ✓）
+
+```
+xcodebuild -configuration Release …  →  BUILD SUCCEEDED   ✓✓
+```
+⚠️ 这条**特别值得单独验** ✗✓：当初选 SPM ≥2.26 的理由就是
+「**那版才修了 SPM 接入 release 构建编译错误**」✓ —— 现在**实测过了** ✓✓。
+
 ## 🎉🎉🎉🎉 2026-09-30 第二十三轮：**画面出来了 —— Mac 桌面真真切切显示在 iOS 应用里** ✓✓✓✓
 
 **实测截图** ✓✓：**森林壁纸 ✓、左侧 Dock ✓、顶部菜单栏 ✓、一个带真实内容的终端窗口** ✓✓

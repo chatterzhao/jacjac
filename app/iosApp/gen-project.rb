@@ -51,6 +51,17 @@ target.add_file_references(
   %w[UINavigationController+FDFullscreenPopGesture.m].map { |f| fd.new_reference(f) }
 )
 
+# ── 应用图标资源 ✓（2026-09-30 加）────────────────────────────────────────
+# ⚠️ 必须进 **Resources 构建阶段** ✗✓ —— 只 new_reference 的话文件在工程里"看得见" ✓，
+#    但**不会被打进 app** ✓ ⇒ 图标是空的 ✓（这种"看得见却没生效"最容易骗过自己 ✓）。
+# 判据是产物里得有 `Assets.car` ✓、且构建后的 Info.plist 里有 `CFBundleIcons` ✓。
+# ⚠️ 要用**主 group** ✓（它的路径已经是 `iosApp/` ✓）—— 我第一版用了 `fd`（那个
+#    `FDFullscreenPopGesture` 子 group ✗）⇒ 路径被拼成
+#    `iosApp/FDFullscreenPopGesture/iosApp/Assets.xcassets` ✗ ⇒ 构建报
+#    "None of the input catalogs contained a matching … named AppIcon" ✓（实测撞到 ✓）。
+assets_ref = group.new_reference('Assets.xcassets')
+target.resources_build_phase.add_file_reference(assets_ref)
+
 # ── 构建设置 ✓ ────────────────────────────────────────────────────────────
 target.build_configurations.each do |c|
   bs = c.build_settings
@@ -86,6 +97,12 @@ target.build_configurations.each do |c|
   # ⇒ `-ObjC` 的作用就是告诉链接器"**把静态库里所有 ObjC 类和分类都拉进来**" ✓✓
   #   （这是静态库 + 运行时反射这个组合的标准解药 ✓）。
   bs['OTHER_LDFLAGS']             = ['$(inherited)', '-ObjC', '-framework', 'Shared']
+  # 应用图标（2026-09-30 加 ✓）——
+  # ⚠️ **发布必须有它** ✗✓：App Store 提交时没有图标**直接拒** ✓；
+  #    而且图标**不能带透明通道** ✗（"Invalid App Store Icon … can't be transparent" ✓）——
+  #    我们从 macOS 的 `.icns` 取的那张**本来是带透明的** ✓（macOS 图标有圆角透明 ✓），
+  #    已用 JPEG 往返压平 ✓（见 `iosApp/Assets.xcassets/AppIcon.appiconset/` 里的注释 ✓）。
+  bs['ASSETCATALOG_COMPILER_APPICON_NAME'] = 'AppIcon'
   # ⚠️ 桥接头在 `iosApp/` 的**上一级** ✓，而它 `#import "KuiklyRenderViewController.h"` ✓，
   #    那个文件在 `iosApp/` 里 ✓ ⇒ 不把 `iosApp/` 加进搜索路径就找不到 ✗✓（实测撞到 ✓）。
   #    ObjC 的 `#import "..."` 是**先在当前文件所在目录找、再按搜索路径找** ✓，
