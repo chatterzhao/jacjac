@@ -1,5 +1,6 @@
 package dev.aircontrol.daemon
 
+import kotlinx.serialization.json.JsonPrimitive
 import dev.aircontrol.daemon.approval.ApprovalBroker
 import dev.aircontrol.daemon.integration.AgentIntegration
 import dev.aircontrol.daemon.integration.AgentProvider
@@ -3771,16 +3772,53 @@ class DaemonServer(
         // ⚠️ **两个码都报** ✓✓（2026-09-25 改，用户要求"框内连接码要两个，一个临时一个永久" ✓）：
         // `tempCode` 总有 ✓；`permCode` **只在刚生成那一刻有** ✓（只存哈希 ✓，重启后找不回来 ✓）
         // → 没有就报 null ✓，界面**如实说"已设置"** ✓，绝不编 ✗。
-        respondText(
-            "{\"mode\":\"${if (connectCode.mode == CodeMode.TEMP) "temp" else "perm"}\"," +
-                "\"code\":\"${connectCode.current}\"," +
-                "\"tempCode\":\"${connectCode.tempPlain}\"," +
-                "\"permCode\":${connectCode.permPlain?.let { "\"$it\"" } ?: "null"}," +
-                "\"permSet\":${connectCode.permSet}," +
-                "\"hint\":\"${connectCode.hint()}\"}",
-            ContentType.Application.Json,
-            HttpStatusCode.OK,
-        )
+        // ⚠️⚠️ **这一段必须能【说清自己为什么失败】** ✗✓（2026-09-30 修，实测踩到 ✓）
+        //
+        // ## 现场（实测 ✓，不是推的 ✓）
+        //
+        // `GET /local/code?action=status` 在**令牌正确**的前提下返回
+        // **HTTP 500 ＋ `Content-Length: 0`** ✗ —— 而对照组是：令牌不对时**403 ＋ 一句人话** ✓
+        // ⇒ **鉴权那关是过的** ✓，问题在这一段里 ✓。
+        // 而**服务日志里【一个字都没有】** ✗✗ ⇒ 面板那边只能显示
+        // 「和服务的连接超时了」✗ —— **既不是超时、也无从查起** ✓。
+        //
+        // 根因：这里把几个取值**直接拼进 JSON** ✓（`current` / `tempPlain` / `permPlain` / `hint()` ✓），
+        // **任何一个抛异常都会被 Ktor 兜成"空体 500"** ✗ —— 连异常原文都留不下来 ✓。
+        //
+        // ⇒ 两件事一起做 ✓：
+        //   ① `runCatching` 兜住 ✓，失败时**把异常写进日志** ✓（下次不用靠猜 ✓）；
+        //   ② 回一个**有内容的 500** ✓，让面板能说出真正发生了什么 ✓，而不是笼统的"超时" ✗。
+        //
+        // ⚠️ 另外：**不能把码值当 JSON 字符串原样拼** ✗ —— 里面若含 `"` 或 `\`
+        // 会拼出**非法 JSON** ✓（那不是 500，是"200 但解不开" ✓，同样难查 ✓）。
+        // 这里用 `JsonPrimitive` 转义 ✓。
+        val body = runCatching {
+            buildString {
+                append("{\"mode\":")
+                append(JsonPrimitive(if (connectCode.mode == CodeMode.TEMP) "temp" else "perm"))
+                append(",\"code\":").append(JsonPrimitive(connectCode.current))
+                append(",\"tempCode\":").append(JsonPrimitive(connectCode.tempPlain))
+                append(",\"permCode\":").append(
+                    connectCode.permPlain?.let { JsonPrimitive(it).toString() } ?: "null",
+                )
+                append(",\"permSet\":").append(connectCode.permSet)
+                append(",\"hint\":").append(JsonPrimitive(connectCode.hint()))
+                append("}")
+            }
+        }
+        body.onSuccess {
+            respondText(it, ContentType.Application.Json, HttpStatusCode.OK)
+        }.onFailure { e ->
+            // ① 记下来 ✓（原来这里是【静默】的 ✗ —— 实测查这个 bug 时日志一片空白 ✓）
+            System.err.println("[daemon] ❌ /local/code?action=status 失败：${e::class.simpleName}: ${e.message}")
+            e.stackTrace.take(6).forEach { System.err.println("[daemon]     at $it") }
+            // ② 回有内容的错 ✓（面板据此说人话 ✓）
+            respondText(
+                """{"error":"读连接码状态失败：${e::class.simpleName}"}""",
+                ContentType.Application.Json,
+                HttpStatusCode.InternalServerError,
+            )
+        }
     }
 
     private suspend fun ApplicationCall.handleUpdateProbe() {
