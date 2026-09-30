@@ -36,6 +36,17 @@
     /// ⇒ 只比 `host:port` 是不够的 ✗（那样的 key 没变过 ✓，重连永远不触发 ✓）——
     ///   **必须把凭据也算进 key** ✓✓。
     NSString *_connectionKey;
+    /// **光标模式**（触摸 / 光标 ✓）—— 由共有层经 `inputMode` 设下来 ✓。
+    ///
+    /// ⚠️ 与 `AirScreenRenderView.kt`（Android）同名同义 ✓ —— **两端的模式语义必须一致** ✓，
+    /// 否则"同一个按钮、两边手感不同" ✗。
+    BOOL _cursorMode;
+    /// **光标状态机**（共有层 ✓ —— 增益／夹紧／边界／变化检测都在它里面 ✓，有单测钉着 ✓）。
+    ///
+    /// ⚠️ **它才是"该共用"的那部分** ✗✓：iOS 这边**只干两件事** ✓ ——
+    /// **把手势换算成归一化增量** ✓（那要用控件尺寸 ✓，是平台的事 ✓）、**把结果发出去** ✓。
+    /// 中间那些算术**一行都不在这边** ✓。
+    SharedScreenCursor *_cursor;
 }
 
 - (instancetype)init {
@@ -45,8 +56,52 @@
         _image.contentMode = UIViewContentModeScaleAspectFit;
         _image.backgroundColor = [UIColor blackColor];
         [self addSubview:_image];
+        // 光标状态机（共有层 ✓，初始在屏幕正中 ✓）。
+        // ⚠️ **显式传两个参数** ✓ —— Kotlin 的默认值**不会**给 ObjC 生成无参 init ✗
+        //（编出来的头文件里无参 `init` 是 `unavailable` ✓，只有 `initWithGain:maxStep:` ✓）。
+        // 传的就是那对**手感参数** ✓：增益 1.6 ✓、单步上限 0.25 ✓（取值由来见 `ScreenCursor` 的 KDoc ✓）。
+        _cursor = [[SharedScreenCursor alloc] initWithGain:SharedScreenCursor.companion.DEFAULT_GAIN
+                                                    maxStep:SharedScreenCursor.companion.DEFAULT_MAX_STEP];
+        [self p_setupGestures];
     }
     return self;
+}
+
+/// **挂手势** ✓✓（2026-09-30 补 ✓ —— 原来三个处理方法写好了、**却没有任何人创建识别器** ✗✓，
+/// 也就是 `p_onTap` / `p_onPan` / `p_onLongPressDrag` **一次都没被调用过** ✓ ⇒
+/// **iOS 的画面视图收不到任何触摸** ✗）。
+///
+/// ## 两个模式的手势分工 ✓（2026-09-30 定 ✓，见 `docs/input-ux.md` §十七／§十九 ✓）
+///
+/// | 手势 | 触摸模式（默认 ✓） | **光标模式** |
+/// |---|---|---|
+/// | **单指拖** | 滚动 ✓ | **移动远端光标** ✓（触控板惯例 ✓）|
+/// | **单指轻点** | **点哪儿点哪儿** ✓ | **在【光标处】点击** ✓（不是手指处 ✗）|
+/// | **双指拖** | ——（单指已经管滚动 ✓） | **滚动** ✓ |
+/// | **长按后拖** | 拖拽（三件套 ✓） | 同左 ✓ |
+///
+/// ⚠️ **双指识别器【一直挂着】** ✓，而它只在光标模式下起作用 ✓ ——
+/// 因为触摸模式下**单指拖就是滚动** ✓，双指再滚一遍会**一次手势滚两份** ✗。
+- (void)p_setupGestures {
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(p_onTap:)];
+    [self addGestureRecognizer:tap];
+
+    // 单指拖：**触摸模式 = 滚动；光标模式 = 移动光标** ✓（`p_onPan` 里按模式分叉 ✓）
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(p_onPan:)];
+    pan.maximumNumberOfTouches = 1;      // ⚠️ 单指专属 ✓ —— 双指那条走下面那个 ✗
+    [self addGestureRecognizer:pan];
+
+    // ⭐ 双指拖：**光标模式下的滚动** ✓（触控板惯例 ✓：单指移光标 ✓、双指滚动 ✓）
+    UIPanGestureRecognizer *twoFinger = [[UIPanGestureRecognizer alloc] initWithTarget:self
+                                                                               action:@selector(p_onTwoFingerPan:)];
+    twoFinger.minimumNumberOfTouches = 2;
+    [self addGestureRecognizer:twoFinger];
+
+    UILongPressGestureRecognizer *press =
+        [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(p_onLongPressDrag:)];
+    [self addGestureRecognizer:press];
+
+    self.userInteractionEnabled = YES;
 }
 
 - (void)layoutSubviews {
@@ -99,14 +154,55 @@
 }
 
 - (void)p_onTap:(UITapGestureRecognizer *)g {
+    // ⭐ **两种模式的分水岭** ✓（见 `docs/input-ux.md` §十九 ✓）：
+    //   触摸模式 = **点哪儿点哪儿** ✓；光标模式 = **在【光标处】点击** ✓（**不是手指处** ✗）。
+    //   后者正是触控板的手感 ✓ —— 手指只负责推光标 ✓，点下去的落点是光标所在 ✓。
+    if (_cursorMode) {
+        [self p_sendControlJSON:[[SharedScreenInputMessages shared] clickNx:_cursor.x ny:_cursor.y button:@"left"]];
+        return;
+    }
     CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
     if (n.x < 0) return;
     // 消息**由共有层拼** ✓（字段名与Server服务端 `when (type)` 一字不差 ✓，两边共用同一份 ✓）
     [self p_sendControlJSON:[[SharedScreenInputMessages shared] clickNx:n.x ny:n.y button:@"left"]];
 }
 
+/// **双指拖 = 滚动** ✓✓（**光标模式下才有意义** ✓）。
+///
+/// ⚠️ 为什么光标模式要单独给滚动一条路 ✗✓：那条模式下**单指拖已经用来移光标了** ✓
+/// （触控板惯例 ✓：单指移光标 ✓、双指滚动 ✓）——
+/// 而**触摸模式下单指拖就是滚动** ✓，双指再来一遍会一次手势滚两份 ✗ ⇒ 所以这里直接返回 ✓。
+///（决定见 `docs/input-ux.md` §十七／§十九 ✓ —— 这一条是【取代】原来"按住 500ms 才移光标"那个混合态 ✓。）
+- (void)p_onTwoFingerPan:(UIPanGestureRecognizer *)g {
+    if (!_cursorMode) return;
+    [self p_scrollFromPan:g];
+}
+
 /// **拖动 = 滚动** ✓（dy 用位移比例 ✓，往上拖 ⇒ 内容往下走 ⇒ dy 取负 ✓）。
+///
+/// ⚠️ **光标模式下它改走"移光标"** ✗✓ —— 见 `p_onPan` 里的分叉 ✓。
 - (void)p_onPan:(UIPanGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateChanged) return;
+    if (_cursorMode) {
+        // ⭐ **手指当触控板：拖动 = 移动远端光标** ✓✓
+        // ⚠️ 这一层只做两件平台的事 ✓：**读手指位移** ✓、**把结果发出去** ✓。
+        //   增益／单步夹紧／边界／"真的变了才发"**全在共有层的 `ScreenCursor` 里** ✓（有单测钉着 ✓）。
+        CGPoint t = [g translationInView:self];
+        [g setTranslation:CGPointZero inView:self];
+        if (self.bounds.size.width <= 0 || self.bounds.size.height <= 0) return;
+        // 归一化增量 = 手指走了控件宽/高的几分之几 ✓（与指针坐标同一套归一化 ✓）
+        BOOL moved = [_cursor dragDxNorm:(t.x / self.bounds.size.width)
+                                  dyNorm:(t.y / self.bounds.size.height)];
+        if (moved) {
+            [self p_sendControlJSON:[[SharedScreenInputMessages shared] moveNx:_cursor.x ny:_cursor.y]];
+        }
+        return;
+    }
+    [self p_scrollFromPan:g];
+}
+
+/// 从一次 pan 里取出滚动量发出去 ✓（**触摸模式的单指、光标模式的双指都走它** ✓）。
+- (void)p_scrollFromPan:(UIPanGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateChanged) return;
     CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
     if (n.x < 0) return;
@@ -214,6 +310,25 @@
     if ([method isEqualToString:@"keyframe"]) {
         // 请 Server服务端**立刻补一帧** ✓（画面卡住时用户唯一的自救动作 ✓，与 Android 同名同义 ✓）
         [self p_sendControlJSON:@"{\"type\":\"keyframe\"}"];
+    } else if ([method isEqualToString:@"inputMode"]) {
+        // ⭐ **触摸 / 光标模式** ✓✓（与 Android 同名同义 ✓，见 `docs/input-ux.md` §十七／§十九 ✓）。
+        // 参数形如 `{"cursor":true}` ✓。
+        //
+        // ⚠️ **切模式时把影子光标放回正中** ✗✓（`reset` ✓）——
+        // 否则"上一条连接／上一次会话留下的坐标"会被带过来 ✓，
+        // 而下一次拖动的**起点就是错的** ✗（表现：一拖光标就飞过去 ✗）。
+        BOOL on = NO;
+        NSData *d = [params dataUsingEncoding:NSUTF8StringEncoding];
+        if (d) {
+            id obj = [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL];
+            if ([obj isKindOfClass:[NSDictionary class]]) {
+                id v = [(NSDictionary *)obj objectForKey:@"cursor"];
+                if ([v isKindOfClass:[NSNumber class]]) on = [v boolValue];
+            }
+        }
+        _cursorMode = on;
+        [_cursor reset];
+        NSLog(@"[AirControl] AirScreen 输入模式 → %@", on ? @"光标（拖动 = 移光标 · 双指滚 · 点 = 在光标处点击）" : @"触摸（点哪点哪 · 拖 = 滚动）");
     } else if ([method isEqualToString:@"screen-permission"]) {
         // 请 Server服务端打开「屏幕录制」设置页 ✓ —— **采集缺权限时用户唯一的出路** ✓
         //（开关在那台电脑上 ✓；手机这边做什么都没用 ✓）
