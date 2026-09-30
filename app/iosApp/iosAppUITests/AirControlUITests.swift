@@ -76,4 +76,48 @@ final class AirControlUITests: XCTestCase {
         let c = app.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
         c.tap()
     }
+
+    /// **连上之后点进控制台，把控制台拍下来** ✓✓（2026-09-30 加 ✓）。
+    ///
+    /// ## 为什么单独加一条 ✗✓
+    ///
+    /// 上一条（`testTapReconnectShowsWaitingForServer` ✓）已经**验证过且稳定** ✓ ——
+    /// **不去动它** ✗，新开一条 ✓（"别拿已验证的东西冒险"✓）。
+    ///
+    /// ## 这条要回答什么 ✓
+    ///
+    /// iOS 上有几件事一直**没拿到"看得见"的证据** ✗：
+    /// 扫码界面 / 选图界面**到底弹不弹** ✓（它们的 hook 我接上了 ✓，
+    /// 而且注册日志是 ✓ 的 ✓ —— 但"点了之后界面出不出来"没验过 ✗）。
+    /// 而**自绘界面读不到元素** ✗（XCUITest 里 `app.buttons.count == 0` ✓）
+    /// ⇒ **只能靠截图** ✓ ⇒ 得先走到控制台 ✓。
+    ///
+    /// ## 坐标怎么来的 ✓
+    ///
+    /// 全**量出来的** ✗✓（上一条的注释记着"估的会点空"✓）：
+    /// 上一轮导出的「连上之后」截图 1206×2622 ✓，连接行在 y≈420 ⇒ **dy ≈ 0.16** ✓；
+    /// 那一行**右边三个按钮**从 x≈0.5 开始 ✓ ⇒ **点左边**（**dx = 0.30** ✓）免得误触 ✓。
+    func testEnterConsoleAfterConnect() throws {
+        tap(dx: 0.615, dy: 0.128)          // 「重新连接」
+        sleep(26)                          // 等外面批准 + 连上（上一条实测 22 秒够 ✓）
+        let list = XCTAttachment(screenshot: app.screenshot())
+        list.name = "1-连上之后的连接列表"
+        list.lifetime = .keepAlways
+        add(list)
+
+        tap(dx: 0.30, dy: 0.16)            // 点连接行**左边** ⇒ 进控制台（避开右边三个按钮 ✓）
+        sleep(8)
+        let console = XCTAttachment(screenshot: app.screenshot())
+        console.name = "2-控制台"
+        console.lifetime = .keepAlways
+        add(console)
+
+        sleep(10)                          // 让终端/画面把内容铺开 ✓
+        let settled = XCTAttachment(screenshot: app.screenshot())
+        settled.name = "3-控制台稳定后"
+        settled.lifetime = .keepAlways
+        add(settled)
+
+        XCTAssertEqual(app.state, .runningForeground, "进控制台之后不许崩 ✗")
+    }
 }
