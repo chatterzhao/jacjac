@@ -130,8 +130,11 @@ class TerminalBuffer(private val maxChars: Int = 20_000) {
                 }
                 return null
             }
-            // ⚠️ **设计符是【三字节】** ✗✓ —— 少算一个就漏出那个 `B` ✓
-            '(', ')', '*', '+', '#' -> return if (start + 2 >= s.length) null else start + 3
+            // ⚠️ **设计符是【三字节】** ✗✓ —— 少算一个就漏出那个 `B` ✓。
+            //    字母表取自 `util/Ansi.kt` ✓（**只此一份** ✗✓ —— 两边各写就会漂移 ✓，
+            //    2026-09-30 就是这么发现 `stripAnsi` 那边漏了 `* + #` 的 ✓）。
+            in dev.aircontrol.app.util.ESC_DESIGNATOR_INTROS ->
+                return if (start + 2 >= s.length) null else start + 3
             else -> return if (start + 2 > s.length) null else start + 2
         }
     }
@@ -154,7 +157,8 @@ class TerminalBuffer(private val maxChars: Int = 20_000) {
     }
 
     private companion object {
-        const val ESC = '\u001B'
+        // ESC 也从共有字母表取 ✓（避免又一个"各写一份" ✓）
+        const val ESC = dev.aircontrol.app.util.ESC_CHAR
         const val BEL = '\u0007'
     }
 }
