@@ -157,6 +157,18 @@ class PairingGate(
                     dialog?.dispose()          // ① 替换：同一时刻只留一个 ✓
                     var answered = false
                     val d = javax.swing.JDialog(null as java.awt.Frame?, "有设备想接进来", false)
+                    // ⚠️⚠️ **2026-09-29 ④：无终端这条路以前只弹窗、而且很容易看不见** ✗✓ ——
+                    // 现场：发布脚本 detach 起的执行端带 `-Dapple.awt.UIElement=true` ✓（不在 Dock 里 ✓），
+                    // 弹窗被别的窗口盖住 ⇒ **用户什么都没看到** ✗ ⇒ 60 秒后静默超时 ✗ ⇒
+                    // 手机上只看到"连接失败"、完全不知道要去电脑上点同意 ✓（用户原话：
+                    // 「正常应该是连接转圈并提示请去服务端点弹窗的同意」✓）。
+                    // 现在两件事：① **同时写进终端输出/日志** ✓（无终端的人也能在日志里看到 ✓，
+                    // 而且"设备名 + 来源"都在 ✓）；② 弹窗**置顶并抢到前面** ✓，别让它静默超时 ✗。
+                    println("[daemon] ⚠️ 有设备想接进来：「$who」（来自 $source）")
+                    println("[daemon]     有桌面：点它弹窗里的「同意」；无桌面/看不见弹窗：")
+                    println("[daemon]     echo y > ${'$'}{dev.aircontrol.daemon.InstanceHome.path()}/approve   # 同意")
+                    runCatching { d.isAlwaysOnTop = true }
+                    runCatching { d.toFront() }
                     fun answer(allow: Boolean) {
                         if (answered) return   // 只算一次 ✓（重复点不该重复生效 ✓）
                         answered = true
