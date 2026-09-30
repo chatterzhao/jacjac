@@ -37,6 +37,42 @@ class TerminalBuffer(private val maxChars: Int = 20_000) {
     /** 上一帧没读完的**多字节 UTF-8 尾巴** ✓。 */
     private var utf8Pending = ByteArray(0)
 
+    // ── 样式（2026-09-30 加 ✓，goal ④ 的正解 ✓）──────────────────────────
+    //
+    // ⚠️ **为什么必须在 `consume` 里就记下来** ✗✓：
+    //   原来试过"事后从 `text` 反推"（`TerminalStyles.split(text)` ✓）—— **行不通** ✗：
+    //   `text` 是**已经剥掉转义**的纯文本 ✓，SGR 码早没了 ✓ ⇒ **一个颜色也解不出来** ✓。
+    //   ⇒ 样式只能**在消费字节时同步记** ✓（信息一旦丢掉就找不回来 ✓）。
+    //
+    // ⚠️ **为什么存"索引"而不存对象** ✗✓：一段终端里样式**大量重复** ✓
+    //   ⇒ 每个字符存一个 `Int`（指向调色板 ✓）比存对象省得多 ✓，也不会有装箱 ✓。
+    private val stylePalette = ArrayList<TerminalStyles.TerminalStyle>(8).apply {
+        add(TerminalStyles.TerminalStyle.Plain)
+    }
+    private var curStyle = 0
+
+    /** 与 [committed] **逐字符并行**的样式索引 ✓（回车覆写要改它、裁剪要删它 ✓）。 */
+    private var committedStyle = IntArray(256)
+    private var committedStyleN = 0
+
+    /** 与 [currentLine] **逐字符并行**的样式索引 ✓。 */
+    private var lineStyle = IntArray(64)
+    private var lineStyleN = 0
+
+    private fun paletteIndexFor(style: TerminalStyles.TerminalStyle): Int {
+        val i = stylePalette.indexOf(style)
+        if (i >= 0) return i
+        stylePalette.add(style)
+        return stylePalette.size - 1
+    }
+
+    private fun pushStyle(arr: IntArray, n: Int, v: Int): Pair<IntArray, Int> {
+        var a = arr
+        if (n >= a.size) a = a.copyOf(a.size * 2)
+        a[n] = v
+        return a to (n + 1)
+    }
+
     /** 现在该显示成什么样 ✓。 */
     val text: String
         get() {
@@ -58,7 +94,33 @@ class TerminalBuffer(private val maxChars: Int = 20_000) {
      * 相对绘制本身可以忽略 ✓）。**先要正确、再谈快** ✓。
      */
     val styledRuns: List<TerminalStyles.StyledRun>
-        get() = TerminalStyles.split(text)
+        get() = run {
+            // ⚠️ 现在是**读记下来的样式** ✓（2026-09-30 修 ✓）——
+            //   原来是 `TerminalStyles.split(text)` ✗，而 `text` 已被剥掉转义
+            //   ⇒ **永远解不出颜色** ✓（这条弯路值得留着提醒 ✓）。
+            val sb = StringBuilder(committed.length + currentLine.length)
+            val styles = ArrayList<Int>(committedStyleN + lineStyleN)
+            sb.append(committed).append(currentLine)
+            for (k in 0 until committedStyleN) styles.add(committedStyle[k])
+            for (k in 0 until lineStyleN) styles.add(lineStyle[k])
+            val out = ArrayList<TerminalStyles.StyledRun>(8)
+            var i = 0
+            val n = sb.length
+            while (i < n) {
+                // 样式索引和字符**一一对齐** ✓；万一对不齐（理论上不会 ✓）就按默认画 ✓，绝不越界 ✗
+                val idx = styles.getOrElse(i) { 0 }
+                var j = i + 1
+                while (j < n && styles.getOrElse(j) { 0 } == idx) j++
+                out.add(
+                    TerminalStyles.StyledRun(
+                        sb.substring(i, j),
+                        stylePalette.getOrElse(idx) { TerminalStyles.TerminalStyle.Plain },
+                    ),
+                )
+                i = j
+            }
+            out
+        }
 
     /** 喂一段**原始字节** ✓（可以只是某个序列的一半 ✓）。 */
     fun feed(bytes: ByteArray) {
@@ -103,18 +165,41 @@ class TerminalBuffer(private val maxChars: Int = 20_000) {
             if (c == ESC) {
                 val r = matchEscape(s, i)
                 if (r == null) { escPending = s.substring(i); break }
+                // ⚠️ **SGR（`ESC [ … m`）不只是"要跳过"，它还要【改样式】** ✗✓
+                //   —— 这正是原来缺的那一步 ✓：跳过之后颜色信息就没了 ✓。
+                if (s[i + 1] == '[' && s[r - 1] == 'm') {
+                    val params = s.substring(i + 2, r - 1)
+                    val next = TerminalStyles.apply(stylePalette[curStyle], params)
+                    curStyle = paletteIndexFor(next)
+                }
                 i = r
                 continue
             }
             when (c) {
                 '\n' -> {
                     committed.append(currentLine).append('\n')
+                    // 样式跟着一起"落盘" ✓：本行已有字符 ＋ **换行符自己也算一格** ✓
+                    //（只追加、不裁掉尾部空白 ✓ —— 和文本路径的写法保持一致 ✗）
+                    for (k in 0 until lineStyleN) {
+                        val (a, n) = pushStyle(committedStyle, committedStyleN, lineStyle[k])
+                        committedStyle = a; committedStyleN = n
+                    }
+                    val (a2, n2) = pushStyle(committedStyle, committedStyleN, curStyle)
+                    committedStyle = a2; committedStyleN = n2
+                    lineStyleN = 0
                     currentLine.setLength(0)
                     col = 0
                 }
-                '\r' -> col = 0
+                '\r' -> col = 0        // 样式**不动** ✓（回车只挪光标 ✓）
                 else -> {
-                    if (col < currentLine.length) currentLine[col] = c else currentLine.append(c)
+                    if (col < currentLine.length) {
+                        currentLine[col] = c
+                        if (col < lineStyleN) lineStyle[col] = curStyle   // ⚠️ **覆写时样式也要跟着换** ✗✓
+                    } else {
+                        currentLine.append(c)
+                        val (a, n) = pushStyle(lineStyle, lineStyleN, curStyle)
+                        lineStyle = a; lineStyleN = n
+                    }
                     col++
                 }
             }
@@ -162,13 +247,20 @@ class TerminalBuffer(private val maxChars: Int = 20_000) {
             val drop = over - committed.length
             if (drop >= currentLine.length) {
                 currentLine.setLength(0); col = 0
+                lineStyleN = 0
             } else {
                 currentLine.deleteRange(0, drop)   // 共有层是 deleteRange ✗（delete 是 JVM 专有 ✓）
                 col = (col - drop).coerceAtLeast(0)
+                // ⚠️ 样式数组也要**同步前移** ✗✓ —— 忘了这一步，颜色就会**整体错位** ✓
+                for (k in 0 until (lineStyleN - drop)) lineStyle[k] = lineStyle[k + drop]
+                lineStyleN = (lineStyleN - drop).coerceAtLeast(0)
             }
             committed.setLength(0)
+            committedStyleN = 0
         } else {
             committed.deleteRange(0, over)
+            for (k in 0 until (committedStyleN - over)) committedStyle[k] = committedStyle[k + over]
+            committedStyleN = (committedStyleN - over).coerceAtLeast(0)
         }
     }
 

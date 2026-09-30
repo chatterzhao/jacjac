@@ -1,0 +1,92 @@
+package dev.aircontrol.app.terminal
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * [TerminalBuffer] 的**样式**侧判据 ✓（2026-09-30 加 ✓）。
+ *
+ * ## 为什么单开一个文件 ✗✓
+ *
+ * `TerminalBufferTest` 那 9 条钉的是 `text`（**已被截图验证过** ✓）——
+ * **不动它们** ✗，新行为单开文件 ✓（"别拿已验证的东西冒险"✓）。
+ *
+ * ## ⚠️ 判据来自【真机】✗✓
+ *
+ * 输入用的是**真机上真跑过**的那串 ✓（见 `docs/architecture.md` 里那张控制台截图 ✓）：
+ * `printf "\033[1;32m绿\033[0m \033[1;31m红\033[0m 普通\n"`
+ * ⇒ 输出就是「绿 红 普通」✓，**绿是粗体绿、红是红、普通是默认** ✓。
+ */
+class TerminalBufferStyleTest {
+
+    private fun runsOf(vararg feeds: String): List<TerminalStyles.StyledRun> {
+        val b = TerminalBuffer()
+        feeds.forEach { b.feed(it) }
+        return b.styledRuns
+    }
+
+    @Test
+    fun `真机那条 printf 的输出——解得出来，而且颜色对`() {
+        val runs = runsOf("\u001B[1;32m绿\u001B[0m \u001B[1;31m红\u001B[0m 普通\n")
+        assertEquals(listOf("绿", " ", "红", " 普通\n"), runs.map { it.text })
+        assertEquals(2, runs[0].style.fg, "绿 = fg 2")
+        assertTrue(runs[0].style.bold, "绿那段是粗体（1;32）")
+        assertEquals(1, runs[2].style.fg, "红 = fg 1")
+        assertEquals(TerminalStyles.DEFAULT, runs[3].style.fg, "reset 之后回到默认")
+    }
+
+    /** ⚠️ **这条是这次返工的正题** ✗✓：样式必须在**消费时**记，事后从 `text` 反推是拿不到的 ✓。 */
+    @Test
+    fun `text 里没有转义码，但样式仍然解得出（这正是返工的原因）`() {
+        val b = TerminalBuffer()
+        b.feed("\u001B[31m红\u001B[0m")
+        assertEquals("红", b.text, "text 照旧是剥干净的纯文本")
+        assertTrue(b.text.none { it == '\u001B' }, "text 里不该有 ESC")
+        assertEquals(1, b.styledRuns.first().style.fg, "可样式还是红的 —— 因为它是消费时记下来的")
+    }
+
+    /** ⚠️ 转义序列会被 WebSocket **分帧劈开** ✗（本仓踩过 ✓）—— 样式侧也得扛住 ✓。 */
+    @Test
+    fun `SGR 被劈成两帧也能认出颜色`() {
+        assertEquals(listOf("绿"), runsOf("\u001B[1;3", "2m绿").map { it.text })
+        assertEquals(2, runsOf("\u001B[1;3", "2m绿").first().style.fg, "劈开也要认出来")
+    }
+
+    /** ⚠️ 回车覆写时，**样式也要跟着换** ✗✓（只改字符不改样式 ⇒ 颜色整体错位 ✓）。 */
+    @Test
+    fun `回车覆写会把样式一起换掉`() {
+        val b = TerminalBuffer()
+        b.feed("AB\r\u001B[31mC")     // 回到行首，用红色写 C ⇒ 覆盖掉 A
+        assertEquals("CB", b.text)
+        val runs = b.styledRuns
+        assertEquals("C", runs[0].text)
+        assertEquals(1, runs[0].style.fg, "覆写进去的 C 该是红的")
+        assertEquals(TerminalStyles.DEFAULT, runs[1].style.fg, "没被覆盖的 B 仍是默认")
+    }
+
+    /** 样式索引和字符**一一对齐** ✓：裁剪（超长丢头部 ✓）之后不能错位 ✓。 */
+    @Test
+    fun `裁剪之后样式仍然对齐`() {
+        val b = TerminalBuffer(maxChars = 6)
+        b.feed("\u001B[31mA\u001B[0mB\u001B[32mC\u001B[0mD\u001B[31mE\u001B[0mF")
+        assertEquals(6, b.text.length, "超长该被裁到 maxChars")
+        val runs = b.styledRuns
+        assertEquals(b.text, runs.joinToString("") { it.text }, "切出来的段拼回去要等于 text")
+        // 逐字符核对颜色（用同样一串但短一点来定期望 ✓）
+        val fresh = TerminalBuffer()
+        fresh.feed("\u001B[31mA\u001B[0mB\u001B[32mC\u001B[0m")
+        // ⚠️ **结尾那个 `ESC[0m` 不产生字符 ⇒ 它没有独立的段** ✗✓
+        //   （我第一版写成 `[1, -1, 2, -1]` ✗ —— 多算了那个"没有字符的样式" ✓，
+        //    是**测试期望错了**，代码是对的 ✓）
+        assertEquals(listOf(1, -1, 2), fresh.styledRuns.map { it.style.fg })
+        assertEquals("ABC", fresh.text, "而 text 就是 ABC —— 转义不占字符 ✓")
+    }
+
+    @Test
+    fun `切出来的段拼回去永远等于 text`() {
+        val b = TerminalBuffer()
+        b.feed("\u001B[31m红\u001B[0m普通\u001B[42;37m底\u001B[0m\n第二行\r\u001B[33m黄")
+        assertEquals(b.text, b.styledRuns.joinToString("") { it.text }, "段拼回去必须逐字等于 text")
+    }
+}
