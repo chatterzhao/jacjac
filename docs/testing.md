@@ -19585,7 +19585,15 @@ curl -s https://raw.githubusercontent.com/chatterzhao/aircontrol/main/latest.jso
 
 ```
 · `release/0.2.2` 分支：**已删** ✓（本地 ＋ GitHub ＋ Gitee ✓）—— 它的内容全在 `main`（tag v0.2.2 ✓）
-· 两个站的 Release：已发 ✓；`latest.json` = 0.2.2 ✓；旧的 Release 由脚本按"只留最近 3 个"自动清理 ✓
+· 两个站的 Release：已发 ✓；`latest.json` = 0.2.2 ✓
+  ⚠️ **"只留最近 3 个"这条**（用户定的硬规矩 ✓）：发布脚本这次**只自动清了 Gitee**（日志里
+     `已删 v0.1.83` ✓ 在 Gitee 那一段里 ✓），**GitHub 那侧没清** ✗ —— 发完我手工补跑
+     `prune-releases.sh 3` ✓（删了 GitHub 上的 v0.1.83 / v0.1.82 / v0.1.81 ✓，
+      **只删 Release ÷ 不删 tag** ✓）。现在两边都恰好 **3 个** ✓：
+       GitHub：v0.2.2（Latest ✓）/ v0.2.0 / v0.2.0-rc1 ✓
+       Gitee ：同样三个 ✓
+     ⇒ ⏭ 记一条待办：**发布那一刻的自动清理要覆盖 GitHub** ✗（这次是靠人补的 ✓ ——
+       而"靠人记着删一定会忘"正是这条规矩当初的由来 ✓）。
 · Windows 那台机的 `feat/windows`：**已在它本地合上 develop** ✓（快进到 c9fa93b6 ✓）——
   **没有替它推远端** ✓（§4.8：平台线自己推自己的线 ✓），那台机主人推一下即可 ✓
 · ⚠️ 本机**开发用的**执行端（18080 ✓）仍是旧构建 ✓ ⇒ 它 `/update` 还回 `0.2.0-rc1` ✓；
