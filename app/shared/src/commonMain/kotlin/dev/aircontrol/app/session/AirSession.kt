@@ -19,6 +19,7 @@ import dev.aircontrol.app.protocol.FileSearchResult
 import dev.aircontrol.app.protocol.AirMessage
 import dev.aircontrol.app.protocol.ApprovalDecision
 import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.AwaitingApproval
 import dev.aircontrol.app.protocol.AgentState
 import dev.aircontrol.app.protocol.AiProfiles
 import dev.aircontrol.app.protocol.Agents
@@ -122,6 +123,8 @@ class AirSession(
 
     /** 有一个待人工决定的批准请求（daemon 侧阻塞中）。 */
     var onApprovalRequest: ((ApprovalRequest) -> Unit)? = null
+    /** ⚠️ **"Server服务端在等你点同意"** ✓（配对【之前】就会到 ✓，用户第 1 条 ✓）。 */
+    var onAwaitingApproval: ((AwaitingApproval) -> Unit)? = null
 
     /** 智能体起落（跑起来了 / 退出了）。退出即「跑完或异常」——只报事实。 */
     var onAgentState: ((AgentState) -> Unit)? = null
@@ -790,6 +793,7 @@ class AirSession(
             }
             is Capabilities -> onCapabilities?.invoke(msg)
             is ApprovalRequest -> onApprovalRequest?.invoke(msg)
+            is AwaitingApproval -> onAwaitingApproval?.invoke(msg)
             is AgentState -> onAgentState?.invoke(msg)
             is Sessions -> onSessions?.invoke(msg)
             is Agents -> onAgents?.invoke(msg)

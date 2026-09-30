@@ -158,6 +158,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     private var uploadTargetTyped: String = ""
 
     /** 屏幕流状态那行字（心跳带回来；空 = 没在看屏幕 ✓）。 */
+    /** ⚠️ **"在等 Server服务端点同意"** ✓（空 = 没在等 ✓）；配对成功或失败都要清掉 ✓。 */
+    var awaitingApprovalHint: String = ""
+    /** 等到的截止时刻（毫秒 ✓）—— 过了它就不再提示 ✓（执行端那边已经自动拒绝了 ✓）。 */
+    var awaitingApprovalUntil: Long = 0L
+
     var screenStatus: String = ""
         private set
     var agentRunning: Boolean = false
@@ -304,6 +309,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             capabilities = caps
             if (caps.host.isNotBlank()) remoteName = caps.host
             changed()
+        }
+        // ⚠️ **配对前的"等你同意"** ✓（用户第 1 条 ✓）—— 它比 ApprovalRequest 更早到 ✓
+        session.onAwaitingApproval = onPage1 { msg ->
+            awaitingApprovalHint = msg.hint
+            awaitingApprovalUntil = msg.deadlineMs
         }
         session.onApprovalRequest = onPage1 { req ->
             // 摇醒人：手机在口袋里也该知道智能体卡住了。**任何一台设备都要能叫醒你。**

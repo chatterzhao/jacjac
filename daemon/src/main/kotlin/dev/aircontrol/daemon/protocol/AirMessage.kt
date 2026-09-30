@@ -199,6 +199,32 @@ data class Capabilities(
 ) : AirMessage
 
 /**
+ * daemon→客户端：**"我在等你点同意"** ✓✓（2026-09-30 加 ✓，用户第 1 条的正解 ✓）。
+ *
+ * ## 为什么要有它 ✗✓
+ *
+ * 手机侧那个"转圈"是**真的** ✓ —— `PermApproval.permNeedsApproval` 写着
+ * `isOneTime || approvedCode != currentCode` ✓（**一次性码每次都问** ✓、
+ * **永久码的第一次也问** ✓，是用户 2026-09-29 定的策略 ✓）。
+ * 而**协议里原来没有这个状态** ✗ ⇒ 手机**无从得知** ✓，只能一直显示"连接中…" ✓ ——
+ * 用户看到的就是"卡住了"，而他其实**该去电脑上点同意** ✓（原话：
+ * 「正常应该是连接转圈并提示请去服务端点弹窗的同意」✓）。
+ *
+ * ⚠️ **必须在阻塞等待【之前】发** ✗✓（见 `Main.kt` 里 `gate.requestApproval` 的调用点 ✓）——
+ * 发晚了就等于没说 ✓。
+ * ⚠️ **用当前会话直接发** ✓，不能用 `pushToClient` ✗ ——
+ * 这一刻**配对还没完成** ✓，客户端**还没进 `clients`** ✓，广播根本发不到它 ✓。
+ */
+@Serializable
+@SerialName("awaiting_approval")
+data class AwaitingApproval(
+    /** 人话：去哪点、点什么 ✓。 */
+    val hint: String,
+    /** 超过这个时刻还没人点 ⇒ 自动拒绝（毫秒时间戳 ✓）。 */
+    val deadlineMs: Long,
+) : AirMessage
+
+/**
  * daemon→客户端：一个等待人工决定的批准请求，daemon 侧**阻塞**中。
  * [detail] 必须是完整的命令/改动文本，不截断——盲批等于安全漏洞。
  */

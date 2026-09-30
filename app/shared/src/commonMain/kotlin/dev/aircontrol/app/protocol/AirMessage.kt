@@ -12,6 +12,25 @@ import kotlinx.serialization.json.Json
 sealed interface AirMessage
 
 /**
+ * Server服务端 → Client客户端：**"我在等你点同意"** ✓✓（2026-09-30 加 ✓，用户第 1 条的正解 ✓）。
+ *
+ * ⚠️ 为什么需要它 ✗✓：手机侧的等待是**真的** ✓（一次性码每次都问 ✓、永久码第一次也问 ✓），
+ * 而原来**协议里没有这个状态** ✗ ⇒ 手机只能一直显示"连接中…" ✓ ——
+ * 用户看到的是"卡住了"，实际是**该去电脑上点一下同意** ✓。
+ *
+ * ⚠️ **它是配对【之前】发来的** ✓ —— 那时会话还没建成 ✓，
+ * 所以它走的是**当前连接直接发**（不是广播 ✓）。
+ */
+@Serializable
+@SerialName("awaiting_approval")
+data class AwaitingApproval(
+    /** 人话：去哪点、点什么 ✓。 */
+    val hint: String = "",
+    /** 超过这个时刻还没人点 ⇒ 自动拒绝（毫秒时间戳 ✓）。 */
+    val deadlineMs: Long = 0,
+) : AirMessage
+
+/**
  * 线协议版本。**只在出现破坏性改动时 +1**，与 daemon 侧保持一致。
  *
  * 单独有它而不复用应用版本：应用版本每次发版都变，协议版本只在

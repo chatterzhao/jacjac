@@ -32,6 +32,7 @@ import dev.aircontrol.daemon.protocol.AiProfiles
 import dev.aircontrol.daemon.protocol.AirMessage
 import dev.aircontrol.daemon.protocol.DAEMON_VERSION
 import dev.aircontrol.daemon.protocol.ApprovalDecision
+import dev.aircontrol.daemon.protocol.AwaitingApproval
 import dev.aircontrol.daemon.protocol.ApprovalRequest
 import dev.aircontrol.daemon.protocol.AcpAuth
 import dev.aircontrol.daemon.protocol.AcpCancel
@@ -1117,7 +1118,25 @@ class DaemonServer(
                         // **限流** ✓（`AuthThrottle` ✓：同一来源连续试错会被拒并给出等待时间 ✓）。
                         // 一次性码仍然**每次都问** ✓（它本来就是"当面给的一次机会" ✓）。
                         val approved = if (!permNeedsApproval(pin.isOneTime, pin.code, permApprovedCode)) true
-                        else gate.requestApproval(who) { name ->
+                        else {
+                            // ⚠️⚠️ **先告诉手机"我在等你点同意"** ✓✓（2026-09-30 加 ✓，用户第 1 条 ✓）。
+                            //
+                            // 为什么必须**在阻塞之前**发 ✗✓：`requestApproval` 会一直阻塞到
+                            // 有人点同意 / 超时 ✓（默认 60 秒 ✓）—— 那段时间里手机只看到"连接中…" ✓，
+                            // 而它**其实该去电脑上点一下** ✓。用户的原话是
+                            // 「正常应该是连接转圈并提示请去服务端点弹窗的同意」✓。
+                            //
+                            // ⚠️ **用当前会话直接发** ✓，**不能**用 `pushToClient` ✗ ——
+                            // 这一刻配对还没完成 ✓，客户端还没进 `clients` ✓，广播发不到它 ✓。
+                            runCatching {
+                                sendJson(
+                                    AwaitingApproval(
+                                        hint = "请在 Server服务端电脑上点一下「同意连接」",
+                                        deadlineMs = System.currentTimeMillis() + PairingGate.DEFAULT_TIMEOUT_MS,
+                                    ),
+                                )
+                            }
+                            gate.requestApproval(who) { name ->
                             if (PairingGate.hasTerminal()) {
                                 println()
                                 println("[daemon] ──────────────────────────────────────────────")
@@ -1129,9 +1148,13 @@ class DaemonServer(
                                 PairingGate.askByDialog(name, source) { allow -> gate.decide(allow) }
                             }
                         }
-                            // ⚠️ **不管结果如何，把框关掉** ✓✓（用户实测："点了**不关闭** ✗"）——
-                            // 超时也要关 ✓：不然手机每次重试都会在屏幕上多留一个框 ✗。
-                            if (!PairingGate.hasTerminal()) PairingGate.closeDialog()
+                        }   // ★ 闭合上面那句 `else {`（⚠️ 结构性改动后**立刻数一次括号平衡** ✗✓ —— 这次就是漏了它，报错却跑到 305 行去了 ✓）
+                        // ⚠️ **不管结果如何，把框关掉** ✓✓（用户实测："点了**不关闭** ✗"）——
+                        // 超时也要关 ✓：不然手机每次重试都会在屏幕上多留一个框 ✗。
+                        // ⚠️ 它必须在 `else { }` **块外** ✗✓ —— 块的值要留给 `gate.requestApproval` ✓
+                        //（写成块内最后一句会让 `val approved = if (…) … else { … }` 报
+                        //  "'if' must have both main and 'else' branches" ✓ 实测 ✓）。
+                        if (!PairingGate.hasTerminal()) PairingGate.closeDialog()
                         // 永久码批准之后**记住这个码** ✓（同一个码第二次连接就不再问 ✓；换码/重启 ⇒ 清空 ⇒ 重新问 ✓）
                         if (!pin.isOneTime) permApprovedCode = pin.code
                         if (approved != true) {

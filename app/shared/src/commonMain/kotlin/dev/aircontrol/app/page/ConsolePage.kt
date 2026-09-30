@@ -3620,6 +3620,15 @@ internal class ConsoleCtx(private val pagerId: String) {
         //     `notice` 只留给"**刚刚发生的一件事**"（"已复制 x 地址" / "端口不合法"）✓
         //   ⇒ 这里是**周期性同步环境状态**，不是"宣布一件事" ⇒ 用安静那条 ✓。
         statusRaw = when {
+            // ★★ **"在等 Server服务端点同意"** ✓✓（2026-09-30 加，用户第 1 条的正解 ✓）——
+            // 这一条要排在**最前面** ✓：它比下面那句笼统的"连接中…"**具体得多** ✓，
+            // 而且它描述的正是用户此刻**唯一该做的动作** ✓（去电脑上点一下 ✓）。
+            // ⚠️ 只在**还没连上**时显示 ✓ —— 连上之后它就该消失 ✓（不然会自相矛盾 ✓）。
+            // ⚠️ 判据只用"提示还在 + 还没连上" ✓ —— **不引入时钟** ✗✓：
+            // 提示的生命周期由"连上 / 报错"两个事件收口 ✓（见下面 mirror 里清它的那两处 ✓），
+            // 而**等超时**那条路由执行端自己走完 ✓（它会回一条 Error ✓ ⇒ 同样把提示清掉 ✓）。
+            device.awaitingApprovalHint.isNotEmpty() &&
+                device.state != SessionState.READY -> device.awaitingApprovalHint
             // ⭐ 执行端明确说"码不对 / 不认这个设备"时**不许再说"重连中"** ✗ ——
             //   那会让用户以为"再等等就好了"，而实际是必须有新码才行（实测 2026-09-28：
             //   弹窗已经说"连接失败"，顶栏还在"重连中…"，两处自相矛盾）。
@@ -3672,6 +3681,8 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 那样会在用户主动断开之后**立刻把闸门又打开** ✗✗（等于断开无效 ✓）。
         // ⇒ **只在 false→true 的那一次置位** ✓。
         val nowConnected = device.state == SessionState.READY
+        // ★ **"等同意"的提示到这儿就作废** ✓✓（连上了 ✓ 或者报错了 ✓ ⇒ 都不该再说"在等你点同意" ✗）
+        if (nowConnected || device.lastAuthError.isNotEmpty()) device.awaitingApprovalHint = ""
         if (nowConnected && !connected) autoReconnect = true
         connected = nowConnected
         // **第一次连上之后**才问通知权限 —— 见 `askNotificationPermissionIfNeeded` 的注释：
