@@ -950,11 +950,24 @@ class DaemonServer(
      *
      * 现在把 `/ws` 那套限流原样套过来：先问 allowed、失败记账、成功清零。
      */
+    /**
+     * @return **null = 没过** ✓；否则是"靠哪条过的" ✓ ——
+     *   `true` = **靠连接码**（⇒ 要不要人工批准由 [ensureChannelApproved] 决定 ✓）、
+     *   `false` = **靠设备令牌**（已配对过 ✓ ⇒ 不需要再问人 ✓）。
+     *
+     *   ⚠️⚠️ **必须把"靠哪条过的"带出去** ✗✓（2026-09-30 修 ✓）——
+     *   原来调用方是这样算的 ✗：`usedPin = params["token"].orEmpty().isBlank()` ✓
+     *   ⇒ 它判的是"客户端**带没带**令牌" ✗，**不是"令牌对不对"** ✓✓
+     *   ⇒ 攻击者只要**猜中连接码** ＋ **顺手塞一个假令牌** ✗ ⇒ `usedPin=false` ✓
+     *   ⇒ **`/term` 直接拿到 shell，全程没人点同意** ✗✓（`/screen` 同理 ✓）。
+     *   ⚠️ 而 `/ws` 用的是**另一套判据**（`permNeedsApproval` ✓）⇒
+     *   于是真机上出现过"**终端连上了、会话还在等人点同意**"✓ —— 两条通道各说各话 ✓。
+     */
     private suspend fun DefaultWebSocketServerSession.checkChannelCredential(
         deviceId: String,
         token: String,
         candidatePin: String,
-    ): Boolean {
+    ): Boolean? {
         val source = call.request.origin.remoteHost
         val (ok, waitMs) = throttle.allowed(source)
         if (!ok) {
@@ -963,7 +976,9 @@ class DaemonServer(
             return false
         }
         // 永久码在这两个通道上仍然**不算数**——它必须先过 /ws 的人工点头。
-        val good = devices.verify(deviceId, token) || pin.verify(candidatePin)
+        // ⚠️ **要把"靠哪条过的"留下来** ✗✓ —— 见本函数开头的注释 ✓
+        val byToken = devices.verify(deviceId, token)
+        val good = byToken || pin.verify(candidatePin)
         if (!good) {
             throttle.recordFailure(source)
             // ⚠️⚠️ **被拒也要说清楚** ✗✓（2026-09-26 加 ✓，⑦「失败路径要说清原因」✓）：
@@ -978,10 +993,11 @@ class DaemonServer(
                     "带令牌=${token.isNotBlank()} 拿码=${candidatePin.isNotBlank()} 来源=$source",
             )
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "credential mismatch"))
-            return false
+            return null
         }
         throttle.recordSuccess(source)
-        return true
+        // ⚠️ 返回的是【靠哪条过的】✗✓ —— 见上面那段注释 ✓
+        return !byToken
     }
 
     /** 给上面那行日志用：这两条通道各自叫什么（拒绝时**说得清是哪一条** ✓）。 */
@@ -1415,18 +1431,16 @@ class DaemonServer(
         // 临时码仍然认：它本来就是"一次性、当面给"的，本身即等价于已确认。
         // ⚠️ 但认它**必须配限流**：4 位码只有 10^4 种，没有计数器就等于敞开让人猜。
         // 审计确认：这里以前没有节流，是整条链路最严重的一个缺口。
-        if (!checkChannelCredential(
-                deviceId = params["deviceId"].orEmpty(),
-                token = params["token"].orEmpty(),
-                candidatePin = params["pin"].orEmpty(),
-            )
-        ) {
-            return
-        }
+        // ⚠️ `usedPin` **必须**用它返回的那个值 ✗✓ —— 见 [checkChannelCredential] 的注释 ✓
+        val usedPin = checkChannelCredential(
+            deviceId = params["deviceId"].orEmpty(),
+            token = params["token"].orEmpty(),
+            candidatePin = params["pin"].orEmpty(),
+        ) ?: return
         // ⭐ **用连接码来的，要有人在那台电脑上点一次同意** ✓✓（见 [ensureChannelApproved] ✓）
         if (!ensureChannelApproved(
                 deviceId = params["deviceId"].orEmpty(),
-                usedPin = params["token"].orEmpty().isBlank(),
+                usedPin = usedPin,
             )
         ) {
             return
@@ -1550,20 +1564,18 @@ class DaemonServer(
         //
         // 临时码仍然认：它本来就是"一次性、当面给"的，本身即等价于已确认。
         // ⚠️ 同样必须限流：这个通道直接把执行端桌面推出去，更不能让人穷举 4 位码。
-        if (!checkChannelCredential(
-                deviceId = params["deviceId"].orEmpty(),
-                token = params["token"].orEmpty(),
-                candidatePin = params["pin"].orEmpty(),
-            )
-        ) {
-            return
-        }
+        // ⚠️ `usedPin` **必须**用它返回的那个值 ✗✓ —— 见 [checkChannelCredential] 的注释 ✓
+        val usedPin = checkChannelCredential(
+            deviceId = params["deviceId"].orEmpty(),
+            token = params["token"].orEmpty(),
+            candidatePin = params["pin"].orEmpty(),
+        ) ?: return
 
         // ⭐ **同上：用连接码来的，要有人在那台电脑上点一次同意** ✓✓（见 [ensureChannelApproved] ✓）
         // 画面这条**尤其**要堵 ✓ —— 未点头就能看到那台电脑的桌面，比终端更容易被忽视 ✗。
         if (!ensureChannelApproved(
                 deviceId = params["deviceId"].orEmpty(),
-                usedPin = params["token"].orEmpty().isBlank(),
+                usedPin = usedPin,
             )
         ) {
             return
