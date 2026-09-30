@@ -310,7 +310,27 @@ fi
 # 验不过就让打包**失败** ✗ —— 一个"已损坏"的包不该被发出去 ✓。
 if [ -n "${APP_DIR:-}" ] && [ -n "${VENDOR_DIR:-}" ] && command -v codesign >/dev/null 2>&1; then
     echo "==> 补签（vendor 拷进去之后，封条要重打 ✓）"
-    if codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1; then
+    # ⚠️⚠️ **2026-09-29 ⑤：优先用【自签名证书】签，ad-hoc 只当退路** ✓✓ ——
+    # 为什么 ✗：ad-hoc 签名没有证书链 ⇒ TCC 的 DR 退化成 `identifier + **cdhash**` ✗
+    # ⇒ **每次重新构建 cdhash 都变** ⇒ 系统眼里"换了个程序" ✗ ⇒
+    # 录屏授权**开关还亮着却匹配不上**（实测就是 rc=5：preflight 说已授权、一帧不来 ✓）。
+    # 换成一个稳定的自签名身份 ⇒ DR 变成 `identifier + certificate leaf hash` ✓
+    # ⇒ **重启不用重授 ✓、重建/升级也不用 ✓**（只要证书与 bundle id 不变 ✓）。
+    # 名字可以用 AIRCONTROL_CODESIGN_IDENTITY 覆盖 ✓；没有那张证书就**原样退回 ad-hoc** ✓
+    #（不改变今天的默认行为 ✓，只是给"想要稳定授权"的人一条路 ✓）。
+    sign_id="${AIRCONTROL_CODESIGN_IDENTITY:-}"
+    if [ -z "$sign_id" ] && command -v security >/dev/null 2>&1; then
+        if security find-identity -v -p codesigning 2>/dev/null | grep -q "AirControl Local"; then
+            sign_id="AirControl Local"
+        fi
+    fi
+    [ -n "$sign_id" ] || sign_id="-"
+    if [ "$sign_id" = "-" ]; then
+        echo "    签名：ad-hoc（没找到自签名证书 ⇒ 重建之后 macOS 会认成新程序，录屏授权要重给 ✓）"
+    else
+        echo "    签名：$sign_id（自签名 ✓ 重建/升级不用重新授权 ✓）"
+    fi
+    if codesign --force --deep --sign "$sign_id" "$APP_DIR" >/dev/null 2>&1; then
         if codesign --verify --deep --strict "$APP_DIR" >/dev/null 2>&1; then
             echo "    ✓ 封条有效（codesign --verify 通过 ✓）"
         else
