@@ -10,10 +10,16 @@
     CGContextRef _canvas;
     NSInteger _canvasW, _canvasH;
     NSUInteger _frameCount, _keepAliveCount;
-    BOOL _reportedFirstFrame;
+    NSTimeInterval _lastAnnounceAt;
     BOOL _reconnectScheduled;
     /// **页面传下来的事件回调** ✓✓（2026-09-30 才弄明白，见下面 setProp 那段注释 ✓）。
     KuiklyRenderCallback _statusCallback;
+    /// **输入/抓屏能力**这条通道（`AirScreenEvent.input` ✓）—— 2026-09-30 才接上 ✓✓。
+    /// ⚠️ 不接它的后果**极其隐蔽** ✗✓：页面拿不到能力 ⇒ `screenCanCapture` 保持默认 false ✓
+    /// ⇒ 正中那块「画面还没来」**被强制显示** ✓ ⇒ **画布永远进不来** ✓✓ ——
+    /// 而且**跟收没收到画面毫无关系** ✗（我们收了几十帧，界面照旧 ✗）。
+    /// 页面源码里那句注释写的就是这个症状 ✓：「只能看，点不动 ——」✓（截图最底下正是它 ✓）。
+    KuiklyRenderCallback _inputCallback;
     /// **连接身份 ＝ 地址 ＋ 凭据** ✓✓（照 Android 的 `screenConnectionKey` ✓）。
     ///
     /// ⚠️⚠️ 为什么非有它不可 ✗✓（2026-09-30 实测撞到 ✓）：
@@ -70,6 +76,10 @@
     // **那条路根本不通** ✗：页面收不到 ✓，所以「画面还没来」永远不消失 ✓（实测两轮 ✓）。
     if ([propKey isEqualToString:@"status"]) {
         _statusCallback = [propValue isKindOfClass:[NSNull class]] ? nil : propValue;
+        return;
+    }
+    if ([propKey isEqualToString:@"input"]) {
+        _inputCallback = [propValue isKindOfClass:[NSNull class]] ? nil : propValue;
         return;
     }
     if ([propKey isEqualToString:@"host"])          _host = [propValue description];
@@ -137,6 +147,17 @@
         // 而且 /screen attach 在服务端**一次都没出现**（连握手都没走完）。
         // 判据就是这个 task 还是不是 _ws -- 不是就直接返回，什么都别做。
         if (task != self->_ws) return;
+        // ⚠️⚠️ **空消息也是"断开"** ✗✓（2026-09-30 定位 ✓）：
+        // 对端**优雅关闭**时，`receiveMessage` 回的是 **`msg=nil, err=nil`** ✓（不是错误 ✗），
+        // 而我原来只处理 `err != nil` ✗ ⇒ 空消息被当成"再收一次" ✓ ⇒ **死循环** ✓✓，
+        // **既不断开、也不重连** ✓ —— 实测现场：执行端日志里**只有一次** `/screen attach` ✓，
+        // 而应用侧**一条 "屏幕断开" 都没有** ✓，之后画面就再没动过 ✓。
+        if (msg == nil && err == nil) {
+            [self p_note:@"对端关闭了屏幕连接（收到空消息）"];
+            [self p_close];
+            [self p_scheduleReconnect];
+            return;
+        }
         if (err != nil) {
             [self p_note:[NSString stringWithFormat:@"屏幕断开：%@", err.localizedDescription]];
             // ⚠️ **不要把这个当"状态"报给页面** ✗✓（2026-09-30 定位到的真凶之二 ✓）：
@@ -151,7 +172,15 @@
         // 诊断（临时的，定位完撤）：**每条消息都记**，证明 socket 到底有没有数据
         [self p_note:[NSString stringWithFormat:@"收到消息 type=%ld 字节=%lu",
                        (long)msg.type, (unsigned long)(msg.data.length ?: msg.string.length)]];
-        if (msg.type == NSURLSessionWebSocketMessageTypeData) [self p_onFrame:msg.data];
+        if (msg.type == NSURLSessionWebSocketMessageTypeData) {
+            [self p_onFrame:msg.data];
+        } else if (msg.type == NSURLSessionWebSocketMessageTypeString) {
+            // ⚠️⚠️ **文本帧就是"能力"那条通道** ✗✓（2026-09-30 修 ✓）：
+            // 这里原来**只处理二进制** ✗ ⇒ 执行端 attach 时推的
+            // `{"type":"input","click":{…},"text":{…},"screen":{…}}` ✓ **全被丢掉** ✓✓
+            // ⇒ 页面以为"这机器抓不了屏" ✓ ⇒ 说明块赖着不走 ✓。
+            [self p_onTextMessage:msg.string];
+        }
         [self p_receiveLoop];
     }];
 }
@@ -160,10 +189,29 @@
     [_ws cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:nil];
     _ws = nil;
     _connectionKey = nil;      // ⚠️ 清掉身份 ✓ —— 不然"断开之后想再连同一个人"会被 `if` 挡掉 ✓
-    // ⚠️⚠️ **首帧标记也要复位** ✗✓（2026-09-30 定位到的真凶之一 ✓）：
-    // 它原来只置一次、**从不复位** ✗ ⇒ 一旦断线 ✓，下一条连接即使收到帧 ✓
-    // 也**不会再播报 `画面已到`** ✗ ⇒ 页面那边的 `screenHasFrame` 永远回不到 true ✓✓。
-    _reportedFirstFrame = NO;
+    // 重连后**立刻**允许再播报一次 ✓（不要等下一个 2 秒窗口 ✓）。
+    _lastAnnounceAt = 0;
+}
+
+#pragma mark - 能力消息（文本帧）
+
+/// 执行端 attach 时推的能力（`{"type":"input", …}` ✓）——**原样转给页面** ✓。
+///
+/// ⚠️ 只做**转发** ✓，不在这里解释字段 ✗：那些键名（`click.available` / `screen.reason` …）
+/// 的规矩在**共享侧**（`AirScreenEvent.input` 的注释里写得很细 ✓，还有单测钉着 ✓）。
+/// 原生侧再解释一遍，等于把同一套规矩抄两处 ✓ —— 抄错了就是"界面说点不动、其实点得动" ✓。
+- (void)p_onTextMessage:(NSString *)text {
+    if (text.length == 0 || _inputCallback == nil) return;
+    NSData *d = [text dataUsingEncoding:NSUTF8StringEncoding];
+    id obj = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
+    if (![obj isKindOfClass:[NSDictionary class]]) return;
+    NSDictionary *dict = obj;
+    if (![@"input" isEqualToString:dict[@"type"] ?: @""]) return;
+    [self p_note:@"收到能力（input）"];
+    KuiklyRenderCallback cb = _inputCallback;
+    dispatch_block_t fire = ^{ cb(dict); };
+    // 与 status 同一条规矩：**必须发在 Kuikly 的 context 线程上** ✓。
+    [KuiklyRenderThreadManager performOnContextQueueWithTask:fire delay:0];
 }
 
 #pragma mark - 帧解析（格式与 `ScreenStreamer.pack` 一字不差 ✓）
@@ -243,9 +291,16 @@
         // Android 侧收到首帧就 `notifyStatus(FRAME_ARRIVED)` ✓；
         // 我这边**一个事件都没发** ✗ ⇒ 页面一直停在"画面还没来" ✓ ⇒ **画面永远是黑的** ✗✓
         //（实测：执行端明明推了 20 帧 ✓，界面上却写着"一帧都没送过来" ✓）。
-        // ⚠️ 只在**首帧**发一次 ✓（每帧都发就是白刷事件通道 ✓）。
-        if (!self->_reportedFirstFrame) {
-            self->_reportedFirstFrame = YES;
+        // ⚠️⚠️ **不能"只发一次"** ✗✓（2026-09-30 定位 ✓✓，这就是画面回不来的根因 ✓）：
+        // 页面每次**画布进树**都会跑 `ref { awaitFirstFrame() }` ✓ ⇒ `screenHasFrame = false` ✓；
+        // 而**画布进树正是这条标志造成的** ✗ ⇒ 一次性的播报必然被自己抵消 ✓：
+        //     播报 ⇒ 画布进树 ⇒ ref 清标志 ⇒ 等够时间 ⇒ 说明块回来 ⇒ **再没人点亮它** ✗✗
+        //（实测顶栏一直挂着"画面还没来" ✓）。
+        // ⇒ 改成**持续维持** ✓：只要帧还在流，就**定期重播** ✓（`if` 那支不碰 `screenNote` ✓，
+        //   所以重播**不会**打扰界面上的提示文字 ✓✓）。间隔 2 秒：够快兜住那次清零 ✓，又不刷屏 ✓。
+        NSTimeInterval now = CACurrentMediaTime();
+        if (now - self->_lastAnnounceAt > 2.0) {
+            self->_lastAnnounceAt = now;
             // ⚠️ 这里**必须与 Kotlin 的 `AirScreenEvent.FRAME_ARRIVED` 一字不差** ✓。
             // 曾经写成 `%C` 拼一个控制符 ✗ —— 那个控制符**过不了 JSON** ✗ ⇒
             // 页面上的精确比较永远不成立 ✓（实测：反而把"第一帧"三个字显示到了顶栏 ✓）。
