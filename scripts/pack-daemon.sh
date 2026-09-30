@@ -191,9 +191,9 @@ if [ -n "$MACOS_ARCH" ]; then
     # 版本写法用 **`11+`**（"大于等于 11" ✓，用户定的：别写 min11 ✗ —— `min` 是我们自己的黑话 ✓）。
     # ⚠️ `+` 在下载 URL 里会被编码成 `%2B`（浏览器/curl 都正常 ✓），但复制粘贴时有人在中间截断过 ✗，
     # 所以文档里给的是**完整链接** ✓，不是让用户手打 ✓。
-    ARTIFACT="aircontrol-daemon-macos${MACOS_MIN}+-${SLUG_ARCH}-${VERSION}.zip"
+    ARTIFACT="AirControl-Server-macOS-${SLUG_ARCH}-v${VERSION}.zip"   # 新命名 ✓（不再有 + ✓）
 else
-    ARTIFACT="aircontrol-daemon-${PLATFORM%-x64}-${SLUG_ARCH}-${VERSION}.zip"
+    ARTIFACT="AirControl-Server-Linux-${SLUG_ARCH}-v${VERSION}.zip"   # 新命名 ✓
 fi
 
 OUT="${OUT_DIR}/${ARTIFACT}"
