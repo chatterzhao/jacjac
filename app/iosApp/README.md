@@ -20,11 +20,38 @@
 | **Kuikly 列表渲染 ＋ 每行按钮** | 截图里是 `🟡 127.0.0.1:18091 ···· [填新码][修改][删除]` ✓ |
 | **状态机判断** | 它自己给出 `连接码已失效，请修改后连接` ✓（因为我种的 `fp` 是空的 ✓） |
 
+## 🔴 2026-09-30 第二轮：种了**真令牌**之后 —— 它会去连，然后**崩在线程断言上** ✗
+
+**怎么试的** ✓：上一条里界面说「连接码已失效」✓ —— 查代码发现那是 `needsNewCode()`
+**看到"没有设备令牌 ＋ pin 是 4 位码"就该有的判断** ✓（`ConnHistory.kt` 的 KDoc 里写着这个场景 ✓）。
+⇒ 于是换成正路 ✓：先让一个真客户端跟执行端配一次对 ✓、从执行端 `devices.tsv` 里取出**真令牌** ✓、
+再把它写进模拟器的 `token:127.0.0.1:18090` ✓ ⇒ **这次它真的去连了** ✓（然后崩了 ✓）。
+
+**崩溃（栈很干净 ✓）**：
+```
++[KuiklyRenderThreadManager assertContextQueue]        ← 断言：不在 context queue 上 ✗
+  ← -[KuiklyRenderCore p_initContextHandlerWithContextCode…]
+  ← -[KuiklyRenderFrameworkContextHandler callNativeMethodId:…]
+  ← kfun:KuiklyCoreEntry.Delegate#callNative(…)
+  ← kfun:…NativeBridge#toNative(…)
+  ← kfun:…BridgeManager#setTime…（setTimer）
+```
+
+**⚠️⚠️ 这条最值钱的地方：两个平台的线程规矩是【反的】** ✗✓
+· `docs/kuikly-thread-discipline.md` 写的是 **Android** 的规矩 ✓：
+  「**绝对不要在 Android 主线程上调用任何 Kuikly API**」✓（它的 `callNative` 里有 `assert(!isMainThread())` ✓）；
+· 而 **iOS** 这个断言要求的是**必须在 context queue 上** ✗✓ —— **正好相反** ✓✓。
+⇒ 照 Android 那条规矩（"放槽 + 轮询" ✓）写 iOS，**方向是对的** ✓（别在任意线程碰 Kuikly ✓）；
+  但**落到哪个线程**要按 iOS 的来 ✓：Kuikly 的页面逻辑在 **context queue** 上 ✓。
+**下一轮** ✓：在 iosMain 里找出那次 `setTimer` 是从哪条线程发起的 ✓（大概率是某个 Ktor 回调线程 ✓），
+把它改成"**放槽 + Ktor 侧只写槽、Kuikly 侧用自己的 setTimeout 轮询**" ✓
+（`shared/src/iosMain/.../util/MainThread.ios.kt` 里已经有 `onMainThread` 可用 ✓）。
+
 ## ⚠️ **没验到的**（别当成验过了 ✗）
 
 | 没验 ❌ | 说明 |
 |---|---|
-| **真连上执行端** | 起了个测试执行端（`--ws-port 18091` ✓）、把配置种进去 ✓、重启 ✓ —— **执行端日志里一条连接都没有** ✗。它到底**试没试、失败在哪**（TLS？地址？），**没查出来** ✗ |
+| **真连上执行端** | **会去连了** ✓（种了真令牌之后 ✓），但**崩在线程断言上** ✗ —— 见上面那一节 ✓。执行端那边**仍然没收到完整会话** ✗ |
 | **TLS 证书固定**（`PinnedClient.ios.kt` ✓） | 上面那条没通，所以它**也没被真正走到** ✗ |
 | **原生视图**（终端 / 画面） | **根本没做** ✗ —— Android 侧 2649 行 ✓，且 vendored 的 Termux 是 **Java** ✗，iOS 必须另做 ✓ |
 | **真机** | 只在模拟器上跑过 ✓ |
