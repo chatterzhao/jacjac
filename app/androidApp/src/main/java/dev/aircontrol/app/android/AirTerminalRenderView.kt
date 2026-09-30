@@ -185,43 +185,30 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     // ---- 粘滞修饰键（Termux 那套：轻点=一次性，长按=锁定）----
 
-    private var ctrlActive = false
-    private var altActive = false
-    private var shiftActive = false
-    private var ctrlLocked = false
-    private var altLocked = false
-    private var shiftLocked = false
+    /// ⚠️⚠️ **修饰键状态机在共有层** ✓✓（2026-09-30 拽回来 ✓）——
+    /// 轻点一次性 ✓、长按锁定 ✓、用过即清 ✓ 全在 `StickyModifiers`（Kotlin ✓，**iOS 用的也是它** ✓），
+    /// 有 **10 条单测**钉着 ✓。这里原来自己写了一份 ✗（六个标志 ＋ 一套 toggle/consume ✓）
+    /// ⇒ **同一个状态机写了两遍** ✗ ⇒ 已删 ✓。
+    ///
+    /// ⚠️ **但 `stickyMask()` 必须留在原生** ✗✓ —— 它要产出
+    /// `com.termux.terminal.KeyHandler` **自己那套位** ✓（那是**库的契约** ✓，不是我们的逻辑 ✓）。
+    private val mods = dev.aircontrol.app.terminal.StickyModifiers()
 
     private fun toggleModifier(name: String, mode: String) {
-        val lock = mode == "lock"
-        when (name.lowercase()) {
-            "ctrl" -> {
-                ctrlLocked = if (lock) !ctrlLocked else false
-                ctrlActive = ctrlLocked || !ctrlActive
-            }
-            "alt" -> {
-                altLocked = if (lock) !altLocked else false
-                altActive = altLocked || !altActive
-            }
-            "shift" -> {
-                shiftLocked = if (lock) !shiftLocked else false
-                shiftActive = shiftLocked || !shiftActive
-            }
-        }
+        // 状态机在共有层 ✓（与 iOS 同一份 ✓）；这里只管"改完通知界面" ✓
+        mods.toggle(name, mode)
         notifyModifiers()
     }
 
     /** 一次性修饰键用过即清；锁定的保持。 */
     private fun consumeSticky() {
-        if (!ctrlLocked) ctrlActive = false
-        if (!altLocked) altActive = false
-        if (!shiftLocked) shiftActive = false
+        mods.consumeSticky()
         notifyModifiers()
     }
 
     private fun notifyModifiers() {
         modifiersCallback?.invoke(
-            mapOf("ctrl" to (ctrlActive || ctrlLocked), "alt" to (altActive || altLocked), "shift" to (shiftActive || shiftLocked)),
+            mapOf("ctrl" to mods.ctrl, "alt" to mods.alt, "shift" to mods.shift),
         )
     }
 
@@ -235,9 +222,9 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     //
     //   ⚠️ **别再【自己【编【一套【位** ✗：**直接用【对面【的【常量 ✓**（**`stickyMask()` ✗ 的【唯一【消费者【就是 `KeyHandler.getCode(…) ✗` ✓**）。
     private fun stickyMask(): Int =
-        (if (shiftActive || shiftLocked) com.termux.terminal.KeyHandler.KEYMOD_SHIFT else 0) or
-            (if (altActive || altLocked) com.termux.terminal.KeyHandler.KEYMOD_ALT else 0) or
-            (if (ctrlActive || ctrlLocked) com.termux.terminal.KeyHandler.KEYMOD_CTRL else 0)
+        (if (mods.shift) com.termux.terminal.KeyHandler.KEYMOD_SHIFT else 0) or
+            (if (mods.alt) com.termux.terminal.KeyHandler.KEYMOD_ALT else 0) or
+            (if (mods.ctrl) com.termux.terminal.KeyHandler.KEYMOD_CTRL else 0)
 
     /**
      * 特殊键 → 终端字节。**翻译用 vendored 的按键表**，并按 DECCKM 决定方向键编码——
