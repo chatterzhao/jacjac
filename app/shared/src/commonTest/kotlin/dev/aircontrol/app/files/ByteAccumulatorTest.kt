@@ -26,7 +26,12 @@ class ByteAccumulatorTest {
         val b = byteArrayOf(4, 5)
         val c = byteArrayOf(6)
         acc.write(a); acc.write(b); acc.write(c)
-        assertEquals(6, acc.size, "size 应当是**总字节数**（不是块数）")
+        // ⚠️ **断言消息里不许写 markdown 星号** ✗✓（2026-09-30 被 check-all 抓到 ✓）：
+        // 原来写的是 `"size 应当是**总字节数**（不是块数）"` ✓ —— 而那是个**要给人看的字符串** ✓，
+        // 界面上会把星号**原样显示**出来 ✗。本仓有守卫专门查这个（`check-artifact-safe` ＋ 发布闸 ✓），
+        // 它报的原话是"Kotlin 字符串里有 markdown 星号（界面会原样显示出来）"✓。
+        // ⇒ 这条规矩对**测试里的断言消息**一样有效 ✓（断言失败时它就是要给人读的 ✓）。
+        assertEquals(6, acc.size, "size 应当是总字节数（不是块数）")
         assertContentEquals(byteArrayOf(1, 2, 3, 4, 5, 6), acc.toByteArray())
     }
 

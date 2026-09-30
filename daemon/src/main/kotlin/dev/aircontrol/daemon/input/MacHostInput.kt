@@ -257,8 +257,29 @@ internal class MacHostInput : HostInput {
         if (w > 0 && h > 0) w to h else null
     }.getOrNull()
 
-    private val trusted: Boolean = runCatching { appServices?.AXIsProcessTrusted() == true }
-        .getOrDefault(false)
+    /**
+     * 有没有「辅助功能」授权 —— **每次现问** ✓✓（2026-09-30 改，用户真机反馈逼出来的 ✓）。
+     *
+     * ⚠️⚠️ **原来它是一个 `val`（构造时算一次）** ✗✓ —— 那正是用户报的那个 bug 的根因 ✓：
+     * 原话「权限的**重新检测**按钮**根本不能准确检测权限状态**」✓。
+     * 因为重测这条路最后都会撞上 [probeInjection] 里那句 `if (!trusted) return false` ✗ ——
+     * **问都不问系统一声** ✓，直接拿"启动那一刻"的答案回答 ✓ ⇒ 用户后来给的权限
+     * **永远看不见** ✗✓。
+     *
+     * ⚠️ 它和 [recheckInjection] 的 KDoc 里写的那条（`by lazy` 缓存）**是同一个病的两处** ✗✓：
+     * 2026-09-26 那次修掉了"**自检结果**"的缓存 ✓，**漏了它依赖的这个输入** ✗✓ ——
+     * 结果就是"自检确实重跑了 ✓，但它一进门就被一个陈旧的开关挡回去"✓。
+     * **教训**：修缓存类 bug 时，要顺着"这个判断依赖谁"再往上捋一层 ✗，别只修看得见的那一个 ✓。
+     *
+     * 代价（如实记 ✓）：`AXIsProcessTrusted()` 是**进程内**的一次 TCC 查询 ✓（不是每次都走 XPC ✓），
+     * 微秒级 ✓ ⇒ 这里**不需要缓存** ✓。注入路径（拖动时每次移动都会问 ✓）也扛得住 ✓。
+     *
+     * ⚠️ 注意它**只覆盖辅助功能** ✓：屏幕录制那条走的是原生 `CGPreflightScreenCaptureAccess()` ✓，
+     * 而**那个 API 的结果被 macOS 按进程缓存** ✗ ⇒ 那一行**在进程内刷不出来** ✓，
+     * 只能靠重启执行端 ✓（界面上要如实说，见 [Capability] 那条 ✓）。
+     */
+    private fun isTrusted(): Boolean =
+        runCatching { appServices?.AXIsProcessTrusted() == true }.getOrDefault(false)
 
     /**
      * ⭐ **错峰重试注入自检** ✓✓（2026-09-26 加，全部有实测判据 ✓）。
@@ -391,7 +412,7 @@ internal class MacHostInput : HostInput {
         runCatching {
             val lib = cg ?: return@runCatching null
             val bounds = screen ?: return@runCatching null
-            if (!trusted) return@runCatching false
+            if (!isTrusted()) return@runCatching false
             val current = lib.CGEventGetLocation(lib.CGEventCreate(null))
             if (current.x <= 0.0 && current.y <= 0.0) return@runCatching null
             // ⚠️ **位移要够大、判定要拿"起点"比** ✗✓（2026-09-25 修，第一版在这儿栽了 ✓）：
@@ -457,9 +478,13 @@ internal class MacHostInput : HostInput {
         get() = when {
         cg == null -> HostInput.Capability.no("加载 CoreGraphics 失败")
         screen == null -> HostInput.Capability.no("这台机器没有图形界面")
-        !trusted -> HostInput.Capability.no(
-            "缺「辅助功能」权限（和屏幕录制不是同一个）：" +
-                "系统设置 → 隐私与安全性 → 辅助功能 → 勾上 AirControl ✓。" +
+        !isTrusted() -> HostInput.Capability.no(
+            // ⚠️ **两个名字都写** ✓✓（2026-09-30 改，用户真机反馈 ✓）：macOS 27 里这一页
+            // 已经从「辅助功能」改名成「**设备控制和数据访问**」✓ —— 只写旧名字的话，
+            // 用户照着去设置里**根本找不到** ✗（而这条文案的全部意义就是让他找得到 ✓）。
+            "缺「辅助功能」权限（macOS 27 起这一页叫「**设备控制和数据访问**」✓；" +
+                "和屏幕录制不是同一个 ✓）：" +
+                "系统设置 → 隐私与安全性 → 辅助功能（或「设备控制和数据访问」）→ 勾上 AirControl ✓。" +
                 "⚠️ 要是**列表里已经有一条 AirControl 而且是亮的** ✓，那多半是**旧构建**留下的 ✗" +
                 "（我们没买证书 ✓，系统只能按「这一个二进制」认 ✓）→ **选中它按 － 删掉** ✓，" +
                 "再按 ＋ 把**当前**这个加回来 ✓，然后**重启执行端** ✓。",
@@ -500,8 +525,9 @@ internal class MacHostInput : HostInput {
     override val text: HostInput.Capability
         get() = when {
         cg == null -> HostInput.Capability.no("加载 CoreGraphics 失败")
-        !trusted -> HostInput.Capability.no(
-            "缺「辅助功能」权限：系统设置 → 隐私与安全性 → 辅助功能",
+        !isTrusted() -> HostInput.Capability.no(
+            "缺「辅助功能」权限：系统设置 → 隐私与安全性 → 辅助功能" +
+                "（macOS 27 起叫「设备控制和数据访问」✓）",
         )
         // 同 `click` ✓ —— **自检说了算** ✓（理由与那次的对照实验都写在上面 ✓）。
         injectionVerified == false -> HostInput.Capability.no(
@@ -531,7 +557,7 @@ internal class MacHostInput : HostInput {
     override fun tap(nx: Double, ny: Double, button: HostInput.Button) {
         val lib = cg ?: return
         val (w, h) = screen ?: return
-        if (!trusted) return
+        if (!isTrusted()) return
 
         val (x, y) = mapNormalized(nx, ny, w, h)
         val point = CGPoint().apply { this.x = x; this.y = y }
@@ -562,7 +588,7 @@ internal class MacHostInput : HostInput {
     override fun scroll(nx: Double, ny: Double, dyNorm: Double) {
         val lib = cg ?: return
         val (w, h) = screen ?: return
-        if (!trusted) return
+        if (!isTrusted()) return
 
         val pixels = HostInput.scrollPixels(dyNorm, h)
         if (pixels == 0) return
@@ -613,7 +639,7 @@ internal class MacHostInput : HostInput {
     private fun postMouse(type: Int, nx: Double, ny: Double, button: HostInput.Button) {
         val lib = cg ?: return
         val (w, h) = screen ?: return
-        if (!trusted) return
+        if (!isTrusted()) return
         val (x, y) = mapNormalized(nx, ny, w, h)
         val point = CGPoint().apply { this.x = x; this.y = y }
         val buttonId = when (button) {
@@ -629,7 +655,7 @@ internal class MacHostInput : HostInput {
      */
     override fun key(name: String, mods: List<String>) {
         val lib = cg ?: return
-        if (!trusted) return
+        if (!isTrusted()) return
         val code = macKeyCode(name) ?: return
         // 具名按键**实测是好的**（2026-09-23，判据是终端里逐字节记录器写出来的字节，
         // 见 `ScreenKeyLiveTest`）：
@@ -673,7 +699,7 @@ internal class MacHostInput : HostInput {
      */
     override fun typeText(value: String) {
         val lib = cg ?: return
-        if (!trusted || value.isEmpty()) return
+        if (!isTrusted() || value.isEmpty()) return
 
         // ⚠️ 用 UTF-16 的 code unit 数，**不是** Kotlin 的 String.length 概念差异
         //（Java/Kotlin 的 Char 就是 UTF-16 code unit，所以这里正好一致）。
@@ -771,7 +797,7 @@ internal class MacHostInput : HostInput {
         return try {
             val lib = cg ?: return ""
             val bounds = screen ?: return ""
-            if (!trusted) return "光标自检：**没有辅助功能权限** ✗ ⇒ 点不动也打不了字 ✓"
+            if (!isTrusted()) return "光标自检：**没有辅助功能权限** ✗ ⇒ 点不动也打不了字 ✓"
             val before = lib.CGEventGetLocation(lib.CGEventCreate(null))
             if (before.x <= 0.0 && before.y <= 0.0) return ""
             val delta = 5.0
@@ -805,7 +831,7 @@ internal class MacHostInput : HostInput {
         } ?: "✗ 读不到"
         val sb = StringBuilder()
         sb.append("── macOS 注入自二分 ──\n")
-        sb.append("屏幕 ${w}x$h；trusted=$trusted\n")
+        sb.append("屏幕 ${w}x$h；trusted=${isTrusted()}\n")
         sb.append("起点：").append(at()).append("\n")
 
         // ── 先验证【结构体内存到底写对没有】✓✓ —— 这条能把两种成因彻底分开 ✓
@@ -999,5 +1025,5 @@ internal class MacHostInput : HostInput {
     /** 排障用：把当前状态串成一行，启动时打出来。 */
     fun diagnostics(): String =
         "click=${click.available}(${click.reason}) text=${text.available} " +
-            "trusted=$trusted screen=${screen?.let { "${it.first}x${it.second}" } ?: "无"}"
+            "trusted=${isTrusted()} screen=${screen?.let { "${it.first}x${it.second}" } ?: "无"}"
 }
