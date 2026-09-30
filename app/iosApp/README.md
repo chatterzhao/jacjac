@@ -67,6 +67,33 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+### 🟢 2026-09-30 第四轮：**完整病因拼出来了** —— 是个系统性问题 ✓✓
+
+**先纠正我上一轮的一个误读** ✗✓：栈里那帧 `p_initContextHandlerWithContextCode` **不是"正在初始化"** ✗ ——
+它只是**注册回调的那个函数** ✓（`[_contextHandler registerCallNativeWtihCallback:^{ assert… }]` ✓，
+那个 block 定义在它里面 ✓）⇒ **任何** Kotlin→native 调用都会在栈里显示它 ✓。
+⇒ 所以"崩在初始化时"是个错觉 ✗，真凶是**连接之后**的某次调用 ✓。
+
+**真凶（读 `DeviceSession.kt` 读出来的 ✓✓）**：会话回调**直接改 Kuikly 的 observable** ✗：
+```kotlin
+session.onState  = { next, detail -> state = next; status = detail; …; changed() }
+session.onOutput = { pane -> terminal = stripAnsi(pane); changed() }
+session.onCapabilities = { caps -> capabilities = caps; …; changed() }
+```
+这些回调跑在 **Ktor/WebSocket 的线程**上 ✓ —— 改 observable 会触发 Kuikly 的更新 ✓ ⇒ 走到 native ✓ ⇒ 断言 ✗。
+
+**⚠️⚠️ 为什么 Android 一路没事、iOS 必崩** ✓✓（这才是根子 ✓）：
+
+| | Kuikly 的断言 | 后台线程改 observable |
+|---|---|---|
+| **Android** | 只禁**主线程** ✓（`assert(!isMainThread())` ✓） | **允许** ✓ ⇒ 一直没暴露 ✓ |
+| **iOS** | 要求**它自己那条 context 线程** ✗ | **崩** ✗✓ |
+
+⇒ **同一份"在 Android 上完全正确"的代码，在 iOS 上是系统性错的** ✗✓。
+⚠️ **连它们现有的"桥"也不行** ✗：`updateScope.launch { … setTimeout(pagerId, 0) { … } }` 那种写法
+（`ConsolePage` 里好几处 ✓，注释写着"回到主线程再改 observable" ✓）——
+`setTimeout` **本身**就是 Kuikly 调用 ✗ ⇒ 在 iOS 上从后台线程调它**照样崩** ✗✓。
+
 **⇒ 下一轮的正路** ✓：Kuikly 自己就给了 API —— `performOnContextQueueWithTask:delay:` ✓
 （在 `KuiklyRenderThreadManager.h` 里 ✓）。**要找出的是"哪一段 Kotlin 在别的线程上调了 Kuikly"** ✗
 （栈里是 `p_initContextHandler` ← `callNativeMethodId:` ← Kotlin 的 `NativeBridge#toNative` ✓，
