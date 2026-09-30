@@ -244,6 +244,50 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### 🎯 安全区正解已查明并定死（三处一起改，缺一不可）（2026-09-30 ✓）
+
+接着上面那节往下查 ✓，最后把机制、API、判据、以及**为什么不能只改一处**都坐实了 ✓。
+
+**① API 确实存在（Kotlin 侧 ✓）**：
+```kotlin
+pagerData.safeAreaInsets.top / .bottom / .left / .right     // EdgeInsets ✓
+```
+证据 ✓：`core/.../views/SafeAreaView.kt:51` 就是这么用的 ✓；
+`core/.../pager/Pager.kt:569` 从 native 给的字符串解出来 ✓。
+
+**② 两端都会报** ✓：
+- iOS ✓：`KuiklyRenderView.m:283` —— 问 `delegate.viewControllerHostWindow` ✓，
+  **没实现就用 `[KRConvertUtil currentSafeAreaInsets]` 兜底** ✓
+  ⇒ **我们不实现也拿得到** ✓（所以"没实现 delegator 方法"**不是**这次的根因 ✗，
+  这一点我上一轮判断错了 ✓，已在下面更正 ✓）；
+- Android ✓：`core-render-android/.../KuiklyRenderView.kt:888`
+  `formatSafeAreaInsetsForKuikly` → **`SafeAreaCompat.getInsets(view)`** ✓。
+
+**③ ⚠️ 关键：Android 那个 `getInsets` 【不看你是否 edge-to-edge】** ✗✓ ——
+它读的是**窗口的系统栏 inset** ✓ ⇒ **即使内容已经被系统让开，它照样报出高度** ✓。
+⇒ **页面若照着它加 padding，Android 就会"系统让一次 ＋ 页面再让一次" = 双重留白** ✗✗。
+
+**⇒ 所以正解是【三处一起改，缺一不可】** ✓✓：
+| # | 改哪 | 改成什么 |
+|---|---|---|
+| 1 | **`ConsolePage.kt` 根节点的 `padding(12f)`** ✓ | 改成 `12f + safeAreaInsets.top/bottom/left/right` ✓（**写在 commonMain，两端共用** ✓）|
+| 2 | **Android `KuiklyRenderActivity`** ✓ | 照官方模板加 `setupImmersiveMode()` ✓（透明状态栏 ＋ `LAYOUT_FULLSCREEN` ✓）⇒ **铺满** ✓ |
+| 3 | **iOS `ContentView.swift`** ✓ | **恢复 `.ignoresSafeArea()`** ✓ ⇒ **铺满** ✓（这正是 Kuikly 的预期 ✓）|
+
+**⚠️ 为什么不能只改一处** ✗✓：只做 ① ⇒ **Android 双重留白** ✗；
+只做 ①③ ⇒ 同上 ✗；只做 ② ⇒ **iOS 反而被压** ✗。
+⇒ **必须一次做完 ＋ 两端都验** ✓（iOS 截图 ✓、Android 真机截图 ✓）。
+
+**⚠️ 更正我上一轮的一个判断** ✗✓：上一轮我说"我们用了文档明令禁止的
+`KuiklyRenderViewControllerBaseDelegator`"✓ —— **查了源码：`KuiklyRenderViewControllerDelegator`
+这个类【根本不存在】** ✗✓（只出现在文档正文和 demo 的注释里 ✓），
+官方 demo 用的**也是** `BaseDelegator` ✓ ⇒ **那不算违规** ✗，是我读得太死 ✓。
+**真正的缺口是"页面没用 `safeAreaInsets`"** ✓✓，而框架那边**本来就报得出来** ✓。
+
+**⚠️ 现状（可以正常工作，但机制不同）** ✓：iOS 走"去掉 `ignoresSafeArea` ⇒ 原生避开"✓、
+Android 走"系统自动避开"✓ —— **两端都对，但是两套机制** ✓。
+⇒ 这个"两个真相"要等上面三处一起改完才消掉 ✓。**在那之前不要单独动任何一处** ✗✓。
+
 ### 🔴🔴 仔细查了 Kuikly 文档：**安全区它有现成的一等公民，我们一个都没用**（2026-09-30 ✓）
 
 用户让"仔细看 Kuikly 文档或 skill 里有没有顶部/底部自适应布局"✓ —— **查了，有，而且我们没按官方做** ✗✓。
