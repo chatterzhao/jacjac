@@ -18,6 +18,8 @@ struct AirControlApp: App {
         //   **Android 注册了** ✓、**iOS 从来没注册过** ✗ ⇒ iOS 上点「选图」没有任何反应 ✓。
         //   详见 `ImagePickHost.swift` 的说明 ✓。
         ImagePickHost.register()
+        // 同上：`UploadBridge` 也是「等宿主注册」的纯逻辑 ✓（Android 注册了、iOS 没有 ✗）
+        UploadHost.register()
     }
 
     var body: some Scene {

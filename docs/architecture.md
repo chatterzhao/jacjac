@@ -244,6 +244,41 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### ✅ iOS 第三个 hook 也接上了：**选文件上传**（2026-09-30 ✓✓）
+
+新增 `app/iosApp/iosApp/UploadHost.swift` ✓（`UIDocumentPickerViewController` ✓）
+＋ 在 `iOSApp.swift` 的 `init()` 里注册 ✓ ＋ 加进 `gen-project.rb` 的 Swift 清单 ✓。
+
+**与 Android 对齐的三点** ✓（官方没规定这块，是**两端一致性**问题 ✓）：
+- Android 用"任意类型" ⇒ 这里 `UTType.item` ＋ **`asCopy: true`** ✓
+  （不复制的话用户选完就动原文件，我们读到的就变了 ✓）；
+- Android 支持多选 ⇒ 这里 `allowsMultipleSelection` ✓，选完走 **`deliverAll`** ✓
+  ⚠️ **不能逐个调 `deliver`** ✗✓ —— 它每次都 `pending = listOf(...)` **覆盖**前面 ✓，
+  多选时只剩最后一个 ✓；
+- 取消要 `deliverCancelled()` ✓（否则共享层一直等，界面像卡住 ✓）。
+
+⚠️ **`startAccessingSecurityScopedResource()` 必须调** ✗✓：文件选择器给的是**沙箱外**的 URL ✓，
+不调它读出来是**空的** ✓，而且是**静默的** ✗（最难查 ✓）。用完 `stop…` ✓。
+
+**实测** ✓✓（日志为证 ✓）：
+```
+[AirControl] ImageBridge.launcher 注册成功 ✓
+[AirControl] UploadBridge.launcher 注册成功 ✓
+```
+
+⚠️ **这轮又踩了同一个 Swift 注释坑** ✗✓（**第二次** ✓）：注释里写 **`*/*`** ✓ ——
+里面的 `*/` **把块注释提前关掉** ✗，编译器报"Expressions are not allowed at the top level" ✓
+（上一次是 `image/*` ✓）。⇒ **规矩**：Swift/ObjC 块注释里**永远不要出现 `/*` 或 `*/`** ✗✓；
+写完**扫一遍**（`re.finditer(r'/\*\*(.*?)\*/', s, re.S)` 里再找 `/*` ✓）。
+
+⚠️ 另一处**照编译器办** ✓：Kotlin 的 `Pair<String, ByteArray>` 在 Swift 侧是
+**`KotlinPair<NSString, KotlinByteArray>`** ✓ —— 我先写 `[Any]` 被拒 ✓，
+编译器把确切类型打出来了 ✓ ⇒ **别猜，让它说** ✓。
+
+**至此 iOS 的 5 个 hook 状态**：`NotifyBridge` ✅（就地做实）、`ImageBridge` ✅、
+`UploadBridge` ✅、`ClipboardBridge` ✅（iOS 不需要 ✓）、
+**`ScanBridge` ✗ 仍未接**（要 AVFoundation 取景，**且模拟器没有摄像头** ⇒ 得等真机 ✓）。
+
 ### 🔴🔴 系统性审计：**iOS 上五个宿主 hook 全是死的**（2026-09-30 ✓✓）
 
 用户那句"**搬了就必须接上**"（goal 原文 ✓）在 iOS 上被违反得很彻底 ✗✓。
