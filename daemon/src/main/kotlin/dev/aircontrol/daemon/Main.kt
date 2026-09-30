@@ -1128,17 +1128,26 @@ class DaemonServer(
                             //
                             // ⚠️ **用当前会话直接发** ✓，**不能**用 `pushToClient` ✗ ——
                             // 这一刻配对还没完成 ✓，客户端还没进 `clients` ✓，广播发不到它 ✓。
-                            runCatching {
-                                val ok = sendJson(
+                            // ⚠️⚠️ **发没发出去必须【有声】** ✗✓（2026-09-30 修 ✓）：
+                            //   原来这里是 `runCatching { … }` ✗ ⇒ **失败被静默吞掉** ✓，
+                            //   而我打的 `发出=$ok` 更糟 ✗ —— `sendJson` 返回的是 `Unit` ✓
+                            //   ⇒ 那行日志**永远打印 `kotlin.Unit`** ✓，**什么都没说明** ✓✓
+                            //   （我在真机排查时就被它误导过一轮 ✓）。
+                            //   ⇒ 现在：**成功说成功、失败把原因打出来** ✓。
+                            try {
+                                sendJson(
                                     AwaitingApproval(
                                         hint = "请在 Server服务端电脑上点一下「同意连接」",
                                         deadlineMs = System.currentTimeMillis() + PairingGate.DEFAULT_TIMEOUT_MS,
                                     ),
                                 )
-                                // ⚠️ **发没发出去要留痕** ✓（2026-09-30 ✓）——
-                                // 这条只在"要人点头"时才走 ✓，正是最需要排障的时刻 ✓；
-                                // 没有它的话，"手机有没有被通知到"只能靠猜 ✓（我这次就卡在这儿 ✓）。
-                                println("[daemon] 已告知「$who」：正在等 Server服务端确认（发出=$ok ✓）")
+                                println("[daemon] 已告知「$who」：正在等 Server服务端确认（已发出 ✓）")
+                            } catch (e: Throwable) {
+                                // 发不出去**不影响**本机弹窗那条路 ✓（人还是能点同意 ✓），但**必须留痕** ✗
+                                println(
+                                    "[daemon] ⚠️ 没能把「正在等确认」告诉「$who」：" +
+                                        "${e::class.simpleName}: ${e.message}（本机弹窗那条路不受影响 ✓）",
+                                )
                             }
                             gate.requestApproval(who) { name ->
                             if (PairingGate.hasTerminal()) {
