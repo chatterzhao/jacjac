@@ -1778,6 +1778,33 @@ class DaemonServer(
                                 } else {
                                     println("[daemon] /screen 重建采集器也没成：${why.exceptionOrNull()?.message}")
                                 }
+                                // ⚠️⚠️ **"重建采集器"治不了的那一种：授权与本二进制对不上** ✗✓（2026-09-30 补 ✓）
+                                //
+                                // 恢复阶梯原来只有"重建采集器"一级 ✓ —— 它治的是"采集流卡了一下"✓。
+                                // **但另一种病它【永远治不好】** ✗：`CGPreflightScreenCaptureAccess()` 说"已授权"✓，
+                                // 而系统**实际一帧都不给** ✗（rc=5 ✓）—— 因为 TCC 里那条授权记的是**旧二进制** ✓：
+                                // app 是**临时签名** ✓，身份退化成 **cdhash** ⇒ **每重打一次就变** ✗✓
+                                //（真机日志原话：`Failed to match existing code requirement` ✓）。
+                                //
+                                // ⚠️ **而现成的解药到不了这儿** ✗✓：`requestOrOpenScreenRecordingSettings()` 第一句是
+                                // `if (granted == true) { …; return }` ✓ —— **恰恰在"说已授权、实际不给画面"时直接返回** ✗
+                                // ⇒ **用户永远看不到那段"删掉再加一次"的提示** ✓。
+                                //
+                                // ⇒ 在这里补一次、**且只补一次** ✓（不重复弹框 ✓ ——
+                                // 用户当年明确抱怨过"弹窗很多个，要点好几次"✗），并把**"重启不管用"**说破 ✗✓
+                                //（上一版那句"先退出再启动一次"对这种情况是没用的 ✗：重启不改 cdhash ✓）。
+                                if (softFailures == 0 &&
+                                    dev.aircontrol.daemon.screen.ScreenCaptureKitCapturer.permissionGranted() == true &&
+                                    !screenReaskedStaleGrant
+                                ) {
+                                    screenReaskedStaleGrant = true
+                                    println("\n[daemon] ⚠️ 屏幕录制权限**显示是开着的** ✓，但一帧都采不到 ✗ —— 这多半是**授权记的是旧版本** ✓。")
+                                    println("[daemon]   本仓 app 是临时签名 ⇒ 每次重新打包，系统眼里的身份就换了一个 ✓，旧记录**匹配不上新二进制** ✗。")
+                                    println("[daemon]   ⇒ **重启Server服务端【不管用】** ✗（重启不会改身份 ✓）。要这样做 ✓：")
+                                    println("[daemon]     系统设置 → 隐私与安全性 → 屏幕录制 → 把 AirControl 那条用「−」**删掉** ✓，再重新加一次")
+                                    println("[daemon]     （或把那个开关来回拨一下 ✓）—— 这样系统会在**当前这个二进制**上现记一次 ✓。")
+                                    println("[daemon]   （根治办法是**真实签名**✓：身份变成「团队 ＋ bundle id」⇒ 跨构建、跨重启都稳 ✓。）\n")
+                                }
                             }
                             if (failures >= SCREEN_CAPTURE_FAILURE_LIMIT || softFailures >= SOFT_FAILURE_LIMIT) {
                                 println("\n[daemon] /screen 收摊：硬失败 $failures 次、软超时 $softFailures 次（软超时上限 $SOFT_FAILURE_LIMIT ✓）→ 结束本连接：$e",
@@ -2221,6 +2248,18 @@ class DaemonServer(
      * 在上面那道"先查"就返回了 ✓，根本走不到这儿 ✓✓）。
      */
     private var screenPermissionAsked = false
+    /**
+     * **"显示已授权、实际采不到"那种情况下，那条"删掉再加一次"的提示只打一次** ✓（2026-09-30 加 ✓）。
+     *
+     * 为什么要单独一个开关 ✗✓：它和 [screenPermissionAsked] **不是同一件事** ✓ ——
+     * 那个管的是"请系统弹授权框"✓（`granted != true` 时才走到 ✓），
+     * 而这一条管的是 `granted == true` **却一帧都采不到** ✗（授权记的是旧二进制 ✓）。
+     *
+     * 为什么要"只一次"✓：采集会**每 5 秒失败一次、一直失败下去** ✓ ——
+     * 不设这个开关的话，**那段七八行的提示会刷满整个日志** ✗，反而把别的线索埋掉 ✓。
+     * 而用户当年明确抱怨过"弹窗很多个，要点好几次"✗ ⇒ **一次说清就够了** ✓。
+     */
+    private var screenReaskedStaleGrant = false
     /**
      * **这个永久码已经为它确认过一次了吗** ✓✓（2026-09-29 用户新策略 ✓：永久码也要"每个码第一次连接"确认 ✓）。
      *
