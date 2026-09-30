@@ -244,6 +244,31 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### 🔍 `ApprovalRoundTripTest` 3 条失败：**查到倒数第二层**（2026-09-30 ✓，未定案 ✗）
+
+**它不是"不稳定"，是【确定性失败】** ✗✓ —— 单跑同一份代码，**每次都是同样那 3 条** ✓
+（`pending approval is voided…` / `denying on the phone…` / `approving on the phone…` ✓，
+各 22–23 秒后 `Timed out waiting for 20000 ms` ✓）。
+**规律极强** ✓：**失败的 3 条都用 `AirSession`（模拟手机 ✓），通过的 3 条都不用** ✓。
+
+**已经排除的**（都有证据 ✓）：
+| 怀疑 | 证据 | 结论 |
+|---|---|---|
+| 配对没被自动批准 | 守护日志：`已告知「aircontrol-client」` ✓ → `已授权设备「aircontrol-client」` ✓ | **不是** ✓ |
+| 推送时没有在线手机 | 日志里「没有在线手机」**0 次** ✓ | **不是** ✓ |
+| **客户端没收到东西** | client 里那句诊断 `println("[probe] ← …")` 打出了 **8 帧** ✓ | **客户端在正常收** ✓ |
+| 客户端解码/分发有问题 | `paired` ✓ `capabilities` ✓ `sessions` ✓ `agents` ✓ `output`×2 ✓ `agent_state` ✓ 全都解出来了 ✓ | **不是** ✓ |
+
+**⇒ 卡在哪（这一步是确定的 ✓）**：那 8 帧里 **`approval_request` 一次都没有** ✗✓ ——
+而测试等的就是它 ✓ ⇒ **执行端从没发过它** ✗ ⇒ **hook 那条路没走到
+`broker.awaitDecision { pushToClient(ApprovalRequest(…)) }`** ✓。
+
+**⇒ 下一轮要查的就一处** ✓：**`callHook` 到底有没有送到** ✗ ——
+即 `POST /hook/permission` 的**返回码**（401？404？✓）。
+⚠️ 顺便记一个**已排除的怀疑** ✗：`hookToken()` 读 `defaultHome()/hook-token` ✓ 与
+`loadOrCreateHookToken()` 写的是**同一个文件** ✓（都会复用已存在的 ✓，长度 ≥32 就返回 ✓）
+⇒ **令牌对不上这条也排除** ✓。
+
 ### 🔴 **UI 文案里的 markdown 星号** —— 靠"看得见的验证"抓到的（2026-09-30 ✓✓）
 
 **怎么抓到的** ✓✓：这轮把 XCUITest 的**截图附件**跑通并导出来看 ✓
