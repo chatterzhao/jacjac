@@ -1252,8 +1252,10 @@ class DaemonServer(
         // 用户原话：「**永久码就不要同意就直接连接** ✓，**一次性的就每次连接都要同意** ✓」——
         // 永久码本身就是"我允许了" ✓（它不会过期 ✓、也不会自己变 ✓），再弹一次是多余的 ✓；
         // 而一次性码**每次都要问** ✓（它是"当面给的一次机会" ✓，用完/过期就没了 ✓）。
-        if (!pin.isOneTime) {
-            // 永久码直接放行 ✓ —— 但**要记下它是什么种类** ✓，这样"更换连接码"时才能按策略断掉它 ✓
+        if (!pin.isOneTime && permApprovedCode == pin.code) {
+            // ⚠️ 2026-09-29 按用户新策略改 ✓：永久码**也要"每个码第一次连接"确认一次** ✓ ——
+            // 只有**同一个码已经确认过**时才直接放行 ✓（以前是永久码一律放行 ✗）。
+            // 但要记下它是什么种类 ✓，这样"更换连接码"时才能按策略断掉它 ✓
             sessionCred[this] = CredKind.PERMANENT
             return true
         }
@@ -1273,6 +1275,11 @@ class DaemonServer(
         }
         if (!PairingGate.hasTerminal()) PairingGate.closeDialog()
         if (approved == true) sessionCred[this] = CredKind.ONE_TIME
+        // 永久码批准之后也要**记住这个码** ✓（同一个码第二次连接就不再问 ✓）
+        if (approved == true && !pin.isOneTime) {
+            sessionCred[this] = CredKind.PERMANENT
+            permApprovedCode = pin.code
+        }
         if (approved == true) {
             println("[daemon] 凭据登记：本会话记为 ONE_TIME（用一次性码 + 已同意）")
         }
@@ -2094,6 +2101,14 @@ class DaemonServer(
      * 在上面那道"先查"就返回了 ✓，根本走不到这儿 ✓✓）。
      */
     private var screenPermissionAsked = false
+    /**
+     * **这个永久码已经为它确认过一次了吗** ✓✓（2026-09-29 用户新策略 ✓：永久码也要"每个码第一次连接"确认 ✓）。
+     *
+     * 语义：换码（`refresh`/`switchTo` ✓）或重启 ⇒ 清空 ⇒ **下一次连接重新确认** ✓；
+     * 同一个码的第二次连接 ⇒ 不再打扰 ✓。
+     */
+    @Volatile
+    private var permApprovedCode: String? = null
     private var inputPermissionAsked = false
     private val captureFailure: String? get() = captureState.failure
 
