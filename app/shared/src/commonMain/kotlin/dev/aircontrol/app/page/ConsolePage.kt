@@ -2821,7 +2821,19 @@ internal class ConsoleCtx(private val pagerId: String) {
      * ⇒ 重新 attach ✓✓。不归零的话说明块会一直挂着、画面永远回不来 ✗。
      */
     fun awaitFirstFrame() {
-        screenHasFrame = false
+        // ⚠️⚠️ **这里【不能】清 `screenHasFrame`** ✗✓（2026-09-30 实测定位 ✓✓，是个自我抵消的死循环 ✓）。
+        //
+        // 原来的写法是 `screenHasFrame = false` ✓ —— 而它的**唯一调用点之一是 `ref`** ✓，
+        // 也就是**画布每次进树**都会跑 ✓。可**画布进树正是 `screenHasFrame == true` 造成的** ✗
+        // ⇒ 一进树就被清零 ✓ ⇒ 等够 `FIRST_FRAME_MS` ⇒ 说明块回来 ⇒ **画布被换出树** ✗✗。
+        //
+        // 实测铁证（iOS 侧打的日志 ✓）：
+        //     `hrv_prepareForeReuse（被回收进复用池）已收帧 38` ✓
+        // —— 画布**确实显示过** ✓，收了 38 帧之后在 **8.0 秒**被换出去 ✓，
+        // 与 `FIRST_FRAME_MS` 精确对上 ✓✓。
+        //
+        // ⇒ 进树时**保留**标志 ✓（初次进入时它本来就是 false ✓，不需要谁去清 ✓）；
+        //   「重试接一次」那条路才需要"从头等起" ✓ —— 由 [retryScreen] 显式清 ✓。
         screenWaited = false
         setTimeout(pagerId, ScreenCenterHint.FIRST_FRAME_MS.toInt()) { screenWaited = true }
     }
@@ -2829,6 +2841,9 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 用户点「重试接一次」✓ —— 顺手把通道那句旧话清掉 ✓（否则"屏幕已断开"会立刻又把它顶回来 ✗）。 */
     fun retryScreen() {
         screenNote = ""
+        // ⚠️ **重试才清"见到过帧"** ✓✓（见 [awaitFirstFrame] 的长注释 ✓）——
+        // 用户按重试的意思是"这条连接不算数、从头来" ✓，而进树不是 ✓。
+        screenHasFrame = false
         awaitFirstFrame()
     }
 
