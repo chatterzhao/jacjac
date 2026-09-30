@@ -117,6 +117,21 @@
         //    框架名就是小写 `shared` ✓；而本项目的 `baseName = "Shared"`（大写 ✓，
         //    见 `app/shared/build.gradle.kts` ✓）⇒ **这里必须跟着大写** ✓。
         // ⇒ 两边改名时**要一起改** ✗（Gradle 的 baseName ✓ ↔ 这一行 ✓ ↔ Swift 的 `import` ✓）。
+        // ⚠️⚠️ **这里直接同步回调是对的 —— 别改成切主队列** ✗✓（2026-09-30 试过又撤回 ✓）
+        //
+        // 我一度以为"连上就崩"是因为这里同步回调 ✗，于是改成
+        //     dispatch_async(dispatch_get_main_queue(), ^{ callback(@"Shared", nil); });
+        // **结果照崩不误** ✗✓ —— 然后去读了那个断言的判据才明白方向反了 ✓：
+        //     + (BOOL)isContextQueue {
+        //         return gContextThread != nil && NSThread.currentThread == gContextThread;
+        //     }
+        // ⇒ 它要的 **`gContextThread` 是 Kuikly 自己起的一条线程** ✗✓
+        //   （`+[KuiklyRenderThreadManager p_contextThreadMain]` ✓）——
+        //   **既不是主线程，也不是随便哪条后台线程** ✗✗。
+        // ⇒ 切到主队列 = 从"错的线程"换到"另一条错的线程" ✓，当然没用 ✓。
+        // ⚠️ 与 Android 那条规矩**方向相反** ✗✓（`docs/kuikly-thread-discipline.md` 说"绝不在主线程碰 Kuikly" ✓）；
+        //   iOS 这边要的是**它自己那条 context 线程** ✓ ——
+        //   Kuikly 也为此提供了 `performOnContextQueueWithTask:delay:` ✓（见它的头文件 ✓）。
         callback(@"Shared", nil);
     }
 }

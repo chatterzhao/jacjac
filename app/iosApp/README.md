@@ -43,9 +43,35 @@
 · 而 **iOS** 这个断言要求的是**必须在 context queue 上** ✗✓ —— **正好相反** ✓✓。
 ⇒ 照 Android 那条规矩（"放槽 + 轮询" ✓）写 iOS，**方向是对的** ✓（别在任意线程碰 Kuikly ✓）；
   但**落到哪个线程**要按 iOS 的来 ✓：Kuikly 的页面逻辑在 **context queue** 上 ✓。
-**下一轮** ✓：在 iosMain 里找出那次 `setTimer` 是从哪条线程发起的 ✓（大概率是某个 Ktor 回调线程 ✓），
-把它改成"**放槽 + Ktor 侧只写槽、Kuikly 侧用自己的 setTimeout 轮询**" ✓
-（`shared/src/iosMain/.../util/MainThread.ios.kt` 里已经有 `onMainThread` 可用 ✓）。
+### 🔴 2026-09-30 第三轮：把那个断言的**判据本身**读出来了 —— 我试的那一改方向是反的 ✗
+
+**先说我试错的那一下** ✗✓（留着，省得下次再试 ✓）：
+我猜"崩是因为 `fetchContextCodeWithPageName:` 里**同步**回调 ✓ ⇒ 整条初始化跑在 Kuikly 调我们时那条线程上" ✗，
+于是改成 `dispatch_async(dispatch_get_main_queue(), ^{ callback(@"Shared", nil); })` ✓ ——
+**结果照崩不误** ✗✓。**已撤回** ✓（`KuiklyRenderViewController.m` 里原地留着这段经过 ✓）。
+
+**然后去读了断言的真身** ✓✓：
+```objc
+// KuiklyRenderThreadManager.m
++ (BOOL)isContextQueue {
+    return gContextThread != nil && NSThread.currentThread == gContextThread;
+}
++ (void)assertContextQueue { assert([KuiklyRenderThreadManager isContextQueue]); }
+```
+**⇒ `gContextThread` 是 Kuikly 【自己起的一条线程】** ✗✓（`+[KuiklyRenderThreadManager p_contextThreadMain]` ✓）——
+**既不是主线程，也不是随便哪条后台线程** ✗✗。⇒ 切主队列只是"从一条错的线程换到另一条错的线程" ✓，当然没用 ✓。
+
+**⇒ 与 Android 那条规矩正好相反** ✗✓：
+| | 规矩 |
+|---|---|
+| Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
+| iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
+
+**⇒ 下一轮的正路** ✓：Kuikly 自己就给了 API —— `performOnContextQueueWithTask:delay:` ✓
+（在 `KuiklyRenderThreadManager.h` 里 ✓）。**要找出的是"哪一段 Kotlin 在别的线程上调了 Kuikly"** ✗
+（栈里是 `p_initContextHandler` ← `callNativeMethodId:` ← Kotlin 的 `NativeBridge#toNative` ✓，
+所以是**某段 Kotlin** 从非 context 线程发起了回调 ✓ —— 大概率是那次 `setTimer` ✓）。
+⚠️ **别再往主线程上搬** ✗ —— 那是这轮已经证伪的方向 ✓。
 
 ## ⚠️ **没验到的**（别当成验过了 ✗）
 
