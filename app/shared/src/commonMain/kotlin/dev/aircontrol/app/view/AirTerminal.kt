@@ -49,7 +49,7 @@ class AirTerminalView : DeclarativeBaseView<AirTerminalAttr, AirTerminalEvent>()
     /**
      * 让远端进入「历史/翻页」模式 ✓（2026-09-26 加 ✓）。
      *
-     * ⚠️ 为什么需要它 ✗✓：终端跑在 **tmux** 里时，**tmux client 端必然占用外层终端的备用屏** ✓，
+     * ⚠️ 为什么需要它 ✗✓：终端跑在 **tmux** 里时，**tmux Client客户端必然占用外层终端的备用屏** ✓，
      * 而**备用屏按设计不保留回滚** ✓（真实终端也一样 ✓）⇒ app 那 1000 行回滚**在这条路径上用不上** ✗，
      * 历史其实在 **tmux 自己的 copy-mode** 里 ✓。而 app 的拖动在备用屏下发的是方向键 ✓，
      * 在 shell 提示符下**毫无作用** ✗ ⇒ 用户"翻不了历史" ✓。

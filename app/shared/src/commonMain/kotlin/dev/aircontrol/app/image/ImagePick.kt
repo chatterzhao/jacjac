@@ -8,7 +8,7 @@ import kotlin.concurrent.Volatile
  * ## 为什么是 expect/actual
  *
  * 相册是平台能力。和 [dev.aircontrol.app.scan.scanQrCode] 一样，
- * Kuikly 的 UI 层跨端，但选图必须每端自己实现。
+ * Kuikly 的 UI 层跨平台，但选图必须每端自己实现。
  *
  * ## 为什么在**这一侧**就缩图
  *

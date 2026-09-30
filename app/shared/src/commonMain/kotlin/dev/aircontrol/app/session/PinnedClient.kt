@@ -5,7 +5,7 @@ import kotlin.concurrent.Volatile
 import io.ktor.client.HttpClient
 
 /**
- * 建 WebSocket 用的 HTTP client 端。
+ * 建 WebSocket 用的 HTTP Client客户端。
  *
  * [pinnedFingerprint] 非空时：**只信任指纹匹配的那张证书**。
  * 那是"自签证书也能防中间人"的全部依据 —— 不依赖任何 CA，也不需要域名。
@@ -21,7 +21,7 @@ expect fun airWebSocketClient(pinnedFingerprint: String): HttpClient
  * ## 为什么需要这个记号（不是绕弯，是唯一可行的办法）
  *
  * 实测（把这一点钉住，免得以后有人"简化"掉）：证书不匹配时，
- * client 端拿到的异常是
+ * Client客户端拿到的异常是
  *
  * ```
  * java.io.EOFException: Failed to parse HTTP response: the server prematurely closed the connection

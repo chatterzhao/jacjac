@@ -28,7 +28,7 @@
 | Client客户端 | 纯 Kuikly Kotlin DSL UI + KMP 逻辑 | 发号施令、渲染终端、显示画面、统计流量 |
 | Server服务端 | 无 GUI 常驻后台 Kotlin/JVM Daemon | 内置 SSH Server、管理 tmux 会话、调用本地 AI CLI、屏幕捕获、文件操作 |
 
-模块边界原则 `[补充]`：平台差异下沉到最底层 Module 接口，共享层保持业务统一——DSH Mobile 用 1.3 万行 commonMain 覆盖三端业务、三端宿主各 3-4 千行只接系统能力，证明该分层可支撑同量级产品（见 [references.md](references.md) 第 3 节）。Client客户端对 WebSocket、扫码、SSH 隧道等系统能力统一在 commonMain 定义 Module 接口，三端各自实现。
+模块边界原则 `[补充]`：平台差异下沉到最底层 Module 接口，共享层保持业务统一——DSH Mobile 用 1.3 万行 commonMain 覆盖三个平台业务、三个平台宿主各 3-4 千行只接系统能力，证明该分层可支撑同量级产品（见 [references.md](references.md) 第 3 节）。Client客户端对 WebSocket、扫码、SSH 隧道等系统能力统一在 commonMain 定义 Module 接口，三个平台各自实现。
 
 ## 3. 跨 OS 适配矩阵 `[原稿]`
 
@@ -126,7 +126,7 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 
 从 DSH Mobile 直接吸收（实现细节见 [protocol.md](protocol.md) 第 4 节）：
 
-- 重连状态机（世代号、请求取消、就绪顺序、`adoptLiveStream` 式恢复）放 KMP 共享层，三端同一套补齐顺序；
+- 重连状态机（世代号、请求取消、就绪顺序、`adoptLiveStream` 式恢复）放 KMP 共享层，三个平台同一套补齐顺序；
 - 流式 Markdown/终端输出按“冻结已封口块、只解析尾部”的增量策略渲染，16ms 合帧。
 
 ### ADR-11 用 Kuikly 就必须真用：逻辑共有、只有"画"和"收事件"分平台 `[补充]`

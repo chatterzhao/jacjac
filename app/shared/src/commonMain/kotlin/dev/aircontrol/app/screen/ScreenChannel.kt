@@ -19,7 +19,7 @@ import kotlinx.coroutines.withTimeout
 import kotlin.concurrent.Volatile
 
 /**
- * `/screen` 通道的**client 端**——**整个连接都在 commonMain** ✓✓。
+ * `/screen` 通道的**Client客户端**——**整个连接都在 commonMain** ✓✓。
  *
  * ## 为什么它在这（而不是在两边各写一遍）✗✓
  *

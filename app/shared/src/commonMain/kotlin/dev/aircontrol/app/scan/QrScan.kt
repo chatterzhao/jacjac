@@ -7,7 +7,7 @@ import kotlin.concurrent.Volatile
  *
  * ## 为什么是 expect/actual
  *
- * **相机是平台能力**。Kuikly 的 UI 层跨端，但它的 18 个官方模块里
+ * **相机是平台能力**。Kuikly 的 UI 层跨平台，但它的 18 个官方模块里
  * **没有相机/扫码**（那几个 `WX*` 是微信小程序环境的 API，Android 上用不了）。
  * 所以这一条和 `openUrl` 一样，必须每端自己实现。
  *

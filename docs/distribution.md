@@ -584,8 +584,8 @@ bash .claude/skills/kuikly-ui-framework/scripts/update-repository.sh
 | 鸿蒙构建脚本 | `2.0_ohos_demo_build.sh` |
 | 接入步骤 | `docs/QuickStart/harmony.md` |
 | 调试 | `docs/DevGuide/ohos-debug.md`、`harmony-dev.md` |
-| **自定义 View 跨端** | `docs/DevGuide/expand-native-ui.md` |
-| **自定义 Module 跨端** | `docs/DevGuide/expand-native-api.md` |
+| **自定义 View 跨平台** | `docs/DevGuide/expand-native-ui.md` |
+| **自定义 Module 跨平台** | `docs/DevGuide/expand-native-api.md` |
 
 **接入要点**（摘自 `docs/QuickStart/harmony.md`）：
 1. 鸿蒙工程（DevEco Studio）的 `entry/oh-package.json5` 加 `@kuikly-open/render` 依赖，
@@ -598,13 +598,13 @@ bash .claude/skills/kuikly-ui-framework/scripts/update-repository.sh
 
 | 层 | 现在 | 加鸿蒙要做什么 | 量级 |
 |---|---|---|---|
-| UI 页面（`ConsolePage` 1000+ 行） | Kuikly DSL | **不用动，跨端免费** | 0 |
+| UI 页面（`ConsolePage` 1000+ 行） | Kuikly DSL | **不用动，跨平台免费** | 0 |
 | 业务逻辑（协议/会话/配对） | commonMain | **不用动** | 0 |
 | 7 个 `expect`（通知 4 + 存储 3） | androidMain 有 actual | 写 ohos actual | 小 |
 | **自定义 View ×2** | `AirTerminalRenderView`(578) + `AirScreenRenderView`(264) | **ArkTS 重写**（照 `expand-native-ui.md`） | **中—大** |
 | **终端模拟器** | vendored **Termux 是 Java** | ⭐ **最大的一块**：鸿蒙上要换一个 VT 终端模拟器实现 | **大** |
 
-> 这正是 [references.md](references.md) 早记下的：三端宿主各 3-4 千行桥接绕不开。
+> 这正是 [references.md](references.md) 早记下的：三个平台宿主各 3-4 千行桥接绕不开。
 > Kuikly 让 **UI 层**免费，但**自定义 View 与平台能力**必须每端实现。
 
 ### 5.4 建议顺序
@@ -697,7 +697,7 @@ mkdir -p /tmp/fake/src && echo 'fun main(){}' > /tmp/fake/src/Leak.kt
 | [device-debugging.md](device-debugging.md) | 真机无数据线连接（Tailscale / 无线 adb） |
 | [security.md](security.md) | ADR-9：配对/授权/加密——**版本兼容与它无关，别混** |
 | [deployment.md](deployment.md) | 本地编译、容器化、模拟器 |
-| [references.md](references.md) | 参考项目精读（含三端成本的校准） |
+| [references.md](references.md) | 参考项目精读（含三个平台成本的校准） |
 
 ---
 

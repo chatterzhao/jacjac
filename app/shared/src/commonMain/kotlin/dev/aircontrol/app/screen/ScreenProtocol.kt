@@ -13,7 +13,7 @@ import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
  *
  * 而在 2026-09-30 之前 ✓，这条通道是这样的 ✗：
  * · 帧格式**只定义在Server服务端**（`daemon/…/ScreenStreamer.kt` ✓）；
- * · **两个client 端各自重新实现解析** ✗ —— Android 一份 Kotlin ✓、iOS 一份 ObjC ✓；
+ * · **两个Client客户端各自重新实现解析** ✗ —— Android 一份 Kotlin ✓、iOS 一份 ObjC ✓；
  * · 输入消息（`click`/`scroll`/`move`）**也是两边各拼一遍** ✗；
  * · 连"归一化坐标怎么算"这种纯数学，都各写一遍 ✗✓。
  *
@@ -63,7 +63,7 @@ object ScreenProtocol {
      * [4 字节大端 header 长度][JSON header][载荷]
      * ```
      * ⚠️ **大端** ✗✓ —— Server服务端用 `ByteBuffer.putInt` ✓，那是默认大端 ✓；
-     * client 端要是按小端读，长度会变成一个天文数字 ✓（然后"永远解析失败" ✓）。
+     * Client客户端要是按小端读，长度会变成一个天文数字 ✓（然后"永远解析失败" ✓）。
      *
      * **不抛异常** ✓：认不出就返回 null ✓（这条通道上什么形状都可能来 ✓，
      * 一条坏帧不该把整条连接搞崩 ✓）。

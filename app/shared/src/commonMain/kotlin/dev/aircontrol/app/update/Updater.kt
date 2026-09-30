@@ -112,7 +112,7 @@ private enum class SourceKind { JSON_FILE, RELEASE_ARRAY, RELEASE_OBJECT }
 /**
  * `latest.json` 里跟**本端**对应的那个键。
  *
- * client 端目前只有 Android 一种形态。将来出 iOS / 鸿蒙时这里按编译目标取，
+ * Client客户端目前只有 Android 一种形态。将来出 iOS / 鸿蒙时这里按编译目标取，
  * 而不是"取第一个"——取第一个会在那一刻静默下错包。
  */
 private const val TARGET_PLATFORM_KEY = "android"
@@ -311,7 +311,7 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
 
                     // **下载走直链**，不是跳 release 页面：
                     // 用户对着页面自己挑包多半挑不准（文件名以前连系统和版本都没写）。
-                    // client 端就是 Android，所以这里取 android 那条；
+                    // Client客户端就是 Android，所以这里取 android 那条；
                     // 将来出 iOS / 鸿蒙时按平台再挑（那时 [targetPlatformKey] 才有多个值）。
                     val android = rel?.get(TARGET_PLATFORM_KEY)
                         ?.let { runCatching { it.jsonObject }.getOrNull() }
@@ -545,9 +545,9 @@ private fun newProbeClient() = HttpClient {
 }
 
 /**
- * 打开外部链接。各端自己实现（Android 是 Intent；将来 iOS / 鸿蒙各有各的）。
+ * 打开外部链接。各平台自己实现（Android 是 Intent；将来 iOS / 鸿蒙各有各的）。
  *
  * 之所以要 expect/actual 而不是在共享代码里直接开：**打开浏览器是平台能力**，
- * Kuikly 的 UI 层跨端，但这类系统交互必须每端实现。
+ * Kuikly 的 UI 层跨平台，但这类系统交互必须每端实现。
  */
 expect fun openUrl(url: String)

@@ -57,7 +57,7 @@
 | 2 | **不做后台限流**——流量只透明展示 | roadmap §4.4、overview §3.3、protocol §6 |
 | 3 | **不为Client客户端私增上游协议之外的 RPC**——切换智能体适配各 CLI 时优先走 CLI 自身协议，锁定已验证版本 tag | roadmap §4.5、protocol §6 |
 | 4 | **不在Client客户端存储 AI 服务密钥**（API Key 只配在Server服务端） | protocol §6、architecture ADR-5 补充 |
-| 5 | **多端工作区同步不在 MVP 范围**（远期引导模式，内嵌 Syncthing 更远） | roadmap §4.2、overview §6、protocol §6 |
+| 5 | **多平台工作区同步不在 MVP 范围**（远期引导模式，内嵌 Syncthing 更远） | roadmap §4.2、overview §6、protocol §6 |
 | 6 | **不做复杂 UI / 工程化封装**（PoC 阶段红线） | roadmap §1、raw-talk 六 |
 | 7 | **不搞异构 UI**——纯 Kuikly Kotlin DSL | raw-talk 八 |
 

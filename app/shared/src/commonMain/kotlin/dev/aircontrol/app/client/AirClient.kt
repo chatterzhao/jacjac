@@ -13,7 +13,7 @@ import dev.aircontrol.app.session.SessionState
  * 页面只订阅「当前设备」的细节（终端、面板），但通知来自全部设备。
  *
  * 注：设备清单目前只在内存里——重启 App 会丢。持久化留给下一步
- * （Kuikly 的 SP 模块，或各端宿主实现）。
+ * （Kuikly 的 SP 模块，或各平台宿主实现）。
  */
 object AirClient {
 
@@ -131,10 +131,10 @@ object AirClient {
 
     /** 切换智能体：终止当前 CLI，在同一会话里换上另一个。 */
     /**
-     * 请求server 端把**配好的 AI 档案列表**推过来。
+     * 请求Server服务端把**配好的 AI 档案列表**推过来。
      *
      * 只读操作。Client客户端不提供"新增/删除档案"——那类写入权限太敏感，
-     * 只能在server 端本地做（见 docs/setup-and-tools.md §1.2）。
+     * 只能在Server服务端本地做（见 docs/setup-and-tools.md §1.2）。
      */
     fun listAiProfiles() = active?.session?.listAiProfiles()
 

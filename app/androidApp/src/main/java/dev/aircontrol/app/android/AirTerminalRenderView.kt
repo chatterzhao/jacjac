@@ -262,8 +262,8 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
      * 最典型的是**用永久码首连**：
      *
      * ```
-     * t0  用永久码连 /term → server 端**拒**（永久码在 /term 上不算数，必须凭设备令牌 ✓，这是对的设计 ✓）
-     * t1  /ws 那边server 端点头 → 发来 paired{token} → Kuikly 把 token 这个 prop 设下来 ✓
+     * t0  用永久码连 /term → Server服务端**拒**（永久码在 /term 上不算数，必须凭设备令牌 ✓，这是对的设计 ✓）
+     * t1  /ws 那边Server服务端点头 → 发来 paired{token} → Kuikly 把 token 这个 prop 设下来 ✓
      * t2  → 本该拿令牌重连 /term ✓，可"地址没变" → 被判成"同一条连接" → **直接早退** ✗
      * ```
      * 用户看到的就是**「已连接」+ 永远空白的终端** ✓（真机实测：Server服务端那边一条 `/term` 日志都没有 ✓）。
@@ -332,7 +332,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         // 已经连上、或**正在连**同一个地址**且凭据也一样**，都不该再发起——
         // Kuikly 的 attr{} 会随响应式字段变化反复重跑，每次都设一遍这几个 prop。
         // 少了"正在连"这一条，一次连接还没落地就会再开第二条，
-        // 旧的那条没人关 → server 端看到 attach/detach 反复抖（实测 12 条）。
+        // 旧的那条没人关 → Server服务端看到 attach/detach 反复抖（实测 12 条）。
         if (key == connectedEndpoint && (connected || connectingEndpoint == key)) return
         if (connected || connectedEndpoint.isNotEmpty()) reconnect(endpoint) else connect(endpoint, key)
     }
@@ -416,7 +416,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                     // ⚠️⚠️ **连接期间凭据变了 → 立刻用新凭据重试** ✓✓（2026-09-26 加 ✓）。
                     //
                     // 这是"**永久码首连 → 终端永远空白**"的另一半真因 ✓：
-                    // 第一次用永久码连 `/term` 会被server 端拒 ✗（永久码在 /term 上不算数 ✓，
+                    // 第一次用永久码连 `/term` 会被Server服务端拒 ✗（永久码在 /term 上不算数 ✓，
                     // 必须凭设备令牌 ✓ —— 这是对的设计 ✓）；而**同一时刻** `/ws` 刚拿到
                     // `paired{token}` ✓ → `token` 这个 prop 在"正在连"的时候就被设下来了 ✓
                     // → 那一次 `maybeConnect()` 命中"正在连同一条" → **早退** ✗；

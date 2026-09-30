@@ -13,7 +13,7 @@ data class PairingInfo(
     val port: Int,
     val pin: String,
     /**
-     * server 端证书的 SHA-256 指纹（形如 `AB:CD:…`）。空 = 这条连接串没带指纹 → 走明文。
+     * Server服务端证书的 SHA-256 指纹（形如 `AB:CD:…`）。空 = 这条连接串没带指纹 → 走明文。
      *
      * **带了就必须固定**：连上之后只认这一张证书，换了就拒连 ——
      * 那是自签证书也能防中间人的全部依据。见 docs/security.md。
@@ -61,7 +61,7 @@ fun parseConnectUri(raw: String): PairingInfo? {
     // ⚠️ **host 必须先校验形状**，因为它会被拼进 `ws://$host:$port/ws`。
     //
     // 这个 URI 来自**导出的 BROWSABLE 深链**：任何 app、以及网页上点一下链接，
-    // 都能构造一条 `aircontrol://connect?host=...`。不校验的话，client 端会
+    // 都能构造一条 `aircontrol://connect?host=...`。不校验的话，Client客户端会
     // 连到任意主机、把这台设备的稳定标识发过去，并接受Server服务端推来的终端/画面。
     if (!isValidHost(host)) return null
 

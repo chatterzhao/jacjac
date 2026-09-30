@@ -17,22 +17,22 @@ Slogan：顺应 AI Vibe 化趋势，将手机连接算力节点，通过对话�
 
 ### 2.1 两边怎么叫 —— 用户定的规矩（2026-09-30）
 
-原话 ✓：「现在我们 PC 这边的我们叫 **server 端**，中文可以叫「**Server服务端**」；
-移动设备端叫 **client 端**，中文叫「**Client客户端**」。搜索以前的**Client客户端、Server服务端**等
+原话 ✓：「现在我们 PC 这边的我们叫 **Server服务端**，中文可以叫「**Server服务端**」；
+移动设备端叫 **Client客户端**，中文叫「**Client客户端**」。搜索以前的**Client客户端、Server服务端**等
 以「端」出现的地方，**正确更新** ✓。」
 
 | 哪一侧 | 英文 | 中文（正式名） | 它出现在哪儿 |
 |---|---|---|---|
-| PC（跑服务的那台） | **server 端** | **Server服务端** | 窗口标题、控制台横幅、连接卡、`daemon` 日志 |
-| 手机 / 平板 | **client 端** | **Client客户端** | App 界面、配对提示 |
+| PC（跑服务的那台） | **Server服务端** | **Server服务端** | 窗口标题、控制台横幅、连接卡、`daemon` 日志 |
+| 手机 / 平板 | **Client客户端** | **Client客户端** | App 界面、配对提示 |
 
 ⚠️ **两个旧称已废弃** —— 见到它们，**按同义词读**（下同）：
 
 | 旧称 ✗ | 现在叫 ✓ |
 |---|---|
-| Client客户端 | **Client客户端**（client 端） |
-| Server服务端 | **Server服务端**（server 端） |
-| Client客户端 | **Client客户端**（client 端） |
+| Client客户端 | **Client客户端**（Client客户端） |
+| Server服务端 | **Server服务端**（Server服务端） |
+| Client客户端 | **Client客户端**（Client客户端） |
 
 ⚠️ **改到哪一步了（如实记）**：**用户可见的字符串**已经全部改成新名 ✓（111 处、27 个文件 ✓，
 连钉着它们的测试也一起改了 ✓ ⇒ 两边仍对得上 ✓）；**代码注释里还留着旧称** ✗ ——
@@ -43,8 +43,8 @@ Slogan：顺应 AI Vibe 化趋势，将手机连接算力节点，通过对话�
 
 | 术语 | 定义 |
 |---|---|
-| Server服务端（server 端） | 无 GUI 常驻 Daemon（Kotlin/JVM），内嵌 SSH Server，管理 tmux 与 AI CLI |
-| Client客户端（client 端） | 手机 App（Kuikly + KMP），发号施令、渲染终端/桌面、统计流量 |
+| Server服务端（Server服务端） | 无 GUI 常驻 Daemon（Kotlin/JVM），内嵌 SSH Server，管理 tmux 与 AI CLI |
+| Client客户端（Client客户端） | 手机 App（Kuikly + KMP），发号施令、渲染终端/桌面、统计流量 |
 | 智能体 | Server服务端上的 AI CLI 进程（Claude Code / Aider / …），跑在 tmux 会话里 |
 | 切换智能体 | 一键终止当前 CLI 进程并切换到另一个 CLI，复用同一 tmux 会话 |
 | 管道 | AirControl 本身。只做控制与传输层，绝不自建 Agent |
@@ -81,7 +81,7 @@ Slogan：顺应 AI Vibe 化趋势，将手机连接算力节点，通过对话�
 
 AirControl 与上述产品的差异化：**它们绑定单一 Agent 家族，AirControl 通过“切换智能体机制”兼容任意 AI CLI，且坚持终端级透明渲染（tmux + 伪终端），控制粒度更深一层。**
 
-## 6. 远期生态：多端工作区同步（非阻塞）`[原稿]`
+## 6. 远期生态：多平台工作区同步（非阻塞）`[原稿]`
 
 - 产品愿景：公司 PC 和家里 Mac 都装了 Daemon，手机对 A 机器改了一半，回家打开 B 机器，上下文和文件改动自动同步。
 - 引导模式（优先）：Daemon 检测系统是否已装 Syncthing；有则接管 REST API 配置共享，无则弹官方链接引导安装。

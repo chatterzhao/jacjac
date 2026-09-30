@@ -34,7 +34,7 @@ data class AwaitingApproval(
  * 线协议版本。**只在出现破坏性改动时 +1**，与 daemon 侧保持一致。
  *
  * 单独有它而不复用应用版本：应用版本每次发版都变，协议版本只在
- * 「老client 端会解析失败」时才动。混用会让兼容判断过松或过严。
+ * 「老Client客户端会解析失败」时才动。混用会让兼容判断过松或过严。
  */
 const val CLIENT_PROTOCOL_VERSION: Int = 2
 
@@ -42,7 +42,7 @@ const val CLIENT_PROTOCOL_VERSION: Int = 2
 const val CLIENT_VERSION: String = "0.2.3"
 
 /**
- * client 端→daemon 首条消息；pin 不符即断开。
+ * Client客户端→daemon 首条消息；pin 不符即断开。
  *
  * 带上协议版本与应用版本：Server服务端据此判断能不能跟这个 App 讲得通。
  * **缺省值不是摆设**——老版本 App 不带这些字段也能连上（按 0 处理），
@@ -55,13 +55,13 @@ data class Hello(
     val clientName: String,
     val protocol: Int = CLIENT_PROTOCOL_VERSION,
     val version: String = CLIENT_VERSION,
-    /** 本机这个 App 安装的稳定标识；server 端用它把设备令牌绑到具体一台手机。 */
+    /** 本机这个 App 安装的稳定标识；Server服务端用它把设备令牌绑到具体一台手机。 */
     val deviceId: String = "",
-    /** 设备令牌：首次配对后server 端发下来的长随机串，重连带它就不用再输连接码。 */
+    /** 设备令牌：首次配对后Server服务端发下来的长随机串，重连带它就不用再输连接码。 */
     val token: String = "",
 ) : AirMessage
 
-/** server 端→client 端：配对成功，这是你的设备令牌（存下来，重连用）。 */
+/** Server服务端→Client客户端：配对成功，这是你的设备令牌（存下来，重连用）。 */
 @Serializable
 @SerialName("paired")
 data class Paired(
@@ -69,39 +69,39 @@ data class Paired(
     val token: String,
 ) : AirMessage
 
-/** client 端→daemon：撤销本机授权（手工断开时发）。下次连要用新的连接码。 */
+/** Client客户端→daemon：撤销本机授权（手工断开时发）。下次连要用新的连接码。 */
 @Serializable
 @SerialName("revoke_device")
 data class RevokeDevice(
     val deviceId: String,
 ) : AirMessage
 
-/** client 端→daemon：向 tmux 会话输入一行。 */
+/** Client客户端→daemon：向 tmux 会话输入一行。 */
 @Serializable
 @SerialName("prompt")
 data class Prompt(val text: String) : AirMessage
 
-/** daemon→client 端：终端全量画面（含 ANSI 转义），内容变化才推送。 */
+/** daemon→Client客户端：终端全量画面（含 ANSI 转义），内容变化才推送。 */
 @Serializable
 @SerialName("output")
 data class Output(val data: String) : AirMessage
 
-/** client 端→daemon：请求一张屏幕截图。 */
+/** Client客户端→daemon：请求一张屏幕截图。 */
 @Serializable
 @SerialName("screenshot_req")
 data object ScreenshotReq : AirMessage
 
-/** daemon→client 端：屏幕截图 PNG 的 Base64。 */
+/** daemon→Client客户端：屏幕截图 PNG 的 Base64。 */
 @Serializable
 @SerialName("screenshot")
 data class Screenshot(val dataBase64: String) : AirMessage
 
-/** daemon→client 端：协议级错误。 */
+/** daemon→Client客户端：协议级错误。 */
 @Serializable
 @SerialName("error")
 data class Error(val code: String, val message: String) : AirMessage
 
-/** daemon→client 端：本机智能体的接入能力（认证通过后立即推送）。UI 据此适配（ADR-8）。 */
+/** daemon→Client客户端：本机智能体的接入能力（认证通过后立即推送）。UI 据此适配（ADR-8）。 */
 @Serializable
 @SerialName("capabilities")
 data class Capabilities(
@@ -145,13 +145,13 @@ data class Capabilities(
     /** Server服务端讲的协议版本。 */
     val protocol: Int = 0,
     /**
-     * Server服务端要求client 端**至少**达到的协议版本。
+     * Server服务端要求Client客户端**至少**达到的协议版本。
      * 本 App 的 [CLIENT_PROTOCOL_VERSION] 低于它 → 必须提示升级 App。
      */
     val minClient: Int = 0,
 ) : AirMessage
 
-/** daemon→client 端：等待人工决定的批准请求，daemon 侧阻塞中。[detail] 不截断。 */
+/** daemon→Client客户端：等待人工决定的批准请求，daemon 侧阻塞中。[detail] 不截断。 */
 @Serializable
 @SerialName("approval_request")
 data class ApprovalRequest(
@@ -169,7 +169,7 @@ data class ApprovalRequest(
     val alwaysOnly: Boolean = false,
 ) : AirMessage
 
-/** client 端→daemon：对某个批准请求的决定。 */
+/** Client客户端→daemon：对某个批准请求的决定。 */
 @Serializable
 @SerialName("approval_decision")
 data class ApprovalDecision(
@@ -177,7 +177,7 @@ data class ApprovalDecision(
     val allow: Boolean,
 ) : AirMessage
 
-/** daemon→client 端：会话清单（**快照帧**，整体覆盖，不靠回放）。 */
+/** daemon→Client客户端：会话清单（**快照帧**，整体覆盖，不靠回放）。 */
 @Serializable
 @SerialName("sessions")
 data class Sessions(val items: List<SessionInfo>) : AirMessage
@@ -197,20 +197,20 @@ data class SessionInfo(
     val running: Boolean = true,
     /** 能不能按档案重开（只有记过「跑什么、在哪个目录」的才能）。 */
     val reopenable: Boolean = false,
-    /** 兼容字段：老版本client 端按 index 切。 */
+    /** 兼容字段：老版本Client客户端按 index 切。 */
     val index: Int = -1,
 )
 
-/** client 端→daemon：切换到某个会话（一机多智能体的切换）。 */
+/** Client客户端→daemon：切换到某个会话（一机多智能体的切换）。 */
 @Serializable
 @SerialName("switch_session")
 data class SwitchSession(
-    /** 老client 端按序号切；新client 端按名字切。两个都给也能用，name 优先。 */
+    /** 老Client客户端按序号切；新Client客户端按名字切。两个都给也能用，name 优先。 */
     val index: Int = -1,
     val name: String = "",
 ) : AirMessage
 
-/** client 端→daemon：**新建**一个会话。[name] 留空则由 tmux 自己编号。 */
+/** Client客户端→daemon：**新建**一个会话。[name] 留空则由 tmux 自己编号。 */
 @Serializable
 @SerialName("new_session")
 data class NewSession(
@@ -218,7 +218,7 @@ data class NewSession(
 ) : AirMessage
 
 /**
- * client 端→daemon：按**档案**重开一个已经不在的会话。
+ * Client客户端→daemon：按**档案**重开一个已经不在的会话。
  *
  * 与 NewSession 的区别：这个会带着档案里记的「跑什么命令、在哪个目录」，
  * 并给 CLI 加上它自己的「接着上次」参数。所以恢复的不只是空 tmux，
@@ -230,23 +230,23 @@ data class ReopenSession(
     val name: String,
 ) : AirMessage
 
-/** client 端→daemon：忘掉一条会话档案。 */
+/** Client客户端→daemon：忘掉一条会话档案。 */
 @Serializable
 @SerialName("forget_session")
 data class ForgetSession(
     val name: String,
 ) : AirMessage
 
-/** daemon→client 端：本机可用的智能体清单（快照帧）。「打开」的前提是先看见有哪些。 */
+/** daemon→Client客户端：本机可用的智能体清单（快照帧）。「打开」的前提是先看见有哪些。 */
 /**
- * client 端→daemon：**模糊找文件**（手机上的 `@` 补全）。
+ * Client客户端→daemon：**模糊找文件**（手机上的 `@` 补全）。
  *
  * 为什么值得做：让 AI 干活时，"指哪个文件"是最常说不清的一件事 ——
  * 在手机上把路径打全几乎不可能 ✗。而**Server服务端本来就有一份全量的文件索引**
  * （codex 的 `fuzzyFileSearch` 就是拿它搜），我们只要接线。
  */
 /**
- * client 端→daemon：**读一个文本文件**（手机上的"看文件"）。
+ * Client客户端→daemon：**读一个文本文件**（手机上的"看文件"）。
  *
  * ## 为什么先做"读"
  *
@@ -261,14 +261,14 @@ data class ForgetSession(
  * - 检测到二进制内容就**明确回绝**（把二进制当文本渲染出来是纯粹的噪音 ✗）。
  */
 /**
- * client 端→daemon：**把那个文件发到手机上**（下载）。
+ * Client客户端→daemon：**把那个文件发到手机上**（下载）。
  *
  * 与 [FileRead] 的分工：`file_read` 只给**文本**、上限很小（64KB，看日志足够）；
  * 下载是**任意文件**、上限大得多 —— 因为它要传的是"整份东西"（图片、压缩包、日志全文），
  * 而手机上唯一能真的用起来的形态就是**存成手机上的一个文件**。
  */
 /**
- * client 端→daemon：**把内容写回一个已有的文本文件**（手机上的"改一下"）。
+ * Client客户端→daemon：**把内容写回一个已有的文本文件**（手机上的"改一下"）。
  *
  * ## 为什么先不让人"新建文件"
  *
@@ -288,7 +288,7 @@ data class ForgetSession(
 data class FileWrite(val path: String, val text: String) : AirMessage
 
 /**
- * daemon→client 端：写回的结果。
+ * daemon→Client客户端：写回的结果。
  *
  * [backupPath] 是要**显示给用户看**的："改错了去哪找"是这一步唯一需要他知道的事。
  */
@@ -312,13 +312,13 @@ data class FileDownload(
      * 原来只能**从头再来** ✗ —— 而Server服务端本来就是**按固定偏移读块**的 ✓
      *（`FileReader.readChunk(file, index)` ✓），所以"接着传"只差**告诉它从哪开始** ✓。
      *
-     * 带默认值 ✓ → 老client 端发的报文照样能解 ✓（协议两侧都不用改就能兼容 ✓）。
+     * 带默认值 ✓ → 老Client客户端发的报文照样能解 ✓（协议两侧都不用改就能兼容 ✓）。
      */
     val fromChunk: Int = 0,
 ) : AirMessage
 
 /**
- * daemon→client 端：文件的一块。
+ * daemon→Client客户端：文件的一块。
  *
  * 分块是必须的：一条 WS 帧塞几 MB 会造成**长帧阻塞**（同一连接上的心跳、审批、
  * 屏幕帧全排队等它）✗。所以按固定大小切片、顺序发，最后一块 [eof] 为 true。
@@ -340,7 +340,7 @@ data class FileChunk(
 data class FileRead(val path: String) : AirMessage
 
 /**
- * daemon→client 端：文件内容（**文本**）。
+ * daemon→Client客户端：文件内容（**文本**）。
  *
  * [text] 为空是合法的（空文件）；**读不成不发这个**，发 `Error` ——
  * "空文件"和"读不到"混起来，用户会以为那文件是空的 ✗。
@@ -361,7 +361,7 @@ data class FileContent(
 data class FileSearch(val query: String) : AirMessage
 
 /**
- * daemon→client 端：搜索结果。
+ * daemon→Client客户端：搜索结果。
  *
  * [paths] 与 [names] **一一对应**：`paths` 是能直接插进输入框的（**已拼好 root**，
  * 因为协议给的是相对 root 的路径），`names` 是列表上显示的短名。
@@ -403,7 +403,7 @@ data class AgentOption(
 )
 
 /**
- * client 端→daemon：**打开**一个智能体——新建一个会话跑这个 CLI，**不动现有的**。
+ * Client客户端→daemon：**打开**一个智能体——新建一个会话跑这个 CLI，**不动现有的**。
  *
  * 区别于旧版「切换」：那个是终止当前的再换一个（一次只能一个），
  * 打开是再开一个（可以同时多个）——这才是「一机多智能体」。
@@ -421,7 +421,7 @@ data class OpenAgent(
     val forceTerminal: Boolean = false,
 ) : AirMessage
 
-/** daemon→client 端：智能体（AI CLI）的运行状态变化；running 由 true 变 false 即「跑完/退出」。 */
+/** daemon→Client客户端：智能体（AI CLI）的运行状态变化；running 由 true 变 false 即「跑完/退出」。 */
 @Serializable
 @SerialName("agent_state")
 data class AgentState(
@@ -474,7 +474,7 @@ fun encodeMessage(message: AirMessage): String =
 // ── 安装与工具管理（Phase A）────────────────────────────────────────────────
 
 /**
- * client 端→daemon：**这台机器上有哪些 shell 终端**。
+ * Client客户端→daemon：**这台机器上有哪些 shell 终端**。
  *
  * 给 App 的配置表单用——表单第一个字段就是它（多选）。
  * 判据是"配置文件存在"，不是"可执行文件在 PATH 里"（见 ShellConfig.detectShells）。
@@ -483,7 +483,7 @@ fun encodeMessage(message: AirMessage): String =
 @SerialName("list_terminals")
 object ListTerminals : AirMessage
 
-/** daemon→client 端：可用的终端列表。 */
+/** daemon→Client客户端：可用的终端列表。 */
 @Serializable
 @SerialName("terminals")
 data class Terminals(
@@ -499,19 +499,19 @@ data class TerminalInfo(
     val configPath: String = "",
 )
 
-/** client 端→daemon：列出已配置好的 AI 档案。 */
+/** Client客户端→daemon：列出已配置好的 AI 档案。 */
 @Serializable
 @SerialName("list_ai_profiles")
 object ListAiProfiles : AirMessage
 
 /**
- * client 端→daemon：**把结构化会话的现状再给我一份**。
+ * Client客户端→daemon：**把结构化会话的现状再给我一份**。
  *
  * ## 为什么需要它
  *
  * 结构化会话的状态（转录、用量、命令表）**全在 daemon 的内存里** ✓，
  * 而推送是**纯推**的 ✗ —— 打开会话时推一次 ✓，之后靠增量 ✓。
- * ⇒ **client 端重连后，没人给它推** ✗ ⇒ 转录是空的 ✓（离线/切后台/重开 app 都会踩到 ✓）。
+ * ⇒ **Client客户端重连后，没人给它推** ✗ ⇒ 转录是空的 ✓（离线/切后台/重开 app 都会踩到 ✓）。
  *
  * ## 它做两件事（都在 daemon 那侧 ✓）
  *
@@ -522,13 +522,13 @@ object ListAiProfiles : AirMessage
  * ## 它【不做】什么
  *
  * **不重建会话** ✗ —— 那需要 `sessionId` 落盘，是另一件事 ✓（见 `docs/testing.md` §108 ✓）。
- * 这里只解决"daemon 还活着、client 端断了又回来"这个最常见的情况 ✓。
+ * 这里只解决"daemon 还活着、Client客户端断了又回来"这个最常见的情况 ✓。
  */
 @Serializable
 @SerialName("acp_sync")
 object AcpSync : AirMessage
 
-/** daemon→client 端：AI 档案列表。 */
+/** daemon→Client客户端：AI 档案列表。 */
 @Serializable
 @SerialName("ai_profiles")
 data class AiProfiles(
@@ -557,7 +557,7 @@ data class AiProfileInfo(
 // 不能就回落到终端，**能力都不减**（docs/integration-strategy.md §3）。
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** client 端→daemon：在结构化会话里跑一轮。 */
+/** Client客户端→daemon：在结构化会话里跑一轮。 */
 @Serializable
 @SerialName("acp_prompt")
 data class AcpPrompt(
@@ -585,7 +585,7 @@ data class AcpImage(
 )
 
 /**
- * client 端→daemon：停下**当前这一轮**。
+ * Client客户端→daemon：停下**当前这一轮**。
  *
  * ACP 的一个会话同时只有一轮（`session/cancel` 的语义就是"取消**那个**
  * 正在跑的轮次"），所以不需要带 id。
@@ -595,9 +595,9 @@ data class AcpImage(
 object AcpCancel : AirMessage
 
 /**
- * client 端→daemon：走 agent 自己的登录流程。
+ * Client客户端→daemon：走 agent 自己的登录流程。
  *
- * `terminal` 型的登录方式**不走这里** —— 规范要求client 端另起一个交互式进程
+ * `terminal` 型的登录方式**不走这里** —— 规范要求Client客户端另起一个交互式进程
  * （我们这边就是开一个终端窗口），所以那种会由界面引导到终端视图。
  */
 @Serializable
@@ -607,7 +607,7 @@ data class AcpAuth(
 ) : AirMessage
 
 /**
- * daemon→client 端：结构化会话的**会话级状态**。
+ * daemon→Client客户端：结构化会话的**会话级状态**。
  *
  * ⚠️ 它承载的不是"某一条消息"，而是"这个会话现在是什么样"：
  * 成本条、上下文占用、命令面板、能力按钮都靠它。
@@ -647,7 +647,7 @@ data class AcpState(
 ) : AirMessage
 
 /**
- * daemon→client 端：**一条**转录事件（增量，边来边推）。
+ * daemon→Client客户端：**一条**转录事件（增量，边来边推）。
  *
  * 这就是"像终端一样滚动渲染"的来源：不是等一轮跑完才给结果，
  * 而是每来一块就推一块。
@@ -660,7 +660,7 @@ data class AcpEvent(
     val text: String? = null,
     /**
      * 工具卡片的身份。同一张卡片的后续更新靠它配对 ——
-     * client 端要**就地更新**，不能追加成第二张卡。
+     * Client客户端要**就地更新**，不能追加成第二张卡。
      */
     val toolCallId: String? = null,
     /** 官方 `ToolCallStatus`：pending / in_progress / completed / failed。 */
@@ -669,7 +669,7 @@ data class AcpEvent(
 ) : AirMessage
 
 /**
- * daemon→client 端：转录**快照**，只在打开会话或手机重连时发一次。
+ * daemon→Client客户端：转录**快照**，只在打开会话或手机重连时发一次。
  *
  * 之后靠 [AcpEvent] 增量。分开两个消息是因为状态帧会被频繁重发
  * （每来一条事件都要更新成本条），把整段转录塞进去就浪费了。
@@ -710,7 +710,7 @@ data class AcpAuthMethodInfo(
 )
 
 /**
- * daemon→client 端：**一轮跑完了**。
+ * daemon→Client客户端：**一轮跑完了**。
  *
  * ⚠️ [stopReason] 是**Server服务端说的**，不是我们判断的 ——
  * `refusal` / `max_tokens` / `cancelled` / `end_turn` 是不同的事，
@@ -730,9 +730,9 @@ data class AcpTurnDone(
 // "手机当操作端"这件事里，**两个方向都该通** ✓。
 //
 // 形状刻意与下载对称 ✓（分块、带 index/totalBytes ✓），但**方向相反**：
-// 下载的块是 daemon→client 端 ✓，上传的块是client 端→daemon ✓。
+// 下载的块是 daemon→Client客户端 ✓，上传的块是Client客户端→daemon ✓。
 
-/** client 端→daemon：我要往 [path] 传一个文件，一共 [totalBytes] 字节。 */
+/** Client客户端→daemon：我要往 [path] 传一个文件，一共 [totalBytes] 字节。 */
 @Serializable
 @SerialName("file_upload_begin")
 data class FileUploadBegin(
@@ -741,7 +741,7 @@ data class FileUploadBegin(
 ) : AirMessage
 
 /**
- * client 端→daemon：一块内容。
+ * Client客户端→daemon：一块内容。
  *
  * 与下载同样分块（长帧会阻塞同一连接上的心跳/审批/屏幕帧 ✗）。
  * [eof] 为 true 的那块是最后一块 —— Server服务端**只有到这时才落盘**（先写 .part 再改名 ✓），
@@ -757,7 +757,7 @@ data class FileUploadChunk(
 ) : AirMessage
 
 /**
- * daemon→client 端：上传收尾（成功或失败都在这里说清）。
+ * daemon→Client客户端：上传收尾（成功或失败都在这里说清）。
  *
  * [bytesWritten] 是**真的落到盘上的字节数**（不是"我收到了多少" ✓）——
  * 两个数不一样就说明写坏了 ✓，界面照着这个说。
@@ -786,7 +786,7 @@ data class FileUploadResult(
 // 用户想"看看 build 里有什么"时，没有任何办法 ✓（只能靠猜路径一个个试 ✗）。
 // 远程文件管理里，"看"本来就该包含"列" ✓。
 
-/** client 端→daemon：列一下 [path] 这个目录里有什么。 */
+/** Client客户端→daemon：列一下 [path] 这个目录里有什么。 */
 @Serializable
 @SerialName("file_list")
 data class FileList(val path: String) : AirMessage
@@ -800,7 +800,7 @@ data class FileEntry(
 )
 
 /**
- * daemon→client 端：目录内容。
+ * daemon→Client客户端：目录内容。
  *
  * [truncated] 为 true 表示**只给了前一批** ✓（几千个文件的目录不能一次全塞给手机 ✗）。
  * 界面上要说清"还有更多" ✓ —— 不说的话用户会以为"就这么多" ✗。

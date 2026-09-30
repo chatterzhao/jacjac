@@ -195,7 +195,7 @@ internal class ConsolePage : Pager() {
                 // 所以这里翻成人话，而不是把内部标识摆上去。
                 // ── 顶栏：**压成一行** ✓（2026-09-28 按用户要求改 ✓）──
                 //
-                // 用户：「**当连上某个server 端，页面就应该是上面全部是画布**」✓
+                // 用户：「**当连上某个Server服务端，页面就应该是上面全部是画布**」✓
                 // 原来是**两行**（状态一行 ÷ 按钮一行）✗ —— 并成一行**给画布让出 ~90px** ✓
                 //（2400px 竖屏上约 4% ✓ —— 而用户那句话的由头正是
                 //  「**移动工作页面应该足够大**」✓）。
@@ -526,7 +526,7 @@ internal class ConsolePage : Pager() {
                         }
                         View {
                             attr { marginTop(Ds.Space.md) }
-                            // 一步到位：开设置 **并且展开「连接server 端」**。
+                            // 一步到位：开设置 **并且展开「连接Server服务端」**。
                             // 只开设置不展开的话，用户还要自己找到那个折叠区再点开——
                             // 他此刻连"要有连接配置"这件事都还不知道。
                             actionButton("去设置连接 →", Ds.Color2.action) { ctx.startNewConnection() }
@@ -1253,8 +1253,8 @@ internal class ConsolePage : Pager() {
                     // ⚠️⚠️ **这里原来有个「去开权限」按钮 —— 2026-09-25 按用户要求移出** ✗✓。
                     //
                     // 用户原话 ✓："我看Client客户端有个设置权限的 ✓。这块移出 ✓。**这完全不合理** ✓。
-                    // 权限应该在安装的时候或者每次用到相关功能时检查 ✓，**只有server 端可以处理** ✓，
-                    // 前端**仅仅可以提示**什么权限没有给 ✓，提示到server 端电脑授权 ✓。"
+                    // 权限应该在安装的时候或者每次用到相关功能时检查 ✓，**只有Server服务端可以处理** ✓，
+                    // 前端**仅仅可以提示**什么权限没有给 ✓，提示到Server服务端电脑授权 ✓。"
                     //
                     // 他对 ✓：开关在**那台电脑**上 ✓，手机点了也只是"请Server服务端去打开那一页" ✓ ——
                     // 看起来像"手机能设权限" ✗，语义就是错的 ✓。现在只留**提示** ✓。
@@ -1444,7 +1444,7 @@ internal class ConsolePage : Pager() {
                 // 「终端 + 输入框 + 键条 + 键盘」四层叠在一起，
                 // 终端被压到只剩两三行，看着像远程控制而不是终端。
                 //
-                // 现在输入交给终端本身（SSH client 端就是这么做的），
+                // 现在输入交给终端本身（SSH Client客户端就是这么做的），
                 // 下面只留一个**看不见的 Input**，唯一用途是拿键盘高度。
                 // 它不可见、不参与布局，只订阅 keyboardHeightChange。
                 Input {
@@ -2045,7 +2045,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 屏幕视图开关。
      *
      * **省电就靠它**：关掉时 `AirScreen` 根本不进视图树 → 控件 `onDetachedFromWindow`
-     * → 关掉 `/screen` socket → daemon 侧那条采集协程随之结束（daemon 只在有client 端
+     * → 关掉 `/screen` socket → daemon 侧那条采集协程随之结束（daemon 只在有Client客户端
      * 连着时采集）。所以关掉屏幕是**根本不截屏**，不是截了再丢掉。
      */
     var showScreen by observable(false)
@@ -2585,7 +2585,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         connectErrors.firstOrNull { it.key == entry.key }?.reason.orEmpty()
 
     /**
-     * 设置页里「连接server 端」那一块**展开着吗**。
+     * 设置页里「连接Server服务端」那一块**展开着吗**。
      *
      * 两种入口期望看到的不一样：
      *   - 从首页点「新建连接」/「修改」进来 → 想直接干活 → **展开**
@@ -2785,7 +2785,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     var pingingHeartbeat by observable(false)
 
     /**
-     * server 端上次心跳报回来的流量，已经格式化好。空 = 还没心跳过。
+     * Server服务端上次心跳报回来的流量，已经格式化好。空 = 还没心跳过。
      *
      * ⚠️ **它不是实时计数器** —— 数字搭心跳的车回来，所以只有按过心跳才更新。
      * 这是刻意的（不为统计加定时器），界面上也照这个事实说。
@@ -2904,7 +2904,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     /**
      * **设备令牌的版本号** ✓✓（2026-09-26 加 —— 这条是"连上了但终端/屏幕一片空白"的最后一环 ✗✓）。
      *
-     * 令牌**不是**连之前就有的 ✓：它是 `/ws` 认证通过、server 端点头之后才发下来的
+     * 令牌**不是**连之前就有的 ✓：它是 `/ws` 认证通过、Server服务端点头之后才发下来的
      * （`paired{deviceId, token}` ✓）。而 `/term` 与 `/screen` 的规矩是
      * **一次性连接码不算数**（它已经被 `/ws` 用掉了 ✗）—— 必须凭令牌 ✓。
      *
@@ -2914,7 +2914,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      *
      * 所以：**让 attr 块订阅这个版本号** ✓（读过 observable 就会订阅 ✓，这是 Kuikly 的模型 ✓），
      * 令牌一存下就自增 ✓ → 两个视图的 `token` 属性重新下发 ✓ → 视图自己发现"凭据变了" →
-     * 用令牌重连 ✓✓（两边都改好了：client 端的重连在 [AirTerminalRenderView]/[AirScreenRenderView] ✓）。
+     * 用令牌重连 ✓✓（两边都改好了：Client客户端的重连在 [AirTerminalRenderView]/[AirScreenRenderView] ✓）。
      */
     var deviceTokensVersion by observable(0)
 
@@ -2938,7 +2938,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 本机可用的智能体（快照帧）。「打开」的前提是先看见有哪些。 */
     var agents by observableList<AgentOption>()
 
-    /** server 端上配好的 AI 档案（= 别名）。**只读**，Client客户端不做增删。 */
+    /** Server服务端上配好的 AI 档案（= 别名）。**只读**，Client客户端不做增删。 */
     var aiProfiles by observableList<AiProfileInfo>()
 
     /** 点开「+」展开的是哪台设备的档案列表；空 = 没展开。 */
@@ -3022,7 +3022,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     /**
      * 用某个档案启动。别名名就是要发进终端的那个命令——
-     * 它在server 端的 tmux 新窗口里展开，读的是别名里 `--settings` 指的配置。
+     * 它在Server服务端的 tmux 新窗口里展开，读的是别名里 `--settings` 指的配置。
      */
     fun openAlias(aliasName: String) {
         if (aliasName.isBlank()) return
@@ -3136,7 +3136,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 重连当前设备。
      *
      * ⚠️ **先取消再连**，不是直接叠加一条新连接：
-     * 旧连接可能还半死不活地占着（TCP 没断干净、server 端还认着它），
+     * 旧连接可能还半死不活地占着（TCP 没断干净、Server服务端还认着它），
      * 直接再连会变成两条连接抢一个设备，状态互相打架。
      * 先干净地摘掉，再挂上新的——交互上也就不会有"点了没反应"的空窗。
      */
@@ -4220,7 +4220,7 @@ internal class ConsoleCtx(private val pagerId: String) {
                 //
                 // 这个 URI 来自导出的 BROWSABLE 过滤器：任何 app、以及网页上点一下
                 // 链接都能触发它。以前是**静默连接**——连到哪台机器、带上什么连接码，
-                // 用户全程看不到，而client 端会把这台设备的稳定标识发过去、
+                // 用户全程看不到，而Client客户端会把这台设备的稳定标识发过去、
                 // 并接受Server服务端推来的终端与画面。连接目标是安全决定，得由人来做。
                 val info = parseConnectUri(uri)
                 if (info == null) {
@@ -4804,7 +4804,7 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
     // 原来这里在 `!executorHasTmux` 时**只显示一整屏空状态** ✗ ——
     // 但Server服务端**本来就有裸 shell 降级** ✓（`PtySession(bareShellCommand())` ✓；
     // 日志原话「没有 tmux，降级为裸 shell（无断线保持）」✓，那边注释还写着"换成裸登录 shell 就能用" ✓），
-    // client 端却把这条路**堵死**了 ✗ → Windows 用户看到「没有会话可显示」✓，以为终端不能用 ✗。
+    // Client客户端却把这条路**堵死**了 ✗ → Windows 用户看到「没有会话可显示」✓，以为终端不能用 ✗。
     // 现在：**终端照给** ✓（裸 shell 能用 ✓），只在顶上留一句提示说清代价 ✓。
     vif({ !ctx.executorHasTmux }) {
         Text {
@@ -6508,7 +6508,7 @@ private fun ViewContainer<*, *>.sectionTitle(text: String) {
         attr { marginTop(18f); marginBottom(4f) }
         Text { attr { text(text); fontSize(14f); color(Ds.Color2.text) } }
         // Kuikly 的 Border 不支持只画某一边，所以分隔线用一个 1 像素高的 View——
-        // 比为了画条线去引整个 border 机制简单，跨端也稳。
+        // 比为了画条线去引整个 border 机制简单，跨平台也稳。
         View {
             attr {
                 marginTop(6f)
@@ -6540,7 +6540,7 @@ private fun ViewContainer<*, *>.groupLabel(text: String) {
  *
  * 结构参考 DeepSeek Harness web 侧边栏（`ui-workspace` 的 Rows）：
  * **按设备分组 + 每行一个状态点 + 标题**。照抄的是结构与状态模型；
- * 实现是纯 Kuikly DSL，所以三端共用一份。
+ * 实现是纯 Kuikly DSL，所以三个平台共用一份。
  */
 private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float, pageHeight: Float) {
     View {
@@ -6797,12 +6797,12 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
 private fun friendlyConnectError(raw: String): String = when {
     // ⚠️ **必须排在"连接被掐断"那条前面。**
     //
-    // 实测踩到：证书不匹配时client 端看到的就是"连接被Server服务端掐断"，于是命中了下面那条
+    // 实测踩到：证书不匹配时Client客户端看到的就是"连接被Server服务端掐断"，于是命中了下面那条
     // "连接码不对" —— 用户被引导去终端抄新码，**而那完全没用**（问题在证书）。
     // 一个安全事件被误报成"码过期"，是这个映射表里最坏的一种错。
     raw.contains("E_CERT_CHANGED") ->
         raw.substringAfter("E_CERT_CHANGED:")
-    // Server服务端拒绝时，client 端**可能只看到"连接被掐断"**（帧还没读到就断了）——
+    // Server服务端拒绝时，Client客户端**可能只看到"连接被掐断"**（帧还没读到就断了）——
     // 所以这两个信号都指向"码的问题"。不给用户看原始异常字符串：
     // `Failed to parse HTTP response: the server prematurely closed the connection`
     // 这种话对用户没有任何信息量。
@@ -6821,7 +6821,7 @@ private fun friendlyConnectError(raw: String): String = when {
             "去看你启动Server服务端的那个终端窗口——最新那串就显示在里面" +
             "（图省事就直接扫它上面的二维码）。\n" +
             "如果它是临时码，在那个窗口里按一下回车就会换一个新的。"
-    // 等待server 端批准 —— 这条**必须说清"现在该去做什么"**。
+    // 等待Server服务端批准 —— 这条**必须说清"现在该去做什么"**。
     //
     // 用户此时看到的是"连不上"，而真实情况是：**请求已经送到Server服务端了，
     // 就差有人在那台机器上点一下「同意」**。不说清的话，
@@ -7143,14 +7143,14 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
  *
  * 写档案（生成 CLI 配置文件、改 `.zshrc`）**权限太敏感，不能由远程设备触发**：
  * 手机丢了就等于别人能改你电脑的 shell 启动脚本，而 `.zshrc` 写坏 =
- * 你所有终端打不开。所以那类操作只在server 端本地做
+ * 你所有终端打不开。所以那类操作只在Server服务端本地做
  * （见 docs/setup-and-tools.md §1.2）。
  *
  * Client客户端在这里的职责是：**看见有哪些、选一个启动**。
  *
  * ## 点一下做了什么
  *
- * 发 `open_agent("<别名名>")`——server 端会新建一个 tmux 窗口，并把**别名名
+ * 发 `open_agent("<别名名>")`——Server服务端会新建一个 tmux 窗口，并把**别名名
  * 当键盘输入发进那个交互式 shell**（不是当命令直接执行，那样别名不展开）。
  * 别名里带着 `--settings` 指向那个档案的配置，所以起来的 CLI 读的是它自己那份配置。
  */
@@ -7285,11 +7285,11 @@ private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx
         }
         // 「+」：这台设备上配好的 AI 档案（= 别名）。
         //
-        // ⚠️ **只对已连接的设备显示**：档案列表是server 端连上之后推过来的，
+        // ⚠️ **只对已连接的设备显示**：档案列表是Server服务端连上之后推过来的，
         // 没连上时它一定是空的——摆一个点了没反应的按钮比不摆更差。
         //
         // Client客户端在这里**只读、只选**：写档案（生成配置、改 .zshrc）权限太敏感，
-        // 只能在server 端本地做（见 docs/setup-and-tools.md §1.2）。
+        // 只能在Server服务端本地做（见 docs/setup-and-tools.md §1.2）。
         vif({ device.state == SessionState.READY }) {
             View {
                 attr {
@@ -7323,7 +7323,7 @@ private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx
                             // 「当前设备」保持一致。
                             ctx.aiProfiles.clear()
                             ctx.aiProfiles.addAll(device.aiProfiles)
-                            // 顺手重取一次：用户可能在server 端刚加过档案
+                            // 顺手重取一次：用户可能在Server服务端刚加过档案
                             device.session.listAiProfiles()
                         }
                     }
@@ -7579,13 +7579,13 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 )
             }
 
-            // ══════════ 连接server 端 ══════════
+            // ══════════ 连接Server服务端 ══════════
             //
             // 这一块的主语是**「我连过哪些机器」**（连接历史），
             // "再连一台"是偶发操作，所以收在「+ 新建连接」后面。
             // 早先是反过来的：一上来就是一张大表单，历史被挤到最底下——
             // 天天用的是历史，一天用一次的是表单，主次正好摆反了。
-            // ══════════ 连接server 端（可折叠整块）══════════
+            // ══════════ 连接Server服务端（可折叠整块）══════════
             //
             // 折叠的是**整块**（标题 + 内容），不只是内容——只剩一个孤立标题
             // 挂在页面上没有意义，而且"折叠到版本上面"才符合用户的心理模型。
@@ -7921,7 +7921,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
             // ══════════ 版本 ══════════
             //
-            // 这里只放**client 端自己**的版本。
+            // 这里只放**Client客户端自己**的版本。
             View {
                 attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
                 Text {
@@ -7983,7 +7983,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             downloadLinkRow("GitHub", DOWNLOAD_PAGE, ctx)
 
             // 连接码那句**不属于关于**——它是"怎么连"的注意事项，
-            // 放到连接server 端里（见那一块）。
+            // 放到连接Server服务端里（见那一块）。
 
             // ══════════ 安全 ══════════
             // ══════════ 连接诊断 ══════════

@@ -129,7 +129,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * 现在能不能打字（Server服务端说的）。
      *
      * 和 [canClick] 分开：能不能点 ≠ 能不能打字（虽然现在 macOS 上两者同源）。
-     * client 端这一侧不接管输入框的显示与否 —— 那是页面的事（只看能力帧），
+     * Client客户端这一侧不接管输入框的显示与否 —— 那是页面的事（只看能力帧），
      * 这里留着只是为了日志与"发之前再确认一次"。
      */
     @Volatile
@@ -421,11 +421,11 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * **连接身份 = 地址 + 凭据** ✓✓（2026-09-26 加 —— 与终端那边同一个坑 ✓）。
      *
      * `/screen` 的凭据规矩与 `/term` 一样 ✓：**永久码不算数，必须凭设备令牌** ✓
-     *（永久码在 `/ws` 上要过server 端点头 ✓，这两个通道直接认它就等于绕过了那个点头 ✗ ——
-     * 这是**对的设计** ✓）。而client 端**第一次**连的时候手上还没有令牌 ✓ →
+     *（永久码在 `/ws` 上要过Server服务端点头 ✓，这两个通道直接认它就等于绕过了那个点头 ✗ ——
+     * 这是**对的设计** ✓）。而Client客户端**第一次**连的时候手上还没有令牌 ✓ →
      * 第一次必然被拒 ✓ → 之后 `/ws` 发来 `paired{token}` ✓ → 该拿令牌重连 ✓。
      *
-     * 只比 `host:port` 的话，这一步**不会触发重连** ✗（真机实测：`/screen` 在server 端
+     * 只比 `host:port` 的话，这一步**不会触发重连** ✗（真机实测：`/screen` 在Server服务端
      * **一条 attach 都没有** ✓，而手机上的屏幕页一直空着 ✗）。
      */
     private fun screenConnectionKey(endpoint: String): String = "$endpoint|pin=$pin|token=$token"
@@ -457,7 +457,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         // 已经连上、或**正在连**同一个地址**且凭据也一样**，都不该再发起——
         // Kuikly 的 attr{} 会随响应式字段变化反复重跑，每次都设一遍这几个 prop。
         // 少了"正在连"这一条，一次连接还没落地就会再开第二条，
-        // 旧的那条没人关 → server 端看到 attach/detach 反复抖（实测 12 条）。
+        // 旧的那条没人关 → Server服务端看到 attach/detach 反复抖（实测 12 条）。
         if (key == connectedEndpoint && (connected || connectingEndpoint == key)) return
         if (connected || connectedEndpoint.isNotEmpty()) reconnect(endpoint) else connect(endpoint, key)
     }
@@ -572,8 +572,8 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 // ⇒ 挪进一个协程、延迟 300ms ⇒ 那时循环已经在消费了 ✓。
 // ⭐ **这条往返【留着】，不是补丁残留**（2026-09-26 决定 ✓）：
 // 后来的排查证明：能力帧【本来就会到达】✓ —— 我之前判它"没到"✗，是因为 logcat 标签写错 ✓。
-// 但它仍然值得留 ✓：Server服务端在 attach 那一刻推状态 ✓，若client 端读循环恰好晚一步，
-// 帧就丢了 ✗（`SharedFlow` 无 replay ✓）⇒ 这一条"client 端主动来要"把那种时序不确定性【彻底消掉】✓，
+// 但它仍然值得留 ✓：Server服务端在 attach 那一刻推状态 ✓，若Client客户端读循环恰好晚一步，
+// 帧就丢了 ✗（`SharedFlow` 无 replay ✓）⇒ 这一条"Client客户端主动来要"把那种时序不确定性【彻底消掉】✓，
 // 代价只是一条几十字节的请求 ✓ ⇒ **用确定性换一点点流量，值** ✓。
 launch {
                 kotlinx.coroutines.delay(300)
@@ -613,7 +613,7 @@ launch {
                 // ⚠️⚠️ **必须把"我以为还连着"清掉** ✓✓（2026-09-26 加 ✓）——
                 // 这里原来**连 `finally` 都没有** ✗：`connected` 一开始就乐观地设成 true ✓，
                 // 于是第一次失败之后 **每一次 `maybeConnect()` 都命中"已连接"直接早退** ✗
-                // → 屏幕页**永远**不会再 attach（真机实测：server 端一条 `/screen` 都没有 ✓）。
+                // → 屏幕页**永远**不会再 attach（真机实测：Server服务端一条 `/screen` 都没有 ✓）。
                 if (myScope !== s) {
                     // 视图已销毁或已经换过一条连接 —— 那种情况下状态归新的那条管，别乱清
                 } else {
@@ -659,7 +659,7 @@ launch {
         // 宽高来自帧头（Server服务端给的），而 Bitmap.createBitmap(w,h,ARGB_8888) 会按
         // w*h*4 **立刻分配**。以前只判 `w <= 0 || h <= 0`，于是一个 100000×100000
         // 的帧头就能让主线程抛 OutOfMemoryError —— 那是 Error，外层只 catch
-        // Exception，进程直接挂。maxWidth=1280 只是**发给server 端的请求**，
+        // Exception，进程直接挂。maxWidth=1280 只是**发给Server服务端的请求**，
         // 从来不是对**收到的**帧的约束。
         if (w <= 0 || h <= 0) return
         if (w > MAX_FRAME_DIM || h > MAX_FRAME_DIM || w.toLong() * h > MAX_FRAME_PIXELS) {
@@ -969,9 +969,9 @@ launch {
     /**
      * 发一条滚动事件。
      *
-     * **归一化的是"滚了多少"，不是"滚到哪"**：client 端只知道"我看到的这一屏的百分之几"，
-     * server 端才知道那在本机是多少像素（两块屏幕不一样大）。位置同样按帧内比例给 ——
-     * server 端要拿它把光标挪过去，因为**滚动事件打在哪个窗口上由光标位置决定**。
+     * **归一化的是"滚了多少"，不是"滚到哪"**：Client客户端只知道"我看到的这一屏的百分之几"，
+     * Server服务端才知道那在本机是多少像素（两块屏幕不一样大）。位置同样按帧内比例给 ——
+     * Server服务端要拿它把光标挪过去，因为**滚动事件打在哪个窗口上由光标位置决定**。
      */
     private fun sendScroll(dyPanePx: Float, x: Float, y: Float, bitmap: Bitmap) {
         val point = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y)
@@ -983,7 +983,7 @@ launch {
         val drawnHeight = bitmap.height * scale
         if (drawnHeight <= 0f) return
         // 方向：**手指往上滑 = 想看后面的内容**（Client客户端通用），所以这里取负；
-        // server 端再把"看后面"翻译成 CoreGraphics 的负 wheel 值（见 MacHostInput.scroll）。
+        // Server服务端再把"看后面"翻译成 CoreGraphics 的负 wheel 值（见 MacHostInput.scroll）。
         val dyNorm = (-dyPanePx / drawnHeight).toDouble()
         val (nx, ny) = point
         android.util.Log.d(TAG, "滚动 dy=${"%.3f".format(dyNorm)} 位置=($nx, $ny)")

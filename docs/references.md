@@ -7,7 +7,7 @@
 
 | 仓库 | 定位 | 工程量 |
 |---|---|---|
-| `deepseek-harness-mobile`（DSH Mobile） | Kuikly/KMP 一码三端 App，按 DeepSeek Harness 官方 Host 协议远程控制电脑上的 Agent 运行时 | commonMain 约 1.3 万行 Kotlin；三端宿主各 3-4 千行 |
+| `deepseek-harness-mobile`（DSH Mobile） | Kuikly/KMP 一码三个平台 App，按 DeepSeek Harness 官方 Host 协议远程控制电脑上的 Agent 运行时 | commonMain 约 1.3 万行 Kotlin；三个平台宿主各 3-4 千行 |
 | `dsh-scan-remote` | DSH Host 扫码配对插件 + 无账号 WSS Relay（App 配套Server服务端） | TS 插件 + Relay 全源码，含 E2EE 与跨实现测试向量 |
 
 DSH Mobile 自述定位与 AirControl 完全同构：**“目标不是把 Harness 翻译成 Kotlin，而是用 Kotlin/Kuikly 做宿主界面，连到电脑上的 Host”**——Agent 循环在电脑，手机负责连接、交互、渲染。
@@ -26,7 +26,7 @@ DSH Mobile 自述定位与 AirControl 完全同构：**“目标不是把 Harnes
 | 宽类型容错：保留未知字段、解析失败降级、不断流 | [protocol.md](protocol.md) 第 1 节 | 帧处理 runCatching + 日志跳过 |
 | 增量 Markdown 渲染（冻结封口块/只解析尾部/围栏 display-only 补闭合/16ms 合帧） | [protocol.md](protocol.md) 第 5 节 | `DshIncrementalMarkdown.kt`、`DshStreamingMarkdown.kt` |
 | 通道按生命周期拆分（会话内事件 vs 全局事件） | [architecture.md](architecture.md) ADR-3 补充 | `events.mux` / `events.host` 双流 |
-| 平台差异下沉 Module、共享层统一业务 | [architecture.md](architecture.md) 第 2 节 | `commonMain` 分层 + 三端 `Modules/` |
+| 平台差异下沉 Module、共享层统一业务 | [architecture.md](architecture.md) 第 2 节 | `commonMain` 分层 + 三个平台 `Modules/` |
 
 ## 3. 扫码直连与安全设计（ADR-5 的修订依据）
 
@@ -47,11 +47,11 @@ DSH Mobile 自述定位与 AirControl 完全同构：**“目标不是把 Harnes
 - **二维码是短期会话凭证**：码内地址生成时刻写死，换 Wi-Fi/热点必失效，须改配置+重启+重扫新码；
 - **手机零秘密**：API Key 只配在电脑端 Host。
 
-## 4. 三端现实成本（对 Kuikly 预期的校准）
+## 4. 三个平台现实成本（对 Kuikly 预期的校准）
 
-参考实现证明了 Kuikly 路线可行，但不是“零三端成本”：
+参考实现证明了 Kuikly 路线可行，但不是“零三个平台成本”：
 
-- 三端宿主各 3-4 千行 ObjC/Swift/ArkTS 桥接代码是绕不开的（WebSocket、扫码、SSH、存储）；
+- 三个平台宿主各 3-4 千行 ObjC/Swift/ArkTS 桥接代码是绕不开的（WebSocket、扫码、SSH、存储）；
 - iOS 有硬限制：SSH 依赖（NMSSH + OpenSSL）模拟器编不过，只支持真机切片；ATS 拦公网 HTTP；
 - Android 后台进程会被系统/厂商回收，SSH/隧道需前台服务保活；
 - 流式 Markdown 直接复用现成组件（`KuiklyMarkdown`、`KuiklyWebview`），基础能力先查组件市场，别自写；

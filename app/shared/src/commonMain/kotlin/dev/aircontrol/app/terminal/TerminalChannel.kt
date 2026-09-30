@@ -18,7 +18,7 @@ import kotlinx.coroutines.withTimeout
 import kotlin.concurrent.Volatile
 
 /**
- * `/term` 通道的**client 端**——**整个连接都在 commonMain** ✓✓。
+ * `/term` 通道的**Client客户端**——**整个连接都在 commonMain** ✓✓。
  *
  * 与 [dev.aircontrol.app.screen.ScreenChannel] 同一个模式 ✓（连接用 Ktor ✓，
  * 与 `/ws` 会话同一套 ✓，原生侧一行 socket 都不写 ✓）。

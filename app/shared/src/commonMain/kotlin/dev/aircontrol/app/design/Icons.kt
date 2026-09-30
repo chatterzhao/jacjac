@@ -11,8 +11,8 @@ import com.tencent.kuikly.core.views.View
  *
  * ## 为什么自己画
  *
- * 1. **Kuikly 是三端共用的**（Android / iOS / 鸿蒙）。图标字体要各端配资源、
- *    字形还可能不一致；位图要出 @2x/@3x 好几套。用 `View` 画是**一份代码三端同形**，
+ * 1. **Kuikly 是三个平台共用的**（Android / iOS / 鸿蒙）。图标字体要各平台配资源、
+ *    字形还可能不一致；位图要出 @2x/@3x 好几套。用 `View` 画是**一份代码三个平台同形**，
  *    而且天然随主题色走。
  * 2. **设计规范里「零 emoji」是硬规则**。emoji 是机器生成感最强的痕迹，
  *    而且各平台字形差异极大（同一个感叹号在 Android 上是彩色方框）。
@@ -25,7 +25,7 @@ import com.tencent.kuikly.core.views.View
  * 放在行内布局里时固定宽度的子元素会被压扁（实测：图标被挤到 10px 宽，
  * 画出来的圆点溢到旁边的文字上）。`min` 尺寸是这里唯一能顶住的写法。
  *
- * 只**用矩形 + 圆角 + 描边拼**，不用旋转/路径——Kuikly 的跨端一致性在基础图形上最稳。
+ * 只**用矩形 + 圆角 + 描边拼**，不用旋转/路径——Kuikly 的跨平台一致性在基础图形上最稳。
  * 所有图标画在 `size × size` 的方框里（默认 [Ds.Size.icon]），[color] 决定颜色。
  */
 
@@ -188,8 +188,8 @@ fun ViewContainer<*, *>.IconPlus(color: Color, size: Float = Ds.Size.icon) {
 /**
  * 展开 / 收起指示。
  *
- * 画真正的雪佛龙要旋转，Kuikly 跨端不稳；这里用**两段错开的短横**表达折角——
- * 形变最小、三端一致。[down] = true 时读作"可展开"。
+ * 画真正的雪佛龙要旋转，Kuikly 跨平台不稳；这里用**两段错开的短横**表达折角——
+ * 形变最小、三个平台一致。[down] = true 时读作"可展开"。
  */
 fun ViewContainer<*, *>.IconChevron(color: Color, down: Boolean, size: Float = Ds.Size.icon) {
     View {

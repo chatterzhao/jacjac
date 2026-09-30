@@ -76,7 +76,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 enum class SessionState { CONNECTING, READY, RECONNECTING, CLOSED }
 
 /**
- * client 端会话：WS 建连 + pin 握手 + 终端帧 / 截图 + 断线重连。
+ * Client客户端会话：WS 建连 + pin 握手 + 终端帧 / 截图 + 断线重连。
  *
  * 走 Ktor client（参考项目 DshSseModule 的做法：共享层用 Ktor，平台侧只换 engine）。
  *
@@ -90,7 +90,7 @@ enum class SessionState { CONNECTING, READY, RECONNECTING, CLOSED }
 @OptIn(ExperimentalAtomicApi::class)
 class AirSession(
     private val clientName: String = "aircontrol-app",
-    /** server 端证书指纹。非空则走 `wss://` 并**固定**这张证书（见 [airWebSocketClient]）。 */
+    /** Server服务端证书指纹。非空则走 `wss://` 并**固定**这张证书（见 [airWebSocketClient]）。 */
     private val fp: String = "",
     private val reconnectBaseDelayMs: Long = 1_000L,
     private val reconnectMaxDelayMs: Long = 10_000L,
@@ -176,9 +176,9 @@ class AirSession(
     var onAcpTurnDone: ((AcpTurnDone) -> Unit)? = null
 
     /**
-     * server 端上配好的 AI 档案（= 别名）列表。
+     * Server服务端上配好的 AI 档案（= 别名）列表。
      *
-     * **这是只读的**——写入在server 端本地做（见 docs/setup-and-tools.md §1.2）。
+     * **这是只读的**——写入在Server服务端本地做（见 docs/setup-and-tools.md §1.2）。
      * Client客户端拿到它只为了"选择用哪个启动"。
      */
     var onAiProfiles: ((AiProfiles) -> Unit)? = null
@@ -192,7 +192,7 @@ class AirSession(
     var onRtt: ((Long) -> Unit)? = null
 
     /**
-     * server 端报回来的流量（上行 / 下行 / 其中屏幕占多少）。
+     * Server服务端报回来的流量（上行 / 下行 / 其中屏幕占多少）。
      *
      * 搭心跳的车 —— 所以**只有按过心跳才更新**。这是刻意的（不为统计加定时器），
      * 但要说清楚：它不是实时计数器，是"上次心跳那一刻的累计值"。
@@ -210,7 +210,7 @@ class AirSession(
     private var lastPingAt = -1L
 
     /**
-     * 本机这个 App 安装的稳定标识——server 端用它把设备令牌绑到具体一台手机。
+     * 本机这个 App 安装的稳定标识——Server服务端用它把设备令牌绑到具体一台手机。
      * 由 [DeviceSession] 注入（一处生成、全局共用）。
      */
     var deviceId: String = ""
@@ -218,12 +218,12 @@ class AirSession(
     /**
      * 设备令牌。**配对过之后重连带它就不用再输连接码**。
      *
-     * 认证通过（server 端发 Paired）时[onPaired]会被调用，调用方负责持久化；
+     * 认证通过（Server服务端发 Paired）时[onPaired]会被调用，调用方负责持久化；
      * 手工断开时调用方把它清掉并发 [RevokeDevice]。
      */
     var deviceToken: String = ""
 
-    /** server 端发来设备令牌时回调（调用方存起来）。 */
+    /** Server服务端发来设备令牌时回调（调用方存起来）。 */
     var onPaired: ((String, String) -> Unit)? = null
 
     /**
@@ -235,7 +235,7 @@ class AirSession(
      * 分不清这两者，要么重连很烦，要么"断开"形同虚设。
      *
      * 尽力而为：连发都发不出去（已经断了）也没关系，本地清掉令牌就够了，
-     * server 端那条记录留着也不会被谁用上（它绑的是这台设备的 deviceId）。
+     * Server服务端那条记录留着也不会被谁用上（它绑的是这台设备的 deviceId）。
      */
     fun revokeDeviceToken() {
         val id = deviceId
@@ -357,7 +357,7 @@ class AirSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // ⚠️ **别只看异常。** 实测：证书不匹配时client 端拿到的是
+                // ⚠️ **别只看异常。** 实测：证书不匹配时Client客户端拿到的是
                 //     java.io.EOFException: Failed to parse HTTP response: the server
                 //     prematurely closed the connection
                 // —— 一个**没有 cause 链**的裸 EOFException，而"连接码不对"抛出来的
@@ -478,10 +478,10 @@ class AirSession(
     }
 
     /** 切换智能体：终止当前 CLI，在同一会话里换上另一个。 */    /**
-     * 请求server 端把**配好的 AI 档案列表**推过来（结果从 [onAiProfiles] 回来）。
+     * 请求Server服务端把**配好的 AI 档案列表**推过来（结果从 [onAiProfiles] 回来）。
      *
      * 只读操作——Client客户端不提供"新增/删除档案"，那类写入权限太敏感，
-     * 只能在server 端本地做（见 docs/setup-and-tools.md §1.2）。
+     * 只能在Server服务端本地做（见 docs/setup-and-tools.md §1.2）。
      */
     fun listAiProfiles() {
         scope.launch { runCatching { send(encodeMessage(ListAiProfiles)) } }
@@ -494,7 +494,7 @@ class AirSession(
      * 切后台、重开 app、断线回来之后**没人推给你**，界面就停在空态。
      * 连上后主动要一次，界面就自己回来了（见 `docs/testing.md` §108）。
      *
-     * **只读**：server 端只回 [AcpState] ＋ [AcpHistory]，不重建会话、不写任何东西。
+     * **只读**：Server服务端只回 [AcpState] ＋ [AcpHistory]，不重建会话、不写任何东西。
      */
     fun acpSync() {
         scope.launch { runCatching { send(encodeMessage(AcpSync)) } }
@@ -643,7 +643,7 @@ class AirSession(
         // 带上 deviceId + 设备令牌：**配对过的手机重连不用再输连接码**。
         // 令牌是 32 字节随机（不可枚举），跟 4 位连接码不是一回事——
         // 没有它的话，网络抖动重连就得跑回电脑前看新码，那是没法用的。
-        // 首次连接两者都空，走连接码；server 端会在认证通过后发 Paired 下来。
+        // 首次连接两者都空，走连接码；Server服务端会在认证通过后发 Paired 下来。
         s.send(
             Frame.Text(
                 encodeMessage(
@@ -823,7 +823,7 @@ class AirSession(
                 onTraffic?.invoke(msg.upBytes, msg.downBytes, msg.screenBytes)
                 onScreenStats?.invoke(msg.screenFps, msg.screenQuality, msg.screenSendMs)
             }
-            // server 端发来设备令牌 → 存下来，之后重连免连接码
+            // Server服务端发来设备令牌 → 存下来，之后重连免连接码
             is Paired -> {
                 // ★ **Server服务端明说"你被授权了"** ✓✓ —— 最权威的那一个 ✓
                 markAuthorized("已授权")
@@ -909,7 +909,7 @@ class AirSession(
     }
 
     /**
-     * 分块把字节发出去（**client 端那边同一套分块大小** ✓ 256KB）。
+     * 分块把字节发出去（**Client客户端那边同一套分块大小** ✓ 256KB）。
      *
      * 空文件也要发一块 eof ✓ —— 否则Server服务端永远等不到"完成" ✗（下载那边同一条规矩 ✓）。
      */

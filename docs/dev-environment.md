@@ -7,7 +7,7 @@
 
 ## 1. 为什么用 deck
 
-Phase 0 的跨端验收要求「另拿一台 Linux 测试机（或 Docker 容器）验证纯终端连通性，
+Phase 0 的跨平台验收要求「另拿一台 Linux 测试机（或 Docker 容器）验证纯终端连通性，
 确保架构不为单机绑死」。deck 用 `.deck/` 三层配置把这套环境固化进仓库，
 一条命令即可重建同样的 Linux Server服务端环境。
 
@@ -58,7 +58,7 @@ printf '1\n1\n' | deck start
 首次构建要 apt 安装 tmux + JRE，约 2–4 分钟。容器名形如
 `aircontrol-linux-<yyyyMMdd>-<HHmm>-dev`，用 `deck ps` 查。
 
-## 6. 跨端验证（Phase 0 验收项）
+## 6. 跨平台验证（Phase 0 验收项）
 
 ```bash
 # 1) 宿主机产出 daemon / client 发行版
