@@ -112,7 +112,7 @@ private enum class SourceKind { JSON_FILE, RELEASE_ARRAY, RELEASE_OBJECT }
 /**
  * `latest.json` 里跟**本端**对应的那个键。
  *
- * 控制端目前只有 Android 一种形态。将来出 iOS / 鸿蒙时这里按编译目标取，
+ * client 端目前只有 Android 一种形态。将来出 iOS / 鸿蒙时这里按编译目标取，
  * 而不是"取第一个"——取第一个会在那一刻静默下错包。
  */
 private const val TARGET_PLATFORM_KEY = "android"
@@ -311,7 +311,7 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
 
                     // **下载走直链**，不是跳 release 页面：
                     // 用户对着页面自己挑包多半挑不准（文件名以前连系统和版本都没写）。
-                    // 控制端就是 Android，所以这里取 android 那条；
+                    // client 端就是 Android，所以这里取 android 那条；
                     // 将来出 iOS / 鸿蒙时按平台再挑（那时 [targetPlatformKey] 才有多个值）。
                     val android = rel?.get(TARGET_PLATFORM_KEY)
                         ?.let { runCatching { it.jsonObject }.getOrNull() }

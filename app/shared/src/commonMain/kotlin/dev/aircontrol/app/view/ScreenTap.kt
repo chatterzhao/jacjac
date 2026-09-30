@@ -16,9 +16,9 @@ package dev.aircontrol.app.view
  *
  * ## 为什么传归一化坐标而不是像素
  *
- * 客户端看到的画面已经被缩过**两次**（采集按 `maxWidth` 缩一次、显示又缩一次），
+ * client 端看到的画面已经被缩过**两次**（采集按 `maxWidth` 缩一次、显示又缩一次），
  * 传绝对像素必然错位，而且越往边角越偏。0..1 把两次缩放一起消掉 ——
- * 服务端再按自己屏幕的尺寸换算（见 daemon 的 `HostInput`）。
+ * server 端再按自己屏幕的尺寸换算（见 daemon 的 `HostInput`）。
  */
 object ScreenTap {
 
@@ -58,7 +58,7 @@ object ScreenTap {
         // 没反应至少是诚实的，乱点不是。
         if (x < left || x > left + dw || y < top || y > top + dh) return null
 
-        // 边界上正好取到 0 或 1：服务端会夹到 w-1 / h-1（见 MacHostInput.mapNormalized），
+        // 边界上正好取到 0 或 1：server 端会夹到 w-1 / h-1（见 MacHostInput.mapNormalized），
         // 所以这里不需要自己缩一点点。
         val nx = ((x - left) / dw).coerceIn(0f, 1f)
         val ny = ((y - top) / dh).coerceIn(0f, 1f)

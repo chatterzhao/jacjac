@@ -35,7 +35,7 @@ data class Device(
     val port: Int,
     val pin: String,
     /**
-     * 服务端证书的 SHA-256 指纹。空 = 明文连接。
+     * server 端证书的 SHA-256 指纹。空 = 明文连接。
      *
      * ⚠️ **必须每次连接都拿它校验**，不能只在配对那一次 ——
      * 只在配对时校验的话，中间人只要等你重连就赢了。
@@ -84,7 +84,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         deviceId = loadOrCreateDeviceId()
         // 载入已保存的设备令牌：**配对过的机器重连不用再输连接码**
         deviceToken = loadDeviceToken(device.id)
-        // 服务端发来令牌 → 存下来
+        // server 端发来令牌 → 存下来
         //
         // ⚠️ 存下来还不够 ✗✓：**还要通知页面** —— 终端/屏幕那两条通道此刻正拿着
         // "已被 /ws 用掉的连接码"在重试 ✗，它们只有拿到令牌之后才会改用令牌重连 ✓
@@ -135,7 +135,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     var pendingApproval: ApprovalRequest? = null
 
     /**
-     * 服务端最近一次报的流量（上行 / 下行 / 屏幕部分）。null = 还没心跳过。
+     * server 端最近一次报的流量（上行 / 下行 / 屏幕部分）。null = 还没心跳过。
      */
     var traffic: Triple<Long, Long, Long>? = null
 
@@ -171,9 +171,9 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     var agents: List<AgentOption> = emptyList()
 
     /**
-     * 服务端上配好的 AI 档案（= 别名）。
+     * server 端上配好的 AI 档案（= 别名）。
      *
-     * **只读**——写入只能在服务端本地做（见 docs/setup-and-tools.md §1.2）。
+     * **只读**——写入只能在server 端本地做（见 docs/setup-and-tools.md §1.2）。
      * 移动端拿它只为了"选哪个启动"。
      */
     var aiProfiles: List<AiProfileInfo> = emptyList()
@@ -278,10 +278,10 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                     lastAuthError = ""      // 连上了就把上一次的认证失败翻篇
                     startKeepAlive("已连接 ${device.host}:${device.port}")
                     // 连上就取一次档案列表——用户点「+」时就不用等。
-                    // 只读操作，服务端只把结果推回来，不产生任何写。
+                    // 只读操作，server 端只把结果推回来，不产生任何写。
                     session.listAiProfiles()
                     // ⚠️ **也把结构化会话的现状要一次** ✗✓（2026-09-27 加 ✓）——
-                    // 转录只在服务端内存里，而推送是纯推的 ✗：
+                    // 转录只在server 端内存里，而推送是纯推的 ✗：
                     // 切后台、重开 app、断线回来之后**没人推给它** ✗ ⇒ 界面停在空态 ✓
                     //（实测 §107 ✓）。同样只读 ✓。
                     session.acpSync()
@@ -326,7 +326,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         }
         session.onAgentState = onPage1 { agent ->
             // 只在**由有变无**这个转换上通知。
-            // daemon 首次观测必报一次状态（否则客户端不知道起点），
+            // daemon 首次观测必报一次状态（否则client 端不知道起点），
             // 那不是「退出」——一开始就没有智能体，不该弹通知。
             val wasRunning = agentRunning
             agentRunning = agent.running

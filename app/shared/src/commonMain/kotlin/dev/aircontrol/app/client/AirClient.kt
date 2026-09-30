@@ -131,10 +131,10 @@ object AirClient {
 
     /** 切换智能体：终止当前 CLI，在同一会话里换上另一个。 */
     /**
-     * 请求服务端把**配好的 AI 档案列表**推过来。
+     * 请求server 端把**配好的 AI 档案列表**推过来。
      *
      * 只读操作。移动端不提供"新增/删除档案"——那类写入权限太敏感，
-     * 只能在服务端本地做（见 docs/setup-and-tools.md §1.2）。
+     * 只能在server 端本地做（见 docs/setup-and-tools.md §1.2）。
      */
     fun listAiProfiles() = active?.session?.listAiProfiles()
 

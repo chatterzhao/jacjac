@@ -25,7 +25,7 @@ class AirScreenView : DeclarativeBaseView<AirScreenAttr, AirScreenEvent>() {
     override fun viewName(): String = VIEW_NAME
 
     /**
-     * 请服务端重发整屏。画面错乱、从后台回来、切换设备后调用——
+     * 请server 端重发整屏。画面错乱、从后台回来、切换设备后调用——
      * 增量帧没法自己纠错，只能重新要一张完整的。
      */
     fun requestKeyframe() {
@@ -157,7 +157,7 @@ class AirScreenAttr : Attr() {
         return this
     }
 
-    /** 请求的最大宽度；服务端按此等比缩小。手机屏不需要全分辨率。 */
+    /** 请求的最大宽度；server 端按此等比缩小。手机屏不需要全分辨率。 */
     fun maxWidth(value: Int): AirScreenAttr {
         "maxWidth" with value
         return this
