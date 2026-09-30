@@ -3642,13 +3642,69 @@ internal class ConsoleCtx(private val pagerId: String) {
         }
     }
 
+    /**
+     * 把磁盘上的**令牌**补进内存里那份历史 ✓（2026-09-30 加 ✓）。
+     *
+     * ## 为什么需要它 ✗✓
+     *
+     * `connHistory` 只在 `init` 里从磁盘读**一次** ✓ —— 而**首次配对**恰好发生在那之后 ✓：
+     * 读的时候还没有令牌 ✗ ⇒ 内存里那条的 `deviceToken` 是空串 ✓
+     * ⇒ `needsNewCode` 一直是 true ✗ ⇒ 列表那行**永远**写着「连接码已失效，请修改后连接」✓、
+     * 按钮**永远**是「填新码」✓ —— 而**配对其实成功了** ✓、令牌也落盘了 ✓。
+     * 表现就是"明明连上了，界面却说码失效"✗，**下次启动才自愈** ✗✓。
+     *
+     * ## 为什么不在 `mirror()` 里无条件重读 ✗
+     *
+     * `mirror()` 每次设备状态变化都会被调 ✓（可能很频繁 ✓），而重读是**磁盘 I/O** ✗。
+     * ⇒ 先看**有没有谁缺令牌** ✓：都齐了就**直接返回** ✓，一次盘都不读 ✓。
+     * 而缺令牌这件事**只会发生在刚配对完那一刻** ✓ ⇒ 实际最多读一两次 ✓。
+     *
+     * ⚠️ **只补不删** ✗✓：这里只做"空 → 有"的方向 ✓ ——
+     * 撤销令牌（手工断开 ✓、`disconnectDevice` ✓）走的是别的路 ✓，
+     * 要是这里也跟着清，会把"刚断开"和"还没配对"混成一件事 ✓。
+     */
+    private fun syncHistoryTokens() {
+        if (connHistory.none { it.deviceToken.isBlank() }) return   // 都齐了 ⇒ 不读盘 ✓
+        // ⚠️ **合并逻辑在 `store/mergeDeviceTokens`（纯函数 ✓，有单测 ✓）** ——
+        //   一开始我把它写在这儿（私有方法 ✗），**测不到** ✓；挪下去才符合本仓那条
+        //   "行为改动必须有测试" ✓。
+        val fresh = loadConnHistory().associateBy { it.key }
+        val merged = dev.aircontrol.app.store.mergeDeviceTokens(connHistory.toList(), fresh)
+        for (i in merged.indices) {
+            if (merged[i] != connHistory[i]) connHistory[i] = merged[i]
+        }
+    }
+
     private fun mirror() {
         devices.clear()
         devices.addAll(AirClient.devices)
         // 令牌一存下就自增版本号 ✓ → 终端/屏幕两个 attr 块重跑 ✓ → 它们改用令牌重连 ✓
         // （少了这一句，"用连接码连上"这条路上那两条通道永远是空的 ✗，见 deviceTokensVersion 的注释 ✓）
         AirClient.devices.forEach { s ->
-            s.onTokenSaved = { deviceTokensVersion++ }
+            s.onTokenSaved = {
+                deviceTokensVersion++
+                // ⭐⭐ **令牌落盘了，内存里那份历史的 `deviceToken` 也要补上** ✗✓（2026-09-30 修 ✓）
+                //
+                // ## 不补会怎样 ✗（这条是会【一直挂在屏幕上】的那种 ✓）
+                //
+                // `connHistory` 是 **`init` 里从磁盘读一次** ✓（`:3403` ✓），之后再没重读过 ✗。
+                // 而 `needsNewCode(entry)` 的判据是 ✓：
+                //     `if (entry.deviceToken.isNotBlank()) return false`
+                //     `return entry.pin.length != 6`      // 6 位＝永久码；4 位＝临时码
+                // ⇒ **首次配对那一趟**：`init` 跑的时候**还没有令牌** ✗ ⇒ 内存里那条 `deviceToken` 是空串 ✓
+                //   ⇒ `needsNewCode` = **true** ✗ ⇒ 列表里那一行写
+                //   「**连接码已失效，请修改后连接**」✓、按钮是「**填新码**」✓。
+                //   而配对**明明成功了** ✓（Server服务端那边：`已授权设备` ✓）、令牌**也确实落盘了** ✓
+                //   （实测：plist 里 `token:127.0.0.1:18088` 在 ✓）——
+                //   **只有内存里那份不知道** ✗ ⇒ **这一整趟会话里那行字都不对** ✓，
+                //   **下次启动才自愈** ✗✓（因为它会重新读一次盘 ✓）。
+                //
+                // ⚠️ **这正是用户第 8 条那个画面的另一半** ✗✓：屏幕上同时写着
+                //   「**重连中…**」和「**连接码已失效，请修改后连接**」✓ ——
+                //   而执行端那边**连接好好的** ✓（0 次关闭、Ping 每 10 秒准点 ✓、还回了 Pong ✓）。
+                //   ⇒ 用户看到的是**两句自相矛盾的假话** ✓。
+                syncHistoryTokens()
+            }
         }
 
         val device = AirClient.active

@@ -246,6 +246,40 @@ const val FLAG_SCREEN_CURSOR: String = "screen_cursor_mode"
  * KDoc）→ 界面对**已配对**的设备说"连接码已失效，请修改后连接" ✗。修好之后这条判据
  * 才真的有用 —— 所以它必须有测试（`ConnHistoryTest`）。
  */
+/**
+ * 把**磁盘上刚拿到的令牌**补进一份内存里的历史 ✓（2026-09-30 加 ✓）。
+ *
+ * ## 它治的是什么病 ✗✓
+ *
+ * 历史只在启动时读一次 ✓ —— 而**首次配对**发生在那之后 ✓：
+ * 读的时候还没有令牌 ✗ ⇒ 内存里那条 `deviceToken` 是空串 ✓
+ * ⇒ [needsNewCode] 一直是 true ✗ ⇒ 列表那行**永远**写「连接码已失效，请修改后连接」✓、
+ * 按钮**永远**是「填新码」✓ —— **而配对其实成功了** ✓、令牌也落盘了 ✓。
+ * 表现就是"明明连上了，界面却说码失效"✗，**下次启动才自愈** ✗✓。
+ *
+ * ## 规矩（**两条，都是"只补不删"** ✓）
+ *
+ * - **只做「空 → 有」** ✓：撤销令牌走的是别的路 ✓（手工断开 / `disconnectDevice` ✓），
+ *   要是这里也跟着清，会把"刚断开"和"还没配对"混成一件事 ✗；
+ * - **不碰已有的令牌** ✓：内存里那个可能比磁盘上的**新** ✓（刚配对完、还没落盘完 ✓），
+ *   拿旧的盖新的就白丢了 ✓。
+ *
+ * ⚠️ 它是**纯函数** ✓（进表出表 ✓）—— 所以能单测 ✓（见 `ConnHistoryTest` ✓）。
+ * 一开始这段是写在页面里的私有方法 ✗，**测不到** ✓ —— 挪下来才符合本仓那条
+ * "行为改动必须有测试" ✓。
+ *
+ * @param entries 内存里那份历史 ✓
+ * @param freshTokens 磁盘上那份（`key -> ConnEntry` ✓，通常来自 [parseConnHistory] ✓）
+ */
+internal fun mergeDeviceTokens(
+    entries: List<ConnEntry>,
+    freshTokens: Map<String, ConnEntry>,
+): List<ConnEntry> = entries.map { cur ->
+    if (cur.deviceToken.isNotBlank()) return@map cur          // 已有的不动 ✓
+    val token = freshTokens[cur.key]?.deviceToken.orEmpty()
+    if (token.isBlank()) cur else cur.copy(deviceToken = token)
+}
+
 internal fun needsNewCode(entry: ConnEntry): Boolean {
     if (entry.deviceToken.isNotBlank()) return false   // 有令牌：不需要码
     return entry.pin.length != 6                      // 6 位 = 永久码；4 位 = 一次性（已消费）
