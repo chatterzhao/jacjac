@@ -53,7 +53,12 @@ final class AirControlUITests: XCTestCase {
         //   ⇒ 老坐标 (0.615, **0.128**) **当场失效** ✗✓ —— 这正是
         //   「**每次改布局都要重新量**」那句话的又一次应验 ✓。
         //   新截图 1206×2622 ⇒ 按钮中心约 (540/876, 380/1904) = **(0.616, 0.200)** ✓。
-        tap(dx: 0.616, dy: 0.200)
+        // ⚠️⚠️ **又一次重量** ✗✓（2026-09-30 第三回 ✓）——
+        //   老值 **0.200** 已经点空了 ✗：**慢连接提示**（20 秒后出现 ✓）把这一行**整体往下推** ✓，
+        //   而本测试正好在 **26 秒**时点 ✓ ⇒ 永远差着那两行 ✗。
+        //   新截图（第 97 轮那张，**已经带着提示** ✓）⇒ 按钮中心 y≈530/1904 = **0.278** ✓。
+        //   ⇒ **量坐标必须在"和点击时同样的界面状态"上量** ✗✓ —— 这条比"再量一次"更重要 ✓。
+        tap(dx: 0.616, dy: 0.278)
         sleep(5)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.lifetime = .keepAlways
@@ -122,7 +127,7 @@ final class AirControlUITests: XCTestCase {
         var tries = 0
         while afterTap == beforeTap && tries < 3 {
             tries += 1
-            tap(dx: 0.30, dy: 0.200)       // 点连接行**左边** ⇒ 进控制台（避开右边三个按钮 ✓）
+            tap(dx: 0.30, dy: 0.278)       // 点连接行**左边** ⇒ 进控制台（避开右边三个按钮 ✓）
             sleep(7)
             afterTap = app.screenshot().pngRepresentation
         }
