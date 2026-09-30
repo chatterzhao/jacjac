@@ -45,6 +45,15 @@ interface CodeSource {
     /** 生成一个新的永久码 ✓（旧的**立刻作废** ✓）。 */
     fun newPerm(): String
 
+    /**
+     * **只读**当前那个临时码 ✓✓（2026-09-29 §395 加 ✓）。
+     *
+     * 为什么必须问源头、不能缓存 ✗：`pin` **自己也会转** ✓（3 分钟到期 `refreshIfExpired` ✓、
+     * "用过即废" `verify()` ✓）—— 缓存过一份明文就会**漂移** ✗ ⇒ 界面显示的码认证不认 ✗✓
+     *（实测：读它自己报的码、6 秒内去连 ⇒ `码不对` ✓）。
+     */
+    fun peekTemp(): String
+
     /** 把永久码**删掉** ✓（从此不再接受它 ✓）—— "临时码生效"时用 ✓。 */
     fun dropPerm()
 }
@@ -52,6 +61,8 @@ interface CodeSource {
 /** 接到真东西上 ✓（窗口与执行端用这个 ✓）。 */
 class DaemonCodeSource(private val pin: PinCode, private val perm: PermCode) : CodeSource {
     override fun newTemp(): String = pin.refresh()
+    // ⚠️ **只读**：`pin.code` 不转 ✓（转的那条路是 `newTemp` ✓）
+    override fun peekTemp(): String = pin.code
     override fun newPerm(): String = perm.rotate()
     override fun dropPerm() = perm.clear()
 }
@@ -84,13 +95,21 @@ class ConnectCode(
     var mode: CodeMode = initialMode
         private set
 
-    /** 当前该显示的那个码 ✓。 */
-    var current: String = ""
-        private set
+    /**
+     * 当前该显示的那个码 ✓ —— **每次读都问源头** ✓✓（2026-09-29 §395 修 ✓）。
+     *
+     * ⚠️ 以前是**缓存字段** ✗：`pin` 自己转（到期/用过即废 ✓）时没人通知它 ✗ ⇒ 界面显示旧码 ✗
+     * ⇒ 用户照着抄、怎么都连不上 ✓✓。永久码那一支仍然用 `permPlain` ✓
+     *（`PermCode` 只存哈希、读不回明文 ✓，而它的轮换**只经过本类** ✓，不会漂移 ✓）。
+     */
+    val current: String
+        get() = when (mode) {
+            CodeMode.TEMP -> source.peekTemp()
+            CodeMode.PERM -> permPlain ?: source.peekTemp()
+        }
 
-    /** **临时码的明文** ✓（界面上要两个码都显示 ✓，所以两个都得留着 ✓）。 */
-    var tempPlain: String = ""
-        private set
+    /** **临时码的明文** ✓ —— 同上，**实时问源头** ✓（界面上两个码都要显示 ✓）。 */
+    val tempPlain: String get() = source.peekTemp()
 
     /**
      * **永久码的明文** —— 只在**刚生成那一刻**有 ✓✓（`PermCode` 只存哈希 ✓，
@@ -105,29 +124,26 @@ class ConnectCode(
         private set
 
     init {
-        tempPlain = source.newTemp()
-        current = tempPlain
+        // 启动就换一个新临时码（行为与从前一致 ✓）；明文不缓存 ✓ —— 要显示时现问 ✓
+        source.newTemp()
     }
 
     /** 切到某个模式 ✓：**生成新的 + 作废另一个** ✓（同一个模式再切一次也会重新生成 ✓）。 */
     fun switchTo(next: CodeMode): String {
         mode = next
-        current = when (next) {
+        when (next) {
             CodeMode.TEMP -> {
                 // 永久码**删掉** ✓（不是留着不用 ✓ —— 留着就是个"以为失效了其实还能连"的坑 ✗）
                 source.dropPerm()
                 permPlain = null
                 permSet = false
-                tempPlain = source.newTemp()
-                tempPlain
+                source.newTemp()
             }
             CodeMode.PERM -> {
                 // 临时码：换一个新的 ✓（旧的立刻作废 ✓，见 CodeSource 的注释 ✓）
-                val fresh = source.newPerm()
-                permPlain = fresh
+                permPlain = source.newPerm()
                 permSet = true
-                tempPlain = source.newTemp()
-                fresh
+                source.newTemp()
             }
         }
         return current
@@ -135,8 +151,8 @@ class ConnectCode(
 
     /** 「刷新」按钮 ✓：只重新生成**当前**这个 ✓，不动另一个 ✓。 */
     fun refresh(): String {
-        current = when (mode) {
-            CodeMode.TEMP -> source.newTemp().also { tempPlain = it }
+        when (mode) {
+            CodeMode.TEMP -> source.newTemp()
             CodeMode.PERM -> source.newPerm().also { permPlain = it; permSet = true }
         }
         return current

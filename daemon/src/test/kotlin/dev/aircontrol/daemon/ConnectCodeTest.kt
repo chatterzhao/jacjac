@@ -31,6 +31,7 @@ class ConnectCodeTest {
             calls += "newPerm"
             return "P${++permCount}"
         }
+        override fun peekTemp(): String = "T$tempCount"   // 只读：模拟"源头现在是什么" ✓
         override fun dropPerm() {
             calls += "dropPerm"
         }
@@ -107,5 +108,29 @@ class ConnectCodeTest {
             "切回临时码之后，永久码必须**真被删掉** ✓（文件还留着就是没删 ✗）",
         )
         assertNotEquals(oldTemp, code.current, "切回来也要是新的 ✓")
+    }
+
+    /**
+     * ⚠️⚠️ **执行端自己转码时，界面上的码必须跟着转** ✓✓（2026-09-29 §395 的真 bug ✓）。
+     *
+     * 现场：窗口 / `connect.txt` / `/local/code` 显示的码，**认证不认** ✗ ——
+     * 实测（读它自己报的码、6 秒内去连）⇒ `通道认证失败（码不对）` ✓✓。
+     * 病根：`ConnectCode` 把明文**缓存**在自己的字段里 ✗，而 `pin` 自己也会转
+     *（3 分钟到期 `refreshIfExpired` ✓、"用过即废" `verify()` ✓），那条路只通知了终端卡 ✗。
+     * ⇒ 这条用例钉的就是"**只有一个来源**" ✓。
+     */
+    @Test
+    fun `执行端自己转码之后，界面上的码必须跟着变`() {
+        val pin = PinCode(ttlMs = 60_000)
+        val home = java.nio.file.Files.createTempDirectory("ac-connectcode-test")
+        val code = ConnectCode(DaemonCodeSource(pin, dev.aircontrol.daemon.PermCode(home)))
+        val shownBefore = code.current
+        // 模拟"3 分钟到期 / 用过即废"那一次自转 ✓（不经过 ConnectCode ✓）
+        pin.refresh()
+        assertEquals(
+            pin.code, code.current,
+            "源头一转，显示的码就得跟着转 —— 缓存过就会漂移（用户照着显示的码永远连不上 ✗）",
+        )
+        assertNotEquals(shownBefore, code.current, "旧码不该还挂在界面上")
     }
 }
