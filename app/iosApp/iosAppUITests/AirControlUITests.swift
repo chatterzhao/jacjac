@@ -187,4 +187,35 @@ final class AirControlUITests: XCTestCase {
         add(settled)
         XCTAssertEqual(app.state, .runningForeground, "打开面板之后不许崩 ✗")
     }
+
+    /// **把"点的映射关系"测出来** ✓（2026-09-30 加 ✓，一次性的诊断用 ✗）。
+    ///
+    /// ## 为什么要它 ✗✓
+    ///
+    /// "点击前"那张截图量得清清楚楚 ✓：「+ 新建连接」在 **x≈0.5, y≈0.265**（跨整宽 ✓），
+    /// 而「设置」在 **x≈0.906, y≈0.109**（右上角 ✓）—— **两者差着 x≈0.4** ✓。
+    /// **可实际点 `(0.5, 0.265)` 打开的是「设置」** ✗✓ ⇒ **量没错，是"点"这一侧有偏差** ✓。
+    ///
+    /// ⇒ **不再推理，直接测** ✓：同一个 x，**扫几个 y**，每个都拍一张 ✓，
+    /// 看哪个 y 能命中按钮 ✓；命中不了就把关系测出来 ✓。
+    ///
+    /// ⚠️ **每次点之前都重启应用** ✗✓ —— 否则上一下的副作用（打开的页面）会污染下一次 ✓。
+    func testTapMappingProbe() throws {
+        for dy in [0.24, 0.265, 0.29, 0.32] {
+            app.terminate()
+            app.launch()
+            sleep(6)                       // 等它起来、停在连接列表（**不跑守护** ⇒ 连不上 ✓）
+            let pre = XCTAttachment(screenshot: app.screenshot())
+            pre.name = "y=\(dy)-点击前"
+            pre.lifetime = .keepAlways
+            add(pre)
+            tap(dx: 0.5, dy: CGFloat(dy))
+            sleep(3)
+            let post = XCTAttachment(screenshot: app.screenshot())
+            post.name = "y=\(dy)-点击后"
+            post.lifetime = .keepAlways
+            add(post)
+        }
+        XCTAssertEqual(app.state, .runningForeground, "扫完不许崩 ✗")
+    }
 }
