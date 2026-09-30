@@ -111,49 +111,6 @@ object ScreenProtocol {
 }
 
 /**
- * **粘滞修饰键的状态机**——纯逻辑，本来就该共有 ✓（原来两端各写一份 ✗）。
- *
- * 规矩（与 Android 那份逐字一致 ✓）：轻点 = 一次性 ✓、长按 = 锁定 ✓；
- * 一次性**用过即清** ✓、锁定的保持 ✓。
- */
-class StickyModifiers {
-
-    var ctrl = false; private set
-    var alt = false; private set
-    var shift = false; private set
-
-    private var ctrlLocked = false
-    private var altLocked = false
-    private var shiftLocked = false
-
-    /** `mode == "lock"` 是长按锁定 ✓，否则是一次性 ✓。 */
-    fun toggle(name: String, mode: String) {
-        val lock = mode == "lock"
-        when (name.lowercase()) {
-            "ctrl" -> {
-                ctrlLocked = if (lock) !ctrlLocked else false
-                ctrl = ctrlLocked || !ctrl
-            }
-            "alt" -> {
-                altLocked = if (lock) !altLocked else false
-                alt = altLocked || !alt
-            }
-            "shift" -> {
-                shiftLocked = if (lock) !shiftLocked else false
-                shift = shiftLocked || !shift
-            }
-        }
-    }
-
-    /** 一次性修饰键**用过即清** ✓；锁定的保持 ✓。 */
-    fun consumeSticky() {
-        if (!ctrlLocked) ctrl = false
-        if (!altLocked) alt = false
-        if (!shiftLocked) shift = false
-    }
-}
-
-/**
  * **输入消息**——两端原来各拼一遍 ✗ ⇒ 收在这里 ✓。
  *
  * 坐标一律是 **0..1 归一化** ✓（与执行端 `Main.kt` 的 `when (type)` 一致 ✓）。

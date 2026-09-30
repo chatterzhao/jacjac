@@ -144,37 +144,4 @@ class ScreenProtocolTest {
         assertNull(ScreenGeometry.fittedRect(100.0, 100.0, 0, 0))
     }
 
-    // ── 粘滞修饰键 ──
-
-    @Test
-    fun 轻点是一次性_用过即清() {
-        val m = StickyModifiers()
-        m.toggle("ctrl", "tap")
-        assertTrue(m.ctrl, "点一下应当亮")
-        m.consumeSticky()
-        assertTrue(!m.ctrl, "一次性修饰键用过即清")
-    }
-
-    @Test
-    fun 长按锁定后不会被一次按键吃掉() {
-        val m = StickyModifiers()
-        m.toggle("ctrl", "lock")
-        assertTrue(m.ctrl)
-        m.consumeSticky()
-        assertTrue(m.ctrl, "锁定过的要保持 —— 这正是它和轻点的区别")
-        // 再长按一次 = 解锁 ✓
-        m.toggle("ctrl", "lock")
-        assertTrue(!m.ctrl)
-    }
-
-    @Test
-    fun 三个键互不干扰且大小写不敏感() {
-        val m = StickyModifiers()
-        m.toggle("CTRL", "tap")
-        m.toggle("alt", "lock")
-        assertTrue(m.ctrl && m.alt && !m.shift)
-        m.consumeSticky()
-        assertTrue(!m.ctrl, "ctrl 是一次性的 ⇒ 清")
-        assertTrue(m.alt, "alt 是锁定的 ⇒ 留")
-    }
 }

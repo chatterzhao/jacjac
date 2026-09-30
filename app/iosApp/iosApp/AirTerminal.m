@@ -19,11 +19,10 @@
     /// 同 `AirScreen`：**事件回调是当属性传下来的** ✓（键名就是事件名 ✓）。
     KuiklyRenderCallback _statusCallback;
     KuiklyRenderCallback _modifiersCallback;
-    // ── 粘滞修饰键（与 Android 同一套状态机 ✓，见 `AirTerminalRenderView.kt` ✓）──
-    // 两套标志各管一件事 ✓：`active` 是"这一次管用" ✓、`locked` 是"一直管用" ✓。
-    // `consumeSticky()` 只清 active ✓ ⇒ 锁定过的不会被一次按键吃掉 ✓。
-    BOOL _ctrlActive, _altActive, _shiftActive;
-    BOOL _ctrlLocked, _altLocked, _shiftLocked;
+    /// ⚠️⚠️ **修饰键状态机在共有层** ✓✓（2026-09-30 拽回来 ✓）——
+    /// 轻点一次性 ✓、长按锁定 ✓、用过即清 ✓ —— 全在 `StickyModifiers`（Kotlin ✓），有单测钉着 ✓。
+    /// 这里原来自己写了一份 ✗（Android 也有一份 ✗ ⇒ 同一套规矩两份实现 ✓）。
+    SharedStickyModifiers *_mods;
 }
 
 - (instancetype)init {
@@ -95,35 +94,14 @@
 }
 
 - (void)p_sendKeyNamed:(NSString *)name {
-    // 软键盘打不出来的键 ✓（与 Android 版的键名对齐 ✓）
-    static NSDictionary<NSString *, NSData *> *map;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        map = @{
-            @"esc":   [NSData dataWithBytes:(const uint8_t[]){0x1B} length:1],
-            @"tab":   [NSData dataWithBytes:(const uint8_t[]){0x09} length:1],
-            @"enter": [NSData dataWithBytes:(const uint8_t[]){0x0D} length:1],
-            @"up":    [NSData dataWithBytes:(const uint8_t[]){0x1B, '[', 'A'} length:3],
-            @"down":  [NSData dataWithBytes:(const uint8_t[]){0x1B, '[', 'B'} length:3],
-            @"right": [NSData dataWithBytes:(const uint8_t[]){0x1B, '[', 'C'} length:3],
-            @"left":  [NSData dataWithBytes:(const uint8_t[]){0x1B, '[', 'D'} length:3],
-            @"ctrlc": [NSData dataWithBytes:(const uint8_t[]){0x03} length:1],
-        };
-    });
-    // ⚠️ **Shift+Tab 是特例** ✗✓：它不是"TAB 加个 Shift 标志"，而是**换一个序列**
-    //    （`ESC [ Z` ✓，终端界的反向制表 ✓ —— Android 那边也有这条 ✓）。
-    if ([name.lowercaseString isEqualToString:@"tab"] && [self p_shiftOn]) {
-        const uint8_t rev[] = {0x1B, '[', 'Z'};
-        [self p_sendBytes:rev length:sizeof(rev)];
+    // 按键表与 Shift+Tab 那条特例全在共有层 ✓（Shift+Tab 换的是**另一个序列** ✓，不是"加个标志" ✓）
+    SharedKotlinByteArray *b = [SharedTerminalKeys.shared bytesName:name ?: @"" mods:_mods];
+    if (b == nil) {
+        [self p_status:[NSString stringWithFormat:@"iOS 版还不认识这个键：%@", name ?: @""]];
         return;
     }
-    NSData *bytes = map[name.lowercaseString];
-    if (bytes) {
-        [_ws sendMessage:[[NSURLSessionWebSocketMessage alloc] initWithData:bytes]
-       completionHandler:^(NSError *e) { if (e) [self p_status:[NSString stringWithFormat:@"发键失败：%@", e.localizedDescription]]; }];
-    } else {
-        [self p_status:[NSString stringWithFormat:@"iOS 版还不认识这个键：%@", name ?: @""]];
-    }
+    NSData *d = ACDataFromKotlinBytes(b);
+    [self p_sendBytes:d.bytes length:d.length];
 }
 
 - (void)p_sendString:(NSString *)s {
@@ -282,34 +260,20 @@
 
 /// 轻点 = 一次性 ✓；长按 = 锁定 ✓（`mode == "lock"` ✓）。与 Android 逐字一致 ✓。
 - (void)p_toggleModifier:(NSString *)name mode:(NSString *)mode {
-    BOOL lock = [mode isEqualToString:@"lock"];
-    NSString *n = name.lowercaseString ?: @"";
-    if ([n isEqualToString:@"ctrl"]) {
-        _ctrlLocked = lock ? !_ctrlLocked : NO;
-        _ctrlActive = _ctrlLocked || !_ctrlActive;
-    } else if ([n isEqualToString:@"alt"]) {
-        _altLocked = lock ? !_altLocked : NO;
-        _altActive = _altLocked || !_altActive;
-    } else if ([n isEqualToString:@"shift"]) {
-        _shiftLocked = lock ? !_shiftLocked : NO;
-        _shiftActive = _shiftLocked || !_shiftActive;
-    } else {
-        return;
-    }
+    if (_mods == nil) _mods = [[SharedStickyModifiers alloc] init];
+    [_mods toggleName:name ?: @"" mode:mode ?: @"tap"];
     [self p_notifyModifiers];
 }
 
 /// 一次性修饰键**用过即清** ✓；锁定过的保持 ✓（同 Android 的 `consumeSticky` ✓）。
 - (void)p_consumeSticky {
-    if (!_ctrlLocked) _ctrlActive = NO;
-    if (!_altLocked) _altActive = NO;
-    if (!_shiftLocked) _shiftActive = NO;
+    [_mods consumeSticky];
     [self p_notifyModifiers];
 }
 
-- (BOOL)p_ctrlOn  { return _ctrlActive  || _ctrlLocked;  }
-- (BOOL)p_altOn   { return _altActive   || _altLocked;   }
-- (BOOL)p_shiftOn { return _shiftActive || _shiftLocked; }
+- (BOOL)p_ctrlOn  { return _mods.ctrl;  }
+- (BOOL)p_altOn   { return _mods.alt;   }
+- (BOOL)p_shiftOn { return _mods.shift; }
 
 /// 回传状态给页面 ✓（页面据此**高亮**那几个键 ✓）—— 原生侧才是权威 ✓。
 - (void)p_notifyModifiers {
@@ -327,27 +291,11 @@
 ///   · **Shift ⇒ 不硬改字节** ✓（软键盘本来就会给出大写 ✓；硬改会把中文与多字节序列弄坏 ✗）。
 /// ⇒ 这里**只动 Ctrl 和 Alt** ✓，Shift 只回传状态给页面 ✓（与 Android 一致 ✓）。
 - (NSData *)p_applyModifiersToBytes:(NSData *)data {
-    if (data.length == 0) return data;
-    if (![self p_ctrlOn] && ![self p_altOn]) return data;
-
-    NSMutableData *out = [NSMutableData data];
-    if ([self p_altOn]) [out appendBytes:(const uint8_t[]){0x1B} length:1];
-    const uint8_t *b = data.bytes;
-    for (NSUInteger i = 0; i < data.length; i++) {
-        uint8_t c = b[i];
-        if ([self p_ctrlOn]) {
-            // ⚠️ **只对 ASCII 字母转** ✓ —— 对多字节 UTF-8 的首字节去 `& 0x1F` 会把它彻底弄坏 ✗✓
-            if (c >= 'a' && c <= 'z') c = (uint8_t)(c - 'a' + 1);
-            else if (c >= 'A' && c <= 'Z') c = (uint8_t)(c - 'A' + 1);
-            else if (c == '[')  c = 0x1B;
-            else if (c == '\\') c = 0x1C;
-            else if (c == ']')  c = 0x1D;
-            else if (c == '^')  c = 0x1E;
-            else if (c == '_')  c = 0x1F;
-        }
-        [out appendBytes:&c length:1];
-    }
-    return out;
+    // **Ctrl ⇒ 控制字符、Alt ⇒ ESC 前缀、Shift 不动字节** —— 全在共有层 ✓✓
+    //（且只对 ASCII 字母转 ✓ —— 对多字节 UTF-8 动手会毁掉一个字 ✓，那条也有单测钉着 ✓）。
+    SharedKotlinByteArray *out = [SharedTerminalKeys.shared
+        applyModifiersData:ACKotlinBytesFromData(data) mods:_mods];
+    return ACDataFromKotlinBytes(out);
 }
 
 - (void)dealloc { [self p_closeSocket]; }
