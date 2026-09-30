@@ -20,6 +20,8 @@ struct AirControlApp: App {
         ImagePickHost.register()
         // 同上：`UploadBridge` 也是「等宿主注册」的纯逻辑 ✓（Android 注册了、iOS 没有 ✗）
         UploadHost.register()
+        // 同上：`ScanBridge` 同样是「等宿主注册」✓（Android 注册了、iOS 没有 ✗）
+        ScanHost.register()
     }
 
     var body: some Scene {

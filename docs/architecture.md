@@ -244,6 +244,40 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### ✅✅ iOS 的 hook 账本：**从 0/5 到 5/5**（2026-09-30 ✓✓）
+
+最后一个 —— **扫码** —— 也接上了 ✓：新增 `app/iosApp/iosApp/ScanHost.swift` ✓
+（`AVCaptureSession` ＋ `AVCaptureMetadataOutput` ＋ 自带 × 关闭 ✓）。
+
+**实测** ✓✓（三个一起打日志，一次看全 ✓）：
+```
+[AirControl] ImageBridge.launcher 注册成功 ✓
+[AirControl] UploadBridge.launcher 注册成功 ✓
+[AirControl] ScanBridge.launcher 注册成功 ✓
+```
+
+| Bridge | Android | iOS |
+|---|---|---|
+| `NotifyBridge.ask` | ✓ | ✅ **就地做实**（不走 Bridge ✓）|
+| `ImageBridge.launcher` | ✓ | ✅ 已注册（`PHPickerViewController` ✓）|
+| `UploadBridge.launcher` | ✓ | ✅ 已注册（`UIDocumentPickerViewController` ✓）|
+| `ScanBridge.launcher` | ✓ | ✅ 已注册（`AVCaptureSession` ✓）|
+| `ClipboardBridge.appContext` | ✓ | ✅ **iOS 不需要**（用 `UIPasteboard` ✓）|
+
+⚠️ **扫码这条抄了 Android 换来的教训** ✗✓：**先 `markLaunched()` 再拉起** ✓ ——
+Android 那边的注释写着「这样页面就能区分"**相机根本没开**"✗ 和 "**开了但没扫到**"✓，
+而不是两种都只看到"没反应"✓」✓。iOS 侧**照做** ✓。
+
+⚠️ **模拟器没有摄像头** ✗✓ ⇒ `AVCaptureDevice.default` 返回 nil ✓ ⇒
+**不崩** ✓，而是**把话说清楚**（"这台设备没有可用的相机（模拟器就是这样；真机上正常）"✓）
+**并且照样 `deliver(nil)`** ✓ —— 否则页面那边的 `pollScanResult` 会**一直转到超时** ✓
+（表现就是"卡住"✗，正是用户抱怨过的那种 ✓）。
+
+⚠️ **未验到的** ✗（如实记）：**"点扫码之后取景界面真的弹出来"这一眼没拿到** ——
+那需要点一下页面里的扫码入口 ✓，而本机**没有触摸输入** ✗
+（`Simulator.app` 不存在 ✓）。**注册这一层是验过的** ✓（日志为证 ✓）；
+**取景界面本身留待真机** ✓（模拟器上还会走"没有相机"那条路 ✓）。
+
 ### ✅ iOS 第三个 hook 也接上了：**选文件上传**（2026-09-30 ✓✓）
 
 新增 `app/iosApp/iosApp/UploadHost.swift` ✓（`UIDocumentPickerViewController` ✓）
