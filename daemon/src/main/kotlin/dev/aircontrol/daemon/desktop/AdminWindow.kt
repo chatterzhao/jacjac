@@ -723,13 +723,28 @@ object AdminWindow {
                 if (reason.isNotBlank()) toolTipText = "<html><body style='width:420px'>$reason</body></html>"
             })
             row.add(left, BorderLayout.CENTER)
-            if (!ok) {
-                // 两个按钮各管一件事 ✓（用户原话："每个权限判断没有授权时显示" ✓）：
-                //   「去开权限」= 打开**这一条**对应的系统设置页 ✓（两条各开各的 ✓，不指错门 ✓）
-                //   「重新检测」= 让**服务当场重测一遍** ✓（不是只重读状态文件 ✗ —— 见 [recheckCaps] ✓）
+            // ⚠️⚠️ **「重新检测」不能只在 `!ok` 时才有** ✗✓（2026-09-30 修 ✓）
+            //
+            // 原来这一段整个包在 `if (!ok)` 里 ✗ —— 于是**这一行判为"已授权"（✅）时，按钮根本不出现** ✗✓。
+            // 而**恰恰有这样一种病**：这一行显示 ✅ ✓、画面却一帧都不来 ✗ ——
+            // 病根是 TCC 里那条授权记的是**旧二进制** ✓（临时签名 ⇒ 身份退化成 cdhash ⇒ **每重打一次就变** ✗✓），
+            // 而 `CGPreflightScreenCaptureAccess()` **照样返回 true** ✗ ⇒ **这一行就一直是 ✅** ✓。
+            // ⇒ 用户最需要"再测一次"的时候，**那个按钮偏偏不在** ✗✓
+            //   （用户第 4(c) 条「重新检测根本不能准确检测权限状态」✓ 的更深一层就是这个 ✓）。
+            //
+            // ⇒ 改成：**「重新检测」常驻** ✓（它是"再问系统一次"的入口 ✓，任何时候都该能用 ✓）；
+            //   **「去开权限」仍然只在缺的时候出现** ✓（够用了就不必再引他去设置页 ✓ ——
+            //   用户原话也是"如果检测权限已有**隐藏按钮** ✓"，那句说的是「去开权限」这个 ✓）。
+            run {
                 val buttons = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0)).apply {
                     isOpaque = false
-                    add(dangerButton("去开权限") { openSettings(url) })
+                    if (!ok) {
+                        // 「去开权限」= 打开**这一条**对应的系统设置页 ✓（两条各开各的 ✓，不指错门 ✓）
+                        add(dangerButton("去开权限") { openSettings(url) })
+                    }
+                    // 「重新检测」= 让**服务当场重测一遍** ✓（不是只重读状态文件 ✗ —— 见 [recheckCaps] ✓）
+                    // ⚠️ 已经授权（✅）时也留着它 ✓：那种"显示着 ✅、其实是旧授权"的情况，
+                    //    用户唯一能自己动手的就是"再测一次" ✓（[recheckCaps] 会如实说哪些行刷得出来 ✓）。
                     add(dangerButton("重新检测") { recheckCaps() })
                 }
                 row.add(buttons, BorderLayout.EAST)
