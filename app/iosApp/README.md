@@ -67,6 +67,25 @@
 | Android（`docs/kuikly-thread-discipline.md` ✓） | 「**绝对不要**在主线程上调用任何 Kuikly API」✓（`assert(!isMainThread())` ✓） |
 | iOS（本轮读出来的 ✓） | **必须在 Kuikly 那条 context 线程上** ✗✓ |
 
+## ⚠️ 2026-09-30 第三十六轮：**我自己又造了一个重复 —— 教训记下来** ✓✓
+
+纠偏过程中我新建了 `ScreenGeometry`（"归一化坐标的纯数学"）✗，还配了测试 ✗ ——
+结果发现 **`shared/…/view/ScreenTap.kt` 早就在那儿** ✗✓：同一个算法、同一条"点在黑边上不发"、
+连理由都写着；**Android 一直在用**，**它自己也有单测**。
+
+**⇒ 根因一句话：我没先找。**
+
+> **"这段逻辑该共有"是对的，但"该共有"不等于"该我新建"** ——
+> 很可能是"**早就共有了，只是没人接**"（这次正是如此）。
+
+**已删掉我那份** ✓（含重复的测试 ✓），iOS 改为调 `ScreenTap` ✓ ⇒ 单测 `163 → 161`（少的正是重复的那两条 ✓），构建通过 ✓。
+
+**⇒ 规矩**：新建任何"共有物"之前，**先按关键词全仓搜一遍**（`ScreenTap`/`normaliz`/`ansi`/`Modifier`…）——
+搜到了就**接上去**，搜不到再建。
+
+⚠️ 顺带一个**待核实**：`ConsolePage.kt` 里有个 `stripAnsi`（给 `/ws` 终端面板用的）——
+它与我新建的 `TerminalBuffer` 是什么关系，下一轮核实，别又留下两份。
+
 ## ✅ 2026-09-30 第三十五轮：**轮到 Android —— 它的拆帧也改调共有层了** ✓✓
 
 `AirScreenRenderView.kt` 里那份 `parse()`（`ByteBuffer.wrap(bytes,0,4).int` ＋ `JSONObject` ✓）

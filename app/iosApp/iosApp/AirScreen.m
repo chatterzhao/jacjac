@@ -76,13 +76,17 @@
     //
     // **本方法剩下的唯一职责**：把 UIKit 的坐标系（`bounds` ＋ 触摸点 ✓）喂进去 ✓。
     // 这才是"必须分平台"的那一小块 ✓。
-    SharedScreenGeometry *g = [SharedScreenGeometry shared];
-    SharedKotlinPair *n = [g normalizeViewW:self.bounds.size.width
-                                      viewH:self.bounds.size.height
-                                    screenW:(int32_t)_screenW
-                                    screenH:(int32_t)_screenH
-                                         px:pt.x
-                                         py:pt.y];
+    // ⚠️⚠️ **用仓库里【早就有的】那份** ✓✓（2026-09-30 修正 ✓）——
+    // `ScreenTap.toFrameNormalized` 一直都在 `commonMain` 里 ✓（Android 一直在用 ✓，还有自己的单测 ✓），
+    // 而我**没先找**就自己写了一份 `ScreenGeometry` ✗ ⇒ **又造了一个重复** ✗✓
+    //（正是"跑偏"本身 ✓）。已把那份删掉 ✓，这里改用既有的 ✓。
+    SharedKotlinPair *n = [SharedScreenTap.shared
+        toFrameNormalizedViewW:(int32_t)self.bounds.size.width
+                         viewH:(int32_t)self.bounds.size.height
+                        frameW:(int32_t)_screenW
+                        frameH:(int32_t)_screenH
+                             x:(float)pt.x
+                             y:(float)pt.y];
     // nil ＝ 这个点**落在黑边上** ✓ ⇒ 调用方**不要发** ✓
     //（"宁可不发，也不要在人家桌面上乱点" ✓ —— 与执行端"缺参数就丢掉、不猜坐标"同一条规矩 ✓）。
     if (n == nil) return CGPointMake(-1, -1);

@@ -149,35 +149,3 @@ object ScreenInputMessages {
     /** 请求一帧完整画面 ✓。 */
     fun keyframe(): String = """{"type":"keyframe"}"""
 }
-
-/**
- * 屏幕坐标 → 归一化坐标的**纯数学** ✓（原来两端各写一遍 ✗）。
- *
- * 输入是"控件尺寸 ＋ 画面原始尺寸 ＋ 控件内的点" ✓ —— **没有一个平台类型** ✓，
- * 所以它属于共有层 ✓；原生那边只负责把 UIKit / Android 的坐标系喂进来 ✓。
- *
- * @return `null` 表示**这个点落在黑边上** ✓ —— 调用方**不要发** ✓
- *   （"宁可不发，也不要在人家桌面上乱点" ✓，与执行端"缺参数就丢掉、不猜坐标"同一条规矩 ✓）。
- */
-object ScreenGeometry {
-
-    /** 画面在控件里等比铺满后占的那块矩形 ✓（与 `ScaleAspectFit` / `FIT_CENTER` 一致 ✓）。 */
-    fun fittedRect(viewW: Double, viewH: Double, screenW: Int, screenH: Int): Rect? {
-        if (viewW <= 0 || viewH <= 0 || screenW <= 0 || screenH <= 0) return null
-        val scale = minOf(viewW / screenW, viewH / screenH)
-        val dw = screenW * scale
-        val dh = screenH * scale
-        return Rect((viewW - dw) / 2.0, (viewH - dh) / 2.0, dw, dh)
-    }
-
-    data class Rect(val x: Double, val y: Double, val w: Double, val h: Double)
-
-    /** 控件内的点 → 0..1 归一化 ✓；落在黑边上返回 null ✓。 */
-    fun normalize(viewW: Double, viewH: Double, screenW: Int, screenH: Int, px: Double, py: Double): Pair<Double, Double>? {
-        val r = fittedRect(viewW, viewH, screenW, screenH) ?: return null
-        val nx = (px - r.x) / r.w
-        val ny = (py - r.y) / r.h
-        if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null
-        return nx to ny
-    }
-}

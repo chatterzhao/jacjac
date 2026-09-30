@@ -119,35 +119,4 @@ class ScreenProtocolTest {
         assertEquals("""{"type":"move","x":0.5,"y":0.5}""", ScreenInputMessages.move(0.5, 0.5))
     }
 
-    // ── 归一化几何 ──
-
-    /**
-     * ★ **基准是"画面实际显示的那块矩形"，不是整个控件** ✗✓。
-     *
-     * 控件 100x200、画面 100x100（正方形 ✓）⇒ 等比铺满后上下各有 50 的**黑边** ✓。
-     * ⇒ 控件正中央 (50,100) 对应画面正中 (0.5, 0.5) ✓；
-     *    而控件里 y=10 那一点**落在黑边上** ⇒ **不发** ✓（不是"归一化成负数"✗）。
-     */
-    @Test
-    fun 黑边上的点不发_画面内的点按显示矩形归一化() {
-        val center = ScreenGeometry.normalize(100.0, 200.0, 100, 100, 50.0, 100.0)
-        assertNotNull(center)
-        assertEquals(0.5, center.first, 1e-9)
-        assertEquals(0.5, center.second, 1e-9)
-
-        // 黑边上（y=10 < 50 ✓）⇒ 不发 ✓
-        assertNull(ScreenGeometry.normalize(100.0, 200.0, 100, 100, 50.0, 10.0))
-        // 画面顶边（y=50）正好是 0 ✓
-        val top = ScreenGeometry.normalize(100.0, 200.0, 100, 100, 50.0, 50.0)
-        assertNotNull(top)
-        assertEquals(0.0, top.second, 1e-9)
-    }
-
-    @Test
-    fun 尺寸为零时返回null而不是除零() {
-        assertNull(ScreenGeometry.normalize(0.0, 100.0, 100, 100, 0.0, 0.0))
-        assertNull(ScreenGeometry.normalize(100.0, 100.0, 0, 100, 50.0, 50.0))
-        assertNull(ScreenGeometry.fittedRect(100.0, 100.0, 0, 0))
-    }
-
 }
