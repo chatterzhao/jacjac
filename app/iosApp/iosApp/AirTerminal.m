@@ -41,6 +41,22 @@ static NSString *StripANSI(NSString *s) {
     return out;
 }
 
+/// ⚠️ **ObjC 的规矩：方法要先声明、后使用** ✗✓ ——
+/// 我把修饰键那几个方法写在了文件**靠后**的位置 ✓，而调用点在**前面** ✓ ⇒
+/// 编译直接报 `no visible @interface … declares the selector` ✓（实测撞到 ✓）。
+/// ⇒ 用**类扩展**把私有方法前置声明一遍 ✓（比把实现搬来搬去干净 ✓）。
+@interface AirTerminal ()
+- (void)p_toggleModifier:(NSString *)name mode:(NSString *)mode;
+- (void)p_consumeSticky;
+- (void)p_notifyModifiers;
+- (BOOL)p_ctrlOn;
+- (BOOL)p_altOn;
+- (BOOL)p_shiftOn;
+- (NSData *)p_applyModifiersToBytes:(NSData *)data;
+- (void)p_onTextMessage:(NSString *)text;
+- (void)p_scheduleReconnect;
+@end
+
 @implementation AirTerminal {
     UITextView *_text;
     NSURLSession *_session;
@@ -51,6 +67,11 @@ static NSString *StripANSI(NSString *s) {
     /// 同 `AirScreen`：**事件回调是当属性传下来的** ✓（键名就是事件名 ✓）。
     KuiklyRenderCallback _statusCallback;
     KuiklyRenderCallback _modifiersCallback;
+    // ── 粘滞修饰键（与 Android 同一套状态机 ✓，见 `AirTerminalRenderView.kt` ✓）──
+    // 两套标志各管一件事 ✓：`active` 是"这一次管用" ✓、`locked` 是"一直管用" ✓。
+    // `consumeSticky()` 只清 active ✓ ⇒ 锁定过的不会被一次按键吃掉 ✓。
+    BOOL _ctrlActive, _altActive, _shiftActive;
+    BOOL _ctrlLocked, _altLocked, _shiftLocked;
 }
 
 - (instancetype)init {
@@ -113,8 +134,10 @@ static NSString *StripANSI(NSString *s) {
         const uint8_t seq[] = {0x02, '['};
         [self p_sendBytes:seq length:sizeof(seq)];
     } else if ([method isEqualToString:@"modifier"]) {
-        // ⚠️ **粘滞修饰键这一版没做** ✗ —— 如实回一句状态，别让页面以为生效了 ✓。
-        [self p_status:[NSString stringWithFormat:@"iOS 版暂不支持粘滞修饰键（%@）", name ?: @""]];
+        // 粘滞修饰键（2026-09-30 补 ✓）——
+        // ⚠️ 原来这里回的是"**暂不支持**" ✗✓：而 `CTRL/ALT/SHIFT` 那排键**就摆在界面上** ✓，
+        //    按了却什么都不发生 ✓ ⇒ 又一处"**界面在撒谎**" ✗（与触摸那处同病 ✓）。
+        [self p_toggleModifier:name mode:(arg[@"mode"] ?: @"tap")];
     }
     if (callback) callback(@{});
 }
@@ -135,6 +158,13 @@ static NSString *StripANSI(NSString *s) {
             @"ctrlc": [NSData dataWithBytes:(const uint8_t[]){0x03} length:1],
         };
     });
+    // ⚠️ **Shift+Tab 是特例** ✗✓：它不是"TAB 加个 Shift 标志"，而是**换一个序列**
+    //    （`ESC [ Z` ✓，终端界的反向制表 ✓ —— Android 那边也有这条 ✓）。
+    if ([name.lowercaseString isEqualToString:@"tab"] && [self p_shiftOn]) {
+        const uint8_t rev[] = {0x1B, '[', 'Z'};
+        [self p_sendBytes:rev length:sizeof(rev)];
+        return;
+    }
     NSData *bytes = map[name.lowercaseString];
     if (bytes) {
         [_ws sendMessage:[[NSURLSessionWebSocketMessage alloc] initWithData:bytes]
@@ -151,7 +181,10 @@ static NSString *StripANSI(NSString *s) {
 
 - (void)p_sendBytes:(const uint8_t *)bytes length:(NSUInteger)len {
     if (_ws == nil) return;
-    NSData *d = [NSData dataWithBytes:bytes length:len];
+    NSData *raw = [NSData dataWithBytes:bytes length:len];
+    // 修饰键在这里生效 ✓（`key` 与键盘打字**共用这一条出口** ✓ ⇒ 一处接上，两处都生效 ✓）
+    NSData *d = [self p_applyModifiersToBytes:raw];
+    if (d != raw) [self p_consumeSticky];     // 一次性修饰键用完即清 ✓（锁定的保持 ✓）
     [_ws sendMessage:[[NSURLSessionWebSocketMessage alloc] initWithData:d]
    completionHandler:^(NSError *e) { if (e) [self p_status:[NSString stringWithFormat:@"发送失败：%@", e.localizedDescription]]; }];
 }
@@ -177,7 +210,17 @@ static NSString *StripANSI(NSString *s) {
     }
     // 事件回调（键名即事件名）—— 与 `AirScreen` 同一套机制，那边注释更详细。
     if ([propKey isEqualToString:@"status"])         { _statusCallback = propValue; return; }
-    if ([propKey isEqualToString:@"modifiers"])      { _modifiersCallback = propValue; return; }
+    if ([propKey isEqualToString:@"modifiers"]) {
+        _modifiersCallback = propValue;
+        // ⚠️⚠️ **回调一到就补发当前状态** ✗✓（2026-09-30 修 ✓，与 Android 的
+        //    `lastCapability` 重放是同一条道理 ✓）：
+        // 属性是**一个一个、顺序不保证**地设下来的 ✓ ⇒ 视图很可能在**回调还没到**时
+        // 就已经改过状态了 ✓（我实测就撞上：启动时锁定 CTRL ✓，可那一刻回调还是 nil ✗
+        // ⇒ 页面那边**灯不亮** ✓）。而且 Kuikly 会**复用视图** ✓ ⇒ 复用后会拿到**新回调** ✓，
+        // 不重放的话页面显示的还是**上一轮的状态** ✗。
+        [self p_notifyModifiers];
+        return;
+    }
     if ([propKey isEqualToString:@"host"])        _host = [propValue description];
     else if ([propKey isEqualToString:@"port"])   _port = [propValue integerValue];
     else if ([propKey isEqualToString:@"deviceId"]) _deviceId = [propValue description];
@@ -281,6 +324,78 @@ static NSString *StripANSI(NSString *s) {
     dispatch_block_t fire = ^{ cb(@{@"text": text ?: @""}); };
     // ⚠️ 必须发在 Kuikly 的 context 线程上 ✓（主线程、后台线程都不行 ✓）。
     [KuiklyRenderThreadManager performOnContextQueueWithTask:fire delay:0];
+}
+
+#pragma mark - 粘滞修饰键（照 Android 的状态机 ✓）
+
+/// 轻点 = 一次性 ✓；长按 = 锁定 ✓（`mode == "lock"` ✓）。与 Android 逐字一致 ✓。
+- (void)p_toggleModifier:(NSString *)name mode:(NSString *)mode {
+    BOOL lock = [mode isEqualToString:@"lock"];
+    NSString *n = name.lowercaseString ?: @"";
+    if ([n isEqualToString:@"ctrl"]) {
+        _ctrlLocked = lock ? !_ctrlLocked : NO;
+        _ctrlActive = _ctrlLocked || !_ctrlActive;
+    } else if ([n isEqualToString:@"alt"]) {
+        _altLocked = lock ? !_altLocked : NO;
+        _altActive = _altLocked || !_altActive;
+    } else if ([n isEqualToString:@"shift"]) {
+        _shiftLocked = lock ? !_shiftLocked : NO;
+        _shiftActive = _shiftLocked || !_shiftActive;
+    } else {
+        return;
+    }
+    [self p_notifyModifiers];
+}
+
+/// 一次性修饰键**用过即清** ✓；锁定过的保持 ✓（同 Android 的 `consumeSticky` ✓）。
+- (void)p_consumeSticky {
+    if (!_ctrlLocked) _ctrlActive = NO;
+    if (!_altLocked) _altActive = NO;
+    if (!_shiftLocked) _shiftActive = NO;
+    [self p_notifyModifiers];
+}
+
+- (BOOL)p_ctrlOn  { return _ctrlActive  || _ctrlLocked;  }
+- (BOOL)p_altOn   { return _altActive   || _altLocked;   }
+- (BOOL)p_shiftOn { return _shiftActive || _shiftLocked; }
+
+/// 回传状态给页面 ✓（页面据此**高亮**那几个键 ✓）—— 原生侧才是权威 ✓。
+- (void)p_notifyModifiers {
+    KuiklyRenderCallback cb = _modifiersCallback;
+    if (cb == nil) return;
+    NSDictionary *state = @{@"ctrl": @([self p_ctrlOn]), @"alt": @([self p_altOn]), @"shift": @([self p_shiftOn])};
+    [KuiklyRenderThreadManager performOnContextQueueWithTask:^{ cb(state); } delay:0];
+}
+
+/// **把修饰键应用到要发的字节上** ✓。
+///
+/// ⚠️ 三种键各有各的规矩 ✗✓（不是简单拼一起 ✓）：
+///   · **Ctrl ＋ 字母 ⇒ 控制字符** ✓（`Ctrl+A` = 0x01、`Ctrl+C` = 0x03 ✓ —— 终端的根本约定 ✓）；
+///   · **Alt ⇒ 前缀一个 ESC** ✓（终端界通行做法 ✓，即 meta 键 ✓）；
+///   · **Shift ⇒ 不硬改字节** ✓（软键盘本来就会给出大写 ✓；硬改会把中文与多字节序列弄坏 ✗）。
+/// ⇒ 这里**只动 Ctrl 和 Alt** ✓，Shift 只回传状态给页面 ✓（与 Android 一致 ✓）。
+- (NSData *)p_applyModifiersToBytes:(NSData *)data {
+    if (data.length == 0) return data;
+    if (![self p_ctrlOn] && ![self p_altOn]) return data;
+
+    NSMutableData *out = [NSMutableData data];
+    if ([self p_altOn]) [out appendBytes:(const uint8_t[]){0x1B} length:1];
+    const uint8_t *b = data.bytes;
+    for (NSUInteger i = 0; i < data.length; i++) {
+        uint8_t c = b[i];
+        if ([self p_ctrlOn]) {
+            // ⚠️ **只对 ASCII 字母转** ✓ —— 对多字节 UTF-8 的首字节去 `& 0x1F` 会把它彻底弄坏 ✗✓
+            if (c >= 'a' && c <= 'z') c = (uint8_t)(c - 'a' + 1);
+            else if (c >= 'A' && c <= 'Z') c = (uint8_t)(c - 'A' + 1);
+            else if (c == '[')  c = 0x1B;
+            else if (c == '\\') c = 0x1C;
+            else if (c == ']')  c = 0x1D;
+            else if (c == '^')  c = 0x1E;
+            else if (c == '_')  c = 0x1F;
+        }
+        [out appendBytes:&c length:1];
+    }
+    return out;
 }
 
 - (void)dealloc { [self p_closeSocket]; }
