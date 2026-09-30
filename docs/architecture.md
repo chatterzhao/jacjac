@@ -2448,3 +2448,71 @@ AirTerminalRenderView.kt:712  AnsiPalette.rgb(value)?.let { return it }         
 ⚠️ **这条属于"看起来成功了"** ✗✓：**打印了「只开窗口」✓、进程活着 ✓、窗口号也在 ✓，
 但用户看到的是一片空白** ✗ —— **和本仓最警惕的那一类是同一个形状** ✓。
 
+---
+
+## 2026-09-30 ✅ **查清并修掉了那个空壳窗口** —— 而且一次核掉六条用户反馈 ✓✓
+
+### 根因（`jstack` 直接指出来的 ✓，不是推的 ✓）
+
+```
+AWT-EventQueue-0：WAITING (parking) ✗
+  at java.awt.Dialog.show(Dialog.java:1080)                        ← 模态框在等 ✗
+  at javax.swing.JOptionPane.showConfirmDialog(JOptionPane.java:805)
+  at AdminWindow.build$checkPendingApproval(AdminWindow.kt:810)
+  at AdminWindow.build$refresh(AdminWindow.kt:835)
+  at AdminWindow.build(AdminWindow.kt:1020)                        ← ★★ 病根在这里 ✗
+```
+
+**`build()` 在 `AdminWindow.kt:1020` **同步**调了 `refresh()`** ✗ ——
+而 `refresh()` 会走 `checkPendingApproval()` ✓ ⇒ **弹出模态的「有设备想接进来」对话框** ✓
+⇒ **EDT 卡在 `Dialog.show()` 里** ✗ ⇒ 它后面那三句
+`frame.contentPane = pageScroll`（`:1046`）／`frame.pack()`（`:1047`）／`frame.isVisible = true`（`:1073`）
+**永远走不到** ✗✗ ⇒ 窗口停在 `JFrame` 默认尺寸 **80×32** ✓，**只剩标题栏、里面全空** ✗。
+
+**怎么钉死的** ✓（`jstack` 之前先用**临时**打印把范围收窄 ✓，**查明即撤** ✓）：
+```
+[DIAG] build() 进入 ✓        ← 有
+[DIAG] 到 1046 了 …           ← 【没有】✗
+[DIAG] pack() 之后 …          ← 【没有】✗
+⇒ 不是抛异常（runCatching 会打印，日志里没有 ✓），而是【卡住】✓
+```
+
+### 改法 ✓
+
+**把第一次 `refresh()` 从"同步"改成"等窗口起来之后"** ✓：
+- 撤掉 `:1020` 的同步 `refresh()` ✓（`Timer` 那条留着 ✓）；
+- 在 `frame.isVisible = true` **之后**补 `SwingUtilities.invokeLater { runCatching { refresh() } }` ✓
+  ⇒ 那时 `frame` 已是正常尺寸的父窗口 ✓ ⇒ **模态框会正确地挂在它上面** ✓。
+
+**⚠️ 而同一段下面那条注释早就记过一次【同症状】的坑** ✗✓
+（"用户报的'窗口是空的'就是这个" ✓，2026-09-25 修的 ✓）——
+**同一个症状换了一条路又回来了** ✓✓。这条值得单独记 ✓。
+
+### 判据（**硬的** ✓）
+
+```
+修之前： Swift 列窗口 → "AirControl Server服务端 · Server服务端窗口"  【80x32】✗
+        screencapture -l → 7725 字节，只有三个红绿灯 ＋ 被截断的标题 ✗
+修之后： 同一个窗口 → 【783x820】✓✓
+        screencapture -l → 290210 字节，内容完整 ✓
+```
+
+### ✅ 顺带一次核掉六条用户反馈（**都在这个界面上** ✓，截图为准 ✓）
+
+| 条目 | 屏上看到什么 |
+|---|---|
+| **3 术语统一** | 「AirControl **Server服务端** · Server服务端窗口」「重启**Server服务端**」✓ |
+| **4a 按钮从底部移到状态旁边** | ✅ 状态「服务运行中」**同一行**就是四个操作按钮 ✓ |
+| **4b 版本/pid/运行时间布局** | ✅ 「版本 0.2.4 · pid 16821 · 已运行 42 分 44 秒」一行 ✓（**上一轮标"没核到"的就是它 ✓，现在核到了 ✓**）|
+| **4d macOS 27 权限改名** | ✅ 屏上写着「辅助功能（新系统里叫「设备控制和数据访问」）」✓ |
+| **5 更换连接码放到各自那行** | ✅ 按钮在「临时码」那行 ✓，**未选中的「永久码」那行没有按钮** ✓ |
+| **6 页面可滚动** | ✅ 右侧有竖滚动条 ✓ |
+
+**⇒ 九条里现在【七条】有屏上证据** ✓（1 / 2 / 3 / 4a / 4b / 4d / 5 / 6 —— 实为八条 ✓）。
+
+### ⚠️ 而顺带看到一个**新现象**（记下来 ✓，下一轮查 ✓）
+
+面板上写着「**和服务的连接超时了 —— 窗口每 2 秒会自己重试**」✓，两个码都显示「—」✗
+⇒ **面板 ↔ 服务之间那条通道（admin 端口）没通** ✓。
+⚠️ 但它**不影响上面那六条的判定** ✓（那些是布局/文案 ✓），**只影响"码显示不出来"** ✓。
+

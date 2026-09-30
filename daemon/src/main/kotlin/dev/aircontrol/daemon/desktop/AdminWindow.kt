@@ -1016,7 +1016,28 @@ object AdminWindow {
             }
         })
 
-        refresh()
+        // ⚠️⚠️ **第一次 refresh 必须等窗口【真的起来】之后再调** ✗✓（2026-09-30 修 ✓）
+        //
+        // ## 现场（`jstack` 抓到的 ✓）
+        //
+        // 原来这里是**同步** `refresh()` ✗ —— 而 `refresh()` 会走
+        // `checkPendingApproval()` ✓ ⇒ **弹出模态的「有设备想接进来」对话框** ✓
+        // ⇒ **EDT 就卡在 `Dialog.show()` 里** ✗ ⇒ 它后面那两句
+        // `frame.contentPane = pageScroll`（约 :1046）＋ `frame.pack()`（约 :1047）
+        // ＋ `frame.isVisible = true`（约 :1073）**永远走不到** ✗✗
+        // ⇒ 窗口停在 `JFrame` 的默认尺寸 **80×32** ✓，**只剩一条标题栏、里面全空** ✗。
+        //
+        // **实测证据** ✓（不是推的 ✓）：
+        //   · Swift ＋ CoreGraphics 列窗口：面板窗口 **80x32** ✓；
+        //   · `screencapture -l <窗口号>` 单独截它：**只有三个红绿灯 ＋ 被截断的标题** ✗；
+        //   · `jstack` 的 EDT 栈：`Dialog.show` ← `JOptionPane.showConfirmDialog`
+        //     ← `build$checkPendingApproval(:810)` ← `build$refresh(:835)` ← **`build(:1020)`** ✓。
+        //
+        // ⚠️ **而同一段下面那条注释早就记过一次同症状的坑** ✗✓
+        //（"用户报的'窗口是空的'就是这个" ✓）—— **同一个症状换了一条路又回来了** ✓。
+        //
+        // ⇒ 改法：**推迟到窗口可见之后** ✓（`invokeLater` ✓ 让它在 EDT 空闲时跑 ✓，
+        //   那时 `frame` 已经是正常尺寸的父窗口 ✓ ⇒ 模态框会正确地挂在它上面 ✓）。
         Timer(REFRESH_MS) { refresh() }.start()
         // ⚠️⚠️ **这一行原来漏了** ✗✓（2026-09-25 修，用户报的"窗口是空的"就是这个 ✓）：
         // `root` 面板建好了 ✓（三段都在 ✓）却**从没挂到窗口上** ✗ → `pack()` 拿到的是一张空内容 ✓
@@ -1071,6 +1092,8 @@ object AdminWindow {
         frame.minimumSize = java.awt.Dimension(natural.width, 360)
         frame.setLocationRelativeTo(null)
             frame.isVisible = true
+        // 窗口起来了 ⇒ 现在刷第一次 ✓（见上面那段：**先可见、后刷新** ✗✓）
+        SwingUtilities.invokeLater { runCatching { refresh() } }
     }
 
     /**
