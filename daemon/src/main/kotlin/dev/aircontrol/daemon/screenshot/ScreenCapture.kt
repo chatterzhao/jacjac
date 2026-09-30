@@ -100,7 +100,40 @@ object ScreenCapture {
                     System.err.println("[daemon] 截图初始化失败（不影响终端）：$it")
                 }
             }
-        }.get()
+        }.let { f ->
+            // ⚠️⚠️ **这里必须【带超时】等** ✗✓（2026-09-30 修，`jstack` 抓到的 ✓）
+            //
+            // ## 现场（实测 ✓）
+            //
+            // 起一个新实例，它**半天不写 `local-token`、HTTP 端口也不答** ✗。
+            // `jstack` 直接指出卡在哪 ✓：
+            // ```
+            // "main" WAITING (parking)
+            //   at java.util.concurrent.CompletableFuture.get(CompletableFuture.java:2072)
+            //   at ScreenCapture.warmUp(ScreenCapture.kt:103)   ← 就是这一行 ✗
+            //   at MainKt.main(Main.kt:4350)
+            // ```
+            // ⇒ **采集预热一旦不返回，`main()` 就永远卡住** ✗ ⇒ **整个执行端起不来** ✓
+            //（不是"屏幕功能坏"，是**连带终端、命令、审批全都用不了** ✗✗）。
+            //
+            // ⚠️ 而**同一份代码别处早就学会兜这个了** ✓ —— 日志里那句
+            // 「采集调用挂住了（超过 20 秒没返回）」✓ 就是；**只有 `warmUp()` 这处漏了** ✗。
+            //
+            // ⇒ 改成**带超时** ✓：超时就当"采集不可用" ✓ ——
+            //   和上面那条 headless 分支**同一个处理方式** ✓（说清楚原因、别的功能照常 ✓）。
+            //   宁可屏幕功能不可用，也不能让执行端起不来 ✓。
+            runCatching { f.get(20, java.util.concurrent.TimeUnit.SECONDS) }
+                .onFailure { e ->
+                    if (e is java.util.concurrent.TimeoutException) {
+                        System.err.println("[daemon] ⚠️ 屏幕采集预热超过 20 秒没返回 —— 当作【采集不可用】✓")
+                        System.err.println("[daemon]   终端、命令、会话、审批都不受影响，照常能用 ✓。")
+                        System.err.println("[daemon]   常见原因：这台机器没有图形界面、或屏幕录制权限没给到位 ✓。")
+                        headlessDetected = true
+                    } else {
+                        System.err.println("[daemon] 屏幕采集预热异常（不影响终端）：$e")
+                    }
+                }
+        }
     }
 
     fun capturePngBase64(): String {
