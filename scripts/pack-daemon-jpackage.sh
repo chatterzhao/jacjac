@@ -328,7 +328,7 @@ if [ -n "${APP_DIR:-}" ] && [ -n "${VENDOR_DIR:-}" ] && command -v codesign >/de
     if [ "$sign_id" = "-" ]; then
         echo "    签名：ad-hoc（没找到自签名证书 ⇒ 重建之后 macOS 会认成新程序，录屏授权要重给 ✓）"
     else
-        echo "    签名：$sign_id（自签名 ✓ 重建/升级不用重新授权 ✓）"
+        echo "    签名：${sign_id}（自签名 ✓ 重建/升级不用重新授权 ✓）"
     fi
     if codesign --force --deep --sign "$sign_id" "$APP_DIR" >/dev/null 2>&1; then
         if codesign --verify --deep --strict "$APP_DIR" >/dev/null 2>&1; then
