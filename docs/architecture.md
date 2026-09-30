@@ -2248,3 +2248,75 @@ onMainThread {
 **⇒ 教训（记在最显眼处）** ✗✓：**"全仓搜不到"这句话要说出口，先确认自己搜的是不是全仓** ✓ ——
 我上一条只搜了一个模块目录 ✓，就把结论写成了"整条路径不存在" ✗。
 
+---
+
+## 2026-09-30 ⚠️ **跑偏清单该更新了**（逐条核查过 ✓ —— **清单本身已经过时** ✗✓）
+
+任务描述里挂着一张「跑偏清单 —— 已建共有层，尚未接完」✗。
+这一轮**逐条去看代码**（不是看记忆 ✗ —— 上一轮刚吃过这个亏 ✓），结果是：
+**四条里两条【早就做完了】✗✓、一条【有意不做】✓、一条【做完了一半】** ✓。
+
+### ① iOS `AirScreen.m`：帧解析改 `ScreenProtocol`、连接改 `ScreenChannel` —— ✅ **做完了**
+
+证据（`AirScreen.m` ✓）：
+```
+:7     /// 这个视图【不再自己开 socket】✗：连 URL、握手、收帧、解帧、重连全在 ScreenChannel（Kotlin ✓）
+:11    SharedScreenChannel *_channel;
+:83    [SharedScreenTap.shared …]                       ← 几何在共有层 ✓
+:105   [SharedScreenInputMessages shared] clickNx:…      ← 三种输入消息在共有层 ✓
+:218   _channel = [[SharedScreenChannel alloc] …]        ← 连接在共有层 ✓
+:274   共有层已经解好帧了 ✓（大端、JSON 头、块 全在 ScreenProtocol ✓，有单测）
+:290   现在只调 ScreenProtocol.parse ✓ —— 与执行端 pack() 逐字对齐 ✓
+```
+⚠️ 而它自己第 81 行的注释就是这条路的教训 ✓：
+> **而我【没先找】就自己写了一份 `ScreenGeometry`** ✗ ⇒ **又造了一个重复** ✗✓
+
+### ② iOS `AirTerminal.m`：转义剥离/行缓冲/Ctrl 映射/修饰键状态机 —— ✅ **也做完了**
+
+证据（`AirTerminal.m` ✓）：
+```
+:19    /// 转义剥离 ✓、行缓冲 ✓、UTF-8 跨帧 ✓、回车覆写 ✓ 全在 TerminalBuffer（Kotlin ✓）
+:22    SharedTerminalBuffer *_buffer;
+:27    /// 轻点一次性 ✓、长按锁定 ✓、用过即清 ✓ —— 全在 StickyModifiers（Kotlin ✓），有单测钉着
+:29    SharedStickyModifiers *_mods;
+:105   [SharedTerminalKeys.shared bytesName:… appCursorKeys:_buffer.appCursorKeys]   ← Ctrl 映射 ✓
+:254   for (SharedTerminalStylesStyledRun *run in self->_buffer.styledRuns)          ← 样式 ✓
+:283   [SharedAnsiPalette.shared rgbIndex:idx]                                       ← 调色板 ✓
+```
+⇒ **连 ANSI 渲染模型那一半都接了** ✓（`TerminalStyles` ✓）。
+
+### ③ Android 同样改、删掉重复 —— ⚠️ **有意只做了一半**（**这是决定，不是欠账** ✓）
+
+Android 的终端**仍然是 vendored 的 Termux 模拟器** ✓（屏幕模型 / 样式编码 / 按键表 ✓）——
+**这是 2026-09 定下的路子：只共有能共有的** ✓（重写一个完整终端模拟器是另一笔大账 ✓）。
+
+**已经共有的** ✓：
+```
+AirTerminalRenderView.kt:196  private val mods = dev.aircontrol.app.terminal.StickyModifiers()  ← 与 iOS 同一个 ✓
+AirTerminalRenderView.kt:712  AnsiPalette.rgb(value)?.let { return it }                         ← 索引色已收共有层 ✓
+```
+**有意没共有的（而且注释说清了为什么 ✓）** ✓：
+```
+:195  /// `com.termux.terminal.KeyHandler` 自己那套位 ✓（那是【库的契约】✓，不是我们的逻辑 ✓）
+:220  /// …而 KeyHandler 要的是它自己那一套（KeyHandler.java:59~61 ✓）
+```
+⇒ **`KeyHandler` 的位掩码是 Termux 的接口约定** ✓，**映射那几行本身就是"和库对接"的代码** ✓
+（**属于平台侧本来就该有的东西** ✓）。
+
+### ④ 终端 ANSI 渲染模型收进共有层 —— ✅ **iOS 侧做完了**；Android 侧见 ③
+
+`TerminalStyles`（共有层 ✓）提供 `trueColor` / `isTrueColor` / `apply` / `split` ✓，
+`AnsiPalette` 提供 `rgb` / `rgbOf` / `red` / `green` / `blue` ✓ —— **iOS 两者都在用** ✓。
+
+### ⇒ **那么【真正】还没收拢的是什么** ✗
+
+**不是上面四条** ✗ —— 是 **`Bridge` ＋ 宿主手动注册** 那个模式 ✓
+（见本文件上一节 ✓）：`ScanBridge` / `ImageBridge` / `UploadBridge` ✓。
+**它们现在三端都注册了** ✓（风险已降 ✓），但**官方的 Module 在那里确实更好** ✓
+（**iOS 靠类名动态创建 ⇒ 少了类【是响的】✗，而不是 `nil` 静默跳过** ✗✓）。
+⇒ **"该收拢、不紧急"** ✓。
+
+⚠️ **教训** ✗✓：**清单也会过期** ✓ —— 而且**过期的清单比没有清单更坏** ✗
+（它会让后面每一轮都去做已经做完的事 ✓，或者**绕开真正剩下的那件事** ✗）。
+⇒ **办法：清单每条都带上【判据】（哪个文件哪一行 ✓），而不是一句"待接"** ✗✓。
+
