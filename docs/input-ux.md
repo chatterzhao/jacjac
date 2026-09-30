@@ -448,3 +448,118 @@ RustDesk Client客户端有个特判 ✓：输入 `(` `[` `{` `"` `《` 这类**
 所以横屏下的优先级是：**画面 > 输入行 > 屏幕区键行 > 终端键行** ✓
 —— **终端本身看得见、用手机键盘也能打字** ⇒ 横屏下把它的键行让出去是**有意为之** ✓，
 **不是 bug**（省得以后有人再追一遍）。
+
+---
+
+## 十三、RustDesk 更深一层的五条（**2026-09-30 源码级复核** ✓，用户点名"他们的交互逻辑应该打磨好的" ✓）
+
+来源 ✓：`references/rustdesk`（主仓库那边忽略的目录 ✓）——
+`src/flutter_ffi.rs`（客户端↔服务端的消息契约 ✓）、`src/server/input_service.rs`（注入 ＋ 光标跟踪 ✓）、
+`libs/enigo`（跨平台注入 ✓）。
+⚠️ **Flutter 客户端（Dart）没检出** ✗ ⇒ 下面讲的是**协议与服务端那半边** ✓
+（**而"手指怎么算"那半在 Flutter 里** ✓，这份文档第一节已经抄过了 ✓）。
+
+### 1. ⭐ 光标模式＝**相对鼠标模式**，而且有一份**写死的消息契约** ✓✓
+
+`flutter_ffi.rs:1884` 起那段 doc comment 值得整段照抄思路 ✓：
+
+| 规矩 | 内容 |
+|---|---|
+| **模式权威在客户端** ✓ | 「Flutter 的 `InputModel` 是相对鼠标模式激活/停用的**权威**」✓；**服务端只消费转发来的增量、跟踪处理状态，【不控制】模式** ✓ |
+| **停用标记【纯本地】** ✓✓ | `{"relative_mouse_mode":"0"}` **永不转发** ✓ —— 客户端自己拿它重置光标可见性／指针锁 ✓；**服务端不依赖它、也不该指望收到它** ✓ |
+| **激活标记必须是"安全空操作"** ✓✓ | 必须是 `{"relative_mouse_mode":"1","type":"move_relative","x":"0","y":"0"}` ✓ —— **`type` 不对、或者 `x`/`y` 非零，就【丢掉】** ✗✓（**防的是"激活那一下顺手把光标挪走"** ✗） |
+| **先校验、后置状态** ✓ | 注释原话：*validate BEFORE setting state to avoid desync* ✓ |
+| **那个字段只许出现在标记上** ✗ | 「`relative_mouse_mode` 只出现在激活/停用标记里，**绝不出现在普通指针事件上**（move／button／scroll）」✓ —— 否则会被下面的 early-return **静默丢掉** ✗✓ |
+| **向前兼容** ✓ | `"1" \| "Y" \| "on"` 都算激活 ✓（**和它那个 `kOptionTouchMode` 存 `'Y'/'N'` 是一致的** ✓） |
+
+### 2. ⭐⭐ 服务端**夹紧增量**，而且**移完回读真实位置** ✓✓
+
+`input_service.rs:1177`：
+```rust
+const MAX_RELATIVE_MOUSE_DELTA: i32 = 10000;
+let dx = evt.x.clamp(-MAX_RELATIVE_MOUSE_DELTA, MAX_RELATIVE_MOUSE_DELTA);
+let dy = evt.y.clamp(-MAX_RELATIVE_MOUSE_DELTA, MAX_RELATIVE_MOUSE_DELTA);
+en.mouse_move_relative(dx, dy);
+// ★ 移完之后【回读真实光标位置】用来跟踪 ✓
+if let Some((x, y)) = crate::get_cursor_pos() { *LATEST_PEER_INPUT_CURSOR.lock().unwrap() = Input { conn, time, x, y }; }
+```
+⇒ **两条** ✓：**① 夹紧**（**防一次巨型跳跃** ✗）；**② 回读**（**别假设"我发多少它就走多少"** ✗ —— 系统会加速／夹边界 ✓）。
+
+### 3. ⭐⭐⭐ **远端光标位置要回传**，而且带一个**300ms 排除窗口** ✓✓✓
+
+`run_pos`（`:355`）：
+```rust
+if state.is_moved(x, y) {                       // ① 变化检测：没动就不发 ✓
+    msg_out.set_cursor_position(CursorPosition { x, y, ..Default::default() });
+    let exclude = {                             // ② 排除窗口
+        let now = get_time();
+        let lock = LATEST_PEER_INPUT_CURSOR.lock().unwrap();
+        if now - lock.time < 300 { lock.conn } else { 0 }
+    };
+    sp.send_without(msg_out, exclude);          //   ★ 刚注入过输入的那个连接【不回传】
+}
+state.cursor_pos = (x, y);
+sp.snapshot(|sps| { … send … })?;               // ③ 新连上的，【立刻】拿到当前光标位置 ✓
+```
+**为什么要 ②** ✓：**那个客户端刚把光标放过去、它自己知道在哪** ✓ ——
+**回传反而会让"它本地画的那个远端光标"和真实位置打架** ✗✓。
+**为什么要 ③** ✓：**否则新连上的客户端，远端光标是瞎的** ✗（**光标模式下这是致命的** ✗）。
+配套常量 ✓：`MOUSE_MOVE_PROTECTION_TIMEOUT = 1000ms` ✓、`MOUSE_ACTIVE_DISTANCE = 5px` ✓。
+
+### 4. ⭐⭐⭐ "让本机用户优先"那个功能，**被他们自己关掉了** ✗✓（**这条最值钱** ✓）
+
+`input_service.rs:996`：
+```rust
+fn active_mouse_(_conn: i32) -> bool {
+    true
+    /* this method is buggy (not working on macOS, making fast moving mouse event discarded here)
+       and added latency (this is blocking way, must do i...) */
+}
+```
+**原意是"被控端的本机用户，优先级高于远端"** ✓（听起来完全正确 ✓）—— **但实测两条** ✗：
+**① 在 macOS 上它会【把快速移动的事件丢掉】** ✗；**② 它是阻塞式调用，会【加延迟】** ✗
+⇒ **于是他们把它整个关掉** ✓✓ —— **只在注释里留下这段"为什么不用"** ✓。
+
+> **⇒ 对我们的意义** ✓：**我们要是哪天想加"本机用户优先"，先回来读这一条** ✗✓ ——
+> **别重新踩一遍：在 macOS 上它会吃掉快速移动、还加延迟** ✓。
+
+### 5. 其它两条小但有用 ✓
+
+- **`MOUSE_TYPE_TRACKPAD` 是独立类型** ✓（**触控板手势与鼠标事件分开** ✓，不混成一个）；
+- **`MOUSE_TYPE_*` / `MOUSE_BUTTON_*` 走位掩码** ✓（`mask |= buttons << 3` ✓）——
+  **一个整数装下"类型 ＋ 按键"** ✓（省协议字段 ✓；**但我们已经在用 JSON 了，不必照抄** ✗）。
+
+---
+
+## 十四、⚠️⚠️ 顺带查出来的**真缺口**：iOS 的 `hrv_callWithMethod` 是**空实现** ✗✗
+
+**怎么发现的** ✗：追"光标模式在 iOS 上到底走不走得通" ✓ —— 一路查到
+`AirScreen.kt:105 renderView?.callMethod("inputMode", """{"cursor":…}""")` ✓（共有层往原生递 ✓），
+然后看两边的接收端 ✓：
+
+| | Android `AirScreenRenderView.kt:336` | iOS `AirScreen.m:196` |
+|---|---|---|
+| `inputMode` | ✅ `cursorMode = …` ✓ | ❌ **没有** ✗ |
+| `keyframe` | ✅ `sendKeyframe()` ✓ | ❌ **没有** ✗ |
+| `screen-permission` | ✅ 发控制帧去开设置页 ✓（注释：「采集缺权限时**用户唯一的出路**」✗）| ❌ **没有** ✗ |
+
+而 iOS 那个方法**长这样** ✗✓：
+```objc
+- (void)hrv_callWithMethod:(NSString *)method params:(NSString *)params callback:(KuiklyRenderCallback)callback {
+    if (callback) callback(@{});
+}                          // ★ 谁来都忽略 —— 静默无效 ✗✗
+```
+
+**⇒ 后果** ✓：
+- **iOS 上切到「光标」模式＝什么都不发生** ✗（**界面会显示"拖动 = 移动光标"，而实际还是触摸那套** ✗✓）；
+- **iOS 上「请求关键帧」无效** ✗；
+- **iOS 上"请 Server服务端打开屏幕录制设置页"无效** ✗ —— **而那是采集缺权限时用户唯一的出路** ✗✓
+  （**与第 7 条②是同一件事的另一面** ✓）。
+
+**⚠️ 这条要按本仓那条老规矩处理** ✗✓：**"搬了就必须接上"** ✓ ——
+**共有层已经会递这三个方法了** ✓，**Android 也接了** ✓，**只有 iOS 那端是空的** ✗。
+**修法就是照 Android 那三条补上** ✓（`inputMode` → 一个 `_cursorMode` 布尔 ✓；
+`keyframe` → 走 `ScreenChannel` 发 `{"type":"keyframe"}` ✓；
+`screen-permission` → 发一条控制帧 ✓）。
+**⇒ 下一轮做，并在真机上验"光标模式下拖动 = 远端光标动"** ✓。
+
