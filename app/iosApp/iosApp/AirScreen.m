@@ -228,17 +228,17 @@
         // 页面上「说明块」和「画面视图」是**二选一**的 ✓
         //（`ConsolePage` 里那个 `vif({ !ctx.screenHasFrame })` ✓ —— 原生 View 会盖住 Kuikly ✓），
         // 而**切过去的那条信号**就是 `AirScreenEvent.FRAME_ARRIVED` ✓：
-        //     const val FRAME_ARRIVED = "\u0001第一帧"    // 首字符是控制符，故意的
+        //     const val FRAME_ARRIVED = "画面已到"    // 原来是 "\u0001第一帧"，控制符过不了 JSON，已改
         // Android 侧收到首帧就 `notifyStatus(FRAME_ARRIVED)` ✓；
         // 我这边**一个事件都没发** ✗ ⇒ 页面一直停在"画面还没来" ✓ ⇒ **画面永远是黑的** ✗✓
         //（实测：执行端明明推了 20 帧 ✓，界面上却写着"一帧都没送过来" ✓）。
         // ⚠️ 只在**首帧**发一次 ✓（每帧都发就是白刷事件通道 ✓）。
         if (!self->_reportedFirstFrame) {
             self->_reportedFirstFrame = YES;
-            // ⚠️ **不能写成 @"\u0001第一帧"** -- ObjC 编译器直接报
-            // "universal character name refers to a control character"（控制字符不许出现在字面量里）。
-            // 用 %C 把那个控制符构造出来 ✓（与 Kotlin 那边 `"\u0001第一帧"` 拼出来的**是同一个串** ✓）。
-            [self p_fireStatus:[NSString stringWithFormat:@"%C第一帧", (unichar)0x0001]];
+            // ⚠️ 这里**必须与 Kotlin 的 `AirScreenEvent.FRAME_ARRIVED` 一字不差** ✓。
+            // 曾经写成 `%C` 拼一个控制符 ✗ —— 那个控制符**过不了 JSON** ✗ ⇒
+            // 页面上的精确比较永远不成立 ✓（实测：反而把"第一帧"三个字显示到了顶栏 ✓）。
+            [self p_fireStatus:@"画面已到"];
         }
     });
 }
