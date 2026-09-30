@@ -1079,7 +1079,8 @@ class DaemonServer(
                         //（防的是**永久码被爆破** ✗）—— 按新策略这条路**不再拦** ✓，剩下的防线是
                         // **限流** ✓（`AuthThrottle` ✓：同一来源连续试错会被拒并给出等待时间 ✓）。
                         // 一次性码仍然**每次都问** ✓（它本来就是"当面给的一次机会" ✓）。
-                        val approved = if (!pin.isOneTime && permApprovedCode == pin.code) true else gate.requestApproval(who) { name ->
+                        val approved = if (!permNeedsApproval(pin.isOneTime, pin.code, permApprovedCode)) true
+                        else gate.requestApproval(who) { name ->
                             if (PairingGate.hasTerminal()) {
                                 println()
                                 println("[daemon] ──────────────────────────────────────────────")
@@ -1254,7 +1255,7 @@ class DaemonServer(
         // 用户原话：「**永久码就不要同意就直接连接** ✓，**一次性的就每次连接都要同意** ✓」——
         // 永久码本身就是"我允许了" ✓（它不会过期 ✓、也不会自己变 ✓），再弹一次是多余的 ✓；
         // 而一次性码**每次都要问** ✓（它是"当面给的一次机会" ✓，用完/过期就没了 ✓）。
-        if (!pin.isOneTime && permApprovedCode == pin.code) {
+        if (!permNeedsApproval(pin.isOneTime, pin.code, permApprovedCode)) {
             // ⚠️ 2026-09-29 按用户新策略改 ✓：永久码**也要"每个码第一次连接"确认一次** ✓ ——
             // 只有**同一个码已经确认过**时才直接放行 ✓（以前是永久码一律放行 ✗）。
             // 但要记下它是什么种类 ✓，这样"更换连接码"时才能按策略断掉它 ✓
