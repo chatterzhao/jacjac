@@ -1,7 +1,10 @@
 # `app/iosApp` —— iOS 客户端宿主
 
-**状态（2026-09-30）**：**还没跑起来** ✗ —— 卡在最后一步（见下面"当前卡点" ✓）。
-已经过了的关都有实测判据 ✓，别把这份文档当成"能跑了" ✗。
+**状态（2026-09-30）**：🎉 **已经在模拟器里跑起来了** ✓✓ —— 屏幕上是真的 AirControl 界面 ✓
+（`未连接` / `还没有任何连接配置` / `首次使用需要先连上你的 Server 服务端…` / `[去设置连接 →]` ✓）。
+
+⚠️ 但**别把"跑起来"当成"客户端做完了"** ✗：**原生视图（终端 / 画面）还没做** ✗ ——
+那是 Android 侧 2649 行的量 ✓，iOS 得另做 ✓（vendored 的 Termux 是 Java ✗）。
 
 ## 怎么生成工程
 
@@ -40,7 +43,41 @@ xcodebuild -project iosApp.xcodeproj -scheme iosApp \
 | 6 | 部署目标合法 | 14.1 → **15.0** ✓（Xcode 27 的下限是 15.0 ✓） |
 | 7 | Kuikly 的模块被编出来了 | `DerivedData/…/OpenKuiklyIOSRender.build` ＋ `.modulemap` ＋ `.o` 都在 ✓ |
 
-## 🔴 起不来的真因（2026-09-30 查清 ✓✓）—— **两侧 Kuikly 版本错配**
+## 🟢 起不来的真因（已解决 ✓）—— **`-ObjC` 没加，入口类被链接器当死代码丢了**
+
+**⚠️ 先记一次「假设被实测否掉」** ✗✓：我一度认定是**两侧 Kuikly 版本错配**
+（Gradle 2.24.0 生成 `SharedKuiklyCoreEntry` ↔ SPM 2.26.0 找 `...KotlinCoreEntry` ✓）。
+**升级到 2.28.0 之后类名一个字没变** ✗✓（实测 ✓）⇒ **这个假设是错的** ✓。
+（升级本身没白做 ✓：它把版本拉齐到最新 ✓，而且 **Android 137 条单测 0 失败 0 跳过** ✓、
+APK 正常 ✓ —— 见 commit ✓。但**它不是这个 bug 的解** ✗。）
+
+### 真因链（每一环都有实测 ✓）
+
+问：那句 `entry未实现该方法，请check下entry文件` 到底在说什么 ✓？
+```objc
+_coreEntryInstance = [[[entryClassWithFrameworkName:contextCode] alloc] init];
+NSAssert([_coreEntryInstance respondsToSelector:@selector(callKotlinMethodMethodId:arg0:…)], @"entry未实现该方法…");
+```
+⇒ 它**只说明"拿到的实例不响应那个 selector"** ✓ —— 而**对 nil 发消息也恒为 NO** ✗✓
+⇒ **"类没找到"和"类找到了但方法不对"会报同一句话** ✗✗（这就是它误导人的地方 ✓）。
+
+**决定性的一步**：直接看**类到底进没进 app 二进制** ✓：
+```bash
+nm -gU iosApp.app/iosApp.debug.dylib | grep SharedKuiklyCoreEntry
+# 什么都搜不到 ✗✓   —— 可它在 Shared.framework 里明明有 ✓
+```
+⇒ **它在静态框架里 ✓，却没被链进 app** ✗✓。
+
+**为什么** ✓：Kotlin/Native 产出的是**静态**框架 ✓，而 ObjC 的类**只有在被显式引用时**才会被链接器拉进来 ✓
+—— 入口类**恰恰没有任何代码引用它** ✗✓：Kuikly 是在运行时 `NSClassFromString(@"SharedKuiklyCoreEntry")` 现找的 ✓
+⇒ **链接器看不见这个引用** ⇒ 判它是死代码 ⇒ 丢掉 ✓
+⇒ 运行时拿到 **nil** ⇒ 断言炸 ✓。
+
+**解法** ✓：构建设置里加 **`-ObjC`** ✓（`gen-project.rb` 的 `OTHER_LDFLAGS` ✓）——
+它的作用就是"**把静态库里所有 ObjC 类和分类都拉进来**" ✓✓，正是"静态库 ＋ 运行时反射"这个组合的标准解药 ✓。
+**判据** ✓：`nm` 里从 **0 个符号 → 4 个符号** ✓；启动后 **`entry未实现` 报错 0 次** ✓；截图里看到真界面 ✓✓。
+
+## 附：另一个错误方向（留作记录 ✗）—— 两侧 Kuikly 版本错配
 
 **症状** ✓：构建 ✓、安装 ✓、图标都在主屏上 ✓，**一启动就闪回主屏** ✗。崩溃报告说：
 

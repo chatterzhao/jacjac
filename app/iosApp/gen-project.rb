@@ -63,7 +63,25 @@ target.build_configurations.each do |c|
   #    `embedAndSignAppleFrameworkForXcode` 会把 Shared.framework 放到这个目录 ✓。
   bs['FRAMEWORK_SEARCH_PATHS']    = ['$(inherited)',
                                      '$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)']
-  bs['OTHER_LDFLAGS']             = ['$(inherited)', '-framework', 'Shared']
+  # ⚠️⚠️ **`-ObjC` 不能少** ✗✓✓（2026-09-30 查了一整轮才挖到 ✓ —— 这是 iOS 起不来的真因 ✓）
+  #
+  # 现场 ✓：入口类 `SharedKuiklyCoreEntry` **在 Shared.framework 里有** ✓，
+  # 但 `nm -gU iosApp.app/iosApp.debug.dylib | grep SharedKuiklyCoreEntry` **什么都没有** ✗✓
+  # ⇒ 它**没被链进 app** ✓。
+  #
+  # 为什么会这样 ✓：Kotlin/Native 产出的是**静态**框架 ✓，而 ObjC 的类只有在
+  # **被显式引用**时才会被链接器拉进来 ✓ —— 而入口类**恰恰没有任何代码引用它** ✗✓：
+  # Kuikly 是在运行时用 `NSClassFromString(@"SharedKuiklyCoreEntry")` 现找的 ✓
+  #（见 `KuiklyRenderFrameworkContextHandler.m` 的 `entryClassWithFrameworkName:` ✓）——
+  # **链接器看不到这个引用** ✓ ⇒ 判定它是死代码 ⇒ 丢掉 ✓。
+  # ⇒ 运行时 `NSClassFromString` 拿到 **nil** ⇒ `[nil respondsToSelector:…]` 恒为 **NO**
+  # ⇒ 断言炸掉 ⇒ 报的是那句**极具误导性**的话 ✓：
+  #     `entry未实现该方法，请check下entry文件`
+  #   —— 它让人以为"类找到了但方法没实现" ✗✓，实际是"**类根本没在二进制里**" ✓。
+  #
+  # ⇒ `-ObjC` 的作用就是告诉链接器"**把静态库里所有 ObjC 类和分类都拉进来**" ✓✓
+  #   （这是静态库 + 运行时反射这个组合的标准解药 ✓）。
+  bs['OTHER_LDFLAGS']             = ['$(inherited)', '-ObjC', '-framework', 'Shared']
   # ⚠️ 桥接头在 `iosApp/` 的**上一级** ✓，而它 `#import "KuiklyRenderViewController.h"` ✓，
   #    那个文件在 `iosApp/` 里 ✓ ⇒ 不把 `iosApp/` 加进搜索路径就找不到 ✗✓（实测撞到 ✓）。
   #    ObjC 的 `#import "..."` 是**先在当前文件所在目录找、再按搜索路径找** ✓，
