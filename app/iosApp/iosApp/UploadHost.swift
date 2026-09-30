@@ -40,15 +40,17 @@ final class UploadHost: NSObject {
     }
 
     private static func presentPicker() {
-        guard let root = topViewController() else { return }
-        // ⚠️ `asCopy: true` ⇒ 系统先复制一份给我们 ✓（见上面 KDoc 第 2 条 ✓）
-        let picker = UIDocumentPickerViewController(
-            forOpeningContentTypes: [UTType.item],
-            asCopy: true
-        )
-        picker.allowsMultipleSelection = true
-        picker.delegate = delegateKeeper
-        root.present(picker, animated: true)
+        // ⚠️⚠️ **同上：必须回主线程** ✗✓（2026-09-30 修 ✓）—— 调用方是 Kotlin（Kuikly 线程 ✓）。
+        DispatchQueue.main.async {
+            guard let root = topViewController() else { return }
+            let picker = UIDocumentPickerViewController(
+                forOpeningContentTypes: [UTType.item],
+                asCopy: true
+            )
+            picker.allowsMultipleSelection = true
+            picker.delegate = delegateKeeper
+            root.present(picker, animated: true)
+        }
     }
 
     private static let delegateKeeper = UploadDelegate()

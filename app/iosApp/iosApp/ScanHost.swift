@@ -45,17 +45,29 @@ final class ScanHost: NSObject {
     }
 
     private static func present() {
-        // ⚠️ **先置位再拉起** ✗✓（见 KDoc：这是 Android 那边用真机换来的教训 ✓）
+        // ⚠️⚠️ **必须先回主线程** ✗✓（2026-09-30 修 ✓，**崩溃的真因** ✓）
+        //
+        // 这个函数是**从 Kotlin 侧调进来的**（`ScanBridge.start()` ✓），
+        // 而 **Kuikly 线程【不是】主线程** ✗✓ ⇒ 原来直接 `root.present(...)` ✗
+        // ⇒ UIKit 在**后台线程**上碰布局引擎 ⇒ 抛：
+        //   `NSInternalInconsistencyException: Modifications to the layout engine
+        //    must not be performed from a background thread…` ✓（实测原文 ✓）
+        // ⇒ Kotlin/Native 的 terminate handler 接住 ⇒ **整个应用 abort** ✗✗。
+        //
+        // ⚠️ 注意 `markLaunched()` **留在外面** ✓：它是**纯字段写入**（`@Volatile` ✓）
+        //   ⇒ 任何线程都安全 ✓，而且要**在拉起之前**置位 ✓（那是 Android 用真机换来的教训 ✓）。
         ScanBridge.shared.markLaunched()
 
-        guard let root = topViewController() else {
-            // 连宿主窗口都没有 ⇒ 当作没扫到 ✓，别让页面干等 ✓
-            ScanBridge.shared.deliver(scanned: nil)
-            return
+        DispatchQueue.main.async {
+            guard let root = topViewController() else {
+                // 连宿主窗口都没有 ⇒ 当作没扫到 ✓，别让页面干等 ✓
+                ScanBridge.shared.deliver(scanned: nil)
+                return
+            }
+            let vc = ScanViewController()
+            vc.modalPresentationStyle = .fullScreen
+            root.present(vc, animated: true)
         }
-        let vc = ScanViewController()
-        vc.modalPresentationStyle = .fullScreen
-        root.present(vc, animated: true)
     }
 
     private static func topViewController() -> UIViewController? {

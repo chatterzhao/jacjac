@@ -40,13 +40,17 @@ final class ImagePickHost: NSObject {
     }
 
     private static func presentPicker() {
-        guard let root = topViewController() else { return }
-        var config = PHPickerConfiguration()
-        config.filter = .images          // ⚠️ 只要图片 ✓（共享层的 PickedImage 也只表达图片 ✓）
-        config.selectionLimit = 1
-        let picker = PHPickerViewController(configuration: config)
-        picker.delegate = delegateKeeper
-        root.present(picker, animated: true)
+        // ⚠️⚠️ **同上：必须回主线程** ✗✓（2026-09-30 修 ✓）—— 调用方是 Kotlin（Kuikly 线程 ✓），
+        //   而它**不是**主线程 ✗ ⇒ 直接 `present` 会在后台线程碰 UIKit ⇒ 崩 ✓（同 `ScanHost` 那次 ✓）。
+        DispatchQueue.main.async {
+            guard let root = topViewController() else { return }
+            var config = PHPickerConfiguration()
+            config.filter = .images
+            config.selectionLimit = 1
+            let picker = PHPickerViewController(configuration: config)
+            picker.delegate = delegateKeeper
+            root.present(picker, animated: true)
+        }
     }
 
     /// `PHPickerViewController.delegate` 是 **weak** ✗ ⇒ 得自己拿住 ✓。
