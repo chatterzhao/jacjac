@@ -193,6 +193,31 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 **⇒ 通用判据** ✓：**"用途不同"不等于"知识可以各写一份"** ✗✓ ——
 该分开的是**面向场景的 API** ✓，该合并的是**底下那份规则** ✓。
 
+### ⚠️⚠️ ADR-11 追出的**最大一处重复**：`client/` 模块整套复制了协议与会话（2026-09-30 ✓✓）
+
+追"探针为什么看不到 `awaiting_approval`"时发现的 ✓ —— 仓库里有**两份**：
+
+| | 应用用 | `client/` 模块（命令行探针 + 执行端 E2E 用） |
+|---|---|---|
+| 会话 | `app/shared/…/session/AirSession.kt`（**967 行**）| `client/…/session/AirSession.kt`（**511 行**）|
+| 协议 | `app/shared/…/protocol/AirMessage.kt`（**47** 个 `@SerialName`）| `client/…/protocol/AirMessage.kt`（**46** 个）|
+| 屏幕 | `app/shared/…/screen/ScreenProtocol.kt` | `client/…/screen/ScreenProtocol.kt` ＋ `ScreenClient.kt` |
+
+**⇒ 而 `client` 模块根本不依赖 `shared`** ✗（它只依赖 Ktor / serialization ✓）⇒
+**这是一份独立的实现** ✓，不是"同一个东西的两种用法" ✗。
+
+**漂移实测** ✓：两份的 `@SerialName` 集合**只差一个** ✓ —— 就是我这轮新加的 `awaiting_approval` ✓✓。
+⇒ **它们本来是同步的，而我一改就漂了** ✓ —— 这正是"两份实现"的**必然结果** ✓（不是偶然 ✓）。
+
+**⚠️ 最严重的后果** ✗✓：**执行端的 E2E 测试用的是 `client` 那份** ✓
+⇒ **在应用侧改协议，测试根本覆盖不到** ✓ —— "测试绿着"和"协议对得上"**不是一回事** ✓✓。
+
+**这是 ADR-11 到目前为止追出的最大一处** ✓（比 `/term`、`/screen` 那两份都大 ✓，因为它连**协议定义**都是两份 ✓）。
+**正解（待做 ✓）**：把协议与会话**抽成一个两边都能用的模块** ✓
+（`client` 是纯 JVM 命令行 ✓，而 `shared` 是 KMP（带 Android/iOS 目标 ✓）——
+所以要么让 `client` 依赖 `shared` 的 **JVM 源集** ✓，要么把协议层单独拆出一个纯 Kotlin/JVM 模块 ✓），
+**先量后动** ✓：动手前必须确认"拆完之后执行端 E2E 测的还是同一份协议" ✓。
+
 ### ✅ 用户第 5 / 8 / 9 条核实记录（2026-09-30 ✓）
 
 **第 5 条（「更换连接码」按钮位置）** ✓：**已在** ✓ —— `codeRow(…, active, …)` 里
