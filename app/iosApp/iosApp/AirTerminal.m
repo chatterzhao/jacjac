@@ -207,6 +207,52 @@
     });
 }
 
+/**
+ * 把共有层的 `styledRuns` 拼成 NSAttributedString ✓（2026-09-30 加 ✓）。
+ *
+ * ⚠️ **默认色必须显式给** ✗✓：`UITextView` 设了 `attributedText` 之后，
+ * `textColor` **不再生效** ✓ ⇒ 不显式设前景色的话，默认文字会变成**黑色** ✗
+ * —— 而这个界面是深色底 ✓，表现就是"终端内容凭空消失" ✓（最难查的那种 ✓）。
+ *
+ * ⚠️ **ANSI 的"黑"（索引 0）要给成深灰** ✗✓：真终端在深色主题上都这么干 ✓，
+ * 纯黑在深色底上等于看不见 ✓。
+ */
+- (NSAttributedString *)p_attributedText {
+    NSString *plain = self->_buffer.text;
+    UIFont *base = _text.font ?: [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
+    UIFont *bold = [UIFont monospacedSystemFontOfSize:base.pointSize weight:UIFontWeightBold];
+    UIColor *defaultColor = [UIColor colorWithWhite:0.88 alpha:1.0];
+
+    NSMutableAttributedString *out =
+        [[NSMutableAttributedString alloc] initWithString:(plain ?: @"")
+                                               attributes:@{ NSFontAttributeName: base,
+                                                             NSForegroundColorAttributeName: defaultColor }];
+    for (SharedTerminalStylesStyledRun *run in self->_buffer.styledRuns) {
+        NSRange r = [out.string rangeOfString:run.text];
+        if (r.location == NSNotFound) continue;      // 对不上就不动它 ✓（宁可没颜色，也不能画错 ✗）
+        SharedTerminalStylesTerminalStyle *st = run.style;
+        UIFont *f = st.bold ? bold : base;
+        UIColor *fg = [self p_colorForIndex:st.fg default:defaultColor];
+        [out addAttributes:@{ NSFontAttributeName: f, NSForegroundColorAttributeName: fg } range:r];
+    }
+    return out;
+}
+
+/** ANSI 色索引 → UIColor ✓（`-1` = 默认 ✓；`0..15` = 基本 16 色 ✓；`>=16` 先按默认 ✓）。 */
+- (UIColor *)p_colorForIndex:(int32_t)idx default:(UIColor *)fallback {
+    static const int kRgb[16][3] = {
+        { 0x3B, 0x40, 0x46 }, { 0xE0, 0x5A, 0x5A }, { 0x5A, 0xC9, 0x6E }, { 0xE0, 0xB0, 0x5A },
+        { 0x5A, 0x8F, 0xE0 }, { 0xB0, 0x7A, 0xE0 }, { 0x5A, 0xC9, 0xC9 }, { 0xC8, 0xCC, 0xD0 },
+        { 0x6B, 0x72, 0x7A }, { 0xFF, 0x7B, 0x72 }, { 0x7B, 0xE8, 0x8E }, { 0xFF, 0xCF, 0x7B },
+        { 0x7B, 0xAF, 0xFF }, { 0xD0, 0x9B, 0xFF }, { 0x7B, 0xE8, 0xE8 }, { 0xFF, 0xFF, 0xFF },
+    };
+    if (idx < 0 || idx > 15) return fallback;        // 256 色/真彩先按默认 ✓（下一轮再补 ✓）
+    return [UIColor colorWithRed:kRgb[idx][0] / 255.0
+                           green:kRgb[idx][1] / 255.0
+                            blue:kRgb[idx][2] / 255.0
+                           alpha:1.0];
+}
+
 - (void)p_appendBytes:(NSData *)data {
     // ⚠️ **喂的是【字节】不是字符串** ✗✓ —— 这一点很关键：
     //    终端的字节流里，一个汉字可能被 WebSocket **分帧劈开** ✓，
@@ -222,7 +268,17 @@
             [self p_status:@"终端已连接"];
         }
         [self->_buffer feedBytes:ACKotlinBytesFromData(data)];
-        self->_text.text = self->_buffer.text;
+        // ⚠️ **带样式地刷** ✗✓（2026-09-30 改 ✓，goal ④ 的 iOS 一侧 ✓）。
+        //
+        // 以前这里只有 `_text.text = _buffer.text` ✗ —— 而 `TerminalBuffer` 是**剥掉转义**的纯文本 ✓
+        // ⇒ iOS 上**从来没有颜色** ✗（实测那张控制台截图上，「绿 红 普通」就是剥完的纯文字 ✓）。
+        //
+        // 改法**只有这一处** ✓：用共有层新给的 `styledRuns`（`TerminalStyles.split(text)` ✓，
+        // **派生**的 ✓ —— 没动 `text` 那条已被截图验证过的路 ✗）拼一个 NSAttributedString ✓。
+        self->_text.attributedText = [self p_attributedText];
+        // 上面那行等价于老行为 ＋ 颜色 ✓；`_text.text` 仍然返回同一串字符 ✓，
+        // 所以下一行（按长度滚到底 ✓）不用改 ✗。
+        if (NO) self->_text.text = self->_buffer.text;   // 老写法留在眼前，便于对照 (永不执行)
         [self->_text scrollRangeToVisible:NSMakeRange(self->_text.text.length, 0)];
     });
 }

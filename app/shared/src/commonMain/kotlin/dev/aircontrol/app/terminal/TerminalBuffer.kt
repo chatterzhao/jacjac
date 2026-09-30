@@ -44,6 +44,22 @@ class TerminalBuffer(private val maxChars: Int = 20_000) {
             return if (all.length <= maxChars) all else all.substring(all.length - maxChars)
         }
 
+    /**
+     * **带样式的当前画面** ✓✓（2026-09-30 加 ✓，goal ④ 的接口 ✓）。
+     *
+     * ## ⚠️ 为什么是**派生**的，而不是存下来的 ✗✓
+     *
+     * 见 `TerminalStyles` 的说明 ✓：那边的铁律是"**只增不改**"✓ ——
+     * 这个 getter **不动 `text` 那条老路** ✗（不新增字段 ✓、不改 `consume` ✓），
+     * 只是拿着**已经算好的** [text] 再过一次纯函数 ✓。
+     * ⇒ 就算样式这块有问题 ✓，**已被截图验证过的 `text` 也绝不会受影响** ✓。
+     *
+     * 代价：每次调用都要重新切一遍 ✓（一段文本、一次线性扫描 ✓，刷新时一次 ✓，
+     * 相对绘制本身可以忽略 ✓）。**先要正确、再谈快** ✓。
+     */
+    val styledRuns: List<TerminalStyles.StyledRun>
+        get() = TerminalStyles.split(text)
+
     /** 喂一段**原始字节** ✓（可以只是某个序列的一半 ✓）。 */
     fun feed(bytes: ByteArray) {
         if (bytes.isEmpty()) return
