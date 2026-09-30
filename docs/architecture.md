@@ -193,6 +193,27 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 **⇒ 通用判据** ✓：**"用途不同"不等于"知识可以各写一份"** ✗✓ ——
 该分开的是**面向场景的 API** ✓，该合并的是**底下那份规则** ✓。
 
+### ⏳ 待办：配对批准**应当有协议消息**（用户第 1 条的正解 ✓）
+
+**查证结论（2026-09-30 ✓）**：手机侧的等待**是真的** ✓ —— `PermApproval.permNeedsApproval` 写着
+`isOneTime || approvedCode != currentCode` ✓（**一次性码每次都问** ✓、**永久码的第一次也问** ✓，
+这正是用户 2026-09-29 定的策略 ✓）。而**协议里根本没有"我在等批准"这个状态** ✗✓
+（`grep` 过 daemon 与 app 两侧的 `@SerialName` ✓）⇒ **手机无从得知** ✓，
+只能一直显示"连接中…" ✓ —— 用户看到的就是"转圈"，而他其实**该去电脑上点同意** ✓。
+
+**本轮做的（权宜但诚实 ✓）** ✓：把 20 秒后出现的"慢连接提示"改成**先点出这个最可能的原因** ✓ ——
+"还在连？**先看电脑** —— 如果 Server服务端那边弹了「同意连接」，点一下「同意」才会通
+（不理它，约 1 分钟后自动拒绝）" ✓（超时值取自 `PairingGate.DEFAULT_TIMEOUT_MS = 60_000L` ✓ **报得准** ✓）。
+
+**正解（待做 ✓）** ✓：
+1. daemon 侧：新增 `@SerialName("awaiting_approval") data class AwaitingApproval(reason: String, deadlineMs: Long)` ✓，
+   在 `gate.requestApproval(...)` **之前** `pushToClient(...)` ✓
+   —— ⚠️ 时机没问题 ✓：批准发生在 **WS 升级之后** ✓（在 `/ws` 的会话建立流程里 ✓）⇒ socket 是通的 ✓；
+2. 客户端：加同名消息类 ✓ ＋ `AirSession.onAwaitingApproval` ✓ ＋ 经 `DeviceSession` 桥到页面 ✓；
+3. 页面：多一个明确的阶段 ✓（"**在等 Server服务端点同意**" ✓），而不是笼统的"连接中…" ✓。
+⚠️ **安全性** ✓：客户端解码是**宽容**的 ✓（`ignoreUnknownKeys = true` ✓ ＋
+`decodeMessageOrNull` 的"未知 type 一律 null" ✓）⇒ 老客户端收到新消息**只会忽略** ✓，不会崩 ✓。
+
 ### ⚠️ 一条**能力边界**（2026-09-30 查证 ✓，必须写清 ✓）
 
 本机**没有 Android 模拟器** ✗（`~/Library/Android/sdk/emulator/emulator` 不存在 ✓，

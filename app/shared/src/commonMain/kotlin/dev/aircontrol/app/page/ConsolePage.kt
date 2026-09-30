@@ -456,7 +456,8 @@ internal class ConsolePage : Pager() {
                         vif({ ctx.connectSlow }) {
                             Text {
                                 attr {
-                                    text("一直连不上？先看两件事：Server服务端还在那台机器上跑着吗；以及它是不是不认识这个设备了 —— 那样的话，重新输入一次连接码。")
+                                    text("还在连？**先看电脑** —— 如果 Server服务端那边弹了「同意连接」，点一下「同意」才会通（不理它，约 1 分钟后自动拒绝）。" +
+                                        "\n\n还不行再看两件事：Server服务端还在那台机器上跑着吗；以及它是不是不认识这个设备了（那样得重新输入一次连接码）。")
                                     fontSize(11f)
                                     color(Ds.Color2.textFaint)
                                     marginTop(6f)
