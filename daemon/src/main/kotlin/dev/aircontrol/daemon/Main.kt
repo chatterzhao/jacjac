@@ -710,7 +710,44 @@ class DaemonServer(
                 //
                 // 16MB 对入站来说绰绰有余：控制消息是几 KB 的 JSON，终端按键是几十字节。
                 // 截图那几百 KB 是**出站**帧，不受这个上限约束。
-                install(WebSockets) { maxFrameSize = MAX_INBOUND_FRAME_BYTES }
+                // ⚠️⚠️ **必须显式给 pingPeriod / timeout，不能用 Ktor 的默认值** ✗✓
+                //（2026-09-30 加 —— 有实测线索 ✓）：
+                //
+                // 现场 ✓：屏幕通道连上之后，约 **26 秒**起执行端的 `send` 开始持续报
+                //     `JobCancellationException: StandaloneCoroutine was cancelled`
+                // 而**客户端那边还连着**（探针没报"通道结束" ✓）✗✓ —— 追下去：
+                // 发帧循环挂在 `pump = launch { … }` 下 ✓，`pump` 被取消 ⇒ 说明 `incoming` 结束了 ✓
+                // ⇒ **是整个会话被关掉的** ✓，而且是**服务端**关的 ✓。
+                // 两边都没主动关的情况下还能关会话的，就是 **WebSockets 插件的 ping 超时** ✓
+                //（按 `pingPeriod` 发 ping ✓、`timeout` 内没等到 pong 就**关连接** ✓）。
+                //
+                // ⚠️ **默认值对手机太紧** ✗：切网（Wi-Fi ↔ 蜂窝 ✓）、息屏、信号抖一下，
+                // 都可能让一个 pong 迟到十几秒 ✓ ⇒ **连接被白白踢掉** ✓ ⇒
+                // 用户看到的就是「**经常停在断开自动重连中**」✓✓。
+                //
+                // ⚠️ **而且这一层是重复的** ✗✓：App 自己已经有心跳
+                //（每 10 秒发一个 `Ping` 消息 ✓、25 秒收不到任何帧才认断 ✓，见 `AirSession` ✓）——
+                // **应用层已经负责"这条链路还活着吗"** ✓；传输层再激进地判一次死，
+                // 只会在应用层正要把它救回来的那一刻掐断它 ✗。
+                //
+                // ⇒ 取值 ✓：ping 照发（20 秒 ✓，保住"能探到真死的对端"这个能力 ✓），
+                //   但**等 pong 的窗口放宽到 60 秒** ✓ —— 明显大于应用层的 25 秒 ✓，
+                //   于是"谁说了算"只有一个答案 ✓：**应用层** ✓。
+                install(WebSockets) {
+                    maxFrameSize = MAX_INBOUND_FRAME_BYTES
+                    // ⚠️⚠️ **字段名以 jar 为准，别信文档** ✗✓（2026-09-30 实测 ✓）：
+                    // 官方那页 2.3.13 的文档写的是
+                    //     `pingPeriod = Duration.ofSeconds(15)` ／ `timeout = Duration.ofSeconds(15)`
+                    // ✗ —— 而 **2.3.12 的 `WebSocketOptions` 上根本没有这两个名字** ✓：
+                    //     `javap` 一打就看见是 **`pingPeriodMillis: Long`** 与 **`timeoutMillis: Long`** ✓
+                    //（**毫秒、Long** ✓，不是 `Duration` ✗）。照文档写会直接 `Unresolved reference` ✓。
+                    //
+                    // ⚠️ 默认值也是从**字节码**里读出来的 ✓（不是猜的 ✓）：
+                    //     `timeoutMillis` = **15000**（15 秒 ✓）
+                    //     `maxFrameSize`  = Long.MAX_VALUE（所以上面那条"必须给有限值"是对的 ✓）
+                    pingPeriodMillis = 20_000L
+                    timeoutMillis = 60_000L
+                }
                 routing {
                     webSocket("/ws") { handleClient() }
                     // 终端字节流通道：二进制帧 = 原始字节，见 handleTerminal
