@@ -887,7 +887,7 @@ EOF
         exit 1
     fi
     # 同上：不用 `+`（Gitee 会把它变成空格）
-    APK_NAME="aircontrol-app-android-min${ANDROID_MIN}-${VERSION}.apk"
+    APK_NAME="AirControl-Client-Android-v${VERSION}.apk"   # 2026-09-29 新命名规范 ✓
     cp "$APP_PATH" "$OUT_DIR/$APK_NAME"
     echo "    已带上 APK：${APK_NAME}（内含版本 $APK_VER / minSdk $MIN_SDK ✅）"
 fi
