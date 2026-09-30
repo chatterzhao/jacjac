@@ -3,7 +3,11 @@
 /// ANSI 转义序列：CSI（`ESC [ … 字母`）、OSC（`ESC ] … BEL`）、以及两字节的 ESC x。
 /// ⚠️ **这一版只做"剥掉"** ✗✓ —— 真终端要把它们**当指令执行**（颜色/定位/备用屏）✓，
 ///    那是下一步 ✓。剥掉至少让文字是干净的 ✓，而不是满屏 `[0m` ✓。
-static NSString *StripANSI(NSString *s) {
+/// 剥掉 ANSI 转义序列 ✓。
+/// ⚠️ **只吃完整的序列** ✗✓ —— 读到一半就没了的话，把**剩下的那截原样交回**给 [outTail] ✓，
+/// 由调用方留着跟下一帧拼起来 ✓（这就是修那个"孤零零的 `B`"的关键 ✓）。
+static NSString *StripANSI(NSString *s, NSString **outTail) {
+    if (outTail) *outTail = nil;
     if (s.length == 0) return s;
     NSMutableString *out = [NSMutableString stringWithCapacity:s.length];
     NSUInteger i = 0, n = s.length;
@@ -14,10 +18,15 @@ static NSString *StripANSI(NSString *s) {
                 unichar d = [s characterAtIndex:i + 1];
                 if (d == '[') {                // CSI：吃到字母/@ 结束
                     NSUInteger j = i + 2;
+                    BOOL done = NO;
                     while (j < n) {
                         unichar e = [s characterAtIndex:j];
-                        if ((e >= 'A' && e <= 'Z') || (e >= 'a' && e <= 'z') || e == '@') { j++; break; }
+                        if ((e >= 'A' && e <= 'Z') || (e >= 'a' && e <= 'z') || e == '@') { j++; done = YES; break; }
                         j++;
+                    }
+                    if (!done) {               // 这一帧里没结束 ⇒ 整截交给调用方 ✓（别吃掉 ✗）
+                        if (outTail) *outTail = [s substringFromIndex:i];
+                        break;
                     }
                     i = j; continue;
                 }
@@ -31,6 +40,10 @@ static NSString *StripANSI(NSString *s) {
                     }
                     i = j; continue;
                 }
+            }
+            if (i + 1 >= n) {                  // 末尾孤零零一个 ESC ⇒ 也留给下一帧 ✓
+                if (outTail) *outTail = [s substringFromIndex:i];
+                break;
             }
             i += 2; continue;                  // 其它两字节转义
         }
@@ -64,6 +77,15 @@ static NSString *StripANSI(NSString *s) {
     NSString *_host, *_deviceId, *_token, *_pin;
     NSInteger _port;
     BOOL _wantConnectedOnce;
+    /// **上一帧没读完的转义序列**（2026-09-30 修 ✓✓）。
+    /// ⚠️ 为什么必须有它 ✗：一个转义序列**可能被 WebSocket 分帧劈开** ✓ ——
+    /// 实测就是这么冒出一个孤零零的 `B` 的 ✓：`ESC [ 1 B`（光标下移）被劈成 `ESC[1` 与 `B` ✓，
+    /// 前半被当"没结束的序列"**静默吃掉** ✗，剩下的 `B` 就**当成普通文字打了出来** ✓✓。
+    NSString *_pendingEsc;
+    /// **当前这一行**（还没换行的部分 ✓）—— 给 `\r` 用 ✓。
+    NSMutableString *_currentLine;
+    /// 已提交（换过行）的部分 ✓。
+    NSMutableString *_committed;
     /// 同 `AirScreen`：**事件回调是当属性传下来的** ✓（键名就是事件名 ✓）。
     KuiklyRenderCallback _statusCallback;
     KuiklyRenderCallback _modifiersCallback;
@@ -284,29 +306,64 @@ static NSString *StripANSI(NSString *s) {
     }];
 }
 
+- (void)p_note:(NSString *)line {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_text.text = [self->_text.text stringByAppendingFormat:@"\n[aircontrol] %@\n", line];
+        [self->_text scrollRangeToVisible:NSMakeRange(self->_text.text.length, 0)];
+    });
+}
+
 - (void)p_append:(NSString *)text {
+    // ⚠️⚠️ **别在这里直接 StripANSI 后往 TextView 上拼** ✗✓（原来就是那样 ✓，两个毛病都出在这 ✓）：
+    //   ① 一个转义序列**会被分帧劈开** ✓ ⇒ 前半被吃掉、后半当文字打出来 ✓（实测冒出一个孤零零的 `B` ✓）；
+    //   ② 把 `\r` 直接换成 `\n` ✗ ⇒ `\r\n` 变成**两个换行** ✓（满屏空行 ✓），
+    //      而进度条那种"回车重写同一行"更是完全错 ✗。
+    // ⇒ 改成**行缓冲** ✓：未读完的转义留在 [_pendingEsc] ✓、当前行单独拿着 ✓，
+    //    `\r` 就只是**把当前行清掉重写** ✓（进度条自然就对了 ✓）。
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!self->_wantConnectedOnce) {
             self->_wantConnectedOnce = YES;
             [self p_status:@"终端已连接"];
         }
-        NSString *clean = StripANSI(text);
-        if (clean.length == 0) return;
-        self->_text.text = [self->_text.text stringByAppendingString:clean];
-        // 只留最后 20000 字 ✓ —— 手机上没人往回翻两万字 ✓，留住只会吃内存 ✓。
-        if (self->_text.text.length > 20000) {
-            self->_text.text = [self->_text.text substringFromIndex:self->_text.text.length - 20000];
+        if (self->_committed == nil) {
+            self->_committed = [NSMutableString string];
+            self->_currentLine = [NSMutableString string];
         }
-        [self->_text scrollRangeToVisible:NSMakeRange(self->_text.text.length, 0)];
-    });
-}
+        // 把上一帧没读完的尾巴接回来 ✓（这就是修 ① 的那一步 ✓）
+        NSString *chunk = text;
+        if (self->_pendingEsc.length) {
+            chunk = [self->_pendingEsc stringByAppendingString:text];
+            self->_pendingEsc = nil;
+        }
+        NSString *tail = nil;
+        NSString *clean = StripANSI(chunk, &tail);   // 只吃**完整**的序列，尾巴交回来 ✓
+        self->_pendingEsc = (tail.length > 0) ? tail : nil;
 
-/// **把一句话写进终端自己的文本里** ✓（不只是回传事件 ✓）——
-/// 为什么要这样 ✗✓：事件回传是给**页面**的 ✓，而"连接卡在哪一步"这类问题
-/// **必须能直接看见** ✓（2026-09-30：终端区一直是空的 ✗，看不出是没连上还是没收到 ✓）。
-- (void)p_note:(NSString *)line {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        self->_text.text = [self->_text.text stringByAppendingFormat:@"\n[aircontrol] %@\n", line];
+        for (NSUInteger i = 0; i < clean.length; i++) {
+            unichar c = [clean characterAtIndex:i];
+            if (c == '\n') {
+                // 换行：当前行提交 ✓
+                [self->_committed appendString:self->_currentLine];
+                [self->_committed appendString:@"\n"];
+                [self->_currentLine setString:@""];
+            } else if (c == '\r') {
+                // ⚠️ **回车 = 回到行首重写** ✓（不是换行 ✗）——
+                // `\r\n` 里的那个 `\r` 于是变成一个**空操作** ✓（紧接着的 `\n` 才换行 ✓），
+                // 而进度条的 `\r` 就是"把这行擦了重画" ✓✓。
+                [self->_currentLine setString:@""];
+            } else {
+                [self->_currentLine appendFormat:@"%C", c];
+            }
+        }
+        // 只留最后 20000 字 ✓（手机上没人往回翻两万字 ✓，留住只会吃内存 ✓）
+        NSString *shown = [self->_committed stringByAppendingString:self->_currentLine];
+        if (shown.length > 20000) {
+            shown = [shown substringFromIndex:shown.length - 20000];
+            // ⚠️ 截断之后**把缓冲也同步截掉** ✗✓ —— 不然下次重绘会把旧内容又拼回来 ✓
+            //（这类"显示与缓冲不一致"的 bug 很难看出来 ✓）。
+            self->_committed = [[shown substringToIndex:MAX(0, (NSInteger)shown.length - (NSInteger)self->_currentLine.length)] mutableCopy];
+        }
+        self->_text.text = shown;
         [self->_text scrollRangeToVisible:NSMakeRange(self->_text.text.length, 0)];
     });
 }
