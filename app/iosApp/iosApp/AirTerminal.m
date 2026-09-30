@@ -14,8 +14,10 @@ static NSString *StripANSI(NSString *s, NSString **outTail) {
     while (i < n) {
         unichar c = [s characterAtIndex:i];
         if (c == 0x1B) {                       // ESC
+            // ⚠️ `d` 必须声明在**外层** ✗✓ —— 我第一版把三字节那段写在了内层 `if` 之外 ✓，
+            //    编译器直接报 `use of undeclared identifier 'd'` ✓（实测撞到 ✓）。
+            unichar d = (i + 1 < n) ? [s characterAtIndex:i + 1] : 0;
             if (i + 1 < n) {
-                unichar d = [s characterAtIndex:i + 1];
                 if (d == '[') {                // CSI：吃到字母/@ 结束
                     NSUInteger j = i + 2;
                     BOOL done = NO;
@@ -45,9 +47,26 @@ static NSString *StripANSI(NSString *s, NSString **outTail) {
                 if (outTail) *outTail = [s substringFromIndex:i];
                 break;
             }
+            // ⚠️⚠️ **有些转义是【三字节】的** ✗✓（2026-09-30 定位到那个多余的 `B` 就是它 ✓✓）：
+            //     `ESC ( B`（选 ASCII 字符集 ✓）、`ESC ) 0`、`ESC * …`、`ESC + …`、`ESC # 8` ✓ ——
+            //     这类"**设计符**"后面**还要跟一个字节** ✓。
+            //     我原来一律 `i += 2` ✗ ⇒ **吃掉 `ESC (` 却把 `B` 留下** ✗✓ ⇒
+            //     那个 `B` 就**当成普通文字打了出来** ✓✓（位置也正好在开头 —— 因为 tmux attach
+            //     时第一件事就是发 `ESC ( B` 复位字符集 ✓，与实测完全吻合 ✓）。
+            if (d == '(' || d == ')' || d == '*' || d == '+' || d == '#') {
+                if (i + 2 >= n) {              // 第三个字节还没到 ⇒ 整截留给下一帧 ✓
+                    if (outTail) *outTail = [s substringFromIndex:i];
+                    break;
+                }
+                i += 3; continue;
+            }
             i += 2; continue;                  // 其它两字节转义
         }
-        if (c == '\r') { [out appendString:@"\n"]; i++; continue; }   // 终端里的 CR 当换行 ✓（这版不做光标归位 ✗）
+        // ⚠️⚠️ **这里【不能】把 `\r` 换成 `\n`** ✗✓（2026-09-30 修 ✓）：
+        //    原来是 `\r` ⇒ `\n` ✓ ⇒ ① `\r\n` 变成**两个换行** ✓（满屏空行 ✓）；
+        //    ② 更要命的是 —— 上一轮我在 `p_append` 里加的**行缓冲（`\r` 重写当前行）**
+        //    **根本收不到 `\r`** ✗✓（在这一句就被换掉了 ✓）⇒ **那段修复其实是死代码** ✓✓。
+        //    ⇒ `\r` 原样交给上层 ✓，由行缓冲决定怎么处理 ✓（这才是对的分工 ✓）。
         [out appendFormat:@"%C", c];
         i++;
     }
@@ -86,6 +105,8 @@ static NSString *StripANSI(NSString *s, NSString **outTail) {
     NSMutableString *_currentLine;
     /// 已提交（换过行）的部分 ✓。
     NSMutableString *_committed;
+    /// **当前行的写入位置**（列 ✓）—— `\r` 把它拨回 0 ✓，之后的字就**从头覆写** ✓。
+    NSUInteger _col;
     /// 同 `AirScreen`：**事件回调是当属性传下来的** ✓（键名就是事件名 ✓）。
     KuiklyRenderCallback _statusCallback;
     KuiklyRenderCallback _modifiersCallback;
@@ -342,17 +363,27 @@ static NSString *StripANSI(NSString *s, NSString **outTail) {
         for (NSUInteger i = 0; i < clean.length; i++) {
             unichar c = [clean characterAtIndex:i];
             if (c == '\n') {
-                // 换行：当前行提交 ✓
+                // 换行：把当前行提交 ✓，光标回到行首 ✓
                 [self->_committed appendString:self->_currentLine];
                 [self->_committed appendString:@"\n"];
                 [self->_currentLine setString:@""];
+                self->_col = 0;
             } else if (c == '\r') {
-                // ⚠️ **回车 = 回到行首重写** ✓（不是换行 ✗）——
-                // `\r\n` 里的那个 `\r` 于是变成一个**空操作** ✓（紧接着的 `\n` 才换行 ✓），
-                // 而进度条的 `\r` 就是"把这行擦了重画" ✓✓。
-                [self->_currentLine setString:@""];
+                // ⚠️⚠️ **回车 = 光标回到行首** ✓ —— **不是"清空这一行"** ✗✓✓（2026-09-30 踩到 ✓）。
+                //    我第一版写成"清空" ✗ ⇒ tmux 用的是 `\r\n` ✓ ⇒ `\r` 一清 ✓、
+                //    紧接着 `\n` 提交的**就是空行** ✓ ⇒ **整个终端一片空白** ✓✓（实测撞到 ✓）。
+                //    正确语义是**覆写** ✓：光标拨回 0 ✓，之后的字**从头盖上去** ✓ ——
+                //    这样 `\r\n` 是"提交整行 ＋ 换行" ✓，而进度条的 `\r` 是"把这行擦了重画" ✓✓。
+                self->_col = 0;
             } else {
-                [self->_currentLine appendFormat:@"%C", c];
+                // 覆写：还在行内就替换那个位置 ✓，超出就追加 ✓（这才是终端该有的行为 ✓）
+                if (self->_col < self->_currentLine.length) {
+                    [self->_currentLine replaceCharactersInRange:NSMakeRange(self->_col, 1)
+                                                      withString:[NSString stringWithFormat:@"%C", c]];
+                } else {
+                    [self->_currentLine appendFormat:@"%C", c];
+                }
+                self->_col++;
             }
         }
         // 只留最后 20000 字 ✓（手机上没人往回翻两万字 ✓，留住只会吃内存 ✓）
@@ -362,6 +393,7 @@ static NSString *StripANSI(NSString *s, NSString **outTail) {
             // ⚠️ 截断之后**把缓冲也同步截掉** ✗✓ —— 不然下次重绘会把旧内容又拼回来 ✓
             //（这类"显示与缓冲不一致"的 bug 很难看出来 ✓）。
             self->_committed = [[shown substringToIndex:MAX(0, (NSInteger)shown.length - (NSInteger)self->_currentLine.length)] mutableCopy];
+            if (self->_col > self->_currentLine.length) self->_col = self->_currentLine.length;
         }
         self->_text.text = shown;
         [self->_text scrollRangeToVisible:NSMakeRange(self->_text.text.length, 0)];
