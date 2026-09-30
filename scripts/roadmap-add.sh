@@ -96,6 +96,15 @@ if _env.get("ROADMAP_TITLE_B64"):
 if _env.get("ROADMAP_BODY_B64"):
     body = base64.b64decode(_env["ROADMAP_BODY_B64"]).decode("utf-8")
 
+# ⚠️⚠️ **行尾必须原样保住** ✗✓（2026-09-29 实测踩到 ✓）：
+#   `read_text()` 会把 CRLF **归一成 LF**（universal newlines ✓，读的时候看不出来 ✗），
+#   而 `write_text()` 的行尾是 **`os.linesep`** ✓ —— **不是**文件原来那个 ✗。
+#   ⇒ 后果：这份文件的"行尾"跟着**最后一个编辑它的平台**跑 ✓✓：
+#     Windows 写过 ⇒ CRLF ✓；之后在 macOS 上跑一次 ⇒ **整份转成 LF** ✗
+#     ⇒ diff 变成"1830 行全改了" ✗（实测就是从 1 行变成 3661 行 ✓），
+#       历史读不了 ✓、和别人一合就撞 ✓。
+#   ⇒ 修法：读的时候把原始行尾**记下来** ✓，写的时候**显式指定**它 ✓（`newline=""` 关掉翻译 ✓）。
+_nl = "\r\n" if b"\r\n" in path.read_bytes() else "\n"
 lines = path.read_text(encoding="utf-8").split("\n")
 
 start = next((i for i, l in enumerate(lines) if l.startswith("### 4.2 不足")), None)
@@ -121,7 +130,8 @@ cell = "<br>".join(p if p.startswith("<br>") else p for p in parts) if parts els
 row = f"| {num} | {title.strip()} | {cell} |"
 
 lines.insert(last + 1, row)
-path.write_text("\n".join(lines), encoding="utf-8")
+# ⚠️ **按字节写 ＋ 显式行尾** ✓（`write_text` 会用 `os.linesep` ⇒ 把整份文件的行尾换掉 ✗，见上面的注释 ✓）
+path.write_bytes(_nl.join(lines).encode("utf-8"))
 print(f"  已追加第 {num} 条")
 PY
 
