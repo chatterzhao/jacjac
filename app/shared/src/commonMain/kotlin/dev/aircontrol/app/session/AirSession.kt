@@ -762,7 +762,11 @@ class AirSession(
                     runCatching { ws?.close(CloseReason(CloseReason.Codes.NORMAL, "auth failed")) }
                 } else {
                     pendingScreenshot?.complete(null)
-                    notifyError("${msg.code}: ${msg.message}")
+                    // ⚠️ 2026-09-29 ③：以前这里是 `"${msg.code}: ${msg.message}"` ✗ ——
+                    // 用户看到的是**一串机器码**（`E_NOT_TRUSTED: …` ✓），而那句真正有用的话
+                    //（"去那台电脑上点同意 / 没桌面就在终端按 y 回车" ✓）**从来没被显示过** ✗。
+                    // 现在换成给人看的那句 ✓（判据在 `ConnectErrorTextTest` ✓）。
+                    notifyError(connectErrorText(msg.code, msg.message))
                 }
             }
             is Screenshot -> pendingScreenshot?.complete(msg.dataBase64)
