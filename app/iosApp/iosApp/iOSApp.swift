@@ -11,6 +11,15 @@ import Shared
  */
 @main
 struct AirControlApp: App {
+
+    init() {
+        // ⚠️ **宿主 hook 必须在这里接上** ✗✓（2026-09-30 加 ✓）：
+        //   共享层的 `ImageBridge` 是"**等宿主注册**"的纯逻辑 ✓ ——
+        //   **Android 注册了** ✓、**iOS 从来没注册过** ✗ ⇒ iOS 上点「选图」没有任何反应 ✓。
+        //   详见 `ImagePickHost.swift` 的说明 ✓。
+        ImagePickHost.register()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

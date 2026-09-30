@@ -244,6 +244,35 @@ return entry.pin.length != 6                      // 6 位 = 永久码；4 位 =
 把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
 ⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
 
+### 🔴🔴 系统性审计：**iOS 上五个宿主 hook 全是死的**（2026-09-30 ✓✓）
+
+用户那句"**搬了就必须接上**"（goal 原文 ✓）在 iOS 上被违反得很彻底 ✗✓。
+一次扫全（不一个一个碰 ✗）：
+
+| 共享层的 Bridge | Android | iOS | 后果 |
+|---|---|---|---|
+| `NotifyBridge.ask` | ✓ 已注册 | **✗ 从未注册** | **通知永远发不出来** ✓（**已修** ✓）|
+| `ImageBridge.launcher` | ✓ 已注册 | **✗ 从未注册** | **点「选图」没反应** ✓（**已修** ✓）|
+| `ScanBridge.launcher` | ✓ 已注册 | **✗ 从未注册** | **点「扫码」没反应** ✗（待修）|
+| `UploadBridge.launcher` | ✓ 已注册 | **✗ 从未注册** | **上传文件没反应** ✗（待修）|
+| `ClipboardBridge.appContext` | ✓ 已注册 | ✗ 未注册 | （**iOS 侧不需要** ✓ —— 那是 Android 拿 `Context` 用的 ✓）|
+
+**根因是同一个** ✓：共享层按"**宿主注册**"设计 ✓（`launcher == null` ⇒
+按设计"当作这次没做"，**不报错** ✓）⇒ **漏注册时静默无效** ✗，
+而 Android 注册了 ✓、iOS 一行都没有 ✗。
+
+**已修的两个** ✓✓：
+- **通知授权** ✓：就地做实（`UNUserNotificationCenter.requestAuthorization` ✓，见下一节 ✓）；
+- **选图** ✓：新增 `app/iosApp/iosApp/ImagePickHost.swift` ✓（`PHPickerViewController` ✓）
+  ＋ 在 `iOSApp.swift` 的 `init()` 里注册 ✓ ＋ **加进 `gen-project.rb` 的 Swift 清单** ✗✓
+  （工程是**生成**的 ✓，不加进去下次一生成就没了 ✓）。
+  **实测** ✓✓：日志打出 `[AirControl] ImageBridge.launcher 注册成功 ✓` ——
+  **"编译过"只证明绑定存在** ✓，这一行才证明**它真在启动时执行了** ✓。
+
+**待修的两个** ✗（下一次）：`ScanBridge` / `UploadBridge` ——
+扫码要 **AVFoundation 取景** ✓、上传要 **UIDocumentPicker** ✓，
+**而且扫码在模拟器上验不了**（没摄像头 ✗）⇒ 得等真机 ✓。
+
 ### 🔴 iOS 的通知**从来没请求过授权** —— 已修（2026-09-30 ✓✓）
 
 **症状** ✗：iOS 上收不到任何通知 ✓。

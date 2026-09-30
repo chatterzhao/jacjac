@@ -41,7 +41,7 @@ group = project.main_group.new_group(APP_NAME, APP_NAME)
 # ⚠️ **AirTerminal / AirScreen 必须编进来** ✗✓（2026-09-30 加 ✓）：
 # Kuikly 是**按类名反射**找原生视图的 ✓（`KRClassFromString(viewName)` ✓），
 # 少一个页面就崩在 `创建View组件失败 ViewName:… 找不到对应View实现` ✓。
-%w[iOSApp.swift ContentView.swift KuiklyRenderViewPage.swift
+%w[iOSApp.swift ContentView.swift KuiklyRenderViewPage.swift ImagePickHost.swift
    KuiklyRenderViewController.m
    AirTerminal.m AirScreen.m KotlinBytes.m].each do |f|
   target.add_file_references([group.new_reference(f)])
