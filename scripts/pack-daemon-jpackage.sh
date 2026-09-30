@@ -424,9 +424,35 @@ if [ "$TYPE" != "app-image" ]; then
                 macos-x64)   nice="macos11+-intel"   ;;
                 *)           nice="$SLUG" ;;
             esac
-            target="$OUT/AirControl-${nice}-${VERSION}.${ext}"
+            # ⚠️⚠️ **2026-09-29 新命名规范** ✓✓（用户定 ✓）：
+            #   `AirControl-<Server|Client>-<系统>-<架构>-v<版本>.<后缀>` ✓
+            #   · dmg ⇒ AirControl-Server-macOS-Apple-Silicon-v0.2.3.dmg ✓
+            #   · msi ⇒ AirControl-Server-Windows-x64-v0.2.3.msi ✓
+            #   （顺带：新名字里**没有 `+`** ⇒ §389 那类"Gitee 把 + 变空格"的坑不再有 ✓）
+            case "$ext" in
+                msi) os_part="Windows" ;;
+                *)   os_part="macOS" ;;
+            esac
+            if [ "$ext" = "msi" ]; then
+                case "$SLUG" in
+                    *arm64*|*aarch64*) arch_part="ARM64" ;;
+                    *)                 arch_part="x64" ;;
+                esac
+            else
+                case "$nice" in
+                    *silicon*|*arm64*|*aarch64*) arch_part="Apple-Silicon" ;;
+                    intel|*x86_64*|*x64*)        arch_part="Intel" ;;
+                    *)                           arch_part="$nice" ;;
+                esac
+            fi
+            target="$OUT/AirControl-Server-${os_part}-${arch_part}-v${VERSION}.${ext}"
         else
-            target="$OUT/AirControl-${VERSION}.${ext}"
+            # 没给架构的那条路（历史上是 msi ✓）：Windows 一律 x64 ✓，其余按 macOS 处理 ✓
+            if [ "$ext" = "msi" ]; then
+                target="$OUT/AirControl-Server-Windows-x64-v${VERSION}.${ext}"
+            else
+                target="$OUT/AirControl-Server-macOS-Apple-Silicon-v${VERSION}.${ext}"
+            fi
         fi
         mv "$f" "$target"
         echo "==> 产物：$(basename "$target")"
