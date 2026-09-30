@@ -91,12 +91,31 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         //（完整时序写在 ConsolePage.deviceTokensVersion 的注释里 ✓）。
         onPaired = { _, token ->
             saveDeviceToken(device.id, token)
-            onTokenSaved?.invoke()
-            // ★ **"在等你点同意"的提示到这儿作废** ✓✓（2026-09-30 加 ✓）——
-            //   ⚠️ `Paired` **才是**"你被授权了"的权威信号 ✓（Server服务端只在**批准之后**才发它 ✓）；
-            //   而**不能**拿Client客户端的 `READY` 当判据 ✗✓ —— 那是"发了 Hello 且宽限期内没收到 E_AUTH" ✓，
-            //   Server服务端对正确的码是**静默**的 ✗ ⇒ 它**在还等人点同意的时候就已经 READY 了** ✓。
-            awaitingApprovalHint = ""
+            // ⚠️⚠️ **下面两句必须回到 Kuikly 线程再跑** ✗✓（2026-09-30 修 ✓ —— 它俩原来**没包** ✗）
+            //
+            // `onPaired` 是 `AirSession` 从 **WebSocket 读循环**里发出来的 ✓ ⇒ **后台线程** ✗
+            //（上面 `onPage1/2/3` 那段 KDoc 讲的就是这件事 ✓）。而这两句改的都是 Kuikly 状态 ✓：
+            //   · `onTokenSaved?.invoke()` ⇒ 页面里 `deviceTokensVersion++`（`observable` ✓）
+            //     以及 `syncHistoryTokens()`（还会写 `connHistory`，一个 `observableList` ✓）；
+            //   · `awaitingApprovalHint = ""` ⇒ 也是页面上的 `observable` ✓。
+            //
+            // ⇒ **实测的后果** ✓（本仓那条"iOS 只认 Kuikly 自己那条 context 线程" ✓）：
+            //   点「连接并保存」之后**偶发崩溃** ✗✓，栈是：
+            //     BridgeManager.callNativeMethod → … → p_initContextHandlerWithContextCode
+            //     → +[KuiklyRenderThreadManager assertContextQueue] → abort ✓
+            //   ⚠️ **偶发**正是它的特征 ✓：只有这次配对**恰好撞上页面初始化/布局**时才崩 ✓
+            //   ⇒ 同一段代码有的趟 `TEST SUCCEEDED`、有的趟崩 ✗✓（两次实测都撞到了 ✓）。
+            //
+            // ⚠️ 为什么**存盘留在外面** ✗：`saveDeviceToken` 是纯平台存储 ✓（线程安全 ✓），
+            //   而且**越早落盘越好** ✓ —— 挪进线程里等于让"令牌已经到手"这件事晚一拍 ✓。
+            postToKuikly {
+                onTokenSaved?.invoke()
+                // ★ **"在等你点同意"的提示到这儿作废** ✓✓（2026-09-30 加 ✓）——
+                //   ⚠️ `Paired` **才是**"你被授权了"的权威信号 ✓（Server服务端只在**批准之后**才发它 ✓）；
+                //   而**不能**拿Client客户端的 `READY` 当判据 ✗✓ —— 那是"发了 Hello 且宽限期内没收到 E_AUTH" ✓，
+                //   Server服务端对正确的码是**静默**的 ✗ ⇒ 它**在还等人点同意的时候就已经 READY 了** ✓。
+                awaitingApprovalHint = ""
+            }
         }
     }
 

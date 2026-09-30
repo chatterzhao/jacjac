@@ -3899,3 +3899,58 @@ AirTerminal.m:19 「转义剥离 ✓、行缓冲 ✓、UTF-8 跨帧 ✓、回车
 ⇒ **手势那条在本机是【结构性地验不了】** ✓（不是没验，是**验不到** ✓），
 **要验得换一台能采屏的执行端** ✓。
 
+---
+
+## 2026-09-30 🎉 **两处都修好了 —— 而且都有实测判据** ✓✓
+
+### ① 崩溃：`assertContextQueue`（点「连接并保存」时偶发）✅ **已修，实测 0 份崩溃报告**
+
+**真因** ✓（本仓早就写过这个病，只是**漏了一处** ✗）：
+
+`DeviceSession.onPaired` 是从 **`AirSession` 的 WebSocket 读循环**发出来的 ✓ ⇒ **后台线程** ✗，
+而它里面有**两句改 Kuikly 状态**的 ✓ —— 却**没包** `postToKuikly` ✗✓：
+```
+onTokenSaved?.invoke()        ⇒ 页面里 deviceTokensVersion++（observable ✓）
+                                 以及 syncHistoryTokens()（写 connHistory，一个 observableList ✓）
+awaitingApprovalHint = ""     ⇒ 也是页面上的 observable ✓
+```
+⇒ **iOS 只认 Kuikly 自己那条 context 线程** ✓ ⇒ 后台线程一改就
+`assertContextQueue` → `abort` ✓（栈：`BridgeManager.callNativeMethod` → … →
+`p_initContextHandlerWithContextCode` → `+[KuiklyRenderThreadManager assertContextQueue]` ✓）。
+
+⚠️ **"偶发"正是它的特征** ✗✓：只有这次配对**恰好撞上页面初始化/布局**时才崩 ✓
+⇒ 同一段代码有的趟 `TEST SUCCEEDED`、有的趟崩 ✓（**两次实测都撞到了** ✓）。
+
+**修法** ✓：**就用本仓自己那套** ✓（`DeviceSession.kt:55` 起的 KDoc 写着"在接线处统一包一层" ✓，
+`onPage1/2/3` 就是这么做的 ✓）—— 把那两句包进 `postToKuikly { … }` ✓；
+**存盘留在外面** ✓（纯平台存储、线程安全 ✓，而且越早落盘越好 ✓）。
+
+**判据** ✓：`** TEST SUCCEEDED **` ＋ **崩溃报告 0 份** ✓（改之前那一趟是 1 份 ✗），
+而且 **11 个步骤全跑到** ✓（改之前崩在点连接那一步 ✗）。
+
+### ② 那句假话：「连接码已失效，请修改后连接」✅ **已修，截图对比**
+
+| | 改之前 | 现在 |
+|---|---|---|
+| 那一行 | 「**连接码已失效，请修改后连接**」✗ | 「**连接中**」✓ |
+| 按钮 | 「**填新码**」✗ | 「**重新连接**」✓ |
+
+**两处返工都值得记** ✗✓：
+1. **第一版修复没生效** ✗ —— 逻辑对（纯函数 ＋ 5 条单测全过 ✓），
+   但替换用的是 `connHistory[i] = merged[i]`（**角标赋值** ✗），
+   而 **`observableList` 的角标赋值不保证触发重组** ✗ ⇒ **数据改了、视图没重画** ✓。
+   ⇒ 换成本仓已知能用的 `clear()` ＋ `addAll()` ✓（`persist()` 里就是这么写的 ✓）。
+   **教训**：**"数据对"和"界面变了"是两件事** ✗✓ ——
+   **不能拿"单测过了"当"界面会更新"** ✓。
+2. **改代码时吃掉了一个大括号** ✗✓ —— 编译报的却是**别的文件**里一堆 `Unresolved reference` ✓
+   （`DeviceSession` 整个编不过 ⇒ 引用它的地方全红 ✓）。
+   **教训**：**报错的位置不等于出错的位置** ✓ —— 先看**第一个**错误在哪个文件 ✓。
+
+### ⚠️ 而还剩一条（**现在它很干净、可以单独查了** ✓）
+
+顶栏那句「**重连中…**」**还在** ✗ —— 它就是 `SessionState.RECONNECTING` ✓。
+而同一时刻执行端是：**已授权 1 次 ／ 连接关闭 0 次 ／ `<- Ping` 2 次** ✓ ⇒ **链路是好的** ✓。
+⇒ **列表行现在是诚实的（「连接中」✓），只剩会话状态这一处不对** ✓。
+**下一轮就查它** ✓（抓手：`AirSession.kt:467` 那条看门狗 ✓，
+以及 `ConsolePage.kt:3698` 那句 `device.state == SessionState.RECONNECTING -> "重连中…"` ✓）。
+
