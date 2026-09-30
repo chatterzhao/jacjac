@@ -659,7 +659,8 @@ if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
     _ac_kept=()
     for _ac_a in ${ASSETS[@]+"${ASSETS[@]}"}; do
         case "${_ac_a##*/}" in
-            aircontrol-daemon-macos*.zip) ;;          # ← 丢掉 macOS 的 zip
+            # ⚠️ **新命名** ✗✓（2026-09-30 修 ✓）：`AirControl-Server-macOS-*.zip`
+            AirControl-Server-macOS*.zip) ;;          # ← 丢掉 macOS 的 zip
             *) _ac_kept+=("$_ac_a") ;;
         esac
     done
@@ -694,7 +695,8 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
         _ac_kept2=()
         for _ac_f in ${local_files[@]+"${local_files[@]}"}; do   # 同上：空数组要躲开 bash 3.2
             case "${_ac_f##*/}" in
-                aircontrol-daemon-macos*.zip) ;;
+                # ⚠️ **新命名** ✗✓（2026-09-30 修 ✓）：`AirControl-Server-macOS-*.zip`
+            AirControl-Server-macOS*.zip) ;;
                 *) _ac_kept2+=("$_ac_f") ;;
             esac
         done
@@ -724,6 +726,30 @@ self_check
 #     而文件名完全看不出来，用户在旧系统上装完跑不起来。
 #
 # 平台从**实际上传的文件名**反推，不另立一份清单——那种清单一定会漂。
+# 从 APK 里读 minSdk ✓（2026-09-30 加 ✓）
+#
+# ## 为什么需要它 ✗✓
+#
+# minSdk 原来是从**文件名**里抠的 ✓（旧命名是 `aircontrol-app-android-min7-<版本>.apk` ✓）——
+# 而产物改名之后名字变成 `AirControl-Client-Android-v<版本>.apk` ✗，**里面没有 min 了** ✓
+# ⇒ 抠不出来 ⇒ `latest.json` 的 android 条目就少一个字段 ✓
+#（App 靠它判断"这个包我这台老设备装不装得上" ✓）。
+#
+# ⇒ **从包里读** ✓（那才是唯一的事实来源 ✓）—— 用 aapt2 ✓。
+# ⚠️ **读不到就返回空** ✗ —— **绝不猜一个数** ✓：猜错会让老设备下到装不上的包 ✓，
+#   而空值最多是"少一句提示" ✓，两害相权取其轻 ✓。
+read_apk_min_sdk() {   # read_apk_min_sdk <apk 路径>
+    local apk="$1" aapt2=""
+    local sdk_home="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+    if [ -n "$sdk_home" ]; then
+        aapt2="$(ls "$sdk_home"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)"
+    fi
+    [ -n "$aapt2" ] || aapt2="$(command -v aapt2 2>/dev/null || true)"
+    [ -n "$aapt2" ] || return 0                      # 没有 aapt2 ⇒ 返回空 ✓（不失败 ✗）
+    "$aapt2" dump badging "$apk" 2>/dev/null \
+        | sed -n "s/^sdkVersion:'\\([0-9]*\\)'.*/\\1/p" | head -1
+}
+
 write_latest_json() {
     local page_gitee="https://gitee.com/$GITEE_OWNER/$GITEE_REPO_NAME/releases"
     local page_github="https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
@@ -740,9 +766,14 @@ write_latest_json() {
     for f in "${ASSETS[@]}"; do
         local n; n="$(basename "$f")"
         case "$n" in
-            aircontrol-app-android*.apk)
+            # ⚠️⚠️ **新命名** ✗✓（2026-09-30 修 ✓）：`AirControl-Client-Android-v<版本>.apk`
+            #   旧的是 `aircontrol-app-android-min<N>-<版本>.apk` ✓ —— 而**新名字里没有 min 了** ✗，
+            #   所以 minSdk 不再从文件名抠 ✗ ⇒ **从 APK 本身读** ✓（上一轮 `release.sh` 就是这么读的 ✓）。
+            AirControl-Client-Android*.apk)
                 android_file="$n"
-                android_min="$(printf '%s' "$n" | sed -n 's/.*android-min\([0-9L.]*\)-[0-9].*/\1/p')"
+                # minSdk **从 APK 里读** ✓（文件名已经不带它了 ✗）。
+                # ⚠️ 读不到就**留空** ✗ —— 绝不猜一个数 ✗（猜错会让老设备下到装不上的包 ✓）。
+                android_min="$(read_apk_min_sdk "$f")"
                 ;;
             AirControl-macos*.dmg)
                 # ⚠️⚠️ **这条分支【必须有**】✗（2026-09-28 加 ✓）：
@@ -765,7 +796,8 @@ write_latest_json() {
                     macos_x64_file="$n"; macos_x64_min="$d_min"
                 fi
                 ;;
-            aircontrol-daemon-macos*.zip)
+            # ⚠️ **新命名** ✗✓（2026-09-30 修 ✓）：`AirControl-Server-macOS-*.zip`
+            AirControl-Server-macOS*.zip)
                 # ⚠️ macOS 现在有**两个**包（arm64 / x64），这里必须按架构分开。
                 #
                 # 以前只认 arm64，于是 x64 那个包会：
@@ -796,7 +828,8 @@ write_latest_json() {
                     macos_x64_file="$n"; macos_x64_min="$m_min"
                 fi
                 ;;
-            aircontrol-daemon-linux*.zip)
+            # ⚠️ **新命名** ✗✓（2026-09-30 修 ✓）：`AirControl-Server-Linux-*.zip`
+            AirControl-Server-Linux*.zip)
                 # ⚠️ 这里以前**漏了 Linux**——产物明明在，latest.json 里却没有它。
                 # 后果：Client客户端按 latest.json 取 Linux 包会取到空。补上，并加断言防回归。
                 linux_file="$n"
@@ -886,7 +919,7 @@ fi
             exit 1
         }
     fi
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-linux-*.zip >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*Linux*"$VERSION"*.zip >/dev/null 2>&1; then
         grep -q '"linux"' "$LATEST_JSON" || {
             echo "❌ 产物里有 Linux 包，但 latest.json 里没有 linux 字段" >&2
             exit 1
@@ -903,7 +936,7 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-macos*.zip >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*macOS*"$VERSION"*.zip >/dev/null 2>&1; then
         grep -q '"macos": *{' "$LATEST_JSON" || {
             echo "❌ 有 macOS 产物，但 latest.json 里没有 macos 字段 —— macOS 用户会拿不到下载链接" >&2
             exit 1
@@ -916,7 +949,7 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-app-android*.apk >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*Android*"$VERSION"*.apk >/dev/null 2>&1; then
         grep -q '"android": *{' "$LATEST_JSON" || {
             echo "❌ 有 APK，但 latest.json 里没有 android 字段" >&2
             exit 1
@@ -925,7 +958,7 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-linux*.zip >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*Linux*"$VERSION"*.zip >/dev/null 2>&1; then
         grep -q '"linux": *{' "$LATEST_JSON" || {
             echo "❌ 有 Linux 产物，但 latest.json 里没有 linux 字段" >&2
             exit 1
@@ -937,7 +970,7 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-macos*-intel-*.zip >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*macOS*intel*"$VERSION"*.zip >/dev/null 2>&1; then
         grep -q '"macosIntel"' "$LATEST_JSON" || {
             echo "❌ 产物里有 macOS Intel 包，但 latest.json 里没有 macosIntel 字段" >&2
             exit 1
