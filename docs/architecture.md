@@ -158,8 +158,10 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 **落地位置**：`shared/src/commonMain/kotlin/dev/aircontrol/app/screen/`
 —— `ScreenProtocol`（帧解析，与执行端 `pack()` 逐字一致）、`ScreenInputMessages`、
 `StickyModifiers`、`ScreenGeometry`、`ScreenChannel`（连接本身）。
-判据由 `shared/src/commonTest/…/ScreenProtocolTest.kt` 钉住（含**大端**、
-**0 块帧是心跳不是坏帧**、**归一化基准是"画面实际显示的矩形"**）。
+判据由单测钉住 ✓：`ScreenProtocolTest`（10 条，含**大端**、**0 块帧是心跳不是坏帧**、
+**归一化基准是"画面实际显示的矩形"**）与 `TerminalBufferTest`（9 条，含**转义跨帧**、
+**三字节设计符**、**UTF-8 跨帧**、**回车是回到行首而不是清空**）。
+⚠️ 这四条**每一条都是踩出来的** ✓ —— 想改这两端之前，先看那两个测试文件 ✓。
 
 **迁移进度**（诚实记录）：
 
@@ -167,7 +169,8 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 |---|---|
 | iOS `AirScreen` 的帧解析 / 输入消息 / 归一化几何 | ✅ 已改调共有层，**画面实测照常** |
 | iOS `AirScreen` 的**连接**（仍 `NSURLSession`） | ⏳ 待改用 `ScreenChannel` |
-| iOS `AirTerminal` 的转义剥离 / 行缓冲 / Ctrl 映射 / 修饰键状态机 | ⏳ 待搬入 commonMain |
+| iOS `AirTerminal` 的**转义剥离 / 行缓冲 / UTF-8 跨帧 / 回车覆写** | ✅ 已搬入 `TerminalBuffer` 并接上，**终端实测正常**（含中文）|
+| iOS `AirTerminal` 的 Ctrl 映射 / 修饰键状态机 / **连接** | ⏳ 待搬 |
 | Android 侧对应的两份 | ⏳ 待改并删旧 |
 | 终端 ANSI 渲染模型（iOS 一份、Android 靠 Termux 一份） | ⏳ 待收进共有层 |
 

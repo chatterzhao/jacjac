@@ -1,94 +1,9 @@
 #import "AirTerminal.h"
+#import "KotlinBytes.h"
 
 /// ANSI 转义序列：CSI（`ESC [ … 字母`）、OSC（`ESC ] … BEL`）、以及两字节的 ESC x。
 /// ⚠️ **这一版只做"剥掉"** ✗✓ —— 真终端要把它们**当指令执行**（颜色/定位/备用屏）✓，
 ///    那是下一步 ✓。剥掉至少让文字是干净的 ✓，而不是满屏 `[0m` ✓。
-/// 剥掉 ANSI 转义序列 ✓。
-/// ⚠️ **只吃完整的序列** ✗✓ —— 读到一半就没了的话，把**剩下的那截原样交回**给 [outTail] ✓，
-/// 由调用方留着跟下一帧拼起来 ✓（这就是修那个"孤零零的 `B`"的关键 ✓）。
-static NSString *StripANSI(NSString *s, NSString **outTail) {
-    if (outTail) *outTail = nil;
-    if (s.length == 0) return s;
-    NSMutableString *out = [NSMutableString stringWithCapacity:s.length];
-    NSUInteger i = 0, n = s.length;
-    while (i < n) {
-        unichar c = [s characterAtIndex:i];
-        if (c == 0x1B) {                       // ESC
-            // ⚠️ `d` 必须声明在**外层** ✗✓ —— 我第一版把三字节那段写在了内层 `if` 之外 ✓，
-            //    编译器直接报 `use of undeclared identifier 'd'` ✓（实测撞到 ✓）。
-            unichar d = (i + 1 < n) ? [s characterAtIndex:i + 1] : 0;
-            if (i + 1 < n) {
-                if (d == '[') {                // CSI：吃到字母/@ 结束
-                    NSUInteger j = i + 2;
-                    BOOL done = NO;
-                    while (j < n) {
-                        unichar e = [s characterAtIndex:j];
-                        if ((e >= 'A' && e <= 'Z') || (e >= 'a' && e <= 'z') || e == '@') { j++; done = YES; break; }
-                        j++;
-                    }
-                    if (!done) {               // 这一帧里没结束 ⇒ 整截交给调用方 ✓（别吃掉 ✗）
-                        if (outTail) *outTail = [s substringFromIndex:i];
-                        break;
-                    }
-                    i = j; continue;
-                }
-                if (d == ']') {                // OSC：吃到 BEL 或 ST
-                    NSUInteger j = i + 2;
-                    while (j < n) {
-                        unichar e = [s characterAtIndex:j];
-                        if (e == 0x07) { j++; break; }
-                        if (e == 0x1B && j + 1 < n && [s characterAtIndex:j + 1] == '\\') { j += 2; break; }
-                        j++;
-                    }
-                    i = j; continue;
-                }
-            }
-            if (i + 1 >= n) {                  // 末尾孤零零一个 ESC ⇒ 也留给下一帧 ✓
-                if (outTail) *outTail = [s substringFromIndex:i];
-                break;
-            }
-            // ⚠️⚠️ **有些转义是【三字节】的** ✗✓（2026-09-30 定位到那个多余的 `B` 就是它 ✓✓）：
-            //     `ESC ( B`（选 ASCII 字符集 ✓）、`ESC ) 0`、`ESC * …`、`ESC + …`、`ESC # 8` ✓ ——
-            //     这类"**设计符**"后面**还要跟一个字节** ✓。
-            //     我原来一律 `i += 2` ✗ ⇒ **吃掉 `ESC (` 却把 `B` 留下** ✗✓ ⇒
-            //     那个 `B` 就**当成普通文字打了出来** ✓✓（位置也正好在开头 —— 因为 tmux attach
-            //     时第一件事就是发 `ESC ( B` 复位字符集 ✓，与实测完全吻合 ✓）。
-            if (d == '(' || d == ')' || d == '*' || d == '+' || d == '#') {
-                if (i + 2 >= n) {              // 第三个字节还没到 ⇒ 整截留给下一帧 ✓
-                    if (outTail) *outTail = [s substringFromIndex:i];
-                    break;
-                }
-                i += 3; continue;
-            }
-            i += 2; continue;                  // 其它两字节转义
-        }
-        // ⚠️⚠️ **这里【不能】把 `\r` 换成 `\n`** ✗✓（2026-09-30 修 ✓）：
-        //    原来是 `\r` ⇒ `\n` ✓ ⇒ ① `\r\n` 变成**两个换行** ✓（满屏空行 ✓）；
-        //    ② 更要命的是 —— 上一轮我在 `p_append` 里加的**行缓冲（`\r` 重写当前行）**
-        //    **根本收不到 `\r`** ✗✓（在这一句就被换掉了 ✓）⇒ **那段修复其实是死代码** ✓✓。
-        //    ⇒ `\r` 原样交给上层 ✓，由行缓冲决定怎么处理 ✓（这才是对的分工 ✓）。
-        [out appendFormat:@"%C", c];
-        i++;
-    }
-    return out;
-}
-
-/// ⚠️ **ObjC 的规矩：方法要先声明、后使用** ✗✓ ——
-/// 我把修饰键那几个方法写在了文件**靠后**的位置 ✓，而调用点在**前面** ✓ ⇒
-/// 编译直接报 `no visible @interface … declares the selector` ✓（实测撞到 ✓）。
-/// ⇒ 用**类扩展**把私有方法前置声明一遍 ✓（比把实现搬来搬去干净 ✓）。
-@interface AirTerminal ()
-- (void)p_toggleModifier:(NSString *)name mode:(NSString *)mode;
-- (void)p_consumeSticky;
-- (void)p_notifyModifiers;
-- (BOOL)p_ctrlOn;
-- (BOOL)p_altOn;
-- (BOOL)p_shiftOn;
-- (NSData *)p_applyModifiersToBytes:(NSData *)data;
-- (void)p_onTextMessage:(NSString *)text;
-- (void)p_scheduleReconnect;
-@end
-
 @implementation AirTerminal {
     UITextView *_text;
     NSURLSession *_session;
@@ -96,17 +11,11 @@ static NSString *StripANSI(NSString *s, NSString **outTail) {
     NSString *_host, *_deviceId, *_token, *_pin;
     NSInteger _port;
     BOOL _wantConnectedOnce;
-    /// **上一帧没读完的转义序列**（2026-09-30 修 ✓✓）。
-    /// ⚠️ 为什么必须有它 ✗：一个转义序列**可能被 WebSocket 分帧劈开** ✓ ——
-    /// 实测就是这么冒出一个孤零零的 `B` 的 ✓：`ESC [ 1 B`（光标下移）被劈成 `ESC[1` 与 `B` ✓，
-    /// 前半被当"没结束的序列"**静默吃掉** ✗，剩下的 `B` 就**当成普通文字打了出来** ✓✓。
-    NSString *_pendingEsc;
-    /// **当前这一行**（还没换行的部分 ✓）—— 给 `\r` 用 ✓。
-    NSMutableString *_currentLine;
-    /// 已提交（换过行）的部分 ✓。
-    NSMutableString *_committed;
-    /// **当前行的写入位置**（列 ✓）—— `\r` 把它拨回 0 ✓，之后的字就**从头覆写** ✓。
-    NSUInteger _col;
+    /// ⚠️⚠️ **显示缓冲在共有层** ✓✓（2026-09-30 拽回来 ✓）——
+    /// 转义剥离 ✓、行缓冲 ✓、**UTF-8 跨帧** ✓、回车覆写 ✓ 全在 `TerminalBuffer`（Kotlin ✓），
+    /// 还有 **9 条单测**钉着那四个踩过的坑 ✓。
+    /// 这里原来**自己写了一份** ✗（而且还漏了"UTF-8 跨帧"那条 ⇒ 中文被劈开就成乱码 ✓）。
+    SharedTerminalBuffer *_buffer;
     /// 同 `AirScreen`：**事件回调是当属性传下来的** ✓（键名就是事件名 ✓）。
     KuiklyRenderCallback _statusCallback;
     KuiklyRenderCallback _modifiersCallback;
@@ -314,15 +223,15 @@ static NSString *StripANSI(NSString *s, NSString **outTail) {
             [self p_closeSocket];
             return;
         }
-        NSString *text = nil;
+        // ⚠️ **原样把字节交下去** ✗✓ —— 自己不解码 ✓（解码要跨帧等齐 ✓，那是共有层的事 ✓）。
+        NSData *data = nil;
         if (msg.type == NSURLSessionWebSocketMessageTypeData) {
-            text = [[NSString alloc] initWithData:msg.data encoding:NSUTF8StringEncoding];
-            if (text == nil) text = [[NSString alloc] initWithData:msg.data encoding:NSISOLatin1StringEncoding];
-        } else {
-            text = msg.string;
+            data = msg.data;
+        } else if (msg.type == NSURLSessionWebSocketMessageTypeString) {
+            data = [msg.string dataUsingEncoding:NSUTF8StringEncoding];
         }
-        [self p_note:[NSString stringWithFormat:@"收到一帧 %lu 字节", (unsigned long)text.length]];
-        if (text.length) [self p_append:text];
+        [self p_note:[NSString stringWithFormat:@"收到一帧 %lu 字节", (unsigned long)data.length]];
+        if (data.length) [self p_appendBytes:data];
         [self p_receiveLoop];                   // 递归收下一帧 ✓
     }];
 }
@@ -334,68 +243,22 @@ static NSString *StripANSI(NSString *s, NSString **outTail) {
     });
 }
 
-- (void)p_append:(NSString *)text {
-    // ⚠️⚠️ **别在这里直接 StripANSI 后往 TextView 上拼** ✗✓（原来就是那样 ✓，两个毛病都出在这 ✓）：
-    //   ① 一个转义序列**会被分帧劈开** ✓ ⇒ 前半被吃掉、后半当文字打出来 ✓（实测冒出一个孤零零的 `B` ✓）；
-    //   ② 把 `\r` 直接换成 `\n` ✗ ⇒ `\r\n` 变成**两个换行** ✓（满屏空行 ✓），
-    //      而进度条那种"回车重写同一行"更是完全错 ✗。
-    // ⇒ 改成**行缓冲** ✓：未读完的转义留在 [_pendingEsc] ✓、当前行单独拿着 ✓，
-    //    `\r` 就只是**把当前行清掉重写** ✓（进度条自然就对了 ✓）。
+- (void)p_appendBytes:(NSData *)data {
+    // ⚠️ **喂的是【字节】不是字符串** ✗✓ —— 这一点很关键：
+    //    终端的字节流里，一个汉字可能被 WebSocket **分帧劈开** ✓，
+    //    各帧独立解码就会变成乱码 ✓（原来就是这么写的 ✗）。
+    //    共有层的 `TerminalBuffer.feed(bytes:)` 会按 UTF-8 首字节等齐再解 ✓。
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_buffer == nil) {
+            // 20000 字上限与页面那边的截断保持一致 ✓
+            self->_buffer = [[SharedTerminalBuffer alloc] initWithMaxChars:20000];
+        }
         if (!self->_wantConnectedOnce) {
             self->_wantConnectedOnce = YES;
             [self p_status:@"终端已连接"];
         }
-        if (self->_committed == nil) {
-            self->_committed = [NSMutableString string];
-            self->_currentLine = [NSMutableString string];
-        }
-        // 把上一帧没读完的尾巴接回来 ✓（这就是修 ① 的那一步 ✓）
-        NSString *chunk = text;
-        if (self->_pendingEsc.length) {
-            chunk = [self->_pendingEsc stringByAppendingString:text];
-            self->_pendingEsc = nil;
-        }
-        NSString *tail = nil;
-        NSString *clean = StripANSI(chunk, &tail);   // 只吃**完整**的序列，尾巴交回来 ✓
-        self->_pendingEsc = (tail.length > 0) ? tail : nil;
-
-        for (NSUInteger i = 0; i < clean.length; i++) {
-            unichar c = [clean characterAtIndex:i];
-            if (c == '\n') {
-                // 换行：把当前行提交 ✓，光标回到行首 ✓
-                [self->_committed appendString:self->_currentLine];
-                [self->_committed appendString:@"\n"];
-                [self->_currentLine setString:@""];
-                self->_col = 0;
-            } else if (c == '\r') {
-                // ⚠️⚠️ **回车 = 光标回到行首** ✓ —— **不是"清空这一行"** ✗✓✓（2026-09-30 踩到 ✓）。
-                //    我第一版写成"清空" ✗ ⇒ tmux 用的是 `\r\n` ✓ ⇒ `\r` 一清 ✓、
-                //    紧接着 `\n` 提交的**就是空行** ✓ ⇒ **整个终端一片空白** ✓✓（实测撞到 ✓）。
-                //    正确语义是**覆写** ✓：光标拨回 0 ✓，之后的字**从头盖上去** ✓ ——
-                //    这样 `\r\n` 是"提交整行 ＋ 换行" ✓，而进度条的 `\r` 是"把这行擦了重画" ✓✓。
-                self->_col = 0;
-            } else {
-                // 覆写：还在行内就替换那个位置 ✓，超出就追加 ✓（这才是终端该有的行为 ✓）
-                if (self->_col < self->_currentLine.length) {
-                    [self->_currentLine replaceCharactersInRange:NSMakeRange(self->_col, 1)
-                                                      withString:[NSString stringWithFormat:@"%C", c]];
-                } else {
-                    [self->_currentLine appendFormat:@"%C", c];
-                }
-                self->_col++;
-            }
-        }
-        // 只留最后 20000 字 ✓（手机上没人往回翻两万字 ✓，留住只会吃内存 ✓）
-        NSString *shown = [self->_committed stringByAppendingString:self->_currentLine];
-        if (shown.length > 20000) {
-            shown = [shown substringFromIndex:shown.length - 20000];
-            // ⚠️ 截断之后**把缓冲也同步截掉** ✗✓ —— 不然下次重绘会把旧内容又拼回来 ✓
-            //（这类"显示与缓冲不一致"的 bug 很难看出来 ✓）。
-            self->_committed = [[shown substringToIndex:MAX(0, (NSInteger)shown.length - (NSInteger)self->_currentLine.length)] mutableCopy];
-            if (self->_col > self->_currentLine.length) self->_col = self->_currentLine.length;
-        }
-        self->_text.text = shown;
+        [self->_buffer feedBytes:ACKotlinBytesFromData(data)];
+        self->_text.text = self->_buffer.text;
         [self->_text scrollRangeToVisible:NSMakeRange(self->_text.text.length, 0)];
     });
 }
