@@ -793,7 +793,12 @@ class AirSession(
             }
             is Capabilities -> onCapabilities?.invoke(msg)
             is ApprovalRequest -> onApprovalRequest?.invoke(msg)
-            is AwaitingApproval -> onAwaitingApproval?.invoke(msg)
+            is AwaitingApproval -> {
+                // ⚠️ **临时诊断**（2026-09-30 ✓）：真机上"那句话没显示" ✓，
+                //   要分清是"消息没到"还是"到了但没显示" ✓。查完删 ✗。
+                println("[aircontrol] 收到 awaiting_approval: hint=${msg.hint}")
+                onAwaitingApproval?.invoke(msg)
+            }
             is AgentState -> onAgentState?.invoke(msg)
             is Sessions -> onSessions?.invoke(msg)
             is Agents -> onAgents?.invoke(msg)
