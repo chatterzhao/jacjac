@@ -264,7 +264,7 @@ class ApprovalRoundTripTest {
         val port = startHookedDaemon()
         withRealTimeout {
             val body = callHook(port, "echo no-phone-online")
-            assertEquals("{}", body.trim(), "无客户端时应交还 CLI，而不是自己批准或拒绝")
+            assertEquals("{}", body.trim(), "无Client客户端时应交还 CLI，而不是自己批准或拒绝")
         }
     }
 

@@ -6,12 +6,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * `awaiting_approval` 能不能被**客户端的解码器**认出来 ✓✓（2026-09-30 ✓）。
+ * `awaiting_approval` 能不能被**Client客户端的解码器**认出来 ✓✓（2026-09-30 ✓）。
  *
  * ## 为什么要这条
  *
- * 真机上实测：执行端**确实发出去了** ✓（`已告知…（已发出 ✓）` ✓），
- * 而客户端**连一句"收到"都没打** ✗ —— 说明这一帧在**进 `when` 之前就没了** ✓。
+ * 真机上实测：Server服务端**确实发出去了** ✓（`已告知…（已发出 ✓）` ✓），
+ * 而Client客户端**连一句"收到"都没打** ✗ —— 说明这一帧在**进 `when` 之前就没了** ✓。
  * `when (val msg = decodeMessageOrNull(text))` 前面**没有任何过滤** ✓
  * ⇒ 只剩一种可能：**解码返回了 null** ✓。
  *
@@ -24,7 +24,7 @@ class AwaitingApprovalDecodeTest {
     fun 这帧能被解出来() {
         val json = """{"type":"awaiting_approval","hint":"请在 Server服务端电脑上点一下「同意连接」","deadlineMs":1790770000000}"""
         val msg = decodeMessageOrNull(json)
-        assertNotNull(msg, "解不出来 ⇒ 客户端永远看不到这句提示（真机上就是这个现象）")
+        assertNotNull(msg, "解不出来 ⇒ Client客户端永远看不到这句提示（真机上就是这个现象）")
         assertTrue(msg is AwaitingApproval, "解出来的应当是 AwaitingApproval，实际是 ${msg::class.simpleName}")
         assertEquals("请在 Server服务端电脑上点一下「同意连接」", msg.hint)
         assertEquals(1790770000000L, msg.deadlineMs)

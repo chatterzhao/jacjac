@@ -12,7 +12,7 @@ import java.awt.event.KeyEvent
  *
  * ## 为什么可以放心用 AWT ✗
  * macOS 那边**刻意不用 AWT** ✗（`Toolkit` 一初始化，这个 JVM 就在 macOS 上注册成前台 App ✓，
- * 一个跑在别人电脑上的后台执行端不该抢前台 ✓）。**Linux 上没这个副作用** ✓ ——
+ * 一个跑在别人电脑上的后台Server服务端不该抢前台 ✓）。**Linux 上没这个副作用** ✓ ——
  * `Robot` 只是连 X11 ✓，所以这里用它最省事 ✓（零原生代码 ✓）。
  *
  * ## 走的是 X11 ✓

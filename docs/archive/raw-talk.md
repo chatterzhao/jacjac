@@ -16,8 +16,8 @@ Slogan：
 一、产品哲学与核心场景
 1. 核心哲学
 管道与水源：JacJac 是极致的控制层与管道，绝不自己造 Agent。底层 AI CLI 是水源。水源出问题，通过极速“换脑机制”（一键切换 CLI）解决。
-Vibe 化操作：用户只需表达直觉意图，AI 自动完成底层复杂操作。去 SSH 化，用 Action Sheet 和模糊搜索打造移动端体验。
-知情即控制：全局流量透明化，只统计手机与执行端之间的链路流量。把控制权交还给用户，拒绝自作聪明的后台限流。
+Vibe 化操作：用户只需表达直觉意图，AI 自动完成底层复杂操作。去 SSH 化，用 Action Sheet 和模糊搜索打造Client客户端体验。
+知情即控制：全局流量透明化，只统计手机与Server服务端之间的链路流量。把控制权交还给用户，拒绝自作聪明的后台限流。
 2. 核心场景
 编程开发：手机发令，PC 端 Claude Code 执行，终端实时滚动。报错了？底部一滑切换 Aider，新大脑读取本地代码继续干。
 数据汇总：资料躺在 PC 里，手机发令“清洗 Q3 下的 CSV 日志生成 Markdown”，PC 端 AI 自己遍历目录、读取数据、本地生成文件。
@@ -25,10 +25,10 @@ Vibe 化操作：用户只需表达直觉意图，AI 自动完成底层复杂操
 二、技术架构选型 (纯血 Kotlin 全栈铁三角)
 三、端的重构与跨 OS 支持机制
 1. 重新定义“端”
-控制端：纯 Kuikly Kotlin DSL UI + KMP 逻辑。职责：发号施令、渲染终端、显示画面、统计流量。
-执行端：无 GUI 的常驻后台 Kotlin/JVM Daemon。职责：内置 SSH Server、管理 tmux 会话、调用本地 AI CLI、屏幕捕获、执行文件操作。
-2. 执行端跨 OS 适配机制 (Kotlin 统一逻辑，分发不同命令)
-执行端是一套核心 Kotlin 代码跑在 JVM 上，针对操作系统的差异，通过 System.getProperty("os.name") 判断，在代码里做“if/else”分发不同系统命令。
+Client客户端：纯 Kuikly Kotlin DSL UI + KMP 逻辑。职责：发号施令、渲染终端、显示画面、统计流量。
+Server服务端：无 GUI 的常驻后台 Kotlin/JVM Daemon。职责：内置 SSH Server、管理 tmux 会话、调用本地 AI CLI、屏幕捕获、执行文件操作。
+2. Server服务端跨 OS 适配机制 (Kotlin 统一逻辑，分发不同命令)
+Server服务端是一套核心 Kotlin 代码跑在 JVM 上，针对操作系统的差异，通过 System.getProperty("os.name") 判断，在代码里做“if/else”分发不同系统命令。
 终端会话管理：
 Linux/Mac: 执行 tmux new-session -A -s JacJac_claude。
 Windows (无 WSL): 降级直接调用 powershell.exe，不支持断线重连。
@@ -37,7 +37,7 @@ Windows (无 WSL): 降级直接调用 powershell.exe，不支持断线重连。
 无 fd 降级：Mac/Linux 执行 find，Windows 执行 Get-ChildItem。
 远程桌面动态降级：
 Windows/macOS/带桌面 Linux：支持捕获屏幕。
-无桌面 Linux/云容器：Daemon 返回 CAP_SCREEN_UNSUPPORTED，手机端直接隐藏桌面按钮。
+无桌面 Linux/云容器：Daemon 返回 CAP_SCREEN_UNSUPPORTED，Client客户端直接隐藏桌面按钮。
 3. 为什么不依赖系统 OpenSSH？
 坚决不使用系统自带 OpenSSH，必须在 Daemon 内部使用 Apache Mina SSHD 自建 SSH 服务。
 零侵入零提权：不碰系统 sshd_config，不需要 root 权限，普通用户双击即跑，避免破坏用户系统原有服务。
@@ -48,7 +48,7 @@ Windows/macOS/带桌面 Linux：支持捕获屏幕。
 双通道并行：App 后台同步建立 SSH（终端数据流）和 WebSocket（控制/文件/截图流），通过统一设备 Token 关联。
 tmux 会话绑定：SSH 强制登录即执行 tmux -f ~/.tmux.JacJac.conf attach，拒绝进入默认 Shell，确保环境严格绑定特定 AI 工具。
 2. 杀手级 UX：一键脚本与扫码直连
-放弃手动输入 IP 和 PIN 码。执行端的部署必须做到“一键拉起，扫码即连”。
+放弃手动输入 IP 和 PIN 码。Server服务端的部署必须做到“一键拉起，扫码即连”。
 Linux/云服务器：执行 curl -fsSL https://JacJac.com/install.sh | bash。
 
 > **【归档注】** 上面这个域名和 `aircontrol.dev` 一样**都不存在**——是当时的设想。
@@ -58,10 +58,10 @@ Linux/云服务器：执行 curl -fsSL https://JacJac.com/install.sh | bash。
 静默检测并配置 ZeroTier/Tailscale，自动加入虚拟局域网。
 获取虚拟 IP 后，结合生成的 PIN 码与公钥指纹，拼装 URI（JacJac://connect?ip=100.x.x.x&pin=1234&fp=8A3F）。
 在终端输出该 URI 的字符画二维码（或 Win/Mac 弹出小窗口显示二维码）。
-移动端：首页只有“扫码连接设备”按钮。扫码后自动解析并在后台静默完成握手，用户无感配对。
+Client客户端：首页只有“扫码连接设备”按钮。扫码后自动解析并在后台静默完成握手，用户无感配对。
 3. 远程桌面 (务实的演进路线)
 PoC 阶段：直接拉取一张系统截图显示，验证通道可用。
-MVP 阶段 (GPU 加速单帧流)：废弃复杂视频流硬编解码。PC 端使用 JNA 调用 DXGI (Win) / ScreenCaptureKit (Mac) / X11 (Linux) 捕获屏幕，内存中压缩为高质量 WebP 单帧推送。手机端直接渲染。画质极佳，工程量可控。
+MVP 阶段 (GPU 加速单帧流)：废弃复杂视频流硬编解码。PC 端使用 JNA 调用 DXGI (Win) / ScreenCaptureKit (Mac) / X11 (Linux) 捕获屏幕，内存中压缩为高质量 WebP 单帧推送。Client客户端直接渲染。画质极佳，工程量可控。
 流量透明化：画面右上角实时显示 链路流量: ↓ 15.4 MB，用户根据流量自发控制开关。
 4. “甩锅机制”与容错设计
 状态指示器：PC 端 AI 进程异常退出时（通过检查 tmux pane 的进程 PID），手机顶部亮黄灯提示。
@@ -75,17 +75,17 @@ MVP 阶段 (GPU 加速单帧流)：废弃复杂视频流硬编解码。PC 端使
 六、开发里程碑与红线
 放弃幻想，按以下阶段严格执行。AI 编码时严禁跨阶段过度设计。
 Phase 0: 48 小时 PoC 生死验证 (极简主义)
-目标：跑通“手机发消息 -> 执行端执行 -> 手机渲染”大动脉。严禁搞复杂 UI 和工程化封装。
-网络连通：两端直接安装 Tailscale，硬编码 Tailscale IP 实现打通。不搞自动发现。
-终端验证：Kuikly 中写一个包含 WebView 的自定义组件加载 xterm.js。执行端用 Kotlin 起个 Ktor WebSocket，收到消息后执行 ls，结果通过 WS 推给手机，xterm.js 打印。验证 Kuikly 与 WebView 的线程通信。
-桌面验证：执行端用 Kotlin Robot 截图转 Base64 推到手机，手机端用 Kuikly 的 Image 组件显示。验证通道可用。
+目标：跑通“手机发消息 -> Server服务端执行 -> 手机渲染”大动脉。严禁搞复杂 UI 和工程化封装。
+网络连通：两边直接安装 Tailscale，硬编码 Tailscale IP 实现打通。不搞自动发现。
+终端验证：Kuikly 中写一个包含 WebView 的自定义组件加载 xterm.js。Server服务端用 Kotlin 起个 Ktor WebSocket，收到消息后执行 ls，结果通过 WS 推给手机，xterm.js 打印。验证 Kuikly 与 WebView 的线程通信。
+桌面验证：Server服务端用 Kotlin Robot 截图转 Base64 推到手机，Client客户端用 Kuikly 的 Image 组件显示。验证通道可用。
 UI 布局：随便，能用就行。输入框直接用 Kuikly 的 TextField 组件垫在 WebView 组件下方即可。
 跨端验证：必须额外拿一台 Linux 测试机（或 Docker 容器）验证纯终端连通性，确保架构不为单机绑死。
 Phase 1: 核心大动脉与伪终端 (2-3 周)
 接入 Apache Mina SSHD，跑通“自然语言 -> Claude Code 执行 -> 伪终端彩色渲染”闭环。
 实现流量统计拦截器（KMP 层），终端右上角显示流量。
 实现 PIN 码 + 指纹缩略图配对逻辑。
-文件 @ 提及基础功能：调执行端 find 或 fd 做模糊搜索。
+文件 @ 提及基础功能：调Server服务端 find 或 fd 做模糊搜索。
 Phase 2: 设备管控与容错 (2-3 周)
 Kuikly 实现底部设备栏折叠面板（Action Sheet 式样）。
 实现 AI 报错状态指示与一键切换 CLI。
@@ -114,7 +114,7 @@ E001: CLI_NOT_FOUND (提示：未检测到 Claude Code，请安装或切换大�
 E002: WORKSPACE_NO_PERMISSION (提示：Daemon 无法写入工作目录)
 E003: SCREEN_CAPTURE_PERMISSION_DENIED (提示：请授权屏幕录制权限)
 E004: TMUX_NOT_FOUND (提示：当前环境无 tmux，已降级为裸 Shell，不支持断线保持)
-3. 执行端 Daemon 启动配置模板
+3. Server服务端 Daemon 启动配置模板
 java -jar JacJac-daemon.jar \
   --ws-port 8080 \
   --ssh-port 2222 \

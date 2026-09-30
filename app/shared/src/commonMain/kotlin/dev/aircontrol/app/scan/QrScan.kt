@@ -3,7 +3,7 @@ package dev.aircontrol.app.scan
 import kotlin.concurrent.Volatile
 
 /**
- * 扫码配对：调起相机扫执行端的二维码，把连接串拿回来。
+ * 扫码配对：调起相机扫Server服务端的二维码，把连接串拿回来。
  *
  * ## 为什么是 expect/actual
  *

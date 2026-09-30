@@ -42,7 +42,7 @@ class AnsiTest {
                 "ESC $intro B 应当整个被吃掉（少一个引导字符就会漏出 B ✓）")
             assertEquals("正文", stripAnsi("\u001B${intro}B正文"))
         }
-        // 字母表本身也要对得上 ✓（两边共用这一份 ✓，改一处两端一起变 ✓）
+        // 字母表本身也要对得上 ✓（两边共用这一份 ✓，改一处两边一起变 ✓）
         assertEquals("()*+#", ESC_DESIGNATOR_INTROS)
     }
 

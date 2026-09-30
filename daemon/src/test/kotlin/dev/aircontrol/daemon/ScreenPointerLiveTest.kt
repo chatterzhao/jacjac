@@ -9,7 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * **点 / 拖 / 滚**到底有没有落到那台机器上 —— 判据是**目标端自己报出来的字节**。
+ * **点 / 拖 / 滚**到底有没有落到那台机器上 —— 判据是**Client客户端自己报出来的字节**。
  *
  * ## 为什么要这么验
  *
@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
 class ScreenPointerLiveTest {
 
     @Test
-    fun `滚轮与拖拽都真的到了目标端（判据是目标端写出来的字节）`() = runBlocking {
+    fun `滚轮与拖拽都真的到了Client客户端（判据是Client客户端写出来的字节）`() = runBlocking {
         if (System.getenv("AIRCONTROL_LIVE_KEY") != "1") {
             println("[skip] 真机指针检查默认不跑（会往当前焦点注入真实鼠标事件）。见 KDoc")
             return@runBlocking
@@ -39,7 +39,7 @@ class ScreenPointerLiveTest {
         assertTrue(reporter.isFile, "记录器文件不存在：${reporter.path}（先跑 scripts/pointer-reporter.sh）")
         // ⚠️⚠️ **坐标不对，症状和"功能坏了"一模一样** ✗✓（2026-09-25 实测栽过一次 ✓）：
         // 默认值是按"终端窗口在屏幕左上偏中"给的 ✓ —— 而那次记录器窗口在别处 ✓，
-        // 于是滚轮**打到了 AirControl 管理窗口上** ✓，记录器一个字节都没收到 ✗ →
+        // 于是滚轮**打到了 AirControl Server服务端窗口上** ✓，记录器一个字节都没收到 ✗ →
         // 报错长这样：`没收到「向下滚」事件（65）` ✓，看着**完全像产品坏了** ✗。
         // 量法 ✓（用窗口服务器问，别用 System Events —— 后者可能没授权 ✓）：
         //     swift -e 'import CoreGraphics; …' 或见 roadmap #311 里的那段 Swift ✓
@@ -83,7 +83,7 @@ class ScreenPointerLiveTest {
         }
 
         val decoded = decodeTtyBytes(reporter.readText())
-        println("[带外] 目标端收到的序列（可读）：${decoded.replace("\u001b", "ESC")}")
+        println("[带外] Client客户端收到的序列（可读）：${decoded.replace("\u001b", "ESC")}")
 
         // 滚轮：SGR 里 64=上滚、65=下滚 —— 我们发的是 dy>0（向下），所以必须看到 **65** ✓
         //（"方向反了"是这类注入最典型的错法，而且肉眼极难发现 —— 滚一点点谁看得出来 ✗）

@@ -9,7 +9,7 @@
 #   scripts/pack-daemon-jpackage.sh                      ← `--mac-package-identifier`（真正打进去的 ✓）
 #   daemon/…/desktop/StatusWindow.kt  `MAC_BUNDLE_ID`    ← 判"我是不是那个打包好的 .app" ✓
 #
-# 漂移的症状**特别难发现** ✗✓：从访达双击执行端时，StatusWindow 认不出自己是打包好的应用 ⇒
+# 漂移的症状**特别难发现** ✗✓：从访达双击Server服务端时，StatusWindow 认不出自己是打包好的应用 ⇒
 # **窗口不弹** ✗ —— 用户看到的是「**双击了没反应**」✓（这正是 2026-09-27 那条真 bug 的样子 ✓），
 # 而且**一句错都不报** ✗：连接码 / 二维码 / 权限状态全进了虚空 ✓，
 # 开发者这边 stdout 也是干净的 ✓。**"看起来成功了"是本仓最忌讳的一类** ⇒ 用守卫钉死 ✓。

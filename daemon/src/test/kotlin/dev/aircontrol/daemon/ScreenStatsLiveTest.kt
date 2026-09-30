@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * **心跳里真的带着屏幕流状态** —— 手机那行「画面 3fps · 省流量画质（网慢，执行端自动降的）」
+ * **心跳里真的带着屏幕流状态** —— 手机那行「画面 3fps · 省流量画质（网慢，Server服务端自动降的）」
  * 靠的就是这几个字段 ✓。
  *
  * ## 为什么值得验（而不是只信"我加了个字段"）
@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
  * 中间任何一段没接上，界面上就是**一直空着** ✗ —— 而"空着"跟"没在看屏幕"
  * 长得一模一样 ✗，光看界面分不出来 ✓。
  *
- * 默认跳过；跑法（要一台**固定连接码**的执行端，见 KDoc 下方）：
+ * 默认跳过；跑法（要一台**固定连接码**的Server服务端，见 KDoc 下方）：
  * ```
  * daemon/build/install/daemon/bin/daemon --ws-port 8099 --pin 4242 --home /tmp/ac-stats &
  * AIRCONTROL_LIVE_STATS=1 AIRCONTROL_DAEMON_PORT=8099 AIRCONTROL_STATS_PIN=4242 \
@@ -39,7 +39,7 @@ class ScreenStatsLiveTest {
         val port = System.getenv("AIRCONTROL_DAEMON_PORT")?.toIntOrNull() ?: 8099
         val pin = System.getenv("AIRCONTROL_STATS_PIN").orEmpty()
 
-        // ① 先连上屏幕通道（不然执行端根本没在推流 ✓，心跳里的数就该是 0 ✓）
+        // ① 先连上屏幕通道（不然Server服务端根本没在推流 ✓，心跳里的数就该是 0 ✓）
         ScreenClient(host = "127.0.0.1", port = port, pin = pin, maxWidth = 640, maxFps = 5).use { screen ->
             screen.connect()
             assertTrue(screen.awaitFrame(timeoutMs = 15_000) != null, "该收到第一帧")

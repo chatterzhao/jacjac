@@ -23,7 +23,7 @@ echo "$@" > /tmp/fakebin/INSTALLED
 exit 0
 ```
 
-⇒ 手机端终端里那条报错就是它：
+⇒ Client客户端终端里那条报错就是它：
 `/opt/homebrew/bin/brew: line 4: /tmp/fakebin/INSTALLED: No such file or directory`
 （**第 4 行** ✓；`/tmp/fakebin/` 不存在 ✓）。
 

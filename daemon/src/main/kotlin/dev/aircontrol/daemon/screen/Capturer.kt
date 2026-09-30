@@ -379,7 +379,7 @@ object Capturers {
  * **屏幕录制**那一页的深链 ✓✓（2026-09-25 加）。
  *
  * 为什么要有它 ✓：输入那边早就有一条"去开辅助功能权限"的路 ✓（`MacHostInput.permissionSettings` ✓），
- * 而**屏幕采集**这边**一条都没有** ✗ —— 缺权限时执行端只在**自己终端里**打印一行 ✓，
+ * 而**屏幕采集**这边**一条都没有** ✗ —— 缺权限时Server服务端只在**自己终端里**打印一行 ✓，
  * 用户在手机上**什么也看不到** ✗，更没有"点了就能到那一页"的按钮 ✓。
  * 这正是项目里那条老规矩要补的地方：**能力不可用要说清，而且要给一条现成的路** ✓✓。
  *
@@ -409,7 +409,7 @@ internal fun explainCaptureCode(rc: Int, permissionGranted: Boolean? = null): St
     //
     // 现在**先问系统**（`ScreenCaptureKitCapturer.permissionGranted()` ✓）：
     //   · 权限**在** → 说"这一下画面没来（采集流卡住了），正在重试" ✓，**不给**「去开权限」✗
-    //   · 权限**真缺** → 才给那条路 ✓，并提醒"给完要重启执行端" ✓（那是 macOS 的规矩 ✓）
+    //   · 权限**真缺** → 才给那条路 ✓，并提醒"给完要重启Server服务端" ✓（那是 macOS 的规矩 ✓）
     //   · **问不出来**（null ✓）→ 两条都说 ✓（宁可多说一句，也别指错路 ✗）
     val likely = when (rc) {
         3, 4, 5 -> if (permissionGranted == true) {

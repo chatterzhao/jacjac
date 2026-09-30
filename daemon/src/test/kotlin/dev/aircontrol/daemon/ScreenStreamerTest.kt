@@ -49,7 +49,7 @@ class ScreenStreamerTest {
         streamer(fake).use { s ->
             val first = assertNotNull(s.next(), "首帧必须发")
             val (h1, p1) = assertNotNull(ScreenStreamer.unpack(first))
-            assertTrue(h1.full, "首帧必须标记 full，客户端据此重建画布")
+            assertTrue(h1.full, "首帧必须标记 full，Client客户端据此重建画布")
             assertTrue(h1.tiles.isNotEmpty())
             assertTrue(p1.isNotEmpty())
 
@@ -146,11 +146,11 @@ class ScreenStreamerTest {
     // ---------------------------------------------------------------- 编码协商
 
     @Test
-    fun `编码协商——只在与客户端声明的交集里选`() {
+    fun `编码协商——只在与Client客户端声明的交集里选`() {
         assertEquals(JpegEncoder.ID, FrameEncoders.select(listOf("jpeg"), 0.7f)?.first?.id)
         assertEquals(JpegEncoder.ID, FrameEncoders.select(listOf("webp", "jpeg"), 0.7f)?.first?.id)
-        assertNull(FrameEncoders.select(listOf("webp"), 0.7f), "客户端只支持服务端没实现的档，必须失败而不是偷偷换格式")
-        assertEquals(JpegEncoder.ID, FrameEncoders.select(emptyList(), 0.7f)?.first?.id, "不声明时用服务端默认")
+        assertNull(FrameEncoders.select(listOf("webp"), 0.7f), "Client客户端只支持Server服务端没实现的档，必须失败而不是偷偷换格式")
+        assertEquals(JpegEncoder.ID, FrameEncoders.select(emptyList(), 0.7f)?.first?.id, "不声明时用Server服务端默认")
         assertTrue(FrameEncoders.implementedIds().contains(JpegEncoder.ID))
     }
 }

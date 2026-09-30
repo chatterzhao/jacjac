@@ -10,7 +10,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * 执行端输出的编码：**重定向时切 UTF-8；交互式按控制台代码页显式设一次**。
+ * Server服务端输出的编码：**重定向时切 UTF-8；交互式按控制台代码页显式设一次**。
  *
  * ## 这条守的是什么
  *
@@ -63,7 +63,7 @@ class ConsoleOutputTest {
      *
      * 实测（用户一眼看出来的 ✓）：`daemon.bat` 起来的窗口里，
      * ASCII 部分清清楚楚 ✓（`aircontrol://connect?host=…&port=18080#pin=2430` ✓），
-     * 中文全是 `鎵ц绔?` 那一族 ✓ —— 把「执行端」的 UTF-8 字节按 GBK 解，正是 `鎵ц绔?` ✓，
+     * 中文全是 `鎵ц绔?` 那一族 ✓ —— 把「Server服务端」的 UTF-8 字节按 GBK 解，正是 `鎵ц绔?` ✓，
      * 也就是说：**我们写的是 UTF-8，而窗口按 GBK 在解** ✗。
      *
      * 为什么老判据会走到这一步 ✗：那条判据是 `System.console() != null` ✓ ——

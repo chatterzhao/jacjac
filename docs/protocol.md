@@ -3,7 +3,7 @@
 > 上游文档：[README.md](README.md)、[architecture.md](architecture.md)（ADR-3/5/7）
 > 状态标记：`[原稿]` = 讨论稿既有定义；`[补充]` = 参考实现（见 [references.md](references.md)）吸收后新增，需评审转正
 >
-> 本文档体例对标 `references/deepseek-harness-mobile/docs/app-host-protocol.md`：区分“协议有”与“客户端已实现”，并维护“明确不接”清单。
+> 本文档体例对标 `references/deepseek-harness-mobile/docs/app-host-protocol.md`：区分“协议有”与“Client客户端已实现”，并维护“明确不接”清单。
 
 ## 1. 消息信封（IDL）`[原稿]`
 
@@ -29,15 +29,15 @@ Phase 1 引入（见 [integration-strategy.md](integration-strategy.md) ADR-8）
 
 | 帧 | 方向 | 语义 |
 |---|---|---|
-| `capabilities` | daemon→客户端 | 认证通过后立即推送：`integration` / `verified` / `approvals` / `cost`。手机**按能力适配 UI** |
-| `approval_request` | daemon→客户端 | 一个等待人工决定的批准请求，daemon 侧**阻塞**中。`detail` 必须是完整命令/改动文本，**不截断** |
-| `approval_decision` | 客户端→daemon | 对该请求的批准/拒绝 |
-| `agent_state` | daemon→客户端 | 智能体起落：`running` / `command` / `atMs`。由 true 变 false 即「跑完或异常退出」——**只报事实，不判断成败** |
+| `capabilities` | daemon→Client客户端 | 认证通过后立即推送：`integration` / `verified` / `approvals` / `cost`。手机**按能力适配 UI** |
+| `approval_request` | daemon→Client客户端 | 一个等待人工决定的批准请求，daemon 侧**阻塞**中。`detail` 必须是完整命令/改动文本，**不截断** |
+| `approval_decision` | Client客户端→daemon | 对该请求的批准/拒绝 |
+| `agent_state` | daemon→Client客户端 | 智能体起落：`running` / `command` / `atMs`。由 true 变 false 即「跑完或异常退出」——**只报事实，不判断成败** |
 
 三条约定：
 
-- **裁决权在 CLI**：daemon 只负责把请求递到人面前、把回答送回去。超时、无客户端、断线一律返回「没意见」，交还 CLI 自身策略；
-- **待决审批是快照帧**：重连后客户端必须立刻知道「有一个审批在等我」，这不能靠回放增量帧得到（见第 2 节）；
+- **裁决权在 CLI**：daemon 只负责把请求递到人面前、把回答送回去。超时、无Client客户端、断线一律返回「没意见」，交还 CLI 自身策略；
+- **待决审批是快照帧**：重连后Client客户端必须立刻知道「有一个审批在等我」，这不能靠回放增量帧得到（见第 2 节）；
 - **接入层是智能体的属性**：切换智能体后能力会变，daemon 持续重估并**重推 `capabilities`**。
 
 ## 2. 通道与快照/增量分流 `[补充]`
@@ -97,7 +97,7 @@ Phase 1 引入（见 [integration-strategy.md](integration-strategy.md) ADR-8）
 
 ### 4.4 前台保活
 
-移动端网络切换、锁屏、切后台都会断流。参考实现用 Android 前台服务保活 SSH/隧道；AirControl 在 Phase 2 引入同等机制，并把“系统回收后自动重连 + 历史恢复”作为验收项（见 [roadmap.md](roadmap.md)）。
+Client客户端网络切换、锁屏、切后台都会断流。参考实现用 Android 前台服务保活 SSH/隧道；AirControl 在 Phase 2 引入同等机制，并把“系统回收后自动重连 + 历史恢复”作为验收项（见 [roadmap.md](roadmap.md)）。
 
 ## 5. 流式渲染约定 `[补充]`
 
@@ -112,7 +112,7 @@ Phase 1 引入（见 [integration-strategy.md](integration-strategy.md) ADR-8）
 
 对标参考实现体例，防止范围蔓延：
 
-- 不为移动端自造官方协议之外的 RPC（切换智能体适配各 CLI 时，优先走 CLI 自身协议，并锁定已验证版本 tag）；
+- 不为Client客户端自造官方协议之外的 RPC（切换智能体适配各 CLI 时，优先走 CLI 自身协议，并锁定已验证版本 tag）；
 - 不做后台限流（知情即控制）；
-- 不在手机端存储 AI 服务密钥；
+- 不在Client客户端存储 AI 服务密钥；
 - 多端工作区同步协议不在 MVP 范围（远期，见 overview.md 第 6 节）。

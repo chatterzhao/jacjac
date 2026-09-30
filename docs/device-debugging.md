@@ -12,14 +12,14 @@
 
 | # | 链路 | 用途 | 需要什么 | 本文状态 |
 |---|---|---|---|---|
-| **A** | App ↔ daemon | 产品本身跑起来 | 手机与执行端网络互通 | ✅ 已实测 |
+| **A** | App ↔ daemon | 产品本身跑起来 | 手机与Server服务端网络互通 | ✅ 已实测 |
 | **B** | 装 APK | 把包弄进手机 | 任意文件传输（本地 HTTP 最省事） | ✅ 已实测 |
 | **C** | adb | 看日志、装包、截图 | Android 11+ 的**无线调试** | ⏳ 待实机复核 |
 | **D** | SSH | 手机命令行登进 Mac | macOS **打开「远程登录」** | ❌ **默认是关的** |
 
 > ⚠️ **A 与 D 没有任何关系。** 产品链路走的是 WebSocket（`/ws`、`/term`、`/screen`），
 > 不是 SSH。SSH 只是「用手机上 Mac 敲命令」的便利，**不是产品运行的必要条件**。
-> 这一点容易记混：ADR-1 里那个「执行端内嵌 SSH Server」**尚未实现**，当前 daemon 只有 WebSocket。
+> 这一点容易记混：ADR-1 里那个「Server服务端内嵌 SSH Server」**尚未实现**，当前 daemon 只有 WebSocket。
 
 ## 1. 网络：优先 Tailscale
 
@@ -41,7 +41,7 @@
 ```bash
 ipconfig getifaddr en0     # 局域网地址（如手机热点网段）
 tailscale ip -4            # Tailscale 地址
-tailscale status           # 确认对端设备是否 online
+tailscale status           # 确认对方设备是否 online
 ```
 
 > **一个当前的坑**：daemon 启动时打印的连接串由 `PairingQr.advertiseHost()` 生成，
@@ -54,7 +54,7 @@ tailscale status           # 确认对端设备是否 online
 ### 2.1 起两个服务
 
 ```bash
-# 执行端
+# Server服务端
 cd <repo>
 ./gradlew :daemon:installDist
 ./daemon/build/install/daemon/bin/daemon --ws-port 8080 --pin <PIN> --session aircontrol
@@ -86,7 +86,7 @@ cd /tmp/apk && python3 -m http.server 8099 --bind 0.0.0.0
 ### 2.3 一个已知的摩擦力
 
 App 的地址框**没有默认值**（早先预填 `10.0.2.2`——那是模拟器专用别名，
-真机上不存在，会让人一直卡在「连接中」）。填执行端启动时打印的那个地址即可；
+真机上不存在，会让人一直卡在「连接中」）。填Server服务端启动时打印的那个地址即可；
 连过一次之后会用**上次连过的那台**预填。
 用「粘贴连接串」可以绕开；纯手输则每次都要改。
 
@@ -94,8 +94,8 @@ App 的地址框**没有默认值**（早先预填 `10.0.2.2`——那是模拟�
 
 不需要先用线激活，**从零开始就能无线配对**。
 
-**手机端**：设置 → 开发者选项 → **无线调试** → 打开 → 点「**使用配对码配对设备**」
-（页面上有两个不同端口：一个**配对端口** + 6 位配对码，另一个**调试端口**）
+**Client客户端**：设置 → 开发者选项 → **无线调试** → 打开 → 点「**使用配对码配对设备**」
+（页面上有两个不同端口：一个**配对方口** + 6 位配对码，另一个**调试端口**）
 
 **Mac 端**：
 
@@ -103,7 +103,7 @@ App 的地址框**没有默认值**（早先预填 `10.0.2.2`——那是模拟�
 export ANDROID_HOME=<你的 Android SDK>
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 
-adb pair <手机IP>:<配对端口>      # 提示时输入手机上的 6 位配对码
+adb pair <手机IP>:<配对方口>      # 提示时输入手机上的 6 位配对码
 adb connect <手机IP>:<调试端口>
 adb devices                       # 出现设备即成功
 
@@ -114,7 +114,7 @@ adb exec-out screencap -p > /tmp/shot.png
 ```
 
 > 坑：
-> - **配对端口 ≠ 调试端口**，是两个，别填错。
+> - **配对方口 ≠ 调试端口**，是两个，别填错。
 > - 手机重启、切网、关过无线调试后通常要**重新配对**。
 > - `adb pair` 只认**配对码**那条路径；直接 `adb connect` 到未配对设备会失败。
 
@@ -153,15 +153,15 @@ tailscale status --json | grep -i sshHostKeys   # 有 key 才算开成功
 | App 连上但屏幕黑 | daemon 日志有没有 `/screen attach ...`；有就是采集/渲染，没有就是连接没到 |
 | daemon 没收到任何连接 | 手机用的地址对不对（Tailscale 还是局域网）；`tailscale ping <手机>` 通不通 |
 | 采集失败 | macOS 屏幕录制权限（系统设置 → 隐私与安全性 → 屏幕录制） |
-| adb connect 失败 | 配对端口填错 / 没先 `adb pair` / 手机锁屏了 |
+| adb connect 失败 | 配对方口填错 / 没先 `adb pair` / 手机锁屏了 |
 | Tailscale 时断时续 | Android 把 VPN 后台杀了：设置 → 应用 → Tailscale → 电池 → **不优化** |
 | **Windows 上日志/ssh 里中文乱码** | 输出**被重定向**时（管道 / `> log.txt` / ssh / 服务），Java 按系统 ANSI 代码页（中文机器是 **936**）编码，而现代工具按 UTF-8 读。已在 `ConsoleOutput` 修掉：重定向时切 UTF-8、**交互式控制台不动**（动了反而会把配对卡片弄成乱码）。详见下面 §5.1 |
-| **手机终端里中文乱码** | 按理不该有：实测 pty4j 的 ConPTY **自己就把控制台代码页设成了 65001**（UTF-8），即使系统是 936。若真出现，先量一下 PTY 子进程吐出的字节到底是哪种编码，再决定是改 daemon 还是改客户端解码 |
+| **手机终端里中文乱码** | 按理不该有：实测 pty4j 的 ConPTY **自己就把控制台代码页设成了 65001**（UTF-8），即使系统是 936。若真出现，先量一下 PTY 子进程吐出的字节到底是哪种编码，再决定是改 daemon 还是改Client客户端解码 |
 
 **daemon 日志里通了的标志**：
 
 ```
-[daemon] /screen attach 1280x832 @5fps 采集=ScreenCaptureKit 原生采集（…）；编码=客户端支持 [jpeg]，取交集里最强的 jpeg
+[daemon] /screen attach 1280x832 @5fps 采集=ScreenCaptureKit 原生采集（…）；编码=Client客户端支持 [jpeg]，取交集里最强的 jpeg
 ```
 
 ### 5.1 Windows 上的编码：先分清是**哪一处**乱码
@@ -170,8 +170,8 @@ Windows 上"中文乱码"有两个完全不同的来源，**修法相反，先�
 
 | 乱码在哪 | 根因 | 处理 |
 |---|---|---|
-| **执行端自己的输出**（日志 / ssh / `> log.txt`） | 输出**被重定向**时 Java 按系统 ANSI 代码页（中文机器 **936**）编码，而现代工具按 UTF-8 读 | ✅ 已修：`ConsoleOutput` 在重定向时切 UTF-8 |
-| **手机终端里**的内容 | 若 PTY 子进程吐的是 GBK，客户端按 UTF-8 解 | 实测**不存在**：pty4j 的 ConPTY 自己就把控制台代码页设成 **65001** |
+| **Server服务端自己的输出**（日志 / ssh / `> log.txt`） | 输出**被重定向**时 Java 按系统 ANSI 代码页（中文机器 **936**）编码，而现代工具按 UTF-8 读 | ✅ 已修：`ConsoleOutput` 在重定向时切 UTF-8 |
+| **手机终端里**的内容 | 若 PTY 子进程吐的是 GBK，Client客户端按 UTF-8 解 | 实测**不存在**：pty4j 的 ConPTY 自己就把控制台代码页设成 **65001** |
 
 **怎么量**（别猜）：`daemon/tools/PtyCapture` 能把 PTY 的**原始字节**抓下来 ——
 
@@ -223,7 +223,7 @@ xxd capture.bin | grep -i "e78988e69cac" # UTF-8 → 控制台代码页是 65001
 ```
 
 `/term attach` → `<- Prompt` 说明**真机确实驱动了真终端**；但随后 `/term detach`
-（终端 socket 被客户端关掉），且**没有出现 `/screen attach`**。
+（终端 socket 被Client客户端关掉），且**没有出现 `/screen attach`**。
 
 可能的原因（按可能性排）：
 1. 当时没有点「屏幕」，只是离开了终端页；

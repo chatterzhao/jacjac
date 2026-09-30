@@ -39,7 +39,7 @@ import platform.posix.memcpy
  * 配对那一刻人已经通过连接串把指纹带过来了 ✓，**那就是信任的起点** ✓。
  *
  * ⚠️ **待实测** ✗（如实记 ✓）：这一段**还没在真机上跑过一次** ✓（2026-09-30 ✓）——
- * 它需要"一台跑着执行端的 Mac ＋ 模拟器里的 App" ✓ 才能验 ✓。
+ * 它需要"一台跑着Server服务端的 Mac ＋ 模拟器里的 App" ✓ 才能验 ✓。
  * 拿到那个环境后必须实测三件 ✓：
  * ① **指纹对 → 连得上** ✓（正常路径不能被自己掐掉 ✗）；
  * ② **指纹错 → 连不上，而且界面说的是"指纹不匹配"** ✓（不是一句裸的 `EOFException` ✗ ——
@@ -70,7 +70,7 @@ actual fun airWebSocketClient(pinnedFingerprint: String): HttpClient = HttpClien
                     )
                 } else {
                     // ⚠️ **先留记号，再掐** ✓（与 Android 那份同一条规矩 ✓✓）：
-                    // 掐掉之后异常会被 TLS 层包成什么都说不准 ✓ —— 实测 Android 上客户端
+                    // 掐掉之后异常会被 TLS 层包成什么都说不准 ✓ —— 实测 Android 上Client客户端
                     // 最后只看到一个**没有 cause 的裸 EOFException** ✗，与"连接码不对"完全一样 ✓。
                     // 不给记号的话，界面就只能瞎猜 ✓。
                     PinGuard.noteMismatch(

@@ -29,8 +29,8 @@ object FileListText {
     /**
      * 点进一个条目之后，路径该变成什么 ✓。
      *
-     * [parent] 是当前列的目录 ✓（空 = 执行端的工作目录根 ✓）——
-     * 空的时候**不要**拼成 `/name` ✗（那会变成绝对路径、被对端拒掉 ✓）。
+     * [parent] 是当前列的目录 ✓（空 = Server服务端的工作目录根 ✓）——
+     * 空的时候**不要**拼成 `/name` ✗（那会变成绝对路径、被Server服务端拒掉 ✓）。
      */
     fun childPath(parent: String, name: String): String {
         val p = parent.trim().trimEnd('/')

@@ -7,34 +7,35 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | 文档 | 内容 | 读者 |
 |---|---|---|
 | [overview.md](overview.md) | 产品定位、哲学、场景、术语表 | 所有人，先读这篇 |
+| [terminology.md](terminology.md) | **术语约定**：PC 侧一律叫 **Server服务端**、移动侧一律叫 **Client客户端**（不许再出现"执行端 / 控制端 / 手机端…"）；含自检脚本与两条批量替换的坑 | 所有人 |
 | [architecture.md](architecture.md) | 系统拓扑、端职责、跨 OS 适配矩阵、关键技术决策（ADR） | 开发者 |
 | [protocol.md](protocol.md) | 通信协议 IDL、错误码字典、连接与重连状态机 | 开发者 |
 | [roadmap.md](roadmap.md) | 开发里程碑、各阶段红线、Non-Goals、验收口径 | 所有人 |
 | [references.md](references.md) | 外部参考项目（DSH Mobile 等）的精读结论与借鉴清单 | 开发者 |
 | [pairing.md](pairing.md) | 配对：连接串格式、地址挑选、二维码（ADR-5） | 开发者 |
-| [dev-environment.md](dev-environment.md) | deck 容器化开发环境：Linux 执行端模板、跨端验证步骤、踩坑记录 | 开发者 |
+| [dev-environment.md](dev-environment.md) | deck 容器化开发环境：Linux Server服务端模板、跨端验证步骤、踩坑记录 | 开发者 |
 | [scope-and-differentiation.md](scope-and-differentiation.md) | **边界与差异化：我们做什么、不做什么**（取舍准绳） | 所有人 |
 | [integration-strategy.md](integration-strategy.md) | 接入策略：ACP → CLI 自带 → PTY 的能力阶梯与能力级降级（ADR-8） | 开发者 |
 | [terminal-pipe-design.md](terminal-pipe-design.md) | **终端管道的最优设计**：PTY + 终端模拟器，为何不做逐 CLI 适配 | 开发者 |
 | [remote-desktop-design.md](remote-desktop-design.md) | **像素通道设计**：`/screen` 通道、编码协商、脏矩形、采集与输入回传（ADR-10） | 开发者 |
 | [security.md](security.md) | **管道安全模型**：配对/授权/加密三分离、能力位、观看指示（ADR-9，收口缺口 G2） | 开发者 |
-| [feature-requirements.md](feature-requirements.md) | 对标业界手机控制端的功能需求与差距清单（2026-09-09） | 所有人 |
+| [feature-requirements.md](feature-requirements.md) | 对标业界手机Client客户端的功能需求与差距清单（2026-09-09） | 所有人 |
 | [roadmap-review.md](roadmap-review.md) | 路线图评审：阶段排序的问题与修订后的阶段（2026-09-09） | 所有人 |
 | [setup-and-tools.md](setup-and-tools.md) | **安装与工具管理**：三种安装方式（skill / 脚本 / 安装包）+ 工具管理界面 | 用户、开发者 |
 | [config-templates.md](config-templates.md) | **配置模板**：TOML 模板 + 注释驱动 UI，官方变更不用发版 | 开发者 |
 | [release-formal.md](release-formal.md) | **发正式版够不够**：分支模型（gitflow + 两条平台线）、两条发版路、差哪几件（rc/冻结线/hotfix/版本号）| 
 | [cross-platform-release.md](cross-platform-release.md) | ⭐ **一份代码、两个平台打包、发到同一个 Release**：两台机器各构建 ⇒ 收齐 ⇒ **只发一次**（GitHub 用 `--clobber`／Gitee 同名跳过 ⇒ 各发各的会互相顶掉）| 发布者 |
-| [daemon-lifecycle.md](daemon-lifecycle.md) | **执行端的生命周期**：什么时候活/死、谁来收它（**进程泄露的防线** ✓） |
+| [daemon-lifecycle.md](daemon-lifecycle.md) | **Server服务端的生命周期**：什么时候活/死、谁来收它（**进程泄露的防线** ✓） |
 | [distribution.md](distribution.md) | **分发**：该执行哪个脚本、CI 配置、发布后核对 | 发布者 |
 | [structured-agents.md](structured-agents.md) | **结构化智能体**：受管子进程 + ACP 适配器 + 实测矩阵（能力阶梯的 L1） | 开发者 |
-| [kuikly-thread-discipline.md](kuikly-thread-discipline.md) | **线程纪律**：谁能在哪儿碰 Kuikly（主线程碰它必崩，含两个已知例外） | 改控制端的人**必读** |
+| [kuikly-thread-discipline.md](kuikly-thread-discipline.md) | **线程纪律**：谁能在哪儿碰 Kuikly（主线程碰它必崩，含两个已知例外） | 改Client客户端的人**必读** |
 | [verification-handbook.md](verification-handbook.md) | **验证手册**：什么叫"验过了"、自动化点屏幕的铁律、写检查的纪律 | 所有人，尤其动手验之前 |
 | [deployment.md](deployment.md) | **部署与调试手册**：编译打包、本地运行、容器化部署、模拟器调试、联调矩阵、常见问题 | 开发者 |
-| [windows-dev.md](windows-dev.md) | **在 Windows 上开发**：bundle 直传、CRLF/JDK17 两个坑、双仓库与 ssh 差异、本机编译、**自己搭模拟器+执行端调试**（2026-09-26 起） | 开发者 |
+| [windows-dev.md](windows-dev.md) | **在 Windows 上开发**：bundle 直传、CRLF/JDK17 两个坑、双仓库与 ssh 差异、本机编译、**自己搭模拟器+Server服务端调试**（2026-09-26 起） | 开发者 |
 | [windows-input-injection.md](windows-input-injection.md) | **Windows 输入注入**：RustDesk 那套（服务拉起/切输入桌面/查返回值）+ **本机隔离实验推翻的结论**（真因是 JNA 结构没写进原生内存 + 合成点击进不了非前台窗口） | 改注入的人**必读** |
 | [device-debugging.md](device-debugging.md) | **真机调试（无数据线）**：Tailscale/局域网、装 APK、adb 无线调试、SSH——**已脱敏** | 开发者 |
 | [phase0-acceptance.md](phase0-acceptance.md) | Phase 0 验收报告：链路矩阵、逐项对照、复现步骤 | 所有人 |
-| [app-client.md](app-client.md) | Kuikly 控制端客户端（Android）：结构、设计依据、构建验证 | 开发者 |
+| [app-client.md](app-client.md) | Kuikly Client客户端Client客户端（Android）：结构、设计依据、构建验证 | 开发者 |
 | [kuikly-h5-feasibility.md](kuikly-h5-feasibility.md) | ⛔ 已否决的 H5 验证路径记录（非产品路线，留作 spike 存档） | 历史追溯 |
 | [archive/raw-talk.md](archive/raw-talk.md) | 原始讨论稿存档（代号 JacJac，未加工） | 历史追溯 |
 | [windows-dev.md](windows-dev.md) | **在 Windows 上开发**：bundle 直传、CRLF 坑、JDK 17、双仓库与 ssh 差异（和 mac 不一样）、本机编译、`--inject-probe` 注入自检 | 做 Windows 端的人 |
@@ -42,8 +43,8 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [handover-windows.md](handover-windows.md) | **Windows 端交接单**：真凶与修法、已验过的清单、十二个实测坑、现成工具、下一步 | **接手 Windows 的人，先读这篇** |
 | [windows-shell.md](windows-shell.md) | **在 Windows 上跑 `.sh`**：三种跑法各自的实测结果、`bash -s` 从 stdin 喂（绕开 cmd 的引号规则）、`JAVA_HOME=/d/jdk17`、以及 lsof/ps/timeout 在那边的替代 | **要在那台机器上跑脚本前，先读这篇** |
 | [macos-permissions.md](macos-permissions.md) | **macOS 权限与更新惯例**：TCC 是**应用级**（按 bundle id ✓，RustDesk 源码判据 ✓）、它查哪三条权限、怎么装 LaunchDaemon、更新/单实例的行业惯例；**以及我们"裸 java"跑法的坑** | 做 macOS 端的人 |
-| [input-ux.md](input-ux.md) | **输入交互**：RustDesk 移动端怎么做（触摸/光标模式分开 ✓、隐藏输入框**差分**实现实时+退格 ✓、粘滞修饰键的按键行 ✓、两个 FocusNode 的焦点规则 ✓）＋**我们的现状与实现计划** | 做手机端输入的人 |
-| [testing.md](testing.md) | **测试与夹具**：五个视图（终端/屏幕/截图/省流量/转录）各自的**验证结论与判据** ✓ + **六条夹具纪律** ✓（别凭记忆猜 ☰ 面板状态 ✓、`uiautomator dump` 不会关面板 ✓、下结论前先裁图放大 ✓、别拿"日志里没失败"当成功 ✓、两个执行端会抢 ScreenCaptureKit ✓、chip 坐标用 dump 现取 ✓）|
+| [input-ux.md](input-ux.md) | **输入交互**：RustDesk Client客户端怎么做（触摸/光标模式分开 ✓、隐藏输入框**差分**实现实时+退格 ✓、粘滞修饰键的按键行 ✓、两个 FocusNode 的焦点规则 ✓）＋**我们的现状与实现计划** | 做Client客户端输入的人 |
+| [testing.md](testing.md) | **测试与夹具**：五个视图（终端/屏幕/截图/省流量/转录）各自的**验证结论与判据** ✓ + **六条夹具纪律** ✓（别凭记忆猜 ☰ 面板状态 ✓、`uiautomator dump` 不会关面板 ✓、下结论前先裁图放大 ✓、别拿"日志里没失败"当成功 ✓、两个Server服务端会抢 ScreenCaptureKit ✓、chip 坐标用 dump 现取 ✓）|
 | [user-machine-issues.md](user-machine-issues.md) | **用户机器上的待处理事项**：不属于本项目代码、但会影响使用的问题 ✓（目前 1 条：**`/opt/homebrew/bin/brew` 被换成假脚本** ✗ ⇒ 这台机器上 `brew install` 会"假装成功"✓；含证据、时间线与官方修法 ✓）|
 
 ## 改了什么 → 该同步哪份文档 → 跑哪个守卫

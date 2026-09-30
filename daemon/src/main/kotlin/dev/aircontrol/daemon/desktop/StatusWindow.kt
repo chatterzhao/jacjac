@@ -20,7 +20,7 @@ import javax.swing.WindowConstants
  *
  * ## 为什么必须有它（用户实测反馈 ✗）
  *
- * 打包出来的 `AirControl.app` 其实就是执行端本体 ✓，而它以前是**完全隐形**的 ✗：
+ * 打包出来的 `AirControl.app` 其实就是Server服务端本体 ✓，而它以前是**完全隐形**的 ✗：
  * 没有窗口、没有 Dock 图标、没有菜单栏 ✓（jpackage 里设了 `apple.awt.UIElement=true` ✗），
  * 所有提示只打在 stdout ✓ —— 从访达启动时那些字**进了系统日志** ✗，用户一个字都看不到 ✓。
  *
@@ -38,7 +38,7 @@ import javax.swing.WindowConstants
  * 3. **权限一给齐就自动重启** ✓✓ —— 这正是用户说的"授权了没有自动重启" ✓；
  *    重启用 `open -n` 重新拉一次自己 ✓（延迟一秒，免得新旧两个抢 8080 端口 ✗）。
  *
- * ⚠️ **只在 .app 里、且没有终端时**才弹 ✓（见 [shouldShow]）—— 命令行跑执行端的人
+ * ⚠️ **只在 .app 里、且没有终端时**才弹 ✓（见 [shouldShow]）—— 命令行跑Server服务端的人
  * 看到的是原来那张字符横幅 ✓，行为一点不变 ✓；测试/CI 里也永远不会弹窗 ✓。
  */
 object StatusWindow {
@@ -53,7 +53,7 @@ object StatusWindow {
      * ⇒ 有守卫钉着：`scripts/check-bundle-id-parity.sh` ✓。
      *
      * 为什么是**精确匹配**、而不是"非空就算" ✓：`__CFBundleIdentifier` 是**环境变量** ✓，
-     * 会被子进程**继承** ✓ ⇒ 在某个 .app（终端模拟器之类 ✓）里起执行端时，
+     * 会被子进程**继承** ✓ ⇒ 在某个 .app（终端模拟器之类 ✓）里起Server服务端时，
      * 它带的是**那个 app 的 id** ✗。只有精确匹配才问得出"我是不是**那个**打包好的应用" ✓。
      */
     const val MAC_BUNDLE_ID = "com.aircontrol.server.mac.zhaoyu"
@@ -66,12 +66,12 @@ object StatusWindow {
      * 那样它们会一起弹窗、挂在里面 ✗✓。
      *
      * ⚠️⚠️ **2026-09-27：Windows 也走这条路** ✓✓（用户定的 ✓，原话：
-     * 「**我们安装后启动的是需要桌面端，不是终端类型的**」✓）。
+     * 「**我们安装后启动的是需要Server服务端，不是终端类型的**」✓）。
      *
      * 在这之前这里第一句就是 `if (!os.name.contains("mac")) return false` ✗ ⇒
      * **Windows 上双击 `AirControl.exe` 永远不弹窗** ✗✓ —— 而 jpackage 在 Windows 上
      * 打出来的启动器是 **GUI 子系统**（PE `Subsystem=2` ✓ 实测 ✓）⇒ **双击什么都不发生** ✗：
-     * 横幅、二维码、连接码、防火墙提醒**全都进了虚空** ✓（连"已经有一个执行端在跑了"那句
+     * 横幅、二维码、连接码、防火墙提醒**全都进了虚空** ✓（连"已经有一个Server服务端在跑了"那句
      * 拒绝启动的话也看不见 ✓，实测：它 `exitProcess(3)` 退出、屏幕上一片安静 ✓）。
      * 用户看到的就是**"双击了没反应"** ✓ —— 和当年 macOS 那个坑**一模一样** ✓。
      *

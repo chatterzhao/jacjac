@@ -34,7 +34,7 @@ class UploadNamesTest {
     }
 
     @Test
-    fun `空名字给默认值（不能让对端拿到空路径）`() {
+    fun `空名字给默认值（不能让Server服务端拿到空路径）`() {
         assertEquals("upload.bin", UploadNames.safeName(""))
         assertEquals("upload.bin", UploadNames.safeName("   "))
         assertEquals("upload.bin", UploadNames.safeName("..."))

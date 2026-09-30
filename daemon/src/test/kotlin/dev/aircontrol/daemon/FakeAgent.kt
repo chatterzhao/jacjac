@@ -25,7 +25,7 @@ import kotlinx.serialization.json.putJsonObject
  * | 正常响应 | `initialize` / `echo` |
  * | JSON-RPC 错误 | `boom` |
  * | **通知**（有 method 没 id） | 收到 initialize 后主动推一条 |
- * | **服务端发起的请求**（审批） | 收到 initialize 后主动问一条 |
+ * | **Server服务端发起的请求**（审批） | 收到 initialize 后主动问一条 |
  *
  * 跑法（由测试起子进程）：
  * `java -cp <classpath> dev.aircontrol.daemon.FakeAgentKt`
@@ -76,7 +76,7 @@ object FakeAgent {
                             putJsonObject("params") { put("hello", "world") }
                         },
                     )
-                    // ② **服务端发起的请求**（审批）：有 id、有 method
+                    // ② **Server服务端发起的请求**（审批）：有 id、有 method
                     emit(
                         buildJsonObject {
                             put("jsonrpc", "2.0")
@@ -115,7 +115,7 @@ object FakeAgent {
                     )
                 }
 
-                // 客户端对我们的审批请求的回复 —— 记下来，供测试断言
+                // Client客户端对我们的审批请求的回复 —— 记下来，供测试断言
                 null -> if (id != null) {
                     val answer = obj["result"]?.toString() ?: obj["error"]?.toString().orEmpty()
                     System.getenv("FAKE_AGENT_ANSWER_FILE")

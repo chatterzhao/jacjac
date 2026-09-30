@@ -21,12 +21,12 @@ import kotlin.concurrent.Volatile
 /**
  * `/screen` 通道的**client 端**——**整个连接都在 commonMain** ✓✓。
  *
- * ## 为什么它在这（而不是在两端各写一遍）✗✓
+ * ## 为什么它在这（而不是在两边各写一遍）✗✓
  *
  * 2026-09-30 用户指出 ✓：**"我们用的是 Kuikly 跨平台框架 —— 能共用的必须共用，
  * 不能脱离 Kuikly 的理念。"** 这个批评是对的 ✓ ——
  * 在那之前，`/screen` 的连接 ＋ 解析 ＋ 输入 ＋ 重连在 **Android（Kotlin）与 iOS（ObjC）
- * 各写了一遍** ✗，加上执行端那份，**一个协议三份实现** ✓。
+ * 各写了一遍** ✗，加上Server服务端那份，**一个协议三份实现** ✓。
  *
  * 而**本仓早就有反例证明"共有"是可行的** ✓✓：`/ws` 会话（[AirSession] 963 行 ✓）
  * **一直跑在 commonMain**，用的是 **Ktor**（多平台 ✓）—— 它在 iOS 上**早就跑通了** ✓。
@@ -52,7 +52,7 @@ class ScreenChannel(
     private val quality: String = "normal",
     /** 收到一帧（含 0 块的**心跳帧** ✓ —— 调用方别把它当"没画面" ✗，见 [ScreenProtocol] ✓）。 */
     private val onFrame: (ScreenProtocol.Frame) -> Unit,
-    /** 收到能力（执行端 attach 时推的 `{"type":"input",…}` ✓，是**文本帧** ✓）。 */
+    /** 收到能力（Server服务端 attach 时推的 `{"type":"input",…}` ✓，是**文本帧** ✓）。 */
     private val onCapability: (String) -> Unit = {},
     /** 通道自己的状态（连上了 / 断了 ✓）。 ⚠️ 只报"事情本身" ✓，别拿它刷界面提示 ✓。 */
     private val onStatus: (ScreenChannelStatus) -> Unit = {},
@@ -108,7 +108,7 @@ class ScreenChannel(
                 for (frame in s.incoming) {
                     when (frame) {
                         // ⚠️ **二进制帧是画面** ✓；解析失败就当这一帧坏了丢掉 ✓ ——
-                        //    一条坏帧绝不该把整条连接搞崩 ✗（与执行端"缺参数就丢掉"同一条规矩 ✓）。
+                        //    一条坏帧绝不该把整条连接搞崩 ✗（与Server服务端"缺参数就丢掉"同一条规矩 ✓）。
                         is Frame.Binary -> ScreenProtocol.parse(frame.readBytes())?.let(onFrame)
                         // ⚠️⚠️ **文本帧是"能力"** ✗✓ —— 这一条我踩过 ✓：
                         //    iOS 那边原来**只处理二进制** ✗ ⇒ 能力全丢 ✓ ⇒ 界面以为"这机器抓不了屏" ✓
@@ -128,7 +128,7 @@ class ScreenChannel(
             }
             if (!scope.isActive) break
             onStatus(ScreenChannelStatus.DISCONNECTED)
-            // ⚠️ **退避重连** ✓：执行端会周期性 detach ✓（实测 `20 帧 / 4 秒` 后 ✓），
+            // ⚠️ **退避重连** ✓：Server服务端会周期性 detach ✓（实测 `20 帧 / 4 秒` 后 ✓），
             //    不重连的话画面就停在那儿了 ✓（用户报过的"过一会又断开" ✓）。
             attempt = (attempt + 1).coerceAtMost(6)
             delay((300L * (1 shl (attempt - 1))).coerceAtMost(5_000L))

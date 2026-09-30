@@ -5,7 +5,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * **配对审批** —— 新设备拿对码也进不来，得**服务端这边点一下同意**。
+ * **配对审批** —— 新设备拿对码也进不来，得**Server服务端这边点一下同意**。
  *
  * ## 为什么必须有这个
  *
@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 局域网里能枚举。限速能把成本抬上去，但那是"抬上去"，不是"挡住"。
  *
  * 加了这一层之后，**爆破成功也没用** ✗ —— 攻击者连上来只会触发一次
- * "设备 X 想连接，允许吗？"，而那个提示出在**执行端的终端上**，
+ * "设备 X 想连接，允许吗？"，而那个提示出在**Server服务端的终端上**，
  * 只有本人能看到和回答。**没点同意，什么都不会发生。**
  *
  * 这就是蓝牙配对、AirDrop、SSH 首次连接的做法：
@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * ## 无界面的服务器怎么同意
  *
- * 提示打在**执行端进程的 stdout** 上。所以：
+ * 提示打在**Server服务端进程的 stdout** 上。所以：
  *
  * - **在 SSH 里前台跑** → 提示直接出现在你眼前，敲 `y` 回车 ✓
  * - **用 tmux/screen 跑** → 随时 attach 回去，一样敲 `y` ✓
@@ -41,8 +41,8 @@ import java.util.concurrent.ConcurrentHashMap
  * ## 跟 [ApprovalBroker] 的区别
  *
  * 那个是 CLI（智能体）请求**执行某个工具**的许可，提示推给**手机**；
- * 这个是**新设备请求接入**，提示出在**执行端**。
- * 方向正好相反，所以不能复用同一套——**审批者必须是握有服务端的那个人**，
+ * 这个是**新设备请求接入**，提示出在**Server服务端**。
+ * 方向正好相反，所以不能复用同一套——**审批者必须是握有Server服务端的那个人**，
  * 否则等于让新人自己批自己。
  */
 class PairingGate(
@@ -70,7 +70,7 @@ class PairingGate(
      * 比没有确认更危险**（用户会以为自己批了 A，其实批了 B）。
      * 后来的请求直接拒绝，让攻击者排队等时间窗口。
      *
-     * @param onAsk 把提示写到**执行端**（终端）。
+     * @param onAsk 把提示写到**Server服务端**（终端）。
      * @return true 批准 / false 拒绝 / null 超时或没人回答
      */
     suspend fun requestApproval(
@@ -160,7 +160,7 @@ class PairingGate(
         /**
          * **这个进程能不能问到人** ✓✓（2026-09-25 加，用户要求 ✓）。
          *
-         * 用户原话 ✓："当有设备连接时，应该**弹窗同意** ✓。**只有服务端是在终端启动**才是终端回复 y ✓。"
+         * 用户原话 ✓："当有设备连接时，应该**弹窗同意** ✓。**只有Server服务端是在终端启动**才是终端回复 y ✓。"
          *
          * 怎么判断 ✓：`System.console()` 只有在 **stdin/stdout 都是终端**时才非空 ✓ ——
          * 项目里 `StatusWindow.shouldShow()` 用的也是这一条 ✓（同一个判断，别搞两套 ✓）。
@@ -179,7 +179,7 @@ class PairingGate(
          * 而旧的那些**谁也不去关** ✗ → 屏幕上堆一排，点哪个都像"没反应" ✓。
          *
          * 现在四条 ✓：① 只留**一个**实例 ✓（新的来了先关旧的 ✓ = 用户说的"替换" ✓）；
-         * ② **非模态** ✓（不冻住管理窗口 ✓）；③ 按钮是动词：「**同意连接**」「**拒绝连接**」✓；
+         * ② **非模态** ✓（不冻住Server服务端窗口 ✓）；③ 按钮是动词：「**同意连接**」「**拒绝连接**」✓；
          * ④ 收尾时由调用方叫 [closeDialog] ✓ **自己关掉** ✓（超时也关 ✓）。
          */
         fun askByDialog(who: String, source: String, onDecide: (Boolean) -> Unit) {
@@ -189,10 +189,10 @@ class PairingGate(
                     var answered = false
                     val d = javax.swing.JDialog(null as java.awt.Frame?, "有设备想接进来", false)
                     // ⚠️⚠️ **2026-09-29 ④：无终端这条路以前只弹窗、而且很容易看不见** ✗✓ ——
-                    // 现场：发布脚本 detach 起的执行端带 `-Dapple.awt.UIElement=true` ✓（不在 Dock 里 ✓），
+                    // 现场：发布脚本 detach 起的Server服务端带 `-Dapple.awt.UIElement=true` ✓（不在 Dock 里 ✓），
                     // 弹窗被别的窗口盖住 ⇒ **用户什么都没看到** ✗ ⇒ 60 秒后静默超时 ✗ ⇒
                     // 手机上只看到"连接失败"、完全不知道要去电脑上点同意 ✓（用户原话：
-                    // 「正常应该是连接转圈并提示请去服务端点弹窗的同意」✓）。
+                    // 「正常应该是连接转圈并提示请去Server服务端点弹窗的同意」✓）。
                     // 现在两件事：① **同时写进终端输出/日志** ✓（无终端的人也能在日志里看到 ✓，
                     // 而且"设备名 + 来源"都在 ✓）；② 弹窗**置顶并抢到前面** ✓，别让它静默超时 ✗。
                     println("[daemon] ⚠️ 有设备想接进来：「$who」（来自 $source）")
@@ -218,11 +218,11 @@ class PairingGate(
                     //
                     // 上面那段对照实验说明了：**UIElement 进程拿不到焦点** ✗ ⇒
                     // 这个弹窗再怎么调 `toFront()` 都可能躲在别的窗口后面 ✓。
-                    // 而**管理窗口是普通应用** ✓（能到前台 ✓）⇒ 让它来问这一句 ✓。
+                    // 而**Server服务端窗口是普通应用** ✓（能到前台 ✓）⇒ 让它来问这一句 ✓。
                     //
                     // 分工 ✓：
-                    //   · 服务端（本进程）：写出**待批标记** ✓ ＋ **把管理窗口抬起来** ✓（现成的 ✓）；
-                    //   · 管理窗口：`refresh()` 里发现标记 ⇒ 弹一个显眼的框 ✓
+                    //   · Server服务端（本进程）：写出**待批标记** ✓ ＋ **把Server服务端窗口抬起来** ✓（现成的 ✓）；
+                    //   · Server服务端窗口：`refresh()` 里发现标记 ⇒ 弹一个显眼的框 ✓
                     //     ⇒ 用户点「同意」⇒ 写 `approve` 文件 ✓ ⇒ 本进程本来就在轮询它 ✓✓。
                     // ⇒ **两个目标不再冲突** ✓：服务仍然不抢前台 ✓，而"要人点头"这件事由**能到前台的窗口**完成 ✓。
                     runCatching {
@@ -247,7 +247,7 @@ class PairingGate(
                     fun answer(allow: Boolean) {
                         if (answered) return   // 只算一次 ✓（重复点不该重复生效 ✓）
                         answered = true
-                        // 已经有人拍板了 ⇒ 把待批标记撤掉 ✓（不然管理窗口那边还会弹一次 ✓）
+                        // 已经有人拍板了 ⇒ 把待批标记撤掉 ✓（不然Server服务端窗口那边还会弹一次 ✓）
                         runCatching {
                             java.nio.file.Files.deleteIfExists(
                                 dev.aircontrol.daemon.InstanceHome.path().resolve("pending-approval"),
@@ -304,11 +304,11 @@ class PairingGate(
                     //   不能成为活跃应用"✓（`-Dapple.awt.UIElement=true` ✓，那是**故意**的 ✓ ——
                     //   不让服务抢前台 ✓）。**两个目标在这里正面冲突** ✓：
                     //   服务不该抢前台 ✓ vs 审批弹窗必须抢到前台 ✓。
-                    // ⇒ **正解应当是换个进程弹** ✓✓：让**管理窗口**（普通应用 ✓，能到前台 ✓）来问这一句 ✓ ——
-                    //   执行端把"有人想连进来"写进 `connect.txt` ✓（下面已经在做 ✓）并**把管理窗口抬起来/拉起来** ✓
+                    // ⇒ **正解应当是换个进程弹** ✓✓：让**Server服务端窗口**（普通应用 ✓，能到前台 ✓）来问这一句 ✓ ——
+                    //   Server服务端把"有人想连进来"写进 `connect.txt` ✓（下面已经在做 ✓）并**把Server服务端窗口抬起来/拉起来** ✓
                     //   （`AdminWindow.raiseExistingIfAny` / `DesktopAdmin.startAdmin` 都有现成的 ✓），
-                    //   管理窗口那边发现有待批请求就弹一个显眼的框 ✓，用户点完写 `approve` 文件 ✓
-                    //   （那条路执行端本来就在轮询 ✓）。
+                    //   Server服务端窗口那边发现有待批请求就弹一个显眼的框 ✓，用户点完写 `approve` 文件 ✓
+                    //   （那条路Server服务端本来就在轮询 ✓）。
                     //   **这一块是下一轮的正事** ✓，本轮只把顺序修对 + 把这个结论钉在这儿 ✗（免得下次又以为"改了顺序就好了"✓）。
                     runCatching { d.isAlwaysOnTop = true }
                     runCatching { d.toFront() }

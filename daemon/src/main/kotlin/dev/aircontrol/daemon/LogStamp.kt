@@ -7,7 +7,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 /**
- * 给执行端的日志**打时间戳**。
+ * 给Server服务端的日志**打时间戳**。
  *
  * ## 为什么非做不可（2026-09-24 真吃过这个亏）
  *

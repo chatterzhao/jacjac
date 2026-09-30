@@ -25,7 +25,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * **上传走完整条路**：客户端 → WS 分块 → 执行端落盘 → 逐字节比对 ✓✓。
+ * **上传走完整条路**：Client客户端 → WS 分块 → Server服务端落盘 → 逐字节比对 ✓✓。
  *
  * 判据与下载那边对称 ✓（那边验"手机拿到的与源逐字节相同" ✓）——
  * 这里验"**这台机器上落盘的、和手机发出去的，逐字节相同**" ✓。
@@ -43,7 +43,7 @@ class FileUploadE2ETest {
             gate = testGate.gate,
             tmux = TmuxSession("aircontrol-upload-e2e-${ProcessHandle.current().pid()}"),
             // ⚠️ 工作目录显式给 ✓（2026-09-26 ✓）：本文件下面的 `DAEMON_CWD` 写的就是
-            // "执行端按 `user.dir` 走" ✓ —— 那在 POSIX 上是 tmux 给的 ✓，
+            // "Server服务端按 `user.dir` 走" ✓ —— 那在 POSIX 上是 tmux 给的 ✓，
             // 而 **Windows 没有 tmux** ✗ → 显式传，两边才一致 ✓（否则会退到家目录 ✓）。
             cwd = System.getProperty("user.dir"),
             registry = SessionRegistry(File(cwd, "sessions.tsv")),
@@ -58,7 +58,7 @@ class FileUploadE2ETest {
     fun tearDown() {
         runCatching { engine?.stop(STOP_GRACE_MS, STOP_TIMEOUT_MS) }
         testGate.stop()
-        // ⚠️ 执行端的工作目录**不是**临时目录 ✗（它按 tmux 报的目录走 ✓），
+        // ⚠️ Server服务端的工作目录**不是**临时目录 ✗（它按 tmux 报的目录走 ✓），
         // 所以传上去的文件会落在模块目录里 ✓ —— 测试要自己收干净，
         // 不然跑一次测试就在仓库里留两个文件 ✗（实测第一次跑就留下了 ✓）。
         runCatching {
@@ -107,7 +107,7 @@ class FileUploadE2ETest {
         val res = awaitIn(seen, "FileUploadResult") { it as? FileUploadResult }
         assertTrue(res.ok, "该成功：${res.reason}")
         assertEquals(content.size.toLong(), res.bytesWritten, "报告的字数要等于真实落盘数 ✓")
-        // 落到哪儿由**执行端自己**决定 ✓（它的工作目录是它说了算 ✓），所以照它回的路径断言 ✓
+        // 落到哪儿由**Server服务端自己**决定 ✓（它的工作目录是它说了算 ✓），所以照它回的路径断言 ✓
         val onDisk = File(res.savedPath)
         assertTrue(onDisk.isFile, "文件该出现在 ${onDisk.path}")
         assertTrue(content.contentEquals(onDisk.readBytes()), "落盘内容必须与发的逐字节相同 ✓✓")
@@ -123,12 +123,12 @@ class FileUploadE2ETest {
     }
 
     /**
-     * **传到子目录**（手机端那个"目标路径"功能就靠它 ✓）：
-     * 界面把"用户在路径框里填的目录 + 文件名"发过来 ✓，执行端照它落盘 ✓。
+     * **传到子目录**（Client客户端那个"目标路径"功能就靠它 ✓）：
+     * 界面把"用户在路径框里填的目录 + 文件名"发过来 ✓，Server服务端照它落盘 ✓。
      */
     @Test
     fun `传到已存在的子目录里，逐字节相同`() = runWithSession { session, seen ->
-        // ⚠️ **执行端的工作目录不是这里的 `cwd`** ✗✓（它按 tmux 报的目录走 ✓）——
+        // ⚠️ **Server服务端的工作目录不是这里的 `cwd`** ✗✓（它按 tmux 报的目录走 ✓）——
         // 所以"子目录"要建在**它真正落盘的地方** ✓：先传一个到根下 ✓，
         // 从回来的 `savedPath` 学出那个目录 ✓，再建子目录 ✓（别再猜 ✗）。
         session.fileUpload("probe-root.bin", "x".toByteArray())
@@ -180,7 +180,7 @@ class FileUploadE2ETest {
     }
 
     companion object {
-        /** 执行端在测试里用的工作目录（= Gradle 跑测试时 daemon 模块的目录 ✓）。 */
+        /** Server服务端在测试里用的工作目录（= Gradle 跑测试时 daemon 模块的目录 ✓）。 */
         private val DAEMON_CWD: File = File(System.getProperty("user.dir"))
 
         private const val PIN = "4242"

@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
  * 令牌**不在历史那一行里**（它单独存在 `token:<host>:<port>`），而解析只读那一行
  * → 从磁盘读回来的条目 `deviceToken` **永远是空串** ✗ →
  * 【已配对的设备】被判成"连接码已失效，请修改后连接" ✗ ——
- * **服务端那边明明不需要重新配对**（拿令牌直连能 Ready，见 `PairingSurvivesRestartTest`）。
+ * **Server服务端那边明明不需要重新配对**（拿令牌直连能 Ready，见 `PairingSurvivesRestartTest`）。
  */
 class ConnHistoryTest {
 

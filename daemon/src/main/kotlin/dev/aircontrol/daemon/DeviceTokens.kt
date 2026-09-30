@@ -122,7 +122,7 @@ class DeviceTokens(
      *   - ESC 等控制字符会让 `clientName` 在**审批提示**里重绘那一行，
      *     而那一行正是操作员按下 y 的唯一依据。
      *
-     * ⚠️ 不只用于落盘：调用方在把客户端提供的文本**打印到终端**之前
+     * ⚠️ 不只用于落盘：调用方在把Client客户端提供的文本**打印到终端**之前
      * 也必须过一遍（否则审批提示可以被 ESC 序列重画）。
      */
     fun sanitizeClientText(raw: String): String =

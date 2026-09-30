@@ -31,9 +31,9 @@ sealed interface SaveResult {
 /**
  * 给文件挑一个安全的文件名。
  *
- * ⚠️ **必须做**：`name` 来自**对端**（那台机器上的文件名），直接拿去拼路径的话，
+ * ⚠️ **必须做**：`name` 来自**Server服务端**（那台机器上的文件名），直接拿去拼路径的话，
  * `../../` 这种名字就能写到我们不希望的地方去 ✗。这里只保留最后一段、
- * 去掉路径分隔符与控制字符 —— 我们**不解析对端的路径语义**，只取它的文件名。
+ * 去掉路径分隔符与控制字符 —— 我们**不解析Server服务端的路径语义**，只取它的文件名。
  */
 fun safeFileName(raw: String): String {
     val base = raw.substringAfterLast('/').substringAfterLast('\\')

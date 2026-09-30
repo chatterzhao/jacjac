@@ -27,7 +27,7 @@ import com.sun.jna.Structure
  *
  * ## 坐标：用「点」而不是像素
  *
- * CGEvent 的坐标是**逻辑点**（Retina 上是像素的一半）。客户端传的是相对画面的
+ * CGEvent 的坐标是**逻辑点**（Retina 上是像素的一半）。Client客户端传的是相对画面的
  * 归一化坐标，所以只要乘上屏幕的**点数**就对了 —— 与采集是 1x 还是 2x 无关。
  */
 internal class MacHostInput : HostInput {
@@ -110,7 +110,7 @@ internal class MacHostInput : HostInput {
          * 给事件设修饰位（`CGEventFlags` 是 `uint64_t`，JNA 里用 `Long`）。
          *
          * ⚠️ 与方向键那次的区别：**这次有位级之外的行为证据** ——
-         * 带上 shift 之后，目标端收到的字节从 `b'\t'`（TAB）变成 `b'\x1b' b'[' b'Z'`
+         * 带上 shift 之后，Client客户端收到的字节从 `b'\t'`（TAB）变成 `b'\x1b' b'[' b'Z'`
          * （Shift+Tab 的转义序列 ✓），说明这一位**真的被对面看见了** ✓。
          */
         fun CGEventSetFlags(event: Pointer?, flags: Long)
@@ -241,7 +241,7 @@ internal class MacHostInput : HostInput {
      *
      * ⚠️ **不走 AWT**（原来是 `Toolkit.getDefaultToolkit().screenSize`）。两个原因：
      * ① **AWT 一初始化，这个 JVM 就在 macOS 上注册成一个前台 App**（`lsappinfo` 里能看到
-     *    一个叫 `MainKt` 的 App，菜单栏也会切过去）✗ —— 一个跑在别人电脑上的后台执行端
+     *    一个叫 `MainKt` 的 App，菜单栏也会切过去）✗ —— 一个跑在别人电脑上的后台Server服务端
      *    不该抢前台；
      * ② AWT 依赖 WindowServer 连接，在"服务/SSH 会话"里可能直接卡住或降级
      *    （设计文档 §6.1 记过同一类坑）。
@@ -276,7 +276,7 @@ internal class MacHostInput : HostInput {
      *
      * ⚠️ 注意它**只覆盖辅助功能** ✓：屏幕录制那条走的是原生 `CGPreflightScreenCaptureAccess()` ✓，
      * 而**那个 API 的结果被 macOS 按进程缓存** ✗ ⇒ 那一行**在进程内刷不出来** ✓，
-     * 只能靠重启执行端 ✓（界面上要如实说，见 [Capability] 那条 ✓）。
+     * 只能靠重启Server服务端 ✓（界面上要如实说，见 [Capability] 那条 ✓）。
      */
     private fun isTrusted(): Boolean =
         runCatching { appServices?.AXIsProcessTrusted() == true }.getOrDefault(false)
@@ -312,7 +312,7 @@ internal class MacHostInput : HostInput {
     /**
      * 缺辅助功能时，系统设置里的**就是这一页**能解决问题。
      *
-     * 已经授权了就没有"要开的开关"，返回 null —— 免得客户端在那儿摆一个
+     * 已经授权了就没有"要开的开关"，返回 null —— 免得Client客户端在那儿摆一个
      * 按了也没用的按钮。
      */
     /**
@@ -355,7 +355,7 @@ internal class MacHostInput : HostInput {
         // 这一页的地址就被吞成 null ✓。可我们现在**正处在**那个反例上 ✓✓：
         // `trusted == true` ✓（系统说已授权），**而注入实测投不进去** ✗ →
         // 能力位如实报不可用 ✓ → 界面于是给出「去开权限」✓ → **而它手里是 null** ✗ →
-        // 点了只能弹一句"执行端没给这一页的地址" ✓（一条**死胡同** ✓，正是用户最需要出路的时候 ✗）。
+        // 点了只能弹一句"Server服务端没给这一页的地址" ✓（一条**死胡同** ✓，正是用户最需要出路的时候 ✗）。
         // 现在：**永远把地址交出去** ✓ —— 用不用它由调用方决定 ✓
         //（`Main.kt` 只在能力**不可用**时才取这一项 ✓）。
         get() = ACCESSIBILITY_SETTINGS_URL
@@ -378,8 +378,8 @@ internal class MacHostInput : HostInput {
      * 把光标往右挪 **1 像素** ✓ → 读回来看它动没动 ✓ → **再挪回去** ✓（不留痕迹 ✓）。
      * 1 像素的抖动肉眼几乎不可见 ✓，但"动没动"这件事**只有真投递成功才会发生** ✓✓。
      *
-     * ⚠️ **`by lazy`**：只做一次 ✓ —— 因为能力位会被**每 2 秒**问一次（管理窗口的刷新 ✓），
-     * 每次都抖光标就太过分了 ✗。授权变化要重启执行端才生效 ✓，所以"每进程一次"正好 ✓。
+     * ⚠️ **`by lazy`**：只做一次 ✓ —— 因为能力位会被**每 2 秒**问一次（Server服务端窗口的刷新 ✓），
+     * 每次都抖光标就太过分了 ✗。授权变化要重启Server服务端才生效 ✓，所以"每进程一次"正好 ✓。
      *
      * @return `true` 真能注入 ✓ / `false` 系统说行但试了不行 ✗ / `null` 这台机器没有图形界面或库没加载 ✓
      */
@@ -495,18 +495,18 @@ internal class MacHostInput : HostInput {
         // **两次都不对** ✗，而且错法值得记 ✓：**拿两个不同进程上下文的证据互相比** ✗✓ ——
         //   · 说"假阴性"的那个证据（`ScreenKeyLiveTest` 收到 `b'\t'`/`b'\r'`/`b'\x1b'` ✓）
         //     是**测试**跑出来的 ✓，而测试是从**有「辅助功能」权限的 shell** 里跑的 ✓；
-        //   · 执行端是从 **ssh / 终端** 里跑的 ✗ —— macOS 的授权按**启动它的那个 App** 算 ✓，
+        //   · Server服务端是从 **ssh / 终端** 里跑的 ✗ —— macOS 的授权按**启动它的那个 App** 算 ✓，
         //     两者**根本不是同一个身份** ✗✓，一个能进、一个进不去，**一点都不矛盾** ✓。
         //
         // 2026-09-26 的对照实验（同一台 Mac ✓、同一个 tap `cghidEventTap` ✓）：
         //   · 从有权限的进程发 → **有效** ✓（光标 738,584 → 200,320 ✓）
-        //   · 从本执行端发   → **无效** ✗（而 `AXIsProcessTrusted()` 说"已授权" ✗✓）
+        //   · 从本Server服务端发   → **无效** ✗（而 `AXIsProcessTrusted()` 说"已授权" ✗✓）
         // → 所以自检**不是假阴性** ✗，它报的正是**这个进程真投不进去** ✓ —— 那正是用户要面对的事实 ✓。
         //
         // **教训（比修法更值钱）** ✓：判据说"不行"时，先问**它是在哪个上下文里说的** ✗，
         // 别急着给它贴"假阴性"的标签 ✓ —— 贴错了，用户就再也看不到真正的原因了 ✗。
         injectionVerified == false -> HostInput.Capability.no(
-            // ⚠️ **第一行要能独立成句** ✗✓（2026-09-26 加）：桌面端只显示**首行** ✓，
+            // ⚠️ **第一行要能独立成句** ✗✓（2026-09-26 加）：Server服务端只显示**首行** ✓，
             // 细节留给悬停 ✓ —— 见 AdminWindow.capsRow ✓。
             "点击**实测投不进去** ✗（系统说「已授权」，而**系统设置里 AirControl 那条也是开的**）\n" +
                 "⚠️ 所以这**不是权限问题** —— 2026-09-26 逐页截图核对过：辅助功能里 " +
@@ -582,7 +582,7 @@ internal class MacHostInput : HostInput {
      * ① **滚动事件打在哪个窗口上，由光标位置决定** —— 所以先 `CGEventSetLocation`
      *    把事件挪到手指所在的位置，而不是让它在当前光标处滚（用户看的是 A 窗口、
      *    滚的却是 B 窗口，那是最让人恼火的一种错）；
-     * ② **方向**：`wheel1` 是"往上滚"（看更早的内容）为正。而客户端传的 dyNorm 是
+     * ② **方向**：`wheel1` 是"往上滚"（看更早的内容）为正。而Client客户端传的 dyNorm 是
      *    "要往下看"为正（拖动手势的自然语义）→ 这里要**取负**。
      */
     override fun scroll(nx: Double, ny: Double, dyNorm: Double) {
@@ -685,7 +685,7 @@ internal class MacHostInput : HostInput {
     /**
      * 帧内比例 → 本机要滚多少**像素**。**纯函数，单独测**（在 companion 里）。
      *
-     * 为什么必须夹住上界：客户端一次手势可能累计出很大的值（手滑、或对面算法出错），
+     * 为什么必须夹住上界：Client客户端一次手势可能累计出很大的值（手滑、或对面算法出错），
      * 而一次滚几千像素会让用户的窗口"跳"到不知哪去 —— **看不见的破坏**。
      * 夹在 ±2000 像素（约两屏）以内：再快的手势也够用，出错也不会失控。
      */
@@ -716,7 +716,7 @@ internal class MacHostInput : HostInput {
     /**
      * ⭐ **macOS 版注入自二分** ✓✓（2026-09-26 加 —— 照 Windows 那次的五段式 ✓）。
      *
-     * 为什么要有它 ✗：执行端的鼠标注入**什么也不发生、也不报错** ✓，
+     * 为什么要有它 ✗：Server服务端的鼠标注入**什么也不发生、也不报错** ✓，
      * 而候选成因长得都一样（权限 / 桌面 / ABI / 写法 / tap ✓）。
      * 一次运行把**所有候选写法**都试一遍 ✓，用**系统给的事实**（光标到底动没动 ✓）判谁通谁不通 ✓。
      *
@@ -748,7 +748,7 @@ internal class MacHostInput : HostInput {
         // 状态帧有【四个推送点】，其中一个（首帧成功时）会**跟着推流反复触发** ✓ ——
         // 不缓存的话，每帧都起一个 `osascript` 子进程 ✗ ⇒ 几秒内几十个进程 ✓。
         // 5 秒的 TTL：够用来回答"这会儿前台是谁"✓（用户切窗口后最多 5 秒反映过来 ✓），
-        // 又不会把执行端拖垮 ✓。
+        // 又不会把Server服务端拖垮 ✓。
         val now = System.currentTimeMillis()
         if (now - fgCachedAt < 5000L && fgCachedAt != 0L) return fgCached
         fgCached = queryForeground()
@@ -955,7 +955,7 @@ internal class MacHostInput : HostInput {
          * ⚠️ **认不出就返回 `null`，绝不返回 0**：macOS 的键码 `0` 是 `a` ——
          * 名字拼错时"往用户对话框里打一个 a"比"没反应"坏得多 ✗。
          *
-         * 名字与客户端键条上那套（终端通道用的同一套）保持一致。
+         * 名字与Client客户端键条上那套（终端通道用的同一套）保持一致。
          */
         fun macKeyCode(name: String): Int? = when (name.uppercase()) {
             "ESC", "ESCAPE" -> 53
@@ -1008,11 +1008,11 @@ internal class MacHostInput : HostInput {
         /**
          * 归一化坐标 → 屏幕点。**纯函数，单独测**。
          *
-         * 这里最容易出的错是**边界**：客户端在屏幕最右边点一下，
+         * 这里最容易出的错是**边界**：Client客户端在屏幕最右边点一下，
          * 归一化值可能是 `1.0`，乘上宽度得到 `w` —— 那是屏幕**外面**一像素，
          * 点不到任何东西。所以右/下边界要夹到 `w-1` / `h-1`。
          *
-         * 越界一律夹住**不抛**：客户端有点小偏差（甚至手滑传个 1.2）
+         * 越界一律夹住**不抛**：Client客户端有点小偏差（甚至手滑传个 1.2）
          * 不该让整条连接出错，顶多点到边缘。
          */
         fun mapNormalized(nx: Double, ny: Double, width: Int, height: Int): Pair<Double, Double> {

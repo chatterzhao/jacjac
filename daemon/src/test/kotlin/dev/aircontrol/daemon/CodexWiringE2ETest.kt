@@ -48,7 +48,7 @@ import kotlin.test.assertTrue
  * ## 真 codex 只做冒烟，断言打在这上面
  *
  * 真 codex 今天连模型都调不通（凭据坏了，见 `CodexLiveTest`），
- * 而"用户点了批准之后对端收到什么"这件事**必须能被确定性地验证** ——
+ * 而"用户点了批准之后Client客户端收到什么"这件事**必须能被确定性地验证** ——
  * 所以这里用 [FakeCodexAgent]（报文形状照真 codex 抓的）。
  */
 class CodexWiringE2ETest {
@@ -59,7 +59,7 @@ class CodexWiringE2ETest {
     /** 临时目录：绝不让测试碰到用户真实的 `~/.aircontrol`。 */
     private val sandbox: File = Files.createTempDirectory("codex-e2e").toFile().apply { deleteOnExit() }
 
-    /** 假 codex 把"收到的决定"写在这里，测试读它 —— 断言的是**对端真的收到了**。 */
+    /** 假 codex 把"收到的决定"写在这里，测试读它 —— 断言的是**Client客户端真的收到了**。 */
     private val decisionFile: File = File(sandbox, "codex-decision.txt").apply { delete() }
 
     private fun fakeCodexSpec(): AgentSpec = AgentSpec(
@@ -173,7 +173,7 @@ class CodexWiringE2ETest {
 
     /**
      * 手机只关心"能不能开转录视图"，不关心底下是 ACP 还是 app-server。
-     * 判据只能由执行端给 —— "这个版本的 CLI 真能握手"是执行端的事实。
+     * 判据只能由Server服务端给 —— "这个版本的 CLI 真能握手"是Server服务端的事实。
      */
     @Test
     fun `app-server 型的 CLI 在列表里也算结构化`() = runWithSession { _, seen ->
@@ -211,7 +211,7 @@ class CodexWiringE2ETest {
     /**
      * **这就是 L2 那一半的价值所在**：
      * codex 问"这条命令能跑吗" → 手机上出现一张卡（带**完整命令原文**）
-     * → 点"允许" → 对端收到的决定是 `accept`。
+     * → 点"允许" → Client客户端收到的决定是 `accept`。
      *
      * 断言打在**假 codex 落盘的决定**上，而不是"我们这边没报错" ——
      * 后者在"我们的答复根本没发出去"时也是绿的 ✗（实测踩过：假 agent 先把
@@ -236,7 +236,7 @@ class CodexWiringE2ETest {
         )
 
         session.decideApproval(approval.id, allow = true)
-        assertEquals("accept", waitForDecision(), "对端收到的必须是 accept")
+        assertEquals("accept", waitForDecision(), "Client客户端收到的必须是 accept")
     }
 
     // ── ④ 手机点"拒绝" → codex 收到 decline，而且这一轮照样收尾 ────────────
@@ -262,7 +262,7 @@ class CodexWiringE2ETest {
 
     /**
      * 手机上的"上下文占用条"靠 `AcpState.usedTokens/contextSize` ——
-     * 这两个数必须**真的从 codex 的通知里流到客户端**。
+     * 这两个数必须**真的从 codex 的通知里流到Client客户端**。
      *
      * 断言的是**具体数字**（1250 / 200000）而不是"字段非空"：
      * 非空只能证明"有个数"，证明不了**取的是哪个数** ——
@@ -329,10 +329,10 @@ class CodexWiringE2ETest {
      * 混起来用户会去找一个根本不存在的问题 ✗。
      */
     @Test
-    fun `没有 codex 会话时搜文件走执行端自己的兜底搜索`() = runWithSession { session, seen ->
+    fun `没有 codex 会话时搜文件走Server服务端自己的兜底搜索`() = runWithSession { session, seen ->
         // ⚠️ **这条断言的期望被改过（2026-09-23）**，因为它描述的行为被改掉了 ✓：
         // 以前没有 codex 就回一句 `E_NO_FILE_SEARCH`（"文件搜索要 codex 会话"）✗ ——
-        // 而"想引用一个文件"跟用哪个 AI **毫无关系** ✗。现在执行端自己有一份
+        // 而"想引用一个文件"跟用哪个 AI **毫无关系** ✗。现在Server服务端自己有一份
         // **有界**的模糊搜索（`files/FileSearch` ✓），codex 只是"更快的那条路" ✓。
         // 保留这条用例，是为了把**新契约**钉在这儿：非 codex 会话**必须拿到结果** ✓。
         session.fileSearch("Codex")

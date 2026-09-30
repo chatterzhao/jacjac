@@ -172,14 +172,14 @@ class AirSession(
     /** 写回的结果（成功时带着备份路径）。 */
     var onFileWriteResult: ((FileWriteResult) -> Unit)? = null
 
-    /** 一轮结束，带上**对端说的** stopReason（refusal / cancelled / end_turn…）。 */
+    /** 一轮结束，带上**Server服务端说的** stopReason（refusal / cancelled / end_turn…）。 */
     var onAcpTurnDone: ((AcpTurnDone) -> Unit)? = null
 
     /**
      * server 端上配好的 AI 档案（= 别名）列表。
      *
      * **这是只读的**——写入在server 端本地做（见 docs/setup-and-tools.md §1.2）。
-     * 移动端拿到它只为了"选择用哪个启动"。
+     * Client客户端拿到它只为了"选择用哪个启动"。
      */
     var onAiProfiles: ((AiProfiles) -> Unit)? = null
 
@@ -438,7 +438,7 @@ class AirSession(
      *
      * ## 为什么必须有它 ✗✓
      *
-     * 实测（模拟器 + 本机执行端 ✓）：把执行端**直接杀掉**之后 ✓，
+     * 实测（模拟器 + 本机Server服务端 ✓）：把Server服务端**直接杀掉**之后 ✓，
      * 手机上**仍然显示「已连接」** ✗、也不重连 ✗ —— 一直到我手动点「重新连接」为止 ✓✓。
      * 根因是 TCP 层面的**半开连接** ✗：对面进程没了 ✓，但那个 RST 不一定传到（模拟器的
      * 用户态 NAT 就会吞掉 ✓；真机上换 Wi-Fi、NAT 重绑定同样会造成 ✓）。
@@ -480,7 +480,7 @@ class AirSession(
     /** 切换智能体：终止当前 CLI，在同一会话里换上另一个。 */    /**
      * 请求server 端把**配好的 AI 档案列表**推过来（结果从 [onAiProfiles] 回来）。
      *
-     * 只读操作——移动端不提供"新增/删除档案"，那类写入权限太敏感，
+     * 只读操作——Client客户端不提供"新增/删除档案"，那类写入权限太敏感，
      * 只能在server 端本地做（见 docs/setup-and-tools.md §1.2）。
      */
     fun listAiProfiles() {
@@ -666,12 +666,12 @@ class AirSession(
         // ⚠️⚠️ **这里【不】置 READY** ✗✓（2026-09-30 改 ✓，用户当场指出 ✓）——
         //
         // 原来写的是 `notifyState(READY, "已连接")` ✗，理由是"宽限期内没收到 E_AUTH 就算握手通过" ✓。
-        // 而**执行端对正确的连接码是静默的** ✗ —— 它正在 `gate.requestApproval` 里**等人点同意** ✓
-        // ⇒ **服务端还转着圈等人点，客户端先说了"已连接"** ✗✓。用户原话：
+        // 而**Server服务端对正确的连接码是静默的** ✗ —— 它正在 `gate.requestApproval` 里**等人点同意** ✓
+        // ⇒ **Server服务端还转着圈等人点，Client客户端先说了"已连接"** ✗✓。用户原话：
         //   「server服务端弹窗没点，client 就显示已连接，这不对啊。client 应该是转圈等待点击同意」✓。
         //
         // ⇒ 改成：**READY 只由"被批准了的证据"触发** ✓✓ ——
-        //   · 收到 `Paired`（执行端明说"你被授权了" ✓）；或
+        //   · 收到 `Paired`（Server服务端明说"你被授权了" ✓）；或
         //   · 收到**第一条真实数据**（`Capabilities` 等 ✓）—— 那是给"凭令牌重连"那条路的 ✓
         //     （它**不发** `Paired` ✗✓，见 `byToken` 分支 ✓）。
         //   在那之前状态**停在 CONNECTING** ✓ ⇒ 界面转圈 ✓；
@@ -741,7 +741,7 @@ class AirSession(
     /**
      * **"被批准了"的收口** ✓✓ —— 只有走到这里，界面才会从"转圈"变成"已连接" ✓。
      *
-     * ⚠️ 判据是**执行端给了真东西** ✗✓（`Paired` / 第一条真实数据 ✓），
+     * ⚠️ 判据是**Server服务端给了真东西** ✗✓（`Paired` / 第一条真实数据 ✓），
      * 而**不是**"我把 Hello 发出去了、它没当场骂我" ✗ —— 后者在"等人点同意"时**也成立** ✓✓，
      * 那正是"没点同意却显示已连接"的由来 ✓。
      */
@@ -761,9 +761,9 @@ class AirSession(
                 dispatch(text)
             }
             if (!terminated.load()) {
-                // 读循环自己走完了 → 说明 socket **自己报了断**（对端关帧 / FIN / RST 到了 ✓）。
+                // 读循环自己走完了 → 说明 socket **自己报了断**（Server服务端关帧 / FIN / RST 到了 ✓）。
                 // 这条与"看门狗主动关"是**两种不同的断法** ✓，归因要分开记 ✓。
-                noteDrop("读循环", "incoming 正常收尾（对端发了关帧，或 socket 自己 EOF）")
+                noteDrop("读循环", "incoming 正常收尾（Server服务端发了关帧，或 socket 自己 EOF）")
                 reason = "连接已被 daemon 关闭"
             }
         } catch (e: CancellationException) {
@@ -817,7 +817,7 @@ class AirSession(
             is Screenshot -> pendingScreenshot?.complete(msg.dataBase64)
             is Pong -> {
                 // 收到了就不必再等超时。rtt 用**回传的 ts** 算：
-                // 那是本机发出去的时刻，不依赖两端时钟同步。
+                // 那是本机发出去的时刻，不依赖两边时钟同步。
                 lastPingAt = -1L
                 onRtt?.invoke(nowMillis() - msg.ts)
                 onTraffic?.invoke(msg.upBytes, msg.downBytes, msg.screenBytes)
@@ -825,7 +825,7 @@ class AirSession(
             }
             // server 端发来设备令牌 → 存下来，之后重连免连接码
             is Paired -> {
-                // ★ **执行端明说"你被授权了"** ✓✓ —— 最权威的那一个 ✓
+                // ★ **Server服务端明说"你被授权了"** ✓✓ —— 最权威的那一个 ✓
                 markAuthorized("已授权")
                 deviceToken = msg.token
                 onPaired?.invoke(msg.deviceId, msg.token)
@@ -884,7 +884,7 @@ class AirSession(
         }
     }
 
-    /** 把内容写回那台机器上的一个已存在的文本文件（执行端会先备份）。 */
+    /** 把内容写回那台机器上的一个已存在的文本文件（Server服务端会先备份）。 */
     fun fileWrite(path: String, text: String) {
         if (path.isBlank()) return
         scope.launch {
@@ -898,7 +898,7 @@ class AirSession(
      * 把一个文件传上去（分块发 ✓，最后一块带 eof）。
      *
      * 与 [fileDownload] 对称 ✓：这里只管"发出去" ✓，
-     * "到底落到哪儿了"由执行端回 `FileUploadResult.savedPath` ✓。
+     * "到底落到哪儿了"由Server服务端回 `FileUploadResult.savedPath` ✓。
      */
     fun fileUpload(path: String, bytes: ByteArray) {
         if (path.isBlank()) return
@@ -911,7 +911,7 @@ class AirSession(
     /**
      * 分块把字节发出去（**client 端那边同一套分块大小** ✓ 256KB）。
      *
-     * 空文件也要发一块 eof ✓ —— 否则对端永远等不到"完成" ✗（下载那边同一条规矩 ✓）。
+     * 空文件也要发一块 eof ✓ —— 否则Server服务端永远等不到"完成" ✗（下载那边同一条规矩 ✓）。
      */
     @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
     // ⚠️ 这个 opt-in 是**有意的** ✓：`kotlin.io.encoding.Base64` 在当前 Kotlin 版本里还带
@@ -1012,5 +1012,5 @@ internal expect fun nowMillis(): Long
  * 这是安全提示，含糊等于没有。
  */
 internal const val CERT_CHANGED_MESSAGE =
-    "E_CERT_CHANGED:连不上：对方的证书和上次不一样（可能是它换过证书，也可能有人在中间）。" +
+    "E_CERT_CHANGED:连不上：Server服务端的证书和上次不一样（可能是它换过证书，也可能有人在中间）。" +
         "要连它就重新配一次对 —— 先确认那真的是你的机器。"

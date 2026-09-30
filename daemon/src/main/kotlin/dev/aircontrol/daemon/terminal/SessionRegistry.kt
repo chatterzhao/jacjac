@@ -114,7 +114,7 @@ class SessionRegistry(private val file: File = defaultFile()) {
     /**
      * 去掉会破坏行/列结构的字符。
      *
-     * [command] 来自客户端（`open_agent`），[cwd]/[name] 也可能带外部文本；
+     * [command] 来自Client客户端（`open_agent`），[cwd]/[name] 也可能带外部文本；
      * 落盘时用 `\t`/`\n` 分隔，字段里混进同样的字符就会**凭空多出记录**，
      * 而档案里的命令后面会被 `reopen` 拿去执行 —— 所以这里必须清干净。
      */
@@ -192,7 +192,7 @@ class SessionRegistry(private val file: File = defaultFile()) {
 }
 
 /**
- * 把「活着的 tmux 会话」与「档案」合并成给客户端的会话清单。
+ * 把「活着的 tmux 会话」与「档案」合并成给Client客户端的会话清单。
  *
  * **抽成纯函数是为了能直接测**：这段逻辑是「我上次那个活儿接着干」的核心
  * （活着的不动、消失的从档案补上、标成可重开），但它原来埋在

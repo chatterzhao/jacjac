@@ -159,7 +159,7 @@ object Dependencies {
             // 官方安装脚本要 root、macOS 那边还要装系统扩展并授权，
             // **做不到真正的免交互** —— 所以只报状态、给命令，不替用户动手
             installable = false,
-            manualHint = "官方安装：https://tailscale.com/download —— 两端登同一个账号即可",
+            manualHint = "官方安装：https://tailscale.com/download —— 两边登同一个账号即可",
             url = "https://tailscale.com/download",
             oneLiner = "Tailscale：组网工具——手机用流量也能连回这台机器，不必在同一个 Wi-Fi。",
         )

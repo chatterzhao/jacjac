@@ -30,7 +30,7 @@ import dev.aircontrol.daemon.screen.WindowsScreen
  *    返回值照样是满的 ✓✓。实测经过：对面桌面上弹着一个**更高完整性级别**的防火墙对话框 ✓，
  *    我们的点击**全部被丢掉** ✗，而返回值、日志一切正常 ✓ —— 我照"没报错就是成功"推了一轮 ✗，
  *    最后是**基线**（什么都不点连读三次光标 ✓）把它戳穿的 ✓。
- *    → 所以这里的返回值只能**排除明显失败**（返回 0 ✓）；**要证明落地，只能让目标端自己报** ✓✓
+ *    → 所以这里的返回值只能**排除明显失败**（返回 0 ✓）；**要证明落地，只能让Client客户端自己报** ✓✓
  *      （和项目里那条老规矩是同一句 ✓：`key-reporter` / 帧 / 文件 ✓，都不是我们这边说了算 ✓）。
  *
  * ## ⭐ 还有一层：**"在哪个桌面上"** ✓✓（2026-09-26 加）
@@ -105,7 +105,7 @@ import dev.aircontrol.daemon.screen.WindowsScreen
  * ## 能力面（诚实报 ✓）
  *
  * `click` / `text` 都报可用 ✓（鼠标 + Unicode 都做了 ✓）；`permissionSettings` 为 null ✓
- * —— Windows 这边没有"去设置里开个开关"这一步 ✓（除非对方窗口是**更高完整性级别**的 ✗，
+ * —— Windows 这边没有"去设置里开个开关"这一步 ✓（除非Client客户端窗口是**更高完整性级别**的 ✗，
  * 那时 UIPI 会拦掉 ✓，而那是 [inject] 的返回值能看出来的 ✓）。
  */
 internal class WindowsHostInput : HostInput {
@@ -545,7 +545,7 @@ open class MouseInput : Structure() {
      * - 返回**条数**：只能说"**排队**成功" ✓ —— **之后仍可能被丢掉** ✗（实测：更高完整性的窗口在前台时 ✓，
      *   点击全被丢 ✓，而这里一切正常 ✓）
      *
-     * 所以这里**绝不打印"成功"** ✗ —— 只打印**失败** ✓。要证明落地，只能让目标端自己报 ✓✓。
+     * 所以这里**绝不打印"成功"** ✗ —— 只打印**失败** ✓。要证明落地，只能让Client客户端自己报 ✓✓。
      */
     private fun inject(inputs: Array<out Structure>, what: String, activateAt: PointByValue? = null) {
         val lib = user32 ?: return
@@ -772,7 +772,7 @@ open class MouseInput : Structure() {
         ).get(2, java.util.concurrent.TimeUnit.SECONDS)
     }.getOrElse { "桌面=**问不到**（${it::class.simpleName}）" }
 
-    /** 见 [HostInput.lastInjectionFailure] ✓ —— 由执行端打印出来给用户看 ✓，不闷着 ✗。 */
+    /** 见 [HostInput.lastInjectionFailure] ✓ —— 由Server服务端打印出来给用户看 ✓，不闷着 ✗。 */
     override var lastInjectionFailure: String? = null
         private set
 
@@ -995,7 +995,7 @@ open class MouseInput : Structure() {
      * 为什么这条对 Windows 特别重要 ✓：实测过 `SendInput` **返回值是满的** ✓ 而事件**一条没落地** ✗，
      * 候选原因是"UIPI / 完整性级别 / **会话规则**" ✓ —— 而"这个会话到底有没有可交互的前台桌面"
      * 以前**完全看不见** ✗（从 SSH 里问只会得到 `Idle(0)` ✓，窗口站按会话分 ✓）。
-     * 现在执行端会在 `/screen attach` 那一行把它打出来 ✓ → 下次一眼就能分清**环境**还是**代码** ✓。
+     * 现在Server服务端会在 `/screen attach` 那一行把它打出来 ✓ → 下次一眼就能分清**环境**还是**代码** ✓。
      */
     override fun foregroundInfo(): String = runCatching {
         val lib = user32 ?: return@runCatching "前台=**问不了**（user32 没加载 ✓）"
@@ -1124,7 +1124,7 @@ open class MouseInput : Structure() {
         /**
          * 键名 → **Windows 虚拟键码**（VK_*）✓。
          *
-         * 与 macOS 那份 [MacHostInput] 认的名字**保持一套** ✓ —— 客户端不需要知道对面是什么系统 ✓
+         * 与 macOS 那份 [MacHostInput] 认的名字**保持一套** ✓ —— Client客户端不需要知道对面是什么系统 ✓
          *（协议里传的是"TAB"/"UP"这种名字 ✓，不是码 ✓）。
          * 认不出的名字返回 null ✓ → [key] 直接不发 ✓（多按一个不认识的键不该让整次操作失败 ✗）。
          */

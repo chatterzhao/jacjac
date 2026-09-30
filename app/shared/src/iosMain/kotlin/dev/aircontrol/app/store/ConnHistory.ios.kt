@@ -92,7 +92,7 @@ actual fun deviceDisplayName(): String {
  * 便于进 URL、日志、文件名 ✓（与 Android 那份的 `URL_SAFE or NO_WRAP or NO_PADDING` 对齐 ✓）。
  *
  * ⚠️ **不用 `identifierForVendor`** ✗✓（那才是 iOS 上的"现成答案" ✓）：它是**平台标识** ✓
- * （同一厂商的 App 之间可关联 ✓，而且**卸载重装会变** ✗✓ —— 那正好破坏了"执行端认得出
+ * （同一厂商的 App 之间可关联 ✓，而且**卸载重装会变** ✗✓ —— 那正好破坏了"Server服务端认得出
  * 这是同一台手机"✓）。这里只需要"本 App 自己认得出" ✓ ⇒ 自己生成 + 自己存 ✓ 更贴题 ✓。
  */
 actual fun loadOrCreateDeviceId(): String {
@@ -116,7 +116,7 @@ private fun ByteArray.toNSData(): NSData = usePinned { pinned ->
  * 设备令牌的读写 —— 和 PIN 同一个 `NSUserDefaults` ✓（保护级别见文件头 ✓）。
  *
  * ⚠️ 它确实比 PIN 更值钱（长期有效 ✓），但它也**更长、不可枚举** ✓，
- * 撤销只要在执行端删掉记录或手机上手工断一次 ✓。要更强 ⇒ Keychain ✓（这一轮没做 ✗）。
+ * 撤销只要在Server服务端删掉记录或手机上手工断一次 ✓。要更强 ⇒ Keychain ✓（这一轮没做 ✗）。
  */
 actual fun loadDeviceToken(key: String): String =
     defaults().stringForKey(TOKEN_PREFIX + key).orEmpty()

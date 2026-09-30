@@ -5,7 +5,7 @@ package dev.aircontrol.app.terminal
  *
  * **平台无关** ✓ —— 一行 UIKit / Android 都没有 ✗ ⇒ 按 ADR-11 它属于 `commonMain` ✓。
  * 原来这些在 **Android（Kotlin）与 iOS（ObjC）各写一份** ✗，而两份要**同时**对上
- * 执行端那套 tmux 语义 ✓ ⇒ **一个规矩、两份实现** ✓（"两端表现不一样"就长在这种地方 ✓）。
+ * Server服务端那套 tmux 语义 ✓ ⇒ **一个规矩、两份实现** ✓（"两边表现不一样"就长在这种地方 ✓）。
  *
  * ⚠️ 这个类原来被我放在 `screen/ScreenProtocol.kt` 里 ✗ —— **位置是错的** ✓：
  * 修饰键是**终端**的事（`AirTerminalEvent` 才有 `modifiers` ✓，`AirScreenEvent` 没有 ✓）。

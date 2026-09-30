@@ -1,7 +1,7 @@
 import SwiftUI
 
 /**
- * iOS 客户端的入口 ✓。
+ * iOS Client客户端的入口 ✓。
  *
  * ⚠️ 与 Android 那边**不是同一套宿主** ✗（Android 是 Activity ＋ KuiklyRenderView ✓；
  * iOS 这边是 SwiftUI ＋ `UIViewControllerRepresentable` ✓），

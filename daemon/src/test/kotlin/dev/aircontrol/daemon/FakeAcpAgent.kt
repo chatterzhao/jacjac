@@ -33,7 +33,7 @@ import java.io.File
  * → **`session/request_permission`（它反过来问我们）** → 拿到答复 → `stopReason`。
  *
  * 最后那步是关键：它把**收到的答复原样落盘**（[_PERMISSION_FILE]），
- * 于是测试能断言"我们的决定真的回到了对端"，而不是只验了"我们这边走完了"。
+ * 于是测试能断言"我们的决定真的回到了Client客户端"，而不是只验了"我们这边走完了"。
  *
  * ## 环境变量
  *
@@ -100,7 +100,7 @@ object FakeAcpAgent {
      *
      * 为什么值得有：`handleAcpPrompt` 那条路要验的是"图**真的到了 agent 手里**" ✓ ——
      * 只看我们这边"发出去了"是不够的 ✗（那正是这个项目反复吃亏的地方 ✓）。
-     * 所以让它**自己**把收到的块写下来 ✓，测试去读它的账 ✓（"让目标端自己报告" ✓）。
+     * 所以让它**自己**把收到的块写下来 ✓，测试去读它的账 ✓（"让Client客户端自己报告" ✓）。
      *
      * 格式：一行一个块 ✓ —— `text:<正文长度>` / `image:<mimeType>:<base64 长度>` ✓
      *（长度而不是内容 ✓：断言看得懂 ✓，日志也不会被几 MB 的 base64 淹掉 ✗）。
@@ -239,7 +239,7 @@ object FakeAcpAgent {
                                         },
                                     )
                                     // 显式 terminal ⇒ **禁止**传给 authenticate，
-                                    // 客户端要另起交互式进程（我们这边是开 tmux 窗口）
+                                    // Client客户端要另起交互式进程（我们这边是开 tmux 窗口）
                                     add(
                                         buildJsonObject {
                                             put("id", "fake-terminal-login")
@@ -382,7 +382,7 @@ object FakeAcpAgent {
                             },
                         )
                     }
-                    // 斜杠命令表：手机端拿它做命令面板
+                    // 斜杠命令表：Client客户端拿它做命令面板
                     update("available_commands_update") {
                         put(
                             "availableCommands",

@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * **窗口调执行端那两个小组件** ✓✓（2026-09-25 加）。
+ * **窗口调Server服务端那两个小组件** ✓✓（2026-09-25 加）。
  *
  * 它们看着简单 ✓，但都是"错了很难查"的那种 ✓：
  * URL 拼错 → 403/404 ✓（看起来像"权限不对" ✗）；解析错 → 显示空白或旧值 ✓（看起来像"没反应" ✗）。
@@ -31,7 +31,7 @@ class LocalCodeTest {
     }
 
     @Test
-    fun `解析执行端回的 JSON`() {
+    fun `解析Server服务端回的 JSON`() {
         val s = LocalCode.parseState(
             """{"mode":"perm","code":"-xdpEc","hint":"永久码：长期有效"}""",
         )

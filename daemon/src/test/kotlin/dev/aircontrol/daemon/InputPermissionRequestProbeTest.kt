@@ -15,7 +15,7 @@ import kotlin.test.Test
 /**
  * **请系统弹"辅助功能"授权框** ✓✓（2026-09-25 加，和屏幕录制那条对称 ✓）。
  *
- * 发一帧 `input-permission` ✓ → 执行端会调 `AXIsProcessTrustedWithOptions({prompt: true})` ✓ →
+ * 发一帧 `input-permission` ✓ → Server服务端会调 `AXIsProcessTrustedWithOptions({prompt: true})` ✓ →
  * **系统自己弹框** ✓✓。判据在系统日志里 ✓：
  * `AUTHREQ_SUBJECT: subject=dev.aircontrol.daemon … kTCCServiceAccessibility` ✓（对的是**当前二进制** ✓）。
  * 码现读现用 ✓（`~/.aircontrol/connect.txt` ✓，3 分钟有效、连一次就换 ✓）。

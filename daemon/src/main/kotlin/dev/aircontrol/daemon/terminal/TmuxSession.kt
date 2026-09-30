@@ -112,7 +112,7 @@ class TmuxSession(
      *   ⚠️ 它只对**之后新建的 pane** 生效，已存在的 pane 不会追溯变大 ——
      *   所以要在会话刚建出来时（[ensureSession] / [createSession]）就设。
      *
-     * 这三条是**照着「手机端到底需要什么」挑的**：状态栏美化、分屏快捷键、
+     * 这三条是**照着「Client客户端到底需要什么」挑的**：状态栏美化、分屏快捷键、
      * `mode-keys vi` 那些是给键盘准备的，手机上没有键盘，用不上。
      */
     private fun configureSession(name: String) {

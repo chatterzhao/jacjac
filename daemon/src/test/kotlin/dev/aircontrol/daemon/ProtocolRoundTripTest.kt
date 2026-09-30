@@ -142,7 +142,7 @@ class ProtocolRoundTripTest {
         assertTrue(problems.isEmpty(), "往返失败：\n" + problems.joinToString("\n"))
     }
 
-    /** **client → daemon**：反向也要通（手机发的东西，执行端得认）。 */
+    /** **client → daemon**：反向也要通（手机发的东西，Server服务端得认）。 */
     @Test
     fun `client 编的每一条 daemon 都解得出来而且是同一个类型`() {
         val problems = mutableListOf<String>()

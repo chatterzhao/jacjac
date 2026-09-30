@@ -51,7 +51,7 @@ class TmuxInstallerTest {
      * 这条原来断言的是「Windows 返回 null」✗ —— 那时 Windows 上确实没有多路复用器 ✓
      *（tmux 是 POSIX 程序，官方不发 Windows 构建 ✓）。现在有 **psmux** 了 ✓：
      * Rust 重写的 Windows tmux ✓，带 `tmux.exe` 别名 ✓，我们**逐条实测过**
-     * 执行端真正会发的那些命令 ✓（见 [TmuxInstaller.PSMUX_REPO] 的 KDoc ✓）。
+     * Server服务端真正会发的那些命令 ✓（见 [TmuxInstaller.PSMUX_REPO] 的 KDoc ✓）。
      *
      * ⚠️ 命名规则和 tmux 那条**不一样** ✗✓：psmux 的文件名**带 `v`**（`psmux-v3.3.8-windows-x64.zip` ✓），
      * 而官方 tmux 的**不带**（`tmux-3.7c-…` ✓）—— 凭印象拼必错一个 ✓，所以两个都钉在用例里 ✓。

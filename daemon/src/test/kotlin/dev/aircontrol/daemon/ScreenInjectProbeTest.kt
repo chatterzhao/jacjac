@@ -15,7 +15,7 @@ import java.net.Socket
 import kotlin.test.Test
 
 /**
- * **真机注入探针** ✓✓：往一台**正在跑的**执行端点一下，然后由**那台机器自己**作证。
+ * **真机注入探针** ✓✓：往一台**正在跑的**Server服务端点一下，然后由**那台机器自己**作证。
  *
  * ## 为什么要它
  *
@@ -33,7 +33,7 @@ import kotlin.test.Test
  * ./gradlew :daemon:test --tests '*ScreenInjectProbeTest*' --info -p .
  * ```
  *
- * 判据**不在这个进程里** ✓ —— 它只负责"把这一下发出去" ✓；真正的证据是**对面执行端的日志**
+ * 判据**不在这个进程里** ✓ —— 它只负责"把这一下发出去" ✓；真正的证据是**对面Server服务端的日志**
  *（`/screen 点击 归一化=(…) → 屏幕点=(…)（本机 WxH）` ✓）和**对面光标真的挪了** ✓（`GetCursorPos` ✓）。
  */
 class ScreenInjectProbeTest {
@@ -74,7 +74,7 @@ class ScreenInjectProbeTest {
                     runCatching {
                         for (f in session.incoming) {
                             if (f is Frame.Binary) shots.add(f.readBytes())
-                            // 顺手把**文本帧**也打出来 ✓✓ —— 执行端用它推"屏幕上能做什么" ✓，
+                            // 顺手把**文本帧**也打出来 ✓✓ —— Server服务端用它推"屏幕上能做什么" ✓，
                             // 里面就有采集失败的原因和"能不能去开权限" ✓（这一轮要看的就是它 ✓）。
                             if (f is Frame.Text) {
                                 val txt = f.data.decodeToString()
@@ -107,12 +107,12 @@ class ScreenInjectProbeTest {
                     println("[probe] ⚠️ 2.5 秒内没收到帧 —— 屏幕流可能没在推 ✗")
                 }
                 runCatching { collector.cancel() }
-                // 一次把**五种原语**都发一遍 ✓✓ —— 每一条在执行端那边都有独立的日志行 ✓，
+                // 一次把**五种原语**都发一遍 ✓✓ —— 每一条在Server服务端那边都有独立的日志行 ✓，
                 // 所以"哪一条到了、哪一条没到"是分得清的 ✓（这正是它记账的意义 ✓）。
                 // ⚠️ **这里故意不点** ✓✓（2026-09-25 改）：上一版先用 `/screen` 点一下想聚焦 ✓，
                 // 但 (0.5, 0.6) 落在哪儿**没验过** ✗ —— 万一那一下点到**桌面**上 ✓，
                 // 焦点反而从目标窗口跑掉了 ✓（而现象和"注入没生效"一模一样 ✗，白查一轮 ✓）。
-                // 现在改成**在布置阶段保证目标窗口就是前台** ✓：让执行端窗口**隐藏**起来 ✓、
+                // 现在改成**在布置阶段保证目标窗口就是前台** ✓：让Server服务端窗口**隐藏**起来 ✓、
                 // 记事本**最后**启动 ✓ —— 这样"谁在前台"是**构造出来的** ✓，不是猜的 ✓✓。
                 // ★ 先点掉那个抢前台的弹窗 ✓✓（2026-09-25：帧里看到 **Windows Defender 防火墙**
                 // 的"已阻止此应用的部分功能"对话框占着前台 ✓ —— 对象正是我们自己的 java.exe ✓。
@@ -126,7 +126,7 @@ class ScreenInjectProbeTest {
                     // ② **中文 + emoji** ✓✓ —— 项目里程碑那条判据就是这个 ✓
                     //（Windows 走 KEYEVENTF_UNICODE ✓，每个 UTF-16 码元一条事件 ✓，不经过键盘布局 ✓）
                     """{"type":"text","text":"中文🙂OK"}""",
-                    // ③ 具名键 ✓（TAB —— 目标端那边是 b'	' ✓）
+                    // ③ 具名键 ✓（TAB —— Client客户端那边是 b'	' ✓）
                     """{"type":"key","name":"TAB"}""",
                     // ④ 滚轮 ✓（dy 正 = 向上 ✓）
                     """{"type":"scroll","x":0.5,"y":0.5,"dy":0.2}""",
@@ -139,7 +139,7 @@ class ScreenInjectProbeTest {
                     // "目标 App 到底收到了什么" ✓（不是我们这边"发出去了" ✗）。
                     """{"type":"key","name":"A","mods":["ctrl"]}""",
                     """{"type":"key","name":"C","mods":["ctrl"]}""",
-                    // ⑧ 请对方把「屏幕录制」那一页打开 ✓✓ —— 判据在**那台机器上**：
+                    // ⑧ 请Client客户端把「屏幕录制」那一页打开 ✓✓ —— 判据在**那台机器上**：
                     // `System Settings` 进程是否真的出现 ✓（项目当年验「去开权限」就是这么验的 ✓）。
                     """{"type":"screen-permission"}""",
                     // ⑦ **让目标 App 自己把内容写到磁盘** ✓✓ —— 这是最硬的一份判据 ✓：

@@ -3,7 +3,7 @@ import Foundation
 
 // **在屏幕某个点上真点一下** ✓✓（2026-09-26 加）。
 // 为什么要它 ✗：computer use 的 click 有时会走 AX 路径 ✗（回报"pressed the background element"✓），
-// 对 **Swing 自绘的界面**根本点不到 ✓ —— 实测在管理窗口的按钮上连续失败两次 ✓。
+// 对 **Swing 自绘的界面**根本点不到 ✓ —— 实测在Server服务端窗口的按钮上连续失败两次 ✓。
 // 走 CGEvent 那条路是**已经被验证可用**的 ✓（同 `moveprobe` ✓）。
 //
 // 用法：./click-at <x> <y>      # 屏幕**点**坐标（不是像素 ✓；Retina 上是像素的一半 ✓）

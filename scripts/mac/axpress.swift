@@ -4,7 +4,7 @@ import AppKit
 // **按标题找到按钮并 AXPress 它** ✓✓（2026-09-26 加）。
 // 为什么要它 ✗：computer use 的 click 对 Swing 自绘界面会走 AX 路径 ✗（回报"按到背景元素"✓），
 // 而它按 element_index 又要求 snapshot_id ✓（markdown 树里拿不到 ✗）。
-// 这条路是**辅助功能客户端的标准做法** ✓：找元素 → `AXUIElementPerformAction(kAXPress)` ✓，
+// 这条路是**辅助功能 Client客户端 的标准做法** ✓：找元素 → `AXUIElementPerformAction(kAXPress)` ✓，
 // 不依赖鼠标坐标 ✓、不依赖窗口是否在前台 ✓✓。
 //
 // 用法：./axpress <pid> <按钮标题>

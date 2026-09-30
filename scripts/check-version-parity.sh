@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 #
-# 守卫：**App 与执行端那两份版本号比较不许漂移** ✓。
+# 守卫：**App 与Server服务端那两份版本号比较不许漂移** ✓。
 #
 # ## 为什么需要它
 #
 # 「哪个版本更新」这个判断在**两处各有一份实现** ✓（跨 Gradle 工程，共享不了代码 ✓）：
 #
-#   daemon/src/main/kotlin/dev/aircontrol/daemon/dist/ReleaseFeed.kt   ← 执行端 /update
+#   daemon/src/main/kotlin/dev/aircontrol/daemon/dist/ReleaseFeed.kt   ← Server服务端 /update
 #   app/shared/src/commonMain/kotlin/dev/aircontrol/app/update/Updater.kt ← App 自己查
 #
-# 而**两份回答会同时摆到用户面前** ✓：App 先问执行端 ✓，问不到才自己查 ✓
-# ⇒ 两份一旦漂移，同一台手机上「检查更新」的答案会**随"执行端在不在"而变** ✗。
+# 而**两份回答会同时摆到用户面前** ✓：App 先问Server服务端 ✓，问不到才自己查 ✓
+# ⇒ 两份一旦漂移，同一台手机上「检查更新」的答案会**随"Server服务端在不在"而变** ✗。
 #
 # 这个风险不是假想 ✓：本仓的合并规则那两份副本**已经漂移过一次** ✓
 #（"界面条数对不上原始条数" 161 vs 140 那次 ✓，见 `check-merge-rule-parity.sh` ✓）；
@@ -85,7 +85,7 @@ for name in FUNCS:
     a, b = body(daemon_path, name), body(app_path, name)
     if a is None or b is None:
         # ⚠️ 找不到 = **报红**，不是"没什么可比的就算过" ✗（本仓那个"永远绿"的教训 ✓）
-        missing.append(f"{name}（{'执行端' if a is None else 'App'}那份没找到）")
+        missing.append(f"{name}（{'Server服务端' if a is None else 'App'}那份没找到）")
         continue
     bodies[name] = (norm(a), norm(b))
 
@@ -129,7 +129,7 @@ for name, pair in bodies.items():
     if pair[0] == pair[1]:
         print(f"  ✅ {name}：两份规则一致（{len(pair[0])} 行规范化后逐行相同 ✓）")
     else:
-        print(f"❌ {name}：两份规则**不一致** —— 同一台手机上答案会随「执行端在不在」而变 ✗")
+        print(f"❌ {name}：两份规则**不一致** —— 同一台手机上答案会随「Server服务端在不在」而变 ✗")
         for line in diff_of(pair)[:40]:
             print("    " + line)
         bad = 1
@@ -139,5 +139,5 @@ if bad:
     print("改一处就必须改另一处（两边是同一份规则的两份副本）✗", file=sys.stderr)
     sys.exit(1)
 print()
-print("版本号比较：两份实现一致（App ＋ 执行端）。")
+print("版本号比较：两份实现一致（App ＋ Server服务端）。")
 PY

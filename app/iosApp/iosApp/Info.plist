@@ -22,7 +22,7 @@
 	<string>1</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<!-- ⚠️ **必须允许任意加载** ✗✓：执行端用的是**自签证书的 wss** ＋ 局域网明文 HTTP ✓，
+	<!-- ⚠️ **必须允许任意加载** ✗✓：Server服务端用的是**自签证书的 wss** ＋ 局域网明文 HTTP ✓，
 	     默认的 ATS 会把它们全拦掉 ✓（表现是"连不上"，而且不给任何有用的提示 ✗）。 -->
 	<key>NSAppTransportSecurity</key>
 	<dict>

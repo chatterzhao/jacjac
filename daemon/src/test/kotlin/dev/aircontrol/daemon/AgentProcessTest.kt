@@ -41,7 +41,7 @@ import kotlin.test.assertTrue
  * | 正常响应 / **并发 id 关联** | 串了就是把 A 的响应当成 B 的 |
  * | JSON-RPC 错误 | 把 error 当 result 往下传，是**静默**错 |
  * | 通知（有 method 没 id） | 事件流全靠它 |
- * | **服务端发起的请求** | **审批的载体** —— 不是我们问它答，是它反过来问我们 |
+ * | **Server服务端发起的请求** | **审批的载体** —— 不是我们问它答，是它反过来问我们 |
  *
  * ## 为什么打假 agent 而不是真 CLI
  *
@@ -112,7 +112,7 @@ class AgentProcessTest {
 
     // ── 形状②：JSON-RPC 错误 ─────────────────────────────────────────────────
 
-    /** 对端回 error 时**必须抛** —— 当成 result 往下传就是静默错。 */
+    /** Client客户端回 error 时**必须抛** —— 当成 result 往下传就是静默错。 */
     @Test
     fun `JSON-RPC 错误会抛出且带上 code 与 data`() {
         seenRequests.clear()
@@ -145,17 +145,17 @@ class AgentProcessTest {
         }
     }
 
-    // ── 形状④：服务端发起的请求（审批） ──────────────────────────────────────
+    // ── 形状④：Server服务端发起的请求（审批） ──────────────────────────────────────
 
     /**
      * **整件事的重点。**
      *
      * 审批不是我们问、它答 —— 而是**它反过来问我们**「这条命令能跑吗」。
-     * 验两件事：① 我们能收到；② **我们的答复真的回到了对端**
+     * 验两件事：① 我们能收到；② **我们的答复真的回到了Client客户端**
      *（靠假 agent 把收到的答案落盘作证，否则只验了一半）。
      */
     @Test
-    fun `服务端发起的审批请求能收到而且答复回到了对端`() {
+    fun `Server服务端发起的审批请求能收到而且答复回到了Client客户端`() {
         seenRequests.clear()
         val answerFile = Files.createTempFile("fake-agent-answer", ".txt").toFile().apply { delete() }
         try {
@@ -177,7 +177,7 @@ class AgentProcessTest {
                 approval.params.toString().contains("rm -rf"),
                 "审批请求要带上**完整命令文本**（手机上要显示给人看）：${approval.params}",
             )
-            assertTrue(answerFile.exists(), "对端没收到我们的答复")
+            assertTrue(answerFile.exists(), "Client客户端没收到我们的答复")
             assertTrue(answerFile.readText().contains("allow"), "答复内容不对：${answerFile.readText()}")
         } finally {
             answerFile.delete()
@@ -185,13 +185,13 @@ class AgentProcessTest {
     }
 
     /**
-     * 不认识的服务端请求**不能静默不回** —— 那会让对端一直等，审批就挂住了。
+     * 不认识的Server服务端请求**不能静默不回** —— 那会让Client客户端一直等，审批就挂住了。
      *
      * 这条断言"回完之后通道还活着、后续请求照常"：假 agent 只在
      * 「有 id 且没有 method」时落盘，而我们的响应正是那个形状。
      */
     @Test
-    fun `不认识的服务端请求会回错而不是静默丢掉`() {
+    fun `不认识的Server服务端请求会回错而不是静默丢掉`() {
         seenRequests.clear()
         withPeer { peer, _ ->
             peer.request("initialize", buildJsonObject { })
@@ -274,7 +274,7 @@ class AgentProcessTest {
             }
             val obj = handshake(listOf(codex, "app-server"), params).jsonObject
             val ua = obj["userAgent"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            assertTrue(ua.contains("aircontrol"), "userAgent 应带上我们自报的客户端名：$ua")
+            assertTrue(ua.contains("aircontrol"), "userAgent 应带上我们自报的Client客户端名：$ua")
             assertTrue(obj["codexHome"] != null, "应当报出 codexHome")
         }
     }

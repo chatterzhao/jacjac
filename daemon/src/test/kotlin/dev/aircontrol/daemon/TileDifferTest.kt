@@ -30,7 +30,7 @@ class TileDifferTest {
     fun `首帧返回整屏一个矩形`() {
         val differ = TileDiffer(w, h, tile)
         assertEquals(listOf(Rect(0, 0, w, h)), differ.diff(blank()))
-        assertTrue(differ.lastWasFull, "首帧必须标记为整屏，客户端据此重建画布")
+        assertTrue(differ.lastWasFull, "首帧必须标记为整屏，Client客户端据此重建画布")
     }
 
     @Test

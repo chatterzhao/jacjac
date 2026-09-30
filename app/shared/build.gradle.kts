@@ -27,7 +27,7 @@ val kuiklyVersion = "2.28.0-2.1.21"
 kotlin {
     androidTarget()
 
-    // ── iOS 目标 ✓（2026-09-30 加 ✓，roadmap Phase E 那条 `iOS 客户端 ⬜` 的第一块 ✓）──
+    // ── iOS 目标 ✓（2026-09-30 加 ✓，roadmap Phase E 那条 `iOS Client客户端 ⬜` 的第一块 ✓）──
     //
     // ⚠️ **只声明这两个** ✗✓（刻意不声明 `iosX64` ✓）：`iosX64` 是**Intel Mac 的模拟器** ✓，
     //   而参考项目的 Podfile 里也写着 `EXCLUDED_ARCHS[sdk=iphonesimulator*] = 'i386 x86_64'` ✓

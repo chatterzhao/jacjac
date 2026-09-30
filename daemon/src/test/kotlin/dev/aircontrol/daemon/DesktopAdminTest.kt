@@ -16,7 +16,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * 桌面管理端里**能确定性地测**的那些部分 ✓。
+ * 桌面Server服务端窗口里**能确定性地测**的那些部分 ✓。
  *
  * 窗口本身（Swing）不在这里测 ✓ —— 那要靠真机截图 ✓（见 roadmap 那一轮的判据 ✓）；
  * 这里钉的是它**脚下**的东西：起服务的命令行 ✓、卡片渲染 ✓、"记住我的选择" ✓、判定映射 ✓。
@@ -49,7 +49,7 @@ class DesktopAdminTest {
             mac = true,
         )
         assertEquals("/opt/jdk/bin/java", cmd.first(), "第一段必须是传进来的 java 可执行文件 ✓")
-        // ★ 服务必须**自己**带 UIElement（它不会从管理端继承任何 JVM 参数 ✗）——
+        // ★ 服务必须**自己**带 UIElement（它不会从Server服务端窗口继承任何 JVM 参数 ✗）——
         // 否则它会自己激活成前台 App，把用户的按键抢走 ✗（表现成"按键没反应" ✗）。
         assertTrue(cmd.contains("-Dapple.awt.UIElement=true"), "macOS 上服务必须带这个标志 ✓：$cmd")
         assertTrue(cmd.contains("-cp") && cmd.contains("/a/daemon.jar:/b/lib.jar"), "classpath 要原样带上 ✓：$cmd")
@@ -77,7 +77,7 @@ class DesktopAdminTest {
             bundleLauncher = "/Applications/AirControl.app/Contents/MacOS/AirControl",
         )
         assertEquals("/Applications/AirControl.app/Contents/MacOS/AirControl", cmd.first(), "第一段要是启动器 ✓")
-        assertTrue(cmd.contains("service"), "必须显式说明「这次跑服务」✓（否则起来的是管理端 ✗，会开无穷多窗口 ✗）：$cmd")
+        assertTrue(cmd.contains("service"), "必须显式说明「这次跑服务」✓（否则起来的是Server服务端窗口 ✗，会开无穷多窗口 ✗）：$cmd")
         assertFalse(cmd.contains("-cp"), "走启动器时不该再拼 -cp（那是 java 的用法 ✗）：$cmd")
         assertFalse(cmd.contains("/不存在的/runtime/bin/java"), "绝不该用那个不存在的 java ✗：$cmd")
         assertEquals(listOf("--home", H), cmd.drop(cmd.indexOf("--home")).take(2))
@@ -199,7 +199,7 @@ class DesktopAdminTest {
         assertFalse(tail.contains("第 17 行"), "只留最后 3 行 ✓：$tail")
     }
 
-    /** 管理端的判定 = [ServiceStatus.decide] ✓（**只有一份判断** ✓，两处各写一份迟早分叉 ✗）。 */
+    /** Server服务端窗口的判定 = [ServiceStatus.decide] ✓（**只有一份判断** ✓，两处各写一份迟早分叉 ✗）。 */
     @Test
     fun `plan 与 decide 完全一致`() {
         val rec = PidRecord(1, 8080, 0, "0.1.67")

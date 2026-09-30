@@ -5,7 +5,7 @@ import kotlinx.serialization.json.Json
 import java.nio.ByteBuffer
 
 /**
- * 像素通道线格式的**独立实现**（控制端侧）。
+ * 像素通道线格式的**独立实现**（Client客户端侧）。
  *
  * 与 daemon 的 `dev.aircontrol.daemon.screen.ScreenFrameHeader` 是同一份协议的两个实现——
  * 这是刻意的：跨实现能互通，才说明协议定得清楚（`daemon` 的 E2E 用例正是拿这份解析器

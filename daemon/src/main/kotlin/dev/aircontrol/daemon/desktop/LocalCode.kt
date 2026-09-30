@@ -10,12 +10,12 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * **管理窗口 → 执行端** 的"连接码"通道 ✓✓（2026-09-25 加，用户要求② ✓）。
+ * **Server服务端窗口 → Server服务端** 的"连接码"通道 ✓✓（2026-09-25 加，用户要求② ✓）。
  *
  * ## 为什么要这一层
  *
- * 窗口和执行端是**两个进程** ✓（`DesktopAdmin` 的注释写着"服务必须是独立进程" ✓），
- * 所以窗口**碰不到**执行端内存里的 `PinCode`/`PermCode` ✗ —— 它只能通过执行端开的
+ * 窗口和Server服务端是**两个进程** ✓（`DesktopAdmin` 的注释写着"服务必须是独立进程" ✓），
+ * 所以窗口**碰不到**Server服务端内存里的 `PinCode`/`PermCode` ✗ —— 它只能通过Server服务端开的
  * `/local/code` 那个**只认本机**的入口去读/切 ✓（见 `Main.handleLocalCode` ✓）。
  *
  * ## 为什么把"拼 URL / 解析"单独放
@@ -49,18 +49,18 @@ object LocalCode {
         return if (mode == null) base else "$base&mode=$mode"
     }
 
-    /** 读本地令牌 ✓（执行端启动时写的 600 文件 ✓，见 `LocalToken` ✓）。 */
+    /** 读本地令牌 ✓（Server服务端启动时写的 600 文件 ✓，见 `LocalToken` ✓）。 */
     fun readToken(home: Path): String? =
         runCatching { Files.readString(home.resolve("local-token")).trim() }
             .getOrNull()?.takeIf { it.isNotBlank() }
 
-    /** 解析执行端回的 JSON ✓。**认不出就返回 null** ✓ —— 不猜 ✓（猜出来的"成功"最难查 ✗）。 */
+    /** 解析Server服务端回的 JSON ✓。**认不出就返回 null** ✓ —— 不猜 ✓（猜出来的"成功"最难查 ✗）。 */
     fun parseState(body: String): State? = runCatching {
         val o = Json.parseToJsonElement(body).jsonObject
         val mode = o["mode"]?.jsonPrimitive?.contentOrNull ?: return null
         val code = o["code"]?.jsonPrimitive?.contentOrNull ?: return null
         val hint = o["hint"]?.jsonPrimitive?.contentOrNull ?: ""
-        // 这两个可能**没有** ✓（旧版执行端不报 ✓）—— 那就当 null ✓，界面显示"已设置/未设置" ✓
+        // 这两个可能**没有** ✓（旧版Server服务端不报 ✓）—— 那就当 null ✓，界面显示"已设置/未设置" ✓
         val tempCode = o["tempCode"]?.jsonPrimitive?.contentOrNull
         val permCode = o["permCode"]?.jsonPrimitive?.contentOrNull
         val permSet = o["permSet"]?.jsonPrimitive?.contentOrNull == "true"
@@ -83,7 +83,7 @@ object LocalCode {
         return runCatching {
             val conn = (URI(url(port, action, mode)).toURL().openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                // ⚠️ **必须超时** ✓：执行端没起来时 `connect` 会卡很久 ✓，而这是在**界面线程**上调的 ✗
+                // ⚠️ **必须超时** ✓：Server服务端没起来时 `connect` 会卡很久 ✓，而这是在**界面线程**上调的 ✗
                 connectTimeout = 1_500
                 readTimeout = 2_500
                 setRequestProperty("X-AirControl-Local", token)

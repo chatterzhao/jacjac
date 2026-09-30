@@ -197,7 +197,7 @@ if [ -z "$NOTES_FILE" ]; then
         echo 'shasum -a 256 -c SHA-256SUMS'
         echo '```'
         echo
-        echo "安装步骤见 [安装执行端](https://github.com/${PUBLIC_REPO}/blob/main/docs/install-server.md)。"
+        echo "安装步骤见 [安装Server服务端](https://github.com/${PUBLIC_REPO}/blob/main/docs/install-server.md)。"
     } > "$NOTES_FILE"
 fi
 
@@ -596,19 +596,19 @@ self_check() {
 
 # ── 0. 更新 latest.json ──────────────────────────────────────────────────────
 #
-# 客户端「检查更新」读的就是它（raw 文件，**不走 API**）。
+# Client客户端「检查更新」读的就是它（raw 文件，**不走 API**）。
 #
 # 为什么不用 API：实测 **Gitee 的 API 对未认证请求直接限流**
 # （`403 Forbidden (Rate Limit Exceeded)`，带 token 才 200），而 App 不可能带 token。
 # 仓库里的普通文件没这个问题。
 #
-# 发版时**必须**更新它，否则客户端永远看到旧版本号。
+# 发版时**必须**更新它，否则Client客户端永远看到旧版本号。
 # 产物清单要在 ASSETS 收齐之后才能算，所以 latest.json 挪到后面写（见下方）。
 LATEST_JSON="$REPO_ROOT/dist/public-repo/latest.json"
 
 # ⚠️ latest.json 必须在**文档同步之前**生成。
 # 它是被 rsync 一起推上去的一个文件——生成晚了就赶不上这趟车，
-# 结果是客户端永远看到**上一个版本**（实测踩到：公开仓的 commit 是 v0.1.15，
+# 结果是Client客户端永远看到**上一个版本**（实测踩到：公开仓的 commit 是 v0.1.15，
 # 而里面的 latest.json 还写着 0.1.14）。
 # ⚠️ 顺序是有依赖的，不能随便挪：
 #     收产物 → 写 latest.json → 推文档 → 过闸 → 上传
@@ -696,7 +696,7 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
 echo "    SHA-256SUMS 覆盖本版本 $(grep -c . "$ART_DIR/SHA-256SUMS" 2>/dev/null || echo 0) 个文件"
 
 self_check
-# ── latest.json：客户端读它来决定「有没有新版 / 下哪个文件」──
+# ── latest.json：Client客户端读它来决定「有没有新版 / 下哪个文件」──
 #
 # 为什么里面要有**直链**和**最低系统版本**：
 #
@@ -764,7 +764,7 @@ write_latest_json() {
                 # 而这里还在找 `macos-min11-…` ✗ → `m_min` 解析成空串 ✓ → 下面两个分支都不进 ✓。
                 #
                 # 所以现在：**两种写法都认** ✓（新的优先 ✓，老的留着 ✓ —— 旧产物目录还能解析 ✓）。
-                # JSON 里的 `arch` 仍写 `arm64` / `x64` ✓：那是**协议字段** ✓，老客户端认的就是它 ✓，
+                # JSON 里的 `arch` 仍写 `arm64` / `x64` ✓：那是**协议字段** ✓，老版本 Client客户端认的就是它 ✓，
                 # 换成 silicon/intel 会把它们全弄瞎 ✗（只有**文件名**改成给人看的词 ✓）。
                 m_min="$(printf '%s' "$n" | sed -n 's/.*macos\([0-9][0-9]*\)+.*/\1/p')"
                 [ -n "$m_min" ] || m_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
@@ -781,7 +781,7 @@ write_latest_json() {
                 ;;
             aircontrol-daemon-linux*.zip)
                 # ⚠️ 这里以前**漏了 Linux**——产物明明在，latest.json 里却没有它。
-                # 后果：客户端按 latest.json 取 Linux 包会取到空。补上，并加断言防回归。
+                # 后果：Client客户端按 latest.json 取 Linux 包会取到空。补上，并加断言防回归。
                 linux_file="$n"
                 linux_arch="$(printf '%s' "$n" | sed -n 's/.*-linux-\([a-z0-9_]*\)-[0-9].*/\1/p')"
                 ;;
@@ -836,8 +836,8 @@ fi
             "$macos_min" "$macos_arch" "$macos_file" "$dl_gitee" "$(gitee_name "$macos_file")"
         # Intel 单独一个键。
         #
-        # `macos` **保持 arm64**：老客户端只认那个键，而 Apple 芯片是绝大多数。
-        # 新客户端按本机架构在 `macos` / `macosIntel` 之间挑。
+        # `macos` **保持 arm64**：老版本 Client客户端只认那个键，而 Apple 芯片是绝大多数。
+        # 新Client客户端按本机架构在 `macos` / `macosIntel` 之间挑。
         [ -n "$macos_x64_file" ] && printf '    "macosIntel": { "minOs": "%s", "arch": "x64", "file": "%s", "url": "%s/%s" },\n' \
             "$macos_x64_min" "$macos_x64_file" "$dl_gitee" "$(gitee_name "$macos_x64_file")"
         # Linux 没有"最低系统版本"这个概念，所以只有 arch
@@ -892,7 +892,7 @@ fi
             exit 1
         }
         grep -q '"macos": *{[^}]*arm64' "$LATEST_JSON" || {
-            echo "❌ latest.json 的 macos 字段没有指向 arm64 包（Apple 芯片是多数，老客户端也只认这个键）" >&2
+            echo "❌ latest.json 的 macos 字段没有指向 arm64 包（Apple 芯片是多数，老版本 Client客户端也只认这个键）" >&2
             exit 1
         }
     fi
@@ -926,7 +926,7 @@ fi
             exit 1
         }
         grep -q '"macos": *{[^}]*arm64' "$LATEST_JSON" || {
-            echo "❌ latest.json 的 macos 字段没有指向 arm64 包（Apple 芯片是多数，老客户端也只认这个键）" >&2
+            echo "❌ latest.json 的 macos 字段没有指向 arm64 包（Apple 芯片是多数，老版本 Client客户端也只认这个键）" >&2
             exit 1
         }
     fi
@@ -936,12 +936,12 @@ fi
 
 # ⚠️ latest.json **必须在闸之前生成**。
 #
-# 它原来排在闸后面，于是它从来没被扫过——而它是要推给所有客户端的
+# 它原来排在闸后面，于是它从来没被扫过——而它是要推给所有Client客户端的
 # 版本事实源，闸漏掉它就等于漏掉一个文件。顺序上它只依赖 VERSION 和产物名，
 # 不依赖闸的结果，所以挪到前面没有任何副作用。
 if [ "$DRY_RUN" = 1 ]; then
     # dry-run 就**别改文件**——实测踩到：预演一次把 latest.json 写成了假版本号 9.9.9，
-    # 而它是要推给所有客户端的版本事实源。
+    # 而它是要推给所有Client客户端的版本事实源。
     echo "==> [dry-run] latest.json 将写为 ${VERSION}（未落盘）"
 else
     echo "==> 生成 latest.json"
@@ -1055,7 +1055,7 @@ if [ "$SYNC_DOCS" = 1 ]; then
             push_failed=1
             continue
         fi
-        # ④ **判据永远是对端** ✓：从远端读回来核对（不看本地 ✓）
+        # ④ **判据永远是对方** ✓：从远端读回来核对（不看本地 ✓）
         remote_head="$(git -C "$PUBLIC_DIR" ls-remote "$url" refs/heads/main 2>/dev/null | cut -f1)"
         if [ "$remote_head" = "$local_head" ]; then
             echo "    ✓ ${name} 已推并核对（远端 = ${local_head}）"
@@ -1415,12 +1415,12 @@ gh release view "$TAG" --repo "$PUBLIC_REPO" --json url,assets \
     --jq '"  GitHub " + .url + "\n" + ([.assets[].name] | map("    - " + .) | join("\n"))'
 
 
-# ── 发完顺手把本地执行端换成新版本，并把连接码打出来 ──
+# ── 发完顺手把本地Server服务端换成新版本，并把连接码打出来 ──
 #
 # 「发布后，最后给我打印一个 PIN 码，我看着去连接」——发完还得自己去翻日志找码，
 # 那这个发布就没闭环。发完就能连才是完整的一圈。
 #
-# CI 里跳过：那边没有本地执行端（`CI` 是通行约定）；
+# CI 里跳过：那边没有本地Server服务端（`CI` 是通行约定）；
 # 也可以显式 AIRCONTROL_NO_SERVE=1 关掉。
 if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
     PORT="${AIRCONTROL_PORT:-8080}"
@@ -1449,15 +1449,15 @@ if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
 #   「历史发布版本，从 github，gitee，全部删除。……永远只保留最近三个版本。
 #     因为我们是免费版空间不足。」）
 #
-# ⚠️ 放在**发布成功之后** ✓ ÷ 而**在本机执行端重启之前** ✓ ——
-#   清理失败**不该**影响"本机执行端换新版"这件正事 ✓（反过来也一样 ✓）。
+# ⚠️ 放在**发布成功之后** ✓ ÷ 而**在本机Server服务端重启之前** ✓ ——
+#   清理失败**不该**影响"本机Server服务端换新版"这件正事 ✓（反过来也一样 ✓）。
 #   实现全在 `scripts/prune-releases.sh` ✓（它自己会跳过"正在发的这个版本" ✓）。
 if [ -x "$REPO_ROOT/scripts/prune-releases.sh" ]; then
     "$REPO_ROOT/scripts/prune-releases.sh" 3 "$VERSION" || \
         echo "⚠️  清理旧 Release 失败（不影响这次发布 ✓）—— 可手工跑 scripts/prune-releases.sh ✓"
 fi
 
-        echo "⚠️  找不到 JDK，跳过自动重启本地执行端（**发布本身已经完成**）。"
+        echo "⚠️  找不到 JDK，跳过自动重启本地Server服务端（**发布本身已经完成**）。"
         echo "    设好 JAVA_HOME 后手工重启："
         echo "      JAVA_HOME=<你的JDK> $DAEMON_BIN --ws-port $PORT --session $SESSION"
         DAEMON_BIN=""
@@ -1465,12 +1465,12 @@ fi
     if [ -x "$DAEMON_BIN" ]; then
         # 远端也铺一份（脚本自带预检：连不上就**跳过并说明**，不会让发布失败）
         if [ -x scripts/deploy-remote.sh ]; then
-            echo "==> 铺到远端执行端（如果配了的话）"
+            echo "==> 铺到远端Server服务端（如果配了的话）"
             scripts/deploy-remote.sh "$VERSION" --dir "$ART_DIR" || \
                 echo "⚠️  远端部署没成功 —— **发布本身已经完成**，远端请手工处理。"
         fi
 
-        echo "==> 重启本地执行端（换成刚发布的 ${VERSION}）"
+        echo "==> 重启本地Server服务端（换成刚发布的 ${VERSION}）"
         # ⚠️⚠️ **只杀【这个端口上】那一个** ✗✓（2026-09-28 改 ✓）——
         # 原来这里是 `pkill -f "dev.aircontrol.daemon.MainKt"` ✗：
         # **它会把机器上【所有】** daemon 一起杀掉 ✓ ——
@@ -1503,12 +1503,12 @@ fi
         done
         # 永久连接码（用户 2026-09-28 的要求：「每次打包后就重启正式的，并给出永久连接码」）
         #
-        # 服务端只存 SHA-256，明文是找不回来的 —— 所以**这个码由本脚本自己记住**：
+        # Server服务端只存 SHA-256，明文是找不回来的 —— 所以**这个码由本脚本自己记住**：
         #   AIRCONTROL_PIN（显式给）-> ~/.aircontrol/permanent-pin（上次记下的）-> 新生成一个并存下
         # 它放在**默认 home** 里（正式那台），而开发用的那个是另一个 home（见 docs/daemon-lifecycle.md）。
         # ⚠️ 永久码的真实格式是 **6 位混合字符**（大小写字母+数字，60 个字符的字母表），
         #    不是 6 位纯数字 —— 纯数字只有 10^6 种，太弱（`PermCode.kt:11~33` 有对照表）。
-        #    也**不要自己造**：让执行端自己生成（首次），从它的启动日志里抓下来存住，
+        #    也**不要自己造**：让Server服务端自己生成（首次），从它的启动日志里抓下来存住，
         #    以后每次用存下的那个显式传 `--pin`（同一个码 ⇒ 设备不用重新配对）。
         #    为什么必须自己存：它只落 SHA-256 的哈希，**明文不可恢复**，
         #    重启后它只肯说"已有一个"，不会再显示（`PermCode.load()`）。
@@ -1549,15 +1549,15 @@ fi
                 echo "    ⚠️  没抓到永久码（它可能已经有哈希了，只肯说'已有一个'）"
             fi
         fi
-        # 码卡是服务端自己写的，权威；读它（**别假设格式**：永久码是混合字符，一次性码是 4 位数字）
+        # 码卡是Server服务端自己写的，权威；读它（**别假设格式**：永久码是混合字符，一次性码是 4 位数字）
         CARD="${AIRCONTROL_HOME:-$HOME/.aircontrol}/connect.txt"
         PIN="$(grep -aE '^连接码' "$CARD" 2>/dev/null | tail -1 | grep -oE '[0-9A-Za-z]{4,16}' | head -1 || true)"
         [ -n "$PIN" ] || PIN="${PERM_PIN:-}"
         # 起没起来，用**端口答不答**来说话 ✓（别只看进程在不在 ✗）
         if curl -s -o /dev/null --max-time 5 "http://127.0.0.1:${PORT}/update"; then
-            echo "    ✅ 本机执行端已换成 ${VERSION}"
+            echo "    ✅ 本机Server服务端已换成 ${VERSION}"
         else
-            echo "    ⚠️  本机执行端**没能起来**（多半是 ${PORT} 还被占着）—— **发布本身已经完成** ✓，" >&2
+            echo "    ⚠️  本机Server服务端**没能起来**（多半是 ${PORT} 还被占着）—— **发布本身已经完成** ✓，" >&2
             echo "        稍后手工起一下即可：JAVA_HOME=… $DAEMON_BIN --ws-port $PORT --session $SESSION" >&2
         fi
         LAN="$(ifconfig 2>/dev/null | awk '/inet /{print $2}' | grep -v '^127\.' | grep -v '^100\.' | head -1)"

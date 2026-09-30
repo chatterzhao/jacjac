@@ -32,10 +32,10 @@ object ScreenCapture {
     /**
      * **有桌面，但采到的帧是"整幅同色"** —— 也就是采不到真画面。
      *
-     * 典型场景：执行端跑在 Windows 的**会话 0** 里（从 SSH / 服务启动时就在那儿）。
+     * 典型场景：Server服务端跑在 Windows 的**会话 0** 里（从 SSH / 服务启动时就在那儿）。
      * 那里 `Robot` 能创建成功（所以 headlessDetected 是 false、报"有桌面"），
      * 但采到的是空桌面、整幅一个颜色。实测（2026-09-22，连一台真 Windows）：
-     * 手机上「屏幕」视图是一块纯黑，**而手机端一句解释都没有** ✗。
+     * 手机上「屏幕」视图是一块纯黑，**而Client客户端一句解释都没有** ✗。
      *
      * 判据与理由见 [dev.aircontrol.daemon.screen.FrameHeuristic]（那份有单元测试）。
      */
@@ -90,7 +90,7 @@ object ScreenCapture {
                     // 是**惰性探测**的：在真正碰 Toolkit 之前它经常返回 false，
                     // 哪怕这台机器根本没有图形界面。于是：
                     //   初值 false → warmup 失败（确实没桌面）→ 但没人改这个值
-                    //   → 服务端报 desktop=true → **手机端以为有桌面** ✗
+                    //   → Server服务端报 desktop=true → **Client客户端以为有桌面** ✗
                     // 实测就是这样：lefi 上"屏幕"视图仍是一块空白，说明没出来。
                     headlessDetected = true
                     System.err.println("[daemon] 这台机器没有图形界面（服务器）：")

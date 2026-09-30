@@ -25,7 +25,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * - `result` —— 一轮的**结论**：成本、token、耗时、成功还是失败
  *
  * 其余一律 [Ignored]。**不认识的东西不能让整条流崩掉**：
- * 对方的格式随时可能加字段、加新类型。
+ * Client客户端的格式随时可能加字段、加新类型。
  */
 sealed interface ClaudeEvent {
 

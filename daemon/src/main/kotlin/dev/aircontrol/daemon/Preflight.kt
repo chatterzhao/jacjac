@@ -132,8 +132,8 @@ object Preflight {
         // 这正是 [Tmux.executable] 的 KDoc 里点名的那个坑（"明明装好了却用不上"）✗。
         // 现在统一走那个访问器 ✓ —— 它认识托管路径 ✓、也认识 Windows 上的 `psmux.exe` ✓。
         val hasTmux = runCatching {
-            // ⚠️⚠️ **别用裸 `tmux`** ✗✓（2026-09-26 修，用户实测：「当前服务端有 tmux，但是提示没有」✓）：
-                // 裸名字走的是**执行端自己的 PATH** ✗ —— 执行端常被 launchd / ssh / 计划任务拉起 ✓，
+            // ⚠️⚠️ **别用裸 `tmux`** ✗✓（2026-09-26 修，用户实测：「当前Server服务端有 tmux，但是提示没有」✓）：
+                // 裸名字走的是**Server服务端自己的 PATH** ✗ —— Server服务端常被 launchd / ssh / 计划任务拉起 ✓，
                 // 那种 PATH **极窄**（实测不含 `/opt/homebrew/bin` ✗），而 Apple Silicon 上
                 // Homebrew 的 tmux 恰好装在那儿 ✓ → 于是"装了也说没有" ✗✓。
                 // 用项目自己的解析器 ✓（它先查 PATH ✓，再补查 Homebrew / MacPorts 等常见位置 ✓，
@@ -204,7 +204,7 @@ object Preflight {
      * 这里再念一遍"检测到 Tailscale 地址 100.x"就是**同一件事说两遍** ✗，
      * 用户的话是"打印的信息有些重复的，应该整理分层" ✓。
      *
-     * 所以这里只留**卡片给不出的动作** ✓：手机端要装 Tailscale ✓、
+     * 所以这里只留**卡片给不出的动作** ✓：Client客户端要装 Tailscale ✓、
      * 公网要放行端口 ✓、以及**一个地址都没找到时**怎么自己查 ✓。
      */
     internal fun advice(
@@ -326,7 +326,7 @@ object Preflight {
             println("[daemon]    想用就装一个（不用重装本程序）：")
             println("[daemon]      · 现在就能装：daemon deps install（不写 PATH、不动系统目录 ✓）")
             // ⚠️⚠️ **Windows 那段改对了** ✗✓（2026-09-26 ✓，用户指正 ✓）：
-            // 原来教 Windows 用户"去 WSL 里跑执行端" ✗ —— 那是**方向错了** ✓：
+            // 原来教 Windows 用户"去 WSL 里跑Server服务端" ✗ —— 那是**方向错了** ✓：
             // WSL 里的 tmux 管的是 **WSL 里的 Linux 进程** ✓，而我们要托管的是
             // **PowerShell / cmd 会话** ✓。现在 Windows 上有原生选择 ✓：**psmux** ✓
             //（Rust 重写的 Windows tmux ✓，带 `tmux.exe` 别名 ✓，我们实测过它认得
@@ -350,7 +350,7 @@ object Preflight {
                 println("[daemon]      不折腾也行：能连、单会话可用（就是上面那两条限制）。")
                 // ⚠️ **第一次启动的防火墙询问**（2026-09-25 加 ✓）—— 这一条是**用户必然会遇到**的 ✓：
                 //
-                // 执行端一监听端口，Windows 就会弹「Windows Defender 防火墙已阻止此应用的部分功能」✓
+                // Server服务端一监听端口，Windows 就会弹「Windows Defender 防火墙已阻止此应用的部分功能」✓
                 //（对象是 `OpenJDK Platform binary` ✓，也就是我们自己 ✓）。
                 // 实测踩到的后果**比"连不上"更阴** ✗✓：那个对话框**是更高完整性级别的窗口** ✓，
                 // 它一出现就**占着前台** ✓ → 手机上点击/打字**全落到它身上** ✗，
@@ -376,7 +376,7 @@ object Preflight {
     }
 
     /**
-     * 「连接信息」那一节里、**卡片之后**要补的话 ✓（手机端装 Tailscale、公网放行端口…）。
+     * 「连接信息」那一节里、**卡片之后**要补的话 ✓（Client客户端装 Tailscale、公网放行端口…）。
      *
      * 单独一个入口是为了让"哪一节说什么"在代码里也看得见 ✓：
      * 地址/码/二维码 = 卡片 ✓；这里 = 卡片给不出的动作 ✓；环境能力 = [print] ✓。

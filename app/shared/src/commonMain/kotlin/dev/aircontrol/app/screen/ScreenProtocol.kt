@@ -12,27 +12,27 @@ import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
  * **能共用的逻辑必须共用** ✓ —— 只有**绘制**和**输入采集**才分平台 ✓。
  *
  * 而在 2026-09-30 之前 ✓，这条通道是这样的 ✗：
- * · 帧格式**只定义在执行端**（`daemon/…/ScreenStreamer.kt` ✓）；
+ * · 帧格式**只定义在Server服务端**（`daemon/…/ScreenStreamer.kt` ✓）；
  * · **两个client 端各自重新实现解析** ✗ —— Android 一份 Kotlin ✓、iOS 一份 ObjC ✓；
- * · 输入消息（`click`/`scroll`/`move`）**也是两端各拼一遍** ✗；
+ * · 输入消息（`click`/`scroll`/`move`）**也是两边各拼一遍** ✗；
  * · 连"归一化坐标怎么算"这种纯数学，都各写一遍 ✗✓。
  *
  * ⇒ 后果不是"多写点代码" ✗，而是**同一件事有两个真相** ✓：
- * 执行端改了字段，只有一边跟着改 ✓；一边修好的边界（比如"点在黑边上不发" ✓），
- * 另一边**照旧会发** ✗✓。**这正是本项目用户反馈里那类"两端表现不一样"的温床** ✓。
+ * Server服务端改了字段，只有一边跟着改 ✓；一边修好的边界（比如"点在黑边上不发" ✓），
+ * 另一边**照旧会发** ✗✓。**这正是本项目用户反馈里那类"两边表现不一样"的温床** ✓。
  *
  * ⇒ 现在把**协议、消息、状态机、几何**全部收在这里 ✓；
  * 原生视图只留：**把字节画出来** ＋ **把手指/键盘事件收上来** ✓✓。
  *
- * ## 与执行端的关系
+ * ## 与Server服务端的关系
  *
- * 这里的字段名与执行端 `ScreenStreamer.pack()` 的 **一字不差** ✓
+ * 这里的字段名与Server服务端 `ScreenStreamer.pack()` 的 **一字不差** ✓
  *（`seq` / `full` / `width` / `height` / `encoding` / `tiles[x,y,w,h,off,len]` ✓）。
  * 改了任何一边都必须同步改另一边 ✓ —— 单测就是钉这个的 ✓。
  */
 object ScreenProtocol {
 
-    /** 一帧的头。与执行端的 `ScreenFrameHeader` 逐字对应 ✓。 */
+    /** 一帧的头。与Server服务端的 `ScreenFrameHeader` 逐字对应 ✓。 */
     data class Header(
         val seq: Int,
         val full: Boolean,
@@ -58,11 +58,11 @@ object ScreenProtocol {
     /**
      * 解析一条 `/screen` 消息 ✓。
      *
-     * 线格式（执行端 `ScreenStreamer.pack` ✓）：
+     * 线格式（Server服务端 `ScreenStreamer.pack` ✓）：
      * ```
      * [4 字节大端 header 长度][JSON header][载荷]
      * ```
-     * ⚠️ **大端** ✗✓ —— 执行端用 `ByteBuffer.putInt` ✓，那是默认大端 ✓；
+     * ⚠️ **大端** ✗✓ —— Server服务端用 `ByteBuffer.putInt` ✓，那是默认大端 ✓；
      * client 端要是按小端读，长度会变成一个天文数字 ✓（然后"永远解析失败" ✓）。
      *
      * **不抛异常** ✓：认不出就返回 null ✓（这条通道上什么形状都可能来 ✓，
@@ -111,9 +111,9 @@ object ScreenProtocol {
 }
 
 /**
- * **输入消息**——两端原来各拼一遍 ✗ ⇒ 收在这里 ✓。
+ * **输入消息**——两边原来各拼一遍 ✗ ⇒ 收在这里 ✓。
  *
- * 坐标一律是 **0..1 归一化** ✓（与执行端 `Main.kt` 的 `when (type)` 一致 ✓）。
+ * 坐标一律是 **0..1 归一化** ✓（与Server服务端 `Main.kt` 的 `when (type)` 一致 ✓）。
  * ⚠️ 归一化要相对**画面实际显示的那块矩形** ✗✓（图像是等比铺满的 ✓，边上可能有黑边 ✓）——
  * 拿整个控件去归一化会让**每一次点击都偏移** ✓。
  */
@@ -129,17 +129,17 @@ object ScreenInputMessages {
      * **拖拽是一条完整的手势** ✗✓ —— 必须 `down`（按下）→ 若干 `move`（移动）→ `up`（松手）✓。
      *
      * ⚠️ 这一条是**共有一份**之后才暴露出来的 ✗✓（2026-09-30 ✓）：
-     * 执行端**本来就支持** `down`/`move`/`up` 三件套 ✓（`Main.kt` 里
+     * Server服务端**本来就支持** `down`/`move`/`up` 三件套 ✓（`Main.kt` 里
      * `"down", "move", "up" -> { … hostInput.mouseDown/mouseMove … }` ✓），
      * **Android 也一直在发** ✓ —— 而 **iOS 的"长按后拖"只发 `move`** ✗✓
      * ⇒ 远端那边只看到**光标在动、按键从没按下** ⇒ **根本没在拖** ✗✓（界面却写着"长按后拖 = 拖拽" ✗）。
-     * ⇒ 两端各写一份时，这种"**一边有、一边漏**"的缺口没人会发现 ✓；
+     * ⇒ 两边各写一份时，这种"**一边有、一边漏**"的缺口没人会发现 ✓；
      *   收进共有层之后，它一眼就现形了 ✓✓。
      */
     fun down(nx: Double, ny: Double, button: String = "left"): String =
         """{"type":"down","x":$nx,"y":$ny,"button":"$button"}"""
 
-    /** 拖拽过程用 ✓（一次拖动能来几十上百条 ✓，执行端刻意不为它打日志 ✓）。 */
+    /** 拖拽过程用 ✓（一次拖动能来几十上百条 ✓，Server服务端刻意不为它打日志 ✓）。 */
     fun move(nx: Double, ny: Double): String = """{"type":"move","x":$nx,"y":$ny}"""
 
     /** 拖拽收尾 ✓ —— **不发这个，远端会一直以为按键还按着** ✗✓。 */

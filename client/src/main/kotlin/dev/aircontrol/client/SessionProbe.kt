@@ -35,10 +35,10 @@ import kotlinx.coroutines.runBlocking
  *
  * ## 屏幕模式怎么判读（它修的就是这条）
  *
- * `ScreenStreamer.next()` 在**画面没变化**时返回 `null` ⇒ 执行端**一个字节都不发**。
- * 而客户端的看门狗是"**新帧迟到超过 6 秒**就自动重连"（`AirScreenRenderView.STALL_MS`）
+ * `ScreenStreamer.next()` 在**画面没变化**时返回 `null` ⇒ Server服务端**一个字节都不发**。
+ * 而Client客户端的看门狗是"**新帧迟到超过 6 秒**就自动重连"（`AirScreenRenderView.STALL_MS`）
  * ⇒ **屏幕一静止就误判成掉线** ⇒ 用户看到「过一会又断开」。
- * ⇒ 修法：执行端静止时也每 `KEEPALIVE_MS`（3 秒）发一个**空帧**报活。
+ * ⇒ 修法：Server服务端静止时也每 `KEEPALIVE_MS`（3 秒）发一个**空帧**报活。
  * ⇒ **判据就在这个模式的输出里**：把屏幕放着别动 ✓，
  *   `帧/秒` 那一栏**不该掉到 0** ✓（3 秒内**必有一帧** ✓）。修之前它是 **0.0** ✗。
  */
@@ -59,8 +59,8 @@ fun main(args: Array<String>) = runBlocking {
  * 模式①：`/ws` 主通道 —— 挂着，报每次断线与"上一次 Ready 活了多久"。
  *
  * 「上一次 Ready 活了 N 秒」那一栏是关键：
- *   25 秒上下 ⇒ 撞上客户端心跳看门狗的判据；10 秒上下 ⇒ 撞上心跳发送周期；
- *   毫无规律 ⇒ 多半是网络/服务端那边的事。
+ *   25 秒上下 ⇒ 撞上Client客户端心跳看门狗的判据；10 秒上下 ⇒ 撞上心跳发送周期；
+ *   毫无规律 ⇒ 多半是网络/Server服务端那边的事。
  */
 private suspend fun sessionProbe(host: String, port: Int, pin: String, holdSec: Long) = runBlocking {
     val t0 = System.currentTimeMillis()
@@ -112,8 +112,8 @@ private suspend fun sessionProbe(host: String, port: Int, pin: String, holdSec: 
  * 模式②：`/screen` 画面通道 —— **数帧**。
  *
  * ⚠️ 它走的是**一次性码**（`pin=`）✓：`/screen` **不认永久码** ✗（永久码在 `/ws` 上要过
- * 服务端点头，这两个数据通道直接认它就等于绕过那个点头 ✓ —— 那是对的设计 ✓）。
- * 第一次连必然要被拒一次 ✓，**要在执行端那边点同意（或 `echo y > <home>/approve`）** ✓。
+ * Server服务端点头，这两个数据通道直接认它就等于绕过那个点头 ✓ —— 那是对的设计 ✓）。
+ * 第一次连必然要被拒一次 ✓，**要在Server服务端那边点同意（或 `echo y > <home>/approve`）** ✓。
  */
 private suspend fun screenProbe(host: String, port: Int, pin: String, holdSec: Long) = runBlocking {
     val t0 = System.currentTimeMillis()
@@ -150,7 +150,7 @@ private suspend fun screenProbe(host: String, port: Int, pin: String, holdSec: L
                 bytes += n
                 println("${stamp()}  第 $frames 帧：$n 字节（距上一帧 ${gap}ms）")
             }
-            println("${stamp()}  通道结束（对端关了）")
+            println("${stamp()}  通道结束（Server服务端关了）")
         } catch (e: Exception) {
             println("${stamp()}  读取中断：${e::class.simpleName}: ${e.message}")
         }
@@ -170,7 +170,7 @@ private suspend fun screenProbe(host: String, port: Int, pin: String, holdSec: L
         "${stamp()}  ── 结束：${holdSec} 秒内 $frames 帧 / ${bytes} 字节 " +
             "= ${"%.1f".format(frames / secs)} 帧/秒，最长帧间隔 ${maxGapMs}ms ──",
     )
-    println("   判据：画面静止时【最长帧间隔】应当 < 7000ms（客户端看门狗是 6000ms）")
+    println("   判据：画面静止时【最长帧间隔】应当 < 7000ms（Client客户端看门狗是 6000ms）")
 }
 
 private fun Array<String>.option(name: String): String? {

@@ -16,7 +16,7 @@ import kotlin.time.Duration.Companion.seconds
  *
  * 这些断言针对的都是 [TmuxSession] 的快照模型**在原理上表达不了**的东西：
  * 备用屏（vim/htop 的 TUI 基础）、行规程的 Ctrl-C→SIGINT、SIGWINCH 重排、
- * 以及「终端尺寸由客户端决定」。见 docs/terminal-pipe-design.md。
+ * 以及「终端尺寸由Client客户端决定」。见 docs/terminal-pipe-design.md。
  */
 class PtySessionTest {
 
@@ -155,8 +155,8 @@ class PtySessionTest {
     }
 
     /**
-     * tmux 集成：attach 上去，且**窗口尺寸跟随客户端**。
-     * tmux 的状态栏占一行，所以 pane 的行数比客户端少 1——这是 tmux 的既定行为。
+     * tmux 集成：attach 上去，且**窗口尺寸跟随Client客户端**。
+     * tmux 的状态栏占一行，所以 pane 的行数比Client客户端少 1——这是 tmux 的既定行为。
      */
     @Test
     fun `tmux attach reports a pane size that follows the client`() {
@@ -172,7 +172,7 @@ class PtySessionTest {
         harness = h
 
         h.send("stty size\r")
-        assertTrue(h.awaitText("80"), "attach 后 pane 列数应跟随客户端（80）；实际输出：\n${h.dump()}")
+        assertTrue(h.awaitText("80"), "attach 后 pane 列数应跟随Client客户端（80）；实际输出：\n${h.dump()}")
 
         h.resize(cols = 46, rows = 22)
         h.send("stty size\r")
@@ -217,7 +217,7 @@ class PtySessionTest {
     }
 
     /**
-     * **尺寸由客户端决定**：我们设 46×22，PTY 里的程序就该看到 46×22，
+     * **尺寸由Client客户端决定**：我们设 46×22，PTY 里的程序就该看到 46×22，
      * 且收到 SIGWINCH 重新布局。
      *
      * 这是 capture-pane 方案的硬伤——网格由 tmux 会话决定，

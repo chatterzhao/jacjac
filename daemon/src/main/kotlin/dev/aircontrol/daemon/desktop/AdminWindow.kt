@@ -23,11 +23,11 @@ import javax.swing.Timer
 import javax.swing.WindowConstants
 
 /**
- * **管理窗口** —— 桌面管理端唯一的那张脸 ✓。
+ * **Server服务端窗口** —— 桌面Server服务端窗口唯一的那张脸 ✓。
  *
  * 它和 [StatusWindow] 的分工：
  * - [StatusWindow]：**服务进程自己**弹的（.app 直接就是服务那种形态 ✓），窗口里就有连接码 ✓；
- * - 这里：**管理端**（可能是独立进程 ✓）—— 启动时按 [DesktopAdmin.plan] 决定"只开窗"还是"先起服务" ✓，
+ * - 这里：**Server服务端窗口**（可能是独立进程 ✓）—— 启动时按 [DesktopAdmin.plan] 决定"只开窗"还是"先起服务" ✓，
  *   连接码从 [ConnectCardFile] 读 ✓（服务写的 ✓），关闭时**问一句** ✓。
  *
  * ## 关闭那一下（用户要的就是这个 ✓）
@@ -43,11 +43,11 @@ object AdminWindow {
     private const val REFRESH_MS = 2_000
     private const val LOG_TAIL_LINES = 14
 
-    /** 管理窗口的"谁开着"记录 ✓（和服务的 `service.pid` 一个路子 ✓）。 */
+    /** Server服务端窗口的"谁开着"记录 ✓（和服务的 `service.pid` 一个路子 ✓）。 */
     const val WINDOW_LOCK: String = "admin-window.pid"
 
-    /** 管理窗口的标题 ✓（**一处定义** ✓：建 `JFrame` 用它 ✓，Windows 上按它找窗口也用它 ✓）。 */
-    const val WINDOW_TITLE: String = "AirControl Server服务端 · 管理窗口"
+    /** Server服务端窗口的标题 ✓（**一处定义** ✓：建 `JFrame` 用它 ✓，Windows 上按它找窗口也用它 ✓）。 */
+    const val WINDOW_TITLE: String = "AirControl Server服务端 · Server服务端窗口"
 
     /**
      * 「已经有一个在跑吗」—— **三态** ✓✓（2026-09-26 改 ✓）。
@@ -68,10 +68,10 @@ object AdminWindow {
     }
 
     /**
-     * **已经开着一个管理窗口吗？开着就把那个抬到前面** ✓✓（2026-09-25 加，用户实测反馈 ✓）。
+     * **已经开着一个Server服务端窗口吗？开着就把那个抬到前面** ✓✓（2026-09-25 加，用户实测反馈 ✓）。
      *
-     * 用户的语义 ✓："服务端启动的时候应该会检查是否有应用已经启动 ✓，**已经启动直接打开之前的** ✓ ——
-     * 这是所有应用的逻辑吧 ✓，现在我看会打开**多个服务端，并行运行着**，这很迷惑" ✓。
+     * 用户的语义 ✓："Server服务端启动的时候应该会检查是否有应用已经启动 ✓，**已经启动直接打开之前的** ✓ ——
+     * 这是所有应用的逻辑吧 ✓，现在我看会打开**多个Server服务端，并行运行着**，这很迷惑" ✓。
      *
      * ⚠️ **抬窗口用 `/usr/bin/open -a`** ✓✓ —— **不用 AppleScript** ✗：
      * 那会弹「某个程序想使用 AppleScript」的框 ✓（名字还常显示成别的程序 ✓），点不允许就**静默失效** ✗
@@ -86,7 +86,7 @@ object AdminWindow {
      * 而它现在还会被**服务进程**调用（终端里按 `a` ✓）→ 锁里存的就变成**服务的 pid** ✗✓。
      * 后果实测过 ✗：窗口关掉之后锁还在（服务还活着 ✓）→ 再按 `a` 会说
      * 「已经有一个主面板在跑」✓，然后去抬一个**已经不在的窗口** ✗ → 用户**再也打不开面板** ✗✓。
-     * 所以：**登记只能由管理窗口自己来** ✓（见 [register] ✓）。
+     * 所以：**登记只能由Server服务端窗口自己来** ✓（见 [register] ✓）。
      */
     fun raiseExistingIfAny(home: Path): Existing {
         val lock = home.resolve(WINDOW_LOCK)
@@ -104,7 +104,7 @@ object AdminWindow {
     }
 
     /**
-     * **管理窗口把自己登记下来** ✓（写出自己的 pid ✓ + 退出时清掉 ✓）。
+     * **Server服务端窗口把自己登记下来** ✓（写出自己的 pid ✓ + 退出时清掉 ✓）。
      *
      * ⚠️ 只有**真的要开窗口**的那条路才能调 ✓（`admin` 分支 ✓）；
      * **服务进程绝不能调** ✗ —— 那会把服务的 pid 记成"窗口在跑" ✓，
@@ -136,7 +136,7 @@ object AdminWindow {
         SwingUtilities.invokeLater {
             useSystemLookAndFeel()
             runCatching { build(home, port) }
-                .onFailure { println("[admin] 管理窗口没起来：${it.message}") }
+                .onFailure { println("[admin] Server服务端窗口没起来：${it.message}") }
         }
     }
 
@@ -168,7 +168,7 @@ object AdminWindow {
         root.border = BorderFactory.createEmptyBorder(14, 16, 14, 16)
 
         // ⚠️⚠️ **顶部状态拆成两行** ✓✓（2026-09-25 改，用户原话 ✓：
-        // "服务端顶部状态，那张第一行看着**乱了** ✓，运行中、pid、端口、版本、运行时间 ✓
+        // "Server服务端顶部状态，那张第一行看着**乱了** ✓，运行中、pid、端口、版本、运行时间 ✓
         //  都值得**好好布局** ✓。其中**端口**下面连接信息区域有了 ✓，所以应该**移除** ✓。"）
         //
         // 以前是一行里塞五段 ✓（`✅ 服务运行中 —— pid=… 端口=… 版本=… 已运行…`）✗ →
@@ -194,8 +194,8 @@ object AdminWindow {
         // 后面还有给**刷新按钮** ✓，提示**刷新后之前连接将失效** ✓。勾选永久码 → 临时码也灰色 ✓
         // 提示失效 ✓；从永久码勾选临时码 → 永久码也灰色 ✓ 提示失效 ✓；**下次再选中就重新生成** ✓。"
         //
-        // ⚠️ 真正的"生成/作废"在**执行端**里做 ✓（`/local/code` ✓ —— 窗口是另一个进程 ✓，
-        // 碰不到执行端内存 ✓）。这里只负责**显示**和**发指令** ✓。
+        // ⚠️ 真正的"生成/作废"在**Server服务端**里做 ✓（`/local/code` ✓ —— 窗口是另一个进程 ✓，
+        // 碰不到Server服务端内存 ✓）。这里只负责**显示**和**发指令** ✓。
         val codePanel = JPanel(BorderLayout(0, 4))
         // ⚠️⚠️ **单选搬进"连接信息"框里** ✓✓（2026-09-25 改，用户原话 ✓：
         // "临时、永久选项**丢失了** ✗。应该在**连接码区域**选中哪个 ✓，**显示哪些** ✓。"）
@@ -219,7 +219,7 @@ object AdminWindow {
             add(tempRadio)
             add(permRadio)
         }
-        // ⚠️ **改名** ✓✓（2026-09-25 用户实测反馈 ✓："服务端界面有**两个刷新按钮**到底干嘛的，不好理解" ✓）——
+        // ⚠️ **改名** ✓✓（2026-09-25 用户实测反馈 ✓："Server服务端界面有**两个刷新按钮**到底干嘛的，不好理解" ✓）——
         // 它干的事是"**换一个连接码**" ✓（旧的立刻作废 ✓），和"重画界面"不是一回事 ✓。
             // ⚠️ 名字从「刷新连接码」改成「**更换连接码**」✓（2026-09-25 用户当场纠正 ✓：
             // "不是刷新连接码，应该改为**更换连接码**" ✓）—— 用户说得更准 ✓：这是个**换**的动作 ✓，
@@ -244,7 +244,7 @@ object AdminWindow {
         // 所以：**框上面**只有 [单选 + 刷新] ✓；**框里面**才是两个码 + 小字说明 ✓。
         // 码和说明都挪进 [renderCard] 里画 ✓（它们跟连接卡是同一件事 ✓）。
         // ⚠️⚠️ **操作按钮搬到状态旁边** ✓✓（2026-09-30 改，用户真机反馈 ✓，原话：
-        // "服务端桌面布局**左上角是服务状态** ✓，但是**操作服务端按钮在界面底部** ✗，
+        // "Server服务端桌面布局**左上角是服务状态** ✓，但是**操作Server服务端按钮在界面底部** ✗，
         //  这是不合理的 ✓，**按钮应该移动到状态在一起** ✓。"）
         //
         // 他对 ✓：这四个按钮（启动 / 停止 / 重启 / 打开实例目录）说的**就是上面那行状态** ✓ ——
@@ -290,7 +290,7 @@ object AdminWindow {
             // 11 → **12** ✓：原来那号字在 Retina 上小得费眼 ✓（用户说丑 ✓，小字是原因之一 ✓）
             font = Font(Font.MONOSPACED, Font.PLAIN, 12)
             // ⚠️ **日志也要换行** ✓✓（2026-09-25 改，用户实测反馈 ✓）：
-            // 执行端那些日志行很长（`/screen attach … 采集=… 编码=… 画质=…` ✓）✗ →
+            // Server服务端那些日志行很长（`/screen attach … 采集=… 编码=… 画质=…` ✓）✗ →
             // 不换行就**只能横着滚** ✓，等于看不见后半句 ✓。日志本来就是给人扫的 ✓，换行更好读 ✓。
             lineWrap = true
             wrapStyleWord = true
@@ -451,7 +451,7 @@ object AdminWindow {
             //（"这俩是一个吗？"）。要复制连接码，去上面那个按钮 ✓。
             // 端口三行地址都一样 ✓ → 只在卡片顶上放一次 ✓。
             // ── **三页签：二维码 / IP 地址 / 连接串** ✓✓ ──
-            // 2026-09-25 改，**用户的设计** ✓（原话："服务端我觉得也做页面，二维码，ip，连接串，
+            // 2026-09-25 改，**用户的设计** ✓（原话："Server服务端我觉得也做页面，二维码，ip，连接串，
             // 点哪个显示哪页" ✓）—— 它顺带解决了"日志被挤得没空间" ✓：
             // 一次只显示一块 ✓，卡片高度不再被三样东西叠加撑高 ✓。
             // ⚠️ 连接码那一行 `codes` **仍然常显** ✓（它是最常用的 ✓，藏进页签反而更难点 ✓）。
@@ -625,7 +625,7 @@ object AdminWindow {
             }.apply { isDaemon = true }.start()
         }
 
-        /** 切模式 / 刷新 ✓ —— 都是"发一条指令给执行端" ✓，同样走后台线程 ✓。 */
+        /** 切模式 / 刷新 ✓ —— 都是"发一条指令给Server服务端" ✓，同样走后台线程 ✓。 */
         fun pushCode(action: String, mode: String?) {
             val rec = record ?: return
             if (!answers) {
@@ -643,7 +643,7 @@ object AdminWindow {
                     SwingUtilities.invokeLater {
                         r.onSuccess { applyCodeState(it) }
                             .onFailure { lastHint = "换码失败：${it.message}"; renderCard(rec.port) }
-                        // 卡片是执行端重写的 ✓ → 顺手把它也读一遍 ✓（不然这里还显示旧码 ✓）
+                        // 卡片是Server服务端重写的 ✓ → 顺手把它也读一遍 ✓（不然这里还显示旧码 ✓）
                         renderCard(rec.port)
                     }
                 }
@@ -714,7 +714,7 @@ object AdminWindow {
             //  如果检测权限已有**隐藏按钮** ✓。下一行「辅助功能」✓，下面一行小字，
             //  什么功能要用这个 ✓，**不开什么功能用不了** ✓。"）
             //
-            // 所以：界面上只有**一句短的** ✓；而执行端给的那段长理由
+            // 所以：界面上只有**一句短的** ✓；而Server服务端给的那段长理由
             //（"系统设置 → … → 勾上…"＋"列表里那条可能是旧构建留下的…" ✓）
             // **放进 tooltip** ✓ —— 想要细节的人悬停就能看到 ✓，不想看的人不被它挤 ✓。
             left.add(JLabel(desc).apply {
@@ -812,7 +812,7 @@ object AdminWindow {
                     javax.swing.JOptionPane.WARNING_MESSAGE,
                 )
                 val allow = choice == javax.swing.JOptionPane.YES_OPTION
-                // 写 `approve` 文件 ✓ —— 服务端那条件轮询读的就是它 ✓（读 `y` 开头 = 同意 ✓）
+                // 写 `approve` 文件 ✓ —— Server服务端那条件轮询读的就是它 ✓（读 `y` 开头 = 同意 ✓）
                 runCatching {
                     java.nio.file.Files.write(homeDir.resolve("approve"), (if (allow) "y" else "n").toByteArray())
                 }
@@ -828,9 +828,9 @@ object AdminWindow {
             // 为什么挪到这儿 ✗✓：服务进程带 `-Dapple.awt.UIElement=true` ✓（**故意**不让它抢前台 ✓），
             // 而对照实验实测 **`focused` 两种顺序都是 false** ✓ ⇒ 它弹的框**根本拿不到焦点** ✓，
             // 用户第二次报的"弹窗躲在其他窗口后面"就是这么来的 ✓。
-            // **管理窗口是普通应用** ✓ ⇒ 它来问，就**一定在前面** ✓✓。
-            // 分工：服务端写 `pending-approval` 标记 + 把本窗口抬起来 ✓（见 `PairingGate.askByDialog` ✓）；
-            // 本窗口发现标记就弹框 ✓；用户点完 ⇒ 写 `approve` ✓ ⇒ 服务端本来就在轮询它 ✓。
+            // **Server服务端窗口是普通应用** ✓ ⇒ 它来问，就**一定在前面** ✓✓。
+            // 分工：Server服务端写 `pending-approval` 标记 + 把本窗口抬起来 ✓（见 `PairingGate.askByDialog` ✓）；
+            // 本窗口发现标记就弹框 ✓；用户点完 ⇒ 写 `approve` ✓ ⇒ Server服务端本来就在轮询它 ✓。
             checkPendingApproval()
             record = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
             val rec = record
@@ -876,11 +876,11 @@ object AdminWindow {
             renderCard(rec?.port)
             logArea.text = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
 
-            // 连接码的状态得**问执行端** ✓（窗口是另一个进程 ✓，见 codePanel 的注释 ✓）。
-            // ⚠️ 放**后台线程** ✓：本地调用正常几毫秒 ✓，但执行端没起来时 connectTimeout 是 1.5 秒 ✗ ——
+            // 连接码的状态得**问Server服务端** ✓（窗口是另一个进程 ✓，见 codePanel 的注释 ✓）。
+            // ⚠️ 放**后台线程** ✓：本地调用正常几毫秒 ✓，但Server服务端没起来时 connectTimeout 是 1.5 秒 ✗ ——
             // 而这个函数是**定时器**在界面线程上叫的 ✓，卡在这儿整个窗口就不动了 ✗。
             pullCodeState(rec?.port)
-                ?: "（还没有日志 —— 由管理端起的服务会把输出写进 ${DesktopAdmin.SERVICE_LOG_NAME} ✓）"
+                ?: "（还没有日志 —— 由Server服务端窗口起的服务会把输出写进 ${DesktopAdmin.SERVICE_LOG_NAME} ✓）"
             startBtn.isEnabled = state == ServiceStatus.Launch.START_SERVICE
             stopBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE
             restartBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE
@@ -905,7 +905,7 @@ object AdminWindow {
             refresh()
             renderCard(record?.port)
             // ⚠️⚠️ **两句话不许连着说** ✗✓（2026-09-30 改）：原来这里是
-            // "已请执行端重新检测 ✓ —— 几秒后这一行会自己刷新 ✓" **后面紧跟**另一句
+            // "已请Server服务端重新检测 ✓ —— 几秒后这一行会自己刷新 ✓" **后面紧跟**另一句
             // "已重新检测 ✓ —— 结果没变的话…" ✗ ⇒ **第二句当场盖掉第一句** ✓，
             // 而 `refresh()` 就在中间 ✓ —— 可服务是**每 2 秒**才看一眼信令 ✓
             // ⇒ 那一刻**根本不可能拿到新结果** ✗，第二句"已重新检测"是**假话** ✓（而且它把
@@ -963,7 +963,7 @@ object AdminWindow {
         // ⚠️ **删掉** ✓（2026-09-25，用户反馈"两个刷新不好理解" ✓）—— 日志本来就**每 2 秒自己刷** ✓，它既多余、又和上面那个**抢名字** ✗；要重画，上面那个「更换连接码」也会顺带重画 ✓。
         // 「去开权限」：**必须用 /usr/bin/open** ✓ —— 项目在 macOS 上踩过 `Desktop.browse`
         // 打不开系统设置页的坑（表现为"点了没反应" ✗），换成它就好了 ✓。
-        // 「重启执行端」= 先停再起 ✓（权限授了之后要重启才生效 ✓ —— 服务自己也会检测并自动重启一次 ✓）
+        // 「重启Server服务端」= 先停再起 ✓（权限授了之后要重启才生效 ✓ —— 服务自己也会检测并自动重启一次 ✓）
         restartBtn.addActionListener {
             val rec = record ?: return@addActionListener
             restartBtn.isEnabled = false
@@ -990,7 +990,7 @@ object AdminWindow {
         //
         // 它能做与不能做 ✓：**不能弹对话框** ✗（退出过程中弹窗不可靠 ✗）。所以规矩是：
         // **记住过「一起退服务」就照办 ✓；没记住就什么都不做** ✓ —— 后者是安全默认 ✓
-        //（关管理端绝不误杀服务 ✓；要停服务有按钮 ✓、也随时能再开管理端选一次 ✓）。
+        //（关Server服务端窗口绝不误杀服务 ✓；要停服务有按钮 ✓、也随时能再开Server服务端窗口选一次 ✓）。
         Runtime.getRuntime().addShutdownHook(
             Thread {
                 if (ServiceStatus.readRememberedClose(closeFile) != ServiceStatus.CloseAction.QUIT_SERVICE) {
@@ -1084,7 +1084,7 @@ object AdminWindow {
         panel.add(remember)
         val options = arrayOf("一起退出服务进程", "只关这个窗口", "取消")
         val choice = JOptionPane.showOptionDialog(
-            frame, panel, "关闭 AirControl 管理窗口",
+            frame, panel, "关闭 AirControl Server服务端窗口",
             JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[1],
         )
         val action = when (choice) {
@@ -1116,7 +1116,7 @@ object AdminWindow {
      * 为什么要"认出条目边界" ✗：一条日志常常占**好几行** ✓（换行开着之后更明显 ✓），
      * 无脑每行都空一行 ✗ 会把一条自己的续行也切开 ✓ —— 那就成了"更难看" ✗。
      *
-     * 认法 ✓：执行端每条日志都以 `HH:MM:SS [daemon]` **开头** ✓，续行没有时间戳 ✓。
+     * 认法 ✓：Server服务端每条日志都以 `HH:MM:SS [daemon]` **开头** ✓，续行没有时间戳 ✓。
      * 所以：**遇到带时间戳的行**就在它前面空一行 ✓（第一条除外 ✓）。
      *
      * 纯函数 ✓：不碰文件 ✓，能单测 ✓（这种"看起来只是排版"的东西最容易悄悄坏掉 ✓）。

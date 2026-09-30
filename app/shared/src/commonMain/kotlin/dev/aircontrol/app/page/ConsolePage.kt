@@ -413,7 +413,7 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // 版本错配提示：两端能独立升级，错配是常态不是异常。
+                // 版本错配提示：两边能独立升级，错配是常态不是异常。
                 // 不写这句，用户只会觉得「这 App 今天怎么怪怪的」，然后去猜。
                 vif({ ctx.compatNote.isNotEmpty() }) {
                     Text {
@@ -445,13 +445,13 @@ internal class ConsolePage : Pager() {
                         //
                         // 第一版我加在大卡片上 ✓，可**断线时用户根本看不到那张卡片** ✗ ——
                         // 他看到的是**这一屏**（连接历史 + 每台机器的状态）✓。
-                        // 实测：杀执行端 30 秒后，界面上只有「连接中」两个字 ✓。
+                        // 实测：杀Server服务端 30 秒后，界面上只有「连接中」两个字 ✓。
                         //
                         // 连不上有两类常见原因，**别说成一种** ✗：
-                        //   ① 执行端没在跑（它可能是个后台服务，也可能是终端里前台跑着的）
+                        //   ① Server服务端没在跑（它可能是个后台服务，也可能是终端里前台跑着的）
                         //   ② 它在跑，但**不认识这个设备**了（换过实例目录 / 换过连接码 / 码过期）
                         // 原来这里只说了①，而且断言"它是个命令行程序，关掉窗口就退了" ✗ ——
-                        // 用户 2026-09-28 指出这句不对（后台装的执行端关窗口根本不停）。
+                        // 用户 2026-09-28 指出这句不对（后台装的Server服务端关窗口根本不停）。
                         // 所以改成两件都提，并且**不下断言**。
                         vif({ ctx.connectSlow }) {
                             Text {
@@ -814,13 +814,13 @@ internal class ConsolePage : Pager() {
                             actionButton("传上去", Ds.Color2.action) {
                                 // "上传"= 把**手机上的**文件传到那台机器 ✓ ——
                                 // 与「下载」正好相反 ✓，两个方向都得通 ✓（Phase D 文件管理）。
-                                // 目标路径不问用户 ✗：就放在执行端工作目录根下、用原文件名 ✓，
-                                // 落盘到底在哪由执行端在结果里回 savedPath ✓，那条提示会写出来 ✓。
+                                // 目标路径不问用户 ✗：就放在Server服务端工作目录根下、用原文件名 ✓，
+                                // 落盘到底在哪由Server服务端在结果里回 savedPath ✓，那条提示会写出来 ✓。
                                 if (!ctx.connected) {
                                     ctx.status = "还没连上，传不了。"
                                 } else {
                                     // 目标路径：**路径框里填的那个目录**（或某个文件旁边）✓ ——
-                                    // 留空就还是老行为（工作目录根下 ✓）。安全由执行端把关 ✓。
+                                    // 留空就还是老行为（工作目录根下 ✓）。安全由Server服务端把关 ✓。
                                     AirClient.active?.pickAndUpload(ctx.fileReadPath.trim())
                                     ctx.pollPickedUpload(0)   // 选好之后由轮询取回（见它的注释 ✓）
                                 }
@@ -876,7 +876,7 @@ internal class ConsolePage : Pager() {
                                             AirClient.active?.fileList(child)   // 目录 → 进去 ✓
                                         } else {
                                             ctx.fileReadPath = child            // 文件 → 填路径 ✓
-                                            AirClient.active?.fileRead(child)   // 顺手读出来 ✓（二进制会由执行端说明 ✓）
+                                            AirClient.active?.fileRead(child)   // 顺手读出来 ✓（二进制会由Server服务端说明 ✓）
                                         }
                                     }
                                 }
@@ -984,7 +984,7 @@ internal class ConsolePage : Pager() {
                                     // 只设 `ctx.fileEditText` 是不够的 —— 那只改了状态，
                                     // **控件里还是空的** ✗。用户点「改一下」看到的是一个空框，
                                     // 随手写两个字再「写回」，**整个文件就被清成那两个字了** ✗✗
-                                    //（虽然执行端留了备份，但那是"没出事"的运气，不是设计）。
+                                    //（虽然Server服务端留了备份，但那是"没出事"的运气，不是设计）。
                                     // `ref {}` 只在创建时执行一次，所以这里正好用来做初值。
                                     ref {
                                         ctx.fileEditRef = it
@@ -1208,10 +1208,10 @@ internal class ConsolePage : Pager() {
                                 } else if (ctx.screenCanClick) {
                                     "点一下 = 点击 · 拖动 = 滚动 · 长按后拖 = 拖拽"
                                 } else {
-                                    // ⚠️ **只取执行端那句原因的【首行】** ✓✓（2026-09-26 改，与桌面端对齐 ✓）：
-                                    // 执行端给的理由是**"短首行 + 换行 + 细节"**的格式 ✓（首行能独立成句 ✓），
+                                    // ⚠️ **只取Server服务端那句原因的【首行】** ✓✓（2026-09-26 改，与Server服务端对齐 ✓）：
+                                    // Server服务端给的理由是**"短首行 + 换行 + 细节"**的格式 ✓（首行能独立成句 ✓），
                                     // 而手机屏幕窄 ✗ —— 整段糊上来会变成一大块字 ✓，
-                                    // 用户反而看不到"到底怎么了" ✓。细节留给需要的人（执行端日志/桌面端 ✓）。
+                                    // 用户反而看不到"到底怎么了" ✓。细节留给需要的人（Server服务端日志/Server服务端 ✓）。
                                     // ⚠️ 用 `substringBefore` 而**不是** `lineSequence()` ✗✓：
                                     // 后者是 **JVM 专有**的扩展 ✓ —— 这段是 Kuikly 的**公共代码** ✓，
                                     // 用了它 Android 端编不过（实测：`Daemon compilation failed` ✗）。
@@ -1227,7 +1227,7 @@ internal class ConsolePage : Pager() {
                     }
                     // ⭐ **"键盘会注进哪"** ✓✓（2026-09-26 加）：`text` / `key` 的落点由**宿主前台**决定 ✗
                     //（实测见 `docs/testing.md` §27：前台是终端 ⇒ 字进了终端 ✓；前台是浏览器 ⇒ 进了浏览器 ✗）。
-                    // 用户看不到执行端日志 ✓ ⇒ 把执行端观察到的那句话**原样**带到这里 ✓。
+                    // 用户看不到Server服务端日志 ✓ ⇒ 把Server服务端观察到的那句话**原样**带到这里 ✓。
                     // 空串（没拿到 / 没 attach / 已断开）⇒ **整块不显示** ✓（不猜、也不撒谎 ✓）。
                     vif({ ctx.screenForeground.isNotEmpty() }) {
                         Text {
@@ -1245,25 +1245,25 @@ internal class ConsolePage : Pager() {
                             }
                         }
                     }
-                    // 缺权限时给一条**现成的路**：请执行端打开那一页设置。
+                    // 缺权限时给一条**现成的路**：请Server服务端打开那一页设置。
                     //
                     // 开关在**那台电脑**上，手机这边做什么都没用 —— 所以这个按钮
-                    // 发一条控制报文过去，由执行端把系统设置打开（见 AirScreenView）。
-                    // 只在执行端说"这一页真能解决"时才显示：按了没用的按钮比没有按钮更糟。
+                    // 发一条控制报文过去，由Server服务端把系统设置打开（见 AirScreenView）。
+                    // 只在Server服务端说"这一页真能解决"时才显示：按了没用的按钮比没有按钮更糟。
                     // ⚠️⚠️ **这里原来有个「去开权限」按钮 —— 2026-09-25 按用户要求移出** ✗✓。
                     //
-                    // 用户原话 ✓："我看移动端有个设置权限的 ✓。这块移出 ✓。**这完全不合理** ✓。
+                    // 用户原话 ✓："我看Client客户端有个设置权限的 ✓。这块移出 ✓。**这完全不合理** ✓。
                     // 权限应该在安装的时候或者每次用到相关功能时检查 ✓，**只有server 端可以处理** ✓，
                     // 前端**仅仅可以提示**什么权限没有给 ✓，提示到server 端电脑授权 ✓。"
                     //
-                    // 他对 ✓：开关在**那台电脑**上 ✓，手机点了也只是"请执行端去打开那一页" ✓ ——
+                    // 他对 ✓：开关在**那台电脑**上 ✓，手机点了也只是"请Server服务端去打开那一页" ✓ ——
                     // 看起来像"手机能设权限" ✗，语义就是错的 ✓。现在只留**提示** ✓。
                     vif({ !ctx.screenCanClick }) {
                         Text {
                             attr {
                                 // **说清楚"下一步做什么"** ✓（2026-09-26 改）：原来只说"改不了" ✓ ——
-                                // 用户会卡在原地 ✗。执行端那边确实有个「重新检测」按钮 ✓（2026-09-26 加的 ✓），
-                                // 而且授权变化**要重启执行端才生效** ✓ —— 这两句就是他能照做的动作 ✓。
+                                // 用户会卡在原地 ✗。Server服务端那边确实有个「重新检测」按钮 ✓（2026-09-26 加的 ✓），
+                                // 而且授权变化**要重启Server服务端才生效** ✓ —— 这两句就是他能照做的动作 ✓。
                                 text(
                                     "权限要在那台电脑上开 —— 手机这边改不了 ✓；" +
                                         "在那台电脑的 AirControl 窗口里点「重新检测」✓" +
@@ -1306,7 +1306,7 @@ internal class ConsolePage : Pager() {
                     // 终端那条往 PTY 写字节，这条是往**宿主当前的焦点**注入 Unicode。
                     // 混在一起会出现"我以为在跟终端说话，字却打进了别的窗口"。
                     //
-                    // ⚠️ 只在执行端说"能打字"时才给这个框。缺权限时**不另写一行说明** ——
+                    // ⚠️ 只在Server服务端说"能打字"时才给这个框。缺权限时**不另写一行说明** ——
                     // 上面那句"点不动"的原因里写的本来就是同一个权限，
                     // 再摆一个打不了字的框只会让人白试一次（能力可见 ≠ 把每项都念一遍）。
                     // 「按键」那一行：ESC/TAB/方向键/回车 —— 屏幕这边的"键盘另一半"。
@@ -1315,7 +1315,7 @@ internal class ConsolePage : Pager() {
                     // 这里往宿主的焦点送），而两个视图常常同开 —— 一条键条两条去向，
                     // 用户永远说不清自己按的那个 ESC 去了哪儿 ✗。放在屏幕面板下面 = 去向写在脸上。
                     //
-                    // 只在执行端说"能注入"时出现（和点击同一个能力位、同一个权限）。
+                    // 只在Server服务端说"能注入"时出现（和点击同一个能力位、同一个权限）。
                     vif({ ctx.screenCanClick }) {
                         View {
                             attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
@@ -1405,7 +1405,7 @@ internal class ConsolePage : Pager() {
                                     height(40f)
                                     backgroundColor(Ds.Color2.surface)
                                     borderRadius(Ds.Radius.control)
-                                    placeholder("点进对方的输入框，再在这里打字")
+                                    placeholder("点进Server服务端的输入框，再在这里打字")
                                     placeholderColor(Ds.Color2.textFaint)
                                     fontSize(Ds.Type.caption)
                                     color(Ds.Color2.text)
@@ -1544,11 +1544,11 @@ internal class ConsolePage : Pager() {
                             keyButton("→", ctx, "RIGHT")
                             // 回车：单行输入框的软键盘有「换行」但没有「提交」，
                             // TUI 里到处要回车（确认、执行、翻页），必须给一个实体键。
-                            // ⚠️⚠️ **只有执行端有 tmux 时才给这个键** ✗✓（2026-09-29 真机实测 ✓）：
+                            // ⚠️⚠️ **只有Server服务端有 tmux 时才给这个键** ✗✓（2026-09-29 真机实测 ✓）：
                             //   它进的是 **tmux 的 copy mode** ✓；而普通 PTY 会话里按下去
                             //   **什么都不发生、也没有任何提示** ✗ —— 用户对着一个死键猜 ✓
                             //   （实测：按了之后屏幕上一点变化都没有 ✓）。
-                            //   App 本来就知道执行端有没有 tmux（`executorHasTmux` ✓）
+                            //   App 本来就知道Server服务端有没有 tmux（`executorHasTmux` ✓）
                             //   ⇒ 没有就**别显示这个键** ✓（那一格空出来，键会自动变宽 ✓，
                             //     而翻历史用终端自己的 ↑ / Ctrl-R 就够了 ✓）。
                             // ── 「历史」＝ tmux 的 copy mode（**它能用，我一度误判过** ✗✓）──
@@ -1564,7 +1564,7 @@ internal class ConsolePage : Pager() {
                             keyButton("历史", ctx, "") {
                                 ctx.terminalRef?.view?.enterCopyMode()
                                 // ⚠️ **必须告诉用户怎么出去** ✗✓（2026-09-29 实测查清 ✓）：
-                                //   按这个键进的是 **tmux 的 copy mode** ✓，而执行端那台 tmux 的
+                                //   按这个键进的是 **tmux 的 copy mode** ✓，而Server服务端那台 tmux 的
                                 //   `mode-keys` 是 **vi** ✗ ⇒ **ESC 退不出来** ✓（实测：
                                 //   宿主机直接 `tmux send-keys Escape` 也退不出 ✓，只有 `q` 能 ✓）。
                                 //   于是用户按了「历史」之后，App 上**没有任何一个键能出去** ✗
@@ -1867,7 +1867,7 @@ internal class ConsolePage : Pager() {
  * 页面状态：**从 [AirClient] 镜像过来**，加上页面本地的输入框。
  * 避免 DSL builder 的隐式接收者遮蔽页面成员，故独立成类。
  */
-/** 连接多久没成，才值得说一句"检查执行端"。 */
+/** 连接多久没成，才值得说一句"检查Server服务端"。 */
 // ⚠️ 必须是 Int —— Kuikly 的 `setTimeout` 收 `timeout: Int`（写成 Long 会编译不过）
 private const val SLOW_CONNECT_MS = 20_000
 
@@ -2000,7 +2000,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 把表单滚到"按钮露在键盘上方"的位置。
      *
      * ⚠️ **不能只是"滚到底"**（我第一版就这么写的 ✗）：
-     * ① 表单的按钮在设置页的**中段**（下面是 执行端 / 检查更新 / Gitee / 安全 / 关于），
+     * ① 表单的按钮在设置页的**中段**（下面是 Server服务端 / 检查更新 / Gitee / 安全 / 关于），
      *    所以"滚到底"看到的是「关于」，**看不到按钮** ✗；
      * ② 而且 `viewH` 取的是**满屏高度** —— `pageHeight` 不随键盘缩（探测盒实测），
      *    于是 `contentH - viewH` **永远差一截** ✗。实测：键盘弹起后这么滚，按钮仍在键盘之下 ✗。
@@ -2183,7 +2183,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 与 daemon 的 `ClaudeOneShotSession.isClaude` 同一个判据（那边是权威）。 */
     var lastCommandLooksLikeClaude by observable(false)
 
-    /** 最近一轮的 stopReason（**对端说的**）。 */
+    /** 最近一轮的 stopReason（**Server服务端说的**）。 */
     var acpLastStop by observable("")
 
     /** 转录输入框的控件引用（清空它只能显式 setText，见 acpComposer 的注释）。 */
@@ -2353,7 +2353,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 连接串**认不出来**时贴给用户看的那句话（空 = 没问题 ✓）。
      *
      * ⚠️ 为什么不让它走 `status`（2026-09-29 真机实测踩到 ✓）：
-     *   我（当用户）在「连接串」面板里填了个 **6 位连接码**（执行端终端上给的就是这个 ✓）
+     *   我（当用户）在「连接串」面板里填了个 **6 位连接码**（Server服务端终端上给的就是这个 ✓）
      *   ⇒ `parseConnectUri` 认不出来 ✓ ⇒ 原来这里只写 `status` ✗ ⇒ **屏幕上什么也没出现** ✗
      *   （`status` 是"环境状态"，冒出来的是几秒就没的浮层 ✓）。
      *   实测判据：点完「连接并保存」等 8 秒截图 ⇒ 顶部**一片空白、没有任何提示** ✗。
@@ -2383,38 +2383,38 @@ internal class ConsoleCtx(private val pagerId: String) {
 
     // ── 屏幕视图的「点哪点哪」 ──
     //
-    // 三件事都是从**执行端**来的（`/screen` attach 时那条能力帧）：
+    // 三件事都是从**Server服务端**来的（`/screen` attach 时那条能力帧）：
     // 能不能点、不能的话缺什么、以及有没有一个"打开设置就能解决"的页面。
     // 界面据此决定那块提示写成哪种形状（能力必须可见，见 integration-strategy.md §4）。
 
-    /** 执行端能不能注入点击。**默认 false** —— 没拿到能力之前不假装能点。 */
+    /** Server服务端能不能注入点击。**默认 false** —— 没拿到能力之前不假装能点。 */
     var screenCanClick by observable(false)
 
-    /** 不能点时缺什么（执行端给的原话，写给用户看的）。 */
+    /** 不能点时缺什么（Server服务端给的原话，写给用户看的）。 */
     var screenClickReason by observable("")
 
-    /** 要不要给「去开权限」——只有执行端说"那一页真能解决"时才 true。 */
+    /** 要不要给「去开权限」——只有Server服务端说"那一页真能解决"时才 true。 */
     var screenCanOpenSettings by observable(false)
 
     /** 画面采不采得到 ✓（缺「屏幕录制」权限时 false ✓）。2026-09-25 加。 */
     var screenCanCapture by observable(true)
 
-    /** 采不到时缺什么（执行端给的原话 ✓，里面就有那一页的路径 ✓）。 */
+    /** 采不到时缺什么（Server服务端给的原话 ✓，里面就有那一页的路径 ✓）。 */
     var screenCaptureReason by observable("")
 
     /** 「去开权限（屏幕录制）」该不该出现 ✓ —— 和 [screenCanOpenSettings] 同一条规矩 ✓。 */
     var screenCanOpenScreenSettings by observable(false)
 
-    /** 执行端能不能**打字**（往当前焦点注入 Unicode）。与"能不能点"是两项独立能力。 */
+    /** Server服务端能不能**打字**（往当前焦点注入 Unicode）。与"能不能点"是两项独立能力。 */
     var screenCanType by observable(false)
     /**
-     * 执行端说的**前台窗口是谁**（2026-09-26 加 ✓）。
+     * Server服务端说的**前台窗口是谁**（2026-09-26 加 ✓）。
      *
      * 空串 = 没拿到 / 还没 attach / 已断开 ⇒ **不显示那一句** ✓（不猜、也不撒谎 ✓）。
      */
     var screenForeground by observable("")
 
-    /** 不能打字时缺什么（执行端给的原话）。 */
+    /** 不能打字时缺什么（Server服务端给的原话）。 */
     var screenTypeReason by observable("")
 
     /** 屏幕输入框里的草稿（**现在它就是远端的内容** —— 实时发出去 ✓，见 [pushScreenInput] ✓）。 */
@@ -2425,7 +2425,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      *
      * 为什么要它 ✗：原来是"攒一段、点「打进去」整段发" ✓ —— 于是**退格必然无效** ✗
      *（远端只收到过最终那一段 ✓，中间删掉的字符它根本不知道 ✓），也**没有实时感** ✓。
-     * 方案照 RustDesk 移动端 ✓（`docs/input-ux.md` ✓）：**拿新值和这份影子比** ✓ ——
+     * 方案照 RustDesk Client客户端 ✓（`docs/input-ux.md` ✓）：**拿新值和这份影子比** ✓ ——
      * 变短就发退格 ✓、变长就只发新增那段 ✓。
      */
     var screenTypeSent by observable("")
@@ -2437,20 +2437,20 @@ internal class ConsoleCtx(private val pagerId: String) {
     var screenTypeRef: ViewRef<InputView>? = null
 
     /**
-     * 把屏幕输入框里的字**打进执行端的当前焦点**（Stage B 的 `text` 事件）。
+     * 把屏幕输入框里的字**打进Server服务端的当前焦点**（Stage B 的 `text` 事件）。
      *
      * 两步顺序很要紧：**先取草稿、再清空**。反过来的话发出去的是空串
      *（`acpDraft` 那处踩过同款：发完不清框里的字，用户以为没发出去）。
      */
     /**
-     * ⭐⭐ **差分实时输入** ✓✓（2026-09-26 加；方案见 `docs/input-ux.md` ✓，照 RustDesk 移动端的做法 ✓）。
+     * ⭐⭐ **差分实时输入** ✓✓（2026-09-26 加；方案见 `docs/input-ux.md` ✓，照 RustDesk Client客户端的做法 ✓）。
      *
      * 每次输入框变化都调它 ✓：
      * · 新值比影子**短** → **发退格** ✓（差几个发几个 ✓）—— 这就把"退格键无用"修掉了 ✓✓
      * · 新值比影子**长** → **只发新增的那段** ✓（远端已经有前面的了 ✓）
      * · 一样 → 什么都不发 ✓
      *
-     * ⚠️ **不能打字时一律不发** ✓（`screenCanType` ✓）—— 免得在对端不支持时白抖 ✓。
+     * ⚠️ **不能打字时一律不发** ✓（`screenCanType` ✓）—— 免得在Server服务端不支持时白抖 ✓。
      */
     fun pushScreenInput(newText: String) {
         if (!screenCanType) return
@@ -2477,13 +2477,13 @@ internal class ConsoleCtx(private val pagerId: String) {
             status = "屏幕上还没字可送 —— 先在手机键盘上敲几个字。"
             return
         }
-        // 带上屏幕上按着的修饰键 ✓ —— 有 CTRL 时执行端会按"按键组合"送 ✓（Ctrl+A / Ctrl+C ✓）
+        // 带上屏幕上按着的修饰键 ✓ —— 有 CTRL 时Server服务端会按"按键组合"送 ✓（Ctrl+A / Ctrl+C ✓）
         // ⭐ **实时差分已经在发了** ✓ —— 这里只**补发还没发出去的那一段** ✓（兜底 ✓，
         // 比如 `screenCanType` 刚从 false 变 true 时输入的那几个字 ✓）。
         pushScreenInput(value)
         // ⚠️ **不再清空输入框、也不再清影子** ✗✓：现在框里就是远端的内容 ✓，
         // 清掉会让影子对不上（下一次退格就会多发 ✓）。
-        // 打出去的字**落在执行端的焦点上**，手机这边看不见结果 —— 所以给一句回执。
+        // 打出去的字**落在Server服务端的焦点上**，手机这边看不见结果 —— 所以给一句回执。
         // 走 `status`（它会顺手把 notice 置上、几秒后淡出），不用另造一套。
         status = "已打进 ${value.length} 个字"
     }
@@ -2492,7 +2492,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     private var notifyAskedOnce = false
 
     /** 当前接入层（如 claude-hooks / pty），对用户可见——否则「批准按钮怎么没了」无法自解。 */
-    /** 执行端版本与协议版本——设置页「关于」里显示，也是版本兼容判断的依据。 */
+    /** Server服务端版本与协议版本——设置页「关于」里显示，也是版本兼容判断的依据。 */
     var serverVersion by observable("")
     var serverProtocol by observable(0)
 
@@ -2517,7 +2517,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 待确认的**危险操作**（null = 没有）。
      *
      * 为什么断开要确认：它是**不可逆**的——断开 = 撤销这台机器的授权，
-     * 之后必须回执行端终端取一个**新的连接码**才能再连。
+     * 之后必须回Server服务端终端取一个**新的连接码**才能再连。
      * 没有确认的话，误触一下就得跑去电脑前操作一遍。
      *
      * 行业里凡是"撤销授权 / 删除"这类动作都要确认；而"复制""展开"这种
@@ -2689,7 +2689,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         if (updateNote == CHECKING) return // 防连点
         updateNote = CHECKING
         updateUrl = ""
-        // 带上执行端的基地址：多源回退的第一跳就是它，也是唯一能让手机
+        // 带上Server服务端的基地址：多源回退的第一跳就是它，也是唯一能让手机
         // **完全不碰外网**的路径（见 update/Updater.kt 的多源说明）。
         val daemonBase = if (connected) "http://$activeHost:$activePort" else null
         updateScope.launch {
@@ -2704,7 +2704,7 @@ internal class ConsoleCtx(private val pagerId: String) {
                     is UpdateResult.Failed -> "检查失败（${result.detail}）"
                     is UpdateResult.Ok -> {
                         if (compareVersions(result.latest, CLIENT_VERSION) > 0) {
-                            // 有直链就直接下（执行端/附件），否则去下载页
+                            // 有直链就直接下（Server服务端/附件），否则去下载页
                             updateUrl = result.apkUrl ?: result.pageUrl
                             updateCandidates.clear()
                             result.candidates.forEach { updateCandidates.add(it) }
@@ -2725,7 +2725,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     var integration by observable("")
 
     /**
-     * 执行端**有没有图形界面**。
+     * Server服务端**有没有图形界面**。
      *
      * Linux 服务器上是 false —— 那种机器上截图/屏幕画面**拿不到**。
      * 有了它才能说"这台没有桌面"，而不是给一块空白让人以为坏了。
@@ -2733,13 +2733,13 @@ internal class ConsoleCtx(private val pagerId: String) {
     var executorHasDesktop by observable(true)
 
     /**
-     * 执行端有没有 tmux（会话管理）。
+     * Server服务端有没有 tmux（会话管理）。
      *
      * 没有时终端是**空白的**（没有会话可显示）—— 那本身合理，
      * 但必须说清，否则用户会以为"还没加载出来"然后一直等。
      */
     var executorHasTmux by observable(true)
-    /** 有桌面、但**采到的帧是整幅同色**（典型：执行端跑在服务/SSH 会话里）。 */
+    /** 有桌面、但**采到的帧是整幅同色**（典型：Server服务端跑在服务/SSH 会话里）。 */
     /**
      * 连接尝试已经持续很久了（超过 [SLOW_CONNECT_MS]）。
      *
@@ -2749,7 +2749,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 而界面从头到尾只显示「连接中…」—— 用户**分不出**"还在努力"和"卡住了"，
      * 也没有一句告诉他该去看什么。
      *
-     * 而现实中"连不上"最常见的原因就是**执行端没在跑**（它是个命令行程序，
+     * 而现实中"连不上"最常见的原因就是**Server服务端没在跑**（它是个命令行程序，
      * 关掉那个窗口它就退了）—— 这件事界面上从来没说过。
      *
      * 所以：**等久了才说**（一开始就说会像噪音），而且只说一句**能照着做的**话。
@@ -2792,7 +2792,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var trafficNote by observable("")
 
-    /** 屏幕流状态那行字（`画面 3fps · 省流量画质（网慢，执行端自动降的）`；空 = 没在看屏幕 ✓）。 */
+    /** 屏幕流状态那行字（`画面 3fps · 省流量画质（网慢，Server服务端自动降的）`；空 = 没在看屏幕 ✓）。 */
     var screenNote by observable("")
 
     /**
@@ -2867,14 +2867,14 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 当前列的目录（空 = 工作目录根 ✓）。 */
     var fileListPath by observable("")
 
-    /** 执行端主机名——多机器时用来区分，也让"在上面装个桌面"这句话有主语。 */
+    /** Server服务端主机名——多机器时用来区分，也让"在上面装个桌面"这句话有主语。 */
     var executorHostName by observable("")
     var approvalsSupported by observable(false)
 
     /**
      * 版本兼容提示（空串＝没问题）。
      *
-     * 两端能独立升级，现场必然出现版本错配。与其让用户对着一个行为诡异的界面猜，
+     * 两边能独立升级，现场必然出现版本错配。与其让用户对着一个行为诡异的界面猜，
      * 不如当场说清楚是哪一边该升级。
      */
     var compatNote by observable("")
@@ -2893,7 +2893,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      */
     var openingAgent by observable("")
 
-    /** 设备清单：一台手机对多台执行端。 */
+    /** 设备清单：一台手机对多台Server服务端。 */
     var devices by observableList<DeviceSession>()
 
     /** 当前设备的连接参数——终端控件跟着它走，切设备即换终端。 */
@@ -2914,7 +2914,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      *
      * 所以：**让 attr 块订阅这个版本号** ✓（读过 observable 就会订阅 ✓，这是 Kuikly 的模型 ✓），
      * 令牌一存下就自增 ✓ → 两个视图的 `token` 属性重新下发 ✓ → 视图自己发现"凭据变了" →
-     * 用令牌重连 ✓✓（两端都改好了：client 端的重连在 [AirTerminalRenderView]/[AirScreenRenderView] ✓）。
+     * 用令牌重连 ✓✓（两边都改好了：client 端的重连在 [AirTerminalRenderView]/[AirScreenRenderView] ✓）。
      */
     var deviceTokensVersion by observable(0)
 
@@ -2938,7 +2938,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 本机可用的智能体（快照帧）。「打开」的前提是先看见有哪些。 */
     var agents by observableList<AgentOption>()
 
-    /** server 端上配好的 AI 档案（= 别名）。**只读**，移动端不做增删。 */
+    /** server 端上配好的 AI 档案（= 别名）。**只读**，Client客户端不做增删。 */
     var aiProfiles by observableList<AiProfileInfo>()
 
     /** 点开「+」展开的是哪台设备的档案列表；空 = 没展开。 */
@@ -3011,11 +3011,11 @@ internal class ConsoleCtx(private val pagerId: String) {
     }
 
     /**
-     * 「打开」一个智能体：在执行端**新建一个窗口**跑这个 CLI。
+     * 「打开」一个智能体：在Server服务端**新建一个窗口**跑这个 CLI。
      *
      * ⚠️ 点下去**必须立刻有反馈**。
      *
-     * 实测踩到：点了「打开 Gemini CLI」，执行端那边**确实起了新窗口**，
+     * 实测踩到：点了「打开 Gemini CLI」，Server服务端那边**确实起了新窗口**，
      * 但手机屏幕上**什么都没有**——因为 CLI 自己要几秒才画出界面，
      * 而这期间应用一个字都没说。用户的心智模型是"我点了，就该看到它"，
      * 没动静 = 坏了 = 再点一次（于是又开一个窗口）。
@@ -3057,7 +3057,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 「这一步需要先登录」（`authMethods`，`ConsolePage.kt:3828` 那里渲染的）。
         // 而「打开」原来**不切视图** ✗ → 用户停在终端上，看到的就是"点了没反应" ✓。
         //
-        // 实测（2026-09-22）：点「Qwen Code」（那台机器上它没登录）→ 执行端日志写得很清楚
+        // 实测（2026-09-22）：点「Qwen Code」（那台机器上它没登录）→ Server服务端日志写得很清楚
         // （`需要登录=[…]` ✓），界面上**一个字都没有** ✗ —— 因为那句话在**另一个视图**里 ✓。
         //
         // 和「现在截屏」同一个做法：**动作做完，把结果所在的地方推到眼前** ✓。
@@ -3553,7 +3553,7 @@ internal class ConsoleCtx(private val pagerId: String) {
             pairingText = raw
             scanNote = "已扫到，正在连接…"
             // ⚠️ **第四段诊断** ✓（"连上了没" ✓）—— 扫到 ≠ 连上 ✓：连接串可能过期、
-            // 对方可能拒了 ✓；不说清的话，用户只看到"已扫到"然后就没了 ✓，还是"没反应" ✓。
+            // Server服务端可能拒了 ✓；不说清的话，用户只看到"已扫到"然后就没了 ✓，还是"没反应" ✓。
             setTimeout(pagerId, 2500) {
                 if (!alive) return@setTimeout
                 scanNote = if (connected) "已连接 ✓" else "扫到了，但还没连上 ✗ —— 看「连接历史」里的提示 ✓"
@@ -3625,13 +3625,13 @@ internal class ConsoleCtx(private val pagerId: String) {
             // 而且它描述的正是用户此刻**唯一该做的动作** ✓（去电脑上点一下 ✓）。
             // ⚠️ 只在**还没连上**时显示 ✓ —— 连上之后它就该消失 ✓（不然会自相矛盾 ✓）。
             // ⚠️⚠️ **判据里【不能】有 `state != READY`** ✗✓（2026-09-30 修 ✓，我第一版就错在这儿 ✓）：
-            //   客户端的 `READY` 是"发了 Hello 且**宽限期内没收到 E_AUTH**" ✓ ——
-            //   而执行端对**正确的连接码是静默的** ✗ ⇒ 它在**还等着人点同意**的时候，
-            //   客户端**早就 READY 了** ✓✓ ⇒ 加上那个条件，这句提示**永远不会显示** ✗。
-            //   ⇒ 提示的生命周期改由**权威事件**收口 ✓：收到 `Paired`（执行端说"你被授权了" ✓）
+            //   Client客户端的 `READY` 是"发了 Hello 且**宽限期内没收到 E_AUTH**" ✓ ——
+            //   而Server服务端对**正确的连接码是静默的** ✗ ⇒ 它在**还等着人点同意**的时候，
+            //   Client客户端**早就 READY 了** ✓✓ ⇒ 加上那个条件，这句提示**永远不会显示** ✗。
+            //   ⇒ 提示的生命周期改由**权威事件**收口 ✓：收到 `Paired`（Server服务端说"你被授权了" ✓）
             //     或者报错 ✓ —— 见下面 mirror 里清它的那两处 ✓。
             device.awaitingApprovalHint.isNotEmpty() -> device.awaitingApprovalHint
-            // ⭐ 执行端明确说"码不对 / 不认这个设备"时**不许再说"重连中"** ✗ ——
+            // ⭐ Server服务端明确说"码不对 / 不认这个设备"时**不许再说"重连中"** ✗ ——
             //   那会让用户以为"再等等就好了"，而实际是必须有新码才行（实测 2026-09-28：
             //   弹窗已经说"连接失败"，顶栏还在"重连中…"，两处自相矛盾）。
             device.lastAuthError.isNotEmpty() && device.state != SessionState.READY ->
@@ -3686,7 +3686,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         // ★ **"等同意"的提示由【权威事件】收口** ✓✓（2026-09-30 修 ✓）：
         //   ⚠️ **不能拿 `nowConnected` 当判据** ✗✓ —— 它（`READY`）在"还等着人点同意"时**就已经是 true** ✓
         //   （见上面状态行那段注释 ✓）⇒ 那样写会把提示**一上来就清掉** ✗。
-        //   真正的"你被授权了"是执行端发来的 `Paired` ✓（它只会在批准之后发 ✓）
+        //   真正的"你被授权了"是Server服务端发来的 `Paired` ✓（它只会在批准之后发 ✓）
         //   ⇒ 那一路由 [DeviceSession] 的 `onPaired` 清 ✓；这里只管**报错**那条 ✓。
         if (device.lastAuthError.isNotEmpty()) device.awaitingApprovalHint = ""
         if (nowConnected && !connected) autoReconnect = true
@@ -3694,7 +3694,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         // **第一次连上之后**才问通知权限 —— 见 `askNotificationPermissionIfNeeded` 的注释：
         // 一启动就问会被大多数人拒掉，而 Android 拒两次就不再问了，能力**永久丢失**。
         //
-        // ⚠️ **这一小段必须包住，而且位置很要紧**：它**下面**每一行都在把执行端的
+        // ⚠️ **这一小段必须包住，而且位置很要紧**：它**下面**每一行都在把Server服务端的
         // 状态镜像到页面（`terminal` / `pendingApproval` / ACP 那一大段…）。
         // 要权限是**锦上添花** ✓，可它一旦抛出来，**后面全部跳过** ✗ ——
         // 现象就是"状态行写着「已连接」、终端面板一片空白"：
@@ -3707,7 +3707,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         }
         deviceConnected = connected
         // 断开就把屏幕的输入能力**清回"不能点"**：那是**上一台机器**的答案，
-        // 留着它会让下一个执行端的选择在 attach 之前显示成别人的结论。
+        // 留着它会让下一个Server服务端的选择在 attach 之前显示成别人的结论。
         if (!connected) {
             screenCanClick = false
             screenClickReason = ""
@@ -3718,7 +3718,7 @@ internal class ConsoleCtx(private val pagerId: String) {
             screenCanType = false
             screenTypeReason = ""
             // 同一条规矩 ✓：**"键盘会注进哪"是上一台机器的答案** ✗ ——
-            // 留着它，下一个执行端在 attach 之前就会显示成【别人的结论】✗。
+            // 留着它，下一个Server服务端在 attach 之前就会显示成【别人的结论】✗。
             screenForeground = ""
             // ⭐⭐ **审批【卡片【【【也是【同一条【规矩】✗✓**（2026-09-28 加 ✓ ÷ 见 §324 ✗）——
             //   **为什么必须**：daemon ✗ 在【断开【时【会 `ApprovalBroker.cancelAll() ✗`
@@ -3734,7 +3734,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         screenshotUri = device.screenshotUri
         pendingApproval = device.pendingApproval
         agentRunning = device.agentRunning
-        // 一旦收到执行端的状态回报，「正在打开」这段就结束——
+        // 一旦收到Server服务端的状态回报，「正在打开」这段就结束——
         // 不管它报的是 running 还是 not running（都算"有回音了"）。
         if (openingAgent.isNotEmpty()) {
             status = if (device.agentRunning) "已打开 ${openingAgent}（新窗口）" else "已切到 ${openingAgent}"
@@ -3817,7 +3817,7 @@ internal class ConsoleCtx(private val pagerId: String) {
             "↓${humanBytes(down)} ↑${humanBytes(up)}" +
                 if (screen > 0) "（屏幕 ${humanBytes(screen)}）" else ""
         } ?: ""
-        // 屏幕流状态（心跳带回来 ✓）：**自适应是执行端自己做的决定** ✓，
+        // 屏幕流状态（心跳带回来 ✓）：**自适应是Server服务端自己做的决定** ✓，
         // 不说出来用户只会觉得"怎么变卡了" ✗ —— 所以这行字是"我们做了什么"的交代 ✓
         screenNote = device.screenStatus
         uploadNote = device.uploadNote
@@ -3852,7 +3852,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         //   原来条件是 `connectPhase == CONNECTING`，所以**先失败过一次、后来又连上**时
         //   （很常见：第一次码被限速锁了、隔一会儿重试成功），phase 停在 `FAILED` ⇒
         //   那个「连接失败」弹窗**永远收不掉** ✗ ——
-        //   实测截图：页面顶部已经写着「已连接」、底部写着「执行端：0.1.83 · 协议 2」，
+        //   实测截图：页面顶部已经写着「已连接」、底部写着「Server服务端：0.1.83 · 协议 2」，
         //   而中间还压着一个"连接码不对或已失效"的失败弹窗，按钮还是灰的 ✓。
         //   ⇒ 只要**当前是连上的**，就把这个弹窗收掉（不管之前是什么 phase）✓。
         if (connected && connectPhase != ConnectPhase.IDLE) {
@@ -3891,7 +3891,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 一直到自己那 12 秒看门狗到点，才统一报「连接超时」——
         // **把人往网络问题上引**。而真实原因是连接码不对/过期/用过了。
         // （实测被这么误导过：拿着过期的码连，看到的是"连接超时"。）
-        // ⭐ **执行端明确说了原因，就先用它**（2026-09-28 加）——
+        // ⭐ **Server服务端明确说了原因，就先用它**（2026-09-28 加）——
         //   它比"连接超时"有用得多，而且**跟状态时序无关**（见 DeviceSession.lastAuthError）。
         if (connectPhase == ConnectPhase.CONNECTING && device.lastAuthError.isNotEmpty()) {
             connectPhase = ConnectPhase.FAILED
@@ -3899,8 +3899,8 @@ internal class ConsoleCtx(private val pagerId: String) {
             noteConnectError(connectTarget, connectError)
         }
         // ⭐ **认证失败之后不许再自动重拨**（2026-09-28 加）——
-        //   它不是"网络抖一下"：重试一万次也不会变对，只会**一直打执行端**
-        //   （实测：一次点击之后执行端那边的"认证失败"计数从 2 涨到 4 ✗），
+        //   它不是"网络抖一下"：重试一万次也不会变对，只会**一直打Server服务端**
+        //   （实测：一次点击之后Server服务端那边的"认证失败"计数从 2 涨到 4 ✗），
         //   而且界面永远停在"重连中"，用户看不出已经没救了 ✓。
         //   关掉这个闸门 = 停下来等用户**重新输入连接码**；
         //   用户点「连接」/「重新连接」时会自己把它打开 ✓（见那两处 `autoReconnect = true`）。
@@ -3927,7 +3927,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         autoReconnect = true
         // 连接过程的**三步追踪**。留着不是为了调试方便，是为了**用户报"连不上"时能问出东西**：
         // "麻烦跑一次 `adb logcat | grep connect` 再点一次连接" —— 一眼就能看出
-        // 是端口不合法、指纹形状不对，还是已经发出去在等对端。
+        // 是端口不合法、指纹形状不对，还是已经发出去在等Server服务端。
         //
         // 这行是踩出来的：有一次"点了没反应"，我在**没有这行日志**的情况下
         // 先猜了两次代码路径、都猜错；加上它之后一次就看清了（fpLen 少了 21 个字符）。
@@ -3991,7 +3991,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 用户最需要的不是"还在试"，而是"到底行不行"。
         setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
             // ⚠️ 只在**还没有具体原因**时才说"超时" ✗ ——
-            //    否则会把执行端刚说清的那句（"连接码不对或已失效"）盖掉 ✓
+            //    否则会把Server服务端刚说清的那句（"连接码不对或已失效"）盖掉 ✓
             //    （实测 2026-09-28：用户看到的一直是"连接超时"，真实原因被冲没了）
             if (connectPhase == ConnectPhase.CONNECTING) {
                 connectPhase = ConnectPhase.FAILED
@@ -4018,7 +4018,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 重新连接某台设备。
      *
      * 先摘掉再挂上：`重新`的语义就是**把这条连接重建一遍**
-     * （可能只是网断了，也可能对端重启了）。
+     * （可能只是网断了，也可能Server服务端重启了）。
      */
     fun reconnectDevice(id: String) {
         // ⚠️ **重新连上就必须把自动重连打开** ✓✓（2026-09-26 补 ✓）：
@@ -4046,12 +4046,12 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 而真实原因是"连接码已经用掉了"。**把原因说出来**比让人猜强。
      */
     fun disconnectDevice(id: String) {
-        // **断开是不可逆的**：它会撤销这台机器的授权，之后必须回执行端
+        // **断开是不可逆的**：它会撤销这台机器的授权，之后必须回Server服务端
         // 终端取一个新连接码。所以先问一句——误触一下就得跑一趟电脑，代价太大。
         askConfirm(
             title = "断开连接？",
             // ⚠️ 措辞与下面 `status` 那句【同一口径】✓（2026-09-26 修 ✓）：
-            // 执行端用 `--pin` 启动时给的是**永久码** ✓（不过期、不轮换 ✓）⇒
+            // Server服务端用 `--pin` 启动时给的是**永久码** ✓（不过期、不轮换 ✓）⇒
             // 断开撤销的是【设备授权】，码本身没变 ✓ ⇒ 不能无条件说"去取一个新码" ✗
             //（那句只对临时码成立 ✓）。同一个事件的两句话，别只改一句 ✓。
             body = "断开后本机的授权会被撤销——下次连接需要重新确认；" +
@@ -4078,11 +4078,11 @@ internal class ConsoleCtx(private val pagerId: String) {
             AirClient.disconnectAndRevoke(id)
             if (connectTarget == id) connectPhase = ConnectPhase.IDLE
             // ⚠️⚠️ **这句原来只对【临时码】成立** ✗（2026-09-26 修 ✓）：
-            // 原文是「…下次连接要用执行端上的新连接码。」✗ —— 可执行端用 `--pin` 启动时
+            // 原文是「…下次连接要用Server服务端上的新连接码。」✗ —— 可Server服务端用 `--pin` 启动时
             // 给的是**永久码** ✓（不过期、不轮换 ✓）⇒ **断开撤销的是【设备授权】，码本身没变** ✓。
             // 实测：断开后用【同一个码】重连，直接「已授权设备」连上了 ✓ ⇒ 那句会误导用户
-            //（他会以为码变了、跑去执行端找新码 ✗）。
-            // ⇒ 改成**两种模式都成立**的说法 ✓（与 round 344 手机端那句同一个处理 ✓）。
+            //（他会以为码变了、跑去Server服务端找新码 ✗）。
+            // ⇒ 改成**两种模式都成立**的说法 ✓（与 round 344 Client客户端那句同一个处理 ✓）。
             status = "已断开，并撤销了本机授权。下次连接需要重新确认；" +
                 "如果用的是临时码，还要回Server服务端取一个新的。"
         }
@@ -4097,7 +4097,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         portText = entry.port.toString()
         pinText = entry.pin
         // ⚠️ **这一行原来漏了**：编辑一条加密连接再保存，指纹会被清空 ——
-        // 而后果是**静默退回明文**（连得上，但不再校验对方是谁）。
+        // 而后果是**静默退回明文**（连得上，但不再校验Server服务端是谁）。
         // 同一个字段我一共漏了三处读写，这是第二处。
         fpText = entry.fp
         editingEntryKey = entry.key
@@ -4156,7 +4156,7 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 而且**它没把上一次的失败状态清掉** ✗。
         //
         // 后果实测过（模拟器 ✓）：**同一个目标【第二次】收到深链时不会重连** ✗ ——
-        // 界面停在「连接失败」，而执行端日志里**一个新连接都没有** ✓
+        // 界面停在「连接失败」，而Server服务端日志里**一个新连接都没有** ✓
         //（判据：`grep '<- ListAiProfiles' daemon.log` 没有新增 ✓）。
         // 用户得自己想到去点那个「重试」按钮 ✓ ⇒ 扫码之后还得多点一下 ✓。
         //
@@ -4221,7 +4221,7 @@ internal class ConsoleCtx(private val pagerId: String) {
                 // 这个 URI 来自导出的 BROWSABLE 过滤器：任何 app、以及网页上点一下
                 // 链接都能触发它。以前是**静默连接**——连到哪台机器、带上什么连接码，
                 // 用户全程看不到，而client 端会把这台设备的稳定标识发过去、
-                // 并接受对方推来的终端与画面。连接目标是安全决定，得由人来做。
+                // 并接受Server服务端推来的终端与画面。连接目标是安全决定，得由人来做。
                 val info = parseConnectUri(uri)
                 if (info == null) {
                     status = "这条链接里的地址不合法，没有连接。"
@@ -4249,7 +4249,7 @@ internal class ConsoleCtx(private val pagerId: String) {
                     title = "连接「${info.host}:${info.port}」？",
                     body = "这个链接要你把 Client客户端连到上面那台机器。" +
                         "如果不是你自己扫的码或点的链接，就选「取消」——" +
-                        "连上之后对方能看到你的操作、也能往这台手机推内容。" +
+                        "连上之后Server服务端能看到你的操作、也能往这台手机推内容。" +
                         "（连过的机器以后不再问；要撤销就去「连接历史」里删掉那条。）",
                     confirmLabel = "连接",
                 ) {
@@ -4411,7 +4411,7 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
         }
         Text {
             attr {
-                // 对端自报的主机名（拿不到就退回地址）+ 端口 + 连接状态点
+                // Server服务端自报的主机名（拿不到就退回地址）+ 端口 + 连接状态点
                 text(
                     "${device.remoteName.ifEmpty { device.device.host }}:${device.device.port} " +
                         if (device.state == SessionState.READY) "●" else "○",
@@ -4426,7 +4426,7 @@ private fun ViewContainer<*, *>.deviceChip(device: DeviceSession, ctx: ConsoleCt
 
 /** 打开智能体芯片：这颗正在跑就高亮；点一下再开一个它。 */
     /**
-     * 智能体芯片：点一下就在执行端新开一个窗口跑它。
+     * 智能体芯片：点一下就在Server服务端新开一个窗口跑它。
      *
      * 三种状态各有明确的样子：
      * - 正在跑（currentAgent）：琥珀底 + 琥珀字
@@ -4802,7 +4802,7 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
     // 缺的只是"会话管理"。说"终端用不了"会把人吓跑。
     // ⚠️⚠️ **没有 tmux 也要把终端给出来** ✓✓（2026-09-25 修，**Windows 真机实测** ✓）：
     // 原来这里在 `!executorHasTmux` 时**只显示一整屏空状态** ✗ ——
-    // 但执行端**本来就有裸 shell 降级** ✓（`PtySession(bareShellCommand())` ✓；
+    // 但Server服务端**本来就有裸 shell 降级** ✓（`PtySession(bareShellCommand())` ✓；
     // 日志原话「没有 tmux，降级为裸 shell（无断线保持）」✓，那边注释还写着"换成裸登录 shell 就能用" ✓），
     // client 端却把这条路**堵死**了 ✗ → Windows 用户看到「没有会话可显示」✓，以为终端不能用 ✗。
     // 现在：**终端照给** ✓（裸 shell 能用 ✓），只在顶上留一句提示说清代价 ✓。
@@ -4839,7 +4839,7 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
         event {
             // 通道自己的状态（「终端已连接/已断开」）单独放，
             // 不覆盖顶栏那个连接状态——两者是两件事：
-            // 顶栏说的是「我和执行端通不通」，这条说的是「终端字节流通不通」。
+            // 顶栏说的是「我和Server服务端通不通」，这条说的是「终端字节流通不通」。
             status {
                 ctx.terminalStatus = it
                 // ⭐⭐ **终端【自己【说"键盘【归【我" ⇒ 焦点【就【改【回【终端** ✓✓（2026-09-28 加 ✓ ÷ 见 §314 ✗）——
@@ -4866,7 +4866,7 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
  * 终端解释不了的东西（GUI 弹窗）看这里。
  */
 private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = false) {
-    // 执行端没有桌面 → **不要挂 AirScreen**（那会白开一条通道然后一直空着），
+    // Server服务端没有桌面 → **不要挂 AirScreen**（那会白开一条通道然后一直空着），
     // 直接画一块说明。
     //
     // 为什么不画"一块灰"了事：用户看到的会是"这个功能坏了"，
@@ -4884,15 +4884,15 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
     // **有桌面，但对面采不到画面。**
     //
     // 实测（2026-09-22，连一台真 Windows）：屏幕视图就是一块**纯黑**，
-    // 手机端一句解释都没有 —— 用户只会以为连坏了 ✗。
-    // 真相是那台机器上的执行端跑在**会话 0**（从 SSH / 服务启动时就在那儿），
+    // Client客户端一句解释都没有 —— 用户只会以为连坏了 ✗。
+    // 真相是那台机器上的Server服务端跑在**会话 0**（从 SSH / 服务启动时就在那儿），
     // 那里 `Robot` 能创建成功，但采到的桌面是空的。
     vif({ ctx.executorHasDesktop && ctx.executorScreenBlank }) {
         noScreenPane(
             ctx,
             gapRight,
             // ⚠️ 这里**不能**说"给它装个图形界面" —— 这台机器**有**桌面 ✗。
-            // 真因是执行端跑在服务/SSH 会话里（那种会话里看不到桌面）。
+            // 真因是Server服务端跑在服务/SSH 会话里（那种会话里看不到桌面）。
             title = "有桌面，但看不到画面",
             body = "Server服务端多半跑在服务或 SSH 会话里 —— 那种会话里看不到桌面。",
             hint = "想看到画面：在那台机器的桌面上直接启动Server服务端",
@@ -4926,8 +4926,8 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
         vif({ ctx.screenThrift }) { screenView(ctx, gapRight, thrift = true) }
     }
     vif({ ctx.executorHasDesktop && !ctx.executorScreenBlank && screenCenterOf(ctx) != null }) {
-        // 判据全部来自**执行端**与**通道自己** ✓（[ScreenCenterHint.forScreen] 有单测 ✓）——
-        // App 不自己编原因 ✗（编了就会跟执行端说的不一样 ✓）。
+        // 判据全部来自**Server服务端**与**通道自己** ✓（[ScreenCenterHint.forScreen] 有单测 ✓）——
+        // App 不自己编原因 ✗（编了就会跟Server服务端说的不一样 ✓）。
         val center = screenCenterOf(ctx)!!
         noScreenPane(
             ctx,
@@ -4989,7 +4989,7 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
                 quality("normal")
             }
         }
-        // 拿住控件引用：缺「辅助功能」时要请它去**执行端**打开那一页设置
+        // 拿住控件引用：缺「辅助功能」时要请它去**Server服务端**打开那一页设置
         // （开关在那台电脑上，手机这边做什么都没用）。做法同 `terminalRef`。
         ref {
             ctx.screenRef = it
@@ -4997,7 +4997,7 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             it.view?.setInputMode(ctx.screenCursor)
             // ⭐⭐ **进屏幕视图就开始"等第一帧"的计时** ✓✓（2026-09-29 加 ✓）——
             // 为什么必须在**这里**起：用户报的那个洞正是"**连上了、画面空白、一句解释都没有**" ✗✓，
-            // 而执行端那边的看门狗**只在见过帧之后**才会开火 ✗（`lastFrameAtMs > 0` ✓）
+            // 而Server服务端那边的看门狗**只在见过帧之后**才会开火 ✗（`lastFrameAtMs > 0` ✓）
             // ⇒ 一帧都没来过的情况**没有任何人会说话** ✗。
             // 判据（[ScreenCenterHint.FIRST_FRAME_MS] ✓）：等够时间还没见到帧 ⇒ 正中那块自会盖上 ✓。
             ctx.awaitFirstFrame()
@@ -5029,7 +5029,7 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
                 }
             }
 
-            // 能不能点、能不能打字、缺什么 —— 执行端 attach 时推过来的。
+            // 能不能点、能不能打字、缺什么 —— Server服务端 attach 时推过来的。
             input {
                 ctx.screenCanClick = it.canClick
                 ctx.screenClickReason = it.clickReason
@@ -5046,7 +5046,7 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
 }
 
 /**
- * 「这个执行端没有桌面」的说明面板。
+ * 「这个Server服务端没有桌面」的说明面板。
  *
  * 三件事说清：**为什么没有**、**什么还能用**、**想看得见该怎么办**。
  * 只写"不可用"是没用的 —— 用户需要知道往哪走。
@@ -5130,7 +5130,7 @@ private fun ViewContainer<*, *>.noScreenPane(
 }
 
 /**
- * 「这台执行端没有 tmux」的说明面板。
+ * 「这台Server服务端没有 tmux」的说明面板。
  *
  * 跟 [noDesktopPane] 一样：**说清是什么、影响什么、不影响什么、怎么办**。
  *
@@ -5189,7 +5189,7 @@ private fun ViewContainer<*, *>.noTmuxPane(ctx: ConsoleCtx, gapRight: Boolean) {
                 // 而 Windows 上根本没有 apt ✗。**给一条敲不通的命令，比不说更糟** ——
                 // 用户会照着敲、拿到"不是内部或外部命令"，然后怀疑整套东西坏了。
                 //
-                // 正确的做法是**让执行端说**：它启动横幅里那段「环境自检」本来就是
+                // 正确的做法是**让Server服务端说**：它启动横幅里那段「环境自检」本来就是
                 // **按平台**给的（macOS brew / Debian apt / Windows 走 WSL，见 Preflight.kt）。
                 // 手机这边只说"去哪看"，不替对面猜它是哪个系统。
                 text("想用会话：在这台机器上装 tmux")
@@ -5217,11 +5217,11 @@ private fun ViewContainer<*, *>.noTmuxPane(ctx: ConsoleCtx, gapRight: Boolean) {
  * 要看真实值点「修改」，那时它才出现在表单里。
  */
 /**
- * 判定与执行端的版本兼容性。空串＝没问题。
+ * 判定与Server服务端的版本兼容性。空串＝没问题。
  *
- * 两端能独立升级，错配是常态而不是异常，所以要把话说清楚：
- * 1. 本 App 的协议**低于**执行端要求的下限 → 必须升级 App（继续用会出错）
- * 2. 执行端的协议**高于**本 App 认识的 → 执行端较新，建议升级 App
+ * 两边能独立升级，错配是常态而不是异常，所以要把话说清楚：
+ * 1. 本 App 的协议**低于**Server服务端要求的下限 → 必须升级 App（继续用会出错）
+ * 2. Server服务端的协议**高于**本 App 认识的 → Server服务端较新，建议升级 App
  * 3. 其余 → 没问题（能力协商会处理细节差异）
  */
 private fun compatOf(caps: Capabilities?): String {
@@ -5628,7 +5628,7 @@ private fun ViewContainer<*, *>.acpStatusBar(ctx: ConsoleCtx, st: AcpState?) {
             vif({ (ctx.acpLastStop ?: "").isNotEmpty() }) {
                 Text {
                     attr {
-                        // stopReason 是**对端说的**：refusal / cancelled / max_tokens
+                        // stopReason 是**Server服务端说的**：refusal / cancelled / max_tokens
                         // 是完全不同的事，用户该看到的也不同
                         text("上一轮：${acpStopLabel(ctx.acpLastStop ?: "")}")
                         fontSize(Ds.Type.caption)
@@ -5812,12 +5812,12 @@ data class PendingImage(val dataBase64: String, val mimeType: String, val label:
  * 抽成纯函数 ✓：能单测 ✓，也就不必靠运气 ✓。
  */
 object ScreenCaptureHint {
-    /** 那行提示该不该出现 ✓：确实采不到、**而且执行端给了原因** ✓（没原因就别吓唬人 ✗）。 */
+    /** 那行提示该不该出现 ✓：确实采不到、**而且Server服务端给了原因** ✓（没原因就别吓唬人 ✗）。 */
     fun shouldShowHint(canCapture: Boolean, reason: String): Boolean =
         !canCapture && reason.isNotBlank()
 
     // ⚠️ **`shouldShowButton` 已删除** ✓（2026-09-25 按用户要求 ✗✓）：
-    // 手机端不再给"去开权限"这种入口 ✓（理由：开关在**那台电脑**上 ✓，手机给了就是语义错误 ✗），
+    // Client客户端不再给"去开权限"这种入口 ✓（理由：开关在**那台电脑**上 ✓，手机给了就是语义错误 ✗），
     // 所以"按钮该不该出现"这个问题**不存在了** ✓。留着它就是**死代码** ✗ —— 删掉 ✓，
     // 连同它那 3 条用例一起 ✓（见 `ScreenCaptureHintTest` 的注释 ✓）。
 
@@ -5887,16 +5887,16 @@ object TopBarNote {
  * 原来"采不到"的说明在**控制面板里**那行 11px 小字 ✗（[ScreenCaptureHint] ✓）——
  * 而用户是**看着画面那块空白**在纳闷 ✓，不会去翻面板 ✗。反馈要出现在**用户正盯着的地方** ✓。
  *
- * ## 三种"没画面"要分开说 ✓（判据来自执行端 ＋ 通道自己 ✓，都不猜 ✓）
+ * ## 三种"没画面"要分开说 ✓（判据来自Server服务端 ＋ 通道自己 ✓，都不猜 ✓）
  *
  * | 情况 | 判据 | 说什么 |
  * |---|---|---|
- * | 执行端明说采不到 | `canCapture=false` ＋ 它给的原因 | 原因原话（里面就有那个权限的路径 ✓） |
+ * | Server服务端明说采不到 | `canCapture=false` ＋ 它给的原因 | 原因原话（里面就有那个权限的路径 ✓） |
  * | 通道没连上 / 卡住 | 通道自己报的话 | 那句话（更具体 ✓）＋ 一条动作 ✓ |
  * | 通道说是通的、却一帧没来 | 连上后等了 [FIRST_FRAME_MS] 还没见到帧 | ⚠️ **这才是"什么提示都没有"的那种** ✗✓（用户报的就是它 ✓） |
  *
- * ⚠️ **平台差异由执行端负责** ✓（`explainCaptureCode` 里就分着 macOS 与别的平台 ✓）——
- * App 只负责**把它的话显示在正确的地方** ✓，不自己编一套（编了就会跟执行端说的不一样 ✗）。
+ * ⚠️ **平台差异由Server服务端负责** ✓（`explainCaptureCode` 里就分着 macOS 与别的平台 ✓）——
+ * App 只负责**把它的话显示在正确的地方** ✓，不自己编一套（编了就会跟Server服务端说的不一样 ✗）。
  */
 data class ScreenCenter(
     val title: String,
@@ -5918,7 +5918,7 @@ object ScreenCenterHint {
     /**
      * 连上之后等这么久还没见到**一帧**，就说"画面还没来"（毫秒 ✓）。
      *
-     * 取 8 秒的理由 ✓：执行端那条链要 attach → 采集 → 编码 → 分块发 ✓，
+     * 取 8 秒的理由 ✓：Server服务端那条链要 attach → 采集 → 编码 → 分块发 ✓，
      * 真机实测首帧通常在 **1~2 秒**内到 ✓（慢网络下更久 ✓）；
      * 8 秒已经远超"正常"，又不至于让用户对着空白干等太久 ✓。
      */
@@ -5927,8 +5927,8 @@ object ScreenCenterHint {
     /**
      * 该不该盖一块说明；`null` = 不用盖（有画面 / 还没到该说话的时候 ✓）。
      *
-     * @param canCapture 执行端说它能不能采集 ✓（`false` = 它自己说采不到 ✓）
-     * @param captureReason 采不到时执行端给的原话 ✓（**平台相关**，直接显示 ✓）
+     * @param canCapture Server服务端说它能不能采集 ✓（`false` = 它自己说采不到 ✓）
+     * @param captureReason 采不到时Server服务端给的原话 ✓（**平台相关**，直接显示 ✓）
      * @param channelNote 屏幕通道自己报的话 ✓（`屏幕连接失败：…` / `画面卡住了…` ✓）
      * @param waitedLongEnough 从进屏幕视图起，是否已经超过 [FIRST_FRAME_MS] ✓
      */
@@ -5938,7 +5938,7 @@ object ScreenCenterHint {
         channelNote: String,
         waitedLongEnough: Boolean,
     ): ScreenCenter? {
-        // ① 执行端**明说**采不到 ⇒ 立刻说，别让用户等 ✓
+        // ① Server服务端**明说**采不到 ⇒ 立刻说，别让用户等 ✓
         if (!canCapture) {
             return ScreenCenter(
                 title = "画面出不来",
@@ -5973,16 +5973,16 @@ object ScreenCenterHint {
         note.startsWith("屏幕连接失败") || note.startsWith("屏幕已断开") || note.startsWith("画面卡住了")
 
     /**
-     * **把执行端那句话里的 markdown 记号去掉** ✓✓（2026-09-29 加，扫描器逼出来的 ✓）。
+     * **把Server服务端那句话里的 markdown 记号去掉** ✓✓（2026-09-29 加，扫描器逼出来的 ✓）。
      *
-     * 为什么必须去 ✗：执行端那些原因串是**写给文档和日志**的 ✓ ——
+     * 为什么必须去 ✗：Server服务端那些原因串是**写给文档和日志**的 ✓ ——
      * `explainCaptureCode` 里就写着 `**没有「屏幕录制」权限**` ✓（在日志里读着很醒目 ✓）。
      * 而**手机界面不认 markdown** ✗ ⇒ 原样贴过去，用户看到的是
-     * 「给完权限**要重启执行端**才生效」✗✓ —— 星号就那么明晃晃地摆在屏幕上 ✗。
+     * 「给完权限**要重启Server服务端**才生效」✗✓ —— 星号就那么明晃晃地摆在屏幕上 ✗。
      *
      * ⚠️ 这条规矩在本仓**早就有** ✓（`publish-public.sh` 的发布闸里有一道
      * "UI 文案不许有 markdown 星号" ✓，扫描器一跑就把我这行抓出来了 ✓✓）——
-     * 这次是**跨进程**的那种情形：**文案的产地**（执行端日志）与**消费地**（手机屏幕）
+     * 这次是**跨进程**的那种情形：**文案的产地**（Server服务端日志）与**消费地**（手机屏幕）
      * 不是同一个 ✓ ⇒ 只能在**显示前**统一清一遍 ✓。
      */
     // ⚠️ 用**正则**而不是字面量 ✗✓：这个函数的存在本身就是为了去掉那两个星号 ✓，
@@ -6199,7 +6199,7 @@ private fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
                     //   **而【第一【个【字【就【会【把它【纠正【过来 ✓**（**实测【判据【见 §313 ✗ ✓**）✓。
                     ctx.noteFocus("transcript")
                     ctx.acpDraft = it.text
-                    // 每打一个字就搜一次：搜索是**执行端本地**的（codex 自带索引），
+                    // 每打一个字就搜一次：搜索是**Server服务端本地**的（codex 自带索引），
                     // 一个来回几毫秒；而"打完再按个键才搜"会让人以为没这个功能。
                     // `atQuery` 判"现在到底在不在补全"（纯函数，单测钉着）：
                     // 不在补全时传空串 → 界面侧直接清候选，不用等一个来回。
@@ -6797,12 +6797,12 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
 private fun friendlyConnectError(raw: String): String = when {
     // ⚠️ **必须排在"连接被掐断"那条前面。**
     //
-    // 实测踩到：证书不匹配时client 端看到的就是"连接被对端掐断"，于是命中了下面那条
+    // 实测踩到：证书不匹配时client 端看到的就是"连接被Server服务端掐断"，于是命中了下面那条
     // "连接码不对" —— 用户被引导去终端抄新码，**而那完全没用**（问题在证书）。
     // 一个安全事件被误报成"码过期"，是这个映射表里最坏的一种错。
     raw.contains("E_CERT_CHANGED") ->
         raw.substringAfter("E_CERT_CHANGED:")
-    // 执行端拒绝时，client 端**可能只看到"连接被掐断"**（帧还没读到就断了）——
+    // Server服务端拒绝时，client 端**可能只看到"连接被掐断"**（帧还没读到就断了）——
     // 所以这两个信号都指向"码的问题"。不给用户看原始异常字符串：
     // `Failed to parse HTTP response: the server prematurely closed the connection`
     // 这种话对用户没有任何信息量。
@@ -6811,19 +6811,19 @@ private fun friendlyConnectError(raw: String): String = when {
         raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ->
         "连接码不对，或者已经失效。\n\n" +
             // ⚠️⚠️ **这里【不能写死"3 分钟自动换一次"】** ✗✗（2026-09-26 修 ✓）：
-            // 执行端用 `--pin` 启动时给的是**永久码** ✓（不过期、不轮换、用多少次都不作废），
+            // Server服务端用 `--pin` 启动时给的是**永久码** ✓（不过期、不轮换、用多少次都不作废），
             // 只有**不带 `--pin`** 时才是真正的临时码 ✓（3 分钟过期、用一次作废）。
             // 两种模式都可能遇到 ⇒ 这句话必须【两种模式下都成立】才行 ✓。
             // 同理后面那句"按一下回车可以立刻换一个新的"也只对临时码成立 ✗
             //（永久码时按回车不换码 ✓ —— 见 `Main.kt` 的 `if (!pin.isFixed) pin.refresh()`）。
-            // 实测：执行端跑 `--pin 1808` 时，用错码连它会弹出"3 分钟自动换一次"，与事实不符 ✗。
+            // 实测：Server服务端跑 `--pin 1808` 时，用错码连它会弹出"3 分钟自动换一次"，与事实不符 ✗。
             "以【Server服务端窗口里最新显示的那个】为准。\n\n" +
             "去看你启动Server服务端的那个终端窗口——最新那串就显示在里面" +
             "（图省事就直接扫它上面的二维码）。\n" +
             "如果它是临时码，在那个窗口里按一下回车就会换一个新的。"
     // 等待server 端批准 —— 这条**必须说清"现在该去做什么"**。
     //
-    // 用户此时看到的是"连不上"，而真实情况是：**请求已经送到执行端了，
+    // 用户此时看到的是"连不上"，而真实情况是：**请求已经送到Server服务端了，
     // 就差有人在那台机器上点一下「同意」**。不说清的话，
     // 用户会以为是自己地址填错了，然后反复改地址 ✗
     raw.contains("E_NOT_TRUSTED") || raw.contains("没有确认") || raw.contains("已被拒绝") ->
@@ -7146,7 +7146,7 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
  * 你所有终端打不开。所以那类操作只在server 端本地做
  * （见 docs/setup-and-tools.md §1.2）。
  *
- * 移动端在这里的职责是：**看见有哪些、选一个启动**。
+ * Client客户端在这里的职责是：**看见有哪些、选一个启动**。
  *
  * ## 点一下做了什么
  *
@@ -7288,7 +7288,7 @@ private fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCtx
         // ⚠️ **只对已连接的设备显示**：档案列表是server 端连上之后推过来的，
         // 没连上时它一定是空的——摆一个点了没反应的按钮比不摆更差。
         //
-        // 移动端在这里**只读、只选**：写档案（生成配置、改 .zshrc）权限太敏感，
+        // Client客户端在这里**只读、只选**：写档案（生成配置、改 .zshrc）权限太敏感，
         // 只能在server 端本地做（见 docs/setup-and-tools.md §1.2）。
         vif({ device.state == SessionState.READY }) {
             View {
@@ -7796,7 +7796,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 ) { ctx.pinText = it }
 
                 // 指纹是**可选**的：留空就是明文连接（局域网/回环下够用）。
-                // 但手输这条路上原来**根本没有这一栏** —— 于是想连一个开了加密的执行端时，
+                // 但手输这条路上原来**根本没有这一栏** —— 于是想连一个开了加密的Server服务端时，
                 // 只能明文打到它的 TLS 端口上，表现成"连不上"，而原因极难看出来。
                 labeledField(
                     title = "证书指纹（可选）",
@@ -7899,7 +7899,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 View { attr { height(96f) } }
             }
 
-            // ── 当前连着的执行端 ──
+            // ── 当前连着的Server服务端 ──
             // 放在连接区：它是**连接**的状态，跟"我连过哪些机器"是一类东西。
             // ⚠️ 它**必须在 vif({ connSectionOpen }) 之外**。
             //
@@ -7927,7 +7927,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 Text {
                     attr {
                         // 实测：这个按钮孤零零悬着，没说它更新的是什么 ✗
-                        // （上方「版本」区放的是**执行端**的版本 ⇒ 更容易误会 ✓）
+                        // （上方「版本」区放的是**Server服务端**的版本 ⇒ 更容易误会 ✓）
                         text("看看 App 有没有新版：")
                         fontSize(11f)
                         color(Ds.Color2.textDim)
@@ -7968,8 +7968,8 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // 只给一个的话，另一半用户会觉得"这是个只在国内发的野包"。
             //
             // ⚠️ **标题原来只写「安装包下载地址」** —— 而"哪个包"恰恰是新用户最需要知道的：
-            // 他刚装好手机 App，下一步要去**电脑上装执行端**，而那两个页面里
-            // 既有执行端的包、也有手机 App 的新版本。写清楚"两个都在这"，
+            // 他刚装好手机 App，下一步要去**电脑上装Server服务端**，而那两个页面里
+            // 既有Server服务端的包、也有手机 App 的新版本。写清楚"两个都在这"，
             // 他就不必猜、也不必去别处找。（原来那行还是全屏最小的字号，等于没说 ✗）
             Text {
                 attr {

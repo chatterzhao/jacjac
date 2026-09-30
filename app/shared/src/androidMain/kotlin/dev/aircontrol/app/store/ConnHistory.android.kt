@@ -102,7 +102,7 @@ actual fun loadOrCreateDeviceId(): String {
  * （应用沙箱 + `allowBackup="false"`，云备份和别的应用都拿不到）。
  *
  * 它确实比 PIN 更值钱（长期有效），但它也**更长、不可枚举**，
- * 而且撤销只要在执行端删掉记录或手机上手工断一次。
+ * 而且撤销只要在Server服务端删掉记录或手机上手工断一次。
  * 要更强的话下一步是把整个 prefs 用 Keystore 加一层——那是独立的活。
  */
 actual fun loadDeviceToken(key: String): String {

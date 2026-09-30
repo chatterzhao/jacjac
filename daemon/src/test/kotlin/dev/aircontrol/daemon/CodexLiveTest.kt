@@ -24,7 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * **真机取证**：codex `app-server` 到底会不会向客户端要审批、我们的答复它认不认。
+ * **真机取证**：codex `app-server` 到底会不会向Client客户端要审批、我们的答复它认不认。
  *
  * ## 为什么必须真跑一遍
  *
@@ -48,7 +48,7 @@ class CodexLiveTest {
      * 全流程：握手 → 开 thread → 起一轮 → **它来问审批** → 我们答 accept → 这一轮继续。
      */
     @Test
-    fun `codex 向客户端要命令审批并接受 accept`() = runBlocking {
+    fun `codex 向Client客户端要命令审批并接受 accept`() = runBlocking {
         if (System.getenv("AIRCONTROL_LIVE_AGENT") != "1") {
             println("[skip] 真实 codex 默认不跑（起别人的 CLI，启动耗时不受控）。开：AIRCONTROL_LIVE_AGENT=1")
             return@runBlocking
@@ -68,7 +68,7 @@ class CodexLiveTest {
         // 通知从头就抄下来：审批没出现时，**"它到底干了什么"**只能从通知里看
         val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
         val peer = JsonRpcPeer(transport, scope) { request ->
-            println("[带外] 收到服务端请求：method=${request.method}")
+            println("[带外] 收到Server服务端请求：method=${request.method}")
             println("[带外]   params=${request.params}")
             approvals.put(request)
             // 先回一个"拒绝"，后面再单独验 accept —— 这里只证明**我们能答、它认**
@@ -149,8 +149,8 @@ class CodexLiveTest {
             }
             assertTrue(
                 approval != null,
-                "codex 没有向客户端要审批 —— 要么 approvalPolicy 没生效，要么审批挂在别的方法上 " +
-                    "（本次收到的服务端请求数=${peer.serverRequestCount}，通知 ${seen.size} 条）",
+                "codex 没有向Client客户端要审批 —— 要么 approvalPolicy 没生效，要么审批挂在别的方法上 " +
+                    "（本次收到的Server服务端请求数=${peer.serverRequestCount}，通知 ${seen.size} 条）",
             )
             val params = approval.params.jsonObject
             println("[带外] ★ 审批内容：command=${params["command"]}")
@@ -165,7 +165,7 @@ class CodexLiveTest {
             }
             println("[带外] 这一轮结束时共 ${seen.size} 条通知，最后 12 条：")
             seen.takeLast(12).forEach { println("[带外]   · $it") }
-            println("[带外] 服务端请求总数=${peer.serverRequestCount}（审批走的就是这条路）")
+            println("[带外] Server服务端请求总数=${peer.serverRequestCount}（审批走的就是这条路）")
         } finally {
             printer.cancel()
             peer.close()

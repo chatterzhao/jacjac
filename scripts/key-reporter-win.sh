@@ -1,11 +1,11 @@
 #!/bin/bash
-# 「按键」的**目标端**记录器（Windows 版）：跑在一个终端窗口里，
+# 「按键」的**Client客户端**记录器（Windows 版）：跑在一个终端窗口里，
 # 把从 stdin 收到的每个字节立刻写进输出文件。
 #
 # 与 macOS/Linux 那份 `key-reporter.sh` 的**唯一区别**只是输出路径与解释器名字：
 #   * macOS：/usr/bin/python3 + /tmp/ac-key-out.txt
 #   * Windows：python（PATH 里那个）+ 用户目录下的文件
-# 判据本身不变 —— **目标端自己报出来的字节**，不是"执行端说它发了"。
+# 判据本身不变 —— **Client客户端自己报出来的字节**，不是"Server服务端说它发了"。
 #
 # ⚠️ 必须 `stty raw -echo`：不然 tty 是行缓冲的，TAB / 方向键要等到回车才送进来 ——
 # 那样"按了没反应"和"键没到"就分不清了 ✗。

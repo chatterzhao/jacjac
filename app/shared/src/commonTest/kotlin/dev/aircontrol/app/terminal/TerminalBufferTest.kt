@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
  * · 而 Android 那边靠 Termux、iOS 这边自己写 ✓ ⇒ **同一件事两个真相** ✓。
  *
  * ⇒ 收进 `commonMain` 之后 ✓，这个文件就是**唯一的那份判据** ✓：
- * 以后谁改这两端，这四条会一起红 ✓。
+ * 以后谁改这两边，这四条会一起红 ✓。
  */
 class TerminalBufferTest {
 

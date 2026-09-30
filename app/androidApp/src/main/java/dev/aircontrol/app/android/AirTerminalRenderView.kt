@@ -266,7 +266,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
      * t1  /ws 那边server 端点头 → 发来 paired{token} → Kuikly 把 token 这个 prop 设下来 ✓
      * t2  → 本该拿令牌重连 /term ✓，可"地址没变" → 被判成"同一条连接" → **直接早退** ✗
      * ```
-     * 用户看到的就是**「已连接」+ 永远空白的终端** ✓（真机实测：执行端那边一条 `/term` 日志都没有 ✓）。
+     * 用户看到的就是**「已连接」+ 永远空白的终端** ✓（真机实测：Server服务端那边一条 `/term` 日志都没有 ✓）。
      * 把凭据也算进身份 ✓，t1 那一步就自然触发重连 ✓。
      */
     private fun connectionKey(endpoint: String): String = "$endpoint|pin=$pin|token=$token"
@@ -280,12 +280,12 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
      * 这里踩过坑：原来只有 `pin` 触发，于是当 Kuikly 把属性**按别的顺序**传下来
      * （比如 pin 先到、host 还没到），这一次调用会因 host 为空**早退**，
      * 而之后再也没人叫它 —— 表现成"已连接但终端一直空白"，
-     * 且执行端那边**一条 /term 日志都没有**（实测）。
+     * 且Server服务端那边**一条 /term 日志都没有**（实测）。
      *
      * 每个分支都调一遍，顺序就无所谓了；[maybeConnect] 自己是幂等的。
      */
     private fun maybeConnect() {
-        // ⚠️ **探针**：终端空白那个问题（"已连接但终端一片空白、执行端一条 /term 都没有"）
+        // ⚠️ **探针**：终端空白那个问题（"已连接但终端一片空白、Server服务端一条 /term 都没有"）
         // 是**间歇性**的 ✓，靠肉眼复现很难。这两条 `Log.d` 把"早退"的两个出口说清楚，
         // 出问题时 `adb logcat -s AirTerminalDiag` 一眼就知道卡在哪个条件上 ✓。
         //
@@ -394,15 +394,15 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             } finally {
                 // ⚠️ **必须把"我以为还连着"清掉。**
                 //
-                // 这里是**执行端重启之后终端永远空白**的真因 ✓：
+                // 这里是**Server服务端重启之后终端永远空白**的真因 ✓：
                 // `connect()` 一开始就乐观地 `connected = true`，而**两个出口都没把它还原** ✗
                 // → 之后每次 `maybeConnect()` 都命中"endpoint 没变 && 已连接"这条 → **直接早退**
-                // → **再也不会重新 attach**（执行端那边一条 `/term` 日志都没有）。
+                // → **再也不会重新 attach**（Server服务端那边一条 `/term` 日志都没有）。
                 //
                 // 为什么难复现 ✓：重启 **App** 时视图是新的（`connected = false`）→ 一切正常 ✓；
-                // 只有**执行端先死、后活**这条序列才会踩到 —— 我头几轮重复了 10 次"重启 App"，
+                // 只有**Server服务端先死、后活**这条序列才会踩到 —— 我头几轮重复了 10 次"重启 App"，
                 // 一次都没复现，就是没走这条序列 ✓。
-                // ⚠️⚠️ **条件原来写反了** ✗✓（2026-09-26 修 ✓）—— 这是"执行端重启后终端永远空白"的
+                // ⚠️⚠️ **条件原来写反了** ✗✓（2026-09-26 修 ✓）—— 这是"Server服务端重启后终端永远空白"的
                 // **另一半真因** ✓：`scopeActive()` 的语义是「**当前 scope 还是我这次 launch 用的那个**」
                 // （即"没被更新的连接顶替"✓）。原来写 `if (!scopeActive())` ✗ ⇒ **只在被顶替之后才清理** ✓，
                 // 而**正常的 socket 断开**（还是当前连接 ✓）**反而不清理** ✗✗ ⇒ `connected` 永远停在 true
@@ -424,7 +424,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                     // props 都已经设过了，Kuikly 不会再推一遍 ✓。
                     //
                     // 症状（真机实测 ✓）：App 显示「已连接 · 通用终端」✓，终端一片空白 ✗，
-                    // 而执行端那边**一条 `/term` 日志都没有** ✓。
+                    // 而Server服务端那边**一条 `/term` 日志都没有** ✓。
                     // 补这一句之后：失败收尾时发现"想要的凭据 ≠ 刚试过的凭据" → 立刻重连 ✓。
                     val wanted = connectionKey(endpoint)
                     connected = false
@@ -437,7 +437,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                     }
                 }
                 // ⚠️ **清理之后必须主动重试** ✓✓：光清理还不够 —— `maybeConnect()` 只在 Kuikly 重跑
-                // `attr{}` 设 prop 时才被调用 ✓，而**执行端重启并不会触发它** ✗ ⇒ 不重试就还是连不上 ✓。
+                // `attr{}` 设 prop 时才被调用 ✓，而**Server服务端重启并不会触发它** ✗ ⇒ 不重试就还是连不上 ✓。
                 // 用固定间隔（够便宜 ✓）；视图已销毁就不再重试 ✓。
                 val v = this@AirTerminalRenderView      // ⚠️ 这里在协程作用域里，`this` 不是 View ✓
                 v.postDelayed(object : Runnable {
@@ -826,7 +826,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         /**
          * 目标列数：终端里公认舒服的宽度。字号由它反推（见 [onSizeChanged]），
          * 所以这个值直接决定"一屏像不像终端"。
-         * 80 是经典终端宽度，但手机上会小到看不清；40 是移动端的常用折中。
+         * 80 是经典终端宽度，但手机上会小到看不清；40 是Client客户端的常用折中。
          */
         const val TARGET_COLS = 40f
 

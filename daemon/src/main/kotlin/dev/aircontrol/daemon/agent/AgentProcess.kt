@@ -45,12 +45,12 @@ class AgentProcess private constructor(
      * 把 stderr 收下来 —— **不然它就是个黑洞** ✗✓。
      *
      * 为什么值得有（2026-09-24 真机踩到 ✓）：在手机上打开 Gemini 的结构化会话时，
-     * 执行端只打了"打开 -> gemini"就**再没有任何输出** ✗（既不报状态也不报错 ✓），
+     * Server服务端只打了"打开 -> gemini"就**再没有任何输出** ✗（既不报状态也不报错 ✓），
      * 我盯着日志看了半天也判断不出"是在慢慢启动、还是已经死了" ✗。
      * 而 gemini 真正想说的话（"要登录" / "NODE_OPTIONS 不对" / 段错误）全在 **stderr** 上 ✓ ——
      * 它早就被读成一个通道了 ✓，但**没有任何人消费** ✗。
      *
-     * 现在：① 每行都带标签打进执行端日志 ✓（限流，见 [LOG_LIMIT] ✓）；
+     * 现在：① 每行都带标签打进Server服务端日志 ✓（限流，见 [LOG_LIMIT] ✓）；
      * ② 留**最后几行**在 [tail] 里 ✓ → 握手失败时把它拼进错误信息 ✓✓，
      * 用户看到的就是"agent 自己说的原因" ✓，而不是干巴巴一句"启动失败" ✗。
      */
@@ -136,7 +136,7 @@ class AgentProcess private constructor(
             // ⚠️⚠️ **Windows 上要先把"垫片"包进解释器** ✗✓（2026-09-26 修 ✓，真机踩到 ✓）：
             // Scoop / npm 装的 CLI 全是 `.cmd` + `.ps1` 垫片 ✓（`codex.cmd` ✓、`opencode.ps1` ✓ …）——
             // 而这两种 `ProcessBuilder` **都起不来** ✗（抛"不是有效的 Win32 应用程序" ✓）。
-            // 真机表现：手机上点「Codex」→ 执行端只打一句"打开 -> codex" ✓ → **然后什么都没有** ✗
+            // 真机表现：手机上点「Codex」→ Server服务端只打一句"打开 -> codex" ✓ → **然后什么都没有** ✗
             //（会话清单一直空着 ✓ —— 我就是追这个空清单追出来的 ✓）。
             // 见 [CommandLookup.toSpawnCommand] ✓。
             // ⚠️⚠️ **两步都要做，少一步都不行** ✗✓（2026-09-27 补齐 ✓，真机踩到 ✓）：
@@ -154,7 +154,7 @@ class AgentProcess private constructor(
             // ⚠️⚠️ **必须扫【扩展后的】PATH** ✗✓（2026-09-27 修 ✓）—— 这是那个
             // "起了进程却不回话"的真根因 ✓：
             //
-            // 执行端被 launchd / ssh / 计划任务拉起时，`PATH` 里**没有用户级安装目录**
+            // Server服务端被 launchd / ssh / 计划任务拉起时，`PATH` 里**没有用户级安装目录**
             // （`~/.opencode/bin` / `~/.local/bin` / `~/.bun/bin` / nvm 那些 ✓）。
             // 于是 `find("opencode")` **返回 null** ⇒ 兜底成**裸名字** ✗ ⇒
             // `ProcessBuilder(["opencode", "acp"])` ⇒ `start()` 抛
@@ -162,7 +162,7 @@ class AgentProcess private constructor(
             // ⇒ 而异常**冒到上层**，日志里只剩前一句"起进程" ✓，
             // **表现就是"点了没反应、进程表里也看不到"** ✗。
             //
-            // 实测（复现执行端的环境 ✓）：
+            // 实测（复现Server服务端的环境 ✓）：
             //   env -i PATH=<窄 PATH> sh -c 'opencode acp'  ⇒  command not found，退出码 127
             // 而 `opencode` 是**原生二进制**（Mach-O arm64 ✓），装在 `~/.opencode/bin` ✓。
             //
@@ -181,7 +181,7 @@ class AgentProcess private constructor(
             // 这是 §103 那个 bug 的**另一半** ✗：
             //
             // §103 修的是"**我们**找不到 CLI"（用 `augmentedPath()` 去查 ✓）；
-            // 而**子进程继承的 `PATH` 还是执行端自己那份（窄的）** ✗ ⇒
+            // 而**子进程继承的 `PATH` 还是Server服务端自己那份（窄的）** ✗ ⇒
             // 我们**找得到** `qwen` ✓，**而 `qwen` 自己找不到 `node`** ✗。
             //
             // 实测（真机日志 ✓）：

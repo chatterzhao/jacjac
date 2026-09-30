@@ -37,7 +37,7 @@ class WinInjectProbeTest {
                     // ⚠️ **必须先读一帧** ✗✓（2026-09-25 修）：原来只发不读 ✓ →
                     // 连接其实失败也**不会抛** ✗（Ktor 的错误常常要读到才冒出来 ✓）——
                     // 那就是"看起来成功了" ✓，正是这个项目最忌讳的 ✓。
-                    // 而且这一帧正好把执行端的**能力位**带回来 ✓：能区分"没授权"和"被 UIPI 吃了" ✓✓。
+                    // 而且这一帧正好把Server服务端的**能力位**带回来 ✓：能区分"没授权"和"被 UIPI 吃了" ✓✓。
                     withTimeoutOrNull(8_000) {
                         for (f in s.incoming) {
                             val text = (f as? Frame.Text)?.readText() ?: continue

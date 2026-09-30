@@ -1,6 +1,6 @@
 # 终端管道的最优设计（设计分析）
 
-> 起因：我们现在的实现是「每 300ms `tmux capture-pane` 拉一次可见区，客户端剥掉 ANSI 用等宽 `Text` 显示」。
+> 起因：我们现在的实现是「每 300ms `tmux capture-pane` 拉一次可见区，Client客户端剥掉 ANSI 用等宽 `Text` 显示」。
 > 本文分析这是否是对的底座，以及「管道」在终端这件事上到底该做什么。
 > 上游：[architecture.md](architecture.md) ADR-1/2、[protocol.md](protocol.md) §4.3/§5、[scope-and-differentiation.md](scope-and-differentiation.md)
 
@@ -34,7 +34,7 @@ vim、htop、python REPL、claude、codex、aider、甚至再从里面 `ssh` 到
 | 拿到的东西 | 终端模拟器**渲染后的可见区**（等于截屏） | 原始指令流（等于投屏） |
 | 覆盖范围 | 只能覆盖「当前那一屏」的静态显示 | 任何终端程序 |
 | 备用屏（alt screen） | **拿不到** —— vim/htop/claude 的 TUI 退出后原地还原，快照模型表达不了 | 天然支持 |
-| 滚动历史 | 无（只有当前可见区） | 由客户端保留 |
+| 滚动历史 | 无（只有当前可见区） | 由Client客户端保留 |
 | 流式 | 300ms 轮询，不是流；高频输出丢中间帧 | 真流 |
 | 输入延迟 | 最坏 300ms+ | 一个 RTT |
 | 鼠标上报 / 括号粘贴 / 光标形状 / OSC 8 超链接 | 全丢 | 由模拟器决定支持到哪 |
@@ -106,7 +106,7 @@ PC 侧
 |---|---|---|
 | **tmux** | 会话的存活；**屏幕的权威状态**；重连时重绘整屏 | 不参与网络传输 |
 | **daemon** | **只搬运字节**（PTY ↔ WebSocket）。不解析、不维护屏幕、不判断内容 | **不维护第二份屏幕状态**——那是和 tmux 抢权威 |
-| **终端模拟器**（客户端） | 把字节**执行**成可渲染的网格，供手机显示 | 不参与会话持久化 |
+| **终端模拟器**（Client客户端） | 把字节**执行**成可渲染的网格，供手机显示 | 不参与会话持久化 |
 
 两条推论：
 
@@ -116,7 +116,7 @@ PC 侧
    降级（无 tmux、裸 Shell）时，才轮到 daemon 自己保屏——那是**另一种模式**，
    不是「多一层保险」。
 
-> 所以 `:term` 这份共享核心，**实际使用者是控制端**。
+> 所以 `:term` 这份共享核心，**实际使用者是Client客户端**。
 > daemon 只在测试里用它来验证管道（把字节渲染出来核对），生产路径上不碰。
 
 ### 5.2 tmux 在新架构里的角色
@@ -127,11 +127,11 @@ PC 侧
   [protocol.md](protocol.md) §4.3「重连 = 挂接（adopt）现有会话流，不重发 Prompt」要的东西；
 - 机制：daemon 开一个 PTY，在里面对 `tmux new-session -A -s aircontrol` 做 attach。
   字节流变成 `CLI → tmux → PTY → daemon → 手机`。
-- 需要把 tmux 的窗口尺寸策略调成跟随最新客户端（`window-size latest` / `aggressive-resize`），
-  否则它会取所有客户端里最小的尺寸。
+- 需要把 tmux 的窗口尺寸策略调成跟随最新Client客户端（`window-size latest` / `aggressive-resize`），
+  否则它会取所有Client客户端里最小的尺寸。
 
 > 如果不用 tmux，daemon 重启后会话就没了，且重连时无法重绘（手机侧丢了屏幕）。
-> 要做等价能力就得自己在服务端实现一个终端模拟器——那是在重造 tmux。
+> 要做等价能力就得自己在Server服务端实现一个终端模拟器——那是在重造 tmux。
 
 ### 5.2 需要的协议增量
 
@@ -177,8 +177,8 @@ PC 侧
 | PTY 里 `isatty` 为真 | CLI 因此启用交互模式、颜色、行编辑 |
 | vim 进入备用屏 `ESC[?1049h`、退出还原 `ESC[?1049l` | vim/htop/less/claude 的 TUI 基础 |
 | Ctrl-C（字节 `0x03`）触发 SIGINT | 由内核行规程翻译，**管道不需要理解按键语义** |
-| `stty size` 从 `24 80` 变 `22 46` | 尺寸由客户端决定（TIOCSWINSZ + SIGWINCH） |
-| tmux attach 后 pane 尺寸跟随客户端 | tmux 作为持久化层可继续用 |
+| `stty size` 从 `24 80` 变 `22 46` | 尺寸由Client客户端决定（TIOCSWINSZ + SIGWINCH） |
+| tmux attach 后 pane 尺寸跟随Client客户端 | tmux 作为持久化层可继续用 |
 | 字节 → 终端模拟器 → 屏幕 | 手机侧要做的正是这件事 |
 
 ### 6.5.2 实测渲染结果
@@ -199,11 +199,11 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 
 - **PTY 处于 raw 模式，回车是 `\r` 不是 `\n`**（行规程不翻译）。发 `\n` 给 vim 是没反应的。
 - **`InputStream.available()` 对 PTY 流不可靠**（返回 0），必须后台线程持续抽干。
-- **tmux 的状态栏占一行**：pane 的行数比客户端少 1，写断言时别硬编码。
+- **tmux 的状态栏占一行**：pane 的行数比Client客户端少 1，写断言时别硬编码。
 
 ## 6.6 手机侧渲染器：三条路，推荐第三条
 
-调研（含许可证逐一核实）后，客户端渲染有三个选项——**结论和直觉相反**：
+调研（含许可证逐一核实）后，Client客户端渲染有三个选项——**结论和直觉相反**：
 
 | | 方案 | 核心许可 | 代价 |
 |---|---|---|---|
@@ -220,7 +220,7 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 
 **为什么 C 比 A 好**：
 
-1. **同一份模拟器核心能同时跑在两端**——daemon 侧可以维护权威屏幕状态
+1. **同一份模拟器核心能同时跑在两边**——daemon 侧可以维护权威屏幕状态
    （VS Code 就是这么干的：pty host 里跑 headless xterm 作为权威状态，
    用 serialize 做会话恢复）。这样**连 tmux 都可以不要**，且能做脏行差量推送。
 2. **绕开 Android WebView 的 IME 泥潭**：xterm.js 维护者自己说 *"Android's IME doesn't play nicely"*，
@@ -232,12 +232,12 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 **代价**：要给 Kuikly 写一个自定义 View（`kuikly-expand-view` 模式）——
 但参考项目已经这么接过 `KRWebView`，是走通过的路。
 
-> 无论选哪条，**daemon 侧完全一样**（`/term` 端点已经做完）。这个决定只影响手机端。
+> 无论选哪条，**daemon 侧完全一样**（`/term` 端点已经做完）。这个决定只影响Client客户端。
 
 ### 6.6.1 决策与落地（2026-09-10）
 
 **选 C。** 已引入 Termux 终端模拟器核心（`vendor/termux-terminal-emulator/`，Apache-2.0），
-新增 `:term` 模块作为**两端共享**的源码目录，`TerminalScreen` 是共用封装。
+新增 `:term` 模块作为**两边共享**的源码目录，`TerminalScreen` 是共用封装。
 
 **落地成本比预期低得多**：Termux 那份核心只依赖**一个** Android 类
 （`android.util.Base64.decode`，OSC 52 用），加上 `KeyHandler` 需要的按键码常量，
@@ -254,7 +254,7 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 
 退出 vim 后备用屏正确恢复。全程零逐 CLI 代码。
 
-### 6.6.2 Stage 2 完成：手机端真终端（2026-09-10）
+### 6.6.2 Stage 2 完成：Client客户端真终端（2026-09-10）
 
 手机侧已把 `/term` 的字节流**执行**成字符网格并逐格绘制：
 
@@ -271,7 +271,7 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 
 **这一屏就是「能用」与「能看」的分界**：等宽 Text 永远做不出第 3 步。
 
-### 6.6.3 常用键条（移动端终端的刚需）
+### 6.6.3 常用键条（Client客户端终端的刚需）
 
 软键盘打不出 Esc / Tab / Ctrl / 方向键——缺了这些，vim/htop 在手机上是**不可用**的，
 不是「不好用」。所以键条不是锦上添花，是可用性的一部分。
@@ -302,7 +302,7 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 | 备用屏且无鼠标上报（vim/less 默认态） | 发方向键 |
 
 配套：daemon 建会话时显式 `set-option mouse on`——**不依赖用户的全局 tmux 配置**；
-客户端只表达「向上/向下滚」，**编码交给模拟器**（它按协商好的 SGR/X10 生成）。
+Client客户端只表达「向上/向下滚」，**编码交给模拟器**（它按协商好的 SGR/X10 生成）。
 
 > 实测：手机上向下拖动 → tmux 状态栏出现 `[2/2]`（copy-mode 位置指示），屏幕滚到更早的内容。
 
@@ -337,7 +337,7 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 
 顺手修掉两个真 bug（都因「首次观测必报」这个必要改动而暴露）：
 `observeAgent` 原本只在状态**变化**时推，初始的「没有智能体」永远不报，
-客户端不知道起点；补上首次必报后，初始报告又被当成「智能体已退出」弹了通知——
+Client客户端不知道起点；补上首次必报后，初始报告又被当成「智能体已退出」弹了通知——
 **通知只该在「由有变无」这个转换上发**。
 
 三个踩到的坑（写下来免得重踩）：
@@ -356,7 +356,7 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 | **pty4j**（JetBrains） | Java + JNA | **EPL-1.0** | **PC 侧伪终端，直接用**。Linux/macOS/Windows/FreeBSD 一套 API，Windows 走 WinPTY/ConPTY；Maven Central `org.jetbrains.pty4j:pty4j`；自带 `WinSize` 设终端尺寸。IntelliJ 的终端就是它 |
 | **xterm.js**（`@xterm/xterm`） | TypeScript | **MIT** | **手机侧终端模拟器，直接用**（`KuiklyWebview` 加载）。注意老包名 `xterm` 已废弃。支持 curses、鼠标、Unicode/IME、VT 序列 |
 | `@xterm/addon-fit` / `-webgl` / `-attach` | TS | MIT | 尺寸自适应 / GPU 渲染 / WS 直连。**`-fit` 是「尺寸由手机决定」的现成实现** |
-| `@xterm/headless` + `-addon-serialize` | TS | MIT | 无 DOM 的终端状态机。**「不用 tmux 也能重绘」的正解**：服务端跑 headless 跟踪屏幕，重连时 serialize 给客户端还原 |
+| `@xterm/headless` + `-addon-serialize` | TS | MIT | 无 DOM 的终端状态机。**「不用 tmux 也能重绘」的正解**：Server服务端跑 headless 跟踪屏幕，重连时 serialize 给Client客户端还原 |
 | **Termux `terminal-emulator` / `terminal-view`** | Java | **Apache-2.0** | 不想用 WebView 时的备选：Java 实现的 xterm 模拟器 + View，可直接嵌 Android App（源自 `jackpal/Android-Terminal-Emulator`）。注意 Termux 主仓是 GPLv3，但**这两个模块明确是 Apache-2.0 例外** |
 | **ttyd** | C | MIT | **架构照抄对象**：PTY → WebSocket → xterm.js，和我们要做的事一模一样。CJK/IME 支持、`--check-origin` 等细节值得看 |
 | **WeTTY** | Node | MIT | 同上，另一个实现参考 |
@@ -366,28 +366,28 @@ vim：2713 字节 → 完整还原                 top：2036 字节 → 完整�
 
 | 项目 | 许可 | 从它拿什么 |
 |---|---|---|
-| **Apache Guacamole** | **Apache-2.0** | **架构最值得抄**。它和我们完全同构：`guacd` 把 RDP/VNC/SSH 统一翻译成 Guacamole 协议 → WebSocket → 浏览器。`guacamole-common-js` 是 Apache-2.0 的**完整 JS 客户端，可复用**。这基本是「管道」这个定位的产品化样板 |
-| **noVNC** | **MPL-2.0** | 浏览器里的 VNC 客户端（RFB over WebSocket）。MPL 是**文件级** copyleft——可以集成进闭源项目，只要不改它的文件。移动浏览器可用 |
-| websockify | LGPL-3.0 | VNC 的 TCP ↔ WebSocket 桥；若复用现成 VNC 服务端就需要它 |
+| **Apache Guacamole** | **Apache-2.0** | **架构最值得抄**。它和我们完全同构：`guacd` 把 RDP/VNC/SSH 统一翻译成 Guacamole 协议 → WebSocket → 浏览器。`guacamole-common-js` 是 Apache-2.0 的**完整 JS Client客户端，可复用**。这基本是「管道」这个定位的产品化样板 |
+| **noVNC** | **MPL-2.0** | 浏览器里的 VNC Client客户端（RFB over WebSocket）。MPL 是**文件级** copyleft——可以集成进闭源项目，只要不改它的文件。移动浏览器可用 |
+| websockify | LGPL-3.0 | VNC 的 TCP ↔ WebSocket 桥；若复用现成 VNC Server服务端就需要它 |
 | **RustDesk** | **AGPL-3.0** | **学架构，别抄代码**：ID/rendezvous（hbbs）与中继（hbbr）分离、P2P 打洞优先、中继只见密文（E2E）。AGPL 有传染性，抄进闭源产品会出事 |
 
-> Guacamole 的分层对我们尤其有参考价值：**执行端只做「协议 → 统一指令流」的翻译，控制端只做渲染**，
+> Guacamole 的分层对我们尤其有参考价值：**Server服务端只做「协议 → 统一指令流」的翻译，Client客户端只做渲染**，
 > 中间走 WebSocket。这正是 [scope-and-differentiation.md](scope-and-differentiation.md) 里「我们是管道」的工程化表达。
 
 ### 7.3 一句话选型
 
 - **终端**：`pty4j`（PC）+ `@xterm/xterm` + `addon-fit`（手机）。两个都用现成的，我们只写搬运和适配。
-- **重连重绘**：优先用 tmux；若要去掉 tmux 依赖，用 `@xterm/headless` + `serialize` 在服务端保屏
+- **重连重绘**：优先用 tmux；若要去掉 tmux 依赖，用 `@xterm/headless` + `serialize` 在Server服务端保屏
   （但我们的 daemon 是 JVM，跑不了 Node —— 所以 **Phase 1 继续用 tmux 是务实选择**）。
 - **远程桌面**：远期照 Guacamole 的分层做；短期不碰 RustDesk（AGPL）。落地设计见
   [remote-desktop-design.md](remote-desktop-design.md)（含完整许可证矩阵）。
 
-## ⚠️ tmux 客户端必然占用备用屏（2026-09-26 实测并定案 ✓✓）
+## ⚠️ tmux Client客户端必然占用备用屏（2026-09-26 实测并定案 ✓✓）
 
 ### 事实
 
 daemon 起 PTY 的命令是 **`tmux -u new-session -A -s <会话>`** ✓（`terminal/PtySession.kt:87` ✓）。
-**tmux 客户端一 attach，就必然占用外层终端的【备用屏】** ✓ ——
+**tmux Client客户端一 attach，就必然占用外层终端的【备用屏】** ✓ ——
 而**备用屏按设计不保留回滚** ✓（真实终端亦然 ✓；vendored 模拟器里
 `mAltBuffer = new TerminalBuffer(columns, rows, rows)` ✓ 就是"没有历史" ✓）。
 
@@ -401,12 +401,12 @@ daemon 起 PTY 的命令是 **`tmux -u new-session -A -s <会话>`** ✓（`term
 ### ⚠️ 不要试图用 `alternate-screen` 关掉它 ✗（实测无效 ✓）
 
 那个选项管的是「**tmux 要不要把 pane 里应用的 smcup/rmcup 转发给外层终端**」✓，
-**不是**「tmux 客户端自己要不要用备用屏」✗ —— 后者是 tmux 的工作方式 ✓。
+**不是**「tmux Client客户端自己要不要用备用屏」✗ —— 后者是 tmux 的工作方式 ✓。
 （我为此设过会话级 `alternate-screen off` ✓、重启过 daemon ✓、全新启动过 app ✓，**三次都无效** ✗。）
 
 ### 正确解法：给用户一个「历史」键 ✓✓（2026-09-26 已实现并验成 ✓）
 
-按它发 **`Ctrl-B [`**（两个字节，`0x02 0x5b` ✓）⇒ tmux 客户端从 **PTY（它的 stdin）**
+按它发 **`Ctrl-B [`**（两个字节，`0x02 0x5b` ✓）⇒ tmux Client客户端从 **PTY（它的 stdin）**
 读到前缀 ⇒ **进 copy-mode** ✓ ⇒ 方向键随后自然生效 ✓。
 
 * **判据（文本级 ✓✓）**：`tmux display-message -p '#{pane_in_mode}'` 由 **0 变 1** ✓；

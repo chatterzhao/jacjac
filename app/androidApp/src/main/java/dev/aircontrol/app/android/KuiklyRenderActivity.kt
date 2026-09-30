@@ -130,7 +130,7 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         hasPendingPickedImage = true
     }
 
-    /** 一次上传的上限（64MB ✓）：超过它读进内存会 OOM ✗。执行端那边另有 256MB 上限 ✓。 */
+    /** 一次上传的上限（64MB ✓）：超过它读进内存会 OOM ✗。Server服务端那边另有 256MB 上限 ✓。 */
     private val MAX_UPLOAD_BYTES = 64L * 1024 * 1024
 
     /**
@@ -260,7 +260,7 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                     .setPrompt("对准Server服务端显示的二维码")
                     // 竖屏锁死：二维码贴在电脑屏幕上，横竖晃容易对不上焦
-                        // ⚠️ **锁"竖屏"** ✓✓（2026-09-25 改，用户反馈 ✓："移动端，扫码界面**不要自动旋转屏幕**" ✓）——
+                        // ⚠️ **锁"竖屏"** ✓✓（2026-09-25 改，用户反馈 ✓："Client客户端，扫码界面**不要自动旋转屏幕**" ✓）——
                         // 原来只有 `setOrientationLocked(true)` ✗：它锁的是**当前方向** ✓，
                         // 手机本来就横着时就锁成**横屏** ✗，不是用户要的 ✓。
                         // ⚠️ 竖屏改用**清单**锁 ✓（`ScanOptions` 在 4.3.0 里**没有** `setScreenOrientation` ✗，
@@ -293,7 +293,7 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         //
         // 这个函数是从页面侧（`mirror()` 里）调过来的，而那段逻辑跑在 Kuikly
         // 自己的线程上 —— 那不是 UI 线程。**碰 UI 就得在主线程**，转一手；
-        // 谁调都不会把对方的流程带崩。
+        // 谁调都不会把Server服务端的流程带崩。
         if (Looper.myLooper() != Looper.getMainLooper()) {
             runOnUiThread { requestNotificationPermission() }
             return

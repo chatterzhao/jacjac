@@ -27,7 +27,7 @@ import dev.aircontrol.app.util.postToKuikly
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.util.stripAnsi
 
-/** 一台执行端。 */
+/** 一台Server服务端。 */
 data class Device(
     val id: String,
     val name: String,
@@ -74,10 +74,10 @@ class DeviceSession(val device: Device) {
         { a, b, c -> postToKuikly { f(a, b, c) } }
 
 
-    // ⚠️ **名字要报"手机自己"，不要报执行端地址。**
+    // ⚠️ **名字要报"手机自己"，不要报Server服务端地址。**
 //
-// 原来是 `"aircontrol-${device.id}"`，而 `device.id` 是**执行端的 host:port** ——
-// 于是执行端的审批提示写的是「设备「aircontrol-<执行端地址>:8080」想连接」，
+// 原来是 `"aircontrol-${device.id}"`，而 `device.id` 是**Server服务端的 host:port** ——
+// 于是Server服务端的审批提示写的是「设备「aircontrol-<Server服务端地址>:8080」想连接」，
 // 操作员**根本分不出是哪台手机** ✗（两台手机从同一网络来就一模一样）。
 val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply {
         // 本机安装的稳定标识（一处生成、全局共用）
@@ -93,9 +93,9 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             saveDeviceToken(device.id, token)
             onTokenSaved?.invoke()
             // ★ **"在等你点同意"的提示到这儿作废** ✓✓（2026-09-30 加 ✓）——
-            //   ⚠️ `Paired` **才是**"你被授权了"的权威信号 ✓（执行端只在**批准之后**才发它 ✓）；
-            //   而**不能**拿客户端的 `READY` 当判据 ✗✓ —— 那是"发了 Hello 且宽限期内没收到 E_AUTH" ✓，
-            //   执行端对正确的码是**静默**的 ✗ ⇒ 它**在还等人点同意的时候就已经 READY 了** ✓。
+            //   ⚠️ `Paired` **才是**"你被授权了"的权威信号 ✓（Server服务端只在**批准之后**才发它 ✓）；
+            //   而**不能**拿Client客户端的 `READY` 当判据 ✗✓ —— 那是"发了 Hello 且宽限期内没收到 E_AUTH" ✓，
+            //   Server服务端对正确的码是**静默**的 ✗ ⇒ 它**在还等人点同意的时候就已经 READY 了** ✓。
             awaitingApprovalHint = ""
         }
     }
@@ -112,12 +112,12 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         private set
     var status: String = "未连接"
     /**
-     * 执行端**明确告诉我们的**认证失败原因（`E_AUTH` 那一帧带的人话）。
+     * Server服务端**明确告诉我们的**认证失败原因（`E_AUTH` 那一帧带的人话）。
      *
      * 为什么单独存一份，而不是让页面去看 `state`：
      * 会话 CLOSED 之后，页面要等到下一次 `mirror()` 才可能看到 —— 而它自己那个
      * 12 秒看门狗到点时，会把「连接超时」盖上去，**把真实原因冲掉**
-     * （实测 2026-09-28：执行端明明回了「连接码不对或已失效」，用户看到的却是
+     * （实测 2026-09-28：Server服务端明明回了「连接码不对或已失效」，用户看到的却是
      * 「连接超时（12 秒）」，于是一直在重试网络）。
      * 存下来 ⇒ 页面一读到就立刻说真话 ✓，跟状态时序无关 ✓。
      */
@@ -134,7 +134,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     var capabilities: Capabilities? = null
         private set
 
-    /** 对端自报的主机名；多机器时用来区分是哪一台。 */
+    /** Server服务端自报的主机名；多机器时用来区分是哪一台。 */
     var remoteName: String = ""
         private set
     var pendingApproval: ApprovalRequest? = null
@@ -144,7 +144,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      */
     var traffic: Triple<Long, Long, Long>? = null
 
-    /** 当前列的目录（空 = 执行端工作目录根 ✓）。 */
+    /** 当前列的目录（空 = Server服务端工作目录根 ✓）。 */
     var fileListPath: String = ""
 
     /** 列出来的条目 ✓。 */
@@ -165,7 +165,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 屏幕流状态那行字（心跳带回来；空 = 没在看屏幕 ✓）。 */
     /** ⚠️ **"在等 Server服务端点同意"** ✓（空 = 没在等 ✓）；配对成功或失败都要清掉 ✓。 */
     var awaitingApprovalHint: String = ""
-    /** 等到的截止时刻（毫秒 ✓）—— 过了它就不再提示 ✓（执行端那边已经自动拒绝了 ✓）。 */
+    /** 等到的截止时刻（毫秒 ✓）—— 过了它就不再提示 ✓（Server服务端那边已经自动拒绝了 ✓）。 */
     var awaitingApprovalUntil: Long = 0L
 
     var screenStatus: String = ""
@@ -184,7 +184,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * server 端上配好的 AI 档案（= 别名）。
      *
      * **只读**——写入只能在server 端本地做（见 docs/setup-and-tools.md §1.2）。
-     * 移动端拿它只为了"选哪个启动"。
+     * Client客户端拿它只为了"选哪个启动"。
      */
     var aiProfiles: List<AiProfileInfo> = emptyList()
         private set
@@ -210,7 +210,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      */
     var acpPlan: List<AcpPlanEntryInfo> = emptyList()
 
-    /** 最近一轮的 stopReason（**对端说的**）。空 = 还没跑过。 */
+    /** 最近一轮的 stopReason（**Server服务端说的**）。空 = 还没跑过。 */
     var acpLastStop: String = ""
 
     /** 「看文件」读到的内容；null = 还没读过（界面据此不显示那块区域）。 */
@@ -432,7 +432,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         }
         session.onUploadResult = onPage1 { res ->
             // ⚠️ 提示必须说**真的落盘数**与**真的落在哪** ✓ —— 用户最关心的就是这两件事 ✓；
-            // 执行端说失败时，把它的原因原样带出来 ✓（不要自己编一句"上传失败" ✗）。
+            // Server服务端说失败时，把它的原因原样带出来 ✓（不要自己编一句"上传失败" ✗）。
             uploadNote = if (res.ok) {
                 "已传到 ${res.savedPath}$uploadSeqLabel（${res.bytesWritten} 字节）"
             } else {
@@ -574,7 +574,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         // 它排在"从磁盘读回进度"**之后** ✓ —— 于是刚恢复的半截被**立刻清掉** ✗✗，
         // `fromChunk` 永远算出 0 ✓，而磁盘上那个 `.part` **还留着旧前缀** ✗ →
         // 下一次真续传就会把新内容接在旧内容后面 ✓ = **坏文件且不报错** ✗✗。
-        // （设备实测：第二次下载执行端打的是"下载："而不是"下载续传：" ✓，App 落盘从
+        // （设备实测：第二次下载Server服务端打的是"下载："而不是"下载续传：" ✓，App 落盘从
         //   `共 7864320` 接着涨 ✓ —— 两边的证据一起指向这里 ✓。）
         // 清不清空**只由下面 `plan2` 决定** ✓，别在这儿再清一次 ✓。
         //
@@ -636,7 +636,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 宿主选好了文件 → 真的发出去 ✓。
      *
      * ⚠️ 目标路径**就在工作目录根下、用原文件名** ✓ —— 界面上不多问一层 ✗；
-     * 落盘到底在哪儿，执行端会在结果里回 `savedPath` ✓，那条提示会写出来 ✓。
+     * 落盘到底在哪儿，Server服务端会在结果里回 `savedPath` ✓，那条提示会写出来 ✓。
      */
     /**
      * 待上传队列 ✓（一次可以选多个 ✓，**一个一个传** ✓）。
@@ -678,9 +678,9 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     }
 
     /**
-     * 把内容写回那台机器上的文件（**先备份再原子替换**，都在执行端做）。
+     * 把内容写回那台机器上的文件（**先备份再原子替换**，都在Server服务端做）。
      *
-     * 界面侧只负责把路径与文本送出去；**成功/失败的判断留给执行端** ——
+     * 界面侧只负责把路径与文本送出去；**成功/失败的判断留给Server服务端** ——
      * 手机上"看起来写成功了"是最危险的错觉 ✗。
      */
     fun fileWrite(path: String, text: String) {

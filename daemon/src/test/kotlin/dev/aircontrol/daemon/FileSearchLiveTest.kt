@@ -11,7 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * **在真仓库上验 `@` 搜索** —— 拿一个真跑着的执行端，搜它自己所在的那棵源码树。
+ * **在真仓库上验 `@` 搜索** —— 拿一个真跑着的Server服务端，搜它自己所在的那棵源码树。
  *
  * ## 为什么值得单独一条（单测覆盖不到的部分）
  *
@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
  * `node_modules` 那些重目录也在 ✓）—— 那才是"边界"真正起作用的地方 ✓：
  * 会不会走太深、会不会被重目录拖住、排序在真实路径上是否符合直觉 ✗。
  *
- * 默认跳过（要一个在跑的执行端 + 已配对手机的凭据）：
+ * 默认跳过（要一个在跑的Server服务端 + 已配对手机的凭据）：
  * ```
  * AIRCONTROL_LIVE_PAIR=1 AIRCONTROL_DEVICE_ID=… AIRCONTROL_DEVICE_TOKEN=… \
  *   ./gradlew :daemon:test --tests '*FileSearchLiveTest'

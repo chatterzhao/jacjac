@@ -23,9 +23,9 @@ import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
 
 /**
- * 像素通道控制端：连 `/screen`，把变化块**贴回画布**。
+ * 像素通道Client客户端：连 `/screen`，把变化块**贴回画布**。
  *
- * 这是 wire 格式的参考实现——控制端要做的只有三件事：
+ * 这是 wire 格式的参考实现——Client客户端要做的只有三件事：
  * 收到帧 → 该重建画布就重建 → 把块贴到 (x, y)。
  *
  * **它不理解画面内容**：不识别窗口、不解析文字，只是把像素拼起来
@@ -45,7 +45,7 @@ class ScreenClient(
     private var ws: DefaultClientWebSocketSession? = null
     private var pump: Job? = null
 
-    // 只保留最新一帧：控制端跟不上时应丢旧帧，而不是积压
+    // 只保留最新一帧：Client客户端跟不上时应丢旧帧，而不是积压
     private val frames = Channel<BufferedImage>(Channel.CONFLATED)
     private var canvas: BufferedImage? = null
     private var canvasValid = false
@@ -88,11 +88,11 @@ class ScreenClient(
     /**
      * 发一个**具名按键**（ESC / TAB / 方向键 / 回车…）到那台机器的**当前焦点**。
      *
-     * 名字用大写（见 daemon 侧那张键码表）；认不出的名字执行端会**如实说**，
+     * 名字用大写（见 daemon 侧那张键码表）；认不出的名字Server服务端会**如实说**，
      * 不会静默成功 ✓。
      *
      * ⚠️ 这个方法是给"参考实现"补的：wire 里 `key` 帧一直有，
-     * 而参考客户端**发不出来** —— 于是"手机上按 ESC 到底有没有送到"这件事，
+     * 而参考Client客户端**发不出来** —— 于是"手机上按 ESC 到底有没有送到"这件事，
      * 只能靠手机自己验，脚本和测试都插不上手 ✗。
      */
     suspend fun sendKey(name: String, mods: List<String> = emptyList()) {
@@ -181,7 +181,7 @@ class ScreenClient(
     /** 当前画布（贴完所有已收到的块）。 */
     fun snapshot(): BufferedImage? = canvas
 
-    /** 请求服务端重发整屏（画布缺失、窗口尺寸变化时用）。重复请求会被合并。 */
+    /** 请求Server服务端重发整屏（画布缺失、窗口尺寸变化时用）。重复请求会被合并。 */
     fun requestKeyframe() {
         val session = ws ?: return
         if (keyframePending) return
@@ -191,7 +191,7 @@ class ScreenClient(
 
     override fun close() {
         // 优雅关闭：先发一个正常的 close 帧。
-        // 直接 cancel() 是硬切，会让**服务端**的 Ktor WS handler 走异常清理路径
+        // 直接 cancel() 是硬切，会让**Server服务端**的 Ktor WS handler 走异常清理路径
         // （CompletionHandlerException），在同一 JVM 里跑测试时会污染后续用例
         // ——DaemonE2ETest 的 withSession 里对此已有注释，这里从源头避免。
         val session = ws
@@ -209,7 +209,7 @@ class ScreenClient(
     }
 
     companion object {
-        /** `/screen` 的控制指令：请服务端重发整屏（daemon 侧 handleScreenControl）。 */
+        /** `/screen` 的控制指令：请Server服务端重发整屏（daemon 侧 handleScreenControl）。 */
         private const val KEYFRAME = """{"type":"keyframe"}"""
     }
 }

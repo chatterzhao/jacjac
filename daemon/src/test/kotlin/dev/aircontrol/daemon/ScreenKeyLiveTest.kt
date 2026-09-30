@@ -11,11 +11,11 @@ import kotlin.test.assertTrue
 /**
  * **手机上那个按键条，按下去到底有没有到那台机器** —— 用"目标应用自己报出来的字节"当判据。
  *
- * ## 为什么不能只看"执行端说它发了"
+ * ## 为什么不能只看"Server服务端说它发了"
  *
- * 执行端说"我发了 TAB"证明不了**焦点那头的程序收到了 TAB**：
+ * Server服务端说"我发了 TAB"证明不了**焦点那头的程序收到了 TAB**：
  * 焦点可能在别的窗口、事件可能被输入法吃掉、键码可能错一位 ✗。
- * 所以这条测试把判据放在**目标端**：一个跑在终端里的记录器
+ * 所以这条测试把判据放在**Client客户端**：一个跑在终端里的记录器
  * （`stty raw` 逐字节写文件），它收到什么就写什么 ✓。
  *
  * 需要先手工准备那个记录器（脚本已入库：`scripts/key-reporter.sh`）：
@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
 class ScreenKeyLiveTest {
 
     @Test
-    fun `按键真的落到了当前焦点（判据是目标端写出来的字节）`() = runBlocking {
+    fun `按键真的落到了当前焦点（判据是Client客户端写出来的字节）`() = runBlocking {
         if (System.getenv("AIRCONTROL_LIVE_KEY") != "1") {
             println("[skip] 真机按键检查默认不跑（会往当前焦点注入真实按键）。见 KDoc")
             return@runBlocking
@@ -71,14 +71,14 @@ class ScreenKeyLiveTest {
             runCatching { engine.stop(500, 2_000) }
         }
 
-        // 判据一：**这些键必须原样到达目标端**（形状逐字节对）✓
+        // 判据一：**这些键必须原样到达Client客户端**（形状逐字节对）✓
         // 终端 raw 模式下：TAB=`b'\t'`、回车=`b'\r'`（不是我一开始猜的 `\n`，实测纠正 ✓）、
         // 空格=`b' '`、退格=`b'\x7f'`、ESC=`b'\x1b'`
         //
         // ⚠️ **唯一的平台差异是退格** ✗✓（2026-09-27 在 Windows 上实测出来的 ✓）：
         // Windows 控制台在 raw 模式下回的是 **`b'\x08'`（BS / ^H）** ✓，
         // 而 macOS/Linux 的终端回的是 **`b'\x7f'`（DEL）** ✓。
-        // 这不是执行端的问题 —— 它两边都老老实实发了 `VK_BACK`（0x08）✓，
+        // 这不是Server服务端的问题 —— 它两边都老老实实发了 `VK_BACK`（0x08）✓，
         // 是**终端自己**把它编码成了不同的字节 ✓（`HostInput` 的键码表里 `BACKSPACE` 就是 0x08 ✓）。
         // 所以这里按平台取期望值 ✓，而不是把某一端的形状当成"正确"去要求另一端 ✗。
         val backspaceByte = if (isWindows) "b'\\x08'" else "b'\\x7f'"
@@ -116,10 +116,10 @@ class ScreenKeyLiveTest {
      *
      * 为什么这条比"位算对了"更重要：位算错**不会报错**，只会让对面做**另一件事** ✗ ——
      * `Tab` 与 `Shift+Tab` 在 TUI 里常常是相反方向，`Ctrl+C` 更是完全不同的命令 ✗。
-     * 所以判据只能是**目标端收到的字节** ✓。
+     * 所以判据只能是**Client客户端收到的字节** ✓。
      */
     @Test
-    fun `修饰键真的改变了目标端收到的字节`() = runBlocking {
+    fun `修饰键真的改变了Client客户端收到的字节`() = runBlocking {
         if (System.getenv("AIRCONTROL_LIVE_KEY") != "1") {
             println("[skip] 真机修饰键检查默认不跑。见 KDoc")
             return@runBlocking
@@ -209,7 +209,7 @@ class ScreenKeyLiveTest {
     private companion object {
         const val PIN = "7777"
 
-        /** 目标端的**控制台/终端**把退格编码成什么 —— 见判据一那里的长注释 ✓。 */
+        /** Client客户端的**控制台/终端**把退格编码成什么 —— 见判据一那里的长注释 ✓。 */
         val isWindows: Boolean =
             System.getProperty("os.name").orEmpty().lowercase().contains("win")
 

@@ -62,7 +62,7 @@ fun parseConnectUri(raw: String): PairingInfo? {
     //
     // 这个 URI 来自**导出的 BROWSABLE 深链**：任何 app、以及网页上点一下链接，
     // 都能构造一条 `aircontrol://connect?host=...`。不校验的话，client 端会
-    // 连到任意主机、把这台设备的稳定标识发过去，并接受对方推来的终端/画面。
+    // 连到任意主机、把这台设备的稳定标识发过去，并接受Server服务端推来的终端/画面。
     if (!isValidHost(host)) return null
 
     return PairingInfo(host = host, port = port, pin = pin, fp = fp)

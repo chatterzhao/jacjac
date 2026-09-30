@@ -36,7 +36,7 @@ class FileReadE2ETest {
     private val testGate = TestGate()
     private var engine: ApplicationEngine? = null
 
-    /** 执行端的工作目录 = 这个临时目录（相对路径按它解析）。 */
+    /** Server服务端的工作目录 = 这个临时目录（相对路径按它解析）。 */
     private val cwd: File = Files.createTempDirectory("file-read-e2e").toFile().apply { deleteOnExit() }
 
     private fun startDaemon(): Int {
@@ -97,7 +97,7 @@ class FileReadE2ETest {
     }
 
     /**
-     * 用**绝对路径**（执行端的工作目录由 tmux 决定，测试里不去改产品行为）。
+     * 用**绝对路径**（Server服务端的工作目录由 tmux 决定，测试里不去改产品行为）。
      * 「相对路径按 cwd 解析」那条判据在 `FileReaderTest` 里，那边是确定的 ✓。
      */
     @Test
@@ -315,8 +315,8 @@ class FileReadE2ETest {
     /**
      * **没有 codex 会话时，`@` 补全也得能用** ✓。
      *
-     * 以前这条路上执行端只回一句 `E_NO_FILE_SEARCH`（"文件搜索要 codex 会话"）✗ ——
-     * 而"想引用一个文件"跟用哪个 AI **毫无关系** ✗。现在走执行端自己那份有界搜索 ✓。
+     * 以前这条路上Server服务端只回一句 `E_NO_FILE_SEARCH`（"文件搜索要 codex 会话"）✗ ——
+     * 而"想引用一个文件"跟用哪个 AI **毫无关系** ✗。现在走Server服务端自己那份有界搜索 ✓。
      */
     @Test
     fun `非 codex 会话也能搜文件（以前只回一句不支持）`() = runWithSession { session, seen ->

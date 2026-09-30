@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
  *
  * ## 为什么补这一组（2026-09-29 线上实测抓到的真 bug ✓）
  *
- * 本机执行端的 `/update` 当时回的是 `{"version":"0.2.0-rc1","source":"gitee",…}` ✗ ——
+ * 本机Server服务端的 `/update` 当时回的是 `{"version":"0.2.0-rc1","source":"gitee",…}` ✗ ——
  * 而正式版 `0.2.0` **早就发出去了** ✓。
  *
  * 两层根因（两边都在这组用例里钉住 ✓）：

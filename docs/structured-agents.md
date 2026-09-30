@@ -8,7 +8,7 @@
 
 ## 1. 要解决什么问题
 
-今天执行端**只会用一种方式驱动 AI CLI**：把它跑在 tmux 的窗口里，靠**终端字节**来回传。
+今天Server服务端**只会用一种方式驱动 AI CLI**：把它跑在 tmux 的窗口里，靠**终端字节**来回传。
 
 这条路的好处是**通用**——任意 CLI 都能被手机指挥，它是兜底不变量。代价是**不透明**：
 
@@ -34,7 +34,7 @@
 
 ## 3. 非目标
 
-- 不做完整 ACP 客户端（只验证到"能握手 + 能收发"这一层）
+- 不做完整 ACP Client客户端（只验证到"能握手 + 能收发"这一层）
 - 不改产品行为（原型跑在独立 worktree，`main` 不受影响）
 - **不自建协议**：只用上游自己的协议（Non-Goal §5.3）
 
@@ -136,14 +136,14 @@ FuzzyFileSearch*        ← 顺带：Phase D 想要的「@ 文件模糊搜索」
          │  通用智能体运行时（协议无关）                    │
          │   · 受管子进程：起 / 收 / 优雅停 / 超时 / stderr  │
          │   · 行分隔 JSON 编解码（宽容信封）              │
-         │   · JSON-RPC 管路：id 关联、通知、**服务端发起的请求** │
+         │   · JSON-RPC 管路：id 关联、通知、**Server服务端发起的请求** │
          └────────────────────┬───────────────────────┘
                     ┌─────────┼─────────┐
                  ACP 适配器  codex 适配器  stream-json 适配器
 ```
 
-**「服务端发起的请求」是审批能落地的关键**：审批不是客户端问、服务端答，
-而是**服务端反过来问客户端**「这条命令能跑吗」。ACP 叫 `session/request_permission`，
+**「Server服务端发起的请求」是审批能落地的关键**：审批不是Client客户端问、Server服务端答，
+而是**Server服务端反过来问Client客户端**「这条命令能跑吗」。ACP 叫 `session/request_permission`，
 codex 叫 `CommandExecutionRequestApproval` —— 形状一样，所以核心统一处理，
 适配器只做方法名映射。
 
@@ -212,7 +212,7 @@ codex 叫 `CommandExecutionRequestApproval` —— 形状一样，所以核心�
 
 ### ⭐ 还有一条：**这台机器上"没有"是可验证的**
 
-**执行端连着两次回答同一个问题** ✓（**`docs/testing.md` §79** ✓）：
+**Server服务端连着两次回答同一个问题** ✓（**`docs/testing.md` §79** ✓）：
 
 ```
 [daemon] <- ListAiProfiles
@@ -242,8 +242,8 @@ codex 叫 `CommandExecutionRequestApproval` —— 形状一样，所以核心�
 | **并发 id 关联** | 12 条并发请求**不串**（串了就是把 A 的响应当成 B 的） |
 | JSON-RPC 错误 | 抛出 `JsonRpcException`，**且 `data` 不丢**（排障全靠它） |
 | 通知（有 method 没 id） | 能收到 |
-| **服务端发起的请求（审批）** | 能收到，**且我们的答复真的回到了对端**（假 agent 把收到的答案落盘作证） |
-| 不认识的方法 | 回 `-32601` 而**不是静默丢掉**（静默会让对端一直等，审批就挂住） |
+| **Server服务端发起的请求（审批）** | 能收到，**且我们的答复真的回到了对方**（假 agent 把收到的答案落盘作证） |
+| 不认识的方法 | 回 `-32601` 而**不是静默丢掉**（静默会让对方一直等，审批就挂住） |
 | 非 JSON 行 | 单独分类，不判成"通道坏了" |
 
 ### 8.3 真实握手（带外打印）
@@ -295,9 +295,9 @@ codex 叫 `CommandExecutionRequestApproval` —— 形状一样，所以核心�
 | 2 | **行分隔 JSON 编解码**，且**宽容** | codex **省略 `jsonrpc` 字段**、通知里带私有字段 `emittedAtMs`；严格解析直接挂 |
 | 3 | **非 JSON 行单独分类** | 有些 CLI 往 stdout 混横幅/警告。判成"通道坏了"就白丢一条活通道 |
 | 4 | **请求/响应 id 关联**（数字与字符串都认）+ **并发不串** | 串了就是把 A 的响应当成 B 的 |
-| 5 | **请求必须带超时** | 对端不答时会**永远挂着** —— "看起来在跑其实早挂了"最难查 |
+| 5 | **请求必须带超时** | 对方不答时会**永远挂着** —— "看起来在跑其实早挂了"最难查 |
 | 6 | **通知分流**（有 method、没 id） | 事件流全靠它 |
-| 7 | **服务端发起的请求**（有 id 且有 method）—— **审批的载体** | 审批不是我们问它答，而是**它反过来问我们**。核心不回错（`-32601`）就会让对端一直等 |
+| 7 | **Server服务端发起的请求**（有 id 且有 method）—— **审批的载体** | 审批不是我们问它答，而是**它反过来问我们**。核心不回错（`-32601`）就会让对方一直等 |
 | 8 | **能力描述符映射** | 各协议都自报能力，但字段名全不一样；要给手机一个**统一的**能力视图 |
 | 9 | **反向能力面的开关** | 见 9.4 —— ACP 默认要我们提供**文件 + 终端**。必须显式决定开不开 |
 
@@ -311,7 +311,7 @@ codex 叫 `CommandExecutionRequestApproval` —— 形状一样，所以核心�
 | **ACP 适配器** | agent 支持 ACP 或装 adapter；`initialize` + 能力协商 | 覆盖 **约 37 个 agent** 的结构化交互 | 结构化**审批**、结构化**事件流**、会话 `load/resume/list`、**结构化提问**（`elicitation`） | adapter 质量参差、要逐个锁版本；**反向能力面**（见 9.4） |
 | **codex app-server 适配器** | codex ≥ 0.153；**它省 `jsonrpc`**；标注 experimental | 让**第二大 CLI** 也有结构化审批 | 命令执行审批、**文件改动审批**、工具事件、`FuzzyFileSearch`（Phase D 想要的那个） | experimental，字段可能变 |
 | ↑ **token 用量（2026-09-23）** | — | **Phase C 的成本透明**：认 `thread/tokenUsage/updated` → 手机上的「上下文 N%（used/size）」。取舍：`usedTokens` 取 **`last.totalTokens`**（最近一轮 ≈ 当前占用；取 `total` 会涨过窗口、界面上出现 4700% 这种一眼假的数 ✗）；`contextSize` 取 `modelContextWindow`；**通知里没有金额 → 成本那条就不显示**（拿不到就 null，显示 0 等于撒谎） | `CodexSession.handleNotification` + `Main.pushCodexEvent` | 真机（模型那半）仍没验到 |
-| ↑ **落地进度（2026-09-23）** | — | **已接进主流程**：`AgentSpec.appServerArgs` + `hasStructured` 决定分流，`openCodexClient` 把状态/事件/审批走**和 ACP 完全相同的那条通道**（手机端一行没改）；**WS 端到端验到**：手机点"允许" → codex 收到 `accept`，点"拒绝" → `decline` 且这一轮照样收尾（`CodexWiringE2ETest` 5 条 ✓，故意改坏映射会红 ✓）。**真机的模型那半仍验不到**：这台机器的 codex 模型凭据是坏的（`codex exec` 直接 401 ✗） | `CodexSession` / `CodexWiringE2ETest` / `CodexSessionTest` / `CodexLiveTest` | `fuzzyFileSearch` 已封装、**未接 UI**（Phase D 的 `@` 补全）；`fileChange` 审批的卡片文案还没实机看过 |
+| ↑ **落地进度（2026-09-23）** | — | **已接进主流程**：`AgentSpec.appServerArgs` + `hasStructured` 决定分流，`openCodexClient` 把状态/事件/审批走**和 ACP 完全相同的那条通道**（Client客户端一行没改）；**WS 端到端验到**：手机点"允许" → codex 收到 `accept`，点"拒绝" → `decline` 且这一轮照样收尾（`CodexWiringE2ETest` 5 条 ✓，故意改坏映射会红 ✓）。**真机的模型那半仍验不到**：这台机器的 codex 模型凭据是坏的（`codex exec` 直接 401 ✗） | `CodexSession` / `CodexWiringE2ETest` / `CodexSessionTest` / `CodexLiveTest` | `fuzzyFileSearch` 已封装、**未接 UI**（Phase D 的 `@` 补全）；`fileChange` 审批的卡片文案还没实机看过 |
 | **claude stream-json 适配器** | claude **已登录**；`-p --output-format stream-json`（可 `--input-format stream-json` 流式输入） | 补**只读事件 + 成本** | 工具调用事件、**`total_cost_usd` / token 明细** | **没有审批通道**（只读）；语义随版本变 |
 | **PTY + tmux**（已有，不动） | tmux | 任意 CLI 都能用 | 终端字节流、按键注入、断线保持 | 无结构化审批 / diff / 成本 |
 
@@ -346,7 +346,7 @@ terminal/create              ← 让我们起命令
 terminal/output / wait_for_exit / kill / release
 ```
 
-也就是说 ACP 假设**客户端（编辑器）提供工作环境**（Zed 就是那个模型）。
+也就是说 ACP 假设**Client客户端（编辑器）提供工作环境**（Zed 就是那个模型）。
 
 **对我们的影响**：`fs/*` 和 `terminal/*` 是**新的信任面** —— 接受它们等于
 "agent 通过我们读写宿主文件、执行宿主命令"。
@@ -407,10 +407,10 @@ gemini 在未登录时 `session/new` 直接回：
 
 登录方式有两种类型（官方 schema）：
 
-| `type` | 客户端要做什么 |
+| `type` | Client客户端要做什么 |
 |---|---|
 | 缺省（按 `agent` 处理） | 传 `methodId` 给 `authenticate`，agent 自己走登录流程 |
-| `"terminal"` | **禁止**传给 `authenticate`；客户端要**另起一个交互式进程**（我们这边 = 开一个 tmux 窗口跑登录 TUI） |
+| `"terminal"` | **禁止**传给 `authenticate`；Client客户端要**另起一个交互式进程**（我们这边 = 开一个 tmux 窗口跑登录 TUI） |
 
 所以「登录」这件事在我们这套架构里**可以复用终端视图** —— 不是额外功能。
 

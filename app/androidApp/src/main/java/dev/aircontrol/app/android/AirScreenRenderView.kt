@@ -67,9 +67,9 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var statusCallback: KuiklyRenderCallback? = null
 
     // ── 画面看门狗（2026-09-26 加 ✓）──────────────────────────────────────────
-    // 为什么需要 ✓：执行端的画面流会**间歇性停顿**（实测帧计数在
+    // 为什么需要 ✓：Server服务端的画面流会**间歇性停顿**（实测帧计数在
     // `1388→1779` 与 `1867→1867` 之间来回 ✓）—— 停顿期间面板里是**一张冻住的图** ✗，
-    // 而"冻住"与"对方电脑睡着了"在用户眼里**一模一样** ✗。所以这里主动察觉 ✓：
+    // 而"冻住"与"Server服务端电脑睡着了"在用户眼里**一模一样** ✗。所以这里主动察觉 ✓：
     // 超时没有新帧 ⇒ 说一句人话 ✓ + 自动重连 ✓。
     private companion object {
         /** 多久没有新帧就认为"卡住了"✓（实测停顿可达十几秒 ✓，6 秒足够保守 ✓）。 */
@@ -89,7 +89,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var watchdogStarted = false
 
     /**
-     * 输入注入能力（执行端 attach 时推的 `{"type":"input"}`）转发给页面的回调。
+     * 输入注入能力（Server服务端 attach 时推的 `{"type":"input"}`）转发给页面的回调。
      *
      * 与 [statusCallback] 一样，**从后台线程调**（socket 那条协程）——
      * 碰 Kuikly 的东西绝不能在主线程（见 `docs/kuikly-thread-discipline.md`）。
@@ -97,9 +97,9 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var inputCallback: KuiklyRenderCallback? = null
 
     /**
-     * **最近一次从执行端收到的能力** ✓✓（2026-09-26 加，真机定位 ✓）。
+     * **最近一次从Server服务端收到的能力** ✓✓（2026-09-26 加，真机定位 ✓）。
      *
-     * 为什么必须有它 ✗：能力是执行端在 **attach 时推一次** ✓（走 [handleControl] ✓），
+     * 为什么必须有它 ✗：能力是Server服务端在 **attach 时推一次** ✓（走 [handleControl] ✓），
      * 而 Kuikly 侧的字段**默认是 false** ✓、**视图子树一重建就回到默认** ✗
      *（切视图 / 键盘弹起都会引起重建 ✓）→ 新注册回来的回调**永远等不到那一帧** ✗ →
      * 屏幕上就会出现「**只能看，点不动**」✓，并且**输入框整个消失** ✓
@@ -111,7 +111,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var lastCapability: Map<String, Any>? = null
 
     /**
-     * 现在能不能点（执行端说的）。
+     * 现在能不能点（Server服务端说的）。
      *
      * `@Volatile`：写在 socket 协程里，读在**主线程**的 `onTouchEvent` 里。
      * 默认 false = 不能点 —— **没拿到能力之前不假装能点**。
@@ -119,14 +119,14 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     @Volatile
     private var canClick = false
 
-    /** 「去开权限」入口该不该出现（只有执行端说"那一页能解决"时才是 true）。 */
+    /** 「去开权限」入口该不该出现（只有Server服务端说"那一页能解决"时才是 true）。 */
     @Volatile
     private var canOpenSettings = false
     private var canCapture = true
     private var canOpenScreenSettings = false
 
     /**
-     * 现在能不能打字（执行端说的）。
+     * 现在能不能打字（Server服务端说的）。
      *
      * 和 [canClick] 分开：能不能点 ≠ 能不能打字（虽然现在 macOS 上两者同源）。
      * client 端这一侧不接管输入框的显示与否 —— 那是页面的事（只看能力帧），
@@ -190,7 +190,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      *
      * 为什么要有这个状态：**单指拖动已经被滚动占了**（手机上那是滚动的通用手势），
      * 所以"拖拽"（拖窗口、拖滑杆）另给一个手势：**长按之后不松手再拖** ——
-     * 这是移动端"拖东西"的通用做法，也正因为这样两者不会互相打架。
+     * 这是Client客户端"拖东西"的通用做法，也正因为这样两者不会互相打架。
      */
     private var dragging = false
     private var dragSegments = 0
@@ -309,7 +309,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             true
         }
         // 画质档位（low/normal/high）。**老调用方不设它** → 用 normal，
-        // 于是 URL 里不带 q，执行端按默认档处理 ✓（行为与以前完全一致 ✓）。
+        // 于是 URL 里不带 q，Server服务端按默认档处理 ✓（行为与以前完全一致 ✓）。
         "quality" -> {
             quality = (propValue as? String)?.takeIf { it.isNotBlank() } ?: "normal"
             true
@@ -325,7 +325,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         "input" -> {
             inputCallback = propValue as KuiklyRenderCallback
             // ⚠️⚠️ **重建后立刻重放最近一次能力** ✓✓（见 [lastCapability] 的注释 ✓）——
-            // 不重放的话，这一份新回调会一直等到"下一次执行端推能力" ✓，而那只在 attach 时发生 ✗。
+            // 不重放的话，这一份新回调会一直等到"下一次Server服务端推能力" ✓，而那只在 attach 时发生 ✗。
             lastCapability?.let { cap -> inputCallback?.invoke(cap) }
             true
         }
@@ -345,23 +345,23 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 sendKeyframe()
                 null
             }
-            // 请执行端打开「屏幕录制」设置页 ✓（和上面那条对称 ✓ —— 采集缺权限时用户唯一的出路 ✓）
+            // 请Server服务端打开「屏幕录制」设置页 ✓（和上面那条对称 ✓ —— 采集缺权限时用户唯一的出路 ✓）
             "screen-permission" -> {
                 android.util.Log.d(TAG, "请Server服务端打开屏幕录制权限设置页")
                 sendControl("""{"type":"screen-permission"}""")
                 null
             }
-            // 请执行端打开「辅助功能」设置页（缺权限时用户唯一的出路）
+            // 请Server服务端打开「辅助功能」设置页（缺权限时用户唯一的出路）
             "input-permission" -> {
                 android.util.Log.d(TAG, "请Server服务端打开输入权限设置页")
                 sendControl("""{"type":"input-permission"}""")
                 null
             }
-            // 把一段文字打进执行端的当前焦点（Stage B 的 `text` 事件）。
+            // 把一段文字打进Server服务端的当前焦点（Stage B 的 `text` 事件）。
             //
             // params 是 `{"text":"…"}`（Kuikly 侧转义过）。解出来之后再**用 org.json 重新拼**
             // 要发出去的报文 —— 转义有两道，是因为中间隔了一层 Kuikly 的字符串参数；
-            // 少一道的表现都是"执行端收到半句话"，而用户看到的是"打了没反应"。
+            // 少一道的表现都是"Server服务端收到半句话"，而用户看到的是"打了没反应"。
             "type" -> {
                 val value = runCatching { JSONObject(params ?: "{}").optString("text") }
                     .getOrNull()
@@ -372,7 +372,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                     // Kuikly 侧在**带修饰键**时会多发一个 `"mods":[…]` ✓（见 `screenTypeParams` ✓），
                     // 而这里原来**只搬了 text、把 mods 丢了** ✗ →
                     // 表现是"屏幕上的 CTRL 明明亮着 ✓，打 a 发出去的还是普通打字" ✓
-                    //（执行端日志 `/screen 打字 1 个字符：a` ✗，而不是 `/screen 按键组合 ctrl+a` ✓）。
+                    //（Server服务端日志 `/screen 打字 1 个字符：a` ✗，而不是 `/screen 按键组合 ctrl+a` ✓）。
                     // 这类"中间层把字段吃掉"的 bug 最难查 ✓ —— 两头各自的代码看着都是对的 ✓。
                     val msg = JSONObject().put("type", "text").put("text", value)
                     runCatching { JSONObject(params ?: "{}").optJSONArray("mods") }
@@ -439,7 +439,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * 这里踩过坑：原来只有 `pin` 触发，于是当 Kuikly 把属性**按别的顺序**传下来
      * （比如 pin 先到、host 还没到），这一次调用会因 host 为空**早退**，
      * 而之后再也没人叫它 —— 表现成"已连接但终端一直空白"，
-     * 且执行端那边**一条 /term 日志都没有**（实测）。
+     * 且Server服务端那边**一条 /term 日志都没有**（实测）。
      *
      * 每个分支都调一遍，顺序就无所谓了；[maybeConnect] 自己是幂等的。
      */
@@ -561,18 +561,18 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 // 共享侧会以为"画面已经有了" ✗ ⇒ 那块「画面还没来」永远不出现 ✓（等于白加 ✗）。
                 frameSeen = false
                 notifyStatus("屏幕已连接 $host:$port")
-                // ⭐ **主动要一次能力状态**（2026-09-26 加 ✓）：执行端在 attach 时就推过一帧 ✓，
+                // ⭐ **主动要一次能力状态**（2026-09-26 加 ✓）：Server服务端在 attach 时就推过一帧 ✓，
                 // 但它常常【早于本循环就绪】⇒ 丢了 ✗ ⇒ `canClick` 恒 false
                 // ⇒ `onTouchEvent` 第一道门 `if (!canClick) return false` 把每次触摸都吞掉 ✓
                 //（表现：点了没反应、日志一个字都没有 ✓）。
-                // ⇒ 这里补要一次，执行端会再推一帧 ✓（见 `Main.kt` 里 `"state?"` 那一支 ✓）。
-                // ⚠️ **必须【晚一点】发**（2026-09-26 修 ✓）：执行端是毫秒级回复 ✓，
+                // ⇒ 这里补要一次，Server服务端会再推一帧 ✓（见 `Main.kt` 里 `"state?"` 那一支 ✓）。
+                // ⚠️ **必须【晚一点】发**（2026-09-26 修 ✓）：Server服务端是毫秒级回复 ✓，
 // 若在这里直接发，回复会【早于下面的 `for (frame in ws.incoming)` 开始】到达 ✗ ⇒ 照样没人接 ✓
-//（实测：执行端打了两次「推状态帧」✓，App 仍一条「能力」都没有 ✗ ⇒ 就是"要得太早"✓）。
+//（实测：Server服务端打了两次「推状态帧」✓，App 仍一条「能力」都没有 ✗ ⇒ 就是"要得太早"✓）。
 // ⇒ 挪进一个协程、延迟 300ms ⇒ 那时循环已经在消费了 ✓。
 // ⭐ **这条往返【留着】，不是补丁残留**（2026-09-26 决定 ✓）：
 // 后来的排查证明：能力帧【本来就会到达】✓ —— 我之前判它"没到"✗，是因为 logcat 标签写错 ✓。
-// 但它仍然值得留 ✓：执行端在 attach 那一刻推状态 ✓，若client 端读循环恰好晚一步，
+// 但它仍然值得留 ✓：Server服务端在 attach 那一刻推状态 ✓，若client 端读循环恰好晚一步，
 // 帧就丢了 ✗（`SharedFlow` 无 replay ✓）⇒ 这一条"client 端主动来要"把那种时序不确定性【彻底消掉】✓，
 // 代价只是一条几十字节的请求 ✓ ⇒ **用确定性换一点点流量，值** ✓。
 launch {
@@ -637,8 +637,8 @@ launch {
     private fun compose(bytes: ByteArray) {
         // ⚠️⚠️ **拆帧在共有层** ✓✓（2026-09-30 拽回来 ✓）——
         // 大端读长度 ✓、切 JSON 头 ✓、数块 ✓ 原来这里自己写了一份 ✗，
-        // iOS 也有一份 ✗，执行端还有第三份 ✓ ⇒ **一个协议三份实现** ✓。
-        // 现在只调 `ScreenProtocol.parse` ✓ —— 它与执行端 `pack()` 逐字对齐 ✓，还有单测钉着 ✓
+        // iOS 也有一份 ✗，Server服务端还有第三份 ✓ ⇒ **一个协议三份实现** ✓。
+        // 现在只调 `ScreenProtocol.parse` ✓ —— 它与Server服务端 `pack()` 逐字对齐 ✓，还有单测钉着 ✓
         //（`ScreenProtocolTest` ✓：大端 ✓、**0 块帧是心跳不是坏帧** ✓）。
         // **本方法剩下的职责**：把块**画出来** ✓ —— 那才是必须留在原生的事 ✓。
         val frame = dev.aircontrol.app.screen.ScreenProtocol.parse(bytes) ?: return
@@ -656,7 +656,7 @@ launch {
         val h = header.height
         // ⚠️ **必须夹住上界**，不能只判正负。
         //
-        // 宽高来自帧头（对端给的），而 Bitmap.createBitmap(w,h,ARGB_8888) 会按
+        // 宽高来自帧头（Server服务端给的），而 Bitmap.createBitmap(w,h,ARGB_8888) 会按
         // w*h*4 **立刻分配**。以前只判 `w <= 0 || h <= 0`，于是一个 100000×100000
         // 的帧头就能让主线程抛 OutOfMemoryError —— 那是 Error，外层只 catch
         // Exception，进程直接挂。maxWidth=1280 只是**发给server 端的请求**，
@@ -677,7 +677,7 @@ launch {
             keyframePending = false
         }
 
-        // ⚠️ **0 块 = 心跳** ✓✓（画面静止时执行端会定期发一个没块的帧 ✓）——
+        // ⚠️ **0 块 = 心跳** ✓✓（画面静止时Server服务端会定期发一个没块的帧 ✓）——
         // 共有解析器对它会给出**空列表** ✓ ⇒ 这里什么都不画 ✓，但**绝不返回/断流** ✗
         //（"看一会儿就断"那类反馈的一半就在这 ✓）。
         val tiles = header.tiles
@@ -712,8 +712,8 @@ launch {
      * ⚠️⚠️ **不许静默失败** ✗✓（2026-09-26 修 ✓）：原来是
      * `val ws = socket ?: return` + 协程里 `runCatching { ws.send(...) }` ✗ ——
      * 于是"socket 为空 / 协程已停 / send 抛异常"这三种情况**全都无声无息** ✓。
-     * 真机上就是这样：App 日志明明写着「打字 → 执行端 10 个字符」✓，
-     * 而执行端**一个字都没收到** ✗、也不报错 ✓ —— 排查时只能靠猜 ✗。
+     * 真机上就是这样：App 日志明明写着「打字 → Server服务端 10 个字符」✓，
+     * 而Server服务端**一个字都没收到** ✗、也不报错 ✓ —— 排查时只能靠猜 ✗。
      *
      * 现在三种情况各留一条 warning ✓（`AirScreenTap` 这个 tag 一 grep 就知道卡在哪一步 ✓）。
      */
@@ -811,7 +811,7 @@ launch {
         // 之前只能靠猜 ✗（两种情况的表症一模一样 ✓）。
         // 用 verbose ✓：正常使用不刷屏 ✓，排查时 `logcat -s AirScreenTap:V` 就能看见 ✓。
         android.util.Log.v(TAG, "onTouchEvent ${event.actionMasked} @(${event.x.toInt()},${event.y.toInt()}) canClick=$canClick 有图=${canvasBitmap != null} 尺寸=${width}x${height}")
-        // 执行端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
+        // Server服务端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
         //
         // ⚠️ 这两道门都是【静默】的 ✓（详见 `docs/testing.md` §19.B ✓）：
         // 挡下来时表现就是"点了没反应、日志里一个字都没有" ✗ —— 排查时先怀疑这里 ✓。
@@ -982,7 +982,7 @@ launch {
         val scale = minOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
         val drawnHeight = bitmap.height * scale
         if (drawnHeight <= 0f) return
-        // 方向：**手指往上滑 = 想看后面的内容**（移动端通用），所以这里取负；
+        // 方向：**手指往上滑 = 想看后面的内容**（Client客户端通用），所以这里取负；
         // server 端再把"看后面"翻译成 CoreGraphics 的负 wheel 值（见 MacHostInput.scroll）。
         val dyNorm = (-dyPanePx / drawnHeight).toDouble()
         val (nx, ny) = point
@@ -1027,7 +1027,7 @@ launch {
     /**
      * `/screen` 上的控制报文（文本 JSON）。
      *
-     * 目前只有一条：执行端 attach 时推的**输入注入能力** ——
+     * 目前只有一条：Server服务端 attach 时推的**输入注入能力** ——
      * 能不能点、不能的话缺什么、以及要不要给「去开权限」。
      */
     private fun handleControl(text: String) {
@@ -1036,7 +1036,7 @@ launch {
         val click = obj.optJSONObject("click")
         val type = obj.optJSONObject("text")
         // 采集这一半 ✓（2026-09-25 加）：缺屏幕录制权限时，用户以前在手机上什么也看不到 ✗ ——
-        // 现在执行端把「能不能采集 / 为什么不能 / 去开权限那一页能不能解决」一起推过来 ✓。
+        // 现在Server服务端把「能不能采集 / 为什么不能 / 去开权限那一页能不能解决」一起推过来 ✓。
         val screen = obj.optJSONObject("screen")
         canClick = click?.optBoolean("available") ?: false
         canOpenSettings = click?.optBoolean("openSettings") ?: false
@@ -1046,14 +1046,14 @@ launch {
         val reason = click?.optString("reason").orEmpty()
         val typeReason = type?.optString("reason").orEmpty()
         val captureReason = screen?.optString("reason").orEmpty()
-        // ⭐ **"键盘会注进哪"** ✓✓（2026-09-26 加）：执行端在状态帧**顶层**推的 ✓
+        // ⭐ **"键盘会注进哪"** ✓✓（2026-09-26 加）：Server服务端在状态帧**顶层**推的 ✓
         //（`screenStateFrame` 里的 `put("foreground", …)` ✓）—— 注意它**不在** `click`/`text`/`screen`
         // 那三个嵌套对象里 ✗，所以要从 `obj` 直接取 ✓。
-        // 空串 = 执行端没拿到（Wayland / 无图形会话 / 还没 attach ✓）⇒ 界面不显示那一句 ✓。
+        // 空串 = Server服务端没拿到（Wayland / 无图形会话 / 还没 attach ✓）⇒ 界面不显示那一句 ✓。
         val foreground = obj.optString("foreground").orEmpty()
         // ⚠️ **采集这一半也要打出来** ✓✓（2026-09-29 加 ✓）：排查"连上了但没画面"时，
-        // 最要紧的一条就是"执行端到底说自己能不能采集" ✗ —— 原来这行只打点击/打字 ✓，
-        // 于是只能靠**猜**（实测：我为此多跑了一轮 ✗）。判据是**执行端给的那个布尔** ✓。
+        // 最要紧的一条就是"Server服务端到底说自己能不能采集" ✗ —— 原来这行只打点击/打字 ✓，
+        // 于是只能靠**猜**（实测：我为此多跑了一轮 ✗）。判据是**Server服务端给的那个布尔** ✓。
         android.util.Log.d(
             TAG,
             "能力：click=$canClick openSettings=$canOpenScreenSettings type=$canType " +
@@ -1171,7 +1171,7 @@ launch {
      *
      * ## 为什么要它 ✗✓
      *
-     * 执行端推的每一帧都是一次 **Windows GDI 截屏** ✓（实测 85~130ms ✓ ≈ 半个 CPU 核 ✓）——
+     * Server服务端推的每一帧都是一次 **Windows GDI 截屏** ✓（实测 85~130ms ✓ ≈ 半个 CPU 核 ✓）——
      * 用户按下 Home、切到别的 App、锁屏之后 ✓，**画面根本没人看** ✗，
      * 而那条流会一直采下去 ✓（真机实测：一次会话里 2850 帧 ✓，
      * 也就是"手机放在兜里，电脑一直在截屏" ✓✓）。
@@ -1179,7 +1179,7 @@ launch {
      * ## 怎么停、怎么回来 ✓
      *
      * 只关**这一条 socket** ✓（`改回前台会自己接上` ✓）—— 不销毁控件 ✓、不清画布 ✓
-     *（回来时先显示最后一帧 ✓，不闪黑 ✓）。执行端那边看到的是 `/screen detach` ✓，
+     *（回来时先显示最后一帧 ✓，不闪黑 ✓）。Server服务端那边看到的是 `/screen detach` ✓，
      * 采集循环随之结束 ✓✓（`pump.cancelAndJoin()` + `streamer.close()` ✓）。
      *
      * ⚠️ 只在**确实不可见**时停 ✗✓：`VISIBLE` 之外的两种（INVISIBLE / GONE ✓）都停 ✓；
@@ -1208,7 +1208,7 @@ launch {
 /**
  * 屏幕帧的尺寸上限。
  *
- * 宽高来自帧头（对端给的），而 `Bitmap.createBitmap(w, h, ARGB_8888)` 会按
+ * 宽高来自帧头（Server服务端给的），而 `Bitmap.createBitmap(w, h, ARGB_8888)` 会按
  * `w * h * 4` **立刻分配**。没有上界的话，一个 `100000 x 100000` 的帧头
  * 就能在主线程抛 OutOfMemoryError —— 那是 Error，外层只 catch Exception，
  * 进程直接挂。这两个上限就是给它兜底的。

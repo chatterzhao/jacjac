@@ -77,7 +77,7 @@ object Tmux {
      * psmux 的产物里有 `psmux.exe` / `pmux.exe` / `tmux.exe` **三个同体异名**的程序 ✓
      *（官方 README 原话：*"Use `psmux`, `pmux`, or `tmux`. They're identical"* ✓，
      * 三个文件的哈希不同只是因为内嵌的自更新元数据不同 ✓，
-     * 实测三者**共享同一个 socket、看得到对方建的会话** ✓ —— 就是一个程序三个名字 ✓）。
+     * 实测三者**共享同一个 socket、看得到Client客户端建的会话** ✓ —— 就是一个程序三个名字 ✓）。
      *
      * 问题出在**名字本身会误导人** ✗✓：Windows 上**没有真正的 tmux** ✓（POSIX 程序，官方不发 Windows 版 ✓），
      * 所以用户哪天在 `~/.aircontrol/bin/` 里看到一个 `tmux.exe` ✓，
@@ -196,8 +196,8 @@ object Tmux {
     /**
      * 装了、但**不在进程 PATH 里**的常见位置 ✓（顺序：越"用户自己装的"越靠前 ✓）。
      *
-     * 为什么要它们（2026-09-26 修，用户实测 ✓：「当前服务端有 tmux，但是提示没有」✓）：
-     * 执行端常被 **launchd / ssh / 计划任务**拉起来 ✓，那种 PATH **极窄** ✗
+     * 为什么要它们（2026-09-26 修，用户实测 ✓：「当前Server服务端有 tmux，但是提示没有」✓）：
+     * Server服务端常被 **launchd / ssh / 计划任务**拉起来 ✓，那种 PATH **极窄** ✗
      *（实测不含 `/opt/homebrew/bin` ✗），而 Apple Silicon 上 Homebrew 的 tmux 恰好装在那儿 ✓。
      */
     private val EXTRA_DIRS = listOf(
@@ -235,8 +235,8 @@ object Tmux {
         // ⚠️⚠️ **必须返回【解析出来的实际路径】** ✗✓（2026-09-26 修，模拟器上实测 ✓）：
         // 原来这里返回的是【裸名字 `name`】✗ —— 而调用方（[TmuxSession]）拿它去
         // `ProcessBuilder(tmuxBin, "-V")` 跑 ✓，**裸名字要靠进程自己的 PATH 才起得来** ✗。
-        // 而执行端常被 **launchd / nohup / 计划任务**拉起 ✓，那种 PATH **极窄** ✗
-        //（实测：`nohup env PATH=…:/usr/bin:/bin` 起的执行端，PATH 里没有 `/opt/homebrew/bin` ✓）
+        // 而Server服务端常被 **launchd / nohup / 计划任务**拉起 ✓，那种 PATH **极窄** ✗
+        //（实测：`nohup env PATH=…:/usr/bin:/bin` 起的Server服务端，PATH 里没有 `/opt/homebrew/bin` ✓）
         // ⇒ `tmux -V` 找不到 ⇒ `available = false` ⇒ **界面上说"没有 tmux"** ✗，
         //   而**这台机器明明装了** ✓（`/opt/homebrew/bin/tmux` ✓）——
         //   正是本节注释开头那个"装了却说没有"✓。
@@ -244,8 +244,8 @@ object Tmux {
         //   而且**顺带把 Windows 的 PATHEXT / 绝对路径那两件事也交给同一处** ✓（两套逻辑合一 ✓）。
         dev.aircontrol.daemon.CommandLookup.find(name, path, pathext, windows)?.let { return it }
         // ⭐ 补查：**装了、但没在进程 PATH 里**的常见位置 ✓（顺序：越"用户自己装的"越靠前 ✓）
-        // 为什么必须（2026-09-26 修，用户实测：「当前服务端有 tmux，但是提示没有」✓）：
-        // 执行端常被 launchd / ssh / 计划任务拉起 ✓，那种 PATH **极窄** ✗
+        // 为什么必须（2026-09-26 修，用户实测：「当前Server服务端有 tmux，但是提示没有」✓）：
+        // Server服务端常被 launchd / ssh / 计划任务拉起 ✓，那种 PATH **极窄** ✗
         //（实测不含 `/opt/homebrew/bin` ✗），而 Apple Silicon 上 Homebrew 的 tmux 恰好装在那儿 ✓。
         val suffix = if (windows) ".exe" else ""
         for (dir in extraDirs) {

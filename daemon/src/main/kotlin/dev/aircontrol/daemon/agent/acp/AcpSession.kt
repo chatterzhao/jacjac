@@ -32,10 +32,10 @@ import java.io.Closeable
  *
  * ## 审批：复用**现有**那条通道，不另起炉灶
  *
- * ACP 的审批是**服务端发起的请求**（`session/request_permission`），
+ * ACP 的审批是**Server服务端发起的请求**（`session/request_permission`），
  * 形状和 codex 的 `CommandExecutionRequestApproval` 一样。这里把它翻成
  * 我们**已有的**审批卡（`ApprovalRequest` / `ApprovalDecision`）——
- * 于是手机端**一行都不用改**，就多支持了几十个 agent。
+ * 于是Client客户端**一行都不用改**，就多支持了几十个 agent。
  *
  * ## 我们不替 CLI 做裁决
  *
@@ -86,7 +86,7 @@ class AcpSession private constructor(
     var lastUsage: AcpUsage? = null
         private set
 
-    /** agent 报的斜杠命令（`available_commands_update`）——手机端做命令面板用。 */
+    /** agent 报的斜杠命令（`available_commands_update`）——Client客户端做命令面板用。 */
     @Volatile
     var commands: List<AcpCommand> = emptyList()
         private set
@@ -130,13 +130,13 @@ class AcpSession private constructor(
     /**
      * 走 agent 自己的登录流程（`authMethods` 里 `type` 不是 `terminal` 的那些）。
      *
-     * `terminal` 类型的方法**不能**从这里走 —— 规范要求客户端**另起一个交互式进程**
+     * `terminal` 类型的方法**不能**从这里走 —— 规范要求Client客户端**另起一个交互式进程**
      * （我们这边就是开一个 tmux 窗口跑登录 TUI）。传进去会被拒，所以这里直接拦掉。
      */
     suspend fun authenticate(methodId: String, timeoutMs: Long = 5 * 60_000) {
         val method = agent.methods.firstOrNull { it.id == methodId }
         require(method == null || !method.isTerminal) {
-            "authMethods '$methodId' 是 terminal 类型：规范要求客户端另起交互式进程（开 tmux 窗口），不能走 authenticate"
+            "authMethods '$methodId' 是 terminal 类型：规范要求Client客户端另起交互式进程（开 tmux 窗口），不能走 authenticate"
         }
         peer.request(
             "authenticate",
@@ -180,7 +180,7 @@ class AcpSession private constructor(
             /**
              * 要**接着哪一轮**（`null` = 开新的 ✓）。
              *
-             * ⚠️ 这是"执行端自己重启后还能继续"的关键 ✓（2026-09-27 加 ✓）：
+             * ⚠️ 这是"Server服务端自己重启后还能继续"的关键 ✓（2026-09-27 加 ✓）：
              * 调用方从落盘里读出上次的 `sessionId` 传进来 ✓，
              * ⇒ 这里**优先**用 `session/load` 恢复 ✓；**失败就退回 `session/new`** ✓
              *（**不能因为恢复失败就整个用不了** ✗✓）。
@@ -251,7 +251,7 @@ class AcpSession private constructor(
                         buildJsonObject {
                             // ⚠️ fs 这个键**必须存在，但值给 false**。
                             //
-                            // ACP 默认假设客户端（编辑器）提供工作环境：fs/read_text_file、
+                            // ACP 默认假设Client客户端（编辑器）提供工作环境：fs/read_text_file、
                             // fs/write_text_file 都是**agent 反过来要求我们**读宿主文件。
                             // 接受它们等于新增一个信任面（agent 通过我们操作宿主）。
                             //
@@ -284,7 +284,7 @@ class AcpSession private constructor(
 
             // ② 开一个会话。`mcpServers` 是必填（给空数组）
             //
-            // ⚠️ **先试恢复** ✓✓（2026-09-27 加 ✓）：执行端重启后，
+            // ⚠️ **先试恢复** ✓✓（2026-09-27 加 ✓）：Server服务端重启后，
             // 上次的 `sessionId` 还在（agent 自己存着 ✓，实测跨进程有效 ✓，见 §113 ✓）
             // ⇒ 能用就接着聊 ✓，**用户的转录和上下文都还在** ✓。
             // 失败（agent 不支持 / id 过期 / 别的错 ✓）⇒ **安静地退回 `session/new`** ✓ ——
@@ -341,7 +341,7 @@ class AcpSession private constructor(
             return session
         }
 
-        /** 服务端发来的请求 —— 目前只处理审批这一类。 */
+        /** Server服务端发来的请求 —— 目前只处理审批这一类。 */
         private suspend fun handleServerRequest(
             request: ServerRequest,
             onApproval: suspend (AcpApproval) -> Boolean?,
@@ -359,7 +359,7 @@ class AcpSession private constructor(
          *
          * ⚠️ **不能硬编码 `allow_once`**：选项是 **agent 给的**，它可能只提供
          * `allow_always` / `reject_always`。硬编码一个不存在的 optionId，
-         * 对端会当成非法响应 —— 表现为"点了批准但没反应"。
+         * Client客户端会当成非法响应 —— 表现为"点了批准但没反应"。
          * 所以按 kind 挑**最接近**的那个，且**优先"仅此一次"**（更保守）。
          */
         internal fun pickOptionId(options: List<AcpOption>, allow: Boolean): String? {
@@ -406,7 +406,7 @@ class AcpSession private constructor(
          * 图片块（官方 `ImageContent`）。
          *
          * `data` 和 `mimeType` **都是必填** —— 只看 `data` 不看 mimeType 的话，
-         * 对端要么拒（-32602），要么按错的格式解。
+         * Client客户端要么拒（-32602），要么按错的格式解。
          */
         internal fun imageBlock(dataBase64: String, mimeType: String): JsonObject = buildJsonObject {
             put("type", "image")
@@ -634,7 +634,7 @@ data class AcpAuthMethod(
     val name: String,
     val description: String?,
     /**
-     * `type == "terminal"`：规范要求**客户端另起一个交互式进程**跑登录 TUI，
+     * `type == "terminal"`：规范要求**Client客户端另起一个交互式进程**跑登录 TUI，
      * 而且**禁止**把它传给 `authenticate`。我们这边就是开一个 tmux 窗口。
      */
     val isTerminal: Boolean,

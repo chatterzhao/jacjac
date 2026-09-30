@@ -1,4 +1,4 @@
-# Kuikly 控制端客户端（`app/`）
+# Kuikly Client客户端Client客户端（`app/`）
 
 > 上游：[roadmap.md](roadmap.md) Phase 0、[architecture.md](architecture.md) 第 2 节、
 > [protocol.md](protocol.md)、[references.md](references.md)
@@ -10,8 +10,8 @@
 
 ## 1. 定位
 
-Phase 0 的控制端：手机 App 连 daemon，发命令、看终端、看截图。
-技术栈 **Kuikly + Kotlin（KMP）**，目标端 **Android**。
+Phase 0 的Client客户端：手机 App 连 daemon，发命令、看终端、看截图。
+技术栈 **Kuikly + Kotlin（KMP）**，Client客户端 **Android**。
 （`docs/kuikly-h5-feasibility.md` 记录的是被否决的 H5 验证路径，不是产品路线。）
 
 ## 2. 结构

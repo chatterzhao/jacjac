@@ -34,14 +34,14 @@ class TileDiffer(
     var lastWasFull: Boolean = false
         private set
 
-    /** 丢弃基线，下一帧按整屏发送。客户端重连、切换显示器、请求关键帧时调用。 */
+    /** 丢弃基线，下一帧按整屏发送。Client客户端重连、切换显示器、请求关键帧时调用。 */
     fun reset() {
         previous = null
     }
 
     /**
      * @param current 本帧像素（长度 `width * height`）；无变化返回空列表。
-     * @return 变化的矩形；**首帧返回整屏一个矩形**（客户端据此重建画布）。
+     * @return 变化的矩形；**首帧返回整屏一个矩形**（Client客户端据此重建画布）。
      */
     fun diff(current: IntArray): List<Rect> {
         require(current.size == width * height) {

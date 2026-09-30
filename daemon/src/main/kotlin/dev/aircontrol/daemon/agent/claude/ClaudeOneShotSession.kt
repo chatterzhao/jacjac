@@ -6,7 +6,7 @@ import dev.aircontrol.daemon.agent.acp.AcpUsage
 import java.io.File
 
 /**
- * 把 Claude 的**一次性问答**接进"转录"那套事件里（L3 只读那半的手机端）。
+ * 把 Claude 的**一次性问答**接进"转录"那套事件里（L3 只读那半的Client客户端）。
  *
  * ## 为什么复用 ACP 的事件形状
  *

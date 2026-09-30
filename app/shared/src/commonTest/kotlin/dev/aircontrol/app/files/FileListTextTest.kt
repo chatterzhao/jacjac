@@ -42,7 +42,7 @@ class FileListTextTest {
         assertEquals("build", FileListText.childPath("", "build"), "根下不能拼成 /build ✗")
         assertEquals("build/app", FileListText.childPath("build", "app"))
         assertEquals("build/app", FileListText.childPath("build/", "app"), "多余斜杠要收掉 ✓")
-        assertEquals("build/app", FileListText.childPath(" build/ ", "app"), "两端空格不算数 ✓")
+        assertEquals("build/app", FileListText.childPath(" build/ ", "app"), "两边空格不算数 ✓")
     }
 
     @Test

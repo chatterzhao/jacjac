@@ -31,7 +31,7 @@
     /// ⚠️⚠️ 为什么非有它不可 ✗✓（2026-09-30 实测撞到 ✓）：
     /// Kuikly 是**一个属性一个属性**设下来的 ✓，顺序不保证 ✗ ⇒
     /// 视图很可能在**令牌还没到**的时候就先连了一次 ✓ ——
-    /// 那一连必然被拒 ✓（执行端日志：`/screen deviceId=（空） 带令牌=false 拿码=false` ✓），
+    /// 那一连必然被拒 ✓（Server服务端日志：`/screen deviceId=（空） 带令牌=false 拿码=false` ✓），
     /// 而如果"连过就不再连" ✗，**后面令牌到了也不会重连** ✗ ⇒ 屏幕永远黑的 ✓。
     /// ⇒ 只比 `host:port` 是不够的 ✗（那样的 key 没变过 ✓，重连永远不触发 ✓）——
     ///   **必须把凭据也算进 key** ✓✓。
@@ -60,7 +60,7 @@
 /// 「点一下 = 点击 · 拖动 = 滚动 · 长按后拖 = 拖拽」✓ —— 而 iOS 这边**根本没有触摸处理** ✗，
 /// 一行都没实现 ✓。**界面承诺了就得做到** ✓（这正是本仓"界面不许撒谎"那条规矩 ✓）。
 ///
-/// 协议（与执行端 `Main.kt` 的 `when (type)` 一字不差 ✓，坐标全是 **0..1 归一化** ✓）：
+/// 协议（与Server服务端 `Main.kt` 的 `when (type)` 一字不差 ✓，坐标全是 **0..1 归一化** ✓）：
 ///     {"type":"click",  "x":0..1, "y":0..1, "button":"left"}   ✓
 ///     {"type":"scroll", "x":0..1, "y":0..1, "dy":<像素比例>}    ✓
 ///     {"type":"move",   "x":0..1, "y":0..1}                     ✓（拖动过程，几十上百条 ✓）
@@ -88,7 +88,7 @@
                              x:(float)pt.x
                              y:(float)pt.y];
     // nil ＝ 这个点**落在黑边上** ✓ ⇒ 调用方**不要发** ✓
-    //（"宁可不发，也不要在人家桌面上乱点" ✓ —— 与执行端"缺参数就丢掉、不猜坐标"同一条规矩 ✓）。
+    //（"宁可不发，也不要在人家桌面上乱点" ✓ —— 与Server服务端"缺参数就丢掉、不猜坐标"同一条规矩 ✓）。
     if (n == nil) return CGPointMake(-1, -1);
     return CGPointMake([(SharedDouble *)n.first doubleValue], [(SharedDouble *)n.second doubleValue]);
 }
@@ -101,7 +101,7 @@
 - (void)p_onTap:(UITapGestureRecognizer *)g {
     CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
     if (n.x < 0) return;
-    // 消息**由共有层拼** ✓（字段名与执行端 `when (type)` 一字不差 ✓，两端共用同一份 ✓）
+    // 消息**由共有层拼** ✓（字段名与Server服务端 `when (type)` 一字不差 ✓，两边共用同一份 ✓）
     [self p_sendControlJSON:[[SharedScreenInputMessages shared] clickNx:n.x ny:n.y button:@"left"]];
 }
 
@@ -116,7 +116,7 @@
     CGFloat scale = MIN(self.bounds.size.width / MAX(_screenW, 1), self.bounds.size.height / MAX(_screenH, 1));
     if (scale <= 0) return;
     CGFloat dy = -t.y / (_screenH * scale);
-    if (fabs(dy) < 0.0005) return;          // 太小就别发 ✓（几十上百条会把日志冲垮 ✓，执行端也这么想 ✓）
+    if (fabs(dy) < 0.0005) return;          // 太小就别发 ✓（几十上百条会把日志冲垮 ✓，Server服务端也这么想 ✓）
     [self p_sendControlJSON:[[SharedScreenInputMessages shared] scrollNx:n.x ny:n.y dy:dy]];
 }
 
@@ -125,10 +125,10 @@
     CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
     if (n.x < 0) return;
     // ⚠️⚠️ **拖拽是【三件套】** ✗✓（2026-09-30 修 ✓，而且这个 bug 是"共用"之后才暴露的 ✓）：
-    // 执行端本来就支持 `down`/`move`/`up` ✓（`Main.kt` 里 `hostInput.mouseDown/mouseMove` ✓），
+    // Server服务端本来就支持 `down`/`move`/`up` ✓（`Main.kt` 里 `hostInput.mouseDown/mouseMove` ✓），
     // **Android 也一直在发** ✓ —— 而 iOS 这里**原来只发 `move`** ✗✓
     // ⇒ 远端只看到**光标在动、按键从没按下** ⇒ **根本没在拖** ✗✓（界面上却写着"长按后拖 = 拖拽" ✗）。
-    // 两端各写一份时，这种"一边有、一边漏"没人会发现 ✓；收进共有层就一眼现形 ✓✓。
+    // 两边各写一份时，这种"一边有、一边漏"没人会发现 ✓；收进共有层就一眼现形 ✓✓。
     switch (g.state) {
         case UIGestureRecognizerStateBegan:
             [self p_note:@"长按 → 开始拖拽"];
@@ -249,7 +249,7 @@
 
 #pragma mark - 能力消息（文本帧）
 
-/// 执行端 attach 时推的能力（`{"type":"input", …}` ✓）——**原样转给页面** ✓。
+/// Server服务端 attach 时推的能力（`{"type":"input", …}` ✓）——**原样转给页面** ✓。
 ///
 /// ⚠️ 只做**转发** ✓，不在这里解释字段 ✗：那些键名（`click.available` / `screen.reason` …）
 /// 的规矩在**共享侧**（`AirScreenEvent.input` 的注释里写得很细 ✓，还有单测钉着 ✓）。
@@ -286,8 +286,8 @@
 - (void)p_onFrameUnused:(NSData *)data {
     // ⚠️⚠️ **解析在共有层** ✓✓（2026-09-30 拽回来 ✓）——
     // 这一段原来是**我在这儿手写的** ✗（大端读长度 ✓、切 JSON 头 ✓、数块 ✓），
-    // 而 Android 那边有一份一模一样的 ✗，执行端还有第三份 ✓ ⇒ **一个协议三份实现** ✓。
-    // 现在只调 `ScreenProtocol.parse` ✓ —— 它与执行端 `pack()` **逐字对齐** ✓，还有单测钉着 ✓
+    // 而 Android 那边有一份一模一样的 ✗，Server服务端还有第三份 ✓ ⇒ **一个协议三份实现** ✓。
+    // 现在只调 `ScreenProtocol.parse` ✓ —— 它与Server服务端 `pack()` **逐字对齐** ✓，还有单测钉着 ✓
     //（`ScreenProtocolTest` ✓：大端 ✓、**0 块帧是心跳不是坏帧** ✓ —— 后者正是踩过的坑 ✓）。
     //
     // **本方法剩下的唯一职责**：把 `NSData` 递给共有层 ✓（Kotlin 侧收 `ByteArray` ✓，
@@ -339,7 +339,7 @@
             UIImage *img = [UIImage imageWithData:jpeg];
             if (img == nil) continue;
             // ⚠️ **画布的 y 轴朝上** ✗✓（CoreGraphics 的规矩 ✓）——
-            // 服务端给的 y 是**从上往下**的屏幕坐标 ✓ ⇒ 要翻一下 ✓，
+            // Server服务端给的 y 是**从上往下**的屏幕坐标 ✓ ⇒ 要翻一下 ✓，
             // 否则画面会**上下颠倒** ✓（这类错很难一眼看出来 ✓）。
             CGFloat x = t.x;
             CGFloat y = t.y;
@@ -362,7 +362,7 @@
         //     const val FRAME_ARRIVED = "画面已到"    // 原来是 "\u0001第一帧"，控制符过不了 JSON，已改
         // Android 侧收到首帧就 `notifyStatus(FRAME_ARRIVED)` ✓；
         // 我这边**一个事件都没发** ✗ ⇒ 页面一直停在"画面还没来" ✓ ⇒ **画面永远是黑的** ✗✓
-        //（实测：执行端明明推了 20 帧 ✓，界面上却写着"一帧都没送过来" ✓）。
+        //（实测：Server服务端明明推了 20 帧 ✓，界面上却写着"一帧都没送过来" ✓）。
         // ⚠️⚠️ **不能"只发一次"** ✗✓（2026-09-30 定位 ✓✓，这就是画面回不来的根因 ✓）：
         // 页面每次**画布进树**都会跑 `ref { awaitFirstFrame() }` ✓ ⇒ `screenHasFrame = false` ✓；
         // 而**画布进树正是这条标志造成的** ✗ ⇒ 一次性的播报必然被自己抵消 ✓：
@@ -383,7 +383,7 @@
 
 /// **意外断开后自己重连** ✓（与终端那条 `autoReconnect` 同样的做法 ✓）。
 ///
-/// ⚠️ 为什么必须有 ✗✓：执行端那边**会在几秒后主动 detach** ✓
+/// ⚠️ 为什么必须有 ✗✓：Server服务端那边**会在几秒后主动 detach** ✓
 ///（实测两次都是 `20 帧 / 4.2 秒` 后 `/screen detach` ✓）。
 /// 没有自动重连的话，画布就**停在最后一帧或者干脆空着** ✗✓（正是用户报的第 7 条 ✓）。
 - (void)p_fireStatus:(NSString *)text {

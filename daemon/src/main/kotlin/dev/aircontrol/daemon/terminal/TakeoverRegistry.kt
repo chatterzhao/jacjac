@@ -11,11 +11,11 @@ import java.util.concurrent.ConcurrentHashMap
  * `/screen` 的采集流 ✓ 与 `/term` 的 [PtySession] ✓。
  *
  * ⚠️ **而 `finally` 不一定跑得到** ✗：如果那条 WebSocket 在 daemon 看来还活着
- *（**而客户端其实已经换了新连接** ✗ —— 手机上「重启 app」就是这个形状 ✓），
+ *（**而Client客户端其实已经换了新连接** ✗ —— 手机上「重启 app」就是这个形状 ✓），
  * 旧连接那条就**永远不会被关** ✗ ⇒ **资源泄漏** ✗✗。
  *
  * **实测证据**（不是推测 ✓）：`/term attach` = 259 ÷ `/term detach` = 257 ⇒ **差 2** ✓，
- * 而 `tmux list-clients` 里**正好**多出两个没人要的客户端 ✓。
+ * 而 `tmux list-clients` 里**正好**多出两个没人要的Client客户端 ✓。
  *
  * ## 用法（**两步，缺一不可** ✓）
  *

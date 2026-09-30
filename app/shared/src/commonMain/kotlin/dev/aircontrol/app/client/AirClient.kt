@@ -3,7 +3,7 @@ package dev.aircontrol.app.client
 import dev.aircontrol.app.session.SessionState
 
 /**
- * 设备注册表：一台手机对多台执行端。
+ * 设备注册表：一台手机对多台Server服务端。
  *
  * 两个层次的模型，别混：
  * - **设备**（本类）：一台跑着 daemon 的电脑。多台设备**同时**保持连接——
@@ -76,7 +76,7 @@ object AirClient {
      * 重新连接某台设备：先摘掉再挂上。
      *
      * 「重新连接」的语义就是**把这条连接重建一遍**——可能只是网断了，
-     * 也可能对端重启了。保留同一个 id，所以对用户还是"那一台"。
+     * 也可能Server服务端重启了。保留同一个 id，所以对用户还是"那一台"。
      */
     fun reconnectDevice(id: String) {
         val existing = _devices.firstOrNull { it.device.id == id } ?: return
@@ -93,11 +93,11 @@ object AirClient {
 
     /** 移除一台设备：断连并从清单里删掉。 */
     /**
-     * 手工断开：**并撤销本机在那台执行端上的授权**。
+     * 手工断开：**并撤销本机在那台Server服务端上的授权**。
      *
      * 和"网络抖动自动重连"要区分开：
      *   - 抖动：用户没表达意图 → 令牌留着，重连无感（这条路径不经过这里）
-     *   - 手工断开：用户明确不连了 → 令牌作废，下次要执行端上的新连接码
+     *   - 手工断开：用户明确不连了 → 令牌作废，下次要Server服务端上的新连接码
      * 分不清这两者，要么重连很烦，要么"断开"形同虚设。
      *
      * 顺序：先让会话把撤销请求发出去（还连着才发得出去），再摘设备。
@@ -133,7 +133,7 @@ object AirClient {
     /**
      * 请求server 端把**配好的 AI 档案列表**推过来。
      *
-     * 只读操作。移动端不提供"新增/删除档案"——那类写入权限太敏感，
+     * 只读操作。Client客户端不提供"新增/删除档案"——那类写入权限太敏感，
      * 只能在server 端本地做（见 docs/setup-and-tools.md §1.2）。
      */
     fun listAiProfiles() = active?.session?.listAiProfiles()

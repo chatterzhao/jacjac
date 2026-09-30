@@ -66,7 +66,7 @@ data class AgentSpec(
      * 有没有**已验证的结构化接入**（两条路任一条）。界面据此决定开转录视图还是终端。
      *
      * 为什么要合成一个：对界面来说"能不能开转录视图"才是问题，
-     * 底下走 ACP 还是 app-server 是**执行端的实现细节** —— 手机不该知道，
+     * 底下走 ACP 还是 app-server 是**Server服务端的实现细节** —— 手机不该知道，
      * 也不该因此长出一套分支来。
      */
     val hasStructured: Boolean get() = hasAcp || hasAppServer

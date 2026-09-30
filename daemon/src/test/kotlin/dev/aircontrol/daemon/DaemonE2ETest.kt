@@ -53,7 +53,7 @@ import kotlin.test.assertTrue
  * 真实链路 E2E：真 DaemonServer（真 tmux + 真 Robot 截图）+ 真 AirSession。
  *
  * 覆盖 Phase 0 验收口径「一条命令回显 + 一张截图」在本机单进程链路成立；
- * 手机端 Kuikly UI 与跨机链路不在此测试范围（见 roadmap.md Phase 0）。
+ * Client客户端 Kuikly UI 与跨机链路不在此测试范围（见 roadmap.md Phase 0）。
  *
  * 注意：截图用例依赖 macOS 屏幕录制权限；无权限时 Robot 会失败并回落 E_SCREENSHOT。
  */
@@ -80,7 +80,7 @@ class DaemonE2ETest {
          * 重连测试用的"已配对设备"。
          *
          * 修复后首次配对必须过人工审批门，而重连测试跑的是**独立进程** daemon，
-         * 用不了进程内的 TestGate。预置一台已配对设备让客户端走令牌路径，
+         * 用不了进程内的 TestGate。预置一台已配对设备让Client客户端走令牌路径，
          * 既绕开了审批，也正好就是"重连"要测的场景。
          */
         const val RECONNECT_DEVICE_ID = "e2e-reconnect-device"
@@ -137,7 +137,7 @@ class DaemonE2ETest {
         // 但**它会污染下一条用例**，这一点比它自己失败更难查。
         //
         // 已试过（都只压低概率）：把各处的 `stop(100, 500)` 统一成
-        // 1000/5000（`STOP_GRACE_MS` / `STOP_TIMEOUT_MS`）、客户端先 close 再等 300ms。
+        // 1000/5000（`STOP_GRACE_MS` / `STOP_TIMEOUT_MS`）、Client客户端先 close 再等 300ms。
         // 要真修，得让路由协程**先退干净再停引擎**，或者把这类外部泄漏与
         // 用例断言分开统计。**别把它当成已解决。**
         if (tmuxSessionName.isNotEmpty()) {
@@ -269,7 +269,7 @@ class DaemonE2ETest {
      * protocol.md 第 4 节：断线后自动重连，且**不重发用户 Prompt**（挂接现有会话流）。
      *
      * 这里用**独立进程**跑 daemon 再真的 kill 掉——同 JVM 里 `engine.stop()` 会让
-     * Ktor 服务端协程的 teardown 异常冒到测试作用域，掩盖真正的断言。
+     * Ktor Server服务端协程的 teardown 异常冒到测试作用域，掩盖真正的断言。
      */
     @Test
     fun `reconnects automatically after the daemon process is killed`() = e2eTest(120.seconds) {
@@ -346,11 +346,11 @@ class DaemonE2ETest {
      *
      * 上面那句 `proc.descendants()` 是**在杀之前枚举一次**的 ✗ ——
      * 于是"杀的过程中新冒出来的子进程"会**漏网** ✓。这条用例恰好最容易撞上 ✓：
-     * 它自己就会「**杀掉 → 再拉起**」✓，而执行端那边还有**自动重启**那条路 ✓。
+     * 它自己就会「**杀掉 → 再拉起**」✓，而Server服务端那边还有**自动重启**那条路 ✓。
      *
      * ## 漏网的后果**不止这一条用例** ✗✗
      *
-     * 残留的执行端**会去抢屏幕** ✓ ⇒ 后面 `ScreenChannelE2ETest` 直接报
+     * 残留的Server服务端**会去抢屏幕** ✓ ⇒ 后面 `ScreenChannelE2ETest` 直接报
      * 「**15 秒内没收到任何帧**」✗ —— 那条用例的注释里正好写着这个已知现象 ✓：
      * 「ScreenCaptureKit 的 `SCScreenshotManager` 在多进程并发取屏时会互相拖死」✓。
      * **实测抓到一个跑了 40 分钟的残留** ✓（`--session aircontrol-reconnect-5968` ✓），
@@ -431,7 +431,7 @@ class DaemonE2ETest {
      * 把一台"已配对设备"写进 `devices.tsv`，格式与 daemon 一致：
      * `deviceId \t base64url(SHA-256(token)) \t name \t pairedAt`。
      *
-     * 这样客户端带 [RECONNECT_TOKEN] 直连就走 `byToken` 那条路，不再触发审批门。
+     * 这样Client客户端带 [RECONNECT_TOKEN] 直连就走 `byToken` 那条路，不再触发审批门。
      * ⚠️ 实测这个独立进程的 daemon **没有**采纳 `-Duser.home`（sessions.tsv 落在了
      * 真实 `~/.aircontrol`），所以两个位置都写一份。
      */
@@ -467,7 +467,7 @@ class DaemonE2ETest {
         val fakeHome = java.nio.file.Files.createTempDirectory("aircontrol-test-home").toFile()
             .apply { deleteOnExit() }
         daemonHome = fakeHome
-        // 预置一台"已配对设备"：客户端带令牌直连，**不必再过人工审批门**。
+        // 预置一台"已配对设备"：Client客户端带令牌直连，**不必再过人工审批门**。
         //
         // 为什么这么做：修复后首次配对必然要人点头（以前空 deviceId 能绕过它，
         // 那正是被修掉的 high 级问题），而独立进程用不了进程内的 TestGate。
@@ -597,8 +597,8 @@ class DaemonE2ETest {
                             seenFrames.add(text.take(60))
                             val msg = decodeMessageOrNull(text)
                             // ⚠️ **必须比 daemon 那一份 `Pong`** ✗✓（2026-09-26 ✓）：
-                            // 这个裸客户端解码用的是 **daemon 的**协议 ✓，而本文件上面 import 的
-                            // `Pong` 是**客户端**那一份 ✓（给 `AirSession` 用的 ✓）——
+                            // 这个裸Client客户端解码用的是 **daemon 的**协议 ✓，而本文件上面 import 的
+                            // `Pong` 是**Client客户端**那一份 ✓（给 `AirSession` 用的 ✓）——
                             // 两份是**不同的类** ✓，`is` 永远为假 ✗ → 明明收到了 pong ✓
                             // 却报"流死了" ✗（真机实测：诊断把收到的帧打出来才看清 ✓）。
                             if (msg is DaemonPong) return@withTimeoutOrNull msg

@@ -11,15 +11,15 @@ import kotlin.test.assertTrue
  *
  * ## 为什么值得写
  *
- * 这四样原来**两个客户端各写一遍** ✗（Android 一份 Kotlin ✓、iOS 一份 ObjC ✓），
- * 而它们要**同时**对上执行端那一份 ✓ —— 也就是说：**一个协议、三份实现** ✗✓。
- * 这种局面下"两端表现不一样"是迟早的事 ✓，而且**改一边忘另一边**没有任何提示 ✗。
+ * 这四样原来**两个Client客户端各写一遍** ✗（Android 一份 Kotlin ✓、iOS 一份 ObjC ✓），
+ * 而它们要**同时**对上Server服务端那一份 ✓ —— 也就是说：**一个协议、三份实现** ✗✓。
+ * 这种局面下"两边表现不一样"是迟早的事 ✓，而且**改一边忘另一边**没有任何提示 ✗。
  *
  * ⇒ 收进 `commonMain` 之后 ✓，这个文件就是**唯一的那份判据** ✓：
- * 执行端改了字段，这里会红 ✓；这边改了行为，两端**一起**跟着变 ✓。
+ * Server服务端改了字段，这里会红 ✓；这边改了行为，两边**一起**跟着变 ✓。
  *
  * ⚠️ 特别钉住两处**最容易各写各的**的地方 ✓：
- * · **大端**（执行端 `ByteBuffer.putInt` ✓ —— 按小端读会让长度变成天文数字 ✓）；
+ * · **大端**（Server服务端 `ByteBuffer.putInt` ✓ —— 按小端读会让长度变成天文数字 ✓）；
  * · **归一化的基准是"画面实际显示的那块矩形"** ✗✓ ——
  *   拿整个控件归一化，点击会**整体偏移** ✓（黑边越宽偏得越多 ✓）。
  */
@@ -27,11 +27,11 @@ class ScreenProtocolTest {
 
     // ── 帧解析 ──
 
-    /** 造一条与执行端 `pack()` 逐字相同的消息 ✓。 */
+    /** 造一条与Server服务端 `pack()` 逐字相同的消息 ✓。 */
     private fun pack(headerJson: String, payload: ByteArray): ByteArray {
         val head = headerJson.encodeToByteArray()
         val out = ByteArray(4 + head.size + payload.size)
-        // 大端写长度 ✓（执行端是 ByteBuffer.putInt ✓）
+        // 大端写长度 ✓（Server服务端是 ByteBuffer.putInt ✓）
         out[0] = ((head.size ushr 24) and 0xFF).toByte()
         out[1] = ((head.size ushr 16) and 0xFF).toByte()
         out[2] = ((head.size ushr 8) and 0xFF).toByte()
@@ -66,8 +66,8 @@ class ScreenProtocolTest {
     /**
      * ★ **0 块帧是心跳，不是坏帧** ✓✓。
      *
-     * 这是**踩过的坑** ✓：画面静止时执行端会定期发一个**没有块的帧**当心跳 ✓
-     *（见 `ScreenStreamer.keepAlive` ✓），客户端要是把它当坏帧丢掉整条连接 ✓，
+     * 这是**踩过的坑** ✓：画面静止时Server服务端会定期发一个**没有块的帧**当心跳 ✓
+     *（见 `ScreenStreamer.keepAlive` ✓），Client客户端要是把它当坏帧丢掉整条连接 ✓，
      * 表现就是"看一会儿就断" ✓ —— 正是用户报过的那一条 ✓。
      */
     @Test
@@ -102,7 +102,7 @@ class ScreenProtocolTest {
     // ── 输入消息 ──
 
     @Test
-    fun 输入消息的字段名与执行端解析的一致() {
+    fun 输入消息的字段名与Server服务端解析的一致() {
         assertEquals("""{"type":"click","x":0.5,"y":0.25,"button":"left"}""",
             ScreenInputMessages.click(0.5, 0.25))
         assertEquals("""{"type":"click","x":0.5,"y":0.25,"button":"right"}""",

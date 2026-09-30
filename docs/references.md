@@ -8,7 +8,7 @@
 | 仓库 | 定位 | 工程量 |
 |---|---|---|
 | `deepseek-harness-mobile`（DSH Mobile） | Kuikly/KMP 一码三端 App，按 DeepSeek Harness 官方 Host 协议远程控制电脑上的 Agent 运行时 | commonMain 约 1.3 万行 Kotlin；三端宿主各 3-4 千行 |
-| `dsh-scan-remote` | DSH Host 扫码配对插件 + 无账号 WSS Relay（App 配套服务端） | TS 插件 + Relay 全源码，含 E2EE 与跨实现测试向量 |
+| `dsh-scan-remote` | DSH Host 扫码配对插件 + 无账号 WSS Relay（App 配套Server服务端） | TS 插件 + Relay 全源码，含 E2EE 与跨实现测试向量 |
 
 DSH Mobile 自述定位与 AirControl 完全同构：**“目标不是把 Harness 翻译成 Kotlin，而是用 Kotlin/Kuikly 做宿主界面，连到电脑上的 Host”**——Agent 循环在电脑，手机负责连接、交互、渲染。
 
@@ -41,7 +41,7 @@ DSH Mobile 自述定位与 AirControl 完全同构：**“目标不是把 Harnes
 关键设计决策：
 
 - **密钥在 URL fragment**：`#` 后内容不随 HTTP 发出，Relay 拿不到；
-- **两端出站会合**：Host 与 App 都主动连 Relay，`sealed-tunnel-v1` 密封转发，Relay 只见密文，Host 的 3080 永不开公网；
+- **两边出站会合**：Host 与 App 都主动连 Relay，`sealed-tunnel-v1` 密封转发，Relay 只见密文，Host 的 3080 永不开公网；
 - **诚实标注密码学局限**：v1 是二维码 PSK、无前向保密，Noise IK 列入 v2——AirControl 的安全演进可直接复用此路线；
 - **双地址分离**（重要踩坑）：`relay`（电脑出站连 Relay 的地址）与 `publicRelayUrl`（写进二维码、手机入站的地址）是两个独立配置，公网部署时才合一；
 - **二维码是短期会话凭证**：码内地址生成时刻写死，换 Wi-Fi/热点必失效，须改配置+重启+重扫新码；
@@ -62,7 +62,7 @@ DSH Mobile 自述定位与 AirControl 完全同构：**“目标不是把 Harnes
 | 项 | DSH Mobile | AirControl | 判断 |
 |---|---|---|---|
 | 终端交互 | HTTP RPC + 事件流，无终端仿真 | SSH + tmux + xterm.js 伪终端 | AirControl 更重；其 RPC 状态机可借，传输层不同 |
-| 执行端侵入性 | 不侵入电脑（只连回环 3080） | Daemon 内嵌 SSHD + 管 tmux + 屏幕捕获 | AirControl 执行端职责大得多，Phase 0 先验证的正是这段 |
+| Server服务端侵入性 | 不侵入电脑（只连回环 3080） | Daemon 内嵌 SSHD + 管 tmux + 屏幕捕获 | AirControl Server服务端职责大得多，Phase 0 先验证的正是这段 |
 | 差异化 | 绑定单一 Agent 家族 | 切换智能体机制兼容任意 AI CLI + 终端级透明渲染 | AirControl 定位更深一层，无双产品冲突 |
 | API Key 位置 | 电脑端，手机零秘密 | PIN + 指纹（未定密钥位置） | 建议 ADR-5 补充吸收“手机零秘密”原则 |
 
@@ -77,7 +77,7 @@ DSH Mobile 自述定位与 AirControl 完全同构：**“目标不是把 Harnes
 |---|---|---|
 | **RustDesk** | **AGPL-3.0** | ❌ **只能读架构，不可复制代码**（AGPL 对网络服务有传染性） |
 | TigerVNC | GPL-2.0 | ❌ |
-| Sunshine（Moonlight 服务端） | GPL-3.0 | ❌ |
+| Sunshine（Moonlight Server服务端） | GPL-3.0 | ❌ |
 | Screego | GPL-3.0 | ❌ |
 | x264 | GPL-2.0 | ❌ |
 | FFmpeg | LGPL-2.1+（含 GPL 部件即转 GPL） | ⚠️ 要裁 |
@@ -118,7 +118,7 @@ DSH Mobile 自述定位与 AirControl 完全同构：**“目标不是把 Harnes
 
 | 他们的做法 | 我们的做法 | 为什么不同 |
 |---|---|---|
-| **不设事件位置**：`CGEventCreateScrollWheelEvent` 之后直接 `CGEventPost` → 滚在**当前光标处** | **显式 `CGEventSetLocation`** → 滚在**手指底下那个点** | 他们的手机端是"先把光标移过去、再操作"；我们是**点哪点哪**（绝对坐标）—— 不设位置就会滚错窗口。实测顺带印证了这条：当时最前的 App 是别的进程，滚动仍然落在手指底下那个窗口 ✓ |
+| **不设事件位置**：`CGEventCreateScrollWheelEvent` 之后直接 `CGEventPost` → 滚在**当前光标处** | **显式 `CGEventSetLocation`** → 滚在**手指底下那个点** | 他们的Client客户端是"先把光标移过去、再操作"；我们是**点哪点哪**（绝对坐标）—— 不设位置就会滚错窗口。实测顺带印证了这条：当时最前的 App 是别的进程，滚动仍然落在手指底下那个窗口 ✓ |
 | 按"格"循环发：`for _ in 0..length { 事件值 = ±1 }` | **一次把整段像素量发出去**（`kCGScrollEventUnitPixel` + delta） | 一次滑动几十上百像素时，循环发几十个事件既慢又没必要 |
 | 两种事件类型：`WHEEL`（离散格）/ `TRACKPAD`（连续像素） | **只有一种**：归一化比例 → 本机像素 | 手机是连续触摸，没有"格"这个概念；真要"一格一格"再加 |
 
@@ -128,8 +128,8 @@ Windows 上 **delta 要乘 `WHEEL_DELTA`(120)**（SendInput 的单位）。
 
 ### 6.3 RFB（VNC）的协议模型：我们照抄思想
 
-noVNC / TigerVNC 的 RFB 协议核心是「**服务端把变化的矩形编码成 JPEG/PNG 发过去**」（Tight 编码），
-并且两端**互相声明支持的编码、取交集**。
+noVNC / TigerVNC 的 RFB 协议核心是「**Server服务端把变化的矩形编码成 JPEG/PNG 发过去**」（Tight 编码），
+并且两边**互相声明支持的编码、取交集**。
 
 **这与 ADR-8 的能力阶梯是同一个模式**：
 
