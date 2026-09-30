@@ -635,19 +635,25 @@ launch {
     // ---- 贴块 ----
 
     private fun compose(bytes: ByteArray) {
-        val parsed = parse(bytes) ?: return
-        val header = parsed.first
-        val payload = parsed.second
+        // ⚠️⚠️ **拆帧在共有层** ✓✓（2026-09-30 拽回来 ✓）——
+        // 大端读长度 ✓、切 JSON 头 ✓、数块 ✓ 原来这里自己写了一份 ✗，
+        // iOS 也有一份 ✗，执行端还有第三份 ✓ ⇒ **一个协议三份实现** ✓。
+        // 现在只调 `ScreenProtocol.parse` ✓ —— 它与执行端 `pack()` 逐字对齐 ✓，还有单测钉着 ✓
+        //（`ScreenProtocolTest` ✓：大端 ✓、**0 块帧是心跳不是坏帧** ✓）。
+        // **本方法剩下的职责**：把块**画出来** ✓ —— 那才是必须留在原生的事 ✓。
+        val frame = dev.aircontrol.app.screen.ScreenProtocol.parse(bytes) ?: return
+        val header = frame.header
+        val payload = frame.payload
 
         // 没有基线却收到增量帧：往空画布上贴只会得到一张错图。
         // 正确做法是请求关键帧（协议里的 `full` 就是为这个存在的）。
-        if (!header.optBoolean("full") && !canvasValid) {
+        if (!header.full && !canvasValid) {
             sendKeyframe()
             return
         }
 
-        val w = header.optInt("width")
-        val h = header.optInt("height")
+        val w = header.width
+        val h = header.height
         // ⚠️ **必须夹住上界**，不能只判正负。
         //
         // 宽高来自帧头（对端给的），而 Bitmap.createBitmap(w,h,ARGB_8888) 会按
@@ -664,34 +670,27 @@ launch {
         }
 
         var target = canvasBitmap
-        if (header.optBoolean("full") || target == null || target.width != w || target.height != h) {
+        if (header.full || target == null || target.width != w || target.height != h) {
             target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             canvasBitmap = target
             canvasValid = true
             keyframePending = false
         }
 
-        val tiles = header.optJSONArray("tiles") ?: return
+        // ⚠️ **0 块 = 心跳** ✓✓（画面静止时执行端会定期发一个没块的帧 ✓）——
+        // 共有解析器对它会给出**空列表** ✓ ⇒ 这里什么都不画 ✓，但**绝不返回/断流** ✗
+        //（"看一会儿就断"那类反馈的一半就在这 ✓）。
+        val tiles = header.tiles
         val target0 = target ?: return
         val gc = Canvas(target0)
-        for (i in 0 until tiles.length()) {
-            val t = tiles.optJSONObject(i) ?: continue
-            val off = t.optInt("off")
-            val len = t.optInt("len")
+        for (t in tiles) {
+            val off = t.off
+            val len = t.len
             if (off < 0 || len <= 0 || off + len > payload.size) continue
             val decoded = runCatching { BitmapFactory.decodeByteArray(payload, off, len) }.getOrNull() ?: continue
-            gc.drawBitmap(decoded, t.optInt("x").toFloat(), t.optInt("y").toFloat(), paint)
+            gc.drawBitmap(decoded, t.x.toFloat(), t.y.toFloat(), paint)
             decoded.recycle()
         }
-    }
-
-    /** 拆帧。坏数据返回 null——按 protocol.md §1，坏帧降级跳过，不断流。 */
-    private fun parse(bytes: ByteArray): Pair<JSONObject, ByteArray>? {
-        if (bytes.size < 4) return null
-        val headLen = ByteBuffer.wrap(bytes, 0, 4).int
-        if (headLen <= 0 || 4 + headLen > bytes.size) return null
-        val header = runCatching { JSONObject(String(bytes, 4, headLen, Charsets.UTF_8)) }.getOrNull() ?: return null
-        return header to bytes.copyOfRange(4 + headLen, bytes.size)
     }
 
     private fun sendKeyframe() {
