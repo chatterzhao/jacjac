@@ -1,10 +1,71 @@
 # `app/iosApp` —— iOS Client客户端宿主
 
-**状态（2026-09-30）**：🎉 **已经在模拟器里跑起来了** ✓✓ —— 屏幕上是真的 AirControl 界面 ✓
-（`未连接` / `还没有任何连接配置` / `首次使用需要先连上你的 Server Server服务端…` / `[去设置连接 →]` ✓）。
+**状态（2026-09-30 晚）**：🎉 **模拟器里端到端跑通了** ✓✓ ——
+**连接 ⇒ 配对 ⇒ 进控制台 ⇒ 活终端（真远端 shell 输出 ＋ 中文 ＋ 颜色）⇒ 输入工具条 ⇒ 通知权限 ⇒ 画面视图**
+全部**拿到过截图证据** ✓（详见下面「已经验过什么」那节 ✓）。
+⚠️ **还没验的** ✗：**真机没跑过** ✗；**画面视图在"真有桌面"时的内容** ✓（模拟器这条链路上，
+执行端如实报了"没有图形界面"✓ —— 那本身是设计 ✓，但"有桌面时画面对不对"还没看过 ✗）。
+⚠️ **发布** ✗：**App Store 分发卡在 Apple 开发者账号** ✓（`bundle id = com.aircontrol.client.ios.zhaoyu` ✓ 已坐实 ✓）。
 
-⚠️ 但**别把"跑起来"当成"Client客户端做完了"** ✗：**原生视图（终端 / 画面）还没做** ✗ ——
-那是 Android 侧 2649 行的量 ✓，iOS 得另做 ✓（vendored 的 Termux 是 Java ✗）。
+## 🧭 怎么驱动它（**操作配方 —— 这些是十几轮换来的，别再重新踩** ✗✓）
+
+**这台机器没有 `Simulator.app`** ✗（Xcode 27 里没有 ✓）⇒ `simctl` ＋ `XCUITest` 是唯一的路 ✓。
+
+### 一条命令跑起来（**四步，缺一不可** ✗）
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # ⚠️ 不设它连 simctl 都找不到 ✗（踩过两次 ✓）
+U=<模拟器 UDID>                                                     # 例：iPhone 17 Pro
+
+# ① 起一个【自己的】执行端（别动用户那个 8080 ✓）；它起得慢，要死等到 200 ✓
+java -cp daemon/build/install/daemon/lib/* dev.aircontrol.daemon.MainKt \
+     service --home /tmp/ac-ios --ws-port 18088 --pin 7788 &
+until [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18088/update)" = "200" ]; do sleep 1; done
+
+# ② 播种一条连接历史（⚠️ 光有 history **不会自动连** ✓ —— 自动连要 token，token 只有配对过才有 ✓）
+xcrun simctl terminate "$U" com.aircontrol.client.ios.zhaoyu
+bash scripts/seed-ios-connection.sh "$U" 127.0.0.1 18088 7788
+
+# ③ ⚠️⚠️ **必须重启模拟器** ✗✓ —— 光"应用没跑"不够 ✓，`cfprefsd` 还缓存着旧值 ✓（实测 ✓）
+xcrun simctl shutdown "$U"; sleep 3; xcrun simctl boot "$U"
+
+# ④ 批准循环（执行端要 y 才放行 ✓）＋ 跑测试 ✓
+(for i in $(seq 1 400); do echo y > /tmp/ac-ios/approve; sleep 1; done &)
+cd app/iosApp && xcodebuild test -project iosApp.xcodeproj -scheme iosAppUITests \
+    -destination "id=$U" -only-testing:iosAppUITests/AirControlUITests/<测试名>
+```
+
+**⚠️ 三个最容易卡住的点** ✗✓：
+
+| 坑 | 症状 | 解药 |
+|---|---|---|
+| **`DEVELOPER_DIR` 没设** ✗ | `xcrun: unable to find utility "simctl"` | 每条命令前 export ✓ |
+| **`cfprefsd` 缓存** ✗ | **plist 明明写对了，界面上还是旧值** ✗ | **`simctl shutdown` ＋ `boot`** ✓ |
+| **执行端起得慢** ✗ | `curl` 是 `000` 就跑测试 ⇒ **白等** ✗ | **死等到 `200` 再跑** ✓（它要等屏幕采集预热那次 20 秒超时 ✓，实测 30~100 秒 ✓）|
+
+### 看结果：**截图在 `xcresult` 里，要主动导出来** ✓
+
+```bash
+R=$(ls -dt ~/Library/Developer/Xcode/DerivedData/*/Logs/Test/*.xcresult | head -1)
+xcrun xcresulttool export attachments --path "$R" --output-path /tmp/att
+# ⇒ /tmp/att/manifest.json 把「导出文件名」和「附件名」对起来 ✓（附件名是测试里起的，别丢 ✓）
+```
+
+**⚠️ 测试"通过"不等于"事情做成了"** ✗✓ —— 自绘界面读不到元素 ✓（`app.buttons.count == 0` ✓），
+所以各条测试的判据多半只是"**不许崩**"✓ ⇒ **一定要点开它附的截图看** ✓
+（**实测踩过**：`testEnterConsoleAfterConnect` **通过了**，可截图里**根本没到控制台** ✗✓）。
+
+### 点屏：**只能按归一化坐标，而且有两层坑** ✗✓
+
+1. **坐标和它所在的"屏"是绑在一起的** ✗✓ —— **量在哪一屏，就在哪一屏点** ✓，
+   中间**别再滚** ✗（实测：滚回去之后同一个坐标落到输入框上了 ✓）；
+2. **自绘界面的"展开/收起"多半有动画** ✓，**"点完等两秒"等于闭着眼睛点** ✗✓
+   —— **等久一点**（实测 6 秒够 ✓）**或者等连续两张截图一致** ✓；
+3. ⚠️ **能走"设 true"的入口就别点"开关"** ✗✓ ——
+   **实测教训**：为了开控制面板，我在顶栏那个「控制/收起」开关上耗了六轮 ✗，
+   **而源码里明明有两条直接 `controlsOpen = true` 的入口** ✓
+   （`ConsolePage.kt:6450` 的「打开控制面板」✓、`:7337` 设备行的绿色「控制」✓）。
+   ⇒ **"点了没反应"时，先回源码找非开关的入口** ✓。
 
 ## 🔑 本机唯一的"点屏"能力：XCUITest（2026-09-30 ✓✓）
 
