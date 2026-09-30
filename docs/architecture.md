@@ -193,6 +193,33 @@ PTY + tmux 兜底（L4）。在**已验证**的层里取能力最强的；未验
 **⇒ 通用判据** ✓：**"用途不同"不等于"知识可以各写一份"** ✗✓ ——
 该分开的是**面向场景的 API** ✓，该合并的是**底下那份规则** ✓。
 
+### ✅ 澄清一件事：**两端都不会"启动即连"** —— 不是 iOS 的 bug（2026-09-30 ✓✓）
+
+我先前怀疑"iOS 往存储里写了新连接、应用却不自动去连"是 **iOS 特有的 bug** ✗ ——
+**读代码后不成立** ✓，如实更正 ✓：
+
+```kotlin
+// ConsolePage.kt：启动时唯一会触发连接的东西是【深链】✓
+DeepLink.onArrive = { uri -> setTimeout(pagerId, 0) { ctx.handleDeepLink(uri) } }
+DeepLink.consumePending()?.let { uri -> setTimeout(pagerId, 0) { ctx.handleDeepLink(uri) } }
+```
+
+**⇒ 全仓没有"启动就连最近一条"的逻辑** ✗✓ —— **两端都要人点一下**（或走深链 ✓）。
+先前看到 Android "会自己连" ✓，是因为那时**有设备令牌**（`needsNewCode=false` ✓）
+或者**我点过** ✓ —— **不是平台差异** ✗。
+
+**⇒ 顺带把那条判据弄清楚了** ✓（`needsNewCode` ✓）：
+
+```kotlin
+if (entry.deviceToken.isNotBlank()) return false   // 有令牌 ⇒ 不需要码
+return entry.pin.length != 6                      // 6 位 = 永久码；4 位 = 一次性（已消费）
+```
+
+⚠️ **它的"长度"判据意味着**：手工往存储里塞一条 **4 位码 ＋ 无令牌** 的记录 ✓，
+界面会显示「连接码已失效，请修改后连接」✗ —— **而码其实有效** ✓（我这次实测：
+把守护的码换成 **6 位**（`--pin ZK7M2Q` ✓）之后，同一条记录就从「填新码」变成「重新连接」✓✓）。
+⇒ 这是**排障时的有用抓手** ✓：**要手工构造"可直连"的记录，码必须写 6 位** ✓。
+
 ### ✅ macOS 交付物已按新代码重打并核验；Android 真机验完那两个"发布版没有"的修复（2026-09-30 ✓✓）
 
 **① macOS dmg** ✓：`scripts/pack-daemon-jpackage.sh 0.2.3 --type dmg` ⇒
