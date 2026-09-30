@@ -265,6 +265,14 @@ class ApprovalRoundTripTest {
             val collector = collectMessages(session)
             try {
                 session.connect()
+                // ⚠️⚠️ **2026-09-29 新策略带来的改动** ✓（不是回归 ✗）：
+                // 用户要求「**永久码也是一样的，每个码第一次连接也弹窗**」✓ ⇒
+                // 于是永久码的 `/ws` 也要先确认一次 ⇒ 这里替"人"点一次同意 ✓，
+                // 否则 `session.connect()` 会一直卡在"等那台电脑确认"✗。
+                withTimeout(TIMEOUT_MS) {
+                    while (!testGate.gate.awaiting) kotlinx.coroutines.delay(20)
+                }
+                testGate.gate.decide(true)
                 val hookResult = async { callHook(port, "echo disconnect-me") }
                 withTimeout(TIMEOUT_MS) { session.messages.first { it is ApprovalRequest } }
 
