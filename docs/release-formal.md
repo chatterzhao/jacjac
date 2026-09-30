@@ -296,6 +296,49 @@ latest.json 已写为 0.2.4 ✓（App「检查更新」会看到它 ✓）
 **发布本身完整成功** ✓，是**收尾某一步**的小问题 ✗。
 ⚠️ 但它会让"发布成功"看起来像"失败"✗✓ ⇒ **下次发版要顺手修掉** ✓。
 
+### 8.1 ✅ 那条"最后退出码 1"**结案了** —— 又是产物改名的漏网之鱼（2026-09-30 ✓✓）
+
+**真凶** ✓：`publish-public.sh:1446` ✗
+```sh
+APK_IN_DIST="$(ls "$ART_DIR"/aircontrol-app-android-min*-"$VERSION".apk 2>/dev/null | head -1)"
+```
+- 它找的名字 `aircontrol-app-android-min*-…apk` ✓ 是 **0.2.2 时代**的旧命名 ✗
+  （那版的资产就叫 `aircontrol-app-android-min7-0.2.2.apk` ✓）；
+- 而实际产物叫 `AirControl-Client-Android-v0.2.4.apk` ✗ ⇒ **一个都匹配不上** ✗；
+- 外面是 `set -euo pipefail` ✗ ⇒ `ls` 失败 ⇒ **整脚本当场退出** ✓；
+- 位置又**恰好在「发布完成（两侧附件已核对）」之后** ✓
+  ⇒ **发布成功了、退出码却是 1** ✗✗ ⇒ "成功看起来像失败" ✓。
+
+**复现** ✓（决定性 ✓）：把那一行单独放进 `set -euo pipefail` 里跑 ⇒ **退出码 1** ✓，连下一句 `echo` 都没走到 ✓。
+
+**⇒ 修法** ✓：改成与 `ASSETS`/`local_files` **一致的写法** ✓，并**去掉 `ls … | head`**
+（那是 SIGPIPE ＋ pipefail 的经典坑 ✓，本仓 `scan-ips.sh` 的注释里就记着 ✓）：
+```sh
+shopt -s nullglob
+_apks=("$ART_DIR"/*"$VERSION"*.apk)
+shopt -u nullglob
+APK_IN_DIST="${_apks[0]:-}"
+```
+**判据** ✓：同一段代码重跑 ⇒ **退出码 0** ✓、`APK_IN_DIST=AirControl-Client-Android-v0.2.4.apk` ✓。
+
+**⇒ 顺手扫同类，又揪出一个【完全坏着】的** ✗✓：`deploy-remote.sh:39` ✓
+```sh
+PKG="$ART_DIR/aircontrol-daemon-linux-x64-$VERSION.zip"    # 旧命名 ✗
+```
+它被 `publish-public.sh:1503` 调（同一段收尾 ✓）⇒ **永远找不到包** ✗。
+修的过程中**自己还踩了两个坑** ✓（都记进注释了 ✓）：
+① **`Linux` 首字母是大写** ✓ —— 写 `*linux*` **一个都匹配不上** ✓（glob 区分大小写 ✓）；
+② **`Linux` 在【版本号前面】** ✓ —— 实际名是 `AirControl-Server-Linux-x64-v<版本>.zip` ✓，
+   所以模式必须是 `*Linux*<版本>*.zip` ✗ 不是 `*<版本>*Linux*.zip` ✓（我第一版就写反了 ✓）。
+**判据** ✓：`deploy-remote.sh 0.2.4 --dir build/release --dry-run` ⇒ 找到包 ✓、预检全过 ✓。
+
+⚠️ **还有一批同类没修** ✗（**下一轮**）：`publish-public.sh` 里另有约 8 处**旧命名**模式 ✓
+（`aircontrol-daemon-macos*.zip` / `aircontrol-app-android*.apk` / `aircontrol-daemon-linux*.zip` ✓，
+以及 889/906/919 三处 `ls … aircontrol-daemon-…` ✓）。它们多在 `case` 过滤里 ✓
+⇒ **不会让脚本崩 ✗，但会【静默匹配不上】** ✓ —— 属于"看着在干活、其实没干"那一类 ✗✓。
+
+### 8.1′ 原始记录（保留 ✓ —— 当时确实未结案）
+
 ### 8.1 ⚠️ 那条"最后退出码 1"的追查（**未结案 ✗ —— 如实记着**）
 
 **症状** ✓：`publish-public.sh` 跑完，日志最后一行是「**发布完成（两侧附件已核对）**」＋ 5 个资产清单 ✓，

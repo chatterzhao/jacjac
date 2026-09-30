@@ -1443,7 +1443,24 @@ if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
     PORT="${AIRCONTROL_PORT:-8080}"
     SESSION="${AIRCONTROL_SESSION:-aircontrol}"
     DAEMON_BIN="$REPO_ROOT/daemon/build/install/daemon/bin/daemon"
-    APK_IN_DIST="$(ls "$ART_DIR"/aircontrol-app-android-min*-"$VERSION".apk 2>/dev/null | head -1)"
+    # ⚠️⚠️ **这里原来找的是【旧命名】** ✗✓（2026-09-30 修 ✓ —— **"最后退出码 1"的真凶** ✓）
+    #
+    # 现场：它写的是 `aircontrol-app-android-min*-"$VERSION".apk` ✓ ——
+    #   而那是 **0.2.2 时代**的名字（那版的资产就叫 `aircontrol-app-android-min7-0.2.2.apk` ✓）；
+    #   产物改名之后实际叫 `AirControl-Client-Android-v0.2.4.apk` ✗ ⇒ **一个都匹配不上** ✗。
+    # ⚠️ 而它外面是 `set -euo pipefail` ✗ ⇒ `ls` 失败 ⇒ **整脚本当场退出** ✓ ——
+    #   位置又恰好在「**发布完成（两侧附件已核对）**」**之后** ✓
+    #   ⇒ **发布成功了、退出码却是 1** ✗✗ ⇒ "成功看起来像失败" ✓
+    #   （本仓那句「真正的判据永远是对方」在这件事上是对的：API 和 latest.json 都说成了 ✓ ——
+    #    但**退出码骗人**这件事本身必须修 ✓，不然下次有人照它把已成功的发布重跑一遍 ✗）。
+    #
+    # ⚠️ 写法与上面 `ASSETS` / `local_files` **保持一致** ✗✓（`*"$VERSION"*.apk` ✓）——
+    #   而且**不要再用 `ls … | head`** ✗：那是 SIGPIPE + pipefail 的经典坑 ✓
+    #   （本仓 `scan-ips.sh` 的注释里就记着这个坑 ✓）。
+    shopt -s nullglob
+    _apks=("$ART_DIR"/*"$VERSION"*.apk)
+    shopt -u nullglob
+    APK_IN_DIST="${_apks[0]:-}"
     echo
 
     # ⚠️ `bin/daemon` 是 Gradle 生成的启动脚本，**不自带 JRE**——需要一个可用的 java。
