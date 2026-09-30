@@ -84,6 +84,24 @@ class AcpWiringE2ETest {
         // 顺手清扫上一次跑测试留下的残留（不引入新的 before 注解 —— 这个仓库的测试
         // 只用 @AfterTest；而 startDaemon 是每个用例都必经的地方）
         sweepStaleAcpSessions()
+        // ⚠️⚠️ **实例状态目录也必须隔离** ✗✓（2026-09-30 修 —— 这是**真踩到**的 ✓✓）
+        //
+        // 下面那几个都老老实实传了 `sandbox` ✓（registry ✓ / devices ✓ / perm ✓），
+        // **唯独 ACP 会话存储漏了** ✗ —— 它走 `InstanceHome.path()` ✓
+        //（`Main.kt` 里 `AcpSessionStore(InstanceHome.path())` ✓），
+        // 而 `InstanceHome` 默认是 **`~/.aircontrol`** ✓ ⇒ 于是：
+        //
+        //   ① **污染用户真实状态** ✗✗：那个文件里被写进了 `sess-fake-1`（假 agent 的会话 id ✓）
+        //      —— 实测在用户家目录里抓到过 ✓。本文件开头那句
+        //      "临时目录：绝不让测试碰到用户真实的 `~/.aircontrol`" ✓ 当时**并没有做到** ✗。
+        //   ② **下一次跑测试必红** ✗✓：执行端启动时读到那个假 id ✓ → 拿它去 `session/load` ✓
+        //      → 假 agent 不认 ✓ → **等满 60 秒超时** ✗ → 才"退回新开" ✓
+        //      ⇒ 正好撞死用例自己那个 60 秒的 `awaitIn` ⇒ **4 条 ACP 用例整整齐齐全红** ✓✓
+        //      （实测日志：`[acp] session/load 没成（sess-fake-1）：等待 session/load 响应超时（60000ms）` ✓）。
+        //
+        // ⇒ `InstanceHome.set` 的注释写着"**必须在构造任何会落盘的东西之前调用**" ✓ ——
+        //   这里就是那个位置 ✓（在 `DaemonServer(...)` 之前 ✓）。
+        dev.aircontrol.daemon.InstanceHome.set(sandbox.toPath())
         val e = DaemonServer(
             port = 0,
             pin = PinCode(fixed = PIN),

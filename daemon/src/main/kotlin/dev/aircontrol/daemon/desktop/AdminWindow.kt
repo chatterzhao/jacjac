@@ -47,7 +47,7 @@ object AdminWindow {
     const val WINDOW_LOCK: String = "admin-window.pid"
 
     /** 管理窗口的标题 ✓（**一处定义** ✓：建 `JFrame` 用它 ✓，Windows 上按它找窗口也用它 ✓）。 */
-    const val WINDOW_TITLE: String = "AirControl 管理端"
+    const val WINDOW_TITLE: String = "AirControl Server服务端 · 管理窗口"
 
     /**
      * 「已经有一个在跑吗」—— **三态** ✓✓（2026-09-26 改 ✓）。
@@ -254,7 +254,7 @@ object AdminWindow {
         val buttons = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
         val startBtn = JButton("启动服务")
         val stopBtn = JButton("停止服务")
-        val restartBtn = JButton("重启执行端")
+        val restartBtn = JButton("重启Server服务端")
         val dirBtn = JButton("打开实例目录")
         buttons.add(startBtn)
         buttons.add(stopBtn)
@@ -367,7 +367,7 @@ object AdminWindow {
         var lastPermCode: String? = null
         var lastPermSet: Boolean = false
         var lastIsPerm: Boolean = false
-        var lastHint: String = "（还没读到连接码 —— 执行端起来后这里会显示 ✓）"
+        var lastHint: String = "（还没读到连接码 —— Server服务端起来后这里会显示 ✓）"
 
         /** 防止定时器把后台线程堆起来 ✓（同一时刻只允许一个在飞 ✓）。 */
         val codeBusy = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -511,7 +511,7 @@ object AdminWindow {
                     qrPage.add(JLabel("（二维码画不出来 —— 去「连接串」页复制 ✓）").apply { foreground = Color.GRAY })
                 }
             } else {
-                qrPage.add(JLabel("（还没拿到连接串 —— 执行端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
+                qrPage.add(JLabel("（还没拿到连接串 —— Server服务端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
             }
 
             // 页三：连接串 ✓（给"扫不动 / 想贴进聊天工具"的人 ✓）
@@ -535,7 +535,7 @@ object AdminWindow {
                     },
                 )
             } else {
-                uriPage.add(JLabel("（还没拿到连接串 —— 执行端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
+                uriPage.add(JLabel("（还没拿到连接串 —— Server服务端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
             }
 
             tabs.addTab("二维码", qrPage)
@@ -616,7 +616,7 @@ object AdminWindow {
                                 // 用户既不知道发生了什么、也不知道该做什么 ✓）。
                                 // 按"发生了什么 → 会怎样 → 怎么办"写 ✓（不出现异常原文 ✓）。
                                 lastHint = "和服务的连接超时了 —— 窗口每 2 秒会自己重试 ✓；" +
-                                    "要是它一直这样，用下面的「重启执行端」✓"
+                                    "要是它一直这样，用下面的「重启Server服务端」✓"
                                 renderCard(record?.port)
                             }
                     }
@@ -634,7 +634,7 @@ object AdminWindow {
                 return
             }
             if (!codeBusy.compareAndSet(false, true)) return
-            lastHint = "⏳ 正在让执行端换码……"
+            lastHint = "⏳ 正在让Server服务端换码……"
             renderCard(rec.port)
             Thread {
                 runCatching {
@@ -659,7 +659,7 @@ object AdminWindow {
          *  AppleScript 授权框并静默失效 ✗，这个坑项目踩过 ✓）。 */
         fun openSettings(url: String?) {
             if (url.isNullOrBlank()) {
-                JOptionPane.showMessageDialog(frame, "执行端没给这一页的地址（这个平台可能没有这一页 ✓）")
+                JOptionPane.showMessageDialog(frame, "Server服务端没给这一页的地址（这个平台可能没有这一页 ✓）")
                 return
             }
             runCatching { ProcessBuilder("/usr/bin/open", url).start() }
@@ -860,9 +860,9 @@ object AdminWindow {
             // ⇒ 那一刻**根本不可能拿到新结果** ✗，第二句"已重新检测"是**假话** ✓（而且它把
             // "几秒后会刷新"这句真话挤掉了 ✓ —— 用户就没被告知要等 ✓）。
             // 现在：**只说一次、只说真话** ✓ —— 说清"要等"，并说清**哪一条等得到、哪一条等不到** ✓。
-            lastHint = "已请执行端重测 ✓ —— 约 2 秒后这一行会自己刷新 ✓。" +
+            lastHint = "已请Server服务端重测 ✓ —— 约 2 秒后这一行会自己刷新 ✓。" +
                 "⚠️ 但**「录屏与系统声音」那一行刷不出来** ✗：那个查询（CGPreflightScreenCaptureAccess）" +
-                "**被系统按进程缓存** ✓，进程里问了也是旧答案 ✓ ⇒ 屏幕录制要**点「重启执行端」**才生效 ✓；" +
+                "**被系统按进程缓存** ✓，进程里问了也是旧答案 ✓ ⇒ 屏幕录制要**点「重启Server服务端」**才生效 ✓；" +
                 "「辅助功能」那条重测就会变 ✓。"
             renderCard(record?.port)
         }
@@ -916,7 +916,7 @@ object AdminWindow {
         restartBtn.addActionListener {
             val rec = record ?: return@addActionListener
             restartBtn.isEnabled = false
-            stateLabel.text = "⏳ 正在重启执行端（pid=${rec.pid}）……"
+            stateLabel.text = "⏳ 正在重启Server服务端（pid=${rec.pid}）……"
             Thread {
                 DesktopAdmin.stopService(rec.pid)
                 val pid = DesktopAdmin.startService(home, requestedPort ?: rec.port)
@@ -1033,7 +1033,7 @@ object AdminWindow {
         panel.add(remember)
         val options = arrayOf("一起退出服务进程", "只关这个窗口", "取消")
         val choice = JOptionPane.showOptionDialog(
-            frame, panel, "关闭 AirControl 管理端",
+            frame, panel, "关闭 AirControl 管理窗口",
             JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[1],
         )
         val action = when (choice) {

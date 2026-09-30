@@ -108,7 +108,7 @@ class TopNoteAndScreenCenterTest {
         assertNotNull(c)
         assertEquals("画面出不来", c.title)
         assertTrue(c.body.contains("屏幕录制"), "原因要原样带上（里面有那个权限的路径）：${c.body}")
-        assertTrue(c.hint.contains("重启执行端"), "给完权限要重启才生效，这句必须说：${c.hint}")
+        assertTrue(c.hint.contains("重启Server服务端"), "给完权限要重启才生效，这句必须说：${c.hint}")
         // ⭐ **执行端那句话里的 markdown 记号必须被去掉** ✓✓（2026-09-29，扫描器抓出来的 ✓）：
         // 它是写给日志/文档的 ✓，而手机界面不认 markdown ✗ ⇒ 原样贴过去用户会看到星号 ✗。
         assertTrue(!c.body.contains(star), "给用户看的字里不能有 markdown 星号：${c.body}")

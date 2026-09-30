@@ -176,12 +176,12 @@ class CaptureCodeExplainTest {
     }
 
     @Test
-    fun `要说清"给完权限要重启执行端"`() {
+    fun `要说清"给完权限要重启Server服务端"`() {
         // 用户实测问出来的 ✓：系统设置里明明是开的 ✓，App 还提醒去开权限 ✗ ——
         // 一半是代码的错（状态不清零 ✓），另一半是 macOS 的规矩：已跑着的进程拿不到新权限 ✓。
         for (rc in listOf(3, 4, 5)) {
             val m = explainCaptureCode(rc)
-            assertTrue(m.contains("重启"), "rc=$rc 必须告诉用户要重启执行端 ✓：$m")
+            assertTrue(m.contains("重启"), "rc=$rc 必须告诉用户要重启Server服务端 ✓：$m")
         }
         assertFalse(explainCaptureCode(1).contains("重启"), "参数错就别扯重启 ✓")
     }

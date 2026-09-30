@@ -33,7 +33,7 @@ class FileSearchLiveTest {
         val token = System.getenv("AIRCONTROL_DEVICE_TOKEN").orEmpty()
         val port = System.getenv("AIRCONTROL_DAEMON_PORT")?.toIntOrNull() ?: 8080
         if (System.getenv("AIRCONTROL_LIVE_PAIR") != "1" || id.isBlank() || token.isBlank()) {
-            println("[skip] 真仓库搜索检查默认不跑（要执行端 + 凭据）。见 KDoc")
+            println("[skip] 真仓库搜索检查默认不跑（要Server服务端 + 凭据）。见 KDoc")
             return@runBlocking
         }
         val session = AirSession("127.0.0.1", port, pin = "", deviceId = id, deviceToken = token)

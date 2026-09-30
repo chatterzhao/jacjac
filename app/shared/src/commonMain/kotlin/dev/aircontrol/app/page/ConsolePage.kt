@@ -456,7 +456,7 @@ internal class ConsolePage : Pager() {
                         vif({ ctx.connectSlow }) {
                             Text {
                                 attr {
-                                    text("一直连不上？先看两件事：执行端还在那台机器上跑着吗；以及它是不是不认识这个设备了 —— 那样的话，重新输入一次连接码。")
+                                    text("一直连不上？先看两件事：Server服务端还在那台机器上跑着吗；以及它是不是不认识这个设备了 —— 那样的话，重新输入一次连接码。")
                                     fontSize(11f)
                                     color(Ds.Color2.textFaint)
                                     marginTop(6f)
@@ -495,7 +495,7 @@ internal class ConsolePage : Pager() {
                     // ── 首次使用：给一条**能走的路**，不是一句干提示 ──
                     //
                     // 没有历史 = 用户还没配过任何东西。这时候只写一句
-                    // "没有连接任何服务端"，他会**找不到设置在哪**——
+                    // "没有连接 Server服务端"，他会**找不到设置在哪**——
                     // 对第一次打开这个应用的人来说，抽屉里那个齿轮根本不可见。
                     //
                     // 空状态的原则：**说明 + 一个直达下一步的入口**。
@@ -517,7 +517,7 @@ internal class ConsolePage : Pager() {
                         }
                         Text {
                             attr {
-                                text("首次使用需要先连上你的执行端（那台跑着 AI 的电脑）。")
+                                text("首次使用需要先连上你的Server服务端（那台跑着 AI 的电脑）。")
                                 fontSize(Ds.Type.caption)
                                 color(Ds.Color2.textFaint)
                                 marginTop(Ds.Space.xs)
@@ -532,13 +532,13 @@ internal class ConsolePage : Pager() {
                         }
                         }  // ← 关掉上面那层"竖向居中"容器
                     }
-                    // 有记录但没连上时**不说"没有连接任何服务端"**——
+                    // 有记录但没连上时**不说"没有连接 Server服务端"**——
                     // 上面明明列着一条失败的记录，这句话跟它自相矛盾（实测截图发现）。
                     // 它只在"连记录都没有"以外的**真空状态**下出现。
                     velseif({ ctx.connHistory.isEmpty() && ctx.devices.isEmpty() }) {
                         Text {
                             attr {
-                                text("没有连接任何服务端")
+                                text("没有连接 Server服务端")
                                 fontSize(Ds.Type.body)
                                 color(Ds.Color2.textDim)
                                 marginTop(Ds.Space.lg)
@@ -704,7 +704,7 @@ internal class ConsolePage : Pager() {
                                 ctx.showShot = true
                                 AirClient.requestScreenshot()
                             } else {
-                                ctx.status = "这台执行端没有图形界面，截不了屏。终端和命令不受影响。"
+                                ctx.status = "这台Server服务端没有图形界面，截不了屏。终端和命令不受影响。"
                             }
                         }
                         actionButton(
@@ -829,7 +829,7 @@ internal class ConsolePage : Pager() {
                                 if (!ctx.connected) {
                                     ctx.status = "还没连上，读不了。"
                                 } else if (ctx.fileReadPath.isBlank()) {
-                                    ctx.status = "先写个路径（相对路径按执行端的工作目录算）。"
+                                    ctx.status = "先写个路径（相对路径按Server服务端的工作目录算）。"
                                 } else {
                                     AirClient.active?.fileRead(ctx.fileReadPath.trim())
                                 }
@@ -954,7 +954,7 @@ internal class ConsolePage : Pager() {
                                             ctx.fileWriteNote = if (wiping) {
                                                 "⚠️ 编辑框是空的 —— 再点一次会把文件清空（备份仍在）。"
                                             } else {
-                                                "再点一次「确认写回」才会真的写 —— 执行端会先把原文备份一份。"
+                                                "再点一次「确认写回」才会真的写 —— Server服务端会先把原文备份一份。"
                                             }
                                         } else {
                                             ctx.writeConfirm = false
@@ -1266,7 +1266,7 @@ internal class ConsolePage : Pager() {
                                 text(
                                     "权限要在那台电脑上开 —— 手机这边改不了 ✓；" +
                                         "在那台电脑的 AirControl 窗口里点「重新检测」✓" +
-                                        "（改完系统设置要重启执行端才生效 ✓）",
+                                        "（改完系统设置要重启Server服务端才生效 ✓）",
                                 )
                                 fontSize(11f)
                                 color(Ds.Color2.textDim)
@@ -3139,7 +3139,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     fun forgetConnection(entry: ConnEntry) {
         askConfirm(
             title = "删除「${entry.label}」？",
-            body = "只会删掉这条连接记录和它存的设备令牌；执行端那边不受影响。",
+            body = "只会删掉这条连接记录和它存的设备令牌；Server服务端那边不受影响。",
             confirmLabel = "删除",
         ) {
             // ⚠️ 文案说"和它存的设备令牌"，那就**真的删掉令牌**。
@@ -3310,7 +3310,7 @@ internal class ConsoleCtx(private val pagerId: String) {
     fun clearConnections() {
         askConfirm(
             title = "清空全部连接记录？",
-            body = "会删掉所有连接记录和它们存的设备令牌，不可撤销。执行端那边不受影响。",
+            body = "会删掉所有连接记录和它们存的设备令牌，不可撤销。Server服务端那边不受影响。",
             confirmLabel = "清空",
         ) { doClearConnections() }
     }
@@ -4022,7 +4022,7 @@ internal class ConsoleCtx(private val pagerId: String) {
             // 断开撤销的是【设备授权】，码本身没变 ✓ ⇒ 不能无条件说"去取一个新码" ✗
             //（那句只对临时码成立 ✓）。同一个事件的两句话，别只改一句 ✓。
             body = "断开后本机的授权会被撤销——下次连接需要重新确认；" +
-                "如果用的是临时码，还要回执行端那个终端窗口取一个新的。" +
+                "如果用的是临时码，还要回Server服务端那个终端窗口取一个新的。" +
                 "（如果只是想重连，点「重新连接」就好，那个不影响授权。）",
             // ⚠️ **按钮保持 2 字** ✓（2026-09-26 改回来 ✓）——
             // 曾按"确认按钮要重述动作和对象"那条规则改成「断开连接」✓，
@@ -4051,7 +4051,7 @@ internal class ConsoleCtx(private val pagerId: String) {
             //（他会以为码变了、跑去执行端找新码 ✗）。
             // ⇒ 改成**两种模式都成立**的说法 ✓（与 round 344 手机端那句同一个处理 ✓）。
             status = "已断开，并撤销了本机授权。下次连接需要重新确认；" +
-                "如果用的是临时码，还要回执行端取一个新的。"
+                "如果用的是临时码，还要回Server服务端取一个新的。"
         }
     }
 
@@ -4102,7 +4102,7 @@ internal class ConsoleCtx(private val pagerId: String) {
             // 贴在输入框下面（一直留着 ✓），不走 status（那是几秒就没的浮层 ✗）
             // ⚠️ 界面上这些字**不解析 Markdown** ✗ —— 别在给用户看的句子里写 `**强调**` ✓
             //（2026-09-29 我自己踩过：第一版写了 `**整条**`，真机上把两个星号原样显示出来了 ✗）
-            pairingError = "这串认不出来。要么粘执行端打印的整条 aircontrol://connect?…，" +
+            pairingError = "这串认不出来。要么粘Server服务端打印的整条 aircontrol://connect?…，" +
                 "要么用上面的「扫码连接」或「IP 连接」。"
             return
         }
@@ -4214,7 +4214,7 @@ internal class ConsoleCtx(private val pagerId: String) {
                 }
                 askConfirm(
                     title = "连接「${info.host}:${info.port}」？",
-                    body = "这个链接要你把控制端连到上面那台机器。" +
+                    body = "这个链接要你把 Client客户端连到上面那台机器。" +
                         "如果不是你自己扫的码或点的链接，就选「取消」——" +
                         "连上之后对方能看到你的操作、也能往这台手机推内容。" +
                         "（连过的机器以后不再问；要撤销就去「连接历史」里删掉那条。）",
@@ -4776,7 +4776,7 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
     vif({ !ctx.executorHasTmux }) {
         Text {
             attr {
-                text("执行端没有 tmux：会话随执行端起落，但终端可以正常用")
+                text("Server服务端没有 tmux：会话随Server服务端起落，但终端可以正常用")
                 fontSize(Ds.Type.caption)
                 color(Ds.Color2.textDim)
                 marginTop(Ds.Space.xs)
@@ -4844,7 +4844,7 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
             ctx,
             gapRight,
             title = "没有图形界面",
-            body = "当前执行端是服务器，没有图形界面，看不到桌面。",
+            body = "当前Server服务端是服务器，没有图形界面，看不到桌面。",
             hint = "想看桌面：给它装个图形界面",
         )
     }
@@ -4861,8 +4861,8 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
             // ⚠️ 这里**不能**说"给它装个图形界面" —— 这台机器**有**桌面 ✗。
             // 真因是执行端跑在服务/SSH 会话里（那种会话里看不到桌面）。
             title = "有桌面，但看不到画面",
-            body = "执行端多半跑在服务或 SSH 会话里 —— 那种会话里看不到桌面。",
-            hint = "想看到画面：在那台机器的桌面上直接启动执行端",
+            body = "Server服务端多半跑在服务或 SSH 会话里 —— 那种会话里看不到桌面。",
+            hint = "想看到画面：在那台机器的桌面上直接启动Server服务端",
         )
     }
     // ── ⭐⭐ **画面视图与「为什么没画面」那块说明：二选一** ✓✓ ──
@@ -5076,7 +5076,7 @@ private fun ViewContainer<*, *>.noScreenPane(
         }
         Text {
             attr {
-                text(if (ctx.executorHostName.isNotEmpty()) ctx.executorHostName else "执行端")
+                text(if (ctx.executorHostName.isNotEmpty()) ctx.executorHostName else "Server服务端")
                 fontSize(Ds.Type.caption)
                 color(Ds.Color2.textFaint)
                 marginTop(Ds.Space.xs)
@@ -5137,7 +5137,7 @@ private fun ViewContainer<*, *>.noTmuxPane(ctx: ConsoleCtx, gapRight: Boolean) {
         }
         Text {
             attr {
-                text(if (ctx.executorHostName.isNotEmpty()) ctx.executorHostName else "执行端")
+                text(if (ctx.executorHostName.isNotEmpty()) ctx.executorHostName else "Server服务端")
                 fontSize(Ds.Type.caption)
                 color(Ds.Color2.textFaint)
                 marginTop(Ds.Space.xs)
@@ -5208,9 +5208,9 @@ private fun compatOf(caps: Capabilities?): String {
     if (caps == null) return ""
     return when {
         CLIENT_PROTOCOL_VERSION < caps.minClient ->
-            "执行端要求更新的 App（需要协议 ${caps.minClient}，本机 $CLIENT_PROTOCOL_VERSION）"
+            "Server服务端要求更新的 App（需要协议 ${caps.minClient}，本机 $CLIENT_PROTOCOL_VERSION）"
         caps.protocol > CLIENT_PROTOCOL_VERSION ->
-            "执行端较新（协议 ${caps.protocol}），建议升级 App"
+            "Server服务端较新（协议 ${caps.protocol}），建议升级 App"
         else -> ""
     }
 }
@@ -5922,9 +5922,9 @@ object ScreenCenterHint {
         if (!canCapture) {
             return ScreenCenter(
                 title = "画面出不来",
-                body = plainText(captureReason).ifBlank { "执行端说它采不到屏幕。" },
+                body = plainText(captureReason).ifBlank { "Server服务端说它采不到屏幕。" },
                 hint = "在那台电脑上开「屏幕录制」（macOS 里叫「录屏与系统录音」），" +
-                    "给完权限要重启执行端才生效",
+                    "给完权限要重启Server服务端才生效",
             )
         }
         // ② 通道自己报了失败 / 卡住 / 断开 ⇒ 说它那句 ✓（它更具体 ✓）
@@ -5932,17 +5932,17 @@ object ScreenCenterHint {
             return ScreenCenter(
                 title = "屏幕通道没通",
                 body = plainText(channelNote),
-                hint = "在那台电脑上重启一次执行端；还不行就把「屏幕」关掉再打开",
+                hint = "在那台电脑上重启一次Server服务端；还不行就把「屏幕」关掉再打开",
             )
         }
         // ③ 通道说是通的，可一帧都没来 ⇒ **这才是"屏幕上什么提示都没有"的那种** ✗✓
         if (waitedLongEnough) {
             return ScreenCenter(
                 title = "画面还没来",
-                body = "执行端连着，但一帧都没送过来。",
+                body = "Server服务端连着，但一帧都没送过来。",
                 retry = true,
                 hint = "多半是那台电脑没给「屏幕录制」（macOS：录屏与系统录音）权限 —— " +
-                    "给完要重启执行端；也可能只是这一下卡住了，等几秒会自己好",
+                    "给完要重启Server服务端；也可能只是这一下卡住了，等几秒会自己好",
             )
         }
         return null
@@ -6311,7 +6311,7 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
         noScreenPane(
             ctx, gapRight = false,
             title = "没有图形界面",
-            body = "当前执行端是服务器，没有图形界面，截不了屏。",
+            body = "当前Server服务端是服务器，没有图形界面，截不了屏。",
             hint = "想看桌面：给它装个图形界面",
         )
     }
@@ -6321,8 +6321,8 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
         noScreenPane(
             ctx, gapRight = false,
             title = "看到的会是空白画面",
-            body = "执行端多半跑在服务或 SSH 会话里 —— 那种会话里看不到桌面。",
-            hint = "想截到真画面：在那台机器的桌面上直接启动执行端",
+            body = "Server服务端多半跑在服务或 SSH 会话里 —— 那种会话里看不到桌面。",
+            hint = "想截到真画面：在那台机器的桌面上直接启动Server服务端",
         )
     }
     vif({ ctx.executorHasDesktop }) {
@@ -6797,8 +6797,8 @@ private fun friendlyConnectError(raw: String): String = when {
             // 同理后面那句"按一下回车可以立刻换一个新的"也只对临时码成立 ✗
             //（永久码时按回车不换码 ✓ —— 见 `Main.kt` 的 `if (!pin.isFixed) pin.refresh()`）。
             // 实测：执行端跑 `--pin 1808` 时，用错码连它会弹出"3 分钟自动换一次"，与事实不符 ✗。
-            "以【执行端窗口里最新显示的那个】为准。\n\n" +
-            "去看你启动执行端的那个终端窗口——最新那串就显示在里面" +
+            "以【Server服务端窗口里最新显示的那个】为准。\n\n" +
+            "去看你启动Server服务端的那个终端窗口——最新那串就显示在里面" +
             "（图省事就直接扫它上面的二维码）。\n" +
             "如果它是临时码，在那个窗口里按一下回车就会换一个新的。"
     // 等待服务端批准 —— 这条**必须说清"现在该去做什么"**。
@@ -6807,20 +6807,20 @@ private fun friendlyConnectError(raw: String): String = when {
     // 就差有人在那台机器上点一下「同意」**。不说清的话，
     // 用户会以为是自己地址填错了，然后反复改地址 ✗
     raw.contains("E_NOT_TRUSTED") || raw.contains("没有确认") || raw.contains("已被拒绝") ->
-        "执行端还没有确认这台设备。\n\n" +
-            "去执行端那台机器上：\n" +
+        "Server服务端还没有确认这台设备。\n\n" +
+            "去Server服务端那台机器上：\n" +
             "  · 能看终端 → 你会看到一行「设备「…」想连接」，按 y 回车同意；\n" +
             "  · 没有可交互的终端 → 在任意 SSH 会话里执行：\n" +
             "        echo y > ~/.aircontrol/approve\n\n" +
             "同意之后再点一次「连接并保存」就行（连接码还没被用掉的话）。"
     raw.contains("尝试太频繁") || raw.contains("E_THROTTLED") ->
-        "试得太频繁了，执行端暂时拒绝了。\n\n" +
-            "等一会儿再试。如果你忘了连接码：去执行端终端上按回车换一个临时码，\n" +
+        "试得太频繁了，Server服务端暂时拒绝了。\n\n" +
+            "等一会儿再试。如果你忘了连接码：去Server服务端终端上按回车换一个临时码，\n" +
             "或者按 d 换一个永久码。"
     raw.contains("过旧") || raw.contains("E_CLIENT_TOO_OLD") ->
-        "App 版本过旧，执行端不接受了。请先更新 App。"
+        "App 版本过旧，Server服务端不接受了。请先更新 App。"
     raw.contains("timeout", ignoreCase = true) || raw.contains("timed out", ignoreCase = true) ->
-        "连不上\u3002检查地址和端口对不对、手机和执行端在不在同一个网络里。"
+        "连不上\u3002检查地址和端口对不对、手机和Server服务端在不在同一个网络里。"
     raw.isBlank() -> "连不上\u3002检查地址和端口，以及两台设备是否互通。"
     else -> raw
 }
@@ -7144,7 +7144,7 @@ private fun ViewContainer<*, *>.aliasPanel(device: DeviceSession, ctx: ConsoleCt
         vif({ ctx.aiProfiles.isEmpty() }) {
             Text {
                 attr {
-                    text("这台设备上还没有配好的档案。\n在服务端用 `daemon setup` 添加。")
+                    text("这台设备上还没有配好的档案。\n在 Server服务端用 `daemon setup` 添加。")
                     fontSize(10.5f)
                     color(Ds.Color2.textFaint)
                     // 间距由外层容器的 padding 出（Text 的 attr 没有 padding）
@@ -7579,7 +7579,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     attr { flex(1f) }
                     Text {
                         attr {
-                            text("连接服务端")
+                            text("连接 Server服务端")
                             fontSize(14f)
                             color(Ds.Color2.text)
                         }
@@ -7588,7 +7588,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                         Text {
                             attr {
                                 text(
-                                    if (ctx.connHistory.isEmpty()) "还没连过任何服务端"
+                                    if (ctx.connHistory.isEmpty()) "还没连过 Server服务端"
                                     else "已记录 ${ctx.connHistory.size} 台",
                                 )
                                 fontSize(11f)
@@ -7717,7 +7717,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             vif({ ctx.newConnOpen && ctx.connectMode == MODE_QR }) {
                 Text {
                     attr {
-                        text("用相机对着电脑屏幕上执行端打印的二维码扫一下，地址和 PIN 自动填好。")
+                        text("用相机对着电脑屏幕上Server服务端打印的二维码扫一下，地址和 PIN 自动填好。")
                         fontSize(11f)
                         color(Ds.Color2.textFaint)
                         marginTop(10f)
@@ -7744,7 +7744,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 labeledField(
                     title = "地址",
                     onTap = { ctx.scheduleFormScroll() },
-                    hint = "执行端那台机器的地址。启动执行端时终端里会打印；" +
+                    hint = "Server服务端那台机器的地址。启动Server服务端时终端里会打印；" +
                         "用 Tailscale 就是 100.x.x.x，同一 Wi-Fi 下就是电脑的内网地址。",
                     // ⚠️ placeholder 里**绝不能放真实 IP**——它会随 APK 发到每个用户手上。
                     // 之前这里写的是开发机的 Tailscale 地址，等于把自己的机器地址公开了，
@@ -7756,7 +7756,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 labeledField(
                     title = "端口",
                     onTap = { ctx.scheduleFormScroll() },
-                    hint = "默认 8080。启动执行端时用 --ws-port 指定，没改就填 8080。",
+                    hint = "默认 8080。启动Server服务端时用 --ws-port 指定，没改就填 8080。",
                     placeholder = "8080",
                     value = ctx.portText,
                 ) { ctx.portText = it }
@@ -7769,7 +7769,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     // ⚠️ 这里原来只说一次性码。而永久码是**一等公民**了（`daemon perm`），
                     // 只讲一次性码会把有永久码的人劝去终端抄一个马上过期的数字。
                     hint = "两种码都行：① 「临时码」 —— 终端里显示的 4 位数，3 分钟有效、连一次就换；" +
-                        "② 「永久码」 —— 6 位，长期有效（执行端控制台按 d 可以换一个）。" +
+                        "② 「永久码」 —— 6 位，长期有效（Server服务端控制台按 d 可以换一个）。" +
                         "配好一台机器想反复连，用永久码；图省事就扫二维码。",
                     placeholder = "4 位临时码，或 6 位永久码",
                     value = ctx.pinText,
@@ -7781,7 +7781,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 labeledField(
                     title = "证书指纹（可选）",
                     hint = "填了就是加密连接，并且「只认这一张证书」 —— 换了证书就拒连。" +
-                        "从执行端的连接串里抄 fp= 后面那串（启动时也会打印「证书指纹」）。" +
+                        "从Server服务端的连接串里抄 fp= 后面那串（启动时也会打印「证书指纹」）。" +
                         "留空 = 明文连接，适合内网或本机。",
                     placeholder = "AB:CD:12:…（64 位十六进制）",
                     value = ctx.fpText,
@@ -7794,7 +7794,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                     vif({ ctx.connectMode == MODE_IP }) {
                         Text {
                             attr {
-                                text("临时码 3 分钟就过期、只能用一次；永久码（6 位）长期有效。两者都在执行端那个终端窗口里。")
+                                text("临时码 3 分钟就过期、只能用一次；永久码（6 位）长期有效。两者都在Server服务端那个终端窗口里。")
                                 fontSize(Ds.Type.caption)
                                 color(Ds.Color2.warning)
                                 marginTop(Ds.Space.sm)
@@ -7823,7 +7823,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             vif({ ctx.newConnOpen && ctx.connectMode == MODE_PAIR }) {
                 Text {
                     attr {
-                        text("把执行端打印的那条 aircontrol://connect?... 整条粘进来，一步连上。")
+                        text("把Server服务端打印的那条 aircontrol://connect?... 整条粘进来，一步连上。")
                         fontSize(11f)
                         color(Ds.Color2.textFaint)
                         marginTop(10f)
@@ -7890,8 +7890,8 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             Text {
                 attr {
                     text(
-                        if (ctx.serverVersion.isBlank()) "执行端：未连接"
-                        else "执行端：${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
+                        if (ctx.serverVersion.isBlank()) "Server服务端：未连接"
+                        else "Server服务端：${ctx.serverVersion} · 协议 ${ctx.serverProtocol}",
                     )
                     fontSize(11f)
                     color(if (ctx.connected) Ds.Color2.success else Ds.Color2.textFaint)
@@ -7953,7 +7953,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // 他就不必猜、也不必去别处找。（原来那行还是全屏最小的字号，等于没说 ✗）
             Text {
                 attr {
-                    text("执行端（电脑上跑的那个）和新版 App 都在这里下")
+                    text("Server服务端（电脑上跑的那个）和新版 App 都在这里下")
                     fontSize(Ds.Type.micro)
                     color(Ds.Color2.textFaint)
                     marginTop(12f)
@@ -8009,7 +8009,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 attr {
                     // "数据不经过其他端"是**安全/隐私**声明，不是"关于我们"。
                     // 挂在关于下面会让人以为是在讲公司；挂在安全下面是讲事实。
-                    text("数据直接从你的执行端到你的手机，不经过任何其他端。")
+                    text("数据直接从你的Server服务端到你的手机，不经过任何其他端。")
                     fontSize(12f)
                     color(Ds.Color2.textDim)
                     marginTop(4f)
@@ -8017,7 +8017,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             }
             Text {
                 attr {
-                    text("执行端跑在你自己的机器上；连接是你和它之间的直连。")
+                    text("Server服务端跑在你自己的机器上；连接是你和它之间的直连。")
                     fontSize(11f)
                     color(Ds.Color2.textDim)
                     marginTop(3f)
@@ -8042,7 +8042,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             }
             Text {
                 attr {
-                    text("手机看画面、发指令；真正的活在执行端那台机器上跑。")
+                    text("手机看画面、发指令；真正的活在Server服务端那台机器上跑。")
                     fontSize(11f)
                     color(Ds.Color2.textDim)
                     marginTop(3f)

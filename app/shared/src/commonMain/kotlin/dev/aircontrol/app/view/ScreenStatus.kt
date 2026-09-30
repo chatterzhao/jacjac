@@ -24,7 +24,7 @@ fun screenStatusText(fps: Int, quality: String, sendMs: Int): String {
     val budget = if (fps > 0) 1000 / fps else 0
     val slow = budget in 1..Int.MAX_VALUE && sendMs * 100 >= budget * 60
     return if (slow) {
-        "画面 ${fps}fps · $q（网慢，执行端自动降的）"
+        "画面 ${fps}fps · $q（网慢，Server服务端自动降的）"
     } else {
         "画面 ${fps}fps · $q"
     }

@@ -48,7 +48,7 @@ object ConnectCardFile {
         // ⚠️ **版本写进卡片** ✓✓（2026-09-25 加，用户提的 ✓："服务端显示版本" ✓）：
         // 第一行就带上 ✓ —— 用户 `cat connect.txt` ✓、或者看管理窗口的卡片区 ✓，
         // 一眼就知道**这台机器跑的是哪一版** ✓（排查"你装的是哪版"再也不用问 ✓）。
-        appendLine("AirControl 执行端连接卡（v${dev.aircontrol.daemon.protocol.DAEMON_VERSION}）")
+        appendLine("AirControl Server服务端连接卡（v${dev.aircontrol.daemon.protocol.DAEMON_VERSION}）")
         appendLine("连接码\t$pin")
         // ⚠️ **连接串也写进去** ✓✓（用户要求"服务端要实现二维码" ✓）——
         // 窗口照着它画二维码 ✓；`cat` 出来的人也能直接把它贴进手机 ✓（扫码之外的第二条路 ✓）。

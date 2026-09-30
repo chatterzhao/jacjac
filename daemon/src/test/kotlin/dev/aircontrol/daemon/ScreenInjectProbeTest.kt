@@ -154,7 +154,7 @@ class ScreenInjectProbeTest {
                     session.outgoing.send(Frame.Text(f))
                     delay(700)
                 }
-                println("[probe] 发出去了 ✓ —— 判据在**对面执行端的日志**里（要在对的会话里读 ✓）：")
+                println("[probe] 发出去了 ✓ —— 判据在**对面Server服务端的日志**里（要在对的会话里读 ✓）：")
                 println("[probe]   ① `/screen 点击 归一化=(0.25, 0.25) → 屏幕点=(…, …)（本机 WxH）` ✓")
                 println("[probe]   ② 那一下要是没真的插进去，紧接着会有 `⚠️ /screen 点击没有真的注入：…` ✓")
                 delay(2500)

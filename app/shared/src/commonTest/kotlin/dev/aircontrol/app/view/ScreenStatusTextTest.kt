@@ -33,7 +33,7 @@ class ScreenStatusTextTest {
         val t = screenStatusText(fps = 3, quality = "low", sendMs = 300)
         assertTrue(t.contains("3fps"), t)
         assertTrue(t.contains("省流量画质"), t)
-        assertTrue(t.contains("网慢") && t.contains("自动降"), "必须说清是执行端主动降的 ✗：$t")
+        assertTrue(t.contains("网慢") && t.contains("自动降"), "必须说清是Server服务端主动降的 ✗：$t")
     }
 
     @Test

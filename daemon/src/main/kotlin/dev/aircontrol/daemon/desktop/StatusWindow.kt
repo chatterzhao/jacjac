@@ -125,7 +125,7 @@ object StatusWindow {
         settingsUrl: String?,
         onOpenSettings: () -> Unit,
     ) {
-        val frame = JFrame("AirControl 执行端")
+        val frame = JFrame("AirControl Server服务端")
         frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
         val root = JPanel(BorderLayout(0, 10))
         root.border = BorderFactory.createEmptyBorder(16, 18, 16, 18)
@@ -162,7 +162,7 @@ object StatusWindow {
             open.addActionListener { onOpenSettings() }
             buttons.add(open)
         }
-        val restart = JButton("重启执行端")
+        val restart = JButton("重启Server服务端")
         restart.addActionListener { restartSelf(frame) }
         buttons.add(restart)
         bottom.add(buttons)
@@ -188,7 +188,7 @@ object StatusWindow {
             val (click, text) = caps()
             if (!restarted && click.available && text.available) {
                 restarted = true
-                note.text = "<html>权限已给齐 ✓ <b>正在重启执行端</b>（权限要重启才生效）…</html>"
+                note.text = "<html>权限已给齐 ✓ <b>正在重启Server服务端</b>（权限要重启才生效）…</html>"
                 Timer(800) { restartSelf(frame) }.apply { isRepeats = false }.start()
             }
         }.start()

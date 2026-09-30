@@ -181,7 +181,7 @@ class PairingGate(
                     runCatching {
                         val f = dev.aircontrol.daemon.InstanceHome.path().resolve("connect.txt")
                         val line = "\n⚠️ 有设备想接进来：「" + who + "」（来自 " + source + "）\n" +
-                            "   同意：点执行端弹窗里的「同意」，或执行 echo y > " +
+                            "   同意：点Server服务端弹窗里的「同意」，或执行 echo y > " +
                             dev.aircontrol.daemon.InstanceHome.path().resolve("approve") + "\n"
                         java.nio.file.Files.write(
                             f, line.toByteArray(),

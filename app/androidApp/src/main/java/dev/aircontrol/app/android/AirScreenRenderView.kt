@@ -347,13 +347,13 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             }
             // 请执行端打开「屏幕录制」设置页 ✓（和上面那条对称 ✓ —— 采集缺权限时用户唯一的出路 ✓）
             "screen-permission" -> {
-                android.util.Log.d(TAG, "请执行端打开屏幕录制权限设置页")
+                android.util.Log.d(TAG, "请Server服务端打开屏幕录制权限设置页")
                 sendControl("""{"type":"screen-permission"}""")
                 null
             }
             // 请执行端打开「辅助功能」设置页（缺权限时用户唯一的出路）
             "input-permission" -> {
-                android.util.Log.d(TAG, "请执行端打开输入权限设置页")
+                android.util.Log.d(TAG, "请Server服务端打开输入权限设置页")
                 sendControl("""{"type":"input-permission"}""")
                 null
             }
@@ -367,7 +367,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                     .getOrNull()
                     .orEmpty()
                 if (value.isNotEmpty()) {
-                    android.util.Log.d(TAG, "打字 → 执行端 ${value.length} 个字符")
+                    android.util.Log.d(TAG, "打字 → Server服务端 ${value.length} 个字符")
                     // ⚠️⚠️ **mods 必须一起透传** ✓✓（2026-09-26 修，真机实测暴露 ✓）：
                     // Kuikly 侧在**带修饰键**时会多发一个 `"mods":[…]` ✓（见 `screenTypeParams` ✓），
                     // 而这里原来**只搬了 text、把 mods 丢了** ✗ →
@@ -403,7 +403,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                     mods = emptyList()
                 }
                 if (name.isNotEmpty()) {
-                    android.util.Log.d(TAG, "按键 → 执行端 $name" + if (mods.isEmpty()) "" else "（修饰键 $mods）")
+                    android.util.Log.d(TAG, "按键 → Server服务端 $name" + if (mods.isEmpty()) "" else "（修饰键 $mods）")
                     val frame = JSONObject().put("type", "key").put("name", name)
                     if (mods.isNotEmpty()) {
                         frame.put("mods", org.json.JSONArray(mods))

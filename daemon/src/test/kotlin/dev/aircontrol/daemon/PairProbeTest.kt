@@ -37,7 +37,7 @@ class PairProbeTest {
     fun `配对一次并打印明文令牌`() = runBlocking {
         val pin = System.getenv("AIRCONTROL_PAIR_PIN").orEmpty()
         if (System.getenv("AIRCONTROL_LIVE_PAIR") != "1" || pin.isBlank()) {
-            println("[skip] 配对探针默认不跑（要一个在跑的执行端 + 当前连接码）。见 KDoc")
+            println("[skip] 配对探针默认不跑（要一个在跑的Server服务端 + 当前连接码）。见 KDoc")
             return@runBlocking
         }
         val port = System.getenv("AIRCONTROL_DAEMON_PORT")?.toIntOrNull() ?: 8080

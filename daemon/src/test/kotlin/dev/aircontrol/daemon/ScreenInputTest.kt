@@ -4,6 +4,7 @@ import dev.aircontrol.daemon.input.HostInput
 import dev.aircontrol.daemon.input.MacHostInput
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -112,20 +113,59 @@ class ScreenInputTest {
     }
 
     /**
-     * 「去开权限」按钮的判据：**已经能用了就不该再摆这个按钮**。
+     * 「去开权限」这条路的**底线判据：不许是死胡同**。
      *
-     * 一个按了没用的按钮比不给按钮更糟 —— 用户会以为点了就修好了，然后发现还是点不动。
-     * 反方向（不可用时必须给页面）是**环境相关**的：Linux/Windows 上本来就没有那一页，
-     * 所以只把它打出来，不断言。
+     * ## ⚠️ 这条用例 2026-09-30 重写过 —— 它原来断的是一个**已废弃的契约** ✗✓
+     *
+     * 原来（叫「能用的能力不提供权限设置页」✗）断的是：
+     * ```
+     * if (input.click.available) assertNull(input.permissionSettings, …)
+     * ```
+     * 也就是"**已经能点了就不该给出设置页地址**" ✗ —— 而**产品在 2026-09-26 有意改掉了这条** ✓：
+     * `MacHostInput.permissionSettings` 的注释写着「**"已授权"不等于"这一页没用"**」✓ ——
+     * 因为我们**正撞上过那个反例**：`AXIsProcessTrusted()` 说 true ✓ 而注入实测投不进去 ✗
+     * ⇒ 那时候界面给出「去开权限」✓，**手里却是 null** ✗ ⇒ 点了只弹一句
+     * "执行端没给这一页的地址" ✓ —— **一条死胡同 ✗**，而那正是用户最需要出路的时候 ✓。
+     * ⇒ 改成"**永远把地址交出去**，用不用它由调用方决定" ✓（`MacHostInput.kt` 的 KDoc 有原文 ✓）。
+     *
+     * ⚠️ **那"已经能用了就不该摆这个按钮"这条保证去哪了** ✓？它**没丢** ✓，只是**换了层** ✓：
+     * 决定权在**调用方** ✓ —— `AdminWindow.capsRow` 里是 `if (!ok) { … 加按钮 … }` ✓✓
+     *（两个按钮都只在**这一条能力不可用**时才创建 ✓）。**所以这条用例测错了层** ✗✓：
+     * 它在 `HostInput` 这一层断言一个**属于界面层**的性质 ✓。
+     *
+     * ⚠️ **为什么当时没红、现在才红** ✓（如实记 ✓）：旧断言在"能点"时才会执行 ✓，
+     * 而**本轮之前** `trusted` 是个构造时算一次的 `val` ✗ ⇒ 这台机器上 `click.available` 恒为 false ✗
+     * ⇒ 永远走 `else` 分支 ⇒ **侥幸通过** ✓。把那处缓存修成每次现问之后 ✓，
+     * 它才开始走 `if` 分支 ✓ —— **修好一个 bug 会把一条早就写歪的用例照出来** ✓✓。
+     *
+     * ## 现在断什么 ✓
+     *
+     * 断**真正要防的那件事**：**能力不可用时，必须拿得出那一页的地址** ✓
+     *（否则界面照样会摆出按钮 ✓，而它点下去是死胡同 ✗ —— 2026-09-26 修的就是这个 ✓）。
+     * ⚠️ 只在 macOS 上断 ✓：Linux / Windows 本来就没有那一页 ✓（`permissionSettings` 允许是 null ✓），
+     * 那是**真实的平台差异** ✓，不是"拿 skip 掩盖没跑" ✗。
      */
     @Test
-    fun `能用的能力不提供权限设置页`() {
+    fun `权限不可用时必须给得出设置页地址（否则那个按钮是死胡同）`() {
         val input = HostInput.create()
-        if (input.click.available) {
-            assertNull(input.permissionSettings, "已经能点了就不该再摆一个「去开权限」")
-        } else {
-            println("[带外] 点击不可用 → 权限设置页=${input.permissionSettings ?: "（无）"}")
+        val os = System.getProperty("os.name").orEmpty()
+        val mac = os.startsWith("Mac")
+        println(
+            "[带外] os=$os 点击可用=${input.click.available} " +
+                "设置页=${input.permissionSettings ?: "（无）"}",
+        )
+        if (mac && !input.click.available) {
+            // ⚠️ 断言消息里**不许写 markdown 星号** ✗✓（本仓守卫会抓 ✓：那是要给人看的字符串 ✓，
+            //    界面上会把星号原样显示出来 ✓）；引号一律用全角「」✗✓（ASCII 引号会把 Kotlin 字符串截断 ✓）。
+            assertNotNull(
+                input.permissionSettings,
+                "Mac 上点击不可用时必须给得出辅助功能那一页 ✗ —— " +
+                    "否则界面摆出的「去开权限」点下去只会说「执行端没给这一页的地址」，" +
+                    "而那是一条死胡同（正是用户最需要出路的时候）",
+            )
         }
+        // ⚠️ 反向（能用时给不给地址）**故意不断** ✗：那是调用方的事 ✓，
+        // 而且是**有意**允许给的（见上面那段 KDoc ✓）—— 断它等于把那条设计推翻 ✗。
     }
 
     /**

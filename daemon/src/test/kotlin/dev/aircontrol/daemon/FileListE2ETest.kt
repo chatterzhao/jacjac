@@ -95,7 +95,7 @@ class FileListE2ETest {
     fun `列工作目录：有内容、目录排在文件前面`() = runWithSession { session, seen ->
         session.fileList("")
         val res = awaitIn(seen, "工作目录的列表") { it is FileListResult && it.path == "" } as FileListResult
-        assertTrue(res.entries.isNotEmpty(), "执行端的工作目录不该是空的")
+        assertTrue(res.entries.isNotEmpty(), "Server服务端的工作目录不该是空的")
         val firstFileIdx = res.entries.indexOfFirst { !it.dir }
         val lastDirIdx = res.entries.indexOfLast { it.dir }
         if (firstFileIdx >= 0 && lastDirIdx >= 0) {

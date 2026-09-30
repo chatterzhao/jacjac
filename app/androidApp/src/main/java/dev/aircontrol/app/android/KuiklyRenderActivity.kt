@@ -258,7 +258,7 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
                     //（`app/androidApp/.../AirScanActivity.kt` ✓ 里有为什么这么做的完整理由 ✓）。
                     .setCaptureActivity(AirScanActivity::class.java)
                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    .setPrompt("对准执行端显示的二维码")
+                    .setPrompt("对准Server服务端显示的二维码")
                     // 竖屏锁死：二维码贴在电脑屏幕上，横竖晃容易对不上焦
                         // ⚠️ **锁"竖屏"** ✓✓（2026-09-25 改，用户反馈 ✓："移动端，扫码界面**不要自动旋转屏幕**" ✓）——
                         // 原来只有 `setOrientationLocked(true)` ✗：它锁的是**当前方向** ✓，

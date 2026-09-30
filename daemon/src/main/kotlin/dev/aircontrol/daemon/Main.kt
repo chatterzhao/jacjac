@@ -799,7 +799,7 @@ class DaemonServer(
                 System.err.println("[daemon] 两个办法：")
                 System.err.println("[daemon]   ① 换个端口：  --ws-port <别的端口>")
                 System.err.println("[daemon]   ② 看看是谁占着：lsof -nP -iTCP:$port -sTCP:LISTEN")
-                System.err.println("[daemon]      （多半是上一次的执行端没关干净 —— 那就把它停掉再来）")
+                System.err.println("[daemon]      （多半是上一次的Server服务端没关干净 —— 那就把它停掉再来）")
                 System.err.println()
                 kotlin.system.exitProcess(1)
             }
@@ -832,7 +832,7 @@ class DaemonServer(
             // 不设上限的话，一台已配对设备（或拿到令牌的任何东西）开几百条连接
             // 就能把进程和线程拖垮，连审批那条路一起堵住。
             if (clients.size >= MAX_CLIENTS) {
-                sendJson(Error("E_TOO_MANY_CLIENTS", "执行端连接数已达上限（${MAX_CLIENTS}），请先关掉一些。"))
+                sendJson(Error("E_TOO_MANY_CLIENTS", "Server服务端连接数已达上限（${MAX_CLIENTS}），请先关掉一些。"))
                 delay(150)
                 close(CloseReason(CloseReason.Codes.NORMAL, "too many clients"))
                 return
@@ -1020,7 +1020,7 @@ class DaemonServer(
                         Error(
                             "E_THROTTLED",
                             "尝试太频繁了，请等 ${AuthThrottle.humanWait(waitMs)} 后再试。" +
-                                "（连续输错会越锁越久。忘了码就用临时码连，或去执行端终端换一个永久码。）",
+                                "（连续输错会越锁越久。忘了码就用临时码连，或去Server服务端终端换一个永久码。）",
                         ),
                     )
                     delay(150)
@@ -1140,10 +1140,10 @@ class DaemonServer(
                             sendJson(
                                 Error(
                                     "E_NOT_TRUSTED",
-                                    "执行端没有确认这次连接（$why）。" +
+                                    "Server服务端没有确认这次连接（$why）。" +
                                         (
                                             if (PairingGate.hasTerminal()) {
-                                                "需要有人在执行端那个终端窗口里按 y 同意。"
+                                                "需要有人在Server服务端那个终端窗口里按 y 同意。"
                                             } else {
                                                 "需要在**那台电脑弹出的确认框**里点「是」同意。"
                                             }
@@ -2217,7 +2217,7 @@ class DaemonServer(
         if (screenPermissionAsked) {
             println(
                 "[daemon] /screen 屏幕录制权限还没给 ✓（**这一轮已经问过了，不再重复弹框** ✗）——" +
-                    "真要开：系统设置 → 隐私与安全性 → 屏幕录制 → 勾上 AirControl ✓（给完重启执行端 ✓）。",
+                    "真要开：系统设置 → 隐私与安全性 → 屏幕录制 → 勾上 AirControl ✓（给完重启Server服务端 ✓）。",
             )
             return
         }
@@ -2229,7 +2229,7 @@ class DaemonServer(
         }
         println(
             "[daemon] /screen 已经**请系统弹了授权框** ✓（屏幕上会问一次「允许 AirControl 录制屏幕」✓）——" +
-                "点「允许」之后**重启执行端**即可 ✓。若那个框没出现／点了还是不行，" +
+                "点「允许」之后**重启Server服务端**即可 ✓。若那个框没出现／点了还是不行，" +
                 "再去 系统设置 → 隐私与安全性 → 屏幕录制 里，把 **AirControl 那条用「−」删掉再加一次** ✓" +
                 "（多半是旧记录匹配不上新版本 ✓）。",
         )
@@ -2272,7 +2272,7 @@ class DaemonServer(
     if (inputPermissionAsked) {
         println(
             "[daemon] /screen 辅助功能权限还没给 ✓（**这一轮已经问过了，不再重复弹框** ✗）——" +
-                "真要开：系统设置 → 隐私与安全性 → 辅助功能 → 勾上 AirControl ✓（给完重启执行端 ✓）。",
+                "真要开：系统设置 → 隐私与安全性 → 辅助功能 → 勾上 AirControl ✓（给完重启Server服务端 ✓）。",
         )
         return
     }
@@ -2284,7 +2284,7 @@ class DaemonServer(
     }
     println(
         "[daemon] /screen 已经**请系统弹了授权框** ✓（屏幕上会问一次「允许 AirControl 控制这台电脑」✓）——" +
-            "点「允许」之后**重启执行端**即可 ✓。若那个框没出现／点了还是不行，" +
+            "点「允许」之后**重启Server服务端**即可 ✓。若那个框没出现／点了还是不行，" +
             "再去 系统设置 → 隐私与安全性 → 辅助功能 里，把 **AirControl 那条用「−」删掉再加一次** ✓" +
             "（多半是旧记录匹配不上新版本 ✓）。",
     )
@@ -4278,7 +4278,7 @@ fun main(args: Array<String>) {
     if (tlsMaterial != null) {
         println("[daemon] 加密端口 wss://0.0.0.0:$wssPort（自签证书）")
         println("[daemon] 证书指纹 SHA-256：${tlsMaterial.fingerprintSha256}")
-        println("[daemon] 手机端应固定这个指纹 —— 换了证书就应当连不上。")
+        println("[daemon] Client客户端应固定这个指纹 —— 换了证书就应当连不上。")
     }
     // 输入注入能力也启动时就说一次 —— 见 logInputCapability() 的注释。
     server.logInputCapability()
@@ -4304,7 +4304,7 @@ fun main(args: Array<String>) {
         println("[daemon]   你自己的手机用这个，不用赶 3 分钟。")
         println("[daemon]   注意区分大小写，照着抄（手机输入法可能自作主张把首字母大写）。")
         println("[daemon]   它只存哈希、不存明文——错过这次就得换一个，请现在记下。")
-        println("[daemon]   换一个：在执行端按 d 回车（旧的立刻作废）。")
+        println("[daemon]   换一个：在Server服务端按 d 回车（旧的立刻作废）。")
     println("[daemon]   新设备首次连接要你在这里按 y 同意；")
     println("[daemon]   如果没有可交互的终端（nohup 起的），用：")
     // ⚠️ **必须打印真实路径** ✗✓（2026-09-24 实测）：轮询盯的是 `InstanceHome.path()`
@@ -4452,7 +4452,7 @@ fun main(args: Array<String>) {
                 InputStateFile.write(inputFile, now)
                 if (PermissionWatch.shouldRestart(initialAllOk, restarted, now.allOk)) {
                     restarted = true
-                    println("[daemon] 权限已给齐 ✓ 正在重启执行端（权限要重启才生效 ✓）")
+                    println("[daemon] 权限已给齐 ✓ 正在重启Server服务端（权限要重启才生效 ✓）")
                     // 先让出端口再拉新的 ✓ —— 立刻起的话新进程会撞"端口被占" ✗（这条实测撞过 ✓）。
                     Thread {
                         Thread.sleep(1_500)
@@ -4473,7 +4473,7 @@ fun main(args: Array<String>) {
         val other = ServiceStatus.read(pidFile)
         if (other != null && other.pid != selfRecord.pid && ServiceStatus.portAnswers(other.port)) {
             System.err.println(
-                "[daemon] 端口 $port 上已经有一个执行端在跑了（pid=${other.pid}，版本 ${other.version.ifBlank { "未知" }}）—— " +
+                "[daemon] 端口 $port 上已经有一个Server服务端在跑了（pid=${other.pid}，版本 ${other.version.ifBlank { "未知" }}）—— " +
                     "别起第二个：两个进程会抢同一个状态目录 ✓。要看状态用 `daemon status` ✓。",
             )
             ServiceStatus.clearIfOurs(pidFile, selfRecord.pid)   // 别把自己那份写坏的记录留下 ✓
@@ -4535,26 +4535,26 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
             // （窗口把这段放进**悬停提示** ✓ —— 因为权限区按用户要求只显示一行小字 ✓。）
             screenOk ->
                 "⚠️ 注意：系统设置里「AirControl」这条**可能是关的** ✓ —— 这**不代表**用不了 ✓。" +
-                    "macOS 把「录屏与系统录音」的授权算在**启动执行端的那个 App** 上 ✓" +
+                    "macOS 把「录屏与系统录音」的授权算在**启动Server服务端的那个 App** 上 ✓" +
                     "（比如「终端」或 VS Code ✓）；以**画面真的能看到**为准 ✓ —— 现在就是能看到的 ✓。"
             // **不确定**这一档要说清楚 ✓：macOS 的授权是**按启动执行端的那个 App** 算的 ✓，
             // 所以"系统设置里 AirControl 那条是关的"与"这个进程其实采得到"**可以同时成立** ✓✓
             //（2026-09-26 实测：两个 API 在两种上下文里都返回 true ✓，实拍也都拿到了真画面 ✓）。
             screenPerm == null ->
                 "**没问出结果** ✗ —— 不能确定录屏权限到底有没有 ✓。点「重新检测」再看一次 ✓。\n" +
-                    "⚠️ 另外：macOS 的授权是按**启动执行端的那个 App** 算的 ✓ —— " +
+                    "⚠️ 另外：macOS 的授权是按**启动Server服务端的那个 App** 算的 ✓ —— " +
                     "系统设置里「AirControl」那条**可能是关的** ✓，而这个进程其实采得到 ✓；" +
                     "以**画面真的能看到**为准 ✓。"
             else ->
                 "缺「录屏与系统录音」权限（**和「辅助功能」不是同一个** ✗）：" +
-                    "系统设置 → 隐私与安全性 → 屏幕录制 → 勾上 AirControl（给完要**重启执行端**才生效 ✓）"
+                    "系统设置 → 隐私与安全性 → 屏幕录制 → 勾上 AirControl（给完要**重启Server服务端**才生效 ✓）"
         },
         screenSettingsUrl = if (screenOk) null else dev.aircontrol.daemon.screen.SCREEN_RECORDING_SETTINGS_URL,
     )
 }
 
 private fun secondInstanceMessage(other: dev.aircontrol.daemon.desktop.ServiceStatus.PidRecord?): String =
-    "[daemon] 这个实例目录（${InstanceHome.path()}）里已经有一个执行端在跑了" +
+    "[daemon] 这个实例目录（${InstanceHome.path()}）里已经有一个Server服务端在跑了" +
         (other?.let { "（pid=${it.pid}，端口 ${it.port}，版本 ${it.version.ifBlank { "未知" }}）" } ?: "") +
         " —— 别起第二个 ✓：两个进程会抢同一个状态目录 ✓。" +
         "想看状态用 `daemon status` ✓；确实要另起一个，给它换个 --home ✓。"
@@ -4739,10 +4739,10 @@ private fun section(title: String) {
  * 那些话（版本、关窗口=停止）说一次就够 ✓。
  */
 private fun printHowTo(port: Int, sessionForHint: String) {
-    println("[daemon] AirControl 执行端 v$DAEMON_VERSION")
-    println("[daemon] 执行端是个命令行程序：它就跑在这个终端窗口里。")
-    println("[daemon] 连接码显示在上面，手机连的时候抄那串（或直接扫二维码）。")
-    println("[daemon] 关掉这个窗口 = 停止执行端。")
+    println("[daemon] AirControl Server服务端 v$DAEMON_VERSION")
+    println("[daemon] Server服务端是个命令行程序：它就跑在这个终端窗口里。")
+    println("[daemon] 连接码显示在上面，Client客户端连的时候抄那串（或直接扫二维码）。")
+    println("[daemon] 关掉这个窗口 = 停止 Server服务端。")
     // ★ 主面板的入口 ✓（2026-09-26 加，用户提的"实现主面板"✓）：
     // 这个窗口里**只提一句**就够 ✓ —— 上面那行帮助 `h` 里也有 ✓，两处都看得见 ✓。
     println("[daemon] 想要桌面窗口（看状态 / 启停服务 / 看日志）：按 a")

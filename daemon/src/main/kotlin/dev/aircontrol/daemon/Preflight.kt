@@ -216,9 +216,9 @@ object Preflight {
         when (reach) {
             Reach.TAILSCALE -> {
                 if (ts.isEmpty()) {
-                    add("检测到 Tailscale，但只有 IPv6 地址 —— 手机端也要装并登录同一账号。")
+                    add("检测到 Tailscale，但只有 IPv6 地址 —— Client客户端也要装并登录同一账号。")
                 }
-                add("手机端也要装 Tailscale 并登录同一个账号，否则连不上。")
+                add("Client客户端也要装 Tailscale 并登录同一个账号，否则连不上。")
             }
             Reach.PUBLIC -> {
                 add("这台机器有公网地址 ${pub.first()}（手机在任何网络都能连它）。")

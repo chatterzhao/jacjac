@@ -168,7 +168,7 @@ object AiSetupCli {
         println()
         println("将创建：${spec.name}")
         if (perm == AiProfile.Permission.AUTO) {
-            println("⚠️  这是完全权限档位——AI 在执行端可以不经确认直接操作。")
+            println("⚠️  这是完全权限档位——AI 在Server服务端可以不经确认直接操作。")
         }
         print("确认？[y/N] ")
         if (readLine()?.trim()?.lowercase() !in listOf("y", "yes")) {

@@ -41,7 +41,7 @@ internal const val KEEPALIVE_ID = 1001
 /** 常驻通知：告诉用户在连着，也满足前台服务的可见性要求。 */
 private fun buildKeepAliveNotification(context: Context, status: String): Notification =
     NotificationCompat.Builder(context, AirNotifier.CHANNEL_KEEPALIVE)
-        .setContentTitle("AirControl 正在连接执行端")
+        .setContentTitle("AirControl 正在连接Server服务端")
         .setContentText(status)
         .setSmallIcon(android.R.drawable.stat_sys_upload)
         .setOngoing(true)
@@ -125,7 +125,7 @@ internal object AirNotifier {
                 CHANNEL_KEEPALIVE,
                 "连接保活",
                 NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = "保持与执行端的连接" },
+            ).apply { description = "保持与Server服务端的连接" },
         )
         manager.createNotificationChannel(
             NotificationChannel(

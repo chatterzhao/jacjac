@@ -155,7 +155,7 @@ class FileUploadE2ETest {
         assertEquals(
             File(daemonDir, "sub/dir/inner.bin").path,
             res.savedPath,
-            "路径要照发的走（相对路径按执行端的工作目录解析 ✓）",
+            "路径要照发的走（相对路径按Server服务端的工作目录解析 ✓）",
         )
         assertTrue(content.contentEquals(onDisk.readBytes()), "子目录里也要逐字节相同 ✓")
     }

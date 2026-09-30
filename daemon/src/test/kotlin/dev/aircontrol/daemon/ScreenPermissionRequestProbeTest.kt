@@ -45,7 +45,7 @@ class ScreenPermissionRequestProbeTest {
                         "ws://127.0.0.1:8080/screen?deviceId=req-probe&pin=$pin&caps=jpeg",
                     )
                     s.send(Frame.Text("""{"type":"screen-permission"}"""))
-                    println("[req] 发出去了 ✓ —— 判据在执行端日志和系统 tccd 日志里 ✓")
+                    println("[req] 发出去了 ✓ —— 判据在Server服务端日志和系统 tccd 日志里 ✓")
                     delay(6_000)
                 }
             } catch (e: Throwable) {

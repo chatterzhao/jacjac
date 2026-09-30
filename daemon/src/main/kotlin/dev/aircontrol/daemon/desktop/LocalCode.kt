@@ -78,7 +78,7 @@ object LocalCode {
      */
     fun call(port: Int, token: String?, action: String, mode: String? = null): Result<State> {
         if (token.isNullOrBlank()) {
-            return Result.failure(IllegalStateException("还没拿到本地令牌（执行端起来后会写 local-token ✓）"))
+            return Result.failure(IllegalStateException("还没拿到本地令牌（Server服务端起来后会写 local-token ✓）"))
         }
         return runCatching {
             val conn = (URI(url(port, action, mode)).toURL().openConnection() as HttpURLConnection).apply {
@@ -93,9 +93,9 @@ object LocalCode {
                 val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
                     ?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (code !in 200..299) {
-                    throw IllegalStateException(parseError(body) ?: "执行端说 HTTP $code")
+                    throw IllegalStateException(parseError(body) ?: "Server服务端说 HTTP $code")
                 }
-                parseState(body) ?: throw IllegalStateException("执行端回的东西看不懂：${body.take(120)}")
+                parseState(body) ?: throw IllegalStateException("Server服务端回的东西看不懂：${body.take(120)}")
             } finally {
                 runCatching { conn.disconnect() }
             }

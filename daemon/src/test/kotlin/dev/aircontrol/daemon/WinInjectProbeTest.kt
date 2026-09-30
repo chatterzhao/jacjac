@@ -41,7 +41,7 @@ class WinInjectProbeTest {
                     withTimeoutOrNull(8_000) {
                         for (f in s.incoming) {
                             val text = (f as? Frame.Text)?.readText() ?: continue
-                            println("[win] 执行端说：" + text.take(400))
+                            println("[win] Server服务端说：" + text.take(400))
                             break
                         }
                     }
