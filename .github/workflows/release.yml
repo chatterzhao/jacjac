@@ -194,6 +194,103 @@ jobs:
       # 各平台的 `--type` 不是猜的：`.github/workflows/installer-probe.yml`
       # 在三种 runner 上都跑过，全过（run 35704057643）。而且那个探针**抓出过**
       # 一个真 bug（脚本里写死了 macOS 的 `AirControl.app` 路径）。
+      # ── 签名与公证的凭据（**macOS 专属；没有 secret 就整段跳过** ✓）───────
+      #
+      # ⚠️⚠️ **为什么非要有这一步** ✗✓（2026-10-01 查出来的缺口 ✓）：
+      #   TCC 按【代码身份】记账 ✓ —— **adhoc 签名没有证书链 ⇒ 身份退化成 cdhash** ✗
+      #   ⇒ **重建一次就掉一次授权** ✗ ⇒ 用户看到的是
+      #   「**权限明明给了，却显示只能看点不动**」✗（而他会以为 App 坏了 ✗）。
+      #   本仓自己的结论就写着「**真实签名（Developer ID）能解决**」✓ ——
+      #   而**这条结论【一直没落到发版这条路上** ✗✓**】** ✓：
+      #   本地 rc 是 adhoc（`TeamIdentifier=not set`，实测过 ✓），
+      #   **CI 这份【连 adhoc 那一步都没有** ✗**】** ✓。
+      #
+      # ⚠️ **这一步【纯增量** ✓**】**：
+      #   `pack-daemon-jpackage.sh` **本来就会**找证书 ✓
+      #   （`AIRCONTROL_CODESIGN_IDENTITY` ✓ → `security find-identity` ✓ → 自签 `AirControl Local` ✓），
+      #   **找不到就照今天这样打个没签的** ✓。⇒ **secret 没配时，行为与加这步之前一模一样** ✓。
+      #
+      # ⚠️ **两个 secret 缺一不可，但要分开判** ✓：
+      #   · 只有证书 ⇒ **能签，不能公证** ✓（`AIRCONTROL_NOTARY_PROFILE` 没设时脚本会明说 ✓）；
+      #   · 只有凭据 ⇒ **签不了，公证没意义** ✓。
+      #   ⇒ 所以这里**各自独立判断** ✗，不写成"两个都有才做" ✓。
+      - name: 导入签名证书与公证凭据（macOS；没配 secret 就跳过）
+        if: matrix.slug == 'macos-arm64' || matrix.slug == 'macos-x64'
+        shell: bash
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
+          MACOS_KEYCHAIN_PWD: ${{ secrets.MACOS_KEYCHAIN_PWD }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+        run: |
+          set -uo pipefail
+
+          # ── ① 证书 ──────────────────────────────────────────────────────
+          if [ -z "${MACOS_CERTIFICATE:-}" ]; then
+            echo "ℹ️  没配 MACOS_CERTIFICATE ⇒ **这份不签名**（和加这步之前一样 ✓）"
+            echo "     ⚠️ 也就是说用户装完会遇到「权限重建就掉」✗ —— 见本步上面的注释 ✓"
+          else
+            echo "==> 导入 Developer ID 证书"
+            # ⚠️ **建一个临时钥匙串** ✗✓：直接进 runner 的默认钥匙串会污染它 ✓
+            #   （CI 上那是一次性的 ✓，但"改全局状态"这种写法不该被抄走 ✓）。
+            KEYCHAIN="$RUNNER_TEMP/aircontrol-signing.keychain-db"
+            KEYCHAIN_PWD="${MACOS_KEYCHAIN_PWD:-$(openssl rand -hex 16)}"
+            security create-keychain -p "$KEYCHAIN_PWD" "$KEYCHAIN"
+            security set-keychain-settings -lut 3600 "$KEYCHAIN"
+            security unlock-keychain -p "$KEYCHAIN_PWD" "$KEYCHAIN"
+
+            CERT="$RUNNER_TEMP/aircontrol.p12"
+            # ⚠️ **secret 里存的是 base64** ✓（二进制塞进 secret 会被改坏 ✗）。
+            printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$CERT"
+            security import "$CERT" -k "$KEYCHAIN"               -P "${MACOS_CERTIFICATE_PWD:-}"               -T /usr/bin/codesign -T /usr/bin/security
+            # ⚠️ **不加这句，`codesign` 会弹一个【没法点** ✗**】的授权框** ✓
+            #   （CI 上没人点它 ⇒ 构建会挂在那儿直到超时 ✓）。
+            security set-key-partition-list -S apple-tool:,apple:,codesign:               -s -k "$KEYCHAIN_PWD" "$KEYCHAIN" >/dev/null
+            security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+            rm -f "$CERT"
+
+            # ⚠️ **把身份名【读出来再交给脚本** ✓**】**，而不是让脚本自己去猜 ✓：
+            #   脚本的 `security find-identity` 找的正是这个名字 ✓，
+            #   但**显式传给它**能少一层"在 CI 上找不找得到"的不确定 ✓。
+            SIGN_ID="$(security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null               | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
+            if [ -z "$SIGN_ID" ]; then
+              echo "::error::导入成功但没找到 Developer ID Application 身份 —— 证书对不对？"
+              security find-identity -v -p codesigning "$KEYCHAIN" || true
+              exit 1
+            fi
+            echo "AIRCONTROL_CODESIGN_IDENTITY=$SIGN_ID" >> "$GITHUB_ENV"
+            echo "     ✓ 身份：$SIGN_ID"
+            # ⚠️ **临时钥匙串要在后面的步骤里还开着** ✓ ⇒ 名字也传下去 ✓。
+            echo "AIRCONTROL_SIGNING_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          fi
+
+          # ── ② 公证凭据 ──────────────────────────────────────────────────
+          if [ -z "${MACOS_NOTARY_APPLE_ID:-}" ] || [ -z "${MACOS_NOTARY_PASSWORD:-}" ] || [ -z "${MACOS_NOTARY_TEAM_ID:-}" ]; then
+            echo "ℹ️  公证三件套（APPLE_ID / PASSWORD / TEAM_ID）没配齐 ⇒ **这份不公证**"
+            echo "     ⚠️ 没公证的包，用户第一次打开要【右键 → 打开】✗（或去系统设置里放行 ✓）"
+          else
+            echo "==> 存公证凭据"
+            # ⚠️ **`notarytool` 不一定在 PATH 上** ✗✓：runner 上 `xcode-select -p`
+            #   指的是 Xcode ✓，但**本机实测过它指的是 CommandLineTools** ✗
+            #   （那里没有 notarytool ✓）⇒ 这里也按"两处都找"来写 ✓，与打包脚本同一口径 ✓。
+            NOTARYTOOL=""
+            for cand in "$(xcode-select -p 2>/dev/null)/usr/bin/notarytool"                         /Applications/Xcode.app/Contents/Developer/usr/bin/notarytool; do
+              if [ -x "$cand" ]; then NOTARYTOOL="$cand"; break; fi
+            done
+            if [ -z "$NOTARYTOOL" ]; then
+              echo "::error::找不到 notarytool —— 公证做不了，不能静默跳过"
+              exit 1
+            fi
+            PROFILE="AirControlCI"
+            # ⚠️ **凭据存进【临时钥匙串** ✓**】**（上面那个 ✓）——
+            #   存进默认钥匙串的话，后面 `--keychain` 还得再对一次 ✓。
+            "$NOTARYTOOL" store-credentials "$PROFILE"               --apple-id "$MACOS_NOTARY_APPLE_ID"               --password "$MACOS_NOTARY_PASSWORD"               --team-id "$MACOS_NOTARY_TEAM_ID"               --keychain "${AIRCONTROL_SIGNING_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
+            echo "AIRCONTROL_NOTARY_PROFILE=$PROFILE" >> "$GITHUB_ENV"
+            echo "     ✓ 凭据已存（profile=$PROFILE）"
+          fi
+
       - name: 打包安装器（自带运行时）
         shell: bash
         run: |
