@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
  *
  * 这块判据很容易漏 ✗：Windows 上没有"可执行位"这回事 ✓，靠的是**扩展名** ✓ ——
  * 找 `…\bin\tmux` 永远找不到 ✓，而托管安装往那儿放的正是 `.exe` ✓。
- * 真机踩过一次：`tmux -V` 手敲能过 ✓、文件明明在 ✓，执行端启动横幅却还是「没有 tmux」✗。
+ * 真机踩过一次：`tmux -V` 手敲能过 ✓、文件明明在 ✓，Server服务端启动横幅却还是「没有 tmux」✗。
  *
  * ⚠️ **主名在 2026-09-27 改成了 `psmux.exe`** ✗✓（用户定的 ✓，理由见 [Tmux.managedName] ✓）：
  * Windows 上根本没有真 tmux ✓，托管目录里摆一个 `tmux.exe` 会让人以为有 ✗。

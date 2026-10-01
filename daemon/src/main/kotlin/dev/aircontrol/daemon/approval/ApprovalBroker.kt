@@ -7,7 +7,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 待决审批的持有者。
  *
- * daemon 侧**阻塞**等手机决定；**超时、无客户端、或断线**都返回 null——
+ * daemon 侧**阻塞**等手机决定；**超时、无Client客户端、或断线**都返回 null——
  * 表示「管道没意见」，交给 CLI 自身的默认策略（通常是它自己弹确认）。
  *
  * 这是边界纪律：**裁决权在 CLI，管道只负责把请求递到人面前**
@@ -23,7 +23,7 @@ class ApprovalBroker(private val timeoutMs: Long = DEFAULT_TIMEOUT_MS) {
      *
      * ⚠️ **同一时刻只允许一个待批。**
      *
-     * 手机端只有一个审批卡槽（后到的直接覆盖），而「批准」是按 **id** 回传的、
+     * Client客户端只有一个审批卡槽（后到的直接覆盖），而「批准」是按 **id** 回传的、
      * 且 id 是在**点击那一刻**才取的。两条 hook 调用重叠时，用户读到的是 A、
      * 点下去时卡上已经是 B —— 结果是他为一条**从没看过**的命令按了批准。
      *
@@ -33,7 +33,7 @@ class ApprovalBroker(private val timeoutMs: Long = DEFAULT_TIMEOUT_MS) {
      * 拒绝退回给 CLI 自己的确认流程，不会让谁悬着。
      *
      * @param publish 把请求推给手机的动作；仅在登记之后调用。
-     * @return `true` 批准 / `false` 拒绝 / `null` 超时、无客户端、连接断开或已有待批
+     * @return `true` 批准 / `false` 拒绝 / `null` 超时、无Client客户端、连接断开或已有待批
      */
     suspend fun awaitDecision(id: String, publish: suspend () -> Unit): Boolean? {
         val deferred = CompletableDeferred<Boolean?>()
@@ -50,7 +50,7 @@ class ApprovalBroker(private val timeoutMs: Long = DEFAULT_TIMEOUT_MS) {
     }
 
     /**
-     * 客户端给出决定。
+     * Client客户端给出决定。
      * @return 是否命中一个真的待决项（幂等：重复决定不会重复生效）
      */
     fun decide(id: String, allow: Boolean): Boolean {

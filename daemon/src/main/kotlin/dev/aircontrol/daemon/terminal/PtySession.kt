@@ -143,8 +143,8 @@ class PtySession(
          * **把控制台代码页顶成 UTF-8** —— 中文 Windows 上不做这一步，终端里就是 cp936 ✗：
          * 远端回显的中文在我这边按 UTF-8 读全是乱码 ✓，连"会话是不是 Active"都看不出来 ✓。
          *
-         * 配方抄自参考项目 rustdesk（`references/rustdesk` ✓，AGPL 只读架构、不复制代码 ✓）——
-         * 它的 `src/server/terminal_helper.rs::utf8_shell_args()` 就是这么干的：
+         * 做法 ✓：给 shell 加上"起来就把控制台代码页顶成 UTF-8"的参数 ✓
+         *（各家的写法不同 ✓，下表是我们自己核对过的 ✓）：
          *
          * | shell | 参数 |
          * |---|---|

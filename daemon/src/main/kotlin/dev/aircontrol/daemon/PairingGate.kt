@@ -5,7 +5,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * **配对审批** —— 新设备拿对码也进不来，得**服务端这边点一下同意**。
+ * **配对审批** —— 新设备拿对码也进不来，得**Server服务端这边点一下同意**。
  *
  * ## 为什么必须有这个
  *
@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 局域网里能枚举。限速能把成本抬上去，但那是"抬上去"，不是"挡住"。
  *
  * 加了这一层之后，**爆破成功也没用** ✗ —— 攻击者连上来只会触发一次
- * "设备 X 想连接，允许吗？"，而那个提示出在**执行端的终端上**，
+ * "设备 X 想连接，允许吗？"，而那个提示出在**Server服务端的终端上**，
  * 只有本人能看到和回答。**没点同意，什么都不会发生。**
  *
  * 这就是蓝牙配对、AirDrop、SSH 首次连接的做法：
@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * ## 无界面的服务器怎么同意
  *
- * 提示打在**执行端进程的 stdout** 上。所以：
+ * 提示打在**Server服务端进程的 stdout** 上。所以：
  *
  * - **在 SSH 里前台跑** → 提示直接出现在你眼前，敲 `y` 回车 ✓
  * - **用 tmux/screen 跑** → 随时 attach 回去，一样敲 `y` ✓
@@ -41,8 +41,8 @@ import java.util.concurrent.ConcurrentHashMap
  * ## 跟 [ApprovalBroker] 的区别
  *
  * 那个是 CLI（智能体）请求**执行某个工具**的许可，提示推给**手机**；
- * 这个是**新设备请求接入**，提示出在**执行端**。
- * 方向正好相反，所以不能复用同一套——**审批者必须是握有服务端的那个人**，
+ * 这个是**新设备请求接入**，提示出在**Server服务端**。
+ * 方向正好相反，所以不能复用同一套——**审批者必须是握有Server服务端的那个人**，
  * 否则等于让新人自己批自己。
  */
 class PairingGate(
@@ -51,7 +51,13 @@ class PairingGate(
 ) {
 
     /** 待批的设备名 + 它的答复通道。同时只允许一个待批，见 [requestApproval]。 */
-    private class Pending(val name: String, val deferred: CompletableDeferred<Boolean?>)
+    /**
+     * @param key **去重键** ✓ —— 必须**跨通道一致** ✗✓：一台手机同时连 `/ws`、`/term`、`/screen` ✓，
+     *   三条都要批准 ✓，只有键相同才能"搭同一个答复" ✓。
+     *   ⚠️ **不能用显示名当键** ✗：`/ws` 拿得到设备名 ✓，而 `/term`/`/screen` 只有 deviceId ✓
+     *   ⇒ 用名字去重会**永远搭不上** ✓（三条各问一次 ✓，又回到"分不清哪个 y"✗）。
+     */
+    private class Pending(val key: String, val name: String, val deferred: CompletableDeferred<Boolean?>)
 
     @Volatile
     private var pending: Pending? = null
@@ -64,20 +70,42 @@ class PairingGate(
      * 比没有确认更危险**（用户会以为自己批了 A，其实批了 B）。
      * 后来的请求直接拒绝，让攻击者排队等时间窗口。
      *
-     * @param onAsk 把提示写到**执行端**（终端）。
+     * @param onAsk 把提示写到**Server服务端**（终端）。
      * @return true 批准 / false 拒绝 / null 超时或没人回答
      */
-    suspend fun requestApproval(name: String, onAsk: (String) -> Unit): Boolean? {
-        synchronized(this) {
-            if (pending != null) return false      // 有别的在等 → 直接拒，不排队
-            pending = Pending(name, CompletableDeferred())
+    suspend fun requestApproval(
+        key: String,
+        name: String = key,
+        onAsk: (String) -> Unit,
+    ): Boolean? {
+        var joined = false
+        val p = synchronized(this) {
+            val cur = pending
+            // ⚠️⚠️ **同一台设备已经在等 ⇒ 搭同一个答复** ✓✓（2026-09-30 加 ✓）——
+            //
+            // 为什么必须这样 ✗✓：一台手机同时连**三条**通道（`/ws` 会话 ✓、`/term` 终端 ✓、
+            // `/screen` 画面 ✓），它们各自都要批准 ✓。按原来那句"有别的在等就直接拒" ✗
+            // ⇒ **同一台设备的第 2、3 条会被当成攻击者拒掉** ✗✓
+            //（真机上实测过 ✓：`/ws` 还在等人点同意时 `/term` 就已经在跑了 ✓ —— 那还是旧的、
+            //  不需要批准的版本 ✓；改成三条都要批准之后，这个碰撞会变成常态 ✗）。
+            //
+            // ⚠️ 而**"同一时刻只允许一个待批"这条设计本身要保住** ✓（见上面那段注释 ✓）：
+            //   它防的是"用户分不清哪个 y 是回答谁的" ✓ ——
+            //   **同一台设备**只问一次 ✗✓ ⇒ 不会出现两条提示 ✓ ⇒ 原意不受损 ✓；
+            //   **不同设备**仍然直接拒 ✓ ⇒ 防攻击者的行为**一字未改** ✓。
+            if (cur != null && cur.key == key) { joined = true; cur }
+            else if (cur != null) null
+            else Pending(key, name, CompletableDeferred()).also { pending = it }
         }
-        val p = pending!!
+        // 不同设备在等 ⇒ 维持原行为：直接拒（让攻击者排队等时间窗口 ✓）
+        if (p == null) return false
         return try {
-            onAsk(name)
+            // ⚠️ **搭车的那一条不要再弹一次提示** ✗✓ —— 同一个决定，问一次就够 ✓
+            if (!joined) onAsk(name)
             withTimeoutOrNull(timeoutMs) { p.deferred.await() }
         } finally {
-            synchronized(this) { if (pending === p) pending = null }
+            // ⚠️ 只有**发起**的那一条负责收摊 ✓（搭车的清掉会把发起者的 pending 抹掉 ✗）
+            if (!joined) synchronized(this) { if (pending === p) pending = null }
         }
     }
 
@@ -92,6 +120,9 @@ class PairingGate(
 
     /** 有没有正在等回答的。终端用它决定"这一行 y/n 是回答谁"。 */
     val awaiting: Boolean get() = pending != null
+
+    /** ⚠️ **只为测试** ✓：当前待批的键（null = 没人在等 ✓）—— 测试要等"真的挂上了"再发第二条 ✓。 */
+    internal val pendingKeyForTest: String? get() = synchronized(this) { pending?.key }
 
     /**
      * 轮询文件形式的答复 —— 给**没有 tmux、又是 nohup 起的**服务器用。
@@ -129,7 +160,7 @@ class PairingGate(
         /**
          * **这个进程能不能问到人** ✓✓（2026-09-25 加，用户要求 ✓）。
          *
-         * 用户原话 ✓："当有设备连接时，应该**弹窗同意** ✓。**只有服务端是在终端启动**才是终端回复 y ✓。"
+         * 用户原话 ✓："当有设备连接时，应该**弹窗同意** ✓。**只有Server服务端是在终端启动**才是终端回复 y ✓。"
          *
          * 怎么判断 ✓：`System.console()` 只有在 **stdin/stdout 都是终端**时才非空 ✓ ——
          * 项目里 `StatusWindow.shouldShow()` 用的也是这一条 ✓（同一个判断，别搞两套 ✓）。
@@ -138,100 +169,105 @@ class PairingGate(
         fun hasTerminal(): Boolean = System.console() != null
 
         /**
-         * **弹一个确认框** ✓✓（GUI 形态的审批 ✓ —— app 起的服务没有终端 ✓，不弹框就等于没有路 ✗）。
+         * ⚠️⚠️ **有人想接进来 —— 交给【能到前台的那个进程】去问** ✗✓（2026-10-01 重写 ✓）。
          *
-         * ⚠️⚠️ **别用 `JOptionPane.showConfirmDialog`** ✗✓（2026-09-25 按用户实测反馈改的 ✓）：
-         * 它是**模态**的 ✓，而且**没人管超时** ✗ —— 用户原话 ✓：
-         * "同一台设备连接的弹窗应该是**替换**的 ✓（后面发前面反正失效了 ✓），
-         *  弹窗应该合理处理**不要有很多个** ✓……点了**不关闭** ✗，还是有**太多个弹窗** ✗"。
-         * 病根 ✓：手机每次重试 → 60 秒超时后 `pending` 被清掉 ✓ → 下一次**又弹一个** ✗，
-         * 而旧的那些**谁也不去关** ✗ → 屏幕上堆一排，点哪个都像"没反应" ✓。
+         * ## 它以前是什么 ✗
          *
-         * 现在四条 ✓：① 只留**一个**实例 ✓（新的来了先关旧的 ✓ = 用户说的"替换" ✓）；
-         * ② **非模态** ✓（不冻住管理窗口 ✓）；③ 按钮是动词：「**同意连接**」「**拒绝连接**」✓；
-         * ④ 收尾时由调用方叫 [closeDialog] ✓ **自己关掉** ✓（超时也关 ✓）。
+         * 它叫 `askByDialog` ✓，会**自己弹一个 Swing `JDialog`** ✗。
+         * 而**这个框从来就没好使过** ✗✓ —— 不是"偶尔被挡住"✓，是**结构上不可能** ✓：
+         *
+         * 服务进程带着 `-Dapple.awt.UIElement=true` ✓（`daemon/build.gradle.kts:56` ✓，
+         * **那是【故意】的** ✓：不让服务抢前台 ✓，否则用户的按键会打到它身上 ✓）。
+         * ⇒ **这个进程拿不到焦点** ✗ —— 本文件下面那段对照实验**实测过** ✓：
+         * ```
+         * 旧顺序  visible=true alwaysOnTop=true focused=false
+         * 新顺序  visible=true alwaysOnTop=true focused=false
+         * ```
+         * **两种顺序都是 `focused=false`** ✗✓ ⇒ `toFront()` / `requestFocus()` **都治不好** ✗。
+         * ⇒ 用户为这一条**报了两次** ✓（"弹窗层级不够，躲在其他窗口后面了"✓、
+         *   "弹窗同意还会在所有窗口最前面"✗）。
+         *
+         * **⇒ 两个目标在同一个进程里正面冲突** ✓：服务不该抢前台 ✓ vs 审批必须抢到前台 ✓。
+         * **⇒ 正解只有一个：换个进程问** ✓✓。
+         *
+         * ## 它现在做什么 ✓（三件事，按顺序 ✓）
+         *
+         * 1. **写待批标记** ✓（`pending-approval` ✓ —— 桌面窗口 `refresh()` 里会看到 ✓）；
+         * 2. **把桌面窗口弄到前面来** ✓：
+         *    · 已经开着 ⇒ **抬起来** ✓（`raiseExistingIfAny` ✓）；
+         *    · **没开着 ⇒ 起来一个** ✓✓（`DesktopAdmin.startAdmin` ✓）——
+         *      ⚠️ **这一步是本轮新加的** ✗✓：以前抬不到就只剩"让人自己去看日志"✗，
+         *      而现在**窗口总会被叫起来** ✓ ⇒ **旧框（下面那个 JDialog）才真能退休** ✓；
+         * 3. **同时写进终端/日志 ＋ `connect.txt`** ✓ ——
+         *    **给"窗口也起不来"的极端场合留一条路** ✓（那时候还能 `echo y > …/approve` ✓）。
+         *
+         * ## ⚠️ 删掉了什么 ✗（以及为什么现在敢删 ✓）
+         *
+         * **整个 Swing `JDialog`** ✗（连同 `closeDialog()` ✓、`dialog` 字段 ✓、`ALWAYS_ON_TOP_MS` ✓）。
+         * **为什么以前不敢删** ✓：本文件原来那段注释写着「它是**没有桌面窗口时的唯一出路**」✗ ——
+         * **而那句话是错的** ✗✓：`connect.txt` 那条路**一直在写** ✓（见下面第 3 步 ✓），
+         * **所以它从来就不是"唯一"** ✓；更何况**它在这个进程里本来就拿不到焦点** ✗ ⇒ **算不上一条出路** ✓。
+         * **⇒ 真正的出路是"把窗口叫起来"** ✓ —— 那正是这一步在做的事 ✓。
+         *
+         * ⚠️ **`decide()` 没有被绕过** ✗：窗口那边点完「同意」→ 写 `approve` 文件 →
+         * `pollFile` 读到 → **`gate.decide(allow)`** ✓。**同一条正门 ✓**，只是**换了个进程去问** ✓。
          */
-        fun askByDialog(who: String, source: String, onDecide: (Boolean) -> Unit) {
-            javax.swing.SwingUtilities.invokeLater {
+        fun askViaWindowOrFile(home: java.nio.file.Path, who: String, source: String) {
+            // ⚠️ **不再包 `invokeLater`** ✗✓ —— 那以前是为了**建 Swing 组件** ✓（只能在 EDT 上 ✓）。
+            // 现在这里没有 UI ✓，就**不该再借 EDT** ✓（那会让"到底谁在跑"更难看清 ✗）。
+            runCatching {
+                println("[daemon] ⚠️ 有设备想接进来：「$who」（来自 $source）")
+                println("[daemon]     正解：桌面窗口会弹一个框，点里面的「同意连接」✓")
+                println("[daemon]     窗口起不来时：echo y > " + home.resolve("approve") + "   # 同意")
+            }
+            // ① 待批标记 ✓ —— 桌面窗口 `refresh()` 里靠它知道"有人在等" ✓。
+            runCatching {
+                java.nio.file.Files.write(
+                    home.resolve("pending-approval"),
+                    ("$who\t$source\t" + (System.currentTimeMillis() + DEFAULT_TIMEOUT_MS) + "\n").toByteArray(),
+                )
+            }
+            // ② 把窗口弄到前面 ✓：先试"抬" ✓，抬不到就"起" ✓。
+            val raised = runCatching {
+                dev.aircontrol.daemon.desktop.AdminWindow.raiseExistingIfAny(home)
+            }.getOrNull()
+            if (raised == null || raised == dev.aircontrol.daemon.desktop.AdminWindow.Existing.NONE) {
+                // ⚠️⚠️ **抬不到就【起来一个】✗✓**（2026-10-01 加 ✓）——
+                // 以前这里就到此为止了 ✓，于是"没有窗口"的场合**只能靠人去翻日志** ✗，
+                // 那正是旧 `JDialog` 当初存在的理由 ✓（而它拿不到焦点 ✗）。
+                // ⇒ **把窗口叫起来，那条理由就没了** ✓，旧框才真能删 ✓。
+                //
+                // ⚠️ **失败要留痕** ✗✓（不然"窗口没起来"和"没人理"长得一样 ✓）。
                 runCatching {
-                    dialog?.dispose()          // ① 替换：同一时刻只留一个 ✓
-                    var answered = false
-                    val d = javax.swing.JDialog(null as java.awt.Frame?, "有设备想接进来", false)
-                    // ⚠️⚠️ **2026-09-29 ④：无终端这条路以前只弹窗、而且很容易看不见** ✗✓ ——
-                    // 现场：发布脚本 detach 起的执行端带 `-Dapple.awt.UIElement=true` ✓（不在 Dock 里 ✓），
-                    // 弹窗被别的窗口盖住 ⇒ **用户什么都没看到** ✗ ⇒ 60 秒后静默超时 ✗ ⇒
-                    // 手机上只看到"连接失败"、完全不知道要去电脑上点同意 ✓（用户原话：
-                    // 「正常应该是连接转圈并提示请去服务端点弹窗的同意」✓）。
-                    // 现在两件事：① **同时写进终端输出/日志** ✓（无终端的人也能在日志里看到 ✓，
-                    // 而且"设备名 + 来源"都在 ✓）；② 弹窗**置顶并抢到前面** ✓，别让它静默超时 ✗。
-                    println("[daemon] ⚠️ 有设备想接进来：「$who」（来自 $source）")
-                    println("[daemon]     有桌面：点它弹窗里的「同意」；无桌面/看不见弹窗：")
-                    println("[daemon]     echo y > ${'$'}{dev.aircontrol.daemon.InstanceHome.path()}/approve   # 同意")
-                    runCatching { d.isAlwaysOnTop = true }
-                    runCatching { d.toFront() }
-                    // ⚠️ 2026-09-29 ④ 的另一半：**同一句提示也要落到 `connect.txt`** ✓✓ ——
-                    // 那是用户抄码/抄动作的那个文件 ✓；而"看不见弹窗"的人只会去翻它 ✓。
-                    // 只**追加**、失败也不影响审批 ✓（`connect.txt` 随后会被连接卡重写 ✓，
-                    // 所以这只是尽力而为 —— 这一条在注释里说清楚 ✓）。
-                    runCatching {
-                        val f = dev.aircontrol.daemon.InstanceHome.path().resolve("connect.txt")
-                        val line = "\n⚠️ 有设备想接进来：「" + who + "」（来自 " + source + "）\n" +
-                            "   同意：点执行端弹窗里的「同意」，或执行 echo y > " +
-                            dev.aircontrol.daemon.InstanceHome.path().resolve("approve") + "\n"
-                        java.nio.file.Files.write(
-                            f, line.toByteArray(),
-                            java.nio.file.StandardOpenOption.CREATE,
-                            java.nio.file.StandardOpenOption.APPEND,
-                        )
-                    }
-                    fun answer(allow: Boolean) {
-                        if (answered) return   // 只算一次 ✓（重复点不该重复生效 ✓）
-                        answered = true
-                        onDecide(allow)
-                        d.dispose()
-                        if (dialog === d) dialog = null
-                    }
-                    d.layout = java.awt.BorderLayout(0, 12)
-                    (d.contentPane as javax.swing.JComponent).border =
-                        javax.swing.BorderFactory.createEmptyBorder(16, 18, 14, 18)
-                    d.add(
-                        javax.swing.JLabel(
-                            "<html><body style='width:320px'>设备「" + who + "」想连到这台电脑。<br>" +
-                                "它来自 " + source + "。<br><br>" +
-                                "如果就是你现在正连的那台，点「同意连接」；<br>" +
-                                "不认识它就点「拒绝连接」。<br>" +
-                                "<span style='color:gray'>不理它的话 " +
-                                (DEFAULT_TIMEOUT_MS / 1000) + " 秒后自动拒绝。</span></body></html>",
-                        ),
-                        java.awt.BorderLayout.CENTER,
-                    )
-                    val buttons = javax.swing.JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 8, 0))
-                    buttons.add(javax.swing.JButton("拒绝连接").apply { addActionListener { answer(false) } })
-                    buttons.add(javax.swing.JButton("同意连接").apply { addActionListener { answer(true) } })
-                    d.add(buttons, java.awt.BorderLayout.SOUTH)
-                    // ⚠️ **关掉框 = 拒绝** ✓（"没看见"绝不能被当成"同意" ✗）
-                    d.addWindowListener(object : java.awt.event.WindowAdapter() {
-                        override fun windowClosing(e: java.awt.event.WindowEvent?) = answer(false)
-                    })
-                    d.pack()
-                    d.setLocationRelativeTo(null)
-                    d.isVisible = true
-                    dialog = d
+                    dev.aircontrol.daemon.desktop.DesktopAdmin.startAdmin(home, null)
+                    println("[daemon] → 已经拉起一个 Server服务端窗口来问这一句 ✓")
+                }.onFailure {
+                    println("[daemon] ⚠️ 桌面窗口没拉起来（${it::class.simpleName}: ${it.message}）—— 请照上面那行 echo 手工同意 ✗")
                 }
+            } else {
+                println("[daemon] → 已把 Server服务端窗口 抬到前面，由它来问 ✓")
             }
+            // ③ 再写一遍 `connect.txt` ✓ —— **"窗口起不来"时的最后一条路** ✓（尽力而为 ✓）。
+            runCatching {
+                java.nio.file.Files.write(
+                    home.resolve("connect.txt"),
+                    ("\n⚠️ 有设备想接进来：「" + who + "」（来自 " + source + "）\n" +
+                        "   同意：点Server服务端窗口里的「同意连接」，或执行 echo y > " +
+                        home.resolve("approve") + "\n").toByteArray(),
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND,
+                )
+            }
+            // ⚠️ **`onDecide` 这个形参【去掉了】** ✗✓（2026-10-01 ✓）——
+            //   它以前用来"把用户点的结果送回 `gate.decide()`" ✓；
+            //   而现在**没有任何一条路会在这里拍板** ✓（决定来自窗口写 `approve` 文件 ✓，
+            //   `pollFile` 读回来 ✓ —— **同一条正门** ✓）。
+            //   **留一个永远不会被调用的回调，是最难查的那种谎** ✗✓。
+            //   ⇒ 宁可改两处调用点 ✓，也不留它 ✗。
         }
 
-        /** 把当前那个确认框关掉 ✓（超时 / 收尾时由调用方叫 ✓ —— 不能让框留在屏幕上 ✗）。 */
-        fun closeDialog() {
-            javax.swing.SwingUtilities.invokeLater {
-                runCatching { dialog?.dispose() }
-                dialog = null
-            }
-        }
 
-        /** 只留一个 ✓（用户要求"不要有很多个" ✓）—— 见 [askByDialog] 的注释 ✓。 */
-        @Volatile
-        private var dialog: javax.swing.JDialog? = null
+
 
         /**
          * 等待时限。

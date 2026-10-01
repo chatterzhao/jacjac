@@ -39,7 +39,7 @@ private class PinnedTrustManager(private val expected: String) : X509TrustManage
         val actual = fingerprintOf(cert.encoded)
         if (!actual.equals(expected, ignoreCase = true)) {
             // ⚠️ **先留记号，再抛。** 抛出去之后异常会被 TLS 层包成什么都说不准 ——
-            // 实测客户端最后只看到一个**没有 cause 的裸 EOFException**，
+            // 实测Client客户端最后只看到一个**没有 cause 的裸 EOFException**，
             // 与"连接码不对"完全一样。不给记号的话，界面就只能瞎猜。
             PinGuard.noteMismatch("期望 $expected，实际 $actual")
             throw CertificateException(

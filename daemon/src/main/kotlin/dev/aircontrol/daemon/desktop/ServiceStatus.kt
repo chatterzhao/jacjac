@@ -5,7 +5,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * 「服务进程在不在跑」—— 桌面管理端整套逻辑的**地基**。
+ * 「服务进程在不在跑」—— 桌面Server服务端窗口整套逻辑的**地基**。
  *
  * ## 为什么需要一个文件来回答这个问题
  *
@@ -50,9 +50,9 @@ object ServiceStatus {
         return PidRecord(pid, port, started, parts.getOrNull(3)?.trim().orEmpty())
     }
 
-    /** 启动管理端时该做什么。 */
+    /** 启动Server服务端窗口时该做什么。 */
     enum class Launch {
-        /** 已经在跑且端口应答 ✓ → 只开管理窗口，连上去 ✓（**绝不起第二个** ✗）。 */
+        /** 已经在跑且端口应答 ✓ → 只开Server服务端窗口，连上去 ✓（**绝不起第二个** ✗）。 */
         ATTACH,
 
         /** pid 活着但端口不应答 ✓ → 连上去等它起来 ✓（别急着重启，可能只是慢 ✓）。 */
@@ -127,7 +127,7 @@ object ServiceStatus {
      * **要不要因为这个 home 里已经有活实例，而拒绝启动** ✓。
      *
      * 直接把 [decide] 的结论翻过来用 —— **只有一份判断** ✓，不要在这里再写一遍"什么算在跑" ✗
-     *（两处判断迟早会分叉 ✓，而这种分叉的表现就是"管理端说没在跑、其实在跑" ✗）。
+     *（两处判断迟早会分叉 ✓，而这种分叉的表现就是"Server服务端窗口说没在跑、其实在跑" ✗）。
      */
     fun shouldRefuseStart(existing: PidRecord?, pidAlive: Boolean, portAnswers: Boolean): Boolean =
         decide(existing, pidAlive, portAnswers) != Launch.START_SERVICE
@@ -140,7 +140,7 @@ object ServiceStatus {
      * 原来的写法是无条件 [write] ✓。实测：第二个实例（同 home 同端口 ✓）先把自己的 pid 写进去 ✗
      * → 覆盖掉第一个的记录 → 随后绑定端口失败 → 退出时按"清自己的"把它删掉 ✓
      * → 结果**第一个还在监听，记录却没了** ✗✓，`daemon status` 会说"没在跑" ✗。
-     * 而管理端正是拿这句话决定"要不要起服务"的 ✓ —— 于是它会去起第二个 ✗。
+     * 而Server服务端窗口正是拿这句话决定"要不要起服务"的 ✓ —— 于是它会去起第二个 ✗。
      *
      * @return true = 写成功 ✓；false = **这里有活实例，拒绝覆盖** ✓（调用方应当据此拒绝启动 ✓）。
      */
@@ -162,7 +162,7 @@ object ServiceStatus {
 
     /**
      * 退出时清掉自己的记录 ✓ —— **但只清自己的** ✗：
-     * 先起的进程退出时，不该把**后起那个**的记录删掉 ✓（否则管理端会以为"没在跑" ✗）。
+     * 先起的进程退出时，不该把**后起那个**的记录删掉 ✓（否则Server服务端窗口会以为"没在跑" ✗）。
      */
     fun clearIfOurs(file: File, pid: Long): Boolean {
         val mine = read(file)?.pid == pid
@@ -181,10 +181,10 @@ object ServiceStatus {
      * * ⭐ **Windows 上 `ProcessHandle.destroy()` 本身就是硬杀** ✗✓（实测 ✓）：
      *   Windows 没有 `SIGTERM` ✓，Java 的 `destroy()` 落到 `TerminateProcess` ✓
      *   ⇒ `Main` 里那个 `addShutdownHook { clearIfOurs(...) }` **一行都不会跑** ✓
-     *   ⇒ 桌面端每点一次「一起退出服务进程」就留一份陈旧记录 ✓（macOS/Linux 上没这问题 ✓）。
+     *   ⇒ Server服务端每点一次「一起退出服务进程」就留一份陈旧记录 ✓（macOS/Linux 上没这问题 ✓）。
      *
      * 而陈旧的 pid 一旦被**别的程序**领走 ✓，只问第一句就会答"在跑" ✗ ⇒
-     * [decide] 给出 `ATTACH_WAIT` ✓ ⇒ 管理端**不起服务** ✓、`Main` 还会 `exitProcess(3)` **拒绝启动** ✓
+     * [decide] 给出 `ATTACH_WAIT` ✓ ⇒ Server服务端窗口**不起服务** ✓、`Main` 还会 `exitProcess(3)` **拒绝启动** ✓
      * ⇒ 用户双击之后**屏幕上什么都没有** ✗✓ —— 正是这个项目最怕的那种"双击没反应" ✓。
      *
      * ## 怎么识破：记录里有 `startedAtMs` ✓，进程自己也知道自己什么时候起的 ✓
@@ -226,11 +226,11 @@ object ServiceStatus {
         // ⚠️⚠️ **只做 TCP 连接，不打 `/update`** ✗✓（2026-09-28 改）：
         //   原来探的是 `http://127.0.0.1:$port/update` 且要求 2xx ✗ ——
         //   而那个端点**会去做外网查询**（它的响应里带着 `"source":"gitee"` ✓）
-        //   ⇒ 网络一慢就超过这 800ms ✗ ⇒ **一个健康的执行端被判成"端口还没应答（正在启动 / 卡住）"** ✗✓
+        //   ⇒ 网络一慢就超过这 800ms ✗ ⇒ **一个健康的Server服务端被判成"端口还没应答（正在启动 / 卡住）"** ✗✓
         //   （实测撞到：daemon 明明在服务、app 也连着，`status` 却说"卡住" ✗ ——
         //    而人看到"卡住"会去重启它，那才是真的把好好的服务弄断 ✓）。
         //   ⭐ 而这个函数问的问题本来就是"**端口答不答**" ✓ ⇒ 一次 TCP 连接就够，
-        //     快、确定、不依赖对端业务逻辑 ✓。
+        //     快、确定、不依赖Client客户端业务逻辑 ✓。
         java.net.Socket().use { sock ->
             sock.connect(java.net.InetSocketAddress("127.0.0.1", port), timeoutMs)
             true

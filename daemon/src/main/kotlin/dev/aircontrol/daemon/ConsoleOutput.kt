@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets
  *
  * ## 为什么需要这个
  *
- * Windows 上（中文系统，代码页 936）执行端的中文会花掉，两种情形都踩过：
+ * Windows 上（中文系统，代码页 936）Server服务端的中文会花掉，两种情形都踩过：
  *
  * 1. **输出被重定向**（`bin\daemon.bat > log.txt`、ssh、任务计划/服务）：Java 按系统 ANSI 代码页
  *    编码 → 日志是 GBK 字节，而现代工具都按 UTF-8 读 → 满屏乱码；
@@ -25,7 +25,7 @@ import java.nio.charset.StandardCharsets
  * 第 2 条是 **2026-09-26 实测**的 ✓：`daemon.bat` 的窗口标题是 `C:\WINDOWS\system32\cmd.exe` ✓，
  * 里面 ASCII 部分清楚 ✓（`aircontrol://connect?host=…&port=18080#pin=2430` ✓）、
  * 中文全是 `鎵ц绔?` 那一族 ✓ —— 正是"UTF-8 字节被按 GBK 解" ✓（可复算：
- * `Encoding.GetEncoding(936).GetString(UTF8.GetBytes("执行端"))` = `鎵ц绔?` ✓）。
+ * `Encoding.GetEncoding(936).GetString(UTF8.GetBytes("Server服务端"))` = `鎵ц绔?` ✓）。
  *
  * ## 结论：**只写一种编码，并且让窗口跟它一致** ✓
  *

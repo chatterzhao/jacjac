@@ -49,14 +49,23 @@ bash scripts/check-all.sh          # 独占跑（别和 gradle 并行）；❌ �
 `scripts/prune-releases.sh 3 --dry-run`）。⚠️ **只删 Release ÷ 不删 tag**（tag 不占空间，源码历史留着）。
 （那天清理时 GitHub 上已经堆了 **82 个** —— 靠人记着删一定会忘，所以它必须自动。）
 
-发版前**必须**改三处版本号 + 写 CHANGELOG：
+发版前**必须**改版本号 + 写 CHANGELOG。**别手改** ✗ —— 用现成的脚本 ✓：
+
+```bash
+bash scripts/bump-version.sh <版本号>   # 一次改全（改完跑 check-version-parity.sh 复核 ✓）
+```
+
+⚠️ **本文件原来在这里列了三处路径，其中 `client/src/main/.../AirMessage.kt` 已经不存在了** ✗✓
+（2026-09-30 核对 ✓）。**版本号现在只有两处** ✓：
 
 ```
-app/shared/.../protocol/AirMessage.kt:     CLIENT_VERSION
-client/src/main/.../protocol/AirMessage.kt: CLIENT_VERSION
-daemon/src/main/.../protocol/AirMessage.kt: DAEMON_VERSION
+app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt:  CLIENT_VERSION
+daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt:         DAEMON_VERSION
 dist/public-repo/CHANGELOG.md              ← App「检查更新」唯一能看到的内容
 ```
+
+⇒ **判据交给守卫** ✓（`scripts/check-version-parity.sh` ✓，已接进 `check-all.sh` ✓）——
+**别再往文档里抄路径** ✗：抄一次就会过期一次 ✓（这份就是活证据 ✓）。
 
 ## 4. 几件容易踩的（**都真踩过**）
 
@@ -65,7 +74,7 @@ dist/public-repo/CHANGELOG.md              ← App「检查更新」唯一能看
 - **`Files.writeString` 不给可执行位**：拿它造「假可执行文件」的测试
   **只在 Unix 上红**（`Files.isExecutable` 恒假），**Windows 上看不出来**（已踩三次）。
 - **工具装在用户目录时（`~/.opencode/bin` / `~/.local/bin`）**，
-  被 launchd/nohup 拉起的执行端**读不到 `~/.zshrc` 里的 PATH** ⇒
+  被 launchd/nohup 拉起的Server服务端**读不到 `~/.zshrc` 里的 PATH** ⇒
   「装了却说没有」。（tmux 与 opencode 都撞过这一类。）
 - **别用正则跨行匹配 Kotlin**：它的 `=` 和值**可能分两行**。
 - **插代码前先 `repr()` 看原文**：按「层次推断」缩进，**十次错八次**。
@@ -73,6 +82,27 @@ dist/public-repo/CHANGELOG.md              ← App「检查更新」唯一能看
 - **`sips -c <高> <宽> --cropOffset <y> <x>` 要求 `y + 高 < 图片高`** ✗✓（2026-09-28 实测 ✓）：
   **相等时它会静默失败** —— 输出**原图** ✓、**退出码还是 0** ✗ ⇒ 你会以为裁好了 ✓。
   （我（AI）在模拟器自查里**至少栽了 4 次** ✗；解药就是上面那条 —— **别吞它的输出** ✓。）
+
+## 4.5 术语（**用户 2026-09-30 纠正过，别再漂回去** ✗✓）
+
+**只有两个名字** ✓：
+
+```
+Server服务端    那台电脑上跑的那个（daemon / 桌面窗口 / 服务）✓
+Client客户端    手机上那个 App ✓
+```
+
+**没有这些说法了** ✗：**执行端** ✗、**手机端** ✗、**移动端** ✗、**控制端** ✗、**被控端** ✗、
+以及**裸的「服务端」「客户端」** ✗（要么带前缀，要么别用 ✓）。
+
+⚠️ **它不是"新词换旧词"那么简单** ✗✓ —— **叫法会自己漂回来** ✓：
+2026-09-30 清过一次（**执行端 291 处、手机端 19、移动端 2、控制端 17、被控端 1** ✓），
+而**我自己在同一天的汇报里又写回「执行端」** ✗✓ ⇒ 所以这条写在这儿 ✓。
+
+⚠️ **替换时的两个坑** ✓（下次要扫就照着来 ✓）：
+1. **`Server服务端` 里本身就含「服务端」** ✗ ⇒ **不能全局替换**（会得到 `ServerServer服务端` ✓）——
+   要用带负向后顾的规则：`(?<!Server)服务端` / `(?<!Client)客户端` ✓；
+2. **顺序要紧**：**先长后短、先专有后通用** ✓（先换「执行端」这类专有词，再换裸的 ✓）。
 
 ## 5. 文档地图
 

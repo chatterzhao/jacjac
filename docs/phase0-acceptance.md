@@ -5,12 +5,12 @@
 
 ## 1. 结论
 
-**Phase 0 达成。** 手机端（Android 模拟器）在 macOS 与 Linux 两种执行端上都跑通了
-「发命令 → 执行端执行 → 手机渲染」，截图在 macOS 上正常、在无桌面 Linux 上按约定降级。
+**Phase 0 达成。** Client客户端（Android 模拟器）在 macOS 与 Linux 两种Server服务端上都跑通了
+「发命令 → Server服务端执行 → 手机渲染」，截图在 macOS 上正常、在无桌面 Linux 上按约定降级。
 
 ## 2. 链路矩阵（实测）
 
-| 控制端 | 执行端 | 命令回显 | 截图 | 证据 |
+| Client客户端 | Server服务端 | 命令回显 | 截图 | 证据 |
 |---|---|---|---|---|
 | Kuikly App（emulator-5554） | macOS daemon | ✅ `echo hello-from-emulator` | ✅ 显示真实桌面 | 手机截图 + daemon 日志 |
 | Kuikly App（emulator-5554） | Linux 容器 daemon | ✅ `echo cross-os-from-app` | ⚠️ 降级 `E_SCREENSHOT` | 手机截图 + 容器内日志 |
@@ -18,16 +18,16 @@
 | PocSmoke（JVM，macOS） | Linux 容器 daemon | ✅ | ⚠️ 降级 | CLI 输出 |
 
 Linux 端无桌面，截图按 [architecture.md](architecture.md) 第 3 节屏幕捕获矩阵
-降级为 `E_SCREENSHOT`，控制端提示「无桌面环境时属预期降级」，**终端链路不受影响**。
+降级为 `E_SCREENSHOT`，Client客户端提示「无桌面环境时属预期降级」，**终端链路不受影响**。
 
 ## 3. 逐项对照 roadmap
 
 | Phase 0 要求 | 状态 | 说明 |
 |---|---|---|
-| 硬编码 IP 打通（不搞自动发现） | ✅ | 客户端连接参数（主机/端口/PIN）可输入，模拟器用 `10.0.2.2`、真机填 Tailscale IP |
+| 硬编码 IP 打通（不搞自动发现） | ✅ | Client客户端连接参数（主机/端口/PIN）可输入，模拟器用 `10.0.2.2`、真机填 Tailscale IP |
 | Kuikly 终端渲染 | ⚠️ 达标但**底座要换** | 当前是**等宽 `Text` 套 `Scroller`**——能「看」，不能「用」。Phase 1 必须换成 PTY 字节流 + 真终端模拟器，分析见 [terminal-pipe-design.md](terminal-pipe-design.md) |
-| Robot 截图 → Base64 → Image 显示 | ✅ | daemon 截 PNG → base64 → 客户端 `Image.src("data:image/png;base64,…")` |
-| 另拿 Linux/容器验证纯终端连通 | ✅ | 用**真实客户端**验证（见上表第 2 行） |
+| Robot 截图 → Base64 → Image 显示 | ✅ | daemon 截 PNG → base64 → Client客户端 `Image.src("data:image/png;base64,…")` |
+| 另拿 Linux/容器验证纯终端连通 | ✅ | 用**真实Client客户端**验证（见上表第 2 行） |
 
 ## 4. 自动化验证
 
@@ -43,14 +43,14 @@ cd app && ./gradlew :androidApp:assembleDebug   # APK 5.8M
 
 - **截图在 Gradle 测试 JVM 里会降级**：macOS 下测试 JVM 拿不到 WindowServer，
   AWT Robot 永久阻塞。daemon 已加 5s 超时兜底，正向路径由 PocSmoke 与模拟器实测覆盖。
-- **终端暂无彩色**：daemon 推的是带 ANSI 的全量画面，客户端 Phase 0 先剥离转义，
+- **终端暂无彩色**：daemon 推的是带 ANSI 的全量画面，Client客户端 Phase 0 先剥离转义，
   彩色渲染属 Phase 1。
 - **无自动重连**：断线落 `Closed`，重连状态机属 Phase 2（[protocol.md](protocol.md) 第 4 节）。
 - **明文 `ws://`**：Phase 0 走 Tailscale/局域网，Android 侧已放行；Phase 1 收紧为 `wss://`。
 
 ## 6. Phase 1 增量：审批往返（2026-09-10）
 
-Phase 0 验收之后，按 [integration-strategy.md](integration-strategy.md) 落地了接入阶梯的**两端**：
+Phase 0 验收之后，按 [integration-strategy.md](integration-strategy.md) 落地了接入阶梯的**两边**：
 
 | 链路 | 结果 | 证据 |
 |---|---|---|
@@ -80,12 +80,12 @@ Phase 0 验收之后，按 [integration-strategy.md](integration-strategy.md) �
 > 完整的编译、运行、调试信息见 [deployment.md](deployment.md)。
 
 ```bash
-# 执行端（二选一）
+# Server服务端（二选一）
 ./gradlew :daemon:installDist
 ./daemon/build/install/daemon/bin/daemon --ws-port 8080 --pin 1234 --session aircontrol
 # 或 Linux 容器：见 dev-environment.md 第 6 节
 
-# 控制端
+# Client客户端
 cd app && ./gradlew :androidApp:assembleDebug
 adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 # 启动 App → 填 主机/端口/PIN → 连接 → 输入命令 → 截图

@@ -9,7 +9,7 @@ import com.tencent.kuikly.core.views.View
  *
  * 设计参考 DeepSeek Harness web 的侧边栏状态点（`ui-primitives/StateDot`），
  * 因为它把「一眼看出哪条在等人」这件事解决得很好。照抄的是**状态模型**，
- * 实现是按我们自己的代码写的——纯 Kuikly DSL，跨端一份。
+ * 实现是按我们自己的代码写的——纯 Kuikly DSL，跨平台一份。
  *
  * | 状态 | 颜色 | 含义 |
  * |---|---|---|

@@ -143,7 +143,7 @@ Get-Content $env:USERPROFILE\.ssh\dell_access_gitee.pub
 | `PtySessionTest` | 5/7 | 依赖 tmux / 交互式 shell 语义（Windows 没有原生 tmux ✓）|
 | `ClaudeOnceTest` | 4/5 | 用 **bash 假 CLI 脚本**当被测进程 ✗（Windows 跑不了 ✓）|
 | `DaemonE2ETest` | 4/7 | 真 tmux 会话 ✗ |
-| `DesktopAdminTest` | 3/8 | 桌面管理窗口与「已有服务进程」探测（Windows 上路径/进程名都不同 ✓）|
+| `DesktopAdminTest` | 3/8 | 桌面Server服务端窗口与「已有服务进程」探测（Windows 上路径/进程名都不同 ✓）|
 | `TlsIdentityTest` | 3/3 | 自签证书/密钥库（要 `keytool` / 平台差异 ✓）|
 | `CodexWiringE2ETest` | 3/8 | 同 `ClaudeOnceTest`（假 CLI 脚本 ✓）|
 | `FileSearchTest` | 2/6 | 路径与大小写语义 ✓ |
@@ -190,7 +190,7 @@ call gradlew.bat :daemon:installDist --console=plain --no-daemon
 
 Windows 上"**注入了却没反应**"有一堆**长得一模一样**的成因 ✓
 （UIPI / 桌面 / 窗口站 / 结构写歪 / 参数不对 ✓），逐个猜要跑很多轮 ✗。
-这个开关**一次运行就把答案问出来** ✓，而且**不需要客户端、也不起服务** ✓（跑完就退出 ✓）：
+这个开关**一次运行就把答案问出来** ✓，而且**不需要Client客户端、也不起服务** ✓（跑完就退出 ✓）：
 
 ```bat
 cd /d D:\code\aircmd
@@ -236,7 +236,7 @@ gradlew.bat :daemon:installDist --console=plain
 ```
 
 * Gradle 走 **腾讯镜像** ✓（`gradle/wrapper/gradle-wrapper.properties` 里就是它 ✓），国内很快 ✓；
-* 产物：`daemon\build\install\daemon\bin\daemon.bat` ✓ + `lib\` ✓ —— **这就是 Windows 服务端** ✓；
+* 产物：`daemon\build\install\daemon\bin\daemon.bat` ✓ + `lib\` ✓ —— **这就是 Windows Server服务端** ✓；
 * 打包成发布件：`scripts/pack-daemon.sh windows-x64 <版本> <dist> <输出目录>` ✓
   （该脚本**本来就支持 `windows-x64`** ✓，见其 `case "$PLATFORM"` ✓）。
 
@@ -252,9 +252,9 @@ gradlew.bat :daemon:installDist --console=plain
 > 两条出路：**脚本写成纯 ASCII** ✓（`scripts/win-android-sdk.ps1` 就是这么做的 ✓）
 > 或者**存成带 BOM 的 UTF-8** ✓。
 
-## 6. 在 Windows 上自己调试：模拟器 + 执行端（2026-09-26 建成 ✓）
+## 6. 在 Windows 上自己调试：模拟器 + Server服务端（2026-09-26 建成 ✓）
 
-> 目的：**不依赖另一台机器**就能把"手机连执行端"这条链跑通 ✓。
+> 目的：**不依赖另一台机器**就能把"手机连Server服务端"这条链跑通 ✓。
 > 全部命令行 ✓，装机脚本在 `scripts/win-android-sdk.ps1` ✓。
 
 > ### ⚠️⚠️ 先看这条：**AVD 默认落在 C 盘，能把系统盘塞满** ✗✓（2026-09-26 真踩 ✓）
@@ -340,7 +340,7 @@ Play Services 与网络探测 ✓，在**两核**老机器上把 SystemUI 拖到
 本机可见内存只有 5.9 GB ✓，**别和 Gradle 大构建同时跑** ✓。
 另：**`-no-window`（无头）比带窗口轻得多** ✓，截图/输入照常用 `adb` ✓。
 
-### 6.3 编客户端 APK（Windows 上原本是断的，已补 ✓）
+### 6.3 编Client客户端 APK（Windows 上原本是断的，已补 ✓）
 
 `app/` 原来只有 Unix 的 `gradlew` ✗、**没有 `gradlew.bat`** ✗ → Windows 上编不了 ✓。
 现在补上了 ✓（用根工程同一个 Gradle 8.10.2 生成 ✓）：
@@ -358,7 +358,7 @@ cd app
 ⚠️ **`adb install -r` 不会重启正在跑的应用** ✗✓（仓库 `scripts/adb-install.sh` 的注释里
 记着这个坑 ✓）→ **装完必须 `force-stop`** ✓，否则你验的是**旧进程里的旧代码** ✗。
 
-### 6.4 起执行端（本机、会话语境正确 ✓）
+### 6.4 起Server服务端（本机、会话语境正确 ✓）
 
 ```powershell
 $env:JAVA_HOME='D:\jdk17'
@@ -379,5 +379,5 @@ D:\code\aircmd-win\daemon\build\install\daemon\bin\daemon.bat `
 **剪贴板回读**（组合键真的落地了吗 ✓），以及"**发之前先把字节 dump 出来**" ✓。
 
 本机的现成工具（测试沙箱 `D:\aircontroltest\scripts\` ✓，不进仓库 ✓）：
-`acws.mjs`（纯标准库 WS 客户端 ✓，可发 click/text/key/scroll ✓）、
+`acws.mjs`（纯标准库 WS Client客户端 ✓，可发 click/text/key/scroll ✓）、
 `cursor-sampler.ps1`、`click-target.ps1`（自报窗口 ✓）、`SITest.java`（JNA 隔离实验 ✓）。

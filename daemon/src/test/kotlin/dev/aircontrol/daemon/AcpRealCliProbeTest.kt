@@ -1,8 +1,8 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.client.protocol.AcpState
-import dev.aircontrol.client.protocol.Error
-import dev.aircontrol.client.protocol.AirMessage
+import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.protocol.Error
+import dev.aircontrol.app.protocol.AirMessage
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.integration.AgentProvider
 import dev.aircontrol.daemon.terminal.SessionRegistry
@@ -37,7 +37,7 @@ import kotlin.test.Test
  * ## 为什么要有它（而且不能是假 agent）
  *
  * 假 agent 能证明"接线对" ✓（见 `AcpWiringE2ETest` ✓），但**证明不了真 CLI 会握手** ✗。
- * 2026-09-24 在真机上就卡在这儿 ✓：点开 Gemini 之后执行端**一声不吭** ✗，
+ * 2026-09-24 在真机上就卡在这儿 ✓：点开 Gemini 之后Server服务端**一声不吭** ✗，
  * 我分不清"在慢慢启动"还是"已经死了" ✓ —— 后来才知道握手是 **60 秒**超时 ✓（我等得不够 ✓），
  * 而 agent 想说的话全在一条**没人消费的 stderr** 上 ✗（已修 ✓，见 `AgentProcess.StderrTail` ✓）。
  *
@@ -95,7 +95,7 @@ class AcpRealCliProbeTest {
                         // 真目录里应当认得 gemini ✓（认不得说明 PATH/检测有问题 ✓ —— 那本身也是答案 ✓）
                         // 认不认得 gemini：直接看 openAgent 的结果 ✓（下面那句会告诉我们 ✓）
                         // ⚠️ 要传**目录里登记的那个命令名**（裸 `gemini` ✓），不能传绝对路径 ✗ ——
-                        // 执行端是**按命令名**在 AgentCatalog 里查的 ✓（byCommand ✓）：
+                        // Server服务端是**按命令名**在 AgentCatalog 里查的 ✓（byCommand ✓）：
                         // 传绝对路径查不到 ✓ → 它退化成"终端" ✓（第一次跑探针就踩了这个 ✗，
                         // 日志里那句"（终端）"就是证据 ✓）。
                         val which = runCatching {
@@ -127,13 +127,13 @@ class AcpRealCliProbeTest {
                                     // 带图的一轮 ✓（1×1 PNG ✓ —— 要的是"带图这条路" ✓）
                                     val png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
                                     val before2 = seen.size
-                                    session.acpPrompt("这是一张 1×1 的测试图", listOf(dev.aircontrol.client.protocol.AcpImage(png, "image/png")))
+                                    session.acpPrompt("这是一张 1×1 的测试图", listOf(dev.aircontrol.app.protocol.AcpImage(png, "image/png")))
                                     var w2 = 0
                                     while (w2 < 60_000) {
                                         delay(5_000); w2 += 5_000
                                         val fresh = seen.drop(before2)
                                         val err2 = fresh.filterIsInstance<Error>().lastOrNull()
-                                        val ev = fresh.filterIsInstance<dev.aircontrol.client.protocol.AcpEvent>()
+                                        val ev = fresh.filterIsInstance<dev.aircontrol.app.protocol.AcpEvent>()
                                         if (err2 != null) { println("[probe] ⚠️ 带图那轮被明确拒绝：${err2.code} — ${err2.message}"); break }
                                         if (ev.isNotEmpty()) { println("[probe] ✅ 带图那轮有回音：${ev.size} 条事件（最后是 ${ev.last()::class.simpleName}）"); break }
                                     }

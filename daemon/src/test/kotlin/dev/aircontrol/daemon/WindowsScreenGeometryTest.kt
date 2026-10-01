@@ -168,7 +168,7 @@ class WindowsScreenGeometryTest {
         assertEquals(0x4000, WindowsScreen.MOUSEEVENTF_VIRTUALDESK)
     }
 
-    /** 越界与坏输入夹住而不抛 ✓（客户端有点小偏差不该让整次操作出错 ✓）。 */
+    /** 越界与坏输入夹住而不抛 ✓（Client客户端有点小偏差不该让整次操作出错 ✓）。 */
     @Test
     fun `越界与坏输入都被夹住`() {
         assertEquals(0, WindowsScreen.toVirtualNormalized(-5.0, 0, 100, 100))

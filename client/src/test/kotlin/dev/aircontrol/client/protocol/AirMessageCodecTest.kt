@@ -1,7 +1,7 @@
-package dev.aircontrol.client.protocol
+package dev.aircontrol.app.protocol
 
 import dev.aircontrol.client.session.decodeMessageOrNull
-import dev.aircontrol.client.protocol.Error as ProtocolError
+import dev.aircontrol.app.protocol.Error as ProtocolError
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlin.test.Test

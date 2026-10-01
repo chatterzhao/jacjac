@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
  *
  * 这正是手机侧要做的全部事情，而这里用的是**同一份模拟器核心**
  * （[TerminalScreen]，底层是 vendored 的 Termux 实现）。
- * 见 docs/terminal-pipe-design.md §6.6「一份核心两端跑」。
+ * 见 docs/terminal-pipe-design.md §6.6「一份核心两边跑」。
  */
 class TerminalScreenTest {
 

@@ -34,14 +34,14 @@ import java.io.Closeable
  *
  * 终端那条路（tmux）对任何 CLI 都能用，但**审批只能靠"在终端里按 y"** ——
  * 手机上看到的是一屏字节流，用户得自己看懂"它在问什么"再打字回答 ✗。
- * `app-server` 把这件事变成了**结构化的一问一答**：它发一个服务端请求，
+ * `app-server` 把这件事变成了**结构化的一问一答**：它发一个Server服务端请求，
  * 里面带着**完整命令文本**，我们回一个决定。这正是"手机上点一下批准"的底座。
  *
  * ## 与 ACP 那条的关系：**共用同一套核心与同一张审批卡**
  *
  * [JsonRpcPeer] 与 [AgentProcess] 对两者一视同仁（`AgentProcessTest` 里
  * 同一份代码先握 ACP、再握 codex 的手，是实测过的）。审批也被翻成**已有的**
- * [AcpApproval] —— 于是**手机端一行都不用改**，就多支持了第二大 CLI。
+ * [AcpApproval] —— 于是**Client客户端一行都不用改**，就多支持了第二大 CLI。
  *
  * ## 字段形状全部来自**官方 schema + 真机实测**，不按印象
  *
@@ -74,7 +74,7 @@ class CodexSession private constructor(
     @Volatile
     private var threadId: String? = null
 
-    /** 最近一次 `thread/start` 报回来的信息（手机端要显示模型名/工作目录）。 */
+    /** 最近一次 `thread/start` 报回来的信息（Client客户端要显示模型名/工作目录）。 */
     @Volatile
     var info: CodexInfo? = null
         private set
@@ -291,7 +291,7 @@ class CodexSession private constructor(
             // ACP 那条路**早就有**这一段 ✓（`AcpSession` 里那份 `StderrTail` ✓），
             // 而 codex 这条路**没有** ✗ —— `AgentProcess` 给的是一个**没人读**的通道 ✓，
             // 于是 codex 临死说的话**全进黑洞** ✓✓。
-            // 真机现场：手机上点「Codex」→ 执行端只打一句"打开 -> codex" ✓ →
+            // 真机现场：手机上点「Codex」→ Server服务端只打一句"打开 -> codex" ✓ →
             // 然后**什么都没有** ✗（进程起过又没了 ✓、会话不注册 ✓、**一个字的原因都没有** ✗）——
             // 我为了这句话翻了好几轮 ✓，所以这次把 ACP 那套原样搬过来 ✓✓。
             val stderrTail = AgentProcess.StderrTail()
@@ -328,13 +328,13 @@ class CodexSession private constructor(
         }
 
         /**
-         * 服务端请求 → 我们已有的审批卡。
+         * Server服务端请求 → 我们已有的审批卡。
          *
          * 三个 method 都认：新的两个（`item/…` 开头的那两个）+ 旧的两个（`execCommandApproval` /
          * `applyPatchApproval`）—— 旧名字在 schema 里**还在**，不同版本会走不同的那个。
          *
          * 认不出来就回 `null`，让核心按 JSON-RPC 回 `-32601`：
-         * **不能静默不回**，那会让对端一直等 ✗。
+         * **不能静默不回**，那会让Client客户端一直等 ✗。
          */
         internal suspend fun handleServerRequest(
             request: ServerRequest,
@@ -418,7 +418,7 @@ data class CodexFileMatch(
     val score: Int,
 )
 
-/** `thread/start` 报回来的东西（手机端要显示的那几个）。 */
+/** `thread/start` 报回来的东西（Client客户端要显示的那几个）。 */
 data class CodexInfo(
     val threadId: String,
     val model: String?,

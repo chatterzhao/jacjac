@@ -36,7 +36,7 @@ import kotlinx.serialization.json.jsonPrimitive
  *
  * | 顺序 | 源 | 覆盖谁 | 手机要能连 |
  * |---|---|---|---|
- * | 1 | **执行端** | 局域网/Tailscale 内的所有用户 | 只需连执行端 |
+ * | 1 | **Server服务端** | 局域网/Tailscale 内的所有用户 | 只需连Server服务端 |
  * | 2 | **Gitee** | 国内直连用户 | gitee.com（国内可达） |
  * | 3 | **GitHub** | 海外 / 有代理的用户 | github.com |
  *
@@ -112,7 +112,7 @@ private enum class SourceKind { JSON_FILE, RELEASE_ARRAY, RELEASE_OBJECT }
 /**
  * `latest.json` 里跟**本端**对应的那个键。
  *
- * 控制端目前只有 Android 一种形态。将来出 iOS / 鸿蒙时这里按编译目标取，
+ * Client客户端目前只有 Android 一种形态。将来出 iOS / 鸿蒙时这里按编译目标取，
  * 而不是"取第一个"——取第一个会在那一刻静默下错包。
  */
 private const val TARGET_PLATFORM_KEY = "android"
@@ -130,7 +130,7 @@ sealed interface UpdateResult {
     /**
      * 查到了最新版本。
      *
-     * [apkUrl] 非空表示**可以直接下**（执行端有文件，或源提供了附件直链）；
+     * [apkUrl] 非空表示**可以直接下**（Server服务端有文件，或源提供了附件直链）；
      * 为空则只能去 [pageUrl] 下载页。
      * [source] 说明是哪个源给的——出问题时一眼能看出该查哪边。
      */
@@ -167,7 +167,7 @@ sealed interface UpdateResult {
  * 够用；真要用预发布再补"✗ —— 而**预发布早就在用了** ✓，`0.2.0-rc1` 就发过 ✓）。
  * 原来 `split('.', '-')` 把 `0.2.0-rc1` 拆成 4 段、第 4 段 `rc1` 转不成数字就当 0 ✓
  * ⇒ 与 `0.2.0` **判成相等** ✗ ⇒ 挑"最新"时顺序在前的那个胜出 ✗
- * ⇒ 线上实测：执行端 `/update` 回的"最新"是 **`0.2.0-rc1`** ✗（正式版 0.2.0 早就发了 ✓）。
+ * ⇒ 线上实测：Server服务端 `/update` 回的"最新"是 **`0.2.0-rc1`** ✗（正式版 0.2.0 早就发了 ✓）。
  * 现在的规矩按 semver ✓：主段相同 ⇒ **没有后缀的更大**（`0.2.0` > `0.2.0-rc1` ✓），
  * 后缀之间也会排（`beta.1` < `rc1` < `rc2` ✓）。
  */
@@ -236,15 +236,15 @@ fun pickLatestTag(tags: List<String>): String? =
         .maxWithOrNull { a, b -> compareVersions(a, b) }
 
 /**
- * 查最新版本。按 执行端 → Gitee → GitHub 的顺序试，返回第一个成功的。
+ * 查最新版本。按 Server服务端 → Gitee → GitHub 的顺序试，返回第一个成功的。
  *
- * @param daemonBase 当前执行端的基地址（如 `http://10.0.2.2:8080`）；没连接时传 null。
+ * @param daemonBase 当前Server服务端的基地址（如 `http://10.0.2.2:8080`）；没连接时传 null。
  *
  * **不抛异常**：更新检查失败不该让任何东西崩，也不该影响连接主流程。
  */
 suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
-    // 1) 先问执行端。它是唯一能让手机**完全不碰外网**的路径，
-    //    而且执行端所在机器通常网络更好（开发机、有代理）。
+    // 1) 先问Server服务端。它是唯一能让手机**完全不碰外网**的路径，
+    //    而且Server服务端所在机器通常网络更好（开发机、有代理）。
     if (!daemonBase.isNullOrBlank()) {
         askDaemon(daemonBase)?.let { return it }
     }
@@ -311,7 +311,7 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
 
                     // **下载走直链**，不是跳 release 页面：
                     // 用户对着页面自己挑包多半挑不准（文件名以前连系统和版本都没写）。
-                    // 控制端就是 Android，所以这里取 android 那条；
+                    // Client客户端就是 Android，所以这里取 android 那条；
                     // 将来出 iOS / 鸿蒙时按平台再挑（那时 [targetPlatformKey] 才有多个值）。
                     val android = rel?.get(TARGET_PLATFORM_KEY)
                         ?.let { runCatching { it.jsonObject }.getOrNull() }
@@ -401,10 +401,10 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
 }
 
 /**
- * 问执行端「有新版本吗」。
+ * 问Server服务端「有新版本吗」。
  *
- * 执行端回 `{"version":"0.1.1","source":"gitee","apkReady":true,"apk":"/aircontrol.apk"}`。
- * 返回 null 表示执行端这条路过不去（没起、或版本太老没这个端点），让调用方接着试公开源。
+ * Server服务端回 `{"version":"0.1.1","source":"gitee","apkReady":true,"apk":"/aircontrol.apk"}`。
+ * 返回 null 表示Server服务端这条路过不去（没起、或版本太老没这个端点），让调用方接着试公开源。
  */
 private suspend fun askDaemon(base: String): UpdateResult? {
     val root = base.trimEnd('/')
@@ -414,22 +414,22 @@ private suspend fun askDaemon(base: String): UpdateResult? {
         if (response.status.value !in 200..299) return null
         val obj = Json.parseToJsonElement(response.bodyAsText()).jsonObject
         val version = obj["version"]?.jsonPrimitive?.content.orEmpty()
-        // 执行端查不到时回空串——这不是错误，接着试公开源
+        // Server服务端查不到时回空串——这不是错误，接着试公开源
         if (version.isBlank()) return null
         val apkReady = obj["apkReady"]?.jsonPrimitive?.content == "true"
         val apkPath = obj["apk"]?.jsonPrimitive?.content ?: "/aircontrol.apk"
-        // **文件版本必须对得上**才把执行端当下载源。
+        // **文件版本必须对得上**才把Server服务端当下载源。
         //
-        // 实测踩到：`/update` 报"最新 0.1.10"，而执行端手里那个文件其实是 0.1.9
+        // 实测踩到：`/update` 报"最新 0.1.10"，而Server服务端手里那个文件其实是 0.1.9
         // （发布流程出过包名与内容错位）。用户下完装上才发现版本不对——
         // 比"没更新"更糟，因为它让人以为更新成功了。
         val apkVersion = obj["apkVersion"]?.jsonPrimitive?.content.orEmpty()
         // ⚠️ **apk 必须是本站的相对路径**，不能是任意字符串。
         //
-        // 它是执行端给的（明文 http，链路上谁都能改），而以前是直接 `root + apkPath`：
+        // 它是Server服务端给的（明文 http，链路上谁都能改），而以前是直接 `root + apkPath`：
         // 一个 `@evil.example/payload.apk` 就能把整条 URL 变成
-        // `http://<执行端>@evil.example/payload.apk` —— URL 里的 authority 是
-        // **evil.example**，前面那截只是 userinfo。用户看到"来自执行端"的更新提示，
+        // `http://<Server服务端>@evil.example/payload.apk` —— URL 里的 authority 是
+        // **evil.example**，前面那截只是 userinfo。用户看到"来自Server服务端"的更新提示，
         // 下载并安装的却是别人的包。
         //
         // 只认 `/` 开头、且不含 `@` `?` `#` `//` 的路径：那种拼出来必然落在同一个 host 上。
@@ -444,16 +444,16 @@ private suspend fun askDaemon(base: String): UpdateResult? {
         }
         UpdateResult.Ok(
             latest = version,
-            source = "执行端",
+            source = "Server服务端",
             apkUrl = direct,
             pageUrl = direct ?: DOWNLOAD_PAGE,
             // **也要进候选**：让下载走同一套"测速 + 探不通就退页面"的流程。
             // 早先只设了 apkUrl 没进候选，于是这条路直接 openUrl、不测速、
             // 也没有备用源——一条快路径变成了没有退路的路径。
-            candidates = direct?.let { listOf(DownloadSource("执行端", it)) } ?: emptyList(),
+            candidates = direct?.let { listOf(DownloadSource("Server服务端", it)) } ?: emptyList(),
         )
     } catch (_: Throwable) {
-        null // 执行端这条路不通，交给公开源
+        null // Server服务端这条路不通，交给公开源
     } finally {
         runCatching { client.close() }
     }
@@ -479,7 +479,7 @@ private fun apkAssetUrl(obj: JsonObject): String? {
 private fun nowMs(): Long = TimeSource.Monotonic.markNow().elapsedNow().inWholeMilliseconds
 
 /**
- * 一个下载源。[name] 是给人看的（"Gitee"/"GitHub"/"执行端"），[ms] 是探测到的耗时。
+ * 一个下载源。[name] 是给人看的（"Gitee"/"GitHub"/"Server服务端"），[ms] 是探测到的耗时。
  */
 data class DownloadSource(val name: String, val url: String, val ms: Long = -1)
 
@@ -545,9 +545,9 @@ private fun newProbeClient() = HttpClient {
 }
 
 /**
- * 打开外部链接。各端自己实现（Android 是 Intent；将来 iOS / 鸿蒙各有各的）。
+ * 打开外部链接。各平台自己实现（Android 是 Intent；将来 iOS / 鸿蒙各有各的）。
  *
  * 之所以要 expect/actual 而不是在共享代码里直接开：**打开浏览器是平台能力**，
- * Kuikly 的 UI 层跨端，但这类系统交互必须每端实现。
+ * Kuikly 的 UI 层跨平台，但这类系统交互必须每端实现。
  */
 expect fun openUrl(url: String)

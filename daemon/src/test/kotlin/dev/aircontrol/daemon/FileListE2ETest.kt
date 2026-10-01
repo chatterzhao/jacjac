@@ -1,8 +1,8 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.client.protocol.AirMessage
-import dev.aircontrol.client.protocol.Error
-import dev.aircontrol.client.protocol.FileListResult
+import dev.aircontrol.app.protocol.AirMessage
+import dev.aircontrol.app.protocol.Error
+import dev.aircontrol.app.protocol.FileListResult
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.TmuxSession
@@ -23,7 +23,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * **列目录走完整条路**（客户端 → WS → 执行端 → 目录内容 ✓）。
+ * **列目录走完整条路**（Client客户端 → WS → Server服务端 → 目录内容 ✓）。
  *
  * 判据盯的是：**"列出来了"与"列不出来"必须分得清** ✗ ——
  * 拿空列表冒充"这目录是空的"，用户会去找一个不存在的问题 ✓。
@@ -95,7 +95,7 @@ class FileListE2ETest {
     fun `列工作目录：有内容、目录排在文件前面`() = runWithSession { session, seen ->
         session.fileList("")
         val res = awaitIn(seen, "工作目录的列表") { it is FileListResult && it.path == "" } as FileListResult
-        assertTrue(res.entries.isNotEmpty(), "执行端的工作目录不该是空的")
+        assertTrue(res.entries.isNotEmpty(), "Server服务端的工作目录不该是空的")
         val firstFileIdx = res.entries.indexOfFirst { !it.dir }
         val lastDirIdx = res.entries.indexOfLast { it.dir }
         if (firstFileIdx >= 0 && lastDirIdx >= 0) {
@@ -116,7 +116,7 @@ class FileListE2ETest {
 
     @Test
     fun `列一个文件（不是目录）也明确报错`() = runWithSession { session, seen ->
-        // 用一个**一定存在**的文件：执行端的工作目录里至少有几个（daemon.jar 之类）
+        // 用一个**一定存在**的文件：Server服务端的工作目录里至少有几个（daemon.jar 之类）
         // → 先列根，从里面挑一个**文件**项 ✓，再拿它当目录列 ✓
         session.fileList("")
         val root = awaitIn(seen, "根列表") { it is FileListResult && it.path == "" } as FileListResult

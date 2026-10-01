@@ -11,18 +11,18 @@ import kotlin.test.assertNull
  * ## 为什么值得写
  *
  * 这是**扫进来 / 粘进来的东西**变成一条连接的唯一入口。它解析错，用户就是
- * "连不上，且不知道为啥" —— 而这条路上什么形状都有（执行端打印的、截图 OCR 的、
- * 聊天里粘过来被加了引号的）。原来它**一个测试都没有** ✗（服务端生成二维码那边有）。
+ * "连不上，且不知道为啥" —— 而这条路上什么形状都有（Server服务端打印的、截图 OCR 的、
+ * 聊天里粘过来被加了引号的）。原来它**一个测试都没有** ✗（Server服务端生成二维码那边有）。
  *
  * 契约在 [parseConnectUri] 的注释里：**宽容**、认不出返回 null、**绝不抛**。
  */
 class PairingTest {
 
-    // ── 真实形状：执行端自己打印的那一串 ──
+    // ── 真实形状：Server服务端自己打印的那一串 ──
     //
     // 注意 pin 在 `#` 里（fragment），不是 query —— 这是最常见的形状。
     @Test
-    fun `执行端打印的连接串（pin 在 fragment 里）`() {
+    fun `Server服务端打印的连接串（pin 在 fragment 里）`() {
         val p = parseConnectUri("aircontrol://connect?host=192.0.2.10&port=8080#pin=3435")
         assertNotNull(p)
         assertEquals("192.0.2.10", p.host)

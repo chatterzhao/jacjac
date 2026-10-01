@@ -1,26 +1,26 @@
 package dev.aircontrol.client.session
 
-import dev.aircontrol.client.protocol.FileDownload
-import dev.aircontrol.client.protocol.FileList
-import dev.aircontrol.client.protocol.FileRead
-import dev.aircontrol.client.protocol.FileUploadBegin
-import dev.aircontrol.client.protocol.FileUploadChunk
-import dev.aircontrol.client.protocol.FileWrite
-import dev.aircontrol.client.protocol.FileSearch
-import dev.aircontrol.client.protocol.AirMessage
-import dev.aircontrol.client.protocol.AcpAuth
-import dev.aircontrol.client.protocol.AcpCancel
-import dev.aircontrol.client.protocol.AcpPrompt
-import dev.aircontrol.client.protocol.OpenAgent
-import dev.aircontrol.client.protocol.ApprovalDecision
-import dev.aircontrol.client.protocol.ApprovalRequest
-import dev.aircontrol.client.protocol.Capabilities
-import dev.aircontrol.client.protocol.Error as ProtocolError
-import dev.aircontrol.client.protocol.Hello
-import dev.aircontrol.client.protocol.Ping
-import dev.aircontrol.client.protocol.Prompt
-import dev.aircontrol.client.protocol.Screenshot
-import dev.aircontrol.client.protocol.ScreenshotReq
+import dev.aircontrol.app.protocol.FileDownload
+import dev.aircontrol.app.protocol.FileList
+import dev.aircontrol.app.protocol.FileRead
+import dev.aircontrol.app.protocol.FileUploadBegin
+import dev.aircontrol.app.protocol.FileUploadChunk
+import dev.aircontrol.app.protocol.FileWrite
+import dev.aircontrol.app.protocol.FileSearch
+import dev.aircontrol.app.protocol.AirMessage
+import dev.aircontrol.app.protocol.AcpAuth
+import dev.aircontrol.app.protocol.AcpCancel
+import dev.aircontrol.app.protocol.AcpPrompt
+import dev.aircontrol.app.protocol.OpenAgent
+import dev.aircontrol.app.protocol.ApprovalDecision
+import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.Capabilities
+import dev.aircontrol.app.protocol.Error as ProtocolError
+import dev.aircontrol.app.protocol.Hello
+import dev.aircontrol.app.protocol.Ping
+import dev.aircontrol.app.protocol.Prompt
+import dev.aircontrol.app.protocol.Screenshot
+import dev.aircontrol.app.protocol.ScreenshotReq
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
@@ -91,7 +91,7 @@ fun encodeMessage(message: AirMessage, json: Json = airMessageJson): String =
     json.encodeToString(AirMessage.serializer(), message)
 
 /**
- * 控制端会话：WS 建连 + pin 握手 + 终端帧 / 截图 + 断线重连。
+ * Client客户端会话：WS 建连 + pin 握手 + 终端帧 / 截图 + 断线重连。
  *
  * 重连语义（protocol.md 第 4 节）：
  * - 每次建连 `generation++`，旧世代的读取循环不再写入状态；
@@ -104,7 +104,7 @@ class AirSession(
     private val pin: String,
     private val clientName: String = "aircontrol-client",
     /**
-     * 本客户端的设备标识。
+     * 本Client客户端的设备标识。
      *
      * ⚠️ **不能留空**：daemon 把空 deviceId 当作认证失败——空值曾经可以
      * 绕过人工配对审批门（安全审计确认的 high）。deviceId 是信任模型的主键，
@@ -112,7 +112,7 @@ class AirSession(
      */
     private val deviceId: String = "cli-" + java.util.UUID.randomUUID().toString().replace("-", "").take(16),
     /**
-     * 设备令牌：配对成功后服务端发下来的长随机串。
+     * 设备令牌：配对成功后Server服务端发下来的长随机串。
      *
      * 带上它就**不必再过人工审批门**（走 `byToken` 那条路）——已经信任过的设备
      * 重连还要人点一下，等于每次都得跑回电脑前，那是没法用的。
@@ -155,7 +155,7 @@ class AirSession(
     /** 当前世代断开后完成，供重连循环等待。 */
     private var sessionEnded: CompletableDeferred<String>? = null
 
-    // PoC 单客户端串行请求，挂起中的截图应答只可能有一个
+    // PoC 单Client客户端串行请求，挂起中的截图应答只可能有一个
     @Volatile
     private var pendingScreenshot: CompletableDeferred<String?>? = null
 
@@ -184,8 +184,8 @@ class AirSession(
     /**
      * 在屏幕视图里**点一下** ✓（坐标是相对画面的归一化 0..1 ✓）。
      *
-     * 为什么加在参考实现里 ✓：执行端的屏幕输入是**直接按 JSON 收的** ✓（高频帧，没走类型化协议 ✓），
-     * 于是"拿参考客户端写脚本"的人**根本发不出这一下** ✗ —— 要用真机验 Windows/Linux 的注入，
+     * 为什么加在参考实现里 ✓：Server服务端的屏幕输入是**直接按 JSON 收的** ✓（高频帧，没走类型化协议 ✓），
+     * 于是"拿参考Client客户端写脚本"的人**根本发不出这一下** ✗ —— 要用真机验 Windows/Linux 的注入，
      * 就得先有能构造出这一帧的东西 ✓。字段与 `handleScreenControl` 一一对应 ✓：
      * `type=click` + `x` / `y`（归一化 ✓）+ 可选 `button`（right/middle，缺省左键 ✓）。
      */
@@ -249,10 +249,10 @@ class AirSession(
      *
      * [images] 是**随这一轮一起发过去的图** ✓（空表 = 只发文字 ✓，行为一点不变 ✓）——
      * 协议里一直有这个字段 ✓（`AcpPrompt.images` ✓），这里补上是为了让参考实现
-     * **能测到带图那条路** ✓：执行端对"不支持图片的 CLI"要明确回绝 ✓，
-     * 那条门得有客户端能构造出带图的帧才验得了 ✓。
+     * **能测到带图那条路** ✓：Server服务端对"不支持图片的 CLI"要明确回绝 ✓，
+     * 那条门得有Client客户端能构造出带图的帧才验得了 ✓。
      */
-    suspend fun acpPrompt(text: String, images: List<dev.aircontrol.client.protocol.AcpImage> = emptyList()) {
+    suspend fun acpPrompt(text: String, images: List<dev.aircontrol.app.protocol.AcpImage> = emptyList()) {
         ensureReady()
         send(encodeMessage(AcpPrompt(text, images)))
     }
@@ -274,7 +274,7 @@ class AirSession(
      * 读不成时 daemon 回 `E_FILE_READ` 而不是空内容 —— "读不到"和"空文件"是两件事。
      */
     /**
-     * 把内容写回那台机器上的一个**已存在的文本文件**（执行端会先留备份）。
+     * 把内容写回那台机器上的一个**已存在的文本文件**（Server服务端会先留备份）。
      *
      * 写不成时 daemon 回 `E_FILE_WRITE`，原因写清（找不到 / 是目录 / 是二进制 / 太大）。
      */
@@ -285,16 +285,16 @@ class AirSession(
 
     /** 把那台机器上的一个文件分块发过来（手机上存成文件）。 */
     /**
-     * 上传一个文件到对端（分块发，最后一块带 eof ✓）。
+     * 上传一个文件到Server服务端（分块发，最后一块带 eof ✓）。
      *
-     * ⚠️ **调用方要给"对端的路径"** ✓（不是本地路径 ✗）—— 对端只允许写到它的工作目录里 ✓。
+     * ⚠️ **调用方要给"Server服务端的路径"** ✓（不是本地路径 ✗）—— Server服务端只允许写到它的工作目录里 ✓。
      * 分块大小与下载一致 ✓：一条 WS 帧塞几 MB 会阻塞同一连接上的心跳/审批/屏幕帧 ✗。
      */
     suspend fun fileUpload(path: String, bytes: ByteArray, chunkSize: Int = 256 * 1024) {
         ensureReady()
         send(encodeMessage(FileUploadBegin(path = path, totalBytes = bytes.size.toLong())))
         if (bytes.isEmpty()) {
-            // 空文件也要发一块 eof ✓，否则对端永远等不到"完成" ✗（下载那边同一条规矩 ✓）
+            // 空文件也要发一块 eof ✓，否则Server服务端永远等不到"完成" ✗（下载那边同一条规矩 ✓）
             send(encodeMessage(FileUploadChunk(path = path, index = 0, dataBase64 = "", eof = true)))
             return
         }
@@ -449,6 +449,12 @@ class AirSession(
     }
 
     private suspend fun dispatch(text: String) {
+        // ⚠️ **原始帧转储**（2026-09-30 ✓，诊断用 ✓）——
+        //   为的是回答一个具体问题 ✓：Server服务端说"已发出" ✓，而应用**没收到** ✗
+        //   ⇒ 到底是「没发到线上」✗ 还是「Client客户端丢了解码」✗ ✓。
+        //   打**原始文本**（不是解析后的类型 ✓）⇒ 两种情况一眼可分 ✓。
+        //   ⚠️ 只在 client（命令行探针 ✓）里加 ✓ —— 应用那边另有一句更克制的 ✓。
+        println("[probe] ← " + text.take(300))
         when (val msg = decodeMessageOrNull(text)) {
             // 宽容错：未知 type / 坏帧直接忽略
             null -> Unit

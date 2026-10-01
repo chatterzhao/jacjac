@@ -33,6 +33,9 @@ class ProtocolRoundTripTest {
      * 漏了就会有类型从来没被往返验证过，而那种漏法正是沉默的。
      */
     private fun daemonSamples(): List<AirMessage> = listOf(
+        // ⚠️ **加了新消息就要在这儿补一行** ✗✓ —— 这条测试会盯着"有没有漏" ✓
+        //（2026-09-30：加了 `awaiting_approval` 却没补样本，它就红了 ✓✓）。
+        AwaitingApproval(hint = "请在 Server服务端电脑上点一下「同意连接」", deadlineMs = 1_700_000_000_000L),
         Hello(pin = "123456", clientName = "t", protocol = 1, version = "0.1.0", deviceId = "d1", token = "tok"),
         Paired(deviceId = "d1", token = "tok"),
         RevokeDevice(deviceId = "d1"),
@@ -116,7 +119,7 @@ class ProtocolRoundTripTest {
     private fun roundTripToClient(msg: AirMessage): Any? =
         clientDecode(encodeMessage(msg))
 
-    private fun roundTripToDaemon(msg: dev.aircontrol.client.protocol.AirMessage): Any? =
+    private fun roundTripToDaemon(msg: dev.aircontrol.app.protocol.AirMessage): Any? =
         decodeMessageOrNull(clientEncode(msg))
 
     /**
@@ -139,7 +142,7 @@ class ProtocolRoundTripTest {
         assertTrue(problems.isEmpty(), "往返失败：\n" + problems.joinToString("\n"))
     }
 
-    /** **client → daemon**：反向也要通（手机发的东西，执行端得认）。 */
+    /** **client → daemon**：反向也要通（手机发的东西，Server服务端得认）。 */
     @Test
     fun `client 编的每一条 daemon 都解得出来而且是同一个类型`() {
         val problems = mutableListOf<String>()
@@ -168,7 +171,7 @@ class ProtocolRoundTripTest {
     fun `关键字段穿过线之后还在`() {
         val approval = clientDecode(encodeMessage(
             ApprovalRequest("a1", "Bash", "rm -rf /", 1000L, alwaysOnly = true),
-        )) as? dev.aircontrol.client.protocol.ApprovalRequest
+        )) as? dev.aircontrol.app.protocol.ApprovalRequest
         assertNotNull(approval, "审批卡解不出来")
         assertEquals(true, approval.alwaysOnly, "alwaysOnly 丢了 → 界面不会提示这是永久授权")
 
@@ -178,7 +181,7 @@ class ProtocolRoundTripTest {
                 costAmount = 0.0, costCurrency = "USD", busy = true,
                 authMethods = listOf(AcpAuthMethodInfo("m1", "登录", terminal = true)),
             ),
-        )) as? dev.aircontrol.client.protocol.AcpState
+        )) as? dev.aircontrol.app.protocol.AcpState
         assertNotNull(st, "AcpState 解不出来")
         assertEquals(42L, st.usedTokens, "上下文用量丢了 → 成本条不会亮")
         assertEquals(200_000L, st.contextSize)
@@ -194,7 +197,7 @@ class ProtocolRoundTripTest {
                     dev.aircontrol.daemon.protocol.AcpPlanEntryInfo("改代码", "medium", "in_progress"),
                 ),
             ),
-        )) as? dev.aircontrol.client.protocol.AcpState
+        )) as? dev.aircontrol.app.protocol.AcpState
         assertNotNull(planState, "带计划的 AcpState 解不出来")
         assertEquals(2, planState.plan.size, "计划的步骤数丢了")
         assertEquals("in_progress", planState.plan[1].status, "每一步的状态丢了 → 看不出正在做哪步")
@@ -203,7 +206,7 @@ class ProtocolRoundTripTest {
 
         val ev = clientDecode(encodeMessage(
             AcpEvent("tool_call", "rm -rf /tmp/x", toolCallId = "tc-1", status = "in_progress", atMs = 7L),
-        )) as? dev.aircontrol.client.protocol.AcpEvent
+        )) as? dev.aircontrol.app.protocol.AcpEvent
         assertNotNull(ev, "AcpEvent 解不出来")
         assertEquals("tc-1", ev.toolCallId, "toolCallId 丢了 → 同一张卡片会刷成两张")
         assertEquals("in_progress", ev.status, "status 丢了 → 卡片看不出跑没跑完")
@@ -211,7 +214,7 @@ class ProtocolRoundTripTest {
 
         val option = clientDecode(encodeMessage(
             Agents(listOf(AgentOption("opencode", "OpenCode", acp = true, promptImage = true, promptAudio = false)), "x"),
-        )) as? dev.aircontrol.client.protocol.Agents
+        )) as? dev.aircontrol.app.protocol.Agents
         assertNotNull(option, "Agents 解不出来")
         assertEquals(true, option.available.first().acp, "acp 丢了 → 手机不知道能不能开转录视图")
         assertEquals(false, option.available.first().promptAudio, "能力不能变成 true")

@@ -29,7 +29,7 @@ object DownloadResume {
 
     /** 这次该怎么办 ✓。 */
     data class Plan(
-        /** 向执行端要"从第几块开始" ✓。 */
+        /** 向Server服务端要"从第几块开始" ✓。 */
         val fromChunk: Int,
         /** 手里攒的那半截**留着**（true ✓）还是清掉（false ✓）。 */
         val keepPartial: Boolean,

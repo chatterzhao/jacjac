@@ -15,7 +15,7 @@ import com.termux.terminal.TerminalSessionClient
  *
  * **职责边界（见 docs/terminal-pipe-design.md §5.1）**：
  * 屏幕的权威只有一处——有 tmux 时是 tmux，daemon 只搬字节、**不维护第二份屏幕**。
- * 本类的主使用者是**控制端**（手机渲染）；daemon 只在测试里用它核对管道。
+ * 本类的主使用者是**Client客户端**（手机渲染）；daemon 只在测试里用它核对管道。
  * 只有走 E004 降级（无 tmux、裸 Shell）时，daemon 才可能自己保屏——
  * 那是**替代** tmux，不是叠加。
  *
@@ -73,7 +73,7 @@ class TerminalScreen(
 
     fun feed(text: String) = feed(text.toByteArray())
 
-    /** 客户端把屏幕网格尺寸告诉模拟器；内核侧由 PTY 的 TIOCSWINSZ 负责。 */
+    /** Client客户端把屏幕网格尺寸告诉模拟器；内核侧由 PTY 的 TIOCSWINSZ 负责。 */
     fun resize(cols: Int, rows: Int) = emulator.resize(cols, rows)
 
     /**
@@ -165,7 +165,7 @@ class TerminalScreen(
     companion object {
         const val DEFAULT_TRANSCRIPT_ROWS = 1000
 
-        /** 模拟器要的客户端回调里，我们只关心「屏幕变了」和日志；其余用不上。 */
+        /** 模拟器要的Client客户端回调里，我们只关心「屏幕变了」和日志；其余用不上。 */
         private val NO_OP_CLIENT = object : TerminalSessionClient {
             override fun onTextChanged(changedSession: TerminalSession?) = Unit
             override fun onTitleChanged(changedSession: TerminalSession?) = Unit

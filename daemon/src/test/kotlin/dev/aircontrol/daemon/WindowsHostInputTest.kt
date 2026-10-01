@@ -118,7 +118,7 @@ class WindowsHostInputTest {
         assertEquals(if (is64) 24 else 16, WindowsHostInput.KeybdInput().size(), "KEYBDINPUT")
     }
 
-    /** 键名映射：和 macOS 那份**认同一套名字** ✓（客户端不需要知道对面是什么系统 ✓）。 */
+    /** 键名映射：和 macOS 那份**认同一套名字** ✓（Client客户端不需要知道对面是什么系统 ✓）。 */
     @Test
     fun `键名映射按 Windows 虚拟键码`() {
         assertEquals(0x1B, WindowsHostInput.virtualKey("ESC"))

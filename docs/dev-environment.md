@@ -7,9 +7,9 @@
 
 ## 1. 为什么用 deck
 
-Phase 0 的跨端验收要求「另拿一台 Linux 测试机（或 Docker 容器）验证纯终端连通性，
+Phase 0 的跨平台验收要求「另拿一台 Linux 测试机（或 Docker 容器）验证纯终端连通性，
 确保架构不为单机绑死」。deck 用 `.deck/` 三层配置把这套环境固化进仓库，
-一条命令即可重建同样的 Linux 执行端环境。
+一条命令即可重建同样的 Linux Server服务端环境。
 
 ## 2. 三层目录
 
@@ -58,7 +58,7 @@ printf '1\n1\n' | deck start
 首次构建要 apt 安装 tmux + JRE，约 2–4 分钟。容器名形如
 `aircontrol-linux-<yyyyMMdd>-<HHmm>-dev`，用 `deck ps` 查。
 
-## 6. 跨端验证（Phase 0 验收项）
+## 6. 跨平台验证（Phase 0 验收项）
 
 ```bash
 # 1) 宿主机产出 daemon / client 发行版
@@ -69,7 +69,7 @@ podman exec -d <容器名> bash -lc \
   "cd /workspace && nohup ./daemon/build/install/daemon/bin/daemon \
      --ws-port 18080 --pin 1234 --session aircontrol-linux > /tmp/daemon.log 2>&1 &"
 
-# 3) 宿主机跑冒烟客户端，走真实跨 OS 链路
+# 3) 宿主机跑冒烟Client客户端，走真实跨 OS 链路
 ./client/build/install/client/bin/client \
   --host 127.0.0.1 --port 18080 --pin 1234 --prompt 'echo cross-os-hello'
 ```
@@ -127,9 +127,9 @@ podman machine ssh "sudo fstrim -av"
 实测（2026-09-09）：删掉 15 个 12–13 个月前的容器 + `dotnet90`/`deck-dev`/`ubuntu2204` 镜像 +
 60 个缓存卷，`fstrim` 把 raw 从 12G 缩到 3.4G，宿主磁盘从 3.1Gi 释放到 11Gi。
 
-## 9. Android 模拟器（客户端联调）
+## 9. Android 模拟器（Client客户端联调）
 
-客户端联调用 AVD，不依赖真机。工具链在
+Client客户端联调用 AVD，不依赖真机。工具链在
 `/opt/homebrew/share/android-commandlinetools`（`ANDROID_HOME`）。
 
 ```bash
@@ -141,7 +141,7 @@ emulator -avd aircontrol -no-window -no-audio -no-boot-anim \
   -gpu swiftshader_indirect -no-snapshot
 adb wait-for-device
 
-# 装客户端并起 daemon（daemon 在宿主机，模拟器里用 10.0.2.2 连回来）
+# 装Client客户端并起 daemon（daemon 在宿主机，模拟器里用 10.0.2.2 连回来）
 adb install -r app/androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ./daemon/build/install/daemon/bin/daemon --ws-port 8080 --pin 1234 --session aircontrol-emu
 ```

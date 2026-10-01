@@ -33,7 +33,7 @@ class ScreenStatusTextTest {
         val t = screenStatusText(fps = 3, quality = "low", sendMs = 300)
         assertTrue(t.contains("3fps"), t)
         assertTrue(t.contains("省流量画质"), t)
-        assertTrue(t.contains("网慢") && t.contains("自动降"), "必须说清是执行端主动降的 ✗：$t")
+        assertTrue(t.contains("网慢") && t.contains("自动降"), "必须说清是Server服务端主动降的 ✗：$t")
     }
 
     @Test
@@ -41,5 +41,51 @@ class ScreenStatusTextTest {
         // 5fps 预算 200ms，门槛 120ms
         assertTrue(!screenStatusText(5, "normal", 119).contains("网慢"), "119 不该算慢")
         assertTrue(screenStatusText(5, "normal", 121).contains("网慢"), "121 该算慢")
+    }
+
+    /**
+     * ⭐⭐ **档位名要说对** ✓✓（2026-10-01 加 ✓ —— 实测抓到的真 bug ✓）。
+     *
+     * ## 守的是什么 ✗✓
+     *
+     * `quality` 是**服务端实际在用的 q** ✓，而**「省流」和「流畅」发的都是 `q=low`** ✓
+     * ⇒ 只看 `quality`，那行字在两档下**长得一模一样** ✗✓。
+     * **实测**：真机上切到「流畅」，顶栏却写「省流…」✓ ⇒ **用户会以为点错了** ✗。
+     *
+     * ⇒ **档位名由客户端给** ✓（**只有它知道用户点了哪个** ✓）；
+     * `quality` 只留着判"是不是被服务端自动降了" ✓。
+     */
+    @Test
+    fun `有档位名时就用它`() {
+        val smooth = screenStatusText(10, "low", 5, levelLabel = "流畅")
+        assertTrue(smooth.contains("流畅"), "给了档位名就该用它：$smooth ✗")
+        assertTrue(
+            !smooth.contains("省流"),
+            "「流畅」那一档不该显示成「省流」——两档发的都是 q=low，光看 quality 分不开 ✗：$smooth",
+        )
+        // 「省流」自己也要说对 ✓
+        assertTrue(screenStatusText(1, "low", 5, levelLabel = "省流").contains("省流"))
+        // 「原画」同理 ✓
+        assertTrue(screenStatusText(8, "high", 5, levelLabel = "原画").contains("原画"))
+    }
+
+    /** ⚠️ **不传档位名时退回按 `quality` 猜** ✓ —— **行为必须与加这个参数之前【逐字一致】** ✓。 */
+    @Test
+    fun `不给档位名时退回老行为`() {
+        assertTrue(screenStatusText(3, "low", 5).contains("省流量画质"))
+        assertTrue(screenStatusText(5, "high", 5).contains("高画质"))
+        assertTrue(screenStatusText(5, "normal", 5).contains("标准画质"))
+        assertEquals(
+            screenStatusText(5, "normal", 5),
+            screenStatusText(5, "normal", 5, levelLabel = null),
+            "不传与传 null 必须一样 ✗",
+        )
+    }
+
+    /** **"网慢"那句判据不受档位名影响** ✓（两件事分开 ✓）。 */
+    @Test
+    fun `档位名与网慢判据互不干扰`() {
+        val slow = screenStatusText(10, "low", 121, levelLabel = "流畅")
+        assertTrue(slow.contains("流畅") && slow.contains("网慢"), "两句该同时出现：$slow ✗")
     }
 }

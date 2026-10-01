@@ -15,7 +15,7 @@ import java.io.IOException
  * 窗口降级为会话内部的东西（「打开一个智能体」仍然是在**当前会话里**开新窗口）。
  */
 class TmuxSession(
-    initialSession: String = "aircontrol",
+    initialSession: String = DEFAULT_SESSION_NAME,
 ) {
     /**
      * 当前挂接的会话名。
@@ -112,7 +112,7 @@ class TmuxSession(
      *   ⚠️ 它只对**之后新建的 pane** 生效，已存在的 pane 不会追溯变大 ——
      *   所以要在会话刚建出来时（[ensureSession] / [createSession]）就设。
      *
-     * 这三条是**照着「手机端到底需要什么」挑的**：状态栏美化、分屏快捷键、
+     * 这三条是**照着「Client客户端到底需要什么」挑的**：状态栏美化、分屏快捷键、
      * `mode-keys vi` 那些是给键盘准备的，手机上没有键盘，用不上。
      */
     private fun configureSession(name: String) {
@@ -208,6 +208,32 @@ class TmuxSession(
         if (run(*args.toTypedArray()).exitCode != 0) return null
         configureSession(picked)
         return picked
+    }
+
+    /**
+     * **结束一个会话** ✓（2026-10-01 加 ✓）。
+     *
+     * ⚠️ 为什么以前没有 ✗：会话一直是**Client客户端**那边在管 ✓
+     *（它 attach 上去、断开就断开 ✓），**桌面窗口从来没列过会话** ✗ ⇒
+     * 就没人需要"结束"这个动作 ✓。现在桌面窗口要能**管理**了 ✓
+     *（见 `docs/roadmap.md` 第 280 条 ✓：「终端集成在Server服务端安装 ✓、进程共用 ✓、
+     * **Server服务端只是管理** ✓」）⇒ 它是必须的那一个 ✓。
+     *
+     * ⚠️ **它是有破坏性的** ✗✓（那个会话里可能正跑着活儿 ✓）——
+     * 所以调用方**必须先问一句** ✓，不能点了就杀 ✗（界面见 `AdminWindow` 那个确认框 ✓）。
+     *
+     * @return 真杀掉了才算 `true` ✓；会话本来就不在 / tmux 不可用都算 `false` ✓（**如实回报 ✓**）。
+     */
+    fun killSession(name: String): Boolean {
+        if (name.isBlank()) return false
+        if (tmuxRun("has-session", "-t", name).exitCode != 0) return false
+        val ok = tmuxRun("kill-session", "-t", name).exitCode == 0
+        // 杀掉的是"当前"那个 ⇒ 得把指针挪开 ✓，否则后面所有操作都打在一个不存在的会话上 ✗。
+        // 挪到"还剩的第一个" ✓；一个都不剩就回到构造时那个默认名 ✓（下次 attach 会把它重新建出来 ✓）。
+        if (ok && current == name) {
+            current = listSessions().firstOrNull()?.name ?: DEFAULT_SESSION_NAME
+        }
+        return ok
     }
 
     /**
@@ -381,6 +407,15 @@ class TmuxSession(
          * 实测这个值是够的；宁可多等一点，也不要让用户点了没反应。
          */
         const val SHELL_READY_MS = 400L
+
+        /**
+         * **默认那个会话名** ✓（2026-10-01 提出来 ✓）。
+         *
+         * ⚠️ 为什么要给它一个名字 ✗：它原来**只作为构造参数的默认值**出现 ✓ ——
+         * 别处想用就只能**再抄一遍 `"aircontrol"`** ✗✓，抄错了没人拦 ✓。
+         * `killSession` 要"把指针挪回默认那个" ✓（见那边 ✓），正好需要它 ✓。
+         */
+        const val DEFAULT_SESSION_NAME = "aircontrol"
     }
 
     private fun run(vararg cmd: String): ProcessResult {

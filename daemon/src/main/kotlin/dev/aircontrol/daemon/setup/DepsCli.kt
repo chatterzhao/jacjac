@@ -21,7 +21,7 @@ import java.nio.file.Path
  * - `daemon deps` —— 只看（**只读，不联网、不改任何东西**）
  * - `daemon deps install` —— 把能装的装上（tmux），并顺手把推荐配置安排好
  *
- * ⚠️ 和 `daemon setup` 一样，**这是服务端本地入口，不是 `/ws` 上的消息** ——
+ * ⚠️ 和 `daemon setup` 一样，**这是Server服务端本地入口，不是 `/ws` 上的消息** ——
  * 它会往用户机器上装东西。理由见 [TmuxInstaller] 的注释。
  */
 object DepsCli {
@@ -76,7 +76,7 @@ object DepsCli {
     /**
      * 把能自动装的装上，并**顺手把推荐配置安排好**。
      *
-     * 全程不提问 —— 所以 `install.sh` 能在装完执行端之后直接调它，
+     * 全程不提问 —— 所以 `install.sh` 能在装完Server服务端之后直接调它，
      * 让用户"装完就是配好的"。
      *
      * 装不上**不是错误**：只报告，返回 0。没有 tmux 只是少几个能力，

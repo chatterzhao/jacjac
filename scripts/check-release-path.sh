@@ -19,7 +19,7 @@
 # ## 这些规则是什么性质（说清楚 ✓）
 #
 # 它们是**绊线（tripwire）**✓，不是证明 ✗：抓的是这两个 bug 的**签名** ✓。
-# 真正的判据永远是**对端**——发布成没成，去看 `gh release view` 与 `latest.json` ✓
+# 真正的判据永远是**对方**——发布成没成，去看 `gh release view` 与 `latest.json` ✓
 #（这轮就是靠这个才发现"退出码 0"是假的 ✓）。
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -112,4 +112,4 @@ if [ "$fail" != 0 ]; then
     echo "发布路径守卫不过 —— 先别发版。" >&2
     exit 1
 fi
-echo "  （提醒：这里只查"路通不通"✓；发布成没成，永远以对端为准 ✓ gh release view / latest.json）"
+echo "  （提醒：这里只查"路通不通"✓；发布成没成，永远以对方为准 ✓ gh release view / latest.json）"

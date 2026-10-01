@@ -51,3 +51,4 @@ resume-e2e.bin
 # 1082 字节，跟代码一起走最省事 ✓）。
 vendor/psmux/*/*.zip
 vendor/psmux/*/*.tar.gz
+.shots/

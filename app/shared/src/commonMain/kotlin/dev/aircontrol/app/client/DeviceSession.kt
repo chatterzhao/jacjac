@@ -1,5 +1,7 @@
 package dev.aircontrol.app.client
 
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import dev.aircontrol.app.notify.postApprovalNotification
 import dev.aircontrol.app.notify.postAgentExitedNotification
 import dev.aircontrol.app.notify.startKeepAlive
@@ -21,10 +23,11 @@ import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.Output
 import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.AirSession
+import dev.aircontrol.app.util.postToKuikly
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.util.stripAnsi
 
-/** 一台执行端。 */
+/** 一台Server服务端。 */
 data class Device(
     val id: String,
     val name: String,
@@ -32,7 +35,7 @@ data class Device(
     val port: Int,
     val pin: String,
     /**
-     * 服务端证书的 SHA-256 指纹。空 = 明文连接。
+     * Server服务端证书的 SHA-256 指纹。空 = 明文连接。
      *
      * ⚠️ **必须每次连接都拿它校验**，不能只在配对那一次 ——
      * 只在配对时校验的话，中间人只要等你重连就赢了。
@@ -48,25 +51,71 @@ data class Device(
  * 也该被摇醒。这正是「多机器」相对「切来切去」的价值所在。
  */
 class DeviceSession(val device: Device) {
+    /**
+     * **把回调包一层：保证它在 Kuikly 的页面上执行** ✓✓（2026-09-30 加 ✓）。
+     *
+     * 为什么必须包 ✓：`AirSession` 的这些回调是从 **WebSocket 的读循环**里发出来的 ✓ ——
+     * 也就是**后台线程** ✗。而回调体里改的都是 Kuikly 的 `observable` ✓
+     *（改一下就触发 Kuikly 更新 ⇒ 走到 native ✓）。
+     *
+     * ⇒ 两个平台的断言**不一样** ✗✓：
+     *   · Android：只禁**主线程** ✓ ⇒ 后台线程改 observable **一直没事** ✓（所以这问题从没暴露过 ✓）；
+     *   · iOS：只认 **Kuikly 自己那条 context 线程** ✗ ⇒ **后台线程一改就崩** ✓。
+     * ⇒ 所以在**接线处**统一包一层 ✓（`postToKuikly` 的 Android 实现就是**直接跑** ✓ ⇒ 对 Android 零改动 ✓）。
+     *
+     * ⚠️ 只包"第一行赋值"而不是去改回调体 ✗✓：回调体是多行的 ✓，手改括号极易出错 ✓；
+     *   包在赋值处**一处一行** ✓，改坏了编译立刻就知道 ✓。
+     */
+    private fun <A> onPage1(f: (A) -> Unit): (A) -> Unit = { a -> postToKuikly { f(a) } }
 
-    // ⚠️ **名字要报"手机自己"，不要报执行端地址。**
+    private fun <A, B> onPage2(f: (A, B) -> Unit): (A, B) -> Unit = { a, b -> postToKuikly { f(a, b) } }
+
+    private fun <A, B, C> onPage3(f: (A, B, C) -> Unit): (A, B, C) -> Unit =
+        { a, b, c -> postToKuikly { f(a, b, c) } }
+
+
+    // ⚠️ **名字要报"手机自己"，不要报Server服务端地址。**
 //
-// 原来是 `"aircontrol-${device.id}"`，而 `device.id` 是**执行端的 host:port** ——
-// 于是执行端的审批提示写的是「设备「aircontrol-<执行端地址>:8080」想连接」，
+// 原来是 `"aircontrol-${device.id}"`，而 `device.id` 是**Server服务端的 host:port** ——
+// 于是Server服务端的审批提示写的是「设备「aircontrol-<Server服务端地址>:8080」想连接」，
 // 操作员**根本分不出是哪台手机** ✗（两台手机从同一网络来就一模一样）。
 val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply {
         // 本机安装的稳定标识（一处生成、全局共用）
         deviceId = loadOrCreateDeviceId()
         // 载入已保存的设备令牌：**配对过的机器重连不用再输连接码**
         deviceToken = loadDeviceToken(device.id)
-        // 服务端发来令牌 → 存下来
+        // Server服务端发来令牌 → 存下来
         //
         // ⚠️ 存下来还不够 ✗✓：**还要通知页面** —— 终端/屏幕那两条通道此刻正拿着
         // "已被 /ws 用掉的连接码"在重试 ✗，它们只有拿到令牌之后才会改用令牌重连 ✓
         //（完整时序写在 ConsolePage.deviceTokensVersion 的注释里 ✓）。
         onPaired = { _, token ->
             saveDeviceToken(device.id, token)
-            onTokenSaved?.invoke()
+            // ⚠️⚠️ **下面两句必须回到 Kuikly 线程再跑** ✗✓（2026-09-30 修 ✓ —— 它俩原来**没包** ✗）
+            //
+            // `onPaired` 是 `AirSession` 从 **WebSocket 读循环**里发出来的 ✓ ⇒ **后台线程** ✗
+            //（上面 `onPage1/2/3` 那段 KDoc 讲的就是这件事 ✓）。而这两句改的都是 Kuikly 状态 ✓：
+            //   · `onTokenSaved?.invoke()` ⇒ 页面里 `deviceTokensVersion++`（`observable` ✓）
+            //     以及 `syncHistoryTokens()`（还会写 `connHistory`，一个 `observableList` ✓）；
+            //   · `awaitingApprovalHint = ""` ⇒ 也是页面上的 `observable` ✓。
+            //
+            // ⇒ **实测的后果** ✓（本仓那条"iOS 只认 Kuikly 自己那条 context 线程" ✓）：
+            //   点「连接并保存」之后**偶发崩溃** ✗✓，栈是：
+            //     BridgeManager.callNativeMethod → … → p_initContextHandlerWithContextCode
+            //     → +[KuiklyRenderThreadManager assertContextQueue] → abort ✓
+            //   ⚠️ **偶发**正是它的特征 ✓：只有这次配对**恰好撞上页面初始化/布局**时才崩 ✓
+            //   ⇒ 同一段代码有的趟 `TEST SUCCEEDED`、有的趟崩 ✗✓（两次实测都撞到了 ✓）。
+            //
+            // ⚠️ 为什么**存盘留在外面** ✗：`saveDeviceToken` 是纯平台存储 ✓（线程安全 ✓），
+            //   而且**越早落盘越好** ✓ —— 挪进线程里等于让"令牌已经到手"这件事晚一拍 ✓。
+            postToKuikly {
+                onTokenSaved?.invoke()
+                // ★ **"在等你点同意"的提示到这儿作废** ✓✓（2026-09-30 加 ✓）——
+                //   ⚠️ `Paired` **才是**"你被授权了"的权威信号 ✓（Server服务端只在**批准之后**才发它 ✓）；
+                //   而**不能**拿Client客户端的 `READY` 当判据 ✗✓ —— 那是"发了 Hello 且宽限期内没收到 E_AUTH" ✓，
+                //   Server服务端对正确的码是**静默**的 ✗ ⇒ 它**在还等人点同意的时候就已经 READY 了** ✓。
+                awaitingApprovalHint = ""
+            }
         }
     }
 
@@ -82,12 +131,12 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         private set
     var status: String = "未连接"
     /**
-     * 执行端**明确告诉我们的**认证失败原因（`E_AUTH` 那一帧带的人话）。
+     * Server服务端**明确告诉我们的**认证失败原因（`E_AUTH` 那一帧带的人话）。
      *
      * 为什么单独存一份，而不是让页面去看 `state`：
      * 会话 CLOSED 之后，页面要等到下一次 `mirror()` 才可能看到 —— 而它自己那个
      * 12 秒看门狗到点时，会把「连接超时」盖上去，**把真实原因冲掉**
-     * （实测 2026-09-28：执行端明明回了「连接码不对或已失效」，用户看到的却是
+     * （实测 2026-09-28：Server服务端明明回了「连接码不对或已失效」，用户看到的却是
      * 「连接超时（12 秒）」，于是一直在重试网络）。
      * 存下来 ⇒ 页面一读到就立刻说真话 ✓，跟状态时序无关 ✓。
      */
@@ -104,17 +153,17 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     var capabilities: Capabilities? = null
         private set
 
-    /** 对端自报的主机名；多机器时用来区分是哪一台。 */
+    /** Server服务端自报的主机名；多机器时用来区分是哪一台。 */
     var remoteName: String = ""
         private set
     var pendingApproval: ApprovalRequest? = null
 
     /**
-     * 服务端最近一次报的流量（上行 / 下行 / 屏幕部分）。null = 还没心跳过。
+     * Server服务端最近一次报的流量（上行 / 下行 / 屏幕部分）。null = 还没心跳过。
      */
     var traffic: Triple<Long, Long, Long>? = null
 
-    /** 当前列的目录（空 = 执行端工作目录根 ✓）。 */
+    /** 当前列的目录（空 = Server服务端工作目录根 ✓）。 */
     var fileListPath: String = ""
 
     /** 列出来的条目 ✓。 */
@@ -133,6 +182,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     private var uploadTargetTyped: String = ""
 
     /** 屏幕流状态那行字（心跳带回来；空 = 没在看屏幕 ✓）。 */
+    /** ⚠️ **"在等 Server服务端点同意"** ✓（空 = 没在等 ✓）；配对成功或失败都要清掉 ✓。 */
+    var awaitingApprovalHint: String = ""
+    /** 等到的截止时刻（毫秒 ✓）—— 过了它就不再提示 ✓（Server服务端那边已经自动拒绝了 ✓）。 */
+    var awaitingApprovalUntil: Long = 0L
+
     var screenStatus: String = ""
         private set
     var agentRunning: Boolean = false
@@ -146,10 +200,10 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     var agents: List<AgentOption> = emptyList()
 
     /**
-     * 服务端上配好的 AI 档案（= 别名）。
+     * Server服务端上配好的 AI 档案（= 别名）。
      *
-     * **只读**——写入只能在服务端本地做（见 docs/setup-and-tools.md §1.2）。
-     * 移动端拿它只为了"选哪个启动"。
+     * **只读**——写入只能在Server服务端本地做（见 docs/setup-and-tools.md §1.2）。
+     * Client客户端拿它只为了"选哪个启动"。
      */
     var aiProfiles: List<AiProfileInfo> = emptyList()
         private set
@@ -175,7 +229,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      */
     var acpPlan: List<AcpPlanEntryInfo> = emptyList()
 
-    /** 最近一轮的 stopReason（**对端说的**）。空 = 还没跑过。 */
+    /** 最近一轮的 stopReason（**Server服务端说的**）。空 = 还没跑过。 */
     var acpLastStop: String = ""
 
     /** 「看文件」读到的内容；null = 还没读过（界面据此不显示那块区域）。 */
@@ -201,7 +255,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     var fileWriteNote: String = ""
 
     /** 攒下载块的缓冲；null = 当前没有在下载。 */
-    private var downloadBuffer: java.io.ByteArrayOutputStream? = null
+    private var downloadBuffer: dev.aircontrol.app.files.ByteAccumulator? = null
     private var downloadName: String = "download.bin"
     private var downloadTotal: Long = 0
 
@@ -241,9 +295,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     }
 
     init {
+
+
         // 断开归因有更新 ⇒ 页面能显示「最近为什么断」✓
-        session.onDrop = { list -> recentDrops = list }
-        session.onState = { next, detail ->
+        session.onDrop = onPage1 { list: List<Pair<Long, String>> -> recentDrops = list }
+        session.onState = onPage2 { next: SessionState, detail: String ->
             state = next
             status = detail
             when (next) {
@@ -251,10 +307,10 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                     lastAuthError = ""      // 连上了就把上一次的认证失败翻篇
                     startKeepAlive("已连接 ${device.host}:${device.port}")
                     // 连上就取一次档案列表——用户点「+」时就不用等。
-                    // 只读操作，服务端只把结果推回来，不产生任何写。
+                    // 只读操作，Server服务端只把结果推回来，不产生任何写。
                     session.listAiProfiles()
                     // ⚠️ **也把结构化会话的现状要一次** ✗✓（2026-09-27 加 ✓）——
-                    // 转录只在服务端内存里，而推送是纯推的 ✗：
+                    // 转录只在Server服务端内存里，而推送是纯推的 ✗：
                     // 切后台、重开 app、断线回来之后**没人推给它** ✗ ⇒ 界面停在空态 ✓
                     //（实测 §107 ✓）。同样只读 ✓。
                     session.acpSync()
@@ -273,40 +329,51 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             }
             changed()
         }
-        session.onCapabilities = { caps ->
+        session.onCapabilities = onPage1 { caps: Capabilities ->
             capabilities = caps
             if (caps.host.isNotBlank()) remoteName = caps.host
             changed()
         }
-        session.onApprovalRequest = { req ->
+        // ⚠️ **配对前的"等你同意"** ✓（用户第 1 条 ✓）—— 它比 ApprovalRequest 更早到 ✓
+        // ⚠️⚠️ **这里【绝对不能】再写 `session.onPaired = …`** ✗✓（2026-09-30 我自己踩了 ✓）：
+        //   `onPaired` **早就在上面那个 `AirSession(…).apply { }` 里接好了** ✓（存令牌 + 通知页面 ✓）——
+        //   我原先在这儿重新赋一次值 ✗ ⇒ **把原来那个覆盖掉** ✗✓ ⇒ 令牌会**存不下来** ✓，
+        //   而它的后果正是"每次重连都得回电脑前抄码" ✓（用户报过的连接不稳定 ✓）。
+        //   ⇒ 清提示这件事，挂到**原来那一处**里去 ✓（见上面 `apply` 块 ✓）。
+        println("[aircontrol] DeviceSession 正在接 onAwaitingApproval")
+        session.onAwaitingApproval = onPage1 { msg ->
+            awaitingApprovalHint = msg.hint
+            awaitingApprovalUntil = msg.deadlineMs
+        }
+        session.onApprovalRequest = onPage1 { req ->
             // 摇醒人：手机在口袋里也该知道智能体卡住了。**任何一台设备都要能叫醒你。**
             postApprovalNotification(req.tool, req.detail)
             pendingApproval = req
             changed()
         }
-        session.onAgents = { snapshot ->
+        session.onAgents = onPage1 { snapshot ->
             agents = snapshot.available
             currentAgent = snapshot.current
             changed()
         }
-        session.onAiProfiles = { snapshot ->
+        session.onAiProfiles = onPage1 { snapshot ->
             aiProfiles = snapshot.items
             changed()
         }
-        session.onSessions = { snapshot ->
+        session.onSessions = onPage1 { snapshot ->
             sessions = snapshot.items
             changed()
         }
-        session.onAgentState = { agent ->
+        session.onAgentState = onPage1 { agent ->
             // 只在**由有变无**这个转换上通知。
-            // daemon 首次观测必报一次状态（否则客户端不知道起点），
+            // daemon 首次观测必报一次状态（否则Client客户端不知道起点），
             // 那不是「退出」——一开始就没有智能体，不该弹通知。
             val wasRunning = agentRunning
             agentRunning = agent.running
             if (wasRunning && !agent.running) postAgentExitedNotification(agent.command)
             changed()
         }
-        session.onAcpState = { st ->
+        session.onAcpState = onPage1 { st ->
             acpState = st
             acpPlan = st.plan
             // 换了一个智能体（或会话重开）→ 旧转录必须清掉，
@@ -318,23 +385,23 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             }
             changed()
         }
-        session.onAcpHistory = { history ->
+        session.onAcpHistory = onPage1 { history ->
             // 快照**整体覆盖**：重连/打开时把上面那块区域补回来
             acpEvents = history.events.takeLast(ACP_EVENT_LIMIT)
             changed()
         }
-        session.onAcpEvent = { event ->
+        session.onAcpEvent = onPage1 { event ->
             acpEvents = mergeAcpEvent(acpEvents, event)
             changed()
         }
-        session.onFileWriteResult = { res ->
+        session.onFileWriteResult = onPage1 { res ->
             fileWriteNote = "已写回「${res.path}」（${res.bytesWritten} 字节）" +
                 if (res.backupPath.isNotBlank()) " · 改错了去这里找：${res.backupPath}" else ""
             changed()
         }
-        session.onFileChunk = { chunk -> onDownloadChunk(chunk) }
+        session.onFileChunk = onPage1 { chunk -> onDownloadChunk(chunk) }
         // 列目录失败要**明确显示** ✓（不能悄悄留个空列表 ✗ —— 那看起来像"目录是空的" ✗）
-        session.onProtocolError = { code, message ->
+        session.onProtocolError = onPage2 { code, message ->
             if (code == "E_AUTH") {
                 lastAuthError = message
                 changed()
@@ -346,45 +413,45 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                 changed()
             }
         }
-        session.onFileContent = { content ->
+        session.onFileContent = onPage1 { content ->
             fileContent = content
             fileReadError = ""
             changed()
         }
-        session.onFileSearchResult = { res ->
+        session.onFileSearchResult = onPage1 { res ->
             // 每次都是整份结果（不是增量）：搜的是"当前这个词"，旧候选没有意义
             fileSearchQuery = res.query
             filePaths = res.paths
             fileNames = res.names
             changed()
         }
-        session.onAcpTurnDone = { done ->
+        session.onAcpTurnDone = onPage1 { done ->
             acpLastStop = done.stopReason
             changed()
         }
-        session.onOutput = { pane ->
+        session.onOutput = onPage1 { pane: String ->
             terminal = stripAnsi(pane)
             changed()
         }
-        session.onScreenshot = { b64 ->
+        session.onScreenshot = onPage1 { b64: String ->
             screenshotUri = "data:image/png;base64,$b64"
             status = "截图已收到（${b64.length} 字符）"
             changed()
         }
-        session.onError = { message ->
+        session.onError = onPage1 { message ->
             status = message
             changed()
         }
-        session.onFileListResult = { res ->
+        session.onFileListResult = onPage1 { res ->
             fileListPath = res.path
             fileEntries = res.entries
             fileListTruncated = res.truncated
             fileListNote = dev.aircontrol.app.files.FileListText.summary(res.entries, res.truncated)
             changed()
         }
-        session.onUploadResult = { res ->
+        session.onUploadResult = onPage1 { res ->
             // ⚠️ 提示必须说**真的落盘数**与**真的落在哪** ✓ —— 用户最关心的就是这两件事 ✓；
-            // 执行端说失败时，把它的原因原样带出来 ✓（不要自己编一句"上传失败" ✗）。
+            // Server服务端说失败时，把它的原因原样带出来 ✓（不要自己编一句"上传失败" ✗）。
             uploadNote = if (res.ok) {
                 "已传到 ${res.savedPath}$uploadSeqLabel（${res.bytesWritten} 字节）"
             } else {
@@ -394,18 +461,31 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             // 队里还有就接着传 ✓（前一个成没成都继续：一个失败不该把后面几个全丢掉 ✗）
             nextUpload()
         }
-        session.onScreenStats = { fps, quality, sendMs ->
-            val text = dev.aircontrol.app.view.screenStatusText(fps, quality, sendMs)
+        session.onScreenStats = onPage3 { fps, quality, sendMs ->
+            // ⚠️⚠️ **档位名要单独取** ✗✓（2026-10-01 修 ✓，实测抓到的真 bug ✓）：
+            //   `quality` 是**服务端实际在用的 q** ✓，而**「省流」和「流畅」发的都是 `q=low`** ✓
+            //   ⇒ 光看它，那行字在两档下**长得一模一样** ✓ ——
+            //   **实测**：切到「流畅」，顶栏却写「省流…」✓ ⇒ **用户会以为点错了** ✗。
+            //   ⇒ **档位名从持久化那份读** ✓（**只有客户端知道用户点了哪个** ✓），
+            //     `quality` 留着判"是不是被服务端自动降了" ✓。
+            val savedLevel = dev.aircontrol.app.store.loadString(
+                dev.aircontrol.app.store.FLAG_SCREEN_QUALITY,
+                "",
+            )
+            val levelLabel = savedLevel
+                .takeIf { it.isNotBlank() }
+                ?.let { dev.aircontrol.app.view.ScreenQualityLevel.fromWire(it).label() }
+            val text = dev.aircontrol.app.view.screenStatusText(fps, quality, sendMs, levelLabel)
             if (text != screenStatus) {
                 screenStatus = text
                 changed()
             }
         }
-        session.onTraffic = { up, down, screen ->
+        session.onTraffic = onPage3 { up, down, screen ->
             traffic = Triple(up, down, screen)
             changed()
         }
-        session.onRtt = { rtt ->
+        session.onRtt = onPage1 { rtt ->
             // ⚠️ **不要写 status**：页面每次同步都会把 status 重算成
             // 「已连接」，写进去立刻被覆盖——用户只会看到闪一下然后没了，
             // 比不显示更糊涂。结果只落 lastRttMs，由「心跳」按钮自己显示。
@@ -441,16 +521,19 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * ⚠️ 攒齐之前**绝不写盘** —— 写一个半截文件比失败更糟：用户以为拿到了 ✗。
      * 攒的内存也有限（下载上限 32MB），不会失控。
      */
+    // ⚠️ `kotlin.io.encoding.Base64` 到 2.1.21 还是 **@ExperimentalEncodingApi** ✓ ——
+    //    这是**唯一**一处需要 opt-in 的地方 ✓（换掉 java.util.Base64 的代价 ✓）。
+    @OptIn(ExperimentalEncodingApi::class)
     private fun onDownloadChunk(chunk: FileChunk) {
-        val buf = downloadBuffer ?: java.io.ByteArrayOutputStream().also { downloadBuffer = it }
+        val buf = downloadBuffer ?: dev.aircontrol.app.files.ByteAccumulator().also { downloadBuffer = it }
         // ⚠️ **不能只看 `index == 0` 就清缓冲** ✗✓（2026-09-23 续传时发现的坑 ✓）：
         // 续传那一批的**首块 index 是 N > 0** ✓ —— 这时候清掉 = 把已经下好的前半截扔了 ✗，
         // 文件就少一截 ✓。只有"这次是从头下"（dlResuming == false）才清 ✓。
         if (chunk.index == 0 && !dlResuming) buf.reset()
-        val payload = runCatching { java.util.Base64.getDecoder().decode(chunk.dataBase64) }.getOrDefault(ByteArray(0))
+        val payload = runCatching { Base64.decode(chunk.dataBase64) }.getOrDefault(ByteArray(0))
         buf.write(payload)
         dlChunks = maxOf(dlChunks, chunk.index + 1)
-        dlBytes = buf.size().toLong()
+        dlBytes = buf.size.toLong()
         // 落盘 ✓（顺序是判据的一部分 ✓）：**先写字节** ✓、**再写"我写到哪了"** ✓ ——
         // 中间被杀掉只会少记 ✓（下次多下一两块 ✓ 无害 ✓）；反过来就会虚报 ✗ → 接错位置 ✗✗。
         val key = downloadName.ifBlank { chunk.path.substringAfterLast('/') }
@@ -476,7 +559,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         downloadName = chunk.path.substringAfterLast('/').substringAfterLast('\\')
         downloadTotal = chunk.totalBytes
         if (!chunk.eof) {
-            downloadNote = "正在下载… ${buf.size()} / ${chunk.totalBytes} 字节"
+            downloadNote = "正在下载… ${buf.size} / ${chunk.totalBytes} 字节"
             changed()
             return
         }
@@ -511,7 +594,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             if (dev.aircontrol.app.files.PartialDownload.canResumeFrom(persisted, path)) {
                 val restored = dev.aircontrol.app.files.PartialStore.read(key)
                 if (restored != null && restored.isNotEmpty() && persisted != null) {
-                    downloadBuffer = java.io.ByteArrayOutputStream().also { it.write(restored) }
+                    downloadBuffer = dev.aircontrol.app.files.ByteAccumulator().also { it.write(restored) }
                     dlChunks = persisted.chunks
                     dlBytes = restored.size.toLong()
                     dlPath = path
@@ -523,7 +606,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         // 它排在"从磁盘读回进度"**之后** ✓ —— 于是刚恢复的半截被**立刻清掉** ✗✗，
         // `fromChunk` 永远算出 0 ✓，而磁盘上那个 `.part` **还留着旧前缀** ✗ →
         // 下一次真续传就会把新内容接在旧内容后面 ✓ = **坏文件且不报错** ✗✗。
-        // （设备实测：第二次下载执行端打的是"下载："而不是"下载续传：" ✓，App 落盘从
+        // （设备实测：第二次下载Server服务端打的是"下载："而不是"下载续传：" ✓，App 落盘从
         //   `共 7864320` 接着涨 ✓ —— 两边的证据一起指向这里 ✓。）
         // 清不清空**只由下面 `plan2` 决定** ✓，别在这儿再清一次 ✓。
         //
@@ -585,7 +668,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 宿主选好了文件 → 真的发出去 ✓。
      *
      * ⚠️ 目标路径**就在工作目录根下、用原文件名** ✓ —— 界面上不多问一层 ✗；
-     * 落盘到底在哪儿，执行端会在结果里回 `savedPath` ✓，那条提示会写出来 ✓。
+     * 落盘到底在哪儿，Server服务端会在结果里回 `savedPath` ✓，那条提示会写出来 ✓。
      */
     /**
      * 待上传队列 ✓（一次可以选多个 ✓，**一个一个传** ✓）。
@@ -627,9 +710,9 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     }
 
     /**
-     * 把内容写回那台机器上的文件（**先备份再原子替换**，都在执行端做）。
+     * 把内容写回那台机器上的文件（**先备份再原子替换**，都在Server服务端做）。
      *
-     * 界面侧只负责把路径与文本送出去；**成功/失败的判断留给执行端** ——
+     * 界面侧只负责把路径与文本送出去；**成功/失败的判断留给Server服务端** ——
      * 手机上"看起来写成功了"是最危险的错觉 ✗。
      */
     fun fileWrite(path: String, text: String) {

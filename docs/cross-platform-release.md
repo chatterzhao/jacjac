@@ -163,7 +163,7 @@ scripts/publish-public.sh 0.2.0-rc1 --dir ~/ac-release-0.2.0-rc1 --dry-run
 scripts/publish-public.sh 0.2.0-rc1 --dir ~/ac-release-0.2.0-rc1
 ```
 
-### 4.5 核五条（**判据在对端，不在本地**）
+### 4.5 核五条（**判据在对方，不在本地**）
 
 ```bash
 # ① GitHub 附件齐不齐

@@ -2,14 +2,14 @@ package dev.aircontrol.daemon
 
 
 import dev.aircontrol.daemon.JavaExecutable
-import dev.aircontrol.client.protocol.AcpEvent
-import dev.aircontrol.client.protocol.AcpHistory
-import dev.aircontrol.client.protocol.AcpState
-import dev.aircontrol.client.protocol.AcpTurnDone
-import dev.aircontrol.client.protocol.AirMessage
-import dev.aircontrol.client.protocol.ApprovalRequest
-import dev.aircontrol.client.protocol.Agents
-import dev.aircontrol.client.protocol.Error
+import dev.aircontrol.app.protocol.AcpEvent
+import dev.aircontrol.app.protocol.AcpHistory
+import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.protocol.AcpTurnDone
+import dev.aircontrol.app.protocol.AirMessage
+import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.Agents
+import dev.aircontrol.app.protocol.Error
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.integration.AgentProvider
 import dev.aircontrol.daemon.integration.AgentSpec
@@ -84,6 +84,24 @@ class AcpWiringE2ETest {
         // 顺手清扫上一次跑测试留下的残留（不引入新的 before 注解 —— 这个仓库的测试
         // 只用 @AfterTest；而 startDaemon 是每个用例都必经的地方）
         sweepStaleAcpSessions()
+        // ⚠️⚠️ **实例状态目录也必须隔离** ✗✓（2026-09-30 修 —— 这是**真踩到**的 ✓✓）
+        //
+        // 下面那几个都老老实实传了 `sandbox` ✓（registry ✓ / devices ✓ / perm ✓），
+        // **唯独 ACP 会话存储漏了** ✗ —— 它走 `InstanceHome.path()` ✓
+        //（`Main.kt` 里 `AcpSessionStore(InstanceHome.path())` ✓），
+        // 而 `InstanceHome` 默认是 **`~/.aircontrol`** ✓ ⇒ 于是：
+        //
+        //   ① **污染用户真实状态** ✗✗：那个文件里被写进了 `sess-fake-1`（假 agent 的会话 id ✓）
+        //      —— 实测在用户家目录里抓到过 ✓。本文件开头那句
+        //      "临时目录：绝不让测试碰到用户真实的 `~/.aircontrol`" ✓ 当时**并没有做到** ✗。
+        //   ② **下一次跑测试必红** ✗✓：Server服务端启动时读到那个假 id ✓ → 拿它去 `session/load` ✓
+        //      → 假 agent 不认 ✓ → **等满 60 秒超时** ✗ → 才"退回新开" ✓
+        //      ⇒ 正好撞死用例自己那个 60 秒的 `awaitIn` ⇒ **4 条 ACP 用例整整齐齐全红** ✓✓
+        //      （实测日志：`[acp] session/load 没成（sess-fake-1）：等待 session/load 响应超时（60000ms）` ✓）。
+        //
+        // ⇒ `InstanceHome.set` 的注释写着"**必须在构造任何会落盘的东西之前调用**" ✓ ——
+        //   这里就是那个位置 ✓（在 `DaemonServer(...)` 之前 ✓）。
+        dev.aircontrol.daemon.InstanceHome.set(sandbox.toPath())
         val e = DaemonServer(
             port = 0,
             pin = PinCode(fixed = PIN),
@@ -219,8 +237,8 @@ class AcpWiringE2ETest {
     // ── ① 列表里能看到"这个智能体支持结构化" ──────────────────────────────────
 
     /**
-     * 手机要知道**哪些 CLI 能开转录视图** —— 而这个判断只能由执行端做
-     * （"验证过没有"是执行端的事实，手机无从验证）。所以 `Agents` 里带着 `acp`。
+     * 手机要知道**哪些 CLI 能开转录视图** —— 而这个判断只能由Server服务端做
+     * （"验证过没有"是Server服务端的事实，手机无从验证）。所以 `Agents` 里带着 `acp`。
      */
     @Test
     fun `智能体列表里带上了结构化能力`() = runWithSession { _, seen ->
@@ -249,13 +267,13 @@ class AcpWiringE2ETest {
         awaitIn(seen, "AcpHistory") { it as? AcpHistory }
     }
 
-    // ── ③ 一轮：事件边来边推 + 对端说的 stopReason ──────────────────────────
+    // ── ③ 一轮：事件边来边推 + Client客户端说的 stopReason ──────────────────────────
 
     /**
      * **这条是转录视图的核心。**
      *
      * 不是等一轮跑完才给结果，而是每来一块推一块 —— 这就是"像终端一样滚动"。
-     * 而且 `stopReason` 必须是**对端说的**（`end_turn`），不是我们猜的。
+     * 而且 `stopReason` 必须是**Client客户端说的**（`end_turn`），不是我们猜的。
      */
     @Test
     fun `一轮跑起来事件边来边推并且带回 stopReason`() = runWithSession { session, seen ->
@@ -274,7 +292,7 @@ class AcpWiringE2ETest {
         session.decideApproval(approval.id, allow = true)
 
         val done = awaitIn(seen, "AcpTurnDone") { it as? AcpTurnDone }
-        assertEquals("end_turn", done.stopReason, "stopReason 要是**对端说的**")
+        assertEquals("end_turn", done.stopReason, "stopReason 要是**Client客户端说的**")
 
         // 事件真的到了手机上，而且种类认得出来
         val events = seen.filterIsInstance<AcpEvent>()
@@ -322,7 +340,7 @@ class AcpWiringE2ETest {
     // ── ④ 拒绝也要真的走通 ──────────────────────────────────────────────────
 
     /**
-     * 审批这条链上有四段（ACP → AcpClient → ApprovalBroker → 手机 → 回对端）。
+     * 审批这条链上有四段（ACP → AcpClient → ApprovalBroker → 手机 → 回Client客户端）。
      * **拒绝**这条路最容易只做一半：用户点了拒绝，但 CLI 还在等我们的答复，
      * 界面上就是"卡住了"。
      */
@@ -352,22 +370,22 @@ class AcpWiringE2ETest {
     /**
      * ★ **agent 说不支持图片时，图要明确回绝、而不是默默丢掉** ✓✓。
      *
-     * 为什么要这条 ✓：执行端有两道门（界面一道 ✓、`handleAcpPrompt` 一道 ✓），
-     * 界面那道在 app 的测试里验了 ✓（`AcpImageRules` ✓）；这道**服务端的**门在这里验 ✓ ——
-     * 老客户端、或者有人直接发协议帧，都会走到它 ✓。
+     * 为什么要这条 ✓：Server服务端有两道门（界面一道 ✓、`handleAcpPrompt` 一道 ✓），
+     * 界面那道在 app 的测试里验了 ✓（`AcpImageRules` ✓）；这道**Server服务端的**门在这里验 ✓ ——
+     * 老版本 Client客户端、或者有人直接发协议帧，都会走到它 ✓。
      *
-     * 判据是**两边** ✓：客户端收到明确的 `E_NO_IMAGE` 错误 ✓，
+     * 判据是**两边** ✓：Client客户端收到明确的 `E_NO_IMAGE` 错误 ✓，
      * **而且**假 agent 那边**一条都没收到** ✓（它自己的记账文件不存在 ✓）——
      * 只验"我们回了错误"是不够的 ✗：图要是也偷偷发过去了，用户会以为"说没发，其实发了" ✓。
      */
     @Test
     fun `agent 不支持图片时明确回绝，而且图一张都没发过去`() = runWithSession(spec = fakeAgentSpec(noImage = true)) { session, seen ->
         val promptFile = File(sandbox, "fake-acp-prompt.txt")
-        // 按**命令**打开（执行端就是这么匹配的 ✓）—— env 已经配在上面的 spec 里了 ✓：
+        // 按**命令**打开（Server服务端就是这么匹配的 ✓）—— env 已经配在上面的 spec 里了 ✓：
         // 让假 agent 自己报"不支持图片" ✓ + 记账（这次它**不该**有任何记录 ✓）
         session.openAgent(fakeAgentSpec(noImage = true, promptFile = promptFile).command)
         awaitIn(seen, "会话就绪") { (it as? AcpState)?.takeIf { st -> st.sessionId != null } }
-        session.acpPrompt("看看这张", listOf(dev.aircontrol.client.protocol.AcpImage(dataBase64 = "AAAA", mimeType = "image/png")))
+        session.acpPrompt("看看这张", listOf(dev.aircontrol.app.protocol.AcpImage(dataBase64 = "AAAA", mimeType = "image/png")))
         val err = awaitIn(seen, "E_NO_IMAGE") { (it as? Error)?.takeIf { e -> e.code == "E_NO_IMAGE" } }
         assertTrue(err.message.isNotBlank(), "错误要带一句人话（说清是哪个 CLI 不支持、以及还能怎么做）：${err.message}")
         assertTrue(err.message.contains("图片"), "要说清「图片没发出去」：${err.message}")

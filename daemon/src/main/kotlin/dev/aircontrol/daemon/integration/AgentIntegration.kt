@@ -24,7 +24,7 @@ enum class AgentIntegration(
 
     /**
      * L4：PTY + tmux 兜底。任意 CLI 可用，但审批只能靠往终端注入按键，
-     * 手机端无法呈现可点的批准入口。
+     * Client客户端无法呈现可点的批准入口。
      */
     PTY("pty", ApprovalMode.KEYSTROKE, CostMode.NONE),
     ;
@@ -37,6 +37,8 @@ enum class AgentIntegration(
         host = localHostName(),
         desktop = hasDesktop(),
         screenBlank = dev.aircontrol.daemon.screenshot.ScreenCapture.blankDetected,
+        // ⭐ 配上"为什么" ✓（2026-10-01 加 ✓）—— 见 Capabilities.screenBlankReason 的注释 ✓。
+        screenBlankReason = dev.aircontrol.daemon.screenshot.ScreenCapture.blankReason,
         tmux = hasTmux(),
     )
 
@@ -56,7 +58,7 @@ enum class AgentIntegration(
      * ⚠️⚠️ **但不能裸写 `tmux`** ✗✓（2026-09-26 修 ✓，用户指正 ✓）：
      * ① 我们**自己装的那份在托管目录里**（`~/.aircontrol/bin/tmux.exe` ✓），
      *    裸写 PATH 上的 `tmux` **看不见它** ✗ → 手机会一直挂着
-     *    「执行端没有 tmux」的提示 ✓，而执行端那边**会话管理明明是好的** ✓✓
+     *    「Server服务端没有 tmux」的提示 ✓，而Server服务端那边**会话管理明明是好的** ✓✓
      *    （真机实测就是这么对不上的 ✗）；
      * ② Windows 上那个东西叫 **psmux** ✓（tmux 本身没有 Windows 版 ✓）——
      *    名字与查找顺序都在 [Tmux.executable] 里一处说了算 ✓。
@@ -64,7 +66,7 @@ enum class AgentIntegration(
     private fun hasTmux(): Boolean =
         runCatching {
             // ⚠️ **别用裸 `tmux`** ✗✓（2026-09-26 修，用户实测"有 tmux 却提示没有" ✓）：
-            // 裸名字走的是**执行端自己的 PATH** ✗ —— 被 launchd/ssh 拉起时那个 PATH 很窄 ✓，
+            // 裸名字走的是**Server服务端自己的 PATH** ✗ —— 被 launchd/ssh 拉起时那个 PATH 很窄 ✓，
             // 于是"装了也说没有" ✓。改用项目自己的解析器 ✓（它现在也会补查 Homebrew 等位置 ✓）。
             val exe = dev.aircontrol.daemon.terminal.Tmux.executable(
                 java.nio.file.Path.of(System.getProperty("user.home")),

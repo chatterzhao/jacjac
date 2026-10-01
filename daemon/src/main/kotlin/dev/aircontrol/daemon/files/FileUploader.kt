@@ -19,7 +19,7 @@ import java.util.Base64
  * | **先写 `.part`，齐了再改名** ✓ | 传一半断了，目标机器上留一个**看起来完整**的半截文件 ✗（用户以为传成功了 ✗） |
  * | **落盘字节数必须等于声明值** ✓ | 少一块也改名的话，文件是坏的而没人知道 ✗ |
  * | **路径不许逃出工作目录** ✓ | 名字来自手机 ✗，`../../.ssh/authorized_keys` 能写到不该写的地方 ✗ |
- * | **有大小上限** ✓ | 手机端一个 bug 就能把对端磁盘写满 ✗ |
+ * | **有大小上限** ✓ | Client客户端一个 bug 就能把Client客户端磁盘写满 ✗ |
  * | **目标目录不存在就报错** ✗→✓（不自动造） | 打错一个字就默默造出一串目录，用户找不到文件 ✗ |
  *
  * 纯逻辑 + 内存里攒块 ✓（上传的都是小文件；大文件该走别的通道 ✓），所以能单测 ✓。
@@ -97,7 +97,7 @@ object FileUploader {
         val canonical = runCatching { f.canonicalFile }.getOrNull() ?: return null to "路径不合法"
         val cwdCanonical = runCatching { cwdFile.canonicalFile }.getOrNull() ?: cwdFile
         // ⚠️ 只允许写到工作目录里面 ✓ —— 上传是"把东西放到我这台机器上" ✓，
-        // 但**放到哪儿**不能由对端随口说一个绝对路径决定 ✗。
+        // 但**放到哪儿**不能由Client客户端随口说一个绝对路径决定 ✗。
         if (!canonical.path.startsWith(cwdCanonical.path + File.separator)) {
             return null to "只能传到工作目录里（$cwdCanonical）"
         }

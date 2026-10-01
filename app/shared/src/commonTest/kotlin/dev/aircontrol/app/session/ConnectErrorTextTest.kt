@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * 「执行端那句 error → 给人看的话」的用例 ✓（2026-09-29 ③ ✓）。
+ * 「Server服务端那句 error → 给人看的话」的用例 ✓（2026-09-29 ③ ✓）。
  *
  * ⚠️ 旧的实现**根本没有 E_NOT_TRUSTED 这一支** ✗（全仓只在注释里出现过 ✓）
  * ⇒ 用户遇到"没人在电脑上确认"时屏幕上什么都没有 ✓ —— 第 1 条用例就是钉这个 ✓。
@@ -27,7 +27,7 @@ class ConnectErrorTextTest {
     }
 
     @Test
-    fun `不认识的码不要吞掉执行端原话`() {
+    fun `不认识的码不要吞掉Server服务端原话`() {
         assertEquals("端口不通", connectErrorText("E_WHATEVER", "端口不通"))
         assertTrue(connectErrorText("E_WHATEVER", "").contains("E_WHATEVER"))
     }

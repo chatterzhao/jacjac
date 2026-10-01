@@ -40,7 +40,7 @@ JNA 的 `Union` 在没设类型时，**写出去的是整块零** ✗ →
 
 **证据链**（都可复查 ✓）：
 1. 注入一次点击 → 从**另一个进程**读 `GetCursorPos`：**纹丝不动** ✗（`1132,568 → 1132,568` ✓）
-2. 执行端日志一切正常 ✓（`/screen 点击 归一化=(0.1, 0.9) → 屏幕点=(136, 691)` ✓）、不报任何失败 ✓
+2. Server服务端日志一切正常 ✓（`/screen 点击 归一化=(0.1, 0.9) → 屏幕点=(136, 691)` ✓）、不报任何失败 ✓
 3. **对照实验**（`scripts/win/injecttest.ps1` ✓）：同样上下文（计划任务 `/it` / 会话 3 ✓）里
    **裸调** `SendInput` → `WINSTATION=WinSta0` ✓ `CURSOR 600,402 → 207,685` ✓✓ **光标真的动了** ✓
    → 所以**不是** UIPI / 桌面 / 窗口站 / 启动方式 ✗，是**我们这条调用链** ✗
@@ -57,10 +57,10 @@ JNA 的 `Union` 在没设类型时，**写出去的是整块零** ✗ →
 |---|---|---|
 | 编码乱码已修 | 「中」编成 `D6 D0`（GBK）而非 `E4 B8 AD` | `scripts/check-all.sh`；`ConsoleOutput` 的单测 |
 | 防火墙不再拦 | 停用了 4 条 Block 规则、加了 TCP 18080 允许 | `Get-NetFirewallRule -Direction Inbound -Action Block` |
-| GDI 采集可用 | `采集=Windows GDI（StretchBlt ✓）`；193 进 / 193 出 | 执行端日志的 `GDI #n 进/出` |
+| GDI 采集可用 | `采集=Windows GDI（StretchBlt ✓）`；193 进 / 193 出 | Server服务端日志的 `GDI #n 进/出` |
 | 采集不再假超时 | 「挂住了」从 123 次 → **0 次** | 日志里搜「超过 20 秒」 |
-| 终端能出提示符 | 手机上看到 `PS C:\Users\chatterzhao\Desktop\ac>` | 客户端终端页 |
-| 按键通路能通 | `/screen 按键 TAB`、`/screen 按键组合 ctrl+c` | 执行端日志 |
+| 终端能出提示符 | 手机上看到 `PS C:\Users\chatterzhao\Desktop\ac>` | Client客户端终端页 |
+| 按键通路能通 | `/screen 按键 TAB`、`/screen 按键组合 ctrl+c` | Server服务端日志 |
 | 记事本自读 | `TEXT=[SCRIPTMARK]`（真的读出来了 ✓） | `scripts/win/nptext.ps1` |
 | 桌面就是输入桌面 | `桌面=**Default** ✓（就是输入桌面 ✓）；窗口站=WinSta0 ✓` | `/screen attach` 那行 |
 
@@ -84,7 +84,7 @@ JNA 的 `Union` 在没设类型时，**写出去的是整块零** ✗ →
 
 | 工具 | 干什么 |
 |---|---|
-| `scripts/acws.py` | **纯标准库**的 `/screen` 客户端 ✓（没有手机/模拟器时驱动执行端 ✓） |
+| `scripts/acws.py` | **纯标准库**的 `/screen` Client客户端 ✓（没有手机/模拟器时驱动Server服务端 ✓） |
 | `scripts/win/nptext.ps1` | **读记事本自己的文本** ✓（`WM_GETTEXT` ✓，不依赖焦点/剪贴板 ✓）—— 那条判据的判据器 ✓ |
 | `scripts/win/injecttest.ps1` | **同上下文的裸调 `SendInput` 对照实验** ✓（分"环境"还是"我们" ✓） |
 | `daemon.bat --inject-probe` | **五种写法自二分** ✓：一次运行看出哪种能让光标真的动 ✓ |
@@ -302,7 +302,7 @@ bash scripts/check-all.sh
 
 ```
 我 ✓：  // ⚠️ 别用裸 tmux ✗✓（2026-09-26 修，用户实测"有 tmux 却提示没有"✓）：
-        // 裸名字走的是【执行端自己的 PATH】✗ —— 被 launchd/ssh 拉起时那个 PATH 很窄 ✓，
+        // 裸名字走的是【Server服务端自己的 PATH】✗ —— 被 launchd/ssh 拉起时那个 PATH 很窄 ✓，
         // 于是"装了也说没有"✓。改用项目自己的解析器 ✓（它现在也会补查 Homebrew 等位置 ✓）。
         val exe = Tmux.executable(Path.of(System.getProperty("user.home"))) ?: return false
 对方 ✓：  val bin = Tmux.executable() ?: return false
@@ -447,14 +447,14 @@ base ⇒ fun connect(endpoint: String)
 #### 第 9 块 `Main.kt` 行~1694：典型的**各加各的** ⇒ 两个都要
 
 ```
-我 ✓：  // ⭐ 客户端主动来要状态：执行端 attach 时推的那帧能力状态，可能早于客户端读取循环就绪 ⇒ 丢了
+我 ✓：  // ⭐ Client客户端主动来要状态：Server服务端 attach 时推的那帧能力状态，可能早于Client客户端读取循环就绪 ⇒ 丢了
         // ⇒ App 的 canClick 恒为 false ⇒ 触摸被 onTouchEvent 第一道门吞掉
-        // ⇒ 客户端补发 {"type":"state?"} ⇒ 这里顺手再推一次，彻底绕开时序
+        // ⇒ Client客户端补发 {"type":"state?"} ⇒ 这里顺手再推一次，彻底绕开时序
         if (text.contains("state?")) runCatching { sendScreenState() }
         handleScreenControl(text, streamer)
 
 对方 ✓：// ⚠️⚠️ 单帧处理失败不能带走整条通道：循环里一抛异常，后面的输入帧就全丢
-        // 表症是"点一下还能用、之后点哪儿都没反应"，而且两端都不报错
+        // 表症是"点一下还能用、之后点哪儿都没反应"，而且两边都不报错
         runCatching { handleScreenControl(text, streamer) }
             .onFailure { println("[daemon] /screen 控制帧处理失败（通道继续，这一帧丢掉）：$it") }
 ```

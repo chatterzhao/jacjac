@@ -1,14 +1,14 @@
 package dev.aircontrol.client.session
 
-import dev.aircontrol.client.protocol.AirMessage
-import dev.aircontrol.client.protocol.Error as ProtocolError
-import dev.aircontrol.client.protocol.Hello
-import dev.aircontrol.client.protocol.Output
-import dev.aircontrol.client.protocol.Ping
-import dev.aircontrol.client.protocol.Pong
-import dev.aircontrol.client.protocol.Prompt
-import dev.aircontrol.client.protocol.Screenshot
-import dev.aircontrol.client.protocol.ScreenshotReq
+import dev.aircontrol.app.protocol.AirMessage
+import dev.aircontrol.app.protocol.Error as ProtocolError
+import dev.aircontrol.app.protocol.Hello
+import dev.aircontrol.app.protocol.Output
+import dev.aircontrol.app.protocol.Ping
+import dev.aircontrol.app.protocol.Pong
+import dev.aircontrol.app.protocol.Prompt
+import dev.aircontrol.app.protocol.Screenshot
+import dev.aircontrol.app.protocol.ScreenshotReq
 import io.ktor.server.application.install
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer

@@ -29,12 +29,12 @@ import kotlin.test.assertTrue
  *
  * 「我们这端是管道」这句话在 ACP 上的落点就是这一个类。它的每一个错都不是崩溃、
  * 而是**沉默的行为不对**：批准了没生效、事件收不全、agent 找不到文件。
- * 所以断言全部打在**对端真的收到了什么**上 —— 假 agent 把收到的答复原样落盘，
+ * 所以断言全部打在**Client客户端真的收到了什么**上 —— 假 agent 把收到的答复原样落盘，
  * 我们读那个文件。只验"我们这边函数返回了 true"是没有意义的。
  *
  * | 断言的对象 | 为什么它最容易错 |
  * |---|---|
- * | 审批答复**真的回到对端** | 只验本地返回值 = 只验了一半 |
+ * | 审批答复**真的回到Client客户端** | 只验本地返回值 = 只验了一半 |
  * | 选项是 **agent 给的**，不能硬编码 `allow_once` | 硬编码 = "点了批准但没反应" |
  * | 没人决定 → `cancelled`，**不替 CLI 裁决** | 替他决定就是越过了管道边界 |
  * | 畸形报文**打不垮** transcript | 抛一次就静默停更，最难查 |
@@ -155,7 +155,7 @@ class AcpSessionTest {
                 "读不出来就该是 null",
             )
 
-            // 斜杠命令表也要留下（手机端做命令面板）
+            // 斜杠命令表也要留下（Client客户端做命令面板）
             assertEquals(listOf("review"), session.commands.map { it.name })
         }
 
@@ -189,14 +189,14 @@ class AcpSessionTest {
      * **整件事的重点。**
      *
      * 审批是**它反过来问我们**。验两件事：① 请求本身收到了、且带够信息给人看；
-     * ② **我们的答复真的回到了对端** —— 靠假 agent 落盘作证。
+     * ② **我们的答复真的回到了Client客户端** —— 靠假 agent 落盘作证。
      */
     /**
      * ★ **「传图」那条的判据** ✓✓：图要真的到 agent 手里 ✓ ——
      * 而且判据是**它自己记的账** ✓（`FAKE_ACP_PROMPT_FILE` ✓），
      * 不是我们这边"发出去了" ✗（这个项目在"看起来成功了"上吃过太多次亏 ✓）。
      *
-     * 这条链在 2026-09-24 摸清时是：协议有了 `AcpPrompt.images` ✓、执行端按能力位把关并映射成
+     * 这条链在 2026-09-24 摸清时是：协议有了 `AcpPrompt.images` ✓、Server服务端按能力位把关并映射成
      * `AcpPromptImage` ✓、app 侧界面也有「图片」入口 ✓ —— **但整条链没有测试** ✗。
      * 这一条补的就是它最要紧的那一半 ✓。
      */
@@ -219,7 +219,7 @@ class AcpSessionTest {
     }
 
     @Test
-    fun `审批请求能收到而且答复真的回到了对端`() = tempFile { permissionFile ->
+    fun `审批请求能收到而且答复真的回到了Client客户端`() = tempFile { permissionFile ->
         val seen = CopyOnWriteArrayList<AcpApproval>()
         val answer = withSession(
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to permissionFile.absolutePath),
@@ -249,7 +249,7 @@ class AcpSessionTest {
             "选项要原样带给界面：" + approval.options,
         )
 
-        assertNotNull(answer, "对端没收到我们的答复（文件都没建）")
+        assertNotNull(answer, "Client客户端没收到我们的答复（文件都没建）")
         assertTrue(answer.contains("\"outcome\":\"selected\""), "答复形状不对：$answer")
         assertTrue(answer.contains("opt-0-allow_once"), "答复的 optionId 不对：$answer")
     }
@@ -257,7 +257,7 @@ class AcpSessionTest {
     /**
      * **agent 只给 `allow_always` / `reject_always` 时，不能硬编码 `allow_once`。**
      *
-     * 选项是 **agent 给的**。硬编码一个它没提供的 optionId，对端会当非法响应 ——
+     * 选项是 **agent 给的**。硬编码一个它没提供的 optionId，Client客户端会当非法响应 ——
      * 现场表现就是"点了批准，什么都没发生"，而错误信息在别人的 CLI 里。
      */
     @Test
@@ -309,7 +309,7 @@ class AcpSessionTest {
             session.prompt("没人管")
             f.takeIf { it.exists() }?.readText()
         }
-        assertNotNull(answer, "对端必须收到答复 —— 不回它就一直等，界面就挂住了")
+        assertNotNull(answer, "Client客户端必须收到答复 —— 不回它就一直等，界面就挂住了")
         assertTrue(answer.contains("\"outcome\":\"cancelled\""), "应当是 cancelled：$answer")
         assertTrue(!answer.contains("allow"), "没人决定时绝不能替它批：$answer")
     }
@@ -367,7 +367,7 @@ class AcpSessionTest {
     /**
      * **`clientCapabilities.fs` 必须存在，但值给 `false`。**
      *
-     * ACP 默认假设客户端（编辑器）提供工作环境：`fs/read_text_file`、
+     * ACP 默认假设Client客户端（编辑器）提供工作环境：`fs/read_text_file`、
      * `fs/write_text_file` 都是 **agent 反过来要求我们**读宿主文件。
      * 接受它等于新增一个信任面。而我们不是编辑器 —— agent 自己有磁盘工具。
      *
@@ -482,7 +482,7 @@ class AcpSessionTest {
      * **`terminal` 型的登录方式禁止走 `authenticate`。**
      *
      * 官方原文：terminal 型「the client MUST NOT pass this method to `authenticate`」——
-     * 客户端要另起一个交互式进程。传过去对端会拒，而现场表现是"点了登录没反应"。
+     * Client客户端要另起一个交互式进程。传过去Client客户端会拒，而现场表现是"点了登录没反应"。
      * 所以在我们这端就拦掉，错得越早越清楚。
      */
     @Test

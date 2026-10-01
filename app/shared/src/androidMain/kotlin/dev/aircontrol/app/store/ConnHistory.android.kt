@@ -14,9 +14,11 @@ import dev.aircontrol.app.notify.AirAndroidContext
  * 分隔符不会出现在值里。
  */
 private const val PREF_NAME = "aircontrol_connections"
-private const val KEY_HISTORY = "history"
-private const val FIELD_SEP = '\t'
-private const val LINE_SEP = '\n'
+/*
+ * ⚠️ **键名与分隔符都移到 commonMain 了** ✓✓（见 `encodeConnHistory` 的 KDoc ✓）——
+ * 原来两端各留一份 ✗，一旦写歪就是"**静默丢历史**"✗（最难查的那种 ✓）。
+ */
+private const val KEY_HISTORY = CONN_HISTORY_KEY
 
 actual fun loadConnHistory(): List<ConnEntry> {
     val context = AirAndroidContext.require() ?: return emptyList()
@@ -29,11 +31,8 @@ actual fun loadConnHistory(): List<ConnEntry> {
 
 actual fun saveConnHistory(entries: List<ConnEntry>) {
     val context = AirAndroidContext.require() ?: return
-    val raw = entries.take(MAX_CONN_HISTORY)
-        .joinToString(LINE_SEP.toString()) {
-            listOf(it.host, it.port.toString(), it.pin, it.lastUsedMs.toString(), it.fp)
-                .joinToString(FIELD_SEP.toString())
-        }
+    // 编码在**共享层** ✓（原来两端各写一遍 ✗ —— 见 encodeConnHistory ✓）
+    val raw = encodeConnHistory(entries)
     // 写失败就失败：缓存是便利，不该拖垮连接流程
     runCatching {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -102,7 +101,7 @@ actual fun loadOrCreateDeviceId(): String {
  * （应用沙箱 + `allowBackup="false"`，云备份和别的应用都拿不到）。
  *
  * 它确实比 PIN 更值钱（长期有效），但它也**更长、不可枚举**，
- * 而且撤销只要在执行端删掉记录或手机上手工断一次。
+ * 而且撤销只要在Server服务端删掉记录或手机上手工断一次。
  * 要更强的话下一步是把整个 prefs 用 Keystore 加一层——那是独立的活。
  */
 actual fun loadDeviceToken(key: String): String {
@@ -121,6 +120,20 @@ actual fun loadFlag(key: String, default: Boolean): Boolean {
     return runCatching {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getBoolean(key, default)
     }.getOrDefault(default)
+}
+
+actual fun loadString(key: String, default: String): String {
+    val context = AirAndroidContext.require() ?: return default
+    return runCatching {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getString(key, default) ?: default
+    }.getOrDefault(default)
+}
+
+actual fun saveString(key: String, value: String) {
+    val context = AirAndroidContext.require() ?: return
+    runCatching {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putString(key, value).apply()
+    }
 }
 
 actual fun saveFlag(key: String, value: Boolean) {

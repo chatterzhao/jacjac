@@ -35,7 +35,7 @@ data class ConnEntry(
     val pin: String,
     val lastUsedMs: Long = 0L,
     /**
-     * 设备令牌：首次用连接码配对成功后，服务端发回来的**长随机串**。
+     * 设备令牌：首次用连接码配对成功后，Server服务端发回来的**长随机串**。
      *
      * 带着它重连就**不用再输连接码**——网络抖动导致的重连对用户完全无感。
      * 「手工断开」时会把它清掉（等于撤销授权），下次要新的连接码。
@@ -46,7 +46,7 @@ data class ConnEntry(
     val deviceToken: String = "",
 
     /**
-     * 服务端证书的 SHA-256 指纹（连接串里的 `fp`）。空 = 这条是明文连接。
+     * Server服务端证书的 SHA-256 指纹（连接串里的 `fp`）。空 = 这条是明文连接。
      *
      * **存下来是必须的**：每次重连都要拿它固定证书 —— 只在配对那一次校验，
      * 之后不校验的话，中间人只要等你重连就赢了。
@@ -83,10 +83,49 @@ const val MAX_CONN_HISTORY = 8
  *
  * 而**令牌其实好好地存在别处** ✓ —— 真机实测：拿那个令牌直接连（不带任何连接码）
  * 能一路 Ready（`PairingSurvivesRestartTest` ✓）。也就是说：
- * **服务端那边根本不需要重新配对，是界面上把人劝去重新配对了** ✗。
+ * **Server服务端那边根本不需要重新配对，是界面上把人劝去重新配对了** ✗。
  *
  * [tokenOf] 由平台侧提供（读 SharedPreferences）；纯函数拿它当参数，于是这段逻辑可测 ✓。
  */
+/**
+ * **编码**（与 [parseConnHistory] 成对 ✓）—— ⚠️ **必须在 commonMain** ✗✓。
+ *
+ * ## 为什么（2026-09-30 改 ✓，用户点出的架构问题 ✓）
+ *
+ * 这一段原来**两端各写一遍** ✗（`ConnHistory.android.kt` 与 `ConnHistory.ios.kt` 里
+ * 逐字相同的 `joinToString` ✓，连 `FIELD_SEP`/`LINE_SEP` 都各定义一份 ✗）——
+ * 而它**不含任何平台类型** ✗（纯字符串拼接 ✓）⇒ 按 Kuikly 的规矩
+ *「**不含 UIKit / Android View 的代码不该待在原生侧**」✓ ⇒ 它就该在这儿 ✓✓。
+ *
+ * ⚠️ 两份实现的**真实风险不是"多写几行"** ✗，而是**改字段时只改一边** ✗✓：
+ * 两端写出的格式一旦不一致 ✓，**同一份历史在换端/同步时就读不出来** ✓
+ *（而 [parseConnHistory] 是"坏行跳过" ✓ ⇒ 表现是**静默丢历史** ✗，最难查 ✓）。
+ * 有往返测试钉住 ✓（`ConnHistoryRoundTripTest` ✓）。
+ *
+ * ⚠️ **字段顺序与分隔符是磁盘格式** ✗✓ —— 改了就读不出老数据 ✓
+ *（第 5 列 `fp` 是后加的 ✓，靠 [parseConnHistory] 里的 `getOrNull(4)` 兼容老文件 ✓）。
+ */
+internal fun encodeConnHistory(entries: List<ConnEntry>): String =
+    entries.take(MAX_CONN_HISTORY)
+        .joinToString(CONN_LINE_SEP.toString()) {
+            listOf(it.host, it.port.toString(), it.pin, it.lastUsedMs.toString(), it.fp)
+                .joinToString(CONN_FIELD_SEP.toString())
+        }
+
+/** 字段分隔符（**磁盘格式** ✓，两端共用一份 ✗✓）。 */
+private const val CONN_FIELD_SEP = '\t'
+
+/** 条目分隔符（同上 ✓）。 */
+private const val CONN_LINE_SEP = '\n'
+
+/**
+ * 历史在平台存储里的**键名** ✓ —— 两端共用一份 ✗✓。
+ *
+ * ⚠️ **必须一样** ✗：Android 落 `SharedPreferences` ✓、iOS 落 `NSUserDefaults` ✓，
+ * 但键名不同就等于**换端后历史全丢** ✓（第 5 列那种"静默丢数据"最难查 ✓）。
+ */
+internal const val CONN_HISTORY_KEY = "history"
+
 internal fun parseConnHistory(raw: String, tokenOf: (String, Int) -> String): List<ConnEntry> =
     raw.lineSequence()
         .mapNotNull { line ->
@@ -123,7 +162,7 @@ expect fun nowMs(): Long
 /**
  * 本机这个 App 安装的**稳定标识**。
  *
- * 首次调用时随机生成一次并持久化，之后一直是同一个——服务端靠它把
+ * 首次调用时随机生成一次并持久化，之后一直是同一个——Server服务端靠它把
  * 「设备令牌」绑到具体一台手机上。
  *
  * 为什么不用 Android ID / IMEI 之类：那些是**平台标识**，会跨 App 泄露用户信息，
@@ -135,13 +174,13 @@ expect fun nowMs(): Long
  *
  * ## 为什么要有它
  *
- * 执行端在"有新设备想连"时会打一句审批提示，**操作员就是照那一行按 y 的**。
- * 而原来客户端报的名字是 `aircontrol-<执行端地址>` ——
+ * Server服务端在"有新设备想连"时会打一句审批提示，**操作员就是照那一行按 y 的**。
+ * 而原来Client客户端报的名字是 `aircontrol-<Server服务端地址>` ——
  * 于是提示长这样（真机实测，连一台 Windows）：
  *
  *     设备「aircontrol-100.98.221.122:8080」想连接（来自 <这台 Mac 的主机名>）
  *
- * **两处都对不上"是哪台手机"**：那串地址是**执行端自己**的；"来自"那串是
+ * **两处都对不上"是哪台手机"**：那串地址是**Server服务端自己**的；"来自"那串是
  * **中间那台机器**的（手机流量经它 NAT 出去）。两台手机从同一个网络连过来，
  * 在提示里就**长得一模一样** —— 而这个决定本来该基于信息。
  *
@@ -185,11 +224,56 @@ expect fun loadFlag(key: String, default: Boolean = false): Boolean
 
 expect fun saveFlag(key: String, value: Boolean)
 
+/**
+ * **存一个字符串偏好** ✓✓（2026-10-01 加 ✓ —— 画质三档要用 ✓）。
+ *
+ * ⚠️ **为什么不在布尔上打补丁** ✗✓：三档是**三个值** ✓ ——
+ * 用两个布尔拼（"省流吗" ＋ "流畅吗" ✓）会**允许"两个都是 true"这种非法状态** ✗，
+ * 而**非法状态迟早会出现** ✓（改代码的人不会记得那条隐含约束 ✓）。
+ * ⇒ **一个键存一个值** ✓，**非法状态根本表示不出来** ✓。
+ *
+ * ⚠️ **认不出的值由调用方兜底** ✗✓（这里只管存取 ✓）——
+ * 见 [dev.aircontrol.app.view.ScreenQualityLevel.fromWire] 的"保守方向" ✓。
+ *
+ * @param default 没设过时回什么 ✓（**字符串没有"分不清"的问题** ✓：
+ *   `NSUserDefaults.stringForKey` 与 `SharedPreferences.getString` 对不存在的键都回 null ✓）。
+ */
+expect fun loadString(key: String, default: String): String
+
+/** 见 [loadString] ✓。 */
+expect fun saveString(key: String, value: String)
+
 /** 省流量模式在存储里的键。 */
 const val FLAG_SCREEN_THRIFT: String = "screen-thrift"
 
+/**
+ * ⭐ **屏幕画质三档** ✓✓（2026-10-01 加 ✓ —— 用户提的 ✓，见 `ScreenQualityLevel`）。
+ *
+ * ⚠️ **[FLAG_SCREEN_THRIFT] 是它的前身** ✗✓（老版本只有一个布尔 ✓）——
+ * 迁移规矩见 `ScreenQualityLevel.fromLegacyThrift` ✓：
+ * **"省过流"的老用户继续省流** ✓，**没省过的回原画** ✓
+ *（**不是"都变省流"** ✗ —— 那会让另一批用户的画面莫名其妙变糊 ✓）。
+ */
+const val FLAG_SCREEN_QUALITY: String = "screen-quality"
+
 /** ⭐ 屏幕视图的**输入模式**：true = 光标模式（手指当触控板 ✓），false = 触摸模式（点哪点哪 ✓）。见 docs/input-ux.md ✓ */
 const val FLAG_SCREEN_CURSOR: String = "screen_cursor_mode"
+
+/**
+ * ⭐ **画面放大到铺满**（而不是缩到装得下）✓✓（2026-09-30 加 ✓ —— 治"点不动" ✓）。
+ *
+ * 持久化 ✓：和 [FLAG_SCREEN_CURSOR] / [FLAG_SCREEN_THRIFT] 同一条规矩 ✓ ——
+ * **竖屏手机看横屏远端是常态** ✓，用户不该每次开 App 重按一遍 ✓。
+ */
+const val FLAG_SCREEN_FILL: String = "screen_fill"
+
+/**
+ * ⭐ **原始尺寸（1:1）那一档** ✓（2026-09-30 加 ✓ —— 适配的第三档 ✓）。
+ *
+ * 和 [FLAG_SCREEN_FILL] 一样持久化 ✓（**"我要看清楚字"是个长期偏好** ✓）；
+ * ⚠️ 但**滚动位置【不】持久化** ✗✓（那是临时位置 ✓，见 `screenOffX` 的注释 ✓）。
+ */
+const val FLAG_SCREEN_ORIGINAL: String = "screen_original"
 
 /**
  * 这条历史**还需不需要一个新的连接码**。
@@ -207,6 +291,40 @@ const val FLAG_SCREEN_CURSOR: String = "screen_cursor_mode"
  * KDoc）→ 界面对**已配对**的设备说"连接码已失效，请修改后连接" ✗。修好之后这条判据
  * 才真的有用 —— 所以它必须有测试（`ConnHistoryTest`）。
  */
+/**
+ * 把**磁盘上刚拿到的令牌**补进一份内存里的历史 ✓（2026-09-30 加 ✓）。
+ *
+ * ## 它治的是什么病 ✗✓
+ *
+ * 历史只在启动时读一次 ✓ —— 而**首次配对**发生在那之后 ✓：
+ * 读的时候还没有令牌 ✗ ⇒ 内存里那条 `deviceToken` 是空串 ✓
+ * ⇒ [needsNewCode] 一直是 true ✗ ⇒ 列表那行**永远**写「连接码已失效，请修改后连接」✓、
+ * 按钮**永远**是「填新码」✓ —— **而配对其实成功了** ✓、令牌也落盘了 ✓。
+ * 表现就是"明明连上了，界面却说码失效"✗，**下次启动才自愈** ✗✓。
+ *
+ * ## 规矩（**两条，都是"只补不删"** ✓）
+ *
+ * - **只做「空 → 有」** ✓：撤销令牌走的是别的路 ✓（手工断开 / `disconnectDevice` ✓），
+ *   要是这里也跟着清，会把"刚断开"和"还没配对"混成一件事 ✗；
+ * - **不碰已有的令牌** ✓：内存里那个可能比磁盘上的**新** ✓（刚配对完、还没落盘完 ✓），
+ *   拿旧的盖新的就白丢了 ✓。
+ *
+ * ⚠️ 它是**纯函数** ✓（进表出表 ✓）—— 所以能单测 ✓（见 `ConnHistoryTest` ✓）。
+ * 一开始这段是写在页面里的私有方法 ✗，**测不到** ✓ —— 挪下来才符合本仓那条
+ * "行为改动必须有测试" ✓。
+ *
+ * @param entries 内存里那份历史 ✓
+ * @param freshTokens 磁盘上那份（`key -> ConnEntry` ✓，通常来自 [parseConnHistory] ✓）
+ */
+internal fun mergeDeviceTokens(
+    entries: List<ConnEntry>,
+    freshTokens: Map<String, ConnEntry>,
+): List<ConnEntry> = entries.map { cur ->
+    if (cur.deviceToken.isNotBlank()) return@map cur          // 已有的不动 ✓
+    val token = freshTokens[cur.key]?.deviceToken.orEmpty()
+    if (token.isBlank()) cur else cur.copy(deviceToken = token)
+}
+
 internal fun needsNewCode(entry: ConnEntry): Boolean {
     if (entry.deviceToken.isNotBlank()) return false   // 有令牌：不需要码
     return entry.pin.length != 6                      // 6 位 = 永久码；4 位 = 一次性（已消费）

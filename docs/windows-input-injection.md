@@ -36,7 +36,7 @@ HANDLE LaunchProcessWin(LPCWSTR cmd, DWORD dwSessionId, BOOL as_user, BOOL show,
 
 `src/platform/windows.rs` ✓ 的服务主循环：每秒轮询 `get_current_session()`，
 会话变了就 **重新 `launch_server(session_id, true)`**；
-用户在客户端里按 Ctrl+Alt+Del 时，用户态进程通过 IPC 把 `Data::SAS` 发给服务，由 **SYSTEM** 去调 `SendSAS`：
+用户在Client客户端里按 Ctrl+Alt+Del 时，用户态进程通过 IPC 把 `Data::SAS` 发给服务，由 **SYSTEM** 去调 `SendSAS`：
 
 ```rust
 async fn send_sas() -> ResultType<()> {
@@ -156,7 +156,8 @@ fn mouse_down(&mut self, button: MouseButton) -> crate::ResultType {
 }
 ```
 > 我们此前**只看"我发出去了"** ✗ —— 日志里 `打字 10 个字符 ✓` 只证明**调用没崩** ✓，
-> 不证明**系统收了** ✗。RustDesk 检查 `SendInput` 的返回值 ✓，这一条我们应该照抄 ✓。
+> 不证明**系统收了** ✗。**成熟实现会检查 `SendInput` 的返回值** ✓ ——
+> **这一条我们也该做** ✓（**做法是我们自己的：调完读返回值，非零才记成功** ✓）。
 
 ## 4. 其它值得抄的细节
 
@@ -181,12 +182,12 @@ fn mouse_down(&mut self, button: MouseButton) -> crate::ResultType {
 
 2. **检查 `SendInput` 返回值 + `GetLastError`** ✓✓（几乎零成本，收益最大）
    现在的日志只说明"调用了" ✗；改成"系统收了 N 个事件" ✓ / "被拒绝，错误码 X" ✓，
-   并把结果写进 `/screen` 的能力报文 ✓ —— 手机端就能显示**真实原因** ✓，而不是含糊的"点不动" ✗。
+   并把结果写进 `/screen` 的能力报文 ✓ —— Client客户端就能显示**真实原因** ✓，而不是含糊的"点不动" ✗。
 
 3. **启动方式**：长期正解是"**SYSTEM 服务 + 在用户会话用 `winsta0\default` 拉起 worker**" ✓；
    短期可在现有 daemon 启动时，让**注入线程**自己 `SetThreadDesktop(OpenInputDesktop())` ✓。
 
-4. **能力可见**：把"会话是否锁定 / 前台窗口是否提权 / 当前桌面名" ✓ 一并报给客户端 ✓
+4. **能力可见**：把"会话是否锁定 / 前台窗口是否提权 / 当前桌面名" ✓ 一并报给Client客户端 ✓
    —— 用户看到的应该是"**那台机器锁屏了**" ✓，不是"点了没反应" ✗。
 
 ---
@@ -200,13 +201,13 @@ fn mouse_down(&mut self, button: MouseButton) -> crate::ResultType {
 
 ### 6.1 实测结果：桌面那一层**本来就是对的**
 
-按第 5 节第 1 条实现之后，执行端自己报了诊断（`/screen attach` 那行 ✓）：
+按第 5 节第 1 条实现之后，Server服务端自己报了诊断（`/screen attach` 那行 ✓）：
 
 ```
 /screen 前台=pid 12376 标题「…」；桌面=**Default** ✓（就是输入桌面 ✓）；窗口站=**WinSta0** ✓（交互式 ✓）
 ```
 
-也就是：**执行端本来就在交互桌面 / 交互窗口站上** ✓ —— 这一层没有病 ✓。
+也就是：**Server服务端本来就在交互桌面 / 交互窗口站上** ✓ —— 这一层没有病 ✓。
 那一晚真正在骗人的是**另外两件事** ✓（见 roadmap #419 / #420 ✓）：
 
 | # | 真因 | 一句话 |
@@ -214,7 +215,7 @@ fn mouse_down(&mut self, button: MouseButton) -> crate::ResultType {
 | 1 | **JNA 没把 `Union` 写进原生内存** ✗✓ | 送到 `SendInput` 的 40 字节**全是 0** ✓ → 事件合法、返回值满额、**什么都不发生** ✓ |
 | 2 | **合成点击进不了非前台窗口** ✗✓ | Windows 反点击劫持设计 ✓ → 后台窗口**一条点击都收不到** ✓（要先显式激活 ✓） |
 
-### 6.2 为什么"照抄 RustDesk"没能直接救回来
+### 6.2 为什么"照搬成熟的注入步骤"没能直接救回来
 
 * RustDesk 那份注入是**C / Rust 直接填结构体** ✓ —— 它**不经过 JNA 的落地层** ✓，
   所以"结构对了"这件事在它那儿是**免费的** ✓，在我们这儿是**要自己证的一件事** ✗；

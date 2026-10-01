@@ -15,7 +15,7 @@ import kotlin.test.Test
 /**
  * **请系统弹"辅助功能"授权框** ✓✓（2026-09-25 加，和屏幕录制那条对称 ✓）。
  *
- * 发一帧 `input-permission` ✓ → 执行端会调 `AXIsProcessTrustedWithOptions({prompt: true})` ✓ →
+ * 发一帧 `input-permission` ✓ → Server服务端会调 `AXIsProcessTrustedWithOptions({prompt: true})` ✓ →
  * **系统自己弹框** ✓✓。判据在系统日志里 ✓：
  * `AUTHREQ_SUBJECT: subject=dev.aircontrol.daemon … kTCCServiceAccessibility` ✓（对的是**当前二进制** ✓）。
  * 码现读现用 ✓（`~/.aircontrol/connect.txt` ✓，3 分钟有效、连一次就换 ✓）。
@@ -38,7 +38,7 @@ class InputPermissionRequestProbeTest {
                         "ws://127.0.0.1:8080/screen?deviceId=req2-probe&pin=$pin&caps=jpeg",
                     )
                     s.send(Frame.Text("""{"type":"input-permission"}"""))
-                    println("[req2] 发出去了 ✓ —— 判据在执行端日志和系统 tccd 日志里 ✓")
+                    println("[req2] 发出去了 ✓ —— 判据在Server服务端日志和系统 tccd 日志里 ✓")
                     delay(6_000)
                 }
             } catch (e: Throwable) {

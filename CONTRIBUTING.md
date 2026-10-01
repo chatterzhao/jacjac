@@ -34,7 +34,7 @@ AirControl 是**管道**，不是 Agent：**手机是屏幕，PC/云是主机，
 | **JDK** | 17 | daemon / client / term |
 | **tmux** | 任意 | daemon 的会话管理（重连重绘靠它） |
 | **Node.js** | ≥18 | PTY 验证工具 |
-| **Android SDK** | platform-tools + build-tools 34 | 控制端 APK |
+| **Android SDK** | platform-tools + build-tools 34 | Client客户端 APK |
 
 ```bash
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
@@ -51,7 +51,7 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 ./gradlew build                 # 编译
 ./gradlew test                  # 全部测试
 
-# Android 控制端（app/ 是**独立的 Gradle 构建**，Kotlin 版本也不同）
+# Android Client客户端（app/ 是**独立的 Gradle 构建**，Kotlin 版本也不同）
 cd app && ./gradlew :androidApp:assembleDebug
 ```
 
@@ -61,7 +61,7 @@ cd app && ./gradlew :androidApp:assembleDebug
 
 > ⚠️ `app/` 与根构建隔离：**不要在 `app/` 外面跑 `:androidApp:*`**，会找不到模块。
 
-### 1.3 起执行端
+### 1.3 起Server服务端
 
 ```bash
 ./gradlew :daemon:installDist
@@ -74,9 +74,9 @@ cd app && ./gradlew :androidApp:assembleDebug
 aircontrol://connect?host=<IP>&port=8080#pin=<PIN>
 ```
 
-**这条串就是全部配置**——手机端不用手输地址、端口、PIN。
+**这条串就是全部配置**——Client客户端不用手输地址、端口、PIN。
 
-### 1.4 连控制端（三选一）
+### 1.4 连Client客户端（三选一）
 
 | 方式 | 适合 | 怎么做 |
 |---|---|---|
@@ -87,7 +87,7 @@ aircontrol://connect?host=<IP>&port=8080#pin=<PIN>
 **装 APK 不需要数据线**：仓库根起个 `python3 -m http.server`，手机浏览器下载安装即可
 （详见 [device-debugging.md](docs/device-debugging.md) §2）。
 
-### 1.5 配置手机端
+### 1.5 配置Client客户端
 
 打开 App，**粘贴连接串**（比手输三个字段快），或手填主机 / 端口 / PIN。
 点 **连接**；顶栏出现「已连接 · pty」就是成了。
@@ -121,11 +121,11 @@ rmdir /S /Q D:\aircontroltest
 
 | 路径 | 是什么 |
 |---|---|
-| `daemon/` | **执行端**（Kotlin/JVM）。内嵌 WebSocket、管 tmux、接 AI CLI、采集屏幕 |
+| `daemon/` | **Server服务端**（Kotlin/JVM）。内嵌 WebSocket、管 tmux、接 AI CLI、采集屏幕 |
 | `daemon/native/macos/` | 屏幕采集的 macOS 原生 shim（ScreenCaptureKit 是 ObjC，JNA 调不了） |
-| `client/` | **JVM 控制端库 + 冒烟工具**。也是线协议的参考实现 |
+| `client/` | **JVM Client客户端库 + 冒烟工具**。也是线协议的参考实现 |
 | `term/` | 终端模拟器核心（vendored Termux，Apache-2.0）+ JVM 垫片 |
-| `app/` | **Android 控制端**（Kuikly + KMP），独立 Gradle 构建 |
+| `app/` | **Android Client客户端**（Kuikly + KMP），独立 Gradle 构建 |
 | `vendor/` | 第三方源码（许可证逐条核对过，见各目录 README） |
 | `docs/` | 文档体系，入口是 [docs/README.md](docs/README.md) |
 | `references/` | 外部参考项目源码，**gitignore，不入库** |
@@ -135,8 +135,8 @@ rmdir /S /Q D:\aircontroltest
 | 通道 | 内容 | 谁在渲染 |
 |---|---|---|
 | `/ws` | JSON 控制面（审批、会话清单、能力协商） | — |
-| `/term` | **VT 字节流** | 客户端终端模拟器 |
-| `/screen` | **编码后的像素**（分块增量） | 客户端解码贴图 |
+| `/term` | **VT 字节流** | Client客户端终端模拟器 |
+| `/screen` | **编码后的像素**（分块增量） | Client客户端解码贴图 |
 
 设计分别见 [terminal-pipe-design.md](docs/terminal-pipe-design.md) 与
 [remote-desktop-design.md](docs/remote-desktop-design.md)。
@@ -385,7 +385,7 @@ feat(daemon): 像素通道 Stage A —— 原生采集 + 分块增量 + JPEG（A
 | `Unable to locate a Java Runtime` | 没设 `JAVA_HOME`（见 §1.1） |
 | Gradle 报 `Operation not permitted` 写 `~/.gradle` | 沙箱/权限限制，需要放宽对用户级缓存的写权限 |
 | 找不到 `:androidApp:*` | 在根构建里跑了；要 `cd app` 再跑 |
-| App 连不上 daemon | 手机与执行端网络不通；真机看 [device-debugging.md](docs/device-debugging.md) §5 |
+| App 连不上 daemon | 手机与Server服务端网络不通；真机看 [device-debugging.md](docs/device-debugging.md) §5 |
 | daemon 起了但没反应 | 看日志有没有 `/term attach`；没有就是连接没到，不是终端的问题 |
 | macOS 采集失败 | 屏幕录制权限（系统设置 → 隐私与安全性 → 屏幕录制） |
 | 原生采集库加载失败 | JNA **只认绝对路径**；相对路径会被当成库名 |

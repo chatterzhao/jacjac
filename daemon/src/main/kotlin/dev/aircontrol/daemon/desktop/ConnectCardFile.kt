@@ -4,9 +4,9 @@ import java.io.File
 import java.nio.file.attribute.PosixFilePermission
 
 /**
- * 把**连接卡**落成一个文件，好让"管理窗口"读得到 ✓。
+ * 把**连接卡**落成一个文件，好让"Server服务端窗口"读得到 ✓。
  *
- * ## 为什么需要它（这是管理端带来的新问题 ✓）
+ * ## 为什么需要它（这是Server服务端窗口带来的新问题 ✓）
  *
  * 以前窗口是**服务进程自己**弹的 ✓，连接码就在手里 ✓，直接画上去就行 ✓。
  * 现在按用户要的语义，窗口可能是一个**接管上去的独立进程** ✗ —— 它没有码 ✓。
@@ -28,7 +28,7 @@ object ConnectCardFile {
     /**
      * 卡片里的一行地址 ✓✓（**主机与端口分开** ✓ —— 2026-09-25 按用户要求改 ✓）。
      *
-     * 用户原话 ✓："另外是端口 ✓，既然移动端是**分开填**的 ✓ 那么服务端也要**分开显示** ✓，
+     * 用户原话 ✓："另外是端口 ✓，既然Client客户端是**分开填**的 ✓ 那么Server服务端也要**分开显示** ✓，
      * 这样不熟悉电脑的用户才减少摩擦 ✓。"
      * 他对 ✓：手机那个表单就是"地址"和"端口"两个框 ✓，卡片却写成 `192.168.43.199:8080` ✗，
      * 用户得自己把冒号两边**拆开抄** ✓ —— 正是"摩擦" ✓。
@@ -39,18 +39,18 @@ object ConnectCardFile {
      * 卡片解析出来的全部东西 ✓。
      *
      * [uri] 是**手机扫一下就能连**的那条连接串 ✓✓（2026-09-25 加，用户提的 ✓：
-     * "服务端**还没实现二维码**" ✓）—— 管理窗口拿它画二维码 ✓，画的就是命令行横幅里那张的同款 ✓。
+     * "Server服务端**还没实现二维码**" ✓）—— Server服务端窗口拿它画二维码 ✓，画的就是命令行横幅里那张的同款 ✓。
      */
     data class Card(val pin: String?, val uri: String?, val rows: List<CardRow>)
 
     /** 卡片正文：**人能直接 `cat` 出来照抄** ✓（这也是它的兜底用途 ✓）。 */
     fun render(pin: String, addresses: List<CardRow>, expiresAtMs: Long?, uri: String? = null): String = buildString {
-        // ⚠️ **版本写进卡片** ✓✓（2026-09-25 加，用户提的 ✓："服务端显示版本" ✓）：
-        // 第一行就带上 ✓ —— 用户 `cat connect.txt` ✓、或者看管理窗口的卡片区 ✓，
+        // ⚠️ **版本写进卡片** ✓✓（2026-09-25 加，用户提的 ✓："Server服务端显示版本" ✓）：
+        // 第一行就带上 ✓ —— 用户 `cat connect.txt` ✓、或者看Server服务端窗口的卡片区 ✓，
         // 一眼就知道**这台机器跑的是哪一版** ✓（排查"你装的是哪版"再也不用问 ✓）。
-        appendLine("AirControl 执行端连接卡（v${dev.aircontrol.daemon.protocol.DAEMON_VERSION}）")
+        appendLine("AirControl Server服务端连接卡（v${dev.aircontrol.daemon.protocol.DAEMON_VERSION}）")
         appendLine("连接码\t$pin")
-        // ⚠️ **连接串也写进去** ✓✓（用户要求"服务端要实现二维码" ✓）——
+        // ⚠️ **连接串也写进去** ✓✓（用户要求"Server服务端要实现二维码" ✓）——
         // 窗口照着它画二维码 ✓；`cat` 出来的人也能直接把它贴进手机 ✓（扫码之外的第二条路 ✓）。
         if (!uri.isNullOrBlank()) appendLine("连接串\t$uri")
         if (expiresAtMs != null) appendLine("有效期至\t${java.time.Instant.ofEpochMilli(expiresAtMs)}")

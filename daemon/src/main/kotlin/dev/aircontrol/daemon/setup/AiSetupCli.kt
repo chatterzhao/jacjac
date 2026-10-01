@@ -4,11 +4,11 @@ import dev.aircontrol.daemon.Preflight
 import java.nio.file.Path
 
 /**
- * 服务端本地的配置界面（终端里跑）。
+ * Server服务端本地的配置界面（终端里跑）。
  *
  * ## 为什么是终端界面而不是图形窗口
  *
- * 执行端**可能跑在没有桌面的云主机上**（Sealos / 轻量云）。
+ * Server服务端**可能跑在没有桌面的云主机上**（Sealos / 轻量云）。
  * 那种机器上弹不出窗口，但**一定有一个终端**。所以界面做成终端交互式，
  * 有桌面和没桌面都能用同一套。
  *
@@ -168,7 +168,7 @@ object AiSetupCli {
         println()
         println("将创建：${spec.name}")
         if (perm == AiProfile.Permission.AUTO) {
-            println("⚠️  这是完全权限档位——AI 在执行端可以不经确认直接操作。")
+            println("⚠️  这是完全权限档位——AI 在Server服务端可以不经确认直接操作。")
         }
         print("确认？[y/N] ")
         if (readLine()?.trim()?.lowercase() !in listOf("y", "yes")) {

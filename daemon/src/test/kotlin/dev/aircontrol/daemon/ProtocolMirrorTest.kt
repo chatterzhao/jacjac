@@ -2,6 +2,8 @@ package dev.aircontrol.daemon
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -17,8 +19,8 @@ import kotlin.test.assertTrue
  *
  * | 漏改的地方 | 现场表现 |
  * |---|---|
- * | daemon 少了字段 | 客户端解析不到 → 界面上是**空白或 0**，不报错 |
- * | 客户端少了字段 | 发出去的消息**丢字段**，daemon 按默认值处理 |
+ * | daemon 少了字段 | Client客户端解析不到 → 界面上是**空白或 0**，不报错 |
+ * | Client客户端少了字段 | 发出去的消息**丢字段**，daemon 按默认值处理 |
  * | app 少了字段 | 功能静默不生效，日志里什么都看不到 |
  *
  * 都不是崩溃，都是"某个东西不亮"。所以用测试盯住**字段名集合**。
@@ -31,12 +33,39 @@ import kotlin.test.assertTrue
  */
 class ProtocolMirrorTest {
 
-    /** 三份副本。相对仓库根。 */
+    /**
+     * **还有几份副本** ✓（相对仓库根 ✓）。
+     *
+     * ⚠️ **原来是三份** ✗✓（`daemon` / `client` / `app` ✓）—— 2026-09-30 把 `client` 那份**收掉了** ✓：
+     * `client` 现在**直接编 `app` 那一份** ✓（见 `client/build.gradle.kts` 里的 `srcDir` ✓）。
+     * 收它的理由 ✓：实测两份会各自漂移 ✓（当时 `app` 47 个 `@SerialName`、`client` 46 个 ✓，
+     * 差的正是新加的 `awaiting_approval` ✓）—— 而**Server服务端的 E2E 测试用的就是 `client`** ✓
+     * ⇒ 应用侧改协议，**测试根本覆盖不到** ✓（"测试绿着"≠"协议对得上" ✓）。
+     *
+     * ⇒ 所以这里**只剩两份** ✓；而"`client` 不许再长出自己的副本"这件事，
+     * 由下面 [`client 不许再有自己的协议副本`] 那条测试盯着 ✓✓ —— 别只靠这句注释 ✓。
+     */
     private val copies = mapOf(
         "daemon" to "daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt",
-        "client" to "client/src/main/kotlin/dev/aircontrol/client/protocol/AirMessage.kt",
         "app" to "app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt",
     )
+
+    @Test
+    fun `client 不许再有自己的协议副本`() {
+        val root = repoRoot()
+        val stale = File(root, "client/src/main/kotlin/dev/aircontrol/client/protocol/AirMessage.kt")
+        assertFalse(
+            stale.exists(),
+            "client 又长出了自己的协议副本 ✗：${stale.path}\n" +
+                "它应当直接编 app 那一份（见 client/build.gradle.kts 里的 srcDir）—— " +
+                "否则两份会各自漂移，而且【Server服务端 E2E 测的就不是应用在用的协议】了。",
+        )
+        val build = File(root, "client/build.gradle.kts").readText()
+        assertTrue(
+            build.contains("app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol"),
+            "client/build.gradle.kts 里那句 srcDir 不见了 ✗ —— 协议共用的唯一机制就是它。",
+        )
+    }
 
     private fun repoRoot(): File {
         // Gradle 的 test 任务工作目录是子项目目录，但别依赖它 —— 显式往上找，
@@ -189,9 +218,9 @@ class ProtocolMirrorTest {
     }
 
     /**
-     * **两端协议版本必须能对上。**
+     * **两边协议版本必须能对上。**
      *
-     * 这是"两端独立升级"最容易出事的地方，而且**失败方式是全量**的：
+     * 这是"两边独立升级"最容易出事的地方，而且**失败方式是全量**的：
      * 只升 daemon 的 `MIN_SUPPORTED_CLIENT_PROTOCOL` 而忘了升 App 的
      * `CLIENT_PROTOCOL_VERSION`，**每一台手机都会被拒**（E_CLIENT_TOO_OLD），
      * 而错误信息只说"App 版本过旧" —— 不知道是因为我们漏升了一侧。
@@ -200,17 +229,17 @@ class ProtocolMirrorTest {
      * 这条测试保证那次升级是**成对**的，也保证以后再升不会漏一侧。
      */
     @Test
-    fun `daemon 与客户端的协议版本对得上`() {
+    fun `daemon 与Client客户端的协议版本对得上`() {
         assertEquals(
             dev.aircontrol.daemon.protocol.PROTOCOL_VERSION,
-            dev.aircontrol.client.protocol.CLIENT_PROTOCOL_VERSION,
-            "daemon 与 client 的协议版本不一致 —— 两端必须同时升",
+            dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION,
+            "daemon 与 client 的协议版本不一致 —— 两边必须同时升",
         )
         assertTrue(
-            dev.aircontrol.client.protocol.CLIENT_PROTOCOL_VERSION >=
+            dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION >=
                 dev.aircontrol.daemon.protocol.MIN_SUPPORTED_CLIENT_PROTOCOL,
-            "客户端协议版本低于 daemon 的最低要求 —— **每一台手机都会被拒**。" +
-                "升了 daemon 的最低要求就必须同时升客户端。",
+            "Client客户端协议版本低于 daemon 的最低要求 —— **每一台手机都会被拒**。" +
+                "升了 daemon 的最低要求就必须同时升Client客户端。",
         )
         assertTrue(
             dev.aircontrol.daemon.protocol.MIN_SUPPORTED_CLIENT_PROTOCOL <=
@@ -240,13 +269,13 @@ class ProtocolMirrorTest {
     /**
      * ⭐⭐ **自报的帧，自己必须认得** ✓✓（2026-09-26 加 —— 真机上抓到的 ✗）。
      *
-     * 真机日志（执行端自己打的 ✓）：
+     * 真机日志（Server服务端自己打的 ✓）：
      * ```
      * <- {"type":"ping","ts":1790399837189}
      * [daemon] dropping undecodable frame: {"type":"ping","ts":1790399837189}
      * ```
      * 也就是说：**心跳 `ping` 被当成"看不懂的帧"丢掉了** ✗✓ —— 手机不会报错 ✓、
-     * 执行端也只是一行 debug ✓，而**心跳与它搭车带的流量统计全都不工作** ✗。
+     * Server服务端也只是一行 debug ✓，而**心跳与它搭车带的流量统计全都不工作** ✗。
      *
      * 这条用**字面 JSON**（不是 `encodeMessage` 出来的 ✗）来钉 ✓ ——
      * 差别很关键 ✓：三份协议"互相编码得出来"不等于"**线上那一串真能解**" ✓。

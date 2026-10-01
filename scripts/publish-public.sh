@@ -197,7 +197,7 @@ if [ -z "$NOTES_FILE" ]; then
         echo 'shasum -a 256 -c SHA-256SUMS'
         echo '```'
         echo
-        echo "安装步骤见 [安装执行端](https://github.com/${PUBLIC_REPO}/blob/main/docs/install-server.md)。"
+        echo "安装步骤见 [安装Server服务端](https://github.com/${PUBLIC_REPO}/blob/main/docs/install-server.md)。"
     } > "$NOTES_FILE"
 fi
 
@@ -596,19 +596,19 @@ self_check() {
 
 # ── 0. 更新 latest.json ──────────────────────────────────────────────────────
 #
-# 客户端「检查更新」读的就是它（raw 文件，**不走 API**）。
+# Client客户端「检查更新」读的就是它（raw 文件，**不走 API**）。
 #
 # 为什么不用 API：实测 **Gitee 的 API 对未认证请求直接限流**
 # （`403 Forbidden (Rate Limit Exceeded)`，带 token 才 200），而 App 不可能带 token。
 # 仓库里的普通文件没这个问题。
 #
-# 发版时**必须**更新它，否则客户端永远看到旧版本号。
+# 发版时**必须**更新它，否则Client客户端永远看到旧版本号。
 # 产物清单要在 ASSETS 收齐之后才能算，所以 latest.json 挪到后面写（见下方）。
 LATEST_JSON="$REPO_ROOT/dist/public-repo/latest.json"
 
 # ⚠️ latest.json 必须在**文档同步之前**生成。
 # 它是被 rsync 一起推上去的一个文件——生成晚了就赶不上这趟车，
-# 结果是客户端永远看到**上一个版本**（实测踩到：公开仓的 commit 是 v0.1.15，
+# 结果是Client客户端永远看到**上一个版本**（实测踩到：公开仓的 commit 是 v0.1.15，
 # 而里面的 latest.json 还写着 0.1.14）。
 # ⚠️ 顺序是有依赖的，不能随便挪：
 #     收产物 → 写 latest.json → 推文档 → 过闸 → 上传
@@ -625,8 +625,19 @@ shopt -s nullglob
 #   于是 0.2.0 那次发布"成功"了、四个包也核对了 ✓，**唯独 msi 没上传** ✗
 #   （日志里那句"产物 4 个"就是线索 ✓ —— 本该是 5 个 ✓）。
 #   ⇒ 改成 `*-<版本>*.msi` / `*-<版本>*.deb`：版本号仍必须出现 ✓，后面跟什么都认 ✓。
-ASSETS=("$ART_DIR"/*-"$VERSION".zip "$ART_DIR"/*-"$VERSION".apk \
-        "$ART_DIR"/*-"$VERSION".dmg "$ART_DIR"/*-"$VERSION"*.deb "$ART_DIR"/*-"$VERSION"*.msi \
+# ⚠️⚠️ **一律用 `*<版本>*`，不许写字面的 `-`** ✗✓（2026-09-30 修 ✓，**这次发布就死在这上面** ✓）
+#
+# 现场：产物是 `AirControl-Client-Android-v0.2.4.apk` ✓（产物改名之后**版本号前面多了一个 `v`** ✗），
+#   而这里写的是 `*-"$VERSION".apk` ⇒ 它要求**版本号前面紧跟一个 `-`** ✗ ⇒ **一个都匹配不上** ✗✗。
+#   后果：脚本认为"产物 1 个：SHA-256SUMS"✓、`SHA-256SUMS` **覆盖 0 个文件** ✓，
+#   接着安全闸去扫那个（空的）校验和文件 ⇒ 报"文件不存在"⇒ **整次发布中止** ✓。
+#
+# ⚠️ **同一段注释里早就写过这条教训** ✗✓（见上面 `.deb`/`.msi` 那段：0.2.0 那次"msi 没上传"✓）——
+#   当时的结论是「**版本号仍必须出现，后面跟什么都认**」✓，**但只改了那两个后缀** ✗，
+#   `.zip`/`.apk`/`.dmg` **漏了** ✗✓ ⇒ 同一个坑踩了第二次 ✓。
+#   ⇒ 现在**六个后缀一个写法** ✓：`*"$VERSION"*` ✓ —— 版本号必须出现 ✓，前后跟什么都认 ✓。
+ASSETS=("$ART_DIR"/*"$VERSION"*.zip "$ART_DIR"/*"$VERSION"*.apk \
+        "$ART_DIR"/*"$VERSION"*.dmg "$ART_DIR"/*"$VERSION"*.deb "$ART_DIR"/*"$VERSION"*.msi \
         "$ART_DIR"/SHA-256SUMS)
 shopt -u nullglob
 
@@ -648,7 +659,8 @@ if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
     _ac_kept=()
     for _ac_a in ${ASSETS[@]+"${ASSETS[@]}"}; do
         case "${_ac_a##*/}" in
-            aircontrol-daemon-macos*.zip) ;;          # ← 丢掉 macOS 的 zip
+            # ⚠️ **新命名** ✗✓（2026-09-30 修 ✓）：`AirControl-Server-macOS-*.zip`
+            AirControl-Server-macOS*.zip) ;;          # ← 丢掉 macOS 的 zip
             *) _ac_kept+=("$_ac_a") ;;
         esac
     done
@@ -670,14 +682,21 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
     # sha256sum 报错 → `set -e` → **整个脚本在这里就死了**，
     # 后面的安全闸根本没机会跑（实测踩到：阳性对照一直"通过"，因为压根没跑到闸）。
     shopt -s nullglob
-    local_files=(./*-"$VERSION".zip ./*-"$VERSION".apk \
-                 ./*-"$VERSION".dmg ./*-"$VERSION".deb ./*-"$VERSION".msi)
+    # ⚠️⚠️ **写法必须和上面 `ASSETS` 那一处完全一致** ✗✓（2026-09-30 修 ✓，**同一个坑的第二份拷贝** ✓）
+    #   这里原来也写 `*-"$VERSION".ext` ✗ ⇒ 产物叫 `…-v0.2.4.apk`（版本号前有个 `v` ✓）
+    #   ⇒ **一个都匹配不上** ✗ ⇒ `local_files` 为空 ⇒ **写出一个空的 SHA-256SUMS** ✗
+    #   ⇒ 安全闸去扫它 ⇒ "文件不存在" ⇒ 退出 2 ⇒ **整次发布中止** ✓✓。
+    #   ⚠️ 两处必须同步改 ✗：只改一处的话，这里仍会写出"覆盖 0 个文件"的校验和 ✓，
+    #     而它照样会拦住发布 ✓（这次就是先只改了一处、又跑了一轮才发现的 ✓）。
+    local_files=(./*"$VERSION"*.zip ./*"$VERSION"*.apk \
+                 ./*"$VERSION"*.dmg ./*"$VERSION"*.deb ./*"$VERSION"*.msi)
     # ⚠️ 和上面 `ASSETS` 那道过滤**必须一致** ✓（不然 SUMS 会列一个没发出去的文件 ✗）
     if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
         _ac_kept2=()
         for _ac_f in ${local_files[@]+"${local_files[@]}"}; do   # 同上：空数组要躲开 bash 3.2
             case "${_ac_f##*/}" in
-                aircontrol-daemon-macos*.zip) ;;
+                # ⚠️ **新命名** ✗✓（2026-09-30 修 ✓）：`AirControl-Server-macOS-*.zip`
+            AirControl-Server-macOS*.zip) ;;
                 *) _ac_kept2+=("$_ac_f") ;;
             esac
         done
@@ -696,7 +715,7 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
 echo "    SHA-256SUMS 覆盖本版本 $(grep -c . "$ART_DIR/SHA-256SUMS" 2>/dev/null || echo 0) 个文件"
 
 self_check
-# ── latest.json：客户端读它来决定「有没有新版 / 下哪个文件」──
+# ── latest.json：Client客户端读它来决定「有没有新版 / 下哪个文件」──
 #
 # 为什么里面要有**直链**和**最低系统版本**：
 #
@@ -707,6 +726,30 @@ self_check
 #     而文件名完全看不出来，用户在旧系统上装完跑不起来。
 #
 # 平台从**实际上传的文件名**反推，不另立一份清单——那种清单一定会漂。
+# 从 APK 里读 minSdk ✓（2026-09-30 加 ✓）
+#
+# ## 为什么需要它 ✗✓
+#
+# minSdk 原来是从**文件名**里抠的 ✓（旧命名是 `aircontrol-app-android-min7-<版本>.apk` ✓）——
+# 而产物改名之后名字变成 `AirControl-Client-Android-v<版本>.apk` ✗，**里面没有 min 了** ✓
+# ⇒ 抠不出来 ⇒ `latest.json` 的 android 条目就少一个字段 ✓
+#（App 靠它判断"这个包我这台老设备装不装得上" ✓）。
+#
+# ⇒ **从包里读** ✓（那才是唯一的事实来源 ✓）—— 用 aapt2 ✓。
+# ⚠️ **读不到就返回空** ✗ —— **绝不猜一个数** ✓：猜错会让老设备下到装不上的包 ✓，
+#   而空值最多是"少一句提示" ✓，两害相权取其轻 ✓。
+read_apk_min_sdk() {   # read_apk_min_sdk <apk 路径>
+    local apk="$1" aapt2=""
+    local sdk_home="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+    if [ -n "$sdk_home" ]; then
+        aapt2="$(ls "$sdk_home"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)"
+    fi
+    [ -n "$aapt2" ] || aapt2="$(command -v aapt2 2>/dev/null || true)"
+    [ -n "$aapt2" ] || return 0                      # 没有 aapt2 ⇒ 返回空 ✓（不失败 ✗）
+    "$aapt2" dump badging "$apk" 2>/dev/null \
+        | sed -n "s/^sdkVersion:'\\([0-9]*\\)'.*/\\1/p" | head -1
+}
+
 write_latest_json() {
     local page_gitee="https://gitee.com/$GITEE_OWNER/$GITEE_REPO_NAME/releases"
     local page_github="https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
@@ -723,11 +766,23 @@ write_latest_json() {
     for f in "${ASSETS[@]}"; do
         local n; n="$(basename "$f")"
         case "$n" in
-            aircontrol-app-android*.apk)
+            # ⚠️⚠️ **新命名** ✗✓（2026-09-30 修 ✓）：`AirControl-Client-Android-v<版本>.apk`
+            #   旧的是 `aircontrol-app-android-min<N>-<版本>.apk` ✓ —— 而**新名字里没有 min 了** ✗，
+            #   所以 minSdk 不再从文件名抠 ✗ ⇒ **从 APK 本身读** ✓（上一轮 `release.sh` 就是这么读的 ✓）。
+            AirControl-Client-Android*.apk)
                 android_file="$n"
-                android_min="$(printf '%s' "$n" | sed -n 's/.*android-min\([0-9L.]*\)-[0-9].*/\1/p')"
+                # minSdk **从 APK 里读** ✓（文件名已经不带它了 ✗）。
+                # ⚠️ 读不到就**留空** ✗ —— 绝不猜一个数 ✗（猜错会让老设备下到装不上的包 ✓）。
+                android_min="$(read_apk_min_sdk "$f")"
                 ;;
-            AirControl-macos*.dmg)
+            # ⚠️⚠️ **大小写** ✗✓（2026-09-30 修 ✓，**这一轮第三次栽在它上面** ✓）：
+            #   实际文件名是 `AirControl-Server-macOS-Apple-Silicon-v<版本>.dmg` ✓ ——
+            #   `macOS` 里的 **S 是大写** ✓，而这里原来写的是 `AirControl-macos*.dmg` ✗
+            #   ⇒ **一个都匹配不上** ✗ ⇒ `macos_file` 一直为空 ✗ ⇒ `latest.json` 里没有 macos 字段 ✓
+            #   （bash 的 `case`/glob **区分大小写** ✓，没有"忽略大小写"的开关 ✓）。
+            # ⚠️ 而它**直到这一轮才被发现** ✗ —— 因为下面那条断言原来也匹配不上、被整条跳过了 ✓
+            #   （"看着在断言、其实没断言" ✓）。修好断言之后它**当场就响了** ✓ —— 这就是断言的价值 ✓。
+            AirControl-Server-macOS*.dmg)
                 # ⚠️⚠️ **这条分支【必须有**】✗（2026-09-28 加 ✓）：
                 # 以前只认 `aircontrol-daemon-macos*.zip` ✗ —— 而 zip 现在**不发了** ✓
                 # ⇒ 没有这条的话 `macos_file` 会是**空串** ✗
@@ -738,7 +793,15 @@ write_latest_json() {
                 d_min="$(printf '%s' "$n" | sed -n 's/.*macos\([0-9][0-9]*\)+.*/\1/p')"
                 [ -n "$d_min" ] || d_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
                 case "$n" in
-                    *-arm64-*|*-silicon-*) d_arch="arm64" ;;
+                    # ⚠️⚠️ **大小写** ✗✓（2026-09-30 修 ✓，**这一轮的第三次** ✓）：
+                    #   实际是 `…-Apple-Silicon-…` ✓ —— **`S` 大写** ✗，
+                    #   而这里原来写的是 `*-silicon-*` ✗ ⇒ **认不出架构** ✗
+                    #   ⇒ 下面那两个 `if/elif` **一个都不进** ✗ ⇒ `macos_file` **保持空** ✓
+                    #   ⇒ `latest.json` 里整条 `macos` 都没了 ✗（macOS 用户拿不到直链 ✓）。
+                    #   ⚠️ **失败方式是静默的** ✗✓：`d_arch=""` 不报错 ✓、`case` 不报错 ✓，
+                    #   只是两个分支都不赋值 ✓ —— 比崩更难查 ✓。
+                    # ⇒ 用**字符类**同时认大小写 ✓（`[Ss]` ✓），别再赌产物名的写法 ✗。
+                    *-arm64-*|*-[Ss]ilicon-*) d_arch="arm64" ;;
                     *-x64-*|*-intel-*)     d_arch="x64" ;;
                     *)                     d_arch="" ;;
                 esac
@@ -748,7 +811,8 @@ write_latest_json() {
                     macos_x64_file="$n"; macos_x64_min="$d_min"
                 fi
                 ;;
-            aircontrol-daemon-macos*.zip)
+            # ⚠️ **新命名** ✗✓（2026-09-30 修 ✓）：`AirControl-Server-macOS-*.zip`
+            AirControl-Server-macOS*.zip)
                 # ⚠️ macOS 现在有**两个**包（arm64 / x64），这里必须按架构分开。
                 #
                 # 以前只认 arm64，于是 x64 那个包会：
@@ -764,12 +828,13 @@ write_latest_json() {
                 # 而这里还在找 `macos-min11-…` ✗ → `m_min` 解析成空串 ✓ → 下面两个分支都不进 ✓。
                 #
                 # 所以现在：**两种写法都认** ✓（新的优先 ✓，老的留着 ✓ —— 旧产物目录还能解析 ✓）。
-                # JSON 里的 `arch` 仍写 `arm64` / `x64` ✓：那是**协议字段** ✓，老客户端认的就是它 ✓，
+                # JSON 里的 `arch` 仍写 `arm64` / `x64` ✓：那是**协议字段** ✓，老版本 Client客户端认的就是它 ✓，
                 # 换成 silicon/intel 会把它们全弄瞎 ✗（只有**文件名**改成给人看的词 ✓）。
                 m_min="$(printf '%s' "$n" | sed -n 's/.*macos\([0-9][0-9]*\)+.*/\1/p')"
                 [ -n "$m_min" ] || m_min="$(printf '%s' "$n" | sed -n 's/.*macos-min\([0-9]*\)-.*/\1/p')"
                 case "$n" in
-                    *-arm64-*|*-silicon-*) m_arch="arm64" ;;
+                    # ⚠️ 同上面 dmg 那处：产物里是 `-Apple-Silicon-`（S 大写 ✗）⇒ 用 [Ss] ✓
+                    *-arm64-*|*-[Ss]ilicon-*) m_arch="arm64" ;;
                     *-x64-*|*-intel-*)     m_arch="x64" ;;
                     *)                     m_arch="" ;;
                 esac
@@ -779,9 +844,14 @@ write_latest_json() {
                     macos_x64_file="$n"; macos_x64_min="$m_min"
                 fi
                 ;;
-            aircontrol-daemon-linux*.zip)
+            # ⚠️ **新命名** ✗✓（2026-09-30 修 ✓）：`AirControl-Server-Linux-*.zip`
+            # ⚠️ Windows 的 msi 由**另一条分支**收 ✓（`*.msi)` ✓）——
+            #   我一度以为"没有分支认它" ✗，其实是我那条**新守卫的抠法不够全** ✗✓
+            #   （只抠了 `AirControl*` 开头的 ✓，漏了 `*` 开头的 ✓）。
+            #   ⇒ 教训：**守卫报红时，先怀疑守卫自己** ✗✓（它也可能是假的 ✓）。
+            AirControl-Server-Linux*.zip)
                 # ⚠️ 这里以前**漏了 Linux**——产物明明在，latest.json 里却没有它。
-                # 后果：客户端按 latest.json 取 Linux 包会取到空。补上，并加断言防回归。
+                # 后果：Client客户端按 latest.json 取 Linux 包会取到空。补上，并加断言防回归。
                 linux_file="$n"
                 linux_arch="$(printf '%s' "$n" | sed -n 's/.*-linux-\([a-z0-9_]*\)-[0-9].*/\1/p')"
                 ;;
@@ -836,8 +906,8 @@ fi
             "$macos_min" "$macos_arch" "$macos_file" "$dl_gitee" "$(gitee_name "$macos_file")"
         # Intel 单独一个键。
         #
-        # `macos` **保持 arm64**：老客户端只认那个键，而 Apple 芯片是绝大多数。
-        # 新客户端按本机架构在 `macos` / `macosIntel` 之间挑。
+        # `macos` **保持 arm64**：老版本 Client客户端只认那个键，而 Apple 芯片是绝大多数。
+        # 新Client客户端按本机架构在 `macos` / `macosIntel` 之间挑。
         [ -n "$macos_x64_file" ] && printf '    "macosIntel": { "minOs": "%s", "arch": "x64", "file": "%s", "url": "%s/%s" },\n' \
             "$macos_x64_min" "$macos_x64_file" "$dl_gitee" "$(gitee_name "$macos_x64_file")"
         # Linux 没有"最低系统版本"这个概念，所以只有 arch
@@ -869,7 +939,7 @@ fi
             exit 1
         }
     fi
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-linux-*.zip >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*Linux*"$VERSION"*.zip >/dev/null 2>&1; then
         grep -q '"linux"' "$LATEST_JSON" || {
             echo "❌ 产物里有 Linux 包，但 latest.json 里没有 linux 字段" >&2
             exit 1
@@ -886,20 +956,20 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-macos*.zip >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*macOS*"$VERSION"*.zip >/dev/null 2>&1; then
         grep -q '"macos": *{' "$LATEST_JSON" || {
             echo "❌ 有 macOS 产物，但 latest.json 里没有 macos 字段 —— macOS 用户会拿不到下载链接" >&2
             exit 1
         }
         grep -q '"macos": *{[^}]*arm64' "$LATEST_JSON" || {
-            echo "❌ latest.json 的 macos 字段没有指向 arm64 包（Apple 芯片是多数，老客户端也只认这个键）" >&2
+            echo "❌ latest.json 的 macos 字段没有指向 arm64 包（Apple 芯片是多数，老版本 Client客户端也只认这个键）" >&2
             exit 1
         }
     fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-app-android*.apk >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*Android*"$VERSION"*.apk >/dev/null 2>&1; then
         grep -q '"android": *{' "$LATEST_JSON" || {
             echo "❌ 有 APK，但 latest.json 里没有 android 字段" >&2
             exit 1
@@ -908,7 +978,7 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-linux*.zip >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*Linux*"$VERSION"*.zip >/dev/null 2>&1; then
         grep -q '"linux": *{' "$LATEST_JSON" || {
             echo "❌ 有 Linux 产物，但 latest.json 里没有 linux 字段" >&2
             exit 1
@@ -920,13 +990,13 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/aircontrol-daemon-macos*-intel-*.zip >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*macOS*intel*"$VERSION"*.zip >/dev/null 2>&1; then
         grep -q '"macosIntel"' "$LATEST_JSON" || {
             echo "❌ 产物里有 macOS Intel 包，但 latest.json 里没有 macosIntel 字段" >&2
             exit 1
         }
         grep -q '"macos": *{[^}]*arm64' "$LATEST_JSON" || {
-            echo "❌ latest.json 的 macos 字段没有指向 arm64 包（Apple 芯片是多数，老客户端也只认这个键）" >&2
+            echo "❌ latest.json 的 macos 字段没有指向 arm64 包（Apple 芯片是多数，老版本 Client客户端也只认这个键）" >&2
             exit 1
         }
     fi
@@ -936,12 +1006,12 @@ fi
 
 # ⚠️ latest.json **必须在闸之前生成**。
 #
-# 它原来排在闸后面，于是它从来没被扫过——而它是要推给所有客户端的
+# 它原来排在闸后面，于是它从来没被扫过——而它是要推给所有Client客户端的
 # 版本事实源，闸漏掉它就等于漏掉一个文件。顺序上它只依赖 VERSION 和产物名，
 # 不依赖闸的结果，所以挪到前面没有任何副作用。
 if [ "$DRY_RUN" = 1 ]; then
     # dry-run 就**别改文件**——实测踩到：预演一次把 latest.json 写成了假版本号 9.9.9，
-    # 而它是要推给所有客户端的版本事实源。
+    # 而它是要推给所有Client客户端的版本事实源。
     echo "==> [dry-run] latest.json 将写为 ${VERSION}（未落盘）"
 else
     echo "==> 生成 latest.json"
@@ -1055,7 +1125,7 @@ if [ "$SYNC_DOCS" = 1 ]; then
             push_failed=1
             continue
         fi
-        # ④ **判据永远是对端** ✓：从远端读回来核对（不看本地 ✓）
+        # ④ **判据永远是对方** ✓：从远端读回来核对（不看本地 ✓）
         remote_head="$(git -C "$PUBLIC_DIR" ls-remote "$url" refs/heads/main 2>/dev/null | cut -f1)"
         if [ "$remote_head" = "$local_head" ]; then
             echo "    ✓ ${name} 已推并核对（远端 = ${local_head}）"
@@ -1415,18 +1485,35 @@ gh release view "$TAG" --repo "$PUBLIC_REPO" --json url,assets \
     --jq '"  GitHub " + .url + "\n" + ([.assets[].name] | map("    - " + .) | join("\n"))'
 
 
-# ── 发完顺手把本地执行端换成新版本，并把连接码打出来 ──
+# ── 发完顺手把本地Server服务端换成新版本，并把连接码打出来 ──
 #
 # 「发布后，最后给我打印一个 PIN 码，我看着去连接」——发完还得自己去翻日志找码，
 # 那这个发布就没闭环。发完就能连才是完整的一圈。
 #
-# CI 里跳过：那边没有本地执行端（`CI` 是通行约定）；
+# CI 里跳过：那边没有本地Server服务端（`CI` 是通行约定）；
 # 也可以显式 AIRCONTROL_NO_SERVE=1 关掉。
 if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
     PORT="${AIRCONTROL_PORT:-8080}"
     SESSION="${AIRCONTROL_SESSION:-aircontrol}"
     DAEMON_BIN="$REPO_ROOT/daemon/build/install/daemon/bin/daemon"
-    APK_IN_DIST="$(ls "$ART_DIR"/aircontrol-app-android-min*-"$VERSION".apk 2>/dev/null | head -1)"
+    # ⚠️⚠️ **这里原来找的是【旧命名】** ✗✓（2026-09-30 修 ✓ —— **"最后退出码 1"的真凶** ✓）
+    #
+    # 现场：它写的是 `aircontrol-app-android-min*-"$VERSION".apk` ✓ ——
+    #   而那是 **0.2.2 时代**的名字（那版的资产就叫 `aircontrol-app-android-min7-0.2.2.apk` ✓）；
+    #   产物改名之后实际叫 `AirControl-Client-Android-v0.2.4.apk` ✗ ⇒ **一个都匹配不上** ✗。
+    # ⚠️ 而它外面是 `set -euo pipefail` ✗ ⇒ `ls` 失败 ⇒ **整脚本当场退出** ✓ ——
+    #   位置又恰好在「**发布完成（两侧附件已核对）**」**之后** ✓
+    #   ⇒ **发布成功了、退出码却是 1** ✗✗ ⇒ "成功看起来像失败" ✓
+    #   （本仓那句「真正的判据永远是对方」在这件事上是对的：API 和 latest.json 都说成了 ✓ ——
+    #    但**退出码骗人**这件事本身必须修 ✓，不然下次有人照它把已成功的发布重跑一遍 ✗）。
+    #
+    # ⚠️ 写法与上面 `ASSETS` / `local_files` **保持一致** ✗✓（`*"$VERSION"*.apk` ✓）——
+    #   而且**不要再用 `ls … | head`** ✗：那是 SIGPIPE + pipefail 的经典坑 ✓
+    #   （本仓 `scan-ips.sh` 的注释里就记着这个坑 ✓）。
+    shopt -s nullglob
+    _apks=("$ART_DIR"/*"$VERSION"*.apk)
+    shopt -u nullglob
+    APK_IN_DIST="${_apks[0]:-}"
     echo
 
     # ⚠️ `bin/daemon` 是 Gradle 生成的启动脚本，**不自带 JRE**——需要一个可用的 java。
@@ -1449,15 +1536,15 @@ if [ -z "${CI:-}" ] && [ "${AIRCONTROL_NO_SERVE:-}" != "1" ]; then
 #   「历史发布版本，从 github，gitee，全部删除。……永远只保留最近三个版本。
 #     因为我们是免费版空间不足。」）
 #
-# ⚠️ 放在**发布成功之后** ✓ ÷ 而**在本机执行端重启之前** ✓ ——
-#   清理失败**不该**影响"本机执行端换新版"这件正事 ✓（反过来也一样 ✓）。
+# ⚠️ 放在**发布成功之后** ✓ ÷ 而**在本机Server服务端重启之前** ✓ ——
+#   清理失败**不该**影响"本机Server服务端换新版"这件正事 ✓（反过来也一样 ✓）。
 #   实现全在 `scripts/prune-releases.sh` ✓（它自己会跳过"正在发的这个版本" ✓）。
 if [ -x "$REPO_ROOT/scripts/prune-releases.sh" ]; then
     "$REPO_ROOT/scripts/prune-releases.sh" 3 "$VERSION" || \
         echo "⚠️  清理旧 Release 失败（不影响这次发布 ✓）—— 可手工跑 scripts/prune-releases.sh ✓"
 fi
 
-        echo "⚠️  找不到 JDK，跳过自动重启本地执行端（**发布本身已经完成**）。"
+        echo "⚠️  找不到 JDK，跳过自动重启本地Server服务端（**发布本身已经完成**）。"
         echo "    设好 JAVA_HOME 后手工重启："
         echo "      JAVA_HOME=<你的JDK> $DAEMON_BIN --ws-port $PORT --session $SESSION"
         DAEMON_BIN=""
@@ -1465,12 +1552,12 @@ fi
     if [ -x "$DAEMON_BIN" ]; then
         # 远端也铺一份（脚本自带预检：连不上就**跳过并说明**，不会让发布失败）
         if [ -x scripts/deploy-remote.sh ]; then
-            echo "==> 铺到远端执行端（如果配了的话）"
+            echo "==> 铺到远端Server服务端（如果配了的话）"
             scripts/deploy-remote.sh "$VERSION" --dir "$ART_DIR" || \
                 echo "⚠️  远端部署没成功 —— **发布本身已经完成**，远端请手工处理。"
         fi
 
-        echo "==> 重启本地执行端（换成刚发布的 ${VERSION}）"
+        echo "==> 重启本地Server服务端（换成刚发布的 ${VERSION}）"
         # ⚠️⚠️ **只杀【这个端口上】那一个** ✗✓（2026-09-28 改 ✓）——
         # 原来这里是 `pkill -f "dev.aircontrol.daemon.MainKt"` ✗：
         # **它会把机器上【所有】** daemon 一起杀掉 ✓ ——
@@ -1503,12 +1590,12 @@ fi
         done
         # 永久连接码（用户 2026-09-28 的要求：「每次打包后就重启正式的，并给出永久连接码」）
         #
-        # 服务端只存 SHA-256，明文是找不回来的 —— 所以**这个码由本脚本自己记住**：
+        # Server服务端只存 SHA-256，明文是找不回来的 —— 所以**这个码由本脚本自己记住**：
         #   AIRCONTROL_PIN（显式给）-> ~/.aircontrol/permanent-pin（上次记下的）-> 新生成一个并存下
         # 它放在**默认 home** 里（正式那台），而开发用的那个是另一个 home（见 docs/daemon-lifecycle.md）。
         # ⚠️ 永久码的真实格式是 **6 位混合字符**（大小写字母+数字，60 个字符的字母表），
         #    不是 6 位纯数字 —— 纯数字只有 10^6 种，太弱（`PermCode.kt:11~33` 有对照表）。
-        #    也**不要自己造**：让执行端自己生成（首次），从它的启动日志里抓下来存住，
+        #    也**不要自己造**：让Server服务端自己生成（首次），从它的启动日志里抓下来存住，
         #    以后每次用存下的那个显式传 `--pin`（同一个码 ⇒ 设备不用重新配对）。
         #    为什么必须自己存：它只落 SHA-256 的哈希，**明文不可恢复**，
         #    重启后它只肯说"已有一个"，不会再显示（`PermCode.load()`）。
@@ -1549,15 +1636,15 @@ fi
                 echo "    ⚠️  没抓到永久码（它可能已经有哈希了，只肯说'已有一个'）"
             fi
         fi
-        # 码卡是服务端自己写的，权威；读它（**别假设格式**：永久码是混合字符，一次性码是 4 位数字）
+        # 码卡是Server服务端自己写的，权威；读它（**别假设格式**：永久码是混合字符，一次性码是 4 位数字）
         CARD="${AIRCONTROL_HOME:-$HOME/.aircontrol}/connect.txt"
         PIN="$(grep -aE '^连接码' "$CARD" 2>/dev/null | tail -1 | grep -oE '[0-9A-Za-z]{4,16}' | head -1 || true)"
         [ -n "$PIN" ] || PIN="${PERM_PIN:-}"
         # 起没起来，用**端口答不答**来说话 ✓（别只看进程在不在 ✗）
         if curl -s -o /dev/null --max-time 5 "http://127.0.0.1:${PORT}/update"; then
-            echo "    ✅ 本机执行端已换成 ${VERSION}"
+            echo "    ✅ 本机Server服务端已换成 ${VERSION}"
         else
-            echo "    ⚠️  本机执行端**没能起来**（多半是 ${PORT} 还被占着）—— **发布本身已经完成** ✓，" >&2
+            echo "    ⚠️  本机Server服务端**没能起来**（多半是 ${PORT} 还被占着）—— **发布本身已经完成** ✓，" >&2
             echo "        稍后手工起一下即可：JAVA_HOME=… $DAEMON_BIN --ws-port $PORT --session $SESSION" >&2
         fi
         LAN="$(ifconfig 2>/dev/null | awk '/inet /{print $2}' | grep -v '^127\.' | grep -v '^100\.' | head -1)"

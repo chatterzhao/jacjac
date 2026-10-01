@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+    执行端在强化运行时（Hardened Runtime）下需要的 entitlements。
+    每一行为什么在这儿，写在 scripts/pack-daemon-jpackage.sh 的 ③.4 那一段里。
+    ⚠️ 这个文件里【不许】出现两个连续的减号（XML 注释的硬规矩），
+       连命令行示例都不行 —— 2026-09-29 实测：写了就是非法 XML，
+       而 plutil 照样报 OK、只有 AMFI 会拒（“syntax error near line N”）。
+-->
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+</dict>
+</plist>

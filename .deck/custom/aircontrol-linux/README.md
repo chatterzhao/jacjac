@@ -1,6 +1,6 @@
-# AirControl Linux 执行端验证环境
+# AirControl Linux Server服务端验证环境
 
-在 Linux 容器里跑 AirControl **daemon**（执行端），用于验证
+在 Linux 容器里跑 AirControl **daemon**（Server服务端），用于验证
 `docs/roadmap.md` Phase 0 的跨端项：「另拿一台 Linux 测试机（或 Docker 容器）
 验证纯终端连通性，确保架构不为单机绑死」。
 
@@ -25,7 +25,7 @@ deck shell aircontrol-linux
 /workspace/daemon/build/install/daemon/bin/daemon \
   --ws-port 18080 --pin 1234 --session aircontrol-linux
 
-# 宿主机（macOS）侧跑冒烟客户端
+# 宿主机（macOS）侧跑冒烟Client客户端
 ./client/build/install/client/bin/client \
   --host 127.0.0.1 --port 18080 --pin 1234 --prompt 'echo hello'
 ```

@@ -1,11 +1,13 @@
 package dev.aircontrol.app.scan
 
+import kotlin.concurrent.Volatile
+
 /**
- * 扫码配对：调起相机扫执行端的二维码，把连接串拿回来。
+ * 扫码配对：调起相机扫Server服务端的二维码，把连接串拿回来。
  *
  * ## 为什么是 expect/actual
  *
- * **相机是平台能力**。Kuikly 的 UI 层跨端，但它的 18 个官方模块里
+ * **相机是平台能力**。Kuikly 的 UI 层跨平台，但它的 18 个官方模块里
  * **没有相机/扫码**（那几个 `WX*` 是微信小程序环境的 API，Android 上用不了）。
  * 所以这一条和 `openUrl` 一样，必须每端自己实现。
  *
@@ -23,15 +25,42 @@ package dev.aircontrol.app.scan
  * 没注册就直接回 null——**不崩，只是这次扫不了**。
  */
 /**
- * 通知权限的请求入口（从页面侧触发）。
+ * 通知权限的请求入口（从页面侧触发）—— **⚠️ 只有 Android 用它** ✓。
  *
- * 和 [ScanBridge] 同一个结构：**页面只说"现在可以问了"，真正去请求的是宿主 Activity**
- * —— 只有它拿得到 `requestPermissions`，而且权限这件事本来就归平台侧。
+ * ## 为什么只有 Android 需要这个"桥" ✓
+ *
+ * `requestPermissions` **要一个 `Activity`** ✓，而 Kuikly 页面回调里只拿得到
+ * Application context ✗（见本文件顶上 `ScanBridge` 那段同样的理由 ✓）。
+ * **⇒ 这是平台限制，不是我们发明的抽象** ✓ —— 和 [ScanBridge] 是同一个模式 ✓。
+ *
+ * ## ⚠️⚠️ 但"约束真实"≠"机制正确" ✗✓（2026-10-01 第二版订正 ✓）
+ *
+ * **上面那句"不是我们发明的抽象"【只对了一半】✗** ——
+ * 读官方的 `kuikly-architecture` skill 第四节才知道，**它点名的正是这座桥** ✓：
+ *
+ * > `object XxxBridge { var launcher: (() -> Unit)? }` ＋ 宿主手动注册 ✗
+ * > **没有 `moduleName` 那种契约** ✗ ⇒ **宿主漏注册就【静默无效】** ✗✓
+ * > **官方的做法：Module** ✓
+ *
+ * **理由不是"`Activity` 不真实"** ✗（那是真的 ✓）——
+ * 而是**这种写法没有契约 ✓，漏注册不报错不崩、什么都不说 ✗**。
+ * **⇒ 下面那条"iOS 从未注册"就是这个口子的活证据 ✓。**
+ *
+ * ⇒ **正确归宿是【把它拆掉 ✗】**（Android 也走官方机制 ✓），
+ * **不是"给 iOS 补注册"** ✗ —— 那是一件事的两半，别混 ✓。
+ * 详见 `docs/architecture.md` 的「那 `NotifyBridge` 还留着」那一节 ✓。
+ *
+ * ## ⚠️ iOS 【不走这条路】✗✓（2026-10-01 核实 ✓）
+ *
+ * iOS 那边 `UNUserNotificationCenter.requestAuthorization` **不需要 Activity** ✓
+ * ⇒ 它**直接在 `QrScan.ios.kt` 的 `actual` 里就地做** ✓（提交 `052dd0cb` ✓）。
+ *
+ * ⚠️ **以前这里的注释只写"和 ScanBridge 同一个结构"** ✗ —— 读的人会以为
+ * **两端都在用、只是 iOS 忘了注册** ✗。**那是错的** ✓：
+ * iOS **故意不注册** ✓，因为**它根本不需要** ✓。
+ * ⇒ **别再照这个思路去"给 iOS 补注册"** ✗ —— 那会是**第 4 个"搬了没接上"的镜像病**
+ *（**该在平台侧做的，又搬回桥里** ✗）。
  */
-object NotifyBridge {
-    /** 由宿主 Activity 注册；没注册就什么都不做（如单测环境）。 */
-    var ask: () -> Unit = {}
-}
 
 object ScanBridge {
 
@@ -124,6 +153,5 @@ object ScanBridge {
  * 而通知的用处**只在连上之后**才存在（它就是"agent 要你点头时提醒你"）。
  * 所以时机放在**第一次连上**：此刻用户刚做完一件事、也知道自己要这个能力。
  */
-expect fun askNotificationPermissionIfNeeded()
 
 expect fun startQrScan()

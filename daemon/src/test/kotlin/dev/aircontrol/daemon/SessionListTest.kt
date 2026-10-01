@@ -95,7 +95,7 @@ class SessionListTest {
         runCatching { ProcessBuilder("tmux", *args).redirectErrorStream(true).start().waitFor() }
     }
 
-    /** 裸 WS 客户端：只关心文本帧里的 JSON。 */
+    /** 裸 WS Client客户端：只关心文本帧里的 JSON。 */
     private class RawClient(private val ws: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession) {
         suspend fun send(text: String) = ws.send(Frame.Text(text))
 
@@ -167,7 +167,7 @@ class SessionListTest {
     //
     // 它原先是这里的一个集成用例，靠「杀掉 tmux 会话后等同一连接再推一帧」来验。
     // 实测发现那条路会被测试框架的长连接生命周期搅进来（杀掉会话之后，
-    // 服务端再往这条连接发帧会撞上 Ktor 取消 WS handler 的 job），
+    // Server服务端再往这条连接发帧会撞上 Ktor 取消 WS handler 的 job），
     // 测得又慢又不稳，而且**看不出到底是合并逻辑坏了还是环境问题**。
     //
     // 合并逻辑已经抽成纯函数 mergeSessionList，由 SessionRegistryTest 直接喂数据验证。

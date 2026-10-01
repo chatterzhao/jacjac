@@ -2,6 +2,7 @@ package dev.aircontrol.daemon
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlin.test.assertNotNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -122,5 +123,119 @@ class PairingGateTest {
         val gate = PairingGate(timeoutMs = 1_000)
         assertFalse(gate.decide(true), "没有待批项时 decide 应当返回 false（幂等）")
         assertFalse(gate.awaiting)
+    }
+}
+
+/**
+ * **同一台设备搭同一个答复** ✓✓（2026-09-30 加 ✓）。
+ *
+ * ## 为什么值得单独钉一条
+ *
+ * 一台手机同时连**三条**通道（`/ws` 会话 ✓、`/term` 终端 ✓、`/screen` 画面 ✓），
+ * 而**三条各自都要批准** ✓（`ensureChannelApproved` ✓）。原来那句
+ * `if (pending != null) return false` ✗ ⇒ **同一台设备的第 2、3 条会被当成攻击者拒掉** ✗✓ ——
+ * 现象就是"终端连上了、会话被拒"或者反过来 ✓，用户完全看不懂 ✓。
+ *
+ * ⚠️ 而"**同一时刻只允许一个待批**"这条设计**必须保住** ✓（它防的是
+ * "用户分不清哪个 y 是回答谁的" ✓ —— 分辨不清的确认比没有确认更危险 ✓）：
+ * 所以这里**同时**钉两件事 ✓：
+ * · **同键** ⇒ 搭车 ✓，而且**只问一次** ✓（不会出现两条提示 ✓）；
+ * · **不同键** ⇒ 仍然直接拒 ✓（防攻击者的行为一字未改 ✓）。
+ */
+class PairingGateJoinTest {
+
+    private fun gate() = PairingGate(timeoutMs = 5_000L)
+
+    @Test
+    fun `同一台设备的三条通道只问一次`() = runBlocking {
+        val g = gate()
+        var asked = 0
+        val a = async { g.requestApproval("dev-1", "OPPO") { asked++ } }
+        // 等第一条真的挂上 ✓
+        while (g.pendingKeyForTest == null) delay(5)
+        val b = async { g.requestApproval("dev-1", "OPPO") { asked++ } }
+        val c = async { g.requestApproval("dev-1", "OPPO") { asked++ } }
+        delay(80)
+        assertEquals(1, asked, "同一台设备只该问一次 —— 问三次用户根本分不清哪个 y 是回答谁的")
+        g.decide(true)
+        assertEquals(true, a.await(), "发起者拿到批准")
+        assertEquals(true, b.await(), "搭车者拿到同一个批准")
+        assertEquals(true, c.await(), "搭车者拿到同一个批准")
+    }
+
+    @Test
+    fun `不同设备仍然直接拒`() = runBlocking {
+        val g = gate()
+        val a = async { g.requestApproval("dev-1", "A") { } }
+        while (g.pendingKeyForTest == null) delay(5)
+        // ⚠️ 防攻击者的原意**不能丢** ✗：另一台设备来 ⇒ 直接 false（让它排队等时间窗口 ✓）
+        assertEquals(false, g.requestApproval("dev-2", "B") { })
+        g.decide(false)
+        assertEquals(false, a.await())
+    }
+
+    @Test
+    fun `搭车的不会把发起者的待批清掉`() = runBlocking {
+        val g = gate()
+        val a = async { g.requestApproval("dev-1", "A") { } }
+        while (g.pendingKeyForTest == null) delay(5)
+        val b = async { g.requestApproval("dev-1", "A") { } }
+        delay(60)
+        // 搭车的那条**不能**负责收摊 ✗ —— 否则发起者还挂着，pending 却没了
+        assertNotNull(g.pendingKeyForTest, "搭车者不该把 pending 清掉")
+        g.decide(true)
+        assertEquals(true, a.await())
+        assertEquals(true, b.await())
+    }
+
+    @Test
+    fun `没窗口时——写待批标记，并把"怎么同意"写进 connect_txt`() {
+        // ⚠️⚠️ **这条钉的是"旧 JDialog 退休之后，兜底路还在"** ✗✓（2026-10-01 ✓）。
+        //
+        // 背景：那个 Swing 框在**服务进程**里跑 ✓，而服务带 `-Dapple.awt.UIElement=true` ✓
+        // ⇒ **它拿不到焦点** ✗（本仓做过对照实验 ✓，两种顺序都是 `focused=false` ✓）。
+        // ⇒ 把框删了 ✓，改成「写标记 ＋ 叫窗口」✓。
+        //
+        // ⚠️ **而"窗口也叫不起来"的极端场合【必须还有一条路】** ✗✓ ——
+        //   就是这一条要钉住的东西 ✓：**`connect.txt` 里得写着怎么手工同意** ✓。
+        //   删框的时候最容易顺手把这条也删掉 ✓，然后**用户那边就只剩"连不上"** ✗。
+        val home = java.nio.file.Files.createTempDirectory("aircontrol-askfile")
+        try {
+            PairingGate.askViaWindowOrFile(home, "phone", "局域网")
+            val pend = home.resolve("pending-approval")
+            assertTrue(
+                java.nio.file.Files.exists(pend),
+                "待批标记必须写出来 —— 桌面窗口靠它知道有人在等",
+            )
+            val txt = java.nio.file.Files.readString(home.resolve("connect.txt"))
+            assertTrue(txt.contains("phone"), "connect.txt 里要有设备名：$txt")
+            assertTrue(txt.contains("approve"), "connect.txt 里要写着怎么手工同意：$txt")
+        } finally {
+            home.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `没人理它时——待批标记会过期，不会一直挂着`() {
+        // 标记里带着过期时间 ✓。窗口那边按它判断"还用不用问" ✓ ——
+        // **一个永不过期的待批标记 = 窗口永远在问一个早就没人等的请求** ✗。
+        val home = java.nio.file.Files.createTempDirectory("aircontrol-askttl")
+        try {
+            PairingGate.askViaWindowOrFile(home, "phone", "局域网")
+            val line = java.nio.file.Files.readString(home.resolve("pending-approval"))
+            val parts = line.trim().split("\t")
+            assertEquals(3, parts.size, "标记格式是 设备名\\t来源\\t过期时刻：$line")
+            val deadline = parts[2].toLong()
+            assertTrue(
+                deadline > System.currentTimeMillis(),
+                "过期时刻必须【在将来】—— 否则窗口一看到就当成过期的了",
+            )
+            assertTrue(
+                deadline <= System.currentTimeMillis() + PairingGate.DEFAULT_TIMEOUT_MS + 1_000,
+                "过期时刻不该超过【等待时限】—— 那会让标记比请求活得久",
+            )
+        } finally {
+            home.toFile().deleteRecursively()
+        }
     }
 }

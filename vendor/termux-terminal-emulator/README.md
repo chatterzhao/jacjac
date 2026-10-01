@@ -46,7 +46,7 @@ public TerminalRow getRow(int externalRow) { return mLines[externalToInternalRow
 
 ## 谁在用
 
-**控制端 App**（手机渲染）。daemon **不用**它——
+**Client客户端 App**（手机渲染）。daemon **不用**它——
 屏幕的权威在 tmux，daemon 只搬字节，不该维护第二份屏幕（见
 {docs/terminal-pipe-design.md §5.1}）。daemon 只在测试里用它核对管道。
 

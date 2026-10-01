@@ -20,7 +20,7 @@ import javax.swing.WindowConstants
  *
  * ## 为什么必须有它（用户实测反馈 ✗）
  *
- * 打包出来的 `AirControl.app` 其实就是执行端本体 ✓，而它以前是**完全隐形**的 ✗：
+ * 打包出来的 `AirControl.app` 其实就是Server服务端本体 ✓，而它以前是**完全隐形**的 ✗：
  * 没有窗口、没有 Dock 图标、没有菜单栏 ✓（jpackage 里设了 `apple.awt.UIElement=true` ✗），
  * 所有提示只打在 stdout ✓ —— 从访达启动时那些字**进了系统日志** ✗，用户一个字都看不到 ✓。
  *
@@ -38,10 +38,25 @@ import javax.swing.WindowConstants
  * 3. **权限一给齐就自动重启** ✓✓ —— 这正是用户说的"授权了没有自动重启" ✓；
  *    重启用 `open -n` 重新拉一次自己 ✓（延迟一秒，免得新旧两个抢 8080 端口 ✗）。
  *
- * ⚠️ **只在 .app 里、且没有终端时**才弹 ✓（见 [shouldShow]）—— 命令行跑执行端的人
+ * ⚠️ **只在 .app 里、且没有终端时**才弹 ✓（见 [shouldShow]）—— 命令行跑Server服务端的人
  * 看到的是原来那张字符横幅 ✓，行为一点不变 ✓；测试/CI 里也永远不会弹窗 ✓。
  */
 object StatusWindow {
+
+    /**
+     * 打包时用的 macOS bundle id —— 与 `scripts/pack-daemon-jpackage.sh` 的
+     * `MAC_BUNDLE_ID`（`--mac-package-identifier`）**必须一致** ✓。
+     *
+     * ⚠️ **这一份是副本，不是源头** ✗✓（脚本在 shell 里，读不到 Kotlin 常量 ✓）——
+     * 两边漂移的症状特别难发现 ✓：从访达双击时这里认不出"我是打包好的 .app" ⇒
+     * **窗口不弹** ✗（用户看到的是"双击了没反应" ✓），而且**一句错都不报** ✗。
+     * ⇒ 有守卫钉着：`scripts/check-bundle-id-parity.sh` ✓。
+     *
+     * 为什么是**精确匹配**、而不是"非空就算" ✓：`__CFBundleIdentifier` 是**环境变量** ✓，
+     * 会被子进程**继承** ✓ ⇒ 在某个 .app（终端模拟器之类 ✓）里起Server服务端时，
+     * 它带的是**那个 app 的 id** ✗。只有精确匹配才问得出"我是不是**那个**打包好的应用" ✓。
+     */
+    const val MAC_BUNDLE_ID = "com.aircontrol.server.mac.zhaoyu"
 
     /**
      * 该不该弹窗口。
@@ -51,12 +66,12 @@ object StatusWindow {
      * 那样它们会一起弹窗、挂在里面 ✗✓。
      *
      * ⚠️⚠️ **2026-09-27：Windows 也走这条路** ✓✓（用户定的 ✓，原话：
-     * 「**我们安装后启动的是需要桌面端，不是终端类型的**」✓）。
+     * 「**我们安装后启动的是需要Server服务端，不是终端类型的**」✓）。
      *
      * 在这之前这里第一句就是 `if (!os.name.contains("mac")) return false` ✗ ⇒
      * **Windows 上双击 `AirControl.exe` 永远不弹窗** ✗✓ —— 而 jpackage 在 Windows 上
      * 打出来的启动器是 **GUI 子系统**（PE `Subsystem=2` ✓ 实测 ✓）⇒ **双击什么都不发生** ✗：
-     * 横幅、二维码、连接码、防火墙提醒**全都进了虚空** ✓（连"已经有一个执行端在跑了"那句
+     * 横幅、二维码、连接码、防火墙提醒**全都进了虚空** ✓（连"已经有一个Server服务端在跑了"那句
      * 拒绝启动的话也看不见 ✓，实测：它 `exitProcess(3)` 退出、屏幕上一片安静 ✓）。
      * 用户看到的就是**"双击了没反应"** ✓ —— 和当年 macOS 那个坑**一模一样** ✓。
      *
@@ -69,7 +84,16 @@ object StatusWindow {
         // ⚠️ 这几个入参只为**能测** ✓（默认值就是原来读的那些环境事实 ✓，
         //    所以调用点一个字都不用改 ✓）。这正是仓里那条规矩的做法 ✓：
         //    "行为改动必须有测试" —— 而直接读 static 的函数**测不了** ✓，
-        //    上一版就是因为没法注入、所以一直没测 ✓（`shouldShow` 全仓零测试 ✓）。
+        //    上一版就是因为没法注入、所以一直没测 ✓。
+        //
+        // ⚠️⚠️ **2026-10-01 更正** ✗✓：这里原来还跟着一句「`shouldShow` 全仓零测试」✓ ——
+        //   **那句已经过期了** ✗。现在**有 8 条** ✓：
+        //     `daemon/src/test/kotlin/dev/aircontrol/daemon/StatusWindowShouldShowTest.kt`
+        //     （**注意包名是 `dev.aircontrol.daemon`** ✓，**不是** `…daemon.desktop` ✗ ——
+        //      这个文件在 `desktop/` 目录下 ✓，而测试在上一层 ✓，两边**不同包** ✓）。
+        //   ⇒ 留着那句话的坏处不是"不好看"✗：它会让人（包括我 ✓）**以为没测试、于是又写一份** ✗ ——
+        //     2026-10-01 就真的**照着它又写了一份重复的** ✓（写完才发现 ✓，已删 ✓）。
+        //   ⇒ **注释说"没有"，和注释说"改好了"，是同一种病** ✓：**两边都会让人不去查** ✗。
         osName: String = System.getProperty("os.name").orEmpty(),
         launcherPath: String = System.getProperty("java.launcher.path").orEmpty(),
         appPath: String = System.getProperty("jpackage.app-path").orEmpty(),
@@ -79,7 +103,7 @@ object StatusWindow {
         val os = osName.lowercase()
         val fromBundle = when {
             os.contains("mac") ->
-                bundleId == "dev.aircontrol.daemon" ||
+                bundleId == MAC_BUNDLE_ID ||
                     launcherPath.contains(".app/Contents/MacOS")
             os.contains("win") ->
                 launcherPath.contains("AirControl", ignoreCase = true) ||
@@ -110,7 +134,7 @@ object StatusWindow {
         settingsUrl: String?,
         onOpenSettings: () -> Unit,
     ) {
-        val frame = JFrame("AirControl 执行端")
+        val frame = JFrame("AirControl Server服务端")
         frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
         val root = JPanel(BorderLayout(0, 10))
         root.border = BorderFactory.createEmptyBorder(16, 18, 16, 18)
@@ -147,7 +171,7 @@ object StatusWindow {
             open.addActionListener { onOpenSettings() }
             buttons.add(open)
         }
-        val restart = JButton("重启执行端")
+        val restart = JButton("重启Server服务端")
         restart.addActionListener { restartSelf(frame) }
         buttons.add(restart)
         bottom.add(buttons)
@@ -173,7 +197,7 @@ object StatusWindow {
             val (click, text) = caps()
             if (!restarted && click.available && text.available) {
                 restarted = true
-                note.text = "<html>权限已给齐 ✓ <b>正在重启执行端</b>（权限要重启才生效）…</html>"
+                note.text = "<html>权限已给齐 ✓ <b>正在重启Server服务端</b>（权限要重启才生效）…</html>"
                 Timer(800) { restartSelf(frame) }.apply { isRepeats = false }.start()
             }
         }.start()

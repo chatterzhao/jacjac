@@ -3,7 +3,7 @@ package dev.aircontrol.app.client
 import dev.aircontrol.app.session.SessionState
 
 /**
- * 设备注册表：一台手机对多台执行端。
+ * 设备注册表：一台手机对多台Server服务端。
  *
  * 两个层次的模型，别混：
  * - **设备**（本类）：一台跑着 daemon 的电脑。多台设备**同时**保持连接——
@@ -13,7 +13,7 @@ import dev.aircontrol.app.session.SessionState
  * 页面只订阅「当前设备」的细节（终端、面板），但通知来自全部设备。
  *
  * 注：设备清单目前只在内存里——重启 App 会丢。持久化留给下一步
- * （Kuikly 的 SP 模块，或各端宿主实现）。
+ * （Kuikly 的 SP 模块，或各平台宿主实现）。
  */
 object AirClient {
 
@@ -56,7 +56,25 @@ object AirClient {
             // 什么都不会发生（实测）：设备对象还在清单里、只是 state 是 CLOSED，
             // 于是按钮点了等于没点。连接码按这次传进来的用——断开时授权
             // 已经撤销，旧码是失效的。
-            if (existing.state != SessionState.READY) {
+            // ⚠️⚠️ **"正在连"时绝不能再连一次** ✗✓（2026-09-30 修 ✓，**用户第 8 条的根因** ✓）
+            //
+            // 原来只有一句 `if (state != READY) connect()` ✗ —— 而 **`CONNECTING` 也不等于 `READY`** ✗✓
+            // ⇒ 连接**还在建的时候**（等 `Paired`／等审批 ✓）任何一次 `addDevice` 都会
+            // **再 `connect()` 一遍** ✗ ⇒ `generation++` ⇒ **把在途的那条打断** ✗
+            // ⇒ 状态退回 `CONNECTING` ⇒ 下一次 `addDevice` 又满足条件 ⇒ **无限抖** ✗✗。
+            //
+            // **实测（探针原文 ✓）**：READY 之后 0.2 秒就出现 `CONNECTING`（`open()` 里的那句 ✓），
+            // 1.3 秒后 `markAuthorized(already=false)` ⇒ **又是一个全新会话** ✓；
+            // 而 `readLoop 收尾` 探针**一条都不打** ✓ ⇒ 旧会话是被 `gen != generation` **静默顶掉**的 ✓。
+            // **界面表现**就是用户第 8 条：「**整体连接不稳定：经常停在"断开自动重连中"**」✓。
+            //
+            // ⇒ 判据改成"**不在连接中**才去连" ✓：
+            //   · `CONNECTING` / `RECONNECTING` ⇒ **正在连，别打断** ✓（`supervise()` 自己会重连 ✓）；
+            //   · `CLOSED` ⇒ **确实该连** ✓（这正是下面那段注释说的场景 ✓）；
+            //   · `READY` ⇒ 已经连着 ✓。
+            val busy = existing.state == SessionState.CONNECTING ||
+                existing.state == SessionState.RECONNECTING
+            if (existing.state != SessionState.READY && !busy) {
                 existing.connect(device.pin)
             }
             changed()
@@ -76,7 +94,7 @@ object AirClient {
      * 重新连接某台设备：先摘掉再挂上。
      *
      * 「重新连接」的语义就是**把这条连接重建一遍**——可能只是网断了，
-     * 也可能对端重启了。保留同一个 id，所以对用户还是"那一台"。
+     * 也可能Server服务端重启了。保留同一个 id，所以对用户还是"那一台"。
      */
     fun reconnectDevice(id: String) {
         val existing = _devices.firstOrNull { it.device.id == id } ?: return
@@ -91,13 +109,39 @@ object AirClient {
         changed()
     }
 
+    /**
+     * ⭐ **停止重试** ✓✓（2026-09-30 加 ✓ —— 用户那个"一直显示连接中"问出来的 ✓）。
+     *
+     * ## 它和另外两个的区别（**别接错** ✗✓）
+     *
+     * | 动作 | 会话 | 设备留在清单 | 令牌 | 语义 |
+     * |---|---|---|---|---|
+     * | [reconnectDevice] | 重开 | 是 | 留 | "再试一次"✓ |
+     * | [disconnectAndRevoke] | 关 | 否 | **清掉** | "**我不连了**"（= 撤销授权 ✓）|
+     * | **这个** | 关 | **是** | **留** | "**别再试了**" ✓ |
+     *
+     * ## 为什么必须有它 ✗✓
+     *
+     * `AirSession.maxReconnectAttempts` 是 `Int.MAX_VALUE` ✓（**为弱网故意不放弃** ✓，方向对的 ✓）
+     * ⇒ **它永远不会自己停** ✗✓。而在此之前，用户唯一能按的是「重新连接」✓
+     * —— **那正好是"再试一次"** ✗ ⇒ **想停也停不下来** ✓✓。
+     *
+     * ⚠️ **不能拿 [disconnectAndRevoke] 顶替** ✗：那会把令牌清掉 ✓ ⇒
+     * **用户只是想歇一会儿，结果下次要重新去那台电脑上抄连接码** ✗✓ —— 代价完全不对等 ✓。
+     */
+    fun stopRetrying(id: String) {
+        // 关会话就够了：`supervise()` 的循环条件是 `!terminated` ✓ ⇒ 它自己会退出来 ✓。
+        _devices.firstOrNull { it.device.id == id }?.session?.close()
+        changed()
+    }
+
     /** 移除一台设备：断连并从清单里删掉。 */
     /**
-     * 手工断开：**并撤销本机在那台执行端上的授权**。
+     * 手工断开：**并撤销本机在那台Server服务端上的授权**。
      *
      * 和"网络抖动自动重连"要区分开：
      *   - 抖动：用户没表达意图 → 令牌留着，重连无感（这条路径不经过这里）
-     *   - 手工断开：用户明确不连了 → 令牌作废，下次要执行端上的新连接码
+     *   - 手工断开：用户明确不连了 → 令牌作废，下次要Server服务端上的新连接码
      * 分不清这两者，要么重连很烦，要么"断开"形同虚设。
      *
      * 顺序：先让会话把撤销请求发出去（还连着才发得出去），再摘设备。
@@ -131,10 +175,10 @@ object AirClient {
 
     /** 切换智能体：终止当前 CLI，在同一会话里换上另一个。 */
     /**
-     * 请求服务端把**配好的 AI 档案列表**推过来。
+     * 请求Server服务端把**配好的 AI 档案列表**推过来。
      *
-     * 只读操作。移动端不提供"新增/删除档案"——那类写入权限太敏感，
-     * 只能在服务端本地做（见 docs/setup-and-tools.md §1.2）。
+     * 只读操作。Client客户端不提供"新增/删除档案"——那类写入权限太敏感，
+     * 只能在Server服务端本地做（见 docs/setup-and-tools.md §1.2）。
      */
     fun listAiProfiles() = active?.session?.listAiProfiles()
 

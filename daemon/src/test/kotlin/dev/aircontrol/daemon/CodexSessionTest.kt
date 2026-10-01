@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
  * 真 codex 能不能通不由我们控制 —— 实测这台机器上 **codex 自己的模型凭据是坏的**
  * （`codex exec` 直接 401，见 `CodexLiveTest` 的输出），所以"模型真的跑命令、
  * 真的来问审批"这条**今天验不到** ✗。但**我们这一半必须能被确定性地验证**：
- * 报文形状对不对、决定回没回到对端、没人决定时我们会回什么。
+ * 报文形状对不对、决定回没回到Client客户端、没人决定时我们会回什么。
  *
  * 这些全都能在假 agent 上钉死 —— 假 agent 的报文形状**是照真 codex 抓下来的**。
  */
@@ -80,7 +80,7 @@ class CodexSessionTest {
     // ── 审批往返 ─────────────────────────────────────────────────────────
 
     @Test
-    fun `允许 → 对端收到的决定是 accept`() {
+    fun `允许 → Client客户端收到的决定是 accept`() {
         val decision = Files.createTempFile("codex-decision", ".txt").toFile().apply { delete() }
         val events = java.util.concurrent.CopyOnWriteArrayList<CodexEvent>()
         withFakeCodex(decision, onApproval = { true }, events = events) { session ->
@@ -88,9 +88,9 @@ class CodexSessionTest {
             assertEquals("fake-model", session.info?.model)
             session.send("跑一下 date")
             waitFor { decision.exists() && decision.readText().isNotBlank() }
-            assertEquals("accept", decision.readText(), "对端收到的必须是 accept")
+            assertEquals("accept", decision.readText(), "Client客户端收到的必须是 accept")
             // ⚠️ **结束通知要等** ✓✓（2026-09-25 修，它 flaky 过一次 ✓，而发版闸是"全量绿"✓）：
-            // 那条通知在**对端进程收尾之后**才到 ✓ —— 块一结束就断言会撞竞态 ✗
+            // 那条通知在**Client客户端进程收尾之后**才到 ✓ —— 块一结束就断言会撞竞态 ✗
             //（实测：全量里红一次 ✓、单独重跑三次全绿 ✓ = 典型的"跑得快就过、跑得慢就红" ✓）。
             waitFor { events.any { it is CodexEvent.TurnFinished } }
         }
@@ -105,7 +105,7 @@ class CodexSessionTest {
     }
 
     @Test
-    fun `拒绝 → 对端收到的决定是 decline`() {
+    fun `拒绝 → Client客户端收到的决定是 decline`() {
         val decision = Files.createTempFile("codex-decision", ".txt").toFile().apply { delete() }
         withFakeCodex(decision, onApproval = { false }) { session ->
             session.send("跑一下 date")
@@ -202,12 +202,12 @@ class CodexSessionTest {
     }
 
     /**
-     * 认不出的服务端请求 → 回 `null`（核心按 JSON-RPC 回 -32601）。
+     * 认不出的Server服务端请求 → 回 `null`（核心按 JSON-RPC 回 -32601）。
      *
-     * **不能静默不回**：那会让对端一直等 ✗（审批就是这么挂住的）。
+     * **不能静默不回**：那会让Client客户端一直等 ✗（审批就是这么挂住的）。
      */
     @Test
-    fun `认不出的服务端请求返回 null`() = runBlocking {
+    fun `认不出的Server服务端请求返回 null`() = runBlocking {
         val unknown = ServerRequest(
             id = kotlinx.serialization.json.JsonPrimitive(1),
             method = "item/tool/requestUserInput",

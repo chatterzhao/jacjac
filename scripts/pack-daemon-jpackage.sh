@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 把执行端打成一个**自带运行时**的应用包（jpackage）。
+# 把Server服务端打成一个**自带运行时**的应用包（jpackage）。
 #
 # ## 为什么要有它（跟现在的 zip 包有什么不同）
 #
@@ -59,6 +59,82 @@ done
 
 JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 JPACKAGE="$JAVA_HOME/bin/jpackage"
+
+# ── 应用身份（bundle id）───────────────────────────────────────────────────────
+#
+# ⚠️⚠️ **不给 `--mac-package-identifier` 时，jpackage 拿 `--main-class` 的包名当 bundle id** ✗✓
+#   （2026-09-29 查清 ✓）：实测打出来的是 **`dev.aircontrol.daemon`** ✓ ——
+#   那是**我们的 Kotlin 包名** ✓，不是我们注册的应用身份 ✗。
+#   要发布的身份（用户已订 Apple 开发者 ✓）：
+#       macOS → `com.aircontrol.server.mac.zhaoyu` ✓
+#       iOS   → `com.aircontrol.client.ios.zhaoyu`   ✓（iOS 端尚未建，见 roadmap Phase E ✓）
+#
+# ⚠️ **bundle id 不是"改个名字"那么轻** ✗✓ —— 它同时是三样东西：
+#   ① **TCC 的记账单位** ✓（`tccutil` 就是按 bundle id 整包重置的 ✓，
+#      见 [docs/macos-permissions.md](../docs/macos-permissions.md) ✓）；
+#   ② **代码签名 DR 的一半** ✓（`identifier + certificate` ✓）⇒ 换 id = 系统眼里**另一个应用** ✗
+#      ⇒ **录屏 / 辅助功能要重新授权一次** ✓（一次性代价 ✓，之后只要证书与 id 不变就稳定 ✓）；
+#   ③ `StatusWindow.shouldShow()` 判"我是不是那个打包好的 .app"认的就是它 ✓
+#      （见 [daemon/.../desktop/StatusWindow.kt](../daemon/src/main/kotlin/dev/aircontrol/daemon/desktop/StatusWindow.kt) ✓）。
+#   ⇒ ③ 那处**必须和这里一致** ✓ —— 漂移了**不报错**，只会"从访达双击**不弹窗**" ✗✓
+#     （最难发现的那类 ✗）⇒ 有守卫钉着：`scripts/check-bundle-id-parity.sh` ✓。
+#
+# ⚠️⚠️ **必须按平台给，不能无条件传** ✗✓（2026-09-29 本机实测 ✓）：
+#   jpackage **会拒绝别的平台的选项** —— 在 macOS 上传 `--win-menu` 实测报
+#   「错误：选项 [--win-menu] 在此平台上无效」、**退出码 1** ✓。
+#   ⇒ 无条件传 `--mac-package-identifier` 的话，**Windows / Linux 那两个 job 会直接红** ✗
+#     （同一个脚本三个平台都在跑 ✓：CI installer-probe ✓ + Windows 那台机器 ✓）。
+MAC_BUNDLE_ID="${AIRCONTROL_MAC_BUNDLE_ID:-com.aircontrol.server.mac.zhaoyu}"
+
+# 强化运行时要用的 entitlements ✓（理由写在下面 ③.4 ✓；文件本身在 assets/mac/ ✓）
+MAC_ENTITLEMENTS="assets/mac/entitlements.plist"
+
+# 签名身份：**真证书（能公证的）→ 自签名 → ad-hoc**，三档 ✓（2026-09-29 加第一档 ✓）
+#
+# ⚠️⚠️ **只认 `security find-identity -v`（有效身份），不认不带 `-v` 那份** ✗✓
+#   （2026-09-29 本机实测 ✓）：不带 `-v` 时它会**连"有证书但没有配对私钥"的那种一起报出来** ✗ ——
+#   本机现在正好就有这么一条（`Apple Development: …@qq.com` ✓，私钥不在钥匙串里 ✓）。
+#   拿它去签名是**一定失败**的 ✓，而失败点离这里很远 ✗（在几十秒后的 jpackage 里 ✓）。
+MAC_SIGN_ID=""
+MAC_SIGN_IS_DEV_ID=0
+if [ "$(uname -s)" = "Darwin" ] && command -v security >/dev/null 2>&1; then
+    MAC_SIGN_ID="${AIRCONTROL_CODESIGN_IDENTITY:-}"
+    if [ -z "$MAC_SIGN_ID" ]; then
+        # ① 真证书：只有它能过公证 ✓。名字里带 Team ID ✓，jpackage 与 codesign 都认这个全名 ✓。
+        MAC_SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null \
+            | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
+    fi
+    if [ -z "$MAC_SIGN_ID" ] && security find-identity -v -p codesigning 2>/dev/null \
+        | grep -q "AirControl Local"; then
+        # ② 自签名：身份**稳定**（DR = identifier ＋ 证书 ✓）⇒ 重建/升级不用重新授权 ✓，
+        #    但**过不了公证** ✗（没有 Apple 签发的证书链 ✓）。
+        MAC_SIGN_ID="AirControl Local"
+    fi
+    case "$MAC_SIGN_ID" in
+        "Developer ID Application:"*) MAC_SIGN_IS_DEV_ID=1 ;;
+    esac
+fi
+
+MAC_ARGS=()
+case "$(uname -s)" in
+    Darwin)
+        MAC_ARGS=(--mac-package-identifier "$MAC_BUNDLE_ID")
+        # ⚠️⚠️ **真证书时，签名要交给 jpackage 自己做** ✗✓（2026-09-29 ✓）：
+        #   公证要求**每一个**可执行文件都用 Developer ID 签 ＋ 开强化运行时 ✓ ——
+        #   而 `Contents/runtime/` 里那一堆（`java` / `libjli.dylib` / … ✓）
+        #   只有 jpackage **自己**知道该怎么签对 ✓。我们后面那次补签**只签外层** ✓
+        #   （因为补签是为了"vendor 拷进去之后重打封条" ✓）⇒ 如果这里不交出去，
+        #   嵌套那些就还是 ad-hoc 的 ✗ ⇒ **公证会被拒** ✓，而且理由不会指向这里 ✗。
+        if [ "$MAC_SIGN_IS_DEV_ID" = 1 ]; then
+            MAC_ARGS+=(--mac-signing-key-user-name "$MAC_SIGN_ID")
+            if [ -f "$MAC_ENTITLEMENTS" ]; then
+                MAC_ARGS+=(--mac-entitlements "$MAC_ENTITLEMENTS")
+            else
+                echo "⚠️  找不到 ${MAC_ENTITLEMENTS} ⇒ 强化运行时的 entitlements 不会生效（JVM/JNA 可能起不来 ✗）" >&2
+            fi
+        fi
+        ;;
+esac
 
 # ── 图标 ──────────────────────────────────────────────────────────────────────
 #
@@ -216,7 +292,7 @@ rm -rf "$STAGE/AirControl.app" "$STAGE/AirControl"
 # ⚠️⚠️ **Windows 上【不加】`--win-console`** ✓✓（2026-09-27 用户定的 ✓）：
 #    jpackage 在 Windows 上默认把启动器打成 **GUI 子系统**（PE `Subsystem=2` ✓，实测 ✓）。
 #    我一度加了 `--win-console` 想让它"双击能看到横幅" ✗ —— 那**方向错了** ✗：
-#    用户的原话是「**我们安装后启动的是需要桌面端，不是终端类型的**」✓✓。
+#    用户的原话是「**我们安装后启动的是需要Server服务端，不是终端类型的**」✓✓。
 #    `--win-console` 恰恰是把它变成**终端类型** ✗（双击弹一个黑控制台窗口 ✓，
 #    关掉窗口 = 停服务 ✓）—— 那是 zip 那条路（`daemon.bat`）的行为 ✓，不是安装包的 ✓。
 #    ⇒ 所以这里保持 GUI ✓，缺的那块（**桌面窗口**）由 `StatusWindow` 补 ✓ ——
@@ -231,6 +307,7 @@ rm -rf "$STAGE/AirControl.app" "$STAGE/AirControl"
     --main-class dev.aircontrol.daemon.MainKt \
     --dest "$STAGE" \
     --app-version "$JPKG_VERSION" \
+    "${MAC_ARGS[@]+"${MAC_ARGS[@]}"}" \
     "${ICON_ARGS[@]+"${ICON_ARGS[@]}"}" \
     # ⚠️ **不要再加 `-Dapple.awt.UIElement=true`** ✗（2026-09-23 去掉）：
     #    它在 macOS 上的含义是"**没有 Dock 图标、没有菜单栏、不显示窗口**" ✓ ——
@@ -273,6 +350,25 @@ if [ -f "$APP_DIR/Contents/Info.plist" ]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleGetInfoString AirControl $VERSION" "$PL" 2>/dev/null \
         || /usr/libexec/PlistBuddy -c "Add :CFBundleGetInfoString string AirControl $VERSION" "$PL" 2>/dev/null
     echo "==> 版本元数据：CFBundleShortVersionString=${VERSION}（CFBundleVersion 仍是 $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PL" 2>/dev/null) ✓）"
+
+    # ⚠️⚠️ **回读 bundle id 当场对账，不对就让打包失败** ✗✓（2026-09-29 加 ✓）
+    #
+    # 为什么值得一条**硬**自检（而不是打印一行让人自己看 ✗）：
+    #   `--mac-package-identifier` 万一没生效（拼错 / 哪天被人删掉 / jpackage 改了行为 ✓），
+    #   打出来的包**照样能跑、照样能装、照样能发** ✓ —— 只有等到
+    #   「**签名 / 公证 / TCC 授权**对不上」那一刻才炸 ✗，而那时人已经在查别的地方了 ✓。
+    #   bundle id 是**身份** ✓，身份错了的包不该被发出去 ⇒ 这里**直接失败** ✓
+    #   （和上面"补签之后封条必须有效 ✓、否则 exit 1"同一个道理 ✓）。
+    #
+    # 位置也是刻意的 ✓：跑在**出 dmg / pkg 之前** ✓（第二段是从这个 app-image 打的 ✓）
+    #   ⇒ 错了就在第 1 段停住 ✓，不会白打一个几十秒的安装器 ✓。
+    got_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PL" 2>/dev/null || true)"
+    if [ "$got_id" != "$MAC_BUNDLE_ID" ]; then
+        echo "❌ bundle id 不对：期望 ${MAC_BUNDLE_ID}，实际 ${got_id:-（读不到）}" >&2
+        echo "   ⇒ 这个包不该发：签名 / 公证 / TCC 都会认在**错误的身份**上 ✗" >&2
+        exit 1
+    fi
+    echo "==> 应用身份：CFBundleIdentifier=${got_id} ✓"
 fi
 if [ -d "$APP_DIR/Contents/app" ]; then
     VENDOR_DIR="$APP_DIR/Contents/vendor"
@@ -318,19 +414,34 @@ if [ -n "${APP_DIR:-}" ] && [ -n "${VENDOR_DIR:-}" ] && command -v codesign >/de
     # ⇒ **重启不用重授 ✓、重建/升级也不用 ✓**（只要证书与 bundle id 不变 ✓）。
     # 名字可以用 AIRCONTROL_CODESIGN_IDENTITY 覆盖 ✓；没有那张证书就**原样退回 ad-hoc** ✓
     #（不改变今天的默认行为 ✓，只是给"想要稳定授权"的人一条路 ✓）。
-    sign_id="${AIRCONTROL_CODESIGN_IDENTITY:-}"
-    if [ -z "$sign_id" ] && command -v security >/dev/null 2>&1; then
-        if security find-identity -v -p codesigning 2>/dev/null | grep -q "AirControl Local"; then
-            sign_id="AirControl Local"
+    # 身份在上面（`MAC_SIGN_ID`）已经选好了 ✓ —— 那里是**唯一**一处选身份的地方 ✓
+    #（补签与 jpackage 必须用**同一个**身份 ✓，否则封条与嵌套签名对不上 ✓）。
+    SIGN_ARGS=(--force)
+    if [ "$MAC_SIGN_IS_DEV_ID" = 1 ]; then
+        # ⚠️⚠️ **真证书这条路：强化运行时 ＋ 时间戳 ＋ entitlements，而且【不加 `--deep`】** ✗✓
+        #   · `--options runtime` ＋ `--timestamp` —— **公证的硬要求** ✓（少一条就被拒 ✗）；
+        #   · **`--deep` 反而不能加** ✗✓：`Contents/runtime/` 里那些嵌套件，
+        #     jpackage 上面已经用 Developer ID 签好了 ✓；`--deep` 会**拿我们这套参数
+        #     把它们重签一遍** ✗ —— 而 `--deep` 签名是苹果**明确不建议**的 ✓
+        #     （它不保证给每个嵌套件套上正确的 entitlements / 选项 ✓）
+        #     ⇒ 典型后果是「公证被拒，而理由指不到点子上」✗（查半天 ✓）。
+        SIGN_ARGS+=(--sign "$MAC_SIGN_ID" --options runtime --timestamp)
+        if [ -f "$MAC_ENTITLEMENTS" ]; then
+            SIGN_ARGS+=(--entitlements "$MAC_ENTITLEMENTS")
         fi
-    fi
-    [ -n "$sign_id" ] || sign_id="-"
-    if [ "$sign_id" = "-" ]; then
-        echo "    签名：ad-hoc（没找到自签名证书 ⇒ 重建之后 macOS 会认成新程序，录屏授权要重给 ✓）"
+        echo "    签名：${MAC_SIGN_ID}（真证书 ✓ 强化运行时 ＋ 时间戳 ＋ entitlements ✓）"
     else
-        echo "    签名：${sign_id}（自签名 ✓ 重建/升级不用重新授权 ✓）"
+        sign_id="${MAC_SIGN_ID:--}"
+        [ -n "$sign_id" ] || sign_id="-"
+        if [ "$sign_id" = "-" ]; then
+            echo "    签名：ad-hoc（没找到自签名证书 ⇒ 重建之后 macOS 会认成新程序，录屏授权要重给 ✓）"
+        else
+            echo "    签名：${sign_id}（自签名 ✓ 重建/升级不用重新授权 ✓）"
+        fi
+        SIGN_ARGS+=(--deep --sign "$sign_id")
     fi
-    if codesign --force --deep --sign "$sign_id" "$APP_DIR" >/dev/null 2>&1; then
+
+    if codesign "${SIGN_ARGS[@]}" "$APP_DIR" >/dev/null 2>&1; then
         if codesign --verify --deep --strict "$APP_DIR" >/dev/null 2>&1; then
             echo "    ✓ 封条有效（codesign --verify 通过 ✓）"
         else
@@ -340,6 +451,38 @@ if [ -n "${APP_DIR:-}" ] && [ -n "${VENDOR_DIR:-}" ] && command -v codesign >/de
     else
         echo "❌ 补签失败（codesign 出错）—— 同上，这一版不该发。" >&2
         exit 1
+    fi
+
+    # ⚠️⚠️ **回读身份，确认它真是我们要的那个** ✗✓（2026-09-29 加 ✓，有实测依据 ✓）
+    #
+    # 为什么非要回读不可 ✗：「命令没报错」在这里**一点证明力都没有** ✓✓ —— 本机实测：
+    # 给 jpackage 一个**不存在**的证书名，它 **退出码 0 ＋ 输出 0 字节 ＋ 照样吐出一个
+    # ad-hoc 签名**的包 ✓✓。也就是说，**静默降级是这个工具的正常行为** ✗，
+    # 而后果是"以为签了 Developer ID，其实没有" ⇒ 公证必被拒 ✓（或者更坏：发出去了 ✗）。
+    # ⇒ 判据只能落在**产物**上 ✓（和本仓"结论必须来自实测"是同一条 ✓）。
+    if [ "$MAC_SIGN_IS_DEV_ID" = 1 ]; then
+        dv="$(codesign -dv "$APP_DIR" 2>&1)"
+        got_team="$(printf '%s\n' "$dv" | sed -n 's/^TeamIdentifier=//p')"
+        if printf '%s\n' "$dv" | grep -q '^Signature=adhoc'; then
+            echo "❌ 要的是 Developer ID 签名，产物却是 **ad-hoc** ✗ —— 这一版公证必被拒，不该发。" >&2
+            exit 1
+        fi
+        if [ -z "$got_team" ] || [ "$got_team" = "not set" ]; then
+            echo "❌ 产物没有 TeamIdentifier ✗（Developer ID 签名一定带团队 ✓）—— 同上，不该发。" >&2
+            exit 1
+        fi
+        echo "    ✓ 身份回读：TeamIdentifier=${got_team}（Developer ID ✓）"
+        # ⚠️ entitlements 也要回读 ✓：本机实测 —— `--mac-entitlements` **不给证书时
+        # jpackage 是"接受但静默不写进去"的** ✗✓（退出码 0、回读只有一行 Executable ✓）。
+        # 所以只要它出现在参数里，就必须在产物里读得到 ✓。
+        if [ -f "$MAC_ENTITLEMENTS" ]; then
+            ent="$(codesign -d --entitlements - "$APP_DIR" 2>/dev/null || true)"
+            if ! printf '%s' "$ent" | grep -q 'com.apple.security.cs.allow-jit'; then
+                echo "❌ entitlements 没写进产物 ✗（强化运行时下 JVM/JNA 会起不来 ✓）—— 不该发。" >&2
+                exit 1
+            fi
+            echo "    ✓ entitlements 回读：三条都在 ✓"
+        fi
     fi
 fi
 
@@ -361,7 +504,7 @@ if [ "$TYPE" != "app-image" ]; then
     #   ⇒ 加 `--win-per-user-install` 之后**装到用户目录、不要管理员** ✓✓，
     #     双击 msi 就能装完 ✓ —— 这对"用户自己从 Release 页下下来装"是**决定性**的 ✓：
     #     我们的用户多半不是管理员 ✓，让他们去提权等于把功能砍掉一半 ✗。
-    #     （代价：装的是当前用户 ✓，别的用户看不到 ✓ —— 对"执行端装在自己机器上"正合适 ✓。）
+    #     （代价：装的是当前用户 ✓，别的用户看不到 ✓ —— 对"Server服务端装在自己机器上"正合适 ✓。）
     #
     #   ⚠️ 顺带：`--win-menu` 给开始菜单项 ✓（不然装完了在开始菜单里找不到 ✗ ——
     #     "装了个寂寞"是 Windows 用户最直接的差评来源 ✓）。
@@ -395,7 +538,7 @@ if [ "$TYPE" != "app-image" ]; then
                     #    ⚠️ 注意 `--description` 在这个 JDK 上**不在 `--help` 里但被接受** ✓（实测 ✓）；
                     #      给之前先确认它不是空串 ✓（空的话宁可不传 ✓，免得 jpackage 报错 ✓）。
                     WIN_ARGS+=(--vendor "AirControl")
-                    WIN_ARGS+=(--description "AirControl 执行端：手机连这台电脑的终端 / 画面 / 文件")
+                    WIN_ARGS+=(--description "AirControl Server服务端：手机连这台电脑的终端 / 画面 / 文件")
                     ;;
             esac
             ;;
@@ -439,6 +582,7 @@ esac
 #     ⚠️ 旧名字（`AirControl-<版本>-x64.msi` / `aircontrol-daemon-macos11+-silicon-…`）**只是历史** ✓ ——
 #        已经发出去的 Release 里还是那个名 ✓（用户的下载链接指着它 ✓），但**不许再产出** ✗。
 if [ "$TYPE" != "app-image" ]; then
+    FINAL_ARTIFACT=""
     for f in "$OUT"/AirControl-"$JPKG_VERSION".*; do
         [ -f "$f" ] || continue
         ext="${f##*.}"
@@ -493,6 +637,9 @@ if [ "$TYPE" != "app-image" ]; then
             fi
         fi
         mv "$f" "$target"
+        # 记下最终产物名 ✓ —— 底下公证那一步要拿**改名之后**的文件去提交 ✓
+        #（拿 `$OUT/AirControl-<数字版本>.<后缀>` 去提交会找不到文件 ✓）。
+        FINAL_ARTIFACT="$target"
         echo "==> 产物：$(basename "$target")"
 
         # ⚠️⚠️ **msi 的开始菜单目录名要修** ✓✓（2026-09-27 实测 ✓）：
@@ -524,6 +671,99 @@ if [ "$TYPE" != "app-image" ]; then
                 ;;
         esac
     done
+fi
+
+# ── ③.7 **公证 ＋ 装订**（2026-09-29 加 ✓）────────────────────────────────────
+#
+# 公证是什么 ✓：把产物交给苹果**验一遍有没有恶意代码** ✓，过了它给一张"票据" ✓；
+# 我们再把票据**装订**（staple）进 dmg ✓ —— 于是**用户第一次打开、哪怕机器离线**
+# Gatekeeper 也认 ✓✓。不公证的后果是用户看到「无法打开，因为 Apple 无法检查其是否
+# 包含恶意软件」✗ —— 那句话对用户**毫无可操作性** ✓（而"未识别的开发者"至少还有
+# "右键 → 打开"这条路 ✓）。**能自救的错误和不能自救的错误不是一回事** ✓。
+#
+# ## 它要求什么（三条，缺一条就被拒 ✗，而理由不一定指得到点子上 ✓）
+#   ① 用 **Developer ID Application** 签名 ✓（自签名 / ad-hoc **不可能**过 ✗）；
+#   ② **强化运行时**（`codesign --options runtime`）✓；
+#   ③ **安全时间戳**（`codesign --timestamp`）✓。
+# 后两条已在上面的 ③.4 落实 ✓，而且**回读了产物**才放行 ✓（jpackage 会静默降级 ✗）。
+#
+# ## 凭据怎么给（**绝不把密码放进仓库** ✓）
+#   先把凭据存进钥匙串（**只做一次** ✓，与本脚本无关 ✓）：
+#       xcrun notarytool store-credentials AirControlNotary \
+#           --apple-id <你的 Apple ID> --team-id <Team ID> --password <App 专用密码>
+#   再用环境变量把那个 profile 的名字告诉本脚本 ✓：
+#       AIRCONTROL_NOTARY_PROFILE=AirControlNotary scripts/pack-daemon-jpackage.sh …
+#
+# ⚠️ **没设 profile 时是"跳过"，不是"失败"** ✓ —— 本地打一份自己装的包不该被公证卡住 ✓；
+#   但**必须把"这一份没公证"说清楚** ✗✓（**不许静默** ✗：一份没公证的 dmg 发出去，
+#   用户看到的是"已损坏" ✓，而发版的人以为一切正常 ✗ —— 这正是本仓最忌讳的那类 ✓）。
+#
+# ⚠️ **待实测** ✗（如实记 ✓）：这一段**还没在真凭据下跑过一次** ✓ ——
+#   本机现在**没有 Developer ID 证书、也没有 notarytool 凭据** ✓
+#   （钥匙串里只有一张 Personal Team 的 `Apple Development`，而且**没有配对私钥** ✗，
+#   `security find-identity -v` 报 **0 个有效身份** ✓）。
+#   拿到凭据后必须实测三件 ✓：① `submit` 返回 **Accepted** ✓；
+#   ② `stapler staple` ＋ `stapler validate` 成功 ✓；
+#   ③ **在一台没装过它的机器上双击能开** ✓✓（这才是公证真正要买到的东西 ✓）。
+NOTARY_PROFILE="${AIRCONTROL_NOTARY_PROFILE:-}"
+if [ "$(uname -s)" = "Darwin" ] && [ -n "${FINAL_ARTIFACT:-}" ]; then
+    case "$FINAL_ARTIFACT" in
+        *.dmg|*.pkg)
+            if [ -z "$NOTARY_PROFILE" ]; then
+                echo "⚠️  AIRCONTROL_NOTARY_PROFILE 没设 ⇒ **这一份没公证** ✗"
+                echo "    用户第一次打开会被 Gatekeeper 拦（只能右键 → 打开 ✓）。"
+                echo "    要公证：先 store-credentials 存凭据，再设这个变量重打 ✓。"
+            elif [ "$MAC_SIGN_IS_DEV_ID" != 1 ]; then
+                echo "❌ 设了公证 profile，但这**不是 Developer ID 签名** ⇒ 公证必被拒 ✗" >&2
+                echo "   先往钥匙串里装一张 Developer ID Application 证书（现在没有 ✓），再重打。" >&2
+                exit 1
+            else
+                # ⚠️ **别指望 `xcrun` 认得 notarytool** ✗✓：本机的 `xcode-select -p` 还指着
+                #   `/Library/Developer/CommandLineTools` ✓（实测 ✓），那里**没有** notarytool ✗。
+                #   ⇒ 自己按绝对路径找 ✓，找不到就明确报出来 ✓（而不是让用户看一句"命令不存在" ✗）。
+                NOTARYTOOL=""
+                for cand in \
+                    "$(xcode-select -p 2>/dev/null)/usr/bin/notarytool" \
+                    /Applications/Xcode.app/Contents/Developer/usr/bin/notarytool
+                do
+                    if [ -x "$cand" ]; then NOTARYTOOL="$cand"; break; fi
+                done
+                if [ -z "$NOTARYTOOL" ]; then
+                    echo "❌ 找不到 notarytool（公证要它 ✓，它在 Xcode 里）" >&2
+                    echo "   · 装 Xcode，或把命令行工具指过去（要管理员密码）：" >&2
+                    echo "     sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" >&2
+                    exit 1
+                fi
+
+                echo "==> 公证：$(basename "$FINAL_ARTIFACT")（要等苹果，几分钟到几十分钟 ✓）"
+                if "$NOTARYTOOL" submit "$FINAL_ARTIFACT" --keychain-profile "$NOTARY_PROFILE" --wait; then
+                    echo "    ✓ 公证通过"
+                else
+                    echo "❌ 公证失败 —— 这一版不该发。" >&2
+                    echo "   看苹果给的理由：notarytool log <上面的 Submission ID> --keychain-profile ${NOTARY_PROFILE}" >&2
+                    exit 1
+                fi
+
+                # stapler 与 notarytool 在同一个目录里 ✓（Xcode 的 usr/bin ✓）
+                STAPLER="${NOTARYTOOL%notarytool}stapler"
+                if [ -x "$STAPLER" ] && "$STAPLER" staple "$FINAL_ARTIFACT" >/dev/null 2>&1; then
+                    echo "    ✓ 票据已装订（用户离线第一次打开也认 ✓）"
+                    if "$STAPLER" validate "$FINAL_ARTIFACT" >/dev/null 2>&1; then
+                        echo "    ✓ 装订校验通过（stapler validate ✓）"
+                    else
+                        echo "❌ 装订校验没过（stapler validate ✗）—— 不该发。" >&2
+                        exit 1
+                    fi
+                else
+                    echo "❌ 装订失败（或找不到 stapler ✗）—— 公证过了但**没装订** ⇒ 离线首开照样被拦 ✗" >&2
+                    exit 1
+                fi
+            fi
+            ;;
+        *)
+            echo "ℹ️  不公证 ${FINAL_ARTIFACT##*.} 这种产物（提交给苹果的是 dmg / pkg 那类分发件 ✓）"
+            ;;
+    esac
 fi
 
 # ④ **自检：位置放错了不会报错，只会静默地"没有 tmux / 没有 psmux"** —— 所以这里必须验
@@ -563,7 +803,7 @@ if [ -d "$APP_DIR" ]; then
     # ⚠️ **Windows：这里只报"是不是终端类型"，不当成败判据** ✓✓（2026-09-27 改 ✓）。
     #
     #   我第一版把它写成"Subsystem=2 ⇒ ❌ 加 --win-console" ✗ —— 那是把**方向搞反了** ✗：
-    #   用户的原话是「安装后启动的**需要桌面端，不是终端类型**」✓✓ ⇒
+    #   用户的原话是「安装后启动的**需要Server服务端，不是终端类型**」✓✓ ⇒
     #   **GUI（Subsystem=2）正是要的那个** ✓，加 `--win-console` 反而是错的方向 ✗。
     #   这一条自检真正该防的是"**我以为它是 GUI，结果它是控制台**" ✗（那才是双击弹黑框 ✓）⇒
     #   所以两种都只是**如实报出来** ✓，让人一眼看到装出来的是哪种 ✓。
@@ -588,3 +828,43 @@ PY
     du -sh "$APP_DIR" 2>/dev/null | awk '{print "    体积：" $1}'
 fi
 echo "==> 完成：$OUT"
+
+# ⚠️⚠️ **给产物写一份"我是哪条线编的"** ✗✓（2026-09-30 加 ✓）
+#
+# ## 为什么 ✗✓
+#
+# AGENTS.md 里有条硬规矩：**产物只从 `main` 打** ✓ ——
+# 四个平台的包**必须来自同一份 main** ✓（不然"同一个版本"其实是四份不同的代码 ✓）。
+#
+# ⚠️ **而这条规矩【原来没有任何守卫】** ✗✓：打包脚本不认分支 ✓、
+# 守卫也只看"新不新" ✓ ⇒ **在平台线上打出来的 dmg 和从 main 打的长得一模一样** ✗✓，
+# **靠人记着** ✗ —— 而本仓自己那句话是：「**靠人记着删一定会忘，所以它必须自动**」✓。
+#
+# ⇒ 这里做两件事 ✓：
+#   1. **把分支/提交记进 `build-info.txt`** ✓（和产物放在一起 ✓）⇒ 谁都能查 ✓；
+#   2. **不在 main 上就【大声说】** ✓（不是硬拦 ✗ —— 日常开发也要打产物来验 ✓，
+#      硬拦会把日常流程堵死 ✗；**但"这是不是一份能发布的产物"必须一眼看见** ✓）。
+BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo '?')"
+DIRTY="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+{
+    echo "分支:   $BRANCH"
+    echo "提交:   $COMMIT"
+    echo "未提交: $DIRTY 个文件"
+    echo "时间:   $(date '+%Y-%m-%d %H:%M:%S')"
+    echo "版本:   $VERSION"
+    echo
+    if [ "$BRANCH" = "main" ]; then
+        echo "✅ 从 main 打的 —— 这份【可以发布】✓"
+    else
+        echo "⚠️⚠️ 【不是从 main 打的】—— 这份【只能用来验】，不能发布 ✗"
+        echo "    （AGENTS.md：产物只从 main 打；四个平台的包必须来自同一份 main）"
+    fi
+} > "$OUT/build-info.txt" 2>/dev/null || true
+
+if [ "$BRANCH" = "main" ]; then
+    echo "  ✅ 产物来源：main @ ${COMMIT}（可发布 ✓）"
+else
+    echo "  ⚠️⚠️ 产物来源：${BRANCH} @ ${COMMIT} —— 【不是 main，这份不能发布】✗"
+    echo "      （发布请走：develop → release/<x.y> → main → 再从 main 打 ✓）"
+fi

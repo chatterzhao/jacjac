@@ -1,4 +1,4 @@
-# 功能需求：对标业界手机控制端
+# 功能需求：对标业界手机Client客户端
 
 > 调研时间 2026-09-09。对标 Claude Code Remote Control / Dispatch / Agent View、OpenAI Codex Remote + Cloud、
 > Cursor iOS、GitHub Copilot coding agent、Devin、Replit Agent 4、Google Jules、Amp、Factory，
@@ -10,7 +10,7 @@
 
 ## 1. 一句话结论
 
-**手机控制端的核心不是「把终端搬到手机上」，而是「结构化事件 + 审批 + 通知」。**
+**手机Client客户端的核心不是「把终端搬到手机上」，而是「结构化事件 + 审批 + 通知」。**
 我们文档目前的骨架偏终端渲染，恰恰把这三件最重要的事写得最薄。
 
 ## 2. 行业共识：合格产品都有的八件事
@@ -39,7 +39,7 @@
 | 7 | 每会话 worktree 隔离 | Claude Code、Conductor、Paseo | 并行 agent 不互相踩 |
 | 8 | 笔记本休眠后的云端逃生舱 | Cursor local↔cloud、Codex cloud、Claude Code web | 厂商独占，第三方只能驱动 |
 | 9 | 自动批准规则 / 允许清单 | Copilot firewall、Claude Code hooks、Happy `--permission-mode` | 减少卡壳 |
-| 10 | 文件浏览 / 裸终端逃生口 | 第三方管道普遍有；Claude Code 官方移动端只有聊天 | 兜底 |
+| 10 | 文件浏览 / 裸终端逃生口 | 第三方管道普遍有；Claude Code 官方Client客户端只有聊天 | 兜底 |
 
 **新兴**：语音（Happy/Paseo/Replit）、图片附件入会话（Claude Code/Cursor）、Live Activities 锁屏状态（Replit/Cursor/Copilot）、多人协作（Amp/Devin）、定时/触发器（Amp/Devin/Paseo）、编排 agent（Devin/Amp）。
 
@@ -54,8 +54,8 @@
 
 | 协议/接缝 | 关键能力 |
 |---|---|
-| **ACP（Agent Client Protocol）** | JSON-RPC 2.0，`session/request_permission` 审批；**Streamable HTTP + WebSocket 传输 RFD 已 Active**，明确面向远程/移动端，支持 `session/load` 恢复。约 37 个 agent 实现 |
-| **Codex `app-server`** | JSON-RPC over stdio/WS，`execCommandApproval` / `applyPatchApproval` **不答就挂起**——第三方客户端的标准接缝 |
+| **ACP（Agent Client Protocol）** | JSON-RPC 2.0，`session/request_permission` 审批；**Streamable HTTP + WebSocket 传输 RFD 已 Active**，明确面向远程/Client客户端，支持 `session/load` 恢复。约 37 个 agent 实现 |
+| **Codex `app-server`** | JSON-RPC over stdio/WS，`execCommandApproval` / `applyPatchApproval` **不答就挂起**——第三方Client客户端的标准接缝 |
 | **Claude Code hooks** | `PreToolUse`（allow/deny/ask）、`PermissionRequest`、`Notification`（`permission_prompt`/`idle_prompt`/`elicitation_dialog`）、`Stop` |
 
 **对我们的直接冲击**：
@@ -83,7 +83,7 @@
 
 ### 5.1.1 已完成：审批转达 + 协议化接入（2026-09-10）
 
-阶梯（[integration-strategy.md](integration-strategy.md)）已落地到**两端**并真机验证：
+阶梯（[integration-strategy.md](integration-strategy.md)）已落地到**两边**并真机验证：
 
 - **L2 已打通**：Claude Code `PreToolUse` 钩子 → daemon `/hook/permission` → 手机弹出的审批卡片（带**完整命令文本**）→ 点批准 → 钩子拿到 `permissionDecision: allow`；
 - **L4 兜底不弱于今天**：原有终端链路 29 个用例全绿，任何情况下不弱于实施前；
@@ -121,11 +121,11 @@
 > 实测：`tmux new-window` 开出第二个会话 → 手机出现两个芯片 → 点击切换 →
 > **tmux 状态栏也跟着切了**（0:zsh 变蓝），终端画面随之更新。
 
-**没做的**：多机器（一台手机连多台执行端）——见 5.1.4，已完成。
+**没做的**：多机器（一台手机连多台Server服务端）——见 5.1.4，已完成。
 
 ### 5.1.4 已完成：多机器（2026-09-10）
 
-一台手机连多台执行端。两个层次的模型：
+一台手机连多台Server服务端。两个层次的模型：
 
 | 层 | 是什么 | 行为 |
 |---|---|---|
@@ -144,7 +144,7 @@ A 机器上的智能体跑完了、或卡在审批上，你正在看 B 机器，
 `addDevice` 幂等（同一个 host:port 重复连接不会建立两条）。
 **未做**：设备清单只在内存里，重启 App 会丢——持久化留给下一步。
 
-> 说明：**不为移动端私增上游协议之外的 RPC**（roadmap §4.5、protocol §6）——
+> 说明：**不为Client客户端私增上游协议之外的 RPC**（roadmap §4.5、protocol §6）——
 > 协议化接入走的正是 CLI 自身协议（ACP / app-server / hooks），与该条 Non-Goal 同向，不是违逆。
 
 ### 5.2 只是「转达」——CLI 有就暴露，我们不实现
@@ -184,7 +184,7 @@ A 机器上的智能体跑完了、或卡在审批上，你正在看 B 机器，
    > ✅ **现状：已实现。** 旧文档把这条写成「同一会话里热切换智能体」，**那是描述错了**。
    > 之所以是多开而不是热切换，是**设计上就要这样**：每个会话独立才能并行；
    > 热切换会中断当前任务，反而更差。见 [roadmap.md](roadmap.md) §4.1 第 1 条。
-3. **执行端自持**：不依赖厂商云（Codex/Cursor/Jules 的云端能力是厂商独占，我们做不到，但也不受其限）；
+3. **Server服务端自持**：不依赖厂商云（Codex/Cursor/Jules 的云端能力是厂商独占，我们做不到，但也不受其限）；
 4. **成本 + 流量双透明**：比「只显示 token」更贴「知情即控制」。
 
 ---

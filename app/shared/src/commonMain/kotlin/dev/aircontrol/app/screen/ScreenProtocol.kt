@@ -1,0 +1,151 @@
+package dev.aircontrol.app.screen
+
+import com.tencent.kuikly.core.nvi.serialization.json.JSONArray
+import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
+
+/**
+ * `/screen` 通道的**协议**——**平台无关的那一半**。
+ *
+ * ## 为什么它在 commonMain 而不是各平台各写一份 ✗✓
+ *
+ * 这是**本仓的一条架构规矩**：我们用 Kuikly 做跨平台 ✓，
+ * **能共用的逻辑必须共用** ✓ —— 只有**绘制**和**输入采集**才分平台 ✓。
+ *
+ * 而在 2026-09-30 之前 ✓，这条通道是这样的 ✗：
+ * · 帧格式**只定义在Server服务端**（`daemon/…/ScreenStreamer.kt` ✓）；
+ * · **两个Client客户端各自重新实现解析** ✗ —— Android 一份 Kotlin ✓、iOS 一份 ObjC ✓；
+ * · 输入消息（`click`/`scroll`/`move`）**也是两边各拼一遍** ✗；
+ * · 连"归一化坐标怎么算"这种纯数学，都各写一遍 ✗✓。
+ *
+ * ⇒ 后果不是"多写点代码" ✗，而是**同一件事有两个真相** ✓：
+ * Server服务端改了字段，只有一边跟着改 ✓；一边修好的边界（比如"点在黑边上不发" ✓），
+ * 另一边**照旧会发** ✗✓。**这正是本项目用户反馈里那类"两边表现不一样"的温床** ✓。
+ *
+ * ⇒ 现在把**协议、消息、状态机、几何**全部收在这里 ✓；
+ * 原生视图只留：**把字节画出来** ＋ **把手指/键盘事件收上来** ✓✓。
+ *
+ * ## 与Server服务端的关系
+ *
+ * 这里的字段名与Server服务端 `ScreenStreamer.pack()` 的 **一字不差** ✓
+ *（`seq` / `full` / `width` / `height` / `encoding` / `tiles[x,y,w,h,off,len]` ✓）。
+ * 改了任何一边都必须同步改另一边 ✓ —— 单测就是钉这个的 ✓。
+ */
+object ScreenProtocol {
+
+    /** 一帧的头。与Server服务端的 `ScreenFrameHeader` 逐字对应 ✓。 */
+    data class Header(
+        val seq: Int,
+        val full: Boolean,
+        val width: Int,
+        val height: Int,
+        /** 编码 id（现在是 `jpeg` ✓）。 */
+        val encoding: String,
+        val tiles: List<Tile>,
+    )
+
+    /** 一块变化区域在载荷里的位置。 */
+    data class Tile(val x: Int, val y: Int, val w: Int, val h: Int, val off: Int, val len: Int)
+
+    /** 解出来的一帧：头 ＋ 载荷（每块就在载荷的 `off..off+len` 里 ✓）。 */
+    data class Frame(val header: Header, val payload: ByteArray) {
+        // ByteArray 的 equals 是引用比较 ✗ ⇒ data class 得自己写 ✓（否则测试里比不出来 ✓）
+        override fun equals(other: Any?): Boolean =
+            other is Frame && header == other.header && payload.contentEquals(other.payload)
+
+        override fun hashCode(): Int = 31 * header.hashCode() + payload.contentHashCode()
+    }
+
+    /**
+     * 解析一条 `/screen` 消息 ✓。
+     *
+     * 线格式（Server服务端 `ScreenStreamer.pack` ✓）：
+     * ```
+     * [4 字节大端 header 长度][JSON header][载荷]
+     * ```
+     * ⚠️ **大端** ✗✓ —— Server服务端用 `ByteBuffer.putInt` ✓，那是默认大端 ✓；
+     * Client客户端要是按小端读，长度会变成一个天文数字 ✓（然后"永远解析失败" ✓）。
+     *
+     * **不抛异常** ✓：认不出就返回 null ✓（这条通道上什么形状都可能来 ✓，
+     * 一条坏帧不该把整条连接搞崩 ✓）。
+     */
+    fun parse(bytes: ByteArray): Frame? {
+        if (bytes.size < 4) return null
+        // 大端读长度 ✓
+        val headLen = ((bytes[0].toInt() and 0xFF) shl 24) or
+            ((bytes[1].toInt() and 0xFF) shl 16) or
+            ((bytes[2].toInt() and 0xFF) shl 8) or
+            (bytes[3].toInt() and 0xFF)
+        if (headLen <= 0 || bytes.size < 4 + headLen) return null
+        val headText = bytes.decodeToString(4, 4 + headLen)
+        val head = parseHeader(headText) ?: return null
+        val payload = bytes.copyOfRange(4 + headLen, bytes.size)
+        return Frame(head, payload)
+    }
+
+    /** 只解头（给测试与诊断用 ✓）。 */
+    fun parseHeader(text: String): Header? {
+        val o = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        val tiles = mutableListOf<Tile>()
+        val arr: JSONArray? = o.optJSONArray("tiles")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val t = arr.optJSONObject(i) ?: continue
+                tiles.add(
+                    Tile(
+                        x = t.optInt("x"), y = t.optInt("y"),
+                        w = t.optInt("w"), h = t.optInt("h"),
+                        off = t.optInt("off"), len = t.optInt("len"),
+                    ),
+                )
+            }
+        }
+        return Header(
+            seq = o.optInt("seq"),
+            full = o.optBoolean("full"),
+            width = o.optInt("width"),
+            height = o.optInt("height"),
+            encoding = o.optString("encoding"),
+            tiles = tiles,
+        )
+    }
+}
+
+/**
+ * **输入消息**——两边原来各拼一遍 ✗ ⇒ 收在这里 ✓。
+ *
+ * 坐标一律是 **0..1 归一化** ✓（与Server服务端 `Main.kt` 的 `when (type)` 一致 ✓）。
+ * ⚠️ 归一化要相对**画面实际显示的那块矩形** ✗✓（图像是等比铺满的 ✓，边上可能有黑边 ✓）——
+ * 拿整个控件去归一化会让**每一次点击都偏移** ✓。
+ */
+object ScreenInputMessages {
+
+    fun click(nx: Double, ny: Double, button: String = "left"): String =
+        """{"type":"click","x":$nx,"y":$ny,"button":"$button"}"""
+
+    fun scroll(nx: Double, ny: Double, dy: Double): String =
+        """{"type":"scroll","x":$nx,"y":$ny,"dy":$dy}"""
+
+    /**
+     * **拖拽是一条完整的手势** ✗✓ —— 必须 `down`（按下）→ 若干 `move`（移动）→ `up`（松手）✓。
+     *
+     * ⚠️ 这一条是**共有一份**之后才暴露出来的 ✗✓（2026-09-30 ✓）：
+     * Server服务端**本来就支持** `down`/`move`/`up` 三件套 ✓（`Main.kt` 里
+     * `"down", "move", "up" -> { … hostInput.mouseDown/mouseMove … }` ✓），
+     * **Android 也一直在发** ✓ —— 而 **iOS 的"长按后拖"只发 `move`** ✗✓
+     * ⇒ 远端那边只看到**光标在动、按键从没按下** ⇒ **根本没在拖** ✗✓（界面却写着"长按后拖 = 拖拽" ✗）。
+     * ⇒ 两边各写一份时，这种"**一边有、一边漏**"的缺口没人会发现 ✓；
+     *   收进共有层之后，它一眼就现形了 ✓✓。
+     */
+    fun down(nx: Double, ny: Double, button: String = "left"): String =
+        """{"type":"down","x":$nx,"y":$ny,"button":"$button"}"""
+
+    /** 拖拽过程用 ✓（一次拖动能来几十上百条 ✓，Server服务端刻意不为它打日志 ✓）。 */
+    fun move(nx: Double, ny: Double): String = """{"type":"move","x":$nx,"y":$ny}"""
+
+    /** 拖拽收尾 ✓ —— **不发这个，远端会一直以为按键还按着** ✗✓。 */
+    fun up(nx: Double, ny: Double, button: String = "left"): String =
+        """{"type":"up","x":$nx,"y":$ny,"button":"$button"}"""
+
+    /** 请求一帧完整画面 ✓。 */
+    fun keyframe(): String = """{"type":"keyframe"}"""
+}

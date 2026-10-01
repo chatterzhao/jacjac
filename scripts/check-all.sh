@@ -56,6 +56,7 @@ step() {   # step <名字> <命令…>
 step "Kuikly 线程纪律（桥里不许存 Kuikly 回调）" ./scripts/check-bridge-discipline.sh
 step "合并规则两张用例表一致" ./scripts/check-merge-rule-parity.sh
 step "文档地图完整（docs 下每份都在 docs/README.md 里）" ./scripts/check-docs-map.sh
+step "产物名模式认得出每个真要发的产物（这一族咬过六次）" ./scripts/check-artifact-name-patterns.sh
 step "shell 里没有 \$VAR 紧跟中文（三次踩过的坑）" ./scripts/check-shell-cjk-vars.sh
 # 这个守卫顺带补了一个盲区：**发布前的那些检查**（UI 文案里的 markdown 星号、
 # 敏感数据）原本只在真发版时跑 —— CI 的构建预演（publish=false）跑不到它们。
@@ -76,11 +77,26 @@ step "Gitee 附件名判据（+ 与空格 / 空清单 / 整行精确）" \
     ./scripts/check-gitee-asset-skip.sh
 
 # 「哪个版本更新」这个判断在**两处各有一份实现**（跨 Gradle 工程、共享不了代码）——
-# 执行端 `/update` 一份、App 自查一份，而**两份回答会同时摆到用户面前** ⇒ 漂移了就会
-# "随执行端在不在而变" ✗。2026-09-29 那个真 bug（预发布顶替正式版）正好长在这个函数里 ✓，
+# Server服务端 `/update` 一份、App 自查一份，而**两份回答会同时摆到用户面前** ⇒ 漂移了就会
+# "随Server服务端在不在而变" ✗。2026-09-29 那个真 bug（预发布顶替正式版）正好长在这个函数里 ✓，
 # 修的时候必须**两边同时改对** ✓ —— 这条守卫钉的就是"同时"两个字 ✓（自带判据自测 ✓）。
-step "版本号比较：App 与执行端两份不漂移" \
+step "版本号比较：App 与Server服务端两份不漂移" \
     ./scripts/check-version-parity.sh
+
+# macOS 的 bundle id 也是**两处各有一份**（shell 里打进去那份 ＋ daemon 里判"我是不是
+# 打包好的 .app"那份）—— 漂移的症状是「从访达双击**不弹窗**」✗，而且**不报错** ✓
+#（连接码/二维码/权限状态全进虚空 ✓，正是 2026-09-27 那条真 bug 的样子 ✓）。
+step "macOS bundle id：打包脚本与 daemon 两份不漂移" \
+    ./scripts/check-bundle-id-parity.sh
+
+# ⚠️ 这条查的是「**交付物和代码对不对得上**」✓（2026-09-30 加 ✓）——
+# 我先改了共享层的字符串（UI 文案里的 markdown 星号 ✓），却发现 dmg 是**改之前**打的 ✗
+# （旧 dmg 06:47、改动 06:54 ✓，实测确认 ✓）⇒ 交付的东西和代码对不上 ✓。
+# **那次是靠我自己想起来才发现的** ✗ —— 而"靠人记得"的事迟早会忘 ✓
+# ⇒ 按本仓规矩：每条规矩都要有守卫 ✓。
+# 没有产物时它会**带着理由跳过** ✓（干净 clone / CI 上本来就没有 ✓）。
+step "交付物不比源码旧（改完源码要重打产物）" \
+    ./scripts/check-artifacts-fresh.sh
 
 # ── 协议与规则的定向测试 ────────────────────────────────────────────
 # 这三个是"三份线协议副本不许漂移"和"合并规则语义"的守卫。
@@ -88,6 +104,19 @@ step "daemon：协议镜像 / 往返 / 审批往返 / 合并规则" \
     ./gradlew :daemon:test --console=plain \
     --tests '*ProtocolMirrorTest' --tests '*ProtocolRoundTripTest' \
     --tests '*ApprovalRoundTripTest' --tests '*AcpMergeRuleTest'
+
+# ⚠️⚠️ **`:client:test` 补进来** ✗✓（2026-10-01 ✓）——
+#   它以前**从来没被这个脚本跑过** ✗✓，而那个模块**是活着的** ✓
+#  （`settings.gradle.kts:20` 有 `include(":client")` ✓，里面有自己的 `AirSession` ✓
+#    和 17 条测试 ✓）。**实测那 17 条全过 ✓** —— **但在此之前，谁改坏了都不会有人知道** ✗。
+#
+#   ⚠️ **这一类洞【不止一个** ✗**】**：同一天还发现 `commonTest` 只在 **Android 变体**上跑过 ✓
+#   （iOS 那份**链不过** ✗，见 `docs/architecture.md` ✓）——
+#   **`commonTest` 是跨端的** ✓，**"跑了"和"在每一端都跑了"不是一回事** ✗。
+#
+#   ⇒ 判据：**凡是 `settings.gradle.kts` 里 include 了的模块** ✓，
+#   **只要有 `src/test`，就得在闸门里出现** ✗✓ —— 不然它就是个沉默的摆设 ✓。
+step "client：协议编解码 + 会话" ./gradlew :client:test --console=plain
 
 # 第 11 项：**脚本自己得能解析** ✓（2026-09-23 补的空档 ✗）——
 # 实测：解合并冲突时把标记留在了 release.sh 里，而当时 10 项**全绿** ✗✓。
@@ -164,6 +193,28 @@ step "app：转录合并规则 + 打包" \
 
 if [ "$FULL" = "1" ]; then
     step "daemon：完整测试套件" ./gradlew :daemon:test --console=plain
+fi
+
+# ⚠️⚠️ **一份【会自己判定】的诚实提示** ✗✓（2026-10-01 加 ✓）：
+#   `commonTest` 是**跨端的** ✓ —— 但**这个脚本【从来没编过 iOS 那份测试** ✗**】**
+#   ⇒ 有人往 `commonTest` 里加用例 ✓，会**以为它在 iOS 上也跑** ✗ —— **其实一次都没跑过** ✓。
+#
+#   ⚠️ **为什么不是写死一句话** ✗：写死的提示**一定会过期** ✓
+#   （谁把这个脚本改了、加上 iOS 测试了，那句话就变成假的 ✗）。
+#   ⇒ **让它自己去脚本里数** ✓：**数得到就不吭声** ✓，**数不到才说** ✓。
+#
+#   ⚠️ **而且它【故意不判失败** ✗✓**】**：iOS 那份现在【链不过** ✗**】
+#   （缺 `com_tencent_kuikly_IsCurrentOnContextThread` ✓，见 `docs/architecture.md` ✓），
+#   把它判红 ⇒ **闸门永远是红的** ✗ ⇒ **大家就会开始无视它** ✓ —— 那比不提示更糟 ✓。
+#   ⇒ **只提示，不拦路** ✓；**真正要做的是让 Kuikly 提供一个 Gradle 能依赖的 iOS 制品** ✓。
+#   ⚠️⚠️ **形状里【必须带 `gradlew`** ✗✓**】** —— 第一版写的是
+#   `grep -qE 'iosSimulatorArm64Test|…|allTests' "$0"` ✗，
+#   **而那一行【它自己就含这些词** ✗**】** ⇒ **它匹配到了自己** ✓ ⇒ **永远不吭声** ✗✓。
+#   （实测：加了之后闸门照旧 24/24 ✓，一个字都没多打 ✓。）
+#   ⇒ 换成**只在真调用里才会出现的形状** ✓：`gradlew` ＋ 任务名 ✓ ——
+#   **这一行自己没有 `gradlew`** ✓，骗不了自己 ✓。
+if ! grep -qE 'gradlew[^|]*([Ii]os[A-Za-z]*[Tt]est|linkDebugTestIos|allTests)' "$0"; then
+    echo "  ℹ️  iOS 那份测试【没在跑】—— 本脚本没编它（commonTest 加用例的话，iOS 上不会被执行）"
 fi
 
 printf '\n════════ 汇总 ════════\n'

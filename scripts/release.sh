@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 构建执行端 → 打包 → 发到**公开仓**的 Release，并同步用户文档。
+# 构建Server服务端 → 打包 → 发到**公开仓**的 Release，并同步用户文档。
 #
 # ══ 发布到底该执行哪个文件（路径都相对项目根目录）══════════════════════
 #
@@ -17,14 +17,24 @@
 #                ← 不构建，只发布。本文件和 CI 内部都调它。
 #                **「发布到公开仓」的实现只有这一份。**
 #
-#   前置：版本号要先改好再构建（app / daemon / client 三处 CLIENT_VERSION）。
+#   前置：版本号要先改好再构建（**两处** —— 见下 ✓）。
+#
+#   ⚠️⚠️ **这里原来写的是「app / daemon / client 三处」** ✗✓（2026-10-01 核 ✓）——
+#   **而 `client/src/main/.../AirMessage.kt` 【早就不存在了** ✗**】** ✓。
+#   **现在【只有两处** ✓**】** ✓：
+#     app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt:  CLIENT_VERSION
+#     daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt:         DAEMON_VERSION
+#   **⚠️ 别在文档里抄第三处路径** ✗ —— **`AGENTS.md §3` 已经因为同一个原因改过一次了** ✓
+#   （**它那儿也留着同一句"原来列了三处"的说明** ✓）。
+#   **判据交给守卫** ✓：`scripts/check-version-parity.sh` ✓（**已接进 `check-all.sh`** ✓），
+#   或者直接 `scripts/bump-version.sh --check` ✓。
 #         本脚本会校验 APK 内部版本 == 发布版本，不一致直接中止。
 #
 # 用法：
 #   scripts/release.sh 0.1.0                 # **默认本地构建 + 发布**（CI 已放弃，见下）
 #   scripts/release.sh 0.1.0 --via local     # 强制本地构建（四个平台都能出）
 #   scripts/release.sh 0.1.0 --via ci        # 强制 CI，不可用就直接失败（不降级）
-#   scripts/release.sh 0.1.0 --app out.apk   # 顺手带上移动端 APK（隐含走本地）
+#   scripts/release.sh 0.1.0 --app out.apk   # 顺手带上Client客户端 APK（隐含走本地）
 #   scripts/release.sh 0.1.0 --dry-run       # 只构建打包，不推送（隐含走本地）
 #   scripts/release.sh 0.1.0 --with-installer  # **这一版必须有安装器**（.msi/.dmg/.deb），
 #                                              # 打不出来就当场失败、不许发（见下）
@@ -46,7 +56,7 @@
 #
 # ══ 为什么默认交给 CI ══════════════════════════════════════════════════════
 #
-# 四个服务端平台的产物本来就该在**各自系统上**编（macOS 的原生采集 shim 只有
+# 四个Server服务端平台的产物本来就该在**各自系统上**编（macOS 的原生采集 shim 只有
 # mac 编得出来），而且 CI 构建可复现、有记录，不会出现「我本地那份和发布那份
 # 不一样」。Windows 那台机器也不是总在线。
 #
@@ -164,7 +174,7 @@ if ! command -v java >/dev/null 2>&1; then
         export JAVA_HOME="$HB_JAVA"
         echo "==> 没找到 java，自动用 Homebrew 的 JDK 17：$JAVA_HOME"
     else
-        echo "❌ 找不到 java —— 打包执行端需要 JDK 17+。" >&2
+        echo "❌ 找不到 java —— 打包Server服务端需要 JDK 17+。" >&2
         # ⚠️ 提示要**按平台**给 ✗✓（原来不管在哪儿都教人敲 brew ✓ —— Windows 上照着敲只会更迷惑 ✗）
         case "$AC_OS" in
             macos)   echo "   装一个：brew install openjdk@17" >&2 ;;
@@ -217,7 +227,7 @@ while [ $# -gt 0 ]; do
         # 加了它之后：想要就明确要 ✓，要不到就**红** ✓，而不是悄悄降级 ✓。
         --with-installer) WITH_INSTALLER=1; shift ;;
         # 跳过构建打包，直接用 $OUT_DIR 里**已有**的产物 ✓（做发布闸检查/补发时用）。
-        # 为什么要它：一次全量构建 = 执行端 dist ×4 + APK + dmg（jpackage），
+        # 为什么要它：一次全量构建 = Server服务端 dist ×4 + APK + dmg（jpackage），
         # 几分钟起步 ✗ —— 而"只是想再核一遍产物"根本不需要重造它们 ✓。
         --no-build) NO_BUILD=1; shift ;;
         # ── 后台跑（用户的要求 ✓）──────────────────────────────────────────
@@ -609,7 +619,7 @@ if [ "$NO_BUILD" = 1 ]; then
         exit 1
     fi
 else
-echo "==> 构建执行端（:daemon:installDist）"
+echo "==> 构建Server服务端（:daemon:installDist）"
 #
 # 看门狗 + trap —— 为什么必须有（真实事故，2026-09-23 查出）：
 # 这个脚本当时被丢在后台跑（`release.sh … > /tmp/wa1.log 2>&1 &`），会话一死
@@ -643,12 +653,12 @@ wait "$GRADLE_PID" || GRADLE_RC=$?
 #    不跑"功能对不对" ✗。而 `check-all.sh` **默认也只跑 4 个 daemon 测试类** ✗（全量要 --full ✓）。
 #    → 结果就是：**一个失败的测试可以一路发到线上** ✗（2026-09-25 真的撞到过一条稳定失败的用例 ✓）。
 #    所以发版前自己先做三件事（详见 docs/distribution.md §5.5.1 ✓）：
-#      ① 清干净端口：本机别留着占 8080 / 18099 的执行端（残留会让 E2E 红得莫名其妙 ✓）
+#      ① 清干净端口：本机别留着占 8080 / 18099 的Server服务端（残留会让 E2E 红得莫名其妙 ✓）
 #      ② scripts/check-all.sh --full —— **必须全绿**才继续 ✓
 #      ③ 画面类用例若红，先看清是不是"这台机器抓不到屏" ✓（那是环境，不是产品 ✓）
 echo "⚠️  发版前提醒：本脚本不跑测试 —— 请确认已跑过 scripts/check-all.sh --full 且全绿（见 docs/distribution.md §5.5.1）" >&2
 
-phase "构建执行端（Gradle installDist）"
+phase "构建Server服务端（Gradle installDist）"
 kill "$WATCHDOG_PID" 2>/dev/null || true
 if [ "$GRADLE_RC" -ne 0 ]; then
     echo "❌ 构建失败（退出码 ${GRADLE_RC}）" >&2
@@ -665,7 +675,7 @@ DIST="$REPO_ROOT/daemon/build/install/daemon"
 # 这里只负责决定「这台机器该打哪几个平台」。
 #
 # 为什么一台机器能打出别的平台的包：
-#   执行端是**纯 JVM**——同一份 jar 在 macOS / Linux / Windows 上都能跑
+#   Server服务端是**纯 JVM**——同一份 jar 在 macOS / Linux / Windows 上都能跑
 #   （差别只在启动脚本，而 Gradle 的 `bin/daemon` 和 `bin/daemon.bat` 两个都生成了）。
 #   唯一分架构的是 macOS 的采集 shim，而 pack-daemon.sh 会**按目标架构重新编**它：
 #   Apple Silicon 上交叉编 x86_64 实测可行，所以 Intel 包本地也出得来，
@@ -703,7 +713,7 @@ bash "$PACK" macos-arm64 "$VERSION" "$DIST" "$OUT_DIR"
 fi
 
 # ⚠️⚠️ **Windows 上不打 macOS / Linux 的包** ✗✓（2026-09-26 用户定 ✓）：
-# 执行端本身是纯 JVM ✓（同一份 jar 哪儿都能跑 ✓），但**包**不是：
+# Server服务端本身是纯 JVM ✓（同一份 jar 哪儿都能跑 ✓），但**包**不是：
 #   · linux 包要捎上 `tmux-*-linux-x86_64.tar.gz` ✓（得从 GitHub 拉 ✓）；
 #   · macOS 包要用 **clang + macOS SDK** 现场编采集 shim ✓（`pack-daemon.sh` 里就有那道闸 ✓：
 #     `打 macOS 包必须在 macOS 上` ✓）。

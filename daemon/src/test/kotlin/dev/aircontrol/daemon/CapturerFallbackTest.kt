@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 /**
  * **"兜底"不能只是嘴上说说** ✓✓（2026-09-25 加）。
  *
- * 起因（本机 macOS 实测 ✓）：`ScreenCaptureKit` 初始化失败时，执行端会打印
+ * 起因（本机 macOS 实测 ✓）：`ScreenCaptureKit` 初始化失败时，Server服务端会打印
  * 「降级 AWT Robot（原生不可用：…）」✓ —— 听起来"还能用，只是慢一点" ✓，
  * 而那条路**一帧都出不来** ✗（两次连接、各 10 秒，0 帧 0 字节 ✓）。
  * 原因：macOS 上 `Robot` 抓屏**同样要「屏幕录制」权限** ✗ —— 缺的从来不是"哪个后端" ✓。
@@ -176,12 +176,12 @@ class CaptureCodeExplainTest {
     }
 
     @Test
-    fun `要说清"给完权限要重启执行端"`() {
+    fun `要说清"给完权限要重启Server服务端"`() {
         // 用户实测问出来的 ✓：系统设置里明明是开的 ✓，App 还提醒去开权限 ✗ ——
         // 一半是代码的错（状态不清零 ✓），另一半是 macOS 的规矩：已跑着的进程拿不到新权限 ✓。
         for (rc in listOf(3, 4, 5)) {
             val m = explainCaptureCode(rc)
-            assertTrue(m.contains("重启"), "rc=$rc 必须告诉用户要重启执行端 ✓：$m")
+            assertTrue(m.contains("重启"), "rc=$rc 必须告诉用户要重启Server服务端 ✓：$m")
         }
         assertFalse(explainCaptureCode(1).contains("重启"), "参数错就别扯重启 ✓")
     }

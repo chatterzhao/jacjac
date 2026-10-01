@@ -20,7 +20,7 @@ class ScreenPacingTest {
     fun `链路快时停在上限，绝不越过去`() {
         val p = ScreenPacing(capFps = 5)
         repeat(50) { p.recordSend(1) }        // 每帧只花 1ms，余量巨大
-        assertEquals(5, p.fps, "自适应不许超过客户端要的上限 ✗")
+        assertEquals(5, p.fps, "自适应不许超过Client客户端要的上限 ✗")
     }
 
     @Test

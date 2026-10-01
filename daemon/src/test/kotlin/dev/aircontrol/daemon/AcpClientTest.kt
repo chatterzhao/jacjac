@@ -324,16 +324,16 @@ class AcpClientTest {
         }
     }
 
-    /** 审批的决定真的照原样传给对端（这条在 AcpSessionTest 里验过，这里验**经过本类之后**仍然如此）。 */
+    /** 审批的决定真的照原样传给Client客户端（这条在 AcpSessionTest 里验过，这里验**经过本类之后**仍然如此）。 */
     @Test
-    fun `审批决定经由本类之后仍然原样到达对端`() = tempFile().let { f ->
+    fun `审批决定经由本类之后仍然原样到达Client客户端`() = tempFile().let { f ->
         val count = AtomicInteger()
         withAgent(
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath),
             onApproval = { count.incrementAndGet(); false },
         ) { agent ->
             agent.send("别删")
-            awaitTrue("对端收到答复") { f.exists() }
+            awaitTrue("Client客户端收到答复") { f.exists() }
             assertEquals(1, count.get(), "审批应当正好问了一次")
             assertTrue(f.readText().contains("opt-1-reject_once"), "拒绝该选 reject_once：${f.readText()}")
         }

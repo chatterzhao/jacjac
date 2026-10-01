@@ -111,7 +111,7 @@ class ConnectCodeTest {
     }
 
     /**
-     * ⚠️⚠️ **执行端自己转码时，界面上的码必须跟着转** ✓✓（2026-09-29 §395 的真 bug ✓）。
+     * ⚠️⚠️ **Server服务端自己转码时，界面上的码必须跟着转** ✓✓（2026-09-29 §395 的真 bug ✓）。
      *
      * 现场：窗口 / `connect.txt` / `/local/code` 显示的码，**认证不认** ✗ ——
      * 实测（读它自己报的码、6 秒内去连）⇒ `通道认证失败（码不对）` ✓✓。
@@ -120,7 +120,7 @@ class ConnectCodeTest {
      * ⇒ 这条用例钉的就是"**只有一个来源**" ✓。
      */
     @Test
-    fun `执行端自己转码之后，界面上的码必须跟着变`() {
+    fun `Server服务端自己转码之后，界面上的码必须跟着变`() {
         val pin = PinCode(ttlMs = 60_000)
         val home = java.nio.file.Files.createTempDirectory("ac-connectcode-test")
         val code = ConnectCode(DaemonCodeSource(pin, dev.aircontrol.daemon.PermCode(home)))

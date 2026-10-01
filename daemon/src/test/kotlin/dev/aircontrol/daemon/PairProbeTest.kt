@@ -1,6 +1,6 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.client.protocol.Paired
+import dev.aircontrol.app.protocol.Paired
 import dev.aircontrol.client.session.AirSession
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -19,7 +19,7 @@ import kotlin.test.Test
  * 之后只存哈希 ✓，见它的类注释 ✓）→ 于是 `verify` 必然失败 ✓，
  * 报出来还是"连接码不对或已失效" ✓（把人往"PIN 过期"上带 ✗）。
  *
- * → 正解：**自己配一次** ✓ —— 走 PIN + 审批门 ✓，执行端会把明文放进 `Paired` 消息 ✓
+ * → 正解：**自己配一次** ✓ —— 走 PIN + 审批门 ✓，Server服务端会把明文放进 `Paired` 消息 ✓
  *（`Main.kt` 里 `val token = devices.pair(...)` → `sendJson(Paired(...))` ✓）。
  *
  * ## 怎么跑
@@ -37,7 +37,7 @@ class PairProbeTest {
     fun `配对一次并打印明文令牌`() = runBlocking {
         val pin = System.getenv("AIRCONTROL_PAIR_PIN").orEmpty()
         if (System.getenv("AIRCONTROL_LIVE_PAIR") != "1" || pin.isBlank()) {
-            println("[skip] 配对探针默认不跑（要一个在跑的执行端 + 当前连接码）。见 KDoc")
+            println("[skip] 配对探针默认不跑（要一个在跑的Server服务端 + 当前连接码）。见 KDoc")
             return@runBlocking
         }
         val port = System.getenv("AIRCONTROL_DAEMON_PORT")?.toIntOrNull() ?: 8080

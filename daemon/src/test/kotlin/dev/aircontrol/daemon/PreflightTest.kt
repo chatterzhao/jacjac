@@ -43,7 +43,7 @@ class PreflightTest {
         )
         assertTrue(
             withAddresses.contains("Tailscale"),
-            "但**手机端也要装 Tailscale** 这句必须留着 —— 那是卡片给不出的动作 ✓：\n$withAddresses",
+            "但**Client客户端也要装 Tailscale** 这句必须留着 —— 那是卡片给不出的动作 ✓：\n$withAddresses",
         )
 
         val noAddress = Preflight.advice(

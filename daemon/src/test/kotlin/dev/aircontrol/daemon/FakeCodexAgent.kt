@@ -19,14 +19,14 @@ import java.io.File
  *    假 agent 要是"太规矩"地补上，就测不出核心的宽容度了 ✗。
  * 2. `thread/start` 的 threadId 在 **`result.thread.id`**（不是 `result.threadId`）。
  * 3. `sandbox` 是**字符串**，写成对象会被真 codex 顶回来。
- * 4. 审批是**服务端发起的请求**（有 `id`，要回同 id 的响应），
+ * 4. 审批是**Server服务端发起的请求**（有 `id`，要回同 id 的响应），
  *    method 是 `item/commandExecution/requestApproval`。
  *
  * ## 它把"收到的决定"落盘
  *
  * 只验"我们这边走完了"是不够的 —— 那可能只是没抛异常 ✗。所以它拿到答复后
  * 把 `decision` 原样写进 `FAKE_CODEX_DECISION_FILE`，测试再去读文件：
- * **断言的是"我们的决定真的回到了对端"**。
+ * **断言的是"我们的决定真的回到了Client客户端"**。
  *
  * 环境变量：
  * | 变量 | 作用 |
@@ -74,7 +74,7 @@ object FakeCodexAgent {
 
             // ⚠️ **响应要在这里先认出来**：审批答复就是"有 id、没有 method"的那种。
             // 原来我写成"先取 method，取不到就 continue" —— 于是**所有响应都被跳过了** ✗，
-            // 表现是"审批答复石沉大海"（对端一直等），而两边日志都干干净净。
+            // 表现是"审批答复石沉大海"（Client客户端一直等），而两边日志都干干净净。
             if (method == null) {
                 if (id != null && id.toString() == pendingApprovalId.toString() && msg["result"] != null) {
                     val decision = msg["result"]!!.jsonObject["decision"]?.jsonPrimitive?.content.orEmpty()
@@ -208,7 +208,7 @@ object FakeCodexAgent {
                         },
                     )
                     if (ask) {
-                        // **服务端发起的请求**：它反过来问我们这条命令能不能跑
+                        // **Server服务端发起的请求**：它反过来问我们这条命令能不能跑
                         pendingApprovalId = kotlinx.serialization.json.JsonPrimitive(9001)
                         emit(
                             buildJsonObject {

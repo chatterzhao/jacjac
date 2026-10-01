@@ -133,7 +133,7 @@ class CommandLookupTest {
     /**
      * ⭐⭐ **真机回归**（2026-09-26 踩到 ✓）：`.exe` **必须**排在任何垫片前面 ✓✓。
      *
-     * 现场 ✗：从 PowerShell 里起的执行端，`PATHEXT` 里**末尾带 `.PS1`** ✓
+     * 现场 ✗：从 PowerShell 里起的Server服务端，`PATHEXT` 里**末尾带 `.PS1`** ✓
      *（PowerShell 会往里塞 ✓）。而磁盘上 `codex` 同时有 `codex.cmd` 与 `codex.ps1` ✓ ——
      * 不管命中哪个 ✓，`ProcessBuilder` **都起不来** ✗（抛"不是有效的 Win32 应用程序" ✓）→
      * 手机上点「Codex」时**一个进程都起不来** ✓，日志里只有一句"打开 -> codex" ✗✓。

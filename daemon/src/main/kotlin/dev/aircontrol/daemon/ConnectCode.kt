@@ -7,7 +7,7 @@ import java.nio.file.Path
  *
  * ## 用户要的是什么（他的原话 ✓）
  *
- * "服务端只有临时码 ✓，没有生成永久码 ✗，而且交互不对 ✓ —— 连接码应该是一个**圆圈那种二选一** ✓，
+ * "Server服务端只有临时码 ✓，没有生成永久码 ✗，而且交互不对 ✓ —— 连接码应该是一个**圆圈那种二选一** ✓，
  *  **默认选中临时码** ✓，显示码 ✓，后面还有给**刷新按钮** ✓，提示**刷新后之前连接将失效** ✓。
  *  勾选永久码 → **临时码也灰色，提示失效** ✓；从永久码勾选临时码 → **永久码也灰色，提示失效** ✓；
  *  **下次再选中就重新生成** ✓。"
@@ -58,7 +58,7 @@ interface CodeSource {
     fun dropPerm()
 }
 
-/** 接到真东西上 ✓（窗口与执行端用这个 ✓）。 */
+/** 接到真东西上 ✓（窗口与Server服务端用这个 ✓）。 */
 class DaemonCodeSource(private val pin: PinCode, private val perm: PermCode) : CodeSource {
     override fun newTemp(): String = pin.refresh()
     // ⚠️ **只读**：`pin.code` 不转 ✓（转的那条路是 `newTemp` ✓）
@@ -165,7 +165,7 @@ class ConnectCode(
     }
 
     companion object {
-        /** 按 home 建一个真实的 ✓（窗口与执行端用这个 ✓）。 */
+        /** 按 home 建一个真实的 ✓（窗口与Server服务端用这个 ✓）。 */
         fun real(home: Path, pin: PinCode): ConnectCode =
             ConnectCode(DaemonCodeSource(pin, PermCode(home)))
     }

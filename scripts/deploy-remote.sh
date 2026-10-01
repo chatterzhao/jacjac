@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 把某个版本的**执行端**铺到一台远端机器并跑起来。
+# 把某个版本的**Server服务端**铺到一台远端机器并跑起来。
 #
 # ## 为什么要有它
 #
@@ -36,7 +36,26 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$VERSION" ] || { echo "用法：scripts/deploy-remote.sh <版本> [--dir 目录] [--host 别名] [--port 端口] [--dry-run]" >&2; exit 2; }
 
-PKG="$ART_DIR/aircontrol-daemon-linux-x64-$VERSION.zip"
+# ⚠️⚠️ **产物改名之后这里也得跟着改** ✗✓（2026-09-30 修 ✓）
+#   原来找的是 `aircontrol-daemon-linux-x64-<版本>.zip` ✓ —— 那是**旧命名** ✗，
+#   而实际叫 `AirControl-Server-Linux-x64-v<版本>.zip` ✗ ⇒ **永远找不到包** ✓
+#   （与 `publish-public.sh` 那个"退出码 1"是同一族的漏网之鱼 ✓ ——
+#    那次修完扫同类时把这里一起揪出来的 ✓）。
+#   ⇒ 一律用 `*<版本>*`：版本号必须出现 ✓，前后跟什么都认 ✓。
+#   ⚠️⚠️ **两个坑都得记住** ✗✓（都是实测撞出来的 ✓）：
+#     ① **`Linux` 首字母是【大写】** ✓ —— 写成 `*linux*` 一个都匹配不上 ✓
+#        （bash 的 glob **区分大小写** ✓，没有"忽略大小写"的开关 ✓）；
+#     ② **`Linux` 在【版本号前面】** ✓ —— 实际名是 `AirControl-Server-Linux-x64-v<版本>.zip` ✓，
+#        所以模式必须是 `*Linux*<版本>*.zip` ✗ 不是 `*<版本>*Linux*.zip` ✓
+#        （我第一版就写反了顺序、又一次"找到 0 个" ✓）。
+shopt -s nullglob
+_pkgs=("$ART_DIR"/*Linux*"$VERSION"*.zip)
+shopt -u nullglob
+if [ ${#_pkgs[@]} -eq 0 ]; then
+    echo "❌ 在 $ART_DIR 里找不到 Linux 包（*Linux*$VERSION*.zip）✗" >&2
+    exit 1
+fi
+PKG="${_pkgs[0]}"
 REMOTE_DIR="/root/aircontrol-$VERSION"
 STATE_DIR="/root/.aircontrol"      # 远端的状态目录：**升级时绝不能动它**
 JRE_DIR="/root/.aircontrol/jre"    # 那台机器上已有的运行时（以前部署留的）
@@ -55,7 +74,7 @@ echo "    装到：$REMOTE_DIR    状态：${STATE_DIR}（不动）"
     if ac_is_windows; then
         echo "   这台是 Windows，本机**不打 linux 包**（release.sh 会跳过 ✓）—— 从 CI 的产物里取这一份：" >&2
         echo "     gh release download v$VERSION --repo \${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol} \\" >&2
-        echo "        --pattern 'aircontrol-daemon-linux-x64-*.zip' --dir $ART_DIR" >&2
+        echo "        --pattern '*Linux*.zip' --dir $ART_DIR" >&2
     else
         echo "   先跑 scripts/release.sh $VERSION --dry-run 出包。" >&2
     fi

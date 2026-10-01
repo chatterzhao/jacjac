@@ -35,7 +35,7 @@ class UploadTargetPathTest {
     }
 
     @Test
-    fun `两端空格不算数`() {
+    fun `两边空格不算数`() {
         assertEquals("build/photo.jpg", uploadTargetPath("  build/  ", "photo.jpg"))
     }
 }

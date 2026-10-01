@@ -1,6 +1,6 @@
 package dev.aircontrol.client
 
-import dev.aircontrol.client.protocol.Output
+import dev.aircontrol.app.protocol.Output
 import dev.aircontrol.client.session.AirSession
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -12,8 +12,8 @@ import java.util.Base64
 import kotlin.system.exitProcess
 
 /**
- * Phase 0 冒烟客户端：对真 daemon 跑完整链路，验收「一条命令回显 + 一张截图」。
- * Kuikly 手机端落地前，用它做双端/跨机（Linux/Docker）连通性验证。
+ * Phase 0 冒烟Client客户端：对真 daemon 跑完整链路，验收「一条命令回显 + 一张截图」。
+ * Kuikly Client客户端落地前，用它做双端/跨机（Linux/Docker）连通性验证。
  *
  * 用法：
  *   ./gradlew :client:run --args="--host 127.0.0.1 --port 8080 --pin 1234 --prompt 'ls -la'"

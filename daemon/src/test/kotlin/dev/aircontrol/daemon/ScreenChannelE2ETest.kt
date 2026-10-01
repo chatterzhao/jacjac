@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 
 /**
  * 像素通道的**跨实现端到端**：真 daemon 起 Ktor 服务，
- * 控制端用 [ScreenClient]（wire 格式的独立实现）连 `/screen`，
+ * Client客户端用 [ScreenClient]（wire 格式的独立实现）连 `/screen`，
  * 把块贴回画布，再核对事实。
  *
  * ⚠️ 这条用例**必须能拿到真实屏幕**（macOS 要屏幕录制授权）。
@@ -29,7 +29,7 @@ class ScreenChannelE2ETest {
     /** 自动批准门：修复后带 deviceId 的首次配对必然要人点头，测试里由它代答。 */
     private val testGate = TestGate()
 
-    private val pin = "7777"   // 客户端侧参数是字符串；服务端那一侧才包成 PinCode
+    private val pin = "7777"   // Client客户端侧参数是字符串；Server服务端那一侧才包成 PinCode
 
     // ⚠️⚠️ **"选得上"不等于"抓得到"** ✓✓（2026-09-25 修）：原来这里只 `select()` 一下 ✗ ——
     // 而 `select()` 对**原生**那条是"初始化成功就返回" ✓（原生初始化会成功、帧却一直不来 ✗）
@@ -55,7 +55,7 @@ class ScreenChannelE2ETest {
         SessionRegistry(File.createTempFile("aircontrol-test-sessions", ".tsv").apply { deleteOnExit() })
 
     @Test
-    fun `控制端连上 screen 后能收到并拼出完整画布`() {
+    fun `Client客户端连上 screen 后能收到并拼出完整画布`() {
         assumeTrue(capturerAvailable(), "本机无可用采集后端（无屏幕/无授权），跳过端到端")
 
         val engine = DaemonServer(gate = testGate.gate, port = 0, pin = PinCode(fixed = pin), registry = freshRegistry()).start(wait = false)
@@ -74,13 +74,13 @@ class ScreenChannelE2ETest {
                 assertNotNull(frame, "15 秒内没收到任何帧")
 
                 val header = assertNotNull(client.lastHeader, "没记录到帧头")
-                assertEquals("jpeg", header.encoding, "未声明 caps 时服务端默认 jpeg")
+                assertEquals("jpeg", header.encoding, "未声明 caps 时Server服务端默认 jpeg")
                 assertTrue(
                     client.fullFramesReceived >= 1,
                     "从没收到整屏帧——画布无从建立。注意不能拿最新帧的 full 判断：帧是 CONFLATED 的",
                 )
 
-                // 画布尺寸必须与帧头一致——否则说明客户端贴块贴错了地方
+                // 画布尺寸必须与帧头一致——否则说明Client客户端贴块贴错了地方
                 assertEquals(header.width, frame.width, "画布宽度与帧头不符")
                 assertEquals(header.height, frame.height, "画布高度与帧头不符")
                 assertTrue(header.width <= 640, "maxWidth=640 没生效：实际 ${header.width}")
@@ -117,7 +117,7 @@ class ScreenChannelE2ETest {
     }
 
     /**
-     * 给服务端一点时间把 WS handler 收干净再停。
+     * 给Server服务端一点时间把 WS handler 收干净再停。
      *
      * Ktor 的 `raw-ws-handler` 在连接被硬切时会在完成回调里抛 `CompletionHandlerException`，
      * 那是 JVM 级的未捕获异常——同一个 JVM 里后续用例会被 kotlinx-coroutines-test 判为

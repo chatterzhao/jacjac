@@ -11,7 +11,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * [AiSetup] 的测试——服务端本地的配置写入门面。
+ * [AiSetup] 的测试——Server服务端本地的配置写入门面。
  *
  * 同样**全部在临时目录里跑**：这个类会往家目录写东西，碰真的就是自找麻烦。
  */
@@ -216,7 +216,7 @@ class AiSetupTest {
         )
         assertFalse(
             proto.contains("save_ai_profile"),
-            "协议里不该有 save_ai_profile——那等于任何已配对设备都能写服务端的 .zshrc",
+            "协议里不该有 save_ai_profile——那等于任何已配对设备都能写Server服务端的 .zshrc",
         )
         assertFalse(
             proto.contains("delete_ai_profile"),

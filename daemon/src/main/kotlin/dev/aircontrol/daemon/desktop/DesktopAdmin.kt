@@ -4,9 +4,9 @@ import java.io.File
 import java.nio.file.Path
 
 /**
- * **桌面管理端** —— 用户要的那套语义（原话）：
+ * **桌面Server服务端窗口** —— 用户要的那套语义（原话）：
  *
- * > 服务端也要有桌面端，作为管理端，退出提示是否退出服务进程还是只关闭管理页面。
+ * > Server服务端也要有Server服务端，作为Server服务端窗口，退出提示是否退出服务进程还是只关闭管理页面。
  * > 就是启动应用会检查是否有服务进程，有则只启动管理页面，关闭可以关闭服务进程也可以只关页面。
  *
  * ## 一条铁律：**绝不起第二个服务** ✗
@@ -14,14 +14,14 @@ import java.nio.file.Path
  * "有没有服务进程"由 [ServiceStatus] 判 ✓（两段判据：pid 活着 + 端口应答 ✓），
  * 这里只负责按结论办事 ✓：
  *
- * | 结论 | 管理端做什么 |
+ * | 结论 | Server服务端窗口做什么 |
  * |---|---|
- * | [ServiceStatus.Launch.ATTACH] | **只开窗口** ✓，连上去当客户端 ✓ |
+ * | [ServiceStatus.Launch.ATTACH] | **只开窗口** ✓，连上去当Client客户端 ✓ |
  * | [ServiceStatus.Launch.ATTACH_WAIT] | 也**只开窗口** ✓，但显示"启动中" ✓（别急着重启 ✗） |
  * | [ServiceStatus.Launch.START_SERVICE] | 起一个**独立**的服务进程 ✓ → 等它真的应答 ✓ → 再开窗口 ✓ |
  *
  * ⚠️ **服务必须是独立进程** ✓（`ProcessBuilder` 起 ✓、不继承本进程的生死 ✓）——
- * 用户关掉管理窗口之后服务要**继续跑** ✓，这正是"只关页面"那个选项的意义 ✓。
+ * 用户关掉Server服务端窗口之后服务要**继续跑** ✓，这正是"只关页面"那个选项的意义 ✓。
  * 窗口自己就是服务进程的话，关窗 = 停服务 ✗，那个选项根本无从谈起 ✓。
  *
  * ## 关闭语义
@@ -31,7 +31,7 @@ import java.nio.file.Path
  */
 object DesktopAdmin {
 
-    /** 起服务进程时把它的输出写哪 —— 管理窗口的"日志尾巴"读的是它 ✓。 */
+    /** 起服务进程时把它的输出写哪 —— Server服务端窗口的"日志尾巴"读的是它 ✓。 */
     const val SERVICE_LOG_NAME: String = "service.log"
 
     /**
@@ -42,7 +42,7 @@ object DesktopAdmin {
      * | 谁写的 | 文件 | 什么时候有 |
      * |---|---|---|
      * | **服务自己**（`Main` 一进来就 tee ✓） | `service.log` ✓ | **永远**（终端起 / 面板起 / 服务起 ✓） |
-     * | 管理端给子进程接的 stdout/stderr | `service.child.log` ✓ | 只有面板起的那次 ✓ |
+     * | Server服务端窗口给子进程接的 stdout/stderr | `service.child.log` ✓ | 只有面板起的那次 ✓ |
      *
      * 为什么要分开 ✗：以前**只有**面板起的服务才写 `service.log` ✓（面板把子进程的输出重定向到那儿 ✓），
      * 于是"你在终端里跑服务、面板的日志区永远显示还没日志" ✗✓（真机实测 ✓）。
@@ -53,10 +53,10 @@ object DesktopAdmin {
      */
     const val SERVICE_CHILD_LOG_NAME: String = "service.child.log"
 
-    /** 管理端子进程的输出（`<home>/admin.log` ✓）—— 它起不来时**唯一**的线索 ✓。 */
+    /** Server服务端窗口子进程的输出（`<home>/admin.log` ✓）—— 它起不来时**唯一**的线索 ✓。 */
     const val ADMIN_LOG_NAME: String = "admin.log"
 
-    /** 管理端该做什么：**直接复用** [ServiceStatus.decide] ✓（判断只有一份 ✓，别在这里再写一遍 ✗）。 */
+    /** Server服务端窗口该做什么：**直接复用** [ServiceStatus.decide] ✓（判断只有一份 ✓，别在这里再写一遍 ✗）。 */
     fun plan(existing: ServiceStatus.PidRecord?, pidAlive: Boolean, portAnswers: Boolean): ServiceStatus.Launch =
         ServiceStatus.decide(existing, pidAlive, portAnswers)
 
@@ -81,7 +81,7 @@ object DesktopAdmin {
             // ⚠️ **jpackage 的运行时里没有 `bin/java`** ✗（2026-09-24 实测：`Contents/runtime/Contents/Home/`
             // 只有 `lib/` 与 `legal/` ✓）—— 所以"用当前这个 java 再起一个"在 .app 里**根本不存在** ✗✓。
             // 而 `java.class.path` 和 `java.home` 都**看起来很正常** ✓ → 失败是**静默**的 ✓：
-            // 用户双击 → 管理窗口出来 → 服务永远起不来 ✗（日志文件 0 字节 ✓，什么都不说 ✗）。
+            // 用户双击 → Server服务端窗口出来 → 服务永远起不来 ✗（日志文件 0 字节 ✓，什么都不说 ✗）。
             // 正确做法：用 .app **自己的启动器**再起一个自己 ✓，并显式说明"这次跑服务" ✓。
             add(bundleLauncher)
             add("service")
@@ -93,7 +93,7 @@ object DesktopAdmin {
         add(javaBin)
         // ⚠️ **服务必须自己带上 `apple.awt.UIElement=true`** ✓ —— 这条是 2026-09-24 这轮才想明白的：
         //
-        // 它**不会**从管理端继承任何 JVM 参数 ✗（是新起的进程 ✓）。而服务一启动就会初始化 AWT
+        // 它**不会**从Server服务端窗口继承任何 JVM 参数 ✗（是新起的进程 ✓）。而服务一启动就会初始化 AWT
         // （截图那条路要 `ScreenCapture.warmUp()` ✓），AWT 一初始化，这个 JVM 在 macOS 上就注册成
         // 一个**会自己激活的前台 App** ✗ —— 后果不是"难看"：**按键和打字是送给最前那个 App 的** ✓，
         // 它一抢到前台，用户的按键就打在它身上（一个后台程序，什么都不做 ✓）→ 表现成"按键没反应" ✗✓。
@@ -147,7 +147,7 @@ object DesktopAdmin {
 
     fun serviceLog(home: Path): File = home.resolve(SERVICE_LOG_NAME).toFile()
 
-    /** 管理端给**子进程**接的那份（只在面板起服务时有意义 ✓，见 [SERVICE_CHILD_LOG_NAME] ✓）。 */
+    /** Server服务端窗口给**子进程**接的那份（只在面板起服务时有意义 ✓，见 [SERVICE_CHILD_LOG_NAME] ✓）。 */
     fun childLog(home: Path): File = home.resolve(SERVICE_CHILD_LOG_NAME).toFile()
 
     /**
@@ -183,13 +183,13 @@ object DesktopAdmin {
     }.onFailure { println("[admin] 起服务进程失败：${it.message}") }.getOrNull()
 
     /**
-     * 起一个**独立的管理端进程** ✓（`MainKt admin` ✓）—— 终端里按 `a` 走的就是这条 ✓。
+     * 起一个**独立的Server服务端窗口进程** ✓（`MainKt admin` ✓）—— 终端里按 `a` 走的就是这条 ✓。
      *
      * ## 为什么不在**服务进程里**直接开窗口 ✗✓（2026-09-26 ✓）
      *
      * ① macOS 上服务带着 `-Dapple.awt.UIElement=true` ✓（故意不让它抢前台 ✓，见 [serviceCommand] ✓）
      *    → 它自己弹的窗口**根本不会正常出现** ✗；
-     * ② 就算在 Windows 上能弹出来 ✓，"管理窗口"和"服务"搅在同一个进程里 ✓
+     * ② 就算在 Windows 上能弹出来 ✓，"Server服务端窗口"和"服务"搅在同一个进程里 ✓
      *    就把 [DesktopAdmin] 那条铁律毁了 ✗ —— 关窗口 = 停服务 ✓，而用户要的是"只关页面" ✓。
      *
      * 所以按和 [startService] **完全对称**的方式起 ✓：新进程 ✓、独立生死 ✓、attach 到同一个服务 ✓。
@@ -203,17 +203,17 @@ object DesktopAdmin {
             bundleLauncher = bundleLauncher(),
         )
         // ⚠️ **输出要留档，不能 DISCARD** ✗✓（2026-09-26 实测后改 ✓）：
-        // 管理窗口起不来时（无桌面 / 字体 / 布局异常…）它自己会打一行
-        // 「管理窗口没起来：…」✓ —— 丢掉就只剩"按了 a 没反应" ✗，那是没法查的 ✓。
+        // Server服务端窗口起不来时（无桌面 / 字体 / 布局异常…）它自己会打一行
+        // 「Server服务端窗口没起来：…」✓ —— 丢掉就只剩"按了 a 没反应" ✗，那是没法查的 ✓。
         val log = adminLog(home)
         log.parentFile?.mkdirs()
         ProcessBuilder(cmd)
             .redirectErrorStream(true)
             .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             .start().pid()
-    }.onFailure { println("[admin] 起管理窗口失败：${it.message}") }.getOrNull()
+    }.onFailure { println("[admin] 起Server服务端窗口失败：${it.message}") }.getOrNull()
 
-    /** 管理端子进程的输出（起不来时**唯一**的线索 ✓）。 */
+    /** Server服务端窗口子进程的输出（起不来时**唯一**的线索 ✓）。 */
     fun adminLog(home: Path): File = home.resolve(ADMIN_LOG_NAME).toFile()
 
     /** [startAdmin] 用的命令行 ✓（纯函数 ✓，能单测 ✓）。 */

@@ -82,7 +82,7 @@ CI 那条路**保留代码、但当前不启用**。
 1. **本地出不了别的平台的安装器**。jpackage 不能交叉编 —— 它要拿**本机**的运行时镜像。
    所以本地发版时安装器只有**本机平台那一个**（macOS 上是 `.dmg`），
    Linux / Windows 用户拿到的是 **zip**（需要机器上已有 Java 17+）。
-   *（四平台的 zip 本地都能出 —— 执行端是纯 JVM，只是 macOS 的采集 shim 要按架构交叉编。）*
+   *（四平台的 zip 本地都能出 —— Server服务端是纯 JVM，只是 macOS 的采集 shim 要按架构交叉编。）*
 2. **没有构建记录**。"我本地那份和发布那份一样吗"只能靠 `SHA-256SUMS` + 打包脚本自检来回答。
 
 原先那一节叫「为什么默认走 CI」，理由是"一台本机编不出所有平台、留不下构建记录"——
@@ -101,7 +101,7 @@ CI 那条路**保留代码、但当前不启用**。
 | 依赖本机环境 | 是 | 否 |
 | 花钱 | 不花 | 私有仓吃分钟数（macOS runner 按 **10×** 计费） |
 
-> **本地为什么也能出四平台**：执行端是**纯 JVM**，同一份 jar 三平台通用
+> **本地为什么也能出四平台**：Server服务端是**纯 JVM**，同一份 jar 三平台通用
 > （Gradle 连 `bin/daemon` 和 `bin/daemon.bat` 都生成了）；唯一分架构的是 macOS
 > 的采集 shim，而 `scripts/pack-daemon.sh` 会按目标架构重新编它 ——
 > Apple Silicon 上用 `clang -arch x86_64` 交叉编实测产出的就是正确的 Mach-O x86_64，
@@ -263,7 +263,7 @@ CI 那条路**保留代码、但当前不启用**。
 用户 2026-09-29 的原话（四条一起提的 ✓）：
 
 > 「安装过程**没有选择安装位置** ✓，**重装不会记住之前的安装位置**自动选中那个位置 ✓，
-> 另外是**安装或桌面没有图标** ✓，我们打包的 msi 安装后是要有**桌面端**的 ✓。
+> 另外是**安装或桌面没有图标** ✓，我们打包的 msi 安装后是要有**Server服务端**的 ✓。
 > **系统图标您帮我生成合适的** ✓。」
 
 **先摆改前的事实**（不是猜 ✓ —— 是直接在**发出去的 v0.2.0 msi** 上读出来的 ✓）：
@@ -373,7 +373,7 @@ jpackage 的 msi 里有一个 `WixRemoveFolderEx` ✓（`On=2` = 卸载时 ✓�
 >
 > **为什么这样做是对的**（不是"少删点更保险"而已 ✓）：那条递归删的本意是"升级时把旧目录清干净" ✓，
 > 而**旧版本自己的卸载本来就会删掉它装的那些文件** ✓（398 行 `RemoveFile` 一个个都记着 ✓）；
-> 更要紧的是**执行端自己写的东西压根不在安装目录里** ✗✓ —— 状态全在 `~/.aircontrol` ✓
+> 更要紧的是**Server服务端自己写的东西压根不在安装目录里** ✗✓ —— 状态全在 `~/.aircontrol` ✓
 > （连接码 / 设备表 / 日志 / tmux 配置 ✓）⇒ **安装目录里不会长出"没人认领的文件"** ✓
 > ⇒ 那条递归删**收益几乎为零，代价却是删用户的东西** ✓。
 >
@@ -422,7 +422,7 @@ $ 同一个环境、去掉 --with-installer
 
 ## 2.5 为什么 tmux 要随包发
 
-执行端需要 tmux：没有它，会话管理就是残的（新建/切换/重开会话全报 E004、
+Server服务端需要 tmux：没有它，会话管理就是残的（新建/切换/重开会话全报 E004、
 断线丢现场、手机上看不到实时画面）。而**真实用户不会自己去敲 `brew install tmux`**，
 所以 `daemon deps install` 会替他装。
 
@@ -502,7 +502,7 @@ gh variable set PUBLIC_REPO --repo chatterzhao/jacjac --body "chatterzhao/aircon
 
 ## 4. 版本兼容
 
-两端能**独立升级**，所以版本错配是**常态**，不是异常。三件事保证它不会变成玄学问题：
+两边能**独立升级**，所以版本错配是**常态**，不是异常。三件事保证它不会变成玄学问题：
 
 ### 4.1 区分「应用版本」与「协议版本」
 
@@ -520,15 +520,15 @@ App  ──hello{pin, clientName, protocol, version}──▶  daemon
 App  ◀──capabilities{..., version, protocol, minClient}──  daemon
 ```
 
-两个字段都**有默认值**：老客户端不带也能连（按 0 处理）。
-这是刻意的——否则升级执行端会把所有旧 App 一次性打死。
+两个字段都**有默认值**：老版本 Client客户端不带也能连（按 0 处理）。
+这是刻意的——否则升级Server服务端会把所有旧 App 一次性打死。
 
 ### 4.3 三条规则
 
 | 情况 | 判定 | 行为 |
 |---|---|---|
-| App 协议 < 执行端 `minClient` | **不兼容** | 执行端拒绝，回 `E_CLIENT_TOO_OLD`，App 显示「请更新 App」 |
-| 执行端协议 > App 协议 | 兼容但落后 | App 显示「执行端较新，建议升级 App」，功能按能力协商降级 |
+| App 协议 < Server服务端 `minClient` | **不兼容** | Server服务端拒绝，回 `E_CLIENT_TOO_OLD`，App 显示「请更新 App」 |
+| Server服务端协议 > App 协议 | 兼容但落后 | App 显示「Server服务端较新，建议升级 App」，功能按能力协商降级 |
 | 其余 | 兼容 | 正常 |
 
 判定结果**必须显示在界面上**（现在显示在状态栏下面一行）。不显示的话，
@@ -542,12 +542,12 @@ GitHub Release 天然保留所有 tag，用户想回退旧版本直接下旧 tag
 **改动协议时要做的**：
 1. 三份协议副本（daemon / client / app）同步改（`AirMessage.kt`）
 2. 破坏性改动才 `PROTOCOL_VERSION++`
-3. 若要淘汰老客户端，抬 `MIN_SUPPORTED_CLIENT_PROTOCOL`，并在 CHANGELOG 里写明
+3. 若要淘汰老版本 Client客户端，抬 `MIN_SUPPORTED_CLIENT_PROTOCOL`，并在 CHANGELOG 里写明
 
 > ⚠️ **协议有三份副本，最容易漏 `client/`。** 漏了的表现是所有用例突然全挂、
-> 报「客户端版本过旧」——因为那个不带 `protocol` 的 hello 被按 0 处理然后拒掉了。
+> 报「Client客户端版本过旧」——因为那个不带 `protocol` 的 hello 被按 0 处理然后拒掉了。
 
-## 5. 控制端的多平台现状（含鸿蒙）
+## 5. Client客户端的多平台现状（含鸿蒙）
 
 ### 5.1 事实
 
@@ -609,8 +609,8 @@ bash .claude/skills/kuikly-ui-framework/scripts/update-repository.sh
 | 鸿蒙构建脚本 | `2.0_ohos_demo_build.sh` |
 | 接入步骤 | `docs/QuickStart/harmony.md` |
 | 调试 | `docs/DevGuide/ohos-debug.md`、`harmony-dev.md` |
-| **自定义 View 跨端** | `docs/DevGuide/expand-native-ui.md` |
-| **自定义 Module 跨端** | `docs/DevGuide/expand-native-api.md` |
+| **自定义 View 跨平台** | `docs/DevGuide/expand-native-ui.md` |
+| **自定义 Module 跨平台** | `docs/DevGuide/expand-native-api.md` |
 
 **接入要点**（摘自 `docs/QuickStart/harmony.md`）：
 1. 鸿蒙工程（DevEco Studio）的 `entry/oh-package.json5` 加 `@kuikly-open/render` 依赖，
@@ -623,13 +623,13 @@ bash .claude/skills/kuikly-ui-framework/scripts/update-repository.sh
 
 | 层 | 现在 | 加鸿蒙要做什么 | 量级 |
 |---|---|---|---|
-| UI 页面（`ConsolePage` 1000+ 行） | Kuikly DSL | **不用动，跨端免费** | 0 |
+| UI 页面（`ConsolePage` 1000+ 行） | Kuikly DSL | **不用动，跨平台免费** | 0 |
 | 业务逻辑（协议/会话/配对） | commonMain | **不用动** | 0 |
 | 7 个 `expect`（通知 4 + 存储 3） | androidMain 有 actual | 写 ohos actual | 小 |
 | **自定义 View ×2** | `AirTerminalRenderView`(578) + `AirScreenRenderView`(264) | **ArkTS 重写**（照 `expand-native-ui.md`） | **中—大** |
 | **终端模拟器** | vendored **Termux 是 Java** | ⭐ **最大的一块**：鸿蒙上要换一个 VT 终端模拟器实现 | **大** |
 
-> 这正是 [references.md](references.md) 早记下的：三端宿主各 3-4 千行桥接绕不开。
+> 这正是 [references.md](references.md) 早记下的：三个平台宿主各 3-4 千行桥接绕不开。
 > Kuikly 让 **UI 层**免费，但**自定义 View 与平台能力**必须每端实现。
 
 ### 5.4 建议顺序
@@ -702,8 +702,8 @@ mkdir -p /tmp/fake/src && echo 'fun main(){}' > /tmp/fake/src/Leak.kt
 所以发版前**必须**做这三件事 ✓：
 
 ```
-① 清干净环境 ✓：本机不要留着别人占 8080 / 18099 的执行端
-   （实测踩到 ✓：残留的执行端让两个 E2E 红了 ✗，看起来像产品坏了 ✓，其实是端口冲突 ✓）
+① 清干净环境 ✓：本机不要留着别人占 8080 / 18099 的Server服务端
+   （实测踩到 ✓：残留的Server服务端让两个 E2E 红了 ✗，看起来像产品坏了 ✓，其实是端口冲突 ✓）
    看一眼：lsof -nP -iTCP:8080 -iTCP:18099
 ② 跑全量：scripts/check-all.sh --full ✓ —— **必须全绿**才继续
    （daemon 全量 ≈ 16 分钟 ✓，app 全量另算 ✓；慢，但这是唯一能拦住"发出去才发现"的地方 ✓）
@@ -722,32 +722,123 @@ mkdir -p /tmp/fake/src && echo 'fun main(){}' > /tmp/fake/src/Leak.kt
 | [device-debugging.md](device-debugging.md) | 真机无数据线连接（Tailscale / 无线 adb） |
 | [security.md](security.md) | ADR-9：配对/授权/加密——**版本兼容与它无关，别混** |
 | [deployment.md](deployment.md) | 本地编译、容器化、模拟器 |
-| [references.md](references.md) | 参考项目精读（含三端成本的校准） |
+| [references.md](references.md) | 参考项目精读（含三个平台成本的校准） |
 
 ---
 
 ## 5. 升级与卸载：谁会丢、谁不丢
 
-**一句话**：**状态在 `~/.aircontrol`（执行端）和手机的应用数据里** ——
+**一句话**：**状态在 `~/.aircontrol`（Server服务端）和手机的应用数据里** ——
 只要这两处不动，配对就一直在；动了哪一处，那一端就得重新配对。
 
 | 动作 | 做了什么 | 手机会怎样 | 验证程度 |
 |---|---|---|---|
-| **执行端升级** | 只换程序（`bin/`+`lib/`），**状态目录不动** | **不用重配**，自动重连（设备令牌还在） | ✅ **实测**：0.1.52 发版后两台的 `perm --check` 仍有效、设备未重配 |
-| **手机端升级**（覆盖安装） | Android 保留同包名的应用数据 | **不用重配** | ⚠️ 平台既定行为（同包名覆盖安装保留 data）；**我没实测** |
-| **手机端卸载重装** | 应用数据**全清**（令牌、历史、证书指纹） | **必须重新配对** | ⚠️ 平台既定行为；令牌确实存在应用数据里（`saveDeviceToken`） |
-| **执行端卸载**（`~/.aircontrol` 一起删） | 设备令牌、永久码都没了 | **每台手机都要重新配对** | 依据代码事实：状态全在那个目录 |
-| **执行端卸载**（只删程序、留 `~/.aircontrol`） | 重装后读到同一份状态 | **不用重配** | 依据代码事实 |
+| **Server服务端升级** | 只换程序（`bin/`+`lib/`），**状态目录不动** | **不用重配**，自动重连（设备令牌还在） | ✅ **实测**：0.1.52 发版后两台的 `perm --check` 仍有效、设备未重配 |
+| **Client客户端升级**（覆盖安装） | Android 保留同包名的应用数据 | **不用重配** | ⚠️ 平台既定行为（同包名覆盖安装保留 data）；**我没实测** |
+| **Client客户端卸载重装** | 应用数据**全清**（令牌、历史、证书指纹） | **必须重新配对** | ⚠️ 平台既定行为；令牌确实存在应用数据里（`saveDeviceToken`） |
+| **Server服务端卸载**（`~/.aircontrol` 一起删） | 设备令牌、永久码都没了 | **每台手机都要重新配对** | 依据代码事实：状态全在那个目录 |
+| **Server服务端卸载**（只删程序、留 `~/.aircontrol`） | 重装后读到同一份状态 | **不用重配** | 依据代码事实 |
 
 ### 由此得出两条操作约定
 
-1. **执行端卸载前先备份 `~/.aircontrol`**（或者干脆别删它）——
+1. **Server服务端卸载前先备份 `~/.aircontrol`**（或者干脆别删它）——
    里面是设备令牌与永久码，删了就得把每台手机重新配一遍。
-2. **手机卸载不影响执行端**：执行端那边的 `devices.tsv` 会留下一条"孤儿"记录
+2. **手机卸载不影响Server服务端**：Server服务端那边的 `devices.tsv` 会留下一条"孤儿"记录
    （无害，但你可以删掉它）。
 
 ### 还有一件容易忽略的
 
-**手机端的连接历史里存着证书指纹**（`fp`）。换执行端证书之后，
+**Client客户端的连接历史里存着证书指纹**（`fp`）。换Server服务端证书之后，
 那条历史会连不上并**明确告诉你"证书和上次不一样"** ——
 这是设计如此（固定指纹就是为了挡住这个），不是 bug。要连就重新配一次对。
+
+---
+
+## 📌 **v0.2.4 的 rc 重打过一遍了** ✓（2026-10-01 ✓）—— **因为原来那份【停在 `4fe53907`** ✗**】**
+
+### 为什么要重打 ✗
+
+**发版前自查那一步数出来的是** ✓：
+```
+build/release-jpackage/build-info.txt   提交: 4fe53907 ✗
+当前 release/0.2                         c083ffd8 ✓
+```
+**⇒ 【那份 rc 【一个后续提交都没含** ✗✓**】** ✓ ——
+**⚠️ 其中包括【一个真修复 ✗】**：**③「打开时不要超出屏幕」那个夹窗口的 bug** ✓
+（**它是在 `4fe53907` 【之后** ✓**才修好的** ✓）。
+
+**⇒ 【"rc 端到端验过"那句话【是对旧产物说的 ✗✓】** ——
+【用户会拿到一个"验过、但不是这一版的"东西 ✗】。
+
+### 怎么重打的 ✓
+
+**⚠️ 用现成的入口 ✓，别自己发明流程 ✗**（**`release.sh` 开头那份说明就是为这个写的 ✓**）：
+```bash
+bash scripts/release.sh 0.2.4 --dry-run     # 只构建打包、不推送 ✓
+```
+**⇒ 出了三件 ✓**：
+```
+AirControl-Server-macOS-Apple-Silicon-v0.2.4.dmg    79M ✓
+AirControl-Server-macOS-Apple-Silicon-v0.2.4.zip    22M ✓
+AirControl-Linux-x64-v0.2.4.zip                     29M ✓
+SHA-256SUMS ✓ ／ build-info.txt ✓
+```
+**⚠️ 而它落在 `build/release/`** ✓ —— **不是我先前看的 `build/release-jpackage/`** ✗✓
+（**那是我自己看错了目录 ✓，两回事** ✓）。
+
+**⚠️ 重打之前【把工作区弄干净了** ✓**】** ✓：
+**第一次起构建时我顺手改了一个文件** ✗ ⇒ **那会让产物写着「未提交: 1 个文件」** ✗
+⇒ **停掉 ✓、提交 ✓、重起 ✓** —— **产物的"未提交"那一栏【必须是 0 ✓】** ✓。
+
+### 新产物的四个数 ✓（**都在真产物上量的** ✓）
+
+| | 值 |
+|---|---|
+| **出处** | **`release/0.2 @ c083ffd8`** ✓（**未提交 0 ✓**） |
+| **bundle id** | **`com.aircontrol.server.mac.zhaoyu`** ✓ |
+| **签名** | **`adhoc`** ✗ ／ **`TeamIdentifier=not set`** ✗（**本机没证书 ✓，已知 ✓**） |
+| **体积** | **155M** ✓ |
+
+### ⚠️ 而核的过程里【顺手发现一处** ✗**】** ✓
+
+**plist 里那个数** ✓：
+```
+LSMinimumSystemVersion: 10.11 ✗
+```
+**⚠️ 那是 `jpackage` 的【默认值** ✗**】** ✓ —— **而**二进制上真正的数是 `11.0`** ✓**：
+```
+AirControl        LC_BUILD_VERSION  minos 11.0 ✓
+libjli.dylib      LC_BUILD_VERSION  minos 11.0 ✓
+```
+**⇒ 【而发布流水线【读的正是二进制那个 ✓】** ✓（`publish-public.sh:724` ✓：
+「最低系统版本：从**产物自己身上读** ✓（macOS 读 `LC_BUILD_VERSION` 的 `minos` ✓）」✓）
+⇒ **`latest.json` 里那个数是【对的** ✓**】** ✓。
+
+**⚠️ 但 plist 那个 `10.11` 【仍然是 Finder / 系统给用户看的那个数** ✗**】** ✓ ——
+**10.15 的机器会以为能装 ✗、装完跑不起来 ✗**（**而 `minos 11.0` 才是真相 ✓**）。
+
+**⚠️ 这一条【没修 ✓】** ✓ —— **理由写清楚** ✓：
+**它【不挡这次发版 ✓】**（**真正决定能不能跑的是 `minos` ✓**），
+**而离发版这么近【去动打包脚本，风险大于收益 ✗】** ✓。
+**⇒ 记在这儿 ✓，等下一版再说 ✓**（**要修的话方向明确 ✓：打完 app 之后把 plist 那一项按 `minos` 覆写 ✓**）。
+
+### ⚠️ 而 rc 与 `HEAD` 【差一笔** ✗**】** ✓ —— **这一笔【没进产物 ✓】**（**量过 ✓**）
+
+**打完 rc 之后我又提交了一笔** ✓（**就是上面这个"rc 重打"的说明本身** ✓）⇒
+**`build-info.txt` 写着 `c083ffd8`** ✓，**而 `release/0.2` 现在是 `91b710ae`** ✗。
+
+**⚠️ 那"差一笔要不要紧"【不能靠"我觉得是文档"✗】** ✓ —— **量了** ✓：
+```
+$ git diff --name-only c083ffd8 91b710ae
+docs/distribution.md                      ← 【就这一个 ✓】
+
+$ unzip -l build/release/AirControl-Server-macOS-Apple-Silicon-v0.2.4.zip
+  54 files ／ 45 个 .jar ✓、2 个 .gz ✓、1 个 .zip ✓、1 个 .dylib ✓、1 个 .bat ✓
+  ⇒ 【一个 .md 都没有 ✓、docs/ 也没有 ✓】
+```
+**⇒ **文档不进产物** ✓ ⇒ **这份 rc 与 `HEAD` 【代码上一致 ✓】** ✓。
+
+**⚠️ 而这条【下次别忘了** ✓**】** ✓：**`build-info.txt` 那个提交号【只会比 `HEAD` 旧、不会新** ✓ ——
+**每提交一笔，它就旧一笔** ✓。**要它对齐，就得【提交完再打** ✓**】** ✓
+（**而"打完之后不许再提交"这条** ✓，**和"提交前先看自己在哪条线"是同一种毛病** ✓：
+**顺序错了，自检就骗人** ✓）。

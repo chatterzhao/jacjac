@@ -1,7 +1,7 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.client.protocol.Error
-import dev.aircontrol.client.protocol.FileContent
+import dev.aircontrol.app.protocol.Error
+import dev.aircontrol.app.protocol.FileContent
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.TmuxSession
@@ -36,7 +36,7 @@ class FileReadE2ETest {
     private val testGate = TestGate()
     private var engine: ApplicationEngine? = null
 
-    /** 执行端的工作目录 = 这个临时目录（相对路径按它解析）。 */
+    /** Server服务端的工作目录 = 这个临时目录（相对路径按它解析）。 */
     private val cwd: File = Files.createTempDirectory("file-read-e2e").toFile().apply { deleteOnExit() }
 
     private fun startDaemon(): Int {
@@ -63,11 +63,11 @@ class FileReadE2ETest {
     }
 
     private fun runWithSession(
-        block: suspend CoroutineScope.(AirSession, List<dev.aircontrol.client.protocol.AirMessage>) -> Unit,
+        block: suspend CoroutineScope.(AirSession, List<dev.aircontrol.app.protocol.AirMessage>) -> Unit,
     ) = runBlocking {
         val port = startDaemon()
         val session = AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
-        val seen = CopyOnWriteArrayList<dev.aircontrol.client.protocol.AirMessage>()
+        val seen = CopyOnWriteArrayList<dev.aircontrol.app.protocol.AirMessage>()
         withContext(Dispatchers.Default) {
             val collector = launch { session.messages.collect { seen.add(it) } }
             try {
@@ -82,11 +82,11 @@ class FileReadE2ETest {
         }
     }
 
-    private suspend fun <T : dev.aircontrol.client.protocol.AirMessage> awaitIn(
-        seen: List<dev.aircontrol.client.protocol.AirMessage>,
+    private suspend fun <T : dev.aircontrol.app.protocol.AirMessage> awaitIn(
+        seen: List<dev.aircontrol.app.protocol.AirMessage>,
         what: String,
         timeoutMs: Long = TIMEOUT_MS,
-        pick: (dev.aircontrol.client.protocol.AirMessage) -> T?,
+        pick: (dev.aircontrol.app.protocol.AirMessage) -> T?,
     ): T {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
@@ -97,7 +97,7 @@ class FileReadE2ETest {
     }
 
     /**
-     * 用**绝对路径**（执行端的工作目录由 tmux 决定，测试里不去改产品行为）。
+     * 用**绝对路径**（Server服务端的工作目录由 tmux 决定，测试里不去改产品行为）。
      * 「相对路径按 cwd 解析」那条判据在 `FileReaderTest` 里，那边是确定的 ✓。
      */
     @Test
@@ -157,7 +157,7 @@ class FileReadE2ETest {
     fun `断点续传：从中间接着要，拼回来逐字节相同`() = runWithSession { session, seen ->
         val data = ByteArray(700 * 1024) { ((it * 29) % 251).toByte() }
         val f = File(cwd, "resume.bin").apply { writeBytes(data) }
-        fun chunks() = seen.filterIsInstance<dev.aircontrol.client.protocol.FileChunk>()
+        fun chunks() = seen.filterIsInstance<dev.aircontrol.app.protocol.FileChunk>()
 
         // ① 先要前两块
         session.fileDownload(f.absolutePath, fromChunk = 0)
@@ -216,10 +216,10 @@ class FileReadE2ETest {
         val f = File(cwd, "payload.bin").apply { writeBytes(data) }
 
         session.fileDownload(f.absolutePath)
-        val chunks = mutableListOf<dev.aircontrol.client.protocol.FileChunk>()
+        val chunks = mutableListOf<dev.aircontrol.app.protocol.FileChunk>()
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
         while (System.currentTimeMillis() < deadline) {
-            val got = seen.filterIsInstance<dev.aircontrol.client.protocol.FileChunk>()
+            val got = seen.filterIsInstance<dev.aircontrol.app.protocol.FileChunk>()
             if (got.isNotEmpty() && got.last().eof) {
                 chunks.addAll(got)
                 break
@@ -247,9 +247,9 @@ class FileReadE2ETest {
         val f = File(cwd, "empty.bin").apply { writeBytes(ByteArray(0)) }
         session.fileDownload(f.absolutePath)
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
-        var chunk: dev.aircontrol.client.protocol.FileChunk? = null
+        var chunk: dev.aircontrol.app.protocol.FileChunk? = null
         while (chunk == null && System.currentTimeMillis() < deadline) {
-            chunk = seen.filterIsInstance<dev.aircontrol.client.protocol.FileChunk>().firstOrNull()
+            chunk = seen.filterIsInstance<dev.aircontrol.app.protocol.FileChunk>().firstOrNull()
             delay(50)
         }
         assertTrue(chunk != null && chunk.eof, "空文件也要有一块 eof：${seen.map { it::class.simpleName }}")
@@ -264,7 +264,7 @@ class FileReadE2ETest {
         val err = awaitIn(seen, "E_FILE_DOWNLOAD") { (it as? Error)?.takeIf { e -> e.code == "E_FILE_DOWNLOAD" } }
         assertTrue(err.message.contains("太大"), "要说清是太大：${err.message}")
         assertTrue(
-            seen.none { it is dev.aircontrol.client.protocol.FileChunk },
+            seen.none { it is dev.aircontrol.app.protocol.FileChunk },
             "拒绝之后一块都不该发（半截文件比失败更糟）",
         )
     }
@@ -280,7 +280,7 @@ class FileReadE2ETest {
         val f = File(cwd, "edit-me.txt").apply { writeText("原始内容\n第二行\n") }
 
         session.fileWrite(f.absolutePath, "改过的内容\n")
-        val res = awaitIn(seen, "FileWriteResult") { it as? dev.aircontrol.client.protocol.FileWriteResult }
+        val res = awaitIn(seen, "FileWriteResult") { it as? dev.aircontrol.app.protocol.FileWriteResult }
         assertEquals("改过的内容\n", f.readText(), "磁盘上的内容必须真的变了")
         assertEquals("改过的内容\n".toByteArray().size.toLong(), res.bytesWritten)
         assertTrue(res.backupPath.isNotBlank(), "必须告诉用户备份在哪")
@@ -315,8 +315,8 @@ class FileReadE2ETest {
     /**
      * **没有 codex 会话时，`@` 补全也得能用** ✓。
      *
-     * 以前这条路上执行端只回一句 `E_NO_FILE_SEARCH`（"文件搜索要 codex 会话"）✗ ——
-     * 而"想引用一个文件"跟用哪个 AI **毫无关系** ✗。现在走执行端自己那份有界搜索 ✓。
+     * 以前这条路上Server服务端只回一句 `E_NO_FILE_SEARCH`（"文件搜索要 codex 会话"）✗ ——
+     * 而"想引用一个文件"跟用哪个 AI **毫无关系** ✗。现在走Server服务端自己那份有界搜索 ✓。
      */
     @Test
     fun `非 codex 会话也能搜文件（以前只回一句不支持）`() = runWithSession { session, seen ->
@@ -327,7 +327,7 @@ class FileReadE2ETest {
 
         session.fileSearch("main")
         val res = awaitIn(seen, "FileSearchResult") {
-            it as? dev.aircontrol.client.protocol.FileSearchResult
+            it as? dev.aircontrol.app.protocol.FileSearchResult
         }
         assertTrue(res.paths.isNotEmpty(), "该有命中：${res.paths}")
         assertTrue(
@@ -340,7 +340,7 @@ class FileReadE2ETest {
         )
         // 错误帧不该出现（以前这里就是错误 ✗）
         assertTrue(
-            seen.none { it is dev.aircontrol.client.protocol.Error && it.code == "E_NO_FILE_SEARCH" },
+            seen.none { it is dev.aircontrol.app.protocol.Error && it.code == "E_NO_FILE_SEARCH" },
             "不该再出现 E_NO_FILE_SEARCH ✗",
         )
     }

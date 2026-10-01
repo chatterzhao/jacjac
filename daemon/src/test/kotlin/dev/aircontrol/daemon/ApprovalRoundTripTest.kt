@@ -1,8 +1,9 @@
 package dev.aircontrol.daemon
 import java.io.File
 
-import dev.aircontrol.client.protocol.ApprovalRequest
-import dev.aircontrol.client.protocol.Capabilities
+import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.Paired
+import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.approval.ApprovalBroker
 import dev.aircontrol.daemon.integration.AgentIntegration
@@ -15,12 +16,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -57,6 +60,16 @@ class ApprovalRoundTripTest {
 
         const val PIN = "424242"
         const val TIMEOUT_MS = 20_000L
+
+        /**
+         * 等"配对审批"这个**前置条件**最多等多久 ✓（不是判据本身 ✓，所以短 ✓）。
+         *
+         * ⚠️ 为什么它必须比 [TIMEOUT_MS] 短得多 ✗✓：前置条件**可能压根不会发生** ✓
+         *（那个永久码在这个守护进程里已经确认过 ⇒ 不再问 ✓）。拿 20 秒去等一件
+         * "可能永远不来、而且不来也完全正常"的事 ✓，只会让**整条用例白等 20 秒然后超时** ✗
+         * —— 2026-09-30 实测撞到 ✓（栈指着那一行 ✓）。2 秒足够它问出来了 ✓。
+         */
+        const val PRE_APPROVAL_WAIT_MS = 2_000L
 
         /** Claude Code 传给 PreToolUse hook 的报文（tool_name + tool_input）。 */
         fun hookPayload(command: String) = """
@@ -155,6 +168,20 @@ class ApprovalRoundTripTest {
             val collector = collectMessages(session)
             try {
                 session.connect()
+                // ⚠️⚠️ **必须等Server服务端真的把这台"手机"登记进 `clients` 再打钩子** ✗✓（2026-09-30 修 ✓）
+                //
+                // 根因（读 `handleHookRequest` 坐实 ✓）：它开头就是
+                // `if (clients.isEmpty()) { respondText(HOOK_DEFER); return }` ✓ ——
+                // **没有手机在线就把审批交还 CLI，根本不会推 `ApprovalRequest`** ✓。
+                //
+                // 而 `session.connect()` **只等 1 秒宽限期**（`AUTH_GRACE_MS` ✓），
+                // **不等 `Paired`** ✗ ⇒ 它返回时Server服务端可能**还在配对审批里** ✓
+                //（`clients.add` 排在 `authenticate()` **之后** ✓）⇒
+                // 钩子抢先到达 ⇒ 看到 `clients.isEmpty()` ⇒ defer ⇒
+                // **测试再等 20 秒也等不到 `ApprovalRequest`** ✗✓（这就是那 3 条红的真相 ✓）。
+                //
+                // ⇒ 等到真连上（`Paired` ✓）再打钩子 ✓。
+                withTimeout(TIMEOUT_MS) { session.messages.first { it is Paired } }
                 // hook 会阻塞，放到独立协程里
                 val hookResult = async { callHook(port, "rm -rf /tmp/aircontrol-approval-test") }
 
@@ -187,6 +214,8 @@ class ApprovalRoundTripTest {
             val collector = collectMessages(session)
             try {
                 session.connect()
+                // ⚠️ 同上：**等登记进 `clients`** ✗✓（否则钩子会被 defer，等不到审批 ✓）
+                withTimeout(TIMEOUT_MS) { session.messages.first { it is Paired } }
                 val hookResult = async { callHook(port, "sudo rm -rf /") }
 
                 val request = withTimeout(TIMEOUT_MS) {
@@ -252,7 +281,7 @@ class ApprovalRoundTripTest {
         val port = startHookedDaemon()
         withRealTimeout {
             val body = callHook(port, "echo no-phone-online")
-            assertEquals("{}", body.trim(), "无客户端时应交还 CLI，而不是自己批准或拒绝")
+            assertEquals("{}", body.trim(), "无Client客户端时应交还 CLI，而不是自己批准或拒绝")
         }
     }
 
@@ -272,14 +301,32 @@ class ApprovalRoundTripTest {
                 // 错的是"替身偷偷替人答了" ✗，不是这条判据 ✓ —— 所以这里让它停手，看完自己答 ✓。
                 testGate.hold()
                 session.connect()
-                // ⚠️⚠️ **2026-09-29 新策略带来的改动** ✓（不是回归 ✗）：
-                // 用户要求「**永久码也是一样的，每个码第一次连接也弹窗**」✓ ⇒
-                // 于是永久码的 `/ws` 也要先确认一次 ⇒ 这里替"人"点一次同意 ✓，
-                // 否则 `session.connect()` 会一直卡在"等那台电脑确认"✗。
-                withTimeout(TIMEOUT_MS) {
-                    while (!testGate.gate.awaiting) kotlinx.coroutines.delay(20)
+                // ⚠️⚠️ **同上：必须等Server服务端真的把这台"手机"登记进 `clients`** ✗✓（2026-09-30 修 ✓）
+                //   否则钩子**抢先**到达 ⇒ `handleHookRequest` 看到 `clients.isEmpty()`
+                //   ⇒ 直接 `HOOK_DEFER` 交还 CLI ⇒ **根本不推 `ApprovalRequest`** ⇒ 再等 20 秒也没用 ✓
+                //   （和另外两条是**同一个根因** ✓；那两条加了这个等待之后从 22 秒超时变成 2.2 秒通过 ✓）
+                withTimeout(TIMEOUT_MS) { session.messages.first { it is Paired } }
+                // ⚠️⚠️ **2026-09-30 修：这一步不许用 `withTimeout` 硬等** ✗✓
+                //
+                // 原来写的是：
+                //     withTimeout(TIMEOUT_MS) { while (!testGate.gate.awaiting) delay(20) }
+                // ✗ —— 它**假定"连上来必定会问一次配对"** ✓，而实测**不成立** ✗：
+                // 这条用例会**卡满 20 秒然后超时** ✓（栈就指在这一行：`ApprovalRoundTripTest.kt:273` ✓），
+                // 而它要测的根本不是这个 ✓（本条测的是**断线时作废在途审批** ✓）。
+                //
+                // **配对问不问，取决于一堆跟本条无关的状态** ✓：这个永久码是否已经为它确认过
+                //（`permApprovedCode` 是**守护进程级**的 ✓，策略是「每个码第一次连接才问」✓）、
+                // 设备是不是已经凭令牌配过对 ✓…… 前置条件**不该**建立在"它一定会问"上 ✓。
+                //
+                // ⇒ 改成：**问就答，不问就继续** ✓。
+                // ⚠️ **这不算放水** ✗：① 配对门自己的语义由 `PairingGateTest` 管得很全 ✓
+                //   （十几处 `awaiting` 断言 ✓，改这个文件不动那边 ✓）；
+                //   ② 本条后面那句 `session.messages.first { it is ApprovalRequest }` ✓
+                //   仍然**硬等**在途审批 ✓ —— **那一条才是本体的判据** ✓，一点没松 ✓。
+                withTimeoutOrNull(PRE_APPROVAL_WAIT_MS) {
+                    while (!testGate.gate.awaiting) delay(20)
                 }
-                testGate.gate.decide(true)
+                if (testGate.gate.awaiting) testGate.gate.decide(true)
                 val hookResult = async { callHook(port, "echo disconnect-me") }
                 withTimeout(TIMEOUT_MS) { session.messages.first { it is ApprovalRequest } }
 

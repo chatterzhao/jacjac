@@ -23,11 +23,11 @@ import javax.swing.Timer
 import javax.swing.WindowConstants
 
 /**
- * **管理窗口** —— 桌面管理端唯一的那张脸 ✓。
+ * **Server服务端窗口** —— 桌面Server服务端窗口唯一的那张脸 ✓。
  *
  * 它和 [StatusWindow] 的分工：
  * - [StatusWindow]：**服务进程自己**弹的（.app 直接就是服务那种形态 ✓），窗口里就有连接码 ✓；
- * - 这里：**管理端**（可能是独立进程 ✓）—— 启动时按 [DesktopAdmin.plan] 决定"只开窗"还是"先起服务" ✓，
+ * - 这里：**Server服务端窗口**（可能是独立进程 ✓）—— 启动时按 [DesktopAdmin.plan] 决定"只开窗"还是"先起服务" ✓，
  *   连接码从 [ConnectCardFile] 读 ✓（服务写的 ✓），关闭时**问一句** ✓。
  *
  * ## 关闭那一下（用户要的就是这个 ✓）
@@ -43,11 +43,11 @@ object AdminWindow {
     private const val REFRESH_MS = 2_000
     private const val LOG_TAIL_LINES = 14
 
-    /** 管理窗口的"谁开着"记录 ✓（和服务的 `service.pid` 一个路子 ✓）。 */
+    /** Server服务端窗口的"谁开着"记录 ✓（和服务的 `service.pid` 一个路子 ✓）。 */
     const val WINDOW_LOCK: String = "admin-window.pid"
 
-    /** 管理窗口的标题 ✓（**一处定义** ✓：建 `JFrame` 用它 ✓，Windows 上按它找窗口也用它 ✓）。 */
-    const val WINDOW_TITLE: String = "AirControl 管理端"
+    /** Server服务端窗口的标题 ✓（**一处定义** ✓：建 `JFrame` 用它 ✓，Windows 上按它找窗口也用它 ✓）。 */
+    const val WINDOW_TITLE: String = "AirControl Server服务端 · Server服务端窗口"
 
     /**
      * 「已经有一个在跑吗」—— **三态** ✓✓（2026-09-26 改 ✓）。
@@ -68,10 +68,10 @@ object AdminWindow {
     }
 
     /**
-     * **已经开着一个管理窗口吗？开着就把那个抬到前面** ✓✓（2026-09-25 加，用户实测反馈 ✓）。
+     * **已经开着一个Server服务端窗口吗？开着就把那个抬到前面** ✓✓（2026-09-25 加，用户实测反馈 ✓）。
      *
-     * 用户的语义 ✓："服务端启动的时候应该会检查是否有应用已经启动 ✓，**已经启动直接打开之前的** ✓ ——
-     * 这是所有应用的逻辑吧 ✓，现在我看会打开**多个服务端，并行运行着**，这很迷惑" ✓。
+     * 用户的语义 ✓："Server服务端启动的时候应该会检查是否有应用已经启动 ✓，**已经启动直接打开之前的** ✓ ——
+     * 这是所有应用的逻辑吧 ✓，现在我看会打开**多个Server服务端，并行运行着**，这很迷惑" ✓。
      *
      * ⚠️ **抬窗口用 `/usr/bin/open -a`** ✓✓ —— **不用 AppleScript** ✗：
      * 那会弹「某个程序想使用 AppleScript」的框 ✓（名字还常显示成别的程序 ✓），点不允许就**静默失效** ✗
@@ -86,7 +86,7 @@ object AdminWindow {
      * 而它现在还会被**服务进程**调用（终端里按 `a` ✓）→ 锁里存的就变成**服务的 pid** ✗✓。
      * 后果实测过 ✗：窗口关掉之后锁还在（服务还活着 ✓）→ 再按 `a` 会说
      * 「已经有一个主面板在跑」✓，然后去抬一个**已经不在的窗口** ✗ → 用户**再也打不开面板** ✗✓。
-     * 所以：**登记只能由管理窗口自己来** ✓（见 [register] ✓）。
+     * 所以：**登记只能由Server服务端窗口自己来** ✓（见 [register] ✓）。
      */
     fun raiseExistingIfAny(home: Path): Existing {
         val lock = home.resolve(WINDOW_LOCK)
@@ -104,7 +104,7 @@ object AdminWindow {
     }
 
     /**
-     * **管理窗口把自己登记下来** ✓（写出自己的 pid ✓ + 退出时清掉 ✓）。
+     * **Server服务端窗口把自己登记下来** ✓（写出自己的 pid ✓ + 退出时清掉 ✓）。
      *
      * ⚠️ 只有**真的要开窗口**的那条路才能调 ✓（`admin` 分支 ✓）；
      * **服务进程绝不能调** ✗ —— 那会把服务的 pid 记成"窗口在跑" ✓，
@@ -136,7 +136,7 @@ object AdminWindow {
         SwingUtilities.invokeLater {
             useSystemLookAndFeel()
             runCatching { build(home, port) }
-                .onFailure { println("[admin] 管理窗口没起来：${it.message}") }
+                .onFailure { println("[admin] Server服务端窗口没起来：${it.message}") }
         }
     }
 
@@ -164,11 +164,22 @@ object AdminWindow {
         val frame = JFrame(WINDOW_TITLE)
         frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
 
-        val root = JPanel(BorderLayout(0, 10))
+        // ⚠️ **「终端会话」那一区** ✓（2026-10-01 加 ✓）—— 声明在这儿是因为
+        // 布局代码（下面不远 ✓）就要把它挂上去 ✓，而 `refresh()`（更下面 ✓）要用它刷新 ✓
+        // ⇒ **必须先声明** ✗✓（Kotlin 的局部变量不能先用后声明 ✓）。
+        // 初值 null ✓：真正 new 出来是在布局那一段 ✓。
+        var sessions: SessionPanel? = null
+
+        // ⚠️⚠️ **`root` 必须是 [ScrollablePanel] ✗✓**（2026-10-01 改，用户报"宽度" ✓）：
+        // 它原来是光秃秃的 `JPanel` ✓ ⇒ `JViewport` 只会把它取成 `max(首选, 视口)` ✗ ——
+        // **首选宽一旦大于视口就【直接切掉】✗**（横向条又设成了 `NEVER` ✗ ⇒ 连滚都滚不到 ✓）。
+        // 改成 `ScrollablePanel(trackWidth = true)` 之后 ✓：**宽度【永远等于视口】✓**
+        // ⇒ 内容自己换行 ✓、横向永不溢出 ✓（用户给的两个选项里选的"自适应" ✓，理由见那个类 ✓）。
+        val root = ScrollablePanel(trackWidth = true).apply { layout = BorderLayout(0, 10) }
         root.border = BorderFactory.createEmptyBorder(14, 16, 14, 16)
 
         // ⚠️⚠️ **顶部状态拆成两行** ✓✓（2026-09-25 改，用户原话 ✓：
-        // "服务端顶部状态，那张第一行看着**乱了** ✓，运行中、pid、端口、版本、运行时间 ✓
+        // "Server服务端顶部状态，那张第一行看着**乱了** ✓，运行中、pid、端口、版本、运行时间 ✓
         //  都值得**好好布局** ✓。其中**端口**下面连接信息区域有了 ✓，所以应该**移除** ✓。"）
         //
         // 以前是一行里塞五段 ✓（`✅ 服务运行中 —— pid=… 端口=… 版本=… 已运行…`）✗ →
@@ -185,8 +196,16 @@ object AdminWindow {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             isOpaque = false
         }
+        // ⚠️⚠️ **只放"状态"这一行，细节那行【单独出去占一整行】✗✓**
+        //（2026-10-01 改，用户 2026-09-29 第 4(b) 条「运行时间合理布局」✓ —— 这条一直没做完 ✗）
+        //
+        // 病 ✓（量出来的 ✓）：第一行是 `BorderLayout(CENTER=状态, EAST=按钮)` ✓ ——
+        // **`EAST` 永远先拿满自己的首选宽（491）✓，`CENTER` 拿剩下的那点 ✗**
+        // ⇒ 细节行挤在 CENTER 里只剩 ~252 点 ✗ ⇒ **「已运行 1 小时…」被切成省略号** ✗✓
+        //（整页图上看得清清楚楚 ✓，而它**从来没进过任何一张截图** ✗ —— 直到加了整页图 ✓）。
+        //
+        // ⇒ 治法是**把这行挪出被按钮挤的那个格 ✓**，让它**独占一整行 ✓**（见下面 `top` ✓）。
         statePanel.add(stateLabel)
-        statePanel.add(stateDetail)
 
         // ── **连接码：二选一** ✓✓（2026-09-25 加，用户要求② ✓）────────────────────
         //
@@ -194,21 +213,32 @@ object AdminWindow {
         // 后面还有给**刷新按钮** ✓，提示**刷新后之前连接将失效** ✓。勾选永久码 → 临时码也灰色 ✓
         // 提示失效 ✓；从永久码勾选临时码 → 永久码也灰色 ✓ 提示失效 ✓；**下次再选中就重新生成** ✓。"
         //
-        // ⚠️ 真正的"生成/作废"在**执行端**里做 ✓（`/local/code` ✓ —— 窗口是另一个进程 ✓，
-        // 碰不到执行端内存 ✓）。这里只负责**显示**和**发指令** ✓。
+        // ⚠️ 真正的"生成/作废"在**Server服务端**里做 ✓（`/local/code` ✓ —— 窗口是另一个进程 ✓，
+        // 碰不到Server服务端内存 ✓）。这里只负责**显示**和**发指令** ✓。
         val codePanel = JPanel(BorderLayout(0, 4))
         // ⚠️⚠️ **单选搬进"连接信息"框里** ✓✓（2026-09-25 改，用户原话 ✓：
         // "临时、永久选项**丢失了** ✗。应该在**连接码区域**选中哪个 ✓，**显示哪些** ✓。"）
         // —— 所以框上面只留一个「刷新」✓（用户之前说的"刷新按钮放框上面" ✓ 保留 ✓），
         // 两个选谁**贴着各自的码** ✓（选中哪个，那行就是大号、另一个灰掉写"已失效" ✓）。
-        val codeTop = JPanel(FlowLayout(FlowLayout.LEFT, 6, 0))
+        // ⚠️⚠️ **「更换连接码」不再单独占一行** ✓✓（2026-09-30 改，用户真机反馈 ✓：
+        // "「更换连接码」按钮应该放在**临时码和永久码对应的行** ✓，根据选中显示 ✓ ——
+        //  选中临时码，后面显示「更换连接码」✓；选中永久码，后面显示「更换连接码」按钮 ✓。
+        //  **没选中的自动隐藏** ✓。"）
+        //
+        // 他对 ✓：这个按钮**只对"当前选中的那个码"有意义** ✓（换的就是它 ✓）——
+        // 摆在框外面一行，用户得自己把"我选的哪个"和"这个按钮换的是哪个"对上 ✓，
+        // 而它对没选中的那个码**根本不适用** ✗。**动作要贴着它作用的对象** ✓ ——
+        // 这条规矩在这个文件里已经用过两次了（权限区的「去开权限」✓、连接码的单选 ✓）。
+        //
+        // 实现：按钮**只造一次** ✓，在 [codeRow] 里**只挂给 active 的那一行** ✓ ——
+        // Swing 一个组件只能有一个爹 ✓，换行时它会自动从旧行摘掉 ✓（和那两个单选同一个手法 ✓）。
         val tempRadio = JRadioButton("临时码", true)
         val permRadio = JRadioButton("永久码")
         javax.swing.ButtonGroup().apply {
             add(tempRadio)
             add(permRadio)
         }
-        // ⚠️ **改名** ✓✓（2026-09-25 用户实测反馈 ✓："服务端界面有**两个刷新按钮**到底干嘛的，不好理解" ✓）——
+        // ⚠️ **改名** ✓✓（2026-09-25 用户实测反馈 ✓："Server服务端界面有**两个刷新按钮**到底干嘛的，不好理解" ✓）——
         // 它干的事是"**换一个连接码**" ✓（旧的立刻作废 ✓），和"重画界面"不是一回事 ✓。
             // ⚠️ 名字从「刷新连接码」改成「**更换连接码**」✓（2026-09-25 用户当场纠正 ✓：
             // "不是刷新连接码，应该改为**更换连接码**" ✓）—— 用户说得更准 ✓：这是个**换**的动作 ✓，
@@ -216,12 +246,14 @@ object AdminWindow {
         val refreshCodeBtn = JButton("更换连接码").apply {
             toolTipText = "换一个新的连接码（正在用的那个立刻作废 ✓）"
         }
-        codeTop.add(refreshCodeBtn)
         // ⚠️⚠️ **这一行曾经被我误删过** ✗✓（2026-09-25 修）：删 `codeValue`/`codeHint` 那块时，
         // `codePanel.add(codeTop, …)` 正好在删除范围里 ✓ → 结果「刷新」和两个单选**都不在界面树里** ✗，
         // 而代码看着"都对" ✓ —— 这类"组件建了但没挂上去"的问题**从代码上很难看出来** ✓，
         // 只有**看界面**才发现 ✓（正好又印证了那条纪律：改完 UI 一定要亲眼看 ✓）。
-        codePanel.add(codeTop, BorderLayout.NORTH)
+        //
+        // ⚠️ 现在这里**不再有 `codePanel.add(codeTop, …)`** ✓（2026-09-30 移走 ✓）：
+        // 那个框外的一行整个没了 ✓ —— 单选跟着各自的码走 ✓、按钮也跟着 ✓，
+        // 全都在**框内**由 [renderCard] 画 ✓（见 codePanel 上面那段"框内连接码要两个"的注释 ✓）。
         // ⚠️⚠️ **布局按用户给的样子重排** ✓✓（2026-09-25 ✓ 原话：
         // "还需要调整**框外的连接码去掉** ✓。**框内连接码要两个**，一个临时一个永久 ✓，
         //  **刷新按钮放框上面** ✓。**连接码说明放在框内连接码下一行，小字写** ✓。
@@ -230,8 +262,40 @@ object AdminWindow {
         //
         // 所以：**框上面**只有 [单选 + 刷新] ✓；**框里面**才是两个码 + 小字说明 ✓。
         // 码和说明都挪进 [renderCard] 里画 ✓（它们跟连接卡是同一件事 ✓）。
-        val top = JPanel(GridLayout(2, 1, 0, 10))
-        top.add(statePanel)
+        // ⚠️⚠️ **操作按钮搬到状态旁边** ✓✓（2026-09-30 改，用户真机反馈 ✓，原话：
+        // "Server服务端桌面布局**左上角是服务状态** ✓，但是**操作Server服务端按钮在界面底部** ✗，
+        //  这是不合理的 ✓，**按钮应该移动到状态在一起** ✓。"）
+        //
+        // 他对 ✓：这四个按钮（启动 / 停止 / 重启 / 打开实例目录）说的**就是上面那行状态** ✓ ——
+        // 状态在左上、按钮在右下，中间隔着半屏 ✓，等于让人自己把两件事连起来 ✗。
+        // **动作要贴着它作用的对象** ✓ —— 这条规矩在这个文件里用过三次了
+        //（权限区的「去开权限」✓、连接码的单选 ✓、「更换连接码」✓）。
+        val buttons = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
+        val startBtn = JButton("启动服务")
+        val stopBtn = JButton("停止服务")
+        val restartBtn = JButton("重启Server服务端")
+        val dirBtn = JButton("打开实例目录")
+        buttons.add(startBtn)
+        buttons.add(stopBtn)
+        buttons.add(restartBtn)
+        buttons.add(dirBtn)
+
+        // 第一行：**状态（左）＋ 操作按钮（右）** ✓；第二行：连接码区 ✓
+        val stateRow = JPanel(BorderLayout(8, 0))
+        stateRow.add(statePanel, BorderLayout.CENTER)
+        stateRow.add(buttons, BorderLayout.EAST)
+
+        // ⚠️⚠️ **三行 —— 细节那行【独占第二行】✗✓**（2026-10-01 改 ✓）
+        //
+        // 原来是两行：`[状态 + 按钮]` / `[连接码]` ✗ —— 细节（版本 · pid · 已运行 ✓）
+        // **塞在"状态 + 按钮"那一行的 `CENTER` 里** ✗ ⇒ 被按钮挤成 ~252 点 ✗
+        // ⇒ 「已运行 1 小时…」永远显示成省略号 ✗✓（用户第 4(b) 条要的就是这个 ✓）。
+        //
+        // ⇒ 拆成三行 ✓：**状态/按钮一行 ✓、细节独占一行 ✓、连接码一行 ✓**。
+        // 细节行**没人跟它抢宽** ✓ ⇒ 有多少字就显示多少字 ✓。
+        val top = JPanel(GridLayout(3, 1, 0, 6))
+        top.add(stateRow)
+        top.add(stateDetail)
         top.add(codePanel)
         root.add(top, BorderLayout.NORTH)
 
@@ -239,41 +303,77 @@ object AdminWindow {
         // 原来 `GridLayout(2,1)` 是**各占一半** ✗ → 卡片（就五六行 ✓）被拉得空荡荡 ✓、
         // 日志（真正要看的 ✓）反而只有半屏 ✓ —— 比例完全反了 ✓。
         // 现在：卡片按**内容高度**给 ✓、日志吃掉剩下的全部 ✓✓。
-        val mid = JPanel(BorderLayout(0, 8))
+        // ⚠️⚠️ **三段改成【竖着码】✗✓**（2026-10-01 改，为「终端会话」那一区让位 ✓）：
+        // 原来是 `BorderLayout`（卡片 NORTH ✓、日志 CENTER ✓）✗ ——
+        // 只装得下**两个** ✓，而会话区是**第三个** ✗。
+        //
+        // ⚠️ 而且这里**必须"各自按内容高"** ✓，不能用 `BorderLayout` ✗：
+        // `CENTER` 会把最后那个拉满剩下所有空间 ✓ ⇒ 整页高度**不再等于内容之和** ✗，
+        // 而整页滚动**正是靠这个和** ✓（`view` 一高，`JViewport` 才知道该滚多少 ✓）。
+        // ⇒ 竖着码、每段自撑 ✓ ⇒ **谁高谁低由内容说话 ✓**。
+        val mid = JPanel().apply {
+            layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+        }
         // ⚠️⚠️ **卡片不再是"像输入框"的文本区了** ✓✓（2026-09-25 改，用户要求③ ✓）。
         //
         // 用户原话 ✓："我觉得现在上面显示 ip 等**放到一个类似编辑框** ✓，这样的 UI 不合适 ✓。"
         // 他对 ✓：`JTextArea` 看起来**像能编辑** ✓（其实不能 ✓），而且地址挤成一坨 ✓。
         // 现在改成**一行一行** ✓：标签 + 主机 + 说明 + **复制按钮** ✓✓ —— 一眼看清、一下抄走 ✓。
-        val cardPanel = JPanel().apply {
+        // ⚠️ **卡片区也得是 [ScrollablePanel]** ✗✓（2026-10-01 改 ✓）—— 理由同上 ✓。
+        // 量出来的证据 ✓：改之前 **`cardPanel` 的【最小宽 = 789 ✗】**，
+        // 而它的视口只有 **751** ✓ ⇒ **右边 38 点被切掉 ✗**，用户看到的就是"宽度不对" ✓。
+        // （撑出 789 的元凶 ✓：`JTabbedPane` 的 `min=640` 摆在 `x=136` ⇒ `136+640=776` ✓，再加边距 ✓。）
+        val cardPanel = ScrollablePanel(trackWidth = true).apply {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             background = Color(0xF7, 0xF7, 0xF7)
         }
-        val logArea = JTextArea(8, 46).apply {
+        val logArea = JTextArea(LOG_TAIL_LINES, 46).apply {
             isEditable = false
             // 11 → **12** ✓：原来那号字在 Retina 上小得费眼 ✓（用户说丑 ✓，小字是原因之一 ✓）
             font = Font(Font.MONOSPACED, Font.PLAIN, 12)
             // ⚠️ **日志也要换行** ✓✓（2026-09-25 改，用户实测反馈 ✓）：
-            // 执行端那些日志行很长（`/screen attach … 采集=… 编码=… 画质=…` ✓）✗ →
+            // Server服务端那些日志行很长（`/screen attach … 采集=… 编码=… 画质=…` ✓）✗ →
             // 不换行就**只能横着滚** ✓，等于看不见后半句 ✓。日志本来就是给人扫的 ✓，换行更好读 ✓。
             lineWrap = true
             wrapStyleWord = true
+            // ⚠️⚠️ **行数就是 `LOG_TAIL_LINES`** ✗✓（2026-10-01 改 ✓）：
+            // `JTextArea` 的首选高**只看构造函数给的 `rows`** ✗（跟当前文字多少行无关 ✓）——
+            // 所以原来写 8 行、而实际塞 14 行 ✗ ⇒ 多出来的 6 行**看不见** ✗
+            //（以前靠外层 `logScroll` 兜着 ✓，现在外层没有了 ✓ ⇒ 必须自己撑够 ✓）。
+            rows = LOG_TAIL_LINES
         }
         // 分区标题 ✓（2026-09-25 加）：以前"地址""日志"两坨挨在一起 ✗，
         // 用原生 TitledBorder 各起个名字 ✓ —— 一眼知道哪块是什么 ✓。
                 // 标题 = **连接信息** ✓（用户点名的 ✓）
         cardPanel.border = BorderFactory.createTitledBorder("连接信息")
-        val cardScroll = JScrollPane(cardPanel).apply {
-            border = BorderFactory.createEmptyBorder()
-        }
-        // ⚠️ **高度不写死** ✗✓（2026-09-25 改）：原来写的是 `Dimension(560, 132)` ✓，
-        // 加了一行"端口"之后就**装不下**了 ✗ → 截图里第三行「局域网」被裁掉、右边冒滚动条 ✓。
-        // 现在由 [renderCard] 按**内容实际高度**算 ✓（地址多一条就长一点 ✓，不用改常量 ✓）。
-        mid.add(cardScroll, BorderLayout.NORTH)
-        val logScroll = JScrollPane(logArea).apply {
+        // ⚠️⚠️ **卡片区【不再套滚动条】✗✓**（2026-10-01 改，用户报的第 ① 条 ✓）
+        //
+        // 用户原话 ✓：「好像是整个页面分了一些区域，滚动，当光标在有些位置无法触发大滚动条」✓
+        // **他对 ✓** —— 这就是"**套了三个各自滚动的区域**"✗ 的症状：
+        // 光标落在**内层**上时，`MouseWheelEvent` 先给内层 ✓、内层自己滚了 ✓ ⇒
+        // **整页那条大滚动条一动不动** ✗；只有落在**外层的空白处 / 滚动条本身**上才滚整页 ✓。
+        // 实测感受就是"**只有右边一条缝能滚**"✗✓。
+        //
+        // ⇒ 治法是**把内层去掉** ✓：**整页只留一个滚动条 ✓**，鼠标在哪都滚它 ✓。
+        // ⚠️ 能这么改的前提是**内容必须"有界"** ✓（不然内层没了就得靠页面无限长 ✗）：
+        // 卡片高度**按内容算** ✓（见 [renderCard] ✓）、日志**只留最后 $LOG_TAIL_LINES 行** ✓ —— **两个都有界 ✓**。
+        mid.add(cardPanel)
+        // ⚠️⚠️ **「终端会话」那一区 ✗✓**（2026-10-01 加 ✓）——
+        // 补的是 `docs/roadmap.md` 第 280 条那半：**"Server服务端只是管理"** ✓。
+        // ⚠️ **它一加进来，布局就得重排 ✓**：所以上面 `mid` 从 `BorderLayout` 改成了竖着码 ✓
+        //（两个格装不下三段 ✓）。**先排好版再往里塞 ✗** —— 这一区的宽度需求
+        //（会话名 ＋ 命令 ＋ 两个按钮 ✓）从一开始就参与了这一版布局 ✓。
+        val sessionPanel = SessionPanel(home).also { sessions = it }
+        mid.add(sessionPanel.component)
+        // ⚠️⚠️ **日志也不再套滚动条** ✗✓（同上 ✓）——
+        // 它以前那个 `preferredSize = Dimension(560, 190)` ✗ 正是"内层自己滚"的产物 ✓。
+        // 现在改成**由行数自撑** ✓（`logArea.rows = LOG_TAIL_LINES` ✓，见上面 ✓）
+        // ⇒ 14 行全看得见 ✓，**再也不用在内层里扒拉** ✓。
+        val logPanel = JPanel(BorderLayout()).apply {
             border = BorderFactory.createTitledBorder("运行日志（最近 $LOG_TAIL_LINES 条）")
+            add(logArea, BorderLayout.CENTER)
         }
-        mid.add(logScroll, BorderLayout.CENTER)
+        mid.add(logPanel)
         root.add(mid, BorderLayout.CENTER)
 
         // 能力位（屏幕控制 / 文字输入 ✓）—— 由**服务**写进 input.txt ✓，窗口只读 ✓。
@@ -290,17 +390,10 @@ object AdminWindow {
             isOpaque = false
         }
 
-        val buttons = JPanel()
-        val startBtn = JButton("启动服务")
-        val stopBtn = JButton("停止服务")
-        val restartBtn = JButton("重启执行端")
-        val dirBtn = JButton("打开实例目录")
-        // ⚠️ **删掉** ✓（2026-09-25，用户反馈"两个刷新不好理解" ✓）—— 日志本来就**每 2 秒自己刷** ✓，它既多余、又和上面那个**抢名字** ✗；要重画，上面那个「更换连接码」也会顺带重画 ✓。
-        buttons.add(startBtn)
-        buttons.add(stopBtn)
-        buttons.add(restartBtn)
-        buttons.add(dirBtn)
-        // ⚠️ **删掉** ✓（2026-09-25，用户反馈"两个刷新不好理解" ✓）—— 日志本来就**每 2 秒自己刷** ✓，它既多余、又和上面那个**抢名字** ✗；要重画，上面那个「更换连接码」也会顺带重画 ✓。
+        // ⚠️ **这几个按钮已经搬到上面跟状态作伴了** ✓✓（2026-09-30 ✓ —— 见 `stateRow` 那段注释 ✓）。
+        // 这里原来还有两行"删掉刷新按钮"的注释 ✓，也一并收走 ✓：
+        // 它们记的是 2026-09-25 那次"两个刷新按钮不好理解"的修改 ✓，而那件事**早已落地** ✓
+        //（界面上现在只有一个「更换连接码」✓，而且它还搬进了对应的码那一行 ✓）。
 
         // ⚠️ **HTML 标签必须给宽度约束才会换行** ✓✓（2026-09-25 改，用户实测反馈 ✓：
         // "怎么不会自动换行，也没有格式化" ✓）—— 不给宽度时 Swing 按"整句一行"算**首选宽度** ✗，
@@ -313,9 +406,10 @@ object AdminWindow {
         hint.foreground = Color.GRAY
         hint.font = hint.font.deriveFont(12f)
 
-        val south = JPanel(GridLayout(3, 1, 0, 6))
+        // ⚠️ **`south` 从 3 行减到 2 行** ✓（2026-09-30 ✓）：操作按钮搬去上面了 ✓，
+        // 这里只剩**权限区 ＋ 关闭说明** ✓ —— 它们本来就该在一起 ✓（都是"关于这台机器"的事 ✓）。
+        val south = JPanel(GridLayout(2, 1, 0, 6))
         south.add(capsPanel)
-        south.add(buttons)
         south.add(hint)
         root.add(south, BorderLayout.SOUTH)
 
@@ -330,7 +424,7 @@ object AdminWindow {
         var lastPermCode: String? = null
         var lastPermSet: Boolean = false
         var lastIsPerm: Boolean = false
-        var lastHint: String = "（还没读到连接码 —— 执行端起来后这里会显示 ✓）"
+        var lastHint: String = "（还没读到连接码 —— Server服务端起来后这里会显示 ✓）"
 
         /** 防止定时器把后台线程堆起来 ✓（同一时刻只允许一个在飞 ✓）。 */
         val codeBusy = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -394,6 +488,10 @@ object AdminWindow {
                 if (copyable != null) {
                     row.add(JButton("复制").apply { addActionListener { copyToClipboard(copyable, this) } })
                 }
+                // ★ **「更换连接码」只挂在"当前选中"的那一行** ✓✓（2026-09-30 加，用户要求 ✓）。
+                //   没选中的那一行**根本不带它** ✓（不是变灰 ✗ —— 它对那个码**不适用** ✓，
+                //   摆一个灰按钮只会让人问"为什么点不了" ✗）。
+                if (active) row.add(refreshCodeBtn)
                 if (!active) row.add(JLabel("（已失效）").apply { foreground = Color.GRAY })
                 codes.add(row)
             }
@@ -410,7 +508,7 @@ object AdminWindow {
             //（"这俩是一个吗？"）。要复制连接码，去上面那个按钮 ✓。
             // 端口三行地址都一样 ✓ → 只在卡片顶上放一次 ✓。
             // ── **三页签：二维码 / IP 地址 / 连接串** ✓✓ ──
-            // 2026-09-25 改，**用户的设计** ✓（原话："服务端我觉得也做页面，二维码，ip，连接串，
+            // 2026-09-25 改，**用户的设计** ✓（原话："Server服务端我觉得也做页面，二维码，ip，连接串，
             // 点哪个显示哪页" ✓）—— 它顺带解决了"日志被挤得没空间" ✓：
             // 一次只显示一块 ✓，卡片高度不再被三样东西叠加撑高 ✓。
             // ⚠️ 连接码那一行 `codes` **仍然常显** ✓（它是最常用的 ✓，藏进页签反而更难点 ✓）。
@@ -470,7 +568,7 @@ object AdminWindow {
                     qrPage.add(JLabel("（二维码画不出来 —— 去「连接串」页复制 ✓）").apply { foreground = Color.GRAY })
                 }
             } else {
-                qrPage.add(JLabel("（还没拿到连接串 —— 执行端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
+                qrPage.add(JLabel("（还没拿到连接串 —— Server服务端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
             }
 
             // 页三：连接串 ✓（给"扫不动 / 想贴进聊天工具"的人 ✓）
@@ -494,7 +592,7 @@ object AdminWindow {
                     },
                 )
             } else {
-                uriPage.add(JLabel("（还没拿到连接串 —— 执行端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
+                uriPage.add(JLabel("（还没拿到连接串 —— Server服务端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
             }
 
             tabs.addTab("二维码", qrPage)
@@ -511,26 +609,68 @@ object AdminWindow {
                 isOpaque = false
             })
             cardPanel.revalidate()
+            // ⚠️⚠️ **把"最小宽"那层锁打开** ✗✓（2026-10-01 加，用户报"宽度" ✓）：
+            // 实测元凶**不是 `pref` 而是 `min`** ✗ —— 量出来是
+            //   `cardPanel` 的 **min = 789 宽** ✗（视口只有 751 ✓）
+            //   `JTabbedPane` 的 **min = 640 宽** ✓，摆在 `x=136` ⇒ `136+640=776` ✓
+            // ⇒ **`BoxLayout` 取子组件的 min 之和当自己的 min** ✓ ⇒ 一路顶到 789 ✗
+            // ⇒ 视口按 `NEVER` 不给横向条 ✗ ⇒ **右边 38 点被切掉、还滚不到** ✗✓。
+            //
+            // ⇒ 治法是**把宽度方向的最小值放开 ✓**（高度方向的留着 ✓ —— 那是布局要用的 ✓）：
+            //   内容本来就会换行 ✓，宽度被压窄时**换行就够** ✓，不需要一个"最小宽"✗。
+            tabs.minimumSize = java.awt.Dimension(0, tabs.minimumSize.height)
+            cardPanel.minimumSize = java.awt.Dimension(0, cardPanel.minimumSize.height)
             // 按**内容实际高度**给滚动区 ✓（+12 是标题边框的余量 ✓）
+            // ⚠️ 宽度这一项现在**只是"首次 `pack()` 用多宽"的开局值** ✓ ——
+            // 上了 [ScrollablePanel] 之后**运行时永远跟随视口** ✓，它再也切不到东西了 ✓。
             cardPanel.preferredSize = java.awt.Dimension(540, cardPanel.preferredSize.height)
-            // +32：标题边框 + 一点余量 ✓（之前 +12 不够，截图里第三行被裁掉 ✗）
-            // ⚠️⚠️ **必须给高度上限** ✓✓（2026-09-25 修，用户第 4 条反馈 ✓："布局不合理" ✓）——
-            // 实测 ✓：二维码换位图后**框被撑得更高** ✗，把「运行日志」挤成了 **0 行** ✗（比原来更糟 ✓）。
-            // 430 的来由 ✓：窗口总高约 900 ✓，日志要留 ~190 ✓，底部按钮区约 150 ✓，其余给卡片 ✓；
-            // 超出的部分**框内自己滚** ✓（它本来就是 JScrollPane ✓）。
-            cardScroll.preferredSize = java.awt.Dimension(
-                560,
-                (cardPanel.preferredSize.height + 60).coerceAtMost(430),
-            )
-                java.awt.Dimension(560, cardPanel.preferredSize.height + 60)
-            cardScroll.revalidate()
+            // ⚠️⚠️ **那个 430 的高度上限【删掉了 ✗✓】**（2026-10-01 改，用户报"宽度/布局" ✓）
+            //
+            // 它的来历 ✓（2026-09-25 ✓）：二维码换位图之后卡片被撑高 ✗，
+            // 把「运行日志」挤成 0 行 ✗ ⇒ 当时**用上限压住卡片** ✓，超出的部分
+            // **让 `cardScroll` 自己滚** ✓（`coerceAtMost(430)` 就是干这个的 ✓）。
+            //
+            // ⚠️ **但那正是"卡片里一大片死白"的根 ✗✓**（整页图拍到的 ✓）：
+            // 卡片被**钉在 430** ✗，而它真正的内容（几行码 ＋ 220 的二维码 ＋ tab 头 ✓）用不了那么高 ✓
+            // ⇒ 底下空出一大块 ✗，**同时**把「运行日志」压在下面只给十几行 ✗。
+            //
+            // ⇒ 现在内层滚动条没了 ✓ ⇒ **不需要这个上限了** ✓：
+            // **卡片按内容自然高 ✓、日志按 14 行自撑 ✓，谁高谁低由内容说话 ✓**；
+            // 真装不下时**整页滚** ✓ —— 那才是用户要的"一个滚动条" ✓。
+            cardPanel.revalidate()
+            cardPanel.repaint()
             cardPanel.repaint()
             // ⚠️⚠️ **窗口自己不会跟着面板长** ✗✓（`pack()` 只在建窗口时调过一次 ✓）——
             // 实测症状：二维码画出来了但**被框裁掉** ✓（截图里只看到顶上一条 ✓）。
             // 所以：**第一次**画出二维码时补一次 `pack()` ✓（只补一次 ✓ —— 每 2 秒跳一下更糟 ✗）。
             if (card.uri != null && !qrPacked) {
                 qrPacked = true
-                runCatching { frame.pack() }
+                runCatching {
+                    frame.pack()
+                    // ⚠️⚠️ **补完 `pack()` 必须【再夹一次** ✗✓**】**（2026-10-01 修用户第 ③ 条 ✓）。
+                    //
+                    // ## 病灶 ✗（**量出来的，不是推的** ✓）
+                    //
+                    // 诊断那次打出来的是 ✓：
+                    // ```
+                    // 窗口 738x901 @410,229 ／ 屏幕可用区 1412x923 @58,33
+                    // ❌ 窗口【超出屏幕】✗
+                    // ```
+                    // **229 + 901 = 1130** ✗，**而可用区底是 33 + 923 = 956** ✗
+                    // ⇒ **底下挂出去 174 点** ✗✓。
+                    //
+                    // ## 为什么 ✗
+                    //
+                    // 建窗口时夹过 ✓（尺寸一次 ✓、位置一次 ✓）—— **而那是【二维码还没画出来时** ✓**】** ✓。
+                    // 二维码一出来 ✓，**这次 `pack()` 让窗口【长高** ✗**】** ✓
+                    //（那条注释自己就写着「窗口自己不会跟着面板长」✓ —— 所以这里才补 pack ✓）。
+                    // **⇒ 长完【没人再夹** ✗✓**】** ⇒ **它就那么挂到屏幕外面去了** ✓。
+                    //
+                    // ⚠️ **而这正是本仓那条老教训的又一个实例** ✓：
+                    // **"夹过了" ≠ "以后都不用夹"** ✗ ——
+                    // **尺寸会变的东西，就得在【每次变完之后** ✓**】重新夹** ✓。
+                    clampToScreen(frame)
+                }
             }
         }
 
@@ -576,7 +716,7 @@ object AdminWindow {
                                 // 用户既不知道发生了什么、也不知道该做什么 ✓）。
                                 // 按"发生了什么 → 会怎样 → 怎么办"写 ✓（不出现异常原文 ✓）。
                                 lastHint = "和服务的连接超时了 —— 窗口每 2 秒会自己重试 ✓；" +
-                                    "要是它一直这样，用下面的「重启执行端」✓"
+                                    "要是它一直这样，用下面的「重启Server服务端」✓"
                                 renderCard(record?.port)
                             }
                     }
@@ -585,7 +725,7 @@ object AdminWindow {
             }.apply { isDaemon = true }.start()
         }
 
-        /** 切模式 / 刷新 ✓ —— 都是"发一条指令给执行端" ✓，同样走后台线程 ✓。 */
+        /** 切模式 / 刷新 ✓ —— 都是"发一条指令给Server服务端" ✓，同样走后台线程 ✓。 */
         fun pushCode(action: String, mode: String?) {
             val rec = record ?: return
             if (!answers) {
@@ -594,7 +734,7 @@ object AdminWindow {
                 return
             }
             if (!codeBusy.compareAndSet(false, true)) return
-            lastHint = "⏳ 正在让执行端换码……"
+            lastHint = "⏳ 正在让Server服务端换码……"
             renderCard(rec.port)
             Thread {
                 runCatching {
@@ -603,7 +743,7 @@ object AdminWindow {
                     SwingUtilities.invokeLater {
                         r.onSuccess { applyCodeState(it) }
                             .onFailure { lastHint = "换码失败：${it.message}"; renderCard(rec.port) }
-                        // 卡片是执行端重写的 ✓ → 顺手把它也读一遍 ✓（不然这里还显示旧码 ✓）
+                        // 卡片是Server服务端重写的 ✓ → 顺手把它也读一遍 ✓（不然这里还显示旧码 ✓）
                         renderCard(rec.port)
                     }
                 }
@@ -619,7 +759,7 @@ object AdminWindow {
          *  AppleScript 授权框并静默失效 ✗，这个坑项目踩过 ✓）。 */
         fun openSettings(url: String?) {
             if (url.isNullOrBlank()) {
-                JOptionPane.showMessageDialog(frame, "执行端没给这一页的地址（这个平台可能没有这一页 ✓）")
+                JOptionPane.showMessageDialog(frame, "Server服务端没给这一页的地址（这个平台可能没有这一页 ✓）")
                 return
             }
             runCatching { ProcessBuilder("/usr/bin/open", url).start() }
@@ -674,7 +814,7 @@ object AdminWindow {
             //  如果检测权限已有**隐藏按钮** ✓。下一行「辅助功能」✓，下面一行小字，
             //  什么功能要用这个 ✓，**不开什么功能用不了** ✓。"）
             //
-            // 所以：界面上只有**一句短的** ✓；而执行端给的那段长理由
+            // 所以：界面上只有**一句短的** ✓；而Server服务端给的那段长理由
             //（"系统设置 → … → 勾上…"＋"列表里那条可能是旧构建留下的…" ✓）
             // **放进 tooltip** ✓ —— 想要细节的人悬停就能看到 ✓，不想看的人不被它挤 ✓。
             left.add(JLabel(desc).apply {
@@ -683,13 +823,28 @@ object AdminWindow {
                 if (reason.isNotBlank()) toolTipText = "<html><body style='width:420px'>$reason</body></html>"
             })
             row.add(left, BorderLayout.CENTER)
-            if (!ok) {
-                // 两个按钮各管一件事 ✓（用户原话："每个权限判断没有授权时显示" ✓）：
-                //   「去开权限」= 打开**这一条**对应的系统设置页 ✓（两条各开各的 ✓，不指错门 ✓）
-                //   「重新检测」= 让**服务当场重测一遍** ✓（不是只重读状态文件 ✗ —— 见 [recheckCaps] ✓）
+            // ⚠️⚠️ **「重新检测」不能只在 `!ok` 时才有** ✗✓（2026-09-30 修 ✓）
+            //
+            // 原来这一段整个包在 `if (!ok)` 里 ✗ —— 于是**这一行判为"已授权"（✅）时，按钮根本不出现** ✗✓。
+            // 而**恰恰有这样一种病**：这一行显示 ✅ ✓、画面却一帧都不来 ✗ ——
+            // 病根是 TCC 里那条授权记的是**旧二进制** ✓（临时签名 ⇒ 身份退化成 cdhash ⇒ **每重打一次就变** ✗✓），
+            // 而 `CGPreflightScreenCaptureAccess()` **照样返回 true** ✗ ⇒ **这一行就一直是 ✅** ✓。
+            // ⇒ 用户最需要"再测一次"的时候，**那个按钮偏偏不在** ✗✓
+            //   （用户第 4(c) 条「重新检测根本不能准确检测权限状态」✓ 的更深一层就是这个 ✓）。
+            //
+            // ⇒ 改成：**「重新检测」常驻** ✓（它是"再问系统一次"的入口 ✓，任何时候都该能用 ✓）；
+            //   **「去开权限」仍然只在缺的时候出现** ✓（够用了就不必再引他去设置页 ✓ ——
+            //   用户原话也是"如果检测权限已有**隐藏按钮** ✓"，那句说的是「去开权限」这个 ✓）。
+            run {
                 val buttons = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0)).apply {
                     isOpaque = false
-                    add(dangerButton("去开权限") { openSettings(url) })
+                    if (!ok) {
+                        // 「去开权限」= 打开**这一条**对应的系统设置页 ✓（两条各开各的 ✓，不指错门 ✓）
+                        add(dangerButton("去开权限") { openSettings(url) })
+                    }
+                    // 「重新检测」= 让**服务当场重测一遍** ✓（不是只重读状态文件 ✗ —— 见 [recheckCaps] ✓）
+                    // ⚠️ 已经授权（✅）时也留着它 ✓：那种"显示着 ✅、其实是旧授权"的情况，
+                    //    用户唯一能自己动手的就是"再测一次" ✓（[recheckCaps] 会如实说哪些行刷得出来 ✓）。
                     add(dangerButton("重新检测") { recheckCaps() })
                 }
                 row.add(buttons, BorderLayout.EAST)
@@ -719,7 +874,15 @@ object AdminWindow {
                 )
                 capsPanel.add(
                     capsRow(
-                        "辅助功能",
+                        // ⚠️⚠️ **两个名字都写** ✓✓（2026-09-30 改，用户真机反馈 ✓，原话：
+                        // "macOS 27，权限里的「**辅助功能**」名称变为「**设备控制和数据访问**」了" ✓）。
+                        //
+                        // ⚠️ **为什么不按版本判断、只显示对的那个** ✗✓：那要靠解析系统版本号 ✓，
+                        // 而 macOS 在 Java 里给的是 **Darwin 内核号** ✗（macOS 15 = Darwin 24 ✓、
+                        // macOS 26 = Darwin 25 ✓、macOS 27 = Darwin 26 ✓）—— 这层映射**没有官方保证** ✓，
+                        // 写死了下个版本就会**指错名字** ✗，而那正是这条要修的病 ✓。
+                        // 两个都写：**哪个版本的用户都能一眼对上** ✓，代价只是标题长一点 ✓。
+                        "辅助功能（新系统里叫「设备控制和数据访问」）",
                         caps.clickOk && caps.textOk,
                         "「点哪点哪」「打得出字」要用它 —— 不开就只能看，不能操作。",
                         if (!caps.clickOk) caps.clickReason else caps.textReason,
@@ -732,7 +895,58 @@ object AdminWindow {
         }
 
 
+        /// ⚠️ `refresh()` 是 `build()` 里的**局部函数** ✗✓ ⇒ 这个标志也必须是**局部 var** ✓
+        ///（写成 `private var` 会报 "Modifier 'private' is not applicable to 'local function'" ✓ 实测 ✓）。
+        var approvalDialogUp = false
+
+        /// 有待批的连接请求就弹一个**显眼的模态框** ✓（本窗口能到前台 ✓）。
+        ///
+        /// ⚠️ 三个细节 ✗✓：
+        /// · **用模态** ✓ —— 它一出现就挡住本窗口 ✓，用户不会以为"没什么事" ✓；
+        /// · **"关掉框" = 拒绝** ✗✓ —— "没看见"绝不能被当成"同意" ✓（与 `PairingGate` 那边同一条规矩 ✓）；
+        /// · **答完把标记删掉** ✓ —— 否则 `refresh` 每 1.2 秒会再弹一次 ✓，用户会被框淹掉 ✓。
+        fun checkPendingApproval() {
+            if (approvalDialogUp) return
+            val homeDir = home
+            val f = homeDir.resolve("pending-approval")
+            if (!java.nio.file.Files.exists(f)) return
+            val parts = runCatching {
+                java.nio.file.Files.readString(f).trim().split("\t")
+            }.getOrNull() ?: return
+            approvalDialogUp = true
+            try {
+                val who = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "一台设备"
+                val source = parts.getOrNull(1).orEmpty()
+                // 先说清楚"这是谁、从哪来" ✓ —— 盲批等于把电脑交出去 ✓
+                val msg = "设备「" + who + "」想接进来" + (if (source.isNotBlank()) "（来自 " + source + "）" else "") + "。\n\n" +
+                    "就是你现在正在连的那台吗？是的话点「同意连接」。\n" +
+                    "不认识它就点「拒绝」—— 不理它，约 1 分钟后自动拒绝。"
+                val choice = javax.swing.JOptionPane.showConfirmDialog(
+                    frame, msg, "有设备想接进来",
+                    javax.swing.JOptionPane.YES_NO_OPTION,
+                    javax.swing.JOptionPane.WARNING_MESSAGE,
+                )
+                val allow = choice == javax.swing.JOptionPane.YES_OPTION
+                // 写 `approve` 文件 ✓ —— Server服务端那条件轮询读的就是它 ✓（读 `y` 开头 = 同意 ✓）
+                runCatching {
+                    java.nio.file.Files.write(homeDir.resolve("approve"), (if (allow) "y" else "n").toByteArray())
+                }
+            } finally {
+                runCatching { java.nio.file.Files.deleteIfExists(f) }
+                approvalDialogUp = false
+            }
+        }
+
         fun refresh() {
+            // ⚠️⚠️ **"有设备想接进来"这一句，由【能到前台】的窗口来问** ✓✓（2026-09-30 ✓）
+            //
+            // 为什么挪到这儿 ✗✓：服务进程带 `-Dapple.awt.UIElement=true` ✓（**故意**不让它抢前台 ✓），
+            // 而对照实验实测 **`focused` 两种顺序都是 false** ✓ ⇒ 它弹的框**根本拿不到焦点** ✓，
+            // 用户第二次报的"弹窗躲在其他窗口后面"就是这么来的 ✓。
+            // **Server服务端窗口是普通应用** ✓ ⇒ 它来问，就**一定在前面** ✓✓。
+            // 分工：Server服务端写 `pending-approval` 标记 + 把本窗口抬起来 ✓（见 `PairingGate.askByDialog` ✓）；
+            // 本窗口发现标记就弹框 ✓；用户点完 ⇒ 写 `approve` ✓ ⇒ Server服务端本来就在轮询它 ✓。
+            checkPendingApproval()
             record = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
             val rec = record
             alive = ServiceStatus.pidAlive(rec)
@@ -746,27 +960,58 @@ object AdminWindow {
             }
             val uptime = rec?.startedAtMs?.takeIf { it > 0 }?.let {
                 val sec = (System.currentTimeMillis() - it) / 1000
-                "已运行 ${sec / 60} 分 ${sec % 60} 秒"
+                val h = sec / 3600
+                val m = (sec % 3600) / 60
+                // ⚠️ **超过一小时就别再报"分 秒"** ✓（2026-09-30 改，用户要求"合理布局" ✓）：
+                // 原来不管多久都写 `已运行 137 分 42 秒` ✗ —— 一小时的机器读起来要在脑子里做除法 ✓。
+                // 现在三档：**不到 1 分说秒** ✓、**不到 1 小时说分** ✓、**再长说时分** ✓。
+                when {
+                    sec < 60 -> "已运行 $sec 秒"
+                    h < 1 -> "已运行 $m 分 ${sec % 60} 秒"
+                    else -> "已运行 $h 小时 $m 分"
+                }
             } ?: ""
-            stateDetail.text = when (state) {
+            // ⚠️ **顺序按"稳定 → 易变"排** ✓（2026-09-30 改，用户要求"版本、pid、运行时间要合理布局" ✓）：
+            // 版本（装完就不变 ✓）→ pid（重启才变 ✓）→ 已运行（每 2 秒在变 ✓）。
+            // 原来 pid 排在最前 ✗ —— 而它每重启一次就换一个 ✓，最容易让人以为"出事了" ✓；
+            // 把最稳的放最前，扫一眼就能确认"还是那个版本" ✓。
+            // 分隔符用**全角间隔**（`　·　`✓）：小字 + 半角点挤在一起会看不清 ✓。
+            val details = when (state) {
                 ServiceStatus.Launch.ATTACH -> listOfNotNull(
+                    rec?.version?.ifBlank { null }?.let { "版本 $it" },
                     rec?.pid?.let { "pid $it" },
-                    "版本 ${rec?.version?.ifBlank { "未知" }}",
                     uptime.ifEmpty { null },
-                ).joinToString("　·　")
+                )
                 ServiceStatus.Launch.ATTACH_WAIT ->
-                    listOfNotNull(rec?.pid?.let { "pid $it" }, "（进程活着，端口还没应答）").joinToString("　·　")
-                ServiceStatus.Launch.START_SERVICE -> "点「启动服务」起一个 ✓"
+                    listOfNotNull(rec?.pid?.let { "pid $it" }, "（进程活着，端口还没应答）")
+                ServiceStatus.Launch.START_SERVICE -> listOf("点「启动服务」起一个 ✓")
             }
+            stateDetail.text = details.joinToString("　·　")
 
             renderCard(rec?.port)
-            logArea.text = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
+            // ⚠️⚠️ **日志要先"清框线"再显示** ✗✓（2026-10-01 改，整页图上看出来的花屏 ✓）：
+            // 服务进程照终端格子打印了那张"用手机连这个"的卡片 ✓ ——
+            // 而**终端里一个汉字正好 2 格 ✓，Swing 里不是** ✗
+            //（量过 9~20 号全试 ✓，**没有一个字号能做到"中 = 2 × a"** ✗）
+            // ⇒ 卡片四周的框线在窗口里**永远对不齐** ✗✓（整页图上就是花屏 ✓）。
+            //
+            // 而卡片上那些东西（地址 / 连接码 ✓）**「连接信息」面板里已经好好显示着** ✓ ——
+            // 在日志里再印一遍是【重复 ✗】、印歪了是【花屏 ✗】。
+            // 日志该回答的是「**最近发生了什么**」✓，不是开机横幅 ✗。
+            // 清理规矩见 [LogCleanup] ✓（**保守两条 ✓：纯框线行丢掉 ✓、其余只去框线 ✓、文字一个不删 ✓**）。
+            logArea.text = LogCleanup
+                .clean(tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES).orEmpty().lines())
+                .joinToString("\n")
+            // ⚠️⚠️ **会话区也要跟着刷** ✗✓（2026-10-01 加 ✓）——
+            // **建了不接就是第 5 个"搬了没接上"** ✗✓：数据层（`SessionRegistry` ✓）
+            // 早就算好了 ✓，接不上就等于没有 ✓。
+            runCatching { sessions?.refresh() }
 
-            // 连接码的状态得**问执行端** ✓（窗口是另一个进程 ✓，见 codePanel 的注释 ✓）。
-            // ⚠️ 放**后台线程** ✓：本地调用正常几毫秒 ✓，但执行端没起来时 connectTimeout 是 1.5 秒 ✗ ——
+            // 连接码的状态得**问Server服务端** ✓（窗口是另一个进程 ✓，见 codePanel 的注释 ✓）。
+            // ⚠️ 放**后台线程** ✓：本地调用正常几毫秒 ✓，但Server服务端没起来时 connectTimeout 是 1.5 秒 ✗ ——
             // 而这个函数是**定时器**在界面线程上叫的 ✓，卡在这儿整个窗口就不动了 ✗。
             pullCodeState(rec?.port)
-                ?: "（还没有日志 —— 由管理端起的服务会把输出写进 ${DesktopAdmin.SERVICE_LOG_NAME} ✓）"
+                ?: "（还没有日志 —— 由Server服务端窗口起的服务会把输出写进 ${DesktopAdmin.SERVICE_LOG_NAME} ✓）"
             startBtn.isEnabled = state == ServiceStatus.Launch.START_SERVICE
             stopBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE
             restartBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE
@@ -788,11 +1033,19 @@ object AdminWindow {
             // 现在：**放一个信令文件**，让**服务当场重测** ✓（见 Main.kt 的 `recheck` ✓），
             // 测完它会自己把结果写回状态文件 ✓ → 下一轮刷新这里就变了 ✓。
             runCatching { java.io.File(home.toFile(), "recheck").writeText("1") }
-            lastHint = "已请执行端重新检测 ✓ —— 几秒后这一行会自己刷新 ✓" +
-                "（画面会**轻轻动一下**是正常的 ✓，那正是它在真试一次 ✓）"
             refresh()
-            lastHint = "已重新检测 ✓ —— 结果没变的话，说明系统那边还是老样子 ✓；" +
-                "改完「系统设置」要**重启执行端**才生效 ✓（下面有按钮 ✓）"
+            renderCard(record?.port)
+            // ⚠️⚠️ **两句话不许连着说** ✗✓（2026-09-30 改）：原来这里是
+            // "已请Server服务端重新检测 ✓ —— 几秒后这一行会自己刷新 ✓" **后面紧跟**另一句
+            // "已重新检测 ✓ —— 结果没变的话…" ✗ ⇒ **第二句当场盖掉第一句** ✓，
+            // 而 `refresh()` 就在中间 ✓ —— 可服务是**每 2 秒**才看一眼信令 ✓
+            // ⇒ 那一刻**根本不可能拿到新结果** ✗，第二句"已重新检测"是**假话** ✓（而且它把
+            // "几秒后会刷新"这句真话挤掉了 ✓ —— 用户就没被告知要等 ✓）。
+            // 现在：**只说一次、只说真话** ✓ —— 说清"要等"，并说清**哪一条等得到、哪一条等不到** ✓。
+            lastHint = "已请Server服务端重测 ✓ —— 约 2 秒后这一行会自己刷新 ✓。" +
+                "⚠️ 但**「录屏与系统声音」那一行刷不出来** ✗：那个查询（CGPreflightScreenCaptureAccess）" +
+                "**被系统按进程缓存** ✓，进程里问了也是旧答案 ✓ ⇒ 屏幕录制要**点「重启Server服务端」**才生效 ✓；" +
+                "「辅助功能」那条重测就会变 ✓。"
             renderCard(record?.port)
         }
 
@@ -841,11 +1094,11 @@ object AdminWindow {
         // ⚠️ **删掉** ✓（2026-09-25，用户反馈"两个刷新不好理解" ✓）—— 日志本来就**每 2 秒自己刷** ✓，它既多余、又和上面那个**抢名字** ✗；要重画，上面那个「更换连接码」也会顺带重画 ✓。
         // 「去开权限」：**必须用 /usr/bin/open** ✓ —— 项目在 macOS 上踩过 `Desktop.browse`
         // 打不开系统设置页的坑（表现为"点了没反应" ✗），换成它就好了 ✓。
-        // 「重启执行端」= 先停再起 ✓（权限授了之后要重启才生效 ✓ —— 服务自己也会检测并自动重启一次 ✓）
+        // 「重启Server服务端」= 先停再起 ✓（权限授了之后要重启才生效 ✓ —— 服务自己也会检测并自动重启一次 ✓）
         restartBtn.addActionListener {
             val rec = record ?: return@addActionListener
             restartBtn.isEnabled = false
-            stateLabel.text = "⏳ 正在重启执行端（pid=${rec.pid}）……"
+            stateLabel.text = "⏳ 正在重启Server服务端（pid=${rec.pid}）……"
             Thread {
                 DesktopAdmin.stopService(rec.pid)
                 val pid = DesktopAdmin.startService(home, requestedPort ?: rec.port)
@@ -868,7 +1121,7 @@ object AdminWindow {
         //
         // 它能做与不能做 ✓：**不能弹对话框** ✗（退出过程中弹窗不可靠 ✗）。所以规矩是：
         // **记住过「一起退服务」就照办 ✓；没记住就什么都不做** ✓ —— 后者是安全默认 ✓
-        //（关管理端绝不误杀服务 ✓；要停服务有按钮 ✓、也随时能再开管理端选一次 ✓）。
+        //（关Server服务端窗口绝不误杀服务 ✓；要停服务有按钮 ✓、也随时能再开Server服务端窗口选一次 ✓）。
         Runtime.getRuntime().addShutdownHook(
             Thread {
                 if (ServiceStatus.readRememberedClose(closeFile) != ServiceStatus.CloseAction.QUIT_SERVICE) {
@@ -894,17 +1147,223 @@ object AdminWindow {
             }
         })
 
-        refresh()
+        // ⚠️⚠️ **第一次 refresh 必须等窗口【真的起来】之后再调** ✗✓（2026-09-30 修 ✓）
+        //
+        // ## 现场（`jstack` 抓到的 ✓）
+        //
+        // 原来这里是**同步** `refresh()` ✗ —— 而 `refresh()` 会走
+        // `checkPendingApproval()` ✓ ⇒ **弹出模态的「有设备想接进来」对话框** ✓
+        // ⇒ **EDT 就卡在 `Dialog.show()` 里** ✗ ⇒ 它后面那两句
+        // `frame.contentPane = pageScroll`（约 :1046）＋ `frame.pack()`（约 :1047）
+        // ＋ `frame.isVisible = true`（约 :1073）**永远走不到** ✗✗
+        // ⇒ 窗口停在 `JFrame` 的默认尺寸 **80×32** ✓，**只剩一条标题栏、里面全空** ✗。
+        //
+        // **实测证据** ✓（不是推的 ✓）：
+        //   · Swift ＋ CoreGraphics 列窗口：面板窗口 **80x32** ✓；
+        //   · `screencapture -l <窗口号>` 单独截它：**只有三个红绿灯 ＋ 被截断的标题** ✗；
+        //   · `jstack` 的 EDT 栈：`Dialog.show` ← `JOptionPane.showConfirmDialog`
+        //     ← `build$checkPendingApproval(:810)` ← `build$refresh(:835)` ← **`build(:1020)`** ✓。
+        //
+        // ⚠️ **而同一段下面那条注释早就记过一次同症状的坑** ✗✓
+        //（"用户报的'窗口是空的'就是这个" ✓）—— **同一个症状换了一条路又回来了** ✓。
+        //
+        // ⇒ 改法：**推迟到窗口可见之后** ✓（`invokeLater` ✓ 让它在 EDT 空闲时跑 ✓，
+        //   那时 `frame` 已经是正常尺寸的父窗口 ✓ ⇒ 模态框会正确地挂在它上面 ✓）。
         Timer(REFRESH_MS) { refresh() }.start()
         // ⚠️⚠️ **这一行原来漏了** ✗✓（2026-09-25 修，用户报的"窗口是空的"就是这个 ✓）：
         // `root` 面板建好了 ✓（三段都在 ✓）却**从没挂到窗口上** ✗ → `pack()` 拿到的是一张空内容 ✓
         // → 窗口只有标题栏、**整片空白** ✗✓。诊断实测：`contentPane 组件数=0 / root 子组件=3 /
         // root 尺寸=0x0 / frame 尺寸=0x32` ✓ —— "内容压根没挂上" ✓，不是"挂上了没画出来" ✓。
         // （`StatusWindow` 那边一直有这一行 ✓ —— 我一开始看的就是那一份 ✗，于是张冠李戴了 ✓。）
-        frame.contentPane = root
+        // ⚠️⚠️ **整页可滚动** ✓✓（2026-09-30 加，用户真机反馈 ✓，原话：
+        // "这个页面应该设计为**可以滚动**的 ✓。不然布局**高度超过屏幕**就很难阅读了 ✓。"）
+        //
+        // 为什么非改不可 ✗：以前是 `contentPane = root` ✓ ⇒ 内容**多高窗口就多高** ✗ ——
+        // 超过屏幕时底下那截（**权限区 / 关闭说明** ✓）**直接看不见** ✓，
+        // 而且 `pack()` 出来的窗口可能比屏幕还高 ⇒ **标题栏被顶到屏幕外** ✓，
+        // 连拖都拖不动 ✗（那才是最难受的 ✓：看不见的部分还够不着 ✓）。
+        //
+        // ⚠️ **不是"外面再套一个 JScrollPane"就完事** ✗✓ —— 见上面 `logScroll` 那段注释 ✓：
+        // 日志区**必须**有一个有限的首选高度 ✓，否则外层会把它当成"无限长" ✗、滚动条永不出现 ✓。
+        // 两个滚动条的分工：**外层滚整页** ✓、**内层滚日志本身** ✓。
+        //
+        // ⚠️ 横向**永远不出滚动条** ✓（`HORIZONTAL_SCROLLBAR_NEVER` ✓）：正文有 HTML 的换行宽度约束 ✓、
+        // 日志也开了 `lineWrap` ✓ ⇒ 本来就不该有横向溢出 ✓；真溢出了说明**是布局出了 bug** ✓，
+        // 那种时候宁可让它被切掉也别给一条横向滚动条 ✗（横着滚的窗口极难用 ✓，而且会**掩盖**那个 bug ✓）。
+        val pageScroll = JScrollPane(root).apply {
+            border = BorderFactory.createEmptyBorder()
+            horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+            verticalScrollBar.unitIncrement = 16
+        }
+        frame.contentPane = pageScroll
         frame.pack()
+        // ⚠️⚠️ **必须把窗口压进"屏幕可用区"** ✗✓（2026-09-30 加，否则上面那个滚动条**白装** ✗）：
+        // `pack()` 的语义是"按**首选尺寸**给窗口" ✓ —— 而 `JScrollPane` 的首选尺寸
+        // **又是由它的内容算出来的** ✗✓ ⇒ 光套一个滚动条，`pack()` **照样**把窗口撑到内容那么高 ✓，
+        // 滚动条**一次都不会出现** ✗（只有用户手动把窗口拖小才出现 ✓ —— 而那正是他做不到的事：
+        // 窗口比屏幕还高时，**标题栏被顶到屏幕外，连拖都拖不动** ✗✓）。
+        //
+        // 实测依据 ✓：加上滚动条之后窗口量出来是 1225×1568 **像素**（≈612×784 点 ✓），
+        // 在 1470×956 点的屏幕上**这次装得下** ✓ ⇒ 看不出问题 ✓ ——
+        // 但内容一多（日志 14 行变 30 行 ✓、权限多一条 ✓）就会长出去 ✓。
+        // **"这次刚好没超"不是修好了** ✗，所以这里补上硬上限 ✓。
+        //
+        // 用 `maximumWindowBounds` 而不是 `screenSize` ✓：前者**已经扣掉菜单栏和 Dock** ✓
+        //（`screenSize` 是物理屏幕 ✓ —— 拿它当上限，窗口底部会被 Dock 压住 ✗）。
+        val natural = frame.size
+        val usable = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        if (frame.height > usable.height) frame.setSize(frame.width, usable.height)
+        if (frame.width > usable.width) frame.setSize(usable.width, frame.height)
+        // ⚠️⚠️ **最小宽度：改成从顶栏算 ✗✓**（2026-10-01 改，见下面那段 ✓）——
+        // **原来锁在"自然宽度"上 ✗**，而那个数**跟顶栏装不装得下没关系** ✓
+        //（实测：拖到 708 时左上角的「已运行 42 分」被切了 ✗）。
+        // 但**"要有一个最小宽"这件事本身仍然对** ✓：横向条是 `NEVER` ✓ ⇒
+        // 真窄到切了，用户**既看不到、也滚不到** ✗ —— 那比给一条横向条更糟 ✓。
+        // ⇒ 所以留着这条锁 ✓，只是**把数换成一个诚实的 ✓**。
+        // ⚠️⚠️ **最小宽度必须【从顶栏算出来】，不能拿 `pack()` 恰好多少当数** ✗✓
+        //（2026-10-01 改，量出来的 ✓）。
+        //
+        // 原来写的是 `natural.width` ✓ —— 而 `natural` 就是**这一刻 `pack()` 恰好给的宽度** ✗：
+        // 日志行多了它就大 ✓、少了它就小 ✓ ⇒ **它跟"顶栏装不装得下"没关系** ✗✓。
+        //
+        // 实测证据 ✓（诊断那次拖到 708 宽 ✓）：
+        // ```
+        // 左上角状态行： 「已运行 42 分 …」   ← ⚠️【运行时间被切了】✗
+        // ```
+        // 为什么 ✗：状态行在 `BorderLayout.CENTER` ✓、按钮组在 `EAST` ✓ ——
+        // **`EAST` 永远先拿满它的首选宽 ✓，CENTER 拿剩下的 ✗** ⇒ 窗口一窄，先被切的就是状态文字 ✓。
+        //
+        // ⇒ 正确的数是**顶栏的最小宽** ✓（`GridLayout` 会取两行里更宽的那个 ✓，
+        //   而第一行 = 状态 + 按钮 ✓ ⇒ 正好是"按钮不被切、状态也不被切"的那个宽度 ✓）。
+        // **⇒ 这样"最小宽"才真的兑现它的承诺 ✓：拖到最窄，一样东西都不切 ✓。**
+        // ⚠️⚠️ **顶栏的最小宽【现在还不能算】✗✓**（2026-10-01 发现 ✓）——
+        // 这一刻顶栏里**还是空的** ✓（`refresh()` 在 `:1133` 那个 `invokeLater` 里才填 ✓），
+        // 量出来是 **504** ✓；而填完之后是 **751** ✗✓ —— **同一类错又犯了一次** ✗：
+        // **拿"内容还没到位时"量出来的数，当"内容到位后"的约束** ✓
+        //（原来的 `natural.width` 就是这么坏的 ✓）。
+        // ⇒ **挪到 `refresh()` 之后算** ✓（见下面那个 `invokeLater` ✓）。
+        //
+        // ⚠️ 这一行**先给一个粗的兜底** ✓ —— 免得在 `refresh()` 跑之前
+        // 用户手快拖一下、把窗口拖成一个没法看的样子 ✓。
+        frame.minimumSize = java.awt.Dimension(360, 360)
+        // ⚠️⚠️ **居中之后必须【夹回可用区】✗✓**（2026-10-01 改，用户第 ③ 条「打开时不要超出屏幕」✓）
+        //
+        // 为什么光有上面那两行 `setSize` 不够 ✗：**`setLocationRelativeTo(null)` 是按【整个屏幕】居中的** ✗
+        //（它不知道菜单栏和 Dock 占了多少 ✓）——
+        // 于是窗口一旦正好等于 `usable.height` ✓，**居中就会把标题栏顶到菜单栏底下** ✗✓，
+        // 而标题栏拖不动 ⇒ **用户连把它挪下来都做不到** ✗（正是最难受的那种 ✓）。
+        //
+        // ⇒ 先居中 ✓，**再按可用区夹一次位置 ✓** —— 上边不高于 `usable.y` ✓、
+        //   下边不低于 `usable` 的底 ✓、左右同理 ✓。
+        // ⚠️ 夹的是**位置**不是尺寸 ✓：尺寸在上面已经夹过了 ✓，这里只管"别跑到屏幕外面去" ✓。
         frame.setLocationRelativeTo(null)
+        // ⚠️ **位置夹【提成函数了** ✗✓**】**（2026-10-01 ✓）—— 见 [clampToScreen] ✓。
+        //   原来这段**只在这儿跑一次** ✗，而**后面还有一次 `pack()`** ✗✓（见下面那段 ✓）——
+        //   **那次会把窗口撑高、撑出去** ✗，而当时**没人再夹** ✗。
+        clampToScreen(frame)
             frame.isVisible = true
+        // 窗口起来了 ⇒ 现在刷第一次 ✓（见上面那段：**先可见、后刷新** ✗✓）
+        SwingUtilities.invokeLater {
+            runCatching { refresh() }
+            // ⚠️⚠️ **刷完必须【重新量一遍】✗✓**（2026-10-01 加，这条治用户报的第 ①② 条 ✓）。
+            //
+            // 为什么非加不可 ✗：`pack()` 在 `:1083` 就调过了 ✓，**那时内容还是空的** ✓；
+            // 而 `refresh()` 干的是【改文字 / 换图】✓ —— **Swing 里改文字【不触发 `revalidate()` ✗✓】**
+            //（老坑 ✓：只有 `add`/`remove`/`setPreferredSize` 这类结构性操作才会 ✓）。
+            // ⇒ `JViewport` 再也没重新量过 ✗ ⇒ view 停在旧尺寸 ✓。
+            //
+            // 量出来的证据 ✓（`LayoutDump` 那次 ✓）：
+            // ```
+            // 视口 783x788   view 783x788   view 的 pref=783x874
+            //                                  ↑ 差 86 点
+            // 竖向条=false   能滚到=0
+            // ```
+            // ⇒ **首选 874 和实际 788 差的那 86 点【永远滚不到】** ✗✓（用户第 ② 条 ✓），
+            //   而"能滚到 = 0" ⇒ **滚轮滚不动是必然** ✓（用户第 ① 条 ✓）——
+            //   **他报的两条，其实是【同一个根 ✗】。**
+            //
+            // ⇒ 这一句之后：`JViewport` 会把 view 重新取成 `max(pref=874, 视口=788) = 874` ✓
+            //   ⇒ 竖向条出现 ✓、`能滚到 = 86` ✓ ⇒ **滚轮也跟着活了 ✓**（Swing 的滚轮走的就是这个模型 ✓）。
+            // ⚠️⚠️ **这里是 `validate()` 而不是 `revalidate()` —— 这个字之差是量出来的** ✗✓
+            //（2026-10-01 ✓，第一次量完之后发现的 ✓）：
+            // 我原来写的是 `revalidate()` ✓，**而它是【异步】的 ✗**（丢进 `RepaintManager` 队列 ✓）
+            // ⇒ 紧跟其后的 `LayoutDump` **量到的是"布局还没跑"的那个状态** ✗✓ ——
+            // 于是数看起来**一点没变** ✓，我差点以为修没生效 ✗。
+            // **⇒ 又撞上本仓那条老规矩 ✓：「量的工具自己要先验一遍」** ✓。
+            //
+            // `validate()` 是**同步**的 ✓（当场把这一支走完 ✓）⇒ 量到的才是**用户真正看到的那个** ✓。
+            runCatching {
+                root.revalidate()
+                pageScroll.validate()
+                pageScroll.repaint()
+            }
+            // ⚠️⚠️ **最小宽【在这里】算 —— 因为只有现在顶栏才是满的** ✗✓（2026-10-01 ✓）。
+            //
+            // 为什么不能在上面算 ✗：那时顶栏还是空的 ✓ ⇒ 量出来 504 ✗；
+            // 填完之后是 **751** ✓ ⇒ **差了 247 点** ✓ —— 那个 504 会让用户把窗口拖到
+            // 「状态行被压成 14 点、文字全没了」✗✓（560 宽那张转储就是证据 ✓）。
+            //
+            // 这个数是什么 ✓：**顶栏的最小宽 + 32**（root 的左右内边距 ✓）——
+            // 也就是"按钮不被切、状态文字也不被切"的那个宽度 ✓。
+            // **⇒ 这样"最小宽"才真的兑现承诺 ✓：拖到最窄，一样东西都不切 ✓。**
+            runCatching {
+                val topNeeds = top.minimumSize.width + 32
+                val usable2 = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+                    .maximumWindowBounds
+                frame.minimumSize = java.awt.Dimension(topNeeds.coerceAtMost(usable2.width), 360)
+                // **把判据打出来** ✓（项目规矩：能力/判据必须可见 ✓）——它得能被核对 ✓，不能靠我口算 ✓。
+                println("[admin] 窗口最小宽度 = $topNeeds（顶栏要 ${top.minimumSize.width} ✓ —— 比它窄就会切到状态文字 ✗）")
+            }
+            // ⚠️ **转储必须排在 `refresh()` 后面** ✗✓（2026-10-01 加 ✓）：
+            // 刷之前内容是空的 ✓ ⇒ 那样量出来的几何**不代表用户看到的那个** ✗。
+            runCatching { LayoutDump.dump("创建后", home.toFile(), pageScroll) }
+            // ⚠️ **再挂一个"改大小就重新量"的监听** ✗✓（2026-10-01 加 ✓）：
+            // 用户报的第三条是**宽度** ✓ —— 而"宽度对不对"**只有拖窄了才看得出来** ✗
+            //（`pack()` 那一版刚好装得下 ✓，光看启动那一眼什么都发现不了 ✓）。
+            // 没开 `AIRCONTROL_DIAG_LAYOUT` 时它什么都不做 ✓ ⇒ 平时零开销 ✓。
+            runCatching { LayoutDump.watchResize(frame, home.toFile(), pageScroll) }
+        }
+    }
+
+    /**
+     * **把窗口夹回屏幕可用区** ✓✓（2026-10-01 从建窗口那段提出来 ✓）。
+     *
+     * ## 为什么要有它 ✗
+     *
+     * **夹一次不够** ✗✓。实测 ✓：
+     * ```
+     * 窗口 738x901 @410,229 ／ 屏幕可用区 1412x923 @58,33
+     * ❌ 窗口【超出屏幕】✗          ← 底下挂出去 174 点
+     * ```
+     * **建窗口时确实夹过** ✓ —— **可那时【二维码还没画出来** ✓**】** ✓；
+     * **二维码一出来，那边补的 `pack()` 会把窗口【撑高** ✗】** ✓，
+     * **而补完【没人再夹** ✗**】** ⇒ **它就挂到屏幕外面去了** ✓。
+     *
+     * ## 尺寸和位置【都要夹** ✓**】** ✓
+     *
+     * * **尺寸** ✓：`maximumWindowBounds` **已经扣掉菜单栏和 Dock** ✓
+     *（**别用 `screenSize`** ✗ —— 拿它当上限，窗口底部会被 Dock 压住 ✓）；
+     * * **位置** ✓：`setLocationRelativeTo(null)` **是按【整个屏幕】居中的** ✗
+     *（**它不知道菜单栏和 Dock 占了多少** ✓）——
+     * **窗口一旦正好等于可用高，居中就会把标题栏顶到菜单栏底下** ✗，
+     * **而标题栏拖不动 ⇒ 用户连把它挪下来都做不到** ✗（**最难受的那种** ✓）。
+     *
+     * ⚠️ **夹位置时用 `coerceIn` 且【上界可能小于下界** ✗**】** ✓ ——
+     * **窗口比可用区还大时**（理论上尺寸那一步已经挡住了 ✓，但**别指望它** ✗），
+     * `coerceIn(lo, hi)` 的 `hi < lo` 会**抛异常** ✓ ⇒ 所以那里写了 `.coerceAtLeast(usable.x)` ✓。
+     */
+    private fun clampToScreen(frame: JFrame) {
+        runCatching {
+            val usable = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+            // ① 尺寸：比可用区大就压到可用区 ✓
+            if (frame.height > usable.height) frame.setSize(frame.width, usable.height)
+            if (frame.width > usable.width) frame.setSize(usable.width, frame.height)
+            // ② 位置：别跑到屏幕外面去 ✓（**上边不高于可用区顶、下边不低于可用区底** ✓）
+            val b = frame.bounds
+            val x = b.x.coerceIn(usable.x, (usable.x + usable.width - b.width).coerceAtLeast(usable.x))
+            val y = b.y.coerceIn(usable.y, (usable.y + usable.height - b.height).coerceAtLeast(usable.y))
+            if (x != b.x || y != b.y) frame.setLocation(x, y)
+        }.onFailure { println("[admin] ⚠️ 夹窗口到屏幕里失败（不影响用 ✓）：$it") }
     }
 
     /**
@@ -918,7 +1377,7 @@ object AdminWindow {
         panel.add(remember)
         val options = arrayOf("一起退出服务进程", "只关这个窗口", "取消")
         val choice = JOptionPane.showOptionDialog(
-            frame, panel, "关闭 AirControl 管理端",
+            frame, panel, "关闭 AirControl Server服务端窗口",
             JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[1],
         )
         val action = when (choice) {
@@ -950,7 +1409,7 @@ object AdminWindow {
      * 为什么要"认出条目边界" ✗：一条日志常常占**好几行** ✓（换行开着之后更明显 ✓），
      * 无脑每行都空一行 ✗ 会把一条自己的续行也切开 ✓ —— 那就成了"更难看" ✗。
      *
-     * 认法 ✓：执行端每条日志都以 `HH:MM:SS [daemon]` **开头** ✓，续行没有时间戳 ✓。
+     * 认法 ✓：Server服务端每条日志都以 `HH:MM:SS [daemon]` **开头** ✓，续行没有时间戳 ✓。
      * 所以：**遇到带时间戳的行**就在它前面空一行 ✓（第一条除外 ✓）。
      *
      * 纯函数 ✓：不碰文件 ✓，能单测 ✓（这种"看起来只是排版"的东西最容易悄悄坏掉 ✓）。

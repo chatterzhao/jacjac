@@ -1,4 +1,4 @@
-# Kuikly 控制端客户端（`app/`）
+# Kuikly Client客户端Client客户端（`app/`）
 
 > 上游：[roadmap.md](roadmap.md) Phase 0、[architecture.md](architecture.md) 第 2 节、
 > [protocol.md](protocol.md)、[references.md](references.md)
@@ -10,8 +10,8 @@
 
 ## 1. 定位
 
-Phase 0 的控制端：手机 App 连 daemon，发命令、看终端、看截图。
-技术栈 **Kuikly + Kotlin（KMP）**，目标端 **Android**。
+Phase 0 的Client客户端：手机 App 连 daemon，发命令、看终端、看截图。
+技术栈 **Kuikly + Kotlin（KMP）**，Client客户端 **Android**。
 （`docs/kuikly-h5-feasibility.md` 记录的是被否决的 H5 验证路径，不是产品路线。）
 
 ## 2. 结构
@@ -47,10 +47,45 @@ Kuikly 2.24.0-2.1.21 要求 Kotlin 2.1.21。两者隔离，互不牵制。
 |---|---|---|
 | 页面 | `@Page("console") class ConsolePage : Pager()`，KSP 自动注册 | 参考项目全部页面 |
 | 终端渲染 | 等宽 `Text` 套 `Scroller`，**不用 xterm.js** ⚠️ **已否决，见 [terminal-pipe-design.md](terminal-pipe-design.md)** | `DshWebComponents.kt:180-266` |
+| 终端渲染（Android 那一端）⚠️ | **原生 `AirTerminalRenderView`（vendored Termux）** —— **这是决定，不是欠账 ✓**，详见下面第 3.1 节 | `AirTerminalRenderView.kt` |
 | 截图 | `Image { attr { src("data:image/png;base64,…") } }` | `ImageAdapterBenchmarks.kt:116` |
 | 传输 | 共享层用 Ktor client，平台侧换 engine | `DshSseModule` + `DshSseKtorBackend` |
 | 回调 | marshal 回 `Dispatchers.Main` 再改 observable | `KRDshWebSocketModule.kt:37` |
 | 状态 | 集中在 `ConsoleCtx`，DSL 里 `val ctx = this.ctx` 取局部引用 | `DshConnectionSetupPage.kt:97` |
+
+### 3.1 ⚠️ Android 的终端用的是 **vendored Termux**（**这是决定，不是欠账** ✓）
+
+**为什么单列一节** ✗✓：这一段**以前只写在 [`architecture.md`](architecture.md) 和
+[`terminal-pipe-design.md`](terminal-pipe-design.md) 里** ✓ —— 而那份"跑偏清单"把它列成"待接" ✓
+⇒ **读这份入口文档的人会以为它是欠账** ✗。**它是 2026-09 定下的路子：只共有能共有的** ✓
+（**重写一个完整终端模拟器是另一笔大账** ✓）。
+
+**已经共有的** ✓（与 iOS 用的是同一份 ✓）：
+```
+AirTerminalRenderView.kt:196  private val mods = dev.aircontrol.app.terminal.StickyModifiers()  ← 粘滞修饰键 ✓
+AirTerminalRenderView.kt:712  AnsiPalette.rgb(value)?.let { return it }                         ← 索引色 ✓（含真彩）
+```
+
+**有意没共有的、以及为什么** ✓：
+```
+:195  com.termux.terminal.KeyHandler 自己那套位 ✓ —— 那是【库的契约】✓，不是我们的逻辑 ✓
+      com.termux.terminal.TerminalColors / TextStyle ✓ —— 同上
+它有自己的屏幕模型：private val screen = TerminalScreen(cols, rows)；screen.feed(bytes) ✓
+```
+
+⚠️ **而这里有个容易想当然的地方** ✗✓：**共有层的 `TerminalBuffer` 和 Android 的 `TerminalScreen`
+【不是一回事】** ✓ ——
+| | 是什么 | 能干什么 |
+|---|---|---|
+| 共有层 `TerminalBuffer` | **带样式的滚动文本缓冲**（行式 ✓）| 终端**输出**（含颜色 ✓）|
+| Android `TerminalScreen(cols, rows)` | **列 × 行 的整屏模型** | **光标寻址** ✓ ⇒ 才跑得了 vim / htop 那类**全屏程序** ✓ |
+
+⇒ **所以"把 Android 也改成调共有层"不能直接做** ✗✓ —— **硬搬【要么改掉 iOS 的行为 ✗、
+要么丢掉 Android 的能力 ✗】**。**两条路都要付代价，得挑一条并写明** ✓（见 `architecture.md:801` ✓）。
+**⇒ 在那之前，现状是【有意的】** ✓。
+
+**判据（这条也要记住 ✓）**：`AnsiPalette` 那批单测的**期望值是【算出来的标准值】** ✓ ——
+**不是"跑一遍看它输出什么就写什么"** ✗（**后者只能证明"代码没变"，证明不了"代码对"** ✓）。
 
 ## 4. 构建与验证
 

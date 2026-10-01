@@ -5,12 +5,12 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
 /**
- * 结构化会话的**落盘记忆** ✓ —— 让"执行端自己重启后还能接着聊"成立。
+ * 结构化会话的**落盘记忆** ✓ —— 让"Server服务端自己重启后还能接着聊"成立。
  *
  * ## 为什么需要它
  *
  * `sessionId` 原来只在内存里 ✓（`AcpSession` 的一个字段 ✓）。
- * **执行端一重启，它就没了** ✗ ⇒ 只能开新会话 ⇒ **用户的转录和上下文全丢** ✗。
+ * **Server服务端一重启，它就没了** ✗ ⇒ 只能开新会话 ⇒ **用户的转录和上下文全丢** ✗。
  *
  * 而它**本来是可以留住的** ✓：前置验证过（`docs/testing.md` §113 ✓）——
  * `opencode acp` 的 `sessionId` **跨进程有效** ✓（落在它自己的存储里 ✓），
@@ -18,14 +18,14 @@ import java.nio.file.StandardCopyOption
  *
  * ## 存在哪、存什么
  *
- * * 位置：`<home>/acp-session.json` ✓（**服务端自己的目录** ✓，不碰用户的家目录 ✓）
+ * * 位置：`<home>/acp-session.json` ✓（**Server服务端自己的目录** ✓，不碰用户的家目录 ✓）
  * * 内容：`{command, sessionId, cwd}` ✓ —— 只这三样 ✓
  *   * `command`：**换了个 CLI 就不该拿旧 id 去恢复** ✗（那是另一个 agent 的会话 ✓）
  *   * `cwd`：同一个项目才谈得上"接着聊" ✓（换目录等于换上下文 ✓）
  *
  * ## 写的时候要**原子**
  *
- * 先写 `.tmp` 再 `move`（`ATOMIC_MOVE` ✓）—— 执行端可能在任意时刻被杀 ✓，
+ * 先写 `.tmp` 再 `move`（`ATOMIC_MOVE` ✓）—— Server服务端可能在任意时刻被杀 ✓，
  * **半个 json 比没有 json 更糟** ✗（读的时候解析失败 ⇒ 会走到"恢复不了"那条路 ✓，
  * 而那**恰好是安全的兜底** ✓，但没必要让它发生 ✓）。
  *

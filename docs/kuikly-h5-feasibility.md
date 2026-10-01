@@ -1,6 +1,6 @@
-# Kuikly H5 可行性验证（Phase 0 控制端）
+# Kuikly H5 可行性验证（Phase 0 Client客户端）
 
-> ⛔ **本路径已否决，不是产品路线。** 控制端走 Android 目标，见 [app-client.md](app-client.md)。
+> ⛔ **本路径已否决，不是产品路线。** Client客户端走 Android 目标，见 [app-client.md](app-client.md)。
 > 本文仅作 spike 存档：记录了当时的环境 workaround 与卡点，供后人查证。
 >
 > 上游：[roadmap.md](roadmap.md) Phase 0、[architecture.md](architecture.md) 第 2 节
@@ -18,7 +18,7 @@
 | jsdom 里加载产物 | ✅ `KuiklyProcessor` 初始化，`onCreatePageStart` 触发，`#root` 下建出页面容器 DOM |
 | 页面 body 渲染出内容 | ❌ 卡在 H5 host 的 nvi 桥（见第 5 节） |
 
-手机端 App（Android/iOS 目标）仍需要 Android SDK 或真机，本机做不了。
+Client客户端 App（Android/iOS 目标）仍需要 Android SDK 或真机，本机做不了。
 
 ## 2. 版本选型
 
@@ -88,8 +88,8 @@ kotlin {
 }
 ```
 
-> Kotlin 需升到 2.1.21，与主工程当前的 2.0.21 不一致。真要引入 Kuikly 客户端模块，
-> 要么全仓升 Kotlin，要么把客户端独立成一个 Gradle 构建。
+> Kotlin 需升到 2.1.21，与主工程当前的 2.0.21 不一致。真要引入 Kuikly Client客户端模块，
+> 要么全仓升 Kotlin，要么把Client客户端独立成一个 Gradle 构建。
 
 ## 4. 已验证的页面骨架
 
@@ -145,4 +145,4 @@ Kuikly 的 nvi 桥。官方 `h5App` 的 `index.html` 另加载 `nativevue2.js` +
 1. 找到并引入 Kuikly H5 的 nvi 桥（决定 `window.com.tencent.kuikly.core.nvi` 从哪来）；
 2. 页面渲染通后，再做业务页：WebView(xterm.js) + Image(截图) + TextField(输入)；
 3. 无头浏览器截图验证；
-4. Phase 0 原始验收口径仍要手机端——需要 Android SDK 或真机。
+4. Phase 0 原始验收口径仍要Client客户端——需要 Android SDK 或真机。

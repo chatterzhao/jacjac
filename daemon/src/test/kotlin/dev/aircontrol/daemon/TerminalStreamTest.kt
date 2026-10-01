@@ -29,7 +29,7 @@ import kotlin.time.Duration.Companion.seconds
  * `/term` 端点的验收：**终端字节流真的能从网络那头送出去**。
  *
  * 这是 docs/terminal-pipe-design.md 里「daemon 只搬运字节」那半边的自动化证明；
- * 渲染那半由 tools/term-client-check.mjs 人工核对（它同时是手机侧客户端的原型）。
+ * 渲染那半由 tools/term-client-check.mjs 人工核对（它同时是手机侧Client客户端的原型）。
  */
 class TerminalStreamTest {
 
@@ -70,7 +70,7 @@ class TerminalStreamTest {
         return runBlocking { e.resolvedConnectors().first().port }
     }
 
-    /** 裸 WS 客户端：只关心二进制帧里的字节。 */
+    /** 裸 WS Client客户端：只关心二进制帧里的字节。 */
     private class TermClient(private val ws: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession) {
         private val collected = ByteArrayOutputStream()
 
@@ -131,7 +131,7 @@ class TerminalStreamTest {
         val port = startDaemon()
         withRealTimeout {
             withTerm(port, pin = "000000") { client ->
-                // 连接应被服务端关掉，读不到任何字节
+                // 连接应被Server服务端关掉，读不到任何字节
                 val got = runCatching { client.awaitText("", timeoutMs = 3_000) }.getOrDefault(false)
                 assertTrue(!got || client.text().isEmpty(), "错 pin 不应收到任何终端字节")
             }
@@ -139,10 +139,10 @@ class TerminalStreamTest {
     }
 
     /**
-     * 核心：字节流可达，且**尺寸由客户端决定**。
+     * 核心：字节流可达，且**尺寸由Client客户端决定**。
      *
-     * tmux 状态栏占一行，所以 pane 行数 = 客户端行数 - 1；
-     * 列数不受影响，直接反映客户端设置——用它做断言最干净。
+     * tmux 状态栏占一行，所以 pane 行数 = Client客户端行数 - 1；
+     * 列数不受影响，直接反映Client客户端设置——用它做断言最干净。
      */
     @Test
     fun `streams raw bytes and follows the client's terminal size`() = e2eTest(90.seconds) {
@@ -181,7 +181,7 @@ class TerminalStreamTest {
                 client.keys("vim\r")
                 assertTrue(
                     client.awaitText("[?1049h", timeoutMs = 20_000),
-                    "vim 应进入备用屏并把序列发到客户端；实际：\n${client.text().takeLast(600)}",
+                    "vim 应进入备用屏并把序列发到Client客户端；实际：\n${client.text().takeLast(600)}",
                 )
             }
         }

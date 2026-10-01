@@ -16,6 +16,14 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     // 屏幕采集原生桥（ADR-4/ADR-10）。Apache-2.0；仅用来加载自写的 C ABI shim
     implementation("net.java.dev.jna:jna:5.14.0")
+    // ⚠️ **SLF4J 的 no-op provider** ✓✓（2026-09-30 加 ✓）——
+    //   `slf4j-api` 是 Ktor/Netty **传递依赖**带进来的 ✓ ⇒ 没有 provider 时它会在**启动时**打三行：
+    //     `SLF4J(W): No SLF4J providers were found. / Defaulting to no-operation (NOP) ... / See https://...`
+    //   而那三行**混进了用户可见的运行日志** ✗✓（实测在Server服务端窗口的日志框里就能看到 ✓）——
+    //   用户看到的是"这东西是不是没配好"✓，而这**跟他的使用毫无关系** ✗。
+    //   ⇒ 挂一个 no-op 实现 ✓：警告消失 ✓，而且**不会**和本仓自己的 `[daemon]` 日志重复 ✓。
+    //   ⚠️ 版本要跟着 `slf4j-api` 走 ✓（现为 2.0.13 ✓，不一致会另外报警告 ✓）。
+    runtimeOnly("org.slf4j:slf4j-nop:2.0.13")
     testImplementation(kotlin("test"))
     // 真实链路 E2E：daemon 起真服务，用 client 的 AirSession 驱动
     testImplementation(project(":client"))
@@ -44,7 +52,7 @@ application {
     // 它一抢到前台，用户的按键就打在它身上（一个后台程序，什么都不做）→ 表现成"按键没反应" ✗。
     //
     // 加上这个属性之后，它仍然能和窗口服务器打交道（截图正常），但**不会激活自己**：
-    // 实测"启动执行端前后，最前的 App 仍是 文本编辑" ✓（不加就是 `MainKt` ✗）。
+    // 实测"启动Server服务端前后，最前的 App 仍是 文本编辑" ✓（不加就是 `MainKt` ✗）。
     applicationDefaultJvmArgs = listOf("-Dapple.awt.UIElement=true")
 }
 
@@ -340,12 +348,12 @@ tasks.register("cleanupMuxSessions") {
             }
         }
 
-        // ⭐⭐ **收掉"测试起的执行端"孤儿** ✓✓（2026-09-27 加 ✓，实测复现过 ✓）。
+        // ⭐⭐ **收掉"测试起的Server服务端"孤儿** ✓✓（2026-09-27 加 ✓，实测复现过 ✓）。
         //
         // 为什么会有这种东西 ✗：`DaemonE2ETest` 会以**独立进程**启动发行版 ✓
         //（`daemon.bat --ws-port … --pin … --session …` ✓），它自己**有** `killTree` ✓ ——
         // 但那只在用例**正常收尾**时跑得到 ✓。**测试 JVM 一旦被硬杀**（改到一半 Ctrl-C ✓、
-        // 构建被中断 ✓、机器卡住 ✓），`@AfterTest` 根本不会执行 ✗ → 那个执行端**变成孤儿** ✓✓：
+        // 构建被中断 ✓、机器卡住 ✓），`@AfterTest` 根本不会执行 ✗ → 那个Server服务端**变成孤儿** ✓✓：
         // 还在监听一个端口 ✓、还占着几百 MB ✓，而**没有任何人知道它在那儿** ✓
         //（实测抓到一个 `--ws-port 52792 --session aircontrol-reconnect-1508` 的 java ✓，
         //  测试结束后很久还活着 ✓）。
@@ -353,10 +361,10 @@ tasks.register("cleanupMuxSessions") {
         // 怎么认出它 ✓：它启动时被显式塞了 **`-Duser.home=<临时目录>`** ✓、
         // 那个临时目录的名字是 `Files.createTempDirectory("aircontrol-test-home")` ✓ ——
         // 于是命令行里**必然**有 `aircontrol-test-home` ✓✓（实测：命令行 3867 字符 ✓，
-        // 这个标记在里面 ✓）。**身份判据只有这一个** ✓ —— 窄到不会误伤用户自己跑的执行端 ✓
+        // 这个标记在里面 ✓）。**身份判据只有这一个** ✓ —— 窄到不会误伤用户自己跑的Server服务端 ✓
         //（用户那台是 `-Duser.home=C:\Users\<他>` ✓，不带这个标记 ✓）。
         val orphanDaemons = procRows
-            // 只看 java 那两个名字 ✓（执行端就是 java 起的 ✓）——
+            // 只看 java 那两个名字 ✓（Server服务端就是 java 起的 ✓）——
             // 解构成 `(name, _)`：用不到的 `cmd` 别声明 ✗（Kotlin 会报
             // "Variable 'cmd' is never used" ✓，这种警告留着会把真的警告淹掉 ✓）。
             .filter { (_, _, pair) ->
@@ -387,9 +395,9 @@ tasks.register("cleanupMuxSessions") {
         println(
             "[test] 清掉测试留下的会话 $killed/${ours.size} 个（psmux 是一个会话一个 server 进程）" +
                 "；另收掉服务器进程树 $trees 棵 / 后代 $kidsTotal 个" +
-                "；孤儿执行端 $orphans 个" +
+                "；孤儿Server服务端 $orphans 个" +
                 "（⚠️ `kill-session` **不收会话里的 shell** —— 所以必须自己杀树 ✓；" +
-                "⚠️ 测试 JVM 被硬杀时它起的执行端会活下来 ✓ —— 所以这里按 " +
+                "⚠️ 测试 JVM 被硬杀时它起的Server服务端会活下来 ✓ —— 所以这里按 " +
                 "`aircontrol-test-home` 标记收 ✓）",
         )
     }
