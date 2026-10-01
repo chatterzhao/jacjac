@@ -190,8 +190,16 @@ object AdminWindow {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             isOpaque = false
         }
+        // ⚠️⚠️ **只放"状态"这一行，细节那行【单独出去占一整行】✗✓**
+        //（2026-10-01 改，用户 2026-09-29 第 4(b) 条「运行时间合理布局」✓ —— 这条一直没做完 ✗）
+        //
+        // 病 ✓（量出来的 ✓）：第一行是 `BorderLayout(CENTER=状态, EAST=按钮)` ✓ ——
+        // **`EAST` 永远先拿满自己的首选宽（491）✓，`CENTER` 拿剩下的那点 ✗**
+        // ⇒ 细节行挤在 CENTER 里只剩 ~252 点 ✗ ⇒ **「已运行 1 小时…」被切成省略号** ✗✓
+        //（整页图上看得清清楚楚 ✓，而它**从来没进过任何一张截图** ✗ —— 直到加了整页图 ✓）。
+        //
+        // ⇒ 治法是**把这行挪出被按钮挤的那个格 ✓**，让它**独占一整行 ✓**（见下面 `top` ✓）。
         statePanel.add(stateLabel)
-        statePanel.add(stateDetail)
 
         // ── **连接码：二选一** ✓✓（2026-09-25 加，用户要求② ✓）────────────────────
         //
@@ -271,8 +279,17 @@ object AdminWindow {
         stateRow.add(statePanel, BorderLayout.CENTER)
         stateRow.add(buttons, BorderLayout.EAST)
 
-        val top = JPanel(GridLayout(2, 1, 0, 10))
+        // ⚠️⚠️ **三行 —— 细节那行【独占第二行】✗✓**（2026-10-01 改 ✓）
+        //
+        // 原来是两行：`[状态 + 按钮]` / `[连接码]` ✗ —— 细节（版本 · pid · 已运行 ✓）
+        // **塞在"状态 + 按钮"那一行的 `CENTER` 里** ✗ ⇒ 被按钮挤成 ~252 点 ✗
+        // ⇒ 「已运行 1 小时…」永远显示成省略号 ✗✓（用户第 4(b) 条要的就是这个 ✓）。
+        //
+        // ⇒ 拆成三行 ✓：**状态/按钮一行 ✓、细节独占一行 ✓、连接码一行 ✓**。
+        // 细节行**没人跟它抢宽** ✓ ⇒ 有多少字就显示多少字 ✓。
+        val top = JPanel(GridLayout(3, 1, 0, 6))
         top.add(stateRow)
+        top.add(stateDetail)
         top.add(codePanel)
         root.add(top, BorderLayout.NORTH)
 
@@ -294,7 +311,7 @@ object AdminWindow {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             background = Color(0xF7, 0xF7, 0xF7)
         }
-        val logArea = JTextArea(8, 46).apply {
+        val logArea = JTextArea(LOG_TAIL_LINES, 46).apply {
             isEditable = false
             // 11 → **12** ✓：原来那号字在 Retina 上小得费眼 ✓（用户说丑 ✓，小字是原因之一 ✓）
             font = Font(Font.MONOSPACED, Font.PLAIN, 12)
@@ -303,29 +320,37 @@ object AdminWindow {
             // 不换行就**只能横着滚** ✓，等于看不见后半句 ✓。日志本来就是给人扫的 ✓，换行更好读 ✓。
             lineWrap = true
             wrapStyleWord = true
+            // ⚠️⚠️ **行数就是 `LOG_TAIL_LINES`** ✗✓（2026-10-01 改 ✓）：
+            // `JTextArea` 的首选高**只看构造函数给的 `rows`** ✗（跟当前文字多少行无关 ✓）——
+            // 所以原来写 8 行、而实际塞 14 行 ✗ ⇒ 多出来的 6 行**看不见** ✗
+            //（以前靠外层 `logScroll` 兜着 ✓，现在外层没有了 ✓ ⇒ 必须自己撑够 ✓）。
+            rows = LOG_TAIL_LINES
         }
         // 分区标题 ✓（2026-09-25 加）：以前"地址""日志"两坨挨在一起 ✗，
         // 用原生 TitledBorder 各起个名字 ✓ —— 一眼知道哪块是什么 ✓。
                 // 标题 = **连接信息** ✓（用户点名的 ✓）
         cardPanel.border = BorderFactory.createTitledBorder("连接信息")
-        val cardScroll = JScrollPane(cardPanel).apply {
-            border = BorderFactory.createEmptyBorder()
-        }
-        // ⚠️ **高度不写死** ✗✓（2026-09-25 改）：原来写的是 `Dimension(560, 132)` ✓，
-        // 加了一行"端口"之后就**装不下**了 ✗ → 截图里第三行「局域网」被裁掉、右边冒滚动条 ✓。
-        // 现在由 [renderCard] 按**内容实际高度**算 ✓（地址多一条就长一点 ✓，不用改常量 ✓）。
-        mid.add(cardScroll, BorderLayout.NORTH)
-        val logScroll = JScrollPane(logArea).apply {
+        // ⚠️⚠️ **卡片区【不再套滚动条】✗✓**（2026-10-01 改，用户报的第 ① 条 ✓）
+        //
+        // 用户原话 ✓：「好像是整个页面分了一些区域，滚动，当光标在有些位置无法触发大滚动条」✓
+        // **他对 ✓** —— 这就是"**套了三个各自滚动的区域**"✗ 的症状：
+        // 光标落在**内层**上时，`MouseWheelEvent` 先给内层 ✓、内层自己滚了 ✓ ⇒
+        // **整页那条大滚动条一动不动** ✗；只有落在**外层的空白处 / 滚动条本身**上才滚整页 ✓。
+        // 实测感受就是"**只有右边一条缝能滚**"✗✓。
+        //
+        // ⇒ 治法是**把内层去掉** ✓：**整页只留一个滚动条 ✓**，鼠标在哪都滚它 ✓。
+        // ⚠️ 能这么改的前提是**内容必须"有界"** ✓（不然内层没了就得靠页面无限长 ✗）：
+        // 卡片高度**按内容算** ✓（见 [renderCard] ✓）、日志**只留最后 $LOG_TAIL_LINES 行** ✓ —— **两个都有界 ✓**。
+        mid.add(cardPanel, BorderLayout.NORTH)
+        // ⚠️⚠️ **日志也不再套滚动条** ✗✓（同上 ✓）——
+        // 它以前那个 `preferredSize = Dimension(560, 190)` ✗ 正是"内层自己滚"的产物 ✓。
+        // 现在改成**由行数自撑** ✓（`logArea.rows = LOG_TAIL_LINES` ✓，见上面 ✓）
+        // ⇒ 14 行全看得见 ✓，**再也不用在内层里扒拉** ✓。
+        val logPanel = JPanel(BorderLayout()).apply {
             border = BorderFactory.createTitledBorder("运行日志（最近 $LOG_TAIL_LINES 条）")
-            // ⚠️⚠️ **日志必须有一个"有限高"的首选尺寸** ✓✓（2026-09-30 加，为整页滚动让路 ✓）：
-            // 它原来在 `mid.CENTER` 里**自由拉伸** ✓ —— 单看没问题 ✓，
-            // 但**一旦把整页放进外层滚动条**，外层就会认为"它要多高我就给多高" ✗
-            // ⇒ **外层滚动条永远不出现** ✗（内容自己无限长 ✓），而内层也还是老样子 ✓。
-            // 给了这个高之后分工才清楚 ✓：**外层滚整页** ✓、**内层滚日志本身** ✓。
-            // 190 的来由见下面 cardScroll 那段注释（"日志要留 ~190" ✓）。
-            preferredSize = java.awt.Dimension(560, 190)
+            add(logArea, BorderLayout.CENTER)
         }
-        mid.add(logScroll, BorderLayout.CENTER)
+        mid.add(logPanel, BorderLayout.CENTER)
         root.add(mid, BorderLayout.CENTER)
 
         // 能力位（屏幕控制 / 文字输入 ✓）—— 由**服务**写进 input.txt ✓，窗口只读 ✓。
@@ -576,16 +601,21 @@ object AdminWindow {
             // ⚠️ 宽度这一项现在**只是"首次 `pack()` 用多宽"的开局值** ✓ ——
             // 上了 [ScrollablePanel] 之后**运行时永远跟随视口** ✓，它再也切不到东西了 ✓。
             cardPanel.preferredSize = java.awt.Dimension(540, cardPanel.preferredSize.height)
-            // +32：标题边框 + 一点余量 ✓（之前 +12 不够，截图里第三行被裁掉 ✗）
-            // ⚠️⚠️ **必须给高度上限** ✓✓（2026-09-25 修，用户第 4 条反馈 ✓："布局不合理" ✓）——
-            // 实测 ✓：二维码换位图后**框被撑得更高** ✗，把「运行日志」挤成了 **0 行** ✗（比原来更糟 ✓）。
-            // 430 的来由 ✓：窗口总高约 900 ✓，日志要留 ~190 ✓，底部按钮区约 150 ✓，其余给卡片 ✓；
-            // 超出的部分**框内自己滚** ✓（它本来就是 JScrollPane ✓）。
-            cardScroll.preferredSize = java.awt.Dimension(
-                560,
-                (cardPanel.preferredSize.height + 60).coerceAtMost(430),
-            )
-            cardScroll.revalidate()
+            // ⚠️⚠️ **那个 430 的高度上限【删掉了 ✗✓】**（2026-10-01 改，用户报"宽度/布局" ✓）
+            //
+            // 它的来历 ✓（2026-09-25 ✓）：二维码换位图之后卡片被撑高 ✗，
+            // 把「运行日志」挤成 0 行 ✗ ⇒ 当时**用上限压住卡片** ✓，超出的部分
+            // **让 `cardScroll` 自己滚** ✓（`coerceAtMost(430)` 就是干这个的 ✓）。
+            //
+            // ⚠️ **但那正是"卡片里一大片死白"的根 ✗✓**（整页图拍到的 ✓）：
+            // 卡片被**钉在 430** ✗，而它真正的内容（几行码 ＋ 220 的二维码 ＋ tab 头 ✓）用不了那么高 ✓
+            // ⇒ 底下空出一大块 ✗，**同时**把「运行日志」压在下面只给十几行 ✗。
+            //
+            // ⇒ 现在内层滚动条没了 ✓ ⇒ **不需要这个上限了** ✓：
+            // **卡片按内容自然高 ✓、日志按 14 行自撑 ✓，谁高谁低由内容说话 ✓**；
+            // 真装不下时**整页滚** ✓ —— 那才是用户要的"一个滚动条" ✓。
+            cardPanel.revalidate()
+            cardPanel.repaint()
             cardPanel.repaint()
             // ⚠️⚠️ **窗口自己不会跟着面板长** ✗✓（`pack()` 只在建窗口时调过一次 ✓）——
             // 实测症状：二维码画出来了但**被框裁掉** ✓（截图里只看到顶上一条 ✓）。
@@ -1152,7 +1182,23 @@ object AdminWindow {
         // ⚠️ 这一行**先给一个粗的兜底** ✓ —— 免得在 `refresh()` 跑之前
         // 用户手快拖一下、把窗口拖成一个没法看的样子 ✓。
         frame.minimumSize = java.awt.Dimension(360, 360)
+        // ⚠️⚠️ **居中之后必须【夹回可用区】✗✓**（2026-10-01 改，用户第 ③ 条「打开时不要超出屏幕」✓）
+        //
+        // 为什么光有上面那两行 `setSize` 不够 ✗：**`setLocationRelativeTo(null)` 是按【整个屏幕】居中的** ✗
+        //（它不知道菜单栏和 Dock 占了多少 ✓）——
+        // 于是窗口一旦正好等于 `usable.height` ✓，**居中就会把标题栏顶到菜单栏底下** ✗✓，
+        // 而标题栏拖不动 ⇒ **用户连把它挪下来都做不到** ✗（正是最难受的那种 ✓）。
+        //
+        // ⇒ 先居中 ✓，**再按可用区夹一次位置 ✓** —— 上边不高于 `usable.y` ✓、
+        //   下边不低于 `usable` 的底 ✓、左右同理 ✓。
+        // ⚠️ 夹的是**位置**不是尺寸 ✓：尺寸在上面已经夹过了 ✓，这里只管"别跑到屏幕外面去" ✓。
         frame.setLocationRelativeTo(null)
+        run {
+            val b = frame.bounds
+            val x = b.x.coerceIn(usable.x, (usable.x + usable.width - b.width).coerceAtLeast(usable.x))
+            val y = b.y.coerceIn(usable.y, (usable.y + usable.height - b.height).coerceAtLeast(usable.y))
+            if (x != b.x || y != b.y) frame.setLocation(x, y)
+        }
             frame.isVisible = true
         // 窗口起来了 ⇒ 现在刷第一次 ✓（见上面那段：**先可见、后刷新** ✗✓）
         SwingUtilities.invokeLater {
