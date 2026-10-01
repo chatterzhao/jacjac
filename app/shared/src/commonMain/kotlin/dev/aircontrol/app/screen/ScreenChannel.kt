@@ -80,11 +80,58 @@ class ScreenChannel(
         onStatus(ScreenChannelStatus.DISCONNECTED)
     }
 
-    /** 发一条输入消息（[ScreenInputMessages] 拼好的 ✓）。 */
-    fun sendInput(json: String) {
-        val s = ws ?: return
-        scope.launch { runCatching { s.send(Frame.Text(json)) } }
+    /**
+     * 发一条输入消息（[ScreenInputMessages] 拼好的 ✓）。
+     *
+     * ## ⚠️⚠️ 它原来有**两条静默路** ✗✓（2026-09-30 修 ✓ —— 害我查了两轮 ✓）
+     *
+     * ```kotlin
+     * val s = ws ?: return                                        // ① 没会话 ⇒ 悄悄什么都不做 ✗
+     * scope.launch { runCatching { s.send(Frame.Text(json)) } }    // ② 发失败 ⇒ 错误被吞 ✗
+     * ```
+     *
+     * **实测症状** ✓：手机上**手势处理器跑了 32 次** ✓（`hitTest` 命中自己 ✓、tap/pan 全触发 ✓），
+     * 而Server服务端「收到控制帧」**恒为 0** ✗ —— **既没报错、也没日志** ✓ ⇒
+     * 只能靠"逐段排除"反推（接线 ✓、能力 ✓、时机 ✓…）**白查两轮** ✗✓。
+     *
+     * **⇒ 现在两条都说话** ✓：没会话说一句 ✓、发失败把异常打出来 ✓。
+     * ⚠️ 这与本仓反复吃过的那些是同一个病 ✓：**"stderr 黑洞"** ✓、**"查了返回值却没人读"** ✓ ——
+     * **错误吞掉的代价不是这一次，是下一次还得再查一遍** ✗✓。
+     *
+     * @return 真的排进发送队列了才 `true` ✓（没会话 = `false` ✓）——
+     *   调用方据此知道"这一下没送出去" ✓（而以前它无从知道 ✗）。
+     */
+    fun sendInput(json: String): Boolean {
+        val s = ws
+        if (s == null) {
+            // ① 没会话：说清楚是哪一种"没会话" ✓（连都没连上 vs 正在重连 ✓）
+            val msg = "屏幕通道没就绪（${if (job?.isActive == true) "正在重连" else "还没连"}）" +
+                "⇒ 这条输入丢掉了：" + json.take(80)
+            println("[acp] $msg")
+            onInputFailed?.invoke(msg)
+            return false
+        }
+        scope.launch {
+            runCatching { s.send(Frame.Text(json)) }
+                .onFailure {
+                    // ② 发失败：**把异常原样打出来** ✗✓（这是"静默丢输入"的第二个来源 ✓）
+                    val msg = "屏幕通道发送失败：${it.message ?: it::class.simpleName}" +
+                        " ⇒ 这条输入丢掉了：" + json.take(80)
+                    println("[acp] $msg")
+                    onInputFailed?.invoke(msg)
+                }
+        }
+        return true
     }
+
+    /**
+     * 输入**没能送出去**时的回调 ✓（2026-09-30 加 ✓）。
+     *
+     * 为什么要有它 ✗：上面的 `println` 只进控制台 ✓ —— 而**用户手里那台手机看不到控制台** ✓
+     *（和 `AirSession.noteDrop` 那条一模一样的理由 ✓，见它的注释 ✓）。
+     * 界面想显示"你这一下没送出去"就接这里 ✓；不接也不影响 ✓（`println` 已经保底 ✓）。
+     */
+    var onInputFailed: ((String) -> Unit)? = null
 
     private suspend fun runLoop() {
         var attempt = 0
@@ -133,10 +180,10 @@ class ScreenChannel(
             // ## 原来这里写的（**是错的** ✗✓）
             //
             // 「Server服务端会**周期性 detach** ✓（实测 `20 帧 / 4 秒` 后 ✓）」✗ ——
-            // **查过了：服务端【没有】这种周期性断开** ✓。`handleScreen()` 里那句
-            // `/screen detach` 只是 `finally` 里的清理 ✓（客户端断开、或那条 pump 结束时才打 ✓）。
+            // **查过了：Server服务端【没有】这种周期性断开** ✓。`handleScreen()` 里那句
+            // `/screen detach` 只是 `finally` 里的清理 ✓（Client客户端断开、或那条 pump 结束时才打 ✓）。
             //
-            // ## 实测到的真相 ✓（服务端自己的日志 ✓，12403 行 ✓）
+            // ## 实测到的真相 ✓（Server服务端自己的日志 ✓，12403 行 ✓）
             //
             // ```
             // /screen detach      : 26 次

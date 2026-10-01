@@ -668,7 +668,7 @@ class AirSession(
         // 原来写的是 `notifyState(READY, "已连接")` ✗，理由是"宽限期内没收到 E_AUTH 就算握手通过" ✓。
         // 而**Server服务端对正确的连接码是静默的** ✗ —— 它正在 `gate.requestApproval` 里**等人点同意** ✓
         // ⇒ **Server服务端还转着圈等人点，Client客户端先说了"已连接"** ✗✓。用户原话：
-        //   「server服务端弹窗没点，client 就显示已连接，这不对啊。client 应该是转圈等待点击同意」✓。
+        //   「serverServer服务端弹窗没点，client 就显示已连接，这不对啊。client 应该是转圈等待点击同意」✓。
         //
         // ⇒ 改成：**READY 只由"被批准了的证据"触发** ✓✓ ——
         //   · 收到 `Paired`（Server服务端明说"你被授权了" ✓）；或
@@ -686,7 +686,7 @@ class AirSession(
         //
         // **为什么会这样** ✓：`open()` 从递增世代（630 行 ✓）走到这句（681 行 ✓）**要花 1.25 秒** ——
         // 中间是 WebSocket 握手 ＋ `withTimeoutOrNull(AUTH_GRACE_MS=1 秒)` 那段等待 ✓。
-        // 而**执行端批准得快的时候，`Paired` 会在宽限期【之内】就到达** ✓ ⇒ `markAuthorized` 先跑 ✓
+        // 而**Server服务端批准得快的时候，`Paired` 会在宽限期【之内】就到达** ✓ ⇒ `markAuthorized` 先跑 ✓
         // ⇒ READY 已经正确置上了 ✓ —— **然后 `open()` 走到这里，又把它摁回 CONNECTING** ✗✗。
         //
         // ⇒ 后果：**只要那条路上没有后续的真数据（`Capabilities` 等 ✓）来"救"一次** ✓，
@@ -872,11 +872,11 @@ class AirSession(
             // **原来只有 `Capabilities` 那一处调 `markAuthorized`** ✗ ——
             // 而它上面那句注释**明明承诺**的是"用**第一条真实数据**补上这个信号" ✓。
             // 实测（探针原文 ✓）：连上 0.7 秒后**自动重连** ✗，
-            // 重连走**令牌**那条路 ⇒ 执行端**既不发 `Paired` 也不发 `Capabilities`** ✗，
+            // 重连走**令牌**那条路 ⇒ Server服务端**既不发 `Paired` 也不发 `Capabilities`** ✗，
             // 只发 `agent_state` / `pong` ✓ ⇒ **`markAuthorized` 再也不触发** ✗
             // ⇒ **界面永远停在「连接中…」** ✗✗（正是用户第 1 条说的那个现象 ✓）。
             //
-            // ⇒ 凡是"执行端主动推来的真东西"，都足以证明**它认我们、并且在对我们说话** ✓
+            // ⇒ 凡是"Server服务端主动推来的真东西"，都足以证明**它认我们、并且在对我们说话** ✓
             //   ⇒ 都可以当 READY 的证据 ✓（`markAuthorized` 幂等 ✓，多调无害 ✓）。
             is AgentState -> { markAuthorized("已连上"); onAgentState?.invoke(msg) }
             is Sessions -> { markAuthorized("已连上"); onSessions?.invoke(msg) }

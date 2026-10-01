@@ -4,7 +4,7 @@
 **连接 ⇒ 配对 ⇒ 进控制台 ⇒ 活终端（真远端 shell 输出 ＋ 中文 ＋ 颜色）⇒ 输入工具条 ⇒ 通知权限 ⇒ 画面视图**
 全部**拿到过截图证据** ✓（详见下面「已经验过什么」那节 ✓）。
 ⚠️ **还没验的** ✗：**真机没跑过** ✗；**画面视图在"真有桌面"时的内容** ✓（模拟器这条链路上，
-执行端如实报了"没有图形界面"✓ —— 那本身是设计 ✓，但"有桌面时画面对不对"还没看过 ✗）。
+Server服务端如实报了"没有图形界面"✓ —— 那本身是设计 ✓，但"有桌面时画面对不对"还没看过 ✗）。
 ⚠️ **发布** ✗：**App Store 分发卡在 Apple 开发者账号** ✓（`bundle id = com.aircontrol.client.ios.zhaoyu` ✓ 已坐实 ✓）。
 
 ## 🧭 怎么驱动它（**操作配方 —— 这些是十几轮换来的，别再重新踩** ✗✓）
@@ -17,7 +17,7 @@
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # ⚠️ 不设它连 simctl 都找不到 ✗（踩过两次 ✓）
 U=<模拟器 UDID>                                                     # 例：iPhone 17 Pro
 
-# ① 起一个【自己的】执行端（别动用户那个 8080 ✓）；它起得慢，要死等到 200 ✓
+# ① 起一个【自己的】Server服务端（别动用户那个 8080 ✓）；它起得慢，要死等到 200 ✓
 java -cp daemon/build/install/daemon/lib/* dev.aircontrol.daemon.MainKt \
      service --home /tmp/ac-ios --ws-port 18088 --pin 7788 &
 until [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18088/update)" = "200" ]; do sleep 1; done
@@ -29,7 +29,7 @@ bash scripts/seed-ios-connection.sh "$U" 127.0.0.1 18088 7788
 # ③ ⚠️⚠️ **必须重启模拟器** ✗✓ —— 光"应用没跑"不够 ✓，`cfprefsd` 还缓存着旧值 ✓（实测 ✓）
 xcrun simctl shutdown "$U"; sleep 3; xcrun simctl boot "$U"
 
-# ④ 批准循环（执行端要 y 才放行 ✓）＋ 跑测试 ✓
+# ④ 批准循环（Server服务端要 y 才放行 ✓）＋ 跑测试 ✓
 (for i in $(seq 1 400); do echo y > /tmp/ac-ios/approve; sleep 1; done &)
 cd app/iosApp && xcodebuild test -project iosApp.xcodeproj -scheme iosAppUITests \
     -destination "id=$U" -only-testing:iosAppUITests/AirControlUITests/<测试名>
@@ -41,7 +41,7 @@ cd app/iosApp && xcodebuild test -project iosApp.xcodeproj -scheme iosAppUITests
 |---|---|---|
 | **`DEVELOPER_DIR` 没设** ✗ | `xcrun: unable to find utility "simctl"` | 每条命令前 export ✓ |
 | **`cfprefsd` 缓存** ✗ | **plist 明明写对了，界面上还是旧值** ✗ | **`simctl shutdown` ＋ `boot`** ✓ |
-| **执行端起得慢** ✗ | `curl` 是 `000` 就跑测试 ⇒ **白等** ✗ | **死等到 `200` 再跑** ✓（它要等屏幕采集预热那次 20 秒超时 ✓，实测 30~100 秒 ✓）|
+| **Server服务端起得慢** ✗ | `curl` 是 `000` 就跑测试 ⇒ **白等** ✗ | **死等到 `200` 再跑** ✓（它要等屏幕采集预热那次 20 秒超时 ✓，实测 30~100 秒 ✓）|
 
 ### ⚠️⚠️ 跑完**必须**顺手看一眼崩溃报告（**这是用户提醒我才补上的** ✗✓）
 
@@ -87,7 +87,7 @@ xcrun xcresulttool export attachments --path "$R" --output-path /tmp/att
 
 **问题** ✗：这台机器上**没有 `Simulator.app`** ✗（Xcode 27 里没有 ✓，
 `DeviceHub.app` 实测 `window count = 0` ✓）⇒ "用鼠标点模拟器"这条路**不存在** ✗。
-而验收 iOS 客户端**恰恰要人点两下** ✗（连接要点「重新连接」✓、系统确认要点「打开」✓）。
+而验收 iOS Client客户端**恰恰要人点两下** ✗（连接要点「重新连接」✓、系统确认要点「打开」✓）。
 
 **解法** ✓✓：**XCUITest** —— 它在模拟器**内部**发触摸事件 ✓，**不需要任何窗口** ✓。
 
@@ -133,7 +133,7 @@ app.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.19)).tap()
 
 ### 🎉 用它验到的**真结果**（2026-09-30 ✓✓✓）
 
-**iOS 客户端的全链路，第一次被端到端验通** ✓✓ —— 而且**全程自动化** ✓：
+**iOS Client客户端的全链路，第一次被端到端验通** ✓✓ —— 而且**全程自动化** ✓：
 
 ```
 [daemon] ⚠️ 有设备想接进来：「iPhone (iOS)」（来自 localhost）
@@ -149,7 +149,7 @@ app.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.19)).tap()
 ### ⚠️ 两个踩过的坑（都记下来 ✓）
 
 1. **坐标必须现量** ✗✓：第一版我按**别处**的截图估成 `(0.53, 0.19)` ✓ ——
-   **实测点空了**（执行端一条日志都没有 ✓）。按当前截图量成 `(0.615, 0.128)` 才中 ✓。
+   **实测点空了**（Server服务端一条日志都没有 ✓）。按当前截图量成 `(0.615, 0.128)` 才中 ✓。
    ⇒ **每次改布局都要重量** ✓。
 2. **批准要在测试【跑的时候】给** ✗✓：UI 测试跑完会**把应用杀掉** ✓ ⇒
    待批随之作废 ✓（实测：测试结束后再写 `approve`，`已授权` 一直是 0 ✗）。

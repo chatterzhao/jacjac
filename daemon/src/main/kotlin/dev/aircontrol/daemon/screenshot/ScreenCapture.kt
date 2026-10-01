@@ -113,7 +113,7 @@ object ScreenCapture {
             //   at ScreenCapture.warmUp(ScreenCapture.kt:103)   ← 就是这一行 ✗
             //   at MainKt.main(Main.kt:4350)
             // ```
-            // ⇒ **采集预热一旦不返回，`main()` 就永远卡住** ✗ ⇒ **整个执行端起不来** ✓
+            // ⇒ **采集预热一旦不返回，`main()` 就永远卡住** ✗ ⇒ **整个Server服务端起不来** ✓
             //（不是"屏幕功能坏"，是**连带终端、命令、审批全都用不了** ✗✗）。
             //
             // ⚠️ 而**同一份代码别处早就学会兜这个了** ✓ —— 日志里那句
@@ -121,7 +121,7 @@ object ScreenCapture {
             //
             // ⇒ 改成**带超时** ✓：超时就当"采集不可用" ✓ ——
             //   和上面那条 headless 分支**同一个处理方式** ✓（说清楚原因、别的功能照常 ✓）。
-            //   宁可屏幕功能不可用，也不能让执行端起不来 ✓。
+            //   宁可屏幕功能不可用，也不能让Server服务端起不来 ✓。
             val t0 = System.nanoTime()
             runCatching { f.get(20, java.util.concurrent.TimeUnit.SECONDS) }
                 .onSuccess {

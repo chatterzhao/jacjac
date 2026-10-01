@@ -32,7 +32,7 @@ aircontrol-daemon (Java, port 18080)
     ├── GDI 屏幕捕获循环 (5fps, 产生 GDI #1~#N 日志)
     ├── spawn PowerShell 控制台
     ├── spawn conhost 控制台窗口
-    └── 每次客户端连接 → ensureSession() → 可能创建新 tmux 会话
+    └── 每次Client客户端连接 → ensureSession() → 可能创建新 tmux 会话
 ```
 
 ### 2.2 psmux 已知进程泄漏 Bug
@@ -52,9 +52,9 @@ aircontrol-daemon (Java, port 18080)
 - **问题**: 当 pane 的 shell 自己退出时（`try_wait()==Some`，`remain_on_exit=false`），pane 被丢弃但**只关闭了 ConPTY**。shell 的后台子进程（grandchildren）泄漏，因为 `kill_process_tree` 在这个路径上从未被调用。
 - **影响**: 每次 shell 退出都留下孤儿进程。
 
-#### Bug D: 幽灵客户端泄漏（已修复，PR #435）
-- **问题**: 客户端断线时，如果只有 writer 线程检测到断开（reader 线程没检测到），`ClientInfo` 永远不会被从 `client_registry` 中移除。`attached_clients` 计数器可能被过度递减。
-- **影响**: 断线后客户端记录堆积，`list-clients` 显示虚假的已连接客户端。
+#### Bug D: 幽灵Client客户端泄漏（已修复，PR #435）
+- **问题**: Client客户端断线时，如果只有 writer 线程检测到断开（reader 线程没检测到），`ClientInfo` 永远不会被从 `client_registry` 中移除。`attached_clients` 计数器可能被过度递减。
+- **影响**: 断线后Client客户端记录堆积，`list-clients` 显示虚假的已连接Client客户端。
 
 #### Bug E: 无限进程生成（已修复，PR #460）
 - **问题**: `status-interval` hook 使用 `-ga`（append）标志时，每次配置重载都会**追加**一个新的 handler 副本，而不是替换。`tmuxpanel` 冻结时反复 "Configuration reloaded"，handler 列表无限增长，每次 tick 触发**所有**已累积的 handler 同时启动 `pwsh.exe`。
@@ -85,18 +85,18 @@ fun ensureSession() {
 
 **问题**:
 1. `createSession()` 方法（第 184 行）每次调用都创建一个新 tmux 会话，但**没有对应的 `kill-session` 清理逻辑**
-2. 多个客户端连接时，每个连接的 `handleClient()` 都会调用 `tmux.ensureSession()`（第 741 行）
+2. 多个Client客户端连接时，每个连接的 `handleClient()` 都会调用 `tmux.ensureSession()`（第 741 行）
 3. `switchTo()` 创建新会话后，旧会话**不被杀死**
 4. 没有最大会话数限制，没有过期会话回收机制
 
-### 3.2 `DaemonServer.kt` — 客户端连接无上限节流
+### 3.2 `DaemonServer.kt` — Client客户端连接无上限节流
 
 ```kotlin
 // 第 703 行
 if (clients.size >= MAX_CLIENTS) { ... }
 ```
 
-`MAX_CLIENTS = 8`，但每个客户端连接都会触发 `ensureSession()` + `pushLoop()` + `watchLoop()`。`watchLoop()` 每 2 秒探测一次接入层，`pushLoop()` 每 300ms 推画面。
+`MAX_CLIENTS = 8`，但每个Client客户端连接都会触发 `ensureSession()` + `pushLoop()` + `watchLoop()`。`watchLoop()` 每 2 秒探测一次接入层，`pushLoop()` 每 300ms 推画面。
 
 **问题**: 虽然有 8 个连接上限，但实际观察到的连接数远超此限（可能是旧连接没被正确清理）。
 
@@ -138,7 +138,7 @@ fun tmuxAttachCommand(sessionName: String): List<String> =
 ### 4.1 进程泄漏链
 
 ```
-1. 客户端连接 → handleClient() → ensureSession() → tmux new-session
+1. Client客户端连接 → handleClient() → ensureSession() → tmux new-session
 2. 旧会话不被 kill → tmux server 累积
 3. 每个会话关联 PowerShell + conhost
 4. GDI 截图循环 5fps 持续消耗 CPU
@@ -154,7 +154,7 @@ fun tmuxAttachCommand(sessionName: String): List<String> =
 | 暖服务器生成竞赛 (#444) | 并发 spawn 产生孤儿进程 | 已修复 |
 | TerminateProcess 反转 (#445) | 杀进程操作失败 | 已修复 |
 | 退出进程树孤儿 (#445) | shell 退出后子进程泄漏 | 已修复 |
-| 幽灵客户端 (#434/#435) | 断线后记录堆积 | 已修复 |
+| 幽灵Client客户端 (#434/#435) | 断线后记录堆积 | 已修复 |
 | 无限进程生成 (#459/#460) | hook 叠加导致 spawn 风暴 | 已修复 |
 | 孤儿回收器误杀 (#510) | 跨 namespace 杀进程 | 已修复 |
 
@@ -163,7 +163,7 @@ fun tmuxAttachCommand(sessionName: String): List<String> =
 | 问题 | 严重度 | 说明 |
 |------|--------|------|
 | tmux 会话无清理 | **高** | `createSession`/`ensureSession` 只建不杀 |
-| 多客户端并发 ensureSession | **高** | Windows 上 psmux 首次启动慢，卡住事件循环 |
+| 多Client客户端并发 ensureSession | **高** | Windows 上 psmux 首次启动慢，卡住事件循环 |
 | GDI 捕获循环持续运行 | **中** | 5fps 无暂停机制 |
 | `refreshAvailability` 高频调用 | **中** | 每 300ms 问 `tmux -V`，实测注释自己承认是"拒绝服务" |
 | 多个 Java daemon 实例 | **中** | 观察到 6 个 java.exe，说明服务被重复启动 |
@@ -217,7 +217,7 @@ fun ensureSession() {
 
 #### 修复 3: 添加 GDI 采集暂停机制
 ```kotlin
-// 当没有客户端连接时，停止 GDI 采集循环
+// 当没有Client客户端连接时，停止 GDI 采集循环
 if (clients.isEmpty()) {
     // 暂停 captureExecutor
 }
@@ -242,6 +242,6 @@ if (clients.isEmpty()) {
 1. **psmux 本身的多个进程管理 bug**（已在新版本修复，但本项目仍使用 v3.3.8）
 2. **aircontrol daemon 缺少 tmux 会话的生命周期管理**（只创建不销毁）
 3. **多个 daemon 实例同时运行**（观察到 6 个 java.exe），互相竞争资源
-4. **GDI 截图循环 5fps 无暂停机制**，即使没有客户端也在持续消耗 CPU
+4. **GDI 截图循环 5fps 无暂停机制**，即使没有Client客户端也在持续消耗 CPU
 
-这些 bug 的组合效果就是：每来一个客户端连接就创建一组新进程（tmux + PowerShell + conhost），旧进程不清理，GDI 循环持续跑，最终 400+ 进程把系统拖死。
+这些 bug 的组合效果就是：每来一个Client客户端连接就创建一组新进程（tmux + PowerShell + conhost），旧进程不清理，GDI 循环持续跑，最终 400+ 进程把系统拖死。

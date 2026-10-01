@@ -168,14 +168,14 @@ class ApprovalRoundTripTest {
             val collector = collectMessages(session)
             try {
                 session.connect()
-                // ⚠️⚠️ **必须等执行端真的把这台"手机"登记进 `clients` 再打钩子** ✗✓（2026-09-30 修 ✓）
+                // ⚠️⚠️ **必须等Server服务端真的把这台"手机"登记进 `clients` 再打钩子** ✗✓（2026-09-30 修 ✓）
                 //
                 // 根因（读 `handleHookRequest` 坐实 ✓）：它开头就是
                 // `if (clients.isEmpty()) { respondText(HOOK_DEFER); return }` ✓ ——
                 // **没有手机在线就把审批交还 CLI，根本不会推 `ApprovalRequest`** ✓。
                 //
                 // 而 `session.connect()` **只等 1 秒宽限期**（`AUTH_GRACE_MS` ✓），
-                // **不等 `Paired`** ✗ ⇒ 它返回时执行端可能**还在配对审批里** ✓
+                // **不等 `Paired`** ✗ ⇒ 它返回时Server服务端可能**还在配对审批里** ✓
                 //（`clients.add` 排在 `authenticate()` **之后** ✓）⇒
                 // 钩子抢先到达 ⇒ 看到 `clients.isEmpty()` ⇒ defer ⇒
                 // **测试再等 20 秒也等不到 `ApprovalRequest`** ✗✓（这就是那 3 条红的真相 ✓）。
@@ -294,7 +294,7 @@ class ApprovalRoundTripTest {
             val collector = collectMessages(session)
             try {
                 session.connect()
-                // ⚠️⚠️ **同上：必须等执行端真的把这台"手机"登记进 `clients`** ✗✓（2026-09-30 修 ✓）
+                // ⚠️⚠️ **同上：必须等Server服务端真的把这台"手机"登记进 `clients`** ✗✓（2026-09-30 修 ✓）
                 //   否则钩子**抢先**到达 ⇒ `handleHookRequest` 看到 `clients.isEmpty()`
                 //   ⇒ 直接 `HOOK_DEFER` 交还 CLI ⇒ **根本不推 `ApprovalRequest`** ⇒ 再等 20 秒也没用 ✓
                 //   （和另外两条是**同一个根因** ✓；那两条加了这个等待之后从 22 秒超时变成 2.2 秒通过 ✓）

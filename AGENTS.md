@@ -74,7 +74,7 @@ dist/public-repo/CHANGELOG.md              ← App「检查更新」唯一能看
 - **`Files.writeString` 不给可执行位**：拿它造「假可执行文件」的测试
   **只在 Unix 上红**（`Files.isExecutable` 恒假），**Windows 上看不出来**（已踩三次）。
 - **工具装在用户目录时（`~/.opencode/bin` / `~/.local/bin`）**，
-  被 launchd/nohup 拉起的执行端**读不到 `~/.zshrc` 里的 PATH** ⇒
+  被 launchd/nohup 拉起的Server服务端**读不到 `~/.zshrc` 里的 PATH** ⇒
   「装了却说没有」。（tmux 与 opencode 都撞过这一类。）
 - **别用正则跨行匹配 Kotlin**：它的 `=` 和值**可能分两行**。
 - **插代码前先 `repr()` 看原文**：按「层次推断」缩进，**十次错八次**。

@@ -95,7 +95,7 @@ class TerminalBufferStyleTest {
      * ⚠️ **用【真抓包】当输入** ✗✓（2026-09-30 加 ✓）—— 这条是"颜色到底能不能出来"的判据 ✓。
      *
      * 输入不是我自己编的 ✓，而是**从真机上抓下来的那一行** ✓：
-     * `tmux capture-pane -p -e -t aircontrol` ✓（执行端上报的就是它 ✓），
+     * `tmux capture-pane -p -e -t aircontrol` ✓（Server服务端上报的就是它 ✓），
      * 第 12 行的原始字节是 ↓（`python3` 读出来的 ✓）：
      *
      * ```

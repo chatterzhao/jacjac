@@ -6,7 +6,7 @@ import XCTest
  * ## 为什么需要它
  *
  * 这台机器上**没有 `Simulator.app`** ✗（Xcode 27 里没有，`DeviceHub` 也不出窗口 ✓），
- * 所以"**用鼠标点一下模拟器**"这条路根本不存在 ✗ —— 而那正是验收 iOS 客户端
+ * 所以"**用鼠标点一下模拟器**"这条路根本不存在 ✗ —— 而那正是验收 iOS Client客户端
  * 唯一缺的一环 ✓（连接要人点「重新连接」✓，系统确认要人点「打开」✓）。
  *
  * **XCUITest 是代码点屏** ✓✓：它在模拟器**内部**发触摸事件 ✓，不需要任何窗口 ✓。
@@ -63,11 +63,11 @@ final class AirControlUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.lifetime = .keepAlways
         add(shot)
-        // 这一条的**判据在界面文字上** ✗（自绘 ⇒ 读不到 ✗）⇒ 由外面的脚本读截图 + 执行端日志判 ✓。
+        // 这一条的**判据在界面文字上** ✗（自绘 ⇒ 读不到 ✗）⇒ 由外面的脚本读截图 + Server服务端日志判 ✓。
         // 测试本身只保证"点下去了、界面还在、没崩" ✓。
         XCTAssertEqual(app.state, .runningForeground, "点完之后应用必须在运行（崩了就是回归 ✗）")
         // ⚠️ **再等一会儿，让"批准之后连上终端"这件事发生** ✗✓：
-        //   批准是**外面**给的 ✓（执行端侧写 `approve` ✓），所以要留出时间 ✓。
+        //   批准是**外面**给的 ✓（Server服务端侧写 `approve` ✓），所以要留出时间 ✓。
         //   然后把画面钉下来 ✓ —— 这张图就是"连上了"的视觉证据 ✓。
         sleep(22)
         let after = XCTAttachment(screenshot: app.screenshot())
@@ -111,7 +111,7 @@ final class AirControlUITests: XCTestCase {
         // 它**不成立** ✓：应用**保存过 token 之后，一启动就自动重连** ✓，
         // 而且**在测试拍下第一张之前就已经进了控制台** ✗✓
         // ⇒ 基线**本身就是控制台** ⇒ "有没有变化"**永远是假** ✗
-        // ⇒ 那条判据**会把"一切都好"判成失败** ✗（实测：执行端 `已授权` ✓、
+        // ⇒ 那条判据**会把"一切都好"判成失败** ✗（实测：Server服务端 `已授权` ✓、
         //    终态截图明明是「已连接 · 通用终端」✓，可它报 FAILED ✗）。
         //
         // **⇒ 一个会把成功判成失败的判据，比没有判据更糟** ✗✓（它会教人忽略红灯 ✓）。
@@ -351,8 +351,8 @@ final class AirControlUITests: XCTestCase {
         add(afterConnect)
 
         // 等它走完"等 Server服务端同意 → 批准 → 进控制台"
-        //（**批准由外部循环往执行端的 approve 文件里写 y 来做** ✓ ——
-        //  ⚠️ 所以跑这条之前**必须先确认执行端在跑** ✗✓：`curl 127.0.0.1:18088/update` 得是 200 ✓，
+        //（**批准由外部循环往Server服务端的 approve 文件里写 y 来做** ✓ ——
+        //  ⚠️ 所以跑这条之前**必须先确认Server服务端在跑** ✗✓：`curl 127.0.0.1:18088/update` 得是 200 ✓，
         //  否则这里等多久都是白等 ✓ —— 上一轮就是这么白等了一次 ✓）。
         sleep(15)
         let settled = XCTAttachment(screenshot: app.screenshot())
@@ -388,7 +388,7 @@ final class AirControlUITests: XCTestCase {
         // ## 上一版错在哪 ✗（实测 ✓）
         //
         // 上一版只点了一下 `(0.308, 0.460)` ✓ —— 结果**面板收起来了，视图没切** ✗
-        //（执行端 `grep -c "/screen"` = **0** ✓ ⇒ 画面那条连接压根没建立 ✓）。
+        //（Server服务端 `grep -c "/screen"` = **0** ✓ ⇒ 画面那条连接压根没建立 ✓）。
         //
         // ## 而这一版想通了一件关键的事 ✓✓
         //
@@ -402,7 +402,7 @@ final class AirControlUITests: XCTestCase {
         // y 用上一版量到的 **0.460** ✓（那一行没动过 ✓）；x 从上一版那张截图上估的是 0.308 ✓，
         // **但估的会偏** ✗ ⇒ **就扫 0.25 / 0.31 / 0.37 / 0.43 四个点** ✓，
         // **每点一次就重开面板 ＋ 拍一张** ✓ ⇒ 哪一下中了，「7-」那一张会直接看出来 ✓
-        //（中了的话：状态行会变成「屏幕视图：开 ✓」✓，而且**执行端会出现 `/screen` 的动静** ✓）。
+        //（中了的话：状态行会变成「屏幕视图：开 ✓」✓，而且**Server服务端会出现 `/screen` 的动静** ✓）。
         //
         // ⚠️ 四个 x **互不相同** ✓ —— 万一第一下就点中了「屏幕」✓，
         //   后面那几下点的是别的 chip ✓，**不会把它又关掉** ✗✓（同一 chip 点两次才是关 ✓）。
@@ -435,7 +435,7 @@ final class AirControlUITests: XCTestCase {
         //
         // ## 为什么换 ✗
         //
-        // 前两版都在扫 **x=0.308（「屏幕」）** ✓，判据是执行端的 `/screen` ✓ ——
+        // 前两版都在扫 **x=0.308（「屏幕」）** ✓，判据是Server服务端的 `/screen` ✓ ——
         // **但那是个"远处"的判据** ✗：`/screen` 没动静，**分不清是"没点中"还是"点中了但没连"** ✗✓。
         // 而源码已经排除了后者 ✓：`:1176 vif({ ctx.showsScreen() }) { screenPane(…) }` ✓，
         // `screenPane`（`:4925`）一挂上，通道自然会开 ✓ ⇒ **`/screen` = 0 只能是"没点中"** ✓。
@@ -470,7 +470,7 @@ final class AirControlUITests: XCTestCase {
         //   （那一趟「视图」行 y≈661/1904≈0.347 ✓，「屏幕」x≈270/876≈0.308 ✓）；
         // · **等 6 秒**（原来 2 秒 ✗）—— 宁可多等 ✓，也别点移动中的面板 ✗；
         // · 点完再等 6 秒（画面那条连接要握手 ＋ 等第一帧 ✓）；
-        // · **判据照旧用执行端的 `/screen`** ✓（最硬 ✓）。
+        // · **判据照旧用Server服务端的 `/screen`** ✓（最硬 ✓）。
         //
         // ⚠️ **只点一次** ✗✓ —— 上一版扫五个点，**每多一次就多一次"点到移动面板"的机会** ✗；
         //   而这次的目标是**验证"等稳了就能点中"** ✓，**一次就够** ✓。
@@ -522,13 +522,13 @@ final class AirControlUITests: XCTestCase {
         // 24 秒前就换完了 ✓ ⇒ 点在说明块上 ✓ ⇒ 原生视图的 `hitTest:` **一次都不会被调用** ✓
         //（实测就是这样 ✓：`挂手势` 1 次、`hitTest` 0 次 ✗）。
         //
-        // ⇒ 所以**先点/拖，再截图** ✓；判据仍然是"执行端收到控制帧" ✓。
+        // ⇒ 所以**先点/拖，再截图** ✓；判据仍然是"Server服务端收到控制帧" ✓。
         // ⏱ **窗口算过了** ✓（2026-09-30 ✓）：`AirScreen` 在树上的时间是
         //     **开屏（t=0）→ `FIRST_FRAME_MS`（= 8 秒，见 `ScreenCenterHint` ✓）** ✓，
         //     之后 `screenWaited` 置位 ⇒ `screenCenterOf` 非空 ⇒ 说明块把它换掉 ✓。
         //   而通道走完 `连(一次性码) → DISCONNECTED → 连(令牌) → CONNECTING → CONNECTED`
         //     要到 **t≈2~3 秒** ✓ ⇒ **甜点区是 t≈4~6 秒** ✓：
-        //     早了 ⇒ 通道没就绪、报文发不出去 ✗（测出过一次：处理器触发了、执行端 0 条 ✓）；
+        //     早了 ⇒ 通道没就绪、报文发不出去 ✗（测出过一次：处理器触发了、Server服务端 0 条 ✓）；
         //     晚了 ⇒ 点在说明块上、`hitTest` 一次都不被调用 ✗（也测出过一次 ✓）。
         sleep(4)
         tap(dx: 0.72, dy: 0.50)                   // 点一下（触摸模式 = 点哪儿点哪儿 ✓）
@@ -538,7 +538,7 @@ final class AirControlUITests: XCTestCase {
         fromEarly.press(forDuration: 0.15, thenDragTo: toEarly)   // 拖一下（触摸模式 = 滚动 ✓）
         sleep(1)
         let earlyTouch = XCTAttachment(screenshot: app.screenshot())
-        earlyTouch.name = "6.5-刚开屏幕就点过拖过（判据在执行端日志 ✓）"
+        earlyTouch.name = "6.5-刚开屏幕就点过拖过（判据在Server服务端日志 ✓）"
         earlyTouch.lifetime = .keepAlways
         add(earlyTouch)
 
@@ -570,9 +570,9 @@ final class AirControlUITests: XCTestCase {
         // 这一轮挂上了四个识别器 ✓ —— 而**"挂上了"和"真收到了"是两件事** ✗✓，
         // 所以这里必须**真点一下、真拖一下** ✓。
         //
-        // ## 判据（**不在这个文件里，在执行端日志里** ✓✓）
+        // ## 判据（**不在这个文件里，在Server服务端日志里** ✓✓）
         //
-        // 手指真被收到 ⇒ 执行端会打：
+        // 手指真被收到 ⇒ Server服务端会打：
         //     `/screen 收到控制帧 type=click …` ／ `… type=scroll …`
         // **改之前那里什么都不会有** ✗ ⇒ 这一条是硬的 ✓。
         //
@@ -590,7 +590,7 @@ final class AirControlUITests: XCTestCase {
         sleep(3)
 
         let afterTouch = XCTAttachment(screenshot: app.screenshot())
-        afterTouch.name = "10-点过也拖过之后（判据在执行端日志里 ✓）"
+        afterTouch.name = "10-点过也拖过之后（判据在Server服务端日志里 ✓）"
         afterTouch.lifetime = .keepAlways
         add(afterTouch)
 

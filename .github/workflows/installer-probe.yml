@@ -51,7 +51,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: 构建执行端
+      - name: 构建Server服务端
         shell: bash
         run: ./gradlew :daemon:installDist --console=plain
 

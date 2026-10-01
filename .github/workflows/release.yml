@@ -4,7 +4,7 @@ name: Release
 #
 # ## 为什么构建放 CI
 #
-# 四个服务端平台的产物必须**在各自系统上**编（macOS 的原生采集 shim 只有 mac 编得出来），
+# 四个Server服务端平台的产物必须**在各自系统上**编（macOS 的原生采集 shim 只有 mac 编得出来），
 # 本地一台机器编不出来；而且 CI 构建可复现、有记录，不会出现「我本地那份和发布那份不一样」。
 #
 # ## 发布只有一份实现
@@ -15,7 +15,7 @@ name: Release
 #
 # ## 流程
 #
-#   push tag v*  →  四个服务端平台 + Android 并行构建
+#   push tag v*  →  四个Server服务端平台 + Android 并行构建
 #                →  **全部成功**（needs）才进入 publish
 #                →  下载本轮产物 → publish-public.sh → GitHub + Gitee
 #
@@ -105,7 +105,7 @@ jobs:
 
   server:
     needs: [preflight, meta]
-    name: 服务端 ${{ matrix.slug }}
+    name: Server服务端 ${{ matrix.slug }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -241,7 +241,7 @@ jobs:
 
   app-android:
     needs: [preflight, meta]
-    name: 控制端 Android
+    name: Client客户端 Android
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
