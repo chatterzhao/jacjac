@@ -27,6 +27,36 @@ final class AirControlUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
+
+        // ⚠️⚠️ **先挂一个【系统弹窗监视器** ✗✓**】**（2026-10-01 加 ✓）。
+        //
+        // ## 为什么必须 ✗
+        //
+        // 这一套测试是**按归一化坐标点**的 ✓（Kuikly 自绘 ⇒ 只能这么点 ✓）。
+        // 而 **iOS 的系统弹窗【不在 App 里** ✗**】** —— 它盖在最上面 ✓，
+        // **那一下坐标就【点在它身上** ✗✓**】**，测试里看到的是"App 忽然不在前台了" ✓
+        // （实测：`testFillNewCodeOpensEditor` 就是这么红的 ✓，
+        //   而它**只在 App【真的连上】之后**才红 ✗ —— 连不上时压根不会弹这个框 ✓）。
+        //
+        // 具体是哪个框 ✓：**「"AirControl" 想给你发送通知」** ✓ ——
+        // 那是 `AirControl` 自己的通知权限请求 ✓（`ConsolePage` 在"第一次连上"时要的 ✓），
+        // **不是 bug ✗**，是**功能正常工作的副作用** ✓。
+        //
+        // ⚠️ **`addUIInterruptionMonitor` 有个出了名的坑** ✗✓：
+        // **它【不会主动触发** ✗**】** —— 得在这之后**跟一次界面交互** ✓
+        //（`app.tap()` ✓）系统才会去问监视器 ✓。所以下面那句不是多余的 ✓。
+        addUIInterruptionMonitor(withDescription: "系统弹窗（通知权限那种）") { alert in
+            // ⚠️ **挑"继续"那一类按钮** ✓ —— 别点「不允许」✗（那会改掉被测状态 ✓）。
+            for label in ["允许", "好", "OK", "Allow", "允许通知"] {
+                let b = alert.buttons[label]
+                if b.exists {
+                    b.tap()
+                    return true
+                }
+            }
+            return false
+        }
+
         app = XCUIApplication()
         app.launch()
         // 等 Kuikly 页面把首帧画出来 ✓（自绘 ⇒ 不能用"等元素出现"✗）
