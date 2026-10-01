@@ -20,6 +20,33 @@ package dev.aircontrol.app.view
  * 传绝对像素必然错位，而且越往边角越偏。0..1 把两次缩放一起消掉 ——
  * Server服务端再按自己屏幕的尺寸换算（见 daemon 的 `HostInput`）。
  */
+/**
+ * **画面怎么放进控件** ✓✓（2026-09-30 加 ✓ —— 用户那句"看看 rustdesk 他们成熟的"逼出来的 ✓）。
+ *
+ * ## 为什么必须有"不止一种" ✗✓
+ *
+ * 实测（真机 ✓，把归一化的入参打出来 ✓）：**控件 183×361（竖窄条 ✓），远端 1280×832（横屏 ✓）**
+ * ⇒ [FIT] 下画面只占 **119 像素高（33%）** ✓ ⇒ **剩下 67% 是留白** ✓
+ * ⇒ 那 67% 里点一下**算不出坐标** ✓ ⇒ 一律不发 ✓ ⇒ **用户的原话就是"点不动"** ✓✓。
+ *
+ * ⚠️ **而那 67% 里"不发"本身是对的** ✓（见 [ScreenTap.toFrameNormalized] 里那条注释 ✓：
+ * "宁可不发，也不要在人家桌面上乱点" ✓）—— **缺的是让用户能换一种放法** ✗✓。
+ *
+ * ## 成熟客户端是三档（`original` / `shrink` / `stretch` ✓）
+ *
+ * 这一步先做两档 ✓（**够治"点不动"** ✓）：
+ * · [FIT] ＝"缩到装得下" ✓（**一直以来的行为** ✓，没变 ✓）；
+ * · [FILL] ＝"放大到铺满" ✓（**画面永远覆盖整个控件** ✓ ⇒ **没有留白 ⇒ 点点都有坐标** ✓✓）。
+ * ⚠️ **第三档"原始尺寸 1:1 ＋ 滚动"没做** ✗ —— **放大之后看不全就靠它** ✓，
+ * 见 `docs/architecture.md` 里那节 ✓。
+ */
+enum class ScreenFit {
+    /** 缩到装得下 ✓（**等比、居中、留白** ✓）。留白处点击 → 不算数 ✓。 */
+    FIT,
+
+    /** 放大到铺满 ✓（**等比、居中、超出裁掉** ✓）。**没有留白 ⇒ 点点都有坐标** ✓✓。 */
+    FILL,
+}
 object ScreenTap {
 
     /**
@@ -37,15 +64,29 @@ object ScreenTap {
         frameH: Int,
         x: Float,
         y: Float,
+        /**
+         * 画面怎么放 ✓（**默认 [ScreenFit.FIT]** ✓ —— 与加它之前的行为**逐位一致** ✓，
+         * 所以老调用方一行都不用改 ✓）。
+         */
+        fit: ScreenFit = ScreenFit.FIT,
     ): Pair<Double, Double>? {
         // 尺寸还没量出来 / 帧头坏掉：**不发**。算出来的坐标必然是垃圾，
         // 而在用户桌面上乱点的代价比"这一下没生效"大得多。
         if (viewW <= 0 || viewH <= 0 || frameW <= 0 || frameH <= 0) return null
 
-        val scale = minOf(viewW.toFloat() / frameW, viewH.toFloat() / frameH)
+        // ⭐ **两种放法，只差一个 min / max** ✓✓（2026-09-30 加 ✓ —— 见 [ScreenFit] ✓）：
+        //   · FIT  ⇒ `min` ⇒ 画面**装得下** ✓，两边（或上下）留白 ✓；
+        //   · FILL ⇒ `max` ⇒ 画面**铺满** ✓，超出被裁 ✓ ⇒ **没有留白** ✓。
+        // 其余（等比、居中）**两者相同** ✓ ⇒ 下面那几行一个都不用分叉 ✓。
+        val scale = when (fit) {
+            ScreenFit.FIT -> minOf(viewW.toFloat() / frameW, viewH.toFloat() / frameH)
+            ScreenFit.FILL -> maxOf(viewW.toFloat() / frameW, viewH.toFloat() / frameH)
+        }
         if (scale <= 0f) return null
 
-        // 与 onDraw 的布局**必须逐字对应**：等比、居中、两边留黑边。
+        // 与 onDraw 的布局**必须逐字对应**：等比、居中。
+        // ⚠️ FILL 时 `dw`/`dh` **会大于 viewW/viewH** ✓ ⇒ `left`/`top` 是**负数** ✓
+        //（画面左上角跑到控件外面去了 ✓）—— 这是对的 ✓，下面的越界判断因此永远不成立 ✓。
         val dw = frameW * scale
         val dh = frameH * scale
         val left = (viewW - dw) / 2f
