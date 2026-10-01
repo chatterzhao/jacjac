@@ -25,10 +25,24 @@ import kotlin.concurrent.Volatile
  * 没注册就直接回 null——**不崩，只是这次扫不了**。
  */
 /**
- * 通知权限的请求入口（从页面侧触发）。
+ * 通知权限的请求入口（从页面侧触发）—— **⚠️ 只有 Android 用它** ✓。
  *
- * 和 [ScanBridge] 同一个结构：**页面只说"现在可以问了"，真正去请求的是宿主 Activity**
- * —— 只有它拿得到 `requestPermissions`，而且权限这件事本来就归平台侧。
+ * ## 为什么只有 Android 需要这个"桥" ✓
+ *
+ * `requestPermissions` **要一个 `Activity`** ✓，而 Kuikly 页面回调里只拿得到
+ * Application context ✗（见本文件顶上 `ScanBridge` 那段同样的理由 ✓）。
+ * **⇒ 这是平台限制，不是我们发明的抽象** ✓ —— 和 [ScanBridge] 是同一个模式 ✓。
+ *
+ * ## ⚠️ iOS 【不走这条路】✗✓（2026-10-01 核实 ✓）
+ *
+ * iOS 那边 `UNUserNotificationCenter.requestAuthorization` **不需要 Activity** ✓
+ * ⇒ 它**直接在 `QrScan.ios.kt` 的 `actual` 里就地做** ✓（提交 `052dd0cb` ✓）。
+ *
+ * ⚠️ **以前这里的注释只写"和 ScanBridge 同一个结构"** ✗ —— 读的人会以为
+ * **两端都在用、只是 iOS 忘了注册** ✗。**那是错的** ✓：
+ * iOS **故意不注册** ✓，因为**它根本不需要** ✓。
+ * ⇒ **别再照这个思路去"给 iOS 补注册"** ✗ —— 那会是**第 4 个"搬了没接上"的镜像病**
+ *（**该在平台侧做的，又搬回桥里** ✗）。
  */
 object NotifyBridge {
     /** 由宿主 Activity 注册；没注册就什么都不做（如单测环境）。 */

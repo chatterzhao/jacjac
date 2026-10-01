@@ -579,3 +579,54 @@ y =150 起     有内容   ← ★ App 的内容 ✓
 **① 截图只用来【发现疑点】✗；② 要下结论，就用【代码 / 日志 / 逐像素量】✓ ——
 而且量的工具自己要先验一遍** ✓（**sips 那次就是"工具没验"✗**）。
 
+### ✅ **第 4 个"搬了没接上"【其实早就修好了】** ✗✓ —— 而"待修"是我自己写的过期笔记（2026-10-01 ✓）
+
+**清单里原来写着** ✗：
+> `NotifyBridge` iOS 侧【从未注册】⇒ iOS 上通知权限永远不会被请求。**待修**。
+
+**⇒ 读代码，它是假的** ✓✓：
+
+```
+app/shared/src/iosMain/.../scan/QrScan.ios.kt:49-54
+    onMainThread {
+        val opts = UNAuthorizationOptionAlert or UNAuthorizationOptionSound or
+            UNAuthorizationOptionBadge
+        UNUserNotificationCenter.currentNotificationCenter()
+            .requestAuthorizationWithOptions(opts) { _, _ -> }
+    }
+```
+**落盘它的那次提交** ✓：
+```
+052dd0cb  fix(ios): 🔴 iOS 的通知从来没请求过授权 —— 就地做实（不再转发给没人注册的 Bridge）
+```
+
+#### 而且当时**把机制问题也论证清楚了** ✓（`QrScan.ios.kt:38-43` ✓）
+
+> ⚠️ 为什么**不**改成 Kuikly 的 Module ✗✓：官方文档说得很清楚 ——
+> **纯内置类型**（我们这个）**可以直接依赖平台能力** ✓，
+> `expect/actual` **本身就是官方列出的机制之一** ✓；
+> Module 是给**要动态化**的页面用的 ✓。
+> **问题从来不是机制** ✗，而是这个 `actual` **没干活** ✗✓。
+
+**⇒ 这个判断是对的** ✓ —— 判据仍然是那条：**这段代码含 UIKit 吗？**
+`requestAuthorizationWithOptions` **含** ✓ ⇒ **它就【该】待在 iosMain ✓**，
+**而"什么时候问"（`askNotificationPermissionIfNeeded` ✓）不含任何平台类型 ⇒ 它在 commonMain ✓**。
+**分工正是对的** ✓。
+
+#### 那 `NotifyBridge` 还留着，算不算"自创的桥" ✗？
+
+**不算** ✓ —— **它和 `ScanBridge` 是同一个模式 ✓，而且 Android 上【非这样不可】** ✓：
+`requestPermissions` **要一个 `Activity`** ✓，而 Kuikly 页面回调只拿得到 Application context ✗
+（`QrScan.kt:14-25` 早就写着这条 ✓）。**⇒ 那是平台限制，不是我们发明的抽象** ✓。
+
+⚠️ **但它现在【只剩 Android 用】** ✓（全仓 `NotifyBridge.ask = …` 只有 `KuiklyRenderActivity.kt:275` 一处 ✓，
+`NotifyBridge.ask()` 只有 `QrScan.android.kt:20` 一处 ✓）—— **iOS 那一半已经不走它了** ✓。
+⇒ **注释要如实说明"这是 Android 专用"** ✓，别再让下一个人以为"两端都在用、只是 iOS 没注册" ✗。
+
+#### 📊 **这条给"笔记"这件事本身记一笔** ✗
+
+**我从 2026-10-01 起把这条写成"待修"** ✗，**然后自己信了两轮** ✓ ——
+**它和"看截图下结论"是同一个病** ✓：**把【记忆】当【证据】** ✗。
+**⇒ 规矩再加一条** ✓：**清单里的每一条，动手前先【回代码里验一遍】** ✓ ——
+**修好了的要划掉 ✓，没修的要指到具体那几行 ✓。**
+
