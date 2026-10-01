@@ -523,13 +523,20 @@ final class AirControlUITests: XCTestCase {
         //（实测就是这样 ✓：`挂手势` 1 次、`hitTest` 0 次 ✗）。
         //
         // ⇒ 所以**先点/拖，再截图** ✓；判据仍然是"执行端收到控制帧" ✓。
-        sleep(1)                                  // 只等 1 秒：让视图进树、别等说明块上位 ✓
+        // ⏱ **窗口算过了** ✓（2026-09-30 ✓）：`AirScreen` 在树上的时间是
+        //     **开屏（t=0）→ `FIRST_FRAME_MS`（= 8 秒，见 `ScreenCenterHint` ✓）** ✓，
+        //     之后 `screenWaited` 置位 ⇒ `screenCenterOf` 非空 ⇒ 说明块把它换掉 ✓。
+        //   而通道走完 `连(一次性码) → DISCONNECTED → 连(令牌) → CONNECTING → CONNECTED`
+        //     要到 **t≈2~3 秒** ✓ ⇒ **甜点区是 t≈4~6 秒** ✓：
+        //     早了 ⇒ 通道没就绪、报文发不出去 ✗（测出过一次：处理器触发了、执行端 0 条 ✓）；
+        //     晚了 ⇒ 点在说明块上、`hitTest` 一次都不被调用 ✗（也测出过一次 ✓）。
+        sleep(4)
         tap(dx: 0.72, dy: 0.50)                   // 点一下（触摸模式 = 点哪儿点哪儿 ✓）
         sleep(1)
         let fromEarly = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.45))
         let toEarly = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.62))
         fromEarly.press(forDuration: 0.15, thenDragTo: toEarly)   // 拖一下（触摸模式 = 滚动 ✓）
-        sleep(2)
+        sleep(1)
         let earlyTouch = XCTAttachment(screenshot: app.screenshot())
         earlyTouch.name = "6.5-刚开屏幕就点过拖过（判据在执行端日志 ✓）"
         earlyTouch.lifetime = .keepAlways
