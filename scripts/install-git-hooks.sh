@@ -49,4 +49,73 @@ exit 1
 HOOK_BODY
 chmod +x "$HOOK"
 echo "✅ 装好了：$HOOK"
-echo "   验证：在 main 工作区里种一个会让守卫红的改动，git push 会被挡下。"
+
+# ════════════════════════════════════════════════════════════════════
+# ⚠️⚠️ **第二条：`pre-commit` —— 「你确定要提在这条线上吗」** ✗✓
+# ════════════════════════════════════════════════════════════════════
+#
+# ## 为什么加它 ✗（**2026-10-01 ✓，而这是它第三次发生** ✗）
+#
+# **规矩早就写在 `AGENTS.md` 和手册里** ✓：「**提交前先看自己站在哪条线**」✓ ——
+# **而我【同一天踩了三次** ✗✓**】** ✓：
+#   ① 在 `feat/macos-linux` 上提交，然后 `git push develop` 报「Everything up-to-date」✗
+#   ② 又提错一次 ✗
+#   ③ **我为这件事写过一节手册之后** ✗，**当天又提在了 `feat/macos-linux` 上** ✗✓
+#
+# ⇒ **结论不是"下次记得"** ✗（**手册里早写了，还是犯** ✓）——
+#   **而是【把这件事从"记得"变成"绕不过"** ✓**】** ✓（**和 `pre-push` 同一个道理** ✓）。
+#
+# ## 判据 ✓
+#
+# **在 `main` ／ `develop` ／ `release/*` 上提【非合并提交】，就停下来问一句** ✓。
+# ⚠️ **合并提交（`Merge …`）放行** ✓ —— **那正是这几条线【该收的东西** ✓**】** ✓。
+#
+# ⚠️ **它【不判断"这个改动对不对"** ✗】** ✓ —— **它只问"你站在对的线上吗"** ✓。
+# **要绕过：`AIRCONTROL_ALLOW_DIRECT_COMMIT=1 git commit …`** ✓（**明说，而不是 `--no-verify` ✗**）——
+# **因为 `--no-verify` 会【把所有钩子一起绕掉** ✗，**包括 `pre-push` 那道网** ✗。
+PRECOMMIT="$HOOKS_DIR/pre-commit"
+cat > "$PRECOMMIT" <<'PRECOMMIT_BODY'
+#!/usr/bin/env bash
+# 由 scripts/install-git-hooks.sh 生成 —— 别手改这里，改那个脚本。
+#
+# ⚠️ **它只问一件事**：「你确定要直接提在这条线上吗」✓ —— 不判断改动内容 ✓。
+set -uo pipefail
+
+[ "${AIRCONTROL_ALLOW_DIRECT_COMMIT:-0}" = "1" ] && exit 0
+
+branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
+case "$branch" in
+    main|develop|release/*) ;;
+    *) exit 0 ;;   # 平台线／特性线：随便提 ✓
+esac
+
+# ⚠️ **合并提交放行** ✓ —— `git merge` 会走这条路 ✓（`MERGE_HEAD` 存在就是合并 ✓）。
+[ -f "$(git rev-parse --git-path MERGE_HEAD 2>/dev/null)" ] && exit 0
+[ -f "$(git rev-parse --git-path REBASE_HEAD 2>/dev/null)" ] && exit 0
+
+cat >&2 <<MSG
+
+⚠️  你正站在【${branch}】上，而这是一次【直接提交】✗。
+
+    这几条线收的是：
+      main        只收 release/* ／ hotfix/*
+      develop     只收各平台线合进来的
+      release/*   只收从 develop 合过来的
+
+    ⇒ 如果你要提的是【平台线上的活】，先切过去：
+        git checkout feat/macos-linux     （或 feat/windows）
+    ⇒ 如果你【确实知道自己在做什么】（比如改文档 ✓）：
+        AIRCONTROL_ALLOW_DIRECT_COMMIT=1 git commit …
+
+    ⚠️ 别用 --no-verify ✗ —— 那会把 pre-push 那道网【一起绕掉】✗。
+
+MSG
+exit 1
+PRECOMMIT_BODY
+chmod +x "$PRECOMMIT"
+echo "✅ 装好了：$PRECOMMIT"
+
+echo "   验证："
+echo "     pre-push   —— 在 main 工作区里种一个会让守卫红的改动，git push 会被挡下。"
+echo "     pre-commit —— 在 develop 上直接 git commit 会被挡下；"
+echo "                   用 AIRCONTROL_ALLOW_DIRECT_COMMIT=1 才放行。"
