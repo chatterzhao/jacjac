@@ -77,6 +77,33 @@ final class AirControlUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground, "连上之后也不许崩 ✗")
     }
 
+    /**
+     * **把当前这一屏存成文件** ✓✓（2026-10-01 加 ✓）。
+     *
+     * ## 为什么不用 XCTAttachment
+     *
+     * 附件在 `xcresult` 里 ✓，而**这台机器上取不出来** ✗ ——
+     * `xcrun xcresulttool` 连子命令都找不到 ✓（试过两次 ✓）。
+     * ⇒ **直接写到盘上** ✓，外面 `read_image` 一看就有 ✓。
+     *
+     * ⚠️ **这正是"用一遍所有功能"缺的那一环** ✗✓：
+     * 以前测试只`断言`不`留图` ✓，于是"界面到底长什么样、好不好用"**根本没人看过** ✗ ——
+     * 而这一轮要做的恰恰是**看着它找不好用的地方** ✓。
+     */
+    @discardableResult
+    private func dump(_ name: String) -> XCUIScreenshot {
+        let shot = app.screenshot()
+        let att = XCTAttachment(screenshot: shot)
+        att.name = name
+        att.lifetime = .keepAlways
+        add(att)
+        let safe = name.replacingOccurrences(of: "/", with: "-")
+        try? shot.pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/ios-ui-\(safe).png"))
+        NSLog("[AirControlUITests] /tmp/ios-ui-\(safe).png")
+        return shot
+    }
+
+
     /// 按**归一化坐标**点一下 ✓（Kuikly 自绘界面唯一的点法 ✓）。
     private func tap(dx: CGFloat, dy: CGFloat) {
         let c = app.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
@@ -313,6 +340,7 @@ final class AirControlUITests: XCTestCase {
 
         tap(dx: 0.632, dy: 0.201)          // 「填新码」（坐标同上一条，已量过 ✓）
         sleep(3)
+        dump("10-点了填新码")
 
         let afterTap = XCTAttachment(screenshot: app.screenshot())
         afterTap.name = "1-点完填新码"
@@ -323,6 +351,7 @@ final class AirControlUITests: XCTestCase {
         //   滚多少合适等看到之后再定 ✓（Kuikly 页面在手势上就是一个整块 ✓）。
         app.swipeUp()
         sleep(2)
+        dump("11-往下滚一次")
         let scrolled1 = XCTAttachment(screenshot: app.screenshot())
         scrolled1.name = "2-往下滚一次（表单在这一屏 ✓）"
         scrolled1.lifetime = .keepAlways
@@ -345,6 +374,7 @@ final class AirControlUITests: XCTestCase {
         // ⚠️ 别点成同屏的「取消」（y≈0.406 ✓）。
         tap(dx: 0.500, dy: 0.345)          // 「连接并保存」
         sleep(4)
+        dump("12-点了连接并保存")
         let afterConnect = XCTAttachment(screenshot: app.screenshot())
         afterConnect.name = "3-点了连接并保存之后"
         afterConnect.lifetime = .keepAlways
@@ -355,6 +385,7 @@ final class AirControlUITests: XCTestCase {
         //  ⚠️ 所以跑这条之前**必须先确认Server服务端在跑** ✗✓：`curl 127.0.0.1:18088/update` 得是 200 ✓，
         //  否则这里等多久都是白等 ✓ —— 上一轮就是这么白等了一次 ✓）。
         sleep(15)
+        dump("13-等完之后（到没到控制台）")
         let settled = XCTAttachment(screenshot: app.screenshot())
         settled.name = "4-等完之后（到没到控制台，看这张 ✓）"
         settled.lifetime = .keepAlways
@@ -378,6 +409,7 @@ final class AirControlUITests: XCTestCase {
         // 右上角「… 控制」中心 **x≈727/876≈0.83、y≈215/1904≈0.113** ✓。
         tap(dx: 0.830, dy: 0.113)          // 「控制」
         sleep(3)
+        dump("14-点开控制面板")
         let controlsShot = app.screenshot()
         let controls = XCTAttachment(screenshot: controlsShot)
         controls.name = "5-点开「控制」之后（量「屏幕」chip 的坐标就看这张 ✓）"

@@ -5243,6 +5243,27 @@ private fun ViewContainer<*, *>.screenView(
             flex(1f)
             marginTop(8f)
             marginRight(if (gapRight) 6f else 0f)
+            // ⚠️⚠️ **画质三根杠杆必须排在连接参数【前面】** ✗✓（2026-10-01 实测抓到 ✓）
+            //
+            // ## 为什么（这不是洁癖，是真 bug ✓）
+            //
+            // 原生那一侧是**按属性到达的顺序建通道**的 ✓：`host`/`port`/`pin`/`deviceId`/`token`
+            // 一到齐就 `p_maybeConnect()` ✓ —— 而建通道那一刻**读的就是这三根杠杆的当前值** ✓。
+            // ⇒ 原来它们排在 `token` **后面** ✗ ⇒ **建通道时读到的还是默认值** ✗
+            //   ⇒ **iOS 上三档全都不生效** ✓（实测日志：`maxWidth=1280 maxFps=5 quality=normal` ✓
+            //   —— 那是硬编码的默认值，不是任何一档 ✓）。
+            // ⚠️ Android 那侧恰好是在建通道**之后**才读 ✓ ⇒ **只有 iOS 中招** ✗✓
+            //   （**同一份共有层、两端表现不同** ✓ —— 这种最难查 ✓）。
+            // ⇒ **把顺序摆正，两端一起对** ✓✓（**这就是"能共用就共用"的价值** ✓）。
+            //
+            // ⭐ 顺带一条：**三个杠杆全从共有层那张表来** ✓✓（`ScreenQualityLevel.levers` ✓）——
+            //   ⚠️ **这里不许写字面量** ✗：写歪一个数字的表现是"某一档静默失效" ✓
+            //   （服务端会夹 ✓，而界面还写着那一档的名字 ✗），且**单测钉不住** ✓。
+            //   ⇒ 单测里那条"三档的杠杆都落在服务端认的范围内"测的正是这张表 ✓。
+            val levers = level.levers()
+            maxWidth(levers.maxWidth)
+            maxFps(levers.maxFps)
+            quality(levers.quality)
             host(ctx.activeHost)
             port(ctx.activePort)
             pin(ctx.activePin)
@@ -5264,14 +5285,6 @@ private fun ViewContainer<*, *>.screenView(
             // ⚠️ **滚动手势还没做** ✗ ⇒ 现在恒为 0 ✓，见 `screenOffX` 的注释 ✓）。
             offX(ctx.screenOffX)
             offY(ctx.screenOffY)
-            // ⭐ **三个杠杆全从共有层那张表来** ✓✓（`ScreenQualityLevel.levers` ✓）——
-            //   ⚠️ **这里不许写字面量** ✗：写歪一个数字的表现是"某一档静默失效" ✓
-            //   （服务端会夹 ✓，而界面还写着那一档的名字 ✗），且**单测钉不住** ✓。
-            //   ⇒ 单测里那条"三档的杠杆都落在服务端认的范围内"测的正是这张表 ✓。
-            val levers = level.levers()
-            maxWidth(levers.maxWidth)
-            maxFps(levers.maxFps)
-            quality(levers.quality)
         }
         // 拿住控件引用：缺「辅助功能」时要请它去**Server服务端**打开那一页设置
         // （开关在那台电脑上，手机这边做什么都没用）。做法同 `terminalRef`。
