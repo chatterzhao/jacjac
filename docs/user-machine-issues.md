@@ -246,3 +246,48 @@ AIRCONTROL_SKIP_ARTIFACT_FRESH=1 bash scripts/check-all.sh
 
 **⇒ 那条注释是对的 ✓，而我没先读它 ✗** —— **又一次"没读文档就动手"** ✓。
 
+
+## ⚠️ 这台机器上**没有 `Simulator.app`** ⇒ 模拟器**只能无头跑** ✗✓（2026-10-01 实测 ✓）
+
+### 现象 ✓
+
+```bash
+ls -d /Applications/Xcode.app                                   # 在 ✓
+ls /Applications/Xcode.app/Contents/Developer/Applications/     # No such file or directory ✗
+find /Applications/Xcode.app/Contents/Developer -maxdepth 3 -name "Simulator.app"   # 空 ✗
+open -a Simulator                                               # Unable to find application named 'Simulator' ✗
+pgrep -fl Simulator.app                                         # 没有 ✗
+```
+
+**⇒ 后果分两层 ✓：**
+
+1. **能跑 ✓** —— `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 一给 ✓，
+   `xcrun simctl` ✓ 和 `xcodebuild test` ✓ **都正常**（实测 ✓：5 条 UI 测试 `** TEST SUCCEEDED **` ✓）。
+   **截图也能拍 ✓**（`xcrun simctl io <udid> screenshot x.png` ✓ —— **它不需要窗口** ✓）。
+2. **不能"用手操作"** ✗ —— **没有窗口 ⇒ 没有真键盘/真鼠标 ⇒ 敲不进字** ✗✓。
+
+### 为什么这条值得单记一笔 ✗
+
+**它把"在模拟器上真的走一遍用户路径"卡在了一个很具体的地方** ✓：
+
+```
+Kuikly 自绘  ⇒  XCUITest 里 app.buttons.count == 0（没有元素树）
+             ⇒  唯一的输入手段是【归一化坐标点击】✓
+             ⇒  而"打字"这一件事【连 XCUITest 都做不到】✗
+                （AirControlUITests.swift:763 实测记着：
+                 app.typeText("192.0.2.1") ⇒
+                 Failed to synthesize event: Neither element nor any descendant has keyboard focus ✗）
+             ⇒  本来还剩"用 cua 给模拟器窗口敲真键盘"这条路 ✓
+             ⇒  ⚠️ 而**没有 Simulator.app ⇒ 这条路也没有了** ✗✓
+```
+
+**⇒ 所以在这台机器上 ✓，「iOS 端真的连上一台活的服务端」这件事
+【只能绕开界面】✓** —— 两条已知的路 ✓：
+
+| 路 | 怎么做 | 状态 |
+|---|---|---|
+| **种配置** | `bash scripts/seed-ios-connection.sh <udid> <host> <port> <pin>` ✓ | ✅ **实测通 ✓**（界面如实地显示「连接码已失效，请修改后连接」✓ —— 那是对的 ✓） |
+| **种令牌** | 往同一份 plist 里写 `token:<host>:<port>` ✓ | ⚠️ **还没走通** ✗（令牌要真配对过才有 ✓；`acws.py` 拿旧 pin 连会被判「码不对」✓） |
+
+⚠️ **别把第 1 条当成"连上了"** ✗✓ —— 它只证明**配置能读到、界面如实说话** ✓，
+**离"真的连上"还差一个有效令牌** ✓。
