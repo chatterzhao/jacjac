@@ -310,9 +310,37 @@ class PairingGate(
                     //   Server服务端窗口那边发现有待批请求就弹一个显眼的框 ✓，用户点完写 `approve` 文件 ✓
                     //   （那条路Server服务端本来就在轮询 ✓）。
                     //   **这一块是下一轮的正事** ✓，本轮只把顺序修对 + 把这个结论钉在这儿 ✗（免得下次又以为"改了顺序就好了"✓）。
+                    // ⚠️⚠️ **`alwaysOnTop` 只亮几秒，不许常驻** ✗✓（2026-10-01 修 ✓，用户第二次报 ✓）。
+                    //
+                    // 用户原话（第二次）：「**弹窗同意还会在所有窗口最前面**」✓。
+                    //
+                    // 读代码坐实：上一相为了治"躲在别的窗口后面"✗，把 `isAlwaysOnTop` 设成 **true 并且
+                    // 再也没关过** ✗ ⇒ 从"够不着"变成了"**甩不掉**"✗ ——
+                    // 它会把**别的 App 的窗口**也一起压住 ✓，直到 60 秒超时或用户点掉为止 ✓。
+                    //
+                    // ⇒ 拆成两件事 ✓：
+                    //   · **要"看得见"** ✓ ⇒ 设 true ＋ `toFront()` ✓ —— 那一瞬间它一定在最前 ✓。
+                    //   · **不要"一直压着"** ✗ ⇒ **几秒后自己放掉** ✓ —— 之后它就是个普通窗口 ✓，
+                    //     用户切到别的 App 就能盖住它 ✓，但它**还在那儿等着** ✓（不会因此消失 ✗）。
+                    //
+                    // ⚠️ **为什么是"几秒"而不是"立刻放掉"** ✗✓：`toFront()` 生效需要一个可见的窗口 ✓，
+                    //   而人眼要**几百毫秒**才反应过来 ✓ ⇒ 太短等于没抢 ✓（就退回上一相那个病 ✗）。
+                    //
+                    // ⚠️⚠️ **这只是止血 ✓，不是正解** ✗ —— 正解是 `AdminWindow.kt:841` 那段注释写的
+                    //   **"由能到前台的那个进程来问"** ✓（那边**已经建好了** ✓：`checkPendingApproval()` ✓）。
+                    //   真正要做的下一件事：**把这个 JDialog 整个退休** ✗，`askByDialog` 只留
+                    //   「写 `pending-approval` 标记 ＋ 抬 AdminWindow」✓ —— **本轮不动它**，
+                    //   因为那是结构性改动 ✓，得单独一轮做 + 单独验 ✓。
                     runCatching { d.isAlwaysOnTop = true }
                     runCatching { d.toFront() }
                     runCatching { d.requestFocus() }
+                    // ⭐ **几秒后放掉"永远在最前"** ✓ —— 见上面那段（**别删这一句** ✗）。
+                    runCatching {
+                        javax.swing.Timer(ALWAYS_ON_TOP_MS) { e ->
+                            runCatching { (e.source as? javax.swing.Timer)?.stop() }
+                            runCatching { d.isAlwaysOnTop = false }
+                        }.apply { isRepeats = false; start() }
+                    }
                     dialog = d
                 }
             }
@@ -325,6 +353,14 @@ class PairingGate(
                 dialog = null
             }
         }
+
+        /**
+         * 「抢前台」亮多久 ✓（毫秒 ✓）—— 见 [askByDialog] 里那段注释 ✓。
+         *
+         * 3 秒：够人眼从**别的 App** 上把注意力挪过来 ✓，又不至于让人**没法把它盖住** ✗。
+         * ⚠️ **不要调到几百毫秒** ✗ —— 那就等于没抢 ✓（退回"躲在别的窗口后面"那个病 ✗）。
+         */
+        private const val ALWAYS_ON_TOP_MS = 3000
 
         /** 只留一个 ✓（用户要求"不要有很多个" ✓）—— 见 [askByDialog] 的注释 ✓。 */
         @Volatile
