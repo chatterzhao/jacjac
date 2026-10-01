@@ -37,6 +37,8 @@ enum class AgentIntegration(
         host = localHostName(),
         desktop = hasDesktop(),
         screenBlank = dev.aircontrol.daemon.screenshot.ScreenCapture.blankDetected,
+        // ⭐ 配上"为什么" ✓（2026-10-01 加 ✓）—— 见 Capabilities.screenBlankReason 的注释 ✓。
+        screenBlankReason = dev.aircontrol.daemon.screenshot.ScreenCapture.blankReason,
         tmux = hasTmux(),
     )
 

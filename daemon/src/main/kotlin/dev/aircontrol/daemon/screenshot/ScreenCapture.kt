@@ -43,6 +43,58 @@ object ScreenCapture {
     var blankDetected: Boolean = false
         private set
 
+    /**
+     * ⭐ **采不到画面的【原因】** ✓✓（2026-10-01 加 ✓）—— 空串 = 采得到，或还没探出来。
+     *
+     * ## 为什么非要有它 ✗✓
+     *
+     * 原来只有 `blankDetected` 一个布尔 ✗ ⇒ **界面上那句话只能靠猜** ✓ ——
+     * 而它猜的是「**多半跑在服务/SSH 会话里**」✓。
+     * ⚠️ **实测打脸** ✓（2026-10-01 ✓）：这台机器**根本没跑在 SSH 里** ✓，
+     * **是屏幕【锁着】** ✓（`ioreg` 里 `IOConsoleLocked=true` ✓）——
+     * 而用户看到的是"你去查 SSH 吧" ✗ ⇒ **被带偏** ✓（**解锁就好了 ✓，跟 SSH 一点关系没有** ✗）。
+     *
+     * ⇒ **布尔不够，得有原因** ✓。取值（**这几个字符串是【线上约定】** ✓，两端都得认 ✓）：
+     *   · `""`           —— 没这个问题（或者还没探 ✓）
+     *   · `"locked"`     —— **屏幕锁着** ✓（macOS ✓：`IOConsoleLocked` ✓）⇒ **解锁就能看** ✓
+     *   · `"no-session"` —— **没有图形会话** ✓（SSH / 服务 / 会话 0 ✓）
+     *   · `"unknown"`    —— **采到纯色，但说不清为什么** ✓（**不许硬猜** ✗）
+     *
+     * ⚠️ **`"unknown"` 必须留着** ✗✓：探不出来时说"不知道" ✓，
+     * 比**编一个像模像样的原因**强 ✓（这一条就是上面那个教训换来的 ✓）。
+     */
+    @Volatile
+    var blankReason: String = ""
+        private set
+
+    /**
+     * **采到纯色时，探一探到底为什么** ✓（2026-10-01 加 ✓）。
+     *
+     * ## macOS 上怎么判"锁屏" ✓（**实测出来的，不是猜的** ✓）
+     *
+     * `ioreg -n Root -d1 -a` 的输出里有一行：
+     * ```
+     * <key>IOConsoleLocked</key><true/>      ← 锁着
+     * <key>IOConsoleLocked</key><false/>     ← 没锁（实测就是这种 ✓）
+     * ```
+     * ⚠️ **必须带 `-a`（XML）** ✗✓：**纯文本形式里【没有】这个键** ✓（实测比过 ✓）——
+     * 而 XML 这一份**又稳又好认** ✓ ⇒ 不引 plist 库 ✓，直接找那个模式 ✓。
+     *
+     * ⚠️ **探不出来就回 `"unknown"`** ✗✓ —— **绝不硬猜** ✓
+     * （这一条是拿"锁屏被说成 SSH"那个教训换来的 ✓）。
+     */
+    private fun probeBlankReason(): String = runCatching {
+        val pb = ProcessBuilder("ioreg", "-n", "Root", "-d1", "-a")
+        pb.redirectErrorStream(true)
+        val out = pb.start().inputStream.bufferedReader().use { it.readText() }
+            .replace("\n", "").replace("\t", "")
+        when {
+            out.contains("<key>IOConsoleLocked</key><true/>") -> "locked"
+            out.contains("<key>IOConsoleLocked</key><false/>") -> "no-session"
+            else -> "unknown"
+        }
+    }.getOrElse { "unknown" }
+
     fun warmUp() {
         CompletableFuture.runAsync {
             runCatching {
@@ -65,9 +117,21 @@ object ScreenCapture {
                     img.getRGB(0, 0, img.width, img.height, px, 0, img.width)
                     if (FrameHeuristic.isFlat(px)) {
                         blankDetected = true
-                        System.err.println("[daemon] 屏幕自检：采到的是**整幅同色**（多半是跑在服务/SSH 会话里）")
-                        System.err.println("[daemon]   手机上的「屏幕」视图会提示这一点，而不是给一块黑；")
-                        System.err.println("[daemon]   想看到真画面：在**那台机器的桌面上**直接启动本程序。")
+                        blankReason = probeBlankReason()
+                        when (blankReason) {
+                            "locked" -> {
+                                System.err.println("[daemon] 屏幕自检：采到的是**整幅同色** —— 因为**屏幕锁着** ✓（IOConsoleLocked=true ✓）")
+                                System.err.println("[daemon]   ⇒ **解锁那台电脑就能看到画面** ✓（跟 SSH / 服务会话无关 ✓）。")
+                            }
+                            "no-session" -> {
+                                System.err.println("[daemon] 屏幕自检：采到的是**整幅同色** —— 这台机器**没有图形会话** ✓（SSH / 服务里跑的 ✓）")
+                                System.err.println("[daemon]   ⇒ 想看到画面：在**那台机器的桌面上**直接启动本程序 ✓。")
+                            }
+                            else -> {
+                                System.err.println("[daemon] 屏幕自检：采到的是**整幅同色**，但**说不清为什么** ✓（不硬猜 ✗）")
+                                System.err.println("[daemon]   ⇒ 手机上的「屏幕」视图会**只报「看不到画面」** ✓，不会编一个原因 ✓。")
+                            }
+                        }
                     } else {
                         System.err.println("[daemon] 屏幕自检：采到的是真画面 ✓（${img.width}×${img.height}）")
                     }
