@@ -85,11 +85,11 @@ class ScreenBlankNoticeTest {
                 val all = n.title + n.body + n.hint
                 assertFalse(
                     all.contains("多半"),
-                    "「多半是…」正是那条**没根据的断言** ✗（实测就是它把人带偏的 ✓）：$all",
+                    "「多半是…」正是那条没根据的断言 ✗（实测就是它把人带偏的 ✓）：$all",
                 )
                 assertTrue(
                     all.contains("说不清") || all.contains("没有东西可采") || all.contains("看不出"),
-                    "认不出来就得**承认认不出来** ✓：$all",
+                    "认不出来就得承认认不出来 ✓：$all",
                 )
                 // ⚠️ 但**下一步还是得给** ✓（"不知道"不等于"什么都不说" ✓）。
                 assertTrue(n.hint.isNotBlank(), "即使说不清，也要给一句可试的下一步 ✓")

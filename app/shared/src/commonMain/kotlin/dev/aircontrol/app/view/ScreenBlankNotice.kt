@@ -75,20 +75,20 @@ fun screenBlankNotice(kind: ScreenBlankPane, reason: String): ScreenBlankNotice 
         title = if (kind == ScreenBlankPane.SHOT) "屏幕锁着，截出来是空的" else "屏幕锁着，看不到画面",
         // ⚠️ **必须点明"跟 SSH / 服务会话无关"** ✗✓ ——
         //   因为**上一版就是这么误导人的** ✓，而那句话可能还在用户脑子里 ✓。
-        body = "那台电脑**屏幕锁着** —— 锁屏时采不到桌面（跟 SSH / 服务会话**无关**）。",
+        body = "那台电脑屏幕锁着 —— 锁屏时采不到桌面（跟 SSH / 服务会话无关）。",
         hint = "解锁那台电脑，画面就出来了",
     )
     ScreenBlankReason.NO_SESSION -> ScreenBlankNotice(
         title = if (kind == ScreenBlankPane.SHOT) "看到的会是空白画面" else "有桌面，但看不到画面",
-        body = "Server服务端跑在**没有图形会话**的地方（SSH、后台服务）—— 那里看不到桌面。",
-        hint = "在那台机器的**桌面上**直接启动Server服务端",
+        body = "Server服务端跑在没有图形会话的地方（SSH、后台服务）—— 那里看不到桌面。",
+        hint = "在那台机器的桌面上直接启动Server服务端",
     )
     // ⚠️⚠️ **认不出来就说认不出来** ✗✓（**这条是拿"锁屏被说成 SSH"换来的** ✓）——
     //   老 Server服务端没有这个字段 ✓，也会落到这里 ✓ ⇒ 对它们**行为与从前**不同了 ✓，
     //   而**那是变好** ✓：从前那句是**没根据的断言** ✗，现在这句是**诚实的描述** ✓。
     else -> ScreenBlankNotice(
         title = if (kind == ScreenBlankPane.SHOT) "看到的会是空白画面" else "有桌面，但看不到画面",
-        body = "采到的是**一整块纯色** —— 桌面上没有东西可采（具体原因这台Server服务端说不清）。",
+        body = "采到的是一整块纯色 —— 桌面上没有东西可采（具体原因这台Server服务端说不清）。",
         hint = "先看看那台电脑的屏幕是不是锁着；不是的话，在它桌面上重启Server服务端试试",
     )
 }
