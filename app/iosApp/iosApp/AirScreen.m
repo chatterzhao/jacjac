@@ -177,13 +177,26 @@
           (int32_t)_screenW, (int32_t)_screenH, pt.x, pt.y,
           self.bounds.origin.x, self.bounds.origin.y,
           self.bounds.size.width, self.bounds.size.height);
+    // ⚠️⚠️ **必须显式传 `fit`** ✗✓（2026-09-30 修 ✓，**归档时才炸出来的** ✓）
+    //
+    // Kotlin 那边加的是**带默认值的参数** ✓ —— 对 Kotlin 调用方是源码兼容的 ✓，
+    // **但 ObjC 没有"默认参数"这回事** ✗✓ ⇒ 选择子从 `…x:y:` 变成 `…x:y:fit:` ✓
+    // ⇒ 这里不跟着改，**模拟器 Release 编得过、真机归档却编不过** ✗✓
+    //（实测：`no visible @interface for 'SharedScreenTap' declares the selector
+    //   'toFrameNormalizedViewW:viewH:frameW:frameH:x:y:'` ✓）。
+    //
+    // ⚠️ 这和前几天 `ScreenCursor` 的 `init` 是**同一个坑** ✗✓（Kotlin 默认值不给 ObjC 生成重载 ✓）——
+    // 我记过那条教训，这次又栽在同一处 ✓ ⇒ **以后再改共有层的公开签名，先查头文件** ✓。
+    //
+    // 这一步先传 [fit]（**= 一直以来的行为** ✓）—— 等界面有了切换入口再让它可变 ✓。
     SharedKotlinPair *n = [SharedScreenTap.shared
         toFrameNormalizedViewW:(int32_t)self.bounds.size.width
                          viewH:(int32_t)self.bounds.size.height
                         frameW:(int32_t)_screenW
                         frameH:(int32_t)_screenH
                              x:(float)pt.x
-                             y:(float)pt.y];
+                             y:(float)pt.y
+                           fit:[SharedScreenFit fit]];
     // nil ＝ 这个点**落在黑边上** ✓ ⇒ 调用方**不要发** ✓
     //（"宁可不发，也不要在人家桌面上乱点" ✓ —— 与Server服务端"缺参数就丢掉、不猜坐标"同一条规矩 ✓）。
     if (n == nil) return CGPointMake(-1, -1);
