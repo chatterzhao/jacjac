@@ -7195,7 +7195,10 @@ private fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: C
  * 关键是别把"码不对"说成"网络超时"——那会让人去查 Wi-Fi、
  * 重启路由器，而真正该做的是回终端抄一串新的码。
  */
-private fun friendlyConnectError(raw: String): String = when {
+// ⚠️ **`internal` 而不是 `private`** ✓（2026-10-01 改 ✓）：**这条映射表要被单测钉住** ✓ ——
+// 真机实测证明它会**悄悄漏英文** ✗（`Connection refused` 掉进兜底 ✓），
+// 而**单测是唯一能在改表时立刻发现漏项的东西** ✓。
+internal fun friendlyConnectError(raw: String): String = when {
     // ⚠️ **必须排在"连接被掐断"那条前面。**
     //
     // 实测踩到：证书不匹配时Client客户端看到的就是"连接被Server服务端掐断"，于是命中了下面那条
@@ -7242,8 +7245,30 @@ private fun friendlyConnectError(raw: String): String = when {
         "App 版本过旧，Server服务端不接受了。请先更新 App。"
     raw.contains("timeout", ignoreCase = true) || raw.contains("timed out", ignoreCase = true) ->
         "连不上\u3002检查地址和端口对不对、手机和Server服务端在不在同一个网络里。"
+    // ⚠️⚠️ **`Connection refused` 必须在这里翻掉** ✗✓（2026-10-01 真机实测抓到 ✓）。
+    //
+    // 它的意思很具体 ✓：**那台机器【在】、网络【通】✓，但那个端口上【没人听】** ✗ ——
+    // 和"网络不通""超时"是**完全不同**的两回事 ✓，所以**不能并到上面那两条里** ✗。
+    // 用户照着"检查网络"去查，永远查不出来 ✗（实测就是这个后果 ✓）。
+    //
+    // ⇒ 该说的是：**去那台机器上把 Server服务端启动起来** ✓，或者**端口填错了** ✓。
+    raw.contains("Connection refused", ignoreCase = true) ||
+        raw.contains("ECONNREFUSED", ignoreCase = true) ->
+        "那台机器应答了，但**这个端口上没有程序在听**。\n\n" +
+            "最可能：**Server服务端没在那台机器上跑**（或者刚退出了）。\n" +
+            "去那台机器上把它启动起来就行。\n\n" +
+            "其次：端口填错了 —— 核对一下 Server服务端 启动时打印的那个端口。"
     raw.isBlank() -> "连不上\u3002检查地址和端口，以及两台设备是否互通。"
-    else -> raw
+    // ⚠️ **兜底【不许把原文直接当正文】✗✓**（2026-10-01 改 ✓）。
+    //
+    // 以前这里是 `else -> raw` ✗ —— 于是一条没列进表里的英文异常
+    //（实测就是 `Connection refused` ✓）**原样糊在用户脸上** ✗。
+    // 那和"界面要说人话"直接冲突 ✓，而且**表永远列不全** ✗ ⇒ 兜底必须自己也说人话 ✓。
+    //
+    // ⚠️ 原文**不能丢** ✓：它挪到括号里 ✓（诊断要看的就是它 ✓），
+    // 而且 `连接诊断` 那边**本来就单独记着** ✓（见设置页那条 ✓）⇒ 信息一点没少 ✓。
+    else -> "连不上\u3002检查地址和端口对不对、手机和Server服务端在不在同一个网络里。\n\n" +
+        "（技术细节：$raw）"
 }
 
 /**
