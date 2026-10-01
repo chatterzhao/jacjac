@@ -72,6 +72,29 @@ internal class SessionPanel(
      *（和 `Main.kt:376` 读的是同一份 ✓ —— 那条规矩见 `docs/architecture.md` ✓）。
      */
     private val registry: SessionRegistry = SessionRegistry(),
+    /**
+     * ⚠️⚠️ **"结束会话"之前问的那一句 —— 可注入** ✗✓（2026-10-01 加 ✓）。
+     *
+     * ## 为什么 ✗
+     *
+     * 默认实现是 `JOptionPane.showOptionDialog` ✓ —— 那是**模态的 ✗** ⇒
+     * **测试里一点「结束」就【永远卡住** ✗**】** ⇒ **那个按钮【根本没法验** ✗**】。
+     * 而它偏偏是这一区**唯一一个破坏性的动作** ✓（**"这一步不能撤销"** ✓，弹窗自己也这么说 ✓）
+     * ⇒ **最该被验的恰恰是它** ✓。
+     *
+     * ⇒ 和 [registry] 同一个道理 ✓：**一个类要别人能验，它依赖的东西就得能换掉** ✓。
+     *
+     * ⚠️ **默认值就是原来那个弹窗** ✓ ⇒ **生产行为一个字没变** ✓
+     *（问题、按钮、默认选中「取消」✓ 全都照旧 ✓）。
+     *
+     * @return **用户同不同意结束** ✓ —— 测试里注入一个"永远说同意"或"永远说不同意"的 ✓。
+     */
+    // ⚠️ **默认给 null** ✗✓ —— 第一版把 `JOptionPane` 那段【直接写成默认 lambda】**✗，
+    //   结果编译报 `Unresolved reference 'component'` ✓：
+    //   **`component` 是【类体后面才初始化的** ✗**】** ⇒ **构造参数的默认值比它早** ✗。
+    //   ⇒ 用 null 表示"用真的弹窗" ✓，真正那个实现在下面的 [askKill] 里 ✓
+    //   （那时 `component` 已经好了 ✓）。
+    private val confirmKill: ((name: String) -> Boolean)? = null,
 ) {
 
     /** 整个区（放进整页滚动里 ✓）。 */
@@ -192,7 +215,7 @@ internal class SessionPanel(
                 })
                 add(JButton("结束").apply {
                     toolTipText = "结束这个会话 —— 会先问一句 ✓"
-                    addActionListener { confirmKill(info.name) }
+                    addActionListener { killSession(info.name) }
                 })
             } else if (info.reopenable) {
                 add(JButton("重开").apply {
@@ -240,7 +263,8 @@ internal class SessionPanel(
      *
      * 默认按钮是**「取消」** ✓（`initialValue = 取消` ✓）：这种破坏性动作**不该让回车直接确认** ✗。
      */
-    private fun confirmKill(name: String) {
+    /** **真的弹窗问一句** ✓（生产路径 ✓）—— `component` 这时已经初始化好了 ✓。 */
+    private fun askKill(name: String): Boolean {
         val options = arrayOf("结束它", "取消")
         val choice = JOptionPane.showOptionDialog(
             component,
@@ -248,7 +272,13 @@ internal class SessionPanel(
             "结束终端会话",
             JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1],
         )
-        if (choice != 0) return
+        return choice == 0
+    }
+
+    private fun killSession(name: String) {
+        // ⚠️ **"问一句"这一步挪到构造参数里了** ✗✓（见 [confirmKill]）——
+        // 这里只管"问了之后做什么" ✓，**不再自己弹模态框** ✗。
+        if (!(confirmKill ?: ::askKill)(name)) return
         val ok = runCatching { tmux.killSession(name) }.getOrDefault(false)
         if (ok) {
             runCatching { registry.forget(name) }
