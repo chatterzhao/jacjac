@@ -105,6 +105,19 @@ step "daemon：协议镜像 / 往返 / 审批往返 / 合并规则" \
     --tests '*ProtocolMirrorTest' --tests '*ProtocolRoundTripTest' \
     --tests '*ApprovalRoundTripTest' --tests '*AcpMergeRuleTest'
 
+# ⚠️⚠️ **`:client:test` 补进来** ✗✓（2026-10-01 ✓）——
+#   它以前**从来没被这个脚本跑过** ✗✓，而那个模块**是活着的** ✓
+#  （`settings.gradle.kts:20` 有 `include(":client")` ✓，里面有自己的 `AirSession` ✓
+#    和 17 条测试 ✓）。**实测那 17 条全过 ✓** —— **但在此之前，谁改坏了都不会有人知道** ✗。
+#
+#   ⚠️ **这一类洞【不止一个** ✗**】**：同一天还发现 `commonTest` 只在 **Android 变体**上跑过 ✓
+#   （iOS 那份**链不过** ✗，见 `docs/architecture.md` ✓）——
+#   **`commonTest` 是跨端的** ✓，**"跑了"和"在每一端都跑了"不是一回事** ✗。
+#
+#   ⇒ 判据：**凡是 `settings.gradle.kts` 里 include 了的模块** ✓，
+#   **只要有 `src/test`，就得在闸门里出现** ✗✓ —— 不然它就是个沉默的摆设 ✓。
+step "client：协议编解码 + 会话" ./gradlew :client:test --console=plain
+
 # 第 11 项：**脚本自己得能解析** ✓（2026-09-23 补的空档 ✗）——
 # 实测：解合并冲突时把标记留在了 release.sh 里，而当时 10 项**全绿** ✗✓。
 # 第 14 项：**发布这条路必须真的走得通** ✓（2026-09-24 补）——
