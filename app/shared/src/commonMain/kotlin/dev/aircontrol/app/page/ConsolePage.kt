@@ -1093,56 +1093,6 @@ internal class ConsolePage : Pager() {
                             ctx.status = if (ctx.showScreen) "屏幕视图：开 ✓" else "屏幕视图：关 ✓"
                         }
                         // 只在看屏幕时出现：省流量说的是屏幕流，平时冒出来只会占地方
-                        vif({ ctx.showScreen }) {
-                            toggleChip(
-                                "省流量",
-                                active = { ctx.screenThrift },
-                                activeBg = ACCENT_SCREEN,
-                            ) {
-                                ctx.screenThrift = !ctx.screenThrift
-                                saveFlag(FLAG_SCREEN_THRIFT, ctx.screenThrift)
-                            }
-                        }
-                        // ⭐ 和"省流量"一样**只在看屏幕时出现** ✓（它说的也是屏幕 ✓）。
-                        //   ⚠️ 叫「铺满屏幕」而不是"填充"/"FILL" ✗ —— 用户要的是**一眼知道按下去会怎样** ✓。
-                        vif({ ctx.showScreen }) {
-                            toggleChip(
-                                "铺满屏幕",
-                                active = { ctx.screenFill },
-                                activeBg = ACCENT_SCREEN,
-                            ) {
-                                ctx.screenFill = !ctx.screenFill
-                                saveFlag(FLAG_SCREEN_FILL, ctx.screenFill)
-                                // ⚠️ **三档互斥** ✗✓ —— 开这一档就把另一档关掉 ✓
-                                //   （**两个都亮着而行为只按一个走，是最容易让人困惑的那种界面** ✗）。
-                                if (ctx.screenFill) {
-                                    ctx.screenOriginal = false
-                                    saveFlag(FLAG_SCREEN_ORIGINAL, false)
-                                }
-                                ctx.controlsOpen = false
-                            }
-                        }
-                        // ⭐ **第三档：原始尺寸（1:1）** ✓✓ ——
-                        //   「铺满屏幕」**点得着但看不全** ✓，这一档**看得清但只看一部分** ✓
-                        //   （**字是原始大小** ✓，代价是要滚动找 ✓）。
-                        vif({ ctx.showScreen }) {
-                            toggleChip(
-                                "原始尺寸",
-                                active = { ctx.screenOriginal },
-                                activeBg = ACCENT_SCREEN,
-                            ) {
-                                ctx.screenOriginal = !ctx.screenOriginal
-                                saveFlag(FLAG_SCREEN_ORIGINAL, ctx.screenOriginal)
-                                if (ctx.screenOriginal) {
-                                    ctx.screenFill = false
-                                    saveFlag(FLAG_SCREEN_FILL, false)
-                                    // 换档时把滚动位置归零 ✓（否则会莫名其妙偏一块 ✓）
-                                    ctx.screenOffX = 0f
-                                    ctx.screenOffY = 0f
-                                }
-                                ctx.controlsOpen = false
-                            }
-                        }
                         toggleChip(
                             "截图",
                             active = { ctx.showShot },
@@ -1170,6 +1120,71 @@ internal class ConsolePage : Pager() {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
                         Text {
                             attr { text("布局"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
+                        }
+
+                        // ⚠️⚠️ **必须另起一行** ✗✓（2026-09-30 实测修的 ✓）：
+                        //   原来这三颗挤在「视图」那一行里 ✓ ⇒ **五颗 chip 溢出屏幕** ✗
+                        //   ⇒ **「原始尺寸」被切在右边缘、用户根本够不着** ✗✓
+                        //  （**够不着的按钮等于没做** ✓）。
+                        //   ⚠️ 没有用 `flexWrap` ✗ —— **那是没验证过的 API** ✓（技能第一条规矩：别自己发明 ✓），
+                        //   而**"再开一行"用的还是现成的 `flexDirectionRow()`** ✓。
+                        vif({ ctx.showScreen }) {
+                            View {
+                                attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                                Text {
+                                    attr { text("画面"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
+                                }
+                            vif({ ctx.showScreen }) {
+                                toggleChip(
+                                    "省流量",
+                                    active = { ctx.screenThrift },
+                                    activeBg = ACCENT_SCREEN,
+                                ) {
+                                    ctx.screenThrift = !ctx.screenThrift
+                                    saveFlag(FLAG_SCREEN_THRIFT, ctx.screenThrift)
+                                }
+                            }
+                            // ⭐ 和"省流量"一样**只在看屏幕时出现** ✓（它说的也是屏幕 ✓）。
+                            //   ⚠️ 叫「铺满屏幕」而不是"填充"/"FILL" ✗ —— 用户要的是**一眼知道按下去会怎样** ✓。
+                            vif({ ctx.showScreen }) {
+                                toggleChip(
+                                    "铺满屏幕",
+                                    active = { ctx.screenFill },
+                                    activeBg = ACCENT_SCREEN,
+                                ) {
+                                    ctx.screenFill = !ctx.screenFill
+                                    saveFlag(FLAG_SCREEN_FILL, ctx.screenFill)
+                                    // ⚠️ **三档互斥** ✗✓ —— 开这一档就把另一档关掉 ✓
+                                    //   （**两个都亮着而行为只按一个走，是最容易让人困惑的那种界面** ✗）。
+                                    if (ctx.screenFill) {
+                                        ctx.screenOriginal = false
+                                        saveFlag(FLAG_SCREEN_ORIGINAL, false)
+                                    }
+                                    ctx.controlsOpen = false
+                                }
+                            }
+                            // ⭐ **第三档：原始尺寸（1:1）** ✓✓ ——
+                            //   「铺满屏幕」**点得着但看不全** ✓，这一档**看得清但只看一部分** ✓
+                            //   （**字是原始大小** ✓，代价是要滚动找 ✓）。
+                            vif({ ctx.showScreen }) {
+                                toggleChip(
+                                    "原始尺寸",
+                                    active = { ctx.screenOriginal },
+                                    activeBg = ACCENT_SCREEN,
+                                ) {
+                                    ctx.screenOriginal = !ctx.screenOriginal
+                                    saveFlag(FLAG_SCREEN_ORIGINAL, ctx.screenOriginal)
+                                    if (ctx.screenOriginal) {
+                                        ctx.screenFill = false
+                                        saveFlag(FLAG_SCREEN_FILL, false)
+                                        // 换档时把滚动位置归零 ✓（否则会莫名其妙偏一块 ✓）
+                                        ctx.screenOffX = 0f
+                                        ctx.screenOffY = 0f
+                                    }
+                                    ctx.controlsOpen = false
+                                }
+                            }
+                            }
                         }
                         tabButton("左右", { !ctx.stacked }) { ctx.stacked = false }
                         tabButton("上下", { ctx.stacked }) { ctx.stacked = true }
