@@ -883,3 +883,25 @@ git log --oneline release/0.2..develop     # 冻结线 vs develop
 git log --oneline develop..feat/macos-linux  # develop vs 平台线   ← ⚠️ 缺了这句
 ```
 **⇒ 两句都空** ✓，**才叫"三条线齐"** ✓。
+
+**⚠️⚠️ 而【这两句还不够** ✗✓**】** ✓（**2026-10-01 又栽了一次** ✗**）**：
+**我在 `release/0.2` 上提交了一笔** ✓，
+**而自检打的是 `release/0.2..develop`** ✓ ⇒ **空的** ✓ ⇒ **它报"差 0"** ✗✓ ——
+**⚠️ 而真相是【冻结线【跑在前面** ✗**】** ✓：`release/0.2 = ba4c2db5` ✓、**`develop = 91b710ae`** ✗。
+
+**⇒ 那两句【只查了"A 落后 B 没有"✗】，【没查"B 落后 A 没有"✗】** ✓ ——
+**而"我在冻结线上提交"这种失误，恰恰【只会让后一个方向非空** ✓**】** ✓。
+
+**⇒ 自检要【把方向查全 ✓】** ✓：
+```bash
+git log --oneline release/0.2..develop        # 冻结线落后 develop 没有
+git log --oneline develop..release/0.2        # ⚠️ 反过来也要查（就是漏的这个）
+git log --oneline develop..feat/macos-linux   # develop 落后平台线 没有
+git log --oneline feat/macos-linux..develop   # ⚠️ 反过来
+```
+**⇒ 四条都空** ✓，**才叫"齐"** ✓。
+
+**⚠️ 而这条【和先前那条是同一个毛病** ✓**】** ✓：
+> **一个【只比较两个东西 ✗】的判据，挡不住"两个都错"** ✓。
+
+**这次是它的一个变体** ✓：**一个【只查一个方向 ✗】的判据，挡不住"反着错"** ✓。
