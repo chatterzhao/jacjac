@@ -815,3 +815,46 @@ develop       「导入签名证书」出现 1 次   ✓
 ```bash
 git log --oneline release/0.2..develop      # 空 = 没有掉在外面的修复 ✓
 ```
+
+---
+
+## ⚠️⚠️ **提交前先看一眼【自己站在哪条线上** ✗✓**】**（2026-10-01，我自己的失误 ✓）
+
+### 怎么栽的 ✓
+
+**写了个新脚本** ✓，**`git add -A && git commit`** ✓ ——
+**而那时我【站在 `feat/macos-linux` 上** ✗✓】** ✓
+（**上一条命令的 `git checkout` 把我留在了那儿** ✓，**而我没回头看** ✗）。
+
+**⇒ 后果** ✓：
+```
+feat/macos-linux → a25e6140..8aeedcc ✓      ← 【只有平台线收到了】
+develop          → Everything up-to-date ✗  ← 【develop 根本没动】
+release/0.2      → Everything up-to-date ✗
+```
+
+### ⚠️ 而【最难发现的是这两句** ✗✓
+
+**我那条自检打的是** ✓：
+```
+冻结线差 0 ✓
+```
+**⇒ 【它是"真的"** ✓ —— **`release/0.2` 和 `develop` 确实一模一样** ✓ ——
+**而它们【一起落后了平台线一笔** ✗✓】** ✓。
+
+**⇒ 【"差 0"这个判据【只说了两条线之间的关系** ✓，**没说它们【跟上没有** ✗**】** ✓。
+**⇒ 这正是本仓那句老话的又一个实例** ✓：
+**一个【只比较两个东西** ✓**】的判据，**挡不住"两个都错"** ✗**。
+
+### 规矩 ✓
+
+> **提交前 `git rev-parse --abbrev-ref HEAD` 看一眼** ✓ ——
+> **只在 `feat/macos-linux`（或自己那条 `feat/*`）上提交** ✓。
+> **`develop` 只接受合入** ✓（`AGENTS.md §1` ✓），**别在它上面直接提交** ✗。
+
+**⚠️ 而自检那条要【连着上游一起看** ✓**】** ✓：
+```bash
+git log --oneline release/0.2..develop     # 冻结线 vs develop
+git log --oneline develop..feat/macos-linux  # develop vs 平台线   ← ⚠️ 缺了这句
+```
+**⇒ 两句都空** ✓，**才叫"三条线齐"** ✓。
