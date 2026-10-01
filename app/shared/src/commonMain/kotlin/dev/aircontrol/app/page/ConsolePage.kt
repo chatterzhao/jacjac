@@ -95,6 +95,7 @@ import dev.aircontrol.app.store.FLAG_SCREEN_THRIFT
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
 import dev.aircontrol.app.view.AirScreen
+import dev.aircontrol.app.view.SafeAreaPadding
 import dev.aircontrol.app.view.ScreenBlankPane
 import dev.aircontrol.app.view.screenBlankNotice
 import dev.aircontrol.app.view.ScreenFit
@@ -1285,8 +1286,14 @@ internal class ConsolePage : Pager() {
                         View {
                             attr {
                                 absolutePosition(0f, 0f)
-                                marginTop(24f)
-                                marginLeft(12f)
+                                // ⚠️ 24f 是**不够的** ✗✓（2026-10-01 ✓）：iOS 实测安全区 top=62 ✓
+                                //   ⇒ 原来这个「关闭」压在状态栏下面 ✓（**全屏截图上就退不出去** ✗）。
+                                //   ⚠️ 左右也要加 ✓ —— 横屏时刘海在侧边 ✓（iPad 四方向都支持 ✓）。
+                                val ins = pagerData.safeAreaInsets
+                                val m = SafeAreaPadding.topmost(24f, 12f, ins.top, ins.left, ins.right)
+                                marginTop(m[0])
+                                marginLeft(m[1])
+                                marginRight(m[2])
                                 padding(10f)
                                 borderRadius(6f)
                                 backgroundColor(Ds.Color2.neutralActionPressed)
@@ -6913,7 +6920,15 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
             attr {
                 size(DRAWER_WIDTH, pageHeight)
                 backgroundColor(Ds.Color2.bg)
-                padding(DRAWER_PAD)
+                // ⚠️ **抽屉也要让开系统界面** ✗✓（2026-10-01 加 ✓，见 SafeAreaPadding 的注释 ✓）——
+                //   它也是 `absolutePosition(0,0)` ⇒ 原来从屏幕最顶上画 ✓，
+                //   标题行「会话 / 关闭」就压在状态栏/灵动岛下面 ✗
+                //   （⚠️ 这一点我在首屏上**看错过一次** ✗✓ —— 但抽屉/设置这种浮层上它是真的 ✓）。
+                val ins = pagerData.safeAreaInsets
+                val pad = SafeAreaPadding.around(
+                    DRAWER_PAD, ins.top, ins.left, ins.bottom, ins.right,
+                )
+                padding(top = pad[0], left = pad[1], bottom = pad[2], right = pad[3])
             }
             // 标题行
             View {
@@ -6933,7 +6948,17 @@ private fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float,
             // 于是底部的齿轮被顶出可视区、完全看不见（实测踩到）。
             // 显式高度没有这个歧义：总高 - 上下内边距 - 标题行 - 齿轮行。
             Scroller {
-                attr { height(pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H - DRAWER_GEAR_H) }
+                attr {
+                    // ⚠️ **必须把安全区也减掉** ✗✓（2026-10-01 ✓）——
+                    //   上面刚给抽屉加了上下安全区内边距 ✓，这里若还按原来的算式算 ✓，
+                    //   Scroller 就会**高出一整个安全区** ✗ ⇒ 底部那行齿轮被顶出可视区 ✗
+                    //   （那种"齿轮看不见"的坑本文件踩过一次 ✓，注释就在上面几行 ✓）。
+                    val ins = pagerData.safeAreaInsets
+                    height(
+                        pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H - DRAWER_GEAR_H -
+                            ins.top - ins.bottom,
+                    )
+                }
 
                 vif({ ctx.devices.isEmpty() }) {
                     Text {
@@ -7916,7 +7941,15 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             //   而且 `ctx.keyboardHeight` 是 observable、在 `attr{}` 里读**才会被跟踪** ✓。
             size(pageWidth, (pageHeight - ctx.keyboardHeight).coerceAtLeast(0f))
             backgroundColor(Ds.Color2.bg)
-            padding(12f)
+            // ⚠️⚠️ **设置浮层原来【没有】让开系统界面** ✗✓（2026-10-01 修 ✓）——
+            //   实测铁证（走查测试第 3 站 ✓）：App 自己的「设置」和系统时钟挤在同一行 ✓，
+            //   右上角的「关闭」被切得只剩一个「闭」字 ✓。
+            //   独立评审（没参与建设的那位 ✓）也单独报了同一条 ✓ ⇒ **两条独立证据** ✓。
+            //   ⚠️ 根容器早就让了 ✓（本文件开头 `top = 12f + safeAreaInsets.top` ✓），
+            //   **而浮层是另一层** ✗ ⇒ 它得自己让 ✓。
+            val ins = pagerData.safeAreaInsets
+            val pad = SafeAreaPadding.around(12f, ins.top, ins.left, ins.bottom, ins.right)
+            padding(top = pad[0], left = pad[1], bottom = pad[2], right = pad[3])
         }
         View {
             attr {
