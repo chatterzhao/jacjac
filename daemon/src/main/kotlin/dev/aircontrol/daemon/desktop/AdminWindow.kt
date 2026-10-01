@@ -293,10 +293,13 @@ object AdminWindow {
         //
         // ⇒ 拆成三行 ✓：**状态/按钮一行 ✓、细节独占一行 ✓、连接码一行 ✓**。
         // 细节行**没人跟它抢宽** ✓ ⇒ 有多少字就显示多少字 ✓。
-        val top = JPanel(GridLayout(3, 1, 0, 6))
+        // ⚠️ **四行** ✓（2026-10-01：权限区从底部挪上来了 ✓，见下面那段 ✓）。
+        val top = JPanel(GridLayout(4, 1, 0, 6))
         top.add(stateRow)
         top.add(stateDetail)
         top.add(codePanel)
+        // ⚠️ **权限区（`capsPanel`）也加进 `top`** ✓ —— 而它**定义在后面** ✗
+        //（Swing 那几行是先建后拼 ✓），**所以那一句写在它定义之后** ✓（见下面 ✓）。
         root.add(top, BorderLayout.NORTH)
 
         // ⚠️ **卡片和日志不再对半分** ✓✓（2026-09-25 改，用户说"UI 太丑" ✓）：
@@ -311,9 +314,33 @@ object AdminWindow {
         // `CENTER` 会把最后那个拉满剩下所有空间 ✓ ⇒ 整页高度**不再等于内容之和** ✗，
         // 而整页滚动**正是靠这个和** ✓（`view` 一高，`JViewport` 才知道该滚多少 ✓）。
         // ⇒ 竖着码、每段自撑 ✓ ⇒ **谁高谁低由内容说话 ✓**。
-        val mid = JPanel().apply {
-            layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+        // ⚠️⚠️ **三段改成【页签】✗✓**（2026-10-01 改，**用户点名** ✓）。
+        //
+        // 用户原话 ✓：
+        // > **「server服务端的布局，应该在连接状态下面就用页来分开一个，
+        // >   如"连接信息|终端会话|运行日志"」**
+        //
+        // ## 为什么这样更好 ✓（不只是"用户说了" ✓）
+        //
+        // 原来是【三段竖着码、整页一起滚】✗（那是 2026-10-01 上午为"整页一个滚动"做的 ✓）——
+        // 而**那三段的使用时机完全不同** ✗：
+        // * **连接信息**：开机看一眼就完了 ✓；
+        // * **终端会话**：管理时看 ✓；
+        // * **运行日志**：出问题时看 ✓（**而且它会长** ✗）。
+        // ⇒ **竖着码 ⇒ 日志一长就把另外两段顶到屏幕外** ✗ —— **想看连接码得先滚过一堆日志** ✗✓。
+        // ⇒ **页签一分开，每段各占满、互不挤** ✓（**日志再长也只在自己那一页里长** ✓）。
+        //
+        // ⚠️ **而"整页一个滚动"那条判据【要跟着看** ✗✓**】** ✓：
+        // 分了页之后，**外层那一个滚动条还在** ✓（窗口小的时候整页仍要滚 ✓）——
+        // 但**日志那一页内部会不会多出一个** ✗，得跑 `scripts/check-desktop-one-scroll.sh` 看 ✓
+        //（**它会报"可见的竖直滚动条有几个"** ✓，一眼就知道 ✓）。
+        val tabs = javax.swing.JTabbedPane().apply {
+            font = font.deriveFont(12f)
+            // ⚠️ **不要 `SCROLL_TAB_LAYOUT`** ✗ —— 三个页签在窄窗口下也放得下 ✓，
+            // 而滚动式页签会**多出一对左右箭头** ✗（那又是一种"看不出怎么用"的控件 ✓）。
+            tabLayoutPolicy = javax.swing.JTabbedPane.WRAP_TAB_LAYOUT
         }
+        val mid = tabs
         // ⚠️⚠️ **卡片不再是"像输入框"的文本区了** ✓✓（2026-09-25 改，用户要求③ ✓）。
         //
         // 用户原话 ✓："我觉得现在上面显示 ip 等**放到一个类似编辑框** ✓，这样的 UI 不合适 ✓。"
@@ -357,14 +384,14 @@ object AdminWindow {
         // ⇒ 治法是**把内层去掉** ✓：**整页只留一个滚动条 ✓**，鼠标在哪都滚它 ✓。
         // ⚠️ 能这么改的前提是**内容必须"有界"** ✓（不然内层没了就得靠页面无限长 ✗）：
         // 卡片高度**按内容算** ✓（见 [renderCard] ✓）、日志**只留最后 $LOG_TAIL_LINES 行** ✓ —— **两个都有界 ✓**。
-        mid.add(cardPanel)
+        tabs.addTab("连接信息", cardPanel)
         // ⚠️⚠️ **「终端会话」那一区 ✗✓**（2026-10-01 加 ✓）——
         // 补的是 `docs/roadmap.md` 第 280 条那半：**"Server服务端只是管理"** ✓。
         // ⚠️ **它一加进来，布局就得重排 ✓**：所以上面 `mid` 从 `BorderLayout` 改成了竖着码 ✓
         //（两个格装不下三段 ✓）。**先排好版再往里塞 ✗** —— 这一区的宽度需求
         //（会话名 ＋ 命令 ＋ 两个按钮 ✓）从一开始就参与了这一版布局 ✓。
         val sessionPanel = SessionPanel(home).also { sessions = it }
-        mid.add(sessionPanel.component)
+        tabs.addTab("终端会话", sessionPanel.component)
         // ⚠️⚠️ **日志也不再套滚动条** ✗✓（同上 ✓）——
         // 它以前那个 `preferredSize = Dimension(560, 190)` ✗ 正是"内层自己滚"的产物 ✓。
         // 现在改成**由行数自撑** ✓（`logArea.rows = LOG_TAIL_LINES` ✓，见上面 ✓）
@@ -373,7 +400,7 @@ object AdminWindow {
             border = BorderFactory.createTitledBorder("运行日志（最近 $LOG_TAIL_LINES 条）")
             add(logArea, BorderLayout.CENTER)
         }
-        mid.add(logPanel)
+        tabs.addTab("运行日志", logPanel)
         root.add(mid, BorderLayout.CENTER)
 
         // 能力位（屏幕控制 / 文字输入 ✓）—— 由**服务**写进 input.txt ✓，窗口只读 ✓。
@@ -389,6 +416,13 @@ object AdminWindow {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             isOpaque = false
         }
+        // ⚠️⚠️ **权限区加进 `top`（从底部挪上来的 ✓）** ✗✓（2026-10-01，用户点名 ✓）——
+        // 见上面 `top` 那段的长注释 ✓。
+        //
+        // ⚠️ **这一句必须在 `apply { }` 【外面** ✓**】** ✗✓ ——
+        // 我第一版插到里面去了 ✓ ⇒ `capsPanel` 那一刻**还没赋值** ✗ ⇒
+        // `Unresolved reference` ✓（**编译器当场拦下，没让它过去** ✓）。
+        top.add(capsPanel)
 
         // ⚠️ **这几个按钮已经搬到上面跟状态作伴了** ✓✓（2026-09-30 ✓ —— 见 `stateRow` 那段注释 ✓）。
         // 这里原来还有两行"删掉刷新按钮"的注释 ✓，也一并收走 ✓：
@@ -408,8 +442,22 @@ object AdminWindow {
 
         // ⚠️ **`south` 从 3 行减到 2 行** ✓（2026-09-30 ✓）：操作按钮搬去上面了 ✓，
         // 这里只剩**权限区 ＋ 关闭说明** ✓ —— 它们本来就该在一起 ✓（都是"关于这台机器"的事 ✓）。
-        val south = JPanel(GridLayout(2, 1, 0, 6))
-        south.add(capsPanel)
+        // ⚠️⚠️ **权限区从底部挪到顶上** ✗✓（2026-10-01 改，**用户点名** ✓）。
+        //
+        // 用户原话 ✓：
+        // > **「底部的权限应该自动到顶部与运行状态放一块，因为权限直接影响运行状态」**
+        //
+        // **他对** ✓ —— 这两件事**本来就是一件事的两面** ✓：
+        // 「服务运行中」和「录屏／辅助功能有没有给」✓ ——
+        // **权限没给 ⇒ 服务虽然跑着、屏幕和输入却是废的** ✗。
+        // ⇒ **把它放在"底部最后一行"** ✗（**用户得滚到底才看得见** ✓）
+        //   **等于把"为什么不能控制"和"服务在不在跑"隔了整整一屏** ✗✓。
+        //
+        // ⚠️ **现在 `top` 是四行** ✓（状态/按钮 ✓、细节 ✓、连接码 ✓、**权限** ✓）——
+        // 而 `top` 原本用 `GridLayout(3, 1, 0, 6)` ✗ ⇒ **得改成 4 行** ✓（见上面那行 ✓）。
+        // ⚠️ **`hint`（关闭说明）留在底部** ✓ —— 它**不是"影响运行状态"的东西** ✗，
+        //   而是"关窗口时会发生什么" ✓ ⇒ **留在最后一行才对** ✓（**离那个动作最近** ✓）。
+        val south = JPanel(GridLayout(1, 1, 0, 6))
         south.add(hint)
         root.add(south, BorderLayout.SOUTH)
 
