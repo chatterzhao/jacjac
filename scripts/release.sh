@@ -17,7 +17,17 @@
 #                ← 不构建，只发布。本文件和 CI 内部都调它。
 #                **「发布到公开仓」的实现只有这一份。**
 #
-#   前置：版本号要先改好再构建（app / daemon / client 三处 CLIENT_VERSION）。
+#   前置：版本号要先改好再构建（**两处** —— 见下 ✓）。
+#
+#   ⚠️⚠️ **这里原来写的是「app / daemon / client 三处」** ✗✓（2026-10-01 核 ✓）——
+#   **而 `client/src/main/.../AirMessage.kt` 【早就不存在了** ✗**】** ✓。
+#   **现在【只有两处** ✓**】** ✓：
+#     app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt:  CLIENT_VERSION
+#     daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt:         DAEMON_VERSION
+#   **⚠️ 别在文档里抄第三处路径** ✗ —— **`AGENTS.md §3` 已经因为同一个原因改过一次了** ✓
+#   （**它那儿也留着同一句"原来列了三处"的说明** ✓）。
+#   **判据交给守卫** ✓：`scripts/check-version-parity.sh` ✓（**已接进 `check-all.sh`** ✓），
+#   或者直接 `scripts/bump-version.sh --check` ✓。
 #         本脚本会校验 APK 内部版本 == 发布版本，不一致直接中止。
 #
 # 用法：
