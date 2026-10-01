@@ -887,3 +887,31 @@ ObjC 的类名是**全局**的 ✗ ⇒ 我那个同名类直接
 | ❌ **运行时** | **没验** ✗ —— 这条能力原来就是"静默失效"的 ✓，**所以必须真的看到系统弹窗才算数** ✗。Android 要真机（现在没接 ✓）、iOS 要在模拟器里走到"第一次连上"那一步 ✓ |
 
 **⇒ 下一件事就是它** ✓：**在能跑的环境里真的连一次，看系统弹不弹通知权限** ✓。
+
+### ✅ 一个【可复用的验法】✗✓：**从二进制里读契约**（2026-10-01 ✓）
+
+**iOS 的 Module 是"按类名动态创建"的** ✓ ⇒ **"文件没编进去"这种错【不报错 ✗、只是静默消失 ✗】**。
+编译通过**证明不了**它真的在里面 ✗ —— **得去二进制里看** ✓：
+
+```bash
+A=~/Library/Developer/Xcode/DerivedData/iosApp-*/Build/Products/Debug-iphonesimulator/iosApp.app
+# ⚠️ 代码【不在】iosApp 那个 40KB 的壳里 ✗ —— Xcode 把它放在 iosApp.debug.dylib ✓
+nm "$A/iosApp.debug.dylib" | grep -i AirNotifyModule
+```
+**实测输出** ✓：
+```
+000000000000abd0 t -[AirNotifyModule askPermission:]        ← 选择子 ✓
+0000000000cc1bb0 S _OBJC_CLASS_$_AirNotifyModule            ← 类 ✓
+00000000009130c8 s __OBJC_$_INSTANCE_METHODS_AirNotifyModule
+```
+**⇒ 一次就核对了【契约的两端** ✓**】**：
+* **类名 `AirNotifyModule` ＝ Kuikly 侧 `moduleName()`** ✓；
+* **选择子 `askPermission:` ＝ Kuikly 侧 `METHOD_ASK`** ✓。
+
+**⚠️ 它证明什么、不证明什么 ✗**：
+| | |
+|---|---|
+| ✅ **证明** | **类和方法真的在包里** ✓、**名字一字不差** ✓（**"文件忘了编进去"这类错跑不掉** ✓） |
+| ❌ **不证明** | **Kuikly 运行时真的按名字把它造出来了** ✗ —— **那要真跑一次才算数** ✗ |
+
+**⇒ 给后面四座桥用** ✓：**搬完先 `nm` 看一眼** ✓，比"编译过了"结实得多 ✓。
