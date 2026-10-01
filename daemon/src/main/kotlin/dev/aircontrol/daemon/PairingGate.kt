@@ -232,7 +232,33 @@ class PairingGate(
                             ("$who\t$source\t" + (System.currentTimeMillis() + 60_000L) + "\n").toByteArray(),
                         )
                     }
-                    runCatching { dev.aircontrol.daemon.desktop.AdminWindow.raiseExistingIfAny(dev.aircontrol.daemon.InstanceHome.path()) }
+                    // ⚠️⚠️ **抬到了桌面窗口 ⇒ 就【不再自己弹框】✗✓**（2026-10-01 ✓，
+                    //   用户第二次报「弹窗同意还会在所有窗口最前面」✓）。
+                    //
+                    // 为什么现在才敢这么改 ✗✓：前几相一直卡在"**服务进程带 `-UIElement=true`，
+                    // 它弹的框拿不到焦点**"这件事上 ✓ —— 而**这一版的 `AdminWindow` 已经能到前台了** ✓
+                    //（`AdminWindow.kt:841` 那段注释写的分工 ✓，`checkPendingApproval()` 已经建好 ✓）。
+                    // ⇒ 所以现在可以**让旧路退居二线** ✓：**有桌面窗口时它不弹** ✗。
+                    //
+                    // ⚠️ **为什么不是直接删掉那个 JDialog** ✗：它是**没有桌面窗口时的唯一出路** ✓
+                    //（Server服务端跑在 SSH 会话里 / 用户按了 `a` 之前 ✓）——
+                    // 删了那些场景就**再也没人问"同意吗"** ✗，只能等 60 秒超时 ✗。
+                    // ⇒ 所以本轮做的是**分工** ✓，不是删除 ✓：抬得到 ⇒ 归桌面窗口 ✓；抬不到 ⇒ 它兜底 ✓。
+                    val raised = runCatching {
+                        dev.aircontrol.daemon.desktop.AdminWindow.raiseExistingIfAny(
+                            dev.aircontrol.daemon.InstanceHome.path(),
+                        )
+                    }.getOrNull()
+                    val adminWillAsk =
+                        raised != null &&
+                            raised != dev.aircontrol.daemon.desktop.AdminWindow.Existing.NONE
+                    if (adminWillAsk) {
+                        // 桌面窗口已经在前面了 ✓ ⇒ 它自己会弹 ✓（`checkPendingApproval` ✓）。
+                        // ⚠️ **这里必须 return ✗** —— 否则下面还会建那个 alwaysOnTop 的旧框 ✓，
+                        //   于是**两个框同时出现** ✗（用户看到的就是"怎么又冒出来一个、还压着所有窗口"✓）。
+                        println("[daemon] → 已把 Server服务端窗口 抬到前面，由它来问（服务进程不再自己弹框）✓")
+                        return@runCatching
+                    }
                     runCatching {
                         val f = dev.aircontrol.daemon.InstanceHome.path().resolve("connect.txt")
                         val line = "\n⚠️ 有设备想接进来：「" + who + "」（来自 " + source + "）\n" +
