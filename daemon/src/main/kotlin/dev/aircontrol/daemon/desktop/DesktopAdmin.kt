@@ -195,6 +195,40 @@ object DesktopAdmin {
      * 所以按和 [startService] **完全对称**的方式起 ✓：新进程 ✓、独立生死 ✓、attach 到同一个服务 ✓。
      */
     fun startAdmin(home: Path, port: Int?): Long? = runCatching {
+        // ⚠️⚠️ **起新的之前，先把旧的关掉** ✗✓（2026-10-01 加，用户点名 ✓）。
+        //
+        // ## 为什么 ✗
+        //
+        // 用户原话 ✓：
+        // > **「你看看现在有启动了很多个，按正常逻辑，启动新的应该自动关闭旧的调试进程对吧，
+        // >   不然电脑资源很快耗尽」**
+        //
+        // **实测就是这么漏的** ✗✓（2026-10-01 数出来的 ✓）：
+        // ```
+        // 3 个进程，全是 `MainKt admin` ✗
+        //   --home /Users/…/.aircontrol                         ← 用户自己那个 ✓
+        //   --home /var/folders/…/acp-e2e11853295409093949075   ← 测试留的 ✗（24 分钟前 ✓）
+        //   --home /var/folders/…/acp-e2e1405991633117595337    ← 测试留的 ✗（16 分钟前 ✓）
+        // ```
+        // **⇒ 【E2E 测试起一个 ⇒ 配对门发现没窗口 ⇒ 又自己拉一个 ✗ ⇒ 谁都不关 ✗✓】**
+        // —— **每跑一次测试就漏一个 ✓，而它们【都要吃一份 JVM 的内存 ✗】** ✓。
+        //
+        // ⚠️ **而这一条【不只是给测试用的** ✓**】** ✓：
+        // 用户自己双击图标两次 ✓、或者先按 `a` 又双击 ✓，**同样会攒出一堆窗口** ✗ ——
+        // 而**那些窗口长得一模一样** ✓，用户**看不出哪个是活的** ✗。
+        //
+        // ## 怎么找旧的（**不扫进程表** ✗）
+        //
+        // 扫进程表是**平台相关**的 ✓，而且**认错了会杀错人** ✗。
+        // 本仓已经有 **pid 记录那一套** ✓（`ServiceStatus.PidRecord` ✓，
+        // 连 **pid 复用**那个坑都堵好了 ✓ —— 见 `PID_REUSE_SLACK_MS` ✓）
+        // ⇒ **照抄它，别另发明** ✓：窗口自己的 pid 写进 `<home>/admin.pid` ✓。
+        //
+        // ⚠️ **失败不影响开窗口** ✓：记录读不出来 / 杀不掉，都只是"多一个旧窗口" ✗，
+        // **不该让"开新窗口"这件事整个失败** ✗✓。
+        runCatching { killPreviousAdmin(home) }
+            .onFailure { println("[admin] 关旧窗口没成（不影响开新的 ✓）：${it.message}") }
+
         val cmd = adminCommand(
             javaBin = currentJavaBin(),
             classpath = System.getProperty("java.class.path"),
@@ -207,11 +241,71 @@ object DesktopAdmin {
         // 「Server服务端窗口没起来：…」✓ —— 丢掉就只剩"按了 a 没反应" ✗，那是没法查的 ✓。
         val log = adminLog(home)
         log.parentFile?.mkdirs()
-        ProcessBuilder(cmd)
+        val pid = ProcessBuilder(cmd)
             .redirectErrorStream(true)
             .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             .start().pid()
+        // ⚠️ **起来了才记** ✓（记早了 ⇒ 下次会去杀一个从没存在过的 pid ✓，无害但没意义 ✓）。
+        //
+        // ⚠️⚠️ **端口不能写 0** ✗✓（2026-10-01，**我自己刚写的测试把它照出来的** ✓）：
+        // `ServiceStatus.parse` 有一句 `if (pid <= 0 || port !in 1..65535) return null` ✓ ——
+        // **写 0 ⇒ 整条记录【解析不出来** ✗✓ ⇒ 下次 `read` 得到 null ⇒ **不杀 ⇒ 照样越攒越多** ✗，
+        // **而且是"加了清理代码却一点用没有"那种最难查的** ✗。
+        //
+        // ⇒ 用**服务那个真端口** ✓（窗口本来就是去 attach 它的 ✓，语义也对 ✓）；
+        //   **拿不到就退回 `service.pid` 里那个** ✓；**再没有就干脆不记** ✗ ——
+        //   **别为了"记上"而写一个解析不出来的记录** ✗✓。
+        runCatching {
+            val realPort = port ?: ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())?.port
+            if (realPort != null && realPort in 1..65535) {
+                ServiceStatus.write(
+                    adminPidFile(home),
+                    ServiceStatus.PidRecord(
+                        pid = pid,
+                        port = realPort,
+                        startedAtMs = System.currentTimeMillis(),
+                        version = "",
+                    ),
+                )
+            } else {
+                println("[admin] 拿不到端口，这次不记 pid（下次可能多留一个窗口 ✓）：port=$port")
+            }
+        }
+        pid
     }.onFailure { println("[admin] 起Server服务端窗口失败：${it.message}") }.getOrNull()
+
+    /**
+     * **把上一次那个窗口关掉** ✓（如果有、而且确实是我们的 ✓）。
+     *
+     * ⚠️ **[ServiceStatus.pidAlive] 会把 pid 复用挡掉** ✓ ——
+     * 所以"记录里的 pid 现在活着"【不等于】"那是我们的窗口" ✗；
+     * 只有 `pidAlive` 说活着，才动手 ✓（这也是它不公开 `pidAliveRaw` 的原因 ✓）。
+     *
+     * 返回值**只给测试看** ✓：`true` = 真的关了一个 ✓。
+     */
+    internal fun killPreviousAdmin(home: Path, waitMs: Long = 3_000): Boolean {
+        val file = adminPidFile(home)
+        val rec = ServiceStatus.read(file) ?: return false
+        // ⚠️ **先判断，再删记录** ✓ —— 反过来的话，"还活着"这个信息就没了 ✓。
+        val alive = ServiceStatus.pidAlive(rec)
+        runCatching { file.delete() }
+        if (!alive) return false
+        println("[admin] 关掉上一次那个窗口（pid=${rec.pid} ✓）—— 免得越攒越多 ✓")
+        val handle = ProcessHandle.of(rec.pid).orElse(null) ?: return false
+        handle.destroy()                       // SIGTERM：给它机会自己收尾 ✓
+        return runCatching {
+            handle.onExit().get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS); true
+        }.getOrElse {
+            handle.destroyForcibly()            // 赖着不走才强杀 ✓（和 [stopService] 一个路子 ✓）
+            runCatching { handle.onExit().get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS); true }.getOrDefault(false)
+        }
+    }
+
+    /** 上一次那个窗口的 pid 记在这儿 ✓（和 `service.pid` 同一套路 ✓）。 */
+    fun adminPidFile(home: Path): File = home.resolve(ADMIN_PID_FILE_NAME).toFile()
+
+    /** @see adminPidFile */
+    const val ADMIN_PID_FILE_NAME: String = "admin.pid"
 
     /** Server服务端窗口子进程的输出（起不来时**唯一**的线索 ✓）。 */
     fun adminLog(home: Path): File = home.resolve(ADMIN_LOG_NAME).toFile()

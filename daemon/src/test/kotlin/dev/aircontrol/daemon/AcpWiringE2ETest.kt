@@ -1,6 +1,7 @@
 package dev.aircontrol.daemon
 
 
+import dev.aircontrol.daemon.desktop.DesktopAdmin
 import dev.aircontrol.daemon.JavaExecutable
 import dev.aircontrol.app.protocol.AcpEvent
 import dev.aircontrol.app.protocol.AcpHistory
@@ -118,6 +119,26 @@ class AcpWiringE2ETest {
         return kotlinx.coroutines.runBlocking { e.resolvedConnectors().first().port }
     }
 
+    /**
+     * **JVM 退出时把窗口收了** ✓（`@AfterTest` 兜不住的那些情况 ✓）。
+     *
+     * ⚠️ 为什么不能用 `sandbox.deleteOnExit()` 顶替 ✗：
+     * 那只删**目录** ✓，而**窗口是个独立进程** ✗ —— 目录没了它照样活着 ✓。
+     *
+     * ⚠️ 为什么不用"扫进程表找 `--home <sandbox>`" ✗：
+     * 平台相关 ✓、而且**认错了会杀错人** ✗。本仓已经有 pid 记录那一套 ✓
+     * （`<home>/admin.pid` ✓，连 pid 复用都堵好了 ✓）⇒ **读它就行** ✓。
+     */
+    private val adminReaper: Thread = Thread {
+        runCatching { DesktopAdmin.killPreviousAdmin(sandboxHome) }
+    }.also { it.isDaemon = true }
+
+    private val sandboxHome: java.nio.file.Path get() = sandbox.toPath()
+
+    init {
+        Runtime.getRuntime().addShutdownHook(adminReaper)
+    }
+
     @AfterTest
     fun tearDown() {
         runCatching { engine?.stop(STOP_GRACE_MS, STOP_TIMEOUT_MS) }
@@ -127,7 +148,35 @@ class AcpWiringE2ETest {
         // 所以漏掉的那一个**永远没人清**。实测攒了 13 个残留会话（15:20 到 20:39）。
         // 别的测试类都杀了，只有这个类没杀。
         killSession(tmuxSessionName)
+        // ⚠️⚠️ **窗口也要收** ✗✓（2026-10-01 加，用户点名 ✓）。
+        //
+        // ## 怎么漏的 ✗
+        //
+        // 用户原话 ✓：
+        // > **「你看看现在有启动了很多个，按正常逻辑，启动新的应该自动关闭旧的调试进程对吧，
+        // >   不然电脑资源很快耗尽」**
+        //
+        // **实测数出来 3 个** ✗✓：
+        // ```
+        // MainKt admin --home /Users/…/.aircontrol                        ← 用户自己那个 ✓
+        // MainKt admin --home /var/folders/…/acp-e2e11853295409093949075  ← 本类留的 ✗
+        // MainKt admin --home /var/folders/…/acp-e2e1405991633117595337   ← 本类留的 ✗
+        // ```
+        //
+        // **路径** ✓：本条用例让守护去问"要不要同意这台设备"✓ ⇒ 配对门发现**没有窗口** ✓
+        // ⇒ 自己调 [dev.aircontrol.daemon.desktop.DesktopAdmin.startAdmin] 拉一个 ✗
+        // ⇒ **而它是独立进程** ✓（那是**故意的** ✓：关窗口 = 停服务那条铁律 ✓）
+        // ⇒ **测试跑完【谁都不管它** ✗✓】，**每个都吃一份 JVM 的内存** ✗。
+        //
+        // ## 两道保险 ✓（和上面 tmux 那条**同思路** ✓）
+        //
+        // ① 这里（`@AfterTest`）正常收 ✓；
+        // ② [adminReaper] —— **JVM 兜底** ✓：这个类自己的注释就写着
+        //    「`--rerun-tasks`／中断／CI 超时下 `@AfterTest` 根本不会执行」✓，
+        //    **窗口和 tmux 会话是同一个处境** ✓ ⇒ 用**同一个办法**兜 ✓。
+        DesktopAdmin.killPreviousAdmin(sandboxHome)
     }
+
 
 
     private val tmuxSessionName = "aircontrol-acp-e2e-${ProcessHandle.current().pid()}"
