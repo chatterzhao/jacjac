@@ -4145,3 +4145,52 @@ iOS 那套给日志看的 `通道状态：DISCONNECTED` **也含 "CONNECTED"** �
 **⇒ 下一步** ✓：**把点/拖挪到「收到能力」之后** ✓ ——
 判据不变 ✓：**Server服务端「收到控制帧」从 0 变正数** ✓。
 
+---
+
+## 2026-09-30 🔴 **"控制帧恒为 0" 追到最后一层：通道有【两条】** ✗✓
+
+### 这一轮先把两件事排除了 ✓
+
+| 嫌疑 | 怎么排的 | 结论 |
+|---|---|---|
+| Client客户端没发 ✗ | **给 `sendInput` 的两条静默路都加了话** ✓（没会话打一句 ✓、发失败打异常 ✓）—— 而**它一条都没报** ✓ | **发了，而且没失败** ✓ |
+| Server服务端"收摊"了 ✗ | 日志里**「收摊」0 次** ✓ | 排除 ✓ |
+| Server服务端解不开 ✗ | **「控制帧解不开」0 条** ✓ | 排除 ✓ |
+| 时机太早 ✗ | 时间轴：`/screen attach 18:02:39` ✓ → `收到能力 18:02:40` ✓ → **`手势：tap 18:02:43`** ✓（晚 3 秒 ✓）| 排除 ✓ |
+
+### ⇒ 而时间轴里露出**三处"成双"** ✗✓
+
+```
+18:02:39  Server服务端: /screen attach ×2        ← ★ 两条 attach
+18:02:40  Client客户端: 收到能力（input）✓
+18:02:43  Client客户端: 手势：tap ✓
+18:02:45  Client客户端: 收到能力（input）✓       ← ★ 能力【又到了一次】
+18:03:18  Server服务端: /screen detach ✗
+```
+
+### ⇒ 两条通道是**必然**产生的 ✗（在 `p_maybeConnect` 里 ✓）
+
+```objc
+NSString *key = @"…|pin=…|token=…";                       // ★ 幂等键里【含 token】
+if ([key isEqualToString:_connectionKey] && _channel) return;
+[_channel disconnect];  _connectionKey = key;
+_channel = [[SharedScreenChannel alloc] init…];  [_channel connect];   // ★ 建【新的】
+```
+
+**配对那一瞬间键就变了** ✓ ⇒ 必然换一条通道 ✓：
+```
+① 凭据=一次性码 ⇒ channel A ⇒ connect ⇒ Server服务端 attach #1
+② 令牌到了 ⇒ 键变 ⇒ disconnect A ＋ 新建 B ⇒ connect ⇒ attach #2
+```
+**Client客户端 日志正是这两步** ✓（`连（凭据：一次性码）→ DISCONNECTED → 连（凭据：令牌）→ CONNECTED` ✓）。
+
+### ⇒ 下一轮的入口（**很窄了** ✓）
+
+**手势写的是 `_channel`（= B ✓），Server服务端 也 attach 了 B ✓** —— **可控制帧还是 0** ✗ ⇒
+剩下最像的是：**旧那条 A 没真被关掉，Server服务端 同时握着两条、把状态混了** ✓
+（**「收到能力」到了两次** ✓ 正合这个说法 ✓）。
+
+**下一轮先做这一件事** ✓：**让 `disconnect()` 真的把旧 socket 关干净** ✓，
+或者**干脆别换通道** ✗（**键里去掉 token** ✓ —— 令牌变化只需要**重连**，不需要**换对象** ✓），
+**判据不变** ✓：**Server服务端「收到控制帧」从 0 变正数** ✓。
+
