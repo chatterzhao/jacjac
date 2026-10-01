@@ -293,13 +293,11 @@ class ApprovalRoundTripTest {
             val session = AirSession("127.0.0.1", port, PIN)
             val collector = collectMessages(session)
             try {
-                // ⚠️⚠️ **先让替身别抢答** ✓✓（2026-09-30 修，**Windows 上逮到的** ✓）：
-                // 这条用例的判据就是"**连接时必须问一次**" ✓ —— 它得**亲眼看到** `awaiting` ✓。
-                // 而 `TestGate` 每 50ms 会 `decide(true)` 一次 ✗ ⇒ 那个"待批"瞬间只存在不到 50ms ✓，
-                // 而这里每 20ms 才看一眼 ✓ ⇒ 两个循环**抢** ✓ ⇒ 2 核的 Windows 上**每次必输** ✗✓
-                //（实测 `Timed out waiting for 20000 ms`，稳定复现 ✗）。
-                // 错的是"替身偷偷替人答了" ✗，不是这条判据 ✓ —— 所以这里让它停手，看完自己答 ✓。
-                testGate.hold()
+                // ⚠️⚠️ **"让替身别抢答"这句【挪到后面去了** ✗✓**】**（2026-10-01 修 ✓）——
+                // 原来它就在这一行（`hold()` 放在 `connect()` 之前 ✗），**而那样这一条必挂** ✗：
+                // `hold()` 一停自动代答 ✓ ⇒ **下面那句等 `Paired` 就永远等不到** ✗✓
+                //（实测：`Timed out waiting for 20000 ms`，栈就指在那句 `Paired` 上 ✓；
+                //  合并前 develop 上没有这句 `hold()` ✓，所以它一直是绿的 ✓）。
                 session.connect()
                 // ⚠️⚠️ **同上：必须等Server服务端真的把这台"手机"登记进 `clients`** ✗✓（2026-09-30 修 ✓）
                 //   否则钩子**抢先**到达 ⇒ `handleHookRequest` 看到 `clients.isEmpty()`
@@ -323,6 +321,17 @@ class ApprovalRoundTripTest {
                 //   （十几处 `awaiting` 断言 ✓，改这个文件不动那边 ✓）；
                 //   ② 本条后面那句 `session.messages.first { it is ApprovalRequest }` ✓
                 //   仍然**硬等**在途审批 ✓ —— **那一条才是本体的判据** ✓，一点没松 ✓。
+                // ⚠️⚠️ **现在才让替身别抢答** ✓✓（2026-10-01 挪到这儿 ✓）。
+                //
+                // 这条用例要**亲眼看到** `awaiting` ✓，而 `TestGate` 每 50ms 会 `decide(true)` 一次 ✗
+                // ⇒ 那个"待批"瞬间只存在不到 50ms ✓，而这里每 20ms 才看一眼 ✓ ⇒ 两个循环**抢** ✓
+                //（2 核的 Windows 上每次必输 ✗，`Timed out waiting for 20000 ms` ✓）。
+                // **错的是"替身偷偷替人答了"** ✗，不是这条判据 ✓ ⇒ 让它停手、看完自己答 ✓。
+                //
+                // ⚠️ **而它必须放在【`Paired` 之后** ✓**】** ✗✓：`hold()` 一停自动代答 ✓，
+                // **上面那句等 `Paired` 就永远等不到** ✗（2026-10-01 实测踩到 ✓）——
+                // **"别抢答"和"等一条只有答了才来的消息"放一起，是自相矛盾的** ✗。
+                testGate.hold()
                 withTimeoutOrNull(PRE_APPROVAL_WAIT_MS) {
                     while (!testGate.gate.awaiting) delay(20)
                 }
