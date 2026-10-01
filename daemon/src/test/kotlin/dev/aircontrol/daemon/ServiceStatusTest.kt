@@ -39,7 +39,15 @@ class ServiceStatusTest {
         assertNull(ServiceStatus.parse("4321\t8080"), "字段不够")
         assertNull(ServiceStatus.parse("abc\t8080\t123"), "pid 不是数")
         assertNull(ServiceStatus.parse("0\t8080\t123"), "pid 必须是正的")
-        assertNull(ServiceStatus.parse("4321\t0\t123"), "端口 0 不合法")
+        // ⚠️⚠️ **`port == 0` 【是合法的** ✓**】**（2026-10-01 放宽，**踩过才改的** ✓）——
+        // 这条原来断言它非法 ✗。**它不是"端口 0"** ✓，是「**这条记录不适用端口**」✓：
+        // Server服务端窗口（`admin.pid` ✓）也复用这个记录 ✓，**而窗口压根没有端口** ✗
+        //（它是去 attach 服务那个 ✓）。
+        //
+        // ⚠️ **为什么非改不可** ✗✓：原来那句是 `port !in 1..65535 ⇒ null` ✓ ⇒
+        // **窗口那条记录整条解析不出来** ✗ ⇒ 「起新的先关旧的」读不到旧 pid ⇒
+        // **一个都没关** ✗✓（端到端实测：跑一次测试漏 6 个窗口 ✗）。
+        assertNotNull(ServiceStatus.parse("4321\t0\t123"), "端口 0 = 不适用，是合法的")
         assertNull(ServiceStatus.parse("4321\t70000\t123"), "端口越界")
         assertNull(ServiceStatus.parse("   "), "只有空白")
     }
