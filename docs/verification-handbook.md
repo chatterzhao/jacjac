@@ -685,3 +685,53 @@ scripts/check-all.sh --full   # 连完整测试套件（合并前 / 发版前）
 | `:shared:testDebugUnitTest` | app 侧的合并规则语义 |
 
 **新增守卫就往 `check-all.sh` 里加一行。** 手册里写的规矩，只有落成能跑的命令才算数。
+
+---
+
+## ⚠️⚠️ **UI 测试的判据【普遍只是"没崩"** ✗✓**】** —— 用之前先看它到底判了什么（2026-10-01 ✓）
+
+### 病 ✓
+
+**iOS 那套 UI 测试**（`app/iosApp/iosAppUITests/AirControlUITests.swift` ✓）
+**判据普遍是这一句** ✓：
+```swift
+XCTAssertEqual(app.state, .runningForeground, "…不许崩 ✗")
+```
+**⇒ 【它挡得住崩溃** ✓，【挡不住"什么都没发生"** ✗✓**】** ——
+**点空了、那一屏压根没到、功能没跑 ✓ ⇒ 【照样 `passed`** ✓**】**。
+
+**实测** ✓：`testTapMappingProbe` **连跑三次全 `passed`** ✓，
+**而它的注释里明写着"等它起来、停在连接列表（**不跑守护** ⇒ 连不上 ✓）"** ✓ ——
+**【它压根不是"开屏幕"那条测试** ✗**】** ✓（**是我认错了 ✗**）。
+
+### 规矩 ✓
+
+> **一条 UI 测试要证明什么，判据就必须落在【那件事做成了** ✓**】上，
+> 而不是落在【进程还活着** ✗**】上。**
+
+**⚠️ 而自绘界面（Kuikly ✓）里【读不到文字** ✗**】**
+（`app.buttons.count == 0` ✓ 是已知事实 ✓）⇒ **判据只能【从外面看** ✓**】**。
+
+### 现成的两条 ✓
+
+**① 屏幕流到底挂上没有** ✓ —— **`scripts/check-ios-screen-attach.sh`** ✓：
+```bash
+bash scripts/check-ios-screen-attach.sh      # 约两分钟；✅ = /screen 真的 attach 过
+```
+**它做的事** ✓：**起干净服务端 → 配对拿令牌（走 `/ws`** ✓，**不是 `/screen`** ✗）→
+种进模拟器并重启 → 跑 `testScrollToConnectFormAfterFillNewCode` →
+**【判据】服务端日志里 `/screen` 出现过** ✓**。
+
+**⚠️ 这条判据【不是新发明** ✓**】** —— **那条测试自己的注释里就写着** ✓：
+> **判据是 daemon 的 `/screen attach` 有没有出现** ✓，**没出现就按 `/tmp/ios-5-controls.png` 修正** ✓。
+
+**② 那一屏到底长什么样** ✓ —— **测试会把截图写到盘上** ✓（`/tmp/ios-5-controls.png` ✓），
+**`read_image` 直接看** ✓（**别去抠 `xcresult`** ✗：`xcresulttool` 在这台机器上连子命令都找不到 ✓）。
+
+### ⚠️ 两条踩过的坑 ✓
+
+* **`$VAR` 紧跟中文** ✗ ⇒ **bash 把全角字符的字节当成变量名的一部分** ✓ ⇒ 报 `unbound variable` ✓，
+  **长得像"变量没定义"** ✓（**本仓踩过四次** ✓；`scripts/check-shell-cjk-vars.sh` 是守卫 ✓，
+  **而它在总闸里** ✓ —— **踩到的那次是没跑总闸** ✗）。
+* **`grep -c` 无匹配时【输出 `0`、退出码却是 1** ✗**】** ⇒ `$(grep -c … || echo 0)` **得到两行 `0`** ✓
+  ⇒ `[ "$HITS" -gt 0 ]` 报 `integer expression expected` ✓。**只看输出，不看退出码** ✓。
