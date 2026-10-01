@@ -7254,8 +7254,11 @@ internal fun friendlyConnectError(raw: String): String = when {
     // ⇒ 该说的是：**去那台机器上把 Server服务端启动起来** ✓，或者**端口填错了** ✓。
     raw.contains("Connection refused", ignoreCase = true) ||
         raw.contains("ECONNREFUSED", ignoreCase = true) ->
-        "那台机器应答了，但**这个端口上没有程序在听**。\n\n" +
-            "最可能：**Server服务端没在那台机器上跑**（或者刚退出了）。\n" +
+        // ⚠️ **用户看得见的字符串里【不许出现 markdown 星号】** ✗✓（2026-10-01 被总闸抓到 ✓）：
+        // 界面会**原样显示那两个星号** ✗（Kuikly 的 `text` 不是富文本 ✓）。
+        // 要强调就用「」✓ —— 这是本仓反复踩过的同一个坑 ✓。
+        "那台机器应答了，但「这个端口上没有程序在听」。\n\n" +
+            "最可能：「Server服务端没在那台机器上跑」（或者刚退出了）。\n" +
             "去那台机器上把它启动起来就行。\n\n" +
             "其次：端口填错了 —— 核对一下 Server服务端 启动时打印的那个端口。"
     raw.isBlank() -> "连不上\u3002检查地址和端口，以及两台设备是否互通。"
