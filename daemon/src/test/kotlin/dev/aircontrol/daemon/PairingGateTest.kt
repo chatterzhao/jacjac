@@ -187,4 +187,55 @@ class PairingGateJoinTest {
         assertEquals(true, a.await())
         assertEquals(true, b.await())
     }
+
+    @Test
+    fun `没窗口时——写待批标记，并把"怎么同意"写进 connect_txt`() {
+        // ⚠️⚠️ **这条钉的是"旧 JDialog 退休之后，兜底路还在"** ✗✓（2026-10-01 ✓）。
+        //
+        // 背景：那个 Swing 框在**服务进程**里跑 ✓，而服务带 `-Dapple.awt.UIElement=true` ✓
+        // ⇒ **它拿不到焦点** ✗（本仓做过对照实验 ✓，两种顺序都是 `focused=false` ✓）。
+        // ⇒ 把框删了 ✓，改成「写标记 ＋ 叫窗口」✓。
+        //
+        // ⚠️ **而"窗口也叫不起来"的极端场合【必须还有一条路】** ✗✓ ——
+        //   就是这一条要钉住的东西 ✓：**`connect.txt` 里得写着怎么手工同意** ✓。
+        //   删框的时候最容易顺手把这条也删掉 ✓，然后**用户那边就只剩"连不上"** ✗。
+        val home = java.nio.file.Files.createTempDirectory("aircontrol-askfile")
+        try {
+            PairingGate.askViaWindowOrFile(home, "phone", "局域网")
+            val pend = home.resolve("pending-approval")
+            assertTrue(
+                java.nio.file.Files.exists(pend),
+                "待批标记必须写出来 —— 桌面窗口靠它知道有人在等",
+            )
+            val txt = java.nio.file.Files.readString(home.resolve("connect.txt"))
+            assertTrue(txt.contains("phone"), "connect.txt 里要有设备名：$txt")
+            assertTrue(txt.contains("approve"), "connect.txt 里要写着怎么手工同意：$txt")
+        } finally {
+            home.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `没人理它时——待批标记会过期，不会一直挂着`() {
+        // 标记里带着过期时间 ✓。窗口那边按它判断"还用不用问" ✓ ——
+        // **一个永不过期的待批标记 = 窗口永远在问一个早就没人等的请求** ✗。
+        val home = java.nio.file.Files.createTempDirectory("aircontrol-askttl")
+        try {
+            PairingGate.askViaWindowOrFile(home, "phone", "局域网")
+            val line = java.nio.file.Files.readString(home.resolve("pending-approval"))
+            val parts = line.trim().split("\t")
+            assertEquals(3, parts.size, "标记格式是 设备名\\t来源\\t过期时刻：$line")
+            val deadline = parts[2].toLong()
+            assertTrue(
+                deadline > System.currentTimeMillis(),
+                "过期时刻必须【在将来】—— 否则窗口一看到就当成过期的了",
+            )
+            assertTrue(
+                deadline <= System.currentTimeMillis() + PairingGate.DEFAULT_TIMEOUT_MS + 1_000,
+                "过期时刻不该超过【等待时限】—— 那会让标记比请求活得久",
+            )
+        } finally {
+            home.toFile().deleteRecursively()
+        }
+    }
 }

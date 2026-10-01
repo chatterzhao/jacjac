@@ -1176,7 +1176,7 @@ class DaemonServer(
                                 println("[daemon] 不认识它就按 n 回车拒绝（也可以不理，${PairingGate.DEFAULT_TIMEOUT_MS / 1000} 秒后自动拒绝）。")
                                 println("[daemon] ──────────────────────────────────────────────")
                             } else {
-                                PairingGate.askByDialog(name, source) { allow -> gate.decide(allow) }
+                                PairingGate.askViaWindowOrFile(InstanceHome.path(), name, source)
                             }
                         }
                         }   // ★ 闭合上面那句 `else {`（⚠️ 结构性改动后**立刻数一次括号平衡** ✗✓ —— 这次就是漏了它，报错却跑到 305 行去了 ✓）
@@ -1185,8 +1185,7 @@ class DaemonServer(
                         // ⚠️ 它必须在 `else { }` **块外** ✗✓ —— 块的值要留给 `gate.requestApproval` ✓
                         //（写成块内最后一句会让 `val approved = if (…) … else { … }` 报
                         //  "'if' must have both main and 'else' branches" ✓ 实测 ✓）。
-                        if (!PairingGate.hasTerminal()) PairingGate.closeDialog()
-                        // 永久码批准之后**记住这个码** ✓（同一个码第二次连接就不再问 ✓；换码/重启 ⇒ 清空 ⇒ 重新问 ✓）
+                                        // 永久码批准之后**记住这个码** ✓（同一个码第二次连接就不再问 ✓；换码/重启 ⇒ 清空 ⇒ 重新问 ✓）
                         if (!pin.isOneTime) permApprovedCode = pin.code
                         if (approved != true) {
                             val why = if (approved == false) "已被拒绝" else "没人确认（超时）"
@@ -1364,10 +1363,9 @@ class DaemonServer(
                 println("[daemon] ────────────────────────────────────────")
                 println()
             } else {
-                PairingGate.askByDialog(name, who) { allow -> gate.decide(allow) }
+                PairingGate.askViaWindowOrFile(InstanceHome.path(), name, who)
             }
         }
-        if (!PairingGate.hasTerminal()) PairingGate.closeDialog()
         if (approved == true) sessionCred[this] = CredKind.ONE_TIME
         // 永久码批准之后也要**记住这个码** ✓（同一个码第二次连接就不再问 ✓）
         if (approved == true && !pin.isOneTime) {
