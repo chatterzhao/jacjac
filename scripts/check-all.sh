@@ -182,6 +182,28 @@ if [ "$FULL" = "1" ]; then
     step "daemon：完整测试套件" ./gradlew :daemon:test --console=plain
 fi
 
+# ⚠️⚠️ **一份【会自己判定】的诚实提示** ✗✓（2026-10-01 加 ✓）：
+#   `commonTest` 是**跨端的** ✓ —— 但**这个脚本【从来没编过 iOS 那份测试** ✗**】**
+#   ⇒ 有人往 `commonTest` 里加用例 ✓，会**以为它在 iOS 上也跑** ✗ —— **其实一次都没跑过** ✓。
+#
+#   ⚠️ **为什么不是写死一句话** ✗：写死的提示**一定会过期** ✓
+#   （谁把这个脚本改了、加上 iOS 测试了，那句话就变成假的 ✗）。
+#   ⇒ **让它自己去脚本里数** ✓：**数得到就不吭声** ✓，**数不到才说** ✓。
+#
+#   ⚠️ **而且它【故意不判失败** ✗✓**】**：iOS 那份现在【链不过** ✗**】
+#   （缺 `com_tencent_kuikly_IsCurrentOnContextThread` ✓，见 `docs/architecture.md` ✓），
+#   把它判红 ⇒ **闸门永远是红的** ✗ ⇒ **大家就会开始无视它** ✓ —— 那比不提示更糟 ✓。
+#   ⇒ **只提示，不拦路** ✓；**真正要做的是让 Kuikly 提供一个 Gradle 能依赖的 iOS 制品** ✓。
+#   ⚠️⚠️ **形状里【必须带 `gradlew`** ✗✓**】** —— 第一版写的是
+#   `grep -qE 'iosSimulatorArm64Test|…|allTests' "$0"` ✗，
+#   **而那一行【它自己就含这些词** ✗**】** ⇒ **它匹配到了自己** ✓ ⇒ **永远不吭声** ✗✓。
+#   （实测：加了之后闸门照旧 24/24 ✓，一个字都没多打 ✓。）
+#   ⇒ 换成**只在真调用里才会出现的形状** ✓：`gradlew` ＋ 任务名 ✓ ——
+#   **这一行自己没有 `gradlew`** ✓，骗不了自己 ✓。
+if ! grep -qE 'gradlew[^|]*([Ii]os[A-Za-z]*[Tt]est|linkDebugTestIos|allTests)' "$0"; then
+    echo "  ℹ️  iOS 那份测试【没在跑】—— 本脚本没编它（commonTest 加用例的话，iOS 上不会被执行）"
+fi
+
 printf '\n════════ 汇总 ════════\n'
 for p in "${pass[@]:-}"; do [ -n "$p" ] && echo "  ✅ $p"; done
 for f in "${fail[@]:-}"; do [ -n "$f" ] && echo "  ❌ $f"; done
