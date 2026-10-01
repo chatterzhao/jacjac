@@ -5147,7 +5147,14 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
                     // `screenStatus` 能显示 ✓。现在两条都落到 `screenNote` ✓。
                     ctx.screenNote = it
                     // 通道刚连上 ⇒ 这一条连接从头算起 ✓（等帧的计时与"见到过帧"都要归零 ✓）
-                    if (it.startsWith("屏幕已连接")) {
+                    //
+                    // ⚠️ **判据走共有层的词表** ✗✓（2026-09-30 改 ✓）——
+                    // 原来这里写的是字面量 `"屏幕已连接"` ✗，而 **iOS 那边发的是
+                    // 「通道状态：CONNECTED」** ✗ ⇒ **这段归零在 iOS 上一次都没生效过** ✓✓
+                    // ⇒ `screenWaited` 一直背着"进视图起 8 秒"那笔账 ⇒ 说明块准时上位 ✗
+                    // ⇒ **用户第 7 条**（"点了能看到画面，过一会又断开"✓）。
+                    // 现在两端都调 `ScreenStatusText` ✓，**再漂移也漂不出去了** ✓。
+                    if (dev.aircontrol.app.view.ScreenStatusText.isChannelConnected(it)) {
                         ctx.screenHasFrame = false
                         ctx.screenWaited = false
                     }
@@ -5997,7 +6004,7 @@ object TopBarNote {
      * 「终端**已断开**」**不**在收掉的范围内 ✓ —— 那是"左边说不了"的话 ✓，必须留着 ✓。
      */
     fun isPlainConnected(s: String): Boolean =
-        s.startsWith("终端已连接") || s.startsWith("屏幕已连接")
+        s.startsWith("终端已连接") || dev.aircontrol.app.view.ScreenStatusText.isChannelConnected(s)
 }
 
 /**

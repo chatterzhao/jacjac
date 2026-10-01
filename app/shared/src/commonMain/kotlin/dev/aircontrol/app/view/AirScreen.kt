@@ -182,6 +182,51 @@ class AirScreenAttr : Attr() {
 }
 
 /** 屏幕事件：连接状态（画面尺寸也走这条，便于界面显示当前分辨率）。 */
+/**
+ * 屏幕通道**状态那句话的词表** ✓✓（2026-09-30 加 ✓ —— 它治的是"**两套词**"这个病 ✗✓）。
+ *
+ * ## 病是什么 ✗（真机上量出来的 ✓）
+ *
+ * 同一件事 —— "通道连上了" —— **两端各说各的** ✗✓：
+ * ```
+ * Android（AirScreenRenderView.kt）  notifyStatus("屏幕已连接 $host:$port")   ← 页面认这套 ✓
+ * iOS    （AirScreen.m）             p_note("通道状态：CONNECTED")            ← 页面【不认】✗
+ * 页面   （ConsolePage.kt）          if (it.startsWith("屏幕已连接"))          ← 只认 Android 那套 ✗
+ * ```
+ * ⇒ **两个后果，都在 iOS 上** ✗：
+ * 1. 页面里那句「**通道刚连上 ⇒ 等帧的计时归零**」✓（`screenWaited = false` ✓）
+ *    **从来没生效过** ✗ ⇒ `screenWaited` 一直背着"进视图起 8 秒"那笔账 ✓
+ *    ⇒ **说明块照常准时上位** ✗✓ —— 而这正是用户第 7 条
+ *    （「屏幕视图总是连不上，点了能看到画面，过一会又断开」✓）的机制 ✓；
+ * 2. `TopBarNote.isPlainConnected` ✓ 也认不出它 ✗ ⇒
+ *    「通道状态：CONNECTED」被当成"**要说给用户听的话**"显示了 ✗✓
+ *    （它其实是句内部状态 ✓ —— 截图里顶栏那行字就是它 ✓）。
+ *
+ * ## 规矩 ✓
+ *
+ * **跨层契约只许有一份** ✓（和本文件里 `screenKeyPayload` 同一个理由 ✓）——
+ * 那句话是 Kuikly → 原生 → 页面 的契约 ✓，格式错一个字的**表现是"某条逻辑静默不生效"** ✗✓，
+ * 而**没有任何报错** ✓ ⇒ 只能靠"两端调同一个函数"来保证 ✓。
+ *
+ * ⚠️ 它必须是**纯函数** ✓ ⇒ 能单测 ✓（见 `ScreenStatusTextTest` ✓）。
+ */
+object ScreenStatusText {
+    /** 「屏幕已连接」这四个字是**判据的前缀** ✓ —— 改它等于改判据 ✓。 */
+    const val CHANNEL_CONNECTED = "屏幕已连接"
+
+    /** 通道**连上了**那句 ✓（Android 一直发的是这个 ✓；iOS 现在也开始发 ✓）。 */
+    fun channelConnected(host: String, port: Int): String = "$CHANNEL_CONNECTED $host:$port"
+
+    /**
+     * 这句话是不是"通道连上了" ✓。
+     *
+     * ⚠️ **必须用 `startsWith` 判前缀** ✗✓：
+     * iOS 那边还有一套给日志看的 `通道状态：CONNECTED` / `…DISCONNECTED` ✓ ——
+     * 后者**也含 "CONNECTED"** ✗ ⇒ 用 `contains` 会把"断开了"认成"连上了" ✓。
+     */
+    fun isChannelConnected(s: String): Boolean = s.startsWith(CHANNEL_CONNECTED)
+}
+
 class AirScreenEvent : Event() {
 
     /** 事件回调的参数必须是 JSONObject（Kuikly 的事件通道会按 JSON 解析）。 */

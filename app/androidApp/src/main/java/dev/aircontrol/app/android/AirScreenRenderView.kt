@@ -560,7 +560,9 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
                 // ⚠️ **新连接 ⇒ "见过帧"归零** ✓（2026-09-29 ✓）：不归零的话，重连之后
                 // 共享侧会以为"画面已经有了" ✗ ⇒ 那块「画面还没来」永远不出现 ✓（等于白加 ✗）。
                 frameSeen = false
-                notifyStatus("屏幕已连接 $host:$port")
+                // ⚠️ **走共有层的词表** ✗✓（2026-09-30 改 ✓）—— 文案与原来**一字不差** ✓，
+                //   但从此和 iOS 是**同一个函数**产出的 ✓（原来两端各写一份，然后漂移了 ✗）。
+                notifyStatus(dev.aircontrol.app.view.ScreenStatusText.channelConnected(host, port))
                 // ⭐ **主动要一次能力状态**（2026-09-26 加 ✓）：Server服务端在 attach 时就推过一帧 ✓，
                 // 但它常常【早于本循环就绪】⇒ 丢了 ✗ ⇒ `canClick` 恒 false
                 // ⇒ `onTouchEvent` 第一道门 `if (!canClick) return false` 把每次触摸都吞掉 ✓

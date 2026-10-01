@@ -4092,3 +4092,56 @@ hitTest (88.3333,263) → 自己 ✓ ｜ 命中=AirScreen      （共 4 次 ✓�
 （`hitTest` 命中自己 ✓、tap/pan/scroll 全触发 ✓）；
 而**执行端仍是 0 条** ✗ ✓ —— **那个 0 现在指向的是上面这条产品缺陷** ✓，**不是接线** ✓。
 
+---
+
+## 2026-09-30 🎯🎯 **"两套词"找到了 —— 而且是"该共用的没共用"的活标本** ✓✓
+
+### 病：同一件事，两端各说各的 ✗✓
+
+```
+Android（AirScreenRenderView.kt）  notifyStatus("屏幕已连接 $host:$port")   ← 页面认这套 ✓
+iOS    （AirScreen.m）             只 NSLog("通道状态：CONNECTED")          ← 页面【收不到】✗
+页面   （ConsolePage.kt）           if (it.startsWith("屏幕已连接"))          ← 只认 Android 那套 ✗
+```
+
+**⇒ 两个后果，都在 iOS 上** ✗：
+1. 页面里那句「**通道刚连上 ⇒ 等帧的计时与"见过帧"都归零**」✓（`screenWaited = false` ✓）
+   **一次都没生效过** ✗ ⇒ `screenWaited` 一直背着"进视图起 8 秒"那笔账
+   ⇒ **说明块照常准时上位** ✗✓ —— **这就是用户第 7 条的机制** ✓；
+2. `TopBarNote.isPlainConnected` 也认不出它 ✗（不过那条影响小 ✓ —— 见下 ✓）。
+
+### ⚠️ 而 iOS "为什么不发" —— **当年的判断是对的，结论下早了** ✗✓
+
+`AirScreen.m` 里原本写着 ✓：
+> ⚠️ **不要拿它去刷界面提示** ✗✓（页面的 `screenHasFrame` 会被普通状态打回 false ✓，这个坑踩过 ✓）。
+
+**那次踩的坑是"随便什么状态都往页面推"** ✓ —— 而修法是「**干脆什么都不发**」✗✓ ⇒ **把洗澡水和孩子一起倒了** ✓。
+**⇒ 现在只发"连上了"这一种** ✓（不推 CONNECTING/DISCONNECTED ✓，那正是当年那个坑 ✓）。
+
+### 修法（**按"该共用的必须共用"办** ✓）
+
+**词表挪进 `commonMain`** ✓✓：新增 `view/ScreenStatusText`（纯函数 ✓，可单测 ✓）——
+`channelConnected(host, port)` ✓ ／ `isChannelConnected(s)` ✓，**两端都调它** ✓：
+- **Android**：文案与原来**一字不差** ✓（只换成调函数 ✓）；
+- **iOS**：在 `CONNECTED` 时 `p_fireStatus(...)` ✓（**只这一种** ✓）；
+- **页面**：两处判据都改调 `isChannelConnected` ✓ —— **从此漂移不出去** ✓。
+
+⚠️ **`isChannelConnected` 必须用 `startsWith`** ✗✓：
+iOS 那套给日志看的 `通道状态：DISCONNECTED` **也含 "CONNECTED"** ✗ ⇒ 用 `contains` 会把"断开了"认成"连上了" ✓。
+
+### ✅ 实测：修复生效，**日志里看得见** ✓
+
+```
+[AirScreen] 通道状态：CONNECTING
+[AirScreen] 通道状态：CONNECTED          ← iOS 现在会告诉页面了 ✓
+[AirScreen] 收到能力（input）✓           ← ★ 能力【到了】（以前它在点之后才到 / 或根本没到 ✓）
+```
+
+### ⚠️ 而"执行端 0 条控制帧"**仍是时机** ✗
+
+点/拖在 t≈4~5 秒 ✓，而日志顺序是
+`输入模式 → CONNECTING → CONNECTED → 收到能力` ✓ ⇒ **点的时候能力还没到** ✗✓
+⇒ **`sendControl` 无处可发** ✓（**不是接线、也不是词表** ✓）。
+**⇒ 下一步** ✓：**把点/拖挪到「收到能力」之后** ✓ ——
+判据不变 ✓：**执行端「收到控制帧」从 0 变正数** ✓。
+

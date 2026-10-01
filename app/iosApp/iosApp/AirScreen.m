@@ -431,8 +431,35 @@
                 __strong typeof(weakSelf) self = weakSelf;
                 if (self == nil) return;
                 // ⚠️ **不要拿它去刷界面提示** ✗✓（页面的 `screenHasFrame` 会被普通状态打回 false ✓，
-                //    这个坑踩过 ✓）。这里只记日志 ✓。
+                //    这个坑踩过 ✓）。这里只记日志 ✓（`p_note` 就是 NSLog ✓，它**不回调页面** ✓）。
                 [self p_note:[NSString stringWithFormat:@"通道状态：%@", st.name]];
+
+                // ⭐⭐ **而"连上了"这一句【必须】告诉页面** ✗✓（2026-09-30 补 ✓）
+                //
+                // ## 原来为什么不发 ✗（那次是对的，但结论下早了 ✓）
+                //
+                // 那次踩的坑是"**随便什么状态都往页面推**"✗ —— 而页面收到普通状态会把
+                // `screenHasFrame` 打回 false ✓ ⇒ 画面已经在放了、说明块却又冒出来 ✓。
+                // ⇒ 当时的修法是"**干脆什么都不发**"✗✓ —— **把洗澡水和孩子一起倒了** ✓。
+                //
+                // ## 不发会怎样 ✗（真机量出来的 ✓）
+                //
+                // 页面里有一段「**通道刚连上 ⇒ 等帧的计时与'见过帧'都归零**」✓，
+                // 判据是 `it.startsWith("屏幕已连接")` ✗ —— 而 **iOS 从来没发过那句话** ✗✓
+                // ⇒ **那段归零在 iOS 上一次都没生效过** ✓ ⇒ `screenWaited` 一直背着
+                // "进视图起 8 秒"那笔账 ⇒ **说明块照常准时上位** ✗
+                // ⇒ **用户第 7 条**（「点了能看到画面，过一会又断开」✓）。
+                //
+                // ## 现在 ✗✓
+                //
+                // **只发"连上了"这一种** ✓（不推 CONNECTING/DISCONNECTED ✓ —— 那正是当年踩的坑 ✓），
+                // 而且**那句话由共有层的 `ScreenStatusText` 产出** ✓
+                // ⇒ 与 Android **一字不差** ✓（原来两端各写一份，然后漂移了 ✗✓）。
+                if ([st.name isEqualToString:@"CONNECTED"]) {
+                    [self p_fireStatus:[[SharedScreenStatusText shared]
+                                           channelConnectedHost:_host
+                                                           port:(int32_t)_port]];
+                }
             }];
     [_channel connect];
 }
