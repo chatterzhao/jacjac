@@ -47,6 +47,8 @@
     /// **把手势换算成归一化增量** ✓（那要用控件尺寸 ✓，是平台的事 ✓）、**把结果发出去** ✓。
     /// 中间那些算术**一行都不在这边** ✓。
     SharedScreenCursor *_cursor;
+    /// **手势只挂一遍** ✓（`p_setupGestures` 会从两条路被调 ✓，见它的注释 ✓）。
+    BOOL _gesturesReady;
 }
 
 - (instancetype)init {
@@ -82,7 +84,39 @@
 ///
 /// ⚠️ **双指识别器【一直挂着】** ✓，而它只在光标模式下起作用 ✓ ——
 /// 因为触摸模式下**单指拖就是滚动** ✓，双指再滚一遍会**一次手势滚两份** ✗。
+/// **谁接住了这一下** ✓✓（2026-09-30 加 ✓，纯诊断 ✓）。
+///
+/// 为什么需要它 ✗：实测「识别器挂上了（日志 1 次 ✓）可处理器一次都没触发（0 次 ✗）」✓ ——
+/// 那就必须回答"**手指到底落在哪个视图上**" ✓。Kuikly 的渲染视图是有可能把触摸自己吞掉的 ✗，
+/// 或者这个原生视图的 frame 是空的/在屏幕外 ✗。
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    NSLog(@"[AirControl] AirScreen hitTest (%g,%g) → %@ ｜ 自己 frame=(%g,%g %gx%g) ｜ 命中=%@",
+          point.x, point.y,
+          hit == self ? @"自己 ✓" : (hit ? NSStringFromClass([hit class]) : @"nil ✗"),
+          self.frame.origin.x, self.frame.origin.y, self.frame.size.width, self.frame.size.height,
+          hit ? NSStringFromClass([hit class]) : @"nil");
+    return hit;
+}
+
 - (void)p_setupGestures {
+    // ⚠️⚠️ **幂等** ✗✓ + **必须能从两条路进来** ✓（2026-09-30 修 ✓）
+    //
+    // 症状：手势一个都不触发 ✓（执行端「收到控制帧」恒为 0 ✗），
+    // 而 **`inputMode` 明明被调用了** ✓（日志：`[AirControl] AirScreen 输入模式 → 触摸` ✓）
+    // ⇒ **视图是活的、`hrv_callWithMethod` 也通** ✓ ⇒ 那就只剩"识别器压根没挂上" ✗。
+    //
+    // 最可能的原因 ✗：**Kuikly 创建这个视图时不走 `-init`** ✓ ——
+    // 本文件里 `frame` 是**当属性传下来的** ✓（见 `hrv_setPropWithKey` ✓），
+    // 说明它自己管布局 ✓ ⇒ 很可能用 `-initWithFrame:` 之类的路 ✓，**那样 `-init` 里这句就不会执行** ✗✓。
+    //
+    // ⇒ 两个修法一起上 ✓：
+    //   ① **幂等**（`_gesturesReady` ✓）—— 从两条路进来也只挂一遍 ✗（挂两遍 = 一次点击发两次 ✗）；
+    //   ② **`frame` 属性那条路也调它** ✓ —— 那是 Kuikly **一定会走**的一条 ✓（实测 ✓）。
+    if (_gesturesReady) return;
+    _gesturesReady = YES;
+    NSLog(@"[AirControl] AirScreen 挂手势 ✓（四个识别器）");
+
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(p_onTap:)];
     [self addGestureRecognizer:tap];
 
@@ -154,6 +188,7 @@
 }
 
 - (void)p_onTap:(UITapGestureRecognizer *)g {
+    NSLog(@"[AirControl] AirScreen 手势：tap ✓");
     // ⭐ **两种模式的分水岭** ✓（见 `docs/input-ux.md` §十九 ✓）：
     //   触摸模式 = **点哪儿点哪儿** ✓；光标模式 = **在【光标处】点击** ✓（**不是手指处** ✗）。
     //   后者正是触控板的手感 ✓ —— 手指只负责推光标 ✓，点下去的落点是光标所在 ✓。
@@ -174,6 +209,7 @@
 /// 而**触摸模式下单指拖就是滚动** ✓，双指再来一遍会一次手势滚两份 ✗ ⇒ 所以这里直接返回 ✓。
 ///（决定见 `docs/input-ux.md` §十七／§十九 ✓ —— 这一条是【取代】原来"按住 500ms 才移光标"那个混合态 ✓。）
 - (void)p_onTwoFingerPan:(UIPanGestureRecognizer *)g {
+    NSLog(@"[AirControl] AirScreen 手势：双指 pan ✓");
     if (!_cursorMode) return;
     [self p_scrollFromPan:g];
 }
@@ -183,6 +219,7 @@
 /// ⚠️ **光标模式下它改走"移光标"** ✗✓ —— 见 `p_onPan` 里的分叉 ✓。
 - (void)p_onPan:(UIPanGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateChanged) return;
+    NSLog(@"[AirControl] AirScreen 手势：单指 pan ✓（光标模式=%@）", _cursorMode ? @"是" : @"否");
     if (_cursorMode) {
         // ⭐ **手指当触控板：拖动 = 移动远端光标** ✓✓
         // ⚠️ 这一层只做两件平台的事 ✓：**读手指位移** ✓、**把结果发出去** ✓。
@@ -203,6 +240,7 @@
 
 /// 从一次 pan 里取出滚动量发出去 ✓（**触摸模式的单指、光标模式的双指都走它** ✓）。
 - (void)p_scrollFromPan:(UIPanGestureRecognizer *)g {
+    NSLog(@"[AirControl] AirScreen 手势：滚动 ✓");
     if (g.state != UIGestureRecognizerStateChanged) return;
     CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
     if (n.x < 0) return;
@@ -257,9 +295,17 @@
     // 上一轮在 `AirTerminal` 上栽过一次 ✓，这里一次写对 ✓。
     if ([propKey isEqualToString:@"frame"]) {
         CGRect f = [propValue isKindOfClass:[NSValue class]] ? [propValue CGRectValue] : CGRectZero;
+        // ⚠️ **手势也在这儿补挂一次** ✗✓（2026-09-30 加 ✓）——
+        // 这条路是 Kuikly **一定会走**的 ✓，而 `-init` 不一定被调 ✓（见 `p_setupGestures` 的注释 ✓）。
+        [self p_setupGestures];
         dispatch_async(dispatch_get_main_queue(), ^{
             self.frame = f;
             [self setNeedsLayout];
+            NSLog(@"[AirControl] AirScreen frame ← (%g,%g %gx%g) ｜ 父视图 %@ ｜ 可交互 %@ ｜ 兄弟 %lu",
+                  f.origin.x, f.origin.y, f.size.width, f.size.height,
+                  NSStringFromClass([self.superview class]),
+                  self.userInteractionEnabled ? @"是" : @"否",
+                  (unsigned long)self.superview.subviews.count);
         });
         return;
     }
