@@ -57,6 +57,22 @@
     /// **画面滚到哪儿了** ✓（只有 `ORIGINAL` 那一档会非 0 ✓）。
     float _offX;
     float _offY;
+
+    /// ⚠️⚠️ **三根画质杠杆：iOS 原来【根本没接】** ✗✓（2026-10-01 实测抓到的 ✓）
+    ///
+    /// **症状** ✓：共有层算好了 `ScreenQualityLevel.levers()` ✓、属性链也发下来了 ✓，
+    /// 而这里**只认 `host/port/…/fit/offX/offY`** ✗ ⇒ 建通道时**写死了 1280/5/normal** ✓
+    /// ⇒ **iOS 上切「原画/省流/流畅」三档，发出去的永远是同一组数** ✗✓
+    ///（**Android 那侧是认的** ✓，所以只有 iOS 一直没生效 ✓）。
+    ///
+    /// ⚠️ **这正是"搬了就必须接上"那条判据说的病** ✗✓：
+    /// **共有层建好了、而这一端还在用自己那份 ⇒ 等于又多了一份** ✓。
+    ///
+    /// 默认值**保持与以前逐字一致** ✓（`1280 / 5 / normal` ✓）——
+    /// **万一页面没设**（老版本 ✓），行为不变 ✓。
+    int _maxWidth;
+    int _maxFps;
+    NSString *_quality;
 }
 
 - (instancetype)init {
@@ -71,6 +87,11 @@
         //（编出来的头文件里无参 `init` 是 `unavailable` ✓，只有 `initWithGain:maxStep:` ✓）。
         // 传的就是那对**手感参数** ✓：增益 1.6 ✓、单步上限 0.25 ✓（取值由来见 `ScreenCursor` 的 KDoc ✓）。
         _fit = [SharedScreenFit fit];   // 默认"缩到装得下" ✓（= 老行为 ✓）
+        // ⚠️ **画质三根杠杆的默认值：与接上之前【逐字一致】** ✓（1280 / 5 / normal ✓）——
+        //   页面没设过时（老版本 ✓）行为不变 ✓。
+        _maxWidth = 1280;
+        _maxFps = 5;
+        _quality = @"normal";
         _cursor = [[SharedScreenCursor alloc] initWithGain:SharedScreenCursor.companion.DEFAULT_GAIN
                                                     maxStep:SharedScreenCursor.companion.DEFAULT_MAX_STEP];
         [self p_setupGestures];
@@ -396,6 +417,13 @@
     // ⭐ **画面滚到哪儿了** ✓（只有 ORIGINAL 那一档会非 0 ✓）。
     //   ⚠️ 状态在 Kuikly 那侧 ✓，这里只是"收到就用" ✓（见 `AirScreenAttr.offX` 的注释 ✓）。
     else if ([propKey isEqualToString:@"offX"]) _offX = [propValue floatValue];
+    // ⚠️ **画质三根杠杆** ✗✓（2026-10-01 补 ✓ —— 以前**一个都没接** ✓，
+    //   建通道时写死 1280/5/normal ⇒ **三档在 iOS 上从来没生效过** ✓）。
+    //   ⚠️ 取值**只许由共有层的 `ScreenQualityLevel.levers()` 产出** ✓，
+    //   这里**不写任何数字** ✓（写歪一个的表现是"某一档静默失效" ✓，没有报错 ✓）。
+    else if ([propKey isEqualToString:@"maxWidth"]) _maxWidth = [propValue intValue];
+    else if ([propKey isEqualToString:@"maxFps"])   _maxFps = [propValue intValue];
+    else if ([propKey isEqualToString:@"quality"])  _quality = [propValue description];
     else if ([propKey isEqualToString:@"offY"]) _offY = [propValue floatValue];
     else return;
     [self p_maybeConnect];
@@ -481,15 +509,23 @@
     [self p_note:[NSString stringWithFormat:@"连 %@:%ld/screen（凭据：%@）…", _host, (long)_port,
                                             _token.length ? @"令牌" : @"一次性码"]];
     __weak typeof(self) weakSelf = self;
+    // ⚠️⚠️ **把真正发出去的三根杠杆打出来** ✗✓（2026-10-01 加 ✓，纯诊断 ✓）——
+    //   这是"iOS 到底有没有接上画质三档"的**唯一现成判据** ✓：
+    //   模拟器上没有真机那种顶部状态行 ✓，而 attach 参数只有服务端日志有 ✓
+    //   ⇒ **两端对不上时，要有句话能立刻说明是哪一头错了** ✓。
+    NSLog(@"[AirControl] AirScreen 建通道用的画质杠杆：maxWidth=%d maxFps=%d quality=%@ ✓",
+          _maxWidth, _maxFps, _quality ?: @"(nil)");
     _channel = [[SharedScreenChannel alloc]
         initWithHost:_host
                 port:(int32_t)_port
                  pin:_pin ?: @""
             deviceId:_deviceId ?: @""
                token:_token ?: @""
-            maxWidth:1280
-              maxFps:5
-             quality:@"normal"
+            // ⚠️ **用页面发下来的值** ✗✓（不再写死 ✓）—— 见 `_maxWidth` 那段注释 ✓。
+            //   默认值在 init 里给（与老行为逐字一致 ✓）。
+            maxWidth:_maxWidth
+              maxFps:_maxFps
+             quality:_quality ?: @"normal"
              onFrame:^(SharedScreenProtocolFrame *f) {
                  // ⚠️ Kuikly/Kotlin 的 lambda 映射成 **ObjC block** ✓ ⇒ 桥的形状很自然 ✓。
                  //    ⚠️ 这个 block 在**共有层的协程线程**上被调 ✓ —— 所以里面**只做**两件事：
