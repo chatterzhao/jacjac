@@ -202,7 +202,9 @@
                         frameH:(int32_t)_screenH
                              x:(float)pt.x
                              y:(float)pt.y
-                           fit:_fit ?: [SharedScreenFit fit]];
+                           fit:_fit ?: [SharedScreenFit fit]
+                           offX:0.0f
+                           offY:0.0f];
     // nil ＝ 这个点**落在黑边上** ✓ ⇒ 调用方**不要发** ✓
     //（"宁可不发，也不要在人家桌面上乱点" ✓ —— 与Server服务端"缺参数就丢掉、不猜坐标"同一条规矩 ✓）。
     if (n == nil) return CGPointMake(-1, -1);
