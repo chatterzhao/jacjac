@@ -95,6 +95,8 @@ import dev.aircontrol.app.store.FLAG_SCREEN_THRIFT
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
 import dev.aircontrol.app.view.AirScreen
+import dev.aircontrol.app.view.ScreenBlankPane
+import dev.aircontrol.app.view.screenBlankNotice
 import dev.aircontrol.app.view.ScreenFit
 import dev.aircontrol.app.view.clampScreenOffset
 import dev.aircontrol.app.view.AirScreenView
@@ -2948,6 +2950,16 @@ internal class ConsoleCtx(private val pagerId: String) {
     private var slowConnectGen = 0
 
     var executorScreenBlank by observable(false)
+    /**
+     * ⭐ **采不到画面的【原因】** ✓✓（2026-10-01 加 ✓）—— 与 [executorScreenBlank] 配套 ✓。
+     *
+     * ⚠️ **为什么不能只用那个布尔** ✗✓：**实测**（2026-10-01 ✓）——
+     * 那台机器**是屏幕锁着** ✓，而界面说的是「多半跑在服务/SSH 会话里」✗
+     * ⇒ **用户被带去查 SSH** ✓，**而解锁就好了** ✓。
+     * ⇒ **原因由Server服务端探**（只有它知道 ✓），**说法由共有层定** ✓
+     * （`screenBlankNotice` ✓，两端一致 ✓）。
+     */
+    var executorScreenBlankReason by observable("")
 
     /**
      * 心跳结果：null = 还没测过，负数 = 没测到（超时）。
@@ -4007,6 +4019,8 @@ internal class ConsoleCtx(private val pagerId: String) {
         integration = device.capabilities?.integration ?: ""
         executorHasDesktop = device.capabilities?.desktop ?: true
         executorScreenBlank = device.capabilities?.screenBlank ?: false
+        // ⭐ 配上"为什么" ✓（2026-10-01 ✓）—— 空串 = 老Server服务端 / 没这个问题 ✓。
+        executorScreenBlankReason = device.capabilities?.screenBlankReason.orEmpty()
         executorHostName = device.capabilities?.host.orEmpty()
         executorHasTmux = device.capabilities?.tmux ?: true
         // ── ACP：镜像成 observable，视图才会跟着变 ──
@@ -5152,15 +5166,12 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
     // 真相是那台机器上的Server服务端跑在**会话 0**（从 SSH / 服务启动时就在那儿），
     // 那里 `Robot` 能创建成功，但采到的桌面是空的。
     vif({ ctx.executorHasDesktop && ctx.executorScreenBlank }) {
-        noScreenPane(
-            ctx,
-            gapRight,
-            // ⚠️ 这里**不能**说"给它装个图形界面" —— 这台机器**有**桌面 ✗。
-            // 真因是Server服务端跑在服务/SSH 会话里（那种会话里看不到桌面）。
-            title = "有桌面，但看不到画面",
-            body = "Server服务端多半跑在服务或 SSH 会话里 —— 那种会话里看不到桌面。",
-            hint = "想看到画面：在那台机器的桌面上直接启动Server服务端",
-        )
+        // ⚠️⚠️ **说法由【原因】决定** ✗✓（2026-10-01 改 ✓ —— 原来这里是**硬编码**的 ✓，
+        //   而它**猜错了** ✓：实测那台机器**是屏幕锁着** ✓，不是 SSH ✓）。
+        //   ⇒ 表在共有层 ✓（`screenBlankNotice` ✓），**两端同一套说法** ✓。
+        val notice = screenBlankNotice(ScreenBlankPane.LIVE, ctx.executorScreenBlankReason)
+        // ⚠️ 这里**不能**说"给它装个图形界面" —— 这台机器**有**桌面 ✗。
+        noScreenPane(ctx, gapRight, notice.title, notice.body, notice.hint)
     }
     // ── ⭐⭐ **画面视图与「为什么没画面」那块说明：二选一** ✓✓ ──
     //
@@ -6661,12 +6672,9 @@ private fun ViewContainer<*, *>.shotPane(ctx: ConsoleCtx) {
     // 有桌面但采不到（跑在服务/SSH 会话里）→ 截出来的会是**空白画面**。
     // 与其让用户对着一张白图纳闷，不如把原因说在前面。
     vif({ ctx.executorHasDesktop && ctx.executorScreenBlank }) {
-        noScreenPane(
-            ctx, gapRight = false,
-            title = "看到的会是空白画面",
-            body = "Server服务端多半跑在服务或 SSH 会话里 —— 那种会话里看不到桌面。",
-            hint = "想截到真画面：在那台机器的桌面上直接启动Server服务端",
-        )
+        // 同「屏幕」那处 ✓：**说法跟着原因走** ✓（2026-10-01 ✓）。
+        val notice = screenBlankNotice(ScreenBlankPane.SHOT, ctx.executorScreenBlankReason)
+        noScreenPane(ctx, gapRight = false, notice.title, notice.body, notice.hint)
     }
     vif({ ctx.executorHasDesktop }) {
         // 视图开着但还没截过图：**给一句话**，别留一块空白。
