@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# ⚠️⚠️ **发版前那四下：现在各是什么状态** ✗✓（2026-10-01 加 ✓）。
+#
+# ## 为什么要有它 ✗
+#
+# **那四下【全都要人或要设备** ✗**】** ✓（**配证书 ✗／打 tag ✗／解锁屏 ✗／插手机 ✗**）——
+# 而**机器能做的活早就做完了** ✓。
+#
+# ⚠️ **问题是：人回来的时候，得有人【把"还缺什么"再说一遍** ✗✓**】** ✓ ——
+# 而那件事**每轮都靠嘴说** ✗ ⇒ **早晚会漏一条** ✗（**本仓已经为"靠人记着"栽过好几次** ✓：
+# 82 个 Release 攒着没人删 ✓、`check-all.sh` 里有条守卫从没跑过 ✓）。
+#
+# **⇒ 所以把它做成【随时可跑的一屏** ✓**】**：**跑一下，缺什么一目了然** ✓。
+#
+# ## ⚠️ 它【只报状态，不替你决定** ✗
+#
+# **它【不会】**：帮你配 secret ✗、替你打 tag ✗、解锁你的屏幕 ✗、插你的手机 ✗。
+# **它【只会】** 把"这四件事各自到哪一步了"打出来 ✓ —— **剩下的【还是得你来** ✓。
+#
+# ⚠️ **退出码恒为 0** ✓ —— **它是【清单 ✓，不是【闸** ✗**】** ✓。
+# （**闸是 `check-all.sh`** ✓；**而这份清单里的事【机器做不了** ✗，**用红叉吓人没意义** ✓。）
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT" || exit 2
+
+echo "════════ 发版前那四下：现在各是什么状态 ════════"
+echo
+
+# ── ① 6 个 secret（**本机看不全 ✗** —— `gh` 能问就问 ✓，问不出去就说不知道 ✓）──
+echo "── ① 签名与公证那 6 个 secret ──"
+if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    want="MACOS_CERTIFICATE MACOS_CERTIFICATE_PWD MACOS_KEYCHAIN_PWD MACOS_NOTARY_APPLE_ID MACOS_NOTARY_PASSWORD MACOS_NOTARY_TEAM_ID"
+    have="$(gh secret list 2>/dev/null | awk '{print $1}')"
+    miss=""
+    for s in $want; do
+        printf '%s\n' "$have" | grep -qx "$s" || miss="$miss $s"
+    done
+    if [ -z "$miss" ]; then
+        echo "  ✅ 六个都在 ✓（但【是真的吗】还得 CI 真跑一次才知道 ✓）"
+    else
+        echo "  ⚠️ 还缺：$miss"
+        echo "     ⇒ 缺了【也能发】✓ —— CI 那步是纯增量：没配就打个没签名的 ✓"
+        echo "     ⇒ 而那样用户装完会遇到「权限重建就掉」 ✗（他会以为 App 坏了 ✗）"
+    fi
+else
+    echo "  ？ 本机问不到（没有 gh 或没登录 ✓）—— 去仓库 Settings → Secrets 看 ✓"
+    echo "     要的是这六个："
+    for s in MACOS_CERTIFICATE MACOS_CERTIFICATE_PWD MACOS_KEYCHAIN_PWD \
+             MACOS_NOTARY_APPLE_ID MACOS_NOTARY_PASSWORD MACOS_NOTARY_TEAM_ID; do
+        echo "       · $s"
+    done
+fi
+echo
+
+# ── ② 合 main ＋ 打 tag ──
+echo "── ② 合 main ＋ 打 tag ──"
+main_sha="$(git rev-parse --short main 2>/dev/null || echo '?')"
+rel_sha="$(git rev-parse --short release/0.2 2>/dev/null || echo '?')"
+printf "  main        %s\n" "$main_sha"
+printf "  release/0.2 %s\n" "$rel_sha"
+behind="$(git log --oneline main..release/0.2 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$behind" = "0" ]; then
+    echo "  ✅ release/0.2 已经全在 main 里了 ✓ —— 接下来只剩打 tag ✓"
+    echo "     打之前先确认：git tag 里没有同名的 ✓"
+    printf "     现有 v0.2.* tag：%s\n" "$(git tag -l 'v0.2.*' | tr '\n' ' ')"
+else
+        # ⚠️⚠️ **`${behind}` 必须带花括号** ✗✓ —— 后面紧跟的是全角 `】` ✓，
+    # 而 bash 会把它**当成变量名的一部分** ✗ ⇒ `behind】: unbound variable` ✓
+    #（**本仓第四次栽在这个坑上** ✓，守卫 `check-shell-cjk-vars.sh` 一次就点名到了这一行 ✓）。
+    echo "  ⚠️ main 落后 release/0.2 【${behind}】笔 ✗ —— 要先合过去，再打 tag ✓"
+    echo "     合：git checkout main && git merge release/0.2"
+fi
+echo "  ⚠️ tag 一推【CI 就真的发出去】✗（四平台：macos-latest / macos-15-intel / ubuntu-latest / windows-latest ✓）"
+echo "     ⇒ 所以那一下【该由人来按】✓，这份清单不会替你按 ✗"
+echo
+
+# ── ③ 屏幕锁没锁（**iOS 画质切档那条要它** ✓）──
+echo "── ③ iOS 画质三档：切到「省流」「流畅」──"
+echo "  ⚠️ 需要【屏幕是解锁的】✗ —— 锁屏时采集流取不到帧 ⇒ 服务端不打 @Nfps 统计 ⇒ 验不了"
+echo "     动作和坐标【都备好了】✓：省流 (0.306, 0.531) ／ 流畅 (0.443, 0.531)"
+echo "     判据：服务端日志里 @8fps（原画）→ @1fps（省流）→ @10fps（流畅）"
+echo "  ？ 屏幕现在锁没锁【这份清单查不了】✗（试过四种办法，这台机器上都不管用）"
+echo "     ⇒ 你自己看一眼就知道 ✓"
+echo
+
+# ── ④ Android 真机 ──
+echo "── ④ Android 真机走查 ──"
+if command -v adb >/dev/null 2>&1; then
+    n="$(adb devices 2>/dev/null | grep -c 'device$' || true)"
+    if [ "$n" -gt 0 ]; then
+        echo "  ✅ 插着 $n 台 ✓"
+        adb devices 2>/dev/null | grep 'device$' | sed 's/^/     /'
+    else
+        echo "  ⚠️ 没插（adb 认得 0 台）✗"
+    fi
+else
+    echo "  ？ 本机没有 adb ✗"
+fi
+echo
+
+echo "════════ 机器能做的活，都在 check-all.sh 里守着（现在 25 项）════════"
+echo "  跑：bash scripts/check-all.sh"
