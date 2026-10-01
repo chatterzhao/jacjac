@@ -58,6 +58,40 @@ internal object LayoutDump {
     fun enabled(): Boolean = !System.getenv(ENV).isNullOrBlank()
 
     /**
+     * ⚠️ **窗口一被改大小，就再转储一次** ✗✓（2026-10-01 加 ✓）。
+     *
+     * ## 为什么要它 ✗
+     *
+     * 用户报的第三条是**宽度** ✓（原话："要么有横向滚动，要么自适应换行" ✓）——
+     * 而"宽度对不对"**只有【把窗口拖窄】才看得出来** ✗：
+     * `pack()` 出来的那一版**刚好装得下** ✓ ⇒ 光看启动那一眼，什么都发现不了 ✗。
+     *
+     * ⇒ 挂上这个监听 ✓ ⇒ `AIRCONTROL_DIAG_LAYOUT` 开着时，
+     * **拖一次就存一张 ✓** —— 于是"窄到多少开始切"✗ 变成一个**数** ✓，不再靠猜 ✓。
+     *
+     * ⚠️ **没开环境变量时它什么都不做** ✓（`enabled()` 先判 ✓）⇒ 平时零开销 ✓。
+     */
+    fun watchResize(frame: java.awt.Window, fallbackDir: File, root: Component) {
+        if (!enabled()) return
+        frame.addComponentListener(
+            object : java.awt.event.ComponentAdapter() {
+                private var n = 0
+                override fun componentResized(e: java.awt.event.ComponentEvent) {
+                    // 拖动时事件很密 ✓ ⇒ 只在 **EDT 空下来之后**再量 ✓（不然会刷爆 ✓）。
+                    SwingUtilities.invokeLater {
+                        runCatching {
+                            root.revalidate()
+                            (root.parent as? javax.swing.JComponent)?.validate()
+                            n += 1
+                            dump("改了大小-$n", fallbackDir, root)
+                        }
+                    }
+                }
+            },
+        )
+    }
+
+    /**
      * 转储一次 ✓ —— **必须已经在 EDT 上** ✓（外面用 [SwingUtilities.invokeLater] 包 ✓）。
      *
      * @param where 给日志用的名字 ✓（"创建时" / "刷新后" ✓）
