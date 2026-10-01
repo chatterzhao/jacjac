@@ -2,6 +2,7 @@ package dev.aircontrol.app.page
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -78,5 +79,76 @@ class ConnRowSubtitleTest {
                 "$st 这一档的副标题是空的 —— 那一行就白写了 ✗",
             )
         }
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // ⚠️ 「原因行已经在说原因时，副标题不许再说一遍」✗✓
+    //   （2026-10-01 真机 + 独立裁判抓到 ✓，见 and-D1 ✓）
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * ⭐ **主判据**：原因行已经显示时，副标题只留「第 N 次」✓，**不许把原因再说一遍** ✗。
+     *
+     * ⚠️ 实测现场（`and-D1` ✓）一屏里同时出现：
+     * ```
+     * 连接失败：Connection refused        ← 原因行
+     * Connection refused，重连中（第 3 次）…  ← 副标题（原因又一遍）
+     * ```
+     * 而**第二行折行后只剩尾巴** ✓ ⇒ 裁判在图上看成了 `÷ 重试中（第 3 次）…` ✗
+     *（那个 `÷` 是折行后的残形 ✓，不是符号 ✓）。
+     */
+    @Test
+    fun `原因行已显示时副标题不许重复原因`() {
+        val live = "连接断开（Connection refused），重连中（第 3 次）…"
+        val out = connRowSubtitle(
+            status = ConnStatus.RETRYING,
+            needsNewCode = false,
+            liveNote = live,
+            reasonShown = true,
+        )
+        assertFalse(
+            out.contains("Connection refused"),
+            "原因行已经在说了，这里不许再说一遍 ✗——实得：$out",
+        )
+        assertTrue(
+            out.contains("第 3 次"),
+            "但它【必须】保留自己多出来的那半截：第几次 ✓——实得：$out",
+        )
+    }
+
+    /** 原因行**没**显示时（比如别处复用），原样给整句 ✓ —— 不许把话吞掉 ✗。 */
+    @Test
+    fun `原因行没显示时副标题保留整句`() {
+        val live = "连接断开（超时），重连中（第 2 次）…"
+        val out = connRowSubtitle(
+            status = ConnStatus.RETRYING,
+            needsNewCode = false,
+            liveNote = live,
+            reasonShown = false,
+        )
+        assertEquals(live, out, "该说全就得说全 ✓——实得：$out")
+    }
+
+    /**
+     * ⚠️ **剥不出来就原样返回** ✓ —— 上游改了那句话的格式时，
+     * 这里**不许返回空串** ✗（那会让用户看到一个空行 ✓，比重复一次糟得多 ✗）。
+     */
+    @Test
+    fun `剥不出来时原样返回不许变空`() {
+        // 没有逗号 ⇒ 剥不出来 ✓
+        val noComma = "重连中（第 5 次）…"
+        assertEquals(noComma, retryCountPart(noComma), "不许吞话 ✓")
+        // 逗号后面是空的 ⇒ 也剥不出来 ✓
+        val emptyTail = "连接断开（x），"
+        assertEquals(emptyTail, retryCountPart(emptyTail), "不许返回空串 ✗")
+        // 空串进、空串出 ✓
+        assertEquals("", retryCountPart(""), "空进空出 ✓")
+    }
+
+    /** 半角逗号和全角逗号都认 ✓（我们自己的句子用全角 ✓，但也别在别的源上坏掉 ✓）。 */
+    @Test
+    fun `半角全角逗号都认`() {
+        assertEquals("重连中（第 1 次）", retryCountPart("连接断开（a）,重连中（第 1 次）").trim())
+        assertEquals("重连中（第 1 次）", retryCountPart("连接断开（a），重连中（第 1 次）").trim())
     }
 }

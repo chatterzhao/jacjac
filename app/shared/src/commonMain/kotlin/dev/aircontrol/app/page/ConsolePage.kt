@@ -7379,10 +7379,41 @@ internal fun connRowSubtitle(
     status: ConnStatus,
     needsNewCode: Boolean,
     liveNote: String,
+    // ⚠️ **上面那行「原因」是不是已经在显示原因了** ✗✓（2026-10-01 加 ✓，见下面的注释 ✓）。
+    reasonShown: Boolean = false,
 ): String = when {
     needsNewCode -> "连接码已失效，请修改后连接"
-    status == ConnStatus.RETRYING && liveNote.isNotBlank() -> liveNote
+    // ⚠️⚠️ **原因行已经在说原因时，这一行【不许把原因再说一遍】** ✗✓（2026-10-01 真机 + 裁判抓到 ✓）。
+    //
+    // 实测（`and-D1` ✓）一屏里同时出现：
+    //   · 原因行：`连接失败：Connection refused`
+    //   · 副标题：`Connection refused` 又出现在 `AirSession` 那句
+    //     `连接断开（Connection refused），重连中（第 3 次）…` 里 ✓
+    // ⇒ **同一句英文占了两行** ✗，而且第二行折行后**只剩尾巴**
+    //   （裁判在图上看成 `÷ 重试中（第 3 次）…` ✓ —— 那个 `÷` 其实是折行后的残形 ✗）。
+    //
+    // ⇒ 这一行**只留它多出来的那半截** ✓：**「第几次」** ✓。
+    //   原因归原因行 ✓（那边还会翻成人话 ✓），**这里只回答"试了几次了"** ✓。
+    status == ConnStatus.RETRYING && liveNote.isNotBlank() ->
+        if (reasonShown) retryCountPart(liveNote) else liveNote
     else -> statusLabel(status)
+}
+
+/**
+ * 从 `AirSession` 那句里**只取"第 N 次"那半截** ✓（2026-10-01 加 ✓）。
+ *
+ * ⚠️ 输入是 `"连接断开（<原因>），重连中（第 N 次）…"` ✓（见 `:7370` 那段注释 ✓）——
+ * 而**原因那半截已经由"原因行"负责了** ✗ ⇒ 这里剥掉它 ✓。
+ *
+ * ⚠️ **剥不出来就原样返回** ✓（宁可重复一次，也别把话吞掉 ✗）——
+ * 上游改句子时这里不会跟着坏 ✓（不会出现空字符串 ✓）。
+ */
+internal fun retryCountPart(liveNote: String): String {
+    // 逗号（半角/全角都认 ✓）后面那半截就是我们要的 ✓。
+    val cut = liveNote.indexOfFirst { it == ',' || it == '，' }
+    if (cut < 0) return liveNote
+    val tail = liveNote.substring(cut + 1).trim()
+    return tail.ifBlank { liveNote }
 }
 
 private fun statusLabel(st: ConnStatus): String = when (st) {
@@ -7531,6 +7562,13 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                             status = ctx.statusOf(entry),
                             needsNewCode = needsNewCode(entry),
                             liveNote = ctx.liveNoteOf(entry),
+                            // ⚠️ 上面那行（原因行）显示的条件是"**没连上**" ✓ ⇒ 这里同一个条件 ✓。
+                            // ⚠️ 用**手里已有的 `statusOf`** ✓，不另外去引 `device` ✗ ——
+                            //   我第一版写的是 `device.state != SessionState.READY` ✓，
+                            //   而**这个作用域里根本没有 `device`** ✗（编译期就红了 ✓，
+                            //   见 `:7567:43 Unresolved reference 'device'` ✓）。
+                            //   两者等价 ✓：原因行由「没连上」守着 ✓，而没连上 ⇔ `status != CONNECTED` ✓。
+                            reasonShown = ctx.statusOf(entry) != ConnStatus.CONNECTED,
                         ),
                     )
                     fontSize(10f)
