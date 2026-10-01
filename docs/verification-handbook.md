@@ -963,3 +963,43 @@ scripts/check-all.sh:195       「daemon：完整测试套件」是【另一档 
 
 **⚠️ 而挡过我 push 的那一项【是 `ApprovalRoundTripTest`** ✓**】** ✓（**它在总闸那四个类里 ✓**）——
 **它当时的红【是合并带来的顺序问题 ✓，已修 ✓**（见上面那节 ✓）**】。
+
+---
+
+## 🔍 **怎么验「我这次的改动【真的进那个包了** ✓**】」** ✓（2026-10-01 加的招 ✓）
+
+### 为什么需要 ✗
+
+**「重打了一遍产物」和「那份产物里有这次的改动」【是两件事** ✗✓**】** ✓ ——
+**而 `build-info.txt` 只说得清前者** ✓（**它写着提交号 ✓，但**没证明那个提交【编进去了** ✗**】** ✓）。
+**⚠️ 实测那次就差点白跑 ✗**：**它写着 `release/0.2 @ 186371fc` ✓，而我**没法从这一行看出
+新加的那三个页签到底在不在 jar 里** ✗**】** ✓。
+
+### 怎么做 ✓（**打开 dmg，去 daemon.jar 里翻 ✓**）
+
+```bash
+hdiutil attach -nobrowse -quiet -mountpoint /tmp/rcv build/release/AirControl-Server-macOS-Apple-Silicon-v0.2.4.dmg
+J=/tmp/rcv/AirControl.app/Contents/app/daemon.jar          # ⚠️ 是【daemon.jar】✓
+unzip -l "$J" | grep AdminWindow                            # 先看类文件在不在 ✓
+unzip -o -q "$J" "dev/aircontrol/daemon/desktop/AdminWindow*.class" -d /tmp/cls
+LC_ALL=C grep -aq "addTab" /tmp/cls/dev/aircontrol/daemon/desktop/AdminWindow.class && echo "在"
+hdiutil detach /tmp/rcv -quiet
+```
+
+### ⚠️ 三个坑（**都是我当场踩的** ✗✓）
+
+**① 别用 `find … | head -1` 挑 jar** ✗✓ —— **挑出来的是 `alpn-api-…jar`** ✗（**一个 8K 的依赖** ✓），
+**而**主 jar 就叫 `daemon.jar`** ✓** ⇒ **直接用名字 ✓，别猜 ✓**。
+
+**② 别 `grep -ai "aircontrol"` 找它** ✗✓ —— **路径里【就含 `/AirControl.app/` ✗】** ✓
+⇒ **每一条都匹配** ✗（**我据此白查了两轮 ✓**）。**要过滤就只看 `basename`** ✓。
+
+**③ 别去 jar 里找【注释** ✗**】** ✓ —— **注释【不进字节码** ✗**】** ✓。
+**要找就找【字符串常量】✓（`"连接信息"` ✓）或【方法调用】✓（`addTab` ✓）。**
+
+**⇒ 实测那份 ✓**：
+```
+daemon.jar（1.3M ✓）
+  「连接信息」✓ ／ 「终端会话」✓ ／ 「运行日志」✓  ← 三个页签名都在 ✓
+  AdminWindow.class 里有 addTab ✓                  ← 页签的实锤 ✓
+```
