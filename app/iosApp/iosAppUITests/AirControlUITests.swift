@@ -378,10 +378,39 @@ final class AirControlUITests: XCTestCase {
         // 右上角「… 控制」中心 **x≈727/876≈0.83、y≈215/1904≈0.113** ✓。
         tap(dx: 0.830, dy: 0.113)          // 「控制」
         sleep(3)
-        let controls = XCTAttachment(screenshot: app.screenshot())
+        let controlsShot = app.screenshot()
+        let controls = XCTAttachment(screenshot: controlsShot)
         controls.name = "5-点开「控制」之后（量「屏幕」chip 的坐标就看这张 ✓）"
         controls.lifetime = .keepAlways
         add(controls)
+
+        // ⚠️⚠️ **同时把这张图【写到盘上】** ✗✓（2026-10-01 加 ✓）——
+        //   原因很实在 ✓：**xcresult 里的附件我取不出来** ✗（`xcresulttool` 在这台机器上
+        //   连子命令都找不到 ✓，试了两次 ✓）⇒ 想量坐标就得**绕开它** ✓。
+        //   ⚠️ 而"量坐标"这件事**正是这条测试卡住的原因** ✗✓：
+        //   它拍到「控制」面板就停了 ✓，**从来没点过「屏幕」** ✗ ⇒
+        //   **`/screen` 永远是 0 条 attach** ✓，画质那条修复也就**一直验不了** ✗。
+        //   ⇒ 写到固定路径 ✓，外面 `read_image` 直接看 ✓。
+        try? controlsShot.pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/ios-5-controls.png"))
+        NSLog("[AirControlUITests] 已把「控制」面板截图写到 /tmp/ios-5-controls.png ✓")
+
+        // ── 点「屏幕」✓（**这一下是补上的** ✗✓）────────────────────────────
+        //
+        // ⚠️ **坐标的来路** ✓：iOS 与 Android **用的是同一个 `ConsolePage`** ✓
+        //   ⇒ 控制面板的行与相对位置**是一样的** ✓ ⇒ 用真机（1080×2412）上量到的
+        //   「屏幕」中心 (360, 822) ✓ 归一化成 (0.333, 0.341) ✓。
+        //   ⚠️ **这是推的，不是量的** ✗✓ —— 所以**下一次跑要拿 `/tmp/ios-5-controls.png` 复核** ✓；
+        //   错了也不要紧 ✓：**判据是 daemon 的 `/screen attach` 有没有出现** ✓，
+        //   出现就说明点对了 ✓，没出现就按那张图修正 ✓。
+        tap(dx: 0.333, dy: 0.341)
+        sleep(6)
+        let screenShot = app.screenshot()
+        let screenAtt = XCTAttachment(screenshot: screenShot)
+        screenAtt.name = "6-点「屏幕」之后（画面出来了没，看这张 ✓）"
+        screenAtt.lifetime = .keepAlways
+        add(screenAtt)
+        try? screenShot.pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/ios-6-screen.png"))
+        NSLog("[AirControlUITests] 已把「屏幕」之后那张写到 /tmp/ios-6-screen.png ✓")
 
         // ── 点「屏幕」⇒ 进画面视图 ✓（2026-09-30 第二次修订 ✓）──────────────
         //

@@ -131,3 +131,59 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./gradlew :shared:linkD
 产物 `app/shared/build/bin/iosSimulatorArm64/debugFramework/Shared.framework` ✓
 （arm64 ✓、76 MB ✓、`current ar archive` ＝ 静态库 ✓，与 `isStatic = true` 一致 ✓）。
 ①**还没做** ✗（需要密码 ✓）—— 做了之后就不必每次带 `DEVELOPER_DIR` ✓。
+
+## 第 N 条：`xcodebuild` 那一相找不到 Java —— 而 `java_home` **帮不上忙** ✗✓
+
+**症状** ✓（2026-10-01 实测 ✓）：
+```
+Please visit http://www.java.com for information on installing Java.
+⇒ Command PhaseScriptExecution failed with a nonzero exit code
+⇒ **TEST FAILED**（整条 UI 测试跑不起来 ✗）
+```
+
+**根因** ✓：Xcode 的 `Build Kotlin Shared Framework` 那一相要跑 Gradle ✓，**Gradle 必须有 JDK 17** ✓ ——
+**而 `xcodebuild` 的环境【不等于你 shell 的环境】** ✗✓。
+⚠️ 这句是重点 ✓：我明明在 shell 里 `export JAVA_HOME=…` ✓，**可那一相里它是空的** ✗ ——
+**因为那一相是 Xcode 自己 fork 出来的 ✓，只拿到 Xcode 传的那套环境 ✓。**
+
+### ⚠️⚠️ 更坑的一点：`/usr/libexec/java_home` 在这台机器上**是坏的** ✗✓
+
+```
+$ /usr/libexec/java_home -v 17
+The operation couldn't be completed. Unable to locate a Java Runtime.
+$ ls /Library/Java/JavaVirtualMachines/     # 【空的】✗
+真 JDK 在 → /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk  ✓（Homebrew 装的 ✓）
+```
+⇒ **Homebrew 的 openjdk 不会往 `/Library/Java/…` 里放符号链接** ✗✓ ⇒
+**`java_home` 找不到它 ⇒ 只会打那句"去 java.com 装一个"** ✗ ——
+**而机器上明明有 JDK 17** ✓。
+
+### ✅ 修法（已落在工程里 ✓）
+
+`project.pbxproj` 那一相的脚本里，**照着 `DEVELOPER_DIR` 的样子补了一段兜底** ✓
+（**每个变量都得自己兜住 ✓，别指望"外面记得传"** ✗）：
+```sh
+if [ -z "$JAVA_HOME" ]; then
+  for d in "$(/usr/libexec/java_home -v 17 2>/dev/null)" \
+           /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
+           /usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home; do
+    if [ -x "$d/bin/java" ]; then export JAVA_HOME="$d"; echo "note: 这一相自己找到 JDK：$d"; break; fi
+  done
+fi
+```
+（**Apple Silicon 走 `/opt/homebrew` ✓、Intel 走 `/usr/local` ✓；`java_home` 那一路留着 ✓
+—— 别人机器上装过正规 JDK 的话它是有用的 ✓。）
+
+**✅ 判据（实测 ✓）**：**故意把 `JAVA_HOME` 从环境里摘掉**再跑 ✓ ——
+```
+$ env -u JAVA_HOME xcodebuild test … -only-testing:…/testScrollToConnectFormAfterFillNewCode
+note: 这一相自己找到 JDK：/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home ✓
+** TEST SUCCEEDED ** ✓
+```
+⇒ **从"必须记得传环境变量"变成"跑得起来"** ✓（**发布要可复现 ✓，这一步是必须的** ✓）。
+
+⚠️ **踩坑记录** ✗：我改 `project.pbxproj` 时**第一版把文件改坏了** ✗ ——
+`xcodebuild: error: … is not a valid property list` ✓。
+**教训** ✓：pbxproj 里的字符串**换行是字面 `\n`、引号是 `\"`** ✓ ⇒
+**改完【立刻 `plutil -lint`】** ✓（**它是真判据 ✓，我那次没先验就往下跑了 ✗**）。
+
