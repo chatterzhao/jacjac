@@ -65,6 +65,13 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private var quality = "normal"
 
     private var statusCallback: KuiklyRenderCallback? = null
+    /**
+     * ⭐ **画面被拖动了** ✓✓（2026-09-30 加 ✓ —— 只有 [ScreenFit.ORIGINAL] 那一档会调 ✓）。
+     *
+     * ⚠️ **这里只报"拖了多少"和"自己多大"** ✗✓ —— **边界是共有层算的** ✓
+     *（`clampScreenOffset` ✓）：**原生不知道、也不该知道"能拖到哪儿"** ✓。
+     */
+    private var panCallback: KuiklyRenderCallback? = null
 
     // ── 画面看门狗（2026-09-26 加 ✓）──────────────────────────────────────────
     // 为什么需要 ✓：Server服务端的画面流会**间歇性停顿**（实测帧计数在
@@ -318,6 +325,11 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         //   ⚠️ **取值只许由共有层的 `ScreenFit.wire()` 产出** ✗✓，这里不写字面量 ✓，
         //   还原也走 `fromWire` ✓（一处定义、三处引用 ✓；写歪一个字母的表现是"某一档静默失效" ✗，
         //   没有报错 ✓）。
+        // ⭐ **拖动回报的通道** ✓（只有 ORIGINAL 那一档会用到 ✓）。
+        "screenPan" -> {
+            panCallback = propValue as KuiklyRenderCallback
+            true
+        }
         // ⭐ **画面滚到哪儿了** ✓（只有 ORIGINAL 那一档会非 0 ✓）。
         //   ⚠️ 状态在 Kuikly 那侧 ✓，这里只是"收到就用" ✓（见 `AirScreenAttr.offX` 的注释 ✓）。
         "offX" -> {
@@ -800,6 +812,29 @@ launch {
     private var screenOffY = 0f
 
     /**
+     * ⭐ **把这一下拖动报上去** ✓✓（只有 [ScreenFit.ORIGINAL] 那一档会调 ✓）。
+     *
+     * ⚠️ **报的是【这一下的增量】，不是总位移** ✗✓ ——
+     * **边界在共有层**（`clampScreenOffset` ✓），**收方才有资格说"能到哪儿"** ✓；
+     * 原生若自己攒总数 ✓，**钳过之后再攒就会越攒越偏** ✗✓。
+     *
+     * ⚠️ **连自己多大一起报** ✗✓：**帧尺寸就活在这一侧** ✓（画图要用 ✓），
+     * **页面从来没收到过它** ✓ —— 与其新增一份要同步的状态 ✓，不如顺手带上 ✓
+     *（**判据不破：原生只报数 ✓，边界仍由共有层算** ✓）。
+     */
+    private fun notifyPan(dx: Float, dy: Float) {
+        val cb = panCallback ?: return
+        val o = JSONObject()
+        o.put("viewW", width.toString())
+        o.put("viewH", height.toString())
+        o.put("frameW", canvasBitmap?.width?.toString() ?: "0")
+        o.put("frameH", canvasBitmap?.height?.toString() ?: "0")
+        o.put("dx", dx.toString())
+        o.put("dy", dy.toString())
+        cb.invoke(o)
+    }
+
+    /**
      * ⭐ **有意保留的 debug 日志** ✓✓（2026-09-26 ✓，roadmap #469 ✓）：报出画面区**当前**的几何 ✓。
      *
      * 为什么留着 ✗：这个视图的位置**随"键盘是否弹起 / 面板是否打开"在变** ✓
@@ -887,6 +922,19 @@ launch {
                             dev.aircontrol.app.screen.ScreenInputMessages.move(cursor.x, cursor.y),
                         )
                     }
+                    return true
+                }
+                // ⭐⭐ **原始尺寸那一档：单指拖 = 平移画面** ✓✓（2026-09-30 加 ✓）。
+                //   ⚠️ **必须排在光标/拖拽那两条【前面】** ✗✓ —— 那一档不缩放 ✓，
+                //   画面通常比控件大 ✓ ⇒ **拖动的意思就是"看别处"** ✓，不是"移动远端光标" ✗，
+                //   也不是"在桌面上拖拽" ✗（那两个是别的档里手指的意思 ✓）。
+                //
+                //   ⚠️ **只报增量、不自己攒** ✗✓（见 `notifyPan` 的注释 ✓）：
+                //   **边界在共有层**（`clampScreenOffset` ✓）⇒ 攒了也白攒 ✓（钳完就对不上了 ✗）。
+                if (dragging && screenFit == dev.aircontrol.app.view.ScreenFit.ORIGINAL) {
+                    notifyPan(event.x - lastMoveX, event.y - lastMoveY)
+                    lastMoveX = event.x
+                    lastMoveY = event.y
                     return true
                 }
                 if (dragging) {
