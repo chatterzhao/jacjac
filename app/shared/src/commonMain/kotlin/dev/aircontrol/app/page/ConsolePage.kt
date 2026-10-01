@@ -8982,5 +8982,28 @@ private fun shortPathTail(path: String): String {
 private fun loadScreenQuality(): dev.aircontrol.app.view.ScreenQualityLevel {
     val saved = loadString(FLAG_SCREEN_QUALITY, "")
     if (saved.isNotBlank()) return dev.aircontrol.app.view.ScreenQualityLevel.fromWire(saved)
-    return dev.aircontrol.app.view.ScreenQualityLevel.fromLegacyThrift(loadFlag(FLAG_SCREEN_THRIFT))
+    val migrated = dev.aircontrol.app.view.ScreenQualityLevel.fromLegacyThrift(loadFlag(FLAG_SCREEN_THRIFT))
+    // ⚠️⚠️ **解析出来就【写回去** ✗✓**】**（2026-10-01 修一个真 bug ✓）。
+    //
+    // ## 为什么 ✗
+    //
+    // 上面那两条路都可能**返回一个从没存过的档** ✓
+    //（**用户装了就没动过** ✓、或者**从老的布尔偏好迁移过来** ✓）。
+    // 而**别处想知道"用户选的是哪一档"时，读的就是这个 flag** ✓ ——
+    // `DeviceSession.kt:471` 就是那么读的 ✓，读到空就 `levelLabel = null` ✓
+    // ⇒ **状态栏退回按 `quality` 猜** ✓ ⇒ **显示成「标准画质」** ✗✓。
+    //
+    // **⚠️ 而「标准画质」【不在开关的档位表里** ✗**】**（那里只有 **原画 / 省流 / 流畅** ✓）——
+    // **实测**：顶栏写着「画面 **8fps** · 标准画质」✓，而 `8fps` 正是 **`ORIGINAL`（原画）**
+    // 的杠杆 ✓ ⇒ **它跑的是原画，却报了个表里没有的名字** ✗。
+    //
+    // ## 为什么"写回去"是对的修法 ✓（而不是"让状态栏换个地方读" ✗）
+    //
+    // **因为"当前是哪一档"本来就该只有一份** ✓。
+    // 这个 flag 是**用户意图**的存档 ✓，**而默认值也是意图** ✓（"我没选过 ⇒ 给我原画" ✓）——
+    // **把默认值留在函数里、不进存档，就等于【同一件事有两个真相** ✗**】** ✓。
+    //
+    // ⚠️ **顺带把老布尔那条迁移也落定** ✓：迁完就写 ✓，**下次不必再迁** ✓。
+    runCatching { saveString(FLAG_SCREEN_QUALITY, migrated.wire()) }
+    return migrated
 }

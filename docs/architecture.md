@@ -1370,3 +1370,32 @@ val levelLabel = savedLevel.takeIf { it.isNotBlank() }?.let { …label() }
 （`ctx.screenQuality` ✓，它**一定非空** ✓，**因为它就是 `levers()` 的来源** ✓）。
 **⚠️ 接线要看** ✓：`DeviceSession` 那边拿不拿得到它 ✓ —— **拿不到就说明这一路上还缺一根线** ✓
 （**那本身也是要修的** ✓：**"当前是哪一档"是页面自己的状态 ✓，不该只活在存盘里** ✓）。
+
+### 🔧 修法已落 ✓，但**运行时【还没验到** ✗**】**（2026-10-01 ✓）
+
+```kotlin
+private fun loadScreenQuality(): ScreenQualityLevel {
+    val saved = loadString(FLAG_SCREEN_QUALITY, "")
+    if (saved.isNotBlank()) return ScreenQualityLevel.fromWire(saved)
+    val migrated = ScreenQualityLevel.fromLegacyThrift(loadFlag(FLAG_SCREEN_THRIFT))
+    runCatching { saveString(FLAG_SCREEN_QUALITY, migrated.wire()) }   // ← 新增：解析出来就写回去
+    return migrated
+}
+```
+
+**⇒ 这样"当前档位"和"存档档位"【不可能分叉** ✓**】** ✓ ——
+**那两条返回路径（从没存过 ✓ / 从老布尔迁移 ✓）都会【当场落定** ✓**】。**
+
+**⚠️ 而"运行时验到了没"** ✗**——【没有** ✗**】** ✓：
+* **编译过了** ✓；
+* **想验它得让【屏幕流开着** ✓**】**（那行字在 `fps <= 0` 时是空的 ✓）；
+* **我试了两次** ✗：**第一次只连了终端** ✓（没开屏 ✓）；
+  **第二次跑 `testTapMappingProbe`** ✓ —— **而它这一跑【没走到"屏幕"那一屏** ✗】** ✓
+  （**终态图还是终端 ✓** —— **那条测试的坐标本来就随状态漂 ✓**，
+  **正是前面记的那个毛病 ✓**）。
+* **⇒ 所以这一条的正确状态是【已修，运行时待验** ✗**】** ✓ —— **不是"已验证"** ✗。
+
+**⚠️ 而这也【又给前面那条结论加了一个例子** ✓**】**：
+**这套 UI 测试的坐标【不可靠** ✗**】** ——
+**它这一跑连"要点的那一屏"都没到 ✓，**却依然**报 `passed`** ✓✓
+（**因为它只断言"不崩"** ✓）。
