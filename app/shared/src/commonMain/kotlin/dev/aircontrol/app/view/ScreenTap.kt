@@ -46,6 +46,21 @@ enum class ScreenFit {
 
     /** 放大到铺满 ✓（**等比、居中、超出裁掉** ✓）。**没有留白 ⇒ 点点都有坐标** ✓✓。 */
     FILL,
+    /**
+     * ⭐ **原始尺寸（1:1）＋ 靠滚动看** ✓✓（2026-09-30 加 ✓ —— 参考实现的第三档 ✓）。
+     *
+     * ## 为什么还要它 ✗✓
+     *
+     * [FIT] **看得全、但边角点不着** ✓；[FILL] **点得着、但看不全** ✓ —— **两档各缺一半** ✓。
+     * 这一档**一个像素都不缩** ✓ ⇒ **画面清清楚楚、字也是原始大小** ✓，
+     * 代价是**只看得见一部分** ✓ ⇒ **要靠滚动找** ✓（参考实现那档就是这个意思 ✓：
+     * 模式不匹配时它 `display_scale` 保持 1 ✓，靠外面的滚动条看 ✓）。
+     *
+     * ⚠️ **它必须配滚动才有意义** ✗✓ —— 不缩放时画面**通常比控件大** ✓，
+     * 而"大"就意味着一部分在控件外面 ✓ ⇒ **坐标换算要减掉滚动偏移** ✗✓
+     *（`offX`/`offY` ✓）—— **否则一滚，点哪儿都偏** ✓。
+     */
+    ORIGINAL,
     ;
 
     /**
@@ -62,12 +77,14 @@ enum class ScreenFit {
     fun wire(): String = when (this) {
         FIT -> "fit"
         FILL -> "fill"
+        ORIGINAL -> "original"
     }
 
     companion object {
         /** 从原生侧回的字符串还原 ✓；**认不出就当 [FIT]** ✓（保守：与老行为一致 ✓）。 */
         fun fromWire(s: String): ScreenFit = when (s.trim().lowercase()) {
             "fill" -> FILL
+            "original" -> ORIGINAL
             else -> FIT
         }
     }
@@ -94,6 +111,17 @@ object ScreenTap {
          * 所以老调用方一行都不用改 ✓）。
          */
         fit: ScreenFit = ScreenFit.FIT,
+        /**
+         * **滚动偏移**（画面往左 / 往上滚了多少个像素 ✓；默认 0 ✓）。
+         *
+         * ⚠️ **[ScreenFit.ORIGINAL] 档非有它不可** ✗✓ —— 那一档不缩放 ✓ ⇒
+         * 画面通常**比控件大** ✓ ⇒ **一部分在控件外面** ✓ ⇒ 用户得滚着看 ✓。
+         * 而**一滚，`left`/`top` 就变了** ✗ ⇒ 不减掉它，**点哪儿都偏** ✓。
+         * （[ScreenFit.FIT] / [ScreenFit.FILL] 也有它 ✓ —— 那两档本来居中 ✓，
+         * 默认 0 就等于现在 ✓，将来要加"拖动画面"也不用再改签名 ✓。）
+         */
+        offX: Float = 0f,
+        offY: Float = 0f,
     ): Pair<Double, Double>? {
         // 尺寸还没量出来 / 帧头坏掉：**不发**。算出来的坐标必然是垃圾，
         // 而在用户桌面上乱点的代价比"这一下没生效"大得多。
@@ -106,6 +134,9 @@ object ScreenTap {
         val scale = when (fit) {
             ScreenFit.FIT -> minOf(viewW.toFloat() / frameW, viewH.toFloat() / frameH)
             ScreenFit.FILL -> maxOf(viewW.toFloat() / frameW, viewH.toFloat() / frameH)
+            // ⭐ 原始尺寸：**一个像素都不缩** ✓（参考实现那档就是这个意思 ✓）。
+            //   ⇒ 画面可能比控件大 ⇒ 一部分在控件外 ⇒ **靠滚动看** ✓。
+            ScreenFit.ORIGINAL -> 1f
         }
         if (scale <= 0f) return null
 
@@ -114,8 +145,9 @@ object ScreenTap {
         //（画面左上角跑到控件外面去了 ✓）—— 这是对的 ✓，下面的越界判断因此永远不成立 ✓。
         val dw = frameW * scale
         val dh = frameH * scale
-        val left = (viewW - dw) / 2f
-        val top = (viewH - dh) / 2f
+        // ⚠️ **再减掉滚动偏移** ✗✓（见 `offX` 那段注释 ✓）—— 滚了多少，锚点就移多少 ✓。
+        val left = (viewW - dw) / 2f - offX
+        val top = (viewH - dh) / 2f - offY
 
         // 点在黑边上：**不发**。
         //
