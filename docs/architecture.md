@@ -770,3 +770,68 @@ internal fun probe(pager: Pager) {
 **试了、没成、回滚干净 ✓**（`git status` 0 处 ✓）——
 **但把"卡在哪个 API、以及它是存在而 common 拿不到"这两件事写下来了 ✓。**
 下一个人**不用再从 `javap` 那一遍开始** ✓。
+
+## 🎯🎯🎯 **真相大白：不在 `ConsolePage` 里，在 `ConsoleCtx` 里** ✓✓（2026-10-01 ✓）
+
+### 一句话 ✗
+
+**那五种写法全都不成立，不是因为 API 有问题** ✗，
+**是因为【那段代码根本不在 `ConsolePage` 的类体里** ✓**】** ——
+**它在 `ConsoleCtx`（`:2061` ✓）这个普通类里 ✓，手里只有一个 `pagerId` 字符串 ✓。**
+
+```
+:2061  internal class ConsoleCtx(private val pagerId: String) {
+             …
+:4035      runCatching { … 取通知模块 … }        ← 调用点在这儿 ✓
+```
+
+**⇒ 所以 `this` **从来**就不是那个 `Pager`** ✗✓ —— 五种写法各自怎么挂的，一下就全通了 ✓：
+
+| 写法 | 报错 | 为什么 ✗ |
+|---|---|---|
+| `acquireModule<NotifyModule>(NAME)` | `Unresolved reference` | `ConsoleCtx` 上没有这个成员 ✓ |
+| `this.acquireModule<…>(…)` | `Unresolved reference` | 同上 ✓ |
+| `this@ConsolePage.acquireModule<…>(…)` | **`Unresolved label`** | **压根不在那个类里** ✓✓ |
+| `val self = this; self.acquireModule(…)` | `Unresolved reference` | `self` 的类型是 `ConsoleCtx` ✓ |
+| `val self: Pager = this; self.…` | **`expected Pager, actual ConsoleCtx`** | **这句就是答案** ✓✓✓ |
+
+**⚠️ 最后那一行【当时就写着答案** ✓**】** —— **`actual ConsoleCtx`** ✓ ——
+**而我看了一眼"类型不匹配"就跳过去了** ✗✓，**又绕着试了两轮** ✓。
+**⇒ 教训** ✓：**编译器给的"actual 是什么"，比"expected 是什么"信息量大得多** ✓ ——
+**它直接告诉你【你以为你在哪儿、其实你在哪儿** ✓**】。**
+
+### 探针为什么过 ✗
+
+因为探针写的是 `fun probe(pager: Pager)` ✓ —— **一个显式 `Pager` 形参** ✓，
+**调用点就在那个参数上** ✓ ⇒ 成立 ✓。
+**⇒ 探针没错 ✓，是我把它的结论用错了地方** ✗。
+
+### ✅ 配方（**下次照做，机械的** ✓）
+
+**已经写到"编译通过"那一步了** ✓（`BUILD SUCCESSFUL` ✓），四步 ✓：
+
+1. **`NotifyModule : Module()`** ✓，`moduleName() = "KRNotifyModule"` ✓，
+   `asyncToNativeMethod("askPermission", …)` ✓ —— **放在 `commonMain`** ✓（**这部分原样能过** ✓）；
+2. **`ConsolePage.createExternalModules()` 注册它** ✓（原样能过 ✓）；
+3. **取模块那一步【放在 `ConsolePage` 的成员里** ✓**】** ——
+   **实测能过的形状是【显式 `Pager` 接收者上的调用** ✓**】**：
+   ```kotlin
+   // not directly available in ConsolePage body either — use a helper taking Pager
+   internal fun Pager.notificationModule(): NotifyModule? =
+       acquireModule<NotifyModule>(NotifyModule.MODULE_NAME)
+   ```
+   **而 `ConsoleCtx` 拿不到 Pager** ✗ ⇒ **由页面在 `created()` 里把这个动作【当回调交给它** ✓**】**：
+   ```kotlin
+   ctx = ConsoleCtx(pagerId, askNotify = { notificationModule()?.askPermission() })
+   ```
+   **（`ConsoleCtx` 加一个 `askNotify: () -> Unit = {}` 参数 ✓ —— 默认空 ✓，侧路不打断主路 ✓）；**
+4. **两端 Native 各实现一个同名的 `KRNotifyModule`** ✓
+   （Android 走 `IKuiklyRenderModuleExport` ✓，在宿主里注册 ✓；iOS 类名必须**一致** ✓）。
+
+### ⚠️ 为什么这一轮【没提交** ✗**】
+
+**因为必须【两半一起做** ✓**】**：只做 Kuikly 侧 ＋ Android 侧 ⇒ **模块在 iOS 上取不到** ✗ ⇒
+**iOS 的通知权限从"就地做（现在是好的 ✓）"退化成"静默失效"** ✗✓ ——
+**那正是这一整件事要治的病** ✓。**⇒ 宁可整段回滚，也不留半截** ✓。
+
+**回滚干净** ✓（`git status` 0 处 ✓）；**上面那个配方是"已经跑通过一次"的** ✓，不是设想 ✓。
