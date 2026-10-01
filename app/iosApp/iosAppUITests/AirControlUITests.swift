@@ -510,6 +510,31 @@ final class AirControlUITests: XCTestCase {
         // 坐标（上一轮 876×1904 那张量的 ✓）：「**屏幕**」中心 **x≈270/876≈0.308、y≈661/1904≈0.347** ✓。
         // ⚠️ 别点成左边的「终端」（x≈0.177，本来就是选中态 ✓）或右边的「截图」（x≈0.451 ✓）。
         tap(dx: 0.308, dy: 0.347)          // 「屏幕」
+        // ── ⭐⭐ **点/拖必须抢在"说明块把它换掉"之前** ✗✓（2026-09-30 改 ✓）────────
+        //
+        // 本仓 `ConsolePage.kt` 里这两块是**互斥**的 ✓：
+        //     vif({ … && screenCenterOf(ctx) == null })      { screenView(...) }   ← AirScreen 在树 ✓
+        //     vif({ … && screenCenterOf(ctx) != null })      { 说明块（「重试接一次」）}  ✓
+        // 而 `screenCenterOf` 会在**等够 FIRST_FRAME_MS 还没帧**时变成非空 ✓
+        // ⇒ **画面一直不来时，AirScreen 只在开头那一小段窗口里在树上** ✗✓。
+        //
+        // 原来的顺序是「点屏幕 → sleep 6 → sleep 10 → sleep 8 → 才点/拖」✗ ——
+        // 24 秒前就换完了 ✓ ⇒ 点在说明块上 ✓ ⇒ 原生视图的 `hitTest:` **一次都不会被调用** ✓
+        //（实测就是这样 ✓：`挂手势` 1 次、`hitTest` 0 次 ✗）。
+        //
+        // ⇒ 所以**先点/拖，再截图** ✓；判据仍然是"执行端收到控制帧" ✓。
+        sleep(1)                                  // 只等 1 秒：让视图进树、别等说明块上位 ✓
+        tap(dx: 0.72, dy: 0.50)                   // 点一下（触摸模式 = 点哪儿点哪儿 ✓）
+        sleep(1)
+        let fromEarly = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.45))
+        let toEarly = app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.62))
+        fromEarly.press(forDuration: 0.15, thenDragTo: toEarly)   // 拖一下（触摸模式 = 滚动 ✓）
+        sleep(2)
+        let earlyTouch = XCTAttachment(screenshot: app.screenshot())
+        earlyTouch.name = "6.5-刚开屏幕就点过拖过（判据在执行端日志 ✓）"
+        earlyTouch.lifetime = .keepAlways
+        add(earlyTouch)
+
         sleep(6)
         let afterScreen = XCTAttachment(screenshot: app.screenshot())
         afterScreen.name = "7-点了「屏幕」之后（该看到画面/或「重试接一次」✓）"
