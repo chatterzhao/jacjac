@@ -1615,3 +1615,41 @@ develop ⊆ feat/macos-linux ✓（领先 0 个）
 **⇒ 所以本次能发的，是【macOS ＋ iOS 这两个** ✓**】** ✓
 —— **而那【正是目标里点名的那两个** ✓（`com.aircontrol.server.mac.zhaoyu` ✓、
 `com.aircontrol.client.ios.zhaoyu` ✓）** ✓。
+
+### 📦 **rc 起打** ✓（2026-10-01 ✓，**这份记录写清楚"打到哪儿了"** ✓）
+
+**在 `release/0.2`（`4fe53907` ✓）上** ✓：
+* ✅ **总闸 25/25 全过** ✓（**冻结期的基线是绿的** ✓）；
+* ✅ **macOS 那份打出来了** ✓：`build/release-jpackage/` ✓，**自带 psmux** ✓，**154M** ✓；
+* ⏳ **iOS 归档还在编** ✓（`scripts/pack-ios-archive.sh` ✓）—— **这一轮没等它跑完** ✗。
+
+**⚠️ 而 macOS 那份自己声明了来源** ✓：
+```
+⚠️⚠️ 产物来源：release/0.2 @ 4fe53907 —— 【不是 main，这份不能发布】✗
+    （发布请走：develop → release/<x.y> → main → 再从 main 打 ✓）
+```
+**⇒ 【这正是它该说的话** ✓**】** ——
+**rc 的用处是【验** ✓**】，**不是发** ✗**。**
+
+### 🎯 **而这一轮查清了一件事** ✓：**正式发版【不是在本地打包** ✗**】**
+
+**`scripts/release.sh` 开头就写着** ✓：
+```
+正式发版   不执行任何文件。打 tag 触发 CI：
+           git tag v0.1.x && git push origin v0.1.x
+           流程定义在 .github/workflows/release.yml
+           —— 它在 CI 上 matrix 构建，可复现、不依赖本机环境，这是正式路径 ✓
+```
+
+**而那个 matrix 【四个平台都有** ✓**】** ✓（`.github/workflows/release.yml:112-130` ✓）：
+```
+macos-latest      → macos-arm64 ✓
+macos-15-intel    → macos-x64   ✓（⚠️ macos-13 已在 2025-12-04 下线 ✓）
+ubuntu-latest     → linux-x64   ✓
+windows-latest    → windows-x64 ✓
+```
+
+**⇒ ⇒ 【上一轮我担心的"Windows 两个包这台机器打不了** ✗**】** ——
+**那只对【本地打包** ✓**】成立** ✓；**正式路是 CI 打** ✓ ⇒ **不是障碍** ✓。
+**⇒ 这也是"能发的只有 macOS ＋ iOS"那句【该收回的地方** ✗✓**】** ✓
+（**四个平台 CI 都会打** ✓，**而目标点名的那两个当然在其中** ✓）。
