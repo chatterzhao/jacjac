@@ -842,3 +842,40 @@ $ unzip -l build/release/AirControl-Server-macOS-Apple-Silicon-v0.2.4.zip
 **每提交一笔，它就旧一笔** ✓。**要它对齐，就得【提交完再打** ✓**】** ✓
 （**而"打完之后不许再提交"这条** ✓，**和"提交前先看自己在哪条线"是同一种毛病** ✓：
 **顺序错了，自检就骗人** ✓）。
+
+
+---
+
+## ✅ **v0.2.4 的 rc 【四样都验过了 ✓】**（2026-10-01 收口 ✓）
+
+**这一版重打过一次** ✓（原因见上一节：原来那份停在 `4fe53907` ✗），
+**而重打之后【不是"打过就算"✗】** ✓ —— **四样都看过了 ✓**：
+
+| 验什么 ✓ | 怎么验的 ✓ | 结果 ✓ |
+|---|---|---|
+| **出处** | 读 `build/release/build-info.txt` ✓ | **`release/0.2 @ 186371fc`** ✓，**未提交 0 ✓** |
+| **bundle id** | `defaults read …Info.plist CFBundleIdentifier` ✓（**在挂载的 dmg 里 ✓**） | **`com.aircontrol.server.mac.zhaoyu`** ✓ |
+| **★ 新布局【真在包里 ✓】** | **打开 dmg ⇒ 去 `daemon.jar` 里翻 ✓**（见手册那一节 ✓） | **「连接信息」「终端会话」「运行日志」三个都 ✓ ＋ `AdminWindow.class` 里有 `addTab`** ✓ |
+| **★ 真跑得起来 ✓** | **`AirControl.app/Contents/MacOS/AirControl --home … --ws-port …`** ✓ | **见下 ✓** |
+
+**跑起来那次的输出** ✓（**它自己报的 ✓**）：
+```
+[daemon] 屏幕自检：采到的是真画面 ✓（1470×956）
+[daemon] 屏幕采集预热用了 715ms ✓
+[daemon] 注入自白：事件=非 null ✓；坐标=(769,650)；期望=(769,650)
+[daemon] 注入自检：光标 (764,650) → 期望 (769,650) → 实测 (769,650) → **真能注入 ✓**
+[daemon] 输入注入：click=true text=true
+[daemon] 永久连接码：ev_d43
+监听: AirControl pid=29918 *:18083
+GET /update → {"version":"0.2.4","source":"gitee","apkReady":false,…}
+```
+
+**⚠️ 两个数【对得上 ✓】**：`build-info.txt` 的版本 `0.2.4` ✓ ＝ `/update` 报的 `0.2.4` ✓。
+
+**⚠️ 顺手记一个坑** ✓（**我当场踩的 ✓**）：**清理挂载点要【先 `hdiutil detach`，再 `rm -rf`** ✓**】** ——
+**反了的话那一大串 `Read-only file system` 会刷满屏** ✗（**无害 ✓，但会淹掉真正的输出 ✗**）。
+
+### ⇒ 所以「rc 端到端验过」这句现在【是真的 ✓】
+
+**它说的是【`release/0.2 @ 186371fc` 这一版** ✓，**而且**验到了"新布局在包里"这一层** ✓** ——
+**不是"我重打过了、应该没问题"** ✗。
