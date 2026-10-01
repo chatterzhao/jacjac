@@ -1019,3 +1019,42 @@ ld: Undefined symbols for architecture arm64
 **和本轮那两个 JVM 专有 API 【不是一回事** ✗**】** ⇒ **别把这两件事混着查** ✓。
 
 **⇒ 记在这儿 ✓：下一次动 iOS 测试时，从这里接** ✓（**先让它把缺失的符号打出来** ✓）。
+
+### ✅ **缺失的符号查到了 ✓ —— 而且暴露了一个"以前根本走不到这儿"的事实** ✗✓
+
+```bash
+$ ./gradlew :shared:linkDebugTestIosSimulatorArm64 --info | grep -a "Undefined symbol"
+Undefined symbols for architecture arm64:
+  "_com_tencent_kuikly_IsCurrentOnContextThread", referenced from:
+```
+
+**引用点精确到行 ✓**：
+```
+app/shared/src/iosMain/kotlin/dev/aircontrol/app/util/KuiklyThread.ios.kt:61
+    if (com.tencent.kuikly.com_tencent_kuikly_IsCurrentOnContextThread(…))
+```
+
+### 为什么链不到 ✓
+
+**那是 Kuikly 渲染框架里的 C 函数** ✓，而它**在 iOS 上是从 Xcode 的 SPM 包来的** ✗
+（`app/iosApp/iosApp.xcodeproj` 的 `OpenKuiklyIOSRender` ✓，**不是 Gradle 依赖** ✗）。
+**⇒ KMP 那侧的【测试二进制】拿不到它** ✗✓ ——
+`app/shared/build.gradle.kts` 里**没有任何指向那个 framework 的 linkerOpts** ✓。
+
+### ⚠️ 而这一条【不是新坏掉的** ✗✓ —— **它以前根本走不到** ✓
+
+**修 `String.format` 之前，iOS 测试目标【编译就挂了** ✗**】⇒
+**链接这一步【从来没被执行过** ✗**】** ⇒ **这个问题一直是隐形的** ✓。
+**⇒ 我那个修法【把它往前推了一格** ✓**】，它才现形 ✓ —— 这不是回归 ✓，是**揭开** ✓。
+
+### 三条可选修法 ✓（**下一次从这里挑** ✓）
+
+| 路 | 做法 | 代价 |
+|---|---|---|
+| **① 给测试二进制加 linkerOpts** | 指向 SPM 检出里的 `KuiklyRender` framework ✓（`-F…` ＋ `-framework` ✓） | ✅ 正路 ✓；⚠️ **路径依赖 DerivedData ✗**，得写稳 ✓ |
+| **② 让那个调用变"可选"** | 用弱符号 / 运行时查一次再调 ✓ | ❌ **动的是生产代码** ✗（那是线程校验 ✓，不能为了测试削弱它 ✗） |
+| **③ 让 iOS 测试不编** | 关掉那个 target 的测试 ✓ | ❌ **正是"用 skip 掩盖根本没跑"** ✗（本仓明文禁止 ✓） |
+
+**⇒ 倾向 ①** ✓ —— 但**那是构建配置的活** ✓，
+**要单独一轮 ＋ 单独验** ✓（**别顺手改 `build.gradle.kts`** ✗：iOS 那条线一旦链错，
+坏的就不只是测试了 ✗）。
