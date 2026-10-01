@@ -119,6 +119,35 @@ internal object LayoutDump {
             ImageIO.write(img, "png", out)
             println("[diag] 已存图：${out.absolutePath}（${w}×${h}）")
         }.onFailure { println("[diag] ⚠️ 存图失败：$it") }
+
+        // ⚠️⚠️ **再存一张【整页图】✗✓**（2026-10-01 加 ✓）—— 上面那张只是**视口那一屏** ✓。
+        //
+        // 为什么非要有它 ✗：**布局的毛病【恰恰长在看不见的那截上】✗✓**。
+        // 实测那次就是这样 ✓：`root`（滚动条里那个 view ✓）是 **874** 高 ✓、
+        // 而视口只有 **788** ✓ —— 底下那 **86 点**（**权限区 ＋ 关闭说明** ✓）
+        // **从来没进过任何一张截图** ✗ ⇒ "底下到底长什么样"**只能靠猜** ✗✓ ——
+        // **而用户报的正是"滚不到底"** ✓。
+        //
+        // ⇒ 直接把 `view`（那个 874 高的面板 ✓）画出来 ✓ ⇒ **整页一眼看全 ✓**：
+        // 哪块挤了、哪块被切了、哪块留白过多 ✓，全在同一张图上 ✓。
+        val sp = root as? JScrollPane ?: return
+        val view = sp.viewport?.view ?: return
+        runCatching {
+            val w = view.width.coerceAtLeast(1)
+            val h = view.height.coerceAtLeast(1)
+            // 只有"内容比视口高"时才另存 ✓ —— 一样高的话上面那张就是整页 ✓，别存重复的 ✓。
+            if (h <= sp.viewport.extentSize.height) return@runCatching
+            val img = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+            val g = img.createGraphics()
+            try {
+                view.printAll(g)
+            } finally {
+                g.dispose()
+            }
+            val full = File(out.parentFile, out.nameWithoutExtension + "-整页.png")
+            ImageIO.write(img, "png", full)
+            println("[diag] 已存【整页】图：${full.absolutePath}（${w}×${h}）")
+        }.onFailure { println("[diag] ⚠️ 整页图失败：$it") }
         println("[diag] ════════ 转储结束 ════════")
     }
 
