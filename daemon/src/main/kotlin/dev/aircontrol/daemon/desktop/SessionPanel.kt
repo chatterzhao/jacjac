@@ -4,6 +4,7 @@ import dev.aircontrol.daemon.protocol.SessionInfo
 import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.TmuxSession
 import dev.aircontrol.daemon.terminal.mergeSessionList
+import dev.aircontrol.daemon.terminal.worthRemembering
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
@@ -67,7 +68,20 @@ internal class SessionPanel(
     }
 
     private val tmux = TmuxSession()
-    private val registry = SessionRegistry(home.resolve("sessions.tsv").toFile())
+
+    /**
+     * ⚠️⚠️ **用它的【默认构造】，别自己拼路径** ✗✓（2026-10-01 自己抓到的 ✓）。
+     *
+     * 我第一版写的是 `SessionRegistry(home.resolve("sessions.tsv").toFile())` ✗ ——
+     * **文件名蒙对了 ✓**（它确实叫 `sessions.tsv` ✓），**但【拿法错了** ✗**】**：
+     * 它自己那份是 `defaultFile() = InstanceHome.file("sessions.tsv")` ✓。
+     * ⇒ 只要 `InstanceHome.path()` 和这里的 `home` 参数**不是同一个** ✗，
+     *   **就变成了两份档案** ✗✓ —— 而"同一件事两个真相"正是本仓最忌讳的那件事 ✓
+     *（`docs/architecture.md` 里记着好几笔 ✓），**而这次是我自己干的** ✗。
+     *
+     * ⇒ **走默认构造** ✓ —— 那才是**唯一**那份（和 Client客户端 读到的是同一份 ✓）。
+     */
+    private val registry = SessionRegistry()
 
     init {
         component.add(list, BorderLayout.CENTER)
@@ -105,12 +119,17 @@ internal class SessionPanel(
             } else {
                 merged.forEach { list.add(row(it)) }
             }
-            // ⚠️ **顺手把"还在的"记进档案** ✓（和 Client客户端 那边同一个规矩 ✓）——
-            // 不记的话，会话关了之后这一行就**永远消失** ✗，
-            // 而用户想的是"我上次那个活儿接着干" ✓（见 `SessionRegistry` 的 KDoc ✓）。
+            // ⚠️⚠️ **记档要按它自己那条判据来** ✗✓（2026-10-01 自己抓到的 ✓）。
+            //
+            // 我第一版是**每次刷新都给每个会话调一次 `describe`** ✗ ——
+            // 这一区**每 2 秒刷一次** ✓ ⇒ **2 个会话就是每 2 秒起 2 个 tmux 进程** ✗✓（纯浪费 ✓）。
+            //
+            // 而本仓**早就把这条规矩定好了** ✓：`worthRemembering(createdSec, nowSec)` ✓ ——
+            // **只有"刚建出来的"才值得记档** ✓（老会话的档案早就有了 ✓，再问一遍是白问 ✓）。
+            // ⇒ **绕开它 = 把定好的规矩作废** ✗，所以照它来 ✓（顺带把进程 churn 治了 ✓）。
             runCatching {
                 val now = System.currentTimeMillis() / 1000
-                live.forEach { s ->
+                live.filter { worthRemembering(it.createdSec, now) }.forEach { s ->
                     val (cmd, cwd) = runCatching { tmux.describe(s.name) }.getOrDefault(null to null)
                     registry.remember(s.name, cmd, cwd, now)
                 }
@@ -243,7 +262,8 @@ internal class SessionPanel(
             return
         }
         val tmuxBin = runCatching { dev.aircontrol.daemon.terminal.Tmux.executable() }.getOrNull() ?: "tmux"
-        val line = "cd ${shellQuote(home.toString())} && ${shellQuote(tmuxBin)} -u attach -t ${shellQuote(name)}"
+        val line = "cd ${shellQuote(home.toString())} && " +
+            "${shellQuote(tmuxBin)} -u attach -t ${shellQuote(name)}"
         val ok = runCatching {
             ProcessBuilder(
                 "osascript", "-e",
@@ -260,5 +280,18 @@ internal class SessionPanel(
     }
 
     /** 单引号包起来 ✓，里面的单引号按 shell 的规矩转义 ✓。 */
-    private fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+    private fun shellQuote(s: String): String = shellQuoteForTest(s)
 }
+
+/**
+ * ⚠️ **把一段文本安全地放进单引号里** ✗✓（2026-10-01 提出来 ✓，见 `SessionPanelTest` ✓）。
+ *
+ * 为什么它值得单独一个函数 ＋ 一条测试 ✗：
+ * **它拼出来的东西会被丢给 `osascript` 去执行** ✓ —— 而**会话名是用户起的** ✗✓
+ *（`tmux new -s "$(rm -rf ~)"` 这种名字**真的能建出来** ✓）。
+ * 拼错一个字符就是**命令注入** ✗，而这条路径上**没有任何别的东西拦着** ✓。
+ *
+ * 规矩就一条 ✓：**单引号里除了单引号，什么都不特殊** ✓ ——
+ * 而单引号本身要写成 `'\''`（**先闭合 ✓、放一个转义过的 ✓、再打开 ✓**）。
+ */
+internal fun shellQuoteForTest(s: String): String = "'" + s.replace("'", "'\\''") + "'"
