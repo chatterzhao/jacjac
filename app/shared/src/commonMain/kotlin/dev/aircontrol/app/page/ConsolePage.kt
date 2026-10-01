@@ -4415,6 +4415,12 @@ internal class ConsoleCtx(private val pagerId: String) {
     /** 移除某台设备。 */
     fun removeDevice(id: String) = AirClient.removeDevice(id)
 
+    /**
+     * ⭐ **停止重试** ✓（"别再试了" ✓ —— **不是"断开"** ✗：设备留着、令牌留着 ✓）。
+     * 见 `AirClient.stopRetrying` 那张对照表 ✓。
+     */
+    fun stopRetrying(id: String) = AirClient.stopRetrying(id)
+
     fun decideApproval(allow: Boolean) {
         AirClient.decideApproval(allow)
         mirror()
@@ -7300,9 +7306,20 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                     dim(if (ctx.statusOf(entry) == ConnStatus.CONNECTED) Ds.Color2.actionPressed else Ds.Color2.action),
                 )
                 titleAttr {
-                    // 失效时按钮**不再是"连"** —— 点它只会失败。
-                    // 换成"填新码"，因为那才是用户此刻该做的事。
-                    text(if (needsNewCode(entry)) "填新码" else "重新连接")
+                    // 三档（按"用户此刻该做什么"排 ✓）：
+                    // · 码失效 ⇒ 「填新码」✓（点"连"只会失败 ✓）；
+                    // · ⭐ **重试中 ⇒ 「停止重试」** ✓✓（2026-09-30 加 ✓）——
+                    //   `maxReconnectAttempts` 是 `Int.MAX_VALUE` ✓（**为弱网故意不放弃** ✓）
+                    //   ⇒ **它不会自己停** ✗；而在这之前用户唯一能按的是「重新连接」✗
+                    //   ⇒ **那正好是"再试一次"，想停也停不下来** ✓✓（用户就是这么问出来的 ✓）；
+                    // · 其余 ⇒ 「重新连接」✓。
+                    text(
+                        when {
+                            needsNewCode(entry) -> "填新码"
+                            ctx.statusOf(entry) == ConnStatus.RETRYING -> "停止重试"
+                            else -> "重新连接"
+                        },
+                    )
                     fontSize(11f)
                     color(Color.WHITE)
                 }
@@ -7311,6 +7328,8 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                 click {
                     when {
                         needsNewCode(entry) -> ctx.startEditConnection(entry)
+                        // ⭐ 重试中 ⇒ **停** ✓（不是"再试" ✗ —— 见上面按钮那段的注释 ✓）
+                        ctx.statusOf(entry) == ConnStatus.RETRYING -> ctx.stopRetrying(entry.key)
                         ctx.statusOf(entry) == ConnStatus.CONNECTED -> ctx.reconnectDevice(entry.key)
                         else -> {
                             ctx.host = entry.host

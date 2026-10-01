@@ -292,6 +292,9 @@ class AirSession(
     @Volatile
     private var dropCause: String? = null
 
+    /** **这一轮重试是从什么时候开始的** ✓（毫秒 ✓；连上后归零 ✓）。见 `supervise()` 里那处 ✓。 */
+    private var retrySinceMs: Long = 0L
+
     private fun noteDrop(who: String, detail: String) {
         val line = "$who｜$detail"
         if (dropCause == null) dropCause = line
@@ -711,6 +714,13 @@ class AirSession(
             if (terminated.load()) return
 
             attempt++
+            // ⭐ **第一次重试的时刻** ✓✓（2026-09-30 加 ✓）—— 用来算"**试了多久**" ✓。
+            //
+            // 为什么非有它不可 ✗：用户真机问「**到底是怎么一直显示连接中的**」✓ ——
+            // 而当时界面上**只有一个"连接中"三个字** ✓，他连"这是刚试还是试了半小时"都看不出来 ✗✓。
+            // ⚠️ 重置的时机是**连上之后**（见下面 `attempt = 0` 那处 ✓）——
+            // 不是"每次重试都重置"✗（那样"试了多久"永远是 0 ✓）。
+            if (attempt == 1) retrySinceMs = nowMillis()
             if (attempt > maxReconnectAttempts) {
                 notifyState(SessionState.CLOSED, "重连失败（$attempt 次）：$reason")
                 return
@@ -720,7 +730,15 @@ class AirSession(
             //     （原来只有"重连失败（N 次）：原因"那一句带 ✓，而它只在**放弃**时才说 ✗）；
             //   ② **用户**：他看到的"断开自动重连中"背后到底为什么，现在有据可依 ✓
             //     —— 用户第 8 条「整体连接不稳定：经常停在"断开自动重连中"」问的就是这个 ✓。
-            notifyState(SessionState.RECONNECTING, "连接断开（$reason），重连中（第 $attempt 次）…")
+            // ⭐ **带上"试了多久"** ✗✓（2026-09-30 加 ✓）——
+            //   "第 N 次"只说明频率 ✓，"已经试了 X 分 Y 秒"才说明**这件事有多严重** ✓。
+            // （参考实现里那个 30 秒的"判死"就是这个意思：**有终点，用户才知道该怎么办** ✓。）
+            val triedSec = ((nowMillis() - retrySinceMs) / 1000).coerceAtLeast(0)
+            val triedText = if (triedSec >= 60) "${triedSec / 60} 分 ${triedSec % 60} 秒" else "$triedSec 秒"
+            notifyState(
+                SessionState.RECONNECTING,
+                "连接断开（$reason），重连中（第 $attempt 次 · 已试 $triedText）…",
+            )
             delay(backoffMs(attempt))
             if (terminated.load()) return
 
