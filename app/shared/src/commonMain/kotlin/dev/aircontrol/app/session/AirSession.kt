@@ -379,7 +379,12 @@ class AirSession(
                 }
                 // 其余失败：**退避之后【再来 ✓** —— 而【界面【上【要【说得【清【楚 ✓
                 // （**"**连接中… ✗"✗ 【和【"**连接失败 ÷ 重试中 ✗"✗ 【【【对用户【是【两【件【事 ✓**）
-                notifyState(SessionState.RECONNECTING, "$detail ÷ 重试中（第 $attempt 次）…")
+                notifyState(
+                    SessionState.RECONNECTING,
+                    run {
+                        val t = retryElapsedText(nowMillis(), retrySinceMs)
+                        "$detail ÷ 重试中（第 $attempt 次${if (t.isEmpty()) "" else " · 已试 $t"}）…"
+                    },)
                 delay(backoffMs(attempt))
                 if (terminated.load()) return@launch
             }
@@ -733,8 +738,7 @@ class AirSession(
             // ⭐ **带上"试了多久"** ✗✓（2026-09-30 加 ✓）——
             //   "第 N 次"只说明频率 ✓，"已经试了 X 分 Y 秒"才说明**这件事有多严重** ✓。
             // （参考实现里那个 30 秒的"判死"就是这个意思：**有终点，用户才知道该怎么办** ✓。）
-            val triedSec = ((nowMillis() - retrySinceMs) / 1000).coerceAtLeast(0)
-            val triedText = if (triedSec >= 60) "${triedSec / 60} 分 ${triedSec % 60} 秒" else "$triedSec 秒"
+            val triedText = retryElapsedText(nowMillis(), retrySinceMs)
             notifyState(
                 SessionState.RECONNECTING,
                 "连接断开（$reason），重连中（第 $attempt 次 · 已试 $triedText）…",
@@ -759,7 +763,13 @@ class AirSession(
                 // 其余失败原来**被吞了**，界面只有"重连中（第 N 次）"，永远不知道原因
                 notifyState(
                     SessionState.RECONNECTING,
-                    "重连中（第 $attempt 次）：${e.message ?: e::class.simpleName}",
+                    run {
+                        // ⚠️ **三处写重试状态的地方都要带上"已试多久"** ✗✓（见 `retryElapsedText` ✓）——
+                        //   **只改一处 = 用户看到的还是老样子** ✓（这一轮就是这么栽的 ✓）。
+                        val t = retryElapsedText(nowMillis(), retrySinceMs)
+                        "重连中（第 $attempt 次${if (t.isEmpty()) "" else " · 已试 $t"}）：" +
+                            (e.message ?: e::class.simpleName)
+                    },
                 )
             }
         }
@@ -1051,6 +1061,7 @@ class AirSession(
          */
         const val HEARTBEAT_INTERVAL_MS = 10_000L
         const val HEARTBEAT_TIMEOUT_MS = 25_000L
+
     }
 }
 
@@ -1070,3 +1081,28 @@ internal expect fun nowMillis(): Long
 internal const val CERT_CHANGED_MESSAGE =
     "E_CERT_CHANGED:连不上：Server服务端的证书和上次不一样（可能是它换过证书，也可能有人在中间）。" +
         "要连它就重新配一次对 —— 先确认那真的是你的机器。"
+
+/**
+ * ⭐ **"这一轮已经试了多久"那句话** ✓✓（2026-09-30 抽出来 ✓ —— 见下面那段注释 ✓）。
+ *
+ * ## 为什么必须抽成一个 ✗✓
+ *
+ * 写重试状态的地方**有三处** ✗✓（实测：真机上看到的那句来自第一处，而我先只改了第二处 ✗）：
+ * · `open()` 的握手失败分支 ✓ ← **真机上看到的就是它** ✗；
+ * · `supervise()` 的重连循环 ✓；
+ * · `supervise()` 里 `open()` 抛异常那处 ✓。
+ * 三处**都进 `RECONNECTING`** ✓ ⇒ **谁最后跑谁说了算** ✗✓ ⇒
+ * **只改一处 = 用户看到的还是老样子** ✓（这一轮就是这么栽的 ✗）。
+ *
+ * ## 为什么"第几次"不够 ✗✓
+ *
+ * **它只说明频率** ✓ —— "**已经试了 2 分 13 秒**"才说明这件事有多严重 ✓。
+ *（参考实现里那个 30 秒的"判死"就是这个意思 ✓：**有终点，用户才知道该怎么办** ✓。）
+ *
+ * @param sinceMs 这一轮重试的起点（[AirSession.retrySinceMs] ✓；0 = 还没开始 ✓）
+ */
+internal fun retryElapsedText(nowMs: Long, sinceMs: Long): String {
+    if (sinceMs <= 0L) return ""
+    val sec = ((nowMs - sinceMs) / 1000).coerceAtLeast(0)
+    return if (sec >= 60) "${sec / 60} 分 ${sec % 60} 秒" else "$sec 秒"
+}
