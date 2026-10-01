@@ -726,6 +726,33 @@ final class AirControlUITests: XCTestCase {
         afterTouch.lifetime = .keepAlways
         add(afterTouch)
 
+        // ── ⭐ 再开一次「控制」，把【屏幕已开时】的面板拍下来 ✓✓（2026-10-01 加 ✓）──
+        //
+        // ## 为什么要这额外一张 ✗✓
+        //
+        // **画质那三档（原画／省流／流畅）【只在"屏幕"视图开着时才出现在面板上** ✓**】** ✓ ——
+        // 源码：`ConsolePage.kt` 那行 `画质` 外面套着 `vif({ ctx.showScreen })` ✓。
+        // **⇒ 前面那张「5-点开「控制」之后」【拍早了** ✗✓**】** ✓（**那时还是终端视图** ✓）
+        // ⇒ **它的图上【根本没有画质那一行** ✗**】** ✓ ——
+        // **而"三档到底能不能切"这件事，卡的就是【那几个 chip 在哪儿** ✗**】** ✓。
+        //
+        // ## ⚠️ 为什么【不在这里点** ✗（只拍 ✓）
+        //
+        // 这一条测试**已经很长了** ✓（**十来步、每步都拍** ✓），
+        // 而**画质那三个 chip 的坐标【还没量过** ✗**】** ✓ ——
+        // **盲点等于往测试里塞一个新的不确定** ✗✓（**这套坐标本来就够脆了** ✓）。
+        // ⇒ **先只拍** ✓：**量出坐标之后，再单独加一条"点它"的** ✓
+        //（**和当初 `testFillNewCodeOpensEditor` 那样"只点 + 拍"同一个路子** ✓）。
+        tap(dx: 0.830, dy: 0.113)          // 「控制」
+        sleep(3)
+        let withScreen = app.screenshot()
+        let wsAtt = XCTAttachment(screenshot: withScreen)
+        wsAtt.name = "11-屏幕已开时的控制面板（画质那三档在这张上 ✓）"
+        wsAtt.lifetime = .keepAlways
+        add(wsAtt)
+        try? withScreen.pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/ios-11-controls-withscreen.png"))
+        NSLog("[AirControlUITests] 已把「屏幕已开」的控制面板写到 /tmp/ios-11-controls-withscreen.png ✓")
+
         XCTAssertEqual(app.state, .runningForeground, "点/拖之后不许崩 ✗")
     }
     // ══════════════════════════════════════════════════════════════════════════
