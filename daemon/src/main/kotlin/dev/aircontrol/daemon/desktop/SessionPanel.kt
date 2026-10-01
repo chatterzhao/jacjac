@@ -54,6 +54,24 @@ internal class SessionPanel(
     private val home: java.nio.file.Path,
     /** 动作做完之后叫一声 ✓ —— 外面拿它去刷整页 ✓（默认什么都不做 ✓，单测里用得上 ✓）。 */
     private val onChanged: () -> Unit = {},
+    /**
+     * ⚠️⚠️ **会话档案 —— 可注入** ✗✓（2026-10-01 加 ✓）。
+     *
+     * ## 为什么加这个参数 ✗
+     *
+     * 原来这一区是**写死** `SessionRegistry()` 的 ✓（走 `InstanceHome` ✓ = 用户真实的
+     * `~/.aircontrol/sessions.tsv` ✓）。而那样一来 ✓：
+     * **想验"点「＋ 新建会话」那个按钮真的会建会话" ✗，
+     * 就得先【往用户的真档案里写东西 ✗】** ⇒ **我因此放弃了那条验证** ✓
+     *（记在 `docs/architecture.md` ✓：**"按钮级"没验过 ✗，只验了它拼的命令 ✓**）。
+     *
+     * **⇒ 那就是个"测不了"的味道** ✗✓：**一个类要别人能验，它依赖的东西就得能换掉** ✓。
+     * 这一条和 `home` 是一样的道理 ✓（`home` 早就是参数了 ✓）。
+     *
+     * ⚠️ **默认值仍然是 `SessionRegistry()`** ✓ ⇒ **生产行为一个字没变** ✓
+     *（和 `Main.kt:376` 读的是同一份 ✓ —— 那条规矩见 `docs/architecture.md` ✓）。
+     */
+    private val registry: SessionRegistry = SessionRegistry(),
 ) {
 
     /** 整个区（放进整页滚动里 ✓）。 */
@@ -81,7 +99,6 @@ internal class SessionPanel(
      *
      * ⇒ **走默认构造** ✓ —— 那才是**唯一**那份（和 Client客户端 读到的是同一份 ✓）。
      */
-    private val registry = SessionRegistry()
 
     init {
         component.add(list, BorderLayout.CENTER)
