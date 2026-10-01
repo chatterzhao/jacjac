@@ -8979,10 +8979,54 @@ private fun shortPathTail(path: String): String {
  *（那是给"**存了但认不出**"用的保守方向 ✓）—— 而**"压根没存过"是另一件事** ✓
  *（**从没选过 ≠ 选了个认不出的** ✓），所以这里要先判空 ✓。
  */
+/**
+ * ⚠️⚠️ **解析"用户选的是哪一档"，并且【当场落定** ✗✓**】**（2026-10-01 提出来 ✓）。
+ *
+ * ## 为什么它必须能被单独验 ✗
+ *
+ * 原来这段逻辑**长在 `loadScreenQuality()` 里** ✓ ——
+ * 而那个函数**直接读写全局存档** ✗ ⇒ **单测够不着** ✓ ⇒
+ * **"修好了"只能靠【在真机上跑到"屏幕"那一屏】来验** ✗ ——
+ * **而那套 UI 测试的坐标【本来就不可靠** ✗**】**（试了两次都没走到 ✓）。
+ *
+ * ⇒ **一个只能靠"跑到某一屏"来验的修，等于验不了** ✗✓。
+ * ⇒ 把"解析 ＋ 落定"收成这个函数 ✓：**它只认两个入参 ＋ 一个写回口** ✓，
+ * **没有任何平台类型** ✓ ⇒ **单测直接喂假数据** ✓（见 `ScreenQualityResolveTest` ✓）。
+ *
+ * ## 它修的是什么 ✗
+ *
+ * **解析结果必须【写回存档** ✓**】** —— 否则「当前档位」和「存档档位」会分叉 ✓：
+ * `DeviceSession` 那边**读存档判断"用户选的是哪一档"** ✓，
+ * 读到空就退回按 `quality` 猜 ✓ ⇒ **顶栏报出一个【不在档位表里的名字** ✗**】**
+ *（**实测**：跑的是 `ORIGINAL`（`maxFps = 8` ✓，顶栏也写 `8fps` ✓），
+ *  而它显示成「标准画质」✗ —— **开关里只有 原画／省流／流畅** ✓）。
+ *
+ * @param saved 存档里那份（空串 = 从没存过 ✓）
+ * @param legacyThrift 老布尔偏好（迁移用 ✓）
+ * @param persist 写回口 ✓ —— **测试传一个记到列表里的假实现就行** ✓
+ */
+internal fun resolveScreenQuality(
+    saved: String,
+    legacyThrift: Boolean,
+    persist: (String) -> Unit,
+): dev.aircontrol.app.view.ScreenQualityLevel {
+    val level = if (saved.isNotBlank()) {
+        dev.aircontrol.app.view.ScreenQualityLevel.fromWire(saved)
+    } else {
+        dev.aircontrol.app.view.ScreenQualityLevel.fromLegacyThrift(legacyThrift)
+    }
+    runCatching { persist(level.wire()) }
+    return level
+}
+
 private fun loadScreenQuality(): dev.aircontrol.app.view.ScreenQualityLevel {
     val saved = loadString(FLAG_SCREEN_QUALITY, "")
     if (saved.isNotBlank()) return dev.aircontrol.app.view.ScreenQualityLevel.fromWire(saved)
-    val migrated = dev.aircontrol.app.view.ScreenQualityLevel.fromLegacyThrift(loadFlag(FLAG_SCREEN_THRIFT))
+    val migrated = resolveScreenQuality(
+        saved = saved,
+        legacyThrift = loadFlag(FLAG_SCREEN_THRIFT),
+        persist = { saveString(FLAG_SCREEN_QUALITY, it) },
+    )
     // ⚠️⚠️ **解析出来就【写回去** ✗✓**】**（2026-10-01 修一个真 bug ✓）。
     //
     // ## 为什么 ✗
