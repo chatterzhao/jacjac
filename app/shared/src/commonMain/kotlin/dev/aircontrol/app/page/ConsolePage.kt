@@ -93,6 +93,7 @@ import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
 import dev.aircontrol.app.view.AirScreen
 import dev.aircontrol.app.view.ScreenFit
+import dev.aircontrol.app.view.clampScreenOffset
 import dev.aircontrol.app.view.AirScreenView
 import dev.aircontrol.app.view.DotState
 import dev.aircontrol.app.view.StatusDot
@@ -5081,6 +5082,7 @@ private fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean 
                 //   ⚠️ **判断【用【前缀【匹配 ✓**（**而【这【句【话【是【我们【自己【写【的 ✓ ÷ 【两【边【都【在【同【一【个【仓库【里 ✓**）。
                 if (it.startsWith("键盘输入 → 终端")) ctx.focusedPane = "terminal"
             }
+
             modifiers {
                 ctx.ctrlOn = it.ctrl
                 ctx.altOn = it.alt
@@ -5248,6 +5250,25 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             ctx.awaitFirstFrame()
         }
         event {
+
+            // ⭐ **画面被拖动了** ✓✓（2026-09-30 加 ✓ —— 滚动那条路的最后一段 ✓）。
+            //   ⚠️ **位移存和钳都在【这一侧】** ✗✓ —— 原生只报"拖了多少 ＋ 控件多大" ✓，
+            //   **边界由共有的 `clampScreenOffset` 算** ✓（判据：边界是纯数学 ✓，不含平台类型 ✓）。
+            screenPan { pan ->
+            // 累积之后再钳 ✓ —— 钳的是"结果落在哪儿" ✓，不是"这一下能不能拖" ✓
+            //（**那样手感会是"拖到头就完全不动"** ✗，而正常的手感是**拖到头就停住** ✓）。
+            val (nx, ny) = clampScreenOffset(
+            viewW = pan.viewW,
+            viewH = pan.viewH,
+            frameW = pan.frameW,
+            frameH = pan.frameH,
+            fit = if (ctx.screenOriginal) ScreenFit.ORIGINAL else if (ctx.screenFill) ScreenFit.FILL else ScreenFit.FIT,
+            offX = ctx.screenOffX + pan.dx,
+            offY = ctx.screenOffY + pan.dy,
+            )
+            ctx.screenOffX = nx
+            ctx.screenOffY = ny
+            }
             // ⭐ **屏幕视图自己的状态消息** ✓✓（2026-09-26 加 ✓，修一个真洞 ✓）：
             // 原来屏幕视图**没人接** `status` ✗ ⇒ 视图侧发出来的话（例如看门狗的
             // 「画面卡住了，正在重连…」✓）**发出去就丢了** ✗ —— 只有 device 推来的

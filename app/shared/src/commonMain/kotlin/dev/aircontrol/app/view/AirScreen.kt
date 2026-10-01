@@ -259,12 +259,82 @@ object ScreenStatusText {
     fun isChannelConnected(s: String): Boolean = s.startsWith(CHANNEL_CONNECTED)
 }
 
+/**
+ * **一次拖动** ✓✓（2026-09-30 加 ✓ —— 只有 `ORIGINAL` 那一档会来 ✓）。
+ *
+ * ⚠️ **它同时带着"控件多大"** ✗✓ —— 因为**边界要由共有层算** ✓
+ *（`clampScreenOffset` ✓），而**控件尺寸只有原生知道** ✓。
+ * ⇒ **原生只报数（位移 ＋ 自己的尺寸）✓，算和存都在 Kuikly 这一侧** ✓ ——
+ * **这正是"原生只留画像素 ＋ 收事件"那条判据** ✓。
+ *
+ * ⚠️ **位移是"这一下"的增量，不是绝对位置** ✗✓ † 原生不知道边界 ✓，
+ * "能到哪儿"必须由收方决定 ✓。
+ */
+data class ScreenPan(
+    /** 控件尺寸（像素 ✓）—— 边界要用它 ✓。 */
+    val viewW: Int,
+    val viewH: Int,
+    /**
+     * **当前帧多大**（来自帧头 ✓）—— 边界也要用它 ✓。
+     *
+     * ⚠️ **为什么由原生报、而不是页面自己存** ✗✓：**帧尺寸本来就只活在原生视图里** ✓
+     *（**画图要用它** ✓），页面从来没收到过它 ✓ —— 与其为此新增一份状态 ✓
+     *（**多一份就要多同步一处** ✗），不如**让报位移的那条消息顺手带上它** ✓。
+     * **判据不破** ✓：原生**只报数** ✓，**边界仍然由共有的 [clampScreenOffset] 算** ✓。
+     */
+    val frameW: Int,
+    val frameH: Int,
+    /** **这一下**拖了多少（像素 ✓，正数 = 画面往左/往上走 ✓）。 */
+    val dx: Float,
+    val dy: Float,
+)
+
 class AirScreenEvent : Event() {
 
     /** 事件回调的参数必须是 JSONObject（Kuikly 的事件通道会按 JSON 解析）。 */
     fun status(handler: (String) -> Unit) {
         register(EVENT_STATUS) {
             handler((it as? JSONObject)?.optString("text") ?: "")
+        }
+    }
+
+    /**
+     * ⭐ **画面被拖动了** ✓✓（2026-09-30 加 ✓ —— 滚动那条路的最后一段 ✓）。
+     *
+     * ## 为什么走事件通道，而不是让原生自己存 ✗✓
+     *
+     * **坐标换算在共有层**（`ScreenTap` ✓），**它必须知道偏移** ✓ ——
+     * 偏移若只存在原生视图里 ✓，**共有层算出来的坐标就永远是"没滚过"的那一份** ✗✓。
+     * ⇒ **原生只负责"把手指的位移报上来"** ✓，**存和钳都在 Kuikly 这一侧** ✓
+     *（**这正是"原生只留画像素 ＋ 收事件"那条判据** ✓）。
+     *
+     * ⚠️ **报的是【这一下的位移】，不是绝对位置** ✗✓ ——
+     * 原生不知道边界（**边界在共有的 [clampScreenOffset] 里** ✓），
+     * 所以"存哪儿、能到哪儿"必须由收方决定 ✓。
+     */
+    fun screenPan(handler: (ScreenPan) -> Unit) {
+        // ⚠️⚠️ **名字叫 `screenPan` 而不是 `pan`** ✗✓（2026-09-30 实测撞车 ✓）：
+        //   Kuikly 的 `Event` 基类**本来就内置了 `pan`** ✓（本仓也在用 `longPress` ✓）——
+        //   我一开始就叫 `pan` ✓，编译期直接报 **"Accidental override"** ✓。
+        //
+        // ⚠️ **而内置那个 `pan` 不够用** ✗✓：它只给位移 ✓，而我们的**边界要用"控件多大"** ✓
+        //   （`clampScreenOffset` ✓），**控件尺寸只有原生知道** ✓ ⇒ 载荷得带它 ✓。
+        //   ⇒ **不是不用官方机制** ✗ —— **事件通道、`register`、`JSONObject` 全是官方的** ✓，
+        //   只是**多带两个字段** ✓（**和 `status` / `input` 完全同一条路** ✓）。
+        register(EVENT_PAN) {
+            val o = it as? JSONObject
+            fun f(k: String) = (o?.optString(k) ?: "0").toFloatOrNull() ?: 0f
+            fun i(k: String) = (o?.optString(k) ?: "0").toIntOrNull() ?: 0
+            handler(
+                ScreenPan(
+                    viewW = i("viewW"),
+                    viewH = i("viewH"),
+                    frameW = i("frameW"),
+                    frameH = i("frameH"),
+                    dx = f("dx"),
+                    dy = f("dy"),
+                ),
+            )
         }
     }
 
@@ -311,6 +381,13 @@ class AirScreenEvent : Event() {
 
     companion object {
         const val EVENT_STATUS = "status"
+        /**
+         * ⭐ **画面被拖动了** ✓✓（2026-09-30 加 ✓ —— 只有 `ORIGINAL` 那一档会发 ✓）。
+         *
+         * ⚠️ 参数必须是 JSONObject ✗✓（Kuikly 的事件通道按 JSON 解析 ✓）——
+         * 和 [EVENT_STATUS] 同一条规矩 ✓；位移装在 `dx` / `dy` 里 ✓。
+         */
+        const val EVENT_PAN = "pan"
         const val EVENT_INPUT = "input"
 
         /**

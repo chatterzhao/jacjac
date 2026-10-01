@@ -89,6 +89,55 @@ enum class ScreenFit {
         }
     }
 }
+/**
+ * **平移的边界** ✓✓（2026-09-30 加 ✓ —— 滚动那条路的"该共用的"一半 ✓）。
+ *
+ * ## 为什么它是共有的 ✗✓
+ *
+ * 判据摆在那儿 ✓：**它一个 UIKit / Android View 类型都不含** ✓ ——
+ * 就是两个减法和一个 `coerceIn` ✓ ⇒ **它不该待在两端各写一遍** ✗。
+ * 而它**必须有**：**不钳的话，用户一拖就能把画面整个甩出视野** ✓
+ *（**然后屏幕上只剩一片黑，还没有任何东西能拖回来** ✗）。
+ *
+ * ## 边界怎么定 ✓
+ *
+ * 画面占 `[left, left+dw]`、控件是 `[0, viewW]` ✓ ⇒
+ * · **画面比控件小**（`dw <= viewW` ✓）⇒ **居中不动** ✓（**没得滚，也别让它飘** ✗）；
+ * · **画面比控件大** ⇒ **允许滚，但两边都不许露白** ✓ ⇒
+ *   `left ∈ [viewW - dw, 0]` ✓ —— 换算回偏移就是 `offX ∈ [0, dw - viewW]` ✓
+ *   （**0 = 看画面左上角 ✓，`dw - viewW` = 看右下角 ✓** ✓）。
+ *
+ * ⚠️ **沿用的是 `ScreenTap` 里那套几何** ✗✓（`scale` 与居中的算法一模一样 ✓）——
+ * 这里只是把它反过来解出"偏移能到哪儿" ✓，**所以两处必须一起改** ✓
+ *（**放到同一个文件里就是为了这个** ✓）。
+ *
+ * @return 钳好之后的 `offX to offY` ✓
+ */
+fun clampScreenOffset(
+    viewW: Int,
+    viewH: Int,
+    frameW: Int,
+    frameH: Int,
+    fit: ScreenFit,
+    offX: Float,
+    offY: Float,
+): Pair<Float, Float> {
+    if (viewW <= 0 || viewH <= 0 || frameW <= 0 || frameH <= 0) return 0f to 0f
+    // 缩放与 [ScreenTap.toFrameNormalized] **逐字一致** ✓（它算 left/top 用的就是这几行 ✓）
+    val scale = when (fit) {
+        ScreenFit.FIT -> minOf(viewW.toFloat() / frameW, viewH.toFloat() / frameH)
+        ScreenFit.FILL -> maxOf(viewW.toFloat() / frameW, viewH.toFloat() / frameH)
+        ScreenFit.ORIGINAL -> 1f
+    }
+    if (scale <= 0f) return 0f to 0f
+    val dw = frameW * scale
+    val dh = frameH * scale
+    // 只有"画面比控件大"的那个方向才可滚 ✓；另一个方向锁死 0 ✓（**别让它飘** ✗）。
+    val maxX = (dw - viewW).coerceAtLeast(0f)
+    val maxY = (dh - viewH).coerceAtLeast(0f)
+    return offX.coerceIn(0f, maxX) to offY.coerceIn(0f, maxY)
+}
+
 object ScreenTap {
 
     /**
