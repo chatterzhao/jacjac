@@ -45,7 +45,27 @@ object ServiceStatus {
         if (parts.size < 3) return null
         val pid = parts[0].trim().toLongOrNull() ?: return null
         val port = parts[1].trim().toIntOrNull() ?: return null
-        if (pid <= 0 || port !in 1..65535) return null
+        // ⚠️⚠️ **`port == 0` 是合法的** ✗✓（2026-10-01 放宽，**踩过才改的** ✓）。
+        //
+        // ## 为什么 ✗
+        //
+        // 这个 `PidRecord` **不只服务进程在用** ✓ —— **Server服务端窗口**（`admin.pid` ✓）
+        // 也用它记自己那个 pid ✓。**而窗口【压根没有端口** ✗**】** ✓（它是去 attach 服务那个 ✓）。
+        //
+        // **原来这里写的是 `port !in 1..65535 ⇒ return null`** ✗ ⇒
+        // **窗口那条记录【整条解析不出来** ✗✓】 ⇒ `read` 得到 null ⇒
+        // **"起新的先关旧的"那段代码【读不到旧 pid ⇒ 一个都没关** ✗✓】。
+        //
+        // ⚠️ **而它极难发现** ✗：**记录文件明明写出来了、内容看着也对** ✓，
+        // **只是解析函数【不认** ✗**】** —— 我第一版就是这么白写的 ✓
+        //（单元测试里我用 `port = 0` **正好把它照出来了** ✓，**而端到端那次仍漏了 6 个** ✗）。
+        //
+        // ## 放宽之后安全吗 ✓
+        //
+        // **安全** ✓ —— "服务在不在"这件事**不靠这个数** ✗：
+        // [decide] / [shouldRefuseStart] 收的是**另外传进来的** `portAnswers: Boolean` ✓
+        //（那是**真去连一下**问出来的 ✓）。`port == 0` 只是"这条记录不适用" ✓。
+        if (pid <= 0 || port !in 0..65535) return null
         val started = parts[2].trim().toLongOrNull() ?: 0L
         return PidRecord(pid, port, started, parts.getOrNull(3)?.trim().orEmpty())
     }

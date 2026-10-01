@@ -255,21 +255,22 @@ object DesktopAdmin {
         // ⇒ 用**服务那个真端口** ✓（窗口本来就是去 attach 它的 ✓，语义也对 ✓）；
         //   **拿不到就退回 `service.pid` 里那个** ✓；**再没有就干脆不记** ✗ ——
         //   **别为了"记上"而写一个解析不出来的记录** ✗✓。
+        // ⚠️⚠️ **端口写 0 就是"不适用"** ✓ —— **别再"拿不到就干脆不记"** ✗✓。
+        //
+        // 我第一版【就是这么写的 ✗】：`port ?: 0` 被 `parse` 拒掉 ⇒ 改成"拿不到端口就不记" ✗
+        // ⇒ **端到端一跑【照样漏 6 个** ✗✓】（测试里的守护是**同进程**的 ✓，
+        // `service.pid` 压根没写 ⇒ `realPort` 永远是 null ⇒ **一条都没记** ✗）。
+        // **⇒ 正确的修法是让 `parse` 接受 0** ✓（见它那儿的注释 ✓），**而不是少记一条** ✗。
         runCatching {
-            val realPort = port ?: ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())?.port
-            if (realPort != null && realPort in 1..65535) {
-                ServiceStatus.write(
-                    adminPidFile(home),
-                    ServiceStatus.PidRecord(
-                        pid = pid,
-                        port = realPort,
-                        startedAtMs = System.currentTimeMillis(),
-                        version = "",
-                    ),
-                )
-            } else {
-                println("[admin] 拿不到端口，这次不记 pid（下次可能多留一个窗口 ✓）：port=$port")
-            }
+            ServiceStatus.write(
+                adminPidFile(home),
+                ServiceStatus.PidRecord(
+                    pid = pid,
+                    port = port ?: 0,          // 0 = 这个记录不适用端口 ✓（窗口本来就只是去 attach ✓）
+                    startedAtMs = System.currentTimeMillis(),
+                    version = "",
+                ),
+            )
         }
         pid
     }.onFailure { println("[admin] 起Server服务端窗口失败：${it.message}") }.getOrNull()
