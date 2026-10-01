@@ -753,6 +753,54 @@ final class AirControlUITests: XCTestCase {
         try? withScreen.pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/ios-11-controls-withscreen.png"))
         NSLog("[AirControlUITests] 已把「屏幕已开」的控制面板写到 /tmp/ios-11-controls-withscreen.png ✓")
 
+        // ── ⭐⭐ 真的切两档：省流 → 流畅 ✓✓（2026-10-01 加 ✓）──────────────
+        //
+        // ## 它在验什么 ✗
+        //
+        // 目标是**"三档能不能切、切了**真的生效**吗"** ✓ —— 而这件事
+        // **以前【一次都没验过** ✗✓**】** ✓（`docs/architecture.md` 里那本账上挂着 ✓）。
+        //
+        // **判据【不在这个测试里** ✓**】** —— **在 Server服务端那边** ✓：
+        // `ScreenQualityLevel.levers()` 写着三档的杠杆 ✓：
+        // ```
+        // ORIGINAL -> maxWidth=1920, maxFps=8,  quality="high"
+        // THRIFTY  -> 帧率压到 1
+        // SMOOTH   -> 面积降到 800 宽、帧率提到 10
+        // ```
+        // ⇒ **服务端那行 `/screen … @Nfps`** ✓ 会跟着变 ✓ ——
+        // **`8` → `1`（省流）→ `10`（流畅）** ✓。
+        // **⇒ 外面用 `grep` 一看就知道切没切中** ✓（**和当初 `/screen` 那条同一个路子** ✓）。
+        //
+        // ## 坐标的来路 ✓
+        //
+        // **从 `/tmp/ios-11-controls-withscreen.png` 里量的** ✓（**没猜** ✗）——
+        // 那张 876×1904 上：「画质」那一行三个 chip 的中心是
+        // **原画 x≈148 ≈ 0.169 ／ 省流 x≈268 ≈ 0.306 ／ 流畅 x≈388 ≈ 0.443** ✓，
+        // **y 都是 ≈1012/1904 ≈ 0.531** ✓。
+        //
+        // ⚠️ **每切一档，面板会【自己收起来** ✗✓**】** ✓
+        //（源码：点任意 chip 都 `ctx.controlsOpen = false` ✓ —— "选完就收面板" ✓）
+        // ⇒ **所以每切一次都得【先重新点「控制」** ✓**】** ✓。
+        //
+        // ⚠️ **而 panel 的高度会随内容变** ✗（那一行的高度 ✓）—— 但**这次是同一屏** ✓、
+        // **没切视图** ✓ ⇒ **y 应该稳** ✓。**真偏了也不怕** ✓：**判据在服务端日志**
+        // ⇒ **`@1fps` / `@10fps` 没出现，就说明没点中** ✓（**不是"切了没生效"** ✗）。
+        tap(dx: 0.306, dy: 0.531)          // 「省流」
+        sleep(6)
+        let thrifty = XCTAttachment(screenshot: app.screenshot())
+        thrifty.name = "12-切到省流之后（判据在Server服务端日志的 @Nfps ✓）"
+        thrifty.lifetime = .keepAlways
+        add(thrifty)
+
+        tap(dx: 0.830, dy: 0.113)          // 面板会自己收 ✓ ⇒ 重新开
+        sleep(2)
+        tap(dx: 0.443, dy: 0.531)          // 「流畅」
+        sleep(6)
+        let smooth = XCTAttachment(screenshot: app.screenshot())
+        smooth.name = "13-切到流畅之后（判据同样在日志里 ✓）"
+        smooth.lifetime = .keepAlways
+        add(smooth)
+
         XCTAssertEqual(app.state, .runningForeground, "点/拖之后不许崩 ✗")
     }
     // ══════════════════════════════════════════════════════════════════════════
