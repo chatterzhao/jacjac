@@ -90,6 +90,16 @@ final class AirControlUITests: XCTestCase {
      * 以前测试只`断言`不`留图` ✓，于是"界面到底长什么样、好不好用"**根本没人看过** ✗ ——
      * 而这一轮要做的恰恰是**看着它找不好用的地方** ✓。
      */
+    /// ⚠️⚠️ **它会自己检查"这一张和上一张一不一样"** ✗✓（2026-10-01 加 ✓）。
+    ///
+    /// **为什么非加不可** ✓：独立裁判拿到的 `C1..C6` **六张逐字节相同** ✓ ⇒
+    /// **"表单页 / 失败态"一张有效图都没有** ✗ ⇒ **它只能写"第 5、9 条没法判断"** ✓。
+    /// **根因是【脚本自己的坐标过期了】** ✗（我修完安全区 ＋ 折叠之后布局整体下移 ✓，
+    /// 而坐标是上一轮【量出来的】✓）——而**脚本当时一句话都没说** ✗，
+    /// 于是**我拿着一张"什么都没发生"的轨迹去问裁判** ✓。
+    ///
+    /// ⇒ **现在它自己会喊** ✓：**和上一张一样就 NSLog 一行 `⚠️ 没变化`** ✓，
+    /// **外面 grep 一下就知道哪几站是废的** ✓ —— **别再让下一个人（或裁判）去猜** ✗。
     @discardableResult
     private func dump(_ name: String) -> XCUIScreenshot {
         let shot = app.screenshot()
@@ -98,10 +108,20 @@ final class AirControlUITests: XCTestCase {
         att.lifetime = .keepAlways
         add(att)
         let safe = name.replacingOccurrences(of: "/", with: "-")
-        try? shot.pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/ios-ui-\(safe).png"))
-        NSLog("[AirControlUITests] /tmp/ios-ui-\(safe).png")
+        let png = shot.pngRepresentation
+        // ⚠️ 和上一张比（**按字节 ✓**）——
+        if let prev = lastShotPNG, prev == png {
+            NSLog("[AirControlUITests] ⚠️ 没变化：\(safe) 与上一张逐字节相同 ⇒ **这一站没生效** ✗（多半是坐标过期了 ✓）")
+        } else {
+            NSLog("[AirControlUITests] ✓ 有变化：/tmp/ios-ui-\(safe).png")
+        }
+        lastShotPNG = png
+        try? png.write(to: URL(fileURLWithPath: "/tmp/ios-ui-\(safe).png"))
         return shot
     }
+
+    /// 上一张图的字节 ✓（给 `dump` 自检用 ✓）—— **实例属性**：每个测试方法各跑各的 ✓。
+    private var lastShotPNG: Data?
 
 
     /// 按**归一化坐标**点一下 ✓（Kuikly 自绘界面唯一的点法 ✓）。
