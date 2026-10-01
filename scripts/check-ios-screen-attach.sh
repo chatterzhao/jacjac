@@ -23,6 +23,18 @@
 # 4. **跑那条会点「屏幕」的 UI 测试** ✓；
 # 5. **判据** ✓：**服务端日志里出现过 `/screen`** ✓ —— **出现过才算过** ✗。
 #
+# ## ⚠️⚠️ **那条判据【本仓早就写过** ✗✓**】** —— 我绕了一圈才发现 ✓
+#
+# **真正会点「屏幕」的是 `testScrollToConnectFormAfterFillNewCode`** ✓
+#（**不是 `testTapMappingProbe`** ✗ —— 那一条**故意在"连不上"的状态下试坐标** ✓），
+# **而它自己的注释里就写着** ✓：
+#
+# > **判据是 daemon 的 `/screen attach` 有没有出现** ✓，
+# > 出现就说明点对了 ✓，没出现就按 `/tmp/ios-5-controls.png` 修正 ✓。
+#
+# **⇒ 所以这个脚本【不是新发明** ✓，是把那条**早就写好的判据【跑起来** ✓**】** ——
+# **它一直没生效，只是因为【没人跑那条测试** ✗**】**。
+#
 # ## ⚠️ 用法与代价 ✓
 #
 #     bash scripts/check-ios-screen-attach.sh
@@ -139,7 +151,7 @@ echo "   ✓ 种好并重启了 ✓"
 echo "── ④ 跑那条会点「屏幕」的 UI 测试 ──"
 xcodebuild test -project app/iosApp/iosApp.xcodeproj -scheme iosAppUITests \
     -destination "platform=iOS Simulator,id=$UDID" \
-    -only-testing:iosAppUITests/AirControlUITests/testTapMappingProbe \
+    -only-testing:iosAppUITests/AirControlUITests/testScrollToConnectFormAfterFillNewCode \
     > /tmp/screencheck-test.log 2>&1
 TEST_RC=$?
 echo "   xcodebuild 退出码 $TEST_RC"
