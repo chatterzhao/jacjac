@@ -4751,3 +4751,40 @@ fun toFrameNormalized(…, fit: ScreenFit = FIT, offX: Float = 0f, offY: Float =
    **规矩** ✓：**改 `commonMain` 的公开签名之后，先查 `Shared.h` 再改 `AirScreen.m`** ✓。
    ⚠️ 而这一次还多一层 ✗：**ObjC 里没有 `0f` 这种字面量** ✓
    （`invalid digit 'f' in octal constant` ✓）⇒ **要写 `0.0f`** ✓。
+
+### ✅ 第四步：ORIGINAL 接进界面＋偏移走完属性链（本轮 ✓）
+
+整条链子：
+
+```
+ScreenFit.ORIGINAL ✓ → ScreenTap（offX/offY 进换算 ✓）
+  → AirScreenAttr.offX/offY ✓ → iOS 认＋传 ✓ ／ Android 认＋传 ✓
+→ ConsoleCtx.screenOriginal ＋ screenOffX/OffY ✓ ＋「原始尺寸」chip
+  （与「铺满屏幕」**互斥** ✗✓：开一档就把另一档关掉 ✓）
+```
+
+**⎠ ⚠️ 而一个关键的设计判断** ✗✓：**屏幕面板是【原生视图】** ✓ ——
+**Kuikly 的 `Scroller` 滚的是它自己的内容树** ✗，**滚不动一个原生叶子视图** ✓
+⇒ 所以滚动**必须发生在原生视图内部** ✓。
+而坐标换算在**共有层**（`ScreenTap` ✓），**它必须知道偏移** ✓ ——
+偏移若只存在原生视图里 ✓，共有层算出来的坐标就永远是“没滚过”那一份 ✗✓。
+⇒ **状态在 Kuikly 这一侧 ✓，原生只负责“把手势收上来、把新偏移报回来”** ✓
+（**这正是“原生只留画像素 ＋ 收事件”那条判据** ✓）。
+
+**✅ 判据** ✓：`:shared:testDebugUnitTest` **242 条 0 失败** ✓；
+`assembleDebug` ✓；**iOS 模拟器 Release `BUILD SUCCEEDED`** ✓。
+
+### ⚠️ 还差（**如实记** ✗）
+
+1. **平移手势还没做** ✗ —— 偏移现在**恒为 0** ✓ ⇒
+   **这一档现在 = 1:1 居中** ✓（**画面清楚 ✓，但够不到边角** ✗）；
+   下一步：**原生视图里收一个单指拖动 ✓，回报给 Kuikly 写进 `screenOffX/OffY`** ✓
+   （**两端各一份手势、但只报一个数** ✓ —— 这是“该分平台的分平台” ✓）；
+2. **三档都还没在真机上逐一验** ✗（`FILL` 已验 ✓，`FIT` 是旧行为 ✓，`ORIGINAL` 未验 ✗）。
+
+### ⚠️ 而这一轮又是同一个坑：**落盘写在脚本最后** ✗✓
+
+**这一轮又为此白跑两趟** ✗（`c`/`d` 一次 ✓、iOS 的 a/b/c 一次 ✓）。
+规矩已经写过一次了 ✓，**这一次是第二次写** ✗✓ ⇒
+**一个改动一次 `write_text`** ✓ —— **后半段改成“一条一个脚本”之后，一次就过** ✓。
+

@@ -239,6 +239,14 @@ const val FLAG_SCREEN_CURSOR: String = "screen_cursor_mode"
 const val FLAG_SCREEN_FILL: String = "screen_fill"
 
 /**
+ * ⭐ **原始尺寸（1:1）那一档** ✓（2026-09-30 加 ✓ —— 适配的第三档 ✓）。
+ *
+ * 和 [FLAG_SCREEN_FILL] 一样持久化 ✓（**"我要看清楚字"是个长期偏好** ✓）；
+ * ⚠️ 但**滚动位置【不】持久化** ✗✓（那是临时位置 ✓，见 `screenOffX` 的注释 ✓）。
+ */
+const val FLAG_SCREEN_ORIGINAL: String = "screen_original"
+
+/**
  * 这条历史**还需不需要一个新的连接码**。
  *
  * 三条判据（令牌最强、排最前）：

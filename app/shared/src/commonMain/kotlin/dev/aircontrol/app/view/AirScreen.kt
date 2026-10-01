@@ -191,6 +191,26 @@ class AirScreenAttr : Attr() {
         "fit" with value.wire()
         return this
     }
+
+    /**
+     * **画面滚到哪儿了** ✓（[ScreenFit.ORIGINAL] 那一档要用 ✓；默认 0 ✓）。
+     *
+     * ⚠️ **为什么要走属性链而不是"原生自己存着"** ✗✓：
+     * 坐标换算在**共有层**（`ScreenTap` ✓），它**必须知道偏移** ✓ ——
+     * 偏移若只存在原生视图里 ✓，共有层算出来的坐标就永远是"没滚过"的那一份 ✗✓。
+     * ⇒ **状态在 Kuikly 这一侧 ✓，原生只负责"把手势收上来、把新偏移报回来"** ✓
+     *（**这正是"原生只留画像素 ＋ 收事件"那条判据** ✓）。
+     */
+    fun offX(value: Float): AirScreenAttr {
+        "offX" with value
+        return this
+    }
+
+    /** 见 [offX] ✓。 */
+    fun offY(value: Float): AirScreenAttr {
+        "offY" with value
+        return this
+    }
 }
 
 /** 屏幕事件：连接状态（画面尺寸也走这条，便于界面显示当前分辨率）。 */

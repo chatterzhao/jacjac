@@ -87,6 +87,7 @@ import dev.aircontrol.app.store.loadFlag
 import dev.aircontrol.app.store.saveFlag
 import dev.aircontrol.app.store.FLAG_SCREEN_CURSOR
 import dev.aircontrol.app.store.FLAG_SCREEN_FILL
+import dev.aircontrol.app.store.FLAG_SCREEN_ORIGINAL
 import dev.aircontrol.app.store.FLAG_SCREEN_THRIFT
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
@@ -1111,6 +1112,33 @@ internal class ConsolePage : Pager() {
                             ) {
                                 ctx.screenFill = !ctx.screenFill
                                 saveFlag(FLAG_SCREEN_FILL, ctx.screenFill)
+                                // ⚠️ **三档互斥** ✗✓ —— 开这一档就把另一档关掉 ✓
+                                //   （**两个都亮着而行为只按一个走，是最容易让人困惑的那种界面** ✗）。
+                                if (ctx.screenFill) {
+                                    ctx.screenOriginal = false
+                                    saveFlag(FLAG_SCREEN_ORIGINAL, false)
+                                }
+                                ctx.controlsOpen = false
+                            }
+                        }
+                        // ⭐ **第三档：原始尺寸（1:1）** ✓✓ ——
+                        //   「铺满屏幕」**点得着但看不全** ✓，这一档**看得清但只看一部分** ✓
+                        //   （**字是原始大小** ✓，代价是要滚动找 ✓）。
+                        vif({ ctx.showScreen }) {
+                            toggleChip(
+                                "原始尺寸",
+                                active = { ctx.screenOriginal },
+                                activeBg = ACCENT_SCREEN,
+                            ) {
+                                ctx.screenOriginal = !ctx.screenOriginal
+                                saveFlag(FLAG_SCREEN_ORIGINAL, ctx.screenOriginal)
+                                if (ctx.screenOriginal) {
+                                    ctx.screenFill = false
+                                    saveFlag(FLAG_SCREEN_FILL, false)
+                                    // 换档时把滚动位置归零 ✓（否则会莫名其妙偏一块 ✓）
+                                    ctx.screenOffX = 0f
+                                    ctx.screenOffY = 0f
+                                }
                                 ctx.controlsOpen = false
                             }
                         }
@@ -2156,6 +2184,26 @@ internal class ConsoleCtx(private val pagerId: String) {
      * **持久化** ✓：和 [screenThrift] 一样是长期偏好 ✓（**竖屏手机看横屏远端是常态** ✓）。
      */
     var screenFill by observable(loadFlag(FLAG_SCREEN_FILL))
+
+    /**
+     * ⭐ **原始尺寸（1:1）那一档** ✓✓（2026-09-30 加 ✓ —— 适配的第三档 ✓）。
+     *
+     * [screenFill] 那条注释里说了两档各缺一半 ✓；这一档**一个像素都不缩** ✓
+     *（**画面清楚、字是原始大小** ✓），**代价是只看得见一部分** ✓。
+     *
+     * ⚠️ **和 [screenFill] 互斥** ✗✓（三档只能选一个 ✓）—— 打开它就把 `screenFill` 关掉 ✓。
+     */
+    /**
+     * **画面滚到哪儿了** ✓（[ScreenFit.ORIGINAL] 那一档要用 ✓）。
+     *
+     * ⚠️ **不持久化** ✗✓（和 `screenFill` / `screenOriginal` 不同 ✓）：
+     * 滚到哪里是**一次会话里的临时位置** ✓，下次打开该从中间开始 ✓
+     *（**不然用户会以为画面"坏了、缺一块"** ✗）。
+     */
+    var screenOffX by observable(0f)
+    var screenOffY by observable(0f)
+
+    var screenOriginal by observable(loadFlag(FLAG_SCREEN_ORIGINAL))
 
     /**
      * ⭐ **屏幕输入模式** ✓✓（2026-09-26 加）：false = 触摸（点哪点哪 ✓）、true = 光标（手指当触控板 ✓）。
@@ -5161,7 +5209,18 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             token(ctx.tokenFor(ctx.activeHost, ctx.activePort))
             // ⭐ **画面怎么放** ✓✓（治"点不动" ✓，见 `screenFill` 的注释 ✓）。
             //   ⚠️ 走**既有的属性链** ✓（和 maxWidth/maxFps 一样 ✓），不另开通道 ✗。
-            fit(if (ctx.screenFill) ScreenFit.FILL else ScreenFit.FIT)
+            // ⭐ **三档互斥** ✓（各自见 `screenFill` / `screenOriginal` 的注释 ✓）。
+            fit(
+                when {
+                    ctx.screenOriginal -> ScreenFit.ORIGINAL
+                    ctx.screenFill -> ScreenFit.FILL
+                    else -> ScreenFit.FIT
+                },
+            )
+            // 画面滚到哪儿了 ✓（**只有 ORIGINAL 那一档会非 0** ✓；
+            // ⚠️ **滚动手势还没做** ✗ ⇒ 现在恒为 0 ✓，见 `screenOffX` 的注释 ✓）。
+            offX(ctx.screenOffX)
+            offY(ctx.screenOffY)
             if (thrift) {
                 // 省流量：三个杠杆一起收 ——
                 // **面积**降到 1/4、**帧率**降到 1/5、**画质**降到 low（实测同一张图

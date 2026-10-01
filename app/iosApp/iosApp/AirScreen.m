@@ -54,6 +54,9 @@
     /// ⚠️ **默认 `FIT`** ✓（= 一直以来的行为 ✓）—— 页面没设过时保持它 ✓，
     /// 别让"没设"变成"没行为" ✗。
     SharedScreenFit *_fit;
+    /// **画面滚到哪儿了** ✓（只有 `ORIGINAL` 那一档会非 0 ✓）。
+    float _offX;
+    float _offY;
 }
 
 - (instancetype)init {
@@ -203,8 +206,8 @@
                              x:(float)pt.x
                              y:(float)pt.y
                            fit:_fit ?: [SharedScreenFit fit]
-                           offX:0.0f
-                           offY:0.0f];
+                           offX:_offX
+                           offY:_offY];
     // nil ＝ 这个点**落在黑边上** ✓ ⇒ 调用方**不要发** ✓
     //（"宁可不发，也不要在人家桌面上乱点" ✓ —— 与Server服务端"缺参数就丢掉、不猜坐标"同一条规矩 ✓）。
     if (n == nil) return CGPointMake(-1, -1);
@@ -390,6 +393,10 @@
     else if ([propKey isEqualToString:@"fit"]) {
         _fit = [[SharedScreenFit companion] fromWireS:[propValue description]];
     }
+    // ⭐ **画面滚到哪儿了** ✓（只有 ORIGINAL 那一档会非 0 ✓）。
+    //   ⚠️ 状态在 Kuikly 那侧 ✓，这里只是"收到就用" ✓（见 `AirScreenAttr.offX` 的注释 ✓）。
+    else if ([propKey isEqualToString:@"offX"]) _offX = [propValue floatValue];
+    else if ([propKey isEqualToString:@"offY"]) _offY = [propValue floatValue];
     else return;
     [self p_maybeConnect];
 }
