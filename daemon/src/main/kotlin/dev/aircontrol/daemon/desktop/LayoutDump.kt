@@ -104,6 +104,38 @@ internal object LayoutDump {
 
         println("[diag] ════════ 布局转储（$where）════════")
         runCatching { out.parentFile?.mkdirs() }
+        // ⚠️⚠️ **把【窗口尺寸 vs 屏幕可用区】也打出来** ✗✓（2026-10-01 加 ✓）。
+        //
+        // ## 为什么 ✗
+        //
+        // 用户第 ③ 条是「**打开时还不要超出屏幕**」✓ —— 而这一条**之前【量不了** ✗**】**：
+        // 组件树里【没有"窗口"这一层** ✗**】**（那张图是**面板**自己 `paint` 的 ✓），
+        // 而 `maximumWindowBounds` **也不是组件** ✓
+        // ⇒ **"超没超屏"这件事【只能靠眼睛看** ✗**】** ✓ —— 那正是本仓反复吃亏的那种判据 ✓。
+        //
+        // ⚠️ **而"外面看"恰恰在锁屏时【做不到** ✗**】**（`screencapture` 黑屏 ✓）——
+        // **所以必须在这儿打** ✓，**不然这条永远只能"我记得当时没超"** ✗。
+        runCatching {
+            val usable = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+            // 找最外层那个 Window ✓（`root` 是面板 ✓，往上爬 ✓）。
+            var w: java.awt.Component? = root
+            while (w != null && w !is java.awt.Window) w = w.parent
+            val win = w as? java.awt.Window
+            if (win == null) {
+                println("[diag] ⚠️ 找不到外层 Window ✗ ⇒ 窗口尺寸那一条【没量到】")
+            } else {
+                val b = win.bounds
+                val fits = b.x >= usable.x && b.y >= usable.y &&
+                    b.x + b.width <= usable.x + usable.width &&
+                    b.y + b.height <= usable.y + usable.height
+                println(
+                    "[diag] 窗口 bounds=${b.x},${b.y} ${b.width}x${b.height} " +
+                        "／ 屏幕可用区=${usable.x},${usable.y} ${usable.width}x${usable.height} " +
+                        "／ ${if (fits) "✅ 装得下" else "❌ 超出屏幕"}" +
+                        "（第 ③ 条判据就是这个 ✓）",
+                )
+            }
+        }.onFailure { println("[diag] ⚠️ 窗口尺寸没量到：$it") }
         printTree(root, 0)
 
         runCatching {

@@ -645,7 +645,32 @@ object AdminWindow {
             // 所以：**第一次**画出二维码时补一次 `pack()` ✓（只补一次 ✓ —— 每 2 秒跳一下更糟 ✗）。
             if (card.uri != null && !qrPacked) {
                 qrPacked = true
-                runCatching { frame.pack() }
+                runCatching {
+                    frame.pack()
+                    // ⚠️⚠️ **补完 `pack()` 必须【再夹一次** ✗✓**】**（2026-10-01 修用户第 ③ 条 ✓）。
+                    //
+                    // ## 病灶 ✗（**量出来的，不是推的** ✓）
+                    //
+                    // 诊断那次打出来的是 ✓：
+                    // ```
+                    // 窗口 738x901 @410,229 ／ 屏幕可用区 1412x923 @58,33
+                    // ❌ 窗口【超出屏幕】✗
+                    // ```
+                    // **229 + 901 = 1130** ✗，**而可用区底是 33 + 923 = 956** ✗
+                    // ⇒ **底下挂出去 174 点** ✗✓。
+                    //
+                    // ## 为什么 ✗
+                    //
+                    // 建窗口时夹过 ✓（尺寸一次 ✓、位置一次 ✓）—— **而那是【二维码还没画出来时** ✓**】** ✓。
+                    // 二维码一出来 ✓，**这次 `pack()` 让窗口【长高** ✗**】** ✓
+                    //（那条注释自己就写着「窗口自己不会跟着面板长」✓ —— 所以这里才补 pack ✓）。
+                    // **⇒ 长完【没人再夹** ✗✓**】** ⇒ **它就那么挂到屏幕外面去了** ✓。
+                    //
+                    // ⚠️ **而这正是本仓那条老教训的又一个实例** ✓：
+                    // **"夹过了" ≠ "以后都不用夹"** ✗ ——
+                    // **尺寸会变的东西，就得在【每次变完之后** ✓**】重新夹** ✓。
+                    clampToScreen(frame)
+                }
             }
         }
 
@@ -1232,12 +1257,10 @@ object AdminWindow {
         //   下边不低于 `usable` 的底 ✓、左右同理 ✓。
         // ⚠️ 夹的是**位置**不是尺寸 ✓：尺寸在上面已经夹过了 ✓，这里只管"别跑到屏幕外面去" ✓。
         frame.setLocationRelativeTo(null)
-        run {
-            val b = frame.bounds
-            val x = b.x.coerceIn(usable.x, (usable.x + usable.width - b.width).coerceAtLeast(usable.x))
-            val y = b.y.coerceIn(usable.y, (usable.y + usable.height - b.height).coerceAtLeast(usable.y))
-            if (x != b.x || y != b.y) frame.setLocation(x, y)
-        }
+        // ⚠️ **位置夹【提成函数了** ✗✓**】**（2026-10-01 ✓）—— 见 [clampToScreen] ✓。
+        //   原来这段**只在这儿跑一次** ✗，而**后面还有一次 `pack()`** ✗✓（见下面那段 ✓）——
+        //   **那次会把窗口撑高、撑出去** ✗，而当时**没人再夹** ✗。
+        clampToScreen(frame)
             frame.isVisible = true
         // 窗口起来了 ⇒ 现在刷第一次 ✓（见上面那段：**先可见、后刷新** ✗✓）
         SwingUtilities.invokeLater {
@@ -1300,6 +1323,47 @@ object AdminWindow {
             // 没开 `AIRCONTROL_DIAG_LAYOUT` 时它什么都不做 ✓ ⇒ 平时零开销 ✓。
             runCatching { LayoutDump.watchResize(frame, home.toFile(), pageScroll) }
         }
+    }
+
+    /**
+     * **把窗口夹回屏幕可用区** ✓✓（2026-10-01 从建窗口那段提出来 ✓）。
+     *
+     * ## 为什么要有它 ✗
+     *
+     * **夹一次不够** ✗✓。实测 ✓：
+     * ```
+     * 窗口 738x901 @410,229 ／ 屏幕可用区 1412x923 @58,33
+     * ❌ 窗口【超出屏幕】✗          ← 底下挂出去 174 点
+     * ```
+     * **建窗口时确实夹过** ✓ —— **可那时【二维码还没画出来** ✓**】** ✓；
+     * **二维码一出来，那边补的 `pack()` 会把窗口【撑高** ✗】** ✓，
+     * **而补完【没人再夹** ✗**】** ⇒ **它就挂到屏幕外面去了** ✓。
+     *
+     * ## 尺寸和位置【都要夹** ✓**】** ✓
+     *
+     * * **尺寸** ✓：`maximumWindowBounds` **已经扣掉菜单栏和 Dock** ✓
+     *（**别用 `screenSize`** ✗ —— 拿它当上限，窗口底部会被 Dock 压住 ✓）；
+     * * **位置** ✓：`setLocationRelativeTo(null)` **是按【整个屏幕】居中的** ✗
+     *（**它不知道菜单栏和 Dock 占了多少** ✓）——
+     * **窗口一旦正好等于可用高，居中就会把标题栏顶到菜单栏底下** ✗，
+     * **而标题栏拖不动 ⇒ 用户连把它挪下来都做不到** ✗（**最难受的那种** ✓）。
+     *
+     * ⚠️ **夹位置时用 `coerceIn` 且【上界可能小于下界** ✗**】** ✓ ——
+     * **窗口比可用区还大时**（理论上尺寸那一步已经挡住了 ✓，但**别指望它** ✗），
+     * `coerceIn(lo, hi)` 的 `hi < lo` 会**抛异常** ✓ ⇒ 所以那里写了 `.coerceAtLeast(usable.x)` ✓。
+     */
+    private fun clampToScreen(frame: JFrame) {
+        runCatching {
+            val usable = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+            // ① 尺寸：比可用区大就压到可用区 ✓
+            if (frame.height > usable.height) frame.setSize(frame.width, usable.height)
+            if (frame.width > usable.width) frame.setSize(usable.width, frame.height)
+            // ② 位置：别跑到屏幕外面去 ✓（**上边不高于可用区顶、下边不低于可用区底** ✓）
+            val b = frame.bounds
+            val x = b.x.coerceIn(usable.x, (usable.x + usable.width - b.width).coerceAtLeast(usable.x))
+            val y = b.y.coerceIn(usable.y, (usable.y + usable.height - b.height).coerceAtLeast(usable.y))
+            if (x != b.x || y != b.y) frame.setLocation(x, y)
+        }.onFailure { println("[admin] ⚠️ 夹窗口到屏幕里失败（不影响用 ✓）：$it") }
     }
 
     /**
