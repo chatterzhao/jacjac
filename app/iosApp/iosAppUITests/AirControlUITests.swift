@@ -710,7 +710,7 @@ final class AirControlUITests: XCTestCase {
 
         // ── 第 3 站：切到「IP 连接」✓ ───────────────────────────────────
         // 量自 W2：那个 chip 中心 ≈ (288/876, 360/1904) ≈ (0.329, 0.189) ✓。
-        tap(dx: 0.329, dy: 0.189)
+        tap(dx: 0.343, dy: 0.258)
         sleep(2)
         dump("W3-切到IP连接")
 
@@ -751,7 +751,7 @@ final class AirControlUITests: XCTestCase {
         dump("C2-设置页")
 
         // 切到「IP 连接」（量自 C2 那张 ✓ —— ⚠️ 布局改一次就得重量一次 ✗✓）
-        tap(dx: 0.33, dy: 0.265)
+        tap(dx: 0.343, dy: 0.258)
         sleep(2)
         dump("C3-IP连接：空表单")
 
