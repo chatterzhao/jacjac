@@ -41,9 +41,14 @@ group = project.main_group.new_group(APP_NAME, APP_NAME)
 # ⚠️ **AirTerminal / AirScreen 必须编进来** ✗✓（2026-09-30 加 ✓）：
 # Kuikly 是**按类名反射**找原生视图的 ✓（`KRClassFromString(viewName)` ✓），
 # 少一个页面就崩在 `创建View组件失败 ViewName:… 找不到对应View实现` ✓。
+#
+# ⚠️ **`AirNotifyModule.m` 同理** ✗✓（2026-10-01 加 ✓）：
+# Kuikly 在 iOS 上**按类名动态创建自定义 Module** ✓ ⇒
+# **少编一个文件，那条能力就【静默消失** ✗**】**（不是报错 ✓）——
+# 老的自创桥就是这么丢掉一整年的 ✓（见 `docs/architecture.md` ✓）。
 %w[iOSApp.swift ContentView.swift KuiklyRenderViewPage.swift ImagePickHost.swift UploadHost.swift ScanHost.swift
    KuiklyRenderViewController.m
-   AirTerminal.m AirScreen.m KotlinBytes.m].each do |f|
+   AirTerminal.m AirScreen.m KotlinBytes.m AirNotifyModule.m].each do |f|
   target.add_file_references([group.new_reference(f)])
 end
 fd = group.new_group('FDFullscreenPopGesture', 'FDFullscreenPopGesture')

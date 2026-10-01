@@ -1,6 +1,9 @@
 package dev.aircontrol.app.page
 
 import com.tencent.kuikly.core.annotations.Page
+import com.tencent.kuikly.core.module.Module
+import dev.aircontrol.app.notify.NotifyModule
+import dev.aircontrol.app.notify.notificationModule
 import com.tencent.kuikly.core.base.Border
 import com.tencent.kuikly.core.base.Color
 import com.tencent.kuikly.core.base.ViewBuilder
@@ -66,7 +69,6 @@ import dev.aircontrol.app.deeplink.DeepLink
 import dev.aircontrol.app.deeplink.DeepLinkAction
 import dev.aircontrol.app.deeplink.parseDeepLink
 import dev.aircontrol.app.scan.ScanBridge
-import dev.aircontrol.app.scan.askNotificationPermissionIfNeeded
 import dev.aircontrol.app.scan.startQrScan
 import dev.aircontrol.app.store.loadDeviceToken
 import dev.aircontrol.app.store.loadOrCreateDeviceId
@@ -137,6 +139,20 @@ private const val IDLE_BG = 0xFF2A3038
  */
 @Page("console")
 internal class ConsolePage : Pager() {
+
+    /**
+     * ⚠️⚠️ **注册自定义 Module** ✗✓（2026-10-01 加 ✓）——
+     * **Kuikly 官方那条路上【必须有的一步** ✓**】**（`kuikly-expand-api` Workflow 第 3 步 ✓）。
+     *
+     * **本仓以前一个 Module 都没用过** ✗✓（全仓 `createExternalModules` 零处 ✓）——
+     * 平台能力全走**自创的桥** ✗，而 `kuikly-architecture` 第四节点名的就是那种写法 ✓：
+     * **没有 `moduleName` 契约 ⇒ 宿主漏注册就静默无效** ✗。
+     *
+     * ⚠️ **别把新加的又忘了注册** ✗ —— 那就等于【原地换了个更绕的桥】✓。
+     */
+    override fun createExternalModules(): Map<String, Module>? = mapOf(
+        NotifyModule.MODULE_NAME to NotifyModule(),
+    )
     /**
      * ⚠️⚠️ **接上 Kuikly 官方的线程校验** ✗✓（2026-09-30 加 ✓）
      *
@@ -177,7 +193,23 @@ internal class ConsolePage : Pager() {
 
     override fun created() {
         super.created()
-        ctx = ConsoleCtx(pagerId)
+        // ⚠️⚠️ **"去要通知权限"由页面这侧交出去** ✗✓（2026-10-01 ✓）——
+        // **因为取 Kuikly 的 Module 必须在一个 `Pager` 上做** ✓，
+        // 而 `ConsoleCtx` 只是个普通类 ✓（手里只有一个 `pagerId` ✓）。
+        // 详见 [ConsoleCtx.askNotify] 的 KDoc（那里记着五种写法各自怎么挂的 ✓）。
+        ctx = ConsoleCtx(
+            pagerId,
+            askNotify = {
+                val m = notificationModule()
+                if (m == null) {
+                    // ⚠️ **拿不到就喊一声** ✗✓ —— 那正是"宿主漏注册"的样子 ✓，
+                    // 而它【不该再是静默的** ✗**】（老写法 `var ask = {}` 就是静默的 ✓）。
+                    println("[page] ⚠️ 通知模块没注册上（${NotifyModule.MODULE_NAME}）—— 这次要权限的请求被跳过了 ✗")
+                } else {
+                    m.askPermission()
+                }
+            },
+        )
         // 深链：冷启动取走挂起的 URI；热启动由宿主 onNewIntent 回调进来。
         //
         // ⚠️ **热启动必须过一层 setTimeout**。onNewIntent 是 Android 回调，
@@ -2037,7 +2069,33 @@ private const val SETTINGS_STATUS_H = 24f
 /** 软键盘大约占屏高的比例（实测 2400 里约 1030）。 */
 private const val KEYBOARD_SCREEN_RATIO = 0.45f
 
-internal class ConsoleCtx(private val pagerId: String) {
+internal class ConsoleCtx(
+    private val pagerId: String,
+    /**
+     * ⚠️⚠️ **"去要一次通知权限" —— 由页面传进来** ✗✓（2026-10-01 加 ✓）。
+     *
+     * ## 为什么不让它自己去要 ✗
+     *
+     * 因为它**拿不到那个 Pager** ✗✓ —— 手里只有一个 `pagerId` 字符串 ✓。
+     * 而取 Kuikly 的 Module（`acquireModule` ✓）**必须在一个 `Pager` 上调用** ✓。
+     *
+     * 我在这上面【撞了五次** ✗】**，每次都以为是自己名字写错了 ✓：
+     * ```
+     * acquireModule<NotifyModule>(NAME)      → Unresolved reference
+     * this.acquireModule<…>(…)               → Unresolved reference
+     * this@ConsolePage.acquireModule<…>(…)   → Unresolved label
+     * val self = this; self.acquireModule(…) → Unresolved reference
+     * val self: Pager = this; self.…         → expected Pager, actual ConsoleCtx   ← 这句才是答案 ✓
+     * ```
+     * **⇒ 最后那句把真相说出来了** ✓：**这一段根本不在 `ConsolePage` 里** ✓ ⇒ `this` 从来就不是 Pager ✗。
+     *
+     * ⇒ 那就别让它去要 ✓：**页面在 `created()` 里把这个动作【交给它** ✓**】** ——
+     * 那里 `this` 就是 `ConsolePage`（一个 `Pager` ✓）。
+     *
+     * ⚠️ **默认空实现** ✓ ⇒ 这条侧路**永远不会打断主路** ✓。
+     */
+    private val askNotify: () -> Unit = {},
+) {
     private var statusRaw by observable("未连接")
 
     /**
@@ -3996,7 +4054,18 @@ internal class ConsoleCtx(private val pagerId: String) {
         // 所以：**侧路绝不允许打断主路**；失败了把"问过了"退回，下次还能再问。
         if (connected && !notifyAskedOnce) {
             notifyAskedOnce = true
-            runCatching { askNotificationPermissionIfNeeded() }
+            // ⚠️⚠️ **走页面的回调，不在这儿自己取模块** ✗✓（2026-10-01 改 ✓）。
+            //
+            // 原来这一句是 `askNotificationPermissionIfNeeded()` ✓，
+            // 底下是「`expect/actual` ＋ 自创的桥 ＋ 宿主手动注册」✓ ——
+            // **`kuikly-architecture` 第四节点名的就是那种写法** ✓。
+            //
+            // ⇒ 现在按官方来 ✓：**Kuikly 侧 `Module` ✓、在 `createExternalModules` 注册 ✓、
+            //   Native 侧靠【同名】接上 ✓**；**取模块那一步在页面里做** ✓
+            //   （**必须在一个 `Pager` 上** ✗✓ —— 这里是 `ConsoleCtx` ✓，取不了 ✓）。
+            //
+            // ⚠️ **侧路不许打断主路** ✓：回调默认空 ✓、外面再包一层 ✓。
+            runCatching { askNotify() }
                 .onFailure { notifyAskedOnce = false }
         }
         deviceConnected = connected

@@ -835,3 +835,55 @@ internal fun probe(pager: Pager) {
 **那正是这一整件事要治的病** ✓。**⇒ 宁可整段回滚，也不留半截** ✓。
 
 **回滚干净** ✓（`git status` 0 处 ✓）；**上面那个配方是"已经跑通过一次"的** ✓，不是设想 ✓。
+
+## ✅✅✅ **`NotifyBridge` 【拆掉了** ✓✓**】—— 第一座桥搬成了官方 Module（2026-10-01 ✓）
+
+### 结果 ✓
+
+**两端都编译过 ✓**：
+```
+Android  :shared:compileDebugKotlinAndroid :androidApp:compileDebugKotlin   → BUILD SUCCESSFUL ✓
+iOS      xcodebuild build -scheme iosApp -destination "…simulator…"          → ** BUILD SUCCEEDED ** ✓
+总闸     bash scripts/check-all.sh                                            → 24 / 24 ✓
+```
+
+**四样东西没了 ✓**（KDoc 里那段"原来这条路上有四样东西"✗，现在是历史 ✓）：
+```
+✗ commonMain  object NotifyBridge { var ask: () -> Unit = {} }
+✗ commonMain  expect fun askNotificationPermissionIfNeeded()
+✗ androidMain actual { NotifyBridge.ask() }             ← 纯转发
+✗ iosMain     actual { 就地 requestAuthorization }       ← 就地做（那是对的，但位置不对）
+✗ androidApp  NotifyBridge.ask = { … }                  ← 宿主手动注册
+```
+**⇒ 换成 ✓**：`NotifyModule : Module()` ✓（commonMain ✓）＋ 两端各一个**同名**实现 ✓
+＋ 在 `createExternalModules()` 注册 ✓。
+
+### ⚠️ 搬迁路上撞到的【三个真坑** ✗✓**】—— 都是"照文档写就会踩"的那种 ✓
+
+**① 调用点不在你以为的那个类里** ✗✓
+`kuikly-expand-api` 的示例是在页面里 `acquireModule` ✓。**照抄编译不过** ✗。
+**真相**：那段代码在 `ConsoleCtx`（普通类 ✓，只有一个 `pagerId` ✓），**`this` 从来不是 `Pager`** ✗。
+**⇒ 报错里那句 `expected Pager, actual ConsoleCtx` 就是答案** ✓（我跳过去了两轮 ✓）。
+**⇒ 处置**：取模块收进 `fun Pager.notificationModule()` ✓，
+由页面在 `created()` 里当**回调**交给 `ConsoleCtx` ✓。
+
+**② Kuikly【自带】一个 `KRNotifyModule`** ✗✓
+**四个平台都有** ✓（`core-render-ios/Extension/Modules/KRNotifyModule.m` ✓、
+`core-render-android/…/expand/module/KRNotifyModule.kt` ✓…）。
+ObjC 的类名是**全局**的 ✗ ⇒ 我那个同名类直接
+`error: duplicate interface definition for class 'KRNotifyModule'` ✓。
+**⇒ 换成自己的前缀 `AirNotifyModule`** ✓ —— **以后给 Module 起名，先搜一遍 Kuikly 制品** ✓。
+
+**③ iOS 的 Module 是【按类名动态创建** ✓**】**，所以**文件名也要真的编进工程** ✗
+—— 工程由 `gen-project.rb` 生成 ✓，**它用的是【显式文件列表** ✗**】**（不是 glob ✓）
+⇒ **少写一行，那条能力就静默消失** ✗✓（不是报错 ✓）。已经加进列表并写了理由 ✓。
+
+### ⚠️ 验到哪一步、没验哪一步 ✗
+
+| | |
+|---|---|
+| ✅ **编译** | **Android ✓ ＋ iOS ✓ 都过** |
+| ✅ **名字契约** | 三处（Kuikly `MODULE_NAME` ✓ / Android 注册名 ✓ / iOS **类名** ✓）**已核对一致** ✓ |
+| ❌ **运行时** | **没验** ✗ —— 这条能力原来就是"静默失效"的 ✓，**所以必须真的看到系统弹窗才算数** ✗。Android 要真机（现在没接 ✓）、iOS 要在模拟器里走到"第一次连上"那一步 ✓ |
+
+**⇒ 下一件事就是它** ✓：**在能跑的环境里真的连一次，看系统弹不弹通知权限** ✓。

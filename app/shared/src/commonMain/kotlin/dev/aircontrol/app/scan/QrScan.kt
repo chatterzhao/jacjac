@@ -61,10 +61,6 @@ import kotlin.concurrent.Volatile
  * ⇒ **别再照这个思路去"给 iOS 补注册"** ✗ —— 那会是**第 4 个"搬了没接上"的镜像病**
  *（**该在平台侧做的，又搬回桥里** ✗）。
  */
-object NotifyBridge {
-    /** 由宿主 Activity 注册；没注册就什么都不做（如单测环境）。 */
-    var ask: () -> Unit = {}
-}
 
 object ScanBridge {
 
@@ -157,6 +153,5 @@ object ScanBridge {
  * 而通知的用处**只在连上之后**才存在（它就是"agent 要你点头时提醒你"）。
  * 所以时机放在**第一次连上**：此刻用户刚做完一件事、也知道自己要这个能力。
  */
-expect fun askNotificationPermissionIfNeeded()
 
 expect fun startQrScan()

@@ -16,6 +16,3 @@ actual fun startQrScan() {
  *
  * 和 [startQrScan] 一样只做转发：**库/权限留在 app 模块**，shared 保持平台无关。
  */
-actual fun askNotificationPermissionIfNeeded() {
-    NotifyBridge.ask()
-}

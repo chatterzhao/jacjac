@@ -18,7 +18,6 @@ import dev.aircontrol.app.deeplink.DeepLink
 import dev.aircontrol.app.clip.ClipboardBridge
 import dev.aircontrol.app.image.ImageBridge
 import dev.aircontrol.app.image.PickedImage
-import dev.aircontrol.app.scan.NotifyBridge
 import dev.aircontrol.app.files.UploadBridge
 import dev.aircontrol.app.scan.ScanBridge
 import com.tencent.kuikly.core.render.android.adapter.KuiklyRenderAdapterManager
@@ -272,7 +271,6 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         //
         // 通知的用处只在**连上之后**才存在，所以时机改到"第一次连上"：
         // 页面侧调 [dev.aircontrol.app.scan.NotifyBridge]，在这里注册。
-        NotifyBridge.ask = { requestNotificationPermission() }
         // 把启动器交给桥：Kuikly 页面里调 scanQrCode 时由这里真正拉起相机。
         // 相机权限由 zxing 的扫码界面自己申请（manifest 里已声明）。
         // 剪贴板要用 Context；这里是唯一拿得到的地方（Kuikly 页面回调里只有页面 id）。
@@ -397,6 +395,33 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
                 { context -> AirScreenRenderView(context) },
                 null,
             )
+        }
+    }
+
+    /**
+     * ⚠️⚠️ **注册自定义 Module** ✗✓（2026-10-01 加 ✓）——
+     * **这是 Kuikly 官方那条路上【Android 这半必须有的一步** ✓**】**。
+     *
+     * ## 它替掉了什么 ✗
+     *
+     * 原来这里是一句手动挂桥 ✓：
+     * ```kotlin
+     * NotifyBridge.ask = { requestNotificationPermission() }
+     * ```
+     * **⇒ `kuikly-architecture` 第四节点名的就是它** ✓：
+     * **没有 `moduleName` 契约 ⇒ 宿主漏注册就【静默无效】** ✗✓
+     *（**iOS 侧就真的漏了一整年** ✓，见 `docs/architecture.md` ✓）。
+     *
+     * ## ⚠️ 名字必须与 Kuikly 侧 `moduleName()` 一字不差 ✗✓
+     *
+     * 两边写岔了，**行为是"什么都不发生"** ✗ ——
+     * **所以 Kuikly 侧那半加了一句"拿不到就喊一声"** ✓
+     *（`ConsolePage` 传给 `ConsoleCtx` 的那个 `askNotify` 回调里 ✓）。
+     */
+    override fun registerExternalModule(kuiklyRenderExport: IKuiklyRenderExport) {
+        super.registerExternalModule(kuiklyRenderExport)
+        with(kuiklyRenderExport) {
+            moduleExport(AirNotifyModule.MODULE_NAME) { AirNotifyModule() }
         }
     }
 

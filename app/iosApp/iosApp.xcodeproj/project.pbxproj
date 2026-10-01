@@ -7,158 +7,161 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		04F17A3B235D5195097F9987 /* iOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B19FA215FD7D3C59A5D7CB /* iOSApp.swift */; };
-		0F713901050629F546AB25E1 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 60BE78F22CE8CDC79F91039D /* Foundation.framework */; };
-		1180757A19A83E0FB371DCC5 /* AirTerminal.m in Sources */ = {isa = PBXBuildFile; fileRef = 95A64DD370CE4E02658347D4 /* AirTerminal.m */; };
-		153CAE3546C0F91861688BD8 /* UINavigationController+FDFullscreenPopGesture.m in Sources */ = {isa = PBXBuildFile; fileRef = 3E0B8A9D9867447881BEF90F /* UINavigationController+FDFullscreenPopGesture.m */; };
-		24154F5AF7E4A87786806A16 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 60BE78F22CE8CDC79F91039D /* Foundation.framework */; };
-		5830B646831987D911DB4585 /* UploadHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 340C52F4883A092B6B83101B /* UploadHost.swift */; };
-		609DEA574D156FA57103561F /* KuiklyRenderViewPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D9CDB68204B543052A79D2B /* KuiklyRenderViewPage.swift */; };
-		6C9669DF65F8D7F24D37FB46 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AD93D03F52FF704B377B189A /* Assets.xcassets */; };
-		8160E9546BDBAD9298A9BC06 /* KuiklyRenderViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = DB0E78CFCC6FCDC3900D802D /* KuiklyRenderViewController.m */; };
-		916327EC89F1399864F7422D /* KotlinBytes.m in Sources */ = {isa = PBXBuildFile; fileRef = 02C0AE4AC254F38694E0C8AD /* KotlinBytes.m */; };
-		987EFEBD414177368411CB8E /* OpenKuiklyIOSRender in Frameworks */ = {isa = PBXBuildFile; productRef = 51A453554875A4AE584CACD4 /* OpenKuiklyIOSRender */; };
-		C3CA3ED27986D635D7FF53FA /* AirScreen.m in Sources */ = {isa = PBXBuildFile; fileRef = 66A9592607495012870A1535 /* AirScreen.m */; };
-		E133039E8E8189FC630A7DD9 /* AirControlUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D83719B3BA26BE1647B1CEBE /* AirControlUITests.swift */; };
-		E8D67A59105687C4AD4B82CD /* ImagePickHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC7A37623C9E7113B383AF17 /* ImagePickHost.swift */; };
-		ED945DC96EAF259D13883867 /* ScanHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6A856271B4CE0D30664D77E /* ScanHost.swift */; };
-		F68C69D9A5FB4481EAC63051 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F51979E0568521C65C755F5 /* ContentView.swift */; };
+		10FE718482DC612FD69CAB8A /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BA47794A7125C6689342BBA7 /* Foundation.framework */; };
+		222E1F5969ED1F29F91A1DA2 /* AirScreen.m in Sources */ = {isa = PBXBuildFile; fileRef = F9E39D1C214DFCB7CB3A7F52 /* AirScreen.m */; };
+		3254F27C81B6E4FD78BF2C3E /* UploadHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2F922F32C8CE17512C9CF77 /* UploadHost.swift */; };
+		45841723BF983C8FE2FFB86C /* AirNotifyModule.m in Sources */ = {isa = PBXBuildFile; fileRef = CF5DC93D59BE2A653F9C4B94 /* AirNotifyModule.m */; };
+		5468A23F9B067C56DEBD0E4B /* iOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF3598AEFC33196EB277CD78 /* iOSApp.swift */; };
+		5CF4A1F627772991686166BD /* OpenKuiklyIOSRender in Frameworks */ = {isa = PBXBuildFile; productRef = 6A8C82FC6F7164E333BB66EA /* OpenKuiklyIOSRender */; };
+		5F7372F925228075796C742F /* KuiklyRenderViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = B3B49A76FB9863D8BDB6AA5A /* KuiklyRenderViewController.m */; };
+		6D638D6BF111DAD07A4835EC /* KuiklyRenderViewPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80295E00EC7648BD4284885E /* KuiklyRenderViewPage.swift */; };
+		6FE4E8CE6CBFC0C438BB4ADE /* UINavigationController+FDFullscreenPopGesture.m in Sources */ = {isa = PBXBuildFile; fileRef = C3B661F0918195E57F03DD8B /* UINavigationController+FDFullscreenPopGesture.m */; };
+		70A957751904EC97EA0D61E9 /* AirControlUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25992F1F049A2EB33FF63FFD /* AirControlUITests.swift */; };
+		8F8CDACA61BD1868C051776B /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BA47794A7125C6689342BBA7 /* Foundation.framework */; };
+		A04E253F180FDF1444DE913A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2E39C87A913AFB39066A2514 /* Assets.xcassets */; };
+		C51A305B9738C24E9389BBB0 /* KotlinBytes.m in Sources */ = {isa = PBXBuildFile; fileRef = 0318BC8D70D53CCB59431070 /* KotlinBytes.m */; };
+		C602EE8E92075747A3D7D34E /* ImagePickHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC03E6E9395BEF24BB0B5ED3 /* ImagePickHost.swift */; };
+		CC0B3776534C24FB9ED11B22 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 618B9E705823A15078E8F9B8 /* ContentView.swift */; };
+		DAB969CC7804FE7637183D07 /* ScanHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD0366B0DAA6AD61F5834F6E /* ScanHost.swift */; };
+		E469BFFED40443D8611D2547 /* AirTerminal.m in Sources */ = {isa = PBXBuildFile; fileRef = 1D844EFFD2E8220976D92A5C /* AirTerminal.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		9A8BC8377F602C6A1E7205BC /* PBXContainerItemProxy */ = {
+		1852F38AC0621A3FC2AAA651 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
-			containerPortal = BA84A2852A8FB875C3CBB08B /* Project object */;
+			containerPortal = AC52BD0F34F55E398A2D05E5 /* Project object */;
 			proxyType = 1;
-			remoteGlobalIDString = 151538A9988736F965E95540;
+			remoteGlobalIDString = 07ED6C86926FED8CD7CC074E;
 			remoteInfo = iosApp;
 		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		02C0AE4AC254F38694E0C8AD /* KotlinBytes.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = KotlinBytes.m; sourceTree = "<group>"; };
-		340C52F4883A092B6B83101B /* UploadHost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UploadHost.swift; sourceTree = "<group>"; };
-		3BB12EDFB7F4CD0844BC7D25 /* iosApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iosApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		3E0B8A9D9867447881BEF90F /* UINavigationController+FDFullscreenPopGesture.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = "UINavigationController+FDFullscreenPopGesture.m"; sourceTree = "<group>"; };
-		4F51979E0568521C65C755F5 /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		60BE78F22CE8CDC79F91039D /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
-		66A9592607495012870A1535 /* AirScreen.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = AirScreen.m; sourceTree = "<group>"; };
-		7D9CDB68204B543052A79D2B /* KuiklyRenderViewPage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KuiklyRenderViewPage.swift; sourceTree = "<group>"; };
-		893909B9B4B20CDBB1586B54 /* iosAppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = iosAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		95A64DD370CE4E02658347D4 /* AirTerminal.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = AirTerminal.m; sourceTree = "<group>"; };
-		AD93D03F52FF704B377B189A /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		C6A856271B4CE0D30664D77E /* ScanHost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScanHost.swift; sourceTree = "<group>"; };
-		C7B19FA215FD7D3C59A5D7CB /* iOSApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = iOSApp.swift; sourceTree = "<group>"; };
-		D83719B3BA26BE1647B1CEBE /* AirControlUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AirControlUITests.swift; sourceTree = "<group>"; };
-		DB0E78CFCC6FCDC3900D802D /* KuiklyRenderViewController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = KuiklyRenderViewController.m; sourceTree = "<group>"; };
-		DC7A37623C9E7113B383AF17 /* ImagePickHost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ImagePickHost.swift; sourceTree = "<group>"; };
+		0318BC8D70D53CCB59431070 /* KotlinBytes.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = KotlinBytes.m; sourceTree = "<group>"; };
+		1D844EFFD2E8220976D92A5C /* AirTerminal.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = AirTerminal.m; sourceTree = "<group>"; };
+		25992F1F049A2EB33FF63FFD /* AirControlUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AirControlUITests.swift; sourceTree = "<group>"; };
+		2E39C87A913AFB39066A2514 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		618B9E705823A15078E8F9B8 /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		80295E00EC7648BD4284885E /* KuiklyRenderViewPage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KuiklyRenderViewPage.swift; sourceTree = "<group>"; };
+		85DE36F939EB983AD71CD3BF /* iosAppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = iosAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AC03E6E9395BEF24BB0B5ED3 /* ImagePickHost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ImagePickHost.swift; sourceTree = "<group>"; };
+		B3B49A76FB9863D8BDB6AA5A /* KuiklyRenderViewController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = KuiklyRenderViewController.m; sourceTree = "<group>"; };
+		BA47794A7125C6689342BBA7 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		BD0366B0DAA6AD61F5834F6E /* ScanHost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScanHost.swift; sourceTree = "<group>"; };
+		C3B661F0918195E57F03DD8B /* UINavigationController+FDFullscreenPopGesture.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = "UINavigationController+FDFullscreenPopGesture.m"; sourceTree = "<group>"; };
+		CF5DC93D59BE2A653F9C4B94 /* AirNotifyModule.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = AirNotifyModule.m; sourceTree = "<group>"; };
+		E2F922F32C8CE17512C9CF77 /* UploadHost.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UploadHost.swift; sourceTree = "<group>"; };
+		F984D188254901C97D2FE632 /* iosApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iosApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F9E39D1C214DFCB7CB3A7F52 /* AirScreen.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = AirScreen.m; sourceTree = "<group>"; };
+		FF3598AEFC33196EB277CD78 /* iOSApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = iOSApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		470D39262C49144B5584F69E /* Frameworks */ = {
+		1C117E6BBA43C3C119AE9A20 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				24154F5AF7E4A87786806A16 /* Foundation.framework in Frameworks */,
-				987EFEBD414177368411CB8E /* OpenKuiklyIOSRender in Frameworks */,
+				10FE718482DC612FD69CAB8A /* Foundation.framework in Frameworks */,
+				5CF4A1F627772991686166BD /* OpenKuiklyIOSRender in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C5CD892C30FE9E48AB97333F /* Frameworks */ = {
+		986A028B787FDC21F362C46B /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0F713901050629F546AB25E1 /* Foundation.framework in Frameworks */,
+				8F8CDACA61BD1868C051776B /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		0A24721DA045E71D1BEFE1F8 /* Frameworks */ = {
+		08E1A8CADBD33AC761BFF5D1 /* iosAppUITests */ = {
 			isa = PBXGroup;
 			children = (
-				9B6571E99DD991B624E15485 /* iOS */,
-			);
-			name = Frameworks;
-			sourceTree = "<group>";
-		};
-		2160D34E62BBB7B11077D54F /* FDFullscreenPopGesture */ = {
-			isa = PBXGroup;
-			children = (
-				3E0B8A9D9867447881BEF90F /* UINavigationController+FDFullscreenPopGesture.m */,
-			);
-			name = FDFullscreenPopGesture;
-			path = FDFullscreenPopGesture;
-			sourceTree = "<group>";
-		};
-		8993E2A88C42F36DEDE55050 = {
-			isa = PBXGroup;
-			children = (
-				E0BAA1BCA69680222EB44D2A /* Products */,
-				0A24721DA045E71D1BEFE1F8 /* Frameworks */,
-				EDC275E93A8E1DF3B505AC18 /* iosApp */,
-				BFEA1F43ED73DE5F37D36B90 /* iosAppUITests */,
-			);
-			sourceTree = "<group>";
-		};
-		9B6571E99DD991B624E15485 /* iOS */ = {
-			isa = PBXGroup;
-			children = (
-				60BE78F22CE8CDC79F91039D /* Foundation.framework */,
-			);
-			name = iOS;
-			sourceTree = "<group>";
-		};
-		BFEA1F43ED73DE5F37D36B90 /* iosAppUITests */ = {
-			isa = PBXGroup;
-			children = (
-				D83719B3BA26BE1647B1CEBE /* AirControlUITests.swift */,
+				25992F1F049A2EB33FF63FFD /* AirControlUITests.swift */,
 			);
 			name = iosAppUITests;
 			path = iosAppUITests;
 			sourceTree = "<group>";
 		};
-		E0BAA1BCA69680222EB44D2A /* Products */ = {
+		6E3B4D9D9F54E616C227E6A9 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				3BB12EDFB7F4CD0844BC7D25 /* iosApp.app */,
-				893909B9B4B20CDBB1586B54 /* iosAppUITests.xctest */,
+				F984D188254901C97D2FE632 /* iosApp.app */,
+				85DE36F939EB983AD71CD3BF /* iosAppUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
-		EDC275E93A8E1DF3B505AC18 /* iosApp */ = {
+		7846049202708FB526A8FDAA = {
 			isa = PBXGroup;
 			children = (
-				C7B19FA215FD7D3C59A5D7CB /* iOSApp.swift */,
-				4F51979E0568521C65C755F5 /* ContentView.swift */,
-				7D9CDB68204B543052A79D2B /* KuiklyRenderViewPage.swift */,
-				DC7A37623C9E7113B383AF17 /* ImagePickHost.swift */,
-				340C52F4883A092B6B83101B /* UploadHost.swift */,
-				C6A856271B4CE0D30664D77E /* ScanHost.swift */,
-				DB0E78CFCC6FCDC3900D802D /* KuiklyRenderViewController.m */,
-				95A64DD370CE4E02658347D4 /* AirTerminal.m */,
-				66A9592607495012870A1535 /* AirScreen.m */,
-				02C0AE4AC254F38694E0C8AD /* KotlinBytes.m */,
-				2160D34E62BBB7B11077D54F /* FDFullscreenPopGesture */,
-				AD93D03F52FF704B377B189A /* Assets.xcassets */,
+				6E3B4D9D9F54E616C227E6A9 /* Products */,
+				E96B708CEA2D43CDC5A5862F /* Frameworks */,
+				CC1301C90303DAAA5566E54E /* iosApp */,
+				08E1A8CADBD33AC761BFF5D1 /* iosAppUITests */,
+			);
+			sourceTree = "<group>";
+		};
+		BABD8F6764FC3FDF6AC6B3F3 /* FDFullscreenPopGesture */ = {
+			isa = PBXGroup;
+			children = (
+				C3B661F0918195E57F03DD8B /* UINavigationController+FDFullscreenPopGesture.m */,
+			);
+			name = FDFullscreenPopGesture;
+			path = FDFullscreenPopGesture;
+			sourceTree = "<group>";
+		};
+		CC1301C90303DAAA5566E54E /* iosApp */ = {
+			isa = PBXGroup;
+			children = (
+				FF3598AEFC33196EB277CD78 /* iOSApp.swift */,
+				618B9E705823A15078E8F9B8 /* ContentView.swift */,
+				80295E00EC7648BD4284885E /* KuiklyRenderViewPage.swift */,
+				AC03E6E9395BEF24BB0B5ED3 /* ImagePickHost.swift */,
+				E2F922F32C8CE17512C9CF77 /* UploadHost.swift */,
+				BD0366B0DAA6AD61F5834F6E /* ScanHost.swift */,
+				B3B49A76FB9863D8BDB6AA5A /* KuiklyRenderViewController.m */,
+				1D844EFFD2E8220976D92A5C /* AirTerminal.m */,
+				F9E39D1C214DFCB7CB3A7F52 /* AirScreen.m */,
+				0318BC8D70D53CCB59431070 /* KotlinBytes.m */,
+				CF5DC93D59BE2A653F9C4B94 /* AirNotifyModule.m */,
+				BABD8F6764FC3FDF6AC6B3F3 /* FDFullscreenPopGesture */,
+				2E39C87A913AFB39066A2514 /* Assets.xcassets */,
 			);
 			name = iosApp;
 			path = iosApp;
 			sourceTree = "<group>";
 		};
+		E1756E0A3EB2480AABDAE796 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				BA47794A7125C6689342BBA7 /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		E96B708CEA2D43CDC5A5862F /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				E1756E0A3EB2480AABDAE796 /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		151538A9988736F965E95540 /* iosApp */ = {
+		07ED6C86926FED8CD7CC074E /* iosApp */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = D6F39805D527CD6A976C530A /* Build configuration list for PBXNativeTarget "iosApp" */;
+			buildConfigurationList = 25C07AAFA0252C4AF7DB0023 /* Build configuration list for PBXNativeTarget "iosApp" */;
 			buildPhases = (
-				6865AA0C435E851D01E8155D /* Build Kotlin Shared Framework */,
-				33070226E94502C69248D1C2 /* Sources */,
-				470D39262C49144B5584F69E /* Frameworks */,
-				4CDCFE3EE8D3E0FA3BA3159E /* Resources */,
+				7D682A8BF0D5BCA7F8ED447F /* Build Kotlin Shared Framework */,
+				655575799127C6F91765DE55 /* Sources */,
+				1C117E6BBA43C3C119AE9A20 /* Frameworks */,
+				062CADEBA37E65B66F67A5F9 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -166,40 +169,40 @@
 			);
 			name = iosApp;
 			packageProductDependencies = (
-				51A453554875A4AE584CACD4 /* OpenKuiklyIOSRender */,
+				6A8C82FC6F7164E333BB66EA /* OpenKuiklyIOSRender */,
 			);
 			productName = iosApp;
-			productReference = 3BB12EDFB7F4CD0844BC7D25 /* iosApp.app */;
+			productReference = F984D188254901C97D2FE632 /* iosApp.app */;
 			productType = "com.apple.product-type.application";
 		};
-		FB02819B4F32C189B9CA3B16 /* iosAppUITests */ = {
+		D47C2DAFA231285C9E47DFC4 /* iosAppUITests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A032E1EBBA6F0CA2CC3A10EB /* Build configuration list for PBXNativeTarget "iosAppUITests" */;
+			buildConfigurationList = 9F572726F21EA1B4A35F3609 /* Build configuration list for PBXNativeTarget "iosAppUITests" */;
 			buildPhases = (
-				B141CD2D6179E10F7ED40948 /* Sources */,
-				C5CD892C30FE9E48AB97333F /* Frameworks */,
-				D1EEB743004A712E5DB0332F /* Resources */,
+				823E339BB4CD9F1F2B572F67 /* Sources */,
+				986A028B787FDC21F362C46B /* Frameworks */,
+				C1A11B49743FF8914FB7CB20 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				62C0E23B2DC1DF42192BB747 /* PBXTargetDependency */,
+				54776A857D62073D9CF82E9F /* PBXTargetDependency */,
 			);
 			name = iosAppUITests;
 			productName = iosAppUITests;
-			productReference = 893909B9B4B20CDBB1586B54 /* iosAppUITests.xctest */;
+			productReference = 85DE36F939EB983AD71CD3BF /* iosAppUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		BA84A2852A8FB875C3CBB08B /* Project object */ = {
+		AC52BD0F34F55E398A2D05E5 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				LastSwiftUpdateCheck = 1600;
 				LastUpgradeCheck = 1600;
 			};
-			buildConfigurationList = 1B014955F5592EA9C87354E8 /* Build configuration list for PBXProject "iosApp" */;
+			buildConfigurationList = 0EF5D4A492B23A639D68A627 /* Build configuration list for PBXProject "iosApp" */;
 			compatibilityVersion = "Xcode 3.2";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -207,32 +210,32 @@
 				en,
 				Base,
 			);
-			mainGroup = 8993E2A88C42F36DEDE55050;
+			mainGroup = 7846049202708FB526A8FDAA;
 			minimizedProjectReferenceProxies = 0;
 			packageReferences = (
-				E799BBB5F09F3477F2F1879C /* XCRemoteSwiftPackageReference "KuiklyUI" */,
+				F026E52A2FB584874CEDAE50 /* XCRemoteSwiftPackageReference "KuiklyUI" */,
 			);
 			preferredProjectObjectVersion = 100;
-			productRefGroup = E0BAA1BCA69680222EB44D2A /* Products */;
+			productRefGroup = 6E3B4D9D9F54E616C227E6A9 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				151538A9988736F965E95540 /* iosApp */,
-				FB02819B4F32C189B9CA3B16 /* iosAppUITests */,
+				07ED6C86926FED8CD7CC074E /* iosApp */,
+				D47C2DAFA231285C9E47DFC4 /* iosAppUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		4CDCFE3EE8D3E0FA3BA3159E /* Resources */ = {
+		062CADEBA37E65B66F67A5F9 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				6C9669DF65F8D7F24D37FB46 /* Assets.xcassets in Resources */,
+				A04E253F180FDF1444DE913A /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		D1EEB743004A712E5DB0332F /* Resources */ = {
+		C1A11B49743FF8914FB7CB20 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -242,7 +245,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		6865AA0C435E851D01E8155D /* Build Kotlin Shared Framework */ = {
+		7D682A8BF0D5BCA7F8ED447F /* Build Kotlin Shared Framework */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -258,50 +261,151 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\n# ⚠️ **必须显式给 DEVELOPER_DIR** ✗✓：这台机器的 `xcode-select -p` 指向\n#    CommandLineTools 而不是 Xcode ✓（见 docs/user-machine-issues.md 第 2 条 ✓），\n#    Kotlin/Native 找不到 xcodebuild 会报 MissingXcodeException ✓。\nexport DEVELOPER_DIR=\"${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}\"\nif [ -z \"$JAVA_HOME\" ]; then for d in \"$(/usr/libexec/java_home -v 17 2>/dev/null)\" /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home /usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home; do if [ -x \"$d/bin/java\" ]; then export JAVA_HOME=\"$d\"; echo \"note: 这一相自己找到 JDK：$d\"; break; fi; done; fi\ncd \"$SRCROOT/..\"\n./gradlew :shared:embedAndSignAppleFrameworkForXcode\n";
+			shellScript = "set -e\n# ⚠️ **必须显式给 DEVELOPER_DIR** ✗✓：这台机器的 `xcode-select -p` 指向\n#    CommandLineTools 而不是 Xcode ✓（见 docs/user-machine-issues.md 第 2 条 ✓），\n#    Kotlin/Native 找不到 xcodebuild 会报 MissingXcodeException ✓。\nexport DEVELOPER_DIR=\"${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}\"\ncd \"$SRCROOT/..\"\n./gradlew :shared:embedAndSignAppleFrameworkForXcode\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		33070226E94502C69248D1C2 /* Sources */ = {
+		655575799127C6F91765DE55 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				04F17A3B235D5195097F9987 /* iOSApp.swift in Sources */,
-				F68C69D9A5FB4481EAC63051 /* ContentView.swift in Sources */,
-				609DEA574D156FA57103561F /* KuiklyRenderViewPage.swift in Sources */,
-				E8D67A59105687C4AD4B82CD /* ImagePickHost.swift in Sources */,
-				5830B646831987D911DB4585 /* UploadHost.swift in Sources */,
-				ED945DC96EAF259D13883867 /* ScanHost.swift in Sources */,
-				8160E9546BDBAD9298A9BC06 /* KuiklyRenderViewController.m in Sources */,
-				1180757A19A83E0FB371DCC5 /* AirTerminal.m in Sources */,
-				C3CA3ED27986D635D7FF53FA /* AirScreen.m in Sources */,
-				916327EC89F1399864F7422D /* KotlinBytes.m in Sources */,
-				153CAE3546C0F91861688BD8 /* UINavigationController+FDFullscreenPopGesture.m in Sources */,
+				5468A23F9B067C56DEBD0E4B /* iOSApp.swift in Sources */,
+				CC0B3776534C24FB9ED11B22 /* ContentView.swift in Sources */,
+				6D638D6BF111DAD07A4835EC /* KuiklyRenderViewPage.swift in Sources */,
+				C602EE8E92075747A3D7D34E /* ImagePickHost.swift in Sources */,
+				3254F27C81B6E4FD78BF2C3E /* UploadHost.swift in Sources */,
+				DAB969CC7804FE7637183D07 /* ScanHost.swift in Sources */,
+				5F7372F925228075796C742F /* KuiklyRenderViewController.m in Sources */,
+				E469BFFED40443D8611D2547 /* AirTerminal.m in Sources */,
+				222E1F5969ED1F29F91A1DA2 /* AirScreen.m in Sources */,
+				C51A305B9738C24E9389BBB0 /* KotlinBytes.m in Sources */,
+				45841723BF983C8FE2FFB86C /* AirNotifyModule.m in Sources */,
+				6FE4E8CE6CBFC0C438BB4ADE /* UINavigationController+FDFullscreenPopGesture.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		B141CD2D6179E10F7ED40948 /* Sources */ = {
+		823E339BB4CD9F1F2B572F67 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				E133039E8E8189FC630A7DD9 /* AirControlUITests.swift in Sources */,
+				70A957751904EC97EA0D61E9 /* AirControlUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		62C0E23B2DC1DF42192BB747 /* PBXTargetDependency */ = {
+		54776A857D62073D9CF82E9F /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = iosApp;
-			target = 151538A9988736F965E95540 /* iosApp */;
-			targetProxy = 9A8BC8377F602C6A1E7205BC /* PBXContainerItemProxy */;
+			target = 07ED6C86926FED8CD7CC074E /* iosApp */;
+			targetProxy = 1852F38AC0621A3FC2AAA651 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		11719692C1CA762FEA9BA90E /* Debug */ = {
+		23DA09116859FD8787420601 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.aircontrol.client.ios.zhaoyu.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = iosApp;
+			};
+			name = Debug;
+		};
+		6D6582FF9A861CB8F7154122 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/iosApp",
+					"$(SRCROOT)/iosApp/FDFullscreenPopGesture",
+					"$(OBJROOT)/GeneratedModuleMaps-$(PLATFORM_NAME)",
+				);
+				INFOPLIST_FILE = iosApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+					"-framework",
+					Shared,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.aircontrol.client.ios.zhaoyu;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "iosApp-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C844EB8AF36570E3D74EA2EB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.aircontrol.client.ios.zhaoyu.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = iosApp;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		E4D56A525BF1E0C54B93D628 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/iosApp",
+					"$(SRCROOT)/iosApp/FDFullscreenPopGesture",
+					"$(OBJROOT)/GeneratedModuleMaps-$(PLATFORM_NAME)",
+				);
+				INFOPLIST_FILE = iosApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+					"-framework",
+					Shared,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.aircontrol.client.ios.zhaoyu;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "iosApp-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		E6007FCD2FDFEFD8DDBCAE22 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -362,92 +466,7 @@
 			};
 			name = Debug;
 		};
-		1C02065F396F9AF33D48EECC /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGNING_ALLOWED = NO;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
-				);
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/iosApp",
-					"$(SRCROOT)/iosApp/FDFullscreenPopGesture",
-					"$(OBJROOT)/GeneratedModuleMaps-$(PLATFORM_NAME)",
-				);
-				INFOPLIST_FILE = iosApp/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-ObjC",
-					"-framework",
-					Shared,
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.aircontrol.client.ios.zhaoyu;
-				SDKROOT = iphoneos;
-				SWIFT_OBJC_BRIDGING_HEADER = "iosApp-Bridging-Header.h";
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Debug;
-		};
-		316A9BD49139DF4BFEBC76C8 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGNING_ALLOWED = NO;
-				CODE_SIGNING_REQUIRED = NO;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.aircontrol.client.ios.zhaoyu.uitests;
-				SDKROOT = iphoneos;
-				SWIFT_VERSION = 5.0;
-				TEST_TARGET_NAME = iosApp;
-			};
-			name = Debug;
-		};
-		7C036044BA097F8D7D069917 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGNING_ALLOWED = NO;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
-				);
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/iosApp",
-					"$(SRCROOT)/iosApp/FDFullscreenPopGesture",
-					"$(OBJROOT)/GeneratedModuleMaps-$(PLATFORM_NAME)",
-				);
-				INFOPLIST_FILE = iosApp/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-ObjC",
-					"-framework",
-					Shared,
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.aircontrol.client.ios.zhaoyu;
-				SDKROOT = iphoneos;
-				SWIFT_OBJC_BRIDGING_HEADER = "iosApp-Bridging-Header.h";
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
-		9C8B97B5A0A750870589FAA2 /* Release */ = {
+		FD2815AF1919C8CFA5F26E73 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -501,47 +520,32 @@
 			};
 			name = Release;
 		};
-		D1572FFB365F846C147A13F6 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGNING_ALLOWED = NO;
-				CODE_SIGNING_REQUIRED = NO;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.aircontrol.client.ios.zhaoyu.uitests;
-				SDKROOT = iphoneos;
-				SWIFT_VERSION = 5.0;
-				TEST_TARGET_NAME = iosApp;
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		1B014955F5592EA9C87354E8 /* Build configuration list for PBXProject "iosApp" */ = {
+		0EF5D4A492B23A639D68A627 /* Build configuration list for PBXProject "iosApp" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				11719692C1CA762FEA9BA90E /* Debug */,
-				9C8B97B5A0A750870589FAA2 /* Release */,
+				E6007FCD2FDFEFD8DDBCAE22 /* Debug */,
+				FD2815AF1919C8CFA5F26E73 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A032E1EBBA6F0CA2CC3A10EB /* Build configuration list for PBXNativeTarget "iosAppUITests" */ = {
+		25C07AAFA0252C4AF7DB0023 /* Build configuration list for PBXNativeTarget "iosApp" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				D1572FFB365F846C147A13F6 /* Release */,
-				316A9BD49139DF4BFEBC76C8 /* Debug */,
+				E4D56A525BF1E0C54B93D628 /* Release */,
+				6D6582FF9A861CB8F7154122 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		D6F39805D527CD6A976C530A /* Build configuration list for PBXNativeTarget "iosApp" */ = {
+		9F572726F21EA1B4A35F3609 /* Build configuration list for PBXNativeTarget "iosAppUITests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				7C036044BA097F8D7D069917 /* Release */,
-				1C02065F396F9AF33D48EECC /* Debug */,
+				C844EB8AF36570E3D74EA2EB /* Release */,
+				23DA09116859FD8787420601 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -549,7 +553,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		E799BBB5F09F3477F2F1879C /* XCRemoteSwiftPackageReference "KuiklyUI" */ = {
+		F026E52A2FB584874CEDAE50 /* XCRemoteSwiftPackageReference "KuiklyUI" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/Tencent-TDS/KuiklyUI";
 			requirement = {
@@ -560,12 +564,12 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		51A453554875A4AE584CACD4 /* OpenKuiklyIOSRender */ = {
+		6A8C82FC6F7164E333BB66EA /* OpenKuiklyIOSRender */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = E799BBB5F09F3477F2F1879C /* XCRemoteSwiftPackageReference "KuiklyUI" */;
+			package = F026E52A2FB584874CEDAE50 /* XCRemoteSwiftPackageReference "KuiklyUI" */;
 			productName = OpenKuiklyIOSRender;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
-	rootObject = BA84A2852A8FB875C3CBB08B /* Project object */;
+	rootObject = AC52BD0F34F55E398A2D05E5 /* Project object */;
 }
