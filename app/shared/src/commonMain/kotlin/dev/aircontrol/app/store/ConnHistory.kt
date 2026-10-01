@@ -224,8 +224,37 @@ expect fun loadFlag(key: String, default: Boolean = false): Boolean
 
 expect fun saveFlag(key: String, value: Boolean)
 
+/**
+ * **存一个字符串偏好** ✓✓（2026-10-01 加 ✓ —— 画质三档要用 ✓）。
+ *
+ * ⚠️ **为什么不在布尔上打补丁** ✗✓：三档是**三个值** ✓ ——
+ * 用两个布尔拼（"省流吗" ＋ "流畅吗" ✓）会**允许"两个都是 true"这种非法状态** ✗，
+ * 而**非法状态迟早会出现** ✓（改代码的人不会记得那条隐含约束 ✓）。
+ * ⇒ **一个键存一个值** ✓，**非法状态根本表示不出来** ✓。
+ *
+ * ⚠️ **认不出的值由调用方兜底** ✗✓（这里只管存取 ✓）——
+ * 见 [dev.aircontrol.app.view.ScreenQualityLevel.fromWire] 的"保守方向" ✓。
+ *
+ * @param default 没设过时回什么 ✓（**字符串没有"分不清"的问题** ✓：
+ *   `NSUserDefaults.stringForKey` 与 `SharedPreferences.getString` 对不存在的键都回 null ✓）。
+ */
+expect fun loadString(key: String, default: String): String
+
+/** 见 [loadString] ✓。 */
+expect fun saveString(key: String, value: String)
+
 /** 省流量模式在存储里的键。 */
 const val FLAG_SCREEN_THRIFT: String = "screen-thrift"
+
+/**
+ * ⭐ **屏幕画质三档** ✓✓（2026-10-01 加 ✓ —— 用户提的 ✓，见 `ScreenQualityLevel`）。
+ *
+ * ⚠️ **[FLAG_SCREEN_THRIFT] 是它的前身** ✗✓（老版本只有一个布尔 ✓）——
+ * 迁移规矩见 `ScreenQualityLevel.fromLegacyThrift` ✓：
+ * **"省过流"的老用户继续省流** ✓，**没省过的回原画** ✓
+ *（**不是"都变省流"** ✗ —— 那会让另一批用户的画面莫名其妙变糊 ✓）。
+ */
+const val FLAG_SCREEN_QUALITY: String = "screen-quality"
 
 /** ⭐ 屏幕视图的**输入模式**：true = 光标模式（手指当触控板 ✓），false = 触摸模式（点哪点哪 ✓）。见 docs/input-ux.md ✓ */
 const val FLAG_SCREEN_CURSOR: String = "screen_cursor_mode"

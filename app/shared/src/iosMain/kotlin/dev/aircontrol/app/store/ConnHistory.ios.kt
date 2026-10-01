@@ -136,6 +136,17 @@ actual fun loadFlag(key: String, default: Boolean): Boolean {
     return if (has) defaults().boolForKey(key) else default
 }
 
+actual fun loadString(key: String, default: String): String {
+    // ⚠️ 这里**没有** `loadFlag` 那个"分不清没设过"的坑 ✓ ——
+    //   `stringForKey` 对不存在的键回 `null` ✓，`?: default` 就分得开 ✓
+    //（而 `boolForKey` 对不存在的键回 `false` ✗ ⇒ 那边才要先用 `objectForKey` 判存在 ✓）。
+    return defaults().stringForKey(key) ?: default
+}
+
+actual fun saveString(key: String, value: String) {
+    defaults().setObject(value, key)
+}
+
 actual fun saveFlag(key: String, value: Boolean) {
     // 写失败就失败：这是个界面偏好，不该拖垮任何东西（同 Android ✓）
     defaults().setBool(value, forKey = key)

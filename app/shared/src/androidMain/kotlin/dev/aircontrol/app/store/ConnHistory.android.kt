@@ -122,6 +122,20 @@ actual fun loadFlag(key: String, default: Boolean): Boolean {
     }.getOrDefault(default)
 }
 
+actual fun loadString(key: String, default: String): String {
+    val context = AirAndroidContext.require() ?: return default
+    return runCatching {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getString(key, default) ?: default
+    }.getOrDefault(default)
+}
+
+actual fun saveString(key: String, value: String) {
+    val context = AirAndroidContext.require() ?: return
+    runCatching {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putString(key, value).apply()
+    }
+}
+
 actual fun saveFlag(key: String, value: Boolean) {
     val context = AirAndroidContext.require() ?: return
     // 写失败就失败：这是个界面偏好，不该拖垮任何东西

@@ -83,10 +83,13 @@ import dev.aircontrol.app.store.needsNewCode
 import dev.aircontrol.app.store.nowMs
 import dev.aircontrol.app.store.saveConnHistory
 import dev.aircontrol.app.store.saveDeviceToken
+import dev.aircontrol.app.store.loadString
 import dev.aircontrol.app.store.loadFlag
+import dev.aircontrol.app.store.saveString
 import dev.aircontrol.app.store.saveFlag
 import dev.aircontrol.app.store.FLAG_SCREEN_CURSOR
 import dev.aircontrol.app.store.FLAG_SCREEN_FILL
+import dev.aircontrol.app.store.FLAG_SCREEN_QUALITY
 import dev.aircontrol.app.store.FLAG_SCREEN_ORIGINAL
 import dev.aircontrol.app.store.FLAG_SCREEN_THRIFT
 import dev.aircontrol.app.store.withConnection
@@ -1128,69 +1131,82 @@ internal class ConsolePage : Pager() {
                         //  （**够不着的按钮等于没做** ✓）。
                         //   ⚠️ 没有用 `flexWrap` ✗ —— **那是没验证过的 API** ✓（技能第一条规矩：别自己发明 ✓），
                         //   而**"再开一行"用的还是现成的 `flexDirectionRow()`** ✓。
-                        vif({ ctx.showScreen }) {
-                            View {
-                                attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                                Text {
-                                    attr { text("画面"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
-                                }
-                            vif({ ctx.showScreen }) {
-                                toggleChip(
-                                    "省流量",
-                                    active = { ctx.screenThrift },
-                                    activeBg = ACCENT_SCREEN,
-                                ) {
-                                    ctx.screenThrift = !ctx.screenThrift
-                                    saveFlag(FLAG_SCREEN_THRIFT, ctx.screenThrift)
-                                }
-                            }
-                            // ⭐ 和"省流量"一样**只在看屏幕时出现** ✓（它说的也是屏幕 ✓）。
-                            //   ⚠️ 叫「铺满屏幕」而不是"填充"/"FILL" ✗ —— 用户要的是**一眼知道按下去会怎样** ✓。
-                            vif({ ctx.showScreen }) {
-                                toggleChip(
-                                    "铺满屏幕",
-                                    active = { ctx.screenFill },
-                                    activeBg = ACCENT_SCREEN,
-                                ) {
-                                    ctx.screenFill = !ctx.screenFill
-                                    saveFlag(FLAG_SCREEN_FILL, ctx.screenFill)
-                                    // ⚠️ **三档互斥** ✗✓ —— 开这一档就把另一档关掉 ✓
-                                    //   （**两个都亮着而行为只按一个走，是最容易让人困惑的那种界面** ✗）。
-                                    if (ctx.screenFill) {
-                                        ctx.screenOriginal = false
-                                        saveFlag(FLAG_SCREEN_ORIGINAL, false)
-                                    }
-                                    ctx.controlsOpen = false
-                                }
-                            }
-                            // ⭐ **第三档：原始尺寸（1:1）** ✓✓ ——
-                            //   「铺满屏幕」**点得着但看不全** ✓，这一档**看得清但只看一部分** ✓
-                            //   （**字是原始大小** ✓，代价是要滚动找 ✓）。
-                            vif({ ctx.showScreen }) {
-                                toggleChip(
-                                    "原始尺寸",
-                                    active = { ctx.screenOriginal },
-                                    activeBg = ACCENT_SCREEN,
-                                ) {
-                                    ctx.screenOriginal = !ctx.screenOriginal
-                                    saveFlag(FLAG_SCREEN_ORIGINAL, ctx.screenOriginal)
-                                    if (ctx.screenOriginal) {
-                                        ctx.screenFill = false
-                                        saveFlag(FLAG_SCREEN_FILL, false)
-                                        // 换档时把滚动位置归零 ✓（否则会莫名其妙偏一块 ✓）
-                                        ctx.screenOffX = 0f
-                                        ctx.screenOffY = 0f
-                                    }
-                                    ctx.controlsOpen = false
-                                }
-                            }
-                            }
-                        }
                         tabButton("左右", { !ctx.stacked }) { ctx.stacked = false }
                         tabButton("上下", { ctx.stacked }) { ctx.stacked = true }
                         // 截图另有「全屏」形态：弹层看细节，不占布局空间
                         vif({ ctx.showsShot() }) {
                             tabButton("截图全屏", { ctx.shotFullscreen }) { ctx.shotFullscreen = true }
+                        }
+                    }
+
+                    // ⭐ **「画面」与「画质」是两件事，分两行** ✓✓（2026-10-01 用户提的 ✓）——
+                    //   **「画面」= 怎么放进控件** ✓（看得全／点得着／看得清 ✓）；
+                    //   **「画质」= 发多少数据** ✓（原画／省流／流畅 ✓）。
+                    //   ⚠️ 挤一行已经出过一次事 ✗✓：五颗 chip 溢出屏幕 ⇒ 最后一颗被切在右边缘、够不着 ✓
+                    //  （**够不着的按钮等于没做** ✓）。
+                    vif({ ctx.showScreen }) {
+                        View {
+                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                            Text {
+                                attr { text("画面"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
+                            }
+                            toggleChip(
+                                "铺满屏幕",
+                                active = { ctx.screenFill },
+                                activeBg = ACCENT_SCREEN,
+                            ) {
+                                ctx.screenFill = !ctx.screenFill
+                                saveFlag(FLAG_SCREEN_FILL, ctx.screenFill)
+                                // ⚠️ **两档互斥** ✗✓（开一个就把另一个关掉 ✓）
+                                if (ctx.screenFill) {
+                                    ctx.screenOriginal = false
+                                    saveFlag(FLAG_SCREEN_ORIGINAL, false)
+                                }
+                                ctx.controlsOpen = false
+                            }
+                            toggleChip(
+                                "原始尺寸",
+                                active = { ctx.screenOriginal },
+                                activeBg = ACCENT_SCREEN,
+                            ) {
+                                ctx.screenOriginal = !ctx.screenOriginal
+                                saveFlag(FLAG_SCREEN_ORIGINAL, ctx.screenOriginal)
+                                if (ctx.screenOriginal) {
+                                    ctx.screenFill = false
+                                    saveFlag(FLAG_SCREEN_FILL, false)
+                                    // 换档时把滚动位置归零 ✓（否则会莫名其妙偏一块 ✓）
+                                    ctx.screenOffX = 0f
+                                    ctx.screenOffY = 0f
+                                }
+                                ctx.controlsOpen = false
+                            }
+                        }
+                    }
+
+                    // ⭐⭐ **画质三档：原画 / 省流 / 流畅** ✓✓（**独立一行** ✓，2026-10-01 用户提的 ✓）——
+                    //   三档的分工见 `ScreenQualityLevel` 的注释 ✓（**与参考实现的三档逐字对上** ✓）。
+                    //   ⚠️ **档位名只许从 `label()` 来** ✗（写歪一个字，用户就看不懂那一档在干什么 ✓）。
+                    vif({ ctx.showScreen }) {
+                        View {
+                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                            Text {
+                                attr { text("画质"); fontSize(12f); color(Ds.Color2.link); marginRight(6f) }
+                            }
+                            // ⚠️ **这是"单选"，不是三个开关** ✗✓ —— 恒有且只有一档生效 ✓
+                            //（**几个开关都亮着、而行为只按一个走，是最容易让人困惑的那种界面** ✗）。
+                            for (level in dev.aircontrol.app.view.ScreenQualityLevel.entries) {
+                                toggleChip(
+                                    level.label(),
+                                    active = { ctx.screenQuality == level },
+                                    activeBg = ACCENT_SCREEN,
+                                ) {
+                                    ctx.screenQuality = level
+                                    saveString(FLAG_SCREEN_QUALITY, level.wire())
+                                    // ⚠️ **换档必须收面板** ✗✓：下一帧整棵树会重建 ✓（换档 = 换树 ✓），
+                                    //   面板留在树上会**卡在旧树里** ✓。
+                                    ctx.controlsOpen = false
+                                }
+                            }
                         }
                     }
                     // ⭐⭐ **输入模式** ✓✓（2026-09-26 加，用户要求"触摸/光标分开、一个按钮切" ✓）
@@ -2177,7 +2193,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      *
      * **持久化**：这是个"我在外面"的长期偏好，不该每次开 App 都重设。
      */
-    var screenThrift by observable(loadFlag(FLAG_SCREEN_THRIFT))
+    var screenQuality by observable(loadScreenQuality())
 
     /**
      * ⭐ **画面放大到铺满**（而不是缩到装得下）✓✓（2026-09-30 加 ✓ —— 治"点不动" ✓）。
@@ -2197,7 +2213,7 @@ internal class ConsoleCtx(private val pagerId: String) {
      * ⚠️ **配套的"滚动看边角"还没做** ✗（见 `docs/architecture.md` 那节 ✓）——
      * 所以这一档现在是"**看得少、但点得着**" ✓，与"**看得全、但边角点不着**"各有所长 ✓。
      *
-     * **持久化** ✓：和 [screenThrift] 一样是长期偏好 ✓（**竖屏手机看横屏远端是常态** ✓）。
+     * **持久化** ✓：和 [screenQuality] 一样是长期偏好 ✓（**竖屏手机看横屏远端是常态** ✓）。
      */
     var screenFill by observable(loadFlag(FLAG_SCREEN_FILL))
 
@@ -5170,8 +5186,14 @@ private fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = 
         //
         // 没有把 AirScreen 那段抄两遍：抽成 screenView()，两处只是参数不同。
         // （这个项目已经因为"两处渲染各写一遍"吃过大亏，不再造第二个。）
-        vif({ !ctx.screenThrift }) { screenView(ctx, gapRight, thrift = false) }
-        vif({ ctx.screenThrift }) { screenView(ctx, gapRight, thrift = true) }
+        // ⚠️ **三档 = 三棵树** ✗✓（原来两档两棵 ✓）——
+        //   原因不变：`maxWidth` / `maxFps` **只在 attach 那一刻读一次** ✓，
+        //   换档必须重新 attach ✓ ⇒ **换档 = 换树** ✓。
+        //   ⚠️ 三棵树**不是把 AirScreen 抄三遍** ✗ —— 还是那一个 `screenView()` ✓，只是档位不同 ✓。
+        for (level in dev.aircontrol.app.view.ScreenQualityLevel.entries) {
+            vif({ ctx.screenQuality == level }) { screenView(ctx, gapRight, level = level) }
+        }
+
     }
     vif({ ctx.executorHasDesktop && !ctx.executorScreenBlank && screenCenterOf(ctx) != null }) {
         // 判据全部来自**Server服务端**与**通道自己** ✓（[ScreenCenterHint.forScreen] 有单测 ✓）——
@@ -5211,7 +5233,11 @@ private fun screenCenterOf(ctx: ConsoleCtx): ScreenCenter? = ScreenCenterHint.fo
  * 参数见 [AirScreenAttr]；这里只说为什么默认是 1280 宽 5fps：
  * 手机屏不需要全分辨率，而"只发变化块"已经把静止画面的开销压到近零了。
  */
-private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, thrift: Boolean) {
+private fun ViewContainer<*, *>.screenView(
+    ctx: ConsoleCtx,
+    gapRight: Boolean,
+    level: dev.aircontrol.app.view.ScreenQualityLevel,
+) {
     AirScreen {
         attr {
             flex(1f)
@@ -5238,18 +5264,14 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             // ⚠️ **滚动手势还没做** ✗ ⇒ 现在恒为 0 ✓，见 `screenOffX` 的注释 ✓）。
             offX(ctx.screenOffX)
             offY(ctx.screenOffY)
-            if (thrift) {
-                // 省流量：三个杠杆一起收 ——
-                // **面积**降到 1/4、**帧率**降到 1/5、**画质**降到 low（实测同一张图
-                // 9838 字节 vs 正常档 16387，少 40% ✓；三个乘起来才是量级上的差别 ✓）
-                maxWidth(640)
-                maxFps(1)
-                quality("low")
-            } else {
-                maxWidth(1280)
-                maxFps(5)
-                quality("normal")
-            }
+            // ⭐ **三个杠杆全从共有层那张表来** ✓✓（`ScreenQualityLevel.levers` ✓）——
+            //   ⚠️ **这里不许写字面量** ✗：写歪一个数字的表现是"某一档静默失效" ✓
+            //   （服务端会夹 ✓，而界面还写着那一档的名字 ✗），且**单测钉不住** ✓。
+            //   ⇒ 单测里那条"三档的杠杆都落在服务端认的范围内"测的正是这张表 ✓。
+            val levers = level.levers()
+            maxWidth(levers.maxWidth)
+            maxFps(levers.maxFps)
+            quality(levers.quality)
         }
         // 拿住控件引用：缺「辅助功能」时要请它去**Server服务端**打开那一页设置
         // （开关在那台电脑上，手机这边做什么都没用）。做法同 `terminalRef`。
@@ -8490,4 +8512,24 @@ private fun fileCandidateHeight(count: Int): Float = (minOf(count, 5) * 26f + 6f
 private fun shortPathTail(path: String): String {
     val parts = path.trimEnd('/').split('/').filter { it.isNotEmpty() }
     return parts.takeLast(2).joinToString("/").let { if (parts.size > 2) "…/" + it else it }
+}
+
+/**
+ * **读画质档，并处理从老布尔偏好的迁移** ✓✓（2026-10-01 加 ✓）。
+ *
+ * ⚠️ **迁移方向是有讲究的** ✗✓：
+ * · **设过新键** ⇒ 照它 ✓；
+ * · **没设过、但老布尔是 `true`**（省过流 ✓）⇒ **省流** ✓ —— **他的意图就是省** ✓；
+ * · **没设过、老布尔是 `false` 或压根没有** ⇒ **原画** ✓ ——
+ *   ⚠️ **这里【不能】回省流** ✗✓：那会让"从来没省过流"的那批用户
+ *   **一升级画面就变糊** ✗（**他什么都没动** ✓）。
+ *
+ * ⚠️ **为什么不用"空串 = 省流"那个默认** ✗✓：`ScreenQualityLevel.fromWire("")` 回的是省流 ✓
+ *（那是给"**存了但认不出**"用的保守方向 ✓）—— 而**"压根没存过"是另一件事** ✓
+ *（**从没选过 ≠ 选了个认不出的** ✓），所以这里要先判空 ✓。
+ */
+private fun loadScreenQuality(): dev.aircontrol.app.view.ScreenQualityLevel {
+    val saved = loadString(FLAG_SCREEN_QUALITY, "")
+    if (saved.isNotBlank()) return dev.aircontrol.app.view.ScreenQualityLevel.fromWire(saved)
+    return dev.aircontrol.app.view.ScreenQualityLevel.fromLegacyThrift(loadFlag(FLAG_SCREEN_THRIFT))
 }
