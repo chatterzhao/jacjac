@@ -84,7 +84,16 @@ object StatusWindow {
         // ⚠️ 这几个入参只为**能测** ✓（默认值就是原来读的那些环境事实 ✓，
         //    所以调用点一个字都不用改 ✓）。这正是仓里那条规矩的做法 ✓：
         //    "行为改动必须有测试" —— 而直接读 static 的函数**测不了** ✓，
-        //    上一版就是因为没法注入、所以一直没测 ✓（`shouldShow` 全仓零测试 ✓）。
+        //    上一版就是因为没法注入、所以一直没测 ✓。
+        //
+        // ⚠️⚠️ **2026-10-01 更正** ✗✓：这里原来还跟着一句「`shouldShow` 全仓零测试」✓ ——
+        //   **那句已经过期了** ✗。现在**有 8 条** ✓：
+        //     `daemon/src/test/kotlin/dev/aircontrol/daemon/StatusWindowShouldShowTest.kt`
+        //     （**注意包名是 `dev.aircontrol.daemon`** ✓，**不是** `…daemon.desktop` ✗ ——
+        //      这个文件在 `desktop/` 目录下 ✓，而测试在上一层 ✓，两边**不同包** ✓）。
+        //   ⇒ 留着那句话的坏处不是"不好看"✗：它会让人（包括我 ✓）**以为没测试、于是又写一份** ✗ ——
+        //     2026-10-01 就真的**照着它又写了一份重复的** ✓（写完才发现 ✓，已删 ✓）。
+        //   ⇒ **注释说"没有"，和注释说"改好了"，是同一种病** ✓：**两边都会让人不去查** ✗。
         osName: String = System.getProperty("os.name").orEmpty(),
         launcherPath: String = System.getProperty("java.launcher.path").orEmpty(),
         appPath: String = System.getProperty("jpackage.app-path").orEmpty(),
