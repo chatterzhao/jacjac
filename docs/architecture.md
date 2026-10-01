@@ -1058,3 +1058,39 @@ app/shared/src/iosMain/kotlin/dev/aircontrol/app/util/KuiklyThread.ios.kt:61
 **⇒ 倾向 ①** ✓ —— 但**那是构建配置的活** ✓，
 **要单独一轮 ＋ 单独验** ✓（**别顺手改 `build.gradle.kts`** ✗：iOS 那条线一旦链错，
 坏的就不只是测试了 ✗）。
+
+### 🔬 **路 ① 的可行性：查清了，而且【它是脆的** ✗✓
+
+```bash
+$ find …/Build/Products -maxdepth 4 -name "*.framework"
+  …/Debug-iphonesimulator/Shared.framework          ← KMP 那个（我们自己编的）
+$ nm …/Debug-iphonesimulator/OpenKuiklyIOSRender.o | grep IsCurrentOnContextThread
+  ✓ 有
+$ nm …/Debug-iphonesimulator/iosApp.app/iosApp     | grep IsCurrentOnContextThread
+  ✓ 有                                                   ← app 把它链进去了
+```
+
+**⇒ 那个符号【只存在于一个 `.o` 里** ✗**】**：
+`Build/Products/<配置>-iphonesimulator/OpenKuiklyIOSRender.o` ✓ ——
+**它是【Xcode 编 SPM 包时产生的** ✗**】，不是 Gradle 能拿到的东西** ✗。
+
+**⇒ ⇒ 所以"给测试二进制加 linkerOpts"这条路【根本上是脆的** ✗✓**】**：
+
+* **KMP 的测试任务【不依赖 Xcode 构建** ✗**】** ⇒ **那个 `.o` 可能压根不存在** ✓
+  （**干净 checkout ＋ 只跑 `./gradlew :shared:allTests` ⇒ 一定不存在** ✗）；
+* 它的路径在 `DerivedData/iosApp-<哈希>/…` 里 ✓ —— **哈希会变** ✗。
+
+**⇒ 结论（**这才是有用的那句** ✓**）**：
+
+> **要让 iOS 那份单元测试跑起来，缺的不是"一行 linkerOpts"** ✗ ——
+> **是【Kuikly 得提供一个 Gradle 能依赖的 iOS 制品** ✗**】**
+> （现在它的 iOS 侧**只有 SPM 源码** ✓，**native 那半是 Xcode 现编的** ✗）。
+
+**⇒ 在那之前，现状是** ✓**：**
+* **`check-all.sh` 不编 iOS 测试** ✓ ⇒ **闸门是绿的** ✓；
+* **iOS 测试目标【编译不过** ✗**】**（**两个 `String.format` 已修 ✓，卡在链接** ✗）；
+* **⚠️ 而这个组合【本身就是个隐患** ✗**】**：**下次有人往 `commonTest` 里加用例** ✓，
+  **他会以为它在 iOS 上也跑** ✗ —— **其实一次都没跑过** ✓。
+
+**⇒ 所以【至少在 CI/闸门里把那句"iOS 测试没在跑"打出来** ✓**】**，
+**别让它继续当一个沉默的假象** ✗ —— 这一条是本轮真正的产出 ✓。
