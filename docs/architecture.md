@@ -112,3 +112,57 @@ q 单独看：0.40 ⇒ 84,410 ／ 0.72 ⇒ 102,217 ／ 0.92 ⇒ 139,001（差 65
 ⇒ **凡是"给用户看的东西"，判据得落在【显示之后】** ✓ ——
 **这次的 534 与 1.3 就是这么来的** ✓（**量屏幕，不是读配置** ✓）。
 
+## 2026-10-01 🔍 **共有层家底核查 —— 那份"跑偏清单"已经过期了** ✗✓
+
+> **动机** ✓：长期目标里带着一份"已建共有层、尚未接完"的清单 ✓（四条 ✓）。
+> ⚠️ **而它是【背景】，代码才是权威** ✗✓ —— 照一份过期的清单干活 =
+> **重做一遍已经做完的事** ✗（**这本身就是最贵的一种浪费** ✓）。
+> ⇒ **逐条对着代码核了一遍** ✓，结果如下 ✓。
+
+### 核的结果：**四条里三条已经做完，只剩一条** ✗✓
+
+| 目标里的说法 | 核完的真实状态 | 证据 |
+|---|---|---|
+| ① iOS `AirScreen.m` 帧解析改用 `ScreenProtocol`、连接改用 `ScreenChannel` | ✅ **已接** | `AirScreen.m:493` `onFrame:^(SharedScreenProtocolFrame *f)` ✓；`:569` 注释写着「**共有层已经解好帧了** ✓（大端、JSON 头、块 —— 全在 `ScreenProtocol` ✓）」＋「**这一段原来是**我在这儿手写的 ✗」✓ |
+| ② iOS `AirTerminal.m` 的转义/行缓冲/Ctrl 映射/修饰键搬进 commonMain | ✅ **已接** | `AirTerminal.m:12` `SharedTerminalChannel *_channel` ✓、`:22` `SharedTerminalBuffer *_buffer` ✓、`:105` `[SharedTerminalKeys.shared bytesName:mods:…]` ✓ |
+| ③ Android 同样改、删掉重复 | ⚠️ **屏幕那半已接** ✓；**终端那半没有** ✗ | 见下 ✓ |
+| ④ 终端 ANSI 渲染模型收进共有层 | ✅ **已收**（iOS 侧 ✓）；Android 那半仍靠第三方 ✗ | `TerminalBuffer` / `TerminalStyles` / `AnsiPalette` / `TerminalKeys` 都在 `commonMain` ✓ |
+
+### 共有层现在有什么（14 份，约 2400 行 ✓）
+
+```
+screen/   ScreenProtocol 151 ／ ScreenChannel 244 ／ ScreenTap 214 ／ ScreenCursor 113
+          ScreenQualityLevel 135 ／ ScreenStatus 48 ／ ScreenTypeText 47
+terminal/ TerminalBuffer 297 ／ TerminalStyles 158 ／ TerminalKeys 116
+          TerminalChannel 116 ／ AnsiPalette 90
+view/     AirScreen 529 ／ AirTerminal 199     ← Kuikly 自定义 View（用类名找原生视图 ✓）
+```
+
+### ⚠️ **唯一真剩下的"两个真相"：Android 的终端核心** ✗✓
+
+| | iOS | Android |
+|---|---|---|
+| 连接 | `TerminalChannel`（共有 ✓） | 同 ✓ |
+| 显示缓冲 / 转义剥离 / 行缓冲 | `TerminalBuffer`（共有 ✓） | **`com.termux.terminal`** ✗ |
+| 样式 | `TerminalStyles` ＋ `AnsiPalette`（共有 ✓） | `AnsiPalette` ✓ ＋ **`com.termux.terminal.TextStyle`** ✗ |
+| 按键 | `TerminalKeys`（共有 ✓） | `StickyModifiers` ✓ ＋ **`com.termux.terminal.KeyHandler`** ✗ |
+
+（证据：`AirTerminalRenderView.kt:14/15/226` 三处 import ✓）
+
+**⇒ 也就是"同一件事两个真相"** ✗✓ —— **而且这一点目标里早就点出来了** ✓（"Android 靠 Termux 一份" ✓）。
+
+⚠️ **但换掉 Termux 不是"搬个文件"** ✗✓：**Termux 给的是一整套 VT 仿真** ✓，
+而我们的 `TerminalBuffer` **是照着"管道这头要看什么"写的简化版** ✓ ——
+**直接换 = 拿一个更弱的仿真去替一个更强的** ✗ ⇒ **Android 的终端会退步** ✓。
+⇒ **要做的话得先回答"我们到底需不需要完整 VT"** ✓（**那是设计决策，不是重构** ✓）。
+
+### ✅ 这一节的实际用处 ✓
+
+1. **下一个会话不会再照过期清单重做 ①②** ✓；
+2. **判据留在这儿** ✓：*一段代码若不含 UIKit / Android View 类型，它就不该待在原生视图里* ✓ ——
+   **拿它去量剩下的原生文件** ✓（iOS `AirScreen.m` 701 行 ＋ `AirTerminal.m` 380 行 ✓；
+   Android `AirScreenRenderView.kt` 1320 行 ＋ `AirTerminalRenderView.kt` 872 行 ✓），
+   **量出来的才是真待办** ✓；
+3. ⚠️ **而"还有多少行"不等于"还有多少该搬"** ✗✓：**原生那边合法要干的活**
+   （**把像素画出来 ＋ 把手势/键盘事件收上来** ✓）**本来就占大头** ✓。
+
