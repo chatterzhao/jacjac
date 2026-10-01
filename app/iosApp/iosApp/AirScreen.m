@@ -169,6 +169,14 @@
     // `ScreenTap.toFrameNormalized` 一直都在 `commonMain` 里 ✓（Android 一直在用 ✓，还有自己的单测 ✓），
     // 而我**没先找**就自己写了一份 `ScreenGeometry` ✗ ⇒ **又造了一个重复** ✗✓
     //（正是"跑偏"本身 ✓）。已把那份删掉 ✓，这里改用既有的 ✓。
+    // ⚠️⚠️ **把喂进去的数打出来** ✗✓（2026-09-30 加 ✓，纯诊断 ✓）——
+    // 实测卡在"点被当成黑边"✓，而**屏幕尺寸明明有值（1280x832 ✓）** ✗✓ ⇒
+    // 光看结论（null ✓）反推不出来，必须看**喂进去的那五个数** ✓。
+    NSLog(@"[AirControl] AirScreen 归一化入参：viewW=%d viewH=%d frameW=%d frameH=%d pt=(%.1f,%.1f) bounds=(%.1f,%.1f %.1fx%.1f)",
+          (int32_t)self.bounds.size.width, (int32_t)self.bounds.size.height,
+          (int32_t)_screenW, (int32_t)_screenH, pt.x, pt.y,
+          self.bounds.origin.x, self.bounds.origin.y,
+          self.bounds.size.width, self.bounds.size.height);
     SharedKotlinPair *n = [SharedScreenTap.shared
         toFrameNormalizedViewW:(int32_t)self.bounds.size.width
                          viewH:(int32_t)self.bounds.size.height
@@ -207,7 +215,21 @@
         return;
     }
     CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
-    if (n.x < 0) return;
+    if (n.x < 0) {
+        // ⚠️⚠️ **这一句是"控制帧一直是 0"的答案** ✗✓（2026-09-30 加日志 ✓）
+        //
+        // `p_normalizedFromViewPoint` 在"**这一点不在画面上**"时返回 `(-1,-1)` ✓
+        //（那条规则本身是对的 ✓：「宁可不发，也不要在人家桌面上乱点」✓）。
+        // 而**画面一帧都没来过** ⇒ `_screenW/_screenH` 是 **0** ✓ ⇒ 归一化必然越界 ✓
+        // ⇒ **每一次点都被判成"黑边"** ✗✓ ⇒ **一条报文都不发** ✓。
+        //
+        // **实测链**（Client客户端侧日志 ✓）：`手势：tap ✓` 打了 ✓、而
+        // `p_sendControlJSON` 里那句 `发输入` **一条都没有** ✗ ⇒ 就是断在这儿 ✓。
+        // ⇒ **"控制帧 0"不是独立 bug，是"没有画面"的后果** ✓✓。
+        NSLog(@"[AirControl] AirScreen 点被当成黑边 ⇒ 不发 ✗（屏幕尺寸 %ldx%ld —— 画面还没来过就是 0 ✓）",
+              (long)_screenW, (long)_screenH);
+        return;
+    }
     // 消息**由共有层拼** ✓（字段名与Server服务端 `when (type)` 一字不差 ✓，两边共用同一份 ✓）
     [self p_sendControlJSON:[[SharedScreenInputMessages shared] clickNx:n.x ny:n.y button:@"left"]];
 }
