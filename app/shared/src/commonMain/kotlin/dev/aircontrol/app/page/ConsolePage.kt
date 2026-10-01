@@ -1788,6 +1788,8 @@ internal class ConsolePage : Pager() {
                                         when (ctx.activeStatus()) {
                                             ConnStatus.CONNECTED -> "设备已连接，请重试"
                                             ConnStatus.CONNECTING -> "设备正在连接中，稍等一下再点"
+                                            // ⭐ 重试中别和"第一次握手"说一样的话 ✓（见 ConnStatus.RETRYING ✓）
+                                            ConnStatus.RETRYING -> "设备一直连不上，正在重试"
                                             ConnStatus.FAILED -> "上次连接失败"
                                             ConnStatus.DISCONNECTED -> "设备已断开连接"
                                         },
@@ -3142,13 +3144,26 @@ internal class ConsoleCtx(private val pagerId: String) {
      * 判断顺序 matters：**先看有没有活着的设备**，再看全局的连接阶段。
      * 反过来的话，正在连 A 的时候 B 会被误标成"连接中"。
      */
+    /**
+     * 这条连接**会话侧正在说的话** ✓（重试原因 ＋ 第几次 ✓；别的状态一律空串 ✓）。
+     *
+     * 为什么单拎出来 ✗：`AirSession` **已经把这句写全了** ✓
+     * （`"连接断开（$reason），重连中（第 $attempt 次）…"` ✓）——
+     * 而界面上**没地方用它** ✗✓ ⇒ 用户只能看到"连接中"三个字 ✓。
+     */
+    fun liveNoteOf(entry: ConnEntry): String =
+        devices.firstOrNull { it.device.id == entry.key }
+            ?.takeIf { it.state == SessionState.RECONNECTING }
+            ?.status.orEmpty()
+
     fun statusOf(entry: ConnEntry): ConnStatus {
         val dev = devices.firstOrNull { it.device.id == entry.key }
         return when {
             // 通着的一律算已连接——哪怕以前失败过（失败了又连上了，就该翻篇）
             dev?.state == SessionState.READY -> ConnStatus.CONNECTED
-            dev?.state == SessionState.CONNECTING || dev?.state == SessionState.RECONNECTING ->
-                ConnStatus.CONNECTING
+            // ⭐ **第一次握手 ≠ 失败后重试** ✗✓（2026-09-30 分 ✓ —— 见 [ConnStatus.RETRYING]）
+            dev?.state == SessionState.CONNECTING -> ConnStatus.CONNECTING
+            dev?.state == SessionState.RECONNECTING -> ConnStatus.RETRYING
             // **失败过就说失败，并带上原因**。这跟"没连过/断开了"是两种处境：
             // 前者用户需要知道"为什么"，后者只是"现在没连"。
             errorOf(entry).isNotEmpty() -> ConnStatus.FAILED
@@ -6591,8 +6606,35 @@ enum class ConnStatus {
     /** 通着。绿点。 */
     CONNECTED,
 
-    /** 正在连。转圈——说明"在动"，不是"卡住"。 */
+    /** **第一次**正在连（还没失败过）。转圈——说明"在动"，不是"卡住"。 */
     CONNECTING,
+
+    /**
+     * ⭐ **连过、失败了、正在重试** ✓✓（2026-09-30 加 ✓ —— 用户真机问出来的 ✓）。
+     *
+     * ## 为什么必须和 [CONNECTING] 分开 ✗✓
+     *
+     * 用户原话（看着真机）：「**连接历史会一直显示连接中……到底是怎么一直显示连接中的，
+     * 只是前端视觉，还是真的一直在重连？**」✓
+     *
+     * 查下来两条都对一半 ✗：
+     * · **真的在重试** ✓ —— `AirSession.maxReconnectAttempts` 是 `Int.MAX_VALUE` ✓
+     *   （**为弱网故意不放弃** ✓，方向是对的 ✓）；
+     * · **可界面把两种处境合并成了一个"连接中"** ✗✓ —— `statusOf` 里
+     *   `CONNECTING || RECONNECTING -> CONNECTING` ✓ ⇒
+     *   「**第一次握手**」和「**第 47 次重试**」长得一模一样 ✗。
+     *
+     * ⚠️ 而**本仓早就写明这两件事该分开** ✗✓ —— `AirSession.kt` 那位作者在失败分支里写着：
+     * 「其余失败：退避之后再来 —— 而**界面上要说得清楚**（"连接中…"和"连接失败/重试中"
+     * **对用户是两件事**）」✓。**这句注释一直没兑现** ✗✓ ⇒ 现在补上 ✓。
+     *
+     * ## 它带原因 ✓
+     *
+     * `AirSession` 在进重试时那句状态串里**已经有原因和第几次** ✓：
+     * `"连接断开（$reason），重连中（第 $attempt 次）…"` ✓ ——
+     * 所以这一档**不用另造信息** ✓，只要**别把它丢了** ✓。
+     */
+    RETRYING,
 
     /** 连不上（超时 / 拒绝 / PIN 错）。红色 ✕。 */
     FAILED,
@@ -7060,17 +7102,51 @@ data class PendingConfirm(
 data class ConnError(val key: String, val reason: String)
 
 /** 状态的中文名。**调用点要放在响应式作用域里**（见 connectionStatusRow 的注释）。 */
+/**
+ * 「连接历史」里那一行的**副标题**写什么 ✓✓（2026-09-30 抽成纯函数 ✓，有单测 ✓）。
+ *
+ * ## 为什么要有它 ✗✓
+ *
+ * 真机上用户看到的是「**连接中**」那三个字挂了很久 ✓ —— 而他没法知道
+ * 「这是第一次握手，还是已经失败四十次了」✗✓（见 [ConnStatus.RETRYING]）。
+ *
+ * ⇒ 三档要分清 ✓：
+ * · **[ConnStatus.RETRYING]** ⇒ **把原因和第几次说出来** ✓
+ *   （`AirSession` 那句 `"连接断开（$reason），重连中（第 $attempt 次）…"` **早就在写了** ✓，
+ *    只是这一行以前把它丢了 ✗）；
+ * · **码失效** ⇒ 说清下一步 ✓（这条规则本来就有 ✓，没动它 ✓）；
+ * · 其余 ⇒ [statusLabel] ✓。
+ *
+ * ⚠️ **参数全是纯值** ✗✓（一个枚举 ＋ 两个字符串 ✓）—— 不碰 `devices` ✗ ⇒ **测得了** ✓
+ *（本仓那条：行为改动必须有测试 ✓）。
+ */
+internal fun connRowSubtitle(
+    status: ConnStatus,
+    needsNewCode: Boolean,
+    liveNote: String,
+): String = when {
+    needsNewCode -> "连接码已失效，请修改后连接"
+    status == ConnStatus.RETRYING && liveNote.isNotBlank() -> liveNote
+    else -> statusLabel(status)
+}
+
 private fun statusLabel(st: ConnStatus): String = when (st) {
     ConnStatus.CONNECTED -> "已连接"
     ConnStatus.CONNECTING -> "连接中"
+    // ⭐ **说清楚是"第几次"那一档** ✗✓（2026-09-30 加 ✓）——
+    //   不能只写"连接中" ✗：用户真机上看到的就是这两个字挂了很久 ✓，
+    //   而他没法知道"这是在第一次握手，还是已经失败四十次了"✓（见 [ConnStatus.RETRYING]）。
+    ConnStatus.RETRYING -> "重试中"
     ConnStatus.FAILED -> "连接失败"
     ConnStatus.DISCONNECTED -> "已断开连接"
 }
 
-/** 状态的颜色：绿 / 蓝 / 红 / 黄。 */
+/** 状态的颜色：绿 / 蓝 / 橙 / 红 / 黄。 */
 private fun statusColor(st: ConnStatus): Color = when (st) {
     ConnStatus.CONNECTED -> Ds.Color2.success
     ConnStatus.CONNECTING -> Ds.Color2.link
+    // ⚠️ **不能用蓝**（蓝 = "一切正常、在动"✗）—— 这一档是"**出过事、还在试**" ✓
+    ConnStatus.RETRYING -> Ds.Color2.warning
     ConnStatus.FAILED -> Ds.Color2.error
     ConnStatus.DISCONNECTED -> Ds.Color2.warning
 }
@@ -7193,8 +7269,14 @@ private fun ViewContainer<*, *>.connectionStatusRow(entry: ConnEntry, ctx: Conso
                     // ⚠️ 码失效时**要说清下一步**，不能只显示「已断开连接」——
                     // 那条状态是对的，但用户照着它做不了任何事。
                     text(
-                        if (needsNewCode(entry)) "连接码已失效，请修改后连接"
-                        else statusLabel(ctx.statusOf(entry)),
+                        // ⭐ 走纯函数 ✓（三档：码失效 ✓ / 重试中带原因与第几次 ✓ / 其余 ✓）——
+                        //   见 `connRowSubtitle` 的注释：以前这一行把重试的原因丢了 ✗，
+                        //   用户只看到"连接中"三个字挂着 ✓。
+                        connRowSubtitle(
+                            status = ctx.statusOf(entry),
+                            needsNewCode = needsNewCode(entry),
+                            liveNote = ctx.liveNoteOf(entry),
+                        ),
                     )
                     fontSize(10f)
                     color(
