@@ -164,7 +164,12 @@ object AdminWindow {
         val frame = JFrame(WINDOW_TITLE)
         frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
 
-        val root = JPanel(BorderLayout(0, 10))
+        // ⚠️⚠️ **`root` 必须是 [ScrollablePanel] ✗✓**（2026-10-01 改，用户报"宽度" ✓）：
+        // 它原来是光秃秃的 `JPanel` ✓ ⇒ `JViewport` 只会把它取成 `max(首选, 视口)` ✗ ——
+        // **首选宽一旦大于视口就【直接切掉】✗**（横向条又设成了 `NEVER` ✗ ⇒ 连滚都滚不到 ✓）。
+        // 改成 `ScrollablePanel(trackWidth = true)` 之后 ✓：**宽度【永远等于视口】✓**
+        // ⇒ 内容自己换行 ✓、横向永不溢出 ✓（用户给的两个选项里选的"自适应" ✓，理由见那个类 ✓）。
+        val root = ScrollablePanel(trackWidth = true).apply { layout = BorderLayout(0, 10) }
         root.border = BorderFactory.createEmptyBorder(14, 16, 14, 16)
 
         // ⚠️⚠️ **顶部状态拆成两行** ✓✓（2026-09-25 改，用户原话 ✓：
@@ -281,7 +286,11 @@ object AdminWindow {
         // 用户原话 ✓："我觉得现在上面显示 ip 等**放到一个类似编辑框** ✓，这样的 UI 不合适 ✓。"
         // 他对 ✓：`JTextArea` 看起来**像能编辑** ✓（其实不能 ✓），而且地址挤成一坨 ✓。
         // 现在改成**一行一行** ✓：标签 + 主机 + 说明 + **复制按钮** ✓✓ —— 一眼看清、一下抄走 ✓。
-        val cardPanel = JPanel().apply {
+        // ⚠️ **卡片区也得是 [ScrollablePanel]** ✗✓（2026-10-01 改 ✓）—— 理由同上 ✓。
+        // 量出来的证据 ✓：改之前 **`cardPanel` 的【最小宽 = 789 ✗】**，
+        // 而它的视口只有 **751** ✓ ⇒ **右边 38 点被切掉 ✗**，用户看到的就是"宽度不对" ✓。
+        // （撑出 789 的元凶 ✓：`JTabbedPane` 的 `min=640` 摆在 `x=136` ⇒ `136+640=776` ✓，再加边距 ✓。）
+        val cardPanel = ScrollablePanel(trackWidth = true).apply {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             background = Color(0xF7, 0xF7, 0xF7)
         }
@@ -552,7 +561,20 @@ object AdminWindow {
                 isOpaque = false
             })
             cardPanel.revalidate()
+            // ⚠️⚠️ **把"最小宽"那层锁打开** ✗✓（2026-10-01 加，用户报"宽度" ✓）：
+            // 实测元凶**不是 `pref` 而是 `min`** ✗ —— 量出来是
+            //   `cardPanel` 的 **min = 789 宽** ✗（视口只有 751 ✓）
+            //   `JTabbedPane` 的 **min = 640 宽** ✓，摆在 `x=136` ⇒ `136+640=776` ✓
+            // ⇒ **`BoxLayout` 取子组件的 min 之和当自己的 min** ✓ ⇒ 一路顶到 789 ✗
+            // ⇒ 视口按 `NEVER` 不给横向条 ✗ ⇒ **右边 38 点被切掉、还滚不到** ✗✓。
+            //
+            // ⇒ 治法是**把宽度方向的最小值放开 ✓**（高度方向的留着 ✓ —— 那是布局要用的 ✓）：
+            //   内容本来就会换行 ✓，宽度被压窄时**换行就够** ✓，不需要一个"最小宽"✗。
+            tabs.minimumSize = java.awt.Dimension(0, tabs.minimumSize.height)
+            cardPanel.minimumSize = java.awt.Dimension(0, cardPanel.minimumSize.height)
             // 按**内容实际高度**给滚动区 ✓（+12 是标题边框的余量 ✓）
+            // ⚠️ 宽度这一项现在**只是"首次 `pack()` 用多宽"的开局值** ✓ ——
+            // 上了 [ScrollablePanel] 之后**运行时永远跟随视口** ✓，它再也切不到东西了 ✓。
             cardPanel.preferredSize = java.awt.Dimension(540, cardPanel.preferredSize.height)
             // +32：标题边框 + 一点余量 ✓（之前 +12 不够，截图里第三行被裁掉 ✗）
             // ⚠️⚠️ **必须给高度上限** ✓✓（2026-09-25 修，用户第 4 条反馈 ✓："布局不合理" ✓）——
@@ -1108,7 +1130,44 @@ object AdminWindow {
         frame.setLocationRelativeTo(null)
             frame.isVisible = true
         // 窗口起来了 ⇒ 现在刷第一次 ✓（见上面那段：**先可见、后刷新** ✗✓）
-        SwingUtilities.invokeLater { runCatching { refresh() } }
+        SwingUtilities.invokeLater {
+            runCatching { refresh() }
+            // ⚠️⚠️ **刷完必须【重新量一遍】✗✓**（2026-10-01 加，这条治用户报的第 ①② 条 ✓）。
+            //
+            // 为什么非加不可 ✗：`pack()` 在 `:1083` 就调过了 ✓，**那时内容还是空的** ✓；
+            // 而 `refresh()` 干的是【改文字 / 换图】✓ —— **Swing 里改文字【不触发 `revalidate()` ✗✓】**
+            //（老坑 ✓：只有 `add`/`remove`/`setPreferredSize` 这类结构性操作才会 ✓）。
+            // ⇒ `JViewport` 再也没重新量过 ✗ ⇒ view 停在旧尺寸 ✓。
+            //
+            // 量出来的证据 ✓（`LayoutDump` 那次 ✓）：
+            // ```
+            // 视口 783x788   view 783x788   view 的 pref=783x874
+            //                                  ↑ 差 86 点
+            // 竖向条=false   能滚到=0
+            // ```
+            // ⇒ **首选 874 和实际 788 差的那 86 点【永远滚不到】** ✗✓（用户第 ② 条 ✓），
+            //   而"能滚到 = 0" ⇒ **滚轮滚不动是必然** ✓（用户第 ① 条 ✓）——
+            //   **他报的两条，其实是【同一个根 ✗】。**
+            //
+            // ⇒ 这一句之后：`JViewport` 会把 view 重新取成 `max(pref=874, 视口=788) = 874` ✓
+            //   ⇒ 竖向条出现 ✓、`能滚到 = 86` ✓ ⇒ **滚轮也跟着活了 ✓**（Swing 的滚轮走的就是这个模型 ✓）。
+            // ⚠️⚠️ **这里是 `validate()` 而不是 `revalidate()` —— 这个字之差是量出来的** ✗✓
+            //（2026-10-01 ✓，第一次量完之后发现的 ✓）：
+            // 我原来写的是 `revalidate()` ✓，**而它是【异步】的 ✗**（丢进 `RepaintManager` 队列 ✓）
+            // ⇒ 紧跟其后的 `LayoutDump` **量到的是"布局还没跑"的那个状态** ✗✓ ——
+            // 于是数看起来**一点没变** ✓，我差点以为修没生效 ✗。
+            // **⇒ 又撞上本仓那条老规矩 ✓：「量的工具自己要先验一遍」** ✓。
+            //
+            // `validate()` 是**同步**的 ✓（当场把这一支走完 ✓）⇒ 量到的才是**用户真正看到的那个** ✓。
+            runCatching {
+                root.revalidate()
+                pageScroll.validate()
+                pageScroll.repaint()
+            }
+            // ⚠️ **转储必须排在 `refresh()` 后面** ✗✓（2026-10-01 加 ✓）：
+            // 刷之前内容是空的 ✓ ⇒ 那样量出来的几何**不代表用户看到的那个** ✗。
+            runCatching { LayoutDump.dump("创建后", home.toFile(), pageScroll) }
+        }
     }
 
     /**

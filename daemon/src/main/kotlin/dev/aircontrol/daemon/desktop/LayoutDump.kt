@@ -1,0 +1,132 @@
+package dev.aircontrol.daemon.desktop
+
+import java.awt.Component
+import java.awt.Container
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.imageio.ImageIO
+import javax.swing.JScrollPane
+import javax.swing.SwingUtilities
+
+/**
+ * ⚠️⚠️ **布局诊断：把窗口的几何量出来，并且【让窗口把自己画成 PNG】✗✓**（2026-10-01 加 ✓）。
+ *
+ * ## 为什么非有这个 ✗
+ *
+ * 用户报的是三句话 ✓：
+ * ```
+ * ① 滚动无效，只能鼠标去拖滚动条
+ * ② 滚不到底
+ * ③ 宽度：要么有横向滚动，要么自适应换行
+ * ```
+ * **⇒ 这三句全是【几何问题 ✗】** ✓ —— 而几何**猜不出来 ✗**：
+ * `BorderLayout` 的 `CENTER` 在父容器比首选还矮时会被**压到 0 甚至负数** ✓，
+ * `JScrollPane` 的 `preferredSize` **又是由内容算出来的** ✓ ——
+ * **光看代码推不出"到底滚到了哪一格"** ✗。
+ *
+ * ## 为什么是"自己画"而不是 `screencapture` ✗✓
+ *
+ * 系统截图**这次根本拿不到像素** ✗：
+ * ```
+ * $ screencapture -x -o -l227 out.png
+ * could not create image from window
+ * $ screencapture -x -o full.png      # 2940×1912，全黑
+ * ```
+ * 原因：**屏幕锁着 / 被 shield** ✓（窗口清单里有 `universalAccessAuthWarn「录屏」` ✓）。
+ * ⇒ **而 Swing 组件可以【自己 `paint` 到 `BufferedImage` ✓】** ✓ ——
+ * **那才是真正的窗口截图 ✓**，而且**不依赖录屏权限、不怕锁屏** ✓✓。
+ *
+ * ⚠️ 这条也和本仓那条老规矩对得上 ✓：**"量的工具自己要先验一遍"** ✓ ——
+ * 所以 [dump] 除了存图 ✓，**还会把每个组件的 `bounds` / `pref` / `min` / `max` 打出来 ✓**，
+ * 让"图长什么样"和"数是多少"能**互相印证** ✓（只有图没有数 ⇒ 又变回"看截图下结论"✗）。
+ *
+ * ## 怎么开 ✓
+ *
+ * ```
+ * AIRCONTROL_DIAG_LAYOUT=1            # 存到 <home>/layout-dump-<时间戳>.png
+ * AIRCONTROL_DIAG_LAYOUT=/path/x.png  # 指定路径（以 .png 结尾时按路径用）
+ * ```
+ *
+ * 默认**关着** ✓ —— 它只给排查用 ✓，平时不该产生文件 ✓。
+ */
+internal object LayoutDump {
+
+    /** 环境变量名 ✓ —— 不设就是不转储 ✓。 */
+    const val ENV = "AIRCONTROL_DIAG_LAYOUT"
+
+    /** 设了没 ✓。 */
+    fun enabled(): Boolean = !System.getenv(ENV).isNullOrBlank()
+
+    /**
+     * 转储一次 ✓ —— **必须已经在 EDT 上** ✓（外面用 [SwingUtilities.invokeLater] 包 ✓）。
+     *
+     * @param where 给日志用的名字 ✓（"创建时" / "刷新后" ✓）
+     * @param fallbackDir 没指定路径时存哪儿 ✓
+     */
+    fun dump(where: String, fallbackDir: File, root: Component) {
+        val spec = System.getenv(ENV)?.takeIf { it.isNotBlank() } ?: return
+        val out = if (spec.endsWith(".png", ignoreCase = true)) File(spec)
+        else File(fallbackDir, "layout-dump-$where.png")
+
+        println("[diag] ════════ 布局转储（$where）════════")
+        runCatching { out.parentFile?.mkdirs() }
+        printTree(root, 0)
+
+        runCatching {
+            val w = root.width.coerceAtLeast(1)
+            val h = root.height.coerceAtLeast(1)
+            val img = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+            val g = img.createGraphics()
+            try {
+                root.printAll(g)
+            } finally {
+                g.dispose()
+            }
+            ImageIO.write(img, "png", out)
+            println("[diag] 已存图：${out.absolutePath}（${w}×${h}）")
+        }.onFailure { println("[diag] ⚠️ 存图失败：$it") }
+        println("[diag] ════════ 转储结束 ════════")
+    }
+
+    /** 逐层打印 ✓ —— 只打"有意思"的层（滚动条 / 面板 / 有名字的 ✓），免得刷屏 ✓。 */
+    private fun printTree(c: Component, depth: Int) {
+        val pad = "  ".repeat(depth + 1)
+        val b = c.bounds
+        val sb = StringBuilder()
+        sb.append(pad)
+            .append(c.javaClass.simpleName)
+        (c as? javax.swing.JComponent)?.let { }
+        if (c.name != null) sb.append(" name=").append(c.name)
+        sb.append("  bounds=").append(b.x).append(',').append(b.y)
+            .append(' ').append(b.width).append('x').append(b.height)
+        val pref = c.preferredSize
+        sb.append("  pref=").append(pref.width).append('x').append(pref.height)
+        val min = c.minimumSize
+        sb.append("  min=").append(min.width).append('x').append(min.height)
+        // 可见性只有 false 才打 ✓（true 是常态 ✓）
+        if (!c.isVisible) sb.append("  ⚠️invisible")
+        println("[diag] $sb")
+
+        if (c is JScrollPane) {
+            val vp = c.viewport
+            val v = vp.view
+            println(
+                "[diag] $pad  ↳ 视口 extent=${vp.extentSize.width}x${vp.extentSize.height}" +
+                    " view=${vp.viewSize.width}x${vp.viewSize.height}" +
+                    " 竖向条=${c.verticalScrollBar.isVisible}" +
+                    " 横向条=${c.horizontalScrollBar.isVisible}" +
+                    " 能滚到=${c.verticalScrollBar.maximum - c.verticalScrollBar.visibleAmount}" +
+                    " 现在=${c.verticalScrollBar.value}",
+            )
+            if (v != null) {
+                println(
+                    "[diag] $pad  ↳ view 的 pref=${v.preferredSize.width}x${v.preferredSize.height}" +
+                        " min=${v.minimumSize.width}x${v.minimumSize.height}",
+                )
+            }
+        }
+        if (c is Container) {
+            for (child in c.components) printTree(child, depth + 1)
+        }
+    }
+}
