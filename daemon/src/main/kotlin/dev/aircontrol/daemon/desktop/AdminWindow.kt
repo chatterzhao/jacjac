@@ -964,7 +964,19 @@ object AdminWindow {
             stateDetail.text = details.joinToString("　·　")
 
             renderCard(rec?.port)
-            logArea.text = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
+            // ⚠️⚠️ **日志要先"清框线"再显示** ✗✓（2026-10-01 改，整页图上看出来的花屏 ✓）：
+            // 服务进程照终端格子打印了那张"用手机连这个"的卡片 ✓ ——
+            // 而**终端里一个汉字正好 2 格 ✓，Swing 里不是** ✗
+            //（量过 9~20 号全试 ✓，**没有一个字号能做到"中 = 2 × a"** ✗）
+            // ⇒ 卡片四周的框线在窗口里**永远对不齐** ✗✓（整页图上就是花屏 ✓）。
+            //
+            // 而卡片上那些东西（地址 / 连接码 ✓）**「连接信息」面板里已经好好显示着** ✓ ——
+            // 在日志里再印一遍是【重复 ✗】、印歪了是【花屏 ✗】。
+            // 日志该回答的是「**最近发生了什么**」✓，不是开机横幅 ✗。
+            // 清理规矩见 [LogCleanup] ✓（**保守两条 ✓：纯框线行丢掉 ✓、其余只去框线 ✓、文字一个不删 ✓**）。
+            logArea.text = LogCleanup
+                .clean(tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES).orEmpty().lines())
+                .joinToString("\n")
             // ⚠️⚠️ **会话区也要跟着刷** ✗✓（2026-10-01 加 ✓）——
             // **建了不接就是第 5 个"搬了没接上"** ✗✓：数据层（`SessionRegistry` ✓）
             // 早就算好了 ✓，接不上就等于没有 ✓。
