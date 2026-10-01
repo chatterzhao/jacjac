@@ -183,8 +183,18 @@
 }
 
 - (void)p_sendControlJSON:(NSString *)json {
-    // **发输入也在共有层** ✓（它知道连接状态 ✓、也知道怎么重试 ✓）
-    [_channel sendInputJson:json ?: @""];
+    // **发输入也在共有层** ✓（它知道连接状态 ✓、也知道怎么重试 ✓）。
+    //
+    // ⚠️ **这里加一行 NSLog** ✗✓（2026-09-30 加 ✓，纯诊断 ✓）：
+    // 为啥非加不可 ✗ —— 共有层那边的诊断走的是 Kotlin 的 `println` ✓，
+    // 而**实测 Kotlin/Native 的 `println` 不上 iOS 统一日志** ✗✓（`[acp]` 一条都捞不到 ✓）⇒
+    // **"报文到底发出去没有"在 Client客户端 这侧是【不可观测】的** ✗。
+    // 这一行补上那个洞 ✓（它是 `p_sendControlJSON`，每一种输入都必经此处 ✓）。
+    BOOL ok = [_channel sendInputJson:json ?: @""];
+    NSLog(@"[AirControl] AirScreen 发输入（通道%@）：%@ ← %@",
+          _channel == nil ? @"【没有】✗" : @"在 ✓",
+          ok ? @"已入队 ✓" : @"【没入队】✗",
+          json ?: @"");
 }
 
 - (void)p_onTap:(UITapGestureRecognizer *)g {
@@ -398,7 +408,16 @@
     // **连接身份 ＝ 地址 ＋ 凭据** ✓ —— 这个判断也在共有层（`ScreenChannel.identity` ✓），
     // 这里只负责"要不要新建一个通道" ✓。
     NSString *key = [NSString stringWithFormat:@"%@:%ld|pin=%@|token=%@", _host, (long)_port, _pin ?: @"", _token ?: @""];
-    if ([key isEqualToString:_connectionKey] && _channel != nil) return;
+    if ([key isEqualToString:_connectionKey] && _channel != nil) {
+        // ⭐ **复用** ✓（2026-09-30 加日志 ✓）—— 这条能回答"到底有没有开出第二条通道" ✗✓
+        //   （真机上出现过 `/screen attach` 两条、收到能力两次 ✓，而"报文写进哪条"靠读代码推不出来 ✓）。
+        NSLog(@"[AirControl] AirScreen 通道复用（key=%@）✓", key);
+        return;
+    }
+    if (_channel != nil) {
+        // ⭐ **换通道** ✓ —— 只在【身份变了】时才走到这儿 ✓（键里含 pin 与 token ✓）
+        NSLog(@"[AirControl] AirScreen 换通道：key %@ → %@ ✓（旧的先关 ✓）", _connectionKey, key);
+    }
     [_channel disconnect];
     _connectionKey = key;
 
@@ -461,6 +480,8 @@
                                                            port:(int32_t)_port]];
                 }
             }];
+    NSLog(@"[AirControl] AirScreen 新通道已建（凭据：%@）✓",
+          _token.length ? @"令牌" : @"一次性码");
     [_channel connect];
 }
 

@@ -60,6 +60,11 @@ class ScreenChannel(
 
     enum class ScreenChannelStatus { CONNECTING, CONNECTED, DISCONNECTED }
 
+    private companion object {
+        /** 通道实例计数器 ✓（诊断用 ✓，见 [instance] 的注释 ✓）。 */
+        var instances = 0
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
     @Volatile private var ws: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession? = null
@@ -67,9 +72,39 @@ class ScreenChannel(
     /** **连接身份 ＝ 地址 ＋ 凭据** ✓✓（只比地址是不够的 ✗ —— 见 [ScreenChannel] 的由来 ✓）。 */
     private val identity: String get() = "$host:$port|pin=$pin|token=$token"
 
-    /** 幂等 ✓：同一身份重复调不会重开 ✓；**身份变了会断开重连** ✓。 */
+    /**
+     * **这条通道的实例号** ✓✓（2026-09-30 加 ✓，纯诊断 ✓）。
+     *
+     * 为什么需要它 ✗：真机上出现过「**`/screen attach` 两条、收到能力两次**」✓，
+     * 而"报文到底写进了哪一条"**靠读代码推不出来** ✗✓ —— 只能让每条通道自报家门 ✓。
+     * 它就是那个"数一数到底活着几条"的判据 ✓（同 `hitTest` 之于触摸 ✓）。
+     */
+    private val instance: Int = ++instances
+
+    /** 正在运行的 [connect] 记下的身份 ✓ —— **用来判断"身份变了没"** ✓。 */
+    private var liveIdentity: String? = null
+
+    /**
+     * 幂等 ✓：**同一身份**重复调不会重开 ✓；**身份变了会断开重连** ✓。
+     *
+     * ⚠️⚠️ **这句话原来只是文档** ✗✓（2026-09-30 修 ✓）：
+     * 原来只有 `if (job?.isActive == true) return` ✗ —— **它根本没看 [identity]** ✓，
+     * 而 `identity` 那个属性**全文件没人用过** ✓✓ ⇒ **"身份变了会重连"从来没发生过** ✗。
+     *
+     * **为什么这句非兑现不可** ✗：配对那一瞬间令牌才到 ✓ ⇒ 身份**必然变化** ✓ ⇒
+     * 若这里不重连，那条通道就**一直拿着一次性码** ✓（它已经被 `/ws` 用掉了 ✓）⇒
+     * 画面永远不来 ✓ —— 而这正是"配对成功后屏幕还是黑的"那条 ✓。
+     */
     fun connect() {
-        if (job?.isActive == true) return
+        val want = identity
+        if (job?.isActive == true) {
+            if (liveIdentity == want) return                 // 同一身份，真的幂等 ✓
+            // 身份变了 ⇒ **断开重连** ✓（而不是"当没听见" ✗）
+            println("[acp] /screen 通道#$instance 身份变了（凭据换过）⇒ 重连 ✓")
+            disconnect()
+        }
+        liveIdentity = want
+        println("[acp] /screen 通道#$instance 连（$host:$port 凭据=${if (token.isNotEmpty()) "令牌" else "一次性码"}）✓")
         job = scope.launch { runLoop() }
     }
 
@@ -77,6 +112,8 @@ class ScreenChannel(
         job?.cancel()
         job = null
         ws = null
+        liveIdentity = null
+        println("[acp] /screen 通道#$instance 已断开 ✓（同时活着的还有几条？见其它通道的日志 ✓）")
         onStatus(ScreenChannelStatus.DISCONNECTED)
     }
 
