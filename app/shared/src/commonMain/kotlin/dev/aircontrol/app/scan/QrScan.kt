@@ -33,6 +33,23 @@ import kotlin.concurrent.Volatile
  * Application context ✗（见本文件顶上 `ScanBridge` 那段同样的理由 ✓）。
  * **⇒ 这是平台限制，不是我们发明的抽象** ✓ —— 和 [ScanBridge] 是同一个模式 ✓。
  *
+ * ## ⚠️⚠️ 但"约束真实"≠"机制正确" ✗✓（2026-10-01 第二版订正 ✓）
+ *
+ * **上面那句"不是我们发明的抽象"【只对了一半】✗** ——
+ * 读官方的 `kuikly-architecture` skill 第四节才知道，**它点名的正是这座桥** ✓：
+ *
+ * > `object XxxBridge { var launcher: (() -> Unit)? }` ＋ 宿主手动注册 ✗
+ * > **没有 `moduleName` 那种契约** ✗ ⇒ **宿主漏注册就【静默无效】** ✗✓
+ * > **官方的做法：Module** ✓
+ *
+ * **理由不是"`Activity` 不真实"** ✗（那是真的 ✓）——
+ * 而是**这种写法没有契约 ✓，漏注册不报错不崩、什么都不说 ✗**。
+ * **⇒ 下面那条"iOS 从未注册"就是这个口子的活证据 ✓。**
+ *
+ * ⇒ **正确归宿是【把它拆掉 ✗】**（Android 也走官方机制 ✓），
+ * **不是"给 iOS 补注册"** ✗ —— 那是一件事的两半，别混 ✓。
+ * 详见 `docs/architecture.md` 的「那 `NotifyBridge` 还留着」那一节 ✓。
+ *
  * ## ⚠️ iOS 【不走这条路】✗✓（2026-10-01 核实 ✓）
  *
  * iOS 那边 `UNUserNotificationCenter.requestAuthorization` **不需要 Activity** ✓

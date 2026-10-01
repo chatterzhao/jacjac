@@ -615,9 +615,49 @@ app/shared/src/iosMain/.../scan/QrScan.ios.kt:49-54
 
 #### 那 `NotifyBridge` 还留着，算不算"自创的桥" ✗？
 
-**不算** ✓ —— **它和 `ScanBridge` 是同一个模式 ✓，而且 Android 上【非这样不可】** ✓：
-`requestPermissions` **要一个 `Activity`** ✓，而 Kuikly 页面回调只拿得到 Application context ✗
-（`QrScan.kt:14-25` 早就写着这条 ✓）。**⇒ 那是平台限制，不是我们发明的抽象** ✓。
+> ⚠️ **2026-10-01 第二版订正** ✗✓ —— **下面原来写的是"不算"✗，那是个跳步 ✗**。
+> 当时**只读了代码注释 ✓、没读官方的 `kuikly-architecture` skill ✗**；
+> 读了才知道 **skill 第四节【正是拿这座桥点的名 ✓】**。原文保留在底下 ✓，订正在更底下 ✓。
+
+**（原判断，只对了一半 ✗）**：**不算** ✓ —— **它和 `ScanBridge` 是同一个模式 ✓，
+而且 Android 上【非这样不可】** ✓：`requestPermissions` **要一个 `Activity`** ✓，
+而 Kuikly 页面回调只拿得到 Application context ✗（`QrScan.kt:14-25` 早就写着这条 ✓）。
+**⇒ 那是平台限制，不是我们发明的抽象** ✓。
+
+##### 跳在哪 ✗
+
+**「Android 要 `Activity`」是真的 ✓**（这半句没错 ✓）——
+**但"所以这座桥是对的"是跳步 ✗**：**约束真实 ✗≠ 机制正确 ✓**。
+skill 第四节点名的**正是这座桥 ✓**，**理由不是"`Activity` 不真实"** ✗，而是：
+
+> `object XxxBridge { var launcher: (() -> Unit)? }` ＋ 宿主手动注册 ✗
+> **没有 `moduleName` 那种契约** ✗ ⇒ **宿主漏注册就【静默无效】** ✗✓
+> （实测：**iOS 侧从未注册** `ScanBridge` / `NotifyBridge` / `ImageBridge`
+> ⇒ iOS 上扫码 / 选图 / 通知权限 **全是空操作** ✗）
+> **官方的做法：Module** ✓
+
+**⇒ 而"iOS 从未注册"那次【就是这条判据的活证据 ✓】** ——
+**同一节里我刚拿它证明了"iOS 那半确实出过事" ✓，转头却说"这座桥不算偏离"✗ —— 自相矛盾 ✓。**
+
+##### 那正确的话该怎么说 ✓
+
+**拆成两件事 ✓**（**原来混成一件了 ✗**）：
+
+| # | 事情 | 结论 |
+|---|---|---|
+| **①** | **iOS 的通知权限没请求** | ✅ **已修 ✓**（`052dd0cb` ✓，就地做在 `QrScan.ios.kt` ✓） |
+| **②** | **`NotifyBridge` 这座桥本身** | ⚠️ **仍欠一笔 ✓ —— 该【拆 ✗】，不是"给 iOS 补注册"✗** |
+
+**① 为什么算修好了 ✓**：`requestAuthorizationWithOptions` **含 UIKit ✓** ⇒
+**它就【该】待在 `iosMain` ✓**；而"什么时候问"（`askNotificationPermissionIfNeeded` ✓）
+**不含平台类型 ⇒ 在 `commonMain` ✓**。**分工是对的 ✓** ——
+而且它**不是** skill 骂的那种"纯转发 ✗"（**平台侧只写一句 `XxxBridge.start()`** ✗）
+⇒ **那条偏离它不符合 ✓**。
+
+**② 为什么还欠 ✓**：桥现在只剩 Android 用 ✓，
+**而它当初存在的理由（"iOS 也要 `Activity`"）已经不成立 ✓** ⇒
+**留着它就是留着一个"漏注册即静默无效"的口子 ✗** ——
+**官方归宿是 Module**（`moduleName` 全端一致 ✓，**注册是契约的一部分 ✓**）。
 
 ⚠️ **但它现在【只剩 Android 用】** ✓（全仓 `NotifyBridge.ask = …` 只有 `KuiklyRenderActivity.kt:275` 一处 ✓，
 `NotifyBridge.ask()` 只有 `QrScan.android.kt:20` 一处 ✓）—— **iOS 那一半已经不走它了** ✓。
