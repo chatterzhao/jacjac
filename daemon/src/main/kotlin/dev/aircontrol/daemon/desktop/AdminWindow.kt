@@ -164,6 +164,12 @@ object AdminWindow {
         val frame = JFrame(WINDOW_TITLE)
         frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
 
+        // ⚠️ **「终端会话」那一区** ✓（2026-10-01 加 ✓）—— 声明在这儿是因为
+        // 布局代码（下面不远 ✓）就要把它挂上去 ✓，而 `refresh()`（更下面 ✓）要用它刷新 ✓
+        // ⇒ **必须先声明** ✗✓（Kotlin 的局部变量不能先用后声明 ✓）。
+        // 初值 null ✓：真正 new 出来是在布局那一段 ✓。
+        var sessions: SessionPanel? = null
+
         // ⚠️⚠️ **`root` 必须是 [ScrollablePanel] ✗✓**（2026-10-01 改，用户报"宽度" ✓）：
         // 它原来是光秃秃的 `JPanel` ✓ ⇒ `JViewport` 只会把它取成 `max(首选, 视口)` ✗ ——
         // **首选宽一旦大于视口就【直接切掉】✗**（横向条又设成了 `NEVER` ✗ ⇒ 连滚都滚不到 ✓）。
@@ -297,7 +303,17 @@ object AdminWindow {
         // 原来 `GridLayout(2,1)` 是**各占一半** ✗ → 卡片（就五六行 ✓）被拉得空荡荡 ✓、
         // 日志（真正要看的 ✓）反而只有半屏 ✓ —— 比例完全反了 ✓。
         // 现在：卡片按**内容高度**给 ✓、日志吃掉剩下的全部 ✓✓。
-        val mid = JPanel(BorderLayout(0, 8))
+        // ⚠️⚠️ **三段改成【竖着码】✗✓**（2026-10-01 改，为「终端会话」那一区让位 ✓）：
+        // 原来是 `BorderLayout`（卡片 NORTH ✓、日志 CENTER ✓）✗ ——
+        // 只装得下**两个** ✓，而会话区是**第三个** ✗。
+        //
+        // ⚠️ 而且这里**必须"各自按内容高"** ✓，不能用 `BorderLayout` ✗：
+        // `CENTER` 会把最后那个拉满剩下所有空间 ✓ ⇒ 整页高度**不再等于内容之和** ✗，
+        // 而整页滚动**正是靠这个和** ✓（`view` 一高，`JViewport` 才知道该滚多少 ✓）。
+        // ⇒ 竖着码、每段自撑 ✓ ⇒ **谁高谁低由内容说话 ✓**。
+        val mid = JPanel().apply {
+            layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+        }
         // ⚠️⚠️ **卡片不再是"像输入框"的文本区了** ✓✓（2026-09-25 改，用户要求③ ✓）。
         //
         // 用户原话 ✓："我觉得现在上面显示 ip 等**放到一个类似编辑框** ✓，这样的 UI 不合适 ✓。"
@@ -341,7 +357,14 @@ object AdminWindow {
         // ⇒ 治法是**把内层去掉** ✓：**整页只留一个滚动条 ✓**，鼠标在哪都滚它 ✓。
         // ⚠️ 能这么改的前提是**内容必须"有界"** ✓（不然内层没了就得靠页面无限长 ✗）：
         // 卡片高度**按内容算** ✓（见 [renderCard] ✓）、日志**只留最后 $LOG_TAIL_LINES 行** ✓ —— **两个都有界 ✓**。
-        mid.add(cardPanel, BorderLayout.NORTH)
+        mid.add(cardPanel)
+        // ⚠️⚠️ **「终端会话」那一区 ✗✓**（2026-10-01 加 ✓）——
+        // 补的是 `docs/roadmap.md` 第 280 条那半：**"Server服务端只是管理"** ✓。
+        // ⚠️ **它一加进来，布局就得重排 ✓**：所以上面 `mid` 从 `BorderLayout` 改成了竖着码 ✓
+        //（两个格装不下三段 ✓）。**先排好版再往里塞 ✗** —— 这一区的宽度需求
+        //（会话名 ＋ 命令 ＋ 两个按钮 ✓）从一开始就参与了这一版布局 ✓。
+        val sessionPanel = SessionPanel(home).also { sessions = it }
+        mid.add(sessionPanel.component)
         // ⚠️⚠️ **日志也不再套滚动条** ✗✓（同上 ✓）——
         // 它以前那个 `preferredSize = Dimension(560, 190)` ✗ 正是"内层自己滚"的产物 ✓。
         // 现在改成**由行数自撑** ✓（`logArea.rows = LOG_TAIL_LINES` ✓，见上面 ✓）
@@ -350,7 +373,7 @@ object AdminWindow {
             border = BorderFactory.createTitledBorder("运行日志（最近 $LOG_TAIL_LINES 条）")
             add(logArea, BorderLayout.CENTER)
         }
-        mid.add(logPanel, BorderLayout.CENTER)
+        mid.add(logPanel)
         root.add(mid, BorderLayout.CENTER)
 
         // 能力位（屏幕控制 / 文字输入 ✓）—— 由**服务**写进 input.txt ✓，窗口只读 ✓。
@@ -942,6 +965,10 @@ object AdminWindow {
 
             renderCard(rec?.port)
             logArea.text = tail(DesktopAdmin.serviceLog(home), LOG_TAIL_LINES)
+            // ⚠️⚠️ **会话区也要跟着刷** ✗✓（2026-10-01 加 ✓）——
+            // **建了不接就是第 5 个"搬了没接上"** ✗✓：数据层（`SessionRegistry` ✓）
+            // 早就算好了 ✓，接不上就等于没有 ✓。
+            runCatching { sessions?.refresh() }
 
             // 连接码的状态得**问Server服务端** ✓（窗口是另一个进程 ✓，见 codePanel 的注释 ✓）。
             // ⚠️ 放**后台线程** ✓：本地调用正常几毫秒 ✓，但Server服务端没起来时 connectTimeout 是 1.5 秒 ✗ ——
