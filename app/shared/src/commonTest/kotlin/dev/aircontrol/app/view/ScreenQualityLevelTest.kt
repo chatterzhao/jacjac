@@ -121,4 +121,55 @@ class ScreenQualityLevelTest {
         assertEquals(ScreenQualityLevel.THRIFTY, ScreenQualityLevel.fromWire("nonsense"))
         assertEquals(ScreenQualityLevel.SMOOTH, ScreenQualityLevel.fromWire("  SMOOTH  "))
     }
+
+    /**
+     * ⭐⭐ **省流与流畅必须【看得出来】** ✓✓（2026-10-01 加 ✓ —— 真机上量完之后才写的 ✓）。
+     *
+     * ## 守的是什么 ✗✓
+     *
+     * **实测**：真机上画面那块只有 **534 个设备像素宽** ✓。
+     * 而**源宽度大于它，就一律被缩小** ✓ ⇒ **缩下来一样清楚** ✗✓ ——
+     * 用户切档时**看不出任何区别** ✓（**他的原话就是"看着没有变化"** ✓）。
+     *
+     * ⚠️ **这个常数是有出处的** ✗✓：`534` 来自真机截图（1080 宽的手机、左右分屏 ✓）
+     * —— **换机型会变** ✓，所以它是个**经验值**而非常量 ✓；
+     * 但它足以钉住**最有价值的那条**：**省流/流畅不能还在超采样** ✓。
+     */
+    @Test
+    fun `省流与流畅要真的看得出软`() {
+        // 真机实测：画面那块 534 个设备像素宽（1080 宽手机、左右分屏 ✓）。
+        // ⚠️ 换机型会变 ⇒ 这是经验值 ✓，但它足以钉住最有价值的那条 ✓。
+        val pane = 534
+        // ⚠️ **"不超采样"不够** ✗✓ —— 480 只放大 1.11 倍 ⇒ 仍然几乎看不出 ✓。
+        //   要肉眼可见，放大倍数得 ≥ 1.3 ✓（1.34 / 1.91 实测观感确实不同 ✓）。
+        val visibleUpscale = 1.3
+        for (level in listOf(ScreenQualityLevel.THRIFTY, ScreenQualityLevel.SMOOTH)) {
+            val w = level.levers().maxWidth
+            assertTrue(
+                w < pane,
+                "${level.label()} 的 maxWidth=$w ≥ 面板 $pane ⇒ 还在超采样 ⇒ 看不出任何区别 ✗",
+            )
+            val upscale = pane.toDouble() / w
+            assertTrue(
+                upscale >= visibleUpscale,
+                "${level.label()} 只放大 ${"%.2f".format(upscale)} 倍（<$visibleUpscale）⇒ " +
+                    "**仍然看不出软** ✗ —— 实测 640/800 就是这么栽的 ✓",
+            )
+        }
+        // 原画反过来：**要缩下去**才叫不人为限制 ✓
+        assertTrue(
+            ScreenQualityLevel.ORIGINAL.levers().maxWidth > pane,
+            "原画的 maxWidth 不该小于面板宽 ⇒ 那就成了「限制」 ✗",
+        )
+    }
+
+    /** **三档的分辨率要互相拉开** ✓ —— 挨太近的档，用户切了也会觉得"没变" ✗。 */
+    @Test
+    fun `三档分辨率互相拉开`() {
+        val o = ScreenQualityLevel.ORIGINAL.levers().maxWidth
+        val t = ScreenQualityLevel.THRIFTY.levers().maxWidth
+        val s = ScreenQualityLevel.SMOOTH.levers().maxWidth
+        assertTrue(o > t && t > s, "三档分辨率必须严格递减：原画 $o / 省流 $t / 流畅 $s ✗")
+        assertTrue(t * 2 <= o, "省流 $t 还不到原画 $o 的一半 ⇒ 差得不够明显 ✗")
+    }
 }

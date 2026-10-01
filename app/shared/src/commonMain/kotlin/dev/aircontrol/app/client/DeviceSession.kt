@@ -462,7 +462,20 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             nextUpload()
         }
         session.onScreenStats = onPage3 { fps, quality, sendMs ->
-            val text = dev.aircontrol.app.view.screenStatusText(fps, quality, sendMs)
+            // ⚠️⚠️ **档位名要单独取** ✗✓（2026-10-01 修 ✓，实测抓到的真 bug ✓）：
+            //   `quality` 是**服务端实际在用的 q** ✓，而**「省流」和「流畅」发的都是 `q=low`** ✓
+            //   ⇒ 光看它，那行字在两档下**长得一模一样** ✓ ——
+            //   **实测**：切到「流畅」，顶栏却写「省流…」✓ ⇒ **用户会以为点错了** ✗。
+            //   ⇒ **档位名从持久化那份读** ✓（**只有客户端知道用户点了哪个** ✓），
+            //     `quality` 留着判"是不是被服务端自动降了" ✓。
+            val savedLevel = dev.aircontrol.app.store.loadString(
+                dev.aircontrol.app.store.FLAG_SCREEN_QUALITY,
+                "",
+            )
+            val levelLabel = savedLevel
+                .takeIf { it.isNotBlank() }
+                ?.let { dev.aircontrol.app.view.ScreenQualityLevel.fromWire(it).label() }
+            val text = dev.aircontrol.app.view.screenStatusText(fps, quality, sendMs, levelLabel)
             if (text != screenStatus) {
                 screenStatus = text
                 changed()

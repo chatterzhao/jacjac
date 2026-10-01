@@ -12,9 +12,26 @@ package dev.aircontrol.app.view
  *
  * 判据：`ScreenStatusTextTest` ✓（纯函数 ✓）。
  */
-fun screenStatusText(fps: Int, quality: String, sendMs: Int): String {
+fun screenStatusText(
+    fps: Int,
+    quality: String,
+    sendMs: Int,
+    /**
+     * **用户选的那一档叫什么** ✓✓（2026-10-01 加 ✓ —— 修一个真 bug ✓）。
+     *
+     * ⚠️ **为什么不能只看 [quality]** ✗✓：`quality` 是**服务端实际在用的 q** ✓，
+     * 而**「省流」和「流畅」发的都是 `q=low`** ✓ ⇒ 两档在那一行里**长得一模一样** ✗✓ ——
+     * **实测**：切到「流畅」，顶栏却写「省流…」✓ ⇒ **用户会以为点错了** ✗。
+     *
+     * ⇒ **档位名从这一侧来** ✓（只有客户端知道用户点了哪个 ✓），
+     * **[quality] 留着判"是不是被服务端自动降了"** ✓（**那件事只有服务端知道** ✓）。
+     *
+     * 传 `null` = 不知道档位 ✓（老调用方 ✓）⇒ 退回按 [quality] 猜 ✓（**行为与加它之前一致** ✓）。
+     */
+    levelLabel: String? = null,
+): String {
     if (fps <= 0) return ""
-    val q = when (quality) {
+    val q = levelLabel ?: when (quality) {
         "low" -> "省流量画质"
         "high" -> "高画质"
         else -> "标准画质"
