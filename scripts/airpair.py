@@ -166,8 +166,8 @@ def main():
     # **可服务端会把这次连接当成"已认证"** ✓ ⇒ **根本不走配对** ✗
     # ⇒ 不建 `devices.tsv` ✗、不发 `Paired` ✗ ⇒ **白连一场** ✓。
     # ⇒ **码必须放进 `hello`** ✓ —— 那才是"请求配对"那条路 ✓。
-    s, buf = connect(host, port, "/screen")
-    print(f"  ✓ 已连上 ws://{host}:{port}/screen（**故意不带 ?pin=** ✓，码走 hello ✓）")
+    s, buf = connect(host, port, "/ws")
+    print(f"  ✓ 已连上 ws://{host}:{port}/ws（**故意不带 ?pin=** ✓，码走 hello ✓）")
 
     hello = json.dumps(
         {
