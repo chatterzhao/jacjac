@@ -709,8 +709,48 @@ public class com.tencent.kuikly.core.pager.Pager {
 }
 ```
 
-**⇒ 同一个类名 ✓、同一个包 ✓、方法都在 ✓ —— 而 `commonMain` 编译时说【没这两个名字** ✗**】。
-⇒ 只能说明【common 那份制品里没有它们** ✗**】**（Android 那份有 ✓）。
+**⇒ 同一个类名 ✓、同一个包 ✓、方法都在 ✓ —— 而 `commonMain` 编译时说【没这两个名字** ✗**】。**
+
+### ⚠️⚠️ **当天晚些又量了一轮，上面那句【我推错了** ✗✓**】**
+
+**写了个一次性探针** ✓（`@Suppress("unused")` 的一个函数 ✓，问完就删 ✓），
+把三种写法一次全写出来 ✓，**让编译器说哪个能过** ✓：
+
+```kotlin
+internal fun probe(pager: Pager) {
+    val a: Module? = pager.acquireModule("KRNotifyModule")   // ✅ 过 ✓
+    val b: Module? = pager.getModule("KRNotifyModule")       // ✅ 过 ✓
+    val c: Module? = pager.acquireModule<Module>("…")        // ✅ 过 ✓
+}
+```
+
+**⇒ ⇒ 【`acquireModule` 是能用的 ✓】—— 我上一轮那句"common 制品里没有它们"✗ 【是错的 ✗】。**
+
+**⇒ 那真正卡在哪 ✗？**放进真代码里，报错一步一步在变 ✓：
+
+| 写法 | 结果 |
+|---|---|
+| `acquireModule<NotifyModule>(NAME)`（裸调 ✓） | ✗ `Unresolved reference` |
+| `this.acquireModule<…>(…)` | ✗ `Unresolved reference` |
+| `this@ConsolePage.acquireModule<…>(…)` | ✗ `Unresolved label` |
+| `val self = this; self.acquireModule<…>(…)` | ✗ `Unresolved reference` |
+| `val self: Pager = this; self.acquireModule<…>(…)` | ✗ **`Initializer type mismatch: expected Pager, actual ConsolePage`** |
+
+**⇒ 最后那一行【最要紧** ✓**】**：**全仓只有一个 `Pager`** ✓（`com.tencent.kuikly.core.pager.Pager` ✓），
+**而编译器说 `ConsolePage` 与它不兼容** ✗ —— **那是不该发生的** ✓。
+
+**⇒ 所以问题【不在 API 有没有** ✓**、也不在接收者怎么写** ✗**】，
+**在【KMP 源集／制品这一层** ✗**】** —— **`ConsolePage` 看得见的那个 `Pager`，
+和探针看得见的那个，不是同一个声明** ✓。
+
+### 所以下一步该查什么 ✓（**别再从头摸一遍** ✗）
+
+1. **`ConsolePage` 是 `@Page("console")` ＋ KSP 处理的** ✓ ——
+   **KSP 生成的东西会不会让 `Pager` 解析到另一份** ✗（`core-ksp` ✓）？
+2. **`core` 那份是 klib** ✓ —— **要用 klib 的工具看它暴露了什么** ✓，
+   **不是 `javap`** ✗（**我看的是 `core-android` 那份 ✓**，那只能说明 Android 有 ✓）。
+3. **五座桥在那之前【先按原样用着** ✓**】** —— **改一半留一半比不改更糟** ✗
+   （**那正是本仓"两条路并存"的老病** ✓）。
 
 ### 这意味着什么 ✓
 
