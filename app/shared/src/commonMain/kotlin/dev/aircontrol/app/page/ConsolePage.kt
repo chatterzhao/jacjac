@@ -86,10 +86,12 @@ import dev.aircontrol.app.store.saveDeviceToken
 import dev.aircontrol.app.store.loadFlag
 import dev.aircontrol.app.store.saveFlag
 import dev.aircontrol.app.store.FLAG_SCREEN_CURSOR
+import dev.aircontrol.app.store.FLAG_SCREEN_FILL
 import dev.aircontrol.app.store.FLAG_SCREEN_THRIFT
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
 import dev.aircontrol.app.view.AirScreen
+import dev.aircontrol.app.view.ScreenFit
 import dev.aircontrol.app.view.AirScreenView
 import dev.aircontrol.app.view.DotState
 import dev.aircontrol.app.view.StatusDot
@@ -1097,6 +1099,19 @@ internal class ConsolePage : Pager() {
                             ) {
                                 ctx.screenThrift = !ctx.screenThrift
                                 saveFlag(FLAG_SCREEN_THRIFT, ctx.screenThrift)
+                            }
+                        }
+                        // ⭐ 和"省流量"一样**只在看屏幕时出现** ✓（它说的也是屏幕 ✓）。
+                        //   ⚠️ 叫「铺满屏幕」而不是"填充"/"FILL" ✗ —— 用户要的是**一眼知道按下去会怎样** ✓。
+                        vif({ ctx.showScreen }) {
+                            toggleChip(
+                                "铺满屏幕",
+                                active = { ctx.screenFill },
+                                activeBg = ACCENT_SCREEN,
+                            ) {
+                                ctx.screenFill = !ctx.screenFill
+                                saveFlag(FLAG_SCREEN_FILL, ctx.screenFill)
+                                ctx.controlsOpen = false
                             }
                         }
                         toggleChip(
@@ -2119,6 +2134,28 @@ internal class ConsoleCtx(private val pagerId: String) {
      * **持久化**：这是个"我在外面"的长期偏好，不该每次开 App 都重设。
      */
     var screenThrift by observable(loadFlag(FLAG_SCREEN_THRIFT))
+
+    /**
+     * ⭐ **画面放大到铺满**（而不是缩到装得下）✓✓（2026-09-30 加 ✓ —— 治"点不动" ✓）。
+     *
+     * ## 为什么需要它 ✗✓
+     *
+     * 实测（真机 ✓）：**控件 183×361（竖窄条），远端 1280×832（横屏）** ⇒
+     * "缩到装得下"只让画面占 **33% 高度** ✓ ⇒ **剩下 67% 是留白** ✗
+     * ⇒ 那里面点一下**算不出坐标** ⇒ 一律不发 ✓ ⇒ **用户的原话是"点不动"** ✓✓。
+     *
+     * ⚠️ **留白里不发本身是对的** ✓（"宁可不发，也不要在人家桌面上乱点" ✓）——
+     * **缺的是让用户能换一种放法** ✗✓。打开这一档，**画面铺满、没有留白 ⇒ 点点都有坐标** ✓。
+     *
+     * ## 代价（要如实说 ✓）
+     *
+     * **铺满 = 放大后超出部分被裁掉** ✗ ⇒ **画面看不全** ✓。
+     * ⚠️ **配套的"滚动看边角"还没做** ✗（见 `docs/architecture.md` 那节 ✓）——
+     * 所以这一档现在是"**看得少、但点得着**" ✓，与"**看得全、但边角点不着**"各有所长 ✓。
+     *
+     * **持久化** ✓：和 [screenThrift] 一样是长期偏好 ✓（**竖屏手机看横屏远端是常态** ✓）。
+     */
+    var screenFill by observable(loadFlag(FLAG_SCREEN_FILL))
 
     /**
      * ⭐ **屏幕输入模式** ✓✓（2026-09-26 加）：false = 触摸（点哪点哪 ✓）、true = 光标（手指当触控板 ✓）。
@@ -5122,6 +5159,9 @@ private fun ViewContainer<*, *>.screenView(ctx: ConsoleCtx, gapRight: Boolean, t
             // 同终端那处：必须走 ctx.tokenFor（订阅"令牌版本号" ✓）——
             // 否则令牌**后来才到**时这条通道不会改用令牌重连 ✗（屏幕一片空白 ✓）。
             token(ctx.tokenFor(ctx.activeHost, ctx.activePort))
+            // ⭐ **画面怎么放** ✓✓（治"点不动" ✓，见 `screenFill` 的注释 ✓）。
+            //   ⚠️ 走**既有的属性链** ✓（和 maxWidth/maxFps 一样 ✓），不另开通道 ✗。
+            fit(if (ctx.screenFill) ScreenFit.FILL else ScreenFit.FIT)
             if (thrift) {
                 // 省流量：三个杠杆一起收 ——
                 // **面积**降到 1/4、**帧率**降到 1/5、**画质**降到 low（实测同一张图

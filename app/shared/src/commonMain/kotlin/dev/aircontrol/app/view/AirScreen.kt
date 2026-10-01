@@ -179,6 +179,18 @@ class AirScreenAttr : Attr() {
         "quality" with value
         return this
     }
+
+    /**
+     * ⭐ **画面怎么放进控件** ✓✓（2026-09-30 加 ✓ —— 治"点不动" ✓，见 [ScreenFit]）。
+     *
+     * 走的是**既有的属性链** ✓（和 `maxFps` / `quality` 一模一样 ✓）——
+     * **不另开一条通道** ✗（那样等于又多一份要同步的东西 ✓）。
+     * ⚠️ 取值用 [ScreenFit.wire] ✓，**两端不许自己写字面量** ✗（见它的注释 ✓）。
+     */
+    fun fit(value: ScreenFit): AirScreenAttr {
+        "fit" with value.wire()
+        return this
+    }
 }
 
 /** 屏幕事件：连接状态（画面尺寸也走这条，便于界面显示当前分辨率）。 */

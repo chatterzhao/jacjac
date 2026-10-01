@@ -46,6 +46,31 @@ enum class ScreenFit {
 
     /** 放大到铺满 ✓（**等比、居中、超出裁掉** ✓）。**没有留白 ⇒ 点点都有坐标** ✓✓。 */
     FILL,
+    ;
+
+    /**
+     * **传给原生视图的那个字符串** ✓✓（2026-09-30 加 ✓）。
+     *
+     * ⚠️ **为什么用字符串而不是序号** ✗✓：两端各有一份"认键"的代码 ✓
+     *（iOS 的 `hrv_setPropWithKey` ✓、Android 的 `setProp` ✓）——
+     * **序号会在两端各错一次** ✗，而**字符串自解释、日志里也看得见** ✓。
+     *
+     * ⚠️ **键名与取值必须是"一处定义、三处引用"** ✗✓ ——
+     * 这条链是 Kuikly → 原生 → 坐标换算 ✓，**写歪一个字母的表现是"某一档静默失效"** ✗✓
+     *（**没有报错** ✗）⇒ 所以取值只许从这里来 ✓，**两端不许自己写字面量** ✓。
+     */
+    fun wire(): String = when (this) {
+        FIT -> "fit"
+        FILL -> "fill"
+    }
+
+    companion object {
+        /** 从原生侧回的字符串还原 ✓；**认不出就当 [FIT]** ✓（保守：与老行为一致 ✓）。 */
+        fun fromWire(s: String): ScreenFit = when (s.trim().lowercase()) {
+            "fill" -> FILL
+            else -> FIT
+        }
+    }
 }
 object ScreenTap {
 

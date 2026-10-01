@@ -231,6 +231,14 @@ const val FLAG_SCREEN_THRIFT: String = "screen-thrift"
 const val FLAG_SCREEN_CURSOR: String = "screen_cursor_mode"
 
 /**
+ * ⭐ **画面放大到铺满**（而不是缩到装得下）✓✓（2026-09-30 加 ✓ —— 治"点不动" ✓）。
+ *
+ * 持久化 ✓：和 [FLAG_SCREEN_CURSOR] / [FLAG_SCREEN_THRIFT] 同一条规矩 ✓ ——
+ * **竖屏手机看横屏远端是常态** ✓，用户不该每次开 App 重按一遍 ✓。
+ */
+const val FLAG_SCREEN_FILL: String = "screen_fill"
+
+/**
  * 这条历史**还需不需要一个新的连接码**。
  *
  * 三条判据（令牌最强、排最前）：

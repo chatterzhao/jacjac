@@ -200,7 +200,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     private val startDrag = Runnable {
         val bitmap = canvasBitmap ?: return@Runnable
         if (moved || scrolling) return@Runnable
-        val point = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, downX, downY)
+        val point = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, downX, downY, screenFit)
         if (point == null) {
             android.util.Log.d(TAG, "长按落在画面之外（黑边），不进拖拽")
             return@Runnable
@@ -312,6 +312,14 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         // 于是 URL 里不带 q，Server服务端按默认档处理 ✓（行为与以前完全一致 ✓）。
         "quality" -> {
             quality = (propValue as? String)?.takeIf { it.isNotBlank() } ?: "normal"
+            true
+        }
+        // ⭐ 画面怎么放 ✓（走**既有的属性链** ✓，和 maxFps/quality 一样 ✓）——
+        //   ⚠️ **取值只许由共有层的 `ScreenFit.wire()` 产出** ✗✓，这里不写字面量 ✓，
+        //   还原也走 `fromWire` ✓（一处定义、三处引用 ✓；写歪一个字母的表现是"某一档静默失效" ✗，
+        //   没有报错 ✓）。
+        "fit" -> {
+            screenFit = dev.aircontrol.app.view.ScreenFit.fromWire(propValue as? String ?: "")
             true
         }
         "maxFps" -> {
@@ -771,6 +779,12 @@ launch {
 
     /** 光标模式的**状态机** ✓（增益／夹紧／边界／变化检测都在它里面 ✓，有单测钉着 ✓）。 */
     private val cursor = dev.aircontrol.app.view.ScreenCursor()
+    /**
+     * ⭐ **画面怎么放进控件** ✓✓（2026-09-30 加 ✓ —— 治"点不动" ✓，见 `ScreenFit`）。
+     *
+     * ⚠️ **默认 `FIT`** ✓（= 一直以来的行为 ✓）—— 页面没设过时保持它 ✓。
+     */
+    private var screenFit = dev.aircontrol.app.view.ScreenFit.FIT
 
     /**
      * ⭐ **有意保留的 debug 日志** ✓✓（2026-09-26 ✓，roadmap #469 ✓）：报出画面区**当前**的几何 ✓。
@@ -868,6 +882,7 @@ launch {
                     if (now - lastDragAt >= 40) {
                         val p = ScreenTap.toFrameNormalized(
                             width, height, bitmap.width, bitmap.height, event.x, event.y,
+                            screenFit,
                         )
                         if (p != null) {
                             lastDragAt = now
@@ -944,7 +959,7 @@ launch {
     /** 拖拽收尾：把最后一段位置和 up 都发出去（up 一定要发，见 ACTION_CANCEL 的注释）。 */
     private fun endDrag(x: Float, y: Float, bitmap: Bitmap) {
         dragging = false
-        val p = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y)
+        val p = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y, screenFit)
         if (p != null) {
             sendControl(dev.aircontrol.app.screen.ScreenInputMessages.move(p.first, p.second))
             sendControl(dev.aircontrol.app.screen.ScreenInputMessages.up(p.first, p.second))
@@ -985,7 +1000,7 @@ launch {
      * Server服务端要拿它把光标挪过去，因为**滚动事件打在哪个窗口上由光标位置决定**。
      */
     private fun sendScroll(dyPanePx: Float, x: Float, y: Float, bitmap: Bitmap) {
-        val point = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y)
+        val point = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y, screenFit)
         if (point == null) {
             android.util.Log.d(TAG, "滚动落在画面之外（黑边），没发")
             return
@@ -1019,7 +1034,7 @@ launch {
             "点击几何：控件=${width}x$height 帧=${bitmap.width}x${bitmap.height}" +
                 " 触点=(${x.toInt()}, ${y.toInt()})",
         )
-        val point = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y)
+        val point = ScreenTap.toFrameNormalized(width, height, bitmap.width, bitmap.height, x, y, screenFit)
         if (point == null) {
             // 点在黑边上（画面之外）：**不发**。夹住会让桌面"跟着动一下"，
             // 而用户点的明明是黑边 —— 没反应至少是诚实的。

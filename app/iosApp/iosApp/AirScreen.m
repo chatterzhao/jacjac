@@ -49,6 +49,11 @@
     SharedScreenCursor *_cursor;
     /// **手势只挂一遍** ✓（`p_setupGestures` 会从两条路被调 ✓，见它的注释 ✓）。
     BOOL _gesturesReady;
+    /// ⭐ **画面怎么放进控件** ✓✓（2026-09-30 加 ✓ —— 治"点不动" ✓，见 `ScreenFit`）。
+    ///
+    /// ⚠️ **默认 `FIT`** ✓（= 一直以来的行为 ✓）—— 页面没设过时保持它 ✓，
+    /// 别让"没设"变成"没行为" ✗。
+    SharedScreenFit *_fit;
 }
 
 - (instancetype)init {
@@ -62,6 +67,7 @@
         // ⚠️ **显式传两个参数** ✓ —— Kotlin 的默认值**不会**给 ObjC 生成无参 init ✗
         //（编出来的头文件里无参 `init` 是 `unavailable` ✓，只有 `initWithGain:maxStep:` ✓）。
         // 传的就是那对**手感参数** ✓：增益 1.6 ✓、单步上限 0.25 ✓（取值由来见 `ScreenCursor` 的 KDoc ✓）。
+        _fit = [SharedScreenFit fit];   // 默认"缩到装得下" ✓（= 老行为 ✓）
         _cursor = [[SharedScreenCursor alloc] initWithGain:SharedScreenCursor.companion.DEFAULT_GAIN
                                                     maxStep:SharedScreenCursor.companion.DEFAULT_MAX_STEP];
         [self p_setupGestures];
@@ -196,7 +202,7 @@
                         frameH:(int32_t)_screenH
                              x:(float)pt.x
                              y:(float)pt.y
-                           fit:[SharedScreenFit fit]];
+                           fit:_fit ?: [SharedScreenFit fit]];
     // nil ＝ 这个点**落在黑边上** ✓ ⇒ 调用方**不要发** ✓
     //（"宁可不发，也不要在人家桌面上乱点" ✓ —— 与Server服务端"缺参数就丢掉、不猜坐标"同一条规矩 ✓）。
     if (n == nil) return CGPointMake(-1, -1);
@@ -375,6 +381,13 @@
     else if ([propKey isEqualToString:@"deviceId"]) _deviceId = [propValue description];
     else if ([propKey isEqualToString:@"token"])    _token = [propValue description];
     else if ([propKey isEqualToString:@"pin"])      _pin = [propValue description];
+    // ⭐ 画面怎么放 ✓（走**既有的属性链** ✓，和 maxFps/quality 一样 ✓）——
+    //   ⚠️ **取值只许由共有层的 `ScreenFit.wire()` 产出** ✗✓，这里**不写字符串字面量** ✓，
+    //   还原也走共有层的 `fromWire` ✓（**一处定义、三处引用** ✓ —— 写歪一个字母的表现是
+    //   "某一档静默失效"✗，没有报错 ✓）。
+    else if ([propKey isEqualToString:@"fit"]) {
+        _fit = [[SharedScreenFit companion] fromWireS:[propValue description]];
+    }
     else return;
     [self p_maybeConnect];
 }
