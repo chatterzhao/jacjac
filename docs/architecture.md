@@ -670,3 +670,63 @@ skill 第四节点名的**正是这座桥 ✓**，**理由不是"`Activity` 不�
 **⇒ 规矩再加一条** ✓：**清单里的每一条，动手前先【回代码里验一遍】** ✓ ——
 **修好了的要划掉 ✓，没修的要指到具体那几行 ✓。**
 
+
+## ⚠️⚠️ **想按官方做法搬第一座桥，结果卡在 API 上** ✗✓（2026-10-01 ✓）
+
+### 想干什么 ✓
+
+`kuikly-architecture` 第四节点名了本仓的自创桥 ✓。**全仓一数，是五座** ✗✓：
+
+```
+ClipboardBridge ✗   NotifyBridge ✗   ScanBridge ✗   ImageBridge ✗   UploadBridge ✗
+createExternalModules：全仓【一次都没用过 ✗】
+```
+
+**⇒ 而 skill 第二节把「调用平台 API（通知、相机、相册、钥匙串…）」明文列给 `Module`** ✓ ——
+**通知是它自己列出来的那一类 ✓，不是我挑的 ✗。**
+
+⇒ 挑最小的一座（`NotifyBridge` ✓，一次调用、不要返回值 ✓）**照 `kuikly-expand-api` 的
+Workflow 搬** ✓：新建 `NotifyModule : Module()` ✓ → 在 `ConsolePage.createExternalModules()`
+里注册 ✓ → 调用点改 `acquireModule` ✓。
+
+### 卡在哪 ✗
+
+**编译不过 ✓**，而且是**两头都试过** ✗：
+
+```
+e: ConsolePage.kt:4034 Unresolved reference 'acquireModule'
+e: ConsolePage.kt:4034 Unresolved reference 'getModule'      ← 换成这个也一样 ✗
+```
+
+**⚠️ 而类和方法【确实存在** ✓**】** —— 我从 `core-android` 的 aar 里 `javap` 出来的 ✓：
+
+```java
+public class com.tencent.kuikly.core.pager.Pager {
+    public <T extends Module> T getModule(String);
+    public <T extends Module> T acquireModule(String);
+    public final void registerModule(String, IModuleCreator);
+    public Map<String, Module> createExternalModules();
+}
+```
+
+**⇒ 同一个类名 ✓、同一个包 ✓、方法都在 ✓ —— 而 `commonMain` 编译时说【没这两个名字** ✗**】。
+⇒ 只能说明【common 那份制品里没有它们** ✗**】**（Android 那份有 ✓）。
+
+### 这意味着什么 ✓
+
+**⇒ 官方的 Module 机制，在本仓这个版本／这套 KMP 配置下，
+【不能像 skill 里写的那样从 `commonMain` 直接用 ✗】。**
+
+⚠️ **这条是"没验成"但不是"没收获"** ✓ —— 它把接下来要花的力气**改了方向** ✓：
+
+* ✗ **不要**照着 skill 的示例直接写 `acquireModule` —— 在这套配置下**编译不过** ✓；
+* ✅ **要先查清**：是版本问题（2.28.0-2.1.21 ✓）、还是 KMP 的 common 制品本来就只暴露一部分 ✓
+  —— **`core` 那份是 klib ✓，得用 klib 的工具看 ✓，不是 `javap`** ✗（**我用 `javap` 看的是 Android 那份 ✓**）；
+* ✅ **在那之前**，五座桥**先按原样用着** ✓ ——
+  **改一半留一半，比不改更糟** ✗（那正是本仓"两条路并存"的老病 ✓）。
+
+### 这次的账 ✓
+
+**试了、没成、回滚干净 ✓**（`git status` 0 处 ✓）——
+**但把"卡在哪个 API、以及它是存在而 common 拿不到"这两件事写下来了 ✓。**
+下一个人**不用再从 `javap` 那一遍开始** ✓。
