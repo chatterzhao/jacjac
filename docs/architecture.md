@@ -982,3 +982,40 @@ landed = true   // 宿主没注册：当作"这次没选到"，别让调用方�
 —— **`this` 不是 `Pager`** ✗ ⇒ **照前两座的成功形状走** ✓：
 **`ConsoleCtx` 收一个回调 ✓，`ConsolePage` 在 `created()` 里把它交进去** ✓
 （那里 `this` 就是 `Pager` ✓）。
+
+## ⚠️ **顺带抓到：iOS 那份测试目标【一直编译不过** ✗✓（2026-10-01 ✓）
+
+### 现象 ✓
+
+```bash
+$ ./gradlew :shared:allTests
+e: TerminalBufferStyleTest.kt:155  Unresolved reference      ← "%02X".format(…)
+e: ScreenQualityLevelTest.kt:155   Unresolved reference      ← "%.2f".format(…)
+```
+
+**⇒ 两处都是【JVM 专有的 `String.format`** ✗✓**】** ——
+`commonTest` 要**编到 iOS** ✓，而 **Kotlin/Native 上根本没有它** ✗。
+
+### ⚠️ 它为什么一直没被发现 ✗
+
+**`scripts/check-all.sh` 里【没有编 iOS 那份测试** ✗**】** ⇒
+**24/24 全绿 ✓，而 iOS 测试目标根本编译不过** ✗✓ ——
+**又一个「守卫说绿 ≠ 问题没了」** ✓。
+
+### 已修 ✓
+
+**加了 `commonTest/testutil/Formatting.kt`** ✓（`asHex2` / `toHexSpaced` / `asFixed2` ✓），
+两处调用点换过去 ✓ —— **两个编译错消掉了** ✓。
+
+### ⚠️ 但【还没修完** ✗✓
+
+**失败点从"编译"推进到了"链接"** ✓：
+```
+> Task :shared:linkDebugTestIosSimulatorArm64 FAILED
+ld: Undefined symbols for architecture arm64
+```
+**⚠️ 具体是哪个符号【Kotlin 没打出来** ✗**】**（只说了"symbol(s) not found" ✓）——
+**那是另一个问题** ✓（iOS 测试二进制缺东西 ✓），
+**和本轮那两个 JVM 专有 API 【不是一回事** ✗**】** ⇒ **别把这两件事混着查** ✓。
+
+**⇒ 记在这儿 ✓：下一次动 iOS 测试时，从这里接** ✓（**先让它把缺失的符号打出来** ✓）。

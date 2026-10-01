@@ -3743,6 +3743,16 @@ internal class ConsoleCtx(
             acpImageNote = it
             return
         }
+        // ⚠️⚠️ **先问一句"接上了没"** ✗✓（2026-10-01 加 ✓）——
+        // 以前这里**直接 start** ✓，而在没接上相册的设备上，
+        // 那次选图会被 `ImageBridge` 当成"用户没选"✓ ⇒ **界面上一片安静** ✗，
+        // 用户只会以为自己点歪了 ✓（和"点了但没选"分不出来 ✗）。
+        // ⇒ **明说** ✓：这条提示比"静默空转到超时"有用得多 ✓。
+        if (!ImageBridge.hasLauncher()) {
+            acpImageNote = "这台设备上还没接上相册，选图用不了 ✗"
+            println("[acp] ⚠️ ImageBridge 没有 launcher（宿主没注册）⇒ 这次选图不发起")
+            return
+        }
         acpImageNote = ""
         startImagePick()
         // ⚠️ **必须轮询，不能让平台回调直接回灌 Kuikly。**

@@ -1,5 +1,6 @@
 package dev.aircontrol.app.terminal
 
+import dev.aircontrol.app.testutil.toHexSpaced
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -152,7 +153,7 @@ class TerminalBufferStyleTest {
 
     @Test
     fun `应用光标键模式——方向键两种编码`() {
-        fun hex(bs: ByteArray) = bs.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+        fun hex(bs: ByteArray) = bs.toHexSpaced()
         assertEquals("1B 5B 41", hex(TerminalKeys.bytes("up", null, false)!!), "普通模式：ESC [ A")
         assertEquals("1B 4F 41", hex(TerminalKeys.bytes("up", null, true)!!), "应用模式：ESC O A")
         assertEquals("1B 5B 44", hex(TerminalKeys.bytes("left", null, false)!!), "普通模式：ESC [ D")

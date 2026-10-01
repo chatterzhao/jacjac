@@ -1,5 +1,6 @@
 package dev.aircontrol.app.view
 
+import dev.aircontrol.app.testutil.asFixed2
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -152,7 +153,7 @@ class ScreenQualityLevelTest {
             val upscale = pane.toDouble() / w
             assertTrue(
                 upscale >= visibleUpscale,
-                "${level.label()} 只放大 ${"%.2f".format(upscale)} 倍（<$visibleUpscale）⇒ " +
+                "${level.label()} 只放大 ${upscale.asFixed2()} 倍（<$visibleUpscale）⇒ " +
                     // ⚠️ **断言字符串里不许写 `**`** ✗✓（2026-10-01 被发布闸拦下才知道 ✓）：
                     //   那个扫描器**分不清"给用户看的"和"给开发者看的"** ✓ ——
                     //   它扫的是**所有 Kotlin 字符串** ✓ ⇒ 我这套注释里惯用的强调写法
