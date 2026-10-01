@@ -1399,3 +1399,45 @@ private fun loadScreenQuality(): ScreenQualityLevel {
 **这套 UI 测试的坐标【不可靠** ✗**】** ——
 **它这一跑连"要点的那一屏"都没到 ✓，**却依然**报 `passed`** ✓✓
 （**因为它只断言"不崩"** ✓）。
+
+## ✅ **「`AirScreen.m` 不认三个键」这条：**两端都对上了 ✓**（2026-10-01 ✓）**
+
+### 怎么验的 ✓（**读两端，而不是去赌 UI 坐标** ✓）
+
+**发出那一侧** ✓（`app/shared/src/commonMain/…/view/AirScreen.kt` ✓）：
+```kotlin
+:161  fun maxWidth(value: Int): AirScreenAttr { "maxWidth" with value }
+:167  fun maxFps(value: Int): AirScreenAttr   { "maxFps" with value }
+:179  fun quality(value: String): AirScreenAttr { "quality" with value }
+```
+
+**接收那一侧** ✓（`app/iosApp/iosApp/AirScreen.m` ✓）：
+```objc
+:424  else if ([propKey isEqualToString:@"maxWidth"]) _maxWidth = [propValue intValue];
+:425  else if ([propKey isEqualToString:@"maxFps"])   _maxFps   = [propValue intValue];
+:426  else if ([propKey isEqualToString:@"quality"])  _quality  = [propValue description];
+:524  用页面发下来的值（不再写死 ✓）
+```
+
+**⇒ 【三个键的名字两端一字不差 ✓、而且 iOS 那侧【真的在用它们** ✓**】**（不是收下就扔 ✓）
+—— **那正是这条账目说的那件事** ✓。
+
+### ⚠️ 而【还没验** ✗**】的是：**值有没有真的流过去** ✓
+
+**也就是：选「原画」时，ObjC 那三个字段是不是 `1920 / 8 / high`** ✓（`ORIGINAL.levers()` ✓）。
+**静态核对【证不了这个** ✗**】** —— **它只证明"名字对、代码在"** ✓。
+
+**⚠️ 而这一条本来【有个现成的验法** ✓**】**：`AirScreen.m:516` 自己会打一行 ✓
+```objc
+NSLog(@"[AirControl] AirScreen 建通道用的画质杠杆：maxWidth=%d maxFps=%d quality=%@ ✓", …);
+```
+**⇒ 只要【开着屏幕流跑一次 ✓】，日志里就有真答案 ✓。**
+
+**⚠️ 但我试了两条路都【没拿到** ✗**】**：
+* **模拟器的 `system.log` 里没有它** ✗ —— **`NSLog` 走的是【统一日志** ✓**】，不在那个文件里 ✓；
+* **想用 `simctl launch --console` 抓** ✓——**可那要【先把屏幕流打开** ✗**】**，
+  而**打开它就得点** ✓ —— **又回到那套不可靠的坐标上** ✗。
+
+**⇒ 所以这条账目的准确状态是** ✓**：**
+**「**iOS 那半【认了并且用上了** ✓**】；**值是否真流过去【待验** ✗**】」** ✓ ——
+**不是"已验证"** ✗，**也不是"没修"** ✗。
