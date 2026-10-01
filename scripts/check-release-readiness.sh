@@ -29,7 +29,27 @@ echo
 
 # ── ① 6 个 secret（**本机看不全 ✗** —— `gh` 能问就问 ✓，问不出去就说不知道 ✓）──
 echo "── ① 签名与公证那 6 个 secret ──"
-if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+# ⚠️ **先把"是没装还是没登录"分开说** ✗✓（2026-10-01 改 ✓）。
+#
+# 原来只有一句「没有 gh 或没登录」✗ —— **而这两件事【要做的事完全不同** ✓**】**：
+# 没装 ⇒ 得先装 ✓；装了没登录 ⇒ `gh auth login` 一条命令 ✓。
+# **⚠️ 而我是【对着自己的输出核过一遍】才发现它说不清的** ✓（原话："它说本机问不到 gh，
+# 而实际【有 gh】✗" ⇒ 一查：**装了、没登录** ✓ ⇒ **它没说错，只是没说清** ✗）。
+if ! command -v gh >/dev/null 2>&1; then
+    echo "  ？ 本机【没装 gh】✗ —— 装了才能从这儿问：brew install gh && gh auth login"
+    echo "     要的是这六个（也可以直接去仓库 Settings → Secrets 看 ✓）："
+    for s in MACOS_CERTIFICATE MACOS_CERTIFICATE_PWD MACOS_KEYCHAIN_PWD \
+             MACOS_NOTARY_APPLE_ID MACOS_NOTARY_PASSWORD MACOS_NOTARY_TEAM_ID; do
+        echo "       · $s"
+    done
+elif ! gh auth status >/dev/null 2>&1; then
+    echo "  ？ 本机装了 gh，但【没登录】✗ —— 一条命令：gh auth login"
+    echo "     要的是这六个（也可以直接去仓库 Settings → Secrets 看 ✓）："
+    for s in MACOS_CERTIFICATE MACOS_CERTIFICATE_PWD MACOS_KEYCHAIN_PWD \
+             MACOS_NOTARY_APPLE_ID MACOS_NOTARY_PASSWORD MACOS_NOTARY_TEAM_ID; do
+        echo "       · $s"
+    done
+elif true; then
     want="MACOS_CERTIFICATE MACOS_CERTIFICATE_PWD MACOS_KEYCHAIN_PWD MACOS_NOTARY_APPLE_ID MACOS_NOTARY_PASSWORD MACOS_NOTARY_TEAM_ID"
     have="$(gh secret list 2>/dev/null | awk '{print $1}')"
     miss=""
@@ -43,13 +63,6 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
         echo "     ⇒ 缺了【也能发】✓ —— CI 那步是纯增量：没配就打个没签名的 ✓"
         echo "     ⇒ 而那样用户装完会遇到「权限重建就掉」 ✗（他会以为 App 坏了 ✗）"
     fi
-else
-    echo "  ？ 本机问不到（没有 gh 或没登录 ✓）—— 去仓库 Settings → Secrets 看 ✓"
-    echo "     要的是这六个："
-    for s in MACOS_CERTIFICATE MACOS_CERTIFICATE_PWD MACOS_KEYCHAIN_PWD \
-             MACOS_NOTARY_APPLE_ID MACOS_NOTARY_PASSWORD MACOS_NOTARY_TEAM_ID; do
-        echo "       · $s"
-    done
 fi
 echo
 
