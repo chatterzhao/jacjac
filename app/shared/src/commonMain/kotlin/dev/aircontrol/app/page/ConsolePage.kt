@@ -58,7 +58,8 @@ import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.protocol.CLIENT_PROTOCOL_VERSION
 import dev.aircontrol.app.protocol.CLIENT_VERSION
 import dev.aircontrol.app.protocol.SessionInfo
-import dev.aircontrol.app.clip.copyToClipboard
+import dev.aircontrol.app.clip.ClipboardModule
+import dev.aircontrol.app.clip.clipboardModule
 import dev.aircontrol.app.update.GITEE_PAGE
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.design.Ds
@@ -152,6 +153,7 @@ internal class ConsolePage : Pager() {
      */
     override fun createExternalModules(): Map<String, Module>? = mapOf(
         NotifyModule.MODULE_NAME to NotifyModule(),
+        ClipboardModule.MODULE_NAME to ClipboardModule(),
     )
     /**
      * ⚠️⚠️ **接上 Kuikly 官方的线程校验** ✗✓（2026-09-30 加 ✓）
@@ -207,6 +209,18 @@ internal class ConsolePage : Pager() {
                     println("[page] ⚠️ 通知模块没注册上（${NotifyModule.MODULE_NAME}）—— 这次要权限的请求被跳过了 ✗")
                 } else {
                     m.askPermission()
+                }
+            },
+            copyClip = { text ->
+                val m = clipboardModule()
+                if (m == null) {
+                    println("[page] ⚠️ 剪贴板模块没注册上（${ClipboardModule.MODULE_NAME}）—— 这次复制被跳过了 ✗")
+                    // ⚠️ **而且要说给用户听** ✗✓ ——
+                    // 老桥的毛病就是"复制不成"和"复制成了"**长得一样** ✗
+                    //（点完照样弹「已复制」✗），用户只会以为自己粘错了 ✓。
+                    ctx.status = "这台设备上还没接上剪贴板，复制没成功 ✗"
+                } else {
+                    m.copyText(text)
                 }
             },
         )
@@ -2095,6 +2109,23 @@ internal class ConsoleCtx(
      * ⚠️ **默认空实现** ✓ ⇒ 这条侧路**永远不会打断主路** ✓。
      */
     private val askNotify: () -> Unit = {},
+    /**
+     * ⚠️⚠️ **"把一段文本放进剪贴板" —— 同样由页面交进来** ✗✓（2026-10-01 加 ✓）。
+     *
+     * 理由和 [askNotify] 一模一样 ✓：**取 Kuikly 的 Module 必须在一个 `Pager` 上做** ✓，
+     * 而 `ConsoleCtx` 只是个普通类 ✓（手里只有 `pagerId` ✓）。
+     *
+     * ⚠️ **它替掉了老的 `ClipboardBridge`** ✗✓ —— 那座桥的老 KDoc 自己写着
+     * 「**没注册就静默失败** ✗」✓，而"复制不成"和"复制成了"**在界面上长得一模一样** ✗
+     *（点完照样弹「已复制」✗）。**现在拿不到模块会喊一声** ✓。
+     *
+     * ⚠️ **默认空实现** ✓ ⇒ 侧路不打断主路 ✓（失败顶多是没复制上 ✓，不该让页面崩 ✗）。
+     */
+    // ⚠️ **不能是 ** ✗✓：调用点在 `downloadLinkRow` 那个**扩展函数**里 ✓，
+    // 它在 `ConsoleCtx` 外面 ✓ ⇒ 私有的话访问不到 ✓（编译报的是
+    // "Expression 'copyClip' cannot be invoked as a function" ✗ —— 那句说的是可见性 ✓，
+    // 不是"类型不对"✗。**别被它的措辞带偏** ✓）。
+    internal val copyClip: (String) -> Unit = {},
 ) {
     private var statusRaw by observable("未连接")
 
@@ -7429,7 +7460,10 @@ private fun ViewContainer<*, *>.downloadLinkRow(
             }
             event {
                 click {
-                    copyToClipboard(url)
+                    // ⚠️ **走 ctx 交下来的那个动作** ✗✓（2026-10-01 改 ✓）——
+                    // 这一段在 `ViewContainer<*, *>` 的扩展函数里 ✓，
+                    // **`this` 不是 `Pager`** ✗ ⇒ 取不到 Module ✓（同 notify 那次的教训 ✓）。
+                    ctx.copyClip(url)
                     ctx.status = "已复制 $name 地址"
                 }
             }

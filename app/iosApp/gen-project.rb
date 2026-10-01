@@ -48,7 +48,7 @@ group = project.main_group.new_group(APP_NAME, APP_NAME)
 # 老的自创桥就是这么丢掉一整年的 ✓（见 `docs/architecture.md` ✓）。
 %w[iOSApp.swift ContentView.swift KuiklyRenderViewPage.swift ImagePickHost.swift UploadHost.swift ScanHost.swift
    KuiklyRenderViewController.m
-   AirTerminal.m AirScreen.m KotlinBytes.m AirNotifyModule.m].each do |f|
+   AirTerminal.m AirScreen.m KotlinBytes.m AirNotifyModule.m AirClipboardModule.m].each do |f|
   target.add_file_references([group.new_reference(f)])
 end
 fd = group.new_group('FDFullscreenPopGesture', 'FDFullscreenPopGesture')
