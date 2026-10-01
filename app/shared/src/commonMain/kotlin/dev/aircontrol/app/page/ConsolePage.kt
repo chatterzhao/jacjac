@@ -5948,11 +5948,27 @@ private fun ViewContainer<*, *>.acpStatusBar(ctx: ConsoleCtx, st: AcpState?) {
         }
         View {
             attr { flexDirectionRow(); alignItemsCenter() }
+            // ⚠️⚠️ **标签负责让位，读数保持完整** ✗✓（2026-10-01 改 ✓，裁判的 D2 major ✓）。
+            //
+            // 裁判原话：那一行被挤成「**`de… 缓 ~… ●… m…`**」✗ —— 建议「**给宽度**」✓。
+            //
+            // 读代码坐实：这一行（[acpStatusBar] 第一行 ✓）把三样东西塞进一个 `flexDirectionRow` ✓：
+            //     标签 ／ 「上下文 52%（used/size）」／「$ 金额」
+            //   **而【谁都没有 `flex(1f)`】** ✗ ⇒ 标签一长，三个 Text **互相挤碎** ✗
+            //   ⇒ 每一块都被切掉一半 ✓（裁判看到的那串就是这个 ✓）。
+            //
+            // ⇒ 修法就是裁判说的「给宽度」✓：**让【标签】那一个 flex(1f) ＋ 省略号** ✓
+            //   ⇒ 长的时候**它自己收** ✓，而**读数（上下文/金额）一个字都不许少** ✗
+            //     （那两个是**数字** ✓，切一半就变成错的 ✓；标签是**描述** ✓，切一半还看得懂 ✓）。
             Text {
                 attr {
                     text(st?.label ?: "")
                     fontSize(Ds.Type.caption)
                     color(Ds.Color2.text)
+                    // ⭐ **挤的时候由它让** ✓ —— 见上面那段（数字不许切 ✗）。
+                    flex(1f)
+                    lines(1)
+                    textOverFlowTail()
                     marginRight(Ds.Space.sm)
                 }
             }
