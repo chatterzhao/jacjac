@@ -309,8 +309,10 @@ internal class SessionPanel(
             return
         }
         val tmuxBin = runCatching { dev.aircontrol.daemon.terminal.Tmux.executable() }.getOrNull() ?: "tmux"
-        val line = "cd ${shellQuote(home.toString())} && " +
-            "${shellQuote(tmuxBin)} -u attach -t ${shellQuote(name)}"
+        // ⚠️ **拼命令这一步【提成纯函数了** ✗✓（2026-10-01 ✓）】** —— 见 [attachCommand] ✓。
+        //   理由：**这是这一段里唯一容易错的地方** ✓（家目录可能带空格 ✓、会话名可能带单引号 ✓），
+        //   而它以前**只能靠眼睛看** ✗ —— 想验就得**真的拉起 Terminal.app** ✗（那是个会打扰人的副作用 ✓）。
+        val line = attachCommand(home, name, tmuxBin)
         val ok = runCatching {
             ProcessBuilder(
                 "osascript", "-e",
@@ -325,6 +327,26 @@ internal class SessionPanel(
             )
         }
     }
+
+    /**
+     * ⚠️⚠️ **拼出"进去"要执行的那条命令 —— 纯函数** ✗✓（2026-10-01 提出来 ✓）。
+     *
+     * ## 为什么值得单独一个函数 ✗
+     *
+     * 它是 [`enter`] 里**唯一容易错的地方** ✓：
+     * * **家目录可能带空格** ✓（`/Users/张三/我的 项目` ✓）；
+     * * **会话名可能带单引号** ✓（`tmux new -s "it's"` **真的能建出来** ✓）；
+     * * **`tmux` 的路径也可能是托管的** ✓（`~/.aircontrol/bin/…` ✓）。
+     *
+     * **⇒ 而它以前【只能靠眼睛看** ✗**】**：想验就得**真的把 Terminal.app 拉起来** ✗ ——
+     * 那是个**会打扰人的副作用** ✓，**不该出现在测试里** ✗。
+     *
+     * ⇒ 提出来之后 ✓：**命令对不对，一条单测就能钉** ✓（见 `SessionPanelClickTest` ✓），
+     * **而"真的去执行"那一步仍留在 [`enter`] 里** ✓ —— **该在平台侧做的，一件没少** ✓。
+     */
+    internal fun attachCommand(homeDir: java.nio.file.Path, sessionName: String, tmuxBin: String): String =
+        "cd ${shellQuote(homeDir.toString())} && " +
+            "${shellQuote(tmuxBin)} -u attach -t ${shellQuote(sessionName)}"
 
     /** 单引号包起来 ✓，里面的单引号按 shell 的规矩转义 ✓。 */
     private fun shellQuote(s: String): String = shellQuoteForTest(s)

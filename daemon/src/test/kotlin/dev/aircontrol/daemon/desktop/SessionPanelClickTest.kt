@@ -180,5 +180,40 @@ class SessionPanelClickTest {
         }
     }
 
+    /**
+     * ⚠️⚠️ **「进去」那条命令拼得对不对** ✗✓ —— **纯函数，不拉 Terminal** ✓。
+     *
+     * ## 为什么只验"拼命令"、不点那个按钮 ✗
+     *
+     * **点它 = 真的 `osascript` 拉起 Terminal.app** ✗ ——
+     * 那是**会打扰人的副作用** ✓，**不该出现在测试里** ✗
+     *（你正干着活，屏幕上突然跳出一个终端 ✓）。
+     *
+     * ⇒ 而它**唯一容易错的地方**就是那条命令 ✓ ⇒ **把命令提出来测** ✓
+     *（见 `SessionPanel.attachCommand` ✓）—— **"真的去执行"那一步留在原地** ✓，
+     * **该在平台侧做的一件没少** ✓。
+     */
+    @Test
+    fun `进去——命令里的路径和会话名都被单引号好好包着`() {
+        val panel = SessionPanel(
+            home = java.nio.file.Files.createTempDirectory("ac-attach"),
+            onChanged = {},
+            registry = SessionRegistry(java.nio.file.Files.createTempFile("ac-attach", ".tsv").toFile()),
+        )
+        // ⚠️ **故意挑最坏的名字** ✗✓：**带空格**（家目录真的会带 ✓）＋ **带单引号**（用户真能起出来 ✓）。
+        val line = panel.attachCommand(
+            homeDir = java.nio.file.Paths.get("/Users/张 三/我的 项目"),
+            sessionName = "it's",
+            tmuxBin = "/opt/home brew/bin/tmux",
+        )
+        println("[ok] 命令：$line")
 
+        assertTrue(line.startsWith("cd '/Users/张 三/我的 项目' && "), "家目录没被包好：$line")
+        assertTrue(line.contains("'/opt/home brew/bin/tmux'"), "tmux 路径没被包好：$line")
+        // ⚠️ **`it's` ⇒ `'it'\''s'`** ✓（**先闭合、放一个转义的、再打开** ✓）——
+        //   写错了就是**命令注入** ✓（会话名是用户起的 ✓）。
+        assertTrue(line.endsWith(" -u attach -t 'it'\\''s'"), "会话名的单引号没转义对：$line")
+        assertTrue(line.contains("attach -t"), "少了 attach：$line")
+        assertTrue(line.contains(" -u "), "少了 `-u`（tmux 认 UTF-8 靠它）：$line")
+    }
 }
