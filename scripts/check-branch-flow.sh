@@ -62,6 +62,21 @@ ref_of() {
 # 上游基准：**优先 `origin/<名字>`** ✓（多人多机下这才是共享事实 ✓，见上面②）；
 # origin 上没有就退回光名字 ✓（临时/本地仓库 ✓）。顺手 fetch 刷一下 ✓，拉不动只标一句 ✓。
 base_of() {
+    # ⚠️⚠️ **基准可以被"钉住"** ✗✓（2026-10-02 加 ✓；设它的是 `install-git-hooks.sh` 里的 pre-push ✓）。
+    #
+    #   `AC_FLOW_PIN_<上游>`（如 `AC_FLOW_PIN_develop` ✓）一旦设了，就用它 ✓、**不再 fetch** ✗。
+    #
+    #   为什么需要 ✗：钩子跑的是**全量闸**（约 10 分钟 ✗），而上游**几分钟就推一次** ✓
+    #   ⇒ 闸跑到判这一条时，`origin/develop` 又前进了 ✗ ⇒ 平台线**必然"落后"** ✓
+    #   ⇒ **永远推不出去** ✗✓（实测连续 4 次 ✓，见 roadmap #1141 ✓）。
+    #   钉住之后，判据变成「**你有没有把"闸开始时"的 develop 合进来**」✓ ——
+    #   那正是这条守卫的**本意** ✓；而"跑闸期间上游又动了"不再误伤 ✓✓
+    #   （**下次照样会要求你合** ✓，不会因此漏掉 ✗）。
+    _pin="AC_FLOW_PIN_$1"
+    if [ -n "${!_pin:-}" ] && git rev-parse --verify --quiet "${!_pin}" >/dev/null 2>&1; then
+        printf '%s' "${!_pin}"
+        return 0
+    fi
     if git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then
         # ⚠️⚠️ **这句警告必须走 stderr** ✗✓（2026-09-27 自测当场抓到 ✓）：
         #   它原来是个裸 `echo` ✓ ⇒ 打到 **stdout** ✓ ⇒ 而本函数的返回值是

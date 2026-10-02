@@ -39,6 +39,18 @@ set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 0
 
 echo "==> pre-push：先跑守卫（CI 停摆期间这是唯一一道网）"
+
+# ⚠️⚠️ **把"闸开始时"的 develop 钉住** ✗✓（2026-10-02 加 ✓）：
+#   这个钩子跑的是**全量闸**（约 10 分钟 ✗），而上游**几分钟就推一次** ✓ ⇒
+#   闸跑到判「develop ⊆ 平台线」那一条时，`origin/develop` 又前进了 ✗ ⇒
+#   平台线**必然被判"落后"** ⇒ **永远推不出去** ✗✓（实测连续 4 次 ✓，见 roadmap #1141 ✓）。
+#   钉住之后判据变成「**你有没有把"闸开始时"的 develop 合进来**」✓ —— 那正是本意 ✓，
+#   而"跑闸期间上游又动了"不再误伤 ✓✓（**下次照样会要求你合** ✓，不漏 ✗）。
+#   ⚠️ 先 fetch 一下再钉 ✓：钉的必须是**当下**的共享事实 ✓，不能是本地那份可能过期的 ✗。
+git fetch --quiet origin develop 2>/dev/null || true
+AC_FLOW_PIN_develop="$(git rev-parse --verify --quiet origin/develop 2>/dev/null || true)"
+export AC_FLOW_PIN_develop
+
 if scripts/check-all.sh; then
     exit 0
 fi
