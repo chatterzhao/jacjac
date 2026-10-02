@@ -283,6 +283,28 @@ echo "==> 第 1 段：app-image（这一步要几十秒）"
 #   现在：只要 `--type` 不是 app-image ✓，app-image 就建在临时目录里 ✓，用完即删 ✓。
 if [ "$TYPE" = "app-image" ]; then
     STAGE="$OUT"
+elif [ -n "${AIRCONTROL_KEEP_APPIMAGE_DIR:-}" ]; then
+    # ⚠️⚠️ **2026-10-02 加** ✗✓（**CI 的安全闸要用它 ✓**）：
+    #
+    # 现场：加了这条之前，CI 那步「安全闸（扫安装器内容）」**必红** ✗ ——
+    #   ```
+    #   ##[error]找不到 app-image —— 安全闸没东西可扫，不能当它干净
+    #   ```
+    #   而**安装器明明打出来了** ✓（日志里「✓ 打包安装器」是绿的 ✓）。
+    #
+    # 为什么 ✗：出 deb/msi 时 app-image 建在临时目录里 ✓（就是上面那条注释说的 ✓），
+    #   **用完即删** ✓ ⇒ 闸门去 `build/installer/` 找 `AirControl` 时**那儿什么都没有** ✗。
+    #
+    # ⚠️ 而**为什么非得扫 app-image 不可** ✗：deb / msi / dmg **都是压缩格式** ✓，
+    #   发布脚本那一道**只能扫到未压缩的部分** ✓（见工作流里那段注释 ✓）——
+    #   ⇒ **扫 app-image = 把安装器完整扫一遍** ✓，这是**唯一**能扫全的地方 ✓。
+    #
+    # ⇒ CI 里把 `AIRCONTROL_KEEP_APPIMAGE_DIR` 指到 `build/installer` ✓：
+    #   闸门找得到 ✓，而**它不会被当成产物发出去** ✗ ——
+    #   上传那步用的是 `build/installer/*.deb`（**通配到文件** ✓），
+    #   `publish-public.sh` 也是按后缀收 ✓ ⇒ **那个 154MB 的目录进不去** ✓。
+    STAGE="$AIRCONTROL_KEEP_APPIMAGE_DIR"
+    mkdir -p "$STAGE"
 else
     STAGE="$WORK/appimage"
     mkdir -p "$STAGE"
