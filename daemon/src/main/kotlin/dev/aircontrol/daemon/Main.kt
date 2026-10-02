@@ -4716,7 +4716,27 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
                 "**建不起采集器** —— 这台机器上采集后端不可用 ✓。" +
                     "（Windows / Linux 走的是各自的桌面会话权限，没有 macOS 那种「去系统设置里打勾」的步骤 ✓）"
         },
-        screenSettingsUrl = if (screenOk) null else dev.aircontrol.daemon.screen.SCREEN_RECORDING_SETTINGS_URL,
+        // ⚠️ **非 macOS 上【不该给 macOS 那个设置页链接** ✗✓（2026-10-01 加 ✓）——
+        // 那个 URL 打开的是 `x-apple.systempreferences:…` ✓，**在 Windows 上只会是个打不开的东西** ✗。
+        screenSettingsUrl = if (screenOk || !osName.startsWith("Mac")) {
+            null
+        } else {
+            dev.aircontrol.daemon.screen.SCREEN_RECORDING_SETTINGS_URL
+        },
+        // ⚠️⚠️ **把"这台机器是什么系统"一并写出去** ✓✓（2026-10-01 加，**用户点名** ✓）。
+        //
+        // 用户原话 ✓：「还有权限，没有根据操作系统变，比如 windows 好像没有辅助功能什么的，
+        //              它的权限是什么型应该对应」。
+        //
+        // ⇒ **让服务说** ✓（**它才是真去采集、真去注入的那个** ✓），
+        //   **界面照着画** ✓ —— 而不是**界面上再判断一次 os.name** ✗
+        //   （**同一件事两份判断，迟早分叉** ✗ —— 本仓在这上面栽过不止一次 ✓）。
+        platform = when {
+            osName.startsWith("Mac") -> "macos"
+            osName.startsWith("Windows") -> "windows"
+            osName.startsWith("Linux") -> "linux"
+            else -> osName.lowercase()
+        },
     )
 }
 

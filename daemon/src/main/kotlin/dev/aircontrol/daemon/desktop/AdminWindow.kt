@@ -363,11 +363,69 @@ object AdminWindow {
         // 分了页之后，**外层那一个滚动条还在** ✓（窗口小的时候整页仍要滚 ✓）——
         // 但**日志那一页内部会不会多出一个** ✗，得跑 `scripts/check-desktop-one-scroll.sh` 看 ✓
         //（**它会报"可见的竖直滚动条有几个"** ✓，一眼就知道 ✓）。
+        // ⚠️ **这个引用是给"窗口定宽之后强制重排一次"用的** ✓（见下面那条注释 ✓）。
+        lateinit var outerTabs: javax.swing.JTabbedPane
         val tabs = javax.swing.JTabbedPane().apply {
+            outerTabs = this
             font = font.deriveFont(12f)
             // ⚠️ **不要 `SCROLL_TAB_LAYOUT`** ✗ —— 三个页签在窄窗口下也放得下 ✓，
             // 而滚动式页签会**多出一对左右箭头** ✗（那又是一种"看不出怎么用"的控件 ✓）。
             tabLayoutPolicy = javax.swing.JTabbedPane.WRAP_TAB_LAYOUT
+            // ⚠️⚠️ **页签【等宽铺满一行** ✓**】** ✗✓（2026-10-01 改，**用户点名** ✓）。
+            //
+            // ## 用户原话 ✓
+            // > **「服务端布局不好看，特别是页面切换标题。你看应该放中间还是左侧，还是右侧，以及样式」**
+            //
+            // ## 改之前是什么样 ✗（**图上看的** ✓）
+            //
+            // `JTabbedPane` 默认**按文字宽排** ✓ ⇒ 三个页签**缩在中间一小段** ✓ ——
+            // **而下面那块内容【是铺满的** ✓**】** ⇒ **两条边线对不上** ✗✓
+            //（**居中的控件浮在靠左的内容上，没有锚点** ✗）。
+            //
+            // ## 为什么选"铺满"而不是"靠左"或"靠右" ✗✓
+            //
+            // · **靠左** ✓：和内容左边线对齐了 ✓，**而右边空一截** ✗ —— **看着像没做完** ✗；
+            // · **靠右** ✗：**没有理由** ✓（**内容全在左边** ✓）；
+            // · **居中** ✗：**就是改之前那个** ✓；
+            // · **铺满** ✓✓：**页签和内容共用同一条边线** ✓，**点起来也大** ✓
+            //   （**Swing 默认那三个小标签** ✗ 是**很难点中** ✓的）。
+            // ⇒ **macOS 上那种带分割的设置面板也是这么做的** ✓。
+            //
+            // ⚠️ **`JTabbedPane` 【没有"等宽"这个开关** ✗**】** ✓ ——
+            // 只能**覆写它算页签宽度的那个方法** ✓（`calculateTabWidth` ✓）。
+            // ⚠️ **必须 `+ insets.width` 再除** ✗✓ —— 不减内边距的话**右边会差几个点** ✗
+            //（**第一版就是那么写的** ✓，**图上能看出来** ✓）。
+            ui = object : javax.swing.plaf.basic.BasicTabbedPaneUI() {
+                override fun calculateTabWidth(tabPlacement: Int, tabIndex: Int, metrics: java.awt.FontMetrics): Int {
+                    val tp = tabPane ?: return super.calculateTabWidth(tabPlacement, tabIndex, metrics)
+                    val inset = tp.insets ?: java.awt.Insets(0, 0, 0, 0)
+                    val n = tp.tabCount
+                    if (n <= 0) return super.calculateTabWidth(tabPlacement, tabIndex, metrics)
+                    val usable = tp.width - inset.left - inset.right
+                    if (usable <= 0) return super.calculateTabWidth(tabPlacement, tabIndex, metrics)
+                    // ⚠️⚠️ **必须【每个再减几个点** ✓**】** ✗✓（2026-10-01 改，**看图看出来的** ✓）。
+                    //
+                    // ## 第一版是怎么错的 ✗
+                    //
+                    // 第一版直接 `usable / n` ✓ —— **图上就成了** ✗：
+                    // ```
+                    // [   终端会话   |   运行日志   ]
+                    //          连接信息              ← 第三个【换行掉下去了】✗
+                    // ```
+                    // **因为三个加起来【正好等于可用宽** ✗**】** ——
+                    // 而 `JTabbedPane` 排的时候【还要算自己的页边距和分割线** ✗**】** ✓
+                    // ⇒ **差几个点就放不下 ⇒ 最后一个被挤到第二行** ✗✓。
+                    //
+                    // ## 所以 ✗
+                    //
+                    // · **每片减 2 点** ✓（三个一共留 6 点余量 ✓）；
+                    // · **并且和"默认算法给的最小宽"取大的那个** ✓ ——
+                    //   否则窗口特别窄时**文字会被切掉** ✗（那时宁可换行 ✓）。
+                    val even = (usable / n) - 2
+                    val need = super.calculateTabWidth(tabPlacement, tabIndex, metrics)
+                    return if (even >= need) even else need
+                }
+            }
         }
         val mid = tabs
         // ⚠️⚠️ **卡片不再是"像输入框"的文本区了** ✓✓（2026-09-25 改，用户要求③ ✓）。
@@ -588,6 +646,24 @@ object AdminWindow {
             cardPanel.add(JLabel(lastHint).apply {
                 font = font.deriveFont(11f)
                 foreground = Color.GRAY
+                // ⚠️⚠️ **这一句是【铺满的关键** ✓**】** ✗✓（2026-10-01 加 ✓）。
+                //
+                // ## `BoxLayout` 一条【很容易踩** ✗**】的规矩 ✓
+                //
+                // **只有当容器里【所有子件的 `alignmentX` 一致** ✓**】时，
+                // `BoxLayout` 才把子件拉到容器整宽** ✓；
+                // **只要有一个不一样** ✗ ⇒ **它就对【每一个】都改用"各按各的首选宽"** ✗✓。
+                //
+                // ## 这就是"内层页签怎么都不肯铺满"的真因 ✓
+                //
+                // 一路查下来 ✓：`cardPanel` 是 `BoxLayout(Y_AXIS)` ✓、
+                // 同级 `codes` 在 `x=8` ✓（它设了 LEFT ✓），**而这一行【没设** ✗**】** ⇒
+                // **默认是 `CENTER`（0.5 ✓）** ✗ ⇒ **整箱对齐方式被它带偏了** ✗✓ ⇒
+                // **内层页签无论怎么设 `alignmentX` / `maximumSize` / 套 `BorderLayout`，
+                // 都只能拿到首选宽 426** ✗✓（**我为此白试了三轮** ✓）。
+                //
+                // ⇒ **统一成 LEFT** ✓ ⇒ **`BoxLayout` 才恢复"拉满"行为** ✓。
+                alignmentX = java.awt.Component.LEFT_ALIGNMENT
             })
             // ⚠️ **连接码不在这儿重复了** ✓✓（2026-09-25 改）：大号那个已经在窗口顶部 ✓，
             // 卡片里再来一遍是**同一件事说两遍** ✗ —— 用户一眼看到两个 7306 只会犯嘀咕 ✓
@@ -634,6 +710,10 @@ object AdminWindow {
                 layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
                 isOpaque = false
                 border = javax.swing.BorderFactory.createEmptyBorder(8, 8, 8, 8)
+                // ⚠️ **这一页【整体居中** ✓**】** ✗✓（2026-10-01，见下面那条 ✓）——
+                // `BoxLayout(Y_AXIS)` 是**按每个子件自己的 `alignmentX` 摆** ✓，
+                // 所以**得让这一页自己也是居中的** ✓，子件才会跟着落到中间 ✓。
+                alignmentX = java.awt.Component.CENTER_ALIGNMENT
             }
             if (card.uri != null) {
                 // ⚠️⚠️ **必须用位图，不能用 ASCII 字符画** ✗✓（2026-09-25 改，用户实测"扫码没反应" ✓）：
@@ -646,7 +726,21 @@ object AdminWindow {
                 if (qrImage != null) {
                     qrPage.add(
                         JLabel(ImageIcon(qrImage)).apply {
-                            alignmentX = java.awt.Component.LEFT_ALIGNMENT
+                            // ⚠️⚠️ **原来是 `LEFT_ALIGNMENT`** ✗✓（2026-10-01 改，**用户点名** ✓）。
+                            //
+                            // ## 用户原话 ✓
+                            // > **「连接信息内部页面扫码等，左侧有空白，没有居中。检查」**
+                            //
+                            // **他对** ✓ —— 这一行就是病灶 ✓：**`BoxLayout` 按各行自己的对齐摆** ✓，
+                            // 而它被钉成靠左 ⇒ **二维码贴在左边** ✗，
+                            // **右边反而空出一大块** ✗（图上量过：白卡片 `x≈285-520` ✓，
+                            // 而外框 `30-660` ✓ ⇒ **左边空了 255 点** ✗）。
+                            //
+                            // ⚠️ **二维码这东西【天然该居中** ✓**】** ✓ ——
+                            // **它是个"拿手机对着它"的目标** ✓，**视线落在中间最自然** ✓；
+                            // **贴在左边会让人以为"旁边还要放点什么"** ✗。
+                            alignmentX = java.awt.Component.CENTER_ALIGNMENT
+                            horizontalAlignment = javax.swing.SwingConstants.CENTER
                             toolTipText = "手机扫码即连 ✓（扫不动就去「连接串」页复制 ✓）"
                         },
                     )
@@ -684,8 +778,41 @@ object AdminWindow {
             tabs.addTab("二维码", qrPage)
             tabs.addTab("IP 地址", addrPage)
             tabs.addTab("连接串", uriPage)
-            tabs.alignmentX = java.awt.Component.LEFT_ALIGNMENT
-            cardPanel.add(tabs)
+            // ⚠️⚠️ **内层那条也【铺满** ✓**】** ✗✓（2026-10-01 改，**用户点名** ✓）。
+            //
+            // ## 用户原话 ✓
+            // > **「连接信息内部页面扫码等，左侧有空白，没有居中。检查」**
+            //
+            // ## 量出来的数 ✓（**不是猜的** ✓）
+            // 转储里：`内层 JTabbedPane bounds=213,74 440x305` ✓
+            // ⇒ **左边空 197 点、右边只空 24 点** ✗✓ —— **正好就是用户说的"左侧有空白"** ✓。
+            //
+            // ## 为什么 ✗
+            // 它是 `LEFT_ALIGNMENT` ✓，**而 `BoxLayout` 只在"对齐方式一样"时才把子件拉到整宽** ✓ ——
+            // 光靠 `LEFT_ALIGNMENT` 只会**按首选宽摆在左边** ✗（首选宽 635 ✗，还被压到 440 ✓）。
+            // ⇒ **把最大宽放开** ✓ ⇒ `BoxLayout` 才肯把它拉满 ✓。
+            // ⚠️⚠️ **套一层 `BorderLayout` 来保证铺满** ✗✓（2026-10-01 改 ✓）。
+            //
+            // ## 为什么不能只靠 `alignmentX` ✗（**试过了，没用** ✓）
+            //
+            // 第一版写的是 `tabs.alignmentX = LEFT` ＋ `maximumSize` 放开 ✓ ——
+            // **书上说那样 `BoxLayout` 就会拉满** ✓ —— **而实测【还是 `bounds=206,74 426x305`** ✗✓**】** ✓
+            //（**父容器明明是 `BoxLayout(Y_AXIS)`** ✓，**同级的 `codes` 就老老实实在 `x=8`** ✓）。
+            // ⇒ **那套"对齐＋最大宽"的规矩在这里没兑现** ✗ ——
+            //   **而我不想再猜第三遍** ✗ ⇒ **换一个【不用猜** ✓**】的装法** ✓。
+            //
+            // ## `BorderLayout` 的 `CENTER` **✓
+            //
+            // **`CENTER` 的定义就是"吃掉中间所有空间"** ✓ —— 它**没有"按首选宽摆着"这个选项** ✗
+            // ⇒ **宽度必然等于容器宽度** ✓（**本文件里这个用法已经出现过好几次** ✓）。
+            val tabsHolder = JPanel(java.awt.BorderLayout()).apply {
+                isOpaque = false
+                add(tabs, java.awt.BorderLayout.CENTER)
+            }
+            tabsHolder.alignmentX = java.awt.Component.LEFT_ALIGNMENT
+            // ⚠️ **最大宽也要放开** ✓ —— 否则 `BoxLayout` 又按首选宽摆它 ✗（**同样踩过** ✓）。
+            tabsHolder.maximumSize = java.awt.Dimension(Int.MAX_VALUE, tabsHolder.maximumSize.height)
+            cardPanel.add(tabsHolder)
             // 重建之后**把用户选的那一页还给他** ✓（见 [selectedTab] 的注释 ✓）——
             // 先装监听（用户点了就记下来 ✓），再把上次那页选回去 ✓。
             tabs.addChangeListener { selectedTab = tabs.selectedIndex }
@@ -756,6 +883,24 @@ object AdminWindow {
                     // **"夹过了" ≠ "以后都不用夹"** ✗ ——
                     // **尺寸会变的东西，就得在【每次变完之后** ✓**】重新夹** ✓。
                     clampToScreen(frame)
+            // ⚠️⚠️ **窗口定宽之后【强制重排一次外层页签** ✓**】** ✗✓（2026-10-01 ✓）。
+            //
+            // ## 为什么必须补这一下 ✗
+            //
+            // `calculateTabWidth` 是**按"此刻的 `tabPane.width`"算的** ✓ ——
+            // 而窗户刚建出来时**宽度还是小的** ✗ ⇒ 那一版算出来"三片放不下" ✓
+            // ⇒ **Swing 把结果【缓存** ✗**】** ⇒ **窗口后来撑宽了，它【也不重算** ✗✓**】** ✓。
+            // **图上就是这个样子** ✗：`终端会话 | 运行日志` 占一行 ✓、
+            // **`连接信息` 被挤到第二行** ✗✓ —— **而这一版我已经留了 6 点余量** ✓，
+            // 说明**不是余量不够，是根本没重算** ✗。
+            //
+            // ⇒ **`updateUI()` 让它丢掉缓存重算一遍** ✓，**再 `revalidate()` 摆一次** ✓。
+            // ⚠️ **放在这里** ✓：**这是"窗口尺寸终于确定"的那一刻** ✓（夹到屏幕里之后 ✓）。
+            runCatching {
+                outerTabs.updateUI()
+                outerTabs.revalidate()
+                outerTabs.repaint()
+            }
                 }
             }
         }
@@ -946,6 +1091,49 @@ object AdminWindow {
             capsPanel.removeAll()
             if (caps == null) {
                 capsPanel.add(JLabel("（还没有能力位信息 —— 服务启动几秒后会写一份 ✓）"))
+            } else if (caps.platform != "macos") {
+                // ⚠️⚠️ **不是 macOS ⇒ 【不套 macOS 那套说法** ✗✓**】** ✓（2026-10-01 加，**用户点名** ✓）。
+                //
+                // ## 用户原话 ✓
+                // > **「还有权限，没有根据操作系统变，比如 windows 好像没有辅助功能什么的，
+                // >   它的权限是什么型应该对应」**
+                //
+                // ## 为什么不能照搬那两行 ✗
+                //
+                // macOS 那两行（「录屏与系统声音」／「辅助功能」✓）**是 TCC 的两个授权项** ✓，
+                // **而 Windows 上【根本没有这两样东西** ✗✓**】** ✓：
+                // · 采集走 **Desktop Duplication** ✓、注入走 **`SendInput`** ✓，
+                //   **都在当前用户的桌面会话里，不需要额外授权** ✓；
+                // · **所以"辅助功能没开 ⇒ 不能操作"这句话在 Windows 上是【假的** ✗**】** ✓ ——
+                //   **它会让人去找一个不存在的开关** ✗（**那正是本仓反复在治的那个病** ✓）。
+                //
+                // ## 那显示什么 ✓
+                //
+                // **只显示"能不能"** ✓（**这是每个系统都成立的事实** ✓），
+                // **理由用服务给的那句** ✓（**它自己就是按系统写的** ✓），
+                // **不给"去开权限"按钮** ✗（**没有那一页可去** ✗）。
+                capsPanel.add(
+                    capsRow(
+                        if (caps.platform == "windows") "看画面（Windows 不需要额外授权）"
+                        else if (caps.platform == "linux") "看画面（Linux 不需要额外授权）"
+                        else "看画面",
+                        caps.screenOk,
+                        "「看画面」要用它 —— 不开就看不到那台电脑的画面。",
+                        caps.screenReason,
+                        null,
+                    ),
+                )
+                capsPanel.add(
+                    capsRow(
+                        if (caps.platform == "windows") "点哪点哪 / 打得出字（Windows 不需要额外授权）"
+                        else if (caps.platform == "linux") "点哪点哪 / 打得出字（Linux 不需要额外授权）"
+                        else "点哪点哪 / 打得出字",
+                        caps.clickOk && caps.textOk,
+                        "「点哪点哪」「打得出字」要用它。",
+                        if (!caps.clickOk) caps.clickReason else caps.textReason,
+                        null,
+                    ),
+                )
             } else {
                 // 标题用**系统设置里那一页的名字** ✓✓（用户点名的 ✓）——
                 // 这样他去设置里能一眼对上，不用猜"屏幕录制"在哪个分类下 ✓。
