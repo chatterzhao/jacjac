@@ -768,8 +768,13 @@ internal class MacHostInput : HostInput {
             if (out.isEmpty()) {
                 ""
             } else {
-                "前台窗口：$out —— **键盘（text/key）会注进这里**，" +
-                    "不是你在 AirControl 里看到的那个终端（见 docs/testing.md §27）"
+                // ⚠️⚠️ **这段字是【给用户看的** ✗✓**】** —— `Main.kt:2198` 把它塞进状态帧 ✓，
+                //   App 那一行**原样显示** ✓（`ConsolePage.kt` 的 `screenForeground` ✓）
+                //   ⇒ **不许带 markdown 的 `**`** ✗：它不会被渲染 ✓，会**原样露出星号** ✓
+                //   （2026-10-02 在 iOS 的 App Store 截图上就是这么露的 ✗✓）；
+                //   `✓`／`✗` 那套是**文档**的记号 ✗，同样别带到这儿 ✓。
+                "前台窗口：$out —— 键盘会注进这里，" +
+                    "不是你在 AirControl 里看到的那个终端"
             }
         } catch (e: Exception) {
             "" // 拿不到就别冒充 ✓（调用方会跳过这一行 ✓）

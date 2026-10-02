@@ -182,6 +182,40 @@ class TerminalBuffer(private val maxChars: Int = 20_000) {
                     val next = TerminalStyles.apply(stylePalette[curStyle], params)
                     curStyle = paletteIndexFor(next)
                 }
+                // ⚠️⚠️ **`ESC [ 2 J`（清屏）必须【真的清** ✗✓**】**，不能"跳过就算" ✓
+                //   —— 2026-10-02 实测逮到 ✓，症状是**每连一次终端，整屏内容就多出一遍** ✗✓。
+                //
+                //   判据（抓的 tmux attach 原始字节 ✓）：它开头就是
+                //     ```
+                //     ESC[?1049h            ← 切备用屏
+                //     ESC[H ESC[2J          ← 归位 ＋ 清屏     ★ 就是这两条被剥掉了 ✗
+                //     … ESC[H MARKER-A …
+                //     ```
+                //   ⇒ tmux 的"重连重绘"是**先清屏、再整屏重画** ✓（它本来就是终端模拟器 ✓）。
+                //     而这里原来把清屏当噪音剥掉 ✗ ⇒ **旧内容留着、新内容往后追加** ✓
+                //     ⇒ 屏幕翻倍 ✓，而且**每重绘一次就再翻一倍** ✓。
+                //
+                //   ⚠️ 只认 `2`（整屏）和 `3`（连回滚一起）✓ ——
+                //     `0`（光标到屏尾）与 `1`（到屏首）**语义依赖光标位置** ✗，
+                //     而这个缓冲区**没有行/列光标模型** ✓（只有"当前行 ＋ 列" ✓）
+                //     ⇒ **宁可不动，也不猜** ✓（猜错会把用户看得见的内容删掉 ✓）。
+                if (s[i + 1] == '[' && s[r - 1] == 'J') {
+                    val body = s.substring(i + 2, r - 1)
+                    if (body == "2" || body == "3") clearAll()
+                }
+                // ⚠️ **切【备用屏】= 换了一块屏** ✗✓（`ESC [ ? 1049 h` ✓）——
+                //   vim / less / htop / tmux 一进去就发它 ✓。新屏上**不该留着上一屏的字** ✓
+                //   ⇒ 与 `2J` 同一条道理：不清就是"两屏内容叠在一起" ✓。
+                //   ⚠️ 只认 `h`（进）✗ **不认 `l`（出）** ✓ ——
+                //     退出时那台机器上的程序**会自己把主屏重画出来** ✓，
+                //     而我们**没有保存主屏** ✗ ⇒ 清了反而多丢一份内容 ✓（宁可留着 ✓）。
+                if (s[i + 1] == '[' && i + 2 < s.length && s[i + 2] == '?') {
+                    if (s[r - 1] == 'h') {
+                        for (part in s.substring(i + 3, r - 1).split(';')) {
+                            if (part.trim() == "1049") clearAll()
+                        }
+                    }
+                }
                 // ⚠️⚠️ **`ESC [ ? … h / l` 是【模式开关】，不是"跳过就算"** ✗✓（2026-09-30 加 ✓）
                 //   —— 其中 `?1` 就是**应用光标键模式**（DECCKM ✓），它决定方向键发哪种编码 ✓
                 //   （见 `TerminalKeys.bytes` 的注释 ✓）。**远端程序全靠它** ✗✓：
@@ -263,6 +297,25 @@ class TerminalBuffer(private val maxChars: Int = 20_000) {
                 return if (start + 2 >= s.length) null else start + 3
             else -> return if (start + 2 > s.length) null else start + 2
         }
+    }
+
+    /**
+     * **把整块屏清掉** ✓（`ESC [ 2 J` / `ESC [ 3 J` / 切备用屏时调 ✓）。
+     *
+     * ⚠️ **两个缓冲区都要清，而且样式数组的下标要一起归零** ✗✓ ——
+     * `committedStyle` / `lineStyle` 是**与正文逐字符并行**的 ✓（见字段注释 ✓）：
+     * 只清正文不清下标的话，下一次落盘会**从旧下标接着写** ✓ ⇒ 颜色整体错位 ✓。
+     * 这也是本仓那条"两份真相必然漂移"的又一次应验 ✓ —— 所以它俩**只能一起动** ✓。
+     *
+     * ⚠️ **`escPending` / `utf8Pending` 不在这里清** ✗✓：它们属于**输入流**（半截转义、半截汉字 ✓），
+     * 与"屏上有什么"是两件事 ✓ —— 在这儿清会把下一帧要接的那半截弄丢 ✓。
+     */
+    private fun clearAll() {
+        committed.setLength(0)
+        committedStyleN = 0
+        currentLine.setLength(0)
+        lineStyleN = 0
+        col = 0
     }
 
     private fun trimIfNeeded() {

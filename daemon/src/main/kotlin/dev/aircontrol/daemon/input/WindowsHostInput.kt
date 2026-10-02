@@ -997,13 +997,16 @@ open class MouseInput : Structure() {
      * 以前**完全看不见** ✗（从 SSH 里问只会得到 `Idle(0)` ✓，窗口站按会话分 ✓）。
      * 现在Server服务端会在 `/screen attach` 那一行把它打出来 ✓ → 下次一眼就能分清**环境**还是**代码** ✓。
      */
+    // ⚠️ 这一族字符串**同时**走两条路 ✗✓：`/screen attach` 那行日志 ✓ ＋ **状态帧**
+    //   （`Main.kt:2198` ⇒ App 原样显示 ✓）⇒ **不许带 `**` 和 `✓`／`✗`** ✓ ——
+    //   理由见 `MacHostInput.queryForeground` 那段 ✓。
     override fun foregroundInfo(): String = runCatching {
-        val lib = user32 ?: return@runCatching "前台=**问不了**（user32 没加载 ✓）"
+        val lib = user32 ?: return@runCatching "前台=问不了（user32 没加载）"
         val hwnd = lib.GetForegroundWindow()
         if (hwnd == null || com.sun.jna.Pointer.nativeValue(hwnd) == 0L) {
             // ⚠️ **这本身就是一条结论** ✓：没有前台窗口 → `SendInput` 没有可投递的目标 ✓
             //（锁屏 / 无交互桌面 / 会话被断开 ✓）—— 那就不该再去猜"是不是结构体写错了" ✗。
-            return@runCatching "前台=**没有**（0）—— 这个会话没有可交互的前台窗口 ✗，" +
+            return@runCatching "前台=没有（0）—— 这个会话没有可交互的前台窗口，" +
                 "注入会被系统丢掉（锁屏 / 无桌面 / 会话断开都可能）"
         }
         val pidRef = com.sun.jna.ptr.IntByReference()
@@ -1017,7 +1020,7 @@ open class MouseInput : Structure() {
         // 第一版拿不到时返回**空串** ✓，而调用方写的是 `takeIf { isNotEmpty() }` ✗ →
         // **整行都不打** ✓ —— 真机上就出现了"这行诊断根本没出现" ✓✓，
         // 和它要诊断的那个毛病（**静默失败** ✗）一模一样 ✓。诊断工具自己静默，是最讽刺的一种 ✓。
-        "前台=**问不到**（${it::class.simpleName}: ${it.message}）"
+        "前台=问不到（${it::class.simpleName}: ${it.message}）"
     } + "；" + currentDesktopInfo()
 
     override val permissionSettings: String? = null

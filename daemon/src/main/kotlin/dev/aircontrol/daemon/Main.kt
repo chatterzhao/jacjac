@@ -1198,7 +1198,10 @@ class DaemonServer(
                                             if (PairingGate.hasTerminal()) {
                                                 "需要有人在Server服务端那个终端窗口里按 y 同意。"
                                             } else {
-                                                "需要在**那台电脑弹出的确认框**里点「是」同意。"
+                                                // ⚠️ 这句是**发给 Client客户端的** ✗✓（`Error` 会原样显示在 App 里 ✓）
+                                                //   ⇒ **不许带 markdown 的 `**`** ✗ —— 它不会被渲染，会露出星号 ✓
+                                                //   （同族问题见 `MacHostInput.queryForeground` 那段 ✓）。
+                                                "需要在那台电脑弹出的确认框里点「是」同意。"
                                             }
                                             ),
                                 ),
@@ -1381,8 +1384,10 @@ class DaemonServer(
             runCatching {
                 send(
                     Frame.Text(
+                        // ⚠️ 同上 ✗✓：这条 JSON 的 `message` 会**原样显示在 App 里** ✓
+                        //   ⇒ 不许带 `**` ✓。
                         """{"type":"error","code":"E_NOT_TRUSTED","message":"Server服务端没有确认这次连接（$why）。""" +
-                            """需要在**那台电脑弹出的确认框**里点「是」同意。"}""",
+                            """需要在那台电脑弹出的确认框里点「是」同意。"}""",
                     ),
                 )
             }
