@@ -3,6 +3,7 @@ package dev.aircontrol.daemon.desktop
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Path
 
 /**
  * 「服务进程在不在跑」—— 桌面Server服务端窗口整套逻辑的**地基**。
@@ -92,6 +93,39 @@ object ServiceStatus {
         !pidAlive -> Launch.START_SERVICE
         portAnswers -> Launch.ATTACH
         else -> Launch.ATTACH_WAIT
+    }
+
+    /**
+     * 端口上那个**是不是"我们的"服务** ✓✓ —— 这是上面那条漏洞的解药 ✓（2026-10-02 加 ✓）。
+     *
+     * ## 为什么不能只看"端口有人应答" ✗
+     *
+     * [decide] 的第三个参数是**裸 TCP 连接**的结果 ✓ ⇒ 别人的程序占了那个端口时它**照样 true** ✗
+     * ⇒ 所以"把端口判断提到最前面"是**错的修法** ✗（界面会去连一个不是我们的东西 ✗）——
+     * `ServiceStatusTest` 里那条**刻意的**用例说的正是这件事 ✓（别把它改掉 ✗）。
+     *
+     * ## 怎么认出自己 ✓（用仓里现成的通道 ✓，别自己写 HTTP ✗）
+     *
+     * `/local/code`（见 `LocalCode` ✓）：**只认本机** ✓ ＋ 要一个**本地令牌**
+     *（Server服务端启动时写在 `<home>/local-token` ✓）✓，而且**不做外网查询** ✓ ——
+     * 这正是当初把 `/update` 换掉的原因 ✓。
+     * ⇒ 别人的程序**答不出**这个带令牌的请求 ✓✓ ⇒ 它才是能拿来当判据的"在跑" ✓。
+     *
+     * ## 拿它干什么（**下一步才接线** ✗，别急着改 [decide] 的顺序 ✗）
+     *
+     * 把 [decide] 的第三个数换成它 ✓，顺序才能安全地改成"**确认是我们的 ⇒ ATTACH**" ✓：
+     * 那时"记录陈旧 × 端口上是我们的活服务"⇒ ATTACH ✓（不再重复起 ✗），
+     * 而"端口上是别人的程序"⇒ 仍走 START_SERVICE ✓（那条刻意的用例照样过 ✓）。
+     * ⚠️ 还有两处要一起改 ✓：`writeIfFree`（**自己的服务在应答时不许覆盖记录** ✗）
+     * 和记录里的**真端口** ✓（`adf55af6` 已经踩过"写 0 ⇒ 整条解析不出来" ✗）。
+     *
+     * ⚠️ 代价（如实记 ✓）：它比裸 TCP 慢 ✗（`LocalCode.call` 连接/读取超时 1.5s/2.5s ✓）⇒
+     * **只在决定"要不要起服务"那一步调** ✓，别放进界面每秒刷新的那条路 ✗。
+     * ⚠️ 读不到令牌（服务从没起来过 ✓）⇒ **false** ✓：那本来也说明"没有我们的服务在跑" ✓。
+     */
+    fun ourServiceAnswers(port: Int, home: Path): Boolean {
+        val token = LocalCode.readToken(home) ?: return false
+        return LocalCode.call(port, token, "status").isSuccess
     }
 
     /** 关闭窗口时的三个去处 ✓（[CANCEL] 不在这里 —— 取消不产生动作 ✓）。 */
