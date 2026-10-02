@@ -38,6 +38,15 @@ cat > "$HOOK" <<'HOOK_BODY'
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 0
 
+# ⚠️⚠️ **先把 git 灌进来的那套环境变量清掉** ✗✓（2026-10-02 加 ✓，是被真机逮到的 ✓）：
+#   `git push` 会在钩子进程里设 `GIT_DIR`（还有 `GIT_INDEX_FILE` 之类 ✓）✓，
+#   而它们是**往下继承**的 ✗ ⇒ 闸里那些会开**临时 git 仓库**的测试（daemon / client / app ✓）
+#   全都被指到**我们这个仓**上 ✗✓ ⇒ 一并报红 ✓。实测证据（钩子里跑 vs 我自己跑 ✓）：
+#     钩子里：❌ daemon … ❌ client … ❌ app … ❌ 分支链条完整   （4 项 ✗）
+#     自己跑：✅ 全绿（exit=0 ✓）
+#   ⇒ 差别只在"是不是在 push 钩子里跑的" ✓。清掉之后两边一致 ✓✓。
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_PREFIX
+
 echo "==> pre-push：先跑守卫（CI 停摆期间这是唯一一道网）"
 
 # ⚠️⚠️ **把"闸开始时"的 develop 钉住** ✗✓（2026-10-02 加 ✓）：
