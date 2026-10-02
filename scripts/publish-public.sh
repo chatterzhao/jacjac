@@ -1745,6 +1745,39 @@ fi
         echo "  └────────────────────────────────────────────────┘"
         echo "  **永久码**：不失效、不用每次重配（换码见 docs/daemon-lifecycle.md）。日志：$LOG"
         echo "  开发用的那个是另一套（默认 18080 + /tmp 里的 home），和这个正式的各跑各的。"
+
+        # ⚠️⚠️ **把"我留下了什么在跑"说清楚** ✗✓（2026-10-02 加，用户报"电脑烫得很" ✓）
+        #
+        # 现场 ✗：用户说机器烫 ✓ ⇒ 一查，**两个 daemon 各吃 ~24% CPU** ✓：
+        #   · 一个是我另外起的截图用 daemon（home 在 /tmp ✓）—— 那个不归本脚本管 ✓；
+        #   · **另一个就是本脚本这一行起的** ✗（`--ws-port 8080` ＋
+        #     `--apk /tmp/…/AirControl-Client-Android-v0.2.5.apk` ✓，跑了 39 分钟 ✓）。
+        # ⇒ **`--apk` 是故意的** ✓（让手机连上就能拿到安装包 ✓），
+        #   **但脚本起完【就再也不提它了** ✗**】** ——
+        #   用户既不知道"现在有个东西在跑" ✓，也不知道"怎么让它停" ✓，
+        #   更不知道"它可能在采屏"（**实测 24% CPU，多半就是在编码屏幕** ✓）。
+        #
+        # ⚠️ 这属于本仓**早就记过一次的同族毛病** ✗✓（roadmap 1139：
+        #   「测试会写进用户真实的 `~/.aircontrol`（两个 worker 跑了一小时、占着 8080）」✓）——
+        #   **又犯了一次** ✓。⇒ 这次**不靠自觉** ✗：**脚本自己把话说全** ✓。
+        if command -v lsof >/dev/null 2>&1; then
+            NEW_PID="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | head -1 || true)"
+        else
+            NEW_PID=""
+        fi
+        if [ -n "$NEW_PID" ]; then
+            echo
+            echo "  ⚠️ **注意：本脚本在后台留下了一个Server服务端在跑** ✓"
+            echo "     pid ${NEW_PID}（端口 ${PORT}）"
+            if [ -n "${APK_IN_DIST:-}" ]; then
+                echo "     ⚠️ 它是带 \`--apk\` 起的 ✓ —— **手机连上时会开始采屏** ✓，"
+                echo "        实测空跑也能吃到 ~24% CPU ✓（**笔记本上会明显发烫** ✗）。"
+            fi
+            echo "     要停它 ✓："
+            echo "       $DAEMON_BIN stop --home \"${AIRCONTROL_HOME:-$HOME/.aircontrol}\""
+            echo "     或者：kill ${NEW_PID}"
+            echo "     （**发布本身与它无关** ✓ —— 停了不影响你已经发出去的东西 ✓）"
+        fi
     elif [ -n "$DAEMON_BIN" ]; then
         echo "（没找到 ${DAEMON_BIN}，跳过重启——先跑 :daemon:installDist）"
     fi
