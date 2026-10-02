@@ -1,0 +1,286 @@
+# 发版凭据与上传：怎么配、配在哪、下次怎么再来一遍
+
+> **这份文档是【脱敏】的** ✓ —— **所有真值（证书指纹、口令、token、专用密码）都不在文档里** ✗，
+> **只写「它是什么形状」「它在哪」「谁生成它」** ✓。
+>
+> 写作时间：2026-10-01／02（用户苹果开发者账号审核通过那天 ✓）。
+> 当时完成到：**证书已建 ✓ ／ 5 个 secret 已配 ✓ ／ iOS 的 ipa 已打通 ✓ ／ 差最后一个专用密码 ✗**。
+
+---
+
+## 0. 一句话总览
+
+```
+macOS 那条路：Developer ID 证书 → 导出 .p12 → base64 → 6 个 GitHub secret → 打 tag → CI 签名+公证
+iOS   那条路：Apple Distribution 证书 → xcodebuild archive → exportArchive → .ipa → 上传 App Store Connect
+```
+
+**两条路用的【不是同一张证书】** ✓，别搞混：
+
+| | macOS（Server服务端） | iOS（Client客户端） |
+|---|---|---|
+| 证书类型 | **Developer ID Application** | **Apple Distribution** |
+| 用途 | 商店外分发（dmg / zip） | App Store 上架 |
+| 还要什么 | 公证（notarization）凭据 | App Store Connect 的 app 记录 |
+| 谁在做 | **CI**（打 tag 触发） | **本机**（目前没有 CI 那一步） |
+
+**Team ID：`N2566Z4264`** —— ⚠️ **它不是秘密** ✓：
+它**印在每一份已发布产物的签名里** ✓（`codesign -dv` 一看就有 ✓），
+**所以本文档留着它** ✓（**留着才有用** ✓，不然照着重做时还得去别处找 ✓）。
+
+**本文档里没有的东西** ✗（**脱敏的正是这些** ✓）：
+**私钥 / p12 本体 / 任何口令 / App 专用密码 / token / 证书指纹** ✓。
+**它们只活在【GitHub 的加密 secret】和【你的钥匙串】里** ✓。
+
+---
+
+## 1. 六个 secret（macOS 用）
+
+**配在哪**：仓库 `chatterzhao/jacjac` → Settings → Secrets and variables → Actions ✓。
+
+| 名字 | 是什么 | 形状 | 谁生成 | 当时怎么来的 |
+|---|---|---|---|---|
+| `MACOS_CERTIFICATE` | **Developer ID 证书（含私钥）的 p12，base64 后** | base64 文本，约 15–16 KB | 你（导出） | `security export` → `base64 -i` |
+| `MACOS_CERTIFICATE_PWD` | 导 p12 时设的那个口令 | 任意字符串 | 你（导出时设） | 当时用了**临时口令** ⚠️（**值不在本文档里** ✗，见 §5 待办） |
+| `MACOS_KEYCHAIN_PWD` | CI 上建**临时钥匙串**用的口令 | 随便一串随机 | 生成者无所谓 | 脚本里现生成的 28 位随机 |
+| `MACOS_NOTARY_APPLE_ID` | 你的 Apple ID | 邮箱 | 固定 | 就是账号那个邮箱（**不在本文档里** ✗） |
+| `MACOS_NOTARY_PASSWORD` | **App 专用密码**（不是账号密码 ✗） | `xxxx-xxxx-xxxx-xxxx`（16 位带横杠） | **只能你去苹果生成** | ⚠️ **当时还没配 —— 见 §6** |
+| `MACOS_NOTARY_TEAM_ID` | Team ID | 10 位大写字母数字 | 固定 | **`N2566Z4264`**（★ 这个不是秘密 ✓，见下方说明 ✓） |
+
+⚠️ **这六个是「要么齐、要么照旧」** ✓：CI 那一步是**纯增量** ✓ ——
+**没配就打个没签名的** ✓（和以前一样 ✓），**配了才走签名＋公证** ✓。**不会因为缺一个就把构建搞挂** ✓。
+（但「有 5 个缺 1 个」会**静默退回没签名** ✗ ⇒ **配完务必 `gh secret list` 数一遍 6 行** ✓。）
+
+**怎么配**：见 §4 的命令 ✓。**⚠️ 一定要带 `env -u http_proxy …`**（§3 有原因 ✓）。
+
+---
+
+## 2. 证书：怎么建的（在 Xcode 里点出来的）
+
+**前提**：Xcode → Settings → Apple Accounts 里那个账号要显示 **"quan zhao ／ Developer Team"** ✓。
+⚠️ 它一度显示的是 **"quan zhao (Personal Team)"** ✗ —— **那是缓存** ✓，
+**把 Apple Accounts 那一页打开、点进团队详情，它自己就刷成付费团队了** ✓（**全程没重新输密码** ✓）。
+
+**建证书**：
+```
+Xcode → Settings → Apple Accounts → 账号 → 点团队 → Manage Certificates…
+  → 左下角 [+]  → 选类型
+```
+**两个都要建** ✓：
+- **`Developer ID Application`** ← macOS 用
+- **`Apple Distribution`** ← iOS 用
+
+**判据**（别只看 Xcode 那个列表 ✓ —— 它显示的是"服务端有什么" ✗）：
+```bash
+security find-identity -v -p codesigning
+# 期望看到 "Developer ID Application: quan zhao (N2566Z4264)"
+```
+
+⚠️ **一个当时没解开的疑点** ✗：`Apple Distribution` 那张在钥匙串里 ✓、
+`openssl` 看它 EKU 是 `Code Signing` ✓，**但它不出现在 `find-identity -p codesigning` 里** ✗
+（多半是私钥没配对上 ✗）。**—— 而它【不影响 iOS** ✓**】**：
+`xcodebuild -exportArchive -allowProvisioningUpdates` 自己把描述文件配好了 ✓，导出的 ipa 签名是对的 ✓。
+
+---
+
+## 3. 踩过的坑（**下次直接绕** ✓）
+
+### 3.1 ⚠️ 本机 `http_proxy` 指着【一个不工作的代理】
+
+```
+http_proxy  = http://127.0.0.1:7890
+https_proxy = http://127.0.0.1:7890
+all_proxy   = socks5://127.0.0.1:7890
+```
+**症状**：`gh` 报 **`failed to authenticate via web browser: Post "https://github.com/login/device/code": EOF`** ✗，
+`gh auth status` 报 **`The token in keyring is invalid`** ✗
+—— **看起来像 token 坏了 ✗，其实 token 好好的 ✓。**
+
+**量的办法**（**别猜** ✓）：
+```bash
+nc -z 127.0.0.1 7890                      # 端口有没有人听
+curl -s -o /dev/null -w "%{http_code}\n" --noproxy '*' https://api.github.com   # 绕开代理直连
+```
+**当时结果**：端口**有人听** ✓ 而 curl 走它返回 `000` ✗；**绕开直连 ⇒ `200`** ✓。
+
+**解法**：**给 `gh` 和 `curl` 摘掉代理** ✓：
+```bash
+env -u http_proxy -u https_proxy -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY gh …
+```
+（`git push` 走 SSH ✓，**一直不受影响** ✓ —— 这就是"push 好好的、gh 却不行"的原因 ✓。）
+
+### 3.2 ⚠️ 导出私钥【必然弹授权框】，而这是【只有人能过的一关】
+
+```bash
+security export -k ~/Library/Keychains/login.keychain-db -t identities -f pkcs12 -P '<口令>' -o out.p12
+```
+**它会弹**：「security 想要从你的钥匙串中导出密钥…请输入"登录"钥匙串的密码」✗。
+**⇒ 这一步【别让 AI 去输密码** ✗**】** ✓。
+**⚠️ 弹框里选「始终允许」比「允许」省事** ✓ —— 导出会连着问**三次** ✓
+（Apple Development／Apple Distribution／Developer ID Application 各一次 ✓）。
+
+### 3.3 ⚠️ macOS 上没有 `timeout`
+
+`timeout 30 cmd` ⇒ `bash: timeout: command not found` ✗。
+**替代**：`cmd & sleep 20; kill %1` ✓（或者装 coreutils 用 `gtimeout` ✓）。
+
+### 3.4 ⚠️ **别把口令写进命令行**
+
+`security export -P '<口令>' …` ⇒ **口令会出现在 `ps` 里** ✗（谁都能看 ✓）。
+**当时就是踩了这个** ✗✓ —— 事后才发现的 ✓。
+**替代**：`security` 没有从文件读口令的选项 ✗ ⇒ 只能**短时间存在变量里** ✓，
+或者干脆**导出完立刻换一次口令** ✓。
+
+### 3.5 ⚠️ 提交信息里的反引号会被 shell 吃掉
+
+`git commit -m "… \`app/iosApp/iosApp/Info.plist\`：0.2.3 → 0.2.5 …"`
+⇒ **双引号里的反引号 = 命令替换** ✗ ⇒ 它**真去执行了那个路径** ✗
+⇒ **提交信息里那几行【被替换成空】✗**（本仓已踩第 2 次 ✓）。
+**替代**：**`git commit -F <文件>`** ✓，别用 `-m` 拼长文本 ✓。
+
+### 3.6 ⚠️ 拿截图像素点界面时，记得它是 **2 倍图**
+
+本机屏幕 `1470×956` 点 ✓，而截图是 `2940×1912` 像素 ✓。
+**窗口截图同理**：窗口 `710×452` 点 ⇒ 截图 `1420×904` ✗✓。
+**用 `osascript` 拿窗口的 position／size 换算** ✓，别按截图坐标直接点 ✗。
+
+### 3.7 ⚠️ AppleScript 的 `click at` 常常【是空点】
+
+`click at {x, y}` 报成功 ✓ 而界面**纹丝不动** ✗。
+**当时换成驱动的真 CGEvent 点击才生效** ✓。
+**判断"到底点上了没"**：**截图 / 看窗口标题** ✓ —— 别信命令的返回值 ✓。
+
+---
+
+## 4. 下次再来一遍：命令清单
+
+```bash
+# ── ① 建证书（GUI，见 §2）─────────────────────────────
+#    Xcode → Settings → Apple Accounts → 团队 → Manage Certificates… → [+]
+
+# ── ② 核证书 ────────────────────────────────────────
+security find-identity -v -p codesigning
+#   期望: "Developer ID Application: quan zhao (N2566Z4264)"
+
+# ── ③ 导 p12（⚠️ 会弹授权框，要人来点）────────────────
+security export -k ~/Library/Keychains/login.keychain-db \
+                -t identities -f pkcs12 -P '<口令>' -o ~/devid.p12
+base64 -i ~/devid.p12 -o ~/devid.p12.b64
+
+# ── ④ 验这份 p12 真能用（不弹框）──────────────────────
+KC=/tmp/ktest.keychain-db; security create-keychain -p test /tmp/ktest.keychain-db
+security unlock-keychain -p test /tmp/ktest.keychain-db
+security import ~/devid.p12 -k /tmp/ktest.keychain-db -P '<口令>' -T /usr/bin/codesign
+security find-identity -v -p codesigning /tmp/ktest.keychain-db
+security delete-keychain /tmp/ktest.keychain-db
+
+# ── ⑤ 配 secret（⚠️ 必须 env -u … 绕代理）──────────────
+R=chatterzhao/jacjac
+env -u http_proxy -u https_proxy -u all_proxy gh secret set MACOS_CERTIFICATE     --repo $R < ~/devid.p12.b64
+env -u http_proxy -u https_proxy -u all_proxy gh secret set MACOS_CERTIFICATE_PWD --repo $R --body '<口令>'
+env -u http_proxy -u https_proxy -u all_proxy gh secret set MACOS_KEYCHAIN_PWD    --repo $R --body "$(openssl rand -base64 24)"
+env -u http_proxy -u https_proxy -u all_proxy gh secret set MACOS_NOTARY_APPLE_ID --repo $R --body '<你的 Apple ID>'
+env -u http_proxy -u https_proxy -u all_proxy gh secret set MACOS_NOTARY_PASSWORD --repo $R --body 'xxxx-xxxx-xxxx-xxxx'
+env -u http_proxy -u https_proxy -u all_proxy gh secret set MACOS_NOTARY_TEAM_ID  --repo $R --body 'N2566Z4264'
+
+# ── ⑥ 数一遍：必须 6 行 ───────────────────────────────
+env -u http_proxy -u https_proxy -u all_proxy gh secret list --repo $R
+
+# ── ⑦ iOS：归档 → 导出 ipa ───────────────────────────
+bash scripts/pack-ios-archive.sh                    # → build/release-ios/iosApp.xcarchive
+xcrun xcodebuild -exportArchive \
+  -archivePath build/release-ios/iosApp.xcarchive \
+  -exportPath /tmp/iosout \
+  -exportOptionsPlist /tmp/export-opts.plist \
+  -allowProvisioningUpdates
+#   /tmp/export-opts.plist 内容见 §7
+
+# ── ⑧ iOS：上传（⚠️ 要专用密码；app 记录要先在 App Store Connect 建好）──
+xcrun altool --upload-app -f /tmp/iosout/iosApp.ipa -t ios \
+  --apiKey '<key id>' --apiIssuer '<issuer id>'      # 或 --username/--password 走专用密码
+
+# ── ⑨ 发 macOS：合 main → 打 tag → CI ────────────────
+git checkout main && git merge release/0.2
+git tag v0.2.x && git push origin v0.2.x
+```
+
+---
+
+## 5. 待办与遗留（**如实记** ✗）
+
+1. ⚠️ **`MACOS_CERTIFICATE_PWD` 用的是临时口令** ✗（**十几个字符、可猜的那种** ✓；**具体值不在本文档里** ✗）。
+   **它只活在 GitHub 的加密 secret 里** ✓，但**强度不够** ✓ ⇒ 想换就重导一次 p12 ＋ 重配那两行 ✓。
+2. ⚠️ **`MACOS_KEYCHAIN_PWD` 我没留副本** ✗ —— **这是有意的** ✓（CI 自己会解 ✓）。
+3. ⚠️ **`xcodebuild` 的 `DEVELOPER_DIR`** ✓：
+   本机 `xcode-select -p` 还指着 `/Library/Developer/CommandLineTools` ✗
+   ⇒ **`xcodebuild` 直接报错** ✗。
+   **当时的解法是每条命令前设 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`** ✓。
+   **永久修好要 sudo** ⚠️（**AI 没去碰密码** ✗）：
+   ```bash
+   sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+   ```
+4. ⚠️ **iOS 没有 CI** ✗：`.github/workflows/release.yml` 的 matrix 只有四个平台
+   （macos-arm64／macos-x64／linux-x64／windows-x64 ✓），**没有 iOS** ✗
+   ⇒ **iOS 的归档与上传目前是【本机手工那一步】✓**。
+5. ⚠️ **App Store Connect 里有没有 `com.aircontrol.client.ios.zhaoyu` 的 app 记录，没验过** ✗
+   —— 那需要网页登录 ✓。**没有的话第一次上传会被拒** ✗。
+
+---
+
+## 6. 卡在哪（当时的真实状态）
+
+**一件事，两条路都等它** ✓：
+
+```
+App 专用密码（MACOS_NOTARY_PASSWORD）
+  · macOS 的【公证】要它 ✓
+  · iOS 的【上传】也要它 ✓
+  ⇒ 去 https://account.apple.com → 登录 →「登录与安全」→「App 专用密码」→ +
+  ⇒ 拿到 xxxx-xxxx-xxxx-xxxx（16 位 ✓），配进 secret（命令见 §4 ⑤）
+```
+
+---
+
+## 7. `/tmp/export-opts.plist`（iOS 导出选项）
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>method</key>            <string>app-store-connect</string>
+    <key>teamID</key>            <string>N2566Z4264</string>
+    <key>signingStyle</key>      <string>automatic</string>
+    <key>uploadSymbols</key>     <true/>
+    <key>stripSwiftSymbols</key> <true/>
+    <key>destination</key>       <string>export</string>
+</dict>
+</plist>
+```
+
+---
+
+## 8. 判据汇总（**验过的算验过，没验的写没验** ✓）
+
+| 项目 | 状态 | 判据 |
+|---|---|---|
+| 付费团队在 Xcode 里可见 | **已实测** ✓ | 团队详情显示 `quan zhao ／ Developer Team`（不是 Personal Team） |
+| Developer ID 证书可用 | **已实测** ✓ | `find-identity -v -p codesigning` 列出它 |
+| p12 能导进别的钥匙串 | **已实测** ✓ | 临时钥匙串 `4 identities imported` ＋ 列出有效身份 |
+| 5 个 secret 已配 | **已实测** ✓ | `gh secret list` 列出 5 行 |
+| iOS 归档能出 | **已实测** ✓ | `build/release-ios/iosApp.xcarchive`，来源 `main @ f018e141` |
+| iOS ipa 能出且签名对 | **已实测** ✓ | ipa 里 `Authority=Apple Distribution: quan zhao (N2566Z4264)`、`get-task-allow=false` |
+| macOS CI 签名＋公证 | **当前不可用** ✗ | 差 `MACOS_NOTARY_PASSWORD` |
+| iOS 上传 App Store | **没验过** ✗ | 差专用密码 ＋（可能）app 记录 |
+| App Store Connect app 记录 | **没验过** ✗ | 要网页登录 |
+
+---
+
+## 搜索关键词
+
+发版凭据 / 六个 secret / MACOS_CERTIFICATE / MACOS_NOTARY_PASSWORD / App 专用密码 /
+Developer ID Application / Apple Distribution / p12 导出 / security export / 钥匙串授权 /
+Xcode Manage Certificates / Personal Team 缓存 / Team ID N2566Z4264 /
+http_proxy 挂掉 / gh token invalid 是假的 / EOF device code /
+altool upload-app / exportArchive / allowProvisioningUpdates / app-store-connect /
+DEVELOPER_DIR / xcode-select / 反引号吃提交信息 / 2 倍图坐标 / AppleScript click at 空点
