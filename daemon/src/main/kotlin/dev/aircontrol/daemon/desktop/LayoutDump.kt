@@ -220,6 +220,71 @@ internal object LayoutDump {
                 )
             }
         }
+        // ⚠️⚠️ **页签也要报出来** ✓✓（2026-10-01 加，**用户说"实际去操作看看"** ✓）。
+        //
+        // ## 为什么 ✗
+        //
+        // 上面只报了 `bounds`／`pref`／`min` ✓ —— **而页签的"行为"那些数【一个都说不出来** ✗**】** ✓：
+        // · **三个页签【叫什么** ✓**】？**（**改错了字，`bounds` 一样好看** ✗）
+        // · **现在选中的是哪一个** ✓**？**
+        // · **切过去之后，那一页真的显示出来了吗** ✓**？**
+        //
+        // **⇒ 光看图只能确认"长得对"** ✓，**而"点了会不会真的切"是另一件事** ✗✓ ——
+        // **本仓那句"两半各自绿着、中间断着"** ✓，说的就是这个 ✓。
+        //
+        // ⚠️ **报的是【真值** ✓**】** ✓：`getTitleAt` ✓、`getSelectedIndex` ✓、
+        // **以及每一页的 `isVisible` ＋ `bounds`** ✓ —— **选中那页才有尺寸，没选中的是 0x0** ✓，
+        // **这正是"切过去了没有"的证据** ✓。
+        if (c is javax.swing.JTabbedPane) {
+            val titles = (0 until c.tabCount).joinToString(" | ") { "[${it}]${c.getTitleAt(it)}" }
+            println("[diag] $pad  ↳ 页签（${c.tabCount} 个）：$titles  ／ 选中的是 #${c.selectedIndex}")
+            for (i in 0 until c.tabCount) {
+                val page = c.getComponentAt(i)
+                val b = page.bounds
+                println(
+                    "[diag] $pad  ↳   页 #$i「${c.getTitleAt(i)}」" +
+                        " bounds=${b.x},${b.y} ${b.width}x${b.height}" +
+                        " 可见=${page.isVisible}",
+                )
+            }
+        }
+        // ⚠️⚠️ **真的切一遍** ✓✓（2026-10-01 加，**用户说"实际去操作看看"** ✓）。
+        //
+        // ## 为什么光报"现在选中谁"不够 ✗
+        //
+        // 上面那段能证明**当前**那一页是可见的 ✓ —— **而"点另一个会不会切过去"没证明** ✗✓。
+        // **而"点不动"恰恰是页签最容易坏的地方** ✓（监听器没接上 ✓、重建时把选中的页丢了 ✓、
+        // 两套页签的索引串了 ✓ —— **这几种在界面上【看起来都正常** ✗**】** ✓）。
+        //
+        // ## 怎么做 ✓
+        //
+        // **逐个 `setSelectedIndex` 走一遍** ✓，每切一次**把"哪一页可见"记下来** ✓，
+        // **最后【切回原来那一页** ✓**】** ✓ —— **转储不许改变用户看到的东西** ✗。
+        //
+        // ⚠️ **如果切不动** ✓（切完可见的还是原来那页 ✓）⇒ **这里会打 ❌** ✓，
+        // **而不是安静地跳过** ✗（**跳过就等于没验** ✓）。
+        if (c is javax.swing.JTabbedPane && c.tabCount > 1) {
+            val original = c.selectedIndex
+            val trace = StringBuilder()
+            var broken = false
+            for (i in 0 until c.tabCount) {
+                c.selectedIndex = i
+                // ⚠️ **要让 Swing 真的走一遍布局** ✓ —— 不 `validate` 的话
+                // `isVisible` 可能还是旧的 ✓（那样测的就是缓存不是行为 ✓）。
+                c.validate()
+                val visibleNow = (0 until c.tabCount).filter { c.getComponentAt(it).isVisible }
+                val ok = visibleNow == listOf(i)
+                if (!ok) broken = true
+                trace.append("  #").append(i).append(if (ok) "✓" else "❌")
+                    .append("（可见=").append(visibleNow.joinToString("/")).append("）")
+            }
+            c.selectedIndex = original
+            c.validate()
+            println(
+                "[diag] $pad  ↳ 切页实测：" + trace +
+                    if (broken) "  ❌ **有点不动的** ✗" else "  ✅ 每一页都切得动、且切过去之后只有它可见 ✓",
+            )
+        }
         if (c is Container) {
             for (child in c.components) printTree(child, depth + 1)
         }
