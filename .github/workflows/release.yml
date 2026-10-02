@@ -111,18 +111,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest # Apple 芯片
-            slug: macos-arm64
-            installer: dmg
-          # ⚠️ 不能用 `macos-13` —— 它在 2025-12-04 就被 GitHub 下线了。
-          # 实测后果：第一次跑 CI 时这个 job **排队 15 分钟起不来**
-          #（其他三个平台早就跑完了），因为那个标签已经没有机器了。
-          # Intel 的标准 runner 标签是 `macos-15-intel`：
-          #   https://github.blog/changelog/2025-09-19-github-actions-macos-13-runner-image-is-closing-down/
-          # 注意 `macos-14-large` / `macos-15-large` 是**付费档**，标准档用 intel 那个。
-          - os: macos-15-intel # Intel
-            slug: macos-x64
-            installer: dmg
+          # ⚠️⚠️ **2026-10-02：macOS 那两条【按要求摘掉了** ✗✓**】**（用户原话：「现在不打 macos」✓）。
+          #   原来是 `macos-latest`（arm64 ✓）＋ `macos-15-intel`（x64 ✓）两条 ✓，产物是 dmg ✓。
+          #
+          #   ⚠️ 摘掉**不等于**那条路没验过 ✗ —— 恰恰相反，它**从头到尾都验过** ✓✓：
+          #     · 证书导入 ＋ `Success. Credentials validated.`（公证凭据 Apple 认了 ✓）
+          #     · `codesign` 真签 ✓、`4 identities imported` ✓
+          #     · **只差最后一步**：jar 里的原生库（jansi 的 3 个 `.jnilib`）没签 ✗ ⇒ 公证被拒 ✓
+          #       ⇒ 那个修复已经进了 `scripts/sign-jar-natives.sh` ✓（**只是不再从 CI 走 ✓**）。
+          #   ⇒ 哪天要恢复 macOS ✗：把这两条加回来 ✓，其余**一行都不用改** ✓
+          #     （签名 / 公证 / jar 原生库那几步都还在 ✓，只是不会被执行到 ✓）。
+          #
+          #   历史坑（留着，别踩 ✓）：
+          #   不能用 `macos-13` —— 它 2025-12-04 被 GitHub 下线了 ✓，
+          #   实测后果是那个 job **排队 15 分钟起不来** ✓；Intel 的标准标签是 `macos-15-intel` ✓
+          #   （`macos-14-large`／`macos-15-large` 是**付费档** ✗）。
           - os: ubuntu-latest
             slug: linux-x64
             installer: deb
