@@ -1091,6 +1091,49 @@ object AdminWindow {
             capsPanel.removeAll()
             if (caps == null) {
                 capsPanel.add(JLabel("（还没有能力位信息 —— 服务启动几秒后会写一份 ✓）"))
+            } else if (caps.platform != "macos") {
+                // ⚠️⚠️ **不是 macOS ⇒ 【不套 macOS 那套说法** ✗✓**】** ✓（2026-10-01 加，**用户点名** ✓）。
+                //
+                // ## 用户原话 ✓
+                // > **「还有权限，没有根据操作系统变，比如 windows 好像没有辅助功能什么的，
+                // >   它的权限是什么型应该对应」**
+                //
+                // ## 为什么不能照搬那两行 ✗
+                //
+                // macOS 那两行（「录屏与系统声音」／「辅助功能」✓）**是 TCC 的两个授权项** ✓，
+                // **而 Windows 上【根本没有这两样东西** ✗✓**】** ✓：
+                // · 采集走 **Desktop Duplication** ✓、注入走 **`SendInput`** ✓，
+                //   **都在当前用户的桌面会话里，不需要额外授权** ✓；
+                // · **所以"辅助功能没开 ⇒ 不能操作"这句话在 Windows 上是【假的** ✗**】** ✓ ——
+                //   **它会让人去找一个不存在的开关** ✗（**那正是本仓反复在治的那个病** ✓）。
+                //
+                // ## 那显示什么 ✓
+                //
+                // **只显示"能不能"** ✓（**这是每个系统都成立的事实** ✓），
+                // **理由用服务给的那句** ✓（**它自己就是按系统写的** ✓），
+                // **不给"去开权限"按钮** ✗（**没有那一页可去** ✗）。
+                capsPanel.add(
+                    capsRow(
+                        if (caps.platform == "windows") "看画面（Windows 不需要额外授权）"
+                        else if (caps.platform == "linux") "看画面（Linux 不需要额外授权）"
+                        else "看画面",
+                        caps.screenOk,
+                        "「看画面」要用它 —— 不开就看不到那台电脑的画面。",
+                        caps.screenReason,
+                        null,
+                    ),
+                )
+                capsPanel.add(
+                    capsRow(
+                        if (caps.platform == "windows") "点哪点哪 / 打得出字（Windows 不需要额外授权）"
+                        else if (caps.platform == "linux") "点哪点哪 / 打得出字（Linux 不需要额外授权）"
+                        else "点哪点哪 / 打得出字",
+                        caps.clickOk && caps.textOk,
+                        "「点哪点哪」「打得出字」要用它。",
+                        if (!caps.clickOk) caps.clickReason else caps.textReason,
+                        null,
+                    ),
+                )
             } else {
                 // 标题用**系统设置里那一页的名字** ✓✓（用户点名的 ✓）——
                 // 这样他去设置里能一眼对上，不用猜"屏幕录制"在哪个分类下 ✓。
