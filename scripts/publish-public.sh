@@ -95,6 +95,14 @@ TAG="v$VERSION"
 PUBLIC_REPO="${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol}"
 GITEE_REPO="${AIRCONTROL_GITEE_REPO:-zhaoquan/aircontrol}"
 
+# ⚠️ **两个发布页的地址** ✓（2026-10-02 加 ✓）——
+#   用户点名要在提示里写出来 ✓：
+#   「Windows、Linux、Android 在 https://gitee.com/zhaoquan/aircontrol/releases
+#     或 https://github.com/chatterzhao/aircontrol/releases」✓
+#   ⚠️ **从上面那两行推出来** ✗✓（别硬写一遍 ✓ —— 那样改仓库名时会漏改 ✓）。
+RELEASES_PAGE_GITHUB="https://github.com/${PUBLIC_REPO}/releases"
+RELEASES_PAGE_GITEE="https://gitee.com/${GITEE_REPO}/releases"
+
 # `owner/repo` 拆开——拼下载地址要分开用。
 # ⚠️ 之前只定义了合并的那个，而拼 URL 的地方写的是 ${GITEE_OWNER}，
 #    于是生成 latest.json 时 `GITEE_OWNER: unbound variable` 直接把发布打断。
@@ -217,24 +225,35 @@ if [ -z "$NOTES_FILE" ]; then
         # 要么以为没发布 ✓、要么去下那个**普通用户根本装不上**的 ipa ✗✓。
         #
         # ⇒ 这段的作用就是【在他白找之前把他送走】✓ —— 这就是"自动跳转" ✓。
-        echo "## 🍎 用 Mac 或 iPhone 的，请看这里"
+        # ⚠️⚠️ **这一段是用户 2026-10-02 点名要的** ✓：
+        #   「应该提示电脑端安装 Server服务端，手机安装 Client客户端。
+        #     提示还行写 macOS 和 iOS 在 App Store 下载，
+        #     Windows、Linux、Android 在 gitee 或 github 的 releases」
+        #   ⇒ **一句话说清"哪台设备装哪个"＋"去哪儿拿"** ✓ ——
+        #   这两件事【本来就是最容易搞混的】✗（有人拿手机去下 Server服务端 ✓）。
+        echo "## 📥 装哪个？去哪儿拿？"
         echo
-        echo "**这一页不发苹果系的安装包** ✓ —— 苹果的规矩是应用走 App Store ✓，"
-        echo "所以 macOS 版与 iOS 版**都在 App Store 里** ✓："
+        echo "**先看你手上是什么设备** ✓ —— 两个应用【装的东西不一样】✗："
         echo
-        echo "| 你要装的 | 去哪儿 |"
+        echo "| 你的设备 | 装哪个 | 去哪儿拿 |"
+        echo "|---|---|---|"
+        echo "| **电脑**（要被看屏幕／被敲命令的那台） | **Server服务端** | 见下表 |"
+        echo "| **手机 / 平板**（用来看和敲的那台） | **Client客户端** | 见下表 |"
+        echo
+        echo "然后按系统分 ✓："
+        echo
+        echo "| 系统 | 去哪儿 |"
         echo "|---|---|"
-        echo "| **iPhone / iPad 的 Client客户端** | [去 App Store](${APPSTORE_IOS_URL}) ✓ **免费** ✓ |"
-        echo "| **Mac 的 Server服务端** | [去 App Store](${APPSTORE_MAC_URL}) ✓ |"
+        echo "| **macOS** | [App Store](${APPSTORE_MAC_URL}) ✓ |"
+        echo "| **iOS / iPadOS** | [App Store](${APPSTORE_IOS_URL}) ✓ **免费** ✓ |"
+        echo "| **Windows** | [Gitee](${RELEASES_PAGE_GITEE}) ／ [GitHub](${RELEASES_PAGE_GITHUB}) ✓ |"
+        echo "| **Linux** | [Gitee](${RELEASES_PAGE_GITEE}) ／ [GitHub](${RELEASES_PAGE_GITHUB}) ✓ |"
+        echo "| **Android** | [Gitee](${RELEASES_PAGE_GITEE}) ／ [GitHub](${RELEASES_PAGE_GITHUB}) ✓ |"
         echo
-        echo "⚠️ **别在这一页找苹果系的包** ✗ —— 找不到的 ✓"
-        # ⚠️⚠️ **反引号不能出现在双引号里** ✗✓（2026-10-02 实测踩到 ✓）：
-        #   shell 会把 `.ipa` 当**命令替换**执行 ✗ ⇒ 日志里冒出一句
-        #   `line 236: .ipa: command not found` ✓ —— **而它【不中断脚本** ✗**】**，
-        #   只是那句话凭空消失 ✓ ⇒ **发布说明会缺一段，而且不报错** ✗✗。
-        #   ⚠️ 这坑本仓记过（"提交信息里的反引号被吃掉"✓）—— **我又踩了一次** ✗✓。
-        #   ⇒ 要显示反引号，用**单引号**包 ✓（单引号里不做任何替换 ✓）。
-        echo '（下载区那个 `.ipa` **普通用户装不上** ✗，它只用于上架 ✓）。'
+        echo "⚠️ **苹果系（macOS ／ iOS）【不在这一页** ✗**】** —— 苹果的规矩是应用走 App Store ✓，"
+        echo "所以上一张表里**找不到它们的安装包** ✓，这是对的 ✓。"
+        echo "（下载区那个 `.ipa` **普通用户装不上** ✗，它只用于上架 ✓。）"
+        echo
         echo
         echo "---"
 
