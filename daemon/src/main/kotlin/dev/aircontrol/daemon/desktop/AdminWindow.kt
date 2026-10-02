@@ -1224,7 +1224,9 @@ object AdminWindow {
             record = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
             val rec = record
             alive = ServiceStatus.pidAlive(rec)
-            answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
+            // ⚠️ **端口那一问独立地问** ✓（不许被 rec 的陈旧短路 ✗ —— 见 Main.kt 同处的长注释 ✓）：
+            //   问的是「**是不是我们的**」✓ ⇒ "别人的程序占了端口"不会被当成自己人 ✓。
+            answers = ServiceStatus.ourServiceAnswers(rec?.port ?: requestedPort ?: 8080, home)
             val state = DesktopAdmin.plan(rec, alive, answers)
             // 第一行：**只说状态** ✓；第二行：细节（pid · 版本 · 已运行 ✓）—— 端口不在这儿 ✗（见上面注释 ✓）
             stateLabel.text = when (state) {

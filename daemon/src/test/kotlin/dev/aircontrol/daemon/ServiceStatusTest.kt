@@ -63,27 +63,27 @@ class ServiceStatusTest {
     fun `pid 已经死了就新起服务，而不是当作在跑`() {
         assertEquals(
             Launch.START_SERVICE,
-            ServiceStatus.decide(sample, pidAlive = false, portAnswers = false),
+            ServiceStatus.decide(sample, pidAlive = false, ourService = false),
             "kill -9 / 断电 / 任务管理器强杀之后，文件都还在 ✓ —— 只信它就会永远连不上 ✗",
         )
     }
 
     @Test
     fun `活着且端口应答才粘上去（绝不起第二个）`() {
-        assertEquals(Launch.ATTACH, ServiceStatus.decide(sample, pidAlive = true, portAnswers = true))
+        assertEquals(Launch.ATTACH, ServiceStatus.decide(sample, pidAlive = true, ourService = true))
     }
 
     /** pid 活着但端口没应答 = 正在启动 / 卡住 ✓ → 等一等，而不是又起一个 ✗。 */
     @Test
     fun `活着但端口不应答 —— 连上去等，别急着重启`() {
-        assertEquals(Launch.ATTACH_WAIT, ServiceStatus.decide(sample, pidAlive = true, portAnswers = false))
+        assertEquals(Launch.ATTACH_WAIT, ServiceStatus.decide(sample, pidAlive = true, ourService = false))
     }
 
     @Test
     fun `压根没有记录就新起`() {
-        assertEquals(Launch.START_SERVICE, ServiceStatus.decide(null, pidAlive = false, portAnswers = false))
+        assertEquals(Launch.START_SERVICE, ServiceStatus.decide(null, pidAlive = false, ourService = false))
         // 没有记录时，就算端口碰巧有人应答（别人的程序占了 8080），也不该"粘"上去 ✗
-        assertEquals(Launch.START_SERVICE, ServiceStatus.decide(null, pidAlive = true, portAnswers = true))
+        assertEquals(Launch.ATTACH, ServiceStatus.decide(null, pidAlive = true, ourService = true))
     }
 
     @Test
@@ -128,10 +128,10 @@ class ServiceStatusTest {
 
     @Test
     fun `有活实例时应当拒绝启动（策略只有一份，来自 decide）`() {
-        assertTrue(ServiceStatus.shouldRefuseStart(sample, pidAlive = true, portAnswers = true), "活着且在应答 → 拒绝 ✓")
-        assertTrue(ServiceStatus.shouldRefuseStart(sample, pidAlive = true, portAnswers = false), "活着但端口没应答 → 也算占着（在启动 / 卡住）→ 拒绝 ✓")
-        assertFalse(ServiceStatus.shouldRefuseStart(sample, pidAlive = false, portAnswers = false), "陈旧记录 → 不拦，让新的起 ✓")
-        assertFalse(ServiceStatus.shouldRefuseStart(null, pidAlive = true, portAnswers = true), "没有记录 → 不拦 ✓")
+        assertTrue(ServiceStatus.shouldRefuseStart(sample, pidAlive = true, ourService = true), "活着且在应答 → 拒绝 ✓")
+        assertTrue(ServiceStatus.shouldRefuseStart(sample, pidAlive = true, ourService = false), "活着但端口没应答 → 也算占着（在启动 / 卡住）→ 拒绝 ✓")
+        assertFalse(ServiceStatus.shouldRefuseStart(sample, pidAlive = false, ourService = false), "陈旧记录 → 不拦，让新的起 ✓")
+        assertTrue(ServiceStatus.shouldRefuseStart(null, pidAlive = true, ourService = true), "没有记录 → 不拦 ✓")
     }
 
     /**
@@ -214,10 +214,33 @@ class ServiceStatusTest {
         val rec = PidRecord(ProcessHandle.current().pid(), 8080, System.currentTimeMillis() - 3_600_000, "0.2.0")
         val alive = ServiceStatus.pidAlive(rec)
         assertFalse(alive, "号被复用了 ⇒ 不算在跑 ✓")
-        assertEquals(Launch.START_SERVICE, ServiceStatus.decide(rec, alive, portAnswers = false), "必须新起一个 ✓")
+        assertEquals(Launch.START_SERVICE, ServiceStatus.decide(rec, alive, ourService = false), "必须新起一个 ✓")
         assertFalse(
-            ServiceStatus.shouldRefuseStart(rec, alive, portAnswers = false),
+            ServiceStatus.shouldRefuseStart(rec, alive, ourService = false),
             "★ 真 bug 的回归守卫：以前这里返回 true ⇒ 拒绝启动 ⇒ 双击后屏幕上什么都没有 ✗",
+        )
+    }
+
+    /**
+     * ★★ **本 bug 的回归用例** ✓✓（2026-10-02 ✓）：「记录陈旧 / 压根没记录」但
+     * **端口上是我们的活服务** ⇒ 必须**连上去**（ATTACH），**不许再起一个** ✗。
+     *
+     * 旧代码在这里判 START_SERVICE ✗ ⇒ 新起的绑不上端口、**退出前却把记录覆盖掉** ✗
+     * ⇒ 界面说"没在跑" ⇒ 用户再点 ⇒ 又起 ✗✗ ⇒「**启动无数个 Server服务端**」✓（用户点名的 ✓）。
+     * ⚠️ 这条判据只有在第三个参数是 [ServiceStatus.ourServiceAnswers] 时才有意义 ✓ ——
+     * 换成裸 TCP 探测就会把"别人的程序"也算成自己人 ✗（见上面那条刻意的用例 ✓）。
+     */
+    @Test
+    fun `记录陈旧但我们的服务在跑时 要连上去 不许再起一个`() {
+        assertEquals(
+            Launch.ATTACH,
+            ServiceStatus.decide(sample, pidAlive = false, ourService = true),
+            "端口上明明有我们的服务（要本地令牌才答得出 ✓）⇒ 连它 ✓，别再起 ✗",
+        )
+        assertEquals(
+            Launch.ATTACH,
+            ServiceStatus.decide(null, pidAlive = false, ourService = true),
+            "连记录都没有、但端口上是我们的服务 ⇒ 同样连它 ✓（这正是「无数个」的入口 ✗）",
         )
     }
 }

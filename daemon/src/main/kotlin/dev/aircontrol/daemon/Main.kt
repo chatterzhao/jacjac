@@ -4131,8 +4131,15 @@ fun main(args: Array<String>) {
         val home = InstanceHome.path()
         val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
         val alive = ServiceStatus.pidAlive(rec)
-        val answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
-        when (DesktopAdmin.plan(rec, alive, answers)) {
+        // ⚠️⚠️ **端口那一问必须独立地问** ✗✓（2026-10-02 改 ✓）：
+        //   原来写的是 `rec != null && alive && …` ✗ ⇒ **记录一陈旧就整条短路** ✓
+        //   ⇒ 端口那一问**压根没问** ✓ ⇒ 叠上 decide 里 `!pidAlive ⇒ START_SERVICE` 在前 ✗
+        //   ⇒ 判成"起一个" ⇒ 新起的绑不上端口、退出前却把记录覆盖掉 ✗ ⇒ 界面说"没在跑"
+        //   ⇒ 用户再点 ⇒ 又起 ✗✗ ⇒ **「启动无数个 Server服务端」** ✓（用户点名的 ✓）。
+        //   而且现在问的是「**是不是我们的**」✓（ourServiceAnswers ✓：要本地令牌 ✓，
+        //   别人的程序答不出 ✓）⇒ 裸探测那个"把别人的程序当自己人"的坑也一起堵上了 ✓。
+        val ours = ServiceStatus.ourServiceAnswers(rec?.port ?: adminPort ?: 8080, InstanceHome.path())
+        when (DesktopAdmin.plan(rec, alive, ours)) {
             ServiceStatus.Launch.START_SERVICE -> {
                 println("[admin] 没在跑 → 起一个服务进程（输出写进 ${DesktopAdmin.SERVICE_LOG_NAME} ✓）")
                 val newPid = DesktopAdmin.startService(home, adminPort ?: rec?.port)
@@ -4165,8 +4172,15 @@ fun main(args: Array<String>) {
         }
         val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
         val alive = ServiceStatus.pidAlive(rec)
-        val answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
-        when (ServiceStatus.decide(rec, alive, answers)) {
+        // ⚠️⚠️ **端口那一问必须独立地问** ✗✓（2026-10-02 改 ✓）：
+        //   原来写的是 `rec != null && alive && …` ✗ ⇒ **记录一陈旧就整条短路** ✓
+        //   ⇒ 端口那一问**压根没问** ✓ ⇒ 叠上 decide 里 `!pidAlive ⇒ START_SERVICE` 在前 ✗
+        //   ⇒ 判成"起一个" ⇒ 新起的绑不上端口、退出前却把记录覆盖掉 ✗ ⇒ 界面说"没在跑"
+        //   ⇒ 用户再点 ⇒ 又起 ✗✗ ⇒ **「启动无数个 Server服务端」** ✓（用户点名的 ✓）。
+        //   而且现在问的是「**是不是我们的**」✓（ourServiceAnswers ✓：要本地令牌 ✓，
+        //   别人的程序答不出 ✓）⇒ 裸探测那个"把别人的程序当自己人"的坑也一起堵上了 ✓。
+        val ours = ServiceStatus.ourServiceAnswers(rec?.port ?: 8080, InstanceHome.path())
+        when (ServiceStatus.decide(rec, alive, ours)) {
             ServiceStatus.Launch.ATTACH -> {
                 println("running pid=${rec!!.pid} port=${rec.port} version=${rec.version.ifBlank { "未知" }}（记录于 ${rec.startedAtMs}）")
                 kotlin.system.exitProcess(0)
@@ -4310,8 +4324,15 @@ fun main(args: Array<String>) {
         }
         val rec = ServiceStatus.read(InstanceHome.file(ServiceStatus.FILE_NAME))
         val alive = ServiceStatus.pidAlive(rec)
-        val answers = rec != null && alive && ServiceStatus.portAnswers(rec.port)
-        if (DesktopAdmin.plan(rec, alive, answers) == ServiceStatus.Launch.START_SERVICE) {
+        // ⚠️⚠️ **端口那一问必须独立地问** ✗✓（2026-10-02 改 ✓）：
+        //   原来写的是 `rec != null && alive && …` ✗ ⇒ **记录一陈旧就整条短路** ✓
+        //   ⇒ 端口那一问**压根没问** ✓ ⇒ 叠上 decide 里 `!pidAlive ⇒ START_SERVICE` 在前 ✗
+        //   ⇒ 判成"起一个" ⇒ 新起的绑不上端口、退出前却把记录覆盖掉 ✗ ⇒ 界面说"没在跑"
+        //   ⇒ 用户再点 ⇒ 又起 ✗✗ ⇒ **「启动无数个 Server服务端」** ✓（用户点名的 ✓）。
+        //   而且现在问的是「**是不是我们的**」✓（ourServiceAnswers ✓：要本地令牌 ✓，
+        //   别人的程序答不出 ✓）⇒ 裸探测那个"把别人的程序当自己人"的坑也一起堵上了 ✓。
+        val ours = ServiceStatus.ourServiceAnswers(rec?.port ?: port, InstanceHome.path())
+        if (DesktopAdmin.plan(rec, alive, ours) == ServiceStatus.Launch.START_SERVICE) {
             DesktopAdmin.startService(InstanceHome.path(), port)
         }
         AdminWindow.register(InstanceHome.path())

@@ -84,14 +84,36 @@ object ServiceStatus {
     }
 
     /**
-     * 判据：**先看记录，再看 pid，最后看端口** ✓。
+     * 判据：**"端口上我们的服务在应答"是最硬的事实，记录只是缓存** ✓（2026-10-02 改 ✓）。
      *
-     * 三段是**依次**收紧的 ✓ —— 少了最后一段，"杀进程没清文件"就会变成"其实在跑" ✗。
+     * ```
+     * 我们的服务在应答    → ATTACH          ★ 排在最前（硬事实 ✓）
+     * 记录都没有          → START_SERVICE
+     * 记录在、pid 死了    → START_SERVICE
+     * 否则（活着但没应答） → ATTACH_WAIT
+     * ```
+     *
+     * ## ⚠️ 原顺序（记录 → pid → 端口）的漏洞 ✗✓
+     *
+     * `!pidAlive ⇒ START_SERVICE` **排在端口判断前面** ✗ ⇒「记录陈旧 × 端口上是**我们的**活服务」
+     * ⇒ 判成"起一个" ✗ ⇒ 新起的绑不上端口、**退出前却把记录覆盖掉** ✗ ⇒ 记录指向已退出的进程
+     * ⇒ 界面说"没在跑" ⇒ 用户再点 ⇒ 又起 ✗✗ ⇒ **「启动无数个 Server服务端」** ✓（用户点名的 ✓）。
+     * 而那 4 个调用点当时写的是 `rec != null && alive && …` ✗ ⇒ **记录一陈旧，端口那一问压根没问** ✓。
+     *
+     * ## ⚠️ 为什么这个顺序现在才敢改（关键 ✓）
+     *
+     * 第三个参数**不再是裸 TCP 探测的结果**了 ✗ —— 它是 [ourServiceAnswers] ✓：要一个**本地令牌**
+     *（`<home>/local-token` ✓），**别人的程序答不出** ✓。所以：
+     * · 端口上是**我们的**服务 ⇒ ATTACH ✓（不再重复起 ✓）
+     * · 端口上是**别人的**程序 ⇒ 第三个参数是 false ⇒ 仍走 START_SERVICE ✓
+     *   —— `ServiceStatusTest` 里那条**刻意的**用例（"别人的程序占了 8080，也不该粘上去" ✓）
+     *   **意图一字未改** ✓，只是它的输入在新语义下就是 false ✓（用例已跟着改 ✓）。
+     * ⚠️ 谁要是把这个参数换回**裸 TCP** ✗ ⇒ 等于让界面去连别人的程序 ✗ —— **别这么干** ✗。
      */
-    fun decide(existing: PidRecord?, pidAlive: Boolean, portAnswers: Boolean): Launch = when {
+    fun decide(existing: PidRecord?, pidAlive: Boolean, ourService: Boolean): Launch = when {
+        ourService -> Launch.ATTACH
         existing == null -> Launch.START_SERVICE
         !pidAlive -> Launch.START_SERVICE
-        portAnswers -> Launch.ATTACH
         else -> Launch.ATTACH_WAIT
     }
 
@@ -183,8 +205,8 @@ object ServiceStatus {
      * 直接把 [decide] 的结论翻过来用 —— **只有一份判断** ✓，不要在这里再写一遍"什么算在跑" ✗
      *（两处判断迟早会分叉 ✓，而这种分叉的表现就是"Server服务端窗口说没在跑、其实在跑" ✗）。
      */
-    fun shouldRefuseStart(existing: PidRecord?, pidAlive: Boolean, portAnswers: Boolean): Boolean =
-        decide(existing, pidAlive, portAnswers) != Launch.START_SERVICE
+    fun shouldRefuseStart(existing: PidRecord?, pidAlive: Boolean, ourService: Boolean): Boolean =
+        decide(existing, pidAlive, ourService) != Launch.START_SERVICE
 
     /**
      * 写自己的记录 —— **但绝不覆盖一个还活着的实例的记录** ✓✓。

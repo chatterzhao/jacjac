@@ -57,8 +57,8 @@ object DesktopAdmin {
     const val ADMIN_LOG_NAME: String = "admin.log"
 
     /** Server服务端窗口该做什么：**直接复用** [ServiceStatus.decide] ✓（判断只有一份 ✓，别在这里再写一遍 ✗）。 */
-    fun plan(existing: ServiceStatus.PidRecord?, pidAlive: Boolean, portAnswers: Boolean): ServiceStatus.Launch =
-        ServiceStatus.decide(existing, pidAlive, portAnswers)
+    fun plan(existing: ServiceStatus.PidRecord?, pidAlive: Boolean, ourService: Boolean): ServiceStatus.Launch =
+        ServiceStatus.decide(existing, pidAlive, ourService)
 
     /**
      * 起服务进程的**完整命令** ✓（纯函数 ✓，所以能单测 ✓）。
