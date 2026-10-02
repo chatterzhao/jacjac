@@ -1123,6 +1123,26 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
+    # ⚠️⚠️ **Windows 这条守卫是 2026-10-02 补的** ✗✓（用户点出来的缺口 ✓）：
+    #   此前只有 macos / android / linux 三条 ✓ —— **windows 一条都没有** ✗。
+    #   ⇒ 而 `latest.json` 的 `releases.windows` **是 2026-09-29 才补上的** ✓
+    #     （见上面那段注释 ✓：此前**从来没有 windows 这一项** ✓，
+    #      发布页里有 msi ✓、`latest.json` 里却没有可直下的条目 ✗）。
+    #   ⇒ **一条新加的字段，配一条新加的守卫** ✓ —— 否则它下次再漏，还是没人拦 ✓
+    #     （macOS 当年就是这么漏的 ✓，代价是 0.1.70 **发出去之后**才发现 ✓）。
+    #   ⚠️ 判据看**后缀 `.msi`** ✗✓，**不看文件名里有没有 `windows`** ✓
+    #     （见下面认产物那段注释 ✓：名字里没有那个词 ✓）。
+    _ac_has_windows=0
+    for _ac_f in ${ASSETS[@]+"${ASSETS[@]}"}; do
+        case "${_ac_f##*/}" in *.msi) _ac_has_windows=1 ;; esac
+    done
+    if [ "$_ac_pre_release" != 1 ] && [ "$_ac_has_windows" = 1 ]; then
+        grep -q '"windows": *{' "$LATEST_JSON" || {
+            echo "❌ 有 .msi，但 latest.json 里没有 windows 字段 —— Windows 用户会拿不到下载链接" >&2
+            exit 1
+        }
+    fi
+
     _ac_has_android=0
     for _ac_f in ${ASSETS[@]+"${ASSETS[@]}"}; do
         case "${_ac_f##*/}" in *Android*.apk) _ac_has_android=1 ;; esac
