@@ -55,7 +55,6 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR G
 #   **我自己跑** ⇒ 全绿 exit=0 ✓。而把钩子那套 env（GIT_DIR / LC_CTYPE / PATH 前缀 ✓）
 #   单独灌给同一个 gradle 命令 ⇒ **也全绿** ✓ ⇒ 差别不在环境变量 ✓，只可能在**进程上下文** ✓。
 #   ⇒ 两件事一起做：`< /dev/null` 切断 stdin ✓、输出落盘（下次要看 stacktrace 就有 ✓）。
-exec 0</dev/null
 
 # ⚠️⚠️⚠️ **钩子里必须自己把 JDK 定住** ✗✓（2026-10-02 加 ✓ —— 这是那 4 项红的**真根因** ✓✓）。
 #
