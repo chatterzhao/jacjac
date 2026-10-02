@@ -86,6 +86,39 @@ else
 fi
 echo "  ⚠️ tag 一推【CI 就真的发出去】✗（四平台：macos-latest / macos-15-intel / ubuntu-latest / windows-latest ✓）"
 echo "     ⇒ 所以那一下【该由人来按】✓，这份清单不会替你按 ✗"
+
+# ⚠️⚠️ **代码里的版本号 vs 已发布的 tag** ✗✓（2026-10-01 加 ✓）。
+#
+# ## 为什么必须机器来查 ✗
+#
+# 原来这里只有一句「打之前先确认：git tag 里没有同名的」✗ —— **那是让人肉去对** ✓，
+# **而人肉对账【正是本仓反复栽跟头的地方** ✗**】** ✓。
+#
+# ## 它有两种炸法，而且【都不报错** ✗✓
+#
+# 代码里的版本号（`CLIENT_VERSION` ／ `DAEMON_VERSION`）和 tag 是**两套东西** ✓：
+# · **打一个【已存在】的 tag** ✗ ⇒ `git tag` **直接拒绝** ✓ ⇒ **CI 压根不触发** ✗
+#   （**看上去"什么都没发生"** ✗）；
+# · **打一个新 tag 而【没改代码里的版本号** ✗**】** ⇒ **发出去的 App 自报旧版本** ✗✓ ⇒
+#   **用户那边的自动更新会以为"这就是我"** ✗ ⇒ **【永远升不上去** ✗**】** ✓。
+#
+# ⇒ **两种都不会有任何报错** ✓ —— **只有把两个数摆在一起看，才看得出来** ✓。
+CODE_VER="$(grep -rhoE 'const val (CLIENT|DAEMON)_VERSION: String = "[^"]+"' \
+    app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt \
+    daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt 2>/dev/null \
+    | grep -oE '"[^"]+"' | tr -d '"' | sort -u | tr '\n' ' ')"
+echo "  代码里的版本号：${CODE_VER:-（没读到 ✗）}"
+for v in $CODE_VER; do
+    if git rev-parse -q --verify "refs/tags/v$v" >/dev/null 2>&1; then
+        # ⚠️ **终端输出里【不要写 `**`** ✗✓ —— 那是文档里的强调写法 ✓，
+        # 打到终端上会【原样显示成星号** ✗（**我第一版就是这么写的** ✓，自己看着都别扭 ✓）。
+        echo "  ⚠️ 而 v$v 这个 tag 【已经存在了】✗（$(git log -1 --format=%cs "v$v" 2>/dev/null) 发布的）"
+        echo "     ⇒ 打它会被 git 拒绝 ✗（CI 压根不触发）；打新号而代码不改 ✗ ⇒ 发出去自报 $v ✗"
+        echo "     ⇒ 发版前先把两处版本号改成新的 ✓（改完这里就不再报 ✗）"
+    else
+        echo "  ✅ v$v 还没被用过 ✓ —— 这个号可以发 ✓"
+    fi
+done
 echo
 
 # ── ③ 屏幕锁没锁（**iOS 画质切档那条要它** ✓）──
