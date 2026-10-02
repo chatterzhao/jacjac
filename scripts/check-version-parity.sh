@@ -140,4 +140,72 @@ if bad:
     sys.exit(1)
 print()
 print("版本号比较：两份实现一致（App ＋ Server服务端）。")
+
+# ⚠️⚠️ 下面这半段管的是【另一件事】✗✓（2026-10-01 加 ✓）：
+# 上面管「两份**比较实现**一致」✓ —— 那是**逻辑** ✓；
+# 这半段管「**版本号本身**到底是几」✓ —— 那是**值** ✓。
+#
+# ## 为什么要加 ✗
+#
+# 版本号有**三份副本** ✓（不是文档一直说的两份 ✗）：
+#   daemon/.../AirMessage.kt        DAEMON_VERSION
+#   app/.../AirMessage.kt           CLIENT_VERSION
+#   app/iosApp/iosApp/Info.plist    CFBundleShortVersionString   ← ★ 这一份【没人管过】✗
+#
+# **实测（2026-10-01）**：iOS 那份**停在 `0.2.3`** ✗，而代码已经到 `0.2.5` ✗
+# ⇒ **同一个 App 会自报两个版本号** ✗✓。
+#
+# ## 后果不是「显示难看」✗
+#
+# **App 内部自报的（`CLIENT_VERSION`）和系统读到的（`CFBundleShortVersionString`）
+# 会不一致** ✓ ⇒ **更新检查 / 商店版本 / 用户看到的，三处说法能各不相同** ✗
+# —— 正是本仓最恨的那种**「静默不一致」** ✓。
+# ⚠️ 而它**没有任何守卫管** ✗✓：`bump-version.sh` 只改那两处 Kotlin ✗、
+# 文档里也只列了两处 ✗ ⇒ **它会一路发出去** ✗。
+#
+# ## 判据 ✓
+#
+# **三处必须逐字相同** ✓ ⇒ 不同就报红 ✓，**并且把三个值都打出来** ✓
+#（**只喊「不一致」没用** ✗ —— 得让人一眼看出**是哪一份落后了** ✓）。
+import re as _re
+import pathlib
+
+
+def _grab(path, pat):
+    try:
+        txt = pathlib.Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    m = _re.search(pat, txt)
+    return m.group(1) if m else None
+
+
+trio = {
+    "daemon DAEMON_VERSION": _grab(
+        "daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt",
+        r'DAEMON_VERSION:\s*String\s*=\s*"([^"]+)"'),
+    "app CLIENT_VERSION": _grab(
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt",
+        r'CLIENT_VERSION:\s*String\s*=\s*"([^"]+)"'),
+    "iOS CFBundleShortVersionString": _grab(
+        "app/iosApp/iosApp/Info.plist",
+        r"CFBundleShortVersionString</key>\s*<string>([^<]+)</string>"),
+}
+
+print()
+for _k, _v in trio.items():
+    print(f"  {'✅' if _v else '❌'} {_k} = {_v if _v else '（没读到 ✗）'}")
+
+_missing = [_k for _k, _v in trio.items() if not _v]
+if _missing:
+    print(f"❌ 上面这几处【没读到】✗：{_missing} —— 路径改了？守卫失效了 ✗", file=sys.stderr)
+    sys.exit(1)
+
+_vals = {_v for _v in trio.values()}
+if len(_vals) != 1:
+    print()
+    print("❌ **三处版本号不一致** ✗ —— 同一个 App 会自报三个数 ✗", file=sys.stderr)
+    print("   改的时候【三处一起改】✓（`scripts/bump-version.sh` 就是为这个存在的 ✓）", file=sys.stderr)
+    sys.exit(1)
+print(f"  ✅ 三处同号（{_vals.pop()}）✓ —— App 自报的和商店读到的是一回事 ✓")
 PY
