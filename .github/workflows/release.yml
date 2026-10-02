@@ -118,7 +118,7 @@ jobs:
   server:
     needs: [preflight, meta]
     # ⚠️ 默认不跑 ✓（私有仓烧分钟数 ✓，用户 2026-10-02 要求 ✓）
-    if: ${ github.event_name == 'push' || inputs.run_builds }
+    if: ${{ github.event_name == 'push' || inputs.run_builds }}
     name: Server服务端 ${{ matrix.slug }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -384,7 +384,7 @@ jobs:
   app-android:
     needs: [preflight, meta]
     # ⚠️ 默认不跑 ✓（私有仓烧分钟数 ✓，用户 2026-10-02 要求 ✓）
-    if: ${ github.event_name == 'push' || inputs.run_builds }
+    if: ${{ github.event_name == 'push' || inputs.run_builds }}
     name: Client客户端 Android
     runs-on: ubuntu-latest
     steps:
