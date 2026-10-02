@@ -1561,7 +1561,7 @@ except Exception: pass')"
     for f in "${ASSETS[@]}"; do
         name="$(basename "$f")"
         if gitee_asset_present "$existing_names" "$name"; then
-            echo "    跳过 ${name}（同名附件已存在；Gitee 无附件级删除接口）"
+            echo "    跳过 ${name}（同名附件已存在；Gitee 有附件级删除接口（**2026-10-02 实测 ✓✓**：`GET …/releases/<id>/attach_files` 拿 id ⇒ `DELETE …/releases/<id>/attach_files/<id>` ⇒ **HTTP 204** ✓）—— ⚠️ **这里原来写的是「Gitee 无附件级删除接口」✗，是错的** ✓）"
             continue
         fi
         printf "    传 %s … " "$name"
