@@ -47,6 +47,13 @@ echo "==> pre-push：先跑守卫（CI 停摆期间这是唯一一道网）"
 #   钉住之后判据变成「**你有没有把"闸开始时"的 develop 合进来**」✓ —— 那正是本意 ✓，
 #   而"跑闸期间上游又动了"不再误伤 ✓✓（**下次照样会要求你合** ✓，不漏 ✗）。
 #   ⚠️ 先 fetch 一下再钉 ✓：钉的必须是**当下**的共享事实 ✓，不能是本地那份可能过期的 ✗。
+# ⚠️⚠️ **本地 `develop` / `main` 也要顺手快进** ✗✓（2026-10-02 补 ✓，是被真机逮到的 ✓）：
+#   守卫判 `main ⊆ develop` 时，**下游那头取的是本地分支**（`ref_of` 本地优先 ✓）✗ ⇒
+#   本地 `develop` 一陈旧，就会报「**develop 落后 main N 个提交**」✗✓ ——
+#   而远端上那两个**可能早就一样了** ✓（实测：`origin/main == origin/develop == d96f58a9` ✓，
+#   本地 `develop` 却还停在 `4d4a1cbd` ✗）⇒ 一条**纯属本地陈旧**的红 ✓，跟要推的那条线毫无关系 ✗。
+#   ⇒ 只快进（`develop:develop` **不带 `+`** ⇒ 非快进会被拒绝 ✓，绝不覆盖本地提交 ✓）。
+git fetch --quiet origin develop:develop main:main 2>/dev/null || true
 git fetch --quiet origin develop 2>/dev/null || true
 AC_FLOW_PIN_develop="$(git rev-parse --verify --quiet origin/develop 2>/dev/null || true)"
 export AC_FLOW_PIN_develop
