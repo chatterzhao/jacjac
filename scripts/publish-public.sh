@@ -1357,6 +1357,22 @@ if [ "$SKIP_GITHUB" = 1 ]; then
     echo "    ⏭  跳过 GitHub Release（--skip-github）—— **GitHub 侧现在是空的** ✓，网络恢复后重跑补上"
 elif gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
     echo "    Release 已存在，覆盖产物"
+    # ⚠️⚠️ **说明也要一起更新** ✗✓（2026-10-02 实测逮到 ✓）
+    #
+    # 现场 ✗：我改了三次"装哪个／去哪儿拿"那段文案 ✓，**线上一个字都没变** ✓。
+    # 真因 ✓：这条路【只 `upload --clobber` 附件** ✗**】——
+    #   **`--notes-file` 只在【建】那条路（下面那个 create）里用过** ✗，
+    #   而 release 一旦建过 ✓，就**再也没人碰过说明** ✗✓
+    #   ⇒ **说明永远是第一次建的那份** ✗（实测 GitHub 那边还停在最早的 🍎 版 ✓）。
+    #
+    # ⚠️ 教训同族于本仓记过的 ✓：「**只改了"建"那条路，忘了"改"那条路**」✗✓
+    #   —— 两条路要**成对改** ✓。
+    # ⚠️ 失败**不该让发布失败** ✓（说明没刷上，包还是好的 ✓）⇒ `|| true` ＋ 明说 ✓。
+    if gh_retry gh release edit "$TAG" --repo "$PUBLIC_REPO" --notes-file "$NOTES_FILE" >/dev/null 2>&1; then
+        echo "    说明已更新（$(wc -c < "$NOTES_FILE" | tr -d ' ') 字节）"
+    else
+        echo "    ⚠️  说明没更新上 —— **包还是好的** ✓，只是那一页的文字是旧的 ✓" >&2
+    fi
 else
     # ⚠️⚠️ **预发布要标出来**（2026-09-28 加 ✓ ÷ 见 docs/release-formal.md §4-A ✓）：
     #   版本号带 `-` 后缀（如 `1.0.0-rc1`）就是预发布 ✓ ⇒ 必须带 `--prerelease` ✗
