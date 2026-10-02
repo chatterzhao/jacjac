@@ -189,14 +189,62 @@ bash scripts/kill-stray-daemons.sh          # 只看，不动手 ✓
 bash scripts/kill-stray-daemons.sh --kill   # 真收 ✓
 ```
 
-**判据（同时满足两条才认 ✓，免得误杀 ✓）**：
-① 命令行里有 `-Dapple.awt.UI` ✓（**那是 Server服务端的界面进程** ✓）；
-② 命令行里有 `aircontrol` / `AirControl` / `dev.aircontrol` / `daemon/build/install` / `:daemon:run` ✓。
+**判据（分平台两条路 ✓ —— 2026-10-02 合 develop 后补的 ✓）**：
+
+```
+macOS / Linux（**行为一个字没改** ✓）：
+  ① 命令行里有 `-Dapple.awt.UI` ✓（**那是 Server服务端的界面进程** ✓）；
+  ② 命令行里有 `aircontrol` / `AirControl` / `dev.aircontrol` / `daemon/build/install` / `:daemon:run` ✓。
+
+Windows（原来那条路在这里**三处全坏** ✗，见下 ✓）：
+  ① 进程名就是 `AirControl.exe` ✓ —— 打包好的那个
+     （带 `service` 参数的是**服务** ✓，不带的是**管理端窗口** ✓）；
+  ② 或者 java / javaw ＋ 命令行里有 `dev.aircontrol.daemon.MainKt` ✓
+     （开发态 `:daemon:run` 长的就是它 ✓）。
+  ⚠️ **别拿 `:daemon:run` 当 Windows 的判据** ✗✓：那是 **gradle 那条命令行**上的字 ✓，
+     拿它会把 gradle wrapper 也算进来 ✗ ⇒ **收掉它 = 把人家正在跑的构建掐了** ✗。
+  ⇒ 认**主类**才准 ✓。
+```
 
 ⚠️ **它不碰** ✗：**gradle 自己的常驻 daemon** ✓（正常的 ✓、0 % CPU ✓）、
 **用户 tmux 里的会话** ✓、**任何不带 aircontrol 字样的 java** ✓。
 
+⚠️ 但**闸的测试会真起 Server服务端** ✓ —— 它们长得**和真跑飞的一模一样** ✓
+（`java -cp <测试类路径> dev.aircontrol.daemon.MainKt service --home …\test-instance-home` ✓，
+那个 `--home` 判据来自 #1139 那笔"测试不许写进用户真目录"的修 ✓）。
+⇒ 它**照样列出来** ✓（那确实是 Server服务端 ✓），只是**标一句**：
+「闸正在跑的时候别收它 ✓；闸跑完它还在 ⇒ 那就是真跑飞了 ✓」。
+
+#### ⚠️⚠️ Windows 上原来那条路是**假报平安**的 ✗✓（2026-10-02 实测 ✓）
+
+合并 develop 时在这台 Windows 上实测，原来那条 macOS 的路**三处全坏** ✓，
+而且**三处的表现一模一样：什么都没有** ✓ —— 于是它照样打印「✅ 没有跑飞的 Server服务端」✓：
+
+| 原来那句 | Windows（Git Bash）上实测 | 后果 |
+|---|---|---|
+| `ps -Ao pid=,%cpu=,etime=,command=` | `ps: unknown option -- A` ✗ | 一个进程都枚举不到 |
+| 脚本里那句 `2>/dev/null` | 把上面那句错误**吞了** ✗ | `grep` 拿到 0 行 ⇒「✅ 没有跑飞的」 |
+| `lsof` | **根本不存在** ✗ | 端口段恒打印「✅ 全空着」 |
+
+⇒ **越是有跑飞的进程，它越说"干净"** ✗✓ —— 同源：roadmap #1071
+「三种静默变空，都伪装成没什么要清的」✓。
+判据 ① 在 Windows 上**也匹配不到** ✗：打包好的 Windows 程序**刻意不带** `-Dapple.awt.UIElement` ✓
+（`pack-daemon-jpackage.sh` 里写着为什么 ✗），它长这样 ✓（`DesktopAdmin.serviceCommand` ✓）：
+
+```
+AirControl.exe service --home <home> --ws-port <port> …      ← 打包好的（jpackage 启动器 ✓）
+java -cp … dev.aircontrol.daemon.MainKt service --home … …   ← 开发态（:daemon:run ✓）
+```
+
+**⇒ 现在（Windows）**：进程表用仓里**现成**的 `scripts/list-processes.ps1` ✓
+（`pid|ppid|名字|命令行` ✓ —— 不引新依赖 ✓，是踩过三轮"静默变空"才收敛的那个 ✓）、
+收用 `taskkill` ✓、端口用 `netstat -ano` ✓（替 `lsof` ✓）。
+⚠️ **列不出进程就直说"列不出"** ✗✓（两处失败都 `exit 1` ✓）—— **不许再打印 ✅** ✓。
+一个会说谎的清理脚本，比没有这个脚本更坏 ✗。
+
 #### ★ 这个工具【自己验过 ✓】（**本仓规矩：量的工具要先验一遍** ✓）
+
+**macOS（2026-10-02 ✓）**：
 
 ```
 ① 起一个真 daemon：daemon --home /tmp/killtest --ws-port 18077   → pid 81556 ✓
@@ -204,6 +252,23 @@ bash scripts/kill-stray-daemons.sh --kill   # 真收 ✓
 ③ --kill ：SIGTERM 没走 ⇒ SIGKILL ✓、"收掉 1 个" ✓
 ④ 复查：✅ 没有跑飞的 ✓、端口全空 ✓
 ```
+
+**Windows（2026-10-02 ✓，合并 develop 时补验的 ✓）**：
+
+```
+① 进程表：list-processes.ps1 拿到 214 行 ✓；闸自己的 gradle 进程**没被误报** ✓
+② 造个假的"跑飞进程"（java -Ddev.aircontrol.daemon.MainKt=1 … FakeStrayDaemon.java ✓，
+   在 18099 听 ✓）⇒ 只看模式认出 pid 9444 ✓、CPU 与"已跑"取到 ✓、
+   端口段报「18099  pid 9444（java.exe）」✓
+③ 收：**不带** MSYS_NO_PATHCONV ⇒ `ERROR: Invalid argument/option - 'F:/'` ✗✓
+   （`/F` 被 MSYS 当成路径改掉了 ✓）；**带上** ⇒ `SUCCESS: … PID 9444 has been terminated.` ✓
+④ 复查：那个 pid 不在了 ✓（`taskkill` 报成功**不等于**进程没了 ⇒ 一律自己复查 ✓，
+   这条是 `docs/handover-windows.md` 记着的坑 ✓）
+```
+
+⚠️ **没验到的（如实记）** ✗：macOS / Linux 那条路**这一轮没在 Mac 上跑过** ✓
+（这台是 Windows ✓）。代码上它只多了一句"确认 `ps -Ao …` 真的能跑" ✓ ——
+本机实测那句 `ps` **确实**会失败 ⇒ 走到那句会**明说"查不了"** ✓，不再是 ✅ ✗✓。
 
 **⇒ 不是"写完就算"** ✓ —— **不验一遍的话，"报全清"这个结果本身也不可信** ✗✓。
 
