@@ -224,11 +224,15 @@ object ServiceStatus {
         file: File,
         record: PidRecord,
         alive: (PidRecord) -> Boolean = ::pidAlive,
-        portAnswers: (Int) -> Boolean = ::portAnswers,
+        // ⚠️ **名字和含义都换了** ✓（2026-10-02 ✓）：问的是「**端口上是不是我们的服务**」✓。
+        //   原来那个 `portAnswers` 是**裸 TCP** ✗ ⇒ 它分不出"我们的服务"和"别人的程序" ✗
+        //   ⇒ 别人的程序占了端口时，会把一次**合法启动**也挡掉 ✗（反过来那种糟法见 [decide] 的注释 ✓）。
+        //   默认值就地取 home ✓（默认参数可以引用前面的参数 ✓）⇒ 调用方不传也是对的 ✓。
+        ourService: (Int) -> Boolean = { p -> ourServiceAnswers(p, file.parentFile.toPath()) },
     ): Boolean {
         val existing = read(file)
         if (existing != null && existing.pid != record.pid &&
-            shouldRefuseStart(existing, alive(existing), portAnswers(existing.port))
+            shouldRefuseStart(existing, alive(existing), ourService(existing.port))
         ) {
             return false
         }

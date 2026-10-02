@@ -148,7 +148,7 @@ class ServiceStatusTest {
         // 1111 活着且端口应答 → 第二个（2222）不许写 ✓
         val ok = ServiceStatus.writeIfFree(
             f, PidRecord(pid = 2222, port = 8080, startedAtMs = 2, version = "0.1.67"),
-            alive = { it.pid == 1111L }, portAnswers = { true },
+            alive = { it.pid == 1111L }, ourService = { true },
         )
         assertFalse(ok, "有活实例时必须拒绝 ✓")
         assertEquals(first, ServiceStatus.read(f), "第一个的记录必须原封不动 ✓")
@@ -161,15 +161,15 @@ class ServiceStatusTest {
         val mine = PidRecord(pid = 2222, port = 8080, startedAtMs = 2, version = "0.1.67")
 
         // 1111 已经死了 → 允许接管 ✓（这正是"上次没退干净"之后的正常启动 ✓）
-        assertTrue(ServiceStatus.writeIfFree(f, mine, alive = { false }, portAnswers = { false }), "陈旧记录该被接管 ✓")
+        assertTrue(ServiceStatus.writeIfFree(f, mine, alive = { false }, ourService = { false }), "陈旧记录该被接管 ✓")
         assertEquals(mine, ServiceStatus.read(f))
 
         // 记录就是自己的（重启场景里 pid 相同不可能，但逻辑上不该自我拒绝 ✓）
-        assertTrue(ServiceStatus.writeIfFree(f, mine, alive = { true }, portAnswers = { true }), "自己的记录可以刷新 ✓")
+        assertTrue(ServiceStatus.writeIfFree(f, mine, alive = { true }, ourService = { true }), "自己的记录可以刷新 ✓")
 
         // 压根没有记录 → 直接写 ✓
         val g = tempFile()
-        assertTrue(ServiceStatus.writeIfFree(g, mine, alive = { true }, portAnswers = { true }))
+        assertTrue(ServiceStatus.writeIfFree(g, mine, alive = { true }, ourService = { true }))
         assertEquals(mine, ServiceStatus.read(g))
     }
 
