@@ -441,6 +441,21 @@ if [ -n "${APP_DIR:-}" ] && [ -n "${VENDOR_DIR:-}" ] && command -v codesign >/de
         SIGN_ARGS+=(--deep --sign "$sign_id")
     fi
 
+    # ⚠️⚠️ **jar 【里面】的原生库也得签** ✗✓（**2026-10-02 实测加 ✓**）——
+    #   必须**在签 App 之前**做 ✓：App 的封条会把 `Contents/app/*.jar` 的哈希一起封进去 ✓，
+    #   改完 jar 再签 App 才是一致的 ✓（反过来 ⇒ 封条立刻失效 ✗）。
+    #   为什么非得签 ✗：公证被拒的原始理由就是它 ✓ ——
+    #     `jansi-2.4.1.jar/…/Mac/arm64/libjansi.jnilib: The binary is not signed.` ✓
+    #   而 `codesign --deep` **穿不进 jar** ✗ ⇒ 只能解开、签、封回去 ✓（见那个脚本的头注 ✓）。
+    #   只在【真证书】这条路上做 ✓：ad-hoc 签名不需要公证 ✓，也就不需要它 ✓。
+    if [ "$MAC_SIGN_IS_DEV_ID" = 1 ]; then
+        echo "==> 签 jar 里的原生库（公证的硬要求 ✓）"
+        if ! bash "$(dirname "$0")/sign-jar-natives.sh" "$APP_DIR" "$MAC_SIGN_ID"; then
+            echo "❌ jar 里的原生库没签成 —— 公证必被拒 ✗，别往下走" >&2
+            exit 1
+        fi
+    fi
+
     if codesign "${SIGN_ARGS[@]}" "$APP_DIR" >/dev/null 2>&1; then
         if codesign --verify --deep --strict "$APP_DIR" >/dev/null 2>&1; then
             echo "    ✓ 封条有效（codesign --verify 通过 ✓）"
@@ -736,11 +751,26 @@ if [ "$(uname -s)" = "Darwin" ] && [ -n "${FINAL_ARTIFACT:-}" ]; then
                 fi
 
                 echo "==> 公证：$(basename "$FINAL_ARTIFACT")（要等苹果，几分钟到几十分钟 ✓）"
-                if "$NOTARYTOOL" submit "$FINAL_ARTIFACT" --keychain-profile "$NOTARY_PROFILE" --wait; then
-                    echo "    ✓ 公证通过"
+                # ⚠️⚠️ **不能只看 `submit` 的退出码** ✗✓（**2026-10-02 实测栽了 ✓**）：
+                #   `notarytool submit --wait` 在结果是 `Invalid` 时**照样返回 0** ✗ ——
+                #   它报的是"**提交**这个动作成没成" ✓，不是"**公证**过没过" ✗。
+                #   ⇒ 0.2.5 那次打出「✓ 公证通过」✗，而苹果那边是
+                #       status: Invalid ／ Archive contains critical validation errors ✓
+                #     一路走到"装订失败"才炸 ✗ —— **中间那行假绿最危险** ✗✓。
+                #   ⇒ 判据改成**读输出里的 `status:` 那一行** ✓（必须是 `Accepted` ✓）。
+                NOTARY_OUT="$("$NOTARYTOOL" submit "$FINAL_ARTIFACT" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1)"
+                printf '%s\n' "$NOTARY_OUT" | sed 's/^/    /'
+                # 取【最后】一次出现的 status ✓（提交回执里有一次，最终结果里还有一次 ✓）
+                NOTARY_STATUS="$(printf '%s\n' "$NOTARY_OUT" | sed -n 's/.*status: *//p' | tail -1 | tr -d '\r')"
+                if [ "$NOTARY_STATUS" = "Accepted" ]; then
+                    echo "    ✓ 公证通过（status: Accepted ✓）"
                 else
-                    echo "❌ 公证失败 —— 这一版不该发。" >&2
-                    echo "   看苹果给的理由：notarytool log <上面的 Submission ID> --keychain-profile ${NOTARY_PROFILE}" >&2
+                    echo "❌ 公证【没过】—— status: ${NOTARY_STATUS:-（没读到 ✗）}；这一版不该发。" >&2
+                    echo "   看苹果给的理由（上面那个 id 就是 Submission ID ✓）：" >&2
+                    echo "     notarytool log <id> --keychain-profile ${NOTARY_PROFILE}" >&2
+                    echo "   ⚠️ Java 应用最常见的一条（**实测撞过** ✓）：" >&2
+                    echo "     · **jar 【里面】的原生库没签** ✗（jansi / JLine 里就带 .jnilib ✗）——" >&2
+                    echo "       \`codesign --deep\` **穿不进 jar** ✗ ⇒ 要把 jar 解开、签、再封回去 ✓。" >&2
                     exit 1
                 fi
 
@@ -769,7 +799,15 @@ fi
 # ④ **自检：位置放错了不会报错，只会静默地"没有 tmux / 没有 psmux"** —— 所以这里必须验
 if [ -d "$APP_DIR" ]; then
     echo "==> 自检（app-image 在 ${APP_DIR}）"
-    if [ -d "$APP_DIR/Contents/runtime" ] || [ -d "$APP_DIR/runtime" ]; then
+    # ⚠️⚠️ **2026-10-02 补上 Linux 那条** ✗✓（**v0.2.5 发版实测踩到** ✓）：
+    #   上面那段注释（③）早就写清了**三种布局** ✓ —— 而这里只认了**两种** ✗：
+    #     macOS   → `Contents/runtime` ✓
+    #     Windows → `runtime` ✓
+    #     Linux   → **`lib/runtime`** ✗← 漏的就是它
+    #   ⇒ Linux 上打 deb 时**第二段刚起步就退出** ✗，日志只有一句
+    #     「❌ 没有自带运行时」✓，而**它明明有**（164M ✓、tmux 也在 ✓）。
+    #   ⚠️ 教训与 ③ 那次一字不差 ✓：**枚举布局的地方，改一处就要把三处都数一遍** ✗✓。
+    if [ -d "$APP_DIR/Contents/runtime" ] || [ -d "$APP_DIR/runtime" ] || [ -d "$APP_DIR/lib/runtime" ]; then
         echo "    ✓ 自带运行时在"
     else
         echo "    ❌ 没有自带运行时" >&2
