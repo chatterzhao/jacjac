@@ -744,6 +744,34 @@ object AdminWindow {
                             toolTipText = "手机扫码即连 ✓（扫不动就去「连接串」页复制 ✓）"
                         },
                     )
+                    qrPage.add(JPanel().apply { preferredSize = java.awt.Dimension(1, 10); isOpaque = false })
+                    // ⚠️⚠️ **写清楚"用谁扫"** ✗✓（2026-10-02 加，**用户点名** ✓）
+                    //
+                    // ## 用户原话 ✓
+                    // > **「服务端，连接信息，应该写清楚是使用 AirControl Client客户端 的"扫码连接"」**
+                    //
+                    // **他说得对** ✓ —— 原来这一页**只有 tooltip**（"手机扫码即连" ✓），
+                    // **得把鼠标停上去才看得到** ✗ ⇒ 一眼看过去**只有一张二维码** ✓，
+                    // 而**手机那头该点哪儿【一个字都没写** ✗**】** ✓。
+                    //
+                    // ⚠️ 而且这里**必须指名道姓** ✓：
+                    // 用户手机上可能装了好几个能扫码的 App ✓（相机、微信、浏览器 ✓）——
+                    // **扫错 App 是连不上的** ✗，而他会以为"这个二维码是坏的" ✓。
+                    // ⇒ 说清「**Client客户端**里的「**扫码连接**」」✓
+                    //   （名字对过客户端源码 ✓：`ConsolePage.kt` 里那个开关就叫「扫码连接」✓）。
+                    qrPage.add(
+                        JLabel(
+                            "<html><body style='width:300px;text-align:center'>" +
+                                "用手机上的 <b>AirControl Client客户端</b>，<br>" +
+                                "点 <b>「扫码连接」</b> 扫这张码 ✓" +
+                                "</body></html>",
+                        ).apply {
+                            alignmentX = java.awt.Component.CENTER_ALIGNMENT
+                            horizontalAlignment = javax.swing.SwingConstants.CENTER
+                            foreground = Color.GRAY
+                            font = font.deriveFont(font.size2D - 1f)
+                        },
+                    )
                 } else {
                     qrPage.add(JLabel("（二维码画不出来 —— 去「连接串」页复制 ✓）").apply { foreground = Color.GRAY })
                 }

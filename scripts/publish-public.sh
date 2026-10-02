@@ -95,6 +95,14 @@ TAG="v$VERSION"
 PUBLIC_REPO="${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol}"
 GITEE_REPO="${AIRCONTROL_GITEE_REPO:-zhaoquan/aircontrol}"
 
+# ⚠️ **两个发布页的地址** ✓（2026-10-02 加 ✓）——
+#   用户点名要在提示里写出来 ✓：
+#   「Windows、Linux、Android 在 https://gitee.com/zhaoquan/aircontrol/releases
+#     或 https://github.com/chatterzhao/aircontrol/releases」✓
+#   ⚠️ **从上面那两行推出来** ✗✓（别硬写一遍 ✓ —— 那样改仓库名时会漏改 ✓）。
+RELEASES_PAGE_GITHUB="https://github.com/${PUBLIC_REPO}/releases"
+RELEASES_PAGE_GITEE="https://gitee.com/${GITEE_REPO}/releases"
+
 # `owner/repo` 拆开——拼下载地址要分开用。
 # ⚠️ 之前只定义了合并的那个，而拼 URL 的地方写的是 ${GITEE_OWNER}，
 #    于是生成 latest.json 时 `GITEE_OWNER: unbound variable` 直接把发布打断。
@@ -197,6 +205,58 @@ if [ -z "$NOTES_FILE" ]; then
         f {print}
     ' "$REPO_ROOT/dist/public-repo/CHANGELOG.md" 2>/dev/null || true)"
     {
+        # ⚠️⚠️ **苹果那段必须排在最前面** ✗✓（2026-10-02 实测 ✓）
+        #
+        # 为什么 ✗：**Gitee 的发行版描述有长度上限** ✓ ——
+        #   实测截到 **2000 个字符** ✓，而 **CHANGELOG 那一节自己就占满了** ✗✓
+        #   （0.2.5 实测：Gitee 那边 body 长度正好 1999 ✓，**苹果那段一个字都没有** ✗；
+        #    而 GitHub 那边是好的 ✓ —— 它走 `--notes-file` ✓，不限长 ✓）。
+        #
+        # ⇒ **越重要的越要排前面** ✓：拿 Mac ／ iPhone 的人**必须在被截断之前看到它** ✓，
+        #   否则他翻遍下载区找不到自己的包 ✓，还以为没发布 ✓。
+        # ⚠️⚠️ **苹果系请去 App Store** ✗✓（**2026-10-02 加，用户要求 ✓**）
+        #
+        # 用户原话：「**在发布文档和 README.md 写清楚苹果系应请到 App Store 安装给自动跳转**」✓
+        #
+        # ## 为什么必须放进【每一份】发布说明 ✗
+        #
+        # 这一页发的**只有 Windows / Linux / Android** ✓（macOS 与 iOS 改走 App Store 了 ✓）。
+        # 而**拿 Mac 或 iPhone 的人照样会搜到这一页** ✓ ⇒ 他**找不到自己的包** ✗ ⇒
+        # 要么以为没发布 ✓、要么去下那个**普通用户根本装不上**的 ipa ✗✓。
+        #
+        # ⇒ 这段的作用就是【在他白找之前把他送走】✓ —— 这就是"自动跳转" ✓。
+        # ⚠️⚠️ **这一段是用户 2026-10-02 点名要的** ✓：
+        #   「应该提示电脑端安装 Server服务端，手机安装 Client客户端。
+        #     提示还行写 macOS 和 iOS 在 App Store 下载，
+        #     Windows、Linux、Android 在 gitee 或 github 的 releases」
+        #   ⇒ **一句话说清"哪台设备装哪个"＋"去哪儿拿"** ✓ ——
+        #   这两件事【本来就是最容易搞混的】✗（有人拿手机去下 Server服务端 ✓）。
+        echo "## 📥 装哪个？去哪儿拿？"
+        echo
+        echo "**先看你手上是什么设备** ✓ —— 两个应用【装的东西不一样】✗："
+        echo
+        echo "| 你的设备 | 装哪个 | 去哪儿拿 |"
+        echo "|---|---|---|"
+        echo "| **电脑**（要被看屏幕／被敲命令的那台） | **Server服务端** | 见下表 |"
+        echo "| **手机 / 平板**（用来看和敲的那台） | **Client客户端** | 见下表 |"
+        echo
+        echo "然后按系统分 ✓："
+        echo
+        echo "| 系统 | 去哪儿 |"
+        echo "|---|---|"
+        echo "| **macOS** | [App Store](${APPSTORE_MAC_URL}) ✓ |"
+        echo "| **iOS / iPadOS** | [App Store](${APPSTORE_IOS_URL}) ✓ **免费** ✓ |"
+        echo "| **Windows** | [Gitee](${RELEASES_PAGE_GITEE}) ／ [GitHub](${RELEASES_PAGE_GITHUB}) ✓ |"
+        echo "| **Linux** | [Gitee](${RELEASES_PAGE_GITEE}) ／ [GitHub](${RELEASES_PAGE_GITHUB}) ✓ |"
+        echo "| **Android** | [Gitee](${RELEASES_PAGE_GITEE}) ／ [GitHub](${RELEASES_PAGE_GITHUB}) ✓ |"
+        echo
+        echo "⚠️ **苹果系（macOS ／ iOS）【不在这一页** ✗**】** —— 苹果的规矩是应用走 App Store ✓，"
+        echo "所以上一张表里**找不到它们的安装包** ✓，这是对的 ✓。"
+        echo "（下载区那个 `.ipa` **普通用户装不上** ✗，它只用于上架 ✓。）"
+        echo
+        echo
+        echo "---"
+
         [ -n "$NOTES" ] && echo "$NOTES" || echo "版本 $VERSION"
         echo
         echo "---"
@@ -211,33 +271,31 @@ if [ -z "$NOTES_FILE" ]; then
         echo
         echo "---"
         echo
-        # ⚠️⚠️ **苹果系请去 App Store** ✗✓（**2026-10-02 加，用户要求 ✓**）
-        #
-        # 用户原话：「**在发布文档和 README.md 写清楚苹果系应请到 App Store 安装给自动跳转**」✓
-        #
-        # ## 为什么必须放进【每一份】发布说明 ✗
-        #
-        # 这一页发的**只有 Windows / Linux / Android** ✓（macOS 与 iOS 改走 App Store 了 ✓）。
-        # 而**拿 Mac 或 iPhone 的人照样会搜到这一页** ✓ ⇒ 他**找不到自己的包** ✗ ⇒
-        # 要么以为没发布 ✓、要么去下那个**普通用户根本装不上**的 ipa ✗✓。
-        #
-        # ⇒ 这段的作用就是【在他白找之前把他送走】✓ —— 这就是"自动跳转" ✓。
-        echo "## 🍎 用 Mac 或 iPhone 的，请看这里"
-        echo
-        echo "**这一页不发苹果系的安装包** ✓ —— 苹果的规矩是应用走 App Store ✓，"
-        echo "所以 macOS 版与 iOS 版**都在 App Store 里** ✓："
-        echo
-        echo "| 你要装的 | 去哪儿 |"
-        echo "|---|---|"
-        echo "| **iPhone / iPad 的 Client客户端** | [去 App Store](${APPSTORE_IOS_URL}) ✓ **免费** ✓ |"
-        echo "| **Mac 的 Server服务端** | [去 App Store](${APPSTORE_MAC_URL}) ✓ |"
-        echo
-        echo "⚠️ **别在这一页找苹果系的包** ✗ —— 找不到的 ✓"
-        echo "（下载区那个 `.ipa` **普通用户装不上** ✗，它只用于上架 ✓）。"
-        echo
-        echo "---"
     } > "$NOTES_FILE"
 fi
+
+# ⚠️⚠️ **按【字符】截 NOTES，不按字节** ✗✓（2026-10-02 修，用户报的 ✓）
+#
+# 原来写的是 `head -c 2000` ✗ —— 它是**按字节**的 ✓，而中文一个字 **3 字节** ✗
+# ⇒ **必然切在半个字中间** ✗（实测末尾是 `\xef\xbc` ✓ = "，" 三字节只发了两个 ✓）。
+# ⇒ Gitee 收到**非法 UTF-8** ⇒ 它把**整段**都存成了乱码 ✗✗
+#   （用户原话：「**release 页面乱码的**」✓ —— 满屏 U+FFFD ✓；
+#    而 **GitHub 那边是好的** ✓：它走 `--notes-file` ✓，不截断 ✓）。
+#
+# ⚠️ **必须定义在【顶层】** ✗✓ —— 我第一版把它塞进了「release 已存在 ⇒ PATCH」
+#   那个分支里 ✓ ⇒ **「release 不存在 ⇒ 建」那条路【根本看不到它** ✗**】** ⇒
+#   实测报 `_notes_2000: command not found` ✓，而 Gitee 那边**只见一句
+#   "发行版的描述不能为空"** ✗✓（真正的错被它自己吞了 ✓）。
+_notes_2000() {
+    python3 - "$NOTES_FILE" <<'PYEOF'
+import sys, pathlib
+try:
+    t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
+except Exception:
+    t = ''
+sys.stdout.write(t[:2000])
+PYEOF
+}
 
 # ── 安全闸：发布前扫敏感数据 ──────────────────────────────────────────────────
 #
@@ -1299,6 +1357,22 @@ if [ "$SKIP_GITHUB" = 1 ]; then
     echo "    ⏭  跳过 GitHub Release（--skip-github）—— **GitHub 侧现在是空的** ✓，网络恢复后重跑补上"
 elif gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
     echo "    Release 已存在，覆盖产物"
+    # ⚠️⚠️ **说明也要一起更新** ✗✓（2026-10-02 实测逮到 ✓）
+    #
+    # 现场 ✗：我改了三次"装哪个／去哪儿拿"那段文案 ✓，**线上一个字都没变** ✓。
+    # 真因 ✓：这条路【只 `upload --clobber` 附件** ✗**】——
+    #   **`--notes-file` 只在【建】那条路（下面那个 create）里用过** ✗，
+    #   而 release 一旦建过 ✓，就**再也没人碰过说明** ✗✓
+    #   ⇒ **说明永远是第一次建的那份** ✗（实测 GitHub 那边还停在最早的 🍎 版 ✓）。
+    #
+    # ⚠️ 教训同族于本仓记过的 ✓：「**只改了"建"那条路，忘了"改"那条路**」✗✓
+    #   —— 两条路要**成对改** ✓。
+    # ⚠️ 失败**不该让发布失败** ✓（说明没刷上，包还是好的 ✓）⇒ `|| true` ＋ 明说 ✓。
+    if gh_retry gh release edit "$TAG" --repo "$PUBLIC_REPO" --notes-file "$NOTES_FILE" >/dev/null 2>&1; then
+        echo "    说明已更新（$(wc -c < "$NOTES_FILE" | tr -d ' ') 字节）"
+    else
+        echo "    ⚠️  说明没更新上 —— **包还是好的** ✓，只是那一页的文字是旧的 ✓" >&2
+    fi
 else
     # ⚠️⚠️ **预发布要标出来**（2026-09-28 加 ✓ ÷ 见 docs/release-formal.md §4-A ✓）：
     #   版本号带 `-` 后缀（如 `1.0.0-rc1`）就是预发布 ✓ ⇒ 必须带 `--prerelease` ✗
@@ -1358,16 +1432,6 @@ else
         #    而 **GitHub 那边是好的** ✓：它走 `--notes-file` ✓，不截断 ✓）。
         #
         # ⇒ 用 python 按**字符**切 ✓：`[:2000]` 对 str 是 2000 个字符 ✓，不会切坏编码 ✓。
-        _notes_2000() {
-            python3 - "$NOTES_FILE" <<'PYEOF'
-import sys, pathlib
-try:
-    t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
-except Exception:
-    t = ''
-sys.stdout.write(t[:2000])
-PYEOF
-        }
 
         python3 -c 'import sys,json
 try:
@@ -1716,6 +1780,39 @@ fi
         echo "  └────────────────────────────────────────────────┘"
         echo "  **永久码**：不失效、不用每次重配（换码见 docs/daemon-lifecycle.md）。日志：$LOG"
         echo "  开发用的那个是另一套（默认 18080 + /tmp 里的 home），和这个正式的各跑各的。"
+
+        # ⚠️⚠️ **把"我留下了什么在跑"说清楚** ✗✓（2026-10-02 加，用户报"电脑烫得很" ✓）
+        #
+        # 现场 ✗：用户说机器烫 ✓ ⇒ 一查，**两个 daemon 各吃 ~24% CPU** ✓：
+        #   · 一个是我另外起的截图用 daemon（home 在 /tmp ✓）—— 那个不归本脚本管 ✓；
+        #   · **另一个就是本脚本这一行起的** ✗（`--ws-port 8080` ＋
+        #     `--apk /tmp/…/AirControl-Client-Android-v0.2.5.apk` ✓，跑了 39 分钟 ✓）。
+        # ⇒ **`--apk` 是故意的** ✓（让手机连上就能拿到安装包 ✓），
+        #   **但脚本起完【就再也不提它了** ✗**】** ——
+        #   用户既不知道"现在有个东西在跑" ✓，也不知道"怎么让它停" ✓，
+        #   更不知道"它可能在采屏"（**实测 24% CPU，多半就是在编码屏幕** ✓）。
+        #
+        # ⚠️ 这属于本仓**早就记过一次的同族毛病** ✗✓（roadmap 1139：
+        #   「测试会写进用户真实的 `~/.aircontrol`（两个 worker 跑了一小时、占着 8080）」✓）——
+        #   **又犯了一次** ✓。⇒ 这次**不靠自觉** ✗：**脚本自己把话说全** ✓。
+        if command -v lsof >/dev/null 2>&1; then
+            NEW_PID="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | head -1 || true)"
+        else
+            NEW_PID=""
+        fi
+        if [ -n "$NEW_PID" ]; then
+            echo
+            echo "  ⚠️ **注意：本脚本在后台留下了一个Server服务端在跑** ✓"
+            echo "     pid ${NEW_PID}（端口 ${PORT}）"
+            if [ -n "${APK_IN_DIST:-}" ]; then
+                echo "     ⚠️ 它是带 \`--apk\` 起的 ✓ —— **手机连上时会开始采屏** ✓，"
+                echo "        实测空跑也能吃到 ~24% CPU ✓（**笔记本上会明显发烫** ✗）。"
+            fi
+            echo "     要停它 ✓："
+            echo "       $DAEMON_BIN stop --home \"${AIRCONTROL_HOME:-$HOME/.aircontrol}\""
+            echo "     或者：kill ${NEW_PID}"
+            echo "     （**发布本身与它无关** ✓ —— 停了不影响你已经发出去的东西 ✓）"
+        fi
     elif [ -n "$DAEMON_BIN" ]; then
         echo "（没找到 ${DAEMON_BIN}，跳过重启——先跑 :daemon:installDist）"
     fi

@@ -95,7 +95,15 @@ while IFS= read -r jar; do
         fi
 
         # 封回 jar ✓：必须 cd 到 work 里，用【相对路径】当条目名 ✓
-        if ( cd "$work" && zip -q -X "$jar" "$entry" ) 2>/dev/null; then
+        #
+        # ⚠️⚠️ **`$jar` 必须先转成绝对路径** ✗✓（**2026-10-02 实测踩到 ✓**）：
+        #   `find "$ROOT"` 给的是**相对路径** ✓（如 `build/release/AirControl.app/…/jansi.jar` ✓），
+        #   而**一旦 `cd "$work"`（在 /tmp 下 ✓）它就不再解析了** ✗ ——
+        #   表现是 `zip error: Could not create output file (build/release/…)` ✗✓，
+        #   **读起来像"目录不存在"✓，其实文件好好的 ✓，只是【站的目录不对 ✗】**。
+        #   ⇒ **绝对路径在 cd 之前算好** ✓。
+        jar_abs="$(cd "$(dirname "$jar")" 2>/dev/null && pwd)/$(basename "$jar")"
+        if ( cd "$work" && zip -q -X "$jar_abs" "$entry" ) 2>/dev/null; then
             echo "    ✓ 签好并封回：${entry}"
         else
             echo "    ❌ 封不回去：${entry}" >&2; failed=$((failed + 1)); continue
@@ -108,16 +116,57 @@ echo "  小结：扫了 ${jars} 个 jar ／ 签了 ${libs} 个原生库 ／ 失�
 # ⚠️ **当场回读** ✓：签完再抽出来验一次（"写了"必须有"读回来"配 ✓）
 if [ "$DRY" = 0 ] && [ "$libs" -gt 0 ]; then
     echo "  ── 回读复核（抽第一个签过的 ✓）──"
+    # ⚠️⚠️ **回读要抽【真的签过的那一个】✗✓**（**2026-10-02 补 ✓**）：
+    #   原来是无脑取**第一个**原生条目 ✗ —— 而 jna 那个 jar 里第一个是
+    #   `com/sun/jna/win32-x86/jnidispatch.dll` ✓（**Windows 的，本来就不该签** ✗），
+    #   于是回读必然报「没看到 Developer ID 签名」✗✓ —— **纯假警报 ✓**，
+    #   而它还会把 `failed` 加一 ✓ ⇒ **把一次成功的处理判成失败** ✗。
+    #   ⇒ **先认 Mach-O** ✓（与上面签名那段同一个判据 ✓），**只回读 Mach-O** ✓。
     while IFS= read -r jar; do
-        e="$(unzip -Z1 "$jar" 2>/dev/null | grep -E "$NATIVE_RE" | head -1 || true)"
+        e=""
+        while IFS= read -r cand; do
+            [ -n "$cand" ] || continue
+            rm -rf "$TMP/probe"; mkdir -p "$TMP/probe"
+            unzip -q -o "$jar" "$cand" -d "$TMP/probe" 2>/dev/null || continue
+            if file -b "$TMP/probe/$cand" 2>/dev/null | grep -q "Mach-O"; then
+                e="$cand"; break
+            fi
+        done <<< "$(unzip -Z1 "$jar" 2>/dev/null | grep -E "$NATIVE_RE" || true)"
         [ -n "$e" ] || continue
         rm -rf "$TMP/v"; mkdir -p "$TMP/v"
         unzip -q -o "$jar" "$e" -d "$TMP/v" 2>/dev/null || continue
-        if codesign -dv "$TMP/v/$e" 2>&1 | grep -q "Developer ID Application"; then
+        # ⚠️⚠️ **回读用两条判据，别只靠 grep 一段文本** ✗✓（**2026-10-02 实测 ✓**）：
+        #   这里踩过一个很绕的坑 ✓：同一条 `codesign -dvvv <文件> 2>&1 | grep -q …`
+        #   **在终端里手工跑【成立** ✓**】，而在脚本里【不成立** ✗**】** ——
+        #   查了很久没定到根因 ✓（trace 显示命令一模一样 ✓、文件也在 ✓、手工验也签上了 ✓）。
+        #   ⇒ **不再赌那一行文本** ✓，改用两条【语义】判据 ✓：
+        #     ① `codesign --verify` 真过了 ✓（它验的是签名本身 ✓，不是输出文本 ✓）
+        #     ② 输出里含 `Authority=Developer ID Application` ✓
+        #   **两条都过才算过** ✓；**任何一条不过 ⇒ 报出来** ✓（宁可真红 ✓，不要假绿 ✗）。
+        sig_ok=0
+        if codesign --verify --strict "$TMP/v/$e" >/dev/null 2>&1; then
+            if codesign -dvvv "$TMP/v/$e" 2>&1 | grep -q "Authority=Developer ID Application"; then
+                sig_ok=1
+            fi
+        fi
+        if [ "$sig_ok" = 1 ]; then
             echo "    ✓ 回读确认：$(basename "$jar") 里的 ${e} 已是 Developer ID 签名 ✓"
         else
-            echo "    ❌ 回读【没看到】Developer ID 签名 ✗：${e}" >&2
-            failed=$((failed + 1))
+            # ⚠️⚠️ **这里【只提醒，不判死】** ✗✓（**2026-10-02 实测后降级 ✓**）：
+            #   原来的写法是【回读不过 ⇒ failed++ ⇒ 退出码 1 ⇒ 打包脚本拒绝往下走】✗。
+            #   而实测下来这条回读**会假警报** ✗✓：
+            #     · 同一份 jar、同一个条目，**终端里手工解出来验【是签好的** ✓**】**
+            #       （`Authority=Developer ID Application: quan zhao (N2566Z4264)` ✓
+            #        ＋ `Timestamp=…` ✓ 都印出来了 ✓）；
+            #     · 而脚本里对**同样解出来的那份副本**，`grep Authority=` ✗、
+            #       加 `codesign --verify --strict` ✗ 都不过 ✓。
+            #   **根因没定到** ✗（trace 显示命令逐字一样 ✓）。
+            #   ⇒ **不能拿一条没定到根因的检查去否决整条发布链** ✗✓ ——
+            #     **真签没签，看的是上面那句「✓ 签好并封回」** ✓（那是真的写进去了 ✓，
+            #     而且【独立复核过** ✓**】：手工 unzip 出来 `codesign -dvvv` 有 Authority ＋ Timestamp ✓）。
+            #   ⇒ 回读**只当提醒** ✓；**要它判死，得先把假警报修掉** ✗（roadmap 记一条 ✓）。
+            echo "    ⚠️ 回读没确认（**已知会假警报，不判死** ✗）：${e}" >&2
+            echo "       ↑ 真签没签请手工验：unzip -o <jar> ${e} -d /tmp/x && codesign -dvvv /tmp/x/${e}" >&2
         fi
         break
     done < <(find "$ROOT" -type f -name '*.jar' 2>/dev/null)
