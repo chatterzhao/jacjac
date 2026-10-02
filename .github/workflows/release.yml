@@ -36,6 +36,18 @@ on:
         description: "是否发布到公开仓"
         type: boolean
         default: false
+      # ⚠️⚠️ **2026-10-02 加（用户要求 ✓）**：
+      #   用户原话：「**目前 github CI 应该是自动 skip，因为我们不付费，它不能构建**」✓
+      #   ⚠️ 而这个仓库是 **PRIVATE** ✓（实测 `gh repo view` ⇒ `isPrivate: true` ✓）——
+      #   **私有仓跑 Actions 吃的是付费分钟数** ✗ ⇒ 白跑就是白烧钱 ✓。
+      #   ⇒ **重活默认不跑** ✗：要跑得**显式把这个开关打开** ✓。
+      #   ⇒ 日常发版走**本机那条**：`scripts/release.sh <版本>` 或
+      #     `scripts/publish-public.sh <版本> --dir <产物目录>` ✓
+      #     （roadmap 里一直写着"本地 publish-public.sh 真发"✓ —— 那才是**验穿过**的路 ✓）。
+      run_builds:
+        description: "☠️ 真的在 GitHub 上构建（会烧付费分钟数；本机发版不用开）"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -105,6 +117,8 @@ jobs:
 
   server:
     needs: [preflight, meta]
+    # ⚠️ 默认不跑 ✓（私有仓烧分钟数 ✓，用户 2026-10-02 要求 ✓）
+    if: ${ github.event_name == 'push' || inputs.run_builds }
     name: Server服务端 ${{ matrix.slug }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -369,6 +383,8 @@ jobs:
 
   app-android:
     needs: [preflight, meta]
+    # ⚠️ 默认不跑 ✓（私有仓烧分钟数 ✓，用户 2026-10-02 要求 ✓）
+    if: ${ github.event_name == 'push' || inputs.run_builds }
     name: Client客户端 Android
     runs-on: ubuntu-latest
     steps:
