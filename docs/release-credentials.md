@@ -248,8 +248,24 @@ git tag v0.2.x && git push origin v0.2.x
 4. ⚠️ **iOS 没有 CI** ✗：`.github/workflows/release.yml` 的 matrix 只有四个平台
    （macos-arm64／macos-x64／linux-x64／windows-x64 ✓），**没有 iOS** ✗
    ⇒ **iOS 的归档与上传目前是【本机手工那一步】✓**。
-5. ⚠️ **App Store Connect 里有没有 `com.aircontrol.client.ios.zhaoyu` 的 app 记录，没验过** ✗
-   —— 那需要网页登录 ✓。**没有的话第一次上传会被拒** ✗。
+5. ✅ **App Store Connect 的 app 记录：已经建好了** ✓（2026-10-01 ✓）
+   ```
+   名称     AirControl
+   平台     iOS
+   主要语言  简体中文
+   套装 ID   com.aircontrol.client.ios.zhaoyu   ← ★ 【下拉里直接就有】✓
+   SKU      aircontrol-ios-zhaoyu
+   用户访问权限  完全访问权限
+   ```
+   ⚠️ **那个 App ID 【不是在这页注册的** ✓**】** —— **Xcode 打归档时顺手建好了** ✓
+   （`xcodebuild -exportArchive -allowProvisioningUpdates` 那一步 ✓）
+   ⇒ **门户里不用再手动注册一遍** ✓。
+
+   ⚠️ **建的时候踩了两个小坑** ✓：
+   · **单选按钮（「完全访问权限」）点圆圈点不中** ✗ ⇒ **点它的【文字】** ✓ 才选得上
+   · **建完那页还是「无 App」✗** —— **是没刷新** ✓（`⌘R` 一下就有了 ✓）
+     ⚠️ 而这台机器 **Safari 的「允许 Apple 事件中的 JavaScript」是关的** ✗
+     ⇒ **`do JavaScript` 那条路走不通** ✗，**用 `⌘R`** ✓。
 
 ---
 
@@ -299,7 +315,7 @@ App 专用密码（MACOS_NOTARY_PASSWORD）
 | macOS CI 的【签名】那段 | **已实测** ✓ | 本机照 CI 原样走：建钥匙串 ✓ 导入 p12 ✓ partition-list ✓ 挑身份 ✓ **真签出一个 `Authority=Developer ID Application: quan zhao (N2566Z4264)`** ✓ |
 | macOS CI 的【公证】那段 | **当前不可用** ✗ | 差 `MACOS_NOTARY_PASSWORD`（签名那段已证通 ✓，公证只差这个凭据 ✓） |
 | iOS 上传 App Store | **没验过** ✗ | 差专用密码 ＋（可能）app 记录 |
-| App Store Connect app 记录 | **没验过** ✗ | 要网页登录 |
+| App Store Connect app 记录 | **已实测** ✓ | 页面列出 `AirControl ／ iOS 1.0 准备提交`，套装 ID 是 `com.aircontrol.client.ios.zhaoyu` ✓ |
 
 ---
 
