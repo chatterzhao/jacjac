@@ -101,7 +101,7 @@ jobs:
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "tag=$T" >> "$GITHUB_OUTPUT"
-          echo "版本：$V（tag $T）"
+          echo "版本：${V}（tag ${T}）"
 
   server:
     needs: [preflight, meta]
@@ -298,7 +298,7 @@ jobs:
             #   存进默认钥匙串的话，后面 `--keychain` 还得再对一次 ✓。
             "$NOTARYTOOL" store-credentials "$PROFILE"               --apple-id "$MACOS_NOTARY_APPLE_ID"               --password "$MACOS_NOTARY_PASSWORD"               --team-id "$MACOS_NOTARY_TEAM_ID"               --keychain "${AIRCONTROL_SIGNING_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
             echo "AIRCONTROL_NOTARY_PROFILE=$PROFILE" >> "$GITHUB_ENV"
-            echo "     ✓ 凭据已存（profile=$PROFILE）"
+            echo "     ✓ 凭据已存（profile=${PROFILE}）"
           fi
 
       - name: 打包安装器（自带运行时）
@@ -382,11 +382,11 @@ jobs:
           fi
           if [ "$SRC_VER" != "$WANT" ]; then
             echo "❌ 版本不一致，已中止。" >&2
-            echo "   源码里是 $SRC_VER，要发的是 $WANT" >&2
-            echo "   先把 app/daemon/client 三处版本号改到 $WANT 再跑。" >&2
+            echo "   源码里是 ${SRC_VER}，要发的是 ${WANT}" >&2
+            echo "   先把 app/daemon/client 三处版本号改到 ${WANT} 再跑。" >&2
             exit 1
           fi
-          echo "✅ 源码版本 $SRC_VER 与发布版本一致"
+          echo "✅ 源码版本 ${SRC_VER} 与发布版本一致"
 
       - name: 构建 APK
         working-directory: app
