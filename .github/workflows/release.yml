@@ -101,7 +101,7 @@ jobs:
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "tag=$T" >> "$GITHUB_OUTPUT"
-          echo "版本：$V（tag $T）"
+          echo "版本：${V}（tag ${T}）"
 
   server:
     needs: [preflight, meta]
@@ -183,7 +183,17 @@ jobs:
           name: daemon-${{ matrix.slug }}
           # 不能用 `aircontrol-daemon-${{ matrix.slug }}-*.zip`：
           # macOS 的名字里还有 minos 段（macos-min11-arm64-…），slug 不是前缀。
-          path: aircontrol-daemon-*.zip
+          # ⚠️⚠️ 这里原本写的是【旧名】`aircontrol-daemon-*.zip` ✗✓（**2026-10-02 修** ✓）——
+          #   而 `scripts/pack-daemon.sh` 早就改成新规范了 ✓：
+          #     macOS ⇒ AirControl-Server-macOS-<arch>-v<版本>.zip
+          #     Linux ⇒ AirControl-Server-Linux-<arch>-v<版本>.zip
+          #   ⇒ v0.2.5 那次真发版，macOS×2 ＋ Linux **全挂在"找不到文件"** ✗✓
+          #     （No files were found with the provided path: aircontrol-daemon-… ✓）
+          #   ⚠️ 它属于"产物名模式"那一族 ✓（守卫里写着"咬过六次、每次都是静默不匹配" ✗）——
+          #     而那六次都在【脚本之间】✗；**这次是【工作流 vs 脚本】✗✓**，所以守卫没逮到 ✗。
+          #   对照：Android 那条 `AirControl-Client-Android-v*.apk` 是**对的** ✓ ——
+          #     **它就成了** ✓，正好印证病因 ✓。
+          path: AirControl-Server-*.zip
           if-no-files-found: error
 
       # ── 安装器（jpackage，自带运行时）─────────────────────────────────
@@ -288,7 +298,7 @@ jobs:
             #   存进默认钥匙串的话，后面 `--keychain` 还得再对一次 ✓。
             "$NOTARYTOOL" store-credentials "$PROFILE"               --apple-id "$MACOS_NOTARY_APPLE_ID"               --password "$MACOS_NOTARY_PASSWORD"               --team-id "$MACOS_NOTARY_TEAM_ID"               --keychain "${AIRCONTROL_SIGNING_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
             echo "AIRCONTROL_NOTARY_PROFILE=$PROFILE" >> "$GITHUB_ENV"
-            echo "     ✓ 凭据已存（profile=$PROFILE）"
+            echo "     ✓ 凭据已存（profile=${PROFILE}）"
           fi
 
       - name: 打包安装器（自带运行时）
@@ -372,11 +382,11 @@ jobs:
           fi
           if [ "$SRC_VER" != "$WANT" ]; then
             echo "❌ 版本不一致，已中止。" >&2
-            echo "   源码里是 $SRC_VER，要发的是 $WANT" >&2
-            echo "   先把 app/daemon/client 三处版本号改到 $WANT 再跑。" >&2
+            echo "   源码里是 ${SRC_VER}，要发的是 ${WANT}" >&2
+            echo "   先把 app/daemon/client 三处版本号改到 ${WANT} 再跑。" >&2
             exit 1
           fi
-          echo "✅ 源码版本 $SRC_VER 与发布版本一致"
+          echo "✅ 源码版本 ${SRC_VER} 与发布版本一致"
 
       - name: 构建 APK
         working-directory: app
