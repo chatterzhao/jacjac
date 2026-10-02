@@ -178,6 +178,53 @@ SIGN_ID="$(security find-identity -v -p codesigning "$KEYCHAIN" | head -1)"
 
 ---
 
+### 3.9 ⚠️ 跑 iOS 那套 UI 测试配方时，踩到三个坑 ✗✓（2026-10-01 实测 ✓）
+
+**配方在 `app/iosApp/README.md`** ✓（**"十几轮换来的，别再重新踩"** ✓）——
+**而那三步是照抄会失败的地方** ✗：
+
+```bash
+# ① ❌ 配方原样：shell 会把 * 展开成一串 jar ✗ ⇒ java 把第二个 jar 当主类 ✗
+java -cp daemon/build/install/daemon/lib/* dev.aircontrol.daemon.MainKt service ...
+#    报：找不到或无法加载主类 daemon.build.install.daemon.lib.annotations-24.0.1.jar
+# ✅ 加引号，让 java 自己去展开（它支持 classpath 里的 * ✓）：
+java -cp "daemon/build/install/daemon/lib/*" dev.aircontrol.daemon.MainKt service ...
+
+# ② ❌ xcrun 不在 $DEVELOPER_DIR 底下 ✗ —— 它在 /usr/bin/xcrun ✓
+"$DEVELOPER_DIR/usr/bin/xcrun" simctl shutdown "$U"     # → No such file or directory ✗
+# ✅ 直接写 xcrun（DEVELOPER_DIR 已经 export 了，它会自己去读 ✓）：
+xcrun simctl shutdown "$U"
+
+# ③ ❌ 后台/脚本里不设 JAVA_HOME ✗
+#    报：Unable to locate a Java Runtime ✗
+# ✅ export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+```
+
+⚠️ **②那个尤其阴** ✗✓：**它静默失败** ✗ ⇒ **模拟器根本没重启** ✗
+⇒ **`cfprefsd` 那个坑就没被绕开** ✗（**而配方里明明写着"必须重启"** ✓）——
+**看起来全跑完了、测试还 PASS ✗，实际少了一整步** ✓。
+
+### 3.10 ⚠️⚠️ 「测试 PASS」不等于「验到了」✗✓ —— 一个活标本
+
+**同一次跑（2026-10-01 ✓）**：
+```
+xcodebuild test … testScrollToConnectFormAfterFillNewCode
+  → ** TEST SUCCEEDED ** ✓   （114 秒 ✓，附件也照样生成了 ✓）
+
+而现实是 ✗：
+  · 服务端 daemon-out.log / service.log 里  fps 【0 次 ✗】，/screen 那条【一次都没有 ✗】
+  · 那张附件（docs/evidence/2026-10-01-iOS连接页卡住…png ✓）显示：
+    还停在【设置 → 修改连接】那页 ✗（地址/端口/PIN 都对 ✓ —— 播种生效了 ✓）
+    ⚠️ 而【键盘弹着 ✗】—— 底下那个「连接并保存」被它挡住了 ✗
+⇒ **app 从没进过控制台** ✗ ⇒ **画质那三个 chip 根本没出现** ✗ ⇒ **点在空处** ✓
+```
+
+**⇒ 判据（`@Nfps`）依然【没拿到 ✗】** ✓ —— **而原因不是"屏幕锁着"** ✗，
+**是那条测试的连接步自己没走通** ✗。
+
+**教训** ✓：**"测试绿"只能证明"它跑到头了"** ✗ ——
+**判据得【另找一个测试之外的地方】去读** ✓（**这次是服务端日志 ✓，一读就穿了 ✓**）。
+
 ## 4. 下次再来一遍：命令清单
 
 ```bash
@@ -266,6 +313,14 @@ git tag v0.2.x && git push origin v0.2.x
    · **建完那页还是「无 App」✗** —— **是没刷新** ✓（`⌘R` 一下就有了 ✓）
      ⚠️ 而这台机器 **Safari 的「允许 Apple 事件中的 JavaScript」是关的** ✗
      ⇒ **`do JavaScript` 那条路走不通** ✗，**用 `⌘R`** ✓。
+6. ⚠️ **iOS 画质三档【还是没验到 ✗】—— 而拦路虎换了** ✗✓（2026-10-01 复盘 ✓）
+   原来记的是「**屏幕锁着 ⇒ 采不到帧 ⇒ 服务端不打 `@Nfps`** ✗」✓ ——
+   **这次屏幕【是解锁的 ✓】（实测能截图 ✓），照配方跑了一遍（见 §3.9／§3.10 ✓），
+   结论变了** ✓：**那条 UI 测试【自己连接那步就没走通** ✗】——
+   **app 停在「设置 → 修改连接」页 ✗，键盘挡住了「连接并保存」** ✗。
+   ⇒ **接下来要修的是【测试的连接步** ✗**】**（先把键盘收掉再点 ✓），
+   **不是"等解锁"** ✓。
+   ⚠️ **而这件事【不挡 macOS 发版** ✓**】** ✓ —— 它只是那本"搬了没接上"的账上最后一条 ✓。
 
 ---
 
