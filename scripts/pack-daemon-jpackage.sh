@@ -928,3 +928,39 @@ else
     echo "  ⚠️⚠️ 产物来源：${BRANCH} @ ${COMMIT} —— 【不是 main，这份不能发布】✗"
     echo "      （发布请走：develop → release/<x.y> → main → 再从 main 打 ✓）"
 fi
+
+# ⚠️⚠️ **收尾自检：给安全闸留的那份 app-image 还在不在** ✗✓（2026-10-02 加 ✓）
+#
+# 为什么要有它 ✗：CI 里那道「安全闸（扫安装器内容）」**红过一次** ✓，报的是
+#   `##[error]找不到 app-image —— 安全闸没东西可扫，不能当它干净` ✓，
+#   **而上面「✓ 打包安装器」是绿的** ✓ —— 说明**安装器打出来了** ✓、
+#   只是**闸门去 `build/installer/` 找 `AirControl` 时那儿空了** ✗。
+#
+# ⚠️ 我先是加了 `AIRCONTROL_KEEP_APPIMAGE_DIR` 让它留在那儿 ✓，
+#   **然后又红了一次** ✗✓ ⇒ 说明**光"建在那儿"不够** ✓ ——
+#   要么 jpackage 出 deb 时**把源 app-image 挪走了** ✓，要么**别的东西删了它** ✓。
+# ⇒ **别再猜** ✗：这里**当场回读一次并打出来** ✓ ——
+#   下次 CI 的日志里会直接写着"还在 / 没了" ✓，一眼就知道是谁干的 ✓。
+#
+# ⚠️ 用 `[ -d ]` 而不是 `ls` ✗（本仓栽过：`ls` 有一个参数不存在就非 0 ✓，
+#   配上 `set -e` ⇒ **整步被杀** ✓，反而看不到后面那句 ✓）。
+if [ -n "${AIRCONTROL_KEEP_APPIMAGE_DIR:-}" ]; then
+    echo "==> 收尾自检：给安全闸留的 app-image"
+    _keep_app=""
+    for cand in "$AIRCONTROL_KEEP_APPIMAGE_DIR/AirControl.app" "$AIRCONTROL_KEEP_APPIMAGE_DIR/AirControl"; do
+        if [ -d "$cand" ]; then _keep_app="$cand"; break; fi
+    done
+    if [ -n "$_keep_app" ]; then
+        echo "    ✓ 还在：${_keep_app}"
+        echo "      （安全闸应该扫得到它 ✓）"
+    else
+        echo "    ❌ 【没了】✗ —— 安全闸接下来一定会红 ✓" >&2
+        echo "       它本该在：${AIRCONTROL_KEEP_APPIMAGE_DIR}/AirControl（Linux/Windows）" >&2
+        echo "       或        ：${AIRCONTROL_KEEP_APPIMAGE_DIR}/AirControl.app（macOS）" >&2
+        echo "       ⇒ 现在那个目录里实际是：" >&2
+        # ⚠️ 别用 `ls | head` ✗（SIGPIPE + pipefail 的经典坑 ✓，本仓记着 ✓）
+        for _f in "$AIRCONTROL_KEEP_APPIMAGE_DIR"/*; do
+            [ -e "$_f" ] && echo "         · $(basename "$_f")" >&2
+        done
+    fi
+fi
