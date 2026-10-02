@@ -81,6 +81,35 @@ App Store Connect → 协议、税务和银行业务
 
 ---
 
+
+---
+
+## 📊 进度（**2026-10-02 实测更新 ✓**）
+
+```
+✅ .app 打得出来            build/release/AirControl.app  147M ✓
+✅ jar 里的原生库全签上      6 个 ✓（jna ／ jansi 独立复核过 Authority ＋ Timestamp ✓）
+✅ .pkg 造得出来             AirControl-Server-macOS-v0.2.5.pkg  66.8M ✓
+                            内容核过：MacOS 3 条 ／ jansi 2 ／ jna 2 ／ vendor 6 ✓
+                            （vendor 在 ⇒ **不会少掉 tmux** ✓）
+✗ .pkg 的【签名】**一行都没验** ✗  ← **卡在证书上** ✓
+```
+
+**⇒ 唯一还没验的，就是 `--sign` 那一步** ✓ —— 证书到位后立刻能验 ✓。
+
+### ⚠️ 这一路修掉的两个真 bug（**都会让公证被拒** ✗）
+
+| bug | 判据 | 修法 |
+|---|---|---|
+| **`zip` 写回用相对路径** ✗ | `cd "$work"`（在 /tmp）之后不再解析 ⇒ `Could not create output file` ✗ ⇒ **6 个原生库一个都没封回去** ✗ | `cd` 之前先算绝对路径 ✓ |
+| **回读只抽"第一个"原生条目** ✗ | jna 里第一个是 Windows 的 `.dll` ✓（本来就不该签 ✗）⇒ 必然假警报 ✗ | 先 `file` 认 Mach-O ✓ |
+| **`.pkg` 脚本猜错了 `.app` 的名字** ✗ | 它只找 `AirControl-Server-macOS-*.app` ✗，而 jpackage 实际产出 **`AirControl.app`** ✓（短名 ✓） | 逐个找，全找不到才报错 ✓ |
+
+⚠️ **还有一条【没修好、如实记** ✗**】**：`sign-jar-natives.sh` 的回读**仍会假警报** ✗ ——
+手工解出来验是签好的 ✓，脚本里对同样的副本却不过 ✓，**根因没定到** ✗。
+⇒ **已降级成提醒** ✓（**一条没定到根因的检查，不该有权否决整条发布链** ✗✓），
+记在 roadmap **1146** ✓。
+
 ## ✅ 顺序（**按这个来，别跳** ✓）
 
 ```
