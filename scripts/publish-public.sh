@@ -1076,7 +1076,11 @@ fi
             exit 1
         }
     fi
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*Linux*"$VERSION"*.zip >/dev/null 2>&1; then
+    _ac_has_linux=0
+    for _ac_f in ${ASSETS[@]+"${ASSETS[@]}"}; do
+        case "${_ac_f##*/}" in *Linux*.zip) _ac_has_linux=1 ;; esac
+    done
+    if [ "$_ac_pre_release" != 1 ] && [ "$_ac_has_linux" = 1 ]; then
         grep -q '"linux"' "$LATEST_JSON" || {
             echo "❌ 产物里有 Linux 包，但 latest.json 里没有 linux 字段" >&2
             exit 1
@@ -1093,7 +1097,20 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*macOS*"$VERSION"*.zip >/dev/null 2>&1; then
+    # ⚠️⚠️ **判据要挂在【过滤后的产物清单】上，不是原始目录** ✗✓（2026-10-02 修 ✓✓）
+    #   原来查的是 `ls "$ART_DIR"/*macOS*…` ✓ —— 而**2026-10-02 起 macOS 的包一律不发** ✓
+    #   （用户拍板 ✓）⇒ 目录里**还躺着构建产物** ✓（`release.sh` 仍会打出来 ✓）
+    #   ⇒ 守卫看见它们 ⇒ 报「有 macOS 产物，但 latest.json 里没有 macos 字段」✗✓
+    #   ⇒ **而它们根本没进发布清单** ✗ —— **守卫在按旧政策告状** ✓。
+    #   ⇒ 判据改成：**看 `ASSETS` 里有没有 macOS** ✓（那才是"真要发出去的东西" ✓）。
+    #   ⚠️ 这正是本段自己的注释早就写着的那条教训 ✓：
+    #     「**断言不要挂在"另一个可选产物存在"这个前提上** ✓ —— 要按"我有什么"来断言 ✓」
+    #     —— 这次是它的**镜像版本**：**要按"我【发】什么"来断言** ✗✓。
+    _ac_has_macos=0
+    for _ac_f in ${ASSETS[@]+"${ASSETS[@]}"}; do
+        case "${_ac_f##*/}" in *macOS*) _ac_has_macos=1 ;; esac
+    done
+    if [ "$_ac_pre_release" != 1 ] && [ "$_ac_has_macos" = 1 ]; then
         grep -q '"macos": *{' "$LATEST_JSON" || {
             echo "❌ 有 macOS 产物，但 latest.json 里没有 macos 字段 —— macOS 用户会拿不到下载链接" >&2
             exit 1
@@ -1106,7 +1123,11 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*Android*"$VERSION"*.apk >/dev/null 2>&1; then
+    _ac_has_android=0
+    for _ac_f in ${ASSETS[@]+"${ASSETS[@]}"}; do
+        case "${_ac_f##*/}" in *Android*.apk) _ac_has_android=1 ;; esac
+    done
+    if [ "$_ac_pre_release" != 1 ] && [ "$_ac_has_android" = 1 ]; then
         grep -q '"android": *{' "$LATEST_JSON" || {
             echo "❌ 有 APK，但 latest.json 里没有 android 字段" >&2
             exit 1
@@ -1127,7 +1148,7 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*macOS*intel*"$VERSION"*.zip >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && echo " ${ASSETS[*]+${ASSETS[*]}} " | grep -q "macOS.*intel"; then
         grep -q '"macosIntel"' "$LATEST_JSON" || {
             echo "❌ 产物里有 macOS Intel 包，但 latest.json 里没有 macosIntel 字段" >&2
             exit 1
