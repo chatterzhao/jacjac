@@ -60,6 +60,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | 转录合并规则（daemon 或 app 任一侧） | **两份用例表都要补**、`roadmap.md` | `check-merge-rule-parity.sh` |
 | 新增平台回调（选图 / 扫码 / 权限 / 生命周期） | `kuikly-thread-discipline.md` | `check-bridge-discipline.sh` |
 | 发版相关（脚本、版本号、打包、CI） | `distribution.md`、`dist/public-repo/CHANGELOG.md` | `release.sh <版本> --dry-run` |
+- [macOS 上架 Mac App Store（收费 ¥9.9）—— 还差什么](macos-appstore-plan.md) —— **证书 ✗ ／ `.pkg` ✗ ／ 记录 ✗ ／ 付费协议 ✗**，四条各标了「谁能做」✓；含「`Developer ID` ≠ App Store」这类实测过的坑 ✓
 | 用户看得见的行为 | `dist/public-repo/CHANGELOG.md`（写给用户，不是 commit log） | 发布时的文案 / 敏感数据 / 源码泄漏三道闸 |
 | 接入层能力（ACP 变体、能力位、降级） | `structured-agents.md`、`integration-strategy.md` | daemon 的 ACP 测试 |
 | 边界（做什么 / 不做什么） | `scope-and-differentiation.md` | — （这是判断，不是代码） |
