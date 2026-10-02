@@ -175,6 +175,39 @@ pid 55065  cpu  0.0%  跑了 16m     Gradle 常驻 ✓（正常）
 查法 ✓：起一个**不带 `--apk`** 的 ✓ 静置 2 分钟看 `%cpu` ✓；
 再起一个带 `--apk` 但**没有客户端连**的 ✓，比一比 ✓。
 
+### 7.6 ★ 收尾工具：`scripts/kill-stray-daemons.sh`（2026-10-02 加 ✓）
+
+**§7.5 那条"发版脚本会在后台留一个 Server服务端"之后 ✓，用户 2026-10-02 又说了一句** ✓：
+
+> 「看看是否有 aircontrol 进程泄露，**感觉电脑烫得很**」
+
+**当时逮到 2 个**（各 24 % CPU ✓）⇒ **当天我自己又留了 2 个** ✗✓
+（各 24.8 % ✓）—— **⇒ "下次记得关"是靠不住的** ✗，**得有一条命令能收** ✓。
+
+```bash
+bash scripts/kill-stray-daemons.sh          # 只看，不动手 ✓
+bash scripts/kill-stray-daemons.sh --kill   # 真收 ✓
+```
+
+**判据（同时满足两条才认 ✓，免得误杀 ✓）**：
+① 命令行里有 `-Dapple.awt.UI` ✓（**那是 Server服务端的界面进程** ✓）；
+② 命令行里有 `aircontrol` / `AirControl` / `dev.aircontrol` / `daemon/build/install` / `:daemon:run` ✓。
+
+⚠️ **它不碰** ✗：**gradle 自己的常驻 daemon** ✓（正常的 ✓、0 % CPU ✓）、
+**用户 tmux 里的会话** ✓、**任何不带 aircontrol 字样的 java** ✓。
+
+#### ★ 这个工具【自己验过 ✓】（**本仓规矩：量的工具要先验一遍** ✓）
+
+```
+① 起一个真 daemon：daemon --home /tmp/killtest --ws-port 18077   → pid 81556 ✓
+② 只看模式：认出 pid 81556 ✓、报对 CPU ／ --ws-port 18077 ／ --home /tmp/killtest ✓
+③ --kill ：SIGTERM 没走 ⇒ SIGKILL ✓、"收掉 1 个" ✓
+④ 复查：✅ 没有跑飞的 ✓、端口全空 ✓
+```
+
+**⇒ 不是"写完就算"** ✓ —— **不验一遍的话，"报全清"这个结果本身也不可信** ✗✓。
+
+
 ## 8. 实现状态（**这份文档哪几句是"已经这样"，哪几句是"要变成这样"**）
 
 ⭐ **写文档最容易犯的错**：把**设计**写成**现状** ✗ ⇒ 下一个人照着做，做出来的东西和
