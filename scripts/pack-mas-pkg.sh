@@ -56,13 +56,19 @@ echo
 # ── ① 找输入的那个 .app
 echo "── ① 找输入 ✓ ────────────────────────────────────"
 if [ ! -d "$APP_IN" ]; then
-    # jpackage 的产物名不带版本号也有可能 ✓ —— 找找看 ✓
-    APP_IN="$(ls -d "$OUT_DIR"/AirControl-Server-macOS-*.app 2>/dev/null | head -1)"
+    # ⚠️⚠️ **别猜 `.app` 叫什么** ✗✓（**2026-10-02 实测踩到 ✓**）：
+    #   原来这里只找 `AirControl-Server-macOS-*.app` ✗ ——
+    #   而 jpackage 实际产出的是 **`build/release/AirControl.app`** ✓（**短名** ✓），
+    #   于是脚本【永远报"找不到输入"** ✗**】✓。
+    #   ⇒ 按可能性逐个找 ✓，**全找不到才报错** ✓。
+    for cand in "$OUT_DIR"/AirControl-Server-macOS-*.app "$OUT_DIR"/AirControl.app "$OUT_DIR"/*.app; do
+        [ -d "$cand" ] && { APP_IN="$cand"; break; }
+    done
 fi
 if [ -z "${APP_IN:-}" ] || [ ! -d "$APP_IN" ]; then
     echo "  ✗ 找不到 macOS 的 .app ✗" >&2
-    echo "    先跑：bash scripts/pack-daemon-jpackage.sh <版本> macos-arm64" >&2
-    echo "    （找了：$OUT_DIR/AirControl-Server-macOS-*.app）" >&2
+    echo "    先跑：bash scripts/pack-daemon-jpackage.sh ${VERSION} --type app-image --out $OUT_DIR --slug macos-arm64" >&2
+    echo "    （找了：$OUT_DIR/AirControl.app 等）" >&2
     exit 1
 fi
 echo "  输入: $APP_IN"
