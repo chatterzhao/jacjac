@@ -52,8 +52,26 @@ cd "$ROOT" || exit 0
 
 DEV="${PLATFORM_BRANCH:-}"
 
-# 取某个分支"最好的那一份" ref ✓：本地分支优先 ✓，没有就退到 origin 上的同名分支 ✓。
+# 取某个分支"最好的那一份" ref ✓。
+#
+# ⚠️⚠️ **集成分支（main / develop）要优先 `origin/`** ✗✓（2026-10-02 加 ✓，真机逮到 ✓）：
+#   本文件开头那条原则写得很清楚 ——「**基准过期，判据就是装饰** ⇒ 一律优先 `origin/<上游>`」✓，
+#   理由也写了：「**多人多机下这才是共享事实**」✓。
+#   而对 `main` / `develop` 这两个**集成分支**来说，这句话**对"下游那头"同样成立** ✗✓：
+#   实测撞到过 —— `origin/main == origin/develop == d96f58a9` ✓（远端早就一致 ✓），
+#   而**本地** `develop` 停在 `4d4a1cbd` ✗ ⇒ 守卫报「**develop 落后 main 9 个提交**」✗✓ ——
+#   一条**纯属本地引用陈旧**的红 ✓，跟要推的那条平台线毫无关系 ✗，却把 push 挡死 ✗。
+#   ⇒ 集成分支一律比**远端**那份 ✓（它们本来就该跟远端一致 ✓）。
+#   ⚠️ **平台线不在此列** ✗：`feat/*` 的本地分支才是判据 ✓（它可能**领先远端**、有没推的提交 ✓）。
 ref_of() {
+    case "$1" in
+        main | develop)
+            if git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then
+                printf 'origin/%s' "$1"
+                return 0
+            fi
+            ;;
+    esac
     for c in "refs/heads/$1" "refs/remotes/origin/$1"; do
         if git rev-parse --verify --quiet "$c" >/dev/null; then printf '%s' "$c"; return 0; fi
     done
