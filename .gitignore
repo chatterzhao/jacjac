@@ -52,3 +52,12 @@ resume-e2e.bin
 vendor/psmux/*/*.zip
 vendor/psmux/*/*.tar.gz
 .shots/
+
+# ⚠️ 打包产物【绝不能进 git】✗✓（2026-10-02 实测：根目录留了一份 21MB 的 zip ✓，
+#   被 `git add -A` 顺手扫进去了 ✓ ⇒ 「仓库卫生（大文件）」那条闸就红了 ✓）。
+#   ⚠️ 光靠 `build/` 不够 ✗ —— 脚本有时把产物**落在根目录** ✓。
+*.zip
+*.apk
+*.dmg
+*.ipa
+!vendor/**
