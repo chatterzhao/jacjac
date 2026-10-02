@@ -33,6 +33,16 @@ set -euo pipefail
 VERSION=""
 ART_DIR=""
 NOTES_FILE=""
+
+# ⚠️ **App Store 的两个链接** ✗✓（2026-10-02 加 ✓）
+#
+# ⚠️ **现在还没上架** ✗ ⇒ 先用**搜索页**兜底 ✓（点进去一定能找到 ✓）；
+#   别写一个空链接 ✗ —— 那种点开 404 ✓，比没有更糟 ✓。
+# ⇒ **上架之后**：把下面两行换成正式链接 ✓（形如
+#   `https://apps.apple.com/cn/app/id1234567890` ✓），**不用重新发版** ✓ ——
+#   下次发版时新生成的发布说明就会带上它 ✓。
+APPSTORE_IOS_URL="${AIRCONTROL_APPSTORE_IOS_URL:-https://apps.apple.com/cn/search?term=AirControl}"
+APPSTORE_MAC_URL="${AIRCONTROL_APPSTORE_MAC_URL:-https://apps.apple.com/cn/search?term=AirControl}"
 DRY_RUN=0
 SKIP_GITHUB=0
 SKIP_GITEE=0
@@ -198,6 +208,34 @@ if [ -z "$NOTES_FILE" ]; then
         echo '```'
         echo
         echo "安装步骤见 [安装Server服务端](https://github.com/${PUBLIC_REPO}/blob/main/docs/install-server.md)。"
+        echo
+        echo "---"
+        echo
+        # ⚠️⚠️ **苹果系请去 App Store** ✗✓（**2026-10-02 加，用户要求 ✓**）
+        #
+        # 用户原话：「**在发布文档和 README.md 写清楚苹果系应请到 App Store 安装给自动跳转**」✓
+        #
+        # ## 为什么必须放进【每一份】发布说明 ✗
+        #
+        # 这一页发的**只有 Windows / Linux / Android** ✓（macOS 与 iOS 改走 App Store 了 ✓）。
+        # 而**拿 Mac 或 iPhone 的人照样会搜到这一页** ✓ ⇒ 他**找不到自己的包** ✗ ⇒
+        # 要么以为没发布 ✓、要么去下那个**普通用户根本装不上**的 ipa ✗✓。
+        #
+        # ⇒ 这段的作用就是【在他白找之前把他送走】✓ —— 这就是"自动跳转" ✓。
+        echo "## 🍎 用 Mac 或 iPhone 的，请看这里"
+        echo
+        echo "**这一页不发苹果系的安装包** ✓ —— 苹果的规矩是应用走 App Store ✓，"
+        echo "所以 macOS 版与 iOS 版**都在 App Store 里** ✓："
+        echo
+        echo "| 你要装的 | 去哪儿 |"
+        echo "|---|---|"
+        echo "| **iPhone / iPad 的 Client客户端** | [去 App Store](${APPSTORE_IOS_URL}) ✓ **免费** ✓ |"
+        echo "| **Mac 的 Server服务端** | [去 App Store](${APPSTORE_MAC_URL}) ✓ |"
+        echo
+        echo "⚠️ **别在这一页找苹果系的包** ✗ —— 找不到的 ✓"
+        echo "（下载区那个 `.ipa` **普通用户装不上** ✗，它只用于上架 ✓）。"
+        echo
+        echo "---"
     } > "$NOTES_FILE"
 fi
 
@@ -637,7 +675,6 @@ shopt -s nullglob
 #   `.zip`/`.apk`/`.dmg` **漏了** ✗✓ ⇒ 同一个坑踩了第二次 ✓。
 #   ⇒ 现在**六个后缀一个写法** ✓：`*"$VERSION"*` ✓ —— 版本号必须出现 ✓，前后跟什么都认 ✓。
 ASSETS=("$ART_DIR"/*"$VERSION"*.zip "$ART_DIR"/*"$VERSION"*.apk \
-        "$ART_DIR"/*"$VERSION"*.ipa \
         "$ART_DIR"/*"$VERSION"*.dmg "$ART_DIR"/*"$VERSION"*.deb "$ART_DIR"/*"$VERSION"*.msi \
         "$ART_DIR"/SHA-256SUMS)
 shopt -u nullglob
@@ -689,7 +726,7 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
     #   ⇒ 安全闸去扫它 ⇒ "文件不存在" ⇒ 退出 2 ⇒ **整次发布中止** ✓✓。
     #   ⚠️ 两处必须同步改 ✗：只改一处的话，这里仍会写出"覆盖 0 个文件"的校验和 ✓，
     #     而它照样会拦住发布 ✓（这次就是先只改了一处、又跑了一轮才发现的 ✓）。
-    local_files=(./*"$VERSION"*.zip ./*"$VERSION"*.apk ./*"$VERSION"*.ipa \
+    local_files=(./*"$VERSION"*.zip ./*"$VERSION"*.apk \
                  ./*"$VERSION"*.dmg ./*"$VERSION"*.deb ./*"$VERSION"*.msi)
     # ⚠️ 和上面 `ASSETS` 那道过滤**必须一致** ✓（不然 SUMS 会列一个没发出去的文件 ✗）
     if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
@@ -1312,6 +1349,26 @@ else
     api="https://gitee.com/api/v5/repos/${GITEE_REPO}"
 
     gitee_id() {
+        # ⚠️⚠️ **按【字符】截，不是按字节** ✗✓（**2026-10-02 修，用户报的 ✓**）
+        #
+        # 原来写的是 `head -c 2000` ✗ —— 它是**按字节**的 ✓，而中文一个字 **3 字节** ✗
+        # ⇒ **必然切在半个字中间** ✗（实测末尾是 `\xef\xbc` ✓ = "，" 三字节只发了两个 ✓）。
+        # ⇒ Gitee 收到**非法 UTF-8** ⇒ 它把**整段**都存成了乱码 ✗✗
+        #   （用户原话：「**release 页面乱码的**」✓ —— 满屏 U+FFFD ✓，
+        #    而 **GitHub 那边是好的** ✓：它走 `--notes-file` ✓，不截断 ✓）。
+        #
+        # ⇒ 用 python 按**字符**切 ✓：`[:2000]` 对 str 是 2000 个字符 ✓，不会切坏编码 ✓。
+        _notes_2000() {
+            python3 - "$NOTES_FILE" <<'PYEOF'
+import sys, pathlib
+try:
+    t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
+except Exception:
+    t = ''
+sys.stdout.write(t[:2000])
+PYEOF
+        }
+
         python3 -c 'import sys,json
 try:
     print(json.load(sys.stdin).get("id",""))
@@ -1339,14 +1396,14 @@ except Exception: print("")'
         echo "    Release 已存在，更新说明"
         curl -sS -m 60 -X PATCH "$api/releases/$rid" \
             --data-urlencode "access_token=$GITEE_TOKEN" \
-            --data-urlencode "body=$(head -c 2000 "$NOTES_FILE" 2>/dev/null)" \
+            --data-urlencode "body=$(_notes_2000)" \
             >/dev/null 2>&1 || true
     else
         create_resp="$(curl -sS -m 60 -X POST "$api/releases" \
             --data-urlencode "access_token=$GITEE_TOKEN" \
             --data-urlencode "tag_name=$TAG" \
             --data-urlencode "name=$TAG" \
-            --data-urlencode "body=$(head -c 2000 "$NOTES_FILE")" \
+            --data-urlencode "body=$(_notes_2000)" \
             --data-urlencode "target_commitish=${GITEE_BRANCH:-main}" 2>&1)"
         rid="$(printf '%s' "$create_resp" | gitee_id)"
         if [ -z "$rid" ]; then

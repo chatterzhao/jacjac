@@ -28,6 +28,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [daemon-lifecycle.md](daemon-lifecycle.md) | **Server服务端的生命周期**：什么时候活/死、谁来收它（**进程泄露的防线** ✓） |
 | [distribution.md](distribution.md) | **分发**：该执行哪个脚本、CI 配置、发布后核对 | 发布者 |
 | [release-credentials.md](release-credentials.md) | **发版凭据与上传**（**已脱敏** ✓）：六个 secret 各是什么、证书怎么建、p12 怎么导、iOS 归档→ipa→上传那条链、踩过的坑 | 发布者 |
+| [appstore-copy-ios.md](appstore-copy-ios.md) | **App Store 上架文案**（iOS ✓）：名称／副标题／推广文本／描述／关键词五栏各写什么、**为什么这么写**（含刻意不写的那些 ✗）、截图清单、以及上传前必须先办的两件事 | 发布者 |
 | [structured-agents.md](structured-agents.md) | **结构化智能体**：受管子进程 + ACP 适配器 + 实测矩阵（能力阶梯的 L1） | 开发者 |
 | [kuikly-thread-discipline.md](kuikly-thread-discipline.md) | **线程纪律**：谁能在哪儿碰 Kuikly（主线程碰它必崩，含两个已知例外） | 改Client客户端的人**必读** |
 | [verification-handbook.md](verification-handbook.md) | **验证手册**：什么叫"验过了"、自动化点屏幕的铁律、写检查的纪律 | 所有人，尤其动手验之前 |
