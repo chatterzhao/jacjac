@@ -56,6 +56,36 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR G
 #   单独灌给同一个 gradle 命令 ⇒ **也全绿** ✓ ⇒ 差别不在环境变量 ✓，只可能在**进程上下文** ✓。
 #   ⇒ 两件事一起做：`< /dev/null` 切断 stdin ✓、输出落盘（下次要看 stacktrace 就有 ✓）。
 exec 0</dev/null
+
+# ⚠️⚠️⚠️ **钩子里必须自己把 JDK 定住** ✗✓（2026-10-02 加 ✓ —— 这是那 4 项红的**真根因** ✓✓）。
+#
+#   探针钩子抓到的原话（之前那句光秃秃的 `27` 就是它 ✓）：
+#   ```
+#   * What went wrong:
+#   27
+#   * Exception is:
+#   java.lang.IllegalArgumentException: 27
+#       at org.jetbrains.kotlin.com.intellij.util.lang.JavaVersion.parse(JavaVersion.java:305)
+#       at …JavaVersion.current(…) ⇒ JavaVersionUtilsKt.isAtLeastJava9(…)
+#   ```
+#   ⇒ **Kotlin 编译器在读「JVM 的版本号」✗，读到 `27`** ✓ ⇒ 它读不懂 ✓ ⇒
+#   三项 gradle 步骤（daemon / client / app ✓）**2 秒全红** ✗。
+#
+#   为什么**只在钩子里** ✗：git 给钩子的 `PATH` 里排着 `…/apps/openjdk/current/bin` ✗（那是 **JDK 27** ✓），
+#   而钩子里**没有 `JAVA_HOME`** ✗（我自己 shell 里一直设着 `D:\jdk17` ✓）⇒
+#   Gradle 只能从 PATH 挑 ✗ ⇒ 挑中 27 ✓。**手跑全绿**就是这个原因 ✓。
+#
+#   ⚠️ 这条**不只是钩子的问题** ✗：谁在这台机器上"没设 JAVA_HOME"地跑一次闸，
+#      都会得到同一句**没法读的 `27`** ✓（daemon / client / app 都要 Kotlin ✓）。
+#
+#   ⇒ 兜底：`JAVA_HOME` 没设时找一台 17 ✓，并且**把结果说出来** ✓（找不到也不静默 ✗）。
+if [ -z "${JAVA_HOME:-}" ]; then
+    for c in /d/jdk17 /d/jdk-17* "/c/Program Files/Java/jdk-17"* "/c/Program Files/Eclipse Adoptium/jdk-17"*; do
+        if [ -x "$c/bin/java" ]; then export JAVA_HOME="$c"; break; fi
+    done
+    echo "==> pre-push：JAVA_HOME 兜底 = ${JAVA_HOME:-（没找到 JDK 17 ✗ —— gradle 会用 PATH 里那个，Kotlin 会报 '27' ✗）}"
+fi
+
 LOG="${TMPDIR:-/tmp}/aircontrol-pre-push-gate.log"
 echo "==> 闸的完整输出写到：$LOG（要查就 tail 它 ✓）"
 
