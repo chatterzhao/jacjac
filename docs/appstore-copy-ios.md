@@ -290,6 +290,37 @@ Server服务端日志（18088 ✓、永久码 8_3C5w ✓、App 里也塞了这�
 ⑥ ⚠️ 尺寸要 1284×2778 ／ 无 alpha ✓（见 §8.5 ✓ 那两条坑 ✓）
 ```
 
+
+### ★ 8.7 素材实况（**2026-10-02 深夜实测 ✓**）
+
+```
+~/Downloads/aircontrol-shots/final/
+  shot-1.jpg           首屏「还没有任何连接配置」✓
+  shot-2.jpg           连接历史「已断开连接」✓
+  shot-connect.jpg     ★【三种连接方式 ✓】← 用户点名要的第 6 张 ✓
+  ── 还缺四张（都要真连上 ✓）──
+  终端＋屏幕左右 ／ 只终端 ／ 只屏幕 ／ 控制界面
+```
+
+**★ 怎么把那张拿到的 ✓**（**这条路是通的 ✓，记下来** ✓）：
+```
+① open -a "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
+   ⇒ **Xcode 27 把 Simulator.app 换成了 DeviceHub.app** ✓ —— 它能【实时显示并接受点击】✓
+② CUA 的 click（scope: desktop）**点得中** ✓ —— 坐标 = 截图预览坐标 × (2940 / 预览宽) ✓
+③ 真键盘（System Events keystroke）**打得进去** ✓ —— PIN 改成功过 ✓
+④ 状态对了以后，用 `xcrun simctl io <udid> screenshot` 抓【干净图 ✓】
+   （不带 DeviceHub 的边框 ✓，1320×2868 ✓ —— 再 sips 成 1284×2778 ✓）
+```
+
+**⚠️ 卡在最后一步的地方（**给下一个** ✓）**：
+```
+临时连接码【3 分钟一换 ✗】，而每次 CUA 操作都是一个工具来回 ✗ ⇒ 追不上 ✓。
+改填【永久码】（不过期 ✓）之后，点「连接并保存」时【弹出键盘把它挡住了** ✗**】，
+点中的是键盘 ✓。
+⇒ **差**：收键盘 → 点按钮 → 服务端终端敲 y ✓。
+⚠️ 手上没有 Quartz 模块 ✗（`import Quartz` ⇒ ModuleNotFoundError ✓）——
+   否则可以 python 一气呵成 ✓（一条命令里点＋打字＋点 ✓）。
+
 ## 9. 复核（写完必须跑 ✓）
 
 ```bash
