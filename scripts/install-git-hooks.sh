@@ -78,16 +78,24 @@ exec 0</dev/null
 #   ⚠️ 这条**不只是钩子的问题** ✗：谁在这台机器上"没设 JAVA_HOME"地跑一次闸，
 #      都会得到同一句**没法读的 `27`** ✓（daemon / client / app 都要 Kotlin ✓）。
 #
-#   ⇒ 兜底：`JAVA_HOME` 没设时找一台 17 ✓，并且**把结果说出来** ✓（找不到也不静默 ✗）。
-if [ -z "${JAVA_HOME:-}" ]; then
+#   ⇒ 兜底：**不管 `JAVA_HOME` 设没设，都验一下它的 java 到底几版** ✓
+#     （实测：这台机器上 `JAVA_HOME` **早就被设成了 scoop 的 JDK 27** ✗ —— 所以只判"空不空"是漏的 ✗）
+#     太新（Kotlin 编译器读不了 ✗）就换成找到的 17 ✓，并且**把结果说出来** ✓（找不到也不静默 ✗）。
+_jdk_major() { [ -x "$1/bin/java" ] && "$1/bin/java" -XshowSettings:properties -version 2>&1 | sed -n 's/.*java\.specification\.version = //p' | head -1; }
+_jdk_now="$(_jdk_major "${JAVA_HOME:-}")"
+case "${_jdk_now:-}" in
+    1.[0-9]*|[0-9]|[0-9][0-9]) _jdk_ok=1 ;;   # 1.8 / 8 / 17 / 21 这些 Kotlin 都认 ✓
+    *) _jdk_ok=0 ;;                            # 空 / 读不到 / 太大（27 ✗）
+esac
+if [ "$_jdk_ok" = 0 ] || [ "${_jdk_now%%.*}" -ge 25 ] 2>/dev/null; then
     for c in /d/jdk17 /d/jdk-17* "/c/Program Files/Java/jdk-17"* "/c/Program Files/Eclipse Adoptium/jdk-17"*; do
         if [ -x "$c/bin/java" ]; then export JAVA_HOME="$c"; break; fi
     done
-    echo "==> pre-push：JAVA_HOME 兜底 = ${JAVA_HOME:-（没找到 JDK 17 ✗ —— gradle 会用 PATH 里那个，Kotlin 会报 '27' ✗）}"
 fi
+echo "==> pre-push：JAVA_HOME=${JAVA_HOME:-（没设）}（版本 ${_jdk_now:-读不到} → 改用 $(_jdk_major "${JAVA_HOME:-}")）"
 
 LOG="${TMPDIR:-/tmp}/aircontrol-pre-push-gate.log"
-echo "==> 闸的完整输出写到：$LOG（要查就 tail 它 ✓）"
+echo "==> 闸的完整输出写到：${LOG}（要查就 tail 它 ✓）"
 
 echo "==> pre-push：先跑守卫（CI 停摆期间这是唯一一道网）"
 
