@@ -168,6 +168,23 @@ except Exception: print('')
             *" $SRC_VER "*) say "  ✓ ${ANM}：商店上有 ${SRC_VER}（现有：${VERS}）" ;;
             *)  # ⚠️⚠️ **这就是用户当时看到的现象** ✗✓：
                 #   仓库发到 0.2.6 了，商店里最高的还是 0.2.5 ✓ ⇒「怎么还是 0.2.5？」✓
+                #
+                # ⚠️⚠️⚠️ **但要分两种情形** ✗✓（2026-10-02 建成当天就更正 ✓✓）：
+                #   第一版一律判死 ✗ ⇒ 门禁**永久红** ✓ —— 因为 Apple 有一条硬约束：
+                # ```
+                #   You cannot create a new version of the App in the current state.
+                #   Version 0.2.5 is WAITING_FOR_REVIEW
+                # ```
+                #   ⇒ **只要有一版在审核队列里，就建不了新版本** ✓
+                #   ⇒ 这时「商店落后仓库」**不是错，是排队** ✓✓。
+                #   ⇒ **一条永远红的守卫 = 大家学会忽略它** ✗ ⇒ 比没有还糟 ✓。
+                # ⇒ 所以：**队列里有东西 ⇒ 只提醒**（"在排队，正常" ✓）；
+                #          **队列里空的 ⇒ 判死**（那才是真漏了 ✓）。
+                if printf '%s' "$RAW" | grep -qE "WAITING_FOR_REVIEW|IN_REVIEW|WAITING_FOR_EXPORT_COMPLIANCE|PENDING"; then
+                    say "  ⏳ ${ANM}：商店上是 ${VERS}（**还在审核队列里** ✓）"
+                    say "     ⇒ 按 Apple 的约束，这时**建不了 ${SRC_VER}** ✓ —— 属【排队】不是【漏发】✓"
+                    continue
+                fi
                 echo "  ❌ ${ANM}：商店上【没有 ${SRC_VER}】✗（现有：${VERS}）" >&2
                 echo "     ⇒ 仓库版本已经往前走了，**商店没跟上** ✓" >&2
                 echo "     改法：在 ASC 建 ${SRC_VER} 版本（asc versions create ✓）" >&2
