@@ -197,20 +197,15 @@ if [ -z "$NOTES_FILE" ]; then
         f {print}
     ' "$REPO_ROOT/dist/public-repo/CHANGELOG.md" 2>/dev/null || true)"
     {
-        [ -n "$NOTES" ] && echo "$NOTES" || echo "版本 $VERSION"
-        echo
-        echo "---"
-        echo
-        echo '**校验**：下载后请核对 `SHA-256SUMS`：'
-        echo
-        echo '```bash'
-        echo 'shasum -a 256 -c SHA-256SUMS'
-        echo '```'
-        echo
-        echo "安装步骤见 [安装Server服务端](https://github.com/${PUBLIC_REPO}/blob/main/docs/install-server.md)。"
-        echo
-        echo "---"
-        echo
+        # ⚠️⚠️ **苹果那段必须排在最前面** ✗✓（2026-10-02 实测 ✓）
+        #
+        # 为什么 ✗：**Gitee 的发行版描述有长度上限** ✓ ——
+        #   实测截到 **2000 个字符** ✓，而 **CHANGELOG 那一节自己就占满了** ✗✓
+        #   （0.2.5 实测：Gitee 那边 body 长度正好 1999 ✓，**苹果那段一个字都没有** ✗；
+        #    而 GitHub 那边是好的 ✓ —— 它走 `--notes-file` ✓，不限长 ✓）。
+        #
+        # ⇒ **越重要的越要排前面** ✓：拿 Mac ／ iPhone 的人**必须在被截断之前看到它** ✓，
+        #   否则他翻遍下载区找不到自己的包 ✓，还以为没发布 ✓。
         # ⚠️⚠️ **苹果系请去 App Store** ✗✓（**2026-10-02 加，用户要求 ✓**）
         #
         # 用户原话：「**在发布文档和 README.md 写清楚苹果系应请到 App Store 安装给自动跳转**」✓
@@ -242,6 +237,21 @@ if [ -z "$NOTES_FILE" ]; then
         echo '（下载区那个 `.ipa` **普通用户装不上** ✗，它只用于上架 ✓）。'
         echo
         echo "---"
+
+        [ -n "$NOTES" ] && echo "$NOTES" || echo "版本 $VERSION"
+        echo
+        echo "---"
+        echo
+        echo '**校验**：下载后请核对 `SHA-256SUMS`：'
+        echo
+        echo '```bash'
+        echo 'shasum -a 256 -c SHA-256SUMS'
+        echo '```'
+        echo
+        echo "安装步骤见 [安装Server服务端](https://github.com/${PUBLIC_REPO}/blob/main/docs/install-server.md)。"
+        echo
+        echo "---"
+        echo
     } > "$NOTES_FILE"
 fi
 
