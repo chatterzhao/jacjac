@@ -131,6 +131,31 @@ tasks.test {
     useJUnitPlatform()
     // Gradle 默认给测试 JVM 加 -Djava.awt.headless=true，Robot 截图会失败
     systemProperty("java.awt.headless", "false")
+
+    // ⚠️⚠️ **测试 JVM 的实例目录默认指到临时目录** ✗✓（2026-10-02 加 ✓，Windows 上逮到的 ✓）。
+    //
+    // ## 为什么 ✗
+    //
+    // `InstanceHome` 默认是 `~/.aircontrol`（用户真实那个 ✓），只有**命令行 `--home`**
+    // 或用例自己调 `InstanceHome.set(...)` 才改得动 ✗ —— 而**只有 `AcpWiringE2ETest`
+    // 记得调** ✓，其余起 `DaemonServer` 的用例都没设 ✓ ⇒ 它们写的是**用户的真状态** ✗✓。
+    //
+    // 实测（2026-10-02 ✓）：两个跑了**一个多小时**的测试 worker 占着 8080 ✗，而用户
+    // `~/.aircontrol` 里的 `service.pid` / `admin.pid` / `connect.txt`
+    // **被写成了那两个测试进程的 pid** ✗✓ —— 用户双击图标时，管理端会"粘"到
+    // **一个测试里的假执行端**上去 ✗，真机上怎么连都不对 ✓。
+    //
+    // ## 为什么放在**测试任务**这一层（不是逐个用例 set ✗）
+    //
+    // 和下面那段"跑完清多路复用器会话"**是同一个道理** ✓：用例有二十来个类 ✓，
+    // **逐个加必然漏** ✗；而这里是所有测试 JVM 的**共同入口** ✓ ⇒ 一处兜住 ✓。
+    // `InstanceHome` 认这个系统属性（见它 `defaultInstanceHome` 的注释 ✓）
+    // ⇒ **忘了隔离的用例也碰不到用户的真状态** ✓✓。
+    systemProperty(
+        "aircontrol.home",
+        layout.buildDirectory.dir("test-instance-home").get().asFile.absolutePath,
+    )
+
     // 重连用例要以独立进程启动 daemon 发行版
     dependsOn(tasks.installDist)
     // 像素通道的用例要能加载到原生采集库
