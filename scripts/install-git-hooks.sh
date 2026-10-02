@@ -47,6 +47,18 @@ cd "$(git rev-parse --show-toplevel)" || exit 0
 #   ⇒ 差别只在"是不是在 push 钩子里跑的" ✓。清掉之后两边一致 ✓✓。
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_PREFIX
 
+# ⚠️⚠️ **stdin 要切断，输出要落盘** ✗✓（2026-10-02 加 ✓）：
+#   在 `pre-push` 里，**stdin 是 git 的推送协议流** ✗ ⇒ 闸里任何"顺手读一下 stdin"的东西
+#   都会**吃掉协议数据** ✗（那头就 `Broken pipe` ✓），而且拿到的是一堆二进制 ✓。
+#   实测（同一提交 ✓）：**在钩子里**跑 ⇒ `BUILD FAILED in 2s`，Gradle 只报一句
+#   `* What went wrong: 27` ✗（三项测试步全这样 ✓，2 秒就失败 ⇒ **压根没跑起来** ✗）；
+#   **我自己跑** ⇒ 全绿 exit=0 ✓。而把钩子那套 env（GIT_DIR / LC_CTYPE / PATH 前缀 ✓）
+#   单独灌给同一个 gradle 命令 ⇒ **也全绿** ✓ ⇒ 差别不在环境变量 ✓，只可能在**进程上下文** ✓。
+#   ⇒ 两件事一起做：`< /dev/null` 切断 stdin ✓、输出落盘（下次要看 stacktrace 就有 ✓）。
+exec 0</dev/null
+LOG="${TMPDIR:-/tmp}/aircontrol-pre-push-gate.log"
+echo "==> 闸的完整输出写到：$LOG（要查就 tail 它 ✓）"
+
 echo "==> pre-push：先跑守卫（CI 停摆期间这是唯一一道网）"
 
 # ⚠️⚠️ **把"闸开始时"的 develop 钉住** ✗✓（2026-10-02 加 ✓）：
@@ -76,9 +88,13 @@ export AC_FLOW_PIN_main
 AC_FLOW_PIN_develop="$(git rev-parse --verify --quiet origin/develop 2>/dev/null || true)"
 export AC_FLOW_PIN_develop
 
-if scripts/check-all.sh; then
+# ⚠️ **绝不能接管道** ✗（`| tee` / `| tail` 都会把退出码换成管道尾那头的 ✓ —— 就是本文件
+#   开头那条真实事故 ✓）。⇒ 先**落盘**（退出码还是 `check-all.sh` 的 ✓），再回放 ✓。
+if scripts/check-all.sh > "$LOG" 2>&1; then
+    cat "$LOG"
     exit 0
 fi
+cat "$LOG" >&2
 echo "" >&2
 echo "❌ 守卫没过 —— 这次 push 被挡下。" >&2
 echo "   要么修好它，要么明确知道自己在做什么时用：git push --no-verify" >&2
