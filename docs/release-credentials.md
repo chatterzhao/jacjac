@@ -144,7 +144,33 @@ security export -k ~/Library/Keychains/login.keychain-db -t identities -f pkcs12
 **窗口截图同理**：窗口 `710×452` 点 ⇒ 截图 `1420×904` ✗✓。
 **用 `osascript` 拿窗口的 position／size 换算** ✓，别按截图坐标直接点 ✗。
 
-### 3.7 ⚠️ AppleScript 的 `click at` 常常【是空点】
+### 3.7 ⚠️⚠️ 那份 p12 里【混着别的团队的身份】✗ —— CI 那句过滤【不能删】✗✓
+
+**`security export -t identities` 是【全量导出】✗** —— 它把钥匙串里**所有的**身份都装进去 ✓。
+**实测那份 p12 里有三个** ✓：
+
+```
+· Apple Development: …@<邮箱域> (<别的团队 ID>)
+· Developer ID Application: quan zhao (N2566Z4264)      ← ★ 要的是这个
+· Apple Distribution: quan zhao (N2566Z4264)
+```
+
+**⇒ 所以 CI 里那句【必须带过滤】✓**（`release.yml` 第 257 行 ✓）：
+
+```bash
+# ✅ 对的写法（现状 ✓）
+SIGN_ID="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+  | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
+
+# ❌ 千万别简化成这样 —— 它会挑到【第一个】，也就是那个别的团队的 ✗✓
+SIGN_ID="$(security find-identity -v -p codesigning "$KEYCHAIN" | head -1)"
+```
+
+**⚠️ 这条是【实测出来的** ✓✓**】**：我在本机照 CI 走了一遍 ✓，
+**先用简化写法 ⇒ 挑到 `Apple Development: …(<别的团队 ID>)` ✗ ⇒ 签出来的不是 Developer ID ✗**；
+**换成 CI 那句原话 ⇒ 挑对了 ✓、真签上了 ✓**（`Authority=Developer ID Application: quan zhao (N2566Z4264)` ✓）。
+
+### 3.8 ⚠️ AppleScript 的 `click at` 常常【是空点】
 
 `click at {x, y}` 报成功 ✓ 而界面**纹丝不动** ✗。
 **当时换成驱动的真 CGEvent 点击才生效** ✓。
@@ -270,7 +296,8 @@ App 专用密码（MACOS_NOTARY_PASSWORD）
 | 5 个 secret 已配 | **已实测** ✓ | `gh secret list` 列出 5 行 |
 | iOS 归档能出 | **已实测** ✓ | `build/release-ios/iosApp.xcarchive`，来源 `main @ f018e141` |
 | iOS ipa 能出且签名对 | **已实测** ✓ | ipa 里 `Authority=Apple Distribution: quan zhao (N2566Z4264)`、`get-task-allow=false` |
-| macOS CI 签名＋公证 | **当前不可用** ✗ | 差 `MACOS_NOTARY_PASSWORD` |
+| macOS CI 的【签名】那段 | **已实测** ✓ | 本机照 CI 原样走：建钥匙串 ✓ 导入 p12 ✓ partition-list ✓ 挑身份 ✓ **真签出一个 `Authority=Developer ID Application: quan zhao (N2566Z4264)`** ✓ |
+| macOS CI 的【公证】那段 | **当前不可用** ✗ | 差 `MACOS_NOTARY_PASSWORD`（签名那段已证通 ✓，公证只差这个凭据 ✓） |
 | iOS 上传 App Store | **没验过** ✗ | 差专用密码 ＋（可能）app 记录 |
 | App Store Connect app 记录 | **没验过** ✗ | 要网页登录 |
 
