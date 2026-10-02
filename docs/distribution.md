@@ -3,6 +3,68 @@
 > 上游：[architecture.md](architecture.md) ADR-5、[security.md](security.md)、[device-debugging.md](device-debugging.md)
 > 状态：`[补充]`，需评审转正。
 
+---
+
+## ★ 发版的目标形态（**用户 2026-10-02 定的方向** ✓）
+
+> 用户原话：「**我觉得以后应该是当根据 gitflow 规范，测试完打包发布，脚本会一边打包
+> github，gitee 需要发布的并发布，另外一边还打包发布苹果店的。**」
+
+⇒ 画成图就是**一次发版、两条并行的腿** ✓：
+
+```
+                  gitflow：develop → release/<x.y> → 冻结 → rc 装机验 → main → tag
+                                              │
+                                     测试完，跑发版脚本
+                                              │
+                    ┌─────────────────────────┴─────────────────────────┐
+                    │                                                   │
+            【腿 A】GitHub ＋ Gitee                              【腿 B】苹果店（App Store）
+                    │                                                   │
+        Windows（.msi）／Linux（.zip ＋ .deb）                iOS：Client客户端（**免费** ✓）
+        Android（.apk）                                       macOS：Server服务端（**¥9.9** ✓）
+                    │                                                   │
+        产物传两份（两个仓内容一致 ✓）                        xcodebuild archive → exportArchive
+        SHA-256SUMS ＋ latest.json ✓                                  → 上传 App Store Connect
+        自动清到只留最近 3 个 ✓                                        → 商店页填文案 ＋ 截图
+                    │                                                   │
+              两边都核对附件 ✓                                    等 Apple 审核（几天 ✓）
+```
+
+### 两条腿各自的规矩 ✓
+
+| | 腿 A：GitHub ／ Gitee | 腿 B：苹果店 |
+|---|---|---|
+| **装什么** | Windows ／ Linux ／ Android | iOS ／ macOS |
+| **谁收钱** | **不收** ✓（开源分发 ✓） | **收** ✓（iOS 免费 ✓、macOS ¥9.9 ✓） |
+| **签名** | 无（Windows 若签名见下 ✓） | **必须** ✓（Apple Distribution ／ Developer ID ✓） |
+| **能不能自动化** | **能** ✓（CI 已跑通大半 ✓） | **半自动** ✗（上传那步要 App Store Connect 凭据 ＋ 人工过审 ✓） |
+| **入口** | `scripts/publish-public.sh` ✓ | `scripts/pack-ios-archive.sh` ＋ 上传 ✓ |
+
+### ⚠️ 三条必须守住的 ✓
+
+1. **同一份 `main`** ✓ —— 两条腿的产物**都只从 `main` 打** ✗（`AGENTS.md §3` 的老规矩 ✓）。
+   腿 B 的归档脚本自己写着「从哪条线编的」✓，发布前看一眼 ✓。
+2. **苹果系【不进 GitHub ／ Gitee** ✗✓】—— **`.ipa` 传上去普通用户装不上** ✗
+   （用户 2026-10-02 问过「它干嘛的」✓，结论就是**不传** ✓）。
+   ⇒ 那两页只放**能双击装上的东西** ✓；拿 Mac ／ iPhone 的人由发布说明里那段
+   「🍎 用 Mac 或 iPhone 的，请看这里」**送去 App Store** ✓（这就是"自动跳转" ✓）。
+3. **两条腿的版本号必须同号** ✓（`scripts/check-version-parity.sh` 盯着三处 ✓）——
+   否则会出现「App Store 上是 1.0、GitHub 上是 0.2.5」这种对不上的事 ✓。
+
+### 现在到哪一步了 ✓（**如实记 ✗**）
+
+| 环节 | 状态 |
+|---|---|
+| 腿 A：Android 构建 | ✅ **已实测** ✓（CI 绿 ✓） |
+| 腿 A：Linux ／ Windows 构建 | ⚠️ **正在修** ✓（见下「CI 路径」一节 ✓） |
+| 腿 A：发布到两个仓 | ✅ **已实测** ✓（v0.2.3 ／ v0.2.4 真发过 ✓） |
+| 腿 B：iOS 归档 → ipa | ✅ **已实测** ✓（签名 `Apple Distribution` ✓、`get-task-allow=false` ✓） |
+| 腿 B：ipa 上传 App Store Connect | ⚠️ **待办** ✗（凭据有了 ✓，还没传 ✓） |
+| 腿 B：商店页文案 | ✅ **已写** ✓（`appstore-copy-ios.md` ✓，字符数守卫过了 ✓） |
+| 腿 B：商店页截图 | ⚠️ **待办** ✗（见那份文档 §8 ✓） |
+| 腿 B：macOS 上架 | ⚠️ **未验** ✗ —— ⚠️ **而且很可能上不去** ✗✓（App Sandbox 与"起 tmux ＋ 录屏"冲突 ✓） |
+
 ## 该执行哪个文件（路径都相对项目根目录）
 
 | 你要做的事 | 执行什么 | 说明 |
