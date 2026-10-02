@@ -22,8 +22,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt"
 DAEMON="$ROOT/daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt"
+# ⚠️ **第三处** ✗✓（2026-10-01 加 ✓）：iOS 的 Info.plist。
+#   它【一直不在这个脚本里** ✗**】⇒ **实测停在 `0.2.3`** ✗，而代码已经 `0.2.5` ✓
+#   ⇒ 后果是**同一个 App 自报两个版本号** ✗✓（App 里 `CLIENT_VERSION` ✓
+#   ÷ 系统读到的 `CFBundleShortVersionString` ✗）—— 典型的「静默不一致」✓。
+#   守卫：`scripts/check-version-parity.sh`（已让它三处同时盯 ✓）。
+IOS="$ROOT/app/iosApp/iosApp/Info.plist"
 
-for f in "$APP" "$DAEMON"; do
+for f in "$APP" "$DAEMON" "$IOS"; do
     if [ ! -f "$f" ]; then
         echo "❌ 找不到版本号文件：$f" >&2
         echo "   （路径写死在脚本里 ⇒ 目录挪过就得跟着改 ✓ —— 别只改一半 ✗）" >&2
@@ -31,23 +37,31 @@ for f in "$APP" "$DAEMON"; do
     fi
 done
 
-# 两处的常量名不一样（app 是 CLIENT_VERSION ✓ ÷ daemon 是 DAEMON_VERSION ✓）
-read_version() {  # $1=文件
+# ⚠️ **三处的写法不一样** ✗：app/daemon 是 Kotlin 的 `"X.Y.Z"` ✓ ÷ iOS 是 plist 的
+# `<string>X.Y.Z</string>` ✗ ⇒ **得两个读法** ✓（拿一个正则硬套会读空 ✗）。
+read_version() {  # $1=文件（Kotlin）
     grep -oE '"[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?"' "$1" | head -1 | tr -d '"'
+}
+read_version_ios() {  # $1=文件（plist）
+    # ⚠️ 必须盯着那个 key 取 ✗ —— plist 里还有一堆别的 <string> ✓
+    grep -A1 '<key>CFBundleShortVersionString</key>' "$1" \
+        | grep -oE '[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?' | head -1
 }
 
 cur_app="$(read_version "$APP")"
 cur_daemon="$(read_version "$DAEMON")"
+cur_ios="$(read_version_ios "$IOS")"
 
 if [ "${1:-}" = "--check" ] || [ -z "${1:-}" ]; then
-    echo "  两处版本号："
+    echo "  三处版本号："
     printf "    %-8s %s\n" "app" "$cur_app"
     printf "    %-8s %s\n" "daemon" "$cur_daemon"
-    if [ "$cur_app" = "$cur_daemon" ]; then
-        echo "  ✓ 两处一致"
+    printf "    %-8s %s\n" "iOS" "$cur_ios"
+    if [ "$cur_app" = "$cur_daemon" ] && [ "$cur_app" = "$cur_ios" ]; then
+        echo "  ✓ 三处一致"
         exit 0
     fi
-    echo "  ❌ 两处不一致 —— 改成一致再发版（用：scripts/bump-version.sh <版本号>）" >&2
+    echo "  ❌ 三处不一致 —— 改成一致再发版（用：scripts/bump-version.sh <版本号>）" >&2
     exit 1
 fi
 
@@ -75,19 +89,26 @@ if [ "$NEW" != "$cur_app" ]; then
     fi
 fi
 
-if [ "$NEW" = "$cur_app" ] && [ "$cur_app" = "$cur_daemon" ]; then
-    echo "  ✓ 两处已经是 ${NEW}（没有要改的）"
+if [ "$NEW" = "$cur_app" ] && [ "$cur_app" = "$cur_daemon" ] && [ "$cur_app" = "$cur_ios" ]; then
+    echo "  ✓ 三处已经是 ${NEW}（没有要改的）"
     exit 0
 fi
 
 # ⚠️ **这一行是循环头** ✗✓（2026-09-30 修脚本时被我误删过一次 ✓，症状是 `done` 悬空 +
 #   只改了 daemon 没改 app ⇒ **两处版本号不一致** ✗✓ —— 而 `--check` 会当场报出来 ✓）。
-for f in "$APP" "$DAEMON"; do
+for f in "$APP" "$DAEMON" "$IOS"; do
     python3 - "$f" "$NEW" <<'PY'
 import io, re, sys
 path, new = sys.argv[1], sys.argv[2]
 s = io.open(path, encoding="utf-8").read()
-s2, n = re.subn(r'"[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?"', '"%s"' % new, s, count=1)
+if path.endswith(".plist"):
+    # ⚠️ plist 里【不能按"第一个带引号的版本号"改】✗ —— 值是被 <string> 包着的 ✓，
+    #    而且文件里还有一堆别的 <string> ✗ ⇒ **必须连着那个 key 一起匹配** ✓。
+    s2, n = re.subn(
+        r'(<key>CFBundleShortVersionString</key>\s*<string>)[^<]+(</string>)',
+        r'\g<1>%s\g<2>' % new, s, count=1)
+else:
+    s2, n = re.subn(r'"[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?"', '"%s"' % new, s, count=1)
 if n != 1:
     print("    ⚠️ %s：没找到版本号常量（改法变了？）" % path, file=sys.stderr)
     sys.exit(1)
