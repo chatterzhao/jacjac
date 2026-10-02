@@ -233,11 +233,40 @@ if [ -z "$NOTES_FILE" ]; then
         echo "| **Mac 的 Server服务端** | [去 App Store](${APPSTORE_MAC_URL}) ✓ |"
         echo
         echo "⚠️ **别在这一页找苹果系的包** ✗ —— 找不到的 ✓"
-        echo "（下载区那个 `.ipa` **普通用户装不上** ✗，它只用于上架 ✓）。"
+        # ⚠️⚠️ **反引号不能出现在双引号里** ✗✓（2026-10-02 实测踩到 ✓）：
+        #   shell 会把 `.ipa` 当**命令替换**执行 ✗ ⇒ 日志里冒出一句
+        #   `line 236: .ipa: command not found` ✓ —— **而它【不中断脚本** ✗**】**，
+        #   只是那句话凭空消失 ✓ ⇒ **发布说明会缺一段，而且不报错** ✗✗。
+        #   ⚠️ 这坑本仓记过（"提交信息里的反引号被吃掉"✓）—— **我又踩了一次** ✗✓。
+        #   ⇒ 要显示反引号，用**单引号**包 ✓（单引号里不做任何替换 ✓）。
+        echo '（下载区那个 `.ipa` **普通用户装不上** ✗，它只用于上架 ✓）。'
         echo
         echo "---"
     } > "$NOTES_FILE"
 fi
+
+# ⚠️⚠️ **按【字符】截 NOTES，不按字节** ✗✓（2026-10-02 修，用户报的 ✓）
+#
+# 原来写的是 `head -c 2000` ✗ —— 它是**按字节**的 ✓，而中文一个字 **3 字节** ✗
+# ⇒ **必然切在半个字中间** ✗（实测末尾是 `\xef\xbc` ✓ = "，" 三字节只发了两个 ✓）。
+# ⇒ Gitee 收到**非法 UTF-8** ⇒ 它把**整段**都存成了乱码 ✗✗
+#   （用户原话：「**release 页面乱码的**」✓ —— 满屏 U+FFFD ✓；
+#    而 **GitHub 那边是好的** ✓：它走 `--notes-file` ✓，不截断 ✓）。
+#
+# ⚠️ **必须定义在【顶层】** ✗✓ —— 我第一版把它塞进了「release 已存在 ⇒ PATCH」
+#   那个分支里 ✓ ⇒ **「release 不存在 ⇒ 建」那条路【根本看不到它** ✗**】** ⇒
+#   实测报 `_notes_2000: command not found` ✓，而 Gitee 那边**只见一句
+#   "发行版的描述不能为空"** ✗✓（真正的错被它自己吞了 ✓）。
+_notes_2000() {
+    python3 - "$NOTES_FILE" <<'PYEOF'
+import sys, pathlib
+try:
+    t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
+except Exception:
+    t = ''
+sys.stdout.write(t[:2000])
+PYEOF
+}
 
 # ── 安全闸：发布前扫敏感数据 ──────────────────────────────────────────────────
 #
@@ -1358,16 +1387,6 @@ else
         #    而 **GitHub 那边是好的** ✓：它走 `--notes-file` ✓，不截断 ✓）。
         #
         # ⇒ 用 python 按**字符**切 ✓：`[:2000]` 对 str 是 2000 个字符 ✓，不会切坏编码 ✓。
-        _notes_2000() {
-            python3 - "$NOTES_FILE" <<'PYEOF'
-import sys, pathlib
-try:
-    t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
-except Exception:
-    t = ''
-sys.stdout.write(t[:2000])
-PYEOF
-        }
 
         python3 -c 'import sys,json
 try:
