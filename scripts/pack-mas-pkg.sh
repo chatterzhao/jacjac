@@ -86,6 +86,37 @@ ditto "$APP_IN" "$APP_STAGE" || { echo "  ✗ ditto 失败 ✗" >&2; exit 1; }
 echo "  ✓ $(du -sh build/mas-stage | cut -f1)"
 echo
 
+# ── ②.5 ★★ 修成「沙箱里真能跑」的样子 ＋ 嵌描述文件（2026-10-02 加 ✓✓）
+#
+# ⚠️⚠️ **这一步是【血的教训** ✗✓**】**：2026-10-02 提交审核的那个包**装上就闪退** ✗ ——
+#   而它**通过了 Apple 的静态校验** ✓（签名、权利、架构全对 ✓）。
+#   四个坑**只有把沙箱版真的启动一次才现形** ✓，全在 `fix-mas-app.sh` 里修 ✓：
+#     · JVM 起不来（缺 allow-jit） · JDK 硬依赖 Homebrew（10 个库）
+#     · GUI 起不了服务进程（jspawnhelper 缺 inherit） · JNA 解包被 Gatekeeper 拦
+#
+# ⚠️⚠️ **顺序死规矩** ✗✓（踩过三次 ✓）：
+#   ```
+#   ① 先嵌描述文件  →  ② 再由内向外签名（fix-mas-app.sh 最后一步）
+#   ```
+#   **反过来做**（签完再嵌）⇒ 签名当场作废 ✓ ⇒ Apple 报
+#   `App sandbox not enabled`（而权利明明在 ✓）。
+echo "── ②.5 修包（沙箱可运行性）＋ 嵌描述文件 ✓ ───────"
+#   描述文件：环境变量优先 → 仓库 assets/mac/ → 常见临时位置
+PROF="${MAS_PROFILE:-}"
+for cand in "$PROF" "assets/mac/mas.provisionprofile" /tmp/ac-signing/mas.provisionprofile; do
+    [ -n "$cand" ] && [ -f "$cand" ] && { PROF="$cand"; break; }
+done
+if [ -n "${PROF:-}" ] && [ -f "$PROF" ]; then
+    cp "$PROF" "$APP_STAGE/Contents/embedded.provisionprofile"
+    echo "  ✓ 已嵌描述文件：$PROF"
+else
+    echo "  ⚠️ 没找到描述文件 ✗ —— App Store 装上去会因"没有可用描述文件"被 AMFI 杀 ✓" >&2
+    echo "     拿一个：asc profiles download --id <ID> --output assets/mac/mas.provisionprofile" >&2
+fi
+#   ★ 修复 ＋ 签名（**它必须是"改包"的最后一步** ✓）
+bash scripts/fix-mas-app.sh "$APP_STAGE" || { echo "  ✗ fix-mas-app.sh 失败 ✗" >&2; exit 1; }
+echo
+
 # ── ③ 造包
 echo "── ③ 造 .pkg ✓ ───────────────────────────────────"
 PKG_OUT="$OUT_DIR/AirControl-Server-macOS-v${VERSION}.pkg"

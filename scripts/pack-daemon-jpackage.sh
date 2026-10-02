@@ -339,6 +339,24 @@ rm -rf "$STAGE/AirControl.app" "$STAGE/AirControl"
     #    见 `daemon/desktop/StatusWindow.kt` ✓；从终端启动的人看到的是原来那张字符横幅 ✓，
     #    行为一点不变 ✓（窗口只在 .app 且没有终端时才弹 ✓）。
 
+# ── ★★ 自包含化（2026-10-02 加 ✓✓ —— **用户一句话点破的** ✓）
+#
+# > 「**你修复不是改源码？那下次开发后打包又不正常？**」
+#
+# **完全正确** ✗✓ —— 那几件事（最低系统版本 / Homebrew 依赖 / JNA 解包 ✓）
+# 一度只被修在**产物**上 ✓ ⇒ **重新 jpackage 一次就全部回退** ✗✓。
+# ⇒ 它们是**这个 .app 本身的缺陷** ✓（★ 站外 .dmg/.zip 的下载者同样中招 ✗）
+#   ⇒ **必须在【生成它的这一步】修** ✓。
+#
+# ⚠️ **这一步会改 plist / cfg / dylib ⇒ 原签名全废** ✗✓ ⇒ 后面**必须重签** ✓
+#   （macOS 分支下面那两处签名已经在这之后 ✓）。
+APP_BUILT="$(find "$STAGE" -maxdepth 1 -name "*.app" -type d 2>/dev/null | head -1)"
+if [ -n "$APP_BUILT" ]; then
+    echo
+    bash scripts/bundle-jdk-deps.sh "$APP_BUILT" || { echo "✗ 自包含化失败 ✗" >&2; exit 1; }
+fi
+
+
 # ③ app-image 的目录名与 vendor 位置**各平台不同** —— 这是 CI 探针试出来的。
 #
 # ⚠️ 我第一版写死了 macOS 的 `.app`，于是 Linux/Windows 上第二段直接失败：
