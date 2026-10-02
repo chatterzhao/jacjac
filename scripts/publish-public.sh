@@ -732,6 +732,18 @@ shopt -s nullglob
 #   当时的结论是「**版本号仍必须出现，后面跟什么都认**」✓，**但只改了那两个后缀** ✗，
 #   `.zip`/`.apk`/`.dmg` **漏了** ✗✓ ⇒ 同一个坑踩了第二次 ✓。
 #   ⇒ 现在**六个后缀一个写法** ✓：`*"$VERSION"*` ✓ —— 版本号必须出现 ✓，前后跟什么都认 ✓。
+# ⚠️⚠️⚠️ **macOS 的包【一个都不发】** ✗✓（**2026-10-02 用户拍板** ✓✓）
+#
+# 用户原话：「**我们是不允许上传 dmg 的，因为我们发布到 App Store**」✓
+# 追问顾虑，答：「**就是不想让用户绕过 App Store**」✓（商业考量 ✓）。
+#
+# ⇒ 这条**推翻了 2026-09-28 那个决定**（原话：「macos 不应该打包 zip，
+#   有 dmg 就够了」✓）—— 那次只讨论「dmg 与 zip 谁留」✗，
+#   **这一次是「站外一个都不留」** ✓✓。两个都要改，别只改一半 ✗。
+#
+# ⇒ `dmg` 与 `zip` 都从 ASSETS 里去掉 ✓；**下面的 `SHA-256SUMS` 那段必须同步** ✗✓
+#   （只改一处 ⇒ SUMS 会列一个根本没发出去的文件 ✗ ⇒ 用户照着校验必然失败 ✗✗，
+#    这个坑 `publish-public.sh` 自己的注释里记着 ✓）。
 ASSETS=("$ART_DIR"/*"$VERSION"*.zip "$ART_DIR"/*"$VERSION"*.apk \
         "$ART_DIR"/*"$VERSION"*.dmg "$ART_DIR"/*"$VERSION"*.deb "$ART_DIR"/*"$VERSION"*.msi \
         "$ART_DIR"/SHA-256SUMS)
@@ -763,6 +775,20 @@ if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
     ASSETS=(${_ac_kept[@]+"${_ac_kept[@]}"})
 fi
 
+# ⚠️⚠️ **macOS 的包一律不发** ✗✓（2026-10-02 用户拍板 ✓✓ —— 见上面那段说明 ✓）
+#   判据：文件名里带 `macOS` 的**全丢** ✓（dmg 与 zip 都算 ✓）。
+#   ⇒ 想过临时恢复（比如给别人单独打个包）：`AIRCONTROL_KEEP_MACOS=1` ✓。
+if [ "${AIRCONTROL_KEEP_MACOS:-0}" != "1" ]; then
+    _ac_kept2=()
+    for _ac_a in ${ASSETS[@]+"${ASSETS[@]}"}; do
+        case "${_ac_a##*/}" in
+            *macOS*) ;;                               # ← 丢掉 macOS 的（dmg ＋ zip）
+            *) _ac_kept2+=("$_ac_a") ;;
+        esac
+    done
+    ASSETS=(${_ac_kept2[@]+"${_ac_kept2[@]}"})
+fi
+
 if [ ${#ASSETS[@]} -eq 0 ]; then
     echo "⚠️  产物目录里没有 ${VERSION} 的文件，发布中止" >&2
     exit 1
@@ -784,6 +810,9 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
     #   ⇒ 安全闸去扫它 ⇒ "文件不存在" ⇒ 退出 2 ⇒ **整次发布中止** ✓✓。
     #   ⚠️ 两处必须同步改 ✗：只改一处的话，这里仍会写出"覆盖 0 个文件"的校验和 ✓，
     #     而它照样会拦住发布 ✓（这次就是先只改了一处、又跑了一轮才发现的 ✓）。
+    # ⚠️⚠️ **必须与上面 `ASSETS` 那道过滤【完全一致】** ✗✓（这个坑这里已经踩过一次 ✓，
+    #   注释就在下面 ✓）—— **2026-10-02 又把 macOS 那条加了一层** ✓，
+    #   所以这里也要跟着加 ✓，否则 SUMS 会列一堆没发出去的 macOS 文件 ✗✗。
     local_files=(./*"$VERSION"*.zip ./*"$VERSION"*.apk \
                  ./*"$VERSION"*.dmg ./*"$VERSION"*.deb ./*"$VERSION"*.msi)
     # ⚠️ 和上面 `ASSETS` 那道过滤**必须一致** ✓（不然 SUMS 会列一个没发出去的文件 ✗）
@@ -797,6 +826,18 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
             esac
         done
         local_files=(${_ac_kept2[@]+"${_ac_kept2[@]}"})
+    fi
+    # ⚠️⚠️ **与上面 `ASSETS` 的【第二道】过滤同步** ✗✓（2026-10-02 ✓）：
+    #   macOS 的包一律不发（用户拍板 ✓）⇒ 校验和也**不许列它们** ✗。
+    if [ "${AIRCONTROL_KEEP_MACOS:-0}" != "1" ]; then
+        _ac_kept3=()
+        for _ac_f in ${local_files[@]+"${local_files[@]}"}; do
+            case "${_ac_f##*/}" in
+                *macOS*) ;;
+                *) _ac_kept3+=("$_ac_f") ;;
+            esac
+        done
+        local_files=(${_ac_kept3[@]+"${_ac_kept3[@]}"})
     fi
     shopt -u nullglob
     rm -f SHA-256SUMS

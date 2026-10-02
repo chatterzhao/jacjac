@@ -354,6 +354,70 @@ APP_BUILT="$(find "$STAGE" -maxdepth 1 -name "*.app" -type d 2>/dev/null | head 
 if [ -n "$APP_BUILT" ]; then
     echo
     bash scripts/bundle-jdk-deps.sh "$APP_BUILT" || { echo "✗ 自包含化失败 ✗" >&2; exit 1; }
+
+    # ⚠️⚠️⚠️ **改完必须【整包重签】—— 这是公证逼出来的** ✗✓（2026-10-02 ✓✓）
+    #
+    # 上面那步动了 plist ／ cfg ／ dylib（`install_name_tool` ✓）⇒
+    # **jpackage 之前做的那轮签名全部作废** ✗✓。而公证会把归档里**每一个二进制**
+    # 都独立扫一遍 ✓，于是报回来是这样一串（**原始日志 ✓**）：
+    # ```
+    #   error | The binary is not signed with a valid Developer ID certificate.
+    #           …/Contents/app/libaircontrol_capture.dylib
+    #   error | The signature does not include a secure timestamp.
+    #           …/Contents/runtime/Contents/Home/lib/jspawnhelper
+    #   error | The executable does not have the hardened runtime enabled.
+    #           …/Contents/runtime/Contents/Home/lib/jspawnhelper
+    # ```
+    # ⚠️ **这坑不是这次才有的** ✗✓：**v0.2.5 的 dmg 当时也是 `Invalid`** ✓
+    #   （`notarytool history` 里躺着 ✓）—— 只是一直**没人把那条日志拿出来看** ✓。
+    #
+    # ⚠️ **顺序死规矩**（与 MAS 那条同源 ✓）：**由内向外** ✗✓ ——
+    #   先签嵌套的 ✓，**最后**签 `.app` 本体 ✓。反过来 ⇒ 本体封条当场失效 ✗。
+    if [ "$(uname -s)" = "Darwin" ] && [ -n "${MAC_SIGN_ID:-}" ]; then
+        echo "==> 自包含化改过包 ⇒ 【整包重签】（由内向外 ✓，公证的硬要求 ✓）"
+        RESIGNED=0
+        while IFS= read -r f; do
+            if file -b "$f" 2>/dev/null | grep -q "Mach-O"; then
+                codesign --force --sign "$MAC_SIGN_ID" --options runtime --timestamp "$f" \
+                    >/dev/null 2>&1 && RESIGNED=$((RESIGNED + 1))
+            fi
+        done < <(find "$APP_BUILT/Contents" -type f \( -name "*.dylib" -o -name "jspawnhelper" -o -perm -u+x \) 2>/dev/null)
+        codesign --force --sign "$MAC_SIGN_ID" --options runtime --timestamp "$APP_BUILT" >/dev/null 2>&1
+        echo "    ✓ 重签了 ${RESIGNED} 个嵌套二进制 ＋ .app 本体"
+
+        # ⚠️⚠️ **这条回读【只提醒，不判死】** ✗✓（2026-10-02 **复现并定到根因** ✓✓）
+        #
+        # `sign-jar-natives.sh` 里那句「回读会假警报，**根因没定到** ✗」——
+        # **根因就是它** ✓：
+        # ```
+        #   同一份刚签完的 .app：
+        #     · 在【脚本里】紧接签名之后查 → 报 5 个「没签上」   ✗ 假警报
+        #     · 隔一会儿【另起命令】查同一份 → 一个都不缺          ✓ 真签上了
+        # ```
+        # ⇒ **`codesign -dvvv` 紧跟签名之后读，会读到滞后/缓存的结果** ✓。
+        # ⇒ 那两位同事当年定的「**只提醒，不判死**」是**对的** ✓✓；
+        #   我 2026-10-02 一度把它改成**硬失败** ✗ ⇒ **直接把 dmg 打不出来** ✓。
+        # ⇒ **该判死的地方是公证** ✓（它用**独立**、非缓存的一遍扫描 ✓）——
+        #   别在这儿自造一道会误报的闸 ✗。
+        #
+        # ⚠️ **另外：管道末尾【不许】挂 `head`** ✗✓（同一天踩到 ✓）：
+        #   本脚本是 `set -euo pipefail` ✓ ⇒ `head -5` 读够就关管道 ✓
+        #   ⇒ 上游收 **SIGPIPE** ⇒ **整条管道非零** ✗ ⇒ `set -e` **当场退出** ✗✓。
+        #   现象极具迷惑性：日志**停在上一行** ✓、这段的提示**一句都没打** ✓，
+        #   外面只看到「⚠️ 安装器没打出来」✓ —— 看着像 dmg 坏了 ✗，
+        #   **其实是脚本死在这儿** ✓。⇒ 用 `awk 'NR<=5'` ✓（读完不关管道 ✓）。
+        BAD="$(find "$APP_BUILT/Contents" -type f \( -name "*.dylib" -o -name "jspawnhelper" -o -perm -u+x \) 2>/dev/null \
+              | while read -r f; do
+                    file -b "$f" 2>/dev/null | grep -q "Mach-O" || continue
+                    codesign -dvvv "$f" 2>&1 | grep -q "Authority=Developer ID Application" || echo "$f"
+                done | awk 'NR<=5')"
+        if [ -n "$BAD" ]; then
+            echo "    ⚠️ 回读没确认（★ 已知会假警报 —— **以公证结果为准** ✗）：" >&2
+            echo "$BAD" | sed 's/^/       /' >&2
+        else
+            echo "    ✓ 回读确认：所有 Mach-O 都是 Developer ID 签名 ✓"
+        fi
+    fi
 fi
 
 
