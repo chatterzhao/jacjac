@@ -55,6 +55,15 @@ echo "==> pre-push：先跑守卫（CI 停摆期间这是唯一一道网）"
 #   ⇒ 只快进（`develop:develop` **不带 `+`** ⇒ 非快进会被拒绝 ✓，绝不覆盖本地提交 ✓）。
 git fetch --quiet origin develop:develop main:main 2>/dev/null || true
 git fetch --quiet origin develop 2>/dev/null || true
+
+# ⚠️⚠️ **`main` 也要钉** ✗✓（2026-10-02 补 ✓，是被真机第二次逮到的 ✓）：
+#   闸里判的是**两对** —— `main ⊆ develop` ✓ 和 `develop ⊆ 平台线` ✓。
+#   只钉 `develop` ⇒ 前一对比的还是**实时的 `origin/main`** ✗ ⇒
+#   跑闸这十几分钟里上游往 main 合一笔（发版期尤其常见 ✓）⇒ 照样红 ✗✓ ⇒ push 又被挡 ✓。
+#   ⇒ 两对的上游**都钉住** ✓ ⇒ 整条判据都基于"**闸开始时**看到的那份远端" ✓✓。
+git fetch --quiet origin main 2>/dev/null || true
+AC_FLOW_PIN_main="$(git rev-parse --verify --quiet origin/main 2>/dev/null || true)"
+export AC_FLOW_PIN_main
 AC_FLOW_PIN_develop="$(git rev-parse --verify --quiet origin/develop 2>/dev/null || true)"
 export AC_FLOW_PIN_develop
 
