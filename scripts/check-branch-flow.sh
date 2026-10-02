@@ -40,9 +40,10 @@ set -uo pipefail
 # 而**不**把位置参数当仓库根 ✗ —— 那样 `check-all.sh` 万一传进来 `--changed` 之类，
 # 就会被误当成路径，检查随即静悄悄地绿 ✗。
 ROOT=""
+REPO_GIVEN=0
 for a in "$@"; do
     case "$a" in
-        --repo=*) ROOT="${a#--repo=}" ;;
+        --repo=*) ROOT="${a#--repo=}"; REPO_GIVEN=1 ;;
     esac
 done
 [ -n "$ROOT" ] || ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
@@ -73,7 +74,11 @@ base_of() {
     #   那正是这条守卫的**本意** ✓；而"跑闸期间上游又动了"不再误伤 ✓✓
     #   （**下次照样会要求你合** ✓，不会因此漏掉 ✗）。
     _pin="AC_FLOW_PIN_$1"
-    if [ -n "${!_pin:-}" ] && git rev-parse --verify --quiet "${!_pin}" >/dev/null 2>&1; then
+    # ⚠️ **钉子只对"真实仓库"生效** ✗✓（2026-10-02 补 ✓，是被自测当场抓住的 ✓）：
+    #   自测（`check-all.sh` 那一步 ✓）会拿一个**假仓库**（`--repo=<临时目录>` ✓）
+    #   **故意造出"该红"的局面** ✓，来验这套判据本身还会不会红 ✓。
+    #   钉子一进去就把它染绿 ✗ ⇒ 自测当场红 ✓（实测 ✓）⇒ 那种场合必须**忽略钉子** ✓。
+    if [ "$REPO_GIVEN" = 0 ] && [ -n "${!_pin:-}" ] && git rev-parse --verify --quiet "${!_pin}" >/dev/null 2>&1; then
         printf '%s' "${!_pin}"
         return 0
     fi
