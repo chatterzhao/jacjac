@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# **测试起的 AirControl 进程有没有跑完还不收** ✓（2026-10-03 加 ✓，用户点名两次 ✓）
+#
+# ## 为什么要有它 ✗✓（实测现场 ✓）
+#
+# 用户原话的意思：「**怎么回事，怎么会重复启动那么多服务端，进程泄露了**」✓。
+# 实测（2026-10-03 ✓）：跑一次全量 `:daemon:test`，留下 **3 个 `admin` 窗口** ✗ ——
+# 各自的 home 是测试临时目录（`…/daemon/build/test-instance-home` ／
+# `…/aircontrol-askfile…` ／ `…/aircontrol-askttl…` ✓）⇒ **测试 JVM 结束了，那些窗口照样活着** ✓✓
+# （每个吃 ~190 MB ＋ **483~634 CPU-秒** ✗ —— 这台机器只有 4 个逻辑核 ✓，攒几个就"什么都慢" ✓）。
+#
+# ## 判据（就一条 ✓）
+#
+# **凡是"我们的进程 ＋ home 落在测试目录里"的，一个都不许留** ✓✓。
+# ⚠️ 只认**我们自己的**（AirControl 的 `MainKt` ✓）＋ **测试目录的 home** ✓ ——
+#    **绝不误伤**：用户自己那份服务端（home 是 `~/.aircontrol` ✓）不算 ✓；
+#    别人的程序更不算 ✓（本仓那条"认错了会杀错人" ✓）。
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+
+found=()
+while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    found+=("$line")
+done < <(
+    powershell -NoProfile -NonInteractive -File scripts/list-processes.ps1 2>/dev/null \
+      | grep -a 'MainKt' \
+      | grep -aE 'test-instance-home|aircontrol-ask|/tmp/|\\Temp\\|%TEMP%' || true
+)
+
+if [ "${#found[@]}" = 0 ]; then
+    echo "✅ 没有"跑完还不收"的测试进程 ✓（我们的进程里，home 落在测试目录的一个都没有 ✓）"
+    exit 0
+fi
+echo "❌ 有 ${#found[@]} 个测试起的 AirControl 进程**没被收掉** ✗（它们会一直吃内存和 CPU ✓）：" >&2
+printf '    %s\n' "${found[@]}" >&2
+echo "   ⇒ 这是**测试收尾漏了**（不是用户的服务端 ✓）。清理：scripts/kill-stray-daemons.sh --kill ✓" >&2
+exit 1
