@@ -12,6 +12,11 @@
 # ## 判据（就一条 ✓）
 #
 # **凡是"我们的进程 ＋ home 落在测试目录里"的，一个都不许留** ✓✓。
+# ⚠️⚠️⚠️ **第一道必须先卡"这一行是 `java.exe`"** ✗✓（2026-10-03 **踩了两次** ✓）：
+#    枚举格式是 `pid|ppid|名字|命令行` ✓。不加这道 ⇒ **凡命令行里"引用"了这些字符串的进程都会中招** ✗✓
+#    —— 实测：守卫把**它自己那次调用**（node ＋ powershell，命令行里带着 `check-leaked-test-daemons`
+#    和 `MainKt (admin|service)` 这些字面量 ✓）当成了"测试起的 AirControl 进程"报了 2 个 ✗✗，
+#    而**真正的泄露（两个 `admin` 窗口）它一个都没看见** ✓✓。⇒ 判据是 **`|<java.exe>|`** ✓。
 # ⚠️⚠️ **只认 `MainKt admin` / `MainKt service`** ✗✓（2026-10-03 收紧 ✓，实测误报过 ✓）：
 #    裸的 `MainKt` **不够** ✗ —— Gradle 的**测试 worker** 命令行里也带这串（classpath/系统属性 ✓），
 #    于是它被当成"测试起的窗口"报了 4 个 ✗✓。worker **不是**我们的窗口 ✓，不该算 ✓。
@@ -27,7 +32,8 @@ while IFS= read -r line; do
     found+=("$line")
 done < <(
     powershell -NoProfile -NonInteractive -File scripts/list-processes.ps1 2>/dev/null \
-      | grep -aE 'MainKt (admin|service)' \
+      | grep -aE '\|[^|]*java\.exe\|' \
+      | grep -aE 'MainKt (admin|service) ' \
       | grep -aE 'test-instance-home|aircontrol-ask|/tmp/|\\Temp\\|%TEMP%' \
       | grep -av 'gradle-worker' || true
 )
