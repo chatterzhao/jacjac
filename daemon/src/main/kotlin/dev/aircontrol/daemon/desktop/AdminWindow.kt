@@ -1231,65 +1231,18 @@ object AdminWindow {
                 // ⚠️ 而且**默认焦点放在「拒绝连接」** ✗✓：这是安全的那一边 ✓ ——
                 //   回车 / 误触**不会**把电脑放出去 ✓（原来默认落在 YES ✗，那正好相反 ✓）。
                 val options = arrayOf<Any>("同意连接", "拒绝连接")
-                val pane = javax.swing.JOptionPane(
-                    msg,
-                    javax.swing.JOptionPane.WARNING_MESSAGE,
+                val choice = javax.swing.JOptionPane.showOptionDialog(
+                    frame, msg, "有设备想接进来",
                     javax.swing.JOptionPane.YES_NO_OPTION,     // 仍是二选一 ✓，只是按钮文字自己给 ✓
+                    javax.swing.JOptionPane.WARNING_MESSAGE,
                     null,                                      // 图标用系统默认 ✓
                     options,
                     options[1],                                // ★ 默认 = 「拒绝连接」✓
                 )
-                // ⚠️⚠️ **必须【非模态】** ✗✓（2026-10-03 用户点名 ✓）
-                //
-                // 原来用 `showOptionDialog(...)` —— 那是**模态阻塞**的 ✗ ⇒ 这个框**外面收不掉** ✓。
-                // 用户实测的场景：「**没点 PC 的弹窗同意，Client客户端就连上了**」✓
-                //（他从终端 `echo y > approve` 批的 ✓）—— 于是屏幕上**同时**存在
-                // "人已经进去了" 与 "框还在问你" ✓ ⇒ 用户就没了"二选一"的感觉 ✗✓。
-                // ⇒ 改成自建 `JDialog(..., false)` ＋ 一个**看守**：决定一旦从**别的路**来了 ⇒ 自己收掉 ✓✓。
-                // ⚠️⚠️ **必须用 `pane.createDialog(...)`** ✗✓（2026-10-03 实测踩到 ✓）：
-                //   我第一版是 `JDialog(frame, title, false)` ＋ `dialog.contentPane = pane` ✗ ——
-                //   结果弹出来的是**一个全空的框** ✓：**没有文字、没有按钮** ✗✓
-                //   （`JOptionPane` 用构造器建、又被直接塞成 contentPane 时，内容没建起来 ✓）。
-                //   ⇒ `createDialog` 会**把内容正确装好** ✓，然后再把 `isModal` 关掉即可 ✓。
-                val dialog = pane.createDialog(frame, "有设备想接进来")
-                dialog.isModal = false           // ★ 关键：**非模态** ✓（不然外面收不掉 ✗）
-                dialog.isAlwaysOnTop = true      // 这一下问的是"要不要把电脑交出去" ⇒ 得看得见 ✓
-
-                val clicked = java.util.concurrent.CountDownLatch(1)
-                pane.addPropertyChangeListener("value") { clicked.countDown() }
-
-                val watcher = Thread {
-                    while (dialog.isDisplayable) {
-                        runCatching { Thread.sleep(500) }
-                        // 信号一：`approve` 出现了（而**不是**这个框写的 ✓）⇒ 有人从终端/别处答了 ✓
-                        // 信号二：pending 文件没了 ⇒ 这一轮问话已经收摊 ✓
-                        val answeredElsewhere = java.nio.file.Files.exists(homeDir.resolve("approve"))
-                        val stillPending = java.nio.file.Files.exists(f)
-                        if (answeredElsewhere || !stillPending) {
-                            javax.swing.SwingUtilities.invokeLater { dialog.dispose() }
-                            clicked.countDown()
-                            return@Thread
-                        }
-                    }
-                }.apply { isDaemon = true; name = "pair-dialog-watch" }
-                watcher.start()
-
-                dialog.isVisible = true              // 非模态 ⇒ **不阻塞** ✓（原来是阻塞的 ✗）
-                clicked.await()                      // 等"有人点了" 或 "被看守收掉" ✓
-
-                // ★ **别覆盖别人的决定** ✗✓：只有"用户真在这个框上点了"才写 `approve` ✓。
-                //   框被看守收掉时（= 别人已经答了）⇒ **什么都不写** ✓，
-                //   否则会用一个"没点"的结果盖掉那个真决定 ✗✓。
-                val clickedHere = pane.value == options[0] || pane.value == options[1]
-                if (clickedHere) {
-                    runCatching { dialog.dispose() }
-                    // 写 `approve` 文件 ✓ —— Server服务端那条件轮询读的就是它 ✓（`y` 开头 = 同意 ✓）
-                    runCatching {
-                        java.nio.file.Files.write(
-                            homeDir.resolve("approve"),
-                            (if (pane.value == options[0]) "y" else "n").toByteArray(),
-                        )
-                    }
+                val allow = choice == 0                        // 0 = 第一个 = 「同意连接」✓
+                // 写 `approve` 文件 ✓ —— Server服务端那条件轮询读的就是它 ✓（读 `y` 开头 = 同意 ✓）
+                runCatching {
+                    java.nio.file.Files.write(homeDir.resolve("approve"), (if (allow) "y" else "n").toByteArray())
                 }
             } finally {
                 runCatching { java.nio.file.Files.deleteIfExists(f) }
