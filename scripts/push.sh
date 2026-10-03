@@ -17,6 +17,21 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
+# ⚠️⚠️ **自己先把 JDK 钉住** ✗✓（2026-10-03 实测踩到 ✓）：
+#   不钉的话，`check-all.sh` 开头那道守卫会**当场拒绝** ✓ ——
+#   这台机器的 `JAVA_HOME` 是 scoop 的 **JDK 27** ✗（Kotlin 读不懂它的版本号 ✓），
+#   于是这条路**永远走不到"满闸通过"** ✗✓（第一次跑就是这样：闸一句 `❌ …「27」` 就退了 ✓）。
+#   判据与钩子里那套一致 ✓：**验"实际在用的那台 java 是几版"** ✓，太新就换 17 ✓，并把结果**打出来** ✓。
+_jdk_major() { [ -x "$1/bin/java" ] && "$1/bin/java" -XshowSettings:properties -version 2>&1 | sed -n 's/.*java\.specification\.version = //p' | head -1; }
+_now="$(_jdk_major "${JAVA_HOME:-}")"
+case "${_now:-}" in
+    1.[0-9]*|[0-9]|1[0-9]|2[0-4]) : ;;   # Kotlin 认得的范围 ✓
+    *)  for c in /d/jdk17 /d/jdk-17* "/c/Program Files/Java/jdk-17"* "/c/Program Files/Eclipse Adoptium/jdk-17"*; do
+            if [ -x "$c/bin/java" ]; then export JAVA_HOME="$c"; break; fi
+        done ;;
+esac
+echo "==> JAVA_HOME=${JAVA_HOME:-（没设）}（原版本 ${_now:-读不到} → 改用 $(_jdk_major "${JAVA_HOME:-}")）"
+
 BRANCH=""
 SKIP_GATE=0
 for a in "$@"; do
