@@ -62,6 +62,13 @@ while [ $# -gt 0 ]; do
         --skip-gitee) SKIP_GITEE=1; shift ;;
         # 明知道包里没有 tmux 也要发 —— 默认**不允许** ✓，见下面的内容级闸。
         --allow-missing-tmux) ALLOW_MISSING_TMUX=1; shift ;;
+        # ⚠️ **「这批就是不带三方件」的显式声明** ✓（2026-10-03 加 ✓）：
+        #   和 `--allow-missing-tmux`（那是**例外**通道 ✗「网络抽风也要发」✓）**不是一回事** ✗✓：
+        #   它说的是「**从这一版起，三方件就从 release 取，不再打进包**」✓ —— 一条**政策** ✓。
+        #   ⇒ 所以它会**大声声明**（下面那道闸里打一行带 `THIRD-PARTY-POLICY` 的 ✓，
+        #     发布日志里 `grep THIRD-PARTY-POLICY` 就能回答"这版是按哪条政策发的" ✓）。
+        --third-party=release) THIRD_PARTY_RELEASE=1; shift ;;
+        --third-party=*) echo "❌ --third-party 只认 release（打包内嵌那条老路不用给参数 ✓）" >&2; exit 64 ;;
         -h|--help)  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*)         echo "未知参数：$1" >&2; exit 2 ;;
         *)          VERSION="$1"; shift ;;
@@ -1360,7 +1367,14 @@ for z in "$ART_DIR"/aircontrol-daemon-*.zip; do
     esac
 done
 if [ "${#tmux_missing[@]}" -gt 0 ]; then
-    if [ "$ALLOW_MISSING_TMUX" = 1 ]; then
+    if [ "${THIRD_PARTY_RELEASE:-0}" = 1 ]; then
+        # ⚠️ **政策声明**（不是例外 ✓）：这批包**故意**不带三方件 ✓，用户从 release 取 ✓。
+        #   判据要能被 grep 到 ✓ —— 以后回头看发布日志，得能回答"这版按哪条政策发的" ✓。
+        echo "THIRD-PARTY-POLICY=release：这版**故意不把三方件打进包** ✓（用户从 release 附件取 ✓）"
+        echo "  ⇒ 这些包里没有 tmux，是**预期**的：${tmux_missing[*]}}"
+        echo "  ⇒ ⚠️ 发版前请确认 release 附件里确实有那几份 ✓（bash scripts/upload-third-party.sh 看一眼 ✓），"
+        echo "     清单见 dist/public-repo/THIRD-PARTY.json ✓ —— **附件没到位就切过去 = 用户的会话功能当场没了** ✗。"
+    elif [ "$ALLOW_MISSING_TMUX" = 1 ]; then
         echo "⚠️  这些包**没有 tmux**，但 --allow-missing-tmux 明确要求照发：${tmux_missing[*]}"
         echo "    用户体验会打折：他们装 tmux 时要自己联网（国内时通时断）。"
     else
