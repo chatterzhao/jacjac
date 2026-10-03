@@ -12,6 +12,9 @@
 # ## 判据（就一条 ✓）
 #
 # **凡是"我们的进程 ＋ home 落在测试目录里"的，一个都不许留** ✓✓。
+# ⚠️⚠️ **只认 `MainKt admin` / `MainKt service`** ✗✓（2026-10-03 收紧 ✓，实测误报过 ✓）：
+#    裸的 `MainKt` **不够** ✗ —— Gradle 的**测试 worker** 命令行里也带这串（classpath/系统属性 ✓），
+#    于是它被当成"测试起的窗口"报了 4 个 ✗✓。worker **不是**我们的窗口 ✓，不该算 ✓。
 # ⚠️ 只认**我们自己的**（AirControl 的 `MainKt` ✓）＋ **测试目录的 home** ✓ ——
 #    **绝不误伤**：用户自己那份服务端（home 是 `~/.aircontrol` ✓）不算 ✓；
 #    别人的程序更不算 ✓（本仓那条"认错了会杀错人" ✓）。
@@ -24,8 +27,9 @@ while IFS= read -r line; do
     found+=("$line")
 done < <(
     powershell -NoProfile -NonInteractive -File scripts/list-processes.ps1 2>/dev/null \
-      | grep -a 'MainKt' \
-      | grep -aE 'test-instance-home|aircontrol-ask|/tmp/|\\Temp\\|%TEMP%' || true
+      | grep -aE 'MainKt (admin|service)' \
+      | grep -aE 'test-instance-home|aircontrol-ask|/tmp/|\\Temp\\|%TEMP%' \
+      | grep -av 'gradle-worker' || true
 )
 
 if [ "${#found[@]}" = 0 ]; then
