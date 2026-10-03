@@ -732,6 +732,18 @@ shopt -s nullglob
 #   当时的结论是「**版本号仍必须出现，后面跟什么都认**」✓，**但只改了那两个后缀** ✗，
 #   `.zip`/`.apk`/`.dmg` **漏了** ✗✓ ⇒ 同一个坑踩了第二次 ✓。
 #   ⇒ 现在**六个后缀一个写法** ✓：`*"$VERSION"*` ✓ —— 版本号必须出现 ✓，前后跟什么都认 ✓。
+# ⚠️⚠️⚠️ **macOS 的包【一个都不发】** ✗✓（**2026-10-02 用户拍板** ✓✓）
+#
+# 用户原话：「**我们是不允许上传 dmg 的，因为我们发布到 App Store**」✓
+# 追问顾虑，答：「**就是不想让用户绕过 App Store**」✓（商业考量 ✓）。
+#
+# ⇒ 这条**推翻了 2026-09-28 那个决定**（原话：「macos 不应该打包 zip，
+#   有 dmg 就够了」✓）—— 那次只讨论「dmg 与 zip 谁留」✗，
+#   **这一次是「站外一个都不留」** ✓✓。两个都要改，别只改一半 ✗。
+#
+# ⇒ `dmg` 与 `zip` 都从 ASSETS 里去掉 ✓；**下面的 `SHA-256SUMS` 那段必须同步** ✗✓
+#   （只改一处 ⇒ SUMS 会列一个根本没发出去的文件 ✗ ⇒ 用户照着校验必然失败 ✗✗，
+#    这个坑 `publish-public.sh` 自己的注释里记着 ✓）。
 ASSETS=("$ART_DIR"/*"$VERSION"*.zip "$ART_DIR"/*"$VERSION"*.apk \
         "$ART_DIR"/*"$VERSION"*.dmg "$ART_DIR"/*"$VERSION"*.deb "$ART_DIR"/*"$VERSION"*.msi \
         "$ART_DIR"/SHA-256SUMS)
@@ -763,6 +775,20 @@ if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
     ASSETS=(${_ac_kept[@]+"${_ac_kept[@]}"})
 fi
 
+# ⚠️⚠️ **macOS 的包一律不发** ✗✓（2026-10-02 用户拍板 ✓✓ —— 见上面那段说明 ✓）
+#   判据：文件名里带 `macOS` 的**全丢** ✓（dmg 与 zip 都算 ✓）。
+#   ⇒ 想过临时恢复（比如给别人单独打个包）：`AIRCONTROL_KEEP_MACOS=1` ✓。
+if [ "${AIRCONTROL_KEEP_MACOS:-0}" != "1" ]; then
+    _ac_kept2=()
+    for _ac_a in ${ASSETS[@]+"${ASSETS[@]}"}; do
+        case "${_ac_a##*/}" in
+            *macOS*) ;;                               # ← 丢掉 macOS 的（dmg ＋ zip）
+            *) _ac_kept2+=("$_ac_a") ;;
+        esac
+    done
+    ASSETS=(${_ac_kept2[@]+"${_ac_kept2[@]}"})
+fi
+
 if [ ${#ASSETS[@]} -eq 0 ]; then
     echo "⚠️  产物目录里没有 ${VERSION} 的文件，发布中止" >&2
     exit 1
@@ -784,6 +810,9 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
     #   ⇒ 安全闸去扫它 ⇒ "文件不存在" ⇒ 退出 2 ⇒ **整次发布中止** ✓✓。
     #   ⚠️ 两处必须同步改 ✗：只改一处的话，这里仍会写出"覆盖 0 个文件"的校验和 ✓，
     #     而它照样会拦住发布 ✓（这次就是先只改了一处、又跑了一轮才发现的 ✓）。
+    # ⚠️⚠️ **必须与上面 `ASSETS` 那道过滤【完全一致】** ✗✓（这个坑这里已经踩过一次 ✓，
+    #   注释就在下面 ✓）—— **2026-10-02 又把 macOS 那条加了一层** ✓，
+    #   所以这里也要跟着加 ✓，否则 SUMS 会列一堆没发出去的 macOS 文件 ✗✗。
     local_files=(./*"$VERSION"*.zip ./*"$VERSION"*.apk \
                  ./*"$VERSION"*.dmg ./*"$VERSION"*.deb ./*"$VERSION"*.msi)
     # ⚠️ 和上面 `ASSETS` 那道过滤**必须一致** ✓（不然 SUMS 会列一个没发出去的文件 ✗）
@@ -797,6 +826,18 @@ echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
             esac
         done
         local_files=(${_ac_kept2[@]+"${_ac_kept2[@]}"})
+    fi
+    # ⚠️⚠️ **与上面 `ASSETS` 的【第二道】过滤同步** ✗✓（2026-10-02 ✓）：
+    #   macOS 的包一律不发（用户拍板 ✓）⇒ 校验和也**不许列它们** ✗。
+    if [ "${AIRCONTROL_KEEP_MACOS:-0}" != "1" ]; then
+        _ac_kept3=()
+        for _ac_f in ${local_files[@]+"${local_files[@]}"}; do
+            case "${_ac_f##*/}" in
+                *macOS*) ;;
+                *) _ac_kept3+=("$_ac_f") ;;
+            esac
+        done
+        local_files=(${_ac_kept3[@]+"${_ac_kept3[@]}"})
     fi
     shopt -u nullglob
     rm -f SHA-256SUMS
@@ -1035,7 +1076,11 @@ fi
             exit 1
         }
     fi
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*Linux*"$VERSION"*.zip >/dev/null 2>&1; then
+    _ac_has_linux=0
+    for _ac_f in ${ASSETS[@]+"${ASSETS[@]}"}; do
+        case "${_ac_f##*/}" in *Linux*.zip) _ac_has_linux=1 ;; esac
+    done
+    if [ "$_ac_pre_release" != 1 ] && [ "$_ac_has_linux" = 1 ]; then
         grep -q '"linux"' "$LATEST_JSON" || {
             echo "❌ 产物里有 Linux 包，但 latest.json 里没有 linux 字段" >&2
             exit 1
@@ -1052,7 +1097,20 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*macOS*"$VERSION"*.zip >/dev/null 2>&1; then
+    # ⚠️⚠️ **判据要挂在【过滤后的产物清单】上，不是原始目录** ✗✓（2026-10-02 修 ✓✓）
+    #   原来查的是 `ls "$ART_DIR"/*macOS*…` ✓ —— 而**2026-10-02 起 macOS 的包一律不发** ✓
+    #   （用户拍板 ✓）⇒ 目录里**还躺着构建产物** ✓（`release.sh` 仍会打出来 ✓）
+    #   ⇒ 守卫看见它们 ⇒ 报「有 macOS 产物，但 latest.json 里没有 macos 字段」✗✓
+    #   ⇒ **而它们根本没进发布清单** ✗ —— **守卫在按旧政策告状** ✓。
+    #   ⇒ 判据改成：**看 `ASSETS` 里有没有 macOS** ✓（那才是"真要发出去的东西" ✓）。
+    #   ⚠️ 这正是本段自己的注释早就写着的那条教训 ✓：
+    #     「**断言不要挂在"另一个可选产物存在"这个前提上** ✓ —— 要按"我有什么"来断言 ✓」
+    #     —— 这次是它的**镜像版本**：**要按"我【发】什么"来断言** ✗✓。
+    _ac_has_macos=0
+    for _ac_f in ${ASSETS[@]+"${ASSETS[@]}"}; do
+        case "${_ac_f##*/}" in *macOS*) _ac_has_macos=1 ;; esac
+    done
+    if [ "$_ac_pre_release" != 1 ] && [ "$_ac_has_macos" = 1 ]; then
         grep -q '"macos": *{' "$LATEST_JSON" || {
             echo "❌ 有 macOS 产物，但 latest.json 里没有 macos 字段 —— macOS 用户会拿不到下载链接" >&2
             exit 1
@@ -1065,7 +1123,31 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*Android*"$VERSION"*.apk >/dev/null 2>&1; then
+    # ⚠️⚠️ **Windows 这条守卫是 2026-10-02 补的** ✗✓（用户点出来的缺口 ✓）：
+    #   此前只有 macos / android / linux 三条 ✓ —— **windows 一条都没有** ✗。
+    #   ⇒ 而 `latest.json` 的 `releases.windows` **是 2026-09-29 才补上的** ✓
+    #     （见上面那段注释 ✓：此前**从来没有 windows 这一项** ✓，
+    #      发布页里有 msi ✓、`latest.json` 里却没有可直下的条目 ✗）。
+    #   ⇒ **一条新加的字段，配一条新加的守卫** ✓ —— 否则它下次再漏，还是没人拦 ✓
+    #     （macOS 当年就是这么漏的 ✓，代价是 0.1.70 **发出去之后**才发现 ✓）。
+    #   ⚠️ 判据看**后缀 `.msi`** ✗✓，**不看文件名里有没有 `windows`** ✓
+    #     （见下面认产物那段注释 ✓：名字里没有那个词 ✓）。
+    _ac_has_windows=0
+    for _ac_f in ${ASSETS[@]+"${ASSETS[@]}"}; do
+        case "${_ac_f##*/}" in *.msi) _ac_has_windows=1 ;; esac
+    done
+    if [ "$_ac_pre_release" != 1 ] && [ "$_ac_has_windows" = 1 ]; then
+        grep -q '"windows": *{' "$LATEST_JSON" || {
+            echo "❌ 有 .msi，但 latest.json 里没有 windows 字段 —— Windows 用户会拿不到下载链接" >&2
+            exit 1
+        }
+    fi
+
+    _ac_has_android=0
+    for _ac_f in ${ASSETS[@]+"${ASSETS[@]}"}; do
+        case "${_ac_f##*/}" in *Android*.apk) _ac_has_android=1 ;; esac
+    done
+    if [ "$_ac_pre_release" != 1 ] && [ "$_ac_has_android" = 1 ]; then
         grep -q '"android": *{' "$LATEST_JSON" || {
             echo "❌ 有 APK，但 latest.json 里没有 android 字段" >&2
             exit 1
@@ -1086,7 +1168,7 @@ fi
     # ⚠️ **预发布时跳过这几条** ✗✓（2026-09-28 实测：rc 就是栽在这上面 ✓）——
     #   预发布**故意不更新 latest.json** ✓ ⇒ 它当然还指向**上一个正式版** ✓，
     #   拿它跟本次产物对账必然对不上 ✗（实测 `❌ macos 字段没有指向 arm64 包` ⇒ 整个 rc 发布 exit 1 ✗）。
-    if [ "$_ac_pre_release" != 1 ] && ls "$ART_DIR"/*macOS*intel*"$VERSION"*.zip >/dev/null 2>&1; then
+    if [ "$_ac_pre_release" != 1 ] && echo " ${ASSETS[*]+${ASSETS[*]}} " | grep -q "macOS.*intel"; then
         grep -q '"macosIntel"' "$LATEST_JSON" || {
             echo "❌ 产物里有 macOS Intel 包，但 latest.json 里没有 macosIntel 字段" >&2
             exit 1
@@ -1499,7 +1581,7 @@ except Exception: pass')"
     for f in "${ASSETS[@]}"; do
         name="$(basename "$f")"
         if gitee_asset_present "$existing_names" "$name"; then
-            echo "    跳过 ${name}（同名附件已存在；Gitee 无附件级删除接口）"
+            echo "    跳过 ${name}（同名附件已存在；Gitee 有附件级删除接口（**2026-10-02 实测 ✓✓**：`GET …/releases/<id>/attach_files` 拿 id ⇒ `DELETE …/releases/<id>/attach_files/<id>` ⇒ **HTTP 204** ✓）—— ⚠️ **这里原来写的是「Gitee 无附件级删除接口」✗，是错的** ✓）"
             continue
         fi
         printf "    传 %s … " "$name"

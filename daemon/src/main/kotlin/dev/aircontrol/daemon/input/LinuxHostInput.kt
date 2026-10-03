@@ -210,12 +210,14 @@ internal class LinuxHostInput : HostInput {
             val nameLine = xprop("-id", id, "_NET_WM_NAME", "WM_NAME")
             // 形如：`_NET_WM_NAME(UTF8_STRING) = "Firefox"` 或 `WM_NAME(STRING) = "Firefox"`
             val title = Regex("\"([^\"]*)\"").find(nameLine)?.groupValues?.get(1)
+            // ⚠️ 这一族字符串是【给用户看的】✗✓（`Main.kt:2198` 塞进状态帧 ⇒ App 原样显示 ✓）
+            //   ⇒ **不许带 `**` 和 `✓`／`✗`** ✓ —— 理由见 `MacHostInput.queryForeground` 那段 ✓。
             if (title.isNullOrBlank()) {
-                // 有窗口但读不到标题：也别说空话 ✓ —— 至少把 id 报出来 ✓。
-                "前台窗口：窗口 $id（标题读不到 ✗）—— **键盘（text/key）会注进这里**（见 docs/testing.md §27）"
+                // 有窗口但读不到标题：也别说空话 —— 至少把 id 报出来。
+                "前台窗口：窗口 $id（标题读不到）—— 键盘会注进这里"
             } else {
-                "前台窗口：$title —— **键盘（text/key）会注进这里**，" +
-                    "不是你在 AirControl 里看到的那个终端（见 docs/testing.md §27）"
+                "前台窗口：$title —— 键盘会注进这里，" +
+                    "不是你在 AirControl 里看到的那个终端"
             }
         }.getOrElse { "" } // 拿不到就别冒充 ✓（调用方会跳过这一行 ✓）
     }

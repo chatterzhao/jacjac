@@ -101,4 +101,84 @@ class TerminalBufferTest {
         buf.feed("XYZ")
         assertEquals("9ABCDEFXYZ", buf.text, "截断之后接着写要【接得上】✓（列不能错位 ✓）")
     }
+
+    // ── 清屏：`ESC [ 2 J` / `ESC [ 3 J` / 切备用屏（2026-10-02 加 ✓）──────────
+    //
+    // ⚠️ **这一族不是"设想出来的"，是实测逮到的** ✗✓：
+    // 每连一次终端，**整屏内容就多出一遍** ✓ —— 判据是抓的 `tmux attach` 原始字节 ✓，
+    // 它开头就是 `ESC[?1049h` ＋ `ESC[H ESC[2J` ＋ 整屏重画 ✓。
+    // 原来把清屏当噪音**剥掉**了 ✗ ⇒ 旧内容留着、新内容往后追加 ✓ ⇒ 屏幕翻倍 ✓。
+
+    @Test
+    fun 清屏转义要真的把屏清掉() {
+        val buf = TerminalBuffer()
+        buf.feed("上一屏的字\r\n")
+        assertEquals("上一屏的字\n", buf.text)
+        buf.feed("\u001B[H\u001B[2J新屏")
+        assertEquals("新屏", buf.text, "`ESC[2J` 必须【真清】✗✓，不是剥掉就算 ✓")
+    }
+
+    /** ★ **这条钉的就是那个真 bug** ✓：tmux 的"重连重绘"整段走一遍 ⇒ 只该剩一份 ✓。 */
+    @Test
+    fun tmux重连重绘不能把整屏内容变成两份() {
+        val buf = TerminalBuffer()
+        // 第一次 attach：切备用屏 → 归位 → 清屏 → 画
+        buf.feed("\u001B[?1049h\u001B[H\u001B[2JMARKER-A\r\n提示符 %")
+        assertEquals("MARKER-A\n提示符 %", buf.text)
+        // 第二次 attach（重绘）：同样的序列再来一遍
+        buf.feed("\u001B[?1049h\u001B[H\u001B[2JMARKER-A\r\n提示符 %")
+        assertEquals(
+            "MARKER-A\n提示符 %",
+            buf.text,
+            "重绘一次就多一份的话，用户每连一次就看到翻倍的内容 ✗✓（这就是实测那个 bug ✓）",
+        )
+    }
+
+    @Test
+    fun 清屏转义被分帧劈开也要生效() {
+        val buf = TerminalBuffer()
+        buf.feed("旧字")
+        buf.feed(feedBytes(0x1B, 0x5B))    // ESC [
+        assertEquals("旧字", buf.text, "半截转义要留着，不能当文字 ✓")
+        buf.feed(feedBytes(0x32))          // 2
+        buf.feed(feedBytes(0x4A))          // J
+        buf.feed("新")
+        assertEquals("新", buf.text, "劈成三帧的 `ESC[2J` 同样要清 ✓")
+    }
+
+    /** ⚠️ **`0J` / `1J` 的语义依赖光标位置** ✗ —— 这个缓冲区没有行列模型 ⇒ **不许猜** ✓。 */
+    @Test
+    fun 依赖光标位置的清屏不许乱动内容() {
+        val buf = TerminalBuffer()
+        buf.feed("要留住的内容")
+        buf.feed("\u001B[0J")
+        assertEquals("要留住的内容", buf.text, "`ESC[0J` 语义要看光标在哪 ✗ ⇒ 宁可不动，也不猜 ✓")
+    }
+
+    /**
+     * ⚠️ **正文清了，与它并行的那份样式下标也必须归零** ✗✓ —— 否则新写的字会**继承上一屏的颜色** ✓。
+     *
+     * ⚠️ **判据为什么要写成"先复位再清屏"** ✗✓（第一版我写错了一回 ✓）：
+     * `ESC[2J` 在真终端里**不改当前 SGR** ✓（只有 `ESC[0m` 才改 ✓）——
+     * 所以"清屏之后还是绿的"**是对的** ✗，拿它当判据只会冤枉代码 ✓。
+     * 真正的错位长这样 ✓：正文空了、`committedStyleN` 还停在 1 ⇒
+     * 新写的第一个字**去读第 0 个样式位**（一个属于上一屏的绿 ✓）。
+     * ⇒ 那就**先把样式复位成默认、再清屏** ✓：这时"新字是绿是白"才只由下标决定 ✓。
+     */
+    @Test
+    fun 清屏之后样式下标要跟着归零() {
+        val buf = TerminalBuffer()
+        buf.feed("\u001B[1;32m绿\u001B[0m\u001B[2J")   // 绿 → 复位成默认 → 清屏
+        assertEquals("", buf.text, "清屏之后该是空的 ✓")
+
+        buf.feed("白")
+        assertEquals("白", buf.text)
+        val runs = buf.styledRuns
+        assertEquals(1, runs.size, "一个样式段 ✓")
+        assertEquals(
+            TerminalStyles.TerminalStyle.Plain,
+            runs[0].style,
+            "复位过、也清过屏 ⇒ 新字必须是默认样式 ✓ —— 拿到绿色就说明下标没归零 ✗",
+        )
+    }
 }

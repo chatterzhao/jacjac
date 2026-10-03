@@ -41,7 +41,20 @@ command -v codesign >/dev/null 2>&1 || { echo "❌ 没有 codesign（这脚本�
 command -v zip      >/dev/null 2>&1 || { echo "❌ 没有 zip 命令（封回 jar 要用它 ✓）" >&2; exit 2; }
 
 # 原生二进制的样子 ✓。⚠️ 别只认 .dylib ✗ —— jansi 用的是 **.jnilib** ✓✓
-NATIVE_RE='\.(dylib|jnilib|so|so\.[0-9.]+|dll)$'
+#
+# ⚠️⚠️ **也不能只认「扩展名」** ✗✓（2026-10-02 公证逼出来的 ✓✓）：
+#   原来只有 `\.(dylib|jnilib|so|…)$` ✓ —— 而 **`pty4j` 里有一个
+#   `resources/com/pty4j/native/darwin/pty4j-unix-spawn-helper`** ✓：
+#   **它是个 Mach-O，但【没有扩展名】` ✗ ⇒ 被漏掉 ✓ ⇒ 公证报：
+# ```
+#   error | The executable does not have the hardened runtime enabled.
+#           …/pty4j-0.13.12.jar/resources/com/pty4j/native/darwin/pty4j-unix-spawn-helper
+# ```
+#   ⚠️ 这条**极难从"扩展名"想到** ✓ —— 得把公证日志逐条读下来才看得见 ✓。
+#   ⇒ 补两条：**`native/` 目录下没有扩展名的** ＋ **名字里带 `spawn-helper` 的** ✓。
+#   （下面本来就有 `file -b … | grep Mach-O` 那道真判据 ✓ ⇒ 放宽筛选**不会误签** ✓，
+#     最多多解出几个文件来看一眼 ✓ —— 比漏签一个强得多 ✓✓。）
+NATIVE_RE='(\.(dylib|jnilib|so|so\.[0-9.]+|dll)$|/native/[^/.]+$|spawn-helper$)'
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

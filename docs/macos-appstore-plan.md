@@ -239,3 +239,256 @@ open -a "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
 | **没签付费协议 ⇒ 价格栏是灰的** ✗ | 不是填了没生效 ✓，是**不给你填** ✓ |
 | **`grep "3rd Party"` 只看到一个也算缺** ✗ | **App 和 Installer 两张都要** ✓ |
 | **别没证就先写脚本说"好了"** ✗ | 证书没到位 ⇒ 那条路**一行都验不了** ✓ ⇒ 只能写"待复核" ✓ |
+
+---
+
+## ✅✅ 2026-10-02 收尾：**①③④ 全部做完了** ✓✓（附判据 ✓）
+
+> ⚠️ 上面那节写于「证书还没有」的时候 ✓ —— **这一节是它之后的事实** ✓。
+> 两节**不矛盾**：上面记的是"当时卡在哪" ✓，这里记的是"后来怎么过的" ✓。
+
+### ★ 那张"只有人能在 Xcode 里建"的证书 —— **AI 自己建出来了** ✓✓
+
+**上面 §① 说「只有人能在 Xcode 里建」✗ —— 那句话不对** ✗✓。
+**App Store Connect API 能建证书** ✓，前提是**账号有 API 权限** ✓：
+
+```bash
+# ① 先在浏览器里申请 API 访问（账户持有人，秒批 ✓）
+#    App Store Connect → 用户和访问 → 集成 → App Store Connect API → 请求访问
+# ② 生成密钥（职权选「管理」✓），下载 .p8（⚠️ 只能下一次 ✗），装到：
+#    ~/.appstoreconnect/private_keys/AuthKey_<KEYID>.p8
+asc auth login --name aircontrol --key-id <KEY_ID> --issuer-id <ISSUER_ID> \
+               --private-key ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8
+
+# ③ 建 macOS 的 Bundle ID（**这个之前也没有** ✗）
+asc bundle-ids create --identifier com.aircontrol.server.mac.zhaoyu \
+                      --name "AirControl Server" --platform MAC_OS
+
+# ④ ★ 建安装证书 —— 连 CSR 和私钥都一起生成 ✓
+asc certificates create --certificate-type MAC_INSTALLER_DISTRIBUTION \
+    --generate-csr --key-out ./installer.key --csr-out ./installer.csr
+
+# ⑤ 证书内容在 `certificates view` 的 `certificateContent`（base64 ✓）里 ⇒
+#    解出来 → 和私钥合成 p12 → 导进钥匙串 ✓
+```
+
+**判据** ✓：`security find-identity -v` 要看到 **4 个** ✓：
+```
+Apple Development / Apple Distribution / Developer ID Application /
+3rd Party Mac Developer Installer: quan zhao (N2566Z4264)   ← ★ 新来的
+```
+
+### ★ `.pkg` 签名：**从"一行没验"到"真签上了"** ✓
+
+```bash
+bash scripts/pack-mas-pkg.sh 0.2.5 --sign
+#  ⇒ productbuild: Signing product with identity "3rd Party Mac Developer Installer: …" ✓
+#  ⇒ ✅ 签上了 ✓（3rd Party Mac Developer Installer ✓）
+```
+
+### ⚠️⚠️ 上传被拒两次 —— **两个真问题，都不是签名** ✗✓
+
+第一次 `altool --upload-app` 报：
+
+```
+90296  App sandbox not enabled.
+       AirControl 与 runtime/.../jspawnhelper 都要 com.apple.security.app-sandbox
+90869  supports arm64 but not Intel —— 要么加 x86_64，要么 deployment target ≥ 12.0
+```
+
+**修法**（**改在【源】`.app` 上** ✗✓ —— `pack-mas-pkg.sh` 会**重建** `build/mas-stage/` ✓，
+改那边等于白改 ✓）：
+
+```bash
+# ① 最低系统版本 10.11 → 12.0（只出 arm64 就必须这样 ✓）
+plutil -replace LSMinimumSystemVersion -string "12.0" build/release/AirControl.app/Contents/Info.plist
+
+# ② 沙箱权利（这个 App 要监听端口 ⇒ 必须带 network.server ✓）
+cat > /tmp/mas.entitlements <<'X'
+com.apple.security.app-sandbox        = true
+com.apple.security.network.server     = true
+com.apple.security.network.client     = true
+com.apple.security.files.user-selected.read-write = true
+X
+
+# ③ 签（jspawnhelper 单独签一次 ✗ 漏了它照样被拒 ✓）
+codesign --force --sign "Apple Distribution: …" --entitlements /tmp/mas.entitlements --timestamp \
+         build/release/AirControl.app/Contents/runtime/Contents/Home/lib/jspawnhelper
+codesign --force --sign "Apple Distribution: …" --entitlements /tmp/mas.entitlements \
+         --timestamp --options runtime --deep build/release/AirControl.app
+```
+
+**判据** ✓：`UPLOAD SUCCEEDED with no errors, 1 warning` ✓
+（那个 warning 是 `90889`：缺 provisioning profile ⇒ **只影响 TestFlight，不影响上架** ✓）
+
+### ⚠️ macOS 那条**必须知道**的产品级限制 ✗
+
+**App Store 强制沙箱** ✓，而**沙箱里没有"给别的 App 注入输入"这种权利** ✗ ——
+也就是说 **Mac App Store 版的"操作那台电脑"这部分是做不到的** ✗✓
+（"看屏幕"可以 ✓，"敲终端"受 spawn 限制 ✓）。
+**这一条不影响上传与过审流程** ✓，但**影响它到底能干什么** ✓ —— 记在这儿，别等用户发现 ✓。
+
+### macOS 记录与定价（**照 iOS 那套填** ✓）
+
+```
+App 记录    asc web apps create（要 Apple ID 密码 ✗）⇒ 改用**浏览器**手点 ✓（用户授权过 ✓）
+名称        AirControl Server服务端     （★ 与 Client客户端 一眼分得清 ✓，见 AGENTS.md §4.5 ✓）
+套装 ID     com.aircontrol.server.mac.zhaoyu      App ID 6818530505
+定价        ★ ¥9.9 —— `asc pricing price-points --app <ID> --territory CHN`
+            里 customerPrice == 9.9 那个点（id 尾 `p":"10028"` ✓）
+            ⇒ `asc app-setup pricing set --app <ID> --price-point <ID> --base-territory CHN`
+版权/分类/年龄分级/隐私/审核联系信息   全部 `asc` 一条命令 ✓（**审核联系信息从 iOS 抄** ✓ ——
+            用户 2026-10-02 的建议 ✓：「参考 Client，然后来填 macOS」✓）
+```
+
+### ⚠️ 一条**差点漏掉**的 ✗✓
+
+`asc review details-create` **不传 `--demo-account-required false` 时它默认是 `true`** ✗
+⇒ 体检会报 `demoAccountName / demoAccountPassword` 两个字段缺失 ✓ ——
+**而本 App 不注册不登录** ✓ ⇒ 必须显式关掉 ✓：
+
+```bash
+asc review details-update --id <DETAIL_ID> --demo-account-required false
+```
+
+---
+
+## ★★★ 2026-10-02 深夜：**沙箱下三条能力，逐条实测** ✓✓（附判据 ✓）
+
+> ⚠️ 上面那节说「沙箱里没有注入输入的权利」**是推断，不是实测** ✗✓ ——
+> 这一节把它**测了** ✓。**结论有一半被推翻** ✓。
+
+### 怎么测的（**这一步本身就踩了坑** ✓）
+
+```
+❌ 直接跑那个上架包        → AMFI 杀：No matching profile found (Code=-413)
+   （Mac App Store 描述文件【只有被 App Store 装上去才生效】✗，
+     从命令行跑必被杀 ✓ —— 这不是包坏了 ✓）
+✅ 换个【开发签名但同样开沙箱】的副本跑   → 沙箱照常生效 ✓，且能本地起 ✓
+   ⇒ 判据：日志里出现 `AppSandbox request successful` ＋ 容器被建出来 ✓
+```
+
+### 逐条结论 ✓
+
+| # | 能力 | 沙箱下 | 判据（原话 ✓） |
+|---|---|---|---|
+| ① | **屏幕采集** | ✅ **能用** | `屏幕自检：采到的是真画面 ✓（1470×956）` |
+| ② | **输入注入** | ✅ **能用** | `注入自检：光标 (883,816) → 实测 (888,816) → 真能注入 ✓`<br>`输入注入：click=true text=true` |
+| ③ | **终端 / spawn** | ✅ **能用**（单会话 ✓） | GUI 起得来服务进程；`admin → 服务已应答(pid=…)` |
+| ③b | **tmux** | ⚠️ **两边报得不一致** | 服务日志：`tmux 已经装好了，跳过下载` ✗ GUI：`这台机器上没有 tmux` ⇒ **没查完** ✗ |
+
+### ⚠️⚠️ **②差点被我写成"不能用"** ✗✓ —— 一条**stale 判据**的教训 ✓✓
+
+**我第一版写的是** ✗：
+> ② **输入注入** ❌ **不能用** —— `输入注入：click=false text=false（加载 CoreGraphics 失败）`
+
+**而那句话是【修 JNA 之前】测的** ✗✓ —— 那时 JNA 自己被 Gatekeeper 拦着 ✓，
+**什么都加载不了** ✓。我却把 **"JNA 坏了"读成了"沙箱不让注入"** ✗✓。
+
+**修完 `jna.nounpack` 再测同一条** ✓ ⇒ **`click=true text=true`** ✓✓。
+
+#### ⇒ 三条规矩（**比结论本身值钱** ✓）
+
+```
+1. 一条判据**必须连同它当时的版本一起记** ✗✓ ——
+   "在 X 版本上测的"和"现在这个包"是两件事 ✓。
+2. 报错信息里的**因果别自己补** ✗✓ ——
+   "加载 CoreGraphics 失败"说的是【加载】✓，我读成了【沙箱不让用】✗。
+3. **修完东西要把之前的判据【全部重测一遍】** ✗✓ ——
+   尤其是"因为 A 坏了所以 B 也不行"那种连带结论 ✓。
+```
+
+### ⇒ **Mac App Store 版的真实能力**（**更正版** ✓✓）
+
+```
+能：看屏幕 ✓  敲终端 ✓  启停服务 ✓  二维码连接 ✓  看日志 ✓
+    ★ 而且【能操作那台电脑】✓✓ —— 注入实测可用 ✓
+⇒ 【不需要】再去走辅助功能 API（AXUIElement）那条路 ✓
+   （那是我在错误结论下提的方案 ✗ —— 现在没有理由做它 ✓）
+```
+
+### ★★★ 用户一句话点破的一个**真问题** ✓✓（**这轮最值钱的一条** ✓）
+
+> 用户原话：「**啊，你修复不是改源码？那下次开发后打包又不正常？**」
+
+**完全正确** ✗✓ —— 我一开始只把修复打在**产物**上（改 `build/release/AirControl.app` ✓）：
+
+| 修的东西 | 改在哪 | 重新 jpackage 后还在吗 |
+|---|---|---|
+| 沙箱权利 ／ `inherit` | 签名时加（打包步骤 ✓） | ✅ 在 |
+| **Homebrew 依赖闭包** | 打进 `.app` | ❌ **没了** |
+| **`LSMinimumSystemVersion`** | 改**生成出来的** Info.plist | ❌ **没了** |
+| **`jna.nounpack` ／ boot.library.path** | 改**生成出来的** cfg | ❌ **没了** |
+
+⚠️ 而且这三条**站外 `.dmg`/`.zip` 的下载者同样中招** ✗ —— 不只是上架那一条路 ✓。
+
+#### ⇒ 修法：抽成共用脚本，**在【生成 .app 的那一步】修** ✓
+
+```
+scripts/bundle-jdk-deps.sh      ★ 自包含化（**不签名** ✓）：
+                                  ① LSMinimumSystemVersion = 12.0（仅 arm64-only 时）
+                                  ② Homebrew 依赖闭包 → 打进包 ＋ 改写安装路径
+                                  ③ cfg 加 jna.nounpack ＋ `$APPDIR` 指向包内库
+                                  ★ 两个调用方：
+                                    · pack-daemon-jpackage.sh（**源头** ✓ —— dmg/zip 也受益 ✓）
+                                    · fix-mas-app.sh（MAS 那条 ✓）
+```
+
+#### ⚠️ 抽脚本时又踩的两个坑（**都是本仓记过的同类** ✓）
+
+```
+1. `(cd "$T" && unzip … "$JAR")` —— `$JAR` 是 find 出来的【相对路径】✗
+   ⇒ cd 之后解析不到 ⇒ unzip 静默失败 ✓ ⇒ 报「jar 里没找到 libjnidispatch」✗
+   ⚠️ AGENTS.md 里【早就记着同一条】（zip 写回用相对路径那个坑 ✓）——
+      **换个工具、换个脚本，同一个坑照样踩** ✓✓。⇒ 先绝对化再 cd ✓。
+2. cfg 那段写成「已有 jna.nounpack 就跳过」✗ ⇒
+   源 .app 里留着**上一版写的绝对路径** ✓ ⇒ 跳过 ⇒ 旧路径一直生效 ✗✓
+   ⇒ **"幂等"要的是【收敛到正确值】✓，不是"看见就绕开"** ✗✓。
+```
+
+---
+
+## ★★ 2026-10-02：**四个只在【运行时】才现形的 bug** ✓✓（**一个被撤回的提交换来的** ✗✓）
+
+⚠️ **这四个，静态检查一个都拦不住** ✗ ——
+Apple 的自动校验（签名 ✓ 权利 ✓ 架构 ✓）**全过** ✓，单测也全绿 ✓，
+而包**装上一点就闪退** ✗✓。**只有"把沙箱版真的启动一次"才看得见** ✓。
+
+| # | 症状（判据） | 根因 | 修法 |
+|---|---|---|---|
+| ① | 启动即崩，栈顶 `Threads::create_vm → pthread_jit_write_protect_np` | 沙箱不给 JIT 写可执行内存 | 权利加 **`com.apple.security.cs.allow-jit`** |
+| ② | `libfontmanager.dylib: Library not loaded: /opt/homebrew/opt/harfbuzz/…` | **打进包的 JDK 硬链到 10 个 Homebrew 库** ✗（用户机器上没有） | 递归找出闭包 ✓ 拷进包 ✓ `install_name_tool` 改写成 `@loader_path/`（**23 处** ✓） |
+| ③ | `Failed to exec spawn helper: … signal: 5` | `jspawnhelper` 缺继承沙箱的权利 | 它单独签，权利加 **`com.apple.security.inherit`** |
+| ④ | 反复弹「未打开 … jna*.tmp … Apple 无法验证」 | JNA 把原生库**解到临时文件**再加载 ✗ | `-Djna.nounpack=true` ＋ 把 `libjnidispatch` 打进包 ✓ |
+
+### ⚠️⚠️ 三条【顺序】死规矩（**每条都真踩过** ✓✓）
+
+```
+1. 改 Info.plist ／ 加 JVM 参数  【必须】在签名【之前】✗✓
+   踩过：签完又 plutil -replace ⇒ 签名作废 ⇒ Apple 报 "App sandbox not enabled"
+        （而权利明明在 ✓ —— 这句报错【会把你带到错的方向】✗✓）
+2. jspawnhelper 【必须】在签 .app 本体【之前】单独签 ✗✓
+   踩过：签完 .app 再回来改它 ⇒ "a sealed resource is missing or invalid"
+3. 拷进来的 dylib 改过 install_name ⇒ 签名失效 ⇒ 【必须】一起重签 ✗✓
+```
+
+### ⚠️⚠️ 还有一条最容易搞反的 ✗✓
+
+```
+上架包：【要】application-identifier（和描述文件里那个对上 ✓）
+测试副本：【不要】它 —— 受限权利在没有 App Store 上下文时必被 AMFI 杀 ✗
+```
+**我一度为了"本地跑得起来"把它从【上架包】里也去掉了** ✗✓ ⇒ 上传时报
+`90886: the signature … is missing an application identifier` ✓
+**⇒ 别拿"本地跑得起来"当"能上架"** ✓✓。
+
+### ⇒ 两个脚本（**这才是这次的真正产出** ✓✓）
+
+```
+scripts/fix-mas-app.sh        把上面的修复按【正确顺序】全做一遍（含那三条死规矩 ✓）
+scripts/check-mas-package.sh  ★【补上那个缺口】：解包 → 6 项体检 → 【真启动一次】
+                              它【能拦住】①那个闪退包（第 ⑥ 项会报"起来了就死" ✓）
+```
+`pack-mas-pkg.sh` 已经在 ②.5 步调用 `fix-mas-app.sh` ✓（**别再手工按顺序做** ✗）。
+
+

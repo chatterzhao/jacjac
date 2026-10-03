@@ -1,4 +1,7 @@
 import XCTest
+// ⚠️ `UIDevice.current.userInterfaceIdiom` 要用它 ✓（2026-10-02 加 ✓）——
+//   截图坐标**在 iPhone 和 iPad 上不是一套** ✓，得按设备分辨 ✓（见 `ShotCoord` 的注释 ✓）。
+import UIKit
 
 /**
  * iOS Client客户端的 **UI 测试** ✓✓（2026-09-30 加 ✓）。
@@ -58,9 +61,68 @@ final class AirControlUITests: XCTestCase {
         }
 
         app = XCUIApplication()
+        // ⚠️ **截图会话的"启动参数种子"** ✓✓（2026-10-02 加 ✓）——
+        // 见 [seedLaunchArguments] 的说明 ✓。**没有那个文件时它返回空数组** ✓，
+        // 所以**普通跑测试完全不受影响** ✓。
+        app.launchArguments = Self.seedLaunchArguments()
         app.launch()
         // 等 Kuikly 页面把首帧画出来 ✓（自绘 ⇒ 不能用"等元素出现"✗）
         sleep(6)
+    }
+
+    /**
+     * 从 `/tmp/ac-shots-launchargs.json` 读**启动参数** ✓✓（2026-10-02 加 ✓）。
+     *
+     * ## 它解决的是什么 ✗
+     *
+     * 截图要的是**"已经连上"**的状态 ✓ —— 而"连上"需要 `history` ＋ `token:<host>:<port>`
+     * 落进 App 的 `NSUserDefaults` ✓。本来 `scripts/seed-ios-connection.sh` 是往容器里
+     * **直接写 plist** 的 ✓，但这条路在**沙箱里写不进去** ✗（容器在 `~/Library/Developer/
+     * CoreSimulator/…` ✓，在工作区之外 ✓）。
+     *
+     * ## 为什么启动参数等价 ✓
+     *
+     * `NSUserDefaults` 的 **`NSArgumentDomain`** 会把命令行里 `-key value` 形式的参数
+     * **当成默认值读出来** ✓ —— 而 `ConnHistory.ios.kt` 读的正是 `stringForKey` ✓
+     * ⇒ **`-history <串> -token:127.0.0.1:18099 <令牌>` 就是那两行 plist** ✓✓
+     * （实测 ✓：服务端日志当场出现 `/term attach（80x24）` ✓）。
+     *
+     * ⇒ **一个文件都不用动** ✓，也**不用 `simctl shutdown/boot` 那套绕 `cfprefsd`** ✓
+     * （参数域每次启动都是新的 ✓，压根没有缓存问题 ✓）。
+     *
+     * ## ⚠️ 令牌**不进仓库** ✗✓
+     *
+     * 它是**长期有效的凭据** ✓ ⇒ 由外面的脚本写到 `/tmp` ✓（本文件只负责读 ✓）。
+     */
+    private static func seedLaunchArguments() -> [String] {
+        let path = "/tmp/ac-shots-launchargs.json"
+        guard let data = FileManager.default.contents(atPath: path),
+              let args = try? JSONSerialization.jsonObject(with: data) as? [String],
+              !args.isEmpty else { return [] }
+        NSLog("[AirControlUITests] 用启动参数种子（\(args.count) 个 ✓）—— 截图会话 ✓")
+        return args
+    }
+
+    /**
+     * 关掉可能挡在前面的**系统弹窗** ✓（通知权限那种 ✓）。
+     *
+     * ⚠️ 它**不属于 App** ✗（归 SpringBoard ✓）⇒ 得去 SpringBoard 那个应用里找 ✓。
+     * `addUIInterruptionMonitor` 那条路也在 ✓（见 `setUpWithError` ✓），
+     * 但它**不会主动触发** ✗ ⇒ 按坐标点之前**必须先确定框没了** ✓，
+     * 否则那一下会点在弹窗上 ✓（这个坑本仓踩过 ✓）。
+     */
+    private func dismissSystemAlertIfAny() {
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["允许", "好", "OK", "Allow", "允许通知"] {
+            let b = sb.buttons[label]
+            if b.waitForExistence(timeout: 4) {
+                b.tap()
+                NSLog("[AirControlUITests] 关掉系统弹窗：点了「\(label)」✓")
+                sleep(2)
+                return
+            }
+        }
+        NSLog("[AirControlUITests] 没有系统弹窗 ✓")
     }
 
     /// **界面确实画出来了** ✓ —— 自绘界面的基本体检（元素树里什么都看不到是正常的 ✓）。
@@ -918,6 +980,182 @@ final class AirControlUITests: XCTestCase {
         from.press(forDuration: 0.15, thenDragTo: to)
         sleep(2)
         dump("C6-再滚一点（看底部）")
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // App Store 截图会话（2026-10-02 加 ✓）
+    //
+    // 用户定的清单 ✓（原话 ✓）：
+    //   「一张同时显示终端，屏幕，左右布局／一张单独终端／一张单独屏幕／
+    //     一张显示控制界面／其他几个截图没有控制界面／
+    //     连接界面应该是那个显示三种连接方式的界面」
+    // ⇒ 这个测试负责**前四张** ✓（第五张「三种连接方式」另有一张现成的 ✓）。
+    //
+    // ⚠️ **它靠启动参数种子** ✓（见 `seedLaunchArguments` ✓）——
+    //   跑之前先有 `/tmp/ac-shots-launchargs.json` ✗，否则它拍到的是**未连接**的空态 ✓。
+    // ─────────────────────────────────────────────────────────────────────
+
+    /// 控制台里那几个开关的**归一化坐标** ✓。
+    ///
+    /// ⚠️ **全是量出来的** ✗✓（本仓的规矩 ✓：估的会点空 ✓）——
+    /// 量自 `dump("M1-控制面板")` 那张 ✓，换算 = 像素 ÷ (1320, 2868) ✓。
+    /// **布局一改就得重量** ✓。
+    private enum ShotCoord {
+        /// ⚠️⚠️ **iPhone 与 iPad 的坐标【不是一套】** ✗✓（2026-10-02 实测 ✓）——
+        /// 同一套归一化坐标拿到 iPad 上**全部点空** ✓（判据：`S2/S3/S4` 与 `S1` 逐字节相同 ✓）。
+        /// 顶栏尤其明显 ✓：iPad 宽得多，「控制」被推到**更靠右上角** ✓。
+        /// ⇒ **按 idiom 分开写** ✓，两边都标上"量自哪张图" ✓。
+        private static let isPad = UIDevice.current.userInterfaceIdiom == .pad
+
+        /// 顶栏「⋯ 控制」—— **屏幕视图关着**时 ✓。
+        ///
+        /// ⚠️ **它是个会动的按钮** ✗✓：屏幕视图一开，顶栏右边会多出「画面 8fps · 原画」✓
+        /// ⇒ 手机上「控制」会被往左挤 ✓（iPad 上宽度富余，几乎不动 ✓）。
+        static let controlTerminalOnly = isPad
+            ? CGVector(dx: 0.929, dy: 0.048)      // 量自 iPad 2064×2752 那张 ✓
+            : CGVector(dx: 0.842, dy: 0.104)
+        static let controlWithScreen = isPad
+            ? CGVector(dx: 0.929, dy: 0.048)
+            : CGVector(dx: 0.477, dy: 0.104)
+        /// 控制面板「视图」行：**终端** ✓。
+        static let chipTerminal = isPad
+            ? CGVector(dx: 0.073, dy: 0.228)      // 量自 iPad 那张 M1 ✓（2064×2752 ✓）
+            : CGVector(dx: 0.162, dy: 0.320)
+        /// 控制面板「视图」行：**屏幕** ✓。
+        static let chipScreen = isPad
+            ? CGVector(dx: 0.150, dy: 0.228)
+            : CGVector(dx: 0.300, dy: 0.320)
+    }
+
+    /// **只开一次控制面板并把量坐标用的图落盘** ✓✓。
+    ///
+    /// 为什么单独一条 ✗：坐标**只能从图上量** ✓，而"量"和"点"不能在同一次跑里完成 ✓
+    /// ⇒ 先跑这条 ✓、量出 `ShotCoord` ✓、再跑 `testCaptureAppStoreShots` ✓。
+    func testShotsMeasurePanel() throws {
+        dismissSystemAlertIfAny()
+        sleep(4)
+        dump("M0-连上之后（默认：只有终端 ✓）")
+
+        tap(dx: ShotCoord.controlTerminalOnly.dx, dy: ShotCoord.controlTerminalOnly.dy)
+        sleep(3)
+        dump("M1-控制面板（量 chip 坐标就看这张 ✓）")
+    }
+
+    /// **和外面的脚本握一次手** ✓✓（2026-10-02 加 ✓）。
+    ///
+    /// ## 为什么非要它 ✗
+    ///
+    /// 截图里的终端要**有内容** ✓，而内容的灌法只有两条：
+    /// ```
+    /// ① App 连【之前】就把 tmux 屏幕画好   ⇒ ✗ 见下
+    /// ② App 连【之后】再灌                  ⇒ ✓ 用这条
+    /// ```
+    /// ⚠️ **①为什么不行** ✗✓（实测逮到 ✓）：tmux 在**一次 attach 里会把整屏重绘三遍** ✓
+    ///（判据：抓 `/term` 的原始字节 ✓，`READY_MARK` 出现 **3 次** 而 `ESC[2J` 只有 **1 次** ✓ ——
+    ///  后两遍靠**光标定位**重画 ✓，而 App **没有光标寻址** ✗ ⇒ 内容就叠了三份 ✓）。
+    /// ⇒ 连之前就画好的东西**必然重复** ✗。
+    ///
+    /// ②则天然干净 ✓：shell 的 `clear` 发的是 `ESC[H ESC[2J` ✓，
+    /// 而**清屏现在是真的执行** ✓（见 `TerminalBuffer.clearAll` ✓）⇒ 一清一写，只剩一份 ✓。
+    ///
+    /// ## 怎么握 ✓
+    ///
+    /// 写一个 `-need` 文件 ⇒ **轮询等**外面的 `-ready` 文件 ✓。
+    /// ⚠️ 自绘界面**没有元素可等** ✗，而"睡固定秒数"会和外面脚本的构建耗时打架 ✓ ——
+    /// **文件是唯一可靠的同步点** ✓（本仓 `approve` 那个文件用的是同一招 ✓）。
+    private func waitForExternalContent(tag: String, timeoutSeconds: Int = 90) {
+        let need = "/tmp/ac-shots-\(tag)-need"
+        let ready = "/tmp/ac-shots-\(tag)-ready"
+        try? FileManager.default.removeItem(atPath: ready)
+        try? Data().write(to: URL(fileURLWithPath: need))
+        NSLog("[AirControlUITests] 已举手（\(need)）—— 等外面灌内容 ✓")
+        let deadline = Date().addingTimeInterval(TimeInterval(timeoutSeconds))
+        while Date() < deadline {
+            if FileManager.default.fileExists(atPath: ready) { return }
+            usleep(400_000)
+        }
+        NSLog("[AirControlUITests] ⚠️ 等外面灌内容超时（\(tag)）—— 这一张的终端会是空的 ✗")
+    }
+
+    /// **拍 App Store 要的那四张** ✓✓。
+    ///
+    /// 顺序是**顺着默认状态**走的 ✓（少点几下 = 少几个出错的机会 ✓）：
+    /// ```
+    /// ① 默认：showTerminal=true / showScreen=false  ⇒ 【单独终端】✓
+    /// ② 开面板 → 点「屏幕」                          ⇒ 【终端＋屏幕·左右】✓
+    /// ③ 开面板 → 点「终端」（关掉它）                 ⇒ 【单独屏幕】✓
+    /// ④ 开面板                                       ⇒ 【控制界面】✓
+    /// ```
+    /// ⚠️ `stacked` 默认就是 `false` ＝ **左右** ✓ ⇒ 第 ② 张不用另外点「布局」✓。
+    /// ⚠️ 点**任意** chip 都会让面板自己收起 ✓（源码注释："选完就收面板 ✓"✓）⇒ 每一步都得重新开 ✓。
+    func testCaptureAppStoreShots() throws {
+        dismissSystemAlertIfAny()
+        sleep(4)
+
+        // ① 单独终端 —— 先往 tmux 里打点东西，别拍一张空屏 ✗
+        //   ⚠️ **内容必须在这之后才灌** ✗✓（`waitForExternalContent` 里有完整的理由 ✓）：
+        //     tmux attach 时会把整屏重绘三遍 ✓ ⇒ 连之前就画好的东西会叠三份 ✓。
+        //     灌内容的那个脚本是 `scripts/shots-appstore-ios.sh` ✓。
+        sleep(10)                       // 先让三遍重绘彻底走完 ✓
+        waitForExternalContent(tag: "terminal")
+        sleep(3)
+        dump("S1-单独终端")
+
+        // ② 终端 ＋ 屏幕（左右）
+        tap(dx: ShotCoord.controlTerminalOnly.dx, dy: ShotCoord.controlTerminalOnly.dy)
+        sleep(3)
+        tap(dx: ShotCoord.chipScreen.dx, dy: ShotCoord.chipScreen.dy)
+        sleep(12)                       // 等屏幕流挂上来 ＋ 出一帧 ✓
+        dump("S2-终端加屏幕·左右")
+
+        // ③ 单独屏幕（把终端关掉）
+        //   ⚠️ 这里开始要用 `controlWithScreen` ✗✓ —— 屏幕一开，「控制」就被挤到左边了 ✓
+        tap(dx: ShotCoord.controlWithScreen.dx, dy: ShotCoord.controlWithScreen.dy)
+        sleep(3)
+        tap(dx: ShotCoord.chipTerminal.dx, dy: ShotCoord.chipTerminal.dy)
+        sleep(8)
+        dump("S3-单独屏幕")
+
+        // ④ 控制界面（把面板打开，停在这一屏）
+        tap(dx: ShotCoord.controlWithScreen.dx, dy: ShotCoord.controlWithScreen.dy)
+        sleep(3)
+        dump("S4-控制界面")
+
+        XCTAssertEqual(app.state, .runningForeground, "拍完之后应用必须在运行（崩了就是回归 ✗）")
+    }
+
+    /// **拍第 5 张：显示【三种连接方式】的那个界面** ✓✓（用户点名的第 6 条 ✓）。
+    ///
+    /// ## 为什么要单独一条、而且**不播种** ✗✓
+    ///
+    /// 那张界面在**没有连接配置**时才走得到 ✓（空态 ⇒「去设置连接 →」⇒ 面板 ✓，
+    /// 而面板里**默认就是「扫码连接」页签** ✓，三个页签并排 ✓）。
+    /// 播种了就一启动直连进控制台 ✓ ⇒ 压根见不到这一屏 ✗。
+    ///
+    /// ⇒ 所以这里**先 `terminate` 再把 `launchArguments` 清空重跑** ✓ ——
+    /// 启动参数是 `NSArgumentDomain` ✓，**清掉就退回磁盘上那份** ✓（`device_id` 可能留着 ✓，
+    /// 但 `history` 是空的 ✓ ⇒ 仍然是空态 ✓）。
+    ///
+    /// ⚠️ **不点任何输入框** ✗✓ —— 上一轮那张老图（`shot-connect.jpg` ✓）就是栽在这儿：
+    /// 键盘弹起来把下半屏挡住了 ✓，整张图不能用于上架 ✓。
+    func testCaptureConnectSheet() throws {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        sleep(8)
+        dump("N0-空态（还没有任何连接配置 ✓）")
+
+        // 「去设置连接 →」 —— 坐标量自上面那张，也在 `testOpenPairingSheet` 里用过 ✓
+        tap(dx: 0.5, dy: 0.583)
+        sleep(5)
+        dump("N1-三种连接方式（★ 要的就是这张 ✓）")
+
+        // 换个页签再来一张：三种方式各自长什么样 ✓（用户那句"三种连接方式"指的是**这一排** ✓）
+        tap(dx: 0.343, dy: 0.258)          // 「IP 连接」
+        sleep(3)
+        dump("N2-IP连接页签")
+
+        XCTAssertEqual(app.state, .runningForeground, "拍完之后应用必须在运行（崩了就是回归 ✗）")
     }
 
 }
