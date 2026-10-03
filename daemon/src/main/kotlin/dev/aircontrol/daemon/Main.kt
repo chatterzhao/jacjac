@@ -4719,8 +4719,11 @@ fun main(args: Array<String>) {
         InputStateFile.write(inputFile, initial)
         val initialAllOk = initial.allOk
         var restarted = false
+        // ⚠️ 这一轮用户点过「重新检测」吗 ✓（点了就该绕过缓存真抓一次 ✓）
+        var didRecheck = false
         Thread {
             while (true) {
+                didRecheck = false
                 Thread.sleep(2_000)
                 // ⚠️ **「重新检测」的信令** ✓✓（2026-09-26 加）：窗口点按钮 = 在这里放一个
                 // `recheck` 文件 ✓ —— 服务每一轮（2 秒 ✓）看一眼，看到就**当场重跑注入自检** ✓
@@ -4730,10 +4733,13 @@ fun main(args: Array<String>) {
                     if (f.exists()) {
                         f.delete()
                         server.recheckInput()
+                        // ⚠️ 用户点了「重新检测」⇒ 【必须真抓一帧】✗✓（他就是在问"现在到底行不行"✓）
+                        //   —— 这正是缓存唯一该被绕过的时刻 ✓（2026-10-03 ✓）
+                        didRecheck = true
                         println("[daemon] 收到「重新检测」✓ —— 已重跑注入自检并重写能力位 ✓")
                     }
                 }
-                val now = inputStateSnapshot(server)
+                val now = inputStateSnapshot(server, forceProbe = didRecheck)
                 InputStateFile.write(inputFile, now)
                 if (PermissionWatch.shouldRestart(initialAllOk, restarted, now.allOk)) {
                     restarted = true
@@ -4775,7 +4781,86 @@ fun main(args: Array<String>) {
  *（用户看到两个版本的同一件事，就不知道该信哪个 ✓）。
  */
 /** 把Server服务端当前的能力位翻成一个快照 ✓（服务写文件用 ✓；窗口只读不写 ✓）。 */
-private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState {
+/**
+ * **真抓一帧**（＋查"整屏同色"）—— 判据与 `Capturers.select` 内部那条**完全一致** ✓（不另立一套 ✗）。
+ *
+ * ⚠️ **它很贵** ✗✓（建/抓/关一个采集器 ✓）⇒ 调用方**必须**走 [macScreenProbeCached] 的缓存 ✓，
+ *   别每轮直接调它 ✗（那样实测吃到 22% CPU ✓）。
+ *
+ * ⚠️ **为什么不干脆只信 preflight** ✗✓（那是更早修过的病 ✓）：
+ *   ① preflight 的结果**被 macOS 按进程缓存** ✓ ⇒ 用户刚在系统设置里打开，问它**还是旧答案** ✗；
+ *   ② 它答不了"**这个进程**到底拿不拿得到画面" ✗（授权可能算在启动它的那个 App 上 ✓）；
+ *   ③ 没权限时采集**不抛异常** ✗ ⇒ 降级到 AWT Robot ⇒ **一张整屏同色的图** ✓
+ *      ⇒ 只看"抓成功了吗"会把**黑屏报成 ✅** ✗（2026-09-25 在 Windows 上修过同一个病 ✓）。
+ */
+private fun macScreenProbeNow(): Pair<Boolean, String> = runCatching {
+        runCatching {
+            val sel = dev.aircontrol.daemon.screen.Capturers.select(320)
+            try {
+                val pixels = sel.capturer.capture()
+                if (dev.aircontrol.daemon.screen.Capturers.isUniform(pixels)) {
+                    // ⚠️ 同色**不等于**一定没权限 ✓（也可能真是一张空桌面 ✓）—— 所以话要说得像人话 ✓，
+                    //    不能一口咬定"你没授权" ✗（那正是用户抱怨过的"照着提示去开，发现早开好了"✓）。
+                    false to (
+                        "**抓得到画面，但整屏是一个颜色** —— 多半是**屏幕录制权限**没真的生效 ✓" +
+                            "（也可能桌面本来就是空的 ✓）。macOS 把这条授权算在**启动Server服务端的那个 App** 上" +
+                            "（比如「终端」或 VS Code ✓）—— 去 系统设置 → 隐私与安全性 → **屏幕录制** 里" +
+                            "**给那个 App 打勾** ✓；给完要**退出再启动**（已经跑着的进程拿不到新给的权限 ✓）。"
+                        )
+                } else {
+                    true to (
+                        "**画面真的能看到** ✓（已试抓一帧 ✓）。" +
+                            "⚠️ 系统设置里「AirControl」那条**可能是关的** ✓ —— 这**不代表**用不了 ✓：" +
+                            "macOS 把这条授权算在**启动Server服务端的那个 App** 上（终端 / VS Code ✓）。"
+                        )
+                }
+            } finally {
+                runCatching { sel.capturer.close() }
+            }
+        }.getOrElse { e ->
+            false to (
+                "**抓不到画面**：${e.message ?: e::class.simpleName}。" +
+                    "macOS 上两种采集后端都要「屏幕录制」权限 —— 去 系统设置 → 隐私与安全性 → 屏幕录制 里放行 ✓" +
+                    "（授权算在**启动Server服务端的那个 App** 上 ✓，给完要**退出再启动** ✓）。"
+                )
+        }
+}.getOrElse { e ->
+    false to (
+        "**抓不到画面**：${e.message ?: e::class.simpleName}。" +
+            "macOS 上两种采集后端都要「屏幕录制」权限 —— 去 系统设置 → 隐私与安全性 → 屏幕录制 里放行 ✓" +
+            "（授权算在**启动Server服务端的那个 App** 上 ✓，给完要**退出再启动** ✓）。"
+    )
+}
+
+/** 真抓结果的缓存 ✓（见 [macScreenProbeNow] 的 KDoc：不缓存就 22% CPU ✓）。 */
+private var screenProbeCache: Pair<Boolean, String>? = null
+private var screenProbeAtMs: Long = 0L
+
+/** 缓存多久算过期 ✓ —— 权限一天也不会变几次 ✓，而用户随时可以点「重新检测」✓。 */
+private const val SCREEN_PROBE_TTL_MS = 60_000L
+
+/** **常态走缓存** ✓；`forceProbe`（＝用户点了「重新检测」✓）或过期才真抓 ✓。 */
+private fun macScreenProbeCached(forceProbe: Boolean): Pair<Boolean, String> {
+    val fresh = screenProbeCache != null &&
+        System.currentTimeMillis() - screenProbeAtMs < SCREEN_PROBE_TTL_MS
+    if (!forceProbe && fresh) return screenProbeCache!!
+    val now = macScreenProbeNow()
+    screenProbeCache = now
+    screenProbeAtMs = System.currentTimeMillis()
+    return now
+}
+
+private fun inputStateSnapshot(
+    server: DaemonServer,
+    /**
+     * **要不要【真抓一帧】** ✗✓（2026-10-03 加 ✓✓ —— 就是为省电 ✓）。
+     *
+     * ⚠️ 这个函数被 `permission-watch` **每 2 秒**调一次 ✓，而 macOS 那支【真抓一帧】很贵 ✓
+     * ⇒ 不缓存的话实测**空闲平均 22.3% CPU** ✓✓（见 [macScreenProbeCached] 的 KDoc ✓）。
+     * ⇒ 常态传 false（走缓存 ✓）；**用户点「重新检测」**（`recheck` ✓）时传 true ✓。
+     */
+    forceProbe: Boolean = false,
+): InputStateFile.InputState {
 
     val (click, text) = server.inputCapabilities()
     // ⚠️ **「屏幕录制」和「辅助功能」不是同一个权限** ✗✓（2026-09-25 加，用户实测反馈 ✓）：
@@ -4816,37 +4901,19 @@ private fun inputStateSnapshot(server: DaemonServer): InputStateFile.InputState 
     // `Capturers.select(320)` **自己就会真抓一帧** ✓（抓不动直接抛 ✓）；这里再抓一帧专门查同色 ✓。
     // 顺带把**理由**也一并带出来 ✓，界面上那一行就能说人话 ✓。
     val osName = System.getProperty("os.name").orEmpty()
+    // ⚠️⚠️ **真抓一帧的结果【缓存】** ✗✓（2026-10-03 修 ✓✓ —— **实测 22% CPU** 就是没缓存 ✓）
+    //
+    // 这个函数被 `permission-watch` 线程**每 2 秒**调一次 ✓，而下面那个 `macScreenProbeNow()`
+    // 会**真抓一帧**（建一个 ScreenCaptureKit 采集器 ✓）⇒ 每 2 秒建/抓/关一次 ✗ ⇒
+    // **30 次/分 ⇒ 43 200 次/天** ⇒ 实测**空闲平均 22.3% CPU** ✓✓（17m47s ÷ 79m40s ✓，
+    // 而且**一台设备都没连** ✓）。
+    //
+    // ⇒ 现在：**常态走缓存** ✓；只有【窗口点了「重新检测」】（`recheck` ✓ ⇒ `forceProbe=true`）
+    //   或缓存过期才真抓 ✓✓。
+    // ⚠️ 缓存【必须】留着 ✗✓：直接改成"永不真抓"会退回那个已经修过的病 ——
+    //   preflight 被 macOS 按进程缓存 ✗ ⇒ 用户刚开的权限问不出来 ✓。
     val macScreenProbe: Pair<Boolean, String>? = if (osName.startsWith("Mac")) {
-        runCatching {
-            val sel = dev.aircontrol.daemon.screen.Capturers.select(320)
-            try {
-                val pixels = sel.capturer.capture()
-                if (dev.aircontrol.daemon.screen.Capturers.isUniform(pixels)) {
-                    // ⚠️ 同色**不等于**一定没权限 ✓（也可能真是一张空桌面 ✓）—— 所以话要说得像人话 ✓，
-                    //    不能一口咬定"你没授权" ✗（那正是用户抱怨过的"照着提示去开，发现早开好了"✓）。
-                    false to (
-                        "**抓得到画面，但整屏是一个颜色** —— 多半是**屏幕录制权限**没真的生效 ✓" +
-                            "（也可能桌面本来就是空的 ✓）。macOS 把这条授权算在**启动Server服务端的那个 App** 上" +
-                            "（比如「终端」或 VS Code ✓）—— 去 系统设置 → 隐私与安全性 → **屏幕录制** 里" +
-                            "**给那个 App 打勾** ✓；给完要**退出再启动**（已经跑着的进程拿不到新给的权限 ✓）。"
-                        )
-                } else {
-                    true to (
-                        "**画面真的能看到** ✓（已试抓一帧 ✓）。" +
-                            "⚠️ 系统设置里「AirControl」那条**可能是关的** ✓ —— 这**不代表**用不了 ✓：" +
-                            "macOS 把这条授权算在**启动Server服务端的那个 App** 上（终端 / VS Code ✓）。"
-                        )
-                }
-            } finally {
-                runCatching { sel.capturer.close() }
-            }
-        }.getOrElse { e ->
-            false to (
-                "**抓不到画面**：${e.message ?: e::class.simpleName}。" +
-                    "macOS 上两种采集后端都要「屏幕录制」权限 —— 去 系统设置 → 隐私与安全性 → 屏幕录制 里放行 ✓" +
-                    "（授权算在**启动Server服务端的那个 App** 上 ✓，给完要**退出再启动** ✓）。"
-                )
-        }
+        macScreenProbeCached(forceProbe)
     } else {
         null
     }
