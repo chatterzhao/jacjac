@@ -4576,7 +4576,7 @@ fun main(args: Array<String>) {
             //     ② 桌面窗口「应用管理」里那个安装按钮 ✓（见 `docs/app-management.md` ✓）。
             //   ⚠️ 想恢复"启动就自动装"：**显式**设 `AIRCONTROL_AUTO_INSTALL_DEPS=1` ✓
             //     —— 显式，而不是静默 ✗（本仓那条"默认不许有副作用" ✓）。
-            if (System.getenv("AIRCONTROL_AUTO_INSTALL_DEPS") == "1") {
+            if (shouldAutoInstallDeps(System.getenv("AIRCONTROL_AUTO_INSTALL_DEPS"))) {
                 println("[daemon] ⚠️ 显式开了 AIRCONTROL_AUTO_INSTALL_DEPS=1 ⇒ 后台自动安装（旧行为 ✓）")
                 Thread({
                     runCatching { dev.aircontrol.daemon.setup.DepsCli.install() }
@@ -5258,3 +5258,24 @@ internal class CaptureState {
         return healed
     }
 }
+
+
+/**
+ * **启动时该不该【自动装】缺的三方件？** —— 纯函数 ✓，能单测 ✓（2026-10-03 加 ✓）。
+ *
+ * ## 判据只有一条 ✓：环境变量**显式**等于 `1` ✓
+ *
+ * ```
+ *   没设            ⇒ false（**只提示，不装** ✓ —— 用户 2026-10-03 的新要求 ✓）
+ *   设成别的值      ⇒ false（**别拿"设了"当"开了"** ✗ —— 本仓踩过这类"看着像开了" ✓）
+ *   "1"             ⇒ true （**显式**要旧行为 ✓，而且调用点会**打一行说明** ✓）
+ * ```
+ *
+ * ## 为什么要单独拎出来 ✗✓
+ *
+ * 这条判断原本**埋在服务进程的启动路径里** ✓ —— 而现有测试跑的是同进程的 `DaemonServer` ✓，
+ * **根本不走那条 CLI 路径** ✗ ⇒ 改动**一点覆盖都没有** ✓（我自己在提交里标了「待复核」✓）。
+ * 拎成纯函数之后，至少"**默认不装**"这个**决定**被钉住了 ✓ ——
+ * ⚠️ 但要如实说清它**钉的是判断** ✗，**不是"启动路径真的没去装"** ✓（那要另写端到端用例 ✓）。
+ */
+internal fun shouldAutoInstallDeps(env: String?): Boolean = env == "1"
