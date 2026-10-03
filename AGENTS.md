@@ -91,6 +91,18 @@ dist/public-repo/CHANGELOG.md              ← App「检查更新」唯一能看
 - **别用正则跨行匹配 Kotlin**：它的 `=` 和值**可能分两行**。
 - **插代码前先 `repr()` 看原文**：按「层次推断」缩进，**十次错八次**。
 - **别把子命令的错误重定向到 `/dev/null`**：你会看不到它为什么失败。
+- ⚠️ **改 `app/` 那套构建，必须带 `ANDROID_HOME`** ✗✓（2026-10-03 实测踩到 ✓，连栽两轮 ✓）：
+  少了它，gradle 报的是 **`SDK location not found … ANDROID_HOME`** ✓ ——
+  **看着像代码错，其实是环境** ✗✓（我为此白追了一个"幻影 bug"两轮 ✓）。
+  `scripts/check-all.sh` **自己会 export** ✓（它横幅里就写着 `ANDROID_HOME=…` ✓）
+  ⇒ **手工编译时照抄它那条** ✓。
+- ⚠️ **"邻近模块的绿"≠"你要改的模块编译过"** ✗✓（2026-10-03 踩到 ✓）：
+  `app/shared` 属 **`:shared`** ✓，而**根工程只有 `:daemon` / `:client` / `:term`** ✗
+  ⇒ `./gradlew :client:test` 过了**一点也不代表** `:shared` 编得过 ✓；
+  在**根目录**点 `:shared:…` 更会得到 `Cannot locate tasks … not found in root project` ✗。
+  ⇒ **`app/` 那套要进目录跑** ✓ —— 仓里早就写着：`scripts/adb-install.sh:28`
+  「`(cd app && ./gradlew …)`」✓。
+  ⚠️ **教训**：判据要落在**你真正改的那个模块**上 ✓ —— 这条让我连着三轮误判 ✗✓。
 - ⚠️ **用 Python 改仓库里的文件时，必须保住行尾** ✗✓（2026-10-03 实测踩到 ✓）：
   这些文件是 **CRLF** ✓，而 `Path.read_text()` **会把行尾规范化成 LF** ✗、
   `Path.write_text()` 再原样写回 **LF** ✗ ⇒ **整份文件被翻** ✓ ——
