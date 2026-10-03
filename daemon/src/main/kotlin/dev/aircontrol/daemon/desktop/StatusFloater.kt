@@ -174,9 +174,35 @@ object StatusFloater {
             setLocation(Point(scr.x + scr.width - width - 24, scr.y + scr.height - height - 48))
         }
         // 点它 = 打开服务端桌面 ✓（✕ 那个标签自己消费掉点击 ✓，不会走到这儿 ✓）
-        box.addMouseListener(object : MouseAdapter() {
+        //
+        // ⚠️ **挂在【窗口】和【box】两处** ✓（2026-10-03 加 ✓）
+        //
+        // 理由只有一条 ✓：`box` 里装着三个**子组件**（`badge` / `hint` / `close` ✓），
+        // 它们**铺满整块可见区** ✓ ⇒ 鼠标落在**子组件**上时，事件先到子组件 ✓，
+        // **`box` 只在"点到它自己没被盖住的地方"时才收到** ✗。
+        // 而 `JWindow` 是最外层 ✓ ⇒ 挂它身上，**点在哪个子组件上都能兜住** ✓。
+        // `close` 自己那个监听器**照旧先吃掉** ✓ ⇒ 点 ✕ 仍是"问要不要停服务" ✓，不会误开桌面 ✓。
+        //
+        // ⚠️⚠️ **这一笔【不是】任何 bug 的修复** ✗✓ —— 别把它当"修好了什么" ✓
+        //
+        // 2026-10-03 我一度断言"点浮窗没反应、`onOpenDesktop` 压根没被调到" ✗✓，
+        // 还写进了提交里 ✓。**那个结论是错的** ✗✗ —— 错在**我的验证手段** ✗：
+        // ```
+        //   我用的自动化点击返回的是 "pressed the background element via AX" ✓
+        //   ⇒ 那是一次【辅助功能动作】✗，不是鼠标事件 ✓
+        //   ⇒ Swing 的无边框 JWindow 根本不响应它 ✓ ⇒ 当然"点不动" ✗
+        //   而换成真的 CGEvent 点下去 ⇒ 桌面窗口【立刻正常打开】✓✓（截图为证 ✓）
+        // ```
+        // ⇒ **原代码本来是对的** ✓；这一笔只是**让它更稳** ✓。
+        // ⇒ 教训（本仓同族的那条）✗✓：
+        //   **"我的工具没做到" ≠ "代码没做到"** ✗✓ ——
+        //   下结论前先问一句"**这个判据本身可靠吗**" ✓（同 AGENTS.md §2 那条 ✓）。
+        val openDesktop = object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) = onOpenDesktop()
-        })
+        }
+        win.addMouseListener(openDesktop)
+        box.addMouseListener(openDesktop)
+        win.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         box.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         win.isVisible = true
         return Floater(win, badge)
