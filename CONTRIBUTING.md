@@ -174,24 +174,33 @@ rmdir /S /Q D:\aircontroltest
 ```
 main                <- 只放已发布的里程碑。只有 release/* 和 hotfix/* 合进来。
   ^
-develop             <- 日常集成分支。两条平台线往这里合。
+develop             <- 日常集成分支。各条线（feat/* fix/* line/* hotfix/*）往这里合。
   ^
-line/macos-linux    <- 这台 Mac 长期干活的那条线（必须含 develop 的一切）
-line/windows        <- 那台 Windows 长期干活的那条线（同上）
-  ^
-feat/<主题>          <- 短期分支，用完即删（这才是 gitflow 的 feature/*）
+line/macos-linux    <- 这台 Mac 的【打包/验证线】：必须含 develop 的一切
+line/windows        <- 那台 Windows 的【打包/验证线】（同上）
+  ^                    ⚠️ **只收合入，不接受直接提交** ✗（2026-10-03 用户定的）
+feat/<主题>          <- 从这里开始干活：**从 develop 拉**，用完即删（gitflow 的 feature/*）
 fix/<主题>  diag/<主题>
 ```
 
 | 分支 | 谁在上面干活 | 生命周期 | 谁能合进来 |
 |---|---|---|---|
 | `main` | 没人开发 | 永久 | 只有 `release/*`、`hotfix/*` |
-| `develop` | 没人直接开发（只接受合入） | 永久 | 两条平台线、`feat/*`、`hotfix/*` |
-| `line/macos-linux` | 这台 Mac | 长期 | 它自己的 `feat/*`、`fix/*` |
-| `line/windows` | 那台 Windows | 长期 | 同上 |
+| `develop` | 没人直接开发（只接受合入） | 永久 | 各条线：`line/*`、`feat/*`、`fix/*`、`hotfix/*` |
+| `line/macos-linux` | **没人直接开发（只收合入）** ✗ | 长期 | 它的 `feat/*`、`fix/*`（＋ `develop` 的快进） |
+| `line/windows` | **没人直接开发（只收合入）** ✗ | 长期 | 同上 |
 | `release/<x.y>` | 冻结期只修 bug | 发完就删 | 只有修复 |
 | `feat/*`、`fix/*`、`diag/*` | 一个人一件事 | **用完即删** | —— |
 | `hotfix/<主题>` | 线上急修 | 发完就删 | —— |
+
+> ⚠️ **`line/*` 为什么不许直接提** ✗✓（2026-10-03 用户原话：「**line 不接受提交**」✓）：
+> 它是**跑真机、打各平台包**的那条线 ✓ ⇒ 它上面每一笔都得能回答"**这是从哪条线、为什么进来的**" ✓。
+> 直接在它上面改 ✗ ⇒ 那笔改动**没有对应的 feat/fix** ✓ ⇒ 出了事无从回溯 ✓。
+> ⇒ 一条活的标准走法 ✓：`feat/xx` 或 `fix/xx`（从 `develop` 拉）
+>   →（合进）→ `line/xx`（在各自那台机器上打包/跑 ✗）
+>   →（通过后）→ `develop`（**谁合见下面 ④ 那条拍板** ✓）
+>   → 别的线再从 `develop` 拉新的合进自己 ✓。
+> ⚠️ **合并提交照样放行** ✓（钩子只拦"直接提交"✗）—— 否则这条线就永远收不到东西了 ✗。
 
 **里程碑长什么样**：`develop` 攒够一批 -> 切 `release/0.2` -> 冻结期只进修复、
 rc 从它打 -> 验完合回 `main` 和 `develop`，在 `main` 上打 tag -> 发完删掉
@@ -203,10 +212,12 @@ rc 从它打 -> 验完合回 `main` 和 `develop`，在 `main` 上打 tag -> 发
 #### 日常五步（每一步都有强制手段）
 
 ```
-① 开发        在自己那条平台线（或它的 worktree）上干活
-                git worktree add ../AirControl-dev line/macos-linux
-               小改动可以直接在这条线上；一件事值得单独一条线时，
-               切 feat/<主题>，做完合回平台线并删掉它。
+① 开发        **从 `develop` 拉一条短分支干活**（`line/*` 只收合入 ✗ —— 别在它上面直接提）
+               git fetch origin --prune
+               git switch -c feat/<主题> origin/develop      # 或 fix/<主题>
+               做完合进自己那条平台线，在**那台机器上打包/跑**：
+               git switch line/windows && git merge --no-ff feat/<主题>
+               验完删掉短分支（`feat/*` 用完即删 ✓）
 
 ② 提交        小步、能独立解释。信息用 Conventional Commits + 中文正文，
                正文说清「为什么」（见 §3.2）。

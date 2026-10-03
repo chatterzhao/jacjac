@@ -6,15 +6,25 @@
 
 ```
 main                  只放已发布的里程碑；只有 release/* 和 hotfix/* 合进来
-develop               日常集成分支；两条平台线往这里合
-line/macos-linux      这台 Mac（macOS / Linux / 前端 / App）—— 长期存在
-line/windows          那台 Windows —— 长期存在
-feat/* fix/* diag/*   短期分支，用完即删
+develop               日常集成分支；各条线（feat/* fix/* line/* hotfix/*）往这里合
+line/macos-linux      这台 Mac 的【打包/验证线】—— 长期存在，**只收合入** ✗
+line/windows          那台 Windows 的【打包/验证线】—— 同上，**只收合入** ✗
+feat/* fix/* diag/*   短期分支，**从 develop 拉**，用完即删
 ```
 
-**日常五步**：① 在自己那条线上开发 → ② 小步提交（正文说「为什么」）→
+⚠️ **`line/*` 不接受直接提交** ✗✓（2026-10-03 用户定的，钩子 `pre-commit` 会拦 ✓；
+**合并提交照样放行** ✓）。一条活的标准走法 ✓：
+
+```
+feat/xx 或 fix/xx（从 develop 拉）→（合进）→ line/xx（在那台机器上打包/跑）
+                                  →（通过后）→ develop → 别的线再从 develop 拉
+```
+
+**日常五步**：① **从 `develop` 拉一条 `feat/*` / `fix/*` 干活**（别在 `line/*` 上直接开发 ✗）
+→ ② 小步提交（正文说「为什么」）→
 ③ **push 前先 `git merge develop` 把冲突在自己这边解完** →
-④ `git merge --ff-only` **合进 `develop`**（**不是 main** —— main 只在发版时动）→
+④ 做完**合进自己那条 `line/*`**，在那台机器上验；`git merge --ff-only` **合进 `develop`**
+（**不是 main** —— main 只在发版时动；**谁合见 [CONTRIBUTING.md §3.1](CONTRIBUTING.md) ④**）→
 ⑤ **先推 GitHub，后推 Gitee**。
 
 **发版（里程碑）**：`develop` 攒够 → 切 `release/<x.y>` → 冻结期只修 → rc 装机验 →

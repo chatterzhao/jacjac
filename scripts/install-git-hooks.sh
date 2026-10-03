@@ -200,24 +200,30 @@ set -uo pipefail
 [ "${AIRCONTROL_ALLOW_DIRECT_COMMIT:-0}" = "1" ] && exit 0
 
 branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
-# ⚠️⚠️ **只有这两条线不能直接提** ✗✓（2026-10-03 按文档校正 ✓✓）
+# ⚠️⚠️ **这三类线不能直接提** ✗✓（2026-10-03 按用户定的模型校正 ✓✓）
 #
-# 判据只有一处权威 ✓：`CONTRIBUTING.md:187-193` 那张表。
+# 判据只有一处权威 ✓：`CONTRIBUTING.md` §3.1 那张表。
 # ```
-#   main          没人开发         只收 release/*、hotfix/*   ⇒ ❌ 不能直接提
-#   develop       没人直接开发     只接受合入                  ⇒ ❌ 不能直接提
-#   line/*        这台机器干活的地儿                            ⇒ ✅ 开发就在这儿
-#   release/<x.y> 【冻结期只修 bug】                           ⇒ ✅ 能提（只修 bug）
-#   feat/* fix/* diag/*                                        ⇒ ✅ 能提
-#   hotfix/<主题>  【线上急修】                                 ⇒ ✅ 能提
+#   main          只收 release/*、hotfix/*                  ⇒ ❌ 不能直接提
+#   develop       只收各线的合入（集成主线）                 ⇒ ❌ 不能直接提
+#   line/*        **只收合入**（每台机器的打包/验证线）✗✓    ⇒ ❌ 不能直接提
+#   release/<x.y> 【冻结期只修 bug】                        ⇒ ✅ 能提（只修 bug）
+#   feat/* fix/* diag/* ／ hotfix/*                         ⇒ ✅ 能提
 # ```
-# ⚠️ **这里原来还拦着 `release/*`** ✗✓ —— 而文档明写它「**冻结期只修 bug**」✓
+# ⚠️ **`line/*` 这一条是用户 2026-10-03 定的** ✗✓（原话：**「line 不接受提交」** ✓）：
+#   干活走 `feat/xx` / `fix/xx` ✓ ⇒ 合进 `line/xx` ✓ ⇒ **在各自那台机器上打包/跑** ✓
+#   ⇒ 通过之后再合进 `develop` ✓；**别的线一律从 `develop` 拉新的、合进自己再推** ✓。
+#   ⇒ 所以 `line/*` 与 `develop` 同类：**只收合入** ✓
+#     —— ⚠️ **合并提交照样放行** ✓（下面那两行 `MERGE_HEAD` / `REBASE_HEAD` ✓），
+#        它拦的**只是"直接开发"** ✗。
+#
+# ⚠️ **这里曾经拦着 `release/*`** ✗✓ —— 而文档明写它「**冻结期只修 bug**」✓
 #   ⇒ **"修"本来就是允许的** ✗ ⇒ 那条把**正当的活**也拦了 ✓
 #   ⇒ 结果只会逼人天天用 `AIRCONTROL_ALLOW_DIRECT_COMMIT=1` ✓ ⇒ **闸就废了** ✗✓
 #   （本仓那条「一条永远红的守卫 = 大家学会忽略它」的同族 ✓）。
 case "$branch" in
-    main|develop) ;;
-    *) exit 0 ;;   # 平台线／release／特性线：都是干活的线 ✓
+    main|develop|line/*) ;;
+    *) exit 0 ;;   # release／feat／fix／hotfix：都是干活的线 ✓
 esac
 
 # ⚠️ **合并提交放行** ✓ —— `git merge` 会走这条路 ✓（`MERGE_HEAD` 存在就是合并 ✓）。
@@ -228,22 +234,25 @@ cat >&2 <<MSG
 
 ⚠️  你正站在【${branch}】上，而这是一次【直接提交】✗。
 
-    ⚠️ **这两条线【只收别人合进来的】，没人在这儿直接开发** ✗：
+    ⚠️ **这几条线【只收合入】，不在这儿直接开发** ✗：
 
-      main        ⟵ 只收 release/* 和 hotfix/*  的合入
-      develop     ⟵ 只收 line/*（两条平台线）、feat/*、hotfix/* 的合入
+      main        ⟵ 只收 release/* 和 hotfix/* 的合入
+      develop     ⟵ 集成主线：只收各线（feat/* fix/* line/* hotfix/*）的合入
+      line/*      ⟵ **每台机器的打包/验证线：也只收合入** ✗（2026-10-03 用户定的 ✓）
 
     ✅ **能直接提交的是这些**（照着找你现在该待的那条 ✓）：
-      line/macos-linux   这台 Mac 长期干活的线        ← 你现在该切到这儿 ✓
-      line/windows       那台 Windows 长期干活的线
+      feat/<主题>        从这里开始干活 —— **从 develop 拉**（`git switch -c feat/xx origin/develop`）
+      fix/<主题>         修问题走它 ✓（同上，从 develop 拉）
       release/<x.y>      发版冻结期【只修 bug】
-      feat/<主题>        一件事一条线，用完即删
-      fix/<主题>         同上
       hotfix/<主题>      线上急修
 
+    ⇒ **一条标准的活是怎么走完的** ✓：
+        feat/xx 或 fix/xx  →（合进）→ line/xx（在各自平台打包/跑）
+                           →（通过后）→ develop        ← 别的线再从 develop 拉
+
     ⇒ 先切到干活那条线：
-        git checkout line/macos-linux
-    ⇒ 如果你【确实知道自己在做什么】（比如改文档 ✓）：
+        git switch -c fix/<主题> origin/develop
+    ⇒ 如果你【确实知道自己在做什么】（比如只改一行文档 ✓）：
         AIRCONTROL_ALLOW_DIRECT_COMMIT=1 git commit …
 
     ⚠️ 别用 --no-verify ✗ —— 那会把 pre-push 那道网【一起绕掉】✗。
