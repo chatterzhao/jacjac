@@ -182,20 +182,31 @@ else
     #   变量未绑定 ⇒ 报错 ⇒ 却照样打印「✅ 没有跑飞的」✗✓（假绿 ✓）。
     #   ⇒ 本笔之后：① 按**真的能匹配到真进程**的判据筛 ✓
     #                ② **筛不出来就报红** ✗✓（"没核成 != 没问题" ✓）。
-    CAND="$(printf '%s\n' "$PS_ALL" \
-        | grep -a -- "dev\.aircontrol\.daemon\.MainKt" \
-        | grep -av -- "kill-stray-daemons" \
-        | grep -av -- "grep" \
-        | while IFS= read -r line; do
-        # ⚠️ 切词要用 `read` ✓，**别用 `set -- $line`** ✗✓：后者会做**通配展开** ✓ ——
-        #   而命令行里**真的会有 `*`** ✓（实测：闸自己那条就是 `--tests *ProtocolMirrorTest` ✓）
-        #   ⇒ 展开之后那一段会变成当前目录的文件名 ✓（本仓踩过"静默变样"的坑不止一次 ✓）。
-        read -r p c e cmd <<<"$line"
-        case "$cmd" in
-            *aircontrol*|*AirControl*|*dev.aircontrol*|*daemon/build/install*|*":daemon:run"*)
-                echo "${p}|${c}|${e}|Server服务端的界面进程（-Dapple.awt.UI ✓）|${cmd}" ;;
-        esac
-    done)"
+    # ⚠️⚠️ **判据一条 ＋ 解析交给 awk** ✗✓（2026-10-03 重写 ✓✓）
+    #
+    # ## 为什么要重写（前四次都失败 ✗✓）
+    #
+    # 原来这条用的是 `printf | grep | while read | case | echo` 那一串 ✗ ——
+    # 而它坏在**四处**：① 判据筛的 `-Dapple.awt.UI` 根本不在命令行上 ✗
+    # ② `read` 遇空行返回非 0 ⇒ `set -u` 下变量不赋值 ⇒ unbound ✗
+    # ③ `ps` 行字段不足时只设前面几个 ⇒ 照样 unbound ✗
+    # ④ 而收尾**无论成没成**都打印「✅ 没有跑飞的」✗ ⇒ 假绿 ✓✓
+    #
+    # ⇒ 我改了四次，**每次都把报错赶到下一行** ✓ —— 说明那段控制流本身就绕 ✓。
+    # ⇒ 正解不是再改一次 ✗，而是**换掉解析方式** ✓：让 `awk` 一个人干完 ✓，
+    #   没有 `while` / `read` / `case` ⇒ 上面那四个坑**一个都不存在** ✓✓。
+    #
+    # ## 判据（**只有一条** ✓ —— 本仓那条「同一个问题只能有一份判据」✓）
+    #
+    # 认**主类** `dev.aircontrol.daemon.MainKt` ✓（Windows 那条分支早就是这条 ✓）。
+    # ⚠️ **不认** `:daemon:run` ✗（那是 gradle 命令行上的字 ⇒ 会把人家正在跑的构建算进来 ✓）。
+    # ⚠️ **排掉工具自己那次调用** ✗✓（`ps` 里看得见它自己的命令行 ✓）。
+    CAND="$(printf '%s\n' "$PS_ALL" | awk '
+        $0 ~ /dev\.aircontrol\.daemon\.MainKt/ &&
+        $0 !~ /kill-stray-daemons/ && $0 !~ /grep/ && $0 !~ /awk/ {
+            cmd = $4; for (i = 5; i <= NF; i++) cmd = cmd " " $i
+            printf "%s|%s|%s|%s|%s\n", $1, $2, $3, "Server服务端进程", cmd
+        }')"
 fi
 
 # ── ② 打印（＋ 要收就收）───────────────────────────────────────────────────────
