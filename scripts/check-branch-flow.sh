@@ -40,9 +40,10 @@ set -uo pipefail
 # 而**不**把位置参数当仓库根 ✗ —— 那样 `check-all.sh` 万一传进来 `--changed` 之类，
 # 就会被误当成路径，检查随即静悄悄地绿 ✗。
 ROOT=""
+REPO_GIVEN=0
 for a in "$@"; do
     case "$a" in
-        --repo=*) ROOT="${a#--repo=}" ;;
+        --repo=*) ROOT="${a#--repo=}"; REPO_GIVEN=1 ;;
     esac
 done
 [ -n "$ROOT" ] || ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
@@ -51,8 +52,26 @@ cd "$ROOT" || exit 0
 
 DEV="${PLATFORM_BRANCH:-}"
 
-# 取某个分支"最好的那一份" ref ✓：本地分支优先 ✓，没有就退到 origin 上的同名分支 ✓。
+# 取某个分支"最好的那一份" ref ✓。
+#
+# ⚠️⚠️ **集成分支（main / develop）要优先 `origin/`** ✗✓（2026-10-02 加 ✓，真机逮到 ✓）：
+#   本文件开头那条原则写得很清楚 ——「**基准过期，判据就是装饰** ⇒ 一律优先 `origin/<上游>`」✓，
+#   理由也写了：「**多人多机下这才是共享事实**」✓。
+#   而对 `main` / `develop` 这两个**集成分支**来说，这句话**对"下游那头"同样成立** ✗✓：
+#   实测撞到过 —— `origin/main == origin/develop == d96f58a9` ✓（远端早就一致 ✓），
+#   而**本地** `develop` 停在 `4d4a1cbd` ✗ ⇒ 守卫报「**develop 落后 main 9 个提交**」✗✓ ——
+#   一条**纯属本地引用陈旧**的红 ✓，跟要推的那条平台线毫无关系 ✗，却把 push 挡死 ✗。
+#   ⇒ 集成分支一律比**远端**那份 ✓（它们本来就该跟远端一致 ✓）。
+#   ⚠️ **平台线不在此列** ✗：`feat/*` 的本地分支才是判据 ✓（它可能**领先远端**、有没推的提交 ✓）。
 ref_of() {
+    case "$1" in
+        main | develop)
+            if git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then
+                printf 'origin/%s' "$1"
+                return 0
+            fi
+            ;;
+    esac
     for c in "refs/heads/$1" "refs/remotes/origin/$1"; do
         if git rev-parse --verify --quiet "$c" >/dev/null; then printf '%s' "$c"; return 0; fi
     done
@@ -62,6 +81,25 @@ ref_of() {
 # 上游基准：**优先 `origin/<名字>`** ✓（多人多机下这才是共享事实 ✓，见上面②）；
 # origin 上没有就退回光名字 ✓（临时/本地仓库 ✓）。顺手 fetch 刷一下 ✓，拉不动只标一句 ✓。
 base_of() {
+    # ⚠️⚠️ **基准可以被"钉住"** ✗✓（2026-10-02 加 ✓；设它的是 `install-git-hooks.sh` 里的 pre-push ✓）。
+    #
+    #   `AC_FLOW_PIN_<上游>`（如 `AC_FLOW_PIN_develop` ✓）一旦设了，就用它 ✓、**不再 fetch** ✗。
+    #
+    #   为什么需要 ✗：钩子跑的是**全量闸**（约 10 分钟 ✗），而上游**几分钟就推一次** ✓
+    #   ⇒ 闸跑到判这一条时，`origin/develop` 又前进了 ✗ ⇒ 平台线**必然"落后"** ✓
+    #   ⇒ **永远推不出去** ✗✓（实测连续 4 次 ✓，见 roadmap #1141 ✓）。
+    #   钉住之后，判据变成「**你有没有把"闸开始时"的 develop 合进来**」✓ ——
+    #   那正是这条守卫的**本意** ✓；而"跑闸期间上游又动了"不再误伤 ✓✓
+    #   （**下次照样会要求你合** ✓，不会因此漏掉 ✗）。
+    _pin="AC_FLOW_PIN_$1"
+    # ⚠️ **钉子只对"真实仓库"生效** ✗✓（2026-10-02 补 ✓，是被自测当场抓住的 ✓）：
+    #   自测（`check-all.sh` 那一步 ✓）会拿一个**假仓库**（`--repo=<临时目录>` ✓）
+    #   **故意造出"该红"的局面** ✓，来验这套判据本身还会不会红 ✓。
+    #   钉子一进去就把它染绿 ✗ ⇒ 自测当场红 ✓（实测 ✓）⇒ 那种场合必须**忽略钉子** ✓。
+    if [ "$REPO_GIVEN" = 0 ] && [ -n "${!_pin:-}" ] && git rev-parse --verify --quiet "${!_pin}" >/dev/null 2>&1; then
+        printf '%s' "${!_pin}"
+        return 0
+    fi
     if git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then
         # ⚠️⚠️ **这句警告必须走 stderr** ✗✓（2026-09-27 自测当场抓到 ✓）：
         #   它原来是个裸 `echo` ✓ ⇒ 打到 **stdout** ✓ ⇒ 而本函数的返回值是

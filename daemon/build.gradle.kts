@@ -1,3 +1,9 @@
+// ⚠️ **这个 import 不能省** ✗✓（2026-10-03 实测踩到 ✓）：脚本里 `java` 这个名字
+//   **被 Gradle 的 `java` 扩展遮蔽了** ✗ ⇒ 直接写 `java.time.Duration.ofMinutes(20)`
+//   会报 `Unresolved reference: time` ✓（看着像"没有这个类" ✗，其实是**名字被占了** ✓）。
+//   ⇒ 只能先 import 进来再用短名 `Duration` ✓。
+import java.time.Duration
+
 plugins {
     kotlin("jvm")
     kotlin("plugin.serialization") version "2.0.21"
@@ -129,6 +135,36 @@ tasks.register<JavaExec>("screenSmoke") {
 
 tasks.test {
     useJUnitPlatform()
+
+    // ⚠️⚠️ **给测试任务一个上限时间** ✗✓（2026-10-03 加 ✓，被真机逮到 ✓）。
+    //
+    // ## 现场 ✗（2026-10-03 实测 ✓）
+    //
+    // 跑全量套件时：**590 条用例全跑完**（`590 tests completed, 7 failed, 7 skipped` ✓），
+    // 而**测试 JVM 就是不退出** ✗ —— CPU **冻结在 0%** ✓、日志三分钟不动 ✓、
+    // 桌面上还留着测试起的几个 `admin` 窗口 ✓（其中一个正是"**等人点**"的模态框 ✗）。
+    // ⇒ 整个闸**卡在那儿** ✓（最后是手动掐掉 worker 才继续的 ✓）。
+    // ⚠️ **根因没查到** ✗：不是"测试里自己建了 Swing 窗口"（**没有** ✓）、
+    //    也不是"子进程继承了 stdout"（那两处 `ProcessBuilder` 都 `redirectOutput(appendTo(log))` ✓）。
+    //    ⇒ 这是**待复核** ✗，别当已经查清 ✓。
+    //
+    // ## 为什么必须有上限 ✗✓（本仓自己的老账 ✓）
+    //
+    // 这个任务已经用 `finalizedBy` 挂了"跑完清多进程"那一步 ✓ ——
+    // 可是**卡住的测试根本不算"跑完"** ✗ ⇒ `finalizedBy` **永远不执行** ✗✓
+    // ⇒ 留下的 admin 窗口 / tmux 会话 / 8080 全都没人收 ✓
+    //（正是 roadmap #1070 那条「收尾挂在 `doLast` 上 ⇒ 失败时不执行」的**同族** ✓）。
+    // ⇒ 加一个**上限**：到点就掐 ✓ ⇒ 任务**变成失败**，而不是永远挂着 ✓
+    //   ⇒ `finalizedBy` 那一步**照样会跑** ✓✓（**有界，收尾才有机会执行** ✓）。
+    //
+    // ⚠️⚠️ **35 分钟**（2026-10-03 从 20 分钟放宽 ✓ —— **实测被掐到过** ✗✓）：
+    //   量出来的：全量 `:daemon:test` 实测 **21 分 39 秒** ✗（123 个类 ✓；最慢的几个 E2E：
+    //   DaemonE2ETest 151 秒 ／ AcpWiringE2ETest 134 秒 ／ FileReadE2ETest 107 秒 ✓）
+    //   ⇒ **20 分钟必然误掐** ✓：那次任务被中断 ✓（`finalizedBy` 收尾虽然跑了 ✓，
+    //     但看门狗守卫仍报了 4 个进程 ✗ —— 其中还混着 Gradle 自己的 worker ✓，守卫已收紧 ✓）。
+    //   ⇒ 35 分钟 = "正常 21~22 分钟跑得完 ✓ ＋ 真卡死仍然能触发" ✓。
+    //   ⚠️ 换台更慢的机器，要调就调这一个数 ✓。
+    timeout.set(Duration.ofMinutes(35))
     // Gradle 默认给测试 JVM 加 -Djava.awt.headless=true，Robot 截图会失败
     systemProperty("java.awt.headless", "false")
 
@@ -425,5 +461,43 @@ tasks.register("cleanupMuxSessions") {
                 "⚠️ 测试 JVM 被硬杀时它起的Server服务端会活下来 ✓ —— 所以这里按 " +
                 "`aircontrol-test-home` 标记收 ✓）",
         )
+    }
+}
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+// **再挂一段收尾：把测试起的 `admin` 窗口进程也收掉** ✓✓（2026-10-03 加 ✓，用户点名两次 ✓）
+//
+// ## 现场（用户原话的意思 ✓）
+//
+// > 怎么回事，怎么会重复启动那么多服务端，进程泄露了。
+//
+// 实测（2026-10-03 ✓）：跑一次全量 `:daemon:test`，留下 **3 个 `admin` 窗口** ✗ ——
+// 它们的 home 落在**测试临时目录**（`…/daemon/build/test-instance-home` ／
+// `…/aircontrol-askfile…` ／ `…/aircontrol-askttl…` ✓）⇒ **测试 JVM 结束了，那些窗口照样活着** ✓
+// （每个 ~190 MB ＋ **483~634 CPU-秒** ✗ —— 这台机器只有 4 个逻辑核 ✓，攒几个就"什么都慢" ✓）。
+//
+// ## 为什么上面那个 `cleanupMuxSessions` 盖不住它 ✗
+//
+// 那个任务清的是 **tmux/psmux 会话** ✓；而这些是**独立的窗口进程**（`MainKt admin` ✓），
+// 跟会话没关系 ✓ ⇒ 会话清干净了，窗口照样活着 ✓✓。
+//
+// ## 为什么复用 `scripts/kill-stray-daemons.sh` 而不是自己扫进程 ✗✓
+//
+// 本仓那条老规矩：「**扫进程表是平台相关的，而且认错了会杀错人**」✓✓。
+// 那把工具已经**只认两种东西** ✓：**我们自己的进程**（`MainKt` ✓）＋ **home 落在测试/临时目录**
+// ✓ —— 用户自己那份服务端（home 是 `~/.aircontrol` ✓）和**别人的程序**都不碰 ✓。
+// 配套还有 `scripts/check-leaked-test-daemons.sh`（同一条判据的"照妖镜"版 ✓，已接进 `check-all.sh` ✓）。
+// ⚠️ **`isIgnoreExitValue = true`**：清理失败**不该让测试任务再多红一次** ✗（它本来就已经在收尾了 ✓）。
+// ══════════════════════════════════════════════════════════════════════════════
+tasks.named("cleanupMuxSessions") {
+    doLast {
+        runCatching {
+            exec {
+                commandLine("bash", "scripts/kill-stray-daemons.sh", "--kill")
+                workingDir = rootProject.projectDir
+                isIgnoreExitValue = true
+            }
+        }
     }
 }

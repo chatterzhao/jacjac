@@ -1,0 +1,53 @@
+# ⚠️⚠️ **行尾（EOL）统一** ✗✓（2026-10-03 加 ✓✓）
+#
+# ## 为什么必须有它 ✗（**这次真出事了** ✓✓）
+#
+# 仓库原来**没有这个文件** ✗ ⇒ 行尾没人管 ✓ ⇒ Windows 那台改文件时
+# **把 4 个文件整份翻成了 CRLF** ✗✓：
+# ```
+#   .gitignore ／ daemon/.../Main.kt ／ docs/roadmap.md ／ scripts/publish-public.sh
+# ```
+# ⇒ `git diff develop line/windows` 变成 **+11564 / -9300** ✗✓ ——
+#   其中 `Main.kt` **一个源文件就 +10492 行** ✓ ⇒ **真活被行尾噪音淹掉** ✗✗，
+#   **合并时会在【每一行】上冲突** ✓。
+#
+# ## 判据（不是猜的 ✓）
+# ```
+#   git show develop:<f>            | file -  → LF
+#   git show origin/line/windows:<f> | file -  → CRLF      ★
+#   去掉 \r 后再比 ⇒ 【仍有真差异】✓ ⇒ 底下确实有真活 ✓
+# ```
+#
+# ## 规矩
+# ```
+#   * text=auto eol=lf   ← 仓库一律 LF ✓（源码／脚本／文档／md 都是 ✓）
+#   *.bat/*.cmd/*.ps1    ← 例外：Windows 批处理**必须** CRLF ✓（否则跑不起来 ✓）
+#   二进制               ← 明确标出来 ✓（免得被当文本改写 ✓）
+# ```
+# ⚠️ **它只对【以后】生效** ✗✓ ⇒ 老文件要 `git add --renormalize .` 归一次 ✓
+#   （本文件就是配那次归一加的 ✓）。
+* text=auto eol=lf
+
+# Windows 批处理／PowerShell：**必须是 CRLF** ✗✓
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# 二进制：别当文本动它们 ✓
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.ico    binary
+*.icns   binary
+*.jar    binary
+*.zip    binary
+*.tar.gz binary
+*.dmg    binary
+*.apk    binary
+*.pkg    binary
+*.dylib  binary
+*.so     binary
+*.dll    binary
+*.exe    binary
+*.jnilib binary

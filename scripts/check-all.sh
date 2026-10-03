@@ -29,6 +29,36 @@ if [ -z "${JAVA_HOME:-}" ] && command -v java >/dev/null 2>&1; then
         | awk -F'= *' '/^ *java\.home *=/{print $2; exit}')"
     [ -n "$JAVA_HOME" ] && export JAVA_HOME
 fi
+
+# ⚠️⚠️⚠️ **反推出来的 JDK 也得"能用"** ✗✓（2026-10-02 加 ✓，真机逮到 ✓）。
+#
+#   上面那段（2026-09-26 ✓）修好的是"JAVA_HOME **没设**"✓ —— 但**没管它指到哪台 JDK** ✗。
+#   本机 PATH 上的 `java` 是 scoop 的 **JDK 27** ✗ ⇒ gradle 起得来 ✓、而
+#   **Kotlin 编译器在读「JVM 版本号」时炸** ✗✓：
+#   ```
+#   * What went wrong:
+#   27
+#   * Exception is:
+#   java.lang.IllegalArgumentException: 27
+#       at org.jetbrains.kotlin.com.intellij.util.lang.JavaVersion.parse(JavaVersion.java:305)
+#   ```
+#   ⇒ 终端上只剩一句**没法读的 `27`** ✗，三项 gradle 步骤（daemon / client / app ✓）2 秒全红 ✓，
+#     而它看起来像"用例挂了"✗ —— 其实**一个用例都没跑** ✓（和上面那段当年踩的坑一模一样 ✓）。
+#   ⚠️ 它还会**只在某些入口**发作 ✗：我自己 shell 里一直设着 `JAVA_HOME=D:\jdk17` ✓ 所以全绿 ✓，
+#     而 `pre-push` 钩子里没设（或被设成 27 ✓）⇒ 同一提交、同一棵树，**钩子里 4 项红、手跑全绿** ✗✓
+#     （查了十来轮才落到这一句上 ✓）。
+#   ⇒ 把它变成一句**能读的话** ✓：Kotlin 认不出的版本就别往下跑 ✗，直接说清"换一台 17/21" ✓。
+_jdk_spec="$("${JAVA_HOME}/bin/java" -XshowSettings:properties -version 2>&1 \
+    | awk -F'= *' '/^ *java\.specification\.version *=/{print $2; exit}')"
+case "${_jdk_spec:-}" in
+    1.[0-9]*|[0-9]|1[0-9]|2[0-4]) : ;;   # Kotlin 编译器认得的范围 ✓（8 / 11 / 17 / 21 …）
+    *)
+        echo "❌ JAVA_HOME 那台 JDK 的版本是「${_jdk_spec:-读不到}」：${JAVA_HOME}" >&2
+        echo "   Kotlin 编译器读不了它 ✗ ⇒ gradle 只会报一句 '* What went wrong: <版本号>'（极难查 ✓）。" >&2
+        echo "   ⇒ 换一台 17（或 21）再来：export JAVA_HOME=<那台的路径> ✓" >&2
+        exit 1
+        ;;
+esac
 if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "${ANDROID_HOME:-/nonexistent}" ]; then
     # 同理：SDK 位置也按"真的存在"来挑 ✓（Windows 上常见的是 D:\Android\sdk ✓）
     for cand in "$HOME/Android/Sdk" /d/Android/sdk "${ANDROID_SDK_ROOT:-}"; do
@@ -172,6 +202,7 @@ step "测试函数都带 @Test（缺了会静默不跑）" \
 
 # ⚠️⚠️ **这个位置被插坏过两次** ✗✓（2026-09-27 ✓，两次合并都踩 ✓）：
 #   下面那句 `step "仓库卫生（大文件）" \` **是靠行尾反斜杠接下一行的** ✓，
+step "测试起的进程有没有跑完还不收（用户点名过的泄露）" ./scripts/check-leaked-test-daemons.sh
 #   而两次都有人把新 step **插进了那两行之间** ✗ ⇒
 #   `step` 拿到**空命令**（必红）✓，而 `./scripts/check-repo-hygiene.sh` 反倒成了
 #   **下一项的参数** ✗✓（实测就是这样 ✓）。
