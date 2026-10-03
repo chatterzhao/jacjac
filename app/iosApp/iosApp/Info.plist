@@ -4,10 +4,20 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>AirControl</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.2.6</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -19,58 +29,34 @@
 			</array>
 		</dict>
 	</array>
-		<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
-	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
-	<key>CFBundleDisplayName</key>
-	<string>AirControl</string>
-	<key>CFBundlePackageType</key>
-	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
-	<key>CFBundleShortVersionString</key>
-	<string>0.2.6</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<!-- ⚠️ **必须允许任意加载** ✗✓：Server服务端用的是**自签证书的 wss** ＋ 局域网明文 HTTP ✓，
-	     默认的 ATS 会把它们全拦掉 ✓（表现是"连不上"，而且不给任何有用的提示 ✗）。 -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
-	<!-- 扫码配对 ✓ -->
 	<key>NSCameraUsageDescription</key>
 	<string>扫描 Server服务端上的配对二维码</string>
-	<!-- ⚠️ iOS 14+ 起，**访问局域网**要用户同意 ✓ —— 不加这条，连同一 Wi-Fi 上的电脑会被系统拦 ✓ -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>AirControl 需要访问同一 Wi-Fi 上的电脑，才能连上 Server服务端。</string>
-	<key>UILaunchScreen</key>
-	<dict/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<false/>
 	</dict>
-	<!-- ⚠️ **出口合规声明** ✗✓（2026-09-30 补 ✓）：不加这条，**每次上传** App Store Connect
-	     都要人工回答一次"用了什么加密" ✓，而且 **TestFlight 构建会一直卡在"缺少合规信息"** ✓。
-	     本应用只用 **HTTPS/TLS 这类标准加密** ✓（Ktor 的传输层 ✓），属于**豁免**范围
-	     ⇒ 按 Apple 的规矩就是 `false`（"不使用非豁免加密" ✓）✓。 -->
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
+	<key>UILaunchScreen</key>
+	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<!-- ⚠️⚠️ **iPad 必须支持全部四个方向** ✗✓（2026-09-30 补 ✓）：
-	     工程声明了 `TARGETED_DEVICE_FAMILY = '1,2'`（含 iPad ✓），
-	     而 Apple 的规矩是「**支持 iPad 就必须四个方向都支持**」✓ ——
-	     原来只写了三个（缺 `PortraitUpsideDown` ✓）⇒ **提交会被拒** ✗✓。
-	     要么补齐四个 ✓（这里选的 ✓，因为 Kuikly 的 flex 布局本来就跟着尺寸走 ✓），
-	     要么显式声明 `UIRequiresFullScreen` 并放弃 iPad 分屏 ✓。 -->
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

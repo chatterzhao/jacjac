@@ -1015,6 +1015,40 @@ fi
 
 "$REPO_ROOT/scripts/publish-public.sh" "$VERSION" --dir "$OUT_DIR"
 
+# ── ★★ App Store 那一段 ✗✓（2026-10-02 加 ✓✓）
+#
+# ## 为什么必须接在这儿 ✗
+#
+# 本脚本原来**提到 App Store 的次数是 0** ✗ —— 于是"商店那一段"全靠人记着 ✓，
+# 而 2026-10-02 就漏了 ✓：
+# ```
+#   仓库发到 0.2.6  ÷  商店还是 0.2.5  ÷  macOS 的包甚至标着 1.0
+#   ⇒ 用户是【看着商店页面】问出来的：「怎么两个都还是 0.2.5？」✓✓
+# ```
+# ⇒ 按本仓的规矩「**每条规矩都要有守卫**」✓：「商店要跟着仓库走」也得有个东西管 ✓。
+#
+# ## ⚠️ 但它**不判死** ✗✓（这一点很要紧 ✓）
+#
+# Apple 有条硬约束（2026-10-02 实测 ✓）：
+# ```
+#   You cannot create a new version of the App in the current state.
+#   Version 0.2.5 is WAITING_FOR_REVIEW
+# ```
+# ⇒ **队列非空时，商店那一段【本来就做不了】** ✓ —— 那是**排队**，不是失败 ✓。
+# ⇒ 所以这里**接住它的退出码、只把结论打出来** ✓，**不让整条发布链失败** ✗✓
+#   （一条永远红的闸 = 大家学会忽略它 ✗ ⇒ 比没有还糟 ✓）。
+#
+# ⚠️ 想只看商店状态、不动任何东西：`bash scripts/publish-appstore.sh --status` ✓
+if [ -x "$REPO_ROOT/scripts/publish-appstore.sh" ]; then
+    echo
+    if "$REPO_ROOT/scripts/publish-appstore.sh"; then
+        :
+    else
+        echo "⚠️  App Store 那一段有 ❌（见上）—— **本地那部分已经发完了** ✓，" >&2
+        echo "    商店这段可以稍后单独补：bash scripts/publish-appstore.sh ✓" >&2
+    fi
+fi
+
 # ── 清理构建产物 ──────────────────────────────────────────────────
 # 发布完成后，build/ 目录不再需要。清理掉释放空间。
 echo "==> 清理构建产物"

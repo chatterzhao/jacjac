@@ -1470,6 +1470,41 @@ fi
 # 而 Gitee 的附件**一个都没轮到** ✗。用户视角：这个开关说了"跳过"，实际没跳过 ✗。
 if [ "$SKIP_GITHUB" != 1 ]; then
     gh_retry gh release upload "$TAG" --repo "$PUBLIC_REPO" --clobber "${ASSETS[@]}"
+
+    # ⚠️⚠️ **清理陈旧附件（GitHub）** ✗✓（2026-10-02 加 ✓✓）
+    #
+    # `--clobber` 只覆盖**同名**的 ✓ —— 而这次的问题是**改名/撤掉了** ✗：
+    # macOS 的 dmg 从清单里去掉了 ✓，`--clobber` **根本不知道它存在** ✓
+    # ⇒ 它**一直挂着** ✓（实测：v0.2.6 上那份 dmg 是我手工 `gh release delete-asset` 删的 ✓）。
+    #
+    # 判据与 Gitee 那条**完全一致** ✓（同一套三条规则 ✓）：
+    #   只删 `AirControl-` 开头 ＋ 含 `-v<本次版本>` ＋ 不在本次清单里的 ✓。
+    # ⚠️ **源码包 `v<版本>.zip` / `.tar.gz` 是 GitHub 自己生成的** ✓ ⇒ 名字不带
+    #   `AirControl-` ✓ ⇒ 天然不会误删 ✓（但还是要靠这条前缀判据 ✓，别只靠"不在清单里" ✗）。
+    if [ "$DRY_RUN" != 1 ]; then
+        _ac_keepfile="$(mktemp)"; printf '%s\n' "${ASSETS[@]##*/}" > "$_ac_keepfile"
+        gh release view "$TAG" --repo "$PUBLIC_REPO" --json assets \
+            -q '.assets[].name' 2>/dev/null \
+            | AC_KEEP="$_ac_keepfile" AC_VERS="$VERSION" python3 -c '
+import sys, os
+keep = set(x for x in open(os.environ["AC_KEEP"]).read().split("\n") if x)
+ver = "-v" + os.environ["AC_VERS"]
+for line in sys.stdin:
+    n = line.strip()
+    if not n or n in keep: continue
+    if not n.startswith("AirControl-"): continue
+    if ver not in n: continue
+    print(n)
+' 2>/dev/null | while IFS= read -r aname; do
+            [ -n "$aname" ] || continue
+            if gh_retry gh release delete-asset "$TAG" "$aname" --repo "$PUBLIC_REPO" --yes >/dev/null 2>&1; then
+                echo "    🧹 清掉陈旧附件：${aname}（政策变了，它不该再挂着 ✓）"
+            else
+                echo "    ⚠️  清不掉：${aname}" >&2
+            fi
+        done
+        rm -f "$_ac_keepfile"
+    fi
 fi
 
 # 数一遍：附件名里带本版本号的应当都在
@@ -1565,6 +1600,8 @@ except Exception: print("")'
     # **没有 id**，也就没有"删掉这一个再传"的接口。重复上传只会**再挂一份同名的**
     # （实测踩到：SHA-256SUMS 在 v0.1.45 上挂了两份）。
     # 所以先取一次已有附件名，同名的跳过。
+    export AC_KEEP="$(printf '%s\n' "${ASSETS[@]##*/}")"
+    export AC_VERS="$VERSION"
     existing_names="$(curl -sS -m 40 "$api/releases/$rid?access_token=$GITEE_TOKEN" 2>/dev/null \
         | python3 -c 'import sys,json
 try:
@@ -1578,6 +1615,75 @@ except Exception: pass')"
     #   而这里原来拿**本地名**去 `grep -Fxq` 精确比**它报回来的名** ✗ ⇒ 永远比不上 ✓
     #   ⇒ 每次补发都**重传一份** ⇒ v0.2.0 的 dmg 在 Gitee 上挂了**两条** ✗（实测 ✓）。
     #   判据本体抽在 `scripts/lib-gitee-assets.sh` ✓（守卫 `check-gitee-asset-skip.sh` 打的就是它 ✓）。
+    # ⚠️⚠️ **清理陈旧附件（Gitee）** ✗✓（2026-10-02 加 ✓✓）
+    #
+    # ## 为什么必须清 ✗
+    #
+    # 本次按新政策**撤掉了 macOS 的包** ✓，而 release 上**旧的还挂着** ✗ ——
+    # 实测：`AirControl-Server-macOS-Apple-Silicon-v0.2.6.dmg` 一直留在 v0.2.6 上 ✓，
+    # 而发布脚本对此**一个字都不说** ✓（它只会上传/跳过 ✓，从不删 ✓）
+    # ⇒ 用户照样下得到那个**我们本来不想发的包** ✗✓ —— 政策改了、货架没跟着改 ✓。
+    #
+    # ## 判据（**只删"本产品的、本版本的、且不在本次清单里的"** ✓）
+    #
+    # ```
+    #   删：名字以 AirControl- 开头 【且】含 -v<本次版本>
+    #       且不在本次 ASSETS 里
+    #   留：① 本次要发的 ✓
+    #       ② Git【源码包】v<版本>.zip / .tar.gz（不以 AirControl- 开头 ✓）
+    #       ③ 别的版本的历史附件 ✗ —— **不动** ✓
+    # ```
+    # ⚠️ 第 ③ 条很要紧 ✗：混着删会把**历史版本**的包也清掉 ✓ ——
+    #   那属于 `scripts/prune-releases.sh` 的职责（只留最近 3 个 ✓），别在这儿越权 ✓。
+    #
+    # ## 怎么删（**这就是那条错注释的代价** ✓）
+    #
+    # 原来这儿写着「Gitee 无附件级删除接口」✗ ⇒ 只能"跳过同名" ✓ ⇒ 旧附件**永远清不掉** ✓。
+    # **实测它有** ✓：
+    # ```
+    #   GET    …/releases/<id>/attach_files        → 每项带 id ✓
+    #   DELETE …/releases/<id>/attach_files/<id>   → HTTP 204 ✓
+    # ```
+    # ⚠️ 而 `GET …/releases/<id>`（查 release 详情那个）给的 `assets` **没有 id** ✗ ——
+    #   **两个接口不一样** ✓，这正是当年判成"没有接口"的直接原因 ✓✓。
+    if [ "$DRY_RUN" != 1 ]; then
+        _ac_keepfile="$(mktemp)"; printf '%s\n' "${ASSETS[@]##*/}" > "$_ac_keepfile"
+        _ac_stale="$(curl -sS -m 60 "$api/releases/$rid/attach_files?access_token=$GITEE_TOKEN" 2>/dev/null \
+            | AC_KEEP="$_ac_keepfile" AC_VERS="$VERSION" python3 - <<'PYEOF' 2>/dev/null || true
+import sys, json, os
+try: items = json.load(sys.stdin)
+except Exception: items = []
+keep = set(x for x in open(os.environ["AC_KEEP"]).read().split("\n") if x)
+ver = "-v" + os.environ["AC_VERS"]
+for a in items:
+    n = a.get("name", "") or ""
+    # ⚠️ **顺序要紧** ✗✓：**先看"本次要发"** ✓ ——
+    #   否则 `SHA-256SUMS`（不以 AirControl- 开头 ✓）会被归到"源码包"那一类 ✓，
+    #   结论虽然一样（都留 ✓），但**理由写错了** ✓ ⇒ 将来读日志的人会被带偏 ✓。
+    if n in keep:                         # 本次要发的 ⇒ 留
+        continue
+    if not n.startswith("AirControl-"):   # 源码包等 ⇒ 留
+        continue
+    if ver not in n:                      # 别的版本的历史附件 ⇒ 留（prune-releases 管）
+        continue
+    print(str(a.get("id", "")) + "\t" + n)
+PYEOF
+)"
+        rm -f "$_ac_keepfile"
+        if [ -n "$_ac_stale" ]; then
+            while IFS="$(printf '\t')" read -r aid aname; do
+                [ -n "$aid" ] || continue
+                code="$(curl -sS -m 60 -o /dev/null -w '%{http_code}' -X DELETE \
+                    "$api/releases/$rid/attach_files/$aid?access_token=$GITEE_TOKEN" 2>/dev/null)"
+                if [ "$code" = "204" ]; then
+                    echo "    🧹 清掉陈旧附件：${aname}（政策变了，它不该再挂着 ✓）"
+                else
+                    echo "    ⚠️  清不掉（HTTP ${code}）：${aname}" >&2
+                fi
+            done <<< "$_ac_stale"
+        fi
+    fi
+
     for f in "${ASSETS[@]}"; do
         name="$(basename "$f")"
         if gitee_asset_present "$existing_names" "$name"; then
