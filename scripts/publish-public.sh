@@ -259,7 +259,7 @@ if [ -z "$NOTES_FILE" ]; then
         echo
         echo "⚠️ **苹果系（macOS ／ iOS）【不在这一页** ✗**】** —— 苹果的规矩是应用走 App Store ✓，"
         echo "所以上一张表里**找不到它们的安装包** ✓，这是对的 ✓。"
-        echo "（下载区那个 `.ipa` **普通用户装不上** ✗，它只用于上架 ✓。）"
+        echo "（下载区那个 \`.ipa\` **普通用户装不上** ✗，它只用于上架 ✓。）"
         echo
         echo
         echo "---"
@@ -1371,7 +1371,7 @@ if [ "${#tmux_missing[@]}" -gt 0 ]; then
         # ⚠️ **政策声明**（不是例外 ✓）：这批包**故意**不带三方件 ✓，用户从 release 取 ✓。
         #   判据要能被 grep 到 ✓ —— 以后回头看发布日志，得能回答"这版按哪条政策发的" ✓。
         echo "THIRD-PARTY-POLICY=release：这版**故意不把三方件打进包** ✓（用户从 release 附件取 ✓）"
-        echo "  ⇒ 这些包里没有 tmux，是**预期**的：${tmux_missing[*]}}"
+        echo "  ⇒ 这些包里没有 tmux，是**预期**的：${tmux_missing[*]}"
         echo "  ⇒ ⚠️ 发版前请确认 release 附件里确实有那几份 ✓（bash scripts/upload-third-party.sh 看一眼 ✓），"
         echo "     清单见 dist/public-repo/THIRD-PARTY.json ✓ —— **附件没到位就切过去 = 用户的会话功能当场没了** ✗。"
     elif [ "$ALLOW_MISSING_TMUX" = 1 ]; then
