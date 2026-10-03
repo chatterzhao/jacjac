@@ -157,10 +157,14 @@ tasks.test {
     // ⇒ 加一个**上限**：到点就掐 ✓ ⇒ 任务**变成失败**，而不是永远挂着 ✓
     //   ⇒ `finalizedBy` 那一步**照样会跑** ✓✓（**有界，收尾才有机会执行** ✓）。
     //
-    // ⚠️ 选 20 分钟的依据 ✓：实测这台机器上**非 gradle** 那部分闸约 **6 分钟** ✓，
-    //   gradle 三步（daemon/client/app）合计约 5~8 分钟 ✓ ⇒ 20 分钟属于
-    //   "正常绝对够、卡死一定触发" ✓。⚠️ 换台慢机器要调就调这一个数 ✓。
-    timeout.set(Duration.ofMinutes(20))
+    // ⚠️⚠️ **35 分钟**（2026-10-03 从 20 分钟放宽 ✓ —— **实测被掐到过** ✗✓）：
+    //   量出来的：全量 `:daemon:test` 实测 **21 分 39 秒** ✗（123 个类 ✓；最慢的几个 E2E：
+    //   DaemonE2ETest 151 秒 ／ AcpWiringE2ETest 134 秒 ／ FileReadE2ETest 107 秒 ✓）
+    //   ⇒ **20 分钟必然误掐** ✓：那次任务被中断 ✓（`finalizedBy` 收尾虽然跑了 ✓，
+    //     但看门狗守卫仍报了 4 个进程 ✗ —— 其中还混着 Gradle 自己的 worker ✓，守卫已收紧 ✓）。
+    //   ⇒ 35 分钟 = "正常 21~22 分钟跑得完 ✓ ＋ 真卡死仍然能触发" ✓。
+    //   ⚠️ 换台更慢的机器，要调就调这一个数 ✓。
+    timeout.set(Duration.ofMinutes(35))
     // Gradle 默认给测试 JVM 加 -Djava.awt.headless=true，Robot 截图会失败
     systemProperty("java.awt.headless", "false")
 
