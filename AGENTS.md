@@ -25,7 +25,9 @@ feat/xx 或 fix/xx（从 develop 拉）→（合进）→ line/xx（在那台机
 ③ **push 前先 `git merge develop` 把冲突在自己这边解完** →
 ④ 做完**合进自己那条 `line/*`**，在那台机器上验；`git merge --ff-only` **合进 `develop`**
 （**不是 main** —— main 只在发版时动；**谁合见 [CONTRIBUTING.md §3.1](CONTRIBUTING.md) ④**）→
-⑤ **先推 GitHub，后推 Gitee**。
+⑤ **先推 GitHub，后推 Gitee** —— ⚠️ **走 `bash scripts/push.sh`** ✓
+（它**先跑满闸、过了才推** ✓；⚠️ **直接 `git push` 只过"快档"** ✗ ——
+`pre-push` 在这台机器上**跑不动满闸**：闸全绿而 push 退 141 ✗，见 `scripts/prepush-fast.sh` 开头那五个实验 ✓）。
 
 **发版（里程碑）**：`develop` 攒够 → 切 `release/<x.y>` → 冻结期只修 → rc 装机验 →
 合回 `main` 和 `develop` → 在 `main` 打 tag。细节在 [CONTRIBUTING.md §3.1](CONTRIBUTING.md)。
