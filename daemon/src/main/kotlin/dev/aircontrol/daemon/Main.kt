@@ -25,6 +25,7 @@ import dev.aircontrol.daemon.dist.UpdateProbeCache
 import dev.aircontrol.daemon.desktop.AdminWindow
 import dev.aircontrol.daemon.desktop.ConnectCardFile
 import dev.aircontrol.daemon.desktop.ConnectCount
+import dev.aircontrol.daemon.desktop.ConnectedDevices
 import dev.aircontrol.daemon.desktop.DesktopAdmin
 import dev.aircontrol.daemon.desktop.InputStateFile
 import dev.aircontrol.daemon.desktop.PermissionWatch
@@ -505,6 +506,9 @@ class DaemonServer(
      */
     private val sessionDevices: MutableMap<WebSocketSession, String> = ConcurrentHashMap()
 
+    /** 每条连接**是什么时候连上的** ✓（给「连接设备」那页显示"已连 N 分钟" ✓）。 */
+    private val connectedSince: MutableMap<WebSocketSession, Long> = ConcurrentHashMap()
+
     /**
      * **每条连接用的是哪种凭据** ✓✓（2026-09-26 加，用户定的断连策略要用 ✓）。
      *
@@ -522,6 +526,35 @@ class DaemonServer(
     internal enum class CredKind { TOKEN, PERMANENT, ONE_TIME }
 
     private val sessionCred: MutableMap<WebSocketSession, CredKind> = ConcurrentHashMap()
+
+    /**
+     * **把「现在有哪几台设备连着」落盘** ✓（2026-10-03 加 ✓）。
+     *
+     * ⚠️ **为什么非写不可** ✗✓：桌面窗口是**另一个进程** ✗，它**看不见**
+     * [sessionDevices] / [sessionCred] 这两个 Map ✓ —— 这不是权限问题，
+     * 是**进程边界** ✓（见 [ConnectedDevices] 的 KDoc ✓）。
+     * 用户要的那页「连接设备」就靠这个文件 ✓。
+     *
+     * ⚠️ **整体重写、不是追加** ✗✓：这个文件回答的是"**此刻**有哪几台" ✓。
+     * ⚠️ **和 [ConnectCount.write] 一样，必须紧跟 认证成功／断开 两处** ✗✓ ——
+     *   漏一处，列表就**长期多一台或少一台** ✗，而界面上**看不出是错的** ✓。
+     */
+    private fun writeLiveDevices() {
+        runCatching {
+            val home = InstanceHome.path()
+            val now = System.currentTimeMillis() / 1000
+            val list = sessionDevices.entries.mapNotNull { (sess, dev) ->
+                // 只写**这条连接还活着**的 ✓（sessionCred 里没有 ⇒ 还没认证完 ⇒ 不算"连着"✓）
+                val cred = sessionCred[sess] ?: return@mapNotNull null
+                ConnectedDevices.Entry(
+                    deviceId = dev,
+                    cred = cred.name,
+                    atEpochSec = connectedSince[sess] ?: now,
+                )
+            }
+            ConnectedDevices.writeLive(home, list)
+        }
+    }
 
     /**
      * **按凭据种类关连接** ✓✓（策略的执行者 ✓）。
@@ -922,6 +955,25 @@ class DaemonServer(
             clients.remove(this)
             // ⚠️ **和上面 add 那处成对** ✗✓（见那儿的注释 ✓）—— 少写这一处，角标只会涨不会落 ✓。
             runCatching { ConnectCount.write(InstanceHome.path(), clients.size) }
+            // ⚠️ 同一处也要**成对**收拾「连接设备」那页 ✗✓：把这条从"现在连着"里去掉 ✓，
+            //   并往历史里记一笔 ✓（那页要"已断开的排在下面" ✓ —— 见 ConnectedDevices 的 KDoc ✓）。
+            runCatching {
+                val dev = sessionDevices.remove(this)
+                val since = connectedSince.remove(this)
+                val cred = sessionCred[this]
+                if (dev != null && cred != null) {
+                    ConnectedDevices.appendHistory(
+                        InstanceHome.path(),
+                        ConnectedDevices.Entry(
+                            deviceId = dev, cred = cred.name,
+                            atEpochSec = System.currentTimeMillis() / 1000,
+                            reason = "断开",
+                        ),
+                    )
+                }
+                since // 保留上面的 remove 语义（不用也要取走 ✓）
+                writeLiveDevices()
+            }
             // ⚠️ 连接收尾时把**这条连接在途的上传**作废 ✓（见 [abortUploadsOf] ✓）——
             // 不做这一步的话，用户传一半就断的那些会话会永远留在表里 ✓，
             // 连带一个半截的目标文件 ✓（而日志一个字都不说 ✗）。
@@ -1263,6 +1315,9 @@ class DaemonServer(
         if (authedDeviceId.isNotBlank()) sessionDevices[this] = authedDeviceId
         // 走令牌来的 ✓（已信任过的设备 ✓）—— 记下种类，供"换码/切换"时按策略处理 ✓
         sessionCred[this] = CredKind.TOKEN
+        // ⚠️ 认证成功 ⇒ 「连接设备」那页该多一台 ✓（和 clients 那两处同规矩：**必须成对** ✗）
+        connectedSince[this] = System.currentTimeMillis() / 1000
+        writeLiveDevices()
         return true
     }
 
