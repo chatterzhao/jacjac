@@ -98,7 +98,7 @@ if ac_is_windows; then
     fi
     if ! TABLE="$(powershell -NoProfile -NonInteractive -File "$PS1" 2>&1)"; then
         echo "❌ 列不出进程表（powershell 跑 list-processes.ps1 失败）✗" >&2
-        printf '%s\n' "$TABLE" | head -5 | sed 's/^/     /' >&2
+        printf '%s\n' "$TABLE" | awk 'NR<=5' | sed 's/^/     /' >&2
         echo "   ⇒ 这是'查不了'，不是'干净' ✗ —— 别当它过了 ✓" >&2
         exit 1
     fi
@@ -171,7 +171,7 @@ else
     # ⚠️ macOS / Linux：**这条路一个字没改** ✓（只是多了一句"确认 ps 真的能跑" ✗✓）
     if ! PS_ALL="$(ps -Ao pid=,%cpu=,etime=,command= 2>&1)"; then
         echo "❌ 这一版 ps 不支持 \`-Ao pid=,%cpu=,etime=,command=\` —— 列不出进程 ✗" >&2
-        printf '%s\n' "$PS_ALL" | head -3 | sed 's/^/     /' >&2
+        printf '%s\n' "$PS_ALL" | awk 'NR<=3' | sed 's/^/     /' >&2
         echo "   ⇒ 这是'查不了'，不是'干净' ✗" >&2
         exit 1
     fi
@@ -203,9 +203,9 @@ if [ -n "${CAND//[$'\n' ]/}" ]; then
         echo "     已跑  ${et}"
         echo "     是    ${who}"
         # 端口 / home / 会话是最好认的三样 ✓ 单独拎出来 ✓
-        printf '%s\n' "$cmd" | grep -aoE '\-\-ws-port [0-9]+' | head -1 | sed 's/^/     /'
-        printf '%s\n' "$cmd" | grep -aoE '\-\-home [^ ]+' | head -1 | sed 's/^/     /'
-        printf '%s\n' "$cmd" | grep -aoE '\-\-session [^ ]+' | head -1 | sed 's/^/     /'
+        printf '%s\n' "$cmd" | grep -aoE '\-\-ws-port [0-9]+' | awk 'NR<=1' | sed 's/^/     /'
+        printf '%s\n' "$cmd" | grep -aoE '\-\-home [^ ]+' | awk 'NR<=1' | sed 's/^/     /'
+        printf '%s\n' "$cmd" | grep -aoE '\-\-session [^ ]+' | awk 'NR<=1' | sed 's/^/     /'
         # ⚠️ **闸的测试会真起 Server服务端** ✗✓（2026-10-02 实测 ✓）：它们长得**和真的跑飞的一模一样** ✓
         #   —— `java -cp <测试类路径> dev.aircontrol.daemon.MainKt service --home …\test-instance-home` ✓。
         #   判据（`--home` 指向 `test-instance-home` ✓）来自 #1139 那笔"测试不许写进用户真目录"的修 ✓。
