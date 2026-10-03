@@ -539,6 +539,31 @@ class DaemonServer(
      * ⚠️ **和 [ConnectCount.write] 一样，必须紧跟 认证成功／断开 两处** ✗✓ ——
      *   漏一处，列表就**长期多一台或少一台** ✗，而界面上**看不出是错的** ✓。
      */
+    /**
+     * **这条连接认证通过了** ✓ —— 记下设备／凭据／连上时刻 ✓，并把「现在有哪几台连着」落一次盘 ✓。
+     *
+     * ⚠️⚠️ **所有认证成功的地方都必须走这一个口子** ✗✓ —— **别自己去写那几个 Map** ✗。
+     *
+     * ## 为什么要有它（**这是本笔存在的全部理由** ✗✓）
+     *
+     * 2026-10-03 实测 ✓：第一版在四处 `sessionCred[...] = CredKind.X` 上**只挂了一处落盘** ✗，
+     * 而 **Android 真机走的恰好是没挂的那条** ✓ ⇒ **设备明明连上了、「连接设备」页一个都不显示** ✗✓
+     * —— 而**界面上看不出是错的** ✓（本仓最怕那类 ✓）。
+     *
+     * ⚠️ 而 `ConnectCount` 那边的注释**早就警告过** ✓：
+     * > 「必须紧跟 add / remove 两处，漏一处角标就长期偏一个，而界面上看不出是错的」
+     * ⇒ **"要记得做某事"本身就是 bug 的温床** ✗✓ —— 所以把这几个字段的写入**收成一个动作** ✓，
+     *   落盘挂在这个动作里 ✓ ⇒ 以后**再加认证路径的人也不可能忘** ✓✓。
+     *
+     * @param deviceId 传 null 表示"这次不更新设备 id" ✓（有的路径进来时它已经写过了 ✓）。
+     */
+    private fun markAuthed(sess: WebSocketSession, deviceId: String?, cred: CredKind) {
+        if (!deviceId.isNullOrBlank()) sessionDevices[sess] = deviceId
+        sessionCred[sess] = cred
+        connectedSince[sess] = System.currentTimeMillis() / 1000
+        writeLiveDevices()
+    }
+
     private fun writeLiveDevices() {
         runCatching {
             val home = InstanceHome.path()
@@ -1314,10 +1339,8 @@ class DaemonServer(
         throttle.recordSuccess(call.request.origin.remoteHost)
         if (authedDeviceId.isNotBlank()) sessionDevices[this] = authedDeviceId
         // 走令牌来的 ✓（已信任过的设备 ✓）—— 记下种类，供"换码/切换"时按策略处理 ✓
-        sessionCred[this] = CredKind.TOKEN
+        markAuthed(this, authedDeviceId, CredKind.TOKEN)
         // ⚠️ 认证成功 ⇒ 「连接设备」那页该多一台 ✓（和 clients 那两处同规矩：**必须成对** ✗）
-        connectedSince[this] = System.currentTimeMillis() / 1000
-        writeLiveDevices()
         return true
     }
 
@@ -1416,13 +1439,11 @@ class DaemonServer(
             // ⚠️ 2026-09-29 按用户新策略改 ✓：永久码**也要"每个码第一次连接"确认一次** ✓ ——
             // 只有**同一个码已经确认过**时才直接放行 ✓（以前是永久码一律放行 ✗）。
             // 但要记下它是什么种类 ✓，这样"更换连接码"时才能按策略断掉它 ✓
-            sessionCred[this] = CredKind.PERMANENT
+            markAuthed(this, null, CredKind.PERMANENT)
             // ⚠️ **每一条认证成功都要落盘** ✗✓（2026-10-03 补 ✓）
             //   第一版只挂在 TOKEN 那条上 ✗ —— 而真机走的是【别的路】✓ ⇒
             //   设备明明连上了、「连接设备」页却一个都不显示 ✓✓
             //   （正是那两处注释警告过的：「漏一处就长期偏一个，而界面上看不出是错的」✗）
-                connectedSince[this] = System.currentTimeMillis() / 1000
-                writeLiveDevices()
             return true
         }
         val who = deviceId.ifBlank { "未知设备" }
@@ -1439,18 +1460,15 @@ class DaemonServer(
                 PairingGate.askViaWindowOrFile(InstanceHome.path(), name, who)
             }
         }
-        if (approved == true) sessionCred[this] = CredKind.ONE_TIME
+        if (approved == true) markAuthed(this, null, CredKind.ONE_TIME)
         // ⚠️ **批准之后也要落盘** ✗✓（2026-10-03 补 ✓）：Android 真机走的就是这一条 ✓，
         //   第一版漏了它 ⇒ 设备连上了、「连接设备」页却是空的 ✓✓
         if (approved == true) {
-            connectedSince[this] = System.currentTimeMillis() / 1000
-            writeLiveDevices()
         }
         // 永久码批准之后也要**记住这个码** ✓（同一个码第二次连接就不再问 ✓）
         if (approved == true && !pin.isOneTime) {
-            sessionCred[this] = CredKind.PERMANENT
+            markAuthed(this, null, CredKind.PERMANENT)
             // ⚠️ 种类换了 ⇒ **再落一次盘** ✗✓（上面那次可能还是 ONE_TIME ✓）
-            writeLiveDevices()
             permApprovedCode = pin.code
         }
         if (approved == true) {
