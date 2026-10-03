@@ -7,6 +7,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | 文档 | 内容 | 读者 |
 |---|---|---|
 | [overview.md](overview.md) | 产品定位、哲学、场景、术语表 | 所有人，先读这篇 |
+| [handover-line-windows-merge.md](handover-line-windows-merge.md) | **交接**：`line/windows` 那 119 个提交是怎么合进来的（含四个「只有真跑才现形」的坑） |
 | [terminology.md](terminology.md) | **术语约定**：PC 侧一律叫 **Server服务端**、移动侧一律叫 **Client客户端**（不许再出现"Server服务端 / Client客户端 / Client客户端…"）；含自检脚本与两条批量替换的坑 | 所有人 |
 | [architecture.md](architecture.md) | 系统拓扑、端职责、跨 OS 适配矩阵、关键技术决策（ADR） | 开发者 |
 | [protocol.md](protocol.md) | 通信协议 IDL、错误码字典、连接与重连状态机 | 开发者 |
