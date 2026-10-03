@@ -1246,11 +1246,14 @@ object AdminWindow {
                 //（他从终端 `echo y > approve` 批的 ✓）—— 于是屏幕上**同时**存在
                 // "人已经进去了" 与 "框还在问你" ✓ ⇒ 用户就没了"二选一"的感觉 ✗✓。
                 // ⇒ 改成自建 `JDialog(..., false)` ＋ 一个**看守**：决定一旦从**别的路**来了 ⇒ 自己收掉 ✓✓。
-                val dialog = javax.swing.JDialog(frame, "有设备想接进来", false)   // false = 非模态 ✓
-                dialog.contentPane = pane
+                // ⚠️⚠️ **必须用 `pane.createDialog(...)`** ✗✓（2026-10-03 实测踩到 ✓）：
+                //   我第一版是 `JDialog(frame, title, false)` ＋ `dialog.contentPane = pane` ✗ ——
+                //   结果弹出来的是**一个全空的框** ✓：**没有文字、没有按钮** ✗✓
+                //   （`JOptionPane` 用构造器建、又被直接塞成 contentPane 时，内容没建起来 ✓）。
+                //   ⇒ `createDialog` 会**把内容正确装好** ✓，然后再把 `isModal` 关掉即可 ✓。
+                val dialog = pane.createDialog(frame, "有设备想接进来")
+                dialog.isModal = false           // ★ 关键：**非模态** ✓（不然外面收不掉 ✗）
                 dialog.isAlwaysOnTop = true      // 这一下问的是"要不要把电脑交出去" ⇒ 得看得见 ✓
-                dialog.pack()
-                dialog.setLocationRelativeTo(frame)
 
                 val clicked = java.util.concurrent.CountDownLatch(1)
                 pane.addPropertyChangeListener("value") { clicked.countDown() }
