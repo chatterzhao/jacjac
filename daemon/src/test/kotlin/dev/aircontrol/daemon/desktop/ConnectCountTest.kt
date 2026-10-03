@@ -5,7 +5,9 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * 「连了几个」这个数 + 浮窗角标的判据 ✓（2026-10-03 加 ✓）。
@@ -62,5 +64,37 @@ class ConnectCountTest {
         assertEquals("● 0", StatusFloater.badgeText(0), "用户口径：**0 代表没有** ✓")
         assertEquals("● 2", StatusFloater.badgeText(2))
         assertEquals("● ?", StatusFloater.badgeText(null), "不知道就显示 ? ✓ —— **不许冒充 0** ✗")
+    }
+}
+
+/**
+ * 浮窗**什么时候才该认定"服务没了"** ✓（2026-10-03 加 ✓，真机跑出来的 bug ✓）。
+ *
+ * ⚠️ 现场：服务活着 ✓，浮窗却每次都立刻退出 ✗ —— 因为服务是「**先拉浮窗、后写
+ * `service.pid`**」✓ ⇒ 第一秒读不到就自杀 ✓。
+ */
+class FloaterGraceTest {
+
+    @Test
+    fun `头几次读不到【不许】就走`() {
+        assertFalse(StatusFloater.shouldGiveUp(0), "一次都没读不到 ⇒ 当然不走 ✓")
+        assertFalse(StatusFloater.shouldGiveUp(1), "**第一秒读不到是正常的** ✗（服务还没写自述 ✓）")
+        assertFalse(StatusFloater.shouldGiveUp(5), "启动窗口内（约 5 秒）也不许走 ✓")
+    }
+
+    @Test
+    fun `攒够了才走 —— 但也不能永远不走`() {
+        val n = StatusFloater.GIVE_UP_AFTER_TICKS
+        assertFalse(StatusFloater.shouldGiveUp(n - 1), "差一次 ⇒ 还得再等等 ✓")
+        assertTrue(StatusFloater.shouldGiveUp(n), "攒够 ${'$'}n 次 ⇒ 认定服务没了 ✓（不然用户关了服务它也不走 ✗）")
+        assertTrue(StatusFloater.shouldGiveUp(n + 100), "再多也照走 ✓")
+    }
+
+    @Test
+    fun `容忍窗口的量级（1 秒一跳）`() {
+        assertTrue(
+            StatusFloater.GIVE_UP_AFTER_TICKS in 5..30,
+            "实测启动 ~35 秒才全就绪 ✓，但 service.pid 写得早 ✓ ⇒ 5~30 秒这个量级才对 ✓（现在是 ${'$'}{StatusFloater.GIVE_UP_AFTER_TICKS} ✓）",
+        )
     }
 }

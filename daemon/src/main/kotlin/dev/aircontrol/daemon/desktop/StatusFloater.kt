@@ -59,6 +59,37 @@ object StatusFloater {
     const val TICK_MS: Long = 1_000L
 
     /**
+     * **连续多少次读不到服务，才认定它真没了** ✓✓（2026-10-03 加 ✓，真机跑出来的 ✓）。
+     *
+     * ## 为什么不能"读不到一次就走" ✗✓（实测现场 ✓）
+     *
+     * 2026-10-03 拿**打出来的那份**在本机真跑 ✓：服务明明活着 ✓（端口在听 ✓、
+     * `service.pid` 里写的 pid 就是那个活着的 java ✓），而浮窗**每次都立刻退出** ✗：
+     *
+     * ```
+     * floater.log: [floater] 服务不在了 ⇒ 浮窗自己退出 ✓     ← 可服务还活着 ✗
+     * ```
+     *
+     * **根因是顺序** ✗✓：服务是「**先拉浮窗，后写 `service.pid`**」✓（拉起浮窗那段在
+     * 绑定端口、写自述**之前** ✓）⇒ 浮窗第一秒去读 ✓ **文件还没写** ✗ ⇒
+     * 判成"服务不在了"⇒ **自杀** ✓。**判据没错，错在它不容忍启动窗口** ✓。
+     *
+     * ## 所以给一个容忍窗口 ✓
+     *
+     * 1 秒一跳 × 10 次 ≈ **10 秒** ✓ —— 正常启动（含自检、印连接卡）实测 ~35 秒才全部就绪 ✓，
+     * 但 `service.pid` 写得比那早得多 ✓；10 秒足够跨过"文件还没落"的那一段 ✓，
+     * 又不至于让"服务真死了"拖太久 ✓（用户关掉服务后，10 秒内浮窗消失 ✓）。
+     */
+    const val GIVE_UP_AFTER_TICKS: Int = 10
+
+    /**
+     * **该不该认定"服务没了"？** —— 纯函数 ✓，能单测 ✓（理由见 [GIVE_UP_AFTER_TICKS] ✓）。
+     *
+     * ⚠️ 它只钉"**判断**"✓，不钉"真机上不会误判" ✗ —— 后者要靠真跑那条判据 ✓。
+     */
+    fun shouldGiveUp(consecutiveMisses: Int): Boolean = consecutiveMisses >= GIVE_UP_AFTER_TICKS
+
+    /**
      * 浮窗的两半 ✓：**窗口**（要显示/销毁 ✓）和**角标那个标签**（每秒钟要改它 ✓）。
      *
      * ⚠️ 别把角标从组件树里"翻"出来 ✗（`contentPane.components…` 那种 ✓）—— 我第一版
@@ -166,14 +197,22 @@ object StatusFloater {
             onStopService = { stopServiceAndExit(home) },
         )
         val ticker = Thread {
+            // ⚠️ **连续**读不到才算数 ✗✓ —— 头几秒读不到是**正常**的 ✓（服务先拉浮窗、后写自述 ✓），
+            //   所以这里必须攒够 [GIVE_UP_AFTER_TICKS] 次 ✓（见那个常量的 KDoc ✓）。
+            var misses = 0
             while (f.window.isDisplayable) {
                 runCatching {
                     val n = ConnectCount.read(home)
                     SwingUtilities.invokeLater { f.badge.text = badgeText(n) }
-                    if (!serviceAlive(home)) {
-                        println("[floater] 服务不在了 ⇒ 浮窗自己退出 ✓")
-                        SwingUtilities.invokeLater { f.window.dispose() }
-                        return@Thread
+                    if (serviceAlive(home)) {
+                        misses = 0                       // 读到了 ⇒ 计数清零 ✓
+                    } else {
+                        misses++
+                        if (shouldGiveUp(misses)) {
+                            println("[floater] 服务连续 ${misses} 次不在 ⇒ 浮窗自己退出 ✓")
+                            SwingUtilities.invokeLater { f.window.dispose() }
+                            return@Thread
+                        }
                     }
                 }
                 Thread.sleep(TICK_MS)
