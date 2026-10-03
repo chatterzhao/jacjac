@@ -57,6 +57,102 @@ aircontrol_network_probe
 
 
 PLATFORM="${1:-}"
+
+# ══════════════════════════════════════════════════════════════════════════════
+# **自己判断当前是什么系统，并拒绝走到错的路上** ✓✓（2026-10-03 加 ✓，用户点名的原则 ✓）
+#
+# 用户原话的意思 ✓：「涉及要区分系统的脚本，应该**自动判断当前系统是什么，然后路线走对** ✓，
+# 而不是**手工说这是什么系统** ✓。」
+#
+# ## 为什么必须有它 ✗✓（这不是洁癖，是真出过事 ✓）
+#
+# 2026-10-03：我（AI）在 **Windows** 上手打了
+#   `pack-daemon.sh windows-x64 …` ✓ —— 而这个脚本的命名只有
+#   `if macOS … else Linux` 两条腿 ✓ ⇒ 它**默默产出一个叫 `…Linux-x64…` 的包** ✗✓。
+#   我接着还"修"了这个名字 ✗ ⇒ 等于**把「Windows 不再打 zip、只出 msi」这条决定打歪** ✓
+#   （那条决定是 `40a067cd` ✓）。**根因就是"平台靠人传"** ✓ —— 人不传对，脚本也不吭声 ✓。
+#
+# ## 所以这里立三条 ✓
+#
+#   ① **不给平台 ⇒ 自己认** ✓（`uname` / MSYS 那套 ✓），认出来是什么就打什么 ✓；
+#   ② **给的平台和这台机器的系统不一样 ⇒ 当场拒绝** ✓（跨平台打包**不在这台做** ✓ ——
+#      AGENTS.md §3：各平台各打各的 ✓）。⚠️ **同系统不同架构不算错** ✓
+#      （macOS arm64 的机器打 macos-x64 是合法的 ✓，历史上就有 Intel runner ✓）；
+#   ③ **Windows 上不带 `--vendor-only` ⇒ 也拒绝** ✓✓ —— 因为 **Windows 只出 msi** ✓
+#      （`40a067cd` ✓）；那个 zip 只是给 jpackage 当输入的内部步骤 ✓
+#      ⇒ 入口是 **`scripts/release.sh`** ✓。
+# ══════════════════════════════════════════════════════════════════════════════
+_host_os() {
+    case "$(uname -s 2>/dev/null || echo unknown)" in
+        MINGW*|MSYS*|CYGWIN*) echo windows ;;
+        Darwin)               echo macos ;;
+        Linux)                echo linux ;;
+        *)                    echo unknown ;;
+    esac
+}
+_host_platform() {   # 顺手把架构也认出来 ✓（认不出架构就退回 x64 ✓）
+    local os; os="$(_host_os)"
+    local arch; arch="$(uname -m 2>/dev/null || echo x86_64)"
+    case "$os:$arch" in
+        macos:arm64|macos:aarch64) echo macos-arm64 ;;
+        macos:*)                   echo macos-x64 ;;
+        linux:*)                   echo linux-x64 ;;
+        windows:*)                 echo windows-x64 ;;
+        *)                         echo "" ;;
+    esac
+}
+
+VENDOR_ONLY_SEEN=0
+for a in "$@"; do [ "$a" = "--vendor-only" ] && VENDOR_ONLY_SEEN=1; done
+
+HOST_OS="$(_host_os)"
+# ⚠️⚠️ **"没给平台"有两种样子** ✗✓（2026-10-03 补 ✓ —— 第一版只认了第一种 ✓）：
+#   ① `pack-daemon.sh` 空手跑 ✓；
+#   ② **`pack-daemon.sh <版本> <目录> <目录>`** ✓ —— 这时 `$1` 是**版本号** ✗，
+#      而第一版会把它**当成平台** ✓ ⇒ 报"平台和这台机器对不上" ✗ ⇒ **"自动"变成了"莫名拒绝"** ✓。
+#   ⇒ 所以判据要更准 ✓：**`$1` 是不是那四个平台 slug 之一** ✓ ——
+#      不是 ⇒ 就当"没给平台" ✓，**自己补上** ✓，并把参数**挪回去** ✓（`set --` ✓）。
+_is_platform_slug() {
+    case "$1" in
+        macos-arm64|macos-x64|linux-x64|windows-x64) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+if [ -n "$PLATFORM" ] && ! _is_platform_slug "$PLATFORM"; then
+    echo "==> **第一个参数不是平台 slug**（是「${PLATFORM}」✓）⇒ 当成"没给平台" ✓，参数整体后挪 ✓"
+    set -- "$(_host_platform)" "$@"
+    PLATFORM="${1:-}"
+fi
+if [ -z "$PLATFORM" ]; then
+    PLATFORM="$(_host_platform)"
+    echo "==> 没给平台 ⇒ **自己认** ✓：这台是 ${HOST_OS:-认不出} ⇒ 按 ${PLATFORM:-认不出} 打 ✓"
+else
+    echo "==> 平台：${PLATFORM} ✓（这台是 ${HOST_OS:-认不出} ✓）"
+fi
+if [ "$HOST_OS" = "unknown" ] || [ -z "$PLATFORM" ]; then
+    echo "❌ 认不出这台机器是什么系统 ⇒ **不猜** ✗（认不出来就别打，免得打出个错平台的东西 ✓）" >&2
+    exit 1
+fi
+case "$PLATFORM" in
+    windows-*) WANT_OS=windows ;;
+    macos-*)   WANT_OS=macos ;;
+    linux-*)   WANT_OS=linux ;;
+    *)         WANT_OS="" ;;
+esac
+if [ "$WANT_OS" != "$HOST_OS" ]; then
+    echo "❌ **平台和这台机器对不上** —— 要打 ${PLATFORM} ✓，可这台是 ${HOST_OS} ✗。" >&2
+    echo "   本仓的规矩是 **各平台各打各的** ✓（AGENTS.md §3）⇒ 跨平台打包**不在这台做** ✓。" >&2
+    echo "   在这台上打本平台的包：**直接 `bash scripts/release.sh <版本>`** ✓（它会自己认系统 ✓）。" >&2
+    exit 1
+fi
+# ③ Windows：**只出 msi** ✓ ⇒ 那个 zip 只是 jpackage 的输入 ⇒ 必须显式 `--vendor-only` ✓
+if [ "$HOST_OS" = "windows" ] && [ "$VENDOR_ONLY_SEEN" != 1 ]; then
+    echo "❌ **Windows 上不打发行 zip** ✗ —— 它只出 **msi** ✓（见 40a067cd：「Windows job 不再打 zip、只出 msi」✓）。" >&2
+    echo "   这个脚本在 Windows 上只负责 **`--vendor-only`** 那一步（把 vendor 备齐 ✓）。" >&2
+    echo "   要打 Windows 的安装包：**`bash scripts/release.sh <版本> --with-installer`** ✓" >&2
+    echo "   （要 jpackage（JDK 17+）＋ WiX ✓；它自己认系统、只打本平台 ✓。）" >&2
+    exit 1
+fi
 VERSION="${2:-}"
 DIST="${3:-}"
 OUT_DIR="${4:-}"
