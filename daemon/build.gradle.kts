@@ -430,10 +430,33 @@ tasks.register("cleanupMuxSessions") {
             // "Variable 'cmd' is never used" ✓，这种警告留着会把真的警告淹掉 ✓）。
             .filter { (_, _, pair) ->
                 val (name, _) = pair
-                name.equals("java.exe", ignoreCase = true) || name.equals("javaw.exe", ignoreCase = true)
+                // ⚠️⚠️ **`java` 也要认** ✗✓（2026-10-03 修 ✓✓）——
+                //   原来只有 `java.exe` / `javaw.exe` ✗，那是 **Windows 的进程名** ✓；
+                //   macOS / Linux 上叫 **`java`** ✓ ⇒ ★ 在 macOS 上这里**一个都匹配不到** ✗✓，
+                //   于是这条收尾**整条都是死的** ✓（实测：跑完全量测试，12 个进程一个没少 ✓）。
+                name.equals("java.exe", ignoreCase = true) ||
+                    name.equals("javaw.exe", ignoreCase = true) ||
+                    name.equals("java", ignoreCase = true)
             }
-            // 身份判据：命令行里带测试专用的临时 home 标记 ✓（见上面长注释 ✓）
-            .filter { (_, _, pair) -> pair.second.contains("aircontrol-test-home") }
+            // 身份判据：`--home` 指向**测试的临时目录** ✓（见上面长注释 ✓）
+            //
+            // ⚠️⚠️ **标记不止一个** ✗✓（2026-10-03 修 ✓✓ —— 原来只认 `aircontrol-test-home` ✓，
+            //   而实测现在【三套名字同时在用】✓）：
+            //     · `aircontrol-test-home` —— 那条重连用例显式塞的 `-Duser.home=<临时目录>` ✓（Windows ✓）
+            //     · `test-instance-home`  —— gradle 给**所有**测试 JVM 设的默认 InstanceHome ✓
+            //       （`daemon/build.gradle.kts` 上面那句 systemProperty ✓）
+            //     · `acp-e2e…` ／ `aircontrol-askfile…` ／ `aircontrol-askttl…` ／ `junit…`
+            //       —— 各 E2E 用例自己的 sandbox ✓（`Files.createTempDirectory(…)` ✓）
+            //   ⇒ 只认一个 ⇒ 剩下的**全漏** ✗✓（实测那 12 个：三个 test-instance-home ✓
+            //      ＋ 两个 acp-e2e ✓ ＋ 一个 junit ✓ ＋ 两个 askfile/askttl ✓）。
+            //
+            // ⚠️ 顺带要求命令行里**有 `--home`** ✗✓：这些标记单独出现（比如某个无关的 java ✓）
+            //   不该被杀 ✓ —— 我们的服务端**一定**带 `--home` ✓（见 Main.kt ✓）。
+            .filter { (_, _, pair) ->
+                val cmd = pair.second
+                cmd.contains("--home") &&
+                    TEST_HOME_MARKERS.any { m -> cmd.contains(m) }
+            }
             .map { it.first }
         var orphans = 0
         orphanDaemons.forEach { pid ->
@@ -490,6 +513,22 @@ tasks.register("cleanupMuxSessions") {
 // 配套还有 `scripts/check-leaked-test-daemons.sh`（同一条判据的"照妖镜"版 ✓，已接进 `check-all.sh` ✓）。
 // ⚠️ **`isIgnoreExitValue = true`**：清理失败**不该让测试任务再多红一次** ✗（它本来就已经在收尾了 ✓）。
 // ══════════════════════════════════════════════════════════════════════════════
+/**
+ * **测试临时 home 的标记** ✓✓（2026-10-03 加 ✓ —— 见 `cleanupMuxSessions` 里的长注释 ✓）。
+ *
+ * ⚠️ 为什么是【一张表】而不是一个词 ✗✓：实测现在**三套名字同时在用** ✓ ——
+ * 只认一个 ⇒ 剩下的**全漏** ✗（那正是"跑了收尾却报 0 个"的原因 ✓）。
+ * ⚠️ 加新用例时若又用了新目录名 ⇒ **记得往这里加** ✗✓（或者用 `Files.createTempDirectory("aircontrol-…")` ✓）。
+ */
+val TEST_HOME_MARKERS = listOf(
+    "aircontrol-test-home",
+    "test-instance-home",
+    "acp-e2e",
+    "aircontrol-askfile",
+    "aircontrol-askttl",
+    "junit",
+)
+
 tasks.named("cleanupMuxSessions") {
     doLast {
         runCatching {
