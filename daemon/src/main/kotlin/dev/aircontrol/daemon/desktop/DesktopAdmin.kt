@@ -359,4 +359,88 @@ object DesktopAdmin {
                 runCatching { handle.onExit().get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS); true }.getOrDefault(false)
             }
     }
+
+    // ══════════════════════════════════════════════════════════════════════════════
+    // 浮窗（被控提示 ✓，2026-10-03 加 ✓）—— 形状**照 [startAdmin] 抄** ✓，理由也一样 ✓：
+    //   · 它是**独立进程** ✓（服务进程不许持有窗口 ✗，见 [StatusFloater] 的 KDoc ✓）；
+    //   · 起新的之前**先把旧的收掉** ✓（否则越攒越多 ⇒ 每个吃一份 JVM 的内存 ✗）；
+    //   · pid 记在 `<home>/floater.pid` ✓（照 `admin.pid` / `service.pid` 那一套 ✓，**不扫进程表** ✗）。
+    // ══════════════════════════════════════════════════════════════════════════════
+
+    /** [startFloater] 用的命令行 ✓（纯函数 ✓，能单测 ✓）。和 [adminCommand] 同一形状 ✓。 */
+    fun floaterCommand(
+        javaBin: String,
+        classpath: String,
+        home: Path,
+        bundleLauncher: String? = null,
+    ): List<String> = buildList {
+        if (bundleLauncher != null) {
+            add(bundleLauncher)
+            add("floater")
+        } else {
+            add(javaBin)
+            add("-cp"); add(classpath)
+            add("dev.aircontrol.daemon.MainKt")
+            add("floater")
+        }
+        add("--home"); add(home.toString())
+    }
+
+    /**
+     * 起浮窗 ✓（用户在"服务在跑"期间应该**一直看得见**它 ✓）。
+     *
+     * ⚠️ **失败不影响服务** ✓：浮窗起不来只是"少了那个角标" ✗，
+     * 不该让服务跟着出问题 ✗（和 [startAdmin] 同一条规矩 ✓）。
+     */
+    fun startFloater(home: Path): Long? = runCatching {
+        runCatching { killPreviousFloater(home) }
+            .onFailure { println("[floater] 关旧浮窗没成（不影响开新的 ✓）：${it.message}") }
+        val cmd = floaterCommand(
+            javaBin = currentJavaBin(),
+            classpath = System.getProperty("java.class.path"),
+            home = home,
+            bundleLauncher = bundleLauncher(),
+        )
+        val log = floaterLog(home)
+        log.parentFile?.mkdirs()
+        val pid = ProcessBuilder(cmd)
+            .redirectErrorStream(true)
+            .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+            .start().pid()
+        // 端口写 0 = "这个记录不适用端口" ✓（浮窗本来就没有端口 ✓，`ServiceStatus.parse` 认它 ✓）
+        runCatching {
+            ServiceStatus.write(
+                floaterPidFile(home),
+                ServiceStatus.PidRecord(pid, 0, System.currentTimeMillis(), version = ""),
+            )
+        }
+        pid
+    }.onFailure { println("[floater] 起浮窗失败：${it.message}") }.getOrNull()
+
+    /** **把上一次那个浮窗关掉** ✓（如果有、而且确实是我们的 ✓）。返回值只给测试看 ✓。 */
+    internal fun killPreviousFloater(home: Path, waitMs: Long = 3_000): Boolean {
+        val file = floaterPidFile(home)
+        val rec = ServiceStatus.read(file) ?: return false
+        val alive = ServiceStatus.pidAlive(rec)     // ⚠️ 先判断，再删记录 ✓（反过来信息就没了 ✓）
+        runCatching { file.delete() }
+        if (!alive) return false
+        println("[floater] 关掉上一次那个浮窗（pid=${rec.pid} ✓）—— 免得越攒越多 ✓")
+        val handle = ProcessHandle.of(rec.pid).orElse(null) ?: return false
+        handle.destroy()
+        return runCatching {
+            handle.onExit().get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS); true
+        }.getOrElse {
+            handle.destroyForcibly()
+            runCatching { handle.onExit().get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS); true }.getOrDefault(false)
+        }
+    }
+
+    /** 浮窗的 pid 记在这儿 ✓（和 `admin.pid` 同一套路 ✓）。 */
+    fun floaterPidFile(home: Path): File = home.resolve(FLOATER_PID_FILE_NAME).toFile()
+
+    /** @see floaterPidFile */
+    const val FLOATER_PID_FILE_NAME: String = "floater.pid"
+
+    /** 浮窗子进程的输出（起不来时唯一的线索 ✓）。 */
+    fun floaterLog(home: Path): File = home.resolve("floater.log").toFile()
 }
