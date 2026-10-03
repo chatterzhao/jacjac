@@ -131,7 +131,17 @@ check_pair() {
     return 1
 }
 
-# ⚠️⚠️ **平台线改名期间：两个名字都认** ✗✓（2026-10-02 ✓✓）
+# ── 平台线命名（`line/<平台>` ✓）
+#
+# ⚠️ **2026-10-02 改过名**：`feat/<平台>` → `line/<平台>` ✓ —— 因为 `feat/*`
+#    在 gitflow 里是「**用完即删**」✓，而平台线是**长期存在**的 ✓ ⇒ 一词两义 ✓。
+# ```
+#   兼容窗口（两台不同时在线 ⇒ 必须有一段都认的时期 ✓）：已【关闭】✓
+#     ① Mac 侧建新名 ＋ 守卫双名兼容 ＋ 文档改名     ✓
+#     ② Windows 侧（ssh winos-c，D:\codeircmd-win）改名 ＋ 重设上游  ✓
+#     ③ 删旧名（远端 ＋ 本机）＋ 守卫去掉兼容       ← 就是这一步 ✓
+# ```
+# ⚠️ **下次再改名，照这三步来** ✗✓ —— 一步跳到 ③ 会让另一台当场推不上去 ✓。
 #
 # 平台线从 `feat/` 前缀改到 `line/`（`line/windows` → `line/windows` ✓）——
 # 而**那台 Windows 不是总在线** ✓，**不可能两台同时改完** ✓
@@ -145,7 +155,7 @@ check_pair() {
 #   这样**每台机器各按自己的进度迁** ✓，谁都不挡谁 ✓。
 # ⇒ 收尾（两台都迁完）时把 `feat/` 那半边删掉 ✓，只留 `line/` ✓。
 pick_line() {   # $1 = 平台（windows / macos-linux）
-    for c in "line/$1" "feat/$1"; do
+    for c in "line/$1"; do
         git rev-parse --verify --quiet "refs/heads/$c" >/dev/null && { echo "$c"; return; }
     done
     echo "line/$1"     # 一个都没有 ⇒ 报新名（提示里指向该建的那个 ✓）
