@@ -126,6 +126,7 @@ check_pair() {
     git log --oneline "$down_ref".."$up_ref" | head -5 | sed 's/^/       /'
     echo "     比的是 ${up_ref} ⊆ ${down_ref} ✓"
     echo "     合一下就行：git merge ${up}"
+    echo "$DOC_HINT"
     FAIL=1
     return 1
 }
@@ -138,6 +139,17 @@ esac
 MINE="$DEV"
 if [ -z "$MINE" ]; then MINE="$MINE_DEFAULT"; fi
 [ "$MINE" = feat/windows ] && OTHER=feat/macos-linux || OTHER=feat/windows
+
+# ⚠️⚠️ **失败时【必须】告诉人"看哪份文档"** ✗✓（2026-10-02 加 ✓✓）
+#
+# 用户那天的话：「**门禁还会阻塞不符合的操作，并提示看哪个文档了解应该怎么做才符合**」✓✓
+#
+# 为什么这条要单独说 ✓：守卫只喊「你错了」而不说「该怎么做、去哪看」✗ ⇒
+# 人会**学会绕它**（`--no-verify` ✓）而不是**学会照它做** ✓ —— 那就白设了 ✓。
+# ⇒ 本脚本每一条 ✗ 后面都跟着：
+#      · **怎么修**（一条能直接粘的命令 ✓）
+#      · **看哪份文档**（`CONTRIBUTING.md §3.1` ✓ —— 那是这套规矩的唯一权威 ✓）
+DOC_HINT="     📖 规矩与做法：CONTRIBUTING.md §3.1（分支/提交/合并/push/打包）✓ 或 AGENTS.md §1（速查 ✓）"
 
 # 链条：main ⊆ develop ⊆ 本机那条线（硬 ✓）；另一条线只提示（soft ✓）—— 理由见文件头第二条 ✓。
 check_pair main develop hard "$BASE_MAIN"
@@ -152,5 +164,57 @@ for b in main develop; do
     fi
 done
 
-[ "$FAIL" = 0 ] && echo "  ✓ 分支链条完整（main ⊆ develop ⊆ ${MINE}）"
+# ── ★ 分支卫生：**该删的删了吗** ✗✓（2026-10-02 加 ✓✓）
+#
+# ## 为什么要有这一段 ✗（**我自己刚犯过** ✓✓）
+#
+# `CONTRIBUTING.md:192` 白纸黑字写着 `release/<x.y>`「**发完就删**」✓，
+# 第 197 行又说了一遍：「…在 main 上打 tag → **发完删掉**」✓，
+# 第 257 行甚至**点名**：「最后删掉 release/0.2」✓。
+#
+# **而 2026-10-02 我发完 0.2.6 就没删** ✗✓ —— `release/0.2.6` 和 `release/0.2`
+# 两条都还挂着 ✓，**是用户问「做对了没有」才被翻出来的** ✓✓。
+# ⇒ 本仓规矩「**每条规矩都要有守卫**」✓ ⇒ 「发完就删」也得有守卫 ✓。
+#
+# ## 判据（**只在"确实发完了"时才要求删** ✓，别误伤正在发的 ✓）
+#
+# ```
+#   release/<x.y>  完全并入 main（一个提交都不缺 ✓）
+#                  【且】main 上有对应的 tag（v<x.y> ✓）
+#                  ⇒ 这一版【确实发完了】⇒ 该删 ✗ 不删就报
+#   反之（没并入 / 没 tag）⇒ 还在发 ⇒ 不动它 ✓
+# ```
+# ⚠️ 用**本地 + 远端**一起看 ✓ —— 光看本地会把"远端已删、本地残留"漏掉 ✓。
+#
+# ## hotfix：**必须同时合回 main 和 develop** ✓
+#
+# `CONTRIBUTING.md:198`：「修完**同时**合回 `main` 和 `develop` → 在 `main` 打补丁 tag。
+# **少合一边，守卫会红**」✓ —— 而**那时候并没有这条守卫** ✗✓（文档许了个空愿 ✓）。
+# 判据：`hotfix/*` 若已并入 main（说明它发过了 ✓），就必须**也已并入 develop** ✓。
+echo "  ── 分支卫生（该删的删了吗 ✓）"
+HYG=0
+for b in $(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null \
+           | grep -E '^release/' || true); do
+    git merge-base --is-ancestor "$b" main 2>/dev/null || continue      # 还没并入 main ⇒ 还在发 ✓
+    v="${b#release/}"
+    git rev-parse -q --verify "refs/tags/v${v}" >/dev/null 2>&1 || continue  # 没 tag ⇒ 没发完 ✓
+    echo "     ✗ ${b}：**已经发完了**（完全并入 main ✓ 且 main 上有 v${v} ✓）—— 但分支还在 ✗"
+    echo "       删掉它：git branch -d ${b}  ＋  git push origin --delete ${b}  ＋  git push gitee-mac --delete ${b}"
+    echo "$DOC_HINT"
+    HYG=$((HYG + 1)); FAIL=1
+done
+for b in $(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null \
+           | grep -E '^hotfix/' || true); do
+    git merge-base --is-ancestor "$b" main 2>/dev/null || continue      # 没发过 ⇒ 还在修 ✓
+    git merge-base --is-ancestor "$b" develop 2>/dev/null && continue   # 两边都合了 ✓
+    echo "     ✗ ${b}：**发过了（已并入 main）却没合回 develop** ✗ —— 少合一边 ✓"
+    echo "       合上：git checkout develop && git merge ${b}"
+    echo "$DOC_HINT"
+    HYG=$((HYG + 1)); FAIL=1
+done
+if [ "$HYG" = 0 ]; then
+    echo "     ✓ 没有"发完了却没删"的 release/*，也没有"只合了一边"的 hotfix/*"
+fi
+
+[ "$FAIL" = 0 ] && echo "  ✓ 分支链条完整（main ⊆ develop ⊆ ${MINE}）＋ 分支卫生干净"
 exit "$FAIL"
