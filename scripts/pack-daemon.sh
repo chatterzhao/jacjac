@@ -200,7 +200,17 @@ if [ -n "$MACOS_ARCH" ]; then
     esac
     ARTIFACT="AirControl-Server-macOS-${_zip_arch}-v${VERSION}.zip"   # 新命名 ✓（不再有 + ✓）
 else
-    ARTIFACT="AirControl-Server-Linux-${SLUG_ARCH}-v${VERSION}.zip"   # 新命名 ✓
+    # ⚠️⚠️ **这里原来只有两条腿：`if macOS … else Linux`** ✗✓（2026-10-03 修 ✓）——
+    #   于是 `pack-daemon.sh windows-x64 …` 落进 else ⇒ 打出来的名字是
+    #   **`AirControl-Server-Linux-x64-v0.2.6.zip`** ✗（实测 ✓）：
+    #   一个 Windows 的包，名字写着 Linux ✓ —— 躺在 `build/release/` 里谁看谁懵 ✗。
+    #   ⚠️ 它不是"没人用的废产物" ✗：**`pack-daemon-jpackage.sh` 会去拿它当输入** ✓
+    #   （`:241` 的 `AirControl-Server-*-v$VERSION.zip` ✓，glob 匹配才碰巧没出事 ✓）
+    #   ⇒ 所以**不能拒绝 windows-x64** ✗，**只能把名字改对** ✓。
+    case "${PLATFORM}" in
+        windows-*) ARTIFACT="AirControl-Server-Windows-${SLUG_ARCH}-v${VERSION}.zip" ;;
+        *)         ARTIFACT="AirControl-Server-Linux-${SLUG_ARCH}-v${VERSION}.zip" ;;   # 新命名 ✓
+    esac
 fi
 
 OUT="${OUT_DIR}/${ARTIFACT}"
