@@ -167,6 +167,10 @@ object StatusFloater {
             // ⚠️ 这两句是"看得见但不抢焦点"的正解 ✓ —— 别只留一句 ✗（见 KDoc ✓）
             isAlwaysOnTop = true
             setAutoRequestFocus(false)
+            // ⚠️ **半透明要走"先判再设"** ✗✓：macOS 上不支持逐像素时**会抛** ✓，
+            //   而浮窗是"服务起来顺手拉的" ✓ ⇒ **一抛它整个起不来** ✗✓，
+            //   用户只看到"服务在跑但没有浮窗"✓ —— **看不出是因为透明** ✗（本仓最怕那类 ✓）。
+            // ⇒ [FloaterGlass.apply] 自己判、自己兜底 ✓（不支持就留不透明 ✓，绝不抛 ✓）。
             background = Color(0xF2F2F2)
             // 右下角 ✓（离屏幕边缘留一点 ✓，别贴着任务栏 ✓）
             val scr = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
@@ -205,6 +209,9 @@ object StatusFloater {
         win.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         box.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         win.isVisible = true
+        // ⚠️ **在 `isVisible` 之后设** ✗✓（窗口还不可见时改背景，有的 JDK 不生效 ✓）；
+        //   返回 false ⇒ 没设上 ⇒ **保持不透明** ✓（那才是安全的兜底 ✓）。
+        FloaterGlass.apply(win)
         return Floater(win, badge)
     }
 
