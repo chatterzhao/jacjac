@@ -125,7 +125,7 @@ D:\code\aircontrol.bundle    git bundle（可再 clone ✓）
 git fetch gitee-mac --prune 的输出（真实抓取 ✓）：
   - [deleted]  (none)  -> gitee-mac/handover-mac      ← 旧交付通道，已被删
   - [deleted]  (none)  -> gitee-mac/main              ← 旧的文档镜像，已被删
-  * [new branch]  feat/windows -> gitee-mac/feat/windows   ← 现在的回传通道
+  * [new branch]  line/windows -> gitee-mac/line/windows   ← 现在的回传通道
 ```
 
 ⇒ **分支的增删由【写的一方】决定** ✓ —— **读的一方只跟着 `fetch --prune` 走** ✓，
@@ -150,15 +150,15 @@ remote-tracking ref 摘掉 ✓（**它不动你的任何分支** ✓）。
 git fetch gitee-mac --prune
 
 # ② 先看对方加了什么 —— 【不盲合】
-git log --oneline main..gitee-mac/feat/windows
-git diff --stat $(git merge-base main gitee-mac/feat/windows) gitee-mac/feat/windows
+git log --oneline main..gitee-mac/line/windows
+git diff --stat $(git merge-base main gitee-mac/line/windows) gitee-mac/line/windows
 
 # ③ 预演冲突：【只写 object，不动工作区】
-git merge-tree --write-tree main gitee-mac/feat/windows | head -40
+git merge-tree --write-tree main gitee-mac/line/windows | head -40
 #    退出码 0 = 干净；1 = 有冲突（冲突文件会在输出里列出来）
 
 # ④ 确认后才合
-git merge gitee-mac/feat/windows
+git merge gitee-mac/line/windows
 
 # ⑤ 解完冲突【跑守卫】—— 这是代替 PR 的 CI
 bash scripts/check-all.sh
@@ -196,7 +196,7 @@ bash scripts/check-all.sh
 
 ### 2026-09-26 的冲突全貌（**18 块 / 10 文件**，`git merge-file` 试合量的 ✓）
 
-**方法**（不动工作区 ✓）：`git merge-tree --write-tree main gitee-mac/feat/windows`
+**方法**（不动工作区 ✓）：`git merge-tree --write-tree main gitee-mac/line/windows`
 拿到每个文件的三态 blob（base／ours／theirs）⇒ 落到 `/tmp` ⇒ `git merge-file -p` 试合 ⇒ 数冲突块。
 
 | 文件 | 冲突块 | 我改 | 对方改 |
@@ -693,8 +693,8 @@ dump               base=0   我的=0   对方=5     ← ⭐ 他【另加了 5 �
 
 | 谁 | 管 | 在哪推 |
 |---|---|---|
-| **Windows 那台机器** ✓ | **Windows 侧** ✓ | **`feat/windows`** ✓ —— **GitHub 和 Gitee【都推**】✓
-| **这台 Mac** ✓ | **macOS / Linux / 前端** ✓ | **`feat/macos-linux`** ✓ —— **GitHub 和 Gitee【都推**】✓
+| **Windows 那台机器** ✓ | **Windows 侧** ✓ | **`line/windows`** ✓ —— **GitHub 和 Gitee【都推**】✓
+| **这台 Mac** ✓ | **macOS / Linux / 前端** ✓ | **`line/macos-linux`** ✓ —— **GitHub 和 Gitee【都推**】✓
 
 ⚠️ **2026-09-28 起换成了 gitflow** ✓（用户定的：「流程需要按 gitflow 分支管理，似乎才不会
 乱。因为开发是持续的，打包是一个里程碑」）。**对 Windows 那边只有一处变化** ✗：
@@ -705,14 +705,14 @@ dump               base=0   我的=0   对方=5     ← ⭐ 他【另加了 5 �
              main 由 Mac 一方推                     main 仍然只由 Mac 一方推，而且只在发版时动
 ```
 
-⇒ **`feat/windows` 那条线的做法一个字没变** ✓（照旧双推 ✓）；
+⇒ **`line/windows` 那条线的做法一个字没变** ✓（照旧双推 ✓）；
   变的是**"合进去"的目标**：往 `develop` 合 ✓，不是往 `main` 合 ✗。
   而 `main` 现在是**已发布的状态** ✓ —— 它只在发版那天从 `release/<x.y>` 收一次 ✓。
 
 **一条代码从写到进 develop，要过五道**
 
 ```
-① 各自在自己那条线上开发          <- Mac：feat/macos-linux ／ Windows：feat/windows
+① 各自在自己那条线上开发          <- Mac：line/macos-linux ／ Windows：line/windows
 ② 交叉合并（谁要谁的代码就拉）     <- ⚠️ 在【专用分支】上做，develop 也不动
 ③ 机器能验的全绿                  <- check-all.sh（18 项）／编译／测试
 ④ 模拟器真跑一遍                  <- 连上去、操作、看图
@@ -729,7 +729,7 @@ dump               base=0   我的=0   对方=5     ← ⭐ 他【另加了 5 �
 
 **② `main` 只由【一方】推，而且只在发版时** ✓
 **两边都推 main ⇒ 后推的那个非快进、必打架** ✗。
-**分工：Mac 推 `main` 和 `develop`（两个远程都推），Windows 只推 `feat/windows`** ✓。
+**分工：Mac 推 `main` 和 `develop`（两个远程都推），Windows 只推 `line/windows`** ✓。
 **日常开发两边都往 `develop` 合** ✓ —— **`main` 平时一动不动** ✓。
 
 **③ push 顺序：先 GitHub，后 Gitee** ✓
@@ -836,7 +836,7 @@ main（合并前）跑同一批：16 tests completed, 2 failed
 
 **规则** ✓：**"合并前是绿的吗"不能拿 `main` 当对照** ✗ ——
 **因为对方新加的测试类在 `main` 上【根本不存在** ✗，`main` 上"没有失败"**只是因为它没跑** ✓。
-**正确的对照是【对方那条分支** ✓（`gitee-mac/feat/windows` ✓）。
+**正确的对照是【对方那条分支** ✓（`gitee-mac/line/windows` ✓）。
 
 ```
 方法：三个 worktree 各跑一遍同一批（本树 / main / 对方分支 ✓）

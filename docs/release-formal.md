@@ -23,8 +23,8 @@ main                <- 只放已发布的里程碑。只有 release/* 和 hotfix
   ^
 develop             <- 日常集成分支。两条平台线往这里合。
   ^
-feat/macos-linux    <- 这台 Mac 长期干活的那条线（必须含 develop 的一切）
-feat/windows        <- 那台 Windows 长期干活的那条线（同上）
+line/macos-linux    <- 这台 Mac 长期干活的那条线（必须含 develop 的一切）
+line/windows        <- 那台 Windows 长期干活的那条线（同上）
   ^
 feat/<主题> fix/<主题> diag/<主题>   <- 短期分支，用完即删
 ＋ release/<x.y>（里程碑冻结，发完删）  hotfix/<主题>（急修，同时合回 main 和 develop）

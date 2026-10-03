@@ -58,9 +58,9 @@ echo "✅ 装好了：$HOOK"
 #
 # **规矩早就写在 `AGENTS.md` 和手册里** ✓：「**提交前先看自己站在哪条线**」✓ ——
 # **而我【同一天踩了三次** ✗✓**】** ✓：
-#   ① 在 `feat/macos-linux` 上提交，然后 `git push develop` 报「Everything up-to-date」✗
+#   ① 在 `line/macos-linux` 上提交，然后 `git push develop` 报「Everything up-to-date」✗
 #   ② 又提错一次 ✗
-#   ③ **我为这件事写过一节手册之后** ✗，**当天又提在了 `feat/macos-linux` 上** ✗✓
+#   ③ **我为这件事写过一节手册之后** ✗，**当天又提在了 `line/macos-linux` 上** ✗✓
 #
 # ⇒ **结论不是"下次记得"** ✗（**手册里早写了，还是犯** ✓）——
 #   **而是【把这件事从"记得"变成"绕不过"** ✓**】** ✓（**和 `pre-push` 同一个道理** ✓）。
@@ -103,7 +103,7 @@ cat >&2 <<MSG
       release/*   只收从 develop 合过来的
 
     ⇒ 如果你要提的是【平台线上的活】，先切过去：
-        git checkout feat/macos-linux     （或 feat/windows）
+        git checkout line/macos-linux     （或 line/windows）
     ⇒ 如果你【确实知道自己在做什么】（比如改文档 ✓）：
         AIRCONTROL_ALLOW_DIRECT_COMMIT=1 git commit …
 

@@ -17682,14 +17682,14 @@ jpackage **不接受带后缀的版本号** ✗：
 
 ---
 
-## 三百六十一、合 `feat/windows` 进 develop（2026-09-29）：**合并本身干净，但闸红了 ⇒ 没落地**
+## 三百六十一、合 `line/windows` 进 develop（2026-09-29）：**合并本身干净，但闸红了 ⇒ 没落地**
 
-用户：「windows 推了 feat/windows，你看按规范你要怎么做，合并处理冲突然后按 gitflow 分支做」
+用户：「windows 推了 line/windows，你看按规范你要怎么做，合并处理冲突然后按 gitflow 分支做」
 
 ### 一、事实（都从远端读的，不看本地跟踪引用）
 
 ```
-origin/feat/windows  = 3a99b5ae（gitee-mac 同）—— **领先 develop 14 / 落后 1** ✓
+origin/line/windows  = 3a99b5ae（gitee-mac 同）—— **领先 develop 14 / 落后 1** ✓
 ❌ **没有冲突** ✓ —— 因为他们那边已经把 develop 合进过自己的线（694b3460 ✓）⇒
   这次是干净的：19 个文件 / +1701 / -177 ✓
 带来：Windows 只发 msi（不再发 zip）＋ fix-msi-menu.py ＋ release.yml 的 Windows job
@@ -17702,9 +17702,9 @@ origin/feat/windows  = 3a99b5ae（gitee-mac 同）—— **领先 develop 14 / �
 
 ```
 ① 从 develop 切专用分支 merge/windows-20260929 ✓
-② 在上面合 feat/windows（无冲突）✓ ⇒ 提交 6c223aaa ✓
+② 在上面合 line/windows（无冲突）✓ ⇒ 提交 6c223aaa ✓
 ③ **不直接落 develop** ✗ —— 先过闸（见下）✓
-④ 落 develop 用 `--ff-only` ✓；⑤ 之后再让 feat/macos-linux 接上 develop ✓；
+④ 落 develop 用 `--ff-only` ✓；⑤ 之后再让 line/macos-linux 接上 develop ✓；
 ⑥ push 先 GitHub 后 Gitee ✓
 ```
 
@@ -17749,10 +17749,10 @@ origin/feat/windows  = 3a99b5ae（gitee-mac 同）—— **领先 develop 14 / �
 ### 一、盘点（当时的实况）
 
 ```
-本地: develop=2640d09c  feat/macos-linux=7b8acdb4(领先 develop 162/落后 1)  release/0.2=9715e2fd(落后 22)
+本地: develop=2640d09c  line/macos-linux=7b8acdb4(领先 develop 162/落后 1)  release/0.2=9715e2fd(落后 22)
       ⚠️ main=2640d09c ✗（本地 main 被带到 develop 的提交上了 —— 违反"main 只放已发布里程碑"）
-远端: GitHub main=f6b8241c develop=d552ecc2 feat/macos-linux=fed22533 feat/windows=3a99b5ae
-      Gitee  main=f6b8241c develop=d552ecc2 feat/windows=3a99b5ae
+远端: GitHub main=f6b8241c develop=d552ecc2 line/macos-linux=fed22533 line/windows=3a99b5ae
+      Gitee  main=f6b8241c develop=d552ecc2 line/windows=3a99b5ae
       release/0.2 两个远端都还没有
 ```
 
@@ -17764,14 +17764,14 @@ origin/feat/windows  = 3a99b5ae（gitee-mac 同）—— **领先 develop 14 / �
 后果（两条，都很重）：
   ① 那个 worktree 的 **index 文件没了** ⇒ 整个工作区显示成"全部未跟踪" ✗
   ② 更重：**守卫自测的夹具跑到了真仓库上** ✗ —— 它 `git init/add/commit/branch -f/update-ref`
-     全打在真仓库里 ⇒ **feat/macos-linux 被顶成了一个只有 1 个文件（`f`）的提交** ✗✗、
-     `main` 与 `feat/windows` 被 `update-ref` 挪走 ✗（我盘点时看到的"领先 162"里，
+     全打在真仓库里 ⇒ **line/macos-linux 被顶成了一个只有 1 个文件（`f`）的提交** ✗✗、
+     `main` 与 `line/windows` 被 `update-ref` 挪走 ✗（我盘点时看到的"领先 162"里，
      有一大截其实是夹具的 m1/m2/m3 ✗）。
 怎么发现的：合并时报 `The following untracked working tree files would be overwritten` ⇒
   一看 `git ls-tree HEAD` 只有 `f` 一个文件 ⇒ 顺藤摸到 reflog 里一串 `m1/m2/m3` ✓。
 怎么救的（**内容一点没丢** ✓）：三条线各自回到权威位置 ——
-  feat/macos-linux ← `origin/feat/macos-linux`（fed22533，树里 456 个文件 ✓）
-  main ← `origin/main`（f6b8241c）／ feat/windows ← `origin/feat/windows`（3a99b5ae）
+  line/macos-linux ← `origin/line/macos-linux`（fed22533，树里 456 个文件 ✓）
+  main ← `origin/main`（f6b8241c）／ line/windows ← `origin/line/windows`（3a99b5ae）
   ＋ 把 dev worktree **删掉重建**（它那堆"未跟踪"其实是 develop 的文件 ✓，没有真实未提交工作 ✓）
 ```
 
@@ -17787,10 +17787,10 @@ origin/feat/windows  = 3a99b5ae（gitee-mac 同）—— **领先 develop 14 / �
 ### 四、按"上→下、下→上"做的合并（gitflow）
 
 ```
-往上：feat/macos-linux -> develop   ✅ **自动合并成功、0 冲突**（a284df91）
-往下：develop -> feat/macos-linux   ✅ 干净（feat/macos-linux = a284df91 = develop）
+往上：line/macos-linux -> develop   ✅ **自动合并成功、0 冲突**（a284df91）
+往下：develop -> line/macos-linux   ✅ 干净（line/macos-linux = a284df91 = develop）
 往下：develop -> release/0.2        ⚠️ **1 处冲突**：docs/testing.md 两边各自在末尾加了日志章节
-      （release/0.2 是 §360 rc1 发布；develop 是 §361 合 feat/windows）
+      （release/0.2 是 §360 rc1 发布；develop 是 §361 合 line/windows）
       ⇒ 正解**不是二选一**，而是**两块都留、按时间顺序** ✓ ⇒ e51b4c5d ✓
 其它：main 回到 origin/main（f6b8241c ✓，已发布态）；merge/windows-20260929 已完成使命
 推送：develop（GitHub ✓ Gitee ✓）、release/0.2（GitHub ✓ Gitee ✓，两个远端都是新建分支 ✓）
@@ -17912,7 +17912,7 @@ latest.json（GitHub raw 实测）：client = 0.2.0 / daemon = 0.2.0，三个平
 
 ```
 release/0.2 -> main（--no-ff 里程碑合并 ✓）⇒ 在 main 打 tag **v0.2.0** ✓
-main -> develop（发版回流 ✓）⇒ develop -> feat/macos-linux（往下合 ✓）
+main -> develop（发版回流 ✓）⇒ develop -> line/macos-linux（往下合 ✓）
 推送顺序：先 GitHub 后 Gitee ✓；tag 两个远端都推了 ✓
 ⭐ 守卫在这一轮**挡了三次 push，三次都是对的** ✓：
    main 一往前（打里程碑合并）⇒ `main ⊆ develop` 不成立 ⇒ 挡住 ✓
@@ -18352,16 +18352,16 @@ minor  下载区两条长 URL（手机上要自己粘到浏览器 ✗；GitHub �
 
 ---
 
-## 三百七十三、把 feat/windows 合进 develop（再合到平台线）：**逐字核验"没丢东西"**（2026-09-29）
+## 三百七十三、把 line/windows 合进 develop（再合到平台线）：**逐字核验"没丢东西"**（2026-09-29）
 
-用户：「到合适的时候，把 feat/windows 合并到 develop 还是哪个分支，处理好冲突，冲突处理一定要慎重。
+用户：「到合适的时候，把 line/windows 合并到 develop 还是哪个分支，处理好冲突，冲突处理一定要慎重。
 仔细评审。之后再合并到你现在开发的分支，也要非常慎重的处理冲突。对吧。不要把 windows 的东西
 丢失或者弄了不好。当然公共的东西要设计最好的。取舍好。」
 
 ### 一、先评审（不是上来就合）
 
 ```
-`feat/windows` 上有 **2 个** develop 没有的真实提交（另 3 个是它把 develop 合上去的合并提交 ✓）：
+`line/windows` 上有 **2 个** develop 没有的真实提交（另 3 个是它把 develop 合上去的合并提交 ✓）：
   ef01a890  feat(win): msi 像个正经安装包（可选安装位置/记住位置/桌面快捷方式）
             ＋ assets/icons（ico/icns/png）＋ make-icons.py
             ＋**公共文件**：Main.kt(14) / AdminWindow.kt(6) / ServiceStatus.kt(50) /
@@ -18375,12 +18375,12 @@ develop 比它多 **2 个**提交（我最后那两条：docs/testing.md 与 pub
 ```
 ① `git merge --no-commit --no-ff` 先试 ⇒ 「Automatic merge went well」＋ **0 冲突** ✓
 ② ⭐ **硬核验（用户最在意那条）**：把 Windows 碰过的**每一个路径**列出来，
-   逐字比合并结果与 `origin/feat/windows`：
+   逐字比合并结果与 `origin/line/windows`：
      assets/icons ／ Main.kt ／ AdminWindow.kt ／ ServiceStatus.kt ／ ServiceStatusTest.kt
      ／ fix-msi.py ／ make-icons.py ／ pack-daemon-jpackage.sh
-   ⇒ `git diff --cached origin/feat/windows -- <这些路径>` **为空** ✓✓
+   ⇒ `git diff --cached origin/line/windows -- <这些路径>` **为空** ✓✓
    ＝ **Windows 那批改动一个字都没被盖掉** ✓（这比"没冲突"强：没冲突也可能被某边覆盖 ✗）
-③ 往下合到 `feat/macos-linux` 用同一套流程 ⇒ 0 冲突 ✓ ＋ 同样逐字核验 ✓ 为空 ✓
+③ 往下合到 `line/macos-linux` 用同一套流程 ⇒ 0 冲突 ✓ ＋ 同样逐字核验 ✓ 为空 ✓
 ④ 守卫 19/19 ✓（含 Windows 那批新测试）
 ```
 
@@ -18400,7 +18400,7 @@ ServiceStatus.kt 里新加的这道防护值得记：`shouldRefuseStart` 不只�
 
 ```
 develop          0b06992d（GitHub ✓ Gitee ✓）
-feat/macos-linux d2f9a8fe（GitHub ✓）
+line/macos-linux d2f9a8fe（GitHub ✓）
 守卫 19/19 ✓；Windows 路径逐字一致 ✓
 
 ---
@@ -19431,7 +19431,7 @@ GitHub raw：
 
 ```
 · 守卫：feature worktree 里 `check-all.sh` **21/21** ✓（含发布闸的 UI 文案/星号检查 ✓）
-· 分支：`feat/control-entry` ⇒ 已合进 `feat/macos-linux` ⇒ `develop`（ff ✓）
+· 分支：`feat/control-entry` ⇒ 已合进 `line/macos-linux` ⇒ `develop`（ff ✓）
 · 本轮动的：app/…/page/ConsolePage.kt ✓ / app/…/view/AirScreen.kt ✓ /
   app/…/android/AirScreenRenderView.kt ✓ / 新增 app/…/page/TopNoteAndScreenCenterTest.kt（13 条 ✓）
 ```
@@ -19458,7 +19458,7 @@ GitHub raw：
      产物 4 个 ✓ / UI 文案检查 ✅ / 安全闸 ✅ / 源码泄漏检查 ✅ /
      `latest.json 将写为 0.2.2`（dry-run 未落盘 ✓）
 ✅ 合回 gitflow ✓：`release/0.2.2` ⇒ `main`（ff ✓）⇒ 打 tag **v0.2.2** ✓ ⇒
-   `develop` 与 `feat/macos-linux` 都合上 main ✓；**四个 ref 都推了 GitHub ＋ Gitee** ✓
+   `develop` 与 `line/macos-linux` 都合上 main ✓；**四个 ref 都推了 GitHub ＋ Gitee** ✓
 ```
 
 ### 二、✗ 卡在哪、为什么不发（**规矩不是建议**）
@@ -19515,7 +19515,7 @@ curl -s https://raw.githubusercontent.com/chatterzhao/aircontrol/main/latest.jso
 
 ```
 · 守卫：21/21 ✓（构建前在 release/0.2.2 上跑过 ✓；每次 push 的 pre-push 又跑了一遍 ✓）
-· 分支链：`main` ＝ `develop` ＝ `feat/macos-linux` ＝ `bb63d3f2` ✓（`release/0.2.2` 留着，发完再删 ✓）
+· 分支链：`main` ＝ `develop` ＝ `line/macos-linux` ＝ `bb63d3f2` ✓（`release/0.2.2` 留着，发完再删 ✓）
 · ⏭ **唯一没做的一步**：`publish-public.sh`（等 msi ✓）——**不发**是刻意的 ✓，不是漏了 ✓
 ```
 
@@ -19532,7 +19532,7 @@ curl -s https://raw.githubusercontent.com/chatterzhao/aircontrol/main/latest.jso
      JDK：`/d/jdk17` = OpenJDK **17.0.2** ✓（它 PATH 上默认是 **27** ✗ —— 构建时显式指了 17 ✓）
      WiX（jpackage 打 msi 要用）：`candle`/`light` 在 ✓（Scoop shims ✓）；Android SDK `/d/Android/sdk` ✓
 ② 守卫：第一次跑 **20 ✅ / 1 ❌** ✗ —— 红的正是「分支链条」：
-     那台机的平台线 `feat/windows` 落后 `develop`（它自己的规矩：**平台线自己 merge develop** ✓）。
+     那台机的平台线 `line/windows` 落后 `develop`（它自己的规矩：**平台线自己 merge develop** ✓）。
      ⚠️ 它在**另一个 worktree**（`D:/code/aircmd-win` ✓，干净 ✓）⇒ 去那个工作树里
      `git merge develop` ⇒ **快进**到 `c9fa93b6` ✓（没冲突 ✓）⇒ 再跑守卫 **21/21** ✓✓。
 ③ 打 msi：`release.sh 0.2.2 --dry-run --with-installer` ⇒ `MSI_RC=0` ✓
@@ -19574,8 +19574,8 @@ curl -s https://raw.githubusercontent.com/chatterzhao/aircontrol/main/latest.jso
    Gradle daemon 会一直握着 stdout ✓ ⇒ 管道**永远等不到 EOF** ✗ ⇒
    我对着一个**其实 07:25 就跑完**的守卫等了 **29 分钟** ✗✓。
    ⇒ 规矩（已照做 ✓）：**远端长任务把输出写进文件 ✓，然后读文件** ✓，不要用管道等它结束 ✗。
-② **把子命令的 stderr 重定向进了 `/dev/null`** ✗：`git checkout feat/windows 2>/dev/null || git checkout -b …` ✓
-   ⇒ 真正的错误（`fatal: 'feat/windows' is already used by worktree at 'D:/code/aircmd-win'` ✓）
+② **把子命令的 stderr 重定向进了 `/dev/null`** ✗：`git checkout line/windows 2>/dev/null || git checkout -b …` ✓
+   ⇒ 真正的错误（`fatal: 'line/windows' is already used by worktree at 'D:/code/aircmd-win'` ✓）
    被我吞掉了 ✗ ⇒ 我一度以为"分支不存在" ✗✓。
    ⇒ 这条 AGENTS.md 里**写着**（"别把子命令的错误重定向到 /dev/null —— 你会看不到它为什么失败" ✓）
      —— 我照着犯了一遍 ✓，记在这儿 ✓。
@@ -19594,7 +19594,7 @@ curl -s https://raw.githubusercontent.com/chatterzhao/aircontrol/main/latest.jso
        Gitee ：同样三个 ✓
      ⇒ ⏭ 记一条待办：**发布那一刻的自动清理要覆盖 GitHub** ✗（这次是靠人补的 ✓ ——
        而"靠人记着删一定会忘"正是这条规矩当初的由来 ✓）。
-· Windows 那台机的 `feat/windows`：**已在它本地合上 develop** ✓（快进到 c9fa93b6 ✓）——
+· Windows 那台机的 `line/windows`：**已在它本地合上 develop** ✓（快进到 c9fa93b6 ✓）——
   **没有替它推远端** ✓（§4.8：平台线自己推自己的线 ✓），那台机主人推一下即可 ✓
 · ⚠️ 本机**开发用的**Server服务端（18080 ✓）仍是旧构建 ✓ ⇒ 它 `/update` 还回 `0.2.0-rc1` ✓；
   要用上 0.2.2 的行为：把它重启一次 ✓（会打断正在用的终端会话 ✓，所以留着让人决定 ✓）

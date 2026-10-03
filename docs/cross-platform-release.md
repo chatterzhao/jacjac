@@ -49,8 +49,8 @@ main                <- 只放已发布的里程碑。只有 release/* 和 hotfix
   ^
 develop             <- 日常集成分支。两条平台线往这里合。
   ^
-feat/macos-linux    <- 这台 Mac 长期干活的那条线（必须含 develop 的一切）
-feat/windows        <- 那台 Windows 长期干活的那条线（同上）
+line/macos-linux    <- 这台 Mac 长期干活的那条线（必须含 develop 的一切）
+line/windows        <- 那台 Windows 长期干活的那条线（同上）
   ^
 feat/<主题> fix/<主题> diag/<主题>   <- 短期分支，用完即删
 ＋ release/<x.y>（里程碑冻结，发完删）  hotfix/<主题>（急修，同时合回 main 和 develop）
@@ -63,7 +63,7 @@ main ⊆ develop ⊆ 每条平台线      # 判据是 merge-base --is-ancestor�
 ```
 
 它红了就 `git merge develop` ✓，别绕 ✓。**这条守卫在 Windows 上也真的会跑** ✓
-（本地没有 `develop` / `feat/macos-linux` 时它会退到 `refs/remotes/origin/*` ✓ ——
+（本地没有 `develop` / `line/macos-linux` 时它会退到 `refs/remotes/origin/*` ✓ ——
 这条是 2026-09-27 修的 ✓，之前它在 Windows 上恒打"跳过"并绿 ✓）。
 
 ---
@@ -106,7 +106,7 @@ git push origin release/0.2
 
 ### 4.2 两台机器各自**只构建**
 
-**在那台 Windows 上**（`feat/windows` 的 worktree）：
+**在那台 Windows 上**（`line/windows` 的 worktree）：
 
 ```bash
 git fetch origin --prune
@@ -209,15 +209,15 @@ git branch -d release/0.2 && git push origin --delete release/0.2
 ## 4.8 ⭐ 谁负责合并（**这一条是规矩，不是建议**）
 
 ```
-平台线（feat/windows / feat/macos-linux）  ← 各机器自己推，谁开发谁推
+平台线（line/windows / line/macos-linux）  ← 各机器自己推，谁开发谁推
         │
         │  ① 开发机：把自己的平台线推上去，**到此为止**
-        │     git push origin feat/windows && git push gitee feat/windows
+        │     git push origin line/windows && git push gitee line/windows
         │
         ▼
       develop                              ← ⭐ **只有项目负责人合**（他合、他推）
         │     git fetch origin --prune
-        │     git checkout develop && git merge --ff-only feat/windows
+        │     git checkout develop && git merge --ff-only line/windows
         │     git push origin develop
         │
         ▼
@@ -240,7 +240,7 @@ git branch -d release/0.2 && git push origin --delete release/0.2
 
 ```bash
 # 负责人要的那几件事：起点是什么、终点是什么、改了哪些文件
-git request-pull origin/develop origin feat/windows
+git request-pull origin/develop origin line/windows
 ```
 
 它会打印：**起点提交**（`develop` 那个）✓、**终点提交**（我这条线的头 ✓）、
@@ -251,7 +251,7 @@ git request-pull origin/develop origin feat/windows
 ```bash
 git fetch origin --prune
 git checkout develop
-git merge --ff-only feat/windows     # 合不进去 = 我这边的线落后了，回给我，别硬合
+git merge --ff-only line/windows     # 合不进去 = 我这边的线落后了，回给我，别硬合
 git push origin develop
 ```
 
@@ -266,7 +266,7 @@ git push origin develop
 若要走"**只有负责人合**"这条更严的规矩 ✓，那 §3.1 与本节**要一起改** ✓
 （并且可以在 GitHub 上给 `develop` 开分支保护 ✓，把"谁能推"变成机器管的 ✓）。
 ✅ **2026-09-29 负责人拍板了** ✓：走"**只有负责人合 `develop`**"这条更严的规矩 ✓，`CONTRIBUTING.md §3.1` 第④步已同步改掉 ✓（用户原话：「你只是一个开发 Windows 分支的，按行业规矩谁负责合并到 develop」）。
-＋ 实操补一句：负责人那次合并**用 `--ff-only`** ✓ —— 合不进去就说明平台线落后了，**退回去让平台线先 `git merge develop`** ✓，而不是在 `develop` 上解冲突 ✗。若确实需要一次真合并（两边都有提交、且**没有任何冲突**），就在**专用分支**上合完、验完，再 `--ff-only` 落进 `develop` ✓（2026-09-29 合 `feat/windows` 就是这么做的 ✓）。
+＋ 实操补一句：负责人那次合并**用 `--ff-only`** ✓ —— 合不进去就说明平台线落后了，**退回去让平台线先 `git merge develop`** ✓，而不是在 `develop` 上解冲突 ✗。若确实需要一次真合并（两边都有提交、且**没有任何冲突**），就在**专用分支**上合完、验完，再 `--ff-only` 落进 `develop` ✓（2026-09-29 合 `line/windows` 就是这么做的 ✓）。
 ⏭ 还可给 GitHub 上的 `develop` 开分支保护，把"谁能推"变成机器管的 ✓（未做）。
 
 ---

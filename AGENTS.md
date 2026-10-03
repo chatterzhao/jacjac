@@ -7,8 +7,8 @@
 ```
 main                  只放已发布的里程碑；只有 release/* 和 hotfix/* 合进来
 develop               日常集成分支；两条平台线往这里合
-feat/macos-linux      这台 Mac（macOS / Linux / 前端 / App）—— 长期存在
-feat/windows          那台 Windows —— 长期存在
+line/macos-linux      这台 Mac（macOS / Linux / 前端 / App）—— 长期存在
+line/windows          那台 Windows —— 长期存在
 feat/* fix/* diag/*   短期分支，用完即删
 ```
 

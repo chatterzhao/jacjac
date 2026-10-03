@@ -176,8 +176,8 @@ main                <- 只放已发布的里程碑。只有 release/* 和 hotfix
   ^
 develop             <- 日常集成分支。两条平台线往这里合。
   ^
-feat/macos-linux    <- 这台 Mac 长期干活的那条线（必须含 develop 的一切）
-feat/windows        <- 那台 Windows 长期干活的那条线（同上）
+line/macos-linux    <- 这台 Mac 长期干活的那条线（必须含 develop 的一切）
+line/windows        <- 那台 Windows 长期干活的那条线（同上）
   ^
 feat/<主题>          <- 短期分支，用完即删（这才是 gitflow 的 feature/*）
 fix/<主题>  diag/<主题>
@@ -187,8 +187,8 @@ fix/<主题>  diag/<主题>
 |---|---|---|---|
 | `main` | 没人开发 | 永久 | 只有 `release/*`、`hotfix/*` |
 | `develop` | 没人直接开发（只接受合入） | 永久 | 两条平台线、`feat/*`、`hotfix/*` |
-| `feat/macos-linux` | 这台 Mac | 长期 | 它自己的 `feat/*`、`fix/*` |
-| `feat/windows` | 那台 Windows | 长期 | 同上 |
+| `line/macos-linux` | 这台 Mac | 长期 | 它自己的 `feat/*`、`fix/*` |
+| `line/windows` | 那台 Windows | 长期 | 同上 |
 | `release/<x.y>` | 冻结期只修 bug | 发完就删 | 只有修复 |
 | `feat/*`、`fix/*`、`diag/*` | 一个人一件事 | **用完即删** | —— |
 | `hotfix/<主题>` | 线上急修 | 发完就删 | —— |
@@ -204,7 +204,7 @@ rc 从它打 -> 验完合回 `main` 和 `develop`，在 `main` 上打 tag -> 发
 
 ```
 ① 开发        在自己那条平台线（或它的 worktree）上干活
-                git worktree add ../AirControl-dev feat/macos-linux
+                git worktree add ../AirControl-dev line/macos-linux
                小改动可以直接在这条线上；一件事值得单独一条线时，
                切 feat/<主题>，做完合回平台线并删掉它。
 

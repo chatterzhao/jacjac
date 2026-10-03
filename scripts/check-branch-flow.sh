@@ -14,7 +14,7 @@
 #   ① **别的分支名，在你这台的 worktree 里可能压根不存在** ✗：
 #      `refs/heads/...` 是**按 worktree 分的** ✗（每个 worktree 各一套 ✓），
 #      只有 `refs/remotes/...` 是共享的 ✓。⇒ 原来那句"没有 X 分支 ⇒ 跳过 ✓"
-#      在 **Windows 上对 `feat/macos-linux` 与 `develop` 恒成立** ✗✗ ——
+#      在 **Windows 上对 `line/macos-linux` 与 `develop` 恒成立** ✗✗ ——
 #      于是守卫**一次都没真跑过** ✓（实测：改前两个 worktree 都打"跳过"并 exit 0 ✓）。
 #      ⇒ 现在：**本地分支优先，没有就退到 `refs/remotes/origin/<同名>`** ✓；
 #        两个都没有才算"这条分支还不存在" ✓（那才是真不适用 ✓）。
@@ -26,10 +26,10 @@
 #   ⚠️ 并且**把实际比的是哪两个 ref 打出来** ✓ —— 不然下次又是"看着绿、其实没跑" ✗。
 #
 # ⚠️ **2026-09-27 第二处修正：本机那条线硬判、另一条线只提示** ✓。
-#   原来（单线模型时）默认恒查 `feat/macos-linux` ✓ ⇒ **Windows 上恒红** ✗，
+#   原来（单线模型时）默认恒查 `line/macos-linux` ✓ ⇒ **Windows 上恒红** ✗，
 #   而**我这台该看的那条其实是绿的** ✓。**一条恒红的检查和一条恒绿的一样坏** ✗：
 #   都会被当成"噪音"划过去 ✓。⇒ 判据分两层：
-#     · **本机那条线**（`feat/windows` / `feat/macos-linux`，按 `OSTYPE` 认，可被
+#     · **本机那条线**（`line/windows` / `line/macos-linux`，按 `OSTYPE` 认，可被
 #       `PLATFORM_BRANCH` 覆盖）落后上游 ⇒ **红** ✓（这条我改得了 ✓）；
 #     · **另一条线**落后上游 ⇒ **只报一行 ℹ️** ✓（它得由那台机自己 merge ✓，
 #       在这儿红它既改不了、也拦不住我这边的 push ✗）。
@@ -131,14 +131,37 @@ check_pair() {
     return 1
 }
 
-# 本机那条线：显式指定优先 ✓，否则按平台认 ✓，再否则看哪条本地存在 ✓。
+# ⚠️⚠️ **平台线改名期间：两个名字都认** ✗✓（2026-10-02 ✓✓）
+#
+# 平台线从 `feat/` 前缀改到 `line/`（`line/windows` → `line/windows` ✓）——
+# 而**那台 Windows 不是总在线** ✓，**不可能两台同时改完** ✓
+# ⇒ 必须有一段【兼容窗口】：**新旧名字都算数** ✓✓。
+#
+# ```
+#   改了名的机器   → 用 line/<平台>
+#   还没改的机器   → 用 feat/<平台>（照旧能跑 ✓，不受影响 ✓）
+# ```
+# ⚠️ **判据是"哪条【本地】存在"** ✓，不是"哪条符合新命名" ✗ ——
+#   这样**每台机器各按自己的进度迁** ✓，谁都不挡谁 ✓。
+# ⇒ 收尾（两台都迁完）时把 `feat/` 那半边删掉 ✓，只留 `line/` ✓。
+pick_line() {   # $1 = 平台（windows / macos-linux）
+    for c in "line/$1" "feat/$1"; do
+        git rev-parse --verify --quiet "refs/heads/$c" >/dev/null && { echo "$c"; return; }
+    done
+    echo "line/$1"     # 一个都没有 ⇒ 报新名（提示里指向该建的那个 ✓）
+}
 case "${OSTYPE:-}" in
-    msys*|cygwin*|win32) MINE_DEFAULT=feat/windows ;;
-    *)                   MINE_DEFAULT=feat/macos-linux ;;
+    msys*|cygwin*|win32) PLAT=windows ;;
+    *)                   PLAT=macos-linux ;;
 esac
+OTHER_PLAT=$([ "$PLAT" = windows ] && echo macos-linux || echo windows)
 MINE="$DEV"
-if [ -z "$MINE" ]; then MINE="$MINE_DEFAULT"; fi
-[ "$MINE" = feat/windows ] && OTHER=feat/macos-linux || OTHER=feat/windows
+if [ -z "$MINE" ]; then MINE="$(pick_line "$PLAT")"; fi
+case "$MINE" in
+    *windows*)     OTHER="$(pick_line macos-linux)" ;;
+    *macos-linux*) OTHER="$(pick_line windows)" ;;
+    *)             OTHER="$(pick_line "$OTHER_PLAT")" ;;
+esac
 
 # ⚠️⚠️ **失败时【必须】告诉人"看哪份文档"** ✗✓（2026-10-02 加 ✓✓）
 #
