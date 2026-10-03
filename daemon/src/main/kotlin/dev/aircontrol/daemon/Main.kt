@@ -4530,16 +4530,31 @@ fun main(args: Array<String>) {
     if (!pre.hasTmux) {
         val dep = dev.aircontrol.daemon.setup.Dependencies.tmux()
         if (dep.installable) {
-            println("[daemon] 缺 ${dep.name} —— 正在后台自动安装（不影响使用，装好会自动用上 ✓）")
+            println("[daemon] 缺 ${dep.name} —— 不影响使用（会话管理会降级 ✓）")
             println("[daemon]    ${dep.oneLiner}")
             println("[daemon]    项目主页：${dep.url}")
-            Thread({
-                runCatching { dev.aircontrol.daemon.setup.DepsCli.install() }
-                    .onFailure { System.err.println("[daemon] 自动安装出错（不影响使用）：${it.message}") }
-                // ★ 装完**必须重新探测** ✓ —— 不然 `available` 会一直停在"没有" ✓，
-                //   刚装好的那份白装 ✓（见 TmuxSession.refreshAvailability 的注释 ✓）。
-                server.refreshTmuxAvailability()
-            }, "aircontrol-auto-deps").apply { isDaemon = true }.start()
+            // ⚠️⚠️ **默认【不装】了** ✗✓（2026-10-03 按用户新要求改 ✓ —— 这是**两版要求的交锋点** ✓）：
+            //   · 2026-09-26 用户点名要的是「**自动装**」✓（原话见上面 ④ 那段注释 ✓）；
+            //   · 2026-10-03 用户的新要求：「检查用户设备有没有、版本落不落后，**提示**用户 ✓；
+            //     **默认不装** ✗；**不阻塞** ✓」。
+            //   ⇒ **后一条覆盖前一条** ✓（用户后来的话为准 ✓），但**旧能力不丢** ✓：
+            //     它变成**显式**的两条路 ✓ —— ① `daemon deps install` ✓；
+            //     ② 桌面窗口「应用管理」里那个安装按钮 ✓（见 `docs/app-management.md` ✓）。
+            //   ⚠️ 想恢复"启动就自动装"：**显式**设 `AIRCONTROL_AUTO_INSTALL_DEPS=1` ✓
+            //     —— 显式，而不是静默 ✗（本仓那条"默认不许有副作用" ✓）。
+            if (System.getenv("AIRCONTROL_AUTO_INSTALL_DEPS") == "1") {
+                println("[daemon] ⚠️ 显式开了 AIRCONTROL_AUTO_INSTALL_DEPS=1 ⇒ 后台自动安装（旧行为 ✓）")
+                Thread({
+                    runCatching { dev.aircontrol.daemon.setup.DepsCli.install() }
+                        .onFailure { System.err.println("[daemon] 自动安装出错（不影响使用）：${it.message}") }
+                    // ★ 装完**必须重新探测** ✓ —— 不然 `available` 会一直停在"没有" ✓，
+                    //   刚装好的那份白装 ✓（见 TmuxSession.refreshAvailability 的注释 ✓）。
+                    server.refreshTmuxAvailability()
+                }, "aircontrol-auto-deps").apply { isDaemon = true }.start()
+            } else {
+                println("[daemon]    ⇒ **只提示、不自动装** ✓ —— 要装就：`daemon deps install` ✓")
+                println("[daemon]       （或在桌面窗口的「应用管理」里点安装 ✓）")
+            }
         } else {
             println("[daemon] 缺 ${dep.name}，本机平台没有官方构建可自动装 —— 照常降级 ✓")
             println("[daemon]    ${dep.oneLiner}")
