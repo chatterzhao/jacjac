@@ -22,6 +22,33 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
 OUT="$(bash scripts/kill-stray-daemons.sh 2>&1 || true)"
+
+# ⚠️⚠️ **判不出来就报红** ✗✓（2026-10-03 修 ✓✓）—— 这是本笔最要紧的一条 ✓。
+#
+# ## 为什么 ✗（**这条守卫自己出过事** ✓✓）
+#
+# 2026-10-03 实测 ✓：底下的工具筛进程用的是命令行里的 `-Dapple.awt.UI` ✗ ——
+# 而那是【代码里 System.setProperty 设的】✓，**根本不在命令行上** ✗✓ ⇒
+# **一道真进程都匹配不到** ✓；唯一命中的是【工具自己那次调用】✗ ⇒
+# 变量未绑定 ⇒ 它 stderr 里吐一串 unbound variable ✓、
+# **然后照样打印「✅ 没有跑飞的 Server服务端」** ✗✓。
+#
+# ⇒ 而这一层只认「发现 」这三个字 ✓ ⇒ **它把那次失败当成了干净** ✗✓ ⇒
+# **门禁 28/28 全绿，而用户点名两次的那条泄露一个都没拦住** ✓✓。
+#
+# ⇒ 所以：**工具只要报错、或者没给出结论 ⇒ 一律红** ✗✓。
+#   「没核成」和「没问题」必须分开 ✓ —— 本仓那条文化的直接落地 ✓。
+if printf '%s' "$OUT" | grep -qaE "unbound variable|command not found|syntax error"; then
+    echo "❌ 泄露检测【没跑成】✗ —— 这不是干净 ✓（判据本身坏了 ⇒ 一律当红 ✗）" >&2
+    printf '%s\n' "$OUT" | sed 's/^/    /' >&2
+    echo "   ⇒ 先修 scripts/kill-stray-daemons.sh 的判据 ✓，别把它当绿灯放过 ✗" >&2
+    exit 1
+fi
+if ! printf '%s' "$OUT" | grep -qaE "没有跑飞的|发现 "; then
+    echo "❌ 泄露检测【没给出结论】✗ —— 这不是干净 ✓（把没核成当没问题，是本仓最怕那类 ✗）" >&2
+    printf '%s\n' "$OUT" | sed 's/^/    /' >&2
+    exit 1
+fi
 if printf '%s' "$OUT" | grep -q "发现 "; then
     echo "❌ 跑完测试留下了**跑飞的 Server服务端** ✗（它们会一直吃内存和 CPU ✓）：" >&2
     printf '%s\n' "$OUT" | sed 's/^/    /' >&2

@@ -176,7 +176,17 @@ else
         exit 1
     fi
     ENUM_OK=1
-    CAND="$(printf '%s\n' "$PS_ALL" | grep -a -- "-Dapple.awt.UI" | while IFS= read -r line; do
+    # ⚠️⚠️ **判据换掉了** ✗✓（2026-10-03 修 ✓✓）—— 原来筛的是命令行里的 `-Dapple.awt.UI` ✗
+    #   而那是【代码里 System.setProperty 设的】✓，**根本不在命令行上** ✗✓ ⇒
+    #   一道真进程都匹配不到 ✓；**唯一命中的是【工具自己那次调用】** ✗✓ ⇒
+    #   变量未绑定 ⇒ 报错 ⇒ 却照样打印「✅ 没有跑飞的」✗✓（假绿 ✓）。
+    #   ⇒ 本笔之后：① 按**真的能匹配到真进程**的判据筛 ✓
+    #                ② **筛不出来就报红** ✗✓（"没核成 != 没问题" ✓）。
+    CAND="$(printf '%s\n' "$PS_ALL" \
+        | grep -a -- "dev\.aircontrol\.daemon\.MainKt" \
+        | grep -av -- "kill-stray-daemons" \
+        | grep -av -- "grep" \
+        | while IFS= read -r line; do
         # ⚠️ 切词要用 `read` ✓，**别用 `set -- $line`** ✗✓：后者会做**通配展开** ✓ ——
         #   而命令行里**真的会有 `*`** ✓（实测：闸自己那条就是 `--tests *ProtocolMirrorTest` ✓）
         #   ⇒ 展开之后那一段会变成当前目录的文件名 ✓（本仓踩过"静默变样"的坑不止一次 ✓）。
