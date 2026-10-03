@@ -12,7 +12,7 @@
 # ## 用例（每个都对应一个真踩过的形态 ✓）
 #
 #   a) **别的分支只以 `origin/<名字>` 存在** ✓（Windows 那份 worktree 的实际形态 ✓：
-#      本地只有 `feat/windows` ✓，`develop` 与 `feat/macos-linux` 都只在 origin 上 ✓）
+#      本地只有 `line/windows` ✓，`develop` 与 `line/macos-linux` 都只在 origin 上 ✓）
 #      ⇒ 必须【能跑】✓，且该报红就报红 ✓（改前这里恒打"跳过"并绿 ✗）。
 #   b) **链条完整**（`main ⊆ develop ⊆ 本机线` ✓）⇒ 该绿 ✓。
 #   c) **本地 main 很旧、origin/main 才是真的** ✓ ⇒ 必须按 `origin/*` 判 ✓
@@ -38,24 +38,24 @@ trap 'rm -rf "$TMP"' EXIT
 fails=0
 
 # 造一个假仓库，形态照抄 Windows 那份 worktree ✓：
-#   · 本地**只有** `main` 与 `feat/windows` 这两个分支 ✓ ——
-#     `develop` 与 `feat/macos-linux` **只在 origin 上** ✓（那是 Windows 上的真实形态 ✓）
+#   · 本地**只有** `main` 与 `line/windows` 这两个分支 ✓ ——
+#     `develop` 与 `line/macos-linux` **只在 origin 上** ✓（那是 Windows 上的真实形态 ✓）
 #   · 本地 `main` 停在 m1（落后一大截 ✓）；`origin/main` 在 **m3**（远端已经往前走了 ✓）
-#   · `origin/develop` 按用例接在 m2 或 m3 上 ✓；`origin/feat/windows` 按用例接在 m2 或 m3 上 ✓
+#   · `origin/develop` 按用例接在 m2 或 m3 上 ✓；`origin/line/windows` 按用例接在 m2 或 m3 上 ✓
 #
 # ⚠️ **为什么要三段** ✗✓（2026-09-27 自测第一版就栽在这儿 ✓）：
 #   两段（m1/m2）时，"`develop` 包不包含 `origin/main`"这件事**根本造不出来** ✓ ——
 #   因为 `origin/main` 与 `develop` 都指向那唯一的 m2 ✓ ⇒ c 用例**必然假绿** ✗，
 #   而它想验的恰恰是"**基准过期会不会把判据骗绿**" ✓。**夹具得能让那个错真的发生** ✓。
 # 两个旋钮都是**显式**的 ✓（自测前几版栽在"夹具自己决定形态"上 ✓）：
-#   $2 = 本地 `feat/windows` 接在哪：m2 | m3
+#   $2 = 本地 `line/windows` 接在哪：m2 | m3
 #   $3 = `origin/develop` 接在哪：m1（不含 origin/main ✗）| m2（等于本机线 ✓）| m3（领先本机线 ✗）
 # 夹具形态 = **自然形态** ✓（真实仓库就是这个样子 ✓）：
 #
 #     origin/main    = m2   （里程碑）
 #     origin/develop = m3   （develop 领先 main 一个提交 ✓ —— 真实里 develop 总含 main ✓）
 #     本地 main       = m1   （**故意过期** ✓ —— 真实踩过：那份 worktree 的 main 落后 784 个提交 ✓）
-#     本地 feat/windows = m2（`$2` 控制：一个落在 **develop 之前** ✓ ⇒ 该红；落在 m3 ⇒ 该绿）
+#     本地 line/windows = m2（`$2` 控制：一个落在 **develop 之前** ✓ ⇒ 该红；落在 m3 ⇒ 该绿）
 #
 # ⚠️ **红/绿只由"本地那条线落在哪"决定** ✗✓（自测前几版栽在"夹具自己决定形态"上 ✓：
 #   我把 origin/main 放到 develop 之后 ⇒ `main ⊆ develop` 那一环必然红 ⇒ 想验"该绿"的用例
@@ -73,8 +73,8 @@ mk() {
     r="$TMP/$1"
     # ⚠️⚠️ **硬断言：夹具路径必须在 $TMP 里** ✗✓（2026-09-29 加，血的教训 ✓）：
     #   上面那次事故里，夹具的 `git init/add/commit/branch -f` **打到了真仓库**上 ⇒
-    #   **把 feat/macos-linux 顶成了一个只有 1 个文件的提交** ✗、
-    #   把 `main` / `feat/windows` 也 `update-ref` 挪走了 ✗（都用 reflog/远端救回来了 ✓）。
+    #   **把 line/macos-linux 顶成了一个只有 1 个文件的提交** ✗、
+    #   把 `main` / `line/windows` 也 `update-ref` 挪走了 ✗（都用 reflog/远端救回来了 ✓）。
     #   所以这里不再"相信 $TMP 非空" ✗，而是**当场验路径形状** ✓：
     #   不在 $TMP 下就直接退出（宁可自测不跑，也绝不碰真仓库 ✓）。
     case "$r" in
@@ -99,10 +99,10 @@ mk() {
     git update-ref refs/remotes/origin/main "$m2"
     git update-ref refs/remotes/origin/develop "$m3"
     case "$2" in
-        up)   git branch -f feat/windows "$m3" >/dev/null 2>&1 ;;   # 含 develop ⇒ 该绿
-        down) git branch -f feat/windows "$m1" >/dev/null 2>&1 ;;   # 落后 develop ⇒ 该红
+        up)   git branch -f line/windows "$m3" >/dev/null 2>&1 ;;   # 含 develop ⇒ 该绿
+        down) git branch -f line/windows "$m1" >/dev/null 2>&1 ;;   # 落后 develop ⇒ 该红
     esac
-    git update-ref refs/remotes/origin/feat/windows "$(git rev-parse refs/heads/feat/windows)"
+    git update-ref refs/remotes/origin/line/windows "$(git rev-parse refs/heads/line/windows)"
     # 本地 main 退回到 m1 ⇒ 形态上等价于"落后 origin/main 一大截"
     git update-ref refs/heads/main "$m1"
     cd - >/dev/null || return 1
@@ -114,13 +114,13 @@ run() {   # $1=仓库 $2=PLATFORM_BRANCH
 }
 
 # ---- a) origin/develop 领先本机线 ⇒ 必须红（且 develop 只在 origin 上 ✓）----
-mk feat/windows down
-code="$(run "$TMP/feat/windows" feat/windows)"
+mk line/windows down
+code="$(run "$TMP/line/windows" line/windows)"
 if [ "$code" = 0 ]; then
     echo "  ✗ a) 本机线落后 develop ⇒ 该红，却绿了"
     sed 's/^/       /' "$TMP/out.txt"
     fails=$((fails + 1))
-elif grep -q "develop" "$TMP/out.txt" && grep -q "feat/windows" "$TMP/out.txt"; then
+elif grep -q "develop" "$TMP/out.txt" && grep -q "line/windows" "$TMP/out.txt"; then
     echo "  ✓ a) 本地没有 develop 分支时也会真跑（退到 origin/develop）并报出落后 ✓"
 else
     echo "  ✗ a) 红了，但输出里没把两个分支名字说清（看不清比的是谁 ✗）"
@@ -129,8 +129,8 @@ else
 fi
 
 # ---- b) 链条完整（origin/main ⊆ origin/develop ⊆ 本机线）⇒ 必须绿 ----
-mk feat/windows up
-code="$(run "$TMP/feat/windows" feat/windows)"
+mk line/windows up
+code="$(run "$TMP/line/windows" line/windows)"
 if [ "$code" = 0 ]; then
     echo "  ✓ b) main ⊆ develop ⊆ 本机线 ⇒ 绿 ✓"
 else
@@ -145,12 +145,12 @@ fi
 #     ① 夹具形态对：本地 main（m1）**够不到** origin/main（m3）✓
 #     ② 输出里**必须出现"本地 main 落后 origin/main"那句** ✓ ——
 #        只有"真的拿 origin/* 当基准"才会打它 ✓（拿本地 main 当基准时它恒假 ✗）。
-mk feat/windows up
-if git -C "$TMP/feat/windows" merge-base --is-ancestor refs/remotes/origin/main refs/heads/main 2>/dev/null; then
+mk line/windows up
+if git -C "$TMP/line/windows" merge-base --is-ancestor refs/remotes/origin/main refs/heads/main 2>/dev/null; then
     echo "  ✗ c) 造场景失败：本地 main 居然已经包含 origin/main"
     fails=$((fails + 1))
 else
-    code="$(run "$TMP/feat/windows" feat/windows)"
+    code="$(run "$TMP/line/windows" line/windows)"
     if [ "$code" = 0 ] && grep -q "本地 main 落后 origin/main" "$TMP/out.txt"; then
         echo "  ✓ c) 判据真的是按 origin/main 走的（本地 main 过期时它会明说）✓"
     else
@@ -161,8 +161,8 @@ else
 fi
 
 # ---- d) 分支名写错 ⇒ 必须红（以前是"跳过" ✗）----
-mk feat/windows up
-code="$(run "$TMP/feat/windows" feat/nonexistent)"
+mk line/windows up
+code="$(run "$TMP/line/windows" feat/nonexistent)"
 if [ "$code" != 0 ]; then
     echo "  ✓ d) 本机线名字写错时【没跑】= 红 ✓（以前这里会打跳过并绿 ✗）"
 else
@@ -172,11 +172,11 @@ else
 fi
 
 # ---- e) 另一条线落后 ⇒ 只提示、不红 ----
-mk feat/windows up
-git -C "$TMP/feat/windows" update-ref refs/remotes/origin/feat/macos-linux \
-    "$(git -C "$TMP/feat/windows" rev-parse refs/remotes/origin/main~1)"
-code="$(run "$TMP/feat/windows" feat/windows)"
-if [ "$code" = 0 ] && grep -q "feat/macos-linux" "$TMP/out.txt"; then
+mk line/windows up
+git -C "$TMP/line/windows" update-ref refs/remotes/origin/line/macos-linux \
+    "$(git -C "$TMP/line/windows" rev-parse refs/remotes/origin/main~1)"
+code="$(run "$TMP/line/windows" line/windows)"
+if [ "$code" = 0 ] && grep -q "line/macos-linux" "$TMP/out.txt"; then
     echo "  ✓ e) 另一条线落后只报 ℹ️ 提示、不把本机判红 ✓"
 else
     echo "  ✗ e) 另一条线落后时它红了（或没提那条线）—— 恒红会把守卫变成噪音"

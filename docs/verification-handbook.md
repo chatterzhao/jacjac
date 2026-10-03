@@ -768,12 +768,12 @@ bash scripts/check-desktop-one-scroll.sh    # 约两分钟；✅ = 三条全过
 ### 实测怎么栽的 ✓
 
 **在 `release/0.2` 上起了两个后台构建** ✓（`pack-daemon-jpackage.sh` ✓ ＋ `pack-ios-archive.sh` ✓），
-**然后【同一条命令的末尾就 `git checkout feat/macos-linux` 了** ✗✓**】** ——
+**然后【同一条命令的末尾就 `git checkout line/macos-linux` 了** ✗✓**】** ——
 **因为"起完了"我就以为没事了** ✗。
 
 **结果** ✓：
 * **macOS 那份** ✓：**在切走之前就编完了** ✓ ⇒ **`分支: release/0.2`** ✓（**对的** ✓）；
-* **iOS 那份** ✗：**还在编** ✓ ⇒ **`分支: feat/macos-linux @ e977bacc`** ✗✓（**错的** ✓）。
+* **iOS 那份** ✗：**还在编** ✓ ⇒ **`分支: line/macos-linux @ e977bacc`** ✗✓（**错的** ✓）。
 
 **⇒ 【同一批起的两个构建，一个对一个错** ✗✓**】** ——
 **而它们差的那一个提交【只是文档** ✓**】** ⇒
@@ -783,7 +783,7 @@ bash scripts/check-desktop-one-scroll.sh    # 约两分钟；✅ = 三条全过
 
 **`build-info.txt`** ✓ —— **那个文件【存在的唯一理由就是这个** ✓**】**：
 ```
-分支:   feat/macos-linux          ← ⚠️ 它自己说的 ✓
+分支:   line/macos-linux          ← ⚠️ 它自己说的 ✓
 提交:   e977bacc
 ⚠️⚠️ 【不是从 main 打的】—— 这份【只能用来验】，不能发布 ✗
 ```
@@ -848,12 +848,12 @@ git log --oneline release/0.2..develop      # 空 = 没有掉在外面的修复 
 ### 怎么栽的 ✓
 
 **写了个新脚本** ✓，**`git add -A && git commit`** ✓ ——
-**而那时我【站在 `feat/macos-linux` 上** ✗✓】** ✓
+**而那时我【站在 `line/macos-linux` 上** ✗✓】** ✓
 （**上一条命令的 `git checkout` 把我留在了那儿** ✓，**而我没回头看** ✗）。
 
 **⇒ 后果** ✓：
 ```
-feat/macos-linux → a25e6140..8aeedcc ✓      ← 【只有平台线收到了】
+line/macos-linux → a25e6140..8aeedcc ✓      ← 【只有平台线收到了】
 develop          → Everything up-to-date ✗  ← 【develop 根本没动】
 release/0.2      → Everything up-to-date ✗
 ```
@@ -874,13 +874,13 @@ release/0.2      → Everything up-to-date ✗
 ### 规矩 ✓
 
 > **提交前 `git rev-parse --abbrev-ref HEAD` 看一眼** ✓ ——
-> **只在 `feat/macos-linux`（或自己那条 `feat/*`）上提交** ✓。
+> **只在 `line/macos-linux`（或自己那条 `feat/*`）上提交** ✓。
 > **`develop` 只接受合入** ✓（`AGENTS.md §1` ✓），**别在它上面直接提交** ✗。
 
 **⚠️ 而自检那条要【连着上游一起看** ✓**】** ✓：
 ```bash
 git log --oneline release/0.2..develop     # 冻结线 vs develop
-git log --oneline develop..feat/macos-linux  # develop vs 平台线   ← ⚠️ 缺了这句
+git log --oneline develop..line/macos-linux  # develop vs 平台线   ← ⚠️ 缺了这句
 ```
 **⇒ 两句都空** ✓，**才叫"三条线齐"** ✓。
 
@@ -896,8 +896,8 @@ git log --oneline develop..feat/macos-linux  # develop vs 平台线   ← ⚠️
 ```bash
 git log --oneline release/0.2..develop        # 冻结线落后 develop 没有
 git log --oneline develop..release/0.2        # ⚠️ 反过来也要查（就是漏的这个）
-git log --oneline develop..feat/macos-linux   # develop 落后平台线 没有
-git log --oneline feat/macos-linux..develop   # ⚠️ 反过来
+git log --oneline develop..line/macos-linux   # develop 落后平台线 没有
+git log --oneline line/macos-linux..develop   # ⚠️ 反过来
 ```
 **⇒ 四条都空** ✓，**才叫"齐"** ✓。
 
@@ -1063,9 +1063,9 @@ bash scripts/check-release-readiness.sh      # 一屏，退出码恒为 0
 
 **规矩早就写着** ✓（`AGENTS.md` ＋ 本手册：「**提交前先看自己站在哪条线**」✓）——
 **而我【同一天踩了三次** ✗✓**】** ✓：
-1. **在 `feat/macos-linux` 上提交 ✓，然后 `git push develop` 报「Everything up-to-date」✗**；
+1. **在 `line/macos-linux` 上提交 ✓，然后 `git push develop` 报「Everything up-to-date」✗**；
 2. **又提错一次 ✗**；
-3. **我为这件事写过一节手册之后** ✗，**当天【又提在了 `feat/macos-linux` 上** ✗✓**】** ✓。
+3. **我为这件事写过一节手册之后** ✗，**当天【又提在了 `line/macos-linux` 上** ✗✓**】** ✓。
 
 **⇒ 结论不是"下次记得"** ✗（**手册里早写了，还是犯** ✓）——
 **⇒ 而是【把它从"记得"变成"绕不过"** ✓**】** ✓（**和 `pre-push` 同一个道理** ✓）。

@@ -1574,10 +1574,10 @@ NSLog(@"[AirControl] AirScreen 建通道用的画质杠杆：maxWidth=%d maxFps=
 **切之前先跑了守卫** ✓（`scripts/check-branch-flow.sh` ✓）：
 ```
 main ⊆ develop ✓（develop 另领先 156 个提交）
-develop ⊆ feat/macos-linux ✓（领先 0 个）
+develop ⊆ line/macos-linux ✓（领先 0 个）
 ✓ 分支链条完整
 ```
-**⚠️ 而 `feat/windows` 落后 `develop` **514** 个提交** ✗ ——
+**⚠️ 而 `line/windows` 落后 `develop` **514** 个提交** ✗ ——
 **守卫说"得由那台机 merge 它，不拦这台"** ✓。
 
 ### `release/0.2` 现在指向哪儿 ✓
@@ -1611,7 +1611,7 @@ develop ⊆ feat/macos-linux ✓（领先 0 个）
 5. **发完删掉 `release/0.2`** ✓。
 
 **⚠️ 而「四个平台的包必须来自同一份 main」这条** ✗ ——
-**Windows 那两个包【这台机器打不了** ✗**】** ✓（**得等 `feat/windows` merge 上来** ✓）。
+**Windows 那两个包【这台机器打不了** ✗**】** ✓（**得等 `line/windows` merge 上来** ✓）。
 **⇒ 所以本次能发的，是【macOS ＋ iOS 这两个** ✓**】** ✓
 —— **而那【正是目标里点名的那两个** ✓（`com.aircontrol.server.mac.zhaoyu` ✓、
 `com.aircontrol.client.ios.zhaoyu` ✓）** ✓。
@@ -2055,7 +2055,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 | 事项 | 状态 |
 |---|---|
-| **Windows / Linux 那两条线** | **不拦这台** ✓（`feat/windows` 落后 develop 525 个提交 ✗，**得由那台机 merge** ✓） |
+| **Windows / Linux 那两条线** | **不拦这台** ✓（`line/windows` 落后 develop 525 个提交 ✗，**得由那台机 merge** ✓） |
 | **Android 真机走查** | ✗ **没做** ✓ —— **要插手机** ✓ |
 | **iOS 画质三档：切到「省流」「流畅」** | ✗ **没验** ✓ —— **只验了默认档（原画）那条链** ✓ |
 | **CI 那步签名：喂【真的 Developer ID** ✓**】** | ✗ **没验** ✓ —— **本机没有那张证书** ✓ |
