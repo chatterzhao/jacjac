@@ -139,6 +139,53 @@ else echo "  ⚠️  共 ${HITS} 处（**只提醒** ✗ —— 这个形态【�
      echo "     ⚠️ 本仓真踩过两次：\`cd "\$T" && unzip … "\$JAR"\` / \`cd "\$work" && zip … "\$jar"\` ✓）"
 fi
 
+# ── ⑤ **所有 `scripts/*.sh` 都必须可执行** ✗✓（2026-10-03 加 ✓✓）
+#
+# ## 为什么要有它 ✗（**这是第 4 次** ✓✓）
+#
+# 本仓 `AGENTS.md` §4 早就记着这条 ✓：
+# > **`Files.writeString` 不给可执行位** ✗ —— 拿它造「假可执行文件」的测试
+# > **只在 Unix 上红**（`Files.isExecutable` 恒假）✓，**Windows 上看不出来** ✓（已踩三次）
+#
+# **⇒ 2026-10-03 又踩了第 4 次** ✓✓，而且是**两台机器各踩一半**：
+# ```
+#   我的:   bundle-jdk-deps.sh ／ check-mas-package.sh ／ fix-mas-app.sh      ✗
+#   那台的: check-leaked-test-daemons.sh ／ prepush-fast.sh ／ push.sh ／
+#           upload-third-party.sh                                          ✗
+# ```
+# ⚠️ **它的表现极具误导性** ✗✓：`check-all.sh` 里那条跑到它时报的是
+# ```
+#   ❌ 测试起的进程有没有跑完还不收（用户点名过的泄露）
+#   scripts/check-all.sh: line 82: ./scripts/check-leaked-test-daemons.sh: Permission denied
+# ```
+# ⇒ **看着像"真发现了进程泄露"** ✗，**其实是脚本压根没跑起来** ✓✓
+#   （"没跑成"被报成了"跑出来是坏的" ✓ —— 正是本仓那条
+#    「**没核成 ≠ 没问题**」的反面 ✓）。
+# ⇒ 所以这条守卫**必须单独存在** ✓：它一眼就能把"权限错"和"真问题"分开 ✓。
+#
+# ## 判据
+#
+# `git ls-files scripts/` 里每个 `.sh` ⇒ **工作区那一份必须可执行** ✓。
+# ⚠️ 看的是**工作区**（`-x`）而不是 `git ls-files -s` 里的 mode ✗✓ ——
+#   因为**真出事的是"跑到它的时候"** ✓（check-all.sh 是 `./scripts/…` 直接调的 ✓）。
+echo "── ⑤ 每个 scripts/*.sh 都可执行 ✗ ──────────────"
+NOEXEC=""
+while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    [ -x "$f" ] || NOEXEC="$NOEXEC$f\n"
+done < <(git ls-files scripts/ 2>/dev/null | grep '\.sh$')
+if [ -z "$NOEXEC" ]; then
+    echo "  ✅ 全部可执行 ✓（$(git ls-files scripts/ | grep -c '\.sh$') 个）"
+else
+    echo "  ❌ 这些没有可执行位 ⇒ check-all.sh 跑到它们会 'Permission denied' ✗" >&2
+    printf '%s' "$NOEXEC" | sed 's/^/     /' >&2
+    echo "     ⇒ 修：chmod +x <上面那些>" >&2
+    echo "     ⚠️ **Windows 上这个错【看不出来】** ✗✓（NTFS 没有这个位 ✓）——" >&2
+    echo "        所以它【只在 Unix 上红】✓，AGENTS.md §4 记着这条（这是第 4 次 ✓）" >&2
+    echo "     📖 规矩与做法：AGENTS.md §4 ／ CONTRIBUTING.md §3.1" >&2
+    FAIL=1
+fi
+
 echo
 if [ "$FAIL" != 0 ]; then
     echo "❌ shell 通用坑守卫【没过】—— 上面标 ❌ 的是真问题，别往下走" >&2
