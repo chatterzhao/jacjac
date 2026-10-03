@@ -65,7 +65,34 @@ else
         FAIL=1
     fi
 fi
+# ── ③ ★★ 守卫【必须拦得住】✓✓（这才是"拦截好"那条 ✓）─────────────────
+#
+# ⚠️ 只验工具的"眼睛"是不够的 ✗✓：**守卫**才是门禁那一步 ✓ ——
+#   2026-10-03 实测就撞到过：工具说有、而守卫走了另一条路说"干净" ✓✓。
+# ⇒ 所以这一条直接测**守卫**：种上泄漏 ⇒ 它必须给非 0 ✓✓。
+if kill -0 "$LEAK_PID" 2>/dev/null; then
+    bash scripts/check-leaked-test-daemons.sh >/dev/null 2>&1
+    rc=$?
+    if [ "${rc}" != 0 ]; then
+        note "✓ c) 种着泄漏时【守卫会红】✓✓（EXIT=${rc}）—— 门禁拦得住 ✓"
+    else
+        note "❌ c) 种着泄漏而守卫说"干净" ✗✗ —— 门禁【拦不住】✓"
+        FAIL=1
+    fi
+else
+    note "⚠️ c) 造不出假泄漏 ⇒ 这条【没验到】✗（不是"通过"✗）"
+    FAIL=1
+fi
 cleanup; LEAK_PID=""
+sleep 1
+# 清掉之后守卫必须绿 ✓（不然它就是个"永远红"的守卫 ⇒ 大家学会忽略它 ✗）
+bash scripts/check-leaked-test-daemons.sh >/dev/null 2>&1
+if [ $? = 0 ]; then
+    note "✓ d) 清了之后守卫会绿 ✓（不是"永远红"✓）"
+else
+    note "❌ d) 清了之后守卫还是红 ✗ —— 那它会变成"永远红"⇒ 大家学会忽略它 ✓"
+    FAIL=1
+fi
 
 echo
 if [ "$FAIL" != 0 ]; then
