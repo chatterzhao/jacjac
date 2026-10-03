@@ -24,10 +24,12 @@ import dev.aircontrol.daemon.dist.ReleaseFeed
 import dev.aircontrol.daemon.dist.UpdateProbeCache
 import dev.aircontrol.daemon.desktop.AdminWindow
 import dev.aircontrol.daemon.desktop.ConnectCardFile
+import dev.aircontrol.daemon.desktop.ConnectCount
 import dev.aircontrol.daemon.desktop.DesktopAdmin
 import dev.aircontrol.daemon.desktop.InputStateFile
 import dev.aircontrol.daemon.desktop.PermissionWatch
 import dev.aircontrol.daemon.desktop.ServiceStatus
+import dev.aircontrol.daemon.desktop.StatusFloater
 import dev.aircontrol.daemon.protocol.AiProfileInfo
 import dev.aircontrol.daemon.protocol.AiProfiles
 import dev.aircontrol.daemon.protocol.AirMessage
@@ -840,6 +842,11 @@ class DaemonServer(
                 return
             }
             clients.add(this)
+            // ⚠️ **顺手把"连了几个"落盘** ✓（2026-10-03 加 ✓）：浮窗是**另一个进程** ✓，
+            //   它靠读 `<home>/clients.count` 显示那个数字 ✓（见 ConnectCount 的 KDoc ✓）。
+            //   ⚠️ **必须紧跟 add / remove 两处** ✗✓ —— 漏一处，角标就**长期偏一个** ✗，
+            //   而界面上**看不出是错的** ✓（正是本仓最怕的那类 ✗）。
+            runCatching { ConnectCount.write(InstanceHome.path(), clients.size) }
             // ⚠️⚠️ **这一段要挪出事件循环** ✗✓（2026-09-26 修 ✓，被 `CodexWiringE2ETest` 抓出来 ✓）：
             //
             // `ensureSession()` 是**阻塞的**子进程调用 ✓（`has-session` + `new-session` ✓）——
@@ -913,6 +920,8 @@ class DaemonServer(
             // 只在**最后一个**Client客户端断开时作废在途审批——
             // 还有别的手机在线的话，那个审批对它们仍然有效
             clients.remove(this)
+            // ⚠️ **和上面 add 那处成对** ✗✓（见那儿的注释 ✓）—— 少写这一处，角标只会涨不会落 ✓。
+            runCatching { ConnectCount.write(InstanceHome.path(), clients.size) }
             // ⚠️ 连接收尾时把**这条连接在途的上传**作废 ✓（见 [abortUploadsOf] ✓）——
             // 不做这一步的话，用户传一半就断的那些会话会永远留在表里 ✓，
             // 连带一个半截的目标文件 ✓（而日志一个字都不说 ✗）。
@@ -4093,7 +4102,18 @@ fun main(args: Array<String>) {
     // 而那个启动器一跑就会走"从 .app 启动 = Server服务端窗口"的分支 ✗ → 会开出无穷多个窗口 ✗✓。
     // 所以给服务一个明确的入口名 ✓，并且**最早**处理它 ✓。
     val isServiceRun = args.firstOrNull() == "service"
-    // ⚠️ **「退出」这条路必须单独接** ✓ —— 2026-09-24 真机实测：`osascript ... quit`（等价于点菜单里的
+
+    // ⚠️ **服务一跑起来，就把浮窗拉起来** ✓（2026-10-03 加 ✓，按用户口径 ✓：
+    //   「**一直显示浮窗** = AirControl 进程在运行」✓）。
+    //   ⚠️ 只在**真·服务进程**里做 ✗ —— 测试是**同进程**起 `DaemonServer` 的 ✓
+    //   （不走这条 CLI ✓）⇒ **测试里不会弹浮窗** ✓✓（不用给测试再加"别弹窗"的补丁 ✓）。
+    //   ⚠️ 同时先落一个 0 ✓：免得浮窗在第一条连接之前显示 `● ?`（"不知道"）✗ ——
+    //      用户要的是"**0 代表没有**" ✓，那得是**真的 0** ✓。
+    if (isServiceRun) {
+        runCatching { DesktopAdmin.startFloater(InstanceHome.path()) }
+            .onFailure { println("[floater] 没拉起来（不影响服务 ✓）：${it.message}") }
+        runCatching { ConnectCount.write(InstanceHome.path(), 0) }
+    }    // ⚠️ **「退出」这条路必须单独接** ✓ —— 2026-09-24 真机实测：`osascript ... quit`（等价于点菜单里的
     // 「退出 AirControl」或按 Cmd+Q ✓）**根本不会**调用窗口的 windowClosing ✗ —— AWT 直接把 JVM 退掉 ✓，
     // 于是"关闭时问一句"被整条绕过 ✗✓（表现：用户以为选了「一起退服务」，服务其实还在跑 ✓）。
     // 试过 -Dapple.awt.quitStrategy=CLOSE_ALL_WINDOWS ✗ —— **这台机器上不生效** ✓（实测退出后Server服务端窗口进程
@@ -4128,6 +4148,20 @@ fun main(args: Array<String>) {
     //
     // 平时它是双击 .app 进来的（见下面 shouldShow 那条分支 ✓）；留这条是为了：
     // ① 从终端也能开Server服务端窗口 ✓（真机验证就是这么做的 ✓）；② 两条路**同一份逻辑** ✓，不各写一遍 ✗。
+    if (args.firstOrNull() == "floater") {
+        // ⚠️ **浮窗必须跑在【自己的进程】里** ✗✓（2026-10-03 加 ✓）：
+        //   服务进程被**刻意**设成不持有窗口 ✓（`apple.awt.UIElement` ✓ —— 它一抢前台，
+        //   用户的按键就打在它身上 ✗，表现成"按键没反应" ✓）。`PairingGate` 那儿的结论一样 ✓：
+        //   在服务进程里弹自己的框那套**被删掉了** ✗，正解是"**换个进程弹**" ✓。
+        //   ⇒ 本进程只干三件事：显示角标 ✓、点它开桌面 ✓、关它停服务 ✓（见 [StatusFloater] ✓）。
+        args.getOption("--home")?.let { h ->
+            InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
+        }
+        val floaterHome = InstanceHome.path()
+        println("[floater] 起浮窗（home=$floaterHome ✓）—— 角标＝已连 Client客户端 数 ✓")
+        StatusFloater.run(floaterHome)     // 不返回 ✓：服务没了 / 用户关了 ⇒ 它自己退出 ✓
+    }
+
     if (args.firstOrNull() == "admin") {
         args.getOption("--home")?.let { h ->
             InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())

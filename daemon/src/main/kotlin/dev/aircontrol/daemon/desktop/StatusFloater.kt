@@ -1,0 +1,211 @@
+package dev.aircontrol.daemon.desktop
+
+import java.awt.Color
+import java.awt.Cursor
+import java.awt.Dimension
+import java.awt.Font
+import java.awt.GraphicsEnvironment
+import java.awt.Point
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import java.nio.file.Path
+import javax.swing.BorderFactory
+import javax.swing.Box
+import javax.swing.BoxLayout
+import javax.swing.JLabel
+import javax.swing.JOptionPane
+import javax.swing.JPanel
+import javax.swing.JWindow
+import javax.swing.SwingConstants
+import javax.swing.SwingUtilities
+
+/**
+ * **被控提示浮窗** ✓（2026-10-03 加 ✓，按用户口径 ✓）。
+ *
+ * ## 用户要的是什么 ✓（原话的意思 ✓）
+ *
+ * ```
+ * ① 浮窗跟着**服务进程**存在：进程在 ⇒ 浮窗在（一直显示）；进程没了 ⇒ 浮窗也没了 ✓
+ * ② 浮窗上一个**数字角标** = 有几个 Client客户端 连着（**0 也是数** ✓）
+ * ③ **关掉浮窗 = 关掉服务端进程** ✓
+ * ④ **点浮窗 = 打开服务端桌面** ✓
+ * ```
+ *
+ * ## ⚠️ 为什么它是一个**独立进程** ✗✓（这一点不能省 ✓）
+ *
+ * 服务进程**被刻意**设成不拥有自己的窗口 ✓（`-Dapple.awt.UIElement=true` ✓，
+ * 见 `daemon/build.gradle.kts` 与 `DesktopAdmin.kt` 的注释 ✓）——
+ * 那条是**踩过坑的结论** ✓：服务一抢前台，**用户的按键就打在它身上** ✗
+ * （表现成"按键没反应" ✓）。`PairingGate.kt` 也记着同一课 ✓：
+ * 在服务进程里弹自己的框那套**被删掉了** ✗，正解是"**换个进程弹**" ✓。
+ *
+ * ## ⚠️ 它自己也**不许抢焦点** ✗✓
+ *
+ * `setAlwaysOnTop(true)` ＋ **`setAutoRequestFocus(false)`** ✓✓ ——
+ * **两个一起用**才行 ✓：前者让它"一直看得见" ✓，后者让它"**显示出来但不把用户的按键抢走**" ✓；
+ * 而用户**主动点它**时照样能拿到焦点 ✓（要打开桌面、要关服务 ✓）。
+ * ⚠️ 别改成 `setFocusableWindowState(false)` ✗ —— 那样它**连点击都收不到** ✓，
+ * ③④ 两条就都做不成了 ✗（我第一版差点这么写 ✓）。
+ *
+ * ## 谁起它、谁收它 ✓
+ *
+ * 服务启动时由服务拉起 ✓（`DesktopAdmin.startFloater` ✓，和拉管理窗口同一套路 ✓）；
+ * 它自己**每秒看一眼** `service.pid` ✓ —— 服务一没，它**自己退出** ✓（① ✓）。
+ * ⚠️ **反过来不行** ✗：用户关浮窗 ⇒ 停服务 ⇒ 浮窗也要走 ✓（不能留一个假窗口 ✓）。
+ */
+object StatusFloater {
+
+    /** 心跳间隔 ✓（1 秒：够快，又不至于让一个角标把 CPU 占住 ✓）。 */
+    const val TICK_MS: Long = 1_000L
+
+    /**
+     * 浮窗的两半 ✓：**窗口**（要显示/销毁 ✓）和**角标那个标签**（每秒钟要改它 ✓）。
+     *
+     * ⚠️ 别把角标从组件树里"翻"出来 ✗（`contentPane.components…` 那种 ✓）—— 我第一版
+     * 就是那么写的 ✓：改个布局它**静默失效** ✗（角标再也不更新，而窗口看着好好的 ✓）。
+     * ⇒ **引用直接拿着** ✓。
+     */
+    class Floater(val window: JWindow, val badge: JLabel)
+
+    /**
+     * 角标文字 ✓（**纯函数** ✓，能单测 ✓）。
+     *
+     * `null` = 还没读到 ✓ ⇒ 显示 `● ?` ✓ —— **不许显示成 0** ✗：
+     * "0 个连着"和"不知道几个"是两件事 ✓（用户要的是"0 代表没有" ✓，那得是真 0 ✓）。
+     */
+    fun badgeText(n: Int?): String = "● " + (n?.toString() ?: "?")
+
+    /** 服务还活着吗 ✓（判据：`service.pid` 里那个 pid ✓，`pidAlive` 会把 pid 复用挡掉 ✓）。 */
+    fun serviceAlive(home: Path): Boolean {
+        val rec = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile()) ?: return false
+        return ServiceStatus.pidAlive(rec)
+    }
+
+    /**
+     * 把浮窗显示出来 ✓（**调用方负责在它消失后退出进程** ✓ —— 见 [run] ✓）。
+     *
+     * @param onOpenDesktop 点它时干什么 ✓（打开服务端桌面 ✓）
+     * @param onStopService 关它时干什么 ✓（停服务 ✓；**已经问过用户了** ✓）
+     */
+    fun start(
+        home: Path,
+        onOpenDesktop: () -> Unit,
+        onStopService: () -> Unit,
+    ): Floater {
+        val badge = JLabel(badgeText(null), SwingConstants.CENTER).apply {
+            font = font.deriveFont(Font.BOLD, 15f)
+            foreground = Color(0x222222)
+        }
+        val hint = JLabel("AirControl", SwingConstants.CENTER).apply {
+            font = font.deriveFont(9f)
+            foreground = Color(0x888888)
+        }
+        val close = JLabel("✕", SwingConstants.CENTER).apply {
+            font = font.deriveFont(Font.BOLD, 11f)
+            foreground = Color(0x999999)
+            cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            border = BorderFactory.createEmptyBorder(2, 6, 2, 6)
+            toolTipText = "关掉这个浮窗 = 停掉 Server服务端进程"
+            addMouseListener(object : MouseAdapter() {
+                override fun mouseClicked(e: MouseEvent) = askThenStopService(onStopService)
+            })
+        }
+        val box = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS)
+            isOpaque = false
+            border = BorderFactory.createEmptyBorder(6, 10, 6, 4)
+            add(badge)
+            add(Box.createHorizontalStrut(4))
+            add(hint)
+            add(Box.createHorizontalStrut(6))
+            add(close)
+        }
+        val win = JWindow().apply {
+            contentPane = box
+            // ⚠️ 这两句是"看得见但不抢焦点"的正解 ✓ —— 别只留一句 ✗（见 KDoc ✓）
+            isAlwaysOnTop = true
+            setAutoRequestFocus(false)
+            background = Color(0xF2F2F2)
+            // 右下角 ✓（离屏幕边缘留一点 ✓，别贴着任务栏 ✓）
+            val scr = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+            pack()
+            setLocation(Point(scr.x + scr.width - width - 24, scr.y + scr.height - height - 48))
+        }
+        // 点它 = 打开服务端桌面 ✓（✕ 那个标签自己消费掉点击 ✓，不会走到这儿 ✓）
+        box.addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(e: MouseEvent) = onOpenDesktop()
+        })
+        box.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+        win.isVisible = true
+        return Floater(win, badge)
+    }
+
+    /** 关浮窗前的确认 ✓ —— **绝不静默把服务停掉** ✗（那是用户正在用的东西 ✓）。 */
+    fun askThenStopService(onStopService: () -> Unit) {
+        val ok = JOptionPane.showConfirmDialog(
+            null,
+            "关掉这个浮窗，就会**停掉 Server服务端进程** ✓\n\n" +
+                "（手机上正在连的会断开 ✓；下次双击图标可以再起来 ✓）\n\n确定要停吗？",
+            "停掉 Server服务端？",
+            JOptionPane.OK_CANCEL_OPTION,
+            JOptionPane.WARNING_MESSAGE,
+        ) == JOptionPane.OK_OPTION
+        if (ok) onStopService()
+    }
+
+    /**
+     * 跑起来 ✓：显示浮窗 ＋ 每秒看一眼服务还在不在 ✓ —— **服务没了就自己退出** ✓。
+     *
+     * ⚠️ 结束时**必须 `exitProcess`** ✗✓：AWT 的事件线程是**非守护线程** ✓ ⇒
+     * 光 `dispose()` 窗口，JVM **不会自己退出** ✗（本仓刚在别处踩过"窗口留着 ⇒ JVM 退不出去" ✓）。
+     */
+    fun run(home: Path) {
+        val f = start(
+            home = home,
+            onOpenDesktop = { openDesktop(home) },
+            onStopService = { stopServiceAndExit(home) },
+        )
+        val ticker = Thread {
+            while (f.window.isDisplayable) {
+                runCatching {
+                    val n = ConnectCount.read(home)
+                    SwingUtilities.invokeLater { f.badge.text = badgeText(n) }
+                    if (!serviceAlive(home)) {
+                        println("[floater] 服务不在了 ⇒ 浮窗自己退出 ✓")
+                        SwingUtilities.invokeLater { f.window.dispose() }
+                        return@Thread
+                    }
+                }
+                Thread.sleep(TICK_MS)
+            }
+        }.apply { isDaemon = true; name = "floater-ticker" }
+        ticker.start()
+        // 等服务消失（或用户关掉浮窗）⇒ 退出 ✓
+        while (f.window.isDisplayable) Thread.sleep(TICK_MS)
+        println("[floater] 窗口没了 ⇒ 退出进程 ✓")
+        kotlin.system.exitProcess(0)
+    }
+
+    /** 点浮窗 ⇒ 打开服务端桌面 ✓：已经在就把那个抬到前面 ✓，没有才起 ✓（**绝不起第二个** ✗）。 */
+    fun openDesktop(home: Path) {
+        runCatching {
+            val existing = AdminWindow.raiseExistingIfAny(home)
+            if (existing == AdminWindow.Existing.NONE) {
+                val rec = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
+                DesktopAdmin.startAdmin(home, rec?.port?.takeIf { it > 0 })
+            }
+        }.onFailure { println("[floater] 打开服务端桌面没成：${it.message}") }
+    }
+
+    /** 关浮窗 ⇒ **体面地**停服务 ✓（`stopService` 走 SIGTERM ✓，服务自己的 shutdown hook 会收尾 ✓）。 */
+    fun stopServiceAndExit(home: Path) {
+        runCatching {
+            val rec = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
+            if (rec != null) DesktopAdmin.stopService(rec.pid)
+        }.onFailure { println("[floater] 停服务没成：${it.message}") }
+        kotlin.system.exitProcess(0)
+    }
+
+    /** 给测试用 ✓：不真的开窗口，只把尺寸算出来 ✓（无头环境也跑得动 ✓）。 */
+    internal fun preferredSize(): Dimension = Dimension(96, 34)
+}
