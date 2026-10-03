@@ -1222,13 +1222,24 @@ object AdminWindow {
                 // 先说清楚"这是谁、从哪来" ✓ —— 盲批等于把电脑交出去 ✓
                 val msg = "设备「" + who + "」想接进来" + (if (source.isNotBlank()) "（来自 " + source + "）" else "") + "。\n\n" +
                     "就是你现在正在连的那台吗？是的话点「同意连接」。\n" +
-                    "不认识它就点「拒绝」—— 不理它，约 1 分钟后自动拒绝。"
-                val choice = javax.swing.JOptionPane.showConfirmDialog(
+                    "不认识它就点「拒绝连接」—— 不理它，约 1 分钟后自动拒绝。"
+                // ⚠️⚠️ **按钮文字要说人话** ✗✓（2026-10-03 用户点名改 ✓）：
+                //   原来用的是 `YES_NO_OPTION` ✗ ⇒ 系统给的是「**是(Y)**」「**否(N)**」✓ ——
+                //   而正文里写的是"点「同意连接」"✗ ⇒ **框上的字和正文对不上** ✓。
+                //   ⚠️ 这不只是难看 ✗：这一下问的是「**要不要把这台电脑交出去**」✓，
+                //   按钮必须**自解释** ✓ —— "是/否"得回读正文才知道同意的是什么 ✓。
+                // ⚠️ 而且**默认焦点放在「拒绝连接」** ✗✓：这是安全的那一边 ✓ ——
+                //   回车 / 误触**不会**把电脑放出去 ✓（原来默认落在 YES ✗，那正好相反 ✓）。
+                val options = arrayOf<Any>("同意连接", "拒绝连接")
+                val choice = javax.swing.JOptionPane.showOptionDialog(
                     frame, msg, "有设备想接进来",
-                    javax.swing.JOptionPane.YES_NO_OPTION,
+                    javax.swing.JOptionPane.YES_NO_OPTION,     // 仍是二选一 ✓，只是按钮文字自己给 ✓
                     javax.swing.JOptionPane.WARNING_MESSAGE,
+                    null,                                      // 图标用系统默认 ✓
+                    options,
+                    options[1],                                // ★ 默认 = 「拒绝连接」✓
                 )
-                val allow = choice == javax.swing.JOptionPane.YES_OPTION
+                val allow = choice == 0                        // 0 = 第一个 = 「同意连接」✓
                 // 写 `approve` 文件 ✓ —— Server服务端那条件轮询读的就是它 ✓（读 `y` 开头 = 同意 ✓）
                 runCatching {
                     java.nio.file.Files.write(homeDir.resolve("approve"), (if (allow) "y" else "n").toByteArray())
