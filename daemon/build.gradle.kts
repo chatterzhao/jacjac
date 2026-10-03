@@ -459,3 +459,41 @@ tasks.register("cleanupMuxSessions") {
         )
     }
 }
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+// **再挂一段收尾：把测试起的 `admin` 窗口进程也收掉** ✓✓（2026-10-03 加 ✓，用户点名两次 ✓）
+//
+// ## 现场（用户原话的意思 ✓）
+//
+// > 怎么回事，怎么会重复启动那么多服务端，进程泄露了。
+//
+// 实测（2026-10-03 ✓）：跑一次全量 `:daemon:test`，留下 **3 个 `admin` 窗口** ✗ ——
+// 它们的 home 落在**测试临时目录**（`…/daemon/build/test-instance-home` ／
+// `…/aircontrol-askfile…` ／ `…/aircontrol-askttl…` ✓）⇒ **测试 JVM 结束了，那些窗口照样活着** ✓
+// （每个 ~190 MB ＋ **483~634 CPU-秒** ✗ —— 这台机器只有 4 个逻辑核 ✓，攒几个就"什么都慢" ✓）。
+//
+// ## 为什么上面那个 `cleanupMuxSessions` 盖不住它 ✗
+//
+// 那个任务清的是 **tmux/psmux 会话** ✓；而这些是**独立的窗口进程**（`MainKt admin` ✓），
+// 跟会话没关系 ✓ ⇒ 会话清干净了，窗口照样活着 ✓✓。
+//
+// ## 为什么复用 `scripts/kill-stray-daemons.sh` 而不是自己扫进程 ✗✓
+//
+// 本仓那条老规矩：「**扫进程表是平台相关的，而且认错了会杀错人**」✓✓。
+// 那把工具已经**只认两种东西** ✓：**我们自己的进程**（`MainKt` ✓）＋ **home 落在测试/临时目录**
+// ✓ —— 用户自己那份服务端（home 是 `~/.aircontrol` ✓）和**别人的程序**都不碰 ✓。
+// 配套还有 `scripts/check-leaked-test-daemons.sh`（同一条判据的"照妖镜"版 ✓，已接进 `check-all.sh` ✓）。
+// ⚠️ **`isIgnoreExitValue = true`**：清理失败**不该让测试任务再多红一次** ✗（它本来就已经在收尾了 ✓）。
+// ══════════════════════════════════════════════════════════════════════════════
+tasks.named("cleanupMuxSessions") {
+    doLast {
+        runCatching {
+            exec {
+                commandLine("bash", "scripts/kill-stray-daemons.sh", "--kill")
+                workingDir = rootProject.projectDir
+                isIgnoreExitValue = true
+            }
+        }
+    }
+}
