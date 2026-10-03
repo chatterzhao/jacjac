@@ -1216,8 +1216,7 @@ object AdminWindow {
                 java.nio.file.Files.readString(f).trim().split("\t")
             }.getOrNull() ?: return
             approvalDialogUp = true
-            try {
-                val who = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "一台设备"
+            val who = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "一台设备"
                 val source = parts.getOrNull(1).orEmpty()
                 // 先说清楚"这是谁、从哪来" ✓ —— 盲批等于把电脑交出去 ✓
                 val msg = "设备「" + who + "」想接进来" + (if (source.isNotBlank()) "（来自 " + source + "）" else "") + "。\n\n" +
@@ -1231,23 +1230,54 @@ object AdminWindow {
                 // ⚠️ 而且**默认焦点放在「拒绝连接」** ✗✓：这是安全的那一边 ✓ ——
                 //   回车 / 误触**不会**把电脑放出去 ✓（原来默认落在 YES ✗，那正好相反 ✓）。
                 val options = arrayOf<Any>("同意连接", "拒绝连接")
-                val choice = javax.swing.JOptionPane.showOptionDialog(
-                    frame, msg, "有设备想接进来",
-                    javax.swing.JOptionPane.YES_NO_OPTION,     // 仍是二选一 ✓，只是按钮文字自己给 ✓
+                // ⚠️⚠️ **非模态——但【绝不在 EDT 上等】** ✗✓（2026-10-03 第三次做 ✓）
+                //
+                // 第一版我写了 `clicked.await()` 等用户点 ✗ —— 这段代码跑在 **EDT（界面线程）** 上
+                // （`checkPendingApproval()` 被**同步的** `refresh()` 调 ✓，见本文件 :1515 ✓）
+                // ⇒ 把界面线程堵死 ⇒ **弹出来一片空白** ✓（真机截图两次都是空白 ✓）。
+                // ⇒ 这一次：**弹完立刻返回** ✓；等答复、收尾全交给下面那个线程 ✓。
+                val pane = javax.swing.JOptionPane(
+                    msg,
                     javax.swing.JOptionPane.WARNING_MESSAGE,
+                    javax.swing.JOptionPane.YES_NO_OPTION,     // 仍是二选一 ✓，只是按钮文字自己给 ✓
                     null,                                      // 图标用系统默认 ✓
                     options,
                     options[1],                                // ★ 默认 = 「拒绝连接」✓
                 )
-                val allow = choice == 0                        // 0 = 第一个 = 「同意连接」✓
-                // 写 `approve` 文件 ✓ —— Server服务端那条件轮询读的就是它 ✓（读 `y` 开头 = 同意 ✓）
-                runCatching {
-                    java.nio.file.Files.write(homeDir.resolve("approve"), (if (allow) "y" else "n").toByteArray())
-                }
-            } finally {
-                runCatching { java.nio.file.Files.deleteIfExists(f) }
-                approvalDialogUp = false
-            }
+                val dialog = pane.createDialog(frame, "有设备想接进来")
+                dialog.isModal = false                         // ★ 非模态 ⇒ 外面收得掉 ✓
+                dialog.isAlwaysOnTop = true
+                dialog.isVisible = true                        // ← **立刻返回** ✓（EDT 不堵 ✓）
+
+                // ★ 用户 2026-10-03 点名："决定从别的路来了 ⇒ 框要自己收掉" ✓
+                Thread {
+                    val unset = javax.swing.JOptionPane.UNINITIALIZED_VALUE
+                    while (dialog.isDisplayable && pane.value == unset) {
+                        val answeredElsewhere =
+                            java.nio.file.Files.exists(homeDir.resolve("approve")) ||
+                                !java.nio.file.Files.exists(f)
+                        if (answeredElsewhere) {
+                            javax.swing.SwingUtilities.invokeLater { dialog.dispose() }
+                            break
+                        }
+                        runCatching { Thread.sleep(200) }
+                    }
+                    // ⚠️ **只有"用户真点了"才写 `approve`** ✗✓（被别人答过就什么都不写 ✓）
+                    val v = pane.value
+                    if (v == options[0] || v == options[1]) {
+                        runCatching { dialog.dispose() }
+                        runCatching {
+                            java.nio.file.Files.write(
+                                homeDir.resolve("approve"),
+                                (if (v == options[0]) "y" else "n").toByteArray(),
+                            )
+                        }
+                    }
+                    // 答完把标记删掉 ✓（否则 `refresh` 每 1.2 秒会再弹一次 ✓），并放开门闩 ✓
+                    runCatching { java.nio.file.Files.deleteIfExists(f) }
+                    approvalDialogUp = false
+                }.apply { isDaemon = true; name = "pair-answer" }.start()
+
         }
 
         fun refresh() {
