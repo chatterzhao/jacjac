@@ -48,7 +48,16 @@ import java.nio.file.StandardOpenOption
  */
 object ConnectedDevices {
 
-    const val LIVE_FILE: String = "devices.tsv"
+    // ⚠️⚠️ **别叫 `devices.tsv`** ✗✓（2026-10-03 修 ✓✓ —— **这个名字撞车了** ✓✓）
+    //
+    // `DeviceTokens.defaultFile()` 用的就是 `InstanceHome.file("devices.tsv")` ✓
+    // —— 那是【设备令牌表】✓。而我这个文件每次都 **TRUNCATE** 重写 ✓ ⇒
+    // **每次落盘都把令牌表擦掉** ✗✓ ⇒ 已配对的设备**再也认不出来** ✓ ⇒
+    // 真机表现：「认证失败（码不对）：deviceId=… 带令牌=true」✓✓
+    // （而日志里那句 `带令牌=true` 正是"app 明明发了令牌"的证据 ✓ —— 是我把它擦没的 ✓）
+    //
+    // ⇒ 改叫 `connected.tsv` ✓（**这个坑是"真跑一次"抓到的** ✓，不是读代码读出来的 ✓✓）。
+    const val LIVE_FILE: String = "connected.tsv"
     const val HISTORY_FILE: String = "connections.tsv"
 
     /** 历史最多留这么多条 ✓（新的在前 ✓，超了从尾部丢 ✓）。 */

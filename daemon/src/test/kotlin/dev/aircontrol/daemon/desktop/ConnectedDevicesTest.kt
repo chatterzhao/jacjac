@@ -103,7 +103,7 @@ class ConnectedDevicesTest {
 
     @Test
     fun `文件名与目录约定`(@TempDir home: Path) {
-        assertEquals(home.resolve("devices.tsv"), ConnectedDevices.liveFile(home))
+        assertEquals(home.resolve("connected.tsv"), ConnectedDevices.liveFile(home))
         assertEquals(home.resolve("connections.tsv"), ConnectedDevices.historyFile(home))
     }
 }
