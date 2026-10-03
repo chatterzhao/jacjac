@@ -84,9 +84,24 @@ set -uo pipefail
 [ "${AIRCONTROL_ALLOW_DIRECT_COMMIT:-0}" = "1" ] && exit 0
 
 branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
+# ⚠️⚠️ **只有这两条线不能直接提** ✗✓（2026-10-03 按文档校正 ✓✓）
+#
+# 判据只有一处权威 ✓：`CONTRIBUTING.md:187-193` 那张表。
+# ```
+#   main          没人开发         只收 release/*、hotfix/*   ⇒ ❌ 不能直接提
+#   develop       没人直接开发     只接受合入                  ⇒ ❌ 不能直接提
+#   line/*        这台机器干活的地儿                            ⇒ ✅ 开发就在这儿
+#   release/<x.y> 【冻结期只修 bug】                           ⇒ ✅ 能提（只修 bug）
+#   feat/* fix/* diag/*                                        ⇒ ✅ 能提
+#   hotfix/<主题>  【线上急修】                                 ⇒ ✅ 能提
+# ```
+# ⚠️ **这里原来还拦着 `release/*`** ✗✓ —— 而文档明写它「**冻结期只修 bug**」✓
+#   ⇒ **"修"本来就是允许的** ✗ ⇒ 那条把**正当的活**也拦了 ✓
+#   ⇒ 结果只会逼人天天用 `AIRCONTROL_ALLOW_DIRECT_COMMIT=1` ✓ ⇒ **闸就废了** ✗✓
+#   （本仓那条「一条永远红的守卫 = 大家学会忽略它」的同族 ✓）。
 case "$branch" in
-    main|develop|release/*) ;;
-    *) exit 0 ;;   # 平台线／特性线：随便提 ✓
+    main|develop) ;;
+    *) exit 0 ;;   # 平台线／release／特性线：都是干活的线 ✓
 esac
 
 # ⚠️ **合并提交放行** ✓ —— `git merge` 会走这条路 ✓（`MERGE_HEAD` 存在就是合并 ✓）。
@@ -97,17 +112,28 @@ cat >&2 <<MSG
 
 ⚠️  你正站在【${branch}】上，而这是一次【直接提交】✗。
 
-    这几条线收的是：
-      main        只收 release/* ／ hotfix/*
-      develop     只收各平台线合进来的
-      release/*   只收从 develop 合过来的
+    ⚠️ **这两条线【只收别人合进来的】，没人在这儿直接开发** ✗：
 
-    ⇒ 如果你要提的是【平台线上的活】，先切过去：
-        git checkout line/macos-linux     （或 line/windows）
+      main        ⟵ 只收 release/* 和 hotfix/*  的合入
+      develop     ⟵ 只收 line/*（两条平台线）、feat/*、hotfix/* 的合入
+
+    ✅ **能直接提交的是这些**（照着找你现在该待的那条 ✓）：
+      line/macos-linux   这台 Mac 长期干活的线        ← 你现在该切到这儿 ✓
+      line/windows       那台 Windows 长期干活的线
+      release/<x.y>      发版冻结期【只修 bug】
+      feat/<主题>        一件事一条线，用完即删
+      fix/<主题>         同上
+      hotfix/<主题>      线上急修
+
+    ⇒ 先切到干活那条线：
+        git checkout line/macos-linux
     ⇒ 如果你【确实知道自己在做什么】（比如改文档 ✓）：
         AIRCONTROL_ALLOW_DIRECT_COMMIT=1 git commit …
 
     ⚠️ 别用 --no-verify ✗ —— 那会把 pre-push 那道网【一起绕掉】✗。
+
+    📖 完整规矩（哪条线收什么、发版怎么走）：
+       CONTRIBUTING.md §3.1 ／ 速查 AGENTS.md §1
 
 MSG
 exit 1
