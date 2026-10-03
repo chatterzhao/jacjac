@@ -230,6 +230,13 @@ esac
 [ -f "$(git rev-parse --git-path MERGE_HEAD 2>/dev/null)" ] && exit 0
 [ -f "$(git rev-parse --git-path REBASE_HEAD 2>/dev/null)" ] && exit 0
 
+# ⚠️⚠️⚠️ **这段 heredoc 是【会展开】的**（`<<MSG` **没有**引号 ✓）⇒
+#   里面**不许出现反引号、也不许出现 `$( )`** ✗✓ —— 它们会被 bash **当成命令执行** ✗✗。
+#   ⚠️ 我 2026-10-03 **就在这儿踩了** ✓：文案里写了一句 `` `git switch -c feat/xx origin/develop` ``
+#     ⇒ 钩子一触发就**真去执行了它** ✓ ⇒ **把工作区切到了一个新分支 `feat/xx`** ✗✓
+#     （而当时正在做的是"拦截直接提交" ✓ —— 一个拦人的钩子顺手把人家切了分支 ✗）。
+#   ⇒ 这里的规矩：**文案就是文案** ✓ —— 要举例就用普通文字写 ✓（想让人手敲，就写"手敲"✓）。
+#     真要在文案里用反引号：把定界符改成 `<<'MSG'` ✓ —— 但那样 `${branch}` 也就不展开了 ✗。
 cat >&2 <<MSG
 
 ⚠️  你正站在【${branch}】上，而这是一次【直接提交】✗。
@@ -241,7 +248,7 @@ cat >&2 <<MSG
       line/*      ⟵ **每台机器的打包/验证线：也只收合入** ✗（2026-10-03 用户定的 ✓）
 
     ✅ **能直接提交的是这些**（照着找你现在该待的那条 ✓）：
-      feat/<主题>        从这里开始干活 —— **从 develop 拉**（`git switch -c feat/xx origin/develop`）
+      feat/<主题>        从这里开始干活 —— **从 develop 拉**（命令见下面 ✓）
       fix/<主题>         修问题走它 ✓（同上，从 develop 拉）
       release/<x.y>      发版冻结期【只修 bug】
       hotfix/<主题>      线上急修
@@ -250,7 +257,7 @@ cat >&2 <<MSG
         feat/xx 或 fix/xx  →（合进）→ line/xx（在各自平台打包/跑）
                            →（通过后）→ develop        ← 别的线再从 develop 拉
 
-    ⇒ 先切到干活那条线：
+    ⇒ 先切到干活那条线（**这条命令请手敲** ✓）：
         git switch -c fix/<主题> origin/develop
     ⇒ 如果你【确实知道自己在做什么】（比如只改一行文档 ✓）：
         AIRCONTROL_ALLOW_DIRECT_COMMIT=1 git commit …
