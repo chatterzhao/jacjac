@@ -319,6 +319,35 @@ tasks.register("cleanupMuxSessions") {
         // `$` / 内层引号 / 管道引号**三种都会被打坏** ✓，而且**三种的表现都是"输出为空"** ✓ ——
         // 也就是"看起来没什么要清的" ✓（这一整轮的病根就是这个 ✗）。
         // `-File` **没有内层引号这回事** ✓：PowerShell 直接读文件执行 ✓，管道随便写 ✓。
+        // ⚠️⚠️ **非 Windows 上【整段跳过】** ✗✓（2026-10-03 修 ✓✓ —— **这是本轮的根因** ✓）
+        //
+        // ## 这段为什么在 macOS 上【一直是空转的】✗✓
+        //
+        // 它的输入是 `scripts/list-processes.ps1` ✓，而那个脚本要 **`powershell`** ✓ ——
+        // macOS 上**没有** ✗ ⇒ `ProcessBuilder("powershell", …).start()` **抛异常** ✗ ⇒
+        // 被 `runCatching{}.getOrDefault("")` **吞掉** ✗ ⇒ `procOutput = ""` ✓ ⇒
+        // **`procRows` 是一张空表** ✗✓ ⇒ 下面无论 filter 怎么写，`orphanDaemons` 永远是空的 ✓✓。
+        //
+        // 实测（2026-10-03 ✓）：跑一次全量 `:daemon:test` ⇒ 留下 **12 个** MainKt ✗
+        //（合计 **56% CPU ＋ 1.9 GB RSS** ✓），而这条收尾报「0 棵 / 0 个」✗✓ ——
+        // 日志上看起来"清理那块代码明明跑了" ✓（本仓记过**同一个形状**的坑 ✓）。
+        //
+        // ## 改法：**只留一份判据** ✗✓（本仓那条「同一个问题只能有一份判据 ✗；两份实现必然漂 ✓」）
+        //
+        // 这个任务里**本来就有**一条调用 `scripts/kill-stray-daemons.sh --kill` 的 ✓，
+        // 而那个工具**实测是好的** ✓（EXIT=0、0 秒、判据只有一条"认主类 MainKt" ✓，
+        // 还有 `scripts/test-kill-stray-daemons.sh` 给它自己兜着 ✓）。
+        // ⇒ 非 Windows 上：**跳过这段自己扫进程的** ✗，交给那个工具 ✓✓。
+        // ⚠️ Windows 上照旧走这段（那边的 `powershell` 表是好的 ✓），
+        //   而**两边都会**再走一次工具那条 ✓（多余的保险不亏 ✓）。
+        if (!System.getProperty("os.name").orEmpty().startsWith("Windows")) {
+            println(
+                "[test] 非 Windows ⇒ 跳过这份 PowerShell 进程表（Windows 专用 ✗）；" +
+                    "收尾交给 scripts/kill-stray-daemons.sh ✓",
+            )
+            return@doLast
+        }
+
         val procScript = rootProject.file("scripts/list-processes.ps1")
         if (!procScript.isFile) {
             println("[test] ⚠️ 找不到 ${procScript.path} —— 跳过后置清理（进程会留下）")
