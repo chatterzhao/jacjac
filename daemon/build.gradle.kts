@@ -1,3 +1,9 @@
+// ⚠️ **这个 import 不能省** ✗✓（2026-10-03 实测踩到 ✓）：脚本里 `java` 这个名字
+//   **被 Gradle 的 `java` 扩展遮蔽了** ✗ ⇒ 直接写 `java.time.Duration.ofMinutes(20)`
+//   会报 `Unresolved reference: time` ✓（看着像"没有这个类" ✗，其实是**名字被占了** ✓）。
+//   ⇒ 只能先 import 进来再用短名 `Duration` ✓。
+import java.time.Duration
+
 plugins {
     kotlin("jvm")
     kotlin("plugin.serialization") version "2.0.21"
@@ -129,6 +135,32 @@ tasks.register<JavaExec>("screenSmoke") {
 
 tasks.test {
     useJUnitPlatform()
+
+    // ⚠️⚠️ **给测试任务一个上限时间** ✗✓（2026-10-03 加 ✓，被真机逮到 ✓）。
+    //
+    // ## 现场 ✗（2026-10-03 实测 ✓）
+    //
+    // 跑全量套件时：**590 条用例全跑完**（`590 tests completed, 7 failed, 7 skipped` ✓），
+    // 而**测试 JVM 就是不退出** ✗ —— CPU **冻结在 0%** ✓、日志三分钟不动 ✓、
+    // 桌面上还留着测试起的几个 `admin` 窗口 ✓（其中一个正是"**等人点**"的模态框 ✗）。
+    // ⇒ 整个闸**卡在那儿** ✓（最后是手动掐掉 worker 才继续的 ✓）。
+    // ⚠️ **根因没查到** ✗：不是"测试里自己建了 Swing 窗口"（**没有** ✓）、
+    //    也不是"子进程继承了 stdout"（那两处 `ProcessBuilder` 都 `redirectOutput(appendTo(log))` ✓）。
+    //    ⇒ 这是**待复核** ✗，别当已经查清 ✓。
+    //
+    // ## 为什么必须有上限 ✗✓（本仓自己的老账 ✓）
+    //
+    // 这个任务已经用 `finalizedBy` 挂了"跑完清多进程"那一步 ✓ ——
+    // 可是**卡住的测试根本不算"跑完"** ✗ ⇒ `finalizedBy` **永远不执行** ✗✓
+    // ⇒ 留下的 admin 窗口 / tmux 会话 / 8080 全都没人收 ✓
+    //（正是 roadmap #1070 那条「收尾挂在 `doLast` 上 ⇒ 失败时不执行」的**同族** ✓）。
+    // ⇒ 加一个**上限**：到点就掐 ✓ ⇒ 任务**变成失败**，而不是永远挂着 ✓
+    //   ⇒ `finalizedBy` 那一步**照样会跑** ✓✓（**有界，收尾才有机会执行** ✓）。
+    //
+    // ⚠️ 选 20 分钟的依据 ✓：实测这台机器上**非 gradle** 那部分闸约 **6 分钟** ✓，
+    //   gradle 三步（daemon/client/app）合计约 5~8 分钟 ✓ ⇒ 20 分钟属于
+    //   "正常绝对够、卡死一定触发" ✓。⚠️ 换台慢机器要调就调这一个数 ✓。
+    timeout.set(Duration.ofMinutes(20))
     // Gradle 默认给测试 JVM 加 -Djava.awt.headless=true，Robot 截图会失败
     systemProperty("java.awt.headless", "false")
 
