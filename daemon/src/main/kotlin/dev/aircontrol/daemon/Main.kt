@@ -1417,6 +1417,12 @@ class DaemonServer(
             // 只有**同一个码已经确认过**时才直接放行 ✓（以前是永久码一律放行 ✗）。
             // 但要记下它是什么种类 ✓，这样"更换连接码"时才能按策略断掉它 ✓
             sessionCred[this] = CredKind.PERMANENT
+            // ⚠️ **每一条认证成功都要落盘** ✗✓（2026-10-03 补 ✓）
+            //   第一版只挂在 TOKEN 那条上 ✗ —— 而真机走的是【别的路】✓ ⇒
+            //   设备明明连上了、「连接设备」页却一个都不显示 ✓✓
+            //   （正是那两处注释警告过的：「漏一处就长期偏一个，而界面上看不出是错的」✗）
+                connectedSince[this] = System.currentTimeMillis() / 1000
+                writeLiveDevices()
             return true
         }
         val who = deviceId.ifBlank { "未知设备" }
@@ -1434,9 +1440,17 @@ class DaemonServer(
             }
         }
         if (approved == true) sessionCred[this] = CredKind.ONE_TIME
+        // ⚠️ **批准之后也要落盘** ✗✓（2026-10-03 补 ✓）：Android 真机走的就是这一条 ✓，
+        //   第一版漏了它 ⇒ 设备连上了、「连接设备」页却是空的 ✓✓
+        if (approved == true) {
+            connectedSince[this] = System.currentTimeMillis() / 1000
+            writeLiveDevices()
+        }
         // 永久码批准之后也要**记住这个码** ✓（同一个码第二次连接就不再问 ✓）
         if (approved == true && !pin.isOneTime) {
             sessionCred[this] = CredKind.PERMANENT
+            // ⚠️ 种类换了 ⇒ **再落一次盘** ✗✓（上面那次可能还是 ONE_TIME ✓）
+            writeLiveDevices()
             permApprovedCode = pin.code
         }
         if (approved == true) {
