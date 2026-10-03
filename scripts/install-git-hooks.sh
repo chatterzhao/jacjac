@@ -139,14 +139,21 @@ export AC_FLOW_PIN_main
 AC_FLOW_PIN_develop="$(git rev-parse --verify --quiet origin/develop 2>/dev/null || true)"
 export AC_FLOW_PIN_develop
 
+# ⚠️⚠️⚠️ **stdin 要【先抽干】，再给闸一个 `/dev/null`** ✗✓（2026-10-02 修 ✓，实测 ✓）：
+#   **两个约束同时成立，缺一不可** ✗：
+#     ① 那个 fd **不许替换** ✗（`aa63f0d3` ✓）：换成 `/dev/null` ⇒ **git 写 ref 列表当场失败** ✗
+#        ⇒ 症状「**闸全绿、push 退 141、远端一个 ref 都不动**」✗；
+#     ② 但**也不许让闸里的东西去读它** ✗：谁读一口就是把推送协议流吃掉一口 ✗ ⇒ 同样 141 ✗。
+#   ⚠️ 实测（2026-10-02 ✓，这台 Windows ✓）：**把钩子换成 `exit 0` ⇒ 同一个 push 立刻成功** ✓✓
+#      （`32f245c8..d878db08  feat/windows -> feat/windows` ✓）；**带闸就 141** ✗
+#      ⇒ 差别**只在"闸在不在"** ✓。
+#   ⇒ 正解：**钩子自己先把 stdin 抽干** ✓（那本来就是它的活 ✓，读多少 git 都认 ✓），
+#      然后闸那头再 `< /dev/null` ✓ —— 两边都满足 ✓✓。
+cat > /dev/null
+
 # ⚠️ **绝不能接管道** ✗（`| tee` / `| tail` 都会把退出码换成管道尾那头的 ✓ —— 就是本文件
 #   开头那条真实事故 ✓）。⇒ 先**落盘**（退出码还是 `check-all.sh` 的 ✓），再回放 ✓。
-#
-# ⚠️⚠️⚠️ **不要给它加 `< /dev/null`** ✗✗（2026-10-02 **我加过一次、又撤回来了** ✓✓）：
-#   见上面"那个 stdin fd 必须原样留着"那段 ✓ —— **替换 stdin ⇒ git 的 ref 列表写失败** ✗ ⇒
-#   **闸全绿、`git push` 却退 141、远端一个 ref 都不动** ✗✓。
-#   **那个 fd 原样留着** ✓（不需要读 ✓，但不许替换 ✗）。
-if scripts/check-all.sh > "$LOG" 2>&1; then
+if scripts/check-all.sh > "$LOG" 2>&1 < /dev/null; then
     cat "$LOG"
     exit 0
 fi
