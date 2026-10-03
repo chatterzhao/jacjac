@@ -4407,17 +4407,38 @@ internal class ConsoleCtx(
 
         // 看门狗：超时就明说超时，而不是一直转圈转到天荒地老。
         // 用户最需要的不是"还在试"，而是"到底行不行"。
-        setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
-            // ⚠️ 只在**还没有具体原因**时才说"超时" ✗ ——
-            //    否则会把Server服务端刚说清的那句（"连接码不对或已失效"）盖掉 ✓
-            //    （实测 2026-09-28：用户看到的一直是"连接超时"，真实原因被冲没了）
-            if (connectPhase == ConnectPhase.CONNECTING) {
-                connectPhase = ConnectPhase.FAILED
-                if (connectError.isEmpty()) {
-                    connectError = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+        //
+        // ⚠️⚠️ **但在等"服务端的人点同意"时，不许算超时** ✗✓（2026-10-03 用户真机点名 ✓）
+        //
+        // 手机点「连接」⇒ 服务端弹「有设备想接进来」⇒ **人还没点**，
+        // 手机这边 **12 秒**一到就报「连接超时」✗ —— 用户得到"连不上"✓，
+        // 真相是"**在等你点同意**"✓（服务端给的审批窗口 **60 秒** ✓，本来够用 ✓）。
+        // ⇒ 服务端推的那句提示（`awaitingApprovalHint` ✓ =「请在 Server服务端电脑上点一下「同意连接」」✓）
+        //   **刚要显示就被超时盖掉** ✗✓ —— 正是用户在真机上看到的那一幕 ✓。
+        // ⚠️ 本仓早记过这一族毛病（`DeviceSession.kt:138-140`「**12 秒看门狗到点时，
+        //   会把「连接超时」盖上去，把真实原因冲掉**」✓）—— 同一个根 ✓。
+        //
+        // 语义照用户那句 ✓：「**弹窗后先是监听弹窗是否被点，点了之后再超时**」。
+        // ⚠️ 取法照本文件 `:3990`（`AirClient.devices` ✓）—— `device` 这个名字在本函数里
+        //   **不存在** ✗（上一版就栽在这儿 ✓）。
+        fun armConnectWatchdog() {
+            setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
+                val stillWaiting = AirClient.devices.any { it.awaitingApprovalHint.isNotEmpty() }
+                if (connectPhase == ConnectPhase.CONNECTING && stillWaiting) {
+                    armConnectWatchdog()          // 还在等人点 ⇒ 再等一轮 ✓（提示留在屏幕上 ✓）
+                    return@setTimeout
+                }
+                // ⚠️ 只在**还没有具体原因**时才说"超时" ✗ ——
+                //    否则会把Server服务端刚说清的那句（"连接码不对或已失效"）盖掉 ✓
+                if (connectPhase == ConnectPhase.CONNECTING) {
+                    connectPhase = ConnectPhase.FAILED
+                    if (connectError.isEmpty()) {
+                        connectError = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+                    }
                 }
             }
         }
+        armConnectWatchdog()
     }
 
     /** 关掉连接弹窗（取消 / 已知晓）。 */
