@@ -169,6 +169,8 @@ object AdminWindow {
         // ⇒ **必须先声明** ✗✓（Kotlin 的局部变量不能先用后声明 ✓）。
         // 初值 null ✓：真正 new 出来是在布局那一段 ✓。
         var sessions: SessionPanel? = null
+        // ⚠️ 「连接设备」页自己持有一份会话面板 ✓（见那边的 KDoc ✓）
+        var sessionPanelRef: SessionPanel? = null
 
         // ⚠️⚠️ **`root` 必须是 [ScrollablePanel] ✗✓**（2026-10-01 改，用户报"宽度" ✓）：
         // 它原来是光秃秃的 `JPanel` ✓ ⇒ `JViewport` 只会把它取成 `max(首选, 视口)` ✗ ——
@@ -485,8 +487,19 @@ object AdminWindow {
         // ⚠️ **它一加进来，布局就得重排 ✓**：所以上面 `mid` 从 `BorderLayout` 改成了竖着码 ✓
         //（两个格装不下三段 ✓）。**先排好版再往里塞 ✗** —— 这一区的宽度需求
         //（会话名 ＋ 命令 ＋ 两个按钮 ✓）从一开始就参与了这一版布局 ✓。
-        val sessionPanel = SessionPanel(home).also { sessions = it }
-        tabs.addTab("终端会话", sessionPanel.component)
+        // ⚠️ **页签改名：「终端会话」→「连接设备」** ✗✓（2026-10-03 用户口径 ✓）
+        //
+        // 为什么换 ✗：那一页原来列的是 **tmux 会话** ✗（"哪几个终端开着" ✓），
+        // 而用户要看的是 **哪几台设备连着** ✓ —— 不是一回事 ✓
+        // （用户原话意思：「进去是【连接设备列表】，每个设备下面管理着终端列表」✓）。
+        //
+        // ⚠️ 现在这一页是**两者的合体、且如实标注** ✗✓：
+        //   列表 = **设备** ✓（真数据 ✓，`devices.tsv` 端到端验过 ✓）
+        //   展开区 = **整台服务器的终端会话** ✗（**不是**那台设备的 ✗ ——
+        //            数据里没有"设备↔终端"的映射 ✓，见 [DevicePanel] 的 KDoc ✓）
+        val devicePanel = DevicePanel(home)
+        sessionPanelRef = SessionPanel(home).also { sessions = it }
+        tabs.addTab("连接设备", devicePanel.component)
         // ⚠️⚠️ **日志也不再套滚动条** ✗✓（同上 ✓）——
         // 它以前那个 `preferredSize = Dimension(560, 190)` ✗ 正是"内层自己滚"的产物 ✓。
         // 现在改成**由行数自撑** ✓（`logArea.rows = LOG_TAIL_LINES` ✓，见上面 ✓）
