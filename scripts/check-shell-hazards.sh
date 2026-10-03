@@ -58,9 +58,9 @@ for f in "${FILES[@]}"; do
         n="${line%%:*}"
         # 跳过注释行 ✓（注释里举例说明"别这么写"是正常的 ✓）
         case "$(printf '%s' "${line#*:}" | sed 's/^[[:space:]]*//')" in \#*) continue ;; esac
-        echo "  ❌ ${f}:${n}" >&2
+        echo "  ⚠️  ${f}:${n}" >&2
         echo "     $(printf '%s' "${line#*:}" | sed 's/^[[:space:]]*//' | cut -c1-88)" >&2
-        echo "     ⇒ 改用 awk 'NR<=N'（head 会关管道 ⇒ 上游 SIGPIPE ⇒ pipefail 判死 ⇒ set -e 退出）" >&2
+        echo "     ⇒ 想稳就换 awk 'NR<=N'（head 会关管道 ⇒ 上游 SIGPIPE ⇒ pipefail 判死 ⇒ set -e 退出）" >&2
         HITS=$((HITS + 1))
     done < <(grep -nE "\|[[:space:]]*head([[:space:]]|$)" "$f" 2>/dev/null)
 done
