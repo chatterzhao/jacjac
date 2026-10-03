@@ -70,13 +70,45 @@ IOS_F="app/iosApp/iosApp/Info.plist"
 
 SRC_APP="$(grep -oE 'CLIENT_VERSION: String = "[^"]+"' "$APP_F" 2>/dev/null | sed 's/.*"\(.*\)"/\1/')"
 SRC_DAEMON="$(grep -oE 'DAEMON_VERSION: String = "[^"]+"' "$DAEMON_F" 2>/dev/null | sed 's/.*"\(.*\)"/\1/')"
-SRC_IOS="$(plutil -extract CFBundleShortVersionString raw "$IOS_F" 2>/dev/null)"
 
-for pair in "app:${SRC_APP:-}" "daemon:${SRC_DAEMON:-}" "iOS:${SRC_IOS:-}"; do
+# ⚠️⚠️ **`plutil` 是 macOS 才有的工具** ✗✓（2026-10-02 实测 ✓）：
+#   原来这里直接调它 ✓ ⇒ Windows / Linux 上**它根本不存在** ✓ ⇒ 读到空 ✗
+#   ⇒ 下面那句判 `❌ 读不出 iOS 的版本号` ＋ `FAIL=1` ⇒ **整道守卫红** ✗✓。
+#
+#   ⚠️ 而这跟**本文件开头第 37-44 行自己定的规矩自相矛盾** ✗：
+#     「**没核成 → ⚠️ 退出 0**（产物不在本机 / 没网 / 没装 asc ✓ ——
+#        这些**不是**版本号错 ✗，**拿它们判死会把"干净 clone 上跑一遍"也弄红** ✓）」
+#   ⇒ 换个平台跑一遍就红 ✓ —— 而"这台不是 macOS"正是最普通的一种"没核成" ✓
+#     （**Linux CI 上同样红** ✗✗，不只是 Windows ✓）。
+#
+#   ⇒ 所以按它自己的规矩分两档 ✓：
+#        **工具不在 ⇒ 没核成**（⚠️ ＋ UNVERIFIED ＋ 最后退出 0 ✓）；
+#        **工具在、却读不出来 ⇒ 那才是真错**（❌ ＋ FAIL ✓）。
+#     macOS 上这两个分支里走的是**后者** ✓ ⇒ 那边的行为一个字没变 ✓。
+IOS_TOOL=1
+if ! command -v plutil >/dev/null 2>&1; then
+    IOS_TOOL=0
+fi
+SRC_IOS=""
+if [ "$IOS_TOOL" = 1 ]; then
+    SRC_IOS="$(plutil -extract CFBundleShortVersionString raw "$IOS_F" 2>/dev/null)"
+fi
+
+# ⚠️ **只把 app / daemon 放进这个"读不出就判死"的循环** ✗✓ ——
+#   iOS 那一处的"读不出"要**先分是工具不在还是真读不出** ✓（见下面那段 ✓）。
+for pair in "app:${SRC_APP:-}" "daemon:${SRC_DAEMON:-}"; do
     n="${pair%%:*}"; v="${pair#*:}"
     if [ -z "$v" ]; then echo "  ❌ 读不出 ${n} 的版本号（文件在不在？路径变了？）" >&2; FAIL=1
     else say "  ${n}  ${v}"; fi
 done
+if [ "$IOS_TOOL" = 0 ]; then
+    echo "  ⚠️  本机没有 \`plutil\`（那是 macOS 的工具）⇒ iOS 那一处【没核成】✓ —— 不是版本号错 ✗" >&2
+    UNVERIFIED=$((UNVERIFIED + 1))
+elif [ -z "$SRC_IOS" ]; then
+    echo "  ❌ 读不出 iOS 的版本号（文件在不在？路径变了？）" >&2; FAIL=1
+else
+    say "  iOS  ${SRC_IOS}"
+fi
 SRC_VER="${SRC_APP:-}"
 if [ -n "$SRC_APP" ] && [ "$SRC_APP" != "$SRC_DAEMON" ]; then
     echo "  ❌ 源码内不一致：app=${SRC_APP} ÷ daemon=${SRC_DAEMON}" >&2; FAIL=1
