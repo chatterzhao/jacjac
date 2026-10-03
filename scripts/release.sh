@@ -973,7 +973,36 @@ phase "打包（四个平台 + dmg）"
     echo
     echo "==> 在真实产物上跑发布闸（不推送）"
     phase "打包结束（准备进闸）"
-    if ! "$REPO_ROOT/scripts/publish-public.sh" "$VERSION" --dir "$OUT_DIR" --dry-run; then
+    # ⚠️⚠️ **Windows 上不许碰公开仓** ✗✓（2026-10-03 加 ✓，用户点名的判断 ✓）
+#
+# 用户原话的意思 ✓：「目前的设计，**Windows 打包只是本机测试，不会发布到公开仓** ✓，
+# 你看脚本是不是写个判断 ✓。」
+#
+# ## 为什么必须加 ✗✓（两个理由，第二个是真风险 ✓）
+#
+#   ① 现在每次打 Windows 包，都会走到 `publish-public.sh` 里那步
+#      「**同步用户文档到公开仓**」✗ —— 它要访问 `github-chatterzhao` 那个 SSH 别名 ✓，
+#      这台机器上没配 ⇒ **每次都撞一句 `Could not resolve hostname` 然后 exit 1** ✓
+#      ⇒ 看起来像"打包失败"✗，其实包早就打好了 ✓（我这几轮就被它误导过 ✓）。
+#   ② 更糟的是**方向** ✗✓：`--dry-run` 只管"不推 release"✓，**那步文档同步照样做** ✓
+#      ⇒ **万一哪天别名配好了，一个"只用于本机测试"的 Windows 包，
+#      就会把公开仓的文档同步掉** ✗✓。这不是"报个错"级别，是**发错东西** ✓。
+#
+# ## 判据：**这台机器是不是 Windows** ✓（自己判断 ✓，不问人 ✗）
+#
+# 用 `uname -s` 认 ✓（MSYS/MINGW/CYGWIN 都是 Windows 上的 Git Bash ✓）。
+# 是 Windows ⇒ 加 **`--no-docs`** ✓（跳过那步碰网络的同步 ✓），并**大声说清楚**为什么 ✓。
+# ⚠️ 别的系统**一个字不改** ✗（macOS/Linux 那条线上，发布仍然是完整流程 ✓）。
+_WIN_HOST=0
+case "$(uname -s 2>/dev/null || echo unknown)" in MINGW*|MSYS*|CYGWIN*) _WIN_HOST=1 ;; esac
+_PUB_EXTRA=()
+if [ "$_WIN_HOST" = 1 ]; then
+    echo "==> **本机是 Windows** ⇒ 包**只用于本机测试** ✓（按设计**不发公开仓** ✗）"
+    echo "    ⇒ 给发布预演加 --no-docs ✓：跳过"同步用户文档到公开仓"那一步 ✓"
+    echo "    （否则它会去连 github-chatterzhao，连不上就 exit 1 ✓，把"打包成功"盖成"失败" ✗。）"
+    _PUB_EXTRA=(--no-docs)
+fi
+if ! "$REPO_ROOT/scripts/publish-public.sh" "$VERSION" --dir "$OUT_DIR" --dry-run "${_PUB_EXTRA[@]+"${_PUB_EXTRA[@]}"}"; then
         echo "" >&2
         echo "❌ 发布闸没过 —— 这一版**发不出去**（产物在 ${OUT_DIR}，但先别发）。" >&2
         exit 1
