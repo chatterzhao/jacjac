@@ -93,8 +93,8 @@ class FloaterGraceTest {
     @Test
     fun `容忍窗口的量级（1 秒一跳）`() {
         assertTrue(
-            StatusFloater.GIVE_UP_AFTER_TICKS in 5..30,
-            "实测启动 ~35 秒才全就绪 ✓，但 service.pid 写得早 ✓ ⇒ 5~30 秒这个量级才对 ✓（现在是 ${'$'}{StatusFloater.GIVE_UP_AFTER_TICKS} ✓）",
+            StatusFloater.GIVE_UP_AFTER_TICKS in 30..180,
+            "实测：拉浮窗到写下 service.pid 要 ~18 秒、全部就绪 ~35~40 秒 ✓ ⇒ 30 秒以下必然误判 ✗（踩过 ✓）（现在是 ${'$'}{StatusFloater.GIVE_UP_AFTER_TICKS} ✓）",
         )
     }
 }
