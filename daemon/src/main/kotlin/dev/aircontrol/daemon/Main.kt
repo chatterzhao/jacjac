@@ -28,6 +28,7 @@ import dev.aircontrol.daemon.desktop.ConnectCount
 import dev.aircontrol.daemon.desktop.ConnectedDevices
 import dev.aircontrol.daemon.desktop.DesktopAdmin
 import dev.aircontrol.daemon.desktop.InputStateFile
+import dev.aircontrol.daemon.desktop.SessionOwners
 import dev.aircontrol.daemon.desktop.PermissionWatch
 import dev.aircontrol.daemon.desktop.ServiceStatus
 import dev.aircontrol.daemon.desktop.StatusFloater
@@ -959,7 +960,7 @@ class DaemonServer(
             // 推送、重估、接收各占一个协程，WS 全双工
             val pushJob = launch { pushLoop() }
             val watchJob = launch { watchLoop() }
-            incomingLoop()
+            incomingLoop(deviceId = call.request.queryParameters["deviceId"].orEmpty())
             // ⚠️ **要 `cancelAndJoin`，不能只 `cancel`**：
             // `cancel()` 只是**发出**取消信号就返回，而这两个协程很可能正卡在
             // `sendJson`（往一个正在关闭的 socket 写）—— 于是它们的**完成回调**
@@ -3567,7 +3568,18 @@ class DaemonServer(
     }
 
     /** 接收循环：prompt / screenshot / approval / ping。 */
-    private suspend fun WebSocketSession.incomingLoop() {
+    /**
+     * @param deviceId **这条连接的设备 id** ✓（2026-10-03 加 ✓✓）。
+     *
+     * ⚠️ 为什么要当参数传 ✗✓：`call` 在 Ktor 里挂在 **PipelineContext** 上 ✓，
+     * 而这个函数是 `WebSocketSession.` 的扩展 ✗ ⇒ **这里取不到 HTTP call** ✓
+     *（实测编译报 "None of the following candidates is applicable because of a
+     *  receiver type mismatch: val PipelineContext<*, ApplicationCall>.call" ✓）。
+     * ⇒ 由调用方 [handleClient]（它是 `DefaultWebSocketServerSession.` 的扩展 ✓，
+     *   那里**有** `call` ✓）取好、传进来 ✓。
+     * 用途：建会话时记一句「这个会话是哪台设备建的」✓（[SessionOwners] ✓）。
+     */
+    private suspend fun WebSocketSession.incomingLoop(deviceId: String) {
         for (frame in incoming) {
             if (frame !is Frame.Text) continue
             val text = frame.readText()
@@ -3610,6 +3622,17 @@ class DaemonServer(
                     if (made == null) {
                         sendJson(Error("E_SESSION_CREATE", "建不了会话（tmux 装了吗？）"))
                     } else {
+                        // ⚠️⚠️ **记一句「这个会话是哪台设备建的」** ✗✓（2026-10-03 加 ✓✓）
+                        //
+                        // 用户早就定了那条：「**一个连接设备，可以创建无数终端会话**」✓。
+                        // 而现状：服务端只有一个 `TmuxSession` ✓（Main.kt:344 ✓），
+                        // 谁建的**压根没记** ✗ ⇒ 「连接设备」页只能把所有会话平铺 ✓，
+                        // 界面上那句实话就是「终端是【整台服务器】的，**还没按设备分** ✗」✓。
+                        //
+                        // ⚠️ **必须落文件** ✗✓：桌面窗口是**另一个 JVM** ✗ ——
+                        //   存内存里它永远看不到 ✓（见 [SessionOwners] 的 KDoc ✓）。
+                        // ⚠️ **尽力而为** ✓：写不进去也不该让"建会话"失败 ✗（那是用户的正事 ✓）。
+                        runCatching { SessionOwners.remember(InstanceHome.path(), made, deviceId) }
                         // 新会话里第一件事通常是 cd 到工程再起 CLI，所以此刻
                         // 记下的目录是家目录——**不记**，免得"重开"时把它起在家目录。
                         // 等用户真在里面起了东西，watchLoop 里的 sessionsChanged 会补记。
