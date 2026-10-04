@@ -195,6 +195,33 @@ fi
 DIST="daemon/build/install/daemon"
 [ -d "$DIST/lib" ] || { echo "❌ 没有 $DIST/lib —— 先跑 ./gradlew :daemon:installDist" >&2; exit 1; }
 
+# ⚠️⚠️ **产物比源码旧就【直接失败】** ✗✓（2026-10-03 加 ✓✓ —— 由一次真实事故驱动 ✓）
+#
+# ## 事故是什么 ✗
+#
+# 我改了版本号（`bump-version.sh 0.2.7` ✓）之后直接跑本脚本 ✓，
+# 而它**只检查 `$DIST/lib` 在不在** ✗ —— 那个目录里还是**改版本号之前**的产物 ✓
+# ⇒ ★ 打出来的 `.app` **装的是旧代码** ✗✓：
+#   Info.plist 写着 `0.2.7` ✓，而它一跑起来写下的 `~/.aircontrol/service.pid` 是
+#   `… 0.2.6` ✗✓（实测 ✓）—— **包自己的版本号和它自报的对不上** ✓。
+#   这个包当时**已经传上 App Store 了** ✗。
+#
+# ## 为什么是"硬失败"而不是"提醒一句" ✗
+#
+# 提醒会被淹掉 ✓（本仓那条：「**只提醒**的守卫会被当成假红忽略」✓）；
+# 而这个错**不会让包跑不起来** ✗ —— 它只是**悄悄用旧代码** ✓，
+# 只有等 `service.pid` 或用户来问才现形 ✓ ⇒ 和上面那条 bundle id 自检同一个道理 ✓。
+#
+# ⚠️ 判据用**源码 mtime 的最大值** ✓（不是某个固定文件 ✓ —— 免得哪天换了文件名就失效 ✗）。
+SOURCES_NEWER="$(find daemon/src/main -name '*.kt' -newer "$DIST/lib/daemon.jar" 2>/dev/null | head -3)"
+if [ -n "$SOURCES_NEWER" ]; then
+    echo "❌ 打包用的产物【比源码旧】✗ —— 先跑 ./gradlew :daemon:installDist" >&2
+    echo "   比 daemon.jar 新的源码（前几个 ✓）：" >&2
+    echo "$SOURCES_NEWER" | sed 's/^/     /' >&2
+    echo "   ⚠️ 不改就会打出一个「plist 是新版本号、代码是旧的」的包 ✗（2026-10-03 真发生过 ✓）" >&2
+    exit 1
+fi
+
 # ① 版本号映射（jpackage 不接受 0.x）
 JPKG_VERSION="$(echo "$VERSION" | sed 's/^0\.//')"
 echo "==> 打包 ${VERSION}（jpackage 元数据用 ${JPKG_VERSION}，因为它不接受 0.x 开头）"
@@ -454,6 +481,27 @@ if [ -f "$APP_DIR/Contents/Info.plist" ]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleGetInfoString AirControl $VERSION" "$PL" 2>/dev/null \
         || /usr/libexec/PlistBuddy -c "Add :CFBundleGetInfoString string AirControl $VERSION" "$PL" 2>/dev/null
     echo "==> 版本元数据：CFBundleShortVersionString=${VERSION}（CFBundleVersion 仍是 $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PL" 2>/dev/null) ✓）"
+
+    # ⚠️⚠️ **构建号可以显式指定** ✗✓（2026-10-03 加 ✓✓ —— 实测驱动 ✓）
+    #
+    # ## 为什么需要它 ✗
+    #
+    # jpackage 把 `CFBundleVersion` 按版本号写 ✓（0.2.7 ⇒ `2.7` ✓）⇒
+    # ★ **同一个版本号重传时构建号必然撞车** ✗✓ —— App Store 当场拒：
+    # ```
+    #   90189 (Redundant Binary Upload. You've already uploaded a build with
+    #   build number '2.7' for version number '0.2.7'.)
+    # ```
+    # （2026-10-03 实测 ✓）。而 Apple 只要求它在**同一个版本号内唯一** ✓
+    # ⇒ 重传时给一个更大的数就行 ✓。
+    #
+    # ⚠️ **位置是死的** ✗✓：必须在**签名之前**改 —— 签完再动 plist，封条当场作废 ✓。
+    #   （下面几行就是签名那一段 ✓，所以这里正好在它前面 ✓。）
+    if [ -n "${AIRCONTROL_MAC_BUILD:-}" ]; then
+        /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${AIRCONTROL_MAC_BUILD}" "$PL" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string ${AIRCONTROL_MAC_BUILD}" "$PL" 2>/dev/null
+        echo "==> CFBundleVersion 显式设为 ${AIRCONTROL_MAC_BUILD}（重传用 ✓，在签名之前 ✓）"
+    fi
 
     # ⚠️⚠️ **回读 bundle id 当场对账，不对就让打包失败** ✗✓（2026-09-29 加 ✓）
     #
