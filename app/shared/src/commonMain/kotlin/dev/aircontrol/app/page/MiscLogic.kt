@@ -13,9 +13,12 @@ package dev.aircontrol.app.page
 
 import com.tencent.kuikly.core.timer.setTimeout
 import dev.aircontrol.app.client.AirClient
-import dev.aircontrol.app.store.loadDeviceToken
+import dev.aircontrol.app.client.DeviceSession
+import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.store.ConnEntry
+import dev.aircontrol.app.store.loadDeviceToken
 import dev.aircontrol.app.store.saveConnHistory
+import dev.aircontrol.app.view.DotState
 
 
 internal fun ConsoleCtx.canPrompt(): Boolean = acpState != null || lastCommandLooksLikeClaude
@@ -146,3 +149,21 @@ internal fun ConsoleCtx.decideApproval(allow: Boolean) {
     AirClient.decideApproval(allow)
     mirror()
 }
+
+internal fun ConsoleCtx.liveNoteOf(entry: ConnEntry): String =
+    devices.firstOrNull { it.device.id == entry.key }
+        ?.takeIf { it.state == SessionState.RECONNECTING }
+        ?.status.orEmpty()
+
+internal fun ConsoleCtx.keyRowVisible(): Boolean =
+    (connected && showsTerminal() && !showsTranscript()) || screenCanClick
+
+internal fun ConsoleCtx.showsNone(): Boolean =
+    !showsTerminal() && !showsScreen() && !showsShot() && !showsTranscript()
+
+internal fun ConsoleCtx.visiblePaneCount(): Int =
+    (if (showsTerminal()) 1 else 0) + (if (showsScreen()) 1 else 0) +
+        (if (showsShot()) 1 else 0) + (if (showsTranscript()) 1 else 0)
+
+internal fun ConsoleCtx.errorOf(entry: ConnEntry): String =
+    connectErrors.firstOrNull { it.key == entry.key }?.reason.orEmpty()
