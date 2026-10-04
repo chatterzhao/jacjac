@@ -198,7 +198,7 @@ class AcpWiringE2ETest {
     private fun sweepStaleAcpSessions() {
         val ourPid = ProcessHandle.current().pid()
         val names = runCatching {
-            ProcessBuilder("tmux", "ls", "-F", "#{session_name}").start()
+            ProcessBuilder(TestTmux.args("ls", "-F", "#{session_name}")).start()
                 .inputStream.bufferedReader().readLines()
         }.getOrDefault(emptyList())
 
@@ -211,7 +211,7 @@ class AcpWiringE2ETest {
     }
 
     private fun killSession(name: String) {
-        runCatching { ProcessBuilder("tmux", "kill-session", "-t", name).start().waitFor() }
+        runCatching { TestTmux.run("kill-session", "-t", name) }
     }
 
     private companion object {

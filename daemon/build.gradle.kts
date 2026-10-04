@@ -576,6 +576,19 @@ val TEST_HOME_MARKERS = listOf(
 
 tasks.named("cleanupMuxSessions") {
     doLast {
+        // ⚠️⚠️ **私有的测试 tmux server 也要收** ✗✓（2026-10-03 加 ✓✓ —— 有实测量着 ✓）
+        //
+        // 测试现在跑在 `tmux -L aircontrol-test` 上 ✓（见 `TestTmux` ✓）——
+        // ★ 而那只是把残留【从一个 server 搬到另一个】✗：
+        //   实测一次全量后，那个私有 server 里攒了 **17 条**会话，没人清 ✓✓。
+        // ⇒ 所以这里补一刀 ✓（`kill-server` 一次收干净 ✓；没有这个 server 时它会失败 ✓，
+        //   所以 `isIgnoreExitValue = true` ✓）。
+        runCatching {
+            exec {
+                commandLine("tmux", "-L", "aircontrol-test", "kill-server")
+                isIgnoreExitValue = true
+            }
+        }
         runCatching {
             exec {
                 commandLine("bash", "scripts/kill-stray-daemons.sh", "--kill")

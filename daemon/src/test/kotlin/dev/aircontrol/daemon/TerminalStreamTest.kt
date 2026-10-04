@@ -59,7 +59,7 @@ class TerminalStreamTest {
         engine?.stop(STOP_GRACE_MS, STOP_TIMEOUT_MS)
         engine = null
         if (sessionName.isNotEmpty()) {
-            runCatching { ProcessBuilder("tmux", "kill-session", "-t", sessionName).start().waitFor() }
+            runCatching { TestTmux.run("kill-session", "-t", sessionName) }
         }
     }
 
