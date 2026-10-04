@@ -1,5 +1,6 @@
 package dev.aircontrol.daemon.screen
 
+import dev.aircontrol.daemon.input.MOUSEEVENTF_ABSOLUTE
 /**
  * Windows 桌面几何 —— **采集与注入必须用同一套** ✓✓。
  *

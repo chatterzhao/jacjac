@@ -4,6 +4,7 @@ import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.win32.StdCallLibrary
 import com.sun.jna.win32.W32APIOptions
+import dev.aircontrol.daemon.input.SW_RESTORE
 
 /**
  * **把已经开着的主面板抬到前台** ✓（Windows ✓）。

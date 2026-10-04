@@ -5,6 +5,19 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import dev.aircontrol.daemon.input.MouseInput
+import dev.aircontrol.daemon.input.InputKey
+import dev.aircontrol.daemon.input.InputMouse
+import dev.aircontrol.daemon.input.KeybdInput
+import dev.aircontrol.daemon.input.INPUT_MOUSE
+import dev.aircontrol.daemon.input.INPUT_KEYBOARD
+import dev.aircontrol.daemon.input.KEYEVENTF_UNICODE
+import dev.aircontrol.daemon.input.BLANK_STRUCT_NOTE
+import dev.aircontrol.daemon.input.fillMouse
+import dev.aircontrol.daemon.input.fillUnicodeKey
+import dev.aircontrol.daemon.input.rawBytesOf
+import dev.aircontrol.daemon.input.virtualKey
+import dev.aircontrol.daemon.input.onWindows
 
 /**
  * Windows 注入里**能在别的系统上确定性地验**的那部分 ✓✓。
@@ -28,14 +41,14 @@ class WindowsHostInputTest {
 
     @Test
     fun `INPUT 结构的尺寸必须对（x64 是 40，x86 是 28）`() {
-        val size = WindowsHostInput.InputKey().size()
+        val size = InputKey().size()
         val expected = if (System.getProperty("os.arch").contains("64")) 40 else 28
         assertEquals(
             expected,
             size,
             "INPUT 尺寸不对的话 SendInput 会**静默什么都不做** ✗（cbSize 错 → 不报错 → 用户看到\"点了没反应\"）",
         )
-        assertEquals(expected, WindowsHostInput.InputMouse().size(), "鼠标形态也必须是同一个尺寸 ✓")
+        assertEquals(expected, InputMouse().size(), "鼠标形态也必须是同一个尺寸 ✓")
     }
 
     /**
@@ -50,10 +63,10 @@ class WindowsHostInputTest {
     @Test
     fun `鼠标事件的 INPUT 原生内存里必须真的有坐标与标志`() {
         @Suppress("UNCHECKED_CAST")
-        val arr = WindowsHostInput.InputMouse().toArray(1) as Array<WindowsHostInput.InputMouse>
+        val arr = InputMouse().toArray(1) as Array<InputMouse>
         // MOVE | ABSOLUTE | VIRTUALDESK = 0xC001 ✓（少 VIRTUALDESK 多屏就点错屏 ✓）
-        WindowsHostInput.fillMouse(arr[0], flags = 0xC001, dx = 41499, dy = 25514)
-        val bytes = WindowsHostInput.rawBytesOf(arr[0])
+        fillMouse(arr[0], flags = 0xC001, dx = 41499, dy = 25514)
+        val bytes = rawBytesOf(arr[0])
 
         assertEquals(80, bytes.length, "40 字节 = 80 个十六进制字符")
         // 逐段拼出来而不是抄一长串 ✗✓：手抄那串我第一版就少写了一个 '0'，
@@ -83,9 +96,9 @@ class WindowsHostInputTest {
     @Test
     fun `Unicode 文字事件的 INPUT 原生内存里必须有类型与码元`() {
         @Suppress("UNCHECKED_CAST")
-        val arr = WindowsHostInput.InputKey().toArray(1) as Array<WindowsHostInput.InputKey>
-        WindowsHostInput.fillUnicodeKey(arr[0], code = 0x4E2D, up = false) // 「中」
-        val bytes = WindowsHostInput.rawBytesOf(arr[0])
+        val arr = InputKey().toArray(1) as Array<InputKey>
+        fillUnicodeKey(arr[0], code = 0x4E2D, up = false) // 「中」
+        val bytes = rawBytesOf(arr[0])
 
         assertEquals(80, bytes.length, "`KEYBDINPUT` 后面那 8 字节 pad 不能省 ✓ —— 省了 cbSize 就是 32，SendInput 直接拒绝 ✓")
         assertTrue(bytes.startsWith("01000000"), "type=INPUT_KEYBOARD 必须在内存里 ✓：$bytes")
@@ -96,12 +109,12 @@ class WindowsHostInputTest {
     /** 全 0 的 `INPUT` 会带一句**说人话**的诊断 ✓（不然又是"没反应但没报错" ✓）。 */
     @Test
     fun `全零结构的诊断文案说清是我们的问题`() {
-        assertTrue(WindowsHostInput.BLANK_STRUCT_NOTE.contains("全是 0 字节"), "得让人一眼看懂是什么坏了")
-        assertTrue(WindowsHostInput.BLANK_STRUCT_NOTE.contains("我们的 bug"), "别把它推给环境 —— 这是结构没写进去")
+        assertTrue(BLANK_STRUCT_NOTE.contains("全是 0 字节"), "得让人一眼看懂是什么坏了")
+        assertTrue(BLANK_STRUCT_NOTE.contains("我们的 bug"), "别把它推给环境 —— 这是结构没写进去")
     }
 
     /**
-     * union 里最宽的是 [WindowsHostInput.MouseInput] ✓，各成员在 x64 上的真实尺寸：
+     * union 里最宽的是 [MouseInput] ✓，各成员在 x64 上的真实尺寸：
      *
      * ```
      * MOUSEINPUT ：dx/dy/mouseData/dwFlags/time = 20 字节 → **4 字节填充** → dwExtraInfo(8) = **32** ✓
@@ -114,41 +127,41 @@ class WindowsHostInputTest {
     @Test
     fun `MOUSEINPUT 与 KEYBDINPUT 的尺寸也钉住`() {
         val is64 = System.getProperty("os.arch").contains("64")
-        assertEquals(if (is64) 32 else 24, WindowsHostInput.MouseInput().size(), "MOUSEINPUT（x64 上是 32，含 4 字节填充）")
-        assertEquals(if (is64) 24 else 16, WindowsHostInput.KeybdInput().size(), "KEYBDINPUT")
+        assertEquals(if (is64) 32 else 24, MouseInput().size(), "MOUSEINPUT（x64 上是 32，含 4 字节填充）")
+        assertEquals(if (is64) 24 else 16, KeybdInput().size(), "KEYBDINPUT")
     }
 
     /** 键名映射：和 macOS 那份**认同一套名字** ✓（Client客户端不需要知道对面是什么系统 ✓）。 */
     @Test
     fun `键名映射按 Windows 虚拟键码`() {
-        assertEquals(0x1B, WindowsHostInput.virtualKey("ESC"))
-        assertEquals(0x1B, WindowsHostInput.virtualKey("escape"), "大小写不该有影响 ✓")
-        assertEquals(0x09, WindowsHostInput.virtualKey("TAB"))
-        assertEquals(0x0D, WindowsHostInput.virtualKey("ENTER"))
-        assertEquals(0x0D, WindowsHostInput.virtualKey("return"))
-        assertEquals(0x20, WindowsHostInput.virtualKey("SPACE"))
-        assertEquals(0x25, WindowsHostInput.virtualKey("left"))
-        assertEquals(0x28, WindowsHostInput.virtualKey("DOWN"))
-        assertEquals(0x10, WindowsHostInput.virtualKey("shift"))
-        assertEquals(0x41, WindowsHostInput.virtualKey("A"), "字母：VK 就是大写 ASCII ✓")
-        assertEquals(0x31, WindowsHostInput.virtualKey("1"))
-        assertEquals(0x70, WindowsHostInput.virtualKey("F1"))
-        assertEquals(0x7B, WindowsHostInput.virtualKey("F12"))
+        assertEquals(0x1B, virtualKey("ESC"))
+        assertEquals(0x1B, virtualKey("escape"), "大小写不该有影响 ✓")
+        assertEquals(0x09, virtualKey("TAB"))
+        assertEquals(0x0D, virtualKey("ENTER"))
+        assertEquals(0x0D, virtualKey("return"))
+        assertEquals(0x20, virtualKey("SPACE"))
+        assertEquals(0x25, virtualKey("left"))
+        assertEquals(0x28, virtualKey("DOWN"))
+        assertEquals(0x10, virtualKey("shift"))
+        assertEquals(0x41, virtualKey("A"), "字母：VK 就是大写 ASCII ✓")
+        assertEquals(0x31, virtualKey("1"))
+        assertEquals(0x70, virtualKey("F1"))
+        assertEquals(0x7B, virtualKey("F12"))
     }
 
     /** 认不出就返回 null ✓ —— 多按一个不认识的键不该让整次操作失败 ✗。 */
     @Test
     fun `认不出的键名返回 null，不抛异常`() {
-        assertNull(WindowsHostInput.virtualKey("这不是个键"))
-        assertNull(WindowsHostInput.virtualKey("F13"), "F13 不在我们承诺的范围里 ✓")
-        assertNull(WindowsHostInput.virtualKey(""))
+        assertNull(virtualKey("这不是个键"))
+        assertNull(virtualKey("F13"), "F13 不在我们承诺的范围里 ✓")
+        assertNull(virtualKey(""))
     }
 
     /** 非 Windows 上不该崩 ✓：能力位要说清"为什么不可用" ✓，而不是抛 ✗。 */
     @Test
     fun `不在 Windows 上时能力位说清原因而不是崩`() {
         val input = WindowsHostInput()
-        if (!WindowsHostInput.onWindows) {
+        if (!onWindows) {
             assertTrue(input.click.available.not(), "非 Windows 上 click 应当报不可用 ✓")
             assertTrue(input.click.reason.isNotBlank(), "而且要说清为什么 ✓：${input.click.reason}")
             // 不崩、能查、能关 ✓

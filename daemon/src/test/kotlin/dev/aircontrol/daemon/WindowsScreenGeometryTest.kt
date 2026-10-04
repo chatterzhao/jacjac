@@ -9,6 +9,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import dev.aircontrol.daemon.input.MOUSEEVENTF_ABSOLUTE
+import dev.aircontrol.daemon.input.MOUSE_ABSOLUTE_FLAGS
 
 /**
  * Windows 桌面几何：**采集与注入必须用同一套坐标** ✓✓（2026-09-26 加）。
@@ -153,7 +155,7 @@ class WindowsScreenGeometryTest {
      */
     @Test
     fun `绝对坐标注入必须带 VIRTUALDESK 与 ABSOLUTE 两个位`() {
-        val flags = WindowsHostInput.MOUSE_ABSOLUTE_FLAGS
+        val flags = MOUSE_ABSOLUTE_FLAGS
         assertTrue(
             flags and WindowsScreen.MOUSEEVENTF_ABSOLUTE != 0,
             "少了 MOUSEEVENTF_ABSOLUTE：dx/dy 会被当成**相对位移** ✗（光标会一路飘走 ✓）",

@@ -4,6 +4,7 @@ import dev.aircontrol.daemon.input.WindowsHostInput
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import dev.aircontrol.daemon.input.virtualKey
 
 /**
  * **"这张清单"和"实现的映射"必须一致** ✓✓。
@@ -32,7 +33,7 @@ class ScreenKeyNameTest {
     fun `实现认得的名字，一个都不能被判成"认不出"`() {
         for (n in implementedNames) {
             assertTrue(
-                WindowsHostInput.virtualKey(n) != null,
+                virtualKey(n) != null,
                 "实现应当认得 $n ✓（不认得的话这条测试就该改 ✓，而不是让日志撒谎 ✗）",
             )
         }
@@ -41,7 +42,7 @@ class ScreenKeyNameTest {
     /** 反向：实现**不认得**的，日志就该说"认不出" ✓（这条是提醒两边一起改 ✓）。 */
     @Test
     fun `实现不认得的名字要老实说不认得`() {
-        assertEquals(null, WindowsHostInput.virtualKey("F13"), "F13 我们没承诺 ✓")
-        assertEquals(null, WindowsHostInput.virtualKey("这不是个键"), "乱写的名字不该被认 ✓")
+        assertEquals(null, virtualKey("F13"), "F13 我们没承诺 ✓")
+        assertEquals(null, virtualKey("这不是个键"), "乱写的名字不该被认 ✓")
     }
 }

@@ -5,6 +5,11 @@ import dev.aircontrol.daemon.input.WindowsHostInput
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import dev.aircontrol.daemon.input.INPUT_MOUSE
+import dev.aircontrol.daemon.input.INPUT_KEYBOARD
+import dev.aircontrol.daemon.input.KEYEVENTF_UNICODE
+import dev.aircontrol.daemon.input.rawKey
+import dev.aircontrol.daemon.input.rawMouse
 
 /**
  * **注入结构的字节布局** ✓✓ —— 把 2026-09-26 那个"返回值满、系统里毫无动静"的 bug **钉死** ✓。
@@ -28,7 +33,7 @@ class WindowsInputLayoutTest {
     @Test
     fun `鼠标事件写在正确的偏移上`() {
         val m = mem()
-        WindowsHostInput.rawMouse(m, 0L, dx = 31415, dy = 27182, data = 0, flags = 0x8001)
+        rawMouse(m, 0L, dx = 31415, dy = 27182, data = 0, flags = 0x8001)
         assertEquals(0, m.getInt(0L), "type 必须是 INPUT_MOUSE(0) ✓")
         assertEquals(31415, m.getInt(8L), "dx 在偏移 8 ✓")
         assertEquals(27182, m.getInt(12L), "dy 在偏移 12 ✓")
@@ -42,7 +47,7 @@ class WindowsInputLayoutTest {
     @Test
     fun `具名按键写在正确的偏移上`() {
         val m = mem()
-        WindowsHostInput.rawKey(m, 0L, vk = 0x1B /* ESC */, scan = 0, flags = 0)
+        rawKey(m, 0L, vk = 0x1B /* ESC */, scan = 0, flags = 0)
         assertEquals(1, m.getInt(0L), "type 必须是 INPUT_KEYBOARD(1) ✓")
         assertEquals(0x1B, m.getShort(8L).toInt(), "wVk 在偏移 8 ✓")
         assertEquals(0, m.getShort(10L).toInt(), "wScan 在偏移 10 ✓")
@@ -52,7 +57,7 @@ class WindowsInputLayoutTest {
     @Test
     fun `Unicode 打字：码元写在 wScan、标志位带上 KEYEVENTF_UNICODE`() {
         val m = mem()
-        WindowsHostInput.rawKey(m, 0L, vk = 0, scan = 'A'.code, flags = 0x0004 /* KEYEVENTF_UNICODE */)
+        rawKey(m, 0L, vk = 0, scan = 'A'.code, flags = 0x0004 /* KEYEVENTF_UNICODE */)
         assertEquals(1, m.getInt(0L), "type ✓")
         assertEquals(0, m.getShort(8L).toInt(), "Unicode 路径 wVk 必须是 0 ✓")
         assertEquals('A'.code, m.getShort(10L).toInt(), "码元在 wScan ✓（不经过键盘布局 ✓）")
@@ -65,7 +70,7 @@ class WindowsInputLayoutTest {
         // 多条一起发时（打一串字 ✓），第 n 条必须落在 n*40 ✓ —— 落错就是"结构数组不连续"那类老毛病 ✓
         val n = 12
         val buf = Memory(40L * n)
-        for (i in 0 until n) WindowsHostInput.rawKey(buf, i * 40L, 0, 'a'.code + i, 0x0004)
+        for (i in 0 until n) rawKey(buf, i * 40L, 0, 'a'.code + i, 0x0004)
         for (i in 0 until n) {
             assertEquals(1, buf.getInt(i * 40L), "第 $i 条 type ✓")
             assertEquals('a'.code + i, buf.getShort(i * 40L + 10L).toInt(), "第 $i 条码元 ✓")
