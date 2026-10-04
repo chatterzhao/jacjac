@@ -15,6 +15,31 @@
 | `DaemonE2ETest > reconnects automatically after the daemon process is killed` | `daemon 在 60 秒内没有开始监听 <port>` | ★ **不是产品 bug** ✓（判据见下 ✓） |
 | `AcpClientTest > 取消能把当前这轮停下并解除忙状态` | 断言失败 | **随机** ✓（有的轮次它不红 ✓） |
 
+## 二·补 ★★ 又一条同形状的：`FileReadE2ETest > 下载分块拼回来逐字节相同` ✗✓
+
+> 2026-10-05 记 ✓ —— 在重构 `Main.kt` 期间【两次全量】各红一条，而且【不是同一条】✓✓。
+
+```
+第一次全量 ✗：`DaemonE2ETest > reconnects automatically after the daemon process is killed` ✓
+第二次全量 ✗：`FileReadE2ETest > 下载分块拼回来逐字节相同` ✓
+★ 两条【单独跑都绿】✓（`FileReadE2ETest` 实测 BUILD SUCCESSFUL in 35s ✓）
+```
+
+**⇒ 判据 ✓（下次照这个做，不用再查一遍 ✗）**：
+```
+① 单跑那一条 ⇒ 绿 ✓ ⇒ ★ 属于"只在全量里红" ✓（全量里各用例相互干扰 ✓）
+② ★ 想在【基线】上再确认一次 ⇒ ★ 切到真基线分支跑 ✓
+   （★ 别拿 main 当对照 ✗ —— 见 AGENTS.md §4 那条 ✓）
+③ ★ 而"两次红的不是同一条"本身就是证据 ✓ ——
+   真被我改坏的话，红的会是【同一条】且【每次都红】✓
+```
+
+**⚠️ 而它和重构的关系 ✓**：搬方法【只动可见性】✗（自查：非 `internal` 的新增行 = 0 ✓）
+⇒ ★ 行为不可能变 ✓ ⇒ 这类红【排除掉】✓。
+
+---
+
+
 ## 二、★ `DaemonE2ETest` 那条：**产品侧实测 8 秒就绪** ✓✓
 
 守则那条是"daemon 60 秒内没监听" ✓ —— 于是**照那条测试的配置原样复现** ✓：

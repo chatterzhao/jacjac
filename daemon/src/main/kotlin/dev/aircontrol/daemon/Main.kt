@@ -675,7 +675,7 @@ class DaemonServer(
      * 手机断线、切后台、换一台手机连上来，会话都该还在 —— 终端视图靠 tmux
      * 做到这件事，转录视图就得自己做到（否则"切个后台回来活没了"）。
      */
-    private val agentScope = CoroutineScope(
+    internal val agentScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default +
             // 结构化会话跑在**长命**作用域里，没有任何人 await 它 ——
             // 不接住的话异常会冒成"未捕获异常"（测试里会算到**下一个**用例头上，
@@ -692,7 +692,7 @@ class DaemonServer(
      * 用 `@Volatile`：它在 WS 协程里写、在审批桥与关停钩子里读。
      */
     @Volatile
-    private var acp: AcpClient? = null
+    internal var acp: AcpClient? = null
 
     /** 关停钩子只装一次。 */
     @Volatile
@@ -700,7 +700,7 @@ class DaemonServer(
 
     /** 已经打过日志的 ACP 事件条数（只打前几条，别刷屏）。 */
     @Volatile
-    private var acpEventLogCount = 0
+    internal var acpEventLogCount = 0
 
     /**
      * 结构化会话的落盘记忆 ✓（2026-09-27 加 ✓）。
@@ -717,7 +717,7 @@ class DaemonServer(
      * ⚠️ 还要 **`by lazy`** ✗✓：`InstanceHome.set(…)` 是在 `main()` 里做的 ✓，
      * 类初始化时它还没跑 ✓。
      */
-    private val sessionStore: dev.aircontrol.daemon.agent.acp.AcpSessionStore by lazy {
+    internal val sessionStore: dev.aircontrol.daemon.agent.acp.AcpSessionStore by lazy {
         dev.aircontrol.daemon.agent.acp.AcpSessionStore(dev.aircontrol.daemon.InstanceHome.path())
     }
 
@@ -2355,7 +2355,7 @@ class DaemonServer(
     internal var dragSegments = 0
 
     /** 当前打开的 codex app-server 会话（与 [acp] 二选一，同一时刻只留一个）。 */
-    private var codex: CodexSession? = null
+    internal var codex: CodexSession? = null
 
     /** 最近一张 codex 命令卡的 id —— 输出靠它就地更新到同一张卡上。 */
     internal var codexCommandId: String? = null
@@ -2479,7 +2479,7 @@ class DaemonServer(
      * 只查可执行文件，不改任何配置——**管道不碰用户环境**（Neo-Goal 里
      * 「不破坏用户原有服务」的延伸）。
      */
-    private fun agentSnapshot(): Agents {
+    internal fun agentSnapshot(): Agents {
         val available = agentProvider.available(::whichSucceeds).map { spec ->
             AgentOption(
                 command = spec.command,
@@ -2680,67 +2680,6 @@ class DaemonServer(
         pushToClient(event)
     }
 
-    private suspend fun openAcpClient(spec: AgentSpec) {
-        // 同一时刻只留一个结构化会话（见 acp 字段的注释）
-        acp?.let { runCatching { it.close() } }
-        codex?.let { runCatching { it.close() } }
-        codex = null
-        println("[daemon] 打开 -> ${spec.command}（结构化 / ACP）")
-
-        val agent = AcpClient(
-            spec = spec,
-            cwd = agentCwd(),
-            scope = agentScope,
-            onApproval = { approval -> bridgeAcpApproval(approval) },
-            onEvent = { entry -> pushAcpEvent(entry) },
-            onState = { st -> pushAcpState(st) },
-        )
-        acp = agent
-        // 每个会话重新开始记日志：不重置的话第一轮就把额度打满，
-        // 之后"这一轮到底有没有事件"就完全看不见了（实测踩到）
-        acpEventLogCount = 0
-        installAgentShutdownHook()
-
-        // ⚠️ **先看能不能接上上一轮** ✓✓（2026-09-27 加 ✓）——
-        // Server服务端重启后 `sessionId` 本来会丢 ✓（只在内存里 ✗），
-        // 而它**跨进程有效** ✓（前置验证 §113 ✓）⇒ 存下来就能接着聊 ✓。
-        //
-        // 三个条件都要满足才试 ✓（**少一个都可能接到别人的会话上** ✗）：
-        //   ① 存过 ✓  ② 【同一个 command】✓（换个 CLI 就是另一个 agent 的会话 ✗）
-        //   ③ 【同一个 cwd】✓（换目录等于换上下文 ✗）
-        // 而 agent 到底支不支持，交给 `session/load` 自己去失败 ✓（§114 那条兜底 ✓）。
-        val remembered = sessionStore.load()
-        val resume = remembered?.takeIf {
-            it.command == spec.command && it.cwd == agentCwd()
-        }?.sessionId
-        if (resume != null) println("[acp] 存过一次会话，试试接上：$resume")
-        else if (remembered != null) println("[acp] 存过会话，但 command/cwd 不一样 ⇒ 忽略 ✓")
-
-        // 登录没走完时 open() 不抛：它把状态填好，界面据此给出可走的路
-        agent.open(spec.env, resumeSessionId = resume)
-        val opened = agent.state()
-        // ⚠️ **建好/接上之后立刻记住** ✓（2026-09-27 加 ✓）——
-        // 接上了也要重记一次 ✓：id 可能被 agent 换掉（它有权这么做 ✓）。
-        opened.sessionId?.let { sid ->
-            sessionStore.remember(
-                dev.aircontrol.daemon.agent.acp.AcpSessionStore.Entry(
-                    command = spec.command, sessionId = sid, cwd = agentCwd(),
-                ),
-            )
-        }
-        println(
-            "[daemon] ACP 会话就绪：id=${opened.sessionId ?: "（没建起来）"}" +
-                " cwd=${agentCwd()}" +
-                if (opened.authRequired.isEmpty()) "" else " 需要登录=${opened.authRequired.map { it.id }}",
-        )
-
-        pushAcpState(agent.state())
-        // 转录快照只在打开时发一次，之后靠增量（见 AcpHistory 的注释）
-        pushToClient(
-            AcpHistory(agent.spec.command, agent.transcript().map { it.toWire() }),
-        )
-        pushToClient(agentSnapshot())
-    }
 
     /** 给启动横幅用 ✓（[agentCwd] 是私有的 ✓，而"它在哪个目录干活"必须说得出来 ✓）。 */
     fun currentAgentCwdForLog(): String = agentCwd()
@@ -2773,7 +2712,7 @@ class DaemonServer(
      * 于是**必须**让 `--cwd` 站在它前面 ✓（否则搜文件/传文件全落在家目录 ✓，
      * 用户打 `@` 看到的是一堆 `AppData\…` ✗）。
      */
-    private fun agentCwd(): String {        cwd?.takeIf { it.isNotBlank() }?.let { given ->
+    internal fun agentCwd(): String {        cwd?.takeIf { it.isNotBlank() }?.let { given ->
             if (java.io.File(given).isDirectory) return java.io.File(given).absolutePath
             // 不静默忽略 ✓：写错一个字母就悄悄换目录，属于"看起来成功了" ✗
             System.err.println("[daemon] --cwd 指向的不是目录，忽略它：$given")
@@ -2791,7 +2730,7 @@ class DaemonServer(
      * `null`（没人决定 / 超时 / 没手机在线 / 断线）会被翻成 ACP 的 `cancelled`，
      * 交回 agent 自己的策略。**管道不替水源裁决。**
      */
-    private suspend fun bridgeAcpApproval(approval: AcpApproval): Boolean? {
+    internal suspend fun bridgeAcpApproval(approval: AcpApproval): Boolean? {
         // 没手机在线就**立刻**说"没意见"，别让 agent 白等一个超时 ——
         // 与钩子桥同一条规则。空等 45 秒在界面上就是"卡住了"。
         if (clients.isEmpty()) {
@@ -3259,11 +3198,11 @@ class DaemonServer(
         }
     }
 
-    private suspend fun pushAcpState(state: AcpClientState) {
+    internal suspend fun pushAcpState(state: AcpClientState) {
         pushToClient(state.toWire())
     }
 
-    private suspend fun pushAcpEvent(entry: AcpTranscriptEntry) {
+    internal suspend fun pushAcpEvent(entry: AcpTranscriptEntry) {
         // 只打前若干条：事件是"边来边推"的，全打会把日志刷掉，
         // 但**一条都不打**的话现场只能靠猜（这次就是这么卡住的）
         if (acpEventLogCount < ACP_EVENT_LOG_LIMIT) {
@@ -3290,7 +3229,7 @@ class DaemonServer(
      * 结构化会话同一时刻只留一个（见 [openCodexClient] 的注释 ✓），
      * 所以这里两个都 close 是安全的 ✓（另一个本来就是 null ✓）。
      */
-    private fun installAgentShutdownHook() {
+    internal fun installAgentShutdownHook() {
         if (agentHookInstalled) return
         agentHookInstalled = true
         runCatching {
@@ -5093,7 +5032,7 @@ private fun Array<String>.getOption(name: String): String? {
 // wire 形状是**对手机**的形状。两者重合度很高，但不是一回事 ——
 // 混在一起的话，改协议就得动会话逻辑。
 
-private fun AcpClientState.toWire(): AcpState = AcpState(
+internal fun AcpClientState.toWire(): AcpState = AcpState(
     agent = agent,
     label = label,
     sessionId = sessionId,
@@ -5111,7 +5050,7 @@ private fun AcpClientState.toWire(): AcpState = AcpState(
     authMethods = authRequired.map { AcpAuthMethodInfo(it.id, it.name, it.isTerminal) },
 )
 
-private fun AcpTranscriptEntry.toWire(): AcpEvent = AcpEvent(
+internal fun AcpTranscriptEntry.toWire(): AcpEvent = AcpEvent(
     kind = kind,
     text = text,
     toolCallId = toolCallId,
