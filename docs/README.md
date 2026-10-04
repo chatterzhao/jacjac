@@ -64,6 +64,8 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | 新增平台回调（选图 / 扫码 / 权限 / 生命周期） | `kuikly-thread-discipline.md` | `check-bridge-discipline.sh` |
 | 发版相关（脚本、版本号、打包、CI） | `distribution.md`、`dist/public-repo/CHANGELOG.md` | `release.sh <版本> --dry-run` |
 - [macOS 上架 Mac App Store（收费 ¥9.9）—— 还差什么](macos-appstore-plan.md) —— **证书 ✗ ／ `.pkg` ✗ ／ 记录 ✗ ／ 付费协议 ✗**，四条各标了「谁能做」✓；含「`Developer ID` ≠ App Store」这类实测过的坑 ✓
+  ⚠️ **2026-10-03 实测：其中三条已经过时** ✗✓ —— 记录**已建**（macOS `6818530505` ✓）、付费协议**已签**（10-02 03:56 ✓）、App **已提交过**（且被打回 ✓）⇒ 只剩**证书**还是真卡点 ✓
+- [App Store 打回：Guideline 2.1 - Information Needed](appstore-2.1-information-needed.md) —— ★ **两个 App 都被这条打回** ✗✓：**不是崩溃** ✗，是"新账号审核历史少 ⇒ 要**补充信息**" ✓；Apple 原文逐字抄 ＋ 要的**六项**（含**真机录屏**）＋ 改发 **0.2.7** 的决定 ✓
 | 用户看得见的行为 | `dist/public-repo/CHANGELOG.md`（写给用户，不是 commit log） | 发布时的文案 / 敏感数据 / 源码泄漏三道闸 |
 | 接入层能力（ACP 变体、能力位、降级） | `structured-agents.md`、`integration-strategy.md` | daemon 的 ACP 测试 |
 | 边界（做什么 / 不做什么） | `scope-and-differentiation.md` | — （这是判断，不是代码） |
