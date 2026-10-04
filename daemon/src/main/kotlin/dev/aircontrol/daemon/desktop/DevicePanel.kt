@@ -74,15 +74,28 @@ class DevicePanel(private val home: Path) {
         val live = ConnectedDevices.readLive(home)
         val history = ConnectedDevices.readHistory(home)
         val rows = DeviceList.build(live, history)
+        // ⚠️ **每台设备建了几个终端** ✗✓（2026-10-03 加 ✓✓）——
+        //   数据是 [SessionOwners] 记的 ✓（服务写、窗口读 ✓；见那个类的 KDoc 讲清了
+        //   为什么非走文件不可 ✗ —— 桌面窗口是**另一个 JVM** ✓）。
+        //   ⚠️ 读不出来就是空表 ✓ ⇒ 每台都显 0 ✓（**不假装**✗）。
+        val owners = SessionOwners.read(home)
+        val ownedByDevice: Map<String, Int> = owners.values.groupingBy { it }.eachCount()
         SwingUtilities.invokeLater {
+            // ⚠️⚠️ **这句跟着事实走** ✗✓（2026-10-03 改 ✓✓）——
+            //   原来写的是「终端是【整台服务器】的，还没按设备分 ✗」✓
+            //   而现在 [SessionOwners] 已经记下了"哪个会话是哪台设备建的"✓
+            //   ⇒ 每台设备那一行**会显示它自己有几个终端** ✓。
+            //   ⚠️ 但下面那块面板【仍然列全部】✗（按设备过滤还没做 ✓）——
+            //     **这句必须照实说** ✗：说成"已经分好了"就是撒谎 ✓。
             head.text = "  " + DeviceList.summary(rows) +
-                "　（展开看终端；⚠️ 终端是【整台服务器】的，还没按设备分 ✗）"
+                "　（展开看终端；每行末尾是【这台设备建的】终端数 ✓；" +
+                "⚠️ 展开后面板仍列【全部】会话，按设备过滤还没做 ✗）"
             list.removeAll()
             if (rows.isEmpty()) {
                 list.add(JLabel("  还没有设备连过 ✓　用手机上的 Client客户端 扫码连一次就会出现在这里 ✓"))
             } else {
                 val now = System.currentTimeMillis() / 1000
-                rows.forEach { list.add(deviceRow(it, now)) }
+                rows.forEach { list.add(deviceRow(it, now, ownedByDevice[it.deviceId] ?: 0)) }
             }
             list.revalidate()
             list.repaint()
@@ -90,7 +103,13 @@ class DevicePanel(private val home: Path) {
     }
 
     /** 一台设备一行 ✓（可点 ⇒ 展开/收起 ✓）。 */
-    private fun deviceRow(row: DeviceList.Row, nowEpochSec: Long): JPanel {
+    /**
+     * 一台设备一行 ✓（可点 ⇒ 展开/收起 ✓）。
+     *
+     * @param ownedSessions **这台设备建了几个终端** ✓（来自 [SessionOwners] ✓）——
+     *   0 也照显 ✓（**不假装** ✗）。
+     */
+    private fun deviceRow(row: DeviceList.Row, nowEpochSec: Long, ownedSessions: Int): JPanel {
         val expanded = toggled[row.deviceId] ?: row.expanded
         val box = JPanel()
         box.layout = BoxLayout(box, BoxLayout.Y_AXIS)
@@ -103,6 +122,9 @@ class DevicePanel(private val home: Path) {
             append(row.deviceId)
             append("　").append(DeviceList.credLabel(row.cred))
             append("　").append(DeviceList.describe(row, nowEpochSec))
+            // ★【这台设备建的】终端数 ✓ —— 用户那句
+            //   「一个连接设备，可以创建无数终端会话」✓
+            append("　·　").append(ownedSessions).append(" 个终端")
             append("　").append(if (expanded) "▾" else "▸")
         }
         val head = JLabel(title)
