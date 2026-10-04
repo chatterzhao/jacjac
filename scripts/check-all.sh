@@ -86,6 +86,11 @@ step() {   # step <名字> <命令…>
 step "Kuikly 线程纪律（桥里不许存 Kuikly 回调）" ./scripts/check-bridge-discipline.sh
 step "合并规则两张用例表一致" ./scripts/check-merge-rule-parity.sh
 step "文档地图完整（docs 下每份都在 docs/README.md 里）" ./scripts/check-docs-map.sh
+# ★ 结构那条：集合（对比 HEAD）＋ 顺序（编号递增），两个层级各查一遍 ✓
+#   ⚠️ 为什么要它 ✗✓：第 87 轮我加过「章节守恒」自查 ✓，而第 130 轮发现
+#   §10 的小节【顺序乱了】✗ —— ★ 那条自查只问大节的【集合】，抓不到顺序 ✓。
+#   ⇒ ★【自查有它的视野，视野之外的坏它看不见】✓ ⇒ 这条把四条【都查】✓。
+step "文档章节结构（集合 ＋ 顺序，大节与小节）" ./scripts/check-doc-sections.sh docs/code-taste.md
 step "产物名模式认得出每个真要发的产物（这一族咬过六次）" ./scripts/check-artifact-name-patterns.sh
 step "shell 里没有 \$VAR 紧跟中文（三次踩过的坑）" ./scripts/check-shell-cjk-vars.sh
 # 这个守卫顺带补了一个盲区：**发布前的那些检查**（UI 文案里的 markdown 星号、
