@@ -77,7 +77,15 @@ def main() -> int:
     #      ★ 再补接收者 ✓。
     first = re.sub(r'^    (?:(?:private|internal|protected|public|open|final|override|suspend|tailrec|operator|inline|external)\s+)*',
                    '    internal ', first, count=1)
-    if m.group(2) is None:
+    # ★★★ 【判据是 `group(1)`，不是 `group(2)`】✗✓（2026-10-05 修 ✓ —— ★ 一个字符 ✓）
+    #   正则 `(?:([\w<>,.* ]+)\.)?([A-Za-z_]\w*)` 的语义 ✓：
+    #     · `group(1)` = ★【receiver】✗（`Session.` 那个 ✓）
+    #     · `group(2)` = ★【函数名】✗✓
+    #   而这里原来问的是 `m.group(2) is None` ✗ ⇒ ★【它在问"函数名是 None 吗"】✓
+    #   ⇒ ★ 函数名【永远不是 None】✗ ⇒ ★【这个分支【永远不进】✗✓】
+    #   ⇒ 后果 ✗：★ 搬出来的普通方法【没有接收者】✗ ⇒ 它调用的兄弟成员全部解析不了 ✓
+    #     （★ 实测 57 个编译错 ✗✓ —— 而它【一声不响】✗）
+    if m.group(1) is None:
         before = first
         first = re.sub(r'^(    internal (?:suspend )?fun\s+)', r'\g<1>' + a.cls + '.', first, count=1)
         # ★ 而"补了没有"要【看结果】✗，不能靠"我调了 sub"✓（★ 上面那个 bug 就是这么来的 ✓）
