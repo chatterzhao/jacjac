@@ -83,8 +83,21 @@ class PtySession(
          * 可执行文件走 [Tmux.executable] —— 我们可能自己往 `~/.aircontrol/bin/`
          * 装了一份，而它不一定在用户的 PATH 上。
          */
-        fun tmuxAttachCommand(sessionName: String): List<String> =
-            listOf(Tmux.executable() ?: "tmux", "-u", "new-session", "-A", "-s", sessionName)
+        fun tmuxAttachCommand(sessionName: String): List<String> {
+            // ⚠️⚠️ **私有 socket 也要带上** ✗✓（2026-10-03 修 ✓✓ —— 实测漏的就是这一处 ✓）
+            //   前两处（[TmuxSession] ／ `TestTmux`）改好了 ✓，而这条没改 ✗ ⇒
+            //   `aircontrol-pty-tmux-*` ／ `aircontrol-term-*` 仍然落进【用户真实的 server】✓✓。
+            //   ⇒ 判据收在 [Tmux.testSocket] 一处 ✓（别再各写一遍 ✗）。
+            val sock = Tmux.testSocket()
+            return buildList {
+                add(Tmux.executable() ?: "tmux")
+                if (sock != null) {
+                    add("-L")
+                    add(sock)
+                }
+                addAll(listOf("-u", "new-session", "-A", "-s", sessionName))
+            }
+        }
 
         /**
          * 无 tmux 时的降级：裸登录 Shell。代价是没有断线保持——会话随 daemon 起落。

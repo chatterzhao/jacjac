@@ -260,4 +260,28 @@ object Tmux {
         System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
 
     private fun defaultHome(): Path = Path.of(System.getProperty("user.home"))
+
+    /**
+     * **私有的 tmux server 名** ✓✓（2026-10-03 加 ✓ —— 全仓**唯一**一处判据 ✓）。
+     *
+     * ## 为什么要集中 ✗✓
+     *
+     * 原来这个判据在【三处】各写一遍 ✗：[TmuxSession] ／ `TestTmux`（测试侧 ✓）／
+     * `PtySession.tmuxAttachCommand`（attach 那条 ✓）。
+     * ⇒ 实测就是这么中的 ✗：前两处改好了 ✓，第三处**漏了** ✗ ⇒
+     *   `aircontrol-pty-tmux-*` ／ `aircontrol-term-*` 仍然落进【用户真实的 server】✓✓。
+     *（本仓那条：「**同一个问题只能有一份判据** ✗；两份实现必然漂 ✓」✓。）
+     *
+     * ## 为什么读【环境变量】优先 ✗✓
+     *
+     * 有些用例会起**真实的 daemon 子进程** ✓（`DaemonE2ETest` 就是"真起、再杀"✓），
+     * 而 ★【`-D` 系统属性不会被子进程继承】✗ ⇒ 子进程会退回默认 server ✓。
+     * 环境变量**会**被继承 ✓✓（本仓 `AIRCONTROL_HOME` 就是这么用的 ✓）。
+     * ⇒ 两个都认 ✓：环境变量优先 ✓、系统属性兜底 ✓（`-D` 那条路保持能用 ✓）。
+     *
+     * @return 设了就是那个名字 ✓；没设就是 `null`（⇒ 用默认 server，行为不变 ✓）。
+     */
+    fun testSocket(): String? =
+        System.getenv("AIRCONTROL_TMUX_SOCKET")?.takeIf { it.isNotBlank() }
+            ?: System.getProperty("aircontrol.tmuxSocket")?.takeIf { it.isNotBlank() }
 }
