@@ -1267,76 +1267,7 @@ internal class ConsoleCtx(
      *
      * 测完把结果写进状态栏——他知道自己从哪下，出问题也好判断。
      */
-    fun downloadNewVersion() {
-        // 防连点：测速期间直接吞掉后续点击。
-        // 再加上一个**冷却期**——测速完到浏览器真正接管之间有个空窗，
-        // 那段时间里用户很容易以为"没点上"而再点一次，于是又测一遍、又开一个页面。
-        if (pickingSource) return
-        val now = nowMs()
-        if (now - lastDownloadAt < DOWNLOAD_COOLDOWN_MS) return
-        lastDownloadAt = now
-        val candidates = updateCandidates.toList()
-        if (candidates.isEmpty()) {
-            openUrl(updateUrl)
-            return
-        }
-        pickingSource = true
-        status = "正在测速，挑最快的下载源…"
-        updateScope.launch {
-            val ranked = probeSources(candidates)
-            // 回到主线程再改 observable（Kuikly 的 observable 不是线程安全的）
-            setTimeout(pagerId, 0) {
-                if (!alive) return@setTimeout
-                pickingSource = false
-                val best = ranked.firstOrNull()
-                if (best == null) {
-                    // 一个都探不通：退回下载页，至少让用户能自己点
-                    status = "下载源都连不上，打开下载页"
-                    openUrl(updateUrl)
-                } else {
-                    status = "下载源：${best.name}（${best.ms}ms）"
-                    openUrl(best.url)
-                }
-            }
-        }
-    }
 
-    fun checkUpdate() {
-        if (updateNote == CHECKING) return // 防连点
-        updateNote = CHECKING
-        updateUrl = ""
-        // 带上Server服务端的基地址：多源回退的第一跳就是它，也是唯一能让手机
-        // **完全不碰外网**的路径（见 update/Updater.kt 的多源说明）。
-        val daemonBase = if (connected) "http://$activeHost:$activePort" else null
-        updateScope.launch {
-            val result = checkForUpdate(daemonBase)
-            // 回到主线程再改 observable——Kuikly 的 observable 不是线程安全的。
-            // 用 setTimeout(pagerId, 0) 桥回去，跟 refresh() 一个路子。
-            setTimeout(pagerId, 0) {
-                if (!alive) return@setTimeout
-                updateNote = when (result) {
-                    // 限流不是故障——说清楚该「等一会儿」，别让人去查网络
-                    UpdateResult.RateLimited -> "查得太频繁，过一会儿再试"
-                    is UpdateResult.Failed -> "检查失败（${result.detail}）"
-                    is UpdateResult.Ok -> {
-                        if (compareVersions(result.latest, CLIENT_VERSION) > 0) {
-                            // 有直链就直接下（Server服务端/附件），否则去下载页
-                            updateUrl = result.apkUrl ?: result.pageUrl
-                            updateCandidates.clear()
-                            result.candidates.forEach { updateCandidates.add(it) }
-                            // 把这一版的**变化**也说出来 —— 以前只有"有新版本"，
-                            // 用户在手机上看不到 release 页面，等于只被告知"变了"却不知道变了什么。
-                            // notes 来自 latest.json；老版本没这个字段，空串就不加这段。
-                            "有新版本 ${result.latest}（当前 $CLIENT_VERSION）· 来自${result.source}" +
-                                if (result.notes.isNotBlank()) "\n\n这版的变化：${result.notes}" else ""
-                        } else {
-                            "已是最新（$CLIENT_VERSION）· 来自${result.source}"
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     var integration by observable("")
 
