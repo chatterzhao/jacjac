@@ -32,7 +32,20 @@ class TmuxSession(
      * ⇒ 这一版加 [tmuxArgs]：**所有**拼命令都走它 ✓（一处判据 ✓）。
      */
     private val socket: String? =
-        System.getProperty("aircontrol.tmuxSocket")?.takeIf { it.isNotBlank() },
+        // ⚠️⚠️ **环境变量优先** ✗✓（2026-10-03 加 ✓✓ —— 这是"最后一步"的关键 ✓）
+        //
+        // ## 为什么非得是环境变量 ✗（实测驱动 ✓）
+        //
+        // 跑全量时，用户真实的 server 里仍会多出几条 ✓，而它们的会话名是**传给产品的** ✓
+        // ⇒ 唯一解释：那些用例起了**真实的 daemon 子进程** ✓（`DaemonE2ETest` 就是"真起、再杀"✓）
+        // ⇒ 而 `-Daircontrol.tmuxSocket` 只设给了【测试 JVM】✗
+        //   ⇒ ★【子进程不继承系统属性】✗✓ ⇒ 子进程用【默认 server】✓
+        // ⇒ ★ 环境变量**会被子进程继承** ✓✓ —— 这是它和系统属性的唯一区别 ✓
+        //   （本仓在别处也撞过同族：`AIRCONTROL_HOME` 就是环境变量 ✓ 见 [InstanceHome] ✓）
+        //
+        // ⚠️ 两个都认 ✓：环境变量优先 ✓，系统属性兜底 ✓（`-D` 那条路保持能用 ✓）。
+        System.getenv("AIRCONTROL_TMUX_SOCKET")?.takeIf { it.isNotBlank() }
+            ?: System.getProperty("aircontrol.tmuxSocket")?.takeIf { it.isNotBlank() },
 ) {
     /**
      * 当前挂接的会话名。
