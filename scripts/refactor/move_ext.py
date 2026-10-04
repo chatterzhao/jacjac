@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+把【类里声明的扩展函数】搬到顶层 ✓ —— 比 move_method 更简单：
+★ 它已经是扩展函数 ⇒ 不用改造 ✗，只要 `private` ⇒ `internal` ＋ 原样搬 ✓。
+边界判据：下一个【缩进 ≤ 4 的声明】✓（★ 不数括号 ✗）+ 尾部注释回退 ✓。
+"""
+import pathlib, re, sys
+
+
+def main() -> int:
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", required=True)
+    ap.add_argument("--cls", required=True)
+    ap.add_argument("--sig", required=True, help="签名片段（用来唯一定位 ✓）")
+    ap.add_argument("--dst", required=True)
+    a = ap.parse_args()
+    src = pathlib.Path(a.src)
+    L = src.read_text(encoding="utf-8", newline="").split("\n")
+    ci = next(k for k, l in enumerate(L) if re.match(r'^(?:internal |private )?class %s\b' % re.escape(a.cls), l))
+    j = ci + 1
+    while j < len(L):
+        s = L[j]
+        if s and not s.startswith((" ", "\t", "}")) and re.match(r'^(?:@\w+\s+)?(?:internal |private |public )*(class|object|fun|val|var|const val|data class|enum class)', s):
+            break
+        j += 1
+    fi = next((k for k in range(ci, j) if a.sig in L[k]), None)
+    assert fi is not None, f"没找到签名: {a.sig}"
+    fe = fi + 1
+    while fe < j:
+        s = L[fe]
+        # ★★ 边界也要认【注解行】✗✓（2026-10-05 补 ✓ —— 被 `closeSessionsByCred` 逮到 ✓）
+        #   原来只认 `(fun|val|var|…)` 开头的行 ✗ ⇒ `@Volatile` 那一行【不算边界】✗
+        #   ⇒ 于是边界一路滑到【再下一个】声明 ✓ ⇒ 差点把 `integration` 属性的
+        #   KDoc + `@Volatile` 一起搬走 ✓ —— ★ 那和第 38 轮"init 块被搬走"是同一族事故 ✗✓。
+        #   ★ 而它当时【被 assert 拦下了】✓（末行是 `@Volatile` ≠ `}` ✓）⇒ 没出事 ✓。
+        if s.strip() and (len(s) - len(s.lstrip())) <= 4 and re.match(
+                r'^\s{0,4}(?:@\w+|internal |private |override |suspend |tailrec |open |abstract )*'
+                r'(fun|val|var|class|object|init|companion|interface|enum class|data class)\b', s):
+            break
+        fe += 1
+    # ★★ 尾部回退也要认【注解行】✗✓（2026-10-05 补 ✓，和边界正则是【一对】✓）：
+    #   原来只回退"空行 与 `//`／`*` 开头的行" ✗ ⇒ 遇到 `@Volatile` 就停 ✓
+    #   ⇒ 于是那一行【留在了块里】✓（它属于【下一个】属性 ✓）。
+    while fe - 1 > fi and (not L[fe-1].strip()
+                           or L[fe-1].strip().startswith(("//", "*", "/**", "/*", "*/", "@"))):
+        fe -= 1
+    body = L[fi:fe]
+    print(f"  ✓ 块 {fi+1}~{fe}（{len(body)} 行 ✓）")
+    print(f"     首行 {body[0].strip()[:80]!r}")
+    print(f"     末行 {body[-1].strip()[:80]!r}")
+    # ★★ 单表达式函数 ✓（2026-10-05 补 ✓，被 `whichSucceeds` 逮到 ✓）：
+    #     `internal fun f(x: Int): Boolean =` ＋ 注释 ＋ 一行值 ✓
+    #     ⇒ ★【值那一行就是结尾】✗ —— 它当然不是 `}` ✓。
+    #   ★ 判据：签名行以 `=` 结尾 ⇒ 这是单表达式 ✓ ⇒ 末行【允许】不是 `}` ✓
+    #     （★ 但仍然要求：末行【不是】一个声明 ✓ —— 那由边界保证 ✓）
+    single_expr = body[0].rstrip().endswith("=")
+    if single_expr:
+        print("  ★ 单表达式函数（签名以 `=` 结尾）⇒ 末行不必是 `}` ✓")
+    else:
+        assert body[-1].strip() == "}", f"末行不是 }} ✗"
+    # ① 去掉多余缩进 4 ✓，签名 private ⇒ internal ✓
+    # ★ 普通方法 => 补上接收者，变成扩展函数 ✓（2026-10-05 加 ✓ —— §10.9 说清了两者的区别 ✓）
+    first = body[0]
+    # ★ 修饰符要【认全】✗✓（2026-10-05 补 ✓，被 `override fun cursorSelfTest` 逮到 ✓）
+    #   原来只认 `private|internal|protected` ✗ ⇒ `override` 那一类直接"签名认不出" ✓
+    m = re.match(r'^    (?:(?:private|internal|protected|public|override|open|final|suspend|tailrec|operator|inline|external)\s+)*'
+                 r'fun\s+(?:([\w<>,.* ]+)\.)?([A-Za-z_]\w*)\s*\(', first)
+    assert m is not None, f"签名认不出: {first!r}"
+    if m.group(2) is None:
+        first = re.sub(r'^(    internal (?:suspend )?fun\s+)', r'\g<1>' + a.cls + '.', first, count=1)
+        print(f"  OK 普通方法 => 补接收者 {a.cls}. ✓")
+    # ★ 同理：把行首的修饰符【整组】换成 `internal ` ✓（★ 保留 `override` 之类 ✗ ——
+    #   而 `override` 在扩展函数里【不合法】✗ ⇒ 一并去掉 ✓，见下面 ✓）
+    first = re.sub(r'^    (?:(?:private|internal|protected|public|open|final|suspend|tailrec|operator|inline|external)\s+)*',
+                   '    internal ', first, count=1)
+    out = [first]
+    out += [(l[4:] if l.startswith("    ") else l) for l in body[1:]]
+    # ② 建新文件 ✓
+    imports = [l for l in L if l.startswith("import ")]
+    hdr = ["package dev.aircontrol.daemon", "",
+           "// ⚠️ **从 `Main.kt` 的 `DaemonServer` 里搬出来的** ✗✓（2026-10-04 ✓）。",
+           "//", "// ★ 它本来就是【扩展函数】✓（只是声明在类里面 ✗）⇒",
+           "//   搬到顶层【不用改造】✗，调用点也一字不改 ✓（`session.handleScreen()` 照样调 ✓）。",
+           "", ] + imports + ["", ""]
+    dst = src.parent / a.dst
+    if dst.exists():
+        # ★ 追加模式 ✓（2026-10-05 加 ✓ —— 不然一刀一个新文件，47 行的碎文件太多 ✗）
+        prev = dst.read_text(encoding="utf-8", newline="").rstrip("\n").split("\n")
+        # ★★ 还要把【新块用到的、源文件 import 过的名字】补进目标文件 ✗✓
+        #   （2026-10-05 补 ✓，被 `PtySession` 逮到 ✓ —— 它在【子包】里 ✓，
+        #    而追加模式原来【只带块本身】✗ ⇒ 那个 import 没跟过来 ✓。
+        #    ★ 这和"新建模式带上全量 import"是【两回事】✗✓：
+        #      新建时源文件的 import 全都抄过去了 ✓；追加时【一条都不抄】✗。）
+        block_text = "\n".join(out)
+        have = {l for l in prev if l.startswith("import ")}
+        carry = []
+        for l in L:
+            if not l.startswith("import "):
+                continue
+            if l in have:
+                continue
+            simple = l.rsplit(".", 1)[-1].strip()
+            # ★ 简单名在块里出现（按词边界 ✓）⇒ 带上它 ✓
+            if re.search(r'\b' + re.escape(simple) + r'\b', block_text):
+                carry.append(l)
+        if carry:
+            last = max((k for k, l in enumerate(prev) if l.startswith("import ")), default=None)
+            if last is None:
+                # 目标文件还没有 import ⇒ 插在 package 之后 ✓
+                pk = next((k for k, l in enumerate(prev) if l.startswith("package ")), 0)
+                prev[pk+1:pk+1] = [""] + carry
+            else:
+                prev[last+1:last+1] = carry
+            print(f"  ✓ 带上 {len(carry)} 条 import ✓：{', '.join(c.rsplit('.',1)[-1] for c in carry)}")
+        dst.write_text("\n".join(prev + ["", ""] + out + [""]), encoding="utf-8", newline="")
+        print(f"  ✓ 追加到 {a.dst}（+{len(out)} 行 ⇒ {len(prev)+len(out)+2} 行 ✓）")
+    else:
+        dst.write_text("\n".join(hdr + out + [""]), encoding="utf-8", newline="")
+        print(f"  ✓ 新建 {a.dst}（{len(hdr)+len(out)} 行 ✓）")
+    del L[fi:fe]
+    src.write_text("\n".join(L), encoding="utf-8", newline="")
+    print(f"  ✓ {a.src.split('/')[-1]}：{len(L)+len(body)} → {len(L)} 行 ✓")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
