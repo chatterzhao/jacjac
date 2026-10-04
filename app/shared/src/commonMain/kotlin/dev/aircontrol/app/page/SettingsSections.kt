@@ -14,6 +14,7 @@ import com.tencent.kuikly.core.views.compose.Button
 import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.design.Ds
+import dev.aircontrol.app.view.SafeAreaPadding
 
 
 /**
@@ -83,6 +84,83 @@ internal fun ViewContainer<*, *>.settingsTitleBar(ctx: ConsoleCtx) {
                 }
             }
             event { click { ctx.settingsOpen = false } }
+        }
+    }
+}
+
+
+/**
+ * ★★ 「关于」子页 ✗✓（2026-10-05 加 ✓，用户点名：「右侧一个 〉 图标，打开新页面」✓）。
+ *
+ * ★ 形状【照抄 `settingsTitleBar`】✓（同文件 ✓）：标题 ＋ 右侧一个按钮 ＋ 下面是内容 ✓。
+ * ⚠️ 而它是【叠在设置页之上】的一层 ✓（见 `settingsOverlay` 末尾的 `vif` ✓）——
+ *   ★ 所以它【要自己让开系统界面 ✗】（★ 浮层是另一层 ✓，`settingsOverlay` 也是自己让的 ✓）。
+ *   ★ 所以它自己【要能返回】✗，而且返回时设置页【原封不动】✓（滚动位置也不动 ✓）。
+ */
+internal fun ViewContainer<*, *>.aboutSubPage(ctx: ConsoleCtx, pageWidth: Float, pageHeight: Float) {
+    View {
+        attr {
+            // 盖住设置页：★ 和 `settingsOverlay` 自己那个做法一致 ✓
+            absolutePosition(0f, 0f)
+            size(pageWidth, pageHeight)
+            backgroundColor(Ds.Color2.bg)
+            // ⚠️⚠️ **必须让开系统界面** ✗✓（2026-10-05 实测抓到 ✓）——
+            //   ★ 第一版【没有让 ✗】⇒ 真机截图里「关于」和「返回」
+            //   【和系统时钟「挤在同一行」✗✓】，右上角「返回」被状态栏压住 ✓。
+            //   ⚠️ 而 `settingsOverlay` 里【写着完全相同的那个坑 ✗】（第 1868 行 ✓）：
+            //     「设置浮层原来【没有】让开系统界面 ⇒ App 自己的「设置」和系统时钟挤在同一行，
+            //      右上角的「关闭」被切得只剩一个「闭」字」✓
+            //   ⇒ ★ 浮层是【另一层】✗ ⇒ 【每一层都得自己让 ✗✓】✓
+            val ins = pagerData.safeAreaInsets
+            val pad = SafeAreaPadding.around(12f, ins.top, ins.left, ins.bottom, ins.right)
+            padding(top = pad[0], left = pad[1], bottom = pad[2], right = pad[3])
+        }
+        // ── 标题栏：★ 形状照抄 `settingsTitleBar` ✓
+        View {
+            attr {
+                height(DRAWER_TITLE_H)
+                flexDirectionRow()
+                alignItemsCenter()
+            }
+            Text {
+                attr {
+                    text("关于")
+                    fontSize(Ds.Type.display)
+                    color(Ds.Color2.text)
+                    flex(1f)
+                }
+            }
+            Button {
+                attr {
+                    padding(Ds.Space.md)
+                    borderRadius(Ds.Radius.control)
+                    backgroundColor(Ds.Color2.neutralAction)
+                    highlightBackgroundColor(dim(Ds.Color2.neutralAction))
+                    titleAttr {
+                        text("返回")
+                        fontSize(Ds.Type.body)
+                        color(Ds.Color2.text)
+                    }
+                }
+                event { click { ctx.settingsAboutOpen = false } }
+            }
+        }
+        // ── 内容：★ 从设置页【搬过来】的两段（★ 一字未改 ✓）
+        Text {
+            attr {
+                text("AirControl：把手机变成你电脑的屏幕和键盘，让 AI 在你的机器上干活。")
+                fontSize(12f)
+                color(Ds.Color2.textDim)
+                marginTop(4f)
+            }
+        }
+        Text {
+            attr {
+                text("手机看画面、发指令；真正的活在Server服务端那台机器上跑。")
+                fontSize(11f)
+                color(Ds.Color2.textDim)
+                marginTop(3f)
+            }
         }
     }
 }
