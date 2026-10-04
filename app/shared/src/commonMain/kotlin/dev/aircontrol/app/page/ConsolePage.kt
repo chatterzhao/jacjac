@@ -5,6 +5,7 @@ import com.tencent.kuikly.core.module.Module
 import dev.aircontrol.app.notify.NotifyModule
 import dev.aircontrol.app.notify.notificationModule
 import com.tencent.kuikly.core.base.Border
+import com.tencent.kuikly.core.base.BorderStyle
 import com.tencent.kuikly.core.base.Color
 import com.tencent.kuikly.core.base.ViewBuilder
 import com.tencent.kuikly.core.base.ViewContainer
@@ -4754,6 +4755,33 @@ internal class ConsoleCtx(
  *
  * 不设 flex：这里是纵向布局，`flex` 会变成纵向拉伸（`field` 是给横排用的）。
  */
+/**
+ * **输入框的描边** ✓✓（2026-10-04 加 ✓，由【真机上量出来的对比度】逼出来 ✓）。
+ *
+ * ## 为什么必须有它 ✗
+ *
+ * 原来输入框**只有背景色**（`surface` = N1 = `#161B22`）✓，而页面底是 `bg` = N0 = `#0D1117` ✓
+ * ⇒ 两者的对比度实测 **1.09 : 1** ✗✗（WCAG 对"非文本界面组件的边界"要求 **3.0 : 1** ✓）。
+ * ⇒ **框在暗色下几乎是隐形的** ✗ —— 用户原话：「暗黑模式，文本框看不清，配色不理想吧」✓✓
+ *   （而我当时正因为"看不清框在哪"**接连点偏了好几次** ✓ —— 人和我遇到的是同一个问题 ✓）。
+ *
+ * ## 为什么是"描边"而不是"提亮背景" ✓
+ *
+ * | 方案 | 结果 |
+ * |---|---|
+ * | 提亮背景到 3:1 | 要提到 ≈ `(80,84,90)` ⇒ 2.48:1 **仍不达标** ✗，再提就**快变成白框**了 ✗ |
+ * | ★ **加一条描边** | 框内**照样是暗的** ✓，只把"边界"画出来 ⇒ 这就是 iOS / Android 的标准做法 ✓ |
+ *
+ * ## 颜色是算出来的，不是挑出来的 ✗✓
+ *
+ * ```
+ *   N3（原来的 border）= #2A3138 ⇒ 1.44 : 1  ✗
+ *   N4                 = #3A424B ⇒ 1.86 : 1  ✗
+ *   ★ N5（= textFaint）= #6B7683 ⇒ 4.10 : 1  ★ 达标 ✓（而且它就是本项目自己的"弱化"色 ✓）
+ * ```
+ */
+private fun inputStroke() = Border(1f, BorderStyle.SOLID, Ds.Color2.textFaint)
+
 private fun ViewContainer<*, *>.labeledField(
     title: String,
     hint: String,
@@ -4795,7 +4823,22 @@ private fun ViewContainer<*, *>.labeledField(
     // 写法照同文件里**能用的那几处** ✓（675 行、4998 行 ✓）：**横向容器 + `flex(1f)`** ✓ ——
     // 在 Row 里 `flex(1f)` 才是"横向铺满" ✓（在 Column 里它管的是纵向 ✓，那是另一回事 ✓）。
     View {
-        attr { flexDirectionRow() }
+        attr {
+            flexDirectionRow()
+            // ⚠️⚠️ **样式和内边距【都归这层 View】** ✗✓（2026-10-04 修 ✓✓，用户两次指出：
+            //   「输入框内容好像没有左右边距，看着太丑了」✓）
+            // ★ 依据是【官方文档】✓ —— `docs/API/components/basic-attr-event.md:1058` 原文：
+            //     「**叶子组件不支持 padding 方法**，可使用 margin 方法达到相同的效果」✓
+            //   而 `Input` 正是叶子组件 ✓ ⇒ `padding(...)` 和 `paddingLeft = …` **都编不过** ✗
+            //   （我为此白编译了两次 ✗ —— 该一开始就查文档 ✓）
+            // ★ 正解：让这层 View 承担 ✓ —— 背景 / 描边 / 圆角 / 高度 / **内边距** ✓，
+            //   而 `Input` 在里面透明 + `flex(1f)` ✓ ⇒ 文字自然内缩 ✓，点哪儿都是这个可见的框 ✓✓。
+            backgroundColor(Ds.Color2.surface)
+            borderRadius(6f)
+            border(inputStroke())
+            height(42f)
+            padding(left = 12f, right = 12f)
+        }
         Input {
             attr {
                 // ★ 就是这一句 ✓ —— 少了它，原生输入视图就缩成 2x2 ✓（见上面的注释 ✓）
@@ -4804,9 +4847,6 @@ private fun ViewContainer<*, *>.labeledField(
                 color(Ds.Color2.text)
                 placeholder(placeholder)
                 placeholderColor(Ds.Color2.textFaint)
-                backgroundColor(Ds.Color2.surface)
-                borderRadius(6f)
-                height(42f)
             }
             ref { it.view?.setText(value) }
             event {
@@ -4826,20 +4866,30 @@ private fun ViewContainer<*, *>.field(
     flex: Float,
     onChange: (String) -> Unit,
 ) {
-    Input {
+    // ⚠️⚠️ **样式和内边距【都归这层 View】** ✗✓（理由同 labeledField 那条官方文档依据 ✓：
+    //   `basic-attr-event.md:1058` —— 「**叶子组件不支持 padding 方法**」✓，而 Input 正是叶子组件 ✓）
+    View {
         attr {
             flex(flex)
-            fontSize(13f)
-            color(Ds.Color2.text)
-            placeholder(placeholder)
-            placeholderColor(Ds.Color2.textFaint)
+            flexDirectionRow()
             backgroundColor(Ds.Color2.surface)
             borderRadius(6f)
+            border(inputStroke())
             marginRight(6f)
             height(42f)
+            padding(left = 10f, right = 10f)
         }
-        ref { it.view?.setText(value) }
-        event { textDidChange { onChange(it.text) } }
+        Input {
+            attr {
+                flex(1f)
+                fontSize(13f)
+                color(Ds.Color2.text)
+                placeholder(placeholder)
+                placeholderColor(Ds.Color2.textFaint)
+            }
+            ref { it.view?.setText(value) }
+            event { textDidChange { onChange(it.text) } }
+        }
     }
 }
 
