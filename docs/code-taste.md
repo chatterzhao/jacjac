@@ -222,6 +222,64 @@
 
 ---
 
+### 4.1 ★★ 「关于」子页：四处改动（已侦察到"可一次执行"✓，2026-10-05 记 ✓）
+
+> ★ 这是 ② 的最后一件 ✓。**它需要一整轮"编辑 ＋ 编译 ＋ 装机 ＋ 走一遍 ＋ 截图"**✗ ——
+> ★ 因为它是【UI 改动】✓，判据必须是截图（不是"编译过"✗）。
+
+#### ① 状态（`ConsolePage.kt`，紧挨 `var settingsOpen` ✓）
+
+```kotlin
+/** 「关于」子页是否打开。★ 设置页本身不关（返回时还在原处 ✓）。 */
+var settingsAboutOpen by observable(false)
+```
+
+#### ② 把「关于」那一行变成【可点行 ＋ 〉】（`SettingsMiscSections.kt:161` ✓）
+
+```
+✗ 现在：`sectionTitle("关于")` ✓（纯标题，点不了 ✓）
+✓ 改成：一个 `View`（`flexDirectionRow` ＋ 行内可点 ✓）：
+     · 左：`Text("关于")`（字号/颜色抄 `sectionTitle` 的 ✓），`flex(1f)`
+     · 右：`Text("〉")`（★ 仓库里【没有现成的箭头图标】✗ ⇒ 用文字最省 ✓）
+     · `event { click { ctx.settingsAboutOpen = true } }` ✓
+   ⚠️ ★ 热区只限这一行 ✗（★ 别整块挂 click ✓ —— `settingsTitleBar` 那段注释里踩过 ✓）
+```
+
+#### ③ 子页本体（新函数 ⇒ `SettingsSections.kt`，跟 `settingsTitleBar` 作伴 ✓）
+
+```
+`internal fun ViewContainer<*, *>.aboutSubPage(ctx: ConsoleCtx) { … }`
+★ 形状【照抄 `settingsTitleBar`】✓（同文件 53 行 ✓）：
+     · `View { attr { height(DRAWER_TITLE_H); flexDirectionRow(); alignItemsCenter() } }`
+     · 左：`Text("关于")`（`fontSize(Ds.Type.display)` ✓）、`flex(1f)`
+     · 右：`Button("返回")` ⇒ `ctx.settingsAboutOpen = false` ✓
+     · 下面：把「关于」那两段文字搬进来（★ 内容一字不改 ✓）
+```
+
+#### ④ 挂到设置浮层上（`ConsolePage.kt` 的 `settingsOverlay`，★ 尾部 ✓）
+
+```
+★ 位置 ✓：`Scroller { … }` 之后、【根 `View` 的收尾 `}` 之前】✓
+     （现在的尾部是：`settingsMoreSection(ctx)` ⇒ `}` 收 Scroller ⇒ `}` 收根 View ⇒ `}` 收函数 ✓）
+★ 加 ✓：`vif({ ctx.settingsAboutOpen }) { aboutSubPage(ctx) }`
+★ 而它是【最上面一层】✓（写在最后 ⇒ 盖住设置页 ✓）——
+   ★ 和 `settingsOverlay` 自己盖住主页面【同一个做法】✓
+```
+
+#### ★★ 判据 ✓（三条，缺一不可）
+
+```
+① 编译 0 错误 ✓
+② ★ 真机截图【三张】✗✓：
+     · 设置页里「关于」右侧【有 〉】✓
+     · 点它 ⇒ 【满屏子页，标题「关于」，有「返回」】✓
+     · 点「返回」⇒ 【回到设置页，且仍在原处】✓
+③ ★ 而现有行为不变 ✓：设置页其他部分（连接区、更多区、版本号）【一个字不动】✓
+```
+
+---
+
+
 ## 5. 注释：**只写「为什么」** ✗✓
 
 - ✅ 写：**为什么是这样** ✓、**试过什么不行** ✓、**哪条判据逼出来的** ✓、**谁的原话** ✓
