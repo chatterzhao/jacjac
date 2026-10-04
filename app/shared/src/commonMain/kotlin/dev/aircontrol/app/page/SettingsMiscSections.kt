@@ -15,6 +15,7 @@ import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
 import com.tencent.kuikly.core.views.compose.Button
 import dev.aircontrol.app.design.Ds
+import dev.aircontrol.app.protocol.CLIENT_VERSION
 import dev.aircontrol.app.update.DOWNLOAD_PAGE
 import dev.aircontrol.app.update.GITEE_PAGE
 
@@ -175,6 +176,18 @@ internal fun ViewContainer<*, *>.settingsMoreSection(ctx: ConsoleCtx) {
             fontSize(11f)
             color(Ds.Color2.textDim)
             marginTop(3f)
+        }
+    }
+    // ⚠️ **版本号放在页面【最底】** ✗✓（2026-10-04 加 ✓，用户点名 ✓）：
+    //   用户原话：「**版本号应该当底部**」✓。
+    //   ⚠️ 只放【Client客户端】的版本 ✓ —— Server服务端那一条是【状态】✓
+    //   （「Server服务端：x.y · 协议 N」✓），性质不同 ✓，不在这里重复 ✓。
+    Text {
+        attr {
+            text("AirControl " + CLIENT_VERSION)
+            fontSize(11f)
+            color(Ds.Color2.textFaint)
+            marginTop(24f)
         }
     }
 }
