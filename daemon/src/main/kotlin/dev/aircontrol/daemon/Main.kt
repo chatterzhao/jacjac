@@ -550,7 +550,7 @@ class DaemonServer(
 
     internal enum class CredKind { TOKEN, PERMANENT, ONE_TIME }
 
-    private val sessionCred: MutableMap<WebSocketSession, CredKind> = ConcurrentHashMap()
+    internal val sessionCred: MutableMap<WebSocketSession, CredKind> = ConcurrentHashMap()
 
     /**
      * **把「现在有哪几台设备连着」落盘** ✓（2026-10-03 加 ✓）。
@@ -612,25 +612,6 @@ class DaemonServer(
      * @param kinds 要关掉哪些种类 ✓（`TOKEN` = 设备令牌 ✓ / `PERMANENT` = 永久码 ✓ / `ONE_TIME` = 一次性码 ✓）
      * @param why   写进日志与关闭原因 ✓（排查时要知道"是谁关的、按哪条规矩关的" ✓）
      */
-    internal fun closeSessionsByCred(kinds: Set<CredKind>, why: String) {
-        val victims = sessionCred.entries.filter { it.value in kinds }.map { it.key }
-        // ⚠️⚠️ **必须打这一行** ✓✓（2026-09-26 加 ✓）：原来 `victims.isEmpty()` 就【静默 return】✗ ⇒
-        // 排查"切换时该断的没断"这类问题时，**分不清【没有匹配的会话】和【匹配了但没关掉】**
-        //（实测：切到 perm 后连接数 `2 → 2` ✓，日志里一个字都没有 ✗ ⇒ 我无法下结论 ✓）。
-        // 这一行把两件事分开 ✓：在册几条、种类是什么、匹配到几条、以及是谁触发的 ✓。
-        println(
-            "[daemon] 按凭据关连接：在册 ${sessionCred.size} 条 / 匹配 ${victims.size} 条" +
-                "（要关的种类 ${kinds.joinToString("/")}）—— $why",
-        )
-        if (victims.isEmpty()) return
-        for (sess in victims) {
-            sessionCred.remove(sess)
-            // 用 `cancel()` 而不是 `close()` ✓：后者是 **suspend** 的 ✗ ——
-            // 而这里要能被**顶层线程**（临时码过期那条 ✓）调到 ✓。
-            runCatching { sess.cancel() }
-        }
-        println("[daemon] 按连接码策略断开了 ${victims.size} 条连接 ✓（$why）")
-    }
 
     /**
      * 当前接入层。它是**智能体**的属性，会随切换智能体变化（ADR-8），
