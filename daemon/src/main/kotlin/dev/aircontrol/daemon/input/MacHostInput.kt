@@ -137,7 +137,7 @@ internal class MacHostInput : HostInput {
         fun CGRequestScreenCaptureAccess(): Boolean
     }
 
-    private interface ApplicationServicesLib : Library {
+    internal interface ApplicationServicesLib : Library {
         /** 有没有「辅助功能」授权。 */
         fun AXIsProcessTrusted(): Boolean
 
@@ -232,7 +232,7 @@ internal class MacHostInput : HostInput {
         Native.load("CoreGraphics", CoreGraphicsLib::class.java)
     }.getOrNull()
 
-    private val appServices: ApplicationServicesLib? = runCatching {
+    internal val appServices: ApplicationServicesLib? = runCatching {
         Native.load("ApplicationServices", ApplicationServicesLib::class.java)
     }.getOrNull()
 
@@ -278,8 +278,6 @@ internal class MacHostInput : HostInput {
      * 而**那个 API 的结果被 macOS 按进程缓存** ✗ ⇒ 那一行**在进程内刷不出来** ✓，
      * 只能靠重启Server服务端 ✓（界面上要如实说，见 [Capability] 那条 ✓）。
      */
-    internal fun isTrusted(): Boolean =
-        runCatching { appServices?.AXIsProcessTrusted() == true }.getOrDefault(false)
 
     /**
      * ⭐ **错峰重试注入自检** ✓✓（2026-09-26 加，全部有实测判据 ✓）。
@@ -777,7 +775,4 @@ internal class MacHostInput : HostInput {
     }
 
     /** 排障用：把当前状态串成一行，启动时打出来。 */
-    fun diagnostics(): String =
-        "click=${click.available}(${click.reason}) text=${text.available} " +
-            "trusted=${isTrusted()} screen=${screen?.let { "${it.first}x${it.second}" } ?: "无"}"
 }
