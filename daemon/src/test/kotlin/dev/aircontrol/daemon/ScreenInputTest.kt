@@ -298,7 +298,7 @@ class ScreenInputTest {
         //（单测里不注入真事件 ✓），只是要问对**哪一个类** ✓。
         assertTrue(
             com.sun.jna.Structure.ByValue::class.java
-                .isAssignableFrom(MacHostInput.CGPoint.ByValue::class.java),
+                .isAssignableFrom(CGPoint.ByValue::class.java),
             "CGPoint.ByValue 少了 Structure.ByValue：JNA 会按引用传，坐标会错（Y 被吃掉）—— " +
                 "而 CGEventPost 不会报任何错",
         )
