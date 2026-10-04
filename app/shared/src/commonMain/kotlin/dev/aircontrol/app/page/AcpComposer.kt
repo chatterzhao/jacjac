@@ -29,6 +29,8 @@ import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.client.AirClient
 import dev.aircontrol.app.design.Ds
 import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.client.acpSend
+import dev.aircontrol.app.client.fileSearch
 
 
 /** 输入区。 */

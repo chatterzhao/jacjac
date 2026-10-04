@@ -117,6 +117,9 @@ import dev.aircontrol.app.view.StatusDot
 import dev.aircontrol.app.view.statusOf
 import dev.aircontrol.app.view.AirTerminal
 import dev.aircontrol.app.view.AirTerminalView
+import dev.aircontrol.app.client.fileList
+import dev.aircontrol.app.client.fileRead
+import dev.aircontrol.app.client.fileWrite
 
 
 /**
