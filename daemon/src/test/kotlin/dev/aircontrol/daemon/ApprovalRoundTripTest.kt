@@ -87,7 +87,7 @@ class ApprovalRoundTripTest {
         engine?.stop(STOP_GRACE_MS, STOP_TIMEOUT_MS)
         engine = null
         if (tmuxSessionName.isNotEmpty()) {
-            runCatching { ProcessBuilder("tmux", "kill-session", "-t", tmuxSessionName).start().waitFor() }
+            runCatching { TestTmux.run("kill-session", "-t", tmuxSessionName) }
         }
     }
 

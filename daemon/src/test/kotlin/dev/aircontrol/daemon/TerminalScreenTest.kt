@@ -81,7 +81,7 @@ class TerminalScreenTest {
             pty.close()
             reader.interrupt()
             runCatching {
-                ProcessBuilder("tmux", "kill-session", "-t", screen.toString()).start()
+                ProcessBuilder(TestTmux.args("kill-session", "-t", screen.toString())).start()
             }
         }
     }

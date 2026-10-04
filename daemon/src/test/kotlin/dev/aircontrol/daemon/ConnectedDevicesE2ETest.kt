@@ -70,7 +70,7 @@ class ConnectedDevicesE2ETest {
         daemon = null
         if (tmuxSessionName.isNotEmpty()) {
             runCatching {
-                ProcessBuilder("tmux", "kill-session", "-t", tmuxSessionName).start().waitFor()
+                TestTmux.run("kill-session", "-t", tmuxSessionName)
             }
         }
     }

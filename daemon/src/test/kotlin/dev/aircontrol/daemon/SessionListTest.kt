@@ -65,7 +65,7 @@ class SessionListTest {
         engine?.stop(STOP_GRACE_MS, STOP_TIMEOUT_MS)
         engine = null
         if (sessionName.isNotEmpty()) {
-            runCatching { ProcessBuilder("tmux", "kill-session", "-t", sessionName).start().waitFor() }
+            runCatching { TestTmux.run("kill-session", "-t", sessionName) }
         }
     }
 
@@ -92,7 +92,7 @@ class SessionListTest {
     }
 
     private fun tmux(vararg args: String) {
-        runCatching { ProcessBuilder("tmux", *args).redirectErrorStream(true).start().waitFor() }
+        runCatching { ProcessBuilder(TestTmux.args(*args)).redirectErrorStream(true).start().waitFor() }
     }
 
     /** 裸 WS Client客户端：只关心文本帧里的 JSON。 */

@@ -317,6 +317,6 @@ private class PtyHarness(
         closed = true
         pty.close()
         reader.interrupt()
-        runCatching { ProcessBuilder("tmux", "kill-session", "-t", sessionName).start().waitFor() }
+        runCatching { TestTmux.run("kill-session", "-t", sessionName) }
     }
 }
