@@ -1578,24 +1578,6 @@ class DaemonServer(
     }
 
     /** `/term` 的控制指令：目前只有 resize。 */
-    private fun handleTerminalControl(text: String, pty: PtySession) {
-        val obj = runCatching { airMessageJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
-        when (obj["type"]?.jsonPrimitive?.contentOrNull) {
-            "resize" -> {
-                val cols = obj["cols"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return
-                val rows = obj["rows"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return
-                // 手机把网格尺寸告诉我们，内核据此发 SIGWINCH，CLI 重排布局
-                //
-                // ⚠️ 夹住范围，和 query 参数那条路保持一致。
-                // 不夹的话，负数/超大值会一路走到 pty4j 的 ioctl，被截成 16 位的
-                // ws_col/ws_row —— 等于让Client客户端把共享的 tmux 网格设成任意尺寸。
-                pty.resize(
-                    cols.coerceIn(20, 500),
-                    rows.coerceIn(5, 200),
-                )
-            }
-        }
-    }
 
     // ---- 像素通道（远程桌面，ADR-10 / docs/remote-desktop-design.md）----
 
