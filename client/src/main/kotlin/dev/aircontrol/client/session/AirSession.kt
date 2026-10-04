@@ -127,37 +127,37 @@ class AirSession(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, _ -> },
     )
 
-    private val _state = MutableStateFlow<SessionState>(SessionState.Connecting)
+    internal val _state = MutableStateFlow<SessionState>(SessionState.Connecting)
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
-    private val _messages = MutableSharedFlow<AirMessage>(extraBufferCapacity = 64)
+    internal val _messages = MutableSharedFlow<AirMessage>(extraBufferCapacity = 64)
 
     /** daemon 输出帧（Output/Pong/Screenshot/Error/ApprovalRequest）；无 replay，UI 侧需在 connect 前订阅。 */
     val messages: SharedFlow<AirMessage> = _messages.asSharedFlow()
 
-    private val _capabilities = MutableStateFlow<Capabilities?>(null)
+    internal val _capabilities = MutableStateFlow<Capabilities?>(null)
 
     /** 本机智能体的接入能力；连上后由 daemon 推送，UI 据此决定显示哪些入口（ADR-8）。 */
     val capabilities: StateFlow<Capabilities?> = _capabilities.asStateFlow()
 
     private var client: HttpClient? = null
-    private var ws: DefaultClientWebSocketSession? = null
+    internal var ws: DefaultClientWebSocketSession? = null
 
     /** 会话被主动关闭或认证失败——两者都不再重连。 */
-    private val terminated = AtomicBoolean(false)
+    internal val terminated = AtomicBoolean(false)
 
     /** 世代号：每次建连 +1，旧世代的异步回调不得写入新世代状态。 */
     private var generation = 0
 
     /** 当前世代的握手结果；认证失败时以异常完成。 */
-    private var authOutcome = CompletableDeferred<Unit>()
+    internal var authOutcome = CompletableDeferred<Unit>()
 
     /** 当前世代断开后完成，供重连循环等待。 */
     private var sessionEnded: CompletableDeferred<String>? = null
 
     // PoC 单Client客户端串行请求，挂起中的截图应答只可能有一个
     @Volatile
-    private var pendingScreenshot: CompletableDeferred<String?>? = null
+    internal var pendingScreenshot: CompletableDeferred<String?>? = null
 
     /** 建连并完成 hello 握手；失败 → Closed + AirSessionException。之后由后台循环负责重连。 */
     suspend fun connect() {
@@ -448,43 +448,6 @@ class AirSession(
         }
     }
 
-    private suspend fun dispatch(text: String) {
-        // ⚠️ **原始帧转储**（2026-09-30 ✓，诊断用 ✓）——
-        //   为的是回答一个具体问题 ✓：Server服务端说"已发出" ✓，而应用**没收到** ✗
-        //   ⇒ 到底是「没发到线上」✗ 还是「Client客户端丢了解码」✗ ✓。
-        //   打**原始文本**（不是解析后的类型 ✓）⇒ 两种情况一眼可分 ✓。
-        //   ⚠️ 只在 client（命令行探针 ✓）里加 ✓ —— 应用那边另有一句更克制的 ✓。
-        println("[probe] ← " + text.take(300))
-        when (val msg = decodeMessageOrNull(text)) {
-            // 宽容错：未知 type / 坏帧直接忽略
-            null -> Unit
-            is ProtocolError ->
-                if (_state.value is SessionState.Authenticating && msg.code == "E_AUTH") {
-                    // 认证失败是永久错误：终止会话，不重连
-                    terminated.set(true)
-                    authOutcome.completeExceptionally(AirSessionException("auth failed: ${msg.message}"))
-                    _state.value = SessionState.Closed("auth failed: ${msg.message}")
-                    runCatching { ws?.close(CloseReason(CloseReason.Codes.NORMAL, "auth failed")) }
-                } else {
-                    pendingScreenshot?.complete(null)
-                    _messages.tryEmit(msg)
-                }
-            is Screenshot -> {
-                pendingScreenshot?.complete(msg.dataBase64)
-                _messages.tryEmit(msg)
-            }
-            is Capabilities -> {
-                _capabilities.value = msg
-                _messages.tryEmit(msg)
-            }
-            is ApprovalRequest -> _messages.tryEmit(msg)
-            else -> {
-                // daemon 对正确 pin 静默：Auth 阶段出现任何非 Error 帧即视为握手通过
-                if (_state.value is SessionState.Authenticating) authOutcome.complete(Unit)
-                _messages.tryEmit(msg)
-            }
-        }
-    }
 
     private suspend fun send(text: String) {
         val s = ws ?: throw AirSessionException("not connected")

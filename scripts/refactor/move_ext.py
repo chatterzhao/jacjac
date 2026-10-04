@@ -92,8 +92,13 @@ def main() -> int:
     #        `    internal fun injectionProbe(): String {` ✗ —— ★ 前面【没有 `MacHostInput.`】✓✓
     #   ⇒ 正解：先把修饰符整组换成 `internal ` ✗（`override` 在扩展函数里【不合法】✓ ⇒ 去掉 ✓），
     #      ★ 再补接收者 ✓。
+    # ★★ 【`suspend` 不是可见性 ✗，是签名的一部分】✗✓（2026-10-05 修 ✓ —— 被 `dispatch` 逮到 ✓）
+    #   上面那条把【整组修饰符】换成 `internal ` ✗ ⇒ ★ 连 `suspend` 一起吃掉 ✓
+    #   ⇒ 后果 ✗：`suspend fun` 变成 `fun` ⇒ ★【"该在协程里调"的检查】✗✓
+    #     ⇒ `Suspend function … should be called only from a coroutine` ✓✓
+    _susp = "suspend " if re.match(r'^    (?:\w+\s+)*suspend\s', first) else ""
     first = re.sub(r'^    (?:(?:private|internal|protected|public|open|final|override|suspend|tailrec|operator|inline|external)\s+)*',
-                   '    internal ', first, count=1)
+                   '    internal ' + _susp, first, count=1)
     # ★★★ 【判据是 `group(1)`，不是 `group(2)`】✗✓（2026-10-05 修 ✓ —— ★ 一个字符 ✓）
     #   正则 `(?:([\w<>,.* ]+)\.)?([A-Za-z_]\w*)` 的语义 ✓：
     #     · `group(1)` = ★【receiver】✗（`Session.` 那个 ✓）
