@@ -13,6 +13,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import dev.aircontrol.daemon.terminal.PtySession
 
 
 internal fun DaemonServer.handleScreenControl(text: String, streamer: ScreenStreamer) {
@@ -204,5 +205,25 @@ internal fun DaemonServer.handleScreenControl(text: String, streamer: ScreenStre
     //（见 WindowsHostInput.inject 的 `what` ✓），所以这里不用再分辨 ✓。
     hostInput.lastInjectionFailure?.let { why ->
         println("[daemon] ⚠️ /screen 这一下没有真的注入：$why")
+    }
+}
+
+
+internal fun DaemonServer.handleTerminalControl(text: String, pty: PtySession) {
+    val obj = runCatching { airMessageJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+    when (obj["type"]?.jsonPrimitive?.contentOrNull) {
+        "resize" -> {
+            val cols = obj["cols"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return
+            val rows = obj["rows"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return
+            // 手机把网格尺寸告诉我们，内核据此发 SIGWINCH，CLI 重排布局
+            //
+            // ⚠️ 夹住范围，和 query 参数那条路保持一致。
+            // 不夹的话，负数/超大值会一路走到 pty4j 的 ioctl，被截成 16 位的
+            // ws_col/ws_row —— 等于让Client客户端把共享的 tmux 网格设成任意尺寸。
+            pty.resize(
+                cols.coerceIn(20, 500),
+                rows.coerceIn(5, 200),
+            )
+        }
     }
 }
