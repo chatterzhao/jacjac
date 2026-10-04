@@ -1039,24 +1039,6 @@ internal class ConsoleCtx(
      * 所以它是个状态，不是常量。
      */
     var connSectionOpen by observable(false)
-    /**
-     * ⭐ **设置页里那些【说明性】区块展开了没有** ✓✓（2026-10-01 加 ✓）。
-     *
-     * ## 为什么要有它 ✗✓（独立评审报的 blocker ✓）
-     *
-     * 评审原话 ✓：
-     * > **#6 认识优于回忆（blocker）**：屏幕主体是「检查更新 / Gitee / GitHub /
-     * > 连接诊断 / 安全 / 关于」，**没有一个字告诉用户「怎么连上电脑」** ✗。
-     *
-     * 真因 ✗：**设置页所有内容都在【一个 Scroller 里】** ✓ ——
-     * **主任务（新增连接）在最上面 ✓，而它下面是五个说明性区块** ✗
-     * ⇒ **只要往下滚一点，屏幕上就只剩说明文字** ✗ ⇒ **用户会以为自己走错了地方** ✓。
-     *
-     * ⇒ 修法 ✓（评审给的两条一起做 ✓）：
-     *   · **治本**：**说明性区块默认收起** ✓ ⇒ 页面短了 ✓，主任务不容易被挤走 ✓；
-     *   · 展开与否由用户自己定 ✓（**折叠 ≠ 藏起来** ✗ —— **想展开就在那一行点一下** ✓）。
-     */
-    var settingsMoreOpen by observable(false)
 
     /**
      * 从首页发起「新建连接」：开设置、展开连接区、进新建视图。
@@ -1936,8 +1918,6 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             newConnCancelRow(ctx)
 
             settingsServerState(ctx)
-
-            settingsFootnote(ctx)
 
             settingsMoreSection(ctx)
 
