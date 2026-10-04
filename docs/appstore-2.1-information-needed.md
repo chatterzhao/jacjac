@@ -277,3 +277,80 @@ asc screenshots upload --app <ID> --version 0.2.7 --platform MAC_OS \
 
 **结果**：`{"total":3,"uploaded":3,[… "state":"COMPLETE"]}` ✓
 ⇒ 集合里 **4 张** ✓（含原有那张 ✓）。
+
+
+---
+
+# ★★★ 2026-10-04 04:16 / 04:18 —— **两个 App 都提交了** ✓✓
+
+```
+iOS   6818382473  0.2.7 | build 3  | WAITING_FOR_REVIEW | submittedDate 2026-10-04T04:16:00Z ✓
+macOS 6818530505  0.2.7 | build 11 | WAITING_FOR_REVIEW | submittedDate 2026-10-04T04:18:02Z ✓
+```
+
+## 这一轮把"做不了"变成"交付了"的那段（录屏 ✓）
+
+Apple 要的 **screen recording** 一直是硬要求 ✗，而这台机器上**没有可点的模拟器窗口** ✗
+（`Simulator.app` 没装 ✓）。打通的过程记在
+[user-machine-issues.md](user-machine-issues.md) 的「驱动 iOS 模拟器」那一节 ✓。摘要：
+
+```
+① 四道坎：axe 缺 Frameworks ／ xcode-select 指错 ／ ★代理对 GitHub 是坏的 ／ Simulator.app 没装
+② 临时码是【持久化】的、重启不换 ⇒ 改用【永久码】（不过期、也不用批准 ✓）
+③ App 真的连上：devices.tsv ✓ /term attach ✓ clients.count=1 ✓
+④ 录两段：iOS（首帧＝刚启动的 App ✓）／ macOS（★拍到了【同意连接】弹窗 ✓）
+⑤ asc review attachments-upload ⇒ 两边都 state=COMPLETE ✓✓
+```
+
+## ★ "Reply in App Store Connect" 的真相（新版 ASC ✓）
+
+Apple 的原话要"**Reply in App Store Connect**"＋"**also add this information to the Notes field**" ✓。
+实测：
+
+```
+· Notes 字段：写进去了 ✓（6 条全在 ✓ 3873 字符 ✓）
+· 审核附件：两段录屏都传上去了 ✓ 两边都 COMPLETE ✓
+· ★ 但【回复框找不到】✗ —— "App 审核"页和提交详情页都翻了 ✓，
+  草稿没有详情页（URL 直接重定向回列表 ✗）、已移除的提交是只读的 ✗、
+  已提交的也没有输入框 ✗
+```
+
+⇒ **实质交付完成** ✓（Notes ＋ 附件 ✓）；**字面那条"回复"要等 Apple 回消息后的那条线程** ✓。
+⚠️ **别把"没找到回复框"当成"没交付"** ✗✓ —— 两者的判据不一样 ✓。
+
+## 提交是怎么做的（可复现 ✓）
+
+```bash
+# ① 网页上点【添加以供审核】⇒ 建出【草稿提交】（★不会直接交出去 ✓）
+#    实测：iOS 点完状态变【可供审核】＋ 出现「草稿提交 (1)」✓
+# ② 拿提交 ID
+asc review submissions-list --app <APP_ID>          # => state=READY_FOR_REVIEW 那条 ✓
+# ③ 提交
+asc review submissions-submit --id <SUBMISSION_ID> --confirm
+# ④ 复核
+asc versions list --app <APP_ID> --platform <IOS|MAC_OS>   # => WAITING_FOR_REVIEW ✓
+```
+
+⚠️ **提交前先跑医生** ✓：`asc review doctor --app <APP_ID>` ⇒
+`blocking=0` 才提交 ✓（当时两边都只剩一条 `review.submission.removed_items_only` ✓
+—— 那是因为**我们把旧的撤回了** ✓ ⇒ **必须新建一条** ✓）。
+
+## 附件怎么传（★ 这条是新知识 ✓）
+
+```bash
+VID=$(asc versions list --app <APP_ID> --platform IOS | jq -r '…0.2.7 那条的 id')
+DID=$(asc review details-for-version --version-id "$VID" | jq -r '.data.id')   # ★ 注意是 --version-id ✗ 不吃 --app
+asc review attachments-upload --review-detail "$DID" --file ./recording.mp4
+asc review attachments-list   --review-detail "$DID"     # => state=COMPLETE ✓
+```
+⚠️ 一个 App 一条 `review-detail` ✓ ⇒ **两个 App 要各传各的** ✓（别指望传一次两边都有 ✗）。
+
+## ⚠️ 仍没做完的（留给下一个人 ✓）
+
+```
+· 税务表格：勾选声明 ／ Title ／ ★「赵宇 vs 赵全」是不是同一个人 ✗
+  ⇒ 它影响【付费 App 协议】（macOS ¥9.9 ✓）；★ iOS 免费，不受影响 ⇒ 已先交 ✓
+· 假 brew（见 user-machine-issues.md ✓）
+· 真机走查 ✗（目标里列着 ✓）—— 这台机器**没有真 iPhone** ✗
+· main 上的 tag ✗ —— 等 Apple 通过、真正发布了再打 ✓（main 是"已发布的里程碑" ✓）
+```
