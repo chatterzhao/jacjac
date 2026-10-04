@@ -61,7 +61,11 @@ internal object Dialogs {
     fun message(
         parent: Component?,
         message: String,
-        title: String,
+        // ⚠️ **给个默认** ✗✓（2026-10-03 ✓）：`AdminWindow` 那 3 处走的是原来那个
+        //   **两参数重载** ✓（只有 parent ＋ message ✓，没有标题 ✓）——
+        //   而 `JOptionPane.showMessageDialog` 本来就有这个重载 ✓。
+        //   ⇒ 不设默认的话，那 3 处会报 `No value passed for parameter 'title'` ✓（实测撞到 ✓）。
+        title: String = "提示",
         kind: Int = JOptionPane.INFORMATION_MESSAGE,
     ) {
         if (testMode) {
@@ -73,7 +77,7 @@ internal object Dialogs {
     }
 
     /** 弹一个"要不要" ✓；**测试模式下【默认拒绝】** ✗✓（安全方向 ✓：不假装用户点了同意 ✓）。 */
-    fun confirm(parent: Component?, message: String, title: String): Boolean {
+    fun confirm(parent: Component?, message: String, title: String = "确认"): Boolean {
         if (testMode) {
             println("[test] （测试模式：不弹「$title」确认框 ✓ ⇒ 当【拒绝】✓）${message.lineSequence().firstOrNull().orEmpty()}")
             return false

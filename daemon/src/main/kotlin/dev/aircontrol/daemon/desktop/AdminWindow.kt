@@ -1031,11 +1031,11 @@ object AdminWindow {
          *  AppleScript 授权框并静默失效 ✗，这个坑项目踩过 ✓）。 */
         fun openSettings(url: String?) {
             if (url.isNullOrBlank()) {
-                JOptionPane.showMessageDialog(frame, "Server服务端没给这一页的地址（这个平台可能没有这一页 ✓）")
+                Dialogs.message(frame, "Server服务端没给这一页的地址（这个平台可能没有这一页 ✓）")
                 return
             }
             runCatching { ProcessBuilder("/usr/bin/open", url).start() }
-                .onFailure { JOptionPane.showMessageDialog(frame, "打不开设置页：${it.message}") }
+                .onFailure { Dialogs.message(frame, "打不开设置页：${it.message}") }
         }
 
         /**
@@ -1457,7 +1457,7 @@ object AdminWindow {
             // 隔壁「去开权限」的注释里**早就写下这条教训**了 ✓ —— 这里跟着照做 ✓。
             runCatching {
                 ProcessBuilder("/usr/bin/open", home.toFile().absolutePath).start()
-            }.onFailure { JOptionPane.showMessageDialog(frame, "打不开目录：${it.message}") }
+            }.onFailure { Dialogs.message(frame, "打不开目录：${it.message}") }
         }
         // ⚠️ **删掉** ✓（2026-09-25，用户反馈"两个刷新不好理解" ✓）—— 日志本来就**每 2 秒自己刷** ✓，它既多余、又和上面那个**抢名字** ✗；要重画，上面那个「更换连接码」也会顺带重画 ✓。
         // 「去开权限」：**必须用 /usr/bin/open** ✓ —— 项目在 macOS 上踩过 `Desktop.browse`
