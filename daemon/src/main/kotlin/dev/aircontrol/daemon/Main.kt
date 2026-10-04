@@ -166,6 +166,14 @@ import dev.aircontrol.daemon.protocol.Terminals
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+/**
+ * **静止多久之后开始降频** ✓（2026-10-03 加 ✓✓ —— 见 `handleScreen` 里那段注释 ✓）。
+ * 5 秒 = 够短（用户一停手很快就省电 ✓）也够长（不是每次眨眼都降 ✓）。
+ */
+private const val IDLE_BACKOFF_AFTER_MS = 5_000L
+
+/** **降频倍数** ✓ —— 4 ⇒ 5fps 变 1.25fps ✓（抓帧是那 ~100ms 的大头 ✓，所以省得实在 ✓）。 */
+private const val IDLE_BACKOFF_FACTOR = 4L
 
 /**
  * 我们认识其启动命令的 AI CLI。
@@ -1780,6 +1788,10 @@ class DaemonServer(
                 // **抓到它的不是读代码，是实测** ✓：起了个真Client客户端数帧 ✓ —— 30 秒只来了 1 帧 ✗。
                 // 教训：**"状态"类变量声明在循环里 = 每轮清零** ✓，这类错编译器一句话都不会说 ✓。
                 var lastSentAt = System.currentTimeMillis()
+                // ⚠️⚠️ **"上次画面真的变了"的时刻** ✗✓（2026-10-03 加 ✓✓ —— 实测驱动 ✓）
+                // 为什么不能复用 [lastSentAt] ✗：它**每 3 秒被报活帧刷新** ✓ ⇒ 永远超不过 3 秒 ✗
+                // ⇒ 拿它当"静止多久"用，判据【永远不成立】✓（正是本文件另一处记过的坑 ✓）。
+                var lastChangedAt = System.currentTimeMillis()
                 /**
                  * 距上次真发东西超过 [ScreenStreamer.KEEPALIVE_MS] 就发一个空帧报活 ✓。
                  *
@@ -1975,6 +1987,8 @@ class DaemonServer(
                             if (captureState.onFrameOk()) runCatching { sendScreenState() }
                             send(Frame.Binary(true, current))
                             lastSentAt = System.currentTimeMillis()
+                            // ★ 画面【真的变了】⇒ 记住它 ✓（静止降频靠它 ✓）
+                            lastChangedAt = System.currentTimeMillis()
                             val sendMs = System.currentTimeMillis() - sendStarted
                             // 让心跳能读到当前状态 ✓（每帧更新一次，代价可忽略 ✓）
                             ScreenStats.update(pacing.fps, qualityTag, sendMs.toInt())
@@ -1988,7 +2002,14 @@ class DaemonServer(
                         // 判据用的是**同一个** lastSentAt ✓：真发过帧就顺延 ✓，所以
                         // "一直在动"的画面**根本不会**多发这些空帧 ✓（不会白费流量 ✓）。
                         if (current == null) keepAliveIfIdle()
-                        delay((interval - (System.currentTimeMillis() - started)).coerceAtLeast(0))
+                        // ⚠️⚠️ **静止降频** ✗✓（2026-10-03 加 ✓✓ —— 用户问"有连接怎么省电"✓）
+                        // 实测（ScreenSmoke，1280x832 ✓）：每帧 **~100ms** ✗，而差分后载荷只有 1.4~4.5KB ✓
+                        // ⇒ ★【代价在"抓那一帧"，不在编码】✓ ⇒ 5fps ≈ 半个核 ✗，而屏幕【不动】时也这样 ✓。
+                        // 做法：连续 [IDLE_BACKOFF_AFTER_MS] 没变 ⇒ 间隔 ×[IDLE_BACKOFF_FACTOR] ✓
+                        // ⚠️ 一变就回原速 ✓ ⇒ "有变化时不迟钝"这条体验不受影响 ✓
+                        val idleMs = System.currentTimeMillis() - lastChangedAt
+                        val effective = if (idleMs > IDLE_BACKOFF_AFTER_MS) interval * IDLE_BACKOFF_FACTOR else interval
+                        delay((effective - (System.currentTimeMillis() - started)).coerceAtLeast(0))
                     }
                 } catch (e: CancellationException) {
                     throw e
