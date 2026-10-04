@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readBytes
 import kotlinx.coroutines.withContext
+import dev.aircontrol.app.terminal.connectionKey
 
 
 /** 到 Server服务端的那条连接。★ 视图负责【告诉它多大】和【接住三件事】。 */
@@ -50,7 +51,8 @@ internal class TerminalConnection(
     var connectingEndpoint: String? = null
     var autoReconnect = true
 
-    internal fun connectionKey(endpoint: String): String = "$endpoint|pin=$pin|token=$token"
+    /** ★ 连接身份【提成了 common 的纯函数 ✗】（★ 见 `ConnectionKey.kt` ✓）—— 那样它可测 ✓。 */
+    internal fun currentKey(endpoint: String): String = connectionKey(endpoint, pin, token)
 
     internal fun maybeConnect() {
         // ⚠️ **探针**：终端空白那个问题（"已连接但终端一片空白、Server服务端一条 /term 都没有"）
@@ -91,7 +93,7 @@ internal class TerminalConnection(
             return
         }
         val endpoint = "$host:$port"
-        val key = connectionKey(endpoint)
+        val key = currentKey(endpoint)
         android.util.Log.d(
             "AirTerminalDiag",
             "要连：$endpoint（pin空=${pin.isBlank()} token空=${token.isBlank()}）" +
@@ -116,7 +118,7 @@ internal class TerminalConnection(
             runCatching { old?.close() }
             runCatching { oldClient?.close() }
         }
-        connect(endpoint, connectionKey(endpoint))
+        connect(endpoint, currentKey(endpoint))
     }
 
     internal fun scopeActive(): Boolean = scope === myScope
@@ -189,7 +191,7 @@ internal class TerminalConnection(
                     // 症状（真机实测 ✓）：App 显示「已连接 · 通用终端」✓，终端一片空白 ✗，
                     // 而Server服务端那边**一条 `/term` 日志都没有** ✓。
                     // 补这一句之后：失败收尾时发现"想要的凭据 ≠ 刚试过的凭据" → 立刻重连 ✓。
-                    val wanted = connectionKey(endpoint)
+                    val wanted = currentKey(endpoint)
                     connected = false
                     connectedEndpoint = ""
                     connectingEndpoint = null
