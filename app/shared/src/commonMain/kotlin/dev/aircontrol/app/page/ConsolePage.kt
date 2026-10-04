@@ -1992,32 +1992,6 @@ internal class ConsoleCtx(
      * 上限 4 张：再多的话一条消息就很大，而且模型也未必看得过来 ——
      * 与其让用户选到第 8 张才发现发不出去，不如现在就拦住。
      */
-    fun addAcpImage() {
-        // 规则在 AcpImageRules 里 ✓（纯函数、有单测 ✓）—— 这里只管用 ✓
-        AcpImageRules.limitNote(acpPendingImages.size)?.let {
-            acpImageNote = it
-            return
-        }
-        // ⚠️⚠️ **先问一句"接上了没"** ✗✓（2026-10-01 加 ✓）——
-        // 以前这里**直接 start** ✓，而在没接上相册的设备上，
-        // 那次选图会被 `ImageBridge` 当成"用户没选"✓ ⇒ **界面上一片安静** ✗，
-        // 用户只会以为自己点歪了 ✓（和"点了但没选"分不出来 ✗）。
-        // ⇒ **明说** ✓：这条提示比"静默空转到超时"有用得多 ✓。
-        if (!ImageBridge.hasLauncher()) {
-            acpImageNote = "这台设备上还没接上相册，选图用不了 ✗"
-            println("[acp] ⚠️ ImageBridge 没有 launcher（宿主没注册）⇒ 这次选图不发起")
-            return
-        }
-        acpImageNote = ""
-        startImagePick()
-        // ⚠️ **必须轮询，不能让平台回调直接回灌 Kuikly。**
-        //
-        // 相册回来的那条调用栈是 Activity 的，在那儿碰任何 Kuikly API
-        //（连 `setTimeout` 都算）都会断言失败直接 FATAL —— 实测踩过两次，
-        // 换成 `onPostResume` 交付也没用。所以平台侧只把结果放槽里，
-        // 我们**在自己的事件循环里**去取。
-        pollPickedImage(attempt = 0)
-    }
 
     /**
      * 低频看一眼通知有没有被关（自调度，每 [NOTIFY_POLL_MS] 一次）。
@@ -2089,27 +2063,7 @@ internal class ConsoleCtx(
         }
     }
 
-    internal fun pollPickedImage(attempt: Int) {
-        setTimeout(pagerId, 200) {
-            if (!alive) return@setTimeout
-            if (!ImageBridge.hasResult()) {
-                if (attempt < PICK_TIMEOUT_TICKS) pollPickedImage(attempt + 1)
-                return@setTimeout
-            }
-            val picked = ImageBridge.takeResult() ?: return@setTimeout   // 取消：不打扰用户
-            acpPendingImages.add(
-                PendingImage(
-                    dataBase64 = picked.dataBase64,
-                    mimeType = picked.mimeType,
-                    label = "约 ${picked.approxBytes / 1024}KB",
-                ),
-            )
-        }
-    }
 
-    fun removeAcpImage(index: Int) {
-        if (index in acpPendingImages.indices) acpPendingImages.removeAt(index)
-    }
 
     /**
      * 在自己的事件循环里等扫码结果，每 200ms 看一眼，最多等 [SCAN_TIMEOUT_TICKS] 次。
