@@ -228,7 +228,7 @@ internal class MacHostInput : HostInput {
         @JvmField var size: CGSize = CGSize()
     }
 
-    private val cg: CoreGraphicsLib? = runCatching {
+    internal val cg: CoreGraphicsLib? = runCatching {
         Native.load("CoreGraphics", CoreGraphicsLib::class.java)
     }.getOrNull()
 
@@ -249,7 +249,7 @@ internal class MacHostInput : HostInput {
      * `CGDisplayBounds(CGMainDisplayID())` 就是同一份信息，且**只在 CoreGraphics 里**。
      * 今天这台机器上两者都是 1470x956（换完实测一致 ✓）。
      */
-    private val screen: Pair<Int, Int>? = runCatching {
+    internal val screen: Pair<Int, Int>? = runCatching {
         val lib = cg ?: return@runCatching null
         val bounds = lib.CGDisplayBounds(lib.CGMainDisplayID())
         val w = bounds.size.width.toInt()
@@ -278,7 +278,7 @@ internal class MacHostInput : HostInput {
      * 而**那个 API 的结果被 macOS 按进程缓存** ✗ ⇒ 那一行**在进程内刷不出来** ✓，
      * 只能靠重启Server服务端 ✓（界面上要如实说，见 [Capability] 那条 ✓）。
      */
-    private fun isTrusted(): Boolean =
+    internal fun isTrusted(): Boolean =
         runCatching { appServices?.AXIsProcessTrusted() == true }.getOrDefault(false)
 
     /**
@@ -408,7 +408,7 @@ internal class MacHostInput : HostInput {
     internal val injectionVerified: Boolean?
         get() = injectionVerifiedCache ?: recheckInjection()
 
-    private fun probeInjection(): Boolean? =
+    internal fun probeInjection(): Boolean? =
         runCatching {
             val lib = cg ?: return@runCatching null
             val bounds = screen ?: return@runCatching null
@@ -549,7 +549,7 @@ internal class MacHostInput : HostInput {
     internal val kCGEventOtherMouseDown = 25
     internal val kCGEventOtherMouseUp = 26
     private val kCGHIDEventTap = 0
-    private val kCGSessionEventTap = 1
+    internal val kCGSessionEventTap = 1
 
     /** `CGScrollEventUnit`：0 = 像素（连续，跟触控板一致），1 = 行。 */
     private val kCGScrollEventUnitPixel = 0
@@ -756,7 +756,7 @@ internal class MacHostInput : HostInput {
         return fgCached
     }
 
-    private fun queryForeground(): String {
+    internal fun queryForeground(): String {
         return try {
             val p = ProcessBuilder(
                 "osascript", "-e",
@@ -919,7 +919,7 @@ internal class MacHostInput : HostInput {
      * 而 `CGPoint` 是**按值**传的 ✓ → 不写的话，系统读到的是**未初始化内存** ✓
      *（实测：y 变成 0 ✗、或者事件直接造不出来 ✓）。这条是 2026-09-26 用两轮实测定下来的 ✓。
      */
-    private fun mouseEvent(lib: CoreGraphicsLib, type: Int, pt: CGPoint, button: Int): Pointer? {
+    internal fun mouseEvent(lib: CoreGraphicsLib, type: Int, pt: CGPoint, button: Int): Pointer? {
         // ⭐⭐ **一个进程里的"第一次"会失败 —— 所以要重试** ✓✓
         //（2026-09-26 定案，全部是同一进程内的实测 ✓）：
         //   · 启动早期那次注入自检（进程里的**第一次**造鼠标事件）→ **返回 null** ✗
@@ -938,7 +938,7 @@ internal class MacHostInput : HostInput {
         return null
     }
 
-    private fun post(lib: CoreGraphicsLib, event: Pointer?) {
+    internal fun post(lib: CoreGraphicsLib, event: Pointer?) {
         if (event == null) return
         try {
             lib.CGEventPost(kCGHIDEventTap, event)
