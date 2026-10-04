@@ -1603,23 +1603,6 @@ internal class ConsoleCtx(
         return openingAgent.isEmpty() || openingAgent != name
     }
 
-    fun openAgent(command: String) {
-        val name = command.substringAfterLast('/').substringBefore(' ')
-        status = "正在打开 ${name}…"
-        openingAgent = name
-        AirClient.openAgent(command)
-        // ⚠️ **顺手把「转录」视图打开。**
-        //
-        // 为什么必须：结构化会话的**全部信息都在转录视图里** —— 包括
-        // 「这一步需要先登录」（`authMethods`，`ConsolePage.kt:3828` 那里渲染的）。
-        // 而「打开」原来**不切视图** ✗ → 用户停在终端上，看到的就是"点了没反应" ✓。
-        //
-        // 实测（2026-09-22）：点「Qwen Code」（那台机器上它没登录）→ Server服务端日志写得很清楚
-        // （`需要登录=[…]` ✓），界面上**一个字都没有** ✗ —— 因为那句话在**另一个视图**里 ✓。
-        //
-        // 和「现在截屏」同一个做法：**动作做完，把结果所在的地方推到眼前** ✓。
-        showTranscript = true
-    }
 
     /** 切到某个会话（tmux 会话，按名字）。 */
     fun switchSession(name: String) = AirClient.switchSession(name)
@@ -1693,14 +1676,6 @@ internal class ConsoleCtx(
      * 没连着就**不打开**（发过去的指令只会石沉大海），
      * 改成弹一句说明 + 「重连」。
      */
-    fun openSession(name: String, running: Boolean) {
-        if (activeStatus() != ConnStatus.CONNECTED) {
-            blockedSession = name
-            return
-        }
-        if (running) switchSession(name) else reopenSession(name)
-        drawerOpen = false
-    }
 
     /**
      * 重连当前设备。
