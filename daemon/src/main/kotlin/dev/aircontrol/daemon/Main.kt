@@ -635,7 +635,7 @@ class DaemonServer(
 
     /** 关停钩子只装一次。 */
     @Volatile
-    private var agentHookInstalled = false
+    internal var agentHookInstalled = false
 
     /** 已经打过日志的 ACP 事件条数（只打前几条，别刷屏）。 */
     @Volatile
@@ -2992,18 +2992,6 @@ class DaemonServer(
      * 结构化会话同一时刻只留一个（见 [openCodexClient] 的注释 ✓），
      * 所以这里两个都 close 是安全的 ✓（另一个本来就是 null ✓）。
      */
-    internal fun installAgentShutdownHook() {
-        if (agentHookInstalled) return
-        agentHookInstalled = true
-        runCatching {
-            Runtime.getRuntime().addShutdownHook(
-                Thread({
-                    runCatching { acp?.close() }
-                    runCatching { codex?.close() }
-                }, "aircontrol-agent-shutdown"),
-            )
-        }
-    }
 
     /** 输出推送循环：全量画面 diff（内容变化才发）。 */
     private suspend fun WebSocketSession.pushLoop() {
@@ -3557,19 +3545,6 @@ class DaemonServer(
     }
 
     /** 从 Claude Code 的 hook 报文里取出「工具名 + 完整请求内容」（不截断）。 */
-    private fun describeHookRequest(body: String): Pair<String, String> {
-        val obj = runCatching { airMessageJson.parseToJsonElement(body).jsonObject }.getOrNull()
-            ?: return "unknown" to body
-        val tool = obj["tool_name"]?.jsonPrimitive?.contentOrNull ?: "unknown"
-        val input = obj["tool_input"]
-        val detail = when (input) {
-            null -> ""
-            is JsonObject -> input["command"]?.jsonPrimitive?.contentOrNull
-                ?: airMessageJson.encodeToString(JsonElement.serializer(), input)
-            else -> input.toString()
-        }
-        return tool to detail
-    }
 
     /**
      * 回灌给 Claude Code 的 hook 响应。
