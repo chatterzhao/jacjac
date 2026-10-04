@@ -40,9 +40,30 @@ import kotlinx.coroutines.withContext
  */
 class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderViewExport {
 
-    private var host = ""
-    private var port = 8080
-    private var pin = ""
+    /**
+     * 到 Server服务端的那条连接。
+     *
+     * ★ 它【不再由本视图持有字段】✗ —— 视图只告诉它【终端多大】，
+     *   并在【状态变化】【收到数据】【想重试】时接一下。
+     */
+    private val conn = TerminalConnection(
+        colsOf = { cols },
+        rowsOf = { rows },
+        onStatus = { msg -> notifyStatus(msg) },
+        onData = { bytes ->
+            screen.feed(bytes)
+            if (scrollOffset > screen.scrollbackRows) scrollOffset = screen.scrollbackRows
+            invalidate()
+        },
+        // ★ 这里【不能直接写 `conn.maybeConnect()` ✗ —— 那会在【自己的初始化式里【引用自己】✗。
+        //   转一手：调一个本类的方法 ✓。
+        onRetryNeeded = { scheduleReconnect() },
+    )
+
+    /** ★ 连接说"我该重试了"✗ ⇒ 视图决定【什么时候、还方不方便】✓。 */
+    private fun scheduleReconnect() {
+        if (isAttachedToWindow) postDelayed({ conn.maybeConnect() }, RETRY_MS)
+    }
 
     /**
      * 设备标识 + 设备令牌。
@@ -51,14 +72,9 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
      * 这条通道再用同一个码去连会被拒——表现成"已连接但终端一片空白"
      * （实测踩到，还是盯着渲染出来的界面才发现的：代码全对，屏幕是空的）。
      */
-    private var deviceId = ""
-    private var token = ""
 
     private var statusCallback: KuiklyRenderCallback? = null
     private var modifiersCallback: KuiklyRenderCallback? = null
-    private var scope: CoroutineScope? = null
-    private var client: HttpClient? = null
-    private var socket: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession? = null
 
     /** 终端模拟器：字节进，字符网格出。与 daemon 侧共用同一份实现。 */
     private val screen = TerminalScreen(cols = DEFAULT_COLS, rows = DEFAULT_ROWS)
@@ -102,25 +118,25 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     override fun setProp(propKey: String, propValue: Any): Boolean = when (propKey) {
         "host" -> {
-            host = propValue as? String ?: ""
-            maybeConnect()
+            conn.host = propValue as? String ?: ""
+            conn.maybeConnect()
             true
         }
         "port" -> {
-            port = (propValue as? Number)?.toInt() ?: 8080
-            maybeConnect()
+            conn.port = (propValue as? Number)?.toInt() ?: 8080
+            conn.maybeConnect()
             true
         }
         "pin" -> {
-            pin = propValue as? String ?: ""
-            maybeConnect()
+            conn.pin = propValue as? String ?: ""
+            conn.maybeConnect()
             true
         }
         "autoReconnect" -> {
             // 用户主动断开时页面会置 false ✓ ⇒ 那条"2 秒自动重试"就停下 ✓
             // （否则终端会在断开后又自己连回来 ✗ —— 实测：/term detach 后 32 秒又 attach ✓）。
-            autoReconnect = propValue as? Boolean ?: true
-            android.util.Log.d("AirTerminalDiag", "收到 autoReconnect=$autoReconnect")
+            conn.autoReconnect = propValue as? Boolean ?: true
+            android.util.Log.d("AirTerminalDiag", "收到 autoReconnect=${conn.autoReconnect}")
             true
         }
         "connected" -> {
@@ -134,13 +150,13 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             true
         }
         "deviceId" -> {
-            deviceId = propValue as? String ?: ""
-            maybeConnect()
+            conn.deviceId = propValue as? String ?: ""
+            conn.maybeConnect()
             true
         }
         "token" -> {
-            token = propValue as? String ?: ""
-            maybeConnect()
+            conn.token = propValue as? String ?: ""
+            conn.maybeConnect()
             true
         }
         "status" -> {
@@ -245,16 +261,10 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     // ---- 连接与字节搬运 ----
 
-    private var connected = false
-
     /** 当前这条终端连接连的是谁；变了就得换一条。 */
     /** 这次连接所属的 scope；配合 [scopeActive] 判断"我是否还是当前那次连接"。 */
-    private var myScope: CoroutineScope? = null
-
-    private var connectedEndpoint = ""
 
     /** 正在连的地址（连接异步，"连上之前"这段时间也得挡住重复发起）。 */
-    private var connectingEndpoint: String? = null
 
     /**
      * **连接身份 = 地址 + 凭据** ✓✓（2026-09-26 加）。
@@ -270,8 +280,6 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
      * 用户看到的就是**「已连接」+ 永远空白的终端** ✓（真机实测：Server服务端那边一条 `/term` 日志都没有 ✓）。
      * 把凭据也算进身份 ✓，t1 那一步就自然触发重连 ✓。
      */
-    private fun connectionKey(endpoint: String): String = "$endpoint|pin=$pin|token=$token"
-
     /**
      * 尝试连接。
      *
@@ -285,171 +293,10 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
      *
      * 每个分支都调一遍，顺序就无所谓了；[maybeConnect] 自己是幂等的。
      */
-    private fun maybeConnect() {
-        // ⚠️ **探针**：终端空白那个问题（"已连接但终端一片空白、Server服务端一条 /term 都没有"）
-        // 是**间歇性**的 ✓，靠肉眼复现很难。这两条 `Log.d` 把"早退"的两个出口说清楚，
-        // 出问题时 `adb logcat -s AirTerminalDiag` 一眼就知道卡在哪个条件上 ✓。
-        //
-        // 留着的理由：这**一类**问题的代价很高（用户第一眼就是空白），而探针零成本。
-        // 用 debug 级别，生产日志不会刷屏 ✓。
-        // ⚠️⚠️ **闸门必须在【入口】** ✓✓（2026-09-26 修 ✓）：我先前只把闸门加在"2 秒自动重试"
-        // 那一条路上 ✗ ⇒ **等于没加** ✓ —— 因为 `maybeConnect()` 还有【五个】调用点：
-        // `host` / `port` / `pin` / `deviceId` / `token` 的 setProp 各一处 ✓，
-        // 而 Kuikly 的 `attr{}` 会随响应式字段重跑 ✓ ⇒ **任何 prop 变化都会重新触发连接** ✗
-        // （实测：主动断开后 40 秒，`/term attach` 又出现了 ✓）。
-        // `autoReconnect = false` 的语义 = **用户主动断开，别再连** ✓
-        // ⇒ 此时**任何**连接尝试都该被挡住 ✓（用户要重连就走连接流程，那里会置回 true ✓）。
-        // ⚠️ 这三处 `AirTerminalDiag` 探针是**临时的** ✓（2026-09-26 加 ✓）：
-        // 用来盯"自动重连开关"那一对相互拉扯的行为 ✓（主动断开不重连 ✓ / 被动掉线自愈 ✓）。
-        // **两者都稳定之后就该删掉** ✗；`Log.d` 是 debug 级 ✓，生产日志不会刷屏 ✓，
-        // 所以留到"下一次间歇问题也被解释掉"再删也安全 ✓。
-        android.util.Log.d(
-            "AirTerminalDiag",
-            "maybeConnect 进入：autoReconnect=$autoReconnect 已连=$connected 端点=$connectedEndpoint",
-        )
-        if (!autoReconnect) {
-            android.util.Log.d("AirTerminalDiag", "不连：用户已主动断开（autoReconnect=false）")
-            return
-        }
-        if (host.isBlank()) {
-            android.util.Log.d("AirTerminalDiag", "还没连：host 空（port=$port pin空=${pin.isBlank()} token空=${token.isBlank()}）")
-            return
-        }
-        // 凭据：**连接码或设备令牌，有一个就行**。
-        // 早先写的是 `pin.isBlank() → return`——那是只有连接码的年代。
-        // 现在配对过的机器重连时 PIN 是空的、靠令牌认证，这条判断会让
-        // 终端**永远连不上**（实测踩到：一直显示"终端已断开"）。
-        if (pin.isBlank() && token.isBlank()) {
-            android.util.Log.d("AirTerminalDiag", "还没连：host=$host port=$port 但 pin 与 token 都空")
-            return
-        }
-        val endpoint = "$host:$port"
-        val key = connectionKey(endpoint)
-        android.util.Log.d(
-            "AirTerminalDiag",
-            "要连：$endpoint（pin空=${pin.isBlank()} token空=${token.isBlank()}）" +
-                if (key != connectedEndpoint) "（凭据变了 → 重连）" else "",
-        )
-        // 已经连上、或**正在连**同一个地址**且凭据也一样**，都不该再发起——
-        // Kuikly 的 attr{} 会随响应式字段变化反复重跑，每次都设一遍这几个 prop。
-        // 少了"正在连"这一条，一次连接还没落地就会再开第二条，
-        // 旧的那条没人关 → Server服务端看到 attach/detach 反复抖（实测 12 条）。
-        if (key == connectedEndpoint && (connected || connectingEndpoint == key)) return
-        if (connected || connectedEndpoint.isNotEmpty()) reconnect(endpoint) else connect(endpoint, key)
-    }
 
     /** 切设备 / 换凭据：断开旧终端，连新的。 */
-    private fun reconnect(endpoint: String) {
-        connectingEndpoint = null
-        val old = socket
-        val oldClient = client
-        socket = null
-        client = null
-        connected = false
-        scope?.launch {
-            runCatching { old?.close() }
-            runCatching { oldClient?.close() }
-        }
-        connect(endpoint, connectionKey(endpoint))
-    }
 
     /** 这次 launch 所属的 scope 还是当前那个吗（视图没被销毁/没换连接）。 */
-    private fun scopeActive(): Boolean = scope === myScope
-
-    private fun connect(endpoint: String, key: String) {
-        android.util.Log.d("AirTerminalDiag", "connect() 被直接调用：$endpoint")
-        connectedEndpoint = key
-        connectingEndpoint = key
-        connected = true
-        val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        scope = s
-        myScope = s
-        s.launch {
-            try {
-                val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
-                client = http
-                val ws = http.webSocketSession(
-                    // 带上 deviceId + 令牌：连接码是一次性的，/ws 已经用掉了它，
-                    // 这里再用同一个码会被拒（表现成"已连接但终端一片空白"）
-                    "ws://$host:$port/term?pin=$pin&cols=$cols&rows=$rows" +
-                        "&deviceId=${java.net.URLEncoder.encode(deviceId, "UTF-8")}" +
-                        "&token=${java.net.URLEncoder.encode(token, "UTF-8")}",
-                )
-                socket = ws
-                notifyStatus("终端已连接 $host:$port")
-                for (frame in ws.incoming) {
-                    if (frame is Frame.Binary) {
-                        val bytes = frame.readBytes()
-                        // 模拟器非线程安全；喂字节与绘制都在主线程串行
-                        withContext(Dispatchers.Main) {
-                            screen.feed(bytes)
-                            // 翻历史时来了新输出，别把用户弹回底部；只夹紧边界
-                            if (scrollOffset > screen.scrollbackRows) scrollOffset = screen.scrollbackRows
-                            invalidate()
-                        }
-                    }
-                }
-                notifyStatus("终端已断开")
-            } catch (e: Exception) {
-                notifyStatus("终端连接失败：${e.message}")
-            } finally {
-                // ⚠️ **必须把"我以为还连着"清掉。**
-                //
-                // 这里是**Server服务端重启之后终端永远空白**的真因 ✓：
-                // `connect()` 一开始就乐观地 `connected = true`，而**两个出口都没把它还原** ✗
-                // → 之后每次 `maybeConnect()` 都命中"endpoint 没变 && 已连接"这条 → **直接早退**
-                // → **再也不会重新 attach**（Server服务端那边一条 `/term` 日志都没有）。
-                //
-                // 为什么难复现 ✓：重启 **App** 时视图是新的（`connected = false`）→ 一切正常 ✓；
-                // 只有**Server服务端先死、后活**这条序列才会踩到 —— 我头几轮重复了 10 次"重启 App"，
-                // 一次都没复现，就是没走这条序列 ✓。
-                // ⚠️⚠️ **条件原来写反了** ✗✓（2026-09-26 修 ✓）—— 这是"Server服务端重启后终端永远空白"的
-                // **另一半真因** ✓：`scopeActive()` 的语义是「**当前 scope 还是我这次 launch 用的那个**」
-                // （即"没被更新的连接顶替"✓）。原来写 `if (!scopeActive())` ✗ ⇒ **只在被顶替之后才清理** ✓，
-                // 而**正常的 socket 断开**（还是当前连接 ✓）**反而不清理** ✗✗ ⇒ `connected` 永远停在 true
-                // ⇒ `maybeConnect()` 一直早退 ⇒ **永不重连** ✓。
-                if (scopeActive() || scope == null) {      // 没被顶替就清理 ✓（视图已销毁也清一次，无害 ✓）
-                    connected = false
-                    connectedEndpoint = ""
-                    connectingEndpoint = null
-                    socket = null
-                } else {
-                    // ⚠️⚠️ **连接期间凭据变了 → 立刻用新凭据重试** ✓✓（2026-09-26 加 ✓）。
-                    //
-                    // 这是"**永久码首连 → 终端永远空白**"的另一半真因 ✓：
-                    // 第一次用永久码连 `/term` 会被Server服务端拒 ✗（永久码在 /term 上不算数 ✓，
-                    // 必须凭设备令牌 ✓ —— 这是对的设计 ✓）；而**同一时刻** `/ws` 刚拿到
-                    // `paired{token}` ✓ → `token` 这个 prop 在"正在连"的时候就被设下来了 ✓
-                    // → 那一次 `maybeConnect()` 命中"正在连同一条" → **早退** ✗；
-                    // 等这次连接失败、状态被清干净之后，**再也没有人来叫我们** ✗ ——
-                    // props 都已经设过了，Kuikly 不会再推一遍 ✓。
-                    //
-                    // 症状（真机实测 ✓）：App 显示「已连接 · 通用终端」✓，终端一片空白 ✗，
-                    // 而Server服务端那边**一条 `/term` 日志都没有** ✓。
-                    // 补这一句之后：失败收尾时发现"想要的凭据 ≠ 刚试过的凭据" → 立刻重连 ✓。
-                    val wanted = connectionKey(endpoint)
-                    connected = false
-                    connectedEndpoint = ""
-                    connectingEndpoint = null
-                    socket = null
-                    if (wanted != key) {
-                        android.util.Log.d("AirTerminalDiag", "这次用的凭据已过期（token 到了）→ 立刻重连")
-                        maybeConnect()
-                    }
-                }
-                // ⚠️ **清理之后必须主动重试** ✓✓：光清理还不够 —— `maybeConnect()` 只在 Kuikly 重跑
-                // `attr{}` 设 prop 时才被调用 ✓，而**Server服务端重启并不会触发它** ✗ ⇒ 不重试就还是连不上 ✓。
-                // 用固定间隔（够便宜 ✓）；视图已销毁就不再重试 ✓。
-                val v = this@AirTerminalRenderView      // ⚠️ 这里在协程作用域里，`this` 不是 View ✓
-                v.postDelayed(object : Runnable {
-                    override fun run() {
-                        // 视图还在、**且页面允许**才重试 ✓（用户主动断开后不许连回来 ✗）
-                        if (v.scope != null && v.autoReconnect) v.maybeConnect()
-                    }
-                }, RETRY_MS)
-            }
-        }
-    }
 
     private fun notifyStatus(text: String) {
         // Kuikly 的事件通道按 JSON 解析参数，必须传 Map/JSONObject 而非裸字符串
@@ -458,8 +305,8 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     /** 把按键/输入字节送回 daemon——**daemon 不理解语义，原样写进 PTY**。 */
     private fun sendBytes(bytes: ByteArray) {
-        val ws = socket ?: return
-        scope?.launch { runCatching { ws.send(Frame.Binary(true, bytes)) } }
+        val ws = conn.socket ?: return
+        conn.scope?.launch { runCatching { ws.send(Frame.Binary(true, bytes)) } }
     }
 
     // ---- 触摸：单指点按取焦；两指上下滑 = 滚动 ----
@@ -467,7 +314,6 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     /** 往上翻多少行（0 = 停在底部）。 */
     /** 页面允许时才自动重连 ✓（用户主动断开后置 false ✓，见 setProp 的 "autoReconnect" ✓）。 */
     @Volatile
-    private var autoReconnect = true
 
     private var scrollOffset = 0
     private var scrolling = false
@@ -635,8 +481,8 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     }
 
     private fun sendControl(json: String) {
-        val ws = socket ?: return
-        scope?.launch { runCatching { ws.send(Frame.Text(json)) } }
+        val ws = conn.socket ?: return
+        conn.scope?.launch { runCatching { ws.send(Frame.Text(json)) } }
     }
 
     // ---- 绘制 ----
@@ -797,13 +643,13 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        val s = scope
-        val ws = socket
-        val http = client
-        scope = null
-        socket = null
-        client = null
-        connected = false
+        val s = conn.scope
+        val ws = conn.socket
+        val http = conn.client
+        conn.scope = null
+        conn.socket = null
+        conn.client = null
+        conn.connected = false
         // close 是挂起的，得在协程里收尾
         s?.launch {
             runCatching { ws?.close() }
@@ -813,8 +659,10 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     }
 
     private companion object {
-        /** 连接掉线后多久重试一次 ✓（2026-09-26 加 ✓，配合 connect() 里的主动重试 ✓）。 */
+        /** 重试间隔（★ 与 `TerminalConnection` 的一致 ✓）。 */
         const val RETRY_MS = 2_000L
+
+        /** 连接掉线后多久重试一次 ✓（2026-09-26 加 ✓，配合 connect() 里的主动重试 ✓）。 */
 
         /** 常用键条用的键名 → Android 按键码；编码交给 vendored 的 KeyHandler。 */
         val SPECIAL_KEYS = mapOf(
