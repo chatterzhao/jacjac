@@ -795,22 +795,6 @@ internal class MacHostInput : HostInput {
 
         const val ACCESSIBILITY_SETTINGS_URL =
             "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-
-        /**
-         * 归一化坐标 → 屏幕点。**纯函数，单独测**。
-         *
-         * 这里最容易出的错是**边界**：Client客户端在屏幕最右边点一下，
-         * 归一化值可能是 `1.0`，乘上宽度得到 `w` —— 那是屏幕**外面**一像素，
-         * 点不到任何东西。所以右/下边界要夹到 `w-1` / `h-1`。
-         *
-         * 越界一律夹住**不抛**：Client客户端有点小偏差（甚至手滑传个 1.2）
-         * 不该让整条连接出错，顶多点到边缘。
-         */
-        fun mapNormalized(nx: Double, ny: Double, width: Int, height: Int): Pair<Double, Double> {
-            val x = (nx.coerceIn(0.0, 1.0) * width).coerceIn(0.0, (width - 1).toDouble())
-            val y = (ny.coerceIn(0.0, 1.0) * height).coerceIn(0.0, (height - 1).toDouble())
-            return x to y
-        }
     }
 
     /** 排障用：把当前状态串成一行，启动时打出来。 */

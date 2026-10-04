@@ -1,5 +1,6 @@
 package dev.aircontrol.daemon
 
+import dev.aircontrol.daemon.input.mapNormalized
 import dev.aircontrol.daemon.input.HostInput
 import dev.aircontrol.daemon.input.MacHostInput
 import kotlin.test.Test
@@ -29,14 +30,14 @@ class ScreenInputTest {
 
     @Test
     fun `中间位置按比例映射`() {
-        val (x, y) = MacHostInput.mapNormalized(0.5, 0.5, 1000, 800)
+        val (x, y) = mapNormalized(0.5, 0.5, 1000, 800)
         assertEquals(500.0, x)
         assertEquals(400.0, y)
     }
 
     @Test
     fun `左上角是原点`() {
-        val (x, y) = MacHostInput.mapNormalized(0.0, 0.0, 1000, 800)
+        val (x, y) = mapNormalized(0.0, 0.0, 1000, 800)
         assertEquals(0.0, x)
         assertEquals(0.0, y)
     }
@@ -48,7 +49,7 @@ class ScreenInputTest {
      */
     @Test
     fun `右下角夹在屏幕内`() {
-        val (x, y) = MacHostInput.mapNormalized(1.0, 1.0, 1000, 800)
+        val (x, y) = mapNormalized(1.0, 1.0, 1000, 800)
         assertEquals(999.0, x, "右下角应当是 width-1，否则点到屏幕外面")
         assertEquals(799.0, y)
     }
@@ -56,15 +57,15 @@ class ScreenInputTest {
     /** 越界值夹住而不是抛 —— Client客户端有点小偏差不该让整条连接出错。 */
     @Test
     fun `越界的归一化值被夹住而不抛`() {
-        assertEquals(0.0, MacHostInput.mapNormalized(-5.0, 0.0, 100, 100).first)
-        assertEquals(99.0, MacHostInput.mapNormalized(9.9, 0.0, 100, 100).first)
-        assertEquals(0.0, MacHostInput.mapNormalized(0.0, -0.1, 100, 100).second)
+        assertEquals(0.0, mapNormalized(-5.0, 0.0, 100, 100).first)
+        assertEquals(99.0, mapNormalized(9.9, 0.0, 100, 100).first)
+        assertEquals(0.0, mapNormalized(0.0, -0.1, 100, 100).second)
     }
 
     /** 尺寸为 1 时不能算出负数。 */
     @Test
     fun `尺寸为一时不产生负坐标`() {
-        val (x, y) = MacHostInput.mapNormalized(1.0, 1.0, 1, 1)
+        val (x, y) = mapNormalized(1.0, 1.0, 1, 1)
         assertEquals(0.0, x)
         assertEquals(0.0, y)
     }
