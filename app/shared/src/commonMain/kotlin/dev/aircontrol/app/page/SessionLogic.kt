@@ -40,3 +40,11 @@ internal fun ConsoleCtx.openAgent(command: String) {
     // 和「现在截屏」同一个做法：**动作做完，把结果所在的地方推到眼前** ✓。
     showTranscript = true
 }
+
+internal fun ConsoleCtx.newSession() = AirClient.newSession()
+
+internal fun ConsoleCtx.reopenSession(name: String) = AirClient.reopenSession(name)
+
+internal fun ConsoleCtx.forgetSession(name: String) = AirClient.forgetSession(name)
+
+internal fun ConsoleCtx.switchSession(name: String) = AirClient.switchSession(name)

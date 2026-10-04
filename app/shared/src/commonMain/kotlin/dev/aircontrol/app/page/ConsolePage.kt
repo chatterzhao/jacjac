@@ -1605,10 +1605,8 @@ internal class ConsoleCtx(
 
 
     /** 切到某个会话（tmux 会话，按名字）。 */
-    fun switchSession(name: String) = AirClient.switchSession(name)
 
     /** 新建一个会话。名字留空让 tmux 自己编号——让用户先想名字是多余的负担。 */
-    fun newSession() = AirClient.newSession()
 
     /**
      * 重开一个已经不在了的会话。
@@ -1617,7 +1615,6 @@ internal class ConsoleCtx(
      * （Claude Code 敲 `/resume`、Codex 起 `resume` 子命令）。
      * **选哪一次由 CLI 弹的选择器决定，用户自己挑**——我们不去读它的会话 id。
      */
-    fun reopenSession(name: String) = AirClient.reopenSession(name)
 
     /**
      * 一条连接现在什么状态。
@@ -1717,7 +1714,6 @@ internal class ConsoleCtx(
     }
 
     /** 忘掉一条会话档案（不想再看见它）。 */
-    fun forgetSession(name: String) = AirClient.forgetSession(name)
 
     /** 当前这台设备有没有待你处理的审批——状态点用它判定优先级。 */
     fun hasPendingApproval(): Boolean = pendingApproval != null
