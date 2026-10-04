@@ -39,8 +39,37 @@ python3 scripts/refactor/prune_imports.py <新文件>
 ## ⚠️ 判据 ✓（★ 每一步都不是"看着对"✗）
 
 ```
-:daemon:compileKotlin                    =>  ★ 0 错误 ✓
+★ 三步，顺序别省 ✗：
+① :daemon:compileKotlin                  =>  ★ 0 错误 ✓（★ 但它【只编译 main】✗✓）
+② ★ :daemon:compileTestKotlin             =>  ★ 0 错误 ✓✓（★ 几十秒 ✓ —— 见下面那一条 ✓）
+③ :daemon:test                           =>  ★ 753 个测试 ✓（★ 6 分钟 ✓；用
+                                              scripts/check-daemon-test-reds.sh 判 ✓）
 "只动可见性"自查（非 internal 的新增行 = 0 ✓）=>  ★ 确认没顺手改逻辑 ✓
-:daemon:test                             =>  ★ 753 个测试 ✓（daemon 侧 ✓）
 真机截图（★ 先跑 check-device-awake.sh ✗）  =>  ★ app 侧 ✓
+```
+
+### ★★ 第 ② 步【不能省】✗✓（2026-10-05 加 ✓ —— 被一次"1 秒失败"逮到 ✓）
+
+```
+★★ `:daemon:compileKotlin` ★【只编译 `main` ✗，不编译 `test`】✓✓。
+★ 而 ★【测试也会调用 `internal` 成员】✗✓ —— ★ 那正是 `internal`（而不是 `private`）
+   的意义 ✓：★ 让测试能测 ✓。
+★ 实测 ✓（搬 `MacHostInput.dragTypeFor` ／ `upTypeFor` ✓）：
+     · `:daemon:compileKotlin`     ⇒ ★ EXIT=0 ✓✓（★ 看起来全对 ✗）
+     · 而 `ScreenInputTest.kt:254` ⇒ ★ `Unresolved reference 'dragTypeFor'` ✗✓
+       （★ 它 `new MacHostInput()` 只为测一个纯映射 ✓ —— `input.dragTypeFor(…)` ✓）
+     · ★ 于是 `:daemon:test` 【1 秒】就失败 ✓
+★★ ⇒ ★【不跑第 ② 步 ⇒ 你要等 6 分钟才知道"这次搬家弄坏了 test"✗】✓✓
+   ★ 而跑了它 ⇒ ★【几十秒】就知道 ✓。
+```
+
+### ⚠️ 而"搬走测试调用的 internal 成员"算不算"顺手改逻辑"✗
+
+```
+★ 不算 ✓ —— ★【但也【不能不管】✗】：
+   ★ 搬走一个 `internal` 成员 ✗，本身就是【契约变更】✗ ⇒ ★ 调用点【必须跟着改】✓。
+   ★ 所以两条路 ✓：
+     · ★ 给测试加一条 `import <新位置>` ✗ —— ★ 那是【跟随性修改】✓，不是改逻辑 ✓；
+       ★ 而它【要单独说清】✗，别混在"搬家"里 ✓。
+     · ★ 或【挑测试不调的那族搬】✗ —— ★ 更稳 ✓。
 ```
