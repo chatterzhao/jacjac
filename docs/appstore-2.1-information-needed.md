@@ -183,6 +183,37 @@ item 3 above using only the 6-digit code shown by the Server service.
 | 6 | 重新提交审核 | ✗ 未做（等 1、5 ✓） |
 | 7 | **macOS 截图**（Apple 要 3–10 张 ✗，原本只有 1 张 ✗） | ✅ **1 → 4 张** ✓（见附录 ✓） |
 
+## ★★ 第 5 项的真正原因：**「已移除」的提交没有回复框** ✗✓（2026-10-03 实测 ✓）
+
+我原以为第 5 项只是"要 web session"✗ —— 而 Safari 是登录着的 ✓，
+于是我去那个提交详情页（`…/reviewsubmissions/details/d84ed90f-…`）**实地找回复框** ✗：
+
+```
+  macOS 提交 ｜ ● 已移除
+  已提交项目 (1)  macOS App 0.2.7 (0.2.7 (11)) ｜ 已移除 ｜ 2.1.0 Performance: App Completeness
+  消息 (1)       Apple 昨天下午9:23 ｜ Guideline 2.1 - Information Needed
+  …（整页到这里就完了 ✓）
+```
+
+★ **整页只剩只读的消息** ✗ —— **没有输入框** ✓。
+
+⇒ 「Reply in App Store Connect」**需要一个【活着的】提交** ✗✓；
+   而我们把旧的两条都**撤回**了（状态 `已移除` ✓）⇒ **现在无处可回** ✓。
+
+### 所以正确的顺序只能是这个 ✓
+
+```
+① 真机录屏（Apple 要的那段 ✓）        ← 仍需真 iPhone ✗
+② 「添加以供审核」⇒ 建出一个【草稿提交】✓ ⇒ 回复框才会出现 ✓
+③ 在它的 Resolution Center 里回复（附上录屏 ✓）
+④ 「提交以供审核」
+```
+
+⚠️ **我没有去点那个「添加以供审核」** ✗✓ —— 它在 ASC 里**可能一步就交出去** ✗，
+   而录屏还没到位 ⇒ **不冒"没带材料就交上去"的险** ✓（宁可停在这里，也不交一个不完整的 ✓）。
+
+---
+
 ## ⚠️ 第 5 项为什么没做 ✗
 
 Apple 要求「**Reply in App Store Connect**」✓，而 Resolution Center 的回复
