@@ -145,7 +145,11 @@ class DevicePanel(private val home: Path) {
             // ⚠️ 如实：这里放的是【整台服务器】的终端会话 ✓，不是"这台设备的"✗
             //   （数据里没有那个映射 ✓ —— 见本类 KDoc ✓）
             body.add(sessions.component, BorderLayout.CENTER)
-            sessions.refresh()
+            // ★ **只看这台设备的** ✓（2026-10-03 改 ✓✓）——
+            //   原来这里只是"把全部会话面板塞进来"✗，界面上那句实话就是
+            //   「终端是【整台服务器】的，还没按设备分 ✗」✓。
+            //   现在归属有了（[SessionOwners] ✓）⇒ 按 `row.deviceId` 过滤 ✓✓。
+            sessions.refresh(onlyOwnedBy = row.deviceId)
             box.add(body)
         }
         box.maximumSize = Dimension(Int.MAX_VALUE, box.preferredSize.height)
