@@ -339,7 +339,7 @@ class DaemonServer(
      * 它碰不到这里的 `pin`/`perm` ✗ —— 所以由本进程持有状态 ✓，窗口通过
      * `/local/code` 那个**只认本机**的入口来切 ✓（见 [handleLocalCode] ✓）。
      */
-    private val connectCode: ConnectCode = ConnectCode(
+    internal val connectCode: ConnectCode = ConnectCode(
         DaemonCodeSource(pin, perm),
         // ⭐ 给了 `--pin` ⇒ 那就是**永久码** ⇒ 界面也该这么说 ✓（2026-09-26 修 ✓）
         if (pin.isFixed) CodeMode.PERM else CodeMode.TEMP,
@@ -387,7 +387,7 @@ class DaemonServer(
      */
     private val cwd: String? = null,
     /** `auto` 或具体接入层 id（`--integration`），见 [IntegrationSelector]。 */
-    private val requestedIntegration: String = "auto",
+    internal val requestedIntegration: String = "auto",
     internal val broker: ApprovalBroker = ApprovalBroker(),
     /**
      * 要对外分发的 APK 路径（`--apk`）。null 表示这台机器没有安装包可发。
@@ -576,14 +576,14 @@ class DaemonServer(
      * 所以不是启动时算一次就完——[watchLoop] 会持续重估并推送变化。
      */
     @Volatile
-    private var integration: AgentIntegration = AgentIntegration.PTY
+    internal var integration: AgentIntegration = AgentIntegration.PTY
 
     /**
      * 是否收到过钩子调用。这是**自证证据**：会调钩子的调用方必然会讲 hooks 协议。
      * pane 名会被智能体的启动方式骗到，所以一旦拿到自证证据就不再降级（见 [IntegrationSelector]）。
      */
     @Volatile
-    private var hookEvidence = false
+    internal var hookEvidence = false
 
     /** 智能体观测状态（ADR-6）：pane 里有没有非 shell 的进程在跑。 */
     @Volatile
@@ -1349,14 +1349,6 @@ class DaemonServer(
      * 重估接入层。
      * @return 是否发生变化
      */
-    private fun refreshIntegration(): Boolean {
-        val selection = IntegrationSelector.select(requestedIntegration, tmux, hookEvidence)
-        val next = selection.integration
-        if (next == integration) return false
-        integration = next
-        println("[daemon] 接入层切换为 ${next.id}：${selection.reason}")
-        return true
-    }
 
     // ---- 终端字节流通道（终端管道的正确底座，见 docs/terminal-pipe-design.md）----
 
@@ -2484,12 +2476,6 @@ class DaemonServer(
      * ⚠️ 平时**不要**调 ✗：这条判定会被每 300ms 的推流循环问到 ✓，
      * 反复起进程去问 `tmux -V` 那是拿用户机器做拒绝服务 ✓（同 [TmuxSession.refreshAvailability] 的注释 ✓）。
      */
-    fun refreshTmuxAvailability() {
-        // 会话管理这个能力位也会跟着变 ✓ —— Server服务端自己那份 `integration` 要重算 ✓，
-        // 免得Client客户端一直收到旧的 `tmux=false` ✓（"Server服务端没有 tmux"那条提示就是这么来的 ✓）。
-        runCatching { tmux.refreshAvailability() }
-        runCatching { refreshIntegration() }
-    }
 
     /**
      * agent 的工作目录。
@@ -3270,23 +3256,6 @@ class DaemonServer(
      * 窗口显示的就是这张卡 ✓（`ConnectCardFile` ✓）—— 换了码不重写 ✗，
      * 用户看到的就还是旧的 ✓，然后拿着旧码连不上 ✓，最后怀疑"这功能是坏的" ✗。
      */
-    private fun refreshConnectCardForCurrentMode() {
-        val rows = connectCardRows
-        if (rows.isEmpty()) return
-        ConnectCardFile.write(
-            // ⚠️ `write` 收的是 **File** 不是 Path ✓ —— 第一次漏了 `.toFile()` ✗，
-            // 报错是 "Argument type mismatch: actual type is 'java.nio.…'" ✓（编译器的原话 ✓）。
-            defaultHome().resolve(ConnectCardFile.FILE_NAME).toFile(),
-            connectCode.current,
-            rows,
-            null,
-            // ⚠️ **连接串也得跟着码重算** ✓✓（用户要求二维码 ✓）—— 不然窗口上那个二维码
-            // 扫出来还是**旧码** ✗（"扫了连不上"是最难查的那种 ✓）。端口从地址行里拿 ✓。
-            rows.firstOrNull()?.let {
-                PairingQr.connectUri(PairingQr.advertiseHost(), it.port, connectCode.current, "")
-            },
-        )
-    }
 
     private suspend fun ApplicationCall.handleLocalCode() {
         // ⚠️ **两个来源都看** ✓（2026-09-25 实测踩到 ✓）：第一次只看了 `origin.remoteHost` ✗，
