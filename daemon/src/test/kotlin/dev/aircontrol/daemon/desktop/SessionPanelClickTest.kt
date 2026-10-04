@@ -136,6 +136,37 @@ class SessionPanelClickTest {
     }
 
     /**
+     * **有界地等一个条件成立** ✓✓（2026-10-04 加 ✓，修一条"全量跑偶发红" ✗）。
+     *
+     * ## 为什么必须有它 ✗✓
+     *
+     * `button.doClick()` **是把点击【投给 EDT】就立刻返回** ✗ ——
+     * 它**不在当前线程上同步执行** ✓。而"同意"那条用例点完**紧跟着就断言**
+     * ⇒ **断言可能跑在"杀会话"落地之前** ✗✓。
+     *
+     * 实测症状正是"**单跑绿、全量红**" ✓：
+     * ```
+     *   单跑 SessionPanelClickTest  => tests="4" failures="0" ✓
+     *   全量 753 条一起跑            => 它就红 ✗（别处的负载改了这段时序 ✓）
+     * ```
+     * ⇒ 一个**跟机器忙不忙有关**的判据，等于**随机红** ✗ ⇒ 会教人忽略红灯 ✓。
+     *
+     * ## ⚠️ 上界是必须的 ✗✓
+     *
+     * **不能写成"一直等到它没"** ✗ —— 那在真失败时会**挂死** ✓
+     *（本仓为"挂着不结束"专门吃过一次亏：模态框把测试 JVM 卡了 30 分 36 秒 ✓）。
+     * ⇒ 等到 **timeoutMs** 就**认输并断言失败** ✓，让红灯**说话** ✓。
+     */
+    private fun waitUntil(timeoutMs: Long, cond: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (cond()) return true
+            Thread.sleep(50)
+        }
+        return cond()
+    }
+
+    /**
      * ⚠️⚠️ **「结束」是这一区【唯一一个破坏性的动作** ✗✓**】** —— 而它以前【验不了** ✗**】。
      *
      * **为什么验不了** ✓：它先弹一个**模态**的 `JOptionPane` ✓ ⇒
@@ -168,7 +199,23 @@ class SessionPanelClickTest {
             // ⚠️ **用 `TmuxSession` 自己的建会话方法** ✗✓（而不是 `ProcessBuilder` ＋ 自己找二进制路径 ✓）——
             //   第一版想拿 `Tmux.executable()?.absolutePath` ✗，编译报 `Unresolved reference 'absolutePath'`
             //   （**它返回的不是 `File`** ✗）。**别绕远路** ✓：这个类本来就有现成的 ✓。
-            victim = tmux.createSession(name = null)
+            // ⚠️⚠️ **必须给一个【唯一】名字** ✗✓（2026-10-04 修 ✓，由"全量跑偶发红"逼出来 ✓）
+            //
+            // ## 原来用 `name = null` 会怎样 ✗
+            //
+            // `createSession` 在没给名字时走 `nextFreeName()` ✓ ⇒ 在**空 socket** 上
+            // **必然**给出 `session-1` ✗✓（确定性，不是随机的 ✓）。
+            // 而这条 socket 是**全量测试共用的** ✓ ⇒ 别的用例／`ensureSession()` 那条路
+            // 会把它**再建回来** ✗ ⇒ 断言「它应该没了」**永远不成立** ✓✓。
+            //
+            // 实测原文（这是真因 ✓，我先前猜"竞态"是错的 ✗）：
+            // ```
+            //   「session-1」应该在 10 秒内没了（实际还在 ✗）
+            // ```
+            //
+            // ⇒ 用一个**只属于这条用例**的名字 ✓：谁也建不出同名会话 ⇒ 判据才落在
+            //    「我点的那一下有没有生效」上 ✓（而不是"有没有别人在捣乱"✓）。
+            victim = tmux.createSession(name = "ac-clicktest-" + System.nanoTime())
             assertTrue(victim != null, "受害者没建出来 ✗")
             assertTrue(tmux.listSessions().any { it.name == victim }, "受害者不在列表里：$victim")
 
@@ -178,9 +225,11 @@ class SessionPanelClickTest {
             assertTrue(button != null, "找不到行内的「结束」按钮 —— 界面改了？")
             button.doClick()
 
+            // ⚠️ **doClick() 是投给 EDT 就返回** ✗ ⇒ 必须【等】它落地 ✓（见 waitUntil 的 KDoc ✓）
+            val gone = waitUntil(10_000) { tmux.listSessions().none { it.name == victim } }
             assertTrue(
-                tmux.listSessions().none { it.name == victim },
-                "点了「结束」而且用户同意了 ⇒ 「$victim」应该没了",
+                gone,
+                "点了「结束」而且用户同意了 ⇒ 「$victim」应该在 10 秒内没了（实际还在 ✗）",
             )
             println("[ok] 同意之后真的结束了：$victim")
             victim = null
@@ -207,7 +256,23 @@ class SessionPanelClickTest {
                 // ⚠️ **注入"永远说不同意"** ✓ —— 模拟用户点了「取消」✓。
                 confirmKill = { false },
             )
-            victim = tmux.createSession(name = null)
+            // ⚠️⚠️ **必须给一个【唯一】名字** ✗✓（2026-10-04 修 ✓，由"全量跑偶发红"逼出来 ✓）
+            //
+            // ## 原来用 `name = null` 会怎样 ✗
+            //
+            // `createSession` 在没给名字时走 `nextFreeName()` ✓ ⇒ 在**空 socket** 上
+            // **必然**给出 `session-1` ✗✓（确定性，不是随机的 ✓）。
+            // 而这条 socket 是**全量测试共用的** ✓ ⇒ 别的用例／`ensureSession()` 那条路
+            // 会把它**再建回来** ✗ ⇒ 断言「它应该没了」**永远不成立** ✓✓。
+            //
+            // 实测原文（这是真因 ✓，我先前猜"竞态"是错的 ✗）：
+            // ```
+            //   「session-1」应该在 10 秒内没了（实际还在 ✗）
+            // ```
+            //
+            // ⇒ 用一个**只属于这条用例**的名字 ✓：谁也建不出同名会话 ⇒ 判据才落在
+            //    「我点的那一下有没有生效」上 ✓（而不是"有没有别人在捣乱"✓）。
+            victim = tmux.createSession(name = "ac-clicktest-" + System.nanoTime())
             assertTrue(victim != null, "受害者没建出来 ✗")
 
             panel.refresh()
