@@ -110,10 +110,18 @@ def add_nested_imports(log_path: str, target: str, cls_file: str) -> int:
         imp = f"import {pkg}.{CLS_GLOBAL}.{nm}"
         if imp in L:
             continue
+        # ★★ 没有 import 时【不能静默跳过】✗✓（2026-10-05 修 ✓，被 `InjectionProbe.kt` 逮到 ✓）：
+        #   原来的写法是 `if last is None: continue` ✗ ⇒ ★【文件里一条 import 都没有时
+        #   它就什么都不做，而且不报错】✗✓。
+        #   ★ 而那个场景【一定会出现】✗：`prune_imports` 先把没用的剪光 ✓
+        #   ⇒ 于是"补嵌套 import"和"剪 import"【撞在一起就【双双静默】】✓✓。
+        #   ⇒ 正解：没有 import 锚点 ⇒ ★【插在 `package` 之后】✗（新文件的标准位置 ✓）。
         last = max((k for k, l in enumerate(L) if l.startswith("import ")), default=None)
         if last is None:
-            continue
-        L[last + 1:last + 1] = [imp]
+            pk = next((k for k, l in enumerate(L) if l.startswith("package ")), 0)
+            L[pk + 1:pk + 1] = ["", imp]
+        else:
+            L[last + 1:last + 1] = [imp]
         added.append(nm)
     if added:
         dst.write_text("\n".join(L), encoding="utf-8", newline="")
