@@ -9,13 +9,14 @@ package dev.aircontrol.app.page
 
 import com.tencent.kuikly.core.base.Color
 import com.tencent.kuikly.core.base.ViewContainer
+import com.tencent.kuikly.core.directives.vfor
 import com.tencent.kuikly.core.directives.vif
-import com.tencent.kuikly.core.views.compose.Button
 import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
-import dev.aircontrol.app.update.GITEE_PAGE
+import com.tencent.kuikly.core.views.compose.Button
 import dev.aircontrol.app.design.Ds
 import dev.aircontrol.app.update.DOWNLOAD_PAGE
+import dev.aircontrol.app.update.GITEE_PAGE
 
 
 /**
@@ -334,4 +335,94 @@ internal fun ViewContainer<*, *>.connStatusPanel(ctx: ConsoleCtx) {
             }
         }
     }
+}
+
+
+/**
+ * 从 `ConsolePage.kt` 的 `body()` 里【抽】出来的一节 ✓（2026-10-04 ✓）。
+ *
+ * ⚠️ 函数体就是原来那段文本 ✓，**只做了整体缩进平移** ✗（没改逻辑 ✓）。
+ */
+internal fun ViewContainer<*, *>.connSectionForm(ctx: ConsoleCtx) {
+    vif({ ctx.connSectionOpen }) {
+        // ── 视图一：连接历史（**列表，跟首页长一样**）+ 下面一个「新建连接」
+        //
+        // 用 connectionStatusRow —— **全项目只有这一个**连接历史行组件。
+        // （以前还有一份 historyRow 与它并存，早就没人调了，纯粹是死代码；
+        //   而它的存在害过我一回：改按钮时改到了那份死代码上，屏幕上毫无变化。
+        //   已删。同一个东西在两处长得不一样，用户得学两遍，改的人也容易改错。）
+        vif({ !ctx.newConnOpen }) {
+            vif({ ctx.connHistory.isEmpty() && ctx.devices.isEmpty() }) {
+                Text {
+                    attr {
+                        text("还没连过任何 Server服务端。点下面的「+ 新建连接」连第一台。")
+                        fontSize(11f)
+                        color(Ds.Color2.textDim)
+                        marginTop(6f)
+                    }
+                }
+            }
+            vfor({ ctx.devices }) { device ->
+                View {
+                    vif({ ctx.connHistory.none { it.key == device.device.id } }) {
+                        connectedDeviceRow(device, ctx)
+                    }
+                }
+            }
+            vfor({ ctx.connHistory }) { entry -> connectionStatusRow(entry, ctx) }
+
+            View {
+                attr { marginTop(10f) }
+                actionButton("+ 新建连接", Ds.Color2.successFill) { ctx.startNewConnection() }
+            }
+
+            // 连接码的安全提示放**这一区**：它是"怎么连"的一部分，
+            // 不是"关于我们"的一部分（放关于里，用户找连接时看不到）。
+            Text {
+                attr {
+                    text("连接码是进门的钥匙：3 分钟有效、连一次就换。别把二维码或连接串发出去。")
+                    fontSize(11f)
+                    color(Ds.Color2.warning)
+                    marginTop(10f)
+                }
+            }
+        }
+
+        // ── 视图二：新增 / 修改（互斥）
+        vif({ ctx.newConnOpen }) {
+            Text {
+                attr {
+                    text(if (ctx.editingEntryKey.isNotEmpty()) "修改连接" else "新增连接")
+                    fontSize(15f)
+                    color(Ds.Color2.text)
+                    marginTop(6f)
+                }
+            }
+            vif({ ctx.editingEntryKey.isNotEmpty() }) {
+                Text {
+                    attr {
+                        text("改完点「连接并保存」会更新原来那条，不会新增。")
+                        fontSize(11f)
+                        color(Ds.Color2.link)
+                        marginTop(3f)
+                    }
+                }
+            }
+            View {
+                attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
+                toggleChip("扫码连接", { ctx.connectMode == MODE_QR }, ACCENT_SCREEN) {
+                    ctx.connectMode = MODE_QR
+                }
+                toggleChip("IP 连接", { ctx.connectMode == MODE_IP }, ACCENT_TERMINAL) {
+                    ctx.connectMode = MODE_IP
+                }
+                toggleChip("连接串", { ctx.connectMode == MODE_PAIR }, ACCENT_SHOT) {
+                    ctx.connectMode = MODE_PAIR
+                }
+            }
+
+        }
+
+
+    }   // ← 收 vif { ctx.connSectionOpen }
 }

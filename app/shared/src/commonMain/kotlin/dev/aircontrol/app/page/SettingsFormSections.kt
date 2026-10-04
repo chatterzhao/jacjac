@@ -8,8 +8,9 @@ package dev.aircontrol.app.page
 // ⚠️ 判据是【逐像素】✗ 不是「编译过」✓：结构变了，界面必须一个字不变 ✓。
 
 import com.tencent.kuikly.core.base.ViewContainer
-import com.tencent.kuikly.core.layout.FlexJustifyContent
+import com.tencent.kuikly.core.directives.vfor
 import com.tencent.kuikly.core.directives.vif
+import com.tencent.kuikly.core.layout.FlexJustifyContent
 import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.design.Ds
