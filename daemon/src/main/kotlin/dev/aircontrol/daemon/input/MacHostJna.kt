@@ -222,50 +222,50 @@ import com.sun.jna.Structure
      *
      * 名字与Client客户端键条上那套（终端通道用的同一套）保持一致。
      */
-    fun macKeyCode(name: String): Int? = when (name.uppercase()) {
-        "ESC", "ESCAPE" -> 53
-        "TAB" -> 48
-        "ENTER", "RETURN" -> 36
-        "SPACE" -> 49
-        "BACKSPACE", "DELETE" -> 51        // macOS 的 Delete 键 = 退格
-        "FORWARDDELETE" -> 117
-        "UP" -> 126
-        "DOWN" -> 125
-        "LEFT" -> 123
-        "RIGHT" -> 124
-        "HOME" -> 115
-        "END" -> 119
-        "PAGEUP" -> 116
-        "PAGEDOWN" -> 121
-        "F1" -> 122
-        "F2" -> 120
-        "F3" -> 99
-        "F4" -> 118
-        "F5" -> 96
-        "F6" -> 97
-        "F7" -> 98
-        "F8" -> 100
-        "F9" -> 101
-        "F10" -> 109
-        "F11" -> 103
-        "F12" -> 111
-        // 字母与数字：**只有配上修饰键才有意义**（Ctrl+C、Cmd+W…）。
-        //
-        // 为什么现在才加：给 TUI 用的快捷键基本都在这一片 —— `Ctrl+C`（中断）、
-        // `Ctrl+D`（EOF）、`Ctrl+Z`（挂起）、`Cmd+W`（关窗）✓。
-        // 光按一个字母打不出字（打字走 `text` 那条 Unicode 路 ✓），
-        // 所以这些键**离开修饰键没用** —— 但配上就是真快捷键 ✓。
-        //
-        // 数值是 macOS 的 ANSI 虚拟键码（**不是按字母表顺序** —— 由键盘物理排布决定 ✗）：
-        "A" -> 0; "S" -> 1; "D" -> 2; "F" -> 3; "H" -> 4; "G" -> 5; "Z" -> 6; "X" -> 7
-        "C" -> 8; "V" -> 9; "B" -> 11; "Q" -> 12; "W" -> 13; "E" -> 14; "R" -> 15
-        "Y" -> 16; "T" -> 17; "O" -> 31; "U" -> 32; "I" -> 34; "P" -> 35; "L" -> 37
-        "J" -> 38; "K" -> 40; "N" -> 45; "M" -> 46
-        // 数字键（顶排）：同上，也不是顺序的
-        "1" -> 18; "2" -> 19; "3" -> 20; "4" -> 21; "5" -> 23
-        "6" -> 22; "7" -> 26; "8" -> 28; "9" -> 25; "0" -> 29
-        else -> null
-    }
+fun macKeyCode(name: String): Int? = when (name.uppercase()) {
+    "ESC", "ESCAPE" -> 53
+    "TAB" -> 48
+    "ENTER", "RETURN" -> 36
+    "SPACE" -> 49
+    "BACKSPACE", "DELETE" -> 51        // macOS 的 Delete 键 = 退格
+    "FORWARDDELETE" -> 117
+    "UP" -> 126
+    "DOWN" -> 125
+    "LEFT" -> 123
+    "RIGHT" -> 124
+    "HOME" -> 115
+    "END" -> 119
+    "PAGEUP" -> 116
+    "PAGEDOWN" -> 121
+    "F1" -> 122
+    "F2" -> 120
+    "F3" -> 99
+    "F4" -> 118
+    "F5" -> 96
+    "F6" -> 97
+    "F7" -> 98
+    "F8" -> 100
+    "F9" -> 101
+    "F10" -> 109
+    "F11" -> 103
+    "F12" -> 111
+    // 字母与数字：**只有配上修饰键才有意义**（Ctrl+C、Cmd+W…）。
+    //
+    // 为什么现在才加：给 TUI 用的快捷键基本都在这一片 —— `Ctrl+C`（中断）、
+    // `Ctrl+D`（EOF）、`Ctrl+Z`（挂起）、`Cmd+W`（关窗）✓。
+    // 光按一个字母打不出字（打字走 `text` 那条 Unicode 路 ✓），
+    // 所以这些键**离开修饰键没用** —— 但配上就是真快捷键 ✓。
+    //
+    // 数值是 macOS 的 ANSI 虚拟键码（**不是按字母表顺序** —— 由键盘物理排布决定 ✗）：
+    "A" -> 0; "S" -> 1; "D" -> 2; "F" -> 3; "H" -> 4; "G" -> 5; "Z" -> 6; "X" -> 7
+    "C" -> 8; "V" -> 9; "B" -> 11; "Q" -> 12; "W" -> 13; "E" -> 14; "R" -> 15
+    "Y" -> 16; "T" -> 17; "O" -> 31; "U" -> 32; "I" -> 34; "P" -> 35; "L" -> 37
+    "J" -> 38; "K" -> 40; "N" -> 45; "M" -> 46
+    // 数字键（顶排）：同上，也不是顺序的
+    "1" -> 18; "2" -> 19; "3" -> 20; "4" -> 21; "5" -> 23
+    "6" -> 22; "7" -> 26; "8" -> 28; "9" -> 25; "0" -> 29
+    else -> null
+}
 
-    const val ACCESSIBILITY_SETTINGS_URL =
-        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+const val ACCESSIBILITY_SETTINGS_URL =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"

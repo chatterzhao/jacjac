@@ -8,6 +8,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import dev.aircontrol.daemon.input.CGPoint
+import dev.aircontrol.daemon.input.macKeyCode
 
 /**
  * 屏幕输入注入的**可测部分**：坐标映射 + 能力上报。
@@ -206,34 +208,34 @@ class ScreenInputTest {
      */
     @Test
     fun `具名按键映射到 macOS 键码`() {
-        assertEquals(53, MacHostInput.macKeyCode("ESC"))
-        assertEquals(36, MacHostInput.macKeyCode("ENTER"))
-        assertEquals(48, MacHostInput.macKeyCode("TAB"))
-        assertEquals(126, MacHostInput.macKeyCode("UP"))
-        assertEquals(125, MacHostInput.macKeyCode("DOWN"))
-        assertEquals(123, MacHostInput.macKeyCode("LEFT"))
-        assertEquals(124, MacHostInput.macKeyCode("RIGHT"))
-        assertEquals(116, MacHostInput.macKeyCode("PAGEUP"))
-        assertEquals(121, MacHostInput.macKeyCode("PAGEDOWN"))
-        assertEquals(122, MacHostInput.macKeyCode("F1"))
-        assertEquals(111, MacHostInput.macKeyCode("F12"))
+        assertEquals(53, macKeyCode("ESC"))
+        assertEquals(36, macKeyCode("ENTER"))
+        assertEquals(48, macKeyCode("TAB"))
+        assertEquals(126, macKeyCode("UP"))
+        assertEquals(125, macKeyCode("DOWN"))
+        assertEquals(123, macKeyCode("LEFT"))
+        assertEquals(124, macKeyCode("RIGHT"))
+        assertEquals(116, macKeyCode("PAGEUP"))
+        assertEquals(121, macKeyCode("PAGEDOWN"))
+        assertEquals(122, macKeyCode("F1"))
+        assertEquals(111, macKeyCode("F12"))
     }
 
     @Test
     fun `按键名大小写不敏感`() {
-        assertEquals(MacHostInput.macKeyCode("ESC"), MacHostInput.macKeyCode("escape"))
-        assertEquals(MacHostInput.macKeyCode("ENTER"), MacHostInput.macKeyCode("Return"))
+        assertEquals(macKeyCode("ESC"), macKeyCode("escape"))
+        assertEquals(macKeyCode("ENTER"), macKeyCode("Return"))
     }
 
     @Test
     fun `认不出的按键名返回 null 而不是 0`() {
-        assertNull(MacHostInput.macKeyCode("ESCAA"), "拼错的名字必须认不出")
-        assertNull(MacHostInput.macKeyCode(""), "空名字")
-        assertNull(MacHostInput.macKeyCode("F13"), "F13 不在表里")
-        assertNull(MacHostInput.macKeyCode("CTRL"), "修饰键不是「具名按键」这条路（没实现就别假装）")
+        assertNull(macKeyCode("ESCAA"), "拼错的名字必须认不出")
+        assertNull(macKeyCode(""), "空名字")
+        assertNull(macKeyCode("F13"), "F13 不在表里")
+        assertNull(macKeyCode("CTRL"), "修饰键不是「具名按键」这条路（没实现就别假装）")
         // 关键反例：0 是 macOS 上的 `a`，绝不能落回去
         assertTrue(
-            MacHostInput.macKeyCode("ESCAA") != 0,
+            macKeyCode("ESCAA") != 0,
             "认不出时返回 0 = 往用户那儿打一个 a —— 这条必须永远是 null",
         )
     }
