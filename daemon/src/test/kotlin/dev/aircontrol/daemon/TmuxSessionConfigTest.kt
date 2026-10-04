@@ -28,7 +28,7 @@ class TmuxSessionConfigTest {
     @AfterTest
     fun tearDown() {
         runCatching {
-            ProcessBuilder(tmuxCli(), "kill-session", "-t", sessionName).start().waitFor()
+            TestTmux.run("kill-session", "-t", sessionName)
         }
     }
 
@@ -41,14 +41,12 @@ class TmuxSessionConfigTest {
      * ② **Windows 上那个 `tmux` 其实是 psmux** ✓（`-V` 也返回 0 ✓）。
      * 现在直接问**产品那份**解析结果 ✓（`Tmux.executable()` ✓，与 `TmuxSession` 同一套 ✓）。
      */
-    private fun hasTmux(): Boolean = runCatching {
-        val exe = dev.aircontrol.daemon.terminal.Tmux.executable() ?: return@runCatching false
-        ProcessBuilder(exe, "-V").redirectErrorStream(true).start().waitFor() == 0
-    }.getOrDefault(false)
+    /** 有没有 tmux ✓ —— 走 [TestTmux]（和产品同一套探测 ✓，而且带上私有 socket ✓）。 */
+    private fun hasTmux(): Boolean = TestTmux.available()
 
     /** 读**会话级**的某个选项；没显式设过则返回 null（继承全局）。 */
     private fun sessionOption(name: String, key: String): String? {
-        val p = ProcessBuilder(tmuxCli(), "show-options", "-t", name, "-v", key)
+        val p = ProcessBuilder(TestTmux.args("show-options", "-t", name, "-v", key))
             .redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText().trim()
         return if (p.waitFor() == 0 && out.isNotEmpty()) out else null
@@ -62,7 +60,7 @@ class TmuxSessionConfigTest {
      * "两次读取前提不同"的根源 ✓，所以调用方必须**先确保 server 在** ✓（见那条的 KDoc ✓）。
      */
     private fun globalOption(key: String): String? = runCatching {
-        val p = ProcessBuilder(tmuxCli(), "show-options", "-g", "-v", key)
+        val p = ProcessBuilder(TestTmux.args("show-options", "-g", "-v", key))
             .redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText().trim()
         if (p.waitFor() == 0 && out.isNotEmpty()) out else null
@@ -99,7 +97,7 @@ class TmuxSessionConfigTest {
         tmux.ensureSession()
 
         assertTrue(
-            ProcessBuilder(tmuxCli(), "has-session", "-t", sessionName).start().waitFor() == 0,
+            TestTmux.run("has-session", "-t", sessionName),
             "会话应该建出来了",
         )
         assertEquals("on", sessionOption(sessionName, "mouse"), "手机上的滑动要点按要靠 mouse on")

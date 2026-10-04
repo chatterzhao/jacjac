@@ -202,6 +202,11 @@ tasks.test {
     //   （它名字里本来就有 OrFile ✓，而那条路用例点得动 ✓）。
     // ⚠️ 要真测"起窗口"的用例，自己 `System.clearProperty("aircontrol.testMode")` ✓。
     systemProperty("aircontrol.testMode", "true")
+    // ⚠️⚠️ **测试用【私有的 tmux server】** ✗✓（2026-10-03 加 ✓✓）
+    // 不设它 ⇒ 测试和用户共用默认 server ✗ ⇒ 测试里的 kill-session 可能杀到用户正在干活的会话 ✓。
+    // ⇒ 私有 server（`tmux -L aircontrol-test` ✓）＋ 测试侧统一走 `TestTmux` ✓。
+    // ⚠️ 收尾（cleanupMuxSessions）也要**连私有 server 一起清** ✗（否则只是把残留搬了个地方 ✓）。
+    systemProperty("aircontrol.tmuxSocket", "aircontrol-test")
 
     // 重连用例要以独立进程启动 daemon 发行版
     dependsOn(tasks.installDist)

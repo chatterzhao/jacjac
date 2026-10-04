@@ -142,7 +142,7 @@ class DaemonE2ETest {
         // 用例断言分开统计。**别把它当成已解决。**
         if (tmuxSessionName.isNotEmpty()) {
             runCatching {
-                ProcessBuilder("tmux", "kill-session", "-t", tmuxSessionName).start().waitFor()
+                TestTmux.run("kill-session", "-t", tmuxSessionName)
             }
         }
     }
@@ -318,7 +318,7 @@ class DaemonE2ETest {
             }
         } finally {
             killTree(proc, sessionName)
-            runCatching { ProcessBuilder("tmux", "kill-session", "-t", sessionName).start().waitFor() }
+            runCatching { TestTmux.run("kill-session", "-t", sessionName) }
         }
     }
 
