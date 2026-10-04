@@ -388,7 +388,7 @@ class DaemonServer(
     private val cwd: String? = null,
     /** `auto` 或具体接入层 id（`--integration`），见 [IntegrationSelector]。 */
     private val requestedIntegration: String = "auto",
-    private val broker: ApprovalBroker = ApprovalBroker(),
+    internal val broker: ApprovalBroker = ApprovalBroker(),
     /**
      * 要对外分发的 APK 路径（`--apk`）。null 表示这台机器没有安装包可发。
      *
@@ -520,7 +520,7 @@ class DaemonServer(
      *
      * 一台手机连着、另一台就连不上，正是这个原因。
      */
-    private val clients: MutableSet<WebSocketSession> = ConcurrentHashMap.newKeySet()
+    internal val clients: MutableSet<WebSocketSession> = ConcurrentHashMap.newKeySet()
 
     /**
      * 每个连接**认证时用的** deviceId。
@@ -2588,31 +2588,6 @@ class DaemonServer(
      * `null`（没人决定 / 超时 / 没手机在线 / 断线）会被翻成 ACP 的 `cancelled`，
      * 交回 agent 自己的策略。**管道不替水源裁决。**
      */
-    internal suspend fun bridgeAcpApproval(approval: AcpApproval): Boolean? {
-        // 没手机在线就**立刻**说"没意见"，别让 agent 白等一个超时 ——
-        // 与钩子桥同一条规则。空等 45 秒在界面上就是"卡住了"。
-        if (clients.isEmpty()) {
-            println("[daemon] ACP 审批：没有手机在线，交还 CLI 自己处理（${approval.tool}）")
-            return null
-        }
-        println("[daemon] ACP 审批：${approval.tool}（选项 ${approval.options.map { it.kind }}）")
-        val id = "acp-${System.nanoTime()}"
-        // 一个"仅此一次"都没有 → 用户按下去后果是**永久的**，界面必须在卡上写明
-        val hasOnce = approval.options.any {
-            it.kind == "allow_once" || it.kind == "reject_once"
-        }
-        return broker.awaitDecision(id) {
-            pushToClient(
-                ApprovalRequest(
-                    id = id,
-                    tool = approval.tool,
-                    detail = approval.detail,
-                    deadlineMs = ApprovalBroker.DEFAULT_TIMEOUT_MS,
-                    alwaysOnly = approval.options.isNotEmpty() && !hasOnce,
-                ),
-            )
-        }
-    }
 
     /**
      * 跑一轮。忙/未就绪都回**明确的人话**，不静默吞掉。
@@ -3331,32 +3306,6 @@ class DaemonServer(
      * 谁先点谁的决定算数（后到的会被 `E_APPROVAL_STALE` 挡住）。
      * 只推给"某一个"的话，用户拿着另一台手机就永远等不到。
      */
-    internal suspend fun pushToClient(message: AirMessage): Boolean {
-        if (clients.isEmpty()) {
-            // ⚠️ **必须说一声。** 原来这里静默 return false ——
-            // 于是"推了但一台手机都没连"和"推成功了"在日志里长得一样，
-            // 而现场表现是"手机不动了"，查起来只能靠猜。
-            println("[daemon] 推送 ${message::class.simpleName}：没有在线手机")
-            return false
-        }
-        val text = Frame.Text(encodeMessage(message))
-        var any = false
-        var lastError: String? = null
-        for (ws in clients.toList()) {
-            // 每台单独兜：一台坏掉不该影响其它台
-            runCatching { ws.send(text) }
-                .onSuccess { any = true }
-                .onFailure { lastError = "${it::class.simpleName}: ${it.message}" }
-        }
-        if (!any) {
-            // 全发失败 = 通道其实已经坏了。**不能静默**：
-            // 否则"事件推不出去"表现成"手机一言不发"，极难定位。
-            println(
-                "[daemon] 推送 ${message::class.simpleName} 全失败（${clients.size} 台）：$lastError",
-            )
-        }
-        return any
-    }
 
     // ---- 钩子桥（L2：Claude Code hooks） ----
 
