@@ -385,11 +385,11 @@ internal class ConsolePage : Pager() {
 internal const val SLOW_CONNECT_MS = 20_000
 
 /** 一条状态提示显示多久（然后自己消失）✓。 */
-private const val NOTICE_MS = 6_000
+internal const val NOTICE_MS = 6_000
 
 /** 淡入：3 步 × 70ms ≈ 210ms —— 快，像"跳出来但柔和"。 */
-private const val NOTICE_FADE_IN_STEPS = 3
-private const val NOTICE_FADE_IN_STEP_MS = 70
+internal const val NOTICE_FADE_IN_STEPS = 3
+internal const val NOTICE_FADE_IN_STEP_MS = 70
 
 /**
  * 淡出：6 步 × 400ms = **2.4 秒**。
@@ -398,8 +398,8 @@ private const val NOTICE_FADE_IN_STEP_MS = 70
  * 二是**截图间隔约 1~2 秒** ✗ —— 淡出若只有 200ms，**我根本拍不到它** ✗，
  * 那这个动效就只能靠嘴说"我做了"，而我不想那样 ✓（写了就得能看见）。
  */
-private const val NOTICE_FADE_OUT_STEPS = 6
-private const val NOTICE_FADE_OUT_STEP_MS = 400
+internal const val NOTICE_FADE_OUT_STEPS = 6
+internal const val NOTICE_FADE_OUT_STEP_MS = 400
 
 /** 设置浮层里那条提示行的高度（固定，不参与滚动）。 */
 internal const val SETTINGS_STATUS_H = 24f
@@ -499,43 +499,12 @@ internal class ConsoleCtx(
      *   这个函数把 setter 里那段**淡入 → 等几秒 → 淡出 → 清掉**照搬过来 ✓，
      *   但**不碰 `statusRaw`** ✓（所以不会把"环境状态"改成一句临时提示 ✓）。
      */
-    fun toast(msg: String) {
-        notice = msg
-        noticeSeq += 1
-        val gen = noticeSeq
-        fadeNotice(from = 0f, to = 1f, steps = NOTICE_FADE_IN_STEPS, stepMs = NOTICE_FADE_IN_STEP_MS, gen = gen)
-        setTimeout(pagerId, NOTICE_MS) {
-            if (gen != noticeSeq) return@setTimeout
-            fadeNotice(
-                from = 1f, to = 0f,
-                steps = NOTICE_FADE_OUT_STEPS, stepMs = NOTICE_FADE_OUT_STEP_MS, gen = gen,
-            ) { if (gen == noticeSeq) notice = "" }
-        }
-    }
 
     /**
      * 一步一步改 [noticeAlpha] —— **不用平台的动画 API**：
      * Kuikly 这边只用过 `opacity()` ✓，有没有动画 API 我没查过，**不赌** ✓。
      * 每步一个 `setTimeout` 就够了，而且**时长我说了算**（见下面那组常量 ✓）。
      */
-    internal fun fadeNotice(
-        from: Float,
-        to: Float,
-        steps: Int,
-        stepMs: Int,
-        gen: Int,
-        onDone: () -> Unit = {},
-    ) {
-        var i = 0
-        fun tick() {
-            if (gen != noticeSeq) return                    // 被新消息顶掉了，停 ✓
-            i += 1
-            val t = i.toFloat() / steps.toFloat()
-            noticeAlpha = from + (to - from) * t
-            if (i >= steps) onDone() else setTimeout(pagerId, stepMs) { tick() }
-        }
-        setTimeout(pagerId, stepMs) { tick() }
-    }
 
     /** 设置浮层里那个 Scroller —— 用来把表单滚到底（按钮在底部）。 */
     var formScrollerRef: ViewRef<ScrollerView<*, *>>? = null
@@ -861,23 +830,6 @@ internal class ConsoleCtx(
     /**
      * ⭐ 记下"键盘归哪块" ✓，**只在变化时**给一句提示 ✓（每打一个字都提示会很吵 ✗）。
      */
-    fun noteFocus(which: String) {
-        // ⚠️⚠️ **键盘一起来就把 ☰ 面板收掉** ✓✓（2026-09-26 实测逼出来的 ✓）：
-        // 面板 + 键盘同时占着，纵向会被挤扁到画面区只剩 **258** 高（app 自报几何实测 ✓），
-        // **输入框那一行直接看不见** ✗ —— 而"打字"恰恰是键盘已经起来的时刻 ✓，
-        // 这时候面板既没用、又碍事 ✓。收掉它，输入行和面板区就都回来了 ✓。
-        controlsOpen = false
-        if (focusedPane == which) return
-        focusedPane = which
-        // ⚠️ **三【个【目标【了】✗✓**（2026-09-28 修 ✓ ÷ 见 §312 ✗ 的"**指示器【撒谎 ✗"✗ ✓）——
-        //   原来只有两种 ⇒ **往【转录【里【打字【时【【【它还【写【着 `键盘输入 → 终端 ✔ ✗` ✗**（**实测 ✓**）⇒
-        //   ⭐ **一个【撒谎【的【指示器【比【没有【指示器【更糟 ✓**（**它【会【让【人【判断【错 ✓**）✗。
-        status = when (which) {
-            "terminal" -> "键盘输入 → 终端 ✓"
-            "screen" -> "键盘输入 → 屏幕区 ✓"
-            else -> "键盘输入 → 转录 ✓"
-        }
-    }
 
     fun useScreenCursor(on: Boolean) {
         // ⭐ 选完模式也收面板 ✓（理由同上 ✓）
@@ -1553,19 +1505,11 @@ internal class ConsoleCtx(
      * ⚠️ 叫的是**终端**的键盘，不是某个中间输入框的 ——
      * 输入已经统一交给终端本身（它实现了 onCreateInputConnection）。
      */
-    fun showKeyboard() {
-        // ⭐ 终端要键盘 ⇒ 记下"键盘归终端" ✓（第 4 条焦点可见性 ✓，见 [noteFocus] ✓）
-        noteFocus("terminal")
-        runCatching { terminalRef?.view?.showKeyboard() }
-    }
 
     /** 终端控件引用；由 `ref { }` 在渲染时注入。 */
     var terminalRef: ViewRef<AirTerminalView>? = null
 
     /** 轻点=一次性，长按=锁定；重复点同一个键则取消。 */
-    fun toggleModifier(name: String, lock: Boolean = false) {
-        terminalRef?.view?.setModifier(name, if (lock) "lock" else "tap")
-    }
 
     /**
      * 「打开」一个智能体：在Server服务端**新建一个窗口**跑这个 CLI。
@@ -1745,12 +1689,6 @@ internal class ConsoleCtx(
     )
 
     /** 常用键条：把特殊键送进终端。 */
-    fun onKey(key: String) {
-        // ⭐ **按终端的键 = 焦点归终端** ✓✓（2026-09-26 加 ✓，补上"点终端区不切焦点"的缺口 ✓）：
-        // 用户的原话是「最后焦点点那边输入在哪边」✓ —— 往终端按键就是最明确的"我在跟终端说话" ✓。
-        noteFocus("terminal")
-        terminalRef?.view?.sendKey(key)
-    }
 
 
     /** 页面存活标记：销毁后退订，避免往已死的 pager 里塞更新。 */
@@ -1971,18 +1909,6 @@ internal class ConsoleCtx(
      * 而这个状态决定了"叫不醒你"这件事成不成立，不能靠猜。
      * 5 秒一次、只读一个权限位，代价可以忽略。
      */
-    fun pollNotifyState() {
-        setTimeout(pagerId, NOTIFY_POLL_MS) {
-            if (!alive) return@setTimeout
-            val now = isNotifyAllowed()
-            if (now != notifyAllowed) {
-                notifyAllowed = now
-                // 重新允许了：把"知道了"也复位，下次真被关掉还会提醒
-                if (now) notifyHintDismissed = false
-            }
-            pollNotifyState()
-        }
-    }
 
     /**
      * 在自己的事件循环里等选图结果，每 200ms 看一眼，最多等 [PICK_TIMEOUT_TICKS] 次。
