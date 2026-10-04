@@ -52,7 +52,15 @@ def main() -> int:
     #   ⇒ ★【把那个 `}` 一起搬走 ✗】⇒ 源文件净括号 +1 ／ 新文件 −1 ✓✓
     #   实测 ✓：`MacHostInput.diagnostics`（单表达式、且是最后一个成员 ✓）
     #     ⇒ `InjectionCore.kt` 末尾多一个 `}` ✗ ⇒ `Syntax error: Expecting a top level declaration.` ✓
-    while fe - 1 > fi and L[fe-1].strip() in ("}", "};", "})"):
+    # ★★★ 而【不能无条件剥】✗✓（2026-10-05 再修 ✓ —— ★ 被 `mouseEvent` 逮到 ✓）
+    #   ★ 上一版是【无条件】剥掉结尾的 `}` ✗ ⇒ ★【把方法【自己的收尾】也剥了】✗✓
+    #   ⇒ `body[-1]` 成了 `        return null` ⇒ ★ "末行不是 }" ⇒
+    #     ★【于是它开始【拒绝合法的方法】✗】—— ★ 修一个 bug 引入了它的镜像 ✓✓
+    #   ★ 正确规则 ✓：★【只有在"剥掉之后剩下的仍然平衡"时，那个 `}` 才是多余的】✗✓
+    #     （★ 平衡 ⇒ 它是类自己的收尾 ✓ ⇒ 剥 ✓；不平衡 ⇒ 它是方法的收尾 ✓ ⇒ 留 ✓）
+    def _net(ls):
+        return sum(x.count("{") - x.count("}") for x in ls)
+    while fe - 1 > fi and L[fe-1].strip() in ("}", "};", "})") and _net(L[fi:fe-1]) == 0:
         fe -= 1
         break
     body = L[fi:fe]
