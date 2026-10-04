@@ -12,14 +12,16 @@ package dev.aircontrol.app.page
 // ⚠️ 判据是【逐像素】✗ 不是「编译过」✓。
 
 import dev.aircontrol.app.client.AirClient
+import dev.aircontrol.app.client.DeviceSession
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.store.ConnEntry
+import dev.aircontrol.app.store.FLAG_SCREEN_CURSOR
 import dev.aircontrol.app.store.nowMs
 import dev.aircontrol.app.store.saveDeviceToken
 import dev.aircontrol.app.store.saveFlag
-import dev.aircontrol.app.store.FLAG_SCREEN_CURSOR
 import dev.aircontrol.app.store.withConnection
 import dev.aircontrol.app.store.withoutConnection
+import dev.aircontrol.app.view.DotState
 import dev.aircontrol.app.view.statusOf
 
 
@@ -199,3 +201,21 @@ internal fun ConsoleCtx.selectDevice(id: String) = AirClient.setActive(id)
 internal fun ConsoleCtx.removeDevice(id: String) = AirClient.removeDevice(id)
 
 internal fun ConsoleCtx.stopRetrying(id: String) = AirClient.stopRetrying(id)
+
+internal fun ConsoleCtx.screenMods(): List<String> = dev.aircontrol.app.view.screenModsOf(
+    shift = screenShiftOn,
+    ctrl = screenCtrlOn,
+    alt = screenAltOn,
+)
+
+internal fun ConsoleCtx.activeDot(): DotState = statusOf(
+    pendingApproval = hasPendingApproval(),
+    running = agentRunning,
+    connected = connected,
+)
+
+internal fun ConsoleCtx.dotOf(device: DeviceSession): DotState = statusOf(
+    pendingApproval = device.pendingApproval != null,
+    running = device.agentRunning,
+    connected = device.state == SessionState.READY,
+)

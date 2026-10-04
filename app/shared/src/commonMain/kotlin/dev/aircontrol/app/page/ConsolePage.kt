@@ -823,8 +823,6 @@ internal class ConsoleCtx(
      * ⇒ 现在**只有这一个判据** ✓：顶栏入口用 `!keyRowVisible()` ✓ ——
      * 它俩**再也不会各自漂移** ✓（这正是修法的要点 ✓，而不是把某一边的条件抄一遍 ✗）。
      */
-    fun keyRowVisible(): Boolean =
-        (connected && showsTerminal() && !showsTranscript()) || screenCanClick
 
     /** 转录视图此刻是否可见。 */
 
@@ -848,13 +846,8 @@ internal class ConsoleCtx(
      */
 
     /** 一个视图都没选时提示一下，否则用户面对一片空白不知发生了什么。 */
-    fun showsNone(): Boolean =
-        !showsTerminal() && !showsScreen() && !showsShot() && !showsTranscript()
 
     /** 当前选中的视图个数：决定每个面板分到多少空间。 */
-    fun visiblePaneCount(): Int =
-        (if (showsTerminal()) 1 else 0) + (if (showsScreen()) 1 else 0) +
-            (if (showsShot()) 1 else 0) + (if (showsTranscript()) 1 else 0)
 
     /** 布局的中文名，用于状态提示。 */
     /** 配对连接串（扫码/粘贴来的）；填了它就不用手输地址、端口、PIN。 */
@@ -1036,8 +1029,6 @@ internal class ConsoleCtx(
     /** 记下/清掉一条连接的失败原因。 */
 
     /** 这条连接上次失败的原因（空 = 没失败过）。 */
-    fun errorOf(entry: ConnEntry): String =
-        connectErrors.firstOrNull { it.key == entry.key }?.reason.orEmpty()
 
     /**
      * 设置页里「连接Server服务端」那一块**展开着吗**。
@@ -1309,11 +1300,6 @@ internal class ConsoleCtx(
     var screenAltOn by observable(false)
 
     /** 把当前按下的屏幕修饰键收成一份列表（发每一帧时带上）。 */
-    fun screenMods(): List<String> = dev.aircontrol.app.view.screenModsOf(
-        shift = screenShiftOn,
-        ctrl = screenCtrlOn,
-        alt = screenAltOn,
-    )
 
     var shiftOn by observable(false)
 
@@ -1410,10 +1396,6 @@ internal class ConsoleCtx(
      * （`"连接断开（$reason），重连中（第 $attempt 次）…"` ✓）——
      * 而界面上**没地方用它** ✗✓ ⇒ 用户只能看到"连接中"三个字 ✓。
      */
-    fun liveNoteOf(entry: ConnEntry): String =
-        devices.firstOrNull { it.device.id == entry.key }
-            ?.takeIf { it.state == SessionState.RECONNECTING }
-            ?.status.orEmpty()
 
 
     /**
@@ -1465,18 +1447,8 @@ internal class ConsoleCtx(
      */
 
     /** 当前设备此刻的状态点。判定顺序即优先级，见 [statusOf]。 */
-    fun activeDot(): DotState = statusOf(
-        pendingApproval = hasPendingApproval(),
-        running = agentRunning,
-        connected = connected,
-    )
 
     /** 某台设备的状态点（抽屉里逐台显示）。 */
-    fun dotOf(device: DeviceSession): DotState = statusOf(
-        pendingApproval = device.pendingApproval != null,
-        running = device.agentRunning,
-        connected = device.state == SessionState.READY,
-    )
 
     /** 常用键条：把特殊键送进终端。 */
 
