@@ -16,8 +16,6 @@ import dev.aircontrol.daemon.protocol.PROTOCOL_VERSION
 import dev.aircontrol.daemon.protocol.decodeMessageOrNull
 import dev.aircontrol.daemon.protocol.encodeMessage
 import dev.aircontrol.daemon.screenshot.ScreenCapture
-import dev.aircontrol.daemon.terminal.SessionRegistry
-import dev.aircontrol.daemon.terminal.TmuxSession
 import java.io.File
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
@@ -27,14 +25,9 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Base64
@@ -71,7 +64,6 @@ const val DAEMON_BOOT_TIMEOUT_MS = 60_000L
 const val SCREENSHOT_TIMEOUT_MS = 30_000L
 const val RECONNECT_DEVICE_ID = "e2e-reconnect-device"
 const val RECONNECT_TOKEN = "e2e-reconnect-token-0123456789abcdef"
-
 
 class DaemonE2ETest {
 
@@ -158,45 +150,6 @@ class DaemonE2ETest {
     }
 
     /** 每个用例独立 tmux 会话，避免污染开发者本机已有的 aircontrol 会话。 */
-
-    /**
-     * 起会话 + 保底订阅协程，跑完（无论成败）都回收订阅，
-     * 否则断言失败会被 runTest 的 UncompletedCoroutinesError 盖掉。
-     */
-    private suspend fun CoroutineScope.withSession(
-        port: Int,
-        pin: String = PIN,
-        deviceToken: String = "",
-        block: suspend (AirSession) -> Unit,
-    ) {
-        val session = AirSession(
-            "127.0.0.1", port, pin,
-            deviceId = RECONNECT_DEVICE_ID,
-            deviceToken = deviceToken,
-        )
-        val collector = launch { session.messages.collect {} }
-        try {
-            withRealTimeout { block(session) }
-        } catch (e: Exception) {
-            // Ktor 在连接被硬切断（daemon 进程被 kill）时的内部清理噪声，
-            // 与被测语义无关；重连断言本身已在 block 内完成。
-            // （CompletionHandlerException 是 kotlinx.coroutines 内部 API，只能按名字判）
-            if (e::class.simpleName != "CompletionHandlerException") throw e
-        } finally {
-            collector.cancelAndJoin()
-        }
-    }
-
-
-    /**
-     * 每个用例一份**独立**档案。
-     *
-     * 绝不能让它落到 `~/.aircontrol/sessions.tsv`——那是**用户真实的档案**。
-     * 实测踩过：测试跑一轮就往里塞二十几个 `aircontrol-approval-32316-...`
-     * 这样的垃圾会话，用户打开抽屉会看到满屏这玩意。
-     */
-    internal fun freshRegistry(): SessionRegistry =
-        SessionRegistry(File.createTempFile("aircontrol-test-sessions", ".tsv").apply { deleteOnExit() })
 
     @Test
     fun `correct pin reaches Ready and prompt echoes through real tmux`() = e2eTest {
@@ -358,9 +311,6 @@ class DaemonE2ETest {
      * 见 `aircontrol-reconnect-${pid}-${nanoTime}` 那一带 ✓），扫全进程表 ✓。
      */
 
-    /** 拿一个空闲端口（绑 0 后立刻释放）。 */
-    private fun freePort(): Int = java.net.ServerSocket(0).use { it.localPort }
-
     /**
      * 独立进程 daemon 的临时 HOME —— 审批门的 approve 文件要写在这里。
      *
@@ -494,9 +444,6 @@ class DaemonE2ETest {
         }
     }
 
-    /** runTest 的虚拟时钟会吞掉 ktor CIO 的真实 I/O；网络交互包一层真实时间窗口。 */
-    private suspend fun <T> withRealTimeout(block: suspend () -> T): T =
-        withContext(Dispatchers.Default) { block() }
 }
 
 /**
