@@ -21,5 +21,7 @@ package dev.aircontrol.app.terminal
  * @param pin 连接码（**临时 4 位 ／ 永久 6 位** ✓）
  * @param token 配对后由 Server服务端下发的令牌（可能为空 ✓）
  */
-internal fun connectionKey(endpoint: String, pin: String, token: String): String =
+// ★ 它【必须是 public ✗】：调用方 `TerminalConnection` 在 `app/androidApp` 模块里，
+//   而 `internal` 【跨模块不可见】✗ —— 这一程里同一个坑【已经是第 4 次】✗。
+fun connectionKey(endpoint: String, pin: String, token: String): String =
     "$endpoint|pin=$pin|token=$token"
