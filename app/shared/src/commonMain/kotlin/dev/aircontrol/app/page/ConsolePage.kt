@@ -402,7 +402,7 @@ private const val NOTICE_FADE_OUT_STEPS = 6
 private const val NOTICE_FADE_OUT_STEP_MS = 400
 
 /** 设置浮层里那条提示行的高度（固定，不参与滚动）。 */
-private const val SETTINGS_STATUS_H = 24f
+internal const val SETTINGS_STATUS_H = 24f
 
 /** 软键盘大约占屏高的比例（实测 2400 里约 1030）。 */
 private const val KEYBOARD_SCREEN_RATIO = 0.45f
@@ -3297,61 +3297,9 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             val pad = SafeAreaPadding.around(12f, ins.top, ins.left, ins.bottom, ins.right)
             padding(top = pad[0], left = pad[1], bottom = pad[2], right = pad[3])
         }
-        View {
-            attr {
-                // 固定高度，下面的 Scroller 才算得准（同 sessionDrawer）
-                height(DRAWER_TITLE_H)
-                flexDirectionRow()
-                alignItemsCenter()
-            }
-            Text {
-                attr {
-                    text("设置")
-                    fontSize(Ds.Type.display)
-                    color(Ds.Color2.text)
-                    flex(1f)
-                }
-            }
-            // 「关闭」原来是**一行灰字**，而它旁边四个同类操作（展开/收起、检查更新、
-            // 复制）都有灰底按钮的待遇——只有退出的那个看起来像静态文字（评审指出）。
-            // 而且整行都挂过 click，点标题或中间空白也会关掉设置、丢掉滚动位置。
-            // 现在：给它按钮的样子，热区只限按钮本身。
-            Button {
-                attr {
-                    padding(Ds.Space.md)
-                    borderRadius(Ds.Radius.control)
-                    backgroundColor(Ds.Color2.neutralAction)
-                    highlightBackgroundColor(dim(Ds.Color2.neutralAction))
-                    titleAttr {
-                        text("关闭")
-                        fontSize(Ds.Type.body)
-                        color(Ds.Color2.text)
-                    }
-                }
-                event { click { ctx.settingsOpen = false } }
-            }
-        }
+        settingsTitleBar(ctx)
 
-        // ── 刚刚发生的那件事（**固定，不随表单滚走**）────────────────────────
-        //
-        // ⚠️ 为什么必须在这里也说一遍：`status` 原来**只在主屏**渲染
-        // （`if (ctx.connected) … else ctx.status`），而**会设它的表单操作都发生在
-        // 「设置」这个全屏浮层里** ✗ —— 于是"填了非法端口 → 点连接并保存 → 界面一个字没变" ✓。
-        //
-        // 只显示 [ConsoleCtx.notice]（**刚刚发生的事** ✓），不显示 `status` 本身 ✗ ——
-        // 后者初值就是"未连接"、永远非空，摆在这里会变成一条常驻噪音 ✓（第一版就这么错的）。
-        vif({ ctx.notice.isNotEmpty() }) {
-            Text {
-                attr {
-                    text(ctx.notice)
-                    fontSize(Ds.Type.caption)
-                    color(Ds.Color2.link)
-                    height(SETTINGS_STATUS_H)
-                    marginTop(6f)
-                    opacity(ctx.noticeAlpha)
-                }
-            }
-        }
+        noticeBar(ctx)
 
         Scroller {
             // 挂 ref：`scheduleFormScroll()` 靠它把表单滚到底 ✓（顺序与 attr 无关）
