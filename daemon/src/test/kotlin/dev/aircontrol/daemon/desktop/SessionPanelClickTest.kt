@@ -6,6 +6,7 @@ import java.awt.Container
 import javax.swing.JButton
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import javax.swing.JLabel
 
 /**
  * ⚠️⚠️ **真的把「＋ 新建会话」那个按钮【点下去** ✗✓**】**（2026-10-01 加 ✓）。
@@ -91,6 +92,50 @@ class SessionPanelClickTest {
     }
 
     /**
+     * **在【某一行的子树】里找按钮** ✓✓（2026-10-03 加 ✓ —— 修一个真会伤到人的 bug ✓）。
+     *
+     * ## 为什么必须有它 ✗✓
+     *
+     * 原来这两条用例都写 `findButton(panel.component, "结束")` ✓ ——
+     * 而它拿的是**整块面板里的第一个**「结束」✗✓。
+     * ★ 后果不是"断言失败"这么轻 ✗：
+     * ```
+     *   它先自己造了一个"受害者" ✓（不碰别人的会话 ✓）
+     *   然后点掉的却是【列表里第一个】那条 ✗
+     *   ⇒ 断言说"受害者应该没了" ⇒ 挂 ✓
+     *   ⇒ ★ 而【真正被点掉的是别人的会话】✗✓
+     * ```
+     * 实测见过它杀掉 `aircontrol-list-e2e-21583`（别的用例的 ✓）——
+     * **那要是用户正在干活的会话呢** ✗（本仓为此专门做了 tmux 私有 socket ✓，
+     * 但"点错行"这件事本身还是该修 ✓）。
+     *
+     * ## 判据怎么认行 ✗
+     *
+     * `SessionPanel` 的每行是一个 `JPanel` ✓，里面有个 `JLabel(info.name)` ✓（粗体那个 ✓）。
+     * ⇒ 先找**哪一行的子树里含这个会话名** ✓，再**只在那一行里**找按钮 ✓。
+     */
+    private fun findButtonInRow(root: Container, rowLabel: String, text: String): JButton? {
+        fun subtreeHasLabel(c: Container): Boolean {
+            for (x in c.components) {
+                if (x is JLabel && x.text == rowLabel) return true
+                if (x is Container && subtreeHasLabel(x)) return true
+            }
+            return false
+        }
+        fun findIn(c: Container): JButton? {
+            for (x in c.components) {
+                if (x is JButton && x.text == text) return x
+                if (x is Container) findIn(x)?.let { return it }
+            }
+            return null
+        }
+        for (c in root.components) {
+            if (c is Container && subtreeHasLabel(c)) findIn(c)?.let { return it }
+        }
+        return null
+    }
+
+    /**
      * ⚠️⚠️ **「结束」是这一区【唯一一个破坏性的动作** ✗✓**】** —— 而它以前【验不了** ✗**】。
      *
      * **为什么验不了** ✓：它先弹一个**模态**的 `JOptionPane` ✓ ⇒
@@ -128,7 +173,8 @@ class SessionPanelClickTest {
             assertTrue(tmux.listSessions().any { it.name == victim }, "受害者不在列表里：$victim")
 
             panel.refresh()   // 让它把这一行画出来 ✓
-            val button = findButton(panel.component, "结束")
+            // ★ 按【受害者那一行】找按钮 ✓ —— 别再拿整块面板里的第一个 ✗（那会点到别人的会话 ✓）
+            val button = findButtonInRow(panel.component, victim!!, "结束")
             assertTrue(button != null, "找不到行内的「结束」按钮 —— 界面改了？")
             button.doClick()
 
@@ -165,7 +211,8 @@ class SessionPanelClickTest {
             assertTrue(victim != null, "受害者没建出来 ✗")
 
             panel.refresh()
-            val button = findButton(panel.component, "结束")
+            // ★ 按【受害者那一行】找按钮 ✓ —— 别再拿整块面板里的第一个 ✗（那会点到别人的会话 ✓）
+            val button = findButtonInRow(panel.component, victim!!, "结束")
             assertTrue(button != null, "找不到行内的「结束」按钮")
             button.doClick()
 
