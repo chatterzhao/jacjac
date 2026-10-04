@@ -151,16 +151,43 @@ internal class SessionPanel(
      * 用户分不清"没有会话"和"这个功能没做" ✓（本项目的老毛病 ✓）。
      * 所以三种情况**各有各的话** ✓：tmux 没有 ✓ / 一个会话都没有 ✓ / 有会话 ✓。
      */
-    fun refresh() {
+    /**
+     * 重画 ✓。
+     *
+     * @param onlyOwnedBy **只看这台设备建的会话** ✓（2026-10-03 加 ✓✓）。
+     *   传 `null` ⇒ 列全部 ✓（老行为 ✓）。
+     *   ⚠️ 归属来自 [SessionOwners] ✓（**服务写、窗口读** ✓ —— 见那个类的 KDoc：
+     *   为什么非走文件不可 ✗ —— 桌面窗口是**另一个 JVM** ✓）。
+     *   ⚠️ 文件里读不出来 ⇒ **这一台就是空** ✓（**不假装** ✗），
+     *   并给出它自己的提示 ✓，而不是"列表全空但不说为什么" ✗。
+     */
+    fun refresh(onlyOwnedBy: String? = null) {
         list.removeAll()
         if (!tmux.available) {
             list.add(hint("（这台机器上没有 tmux —— 装一个才能管会话 ✓；终端本身仍可用 ✓）"))
         } else {
             val live = runCatching { tmux.listSessions() }.getOrDefault(emptyList())
             val archive = runCatching { registry.all() }.getOrDefault(emptyList())
-            val merged = mergeSessionList(live, archive)
+            var merged = mergeSessionList(live, archive)
+            // ⚠️ **按设备过滤** ✗✓（2026-10-03 加 ✓✓）——
+            //   用户原话：「每个设备【下面】管理它的终端列表」✓。
+            //   归属记在 `SessionOwners` 里 ✓（建会话那一刻记的 ✓）。
+            if (onlyOwnedBy != null) {
+                val owners = SessionOwners.read(home)
+                merged = merged.filter { owners[it.name] == onlyOwnedBy }
+            }
             if (merged.isEmpty()) {
-                list.add(hint("（还没有会话 —— 点下面「＋ 新建会话」开一个 ✓）"))
+                // ⚠️ 按设备过滤时，空提示要**说清是这一台没有** ✗✓ ——
+                //   不然和"整台机器都没有"长得一样 ✓（本仓那条：别让两种结局长得一样 ✗）
+                list.add(
+                    hint(
+                        if (onlyOwnedBy != null) {
+                            "（这台设备名下还没有会话 —— 它在手机上点「新建会话」就会出现在这里 ✓）"
+                        } else {
+                            "（还没有会话 —— 点下面「＋ 新建会话」开一个 ✓）"
+                        },
+                    ),
+                )
             } else {
                 merged.forEach { list.add(row(it)) }
             }
