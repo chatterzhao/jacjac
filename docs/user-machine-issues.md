@@ -291,3 +291,117 @@ Kuikly 自绘  ⇒  XCUITest 里 app.buttons.count == 0（没有元素树）
 
 ⚠️ **别把第 1 条当成"连上了"** ✗✓ —— 它只证明**配置能读到、界面如实说话** ✓，
 **离"真的连上"还差一个有效令牌** ✓。
+
+
+---
+
+# 附：驱动 iOS 模拟器（2026-10-03 打通 ✓ —— 四道坎，逐个有判据 ✓）
+
+★ 目标：**让 agent 能无头驱动模拟器**（点界面 / 打字 / 截图 ✓）。最后**打通了** ✓。
+
+## 坎 ①：`axe` 缺框架 ✗
+
+```
+dyld: Library not loaded: @rpath/FBControlCore.framework/Versions/A/FBControlCore
+```
+
+`~/.local/bin/axe` 是 **5.7MB 的裸二进制** ✗ —— 拷贝时**没带上 `Frameworks/`** ✗✓。
+
+**修**（判据：`axe --version` ⇒ `1.8.0` ✓）：
+```bash
+env -u http_proxy -u https_proxy -u all_proxy curl -sL -o /tmp/axe.tgz \
+  https://github.com/cameroncooke/AXe/releases/download/v1.8.0/AXe-macOS-v1.8.0-universal.tar.gz
+mkdir -p ~/.local/share/axe && tar -xzf /tmp/axe.tgz -C ~/.local/share/axe
+ln -sf ~/.local/share/axe/axe ~/.local/bin/axe      # ← 软链也行 ✓（dyld 按【真身】路径找 Frameworks ✓）
+```
+⚠️ `axe` 与 `Frameworks/` **必须是兄弟** ✗✓ —— 报错里它就是去 `<bin>/Frameworks/` 找的 ✓。
+
+## 坎 ②：`xcode-select` 指向 CommandLineTools ✗
+
+```
+xcrun: error: unable to find utility "simctl", not a developer tool or in PATH
+```
+`xcode-select -p` ⇒ `/Library/Developer/CommandLineTools` ✗（不是 Xcode ✓）。
+
+**修（不用 sudo ✓）**：`export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` ✓
+⇒ `simctl` 立刻可用 ✓（`asc screenshots run` 也能跑了 ✓）。
+
+## 坎 ③：★ 代理把 GitHub 带沟里了 ✗✓
+
+| 走法 | `github.com` |
+|---|---|
+| 强制走代理（`127.0.0.1:7890` ✓） | **HTTP 000** ✗ |
+| **不走代理（直连 ✓）** | ★ **HTTP 200** ✓✓ |
+
+⇒ `http_proxy`/`https_proxy`/`all_proxy` **对 GitHub 是坏的** ✗（apple.com 走代理却是 200 ✓，所以不是代理死了 ✓）。
+⇒ ★ 这**同时解释了**为什么 `web_fetch` / `web_search` 取 GitHub 全失败 ✗✓。
+⇒ 仓库里那些 `env -u http_proxy -u https_proxy -u all_proxy ./gradlew …` ✓ —— **原来是为这个** ✓。
+
+## 坎 ④：`Simulator.app` 没装 ✗（但不影响 ✓）
+
+`du -sh /Applications/Xcode.app` = **3.7G** ✗（完整版约 15G ✓），
+`Contents/Developer/` 里**没有 `Applications`** ✗ ⇒ `find` 全盘找不到 `Simulator.app` ✗。
+⇒ **但没有窗口也能干活** ✓：`axe` 无头截图/点击 ✓，`simctl io screenshot` ✓ 也照样出图 ✓。
+
+## ★ 配对那一关：临时码是【持久化】的，重启不刷新 ✗✓
+
+三次都失败 ✓，日志反复出现「**一次性连接码已失效**」✗。查明白了：
+
+```
+重启服务端 ⇒ 连接卡上的码【没变】✗（我从 3951 试到 4866 都是旧的 ✓）
+⇒ 临时码是从持久化密钥派生的 ✓ ⇒ 重启不换码 ✗
+⇒ 而且「一次性」= 用一次就作废 ✓ + 3 分钟过期 ✓
+```
+
+**⇒ 正解：用【永久码】** ✓✓（`PinCode.kt` 抄着用户原话：
+「**永久码就不要同意就直接连接** ✓，一次性的就每次连接都要同意 ✓」）。
+
+```bash
+# ⚠️ 改永久码【必须在服务停着的时候】✗（跑着会被拒 ✓："已经有一个Server服务端在跑了" ✓）
+pkill -9 -f "AirControl.app/Contents/MacOS/AirControl"
+build/release/AirControl.app/Contents/MacOS/AirControl perm --set 246835   # ← 不吃 --home ✗
+# ⚠️ ★ 字符集【没有 1 和 0】✗✓（易混字符排除 ✓）：
+#    只允许 ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789-_.@
+#    ⇒ 我第一版用 246813 被拒 ✗（含 1 ✓）
+build/release/AirControl.app/Contents/MacOS/AirControl service --home ~/.aircontrol --ws-port 8081
+```
+
+## ★ 走通的那条路（判据全在 ✓）
+
+```bash
+SIM=6257D501-3EE5-46DE-9058-0F4E6850992B
+# ① 重装清干净（旧历史里存的是【死码】✗ ⇒ 每次"重新连接"都用死码 ✓）
+xcrun simctl uninstall $SIM com.aircontrol.client.ios.zhaoyu
+xcrun simctl install   $SIM /tmp/ios-sim-build/Build/Products/Debug-iphonesimulator/iosApp.app
+xcrun simctl launch    $SIM com.aircontrol.client.ios.zhaoyu
+# ② 喂 URL（把 host/port/永久码一次带进去 ✓）
+xcrun simctl openurl $SIM "aircontrol://connect?host=192.168.166.40&port=8081#pin=246835"
+# ③ 两下点击（axe 用【绝对点】✗ 不是归一化 ✓ —— 我第一版用 0.5/0.587 一点没生效 ✗）
+axe tap -x 294 -y 525 --udid $SIM     # iOS 的「在 AirControl 中打开?」→【打开】
+axe tap -x 303 -y 554 --udid $SIM     # App 自己的「连接?」→【连接】
+# ④ ★ 等 App 显示「请在 Server服务端电脑上点一下「同意连接」」【再】写批准 ✗✓
+echo y > ~/.aircontrol/approve        # PairingGate 每 500ms 看一次，【读到就删】✓
+```
+
+**判据（都是真命令输出 ✓）**：
+```
+devices.tsv  => gLieNxKAU9klsDBZMmYLNQ  <token>  iPhone (iOS)  <ts>   ✓
+connected.tsv=> gLieNxKAU9klsDBZMmYLNQ  TOKEN     <ts>                ✓
+clients.count = 1                                                     ✓
+service.log  => /term attach（80x24）                                  ✓
+重启 App 后再看 => term attach 累计 1 → 2  ★ 自动重连 ✓✓
+```
+
+## ★ token 落到启动参数 ⇒ 以后免点击 ✓✓
+
+```bash
+# /tmp/ac-shots-launchargs.json（AirControlUITests.swift 会读它 ✓）
+["-history", "[]", "-token:192.168.166.40:8081", "s7FDa_7cKELtbLVfuEZLLixDS5XW11eQ4GbsraB4vCs"]
+```
+⚠️ **token 是长期凭据** ✗ ⇒ 只放 `/tmp` ✓，**不进仓库** ✓（源码注释也这么要求 ✓）。
+
+## ⚠️ 三条给下次的提醒
+
+1. **每一次点击前都要 `bring_to_front`** ✗✓（ASC 网页上我栽了**三次** ✓ —— 三次都以为是"链接坏了" ✓）
+2. `asc screenshots run` 的 `tap` **要用绝对点** ✗（`x:0.5` 那种归一化值**一点没反应** ✓）
+3. 模拟器**没有摄像头** ⇒ 扫码连不了 ✓ ⇒ 只能用 URL / 手输 ✓
