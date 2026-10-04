@@ -468,32 +468,6 @@ class DaemonServer(
         )
     }
 
-    private fun loadOrCreateHookToken(): String {
-        // 走 Path API（defaultHome() 返回的就是 Path），权限用 POSIX 模式，
-        // 和 PermCode / DeviceTokens 落盘的做法保持一致。
-        val path = defaultHome().resolve("hook-token")
-        runCatching {
-            if (java.nio.file.Files.isRegularFile(path)) {
-                val existing = java.nio.file.Files.readString(path).trim()
-                if (existing.length >= 32) return existing
-            }
-        }
-        val fresh = ByteArray(32)
-            .also { java.security.SecureRandom().nextBytes(it) }
-            .let { java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
-        runCatching {
-            java.nio.file.Files.createDirectories(path.parent)
-            java.nio.file.Files.writeString(path, fresh)
-            // 只有属主可读——这个文件就是钩子桥的凭据
-            runCatching {
-                java.nio.file.Files.setPosixFilePermissions(
-                    path,
-                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"),
-                )
-            }
-        }
-        return fresh
-    }
 
     /** 定长比较，避免用 `==` 泄漏前缀信息。 */
     private fun constantTimeEquals(a: String, b: String): Boolean {
@@ -529,10 +503,10 @@ class DaemonServer(
      * 不是"替别人撤销"。以前处理器直接把消息里的 deviceId 交给 revoke()，
      * 任何已认证的连接都能指定别人的标识把Client客户端踢下线。
      */
-    private val sessionDevices: MutableMap<WebSocketSession, String> = ConcurrentHashMap()
+    internal val sessionDevices: MutableMap<WebSocketSession, String> = ConcurrentHashMap()
 
     /** 每条连接**是什么时候连上的** ✓（给「连接设备」那页显示"已连 N 分钟" ✓）。 */
-    private val connectedSince: MutableMap<WebSocketSession, Long> = ConcurrentHashMap()
+    internal val connectedSince: MutableMap<WebSocketSession, Long> = ConcurrentHashMap()
 
     /**
      * **每条连接用的是哪种凭据** ✓✓（2026-09-26 加，用户定的断连策略要用 ✓）。
@@ -589,22 +563,6 @@ class DaemonServer(
         writeLiveDevices()
     }
 
-    private fun writeLiveDevices() {
-        runCatching {
-            val home = InstanceHome.path()
-            val now = System.currentTimeMillis() / 1000
-            val list = sessionDevices.entries.mapNotNull { (sess, dev) ->
-                // 只写**这条连接还活着**的 ✓（sessionCred 里没有 ⇒ 还没认证完 ⇒ 不算"连着"✓）
-                val cred = sessionCred[sess] ?: return@mapNotNull null
-                ConnectedDevices.Entry(
-                    deviceId = dev,
-                    cred = cred.name,
-                    atEpochSec = connectedSince[sess] ?: now,
-                )
-            }
-            ConnectedDevices.writeLive(home, list)
-        }
-    }
 
     /**
      * **按凭据种类关连接** ✓✓（策略的执行者 ✓）。
