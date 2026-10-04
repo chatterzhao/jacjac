@@ -64,6 +64,13 @@ def open_members(path: str, cls: str, names: list[str], verbose: bool = True) ->
         else:
             done.append(nm + "(已可见)")
     p.write_text("\n".join(L), encoding="utf-8", newline="")
+    # ★★ 【无条件】跑连带开 ✗✓（2026-10-05 修 ✓ ——
+    #   上一版挂在 `if done:` 下 ✗ ⇒ ★ 当这一跑【没什么要放开】时它就不跑 ✓，
+    #   而【正是那种情况才最需要它】✗✓：成员早就被开过了 ✓，
+    #   ★ 而它用到的嵌套类型【还欠着】✓✓。
+    n = open_nested_types_used(path, cls)
+    if n and verbose:
+        print(f"  ✓ 连带开了 {n} 个嵌套类型 ✓")
     if verbose:
         print(f"  ✓ 放开 {len(done)} 个 ✓")
         if miss:
@@ -127,6 +134,60 @@ def add_nested_imports(log_path: str, target: str, cls_file: str) -> int:
         dst.write_text("\n".join(L), encoding="utf-8", newline="")
     print(f"  ✓ 嵌套类型 import 补了 {len(added)} 条 ✓：{', '.join(added) if added else '（无 ✓）'}")
     return 0
+
+
+def open_nested_types_used(path: str, cls: str) -> int:
+    """★★ 把【被开成 internal 的成员】用到的【嵌套类型】也开成 internal ✗✓。
+
+    ## 为什么 ✗✓（2026-10-05 立 ✓ —— ★ 这个洞卡了【9 轮】✗）
+
+      `MacHostInput` 里：
+        `    private interface CoreGraphicsLib : Library {`   ← ★ 嵌套类型，private ✗
+        `    internal val cg: CoreGraphicsLib? = ...`          ← ★ 成员被开成 internal ✓
+        `    internal fun mouseEvent(lib: CoreGraphicsLib, ...)`  ← ★ 同上 ✓
+      ⇒ ★ Kotlin 的规矩 ✗✓：★【internal 的成员，不能暴露 private-in-class 的类型】✓
+      ⇒ 报错三行 ✓，★ 而报错里【没有把 CoreGraphicsLib 当成一个"缺的名字"】✗✓
+        （★ 它说的是「cg 暴露了它」✗ —— 所以【按报错名放开】那条路【抓不到它】✓✓）
+      ⇒ 后果 ✗：compileKotlin 不过 ⇒ ★ daemon:test 【1 秒就失败】✗ ⇒ 满闸连续拒绝 ✓
+      ⇒ ★ 而根因只是【一个词】✗✓。
+
+    ## 做法 ✓
+      找出【本类里所有 `internal` 的成员行】✗ ⇒ ★ 看它们出现了哪些【本类嵌套类型】✗
+      ⇒ 那些类型若还是 `private` ⇒ ★ 一并开成 `internal` ✓。
+    """
+    src = pathlib.Path(path).read_text(encoding="utf-8", newline="").split("\n")
+    ci = next((k for k, l in enumerate(src)
+               if re.match(r'^(?:internal |private )?(?:class|object) %s\b' % re.escape(cls), l)), None)
+    if ci is None:
+        return 0
+    hi = ci + 1
+    while hi < len(src):
+        s = src[hi]
+        if s and not s.startswith((" ", "\t", "}")) and re.match(
+                r'^(?:@\w+\s+)?(?:internal |private |public )*(class|object|fun|val|var|const val|data class|enum class)', s):
+            break
+        hi += 1
+    nested = {}
+    for k in range(ci, hi):
+        m = re.match(r'^\s{2,8}(?:(?:internal|private|protected|public|open|final|abstract|sealed|data|enum|annotation|value|inner)\s+)*'
+                     r'(class|object|interface)\s+([A-Za-z_]\w*)', src[k])
+        if m:
+            nested[m.group(2)] = k
+    changed = 0
+    for k in range(ci, hi):
+        l = src[k]
+        if not re.match(r'^    internal ', l):
+            continue
+        for nm, nk in nested.items():
+            if not re.search(r'\b' + re.escape(nm) + r'\b', l):
+                continue
+            if "private " in src[nk]:
+                src[nk] = src[nk].replace("private ", "internal ", 1)
+                changed += 1
+                print("  ★ 连带开：第 %d 行 %s ⇒ internal ✓（被第 %d 行的 internal 成员用到 ✓）" % (nk+1, nm, k+1))
+    if changed:
+        pathlib.Path(path).write_text("\n".join(src), encoding="utf-8", newline="")
+    return changed
 
 
 CLS_GLOBAL = ""
