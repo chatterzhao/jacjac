@@ -467,3 +467,59 @@ brew install jq  => ✗ Error: Failed to download resource "oniguruma (6.9.10)"
 **git origin 指向清华镜像** ✓（`mirrors.tuna.tsinghua.edu.cn` ✓）
 ⇒ 镜像配了 git，但 **bottle 的域名可能没配** ✓ ⇒ `HOMEBREW_BOTTLE_DOMAIN` 那条路要用户自己定 ✓。
 ⚠️ **这不是"假 brew"的遗留** ✗✓ —— 是**另一件事** ✓，别混 ✓。
+
+
+---
+
+# ★★★ 2026-10-04 —— **第二半也修好了**：bottle 下载源（`ghcr.io`）✓✓
+
+## 结果（判据来自**登录 shell** ✓ —— 照用户平时的样子 ✓）
+
+```
+★ zsh -lic 'brew install cowsay'  => EXIT=0 ✓✓（cowsay 3.8.4 装上了 ✓）
+★ brew --version  => Homebrew 6.0.22 ✓
+★ 已装包数        => 84 ✓（"假 brew"那会儿是"假装成功"✓）
+★ jq 1.8.2 ✓ ／ tree v2.3.2 ✓ ／ wget 1.25.0 ✓
+```
+
+## 真因：又是**那个坏代理** ✗✓（和 GitHub 同一个病 ✓）
+
+| 走法 | `ghcr.io` |
+|---|---|
+| **直连** | **HTTP 401** ✓（通的 ✓ —— 401 是 `/v2/` 的正常回应 ✓） |
+| 走代理 `127.0.0.1:7890` | **HTTP 000** ✗ |
+
+⇒ `brew install` 报的就是这个 ✓：
+```
+curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to ghcr.io:443 ✗
+```
+
+## ⚠️ 一个容易误判的点 ✗✓
+
+用户的 `~/.zprofile` 里**早就配了镜像** ✓（`HOMEBREW_BOTTLE_DOMAIN=mirrors.ustc.edu.cn/...` ✓，
+来自 `brew.idayer.com` ✓）—— **看起来"镜像都配了怎么还失败"** ✗。
+而真相是：**API 走镜像 ✓，但 manifest 里的下载地址仍指向 `ghcr.io`** ✓
+⇒ **镜像救不了它** ✗ ⇒ 得从**代理**那一侧解决 ✓。
+
+## 修法（改 `~/.zprofile` ✓，**先备份** ✓）
+
+```bash
+# ⚠️ 备份：cp -p ~/.zprofile /tmp/brew-fix-backup/zprofile.bak   ✓（785 字节 ✓）
+export no_proxy="127.0.0.1,localhost,::1,ghcr.io,github.com,raw.githubusercontent.com,objects.githubusercontent.com,codeload.github.com${no_proxy:+,$no_proxy}"
+export NO_PROXY="$no_proxy"
+```
+⇒ **`http_proxy` 一个字都不用动** ✓（实测：代理照旧开着，`brew install wget` EXIT=0 ✓）。
+
+## ⚠️ 我那个"对照实验"**不算数** ✗✓（如实记 ✓）
+
+我试过"不设 `no_proxy` 应该失败 ✓" —— 结果它**也成功了** ✗。
+原因多半是 **bottle 已被缓存** ✓ ⇒ **那次对照没有证明力** ✗。
+⇒ **结论靠的是"修之前失败、修之后成功"这一对** ✓，不是那次对照 ✓。
+
+## 备份清单（都在 `/tmp/brew-fix-backup/` ✓）
+
+```
+brew.fake.bak        155 字节   ← 那个假脚本 ✓
+brew.downloaded.bak  1539 字节  ← 我从 GitHub 下的 bootstrap（贴错了那份 ✓）
+zprofile.bak         785 字节   ← 改之前的 ~/.zprofile ✓
+```
