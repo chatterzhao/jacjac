@@ -18,6 +18,8 @@ import dev.aircontrol.app.client.AirClient
 import dev.aircontrol.app.scan.ScanBridge
 import dev.aircontrol.app.scan.startQrScan
 import dev.aircontrol.app.store.loadConnHistory
+import dev.aircontrol.app.client.showUploadNote
+import dev.aircontrol.app.client.uploadQueue
 
 
 internal fun ConsoleCtx.pollPickedUpload(attempt: Int) {

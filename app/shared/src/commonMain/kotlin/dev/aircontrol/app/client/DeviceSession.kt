@@ -179,7 +179,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     var uploadNote: String = ""
 
     /** 用户在上传前填的目标（路径框里的内容；空 = 工作目录根下 ✓）。 */
-    private var uploadTargetTyped: String = ""
+    internal var uploadTargetTyped: String = ""
 
     /** 屏幕流状态那行字（心跳带回来；空 = 没在看屏幕 ✓）。 */
     /** ⚠️ **"在等 Server服务端点同意"** ✓（空 = 没在等 ✓）；配对成功或失败都要清掉 ✓。 */
@@ -245,17 +245,17 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 断点续传要记住的三件事 ✓（见 `DownloadResume` 的注释 ✓）：
      * **下的哪个文件**、**已经拿到几块/多少字节**、**上次是不是断在半路**。
      */
-    private var dlPath: String = ""
-    private var dlChunks: Int = 0
-    private var dlBytes: Long = 0
-    private var dlInterrupted: Boolean = false
-    private var dlResuming: Boolean = false
+    internal var dlPath: String = ""
+    internal var dlChunks: Int = 0
+    internal var dlBytes: Long = 0
+    internal var dlInterrupted: Boolean = false
+    internal var dlResuming: Boolean = false
 
     /** 写回结果一行（成功带备份路径；失败说原因）。 */
     var fileWriteNote: String = ""
 
     /** 攒下载块的缓冲；null = 当前没有在下载。 */
-    private var downloadBuffer: dev.aircontrol.app.files.ByteAccumulator? = null
+    internal var downloadBuffer: dev.aircontrol.app.files.ByteAccumulator? = null
     private var downloadName: String = "download.bin"
     private var downloadTotal: Long = 0
 
@@ -278,11 +278,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 否则界面没法区分「你还没点」和「点了但对面没回」。
      */
     var lastRttMs: Long? = null
-        private set
+        internal set
 
     /** 正在等这一次心跳的结果（用来先把按钮变成「测量中」）。 */
     var pinging: Boolean = false
-        private set
+        internal set
 
     /** 这台设备的状态变化时回调（由注册表转发给订阅者）。 */
     var onChanged: (() -> Unit)? = null
@@ -290,9 +290,6 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 上一帧状态里的智能体名，用来判断"是不是换了智能体"。 */
     private var acpAgentOfLastState: String = ""
 
-    private fun changed() {
-        onChanged?.invoke()
-    }
 
     init {
 
@@ -505,12 +502,6 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 草稿**不放在这里** —— 它在界面上是个 `observable`（见 `ConsoleCtx.acpDraft`），
      * 放这边写成普通字段的话改它不会触发重组，输入框看起来像卡住了。
      */
-    fun acpSend(text: String, images: List<AcpImage> = emptyList()) {
-        val trimmed = text.trim()
-        // 只有文字也没有图 = 空消息，不发（真 agent 收到空的会当成一次空提问）
-        if (trimmed.isEmpty() && images.isEmpty()) return
-        session.acpPrompt(trimmed, images)
-    }
 
     /** 停下当前这一轮。 */
     fun acpCancel() = session.acpCancel()
@@ -579,64 +570,6 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     }
 
     /** 下载那台机器上的一个文件（分块回来，攒齐了才存盘 —— 见 onDownloadChunk）。 */
-    fun fileDownload(path: String) {
-        if (path.isBlank()) return
-        val plan = dev.aircontrol.app.files.DownloadResume.plan(
-            path,
-            dev.aircontrol.app.files.DownloadResume.State(dlPath, dlChunks, dlInterrupted),
-        )
-        dlResuming = plan.resuming
-        // ★ App 被杀掉之后再进来 ✓：内存是空的 ✗，但磁盘上可能还留着半截 ✓ ——
-        // 先把它读回来当"已有进度" ✓，再按同一套规矩决定从第几块接着要 ✓。
-        if (downloadBuffer == null && !plan.resuming) {
-            val key = path.substringAfterLast('/').substringAfterLast('\\')
-            val persisted = dev.aircontrol.app.files.PartialStore.loadMeta(key)
-            if (dev.aircontrol.app.files.PartialDownload.canResumeFrom(persisted, path)) {
-                val restored = dev.aircontrol.app.files.PartialStore.read(key)
-                if (restored != null && restored.isNotEmpty() && persisted != null) {
-                    downloadBuffer = dev.aircontrol.app.files.ByteAccumulator().also { it.write(restored) }
-                    dlChunks = persisted.chunks
-                    dlBytes = restored.size.toLong()
-                    dlPath = path
-                    dlInterrupted = true
-                }
-            }
-        }
-        // ⚠️ **这里原来还有一份 `if (!plan.keepPartial) { …清空… }`** ✗✓（2026-09-24 删掉）：
-        // 它排在"从磁盘读回进度"**之后** ✓ —— 于是刚恢复的半截被**立刻清掉** ✗✗，
-        // `fromChunk` 永远算出 0 ✓，而磁盘上那个 `.part` **还留着旧前缀** ✗ →
-        // 下一次真续传就会把新内容接在旧内容后面 ✓ = **坏文件且不报错** ✗✗。
-        // （设备实测：第二次下载Server服务端打的是"下载："而不是"下载续传：" ✓，App 落盘从
-        //   `共 7864320` 接着涨 ✓ —— 两边的证据一起指向这里 ✓。）
-        // 清不清空**只由下面 `plan2` 决定** ✓，别在这儿再清一次 ✓。
-        //
-        // ⚠️ 上一步可能刚从磁盘读回了进度 ✓ —— 那 plan 就得**按新状态重算** ✓，
-        // 不然会拿着"从头下"的计划去发请求 ✓，磁盘里那半截白读了 ✗。
-        val plan2 = dev.aircontrol.app.files.DownloadResume.plan(
-            path,
-            dev.aircontrol.app.files.DownloadResume.State(dlPath, dlChunks, dlInterrupted),
-        )
-        dlResuming = plan2.resuming
-        if (!plan2.keepPartial) {
-            downloadBuffer = null
-            dlChunks = 0
-            dlBytes = 0
-            // ★ **磁盘上的半截也要清** ✗✓（2026-09-24 补）：内存清了、`.part` 留着的话 ✓，
-            // 那个文件里是**上一次**的内容 ✓ —— 下次要是又判定"能续传" ✗，
-            // 拼出来的就是**旧前缀 + 新数据** ✓ = 坏文件且不报错 ✗✗。
-            dev.aircontrol.app.files.PartialStore.clear(path.substringAfterLast('/').substringAfterLast('\\'))
-        }
-        dlPath = path
-        dlInterrupted = false
-        val planFinal = plan2
-        downloadNote = if (planFinal.resuming) {
-            dev.aircontrol.app.files.DownloadResume.resumingNote(planFinal.fromChunk, dlBytes)
-        } else {
-            "正在下载…"
-        }
-        changed()
-        session.fileDownload(path, planFinal.fromChunk)
-    }
 
     /**
      * 发起一次"上传"：弹系统文件选择器 ✓。
@@ -644,25 +577,10 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 真正的字节由宿主（app 模块）读好后回调 [uploadPicked] ✓ ——
      * shared 拿不到 ContentResolver ✓（与扫码同一条分界线 ✓）。
      */
-    fun pickAndUpload(typedTarget: String = "") {
-        uploadTargetTyped = typedTarget
-        uploadNote = "选一个文件…"
-        changed()
-        val why = dev.aircontrol.app.files.UploadBridge.start()
-        if (why != null) {
-            uploadNote = why
-            changed()
-        }
-    }
 
     /** 由 Kuikly 侧轮询调用 ✓：把宿主/界面的文案写进上传提示（外面碰不到私有的 changed ✓）。 */
     // ⚠️ 不能叫 `setUploadNote` ✗ —— `uploadNote` 是 var ✓，它生成的 setter 正好叫这个名字 ✓，
     // JVM 签名冲突（编译器直接报 Platform declaration clash ✓）。
-    fun showUploadNote(text: String) {
-        if (text == uploadNote) return
-        uploadNote = text
-        changed()
-    }
 
     /**
      * 宿主选好了文件 → 真的发出去 ✓。
@@ -679,35 +597,12 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      */
     // ⚠️ 属性不能和下面那个 `uploadQueue(files)` 函数**同名** ✗（Kotlin 会报
     // Conflicting declarations ✓，实测撞到 ✓）→ 属性叫 `uploadPending` ✓。
-    private var uploadPending: dev.aircontrol.app.files.UploadQueue? = null
-    private var uploadSeqLabel: String = ""
+    internal var uploadPending: dev.aircontrol.app.files.UploadQueue? = null
+    internal var uploadSeqLabel: String = ""
 
     /** 一次选了多个 → 建队，开始传第一个 ✓。 */
-    fun uploadQueue(files: List<Pair<String, ByteArray>>) {
-        uploadPending = dev.aircontrol.app.files.UploadQueue(files)
-        nextUpload()
-    }
 
-    private fun nextUpload() {
-        val item = uploadPending?.next()
-        if (item == null) {
-            uploadPending = null
-            uploadSeqLabel = ""
-            return
-        }
-        uploadSeqLabel = item.progressLabel
-        uploadPicked(item.name, item.bytes)
-    }
 
-    fun uploadPicked(name: String, bytes: ByteArray) {
-        val clean = dev.aircontrol.app.files.UploadNames.safeName(name)
-        // 目标 = 用户在路径框里填的地方 + 文件名 ✓（留空就是工作目录根下 ✓，老行为不变 ✓）
-        val target = dev.aircontrol.app.files.uploadTargetPath(uploadTargetTyped, clean)
-        uploadNote = "正在上传$uploadSeqLabel → $target（${bytes.size} 字节）…"
-        changed()
-        // app 侧的 session 方法是"发出去就返回" ✓（协程在它内部 ✓），所以这里不用 launch ✓
-        session.fileUpload(target, bytes)
-    }
 
     /**
      * 把内容写回那台机器上的文件（**先备份再原子替换**，都在Server服务端做）。
@@ -715,12 +610,6 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 界面侧只负责把路径与文本送出去；**成功/失败的判断留给Server服务端** ——
      * 手机上"看起来写成功了"是最危险的错觉 ✗。
      */
-    fun fileWrite(path: String, text: String) {
-        if (path.isBlank()) return
-        fileWriteNote = "正在写回…"
-        changed()
-        session.fileWrite(path, text)
-    }
 
     /**
      * 列一下那台机器上某个目录里有什么 ✓。
@@ -728,30 +617,8 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 为什么要有：面板上那个按钮叫「看文件」✓，但它只能**读一个文件** ✗ ——
      * 想"看看 build 里有什么"时没有任何办法 ✓。**"看"本来就该包含"列"** ✓。
      */
-    fun fileList(path: String) {
-        fileListPath = path
-        fileListNote = "正在列…"
-        changed()
-        session.fileList(path)
-    }
 
     /** 看那台机器上的一个文本文件。 */
-    fun fileRead(path: String) {
-        // ⚠️⚠️ **读【之前，把上一次【"**列目录 ✗"✗ 【的结果【清掉】✗✓**（2026-09-28 加 ✓ ÷ 见 §338 ✗）——
-        //   **为什么**：两个【东西【抢【面板【里【同【一【块【地方（**列表【在上 ÷ 内容【在下 ✓**）⇒
-        //   **先【列了【一个【大【目录（**实测 `docs ✗` 有 36 ✗ 项 ✓**）⇒ 【再【读【文件 ⇒
-        //   **内容【落【在【旧【列表【下面 ⇒ **用户【看【不【到 ✗**（**实测【撞到 ✓ ÷ 而【把【列表【清空【后【就【显示 ✓**）✗✗
-        //   ⇒ ⭐ **规矩：**"**一个【新【动作 ÷ 【替【换【掉【上【一个【视图 ✗"✗** ✓
-        //     （**而【那【是【产品【判断 ÷ 【不【是【技术【判断 ✓** —— **三个【候选【方案【里【它【最【可【预【测 ✓**）✓
-        fileEntries = emptyList()
-        fileListTruncated = false
-        fileListNote = ""
-        if (path.isBlank()) return
-        fileContent = null
-        fileReadError = ""
-        changed()
-        session.fileRead(path)
-    }
 
     /**
      * 模糊找文件（手机上的 `@` 补全）。
@@ -759,29 +626,12 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 只有支持它的会话能搜（现在是 codex 的 `app-server`）；不支持时 daemon 回
      * `E_NO_FILE_SEARCH` —— 界面会把那句话显示出来，而不是装作"没搜到"。
      */
-    fun fileSearch(query: String) {
-        if (query.isEmpty()) {
-            // 查询空了（用户把 `@xx` 删了）→ 本地直接清掉，不用等一个来回
-            fileSearchQuery = ""
-            filePaths = emptyList()
-            fileNames = emptyList()
-            changed()
-            return
-        }
-        session.fileSearch(query)
-    }
 
     /**
      * 打开一个智能体。
      *
      * @param forceTerminal `true` = 就算支持结构化也开终端（想看 CLI 自己的 TUI）
      */
-    fun openAgent(command: String, forceTerminal: Boolean = false) {
-        // 界面用它决定**转录视图给不给输入框**：有结构化会话当然给；
-        // 没有的话，Claude 还能走"一次性问答"那条只读路（daemon 侧 ClaudeOneShotSession）。
-        lastOpenedCommand = command
-        session.openAgent(command, forceTerminal)
-    }
 
     /**
      * 最近一次「打开」的 CLI 命令。空 = 还没打开过任何 CLI。
@@ -790,7 +640,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 而不是"发出去没人接"。**失败要往安全那边倒。**
      */
     var lastOpenedCommand: String = ""
-        private set
+        internal set
 
     fun acpAuth(methodId: String) = session.acpAuth(methodId)
 
@@ -801,22 +651,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * 从没被清空**，卡片会一直挂在屏幕上显示「待你处理」，
      * 而 daemon 那边早就没有待批了（用户再点一次是**静默无操作**）。
      */
-    fun clearPendingApproval() {
-        pendingApproval = null
-        changed()
-    }
 
-    fun ping() {
-        if (state != SessionState.READY) {
-            status = "还没连上，心跳测不了。"
-            changed()
-            return
-        }
-        pinging = true
-        lastRttMs = null
-        changed()
-        session.ping()
-    }
 
     /**
      * 连接这台设备。
@@ -824,11 +659,6 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      * [pinOverride] 用于「断开后重新连接」：设备对象还是原来那条，
      * 但连接码已经换过一轮了，必须用用户这次填的那个。
      */
-    fun connect(pinOverride: String? = null) {
-        status = "连接中 ${device.host}:${device.port} …"
-        changed()
-        session.connect(device.host, device.port, pinOverride ?: device.pin)
-    }
 
     /** 用户主动断开某台设备。 */
     fun disconnect() = session.close()
