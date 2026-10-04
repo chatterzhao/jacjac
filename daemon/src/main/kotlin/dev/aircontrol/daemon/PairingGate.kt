@@ -248,16 +248,21 @@ class PairingGate(
             // ⇒ 改成【一处显式开关】✓：`daemon/build.gradle.kts` 给**所有**测试 JVM 设
             //   `-Daircontrol.testMode=true` ✓；要真起窗口的用例自己把它清掉 ✓
             //   （`PairingGateTest` 就是专门测那条路的 ✓）。
+            // ⚠️⚠️ **只关掉"抬窗口"那一步** ✗✓（2026-10-03 ✓）——
+            //   我第一版在这里 `return` **太早** ✗：把下面写 `connect.txt` 那段也带走了 ✓
+            //   ⇒ 当场弄红两条用例 ✓：
+            //     · `PairingGateJoinTest`「…并把"怎么同意"写进 connect.txt()」
+            //       ⇒ `NoSuchFileException: …/connect.txt` ✓
+            //     · `SessionPanelClickTest`「点「结束」——用户同意才真的结束()」✓
+            //   ⇒ 教训：**"跳过一段"要精确到那一段** ✗，别顺手带走后面的 ✓。
             val testMode = System.getProperty("aircontrol.testMode") == "true"
             if (testMode) {
-                // 测试里：文件信令【已经写好了】✓（上面那段 ✓）⇒ 用例直接点它 ✓，
-                // 一个窗口都不冒出来 ✓✓。要测"真起窗口"的用例请自行清掉 testMode ✓。
-                return
+                println("[daemon] （测试模式：不抬窗口 ✓，只写文件信令 ✓）")
             }
             val raised = runCatching {
                 dev.aircontrol.daemon.desktop.AdminWindow.raiseExistingIfAny(home)
             }.getOrNull()
-            if (raised == null || raised == dev.aircontrol.daemon.desktop.AdminWindow.Existing.NONE) {
+            if (!testMode && (raised == null || raised == dev.aircontrol.daemon.desktop.AdminWindow.Existing.NONE)) {
                 // ⚠️⚠️ **抬不到就【起来一个】✗✓**（2026-10-01 加 ✓）——
                 // 以前这里就到此为止了 ✓，于是"没有窗口"的场合**只能靠人去翻日志** ✗，
                 // 那正是旧 `JDialog` 当初存在的理由 ✓（而它拿不到焦点 ✗）。
