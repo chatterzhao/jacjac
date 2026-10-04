@@ -87,4 +87,23 @@ object AnsiPalette {
     fun red(rgb: Int): Int = (rgb shr 16) and 0xFF
     fun green(rgb: Int): Int = (rgb shr 8) and 0xFF
     fun blue(rgb: Int): Int = rgb and 0xFF
+    /**
+     * **索引 ⇒ 最终颜色** ✓✓ —— 查不出来的（★ `256` ／ `257` ／ 越界 ✓）
+     * 【交给调用方】✗。
+     *
+     * ## 为什么要这一层 ✗✓（2026-10-05 加 ✓）
+     *
+     * 视图侧原来有 22 行 `colorOf` ✗ —— 而它【前两段【就是 [rgb] 本身 ✗；
+     * 只有【最后一段（★ 256/257 问主题默认色 ✓）是【它自己的事 ✓。
+     * ★ 把它收成这一行之后 ✗】**：
+     *   · 视图侧【少一段 ✗；★ 而【这段【现在【可以在 `commonTest` 里【被测 ✓。
+     *
+     * ★【**默认色【故意【不当参数传进来】✗**】—— 因为"默认色"两端本来就不同 ✓
+     *（iOS 是浅灰 ✓、Android 跟 Termux 主题 ✓），那是【调用方的知识 ✗，不是调色板的 ✓。
+     *
+     * @param index 调色板索引（★ 含真彩与 256/257 ✓）
+     * @param defaultOf 查不出来时怎么办（★ 调用方决定 ✓）
+     */
+    fun resolve(index: Int, defaultOf: (Int) -> Int): Int = rgb(index) ?: defaultOf(index)
+
 }

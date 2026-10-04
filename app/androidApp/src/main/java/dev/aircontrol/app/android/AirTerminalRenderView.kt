@@ -533,34 +533,14 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     }
 
     /**
-     * `decodeForeColor/decodeBackColor` 的返回值有两种可能：
-     * - **调色板索引**：0..NUM_INDEXED_COLORS-1，要去查表；
-     * - **真彩色**：`0xff000000 | rgb`，作为 Int 是负数，直接用。
+     * **调色板索引 ⇒ 最终颜色** ✓✓。
      *
-     * （TRUECOLOR 标志位在 TextStyle 里是 private，所以按取值范围区分。）
+     * ★ 查表的部分【已经收进 `AnsiPalette.resolve` ✗】（★ 那【可以在 `commonTest` 里被测 ✓）；
+     *   这里只负责【它自己的那一半 ✗：**`256` ／ `257` 与越界值【问 Termux 要默认色** ✓
+     *   （★ 默认色本来就该跟主题走 ✓，而那是【终端库的知识 ✗，不是调色板的 ✓）。
      */
-    private fun colorOf(value: Int): Int {
-        // 真彩（`0xff000000 | rgb` ⇒ 作为 Int 是负数）⇒ 直接用 ✓
-        if (value !in 0 until TextStyle.NUM_INDEXED_COLORS) return value
-
-        // ⚠️⚠️ **0..255 是 ANSI 索引 ⇒ 查【共有层】那张表** ✗✓（2026-09-30 改 ✓）
-        //
-        // ## 为什么改 ✗✓
-        //
-        // 原来这里查的是 **Termux 的主题**（`TerminalColors.COLOR_SCHEME.mDefaultColors` ✓）——
-        // 而 iOS 那边查的是**另一张表** ✗ ⇒ **同一段 256 色输出、两端颜色不一样** ✓✓
-        //（这正是本轮"把能共有的收进共有层"要解决的那一类 ✓）。
-        // ⇒ 现在两端都查 `AnsiPalette` ✓（它 `0..15` 用的是 iOS 一直在用的那套 ✓、
-        //   `16..231` 是 xterm 标准的 6×6×6 立方 ✓、`232..255` 是标准灰阶 ✓，有 6 条单测钉着 ✓）。
-        //
-        // ⚠️ **只改"索引怎么变成颜色"这一步** ✗✓ —— 终端的解析/屏幕模型**仍然**是 Termux 的 ✓
-        //（那条路是 vendored 的完整模拟器 ✓，重写它是另一笔大账 ✓，见 `docs/architecture.md` ✓）。
-        AnsiPalette.rgb(value)?.let { return it }
-
-        // 256/257 是 Termux 的**特殊索引**（默认前景/背景 ✓）—— 它们**不是 ANSI 颜色** ✗，
-        // 所以仍然问 Termux ✓（默认色本来就该跟主题走 ✓）。
-        return TerminalColors.COLOR_SCHEME.mDefaultColors.getOrElse(value) { value }
-    }
+    private fun colorOf(value: Int): Int =
+        AnsiPalette.resolve(value) { TerminalColors.COLOR_SCHEME.mDefaultColors.getOrElse(it) { value } }
 
     // ---- 输入 ----
 
