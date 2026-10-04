@@ -50,6 +50,11 @@ import javax.swing.JPanel
  * 那个会话里**可能正跑着活儿** ✓ ⇒ **必须问一句** ✓（[confirmKill] ✓），
  * **不能点了就杀** ✗。这条不是客气 ✓，是 `killSession` 的 KDoc 里写死的前提 ✓。
  */
+// ⚠️⚠️ **这里的弹框全走 [Dialogs]** ✗✓（2026-10-03 改 ✓✓）——
+//   实测（截图拍到 ✓）：跑测试时 `new-session` 失败 ⇒ 这里弹【真 JOptionPane】✗
+//   ⇒ **模态阻塞 EDT** ⇒ 那个测试 JVM【永远不退出】✗（实测挂了 30 分 36 秒 ✓），
+//   而且**一直占着屏幕上那个框** ✗（用户原话："达到目的要合理收尾，不然就卡着了"✓）。
+//   ⇒ 交给 [Dialogs]：测试模式下只打日志 ✓，不弹 ✓ ⇒ 收得掉 ✓。
 internal class SessionPanel(
     private val home: java.nio.file.Path,
     /** 动作做完之后叫一声 ✓ —— 外面拿它去刷整页 ✓（默认什么都不做 ✓，单测里用得上 ✓）。 */
@@ -238,7 +243,7 @@ internal class SessionPanel(
     private fun createSession() {
         val name = runCatching { tmux.createSession(name = null) }.getOrNull()
         if (name == null) {
-            JOptionPane.showMessageDialog(
+            Dialogs.message(
                 component, "没能建出新会话 ✗\n\n（tmux 不可用，或者 `new-session` 失败了 ✓）",
                 "新建会话", JOptionPane.WARNING_MESSAGE,
             )
@@ -251,7 +256,7 @@ internal class SessionPanel(
     private fun reopen(info: SessionInfo) {
         val name = runCatching { tmux.createSession(info.name) }.getOrNull()
         if (name == null) {
-            JOptionPane.showMessageDialog(
+            Dialogs.message(
                 component, "没能重开会话「${info.name}」✗", "重开会话", JOptionPane.WARNING_MESSAGE,
             )
         }
@@ -284,7 +289,7 @@ internal class SessionPanel(
             runCatching { registry.forget(name) }
             println("[admin] 结束了终端会话「$name」✓")
         } else {
-            JOptionPane.showMessageDialog(
+            Dialogs.message(
                 component, "没能结束「$name」✗（它可能本来就不在了 ✓）", "结束会话", JOptionPane.WARNING_MESSAGE,
             )
         }
@@ -300,7 +305,7 @@ internal class SessionPanel(
     private fun enter(name: String) {
         val os = System.getProperty("os.name").orEmpty().lowercase()
         if (!os.contains("mac")) {
-            JOptionPane.showMessageDialog(
+            Dialogs.message(
                 component,
                 "这个平台还没有「在系统终端里打开」的实现 ✗\n\n" +
                     "你可以自己跑一句 ✓：\n    tmux attach -t $name",
@@ -321,7 +326,7 @@ internal class SessionPanel(
             ).start().waitFor() == 0
         }.getOrDefault(false)
         if (!ok) {
-            JOptionPane.showMessageDialog(
+            Dialogs.message(
                 component, "没能打开系统终端 ✗\n\n你可以自己跑一句 ✓：\n    tmux attach -t $name",
                 "进去", JOptionPane.WARNING_MESSAGE,
             )
