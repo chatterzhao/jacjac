@@ -470,14 +470,6 @@ class DaemonServer(
 
 
     /** 定长比较，避免用 `==` 泄漏前缀信息。 */
-    private fun constantTimeEquals(a: String, b: String): Boolean {
-        val x = a.toByteArray()
-        val y = b.toByteArray()
-        if (x.size != y.size) return false
-        var diff = 0
-        for (i in x.indices) diff = diff or (x[i].toInt() xor y[i].toInt())
-        return diff == 0
-    }
 
     /**
      * 所有在线Client客户端。
@@ -556,12 +548,6 @@ class DaemonServer(
      *
      * @param deviceId 传 null 表示"这次不更新设备 id" ✓（有的路径进来时它已经写过了 ✓）。
      */
-    private fun markAuthed(sess: WebSocketSession, deviceId: String?, cred: CredKind) {
-        if (!deviceId.isNullOrBlank()) sessionDevices[sess] = deviceId
-        sessionCred[sess] = cred
-        connectedSince[sess] = System.currentTimeMillis() / 1000
-        writeLiveDevices()
-    }
 
 
     /**
