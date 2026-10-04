@@ -57,9 +57,34 @@ def open_members(path: str, cls: str, names: list[str], verbose: bool = True) ->
             scope = "class"
         if verbose and scope == "file":
             print(f"     · {nm} 在【文件级】✓（第 {hit+1} 行 ✓）")
+        # ★★★ 【`private` 也可能在【下一行】✗✓】（2026-10-05 修 ✓ —— 被 `DeviceSession` 逮到 ✓）
+        #   ★ 形状 ✓：
+        #       `    var lastRttMs: Long? = null`      ← ★ 属性本身是 public ✗
+        #       `        private set`                  ← ★【而 setter 是 private ✗✓】
+        #   ⇒ 报错是 `Cannot access 'lastRttMs': it is private` ✗ ——
+        #     ★【它说的是【setter ✗】，不是属性 ✓】✓
+        #   ⇒ ★ 而上一版只查【本行】有没有 `private ` ✗ ⇒ 走 `else` 报"已可见" ✓
+        #     ⇒ ★【等于【静默地什么都没做】✗✓】（★ 又是那一族 ✓）
+        opened = False
         if "private " in L[hit]:
             ind = L[hit][:len(L[hit]) - len(L[hit].lstrip())]
             L[hit] = ind + L[hit].strip().replace("private ", "internal ", 1)
+            opened = True
+        else:
+            # ★ 往下看【紧邻的访问器行】✓（★ `private set` ／ `private get` ✓）
+            k = hit + 1
+            while k < len(L) and k <= hit + 2:
+                s = L[k].strip()
+                if s.startswith(("private set", "private get")):
+                    L[k] = L[k].replace("private ", "internal ", 1)
+                    opened = True
+                    if verbose:
+                        print(f"     · {nm} 的【访问器】⇒ internal ✓（第 {k+1} 行 ✓）")
+                    break
+                if s and not s.startswith(("set", "get", "//", "*")):
+                    break          # ★ 不是访问器 ⇒ 停 ✓
+                k += 1
+        if opened:
             done.append(nm)
         else:
             done.append(nm + "(已可见)")
@@ -199,7 +224,13 @@ if __name__ == "__main__":
     #   （2026-10-05 修 ✓ —— 上一版取"最后一个标识符"✗ ⇒ 取成了【类型】HostInput／Long ✓）
     names = set(re.findall(r"Unresolved reference '([A-Za-z_]\w*)'", log))
     # ★ 还要认 `suspend fun` 前缀 ✗✓（2026-10-05 补 ✓，被 `pushAcpWire` 逮到 ✓）
+    # ★★★ 名字提取要【认两种形状】✗✓（2026-10-05 修 ✓ —— 被 `DeviceSession` 的 `private set` 逮到 ✓）
+    #   ① `Cannot access 'val x'`          ← ★ 成员本身是 private ✓
+    #   ② ★【`Cannot access 'x': it is private`】✗✓ ← ★【而它说的是【setter ✗】】（`private set` ✓）
+    #   ★ 上一版只认 ① ✗ ⇒ 而真实报错是 ② ✓ ⇒ ★【一个名字都提不出来 ✗】
+    #     ⇒ ★【于是它报"放开 0 个"✗，等于【静默地什么都没做】✓✓】（★ 又是那一族 ✓）
     names |= set(re.findall(r"Cannot access '(?:suspend )?(?:val|var|fun|class|object)\s+(?:[\w<>,.* ]+\.)?([A-Za-z_]\w*)", log))
+    names |= set(re.findall(r"Cannot access '([A-Za-z_]\w*)':\s*it is private", log))
     names |= set(re.findall(r"Cannot access '(?:suspend )?(?:val|var|fun)\s+[\w<>,.* ]*\.([A-Za-z_]\w*)", log))
     names = sorted(names)
     # ★ 顺序要紧 ✗✓：先把类名设好（下面拼 import 要用 ✓），再补嵌套类型 import ✓
