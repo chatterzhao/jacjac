@@ -8353,6 +8353,25 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             // ⚠️ 提示行是**固定**的，要从可滚高度里扣掉 —— 否则重演上面那条"最底下滚不到"的老坑。
             // （没消息时扣 0 ✓ → 布局与从前**完全一致** ✓，坐标不会白量 ✓）
             attr {
+                // ⚠️⚠️ **宽度必须显式给** ✗✓（2026-10-04 加 ✓，由【真机上量出来】的溢出逼出来 ✓）
+                //
+                // ## 症状（Android 真机 OPPO PKA110 ✓ 实测 ✓）
+                //
+                // 抽屉面板是 `size(DRAWER_WIDTH(=240dp), …)` ✓，
+                // 而里面「打开相机扫码」那个绿按钮**画到了屏幕最右边** ✗：
+                // ```
+                //   量出来：绿区 x 54 ~ 1079（图宽 1080）⇒ 右边距 【0px】✗
+                //   240dp = 810px ⇒ 它本该在 ~750px 就结束 ✓
+                //   ⇒ 文字被挤到屏幕外，只看得到第一个字「打」✗
+                // ```
+                // **同一段说明文字也在右边被切** ✓ ⇒ 是**整块内容**没被约束 ✓，不是按钮自己的毛病 ✓。
+                //
+                // ## 为什么只设 height 不够 ✗
+                //
+                // 这个 Scroller 原来**只给了高度** ✓（那段注释解释得很清楚：不能用 `flex(1f)` ✓）。
+                // 但**没有宽度** ⇒ 它按"可用的横向空间"摊开 ✗ ⇒ 撑破了 240dp 的面板 ✓。
+                // ⇒ 照它 height 的写法补一个 width ✓（同一个算式风格 ✓，最小改动 ✓）。
+                width(DRAWER_WIDTH - DRAWER_PAD * 2)
                 height(
                     pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H -
                         if (ctx.notice.isNotEmpty()) SETTINGS_STATUS_H + 6f else 0f,
