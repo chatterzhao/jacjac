@@ -56,7 +56,27 @@ fail=0
 checked=0
 
 # 它依赖的源码最后一次改动是什么时候（Unix 秒 ✓）
-src_ts="$(git log -1 --format=%ct -- app daemon client core term 2>/dev/null || echo 0)"
+# ⚠️⚠️ **测试源码不算"要重打交付物"的源码** ✗✓（2026-10-03 修 ✓，由一次真实的红驱动 ✓）
+#
+# ## 为什么 ✗
+#
+# 原来这里数的是 `app daemon client core term` 的**最后一次提交** ✓ ——
+# 于是一笔**只改测试**的提交 ✓（`fix(test): …SessionPanelClickTest.kt` ✓），
+# 会把 `build/release-ios/*.xcarchive` 判成"过期" ✗✓ ——
+# 而**测试根本进不了那个归档** ✓ ⇒ 判据要求了一件**没必要做的事** ✓。
+#
+# ## 实测（修之前 ✓）
+#
+# ```
+#   闸门取的          => 4eb8640d 10-03 20:33  fix(test): …      ✗ 测试提交
+#   排除测试后        => 5f3c95db 10-03 19:35  release(0.2.7)…   ✓ 真正的版本提交
+#   归档 mtime        => 10-03 19:43                             ✓ 不旧 ✓
+# ```
+# ⇒ **归档本来就是新鲜的** ✓，红是**判据过宽**造成的 ✓。
+#
+# ⚠️ 但**只排除测试** ✗✓：`src/test/` 之外一个文件都不放过 ✓ ——
+#    交付物该拦的（改了实现却忘了重打 ✓）**照样拦** ✓。
+src_ts="$(git log -1 --format=%ct -- app daemon client core term ':(exclude)*/src/test/*' 2>/dev/null || echo 0)"
 if [ "${src_ts:-0}" = "0" ]; then
     echo "  ⏭  跳过：拿不到源码的提交时间（可能不是 git 仓库 ✓）"
     exit 0
