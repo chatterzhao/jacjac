@@ -175,14 +175,74 @@ item 3 above using only the 6-digit code shown by the Server service.
 
 | # | 事项 | 状态 |
 |---|---|---|
-| 1 | **真机录屏**（从启动 App 开始、走完典型流程 ✓） | ✗ **未产出** |
-| 2 | 版本号升到 **0.2.7**（`scripts/bump-version.sh 0.2.7` ✓） | ✗ 未做 |
-| 3 | 重打 iOS 归档 ＋ macOS `.pkg` 并上传 ✓ | ✗ 未做 |
-| 4 | 把上面正文贴进 **App Review Information 的 Notes** ✓ | ✗ 未做 |
-| 5 | Resolution Center **回复** ✓ | ✗ 未做 |
-| 6 | 重新提交审核 ✓ | ✗ 未做 |
+| 1 | **真机录屏**（从启动 App 开始、走完典型流程 ✓） | ✗ **未产出**（**卡在这** ✗ —— 没有真机连着 ✓） |
+| 2 | 版本号升到 **0.2.7** | ✅ 三处一致 ✓ ＋ iOS 构建号 2→3 ✓ |
+| 3 | 重打 iOS 归档 ＋ macOS `.pkg` 并上传 | ✅ iOS build 3 ✓ ／ macOS build **11** ✓（都 `VALID` ✓） |
+| 4 | 上面正文贴进 **App Review Information 的 Notes** | ✅ 两边都写了（3873/4000 字符 ✓） |
+| 5 | Resolution Center **回复** | ✗ 未做（**要 web session** ✗ —— 见下 ✓） |
+| 6 | 重新提交审核 | ✗ 未做（等 1、5 ✓） |
+| 7 | **macOS 截图**（Apple 要 3–10 张 ✗，原本只有 1 张 ✗） | ✅ **1 → 4 张** ✓（见附录 ✓） |
+
+## ⚠️ 第 5 项为什么没做 ✗
+
+Apple 要求「**Reply in App Store Connect**」✓，而 Resolution Center 的回复
+**只能走 web session** ✗ —— `asc` 的公开 API 给不了 ✓，
+`asc web auth login` 又要**交互式**输入密码 + 双重验证码 ✓（我拿不到，也不该拿 ✓）。
+⇒ 这一项要么你在浏览器里回，要么先跑一次 `asc web auth login`（密码只进你的终端 ✓）。
 
 ⚠️ **录屏那条是硬要求** ✗✓：Apple 明写 "captured on a **physical device**, running the **latest operating system**" ✓。
 - macOS：那台 Mac **就是** physical device ✓ ⇒ 录一段「启动 Server服务端 → 手机上连上 → 看到屏幕 → 进终端」✓
 - iOS：需要**真 iPhone** ✓（模拟器录屏**不算** ✗）
 
+---
+
+# 附：macOS 截图怎么拍、怎么传（2026-10-03 实测走通 ✓）
+
+## 起因
+
+`asc validate` 之外还有一条**不报**但会挡提交的：macOS 那栏**只有 1 张**截图 ✗
+（Apple 要 **3–10 张** ✓；iOS 那边早就有 8 张 ✓）。
+而 ASC 页面上写的是「**1/10 张截屏**」✓ —— ★ 这个数**只有打开网页才看得到** ✗，
+`asc validate` **不会**替你数 ✓。
+
+## 拍（三个真踩过的坑 ✓）
+
+```
+① 用打包产物跑起来，别用 dev 构建 ✓
+   build/release/AirControl.app/Contents/MacOS/AirControl admin --home ~/.aircontrol
+   （直接 `open *.app` 只起 service ＋ 浮窗 ✗，**管理窗口不会开** ✗）
+
+② ★ 点页签之前**必须 `bring_to_front`** ✗✓
+   实测：同一坐标 (693,333) 直接点 ⇒ **没反应** ✗；
+         先 bring_to_front 再点 ⇒ **切过去了** ✓。
+   （MAS 沙箱版的窗口，合成点击要它在前台 ✓ —— 这条值得记住 ✓。）
+
+③ 抓窗口用 `screencapture -l <window_id>` ✓（不用算屏幕坐标 ✓）
+   window_id 从无障碍树拿：`get_accessibility_tree` ⇒ "AirControl (pid …) [window_id: N]" ✓
+```
+
+## ★ 判据别用错（**我栽过一次** ✗✓）
+
+第一次我用 `cmp` 比两张截图「变了没有」✓ ⇒ **说变了** ✗ ——
+而变的只是「已运行 1 分 3 秒」→「1 分 47 秒」✓，**页签根本没切** ✗✓。
+
+⇒ 正确的判据落在**页签那一行**上 ✓：三个页签中心点的**像素亮度**，
+选中的那个是白（≈255 ✓）、未选中是浅灰（≈226 ✓）——
+一眼看出"现在是哪个页签" ✓（本仓那条：**判据要落在你真改的那一处** ✓）。
+
+## 传（三个参数坑 ✓）
+
+```
+asc screenshots upload --app <ID> --version 0.2.7 --platform MAC_OS \
+    --path <目录> --device-type APP_DESKTOP
+```
+- ⚠️ `--platform` **默认是 IOS** ✗ ⇒ 传 macOS 必须显式写 `MAC_OS` ✓
+- ⚠️ `--confirm` **只在配 `--replace` 时有效** ✗ ⇒ 单独传就是用法错（EXIT=2 ✓）
+- ⚠️ `--path` 指的目录里**必须有语言子目录** ✗✓：`<path>/zh-Hans/*.png` ✓
+  （平铺会报 `no locale directories found` ✗）
+
+**尺寸**：macOS 用 **2560×1600** ✓（`asc screenshots validate` 报 `status: ok` ✓）。
+窗口图 1416×1230 等比缩到高 1400 ✓，居中贴到 2560×1600 画布（底色取窗口自身的浅灰 ✓）。
+
+**结果**：`{"total":3,"uploaded":3,[… "state":"COMPLETE"]}` ✓
+⇒ 集合里 **4 张** ✓（含原有那张 ✓）。
