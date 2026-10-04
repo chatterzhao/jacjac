@@ -22,8 +22,27 @@ DOC="docs/known-test-reds.md"
 [ -f "$DOC" ] || { echo "❌ 找不到 $DOC"; exit 2; }
 
 # ① 所有失败用例（排除 Task/FAILURE 那些行 ✓）
+# ★★ 先确认【这份日志里到底有没有测试结果】✗✓（2026-10-05 加 ✓，第三次撞同一件事 ✓）
+#
+# ## 为什么 ✗✓
+#   `check-all.sh` 的日志【是摘要】✗ —— 它只写 `❌ <步骤名>` ＋「有 N 项不过」✓，
+#   ★【里面没有失败用例名】✗✓。
+#   于是这个脚本会走到"没有 FAILED 行"⇒ ★ 报【"✅ 没有失败的用例"】✗✓ ——
+#   ★ 而真相是【它拿到的输入根本不含测试结果】✓✓。
+#   ⇒ ★ 这和第 166 轮（锁屏截图 ⇒ 一张黑图 ✓）、第 180 轮（没有 import 锚点 ⇒ 静默跳过 ✓）
+#     是【同一族】✗：★【判据拿不到它要的输入时，不该说"没事"，该说"我判不了"】✓✓。
+if ! grep -aq 'tests completed' "$LOG"; then
+    echo "❌ ★ 这份日志里没有测试结果 ✗ —— ★【我判不了】✓"
+    echo "     它看起来是【满闸的摘要日志】✓（只有步骤名与"有 N 项不过"✓）。"
+    echo "   ⇒ ★ 请给我【gradle 的原始输出】✓："
+    echo "        (cd app 2>/dev/null; ./gradlew :daemon:test --console=plain) > /tmp/dt.log 2>&1"
+    echo "        bash $0 /tmp/dt.log"
+    exit 2
+fi
+
 FAILED=$(grep -aE 'FAILED$' "$LOG" | grep -vE '^> Task|^FAILURE|Execution failed|^BUILD FAILED' | sed 's/[[:space:]]*$//' | sort -u)
 if [ -z "$FAILED" ]; then
+    # ★ 有 `tests completed` 且没有 FAILED ⇒ ★ 这才是真的"没有失败"✓
     echo "✅ 没有失败的用例 ✓"
     exit 0
 fi
