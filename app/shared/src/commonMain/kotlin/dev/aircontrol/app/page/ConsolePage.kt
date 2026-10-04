@@ -1465,6 +1465,14 @@ internal class ConsoleCtx(
     var settingsOpen by observable(false)
 
     /**
+     * 「关于」子页是否打开。
+     *
+     * ⚠️ **设置页本身不关** ✗✓ —— 返回时它还在原处（滚动位置也不动 ✓），
+     * 这和「设置」自己盖住主页面是【同一个做法】✓：**只叠一层，不拆下面那层** ✓。
+     */
+    var settingsAboutOpen by observable(false)
+
+    /**
      * 当前选的连接方式（[MODE_QR] / [MODE_IP]）。
      *
      * 两种方式是**并列**的，不是"一个主表单 + 一个附带的粘贴框"——
@@ -1921,6 +1929,13 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
             settingsMoreSection(ctx)
 
+        }
+
+        // ⚠️ **「关于」子页叠在最上面** ✗✓（2026-10-05 加 ✓，用户点名 ✓）：
+        //   ★ 写在【最后】⇒ 盖住设置页 ✓ —— 和 `settingsOverlay` 自己盖住主页面【同一个做法】✓。
+        //   ★ 而设置页【不消失】✓（`settingsOpen` 不动 ✓）⇒ 返回时它还在原处 ✓。
+        vif({ ctx.settingsAboutOpen }) {
+            aboutSubPage(ctx, pageWidth, pageHeight)
         }
     }
 }

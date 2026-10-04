@@ -158,24 +158,34 @@ internal fun ViewContainer<*, *>.settingsMoreSection(ctx: ConsoleCtx) {
     // 「关于」只回答一个问题：**这是个什么应用。**
     // 版本号在版本区、下载地址在版本区、数据怎么走在安全区——
     // 关于里再堆一遍，用户就得在三处看到同样的信息，反而记不住。
-    sectionTitle("关于")
-    Text {
+    // ⚠️ **「关于」改成一行【可点开子页】的入口** ✗✓（2026-10-05 改 ✓，用户点名 ✓）：
+    //   原话：「设置页面一个标题，右侧一个 〉 图标，打开新页面，这才标准」✓
+    //   ★ 所以这里【只留一行入口】✗ —— 内容【搬进了】`aboutSubPage`（SettingsSections.kt ✓），
+    //   ★ 不是复制 ✗（那一段注释说过："关于里再堆一遍，用户就得在三处看到同样的信息"✓）。
+    //   ⚠️ ★ 热区【只限这一行】✗ —— 别整块挂 click ✓
+    //     （`settingsTitleBar` 那段注释里为这个踩过：点标题或空白也会触发 ✓）。
+    //   ⚠️ ★ 仓库里【没有现成的箭头图标】✗ ⇒ 用文字「〉」最省 ✓。
+    View {
         attr {
-            // 「关于」只回答一个问题：这是个什么应用。
-            // 一句话说完——版本、下载地址、数据怎么走都在各自的区里，
-            // 这里再堆一遍，用户就得在三处看到同样的信息。
-            text("AirControl：把手机变成你电脑的屏幕和键盘，让 AI 在你的机器上干活。")
-            fontSize(12f)
-            color(Ds.Color2.textDim)
-            marginTop(4f)
+            flexDirectionRow()
+            alignItemsCenter()
+            marginTop(18f)
         }
-    }
-    Text {
-        attr {
-            text("手机看画面、发指令；真正的活在Server服务端那台机器上跑。")
-            fontSize(11f)
-            color(Ds.Color2.textDim)
-            marginTop(3f)
+        event { click { ctx.settingsAboutOpen = true } }
+        Text {
+            attr {
+                text("关于")
+                fontSize(Ds.Type.title)
+                color(Ds.Color2.text)
+                flex(1f)
+            }
+        }
+        Text {
+            attr {
+                text("〉")
+                fontSize(Ds.Type.title)
+                color(Ds.Color2.textDim)
+            }
         }
     }
     // ⚠️ **版本号放在页面【最底】** ✗✓（2026-10-04 加 ✓，用户点名 ✓）：
