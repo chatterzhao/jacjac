@@ -11,6 +11,9 @@ import dev.aircontrol.daemon.protocol.AirMessage
 import dev.aircontrol.daemon.protocol.ApprovalRequest
 import dev.aircontrol.daemon.protocol.encodeMessage
 import io.ktor.websocket.Frame
+import dev.aircontrol.daemon.agent.acp.AcpTranscriptEntry
+import dev.aircontrol.daemon.protocol.AcpEvent
+import dev.aircontrol.daemon.agent.acp.AcpClientState
 
 
 internal suspend fun DaemonServer.pushToClient(message: AirMessage): Boolean {
@@ -65,4 +68,29 @@ internal suspend fun DaemonServer.bridgeAcpApproval(approval: AcpApproval): Bool
             ),
         )
     }
+}
+
+
+internal suspend fun DaemonServer.pushAcpEvent(entry: AcpTranscriptEntry) {
+    // 只打前若干条：事件是"边来边推"的，全打会把日志刷掉，
+    // 但**一条都不打**的话现场只能靠猜（这次就是这么卡住的）
+    if (acpEventLogCount < ACP_EVENT_LOG_LIMIT) {
+        acpEventLogCount++
+        println("[daemon] ACP 事件 ${entry.kind}：${entry.text?.take(60) ?: ""}")
+    }
+    pushToClient(entry.toWire())
+}
+
+
+internal suspend fun DaemonServer.pushAcpWire(event: AcpEvent) {
+    if (acpEventLogCount < ACP_EVENT_LOG_LIMIT) {
+        acpEventLogCount++
+        println("[daemon] 结构化事件 ${event.kind}：${event.text?.take(60) ?: ""}")
+    }
+    pushToClient(event)
+}
+
+
+internal suspend fun DaemonServer.pushAcpState(state: AcpClientState) {
+    pushToClient(state.toWire())
 }
