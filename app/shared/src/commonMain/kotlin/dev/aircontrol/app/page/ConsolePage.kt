@@ -529,262 +529,13 @@ internal class ConsolePage : Pager() {
 
                 compatNoteBar(ctx)
 
-                // ══ 已连接：每台一行「已连接 ip:port:PIN」+ 重连/断开 ══
-                //
-                // 连上之后**不再摆输入框**——那些是一次性配置，长期占着首屏没意义。
-                // 要再连一台就点「新建连接」，它把设置页打开。
-                // 连接历史 + 「+ 新建连接」——**全页面只有这一处**，
-                // 而且**只在未连接时出现**（连上后整块让给终端）
-                vif({ !ctx.connected && (ctx.connHistory.isNotEmpty() || ctx.devices.isNotEmpty()) }) {
-                    View {
-                        attr { marginTop(10f) }
-                        // 「连接历史」而不是「已连接」：这里列的是**你连过的每一台**
-                        // 以及它现在的状态，不只是当前通着的那台——
-                        // 断了的、失败的同样要看得到（否则用户不知道刚才那次怎么了）。
-                        Text {
-                            attr { text("连接历史"); fontSize(11f); color(Ds.Color2.link) }
-                        }
-                        // ⚠️ **放在这里，不是放在"连接中"那张大卡片里** ✗。
-                        //
-                        // 第一版我加在大卡片上 ✓，可**断线时用户根本看不到那张卡片** ✗ ——
-                        // 他看到的是**这一屏**（连接历史 + 每台机器的状态）✓。
-                        // 实测：杀Server服务端 30 秒后，界面上只有「连接中」两个字 ✓。
-                        //
-                        // 连不上有两类常见原因，**别说成一种** ✗：
-                        //   ① Server服务端没在跑（它可能是个后台服务，也可能是终端里前台跑着的）
-                        //   ② 它在跑，但**不认识这个设备**了（换过实例目录 / 换过连接码 / 码过期）
-                        // 原来这里只说了①，而且断言"它是个命令行程序，关掉窗口就退了" ✗ ——
-                        // 用户 2026-09-28 指出这句不对（后台装的Server服务端关窗口根本不停）。
-                        // 所以改成两件都提，并且**不下断言**。
-                        vif({ ctx.connectSlow }) {
-                            Text {
-                                attr {
-                                    text("还在连？先看电脑 —— 如果 Server服务端那边弹了「同意连接」，点一下「同意」才会通（不理它，约 1 分钟后自动拒绝）。" +
-                                        "\n\n还不行再看两件事：Server服务端还在那台机器上跑着吗；以及它是不是不认识这个设备了（那样得重新输入一次连接码）。")
-                                    fontSize(11f)
-                                    color(Ds.Color2.textFaint)
-                                    marginTop(6f)
-                                }
-                            }
-                        }
-                        vfor({ ctx.connHistory }) { entry -> connectionStatusRow(entry, ctx) }
-                        // 历史里没有、但当前又连着的（比如刚用深链连上还没记档）补上
-                        vfor({ ctx.devices }) { device ->
-                            // ⚠️ `vfor` 体内必须**恰好一个非条件子节点**——
-                            // 直接套 `vif` 会在运行时抛
-                            // 「vfor creator闭包内子孩子必须为非条件指令」（实测崩过）。
-                            // 外面包一层普通 View 就合规了，里面的 `vif` 决定画不画。
-                            View {
-                                // 历史里已经有的就不再画一遍（同一个 key 只出现一次）
-                                vif({ ctx.connHistory.none { it.key == device.device.id } }) {
-                                    connectedDeviceRow(device, ctx)
-                                }
-                            }
-                        }
-                        View {
-                            attr { marginTop(8f) }
-                            actionButton("+ 新建连接", Ds.Color2.successFill) { ctx.startNewConnection() }
-                        }
-                    }
-                }
+                disconnectedWithHistory(ctx)
 
-                // ══ 未连接：连接历史占首屏 ══
-                //
-                // **只在未连接时占首位**。连上之后用户要的是终端——
-                // 那才是这个应用存在的理由；历史这时是低频信息，
-                // 它在抽屉里另有一份（"设备"列表），首屏不该被它吃掉三分之一。
-                //
-                // 这是层次问题，不是"哪个更好看"：一屏只能有一个主角。
-                vif({ !ctx.connected }) {
-                    // ── 首次使用：给一条**能走的路**，不是一句干提示 ──
-                    //
-                    // 没有历史 = 用户还没配过任何东西。这时候只写一句
-                    // "没有连接 Server服务端"，他会**找不到设置在哪**——
-                    // 对第一次打开这个应用的人来说，抽屉里那个齿轮根本不可见。
-                    //
-                    // 空状态的原则：**说明 + 一个直达下一步的入口**。
-                    // 光说明不给出路，等于把用户扔在原地。
-                    vif({ ctx.connHistory.isEmpty() && ctx.devices.isEmpty() }) {
-                        // ⚠️ 实测：这组内容原来只占屏幕顶部约 20%，下面 80% 是空的 ✗
-                        // ⇒ 看起来像"页面塌了"，而不是"一张有意的欢迎屏" ✓。
-                        // 修法：**竖着居中**（横向仍左对齐 —— 文案左对齐、按钮整行宽 ✓）。
-                        // 不新增任何文案：目的只有一个 —— 让人连上自己的电脑 ✓。
-                        View {
-                            attr { flex(1f); justifyContent(FlexJustifyContent.CENTER) }
-                        Text {
-                            attr {
-                                text("还没有任何连接配置")
-                                fontSize(Ds.Type.body)
-                                color(Ds.Color2.textDim)
-                                marginTop(Ds.Space.xl)
-                            }
-                        }
-                        Text {
-                            attr {
-                                text("首次使用需要先连上你的Server服务端（那台跑着 AI 的电脑）。")
-                                fontSize(Ds.Type.caption)
-                                color(Ds.Color2.textFaint)
-                                marginTop(Ds.Space.xs)
-                            }
-                        }
-                        View {
-                            attr { marginTop(Ds.Space.md) }
-                            // 一步到位：开设置 **并且展开「连接Server服务端」**。
-                            // 只开设置不展开的话，用户还要自己找到那个折叠区再点开——
-                            // 他此刻连"要有连接配置"这件事都还不知道。
-                            actionButton("去设置连接 →", Ds.Color2.action) { ctx.startNewConnection() }
-                        }
-                        }  // ← 关掉上面那层"竖向居中"容器
-                    }
-                    // 有记录但没连上时**不说"没有连接 Server服务端"**——
-                    // 上面明明列着一条失败的记录，这句话跟它自相矛盾（实测截图发现）。
-                    // 它只在"连记录都没有"以外的**真空状态**下出现。
-                    velseif({ ctx.connHistory.isEmpty() && ctx.devices.isEmpty() }) {
-                        Text {
-                            attr {
-                                text("没有连接 Server服务端")
-                                fontSize(Ds.Type.body)
-                                color(Ds.Color2.textDim)
-                                marginTop(Ds.Space.lg)
-                            }
-                        }
-                    }
-                }
+                disconnectedPane(ctx)
 
-                // 打开：这台机器上装了哪些 AI CLI；点一下就**新建一个会话**跑它。
-                //
-                // 为什么不叫「切换」（旧名）：旧语义是**替换当前那个** CLI，
-                // 一次只能有一个；而「打开」是**再开一个**、互不影响 ——
-                // 这才是「一机多智能体」。名字不对，用户就会以为新的会顶掉旧的。
-                // ── 折叠控制区 ──
-                //
-                // 连上之后天天用的是「终端 + 输入 + 虚拟键」，那些控制（打开智能体、
-                // 截图、心跳、断开、视图、布局）都是**偶发**操作。
-                // 常驻会把终端区挤掉一截——手机上每一行像素都是终端行数。
-                // 所以默认收起，由顶栏的「⋯」展开。
-                // ⚠️ 必须带 `connected`：断线后 agents 还在内存里，
-                // 只判 controlsOpen + agents.size 的话，这一行会**留在未连接的主界面上**
-                // （实测截图发现）——没有连接却摆着一排"打开 Claude Code"，点了也没用。
-                vif({ ctx.connected && ctx.controlsOpen && ctx.agents.size > 0 }) {
-                    // ⚠️ **分行摆，别指望一行放得下**（2026-09-23 实测踩到）：
-                    //
-                    // 原来就是一个 `flexDirectionRow` 的行，CLI 攒到 9 个之后**放不下**，
-                    // 它既不换行也不能滚 —— 右半边直接**够不到**：Codex 就在被裁掉的那半边里，
-                    // **手机上点不到它** ✗。那次是为了验 `@` 补全才发现的 ——
-                    // **功能做完了、入口却是死的**，只有照着用户的路走一遍才会露头。
-                    //
-                    // 用 `chunked` 手动分行（不依赖布局引擎的换行支持）：行数随 CLI 数量长，
-                    // 每个都在屏幕内、都点得到 ✓。
-                    for ((rowIndex, row) in ctx.agents.chunked(AGENTS_PER_ROW).withIndex()) {
-                        View {
-                            attr {
-                                flexDirectionRow()
-                                alignItemsCenter()
-                                marginTop(if (rowIndex == 0) 6f else 4f)
-                            }
-                            if (rowIndex == 0) {
-                                Text {
-                                    attr {
-                                        text("打开")
-                                        fontSize(12f)
-                                        color(Ds.Color2.link)
-                                        marginRight(6f)
-                                    }
-                                }
-                            }
-                            for (agent in row) {
-                                agentChip(agent, ctx)
-                            }
-                        }
-                    }
-                }
+                agentChipsRow(ctx)
 
-                // 待批准的请求：完整命令/diff 不截断——盲批等于安全漏洞
-                vif({ ctx.pendingApproval != null }) {
-                    View {
-                        attr {
-                            backgroundColor(Ds.Color2.tint(Ds.Color2.warning, 0.14f))
-                            borderRadius(6f)
-                            padding(10f)
-                            marginTop(8f)
-                        }
-                        Text {
-                            attr {
-                                // 「永久授权」要写在标题上，理由见下面按钮那段注释
-                                val forever = ctx.pendingApproval?.alwaysOnly == true
-                                text(
-                                    "智能体请求批准：${ctx.pendingApproval?.tool ?: ""}" +
-                                        if (forever) "（永久授权）" else "",
-                                )
-                                fontSize(13f)
-                                color(Color(0xFFFFC107))
-                            }
-                        }
-                        Scroller {
-                            attr {
-                                // ⚠️ 用 maxHeight 而不是 height。
-                                //
-                                // 固定 140f 时，一条只有两行的命令下面会留下一大块空白，
-                                // 卡片看着像坏了；而真正很长的 diff 又需要能滚。
-                                // 上限负责"长了能滚"，自适应负责"短了不留白"。
-                                maxHeight(160f)
-                                minHeight(36f)
-                                marginTop(6f)
-                                backgroundColor(Ds.Color2.tint(Ds.Color2.warning, 0.10f))
-                                borderRadius(4f)
-                                padding(6f)
-                            }
-                            Text {
-                                attr {
-                                    text(ctx.pendingApproval?.detail ?: "")
-                                    fontFamily("monospace")
-                                    fontSize(11f)
-                                    lineHeight(16f)
-                                    color(Ds.Color2.text)
-                                }
-                            }
-                        }
-                        // ⚠️ **后果必须写在按钮上，不能只写进正文。**
-                        //
-                        // `alwaysOnly` = 这个 agent 只提供了「以后都允许 / 以后都拒绝」，
-                        // 没有"仅此一次"。而手机上只有两个按钮，用户以为自己批的是
-                        // **这一条命令**，实际后果是**永久的**。
-                        //
-                        // 在正文里加一行说明是没用的 —— 点按钮的人不一定读正文。
-                        // 所以让按钮自己说出后果：「永久允许」。
-                        vif({ ctx.pendingApproval?.alwaysOnly == true }) {
-                            Text {
-                                attr {
-                                    text(
-                                        "⚠️ 这个 CLI 只给了「以后都允许 / 以后都拒绝」两个选项，" +
-                                            "点下去永久生效，不是只这一次。",
-                                    )
-                                    fontSize(12f)
-                                    color(Ds.Color2.text)
-                                    marginTop(6f)
-                                }
-                            }
-                        }
-                        View {
-                            attr { flexDirectionRow(); marginTop(8f) }
-                            // 用 lambda 重载：标签要跟着 `pendingApproval` 变，
-                            // 传常量字符串的话卡片换成下一条时文字会留在原地
-                            //（Kuikly 只把 attr{}/vif{} 里的读取算作依赖）。
-                            actionButton(
-                                label = {
-                                    if (ctx.pendingApproval?.alwaysOnly == true) "永久拒绝" else "拒绝"
-                                },
-                                bg = { Ds.Color2.destructive },
-                            ) { ctx.decideApproval(allow = false) }
-                            actionButton(
-                                label = {
-                                    if (ctx.pendingApproval?.alwaysOnly == true) "永久允许" else "批准"
-                                },
-                                bg = { Ds.Color2.successFill },
-                            ) { ctx.decideApproval(allow = true) }
-                        }
-                    }
-                }
+                approvalBar(ctx)
 
                 // ══ 已连接：低频操作一行，视图/布局各一行，其余全给内容 ══
                 vif({ ctx.connected && ctx.controlsOpen }) {
@@ -1262,17 +1013,7 @@ internal class ConsolePage : Pager() {
                 }
 
                 connectedBar(ctx)
-                // 一个都没选：说清楚，别让用户对着空白发呆
-                vif({ ctx.connected && ctx.showsNone() }) {
-                    Text {
-                        attr {
-                            text("上面四个视图都没选——点一下「终端 / 屏幕 / 截图 / 转录」就能看到内容")
-                            fontSize(12f)
-                            color(Ds.Color2.textFaint)
-                            marginTop(12f)
-                        }
-                    }
-                }
+                noneShownHint(ctx)
 
                 // ── 截图全屏：盖住整页的弹层，点「关闭」或黑底收掉 ──
                 // 做弹层而不是撑大页面，是为了**看细节时不挤压其它视图**。
@@ -1579,124 +1320,7 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // 常用键条：软键盘打不出 Esc/Tab/Ctrl/方向键/回车，没有它 vim/htop 没法用。
-                // 修饰键是粘滞的——轻点一次性、长按锁定（Termux 验证过的交互）。
-                //
-                // **放在最底部**：屏幕上从上到下应是「输入框 → 键条 → 系统键盘」，
-                // 键条紧贴键盘上沿，拇指够得着。放在输入框上方是反的。
-                // ⚠️ **转录也开着时，把键条藏起来。**
-                //
-                // 为什么用"藏"而不是"修布局"：转录面板的内容会**溢出**它自己的容器
-                //（探针截图证实：输入框画在容器外面、正好落在键条那一行上），
-                // `Scroller` 的 `maxHeight`、`flex(1f)`、行容器的 `alignItems(STRETCH)`
-                // 都试过、都没把输入框拉回容器内。
-                //
-                // 而输入框本来就渲染在**键条这个位置** —— 键条一藏，它就露出来、能点 ✓。
-                // **代价说清楚**：两个视图同开时，终端没有特殊键（ESC/TAB/方向键）。
-                // 但"发不出消息"比"少几个特殊键"严重得多 —— 而且只看终端时键条照旧。
-                //
-                // TODO(#36)：真正的修法是让转录面板内部在给定高度里分配好。
-                // 用户可见的问题已经解决（0.1.54 起，两个视图同开也能发消息）；
-                // 残留的只是"输入框渲染在面板容器之外"这个**布局瑕疵**，无已知用户影响。
-                vif({ ctx.connected && ctx.showsTerminal() && !ctx.showsTranscript() }) {
-                    // ── 虚拟键条：两行，照 Termux 的 extra-keys 排 ──
-                    //
-                    // 方向键的排法是**有讲究的**：↑ 和 ↓ **在同一列**，← → 在下一行
-                    // 分别落在 ↓ 的左右。这样四个键的相对位置跟真键盘一致，
-                    // 拇指不用重新学——排成一横排的话盲打必按错。
-                    //
-                    // 修饰键（SHIFT/CTRL/ALT）是**粘滞**的：轻点=一次性（下一个键用完即清），
-                    // 长按=锁定。逻辑在原生侧（它才是翻译按键的人），
-                    // 这里只负责把状态显示出来——按下去要能看出"现在是开着的"。
-                    View {
-                        // ⚠️⚠️ **提示条必须放在这儿** ✗✓（2026-09-29 实测后定的 ✓）：
-                        //   终端是**原生视图**（AirTerminal 走 renderView ✓）——
-                        //   **原生视图盖在 Kuikly 画布之上** ✗ ⇒ 挂在根容器上的浮层**会被它挡住** ✓
-                        //   （上一轮就是这么失败的 ✓：仪器确认进了 copy mode ✓，屏幕上却什么都没有 ✗）。
-                        //   而这条键行是 **Kuikly 画的、又在终端下面** ✓ ⇒ 提示放这里**一定看得见** ✓✓。
-                        vif({ ctx.notice.isNotEmpty() && ctx.noticeAlpha > 0.01f }) {
-                            Text {
-                                attr {
-                                    text(ctx.notice)
-                                    fontSize(11.5f)
-                                    color(Ds.Color2.textDim)
-                                    lines(2)
-                                    marginBottom(4f)
-                                    opacity(ctx.noticeAlpha)
-                                }
-                            }
-                        }
-                        attr {
-                            // ⭐ 横屏时把两排键行并成一排（2026-09-26 加，与屏幕区同款）：
-                            // 横屏总高只有 1080，两排键行会把终端内容挤没 => 并排省一整排高度。
-                            // 这一层是嵌套 lambda：pagerData 不能隐式调用、也没有 marginLeft（编译报过）
-                            // => 改用 body 的局部量 pageW / pageH（局部量可被捕获）。
-                            if (pageW > pageH) flexDirectionRow()
-                            else flexDirectionColumn()
-                            marginTop(6f)
-                        }
-
-                        // 第一行：ESC · 抽屉 · 键盘 · SHIFT · ↑ · END · PGUP
-                        View {
-                            attr { flexDirectionRow(); alignItemsCenter() }
-                            keyButton("ESC", ctx, "ESC")
-                            iconKeyButton(icon = { IconMenu(Ds.Color2.text) }) { ctx.drawerOpen = true }
-                            iconKeyButton(icon = { IconKeyboard(Ds.Color2.text) }) { ctx.showKeyboard() }
-                            modifierButton("SHIFT", { ctx.shiftOn }, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("shift") }
-                            keyButton("↑", ctx, "UP")
-                            keyButton("END", ctx, "END")
-                            keyButton("PGUP", ctx, "PAGEUP")
-                        }
-                        // 第二行：TAB · CTRL · ALT · ← · ↓ · → · 回车
-                        View {
-                            // 横屏并排时不留上边距（这一层没有 marginLeft => 用局部量条件化）
-                            attr {
-                                flexDirectionRow(); alignItemsCenter()
-                                // 横屏并排时不留上边距（这一层没有 marginLeft => 用局部量条件化）
-                                if (!(pageW > pageH)) marginTop(4f)
-                            }
-                            keyButton("TAB", ctx, "TAB")
-                            modifierButton("CTRL", { ctx.ctrlOn }, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("ctrl") }
-                            modifierButton("ALT", { ctx.altOn }, Ds.Color2.actionPressed, ctx) { ctx.toggleModifier("alt") }
-                            keyButton("←", ctx, "LEFT")
-                            keyButton("↓", ctx, "DOWN")
-                            keyButton("→", ctx, "RIGHT")
-                            // 回车：单行输入框的软键盘有「换行」但没有「提交」，
-                            // TUI 里到处要回车（确认、执行、翻页），必须给一个实体键。
-                            // ⚠️⚠️ **只有Server服务端有 tmux 时才给这个键** ✗✓（2026-09-29 真机实测 ✓）：
-                            //   它进的是 **tmux 的 copy mode** ✓；而普通 PTY 会话里按下去
-                            //   **什么都不发生、也没有任何提示** ✗ —— 用户对着一个死键猜 ✓
-                            //   （实测：按了之后屏幕上一点变化都没有 ✓）。
-                            //   App 本来就知道Server服务端有没有 tmux（`executorHasTmux` ✓）
-                            //   ⇒ 没有就**别显示这个键** ✓（那一格空出来，键会自动变宽 ✓，
-                            //     而翻历史用终端自己的 ↑ / Ctrl-R 就够了 ✓）。
-                            // ── 「历史」＝ tmux 的 copy mode（**它能用，我一度误判过** ✗✓）──
-                            //
-                            // ⚠️ 2026-09-29 我在这儿走过一次弯路，记下来免得后人重走：
-                            //   我按了这个键、看裁图觉得"屏幕上什么都没变" ✗ ⇒ 判它是**死键** ✗
-                            //   ⇒ 还动手把它改成发 `UP` ✗。
-                            //   ⭐ 实际是：**copy mode 生效了** ✓ —— 它的标志是**右上角那个
-                            //     黄底 `[0/n]` 小标** ✓（我那次看的裁图没包含右上角 ✗，
-                            //     而且 `tmux ls` 显示这条会话就是 `aircontrol (attached)` ✓）。
-                            //   ⇒ 判一个键"没反应"之前，**先确认看全了屏幕** ✓（尤其角落里的状态标 ✓）。
-                            //   ⇒ 已改回 copy mode ✓；要看它生效，看**右上角的 `[0/n]`** ✓。
-                            keyButton("历史", ctx, "") {
-                                ctx.terminalRef?.view?.enterCopyMode()
-                                // ⚠️ **必须告诉用户怎么出去** ✗✓（2026-09-29 实测查清 ✓）：
-                                //   按这个键进的是 **tmux 的 copy mode** ✓，而Server服务端那台 tmux 的
-                                //   `mode-keys` 是 **vi** ✗ ⇒ **ESC 退不出来** ✓（实测：
-                                //   宿主机直接 `tmux send-keys Escape` 也退不出 ✓，只有 `q` 能 ✓）。
-                                //   于是用户按了「历史」之后，App 上**没有任何一个键能出去** ✗
-                                //   —— 只能靠软键盘敲一个 q ✓（太隐晦了 ✓）。
-                                //   ⇒ 就在这里给一句 ✓（浮层，几秒后自己消失 ✓，不挡事 ✓）。
-                                // ⚠️ 必须用 `toast(...)` ✗✓ —— 直接写 `ctx.notice` 不会跑淡入，
-                                //   `noticeAlpha` 恒为 0 ⇒ 提示永远透明（我为此白折腾两轮 ✗）。
-                                ctx.toast("已进入 tmux 翻页/复制模式 —— 按 q 退出")
-                            }
-                            keyButton("↵", ctx, "ENTER")
-                        }
-                    }
-                }
+                terminalSection(ctx, pageW, pageH)
             }
                 // ── 「设备没连着，打不开会话」提示 ──
                 //
@@ -4843,7 +4467,7 @@ private fun ViewContainer<*, *>.field(
      *   用户会以为坏了而反复点（实测踩到）
      * - 可点：描边底 + 次要文字
      */
-    private fun ViewContainer<*, *>.agentChip(agent: AgentOption, ctx: ConsoleCtx) {
+    internal fun ViewContainer<*, *>.agentChip(agent: AgentOption, ctx: ConsoleCtx) {
         val name = agent.command.substringAfterLast('/').substringBefore(' ')
         // ⚠️⚠️ **必须是 `Button` ✗✓，不能是 `View` ＋ 内层 `Text`**（2026-09-28 实测 ✓）：
         //   原来这里是 `View { … Text { … } event { click { … } } }` ✗ ——
@@ -4899,7 +4523,7 @@ private fun ViewContainer<*, *>.field(
  * [key] 是要发给终端的特殊键名（空 = 这个键**不发按键**，只跑 [onClick]）。
  * 抽屉、拉起键盘这类"本地动作"也用同一个外观，键条才不会看着花花绿绿。
  */
-private fun ViewContainer<*, *>.keyButton(
+internal fun ViewContainer<*, *>.keyButton(
     label: String,
     ctx: ConsoleCtx,
     key: String = "",
@@ -4954,7 +4578,7 @@ private fun ViewContainer<*, *>.keyButton(
 }
 
 /** 修饰键：高亮表示生效中。 */
-private fun ViewContainer<*, *>.modifierButton(
+internal fun ViewContainer<*, *>.modifierButton(
     label: String,
     active: () -> Boolean,
     activeColor: Color,
@@ -5033,7 +4657,7 @@ internal fun ViewContainer<*, *>.actionButton(
  * 图标**画在文字左边**，共用同一个 Kuikly `Button`——
  * 这样按下高亮、尺寸、圆角都跟纯文字按钮一致，不会出现"两种按钮长得不一样"。
  */
-private fun ViewContainer<*, *>.iconActionButton(
+internal fun ViewContainer<*, *>.iconActionButton(
     label: String,
     bg: Color,
     icon: ViewContainer<*, *>.() -> Unit,
@@ -5064,7 +4688,7 @@ private fun ViewContainer<*, *>.iconActionButton(
 }
 
 /** 只有图标的按钮（顶栏的「会话」用它）。 */
-private fun ViewContainer<*, *>.iconOnlyButton(
+internal fun ViewContainer<*, *>.iconOnlyButton(
     bg: Color,
     icon: ViewContainer<*, *>.() -> Unit,
     onClick: () -> Unit,
@@ -5082,7 +4706,7 @@ private fun ViewContainer<*, *>.iconOnlyButton(
 }
 
 /** 图标按钮（只有图标，没有文字）——键条上的 [键盘] 键用它。 */
-private fun ViewContainer<*, *>.iconKeyButton(
+internal fun ViewContainer<*, *>.iconKeyButton(
     icon: ViewContainer<*, *>.() -> Unit,
     onClick: () -> Unit,
 ) {
@@ -6507,7 +6131,7 @@ private fun createKeyboardAnimation(params: KeyboardParams): Animation =
  * 实测 Codex 就这样在手机上点不到 ✗。手动分行之后行数随 CLI 数量长，
  * 每一个都在屏幕内 ✓。4 个是照最小屏宽定的（芯片是"名字 + 图标"）。
  */
-private const val AGENTS_PER_ROW = 4
+internal const val AGENTS_PER_ROW = 4
 
 /** 候选列表的高度：最多露 5 条，再多就滚动。 */
 internal fun fileCandidateHeight(count: Int): Float = (minOf(count, 5) * 26f + 6f)
