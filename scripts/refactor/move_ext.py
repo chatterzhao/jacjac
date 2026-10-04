@@ -46,6 +46,15 @@ def main() -> int:
     while fe - 1 > fi and (not L[fe-1].strip()
                            or L[fe-1].strip().startswith(("//", "*", "/**", "/*", "*/", "@"))):
         fe -= 1
+    # ★★ 还要【在裸 `}` 处停】✗✓（2026-10-05 补 ✓ —— ★ 被 `diagnostics` 逮到 ✓）
+    #   ★ 边界靠"找下一个【声明】"✗ —— 而 ★【`}` 不是声明】✗✓。
+    #   ⇒ 当方法是【类里最后一个成员】时 ✗ ⇒ `fe` 会【越过类自己的收尾 `}`】✓
+    #   ⇒ ★【把那个 `}` 一起搬走 ✗】⇒ 源文件净括号 +1 ／ 新文件 −1 ✓✓
+    #   实测 ✓：`MacHostInput.diagnostics`（单表达式、且是最后一个成员 ✓）
+    #     ⇒ `InjectionCore.kt` 末尾多一个 `}` ✗ ⇒ `Syntax error: Expecting a top level declaration.` ✓
+    while fe - 1 > fi and L[fe-1].strip() in ("}", "};", "})"):
+        fe -= 1
+        break
     body = L[fi:fe]
     print(f"  ✓ 块 {fi+1}~{fe}（{len(body)} 行 ✓）")
     print(f"     首行 {body[0].strip()[:80]!r}")
@@ -109,6 +118,15 @@ def main() -> int:
            "//", "// ★ 它本来就是【扩展函数】✓（只是声明在类里面 ✗）⇒",
            "//   搬到顶层【不用改造】✗，调用点也一字不改 ✓（`" + a.cls + ".xxx()` 照样调 ✓）。",
            "", ] + imports + ["", ""]
+    # ★★★ 搬之前【先核净括号】✗✓（2026-10-05 加 ✓ —— ★ 上一版【没有这一步】✗）
+    #   ★ 教训 ✓：第 154 轮我把 `assert` 【放宽】了（★ 单表达式末行不必是 `}` ✓），
+    #     ★ 而【没有同时加"净括号必须为 0"】✗✓ ——
+    #     ★ 于是"多搬一行"这个真错【从此畅通无阻】✗，而工具【一路报"✓ 追加"】✓✓。
+    #   ⇒ ★【"放宽判据"和"补上真判据"是两件事 ✗：只做前者 = 拆掉防线 ✓】
+    def net_braces(lines):
+        return sum(l.count("{") - l.count("}") for l in lines)
+    nb = net_braces(body)
+    assert nb == 0, f"★ 搬出来的块【净括号 {nb:+d} ≠ 0】✗ ⇒ 边界算错了 ⇒ 不写文件 ✓"
     dst = src.parent / a.dst
     if dst.exists():
         # ★ 追加模式 ✓（2026-10-05 加 ✓ —— 不然一刀一个新文件，47 行的碎文件太多 ✗）
