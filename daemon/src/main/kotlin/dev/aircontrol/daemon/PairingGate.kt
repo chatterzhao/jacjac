@@ -228,6 +228,32 @@ class PairingGate(
                 )
             }
             // ② 把窗口弄到前面 ✓：先试"抬" ✓，抬不到就"起" ✓。
+            // ⚠️⚠️ **测试里【不许起真窗口】** ✗✓（2026-10-03 修 ✓✓ —— 用户点名 ✓）
+            //
+            // ## 症状（用户原话的意思 ✓）
+            //
+            // > 没有合适的时候用 computer use 看屏幕。不知道出了哪些问题。
+            // > 比如弹窗需要点击不知道，或者【不该弹窗就弹窗了】等
+            //
+            // 实测（截图拍到过 ✓）：跑一次全量 `:daemon:test` ⇒ **桌面上真的冒出
+            // "AirControl Server服务端窗口" ＋ 一个模态框** ✗（"有设备想接进来…"✓），
+            // 而那些窗口【是测试起的】✓（父链：java → admin → service → floater ✓）。
+            // ⇒ 后果两条 ✓：① 攒到 **12 个进程 / 68% CPU / 2 GB** ✗（用户："电脑卡死"✓）；
+            //   ② ★ 那个框在**等一个永远不来的点击** ✗✓ —— 测试还会因此慢慢拖 ✗。
+            //
+            // ## 为什么【不能】靠 home 的名字来判断 ✗✓
+            //
+            // 一度想按 `test-instance-home` / `acp-e2e` / `junit` … 列一串 ✗ ——
+            // 那正是本仓那条「同一个问题只能有一份判据 ✗；两份实现必然漂 ✓」。
+            // ⇒ 改成【一处显式开关】✓：`daemon/build.gradle.kts` 给**所有**测试 JVM 设
+            //   `-Daircontrol.testMode=true` ✓；要真起窗口的用例自己把它清掉 ✓
+            //   （`PairingGateTest` 就是专门测那条路的 ✓）。
+            val testMode = System.getProperty("aircontrol.testMode") == "true"
+            if (testMode) {
+                // 测试里：文件信令【已经写好了】✓（上面那段 ✓）⇒ 用例直接点它 ✓，
+                // 一个窗口都不冒出来 ✓✓。要测"真起窗口"的用例请自行清掉 testMode ✓。
+                return
+            }
             val raised = runCatching {
                 dev.aircontrol.daemon.desktop.AdminWindow.raiseExistingIfAny(home)
             }.getOrNull()
