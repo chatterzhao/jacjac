@@ -405,3 +405,65 @@ service.log  => /term attach（80x24）                                  ✓
 1. **每一次点击前都要 `bring_to_front`** ✗✓（ASC 网页上我栽了**三次** ✓ —— 三次都以为是"链接坏了" ✓）
 2. `asc screenshots run` 的 `tap` **要用绝对点** ✗（`x:0.5` 那种归一化值**一点没反应** ✓）
 3. 模拟器**没有摄像头** ⇒ 扫码连不了 ✓ ⇒ 只能用 URL / 手输 ✓
+
+
+---
+
+# ★★★ 2026-10-04 —— **假 brew 修好了** ✓✓（而仓库原来那句修法是错的 ✗✓）
+
+```
+★ brew --version => Homebrew 6.0.22 ✓✓
+★ brew --prefix  => /opt/homebrew ✓
+★ 已装的包数      => 75 ✓（修之前是"假装成功"✓）
+★ git 工作区      => 0 处改动 ✓
+```
+
+## ★ 真因（比原来写的更简单 ✗✓）
+
+**`/opt/homebrew` 本身就是一个 git 仓库** ✓（分支 `stable` ✓），而
+**`bin/brew` 是被【从工作区删掉】的** ✗✓ —— 假脚本只是"顶上去"的结果 ✓。
+
+⇒ **正解就是一行** ✓：
+```bash
+git -C /opt/homebrew checkout -- bin/brew     # 官方那份一直在 git 里 ✓
+```
+
+## ⚠️⚠️ 原来写的那条修法是【错的】✗✓（必须更正 ✓）
+
+原文写：「**不能靠猜重建** ✗，得用官方安装器 ✓」，给了
+`/bin/bash -c "$(curl -fsSL .../install.sh)"` ✓。**实测它没修好** ✗✓：
+
+```
+① 我跑了官方安装器（NONINTERACTIVE=1 ✓ 直连 ✓）=> EXIT=1 ✗
+   它【检测到已有安装就跳过】✗，然后在最后一步死掉 ✓：
+     chown: /opt/homebrew/Caskroom/windscribe/… Operation not permitted ✗
+     Failed during: /usr/sbin/chown -R zhaoyu:admin /opt/homebrew ✗
+   ⇒ **bin/brew 一个字都没动** ✗（还是那个 155 字节的假脚本 ✓）
+```
+
+★ **教训** ✗✓：**"必须用官方修法"这句话本身要先验证** ✓ ——
+这里的真相是「**文件一直在 git 里，`git checkout` 就是精确恢复**」✓，
+比"重装"**更准**（重装还可能带回一堆版本漂移 ✓）。
+
+## ⚠️ 我中途踩的两个坑（记下来 ✓）
+
+1. **我从 GitHub 下了官方 `bin/brew`（1539 字节 ✓）贴上去** ✗ ——
+   那是 **bootstrap 脚本** ✓，它报 `Homebrew's master branch is no longer supported` ✗
+   ⇒ **不是这个文件该有的样子** ✓。真文件是 **9363 字节** ✓（git 里那份 ✓）。
+2. **`M bin/brew` 是【我自己】造成的** ✗✓ —— 那个 git 仓库的根就是 `/opt/homebrew` ✓，
+   于是我覆盖 `bin/brew` 之后，`brew update` 拒绝换分支：
+   `Your local changes to the following files would be overwritten by checkout: bin/brew` ✗
+   ⇒ **先 `git checkout` 恢复，再谈别的** ✓。
+
+## ⚠️ 还剩一件事（不是 brew 的毛病 ✓）
+
+```
+brew install jq  => ✗ Error: Failed to download resource "oniguruma (6.9.10)"
+                     Download failed: https://ghcr.io/v2/homebrew/core/oniguruma/manifests/6.9.10
+                     curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to ghcr.io:443
+```
+**⇒ brew 本体是好的** ✓（它能解析依赖、能下 API 数据 ✓），
+**卡在 bottle 下载源 `ghcr.io`** ✗。而 `brew doctor` 顺带暴露：这台机器的
+**git origin 指向清华镜像** ✓（`mirrors.tuna.tsinghua.edu.cn` ✓）
+⇒ 镜像配了 git，但 **bottle 的域名可能没配** ✓ ⇒ `HOMEBREW_BOTTLE_DOMAIN` 那条路要用户自己定 ✓。
+⚠️ **这不是"假 brew"的遗留** ✗✓ —— 是**另一件事** ✓，别混 ✓。
