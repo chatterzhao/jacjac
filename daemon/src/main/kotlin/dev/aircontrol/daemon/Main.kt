@@ -2629,39 +2629,6 @@ class DaemonServer(
      *
      * 不同点只有三处：启动参数、`thread/start` 那一下、以及事件字段的名字。
      */
-    private suspend fun openCodexClient(spec: AgentSpec) {
-        val command = spec.appServerCommand()
-            ?: throw IllegalStateException("${spec.command} 没有已验证的 app-server 参数")
-        // 同一时刻只留一个结构化会话
-        acp?.let { runCatching { it.close() } }
-        codex?.let { runCatching { it.close() } }
-        println("[daemon] 打开 -> ${spec.command}（结构化 / codex app-server）")
-
-        acpEventLogCount = 0
-        val session = CodexSession.open(
-            command = command,
-            cwd = agentCwd(),
-            scope = agentScope,
-            onApproval = { approval -> bridgeAcpApproval(approval) },
-            onEvent = { event -> pushCodexEvent(event) },
-        )
-        codex = session
-        installAgentShutdownHook()
-        val info = session.info
-        println("[daemon] codex 会话就绪：thread=${info?.threadId} model=${info?.model}")
-        val state = AcpState(
-            agent = spec.command,
-            label = spec.label,
-            sessionId = info?.threadId,
-            agentSummary = "codex app-server（结构化审批 + 事件流）· 模型 ${info?.model ?: "?"}",
-            // 我们**不替用户**开危险政策：审批一律走卡片（见 CodexSession 的注释）
-            promptImage = false,
-            promptAudio = false,
-        )
-        codexState = state
-        pushToClient(state)
-        pushToClient(AcpHistory(agent = spec.command, events = emptyList()))
-    }
 
     /**
      * codex 的通知 → **我们已有的** [AcpEvent]。
