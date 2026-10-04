@@ -3128,32 +3128,6 @@ internal class ConsoleCtx(
         }
     }
 
-internal fun ViewContainer<*, *>.actionButton(
-    label: String,
-    bg: Color,
-    onClick: () -> Unit,
-) {
-    // 用 Kuikly 自带的 `Button` 而不是裸 `View`：它**原生支持按下高亮**
-    // （`highlightBackgroundColor`），不用自己维护一个 pressed 状态。
-    // 手机上没有按下反馈，用户会以为**没点中**——尤其点完还要等网络的那种，
-    // 最容易被当成没反应而反复点。
-    Button {
-        attr {
-            marginLeft(6f)
-            padding(10f)
-            borderRadius(6f)
-            backgroundColor(bg)
-            highlightBackgroundColor(dim(bg))
-            titleAttr {
-                text(label)
-                fontSize(14f)
-                color(Color.WHITE)
-            }
-        }
-        event { click { onClick() } }
-    }
-}
-
 /**
  * 把一句话截到 [max] 个字符。
  *
