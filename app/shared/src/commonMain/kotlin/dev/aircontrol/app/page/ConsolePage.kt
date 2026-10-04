@@ -405,7 +405,7 @@ internal const val NOTICE_FADE_OUT_STEP_MS = 400
 internal const val SETTINGS_STATUS_H = 24f
 
 /** 软键盘大约占屏高的比例（实测 2400 里约 1030）。 */
-private const val KEYBOARD_SCREEN_RATIO = 0.45f
+internal const val KEYBOARD_SCREEN_RATIO = 0.45f
 
 internal class ConsoleCtx(
     internal val pagerId: String,
@@ -516,10 +516,6 @@ internal class ConsoleCtx(
      * 所以按钮没法"固定" ✗；而表单**自己能滚** ✓（实测手滑一下按钮就出来了）——
      * 缺的只是"自动"这两个字。
      */
-    fun scheduleFormScroll() {
-        // 键盘有弹出动画；等它稳定再滚，否则算出来的可视高度还是旧的
-        setTimeout(pagerId, 700) { scrollFormToBottom() }
-    }
 
     /**
      * 把表单滚到"按钮露在键盘上方"的位置。
@@ -534,22 +530,6 @@ internal class ConsoleCtx(
      * 所以**自己把键盘那一截补上**：键盘实测约占屏高 45%（2400 里约 1030）。
      * 多滚一点没关系（平台会夹上限），少滚就够不着。
      */
-    internal fun scrollFormToBottom() {
-        setTimeout(pagerId, 0) {
-            val scroller = formScrollerRef?.view ?: return@setTimeout
-            runCatching {
-                val contentH = scroller.contentView?.frame?.height ?: return@runCatching
-                val viewH = scroller.frame.height
-                // 键盘没缩进 viewH，所以它那一截要自己补
-                val keyboardish = viewH * KEYBOARD_SCREEN_RATIO
-                scroller.setContentOffset(
-                    0f,
-                    (contentH - viewH + keyboardish).coerceAtLeast(0f),
-                    false,
-                )
-            }
-        }
-    }
 
     /** 提示的世代号：后一条消息会作废前一条的撤除计时 ✓。 */
     internal var noticeSeq = 0
@@ -745,7 +725,6 @@ internal class ConsoleCtx(
      * 判错了的后果是"界面不给输入框"（用户少一个入口），而不是"发出去没人接"。
      * **失败要往安全那边倒。**
      */
-    fun canPrompt(): Boolean = acpState != null || lastCommandLooksLikeClaude
 
     /** 与 daemon 的 `ClaudeOneShotSession.isClaude` 同一个判据（那边是权威）。 */
     var lastCommandLooksLikeClaude by observable(false)
@@ -820,7 +799,6 @@ internal class ConsoleCtx(
     var shotFullscreen by observable(false)
 
     /** 终端视图此刻是否可见。 */
-    fun showsTerminal(): Boolean = showTerminal
 
     /** 屏幕视图此刻是否可见。 */
     /**
@@ -831,16 +809,7 @@ internal class ConsoleCtx(
      * ⭐ 记下"键盘归哪块" ✓，**只在变化时**给一句提示 ✓（每打一个字都提示会很吵 ✗）。
      */
 
-    fun useScreenCursor(on: Boolean) {
-        // ⭐ 选完模式也收面板 ✓（理由同上 ✓）
-        controlsOpen = false
-        screenCursor = on
-        saveFlag(FLAG_SCREEN_CURSOR, on)
-        screenRef?.view?.setInputMode(on)
-        status = if (on) "光标模式：拖动 = 移动光标 · 点一下 = 在光标处点击 ✓" else "触摸模式：点哪点哪 ✓"
-    }
 
-    fun showsScreen(): Boolean = showScreen
 
     /**
      * **虚拟键行现在可见吗** ✓✓（2026-09-28 加 ✓）。
@@ -858,7 +827,6 @@ internal class ConsoleCtx(
         (connected && showsTerminal() && !showsTranscript()) || screenCanClick
 
     /** 转录视图此刻是否可见。 */
-    fun showsTranscript(): Boolean = showTranscript
 
     /**
      * 截图视图此刻是否可见。
@@ -871,7 +839,6 @@ internal class ConsoleCtx(
      *
      * 现在按意图显示，图还没有就由 [shotPane] 给一句空状态说明。
      */
-    fun showsShot(): Boolean = showShot
 
     /**
      * 「心跳」按钮上的字——**必须随结果变**。
@@ -879,11 +846,6 @@ internal class ConsoleCtx(
      * 原来点了只发一个 Ping 就没了，用户看不出这一下有没有生效；
      * 现在按钮自己就是显示屏：测量中 → 12ms / 无响应。
      */
-    fun heartbeatLabel(): String {
-        if (pingingHeartbeat) return "测量中…"
-        val rtt = lastRttMs ?: return "心跳"
-        return if (rtt < 0) "无响应" else "${rtt}ms"
-    }
 
     /** 一个视图都没选时提示一下，否则用户面对一片空白不知发生了什么。 */
     fun showsNone(): Boolean =
@@ -895,7 +857,6 @@ internal class ConsoleCtx(
             (if (showsShot()) 1 else 0) + (if (showsTranscript()) 1 else 0)
 
     /** 布局的中文名，用于状态提示。 */
-    fun layoutLabel(): String = if (stacked) "上下" else "左右"
     /** 配对连接串（扫码/粘贴来的）；填了它就不用手输地址、端口、PIN。 */
     var pairingText by observable("")
 
@@ -1002,41 +963,7 @@ internal class ConsoleCtx(
      *
      * ⚠️ **不能打字时一律不发** ✓（`screenCanType` ✓）—— 免得在Server服务端不支持时白抖 ✓。
      */
-    fun pushScreenInput(newText: String) {
-        if (!screenCanType) return
-        val old = screenTypeSent
-        if (newText == old) return
-        val view = screenRef?.view ?: return
-        if (newText.length < old.length) {
-            repeat(old.length - newText.length) { view.sendKey("backspace") }
-        } else {
-            val add = newText.substring(old.length.coerceAtMost(newText.length))
-            if (add.isNotEmpty()) view.typeText(add, screenMods())
-        }
-        screenTypeSent = newText
-    }
 
-    fun typeIntoHost() {
-        val value = screenTypeDraft
-        // ⚠️ **空的时候要说一句** ✓（照「读」那条规矩 —— `ConsolePage:745`
-        // 「没连接时说清楚，而不是发一个注定没人收的请求」✓）。
-        // 之前这里是裸 `return` ✗ ⇒ 用户点了什么都不发生、也没有提示 ✗。
-        // 而它【真的会空】✓：`screenTypeDraft` 只在 `textDidChange` 里更新 ✓
-        // （见 1334~1340 ✓）⇒ **系统输入法/别的输入路径塞字时它就是空的** ✓。
-        if (value.isEmpty()) {
-            status = "屏幕上还没字可送 —— 先在手机键盘上敲几个字。"
-            return
-        }
-        // 带上屏幕上按着的修饰键 ✓ —— 有 CTRL 时Server服务端会按"按键组合"送 ✓（Ctrl+A / Ctrl+C ✓）
-        // ⭐ **实时差分已经在发了** ✓ —— 这里只**补发还没发出去的那一段** ✓（兜底 ✓，
-        // 比如 `screenCanType` 刚从 false 变 true 时输入的那几个字 ✓）。
-        pushScreenInput(value)
-        // ⚠️ **不再清空输入框、也不再清影子** ✗✓：现在框里就是远端的内容 ✓，
-        // 清掉会让影子对不上（下一次退格就会多发 ✓）。
-        // 打出去的字**落在Server服务端的焦点上**，手机这边看不见结果 —— 所以给一句回执。
-        // 走 `status`（它会顺手把 notice 置上、几秒后淡出），不用另造一套。
-        status = "已打进 ${value.length} 个字"
-    }
 
     /** 只在本次运行里问一次通知权限（被拒后再刷不该再弹 ✗）。 */
     internal var notifyAskedOnce = false
@@ -1085,24 +1012,8 @@ internal class ConsoleCtx(
     var autoReconnect by observable(true)
 
     /** 弹一个确认框。 */
-    fun askConfirm(
-        title: String,
-        body: String,
-        confirmLabel: String,
-        onConfirm: () -> Unit,
-    ) {
-        pendingConfirm = PendingConfirm(title, body, confirmLabel, onConfirm)
-    }
 
-    fun confirmYes() {
-        val c = pendingConfirm ?: return
-        pendingConfirm = null
-        c.onConfirm()
-    }
 
-    fun confirmNo() {
-        pendingConfirm = null
-    }
 
     /**
      * 这次连接成功后要写入历史的条目（null = 没有待写的）。
@@ -1123,12 +1034,6 @@ internal class ConsoleCtx(
     var connectErrors by observableList<ConnError>()
 
     /** 记下/清掉一条连接的失败原因。 */
-    fun noteConnectError(key: String, reason: String) {
-        val kept = connectErrors.filterNot { it.key == key }
-        connectErrors.clear()
-        if (reason.isNotBlank()) connectErrors.add(ConnError(key, reason))
-        connectErrors.addAll(kept)
-    }
 
     /** 这条连接上次失败的原因（空 = 没失败过）。 */
     fun errorOf(entry: ConnEntry): String =
@@ -1168,42 +1073,10 @@ internal class ConsoleCtx(
      * 这一串动作散在 UI 里写容易漏（漏一个就变成"点了没反应"），
      * 收成一个方法，两处入口共用。
      */
-    fun startNewConnection() {
-        // 第一次配（没有任何历史）→ **默认走扫码**：
-        // 它对新人最省事，也最不容易出错（不用抄地址、不用跟 3 分钟赛跑）。
-        // 老用户则沿用上次用的方式——他已经有自己的习惯了。
-        if (connHistory.isEmpty()) connectMode = MODE_QR
-        editingEntryKey = ""
-        // ⚠️ **必须把表单清空** —— 原来只清了 editingEntryKey，而 host/port/pin/**fp**
-        // 都还留着上一条记录的值。
-        //
-        // 最坏的是 `fp`：新建一条连接时会**悄悄带上上一条机器的证书指纹**，
-        // 于是连新机器必然"证书不匹配"。用户看到的是"App 坏了"，
-        // 而真相是他根本没填过那个指纹。
-        //
-        // port 回到默认 8080（不是空串）：空串会被 connect() 判成"端口不合法"，
-        // 而 8080 本来就是绝大多数情况。
-        host = DEFAULT_HOST
-        portText = "8080"
-        pinText = ""
-        fpText = ""
-        newConnOpen = true
-        connSectionOpen = true
-        settingsOpen = true
-    }
 
     /** 从首页发起「修改连接」：开设置、展开连接区、进修改视图。 */
-    fun startEditConnection(entry: ConnEntry) {
-        editConnection(entry)
-        connSectionOpen = true
-        settingsOpen = true
-    }
 
     /** 从抽屉齿轮进设置：连接区**折叠**——用户多半是来看版本/关于的。 */
-    fun openSettings() {
-        connSectionOpen = false
-        settingsOpen = true
-    }
 
     /**
      * 检查有没有新版本。
@@ -1330,32 +1203,8 @@ internal class ConsoleCtx(
      * 点了重试 ⇒ [screenHasFrame]/[screenWaited] 归零 ⇒ 说明块消失 ⇒ `AirScreen` **重新进树**
      * ⇒ 重新 attach ✓✓。不归零的话说明块会一直挂着、画面永远回不来 ✗。
      */
-    fun awaitFirstFrame() {
-        // ⚠️⚠️ **这里【不能】清 `screenHasFrame`** ✗✓（2026-09-30 实测定位 ✓✓，是个自我抵消的死循环 ✓）。
-        //
-        // 原来的写法是 `screenHasFrame = false` ✓ —— 而它的**唯一调用点之一是 `ref`** ✓，
-        // 也就是**画布每次进树**都会跑 ✓。可**画布进树正是 `screenHasFrame == true` 造成的** ✗
-        // ⇒ 一进树就被清零 ✓ ⇒ 等够 `FIRST_FRAME_MS` ⇒ 说明块回来 ⇒ **画布被换出树** ✗✗。
-        //
-        // 实测铁证（iOS 侧打的日志 ✓）：
-        //     `hrv_prepareForeReuse（被回收进复用池）已收帧 38` ✓
-        // —— 画布**确实显示过** ✓，收了 38 帧之后在 **8.0 秒**被换出去 ✓，
-        // 与 `FIRST_FRAME_MS` 精确对上 ✓✓。
-        //
-        // ⇒ 进树时**保留**标志 ✓（初次进入时它本来就是 false ✓，不需要谁去清 ✓）；
-        //   「重试接一次」那条路才需要"从头等起" ✓ —— 由 [retryScreen] 显式清 ✓。
-        screenWaited = false
-        setTimeout(pagerId, ScreenCenterHint.FIRST_FRAME_MS.toInt()) { screenWaited = true }
-    }
 
     /** 用户点「重试接一次」✓ —— 顺手把通道那句旧话清掉 ✓（否则"屏幕已断开"会立刻又把它顶回来 ✗）。 */
-    fun retryScreen() {
-        screenNote = ""
-        // ⚠️ **重试才清"见到过帧"** ✓✓（见 [awaitFirstFrame] 的长注释 ✓）——
-        // 用户按重试的意思是"这条连接不算数、从头来" ✓，而进树不是 ✓。
-        screenHasFrame = false
-        awaitFirstFrame()
-    }
 
     /** 上传那条提示（选文件 / 传着 / **传到哪儿了** ✓）。 */
     var uploadNote by observable("")
@@ -1433,10 +1282,6 @@ internal class ConsoleCtx(
      * ⚠️ **先碰一下 [deviceTokensVersion]** ✗✓ —— 这一行看着多余，其实是"订阅"本身 ✓：
      * 少了它，令牌存下来也不会触发 attr 块重跑 ✓（见那个字段的注释里的完整时序 ✓）。
      */
-    fun tokenFor(host: String, port: Int): String {
-        deviceTokensVersion
-        return dev.aircontrol.app.store.loadDeviceToken("$host:$port")
-    }
 
     /** 当前设备是否已连接（区别于「本页是否已发起连接」）。 */
     var deviceConnected by observable(false)
@@ -1525,10 +1370,6 @@ internal class ConsoleCtx(
      * 用某个档案启动。别名名就是要发进终端的那个命令——
      * 它在Server服务端的 tmux 新窗口里展开，读的是别名里 `--settings` 指的配置。
      */
-    fun openAlias(aliasName: String) {
-        if (aliasName.isBlank()) return
-        openAgent(aliasName)
-    }
 
     /**
      * **现在【能不能【开【这个 agent** ✓✓（2026-09-28 加 ✓ ÷ 见 §318 ✗）。
@@ -1542,10 +1383,6 @@ internal class ConsoleCtx(
      * ⇒ **改成【软拦 ✓**：**同一个【还在【飞 ⇒ 忽略（**防【连【点 ✓**）÷ 【换【一【个【【【放行 ✓**】✓
      *   （**用户【换了【目标 ⇒ 【那【就【是【一个【明确【的【新【意图 ✓** ÷ **挡【它【没有【道理 ✓**）✓
      */
-    fun canOpenAgent(command: String): Boolean {
-        val name = command.substringAfterLast('/').substringBefore(' ')
-        return openingAgent.isEmpty() || openingAgent != name
-    }
 
 
     /** 切到某个会话（tmux 会话，按名字）。 */
@@ -1578,20 +1415,6 @@ internal class ConsoleCtx(
             ?.takeIf { it.state == SessionState.RECONNECTING }
             ?.status.orEmpty()
 
-    fun statusOf(entry: ConnEntry): ConnStatus {
-        val dev = devices.firstOrNull { it.device.id == entry.key }
-        return when {
-            // 通着的一律算已连接——哪怕以前失败过（失败了又连上了，就该翻篇）
-            dev?.state == SessionState.READY -> ConnStatus.CONNECTED
-            // ⭐ **第一次握手 ≠ 失败后重试** ✗✓（2026-09-30 分 ✓ —— 见 [ConnStatus.RETRYING]）
-            dev?.state == SessionState.CONNECTING -> ConnStatus.CONNECTING
-            dev?.state == SessionState.RECONNECTING -> ConnStatus.RETRYING
-            // **失败过就说失败，并带上原因**。这跟"没连过/断开了"是两种处境：
-            // 前者用户需要知道"为什么"，后者只是"现在没连"。
-            errorOf(entry).isNotEmpty() -> ConnStatus.FAILED
-            else -> ConnStatus.DISCONNECTED
-        }
-    }
 
     /**
      * 想打开某个会话、但**当前设备没连着**时记在这里（空 = 没有这种提示）。
@@ -1602,14 +1425,6 @@ internal class ConsoleCtx(
     var blockedSession by observable("")
 
     /** 当前设备的连接状态（给提示文案用）。 */
-    fun activeStatus(): ConnStatus {
-        val dev = devices.firstOrNull { it.device.id == AirClient.activeId } ?: return ConnStatus.DISCONNECTED
-        return when (dev.state) {
-            SessionState.READY -> ConnStatus.CONNECTED
-            SessionState.CONNECTING, SessionState.RECONNECTING -> ConnStatus.CONNECTING
-            SessionState.CLOSED -> ConnStatus.DISCONNECTED
-        }
-    }
 
     /**
      * 点某个会话：**先确认设备通着**再打开。
@@ -1626,11 +1441,6 @@ internal class ConsoleCtx(
      * 直接再连会变成两条连接抢一个设备，状态互相打架。
      * 先干净地摘掉，再挂上新的——交互上也就不会有"点了没反应"的空窗。
      */
-    fun reconnectActive() {
-        val id = AirClient.activeId ?: return
-        blockedSession = ""
-        reconnectDevice(id)
-    }
 
     /**
      * 删掉一条连接记录。
@@ -1638,29 +1448,10 @@ internal class ConsoleCtx(
      * **要给一句反馈**：删除是"东西消失了"，而列表可能本来就只有一条——
      * 没有一句话确认的话，用户不确定是删掉了还是没点上，于是反复点。
      */
-    fun forgetConnection(entry: ConnEntry) {
-        askConfirm(
-            title = "删除「${entry.label}」？",
-            body = "只会删掉这条连接记录和它存的设备令牌；Server服务端那边不受影响。",
-            confirmLabel = "删除",
-        ) {
-            // ⚠️ 文案说"和它存的设备令牌"，那就**真的删掉令牌**。
-            //
-            // 以前只 persist(withoutConnection(...)) —— 只删了历史那一行，
-            // 而令牌存在另一处（`token:<host:port>`）。于是用户以为撤销了凭证，
-            // 实际它还躺在 MODE_PRIVATE 里，下次同一 host:port 被重新加回来时
-            // 会**静默地**拿它去认证。承诺了就要做到。
-            saveDeviceToken(entry.key, "")
-            persist(withoutConnection(connHistory.toList(), entry.key))
-            noteConnectError(entry.key, "")
-            status = "已删除「${entry.label}」的连接记录"
-        }
-    }
 
     /** 忘掉一条会话档案（不想再看见它）。 */
 
     /** 当前这台设备有没有待你处理的审批——状态点用它判定优先级。 */
-    fun hasPendingApproval(): Boolean = pendingApproval != null
 
     /**
      * 状态行上那半句人话。
@@ -1672,7 +1463,6 @@ internal class ConsoleCtx(
      *  - `structured`（claude-hooks）→ 能，给得出可点的批准入口 → 「可审批」
      *  - `keystroke`（pty 兜底）→ 不能，只能往终端注入按键 → 「通用终端」
      */
-    fun accessLabel(): String = if (approvalsSupported) "可审批" else "通用终端"
 
     /** 当前设备此刻的状态点。判定顺序即优先级，见 [statusOf]。 */
     fun activeDot(): DotState = statusOf(
@@ -1770,53 +1560,14 @@ internal class ConsoleCtx(
      */
     var editingEntryKey by observable("")
 
-    internal fun persist(next: List<ConnEntry>) {
-        connHistory.clear()
-        connHistory.addAll(next)
-        saveConnHistory(next)
-    }
 
     /** 记一条——在真正发起连接时调用。 */
-    fun rememberConnection() {
-        val port = portText.trim().toIntOrNull() ?: return
-        val h = host.trim()
-        if (h.isEmpty()) return
-        // 编辑模式：先把**原来那条**摘掉再记——用户改的可能是端口或 PIN，
-        // 那样 host:port 这个键就变了，不摘的话会多出一条，旧条目永远留着。
-        val base = if (editingEntryKey.isNotEmpty()) {
-            withoutConnection(connHistory.toList(), editingEntryKey)
-        } else {
-            connHistory.toList()
-        }
-        editingEntryKey = ""
-        persist(withConnection(base, ConnEntry(h, port, pinText.trim()), nowMs()))
-    }
 
     /** 点一条历史：回填三个输入框，但**不自动连**——让人还有机会改。 */
-    fun useConnection(entry: ConnEntry) {
-        host = entry.host
-        portText = entry.port.toString()
-        pinText = entry.pin
-        historyOpen = false
-    }
 
     /** 删一条。 */
     /** 清空全部。 */
-    fun clearConnections() {
-        askConfirm(
-            title = "清空全部连接记录？",
-            body = "会删掉所有连接记录和它们存的设备令牌，不可撤销。Server服务端那边不受影响。",
-            confirmLabel = "清空",
-        ) { doClearConnections() }
-    }
 
-    internal fun doClearConnections() {
-        // 同上：弹窗承诺"所有连接记录和它们存的设备令牌"都清掉，那就一并清令牌。
-        // 先记下 key，再清空历史——顺序反了就拿不到要清哪些令牌了。
-        connHistory.toList().forEach { saveDeviceToken(it.key, "") }
-        persist(emptyList())
-        historyOpen = false
-    }
 
     // ⚠️ init 放在**所有它要用到的属性之后**：Kotlin 按声明顺序初始化。
     init {
@@ -1873,10 +1624,6 @@ internal class ConsoleCtx(
         mirror()
     }
 
-    fun detach() {
-        alive = false
-        AirClient.removeListener(refresh)
-    }
 
     /**
      * 把**当前设备**的状态拉进页面可观察字段。
@@ -1887,13 +1634,6 @@ internal class ConsoleCtx(
      *
      * 不匹配**名字**就排除 —— 命令名是用户要敲的，描述只用来认。
      */
-    fun refillAcpCommands() {
-        val all = acpState?.commands.orEmpty()
-        val q = acpCommandFilter.trim()
-        val hit = if (q.isEmpty()) all else all.filter { it.name.contains(q, ignoreCase = true) }
-        acpCommandResults.clear()
-        acpCommandResults.addAll(hit)
-    }
 
     /**
      * 选一张图加进来。
@@ -1942,18 +1682,6 @@ internal class ConsoleCtx(
      * · 目标位置**自己算**（内容高 − 可视高）并夹到 ≥0，不依赖平台把越界值夹住 ——
      *   能不能夹住是各渲染器自己的事，赌它不如自己算。
      */
-    internal fun scrollTranscriptToBottom() {
-        setTimeout(pagerId, 0) {
-            val scroller = acpScrollerRef?.view ?: return@setTimeout
-            runCatching {
-                // contentView 是可空的（视图还没建好时就是 null）—— 那就先不滚
-                val contentH = scroller.contentView?.frame?.height ?: return@runCatching
-                val viewH = scroller.frame.height
-                val target = (contentH - viewH).coerceAtLeast(0f)
-                scroller.setContentOffset(0f, target, false)
-            }
-        }
-    }
 
     /**
      * 把磁盘上的**令牌**补进内存里那份历史 ✓（2026-09-30 加 ✓）。
@@ -1981,16 +1709,8 @@ internal class ConsoleCtx(
     /** 连接：把当前填写的参数作为**一台设备**加进注册表（已存在则切过去）。 */
 
     /** 关掉连接弹窗（取消 / 已知晓）。 */
-    fun dismissConnect() {
-        connectPhase = ConnectPhase.IDLE
-        connectError = ""
-    }
 
     /** 重试上一次的连接——失败弹窗里的那个按钮。 */
-    fun retryConnect() {
-        connectPhase = ConnectPhase.IDLE
-        connect()
-    }
 
     /**
      * 重新连接某台设备。
@@ -2011,22 +1731,6 @@ internal class ConsoleCtx(
      * 编辑一条历史连接：把它的值填回表单，并记住"我在改这条"。
      * 改完点连接，成功后**替换**它而不是新增一条。
      */
-    fun editConnection(entry: ConnEntry) {
-        host = entry.host
-        portText = entry.port.toString()
-        pinText = entry.pin
-        // ⚠️ **这一行原来漏了**：编辑一条加密连接再保存，指纹会被清空 ——
-        // 而后果是**静默退回明文**（连得上，但不再校验Server服务端是谁）。
-        // 同一个字段我一共漏了三处读写，这是第二处。
-        fpText = entry.fp
-        editingEntryKey = entry.key
-        connectMode = MODE_IP
-        // 也要进"表单视图"——表单是 newConnOpen 控制的，
-        // 只开设置不开表单的话，点了「修改」看到的还是一张空白表单（实测会这样）
-        newConnOpen = true
-        settingsOpen = true
-        status = "正在修改「${entry.label}」"
-    }
 
     /**
      * 断开当前设备：把它从注册表移除（会话随之关闭）。
@@ -2034,15 +1738,6 @@ internal class ConsoleCtx(
      * 移除后 `connected` 变假，界面自动回到「配对/地址/PIN」那一屏——
      * 不需要额外的页面跳转。
      */
-    fun disconnect() {
-        val id = AirClient.activeId ?: return
-        AirClient.removeDevice(id)
-        showTerminal = true
-        showScreen = false
-        showShot = false
-        stacked = false
-        shotFullscreen = false
-    }
 
     /**
      * 配对：从连接串里解析出地址/端口/PIN，直接连过去——**不手输**。
@@ -2070,25 +1765,18 @@ internal class ConsoleCtx(
      */
 
     /** 切到某台设备：只切焦点，其它设备连接不断（它们是活的通知来源）。 */
-    fun selectDevice(id: String) = AirClient.setActive(id)
 
     /** 移除某台设备。 */
-    fun removeDevice(id: String) = AirClient.removeDevice(id)
 
     /**
      * ⭐ **停止重试** ✓（"别再试了" ✓ —— **不是"断开"** ✗：设备留着、令牌留着 ✓）。
      * 见 `AirClient.stopRetrying` 那张对照表 ✓。
      */
-    fun stopRetrying(id: String) = AirClient.stopRetrying(id)
-
-    fun decideApproval(allow: Boolean) {
-        AirClient.decideApproval(allow)
-        mirror()
-    }
 
 
 
-    private companion object {
+
+    internal companion object {
         /**
          * 地址**没有默认值**。
          *
