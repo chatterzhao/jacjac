@@ -191,6 +191,17 @@ tasks.test {
         "aircontrol.home",
         layout.buildDirectory.dir("test-instance-home").get().asFile.absolutePath,
     )
+    // ⚠️⚠️ **测试里不许起真桌面窗口** ✗✓（2026-10-03 加 ✓✓ —— 用户点名"不该弹窗就弹窗了"✓）
+    //
+    // 实测（截图拍到 ✓）：跑一次全量 ⇒ 桌面上真的冒出 "AirControl Server服务端窗口"
+    // ＋ 一个模态框（"有设备想接进来…"✓），而它们是**测试起的**✓
+    // ⇒ 攒到 12 个进程 / 68% CPU / 2 GB ✗（用户："电脑卡死"✓），
+    //   而且那个框在【等一个永远不来的点击】⇒ 测试还更慢 ✗。
+    //
+    // ⇒ 这个开关让 `PairingGate.askViaWindowOrFile` **直接走文件信令那条路** ✓
+    //   （它名字里本来就有 OrFile ✓，而那条路用例点得动 ✓）。
+    // ⚠️ 要真测"起窗口"的用例，自己 `System.clearProperty("aircontrol.testMode")` ✓。
+    systemProperty("aircontrol.testMode", "true")
 
     // 重连用例要以独立进程启动 daemon 发行版
     dependsOn(tasks.installDist)
