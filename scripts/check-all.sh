@@ -209,6 +209,15 @@ step "测试起的进程有没有跑完还不收（用户点名过的泄露）" 
 #   而它【照样报「没有跑飞的」】✗ ⇒ 门禁全绿、用户点名两次的泄露从没被拦过 ✓✓。
 #   ⇒ 这条自测钉的就是那个工具的眼睛 ✓：没泄漏说干净 ✓／种了泄漏必须会报 ✓。
 step "泄露守卫的判据自测（那条工具的眼睛还好不好使）" ./scripts/test-kill-stray-daemons.sh
+
+# ⚠️ **不许有"裸的"对话框** ✗✓（2026-10-03 加 ✓✓ —— 用户点名四次 ✓）：
+#   裸的 `JOptionPane.showMessageDialog` 会弹到用户屏幕上 ✓，而它是**模态**的 ✗
+#   ⇒ 阻塞 EDT ⇒ 测试 JVM **永不退出**（实测挂了 30 分 36 秒 ✓，
+#     而且一直占着屏幕上那个框 ✓ —— 用户："达到目的要合理收尾，不然就卡着了"✓）。
+#   ⇒ 全走 `desktop/Dialogs.kt` 那道闸 ✓（测试模式下只打日志 ✓）。
+#   ⚠️ 这条守卫【一上来就抓到了一处真的】✓：`StatusFloater` 的 `showConfirmDialog` ✗
+#      —— 我先前只数了 `showMessageDialog` ⇒ 漏了它 ✓✓。
+step "没有裸的对话框（全走 Dialogs 那道闸）" ./scripts/check-no-raw-dialogs.sh
 #   而两次都有人把新 step **插进了那两行之间** ✗ ⇒
 #   `step` 拿到**空命令**（必红）✓，而 `./scripts/check-repo-hygiene.sh` 反倒成了
 #   **下一项的参数** ✗✓（实测就是这样 ✓）。
