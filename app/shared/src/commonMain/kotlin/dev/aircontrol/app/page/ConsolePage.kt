@@ -1267,76 +1267,7 @@ internal class ConsoleCtx(
      *
      * 测完把结果写进状态栏——他知道自己从哪下，出问题也好判断。
      */
-    fun downloadNewVersion() {
-        // 防连点：测速期间直接吞掉后续点击。
-        // 再加上一个**冷却期**——测速完到浏览器真正接管之间有个空窗，
-        // 那段时间里用户很容易以为"没点上"而再点一次，于是又测一遍、又开一个页面。
-        if (pickingSource) return
-        val now = nowMs()
-        if (now - lastDownloadAt < DOWNLOAD_COOLDOWN_MS) return
-        lastDownloadAt = now
-        val candidates = updateCandidates.toList()
-        if (candidates.isEmpty()) {
-            openUrl(updateUrl)
-            return
-        }
-        pickingSource = true
-        status = "正在测速，挑最快的下载源…"
-        updateScope.launch {
-            val ranked = probeSources(candidates)
-            // 回到主线程再改 observable（Kuikly 的 observable 不是线程安全的）
-            setTimeout(pagerId, 0) {
-                if (!alive) return@setTimeout
-                pickingSource = false
-                val best = ranked.firstOrNull()
-                if (best == null) {
-                    // 一个都探不通：退回下载页，至少让用户能自己点
-                    status = "下载源都连不上，打开下载页"
-                    openUrl(updateUrl)
-                } else {
-                    status = "下载源：${best.name}（${best.ms}ms）"
-                    openUrl(best.url)
-                }
-            }
-        }
-    }
 
-    fun checkUpdate() {
-        if (updateNote == CHECKING) return // 防连点
-        updateNote = CHECKING
-        updateUrl = ""
-        // 带上Server服务端的基地址：多源回退的第一跳就是它，也是唯一能让手机
-        // **完全不碰外网**的路径（见 update/Updater.kt 的多源说明）。
-        val daemonBase = if (connected) "http://$activeHost:$activePort" else null
-        updateScope.launch {
-            val result = checkForUpdate(daemonBase)
-            // 回到主线程再改 observable——Kuikly 的 observable 不是线程安全的。
-            // 用 setTimeout(pagerId, 0) 桥回去，跟 refresh() 一个路子。
-            setTimeout(pagerId, 0) {
-                if (!alive) return@setTimeout
-                updateNote = when (result) {
-                    // 限流不是故障——说清楚该「等一会儿」，别让人去查网络
-                    UpdateResult.RateLimited -> "查得太频繁，过一会儿再试"
-                    is UpdateResult.Failed -> "检查失败（${result.detail}）"
-                    is UpdateResult.Ok -> {
-                        if (compareVersions(result.latest, CLIENT_VERSION) > 0) {
-                            // 有直链就直接下（Server服务端/附件），否则去下载页
-                            updateUrl = result.apkUrl ?: result.pageUrl
-                            updateCandidates.clear()
-                            result.candidates.forEach { updateCandidates.add(it) }
-                            // 把这一版的**变化**也说出来 —— 以前只有"有新版本"，
-                            // 用户在手机上看不到 release 页面，等于只被告知"变了"却不知道变了什么。
-                            // notes 来自 latest.json；老版本没这个字段，空串就不加这段。
-                            "有新版本 ${result.latest}（当前 $CLIENT_VERSION）· 来自${result.source}" +
-                                if (result.notes.isNotBlank()) "\n\n这版的变化：${result.notes}" else ""
-                        } else {
-                            "已是最新（$CLIENT_VERSION）· 来自${result.source}"
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     var integration by observable("")
 
@@ -2300,23 +2231,6 @@ internal class ConsoleCtx(
      * 先摘掉再挂上：`重新`的语义就是**把这条连接重建一遍**
      * （可能只是网断了，也可能Server服务端重启了）。
      */
-    fun reconnectDevice(id: String) {
-        // ⚠️ **重新连上就必须把自动重连打开** ✓✓（2026-09-26 补 ✓）：
-        // 断开时置了 false ✓（见那个字段的注释 ✓），**只有在这里置回 true 才能恢复** ✓ ——
-        // 否则**用户断过一次之后，终端就再也不会自动重连了** ✗（"只关不开"是这类补丁的典型缺口 ✓）。
-        autoReconnect = true
-        AirClient.reconnectDevice(id)
-        connectTarget = id
-        connectError = ""
-        connectPhase = ConnectPhase.CONNECTING
-        status = "重新连接 $id …"
-        setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
-            if (connectPhase == ConnectPhase.CONNECTING) {
-                connectPhase = ConnectPhase.FAILED
-                connectError = "重新连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
-            }
-        }
-    }
 
     /** 断开某台设备。 */
     /**
@@ -2325,48 +2239,6 @@ internal class ConsoleCtx(
      * 不提示的话，用户下次点「重新连接」会一直失败，还以为是网络问题——
      * 而真实原因是"连接码已经用掉了"。**把原因说出来**比让人猜强。
      */
-    fun disconnectDevice(id: String) {
-        // **断开是不可逆的**：它会撤销这台机器的授权，之后必须回Server服务端
-        // 终端取一个新连接码。所以先问一句——误触一下就得跑一趟电脑，代价太大。
-        askConfirm(
-            title = "断开连接？",
-            // ⚠️ 措辞与下面 `status` 那句【同一口径】✓（2026-09-26 修 ✓）：
-            // Server服务端用 `--pin` 启动时给的是**永久码** ✓（不过期、不轮换 ✓）⇒
-            // 断开撤销的是【设备授权】，码本身没变 ✓ ⇒ 不能无条件说"去取一个新码" ✗
-            //（那句只对临时码成立 ✓）。同一个事件的两句话，别只改一句 ✓。
-            body = "断开后本机的授权会被撤销——下次连接需要重新确认；" +
-                "如果用的是临时码，还要回Server服务端那个终端窗口取一个新的。" +
-                "（如果只是想重连，点「重新连接」就好，那个不影响授权。）",
-            // ⚠️ **按钮保持 2 字** ✓（2026-09-26 改回来 ✓）——
-            // 曾按"确认按钮要重述动作和对象"那条规则改成「断开连接」✓，
-            // **而按钮宽度是固定值**（`Ds.Size.actionBtnW = 56f` ✓，见 Ds.kt:235 ✓）
-            // ⇒ **四字在真机上被折成两行** ✗（§62 有实拍 ✓）。
-            // 另外六处确认按钮**全是 2 字**（删除／清空／连接／忘掉 ✓）⇒ 这才是本项目的惯例 ✓。
-            // ⇒ 那条规则的本意是"**别用 OK／Yes／Confirm 这种没信息的词**" ✓，
-            //   而「断开」**有信息** ✓，**对象由标题「断开连接？」承担** ✓（就在它正上方 ✓）。
-            confirmLabel = "断开",
-        ) {
-            autoReconnect = false      // ⚠️ 先关掉自动重连，否则终端会自己连回来 ✗（见该字段注释 ✓）
-            // ⚠️⚠️ **常驻状态必须有人负责清除** ✓✓（2026-09-26 修 ✓）：
-            // 断开后界面一度【自相矛盾】✗ —— 一边写「已断开，并撤销了本机授权」✓，
-            // 一边还挂着「终端已连接 10.0.2.2:18080」✗（那是终端/屏幕视图早先报上来的 ✓，
-            // 而**没有任何人在断开时清它** ✗ ⇒ 它就永远挂着 ✓）。
-            // ⚠️ 这与 round 146"看门狗消息不复位"是**同一类错误** ✗ ——
-            // **凡是常驻显示的状态，都要在这里点名"谁负责清除"** ✓。
-            screenNote = ""
-            terminalStatus = ""
-            AirClient.disconnectAndRevoke(id)
-            if (connectTarget == id) connectPhase = ConnectPhase.IDLE
-            // ⚠️⚠️ **这句原来只对【临时码】成立** ✗（2026-09-26 修 ✓）：
-            // 原文是「…下次连接要用Server服务端上的新连接码。」✗ —— 可Server服务端用 `--pin` 启动时
-            // 给的是**永久码** ✓（不过期、不轮换 ✓）⇒ **断开撤销的是【设备授权】，码本身没变** ✓。
-            // 实测：断开后用【同一个码】重连，直接「已授权设备」连上了 ✓ ⇒ 那句会误导用户
-            //（他会以为码变了、跑去Server服务端找新码 ✗）。
-            // ⇒ 改成**两种模式都成立**的说法 ✓（与 round 344 Client客户端那句同一个处理 ✓）。
-            status = "已断开，并撤销了本机授权。下次连接需要重新确认；" +
-                "如果用的是临时码，还要回Server服务端取一个新的。"
-        }
-    }
 
     /**
      * 编辑一条历史连接：把它的值填回表单，并记住"我在改这条"。
@@ -2409,47 +2281,6 @@ internal class ConsoleCtx(
      * 配对：从连接串里解析出地址/端口/PIN，直接连过去——**不手输**。
      * 解析失败就提示，不抛。
      */
-    fun pair() {
-        val info = parseConnectUri(pairingText)
-        if (info == null) {
-            // 贴在输入框下面（一直留着 ✓），不走 status（那是几秒就没的浮层 ✗）
-            // ⚠️ 界面上这些字**不解析 Markdown** ✗ —— 别在给用户看的句子里写 `**强调**` ✓
-            //（2026-09-29 我自己踩过：第一版写了 `**整条**`，真机上把两个星号原样显示出来了 ✗）
-            pairingError = "这串认不出来。要么粘Server服务端打印的整条 aircontrol://connect?…，" +
-                "要么用上面的「扫码连接」或「IP 连接」。"
-            return
-        }
-        pairingError = ""
-        // 回填到输入框，让人看得见「连的是哪儿」
-        host = info.host
-        portText = info.port.toString()
-        pinText = info.pin
-        AirClient.addDevice(
-            Device(id = info.deviceId, name = info.host, host = info.host, port = info.port, pin = info.pin, fp = info.fp),
-        )
-        settingsOpen = false
-        // ⚠️⚠️ **回填完就直接走 `connect()`，别在这里自己再写一遍** ✗✓（2026-09-27 修 ✓）。
-        //
-        // 原来这里是一段**和 `connect()` 几乎逐行相同**的复制品 ✓：
-        // `AirClient.addDevice` ＋ `pendingSave` ＋ `CONNECTING` ＋ 一个超时看门狗 ✓ ——
-        // 看起来一样，**但少了 `connect()` 里那句 `autoReconnect = true`** ✓，
-        // 而且**它没把上一次的失败状态清掉** ✗。
-        //
-        // 后果实测过（模拟器 ✓）：**同一个目标【第二次】收到深链时不会重连** ✗ ——
-        // 界面停在「连接失败」，而Server服务端日志里**一个新连接都没有** ✓
-        //（判据：`grep '<- ListAiProfiles' daemon.log` 没有新增 ✓）。
-        // 用户得自己想到去点那个「重试」按钮 ✓ ⇒ 扫码之后还得多点一下 ✓。
-        //
-        // 而「重试」按钮走的是 `retryConnect()` ⇒ **先把 `connectPhase` 置回 `IDLE`** ✓
-        // ⇒ 再 `connect()` ✓ —— 它能成，靠的正是**这里缺的那一步** ✓。
-        //
-        // ⇒ 现在两条路合成一条：回填 → `connect()` ✓。
-        //   复制品最容易出的就是这种「看着一样、少一句」的错 ✗✓，而它**不在编译期露** ✗。
-        connect()
-        // 故意不清空输入框：Kuikly 的 Input 不会同步外部改值（ref {} 只在创建时执行一次），
-        // 清了状态反而会让「框里有串、状态是空」对不上。留着也正好让人看见刚才连的是哪儿。
-        // 重复点「配对」是幂等的（addDevice 对同一 host:port 直接切焦点）。
-    }
 
     /**
      * 扫码配对：扫到就**直接连上**。

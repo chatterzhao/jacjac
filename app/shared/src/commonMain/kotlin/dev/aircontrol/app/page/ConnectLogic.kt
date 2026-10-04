@@ -132,3 +132,64 @@ internal fun ConsoleCtx.connect() {
     }
     armConnectWatchdog()
 }
+
+internal fun ConsoleCtx.disconnectDevice(id: String) {
+    // **断开是不可逆的**：它会撤销这台机器的授权，之后必须回Server服务端
+    // 终端取一个新连接码。所以先问一句——误触一下就得跑一趟电脑，代价太大。
+    askConfirm(
+        title = "断开连接？",
+        // ⚠️ 措辞与下面 `status` 那句【同一口径】✓（2026-09-26 修 ✓）：
+        // Server服务端用 `--pin` 启动时给的是**永久码** ✓（不过期、不轮换 ✓）⇒
+        // 断开撤销的是【设备授权】，码本身没变 ✓ ⇒ 不能无条件说"去取一个新码" ✗
+        //（那句只对临时码成立 ✓）。同一个事件的两句话，别只改一句 ✓。
+        body = "断开后本机的授权会被撤销——下次连接需要重新确认；" +
+            "如果用的是临时码，还要回Server服务端那个终端窗口取一个新的。" +
+            "（如果只是想重连，点「重新连接」就好，那个不影响授权。）",
+        // ⚠️ **按钮保持 2 字** ✓（2026-09-26 改回来 ✓）——
+        // 曾按"确认按钮要重述动作和对象"那条规则改成「断开连接」✓，
+        // **而按钮宽度是固定值**（`Ds.Size.actionBtnW = 56f` ✓，见 Ds.kt:235 ✓）
+        // ⇒ **四字在真机上被折成两行** ✗（§62 有实拍 ✓）。
+        // 另外六处确认按钮**全是 2 字**（删除／清空／连接／忘掉 ✓）⇒ 这才是本项目的惯例 ✓。
+        // ⇒ 那条规则的本意是"**别用 OK／Yes／Confirm 这种没信息的词**" ✓，
+        //   而「断开」**有信息** ✓，**对象由标题「断开连接？」承担** ✓（就在它正上方 ✓）。
+        confirmLabel = "断开",
+    ) {
+        autoReconnect = false      // ⚠️ 先关掉自动重连，否则终端会自己连回来 ✗（见该字段注释 ✓）
+        // ⚠️⚠️ **常驻状态必须有人负责清除** ✓✓（2026-09-26 修 ✓）：
+        // 断开后界面一度【自相矛盾】✗ —— 一边写「已断开，并撤销了本机授权」✓，
+        // 一边还挂着「终端已连接 10.0.2.2:18080」✗（那是终端/屏幕视图早先报上来的 ✓，
+        // 而**没有任何人在断开时清它** ✗ ⇒ 它就永远挂着 ✓）。
+        // ⚠️ 这与 round 146"看门狗消息不复位"是**同一类错误** ✗ ——
+        // **凡是常驻显示的状态，都要在这里点名"谁负责清除"** ✓。
+        screenNote = ""
+        terminalStatus = ""
+        AirClient.disconnectAndRevoke(id)
+        if (connectTarget == id) connectPhase = ConnectPhase.IDLE
+        // ⚠️⚠️ **这句原来只对【临时码】成立** ✗（2026-09-26 修 ✓）：
+        // 原文是「…下次连接要用Server服务端上的新连接码。」✗ —— 可Server服务端用 `--pin` 启动时
+        // 给的是**永久码** ✓（不过期、不轮换 ✓）⇒ **断开撤销的是【设备授权】，码本身没变** ✓。
+        // 实测：断开后用【同一个码】重连，直接「已授权设备」连上了 ✓ ⇒ 那句会误导用户
+        //（他会以为码变了、跑去Server服务端找新码 ✗）。
+        // ⇒ 改成**两种模式都成立**的说法 ✓（与 round 344 Client客户端那句同一个处理 ✓）。
+        status = "已断开，并撤销了本机授权。下次连接需要重新确认；" +
+            "如果用的是临时码，还要回Server服务端取一个新的。"
+    }
+}
+
+internal fun ConsoleCtx.reconnectDevice(id: String) {
+    // ⚠️ **重新连上就必须把自动重连打开** ✓✓（2026-09-26 补 ✓）：
+    // 断开时置了 false ✓（见那个字段的注释 ✓），**只有在这里置回 true 才能恢复** ✓ ——
+    // 否则**用户断过一次之后，终端就再也不会自动重连了** ✗（"只关不开"是这类补丁的典型缺口 ✓）。
+    autoReconnect = true
+    AirClient.reconnectDevice(id)
+    connectTarget = id
+    connectError = ""
+    connectPhase = ConnectPhase.CONNECTING
+    status = "重新连接 $id …"
+    setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
+        if (connectPhase == ConnectPhase.CONNECTING) {
+            connectPhase = ConnectPhase.FAILED
+            connectError = "重新连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+        }
+    }
+}
