@@ -266,3 +266,76 @@
 - 新增 `docs/*.md` **必须登记进 [docs/README.md](README.md)** ✓（`check-docs-map.sh` 会查 ✓）
 - 每步改动跑 `bash scripts/check-all.sh`（**EXIT 必须 0** ✓）
 - ⚠️ 文档里的"验证状态"**分三档**：已实测 ／ 待复核 ／ 当前不可用 ✓ —— **没验到就写没验到** ✗✓
+
+---
+
+## 10. ★★ 拆 `ConsolePage.kt` 这一程：怎么做的、做到哪了 ✗✓
+
+> 2026-10-04 记 ✓ —— **目的是让下一程能直接接上** ✓，不必重新踩一遍坑 ✓。
+
+### 10.1 成果（判据：`wc -l` ✓）
+
+```
+★ ConsolePage.kt   9213 → 3297 行 ✓（★ 已减 5916 行 ＝ 64%）
+★ app/shared/.../page/ 下 28 个文件 ⇒ ★【27 个 ≤ 500】✓（只剩 ConsolePage 自己）
+★ 新增 21 个文件 ✓（TerminalPane ／ ScreenPane ／ AcpPane ／ AcpComposer ／
+   TranscriptPane ／ DevicePane ／ SessionPane ／ ConnectPane ／ Panels ／
+   PageModels ／ BodySections ／ BodyMainSections ／ BodyScreenSection ／
+   ControlsSection ／ ActionRows ／ OverlaySections ／ ConnectedSections ／
+   SettingsSections ／ SettingsFormSections ／ SettingsMiscSections ／
+   Widgets ／ ExtraWidgets ／ PageUtils ／ ScreenQuality ／ LabeledField …）
+★ 两个最大的内嵌函数：settingsOverlay 677 → 89 ✓／ConsolePage.body() 1807 → 130 ✓
+```
+
+### 10.2 ★★ 那五条动作 —— **都验过，可以直接照做** ✓✓
+
+```
+① 【先抽里面，再抽外面】✓
+   大块直接抽会超 500 ✗ ⇒ 先把它的【子块】抽走 ⇒ 它自己瘦下来 ⇒ 再抽它 ✓
+   ★ 连中三次：ACP（9 个子块）／controlsSection（473→324）／
+     settingsOverlay 里的 Scroller（589→≈96）✓
+
+② 【按原缩进写回调用点】✓
+   抽缩进 20 的块 ⇒ 调用点也要落在 20 ✓（写死 16 会浅一层：能编译，但看着不对 ✗）
+
+③ 【剪 import 放在"内容全就位"之后】✓
+   中间态就剪 ⇒ 后进来的函数要的 import 已被剪掉 ⇒ 一堆 Unresolved ✗（踩过 2 次）
+
+④ 【缺 import 用编译日志自动回补】✓
+   从日志抓 `Unresolved reference 'X'` ⇒ 从 ConsolePage.kt 找同名 import ⇒ 补上 ✓
+   ★ 判据来自【编译器】✗✓ —— 结构性事实，不是我猜谁被用到 ✓
+
+⑤ 【判据 ＝ 逐像素相同 ＋ 编译 0 错误】✓✓
+   逐像素：`ImageChops.difference(...).getbbox()` ⇒ 差异必须只在【顶部状态栏】（时钟 ✓）
+```
+
+### 10.3 ★ 每个脚本的"拒绝执行"都是收获 ✓（一共 15+ 次，**每次都是它对我错**）
+
+  它们会在**边界对不上**时直接退出、**一个字节都不改** ✓ ——
+  对照第一天我**手工裁剪把同一个文件切坏两次** ✗，差别就在这儿 ✓。
+
+### 10.4 ⚠️ 还剩什么（下一程从这里接 ✓）
+
+```
+① ★ ConsolePage.kt 3297 行 —— 成分已经量清 ✓：
+     总 3297 ＝ import 110 ＋ ★注释 1650（49%）＋ 空行 284 ＋ ★代码只剩 ≈1280
+     ★ 剩下的主要是【注释】✓ —— 而注释【跟着代码走】✓
+     还没搬的：`class ConsoleCtx`（约 43+ 行，★ 它的主构造里嵌着多段 KDoc ✗）、
+     `shorten`（8 行，表达式体收尾不是括号 ✗）、ConsolePage 类壳本身 ✓
+② ★ 工具还缺一条 ✗：定位器要【先找体起点 `) {`】＋【剥注释】两条合起来 ✓
+     为什么必须两条都有 ✗✓：
+       · 只剥注释 ⇒ `ConsoleCtx` 被量成 2560 行 ✗（多行签名的收尾 `) {` 在第 0 列 ✓）
+       · 只找体起点 ⇒ 参数里的 lambda 默认值 `= {}` 会提前配平 ✗
+     ⚠️ **在它单测全绿之前，不许拿它改文件** ✗✓
+③ ★ Main.kt（5495 行 ✗）—— 另一座山，完全没动 ✓
+④ ★ 还有 15 个文件 > 500 ✗（daemon ／ client ／ androidApp 各若干 ✓）
+⑤ ★ 用户点名的「设置页：抽屉 → 满屏 ＋ 五子页」（本页 §4）—— 也还没动 ✓
+```
+
+### 10.5 ⚠️ 两条环境假象（别去查代码 ✗）
+
+```
+· `e: Daemon compilation failed: null` ⇒ Gradle 守护进程崩了 ⇒ 重试即绿 ✓
+· `Could not pack tree 'classpathSnap…'` ⇒ 构建缓存 ⇒ 加 `--no-build-cache` ✓
+★ 两句都不像环境问题 ✗✓ ⇒ **EXIT≠0 时先看它到底为什么失败** ✗，别只看"错误条数" ✓
+```
