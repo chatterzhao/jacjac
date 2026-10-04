@@ -2470,13 +2470,6 @@ class DaemonServer(
      */
 
     /** 事件与日志：与 ACP 那条共用一个出口（Client客户端不需要知道底下是谁）。 */
-    internal suspend fun pushAcpWire(event: AcpEvent) {
-        if (acpEventLogCount < ACP_EVENT_LOG_LIMIT) {
-            acpEventLogCount++
-            println("[daemon] 结构化事件 ${event.kind}：${event.text?.take(60) ?: ""}")
-        }
-        pushToClient(event)
-    }
 
 
     /** 给启动横幅用 ✓（[agentCwd] 是私有的 ✓，而"它在哪个目录干活"必须说得出来 ✓）。 */
@@ -2961,19 +2954,7 @@ class DaemonServer(
         }
     }
 
-    internal suspend fun pushAcpState(state: AcpClientState) {
-        pushToClient(state.toWire())
-    }
 
-    internal suspend fun pushAcpEvent(entry: AcpTranscriptEntry) {
-        // 只打前若干条：事件是"边来边推"的，全打会把日志刷掉，
-        // 但**一条都不打**的话现场只能靠猜（这次就是这么卡住的）
-        if (acpEventLogCount < ACP_EVENT_LOG_LIMIT) {
-            acpEventLogCount++
-            println("[daemon] ACP 事件 ${entry.kind}：${entry.text?.take(60) ?: ""}")
-        }
-        pushToClient(entry.toWire())
-    }
 
     /**
      * 关停时把孩子收掉。
@@ -4774,7 +4755,7 @@ internal fun AcpTranscriptEntry.toWire(): AcpEvent = AcpEvent(
 /** 关闭时等后台协程收尾的上限（见 ApplicationStopped 那段注释）。 */
 private const val SHUTDOWN_JOIN_MS = 3_000L
 
-private const val ACP_EVENT_LOG_LIMIT = 200
+internal const val ACP_EVENT_LOG_LIMIT = 200
 
 /**
  * "屏幕上能做什么"那一帧的**构造** ✓✓ —— 抽成**纯函数**，所以能单测 ✓（2026-09-25 ✓）。
