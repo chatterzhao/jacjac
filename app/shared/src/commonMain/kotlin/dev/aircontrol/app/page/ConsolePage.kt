@@ -3238,54 +3238,6 @@ internal fun ViewContainer<*, *>.actionButton(
 }
 
 /**
- * 压暗一档——按下去"陷进去"的观感。
- *
- * RGB 各乘 72%，alpha 不变（变淡会像"禁用"，压暗才像"按下"）。
- */
-internal fun dim(c: Color): Color {
-    val argb = c.hexColor
-    val a = argb and 0xFF000000L
-    val r = ((argb shr 16) and 0xFF) * 72 / 100
-    val g = ((argb shr 8) and 0xFF) * 72 / 100
-    val b = (argb and 0xFF) * 72 / 100
-    return Color((a or (r shl 16) or (g shl 8) or b).toInt())
-}
-
-/**
- * 一条连接历史。
- *
- * 三件事一句话说清：**连的是谁**（地址）、**什么状态**（已连接 / 未连接）、
- * **能干什么**（连接或重新连接 / 修改 / 删除）。
- *
- * - **连接**：还没连过 → 点它连上
- * - **重新连接**：已经连着 → 点它把这条连接重建一遍
- * - **修改**：端口或 PIN 变了 → 点它把值填回表单，改完连上会**更新原记录**
- *   （不是新增一条——否则列表越改越乱）
- * - **✕**：不再需要这条记录
- *
- * PIN 在**列表里打码**（`••••`）：列表是给人快速扫的，容易被旁人看到；
- * 要看真实值点「修改」，那时它才出现在表单里。
- */
-/**
- * 判定与Server服务端的版本兼容性。空串＝没问题。
- *
- * 两边能独立升级，错配是常态而不是异常，所以要把话说清楚：
- * 1. 本 App 的协议**低于**Server服务端要求的下限 → 必须升级 App（继续用会出错）
- * 2. Server服务端的协议**高于**本 App 认识的 → Server服务端较新，建议升级 App
- * 3. 其余 → 没问题（能力协商会处理细节差异）
- */
-private fun compatOf(caps: Capabilities?): String {
-    if (caps == null) return ""
-    return when {
-        CLIENT_PROTOCOL_VERSION < caps.minClient ->
-            "Server服务端要求更新的 App（需要协议 ${caps.minClient}，本机 $CLIENT_PROTOCOL_VERSION）"
-        caps.protocol > CLIENT_PROTOCOL_VERSION ->
-            "Server服务端较新（协议 ${caps.protocol}），建议升级 App"
-        else -> ""
-    }
-}
-
-/**
  * 把一句话截到 [max] 个字符。
  *
  * 命令描述是 agent 写的，实测 opencode 有不少是整段（一百多字）。
@@ -3294,27 +3246,6 @@ private fun compatOf(caps: Capabilities?): String {
 internal fun shorten(text: String, max: Int): String =
     if (text.length <= max) text else text.take(max) + "…"
 
-
-internal fun statusLabel(st: ConnStatus): String = when (st) {
-    ConnStatus.CONNECTED -> "已连接"
-    ConnStatus.CONNECTING -> "连接中"
-    // ⭐ **说清楚是"第几次"那一档** ✗✓（2026-09-30 加 ✓）——
-    //   不能只写"连接中" ✗：用户真机上看到的就是这两个字挂了很久 ✓，
-    //   而他没法知道"这是在第一次握手，还是已经失败四十次了"✓（见 [ConnStatus.RETRYING]）。
-    ConnStatus.RETRYING -> "重试中"
-    ConnStatus.FAILED -> "连接失败"
-    ConnStatus.DISCONNECTED -> "已断开连接"
-}
-
-/** 状态的颜色：绿 / 蓝 / 橙 / 红 / 黄。 */
-internal fun statusColor(st: ConnStatus): Color = when (st) {
-    ConnStatus.CONNECTED -> Ds.Color2.success
-    ConnStatus.CONNECTING -> Ds.Color2.link
-    // ⚠️ **不能用蓝**（蓝 = "一切正常、在动"✗）—— 这一档是"**出过事、还在试**" ✓
-    ConnStatus.RETRYING -> Ds.Color2.warning
-    ConnStatus.FAILED -> Ds.Color2.error
-    ConnStatus.DISCONNECTED -> Ds.Color2.warning
-}
 
 /**
  * 主页面「连接历史」里的一行。
@@ -3335,53 +3266,6 @@ internal fun statusColor(st: ConnStatus): Color = when (st) {
  * 于是**永远停在构建时那个值**：明明已经连上了，还一直显示「已断开连接」
  * （实测踩到）。所以下面每一处状态判断都各自放进 `attr{}` 或 `vif{}`。
  */
-
-/**
- * 给人看的大小：`1.2G` / `345K` / `78`。
- *
- * 与 daemon 侧 `humanBytes` **同一口径**（都是 1024 进制、同样的小数位）。
- * 两边不一致的话，用户对着同一个数会看到两种写法。
- */
-/**
- * 指纹形状：32 字节 = **64 个十六进制位**，冒号可有可无。
- *
- * 与解析连接串那条路的规则保持一致（那边也会 uppercase）。
- * 形状不对就**明确拒绝**，而不是拿去试 —— 试出来的错误长得像"网络不通"。
- */
-internal fun isFingerprintShape(s: String): Boolean {
-    val hex = s.replace(":", "")
-    return hex.length == 64 && hex.all { it in "0123456789abcdefABCDEF" }
-}
-
-private fun humanBytes(n: Long): String = when {
-    n >= 1024L * 1024 * 1024 -> oneDecimal(n / 1024.0 / 1024 / 1024) + "G"
-    n >= 1024L * 1024 -> oneDecimal(n / 1024.0 / 1024) + "M"
-    n >= 1024 -> kotlin.math.round(n / 1024.0).toLong().toString() + "K"
-    else -> "$n"
-}
-
-/**
- * 一位小数的数字 —— **手写的 `"%.1f"`** ✓（2026-09-30 ✓）。
- *
- * ⚠️ **为什么不用 `String.format`** ✗✓：它是 **JVM 专有**的 ✓，编 iOS 时当场报
- * `Unresolved reference 'format'` ✓。Kotlin 标准库里**没有**跨平台的格式化 ✓
- *（`printf` 那套是 C 的 ✓）⇒ 只能自己算 ✓。
- *
- * ⚠️ **舍入方式要对齐 Java 的 `%.1f`** ✓：Java 用的是 **HALF_UP**（四舍五入 ✓），
- * 而 `kotlin.math.round` 是"**远离零**"✓ —— 对**正数**这两者一致 ✓
- *（这个函数只处理字节数 ✓，永远非负 ✓）。**负数是唯一的分歧点** ✓，
- * 而它到不了这儿 ✓；真要复用这个函数，先想清楚那一点 ✗。
- */
-private fun oneDecimal(v: Double): String {
-    val scaled = kotlin.math.round(v * 10.0).toLong()
-    return "${scaled / 10}.${scaled % 10}"
-}
-
-/** 命令太长会把整行挤爆，只留可执行名 + 第一个参数。 */
-internal fun shortCommand(command: String): String {
-    val parts = command.trim().split(' ')
-    return if (parts.size <= 2) command.trim() else parts.take(2).joinToString(" ") + " …"
-}
 
 /**
  * 设置浮层。
@@ -4101,19 +3985,6 @@ internal val KEY_FG = Color(0xFF9A9A9A)
 
 
 /**
- * 键盘动画：**跟系统给的高度和曲线走**，不自己编。
- *
- * iOS 用原生键盘曲线能和系统动画严丝合缝；其余平台没有这个 API，
- * 退回通用缓动（官方文档 docs/API/components/input.md 的推荐做法）。
- */
-internal fun createKeyboardAnimation(params: KeyboardParams): Animation =
-    if (PlatformUtils.isIOS()) {
-        Animation.keyboard(params.duration, params.curve)
-    } else {
-        Animation.easeInOut(params.duration)
-    }
-
-/**
  * 「打开」那一行**每行放几个**智能体。
  *
  * 为什么要手动分行：布局引擎那行放不下时**直接裁掉**（既不换行也不能滚）——
@@ -4121,99 +3992,3 @@ internal fun createKeyboardAnimation(params: KeyboardParams): Animation =
  * 每一个都在屏幕内 ✓。4 个是照最小屏宽定的（芯片是"名字 + 图标"）。
  */
 internal const val AGENTS_PER_ROW = 4
-
-/** 候选列表的高度：最多露 5 条，再多就滚动。 */
-internal fun fileCandidateHeight(count: Int): Float = (minOf(count, 5) * 26f + 6f)
-
-/** 路径只留尾巴：绝对路径太长，而关键信息在最后两级。 */
-internal fun shortPathTail(path: String): String {
-    val parts = path.trimEnd('/').split('/').filter { it.isNotEmpty() }
-    return parts.takeLast(2).joinToString("/").let { if (parts.size > 2) "…/" + it else it }
-}
-
-/**
- * **读画质档，并处理从老布尔偏好的迁移** ✓✓（2026-10-01 加 ✓）。
- *
- * ⚠️ **迁移方向是有讲究的** ✗✓：
- * · **设过新键** ⇒ 照它 ✓；
- * · **没设过、但老布尔是 `true`**（省过流 ✓）⇒ **省流** ✓ —— **他的意图就是省** ✓；
- * · **没设过、老布尔是 `false` 或压根没有** ⇒ **原画** ✓ ——
- *   ⚠️ **这里【不能】回省流** ✗✓：那会让"从来没省过流"的那批用户
- *   **一升级画面就变糊** ✗（**他什么都没动** ✓）。
- *
- * ⚠️ **为什么不用"空串 = 省流"那个默认** ✗✓：`ScreenQualityLevel.fromWire("")` 回的是省流 ✓
- *（那是给"**存了但认不出**"用的保守方向 ✓）—— 而**"压根没存过"是另一件事** ✓
- *（**从没选过 ≠ 选了个认不出的** ✓），所以这里要先判空 ✓。
- */
-/**
- * ⚠️⚠️ **解析"用户选的是哪一档"，并且【当场落定** ✗✓**】**（2026-10-01 提出来 ✓）。
- *
- * ## 为什么它必须能被单独验 ✗
- *
- * 原来这段逻辑**长在 `loadScreenQuality()` 里** ✓ ——
- * 而那个函数**直接读写全局存档** ✗ ⇒ **单测够不着** ✓ ⇒
- * **"修好了"只能靠【在真机上跑到"屏幕"那一屏】来验** ✗ ——
- * **而那套 UI 测试的坐标【本来就不可靠** ✗**】**（试了两次都没走到 ✓）。
- *
- * ⇒ **一个只能靠"跑到某一屏"来验的修，等于验不了** ✗✓。
- * ⇒ 把"解析 ＋ 落定"收成这个函数 ✓：**它只认两个入参 ＋ 一个写回口** ✓，
- * **没有任何平台类型** ✓ ⇒ **单测直接喂假数据** ✓（见 `ScreenQualityResolveTest` ✓）。
- *
- * ## 它修的是什么 ✗
- *
- * **解析结果必须【写回存档** ✓**】** —— 否则「当前档位」和「存档档位」会分叉 ✓：
- * `DeviceSession` 那边**读存档判断"用户选的是哪一档"** ✓，
- * 读到空就退回按 `quality` 猜 ✓ ⇒ **顶栏报出一个【不在档位表里的名字** ✗**】**
- *（**实测**：跑的是 `ORIGINAL`（`maxFps = 8` ✓，顶栏也写 `8fps` ✓），
- *  而它显示成「标准画质」✗ —— **开关里只有 原画／省流／流畅** ✓）。
- *
- * @param saved 存档里那份（空串 = 从没存过 ✓）
- * @param legacyThrift 老布尔偏好（迁移用 ✓）
- * @param persist 写回口 ✓ —— **测试传一个记到列表里的假实现就行** ✓
- */
-internal fun resolveScreenQuality(
-    saved: String,
-    legacyThrift: Boolean,
-    persist: (String) -> Unit,
-): dev.aircontrol.app.view.ScreenQualityLevel {
-    val level = if (saved.isNotBlank()) {
-        dev.aircontrol.app.view.ScreenQualityLevel.fromWire(saved)
-    } else {
-        dev.aircontrol.app.view.ScreenQualityLevel.fromLegacyThrift(legacyThrift)
-    }
-    runCatching { persist(level.wire()) }
-    return level
-}
-
-private fun loadScreenQuality(): dev.aircontrol.app.view.ScreenQualityLevel {
-    val saved = loadString(FLAG_SCREEN_QUALITY, "")
-    if (saved.isNotBlank()) return dev.aircontrol.app.view.ScreenQualityLevel.fromWire(saved)
-    val migrated = resolveScreenQuality(
-        saved = saved,
-        legacyThrift = loadFlag(FLAG_SCREEN_THRIFT),
-        persist = { saveString(FLAG_SCREEN_QUALITY, it) },
-    )
-    // ⚠️⚠️ **解析出来就【写回去** ✗✓**】**（2026-10-01 修一个真 bug ✓）。
-    //
-    // ## 为什么 ✗
-    //
-    // 上面那两条路都可能**返回一个从没存过的档** ✓
-    //（**用户装了就没动过** ✓、或者**从老的布尔偏好迁移过来** ✓）。
-    // 而**别处想知道"用户选的是哪一档"时，读的就是这个 flag** ✓ ——
-    // `DeviceSession.kt:471` 就是那么读的 ✓，读到空就 `levelLabel = null` ✓
-    // ⇒ **状态栏退回按 `quality` 猜** ✓ ⇒ **显示成「标准画质」** ✗✓。
-    //
-    // **⚠️ 而「标准画质」【不在开关的档位表里** ✗**】**（那里只有 **原画 / 省流 / 流畅** ✓）——
-    // **实测**：顶栏写着「画面 **8fps** · 标准画质」✓，而 `8fps` 正是 **`ORIGINAL`（原画）**
-    // 的杠杆 ✓ ⇒ **它跑的是原画，却报了个表里没有的名字** ✗。
-    //
-    // ## 为什么"写回去"是对的修法 ✓（而不是"让状态栏换个地方读" ✗）
-    //
-    // **因为"当前是哪一档"本来就该只有一份** ✓。
-    // 这个 flag 是**用户意图**的存档 ✓，**而默认值也是意图** ✓（"我没选过 ⇒ 给我原画" ✓）——
-    // **把默认值留在函数里、不进存档，就等于【同一件事有两个真相** ✗**】** ✓。
-    //
-    // ⚠️ **顺带把老布尔那条迁移也落定** ✓：迁完就写 ✓，**下次不必再迁** ✓。
-    runCatching { saveString(FLAG_SCREEN_QUALITY, migrated.wire()) }
-    return migrated
-}
