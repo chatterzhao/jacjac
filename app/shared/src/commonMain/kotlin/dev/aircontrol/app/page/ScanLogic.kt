@@ -5,7 +5,7 @@ package dev.aircontrol.app.page
 // 起因（用户原话 ✓）：「**这么大哥的文件早就应该重构了。一般超过 500 行就是不好的设计**」✓
 //
 // 搬的是 `pollPickedUpload`（36 行 ✓）—— 它是 `ConsoleCtx` 的一个方法 ✓，
-// ★ 现在它是【顶层扩展函数】✓：`internal fun ConsoleCtx.xxx()` ✓
+// ★ 现在它是【顶层扩展函数】✓：`internal fun ConsoleCtx.pollPickedUpload()` ✓
 //
 // ★★ **调用点一个字都没改** ✗✓ —— `ctx.xxx()` 照样调得到 ✓（隐式 `this` 仍解析到接收者 ✓）。
 // ⚠️ 唯一的改动：它用到的 `ConsoleCtx` 私有成员放开了成 `internal` ✓（跨文件要可见 ✓）。
