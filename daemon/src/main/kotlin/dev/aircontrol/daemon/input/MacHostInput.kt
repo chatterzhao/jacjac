@@ -487,7 +487,7 @@ internal class MacHostInput : HostInput {
     internal val kCGEventOtherMouseDragged = 27
     internal val kCGEventOtherMouseDown = 25
     internal val kCGEventOtherMouseUp = 26
-    private val kCGHIDEventTap = 0
+    internal val kCGHIDEventTap = 0
     internal val kCGSessionEventTap = 1
 
     /** `CGScrollEventUnit`：0 = 像素（连续，跟触控板一致），1 = 行。 */
@@ -575,19 +575,6 @@ internal class MacHostInput : HostInput {
     }
 
     /** 按一个鼠标事件到指定归一化位置（三条路径共用）。 */
-    private fun postMouse(type: Int, nx: Double, ny: Double, button: HostInput.Button) {
-        val lib = cg ?: return
-        val (w, h) = screen ?: return
-        if (!isTrusted()) return
-        val (x, y) = mapNormalized(nx, ny, w, h)
-        val point = CGPoint().apply { this.x = x; this.y = y }
-        val buttonId = when (button) {
-            HostInput.Button.LEFT -> 0
-            HostInput.Button.RIGHT -> 1
-            HostInput.Button.MIDDLE -> 2
-        }
-        post(lib, mouseEvent(lib, type, point, buttonId))
-    }
 
     /**
      * 具名按键 → 注入。键码表与"认不出就不动"的规矩都在 [macKeyCode]（纯函数，单独测）。
@@ -724,14 +711,6 @@ internal class MacHostInput : HostInput {
      *（实测：y 变成 0 ✗、或者事件直接造不出来 ✓）。这条是 2026-09-26 用两轮实测定下来的 ✓。
      */
 
-    internal fun post(lib: CoreGraphicsLib, event: Pointer?) {
-        if (event == null) return
-        try {
-            lib.CGEventPost(kCGHIDEventTap, event)
-        } finally {
-            lib.CFRelease(event)
-        }
-    }
 
     companion object {
         /**
