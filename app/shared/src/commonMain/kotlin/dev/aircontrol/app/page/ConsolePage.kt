@@ -4854,6 +4854,13 @@ private fun ViewContainer<*, *>.labeledField(
                 // `Input` 上的 click 会挡输入 ✓（它不是本轮的根因 ✗，但确实是个隐患 ✓）。
                 // 滚动改在**打字时**顺手做 ✓ —— 那时键盘已经起来了 ✓，逻辑上正是该滚的时刻 ✓✓。
                 textDidChange { onChange(it.text); onTap() }
+                // ★★ **焦点一到就滚** ✗✓（2026-10-04 加 ✓✓，用户原话：
+                //   「输入框光标选中还是不会自动上推」✓）
+                // 病根 ✓：滚动原来只挂在 `textDidChange` 上 ✗ ⇒ **打完字才滚** ✓，
+                //   而"框被键盘遮住"时**根本打不了字** ✗ ⇒ **死锁** ✓✓。
+                // ★ 正解在官方文档里 ✓：`docs/API/components/input.md` 的 **`inputFocus` 事件** ——
+                //   「输入框获取到焦点时触发」✓ ⇒ 一聚焦就滚 ✓，键盘刚起来就把框带到可视区 ✓✓。
+                inputFocus { onTap() }
             }
         }
     }
