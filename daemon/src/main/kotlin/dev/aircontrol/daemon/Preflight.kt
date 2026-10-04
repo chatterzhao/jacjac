@@ -5,6 +5,7 @@ import dev.aircontrol.daemon.terminal.TmuxInstaller
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.NetworkInterface
+import dev.aircontrol.daemon.input.onWindows
 
 /**
  * 启动自检 —— **在用户遇到问题之前，先把话说明白**。

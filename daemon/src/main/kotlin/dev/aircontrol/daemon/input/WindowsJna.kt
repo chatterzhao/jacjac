@@ -220,9 +220,9 @@ open class MouseInput : Structure() {
 // KEYBDINPUT ： 8 wVk  10 wScan 12 dwFlags    16 time    24 dwExtraInfo
 // ```
 
-internal fun rawType(m: com.sun.jna.Memory, off: Long, type: Int) = m.setInt(off, type)
+fun rawType(m: com.sun.jna.Memory, off: Long, type: Int) = m.setInt(off, type)
 
-internal fun rawMouse(m: com.sun.jna.Memory, off: Long, dx: Int, dy: Int, data: Int, flags: Int) {
+fun rawMouse(m: com.sun.jna.Memory, off: Long, dx: Int, dy: Int, data: Int, flags: Int) {
     m.setInt(off, INPUT_MOUSE)
     m.setInt(off + 8L, dx)
     m.setInt(off + 12L, dy)
@@ -232,7 +232,7 @@ internal fun rawMouse(m: com.sun.jna.Memory, off: Long, dx: Int, dy: Int, data: 
     m.setLong(off + 32L, 0)
 }
 
-internal fun rawKey(m: com.sun.jna.Memory, off: Long, vk: Int, scan: Int, flags: Int) {
+fun rawKey(m: com.sun.jna.Memory, off: Long, vk: Int, scan: Int, flags: Int) {
     m.setInt(off, INPUT_KEYBOARD)
     m.setShort(off + 8L, vk.toShort())
     m.setShort(off + 10L, scan.toShort())
@@ -249,7 +249,7 @@ internal fun rawKey(m: com.sun.jna.Memory, off: Long, vk: Int, scan: Int, flags:
  * 唯独**什么都没发生** ✗。2026-09-26 之前它骗了整整一晚 ✓，
  * 所以现在**宁可用一段字节检查把它抓出来** ✓。
  */
-internal const val BLANK_STRUCT_NOTE =
+const val BLANK_STRUCT_NOTE =
     "**要发的 INPUT 全是 0 字节** ✗ —— 结构没被写进原生内存 ✓" +
         "（这是我们的 bug ✓；JNA 的 `Union` 字段就是踩过的那一脚 ✓，见类注释 ✓）"
 
@@ -259,7 +259,7 @@ internal const val BLANK_STRUCT_NOTE =
  * `mi` 拿不到就自己建一个 ✓：JNA 通常会自动实例化嵌套结构 ✓，
  * 但"**静默什么都不做**"这个 bug 教过我们一次 —— **别赌** ✓，少了就补 ✓。
  */
-internal fun fillMouse(target: InputMouse, flags: Int, dx: Int, dy: Int, data: Int = 0) {
+fun fillMouse(target: InputMouse, flags: Int, dx: Int, dy: Int, data: Int = 0) {
     val mi = target.mi ?: MouseInput().also { target.mi = it }
     target.type = INPUT_MOUSE
     mi.dx = dx
@@ -269,7 +269,7 @@ internal fun fillMouse(target: InputMouse, flags: Int, dx: Int, dy: Int, data: I
 }
 
 /** 造一条**具名键**事件 ✓（`wVk` 是虚拟键码 ✓）。 */
-internal fun fillKey(target: InputKey, vk: Int, up: Boolean) {
+fun fillKey(target: InputKey, vk: Int, up: Boolean) {
     val ki = target.ki ?: KeybdInput().also { target.ki = it }
     target.type = INPUT_KEYBOARD
     ki.wVk = vk.toShort()
@@ -278,7 +278,7 @@ internal fun fillKey(target: InputKey, vk: Int, up: Boolean) {
 }
 
 /** 造一条 **Unicode 文字**事件 ✓（`wVk` 必须是 0 ✓、码元放 `wScan` ✓）。 */
-internal fun fillUnicodeKey(target: InputKey, code: Int, up: Boolean) {
+fun fillUnicodeKey(target: InputKey, code: Int, up: Boolean) {
     val ki = target.ki ?: KeybdInput().also { target.ki = it }
     target.type = INPUT_KEYBOARD
     ki.wVk = 0
@@ -292,7 +292,7 @@ internal fun fillUnicodeKey(target: InputKey, code: Int, up: Boolean) {
  * 这是那个 bug 的**唯一有效探测器** ✓（`size()` 是对的 ✗、返回值是满的 ✗、
  * 只有字节能说话 ✓）—— 单测里用它 ✓，[inject] 里也用它 ✓。
  */
-internal fun rawBytesOf(struct: Structure): String {
+fun rawBytesOf(struct: Structure): String {
     struct.write()
     return struct.pointer.getByteArray(0, struct.size()).joinToString("") { "%02x".format(it) }
 }
@@ -304,7 +304,7 @@ internal fun rawBytesOf(struct: Structure): String {
  *（协议里传的是"TAB"/"UP"这种名字 ✓，不是码 ✓）。
  * 认不出的名字返回 null ✓ → [key] 直接不发 ✓（多按一个不认识的键不该让整次操作失败 ✗）。
  */
-internal fun virtualKey(name: String): Int? {
+fun virtualKey(name: String): Int? {
     val n = name.trim().uppercase()
     return when (n) {
         "ESC", "ESCAPE" -> 0x1B
@@ -335,18 +335,18 @@ internal fun virtualKey(name: String): Int? {
     }
 }
 
-internal const val INPUT_MOUSE = 0
-internal const val INPUT_KEYBOARD = 1
+const val INPUT_MOUSE = 0
+const val INPUT_KEYBOARD = 1
 
-internal const val MOUSEEVENTF_MOVE = 0x0001
-internal const val MOUSEEVENTF_LEFTDOWN = 0x0002
-internal const val MOUSEEVENTF_LEFTUP = 0x0004
-internal const val MOUSEEVENTF_RIGHTDOWN = 0x0008
-internal const val MOUSEEVENTF_RIGHTUP = 0x0010
-internal const val MOUSEEVENTF_MIDDLEDOWN = 0x0020
-internal const val MOUSEEVENTF_MIDDLEUP = 0x0040
-internal const val MOUSEEVENTF_WHEEL = 0x0800
-internal const val MOUSEEVENTF_ABSOLUTE = 0x8000
+const val MOUSEEVENTF_MOVE = 0x0001
+const val MOUSEEVENTF_LEFTDOWN = 0x0002
+const val MOUSEEVENTF_LEFTUP = 0x0004
+const val MOUSEEVENTF_RIGHTDOWN = 0x0008
+const val MOUSEEVENTF_RIGHTUP = 0x0010
+const val MOUSEEVENTF_MIDDLEDOWN = 0x0020
+const val MOUSEEVENTF_MIDDLEUP = 0x0040
+const val MOUSEEVENTF_WHEEL = 0x0800
+const val MOUSEEVENTF_ABSOLUTE = 0x8000
 
 /**
  * 绝对坐标注入时**每次都必须带上**的固定标志 ✓✓（见 [mouse] 里的长注释 ✓）。
@@ -359,7 +359,7 @@ internal const val MOUSEEVENTF_ABSOLUTE = 0x8000
  * 抽成常量是为了让**单测盯得住** ✓：这两个位少任何一个，多屏机器上
  * 点击就会落到别的地方 ✗，而 `SendInput` 不会报错 ✓（`WindowsScreenGeometryTest` 有断言 ✓）。
  */
-internal const val MOUSE_ABSOLUTE_FLAGS =
+const val MOUSE_ABSOLUTE_FLAGS =
 
 
     MOUSEEVENTF_ABSOLUTE or WindowsScreen.MOUSEEVENTF_VIRTUALDESK
@@ -371,37 +371,37 @@ internal const val MOUSE_ABSOLUTE_FLAGS =
  * 结构化那条走 `inject` ✓；而 `injectionProbe` 与 `WindowsInputLayoutTest`
  * 仍然按**字节偏移**写内存 ✓ —— 所以**两套都在用，谁都不是死代码** ✓。
  */
-internal const val INPUT_SIZE_X64 = 40
+const val INPUT_SIZE_X64 = 40
 
-internal const val KEYEVENTF_KEYUP = 0x0002
-internal const val KEYEVENTF_UNICODE = 0x0004
+const val KEYEVENTF_KEYUP = 0x0002
+const val KEYEVENTF_UNICODE = 0x0004
 
 /** `GetUserObjectInformation` 的索引：问**名字** ✓。 */
-internal const val UOI_NAME = 2
+const val UOI_NAME = 2
 
 // 打开"输入桌面"时要申请的权限 ✓：
 // 少哪一项，切过去也可能注入不了 ✓（GENERIC_WRITE 尤其不能省 ✓）。
-internal const val DESKTOP_READOBJECTS = 0x0001
-internal const val DESKTOP_CREATEWINDOW = 0x0002
-internal const val DESKTOP_CREATEMENU = 0x0004
-internal const val DESKTOP_HOOKCONTROL = 0x0008
-internal const val DESKTOP_ENUMERATE = 0x0040
-internal const val DESKTOP_WRITEOBJECTS = 0x0080
-internal const val DESKTOP_SWITCHDESKTOP = 0x0100
-internal const val GENERIC_WRITE = 0x40000000
+const val DESKTOP_READOBJECTS = 0x0001
+const val DESKTOP_CREATEWINDOW = 0x0002
+const val DESKTOP_CREATEMENU = 0x0004
+const val DESKTOP_HOOKCONTROL = 0x0008
+const val DESKTOP_ENUMERATE = 0x0040
+const val DESKTOP_WRITEOBJECTS = 0x0080
+const val DESKTOP_SWITCHDESKTOP = 0x0100
+const val GENERIC_WRITE = 0x40000000
 
-internal const val DESKTOP_ACCESS = DESKTOP_READOBJECTS or DESKTOP_CREATEWINDOW or
+const val DESKTOP_ACCESS = DESKTOP_READOBJECTS or DESKTOP_CREATEWINDOW or
     DESKTOP_CREATEMENU or DESKTOP_HOOKCONTROL or DESKTOP_ENUMERATE or
     DESKTOP_WRITEOBJECTS or DESKTOP_SWITCHDESKTOP or GENERIC_WRITE
 
 /** Windows 的滚轮一格 = 120 ✓；我们按"每像素多少"折算 ✓（见 [HostInput.scrollPixels] ✓）。 */
-internal const val WHEEL_DELTA_PER_PIXEL = 120 / 100
+const val WHEEL_DELTA_PER_PIXEL = 120 / 100
 
 /** `GetAncestor` 的 `GA_ROOT` ✓（往上找**顶层窗口** ✓，激活要激活它 ✓）。 */
-internal const val GA_ROOT = 2
+const val GA_ROOT = 2
 
 /** `ShowWindow` 的 `SW_RESTORE` ✓（最小化的窗口先还原 ✓）。 */
-internal const val SW_RESTORE = 9
+const val SW_RESTORE = 9
 
 /**
  * 激活之后、注入之前**等多久** ✓（毫秒 ✓）。
@@ -410,7 +410,7 @@ internal const val SW_RESTORE = 9
  * 同一拍就发点击有概率赶在它生效之前 ✗（实测：`AttachThreadInput` 那条路尤其明显 ✓）。
  * 15 ms 是"够用且人感觉不到" ✓（点击本身还要走一遍采集/推流 ✓，这点延迟看不见 ✓）。
  */
-internal const val ACTIVATE_SETTLE_MS = 15L
+const val ACTIVATE_SETTLE_MS = 15L
 
 /** 这个类只能在 Windows 上真正工作 ✓ —— 单测里用得上 ✓。 */
 val onWindows: Boolean get() = Platform.isWindows()
