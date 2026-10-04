@@ -16,6 +16,23 @@ import java.io.IOException
  */
 class TmuxSession(
     initialSession: String = DEFAULT_SESSION_NAME,
+    /**
+     * **私有的 tmux server 名** ✗✓（`tmux -L <name>` ✓）—— 2026-10-03 加 ✓✓。
+     *
+     * ⚠️ **测试会碰到用户的真实会话** ✗✓：tmux 默认「一个 server 管所有会话」✓ ⇒
+     * 用户自己开的 `work-1` 那些也在里面 ✓，而测试里有**破坏性的**（建成、杀会话 ✓）。
+     * 实测：`SessionPanelClickTest` 用 `findButton(…, "结束")` 取【第一个】按钮 ✗ ⇒
+     * 杀掉的是别人那条 ✓（日志：`结束了终端会话「aircontrol-list-e2e-21583」`✓）。
+     *
+     * 默认读 `aircontrol.tmuxSocket` ✓ ⇒ `daemon/build.gradle.kts` 给所有测试 JVM 设 ✓。
+     * ⚠️ 生产不设 ⇒ 行为完全不变 ✓。
+     *
+     * ⚠️⚠️ **第一次做没生效** ✗✓：只在 [tmuxRun] 加了 `-L` ✗，而本文件有**两处绕过它**
+     * 自己拼命令（`new-session` ／ `new-window` ✓）⇒ 建会话仍落在默认 server ✗。
+     * ⇒ 这一版加 [tmuxArgs]：**所有**拼命令都走它 ✓（一处判据 ✓）。
+     */
+    private val socket: String? =
+        System.getProperty("aircontrol.tmuxSocket")?.takeIf { it.isNotBlank() },
 ) {
     /**
      * 当前挂接的会话名。
@@ -44,8 +61,19 @@ class TmuxSession(
      */
     private var tmuxBin: String = Tmux.executable() ?: "tmux"
 
-    /** 跑一条 tmux 命令（自动带上 [tmuxBin]）。 */
-    private fun tmuxRun(vararg args: String): ProcessResult = run(tmuxBin, *args)
+    /**
+     * **拼一条 tmux 命令** ✓✓ —— 加了私有 socket 之后，这里必须是**唯一**的拼装点 ✓。
+     *（原来有三处各拼各的 ✓；只改一处 ⇒ 另两处仍打到默认 server ✗ ⇒ 看着像"配置没生效"✓。）
+     */
+    private fun tmuxArgs(vararg args: String): MutableList<String> =
+        if (socket == null) {
+            mutableListOf(tmuxBin, *args)
+        } else {
+            mutableListOf(tmuxBin, "-L", socket, *args)
+        }
+
+    /** 跑一条 tmux 命令（自动带上 [tmuxBin] 与私有 socket ✓）。 */
+    private fun tmuxRun(vararg args: String): ProcessResult = run(*tmuxArgs(*args).toTypedArray())
 
     private fun probe(): ProcessResult =
         tmuxProbe ?: synchronized(this) {
@@ -199,7 +227,7 @@ class TmuxSession(
         // 用户看到这个完全不知道是什么。（**让用户先想名字是多余的负担，
         // 但甩一个 `251` 给他更糟**。）
         val picked = name?.takeIf { it.isNotBlank() } ?: nextFreeName()
-        val args = mutableListOf(tmuxBin, "new-session", "-d")
+        val args = tmuxArgs("new-session", "-d")
         args.addAll(listOf("-s", picked))
         // 目录：重开旧会话时必须回到**原来那个目录**，否则 CLI 读不到工程、
         // 等于开了个空壳（而且 CLI 的「接着上次」也是按目录找的）。
@@ -319,7 +347,7 @@ class TmuxSession(
         // 那个档案的配置。用 A 的话，用户点了半天，起来的还是个默认配置的 CLI。
         //
         // 所以必须先建窗口（拿到一个交互式 shell），再把命令**当键盘输入发进去**。
-        val args = mutableListOf(tmuxBin, "new-window", "-t", current, "-n", name)
+        val args = tmuxArgs("new-window", "-t", current, "-n", name)
         cwd?.let { args.addAll(listOf("-c", it)) }
         val result = run(*args.toTypedArray())
         if (result.exitCode == 0 && command.isNotBlank()) {
