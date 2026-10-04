@@ -68,21 +68,38 @@ def main() -> int:
     m = re.match(r'^    (?:(?:private|internal|protected|public|override|open|final|suspend|tailrec|operator|inline|external)\s+)*'
                  r'fun\s+(?:([\w<>,.* ]+)\.)?([A-Za-z_]\w*)\s*\(', first)
     assert m is not None, f"签名认不出: {first!r}"
-    if m.group(2) is None:
-        first = re.sub(r'^(    internal (?:suspend )?fun\s+)', r'\g<1>' + a.cls + '.', first, count=1)
-        print(f"  OK 普通方法 => 补接收者 {a.cls}. ✓")
-    # ★ 同理：把行首的修饰符【整组】换成 `internal ` ✓（★ 保留 `override` 之类 ✗ ——
-    #   而 `override` 在扩展函数里【不合法】✗ ⇒ 一并去掉 ✓，见下面 ✓）
-    first = re.sub(r'^    (?:(?:private|internal|protected|public|open|final|suspend|tailrec|operator|inline|external)\s+)*',
+    # ★★★ 【先归一修饰符，再补接收者】✗✓（2026-10-05 修 ✓ —— ★ 原来【顺序反了】✗）
+    #   原来：先按 `^    internal fun ` 补接收者 ✓，★ 而那时行首还是 `private fun ` ／ `override fun ` ✗
+    #        ⇒ `re.sub` 【一个都没换】✗ ⇒ ★ 而它【照样 print "OK 补接收者"】✗✓（静默失败 ✓）
+    #   实测 ✓：`move_ext.py` 产出的 `InjectionProbe.kt` 第 12 行是
+    #        `    internal fun injectionProbe(): String {` ✗ —— ★ 前面【没有 `MacHostInput.`】✓✓
+    #   ⇒ 正解：先把修饰符整组换成 `internal ` ✗（`override` 在扩展函数里【不合法】✓ ⇒ 去掉 ✓），
+    #      ★ 再补接收者 ✓。
+    first = re.sub(r'^    (?:(?:private|internal|protected|public|open|final|override|suspend|tailrec|operator|inline|external)\s+)*',
                    '    internal ', first, count=1)
+    if m.group(2) is None:
+        before = first
+        first = re.sub(r'^(    internal (?:suspend )?fun\s+)', r'\g<1>' + a.cls + '.', first, count=1)
+        # ★ 而"补了没有"要【看结果】✗，不能靠"我调了 sub"✓（★ 上面那个 bug 就是这么来的 ✓）
+        if first == before:
+            print(f"  ⚠️ 补接收者【没换成】✗ —— 签名形状不认识: {before.strip()[:70]}")
+        else:
+            print(f"  OK 普通方法 => 补接收者 {a.cls}. ✓")
     out = [first]
     out += [(l[4:] if l.startswith("    ") else l) for l in body[1:]]
     # ② 建新文件 ✓
     imports = [l for l in L if l.startswith("import ")]
-    hdr = ["package dev.aircontrol.daemon", "",
-           "// ⚠️ **从 `Main.kt` 的 `DaemonServer` 里搬出来的** ✗✓（2026-10-04 ✓）。",
+    # ★★ package 与来源说明【必须从实参来】✗✓（2026-10-05 修 ✓ ——
+    #   被 `MacHostInput.kt` 逮到 ✓：它在【子包】`…daemon.input` 下 ✓，
+    #   而这里【写死了 `dev.aircontrol.daemon`】✗ ⇒ ★ 产出的新文件 package 错 ✓
+    #   ⇒ 里面每个兄弟成员都"找不到" ✓（★ 实测 57 个编译错 ✗✓）。
+    #   ★ 而它【不报错】✗ —— ★ 只是安静地产出一个错文件 ✓（又是这一族 ✓）。
+    pkg = next((l.split(None, 1)[1].strip() for l in L if l.startswith("package ")),
+               "dev.aircontrol.daemon")
+    hdr = ["package " + pkg, "",
+           "// ⚠️ **从 `" + src.name + "` 的 `" + a.cls + "` 里搬出来的** ✗✓。",
            "//", "// ★ 它本来就是【扩展函数】✓（只是声明在类里面 ✗）⇒",
-           "//   搬到顶层【不用改造】✗，调用点也一字不改 ✓（`session.handleScreen()` 照样调 ✓）。",
+           "//   搬到顶层【不用改造】✗，调用点也一字不改 ✓（`" + a.cls + ".xxx()` 照样调 ✓）。",
            "", ] + imports + ["", ""]
     dst = src.parent / a.dst
     if dst.exists():
