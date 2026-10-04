@@ -723,24 +723,6 @@ internal class MacHostInput : HostInput {
      * 而 `CGPoint` 是**按值**传的 ✓ → 不写的话，系统读到的是**未初始化内存** ✓
      *（实测：y 变成 0 ✗、或者事件直接造不出来 ✓）。这条是 2026-09-26 用两轮实测定下来的 ✓。
      */
-    internal fun mouseEvent(lib: CoreGraphicsLib, type: Int, pt: CGPoint, button: Int): Pointer? {
-        // ⭐⭐ **一个进程里的"第一次"会失败 —— 所以要重试** ✓✓
-        //（2026-09-26 定案，全部是同一进程内的实测 ✓）：
-        //   · 启动早期那次注入自检（进程里的**第一次**造鼠标事件）→ **返回 null** ✗
-        //   · 几秒后，**同一段代码**在**主线程**上 → 非 null ✓、光标真的动了 ✓
-        //   · **同一段代码**在**另一条线程**上 → 非 null ✓、光标真的动了 ✓（所以与线程无关 ✗）
-        //   · 无参的 `CGEventCreate(null)` / 纯标量的键盘事件 / `CGWarpMouseCursorPosition`
-        //     **第一次就好** ✓ → 只有"按值结构体造鼠标事件"这一条有"首次失败"的毛病 ✓
-        // ⇒ 结论：**首次调用不可信，重试即可** ✓（这也解释了那个"假阴性"悬案 ✓）。
-        repeat(4) { attempt ->
-            val v = CGPoint.ByValue().also { it.x = pt.x; it.y = pt.y }
-            v.write()                // ⭐ 显式写进本地内存 ✓（autoWrite 默认关 ✗）
-            val e = lib.CGEventCreateMouseEvent(null, type, v, button)
-            if (e != null) return e
-            if (attempt < 3) Thread.sleep(50)
-        }
-        return null
-    }
 
     internal fun post(lib: CoreGraphicsLib, event: Pointer?) {
         if (event == null) return
