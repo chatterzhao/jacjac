@@ -385,7 +385,7 @@ class DaemonServer(
      * 传了一个**不存在**的目录时**不静默忽略** ✓：会打一行说明并继续用后面的来源 ✓
      *（启动时写错一个字母就静静换目录，是"看起来成功了"那一类 ✗）。
      */
-    private val cwd: String? = null,
+    internal val cwd: String? = null,
     /** `auto` 或具体接入层 id（`--integration`），见 [IntegrationSelector]。 */
     internal val requestedIntegration: String = "auto",
     internal val broker: ApprovalBroker = ApprovalBroker(),
@@ -396,7 +396,7 @@ class DaemonServer(
      * （release-assets.githubusercontent.com），而Server服务端所在机器通常网络更好。
      * 手机从Server服务端下，快且稳，也不经过外网。
      */
-    private val apkPath: String? = null,
+    internal val apkPath: String? = null,
     /**
      * 会话档案：记住每个会话「跑什么命令、在哪个目录」，
      * 好让它消失之后还能按原样重开（见 [SessionRegistry]）。
@@ -2325,14 +2325,6 @@ class DaemonServer(
      * 而日志里一个字都不说 ✓）。换成纯 Kotlin 的 [CommandLookup] ✓
      *（`PATH` + `PATHEXT`，绝对路径就地看 ✓ —— 每一条都能单测 ✓）。
      */
-    internal fun whichSucceeds(command: String): Boolean =
-        // ⚠️ **要扫【扩展后的】PATH** ✗✓（2026-09-27 修 ✓）：
-        // 默认那份 `PATH` 是**Server服务端自己继承来的** ✓，而它常被 launchd / ssh / 计划任务拉起 ✓
-        // ⇒ **读不到 `~/.zshrc` 里那些用户级安装目录** ✗ ⇒
-        // `opencode`（在 `~/.opencode/bin` ✓）这类**明明装着却列不出来** ✗。
-        // 实测：那台机器上这些目录里一共 **98 个可执行** ✓（`~/.local/bin` 一个就 40 个 ✓）。
-        // 详见 [CommandLookup.userBinDirs] 的表 ✓。
-        CommandLookup.exists(command, path = CommandLookup.augmentedPath())
 
     /**
      * **打开**一个智能体：新建一个会话（tmux 窗口）跑这个 CLI，成功后 tmux 会切到它。
@@ -2489,16 +2481,6 @@ class DaemonServer(
      * 于是**必须**让 `--cwd` 站在它前面 ✓（否则搜文件/传文件全落在家目录 ✓，
      * 用户打 `@` 看到的是一堆 `AppData\…` ✗）。
      */
-    internal fun agentCwd(): String {        cwd?.takeIf { it.isNotBlank() }?.let { given ->
-            if (java.io.File(given).isDirectory) return java.io.File(given).absolutePath
-            // 不静默忽略 ✓：写错一个字母就悄悄换目录，属于"看起来成功了" ✗
-            System.err.println("[daemon] --cwd 指向的不是目录，忽略它：$given")
-        }
-        return runCatching { tmux.describe(tmux.current).second }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() && java.io.File(it).isDirectory }
-            ?: System.getProperty("user.home")
-    }
 
     /**
      * ACP 的审批 → **已有**那张审批卡。
@@ -3421,16 +3403,6 @@ class DaemonServer(
      * 从**文件名**里读（`aircontrol-app-android7+-0.1.13.apk` → `0.1.13`）——
      * 这正是产物命名要规范的原因。读不出来就返回空串，手机那边自然跳过它。
      */
-    private fun apkVersion(): String {
-        val name = apkPath?.let { java.io.File(it).name } ?: return ""
-        // 取**最后一段**（`…-0.1.14.apk` 的 `0.1.14`），并要求整段恰好是 X.Y.Z。
-        // 用宽松的正则去 substring 会把杂音也吃进来——实测：临时文件名
-        // `…-9.9.97562672312437152541.apk` 解析出 `9.9.97562672312437152541`。
-        // 严格匹配的代价是"读不出就返回空串"，而空串的效果是**手机跳过这个源**——
-        // 这是安全的失败方向。
-        val candidate = name.removeSuffix(".apk").substringAfterLast('-')
-        return candidate.takeIf { Regex("""^\d+\.\d+\.\d+$""").matches(it) } ?: ""
-    }
 
     /**
      * 手机从这里下 APK。
