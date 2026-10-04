@@ -51,6 +51,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [input-ux.md](input-ux.md) | **输入交互**：RustDesk Client客户端怎么做（触摸/光标模式分开 ✓、隐藏输入框**差分**实现实时+退格 ✓、粘滞修饰键的按键行 ✓、两个 FocusNode 的焦点规则 ✓）＋**我们的现状与实现计划** | 做Client客户端输入的人 |
 | [testing.md](testing.md) | **测试与夹具**：五个视图（终端/屏幕/截图/省流量/转录）各自的**验证结论与判据** ✓ + **六条夹具纪律** ✓（别凭记忆猜 ☰ 面板状态 ✓、`uiautomator dump` 不会关面板 ✓、下结论前先裁图放大 ✓、别拿"日志里没失败"当成功 ✓、两个Server服务端会抢 ScreenCaptureKit ✓、chip 坐标用 dump 现取 ✓）|
 | [user-machine-issues.md](user-machine-issues.md) | **用户机器上的待处理事项**：不属于本项目代码、但会影响使用的问题 ✓（目前 1 条：**`/opt/homebrew/bin/brew` 被换成假脚本** ✗ ⇒ 这台机器上 `brew install` 会"假装成功"✓；含证据、时间线与官方修法 ✓）|
+| [known-test-reds.md](known-test-reds.md) | **已知的测试红，以及为什么它们不是产品 bug** ✓：`DaemonE2ETest` 那条守着「60 秒没监听」✓ 而**照它的配置手起只要 8 秒** ✓ ⇒ 只在全量里红 ⇒ 相互干扰 ✓；另记一条**已修**的（`session-1` 名字撞车 ✓）与「先读失败原文再猜」的教训 ✓ |
 
 ## 改了什么 → 该同步哪份文档 → 跑哪个守卫
 
