@@ -176,6 +176,22 @@ private const val IDLE_BACKOFF_AFTER_MS = 5_000L
 private const val IDLE_BACKOFF_FACTOR = 4L
 
 /**
+ * **静止时的采集间隔** ✓（2026-10-03 加 ✓✓ —— 抽出来是为了**能单测** ✓）。
+ *
+ * 实测依据（`ScreenSmoke` ✓）：每帧 ~100ms 而载荷只有几 KB ⇒
+ * ★【代价在"抓那一帧"】✗ ⇒ 屏幕不动时按原速抓就是白烧 ✓（5fps ≈ 半个核 ✓）。
+ *
+ * @param baseIntervalMs 正常间隔（`1000 / maxFps` ✓，可能已被自适应节奏调过 ✓）
+ * @param idleMs **画面连续多久没变了** ✓（`now - lastChangedAt` ✓）
+ * @return 该等多久 ✓ —— 静止超过 [IDLE_BACKOFF_AFTER_MS] ⇒ 乘 [IDLE_BACKOFF_FACTOR] ✓
+ *
+ * ⚠️ **一变就回原速** ✓：调用方那边一有真帧发出去，`lastChangedAt` 就刷新 ✓
+ *   ⇒ `idleMs` 归零 ⇒ 这里立刻返回原间隔 ✓ ⇒ "有变化时不迟钝"这条体验【不受影响】✓。
+ */
+internal fun idleBackoffInterval(baseIntervalMs: Long, idleMs: Long): Long =
+    if (idleMs > IDLE_BACKOFF_AFTER_MS) baseIntervalMs * IDLE_BACKOFF_FACTOR else baseIntervalMs
+
+/**
  * 我们认识其启动命令的 AI CLI。
  * 只用于「本机装了哪些」的探测与展示——**不认识 CLI 也能用**（终端是通用的），
  * 这只是切换智能体的便利清单。
@@ -2008,7 +2024,7 @@ class DaemonServer(
                         // 做法：连续 [IDLE_BACKOFF_AFTER_MS] 没变 ⇒ 间隔 ×[IDLE_BACKOFF_FACTOR] ✓
                         // ⚠️ 一变就回原速 ✓ ⇒ "有变化时不迟钝"这条体验不受影响 ✓
                         val idleMs = System.currentTimeMillis() - lastChangedAt
-                        val effective = if (idleMs > IDLE_BACKOFF_AFTER_MS) interval * IDLE_BACKOFF_FACTOR else interval
+                        val effective = idleBackoffInterval(interval, idleMs)
                         delay((effective - (System.currentTimeMillis() - started)).coerceAtLeast(0))
                     }
                 } catch (e: CancellationException) {
