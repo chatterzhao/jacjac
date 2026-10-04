@@ -28,14 +28,14 @@ class WindowsHostInputTest {
 
     @Test
     fun `INPUT 结构的尺寸必须对（x64 是 40，x86 是 28）`() {
-        val size = WindowsHostInput.InputKey().size()
+        val size = InputKey().size()
         val expected = if (System.getProperty("os.arch").contains("64")) 40 else 28
         assertEquals(
             expected,
             size,
             "INPUT 尺寸不对的话 SendInput 会**静默什么都不做** ✗（cbSize 错 → 不报错 → 用户看到\"点了没反应\"）",
         )
-        assertEquals(expected, WindowsHostInput.InputMouse().size(), "鼠标形态也必须是同一个尺寸 ✓")
+        assertEquals(expected, InputMouse().size(), "鼠标形态也必须是同一个尺寸 ✓")
     }
 
     /**
@@ -50,7 +50,7 @@ class WindowsHostInputTest {
     @Test
     fun `鼠标事件的 INPUT 原生内存里必须真的有坐标与标志`() {
         @Suppress("UNCHECKED_CAST")
-        val arr = WindowsHostInput.InputMouse().toArray(1) as Array<WindowsHostInput.InputMouse>
+        val arr = InputMouse().toArray(1) as Array<InputMouse>
         // MOVE | ABSOLUTE | VIRTUALDESK = 0xC001 ✓（少 VIRTUALDESK 多屏就点错屏 ✓）
         WindowsHostInput.fillMouse(arr[0], flags = 0xC001, dx = 41499, dy = 25514)
         val bytes = WindowsHostInput.rawBytesOf(arr[0])
@@ -83,7 +83,7 @@ class WindowsHostInputTest {
     @Test
     fun `Unicode 文字事件的 INPUT 原生内存里必须有类型与码元`() {
         @Suppress("UNCHECKED_CAST")
-        val arr = WindowsHostInput.InputKey().toArray(1) as Array<WindowsHostInput.InputKey>
+        val arr = InputKey().toArray(1) as Array<InputKey>
         WindowsHostInput.fillUnicodeKey(arr[0], code = 0x4E2D, up = false) // 「中」
         val bytes = WindowsHostInput.rawBytesOf(arr[0])
 
@@ -101,7 +101,7 @@ class WindowsHostInputTest {
     }
 
     /**
-     * union 里最宽的是 [WindowsHostInput.MouseInput] ✓，各成员在 x64 上的真实尺寸：
+     * union 里最宽的是 [MouseInput] ✓，各成员在 x64 上的真实尺寸：
      *
      * ```
      * MOUSEINPUT ：dx/dy/mouseData/dwFlags/time = 20 字节 → **4 字节填充** → dwExtraInfo(8) = **32** ✓
@@ -114,8 +114,8 @@ class WindowsHostInputTest {
     @Test
     fun `MOUSEINPUT 与 KEYBDINPUT 的尺寸也钉住`() {
         val is64 = System.getProperty("os.arch").contains("64")
-        assertEquals(if (is64) 32 else 24, WindowsHostInput.MouseInput().size(), "MOUSEINPUT（x64 上是 32，含 4 字节填充）")
-        assertEquals(if (is64) 24 else 16, WindowsHostInput.KeybdInput().size(), "KEYBDINPUT")
+        assertEquals(if (is64) 32 else 24, MouseInput().size(), "MOUSEINPUT（x64 上是 32，含 4 字节填充）")
+        assertEquals(if (is64) 24 else 16, KeybdInput().size(), "KEYBDINPUT")
     }
 
     /** 键名映射：和 macOS 那份**认同一套名字** ✓（Client客户端不需要知道对面是什么系统 ✓）。 */
