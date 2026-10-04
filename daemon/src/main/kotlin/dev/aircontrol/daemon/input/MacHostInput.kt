@@ -32,7 +32,7 @@ import com.sun.jna.Structure
  */
 internal class MacHostInput : HostInput {
 
-    private interface CoreGraphicsLib : Library {
+    internal interface CoreGraphicsLib : Library {
         fun CGEventCreate(source: Pointer?): Pointer?
         /**
          * ⚠️⚠️ **必须用 `CGPoint` 结构体，而且调用前一定要 `write()`** ✓✓

@@ -31,6 +31,21 @@ DOC="docs/known-test-reds.md"
 #   ★ 而真相是【它拿到的输入根本不含测试结果】✓✓。
 #   ⇒ ★ 这和第 166 轮（锁屏截图 ⇒ 一张黑图 ✓）、第 180 轮（没有 import 锚点 ⇒ 静默跳过 ✓）
 #     是【同一族】✗：★【判据拿不到它要的输入时，不该说"没事"，该说"我判不了"】✓✓。
+# ★★ 【全绿】要先短路 ✗✓（2026-10-05 补 ✓ —— 上一版把"全绿"误判成"判不了" ✓）
+#
+#   gradle 的两种输出【形状不同】✗：
+#     · 全绿 ⇒ ★ `BUILD SUCCESSFUL` ✗ —— ★【不打 `tests completed`】✓✓
+#     · 有红 ⇒ `753 tests completed, 1 failed, …` ＋ `BUILD FAILED` ✓
+#   ⇒ ★ 只查 `tests completed` 会把【全绿】判成"没有测试结果"✗✓ —— 假阴性 ✓。
+# ★ 而它【不能只看 `BUILD SUCCESSFUL`】✗✓（2026-10-05 再收紧 ✓）——
+#   ★ 满闸的摘要日志里【也有别的步骤的 `BUILD SUCCESSFUL`】✗✓ ⇒ 会假阳性 ✓。
+#   ⇒ 判据 ✓：★【必须同时出现 `> Task :daemon:test`】✗（那才是这一份在跑测试 ✓）。
+if grep -aq '> Task :daemon:test' "$LOG" && grep -aq 'BUILD SUCCESSFUL' "$LOG" \
+   && ! grep -aq 'tests completed.*failed' "$LOG"; then
+    echo "✅ BUILD SUCCESSFUL ✓（★ 测试全过 ✓）"
+    exit 0
+fi
+
 if ! grep -aq 'tests completed' "$LOG"; then
     echo "❌ ★ 这份日志里没有测试结果 ✗ —— ★【我判不了】✓"
     echo "     它看起来是【满闸的摘要日志】✓（只有步骤名与"有 N 项不过"✓）。"
