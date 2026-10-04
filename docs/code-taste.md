@@ -1540,3 +1540,64 @@ var settingsAboutOpen by observable(false)
 
 ---
 
+#### 10.16 补充之八 ★★★ 「不含平台类型的，就不该待在平台侧」—— 官方判据 ＋ 它的三个例外
+
+> ★ 2026-10-05 记。★ 这一条【把前面七条【收进了【一个【权威框架 ✗：
+> ★ 前面都是【我自己【推的 ✗，★ 而这一条【有【出处 ✗（★ `kuikly-architecture` skill ✓）。
+
+##### 官方判据（一句话 ✓）
+
+```
+★ 「**不含平台类型（UIKit ／ Android View ／ NSUserDefaults…）的代码，就不该待在平台侧**」
+   ⇒ 放 `commonMain` ✓。
+★ 平台侧最终只留两件事 ✗：★【**把像素画出来**】＋★【**把手指/键盘事件收上来**】。
+★ ⇒ ★【**而【我前面推的【"可搬量四条件"✗ ✗，★ 其实【是【它的【推论 ✗✓**】】✓：
+     · 「不依赖不可搬的字段」⇒ 那些字段多半就是平台对象 ✓
+     · 「非 `override`」⇒ 接口往往是平台框架定的 ✓
+```
+
+##### ★★★ 但它有【三个例外】—— 而这三个，本仓都踩过 ✓
+
+```
+★ ① ★【**它含平台类型** ✗✓**】】✓ —— ★ 这时 `expect/actual` 是【正确的】✗，不是坏味道 ✓。
+     实测 ✗：`session/PinnedClient.kt` 的 `expect fun sha256Digest` ✓
+       · iOS actual ⇒ `platform.CoreCrypto.CC_SHA256` ✓（★ CryptoKit 是 Swift ✗，cinterop 看不到 ✓）
+       · Android actual ⇒ `java.security.MessageDigest` ✓
+     ★ 我【差点【把它【当【"纯逻辑住错地方"✗ 搬走 ✗ ——
+       而【触发误报的【是【我【自己写的【判据【太窄 ✗（★ 只找 `android.` ／ `androidx.` ／ `platform.`，
+       ★【**漏了 `java.` ✗✓**）✓。
+★ ② ★【**它是线程桥** ✗✓**】】✓ —— ★ 必须留平台侧 ✓。
+     实测 ✗：`util/KuiklyThread.kt` 的 `expect fun postToKuikly(block)` ✓
+       · Android actual 长得【像纯转发 ✗：`internal actual fun postToKuikly(block: () -> Unit) = block()` ✓
+       · ★【**而【它【不能走 ✗**】：★ iOS 要切到 Kuikly 自己的 context 线程 ✓，
+         Android 不许主线程 ✓ —— ★【**"看起来像一行转发"✗ 【不等于【"该走了" ✗✓**】】✓
+★ ③ ★【**它是平台能力的入口** ✗✓**】】✓ —— ★ 这时【正解【不是搬 ✗，是【换成 Module ✗✓**】】✓。
+     实测 ✗：`image/ImagePick.kt` 的 `expect fun startImagePick()` ✓
+       · Android actual ⇒ `actual fun startImagePick() { ImageBridge.start() }` ✓ —— ★【**纯转发** ✗✓**】】✓
+     ★ 而【正解 ✗：★【**在 `commonMain` 直接调 Module ✗**（★ `moduleName` 全端一致 ✓，
+       注册是契约的一部分 ✓）—— ★【**所以这【不是一笔"搬家" ✗，★ 是一笔【独立的【契约改造 ✗✓**】】✓
+```
+
+##### ★★ 而本仓**已知的偏离**（skill §四 ✓，我核过 ✓）
+
+```
+★ ① `object XxxBridge { var launcher: (() -> Unit)? }` ＋ 宿主手动注册 ✗
+     ⇒ ★【**没有 `moduleName` 那种契约** ✗ ⇒ **漏注册就静默无效** ✗✓**】】✓
+     ★ 实测 ✗：`iOSApp.swift:17,23` ／ `ScanHost.swift:11~12` ／ `ImagePickHost.swift:14` ／
+       `NotifyModule.kt:25` —— ★【**四处【都写着【"iOS 从来没注册过" ✗✓**】】✓
+     ★ ⇒ 所以它【是【已知项 ✗，★ 而且【iOS 侧【有两个补救文件 ✗（★ 有人在处理 ✓）✓
+★ ② `expect fun` → 平台侧只写一句 `XxxBridge.start()`（★ 见例外③ ✓）
+★ ③ 纯编解码放平台源集 ⇒ ★【**改字段只改一边 ⇒ 解码"坏行跳过" ⇒ 静默丢数据 ✗✓**】】✓
+```
+
+##### ★ 而本仓已经**对**的落点（skill §五 ✓，照做 ✓）
+
+```
+★ `commonMain` ✓：`ScreenProtocol` ／ `TerminalBuffer` ／ `TerminalKeys` ／ `StickyModifiers` ／
+   `encodeConnHistory` ／ `parseConnHistory` ／ `ScreenChannel` ／ `TerminalChannel` ✓
+★ 平台源集 ✓：`ConnHistory.ios.kt` ／ `.android.kt`（★ **只剩存取** ✓）／
+   `postToKuikly`（★ 线程桥 ✓）／`AirTerminal.m` ／`AirScreenRenderView.kt`（★ 只画像素 ＋ 收事件 ✓）
+```
+
+---
+
