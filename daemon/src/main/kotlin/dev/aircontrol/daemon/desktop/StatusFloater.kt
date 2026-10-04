@@ -217,14 +217,17 @@ object StatusFloater {
 
     /** 关浮窗前的确认 ✓ —— **绝不静默把服务停掉** ✗（那是用户正在用的东西 ✓）。 */
     fun askThenStopService(onStopService: () -> Unit) {
-        val ok = JOptionPane.showConfirmDialog(
+        // ⚠️⚠️ **走那道闸** ✗✓（2026-10-03 改 ✓✓ —— 是 `scripts/check-no-raw-dialogs.sh` 抓出来的 ✓）
+        //   这是全仓最后一处裸的对话框 ✓，而且它是 `showConfirmDialog` ✗ ——
+        //   我之前只数了 `showMessageDialog` ✓ ⇒ **漏了它** ✓（守卫一跑就现形 ✓）。
+        //   ⇒ `Dialogs.confirm`：测试模式下当【拒绝】✓（安全方向：不假装用户点了同意 ✓，
+        //     也就不会真把服务停掉 ✓）。
+        val ok = Dialogs.confirm(
             null,
             "关掉这个浮窗，就会**停掉 Server服务端进程** ✓\n\n" +
                 "（手机上正在连的会断开 ✓；下次双击图标可以再起来 ✓）\n\n确定要停吗？",
             "停掉 Server服务端？",
-            JOptionPane.OK_CANCEL_OPTION,
-            JOptionPane.WARNING_MESSAGE,
-        ) == JOptionPane.OK_OPTION
+        )
         if (ok) onStopService()
     }
 
