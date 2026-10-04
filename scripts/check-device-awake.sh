@@ -16,7 +16,15 @@
 # 用法：bash scripts/check-device-awake.sh        # 只看状态 ✓
 #       bash scripts/check-device-awake.sh --wait # 等它醒并解锁（最多 ~2 分钟 ✓）
 set -uo pipefail
-ADB="${ADB:-adb}"
+# ★ adb 的默认位置 ✗：Homebrew 的 android-commandlinetools 把它装在 platform-tools 下，
+# 而那个目录【不在 PATH 里】⇒ 于是这个脚本【默认跑不起来】。
+# ★ 先按【已知位置】找，找不到再退回 PATH 上的 adb。
+for _c in /opt/homebrew/share/android-commandlinetools/platform-tools/adb \
+          "$HOME/Library/Android/sdk/platform-tools/adb" \
+          /usr/local/share/android-commandlinetools/platform-tools/adb; do
+  [ -x "$_c" ] && { _default_adb="$_c"; break; }
+done
+ADB="${ADB:-${_default_adb:-adb}}"
 command -v "$ADB" >/dev/null 2>&1 || { echo "❌ 找不到 adb（设 ADB=… ✓）"; exit 2; }
 "$ADB" get-state >/dev/null 2>&1 || { echo "❌ 没有连着的设备 ✓"; exit 2; }
 
