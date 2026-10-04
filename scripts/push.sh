@@ -57,7 +57,18 @@ else
     echo "✅ 满闸通过"
 fi
 
-for r in origin gitee; do
+# ⚠️⚠️ **远端名【别写死】** ✗✓（2026-10-03 修 ✓✓ —— 实测撞到 ✓）：
+#   原来这里是 `for r in origin gitee` ✗，而这台 Mac 上那个远端叫 **`gitee-mac`** ✓
+#   ⇒ GitHub 推上去了 ✓、Gitee 报 `'gitee' does not appear to be a git repository` ✗✓
+#     —— **一半成功最坑** ✗（远端看起来推了，其实只推了一个 ✓）。
+#   ⇒ 改成**自动发现** ✓：名字里含 `gitee` 的那个 ✓（`gitee` / `gitee-mac` / … 都认 ✓）。
+GITEE_REMOTE="$(git remote 2>/dev/null | grep -i gitee | head -1)"
+if [ -z "$GITEE_REMOTE" ]; then
+    echo "⚠️ 没找到 Gitee 远端（名字里含 gitee 的 ✓）—— 只推 GitHub ✓" >&2
+    GITEE_REMOTE="__none__"
+fi
+echo "  远端：origin ＋ $GITEE_REMOTE"
+for r in origin "$GITEE_REMOTE"; do
     echo ""
     echo "==> 推 ${r}…"
     if ! git push "$r" "$BRANCH"; then
