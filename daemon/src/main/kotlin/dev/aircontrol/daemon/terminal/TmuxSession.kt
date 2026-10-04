@@ -1,6 +1,7 @@
 package dev.aircontrol.daemon.terminal
 
 import java.io.IOException
+import dev.aircontrol.daemon.InstanceHome
 
 /**
  * tmux 会话封装：capture-pane 拉全量画面，send-keys 注入输入。
@@ -122,6 +123,13 @@ class TmuxSession(
 
     /** 首次接入时确保会话存在；已存在则挂接（重连语义）。 */
     fun ensureSession() {
+        // ⚠️ **先校验 tmux 配置引用还在不在** ✗✓（2026-10-03 加 ✓ —— 真实故障驱动 ✓）
+        //   实测：用户配置里有 `source-file ~/.aircontrol/tmux.conf` ✓，而那个文件不在 ✗
+        //   ⇒ tmux 每次启动报错 ✓。这里补一刀 ✓（幂等 ✓，都好时什么都不做 ✓）。
+        //   ⚠️ home 传的是 `InstanceHome.path()` ✓ —— **不是** `user.home` ✗：
+        //     前者是"这个实例"的家 ✓（真实场景下就是 `~` ✓，测试里是临时目录 ✓✓）。
+        runCatching { TmuxConfig.ensureApplied(InstanceHome.path()) }
+            .onFailure { println("[daemon] tmux 配置自愈没成功（不影响会话）：$it") }
         val exists = tmuxRun("has-session", "-t", current).exitCode == 0
         if (!exists) {
             val code = tmuxRun("new-session", "-d", "-s", current).exitCode
