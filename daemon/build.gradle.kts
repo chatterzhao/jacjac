@@ -207,6 +207,13 @@ tasks.test {
     // ⇒ 私有 server（`tmux -L aircontrol-test` ✓）＋ 测试侧统一走 `TestTmux` ✓。
     // ⚠️ 收尾（cleanupMuxSessions）也要**连私有 server 一起清** ✗（否则只是把残留搬了个地方 ✓）。
     systemProperty("aircontrol.tmuxSocket", "aircontrol-test")
+    // ⚠️⚠️ **环境变量也要设** ✗✓（2026-10-03 加 ✓✓ —— 这是"最后一步"的关键 ✓）
+    //
+    // 实测：有些用例会起**真实的 daemon 子进程**（`DaemonE2ETest` 就是"真起、再杀"✓），
+    // 而 ★【`-D` 系统属性不会被子进程继承】✗ ⇒ 子进程用【默认 server】✗
+    //   ⇒ 用户真实的 tmux 里就多出几条 ✓（实测：`aircontrol-reconnect-*` 等 4 条 ✓）。
+    // ⇒ ★ 环境变量**会被子进程继承** ✓✓ ⇒ 子进程也走私有 server ✓。
+    environment("AIRCONTROL_TMUX_SOCKET", "aircontrol-test")
 
     // 重连用例要以独立进程启动 daemon 发行版
     dependsOn(tasks.installDist)

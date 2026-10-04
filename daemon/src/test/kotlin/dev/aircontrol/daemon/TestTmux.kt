@@ -40,7 +40,10 @@ internal object TestTmux {
 
     /** 测试用的私有 server 名 ✓（没设 ⇒ `null` ⇒ 退回默认行为 ✓）。 */
     private val socket: String? =
-        System.getProperty("aircontrol.tmuxSocket")?.takeIf { it.isNotBlank() }
+        // ⚠️ 与产品那份【同一套判据】✓（环境变量优先 ✓、系统属性兜底 ✓）——
+        //   两边不一样的话，就又会变成"建在一处、查在另一处"✗。
+        System.getenv("AIRCONTROL_TMUX_SOCKET")?.takeIf { it.isNotBlank() }
+            ?: System.getProperty("aircontrol.tmuxSocket")?.takeIf { it.isNotBlank() }
 
     /** tmux 可执行文件 ✓ —— **问产品那份**（`Tmux.executable()` ✓），别自己猜 PATH ✓。 */
     private fun exe(): String = Tmux.executable() ?: "tmux"
