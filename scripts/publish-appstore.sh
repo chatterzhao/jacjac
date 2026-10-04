@@ -183,11 +183,25 @@ for v in d.get('data',[]):
     # ④ 传包（**用 Apple 官方的 altool ＋ 已有 API key，不向用户要凭据** ✓）
     echo "  → 上传 $(basename "$artifact")（要几分钟 ✓）"
     local t=$([ "$plat" = "IOS" ] && echo ios || echo macos)
-    if ! env -u http_proxy -u https_proxy -u all_proxy xcrun altool --upload-app \
-            -f "$artifact" -t "$t" --apiKey "$KEY_ID" --apiIssuer "$ISSUER" 2>&1 \
-            | grep -qE "No errors|UPLOAD SUCCEEDED"; then
-        echo "  ❌ 上传失败 ✗（看上面 altool 的输出 ✓）" >&2; return 1
+    # ⚠️⚠️ **altool 的输出必须先落盘，再判断** ✗✓（2026-10-03 修 ✓✓）
+    #
+    # 原来写的是 `altool … 2>&1 | grep -qE "No errors|UPLOAD SUCCEEDED"` ✓ ——
+    # ★ 而 `grep -q` **一命中就退出** ✓ ⇒ 后面那句"看上面 altool 的输出"**根本看不到** ✗✓：
+    #   它被管进了 grep ✓；而**失败**时更糟 ✗ —— 报错**一个字都不留** ✓。
+    # ⇒ 实测（2026-10-03 ✓）：iOS 上传失败只打出一句
+    #   `❌ 上传失败 ✗（看上面 altool 的输出 ✓）` ✓，**上面什么都没有** ✗✓，
+    #   于是只能去猜（先怀疑包、再怀疑证书 ✓，最后才发现是【构建号重复】✗）。
+    # ⇒ 这正是本仓那条：「**别吞子命令的错误** ✗ —— 你会看不到它为什么失败」✓。
+    local up_log; up_log="$(mktemp -t asc-upload)"
+    env -u http_proxy -u https_proxy -u all_proxy xcrun altool --upload-app \
+        -f "$artifact" -t "$t" --apiKey "$KEY_ID" --apiIssuer "$ISSUER" >"$up_log" 2>&1 || true
+    if ! grep -qE "No errors|UPLOAD SUCCEEDED" "$up_log"; then
+        echo "  ❌ 上传失败 ✗ —— altool 的原话在下面 ✓（**不吞它** ✗✓）：" >&2
+        tail -25 "$up_log" | sed 's/^/     /' >&2
+        echo "     （完整日志：${up_log}）" >&2
+        return 1
     fi
+    rm -f "$up_log"
     echo "  ✓ 上传成功"
 
     echo "  ⏭  剩下两步要等构建处理完（几分钟），本脚本**不替你等** ✗："
