@@ -157,6 +157,45 @@ object TmuxConfig {
      *
      * 与 [apply] 对称，用于"我不想要这套设置了"。
      */
+    /**
+     * **校验并补齐** ✓✓（2026-10-03 加 ✓ —— 由一次真实故障驱动 ✓）。
+     *
+     * ## 为什么要它 ✗
+     *
+     * 实测（2026-10-03 ✓）：用户机器上 `~/.config/tmux/tmux.conf` 里**有**产品插的块 ✓：
+     * ```
+     *   # >>> airctl managed >>>
+     *   source-file ~/.aircontrol/tmux.conf
+     *   # <<< airctl managed <<<
+     * ```
+     * 而 `~/.aircontrol/tmux.conf` **不存在** ✗ ⇒ ★ tmux 每次启动都报
+     * `No such file or directory` ✗ —— 看起来像"tmux 的毛病"✗，其实是产品
+     * **插了引用却没留下被引用的文件** ✓。
+     *
+     * ⚠️ 那次【为什么会不在】没查实 ✗（[apply] 的代码是对的 ✓，它会写 ✓）——
+     * 所以这里不去猜原因 ✓，而是**每次要用 tmux 之前先校验一遍** ✓：
+     * 缺了就补 ✓（[apply] 是幂等的 ✓，块已在时它一个字都不改 ✓）。
+     *
+     * ## ⚠️ `home` 必须由调用方显式给 ✗✓
+     *
+     * 这里**不**去读 `user.home` ✗ —— 那会让测试写到真实家目录 ✓✓。
+     * 服务那边传 `InstanceHome.path()` ✓（真实场景下它就是 `~` ✓，所以自愈会生效 ✓）；
+     * 测试传临时目录 ✓ ⇒ 碰不到用户的 `~` ✓。
+     *
+     * @return 本来就好 ⇒ `null` ✓；补过了 ⇒ 那次 [apply] 的结果 ✓。
+     */
+    fun ensureApplied(home: Path): ApplyResult? {
+        val settings = settingsPath(home)
+        val config = targetConfig(home)
+        val settingsOk = Files.isRegularFile(settings)
+        val blockOk = runCatching {
+            Files.isRegularFile(config) &&
+                ShellConfig.readTextPreservingNewlines(config).text.contains(SOURCE_LINE)
+        }.getOrDefault(false)
+        if (settingsOk && blockOk) return null          // 都好好的 ⇒ 什么都不做 ✓
+        return apply(home)                              // 缺哪补哪 ✓（幂等 ✓）
+    }
+
     fun remove(home: Path): Boolean {
         val configFile = targetConfig(home)
         if (!Files.isRegularFile(configFile)) return false
