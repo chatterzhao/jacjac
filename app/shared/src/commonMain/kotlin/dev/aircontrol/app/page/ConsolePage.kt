@@ -1603,29 +1603,10 @@ internal class ConsoleCtx(
         return openingAgent.isEmpty() || openingAgent != name
     }
 
-    fun openAgent(command: String) {
-        val name = command.substringAfterLast('/').substringBefore(' ')
-        status = "正在打开 ${name}…"
-        openingAgent = name
-        AirClient.openAgent(command)
-        // ⚠️ **顺手把「转录」视图打开。**
-        //
-        // 为什么必须：结构化会话的**全部信息都在转录视图里** —— 包括
-        // 「这一步需要先登录」（`authMethods`，`ConsolePage.kt:3828` 那里渲染的）。
-        // 而「打开」原来**不切视图** ✗ → 用户停在终端上，看到的就是"点了没反应" ✓。
-        //
-        // 实测（2026-09-22）：点「Qwen Code」（那台机器上它没登录）→ Server服务端日志写得很清楚
-        // （`需要登录=[…]` ✓），界面上**一个字都没有** ✗ —— 因为那句话在**另一个视图**里 ✓。
-        //
-        // 和「现在截屏」同一个做法：**动作做完，把结果所在的地方推到眼前** ✓。
-        showTranscript = true
-    }
 
     /** 切到某个会话（tmux 会话，按名字）。 */
-    fun switchSession(name: String) = AirClient.switchSession(name)
 
     /** 新建一个会话。名字留空让 tmux 自己编号——让用户先想名字是多余的负担。 */
-    fun newSession() = AirClient.newSession()
 
     /**
      * 重开一个已经不在了的会话。
@@ -1634,7 +1615,6 @@ internal class ConsoleCtx(
      * （Claude Code 敲 `/resume`、Codex 起 `resume` 子命令）。
      * **选哪一次由 CLI 弹的选择器决定，用户自己挑**——我们不去读它的会话 id。
      */
-    fun reopenSession(name: String) = AirClient.reopenSession(name)
 
     /**
      * 一条连接现在什么状态。
@@ -1693,14 +1673,6 @@ internal class ConsoleCtx(
      * 没连着就**不打开**（发过去的指令只会石沉大海），
      * 改成弹一句说明 + 「重连」。
      */
-    fun openSession(name: String, running: Boolean) {
-        if (activeStatus() != ConnStatus.CONNECTED) {
-            blockedSession = name
-            return
-        }
-        if (running) switchSession(name) else reopenSession(name)
-        drawerOpen = false
-    }
 
     /**
      * 重连当前设备。
@@ -1742,7 +1714,6 @@ internal class ConsoleCtx(
     }
 
     /** 忘掉一条会话档案（不想再看见它）。 */
-    fun forgetSession(name: String) = AirClient.forgetSession(name)
 
     /** 当前这台设备有没有待你处理的审批——状态点用它判定优先级。 */
     fun hasPendingApproval(): Boolean = pendingApproval != null
@@ -1992,32 +1963,6 @@ internal class ConsoleCtx(
      * 上限 4 张：再多的话一条消息就很大，而且模型也未必看得过来 ——
      * 与其让用户选到第 8 张才发现发不出去，不如现在就拦住。
      */
-    fun addAcpImage() {
-        // 规则在 AcpImageRules 里 ✓（纯函数、有单测 ✓）—— 这里只管用 ✓
-        AcpImageRules.limitNote(acpPendingImages.size)?.let {
-            acpImageNote = it
-            return
-        }
-        // ⚠️⚠️ **先问一句"接上了没"** ✗✓（2026-10-01 加 ✓）——
-        // 以前这里**直接 start** ✓，而在没接上相册的设备上，
-        // 那次选图会被 `ImageBridge` 当成"用户没选"✓ ⇒ **界面上一片安静** ✗，
-        // 用户只会以为自己点歪了 ✓（和"点了但没选"分不出来 ✗）。
-        // ⇒ **明说** ✓：这条提示比"静默空转到超时"有用得多 ✓。
-        if (!ImageBridge.hasLauncher()) {
-            acpImageNote = "这台设备上还没接上相册，选图用不了 ✗"
-            println("[acp] ⚠️ ImageBridge 没有 launcher（宿主没注册）⇒ 这次选图不发起")
-            return
-        }
-        acpImageNote = ""
-        startImagePick()
-        // ⚠️ **必须轮询，不能让平台回调直接回灌 Kuikly。**
-        //
-        // 相册回来的那条调用栈是 Activity 的，在那儿碰任何 Kuikly API
-        //（连 `setTimeout` 都算）都会断言失败直接 FATAL —— 实测踩过两次，
-        // 换成 `onPostResume` 交付也没用。所以平台侧只把结果放槽里，
-        // 我们**在自己的事件循环里**去取。
-        pollPickedImage(attempt = 0)
-    }
 
     /**
      * 低频看一眼通知有没有被关（自调度，每 [NOTIFY_POLL_MS] 一次）。
@@ -2089,27 +2034,7 @@ internal class ConsoleCtx(
         }
     }
 
-    internal fun pollPickedImage(attempt: Int) {
-        setTimeout(pagerId, 200) {
-            if (!alive) return@setTimeout
-            if (!ImageBridge.hasResult()) {
-                if (attempt < PICK_TIMEOUT_TICKS) pollPickedImage(attempt + 1)
-                return@setTimeout
-            }
-            val picked = ImageBridge.takeResult() ?: return@setTimeout   // 取消：不打扰用户
-            acpPendingImages.add(
-                PendingImage(
-                    dataBase64 = picked.dataBase64,
-                    mimeType = picked.mimeType,
-                    label = "约 ${picked.approxBytes / 1024}KB",
-                ),
-            )
-        }
-    }
 
-    fun removeAcpImage(index: Int) {
-        if (index in acpPendingImages.indices) acpPendingImages.removeAt(index)
-    }
 
     /**
      * 在自己的事件循环里等扫码结果，每 200ms 看一眼，最多等 [SCAN_TIMEOUT_TICKS] 次。
