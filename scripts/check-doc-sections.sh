@@ -25,7 +25,7 @@ check_order() {
     local pat="$1" label="$2"
     local nums
     nums=$(grep -oE "^${pat} [0-9]+(\.[0-9]+)?" "$DOC" 2>/dev/null | grep -oE "[0-9]+(\.[0-9]+)?" || true)
-    [ -z "$nums" ] && { echo "     ⏭ $label：没有这种标题 ✓"; return 0; }
+    [ -z "$nums" ] && { echo "     ⏭ ${label}：没有这种标题 ✓"; return 0; }
     if [ "$nums" = "$(echo "$nums" | sort -t. -k1,1n -k2,2n)" ]; then
         echo "     ✅ $label 顺序递增 ✓（$(echo "$nums" | tr '\n' ' '))"
     else
@@ -38,13 +38,13 @@ check_order() {
 check_conserved() {
     local pat="$1" label="$2"
     if ! git rev-parse --verify -q HEAD >/dev/null 2>&1; then
-        echo "     ⏭ $label：没有 HEAD 可比 ✓"
+        echo "     ⏭ ${label}：没有 HEAD 可比 ✓"
         return 0
     fi
     local old new
     old=$(git show HEAD:"$DOC" 2>/dev/null | grep -oE "^${pat} " | wc -l | tr -d ' ')
     new=$(grep -oE "^${pat} " "$DOC" | wc -l | tr -d ' ')
-    [ "$old" = "0" ] && { echo "     ⏭ $label：HEAD 里没有可比 ✓"; return 0; }
+    [ "$old" = "0" ] && { echo "     ⏭ ${label}：HEAD 里没有可比 ✓"; return 0; }
     if [ "$new" -ge "$old" ]; then
         echo "     ✅ $label 没少 ✓（HEAD $old ⇒ 现在 $new ✓）"
     else
