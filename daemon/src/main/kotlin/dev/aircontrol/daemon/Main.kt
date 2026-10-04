@@ -2763,7 +2763,7 @@ class DaemonServer(
      * 碰（`handleFileUploadBegin` / `Chunk` / 连接收尾 ✓）✓ —— `mutableMapOf` 并发写会丢更新甚至死循环 ✓，
      * 而这类问题在测试里几乎撞不到 ✗、在用户那儿表现为"偶发传坏" ✓。
      */
-    private val uploadSessions =
+    internal val uploadSessions =
         java.util.concurrent.ConcurrentHashMap<Pair<WebSocketSession, String>, dev.aircontrol.daemon.files.FileUploader.Session>()
 
     /**
@@ -2774,16 +2774,6 @@ class DaemonServer(
      * 而目标是**用户目录里一个半截的文件** ✓（看起来像"传完了"，其实是残废的 ✗）。
      * `abort()` 会关流 ✓，日志里也留一句 ✓（不闷着 ✗）。
      */
-    private fun abortUploadsOf(session: WebSocketSession) {
-        val mine = uploadSessions.keys.filter { it.first === session }
-        if (mine.isEmpty()) return
-        mine.forEach { key ->
-            uploadSessions.remove(key)?.let { s ->
-                runCatching { s.abort() }
-                println("[daemon] 连接断开：在途上传已作废（${key.second}）")
-            }
-        }
-    }
 
     private suspend fun WebSocketSession.handleFileUploadBegin(path: String, totalBytes: Long) {
         val cwd = agentCwd()
