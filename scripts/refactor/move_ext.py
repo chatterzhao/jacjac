@@ -19,12 +19,21 @@ def main() -> int:
     src = pathlib.Path(a.src)
     L = src.read_text(encoding="utf-8", newline="").split("\n")
     ci = next(k for k, l in enumerate(L) if re.match(r'^(?:internal |private )?class %s\b' % re.escape(a.cls), l))
+    # ★★★ 类的范围【必须用花括号深度判】✗✓（2026-10-05 修 ✓ —— ★ 被 `DeviceSession.kt` 逮到 ✓）
+    #   原来靠【顶格】判"类结束了" ✗ ⇒ ★【遇到一个【顶格写的类内属性】✗
+    #   （`val session = AirSession(…).apply {` ✓）就以为类完了 ✓
+    #   ⇒ ★ 类的范围被截断在 82 行 ✗ ⇒ 后面的方法【全都"不存在"】✓✓
+    #   ★ 实测 ✓：`DeviceSession.kt` 881 行 ✓，而工具只看到 53~81 行 ✓
+    #   ⚠️ ★ 这和第 230 轮那个坑【是同一个错误的方向 ✗】：
+    #      ★【Kotlin 按【花括号】判归属 ✗，不按缩进 ✓】—— 而【人和工具都爱看缩进 ✗】✓✓
+    #   ⇒ ★ 正解：从类声明那一行开始【数括号】✗，回到 0 就是类尾 ✓。
     j = ci + 1
-    while j < len(L):
-        s = L[j]
-        if s and not s.startswith((" ", "\t", "}")) and re.match(r'^(?:@\w+\s+)?(?:internal |private |public )*(class|object|fun|val|var|const val|data class|enum class)', s):
-            break
+    _d = L[ci].count("{") - L[ci].count("}")
+    while j < len(L) and _d > 0:
+        _d += L[j].count("{") - L[j].count("}")
         j += 1
+    if j >= len(L):
+        j = len(L)
     fi = next((k for k in range(ci, j) if a.sig in L[k]), None)
     assert fi is not None, f"没找到签名: {a.sig}"
     fe = fi + 1
