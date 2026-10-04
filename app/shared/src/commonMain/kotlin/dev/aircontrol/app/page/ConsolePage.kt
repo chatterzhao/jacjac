@@ -527,18 +527,7 @@ internal class ConsolePage : Pager() {
                     }
                 }
 
-                // 版本错配提示：两边能独立升级，错配是常态不是异常。
-                // 不写这句，用户只会觉得「这 App 今天怎么怪怪的」，然后去猜。
-                vif({ ctx.compatNote.isNotEmpty() }) {
-                    Text {
-                        attr {
-                            text("⚠️ ${ctx.compatNote}")
-                            fontSize(12f)
-                            color(Ds.Color2.warning)
-                            marginTop(4f)
-                        }
-                    }
-                }
+                compatNoteBar(ctx)
 
                 // ══ 已连接：每台一行「已连接 ip:port:PIN」+ 重连/断开 ══
                 //
