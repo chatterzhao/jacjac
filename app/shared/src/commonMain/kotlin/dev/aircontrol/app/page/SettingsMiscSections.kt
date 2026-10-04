@@ -30,7 +30,12 @@ internal fun ViewContainer<*, *>.settingsMoreSection(ctx: ConsoleCtx) {
         //
         // 这里只放**Client客户端自己**的版本。
         View {
-            attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+            // ⚠️ **标签与按钮【分两行】** ✗✓（2026-10-04 改 ✓，用户点名 ✓）：
+            //   原来写成 `flexDirectionRow()` ⇒ 「看看 App 有没有新版：」与「检查更新」
+            //   **挤在同一行** ✗ ⇒ 窄屏上容易被压得看不清 ✓。
+            //   ⚠️ 去掉横排之后，那两处【为横排服务的】边距也要一起去掉 ✗ ——
+            //   否则会留下「左边空 8dp、右边空 8dp」的无主空白 ✓。
+            attr { marginTop(8f) }
             Text {
                 attr {
                     // 实测：这个按钮孤零零悬着，没说它更新的是什么 ✗
@@ -38,7 +43,6 @@ internal fun ViewContainer<*, *>.settingsMoreSection(ctx: ConsoleCtx) {
                     text("看看 App 有没有新版：")
                     fontSize(11f)
                     color(Ds.Color2.textDim)
-                    marginRight(8f)
                 }
             }
             actionButton(
@@ -51,7 +55,6 @@ internal fun ViewContainer<*, *>.settingsMoreSection(ctx: ConsoleCtx) {
                         text(ctx.updateNote)
                         fontSize(12f)
                         color(if (ctx.updateUrl.isNotEmpty()) Ds.Color2.warning else Ds.Color2.textDim)
-                        marginLeft(8f)
                     }
                 }
             }
