@@ -46,8 +46,8 @@ class ProtocolMirrorTest {
      * 由下面 [`client 不许再有自己的协议副本`] 那条测试盯着 ✓✓ —— 别只靠这句注释 ✓。
      */
     private val copies = mapOf(
-        "daemon" to "daemon/src/main/kotlin/dev/aircontrol/daemon/protocol/AirMessage.kt",
-        "app" to "app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt",
+        "daemon" to "daemon/src/main/kotlin/dev/aircontrol/daemon/protocol",
+        "app" to "app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol",
     )
 
     @Test
@@ -83,9 +83,18 @@ class ProtocolMirrorTest {
     }
 
     private fun sources(root: File): Map<String, String> = copies.mapValues { (who, rel) ->
-        val f = File(root, rel)
-        assertTrue(f.isFile, "$who 那份协议文件不在：${f.path}")
-        f.readText()
+        // 读【整个目录】而不是一个文件（2026-10-05 改 ✓）。
+        // 原来写死 `AirMessage.kt` ⇒ 一旦把协议拆成几个文件，
+        // 搬出去的那部分【在这里就看不见了】⇒ 集合变小 ⇒ 这条测试【会莫名其妙地红】。
+        // 目录扫描之后，"加一个协议文件"不需要改测试。
+        val d = File(root, rel)
+        assertTrue(d.isDirectory, "$who 那个协议目录不在：${d.path}")
+        val files = d.listFiles { f -> f.isFile && f.name.endsWith(".kt") }?.sortedBy { it.name }
+        assertTrue(!files.isNullOrEmpty(), "$who 那个协议目录里没有 .kt：${d.path}")
+        // 拼成一份"虚拟源码"：下面几条断言都是【按集合比】的
+        // （`@SerialName` ／ 类型名 ／ 参数名 ／ 签名），
+        // 所以"逐文件各算各的"和"拼在一起算"结果一致 —— 而拼起来最省事。
+        files!!.joinToString("\n") { it.readText() }
     }
 
     // ── 解析（故意宽松：只认形状，不认注释与排版）─────────────────────────────
