@@ -366,7 +366,7 @@ class DaemonServer(
     private val throttle: AuthThrottle = AuthThrottle(),
     /** 配对审批：新设备持对码也要Server服务端点一下同意。 */
     private val gate: PairingGate = PairingGate(),
-    private val tmux: TmuxSession = TmuxSession(),
+    internal val tmux: TmuxSession = TmuxSession(),
     /**
      * **工作目录**（`--cwd`）✓✓（2026-09-26 加 —— Windows 上逼出来的 ✓）。
      *
@@ -401,14 +401,14 @@ class DaemonServer(
      * 会话档案：记住每个会话「跑什么命令、在哪个目录」，
      * 好让它消失之后还能按原样重开（见 [SessionRegistry]）。
      */
-    private val registry: SessionRegistry = SessionRegistry(),
+    internal val registry: SessionRegistry = SessionRegistry(),
     /**
      * 「哪些 CLI 用结构化（ACP）起」的决策来源。
      *
      * 默认是真实目录（[dev.aircontrol.daemon.integration.AgentCatalog]）。
      * 可注入是为了 **E2E 测试能指向假 agent** —— 测试不该依赖本机装了什么 AI CLI。
      */
-    private val agentProvider: AgentProvider = AgentProvider(),
+    internal val agentProvider: AgentProvider = AgentProvider(),
 ) {
     /**
      * 钩子桥的共享密钥（本机独有，0600 存在 `~/.aircontrol/hook-token`）。
@@ -2335,30 +2335,6 @@ class DaemonServer(
      * 合并逻辑在 [mergeSessionList]（纯函数，有单元测试）。
      * 这里只负责取数据 + 顺手补档案。
      */
-    private fun sessionSnapshot(): Sessions {
-        val live = tmux.listSessions()
-        // 只在**没见过**的时候去问它跑什么、在哪个目录。每个会话每次都 spawn
-        // 几个 tmux 进程太贵，而档案记过一次就够了；我们自己"打开"的会话
-        // 会在开的时候显式记一条更准的。
-        val nowSec = System.currentTimeMillis() / 1000
-        live.forEach { s ->
-            if (registry.find(s.name) == null) {
-                // ⚠️ **太新的不记** ✗✓（2026-09-28 加 ✓）：旁观到的会话里，
-                // 有一类是**别人（测试/脚本）起的临时会话** ✓ —— 它们几秒后就没了 ✓，
-                // 而记下来的那条会**永远留在用户档案里** ✗ ⇒ 抽屉里满屏「已结束」✗。
-                // 判据用 **tmux 给的创建时间**（比"自己记第一次看到"更准 ✓）。见 worthRemembering ✓。
-                if (!worthRemembering(s.createdSec, nowSec)) {
-                    if (s.createdSec > 0) {
-                        println("[daemon] 会话 ${s.name} 才 ${nowSec - s.createdSec} 秒 ⇒ 先不记档（太新）")
-                    }
-                } else {
-                    val (cmd, cwd) = tmux.describe(s.name)
-                    registry.remember(s.name, cmd, cwd)
-                }
-            }
-        }
-        return Sessions(items = mergeSessionList(live, registry.all()))
-    }
 
     /** 清单变化的判据：名字/命令/是否当前/是否还在，任一变就要重推。 */
     private fun sessionSignature(items: List<SessionInfo>): String =
@@ -2427,20 +2403,6 @@ class DaemonServer(
      * 只查可执行文件，不改任何配置——**管道不碰用户环境**（Neo-Goal 里
      * 「不破坏用户原有服务」的延伸）。
      */
-    internal fun agentSnapshot(): Agents {
-        val available = agentProvider.available(::whichSucceeds).map { spec ->
-            AgentOption(
-                command = spec.command,
-                label = spec.label,
-                // 「支不支持结构化」由**Server服务端**判定并发给手机 ——
-                // 手机不该自己去猜某个 CLI 支不支持 ACP（它也无从验证）
-                acp = spec.hasStructured,
-                promptImage = spec.promptImage,
-                promptAudio = spec.promptAudio,
-            )
-        }
-        return Agents(available = available, current = tmux.currentCommand().orEmpty())
-    }
 
     /**
      * 这个命令在这台机器上**起不起得来** ✓✓。
@@ -2450,7 +2412,7 @@ class DaemonServer(
      * 而日志里一个字都不说 ✓）。换成纯 Kotlin 的 [CommandLookup] ✓
      *（`PATH` + `PATHEXT`，绝对路径就地看 ✓ —— 每一条都能单测 ✓）。
      */
-    private fun whichSucceeds(command: String): Boolean =
+    internal fun whichSucceeds(command: String): Boolean =
         // ⚠️ **要扫【扩展后的】PATH** ✗✓（2026-09-27 修 ✓）：
         // 默认那份 `PATH` 是**Server服务端自己继承来的** ✓，而它常被 launchd / ssh / 计划任务拉起 ✓
         // ⇒ **读不到 `~/.zshrc` 里那些用户级安装目录** ✗ ⇒
