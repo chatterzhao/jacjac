@@ -1,6 +1,6 @@
 package dev.aircontrol.daemon.input
 
-import dev.aircontrol.daemon.input.MacHostInput.CGPoint
+import dev.aircontrol.daemon.input.CGPoint
 
 // ⚠️ **从 `MacHostInput.kt` 的 `MacHostInput` 里搬出来的** ✗✓。
 //

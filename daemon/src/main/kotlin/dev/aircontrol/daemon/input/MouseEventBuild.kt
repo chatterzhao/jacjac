@@ -6,8 +6,8 @@ package dev.aircontrol.daemon.input
 //   搬到顶层【不用改造】✗，调用点也一字不改 ✓（`MacHostInput.xxx()` 照样调 ✓）。
 
 import com.sun.jna.Pointer
-import dev.aircontrol.daemon.input.MacHostInput.CGPoint
-import dev.aircontrol.daemon.input.MacHostInput.CoreGraphicsLib
+import dev.aircontrol.daemon.input.CGPoint
+import dev.aircontrol.daemon.input.CoreGraphicsLib
 
 
     internal fun MacHostInput.mouseEvent(lib: CoreGraphicsLib, type: Int, pt: CGPoint, button: Int): Pointer? {
