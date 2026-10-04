@@ -2358,10 +2358,10 @@ class DaemonServer(
     private var codex: CodexSession? = null
 
     /** 最近一张 codex 命令卡的 id —— 输出靠它就地更新到同一张卡上。 */
-    private var codexCommandId: String? = null
+    internal var codexCommandId: String? = null
 
     /** 最近一次推给手机的 codex 状态帧 —— token 用量来了要基于它更新（不能整份重造）。 */
-    private var codexState: AcpState? = null
+    internal var codexState: AcpState? = null
 
     /** 上一次推给Client客户端的清单签名，用于「变了才推」。 */
     @Volatile
@@ -2670,72 +2670,9 @@ class DaemonServer(
      * `tool_call` / `tool_call_update`）。**别造新 kind**：界面不认的 kind
      * 会安静地什么都不显示，而Server服务端以为推过了 ✗。
      */
-    private suspend fun pushCodexEvent(event: CodexEvent) {
-        val now = System.currentTimeMillis()
-        when (event) {
-            is CodexEvent.AgentText -> pushAcpWire(
-                AcpEvent(kind = "agent_message_chunk", text = event.text, atMs = now),
-            )
-            is CodexEvent.CommandStarted -> {
-                // 一条命令 = 一张工具卡；输出靠同一个 toolCallId 就地更新
-                codexCommandId = "codex-cmd-${now}"
-                pushAcpWire(
-                    AcpEvent(
-                        kind = "tool_call",
-                        text = event.command,
-                        toolCallId = codexCommandId,
-                        status = "in_progress",
-                        atMs = now,
-                    ),
-                )
-            }
-            is CodexEvent.CommandOutput -> pushAcpWire(
-                AcpEvent(
-                    kind = "tool_call_update",
-                    text = event.text,
-                    toolCallId = codexCommandId,
-                    status = "in_progress",
-                    atMs = now,
-                ),
-            )
-            is CodexEvent.Error -> {
-                // 错误**照实说**（401 之类就是得让用户看见），不吞
-                println("[daemon] codex 报错：${event.message.take(120)}")
-                pushAcpWire(AcpEvent(kind = "agent_message_chunk", text = "⚠️ ${event.message}", atMs = now))
-            }
-            is CodexEvent.Usage -> {
-                // 用量是**会话级状态**不是转录内容 → 更新状态帧（手机上的上下文占用条靠它）
-                val prev = codexState
-                if (prev != null) {
-                    val next = prev.copy(
-                        usedTokens = event.usedTokens,
-                        contextSize = event.contextSize,
-                    )
-                    codexState = next
-                    pushToClient(next)
-                    println(
-                        "[daemon] codex 用量：上下文 ${event.usedTokens ?: "?"}/${event.contextSize ?: "?"}" +
-                            "（会话累计 ${event.sessionTotalTokens ?: "?"}）",
-                    )
-                }
-            }
-            is CodexEvent.TurnFinished -> {
-                pushAcpWire(
-                    AcpEvent(
-                        kind = "tool_call_update",
-                        text = null,
-                        toolCallId = codexCommandId,
-                        status = if (event.status == "completed") "completed" else "failed",
-                        atMs = now,
-                    ),
-                )
-                pushToClient(AcpTurnDone(event.error?.let { "failed" } ?: event.status))
-            }
-        }
-    }
 
     /** 事件与日志：与 ACP 那条共用一个出口（Client客户端不需要知道底下是谁）。 */
-    private suspend fun pushAcpWire(event: AcpEvent) {
+    internal suspend fun pushAcpWire(event: AcpEvent) {
         if (acpEventLogCount < ACP_EVENT_LOG_LIMIT) {
             acpEventLogCount++
             println("[daemon] 结构化事件 ${event.kind}：${event.text?.take(60) ?: ""}")
@@ -3607,7 +3544,7 @@ class DaemonServer(
      * 谁先点谁的决定算数（后到的会被 `E_APPROVAL_STALE` 挡住）。
      * 只推给"某一个"的话，用户拿着另一台手机就永远等不到。
      */
-    private suspend fun pushToClient(message: AirMessage): Boolean {
+    internal suspend fun pushToClient(message: AirMessage): Boolean {
         if (clients.isEmpty()) {
             // ⚠️ **必须说一声。** 原来这里静默 return false ——
             // 于是"推了但一台手机都没连"和"推成功了"在日志里长得一样，
