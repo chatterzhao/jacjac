@@ -1015,41 +1015,7 @@ internal class ConsolePage : Pager() {
                 connectedBar(ctx)
                 noneShownHint(ctx)
 
-                // ── 截图全屏：盖住整页的弹层，点「关闭」或黑底收掉 ──
-                // 做弹层而不是撑大页面，是为了**看细节时不挤压其它视图**。
-                vif({ ctx.shotFullscreen && ctx.screenshotUri.isNotEmpty() }) {
-                    View {
-                        attr {
-                            absolutePosition(0f, 0f)
-                            size(pagerData.pageViewWidth, pagerData.pageViewHeight)
-                            backgroundColor(Ds.Color2.tint(Ds.Color2.bg, 0.95f))
-                        }
-                        Image {
-                            attr {
-                                src(ctx.screenshotUri)
-                                size(pagerData.pageViewWidth, pagerData.pageViewHeight)
-                            }
-                        }
-                        View {
-                            attr {
-                                absolutePosition(0f, 0f)
-                                // ⚠️ 24f 是**不够的** ✗✓（2026-10-01 ✓）：iOS 实测安全区 top=62 ✓
-                                //   ⇒ 原来这个「关闭」压在状态栏下面 ✓（**全屏截图上就退不出去** ✗）。
-                                //   ⚠️ 左右也要加 ✓ —— 横屏时刘海在侧边 ✓（iPad 四方向都支持 ✓）。
-                                val ins = pagerData.safeAreaInsets
-                                val m = SafeAreaPadding.topmost(24f, 12f, ins.top, ins.left, ins.right)
-                                marginTop(m[0])
-                                marginLeft(m[1])
-                                marginRight(m[2])
-                                padding(10f)
-                                borderRadius(6f)
-                                backgroundColor(Ds.Color2.neutralActionPressed)
-                            }
-                            Text { attr { text("关闭"); fontSize(13f); color(Color(0xFFFFFFFF)) } }
-                            event { click { ctx.shotFullscreen = false } }
-                        }
-                    }
-                }
+                shotFullscreenSection(ctx)
 
                 screenCursorToggle(ctx)
                 // ⚠️⚠️ **这里原来还带 `&& !ctx.screenCursor`** ✗✓（2026-09-26 修 ✓）——
@@ -1291,34 +1257,7 @@ internal class ConsolePage : Pager() {
                 // 截图不再是行内的一块图——它是**三个视图之一**（见主区域的 shotPane），
                 // 想看细节可以点开全屏弹层。行内不再重复占空间。
 
-                // 命令输入：终端专用。终端视图不可见时收起来，
-                // 免得用户对着一个发出去看不见反应的框发呆。
-                // ⚠️ **这里不再有可见的输入框。**
-                //
-                // 之前放了一个 TextArea + 发送键，但那是**多余的**：
-                // 终端 View 自己就实现了 `onCreateInputConnection`（见
-                // AirTerminalRenderView.kt:513）——点终端就弹键盘、文字直接
-                // 进 PTY，而且点哪儿光标去哪儿（走 tmux 的 mouse 模式）。
-                //
-                // 两套输入并存反而把体验割裂了：键盘弹出来时
-                // 「终端 + 输入框 + 键条 + 键盘」四层叠在一起，
-                // 终端被压到只剩两三行，看着像远程控制而不是终端。
-                //
-                // 现在输入交给终端本身（SSH Client客户端就是这么做的），
-                // 下面只留一个**看不见的 Input**，唯一用途是拿键盘高度。
-                // 它不可见、不参与布局，只订阅 keyboardHeightChange。
-                Input {
-                    attr {
-                        size(1f, 1f)
-                        opacity(0f)
-                    }
-                    event {
-                        keyboardHeightChange { params ->
-                            ctx.keyboardAnimation = createKeyboardAnimation(params)
-                            ctx.keyboardHeight = params.height
-                        }
-                    }
-                }
+                hiddenKeyboardInput(ctx)
 
                 terminalSection(ctx, pageW, pageH)
             }
@@ -1339,269 +1278,15 @@ internal class ConsolePage : Pager() {
                 //   它照样透明的（原因见 `toast()` 的注释 ✗），而且真正能保证
                 //   "在终端上也看得见"的位置是**键行那一条** ✓（已在上面 ✓）。
                 //   两处都留会**重复显示** ✗ ⇒ 只留键行那条 ✓。
-                vif({ ctx.connectPhase != ConnectPhase.IDLE }) {
-                    View {
-                        attr {
-                            absolutePosition(0f, 0f)
-                            size(pageW, pageH)
-                            backgroundColor(Ds.Color2.tint(Ds.Color2.bg, 0.7f))
-                            alignItemsCenter()
-                            justifyContentCenter()
-                        }
-                        View {
-                            attr {
-                                padding(24f)
-                                borderRadius(10f)
-                                backgroundColor(Ds.Color2.surface)
-                                alignItemsCenter()
-                                width(240f)
-                            }
-                            vif({ ctx.connectPhase == ConnectPhase.CONNECTING }) {
-                                ActivityIndicator {
-                                    attr {
-                                        // iOS 限死 20x20，放大要用 transform
-                                        transform(Scale(1.4f, 1.4f))
-                                    }
-                                }
-                                Text {
-                                    attr {
-                                        text("连接中")
-                                        fontSize(15f)
-                                        color(Ds.Color2.text)
-                                        marginTop(14f)
-                                    }
-                                }
-                                Text {
-                                    attr {
-                                        text(ctx.connectTarget)
-                                        fontSize(12f)
-                                        color(Ds.Color2.link)
-                                        marginTop(4f)
-                                    }
-                                }
+                connectProgressOverlay(ctx, pageW, pageH)
 
-                                Button {
-                                    attr {
-                                        marginTop(16f)
-                                        padding(8f)
-                                        borderRadius(6f)
-                                        backgroundColor(Ds.Color2.neutralAction)
-                                        highlightBackgroundColor(dim(Ds.Color2.neutralAction))
-                                        titleAttr { text("取消"); fontSize(12f); color(Color.WHITE) }
-                                    }
-                                    event { click { ctx.dismissConnect() } }
-                                }
-                            }
-                            vif({ ctx.connectPhase == ConnectPhase.FAILED }) {
-                                Text {
-                                    attr {
-                                        text("连接失败")
-                                        fontSize(15f)
-                                        color(Ds.Color2.warning)
-                                    }
-                                }
-                                Text {
-                                    attr {
-                                        text(ctx.connectError)
-                                        fontSize(12f)
-                                        color(Ds.Color2.textDim)
-                                        marginTop(6f)
-                                    }
-                                }
-                                Text {
-                                    attr {
-                                        text(ctx.connectTarget)
-                                        fontSize(12f)
-                                        color(Ds.Color2.link)
-                                        marginTop(2f)
-                                    }
-                                }
-                                View {
-                                    attr { flexDirectionRow(); alignItemsCenter(); marginTop(16f) }
-                                    Button {
-                                        attr {
-                                            padding(10f)
-                                            borderRadius(6f)
-                                            backgroundColor(Ds.Color2.action)
-                                            highlightBackgroundColor(dim(Ds.Color2.action))
-                                            titleAttr { text("重试"); fontSize(13f); color(Color.WHITE) }
-                                        }
-                                        event { click { ctx.retryConnect() } }
-                                    }
-                                    Button {
-                                        attr {
-                                            marginLeft(8f)
-                                            padding(10f)
-                                            borderRadius(6f)
-                                            backgroundColor(Ds.Color2.neutralAction)
-                                            highlightBackgroundColor(dim(Ds.Color2.neutralAction))
-                                            titleAttr { text("取消"); fontSize(13f); color(Color.WHITE) }
-                                        }
-                                        event { click { ctx.dismissConnect() } }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                vif({ ctx.blockedSession.isNotEmpty() }) {
-                    View {
-                        attr {
-                            absolutePosition(0f, 0f)
-                            size(pageW, pageH)
-                            backgroundColor(Ds.Color2.tint(Ds.Color2.bg, 0.7f))
-                            alignItemsCenter()
-                            justifyContentCenter()
-                        }
-                        View {
-                            attr {
-                                padding(20f)
-                                borderRadius(10f)
-                                backgroundColor(Ds.Color2.surface)
-                                width(260f)
-                            }
-                            Text {
-                                attr {
-                                    text("打不开「${ctx.blockedSession}」")
-                                    fontSize(15f)
-                                    color(Ds.Color2.text)
-                                }
-                            }
-                            Text {
-                                attr {
-                                    text(
-                                        when (ctx.activeStatus()) {
-                                            ConnStatus.CONNECTED -> "设备已连接，请重试"
-                                            ConnStatus.CONNECTING -> "设备正在连接中，稍等一下再点"
-                                            // ⭐ 重试中别和"第一次握手"说一样的话 ✓（见 ConnStatus.RETRYING ✓）
-                                            ConnStatus.RETRYING -> "设备一直连不上，正在重试"
-                                            ConnStatus.FAILED -> "上次连接失败"
-                                            ConnStatus.DISCONNECTED -> "设备已断开连接"
-                                        },
-                                    )
-                                    fontSize(12f)
-                                    color(statusColor(ctx.activeStatus()))
-                                    marginTop(8f)
-                                }
-                            }
-                            Text {
-                                attr {
-                                    text("会话跑在远端那台机器上，得先连上才能打开。")
-                                    fontSize(11f)
-                                    color(Ds.Color2.textDim)
-                                    marginTop(6f)
-                                }
-                            }
-                            View {
-                                attr { flexDirectionRow(); alignItemsCenter(); marginTop(16f) }
-                                Button {
-                                    attr {
-                                        padding(10f)
-                                        borderRadius(6f)
-                                        backgroundColor(Ds.Color2.action)
-                                        highlightBackgroundColor(dim(Ds.Color2.action))
-                                        titleAttr { text("重连"); fontSize(13f); color(Color.WHITE) }
-                                    }
-                                    event { click { ctx.reconnectActive() } }
-                                }
-                                Button {
-                                    attr {
-                                        marginLeft(8f)
-                                        padding(10f)
-                                        borderRadius(6f)
-                                        backgroundColor(Ds.Color2.neutralAction)
-                                        highlightBackgroundColor(dim(Ds.Color2.neutralAction))
-                                        titleAttr { text("取消"); fontSize(13f); color(Color.WHITE) }
-                                    }
-                                    event { click { ctx.blockedSession = "" } }
-                                }
-                            }
-                        }
-                    }
-                }
+                blockedSessionOverlay(ctx, pageW, pageH)
 
                 // ── 危险操作确认框 ──
                 //
                 // 排在**所有浮层之后**（最上层）。早先连接弹窗被设置页盖住过一次，
                 // 那次的教训是：**弹窗必须最后画**。
-                vif({ ctx.pendingConfirm != null }) {
-                    View {
-                        attr {
-                            absolutePosition(0f, 0f)
-                            size(pageW, pageH)
-                            backgroundColor(Ds.Color2.tint(Ds.Color2.bg, 0.7f))
-                            alignItemsCenter()
-                            justifyContentCenter()
-                        }
-                        View {
-                            attr {
-                                padding(Ds.Space.xl)
-                                borderRadius(Ds.Radius.card)
-                                backgroundColor(Ds.Color2.surface)
-                                width(280f)
-                            }
-                            Text {
-                                attr {
-                                    text(ctx.pendingConfirm?.title.orEmpty())
-                                    fontSize(Ds.Type.title)
-                                    color(Ds.Color2.text)
-                                }
-                            }
-                            Text {
-                                attr {
-                                    // body 说清**后果**，不只是重复问题。
-                                    // 用户做判断需要的是"会发生什么"。
-                                    text(ctx.pendingConfirm?.body.orEmpty())
-                                    fontSize(Ds.Type.caption)
-                                    color(Ds.Color2.textDim)
-                                    marginTop(Ds.Space.sm)
-                                }
-                            }
-                            View {
-                                attr {
-                                    flexDirectionRow()
-                                    alignItemsCenter()
-                                    justifyContent(FlexJustifyContent.FLEX_END)
-                                    marginTop(Ds.Space.lg)
-                                }
-                                Button {
-                                    attr {
-                                        width(Ds.Size.actionBtnW)
-                                        padding(Ds.Space.md)
-                                        borderRadius(Ds.Radius.control)
-                                        backgroundColor(Ds.Color2.neutralAction)
-                                        highlightBackgroundColor(dim(Ds.Color2.neutralAction))
-                                        titleAttr {
-                                            text("取消")
-                                            fontSize(Ds.Type.body)
-                                            color(Ds.Color2.text)
-                                        }
-                                    }
-                                    event { click { ctx.confirmNo() } }
-                                }
-                                Button {
-                                    attr {
-                                        width(Ds.Size.actionBtnW)
-                                        marginLeft(Ds.Space.sm)
-                                        padding(Ds.Space.md)
-                                        borderRadius(Ds.Radius.control)
-                                        // **破坏性动作用破坏性色**——处处一致。
-                                        // 一个蓝色的「删除」是个 bug。
-                                        backgroundColor(Ds.Color2.destructive)
-                                        highlightBackgroundColor(dim(Ds.Color2.destructive))
-                                        titleAttr {
-                                            text(ctx.pendingConfirm?.confirmLabel.orEmpty())
-                                            fontSize(Ds.Type.body)
-                                            color(Ds.Color2.destructiveText)
-                                        }
-                                    }
-                                    event { click { ctx.confirmYes() } }
-                                }
-                            }
-                        }
-                    }
-                }
+                pendingConfirmOverlay(ctx, pageW, pageH)
 
 
         }
@@ -6117,7 +5802,7 @@ private val KEY_FG = Color(0xFF9A9A9A)
  * iOS 用原生键盘曲线能和系统动画严丝合缝；其余平台没有这个 API，
  * 退回通用缓动（官方文档 docs/API/components/input.md 的推荐做法）。
  */
-private fun createKeyboardAnimation(params: KeyboardParams): Animation =
+internal fun createKeyboardAnimation(params: KeyboardParams): Animation =
     if (PlatformUtils.isIOS()) {
         Animation.keyboard(params.duration, params.curve)
     } else {
