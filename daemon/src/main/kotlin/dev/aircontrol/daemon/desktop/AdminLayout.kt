@@ -292,3 +292,133 @@ internal fun AdminWindow.afterShown() {
         runCatching { LayoutDump.watchResize(frame, home.toFile(), pageScroll) }
     }
 }
+
+/** 装顶部那一行：状态标签、连接码面板、四个按钮、以及把它们拼成的 stateRow。 */
+internal fun AdminWindow.installTopRow() {
+    stateLabel = JLabel(" ")
+    stateLabel.font = stateLabel.font.deriveFont(Font.BOLD, 15f)
+    stateDetail = JLabel(" ")
+    stateDetail.font = stateDetail.font.deriveFont(11f)
+    stateDetail.foreground = Color.GRAY
+    statePanel = JPanel().apply {
+        layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+        isOpaque = false
+    }
+    // ⚠️⚠️ **只放"状态"这一行，细节那行【单独出去占一整行】✗✓**
+    //（2026-10-01 改，用户 2026-09-29 第 4(b) 条「运行时间合理布局」✓ —— 这条一直没做完 ✗）
+    //
+    // 病 ✓（量出来的 ✓）：第一行是 `BorderLayout(CENTER=状态, EAST=按钮)` ✓ ——
+    // **`EAST` 永远先拿满自己的首选宽（491）✓，`CENTER` 拿剩下的那点 ✗**
+    // ⇒ 细节行挤在 CENTER 里只剩 ~252 点 ✗ ⇒ **「已运行 1 小时…」被切成省略号** ✗✓
+    //（整页图上看得清清楚楚 ✓，而它**从来没进过任何一张截图** ✗ —— 直到加了整页图 ✓）。
+    //
+    // ⇒ 治法是**把这行挪出被按钮挤的那个格 ✓**，让它**独占一整行 ✓**（见下面 `top` ✓）。
+    statePanel.add(stateLabel)
+
+    // ── **连接码：二选一** ✓✓（2026-09-25 加，用户要求② ✓）────────────────────
+    //
+    // 用户原话 ✓："连接码应该是一个**圆圈那种二选一** ✓，**默认选中临时码** ✓，显示码 ✓，
+    // 后面还有给**刷新按钮** ✓，提示**刷新后之前连接将失效** ✓。勾选永久码 → 临时码也灰色 ✓
+    // 提示失效 ✓；从永久码勾选临时码 → 永久码也灰色 ✓ 提示失效 ✓；**下次再选中就重新生成** ✓。"
+    //
+    // ⚠️ 真正的"生成/作废"在**Server服务端**里做 ✓（`/local/code` ✓ —— 窗口是另一个进程 ✓，
+    // 碰不到Server服务端内存 ✓）。这里只负责**显示**和**发指令** ✓。
+    codePanel = JPanel(BorderLayout(0, 4))
+    // ⚠️⚠️ **单选搬进"连接信息"框里** ✓✓（2026-09-25 改，用户原话 ✓：
+    // "临时、永久选项**丢失了** ✗。应该在**连接码区域**选中哪个 ✓，**显示哪些** ✓。"）
+    // —— 所以框上面只留一个「刷新」✓（用户之前说的"刷新按钮放框上面" ✓ 保留 ✓），
+    // 两个选谁**贴着各自的码** ✓（选中哪个，那行就是大号、另一个灰掉写"已失效" ✓）。
+    // ⚠️⚠️ **「更换连接码」不再单独占一行** ✓✓（2026-09-30 改，用户真机反馈 ✓：
+    // "「更换连接码」按钮应该放在**临时码和永久码对应的行** ✓，根据选中显示 ✓ ——
+    //  选中临时码，后面显示「更换连接码」✓；选中永久码，后面显示「更换连接码」按钮 ✓。
+    //  **没选中的自动隐藏** ✓。"）
+    //
+    // 他对 ✓：这个按钮**只对"当前选中的那个码"有意义** ✓（换的就是它 ✓）——
+    // 摆在框外面一行，用户得自己把"我选的哪个"和"这个按钮换的是哪个"对上 ✓，
+    // 而它对没选中的那个码**根本不适用** ✗。**动作要贴着它作用的对象** ✓ ——
+    // 这条规矩在这个文件里已经用过两次了（权限区的「去开权限」✓、连接码的单选 ✓）。
+    //
+    // 实现：按钮**只造一次** ✓，在 [codeRow] 里**只挂给 active 的那一行** ✓ ——
+    // Swing 一个组件只能有一个爹 ✓，换行时它会自动从旧行摘掉 ✓（和那两个单选同一个手法 ✓）。
+    tempRadio = JRadioButton("临时码", true)
+    permRadio = JRadioButton("永久码")
+    javax.swing.ButtonGroup().apply {
+        add(tempRadio)
+        add(permRadio)
+    }
+    // ⚠️ **改名** ✓✓（2026-09-25 用户实测反馈 ✓："Server服务端界面有**两个刷新按钮**到底干嘛的，不好理解" ✓）——
+    // 它干的事是"**换一个连接码**" ✓（旧的立刻作废 ✓），和"重画界面"不是一回事 ✓。
+        // ⚠️ 名字从「刷新连接码」改成「**更换连接码**」✓（2026-09-25 用户当场纠正 ✓：
+        // "不是刷新连接码，应该改为**更换连接码**" ✓）—— 用户说得更准 ✓：这是个**换**的动作 ✓，
+        // 不是"刷新" ✓；"刷新"会让人以为是把同一个码重新读一遍 ✗。
+    refreshCodeBtn = JButton("更换连接码").apply {
+        toolTipText = "换一个新的连接码（正在用的那个立刻作废 ✓）"
+    }
+    // ⚠️⚠️ **这一行曾经被我误删过** ✗✓（2026-09-25 修）：删 `codeValue`/`codeHint` 那块时，
+    // `codePanel.add(codeTop, …)` 正好在删除范围里 ✓ → 结果「刷新」和两个单选**都不在界面树里** ✗，
+    // 而代码看着"都对" ✓ —— 这类"组件建了但没挂上去"的问题**从代码上很难看出来** ✓，
+    // 只有**看界面**才发现 ✓（正好又印证了那条纪律：改完 UI 一定要亲眼看 ✓）。
+    //
+    // ⚠️ 现在这里**不再有 `codePanel.add(codeTop, …)`** ✓（2026-09-30 移走 ✓）：
+    // 那个框外的一行整个没了 ✓ —— 单选跟着各自的码走 ✓、按钮也跟着 ✓，
+    // 全都在**框内**由 [renderCard] 画 ✓（见 codePanel 上面那段"框内连接码要两个"的注释 ✓）。
+    // ⚠️⚠️ **布局按用户给的样子重排** ✓✓（2026-09-25 ✓ 原话：
+    // "还需要调整**框外的连接码去掉** ✓。**框内连接码要两个**，一个临时一个永久 ✓，
+    //  **刷新按钮放框上面** ✓。**连接码说明放在框内连接码下一行，小字写** ✓。
+    //  另外就是**两个框顶部应该有标题** ✓，上面一个我看应该是**连接信息** ✓，
+    //  下面一个是**运行日志** ✓。"）
+    //
+    // 所以：**框上面**只有 [单选 + 刷新] ✓；**框里面**才是两个码 + 小字说明 ✓。
+    // 码和说明都挪进 [renderCard] 里画 ✓（它们跟连接卡是同一件事 ✓）。
+    // ⚠️⚠️ **操作按钮搬到状态旁边** ✓✓（2026-09-30 改，用户真机反馈 ✓，原话：
+    // "Server服务端桌面布局**左上角是服务状态** ✓，但是**操作Server服务端按钮在界面底部** ✗，
+    //  这是不合理的 ✓，**按钮应该移动到状态在一起** ✓。"）
+    //
+    // 他对 ✓：这四个按钮（启动 / 停止 / 重启 / 打开实例目录）说的**就是上面那行状态** ✓ ——
+    // 状态在左上、按钮在右下，中间隔着半屏 ✓，等于让人自己把两件事连起来 ✗。
+    // **动作要贴着它作用的对象** ✓ —— 这条规矩在这个文件里用过三次了
+    //（权限区的「去开权限」✓、连接码的单选 ✓、「更换连接码」✓）。
+    buttons = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
+    startBtn = JButton("启动服务")
+    stopBtn = JButton("停止服务")
+    restartBtn = JButton("重启Server服务端")
+    dirBtn = JButton("打开实例目录")
+    buttons.add(startBtn)
+    buttons.add(stopBtn)
+    buttons.add(restartBtn)
+    buttons.add(dirBtn)
+
+    // 第一行：**状态（左）＋ 操作按钮（右）** ✓；第二行：连接码区 ✓
+    stateRow = JPanel(BorderLayout(8, 0))
+    stateRow.add(statePanel, BorderLayout.CENTER)
+    stateRow.add(buttons, BorderLayout.EAST)
+}
+
+
+/** 关窗收尾：JVM 关闭钩子 + 窗口监听器（问一句还是照记住的办）。 */
+internal fun AdminWindow.installCloseHandlers() {
+    Runtime.getRuntime().addShutdownHook(
+        Thread {
+            if (ServiceStatus.readRememberedClose(closeFile) != ServiceStatus.CloseAction.QUIT_SERVICE) {
+                return@Thread
+            }
+            val rec = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile()) ?: return@Thread
+            if (ServiceStatus.pidAlive(rec)) {
+                println("[admin] 退出：按记住的选择一起停掉服务（pid=" + rec.pid + "）✓")
+                DesktopAdmin.stopService(rec.pid)
+            }
+        },
+    )
+    frame.addWindowListener(object : java.awt.event.WindowAdapter() {
+        override fun windowClosing(e: java.awt.event.WindowEvent) {
+            when (val action = ServiceStatus.decideClose(ServiceStatus.readRememberedClose(closeFile))) {
+                ServiceStatus.CloseAction.QUIT_SERVICE -> {
+                    record?.takeIf { alive }?.let { DesktopAdmin.stopService(it.pid) }
+                    frame.dispose()
+                }
+                ServiceStatus.CloseAction.CLOSE_WINDOW_ONLY -> frame.dispose()
+                null -> askAndClose(frame, closeFile) { refresh() }
+            }
+        }
+    })
+}
