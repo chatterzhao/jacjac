@@ -19,7 +19,6 @@ import kotlin.math.hypot
 internal class TouchGesture(
     context: Context,
     private val frame: () -> Bitmap?,
-    private val canClick: () -> Boolean,
     private val geometry: () -> Geometry,
     private val send: (String) -> Unit,
     private val releaseIntercept: () -> Unit,
@@ -42,6 +41,8 @@ internal class TouchGesture(
         val offY: Float,
     )
 
+    /** ★ 能不能点（双向 ⇒ internal var，View 用委托属性接回）。 */
+    internal var canClick = false
     private val TAG = "AirScreenTouch"
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -288,12 +289,12 @@ internal class TouchGesture(
         //   * 看到这行但后面没有「点击/滚动」→ 是 `canClick()` 或 `frame()` 把它挡了 ✓。
         // 之前只能靠猜 ✗（两种情况的表症一模一样 ✓）。
         // 用 verbose ✓：正常使用不刷屏 ✓，排查时 `logcat -s AirScreenTap:V` 就能看见 ✓。
-        android.util.Log.v(TAG, "onTouchEvent ${event.actionMasked} @(${event.x.toInt()},${event.y.toInt()}) canClick()=$canClick() 有图=${frame() != null} 尺寸=${geometry().viewW}x${geometry().viewH}")
+        android.util.Log.v(TAG, "onTouchEvent ${event.actionMasked} @(${event.x.toInt()},${event.y.toInt()}) canClick=$canClick 有图=${frame() != null} 尺寸=${geometry().viewW}x${geometry().viewH}")
         // Server服务端还没说能不能点，或明说了不能点 → **完全不接管**触摸。
         //
         // ⚠️ 这两道门都是【静默】的 ✓（详见 `docs/testing.md` §19.B ✓）：
         // 挡下来时表现就是"点了没反应、日志里一个字都没有" ✗ —— 排查时先怀疑这里 ✓。
-        if (!canClick()) return false
+        if (!canClick) return false
         val bitmap = frame() ?: return false
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
