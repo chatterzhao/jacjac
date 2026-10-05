@@ -398,8 +398,19 @@ internal fun ViewContainer<*, *>.toggleChip(
 
 /** 带占位符的输入框 —— **单独占一行，且能换行**。
  *
- * 和上面 `field` 的区别就三条：外层不写 `flexDirectionRow()`（多行要竖着长）、
- * 不写 `height(42f)`（写死了就长不高）、里面用 `TextArea` 而不是 `Input`。
+ * 和上面 `field` 的区别就两条：里面用 `TextArea` 而不是 `Input`、
+ * 高度按 `minLines` 算（单行的 `field` 是死数 `42f`）。
+ *
+ * ⚠️⚠️ **高度【必须写】，不写就点不动** ✗✓（2026-10-05 真机实测踩到 ✓✓）：
+ *   我第一版写的是「不写 `height`，让它自己长」✗ —— 结果它**根本不长，塌成 0 高** ✓：
+ *   外层 `View` 的高度不受约束 ⇒ 里面那个 `flex(1f)` 的 `TextArea` **分不到高度** ✓
+ *   ⇒ **边框看得见、却点不动** ✓✓
+ *   （真机症状：点它键盘不起 ✓，`input text` / `keyevent` 两种打法都不落字 ✓；
+ *     **而同一页 IP 那个 `field`（有 `height(42f)`）一切正常** ✓ —— 这一对照才是定案证据 ✓）。
+ *   ⇒ 教训：**`flex(1f)` 的子组件，父高度必须受约束** ✓。
+ *     官方 `TextArea` 示例里外层 `View` 也是给了 `size(...)` 的 ✓
+ *     （docs/API/components/text-area.md 的完整示例 ✓）。
+ *   行高按 fontSize 的 ~1.45 倍估（13 × 1.45 ≈ 19），上下再各留 8 的内边距。
  *
  * 为什么需要它：连接串是**一整条 `aircontrol://connect?…`**，比屏幕宽得多。
  * 原来它和「连接并保存」按钮挤在同一个 Row 里，两头都受挤 —— 用户原话：
@@ -415,6 +426,8 @@ internal fun ViewContainer<*, *>.fieldMultiline(
 ) {
     View {
         attr {
+            // ★ 这一行是【必须的】—— 理由见上面 KDoc 里那段真机实测（不写就点不动）。
+            height(minLines * 19f + 16f)
             backgroundColor(Ds.Color2.surface)
             borderRadius(6f)
             border(inputStroke())
