@@ -23,6 +23,29 @@ def load_survey():
     exec(compile(src.split("def main(")[0], "survey-kotlin.py", "exec"), m.__dict__)
     return m
 
+def decl_name(line, with_recv=False):
+    """一个声明【真正的名字】（可选带接收者限定）。
+
+    ★ 为什么单独写：`fun AcpClientState.toWire()` 的名字是 `toWire`，
+      而 `fun` 后面第一个 \w+ 咬到的是【接收者】AcpClientState。
+      按接收者去找会找到一个 1 行的假声明（实测栽过，Step C 因此坏掉）。
+      而同一个名字可能挂在两个接收者上（`toWire` 就有两个）⇒ with_recv=True 时
+      返回 "接收者.名字"，用来消歧。"""
+    m = re.match(r'^\s*(?:(?:internal|private|protected|override|public|abstract|open|sealed|'
+                 r'data|annotation|suspend|inline|operator|const|@\w+)\s+)*'
+                 r'(fun|val|var|class|object|interface|typealias)\s+(.*)$', line)
+    if not m:
+        return None
+    kind, rest = m.group(1), m.group(2)
+    if kind == "fun":
+        mm = re.match(r'^(?:([\w<>.,?\[\] ]+)\.)?(\w+)\s*[(<]', rest)
+        if not mm: return None
+        return (mm.group(1) + "." + mm.group(2)) if (with_recv and mm.group(1)) else mm.group(2)
+    mm = re.match(r'^(?:([\w<>.,?\[\] ]+)\.)?(\w+)', rest)
+    if not mm: return None
+    return (mm.group(1) + "." + mm.group(2)) if (with_recv and mm.group(1)) else mm.group(2)
+
+
 DECL_START = re.compile(
     r'^(?:internal |private |protected |override |public |abstract |open |sealed |data |'
     r'annotation |suspend |inline |operator |@\w+ )*'
@@ -45,10 +68,10 @@ def main():
         D.append(d); d += c.count("{") - c.count("}")
 
     def span_of(name):
-        rx = re.compile(r'^(?:internal |private |protected |override |suspend |inline |@\w+ )*'
-                        r'(?:fun|val|var|class|object|const val) '
-                        r'(?:[\w<>.,?\[\] ]+\.)?' + re.escape(name) + r'\b')
-        ks = [i for i, l in enumerate(L) if rx.match(l)]
+        want = name
+        ks = [i for i, l in enumerate(L)
+              if DECL_START.match(l.lstrip())
+              and decl_name(l, with_recv=("." in want)) == want]
         if len(ks) != 1:
             return None, "找到 {} 个叫 {} 的声明（要恰好 1 个）".format(len(ks), name)
         k = ks[0]
@@ -57,8 +80,13 @@ def main():
             k -= 1
         b = sv.body_open(L, C, k if DECL_START.match(L[k].lstrip()) else ks[0])
         if b is None:
+            pd = bd = 0
             e = k
-            while e + 1 < len(L) and L[e].rstrip().endswith((",", "=", "+")): e += 1
+            while e < len(L):
+                pd += C[e].count("(") - C[e].count(")")
+                bd += C[e].count("{") - C[e].count("}")
+                if e > k and pd <= 0 and bd <= 0: break
+                e += 1
             return (k, e, ks[0]), None
         dd, e = 0, b
         while e < len(L):
