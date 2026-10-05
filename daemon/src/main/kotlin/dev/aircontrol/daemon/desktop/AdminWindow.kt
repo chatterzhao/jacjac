@@ -171,15 +171,55 @@ object AdminWindow {
      */
     internal var approvalDialogUp = false
 
+    // ── 窗口的控件与状态（★ 从 build() 的局部提升上来的，2026-10-05）──────────────
+    //
+    // 为什么提升：build() 里那 7 个嵌套的局部函数靠闭包共享它们，
+    // 而【会被写】的捕获当不了参数（Kotlin 没有 out 参数）⇒ 只能提升。
+    //
+    // ⚠️ 提升是语义等价的：AdminWindow 是 object、且有 WINDOW_LOCK 单实例守卫，
+    //    build() 一个进程只跑一次 ⇒ 字段的生命期和原来那些局部变量一样。
+    //
+    // ⚠️ 只提升【被嵌套函数捕获的】这些；纯局部（用完就扔的）留在 build() 里。
+
+    private lateinit var frame: JFrame
+    private lateinit var cardPanel: ScrollablePanel
+    private lateinit var permRadio: JRadioButton
+    private lateinit var refreshCodeBtn: JButton
+    private lateinit var tempRadio: JRadioButton
+    private lateinit var logArea: JTextArea
+    private lateinit var restartBtn: JButton
+    private lateinit var startBtn: JButton
+    private lateinit var stateDetail: JLabel
+    private lateinit var stateLabel: JLabel
+    private lateinit var stopBtn: JButton
+    private lateinit var capsPanel: JPanel
+    private lateinit var codeBusy: java.util.concurrent.atomic.AtomicBoolean
+    private lateinit var home: java.nio.file.Path
+    private var lastHint: String = "（还没读到连接码 —— Server服务端起来后这里会显示 ✓）"
+    private var lastIsPerm: Boolean = false
+    private var lastPermCode: String? = null
+    private var lastTempCode: String? = null
+    private var qrPacked: Boolean = false
+    private var selectedTab: Int = 0
+    private var alive: Boolean = false
+    private var answers: Boolean = false
+    private var record: ServiceStatus.PidRecord? = null
+    private var sessions: SessionPanel? = null
+    private var recheckCaps: () -> Unit = { }
+    private var lastPermSet: Boolean = false
+    private var requestedPort: Int? = null
+
     private fun build(home: Path, requestedPort: Int?) {
-        val frame = JFrame(WINDOW_TITLE)
+        // ⚠️ 两个参数也记进字段 —— 嵌套函数要用它们（见上面那段字段注释）
+        this.home = home
+        this.requestedPort = requestedPort
+        frame = JFrame(WINDOW_TITLE)
         frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
 
         // ⚠️ **「终端会话」那一区** ✓（2026-10-01 加 ✓）—— 声明在这儿是因为
         // 布局代码（下面不远 ✓）就要把它挂上去 ✓，而 `refresh()`（更下面 ✓）要用它刷新 ✓
         // ⇒ **必须先声明** ✗✓（Kotlin 的局部变量不能先用后声明 ✓）。
         // 初值 null ✓：真正 new 出来是在布局那一段 ✓。
-        var sessions: SessionPanel? = null
         // ⚠️ 「连接设备」页自己持有一份会话面板 ✓（见那边的 KDoc ✓）
         var sessionPanelRef: SessionPanel? = null
 
@@ -200,9 +240,9 @@ object AdminWindow {
         // **第二行小字放细节** ✓（pid · 版本 · 已运行 ✓，用中点分隔 ✓）—— 层次一眼分明 ✓。
         // ⚠️ **端口从这儿拿掉** ✓：它在下面的「连接信息」框里有专门一行 ✓（还带复制按钮 ✓），
         // 同一件事说两遍只会让人怀疑"这俩是一个吗" ✗。
-        val stateLabel = JLabel(" ")
+        stateLabel = JLabel(" ")
         stateLabel.font = stateLabel.font.deriveFont(Font.BOLD, 15f)
-        val stateDetail = JLabel(" ")
+        stateDetail = JLabel(" ")
         stateDetail.font = stateDetail.font.deriveFont(11f)
         stateDetail.foreground = Color.GRAY
         val statePanel = JPanel().apply {
@@ -245,8 +285,8 @@ object AdminWindow {
         //
         // 实现：按钮**只造一次** ✓，在 [codeRow] 里**只挂给 active 的那一行** ✓ ——
         // Swing 一个组件只能有一个爹 ✓，换行时它会自动从旧行摘掉 ✓（和那两个单选同一个手法 ✓）。
-        val tempRadio = JRadioButton("临时码", true)
-        val permRadio = JRadioButton("永久码")
+        tempRadio = JRadioButton("临时码", true)
+        permRadio = JRadioButton("永久码")
         javax.swing.ButtonGroup().apply {
             add(tempRadio)
             add(permRadio)
@@ -256,7 +296,7 @@ object AdminWindow {
             // ⚠️ 名字从「刷新连接码」改成「**更换连接码**」✓（2026-09-25 用户当场纠正 ✓：
             // "不是刷新连接码，应该改为**更换连接码**" ✓）—— 用户说得更准 ✓：这是个**换**的动作 ✓，
             // 不是"刷新" ✓；"刷新"会让人以为是把同一个码重新读一遍 ✗。
-        val refreshCodeBtn = JButton("更换连接码").apply {
+        refreshCodeBtn = JButton("更换连接码").apply {
             toolTipText = "换一个新的连接码（正在用的那个立刻作废 ✓）"
         }
         // ⚠️⚠️ **这一行曾经被我误删过** ✗✓（2026-09-25 修）：删 `codeValue`/`codeHint` 那块时，
@@ -284,9 +324,9 @@ object AdminWindow {
         // **动作要贴着它作用的对象** ✓ —— 这条规矩在这个文件里用过三次了
         //（权限区的「去开权限」✓、连接码的单选 ✓、「更换连接码」✓）。
         val buttons = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
-        val startBtn = JButton("启动服务")
-        val stopBtn = JButton("停止服务")
-        val restartBtn = JButton("重启Server服务端")
+        startBtn = JButton("启动服务")
+        stopBtn = JButton("停止服务")
+        restartBtn = JButton("重启Server服务端")
         val dirBtn = JButton("打开实例目录")
         buttons.add(startBtn)
         buttons.add(stopBtn)
@@ -450,11 +490,11 @@ object AdminWindow {
         // 量出来的证据 ✓：改之前 **`cardPanel` 的【最小宽 = 789 ✗】**，
         // 而它的视口只有 **751** ✓ ⇒ **右边 38 点被切掉 ✗**，用户看到的就是"宽度不对" ✓。
         // （撑出 789 的元凶 ✓：`JTabbedPane` 的 `min=640` 摆在 `x=136` ⇒ `136+640=776` ✓，再加边距 ✓。）
-        val cardPanel = ScrollablePanel(trackWidth = true).apply {
+        cardPanel = ScrollablePanel(trackWidth = true).apply {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             background = Color(0xF7, 0xF7, 0xF7)
         }
-        val logArea = buildLogArea()
+        logArea = buildLogArea()
         // 分区标题 ✓（2026-09-25 加）：以前"地址""日志"两坨挨在一起 ✗，
         // 用原生 TitledBorder 各起个名字 ✓ —— 一眼知道哪块是什么 ✓。
                 // 标题 = **连接信息** ✓（用户点名的 ✓）
@@ -517,7 +557,7 @@ object AdminWindow {
         //
         // 他对 ✓：动作要**贴着**它所解决的问题 ✓ —— 底部那个按钮离"缺哪个权限"太远 ✓，
         // 而且它只会打开**一个**页面 ✗（辅助功能那条 ✓），屏幕录制缺了它指错地方 ✗。
-        val capsPanel = JPanel().apply {
+        capsPanel = JPanel().apply {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             isOpaque = false
         }
@@ -537,20 +577,12 @@ object AdminWindow {
         buildSouthHint(root)
 
         /** 当前这一眼看到的状态 —— 按钮和关闭逻辑都用它 ✓（避免各自再探一次、得出不同结论 ✗）。 */
-        var record: ServiceStatus.PidRecord? = null
-        var alive = false
-        var answers = false
 
         // 框内要显示的东西 ✓（用户要求："框内连接码要**两个**" ✓ + "说明放下一行、小字" ✓）
         // —— 由 [applyCodeState] 更新 ✓，由 [renderCard] 画 ✓。
-        var lastTempCode: String? = null
-        var lastPermCode: String? = null
-        var lastPermSet: Boolean = false
-        var lastIsPerm: Boolean = false
-        var lastHint: String = "（还没读到连接码 —— Server服务端起来后这里会显示 ✓）"
 
         /** 防止定时器把后台线程堆起来 ✓（同一时刻只允许一个在飞 ✓）。 */
-        val codeBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+        codeBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
 
         /**
@@ -561,13 +593,11 @@ object AdminWindow {
          * 所以**只在顶上放一次** + 一个复制按钮 ✓（每行都放一遍是噪音 ✗）。
          */
         // ⚠️ 二维码一出现，卡片就**高了一截** ✓ → 得让窗口跟着长一次 ✓（见下面 pack ✓）
-        var qrPacked = false
 
         // ⚠️⚠️ **记住用户选的是哪一页** ✓✓（2026-09-26 手工走查发现 ✓）：
         // 这个窗口每 2 秒**整块重建**一次卡片 ✓，而页签是在重建里 new 出来的 ✗ →
         // 不记住的话，**选中的页 2 秒内就被打回第一页** ✓✓ —— 用户根本用不了另外两页 ✓
         //（实测：切到「IP 地址」后标签高亮 ✓、但下一次刷新就回到「二维码」✓，内容也跟着回去 ✓）。
-        var selectedTab = 0
 
         fun renderCard(port: Int?) {
             cardPanel.removeAll()
@@ -990,7 +1020,6 @@ object AdminWindow {
          * 按钮是在 [capsRow] 里造的（靠前 ✓），而它要调的 [refresh] 定义在**后面** ✓。
          * 所以先声明一个空的，等 [refresh] 定义好再赋值 ✓。
          */
-        var recheckCaps: () -> Unit = { }
         /** 权限区的一行 ✓：✅/⚠️ + 小字说明 + **缺的时候才出现的「去开权限」** ✓（点开**对应**那一页 ✓）。 */
         fun capsRow(title: String, ok: Boolean, desc: String, reason: String, url: String?): JPanel {
             val row = JPanel(BorderLayout(8, 0))
