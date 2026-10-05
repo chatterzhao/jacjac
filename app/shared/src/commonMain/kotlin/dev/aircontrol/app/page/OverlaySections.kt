@@ -381,6 +381,22 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                             }
                         }
                     }
+                    // ⚠️⚠️ **服务端断线那一幕也要有渲染分支** ✗✓（2026-10-05 ✓）
+                    //
+                    // 差一点又漏了 ✓ —— 这一族的坑我已经踩过两次：
+                    // **判据里加了一幕，界面没跟着加，结果就是一个空框** ✗✓
+                    //（第一次是 `connectPhase` 那两处漏改 ✓，第二次就是这个 ✓）。
+                    // ⇒ 记住：**`ConnectView.Kind` 加一项，这里必须加一段** ✓。
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.SERVER_GONE }) {
+                        Text {
+                            attr {
+                                text(ctx.connectViewNow.title)
+                                fontSize(15f)
+                                color(Ds.Color2.error)
+                                marginTop(14f)
+                            }
+                        }
+                    }
                     Text {
                         attr {
                             text(ctx.connectTarget)
@@ -398,6 +414,21 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     //   自己算秒数 ✓）—— 那就是"两份实现必然漂" ✓。
                     //   ⇒ 秒数的判据现在只有 [`connectView`] 那一份 ✓（有测试钉着 ✓），
                     //     这里只是把 `secondsLeft` 印出来 ✓。
+                    // 服务端断线 ⇒ **解释 ＋ 逐条查**（用户点名要查的三件事 ✓）
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.SERVER_GONE }) {
+                        Text {
+                            attr {
+                                text(
+                                    ctx.connectViewNow.detail + "\n\n逐条查：\n" +
+                                        ctx.connectViewNow.steps.joinToString("\n") { "· $it" },
+                                )
+                                fontSize(11f)
+                                color(Ds.Color2.textDim)
+                                marginTop(8f)
+                                width(252f)
+                            }
+                        }
+                    }
                     vif({ ctx.connectViewNow.kind == ConnectView.Kind.WAITING_APPROVAL }) {
                         Text {
                             attr {

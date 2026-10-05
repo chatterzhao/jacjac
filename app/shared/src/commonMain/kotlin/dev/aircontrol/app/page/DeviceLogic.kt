@@ -171,6 +171,12 @@ internal fun ConsoleCtx.dismissConnect() {
     // ⇒ "取消"要有**自己的**记号 ✓：不是"这次连接算成功"✗、也不是"删掉那台设备"✗，
     //   而是「**这一幕别再烦我**」✓。
     connectDismissed = true
+    // ⚠️⚠️ **改完状态必须立刻重算那一幕** ✗✓（2026-10-05 修 ✓✓，用户点名两次 ✓）
+    //
+    // 我上一版只立了记号 ✗ —— 而 `connectViewNow` 是**在 `mirror()` 里算的** ✓，
+    // `dismissConnect()` 不叫它 ⇒ **画面还是老样子** ✓ ⇒ 用户看到的就是
+    // 「**取消按钮还是无效**」✓✓。
+    mirror()
 }
 
 internal fun ConsoleCtx.retryConnect() {

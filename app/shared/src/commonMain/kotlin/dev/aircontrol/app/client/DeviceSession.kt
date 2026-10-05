@@ -343,10 +343,13 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             // 不是 `CLOSED`，所以那句提示**一直挂着**。
             // 用户实测报的正是这个：「**服务端进程没了但是 client 连接弹窗还在提醒点同意连接**」。
             // ⇒ 服务端都没了，还让人去电脑上点同意，是**指着空气**。
-            if (next != SessionState.CONNECTING && next != SessionState.READY) {
-                awaitingApprovalHint = ""
-                awaitingApprovalUntil = 0L
-            }
+            // ⚠️⚠️ **这里【不要】把 hint 清掉** ✗✓（2026-10-05 改 ✓✓）。
+            //
+            // 我上一版是在这儿清的 ✗ ⇒ 弹窗**直接消失** ✓ ⇒ 用户以为"没事了" ✓，
+            // 而真相是**服务端不在了** ✓✓（他点名说的就是这个 ✓）。
+            // ⇒ hint 留着 ✓，由 `mirror()` 判断"服务端还在不在" ✓，
+            //   再由 `ConnectView` 换成「**服务端断线了**」那一幕 ✓。
+            //（清掉只发生在：用户点取消 ✓、真连上了 ✓、或者过了服务端给的截止时刻 ✓。）
             when (next) {
                 SessionState.READY -> {
                     lastAuthError = ""      // 连上了就把上一次的认证失败翻篇

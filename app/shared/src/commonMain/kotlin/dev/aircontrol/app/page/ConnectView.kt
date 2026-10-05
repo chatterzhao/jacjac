@@ -39,6 +39,33 @@ internal fun connectView(
     sessionState: SessionState?,
     awaitingHint: String,
     awaitingUntilMs: Long,
+    /**
+     * 服务端**断线了**吗 ✓✓（2026-10-05 加 ✓，**用户点名** ✓✓）。
+     *
+     * 用户原话 ✓：
+     * > 「client 弹窗**不是检查到服务端停止了就直接关闭弹窗** ✗，
+     * >   应该是**更新内容** ✓：**服务端断线了** ✓，
+     * >   检查网络或者是不是关机，或者服务端应用停止服务了」✓
+     *
+     * ⚠️ 我第一版就是"直接关掉" ✗ —— 那是**最坏的一种** ✓：
+     * 用户看到弹窗没了，会以为"没事了/连上了" ✓，
+     * 而真相是**服务端不在了** ✓ —— 他会一直等下去 ✓。
+     */
+    serverDropped: Boolean = false,
+    /**
+     * **底层会话正在连吗** ✓✓（2026-10-05 加 ✓，**用户点名** ✓✓）。
+     *
+     * 用户原话 ✓：
+     * > 「比如**服务端不启动** ✓，直接从 client 点**重新连接** ✓，
+     * >   **根本检测不到** ✗，**只在那里转圈** ✓，**根本不知道怎么了**」✗
+     *
+     * 根因 ✓：`reconnectDevice()` **压根不设 `connectPhase`** ✗ ⇒ 它一直是 `IDLE`
+     * ⇒ 弹窗不画 ✓ ⇒ **用户只看到那一行在转圈** ✓✓。
+     *
+     * ⇒ **弹窗该由"WS 的真实状态"驱动** ✓，不是由"用户点没点连接"那个界面标志驱动 ✗
+     *（用户原话：「毕竟 WS 连接，**状态实时监听**嘛」✓）。
+     */
+    sessionActive: Boolean = false,
     diagnosis: ConnectDiagnosis,
     target: String,
     nowMs: Long,
@@ -76,6 +103,26 @@ internal fun connectView(
     // ⚠️ 为什么排在 `CONNECTING` 前面 ✗：这两个在底层**同时成立** ✓ ——
     //   服务端对**正确的码是静默的** ✓ ⇒ 客户端压根不知道自己在被审批 ✓，
     //   能说明真相的只有服务端推来的那句 hint ✓。
+    // ⚠️⚠️ **服务端断线 ⇒ 换内容，不是关掉** ✗✓（2026-10-05 用户点名 ✓✓）
+    //
+    // 判据：**本来在等同意** ✓ ＋ **会话已经不在连/已连** ✓
+    //（服务端进程没了、机器关机、断网 —— 客户端看到的是同一件事 ✓，
+    //  所以这里**只能列可能**、不能断言是哪一种 ✓ ——
+    //  用户原话就是"检查网络或者是不是关机或者服务端应用停止服务了" ✓）。
+    awaitingHint.isNotEmpty() && serverDropped -> ConnectView(
+        kind = ConnectView.Kind.SERVER_GONE,
+        title = "服务端断线了",
+        detail = "刚才那台电脑上的 Server服务端已经联系不上了 ✓ —— " +
+            "连接已经断开，那一边的审批也就无从谈起了。",
+        steps = listOf(
+            "检查网络：手机和那台电脑还在同一个网络里吗？",
+            "那台电脑关机 / 睡眠了吗？",
+            "电脑上那个 Server服务端应用还在跑吗？（窗口还开着吗？）",
+            "它要是没在跑，重新启动它，然后按「重新连接」。",
+        ),
+        secondsLeft = 0,
+    )
+
     awaitingHint.isNotEmpty() -> ConnectView(
         kind = ConnectView.Kind.WAITING_APPROVAL,
         title = "请在电脑上点「同意连接」",
@@ -91,6 +138,37 @@ internal fun connectView(
         } else {
             0
         },
+    )
+
+    // ── ②③④⑤⑦⑧ 有明确的失败原因 ⇒ **先说原因**（压过下面的"正在连接"）──
+    //
+    // ⚠️⚠️ 真机截图拍到的矛盾 ✓：**列表那一行**写着
+    // 「连接失败：服务端没在跑 ÷ 重试中（第 5 次）」✓ —— 而**弹窗**写着「正在连接」✗✓。
+    // 一个说失败、一个说在连，用户当然不知道该信哪个 ✓。
+    //
+    // ⇒ 判据：**只要手里有明确原因**（诊断标题非空 ✓），就先说原因 ✓ ——
+    //   哪怕会话还在后台重试 ✓（"在重试"这件事写进步骤里 ✓，不必占标题 ✓）。
+    diagnosis.title.isNotEmpty() -> ConnectView(
+        kind = ConnectView.Kind.FAILED,
+        title = diagnosis.title,
+        detail = diagnosis.meaning,
+        steps = diagnosis.steps,
+        secondsLeft = 0,
+    )
+
+    // ── ① 正在连接（★ 由【会话状态】驱动，不看 connectPhase）──────
+    //
+    // ⚠️⚠️ 这一支是**用户点名**的那个 bug 的修复 ✓✓：
+    //   原来只有 `phase == CONNECTING` 才显示 ✓ —— 而**「重新连接」这条路压根不设它** ✗
+    //   ⇒ 服务端没起的时候点重新连接，**弹窗不画** ✓、只有那一行转圈 ✓
+    //   ⇒ 「**根本不知道怎么了**」✓✓。
+    //   ⇒ 判据改成**看会话在不在连** ✓（`sessionActive` ✓，由 `mirror()` 从 device.state 算 ✓）。
+    sessionActive -> ConnectView(
+        kind = ConnectView.Kind.CONNECTING,
+        title = "正在连接",
+        detail = "正在和 $target 建立连接…",
+        steps = emptyList(),
+        secondsLeft = 0,
     )
 
     // ── 没在连（弹窗不显示 ✓）──────────────────────────────────
@@ -147,6 +225,9 @@ internal data class ConnectView(
         /** 送到电脑了，等有人点同意 ✓。 */
         WAITING_APPROVAL,
 
+        /** 服务端**断线了** ✓（不是"没事了"✗ —— 要说清是哪一种处境 ✓）。 */
+        SERVER_GONE,
+
         /** 连上了 ✓。 */
         READY,
 
@@ -164,7 +245,10 @@ internal data class ConnectView(
  * ⚠️ 界面**不许**自己再去读 `connectError` / `device.state` 拼话 ✗ ——
  * 那正是"两份实现必然漂" ✓（用户抱怨的「乱踢说」就是这么来的 ✓）。
  */
-internal fun ConsoleCtx.currentConnectView(): ConnectView {
+internal fun ConsoleCtx.currentConnectView(
+    serverDropped: Boolean = false,
+    sessionActive: Boolean = false,
+): ConnectView {
     // 在连的是哪台：`connectTarget` 就是 `host:port` ✓，按它找那台设备 ✓
     val dev = AirClient.devices.firstOrNull {
         connectTarget.isNotBlank() && connectTarget == "${it.device.host}:${it.device.port}"
@@ -175,6 +259,8 @@ internal fun ConsoleCtx.currentConnectView(): ConnectView {
         sessionState = dev?.state,
         awaitingHint = awaiting?.first.orEmpty(),
         awaitingUntilMs = awaiting?.second ?: 0L,
+        serverDropped = serverDropped,
+        sessionActive = sessionActive,
         diagnosis = connectDiagnosis,
         target = connectTarget,
         nowMs = nowMillis(),
