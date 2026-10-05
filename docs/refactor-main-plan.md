@@ -138,3 +138,50 @@ Step A 的原规划为了省 16 次 `private`→`internal`，要切 17 个区间
 选 import 时**宁可多带不可漏**：多带只是警告，漏了是编译错。
 Step A 里我用「前面不能是 `.`」的排除去选 import ⇒ `?.cancelAndJoin()` 这种
 带接收者的扩展函数调用**全被漏掉**（29 个错）。最后照搬全部 168 条。
+
+---
+
+## 七、★ 换判据之后重量的队列（2026-10-05）
+
+`docs/coding-standards.md` 立起来之后，判据从「文件 500」换成「**最长方法 ≤ 60** 优先、
+文件 ≤ 1500 次之」⇒ **待办清单短了很多，而且准了很多**。
+
+### 文件 > 1500 的：只有 3 个
+
+```
+3420  daemon/.../DaemonServer.kt      ← 结构性，见本文第二节
+1989  app/shared/.../page/ConsolePage.kt
+1749  daemon/.../desktop/AdminWindow.kt
+```
+
+### 方法 > 60 的：43 个。按大小排的前 8
+
+| 行数 | 位置 | 名字 | 备注 |
+|---|---|---|---|
+| **1487** | `desktop/AdminWindow.kt:163` | `build` | ★ **是线的 25 倍，全仓第一** |
+| 585 | `daemon/Main.kt:325` | `main` | CLI 分发器 |
+| 406 | `daemon/DaemonServer.kt:1457` | `handleScreen` | `/screen` 像素通道 |
+| 369 | `page/MirrorSection.kt:126` | `mirror` | Kuikly UI |
+| 334 | `daemon/.../FakeAcpAgent.kt:110` | `run` | **测试里的假 agent** |
+| 330 | `desktop/AdminWindow.kt:573` | `renderCard` | 同一个文件的第二个 |
+| 327 | `page/ControlsSection.kt:130` | `ViewContainer` | Kuikly UI |
+| 252 | `daemon/DaemonServer.kt:927` | `authenticate` | |
+
+### 因此下一批的优先顺序
+
+1. **`AdminWindow.kt`** —— 它**同时**在两张榜上（文件 1749 > 1500，
+   且它一个方法 1487 行 + 另一个 330 行 = 文件的全部问题都在两个方法里）。
+   **一个文件两处占榜首 ⇒ 它是最该动的那个。**
+2. `Main.main()` 585 —— CLI 分发器，可以照 `StopCli` 那个模式继续抽子命令。
+3. `DaemonServer.handleScreen()` 406 —— 但见本文第二节：它在成员扩展函数里，
+   搬家要动第二接收者，不是纯搬运。
+4. Kuikly 那几个 `ViewContainer` / `mirror` —— 注意 `coding-standards.md` §4 的豁免：
+   **声明式 UI 树天生要嵌套**，所以这几处先看「是不是一个函数搭了很多块互不相关的区域」，
+   而不是看行数。
+
+### ★ 怎么重新量（别抄上面的数字，跑命令）
+
+```bash
+bash scripts/report-file-sizes.sh 1500          # 文件榜
+python3 scripts/survey-kotlin.py <文件>          # 单个文件的方法榜
+```
