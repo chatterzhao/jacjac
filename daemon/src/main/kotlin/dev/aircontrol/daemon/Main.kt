@@ -3464,6 +3464,77 @@ class DaemonServer(
         false -> """{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"AirControl: 手机已拒绝"}}"""
         null -> HOOK_DEFER
     }
+
+    /**
+     * 打印「① 连接信息」那一节（永久码、安装包地址、连接卡、二维码）。
+     *
+     * 从 `main()` 里搬出来的（2026-10-05）。它只读自己的字段，所以参数只有三个。
+     * ⚠️ 方法体是**原样**的（含注释），只做了整体缩进平移 4 格。
+     */
+    internal fun printConnectionInfo(apkPath: String?, session: String, pre: Preflight.Report) {
+        // ── ① 连接信息（最要紧，放开头）────────────────────────────────────────
+        section("连接信息")
+        // 永久码：只在**首次生成**时能打印明文（之后只存哈希，读不回来）。
+        // 所以这里必须提示用户"抄下来"——错过这次就只能换一个。
+        if (permDisplay().isNotEmpty()) {
+            println()
+            println("[daemon] ══════════════════════════════════════════════════")
+            println("[daemon] 永久连接码：${permDisplay()}")
+            println("[daemon]   你自己的手机用这个，不用赶 3 分钟。")
+            println("[daemon]   注意区分大小写，照着抄（手机输入法可能自作主张把首字母大写）。")
+            println("[daemon]   它只存哈希、不存明文——错过这次就得换一个，请现在记下。")
+            println("[daemon]   换一个：在Server服务端按 d 回车（旧的立刻作废）。")
+        println("[daemon]   新设备首次连接要你在这里按 y 同意；")
+        println("[daemon]   如果没有可交互的终端（nohup 起的），用：")
+        // ⚠️ **必须打印真实路径** ✗✓（2026-09-24 实测）：轮询盯的是 `InstanceHome.path()`
+                // （也就是 `--home` 那个目录 ✓），而这里原来写死成 `~/.aircontrol/approve` ✗ ——
+                // 用 `--home` 起的时候那条提示**是错的** ✓，照着做的人会一直等不到批准 ✓。
+                println("[daemon]       echo y > ${defaultHome().resolve("approve")}")
+            println("[daemon] ══════════════════════════════════════════════════")
+            println()
+        }
+        println(
+            if (apkPath != null) "[daemon] 安装包分发：http://<本机地址>:$port/aircontrol.apk（来自 $apkPath）"
+            else "[daemon] 未配置 --apk，手机无法从本机下载安装包（/update 仍可用）",
+        )
+        // 任何一次换码都重新打印——屏幕上那份必须始终是**当前有效**的
+        // 换码时重打**整张卡**（终端那份 + 文件那份一起更新 ✓）——
+        // 只打 pairing 那段的话，文件里的码会停在旧值 ✓，而窗口读的正是文件 ✗（实测这种"两边不一样"最难查 ✓）。
+        pin.onRotate = { printConnectCard(port, it, this) }
+        // ── 连接信息卡：地址 + 两种码，**一次打全** ──────────────────────────
+        //
+        // 为什么要有这一块：地址和码以前散在三处（自检里、二维码上方、
+        // 永久码横幅里），用户要拼起来才能连。**启动时给一张能照抄的卡**，
+        // 比让他到处找强。
+        printConnectCard(port, pin, this)
+
+        printPairing(port, pin, session, tls, wssPort)
+        // 卡片给不出的动作（Client客户端装 Tailscale、公网放行端口…）✓ —— 也归"连接信息"这一节 ✓
+        Preflight.printConnectionNotes(pre)
+    }
+
+    /**
+     * 打印「② 本机状态」那一节（状态目录、工作目录、接入层、会话名、环境自检）。
+     *
+     * 从 `main()` 里搬出来的（2026-10-05）。它只读自己的字段，所以参数只有三个。
+     * ⚠️ 方法体是**原样**的（含注释），只做了整体缩进平移 4 格。
+     */
+    internal fun printMachineStatus(session: String, requested: String, pre: Preflight.Report) {
+        // ── ② 本机状态（这台机器现在具备什么、缺什么）──────────────────────────
+        section("本机状态")
+        // 状态目录先说出来：并排跑两个实例时，这是**一眼分清哪个是哪个**的唯一线索。
+        println("[daemon]   状态目录：${InstanceHome.path()}")
+        // 工作目录也说一次 ✓：手机上 `@` 搜索、看文件、传文件都以它为根 ✓ ——
+        // "它到底在哪个目录里干活"必须是**看得见**的（Windows 上尤其：没有 tmux 时全靠它 ✓）。
+        println("[daemon]   工作目录：${currentAgentCwdForLog()}（agent / 文件面板的根）")
+        // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定
+        val initial = initialIntegration()
+        println("[daemon]   接入层：${initial.integration.id}（${initial.reason}）")
+        println("[daemon]   会话：'$session'，钩子端点 POST /hook/permission，--integration=$requested")
+        // 环境自检：**在用户撞墙之前把话说清楚**（会话管理缺不缺、防火墙要不要点 ✓）。
+        // 非交互（AI/CI/nohup）时只报告、不提问——没人回答的话程序会卡住。
+        Preflight.print(pre, interactive = Preflight.isInteractive())
+    }
 }
 
 /**
@@ -3900,60 +3971,9 @@ fun main(args: Array<String>) {
     // 现在：**要抄的东西在最上面** ✓，**这台机器的状态在中间** ✓，**怎么操作在最后** ✓。
     val pre = Preflight.inspect()
 
-    // ── ① 连接信息（最要紧，放开头）────────────────────────────────────────
-    section("连接信息")
-    // 永久码：只在**首次生成**时能打印明文（之后只存哈希，读不回来）。
-    // 所以这里必须提示用户"抄下来"——错过这次就只能换一个。
-    if (server.permDisplay().isNotEmpty()) {
-        println()
-        println("[daemon] ══════════════════════════════════════════════════")
-        println("[daemon] 永久连接码：${server.permDisplay()}")
-        println("[daemon]   你自己的手机用这个，不用赶 3 分钟。")
-        println("[daemon]   注意区分大小写，照着抄（手机输入法可能自作主张把首字母大写）。")
-        println("[daemon]   它只存哈希、不存明文——错过这次就得换一个，请现在记下。")
-        println("[daemon]   换一个：在Server服务端按 d 回车（旧的立刻作废）。")
-    println("[daemon]   新设备首次连接要你在这里按 y 同意；")
-    println("[daemon]   如果没有可交互的终端（nohup 起的），用：")
-    // ⚠️ **必须打印真实路径** ✗✓（2026-09-24 实测）：轮询盯的是 `InstanceHome.path()`
-            // （也就是 `--home` 那个目录 ✓），而这里原来写死成 `~/.aircontrol/approve` ✗ ——
-            // 用 `--home` 起的时候那条提示**是错的** ✓，照着做的人会一直等不到批准 ✓。
-            println("[daemon]       echo y > ${defaultHome().resolve("approve")}")
-        println("[daemon] ══════════════════════════════════════════════════")
-        println()
-    }
-    println(
-        if (apkPath != null) "[daemon] 安装包分发：http://<本机地址>:$port/aircontrol.apk（来自 $apkPath）"
-        else "[daemon] 未配置 --apk，手机无法从本机下载安装包（/update 仍可用）",
-    )
-    // 任何一次换码都重新打印——屏幕上那份必须始终是**当前有效**的
-    // 换码时重打**整张卡**（终端那份 + 文件那份一起更新 ✓）——
-    // 只打 pairing 那段的话，文件里的码会停在旧值 ✓，而窗口读的正是文件 ✗（实测这种"两边不一样"最难查 ✓）。
-    pin.onRotate = { printConnectCard(port, it, server) }
-    // ── 连接信息卡：地址 + 两种码，**一次打全** ──────────────────────────
-    //
-    // 为什么要有这一块：地址和码以前散在三处（自检里、二维码上方、
-    // 永久码横幅里），用户要拼起来才能连。**启动时给一张能照抄的卡**，
-    // 比让他到处找强。
-    printConnectCard(port, pin, server)
+    server.printConnectionInfo(apkPath, session, pre)
 
-    printPairing(port, pin, session, tlsMaterial, wssPort)
-    // 卡片给不出的动作（Client客户端装 Tailscale、公网放行端口…）✓ —— 也归"连接信息"这一节 ✓
-    Preflight.printConnectionNotes(pre)
-
-    // ── ② 本机状态（这台机器现在具备什么、缺什么）──────────────────────────
-    section("本机状态")
-    // 状态目录先说出来：并排跑两个实例时，这是**一眼分清哪个是哪个**的唯一线索。
-    println("[daemon]   状态目录：${InstanceHome.path()}")
-    // 工作目录也说一次 ✓：手机上 `@` 搜索、看文件、传文件都以它为根 ✓ ——
-    // "它到底在哪个目录里干活"必须是**看得见**的（Windows 上尤其：没有 tmux 时全靠它 ✓）。
-    println("[daemon]   工作目录：${server.currentAgentCwdForLog()}（agent / 文件面板的根）")
-    // 启动时先打印一次意图；真正的接入层要等会话建出来、探测到 pane 才能定
-    val initial = server.initialIntegration()
-    println("[daemon]   接入层：${initial.integration.id}（${initial.reason}）")
-    println("[daemon]   会话：'$session'，钩子端点 POST /hook/permission，--integration=$requested")
-    // 环境自检：**在用户撞墙之前把话说清楚**（会话管理缺不缺、防火墙要不要点 ✓）。
-    // 非交互（AI/CI/nohup）时只报告、不提问——没人回答的话程序会卡住。
-    Preflight.print(pre, interactive = Preflight.isInteractive())
+    server.printMachineStatus(session, requested, pre)
 
     watchStdinForRefresh(pin, { server.rotatePerm() }, server.pairingGate(), port)
     // ⭐ **一次性码失效 → 断开用它建的连接** ✓✓（用户原话："一次性的一旦提示失效就要断开" ✓）
