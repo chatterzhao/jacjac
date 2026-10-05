@@ -57,6 +57,14 @@ def main():
     b1, b2 = bounds_of(base), bounds_of(new)
     print("① bounds（主要判据，零容差）")
     print("   基线 {} 行 / 新 {} 行".format(len(b1), len(b2)))
+    # ★★ 空的 dump 必须【硬失败】—— 它意味着"窗口没起来"，不是"没变化"。
+    #    实测栽过：两次都是空的 ⇒ 两个空的一比就报"完全一致" ⇒ 假阴性，
+    #    而真相是窗口报 `lateinit property home has not been initialized` 根本打不开。
+    for label, b in (("基线", b1), ("新", b2)):
+        if not b:
+            print("   ❌ {}那一份【一行 bounds 都没有】—— 那不是'没变化'，".format(label))
+            print("      是【窗口没起来】。去看那个目录的 stdout.log 尾部。")
+            sys.exit(1)
     if len(b1) != len(b2):
         print("   ❌ 行数不同 ⇒ 组件的数量变了"); ok = False
     else:
