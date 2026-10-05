@@ -506,5 +506,19 @@ internal fun ConsoleCtx.mirror() {
     }
     serverVersion = device.capabilities?.version ?: ""
     serverProtocol = device.capabilities?.protocol ?: 0
+    // ⚠️⚠️ **"在等同意"必须抄进 observable** ✗✓（2026-10-05 加 ✓，**真机日志逼出来的** ✓✓）
+    //
+    // 不抄的话：服务端发了 ✓、客户端也存了 ✓，**而弹窗永远不重算** ✗ ——
+    // 因为 Kuikly 的 `vif` 只认 `observable` ✓，而设备上那个是**普通 var** ✗。
+    //（完整推理见 `ConsoleCtx.connectApprovalHint` 的 KDoc ✓。）
+    //
+    // ⚠️ 取**任意一台**在等的设备 ✓（不一定是我正在连的那台 ✓）——
+    //   弹窗问的是"此刻有没有人在等我点同意" ✓，全局只有一个答案 ✓。
+    // ⚠️ 赋同样的值不会触发刷新 ✓（Kuikly 自己会判 ✓）⇒ 这里不用担心每帧都刷 ✓。
+    run {
+        val waiting = AirClient.devices.firstOrNull { it.awaitingApprovalHint.isNotEmpty() }
+        connectApprovalHint = waiting?.awaitingApprovalHint.orEmpty()
+        connectApprovalUntil = waiting?.awaitingApprovalUntil ?: 0L
+    }
     compatNote = compatOf(device.capabilities)
 }

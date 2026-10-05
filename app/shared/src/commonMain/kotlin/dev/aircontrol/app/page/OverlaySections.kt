@@ -332,21 +332,37 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     // 用户盯着转圈只会以为"网慢，再等等" ✓（本仓早记过这一族 ✓：
                     // `ConnectLogic` 那边为了"别把等同意盖成超时"已经让过一轮 ✓，
                     // 但**这个弹窗本身**一直没提 ✓）。
-                    vif({ ctx.awaitingApprovalNow() == null }) {
+                    // ⚠️⚠️ **这一幕的判据只有一份** ✗✓（2026-10-05 改 ✓✓）：
+                    //   文案全由 [`connectView`] 算好 ✓（纯函数、九种情况一张表、有测试 ✓），
+                    //   这里**只负责画** ✓ —— 界面自己再判一次就一定会漂 ✗
+                    //   （用户抱怨的「乱踢说」就是这么来的 ✓）。
+                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.CONNECTING }) {
                         Text {
                             attr {
-                                text("连接中")
+                                text(ctx.currentConnectView().title)
                                 fontSize(15f)
                                 color(Ds.Color2.text)
                                 marginTop(14f)
                             }
                         }
                     }
-                    // 在等同意 ⇒ **把"该干什么"顶到最大最显眼的位置** ✓
-                    vif({ ctx.awaitingApprovalNow() != null }) {
+                    // ⑨ **连上了** ✓（原来【没有】这一幕 ✗ —— 用户点名要"知道进度"✓，
+                    //   而"连上了"正是进度的终点 ✓。它一出现，`mirror` 那边就会把弹窗收掉 ✓）
+                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.READY }) {
                         Text {
                             attr {
-                                text("请在电脑上点「同意连接」")
+                                text(ctx.currentConnectView().title)
+                                fontSize(15f)
+                                color(Ds.Color2.success)
+                                marginTop(14f)
+                            }
+                        }
+                    }
+                    // 在等同意 ⇒ **把"该干什么"顶到最大最显眼的位置** ✓
+                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.WAITING_APPROVAL }) {
+                        Text {
+                            attr {
+                                text(ctx.currentConnectView().title)
                                 fontSize(15f)
                                 color(Ds.Color2.warning)
                                 marginTop(14f)
@@ -364,16 +380,20 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     // 等同意时补一句"在哪儿点"＋"还会等多久" ✓ ——
                     // ⚠️ 秒数是**每次重画时现算**的 ✓（页面本来就在周期刷新 ✓），
                     //   不另起一个每秒的定时器 ✓（那会多一条常驻线程 ✓，而这里够用 ✓）。
-                    vif({ ctx.awaitingApprovalNow() != null }) {
+                    // 等同意那一幕的**解释 ＋ 倒计时** ✓ —— 也全由 `ConnectView` 算好 ✓。
+                    //
+                    // ⚠️ 原来这里是**第二份实现** ✗（自己读 `awaitingApprovalNow()`、
+                    //   自己算秒数 ✓）—— 那就是"两份实现必然漂" ✓。
+                    //   ⇒ 秒数的判据现在只有 [`connectView`] 那一份 ✓（有测试钉着 ✓），
+                    //     这里只是把 `secondsLeft` 印出来 ✓。
+                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.WAITING_APPROVAL }) {
                         Text {
                             attr {
                                 text(
-                                    "在跑 Server服务端 的那台电脑上，应该有一个框问「有设备想接进来」。" +
-                                        "不理它到点就自动拒绝了。" +
+                                    ctx.currentConnectView().detail +
                                         run {
-                                            val until = ctx.awaitingApprovalNow()?.second ?: 0L
-                                            val left = ((until - nowMillis()) / 1000).coerceAtLeast(0)
-                                            if (until > 0) "还有约 $left 秒。" else ""
+                                            val left = ctx.currentConnectView().secondsLeft
+                                            if (left > 0) "\n\n还有约 $left 秒自动拒绝。" else ""
                                         },
                                 )
                                 fontSize(11f)
@@ -404,14 +424,18 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                             color(Ds.Color2.warning)
                         }
                     }
-                    Text {
-                        attr {
-                            text(ctx.connectError)
-                            fontSize(12f)
-                            color(Ds.Color2.textDim)
-                            marginTop(6f)
-                        }
-                    }
+                    // ⚠️⚠️ **这里原来印的是 `ctx.connectError`** ✗✓（2026-10-05 拿掉 ✓✓）
+                    //
+                    // 用户原话 ✓：「**不是乱踢说** ✓，用户根本不知道问题出哪里」✓
+                    //
+                    // 那一句就是"乱踢说"的源头 ✓：它是个**兜底散文**，
+                    // 实测印出来是「连不上。检查地址和端口对不对、手机和Server服务端在不在同一个网络里。」
+                    // ✗ —— 而当时**服务端在跑、只是码过期了** ✓✓。
+                    // ⇒ 用户照着查网络，永远查不出来 ✓。
+                    //
+                    // ⇒ **删掉它** ✓：下面那个诊断块说的是**具体哪一环** ✓
+                    //   （标题 ＋ 解释 ＋ 逐条查 ✓，判据只有一份 ✓）。
+                    //   两句话叠在一起的话，笼统那句会把具体那句盖掉 ✗。
                     Text {
                         attr {
                             text(ctx.connectTarget)
