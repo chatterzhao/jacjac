@@ -29,7 +29,17 @@ class ConnectViewTest {
         diag: ConnectDiagnosis = ok,
         target: String = "192.168.1.9:8080",
         now: Long = 1_000_000,
-    ) = connectView(phase, state, awaiting, until, diag, target, now)
+    ) = connectView(
+        // ⚠️ **一律具名** ✗✓（2026-10-05 改 ✓）—— 位置参数在加参数时会**静默错位** ✓，
+        //   我加 `serverDropped` 那次就整片红了 ✓（编译器抓到的 ✓，但白跑一轮 ✓）。
+        phase = phase,
+        sessionState = state,
+        awaitingHint = awaiting,
+        awaitingUntilMs = until,
+        diagnosis = diag,
+        target = target,
+        nowMs = now,
+    )
 
     // ══════════════════════════════════════════════════════════
     // ⭐⭐ 主判据：用户点名的那些情况，一个都不能混
@@ -151,6 +161,41 @@ class ConnectViewTest {
     fun `在等同意要压过正在连接`() {
         val v = view(state = SessionState.CONNECTING, awaiting = "请在 Server服务端电脑上点一下「同意连接」")
         assertEquals(ConnectView.Kind.WAITING_APPROVAL, v.kind, "有那句话就以它为准 ✓")
+    }
+
+    /**
+     * ⭐⭐ **服务端断线了 ⇒ 换内容，不是关掉** ✓✓（2026-10-05 加 ✓，**用户点名** ✓✓）。
+     *
+     * 用户原话 ✓：
+     * > 「client 弹窗**不是检查到服务端停止了就直接关闭弹窗** ✗，
+     * >   应该是**更新内容** ✓：**服务端断线了** ✓，
+     * >   检查网络或者是不是关机，或者服务端应用停止服务了」✓
+     *
+     * ⚠️ **"直接关掉"是最坏的一种** ✗✓：用户看到弹窗没了会以为"没事了/连上了" ✓，
+     * 而真相是**服务端不在了** ✓ ⇒ 他会一直等下去 ✓。
+     */
+    @Test
+    fun `服务端断线要换内容 不许直接关掉`() {
+        val v = connectView(
+            phase = ConnectPhase.CONNECTING,
+            sessionState = SessionState.RECONNECTING,     // ← 服务端没了之后客户端就是这个
+            awaitingHint = "请在 Server服务端电脑上点一下「同意连接」",
+            awaitingUntilMs = 1_030_000,
+            serverDropped = true,
+            diagnosis = ok,
+            target = "100.118.136.81:8080",
+            nowMs = 1_000_000,
+        )
+        assertEquals(
+            ConnectView.Kind.SERVER_GONE, v.kind,
+            "★ 该换内容 ✗ 而不是 HIDDEN —— 实得：${v.kind}",
+        )
+        assertTrue(v.title.contains("断线"), "标题要说断线 —— 实得：${v.title}")
+        // 用户点名要查的三件事，一条都不能少
+        val all = (listOf(v.detail) + v.steps).joinToString(" ")
+        assertTrue(all.contains("网络"), "要提网络 —— 实得：$all")
+        assertTrue(all.contains("关机") || all.contains("睡眠"), "要提关机 —— 实得：$all")
+        assertTrue(all.contains("应用") || all.contains("服务端"), "要提服务端应用停没停 —— 实得：$all")
     }
 
     /** `IDLE` = 没有连接在进行 ⇒ 弹窗**不显示** ✓（不是显示一句空话 ✓）。 */
