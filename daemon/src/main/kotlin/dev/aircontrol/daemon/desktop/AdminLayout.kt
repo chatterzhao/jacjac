@@ -508,3 +508,14 @@ internal fun AdminWindow.wireCodeControls() {
         renderCard(record?.port)
     }
 }
+
+/** 把整页装进滚动面板、设成窗口内容、`pack()` 一次（尺寸这一刻定下来）。 */
+internal fun AdminWindow.installWindowContent() {
+    pageScroll = JScrollPane(root).apply {
+        border = BorderFactory.createEmptyBorder()
+        horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+        verticalScrollBar.unitIncrement = 16
+    }
+    frame.contentPane = pageScroll
+    frame.pack()
+}
