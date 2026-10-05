@@ -310,7 +310,11 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     borderRadius(10f)
                     backgroundColor(Ds.Color2.surface)
                     alignItemsCenter()
-                    width(240f)
+                    // ⚠️ **失败时要宽一些** ✗✓（2026-10-05 改 ✓）——
+                    //   失败那半现在要放"**逐条查**"（带真实地址端口的三条步骤 ✓），
+                    //   240dp 里每行只能放十来个字 ✗ ⇒ 折成一大坨，等于没排版 ✓。
+                    //   360dp 屏上留 30dp 边距 ✓，够用 ✓（"转圈"那半没变 ✓）。
+                    width(if (ctx.connectPhase == ConnectPhase.FAILED) 300f else 240f)
                 }
                 vif({ ctx.connectPhase == ConnectPhase.CONNECTING }) {
                     ActivityIndicator {
@@ -370,6 +374,76 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                             fontSize(12f)
                             color(Ds.Color2.link)
                             marginTop(2f)
+                        }
+                    }
+                    // ⭐⭐ **"到底是哪一环"** ✓✓（2026-10-05 加 ✓，**用户点名** ✓）
+                    //
+                    // 用户原话 ✓：
+                    // > 「总之弹窗交互不符合实际，弹窗应该能**检查一些场景** ✓，
+                    // >   连不上到底是**服务端没有响应** ✓，是 **ip** ✓，还是**端口** ✓，
+                    // >   还是**连接码** ✓，还是**没有点同意连接** ✓。」
+                    //
+                    // 判据全在 [diagnoseConnect] ✓（纯函数、8 条测试 ✓）——
+                    // **这里只负责画** ✗，一个字判据都不写 ✓（不然两处必然漂 ✓）。
+                    //
+                    // ⚠️ **上面那行 `connectError` 保留** ✗✓：它给的是"这句话什么意思" ✓，
+                    //   而这块给的是"该去查哪一环 + 下一步做什么" ✓ —— **两件事** ✓。
+                    vif({ ctx.connectDiagnosis.title.isNotEmpty() }) {
+                        View {
+                            attr {
+                                // ⚠️ **给个明确宽度** ✗✓ —— 外层是 `alignItemsCenter()` ✓，
+                                //   不夹的话这个盒子会**缩到内容宽** ✓ ⇒ 每行字数不一样、
+                                //   左边参差不齐 ✓（"逐条查"那种列表最怕这个 ✓）。
+                                width(252f)
+                                marginTop(12f)
+                                padding(10f)
+                                borderRadius(8f)
+                                backgroundColor(Ds.Color2.tint(Ds.Color2.warning, 0.10f))
+                            }
+                            // ── 病因：一句话，最大最醒目 ✓ ──
+                            Text {
+                                attr {
+                                    text(ctx.connectDiagnosis.title)
+                                    fontSize(14f)
+                                    color(Ds.Color2.warning)
+                                }
+                            }
+                            // ── 这句话什么意思 ✓ ──
+                            Text {
+                                attr {
+                                    text(ctx.connectDiagnosis.meaning)
+                                    fontSize(11f)
+                                    color(Ds.Color2.textDim)
+                                    marginTop(6f)
+                                }
+                            }
+                            // ── 逐条查 ✓（有才画 ✓ —— 认不出来时 steps 是空的 ✓）──
+                            //
+                            // ⚠️ **合成一个 `Text`，不用 `vfor`** ✗✓（2026-10-05 实测 ✓）：
+                            //   `vfor` 只吃 `ObservableList<T>` ✓，而 `steps` 是个普通
+                            //   `List<String>` ✓ ⇒ 编译期就红 ✓
+                            //   （`Argument type mismatch: actual type is 'List<String>'` ✓）。
+                            //   ⚠️ 而**不该为了让它编译过去就把字段改成 ObservableList** ✗ ——
+                            //   步骤在一次诊断里是**不变的常量** ✓，为渲染 API 去改数据形状是本末倒置 ✓。
+                            //   ⇒ 一个多行 `Text` 就够 ✓（也少一堆节点 ✓）。
+                            vif({ ctx.connectDiagnosis.steps.isNotEmpty() }) {
+                                Text {
+                                    attr {
+                                        text(
+                                            "逐条查：\n" +
+                                                ctx.connectDiagnosis.steps.joinToString("\n") { "· $it" },
+                                        )
+                                        fontSize(11f)
+                                        color(Ds.Color2.textDim)
+                                        marginTop(8f)
+                                        // ⚠️ **不设 `lines(n)` 上限** ✗✓（2026-10-05 想了一下 ✓）：
+                                        //   那个是**最多几行** ✓ ⇒ 长步骤折行后会被**截掉尾巴** ✗
+                                        //   —— 而这里截掉的正好是"该去干什么" ✓。
+                                        //   步骤最多 4 条 ✓（见 `diagnoseConnect` ✓）⇒ 本来就是有界的 ✓，
+                                        //   不需要再拿一个会伤人的上限去兜 ✓。
+                                    }
+                                }
+                            }
                         }
                     }
                     View {

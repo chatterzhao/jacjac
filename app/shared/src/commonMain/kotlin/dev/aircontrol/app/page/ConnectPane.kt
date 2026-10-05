@@ -75,8 +75,11 @@ internal fun friendlyConnectErrorShort(raw: String): String = when {
         raw.contains("auth failed", true) || raw.contains("E_AUTH") -> "连接码不对"
     // 这句要短 —— 第一版写的是「等Server服务端同意」（12 字），
     // 我自己的长度测试当场把它抓出来了。说「还没被同意」就够，而且不占地方。
+    // ⚠️ 短版也要**说清该去做什么** ✗✓（用户 2026-10-05 点名：
+    //   「连接失败没有说，**去检查电脑端是否点同意连接**」✓）——
+    //   只写「还没被同意」是在陈述状态 ✓，用户读不出"下一步去哪儿点" ✗。
     raw.contains("E_NOT_TRUSTED") || raw.contains("没有确认") || raw.contains("已被拒绝") ->
-        "还没被同意"
+        "去电脑点「同意连接」"
     raw.contains("尝试太频繁") || raw.contains("E_THROTTLED") -> "试得太频繁"
     raw.contains("过旧") || raw.contains("E_CLIENT_TOO_OLD") -> "App 版本过旧"
     raw.contains("E_CERT") -> "证书不对"
@@ -183,12 +186,17 @@ internal fun friendlyConnectError(raw: String): String = when {
     // 就差有人在那台机器上点一下「同意」**。不说清的话，
     // 用户会以为是自己地址填错了，然后反复改地址 ✗
     raw.contains("E_NOT_TRUSTED") || raw.contains("没有确认") || raw.contains("已被拒绝") ->
-        "Server服务端还没有确认这台设备。\n\n" +
-            "去Server服务端那台机器上：\n" +
-            "  · 能看终端 → 你会看到一行「设备「…」想连接」，按 y 回车同意；\n" +
-            "  · 没有可交互的终端 → 在任意 SSH 会话里执行：\n" +
-            "        echo y > ~/.aircontrol/approve\n\n" +
-            "同意之后再点一次「连接并保存」就行（连接码还没被用掉的话）。"
+        // ⚠️ **不许写 markdown 星号** ✗✓（本仓明规矩：Kuikly 的 `Text` 不是富文本 ✓，
+        //   写上去就是**原样显示两个星号** ✓）。我第一版在这儿写了个
+        //   `.replace("**", "")` ✗ —— 那只是把丑藏起来 ✓，而且下一个人照抄就又会漏 ✓。
+        "Server服务端还没有确认这台设备 —— 这台电脑上应该有一个框在问，去点「同意连接」。\n\n" +
+            "那条提示按你的部署方式出现在三个地方之一：\n" +
+            "  · 开着桌面窗口 → 框就在窗口里（标题「有设备想接进来」），点「同意连接」；\n" +
+            "  · 只在终端里跑 → 终端上会有一行「设备「…」想连接」，按 y 回车；\n" +
+            "  · nohup 起的（没终端也没窗口）→ 在任意 SSH 会话里：\n" +
+            "        echo y > <实例目录>/approve\n\n" +
+            "⚠️ 那个框【不理它会自动关掉】，关掉 = 拒绝 —— 想要连上就得在那 1 分钟里点一下。\n" +
+            "点完再按一次「连接并保存」（连接码还没被用掉的话）。"
     raw.contains("尝试太频繁") || raw.contains("E_THROTTLED") ->
         "试得太频繁了，Server服务端暂时拒绝了。\n\n" +
             "等一会儿再试。如果你忘了连接码：去Server服务端终端上按回车换一个临时码，\n" +
