@@ -192,7 +192,21 @@ internal fun ConsoleCtx.mirror() {
         //   Client客户端**早就 READY 了** ✓✓ ⇒ 加上那个条件，这句提示**永远不会显示** ✗。
         //   ⇒ 提示的生命周期改由**权威事件**收口 ✓：收到 `Paired`（Server服务端说"你被授权了" ✓）
         //     或者报错 ✓ —— 见下面 mirror 里清它的那两处 ✓。
-        device.awaitingApprovalHint.isNotEmpty() -> device.awaitingApprovalHint
+        // ⚠️⚠️ **顶栏这句也要同一份判据** ✗✓（2026-10-05 修 ✓✓，**真机截图抓到的** ✓）
+        //
+        // 截图拍到：**服务端已经死了** ✓、那一行写着「重连中（第 8 次…）」✓ ——
+        // 而顶栏还在说「请在 Server服务端电脑上点一下「同意连接」」✗✓。
+        // ⇒ 服务端都没了，还让人去点同意，是**指着空气** ✓。
+        //
+        // 根因：我把"服务端还在不在"那条判据**只加在了弹窗那一份** ✗ ——
+        // 这一行读的还是原来的 `device.awaitingApprovalHint` ✗。
+        // ⇒ **同一个坑第四遍** ✓（换判据时漏改引用点 ✓）：这次两处一起改 ✓。
+        device.awaitingApprovalHint.isNotEmpty() &&
+            (device.state == SessionState.CONNECTING || device.state == SessionState.READY) ->
+            device.awaitingApprovalHint
+        // 有过"在等同意"、而**服务端已经不在了** ⇒ 说清是哪一种处境 ✓
+        //（不是把话撤掉 ✗ —— 撤掉用户会以为"没事了" ✓）
+        device.awaitingApprovalHint.isNotEmpty() -> "服务端断线了"
         // ⭐ Server服务端明确说"码不对 / 不认这个设备"时**不许再说"重连中"** ✗ ——
         //   那会让用户以为"再等等就好了"，而实际是必须有新码才行（实测 2026-09-28：
         //   弹窗已经说"连接失败"，顶栏还在"重连中…"，两处自相矛盾）。
@@ -468,8 +482,18 @@ internal fun ConsoleCtx.mirror() {
     // （实测被这么误导过：拿着过期的码连，看到的是"连接超时"。）
     // ⭐ **Server服务端明确说了原因，就先用它**（2026-09-28 加）——
     //   它比"连接超时"有用得多，而且**跟状态时序无关**（见 DeviceSession.lastAuthError）。
-    if (connectPhase == ConnectPhase.CONNECTING && device.lastAuthError.isNotEmpty()) {
-        connectPhase = ConnectPhase.FAILED
+    // ⚠️⚠️ **诊断不能只在"用户手点连接"那条路上算** ✗✓
+    //（2026-10-05 修 ✓✓，**用户点名**：「**检测不到服务端没有运行吗？就转圈，不说问题**」✗）
+    //
+    // 原来写的是 `if (connectPhase == CONNECTING && lastAuthError.isNotEmpty())` ✗ ——
+    // 而**自动重连 / 点「重新连接」**那两条路上 `connectPhase` 一直是 `IDLE` ✗
+    // ⇒ `connectDiagnosis` **从来没被算过** ✓ ⇒ 弹窗那一幕拿到的是**空的诊断**
+    // ⇒ 界面只剩一个转圈 ✓✓（而列表那一行是**另一套逻辑**出的字 ✓，
+    //   所以出现"行里说服务端没在跑、弹窗却在转圈"这种自相矛盾 ✓）。
+    //
+    // ⇒ 判据改成：**只要有失败原因，就算诊断** ✓ —— 跟"谁发起的那次连接"无关 ✓。
+    if (device.lastAuthError.isNotEmpty()) {
+        if (connectPhase == ConnectPhase.CONNECTING) connectPhase = ConnectPhase.FAILED
         connectError = friendlyConnectError(device.lastAuthError)
         // ⚠️ **诊断要和那句话【同源同处】** ✗✓ —— 写在别处迟早会漂 ✓
         //（本仓那条"两处实现必然漂"✓）。
@@ -553,10 +577,52 @@ internal fun ConsoleCtx.mirror() {
         //   弹窗里直接调 `currentConnectView()` 的话，真机上画出来是**一个空框** ✗
         //（框在、字没有 ✓，截图拍到了 ✓）。理由见 `connectViewNow` 的 KDoc ✓。
         // 用户点了「取消」⇒ 这一幕整个藏掉（下次真再连时会被清 ✓）
+        // ⚠️⚠️ **取消了就得【一直】不再冒出来** ✗✓（2026-10-05 ✓，用户点名 ✓）
+        //   用户原话：「**屏幕弹窗关闭后，还有个空白弹窗**」✗
+        //   成因：`mirror()` 每隔一小会儿就跑一次（我自己为倒计时加的每秒自踢 ✓），
+        //   每一次都会**重新算**这一幕 ✓ ⇒ 只要 `sessionActive` 还是真（自动重连可能持续几分钟 ✓），
+        //   弹窗就会**反复自己冒回来** ✓ —— 而用户刚点过取消 ✓，看到的就是
+        //   "关不掉 / 关了又出来一个空的" ✓✓。
+        //   ⇒ `connectDismissed` 这一道闸必须挡在**所有**分支前面 ✓（现在就是 ✓）。
         connectViewNow = if (connectDismissed) {
             ConnectView(ConnectView.Kind.HIDDEN, "", "", emptyList(), 0)
         } else {
-            currentConnectView(serverDropped = dropped)
+            run {
+                // 弹窗要认准【正在尝试的那一台】（2026-10-05 修，真机截图逼出来的）。
+                //
+                // 症状：列表里明明写着「连接失败：服务端没在跑」，
+                // 而弹窗只说「正在连接」—— 一个字的原因都没有。
+                //
+                // 根因：sessionActive 用的是 devices.any { … }（任意一台在连就算真），
+                // 而诊断是按 device（当前聚焦的那一台）算的
+                // ⇒ 两者可以是两台不同的设备：
+                //   聚焦的那台没在连 ⇒ 诊断是空的；
+                //   另一台在退避重试 ⇒ sessionActive 是真
+                //   ⇒ 判据先撞上"正在连接"那一支 ⇒ 原因被吞掉。
+                //
+                // ⇒ 正解：先挑出"该被展示的那一台"，诊断和"在不在连"都拿它算。
+                //   优先级：有失败原因的 > 只是在连的 > 没有 ⇒ 没问题就不显示
+                //   （用户最需要看到的是为什么连不上，不是"正在连"）。
+                val busy = AirClient.devices.firstOrNull {
+                    (it.state == SessionState.CONNECTING || it.state == SessionState.RECONNECTING) &&
+                        it.lastAuthError.isNotEmpty()
+                } ?: AirClient.devices.firstOrNull {
+                    it.state == SessionState.CONNECTING || it.state == SessionState.RECONNECTING
+                }
+                if (busy != null && busy.lastAuthError.isNotEmpty()) {
+                    // 这一台的诊断当场算（不能复用上面那份按聚焦设备算的）
+                    connectDiagnosis = diagnoseConnect(
+                        raw = busy.lastAuthError,
+                        host = busy.device.host,
+                        port = busy.device.port.toString(),
+                        knownGood = connHistory.any { it.key == connectTarget },
+                    )
+                }
+                currentConnectView(
+                    serverDropped = dropped,
+                    sessionActive = busy != null,
+                )
+            }
         }
     }
     compatNote = compatOf(device.capabilities)

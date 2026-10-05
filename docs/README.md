@@ -39,6 +39,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [windows-dev.md](windows-dev.md) | **在 Windows 上开发**：bundle 直传、CRLF/JDK17 两个坑、双仓库与 ssh 差异、本机编译、**自己搭模拟器+Server服务端调试**（2026-09-26 起） | 开发者 |
 | [windows-input-injection.md](windows-input-injection.md) | **Windows 输入注入**：RustDesk 那套（服务拉起/切输入桌面/查返回值）+ **本机隔离实验推翻的结论**（真因是 JNA 结构没写进原生内存 + 合成点击进不了非前台窗口） | 改注入的人**必读** |
 | [device-debugging.md](device-debugging.md) | **真机调试（无数据线）**：Tailscale/局域网、装 APK、adb 无线调试、SSH——**已脱敏** | 开发者 |
+| [connect-errors.md](connect-errors.md) | **连接报错总表**：每一种处境（服务端没跑／地址错／端口错／码错／等同意／断线…）靠**什么信号**检测出来、Client客户端该说哪句话 |
 | [phase0-acceptance.md](phase0-acceptance.md) | Phase 0 验收报告：链路矩阵、逐项对照、复现步骤 | 所有人 |
 | [app-client.md](app-client.md) | Kuikly Client客户端Client客户端（Android）：结构、设计依据、构建验证 | 开发者 |
 | [kuikly-h5-feasibility.md](kuikly-h5-feasibility.md) | ⛔ 已否决的 H5 验证路径记录（非产品路线，留作 spike 存档） | 历史追溯 |
