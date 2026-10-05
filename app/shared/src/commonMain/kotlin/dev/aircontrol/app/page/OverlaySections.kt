@@ -322,9 +322,14 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     //   失败那半现在要放"**逐条查**"（带真实地址端口的三条步骤 ✓），
                     //   240dp 里每行只能放十来个字 ✗ ⇒ 折成一大坨，等于没排版 ✓。
                     //   360dp 屏上留 30dp 边距 ✓，够用 ✓（"转圈"那半没变 ✓）。
-                    width(if (ctx.connectPhase == ConnectPhase.FAILED) 300f else 240f)
+                    width(
+                        if (ctx.connectViewNow.kind == ConnectView.Kind.CONNECTING) 240f else 300f,
+                    )
                 }
-                vif({ ctx.connectPhase == ConnectPhase.CONNECTING }) {
+                // 转不转圈，问那一份判据（2026-10-05 修）。
+                // 原来写的是 connectPhase == CONNECTING —— 而【自动重连时它一直是 IDLE】
+                // ⇒ 转圈不画 ⇒ 整个弹窗成了一个【空的暗框】（截图拍到了）。
+                vif({ ctx.connectViewNow.spinning }) {
                     ActivityIndicator {
                         attr {
                             // iOS 限死 20x20，放大要用 transform
@@ -423,7 +428,10 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                         event { click { ctx.dismissConnect() } }
                     }
                 }
-                vif({ ctx.connectPhase == ConnectPhase.FAILED }) {
+                // 同理：失败那一整块也不能按 connectPhase 判（2026-10-05 修）。
+                // 自动重连失败时 connectPhase 还是 IDLE ⇒ 失败内容一个字都不画
+                // ⇒ 用户看到连不上却不知道为什么（正是他抱怨的「不知道问题出哪里」）。
+                vif({ ctx.connectViewNow.kind == ConnectView.Kind.FAILED }) {
                     Text {
                         attr {
                             text("连接失败")
