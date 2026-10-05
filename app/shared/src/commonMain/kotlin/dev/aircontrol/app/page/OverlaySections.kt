@@ -303,7 +303,7 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
     // ⇒ 用户在电脑上看到框都弹出来了、手机上**整个弹窗都不画** ✗✓
     //（他的原话：「server 弹窗但是 client 没有对应」✓）。
     // ⇒ 改成问那份唯一的判据 ✓（`connectView` ✓）：**该显示哪一幕，由它说了算** ✓。
-    vif({ ctx.currentConnectView().kind != ConnectView.Kind.HIDDEN }) {
+    vif({ ctx.connectViewNow.kind != ConnectView.Kind.HIDDEN }) {
         View {
             attr {
                 absolutePosition(0f, 0f)
@@ -343,10 +343,10 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     //   文案全由 [`connectView`] 算好 ✓（纯函数、九种情况一张表、有测试 ✓），
                     //   这里**只负责画** ✓ —— 界面自己再判一次就一定会漂 ✗
                     //   （用户抱怨的「乱踢说」就是这么来的 ✓）。
-                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.CONNECTING }) {
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.CONNECTING }) {
                         Text {
                             attr {
-                                text(ctx.currentConnectView().title)
+                                text(ctx.connectViewNow.title)
                                 fontSize(15f)
                                 color(Ds.Color2.text)
                                 marginTop(14f)
@@ -355,10 +355,10 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     }
                     // ⑨ **连上了** ✓（原来【没有】这一幕 ✗ —— 用户点名要"知道进度"✓，
                     //   而"连上了"正是进度的终点 ✓。它一出现，`mirror` 那边就会把弹窗收掉 ✓）
-                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.READY }) {
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.READY }) {
                         Text {
                             attr {
-                                text(ctx.currentConnectView().title)
+                                text(ctx.connectViewNow.title)
                                 fontSize(15f)
                                 color(Ds.Color2.success)
                                 marginTop(14f)
@@ -366,10 +366,10 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                         }
                     }
                     // 在等同意 ⇒ **把"该干什么"顶到最大最显眼的位置** ✓
-                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.WAITING_APPROVAL }) {
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.WAITING_APPROVAL }) {
                         Text {
                             attr {
-                                text(ctx.currentConnectView().title)
+                                text(ctx.connectViewNow.title)
                                 fontSize(15f)
                                 color(Ds.Color2.warning)
                                 marginTop(14f)
@@ -393,13 +393,13 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     //   自己算秒数 ✓）—— 那就是"两份实现必然漂" ✓。
                     //   ⇒ 秒数的判据现在只有 [`connectView`] 那一份 ✓（有测试钉着 ✓），
                     //     这里只是把 `secondsLeft` 印出来 ✓。
-                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.WAITING_APPROVAL }) {
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.WAITING_APPROVAL }) {
                         Text {
                             attr {
                                 text(
-                                    ctx.currentConnectView().detail +
+                                    ctx.connectViewNow.detail +
                                         run {
-                                            val left = ctx.currentConnectView().secondsLeft
+                                            val left = ctx.connectViewNow.secondsLeft
                                             if (left > 0) "\n\n还有约 $left 秒自动拒绝。" else ""
                                         },
                                 )
