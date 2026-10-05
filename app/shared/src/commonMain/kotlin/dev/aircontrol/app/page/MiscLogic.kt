@@ -175,8 +175,24 @@ internal fun ConsoleCtx.liveNoteOf(entry: ConnEntry): String =
  *   ⇒ 那个"转圈"的大弹窗**一个字都不提** ✓，而用户正盯着它看 ✓✓。
  */
 internal fun ConsoleCtx.awaitingApprovalNow(): Pair<String, Long>? =
-    AirClient.devices.firstOrNull { it.awaitingApprovalHint.isNotEmpty() }
-        ?.let { it.awaitingApprovalHint to it.awaitingApprovalUntil }
+    // ⚠️⚠️ **读 ctx 的 observable，不读设备上那个普通 `var`** ✗✓（2026-10-05 修 ✓✓）
+    //
+    // ## 为什么（这一条是真机日志逐行逼出来的 ✓，最值钱的一个教训 ✓）
+    //
+    // 症状 ✓：服务端**发了** ✓、电脑端**弹框了** ✓、客户端**收到了也存下了** ✓
+    //（诊断日志：「收到 AwaitingApproval」＋「存下了」两行都在 ✓）——
+    // **而弹窗一直卡在「正在连接」** ✗✗。
+    //
+    // 根因 ✓：Kuikly 的 `vif` **只在它读到的 `observable` 变了**时才重新求值 ✓；
+    //   而 `DeviceSession.awaitingApprovalHint` 是个**普通 `var`** ✗、
+    //   `AirClient.devices` 是个**普通 `List`** ✗ ⇒ **Kuikly 看不见** ✗。
+    //   那个 `vif` 的依赖只有 `connectPhase` ✓，而它**没变** ⇒ **永不重算** ✗。
+    //
+    // ⇒ 正解就是本仓 `mirror()` 一直在做的事 ✓：**把设备状态抄进 ctx 的 `observable`** ✓
+    //   （见 `connectApprovalHint` ✓）—— **我跳过了那一步** ✗✓。
+    //   教训：**跨层的东西要在 `mirror()` 里过一道** ✓；直接在渲染里读"外面那个对象"是不响应的 ✗。
+    if (connectApprovalHint.isEmpty()) null
+    else connectApprovalHint to connectApprovalUntil
 
 internal fun ConsoleCtx.keyRowVisible(): Boolean =
     (connected && showsTerminal() && !showsTranscript()) || screenCanClick

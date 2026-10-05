@@ -1529,6 +1529,29 @@ internal class ConsoleCtx(
      * 真源是 [`diagnoseConnect`] ✓（纯函数、有测试 ✓）—— 界面**不许自己再写一套判据** ✗
      *（本仓那条"同一个问题只能有一份判据" ✓）。
      */
+    /**
+     * **"现在有设备在等电脑上点同意吗"** ✓✓（2026-10-05 加 ✓，**真机日志逼出来的** ✓✓）。
+     *
+     * ## 为什么非要有这两个字段 ✗✓（这一条是这次最值钱的教训 ✓）
+     *
+     * 症状 ✓：服务端**发了** ✓（日志「已告知…已发出 ✓」）、电脑端**弹框了** ✓、
+     * 客户端**也收到了并存下了** ✓（诊断日志两行都在 ✓）——
+     * **而弹窗一直是「正在连接」** ✗✗。
+     *
+     * 根因 ✓：Kuikly 的 `vif` 只在**它读到的 `observable` 变了**时才重新求值 ✓ ——
+     * 而我那个判据读的是 `AirClient.devices`（**普通 List** ✗）和
+     * `DeviceSession.awaitingApprovalHint`（**普通 var** ✗）⇒ **Kuikly 看不见** ✗。
+     * 那个 `vif` 的依赖只有 `connectPhase` ✓，而它**没变** ⇒ **永不重算** ✗。
+     *
+     * ⇒ 这正是 `mirror()` 存在的理由 ✓（把设备状态**抄进 ctx 的 observable** ✓）——
+     *   **我跳过了那一步** ✗✓。教训：**跨层的东西要在 `mirror()` 里过一道** ✓，
+     *   直接在渲染里读"外面那个对象"是不响应的 ✗。
+     */
+    var connectApprovalHint by observable("")
+
+    /** 等到的截止时刻 ✓（毫秒 ✓；`0` = 没有倒计时 ✓）。 */
+    var connectApprovalUntil by observable(0L)
+
     var connectDiagnosis by observable(
         ConnectDiagnosis(
             fault = ConnectFault.UNKNOWN,
