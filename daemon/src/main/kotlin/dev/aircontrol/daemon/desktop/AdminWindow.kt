@@ -41,7 +41,7 @@ import javax.swing.WindowConstants
 object AdminWindow {
 
     private const val REFRESH_MS = 2_000
-    private const val LOG_TAIL_LINES = 14
+    internal const val LOG_TAIL_LINES = 14
 
     /** Server服务端窗口的"谁开着"记录 ✓（和服务的 `service.pid` 一个路子 ✓）。 */
     const val WINDOW_LOCK: String = "admin-window.pid"
@@ -443,21 +443,7 @@ object AdminWindow {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             background = Color(0xF7, 0xF7, 0xF7)
         }
-        val logArea = JTextArea(LOG_TAIL_LINES, 46).apply {
-            isEditable = false
-            // 11 → **12** ✓：原来那号字在 Retina 上小得费眼 ✓（用户说丑 ✓，小字是原因之一 ✓）
-            font = Font(Font.MONOSPACED, Font.PLAIN, 12)
-            // ⚠️ **日志也要换行** ✓✓（2026-09-25 改，用户实测反馈 ✓）：
-            // Server服务端那些日志行很长（`/screen attach … 采集=… 编码=… 画质=…` ✓）✗ →
-            // 不换行就**只能横着滚** ✓，等于看不见后半句 ✓。日志本来就是给人扫的 ✓，换行更好读 ✓。
-            lineWrap = true
-            wrapStyleWord = true
-            // ⚠️⚠️ **行数就是 `LOG_TAIL_LINES`** ✗✓（2026-10-01 改 ✓）：
-            // `JTextArea` 的首选高**只看构造函数给的 `rows`** ✗（跟当前文字多少行无关 ✓）——
-            // 所以原来写 8 行、而实际塞 14 行 ✗ ⇒ 多出来的 6 行**看不见** ✗
-            //（以前靠外层 `logScroll` 兜着 ✓，现在外层没有了 ✓ ⇒ 必须自己撑够 ✓）。
-            rows = LOG_TAIL_LINES
-        }
+        val logArea = buildLogArea()
         // 分区标题 ✓（2026-09-25 加）：以前"地址""日志"两坨挨在一起 ✗，
         // 用原生 TitledBorder 各起个名字 ✓ —— 一眼知道哪块是什么 ✓。
                 // 标题 = **连接信息** ✓（用户点名的 ✓）
