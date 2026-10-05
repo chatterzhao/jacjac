@@ -418,68 +418,7 @@ object AdminWindow {
         // 但**日志那一页内部会不会多出一个** ✗，得跑 `scripts/check-desktop-one-scroll.sh` 看 ✓
         //（**它会报"可见的竖直滚动条有几个"** ✓，一眼就知道 ✓）。
         // ⚠️ **这个引用是给"窗口定宽之后强制重排一次"用的** ✓（见下面那条注释 ✓）。
-        val tabs = javax.swing.JTabbedPane().apply {
-            outerTabs = this
-            font = font.deriveFont(12f)
-            // ⚠️ **不要 `SCROLL_TAB_LAYOUT`** ✗ —— 三个页签在窄窗口下也放得下 ✓，
-            // 而滚动式页签会**多出一对左右箭头** ✗（那又是一种"看不出怎么用"的控件 ✓）。
-            tabLayoutPolicy = javax.swing.JTabbedPane.WRAP_TAB_LAYOUT
-            // ⚠️⚠️ **页签【等宽铺满一行** ✓**】** ✗✓（2026-10-01 改，**用户点名** ✓）。
-            //
-            // ## 用户原话 ✓
-            // > **「服务端布局不好看，特别是页面切换标题。你看应该放中间还是左侧，还是右侧，以及样式」**
-            //
-            // ## 改之前是什么样 ✗（**图上看的** ✓）
-            //
-            // `JTabbedPane` 默认**按文字宽排** ✓ ⇒ 三个页签**缩在中间一小段** ✓ ——
-            // **而下面那块内容【是铺满的** ✓**】** ⇒ **两条边线对不上** ✗✓
-            //（**居中的控件浮在靠左的内容上，没有锚点** ✗）。
-            //
-            // ## 为什么选"铺满"而不是"靠左"或"靠右" ✗✓
-            //
-            // · **靠左** ✓：和内容左边线对齐了 ✓，**而右边空一截** ✗ —— **看着像没做完** ✗；
-            // · **靠右** ✗：**没有理由** ✓（**内容全在左边** ✓）；
-            // · **居中** ✗：**就是改之前那个** ✓；
-            // · **铺满** ✓✓：**页签和内容共用同一条边线** ✓，**点起来也大** ✓
-            //   （**Swing 默认那三个小标签** ✗ 是**很难点中** ✓的）。
-            // ⇒ **macOS 上那种带分割的设置面板也是这么做的** ✓。
-            //
-            // ⚠️ **`JTabbedPane` 【没有"等宽"这个开关** ✗**】** ✓ ——
-            // 只能**覆写它算页签宽度的那个方法** ✓（`calculateTabWidth` ✓）。
-            // ⚠️ **必须 `+ insets.width` 再除** ✗✓ —— 不减内边距的话**右边会差几个点** ✗
-            //（**第一版就是那么写的** ✓，**图上能看出来** ✓）。
-            ui = object : javax.swing.plaf.basic.BasicTabbedPaneUI() {
-                override fun calculateTabWidth(tabPlacement: Int, tabIndex: Int, metrics: java.awt.FontMetrics): Int {
-                    val tp = tabPane ?: return super.calculateTabWidth(tabPlacement, tabIndex, metrics)
-                    val inset = tp.insets ?: java.awt.Insets(0, 0, 0, 0)
-                    val n = tp.tabCount
-                    if (n <= 0) return super.calculateTabWidth(tabPlacement, tabIndex, metrics)
-                    val usable = tp.width - inset.left - inset.right
-                    if (usable <= 0) return super.calculateTabWidth(tabPlacement, tabIndex, metrics)
-                    // ⚠️⚠️ **必须【每个再减几个点** ✓**】** ✗✓（2026-10-01 改，**看图看出来的** ✓）。
-                    //
-                    // ## 第一版是怎么错的 ✗
-                    //
-                    // 第一版直接 `usable / n` ✓ —— **图上就成了** ✗：
-                    // ```
-                    // [   终端会话   |   运行日志   ]
-                    //          连接信息              ← 第三个【换行掉下去了】✗
-                    // ```
-                    // **因为三个加起来【正好等于可用宽** ✗**】** ——
-                    // 而 `JTabbedPane` 排的时候【还要算自己的页边距和分割线** ✗**】** ✓
-                    // ⇒ **差几个点就放不下 ⇒ 最后一个被挤到第二行** ✗✓。
-                    //
-                    // ## 所以 ✗
-                    //
-                    // · **每片减 2 点** ✓（三个一共留 6 点余量 ✓）；
-                    // · **并且和"默认算法给的最小宽"取大的那个** ✓ ——
-                    //   否则窗口特别窄时**文字会被切掉** ✗（那时宁可换行 ✓）。
-                    val even = (usable / n) - 2
-                    val need = super.calculateTabWidth(tabPlacement, tabIndex, metrics)
-                    return if (even >= need) even else need
-                }
-            }
-        }
+        val tabs = buildTabs()
         val mid = tabs
         // ⚠️⚠️ **卡片不再是"像输入框"的文本区了** ✓✓（2026-09-25 改，用户要求③ ✓）。
         //
