@@ -528,11 +528,19 @@ internal fun ConsoleCtx.mirror() {
         //     ⚠️ 判据要**反过来写**（不是 CONNECTING/READY 就作废）：
         //     我第一版写的是 `== CLOSED` ✗ —— 而服务端被杀时客户端进的是
         //     **RECONNECTING**（1 秒、2 秒、4 秒地重试）✗ ⇒ 那个条件**永远不成立** ✓。
-        val waiting = AirClient.devices.firstOrNull {
+        // ⚠️⚠️ **别再"断了就清掉"** ✗✓（2026-10-05 用户点名 ✓✓）：
+        //   我上一版就是这么写的 ✗ ⇒ 弹窗**直接消失** ✓ ——
+        //   用户看到弹窗没了会以为"没事了" ✓，而真相是**服务端不在了** ✓✓。
+        //   ⇒ 正解是**留着它、换内容** ✓（见 `ConnectView.Kind.SERVER_GONE` ✓）。
+        val cand = AirClient.devices.firstOrNull {
             it.awaitingApprovalHint.isNotEmpty() &&
-                (it.awaitingApprovalUntil <= 0 || it.awaitingApprovalUntil > now) &&
-                (it.state == SessionState.CONNECTING || it.state == SessionState.READY)
+                (it.awaitingApprovalUntil <= 0 || it.awaitingApprovalUntil > now)
         }
+        // 只有"还在连 / 已连上"才算**服务端还在** ✓；否则就是断了 ✓
+        //（⚠️ 判据要按 CONNECTING/READY 反过来认：服务端被杀时进的是 RECONNECTING ✓）
+        val dropped = cand != null &&
+            cand.state != SessionState.CONNECTING && cand.state != SessionState.READY
+        val waiting = cand
         connectApprovalHint = waiting?.awaitingApprovalHint.orEmpty()
         connectApprovalUntil = waiting?.awaitingApprovalUntil ?: 0L
         // 倒计时得有人**每秒踢一下**才会跳 —— 页面本来没有周期性 tick，
@@ -548,7 +556,7 @@ internal fun ConsoleCtx.mirror() {
         connectViewNow = if (connectDismissed) {
             ConnectView(ConnectView.Kind.HIDDEN, "", "", emptyList(), 0)
         } else {
-            currentConnectView()
+            currentConnectView(serverDropped = dropped)
         }
     }
     compatNote = compatOf(device.capabilities)

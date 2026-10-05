@@ -39,6 +39,19 @@ internal fun connectView(
     sessionState: SessionState?,
     awaitingHint: String,
     awaitingUntilMs: Long,
+    /**
+     * 服务端**断线了**吗 ✓✓（2026-10-05 加 ✓，**用户点名** ✓✓）。
+     *
+     * 用户原话 ✓：
+     * > 「client 弹窗**不是检查到服务端停止了就直接关闭弹窗** ✗，
+     * >   应该是**更新内容** ✓：**服务端断线了** ✓，
+     * >   检查网络或者是不是关机，或者服务端应用停止服务了」✓
+     *
+     * ⚠️ 我第一版就是"直接关掉" ✗ —— 那是**最坏的一种** ✓：
+     * 用户看到弹窗没了，会以为"没事了/连上了" ✓，
+     * 而真相是**服务端不在了** ✓ —— 他会一直等下去 ✓。
+     */
+    serverDropped: Boolean = false,
     diagnosis: ConnectDiagnosis,
     target: String,
     nowMs: Long,
@@ -76,6 +89,26 @@ internal fun connectView(
     // ⚠️ 为什么排在 `CONNECTING` 前面 ✗：这两个在底层**同时成立** ✓ ——
     //   服务端对**正确的码是静默的** ✓ ⇒ 客户端压根不知道自己在被审批 ✓，
     //   能说明真相的只有服务端推来的那句 hint ✓。
+    // ⚠️⚠️ **服务端断线 ⇒ 换内容，不是关掉** ✗✓（2026-10-05 用户点名 ✓✓）
+    //
+    // 判据：**本来在等同意** ✓ ＋ **会话已经不在连/已连** ✓
+    //（服务端进程没了、机器关机、断网 —— 客户端看到的是同一件事 ✓，
+    //  所以这里**只能列可能**、不能断言是哪一种 ✓ ——
+    //  用户原话就是"检查网络或者是不是关机或者服务端应用停止服务了" ✓）。
+    awaitingHint.isNotEmpty() && serverDropped -> ConnectView(
+        kind = ConnectView.Kind.SERVER_GONE,
+        title = "服务端断线了",
+        detail = "刚才那台电脑上的 Server服务端已经联系不上了 ✓ —— " +
+            "连接已经断开，那一边的审批也就无从谈起了。",
+        steps = listOf(
+            "检查网络：手机和那台电脑还在同一个网络里吗？",
+            "那台电脑关机 / 睡眠了吗？",
+            "电脑上那个 Server服务端应用还在跑吗？（窗口还开着吗？）",
+            "它要是没在跑，重新启动它，然后按「重新连接」。",
+        ),
+        secondsLeft = 0,
+    )
+
     awaitingHint.isNotEmpty() -> ConnectView(
         kind = ConnectView.Kind.WAITING_APPROVAL,
         title = "请在电脑上点「同意连接」",
@@ -147,6 +180,9 @@ internal data class ConnectView(
         /** 送到电脑了，等有人点同意 ✓。 */
         WAITING_APPROVAL,
 
+        /** 服务端**断线了** ✓（不是"没事了"✗ —— 要说清是哪一种处境 ✓）。 */
+        SERVER_GONE,
+
         /** 连上了 ✓。 */
         READY,
 
@@ -164,7 +200,7 @@ internal data class ConnectView(
  * ⚠️ 界面**不许**自己再去读 `connectError` / `device.state` 拼话 ✗ ——
  * 那正是"两份实现必然漂" ✓（用户抱怨的「乱踢说」就是这么来的 ✓）。
  */
-internal fun ConsoleCtx.currentConnectView(): ConnectView {
+internal fun ConsoleCtx.currentConnectView(serverDropped: Boolean = false): ConnectView {
     // 在连的是哪台：`connectTarget` 就是 `host:port` ✓，按它找那台设备 ✓
     val dev = AirClient.devices.firstOrNull {
         connectTarget.isNotBlank() && connectTarget == "${it.device.host}:${it.device.port}"
@@ -175,6 +211,7 @@ internal fun ConsoleCtx.currentConnectView(): ConnectView {
         sessionState = dev?.state,
         awaitingHint = awaiting?.first.orEmpty(),
         awaitingUntilMs = awaiting?.second ?: 0L,
+        serverDropped = serverDropped,
         diagnosis = connectDiagnosis,
         target = connectTarget,
         nowMs = nowMillis(),
