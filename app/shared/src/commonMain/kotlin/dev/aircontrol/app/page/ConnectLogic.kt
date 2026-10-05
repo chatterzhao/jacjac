@@ -125,7 +125,26 @@ internal fun ConsoleCtx.connect() {
             if (connectPhase == ConnectPhase.CONNECTING) {
                 connectPhase = ConnectPhase.FAILED
                 if (connectError.isEmpty()) {
-                    connectError = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+                    // ⚠️⚠️ **不许一口咬定"超时"** ✗✓（2026-10-05 修 ✓，**用户真机点名** ✓✓）
+                    //
+                    // 用户原话 ✓：「还不对，**没有服务运行，它提示的是超时**，你自己看」✓
+                    // 实测截图 ✓：服务端根本没跑，弹窗写着「连接超时（12 秒）」✗ ——
+                    // 用户读到的意思是"网络慢，再等等" ✓，而真相是"**去把那台电脑上的服务启动起来**"✓。
+                    //
+                    // ⇒ 走**同一份判据**（[diagnoseConnect] ✓），而不是在这儿另写一句 ✗：
+                    //   判据里 `knownGood`（这条连接在不在历史里 ✓）能把
+                    //   「服务端没在跑」和「地址/网络不对」分开 ✓ —— 见那个函数的 KDoc ✓。
+                    //   ⚠️ 而且**诊断和那句话必须同源** ✗✓：只设 `connectError` 不设
+                    //   `connectDiagnosis` 的话，弹窗里那块诊断**根本不会画** ✓
+                    //   （它由 `title.isNotEmpty()` 守着 ✓ —— 我第一版就漏了这一步，截图当场现形 ✓）。
+                    val raw = "连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒没等到回应）"
+                    connectDiagnosis = diagnoseConnect(
+                        raw = raw,
+                        host = host.trim(),
+                        port = portText.trim(),
+                        knownGood = connHistory.any { it.key == connectTarget },
+                    )
+                    connectError = connectDiagnosis.title
                 }
             }
         }

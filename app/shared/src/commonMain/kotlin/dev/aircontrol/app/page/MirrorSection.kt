@@ -470,6 +470,16 @@ internal fun ConsoleCtx.mirror() {
     if (connectPhase == ConnectPhase.CONNECTING && device.lastAuthError.isNotEmpty()) {
         connectPhase = ConnectPhase.FAILED
         connectError = friendlyConnectError(device.lastAuthError)
+        // ⚠️ **诊断要和那句话【同源同处】** ✗✓ —— 写在别处迟早会漂 ✓
+        //（本仓那条"两处实现必然漂"✓）。
+        connectDiagnosis = diagnoseConnect(
+            raw = device.lastAuthError,
+            host = device.device.host,
+            port = device.device.port.toString(),
+            // "以前连成功过吗" 用**这条连接在不在历史里**判 ✓（存过 = 配对成功过 ✓）。
+            // ⚠️ 有它才分得开「服务端没在跑」和「端口填错」✓ —— 见 diagnoseConnect 的 KDoc ✓。
+            knownGood = connHistory.any { it.key == connectTarget },
+        )
         noteConnectError(connectTarget, connectError)
     }
     // ⭐ **认证失败之后不许再自动重拨**（2026-09-28 加）——
@@ -485,6 +495,12 @@ internal fun ConsoleCtx.mirror() {
     if (connectPhase == ConnectPhase.CONNECTING && device.state == SessionState.CLOSED) {
         connectPhase = ConnectPhase.FAILED
         connectError = friendlyConnectError(device.status)
+        connectDiagnosis = diagnoseConnect(
+            raw = device.status,
+            host = device.device.host,
+            port = device.device.port.toString(),
+            knownGood = connHistory.any { it.key == connectTarget },
+        )
         // 按**这条连接**记下来：列表里那一行才会标红并说明原因
         noteConnectError(connectTarget, connectError)
     }
