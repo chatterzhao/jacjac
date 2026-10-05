@@ -52,6 +52,15 @@ enum class ConnectFault {
     CLIENT_TOO_OLD,
 
     /** 还没连过、或者认不出来。 */
+    /** ⑥ 端口上**是别的东西**（不是 Server服务端）—— 和"码不对"完全两回事。 */
+    PORT_OCCUPIED,
+
+    /** ⑫ Server服务端**不认识这台设备了**（令牌被撤销 / 换了实例目录）—— 要重新输码。 */
+    DEVICE_UNKNOWN,
+
+    /** ⑯ 两端**协议版本对不上**。 */
+    PROTOCOL_MISMATCH,
+
     UNKNOWN,
 }
 
@@ -108,6 +117,34 @@ internal fun diagnoseConnect(
     }
     return when {
         // ── ① 证书变了（**必须最先判** ✓，见 KDoc ✓）──────────────────
+        // ⚠️⚠️ **这两句要【单独成一支】，不能再和"码不对"混** ✗✓
+        //（2026-10-05 照 `docs/connect-errors.md` 第⑥行补 ✓）
+        //
+        // `prematurely closed` / `Failed to parse HTTP response` 的真实含义是：
+        // **TCP 通了、但对端不是 WebSocket** ✓ ⇒ 那个端口上**是别的东西** ✓
+        //（另一个程序占了端口 / 中间有个代理 / 挂了个网页服务 ✓）。
+        // ⚠️ 这和"连接码不对"**完全两回事** ✗ ——
+        //   码不对是 Server服务端在说话 ✓；这个是 Server服务端**压根不在那儿** ✓。
+        //   混在一起会把用户往"去抄码"上引 ✓，而真正要做的是**换端口** ✓。
+        // ⚠️ 只认一个词就够了 —— **别按我以为的语序去拼** ✗✓：
+        //   我第一版写的是 "prematurely closed" ✗，而 OkHttp 实际给的是
+        //   「Connection **closed prematurely**」✓（**词序反的** ✓）——
+        //   是我自己那条测试抓住的 ✓✓（它传的正是后者 ✓）。
+        //   ⇒ 判据要**吃得下它实际会收到的所有形态** ✓（本仓的老教训 ✓）。
+        raw.contains("prematurely", ignoreCase = true) ||
+            raw.contains("Failed to parse HTTP response", ignoreCase = true) ->
+            ConnectDiagnosis(
+                ConnectFault.PORT_OCCUPIED,
+                title = "那个端口上是别的东西",
+                meaning = "$where 这台机器在、网络也通 ✓，连也连上了 ✓ —— " +
+                    "但对面不是 Server服务端（握不上手）。多半是端口填成了别的程序。",
+                steps = listOf(
+                    "核对端口：Server服务端启动时会打印它实际用的端口。",
+                    "看那台电脑上 $port 是不是被别的东西占了（另一个服务 / 一个网页 / 一个代理）。",
+                    "换回 Server服务端 真正在听的那个端口，再连一次。",
+                ),
+            )
+
         raw.contains("E_CERT_CHANGED") -> ConnectDiagnosis(
             ConnectFault.CERT_CHANGED,
             title = "对面的证书变了",
@@ -137,9 +174,8 @@ internal fun diagnoseConnect(
         // ⇒ **两端都要认** ✓：带码时按码判 ✓（最稳 ✓），只剩原话时按原话判 ✓。
         //   这是本仓那条"判据要能吃下它实际会收到的所有形态" ✓ ——
         //   而"实际会收到什么"**只有真机跑一遍才知道** ✗✓（我就是在真机上看到的 ✓）。
-        raw.contains("prematurely closed", ignoreCase = true) ||
-            raw.contains("Failed to parse HTTP response", ignoreCase = true) ||
-            raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ||
+        // ── ⑦⑧ 连接码不对 / 已失效 ──────────────────────────────────
+        raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ||
             // 服务端那句**中文原话**也认 —— 真机上就是它漏了：正文说"检查网络"，
             // 而真相在那行技术细节里。理由同 `friendlyConnectError` 那一处。
             raw.contains("连接码不对") || raw.contains("连接码已失效") || raw.contains("码不对") ->
@@ -211,6 +247,30 @@ internal fun diagnoseConnect(
         //   和当初 `E_CERT_CHANGED` 必须排最前是同一个道理 ✓
         //   （那次是把**安全事件**误报成码过期 ✓，这次是把**等你点同意**误报成服务没跑 ✓）。
         // ⇒ 正确的顺序：**越"具体、越需要用户做特定动作"的越靠前** ✓。
+        // ⚠️⚠️ **`E_NOT_TRUSTED` 是两种处境共用的码，必须再分一次** ✗✓
+        //（2026-10-05 照 `docs/connect-errors.md` 第⑫行补 ✓）
+        //
+        //   · **"不认识这台设备"** ⇒ Server服务端那边**没有**这台设备的授权了
+        //     （令牌被撤销 / 换了实例目录 / 清了 devices.tsv ✓）
+        //     ⇒ 用户要做的是「**重新输一次连接码**」✓
+        //   · **"在等你点同意"** ⇒ 授权还在，只是**这次还没人点** ✓
+        //     ⇒ 用户要做的是「**去电脑上点同意**」✓
+        //
+        // ⚠️ 两件事让用户做的动作**完全不同** ✗ —— 混成一句会让他在电脑上白点 ✓。
+        raw.contains("不认识") || raw.contains("不在信任") || raw.contains("已被撤销") ||
+            raw.contains("撤销") || raw.contains("未配对") ->
+            ConnectDiagnosis(
+                ConnectFault.DEVICE_UNKNOWN,
+                title = "Server服务端不认识这台设备了",
+                meaning = "$where 上的 Server服务端没有这台设备的授权了 —— " +
+                    "可能令牌被撤销、或者它换了实例目录/重置过。",
+                steps = listOf(
+                    "去 $where 上抄一串新的连接码（旧的已经不作数了）。",
+                    "在手机这边按「修改」，把这串新码填进去。",
+                    "再按「连接并保存」—— 如果那边弹「同意连接」，点一下。",
+                ),
+            )
+
         raw.contains("E_NOT_TRUSTED") || raw.contains("没有确认") || raw.contains("已被拒绝") ->
             ConnectDiagnosis(
                 ConnectFault.NEEDS_APPROVAL,
@@ -283,6 +343,19 @@ internal fun diagnoseConnect(
                     ),
                 )
             }
+
+        // ── ⑯ 两端协议对不上（照 `docs/connect-errors.md` 第⑯行补 ✓）────
+        raw.contains("E_PROTOCOL") || raw.contains("协议不匹配") || raw.contains("protocol") ->
+            ConnectDiagnosis(
+                ConnectFault.PROTOCOL_MISMATCH,
+                title = "两边版本对不上",
+                meaning = "连上了，但 Client客户端 和 Server服务端 说的不是同一套协议 —— " +
+                    "多半是一边升级了、另一边没升。",
+                steps = listOf(
+                    "把两边都升到最新（Server服务端重新启动一次通常就会用新版）。",
+                    "如果只有一边能升，就把能升的那个升到和对方同一个版本。",
+                ),
+            )
 
         raw.contains("尝试太频繁") || raw.contains("E_THROTTLED") ->
             ConnectDiagnosis(
