@@ -238,24 +238,7 @@ object AdminWindow {
     internal var sessionPanelRef: SessionPanel? = null
     private fun build(home: Path, requestedPort: Int?) {
         // ⚠️ 两个参数也记进字段 —— 嵌套函数要用它们（见上面那段字段注释）
-        this.home = home
-        this.requestedPort = requestedPort
-        frame = JFrame(WINDOW_TITLE)
-        frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
-
-        // ⚠️ **「终端会话」那一区** ✓（2026-10-01 加 ✓）—— 声明在这儿是因为
-        // 布局代码（下面不远 ✓）就要把它挂上去 ✓，而 `refresh()`（更下面 ✓）要用它刷新 ✓
-        // ⇒ **必须先声明** ✗✓（Kotlin 的局部变量不能先用后声明 ✓）。
-        // 初值 null ✓：真正 new 出来是在布局那一段 ✓。
-        // ⚠️ 「连接设备」页自己持有一份会话面板 ✓（见那边的 KDoc ✓）
-
-        // ⚠️⚠️ **`root` 必须是 [ScrollablePanel] ✗✓**（2026-10-01 改，用户报"宽度" ✓）：
-        // 它原来是光秃秃的 `JPanel` ✓ ⇒ `JViewport` 只会把它取成 `max(首选, 视口)` ✗ ——
-        // **首选宽一旦大于视口就【直接切掉】✗**（横向条又设成了 `NEVER` ✗ ⇒ 连滚都滚不到 ✓）。
-        // 改成 `ScrollablePanel(trackWidth = true)` 之后 ✓：**宽度【永远等于视口】✓**
-        // ⇒ 内容自己换行 ✓、横向永不溢出 ✓（用户给的两个选项里选的"自适应" ✓，理由见那个类 ✓）。
-        root = ScrollablePanel(trackWidth = true).apply { layout = BorderLayout(0, 10) }
-        root.border = BorderFactory.createEmptyBorder(14, 16, 14, 16)
+        createWindowShell()
 
         // ⚠️⚠️ **顶部状态拆成两行** ✓✓（2026-09-25 改，用户原话 ✓：
         // "Server服务端顶部状态，那张第一行看着**乱了** ✓，运行中、pid、端口、版本、运行时间 ✓
@@ -361,18 +344,7 @@ object AdminWindow {
         //
         // 他对 ✓：动作要**贴着**它所解决的问题 ✓ —— 底部那个按钮离"缺哪个权限"太远 ✓，
         // 而且它只会打开**一个**页面 ✗（辅助功能那条 ✓），屏幕录制缺了它指错地方 ✗。
-        capsPanel = JPanel().apply {
-            layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
-            isOpaque = false
-        }
-        capsPanel.alignmentX = java.awt.Component.LEFT_ALIGNMENT
-        // ⚠️⚠️ **权限区加进 `top`（从底部挪上来的 ✓）** ✗✓（2026-10-01，用户点名 ✓）——
-        // 见上面 `top` 那段的长注释 ✓。
-        //
-        // ⚠️ **这一句必须在 `apply { }` 【外面** ✓**】** ✗✓ ——
-        // 我第一版插到里面去了 ✓ ⇒ `capsPanel` 那一刻**还没赋值** ✗ ⇒
-        // `Unresolved reference` ✓（**编译器当场拦下，没让它过去** ✓）。
-        top.add(capsPanel)
+        installCapsPanel()
 
         // ⚠️ **这几个按钮已经搬到上面跟状态作伴了** ✓✓（2026-09-30 ✓ —— 见 `stateRow` 那段注释 ✓）。
         // 这里原来还有两行"删掉刷新按钮"的注释 ✓，也一并收走 ✓：
@@ -407,44 +379,7 @@ object AdminWindow {
 
 
 
-        tempRadio.addActionListener { if (tempRadio.isSelected) pushCode("switch", "temp") }
-        permRadio.addActionListener { if (permRadio.isSelected) pushCode("switch", "perm") }
-        refreshCodeBtn.addActionListener { pushCode("refresh", null) }
-
-
-
-
-
-
-        /// ⚠️ `refresh()` 是 `build()` 里的**局部函数** ✗✓ ⇒ 这个标志也必须是**局部 var** ✓
-        ///（写成 `private var` 会报 "Modifier 'private' is not applicable to 'local function'" ✓ 实测 ✓）。
-
-
-
-        // [refresh] 定义好了 ✓ → 把「重新检测」接上 ✓
-        recheckCaps = {
-            // ⚠️⚠️ **光 refresh() 是没用的** ✗✓（2026-09-26 用户实测 ✓："点击重新检测，
-            // 按钮没有交互，是点不动还是检测不到"✓）—— 因为 `refresh()` 只是**重读**
-            // 那个状态文件 ✓，而**文件里的值是服务启动时算的** ✗ →
-            // 用户后来给的权限**永远进不到这里** ✓（自检在服务里被 `by lazy` 缓存死了 ✗）。
-            // 现在：**放一个信令文件**，让**服务当场重测** ✓（见 Main.kt 的 `recheck` ✓），
-            // 测完它会自己把结果写回状态文件 ✓ → 下一轮刷新这里就变了 ✓。
-            runCatching { java.io.File(home.toFile(), "recheck").writeText("1") }
-            refresh()
-            renderCard(record?.port)
-            // ⚠️⚠️ **两句话不许连着说** ✗✓（2026-09-30 改）：原来这里是
-            // "已请Server服务端重新检测 ✓ —— 几秒后这一行会自己刷新 ✓" **后面紧跟**另一句
-            // "已重新检测 ✓ —— 结果没变的话…" ✗ ⇒ **第二句当场盖掉第一句** ✓，
-            // 而 `refresh()` 就在中间 ✓ —— 可服务是**每 2 秒**才看一眼信令 ✓
-            // ⇒ 那一刻**根本不可能拿到新结果** ✗，第二句"已重新检测"是**假话** ✓（而且它把
-            // "几秒后会刷新"这句真话挤掉了 ✓ —— 用户就没被告知要等 ✓）。
-            // 现在：**只说一次、只说真话** ✓ —— 说清"要等"，并说清**哪一条等得到、哪一条等不到** ✓。
-            lastHint = "已请Server服务端重测 ✓ —— 约 2 秒后这一行会自己刷新 ✓。" +
-                "⚠️ 但**「录屏与系统声音」那一行刷不出来** ✗：那个查询（CGPreflightScreenCaptureAccess）" +
-                "**被系统按进程缓存** ✓，进程里问了也是旧答案 ✓ ⇒ 屏幕录制要**点「重启Server服务端」**才生效 ✓；" +
-                "「辅助功能」那条重测就会变 ✓。"
-            renderCard(record?.port)
-        }
+        wireCodeControls()
 
 
         wireButtons()
