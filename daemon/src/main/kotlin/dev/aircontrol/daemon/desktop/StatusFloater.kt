@@ -8,6 +8,7 @@ import java.awt.GraphicsEnvironment
 import java.awt.Point
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import java.awt.event.MouseMotionAdapter
 import java.nio.file.Path
 import javax.swing.BorderFactory
 import javax.swing.Box
@@ -156,6 +157,110 @@ object StatusFloater {
     fun statusLabel(alive: Boolean): String = if (alive) "服务运行中" else "服务已停止"
 
     /**
+     * 浮窗**停靠**在哪儿 ✓（`<home>/floater.pos` ✓，和 `service.pid` 一个路子 ✓）。
+     *
+     * 为什么值得存 ✗：用户把浮窗拖到左边了 ✓，下次起来又回到右边 ⇒ 每次都得重拖 ✗。
+     * ⚠️ 读不动就**当没存过** ✓（回默认位置 ✓）—— **绝不许因为它起不来** ✗
+     *   （本仓那条"浮窗起不来只是少个角标，不该连累服务" ✓）。
+     */
+    const val POS_FILE_NAME: String = "floater.pos"
+
+    /** 贴边时留的边距 ✓（和默认位置那个 24 是同一个意思 ✓ —— 别贴死屏幕边 ✓）。 */
+    const val EDGE_MARGIN: Int = 24
+
+    /**
+     * 拖动和点击的分界 ✓（像素）。
+     *
+     * ⚠️ **必须有它** ✗✓：浮窗同时是"点一下开桌面" ✓ 和"拖着走" ✗
+     * ⇒ 手一抖（1~2 像素）就会被当成拖动 ✓ ⇒ 桌面再也打不开 ✗。
+     */
+    const val DRAG_SLOP: Int = 4
+
+    /** 上次停在哪 ✓（`true` = 贴左边 ✓）。读不动 / 没存过 ⇒ null ✓。 */
+    fun readDock(home: Path): Pair<Boolean, Int>? = runCatching {
+        val f = home.resolve(POS_FILE_NAME).toFile()
+        if (!f.isFile) return null
+        val parts = f.readText().trim().split(" ")
+        if (parts.size != 2) return null
+        val left = when (parts[0]) { "left" -> true; "right" -> false; else -> return null }
+        left to (parts[1].toIntOrNull() ?: return null)
+    }.getOrNull()
+
+    /** 记下停靠位置 ✓（写不动就算了 ✓ —— 位置而已，不影响用 ✓）。 */
+    fun writeDock(home: Path, left: Boolean, y: Int) {
+        runCatching {
+            home.resolve(POS_FILE_NAME).toFile().writeText((if (left) "left" else "right") + " " + y)
+        }
+    }
+
+    /** 贴哪一边的 x ✓（**纯函数** ✓，能单测 ✓）。 */
+    fun dockX(left: Boolean, winWidth: Int, scrX: Int, scrWidth: Int): Int =
+        if (left) scrX + EDGE_MARGIN else scrX + scrWidth - winWidth - EDGE_MARGIN
+
+    /** y 夹在可用区里 ✓（**纯函数** ✓）—— 拖出屏幕外就再也抓不到了 ✗，所以必须夹 ✓。 */
+    fun clampY(y: Int, winHeight: Int, scrY: Int, scrHeight: Int): Int {
+        val lo = scrY + EDGE_MARGIN
+        val hi = (scrY + scrHeight - winHeight - EDGE_MARGIN).coerceAtLeast(lo)
+        return y.coerceIn(lo, hi)
+    }
+
+    /**
+     * 让浮窗**能拖** ＋ **松手自动贴边** ✓（2026-10-05 加 ✓，**用户点名** ✓✓）。
+     *
+     * 用户原话 ✓：
+     * > 「浮窗应该是**可以拖动到屏幕左侧或者右侧** ✓，并且**上下可以移动** ✓。**自动靠边** ✓。」
+     *
+     * ## 两条要点 ✗✓
+     *
+     * ① **拖动和"点一下开桌面"要分开** ✓ —— 判据是**位移够不够** [DRAG_SLOP] 像素 ✓，
+     *    不是"按的哪个键" ✓（浮窗没有标题栏，本来就没有别的拖法 ✓）。
+     * ② **松手才贴边** ✓（拖的过程中跟手走 ✓）—— 拖一半就吸过去，手感是"拽不动" ✗。
+     *
+     * ⚠️ 监听器要装在**每一个能按到的组件**上 ✓（`win` ＋ `box` ＋ 两行面板 ✓）——
+     *   因为按下事件先到**最上面那个子组件** ✓（那段"为什么挂两处"的老注释说过同一件事 ✓）。
+     *   所以这里把**同一对监听器对象**装到所有目标上 ✓（状态共享 ✓，不然拖动会断 ✓）。
+     */
+    internal fun installDrag(
+        win: JWindow,
+        home: Path,
+        targets: List<java.awt.Component>,
+        onOpenDesktop: () -> Unit,
+    ) {
+        var press: java.awt.Point? = null
+        var moved = false
+        val mouse = object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent) {
+                press = e.point
+                moved = false
+            }
+            override fun mouseReleased(e: MouseEvent) {
+                val p = press
+                press = null
+                if (p == null) return
+                if (!moved) { onOpenDesktop(); return }        // 没动过 ⇒ 算"点一下" ✓
+                val scr = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+                val left = win.x + win.width / 2 < scr.x + scr.width / 2
+                val y = clampY(win.y, win.height, scr.y, scr.height)
+                win.setLocation(dockX(left, win.width, scr.x, scr.width), y)
+                writeDock(home, left, y)
+                println("[floater] 停靠：" + (if (left) "左" else "右") + "边 y=" + y + " ✓")
+            }
+        }
+        val motion = object : MouseMotionAdapter() {
+            override fun mouseDragged(e: MouseEvent) {
+                val p = press ?: return
+                if (!moved && (kotlin.math.abs(e.x - p.x) + kotlin.math.abs(e.y - p.y)) < DRAG_SLOP) return
+                moved = true
+                win.setLocation(win.x + e.x - p.x, win.y + e.y - p.y)
+            }
+        }
+        targets.forEach {
+            it.addMouseListener(mouse)
+            it.addMouseMotionListener(motion)
+        }
+    }
+
+    /**
      * 把浮窗显示出来 ✓（**调用方负责在它消失后退出进程** ✓ —— 见 [run] ✓）。
      *
      * @param onOpenDesktop 点它时干什么 ✓（打开服务端桌面 ✓）
@@ -226,10 +331,30 @@ object StatusFloater {
             //   用户只看到"服务在跑但没有浮窗"✓ —— **看不出是因为透明** ✗（本仓最怕那类 ✓）。
             // ⇒ [FloaterGlass.apply] 自己判、自己兜底 ✓（不支持就留不透明 ✓，绝不抛 ✓）。
             background = Color(0xF2F2F2)
-            // 右下角 ✓（离屏幕边缘留一点 ✓，别贴着任务栏 ✓）
+            // 位置 ✓：**存过的停靠优先** ✓（用户拖过一次就别每次复位 ✓），没有才右下角 ✓
             val scr = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
             pack()
-            setLocation(Point(scr.x + scr.width - width - 24, scr.y + scr.height - height - 48))
+            val dock = readDock(home)
+            val px: Int
+            val py: Int
+            if (dock != null) {
+                val (left, dy) = dock
+                px = dockX(left, width, scr.x, scr.width)
+                py = clampY(dy, height, scr.y, scr.height)
+            } else {
+                // 默认右下角 ✓（离屏幕边缘留一点 ✓，别贴着任务栏 ✓）
+                px = scr.x + scr.width - width - EDGE_MARGIN
+                py = scr.y + scr.height - height - 48
+            }
+            setLocation(Point(px, py))
+            // ⚠️ **打一行位置** ✗✓（2026-10-05 加 ✓）：浮窗是**无边框 JWindow** ✓
+            //   ⇒ 它**不进系统的窗口列表** ✗ ⇒ 排障时"浮窗到底在哪"**没有任何别的办法看** ✓
+            //   （`screencapture` 要屏幕醒着 ✓、AX 树里没有它 ✓）。这一行是唯一的线索 ✓。
+            println(
+                "[floater] 位置：" + (if (dock != null) "沿用停靠" else "默认右下角") +
+                    " ⇒ x=" + px + " y=" + py + "（可用区 " + scr.x + "," + scr.y +
+                    " " + scr.width + "x" + scr.height + " ✓）",
+            )
         }
         // 点它 = 打开服务端桌面 ✓（✕ 那个标签自己消费掉点击 ✓，不会走到这儿 ✓）
         //
@@ -255,11 +380,10 @@ object StatusFloater {
         // ⇒ 教训（本仓同族的那条）✗✓：
         //   **"我的工具没做到" ≠ "代码没做到"** ✗✓ ——
         //   下结论前先问一句"**这个判据本身可靠吗**" ✓（同 AGENTS.md §2 那条 ✓）。
-        val openDesktop = object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) = onOpenDesktop()
-        }
-        win.addMouseListener(openDesktop)
-        box.addMouseListener(openDesktop)
+        // ⚠️ **点击和拖动共用一对监听器** ✗✓（见 [installDrag] 的 KDoc ✓）——
+        //   原来这里是个只认 `mouseClicked` 的监听器 ✓，那样**拖不动** ✗，
+        //   而且 `box` 上那个会和 `win` 上那个**各收一半事件** ✓（按在子组件上时只有 box 收到 ✓）。
+        installDrag(win, home, listOf(win, box, row1, row2), onOpenDesktop)
         win.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         box.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         win.isVisible = true
