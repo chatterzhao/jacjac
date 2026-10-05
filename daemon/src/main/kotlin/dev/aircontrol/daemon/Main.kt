@@ -16,6 +16,7 @@ import dev.aircontrol.daemon.agent.acp.AcpBusyException
 import dev.aircontrol.daemon.agent.acp.AcpTranscriptEntry
 import dev.aircontrol.daemon.integration.IntegrationSelector
 import dev.aircontrol.daemon.pairing.PairingQr
+import dev.aircontrol.daemon.setup.StopCli
 import dev.aircontrol.daemon.setup.AiProfile
 import dev.aircontrol.daemon.setup.AiSetupCli
 import dev.aircontrol.daemon.setup.DepsCli
@@ -3739,36 +3740,7 @@ fun main(args: Array<String>) {
     // 就只能靠 `lsof -tiTCP:8080 | xargs kill` 这种写法 ✗ —— 那会误杀**别的**占用该端口的进程 ✓。
     // 现在：读 `service.pid`（那是服务自己写的自述）⇒ **只停它自己** ✓。
     if (args.firstOrNull() == "stop") {
-        args.getOption("--home")?.let { h ->
-            InstanceHome.set(java.nio.file.Path.of(h).toAbsolutePath())
-        }
-        val pidFile = InstanceHome.file(dev.aircontrol.daemon.desktop.ServiceStatus.FILE_NAME)
-        val rec = dev.aircontrol.daemon.desktop.ServiceStatus.read(pidFile)
-        if (rec == null) {
-            println("not running（没有 ${pidFile}）")
-            kotlin.system.exitProcess(1)
-        }
-        if (!dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec)) {
-            // 记录还在、进程没了 ⇒ 这是**过期记录**，顺手清掉（不然下次 status 会说"stale"）
-            runCatching { pidFile.delete() }
-            println("stale pid=${rec.pid} —— 进程已经不在，记录已清掉")
-            kotlin.system.exitProcess(1)
-        }
-        // 先礼：SIGTERM，给它时间自己收尾（关连接、写日志、退 tmux 子进程）
-        ProcessHandle.of(rec.pid).ifPresent { it.destroy() }
-        var waited = 0
-        while (dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec) && waited < 10_000) {
-            Thread.sleep(200)
-            waited += 200
-        }
-        if (dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec)) {
-            // 后兵：10 秒还不退 ⇒ 强杀，并且**如实说**（别让人以为它是自己退的）
-            ProcessHandle.of(rec.pid).ifPresent { it.destroyForcibly() }
-            println("强杀 pid=${rec.pid}（它 10 秒内没自己退）")
-        } else {
-            println("已停 pid=${rec.pid} port=${rec.port} version=${rec.version.ifBlank { "未知" }}")
-        }
-        kotlin.system.exitProcess(0)
+        kotlin.system.exitProcess(StopCli.run(args))
     }
 
     val port = args.getOption("--ws-port")?.toIntOrNull() ?: 8080
@@ -4641,7 +4613,7 @@ private fun watchStdinForRefresh(
     t.start()
 }
 
-private fun Array<String>.getOption(name: String): String? {
+internal fun Array<String>.getOption(name: String): String? {
     val idx = indexOf(name)
     return if (idx >= 0 && idx + 1 < size) this[idx + 1] else null
 }
