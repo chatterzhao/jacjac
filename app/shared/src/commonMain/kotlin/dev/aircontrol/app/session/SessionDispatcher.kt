@@ -1,5 +1,74 @@
 package dev.aircontrol.app.session
 
+import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import dev.aircontrol.app.protocol.FileChunk
+import dev.aircontrol.app.protocol.FileContent
+import dev.aircontrol.app.protocol.FileWrite
+import dev.aircontrol.app.protocol.FileWriteResult
+import dev.aircontrol.app.protocol.FileDownload
+import dev.aircontrol.app.protocol.FileUploadBegin
+import dev.aircontrol.app.protocol.FileUploadChunk
+import dev.aircontrol.app.protocol.FileListResult
+import dev.aircontrol.app.protocol.FileUploadResult
+import dev.aircontrol.app.protocol.FileRead
+import dev.aircontrol.app.protocol.FileSearch
+import dev.aircontrol.app.protocol.FileSearchResult
+import dev.aircontrol.app.protocol.AirMessage
+import dev.aircontrol.app.protocol.ApprovalDecision
+import dev.aircontrol.app.protocol.ApprovalRequest
+import dev.aircontrol.app.protocol.AwaitingApproval
+import dev.aircontrol.app.protocol.AgentState
+import dev.aircontrol.app.protocol.AiProfiles
+import dev.aircontrol.app.protocol.Agents
+import dev.aircontrol.app.protocol.Capabilities
+import dev.aircontrol.app.protocol.OpenAgent
+import dev.aircontrol.app.protocol.AcpAuth
+import dev.aircontrol.app.protocol.AcpCancel
+import dev.aircontrol.app.protocol.AcpEvent
+import dev.aircontrol.app.protocol.AcpHistory
+import dev.aircontrol.app.protocol.AcpImage
+import dev.aircontrol.app.protocol.AcpPrompt
+import dev.aircontrol.app.protocol.AcpState
+import dev.aircontrol.app.protocol.AcpSync
+import dev.aircontrol.app.protocol.AcpTurnDone
+import dev.aircontrol.app.protocol.Error as ProtocolError
+import dev.aircontrol.app.protocol.Hello
+import dev.aircontrol.app.protocol.ListAiProfiles
+import dev.aircontrol.app.protocol.Ping
+import dev.aircontrol.app.protocol.Pong
+import dev.aircontrol.app.protocol.Paired
+import dev.aircontrol.app.protocol.Prompt
+import dev.aircontrol.app.protocol.Screenshot
+import dev.aircontrol.app.protocol.ScreenshotReq
+import dev.aircontrol.app.protocol.RevokeDevice
+import dev.aircontrol.app.protocol.Sessions
+import dev.aircontrol.app.protocol.ForgetSession
+import dev.aircontrol.app.protocol.NewSession
+import dev.aircontrol.app.protocol.ReopenSession
+import dev.aircontrol.app.protocol.SwitchSession
+import dev.aircontrol.app.protocol.decodeMessageOrNull
+import dev.aircontrol.app.protocol.encodeMessage
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.websocket.CloseReason
+import io.ktor.websocket.Frame
+import io.ktor.websocket.close
+import io.ktor.websocket.readText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import dev.aircontrol.app.protocol.*
 
 /**
@@ -43,7 +112,8 @@ internal interface SessionHost {
     var deviceToken: String
     var lastPingAt: Long
     var pendingScreenshot: CompletableDeferred<String?>?
-    var terminated: java.util.concurrent.atomic.AtomicBoolean
+    var terminated: Boolean
+    val ws: DefaultClientWebSocketSession?
 }
 
 internal class SessionDispatcher(private val host: SessionHost) {
@@ -61,7 +131,7 @@ internal class SessionDispatcher(private val host: SessionHost) {
                 onProtocolError?.invoke(msg.code, msg.message)
                 if (msg.code == "E_AUTH") {
                     // 认证失败是永久错误：终止会话，不重连
-                    terminated.store(true)
+                    terminated = true
                     authOutcome.completeExceptionally(IllegalStateException("auth failed: ${msg.message}"))
                     notifyError("认证失败：${msg.message}")
                     notifyState(SessionState.CLOSED, "认证失败：${msg.message}")
