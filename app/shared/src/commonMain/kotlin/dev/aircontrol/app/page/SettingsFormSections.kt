@@ -66,9 +66,9 @@ internal fun ViewContainer<*, *>.pairForm(ctx: ConsoleCtx) {
                 marginTop(10f)
             }
         }
-        View {
-            attr { flexDirectionRow(); alignItemsCenter(); marginTop(10f) }
-            field("aircontrol://connect?…", ctx.pairingText, flex = 1f) { ctx.pairingText = it; ctx.pairingError = "" }
+            fieldMultiline("aircontrol://connect?…", ctx.pairingText, minLines = 2) { ctx.pairingText = it; ctx.pairingError = "" }
+            View {
+                attr { flexDirectionRow(); alignItemsCenter(); marginTop(10f) }
             actionButton(
                 label = {
                     if (ctx.connectPhase == ConnectPhase.CONNECTING) "连接中…" else "连接并保存"
