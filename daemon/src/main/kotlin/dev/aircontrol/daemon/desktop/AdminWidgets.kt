@@ -13,6 +13,7 @@ package dev.aircontrol.daemon.desktop
 //   同文件里抽方法，文件只会**变长**（新函数的 KDoc ＋ 外壳 ≳ 搬走的那几行）；
 //   而这条目标判的是**文件行数**，所以只有跨文件才真的动那个数。
 
+import javax.swing.JButton
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.GridLayout
@@ -88,4 +89,46 @@ internal fun buildSouthHint(root: java.awt.Container) {
     val south = JPanel(GridLayout(1, 1, 0, 6))
     south.add(hint)
     root.add(south, BorderLayout.SOUTH)
+}
+
+// ⚠️ 从 `AdminWindow.build()` 里搬出来的（2026-10-05）。
+// 它是【零捕获】的局部函数（只用自己的参数 + 全限定名）⇒ 搬出来调用点一个字不用改。
+
+/** 复制到剪贴板 ✓（失败不吭声也别崩 ✗ —— 复制不了总比窗口崩了强 ✓）。 */
+fun copyToClipboard(text: String, button: JButton) {
+    val ok = runCatching {
+        java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(
+            java.awt.datatransfer.StringSelection(text), null,
+        )
+    }.isSuccess
+    // 回显一下 ✓（不然用户不知道按没按上 ✓）；一秒后还原 ✓
+    val was = button.text
+    button.text = if (ok) "已复制 ✓" else "复制失败 ✗"
+    javax.swing.Timer(1200) { button.text = was }.apply { isRepeats = false }.start()
+}
+
+// ⚠️ 从 `AdminWindow.build()` 里搬出来的（2026-10-05）。
+// 它是【零捕获】的局部函数（只用自己的参数 + 全限定名）⇒ 搬出来调用点一个字不用改。
+
+/**
+ * **红底白字的按钮** ✓✓（用户要求 ✓）—— 用在**缺权限时**那两颗上 ✓：
+ * 它们是"要你现在去做点什么"，所以在整片灰底里必须**一眼能找到** ✓。
+ *
+ * ⚠️ 在 macOS 上直接 `background = 红` **不生效** ✗✓ —— Aqua 外观的 ButtonUI
+ * 会**忽略** background ✓（画的是系统样式 ✓）。要让它生效，得把 UI 换成
+ * `BasicButtonUI` ✓ —— 这是 Swing 里的老办法 ✓，换完 background/foreground 才作数 ✓。
+ * ⚠️ 所以**别把它用在普通按钮上** ✗：绕开系统样式是有代价的（hover/按下态本来由系统画 ✓），
+ * 只在这两处"缺权限"的号召性按钮上用 ✓。
+ */
+fun dangerButton(text: String, onClick: () -> Unit): JButton = JButton(text).apply {
+    ui = javax.swing.plaf.basic.BasicButtonUI()
+    background = java.awt.Color(0xD9, 0x36, 0x36)
+    foreground = java.awt.Color.WHITE
+    isOpaque = true
+    isContentAreaFilled = true
+    isBorderPainted = false
+    isFocusPainted = false
+    font = font.deriveFont(Font.BOLD, 11f)
+    margin = java.awt.Insets(3, 10, 3, 10)
+    addActionListener { onClick() }
 }
