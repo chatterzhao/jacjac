@@ -917,31 +917,6 @@ fun main(args: Array<String>) {
 // wire 形状是**对手机**的形状。两者重合度很高，但不是一回事 ——
 // 混在一起的话，改协议就得动会话逻辑。
 
-internal fun AcpClientState.toWire(): AcpState = AcpState(
-    agent = agent,
-    label = label,
-    sessionId = sessionId,
-    agentSummary = agentSummary,
-    promptImage = promptImage,
-    promptAudio = promptAudio,
-    // 拿不到就是 null —— 界面显示"未知"，不显示 0（显示 0 等于撒谎）
-    usedTokens = usage?.used,
-    contextSize = usage?.size,
-    costAmount = usage?.costAmount,
-    costCurrency = usage?.costCurrency,
-    commands = commands.map { AcpCommandInfo(it.name, it.description) },
-    plan = plan.map { AcpPlanEntryInfo(it.content, it.priority, it.status) },
-    busy = busy,
-    authMethods = authRequired.map { AcpAuthMethodInfo(it.id, it.name, it.isTerminal) },
-)
-
-internal fun AcpTranscriptEntry.toWire(): AcpEvent = AcpEvent(
-    kind = kind,
-    text = text,
-    toolCallId = toolCallId,
-    status = status,
-    atMs = atMs,
-)
 
 /** ACP 事件日志最多打几条（排障要看"有没有在推"，但不必把日志刷爆）。 */
 /** 关闭时等后台协程收尾的上限（见 ApplicationStopped 那段注释）。 */
