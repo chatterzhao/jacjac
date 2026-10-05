@@ -93,6 +93,29 @@ def strip_strings_and_comments(lines):
         out.append("".join(o))
     return out
 
+def decl_name(line, with_recv=False):
+    """一个声明【真正的名字】（可选带接收者限定）。
+
+    ★ 为什么单独写：`fun AcpClientState.toWire()` 的名字是 `toWire`，
+      而 `fun` 后面第一个 \w+ 咬到的是【接收者】AcpClientState。
+      按接收者去找会找到一个 1 行的假声明（实测栽过，Step C 因此坏掉）。
+      而同一个名字可能挂在两个接收者上（`toWire` 就有两个）⇒ with_recv=True 时
+      返回 "接收者.名字"，用来消歧。"""
+    m = re.match(r'^\s*(?:(?:internal|private|protected|override|public|abstract|open|sealed|'
+                 r'data|annotation|suspend|inline|operator|const|@\w+)\s+)*'
+                 r'(fun|val|var|class|object|interface|typealias)\s+(.*)$', line)
+    if not m:
+        return None
+    kind, rest = m.group(1), m.group(2)
+    if kind == "fun":
+        mm = re.match(r'^(?:([\w<>.,?\[\] ]+)\.)?(\w+)\s*[(<]', rest)
+        if not mm: return None
+        return (mm.group(1) + "." + mm.group(2)) if (with_recv and mm.group(1)) else mm.group(2)
+    mm = re.match(r'^(?:([\w<>.,?\[\] ]+)\.)?(\w+)', rest)
+    if not mm: return None
+    return (mm.group(1) + "." + mm.group(2)) if (with_recv and mm.group(1)) else mm.group(2)
+
+
 def body_open(lines, code, k):
     """声明的体那个 { 的行号：先数圆括号到 0，再找 {。"""
     pd = 0
@@ -133,11 +156,13 @@ def main():
     print("── {}  （{} 行）".format(path, len(L)))
 
     DECL = re.compile(r'^(\s*)((?:internal |private |protected |override |public |abstract |open |sealed |data |annotation |suspend |inline |operator |@\w+ )*)'
-                      r'(class|object|interface|fun|val|var|const val) (\w+)')
+                      r'(class|object|interface|fun|val|var|const val) ')
     rows = []
     for k, l in enumerate(L):
         m = DECL.match(l)
         if not m: continue
+        nm = decl_name(l)                     # ★ 用真名，不用"关键字后第一个词"
+        if nm is None: continue
         ind = len(m.group(1))
         if ind % 4: continue
         a, b = span(L, C, k)
@@ -153,7 +178,7 @@ def main():
                           if any(re.search(r'(?<![\w.])' + re.escape(n) + r'\b', C[j])
                                  and len(L[j]) - len(L[j].lstrip()) <= di
                                  for j in range(b+1, len(L))))
-        rows.append(dict(name=m.group(4), kind=m.group(3), ind=ind,
+        rows.append(dict(name=nm, kind=m.group(3), ind=ind,
                          a=a+1, b=b+1, tot=tot, cm=cm, code=tot-cm-bl,
                          inner=len(inner), esc=escaping))
     rows.sort(key=lambda r: -r["tot"])
