@@ -399,15 +399,7 @@ object AdminWindow {
         // ⇒ 四行统一 `LEFT_ALIGNMENT` ✓ —— **它们本来就都该从左边开始** ✓。
         // ⚠️ **`capsPanel` 不在这里** ✗ —— 它**定义在后面** ✓（Swing 是先建后拼 ✓）
         // ⇒ 它那一句对齐写在它被 `top.add` 的地方 ✓。
-        listOf(stateRow, stateDetail, codePanel).forEach {
-            it.alignmentX = java.awt.Component.LEFT_ALIGNMENT
-        }
-        top.add(stateRow)
-        top.add(stateDetail)
-        top.add(codePanel)
-        // ⚠️ **权限区（`capsPanel`）也加进 `top`** ✓ —— 而它**定义在后面** ✗
-        //（Swing 那几行是先建后拼 ✓），**所以那一句写在它定义之后** ✓（见下面 ✓）。
-        root.add(top, BorderLayout.NORTH)
+        installTop()
 
         // ⚠️ **卡片和日志不再对半分** ✓✓（2026-09-25 改，用户说"UI 太丑" ✓）：
         // 原来 `GridLayout(2,1)` 是**各占一半** ✗ → 卡片（就五六行 ✓）被拉得空荡荡 ✓、
