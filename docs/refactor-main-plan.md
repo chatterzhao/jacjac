@@ -185,3 +185,76 @@ Step A 里我用「前面不能是 `.`」的排除去选 import ⇒ `?.cancelAnd
 bash scripts/report-file-sizes.sh 1500          # 文件榜
 python3 scripts/survey-kotlin.py <文件>          # 单个文件的方法榜
 ```
+
+---
+
+## 八、★ 第一名 `AdminWindow.build()`（1487 行）怎么拆（2026-10-05 侦察完）
+
+它是全仓第一（线的 25 倍），而且**同一个文件在两榜上**：文件 1749 > 1500，
+而它的全部问题就在两个方法里。下面是侦察结果 —— **下一轮可以直接照着做**。
+
+### 8.1 它的形状：一半是嵌套的局部函数
+
+```
+build()  L163–L1649 = 1487 行，53 个局部声明
+  其中【嵌套的局部函数】（缩进 8，靠闭包共享 build 的局部变量）：
+    renderCard            330 行   L573
+    refresh                88 行   L1261
+    renderCaps             80 行   L1086
+    checkPendingApproval   72 行   L1188
+    capsRow                53 行   L1028
+    calculateTabWidth      29 行   L401（在 tabs 的 apply 里）
+    pullCodeState          29 行   L925
+    pushCode               24 行   L956
+    codeRow                21 行   L589（在 renderCard 里）
+    applyCodeState         18 行   L905
+  合计约 744 行 —— 正好一半
+```
+
+**⇒ 所以 `build()` 的问题不是"一个 1487 行的方法"，是"一个方法里装着十几个局部函数"。**
+
+### 8.2 为什么它们搬不动（和 `DaemonServer` 不同的一种）
+
+它们是**局部函数**，捕获了 `build()` 的局部变量（53 个）。搬到类外面 ⇒
+要么全部当参数传（参数表爆掉），要么**先把那些变量提升成字段**。
+
+### 8.3 ★ 而这里有一条 `DaemonServer` 没有的路：它是单例
+
+侦察确认（三条都是查出来的，不是估的）：
+
+| 前提 | 证据 |
+|---|---|
+| `AdminWindow` 是 **`object`** | L41 `object AdminWindow {` |
+| **有单实例守卫** | L47 `WINDOW_LOCK = "admin-window.pid"`；L91 `raiseExistingIfAny(home)` 管着 |
+| `build()` **只有一个调用点** | 全文件 grep：只有 L138 一处 |
+
+⇒ **把 `build()` 的 53 个局部变量提升成 `object` 的字段，是语义等价的**
+（窗口一辈子只有一个，字段的生命期和原来那些局部变量一样长）。
+
+> ⚠️ 对照：`DaemonServer` 那条路走不通，是因为 `DaemonWindow.show()` 在 `Main.kt` 里
+> 有**两个**调用点 ⇒ 提升成单例字段有可能让两个窗口共享状态。**这两个类看着像，前提不同。**
+
+### 8.4 执行顺序（一步一提交，每步编译）
+
+```
+Step 1  把 build() 的 53 个局部 val/var 提升成 object 的 private 字段
+        （val → private lateinit var / 或可空型；初值留在原地变成赋值）
+        ★ 这一步不改任何逻辑，只改【这些东西住在哪】。判据：编译 0 错。
+Step 2  8 个嵌套局部函数变成 object 的 private 成员函数
+        （它们不再需要捕获 —— 字段已经在作用域里了）。判据：编译 0 错。
+Step 3  按概念把成员搬到别的文件：
+          CardRender.kt   ← renderCard + codeRow（351 行）
+          CapsRender.kt   ← renderCaps + capsRow（133 行）
+          CodeState.kt    ← applyCodeState + pullCodeState + pushCode + checkPendingApproval（143 行）
+          RefreshLoop.kt  ← refresh（88 行）
+        ★ 每搬一块都先过 scripts/check-move-ranges.py 的四条断言。
+Step 4  剩下的 build() 应该只剩"搭界面"那部分（约 740 行），再按 UI 区块分。
+```
+
+### 8.5 Step 1 的真实代价（要先想清楚）
+
+53 个字段里，**能不动就不动**：只提升「被那 8 个函数捕获的」那部分 ——
+其余（纯局部、用完就扔的）留在 `build()` 里。
+⇒ **所以 Step 1 的第一件事不是改代码，是先把"谁被谁捕获"量出来。**
+（`survey-kotlin.py` 的「逃出的局部」那一列能直接给这个数：现在是 `closeFile,frame,options,rec` 四个，
+但那只是"逃到 build 之外"的；**要的是"逃到那 8 个嵌套函数里"的** —— 得再写一条量法。）
