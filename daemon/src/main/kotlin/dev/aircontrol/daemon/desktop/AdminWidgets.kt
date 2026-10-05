@@ -13,6 +13,7 @@ package dev.aircontrol.daemon.desktop
 //   同文件里抽方法，文件只会**变长**（新函数的 KDoc ＋ 外壳 ≳ 搬走的那几行）；
 //   而这条目标判的是**文件行数**，所以只有跨文件才真的动那个数。
 
+import dev.aircontrol.daemon.PairingGate
 import javax.swing.JFrame
 import javax.swing.JButton
 import java.awt.BorderLayout
@@ -177,9 +178,20 @@ internal fun checkPendingApproval(frame: JFrame, home: java.nio.file.Path) {
     val parts = runCatching {
         java.nio.file.Files.readString(f).trim().split("\t")
     }.getOrNull() ?: return
-    AdminWindow.approvalDialogUp = true
+        AdminWindow.approvalDialogUp = true
     val who = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "一台设备"
         val source = parts.getOrNull(1).orEmpty()
+        // ⚠️⚠️ **第三段是【截止时刻】** ✗✓（2026-10-05 用上它 ✓，**用户点名要倒计时** ✓✓）
+        //
+        // 用户原话 ✓：
+        // > 「超时后同意弹窗**应该自动关闭** ✓，另外它**应该显示一个倒计时** ✓，
+        // >   自动关闭弹窗 ✓，重新连接，连接码有效，**重新弹出** ✓。」
+        //
+        // ⚠️ 那个时刻**本来就在文件里** ✓（`PairingGate` 写 `pending-approval` 时带的 ✓，
+        //   就是它给连接留的那 60 秒 ✓）—— 只是**一直没人读** ✗。
+        // 读不到就退回"从现在起 60 秒"✓（宁可按最宽的处理，也别显示一个错的倒计时 ✗）。
+        val deadlineMs = parts.getOrNull(2)?.trim()?.toLongOrNull()
+            ?: (System.currentTimeMillis() + PairingGate.DEFAULT_TIMEOUT_MS)
         // 先说清楚"这是谁、从哪来" ✓ —— 盲批等于把电脑交出去 ✓
         val msg = "设备「" + who + "」想接进来" + (if (source.isNotBlank()) "（来自 " + source + "）" else "") + "。\n\n" +
             "就是你现在正在连的那台吗？是的话点「同意连接」。\n" +
@@ -198,8 +210,20 @@ internal fun checkPendingApproval(frame: JFrame, home: java.nio.file.Path) {
         // （`checkPendingApproval()` 被**同步的** `refresh()` 调 ✓，见本文件 :1515 ✓）
         // ⇒ 把界面线程堵死 ⇒ **弹出来一片空白** ✓（真机截图两次都是空白 ✓）。
         // ⇒ 这一次：**弹完立刻返回** ✓；等答复、收尾全交给下面那个线程 ✓。
+        // ⚠️ **消息要能【变】** ✗✓（倒计时每秒刷一次 ✓）——
+        //   而 `JOptionPane` 那个 `message` 参数是**一次性的** ✗ ⇒ 传一个 `JLabel` 进去，
+        //   之后改它的 `text` 就等于"框里的字会动" ✓（Swing 的标准做法 ✓）。
+        val body = javax.swing.JLabel()
+        fun repaintBody() {
+            val left = ((deadlineMs - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+            body.text = "<html><body style='width:260px'>" +
+                msg.replace("\n", "<br>") +
+                "<br><br><b>还有 " + left + " 秒自动拒绝</b>" +
+                "</body></html>"
+        }
+        repaintBody()
         val pane = javax.swing.JOptionPane(
-            msg,
+            body,
             javax.swing.JOptionPane.WARNING_MESSAGE,
             javax.swing.JOptionPane.YES_NO_OPTION,     // 仍是二选一 ✓，只是按钮文字自己给 ✓
             null,                                      // 图标用系统默认 ✓
@@ -210,6 +234,30 @@ internal fun checkPendingApproval(frame: JFrame, home: java.nio.file.Path) {
         dialog.isModal = false                         // ★ 非模态 ⇒ 外面收得掉 ✓
         dialog.isAlwaysOnTop = true
         dialog.isVisible = true                        // ← **立刻返回** ✓（EDT 不堵 ✓）
+
+        // ★★ **倒计时 + 到点自动关** ✓✓（2026-10-05 加 ✓，**用户点名** ✓✓）
+        //
+        // 用户原话 ✓：「超时后同意弹窗**应该自动关闭** ✓，另外它**应该显示一个倒计时** ✓」
+        //
+        // ⚠️ 为什么必须自动关 ✗：这个框是**非模态**的 ✓ ⇒ 没人点它就一直挂在屏幕上 ✓
+        //   —— 而它问的那件事**早就作废了** ✓（那台设备 60 秒前就被拒了 ✓）。
+        //   用户会对着一个"还在问"的框发呆 ✓，而正确的事是"这一轮结束了" ✓。
+        //
+        // ⚠️⚠️ **`pending-approval` 也必须删** ✗✓ —— 删了才满足用户最后那句
+        //   「重新连接，连接码有效，**重新弹出**」✓：
+        //   标记留着的话，那个收尾线程会以为"还有人在等" ✓，
+        //   而下一轮 `refresh()` 看到**过期的**标记又会立刻弹一个 ✗（一个死循环的假框 ✓）。
+        //   ⚠️ **删标记【不等于】同意** ✗：`PairingGate` 那边是**超时 ⇒ 拒绝** ✓
+        //   （见它的 `DEFAULT_TIMEOUT_MS` ✓）—— 这里只是把"这一轮的现场"收拾干净 ✓。
+        val ticker = javax.swing.Timer(1000) { repaintBody() }
+        ticker.start()
+        javax.swing.Timer(500) {
+            if (System.currentTimeMillis() >= deadlineMs) {
+                ticker.stop()
+                runCatching { javax.swing.SwingUtilities.invokeLater { dialog.dispose() } }
+                runCatching { java.nio.file.Files.deleteIfExists(f) }
+            }
+        }.apply { isRepeats = true }.start()
 
         // ★ 用户 2026-10-03 点名："决定从别的路来了 ⇒ 框要自己收掉" ✓
         Thread {
