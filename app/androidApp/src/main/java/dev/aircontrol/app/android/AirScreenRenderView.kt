@@ -48,9 +48,49 @@ import dev.aircontrol.app.terminal.connectionKey
  */
 class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewExport {
 
-    private var host = ""
-    private var port = 8080
-    private var pin = ""
+    private val conn by lazy {
+        ScreenConnection(
+            geometry = { ScreenConnection.Geometry(width, height, screenFit) },
+            onFrame = { bytes -> compose(bytes); invalidate() },
+            onCapability = { text -> handleControl(text) },
+            onStatus = { msg -> notifyStatus(msg) },
+            onConnected = { startWatchdog() },
+        )
+    }
+
+    /** 切设备 / 换凭据：断开旧的，连新的。 */
+    /**
+     * 画面看门狗：**新帧迟到超过 [STALL_MS]** ⇒ 提示一句人话 ✓ + 自动重连 ✓。
+     *
+     * ⚠️ **只在"自以为连着"时才开火** ✓ —— 正常断开/重连由 socket 那条路管 ✓，不在这里插一脚 ✗。
+     */
+    private fun startWatchdog() {
+        if (watchdogStarted) return
+        watchdogStarted = true
+        postDelayed(object : Runnable {
+            override fun run() {
+                val ep = connectedEndpoint
+                val now = System.currentTimeMillis()
+                if (connected && ep.isNotEmpty() && lastFrameAtMs > 0 && now - lastFrameAtMs > STALL_MS) {
+                    lastFrameAtMs = now      // 先推到当下，避免每 2 秒重复开火 ✓
+                    stalledNotified = true
+                    notifyStatus("画面卡住了，正在重连…")
+                    reconnect(ep)
+                }
+                postDelayed(this, TICK_MS)
+            }
+        }, TICK_MS)
+    }
+
+    private var host: String
+        get() = conn.host
+        set(v) { conn.host = v }
+    private var port: Int
+        get() = conn.port
+        set(v) { conn.port = v }
+    private var pin: String
+        get() = conn.pin
+        set(v) { conn.pin = v }
 
     /**
      * 设备标识 + 设备令牌。
@@ -59,11 +99,21 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * 这条通道再用同一个码去连会被拒——表现成"已连接但终端一片空白"
      * （实测踩到，还是盯着渲染出来的界面才发现的：代码全对，屏幕是空的）。
      */
-    private var deviceId = ""
-    private var token = ""
-    private var maxWidth = 1280
-    private var maxFps = 5
-    private var quality = "normal"
+    private var deviceId: String
+        get() = conn.deviceId
+        set(v) { conn.deviceId = v }
+    private var token: String
+        get() = conn.token
+        set(v) { conn.token = v }
+    private var maxWidth: Int
+        get() = conn.maxWidth
+        set(v) { conn.maxWidth = v }
+    private var maxFps: Int
+        get() = conn.maxFps
+        set(v) { conn.maxFps = v }
+    private var quality: String
+        get() = conn.quality
+        set(v) { conn.quality = v }
 
     private var statusCallback: KuiklyRenderCallback? = null
     /**
@@ -86,15 +136,23 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         const val TICK_MS = 2_000L
     }
 
-    private var lastFrameAtMs = 0L
+    private var lastFrameAtMs: Long
+        get() = conn.lastFrameAtMs
+        set(v) { conn.lastFrameAtMs = v }
     /** 是否已经就"这次停顿"报过一次 ✓ —— 用来在恢复时**把提示撤掉** ✓（不然它会一直挂着 ✗）。 */
-    private var stalledNotified = false
+    private var stalledNotified: Boolean
+        get() = conn.stalledNotified
+        set(v) { conn.stalledNotified = v }
     /**
      * **这一条连接里见过帧没有** ✓（2026-09-29 加 ✓）—— 只用来**发一次**"第一帧到了"的信号 ✓
      *（每帧都发就是白刷事件通道 ✗）。共享侧那块「画面还没来」靠它消失 ✓。
      */
-    private var frameSeen = false
-    private var watchdogStarted = false
+    private var frameSeen: Boolean
+        get() = conn.frameSeen
+        set(v) { conn.frameSeen = v }
+    private var watchdogStarted: Boolean
+        get() = conn.watchdogStarted
+        set(v) { conn.watchdogStarted = v }
 
     /**
      * 输入注入能力（Server服务端 attach 时推的 `{"type":"input"}`）转发给页面的回调。
@@ -143,18 +201,30 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     @Volatile
     private var canType = false
 
-    private var scope: CoroutineScope? = null
+    private var scope: CoroutineScope?
+        get() = conn.scope
+        set(v) { conn.scope = v }
 
     /**
      * 这次连接所属的 scope ✓ —— 配合 `myScope !== s` 判断"我是否还是当前那次连接" ✓
      * （退出时**只有还属于当前那次**才清状态 ✓：视图已销毁/已换连接时，
      * 那些字段归新的那条管 ✗，乱清会把新连接踩掉 ✓）。
      */
-    private var myScope: CoroutineScope? = null
-    private var client: HttpClient? = null
-    private var socket: DefaultClientWebSocketSession? = null
-    private var connected = false
-    private var connectedEndpoint = ""
+    private var myScope: CoroutineScope?
+        get() = conn.myScope
+        set(v) { conn.myScope = v }
+    private var client: HttpClient?
+        get() = conn.client
+        set(v) { conn.client = v }
+    private var socket: DefaultClientWebSocketSession?
+        get() = conn.socket
+        set(v) { conn.socket = v }
+    private var connected: Boolean
+        get() = conn.connected
+        set(v) { conn.connected = v }
+    private var connectedEndpoint: String
+        get() = conn.connectedEndpoint
+        set(v) { conn.connectedEndpoint = v }
 
     /**
      * **连接代际号** ✓✓（2026-09-27 加 ✓，修一个真漏 ✗）。
@@ -171,7 +241,9 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * 修法：每次 `connect()` 领一个号 ✓；`launch` 回来先看号**还是不是自己的** ✓ ——
      * **不是就自己关掉** ✓（标准的「过期请求自己清理」写法 ✓）。
      */
-    private var gen = 0
+    private var gen: Int
+        get() = conn.gen
+        set(v) { conn.gen = v }
 
     // ── 触摸 → 点击 ──
 
@@ -247,7 +319,9 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     }
 
     /** 正在连的地址（连接异步，"连上之前"这段时间也得挡住重复发起）。 */
-    private var connectingEndpoint: String? = null
+    private var connectingEndpoint: String?
+        get() = conn.connectingEndpoint
+        set(v) { conn.connectingEndpoint = v }
 
     /** 画布：所有块贴在这上面，由它承当前画面。 */
     private var canvasBitmap: Bitmap? = null
@@ -461,209 +535,10 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      */
     private fun screenConnectionKey(endpoint: String): String = connectionKey(endpoint, pin, token)
 
-    /**
-     * 尝试连接。
-     *
-     * ⚠️ **每个属性 setter 都要调它**（host/port/pin/deviceId/token），
-     * 不能只在 `pin` 那一支调。
-     *
-     * 这里踩过坑：原来只有 `pin` 触发，于是当 Kuikly 把属性**按别的顺序**传下来
-     * （比如 pin 先到、host 还没到），这一次调用会因 host 为空**早退**，
-     * 而之后再也没人叫它 —— 表现成"已连接但终端一直空白"，
-     * 且Server服务端那边**一条 /term 日志都没有**（实测）。
-     *
-     * 每个分支都调一遍，顺序就无所谓了；[maybeConnect] 自己是幂等的。
-     */
-    private fun maybeConnect() {
-        if (host.isBlank()) return
-        // 凭据：**连接码或设备令牌，有一个就行**。
-        // 早先写的是 `pin.isBlank() → return`——那是只有连接码的年代。
-        // 现在配对过的机器重连时 PIN 是空的、靠令牌认证，这条判断会让
-        // 终端**永远连不上**（实测踩到：一直显示"终端已断开"）。
-        if (pin.isBlank() && token.isBlank()) return
-        val endpoint = "$host:$port"
-        val key = screenConnectionKey(endpoint)
-        android.util.Log.d(TAG, "要连：$endpoint（pin空=${pin.isBlank()} token空=${token.isBlank()})" +
-            if (key != connectedEndpoint) "（凭据变了 → 重连）" else "")
-        // 已经连上、或**正在连**同一个地址**且凭据也一样**，都不该再发起——
-        // Kuikly 的 attr{} 会随响应式字段变化反复重跑，每次都设一遍这几个 prop。
-        // 少了"正在连"这一条，一次连接还没落地就会再开第二条，
-        // 旧的那条没人关 → Server服务端看到 attach/detach 反复抖（实测 12 条）。
-        if (key == connectedEndpoint && (connected || connectingEndpoint == key)) return
-        if (connected || connectedEndpoint.isNotEmpty()) reconnect(endpoint) else connect(endpoint, key)
-    }
 
-    /** 切设备 / 换凭据：断开旧的，连新的。 */
-    /**
-     * 画面看门狗：**新帧迟到超过 [STALL_MS]** ⇒ 提示一句人话 ✓ + 自动重连 ✓。
-     *
-     * ⚠️ **只在"自以为连着"时才开火** ✓ —— 正常断开/重连由 socket 那条路管 ✓，不在这里插一脚 ✗。
-     */
-    private fun startWatchdog() {
-        if (watchdogStarted) return
-        watchdogStarted = true
-        postDelayed(object : Runnable {
-            override fun run() {
-                val ep = connectedEndpoint
-                val now = System.currentTimeMillis()
-                if (connected && ep.isNotEmpty() && lastFrameAtMs > 0 && now - lastFrameAtMs > STALL_MS) {
-                    lastFrameAtMs = now      // 先推到当下，避免每 2 秒重复开火 ✓
-                    stalledNotified = true
-                    notifyStatus("画面卡住了，正在重连…")
-                    reconnect(ep)
-                }
-                postDelayed(this, TICK_MS)
-            }
-        }, TICK_MS)
-    }
 
-    /**
-     * 把一条屏幕 socket 连它的 client 一起关掉。
-     *
-     * ⚠️⚠️ **必须用一个【独立的、不会被取消的】scope** ✗✓（2026-09-27 修，实测踩到 ✓）：
-     *
-     * `WebSocketSession.close()` 是**挂起函数** ⇒ 只能 `launch` ✓；但**不能**借用
-     * `scope` / `myScope` ✗ —— 那两个都可能在关闭之前就被取消（卸载时 `scope.cancel()` ✓、
-     * 看门狗重连 ✓）⇒ 那样 `launch` 的 body **根本不会跑** ⇒ **旧 socket 没人关** ✗。
-     *
-     * 后果实测（2026-09-27 ✓）：一次开「屏幕」出现**两条** `/screen attach`，
-     * 而关掉只有**一条** `/screen detach` ⇒ **净漏一条** ✓；而 daemon 侧
-     * **每个 WS 各起一条采集流**（`Main.kt:1484` ✓）⇒ 漏掉的那条**继续采、继续发** ✗
-     *（每次截屏 85~130ms ≈ 半个 CPU 核 ✓ —— 而这正是"省电就靠它"要防的事 ✗）。
-     */
-    private fun closeScreenSocketQuietly(
-        old: DefaultClientWebSocketSession?,
-        oldClient: HttpClient?,
-    ) {
-        runCatching { oldClient?.close() }      // `HttpClient.close()` 不是挂起函数 ✓
-        if (old == null) return
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            runCatching { old.close() }
-        }
-    }
 
-    private fun reconnect(endpoint: String) {
-        connectingEndpoint = null
-        val old = socket
-        val oldClient = client
-        socket = null
-        client = null
-        connected = false
-        canvasValid = false
-        canvasBitmap = null
-        // ⚠️ **不能借 `scope` 来关** ✗（2026-09-27 修【第二处】漏 ✓）：
-        // 它可能已经被取消过（上一次卸载 ✓ / 看门狗 ✓）⇒ `launch` 的 body
-        // **根本不会跑** ⇒ 旧 socket 没人关 ✗
-        //（实测：一次开视图出现**两条** `attach`，而关掉只有**一条** `detach` ✓）。
-        closeScreenSocketQuietly(old, oldClient)
-        postInvalidate()
-        connect(endpoint, screenConnectionKey(endpoint))
-    }
 
-    private fun connect(endpoint: String, key: String) {
-        val myGen = ++gen          // ⚠️ 领号 ⇒ launch 回来要核对（见 [gen] 的注释 ✓）
-        connectedEndpoint = key
-        startWatchdog()
-        connectingEndpoint = key
-        connected = true
-        val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        scope = s
-        myScope = s
-        s.launch {
-            try {
-                val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
-                if (myGen != gen) {            // 过期了 ⇒ 自己收拾，别占着 daemon 那条流 ✗
-                    runCatching { http.close() }
-                    return@launch
-                }
-                client = http
-                val ws = http.webSocketSession(
-                    "ws://$host:$port/screen?pin=$pin&caps=jpeg&maxWidth=$maxWidth&maxFps=$maxFps&q=$quality" +
-                        "&deviceId=${java.net.URLEncoder.encode(deviceId, "UTF-8")}" +
-                        "&token=${java.net.URLEncoder.encode(token, "UTF-8")}",
-                )
-                if (myGen != gen) {            // 期间又连过一次 ⇒ 这条是废的，关掉 ✓
-                    runCatching { ws.close() }
-                    runCatching { http.close() }
-                    return@launch
-                }
-                socket = ws
-                // ⚠️ **新连接 ⇒ "见过帧"归零** ✓（2026-09-29 ✓）：不归零的话，重连之后
-                // 共享侧会以为"画面已经有了" ✗ ⇒ 那块「画面还没来」永远不出现 ✓（等于白加 ✗）。
-                frameSeen = false
-                // ⚠️ **走共有层的词表** ✗✓（2026-09-30 改 ✓）—— 文案与原来**一字不差** ✓，
-                //   但从此和 iOS 是**同一个函数**产出的 ✓（原来两端各写一份，然后漂移了 ✗）。
-                notifyStatus(dev.aircontrol.app.view.ScreenStatusText.channelConnected(host, port))
-                // ⭐ **主动要一次能力状态**（2026-09-26 加 ✓）：Server服务端在 attach 时就推过一帧 ✓，
-                // 但它常常【早于本循环就绪】⇒ 丢了 ✗ ⇒ `canClick` 恒 false
-                // ⇒ `onTouchEvent` 第一道门 `if (!canClick) return false` 把每次触摸都吞掉 ✓
-                //（表现：点了没反应、日志一个字都没有 ✓）。
-                // ⇒ 这里补要一次，Server服务端会再推一帧 ✓（见 `Main.kt` 里 `"state?"` 那一支 ✓）。
-                // ⚠️ **必须【晚一点】发**（2026-09-26 修 ✓）：Server服务端是毫秒级回复 ✓，
-// 若在这里直接发，回复会【早于下面的 `for (frame in ws.incoming)` 开始】到达 ✗ ⇒ 照样没人接 ✓
-//（实测：Server服务端打了两次「推状态帧」✓，App 仍一条「能力」都没有 ✗ ⇒ 就是"要得太早"✓）。
-// ⇒ 挪进一个协程、延迟 300ms ⇒ 那时循环已经在消费了 ✓。
-// ⭐ **这条往返【留着】，不是补丁残留**（2026-09-26 决定 ✓）：
-// 后来的排查证明：能力帧【本来就会到达】✓ —— 我之前判它"没到"✗，是因为 logcat 标签写错 ✓。
-// 但它仍然值得留 ✓：Server服务端在 attach 那一刻推状态 ✓，若Client客户端读循环恰好晚一步，
-// 帧就丢了 ✗（`SharedFlow` 无 replay ✓）⇒ 这一条"Client客户端主动来要"把那种时序不确定性【彻底消掉】✓，
-// 代价只是一条几十字节的请求 ✓ ⇒ **用确定性换一点点流量，值** ✓。
-launch {
-                kotlinx.coroutines.delay(300)
-                runCatching { ws.send(Frame.Text("""{"type":"state?"}""")) }
-}
-                for (frame in ws.incoming) {
-                    if (frame is Frame.Binary) {
-                        if (stalledNotified) {
-                            // 画面回来了 ⇒ 把那句"卡住了"撤掉 ✓（发空字符串 ⇒ app 侧那行 vif 自动隐藏 ✓）。
-                            stalledNotified = false
-                            notifyStatus("")
-                        }
-                        lastFrameAtMs = System.currentTimeMillis()   // 看门狗的"还活着"信号 ✓
-                        // ⭐ **本连接的第一帧 ⇒ 告诉共享侧一声** ✓✓（2026-09-29 加 ✓）：
-                        // 共享侧那块「画面还没来」就靠这条信号自己消失 ✓（见 `AirScreenEvent.FRAME_ARRIVED` ✓）。
-                        // ⚠️ 只在**第一次**发 ✓（每帧都发就是白刷事件通道 ✓）：判据是 `!frameSeen` ✓。
-                        if (!frameSeen) {
-                            frameSeen = true
-                            notifyStatus(dev.aircontrol.app.view.AirScreenEvent.FRAME_ARRIVED)
-                        }
-                        val bytes = frame.readBytes()
-                        // Bitmap 与 View 都不是线程安全的；解码贴图与绘制都在主线程串行
-                        withContext(Dispatchers.Main) {
-                            compose(bytes)
-                            invalidate()
-                        }
-                    } else if (frame is Frame.Text) {
-                        // 控制报文（目前只有「能不能点」那条）——**在后台线程处理**，
-                        // 它要回调进 Kuikly，而主线程碰 Kuikly 必崩（见线程纪律那篇）。
-                        handleControl(frame.readText())
-                    }
-                }
-                notifyStatus("屏幕已断开")
-            } catch (e: Exception) {
-                notifyStatus("屏幕连接失败：${e.message}")
-            } finally {
-                // ⚠️⚠️ **必须把"我以为还连着"清掉** ✓✓（2026-09-26 加 ✓）——
-                // 这里原来**连 `finally` 都没有** ✗：`connected` 一开始就乐观地设成 true ✓，
-                // 于是第一次失败之后 **每一次 `maybeConnect()` 都命中"已连接"直接早退** ✗
-                // → 屏幕页**永远**不会再 attach（真机实测：Server服务端一条 `/screen` 都没有 ✓）。
-                if (myScope !== s) {
-                    // 视图已销毁或已经换过一条连接 —— 那种情况下状态归新的那条管，别乱清
-                } else {
-                    val wanted = screenConnectionKey(endpoint)
-                    connected = false
-                    connectedEndpoint = ""
-                    connectingEndpoint = null
-                    socket = null
-                    // 连接期间凭据变了（典型：永久码首连 → /ws 点头后发来设备令牌）→ 立刻重试 ✓
-                    if (wanted != key) {
-                        android.util.Log.d(TAG, "这次用的凭据已过期（token 到了）→ 立刻重连")
-                        maybeConnect()
-                    }
-                }
-            }
-        }
-    }
 
     // ---- 贴块 ----
 
@@ -1293,6 +1168,15 @@ launch {
             maybeConnect()
         }
     }
+
+    /** 屏幕那条连接 ✓✓（2026-10-05 从本文件搬进 `ScreenConnection` ✓）。
+     *  20 个字段改成委托属性 ⇒ 本文件原有引用一处不改 ✓；5 个方法留一行转发 ⇒ 调用点也不改 ✓。 */
+
+    private fun maybeConnect() = conn.maybeConnect()
+    private fun closeScreenSocketQuietly(old: DefaultClientWebSocketSession?, oldClient: HttpClient?) =
+        conn.closeScreenSocketQuietly(old, oldClient)
+    private fun reconnect(endpoint: String) = conn.reconnect(endpoint)
+    private fun connect(endpoint: String, key: String) = conn.connect(endpoint, key)
 }
 
 /**
