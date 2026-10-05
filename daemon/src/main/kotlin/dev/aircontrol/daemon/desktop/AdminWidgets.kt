@@ -95,7 +95,7 @@ internal fun buildSouthHint(root: java.awt.Container) {
 // 它是【零捕获】的局部函数（只用自己的参数 + 全限定名）⇒ 搬出来调用点一个字不用改。
 
 /** 复制到剪贴板 ✓（失败不吭声也别崩 ✗ —— 复制不了总比窗口崩了强 ✓）。 */
-fun copyToClipboard(text: String, button: JButton) {
+internal fun copyToClipboard(text: String, button: JButton) {
     val ok = runCatching {
         java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(
             java.awt.datatransfer.StringSelection(text), null,
@@ -120,7 +120,7 @@ fun copyToClipboard(text: String, button: JButton) {
  * ⚠️ 所以**别把它用在普通按钮上** ✗：绕开系统样式是有代价的（hover/按下态本来由系统画 ✓），
  * 只在这两处"缺权限"的号召性按钮上用 ✓。
  */
-fun dangerButton(text: String, onClick: () -> Unit): JButton = JButton(text).apply {
+internal fun dangerButton(text: String, onClick: () -> Unit): JButton = JButton(text).apply {
     ui = javax.swing.plaf.basic.BasicButtonUI()
     background = java.awt.Color(0xD9, 0x36, 0x36)
     foreground = java.awt.Color.WHITE
