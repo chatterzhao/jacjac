@@ -193,7 +193,9 @@ def plan_split(path, fn_name, out=print):
     outer = {}
     for i in range(b+1, e):
         if C[i].strip() and (len(L[i]) - len(L[i].lstrip())) == ind + 4:
-            m2 = re.match(r'(?:val|var) (\w+)', L[i].lstrip())
+            # ★ 局部声明也要认【修饰符】—— `lateinit var x` 曾被漏掉（第 5 个漏洞）
+            m2 = re.match(r'(?:(?:lateinit|private|internal|const|@\w+)\s+)*(?:val|var) (\w+)',
+                          L[i].lstrip())
             if m2: outer[m2.group(1)] = i
     out("   局部声明：{} 个".format(len(outer)))
 
