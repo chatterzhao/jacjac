@@ -151,9 +151,14 @@ internal fun ConsoleCtx.decideApproval(allow: Boolean) {
 }
 
 internal fun ConsoleCtx.liveNoteOf(entry: ConnEntry): String =
-    devices.firstOrNull { it.device.id == entry.key }
-        ?.takeIf { it.state == SessionState.RECONNECTING }
-        ?.status.orEmpty()
+    // 过一道 [friendlyLiveNote] —— 上游 `AirSession` 那句里带的是**原始异常** ✓
+    // （`连接断开（Connection refused），重连中（第 6 次）…`）✗ ⇒ 不翻的话
+    // 连接历史那一行会当场漏出英文 ✓（用户实测报的就是这个 ✓）。
+    friendlyLiveNote(
+        devices.firstOrNull { it.device.id == entry.key }
+            ?.takeIf { it.state == SessionState.RECONNECTING }
+            ?.status.orEmpty(),
+    )
 
 internal fun ConsoleCtx.keyRowVisible(): Boolean =
     (connected && showsTerminal() && !showsTranscript()) || screenCanClick

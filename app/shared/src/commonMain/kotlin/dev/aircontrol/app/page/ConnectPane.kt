@@ -36,6 +36,120 @@ import dev.aircontrol.app.view.StatusDot
 
 
 
+/**
+ * 同一条错误的**短版** ✓（**纯函数** ✓，有单测 ✓）—— 给**一行塞不下长句**的地方用 ✓。
+ *
+ * ## 为什么需要它 ✗✓（2026-10-05 加 ✓，**用户实测报的** ✓✓）
+ *
+ * 用户原话 ✓：
+ * > 「服务端进程没有了，client 客户端连接应该正确显示问题是**服务端不可达** ✓。
+ * >   网络或服务进程没有运行 ✓。」
+ *
+ * 实测（OPPO PKA110，抽屉里）看到的是 —— **原始的英文异常** ✗：
+ * ```
+ *   ● 127.0.0.1   Connection refused      ← 用户读不出"服务端没在跑"这层意思
+ * ```
+ * 而 [friendlyConnectError] **早就把它翻成人话了** ✓ —— 只是**太长** ✗
+ * （「那台机器应答了，但「这个端口上没有程序在听」。」20 多字 ✓）。
+ * ⇒ 抽屉那一行是 `[圆点][名字][状态]` 的紧凑布局 ✓，塞不下 ✓ ⇒ **另给一句短的** ✓。
+ *
+ * ⚠️ **两边说的是同一件事** ✗✓ —— 长版改了，这里要跟着看 ✓
+ * （和 `connRowSubtitle` 那条"两处必须一致"是同一条规矩 ✓）。
+ */
+internal fun friendlyConnectErrorShort(raw: String): String = when {
+    raw.isBlank() -> "还没连上"
+    raw.contains("E_CERT_CHANGED") -> "证书变了"
+    // ★ 用户点名的就是这一条 ✓：**服务端不可达** /
+    //   "网络或服务进程没有运行" ✓ —— 而 `Connection refused` 的确切含义是
+    //   **机器在、网络通、那个端口上没人听** ✓ ⇒ 就该说"服务端没在跑" ✓
+    //   （和长版那条"最可能：Server服务端没在那台机器上跑"同一个结论 ✓）。
+    raw.contains("Connection refused", true) || raw.contains("ECONNREFUSED", true) ->
+        "服务端没在跑"
+    raw.contains("timeout", true) || raw.contains("timed out", true) -> "网络超时"
+    raw.contains("No route to host", true) || raw.contains("Network is unreachable", true) ->
+        "网络不可达"
+    raw.contains("UnknownHost", true) || raw.contains("Unable to resolve host", true) ->
+        "地址解析不了"
+    raw.contains("prematurely closed", true) ||
+        raw.contains("Failed to parse HTTP response", true) ||
+        raw.contains("auth failed", true) || raw.contains("E_AUTH") -> "连接码不对"
+    // 这句要短 —— 第一版写的是「等Server服务端同意」（12 字），
+    // 我自己的长度测试当场把它抓出来了。说「还没被同意」就够，而且不占地方。
+    raw.contains("E_NOT_TRUSTED") || raw.contains("没有确认") || raw.contains("已被拒绝") ->
+        "还没被同意"
+    raw.contains("尝试太频繁") || raw.contains("E_THROTTLED") -> "试得太频繁"
+    raw.contains("过旧") || raw.contains("E_CLIENT_TOO_OLD") -> "App 版本过旧"
+    raw.contains("E_CERT") -> "证书不对"
+    raw.contains("E_PROTOCOL") -> "协议版本不匹配"
+    // ⚠️ 兜底**不许把英文原文糊上去** ✗✓（本仓那条"界面要说人话"✓）——
+    //   原文归「连接诊断」✓，这里只说"没连上" ✓（抽屉这一行**没有位置**放技术细节 ✗）。
+    else -> "没连上"
+}
+
+/**
+ * 把 `AirSession` 那句里的**原始异常**换成短人话 ✓（**纯函数** ✓，有单测 ✓）。
+ *
+ * ## 为什么要有它 ✗✓（2026-10-05 加 ✓，**用户实测报的** ✓✓）
+ *
+ * 上游（`AirSession`）给的是这个形状 ✓：
+ * ```
+ *   连接断开（Connection refused），重连中（第 6 次）…
+ * ```
+ * 而这一整句会被**原样**摆到连接历史那一行上 ✓ ⇒ 用户看到**半句中文 + 半句英文异常** ✗
+ * —— 用户原话 ✓：「服务端进程没有了，client 客户端连接应该正确显示问题是
+ *   **服务端不可达** ✓。网络或服务进程没有运行 ✓。」
+ *
+ * ⚠️ **只换括号里那一段** ✗✓ —— 外面的「连接断开」「重连中（第 N 次）」是**人话** ✓，
+ *   而且 `retryCountPart` 还靠那个逗号切分 ✓（整句换掉会把它的判据弄坏 ✗）。
+ *
+ * ⚠️ **认不出来就原样返回** ✓（宁可留着原文，也别把话吞掉 ✗ ——
+ *   同 `retryCountPart` 那条"剥不出来就原样返回" ✓）。
+ */
+internal fun friendlyLiveNote(raw: String): String {
+    if (raw.isBlank()) return raw
+    // ── 形状②：`连接失败：<原始异常> ÷ 重试中（第 N 次 · 已试 X）…` ──────────────
+    //
+    // ⚠️⚠️ **上游有【两条】路** ✗✓（2026-10-05 用"加临时标记再装机"的笨办法定死的 ✓）：
+    //   · `AirSession.kt:747` ⇒ `连接断开（<原因>），重连中（…）…`   ← 形状①✓
+    //   · `AirSession.kt:376+389` ⇒ `连接失败：<原因> ÷ 重试中（…）…` ← **形状②** ✗
+    // 我第一版只认形状①✗ ⇒ 真机上主页那一行**照样漏英文** ✓
+    // （我一度以为是包旧了 ✗ —— 给两个 row 各加一个 `ZZZ` 标记、装机一看**都没出现** ✓
+    //   ⇒ 才定位到是 `connRowSubtitle` 吃的 `liveNote` ✓。**猜三次不如打一个标记** ✓。）
+    val colon = raw.indexOf('\uFF1A')          // ：
+    val div = raw.indexOf(" \u00F7 ")          // " ÷ "
+    if (colon >= 0 && div > colon + 1) {
+        val reason = raw.substring(colon + 1, div).trim()
+        // 同一个判据：**只有含拉丁字母的才当原始异常** ✓（纯中文那是上游写的人话 ✓）
+        if (reason.any { it in 'a'..'z' || it in 'A'..'Z' }) {
+            return raw.substring(0, colon + 1) + friendlyConnectErrorShort(reason) + raw.substring(div)
+        }
+        return raw
+    }
+    // 原因在【第一个】括号里 ✓（`连接断开（<原因>），重连中（第 N 次）…`）
+    val open = raw.indexOf('\uFF08')          // （
+    val close = raw.indexOf('\uFF09')         // ）
+    if (open < 0 || close <= open + 1) return raw
+    // ⚠️⚠️ **只有【逗号之前】那对括号里才是原因** ✗✓（2026-10-05，**我自己的测试抓出来的** ✓）
+    //
+    // 形状是 `连接断开（<原因>），重连中（第 N 次）…` ✓ —— 有**两对**括号 ✗：
+    //   · 第一对（逗号前）＝ 原因 ✓ ⇒ 要翻 ✓
+    //   · 第二对（逗号后）＝ 「重连中（第 N 次）」✗ ⇒ **千万别动** ✗
+    // 我第一版没这道判据 ✓ ⇒ 输入 `连接断开，重连中（第 3 次）…`（**没有原因那对**）
+    // 时会把「第 3 次」换成「没连上」✗✓ ⇒ 成了 `连接断开，重连中（没连上）…` ✗。
+    // 判据：**括号必须出现在逗号前面** ✓。
+    val comma = raw.indexOfFirst { it == ',' || it == '\uFF0C' }
+    if (comma >= 0 && comma < open) return raw
+    val reason = raw.substring(open + 1, close)
+    // 已经是人话 ⇒ 一个字都不动 ✓（第二个被测试抓出来的坑：`连接断开（连接码不对）…`
+    // 本来好好的，被我那句兜底 `else -> 没连上` 改坏了 ✗）。
+    // 判据：**原始异常一定含拉丁字母** ✓（`Connection refused` / `timeout` / `E_AUTH`…）；
+    // 纯中文的那是上游自己写的人话 ✓ ⇒ 不归我们翻 ✓。
+    if (reason.none { it in 'a'..'z' || it in 'A'..'Z' }) return raw
+    val friendly = friendlyConnectErrorShort(reason)
+    if (friendly == reason) return raw        // 没翻动 ⇒ 别动它 ✓
+    return raw.substring(0, open + 1) + friendly + raw.substring(close)
+}
+
 internal fun friendlyConnectError(raw: String): String = when {
     // ⚠️ **必须排在"连接被掐断"那条前面。**
     //

@@ -213,7 +213,28 @@ internal fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCt
                 flex(1f)
             }
         }
-        Text { attr { text(device.status); fontSize(10f); color(Ds.Color2.textFaint) } }
+        // ⚠️⚠️ **未连上时要把错误翻成人话** ✗✓（2026-10-05 改 ✓✓，**用户实测报的** ✓）
+        //
+        // 原来这里直接是 `text(device.status)` ✗ ⇒ 抽屉里显示的是**原始英文异常** ✓：
+        // ```
+        //   ● 127.0.0.1   Connection refused      ← 用户读不出"服务端没在跑"
+        // ```
+        // 用户原话 ✓：「服务端进程没有了，client 客户端连接应该正确显示问题是
+        //   **服务端不可达** ✓。网络或服务进程没有运行 ✓。」
+        //
+        // ⇒ 未连上走 [friendlyConnectErrorShort] ✓（**短版** —— 这一行是一行紧凑布局，
+        //   长版那 20 多字塞不下 ✓）；**已连上就照原样** ✓（那时 `status` 是人话，
+        //   而且它是唯一带地址/端口那句话 ✓ —— 翻了反而丢信息 ✗）。
+        Text {
+            attr {
+                text(
+                    if (device.state == SessionState.READY) device.status
+                    else friendlyConnectErrorShort(device.status),
+                )
+                fontSize(10f)
+                color(Ds.Color2.textFaint)
+            }
+        }
         // ⭐⭐ **「控制」挂在【已连接那一行】的右侧** ✓✓（2026-09-29 按用户要求加 ✓）。
         //
         // 用户原话：「**控制按钮放在了抽屉页面底部这不对，应该是连接列表，当连上的，
