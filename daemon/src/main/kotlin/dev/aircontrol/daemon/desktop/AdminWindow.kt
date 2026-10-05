@@ -238,7 +238,7 @@ object AdminWindow {
     internal var sessionPanelRef: SessionPanel? = null
     private fun build(home: Path, requestedPort: Int?) {
         // ⚠️ 两个参数也记进字段 —— 嵌套函数要用它们（见上面那段字段注释）
-        createWindowShell()
+        createWindowShell(home, requestedPort)
 
         // ⚠️⚠️ **顶部状态拆成两行** ✓✓（2026-09-25 改，用户原话 ✓：
         // "Server服务端顶部状态，那张第一行看着**乱了** ✓，运行中、pid、端口、版本、运行时间 ✓

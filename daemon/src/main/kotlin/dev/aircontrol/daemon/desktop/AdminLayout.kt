@@ -424,7 +424,11 @@ internal fun AdminWindow.installCloseHandlers() {
 }
 
 /** 窗口骨架：接住两个参数、建 JFrame、建那个整页滚动面板 root。 */
-internal fun AdminWindow.createWindowShell() {
+// ⚠️ 它【必须】收这两个参数，不能读同名字段 ✗✓（2026-10-05 被一个真 bug 逼出来）：
+//   搬成成员函数之后，裸名 `home` 解析到的是【字段】而不是 build() 的参数 ⇒
+//   `this.home = home` 变成【把未初始化的字段赋给自己】⇒
+//   真机症状：`lateinit property home has not been initialized`，窗口根本打不开。
+internal fun AdminWindow.createWindowShell(home: java.nio.file.Path, requestedPort: Int?) {
     this.home = home
     this.requestedPort = requestedPort
     frame = JFrame(WINDOW_TITLE)
