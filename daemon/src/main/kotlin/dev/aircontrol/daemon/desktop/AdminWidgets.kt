@@ -148,3 +148,96 @@ internal fun openSettings(frame: JFrame, url: String?) {
     runCatching { ProcessBuilder("/usr/bin/open", url).start() }
         .onFailure { Dialogs.message(frame, "打不开设置页：${it.message}") }
 }
+
+// ⚠️ 从 `AdminWindow.build()` 里搬出来的（2026-10-05）。
+// 它是【叶子】局部函数。捕获两个【只读】的（frame、home ⇒ 当参数传），
+// 而它写的那个 AdminWindow.approvalDialogUp 已经提升成 AdminWindow 的字段。
+
+/// 有待批的连接请求就弹一个**显眼的模态框** ✓（本窗口能到前台 ✓）。
+///
+/// ⚠️ **四个细节** ✗✓（第 4 条是 2026-10-03 加的 ✓）：
+/// · **看得见** ✓ —— 它一出现就摆在最前 ✓，用户不会以为"没什么事" ✓；
+/// · **"关掉框" = 拒绝** ✗✓ —— "没看见"绝不能被当成"同意" ✓（与 `PairingGate` 那边同一条规矩 ✓）；
+///   ⚠️ 2026-10-03 ✓：这个框**改成非模态**了 ✓（为了能被外面收掉 ✓，见第 4 条 ✓）⇒
+///   "关掉框"现在落在 **`PairingGate` 那 60 秒超时**上 ✓：不点 ⇒ 超时 ⇒ 拒绝 ✓ ——
+///   **语义没变**（没看见 ≠ 同意 ✓），只是不再当场写 `n` ✓；
+/// · **答完把标记删掉** ✓ —— 否则 `refresh` 每 1.2 秒会再弹一次 ✓，用户会被框淹掉 ✓；
+/// · **决定从别的路来了 ⇒ 框自己收掉** ✓✓（用户点名 ✓）：
+///   `<home>/approve` 出现（而**不是**这个框写的 ✓）或 pending 标记消失 ⇒ 一个独立线程
+///   `dispose()` 它 ✓；⚠️ 那个线程**只**在"用户真点了"时才写 `approve` ✓
+///   （被别人答过 ⇒ **什么都不写** ✓，免得用一个"没点"的结果盖掉那个真决定 ✓）。
+///   ⚠️⚠️ **绝不能在 EDT 上等** ✗✓ —— 第一版用 `clicked.await()` 等用户点 ✓，
+///   而这个函数是**同步** `refresh()` 调的 ✓ ⇒ 界面线程停止呼吸 ⇒ **框弹出来一片空白** ✓
+///   （真机截图两次都是空白 ✓）。现在"**弹完立刻返回**" ✓，等与收尾全在那个线程里 ✓。
+internal fun checkPendingApproval(frame: JFrame, home: java.nio.file.Path) {
+    if (AdminWindow.approvalDialogUp) return
+    val homeDir = home
+    val f = homeDir.resolve("pending-approval")
+    if (!java.nio.file.Files.exists(f)) return
+    val parts = runCatching {
+        java.nio.file.Files.readString(f).trim().split("\t")
+    }.getOrNull() ?: return
+    AdminWindow.approvalDialogUp = true
+    val who = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "一台设备"
+        val source = parts.getOrNull(1).orEmpty()
+        // 先说清楚"这是谁、从哪来" ✓ —— 盲批等于把电脑交出去 ✓
+        val msg = "设备「" + who + "」想接进来" + (if (source.isNotBlank()) "（来自 " + source + "）" else "") + "。\n\n" +
+            "就是你现在正在连的那台吗？是的话点「同意连接」。\n" +
+            "不认识它就点「拒绝连接」—— 不理它，约 1 分钟后自动拒绝。"
+        // ⚠️⚠️ **按钮文字要说人话** ✗✓（2026-10-03 用户点名改 ✓）：
+        //   原来用的是 `YES_NO_OPTION` ✗ ⇒ 系统给的是「**是(Y)**」「**否(N)**」✓ ——
+        //   而正文里写的是"点「同意连接」"✗ ⇒ **框上的字和正文对不上** ✓。
+        //   ⚠️ 这不只是难看 ✗：这一下问的是「**要不要把这台电脑交出去**」✓，
+        //   按钮必须**自解释** ✓ —— "是/否"得回读正文才知道同意的是什么 ✓。
+        // ⚠️ 而且**默认焦点放在「拒绝连接」** ✗✓：这是安全的那一边 ✓ ——
+        //   回车 / 误触**不会**把电脑放出去 ✓（原来默认落在 YES ✗，那正好相反 ✓）。
+        val options = arrayOf<Any>("同意连接", "拒绝连接")
+        // ⚠️⚠️ **非模态——但【绝不在 EDT 上等】** ✗✓（2026-10-03 第三次做 ✓）
+        //
+        // 第一版我写了 `clicked.await()` 等用户点 ✗ —— 这段代码跑在 **EDT（界面线程）** 上
+        // （`checkPendingApproval()` 被**同步的** `refresh()` 调 ✓，见本文件 :1515 ✓）
+        // ⇒ 把界面线程堵死 ⇒ **弹出来一片空白** ✓（真机截图两次都是空白 ✓）。
+        // ⇒ 这一次：**弹完立刻返回** ✓；等答复、收尾全交给下面那个线程 ✓。
+        val pane = javax.swing.JOptionPane(
+            msg,
+            javax.swing.JOptionPane.WARNING_MESSAGE,
+            javax.swing.JOptionPane.YES_NO_OPTION,     // 仍是二选一 ✓，只是按钮文字自己给 ✓
+            null,                                      // 图标用系统默认 ✓
+            options,
+            options[1],                                // ★ 默认 = 「拒绝连接」✓
+        )
+        val dialog = pane.createDialog(frame, "有设备想接进来")
+        dialog.isModal = false                         // ★ 非模态 ⇒ 外面收得掉 ✓
+        dialog.isAlwaysOnTop = true
+        dialog.isVisible = true                        // ← **立刻返回** ✓（EDT 不堵 ✓）
+
+        // ★ 用户 2026-10-03 点名："决定从别的路来了 ⇒ 框要自己收掉" ✓
+        Thread {
+            val unset = javax.swing.JOptionPane.UNINITIALIZED_VALUE
+            while (dialog.isDisplayable && pane.value == unset) {
+                val answeredElsewhere =
+                    java.nio.file.Files.exists(homeDir.resolve("approve")) ||
+                        !java.nio.file.Files.exists(f)
+                if (answeredElsewhere) {
+                    javax.swing.SwingUtilities.invokeLater { dialog.dispose() }
+                    break
+                }
+                runCatching { Thread.sleep(200) }
+            }
+            // ⚠️ **只有"用户真点了"才写 `approve`** ✗✓（被别人答过就什么都不写 ✓）
+            val v = pane.value
+            if (v == options[0] || v == options[1]) {
+                runCatching { dialog.dispose() }
+                runCatching {
+                    java.nio.file.Files.write(
+                        homeDir.resolve("approve"),
+                        (if (v == options[0]) "y" else "n").toByteArray(),
+                    )
+                }
+            }
+            // 答完把标记删掉 ✓（否则 `refresh` 每 1.2 秒会再弹一次 ✓），并放开门闩 ✓
+            runCatching { java.nio.file.Files.deleteIfExists(f) }
+            AdminWindow.approvalDialogUp = false
+        }.apply { isDaemon = true; name = "pair-answer" }.start()
+
+}
