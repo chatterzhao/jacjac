@@ -251,10 +251,41 @@ Step 3  按概念把成员搬到别的文件：
 Step 4  剩下的 build() 应该只剩"搭界面"那部分（约 740 行），再按 UI 区块分。
 ```
 
-### 8.5 Step 1 的真实代价（要先想清楚）
+### 8.5 Step 1 的量：谁必须提升，谁可以不动（★ 已量，2026-10-05）
 
-53 个字段里，**能不动就不动**：只提升「被那 8 个函数捕获的」那部分 ——
-其余（纯局部、用完就扔的）留在 `build()` 里。
-⇒ **所以 Step 1 的第一件事不是改代码，是先把"谁被谁捕获"量出来。**
-（`survey-kotlin.py` 的「逃出的局部」那一列能直接给这个数：现在是 `closeFile,frame,options,rec` 四个，
-但那只是"逃到 build 之外"的；**要的是"逃到那 8 个嵌套函数里"的** —— 得再写一条量法。）
+**先量再动** —— 量完发现要动的比想象中少：
+
+```
+build() 的局部声明        42 个（注意：不是 53 —— 那个数把 11 个嵌套 fun 也数进去了）
+嵌套的局部函数            11 个，合计 725 行（= build() 的一半）
+★ 必须提升成字段的        28 个
+★ 可以留在 build() 里的   14 个：closeFile codePanel devicePanel dirBtn logPanel
+                                mid natural pageScroll root sessionPanelRef
+                                statePanel stateRow top usable
+```
+
+**每个嵌套函数捕获了几个**（这个分布决定了搬家好不好搬）：
+
+| 函数 | 行数 | 捕获 |
+|---|---|---|
+| `renderCard` | 330 | 12 |
+| `refresh` | 88 | 10 |
+| `applyCodeState` | 18 | 8 |
+| `pushCode` | 24 | 4 |
+| `pullCodeState` | 29 | 3 |
+| `checkPendingApproval` | 72 | 2 |
+| `capsRow` | 53 | 2 |
+| `renderCaps` | 80 | 1 |
+| `openSettings` | 8 | 1 |
+| ★ `dangerButton` | 12 | **0** |
+| ★ `copyToClipboard` | 11 | **0** |
+
+⇒ ★ **最后两个捕获 0 个 ⇒ 可以【立刻】搬走，不用等 Step 1。**
+   先搬它们，是为了**把 Step 3 那条流水线先跑通一遍**（小、风险低、能证明工具链可用）。
+
+⇒ 而 `renderCard` 捕获 12 个 ⇒ 它必须等 Step 1 做完才能动。**捕获数就是"这个函数有多难搬"的度量。**
+
+**⚠️ 一条踩过的坑（记下来免得重踩）**：
+`survey-kotlin.py` 的「逃出的局部」那一列给的是**「逃到 `build()` 之外」**的
+（当时是 `closeFile, frame, options, rec` 四个），**不是「逃到嵌套函数里」的**。
+**这两个数不是一回事** —— 拿前者去做 Step 1 的决定会漏掉 24 个。
