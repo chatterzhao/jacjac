@@ -117,6 +117,7 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.application.install
 import io.ktor.server.application.ApplicationStopped
+import io.ktor.server.engine.ApplicationEngineEnvironment
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.engine.sslConnector
@@ -661,7 +662,46 @@ class DaemonServer(
         // 里的那个 receiver（`ApplicationEngineConfiguration`），而且后者**也没有**
         // `connectors` 属性 —— 写在 `configure` 里必然报 "receiver type mismatch"。
         // 正确形状就是下面这样（用 javap 反编译确认过签名）。
-        val env = applicationEngineEnvironment {
+        val env = ktorEnvironment()
+        val engine = embeddedServer(Netty, env)
+        try {
+            engine.start(wait = wait)
+        } catch (e: Throwable) {
+            // ⚠️ **端口被占是最常见的"第一次就失败"，而原来它抛的是一大段裸栈。**
+            //
+            // 实测（我自己撞的）：8080 已被占用时启动，用户看到的是一整屏
+            // `java.net.BindException: Address already in use` 加 Netty 调用栈 ——
+            // 得自己从里面刨出"端口被占"这一句，然后还得猜该干什么。
+            //
+            // 环境问题最该给人话：**哪个端口、为什么、怎么办**。
+            val bind = generateSequence(e) { it.cause }
+                .filterIsInstance<java.net.BindException>()
+                .firstOrNull()
+            if (bind != null) {
+                System.err.println()
+                System.err.println("[daemon] ❌ 起不来：端口被占了（${bind.message}）")
+                System.err.println("[daemon]    明文端口：$port" + (wssPort?.let { "，加密端口：$it" } ?: ""))
+                System.err.println()
+                System.err.println("[daemon] 两个办法：")
+                System.err.println("[daemon]   ① 换个端口：  --ws-port <别的端口>")
+                System.err.println("[daemon]   ② 看看是谁占着：lsof -nP -iTCP:$port -sTCP:LISTEN")
+                System.err.println("[daemon]      （多半是上一次的Server服务端没关干净 —— 那就把它停掉再来）")
+                System.err.println()
+                kotlin.system.exitProcess(1)
+            }
+            throw e
+        }
+        return engine
+    }
+
+    /**
+     * 搭 Ktor 的 environment：连接器（明文 / 加密）＋ 所有模块和路由。
+     *
+     * 从 `start()` 里搬出来的（2026-10-05）。它只读自己的字段，所以没有参数。
+     * ⚠️ 方法体是**原样**的（含注释）—— 内层缩进恰好一致，一格都没动。
+     */
+    private fun ktorEnvironment(): ApplicationEngineEnvironment {
+        return applicationEngineEnvironment {
             connector {
                 // ⚠️ **必须 `this@DaemonServer.port`**，不能写 `this.port = port`：
                 // lambda 里那个 `port` 两边都解析成 **builder 自己的** 属性（内层遮蔽外层），
@@ -790,35 +830,6 @@ class DaemonServer(
                 }
             }
         }
-        val engine = embeddedServer(Netty, env)
-        try {
-            engine.start(wait = wait)
-        } catch (e: Throwable) {
-            // ⚠️ **端口被占是最常见的"第一次就失败"，而原来它抛的是一大段裸栈。**
-            //
-            // 实测（我自己撞的）：8080 已被占用时启动，用户看到的是一整屏
-            // `java.net.BindException: Address already in use` 加 Netty 调用栈 ——
-            // 得自己从里面刨出"端口被占"这一句，然后还得猜该干什么。
-            //
-            // 环境问题最该给人话：**哪个端口、为什么、怎么办**。
-            val bind = generateSequence(e) { it.cause }
-                .filterIsInstance<java.net.BindException>()
-                .firstOrNull()
-            if (bind != null) {
-                System.err.println()
-                System.err.println("[daemon] ❌ 起不来：端口被占了（${bind.message}）")
-                System.err.println("[daemon]    明文端口：$port" + (wssPort?.let { "，加密端口：$it" } ?: ""))
-                System.err.println()
-                System.err.println("[daemon] 两个办法：")
-                System.err.println("[daemon]   ① 换个端口：  --ws-port <别的端口>")
-                System.err.println("[daemon]   ② 看看是谁占着：lsof -nP -iTCP:$port -sTCP:LISTEN")
-                System.err.println("[daemon]      （多半是上一次的Server服务端没关干净 —— 那就把它停掉再来）")
-                System.err.println()
-                kotlin.system.exitProcess(1)
-            }
-            throw e
-        }
-        return engine
     }
 
     // ---- WS ----
