@@ -351,3 +351,59 @@ val stateRow = JPanel(BorderLayout(8, 0))     ← 没有"体"
 - **最长方法砍掉 57%**（1487 → 646）
 - **5 个新文件**各自有单一主题（卡片渲染／权限区／连接码状态机／刷新循环／控件）
 - 而且**每一步都有判据**：编译 0 错 + `check-all.sh` 全绿 + （搬函数时）逐字核对
+
+---
+
+## 十、判据齐了之后：UI 区域重组要先做「第二批提升」（2026-10-05）
+
+### 10.1 判据已经就绪（`scripts/` 里两个脚本）
+
+```
+bash scripts/dump-admin-window.sh /tmp/before      # 重构前：窗口图 + 整页图 + 每个组件的 bounds
+…重构…
+bash scripts/dump-admin-window.sh /tmp/after
+python3 scripts/compare-admin-dumps.py /tmp/before /tmp/after
+```
+
+两半分级（标定过）：
+- **bounds 零容差** —— 实测同一份代码连跑两次，189 行**逐字节一致**
+- **PNG 比差异率，门限 2%** —— 实测基线噪声 **0.871%**（字体抗锯齿抖动，不是布局变化）
+- 反向自测过：造一处 +1 像素的改动 ⇒ 判「变了」并**指出那一行**；原样 ⇒ 判「没变」
+
+### 10.2 而下一刀之前，要先补一件事
+
+`build()` 里现在还剩 14 个**纯局部**：`closeFile codePanel devicePanel dirBtn logPanel mid
+natural pageScroll root sessionPanelRef statePanel stateRow top usable`。
+
+而"抽一个 UI 区域"要用的正是它们。例：**"把顶部那一排装好"**这一段（L378–L386）：
+
+```kotlin
+listOf(stateRow, stateDetail, codePanel).forEach {
+    it.alignmentX = java.awt.Component.LEFT_ALIGNMENT
+}
+top.add(stateRow)
+top.add(stateDetail)
+top.add(codePanel)
+root.add(top, BorderLayout.NORTH)
+```
+
+它要 `stateRow` / `codePanel` / `top` / `root` —— **四个里两个还是局部** ⇒ 抽不了。
+
+⇒ **所以顺序是：先做「第二批提升」（把这 14 个里被目标区域用到的提升成字段），再抽区域。**
+提升本身零风险（`AdminWindow` 是单例，前面已经证过），而且它一次做完，
+后面每一刀都不用再想这件事。
+
+### 10.3 一个被纠正的错误认知（值得记）
+
+我一直以为「`top` 那块有 54 行」。量出来是 **3 行**：
+
+```kotlin
+val top = JPanel().apply {          // ← 就这三行
+    layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+}
+// 后面 50 行是【注释 ＋ 一串独立语句】在配置它
+```
+
+**工具是对的，我的记忆是错的。** 而这正好说明为什么"按块搬"这条路到头了 ——
+`val X = Foo().apply { … }` 那种**有体的块**已经全搬完，剩下的是**线性语句序列**，
+识别"哪几条属于同一个区域"是设计判断，而**判据现在已经有了**（10.1）。
