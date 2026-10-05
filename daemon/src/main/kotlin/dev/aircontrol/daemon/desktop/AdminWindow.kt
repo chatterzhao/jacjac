@@ -970,16 +970,6 @@ object AdminWindow {
         permRadio.addActionListener { if (permRadio.isSelected) pushCode("switch", "perm") }
         refreshCodeBtn.addActionListener { pushCode("refresh", null) }
 
-        /** 打开某个设置页 ✓ —— **必须走 `/usr/bin/open`** ✓✓（`Desktop.browse` 在 macOS 上会弹
-         *  AppleScript 授权框并静默失效 ✗，这个坑项目踩过 ✓）。 */
-        fun openSettings(url: String?) {
-            if (url.isNullOrBlank()) {
-                Dialogs.message(frame, "Server服务端没给这一页的地址（这个平台可能没有这一页 ✓）")
-                return
-            }
-            runCatching { ProcessBuilder("/usr/bin/open", url).start() }
-                .onFailure { Dialogs.message(frame, "打不开设置页：${it.message}") }
-        }
 
 
         /**
@@ -1033,7 +1023,7 @@ object AdminWindow {
                     isOpaque = false
                     if (!ok) {
                         // 「去开权限」= 打开**这一条**对应的系统设置页 ✓（两条各开各的 ✓，不指错门 ✓）
-                        add(dangerButton("去开权限") { openSettings(url) })
+                        add(dangerButton("去开权限") { openSettings(frame, url) })
                     }
                     // 「重新检测」= 让**服务当场重测一遍** ✓（不是只重读状态文件 ✗ —— 见 [recheckCaps] ✓）
                     // ⚠️ 已经授权（✅）时也留着它 ✓：那种"显示着 ✅、其实是旧授权"的情况，

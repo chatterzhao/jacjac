@@ -13,6 +13,7 @@ package dev.aircontrol.daemon.desktop
 //   同文件里抽方法，文件只会**变长**（新函数的 KDoc ＋ 外壳 ≳ 搬走的那几行）；
 //   而这条目标判的是**文件行数**，所以只有跨文件才真的动那个数。
 
+import javax.swing.JFrame
 import javax.swing.JButton
 import java.awt.BorderLayout
 import java.awt.Color
@@ -131,4 +132,19 @@ internal fun dangerButton(text: String, onClick: () -> Unit): JButton = JButton(
     font = font.deriveFont(Font.BOLD, 11f)
     margin = java.awt.Insets(3, 10, 3, 10)
     addActionListener { onClick() }
+}
+
+// ⚠️ 从 `AdminWindow.build()` 里搬出来的（2026-10-05）。
+// 它是【叶子】局部函数（不调别的局部函数），只捕获 1 个局部（frame）⇒ 当参数传即可，
+// 不需要把它提升成字段。
+
+/** 打开某个设置页 ✓ —— **必须走 `/usr/bin/open`** ✓✓（`Desktop.browse` 在 macOS 上会弹
+ *  AppleScript 授权框并静默失效 ✗，这个坑项目踩过 ✓）。 */
+internal fun openSettings(frame: JFrame, url: String?) {
+    if (url.isNullOrBlank()) {
+        Dialogs.message(frame, "Server服务端没给这一页的地址（这个平台可能没有这一页 ✓）")
+        return
+    }
+    runCatching { ProcessBuilder("/usr/bin/open", url).start() }
+        .onFailure { Dialogs.message(frame, "打不开设置页：${it.message}") }
 }
