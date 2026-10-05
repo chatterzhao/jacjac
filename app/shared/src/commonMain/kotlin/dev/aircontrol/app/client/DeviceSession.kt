@@ -142,6 +142,28 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
      */
     var lastAuthError: String = ""
 
+    companion object {
+        /**
+         * **哪些错误码算"认证这一族"** ✓✓（2026-10-05 加 ✓）。
+         *
+         * ⚠️ 判据 ✓：**都是"用户不做点什么就连不上"** ✓（而不是网络抖动 ✓）——
+         * 它们必须被记进 [`lastAuthError`]，界面才会**停下来告诉用户该做什么** ✓
+         * （而不是一直转圈重试 ✗，见那边 `autoReconnect` 的注释 ✓）。
+         *
+         * ⚠️ **别只留 `E_AUTH`** ✗✓：原来就是只认它 ✗ ⇒
+         * 「没点同意」（`E_NOT_TRUSTED` ✓）**一个字都记不下来** ✓
+         * ⇒ 用户点名要的那句提示永远出不来 ✗。
+         */
+        internal val AUTH_ERROR_CODES: Set<String> = setOf(
+            "E_AUTH",              // 码不对/已失效
+            "E_NOT_TRUSTED",       // 电脑上没人点同意
+            "E_CERT_CHANGED",      // 对面不是原来那台机器（安全事件，最要紧的一个）
+            "E_THROTTLED",         // 试太频繁
+            "E_CLIENT_TOO_OLD",    // App 太旧
+            "E_PROTOCOL",          // 协议对不上
+        )
+    }
+
     /**
      * **最近几次断开的原因**（最新的在最后 ✓）—— 给页面显示用 ✓。
      *
@@ -295,7 +317,18 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
 
 
         // 断开归因有更新 ⇒ 页面能显示「最近为什么断」✓
-        session.onDrop = onPage1 { list: List<Pair<Long, String>> -> recentDrops = list }
+        session.onDrop = onPage1 { list: List<Pair<Long, String>> ->
+            recentDrops = list
+            // ⚠️ **同 `onAwaitingApproval`：这里也得通知界面** ✗✓（2026-10-05 顺手补齐 ✓）
+            //
+            // 我是**审了一遍整个文件**才发现的 ✓：`DeviceSession` 里这些字段**全是普通 `var`** ✗
+            //（它是非 UI 层 ✓）⇒ 只赋值**不会触发重画** ✗。
+            // ⇒ 把 26 个 `session.onXxx` 回调逐个查了一遍（看块里有没有 `changed()`/`mirror()` ✓），
+            //   只找到这一处漏的 ✓。
+            // ⚠️ 后果比 `awaitingApprovalHint` 那次轻 ✓（「连接诊断」那一区会晚一拍才更新 ✓），
+            //   但**是同一族** ✓ —— 留着的话，下一个人照着它写就又会漏 ✓。
+            changed()
+        }
         session.onState = onPage2 { next: SessionState, detail: String ->
             state = next
             status = detail
@@ -341,6 +374,21 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         session.onAwaitingApproval = onPage1 { msg ->
             awaitingApprovalHint = msg.hint
             awaitingApprovalUntil = msg.deadlineMs
+            // ⚠️⚠️ **必须 `changed()`** ✗✓（2026-10-05 真机走查抓出来的 ✓✓）
+            //
+            // 症状 ✓：手机点「连接并保存」之后，服务端那边**确实**在等同意 ✓
+            //（日志：「已告知…正在等 Server服务端确认（已发出 ✓）」✓），
+            // **而手机上那个弹窗一直写着「连接中」** ✗ —— 一个字都不提"去电脑上点同意" ✓。
+            //
+            // 根因 ✓：`awaitingApprovalHint` 是个**普通 `var`** ✗（不是 `observable` ✓）
+            // ⇒ 只赋值**不会触发重画** ✗。
+            // ⚠️ 而**隔壁那个 `onApprovalRequest` 就调了 `changed()`** ✓ ——
+            //   这一处是漏的 ✓（同一个文件里两个同族的回调，一个有一个没有 ✓）。
+            //
+            // ⇒ 用户要的那句「**请点同意连接**」其实**早就从服务端推过来了** ✓，
+            //   只是**卡在"界面不知道"这一步** ✗✓ —— 和本仓那条
+            //   「服务端说了 ≠ 用户看得到」是同一族 ✓。
+            changed()
         }
         session.onApprovalRequest = onPage1 { req ->
             // 摇醒人：手机在口袋里也该知道智能体卡住了。**任何一台设备都要能叫醒你。**
@@ -399,8 +447,25 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         session.onFileChunk = onPage1 { chunk -> onDownloadChunk(chunk) }
         // 列目录失败要**明确显示** ✓（不能悄悄留个空列表 ✗ —— 那看起来像"目录是空的" ✗）
         session.onProtocolError = onPage2 { code, message ->
-            if (code == "E_AUTH") {
-                lastAuthError = message
+            // ⚠️⚠️ **码要跟着一起存下来** ✗✓（2026-10-05 真机走查抓出来的 ✓✓）
+            //
+            // 症状 ✓（截图 ✓）：连一个**码已经用过**的服务端，弹窗写着
+            // 「连不上。检查地址和端口对不对…**同一个网络里**」✗ ——
+            // 而它下面那行技术细节**明明写着**「连接码不对或已失效」✓。
+            // ⇒ 用户在查网络 ✓，真相是**码的问题** ✗。
+            //
+            // 根因 ✓：这一行原来只存 `message` ✗，**把 `code` 扔了** ✓ ——
+            // 而服务端**两边都发了** ✓（`Error("E_AUTH", "连接码不对或已失效…")` ✓）。
+            // 下游两张表（[friendlyConnectError] / [diagnoseConnect]）判的是**码** ✓
+            // ⇒ 拿到纯中文 ⇒ **双双掉进兜底** ✗✓（和"中文超时"那次同一个根 ✓）。
+            //
+            // ⚠️⚠️ 而且原来**只认 `E_AUTH` 一个码** ✗ —— `E_NOT_TRUSTED`（没点同意 ✓）
+            //   压根**没被记下来** ✓ ⇒ 用户点名要的那句「**没有点同意连接**」永远出不来 ✗。
+            //   ⇒ 认证这一族的码**都要收** ✓：它们都是"你不做点什么就连不上" ✓。
+            if (code in AUTH_ERROR_CODES) {
+                // ⚠️ **拼成 `CODE:原话`** ✗✓ —— 两张表按**码**判 ✓，兜底那行把整串
+                //   放进「（技术细节：…）」✓ ⇒ 码留着反而**更好排查** ✓。
+                lastAuthError = code + ":" + message
                 changed()
             }
             if (code == "E_FILE_LIST") {
