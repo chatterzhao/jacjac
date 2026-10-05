@@ -519,6 +519,10 @@ internal fun ConsoleCtx.mirror() {
         val waiting = AirClient.devices.firstOrNull { it.awaitingApprovalHint.isNotEmpty() }
         connectApprovalHint = waiting?.awaitingApprovalHint.orEmpty()
         connectApprovalUntil = waiting?.awaitingApprovalUntil ?: 0L
+        // ⚠️ **"该显示哪一幕"也在这里算一次** ✗✓（2026-10-05 ✓）——
+        //   弹窗里直接调 `currentConnectView()` 的话，真机上画出来是**一个空框** ✗
+        //（框在、字没有 ✓，截图拍到了 ✓）。理由见 `connectViewNow` 的 KDoc ✓。
+        connectViewNow = currentConnectView()
     }
     compatNote = compatOf(device.capabilities)
 }
