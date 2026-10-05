@@ -172,3 +172,123 @@ internal fun AdminWindow.wireButtons() {
         }.start()
     }
 }
+
+/** 把窗口的尺寸和位置定下来：按内容 pack 之后钳到屏幕可用区、给最小尺寸、居中。 */
+internal fun AdminWindow.fitWindowToScreen() {
+    natural = frame.size
+    usable = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+    if (frame.height > usable.height) frame.setSize(frame.width, usable.height)
+    if (frame.width > usable.width) frame.setSize(usable.width, frame.height)
+    // ⚠️⚠️ **最小宽度：改成从顶栏算 ✗✓**（2026-10-01 改，见下面那段 ✓）——
+    // **原来锁在"自然宽度"上 ✗**，而那个数**跟顶栏装不装得下没关系** ✓
+    //（实测：拖到 708 时左上角的「已运行 42 分」被切了 ✗）。
+    // 但**"要有一个最小宽"这件事本身仍然对** ✓：横向条是 `NEVER` ✓ ⇒
+    // 真窄到切了，用户**既看不到、也滚不到** ✗ —— 那比给一条横向条更糟 ✓。
+    // ⇒ 所以留着这条锁 ✓，只是**把数换成一个诚实的 ✓**。
+    // ⚠️⚠️ **最小宽度必须【从顶栏算出来】，不能拿 `pack()` 恰好多少当数** ✗✓
+    //（2026-10-01 改，量出来的 ✓）。
+    //
+    // 原来写的是 `natural.width` ✓ —— 而 `natural` 就是**这一刻 `pack()` 恰好给的宽度** ✗：
+    // 日志行多了它就大 ✓、少了它就小 ✓ ⇒ **它跟"顶栏装不装得下"没关系** ✗✓。
+    //
+    // 实测证据 ✓（诊断那次拖到 708 宽 ✓）：
+    // ```
+    // 左上角状态行： 「已运行 42 分 …」   ← ⚠️【运行时间被切了】✗
+    // ```
+    // 为什么 ✗：状态行在 `BorderLayout.CENTER` ✓、按钮组在 `EAST` ✓ ——
+    // **`EAST` 永远先拿满它的首选宽 ✓，CENTER 拿剩下的 ✗** ⇒ 窗口一窄，先被切的就是状态文字 ✓。
+    //
+    // ⇒ 正确的数是**顶栏的最小宽** ✓（`GridLayout` 会取两行里更宽的那个 ✓，
+    //   而第一行 = 状态 + 按钮 ✓ ⇒ 正好是"按钮不被切、状态也不被切"的那个宽度 ✓）。
+    // **⇒ 这样"最小宽"才真的兑现它的承诺 ✓：拖到最窄，一样东西都不切 ✓。**
+    // ⚠️⚠️ **顶栏的最小宽【现在还不能算】✗✓**（2026-10-01 发现 ✓）——
+    // 这一刻顶栏里**还是空的** ✓（`refresh()` 在 `:1133` 那个 `invokeLater` 里才填 ✓），
+    // 量出来是 **504** ✓；而填完之后是 **751** ✗✓ —— **同一类错又犯了一次** ✗：
+    // **拿"内容还没到位时"量出来的数，当"内容到位后"的约束** ✓
+    //（原来的 `natural.width` 就是这么坏的 ✓）。
+    // ⇒ **挪到 `refresh()` 之后算** ✓（见下面那个 `invokeLater` ✓）。
+    //
+    // ⚠️ 这一行**先给一个粗的兜底** ✓ —— 免得在 `refresh()` 跑之前
+    // 用户手快拖一下、把窗口拖成一个没法看的样子 ✓。
+    frame.minimumSize = java.awt.Dimension(360, 360)
+    // ⚠️⚠️ **居中之后必须【夹回可用区】✗✓**（2026-10-01 改，用户第 ③ 条「打开时不要超出屏幕」✓）
+    //
+    // 为什么光有上面那两行 `setSize` 不够 ✗：**`setLocationRelativeTo(null)` 是按【整个屏幕】居中的** ✗
+    //（它不知道菜单栏和 Dock 占了多少 ✓）——
+    // 于是窗口一旦正好等于 `usable.height` ✓，**居中就会把标题栏顶到菜单栏底下** ✗✓，
+    // 而标题栏拖不动 ⇒ **用户连把它挪下来都做不到** ✗（正是最难受的那种 ✓）。
+    //
+    // ⇒ 先居中 ✓，**再按可用区夹一次位置 ✓** —— 上边不高于 `usable.y` ✓、
+    //   下边不低于 `usable` 的底 ✓、左右同理 ✓。
+    // ⚠️ 夹的是**位置**不是尺寸 ✓：尺寸在上面已经夹过了 ✓，这里只管"别跑到屏幕外面去" ✓。
+    frame.setLocationRelativeTo(null)
+    // ⚠️ **位置夹【提成函数了** ✗✓**】**（2026-10-01 ✓）—— 见 [clampToScreen] ✓。
+    //   原来这段**只在这儿跑一次** ✗，而**后面还有一次 `pack()`** ✗✓（见下面那段 ✓）——
+    //   **那次会把窗口撑高、撑出去** ✗，而当时**没人再夹** ✗。
+    clampToScreen(frame)
+}
+
+
+/** 窗口显示之后的收尾（LayoutDump 的挂载、可见性、那一批 invokeLater 里的事）。 */
+internal fun AdminWindow.afterShown() {
+    SwingUtilities.invokeLater {
+        runCatching { refresh() }
+        // ⚠️⚠️ **刷完必须【重新量一遍】✗✓**（2026-10-01 加，这条治用户报的第 ①② 条 ✓）。
+        //
+        // 为什么非加不可 ✗：`pack()` 在 `:1083` 就调过了 ✓，**那时内容还是空的** ✓；
+        // 而 `refresh()` 干的是【改文字 / 换图】✓ —— **Swing 里改文字【不触发 `revalidate()` ✗✓】**
+        //（老坑 ✓：只有 `add`/`remove`/`setPreferredSize` 这类结构性操作才会 ✓）。
+        // ⇒ `JViewport` 再也没重新量过 ✗ ⇒ view 停在旧尺寸 ✓。
+        //
+        // 量出来的证据 ✓（`LayoutDump` 那次 ✓）：
+        // ```
+        // 视口 783x788   view 783x788   view 的 pref=783x874
+        //                                  ↑ 差 86 点
+        // 竖向条=false   能滚到=0
+        // ```
+        // ⇒ **首选 874 和实际 788 差的那 86 点【永远滚不到】** ✗✓（用户第 ② 条 ✓），
+        //   而"能滚到 = 0" ⇒ **滚轮滚不动是必然** ✓（用户第 ① 条 ✓）——
+        //   **他报的两条，其实是【同一个根 ✗】。**
+        //
+        // ⇒ 这一句之后：`JViewport` 会把 view 重新取成 `max(pref=874, 视口=788) = 874` ✓
+        //   ⇒ 竖向条出现 ✓、`能滚到 = 86` ✓ ⇒ **滚轮也跟着活了 ✓**（Swing 的滚轮走的就是这个模型 ✓）。
+        // ⚠️⚠️ **这里是 `validate()` 而不是 `revalidate()` —— 这个字之差是量出来的** ✗✓
+        //（2026-10-01 ✓，第一次量完之后发现的 ✓）：
+        // 我原来写的是 `revalidate()` ✓，**而它是【异步】的 ✗**（丢进 `RepaintManager` 队列 ✓）
+        // ⇒ 紧跟其后的 `LayoutDump` **量到的是"布局还没跑"的那个状态** ✗✓ ——
+        // 于是数看起来**一点没变** ✓，我差点以为修没生效 ✗。
+        // **⇒ 又撞上本仓那条老规矩 ✓：「量的工具自己要先验一遍」** ✓。
+        //
+        // `validate()` 是**同步**的 ✓（当场把这一支走完 ✓）⇒ 量到的才是**用户真正看到的那个** ✓。
+        runCatching {
+            root.revalidate()
+            pageScroll.validate()
+            pageScroll.repaint()
+        }
+        // ⚠️⚠️ **最小宽【在这里】算 —— 因为只有现在顶栏才是满的** ✗✓（2026-10-01 ✓）。
+        //
+        // 为什么不能在上面算 ✗：那时顶栏还是空的 ✓ ⇒ 量出来 504 ✗；
+        // 填完之后是 **751** ✓ ⇒ **差了 247 点** ✓ —— 那个 504 会让用户把窗口拖到
+        // 「状态行被压成 14 点、文字全没了」✗✓（560 宽那张转储就是证据 ✓）。
+        //
+        // 这个数是什么 ✓：**顶栏的最小宽 + 32**（root 的左右内边距 ✓）——
+        // 也就是"按钮不被切、状态文字也不被切"的那个宽度 ✓。
+        // **⇒ 这样"最小宽"才真的兑现承诺 ✓：拖到最窄，一样东西都不切 ✓。**
+        runCatching {
+            val topNeeds = top.minimumSize.width + 32
+            val usable2 = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+                .maximumWindowBounds
+            frame.minimumSize = java.awt.Dimension(topNeeds.coerceAtMost(usable2.width), 360)
+            // **把判据打出来** ✓（项目规矩：能力/判据必须可见 ✓）——它得能被核对 ✓，不能靠我口算 ✓。
+            println("[admin] 窗口最小宽度 = $topNeeds（顶栏要 ${top.minimumSize.width} ✓ —— 比它窄就会切到状态文字 ✗）")
+        }
+        // ⚠️ **转储必须排在 `refresh()` 后面** ✗✓（2026-10-01 加 ✓）：
+        // 刷之前内容是空的 ✓ ⇒ 那样量出来的几何**不代表用户看到的那个** ✗。
+        runCatching { LayoutDump.dump("创建后", home.toFile(), pageScroll) }
+        // ⚠️ **再挂一个"改大小就重新量"的监听** ✗✓（2026-10-01 加 ✓）：
+        // 用户报的第三条是**宽度** ✓ —— 而"宽度对不对"**只有拖窄了才看得出来** ✗
+        //（`pack()` 那一版刚好装得下 ✓，光看启动那一眼什么都发现不了 ✓）。
+        // 没开 `AIRCONTROL_DIAG_LAYOUT` 时它什么都不做 ✓ ⇒ 平时零开销 ✓。
+        runCatching { LayoutDump.watchResize(frame, home.toFile(), pageScroll) }
+    }
+}
