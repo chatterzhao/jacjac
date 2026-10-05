@@ -144,7 +144,20 @@ EOF
 
     # CPU% 与"已跑"：一次 `Win32_PerfFormattedData` 就够 ✓（实测可用 ✓；`Win32_Process` 给不了这两个 ✓）
     # ⚠️ 拿不到就**如实印 `-`** ✓，不编 ✓。
-    if [ -n "${CAND//[$'\n' ]/}" ]; then
+    # ⚠️⚠️ **别用 `${CAND//[$'\n' ]/}` 这种写法** ✗✓（2026-10-05 实测修 ✓✓）
+#
+# 症状 ✓（用户点出来的 ✓）：「**哪一步重构又开始泄露进程了**」——
+# 而这道守卫**本该拦住它** ✓，却一直绿灯 ✓。
+#
+# 根因 ✓：那个展开在 `CAND` **非空**时会**无限卡住** ✗（我单独复现过 ✓，
+#   拿真实的 `CAND` 一跑就死 ✓）。而 `CAND` 空的时候它是瞬时的 ✓
+#   ⇒ **干净的时候闸能过、真有泄漏的时候闸卡死** ✗✓ ——
+#   最坏的一种失效方式 ✓：**看起来在跑，其实它死了** ✓
+#   （用户看不到任何红字 ✓，只会觉得"这道闸有点慢" ✓）。
+#
+# ⇒ 判"非空"就直接判非空 ✓ —— 本来就不需要去掉空白 ✓
+#   （下面 `read` 那个循环自己会用 `[ -n "$row" ] || continue` 跳过空行 ✓）。
+if [ -n "$CAND" ]; then
         PERF="$(powershell -NoProfile -NonInteractive -Command \
             'Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { "$($_.IDProcess)|$($_.PercentProcessorTime)|$($_.ElapsedTime)" }' 2>/dev/null || true)"
         if [ -n "$PERF" ]; then
@@ -211,7 +224,7 @@ fi
 
 # ── ② 打印（＋ 要收就收）───────────────────────────────────────────────────────
 FOUND=0
-if [ -n "${CAND//[$'\n' ]/}" ]; then
+if [ -n "$CAND" ]; then
     while IFS= read -r row; do
         [ -n "$row" ] || continue
         pid="${row%%|*}"; rest="${row#*|}"

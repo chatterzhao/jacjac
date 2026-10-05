@@ -72,14 +72,16 @@ internal fun friendlyConnectErrorShort(raw: String): String = when {
         "地址解析不了"
     raw.contains("prematurely closed", true) ||
         raw.contains("Failed to parse HTTP response", true) ||
-        raw.contains("auth failed", true) || raw.contains("E_AUTH") -> "连接码不对"
+        raw.contains("auth failed", true) || raw.contains("E_AUTH") ||
+            raw.contains("连接码不对") || raw.contains("连接码已失效") || raw.contains("码不对") ->
+            "连接码不对"
     // 这句要短 —— 第一版写的是「等Server服务端同意」（12 字），
     // 我自己的长度测试当场把它抓出来了。说「还没被同意」就够，而且不占地方。
     // ⚠️ 短版也要**说清该去做什么** ✗✓（用户 2026-10-05 点名：
     //   「连接失败没有说，**去检查电脑端是否点同意连接**」✓）——
     //   只写「还没被同意」是在陈述状态 ✓，用户读不出"下一步去哪儿点" ✗。
     raw.contains("E_NOT_TRUSTED") || raw.contains("没有确认") || raw.contains("已被拒绝") ->
-        "去电脑点「同意连接」"
+        "没有点同意"
     raw.contains("尝试太频繁") || raw.contains("E_THROTTLED") -> "试得太频繁"
     raw.contains("过旧") || raw.contains("E_CLIENT_TOO_OLD") -> "App 版本过旧"
     raw.contains("E_CERT") -> "证书不对"
@@ -167,7 +169,11 @@ internal fun friendlyConnectError(raw: String): String = when {
     // 这种话对用户没有任何信息量。
     raw.contains("prematurely closed", ignoreCase = true) ||
         raw.contains("Failed to parse HTTP response", ignoreCase = true) ||
-        raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ->
+        raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ||
+        // ⚠️ **服务端自己的中文原话也认** ✗✓（2026-10-05 加 ✓）——
+        //   理由见 `diagnoseConnect` 里同一处注释 ✓：真机上就是这一句漏了，
+        //   于是弹窗正文说"检查网络" ✗，而真相在那行技术细节里 ✓。
+        raw.contains("连接码不对") || raw.contains("连接码已失效") || raw.contains("码不对") ->
         "连接码不对，或者已经失效。\n\n" +
             // ⚠️⚠️ **这里【不能写死"3 分钟自动换一次"】** ✗✗（2026-09-26 修 ✓）：
             // Server服务端用 `--pin` 启动时给的是**永久码** ✓（不过期、不轮换、用多少次都不作废），
@@ -189,7 +195,7 @@ internal fun friendlyConnectError(raw: String): String = when {
         // ⚠️ **不许写 markdown 星号** ✗✓（本仓明规矩：Kuikly 的 `Text` 不是富文本 ✓，
         //   写上去就是**原样显示两个星号** ✓）。我第一版在这儿写了个
         //   `.replace("**", "")` ✗ —— 那只是把丑藏起来 ✓，而且下一个人照抄就又会漏 ✓。
-        "Server服务端还没有确认这台设备 —— 这台电脑上应该有一个框在问，去点「同意连接」。\n\n" +
+        "没有点同意连接 —— 这台电脑上应该有一个框在问，去点「同意连接」。\n\n" +
             "那条提示按你的部署方式出现在三个地方之一：\n" +
             "  · 开着桌面窗口 → 框就在窗口里（标题「有设备想接进来」），点「同意连接」；\n" +
             "  · 只在终端里跑 → 终端上会有一行「设备「…」想连接」，按 y 回车；\n" +
