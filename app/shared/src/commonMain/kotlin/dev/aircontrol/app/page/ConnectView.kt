@@ -42,21 +42,17 @@ internal fun connectView(
     diagnosis: ConnectDiagnosis,
     target: String,
     nowMs: Long,
-): ConnectView = when {
-    // ── 还没开始（弹窗根本不显示 ✓）───────────────────────────────
-    phase == ConnectPhase.IDLE -> ConnectView(
-        kind = ConnectView.Kind.HIDDEN,
-        title = "",
-        detail = "",
-        steps = emptyList(),
-        secondsLeft = 0,
-    )
 
-    // ── ⑨ 连上了 ✓ ───────────────────────────────────────────────
+
+): ConnectView = when {
+    // ⚠️⚠️ **这个顺序是判据的一部分，别随手调** ✗✓（每条都写清了为什么 ✓，
+    //   而且 `ConnectViewTest` 有两条专门钉顺序的用例 ✓—— 我调错过一次，当场被它们抓到 ✓）。
+
+    // ── ⑨ 连上了 ✓【必须最前】──────────────────────────────────
     //
-    // ⚠️ **必须排在"等同意"前面** ✗✓：批准之后服务端会发 `Paired` ✓、
-    //   而 `awaitingApprovalHint` 是**收到 `Paired` 才清**的 ✓ ——
-    //   中间那一瞬间两条都成立 ✓ ⇒ 排错了会把"连上了"说成"还在等你点同意" ✗。
+    // 为什么最前 ✗：批准那一瞬间，`Paired` 已经到了 ✓ ⇒ 该说"连上了" ✓；
+    // 而 `awaitingApprovalHint` 是**收到 `Paired` 才清**的 ✓ ⇒ 那一瞬**两条都成立** ✓。
+    // 排在后面就会把「连上了」说成「还在等你点同意」✗ —— 用户会去电脑上白点一下 ✓。
     sessionState == SessionState.READY -> ConnectView(
         kind = ConnectView.Kind.READY,
         title = "连上了",
@@ -65,14 +61,22 @@ internal fun connectView(
         secondsLeft = 0,
     )
 
-    // ── ⑥ 送到电脑了，等有人点同意 ✓ ──────────────────────────────
+    // ── ⑥ 送到电脑了，等有人点同意 ✓【必须排在 IDLE 和 CONNECTING 前面】──
     //
-    // ⚠️ **这一条必须排在"正在连接"前面** ✗✓：这两个在底层是**同时成立**的 ✓
-    //   （会话状态还是 `CONNECTING` ✓，代码注释里写着
-    //    「Client客户端的 `READY` 是发了 Hello 且宽限期内没收到 `E_AUTH`」✓ ——
-    //    而服务端对**正确的码是静默的** ✓ ⇒ 它在等人点同意的时候，底层可能早就 READY ✓）。
-    //   ⇒ 判据要认**服务端那句话** ✓，而不是猜底层状态 ✓。
-    phase == ConnectPhase.CONNECTING && awaitingHint.isNotEmpty() -> ConnectView(
+    // ⚠️ 为什么排在 `IDLE` 前面 ✗✓（2026-10-05 用户真机点名 ✓）：
+    //   用户原话：「client 显示**重连中** ✓，server 弹窗 ✓ 但是 **client 没有对应
+    //   弹窗提醒要点电脑端的同意连接**」✗
+    //   根因：`connectPhase` **只有用户手点「连接」**才会变 `CONNECTING` ✗ ——
+    //   **自动重连那条路它一直是 `IDLE`** ✗。而弹窗外层闸门原来写的是
+    //   `vif({ connectPhase != IDLE })` ✗ ⇒ **整个弹窗根本不画** ✓。
+    //   ⚠️ 按设计 ✓：**一个连接码第一次连接才要同意** ✓（用户原话 ✓）——
+    //   要不同意**跟谁发起的那次连接无关** ✓，只跟"这个码批过没有"有关 ✓
+    //   ⇒ 判据认**服务端推来的那句话** ✓，不认界面自己的 `connectPhase` ✗。
+    //
+    // ⚠️ 为什么排在 `CONNECTING` 前面 ✗：这两个在底层**同时成立** ✓ ——
+    //   服务端对**正确的码是静默的** ✓ ⇒ 客户端压根不知道自己在被审批 ✓，
+    //   能说明真相的只有服务端推来的那句 hint ✓。
+    awaitingHint.isNotEmpty() -> ConnectView(
         kind = ConnectView.Kind.WAITING_APPROVAL,
         title = "请在电脑上点「同意连接」",
         detail = "码是对的、网络也通了 —— 就差那台电脑上有人点一下。" +
@@ -87,6 +91,15 @@ internal fun connectView(
         } else {
             0
         },
+    )
+
+    // ── 没在连（弹窗不显示 ✓）──────────────────────────────────
+    phase == ConnectPhase.IDLE -> ConnectView(
+        kind = ConnectView.Kind.HIDDEN,
+        title = "",
+        detail = "",
+        steps = emptyList(),
+        secondsLeft = 0,
     )
 
     // ── ① 正在连接（还没到"等人点同意"那一步）────────────────────

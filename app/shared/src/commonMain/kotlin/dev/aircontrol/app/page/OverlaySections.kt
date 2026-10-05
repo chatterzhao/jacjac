@@ -296,7 +296,14 @@ internal fun ViewContainer<*, *>.blockedSessionOverlay(ctx: ConsoleCtx, pageW: F
  * ⚠️ 函数体就是原来那段文本 ✓，**只做了整体缩进平移** ✗（没改逻辑 ✓）。
  */
 internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: Float, pageH: Float) {
-    vif({ ctx.connectPhase != ConnectPhase.IDLE }) {
+    // ⚠️⚠️ **闸门要走那份判据，不看 `connectPhase`** ✗✓（2026-10-05 修 ✓✓）
+    //
+    // 原来写的是 `ctx.connectPhase != IDLE` ✗ —— 而 `connectPhase` 只有
+    // **用户手点「连接」**才会变成 `CONNECTING` ✓，**自动重连那条路一直是 `IDLE`** ✗
+    // ⇒ 用户在电脑上看到框都弹出来了、手机上**整个弹窗都不画** ✗✓
+    //（他的原话：「server 弹窗但是 client 没有对应」✓）。
+    // ⇒ 改成问那份唯一的判据 ✓（`connectView` ✓）：**该显示哪一幕，由它说了算** ✓。
+    vif({ ctx.currentConnectView().kind != ConnectView.Kind.HIDDEN }) {
         View {
             attr {
                 absolutePosition(0f, 0f)
