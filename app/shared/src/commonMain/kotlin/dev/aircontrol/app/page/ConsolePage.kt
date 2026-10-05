@@ -1907,7 +1907,18 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
                 // 这个 Scroller 原来**只给了高度** ✓（那段注释解释得很清楚：不能用 `flex(1f)` ✓）。
                 // 但**没有宽度** ⇒ 它按"可用的横向空间"摊开 ✗ ⇒ 撑破了 240dp 的面板 ✓。
                 // ⇒ 照它 height 的写法补一个 width ✓（同一个算式风格 ✓，最小改动 ✓）。
-                width(DRAWER_WIDTH - DRAWER_PAD * 2)
+                //
+                // ⚠️⚠️ **而它后来【忘了跟着改】** ✗✓（2026-10-05 真机实测抓到 ✓✓）：
+                //   上面那句 `width(DRAWER_WIDTH - …)` 是 2026-10-04 为【抽屉形态】写的 ✓——
+                //   而设置页**后来改成了满屏** ✗（浮层那句 `size(pageWidth, …)` 就是证据 ✓）。
+                //   ⇒ 底色满屏、**内容却只剩左边 216dp** ✓ ⇒ 实测证据（OPPO PKA110）：
+                //     · 「连接 Server服务端」展开后的设备行，**文字被挤成"一个字符一行"** ✗✓
+                //       （216dp − 三个按钮 ≈ 26dp ⇒ 文字列只剩两个字符宽 ✓）
+                //     · 右侧 40% 一直是空的 ✓
+                //   ⇒ 所以宽度要**跟着浮层走** ✓：满屏减掉浮层自己的左右内边距 ✓。
+                val ins = pagerData.safeAreaInsets
+                val pad = SafeAreaPadding.around(12f, ins.top, ins.left, ins.bottom, ins.right)
+                width(pageWidth - pad[1] - pad[3])
                 height(
                     pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H -
                         if (ctx.notice.isNotEmpty()) SETTINGS_STATUS_H + 6f else 0f,

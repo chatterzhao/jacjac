@@ -523,8 +523,41 @@ object AdminWindow {
     /**
      * 问那一句 ✓ —— 三个选项**平铺**（不是"确定/取消" ✗）：
      * 这里没有"默认动作" ✓，两个选项都是正常意图 ✓，第三个是"我反悔了" ✓。
+     *
+     * ⚠️⚠️ **但只在服务【真的在跑】时才问三选一** ✗✓（2026-10-05 加 ✓，**用户点名** ✓✓）。
      */
     internal fun askAndClose(frame: JFrame, closeFile: java.io.File, onDone: () -> Unit) {
+        // ⚠️⚠️ **先问一句"服务到底在不在跑"** ✗✓（2026-10-05 加 ✓，**用户点名** ✓✓）
+        //
+        // 用户原话 ✓：
+        // > 「窗"只关这个窗口"，"一起退出服务进程"，我想一个问题：**服务进程在没有启动服务时，
+        // >   是否存在**？如果服务进程没有了，那关闭时如果服务进程没有，
+        // >   **应该弹窗为"是否确定关闭窗口"** ✓。」
+        //
+        // 他两问都对 ✓：
+        //  · **服务没启动时，服务进程【不存在】** ✓ —— 它是 `ProcessBuilder` 起的**独立进程** ✓
+        //    （见 `DesktopAdmin` 那条"服务必须是独立进程"的注释 ✓）；只有「启动服务」/`daemon start`
+        //    才会有它 ✓，停了就真没了 ✓（`pidAlive` 假 ✓）。
+        //  · 所以**没在跑的时候，那句"服务进程要一起退出吗？"是句废话** ✗ ——
+        //    摆两个都无意义的选项 ✓，用户还得先想"哪个才是不出事的那一个" ✗。
+        //  ⇒ 退化成**一句简单的确认** ✓（和关任何一个窗口一样 ✓）。
+        val rec = ServiceStatus.read(closeFile.parentFile.resolve(ServiceStatus.FILE_NAME))
+        val alive = rec != null && ServiceStatus.pidAlive(rec)
+        if (!alive) {
+            // ⚠️ **走 `Dialogs` 那道闸** ✗✓（`scripts/check-no-raw-dialogs.sh` 会拦裸的 ✓，
+            //   我第一版就是裸的 `JOptionPane.showConfirmDialog` ✗ —— 闸一跑就现形 ✓）。
+            //   它还有个安全属性 ✓：**测试模式下当【拒绝】** ✓（不会假装用户点了同意 ✓）。
+            val ok = Dialogs.confirm(
+                frame,
+                "确定关闭这个窗口吗？",
+                "关闭 AirControl Server服务端窗口",
+            )
+            if (!ok) return                             // 取消 ⇒ 什么都不做 ✓
+            onDone()
+            frame.dispose()
+            return
+        }
+        // ── 服务在跑 ⇒ 才问那个三选一 ✓（"一起退出"这时才是一个**真的**选择 ✓）──
         val remember = JCheckBox("记住我的选择（下次不再问 ✓）")
         val panel = JPanel(GridLayout(2, 1))
         panel.add(JLabel("关闭这个窗口时，服务进程要一起退出吗？"))
