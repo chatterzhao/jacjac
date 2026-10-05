@@ -13,6 +13,11 @@ package dev.aircontrol.daemon.desktop
 //   同文件里抽方法，文件只会**变长**（新函数的 KDoc ＋ 外壳 ≳ 搬走的那几行）；
 //   而这条目标判的是**文件行数**，所以只有跨文件才真的动那个数。
 
+import java.awt.BorderLayout
+import java.awt.Color
+import java.awt.GridLayout
+import javax.swing.JLabel
+import javax.swing.JPanel
 import java.awt.Font
 import javax.swing.JTextArea
 
@@ -41,4 +46,46 @@ internal fun buildLogArea(): JTextArea {
         //（以前靠外层 `logScroll` 兜着 ✓，现在外层没有了 ✓ ⇒ 必须自己撑够 ✓）。
         rows = AdminWindow.LOG_TAIL_LINES
     }
+}
+
+/**
+ * 窗口底部那一行：关闭说明（`hint`）。
+ *
+ * 从 `build()` 里搬出来的（2026-10-05）。原来是这一整段：
+ * 一条 `JLabel`（带 HTML 宽度约束，见里面那条注释）＋ 一个只装它的一格 `south` 面板。
+ *
+ * 外部引用只有 `root` 一个，而 `hint` / `south` 都死在这段里面 —— 所以它是纯搬家。
+ */
+internal fun buildSouthHint(root: java.awt.Container) {
+    // ⚠️ **HTML 标签必须给宽度约束才会换行** ✓✓（2026-09-25 改，用户实测反馈 ✓：
+    // "怎么不会自动换行，也没有格式化" ✓）—— 不给宽度时 Swing 按"整句一行"算**首选宽度** ✗，
+    // 于是它要么把窗口撑宽 ✓、要么横着被切掉 ✓，永远不会自己折行 ✓。
+    // 这个 520 是**正文的阅读宽度** ✓（窗口再宽也不跟着变长 ✓，这正是我们要的 ✓）。
+    val hint = JLabel(
+        "<html><body style='width:520px'>关闭这个窗口时会问一句：" +
+            "<b>一起退出服务进程</b>，还是<b>只关这个窗口</b> ✓（可记住 ✓）</body></html>",
+    )
+    hint.foreground = Color.GRAY
+    hint.font = hint.font.deriveFont(12f)
+
+    // ⚠️ **`south` 从 3 行减到 2 行** ✓（2026-09-30 ✓）：操作按钮搬去上面了 ✓，
+    // 这里只剩**权限区 ＋ 关闭说明** ✓ —— 它们本来就该在一起 ✓（都是"关于这台机器"的事 ✓）。
+    // ⚠️⚠️ **权限区从底部挪到顶上** ✗✓（2026-10-01 改，**用户点名** ✓）。
+    //
+    // 用户原话 ✓：
+    // > **「底部的权限应该自动到顶部与运行状态放一块，因为权限直接影响运行状态」**
+    //
+    // **他对** ✓ —— 这两件事**本来就是一件事的两面** ✓：
+    // 「服务运行中」和「录屏／辅助功能有没有给」✓ ——
+    // **权限没给 ⇒ 服务虽然跑着、屏幕和输入却是废的** ✗。
+    // ⇒ **把它放在"底部最后一行"** ✗（**用户得滚到底才看得见** ✓）
+    //   **等于把"为什么不能控制"和"服务在不在跑"隔了整整一屏** ✗✓。
+    //
+    // ⚠️ **现在 `top` 是四行** ✓（状态/按钮 ✓、细节 ✓、连接码 ✓、**权限** ✓）——
+    // 而 `top` 原本用 `GridLayout(3, 1, 0, 6)` ✗ ⇒ **得改成 4 行** ✓（见上面那行 ✓）。
+    // ⚠️ **`hint`（关闭说明）留在底部** ✓ —— 它**不是"影响运行状态"的东西** ✗，
+    //   而是"关窗口时会发生什么" ✓ ⇒ **留在最后一行才对** ✓（**离那个动作最近** ✓）。
+    val south = JPanel(GridLayout(1, 1, 0, 6))
+    south.add(hint)
+    root.add(south, BorderLayout.SOUTH)
 }
