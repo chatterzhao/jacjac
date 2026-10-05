@@ -161,4 +161,40 @@ class ConnectViewTest {
         assertEquals("", v.title)
         assertFalse(v.spinning)
     }
+
+    /**
+     * ⭐⭐ **自动重连时也必须弹「去电脑点同意」** ✓✓（2026-10-05 加 ✓，**用户真机点名** ✓✓）。
+     *
+     * ## 用户原话 ✓
+     *
+     * > 「client 显示**重连中** ✓，server 弹窗 ✓ 但是 **client 没有对应弹窗提醒要点
+     * >   电脑端的同意连接**」✗
+     *
+     * ## 为什么这条非有不可 ✗✓
+     *
+     * `connectPhase` **只有用户手点「连接」**那条路才会变成 `CONNECTING` ✗ ——
+     * **自动重连那条路它一直是 `IDLE`** ✗。
+     * 而弹窗外层那道闸门原来写的正是 `ctx.connectPhase != IDLE` ✗
+     * ⇒ **整个弹窗根本不画** ✓✓ —— 用户在电脑上框都看到了，手机上**什么都没有** ✓。
+     *
+     * ⚠️ 按设计 ✓：**一个连接码第一次连接才要同意** ✓（用户原话 ✓）——
+     * 也就是说"要同意"这件事**跟谁发起的那次连接无关** ✓，
+     * 只跟"这个码在这台服务端上被批过没有"有关 ✓。
+     * ⇒ 判据就该认**服务端推来的那句"在等你"** ✓，而不是认界面自己的 `connectPhase` ✗。
+     */
+    @Test
+    fun `自动重连时也弹去电脑点同意`() {
+        val v = view(
+            phase = ConnectPhase.IDLE,          // ← 自动重连时它就是 IDLE ✗
+            state = SessionState.RECONNECTING,  // ← 界面正是这么显示的：「重连中」
+            awaiting = "请在 Server服务端电脑上点一下「同意连接」",
+            until = 1_030_000,
+        )
+        assertEquals(
+            ConnectView.Kind.WAITING_APPROVAL, v.kind,
+            "★ 自动重连 + 在等同意 ⇒ 必须弹这一幕 ✗ 而不是 HIDDEN —— 实得：${v.kind}",
+        )
+        assertTrue(v.title.contains("同意连接"), "要说那个按钮 —— 实得：${v.title}")
+        assertEquals(30, v.secondsLeft, "倒计时也要有（截止 1030000，现在 1000000）")
+    }
 }
