@@ -7,6 +7,7 @@ package dev.aircontrol.app.page
 // ⚠️ 每一节的函数体都是**原封不动的块** ✓ —— 只做了整体缩进平移 ✗。
 // ⚠️ 判据是【逐像素】✗ 不是「编译过」✓：结构变了，界面必须一个字不变 ✓。
 
+import dev.aircontrol.app.session.nowMillis
 import com.tencent.kuikly.core.annotations.Page
 import com.tencent.kuikly.core.module.Module
 import dev.aircontrol.app.notify.NotifyModule
@@ -323,12 +324,33 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                             transform(Scale(1.4f, 1.4f))
                         }
                     }
-                    Text {
-                        attr {
-                            text("连接中")
-                            fontSize(15f)
-                            color(Ds.Color2.text)
-                            marginTop(14f)
+                    // ⚠️⚠️ **"连接中"和"在等你点同意"是两件事** ✗✓（2026-10-05 改 ✓，**用户点名** ✓✓）
+                    //
+                    // 用户原话 ✓：「应该是**连接后弹窗同意没点** ✓。应该显示**请点同意连接** ✓」
+                    //
+                    // 原来这里一味写「连接中」✗ —— 而真相是"**请求已经送到了，就差有人点一下**"✓，
+                    // 用户盯着转圈只会以为"网慢，再等等" ✓（本仓早记过这一族 ✓：
+                    // `ConnectLogic` 那边为了"别把等同意盖成超时"已经让过一轮 ✓，
+                    // 但**这个弹窗本身**一直没提 ✓）。
+                    vif({ ctx.awaitingApprovalNow() == null }) {
+                        Text {
+                            attr {
+                                text("连接中")
+                                fontSize(15f)
+                                color(Ds.Color2.text)
+                                marginTop(14f)
+                            }
+                        }
+                    }
+                    // 在等同意 ⇒ **把"该干什么"顶到最大最显眼的位置** ✓
+                    vif({ ctx.awaitingApprovalNow() != null }) {
+                        Text {
+                            attr {
+                                text("请在电脑上点「同意连接」")
+                                fontSize(15f)
+                                color(Ds.Color2.warning)
+                                marginTop(14f)
+                            }
                         }
                     }
                     Text {
@@ -337,6 +359,28 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                             fontSize(12f)
                             color(Ds.Color2.link)
                             marginTop(4f)
+                        }
+                    }
+                    // 等同意时补一句"在哪儿点"＋"还会等多久" ✓ ——
+                    // ⚠️ 秒数是**每次重画时现算**的 ✓（页面本来就在周期刷新 ✓），
+                    //   不另起一个每秒的定时器 ✓（那会多一条常驻线程 ✓，而这里够用 ✓）。
+                    vif({ ctx.awaitingApprovalNow() != null }) {
+                        Text {
+                            attr {
+                                text(
+                                    "在跑 Server服务端 的那台电脑上，应该有一个框问「有设备想接进来」。" +
+                                        "不理它到点就自动拒绝了。" +
+                                        run {
+                                            val until = ctx.awaitingApprovalNow()?.second ?: 0L
+                                            val left = ((until - nowMillis()) / 1000).coerceAtLeast(0)
+                                            if (until > 0) "还有约 $left 秒。" else ""
+                                        },
+                                )
+                                fontSize(11f)
+                                color(Ds.Color2.textDim)
+                                marginTop(6f)
+                                width(240f)
+                            }
                         }
                     }
 

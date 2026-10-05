@@ -160,6 +160,24 @@ internal fun ConsoleCtx.liveNoteOf(entry: ConnEntry): String =
             ?.status.orEmpty(),
     )
 
+/**
+ * **现在有设备在等"电脑上点一下同意"吗** ✓✓（2026-10-05 加 ✓，**用户点名** ✓）。
+ *
+ * 用户原话 ✓：
+ * > 「应该是**连接后弹窗同意没点** ✓。应该显示**请点同意连接** ✓，
+ * >   之后超时说是**没有点同意连接** ✓。」
+ *
+ * @return 那句提示 ＋ 截止时刻（毫秒）✓；没人在等 ⇒ null ✓。
+ *
+ * ⚠️ **服务端早就在推这句话了** ✗✓（`AwaitingApproval.hint` ✓ =
+ *   「请在 Server服务端电脑上点一下「同意连接」」✓）—— 客户端也**存下来了** ✓
+ *   （`DeviceSession.awaitingApprovalHint` ✓），只是**只有状态行那一处在读** ✗
+ *   ⇒ 那个"转圈"的大弹窗**一个字都不提** ✓，而用户正盯着它看 ✓✓。
+ */
+internal fun ConsoleCtx.awaitingApprovalNow(): Pair<String, Long>? =
+    AirClient.devices.firstOrNull { it.awaitingApprovalHint.isNotEmpty() }
+        ?.let { it.awaitingApprovalHint to it.awaitingApprovalUntil }
+
 internal fun ConsoleCtx.keyRowVisible(): Boolean =
     (connected && showsTerminal() && !showsTranscript()) || screenCanClick
 
