@@ -441,13 +441,7 @@ object AdminWindow {
         // ⚠️ 横向**永远不出滚动条** ✓（`HORIZONTAL_SCROLLBAR_NEVER` ✓）：正文有 HTML 的换行宽度约束 ✓、
         // 日志也开了 `lineWrap` ✓ ⇒ 本来就不该有横向溢出 ✓；真溢出了说明**是布局出了 bug** ✓，
         // 那种时候宁可让它被切掉也别给一条横向滚动条 ✗（横着滚的窗口极难用 ✓，而且会**掩盖**那个 bug ✓）。
-        pageScroll = JScrollPane(root).apply {
-            border = BorderFactory.createEmptyBorder()
-            horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
-            verticalScrollBar.unitIncrement = 16
-        }
-        frame.contentPane = pageScroll
-        frame.pack()
+        installWindowContent()
         // ⚠️⚠️ **必须把窗口压进"屏幕可用区"** ✗✓（2026-09-30 加，否则上面那个滚动条**白装** ✗）：
         // `pack()` 的语义是"按**首选尺寸**给窗口" ✓ —— 而 `JScrollPane` 的首选尺寸
         // **又是由它的内容算出来的** ✗✓ ⇒ 光套一个滚动条，`pack()` **照样**把窗口撑到内容那么高 ✓，
