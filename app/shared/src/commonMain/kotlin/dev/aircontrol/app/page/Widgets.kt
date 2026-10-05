@@ -28,6 +28,7 @@ import com.tencent.kuikly.core.directives.vif
 import com.tencent.kuikly.core.views.Input
 import com.tencent.kuikly.core.views.Scroller
 import com.tencent.kuikly.core.views.Text
+import com.tencent.kuikly.core.views.TextArea
 import com.tencent.kuikly.core.views.View
 import com.tencent.kuikly.core.views.compose.Button
 import dev.aircontrol.app.design.Ds
@@ -393,4 +394,43 @@ internal fun ViewContainer<*, *>.toggleChip(
     onClick: () -> Unit,
 ) {
     tabButton(label, active, activeBg, onClick)
+}
+
+/** 带占位符的输入框 —— **单独占一行，且能换行**。
+ *
+ * 和上面 `field` 的区别就三条：外层不写 `flexDirectionRow()`（多行要竖着长）、
+ * 不写 `height(42f)`（写死了就长不高）、里面用 `TextArea` 而不是 `Input`。
+ *
+ * 为什么需要它：连接串是**一整条 `aircontrol://connect?…`**，比屏幕宽得多。
+ * 原来它和「连接并保存」按钮挤在同一个 Row 里，两头都受挤 —— 用户原话：
+ * 「输入框内容好像没有左右边距，看着太丑了」。
+ *
+ * ⚠️ 内边距/描边/圆角**仍然归外层 View**（理由同上面那条官方文档依据）。
+ */
+internal fun ViewContainer<*, *>.fieldMultiline(
+    placeholder: String,
+    value: String,
+    minLines: Int,
+    onChange: (String) -> Unit,
+) {
+    View {
+        attr {
+            backgroundColor(Ds.Color2.surface)
+            borderRadius(6f)
+            border(inputStroke())
+            marginRight(6f)
+            padding(left = 10f, right = 10f, top = 8f, bottom = 8f)
+        }
+        TextArea {
+            attr {
+                flex(1f)
+                fontSize(13f)
+                color(Ds.Color2.text)
+                placeholder(placeholder)
+                placeholderColor(Ds.Color2.textFaint)
+            }
+            ref { it.view?.setText(value) }
+            event { textDidChange { onChange(it.text) } }
+        }
+    }
 }
