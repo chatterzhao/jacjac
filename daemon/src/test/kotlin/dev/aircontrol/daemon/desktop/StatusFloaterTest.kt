@@ -51,6 +51,44 @@ class StatusFloaterTest {
         assertEquals("● 3", StatusFloater.badgeText(3))
     }
 
+    // ── 拖动 / 自动靠边（2026-10-05 加，用户点名：「自动靠边」）──────────────
+
+    @Test
+    fun `贴边：按窗口中心在哪半边决定贴左还是贴右`() {
+        // 屏幕 0..1000，窗口宽 100，边距 24 ⇒ 左边贴 24、右边贴 1000-100-24=876
+        assertEquals(24, StatusFloater.dockX(left = true, winWidth = 100, scrX = 0, scrWidth = 1000))
+        assertEquals(876, StatusFloater.dockX(left = false, winWidth = 100, scrX = 0, scrWidth = 1000))
+        // 多显示器：屏幕起点不是 0 时也要对（偏 500）
+        assertEquals(524, StatusFloater.dockX(left = true, winWidth = 100, scrX = 500, scrWidth = 1000))
+    }
+
+    @Test
+    fun `y 会被夹在可用区里 —— 拖出屏幕就再也抓不回来了`() {
+        // 可用区 y 0..800，窗高 52，边距 24 ⇒ 合法范围 24..724
+        assertEquals(24, StatusFloater.clampY(-999, 52, 0, 800))
+        assertEquals(724, StatusFloater.clampY(99999, 52, 0, 800))
+        assertEquals(300, StatusFloater.clampY(300, 52, 0, 800))
+        // 可用区比窗口还矮 ⇒ 退化成"贴在顶上"，而不是算出个负数
+        assertEquals(24, StatusFloater.clampY(500, 900, 0, 800))
+    }
+
+    @Test
+    fun `停靠位置存得下、读得回`() {
+        val home = java.nio.file.Files.createTempDirectory("floater-pos")
+        try {
+            assertEquals(null, StatusFloater.readDock(home), "没存过就该是 null")
+            StatusFloater.writeDock(home, left = true, y = 321)
+            assertEquals(true to 321, StatusFloater.readDock(home))
+            StatusFloater.writeDock(home, left = false, y = 7)
+            assertEquals(false to 7, StatusFloater.readDock(home))
+            // 坏文件 ⇒ 当没存过（绝不许因为它起不来）
+            home.resolve(StatusFloater.POS_FILE_NAME).toFile().writeText("垃圾")
+            assertEquals(null, StatusFloater.readDock(home))
+        } finally {
+            home.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun `它不再拿服务当自己的生死判据`() {
         // ⚠️ 这一条钉的是【行为反转】本身 ✓（2026-10-05 用户纠正 ✓）：
