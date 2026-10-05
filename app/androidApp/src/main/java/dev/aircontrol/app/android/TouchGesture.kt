@@ -127,15 +127,15 @@ internal class TouchGesture(
         send(dev.aircontrol.app.screen.ScreenInputMessages.down(nx, ny))
     }
 
-    private var cursorMode = false
+    internal var cursorMode = false
 
     /** 光标模式的**状态机** ✓（增益／夹紧／边界／变化检测都在它里面 ✓，有单测钉着 ✓）。 */
     private val cursor = dev.aircontrol.app.view.ScreenCursor()
 
     /** **画面滚到哪儿了** ✓（只有 `ORIGINAL` 那一档会非 0 ✓）。 */
-    private var screenOffX = 0f
+    internal var screenOffX = 0f
 
-    private var screenOffY = 0f
+    internal var screenOffY = 0f
 
     private var lastScrollAtX = 0f
 
@@ -147,11 +147,11 @@ internal class TouchGesture(
      * 为什么值得画：这个项目被反馈过一次「点了感觉没点到」✗。屏幕上的点击尤其如此 ——
      * 它要经过一条网络到另一台机器，**这边不给反馈，用户就不知道那一下到底发出去没有**。
      */
-    private var tapX = -1f
+    internal var tapX = -1f
 
-    private var tapY = -1f
+    internal var tapY = -1f
 
-    private val clearTap = Runnable {
+    internal val clearTap = Runnable {
         tapX = -1f
         tapY = -1f
         onRedraw()
