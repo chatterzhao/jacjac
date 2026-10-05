@@ -432,6 +432,15 @@ daemon 模块有 **129 个测试类**，而且 E2E 覆盖**正好对着 `DaemonS
 
 
 
+```
+耗时：6 分 28 秒
+结果：EXIT=1，BUILD FAILED
+用例：753 条（129 个测试类）；失败 1 / 错误 0
+失败集合：【只有一条】
+    DaemonE2ETest > reconnects automatically after the daemon process is killed()
+        java.lang.IllegalStateException at E2EHelpers.kt:75
+```
+
 而 `E2EHelpers.kt:75` 是那句「daemon 在 N 秒内没有开始监听端口」，**它自己的注释里就写着**：
 > 「原来只有'等到超时'一条路 …… **实测全量跑偶发就是这一条**」
 
