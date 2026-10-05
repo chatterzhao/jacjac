@@ -51,12 +51,67 @@ DECL_START = re.compile(
     r'annotation |suspend |inline |operator |@\w+ )*'
     r'(?:fun|val|var|class|object|interface|const val|enum class|typealias)\b')
 
+def check_span(path, a, b):
+    """验一个【语句区间】（函数体内的一段），不是声明级的。
+
+    ★ 为什么要有这一条（2026-10-05 立，用一次 419 个编译错误换来的）：
+      原来的 --group 模式只验【声明级】的搬家。而实际动手时更常见的是
+      「把某个函数体内的一段语句切出去」✗✓ —— 那次我想切 17 行，
+      自己拼的结束条件匹配到了很后面一个 `}` ⇒ 实际切了 288 行 ⇒ 419 个错。
+      ⇒ 声明级的四条断言拦不住这种，因为它压根不是一个声明的区间。
+
+    四条断言（对语句区间）：
+      ① 首行在【体一级缩进】上，且不是收尾的 `}`
+      ② 本区间内括号【自己配平】（净变化为 0）—— 不许多一个或少一个 `}`
+      ③ 末行不是"半个表达式"（不以 , = + && || 结尾）
+      ④ 区间里不出现【比体一级更浅】的行 —— 那说明切穿了外层结构
+    """
+    L = pathlib.Path(path).read_text(encoding="utf-8", newline="").split("\n")
+    C = load_survey().strip_strings_and_comments(L)
+    if not (1 <= a <= b <= len(L)):
+        print("行号越界"); return 1
+    A, B = a - 1, b - 1
+    indent = len(L[A]) - len(L[A].lstrip())
+    print("── {}  L{}–L{}（{} 行），首行缩进 {}".format(path, a, b, b - a + 1, indent))
+    bad = 0
+
+    # ①
+    ok1 = L[A].strip() and L[A].strip() != "}"
+    print("   ① 首行是语句（不是收尾的 }}）：{}".format("✓" if ok1 else "✗ " + repr(L[A].strip()[:60])))
+    if not ok1: bad += 1
+    # ②
+    net = sum(C[i].count("{") - C[i].count("}") for i in range(A, B + 1))
+    ok2 = net == 0
+    print("   ② 区间内括号自配平（净变化 0）：{}".format("✓" if ok2 else "✗ 净 {} —— 切穿了块".format(net)))
+    if not ok2: bad += 1
+    # ③
+    ok3 = not L[B].rstrip().endswith((",", "=", "+", "&&", "||", "->"))
+    print("   ③ 末行不是半个表达式：{}".format("✓" if ok3 else "✗ " + repr(L[B].rstrip()[-40:])))
+    if not ok3: bad += 1
+    # ④
+    shal = [i + 1 for i in range(A, B + 1)
+            if C[i].strip() and (len(L[i]) - len(L[i].lstrip())) < indent]
+    ok4 = not shal
+    print("   ④ 区间里没有更浅的行：{}".format("✓" if ok4 else "✗ L{} 更浅 ⇒ 切穿了外层".format(shal[0])))
+    if not ok4: bad += 1
+
+    print()
+    print("✅ 四条全过 —— 可以切。" if not bad else "❌ {} 条不过 —— 别切。".format(bad))
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("src")
-    ap.add_argument("--group", action="append", required=True, help="目标文件=名字1,名字2")
+    ap.add_argument("--group", action="append", help="目标文件=名字1,名字2（声明级搬家）")
     ap.add_argument("--recv", default="", help="允许的接收者正则片段（默认任意）")
+    ap.add_argument("--span", default=None, help="语句区间：<起行>:<止行>")
     a = ap.parse_args()
+    if not a.span and not a.group:
+        print("要么给 --group（声明级），要么给 --span（语句区间）"); sys.exit(2)
+    if a.span:
+        x, y = a.span.split(":")
+        sys.exit(check_span(a.src, int(x), int(y)))
 
     sv = load_survey()
     P = pathlib.Path(a.src)
