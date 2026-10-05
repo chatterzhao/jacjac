@@ -226,4 +226,85 @@ class ConnectDiagnosisTest {
         assertTrue(!d.meaning.contains("「」"), "出现了空引号：${d.meaning}")
         assertTrue(d.meaning.contains("那台机器"), "该退化成「那台机器」—— 实得：${d.meaning}")
     }
+
+    /**
+     * ⭐ **⑥ 端口上是别的东西 ⇒ 不许再说成"连接码不对"** ✓✓
+     *（2026-10-05 加 ✓，照 `docs/connect-errors.md` 第⑥行 ✓）。
+     *
+     * 为什么这条重要 ✗：两者让用户做的动作**完全不同** ——
+     * · 码不对 ⇒ **去抄一串新码** ✓
+     * · 端口上是别的东西 ⇒ **去换端口** ✓
+     * 混成一句，用户会拿着好好的码反复抄 ✓，而真正的问题是端口填成了别的程序 ✓。
+     */
+    @Test
+    fun `端口上是别的东西 不能说成连接码不对`() {
+        val a = diagnoseConnect(
+            raw = "Failed to parse HTTP response",
+            host = "192.168.1.9",
+            port = "8080",
+            knownGood = false,
+        )
+        val b = diagnoseConnect(
+            raw = "Connection closed prematurely",
+            host = "192.168.1.9",
+            port = "8080",
+            knownGood = false,
+        )
+        assertEquals(ConnectFault.PORT_OCCUPIED, a.fault, "★ 实得：${a.fault} / ${a.title}")
+        assertEquals(ConnectFault.PORT_OCCUPIED, b.fault, "★ 实得：${b.fault} / ${b.title}")
+        assertNotEquals("连接码不对", a.title, "不许说成码不对")
+        // 真码不对的那一路不能被它夺走
+        val pin = diagnoseConnect(
+            raw = "E_AUTH:连接码不对",
+            host = "192.168.1.9",
+            port = "8080",
+            knownGood = false,
+        )
+        assertEquals(ConnectFault.BAD_PIN, pin.fault, "码不对还是码不对 —— 实得：${pin.fault}")
+    }
+
+    /**
+     * ⭐ **⑫ 不认识这台设备 ⇒ 和"在等你点同意"分开** ✓✓
+     *（2026-10-05 加 ✓，照 `docs/connect-errors.md` 第⑫行 ✓）。
+     *
+     * ⚠️ 两者让用户做的动作**完全不同** ✗：
+     * · 不认识 ⇒ **重新输一次连接码** ✓
+     * · 在等同意 ⇒ **去电脑上点一下** ✓
+     * 混了就会让用户在电脑上白点 ✓（而那台电脑上根本不会弹框 ✓）。
+     */
+    @Test
+    fun `不认识这台设备 要和 等你点同意 分开`() {
+        val unknown = diagnoseConnect(
+            raw = "E_NOT_TRUSTED:Server服务端不认识这台设备了",
+            host = "192.168.1.9",
+            port = "8080",
+            knownGood = true,
+        )
+        val waiting = diagnoseConnect(
+            raw = "E_NOT_TRUSTED:没有确认（超时）",
+            host = "192.168.1.9",
+            port = "8080",
+            knownGood = true,
+        )
+        assertEquals(ConnectFault.DEVICE_UNKNOWN, unknown.fault, "★ 实得：${unknown.fault} / ${unknown.title}")
+        assertEquals(ConnectFault.NEEDS_APPROVAL, waiting.fault, "★ 实得：${waiting.fault} / ${waiting.title}")
+        assertNotEquals(unknown.title, waiting.title, "两者的标题必须不同")
+        assertTrue(
+            unknown.steps.joinToString(" ").contains("连接码"),
+            "要告诉用户去重新输码 —— 实得：${unknown.steps}",
+        )
+    }
+
+    /** **⑯ 协议对不上** ⇒ 单独一支，别掉进"未知"（2026-10-05 加 ✓，照表第⑯行 ✓）。 */
+    @Test
+    fun `协议对不上要单独说 不能掉进未知`() {
+        val d = diagnoseConnect(
+            raw = "E_PROTOCOL:版本对不上",
+            host = "192.168.1.9",
+            port = "8080",
+            knownGood = true,
+        )
+        assertEquals(ConnectFault.PROTOCOL_MISMATCH, d.fault, "★ 实得：${d.fault} / ${d.title}")
+        assertNotEquals(ConnectFault.UNKNOWN, d.fault, "不该掉进未知")
+    }
 }
