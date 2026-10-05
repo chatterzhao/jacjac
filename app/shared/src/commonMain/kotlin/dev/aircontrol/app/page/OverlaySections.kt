@@ -303,7 +303,7 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
     // ⇒ 用户在电脑上看到框都弹出来了、手机上**整个弹窗都不画** ✗✓
     //（他的原话：「server 弹窗但是 client 没有对应」✓）。
     // ⇒ 改成问那份唯一的判据 ✓（`connectView` ✓）：**该显示哪一幕，由它说了算** ✓。
-    vif({ ctx.currentConnectView().kind != ConnectView.Kind.HIDDEN }) {
+    vif({ ctx.connectViewNow.kind != ConnectView.Kind.HIDDEN }) {
         View {
             attr {
                 absolutePosition(0f, 0f)
@@ -322,9 +322,14 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     //   失败那半现在要放"**逐条查**"（带真实地址端口的三条步骤 ✓），
                     //   240dp 里每行只能放十来个字 ✗ ⇒ 折成一大坨，等于没排版 ✓。
                     //   360dp 屏上留 30dp 边距 ✓，够用 ✓（"转圈"那半没变 ✓）。
-                    width(if (ctx.connectPhase == ConnectPhase.FAILED) 300f else 240f)
+                    width(
+                        if (ctx.connectViewNow.kind == ConnectView.Kind.CONNECTING) 240f else 300f,
+                    )
                 }
-                vif({ ctx.connectPhase == ConnectPhase.CONNECTING }) {
+                // 转不转圈，问那一份判据（2026-10-05 修）。
+                // 原来写的是 connectPhase == CONNECTING —— 而【自动重连时它一直是 IDLE】
+                // ⇒ 转圈不画 ⇒ 整个弹窗成了一个【空的暗框】（截图拍到了）。
+                vif({ ctx.connectViewNow.spinning }) {
                     ActivityIndicator {
                         attr {
                             // iOS 限死 20x20，放大要用 transform
@@ -343,10 +348,10 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     //   文案全由 [`connectView`] 算好 ✓（纯函数、九种情况一张表、有测试 ✓），
                     //   这里**只负责画** ✓ —— 界面自己再判一次就一定会漂 ✗
                     //   （用户抱怨的「乱踢说」就是这么来的 ✓）。
-                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.CONNECTING }) {
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.CONNECTING }) {
                         Text {
                             attr {
-                                text(ctx.currentConnectView().title)
+                                text(ctx.connectViewNow.title)
                                 fontSize(15f)
                                 color(Ds.Color2.text)
                                 marginTop(14f)
@@ -355,10 +360,10 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     }
                     // ⑨ **连上了** ✓（原来【没有】这一幕 ✗ —— 用户点名要"知道进度"✓，
                     //   而"连上了"正是进度的终点 ✓。它一出现，`mirror` 那边就会把弹窗收掉 ✓）
-                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.READY }) {
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.READY }) {
                         Text {
                             attr {
-                                text(ctx.currentConnectView().title)
+                                text(ctx.connectViewNow.title)
                                 fontSize(15f)
                                 color(Ds.Color2.success)
                                 marginTop(14f)
@@ -366,10 +371,10 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                         }
                     }
                     // 在等同意 ⇒ **把"该干什么"顶到最大最显眼的位置** ✓
-                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.WAITING_APPROVAL }) {
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.WAITING_APPROVAL }) {
                         Text {
                             attr {
-                                text(ctx.currentConnectView().title)
+                                text(ctx.connectViewNow.title)
                                 fontSize(15f)
                                 color(Ds.Color2.warning)
                                 marginTop(14f)
@@ -393,13 +398,13 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     //   自己算秒数 ✓）—— 那就是"两份实现必然漂" ✓。
                     //   ⇒ 秒数的判据现在只有 [`connectView`] 那一份 ✓（有测试钉着 ✓），
                     //     这里只是把 `secondsLeft` 印出来 ✓。
-                    vif({ ctx.currentConnectView().kind == ConnectView.Kind.WAITING_APPROVAL }) {
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.WAITING_APPROVAL }) {
                         Text {
                             attr {
                                 text(
-                                    ctx.currentConnectView().detail +
+                                    ctx.connectViewNow.detail +
                                         run {
-                                            val left = ctx.currentConnectView().secondsLeft
+                                            val left = ctx.connectViewNow.secondsLeft
                                             if (left > 0) "\n\n还有约 $left 秒自动拒绝。" else ""
                                         },
                                 )
@@ -423,7 +428,10 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                         event { click { ctx.dismissConnect() } }
                     }
                 }
-                vif({ ctx.connectPhase == ConnectPhase.FAILED }) {
+                // 同理：失败那一整块也不能按 connectPhase 判（2026-10-05 修）。
+                // 自动重连失败时 connectPhase 还是 IDLE ⇒ 失败内容一个字都不画
+                // ⇒ 用户看到连不上却不知道为什么（正是他抱怨的「不知道问题出哪里」）。
+                vif({ ctx.connectViewNow.kind == ConnectView.Kind.FAILED }) {
                     Text {
                         attr {
                             text("连接失败")

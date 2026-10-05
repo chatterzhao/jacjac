@@ -1547,6 +1547,37 @@ internal class ConsoleCtx(
      *   **我跳过了那一步** ✗✓。教训：**跨层的东西要在 `mirror()` 里过一道** ✓，
      *   直接在渲染里读"外面那个对象"是不响应的 ✗。
      */
+    /**
+     * **弹窗此刻该显示哪一幕** ✓✓（2026-10-05 加 ✓，**用户真机点名** ✓✓）。
+     *
+     * ## 用户原话 ✓
+     *
+     * > 「那样的交互**简直是垃圾交互** ✓。应该在**连接转圈的弹窗**里**根据进度提示对应的** ✓，
+     * >   服务端做了，**这边要跟着匹配** ✓。比如服务端弹出弹窗后，
+     * >   client 提示「**请在服务端弹窗点击同意连接**」✓，毕竟 WS 连接，**状态实时监听**嘛」✓
+     *
+     * ## 为什么非要有它 ✗✓（和 `connectApprovalHint` 同一个坑 ✓，我又踩了一次 ✓）
+     *
+     * 第一版我让弹窗**在渲染里直接调** `ctx.currentConnectView()` ✗ ——
+     * 那个函数读的是 `observable` ✓，按理该被追踪到 ✓，
+     * **而真机上弹窗画出来是【一个空框】** ✗✗（截图拍到 ✓）：
+     * 框在、**里面一个字都没有** ✓。
+     * ⚠️ 而**顶栏那行是对的** ✓ —— 差别就在：顶栏读的是 `mirror()` 抄出来的
+     * `connectApprovalHint` ✓，弹窗读的是"渲染时现算" ✗。
+     *
+     * ⇒ **同一个教训第二次** ✓：跨层状态**必须在 `mirror()` 里过一道、落成 observable** ✓，
+     *   渲染里只读字段 ✗、不调函数 ✓。
+     */
+    var connectViewNow by observable(
+        ConnectView(
+            kind = ConnectView.Kind.HIDDEN,
+            title = "",
+            detail = "",
+            steps = emptyList(),
+            secondsLeft = 0,
+        ),
+    )
+
     var connectApprovalHint by observable("")
 
     /** 等到的截止时刻 ✓（毫秒 ✓；`0` = 没有倒计时 ✓）。 */
