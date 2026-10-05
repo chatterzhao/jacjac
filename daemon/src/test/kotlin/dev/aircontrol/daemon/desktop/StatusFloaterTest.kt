@@ -2,6 +2,7 @@ package dev.aircontrol.daemon.desktop
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertNotEquals
 
 /**
@@ -44,11 +45,22 @@ class StatusFloaterTest {
     }
 
     @Test
-    fun `角标：不知道是问号，不是 0`() {
+    fun `角标：不知道要说"未知"，不是 0`() {
         // 用户要的是"0 代表没有"，那得是【真 0】；读不到就是"不知道"。
-        assertEquals("● ?", StatusFloater.badgeText(null))
-        assertEquals("● 0", StatusFloater.badgeText(0))
-        assertEquals("● 3", StatusFloater.badgeText(3))
+        assertEquals("● 客户端数未知", StatusFloater.badgeText(null))
+        assertEquals("● 0 个客户端", StatusFloater.badgeText(0))
+        assertEquals("● 3 个客户端", StatusFloater.badgeText(3))
+    }
+
+    @Test
+    fun `角标要说清是什么的个数`() {
+        // ⚠️ 这一条钉的是**我自己看图看出来的那个问题** ✓（2026-10-05 ✓）：
+        //   原来只有「● 0」✗ ⇒ 盯着它读不出"这是几个什么" ✓ ——
+        //   而浮窗上**只有这一个数字** ✓，它不说清就没有别的线索 ✓。
+        listOf(null, 0, 1, 42).forEach { n ->
+            val s = StatusFloater.badgeText(n)
+            assertTrue(s.contains("客户端"), "「$s」没说清是什么的个数 ✗")
+        }
     }
 
     // ── 拖动 / 自动靠边（2026-10-05 加，用户点名：「自动靠边」）──────────────

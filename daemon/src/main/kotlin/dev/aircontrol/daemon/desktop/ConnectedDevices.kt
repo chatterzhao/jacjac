@@ -93,6 +93,54 @@ object ConnectedDevices {
         }
     }
 
+    /**
+     * **服务刚起来时对一次账** ✓✓（2026-10-05 加 ✓，**用户实测报的** ✓✓）。
+     *
+     * ## 用户原话 ✓
+     *
+     * > 「client 客户端连接断开了，server 端**没有历史发现**，
+     * >   浮窗和桌面的页面**都没有历史发现**」✓
+     *
+     * ## 根因（实测复现了 ✓）
+     *
+     * 断开是记在 `DaemonServer` 的 `finally` 里的 ✓ —— **而 `kill -9` / 崩溃 / 断电时
+     * 那个 `finally` 根本不跑** ✗✓。实测（`kill -9` 掉服务后看文件 ✓）：
+     * ```
+     *   connected.tsv    → 那台设备【还写着连着】✗（它是假的 ✓）
+     *   clients.count    → 还是 1 ✗ ⇒ 浮窗角标【永远显示 1】✗
+     *   connections.tsv  → 空的 ✗ ⇒ 一条历史都没有 ✓
+     * ```
+     * ⇒ 用户看到的正是「**服务端没有历史发现**」✓（桌面的「连接设备」页还把那台
+     *   早就没了的设备画成"已连接" ✗）。
+     *
+     * ## 为什么"起来时清零"是对的 ✗✓
+     *
+     * **一个刚起的进程，必然是 0 个客户端** ✓ —— 这不是猜测，是**定义** ✓。
+     * 所以启动时清掉"现在连着"不是"丢数据" ✓，是**把一句假话改回真话** ✓。
+     *
+     * ⚠️⚠️ **但不能静默丢掉** ✗✓：那台设备确实来过 ✓，直接清掉等于把线索也扔了 ✓
+     * （用户要的恰恰是"**有历史可看**"✓）⇒ **每一条残留都补一笔进历史** ✓，
+     * 理由写「服务重启」✓ —— 用户一看就懂"上次不是正常退出的" ✓。
+     *
+     * ⚠️ **只在【服务真的起来了】这条路上调** ✓（见 `Main.kt` ✓）——
+     * 测试里同进程起 `DaemonServer` **不走这条 CLI** ✓ ⇒ 不会把测试自己的状态清掉 ✓。
+     *
+     * @return 清掉了几条残留 ✓（给日志用 ✓ —— "上次没正常退出"这件事要留痕 ✓）
+     */
+    fun reconcileOnStartup(home: Path): Int {
+        val stale = readLive(home)
+        if (stale.isEmpty()) return 0
+        val now = System.currentTimeMillis() / 1000
+        stale.forEach { e ->
+            // ⚠️ **理由要短、要人话** ✗✓ —— 这一行会原样显示在桌面窗口那一行上 ✓
+            //   （见 `DeviceList.describe` ✓）。写"进程异常终止后未清理"那种话，
+            //   用户读不出"上次是崩了"✓。
+            appendHistory(home, e.copy(atEpochSec = now, reason = "服务重启"))
+        }
+        writeLive(home, emptyList())
+        return stale.size
+    }
+
     /** 追加一条"来过又走了"✓（断开时调 ✓）。 */
     fun appendHistory(home: Path, entry: Entry) {
         runCatching {

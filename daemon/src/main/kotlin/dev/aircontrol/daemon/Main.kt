@@ -435,6 +435,21 @@ fun main(args: Array<String>) {
         runCatching { DesktopAdmin.startFloater(InstanceHome.path()) }
             .onFailure { println("[floater] 没拉起来（不影响服务 ✓）：${it.message}") }
         runCatching { ConnectCount.write(InstanceHome.path(), 0) }
+        // ⚠️⚠️ **同时把"现在连着谁"也对一次账** ✗✓（2026-10-05 加 ✓，**用户实测报的** ✓✓）
+        //
+        // 用户原话 ✓：「client 客户端连接断开了，server 端**没有历史发现**，
+        //   浮窗和桌面的页面**都没有历史发现**」✓
+        //
+        // 根因 ✓：断开记在 `DaemonServer` 的 `finally` 里 ✓ ——
+        //   **`kill -9` / 崩溃 / 断电时那个 `finally` 不跑** ✗ ⇒ `connected.tsv` 里
+        //   永远留着一台**早就没了的**设备 ✓、角标永远显示 1 ✓、历史一条没有 ✓。
+        // ⇒ **刚起来的进程必然是 0 个客户端** ✓（这是定义，不是猜测 ✓）——
+        //   清掉"现在连着"是**把假话改回真话** ✓；而残留的那几条会**补一笔进历史** ✓
+        //   （理由「服务重启」✓），线索一点不丢 ✓。
+        runCatching {
+            val n = ConnectedDevices.reconcileOnStartup(InstanceHome.path())
+            if (n > 0) println("[daemon] 上次没正常退出：清掉 $n 台残留的「已连接」，并记进了历史 ✓")
+        }
     }    // ⚠️ **「退出」这条路必须单独接** ✓ —— 2026-09-24 真机实测：`osascript ... quit`（等价于点菜单里的
     // 「退出 AirControl」或按 Cmd+Q ✓）**根本不会**调用窗口的 windowClosing ✗ —— AWT 直接把 JVM 退掉 ✓，
     // 于是"关闭时问一句"被整条绕过 ✗✓（表现：用户以为选了「一起退服务」，服务其实还在跑 ✓）。
