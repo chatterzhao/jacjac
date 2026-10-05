@@ -32,6 +32,7 @@ import org.json.JSONObject
 import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.hypot
+import dev.aircontrol.app.terminal.connectionKey
 
 /**
  * 屏幕画面控件（Kuikly 自定义 View 的 Android 实现，ADR-10）。
@@ -458,7 +459,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * 只比 `host:port` 的话，这一步**不会触发重连** ✗（真机实测：`/screen` 在Server服务端
      * **一条 attach 都没有** ✓，而手机上的屏幕页一直空着 ✗）。
      */
-    private fun screenConnectionKey(endpoint: String): String = "$endpoint|pin=$pin|token=$token"
+    private fun screenConnectionKey(endpoint: String): String = connectionKey(endpoint, pin, token)
 
     /**
      * 尝试连接。
