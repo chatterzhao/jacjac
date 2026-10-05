@@ -402,7 +402,28 @@ fun main(args: Array<String>) {
     //（jpackage 的运行时里没有 bin/java ✗，见 DesktopAdmin.serviceCommand 的注释 ✓）。
     // 而那个启动器一跑就会走"从 .app 启动 = Server服务端窗口"的分支 ✗ → 会开出无穷多个窗口 ✗✓。
     // 所以给服务一个明确的入口名 ✓，并且**最早**处理它 ✓。
-    val isServiceRun = args.firstOrNull() == "service"
+    //
+    // ⚠️⚠️ **但"这次是不是服务"不能看"第一个参数是不是字面量 `service`"** ✗✓
+    //   （2026-10-05 改 ✓，**用户实测报的** ✓✓）：
+    //
+    //   用户原话 ✓：「**服务运行中，浮窗没显示**。你自己看浮窗生命周期应该与服务进程一样 ✓。」
+    //
+    //   他是对的 ✓。实测（`daemon start --home … --ws-port …`）：
+    //   · 服务**起来了**（`lsof` 看到监听 ✓），但进程命令行是 `MainKt start …` ✗
+    //   · ⇒ 原来那句 `firstOrNull() == "service"` 是 **false** ✗
+    //   · ⇒ 下面三件事**一起**跑偏了 ✓：
+    //       ① 浮窗不拉 ✗（用户看到的就是这个 ✓）
+    //       ② `apple.awt.UIElement=true` 不设 ✗（注释说它不设 ⇒ 服务会抢前台 ⇒ "按键没反应" ✓）
+    //       ③ 反过来还可能想在【服务进程里】弹状态窗 ✗（`!isServiceRun && …` ✓ —— 而服务不许持有窗口 ✓）
+    //
+    //   ⇒ 判据改成「**参数里有没有那些【非服务】的子命令**」✓：
+    //     凡是**不**带它们的，都会一路走到下面去跑 `DaemonServer` ✓ ⇒ 那它就是服务 ✓。
+    //     （用 `none {}` 扫全部参数、不是只看第一个 ✓ —— 和下面 `perm` 那一段同一个理由 ✓：
+    //      `daemon --home X perm --set Y` 的 firstOrNull 是 `--home` ✗。）
+    val NON_SERVICE_SUBCOMMANDS = setOf(
+        "setup", "deps", "floater", "admin", "status", "stop", "claude-once", "perm",
+    )
+    val isServiceRun = args.none { it in NON_SERVICE_SUBCOMMANDS }
 
     // ⚠️ **服务一跑起来，就把浮窗拉起来** ✓（2026-10-03 加 ✓，按用户口径 ✓：
     //   「**一直显示浮窗** = AirControl 进程在运行」✓）。

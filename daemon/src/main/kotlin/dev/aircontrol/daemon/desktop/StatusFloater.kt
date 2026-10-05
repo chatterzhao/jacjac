@@ -25,11 +25,20 @@ import javax.swing.SwingUtilities
  * ## 用户要的是什么 ✓（原话的意思 ✓）
  *
  * ```
- * ① 浮窗跟着**服务进程**存在：进程在 ⇒ 浮窗在（一直显示）；进程没了 ⇒ 浮窗也没了 ✓
- * ② 浮窗上一个**数字角标** = 有几个 Client客户端 连着（**0 也是数** ✓）
- * ③ **关掉浮窗 = 关掉服务端进程** ✓
+ * ① 浮窗是【独立】的：**服务没了它不退** ✗✓ —— 它把状态改成「服务已停止」继续待着 ✓
+ * ② 它显示**两样东西**：服务的运行状态（▶ 服务运行中 / ⏸ 服务已停止 ✓）＋ 已连数角标 ✓
+ * ③ **关掉浮窗 = 服务、桌面、浮窗【都关】** ✓（用户 2026-10-05 点名 ✓：「都关」✓）
  * ④ **点浮窗 = 打开服务端桌面** ✓
+ * ⑤ **服务或桌面，谁先起来都会拉起它** ✓（两条路都调 [DesktopAdmin.startFloater] ✓）
  * ```
+ *
+ * ⚠️⚠️ **①③ 原来是反的** ✗✓（2026-10-05 **用户纠正** ✓✓）：
+ *   上一版写的是「① 浮窗跟着服务进程存在，进程没了浮窗也没了」✗
+ *   和「③ 关掉浮窗 = 只关掉服务端进程」✗ —— 而用户的原话是：
+ *   > 「**错**，浮窗不应该与服务进程生命周期一样 ✓，它应该是**独立**的 ✓，
+ *   >   它应该**显示服务进程的状态** ✓，点击可以打开桌面应用界面 ✓。」
+ *   > 「**都关**。服务，桌面，浮窗。」
+ *   ⇒ 所以**别照着这段旧注释去"修"回去** ✗✓（这正是本仓那条"注释会撒谎"的又一例 ✓）。
  *
  * ## ⚠️ 为什么它是一个**独立进程** ✗✓（这一点不能省 ✓）
  *
@@ -107,7 +116,12 @@ object StatusFloater {
      * 就是那么写的 ✓：改个布局它**静默失效** ✗（角标再也不更新，而窗口看着好好的 ✓）。
      * ⇒ **引用直接拿着** ✓。
      */
-    class Floater(val window: JWindow, val badge: JLabel)
+    class Floater(
+        val window: JWindow,
+        val badge: JLabel,
+        val statusIcon: JLabel,
+        val statusText: JLabel,
+    )
 
     /**
      * 角标文字 ✓（**纯函数** ✓，能单测 ✓）。
@@ -123,6 +137,24 @@ object StatusFloater {
         return ServiceStatus.pidAlive(rec)
     }
 
+    /** 桌面窗口还活着吗 ✓（读 `admin-window.pid` ✓，和读 `service.pid` 一个套路 ✓）。 */
+    fun desktopAlive(home: Path): Boolean {
+        val rec = ServiceStatus.read(home.resolve(AdminWindow.WINDOW_LOCK).toFile()) ?: return false
+        return ServiceStatus.pidAlive(rec)
+    }
+
+    /**
+     * 状态图标 ✓（**纯函数** ✓，能单测 ✓）。
+     *
+     * ⚠️ **两个状态必须一眼分得开** ✗✓（2026-10-05 用户点名 ✓）：
+     * 「▶ = 在跑 / ⏸ = 停了」—— 用户原话就是「一个 pause 那样的状态图标」✓。
+     * ⚠️ 别用 emoji ✗（本仓那条"零 emoji"是硬规矩 ✓：各平台字形差异大 ✓）。
+     */
+    fun statusIconText(alive: Boolean): String = if (alive) "\u25B6" else "\u23F8"
+
+    /** 状态文字 ✓（**纯函数** ✓）—— 用户点名的这两句 ✓：「服务运行中」/「服务已停止」。 */
+    fun statusLabel(alive: Boolean): String = if (alive) "服务运行中" else "服务已停止"
+
     /**
      * 把浮窗显示出来 ✓（**调用方负责在它消失后退出进程** ✓ —— 见 [run] ✓）。
      *
@@ -134,13 +166,17 @@ object StatusFloater {
         onOpenDesktop: () -> Unit,
         onStopService: () -> Unit,
     ): Floater {
-        val badge = JLabel(badgeText(null), SwingConstants.CENTER).apply {
-            font = font.deriveFont(Font.BOLD, 15f)
-            foreground = Color(0x222222)
+        // ── 第一行：状态图标 ＋ 状态文字 ＋ 关闭 ─────────────────────
+        //
+        // ⚠️ **状态图标和文字是两个独立的标签** ✗✓（不是拼一个字符串 ✓）——
+        //   因为图标要**单独上色** ✓（在跑＝绿 ✓、停了＝琥珀 ✓），拼一起就染不了 ✓。
+        val statusIcon = JLabel(statusIconText(false), SwingConstants.CENTER).apply {
+            font = font.deriveFont(Font.BOLD, 13f)
+            foreground = STOPPED_COLOR
         }
-        val hint = JLabel("AirControl", SwingConstants.CENTER).apply {
-            font = font.deriveFont(9f)
-            foreground = Color(0x888888)
+        val statusText = JLabel(statusLabel(false)).apply {
+            font = font.deriveFont(Font.BOLD, 11.5f)
+            foreground = Color(0x333333)
         }
         val close = JLabel("✕", SwingConstants.CENTER).apply {
             font = font.deriveFont(Font.BOLD, 11f)
@@ -152,15 +188,33 @@ object StatusFloater {
                 override fun mouseClicked(e: MouseEvent) = askThenStopService(onStopService)
             })
         }
-        val box = JPanel().apply {
+        // ── 第二行：已连数角标 ──────────────────────────────────────
+        val badge = JLabel(badgeText(null)).apply {
+            font = font.deriveFont(Font.PLAIN, 10f)
+            foreground = Color(0x777777)
+        }
+        val row1 = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.X_AXIS)
             isOpaque = false
-            border = BorderFactory.createEmptyBorder(6, 10, 6, 4)
-            add(badge)
-            add(Box.createHorizontalStrut(4))
-            add(hint)
-            add(Box.createHorizontalStrut(6))
+            add(statusIcon)
+            add(Box.createHorizontalStrut(3))
+            add(statusText)
+            add(Box.createHorizontalGlue())      // ★ 把 ✕ 顶到最右 ✓
             add(close)
+        }
+        val row2 = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS)
+            isOpaque = false
+            add(badge)
+            add(Box.createHorizontalGlue())
+        }
+        val box = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            isOpaque = false
+            border = BorderFactory.createEmptyBorder(7, 11, 7, 5)
+            add(row1)
+            add(Box.createVerticalStrut(1))
+            add(row2)
         }
         val win = JWindow().apply {
             contentPane = box
@@ -212,7 +266,7 @@ object StatusFloater {
         // ⚠️ **在 `isVisible` 之后设** ✗✓（窗口还不可见时改背景，有的 JDK 不生效 ✓）；
         //   返回 false ⇒ 没设上 ⇒ **保持不透明** ✓（那才是安全的兜底 ✓）。
         FloaterGlass.apply(win)
-        return Floater(win, badge)
+        return Floater(win, badge, statusIcon, statusText)
     }
 
     /** 关浮窗前的确认 ✓ —— **绝不静默把服务停掉** ✗（那是用户正在用的东西 ✓）。 */
@@ -244,19 +298,35 @@ object StatusFloater {
             onStopService = { stopServiceAndExit(home) },
         )
         val ticker = Thread {
-            // ⚠️ **连续**读不到才算数 ✗✓ —— 头几秒读不到是**正常**的 ✓（服务先拉浮窗、后写自述 ✓），
-            //   所以这里必须攒够 [GIVE_UP_AFTER_TICKS] 次 ✓（见那个常量的 KDoc ✓）。
+            // ⚠️⚠️ **浮窗不再"服务一没就退出"** ✗✓（2026-10-05 改 ✓，**用户点名** ✓✓）
+            //
+            // 用户原话 ✓：
+            // > 「**错**，浮窗不应该与服务进程生命周期一样 ✓，它应该是**独立**的 ✓，
+            // >   它应该**显示服务进程的状态** ✓，点击可以打开桌面应用界面 ✓。」
+            // > 「**服务已停止 / 服务运行中** ✓……当服务没有运行，应该显示一个 pause 那样的状态图标 ✓。」
+            //
+            // ⇒ 所以服务没了**不是**退出的理由 ✓ —— 那只是**状态变成"已停止"** ✓。
+            //   退出条件改成**两个都没有** ✓（服务没了、桌面窗口也没了 ⇒ 这才真没人需要它 ✓）——
+            //   正是用户那句「服务，桌面，浮窗。**都关**」✓。
             var misses = 0
             while (f.window.isDisplayable) {
                 runCatching {
                     val n = ConnectCount.read(home)
-                    SwingUtilities.invokeLater { f.badge.text = badgeText(n) }
-                    if (serviceAlive(home)) {
-                        misses = 0                       // 读到了 ⇒ 计数清零 ✓
+                    val alive = serviceAlive(home)
+                    val desktop = desktopAlive(home)
+                    SwingUtilities.invokeLater {
+                        f.badge.text = badgeText(n)
+                        f.statusIcon.text = statusIconText(alive)
+                        f.statusText.text = statusLabel(alive)
+                        // 颜色跟着状态走 ✓：在跑＝绿 ✓、停了＝琥珀 ✓（两处一起改，别只改一处 ✗）
+                        f.statusIcon.foreground = if (alive) RUNNING_COLOR else STOPPED_COLOR
+                    }
+                    if (alive || desktop) {
+                        misses = 0                       // 服务或桌面还在 ⇒ 计数清零 ✓
                     } else {
                         misses++
                         if (shouldGiveUp(misses)) {
-                            println("[floater] 服务连续 ${misses} 次不在 ⇒ 浮窗自己退出 ✓")
+                            println("[floater] 服务与桌面连续 ${misses} 次都不在 ⇒ 浮窗自己退出 ✓")
                             SwingUtilities.invokeLater { f.window.dispose() }
                             return@Thread
                         }
@@ -289,9 +359,23 @@ object StatusFloater {
             val rec = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile())
             if (rec != null) DesktopAdmin.stopService(rec.pid)
         }.onFailure { println("[floater] 停服务没成：${it.message}") }
+        // ⚠️⚠️ **桌面窗口也一起关** ✗✓（2026-10-05 加 ✓，**用户点名** ✓✓）
+        //
+        // 用户原话 ✓：「**都关**。服务，桌面，浮窗。」——
+        // 关掉浮窗就是"把这一整套收掉" ✓，不是只收服务那一个 ✓。
+        // ⚠️ 顺序要紧 ✓：**先停服务、再关窗口** ✓ —— 反过来的话窗口会先看到"服务没了"，
+        //   弹一次「服务没在跑」的提示 ✓（虽然无害，但用户已经决定关了，不该再问 ✓）。
+        runCatching { DesktopAdmin.killPreviousAdmin(home) }
+            .onFailure { println("[floater] 关桌面窗口没成：${it.message}") }
         kotlin.system.exitProcess(0)
     }
 
     /** 给测试用 ✓：不真的开窗口，只把尺寸算出来 ✓（无头环境也跑得动 ✓）。 */
-    internal fun preferredSize(): Dimension = Dimension(96, 34)
+    internal fun preferredSize(): Dimension = Dimension(150, 52)
+
+    /** 「在跑」的绿 ✓（和 App 里那个"已连接"的绿同一族 ✓，一眼认得出 ✓）。 */
+    private val RUNNING_COLOR: Color = Color(0x1FA84E)
+
+    /** 「停了」的琥珀 ✓（**不用红** ✗ —— 停服务是正常状态 ✓，红色会让人以为出事了 ✓）。 */
+    private val STOPPED_COLOR: Color = Color(0xD08A2A)
 }
