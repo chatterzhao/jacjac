@@ -95,7 +95,7 @@ class AirSession(
     private val reconnectBaseDelayMs: Long = 1_000L,
     private val reconnectMaxDelayMs: Long = 10_000L,
     private val maxReconnectAttempts: Int = Int.MAX_VALUE,
-) {
+) : SessionHost {
     // 连接被硬切断时 Ktor 内部可能抛出清理异常；兜底记日志，不让它冒到全局崩掉 App
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e ->
@@ -103,7 +103,7 @@ class AirSession(
         },
     )
     private var client: HttpClient? = null
-    private var ws: DefaultClientWebSocketSession? = null
+    override var ws: DefaultClientWebSocketSession? = null
 
     var onState: ((SessionState, String) -> Unit)? = null
     var onOutput: ((String) -> Unit)? = null
@@ -116,24 +116,24 @@ class AirSession(
      * 面板上"列目录失败"必须能认出来 ✓ —— 只拿一句话的话，
      * 任何错误都会被塞进列表里 ✗（比如一次无关的截图失败 ✓）。
      */
-    var onProtocolError: ((String, String) -> Unit)? = null
+    override var onProtocolError: ((String, String) -> Unit)? = null
 
     /** 本机智能体的接入能力；连上后由 daemon 推送，UI 据此决定显示哪些入口（ADR-8）。 */
-    var onCapabilities: ((Capabilities) -> Unit)? = null
+    override var onCapabilities: ((Capabilities) -> Unit)? = null
 
     /** 有一个待人工决定的批准请求（daemon 侧阻塞中）。 */
-    var onApprovalRequest: ((ApprovalRequest) -> Unit)? = null
+    override var onApprovalRequest: ((ApprovalRequest) -> Unit)? = null
     /** ⚠️ **"Server服务端在等你点同意"** ✓（配对【之前】就会到 ✓，用户第 1 条 ✓）。 */
-    var onAwaitingApproval: ((AwaitingApproval) -> Unit)? = null
+    override var onAwaitingApproval: ((AwaitingApproval) -> Unit)? = null
 
     /** 智能体起落（跑起来了 / 退出了）。退出即「跑完或异常」——只报事实。 */
-    var onAgentState: ((AgentState) -> Unit)? = null
+    override var onAgentState: ((AgentState) -> Unit)? = null
 
     /** 会话清单（快照帧，整体覆盖）。 */
-    var onSessions: ((Sessions) -> Unit)? = null
+    override var onSessions: ((Sessions) -> Unit)? = null
 
     /** 本机可用的智能体清单（快照帧）。 */
-    var onAgents: ((Agents) -> Unit)? = null
+    override var onAgents: ((Agents) -> Unit)? = null
 
     // ── 结构化（ACP）会话：转录视图那一条 ──────────────────────────────────
 
@@ -141,13 +141,13 @@ class AirSession(
      * 会话级状态（不是"某条消息"）：成本条、上下文占用、命令面板、能力按钮。
      * 打开/重连/状态变化时都会来。
      */
-    var onAcpState: ((AcpState) -> Unit)? = null
+    override var onAcpState: ((AcpState) -> Unit)? = null
 
     /** 转录**快照**，只在打开会话或重连时来一次；之后靠 [onAcpEvent] 增量。 */
-    var onAcpHistory: ((AcpHistory) -> Unit)? = null
+    override var onAcpHistory: ((AcpHistory) -> Unit)? = null
 
     /** 一条转录事件（边来边推）。这就是"像终端一样滚动渲染"的来源。 */
-    var onAcpEvent: ((AcpEvent) -> Unit)? = null
+    override var onAcpEvent: ((AcpEvent) -> Unit)? = null
 
     /**
      * `@` 补全的搜索结果。
@@ -155,25 +155,25 @@ class AirSession(
      * 与转录事件分开：它是**输入框的辅助**，不是会话内容 ——
      * 塞进转录流里的话，用户每打一个字就多出一条"搜索了 Code" ✗。
      */
-    var onFileSearchResult: ((FileSearchResult) -> Unit)? = null
+    override var onFileSearchResult: ((FileSearchResult) -> Unit)? = null
 
     /** 「看文件」读到的内容。 */
-    var onFileContent: ((FileContent) -> Unit)? = null
+    override var onFileContent: ((FileContent) -> Unit)? = null
 
     /** 列目录的结果 ✓（条目 + 有没有被截断 ✓）。 */
-    var onFileListResult: ((FileListResult) -> Unit)? = null
+    override var onFileListResult: ((FileListResult) -> Unit)? = null
 
     /** 上传收尾（成功/失败与**落到哪儿了**都在这里 ✓）。 */
-    var onUploadResult: ((FileUploadResult) -> Unit)? = null
+    override var onUploadResult: ((FileUploadResult) -> Unit)? = null
 
     /** 下载：一块一块回来（界面拼、存盘由界面层做）。 */
-    var onFileChunk: ((FileChunk) -> Unit)? = null
+    override var onFileChunk: ((FileChunk) -> Unit)? = null
 
     /** 写回的结果（成功时带着备份路径）。 */
-    var onFileWriteResult: ((FileWriteResult) -> Unit)? = null
+    override var onFileWriteResult: ((FileWriteResult) -> Unit)? = null
 
     /** 一轮结束，带上**Server服务端说的** stopReason（refusal / cancelled / end_turn…）。 */
-    var onAcpTurnDone: ((AcpTurnDone) -> Unit)? = null
+    override var onAcpTurnDone: ((AcpTurnDone) -> Unit)? = null
 
     /**
      * Server服务端上配好的 AI 档案（= 别名）列表。
@@ -181,7 +181,7 @@ class AirSession(
      * **这是只读的**——写入在Server服务端本地做（见 docs/setup-and-tools.md §1.2）。
      * Client客户端拿到它只为了"选择用哪个启动"。
      */
-    var onAiProfiles: ((AiProfiles) -> Unit)? = null
+    override var onAiProfiles: ((AiProfiles) -> Unit)? = null
 
     /**
      * 心跳往返结果，单位毫秒；**-1 表示没测到**（超时或发不出去）。
@@ -189,7 +189,7 @@ class AirSession(
      * 为什么要有这个回调：Pong 一直是被丢掉的，于是「心跳」按钮点了
      * 等于什么都没发生。测延迟却不出结果，比不提供这个按钮更糟。
      */
-    var onRtt: ((Long) -> Unit)? = null
+    override var onRtt: ((Long) -> Unit)? = null
 
     /**
      * Server服务端报回来的流量（上行 / 下行 / 其中屏幕占多少）。
@@ -197,17 +197,17 @@ class AirSession(
      * 搭心跳的车 —— 所以**只有按过心跳才更新**。这是刻意的（不为统计加定时器），
      * 但要说清楚：它不是实时计数器，是"上次心跳那一刻的累计值"。
      */
-    var onTraffic: ((Long, Long, Long) -> Unit)? = null
+    override var onTraffic: ((Long, Long, Long) -> Unit)? = null
 
     /** 心跳里的屏幕流状态：帧率 / 画质档 / 发包耗时（没在看屏幕时是 0 / 空 / 0 ✓）。 */
-    var onScreenStats: ((Int, String, Int) -> Unit)? = null
+    override var onScreenStats: ((Int, String, Int) -> Unit)? = null
 
     private var host = ""
     private var port = 0
     private var pin = ""
 
     /** 最近一次 Ping 的发出时刻；收到 Pong 或超时后置 -1，用来判断该不该报超时。 */
-    private var lastPingAt = -1L
+    override var lastPingAt = -1L
 
     /**
      * 本机这个 App 安装的稳定标识——Server服务端用它把设备令牌绑到具体一台手机。
@@ -221,10 +221,10 @@ class AirSession(
      * 认证通过（Server服务端发 Paired）时[onPaired]会被调用，调用方负责持久化；
      * 手工断开时调用方把它清掉并发 [RevokeDevice]。
      */
-    var deviceToken: String = ""
+    override var deviceToken: String = ""
 
     /** Server服务端发来设备令牌时回调（调用方存起来）。 */
-    var onPaired: ((String, String) -> Unit)? = null
+    override var onPaired: ((String, String) -> Unit)? = null
 
     /**
      * **手工断开**时撤销本机授权。
@@ -247,9 +247,12 @@ class AirSession(
         }
     }
 
-    private val terminated = AtomicBoolean(false)
+    private val terminatedFlag = AtomicBoolean(false)
+    override var terminated: Boolean
+        get() = terminatedFlag.load()
+        set(v) { terminatedFlag.store(v) }
     private var generation = 0
-    private var authOutcome = CompletableDeferred<Unit>()
+    override var authOutcome = CompletableDeferred<Unit>()
     private var sessionEnded: CompletableDeferred<String>? = null
 
     /**
@@ -320,7 +323,7 @@ class AirSession(
     /** 断开归因有更新时回调（页面拿来刷新 ✓）。 */
     var onDrop: ((List<Pair<Long, String>>) -> Unit)? = null
 
-    private var pendingScreenshot: CompletableDeferred<String?>? = null
+    override var pendingScreenshot: CompletableDeferred<String?>? = null
 
     /** 连接参数由调用方传入：模拟器用 `10.0.2.2`，真机用 daemon 机器的 Tailscale IP。 */
     fun connect(host: String, port: Int, pin: String) {
@@ -330,7 +333,7 @@ class AirSession(
         // ⚠️ 必须复位终止标志：手动断开把它置成了 true，不复位的话即使这次
         // 连上了，supervise() 的循环也会立刻退出——之后网络抖动不再自动重连。
         // 而"断开之后重新连"恰恰是最需要自动重连的场景。
-        terminated.store(false)
+        terminatedFlag.store(false)
         // ⭐ **同一时刻只留一条监督循环** ✓（见 [supervisor] 的注释 ✓）——
         // 不取消旧的，每点一次「连接」就多一条循环 ✓，一次断线唤醒两条 ✓
         // → 两个 socket / 两条读循环 / 两个看门狗，而只有一个会被收 ✓。
@@ -386,7 +389,7 @@ class AirSession(
                         "$detail ÷ 重试中（第 $attempt 次${if (t.isEmpty()) "" else " · 已试 $t"}）…"
                     },)
                 delay(backoffMs(attempt))
-                if (terminated.load()) return@launch
+                if (terminatedFlag.load()) return@launch
             }
             }
             supervise()
@@ -462,9 +465,9 @@ class AirSession(
      */
     private fun startHeartbeat(gen: Int, s: DefaultClientWebSocketSession) {
         scope.launch {
-            while (!terminated.load() && gen == generation) {
+            while (!terminatedFlag.load() && gen == generation) {
                 delay(HEARTBEAT_INTERVAL_MS)
-                if (terminated.load() || gen != generation) return@launch
+                if (terminatedFlag.load() || gen != generation) return@launch
                 val silenceMs = nowMillis() - lastFrameAt
                 runCatching { send(encodeMessage(Ping(nowMillis()))) }
                     .onSuccess { lastSendAt = nowMillis() }
@@ -624,7 +627,7 @@ class AirSession(
     }
 
     fun close() {
-        if (!terminated.compareAndSet(false, true)) return
+        if (!terminatedFlag.compareAndSet(false, true)) return
         scope.launch {
             runCatching { ws?.close(CloseReason(CloseReason.Codes.NORMAL, "client closing")) }
             client?.close()
@@ -713,10 +716,10 @@ class AirSession(
 
     private suspend fun supervise() {
         var attempt = 0
-        while (!terminated.load()) {
+        while (!terminatedFlag.load()) {
             val ended = sessionEnded ?: return
             val reason = ended.await()
-            if (terminated.load()) return
+            if (terminatedFlag.load()) return
 
             attempt++
             // ⭐ **第一次重试的时刻** ✓✓（2026-09-30 加 ✓）—— 用来算"**试了多久**" ✓。
@@ -744,7 +747,7 @@ class AirSession(
                 "连接断开（$reason），重连中（第 $attempt 次 · 已试 $triedText）…",
             )
             delay(backoffMs(attempt))
-            if (terminated.load()) return
+            if (terminatedFlag.load()) return
 
             try {
                 open()
@@ -752,7 +755,7 @@ class AirSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (terminated.load()) return
+                if (terminatedFlag.load()) return
                 // 证书不对：**重试一万次也不会变对**，而且它意味着"对面可能不是同一台机器"。
                 // 一直显示"重连中"会让用户以为只是网络不好 —— 那是最糟的结果：
                 // 一个安全事件被当成网络抖动。
@@ -797,7 +800,7 @@ class AirSession(
      * 而**不是**"我把 Hello 发出去了、它没当场骂我" ✗ —— 后者在"等人点同意"时**也成立** ✓✓，
      * 那正是"没点同意却显示已连接"的由来 ✓。
      */
-    private fun markAuthorized(why: String) {
+    override fun markAuthorized(why: String) {
         if (authorized) return
         authorized = true
         notifyState(SessionState.READY, "已连接（$why）")
@@ -812,7 +815,7 @@ class AirSession(
                 val text = (frame as? Frame.Text)?.readText() ?: continue
                 dispatch(text)
             }
-            if (!terminated.load()) {
+            if (!terminatedFlag.load()) {
                 // 读循环自己走完了 → 说明 socket **自己报了断**（Server服务端关帧 / FIN / RST 到了 ✓）。
                 // 这条与"看门狗主动关"是**两种不同的断法** ✓，归因要分开记 ✓。
                 noteDrop("读循环", "incoming 正常收尾（Server服务端发了关帧，或 socket 自己 EOF）")
@@ -840,112 +843,11 @@ class AirSession(
         }
     }
 
+    private val dispatcher = SessionDispatcher(this)
+
     private suspend fun dispatch(text: String) {
-        when (val msg = decodeMessageOrNull(text)) {
-            // 容错：未知 type / 坏帧直接忽略
-            null -> {
-                // ⚠️ 不能静默：解不出来就什么都不说，现场只表现为"某个东西不亮"，
-                // 而这跟"没收到"长得一模一样（实测为此查了很久）。
-                println("[acp] 丢弃帧（解不出来）：${text.take(200)}")
-            }
-            is ProtocolError -> {
-                onProtocolError?.invoke(msg.code, msg.message)
-                if (msg.code == "E_AUTH") {
-                    // 认证失败是永久错误：终止会话，不重连
-                    terminated.store(true)
-                    authOutcome.completeExceptionally(IllegalStateException("auth failed: ${msg.message}"))
-                    notifyError("认证失败：${msg.message}")
-                    notifyState(SessionState.CLOSED, "认证失败：${msg.message}")
-                    runCatching { ws?.close(CloseReason(CloseReason.Codes.NORMAL, "auth failed")) }
-                } else {
-                    pendingScreenshot?.complete(null)
-                    // ⚠️ 2026-09-29 ③：以前这里是 `"${msg.code}: ${msg.message}"` ✗ ——
-                    // 用户看到的是**一串机器码**（`E_NOT_TRUSTED: …` ✓），而那句真正有用的话
-                    //（"去那台电脑上点同意 / 没桌面就在终端按 y 回车" ✓）**从来没被显示过** ✗。
-                    // 现在换成给人看的那句 ✓（判据在 `ConnectErrorTextTest` ✓）。
-                    notifyError(connectErrorText(msg.code, msg.message))
-                }
-            }
-            is Screenshot -> pendingScreenshot?.complete(msg.dataBase64)
-            is Pong -> {
-                // 收到了就不必再等超时。rtt 用**回传的 ts** 算：
-                // 那是本机发出去的时刻，不依赖两边时钟同步。
-                lastPingAt = -1L
-                onRtt?.invoke(nowMillis() - msg.ts)
-                onTraffic?.invoke(msg.upBytes, msg.downBytes, msg.screenBytes)
-                onScreenStats?.invoke(msg.screenFps, msg.screenQuality, msg.screenSendMs)
-            }
-            // Server服务端发来设备令牌 → 存下来，之后重连免连接码
-            is Paired -> {
-                // ★ **Server服务端明说"你被授权了"** ✓✓ —— 最权威的那一个 ✓
-                markAuthorized("已授权")
-                deviceToken = msg.token
-                onPaired?.invoke(msg.deviceId, msg.token)
-            }
-            is Capabilities -> {
-                // ⚠️ **凭令牌重连那条路不发 `Paired`** ✗✓（见 `byToken` 分支 ✓）
-                //   ⇒ 用"收到第一条真实数据"补上这个信号 ✓，否则那条路会**永远转圈** ✗。
-                markAuthorized("已连上")
-                onCapabilities?.invoke(msg)
-            }
-            is ApprovalRequest -> onApprovalRequest?.invoke(msg)
-            is AwaitingApproval -> {
-                // ⚠️⚠️ **这里【绝不能】置 READY** ✗✓ —— 它恰恰说明"还没被批准" ✓。
-                //   状态继续停在 CONNECTING ✓ ⇒ 界面转圈 ✓，
-                //   同时把"在等 Server服务端同意"显示出来 ✓✓（这才是用户要的那句话 ✓）。
-                onAwaitingApproval?.invoke(msg)
-            }
-            // ⚠️⚠️ **每一条"真数据"都要补上 READY 的信号** ✗✓（2026-09-30 修 ✓，用户第 1 条的根因之一 ✓）
-            //
-            // **原来只有 `Capabilities` 那一处调 `markAuthorized`** ✗ ——
-            // 而它上面那句注释**明明承诺**的是"用**第一条真实数据**补上这个信号" ✓。
-            // 实测（探针原文 ✓）：连上 0.7 秒后**自动重连** ✗，
-            // 重连走**令牌**那条路 ⇒ Server服务端**既不发 `Paired` 也不发 `Capabilities`** ✗，
-            // 只发 `agent_state` / `pong` ✓ ⇒ **`markAuthorized` 再也不触发** ✗
-            // ⇒ **界面永远停在「连接中…」** ✗✗（正是用户第 1 条说的那个现象 ✓）。
-            //
-            // ⇒ 凡是"Server服务端主动推来的真东西"，都足以证明**它认我们、并且在对我们说话** ✓
-            //   ⇒ 都可以当 READY 的证据 ✓（`markAuthorized` 幂等 ✓，多调无害 ✓）。
-            is AgentState -> { markAuthorized("已连上"); onAgentState?.invoke(msg) }
-            is Sessions -> { markAuthorized("已连上"); onSessions?.invoke(msg) }
-            is Agents -> { markAuthorized("已连上"); onAgents?.invoke(msg) }
-            is AiProfiles -> { markAuthorized("已连上"); onAiProfiles?.invoke(msg) }
-            is AcpState -> {
-                println("[acp] <- state busy=${msg.busy} events 由 history/event 累计")
-                markAuthorized("已连上")   // ⚠️ 同上：真数据 ⇒ 也是"被认了"的证据 ✓
-                onAcpState?.invoke(msg)
-            }
-            is AcpHistory -> {
-                println("[acp] <- history ${msg.events.size} 条")
-                onAcpHistory?.invoke(msg)
-            }
-            is AcpEvent -> {
-                println("[acp] <- event ${msg.kind}")
-                onAcpEvent?.invoke(msg)
-            }
-            is FileChunk -> onFileChunk?.invoke(msg)
-            is FileWriteResult -> onFileWriteResult?.invoke(msg)
-            is FileListResult -> {
-                onFileListResult?.invoke(msg)
-            }
-            is FileUploadResult -> {
-                onUploadResult?.invoke(msg)
-            }
-            is FileContent -> {
-                println("[file] <- content ${msg.path} ${msg.text.length} 字符")
-                onFileContent?.invoke(msg)
-            }
-            is FileSearchResult -> {
-                println("[acp] <- file search ${msg.query} → ${msg.paths.size} 条")
-                onFileSearchResult?.invoke(msg)
-            }
-            is AcpTurnDone -> {
-                println("[acp] <- turn done ${msg.stopReason}")
-                onAcpTurnDone?.invoke(msg)
-            }
-            is dev.aircontrol.app.protocol.Output -> notifyOutput(msg.data)
-            else -> Unit
-        }
+        // ★ 路由表已搬进 `SessionDispatcher`（2026-10-05）—— 这里只转调。
+        dispatcher.dispatch(text)
     }
 
     /** 把内容写回那台机器上的一个已存在的文本文件（Server服务端会先备份）。 */
@@ -1034,15 +936,15 @@ class AirSession(
         lastSendAt = nowMillis()
     }
 
-    private fun notifyState(state: SessionState, detail: String): Unit {
+    override fun notifyState(state: SessionState, detail: String): Unit {
         onState?.invoke(state, detail)
     }
 
-    private fun notifyOutput(data: String) = onOutput?.invoke(data)
+    override fun notifyOutput(data: String) { onOutput?.invoke(data) }
 
     private fun notifyScreenshot(b64: String) = onScreenshot?.invoke(b64)
 
-    private fun notifyError(message: String) = onError?.invoke(message)
+    override fun notifyError(message: String) { onError?.invoke(message) }
 
     private companion object {
         const val HANDSHAKE_TIMEOUT_MS = 10_000L
