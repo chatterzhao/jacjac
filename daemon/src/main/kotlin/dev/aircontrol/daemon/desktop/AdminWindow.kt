@@ -210,6 +210,31 @@ object AdminWindow {
     internal var lastPermSet: Boolean = false
     internal var requestedPort: Int? = null
 
+
+    // ── 第二批（2026-10-05）：build() 里【搭界面用的那些局部】也提升上来 ────────────
+    //
+    // 为什么要第二批：第一批提升的是「被嵌套函数捕获的」27 个；而这 15 个是【纯局部】——
+    // 它们不被任何函数捕获，只是 build() 里「造一个控件、挂上去」的中间变量。
+    // 而「抽一个 UI 区域成函数」要用的正是它们（例：装顶部那一排要 stateRow / codePanel / top / root）
+    // ⇒ 不提升就抽不了。
+    //
+    // ⚠️ 提升零风险：AdminWindow 是单例 + 有 WINDOW_LOCK 守卫（前面已经证过三次）。
+
+    internal lateinit var root: ScrollablePanel
+    internal lateinit var statePanel: JPanel
+    internal lateinit var codePanel: JPanel
+    internal lateinit var buttons: JPanel
+    internal lateinit var dirBtn: JButton
+    internal lateinit var stateRow: JPanel
+    internal lateinit var top: JPanel
+    internal lateinit var mid: javax.swing.JTabbedPane
+    internal lateinit var devicePanel: DevicePanel
+    internal lateinit var logPanel: JPanel
+    internal lateinit var closeFile: java.io.File
+    internal lateinit var pageScroll: JScrollPane
+    internal lateinit var natural: java.awt.Dimension
+    internal lateinit var usable: java.awt.Rectangle
+    internal var sessionPanelRef: SessionPanel? = null
     private fun build(home: Path, requestedPort: Int?) {
         // ⚠️ 两个参数也记进字段 —— 嵌套函数要用它们（见上面那段字段注释）
         this.home = home
@@ -222,14 +247,13 @@ object AdminWindow {
         // ⇒ **必须先声明** ✗✓（Kotlin 的局部变量不能先用后声明 ✓）。
         // 初值 null ✓：真正 new 出来是在布局那一段 ✓。
         // ⚠️ 「连接设备」页自己持有一份会话面板 ✓（见那边的 KDoc ✓）
-        var sessionPanelRef: SessionPanel? = null
 
         // ⚠️⚠️ **`root` 必须是 [ScrollablePanel] ✗✓**（2026-10-01 改，用户报"宽度" ✓）：
         // 它原来是光秃秃的 `JPanel` ✓ ⇒ `JViewport` 只会把它取成 `max(首选, 视口)` ✗ ——
         // **首选宽一旦大于视口就【直接切掉】✗**（横向条又设成了 `NEVER` ✗ ⇒ 连滚都滚不到 ✓）。
         // 改成 `ScrollablePanel(trackWidth = true)` 之后 ✓：**宽度【永远等于视口】✓**
         // ⇒ 内容自己换行 ✓、横向永不溢出 ✓（用户给的两个选项里选的"自适应" ✓，理由见那个类 ✓）。
-        val root = ScrollablePanel(trackWidth = true).apply { layout = BorderLayout(0, 10) }
+        root = ScrollablePanel(trackWidth = true).apply { layout = BorderLayout(0, 10) }
         root.border = BorderFactory.createEmptyBorder(14, 16, 14, 16)
 
         // ⚠️⚠️ **顶部状态拆成两行** ✓✓（2026-09-25 改，用户原话 ✓：
@@ -246,7 +270,7 @@ object AdminWindow {
         stateDetail = JLabel(" ")
         stateDetail.font = stateDetail.font.deriveFont(11f)
         stateDetail.foreground = Color.GRAY
-        val statePanel = JPanel().apply {
+        statePanel = JPanel().apply {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
             isOpaque = false
         }
@@ -269,7 +293,7 @@ object AdminWindow {
         //
         // ⚠️ 真正的"生成/作废"在**Server服务端**里做 ✓（`/local/code` ✓ —— 窗口是另一个进程 ✓，
         // 碰不到Server服务端内存 ✓）。这里只负责**显示**和**发指令** ✓。
-        val codePanel = JPanel(BorderLayout(0, 4))
+        codePanel = JPanel(BorderLayout(0, 4))
         // ⚠️⚠️ **单选搬进"连接信息"框里** ✓✓（2026-09-25 改，用户原话 ✓：
         // "临时、永久选项**丢失了** ✗。应该在**连接码区域**选中哪个 ✓，**显示哪些** ✓。"）
         // —— 所以框上面只留一个「刷新」✓（用户之前说的"刷新按钮放框上面" ✓ 保留 ✓），
@@ -324,18 +348,18 @@ object AdminWindow {
         // 状态在左上、按钮在右下，中间隔着半屏 ✓，等于让人自己把两件事连起来 ✗。
         // **动作要贴着它作用的对象** ✓ —— 这条规矩在这个文件里用过三次了
         //（权限区的「去开权限」✓、连接码的单选 ✓、「更换连接码」✓）。
-        val buttons = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
+        buttons = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
         startBtn = JButton("启动服务")
         stopBtn = JButton("停止服务")
         restartBtn = JButton("重启Server服务端")
-        val dirBtn = JButton("打开实例目录")
+        dirBtn = JButton("打开实例目录")
         buttons.add(startBtn)
         buttons.add(stopBtn)
         buttons.add(restartBtn)
         buttons.add(dirBtn)
 
         // 第一行：**状态（左）＋ 操作按钮（右）** ✓；第二行：连接码区 ✓
-        val stateRow = JPanel(BorderLayout(8, 0))
+        stateRow = JPanel(BorderLayout(8, 0))
         stateRow.add(statePanel, BorderLayout.CENTER)
         stateRow.add(buttons, BorderLayout.EAST)
 
@@ -364,7 +388,7 @@ object AdminWindow {
         // 见下面 `mid` 那段：「不能用 `BorderLayout` ✗，`CENTER` 会把最后那个拉满 ✗」✓。
         // **同一类毛病** ✓（**一个"均分/拉满"的布局管理器** ✓），**同一个解法** ✓：
         // **竖着码、每行自撑** ✓ ⇒ **首选高才等于各行之和** ✓。
-        val top = JPanel().apply {
+        top = JPanel().apply {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
         }
         // ⚠️ **竖着码之后，每行都要【自己声明靠左** ✗✓**】** ✓（2026-10-01，**看图看出来的** ✓）。
@@ -419,7 +443,7 @@ object AdminWindow {
         //（**它会报"可见的竖直滚动条有几个"** ✓，一眼就知道 ✓）。
         // ⚠️ **这个引用是给"窗口定宽之后强制重排一次"用的** ✓（见下面那条注释 ✓）。
         val tabs = buildTabs()
-        val mid = tabs
+        mid = tabs
         // ⚠️⚠️ **卡片不再是"像输入框"的文本区了** ✓✓（2026-09-25 改，用户要求③ ✓）。
         //
         // 用户原话 ✓："我觉得现在上面显示 ip 等**放到一个类似编辑框** ✓，这样的 UI 不合适 ✓。"
@@ -473,14 +497,14 @@ object AdminWindow {
         //   列表 = **设备** ✓（真数据 ✓，`devices.tsv` 端到端验过 ✓）
         //   展开区 = **整台服务器的终端会话** ✗（**不是**那台设备的 ✗ ——
         //            数据里没有"设备↔终端"的映射 ✓，见 [DevicePanel] 的 KDoc ✓）
-        val devicePanel = DevicePanel(home)
+        devicePanel = DevicePanel(home)
         sessionPanelRef = SessionPanel(home).also { sessions = it }
         tabs.addTab("连接设备", devicePanel.component)
         // ⚠️⚠️ **日志也不再套滚动条** ✗✓（同上 ✓）——
         // 它以前那个 `preferredSize = Dimension(560, 190)` ✗ 正是"内层自己滚"的产物 ✓。
         // 现在改成**由行数自撑** ✓（`logArea.rows = LOG_TAIL_LINES` ✓，见上面 ✓）
         // ⇒ 14 行全看得见 ✓，**再也不用在内层里扒拉** ✓。
-        val logPanel = JPanel(BorderLayout()).apply {
+        logPanel = JPanel(BorderLayout()).apply {
             border = BorderFactory.createTitledBorder("运行日志（最近 $LOG_TAIL_LINES 条）")
             add(logArea, BorderLayout.CENTER)
         }
@@ -643,7 +667,7 @@ object AdminWindow {
         }
 
         // ── 关闭：问，或者照记住的办 ✓ ────────────────────────────────────────
-        val closeFile = home.resolve(ServiceStatus.CLOSE_FILE_NAME).toFile()
+        closeFile = home.resolve(ServiceStatus.CLOSE_FILE_NAME).toFile()
 
         // ── 兜底，也是**唯一一条一定跑得到**的：JVM 关闭钩子 ✓ ──────────────────
         //
@@ -722,7 +746,7 @@ object AdminWindow {
         // ⚠️ 横向**永远不出滚动条** ✓（`HORIZONTAL_SCROLLBAR_NEVER` ✓）：正文有 HTML 的换行宽度约束 ✓、
         // 日志也开了 `lineWrap` ✓ ⇒ 本来就不该有横向溢出 ✓；真溢出了说明**是布局出了 bug** ✓，
         // 那种时候宁可让它被切掉也别给一条横向滚动条 ✗（横着滚的窗口极难用 ✓，而且会**掩盖**那个 bug ✓）。
-        val pageScroll = JScrollPane(root).apply {
+        pageScroll = JScrollPane(root).apply {
             border = BorderFactory.createEmptyBorder()
             horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
             verticalScrollBar.unitIncrement = 16
@@ -742,8 +766,8 @@ object AdminWindow {
         //
         // 用 `maximumWindowBounds` 而不是 `screenSize` ✓：前者**已经扣掉菜单栏和 Dock** ✓
         //（`screenSize` 是物理屏幕 ✓ —— 拿它当上限，窗口底部会被 Dock 压住 ✗）。
-        val natural = frame.size
-        val usable = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        natural = frame.size
+        usable = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
         if (frame.height > usable.height) frame.setSize(frame.width, usable.height)
         if (frame.width > usable.width) frame.setSize(usable.width, frame.height)
         // ⚠️⚠️ **最小宽度：改成从顶栏算 ✗✓**（2026-10-01 改，见下面那段 ✓）——
