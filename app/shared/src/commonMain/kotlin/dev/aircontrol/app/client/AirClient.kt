@@ -80,7 +80,21 @@ object AirClient {
             changed()
             return existing
         }
-        val session = DeviceSession(device).apply { onChanged = ::changed }
+        // ⚠️⚠️ **这里必须写 `this@AirClient`，不能写 `::changed`** ✗✓（2026-10-05 真机抓到 ✓✓）
+        //
+        // 症状：**点「连接并保存」⇒ App 当场崩**（`StackOverflowError: stack size 1037KB`），
+        // 栈在 `DeviceOpsKt.changed` 和 `AirClient$addDevice$session$1$1.invoke` 之间来回打转 ✓。
+        //
+        // 根因：`changed()` 原来是 `DeviceSession` 的【成员函数】✓，后来被搬到顶层
+        // 成了**扩展函数** `DeviceSession.changed()`（见 DeviceOps.kt ✓，`32b1dbba` 那一笔 ✓）。
+        // 而 `apply { }` **会引入 `DeviceSession` 接收者** ✗ ⇒ 同一个 `::changed`
+        // 从"`AirClient.changed`"**改解析成了"那个扩展函数"** ✓ ⇒
+        //     `DeviceSession.changed()` → `onChanged()` → `DeviceSession.changed()` → ∞
+        //
+        // ⚠️ **编译器一句话都不会说** ✗：两边都合法、类型也对得上（都是 `() -> Unit`）✓。
+        // ⇒ 这类"搬家之后同名引用换了目标"的坑，**只能靠【真的去点】** ——
+        //   编译、单测、界面截图**全都照不出来** ✓✓（`docs/coding-standards.md` §4.5 同族）。
+        val session = DeviceSession(device).apply { onChanged = { this@AirClient.changed() } }
         _devices += session
         // 新设备成为当前焦点
         activeId = device.id
