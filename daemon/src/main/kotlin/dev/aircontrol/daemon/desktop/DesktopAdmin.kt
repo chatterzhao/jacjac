@@ -261,6 +261,12 @@ object DesktopAdmin {
         // ⇒ **端到端一跑【照样漏 6 个** ✗✓】（测试里的守护是**同进程**的 ✓，
         // `service.pid` 压根没写 ⇒ `realPort` 永远是 null ⇒ **一条都没记** ✗）。
         // **⇒ 正确的修法是让 `parse` 接受 0** ✓（见它那儿的注释 ✓），**而不是少记一条** ✗。
+        // ⚠️⚠️ **桌面起来了 ⇒ 顺手把浮窗也拉起来** ✗✓（2026-10-05 加 ✓，用户口径 ✓）：
+        //   「**只要桌面或者服务任何一个启动，就启动浮窗**」✓。
+        //   ⚠️ 服务那条路已经在 `Main.kt` 里拉过了 ✓ ⇒ 两边都拉是**故意的** ✓，
+        //     靠 [startFloater] 开头那句"已经有一个就别动"去重 ✓（不然会闪一下 ✓）。
+        runCatching { startFloater(home) }
+            .onFailure { println("[admin] 浮窗没拉起来（不影响开窗口 ✓）：${it.message}") }
         runCatching {
             ServiceStatus.write(
                 adminPidFile(home),
@@ -393,6 +399,17 @@ object DesktopAdmin {
      * 不该让服务跟着出问题 ✗（和 [startAdmin] 同一条规矩 ✓）。
      */
     fun startFloater(home: Path): Long? = runCatching {
+        // ⚠️⚠️ **已经有一个活着的 ⇒ 不动它** ✗✓（2026-10-05 加 ✓）
+        //
+        // 为什么必须有这一句 ✓：现在**服务和桌面谁先起都会拉浮窗** ✓（用户口径 ✓：
+        // 「只要桌面或者服务任何一个启动，就启动浮窗」✓）⇒ 两条路都会走到这儿 ✓。
+        // 没有这一句的话：桌面后起 ⇒ 把服务刚拉起来那个浮窗**杀掉再起一个** ✗
+        // ⇒ 用户会看到浮窗**闪一下** ✓，而且 `floater.log` 里满是"关掉上一次那个浮窗" ✓。
+        val existing = ServiceStatus.read(floaterPidFile(home))
+        if (existing != null && ServiceStatus.pidAlive(existing)) {
+            println("[floater] 已经有一个在跑（pid=${existing.pid} ✓）⇒ 不重复起 ✓")
+            return@runCatching existing.pid
+        }
         runCatching { killPreviousFloater(home) }
             .onFailure { println("[floater] 关旧浮窗没成（不影响开新的 ✓）：${it.message}") }
         val cmd = floaterCommand(
