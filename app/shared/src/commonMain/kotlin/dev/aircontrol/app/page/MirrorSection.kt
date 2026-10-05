@@ -11,6 +11,7 @@ package dev.aircontrol.app.page
 // ⚠️ 唯一的改动：它用到的 `ConsoleCtx` 私有成员放开了成 `internal` ✓（跨文件要可见 ✓）。
 // ⚠️ 判据是【逐像素】✗ 不是「编译过」✓。
 
+import dev.aircontrol.app.session.nowMillis
 import com.tencent.kuikly.core.annotations.Page
 import com.tencent.kuikly.core.module.Module
 import dev.aircontrol.app.notify.NotifyModule
@@ -516,13 +517,39 @@ internal fun ConsoleCtx.mirror() {
     //   弹窗问的是"此刻有没有人在等我点同意" ✓，全局只有一个答案 ✓。
     // ⚠️ 赋同样的值不会触发刷新 ✓（Kuikly 自己会判 ✓）⇒ 这里不用担心每帧都刷 ✓。
     run {
-        val waiting = AirClient.devices.firstOrNull { it.awaitingApprovalHint.isNotEmpty() }
+        val now = nowMillis()
+        // 服务端给的那 60 秒过了 ⇒ 它那边早就自动拒绝了，这句提示**作废**。
+        // ⚠️ 三个条件缺一不可（都是真机上抓出来的）：
+        //   · hint 非空          ⇒ 服务端确实在等
+        //   · 没过截止           ⇒ 它还没自动拒绝
+        //   · ★ **会话还在连/已连** ⇒ 服务端**还在** —— 用户实测报的：
+        //     「我把 server 端服务进程停了，**弹窗没发现，还是提醒点同意连接**」✗
+        //     服务端都没了还让人去点同意，是**指着空气** ✓。
+        //     ⚠️ 判据要**反过来写**（不是 CONNECTING/READY 就作废）：
+        //     我第一版写的是 `== CLOSED` ✗ —— 而服务端被杀时客户端进的是
+        //     **RECONNECTING**（1 秒、2 秒、4 秒地重试）✗ ⇒ 那个条件**永远不成立** ✓。
+        val waiting = AirClient.devices.firstOrNull {
+            it.awaitingApprovalHint.isNotEmpty() &&
+                (it.awaitingApprovalUntil <= 0 || it.awaitingApprovalUntil > now) &&
+                (it.state == SessionState.CONNECTING || it.state == SessionState.READY)
+        }
         connectApprovalHint = waiting?.awaitingApprovalHint.orEmpty()
         connectApprovalUntil = waiting?.awaitingApprovalUntil ?: 0L
+        // 倒计时得有人**每秒踢一下**才会跳 —— 页面本来没有周期性 tick，
+        // 只靠 changed() 的话秒数会在那儿冻着（用户实测报的"秒数不正常跳"）。
+        // 自己续自己：在等的时候每秒叫一次 changed()，不等了就自然停。
+        if (waiting != null) {
+            setTimeout(pagerId, 1000) { this@mirror.mirror() }
+        }
         // ⚠️ **"该显示哪一幕"也在这里算一次** ✗✓（2026-10-05 ✓）——
         //   弹窗里直接调 `currentConnectView()` 的话，真机上画出来是**一个空框** ✗
         //（框在、字没有 ✓，截图拍到了 ✓）。理由见 `connectViewNow` 的 KDoc ✓。
-        connectViewNow = currentConnectView()
+        // 用户点了「取消」⇒ 这一幕整个藏掉（下次真再连时会被清 ✓）
+        connectViewNow = if (connectDismissed) {
+            ConnectView(ConnectView.Kind.HIDDEN, "", "", emptyList(), 0)
+        } else {
+            currentConnectView()
+        }
     }
     compatNote = compatOf(device.capabilities)
 }

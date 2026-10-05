@@ -162,10 +162,20 @@ internal fun ConsoleCtx.doClearConnections() {
 internal fun ConsoleCtx.dismissConnect() {
     connectPhase = ConnectPhase.IDLE
     connectError = ""
+    // ⚠️⚠️ **光清 `connectPhase` 没用** ✗✓（2026-10-05 修 ✓，**用户实测报的** ✓✓）
+    //
+    // 用户原话 ✓：「另外**弹窗的取消按钮点击无效**」✗
+    //
+    // 根因 ✓：弹窗现在认的是 `connectViewNow` ✓ —— 它**看到"在等同意"就显示** ✓，
+    // **压根不看 `connectPhase`** ✗ ⇒ 清它等于没清 ✓。
+    // ⇒ "取消"要有**自己的**记号 ✓：不是"这次连接算成功"✗、也不是"删掉那台设备"✗，
+    //   而是「**这一幕别再烦我**」✓。
+    connectDismissed = true
 }
 
 internal fun ConsoleCtx.retryConnect() {
     connectPhase = ConnectPhase.IDLE
+    connectDismissed = false          // 点了「重试」= 新一次 ⇒ 上次那个「取消」作废
     connect()
 }
 
