@@ -184,7 +184,10 @@ n = sum(1 for l in L if "private val gestures" in l and "by lazy" in l)
 print("  ⑤ 新类声明 {} 处 ✓（★ 应恰 1 ✓）".format(n))
 if n != 1: print("  ✗✗ 不是 1 处 ⇒ 退出 ✓"); sys.exit(1)
 
-leak = [(nm, sum(1 for l in L if re.search(r'\b' + nm + r'\b', l)))
+# ★ "残留" 有两种意思：① 名字还被提到（调用点，本来就该留着）
+#   ② 它还被声明（这才是问题）。只查 ②。
+leak = [(nm, sum(1 for l in L
+                 if re.match(r'^    (private |internal |override )*(fun|var|val) ' + nm + r'\b', l)))
         for _, nm in DEL_M + [("f", x) for x in DEL_F] if nm not in KEEP]
 bad = [x for x in leak if x[1]]
 print("  ⑤ 该删的名字【剩下的】⇒ {} ✓".format(bad if bad else "全 0 ✓"))
