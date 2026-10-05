@@ -74,6 +74,7 @@ internal fun ConsoleCtx.connect() {
     connectTarget = "$h:$port"
     connectError = ""
     connectPhase = ConnectPhase.CONNECTING
+    connectDismissed = false      // 新一次连接 ⇒ 上一次的「取消」作废（否则新弹窗也出不来）
     status = "连接中 $connectTarget …"
 
     AirClient.addDevice(

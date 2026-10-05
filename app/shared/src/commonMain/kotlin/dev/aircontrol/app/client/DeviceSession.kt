@@ -332,6 +332,21 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         session.onState = onPage2 { next: SessionState, detail: String ->
             state = next
             status = detail
+            // 会话真的结束了 ⇒ "在等电脑上点同意"这句**作废**，必须清掉。
+            // 用户实测报的：**服务端进程都没了，弹窗还在提醒去点同意**。
+            // 判据用 CLOSED（而不含 RECONNECTING）：RECONNECTING 是"还在试"，
+            // 那一轮审批可能仍然有效。
+            // ⚠️⚠️ 判据要**反过来写**：只有"还在正常连／已连上"的时候，这句提示才有意义。
+            //
+            // 第一版我写的是 `if (next == CLOSED)` —— **错的**：服务端进程被杀时，
+            // 客户端进的是 **`RECONNECTING`**（还在重试：1 秒、2 秒、4 秒…），
+            // 不是 `CLOSED`，所以那句提示**一直挂着**。
+            // 用户实测报的正是这个：「**服务端进程没了但是 client 连接弹窗还在提醒点同意连接**」。
+            // ⇒ 服务端都没了，还让人去电脑上点同意，是**指着空气**。
+            if (next != SessionState.CONNECTING && next != SessionState.READY) {
+                awaitingApprovalHint = ""
+                awaitingApprovalUntil = 0L
+            }
             when (next) {
                 SessionState.READY -> {
                     lastAuthError = ""      // 连上了就把上一次的认证失败翻篇

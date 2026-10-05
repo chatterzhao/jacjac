@@ -1568,6 +1568,21 @@ internal class ConsoleCtx(
      * ⇒ **同一个教训第二次** ✓：跨层状态**必须在 `mirror()` 里过一道、落成 observable** ✓，
      *   渲染里只读字段 ✗、不调函数 ✓。
      */
+    /**
+     * **用户点了「取消」** ✓✓（2026-10-05 加 ✓，**用户实测报的** ✓✓）。
+     *
+     * 用户原话 ✓：「另外**弹窗的取消按钮点击无效**」✗
+     *
+     * 根因 ✓：`dismissConnect()` 只清了 `connectPhase` ✗ ——
+     * 而弹窗现在认的是 [`connectViewNow`] ✓（它**看到"在等同意"就显示** ✓）⇒
+     * 清了 `connectPhase` **一点都不影响它** ✓ ⇒ **点了跟没点一样** ✗✓。
+     *
+     * ⇒ 所以"取消"要有一个**自己的**记号 ✓：意思不是"把这次连接算成功"✗、
+     *   也不是"把那台设备删掉"✗，而是「**这一幕别再烦我**」✓。
+     *   ⚠️ 下一次真的再点连接 ⇒ 要把它清掉 ✓（不然新一次也弹不出来 ✓）。
+     */
+    var connectDismissed by observable(false)
+
     var connectViewNow by observable(
         ConnectView(
             kind = ConnectView.Kind.HIDDEN,
