@@ -38,6 +38,16 @@ feat/xx 或 fix/xx（从 develop 拉）→（合进）→ line/xx（在那台机
 - ⚠️ **push 被 `.git/hooks/pre-push` 挡下时，不要用 `--no-verify`** ——
   它跑的就是 `scripts/check-all.sh`，**红了就是真有东西没弄好**。
 
+## 1.5 代码规范（**开工前先读这两页**）
+
+- [docs/coding-standards.md](docs/coding-standards.md) —— **数字 + 检查命令**
+  最长方法 ≤ **60**、成员 ≤ 30、嵌套 ≤ 4、参数 ≤ 5、文件 ≤ **1500**、一个文件的顶层函数 ≤ 11、行宽 ≤ 120。
+  ⚠️ 这些不是拍的 —— 是 detekt / PMD / Checkstyle 的**官方默认值**（出处在该文 §1）。
+- [docs/code-taste.md](docs/code-taste.md) —— **为什么是这些数**，以及本仓为此吃过的每一次亏。
+
+⇒ **文件 500 行不是行业默认值**（业界是 1500~2000；detekt 干脆没有这条规则）。
+⇒ 判「文件胖不胖」**先看最长方法**，再看成员数，最后才看行数 —— 顺序反了会去做没收益的搬运。
+
 ## 2. 验证（**结论必须来自实测**）
 
 ```bash
