@@ -739,6 +739,9 @@ internal class ConsoleCtx(
     /** 会话级状态（成本条/命令面板/能力/登录方式）。 */
     var acpState by observable<AcpState?>(null)
 
+    /** 转录视图要显示的 ACP 失败原话（server 回的 E_NO_ACP / E_ACP_* / E_AGENT_FAILED）。 */
+    var acpNote by observable("")
+
     /**
      * 当前这条通道**能不能打字**。
      *
