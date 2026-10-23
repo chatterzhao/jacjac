@@ -517,3 +517,31 @@
   那不是产品串台，是我点错了位置；**先确认点在输入框里，再下结论**。
 - 未验：点「发送」真正起 ACP（本机 daemon 没有支持的 CLI）、「上下」布局切换
   （control 面板坐标又点偏了）。
+
+### 7.14 真机按键测试：ENTER / SPACE / 方向键没到宿主（真 bug，未修）
+
+用仓库现成的 `scripts/key-reporter.sh` + `ScreenKeyLiveTest`（真终端 raw 字节记录器）：
+
+```
+[带外] TAB        → b'\t'              ✅
+[带外] Shift+TAB  → b'\x1b' '[' 'Z'    ✅
+[带外] Ctrl+C     → b'\x03'            ✅
+[带外] BACKSPACE  → b'\x7f'            ✅
+[带外] ESC        → b'\x1b'            ✅
+[带外] ENTER      → （什么都没到）      ❌
+[带外] SPACE      → （什么都没到）      ❌
+[带外] UP/DOWN/LEFT/RIGHT → （都没到）  ❌
+```
+
+⇒ 这不是“屏幕输入框没焦点”那么简单：**daemon 的宿主按键注入对 ENTER/SPACE/方向键
+本身就是坏的**（至少在这台 macOS + 当前测试顺序下）。它同时解释了 §7.12 里
+屏幕 `↵` 发了 `type=key` 却不执行——不是输入法，也不是 UI 没点中。
+
+**下一步（不要盲改）**：
+1. 把 `KEYS` 拆成独立测试/独立进程，排除“修饰键测试留下状态”；
+2. 对 `MacHostInput.key` 的 keyCode 36/49/123-126 单独打日志 + 事件标志；
+3. 对照 `CGEventCreateKeyboardEvent` 的 source/flags，确认是否被 Secure Input
+   或 Accessibilità 的键盘过滤吃掉；
+4. 修好后 `ScreenKeyLiveTest` 必须全绿，再回头看屏幕 `↵`。
+
+这一条是**产品缺陷**，不是测试环境噪音；修好前不要对外说“屏幕键条都能用”。
