@@ -88,6 +88,11 @@ ascq status --app 6818530505 --pretty
 
 ⇒ 没有发现新的**元数据阻塞项**；0.2.7 继续等审核，不重提。
 
+**守卫（2026-10-23 加）**：`scripts/check-appstore-vpn-copy.sh` 扫
+`docs/appstore-copy-ios.md` 与 `ConnectDiagnosis.kt`，出现 `VPN / Tailscale / 100.x`
+就红；已接进 `check-all`（33 → 34 项）。自测：正常文案 0、塞一行
+`你自己搭的 VPN（比如 Tailscale）` 返回 1。
+
 ## 5. 相关文件
 
 - 运行手册：`~/.dsh/skills/aircontrol-appstore-release/SKILL.md`
