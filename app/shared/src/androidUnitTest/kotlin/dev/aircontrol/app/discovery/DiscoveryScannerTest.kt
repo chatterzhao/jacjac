@@ -24,9 +24,13 @@ class DiscoveryScannerTest {
         val latch = CountDownLatch(1)
         var got: DiscoveredServer? = null
         val scanner = DiscoveryScanner()
+        // 只认我们自己发的包：测试机上可能真有 daemon 在广播（端口一样），
+        // 不能把第一条收到的包当成自己的 —— 那会让这条测试变成"看环境脸色"。
         scanner.start { server ->
-            got = server
-            latch.countDown()
+            if (server.name == "unit-test") {
+                got = server
+                latch.countDown()
+            }
         }
         try {
             // 让扫描线程先 bind（bind 失败时它会自己退出，latch 不会到）

@@ -95,6 +95,8 @@ kotlin {
                 // 用 CIO 而非 OkHttp：OkHttp 引擎不支持 maxFrameSize 切换，
                 // 而截图帧是几百 KB 的 base64，超过默认 64KB 上限
                 implementation("io.ktor:ktor-client-cio:3.2.3")
+                // Kuikly 的 context 线程调度器（postToKuikly 要用；见 KuiklyThread.android.kt）
+                implementation("com.tencent.kuikly-open:core-render-android:$kuiklyVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
                 // 通知与前台服务（minSdk 24 需要 NotificationCompat 而非 API 26+ 的 Builder）
                 implementation("androidx.core:core-ktx:1.13.1")

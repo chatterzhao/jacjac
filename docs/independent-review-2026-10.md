@@ -337,16 +337,52 @@
 - 测试：`ConnectViewTest` 新增两条 —— 暂时失败仍在重试 ⇒「正在重连」；
   码不对即使会话还在转 ⇒ 仍显示「连接码…」。
 
-#### ⑥ 新发现、本轮没修：daemon 重启后令牌对不上 ⇒ 又走一次审批
+#### ⑥ daemon 重启后令牌对不上 ⇒ 已修（有并发测试）
 
-- 现场（`/tmp/ac-r6-home`）：
-  - daemon `devices.tsv` 里的令牌是 `J4acc…`；
-  - App prefs 里存的是 `kD-eh…`；
-  - daemon `pending-approval` 里有这台设备；
-  - 主 WS `open()` 返回了，但一直停在 `CONNECTING`；终端/屏幕通道还在 `<- Ping`。
-- 说明：daemon 重启后加载的是 `devices.tsv` 的旧令牌，App 手里是另一枚；
-  ⇒ 主 WS 被当成新设备，进入审批；而 `echo y` 批准后主 WS 仍没收到 `Paired`（待查）。
-- 这解释了为什么端到端“kill→重启→自动重连”还没拿到干净截图：
-  **不是重连循环死了（已修 ③），是重连上去后卡在“令牌不匹配 → 等审批”**。
-- 下一轮入口：daemon 的 `DeviceTokens.pair/persist` 与 App 的 token 获取必须**只有一份**；
-  两条通道（主 WS / 终端 / 屏幕）不能各自拿不同令牌去配对。
+- 现场（`/tmp/ac-r6-home`）：daemon `devices.tsv` 是 `J4acc…`，App prefs 是 `kD-eh…`，
+  `pending-approval` 里躺着这台设备；主 WS `open()` 返回了，却一直停在 `CONNECTING`。
+- 根：`DeviceTokens.pair()` **既改内存映射又写文件**，两条 WS（主控 / 终端 / 屏幕）同时配对时，
+  文件可能落到上一枚哈希；重启加载旧令牌 ⇒ App 拿新令牌来，被当成新设备重新审批。
+- 修：
+  - `DeviceTokens.verify/find/all/pair/revoke/revokeAll` 全部 `@Synchronized`；
+  - `persist()` 改成**临时文件 → fsync → rename**，不会再写一半；
+  - App `AirSession.open()` 每次重连都从磁盘重新取一次令牌（磁盘是唯一那份）。
+- 验证：
+  - `DeviceTokensTest.concurrent pairings leave exactly one token that survives reload`：
+    32 个线程同时配对，磁盘上只有一枚有效，内存与磁盘一致；
+  - 真机：App prefs 的令牌 SHA-256 **等于** `devices.tsv` 的哈希；kill→重启后
+    `pending-approval` 不再出现，`connected.tsv` 直接是 `TOKEN`。
+
+#### ⑦ `authorized` 只在 connect() 复位 ⇒ 重连后永远“正在连接”
+
+- 现场：daemon `connected.tsv` 明明写着 `TOKEN`、`<- Ping` 也在，手机却一直「正在连接」；
+  重启 App 反而好了。
+- 根：`authorized` 是“这一代连接已拿到授权证据”的标志，却只在**首次** `connect()` 里复位。
+  断线重连时 `markAuthorized()` 一进门就 `if (authorized) return` ⇒
+  **新连接其实认证成功、Capabilities 也到了，READY 却被吞掉**。
+- 修：`open()` 每代连接开头 `authorized = false`。
+- 验证：修前 kill→重启后 UI 永远「正在连接」（daemon 侧已 TOKEN）；修后同一操作
+  kill 时「正在连接 / 重连中（第 3 次 · 8 秒）」→ daemon 重启 → 「已连接 · 通用终端」。
+
+#### ⑧ Android `postToKuikly` 原来“直接跑” ⇒ UI 更新被丢掉
+
+- 现场：logcat 每条 WS 回调都报
+  `Kuikly 线程校验失败：Callback function must create on context thread` /
+  `observable must access on context thread`。
+- 根：旧注释说 Android 只禁主线程、后台线程允许 —— **这个版本的 Kuikly 不是**。
+  回调在 WS 读线程上改 observable，更新被校验丢掉（不崩，但界面不动）。
+- 修：Android `postToKuikly` 改用 `KuiklyRenderCoreContextScheduler.scheduleTask(0, block)`，
+  排到 Kuikly 自己的 context 线程（不是主线程）；shared 的 androidMain 显式依赖
+  `core-render-android`。
+- 验证：同一 kill→重启流程，logcat **不再出现** Kuikly 线程校验失败；
+  重试计数从「第 3 次 · 8 秒」正常刷新到「第 4 次」。
+
+#### 端到端判据（2026-10-23 11:50，模拟器 + 真 daemon）
+
+1. App 用令牌连上，终端可用；
+2. `kill -9` daemon → 手机：「正在连接」＋行「重连中（第 3 次 · 已试 8 秒）」；
+3. 同一实例目录/端口重启 daemon（约 10 秒后 LISTEN）→ 手机**自动**回到
+   「已连接 · 通用终端」，终端历史仍在，**没有再弹审批**；
+4. logcat：`[session] Hello: deviceId=mSEePgJv tokenLen=43`，
+   `[session] 重连 open() 返回（attempt #4）`，无 Kuikly 线程错误；
+   daemon `connected.tsv` = `TOKEN`。

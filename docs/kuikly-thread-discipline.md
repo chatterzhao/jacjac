@@ -4,7 +4,8 @@
 
 ## 一句话
 
-**绝对不要在 Android 主线程上调用任何 Kuikly API。** 一个都不要 —— 连 `setTimeout` 都算。
+**只在 Kuikly 自己的 context 线程上碰 Kuikly API。**
+Android 的主线程不行；**随便哪条后台线程也不行**（2026-10-23 实测，见下）。
 
 ## 根因
 
@@ -27,9 +28,21 @@ assert(!isMainThread());
 | `registerForActivityResult`（选图、扫码） | 主线程 | ❌ 在里面碰 Kuikly = 崩 |
 | `onPostResume` / `onResume` 等生命周期 | 主线程 | ❌ 同上（试过，照样崩） |
 | `onRequestPermissionsResult` | 主线程 | ❌ 同上 |
-| `registerForActivityResult` 之外的后台线程回调 | 后台线程 | ⚠️ **不是主线程**，可以碰 —— 但更稳妥的做法仍是下面的"放槽" |
+| WebSocket / Ktor / 文件 IO 的回调 | 后台线程 | ❌ **这个版本的 Kuikly 也校验 context thread**：`Callback function must create on context thread` / `observable must access on context thread`；不崩，但**状态更新被丢掉**（界面永远停在旧状态） |
 
-## 正确做法：放槽 + 轮询（不要回调）
+## 正确做法 A：`postToKuikly { }`（应用内状态回调）
+
+`app/shared/.../util/KuiklyThread.kt` 的 `postToKuikly` 就是干这个的：
+
+- Android：`KuiklyRenderCoreContextScheduler.scheduleTask(0, block)`（排到 context 线程，**不是主线程**）；
+- iOS：`com_tencent_kuikly_ScheduleContextTask` + 槽。
+
+所以 `DeviceSession` 里所有 `session.onXxx = { … state = …; changed() }` 都必须包一层
+`postToKuikly { }`。**不包不会立刻崩，但界面不更新** —— 这是 2026-10-23 那次
+「daemon 都 TOKEN 了、手机还在正在连接」的根之一：
+WS 读线程上改 `observable` 被校验丢掉，`markAuthorized` 的 READY 永远传不出去。
+
+## 正确做法 B：放槽 + 轮询（平台桥 / 页面可能已销毁时）
 
 ```
 平台侧（任意线程）          桥（共同持有）            Kuikly 侧（KTV 线程）

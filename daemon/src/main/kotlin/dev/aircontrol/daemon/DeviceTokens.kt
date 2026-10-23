@@ -1,6 +1,7 @@
 package dev.aircontrol.daemon
 
 import java.io.File
+import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -95,19 +96,41 @@ class DeviceTokens(
         }
     }
 
+    /**
+     * 落盘必须**原子**：写临时文件 → fsync → rename。
+     *
+     * 为什么不能 `file.writeText`：`pair()` 可能被两条 WS 同时调用（主控 + 终端/屏幕），
+     * 而它既改内存映射又写文件。两个线程交错时，文件里可能留下**上一枚**令牌的哈希，
+     * 内存里却是新的 ⇒ 下次启动加载到旧令牌，App 手里是新令牌 ⇒
+     * 重连被当成新设备、又弹一次审批。现场实测正是：
+     * `devices.tsv` 是 `J4acc…`、App prefs 是 `kD-eh…`、`pending-approval` 里还躺着这台机器。
+     *
+     * 调用方已经用 `@Synchronized` 串行化了；这里再保证"要么旧文件、要么完整新文件"，
+     * 不会出现写了一半被 kill 的情况。
+     */
     private fun persist() {
         runCatching {
             file.parentFile?.mkdirs()
-            file.writeText(
-                devices.values.joinToString("\n") {
-                    listOf(
-                        sanitize(it.deviceId),
-                        it.tokenHash,
-                        sanitize(it.name),
-                        it.pairedAt.toString(),
-                    ).joinToString("\t")
-                },
-            )
+            val text = devices.values.joinToString("\n") {
+                listOf(
+                    sanitize(it.deviceId),
+                    it.tokenHash,
+                    sanitize(it.name),
+                    it.pairedAt.toString(),
+                ).joinToString("\t")
+            }
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            FileOutputStream(tmp).use { out ->
+                out.write(text.toByteArray())
+                out.fd.sync()
+            }
+            tmp.setReadable(false, false)
+            tmp.setReadable(true, true)
+            if (!tmp.renameTo(file)) {
+                // 少数文件系统 rename 会失败；退回直接写，但至少内容完整
+                file.writeText(text)
+                tmp.delete()
+            }
             // 只有本人能读——它是长期通行证的哈希
             file.setReadable(false, false)
             file.setReadable(true, true)
@@ -131,16 +154,17 @@ class DeviceTokens(
 
     private fun sanitize(raw: String): String = sanitizeClientText(raw)
 
-    val all: List<Device> get() = devices.values.toList()
+    val all: List<Device>
+        @Synchronized get() = devices.values.toList()
 
-    fun find(deviceId: String): Device? = devices[deviceId]
+    @Synchronized fun find(deviceId: String): Device? = devices[deviceId]
 
     /**
      * 校验「这台设备 + 这个令牌」。
      *
      * 定长比较：普通的 `==` 在第一个不同的字节处短路，理论上能被逐位试出来。
      */
-    fun verify(deviceId: String, token: String): Boolean {
+    @Synchronized fun verify(deviceId: String, token: String): Boolean {
         if (deviceId.isBlank() || token.isBlank()) return false
         val dev = devices[deviceId] ?: return false
         val a = dev.tokenHash.toByteArray()
@@ -154,7 +178,7 @@ class DeviceTokens(
      * **同一台设备重复配对会换一个新令牌**——旧的自然失效。
      * 这正好也是"撤销并重新授权"的语义。
      */
-    fun pair(deviceId: String, name: String, now: Long = System.currentTimeMillis()): String {
+    @Synchronized fun pair(deviceId: String, name: String, now: Long = System.currentTimeMillis()): String {
         val token = newToken()
         devices[deviceId] = Device(deviceId, hash(token), name, now)
         persist()
@@ -162,13 +186,13 @@ class DeviceTokens(
     }
 
     /** 撤销一台设备（手工断开时调用）。返回是否确实撤销了。 */
-    fun revoke(deviceId: String): Boolean {
+    @Synchronized fun revoke(deviceId: String): Boolean {
         val removed = devices.remove(deviceId) != null
         if (removed) persist()
         return removed
     }
 
-    fun revokeAll() {
+    @Synchronized fun revokeAll() {
         devices.clear()
         persist()
     }

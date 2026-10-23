@@ -1047,6 +1047,15 @@ class DaemonServer(
                         close(CloseReason(CloseReason.Codes.NORMAL, "pin mismatch"))
                         return false
                     }
+                    // 令牌没通过、但码对 ⇒ 要审批。**把这件事打出来**：
+                    // 现场「App 有一枚令牌、devices.tsv 也有一枚、却还弹审批」时，
+                    // 没有这句就只能猜是 token 空、deviceId 变、还是文件没加载。
+                    println(
+                        "[daemon] 令牌未通过，改走连接码审批：deviceId=" +
+                            (safeDeviceId.ifBlank { "（空）" }) +
+                            " 带令牌=" + (msg.token.isNotBlank()) +
+                            " 已授权设备数=${devices.all.size}",
+                    )
                     // ⚠️ **拿对码不等于被信任。**
                     //
                     // 新设备还要**Server服务端点头**：提示出在Server服务端的终端上，
