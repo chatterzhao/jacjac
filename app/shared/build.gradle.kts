@@ -131,7 +131,7 @@ kotlin {
 
 android {
     namespace = "dev.aircontrol.app"
-    compileSdk = 35
+    compileSdk = 36
 
     // 同一份 vendored 源码（Android 用系统真的 Base64/KeyEvent，不挂 JVM 垫片）
     sourceSets["main"].java.srcDirs(
