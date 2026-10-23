@@ -25,16 +25,21 @@ sourceSets {
 }
 
 dependencies {
+    // ⚠️ 同 daemon：Ktor 2.3.12 带 Netty 4.1.111（OSV 一串已知漏洞）⇒ 用 BOM 钉到 4.1.139 ✓
+    implementation(platform("io.netty:netty-bom:4.1.139.Final"))
+
     // PoC 阶段Client客户端共享逻辑仅做协议编码测试，UI 渲染在 WebView 内
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("io.ktor:ktor-client-core:2.3.12")
-    implementation("io.ktor:ktor-client-cio:2.3.12")
-    implementation("io.ktor:ktor-client-websockets:2.3.12")
+    // ⚠️ 2.3.12 有 CVE-2024-49580（HttpCache 响应信息泄露，< 2.3.13）⇒ 升到 2.3.13 ✓
+    implementation("io.ktor:ktor-client-core:2.3.13")
+    implementation("io.ktor:ktor-client-cio:2.3.13")
+    implementation("io.ktor:ktor-client-websockets:2.3.13")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.1")
     // 集成测试内嵌 ktor server 做协议桩
-    testImplementation("io.ktor:ktor-server-core:2.3.12")
-    testImplementation("io.ktor:ktor-server-websockets:2.3.12")
-    testImplementation("io.ktor:ktor-server-netty:2.3.12")
+    testImplementation(platform("io.netty:netty-bom:4.1.139.Final"))
+    testImplementation("io.ktor:ktor-server-core:2.3.13")
+    testImplementation("io.ktor:ktor-server-websockets:2.3.13")
+    testImplementation("io.ktor:ktor-server-netty:2.3.13")
     testImplementation(kotlin("test"))
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.1")
 }

@@ -124,6 +124,12 @@ step "版本号比较：App 与Server服务端两份不漂移" \
 step "macOS bundle id：打包脚本与 daemon 两份不漂移" \
     ./scripts/check-bundle-id-parity.sh
 
+# ⚠️ 依赖安全闸：**看解析后的版本**，不是 build 文件里写了啥 ✓（2026-10-23 加 ✓）。
+#   现场：Ktor 2.3.12 把 netty 4.1.111 拉进来 —— OSV 对它报了 8 条 codec-http2 等已知漏洞。
+#   只在 build 文件里写 BOM 不够，必须读 `./gradlew :daemon:dependencies` 的结果 ✓。
+step "依赖安全（Netty ≥4.1.139 / Ktor ≥2.3.13）" \
+    ./scripts/check-deps-security.sh
+
 # ⚠️ 这条查的是「**交付物和代码对不对得上**」✓（2026-09-30 加 ✓）——
 # 我先改了共享层的字符串（UI 文案里的 markdown 星号 ✓），却发现 dmg 是**改之前**打的 ✗
 # （旧 dmg 06:47、改动 06:54 ✓，实测确认 ✓）⇒ 交付的东西和代码对不上 ✓。

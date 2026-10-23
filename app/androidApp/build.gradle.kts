@@ -63,9 +63,10 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.tencent.kuikly-open:core-render-android:2.28.0-2.1.21")
     // 终端控件自持 WebSocket，连 daemon 的 /term
-    implementation("io.ktor:ktor-client-core:3.0.3")
-    implementation("io.ktor:ktor-client-cio:3.0.3")
-    implementation("io.ktor:ktor-client-websockets:3.0.3")
+    // 同 shared：3.2.3 是 Kotlin 2.1.21 能读的最新 Ktor 线（3.3+ 要 Kotlin 2.2.21）
+    implementation("io.ktor:ktor-client-core:3.2.3")
+    implementation("io.ktor:ktor-client-cio:3.2.3")
+    implementation("io.ktor:ktor-client-websockets:3.2.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     // 扫码配对（ADR-5）。**Apache-2.0**，符合项目的许可红线；
     // Kuikly 官方 18 个模块里没有相机/扫码，只能走平台库。

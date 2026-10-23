@@ -66,8 +66,10 @@ kotlin {
                 implementation("com.tencent.kuikly-open:core-annotations:$kuiklyVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.1")
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
-                implementation("io.ktor:ktor-client-core:3.0.3")
-                implementation("io.ktor:ktor-client-websockets:3.0.3")
+                // ⚠️ 3.2.3 是**仍兼容 Kotlin 2.1.21** 的最新线 ✓（2026-10-23 查证）：
+                //   3.3+ 的 stdlib 已是 2.2.21、3.6.0 是 2.3.21 ⇒ 想再升要先升 Kotlin + Kuikly。
+                implementation("io.ktor:ktor-client-core:3.2.3")
+                implementation("io.ktor:ktor-client-websockets:3.2.3")
             }
         }
         // 测试源集。**这套合并规则值得钉住**：它在 daemon 与 app 里**各有一份**
@@ -86,7 +88,7 @@ kotlin {
             dependencies {
                 // 用 CIO 而非 OkHttp：OkHttp 引擎不支持 maxFrameSize 切换，
                 // 而截图帧是几百 KB 的 base64，超过默认 64KB 上限
-                implementation("io.ktor:ktor-client-cio:3.0.3")
+                implementation("io.ktor:ktor-client-cio:3.2.3")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
                 // 通知与前台服务（minSdk 24 需要 NotificationCompat 而非 API 26+ 的 Builder）
                 implementation("androidx.core:core-ktx:1.13.1")
@@ -110,7 +112,7 @@ kotlin {
                 // ⚠️ **iOS 上只有 Darwin 引擎能用** ✓（CIO 是 JVM 的 ✓、OkHttp 是 Android 的 ✓）。
                 //   它同时提供 WebSocket ✓ —— 而截图帧是几百 KB 的 base64 ✓，
                 //   所以 `airWebSocketClient` 那边仍然要设 `maxFrameSize` ✓（见 iosMain 那份 ✓）。
-                implementation("io.ktor:ktor-client-darwin:3.0.3")
+                implementation("io.ktor:ktor-client-darwin:3.2.3")
             }
         }
         // 两个 iOS target 都要挂到它上面（不挂的话 actual 找不到 ✓ —— 那会报"缺 actual" ✓）
