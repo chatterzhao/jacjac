@@ -34,6 +34,17 @@ import dev.aircontrol.app.session.nowMillis
  * @param target       在连哪台 ✓（`ip:port` ✓）
  * @param nowMs        现在 ✓（传进来而不是在里面取 ✓ ⇒ **倒计时可测** ✓）
  */
+/**
+ * 这些失败**值得自动重试**：Server服务端没起、地址暂时不通、被限流。
+ * 其余（码不对 / 证书变了 / 协议不匹配 / 端口上是别的东西…）重试一万次也不会变对，
+ * 必须立刻把人引到真正要改的那一处。
+ */
+private val TRANSIENT_CONNECT_FAULTS = setOf(
+    ConnectFault.SERVER_DOWN,
+    ConnectFault.HOST_WRONG,
+    ConnectFault.TOO_MANY_TRIES,
+)
+
 internal fun connectView(
     phase: ConnectPhase,
     sessionState: SessionState?,
@@ -138,6 +149,23 @@ internal fun connectView(
         } else {
             0
         },
+    )
+
+    // ── ⑩ 还在自动重试，而手里只有"暂时性"的失败原因 ─────────────
+    //
+    // ⚠️⚠️ 真机截图抓到的自相矛盾（2026-10-23）：
+    //   列表行写「重连中（第 7 次 · 已试 52 秒）」，弹窗却写「连接失败 / 连不上那台机器」
+    //   并给一个「重试」按钮 —— 一个说在重试、一个说失败了，用户不知道该信哪个。
+    //
+    // 判据：**只有"暂时性"原因 + 会话确实还在重试**，才把失败原因降级成说明；
+    // 永久错误（码不对 / 证书变了 / 协议不匹配…）仍然必须**立刻说原因**，
+    // 不能被"正在重连"盖住。
+    sessionActive && diagnosis.fault in TRANSIENT_CONNECT_FAULTS -> ConnectView(
+        kind = ConnectView.Kind.CONNECTING,
+        title = "正在重连",
+        detail = "上一次没连上：${diagnosis.title}。还在自动重试…",
+        steps = diagnosis.steps,
+        secondsLeft = 0,
     )
 
     // ── ②③④⑤⑦⑧ 有明确的失败原因 ⇒ **先说原因**（压过下面的"正在连接"）──

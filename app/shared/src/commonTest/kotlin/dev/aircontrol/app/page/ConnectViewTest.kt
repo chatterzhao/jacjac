@@ -29,6 +29,7 @@ class ConnectViewTest {
         diag: ConnectDiagnosis = ok,
         target: String = "192.168.1.9:8080",
         now: Long = 1_000_000,
+        active: Boolean = false,
     ) = connectView(
         // ⚠️ **一律具名** ✗✓（2026-10-05 改 ✓）—— 位置参数在加参数时会**静默错位** ✓，
         //   我加 `serverDropped` 那次就整片红了 ✓（编译器抓到的 ✓，但白跑一轮 ✓）。
@@ -36,6 +37,7 @@ class ConnectViewTest {
         sessionState = state,
         awaitingHint = awaiting,
         awaitingUntilMs = until,
+        sessionActive = active,
         diagnosis = diag,
         target = target,
         nowMs = now,
@@ -242,4 +244,35 @@ class ConnectViewTest {
         assertTrue(v.title.contains("同意连接"), "要说那个按钮 —— 实得：${v.title}")
         assertEquals(30, v.secondsLeft, "倒计时也要有（截止 1030000，现在 1000000）")
     }
+
+    // ══════════════════════════════════════════════════════════
+    // ⭐ 自动重试中：暂时性失败不能被说成"连接失败"
+    // ══════════════════════════════════════════════════════════
+
+    @Test
+    fun `暂时连不上但还在重试 ⇒ 说正在重连，不说连接失败`() {
+        val v = view(
+            phase = ConnectPhase.FAILED,
+            state = SessionState.RECONNECTING,
+            active = true,
+            diag = diagnoseConnect("Connection refused", "h", "18087", knownGood = true),
+        )
+        assertEquals(ConnectView.Kind.CONNECTING, v.kind)
+        assertEquals("正在重连", v.title)
+        assertTrue(v.detail.contains("还在自动重试"), "要把重试状态说清：${v.detail}")
+        assertTrue(v.detail.contains("Server服务端"), "失败原因也别丢：${v.detail}")
+    }
+
+    @Test
+    fun `永久错误即使会话还在转 ⇒ 仍然先说原因`() {
+        val v = view(
+            phase = ConnectPhase.FAILED,
+            state = SessionState.CONNECTING,
+            active = true,
+            diag = diagnoseConnect("E_AUTH:连接码不对或已失效", "h", "18087"),
+        )
+        assertEquals(ConnectView.Kind.FAILED, v.kind)
+        assertTrue(v.title.contains("连接码"), "码不对不能被'正在重连'盖住：${v.title}")
+    }
+
 }
