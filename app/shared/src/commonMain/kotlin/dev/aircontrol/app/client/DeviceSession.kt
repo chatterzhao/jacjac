@@ -115,6 +115,14 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                 //   而**不能**拿Client客户端的 `READY` 当判据 ✗✓ —— 那是"发了 Hello 且宽限期内没收到 E_AUTH" ✓，
                 //   Server服务端对正确的码是**静默**的 ✗ ⇒ 它**在还等人点同意的时候就已经 READY 了** ✓。
                 awaitingApprovalHint = ""
+                // ⚠️⚠️ **认证错误也要在这里翻篇** ✗✓（2026-10-23 实测 ✓）
+                //
+                // 现场：连接码第一次配对时，Client客户端开了**两条** WS（重复 addDevice /
+                // 页面重建），服务端对其中一条回了 `E_NOT_TRUSTED`，另一条批了。
+                // `Paired` 只清了 awaitingApprovalHint，没清 lastAuthError ⇒
+                // 后来服务端被杀，界面还挂着「没有点同意连接」——**指向一个已经不存在的人** ✗。
+                // `Paired` 是"这台设备已经被授权"的权威信号 ⇒ 之前那条 E_NOT_TRUSTED 作废。
+                lastAuthError = ""
             }
         }
     }
