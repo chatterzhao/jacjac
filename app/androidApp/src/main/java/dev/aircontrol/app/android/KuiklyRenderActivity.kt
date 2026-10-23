@@ -26,6 +26,7 @@ import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegat
 import dev.aircontrol.app.view.AirScreenView
 import dev.aircontrol.app.view.AirTerminalView
 import dev.aircontrol.app.update.testLatestJsonUrl
+import dev.aircontrol.app.update.UpdateRetry
 
 /**
  * Phase 0 宿主壳：只负责把一个容器交给 Kuikly renderView，页面逻辑全在 shared 的 Kuikly 代码里。
@@ -371,6 +372,10 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
 
     override fun onResume() {
         super.onResume()
+        // 从「允许安装未知应用」设置页回来：权限开了就通知页面自动继续下载。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            UpdateRetry.onResume(packageManager.canRequestPackageInstalls())
+        }
         delegator.onResume()
     }
 

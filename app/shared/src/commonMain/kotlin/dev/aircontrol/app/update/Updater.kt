@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.concurrent.Volatile
 
 /**
  * 检查有没有新版本 —— **多源回退**。
@@ -518,6 +519,39 @@ expect suspend fun installApkFromUrl(
     expectedSha256: String,
     onProgress: (Int) -> Unit,
 ): ApkInstallResult
+
+/**
+ * 「去开未知应用权限 → 回来」的握手。
+ *
+ * 页面点下载时发现没权限 ⇒ 打开设置并开始轮询；Activity 在 `onResume` 里
+ * 看到权限已开就置位；页面下一个 tick 自动继续下载，不用用户再点一次。
+ */
+object UpdateRetry {
+    @Volatile
+    var awaiting: Boolean = false
+
+    @Volatile
+    private var ready: Boolean = false
+
+    fun begin() {
+        awaiting = true
+        ready = false
+    }
+
+    /** Activity 每次 onResume 调；只有"刚从设置回来 + 权限已开"才置位。 */
+    fun onResume(canInstall: Boolean) {
+        if (awaiting && canInstall) {
+            awaiting = false
+            ready = true
+        }
+    }
+
+    fun consume(): Boolean {
+        val r = ready
+        ready = false
+        return r
+    }
+}
 
 /** 这台设备当前允许本 App 拉起 APK 安装器吗？（Android 8+ 的"未知应用"开关） */
 expect fun canInstallApk(): Boolean
