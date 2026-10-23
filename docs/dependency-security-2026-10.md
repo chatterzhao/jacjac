@@ -119,3 +119,20 @@ bash scripts/check-deps-security.sh
 
 已知非阻塞：AGP 8.8 对 SDK XML v4 打一条 warning（cmdline-tools 比 AGP 新），
 构建和运行都正常；等 AGP/工具链再对齐即可。
+
+## 11. Gradle 8.11.1 / AGP 8.10.1 / compileSdk+targetSdk 36（2026-10-23）
+
+- Gradle 8.10.2 → **8.11.1**（AGP 8.10 的最低要求）；**根 wrapper 和 `app/` wrapper 都改** ——
+  `check-all.sh` 是用根 `./gradlew -p app` 跑 app 的，只改 app 那份会被它当场挡下（实测）。
+- AGP 8.8.2 → **8.10.1**；
+- `compileSdk` / `targetSdk` 35 → **36**（本机新装 `platforms;android-36` + `build-tools;36.0.0`）。
+
+验证（API 36 模拟器 `aircontrol36`，不是只在旧镜像上跑）：
+- 首启三步骤 / 设置页（版本 0.2.7）正常，target 36 强制 edge-to-edge 没有破版；
+- 连真 daemon 后终端可用；底部键盘行完整，不被手势条压住；
+- 控制面板 → 屏幕：上下布局、真收到 macOS 桌面帧；屏幕焦点下终端保留约 15%（设计如此，
+  见 `BodySections` 的注释），不是被裁掉；
+- `:androidApp:assembleDebug`、`:shared:testDebugUnitTest`、
+  `:shared:compileKotlinIosSimulatorArm64` 全过；`check-all` 33 项全过。
+
+说明：API 36 模拟器是 Google APIs arm64 镜像；AVD 的 `devices.xml` 有报错但可正常启动。
