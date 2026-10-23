@@ -131,3 +131,28 @@ adb shell am start -n dev.aircontrol.app/.android.KuiklyRenderActivity \
 1. 真机走一遍真正的 0.2.7 → 0.2.8 版本跃迁；
 2. 发布包用 release key 签（见 `docs/android-signing.md`），并在 CI 里核对证书指纹；
 3. 轮询可以改成 `ActivityResult` / lifecycle 事件（现在是 500ms 轮询，最多 2 分钟）。
+
+## 10. 已发布：Android 客户端 0.2.7（Server 保持 0.2.6）
+
+2026-10-23 发出 **客户端单独更新**，不要求用户更新 Server：
+
+| 项 | 值 |
+|---|---|
+| Release | `v0.2.7-android`（pre-release） |
+| GitHub | https://github.com/chatterzhao/aircontrol/releases/tag/v0.2.7-android |
+| Gitee | https://gitee.com/zhaoquan/aircontrol/releases/tag/v0.2.7-android |
+| APK | `AirControl-Client-Android-v0.2.7.apk`（7,225,936 字节） |
+| SHA-256 | `f96dd16812485e8b0305578f8bcc530a65b568dd4c10b589ae2099bdfb706462` |
+| 签名 | 仍是既有 Android Debug 证书 `558bee15…3312`（签名闸通过） |
+| latest.json | `client=0.2.7`、`daemon=0.2.6`，Android 指向该 Release；Linux Server 仍指 0.2.6 |
+
+**已验证**：
+
+- GitHub / Gitee 两个 APK 直链均 HTTP 200，下载后 SHA-256 与 latest.json 一致；
+- `scripts/check-apk-signer.sh` 对发布包/下载包都返回 0（同一枚证书）；
+- Gitee 的 `raw/main/latest.json` 已是 0.2.7；GitHub 按 commit `7b10416` 取到的也是 0.2.7
+  （分支 raw 有 CDN 缓存，已知）。
+
+**为什么 Server 还是 0.2.6**：0.2.7 的 Server 安装包没有重新出；
+客户端 0.2.7 与 0.2.6 Server 协议兼容。等 Server 0.2.7 的 macOS/Linux 包齐了，
+再发完整 0.2.7（并把 `daemon` 改成 0.2.7）。
