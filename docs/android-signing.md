@@ -49,6 +49,26 @@ Android 的覆盖安装要求**签名证书一致**。客户端从 0.2.7 起还�
 5. 把新指纹写进本文件与发布说明；`latest.json` 里加 `signerSha256`（可选，客户端可校验）；
 6. 1.0 的更新页明确写“签名升级，需卸载重装”，并提供数据导出/重新配对指引。
 
+### 4.1 发布闸（2026-10-23 加）
+
+`scripts/check-apk-signer.sh <apk>` 把上面这枚指纹钉死：
+
+- 一致 → 0；
+- 不一致 → 1，并打印期望/实际指纹与 `docs/android-signing.md` 的迁移说明；
+- 没有 apksigner/Java/读不出证书 → 2（跳过，但明确警告）。
+
+`publish-public.sh` 在过滤完产物后、真正上传前，对每个
+`AirControl-Client-Android*.apk` 调用它；返回 1 直接中止发布。
+故意迁移时才能设 `AIRCONTROL_ALLOW_SIGNER_CHANGE=1` 放行（会打印警告）。
+
+实测：
+
+```bash
+scripts/check-apk-signer.sh /tmp/ac-0.2.6.apk              # ✅ 0，指纹一致
+scripts/check-apk-signer.sh /tmp/updatefeed/app.other.apk  # ❌ 1，CN=Other 的指纹
+AIRCONTROL_ALLOW_SIGNER_CHANGE=1 scripts/check-apk-signer.sh /tmp/updatefeed/app.other.apk  # ⚠️ 0
+```
+
 ## 5. 这一轮没做什么
 
 - **没有生成/更换 release key**（那会让 0.2.6 用户无法更新）；

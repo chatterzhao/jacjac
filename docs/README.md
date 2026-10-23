@@ -57,7 +57,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [coding-standards.md](coding-standards.md) | ★ **什么算好品味** ✓：文件行数 ≤ 500 ✓、判据要落在你真改的那一处 ✓、界面基线（对比度 ≥3:1 ✓／输入框内边距 ≥12dp ✓／键盘遮框要「一聚焦就滚」✓）、别把折叠叠折叠 ✓、设置页该满屏＋子页 ✓、注释只写「为什么」✓；★ **每条都挂着本仓真实踩过的坑**（行号／数字／commit ✓），不是空话 ✓ |
 | [independent-review-2026-10.md](independent-review-2026-10.md) | **独立评审（2026-10-23）**：worktree/版本链实测、应用意图、首次启动实测、结构性问题、P0–P2 优先级与验收口径 | 所有人，尤其排期前 |
 | [dependency-security-2026-10.md](dependency-security-2026-10.md) | **依赖安全审计（2026-10-23）**：Netty 4.1.111→4.1.139（16 条 CVE）、Ktor 2.3.12→2.3.13（CVE-2024-49580）、其余组件的升级/不升级理由、验证边界、`check-deps-security.sh` 守卫 | 开发者、发版前 |
-| [android-signing.md](android-signing.md) | **Android 发布签名现状**：0.2.6 是 debug 证书签的；为什么不能直接换 key；A/B/C 三个迁移选项与建议；release key 最低要求 | 发版 / 管密钥的人 |
+| [android-signing.md](android-signing.md) | **Android 发布签名现状**：0.2.6 是 debug 证书签的；为什么不能直接换 key；A/B/C 迁移选项；`check-apk-signer.sh` 发布闸与实测 | 发版 / 管密钥的人 |
 | [update-installer.md](update-installer.md) | **应用内更新（Android）**：下载 APK → FileProvider → 系统安装器；为什么不能静默安装、安全边界、debug 测试钩子、已验证/未验 | 做发版 / 更新的人 |
 | [appstore-review-2026-10-23.md](appstore-review-2026-10-23.md) | **App Store 实况（2026-10-23）**：iOS/macOS 0.2.7 都已 WAITING_FOR_REVIEW、无 blocking issue；现在不要重提/改 metadata；被拒时怎么读消息、回复、重提 | 发版负责人 |
 | [discovery.md](discovery.md) | **局域网自动发现**：UDP 47823 广播格式、为什么不用 mDNS、包里为什么没有连接码、Android/iOS 支持边界、验证手法与未验项 | 做首次连接 / 配对的人 |

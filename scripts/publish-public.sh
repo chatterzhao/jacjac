@@ -800,6 +800,24 @@ if [ ${#ASSETS[@]} -eq 0 ]; then
     echo "⚠️  产物目录里没有 ${VERSION} 的文件，发布中止" >&2
     exit 1
 fi
+# ⚠️ 发布前先验 APK 签名指纹：换 key 会断掉老用户的覆盖安装。
+#    见 docs/android-signing.md；故意迁移时用 AIRCONTROL_ALLOW_SIGNER_CHANGE=1。
+for _ac_apk in ${ASSETS[@]+"${ASSETS[@]}"}; do
+    case "${_ac_apk##*/}" in
+        AirControl-Client-Android*.apk)
+            if [ -x "$REPO_ROOT/scripts/check-apk-signer.sh" ]; then
+                "$REPO_ROOT/scripts/check-apk-signer.sh" "$_ac_apk" || {
+                    _ac_signer_rc=$?
+                    if [ "$_ac_signer_rc" -eq 1 ]; then
+                        echo "❌ APK 签名闸未通过，发布中止" >&2
+                        exit 1
+                    fi
+                }
+            fi
+            ;;
+    esac
+done
+
 echo "==> 产物 ${#ASSETS[@]} 个：$(printf '%s ' "${ASSETS[@]##*/}")"
 
 # SHA-256SUMS **只覆盖本版本的文件**，在这里重新生成一遍。
