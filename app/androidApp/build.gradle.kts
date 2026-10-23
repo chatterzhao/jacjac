@@ -33,12 +33,12 @@ val aircontrolVersionCode: Int = aircontrolVersion
 
 android {
     namespace = "dev.aircontrol.app.android"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "dev.aircontrol.app"
         minSdk = 24
-        targetSdk = 34
+        targetSdk = 35
         // 版本号**从唯一源头读**——shared 里的 CLIENT_VERSION。
         //
         // 这里曾经写死 `versionName = "0.0.1"`，而 App 内部早就 0.1.x 了。

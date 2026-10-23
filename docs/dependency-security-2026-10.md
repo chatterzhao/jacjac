@@ -102,3 +102,20 @@ bash scripts/check-deps-security.sh
     都正常；屏幕帧能收到（不是黑屏）。
 - 未做：iOS 模拟器运行（本机 CoreSimulator 1171.7.0 低于 Xcode 要求的 1174.9.2，
   跑不起模拟器；属于机器环境，不是代码）。
+
+## 10. AGP 8.4.0 → 8.8.2；compileSdk/targetSdk 34 → 35（2026-10-23）
+
+- `app/build.gradle.kts`：AGP 8.4.0 → **8.8.2**（Gradle 仍是 8.10.2；8.8 的最低要求就是 8.10.2）。
+- `androidApp` / `shared`：`compileSdk = 35`、`targetSdk = 35`（`shared` 只有 compileSdk）。
+- 本机新装 `platforms;android-35` + `build-tools;35.0.0`。
+- 没有直接上 36：API 36 需要 AGP 8.9+/Gradle 8.11+，是另一组升级；先吃 35 这口。
+
+验证（模拟器截图）：
+- 首启三步骤 / 设置页（版本 0.2.7）正常；
+- 连真 daemon 后终端可用；
+- 控制面板 → 屏幕：自动上下布局、真收到 macOS 桌面帧，键条归屏幕；
+- `:androidApp:assembleDebug`、`:shared:testDebugUnitTest`、
+  `:shared:compileKotlinIosSimulatorArm64` 全过；`check-all` 33 项全过。
+
+已知非阻塞：AGP 8.8 对 SDK XML v4 打一条 warning（cmdline-tools 比 AGP 新），
+构建和运行都正常；等 AGP/工具链再对齐即可。
