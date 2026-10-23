@@ -153,53 +153,6 @@ internal fun ViewContainer<*, *>.settingsMoreSection(ctx: ConsoleCtx) {
             marginTop(3f)
         }
     }
-    // ══════════ 关于 ══════════
-    //
-    // 「关于」只回答一个问题：**这是个什么应用。**
-    // 版本号在版本区、下载地址在版本区、数据怎么走在安全区——
-    // 关于里再堆一遍，用户就得在三处看到同样的信息，反而记不住。
-    // ⚠️ **「关于」改成一行【可点开子页】的入口** ✗✓（2026-10-05 改 ✓，用户点名 ✓）：
-    //   原话：「设置页面一个标题，右侧一个 〉 图标，打开新页面，这才标准」✓
-    //   ★ 所以这里【只留一行入口】✗ —— 内容【搬进了】`aboutSubPage`（SettingsSections.kt ✓），
-    //   ★ 不是复制 ✗（那一段注释说过："关于里再堆一遍，用户就得在三处看到同样的信息"✓）。
-    //   ⚠️ ★ 热区【只限这一行】✗ —— 别整块挂 click ✓
-    //     （`settingsTitleBar` 那段注释里为这个踩过：点标题或空白也会触发 ✓）。
-    //   ⚠️ ★ 仓库里【没有现成的箭头图标】✗ ⇒ 用文字「〉」最省 ✓。
-    View {
-        attr {
-            flexDirectionRow()
-            alignItemsCenter()
-            marginTop(18f)
-        }
-        event { click { ctx.settingsAboutOpen = true } }
-        Text {
-            attr {
-                text("关于")
-                fontSize(Ds.Type.title)
-                color(Ds.Color2.text)
-                flex(1f)
-            }
-        }
-        Text {
-            attr {
-                text("〉")
-                fontSize(Ds.Type.title)
-                color(Ds.Color2.textDim)
-            }
-        }
-    }
-    // ⚠️ **版本号放在页面【最底】** ✗✓（2026-10-04 加 ✓，用户点名 ✓）：
-    //   用户原话：「**版本号应该当底部**」✓。
-    //   ⚠️ 只放【Client客户端】的版本 ✓ —— Server服务端那一条是【状态】✓
-    //   （「Server服务端：x.y · 协议 N」✓），性质不同 ✓，不在这里重复 ✓。
-    Text {
-        attr {
-            text("AirControl " + CLIENT_VERSION)
-            fontSize(11f)
-            color(Ds.Color2.textFaint)
-            marginTop(24f)
-        }
-    }
 }
 
 
@@ -405,4 +358,77 @@ internal fun ViewContainer<*, *>.connSectionForm(ctx: ConsoleCtx) {
 
 
     }   // ← 收 vif { ctx.connSectionOpen }
+}
+
+
+/** 设置页首层的「更多」入口：把版本/更新/诊断/安全收进子页，主设置只留连接。 */
+internal fun ViewContainer<*, *>.settingsMoreEntry(ctx: ConsoleCtx) {
+    View {
+        attr {
+            flexDirectionRow()
+            alignItemsCenter()
+            marginTop(18f)
+        }
+        event { click {
+            ctx.settingsAboutOpen = false
+            ctx.settingsMoreOpen = true
+        } }
+        Text {
+            attr {
+                text("更多")
+                fontSize(Ds.Type.title)
+                color(Ds.Color2.text)
+                flex(1f)
+            }
+        }
+        Text {
+            attr {
+                text("〉")
+                fontSize(Ds.Type.title)
+                color(Ds.Color2.textDim)
+            }
+        }
+    }
+}
+
+/** 设置页首层的「关于」入口（内容在 aboutSubPage）。 */
+internal fun ViewContainer<*, *>.settingsAboutEntry(ctx: ConsoleCtx) {
+    View {
+        attr {
+            flexDirectionRow()
+            alignItemsCenter()
+            marginTop(12f)
+        }
+        event { click {
+            ctx.settingsMoreOpen = false
+            ctx.settingsAboutOpen = true
+        } }
+        Text {
+            attr {
+                text("关于")
+                fontSize(Ds.Type.title)
+                color(Ds.Color2.text)
+                flex(1f)
+            }
+        }
+        Text {
+            attr {
+                text("〉")
+                fontSize(Ds.Type.title)
+                color(Ds.Color2.textDim)
+            }
+        }
+    }
+}
+
+/** 版本号留在设置首屏最底（用户点名要求的位置），不跟着「更多」滚走。 */
+internal fun ViewContainer<*, *>.settingsVersionFooter(ctx: ConsoleCtx) {
+    Text {
+        attr {
+            text("AirControl " + CLIENT_VERSION)
+            fontSize(11f)
+            color(Ds.Color2.textFaint)
+            marginTop(24f)
+        }
+    }
 }

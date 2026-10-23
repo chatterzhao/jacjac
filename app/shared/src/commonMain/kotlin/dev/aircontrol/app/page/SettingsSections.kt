@@ -83,7 +83,12 @@ internal fun ViewContainer<*, *>.settingsTitleBar(ctx: ConsoleCtx) {
                     color(Ds.Color2.text)
                 }
             }
-            event { click { ctx.settingsOpen = false } }
+            event { click {
+                // 关设置时把子页也收起——否则下次打开设置会直接落在上次那个子页上
+                ctx.settingsMoreOpen = false
+                ctx.settingsAboutOpen = false
+                ctx.settingsOpen = false
+            } }
         }
     }
 }
@@ -160,6 +165,64 @@ internal fun ViewContainer<*, *>.aboutSubPage(ctx: ConsoleCtx, pageWidth: Float,
                 fontSize(11f)
                 color(Ds.Color2.textDim)
                 marginTop(3f)
+            }
+        }
+    }
+}
+
+/**
+ * 「更多」子页：版本 / 检查更新 / 下载地址 / 连接诊断 / 安全。
+ *
+ * 形状照抄 [aboutSubPage]：全屏盖住设置页、自己让开系统安全区、标题栏带「返回」。
+ * 内容只在 [settingsMoreSection] 里维护一份，主设置页不再重复。
+ */
+internal fun ViewContainer<*, *>.moreSubPage(ctx: ConsoleCtx, pageWidth: Float, pageHeight: Float) {
+    View {
+        attr {
+            absolutePosition(0f, 0f)
+            size(pageWidth, pageHeight)
+            backgroundColor(Ds.Color2.bg)
+            val ins = pagerData.safeAreaInsets
+            val pad = SafeAreaPadding.around(12f, ins.top, ins.left, ins.bottom, ins.right)
+            padding(top = pad[0], left = pad[1], bottom = pad[2], right = pad[3])
+        }
+        View {
+            attr {
+                height(DRAWER_TITLE_H)
+                flexDirectionRow()
+                alignItemsCenter()
+            }
+            Text {
+                attr {
+                    text("更多")
+                    fontSize(Ds.Type.display)
+                    color(Ds.Color2.text)
+                    flex(1f)
+                }
+            }
+            Button {
+                attr {
+                    padding(Ds.Space.md)
+                    borderRadius(Ds.Radius.control)
+                    backgroundColor(Ds.Color2.neutralAction)
+                    highlightBackgroundColor(dim(Ds.Color2.neutralAction))
+                    titleAttr {
+                        text("返回")
+                        fontSize(Ds.Type.body)
+                        color(Ds.Color2.text)
+                    }
+                }
+                event { click { ctx.settingsMoreOpen = false } }
+            }
+        }
+        Scroller {
+            attr {
+                width(pageWidth - DRAWER_PAD * 2)
+                height(pageHeight - DRAWER_PAD * 2 - DRAWER_TITLE_H)
+            }
+            View {
+                attr { flexDirectionColumn(); padding(bottom = 24f) }
+                settingsMoreSection(ctx)
             }
         }
     }
