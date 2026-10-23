@@ -386,3 +386,16 @@
 4. logcat：`[session] Hello: deviceId=mSEePgJv tokenLen=43`，
    `[session] 重连 open() 返回（attempt #4）`，无 Kuikly 线程错误；
    daemon `connected.tsv` = `TOKEN`。
+
+### 7.9 桌面窗口：权限已绿时「重新检测」不再是红色危险按钮
+
+- 现场（独立实例 `--home /tmp/ac-r24-home --ws-port 18098` 截图）：
+  两行权限都是 ✅，右边却各有一个**红底白字**「重新检测」——
+  看起来像“这两项出错了”，而实际只是“再测一次”的安全动作。
+- 根：`CapsRender` 把「重新检测」也用了 `dangerButton`；
+  而 `dangerButton` 自己的注释写明“只用在**缺权限**时那两颗号召性按钮上”。
+- 修：新增 `neutralButton`（同尺寸、普通外观），「重新检测」改用它；
+  「去开权限」仍然是红色危险按钮（只在缺权限时出现）。
+- 验证：`:daemon:installDist` 后起独立实例，用 `screencapture -l <windowid>` 只截窗口
+  （绕过系统权限弹窗）：两行绿色 ✅ + 两个普通「重新检测」，红色只剩“缺权限”场景。
+- 未验：用手指真点一次「重新检测」；这一轮只改视觉，没动重测逻辑。
