@@ -27,6 +27,7 @@ import dev.aircontrol.app.view.AirScreenView
 import dev.aircontrol.app.view.AirTerminalView
 import dev.aircontrol.app.update.testLatestJsonUrl
 import dev.aircontrol.app.update.UpdateRetry
+import dev.aircontrol.app.page.DebugViewHooks
 
 /**
  * Phase 0 宿主壳：只负责把一个容器交给 Kuikly renderView，页面逻辑全在 shared 的 Kuikly 代码里。
@@ -249,6 +250,10 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         // 端到端验「检查 → 下载 APK → 拉起安装器」，不必真发一个 0.2.8。
         if (BuildConfig.DEBUG) {
             intent?.getStringExtra("aircontrol.updateLatest")?.let { testLatestJsonUrl = it }
+            intent?.getStringExtra("aircontrol.view")?.let { DebugViewHooks.initialView = it }
+            if (intent?.getBooleanExtra("aircontrol.controls", false) == true) {
+                DebugViewHooks.openControls = true
+            }
         }
         // ⚠️⚠️ **edge-to-edge（2026-09-30 加 ✓，照 Kuikly 官方模板 ✓）** ✗✓
         //
@@ -355,6 +360,10 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
         setIntent(intent)
         if (BuildConfig.DEBUG) {
             intent.getStringExtra("aircontrol.updateLatest")?.let { testLatestJsonUrl = it }
+            intent.getStringExtra("aircontrol.view")?.let { DebugViewHooks.initialView = it }
+            if (intent.getBooleanExtra("aircontrol.controls", false)) {
+                DebugViewHooks.openControls = true
+            }
         }
         val uri = intent.dataString ?: return
         // ⚠️ **必须丢到后台线程投递，不能在主线程碰 Kuikly。**
