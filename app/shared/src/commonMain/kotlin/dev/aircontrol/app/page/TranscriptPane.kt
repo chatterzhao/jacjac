@@ -239,7 +239,20 @@ internal fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
  */
 internal fun ViewContainer<*, *>.transcriptStream(ctx: ConsoleCtx) {
 
-    vif({ ctx.acpEvents.isEmpty() }) {
+    // Server服务端明确说“还没有结构化会话 / 这一轮失败”时，**必须显示**。
+    // 以前它只在 onProtocolError 里被丢掉，用户看到的是“发了没反应”。
+    vif({ ctx.acpNote.isNotBlank() }) {
+        Text {
+            attr {
+                text(ctx.acpNote)
+                fontSize(Ds.Type.caption)
+                color(Ds.Color2.warning)
+                marginTop(Ds.Space.sm)
+            }
+        }
+    }
+
+    vif({ ctx.acpEvents.isEmpty() && ctx.acpNote.isBlank() }) {
         Text {
             attr {
                 text("正在等它开口…（上面输入框发一句；@ 可以找文件）")

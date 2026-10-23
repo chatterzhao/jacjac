@@ -262,6 +262,15 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 最近一轮的 stopReason（**Server服务端说的**）。空 = 还没跑过。 */
     var acpLastStop: String = ""
 
+    /**
+     * 结构化会话最近一次**要用户知道**的失败（E_NO_ACP / E_ACP_* / E_AGENT_FAILED）。
+     *
+     * 以前这些 Error 只走 `onProtocolError`，而 DeviceSession 只存认证/列目录错误
+     * ⇒ 用户在转录视图点「发送」，server 明明回了“还没有结构化会话”，界面**什么都不显示**
+     * （2026-10-23 真机截图：发出后 transcript 仍 0 条、无报错）。
+     */
+    var acpNote: String = ""
+
     /** 「看文件」读到的内容；null = 还没读过（界面据此不显示那块区域）。 */
     var fileContent: FileContent? = null
 
@@ -450,6 +459,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         }
         session.onAcpState = onPage1 { st ->
             acpState = st
+            acpNote = ""
             acpPlan = st.plan
             // 换了一个智能体（或会话重开）→ 旧转录必须清掉，
             // 否则新会话的事件会接在旧内容后面，看起来像"它记得刚才那件事"
@@ -496,6 +506,10 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                 // ⚠️ **拼成 `CODE:原话`** ✗✓ —— 两张表按**码**判 ✓，兜底那行把整串
                 //   放进「（技术细节：…）」✓ ⇒ 码留着反而**更好排查** ✓。
                 lastAuthError = code + ":" + message
+                changed()
+            }
+            if (code == "E_NO_ACP" || code.startsWith("E_ACP") || code == "E_AGENT_FAILED") {
+                acpNote = message
                 changed()
             }
             if (code == "E_FILE_LIST") {

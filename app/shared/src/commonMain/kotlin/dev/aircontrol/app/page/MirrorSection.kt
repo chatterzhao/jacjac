@@ -397,6 +397,7 @@ internal fun ConsoleCtx.mirror() {
         scrollTranscriptToBottom()
     }
     acpState = device.acpState
+    acpNote = device.acpNote
     lastCommandLooksLikeClaude =
         device.lastOpenedCommand.substringAfterLast('/').substringBefore(' ')
             .contains("claude", ignoreCase = true)
