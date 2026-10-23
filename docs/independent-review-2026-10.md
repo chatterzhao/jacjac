@@ -558,6 +558,13 @@ daemon App 的判据**（TCC/进程身份可能不同）；下一步要么用打
 要么检查 JNA 的 `CGEventCreateKeyboardEvent` 参数映射（`Boolean`/`Short`）。
 （探针测试已删，不留会失败/会注入真实按键的测试。）
 
+**打包 daemon 真跑（2026-10-23）**：改用 `daemon/build/install/daemon/bin/daemon`
+（不是 Gradle worker）+ 模拟器屏幕视图，想直接按 `↵`。被**宿主的 tmux 录屏弹窗**卡住：
+每次 `/screen attach` 都弹「tmux 请求绕过无痕窗口选择器」，点「允许」后
+**Chrome for Testing 又抢回前台**，Terminal 无法保持焦点；因此这一轮**没有拿到**
+打包 daemon 的 Return 判据。下一轮要么换一个**非 tmux** 的终端做目标，
+要么先把 tmux 的屏幕权限在系统设置里固定下来。
+
 **下一步（不要盲改）**：
 1. 把 `KEYS` 拆成独立测试/独立进程，排除“修饰键测试留下状态”；
 2. 对 `MacHostInput.key` 的 keyCode 36/49/123-126 单独打日志 + 事件标志；
