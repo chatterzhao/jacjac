@@ -151,6 +151,8 @@ sealed interface UpdateResult {
          * 空串 = 那一版没写（老版本的 latest.json 里就没这个字段）。
          */
         val notes: String = "",
+        /** 可选：APK 的 SHA-256（小写十六进制）。空 = 这版没提供，跳过校验。 */
+        val sha256: String = "",
     ) : UpdateResult
 
     /** 被限流了。不是故障，等一下再来。 */
@@ -325,6 +327,12 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
                         ?.let { runCatching { it.jsonObject }.getOrNull() }
                     val apkFile = android?.get("file")?.jsonPrimitive?.content.orEmpty()
                     val apkUrl = android?.get("url")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                    // 可选：发布脚本/手写 latest.json 时可以带 sha256（大小写、冒号、空格都容忍）
+                    val sha256 = android?.get("sha256")?.jsonPrimitive?.content
+                        ?.filter { it.isLetterOrDigit() }
+                        ?.lowercase()
+                        ?.takeIf { it.length == 64 }
+                        .orEmpty()
 
                     // **两个源都列上**，让 App 自己去测哪个快。
                     // GitHub 那条按同样文件名拼——文件名规范了才拼得出来，
@@ -344,6 +352,7 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
                         pageUrl = rel?.get("page")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                             ?: DOWNLOAD_PAGE,
                         candidates = candidates,
+                        sha256 = sha256,
                     )
                     // ⭐ 记下"目前最高的那个"÷ 而不是立刻 return ✓
                     val cur = bestOk
@@ -490,6 +499,21 @@ private fun apkAssetUrl(obj: JsonObject): String? {
  * `onProgress` 是 0..100 的百分比；下载在线程池里跑，调用方负责切回 UI 线程。
  * 返回 true 只表示"安装器已经打开"，**不代表用户已经装上**（系统还要人点确认）。
  */
-expect suspend fun installApkFromUrl(url: String, onProgress: (Int) -> Unit): Boolean
+enum class ApkInstallResult {
+    /** 系统安装器已打开（用户还要在系统界面确认）。 */
+    OPENED,
+
+    /** 下载/写文件/拉起安装器失败。 */
+    FAILED,
+
+    /** 下载完成但 SHA-256 对不上：**已丢弃，绝不拉起安装器**。 */
+    CHECKSUM_MISMATCH,
+}
+
+expect suspend fun installApkFromUrl(
+    url: String,
+    expectedSha256: String,
+    onProgress: (Int) -> Unit,
+): ApkInstallResult
 
 expect fun openUrl(url: String)

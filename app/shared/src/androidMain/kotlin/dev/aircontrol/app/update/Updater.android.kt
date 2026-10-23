@@ -41,10 +41,13 @@ actual fun openUrl(url: String) {
  *
  * 返回 true 只代表**安装器已打开**；用户还要在系统界面点「更新/安装」。
  */
-actual suspend fun installApkFromUrl(url: String, onProgress: (Int) -> Unit): Boolean =
-    withContext(Dispatchers.IO) {
-        val context = AirAndroidContext.require() ?: return@withContext false
-        runCatching {
+actual suspend fun installApkFromUrl(
+    url: String,
+    expectedSha256: String,
+    onProgress: (Int) -> Unit,
+): ApkInstallResult = withContext(Dispatchers.IO) {
+        val context = AirAndroidContext.require() ?: return@withContext ApkInstallResult.FAILED
+        try {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val target = File(dir, "aircontrol-update.apk")
             val part = File(dir, "aircontrol-update.apk.part")
@@ -76,6 +79,7 @@ actual suspend fun installApkFromUrl(url: String, onProgress: (Int) -> Unit): Bo
 
             val total = c.contentLengthLong
             var read = 0L
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
             c.inputStream.use { input ->
                 part.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024)
@@ -83,6 +87,7 @@ actual suspend fun installApkFromUrl(url: String, onProgress: (Int) -> Unit): Bo
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
+                        digest.update(buf, 0, n)
                         read += n
                         if (total > 0) onProgress(((read * 100) / total).toInt().coerceIn(0, 99))
                     }
@@ -90,6 +95,13 @@ actual suspend fun installApkFromUrl(url: String, onProgress: (Int) -> Unit): Bo
                 }
             }
             c.disconnect()
+
+            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+            if (expectedSha256.isNotBlank() && !actualSha.equals(expectedSha256, ignoreCase = true)) {
+                part.delete()
+                return@withContext ApkInstallResult.CHECKSUM_MISMATCH
+            }
+
             if (!part.renameTo(target)) {
                 part.copyTo(target, overwrite = true)
                 part.delete()
@@ -105,6 +117,9 @@ actual suspend fun installApkFromUrl(url: String, onProgress: (Int) -> Unit): Bo
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
-            true
-        }.getOrDefault(false)
+            ApkInstallResult.OPENED
+        } catch (e: Throwable) {
+            android.util.Log.w("AirControl", "更新 APK 下载/安装失败", e)
+            ApkInstallResult.FAILED
+        }
     }

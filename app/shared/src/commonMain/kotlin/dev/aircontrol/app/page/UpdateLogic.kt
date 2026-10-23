@@ -21,6 +21,7 @@ import dev.aircontrol.app.update.probeSources
 import dev.aircontrol.app.update.compareVersions
 import dev.aircontrol.app.update.openUrl
 import dev.aircontrol.app.update.installApkFromUrl
+import dev.aircontrol.app.update.ApkInstallResult
 import dev.aircontrol.app.store.nowMs
 
 
@@ -28,6 +29,8 @@ internal fun ConsoleCtx.checkUpdate() {
     if (updateNote == CHECKING) return // 防连点
     updateNote = CHECKING
     updateUrl = ""
+    updateSha256 = ""
+    updateInstallNote = ""
     // 带上Server服务端的基地址：多源回退的第一跳就是它，也是唯一能让手机
     // **完全不碰外网**的路径（见 update/Updater.kt 的多源说明）。
     val daemonBase = if (connected) "http://$activeHost:$activePort" else null
@@ -45,6 +48,7 @@ internal fun ConsoleCtx.checkUpdate() {
                     if (compareVersions(result.latest, CLIENT_VERSION) > 0) {
                         // 有直链就直接下（Server服务端/附件），否则去下载页
                         updateUrl = result.apkUrl ?: result.pageUrl
+                        updateSha256 = result.sha256
                         updateCandidates.clear()
                         result.candidates.forEach { updateCandidates.add(it) }
                         // 把这一版的**变化**也说出来 —— 以前只有"有新版本"，
@@ -92,21 +96,26 @@ internal fun ConsoleCtx.downloadNewVersion() {
                 if (best.url.contains(".apk", ignoreCase = true)) {
                     // 应用内下载 + 系统安装器：不必再把用户丢给浏览器
                     downloadingUpdate = true
-                    status = "正在下载更新…"
+                    updateInstallNote = "正在下载更新…"
                     updateScope.launch {
-                        val ok = installApkFromUrl(best.url) { pct ->
+                        val result = installApkFromUrl(best.url, updateSha256) { pct ->
                             setTimeout(pagerId, 0) {
-                                if (alive && downloadingUpdate) status = "正在下载更新… $pct%"
+                                if (alive && downloadingUpdate) updateInstallNote = "正在下载更新… $pct%"
                             }
                         }
                         setTimeout(pagerId, 0) {
                             if (!alive) return@setTimeout
                             downloadingUpdate = false
-                            if (ok) {
-                                status = "安装器已打开，按系统提示完成安装"
-                            } else {
-                                status = "下载失败，打开下载页"
-                                openUrl(updateUrl)
+                            when (result) {
+                                ApkInstallResult.OPENED ->
+                                    updateInstallNote = "安装器已打开，按系统提示完成安装"
+                                ApkInstallResult.CHECKSUM_MISMATCH ->
+                                    // **绝不能**在校验失败时回退到浏览器再下一次
+                                    updateInstallNote = "更新包校验失败，已丢弃；请确认下载源可信后重试"
+                                ApkInstallResult.FAILED -> {
+                                    updateInstallNote = "下载失败，已打开下载页"
+                                    openUrl(updateUrl)
+                                }
                             }
                         }
                     }

@@ -32,5 +32,9 @@ internal fun openAppSettings() {
     )
 }
 
-/** iOS 不允许应用内安装 APK；返回 false，调用方回退到 `openUrl`（App Store / 下载页）。 */
-actual suspend fun installApkFromUrl(url: String, onProgress: (Int) -> Unit): Boolean = false
+/** iOS 不允许应用内安装 APK；返回 FAILED，调用方回退到 `openUrl`（App Store / 下载页）。 */
+actual suspend fun installApkFromUrl(
+    url: String,
+    expectedSha256: String,
+    onProgress: (Int) -> Unit,
+): ApkInstallResult = ApkInstallResult.FAILED

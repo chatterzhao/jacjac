@@ -979,6 +979,12 @@ internal class ConsoleCtx(
     /** 查到新版本时的下载页地址；非空才显示「去下载」。 */
     var updateUrl by observable("")
 
+    /** 这一版 APK 的 SHA-256（可空；空 = 发布方没提供，跳过校验）。 */
+    var updateSha256 by observable("")
+
+    /** 下载/校验/安装器那一步的反馈（显示在「更多」页按钮下面）。 */
+    var updateInstallNote by observable("")
+
     /** 可选下载源（查到新版本后填），点「下载新版本」时**测速挑最快的**。 */
     var updateCandidates by observableList<DownloadSource>()
 
