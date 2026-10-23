@@ -116,9 +116,9 @@ internal fun ConsoleCtx.downloadNewVersion() {
             pickingSource = false
             val best = ranked.firstOrNull()
             if (best == null) {
-                // 一个都探不通：退回下载页，至少让用户能自己点
-                status = "下载源都连不上，打开下载页"
-                openUrl(updateUrl)
+                // 一个都探不通：留在原地给「重试」，不要把用户丢去浏览器再下一次
+                lastDownloadAt = 0
+                updateInstallNote = "下载源都连不上；点「重试」，或从下面的 Gitee/GitHub 链接手动下载"
             } else {
                 status = "下载源：${best.name}（${best.ms}ms）"
                 if (best.url.contains(".apk", ignoreCase = true)) {
@@ -143,8 +143,10 @@ internal fun ConsoleCtx.downloadNewVersion() {
                                 ApkInstallResult.SIGNATURE_MISMATCH ->
                                     updateInstallNote = "更新包签名与当前 App 不一致，已丢弃"
                                 ApkInstallResult.FAILED -> {
-                                    updateInstallNote = "下载失败，已打开下载页"
-                                    openUrl(updateUrl)
+                                    // 失败**不要**自动把用户丢去浏览器（那等于再下一次）；
+                                    // 留在原地给「重试」，下面还有 Gitee/GitHub 手动链接。
+                                    lastDownloadAt = 0
+                                    updateInstallNote = "下载失败；点「重试」，或从下面的 Gitee/GitHub 链接手动下载"
                                 }
                             }
                         }

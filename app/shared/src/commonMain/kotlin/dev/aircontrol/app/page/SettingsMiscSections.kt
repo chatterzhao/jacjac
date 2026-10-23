@@ -92,6 +92,23 @@ internal fun ViewContainer<*, *>.settingsMoreSection(ctx: ConsoleCtx) {
                 }
             }
         }
+        vif({ ctx.updateInstallNote.contains("下载失败") || ctx.updateInstallNote.contains("连不上") }) {
+            Button {
+                attr {
+                    marginTop(6f)
+                    padding(8f)
+                    borderRadius(6f)
+                    backgroundColor(Color(IDLE_BG))
+                    highlightBackgroundColor(dim(Color(IDLE_BG)))
+                    titleAttr {
+                        text("重试")
+                        fontSize(12f)
+                        color(Ds.Color2.text)
+                    }
+                }
+                event { click { ctx.downloadNewVersion() } }
+            }
+        }
     }
 
     // ── 下载地址（**两个包都在这**）──
