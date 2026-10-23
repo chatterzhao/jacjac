@@ -1,7 +1,9 @@
 package dev.aircontrol.app.update
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.FileProvider
 import dev.aircontrol.app.notify.AirAndroidContext
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +108,17 @@ actual suspend fun installApkFromUrl(
                 part.copyTo(target, overwrite = true)
                 part.delete()
             }
+
+            // ⚠️ 哈希只证明"传输没坏"；**签名**才证明"还是同一个发布者"。
+            // 系统安装器最终也会拒绝不同签名的更新，但我们先自己拒绝并说清楚原因。
+            val currentSigner = signerDigest(context, context.packageName)
+            val archiveSigner = signerDigest(context, target.absolutePath)
+            if (currentSigner.isNullOrBlank() || archiveSigner.isNullOrBlank() ||
+                !currentSigner.equals(archiveSigner, ignoreCase = true)
+            ) {
+                target.delete()
+                return@withContext ApkInstallResult.SIGNATURE_MISMATCH
+            }
             onProgress(100)
 
             val uri = FileProvider.getUriForFile(
@@ -123,3 +136,31 @@ actual suspend fun installApkFromUrl(
             ApkInstallResult.FAILED
         }
     }
+
+
+/** 取已安装包 / APK 文件的第一个签名证书的 SHA-256（小写十六进制）。 */
+private fun signerDigest(context: android.content.Context, packageNameOrPath: String): String? {
+    val pm = context.packageManager
+    return runCatching {
+        val signatures: List<android.content.pm.Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = if (packageNameOrPath.endsWith(".apk")) {
+                pm.getPackageArchiveInfo(packageNameOrPath, PackageManager.GET_SIGNING_CERTIFICATES)
+            } else {
+                pm.getPackageInfo(packageNameOrPath, PackageManager.GET_SIGNING_CERTIFICATES)
+            } ?: return null
+            info.signingInfo?.apkContentsSigners?.toList().orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            val info = if (packageNameOrPath.endsWith(".apk")) {
+                pm.getPackageArchiveInfo(packageNameOrPath, PackageManager.GET_SIGNATURES)
+            } else {
+                pm.getPackageInfo(packageNameOrPath, PackageManager.GET_SIGNATURES)
+            } ?: return null
+            @Suppress("DEPRECATION")
+            info.signatures?.toList().orEmpty()
+        }
+        val sig = signatures.firstOrNull() ?: return null
+        val d = java.security.MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+        d.joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+}
