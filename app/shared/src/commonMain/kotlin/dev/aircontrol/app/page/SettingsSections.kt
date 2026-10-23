@@ -87,6 +87,7 @@ internal fun ViewContainer<*, *>.settingsTitleBar(ctx: ConsoleCtx) {
                 // 关设置时把子页也收起——否则下次打开设置会直接落在上次那个子页上
                 ctx.settingsMoreOpen = false
                 ctx.settingsAboutOpen = false
+                ctx.stopDiscovery()
                 ctx.settingsOpen = false
             } }
         }

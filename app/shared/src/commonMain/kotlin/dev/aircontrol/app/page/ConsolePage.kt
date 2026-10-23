@@ -64,6 +64,9 @@ import dev.aircontrol.app.clip.clipboardModule
 import dev.aircontrol.app.update.GITEE_PAGE
 import dev.aircontrol.app.session.SessionState
 import dev.aircontrol.app.design.Ds
+import dev.aircontrol.app.discovery.DiscoveredServer
+import dev.aircontrol.app.discovery.DiscoveryScanner
+import dev.aircontrol.app.util.postToKuikly
 import dev.aircontrol.app.design.IconMenu
 import dev.aircontrol.app.design.IconMore
 import dev.aircontrol.app.design.IconKeyboard
@@ -241,6 +244,8 @@ internal class ConsolePage : Pager() {
     override fun pageWillDestroy() {
         super.pageWillDestroy()
         // 只退订，**不关连接**——连接的生命周期属于应用，不属于页面
+        // 但扫描线程是页面的：页面没了就停掉，别让它在后台继续占 UDP 端口。
+        ctx.stopDiscovery()
         ctx.detach()
     }
 
@@ -1449,6 +1454,17 @@ internal class ConsoleCtx(
 
     /** 连过的机器，最近使用在前。用 `observableList`，增删直接触发重组。 */
     var connHistory by observableList<ConnEntry>()
+
+    // ---- 局域网发现（只收广播；不带连接码）----
+
+    /** 扫到的附近机器（按 host+ws 端口去重）。 */
+    var discovered by observableList<DiscoveredServer>()
+
+    /** 扫描线程是否在跑。界面据此决定显示"搜索"还是"正在搜索…"。 */
+    var discoveryRunning by observable(false)
+
+    /** 扫描器本身不属于 UI 状态，不用 observable；换页/关设置时停掉。 */
+    internal var discoveryScanner: DiscoveryScanner? = null
 
     /** 历史列表是否展开。收起时只显示一行，不占地方。 */
     var historyOpen by observable(false)

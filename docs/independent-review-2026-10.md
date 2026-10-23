@@ -255,3 +255,21 @@
 
 判据：首屏截图（三项 + 版本号）、`更多` 子页截图（更新/链接/诊断/安全）、
 `关于` 子页截图；`返回` 能回到首屏。
+
+### 7.7 局域网自动发现（Android / Server 端）
+
+设置 → 连接 Server服务端 → 展开 → + 新建连接 →「附近的电脑」：
+
+- Server服务端每 2 秒广播 `{"kind":"aircontrol","v":1,"name":…,"ws":…,"wss":…,"fp":…,"ver":…}` 到 UDP 47823；
+- 包里**没有连接码**，发现 ≠ 能连；点「用这台」只填地址/端口/指纹，PIN 仍要人输；
+- `host` 用 UDP 源地址，不用包里写的 —— 多网卡时拿到的才是"从这个网络看过去"的地址；
+- Android：`DiscoveryScanner` + 8 秒手动扫描；iOS：暂未接，界面不显示搜索按钮（不做一个按了没反应的入口）。
+
+判据：
+- 真 daemon 广播 → 宿主 Python 收到包（`ws=18083`，无 pin）；
+- `DiscoveryBeaconTest` 钉字段契约（且断言包里没有 pin/code）；
+- `DiscoveryProtocolTest` 6 条（正常/TLS/源地址优先/坏包/name 回退/去重）；
+- `DiscoveryScannerTest` 起真 socket 收本机 UDP；
+- 模拟器注入广播 → 列表出现「valid Mac / 127.0.0.1:18443 · 加密」→「用这台」→ 表单填入 18443 + 完整指纹，按钮变成「还差：连接码还没填」。
+
+详见 [discovery.md](discovery.md)。

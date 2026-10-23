@@ -354,6 +354,9 @@ internal fun ViewContainer<*, *>.connSectionForm(ctx: ConsoleCtx) {
                 }
             }
 
+            // 局域网发现放在三种方式上面：它是"少打字"的入口，扫码仍是最省事的（零输入）
+            vif({ ctx.editingEntryKey.isEmpty() }) { discoveryPane(ctx) }
+
         }
 
 
