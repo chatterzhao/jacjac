@@ -63,7 +63,7 @@ UDP 广播在 JVM 端只有几十行、Android 端只有 `DatagramSocket`，**�
 |---|---|---|
 | Server服务端（JVM） | ✅ | `DiscoveryBeacon` 随 `DaemonServer.start()` 起停（`try/finally`），`wait=false` 的测试里随 start 返回即停。 |
 | Client客户端 Android | ✅ | `DiscoveryScanner`（`DatagramSocket`）＋ 设置页「附近的电脑」；手动点搜索，8 秒自动停。 |
-| Client客户端 iOS | ⬜ | `discoverySupported = false`，界面不显示搜索按钮（用扫码 / 手填）。下一步用 `NWBrowser` + 服务端 Bonjour 注册。 |
+| Client客户端 iOS | 🟡 | POSIX UDP 实现已写好并**编译通过**，但运行时测试暂时被 `iosSimulatorArm64Test` 的 Kuikly cinterop 链接挡住；`discoverySupported = false`，界面**不显示**搜索按钮，等模拟器/真机手测跑通再打开。 |
 
 ## 6. 界面
 
@@ -87,7 +87,10 @@ UDP 广播在 JVM 端只有几十行、Android 端只有 `DatagramSocket`，**�
 **没验到的**（如实写）：
 - 模拟器 NAT 收不到宿主机的广播，所以"真广播 → 模拟器列表"这一跳是用**注入 UDP 包**代替的；
   真手机 + 真 Wi-Fi 的这一跳还需要一次真机手测。
-- iOS 未实现。
+- iOS：POSIX UDP 代码已编译进 framework，但**运行时没跑通** ——
+  `iosSimulatorArm64Test` 链接时报 `_com_tencent_kuikly_IsCurrentOnContextThread` 未定义
+  （test 二进制没链 Kuikly cinterop 原生库；app framework 能链）。
+  ⇒ 先 `discoverySupported = false`，不给用户一个没验过的按钮。
 - AP isolation / 企业 Wi-Fi 的广播屏蔽未测。
 
 ## 8. 测试手法（下次不用重新摸索）
@@ -114,3 +117,28 @@ adb shell "printf '%s' '{\"kind\":\"aircontrol\",\"v\":1,\"name\":\"valid Mac\",
 2. 结果列表「上次连过」标记 / 一键重连（复用已有 token，不再输码）。
 3. 广播里加一个可关闭名字的选项（隐私）。
 4. 真手机 + 真 Wi-Fi 的一次手测（AP isolation / 多网卡）。
+
+
+## 10. iOS 实现状态（2026-10-23）
+
+代码在 `app/shared/src/iosMain/.../discovery/Discovery.ios.kt`：
+
+- `socket(AF_INET, SOCK_DGRAM)` → `SO_REUSEADDR` → `bind(0.0.0.0:47823)`；
+- `SO_RCVTIMEO=1s`，`dispatch_async` 到全局队列循环 `recvfrom`；
+- 源地址用 `sockaddr_in.sin_addr.s_addr` 按网络字节序拼成 dotted quad；
+- 解析复用 commonMain 的 `DiscoveryProtocol`，回调再由页面 `postToKuikly`。
+
+**为什么还没打开**：编译通过，但 `iosSimulatorArm64Test` 链接失败：
+
+```
+Undefined symbols: _com_tencent_kuikly_IsCurrentOnContextThread
+```
+
+这是测试二进制没把 Kuikly cinterop 的原生库链进来（app framework 可以）。
+在模拟器/真机手测确认“能收到广播并回调”之前，`discoverySupported = false`，
+iOS 仍走扫码/手填 —— **不拿一个没验过的按钮冒充功能**。
+
+下一步（iOS）：
+1. 用 Xcode 起 `iosApp`，在模拟器里点「搜索附近的电脑」，宿主机发一条广播；
+2. 或修 test target 的 Kuikly cinterop 链接，让 `iosSimulatorArm64Test` 能跑；
+3. 跑通后再把 `discoverySupported` 改回 true，并补一张截图。
