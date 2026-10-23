@@ -324,3 +324,29 @@
   但测试时序没等到一次成功重连。**下一轮必须补这一张图**，不能拿“代码看起来对”当结论。
 - 重连中如果已有一次失败诊断，弹窗会显示「连接失败 / 重试」而行仍写「重连中」——
   两者语义打架；下一轮要把“自动重试中”和“已放弃”分开。
+
+#### ⑤ 自动重试中不能同时说“失败”
+
+- 现场：列表行「重连中（第 7 次 · 已试 52 秒）」，弹窗却写「连接失败 / 连不上那台机器」
+  并给一个「重试」按钮 —— 一个说在重试、一个说失败了。
+- 根：`connectView` 原来把 `diagnosis.title` 排在 `sessionActive` 前面，只要有过一次
+  失败诊断，就永远画“失败”，哪怕 `supervise()` 还在自动重试。
+- 修：`TRANSIENT_CONNECT_FAULTS`（`SERVER_DOWN` / `HOST_WRONG` / `TOO_MANY_TRIES`）
+  ＋ `sessionActive` ⇒ 画 `CONNECTING`「正在重连」，失败原因降为 detail；
+  **永久错误**（码不对 / 证书变了 / 协议不匹配 / 端口被占…）仍然先说原因，不被盖住。
+- 测试：`ConnectViewTest` 新增两条 —— 暂时失败仍在重试 ⇒「正在重连」；
+  码不对即使会话还在转 ⇒ 仍显示「连接码…」。
+
+#### ⑥ 新发现、本轮没修：daemon 重启后令牌对不上 ⇒ 又走一次审批
+
+- 现场（`/tmp/ac-r6-home`）：
+  - daemon `devices.tsv` 里的令牌是 `J4acc…`；
+  - App prefs 里存的是 `kD-eh…`；
+  - daemon `pending-approval` 里有这台设备；
+  - 主 WS `open()` 返回了，但一直停在 `CONNECTING`；终端/屏幕通道还在 `<- Ping`。
+- 说明：daemon 重启后加载的是 `devices.tsv` 的旧令牌，App 手里是另一枚；
+  ⇒ 主 WS 被当成新设备，进入审批；而 `echo y` 批准后主 WS 仍没收到 `Paired`（待查）。
+- 这解释了为什么端到端“kill→重启→自动重连”还没拿到干净截图：
+  **不是重连循环死了（已修 ③），是重连上去后卡在“令牌不匹配 → 等审批”**。
+- 下一轮入口：daemon 的 `DeviceTokens.pair/persist` 与 App 的 token 获取必须**只有一份**；
+  两条通道（主 WS / 终端 / 屏幕）不能各自拿不同令牌去配对。
