@@ -39,8 +39,10 @@ ascq status --app 6818530505 --pretty
 - 回复模板在 `my-aircmd/.asc/reply-ios.txt` / `reply-mac.txt`；回复内容同时写进
   App Review Information → Notes（审核员下一次先看那里）。
 - 两个已知自动检查陷阱（VPN 字样 / `network.server` 无匹配功能）的答法见 skill §4；
-  **当前 0.2.7 的 store description 与 App 内帮助仍含 Tailscale/100.x**，
-  这是 0.2.8 的源码清理项，不在本次审核里改。
+  **当前 0.2.7 已提交的 store description 与 App 内帮助仍含 Tailscale/100.x**，
+  审核中不能改；**0.2.8 源码已清掉**（`ConnectDiagnosis.kt` 与
+  `docs/appstore-copy-ios.md` 改成“你自己已有的组网/远程访问工具”，
+  并加了 `地址错误诊断不出现 VPN 产品名` 回归测试）。
 
 ## 4. 版本链
 
