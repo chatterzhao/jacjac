@@ -250,6 +250,25 @@ internal class ConsolePage : Pager() {
     }
 
     override fun body(): ViewBuilder {
+        // debug UI 测试钩子：只在页面首次 body 时应用一次（release 不会设置）。
+        DebugViewHooks.initialView?.let { v ->
+            DebugViewHooks.initialView = null
+            when (v) {
+                "screen" -> {
+                    ctx.showTerminal = false
+                    ctx.showScreen = true
+                    ctx.noteFocus("screen")
+                }
+                "transcript" -> {
+                    ctx.showTranscript = true
+                    ctx.noteFocus("transcript")
+                }
+            }
+        }
+        if (DebugViewHooks.openControls) {
+            DebugViewHooks.openControls = false
+            ctx.controlsOpen = true
+        }
         // 浮层尺寸。取成局部量，因为 vif 的 lambda 会遮蔽 pagerData。
         val pageW = pagerData.pageViewWidth
         // ⚠️ 浮层要用的高度**必须扣掉键盘**。

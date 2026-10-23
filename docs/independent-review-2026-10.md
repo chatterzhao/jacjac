@@ -495,8 +495,14 @@
 - **宿主键盘已验（2026-10-23 补）**：先把系统「Python 本地网络 / tmux 录屏」弹窗处理掉，
   再在屏幕输入框逐字输入 `touch /tmp/r40_screen_kb`：
   Mac 的 **Terminal 提示符后确实出现了这条命令**（截图）⇒ 键盘字真的到了宿主。
-- **执行（ENTER）仍未验**：屏幕键条的 `↵` 按钮坐标没命中（daemon 没收到 `type=key`），
-  `/tmp/r40_screen_kb` 也没生成。⇒ “字到宿主”成立，“按回车执行”未验，别混为一谈。
+- **执行（ENTER）仍未验**：改用 debug 钩子直接进屏幕视图后，屏幕键盘的字确实
+  进了宿主 Terminal；`↵` 也命中了（daemon：`/screen 按键 ENTER`），但宿主命令行
+  **没有换行执行**，`/tmp/r43_screen_kb` 没生成。最可能是宿主 macOS 的**日文输入法
+  还在 composition**：`Enter` 被它吃掉去提交候选，而不是发给 shell。
+  ⇒ “字到宿主”成立，“按回车执行”仍未验；下一轮先把宿主输入源切到 ABC 再验。
+- **debug 钩子（2026-10-23 加）**：`aircontrol.view=screen` / `aircontrol.controls=1`
+  只在 debug 构建生效，用来绕过顶栏/面板坐标不稳；设置方在 `KuiklyRenderActivity`，
+  应用方在 `ConsolePage.body()`，release 不读这些 extra。
 - 早先“字进了终端”的主因是**点在了输入框上方的空白**（y≈1684），不是产品串台。
 
 ### 7.13 「转录」链路真跑：空态、输入归属、键盘指示器
