@@ -73,6 +73,15 @@ internal const val TIMEOUT_MS = 8000L
  * 两个 raw 都失败才退回 API。API 那边同样限流（GitHub 未认证 60 次/小时/IP），
  * 所以它只能当兜底，不能当主力。
  */
+/**
+ * 测试/调试用：把一个**本地 latest.json** 插到源列表最前面。
+ *
+ * 只由 Android **debug** 构建从 Intent extra 设置（见 `KuiklyRenderActivity`）；
+ * release 构建不会设置它。它的用途是端到端验「检查更新 → 下载 APK → 拉起安装器」，
+ * 不必真发一个 0.2.8。
+ */
+var testLatestJsonUrl: String? = null
+
 private val PUBLIC_SOURCES = listOf(
     // 国内直连，走普通文件读取——**不是 API，不受 API 限流**
     Source(
@@ -253,7 +262,13 @@ suspend fun checkForUpdate(daemonBase: String?): UpdateResult {
     //     （= "一个平台滞后不影响用户拿到新版本" ✓ ÷ 而 API 那两条仍是兜底 ✓）。
     var bestOk: UpdateResult.Ok? = null
     var jsonTried = 0
-    for (source in PUBLIC_SOURCES) {
+    val sources = buildList {
+        testLatestJsonUrl?.takeIf { it.isNotBlank() }?.let {
+            add(Source(name = "测试源", url = it, kind = SourceKind.JSON_FILE))
+        }
+        addAll(PUBLIC_SOURCES)
+    }
+    for (source in sources) {
         val client = newClient()
         try {
             val response = client.get(source.url) {
@@ -469,4 +484,12 @@ private fun apkAssetUrl(obj: JsonObject): String? {
  * 之所以要 expect/actual 而不是在共享代码里直接开：**打开浏览器是平台能力**，
  * Kuikly 的 UI 层跨平台，但这类系统交互必须每端实现。
  */
+/**
+ * 下载 APK 并拉起**系统安装器**（Android）；其他平台返回 false，调用方回退 openUrl。
+ *
+ * `onProgress` 是 0..100 的百分比；下载在线程池里跑，调用方负责切回 UI 线程。
+ * 返回 true 只表示"安装器已经打开"，**不代表用户已经装上**（系统还要人点确认）。
+ */
+expect suspend fun installApkFromUrl(url: String, onProgress: (Int) -> Unit): Boolean
+
 expect fun openUrl(url: String)

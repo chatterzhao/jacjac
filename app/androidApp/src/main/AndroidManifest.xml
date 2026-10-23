@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 扫码配对：相机。声明为非必需，否则没有相机的设备装不上 -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 应用内下载更新 APK 后拉起系统安装器（GitHub/Gitee 分发，不走 Play） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
@@ -45,6 +47,16 @@
         <!-- ⚠️ **我们自己的扫码界面** ✓✓（2026-09-25 加，用户要"右上角有个 ×" ✓）：
              继承 zxing 的 CaptureActivity（复用相机/解码 ✓），只叠一个 × 浮层 ✓。
              主题**继承 application 的 NoActionBar** ✓ —— 不要标题栏 ✓，因为有我们自己的 × 了 ✓。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".AirScanActivity"
             android:screenOrientation="portrait"

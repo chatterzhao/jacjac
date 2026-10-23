@@ -25,6 +25,7 @@ import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegat
 import com.tencent.kuikly.core.render.android.expand.KuiklyRenderViewBaseDelegatorDelegate
 import dev.aircontrol.app.view.AirScreenView
 import dev.aircontrol.app.view.AirTerminalView
+import dev.aircontrol.app.update.testLatestJsonUrl
 
 /**
  * Phase 0 宿主壳：只负责把一个容器交给 Kuikly renderView，页面逻辑全在 shared 的 Kuikly 代码里。
@@ -243,6 +244,11 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 只给 debug 构建：用 Intent extra 把检查更新指向本地 latest.json，
+        // 端到端验「检查 → 下载 APK → 拉起安装器」，不必真发一个 0.2.8。
+        if (BuildConfig.DEBUG) {
+            intent?.getStringExtra("aircontrol.updateLatest")?.let { testLatestJsonUrl = it }
+        }
         // ⚠️⚠️ **edge-to-edge（2026-09-30 加 ✓，照 Kuikly 官方模板 ✓）** ✗✓
         //
         // 官方 `docs/QuickStart/android.md:113` 的 `setupImmersiveMode()` 就是这个意思 ✓：
@@ -346,6 +352,9 @@ class KuiklyRenderActivity : AppCompatActivity(), KuiklyRenderViewBaseDelegatorD
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (BuildConfig.DEBUG) {
+            intent.getStringExtra("aircontrol.updateLatest")?.let { testLatestJsonUrl = it }
+        }
         val uri = intent.dataString ?: return
         // ⚠️ **必须丢到后台线程投递，不能在主线程碰 Kuikly。**
         //

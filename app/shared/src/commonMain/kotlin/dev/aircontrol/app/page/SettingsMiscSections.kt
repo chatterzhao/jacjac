@@ -63,8 +63,17 @@ internal fun ViewContainer<*, *>.settingsMoreSection(ctx: ConsoleCtx) {
         View {
             attr { marginTop(8f) }
             actionButton(
-                label = { if (ctx.pickingSource) "正在测速…" else "下载新版本" },
-                bg = { if (ctx.pickingSource) Ds.Color2.surfaceHi else Ds.Color2.successFill },
+                label = {
+                    when {
+                        ctx.pickingSource -> "正在测速…"
+                        ctx.downloadingUpdate -> "正在下载…"
+                        else -> "下载新版本"
+                    }
+                },
+                bg = {
+                    if (ctx.pickingSource || ctx.downloadingUpdate) Ds.Color2.surfaceHi
+                    else Ds.Color2.successFill
+                },
             ) { ctx.downloadNewVersion() }
         }
     }
