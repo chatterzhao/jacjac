@@ -47,7 +47,7 @@ object AdminWindow {
     const val WINDOW_LOCK: String = "admin-window.pid"
 
     /** Server服务端窗口的标题 ✓（**一处定义** ✓：建 `JFrame` 用它 ✓，Windows 上按它找窗口也用它 ✓）。 */
-    const val WINDOW_TITLE: String = "AirControl Server服务端 · Server服务端窗口"
+    const val WINDOW_TITLE: String = "AirControl · Server服务端窗口"
 
     /**
      * 「已经有一个在跑吗」—— **三态** ✓✓（2026-09-26 改 ✓）。
@@ -196,7 +196,7 @@ object AdminWindow {
     internal lateinit var codeBusy: java.util.concurrent.atomic.AtomicBoolean
     internal lateinit var home: java.nio.file.Path
     internal lateinit var outerTabs: javax.swing.JTabbedPane
-    internal var lastHint: String = "（还没读到连接码 —— Server服务端起来后这里会显示 ✓）"
+    internal var lastHint: String = "（还没读到连接码 —— Server服务端起来后这里会显示）"
     internal var lastIsPerm: Boolean = false
     internal var lastPermCode: String? = null
     internal var lastTempCode: String? = null
@@ -558,7 +558,7 @@ object AdminWindow {
             return
         }
         // ── 服务在跑 ⇒ 才问那个三选一 ✓（"一起退出"这时才是一个**真的**选择 ✓）──
-        val remember = JCheckBox("记住我的选择（下次不再问 ✓）")
+        val remember = JCheckBox("记住我的选择（下次不再问）")
         val panel = JPanel(GridLayout(2, 1))
         panel.add(JLabel("关闭这个窗口时，服务进程要一起退出吗？"))
         panel.add(remember)

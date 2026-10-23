@@ -66,7 +66,7 @@ internal fun buildSouthHint(root: java.awt.Container) {
     // 这个 520 是**正文的阅读宽度** ✓（窗口再宽也不跟着变长 ✓，这正是我们要的 ✓）。
     val hint = JLabel(
         "<html><body style='width:520px'>关闭这个窗口时会问一句：" +
-            "<b>一起退出服务进程</b>，还是<b>只关这个窗口</b> ✓（可记住 ✓）</body></html>",
+            "<b>一起退出服务进程</b>，还是<b>只关这个窗口</b>（可记住）</body></html>",
     )
     hint.foreground = Color.GRAY
     hint.font = hint.font.deriveFont(12f)
@@ -105,7 +105,7 @@ internal fun copyToClipboard(text: String, button: JButton) {
     }.isSuccess
     // 回显一下 ✓（不然用户不知道按没按上 ✓）；一秒后还原 ✓
     val was = button.text
-    button.text = if (ok) "已复制 ✓" else "复制失败 ✗"
+    button.text = if (ok) "已复制" else "复制失败"
     javax.swing.Timer(1200) { button.text = was }.apply { isRepeats = false }.start()
 }
 
@@ -143,7 +143,7 @@ internal fun dangerButton(text: String, onClick: () -> Unit): JButton = JButton(
  *  AppleScript 授权框并静默失效 ✗，这个坑项目踩过 ✓）。 */
 internal fun openSettings(frame: JFrame, url: String?) {
     if (url.isNullOrBlank()) {
-        Dialogs.message(frame, "Server服务端没给这一页的地址（这个平台可能没有这一页 ✓）")
+        Dialogs.message(frame, "Server服务端没给这一页的地址（这个平台可能没有这一页）")
         return
     }
     runCatching { ProcessBuilder("/usr/bin/open", url).start() }
@@ -195,7 +195,7 @@ internal fun checkPendingApproval(frame: JFrame, home: java.nio.file.Path) {
         // 先说清楚"这是谁、从哪来" ✓ —— 盲批等于把电脑交出去 ✓
         val msg = "设备「" + who + "」想接进来" + (if (source.isNotBlank()) "（来自 " + source + "）" else "") + "。\n\n" +
             "就是你现在正在连的那台吗？是的话点「同意连接」。\n" +
-            "不认识它就点「拒绝连接」—— 不理它，约 1 分钟后自动拒绝。"
+            "不认识它就点「拒绝连接」 —— 不理它，约 1 分钟后自动拒绝。"
         // ⚠️⚠️ **按钮文字要说人话** ✗✓（2026-10-03 用户点名改 ✓）：
         //   原来用的是 `YES_NO_OPTION` ✗ ⇒ 系统给的是「**是(Y)**」「**否(N)**」✓ ——
         //   而正文里写的是"点「同意连接」"✗ ⇒ **框上的字和正文对不上** ✓。

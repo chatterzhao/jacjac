@@ -61,7 +61,7 @@ class TopNoteAndScreenCenterTest {
     /** 键盘归转录那句照旧 ✓（左边那句说不了它 ✓）。 */
     @Test
     fun `键盘归转录照旧显示`() {
-        assertEquals("键盘输入 → 转录 ✓", TopBarNote.text("transcript", "", "终端已连接 10.0.2.2:18080"))
+        assertEquals("键盘输入 → 转录", TopBarNote.text("transcript", "", "终端已连接 10.0.2.2:18080"))
     }
 
     /** 屏幕上什么都没有 ⇒ 这一格不占地方 ✓（空串 = `vif` 不建那行 ✓）。 */

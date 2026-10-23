@@ -198,9 +198,9 @@ internal fun ViewContainer<*, *>.bodyScreenSection(ctx: ConsoleCtx) {
                     // 用户会卡在原地 ✗。Server服务端那边确实有个「重新检测」按钮 ✓（2026-09-26 加的 ✓），
                     // 而且授权变化**要重启Server服务端才生效** ✓ —— 这两句就是他能照做的动作 ✓。
                     text(
-                        "权限要在那台电脑上开 —— 手机这边改不了 ✓；" +
-                            "在那台电脑的 AirControl 窗口里点「重新检测」✓" +
-                            "（改完系统设置要重启Server服务端才生效 ✓）",
+                        "权限要在那台电脑上开 —— 手机这边改不了；" +
+                            "在那台电脑的 AirControl 窗口里点「重新检测」" +
+                            "（改完系统设置要重启Server服务端才生效）",
                     )
                     fontSize(11f)
                     color(Ds.Color2.textDim)
@@ -225,7 +225,7 @@ internal fun ViewContainer<*, *>.bodyScreenSection(ctx: ConsoleCtx) {
             vif({ !ctx.screenCanCapture }) {
                 Text {
                     attr {
-                        text("「屏幕录制」也要在那台电脑上开 —— 手机这边改不了 ✓")
+                        text("「屏幕录制」也要在那台电脑上开 —— 手机这边改不了")
                         fontSize(11f)
                         color(Ds.Color2.textDim)
                         marginTop(6f)

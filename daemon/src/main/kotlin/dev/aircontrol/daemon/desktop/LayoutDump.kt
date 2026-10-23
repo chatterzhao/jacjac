@@ -132,7 +132,7 @@ internal object LayoutDump {
                     "[diag] 窗口 bounds=${b.x},${b.y} ${b.width}x${b.height} " +
                         "／ 屏幕可用区=${usable.x},${usable.y} ${usable.width}x${usable.height} " +
                         "／ ${if (fits) "✅ 装得下" else "❌ 超出屏幕"}" +
-                        "（第 ③ 条判据就是这个 ✓）",
+                        "（第 ③ 条判据就是这个）",
                 )
             }
         }.onFailure { println("[diag] ⚠️ 窗口尺寸没量到：$it") }
@@ -275,14 +275,14 @@ internal object LayoutDump {
                 val visibleNow = (0 until c.tabCount).filter { c.getComponentAt(it).isVisible }
                 val ok = visibleNow == listOf(i)
                 if (!ok) broken = true
-                trace.append("  #").append(i).append(if (ok) "✓" else "❌")
+                trace.append(" #").append(i).append(if (ok) "" else "❌")
                     .append("（可见=").append(visibleNow.joinToString("/")).append("）")
             }
             c.selectedIndex = original
             c.validate()
             println(
                 "[diag] $pad  ↳ 切页实测：" + trace +
-                    if (broken) "  ❌ **有点不动的** ✗" else "  ✅ 每一页都切得动、且切过去之后只有它可见 ✓",
+                    if (broken) " ❌ **有点不动的**" else " ✅ 每一页都切得动、且切过去之后只有它可见",
             )
         }
         if (c is Container) {

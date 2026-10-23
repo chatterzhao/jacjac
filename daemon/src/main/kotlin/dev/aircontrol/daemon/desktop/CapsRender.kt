@@ -100,7 +100,7 @@ import javax.swing.WindowConstants
     internal fun AdminWindow.renderCaps(caps: InputStateFile.InputState?) {
         capsPanel.removeAll()
         if (caps == null) {
-            capsPanel.add(JLabel("（还没有能力位信息 —— 服务启动几秒后会写一份 ✓）"))
+            capsPanel.add(JLabel("（还没有能力位信息 —— 服务启动几秒后会写一份）"))
         } else if (caps.platform != "macos") {
             // ⚠️⚠️ **不是 macOS ⇒ 【不套 macOS 那套说法** ✗✓**】** ✓（2026-10-01 加，**用户点名** ✓）。
             //

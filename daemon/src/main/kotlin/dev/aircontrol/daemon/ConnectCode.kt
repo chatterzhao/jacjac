@@ -160,8 +160,8 @@ class ConnectCode(
 
     /** 给界面用的一句话 ✓（"现在用的是哪种码 ✓、刷新会怎样 ✓"）。 */
     fun hint(): String = when (mode) {
-        CodeMode.TEMP -> "临时码：3 分钟过期、用一次就作废 ✓（刷新会立刻作废现在这个 ✓）"
-        CodeMode.PERM -> "永久码：长期有效、存的是哈希 ✓（勾回临时码会**删除**它 ✓）"
+        CodeMode.TEMP -> "临时码：3 分钟过期、用一次就作废（刷新会立刻作废现在这个）"
+        CodeMode.PERM -> "永久码：长期有效、存的是哈希（勾回临时码会**删除**它）"
     }
 
     companion object {

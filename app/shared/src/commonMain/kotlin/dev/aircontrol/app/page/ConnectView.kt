@@ -111,8 +111,8 @@ internal fun connectView(
     //  用户原话就是"检查网络或者是不是关机或者服务端应用停止服务了" ✓）。
     awaitingHint.isNotEmpty() && serverDropped -> ConnectView(
         kind = ConnectView.Kind.SERVER_GONE,
-        title = "服务端断线了",
-        detail = "刚才那台电脑上的 Server服务端已经联系不上了 ✓ —— " +
+        title = "Server服务端断线了",
+        detail = "刚才那台电脑上的 Server服务端已经联系不上了 —— " +
             "连接已经断开，那一边的审批也就无从谈起了。",
         steps = listOf(
             "检查网络：手机和那台电脑还在同一个网络里吗？",

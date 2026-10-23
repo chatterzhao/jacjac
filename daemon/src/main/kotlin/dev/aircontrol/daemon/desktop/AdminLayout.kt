@@ -352,7 +352,7 @@ internal fun AdminWindow.installTopRow() {
         // "不是刷新连接码，应该改为**更换连接码**" ✓）—— 用户说得更准 ✓：这是个**换**的动作 ✓，
         // 不是"刷新" ✓；"刷新"会让人以为是把同一个码重新读一遍 ✗。
     refreshCodeBtn = JButton("更换连接码").apply {
-        toolTipText = "换一个新的连接码（正在用的那个立刻作废 ✓）"
+        toolTipText = "换一个新的连接码（正在用的那个立刻作废）"
     }
     // ⚠️⚠️ **这一行曾经被我误删过** ✗✓（2026-09-25 修）：删 `codeValue`/`codeHint` 那块时，
     // `codePanel.add(codeTop, …)` 正好在删除范围里 ✓ → 结果「刷新」和两个单选**都不在界面树里** ✗，
@@ -404,7 +404,7 @@ internal fun AdminWindow.installCloseHandlers() {
             }
             val rec = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile()) ?: return@Thread
             if (ServiceStatus.pidAlive(rec)) {
-                println("[admin] 退出：按记住的选择一起停掉服务（pid=" + rec.pid + "）✓")
+                println("[admin] 退出：按记住的选择一起停掉服务（pid=" + rec.pid + "）")
                 DesktopAdmin.stopService(rec.pid)
             }
         },
@@ -501,10 +501,10 @@ internal fun AdminWindow.wireCodeControls() {
         // ⇒ 那一刻**根本不可能拿到新结果** ✗，第二句"已重新检测"是**假话** ✓（而且它把
         // "几秒后会刷新"这句真话挤掉了 ✓ —— 用户就没被告知要等 ✓）。
         // 现在：**只说一次、只说真话** ✓ —— 说清"要等"，并说清**哪一条等得到、哪一条等不到** ✓。
-        lastHint = "已请Server服务端重测 ✓ —— 约 2 秒后这一行会自己刷新 ✓。" +
-            "⚠️ 但**「录屏与系统声音」那一行刷不出来** ✗：那个查询（CGPreflightScreenCaptureAccess）" +
-            "**被系统按进程缓存** ✓，进程里问了也是旧答案 ✓ ⇒ 屏幕录制要**点「重启Server服务端」**才生效 ✓；" +
-            "「辅助功能」那条重测就会变 ✓。"
+        lastHint = "已请Server服务端重测 —— 约 2 秒后这一行会自己刷新。" +
+            "⚠️ 但「录屏与系统声音」那一行刷不出来：那个查询（CGPreflightScreenCaptureAccess）" +
+            "被系统按进程缓存，进程里问了也是旧答案 ⇒ 屏幕录制要点「重启Server服务端」才生效；" +
+            "「辅助功能」那条重测就会变。"
         renderCard(record?.port)
     }
 }

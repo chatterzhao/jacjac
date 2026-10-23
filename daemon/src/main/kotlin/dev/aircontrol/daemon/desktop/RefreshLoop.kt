@@ -80,7 +80,7 @@ import javax.swing.WindowConstants
             )
             ServiceStatus.Launch.ATTACH_WAIT ->
                 listOfNotNull(rec?.pid?.let { "pid $it" }, "（进程活着，端口还没应答）")
-            ServiceStatus.Launch.START_SERVICE -> listOf("点「启动服务」起一个 ✓")
+            ServiceStatus.Launch.START_SERVICE -> listOf("点「启动服务」起一个")
         }
         stateDetail.text = details.joinToString("　·　")
 
@@ -107,7 +107,7 @@ import javax.swing.WindowConstants
         // ⚠️ 放**后台线程** ✓：本地调用正常几毫秒 ✓，但Server服务端没起来时 connectTimeout 是 1.5 秒 ✗ ——
         // 而这个函数是**定时器**在界面线程上叫的 ✓，卡在这儿整个窗口就不动了 ✗。
         pullCodeState(rec?.port)
-            ?: "（还没有日志 —— 由Server服务端窗口起的服务会把输出写进 ${DesktopAdmin.SERVICE_LOG_NAME} ✓）"
+            ?: "（还没有日志 —— 由Server服务端窗口起的服务会把输出写进 ${DesktopAdmin.SERVICE_LOG_NAME}）"
         startBtn.isEnabled = state == ServiceStatus.Launch.START_SERVICE
         stopBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE
         restartBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE

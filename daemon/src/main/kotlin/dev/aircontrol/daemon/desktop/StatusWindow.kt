@@ -149,7 +149,7 @@ object StatusWindow {
         mid.add(pinLabel)
         mid.add(JLabel("（3 分钟有效，连一次就换；手机扫终端里的二维码也行）", JLabel.CENTER))
         addresses.forEach { (label, host, note) ->
-            mid.add(JLabel("$label   $host   —— $note", JLabel.CENTER))
+            mid.add(JLabel("$label $host —— $note", JLabel.CENTER))
         }
         root.add(mid, BorderLayout.CENTER)
 
@@ -177,8 +177,8 @@ object StatusWindow {
         bottom.add(buttons)
 
         val note = JLabel(
-            "<html>授权之后**必须重启才生效** ✓ —— 两条都变绿时我会自动重启 ✓；"
-                + "关掉这个窗口不影响服务（它还在后台跑）✓</html>",
+            "<html>授权之后<b>必须重启才生效</b> —— 两条都变绿时我会自动重启；"
+                + "关掉这个窗口不影响服务（它还在后台跑）</html>",
         )
         note.foreground = Color.GRAY
         note.font = note.font.deriveFont(11f)
@@ -197,7 +197,7 @@ object StatusWindow {
             val (click, text) = caps()
             if (!restarted && click.available && text.available) {
                 restarted = true
-                note.text = "<html>权限已给齐 ✓ <b>正在重启Server服务端</b>（权限要重启才生效）…</html>"
+                note.text = "<html>权限已给齐<b>正在重启Server服务端</b>（权限要重启才生效）…</html>"
                 Timer(800) { restartSelf(frame) }.apply { isRepeats = false }.start()
             }
         }.start()

@@ -78,7 +78,7 @@ object LocalCode {
      */
     fun call(port: Int, token: String?, action: String, mode: String? = null): Result<State> {
         if (token.isNullOrBlank()) {
-            return Result.failure(IllegalStateException("还没拿到本地令牌（Server服务端起来后会写 local-token ✓）"))
+            return Result.failure(IllegalStateException("还没拿到本地令牌（Server服务端起来后会写 local-token）"))
         }
         return runCatching {
             val conn = (URI(url(port, action, mode)).toURL().openConnection() as HttpURLConnection).apply {

@@ -136,7 +136,7 @@ object StatusFloater {
     // 是几个客户端？几条会话？还是没读到的意思？✓
     // 浮窗本来就只有这一个数字 ✓，它不说清，用户就没有别的线索 ✓。
     // ⚠️ 代价是浮窗宽一点 ✓ —— 但"读得懂"比"窄"重要 ✓（这是它存在的唯一理由 ✓）。
-    fun badgeText(n: Int?): String = if (n == null) "● 客户端数未知" else "● $n 个客户端"
+    fun badgeText(n: Int?): String = if (n == null) "● 设备数未知" else "● $n 台设备"
 
     /** 服务还活着吗 ✓（判据：`service.pid` 里那个 pid ✓，`pidAlive` 会把 pid 复用挡掉 ✓）。 */
     fun serviceAlive(home: Path): Boolean {
@@ -249,7 +249,7 @@ object StatusFloater {
                 val y = clampY(win.y, win.height, scr.y, scr.height)
                 win.setLocation(dockX(left, win.width, scr.x, scr.width), y)
                 writeDock(home, left, y)
-                println("[floater] 停靠：" + (if (left) "左" else "右") + "边 y=" + y + " ✓")
+                println("[floater] 停靠：" + (if (left) "左" else "右") + "边 y=" + y + "")
             }
         }
         val motion = object : MouseMotionAdapter() {
@@ -359,7 +359,7 @@ object StatusFloater {
             println(
                 "[floater] 位置：" + (if (dock != null) "沿用停靠" else "默认右下角") +
                     " ⇒ x=" + px + " y=" + py + "（可用区 " + scr.x + "," + scr.y +
-                    " " + scr.width + "x" + scr.height + " ✓）",
+                    " " + scr.width + "x" + scr.height + "）",
             )
         }
         // 点它 = 打开服务端桌面 ✓（✕ 那个标签自己消费掉点击 ✓，不会走到这儿 ✓）
@@ -408,8 +408,8 @@ object StatusFloater {
         //     也就不会真把服务停掉 ✓）。
         val ok = Dialogs.confirm(
             null,
-            "关掉这个浮窗，就会**停掉 Server服务端进程** ✓\n\n" +
-                "（手机上正在连的会断开 ✓；下次双击图标可以再起来 ✓）\n\n确定要停吗？",
+            "关掉这个浮窗，就会停掉 Server服务端进程\n\n" +
+                "（手机上正在连的会断开；下次双击图标可以再起来）\n\n确定要停吗？",
             "停掉 Server服务端？",
         )
         if (ok) onStopService()

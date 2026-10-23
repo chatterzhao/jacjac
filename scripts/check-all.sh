@@ -223,6 +223,8 @@ step "泄露守卫的判据自测（那条工具的眼睛还好不好使）" ./s
 #   ⚠️ 这条守卫【一上来就抓到了一处真的】✓：`StatusFloater` 的 `showConfirmDialog` ✗
 #      —— 我先前只数了 `showMessageDialog` ⇒ 漏了它 ✓✓。
 step "没有裸的对话框（全走 Dialogs 那道闸）" ./scripts/check-no-raw-dialogs.sh
+# 用户看得见的字里不许有 ✓/✗/**（2026-10-23 独立评审在模拟器上实测到泄漏）。
+step "用户可见文案没有内部记号（✓/✗/**、裸术语）" ./scripts/check-ui-copy.sh
 #   而两次都有人把新 step **插进了那两行之间** ✗ ⇒
 #   `step` 拿到**空命令**（必红）✓，而 `./scripts/check-repo-hygiene.sh` 反倒成了
 #   **下一项的参数** ✗✓（实测就是这样 ✓）。

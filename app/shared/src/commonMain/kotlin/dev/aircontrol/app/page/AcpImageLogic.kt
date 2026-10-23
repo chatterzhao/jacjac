@@ -28,7 +28,7 @@ internal fun ConsoleCtx.addAcpImage() {
     // 用户只会以为自己点歪了 ✓（和"点了但没选"分不出来 ✗）。
     // ⇒ **明说** ✓：这条提示比"静默空转到超时"有用得多 ✓。
     if (!ImageBridge.hasLauncher()) {
-        acpImageNote = "这台设备上还没接上相册，选图用不了 ✗"
+        acpImageNote = "这台设备上还没接上相册，选图用不了"
         println("[acp] ⚠️ ImageBridge 没有 launcher（宿主没注册）⇒ 这次选图不发起")
         return
     }
