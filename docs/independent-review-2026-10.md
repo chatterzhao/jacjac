@@ -548,6 +548,16 @@
 **问题在 daemon 的 JNA 调用/投递路径**。下一步应写一个最小 JNA 探针（同一组
 `CoreGraphicsLib` 声明）直接发 Return，分清是 JNA 绑定还是 daemon 线程/状态。
 
+**最小 JNA 探针（2026-10-23）**：新增 `MacKeyProbeTest`，**绕过 `MacHostInput`**，
+用同一组 `CoreGraphicsLib` 声明直接 `CGEventCreateKeyboardEvent(null, 36, …)` +
+`CGEventPost(0, …)` 发 Return。结果：记录器**仍然一个字节都没收到**。
+对照：独立 Swift `CGEvent` 同样的 keycode **能到**。
+⇒ 锅在 **JNA 路径/测试进程上下文**，不在 daemon 的按键表或事件状态。
+⚠️ 这也意味着 `ScreenKeyLiveTest` 跑在 Gradle test worker 里，**不能直接当作
+daemon App 的判据**（TCC/进程身份可能不同）；下一步要么用打包后的 daemon 真跑，
+要么检查 JNA 的 `CGEventCreateKeyboardEvent` 参数映射（`Boolean`/`Short`）。
+（探针测试已删，不留会失败/会注入真实按键的测试。）
+
 **下一步（不要盲改）**：
 1. 把 `KEYS` 拆成独立测试/独立进程，排除“修饰键测试留下状态”；
 2. 对 `MacHostInput.key` 的 keyCode 36/49/123-126 单独打日志 + 事件标志；
