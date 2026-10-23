@@ -47,9 +47,9 @@ class StatusFloaterTest {
     @Test
     fun `角标：不知道要说"未知"，不是 0`() {
         // 用户要的是"0 代表没有"，那得是【真 0】；读不到就是"不知道"。
-        assertEquals("● 客户端数未知", StatusFloater.badgeText(null))
-        assertEquals("● 0 个客户端", StatusFloater.badgeText(0))
-        assertEquals("● 3 个客户端", StatusFloater.badgeText(3))
+        assertEquals("● 设备数未知", StatusFloater.badgeText(null))
+        assertEquals("● 0 台设备", StatusFloater.badgeText(0))
+        assertEquals("● 3 台设备", StatusFloater.badgeText(3))
     }
 
     @Test
@@ -59,7 +59,7 @@ class StatusFloaterTest {
         //   而浮窗上**只有这一个数字** ✓，它不说清就没有别的线索 ✓。
         listOf(null, 0, 1, 42).forEach { n ->
             val s = StatusFloater.badgeText(n)
-            assertTrue(s.contains("客户端"), "「$s」没说清是什么的个数 ✗")
+            assertTrue(s.contains("设备"), "「$s」没说清是什么的个数 ✗")
         }
     }
 

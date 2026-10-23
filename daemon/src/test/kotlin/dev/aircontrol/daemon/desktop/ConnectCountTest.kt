@@ -61,9 +61,9 @@ class ConnectCountTest {
 
     @Test
     fun `角标：0 就说 0，不知道就说不知道`() {
-        assertEquals("● 0", StatusFloater.badgeText(0), "用户口径：**0 代表没有** ✓")
-        assertEquals("● 2", StatusFloater.badgeText(2))
-        assertEquals("● ?", StatusFloater.badgeText(null), "不知道就显示 ? ✓ —— **不许冒充 0** ✗")
+        assertEquals("● 0 台设备", StatusFloater.badgeText(0), "用户口径：**0 代表没有** ✓")
+        assertEquals("● 2 台设备", StatusFloater.badgeText(2))
+        assertEquals("● 设备数未知", StatusFloater.badgeText(null), "不知道就说不知道 ✓ —— **不许冒充 0** ✗")
     }
 }
 

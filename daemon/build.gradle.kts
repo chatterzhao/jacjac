@@ -11,34 +11,47 @@ plugins {
 }
 
 dependencies {
+    // ⚠️⚠️ **Netty 必须钉在带安全补丁的版本上** ✗✓（2026-10-23 查证 ✓）：
+    //   Ktor 2.3.12 传递进来的是 netty 4.1.111.Final ✓ —— 而 OSV 对它报了
+    //   **8 条 codec-http2 / 6 条 handler / 2 条 common** 的已知漏洞
+    //  （含 HTTP/2 与 TLS 处理器那几类 DoS / 信息泄露）✓。
+    //   Ktor 2.3.13 自己带的也未必是最新 ⇒ **用 BOM 统一钉到 4.1.139.Final**
+    //  （OSV 对这个版本 0 条 ✓）。4.1.x 是同一大版本，API 兼容 ✓。
+    implementation(platform("io.netty:netty-bom:4.1.139.Final"))
+
     // PoC 阶段最小依赖：WS 服务 + 序列化 + 单测
-    implementation("io.ktor:ktor-server-core:2.3.12")
-    implementation("io.ktor:ktor-server-websockets:2.3.12")
-    implementation("io.ktor:ktor-server-netty:2.3.12")
+    // ⚠️ 2.3.12 有 CVE-2024-49580（HttpCache 响应信息泄露，< 2.3.13）⇒ 升到 2.3.13 ✓
+    implementation("io.ktor:ktor-server-core:2.3.13")
+    implementation("io.ktor:ktor-server-websockets:2.3.13")
+    implementation("io.ktor:ktor-server-netty:2.3.13")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     // PTY：终端管道的正确底座（ADR-9）。EPL-1.0，Linux/macOS/Windows 一套 API
-    implementation("org.jetbrains.pty4j:pty4j:0.13.12")
+    implementation("org.jetbrains.pty4j:pty4j:0.13.13")
     // 配对二维码（ADR-5）。Apache-2.0；只用编码端
     implementation("com.google.zxing:core:3.5.4")
     // 屏幕采集原生桥（ADR-4/ADR-10）。Apache-2.0；仅用来加载自写的 C ABI shim
-    implementation("net.java.dev.jna:jna:5.14.0")
+    implementation("net.java.dev.jna:jna:5.19.1")
+    // pty4j 传递的是 jna-platform 5.14.0 —— 和 jna 5.19.1 不是同一个版本，
+    // 显式对齐（两者本来就是一个版本线，binary 兼容 ✓）。
+    implementation("net.java.dev.jna:jna-platform:5.19.1")
     // ⚠️ **SLF4J 的 no-op provider** ✓✓（2026-09-30 加 ✓）——
     //   `slf4j-api` 是 Ktor/Netty **传递依赖**带进来的 ✓ ⇒ 没有 provider 时它会在**启动时**打三行：
     //     `SLF4J(W): No SLF4J providers were found. / Defaulting to no-operation (NOP) ... / See https://...`
     //   而那三行**混进了用户可见的运行日志** ✗✓（实测在Server服务端窗口的日志框里就能看到 ✓）——
     //   用户看到的是"这东西是不是没配好"✓，而这**跟他的使用毫无关系** ✗。
     //   ⇒ 挂一个 no-op 实现 ✓：警告消失 ✓，而且**不会**和本仓自己的 `[daemon]` 日志重复 ✓。
-    //   ⚠️ 版本要跟着 `slf4j-api` 走 ✓（现为 2.0.13 ✓，不一致会另外报警告 ✓）。
-    runtimeOnly("org.slf4j:slf4j-nop:2.0.13")
+    //   ⚠️ 版本要跟着 `slf4j-api` 走 ✓（现为 2.0.20 ✓，不一致会另外报警告 ✓）。
+    runtimeOnly("org.slf4j:slf4j-nop:2.0.20")
     testImplementation(kotlin("test"))
     // 真实链路 E2E：daemon 起真服务，用 client 的 AirSession 驱动
     testImplementation(project(":client"))
     // 终端模拟器核心：daemon 生产路径**不需要**它（屏幕权威在 tmux，daemon 只搬字节）
     // 只在测试里用来把字节渲染出来核对管道是否通畅
     testImplementation(project(":term"))
-    testImplementation("io.ktor:ktor-client-core:2.3.12")
-    testImplementation("io.ktor:ktor-client-cio:2.3.12")
-    testImplementation("io.ktor:ktor-client-websockets:2.3.12")
+    testImplementation(platform("io.netty:netty-bom:4.1.139.Final"))
+    testImplementation("io.ktor:ktor-client-core:2.3.13")
+    testImplementation("io.ktor:ktor-client-cio:2.3.13")
+    testImplementation("io.ktor:ktor-client-websockets:2.3.13")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.1")
     // 测试里要把生成的二维码**解回来**验证（javase 提供 BufferedImage 桥接）
     testImplementation("com.google.zxing:javase:3.5.4")
