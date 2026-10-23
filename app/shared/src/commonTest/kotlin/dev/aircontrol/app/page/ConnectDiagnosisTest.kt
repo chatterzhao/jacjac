@@ -179,6 +179,21 @@ class ConnectDiagnosisTest {
     }
 
     /**
+     * App Store 的 Guideline 2.1 自动检查会把 **VPN / Tailscale / 100.x** 当成
+     * “App 含 VPN 功能”的证据（本项目没有 NetworkExtension）。用户看得见的诊断里
+     * 不许再出现这些词：只说“你自己已有的组网/远程访问工具”，不点产品名。
+     */
+    @Test
+    fun `地址错误诊断不出现 VPN 产品名`() {
+        val d = diagnoseConnect("java.net.UnknownHostException: aircontrol.local", "192.168.1.9", "8080", false)
+        val all = (listOf(d.title, d.meaning) + d.steps).joinToString("\n")
+        assertFalse(all.contains("Tailscale"), "不许点产品名：$all")
+        assertFalse(all.contains("100.x"), "不许写 100.x 地址：$all")
+        assertFalse(all.contains("VPN"), "不许写 VPN：$all")
+        assertTrue(all.contains("组网") || all.contains("远程访问"), "要给出替代说法：$all")
+    }
+
+    /**
      * ⚠️⚠️ **用户看得见的字里不许有 markdown 星号** ✗✓（本仓明规矩 ✓，栽过好几次 ✓）。
      *
      * ⚠️ 这一条是**截图逼出来的** ✗✓（2026-10-05 ✓）：我第一版在 `diagnoseConnect`
