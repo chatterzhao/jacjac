@@ -71,13 +71,16 @@ adb shell am start -n dev.aircontrol.app/.android.KuiklyRenderActivity \
 - 下载后取 APK 的签名证书 SHA-256，与当前 App 的证书比对；
 - 用另一把 debug key（`CN=Other`）重签同一个 APK、把哈希也改成新包的：
   页面显示 **「更新包签名与当前 App 不一致，已丢弃」**，焦点仍在 App，安装器未起；
-- **完整安装已验**：`appops … REQUEST_INSTALL_PACKAGES allow` 后，点下载 →
-  系统安装器「Do you want to update this app?」→ UPDATE → **InstallSuccess / App installed**，
-  `dumpsys package` 仍是 0.2.7（这次是同一版本重装，不是 0.2.7→0.2.8 的版本跃迁）。
+- **真正的 0.2.7 → 0.2.8 升级已验**（2026-10-23）：
+  临时把 `CLIENT_VERSION` 改成 0.2.8 构了一个测试 APK（构完**源码已还原 0.2.7**，不作发布），
+  本地 latest.json 指向它；0.2.7 安装包检查更新 → 下载 → SHA/签名校验 → 安装器
+  「Do you want to update this app?」→ UPDATE → **InstallSuccess / App installed**，
+  `dumpsys package` 变成 **versionName=0.2.8**。
+  同一版本重装（0.2.7→0.2.7）也验过。
 
 **没验到的**：
 - 真实 Gitee/GitHub APK 的下载（只用本地 6.4MB 文件验了传输/落地/哈希/签名/安装）；
-- 真正的 0.2.7 → 0.2.8 版本跃迁（测试包仍是 0.2.7，靠本地 latest.json 谎报 0.2.8）；
+- 真实发布渠道的 0.2.7 → 0.2.8（测试用的是本地构的 0.2.8，签名是 debug key）；
 - APK **签名链/证书有效期**的更深校验；当前只比"同一把证书"。
 
 ## 6. SHA-256（2026-10-23 加）
