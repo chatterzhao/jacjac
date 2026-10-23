@@ -209,8 +209,24 @@ internal fun ViewContainer<*, *>.connectedBar(ctx: ConsoleCtx) {
                 minHeight(220f)
                 if (ctx.stacked) flexDirectionColumn() else flexDirectionRow()
             }
-            vif({ ctx.showsTerminal() }) { terminalPane(ctx, gapRight = !ctx.stacked) }
-            vif({ ctx.showsScreen() }) { screenPane(ctx, gapRight = !ctx.stacked) }
+            // ⚠️ **屏幕拿到焦点时，给它更多空间** ✗✓（2026-10-23 实测 ✓）：
+            //   上下布局里两者各 flex(1f) ⇒ 屏幕只有 322px 高，一张 1470×956 的桌面
+            //   缩成一条横带（上下都裁掉）✗。屏幕是"看"的视图，高度就是可读性 ⇒
+            //   屏幕 2 / 终端 0.35（约 85% : 15%）✓；终端仍留着，能看最后几行 ✓。
+            //   两个分支都写出来（不是条件改 flex）—— Kuikly 的 attr 是"设置"语义，
+            //   按条件不设值会把上一次的值留着（见上面 flexDirection 那条注释）✓。
+            vif({ ctx.showsTerminal() && !(ctx.showsScreen() && ctx.focusedPane == "screen") }) {
+                terminalPane(ctx, gapRight = !ctx.stacked)
+            }
+            vif({ ctx.showsTerminal() && ctx.showsScreen() && ctx.focusedPane == "screen" }) {
+                terminalPane(ctx, gapRight = !ctx.stacked, flex = 0.35f)
+            }
+            vif({ ctx.showsScreen() && !(ctx.showsTerminal() && ctx.focusedPane == "screen") }) {
+                screenPane(ctx, gapRight = !ctx.stacked)
+            }
+            vif({ ctx.showsScreen() && ctx.showsTerminal() && ctx.focusedPane == "screen" }) {
+                screenPane(ctx, gapRight = !ctx.stacked, flex = 2f)
+            }
             vif({ ctx.showsShot() }) { shotPane(ctx) }
             vif({ ctx.showsTranscript() }) { transcriptPane(ctx) }
         }

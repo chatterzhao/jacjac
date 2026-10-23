@@ -38,7 +38,11 @@ import dev.aircontrol.app.view.screenBlankNotice
  * 屏幕视图（像素通道，ADR-10）：与终端**平行**的另一条通道，控件自持 `/screen` socket。
  * 终端解释不了的东西（GUI 弹窗）看这里。
  */
-internal fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean = false) {
+internal fun ViewContainer<*, *>.screenPane(
+    ctx: ConsoleCtx,
+    gapRight: Boolean = false,
+    flex: Float = 1f,
+) {
     // Server服务端没有桌面 → **不要挂 AirScreen**（那会白开一条通道然后一直空着），
     // 直接画一块说明。
     //
@@ -97,7 +101,7 @@ internal fun ViewContainer<*, *>.screenPane(ctx: ConsoleCtx, gapRight: Boolean =
         //   换档必须重新 attach ✓ ⇒ **换档 = 换树** ✓。
         //   ⚠️ 三棵树**不是把 AirScreen 抄三遍** ✗ —— 还是那一个 `screenView()` ✓，只是档位不同 ✓。
         for (level in dev.aircontrol.app.view.ScreenQualityLevel.entries) {
-            vif({ ctx.screenQuality == level }) { screenView(ctx, gapRight, level = level) }
+            vif({ ctx.screenQuality == level }) { screenView(ctx, gapRight, level = level, flex = flex) }
         }
 
     }
@@ -155,10 +159,11 @@ internal fun ViewContainer<*, *>.screenView(
     ctx: ConsoleCtx,
     gapRight: Boolean,
     level: dev.aircontrol.app.view.ScreenQualityLevel,
+    flex: Float = 1f,
 ) {
     AirScreen {
         attr {
-            flex(1f)
+            flex(flex)
             marginTop(8f)
             marginRight(if (gapRight) 6f else 0f)
             // ⚠️⚠️ **画质三根杠杆必须排在连接参数【前面】** ✗✓（2026-10-01 实测抓到 ✓）
@@ -254,6 +259,9 @@ internal fun ViewContainer<*, *>.screenView(
                     // 原来屏幕视图**没人接** `status` ✗ ⇒ 视图侧发出来的话（例如看门狗的
                     // 「画面卡住了，正在重连…」✓）**发出去就丢了** ✗ —— 只有 device 推来的
                     // `screenStatus` 能显示 ✓。现在两条都落到 `screenNote` ✓。
+                    // 屏幕被点中/拿到输入焦点 ⇒ 键条归屏幕（终端那排收起）✓
+                    // 判据用**我们自己写的那句**（两端同一个串 ✓），与终端那侧对称。
+                    if (it.startsWith("键盘输入 → 屏幕区")) ctx.focusedPane = "screen"
                     ctx.screenNote = it
                     // 通道刚连上 ⇒ 这一条连接从头算起 ✓（等帧的计时与"见到过帧"都要归零 ✓）
                     //

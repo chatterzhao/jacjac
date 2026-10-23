@@ -52,7 +52,12 @@ internal fun ViewContainer<*, *>.terminalSection(ctx: ConsoleCtx, pageW: Float, 
             // TODO(#36)：真正的修法是让转录面板内部在给定高度里分配好。
             // 用户可见的问题已经解决（0.1.54 起，两个视图同开也能发消息）；
             // 残留的只是"输入框渲染在面板容器之外"这个**布局瑕疵**，无已知用户影响。
-    vif({ ctx.connected && ctx.showsTerminal() && !ctx.showsTranscript() }) {
+    // ⚠️ **键条只属于"当前键盘往哪儿送"** ✗✓（2026-10-23 实测 ✓）：
+    //   屏幕视图开着、屏幕里有自己的键条（它发的是屏幕通道），
+    //   而这里原来只排除转录 ⇒ **两排键同时出现**（截图实测：屏幕键条
+    //   + 终端键条上下各一排，白占 ~100dp，还让人分不清ESC去了哪边）✗。
+    //   ⇒ 屏幕拿到焦点时，终端这排收起；点回终端（终端会报"键盘输入 → 终端"）再生效 ✓。
+    vif({ ctx.connected && ctx.showsTerminal() && !ctx.showsTranscript() && ctx.focusedPane != "screen" }) {
         // ── 虚拟键条：两行，照 Termux 的 extra-keys 排 ──
         //
         // 方向键的排法是**有讲究的**：↑ 和 ↓ **在同一列**，← → 在下一行

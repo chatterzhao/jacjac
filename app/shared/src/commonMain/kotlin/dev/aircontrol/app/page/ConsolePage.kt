@@ -327,7 +327,7 @@ internal class ConsolePage : Pager() {
 
                 approvalBar(ctx)
 
-                controlsSection(ctx)
+                controlsSection(ctx, pageW < pageH)
 
                 connectedBar(ctx)
                 noneShownHint(ctx)
