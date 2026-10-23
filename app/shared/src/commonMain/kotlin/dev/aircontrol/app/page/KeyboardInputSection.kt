@@ -143,6 +143,13 @@ internal fun ViewContainer<*, *>.hiddenKeyboardInput(ctx: ConsoleCtx) {
             // 它不可见、不参与布局，只订阅 keyboardHeightChange。
     Input {
         attr {
+            // ⚠️⚠️ **只写 size(1f,1f)+opacity(0f) 不够** ✗✓（2026-10-23 实测 ✓）：
+            //   那个原生输入框**仍然占着一块 300×48 的命中区**（就在键条上方），
+            //   用户点空白处会**莫名其妙弹出键盘**（实测：点屏幕视图下方的空白 → 键盘弹起、
+            //   画面被压扁）✓。opacity 只让眼睛看不见，不解决"谁接了这一下" ✗。
+            //   ⇒ 用绝对定位把它挪到屏幕外：仍然收 keyboardHeightChange ✓，
+            //     但不再抢任何一次点击 ✓。
+            absolutePosition(-1000f, -1000f)
             size(1f, 1f)
             opacity(0f)
         }

@@ -36,7 +36,11 @@ import dev.aircontrol.app.view.AirTerminal
  * 抽成函数是为了让三个视图在任意布局组合下复用同一份定义——
  * 可见性由外层 `vif` 控制，子树会重建，所以 [gapRight] 这种普通参数在这里是安全的。
  */
-internal fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean = false) {
+internal fun ViewContainer<*, *>.terminalPane(
+    ctx: ConsoleCtx,
+    gapRight: Boolean = false,
+    flex: Float = 1f,
+) {
     // 没有 tmux → 没有会话 → 终端必然是空白的。
     // 说清原因，而不是让用户对着空白等。
     //
@@ -62,7 +66,7 @@ internal fun ViewContainer<*, *>.terminalPane(ctx: ConsoleCtx, gapRight: Boolean
     AirTerminal {
         ref { ctx.terminalRef = it }
         attr {
-            flex(1f)
+            flex(flex)
             marginTop(8f)
             marginRight(if (gapRight) 6f else 0f)
             // 跟着**当前设备**走：切设备即换一条终端连接

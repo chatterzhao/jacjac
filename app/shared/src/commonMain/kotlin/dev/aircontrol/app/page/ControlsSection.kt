@@ -127,7 +127,7 @@ import dev.aircontrol.app.client.fileWrite
  *
  * ⚠️ 函数体就是原来那段文本 ✓，**只做了整体缩进平移** ✗（没改逻辑 ✓）。
  */
-internal fun ViewContainer<*, *>.controlsSection(ctx: ConsoleCtx) {
+internal fun ViewContainer<*, *>.controlsSection(ctx: ConsoleCtx, portrait: Boolean) {
             // ══ 已连接：低频操作一行，视图/布局各一行，其余全给内容 ══
     vif({ ctx.connected && ctx.controlsOpen }) {
         shotActionRow(ctx)
@@ -322,7 +322,22 @@ internal fun ViewContainer<*, *>.controlsSection(ctx: ConsoleCtx) {
                 active = { ctx.showScreen },
                 activeBg = ACCENT_SCREEN,
             ) {
-                ctx.showScreen = !ctx.showScreen
+                val turningOn = !ctx.showScreen
+                ctx.showScreen = turningOn
+                if (turningOn) {
+                    // ⭐ **竖屏下把屏幕放到整宽** ✓✓（2026-10-23 实测 ✓）：
+                    //   左右分栏时屏幕只有半屏宽（384px）—— 一个 1470×956 的桌面
+                    //   缩进去只有 384×250，字和按钮都看不清，大片黑边 ✗。
+                    //   屏幕是"看"的视图，宽度就是可读性 ⇒ 竖屏默认改成上下。
+                    //   用户仍可在「布局」里改回左右（那之后本方法不再覆盖）。
+                    if (!ctx.stacked && portrait) {
+                        ctx.stacked = true
+                    }
+                    // 键条归屏幕：否则终端那条和屏幕这条会同时出现（两排键抢地方）
+                    ctx.noteFocus("screen")
+                } else if (ctx.showTerminal) {
+                    ctx.noteFocus("terminal")
+                }
                 // ⭐ 选完就收面板 ✓（面板使命已完成 ✓；收掉才让得出纵向空间 ✓，见 roadmap #474/#475 ✓）
                 ctx.controlsOpen = false
                 ctx.status = if (ctx.showScreen) "屏幕视图：开" else "屏幕视图：关"
