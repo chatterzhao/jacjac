@@ -1,0 +1,59 @@
+# App Store 审核状态（2026-10-23）
+
+> 这不是一份“计划”，是 `asc` 查到的**当时事实**。下次动 App Store 前先重跑 §1 的命令。
+
+## 1. 两个 App 都在审
+
+| App | App ID | 版本 | Build | 状态 | 提交时间（UTC） |
+|---|---|---|---|---|---|
+| AirControl Client客户端（iOS） | 6818382473 | 0.2.7 | 3 | **WAITING_FOR_REVIEW** | 2026-10-23 06:36:09 |
+| AirControl Server服务端（macOS） | 6818530505 | 0.2.7 | 11 | **WAITING_FOR_REVIEW** | 2026-10-23 06:37:13 |
+
+- `summary.health = yellow`，`nextAction = "Wait for App Store review outcome."`
+- `submission.blockingIssues = []`，`review.state = WAITING_FOR_REVIEW`
+- 说明：**10 月那两条自动拒绝已经回复并重新提交**，现在不是“被拒未处理”，而是在排队。
+- 既然提交已被接受，**Developer Program License Agreement 那道门已经过了**（否则提交会被挡住）。
+
+复核命令：
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+ascq() { env -u http_proxy -u https_proxy -u all_proxy asc "$@"; }
+ascq status --app 6818382473 --pretty
+ascq status --app 6818530505 --pretty
+```
+
+## 2. 现在**不要**做什么
+
+- **不要**再点“重新提交”：`WAITING_FOR_REVIEW` 期间重复提交只会把自己排到队尾。
+- **不要**改 0.2.7 的 metadata / What's New：in flight 时 `whatsNew` 会被锁
+  （`Attribute 'whatsNew' cannot be edited at this time`）。
+- **不要**为了“催审”重建 0.2.8：这次是**信息类**拒绝，已用同一 build 重提；
+  重建是新排队，不是加速。
+
+## 3. 等的时候做什么
+
+- 每天一次 `ascq status`；只有状态变成 `REJECTED` / `METADATA_REJECTED` 才行动。
+- 若被拒：Resolution Center 的消息**只在网页里**，API 不暴露正文。
+  按 `aircontrol-appstore-release` skill §2–§3 读消息、回复、必要时 `items update --resolved true` 再提交。
+- 回复模板在 `my-aircmd/.asc/reply-ios.txt` / `reply-mac.txt`；回复内容同时写进
+  App Review Information → Notes（审核员下一次先看那里）。
+- 两个已知自动检查陷阱（VPN 字样 / `network.server` 无匹配功能）的答法见 skill §4；
+  **当前 0.2.7 的 store description 与 App 内帮助仍含 Tailscale/100.x**，
+  这是 0.2.8 的源码清理项，不在本次审核里改。
+
+## 4. 版本链
+
+- 源码 `CLIENT_VERSION` / daemon 版本：**0.2.7**
+- iOS build 3、macOS build 11 都是 0.2.7，`processingState=VALID`
+- `dist/public-repo/latest.json` 仍是 0.2.6（Android 公开版未发 0.2.7）；
+  这是**另一条发布线**，不影响 App Store 审核。
+- 只有 Apple 拒绝**二进制本身**、或需要改 entitlement / 崩溃，才做 0.2.8；
+  否则同一 build 重提。
+
+## 5. 相关文件
+
+- 运行手册：`~/.dsh/skills/aircontrol-appstore-release/SKILL.md`
+- 回复模板：`my-aircmd/.asc/reply-ios.txt`、`.asc/reply-mac.txt`
+- 版本链守卫：`scripts/check-version-chain.sh`
+- 发版脚本：`scripts/publish-appstore.sh`、`scripts/pack-mas-pkg.sh`
