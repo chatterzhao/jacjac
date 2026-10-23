@@ -542,6 +542,12 @@
 问题在**投递/焦点**这一层，不在 `macKeyCode` 映射。还试过显式
 `CGEventSourceCreate(1)` 作为事件源，**没有改善**（已还原，不留未验证改动）。
 
+**2026-10-23 差分实验**：用独立的 Swift `CGEvent`（`keyboardEventSource: nil`,
+`virtualKey: 36`, HID/session tap）向同一个记录器发 Return，记录器**立刻收到 `b'\r'`**
+（有/无 50ms 间隔都一样）⇒ macOS/TCC/事件源都没问题，
+**问题在 daemon 的 JNA 调用/投递路径**。下一步应写一个最小 JNA 探针（同一组
+`CoreGraphicsLib` 声明）直接发 Return，分清是 JNA 绑定还是 daemon 线程/状态。
+
 **下一步（不要盲改）**：
 1. 把 `KEYS` 拆成独立测试/独立进程，排除“修饰键测试留下状态”；
 2. 对 `MacHostInput.key` 的 keyCode 36/49/123-126 单独打日志 + 事件标志；
