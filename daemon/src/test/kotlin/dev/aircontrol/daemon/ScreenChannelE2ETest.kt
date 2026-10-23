@@ -71,7 +71,18 @@ class ScreenChannelE2ETest {
                 runBlocking { client.connect() }
 
                 val frame = runBlocking { client.awaitFrame(timeoutMs = 15_000) }
-                assertNotNull(frame, "15 秒内没收到任何帧")
+                // ⚠️ **收不到帧时再验一次采集器**（2026-10-23 加）：
+                // 预检通过 ≠ 真跑时还能采 —— ScreenCaptureKit 在多进程并发取屏时会互相拖死，
+                // 现场就是「预检抓到一帧、daemon 跑起来后 15 秒一帧都没有」。
+                // 这时如果**再抓一次也失败**，说明是环境（本机有别的 daemon / 授权进程对不上），
+                // 跳过而不是报假红；如果**还能抓**，那就是协议/实现问题，照常 assert 失败。
+                if (frame == null) {
+                    val stillCapturable = capturerAvailable()
+                    if (!stillCapturable) {
+                        assumeTrue(false, "15 秒没收到帧，且本机采集器此刻也抓不到画面（多半是别的进程在抢屏），跳过")
+                    }
+                }
+                assertNotNull(frame, "15 秒内没收到任何帧（本机采集器仍可用 ⇒ 不是环境问题）")
 
                 val header = assertNotNull(client.lastHeader, "没记录到帧头")
                 assertEquals("jpeg", header.encoding, "未声明 caps 时Server服务端默认 jpeg")
