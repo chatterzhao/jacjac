@@ -237,6 +237,26 @@ class ConnectDiagnosisTest {
      * 混成一句，用户会拿着好好的码反复抄 ✓，而真正的问题是端口填成了别的程序 ✓。
      */
     @Test
+    fun `连过又断 是服务端断线 不是端口被占`() {
+        val a = diagnoseConnect(
+            raw = "Connection closed prematurely",
+            host = "192.168.1.9",
+            port = "8080",
+            knownGood = true,
+        )
+        val b = diagnoseConnect(
+            raw = "Failed to parse HTTP response: the server prematurely closed the connection",
+            host = "192.168.1.9",
+            port = "8080",
+            knownGood = true,
+        )
+        assertEquals(ConnectFault.SERVER_DOWN, a.fault, "★ 实得：${a.fault} / ${a.title}")
+        assertEquals(ConnectFault.SERVER_DOWN, b.fault, "★ 实得：${b.fault} / ${b.title}")
+        assertTrue(a.title.contains("断线"), "★ 实得：${a.title}")
+        assertNotEquals("那个端口上是别的东西", a.title, "连过又断不能说成端口错了")
+    }
+
+    @Test
     fun `端口上是别的东西 不能说成连接码不对`() {
         val a = diagnoseConnect(
             raw = "Failed to parse HTTP response",

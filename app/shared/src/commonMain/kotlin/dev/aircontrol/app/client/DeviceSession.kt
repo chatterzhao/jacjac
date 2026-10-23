@@ -340,6 +340,10 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         session.onState = onPage2 { next: SessionState, detail: String ->
             state = next
             status = detail
+            // 连上了 ⇒ 上一次的认证错误必须翻篇（2026-10-23 实测）：
+            // 否则服务端后来被杀，历史行会一直挂着「连接码不对」，
+            // 而真实原因是连接断了；诊断也会被这条陈旧错误带偏。
+            if (next == SessionState.READY) lastAuthError = ""
             // 会话真的结束了 ⇒ "在等电脑上点同意"这句**作废**，必须清掉。
             // 用户实测报的：**服务端进程都没了，弹窗还在提醒去点同意**。
             // 判据用 CLOSED（而不含 RECONNECTING）：RECONNECTING 是"还在试"，
