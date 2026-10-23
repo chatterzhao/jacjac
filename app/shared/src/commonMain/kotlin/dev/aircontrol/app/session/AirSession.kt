@@ -50,6 +50,7 @@ import dev.aircontrol.app.protocol.NewSession
 import dev.aircontrol.app.protocol.ReopenSession
 import dev.aircontrol.app.protocol.SwitchSession
 import dev.aircontrol.app.protocol.decodeMessageOrNull
+import dev.aircontrol.app.store.loadDeviceToken
 import dev.aircontrol.app.protocol.encodeMessage
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
@@ -660,6 +661,22 @@ class AirSession(
 
     private suspend fun open() {
         val gen = ++generation
+        // ⚠️⚠️ **每一代连接都必须复位 `authorized`** ✗✓（2026-10-23 实测抓到的）
+        //
+        // 它原来只在 `connect()` 里复位 ⇒ 第一次连上后 `authorized=true` 一直留着。
+        // 断线重连时 `markAuthorized()` 一进门就 `if (authorized) return` ⇒
+        // **新连接其实已经认证成功、daemon 也发了 Capabilities，界面却永远停在「正在连接」**。
+        // 现场：daemon 的 `connected.tsv` 明明写着 TOKEN、`<- Ping` 也在，手机就是不显示已连接；
+        // 重启 App 反而好了（新对象 `authorized` 是 false）—— 正是这个标志没复位。
+        authorized = false
+        // ⚠️ **每次重连都从磁盘取一次令牌**（2026-10-23）——
+        //   内存里那枚可能是旧世代 / 被另一条通道换过；磁盘才是唯一那份。
+        //   不取的话：磁盘已经是新令牌，主 WS 还拿旧令牌去连 ⇒ daemon 不认 ⇒
+        //   被当成新设备重新审批，而终端/屏幕通道（如果它们读磁盘）却是通的。
+        runCatching { loadDeviceToken("$host:$port") }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { deviceToken = it }
         // 截图帧是几百 KB 的 base64，必须放开默认帧上限（默认 64KB）
         val http = airWebSocketClient(fp)
         client = http
@@ -691,6 +708,7 @@ class AirSession(
         // 令牌是 32 字节随机（不可枚举），跟 4 位连接码不是一回事——
         // 没有它的话，网络抖动重连就得跑回电脑前看新码，那是没法用的。
         // 首次连接两者都空，走连接码；Server服务端会在认证通过后发 Paired 下来。
+        println("[session] Hello: deviceId=${deviceId.take(8)} tokenLen=${deviceToken.length}")
         s.send(
             Frame.Text(
                 encodeMessage(

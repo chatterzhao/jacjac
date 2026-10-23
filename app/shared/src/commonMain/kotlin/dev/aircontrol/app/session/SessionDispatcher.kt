@@ -159,6 +159,7 @@ internal class SessionDispatcher(private val host: SessionHost) {
                 // ★ **Server服务端明说"你被授权了"** ✓✓ —— 最权威的那一个 ✓
                 markAuthorized("已授权")
                 deviceToken = msg.token
+                println("[session] Paired: tokenLen=${msg.token.length}")
                 onPaired?.invoke(msg.deviceId, msg.token)
             }
             is Capabilities -> {

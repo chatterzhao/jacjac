@@ -1,6 +1,9 @@
 package dev.aircontrol.daemon
 
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -122,4 +125,37 @@ class DeviceTokensTest {
         val reopened = DeviceTokens(file)
         assertTrue(reopened.verify("phone-1", token), "脏行不该影响已有记录")
     }
+    /**
+     * 并发配对：**磁盘上只能留下最后那枚令牌**，且重启后它仍然有效。
+     *
+     * 现场（2026-10-23）：`devices.tsv` 是 `J4acc…`、App prefs 是 `kD-eh…`、
+     * daemon 的 `pending-approval` 里还躺着这台设备。根因是 `pair()` 既改内存映射
+     * 又写文件，两条 WS（主控 + 终端/屏幕）同时配对时，文件可能落到上一枚哈希。
+     * ⇒ 重启后 App 拿新令牌来，daemon 只认旧哈希 ⇒ 重连被当成新设备、又弹审批。
+     */
+    @Test
+    fun `concurrent pairings leave exactly one token that survives reload`() {
+        val file = File.createTempFile("aircontrol-devices-race", ".tsv").apply { deleteOnExit() }
+        val d = DeviceTokens(file)
+        val pool = Executors.newFixedThreadPool(8)
+        val start = CountDownLatch(1)
+        val futures = (1..32).map {
+            pool.submit<String> {
+                start.await()
+                d.pair("phone-1", "我的手机")
+            }
+        }
+        start.countDown()
+        val tokens = futures.map { it.get(10, TimeUnit.SECONDS) }
+        pool.shutdown()
+
+        val reopened = DeviceTokens(file)
+        val validOnDisk = tokens.filter { reopened.verify("phone-1", it) }
+        assertEquals(1, validOnDisk.size, "磁盘上只能有一枚令牌有效，实际：${validOnDisk.size}")
+        assertTrue(
+            d.verify("phone-1", validOnDisk.single()),
+            "内存和磁盘必须是同一枚令牌；否则重启后又会弹一次审批",
+        )
+    }
+
 }
