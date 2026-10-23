@@ -171,3 +171,13 @@ adb shell am start -n dev.aircontrol.app/.android.KuiklyRenderActivity \
 
 这不算“更新链断了”，但要在发布说明里说清：
 **第一次升级 0.2.7 需要手动安装，之后才是应用内更新。**
+
+### 10.2 装公开 0.2.7 再检查：不会把自己当新版本
+
+2026-10-23，模拟器安装**公开 release 里的 0.2.7 APK**，不传测试 extra，
+点「检查更新」：
+
+> **已是最新（0.2.7）· 来自 gitee**
+
+⇒ `latest.json` 的 client=0.2.7 与本地版本比较正确，不会出现“0.2.7 提示更新到 0.2.7”
+的死循环；也确认 Gitee 源可读、`notes` 不影响版本判断。
