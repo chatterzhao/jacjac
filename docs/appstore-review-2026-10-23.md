@@ -46,8 +46,9 @@ ascq status --app 6818530505 --pretty
 
 - 源码 `CLIENT_VERSION` / daemon 版本：**0.2.7**
 - iOS build 3、macOS build 11 都是 0.2.7，`processingState=VALID`
-- `dist/public-repo/latest.json` 仍是 0.2.6（Android 公开版未发 0.2.7）；
-  这是**另一条发布线**，不影响 App Store 审核。
+- `dist/public-repo/latest.json` 已到 client **0.2.7** / daemon **0.2.6**
+  （Android 客户端 0.2.7 已单独发；Server 包仍 0.2.6）——这是**另一条发布线**，
+  不影响 App Store 审核。
 - 只有 Apple 拒绝**二进制本身**、或需要改 entitlement / 崩溃，才做 0.2.8；
   否则同一 build 重提。
 
@@ -70,6 +71,20 @@ ascq status --app 6818530505 --pretty
   0.2.6/0.2.7 已改成换行显示；
 - 0.2.5 的「下载新版本」会先测速、再打开 release 直链（浏览器），
   **不是应用内直接安装**；这是 0.2.5 老行为，做「下载/安装」全自动要走 0.2.6+。
+
+## 4.2 0.2.7 预检（2026-10-23）
+
+等审核时跑了两条只读检查，确认没有“等错了才发现”的元数据问题：
+
+- `scripts/check-version-chain.sh`：源码 0.2.7、商店 iOS/macOS 都是 0.2.7；
+  MAS pkg / iOS 归档本机没有，**如实标“跳过”，不算核过**；v0.2.7 tag 还没打（发版前正常）。
+- `asc validate`：
+  - iOS 6818382473 / macOS 6818530505 都只有 **1 个 error**：
+    `version.state.editable` —— 版本在 `WAITING_FOR_REVIEW`，本来就不能编辑，**预期**；
+  - warning：zh-Hans `whatsNew` 为空（审核中不能改；skill §6 说这是 warning，不是 blocker）；
+  - info：App Privacy 发布状态 API 查不到，需在网页确认（不影响已提交的审核）。
+
+⇒ 没有发现新的**元数据阻塞项**；0.2.7 继续等审核，不重提。
 
 ## 5. 相关文件
 
