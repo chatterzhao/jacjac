@@ -1473,6 +1473,14 @@ internal class ConsoleCtx(
     var settingsAboutOpen by observable(false)
 
     /**
+     * 「更多」子页是否打开（版本 / 检查更新 / 下载 / 连接诊断 / 安全）。
+     *
+     * 为什么单开一页：这些东西都是**低频**的，常驻会把连接表单挤下去；
+     * 而「关于」只回答"这是个什么应用"，也不该把版本/更新吞进去。
+     */
+    var settingsMoreOpen by observable(false)
+
+    /**
      * 当前选的连接方式（[MODE_QR] / [MODE_IP]）。
      *
      * 两种方式是**并列**的，不是"一个主表单 + 一个附带的粘贴框"——
@@ -2032,13 +2040,20 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
 
             settingsServerState(ctx)
 
-            settingsMoreSection(ctx)
+            // ⭐ **低频内容收进「更多」子页** ✓✓（2026-10-23）：
+            //   设置首屏只留「连接」这件事 + 两个入口 + 版本号。
+            //   （版本/更新/下载/诊断/安全原来全堆在这一页，一屏要滚很久。）
+            settingsMoreEntry(ctx)
+            settingsAboutEntry(ctx)
+            settingsVersionFooter(ctx)
 
         }
 
-        // ⚠️ **「关于」子页叠在最上面** ✗✓（2026-10-05 加 ✓，用户点名 ✓）：
-        //   ★ 写在【最后】⇒ 盖住设置页 ✓ —— 和 `settingsOverlay` 自己盖住主页面【同一个做法】✓。
-        //   ★ 而设置页【不消失】✓（`settingsOpen` 不动 ✓）⇒ 返回时它还在原处 ✓。
+        // ⚠️ **子页一律写在【最后】** ✓：盖住设置页，设置页自己不消失（返回时还在原处）。
+        //   「更多」在「关于」之前 ⇒ 万一两个都真（不该发生）也是关于在最上面。
+        vif({ ctx.settingsMoreOpen }) {
+            moreSubPage(ctx, pageWidth, pageHeight)
+        }
         vif({ ctx.settingsAboutOpen }) {
             aboutSubPage(ctx, pageWidth, pageHeight)
         }
