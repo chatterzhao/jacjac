@@ -40,6 +40,27 @@ Android 的覆盖安装要求**签名证书一致**。客户端从 0.2.7 起还�
 如果决定立刻走 B，必须同时改 `latest.json` 的更新说明和更新器文案，
 明确告诉用户“需要卸载重装”，不能让它静默失败。
 
+### 3.1 已做的保底动作（2026-10-23）
+
+按 A（短期）执行前，先把 0.2.x 这枚 debug key **复制到仓库外**：
+
+```bash
+mkdir -p ~/.aircontrol/keys && chmod 700 ~/.aircontrol/keys
+cp -p ~/.android/debug.keystore ~/.aircontrol/keys/debug.keystore
+chmod 600 ~/.aircontrol/keys/debug.keystore
+```
+
+核对：
+
+- 备份文件 SHA-256 与 `~/.android/debug.keystore` **完全一致**；
+- `keytool -list -v` 的证书 SHA-256 仍是
+  `55:8B:EE:…:85:33:12`（`558bee15…3312`），与公开 0.2.6/0.2.7 APK 一致；
+- 备份**不在 git 里**，路径只在本文档记录；口令仍是 Android debug 默认口令，
+  所以它只是“防丢”，不是“生产级密钥”。
+
+⚠️ 这枚 key 是公开默认口令，**不能当成长期安全边界**；1.0 仍按 C 换 release key
+并做一次明确的“卸载重装”迁移公告。
+
 ## 4. 正式 release key 的最低要求（迁移时）
 
 1. `keytool -genkeypair -keystore aircontrol-release.jks -alias aircontrol -keyalg RSA -keysize 4096 -validity 10000`；
