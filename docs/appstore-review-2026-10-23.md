@@ -51,9 +51,27 @@ ascq status --app 6818530505 --pretty
 - 只有 Apple 拒绝**二进制本身**、或需要改 entitlement / 崩溃，才做 0.2.8；
   否则同一 build 重提。
 
+## 4.1 公开版更新链实测（2026-10-23）
+
+`dist/public-repo/latest.json` 已从 0.2.5 补到 **0.2.6**，并同步到 GitHub/Gitee 公开仓。
+真机（API34 模拟器）实测：
+
+| 安装版本 | 点「检查更新」看到 |
+|---|---|
+| 0.2.5 APK（v0.2.5 release 原件） | **「有新版本 0.2.6（当前 0.2.5）」＋「下载新版本」按钮** |
+| 0.2.6 APK（v0.2.6 release 原件） | **「已是最新（0.2.6）· 来自 gitee」** |
+
+⇒ 0.2.5 的用户现在真的能被推到 0.2.6，不再卡在旧的 0.2.5 `latest.json`。
+
+注意：
+- 0.2.7 目前只在 App Store 审核中，**公开包还没发**，所以 latest.json 仍停在 0.2.6；
+- 0.2.5 的更新提示右侧文字会被截断（「· 来…」）——功能正常，但这是 0.2.5 老版本的布局问题，
+  0.2.6/0.2.7 已改成换行显示。
+
 ## 5. 相关文件
 
 - 运行手册：`~/.dsh/skills/aircontrol-appstore-release/SKILL.md`
 - 回复模板：`my-aircmd/.asc/reply-ios.txt`、`.asc/reply-mac.txt`
 - 版本链守卫：`scripts/check-version-chain.sh`
 - 发版脚本：`scripts/publish-appstore.sh`、`scripts/pack-mas-pkg.sh`
+
