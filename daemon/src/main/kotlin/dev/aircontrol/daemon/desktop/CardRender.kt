@@ -33,6 +33,19 @@ import javax.swing.WindowConstants
 
     internal fun AdminWindow.renderCard(port: Int?) {
         cardPanel.removeAll()
+        // ⚠️ 服务没在跑时**不能画上次的码/二维码** ✗✓（2026-10-23 实测）：
+        // 停服务后界面一边写「服务没在跑 —— 起来后这里会显示」，
+        // 一边还挂着上一次的 4 位码和大二维码 —— 用户会照着扫，然后连不上。
+        // 连接卡文件是**服务写的**；port == null 就是"这次没有服务"，
+        // 直接显示占位，不读旧文件。
+        if (port == null) {
+            cardPanel.add(JLabel("（服务没在跑 —— 启动服务后这里会显示连接码和二维码）").apply {
+                font = font.deriveFont(12f)
+                foreground = Color.GRAY
+                alignmentX = java.awt.Component.LEFT_ALIGNMENT
+            })
+            cardPanel.revalidate(); cardPanel.repaint(); return
+        }
         val text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
         if (text == null) {
             cardPanel.add(JLabel("（还没有连接卡 —— 服务启动后会写一份到 ${ConnectCardFile.FILE_NAME}）"))
