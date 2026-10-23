@@ -519,4 +519,10 @@ expect suspend fun installApkFromUrl(
     onProgress: (Int) -> Unit,
 ): ApkInstallResult
 
+/** 这台设备当前允许本 App 拉起 APK 安装器吗？（Android 8+ 的"未知应用"开关） */
+expect fun canInstallApk(): Boolean
+
+/** 打开系统设置里**本 App** 的"允许安装未知应用"页（Android）。 */
+expect fun openUnknownSourcesSettings()
+
 expect fun openUrl(url: String)
