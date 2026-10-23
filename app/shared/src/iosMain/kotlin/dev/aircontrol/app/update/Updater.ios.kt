@@ -31,3 +31,6 @@ internal fun openAppSettings() {
         completionHandler = null,
     )
 }
+
+/** iOS 不允许应用内安装 APK；返回 false，调用方回退到 `openUrl`（App Store / 下载页）。 */
+actual suspend fun installApkFromUrl(url: String, onProgress: (Int) -> Unit): Boolean = false

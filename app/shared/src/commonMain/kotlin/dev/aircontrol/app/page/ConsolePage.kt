@@ -985,6 +985,9 @@ internal class ConsoleCtx(
     /** 正在测速（按钮文字跟着它变）。 */
     var pickingSource by observable(false)
 
+    /** 正在下载更新 APK（按钮文字跟着它变，且防连点）。 */
+    var downloadingUpdate by observable(false)
+
     /** 上次点「下载新版本」的时刻，用于冷却。 */
     internal var lastDownloadAt = 0L
 

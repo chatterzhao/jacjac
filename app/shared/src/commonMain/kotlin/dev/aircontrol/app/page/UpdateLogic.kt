@@ -20,6 +20,7 @@ import dev.aircontrol.app.update.checkForUpdate
 import dev.aircontrol.app.update.probeSources
 import dev.aircontrol.app.update.compareVersions
 import dev.aircontrol.app.update.openUrl
+import dev.aircontrol.app.update.installApkFromUrl
 import dev.aircontrol.app.store.nowMs
 
 
@@ -64,7 +65,7 @@ internal fun ConsoleCtx.downloadNewVersion() {
     // 防连点：测速期间直接吞掉后续点击。
     // 再加上一个**冷却期**——测速完到浏览器真正接管之间有个空窗，
     // 那段时间里用户很容易以为"没点上"而再点一次，于是又测一遍、又开一个页面。
-    if (pickingSource) return
+    if (pickingSource || downloadingUpdate) return
     val now = nowMs()
     if (now - lastDownloadAt < DOWNLOAD_COOLDOWN_MS) return
     lastDownloadAt = now
@@ -88,7 +89,30 @@ internal fun ConsoleCtx.downloadNewVersion() {
                 openUrl(updateUrl)
             } else {
                 status = "下载源：${best.name}（${best.ms}ms）"
-                openUrl(best.url)
+                if (best.url.contains(".apk", ignoreCase = true)) {
+                    // 应用内下载 + 系统安装器：不必再把用户丢给浏览器
+                    downloadingUpdate = true
+                    status = "正在下载更新…"
+                    updateScope.launch {
+                        val ok = installApkFromUrl(best.url) { pct ->
+                            setTimeout(pagerId, 0) {
+                                if (alive && downloadingUpdate) status = "正在下载更新… $pct%"
+                            }
+                        }
+                        setTimeout(pagerId, 0) {
+                            if (!alive) return@setTimeout
+                            downloadingUpdate = false
+                            if (ok) {
+                                status = "安装器已打开，按系统提示完成安装"
+                            } else {
+                                status = "下载失败，打开下载页"
+                                openUrl(updateUrl)
+                            }
+                        }
+                    }
+                } else {
+                    openUrl(best.url)
+                }
             }
         }
     }

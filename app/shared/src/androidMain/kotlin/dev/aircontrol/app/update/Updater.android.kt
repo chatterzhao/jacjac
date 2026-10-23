@@ -2,7 +2,13 @@ package dev.aircontrol.app.update
 
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
 import dev.aircontrol.app.notify.AirAndroidContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * Android 侧打开外部链接。
@@ -22,3 +28,83 @@ actual fun openUrl(url: String) {
         )
     }
 }
+
+/**
+ * 下载 APK 到 `cache/updates/`，再交给系统安装器。
+ *
+ * 为什么不用 `DownloadManager`：它要等广播、还要处理通知栏那一套；
+ * 这里只有几 MB，直接拉完就拉起安装器，路径可控、失败也能立刻回退到浏览器。
+ *
+ * ⚠️ `FileProvider` 是必须的：Android 7+ 直接 `file://` 会抛
+ * `FileUriExposedException`。manifest 里已声明 `${applicationId}.fileprovider`
+ * 和 `cache/updates/` 这一条路径（见 `res/xml/file_paths.xml`）。
+ *
+ * 返回 true 只代表**安装器已打开**；用户还要在系统界面点「更新/安装」。
+ */
+actual suspend fun installApkFromUrl(url: String, onProgress: (Int) -> Unit): Boolean =
+    withContext(Dispatchers.IO) {
+        val context = AirAndroidContext.require() ?: return@withContext false
+        runCatching {
+            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val target = File(dir, "aircontrol-update.apk")
+            val part = File(dir, "aircontrol-update.apk.part")
+
+            var current = url
+            var conn: HttpURLConnection? = null
+            var redirects = 0
+            while (redirects < 4) {
+                val c = (URL(current).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "AirControl-Android")
+                }
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val location = c.getHeaderField("Location")
+                    c.disconnect()
+                    if (location.isNullOrBlank()) error("重定向没有 Location")
+                    current = location
+                    redirects++
+                    continue
+                }
+                if (code !in 200..299) error("HTTP $code")
+                conn = c
+                break
+            }
+            val c = conn ?: error("重定向次数过多")
+
+            val total = c.contentLengthLong
+            var read = 0L
+            c.inputStream.use { input ->
+                part.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        read += n
+                        if (total > 0) onProgress(((read * 100) / total).toInt().coerceIn(0, 99))
+                    }
+                    out.flush()
+                }
+            }
+            c.disconnect()
+            if (!part.renameTo(target)) {
+                part.copyTo(target, overwrite = true)
+                part.delete()
+            }
+            onProgress(100)
+
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                target,
+            )
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
