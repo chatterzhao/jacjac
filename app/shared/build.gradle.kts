@@ -80,6 +80,12 @@ kotlin {
                 implementation(kotlin("test"))
             }
         }
+        // Android 单元测试（JVM 上跑）：用来验 UDP 扫描器这种"真 socket"逻辑
+        val androidUnitTest by getting {
+            dependencies {
+                implementation(kotlin("test"))
+            }
+        }
         val androidMain by getting {
             // 终端模拟器核心：与 daemon 侧共用同一份源码（见 docs/terminal-pipe-design.md）
             // — vendored 的 Termux 实现（Apache-2.0）+ 我们的 Kotlin 封装 TerminalScreen。

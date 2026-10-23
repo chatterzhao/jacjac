@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon
 
+import dev.aircontrol.daemon.discovery.DiscoveryBeacon
+
 // ⚠️ **这个文件是从 `Main.kt` 搬出来的**（2026-10-05）。
 //
 // 为什么搬：`Main.kt` 4804 行里这个类占 3234 行。搬出来之后 Main.kt 只剩
@@ -564,6 +566,13 @@ class DaemonServer(
         // 正确形状就是下面这样（用 javap 反编译确认过签名）。
         val env = ktorEnvironment()
         val engine = embeddedServer(Netty, env)
+        // 局域网自动发现：**只广播"我在 + 端口 + 证书指纹"，不带连接码**。
+        // 广播线程和 engine 同生共死；`wait=false` 的测试里它随 start 返回即停。
+        val beacon = DiscoveryBeacon(
+            wsPort = port,
+            wssPort = wssPort,
+            fingerprintSha256 = tls?.fingerprintSha256.orEmpty(),
+        ).also { it.start() }
         try {
             engine.start(wait = wait)
         } catch (e: Throwable) {
@@ -590,6 +599,8 @@ class DaemonServer(
                 kotlin.system.exitProcess(1)
             }
             throw e
+        } finally {
+            beacon.stop()
         }
         return engine
     }
