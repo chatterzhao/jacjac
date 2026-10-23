@@ -16,7 +16,9 @@
 
 - 按钮有三态：`下载新版本` → `正在测速…` → `正在下载…`；
 - 下载中 `downloadingUpdate=true`，防连点；
-- 失败 → `status="下载失败，打开下载页"` + 回退 `openUrl`；
+- **下载源探测全失败 / 下载失败**：**不再自动把用户丢去浏览器**；
+  留在「更多」页显示「下载源都连不上；点「重试」…」或「下载失败；点「重试」…」，
+  下面给一个「重试」按钮，以及 Gitee/GitHub 手动链接；
 - 成功 → `status="安装器已打开，按系统提示完成安装"`。
 
 ## 2. 为什么不是静默安装
@@ -68,6 +70,11 @@ adb shell am start -n dev.aircontrol.app/.android.KuiklyRenderActivity \
    **安装器没有起来**（焦点仍在 App）；
 5. 首次被「不允许安装未知应用」挡住 → 系统设置页出现 AirControl 的
    「Allow from this source」开关（标准 Android 流程）。
+
+**下载失败恢复（2026-10-23 加）**：
+  先检查更新（本地源正常）→ 关掉本地 HTTP 服务器 → 点下载：
+  页面显示「下载源都连不上；点「重试」，或从下面的 Gitee/GitHub 链接手动下载」
+  ＋「重试」按钮，**没有跳浏览器**；重新起服务器 → 点「重试」→ 系统安装器起来。
 
 **签名校验（2026-10-23 加）**：
 - 下载后取 APK 的签名证书 SHA-256，与当前 App 的证书比对；
@@ -122,5 +129,5 @@ adb shell am start -n dev.aircontrol.app/.android.KuiklyRenderActivity \
 ## 9. 下一步
 
 1. 真机走一遍真正的 0.2.7 → 0.2.8 版本跃迁；
-2. 发布包用 release key 签，并在 CI 里核对证书指纹；
+2. 发布包用 release key 签（见 `docs/android-signing.md`），并在 CI 里核对证书指纹；
 3. 轮询可以改成 `ActivityResult` / lifecycle 事件（现在是 500ms 轮询，最多 2 分钟）。
