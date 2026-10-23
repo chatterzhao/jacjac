@@ -58,6 +58,19 @@ chmod 600 ~/.aircontrol/keys/debug.keystore
 - 备份**不在 git 里**，路径只在本文档记录；口令仍是 Android debug 默认口令，
   所以它只是“防丢”，不是“生产级密钥”。
 
+**备份可用性实测（2026-10-23）**：用备份钥匙重签一份公开 0.2.7 APK：
+
+```bash
+apksigner sign --ks ~/.aircontrol/keys/debug.keystore \
+  --ks-pass pass:android --key-pass pass:android \
+  --out /tmp/r63-signed.apk AirControl-Client-Android-v0.2.7.apk
+apksigner verify --print-certs /tmp/r63-signed.apk
+scripts/check-apk-signer.sh /tmp/r63-signed.apk
+```
+
+结果：证书仍是 `CN=Android Debug`、SHA-256 `558bee15…3312`，
+`check-apk-signer` 返回 **0**。⇒ 备份不仅能读，**确实能继续签出可覆盖安装的包**。
+
 ⚠️ 这枚 key 是公开默认口令，**不能当成长期安全边界**；1.0 仍按 C 换 release key
 并做一次明确的“卸载重装”迁移公告。
 
