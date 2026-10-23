@@ -112,6 +112,13 @@ internal fun copyToClipboard(text: String, button: JButton) {
 // ⚠️ 从 `AdminWindow.build()` 里搬出来的（2026-10-05）。
 // 它是【零捕获】的局部函数（只用自己的参数 + 全限定名）⇒ 搬出来调用点一个字不用改。
 
+/** 普通次按钮：和 `dangerButton` 同尺寸，但**不抢眼**（用于「重新检测」这种安全动作）。 */
+internal fun neutralButton(text: String, onClick: () -> Unit): JButton = JButton(text).apply {
+    font = font.deriveFont(11f)
+    margin = java.awt.Insets(3, 10, 3, 10)
+    addActionListener { onClick() }
+}
+
 /**
  * **红底白字的按钮** ✓✓（用户要求 ✓）—— 用在**缺权限时**那两颗上 ✓：
  * 它们是"要你现在去做点什么"，所以在整片灰底里必须**一眼能找到** ✓。

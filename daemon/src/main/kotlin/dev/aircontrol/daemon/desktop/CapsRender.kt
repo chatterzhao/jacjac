@@ -86,7 +86,7 @@ import javax.swing.WindowConstants
                 // 「重新检测」= 让**服务当场重测一遍** ✓（不是只重读状态文件 ✗ —— 见 [recheckCaps] ✓）
                 // ⚠️ 已经授权（✅）时也留着它 ✓：那种"显示着 ✅、其实是旧授权"的情况，
                 //    用户唯一能自己动手的就是"再测一次" ✓（[recheckCaps] 会如实说哪些行刷得出来 ✓）。
-                add(dangerButton("重新检测") { recheckCaps() })
+                add(neutralButton("重新检测") { recheckCaps() })
             }
             row.add(buttons, BorderLayout.EAST)
         }
