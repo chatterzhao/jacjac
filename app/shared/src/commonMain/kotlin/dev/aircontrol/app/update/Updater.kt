@@ -508,6 +508,9 @@ enum class ApkInstallResult {
 
     /** 下载完成但 SHA-256 对不上：**已丢弃，绝不拉起安装器**。 */
     CHECKSUM_MISMATCH,
+
+    /** 下载完整，但 APK 的签名证书和当前 App 不一致：**已丢弃**。 */
+    SIGNATURE_MISMATCH,
 }
 
 expect suspend fun installApkFromUrl(

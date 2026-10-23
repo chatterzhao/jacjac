@@ -112,6 +112,8 @@ internal fun ConsoleCtx.downloadNewVersion() {
                                 ApkInstallResult.CHECKSUM_MISMATCH ->
                                     // **绝不能**在校验失败时回退到浏览器再下一次
                                     updateInstallNote = "更新包校验失败，已丢弃；请确认下载源可信后重试"
+                                ApkInstallResult.SIGNATURE_MISMATCH ->
+                                    updateInstallNote = "更新包签名与当前 App 不一致，已丢弃"
                                 ApkInstallResult.FAILED -> {
                                     updateInstallNote = "下载失败，已打开下载页"
                                     openUrl(updateUrl)

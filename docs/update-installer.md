@@ -35,6 +35,7 @@ Android 不允许普通应用静默安装 APK。`REQUEST_INSTALL_PACKAGES` 只�
 | 文件暴露 | `FileProvider` 只暴露 `cache/updates/` 一条路径，`exported=false` |
 | URI 权限 | `FLAG_GRANT_READ_URI_PERMISSION`，只给安装器读这一份 |
 | 完整性 | `latest.json` 带 `sha256` 时，下载完先校验；不匹配**直接丢弃、绝不拉起安装器** |
+| 发布者 | 下载后取 APK 签名证书，与**当前已安装 App** 的证书比对；不一致**直接丢弃** |
 | 静默安装 | 不做；必须经过系统安装器确认 |
 
 ## 4. 测试钩子（只在 debug 构建生效）
@@ -66,10 +67,18 @@ adb shell am start -n dev.aircontrol.app/.android.KuiklyRenderActivity \
 5. 首次被「不允许安装未知应用」挡住 → 系统设置页出现 AirControl 的
    「Allow from this source」开关（标准 Android 流程）。
 
+**签名校验（2026-10-23 加）**：
+- 下载后取 APK 的签名证书 SHA-256，与当前 App 的证书比对；
+- 用另一把 debug key（`CN=Other`）重签同一个 APK、把哈希也改成新包的：
+  页面显示 **「更新包签名与当前 App 不一致，已丢弃」**，焦点仍在 App，安装器未起；
+- **完整安装已验**：`appops … REQUEST_INSTALL_PACKAGES allow` 后，点下载 →
+  系统安装器「Do you want to update this app?」→ UPDATE → **InstallSuccess / App installed**，
+  `dumpsys package` 仍是 0.2.7（这次是同一版本重装，不是 0.2.7→0.2.8 的版本跃迁）。
+
 **没验到的**：
-- 打开开关后完整装完（模拟器上开关点击坐标没命中，未能走完最后一步）；
-- 真实 Gitee/GitHub APK 的下载（只用本地 6.4MB 文件验了传输/落地/拉起/校验）；
-- APK **签名**校验（现在校验的是传输完整性，不是发布者身份）。
+- 真实 Gitee/GitHub APK 的下载（只用本地 6.4MB 文件验了传输/落地/哈希/签名/安装）；
+- 真正的 0.2.7 → 0.2.8 版本跃迁（测试包仍是 0.2.7，靠本地 latest.json 谎报 0.2.8）；
+- APK **签名链/证书有效期**的更深校验；当前只比"同一把证书"。
 
 ## 6. SHA-256（2026-10-23 加）
 
@@ -83,8 +92,19 @@ adb shell am start -n dev.aircontrol.app/.android.KuiklyRenderActivity \
 **注意**：这是**传输完整性**，不是签名验证。真要防"发布者被换包"，下一步是
 `apksigner verify` / 内置公钥校验；SHA-256 只能防下载链路被换。
 
-## 7. 下一步
+## 7. 签名校验
 
-1. APK 签名校验（不只是哈希）；
-2. 首次「未知应用」权限做成应用内引导页（现在是系统弹窗 + 设置跳转）；
-3. 真机走一遍完整升级（0.2.7 → 0.2.8）。
+- 取签名：
+  - API 28+：`PackageManager.getPackageArchiveInfo(path, GET_SIGNING_CERTIFICATES)` →
+    `signingInfo.apkContentsSigners`；
+  - API 24–27：`GET_SIGNATURES` → `signatures`；
+- 对第一个证书做 SHA-256，与已安装包同样计算出的值比对；
+- 不一致 / 取不到 → `ApkInstallResult.SIGNATURE_MISMATCH`，删除 APK，**不拉起安装器**；
+- 系统安装器本来也会拒绝不同签名的更新，但**自己先拒绝并说清原因**，
+  比让用户看到系统那句笼统的“应用未安装”好。
+
+## 8. 下一步
+
+1. 首次「未知应用」权限做成应用内引导页（现在是系统弹窗 + 设置跳转）；
+2. 真机走一遍真正的 0.2.7 → 0.2.8 版本跃迁；
+3. 发布包用 release key 签，并在 CI 里核对证书指纹。
