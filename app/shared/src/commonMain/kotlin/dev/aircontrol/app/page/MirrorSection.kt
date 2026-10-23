@@ -522,6 +522,19 @@ internal fun ConsoleCtx.mirror() {
     //   而且界面永远停在"重连中"，用户看不出已经没救了 ✓。
     //   关掉这个闸门 = 停下来等用户**重新输入连接码**；
     //   用户点「连接」/「重新连接」时会自己把它打开 ✓（见那两处 `autoReconnect = true`）。
+    // 服务端断线、但**没有认证错误**：给一个"暂时性"诊断，
+    // 让弹窗走「正在重连」而不是被上一条陈旧错误/空诊断带成「连接失败」。
+    if (device.state == SessionState.RECONNECTING && device.lastAuthError.isEmpty()) {
+        connectDiagnosis = ConnectDiagnosis(
+            fault = ConnectFault.SERVER_DOWN,
+            title = "Server服务端断线了",
+            meaning = "连接断了，Client客户端正在自动重试。",
+            steps = listOf(
+                "看那台电脑上 Server服务端还在不在跑。",
+                "Server服务端回来后会自动连上；也可以点「停止重试」再手动连。",
+            ),
+        )
+    }
     if (device.lastAuthError.isNotEmpty() && autoReconnect) {
         autoReconnect = false
     }

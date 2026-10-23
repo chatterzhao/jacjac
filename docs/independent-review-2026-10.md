@@ -426,3 +426,27 @@
   `[floater] 窗口没了 ⇒ 退出进程 ✓`
   ⇒ 「服务一停就闪退」与「永远留着」都不是当前行为；90 秒是**故意**的宽限。
 - 未验：用手指真点一次「重新检测」（只验视觉）。
+
+### 7.10 重连弹窗：连过又断，不能说成“端口错了/连接失败”
+
+- 现场（模拟器，真 daemon 被杀）：列表写「重连中（第 2 次 · 已试 4 秒）」，
+  弹窗却写「连接失败 / 连不上」并给「重试」；历史行还挂着「连接码不对」。
+- 根因三处：
+  1. `EOFException: the server prematurely closed the connection` 被
+     `ConnectDiagnosis` **无条件**判成 `PORT_OCCUPIED`（“端口上是别的东西”）——
+     这个判据只对“从没连过”成立；连过又断是服务端没了；
+  2. `DeviceSession.lastAuthError` 在 `READY` 时没清，旧「连接码不对」一直挂着，
+     把诊断带偏；
+  3. 断线重连且没有认证错误时，`MirrorSection` 没有给暂时性诊断，
+     弹窗只能落到失败分支。
+- 修：
+  - `prematurely` 分支加 `knownGood`：连过 ⇒ `SERVER_DOWN`「Server服务端断线了」，
+    没连过才 `PORT_OCCUPIED`；
+  - `onState == READY` 清 `lastAuthError`；
+  - `RECONNECTING && lastAuthError.isBlank()` 时填 `SERVER_DOWN` 诊断。
+- 验证：
+  - 新单测「连过又断 是服务端断线 不是端口被占」通过；
+  - 模拟器连上后 `kill -9` daemon：弹窗变为 **「正在重连」**，
+    历史行干净的「重连中（第 2 次 · 已试 4 秒）」，不再有「连接码不对」；
+  - 重新起 daemon：自动恢复「已连接 · 通用终端」，终端历史还在。
+- 未验：真实 Wi-Fi 抖动/休眠唤醒；这一轮用杀进程模拟断线。

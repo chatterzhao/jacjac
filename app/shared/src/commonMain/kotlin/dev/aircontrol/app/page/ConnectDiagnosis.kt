@@ -133,17 +133,38 @@ internal fun diagnoseConnect(
         //   ⇒ 判据要**吃得下它实际会收到的所有形态** ✓（本仓的老教训 ✓）。
         raw.contains("prematurely", ignoreCase = true) ||
             raw.contains("Failed to parse HTTP response", ignoreCase = true) ->
-            ConnectDiagnosis(
-                ConnectFault.PORT_OCCUPIED,
-                title = "那个端口上是别的东西",
-                meaning = "$where 这台机器在、网络也通，连也连上了 —— " +
-                    "但对面不是 Server服务端（握不上手）。多半是端口填成了别的程序。",
-                steps = listOf(
-                    "核对端口：Server服务端启动时会打印它实际用的端口。",
-                    "看那台电脑上 $port 是不是被别的东西占了（另一个服务 / 一个网页 / 一个代理）。",
-                    "换回 Server服务端 真正在听的那个端口，再连一次。",
-                ),
-            )
+            if (knownGood) {
+                // ⚠️⚠️ 同一个 EOF，**连过**和**没连过**是两件事 ✗✓（2026-10-23 真机抓到 ✓）：
+                //   已经连上过，服务端被杀/休眠 ⇒ 对端把 WebSocket 关了 ⇒
+                //   客户端收到的是 "server prematurely closed the connection" ✓。
+                //   这和"端口上挂了别的程序"长得一样，但**绝不能**说成"去换端口" ✗ ——
+                //   用户会去改一个本来正确的端口，而真正要做的是**等它回来/去启动服务** ✓。
+                //   这也直接决定弹窗：SERVER_DOWN 是 transient ⇒ 显示"正在重连"，
+                //   而不是"连接失败"压在自动重试上面 ✓。
+                ConnectDiagnosis(
+                    ConnectFault.SERVER_DOWN,
+                    title = "Server服务端断线了",
+                    meaning = "之前已经连上过 $where，刚才对端把连接关了。" +
+                        "常见原因是那台电脑休眠 / Server服务端被关掉 / 网络换了。",
+                    steps = listOf(
+                        "去看那台电脑上 Server服务端还在不在跑（窗口还开着吗）。",
+                        "手机和电脑还在同一个 Wi-Fi 吗？",
+                        "Server服务端重新起来后会自动重连；也可以点「重试」。",
+                    ),
+                )
+            } else {
+                ConnectDiagnosis(
+                    ConnectFault.PORT_OCCUPIED,
+                    title = "那个端口上是别的东西",
+                    meaning = "$where 这台机器在、网络也通，连也连上了 —— " +
+                        "但对面不是 Server服务端（握不上手）。多半是端口填成了别的程序。",
+                    steps = listOf(
+                        "核对端口：Server服务端启动时会打印它实际用的端口。",
+                        "看那台电脑上 $port 是不是被别的东西占了（另一个服务 / 一个网页 / 一个代理）。",
+                        "换回 Server服务端 真正在听的那个端口，再连一次。",
+                    ),
+                )
+            }
 
         raw.contains("E_CERT_CHANGED") -> ConnectDiagnosis(
             ConnectFault.CERT_CHANGED,
