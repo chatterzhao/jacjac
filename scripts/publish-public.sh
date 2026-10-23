@@ -900,7 +900,7 @@ write_latest_json() {
     local dl_gitee="https://gitee.com/$GITEE_OWNER/$GITEE_REPO_NAME/releases/download/v$VERSION"
     local dl_github="https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/download/v$VERSION"
 
-    local android_file="" android_min="" macos_file="" macos_min="" macos_arch=""
+    local android_file="" android_min="" android_sha="" macos_file="" macos_min="" macos_arch=""
     local macos_x64_file="" macos_x64_min=""
     local linux_file="" linux_arch=""
     # Windows：2026-09-29 补 ✗ —— 此前 latest.json **从来没有 windows 这一项** ✓
@@ -918,6 +918,9 @@ write_latest_json() {
                 # minSdk **从 APK 里读** ✓（文件名已经不带它了 ✗）。
                 # ⚠️ 读不到就**留空** ✗ —— 绝不猜一个数 ✗（猜错会让老设备下到装不上的包 ✓）。
                 android_min="$(read_apk_min_sdk "$f")"
+                # 更新包的 SHA-256：Client客户端下载后校验，防镜像/中间人换包。
+                android_sha="$(shasum -a 256 "$f" 2>/dev/null | awk '{print $1}')"
+                [ -n "$android_sha" ] || android_sha="$(sha256sum "$f" 2>/dev/null | awk '{print $1}')"
                 ;;
             # ⚠️⚠️ **大小写** ✗✓（2026-09-30 修 ✓，**这一轮第三次栽在它上面** ✓）：
             #   实际文件名是 `AirControl-Server-macOS-Apple-Silicon-v<版本>.dmg` ✓ ——
@@ -1044,8 +1047,8 @@ fi
         printf '  "releases": {\n'
         printf '    "page": "%s",\n' "$page_gitee"
         printf '    "pageGithub": "%s",\n' "$page_github"
-        [ -n "$android_file" ] && printf '    "android": { "minOs": "%s", "file": "%s", "url": "%s/%s" },\n' \
-            "$android_min" "$android_file" "$dl_gitee" "$(gitee_name "$android_file")"
+        [ -n "$android_file" ] && printf '    "android": { "minOs": "%s", "file": "%s", "url": "%s/%s", "sha256": "%s" },\n' \
+            "$android_min" "$android_file" "$dl_gitee" "$(gitee_name "$android_file")" "$android_sha"
         [ -n "$macos_file" ] && printf '    "macos": { "minOs": "%s", "arch": "%s", "file": "%s", "url": "%s/%s" },\n' \
             "$macos_min" "$macos_arch" "$macos_file" "$dl_gitee" "$(gitee_name "$macos_file")"
         # Intel 单独一个键。

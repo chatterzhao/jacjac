@@ -76,6 +76,22 @@ internal fun ViewContainer<*, *>.settingsMoreSection(ctx: ConsoleCtx) {
                 },
             ) { ctx.downloadNewVersion() }
         }
+        vif({ ctx.updateInstallNote.isNotEmpty() }) {
+            Text {
+                attr {
+                    text(ctx.updateInstallNote)
+                    fontSize(11f)
+                    color(
+                        if (ctx.updateInstallNote.contains("失败") || ctx.updateInstallNote.contains("校验失败")) {
+                            Ds.Color2.danger
+                        } else {
+                            Ds.Color2.textDim
+                        },
+                    )
+                    marginTop(6f)
+                }
+            }
+        }
     }
 
     // ── 下载地址（**两个包都在这**）──
