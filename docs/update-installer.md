@@ -24,8 +24,10 @@
 Android 不允许普通应用静默安装 APK。`REQUEST_INSTALL_PACKAGES` 只是**允许发起安装**，
 用户仍要在系统安装器里点「安装/更新」。这是**故意的安全边界**，不是没做完。
 
-首次安装时系统还会要求「允许来自此来源的未知应用」——这是 Android 8+ 的标准流程。
-用户点「设置」打开开关再回来即可；App 不绕过它。
+首次更新时，App 会**先检查** `canRequestPackageInstalls()`：
+没开就**主动打开**本 App 的「安装未知应用」系统设置页，并在「更多」页
+显示「首次更新要先允许 AirControl 安装未知应用；已打开系统设置，开启后回来再点下载」。
+用户打开开关、返回、再点下载即可；App 不绕过系统确认。
 
 ## 3. 安全边界
 
@@ -106,8 +108,17 @@ adb shell am start -n dev.aircontrol.app/.android.KuiklyRenderActivity \
 - 系统安装器本来也会拒绝不同签名的更新，但**自己先拒绝并说清原因**，
   比让用户看到系统那句笼统的“应用未安装”好。
 
-## 8. 下一步
+## 8. 首次「未知应用」权限（2026-10-23 加）
 
-1. 首次「未知应用」权限做成应用内引导页（现在是系统弹窗 + 设置跳转）；
-2. 真机走一遍真正的 0.2.7 → 0.2.8 版本跃迁；
-3. 发布包用 release key 签，并在 CI 里核对证书指纹。
+- `canInstallApk()`：Android 8+ 读 `PackageManager.canRequestPackageInstalls()`，低版本视为允许；
+- 未允许时点「下载新版本」：**不下载**，直接 `openUnknownSourcesSettings()` 打开
+  本 App 的 `ACTION_MANAGE_UNKNOWN_APP_SOURCES` 页面；
+- 「更多」页显示引导文案；用户开启后返回再点下载即可；
+- 实测（API34）：把 appop 设为 `ignore` → 点下载 → 系统设置页「Install unknown apps / AirControl」
+  打开，返回后 App 显示引导文案；`appops set … allow` 后重试 → 系统安装器正常起来。
+
+## 9. 下一步
+
+1. 真机走一遍真正的 0.2.7 → 0.2.8 版本跃迁；
+2. 发布包用 release key 签，并在 CI 里核对证书指纹；
+3. 把「未知应用」开关状态做成返回 App 后自动重试（现在要用户再点一次下载）。

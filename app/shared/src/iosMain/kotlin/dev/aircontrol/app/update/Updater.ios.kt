@@ -32,6 +32,10 @@ internal fun openAppSettings() {
     )
 }
 
+actual fun canInstallApk(): Boolean = false
+
+actual fun openUnknownSourcesSettings() = Unit
+
 /** iOS 不允许应用内安装 APK；返回 FAILED，调用方回退到 `openUrl`（App Store / 下载页）。 */
 actual suspend fun installApkFromUrl(
     url: String,

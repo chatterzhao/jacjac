@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import dev.aircontrol.app.notify.AirAndroidContext
 import kotlinx.coroutines.Dispatchers
@@ -163,4 +164,24 @@ private fun signerDigest(context: android.content.Context, packageNameOrPath: St
         val d = java.security.MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
         d.joinToString("") { "%02x".format(it) }
     }.getOrNull()
+}
+
+
+/** Android 8+ 的"未知应用"开关；低版本没有这个概念，视为允许。 */
+actual fun canInstallApk(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+    val context = AirAndroidContext.require() ?: return false
+    return runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+}
+
+actual fun openUnknownSourcesSettings() {
+    val context = AirAndroidContext.require() ?: return
+    runCatching {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
 }
