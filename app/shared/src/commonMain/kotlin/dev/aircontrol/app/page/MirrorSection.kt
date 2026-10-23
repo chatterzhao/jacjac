@@ -466,7 +466,16 @@ internal fun ConsoleCtx.mirror() {
                 connHistory.toList()
             }
             val edited = editingEntryKey.isNotEmpty()
-            persist(withConnection(base, fresh, nowMs()))
+            // ⚠️⚠️ **落库时要把设备令牌一起带上** ✗✓（2026-10-23 实测抓到的）
+            //
+            // 顺序问题：`Paired`（令牌落盘）**可能早于**"connected 变真、这里才 persist"。
+            // 而 `onTokenSaved` 那次 `syncHistoryTokens()` 跑的时候，这条历史**还不存在**。
+            // ⇒ 结果：历史里躺着一条 `deviceToken` 为空的记录 ⇒ 界面永远写
+            //   「连接码已失效，请修改后连接」—— 而实际上刚才已经配对成功、终端都通了。
+            //   （复现：连上 → kill -9 daemon → 历史行立刻变成"码已失效"。）
+            // ⇒ 成功这一刻直接从磁盘取一次令牌，跟记录一起写。
+            val token = loadDeviceToken(fresh.key)
+            persist(withConnection(base, fresh.copy(deviceToken = token), nowMs()))
             editingEntryKey = ""
             pendingSave = null
             newConnOpen = false          // 成功了才关

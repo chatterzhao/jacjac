@@ -69,8 +69,29 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * WebSocket 握手超时：**必须翻译成普通异常**，不能把 `TimeoutCancellationException`
+ * 原样抛给 `supervise()`。
+ *
+ * 原因：`TimeoutCancellationException` 是 `CancellationException` 的子类，而
+ * `supervise()` 里有一条 `catch (e: CancellationException) { throw e }`（真取消要往上抛）。
+ * 不翻译的话，**一次握手超时会被当成"协程被取消"** ⇒ 整个重连循环直接退出
+ * ⇒ 界面永远停在「重连中（第 N 次 · 已试 X 秒）」，即使 Server服务端重新起来也没人再试。
+ *
+ * 独立出来是为了能单测：真起一个永不完成的 block，断言抛的是 HandshakeTimeoutException。
+ */
+internal class HandshakeTimeoutException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+internal suspend fun <T> withHandshakeTimeout(ms: Long, block: suspend () -> T): T =
+    try {
+        withTimeout(ms) { block() }
+    } catch (e: TimeoutCancellationException) {
+        throw HandshakeTimeoutException("连接超时（${ms}ms 内没建立 WebSocket）", e)
+    }
 
 /** 会话状态；断线按 protocol.md 第 4 节自动重连，认证失败是永久错误。 */
 enum class SessionState { CONNECTING, READY, RECONNECTING, CLOSED }
@@ -644,7 +665,22 @@ class AirSession(
         client = http
         // 带了指纹就走 wss（并且只认那张证书）；没带就还是明文 ws（老地址不能连不上）
         val scheme = if (fp.isNotBlank()) "wss" else "ws"
-        val s = withTimeout(HANDSHAKE_TIMEOUT_MS) { http.webSocketSession("$scheme://$host:$port/ws") }
+        // ⚠️⚠️ **握手超时必须转成普通异常** ✗✓（2026-10-23 实测抓到的重连死锁）
+        //
+        // `withTimeout` 抛的是 `TimeoutCancellationException` —— 它是 `CancellationException`
+        // 的子类。而 `supervise()` 里有一条 `catch (e: CancellationException) { throw e }`
+        // （那条本身是对的：真取消要往上抛）⇒ **握手超时被当成"协程被取消"**
+        // ⇒ **整个重连循环直接退出** ✗✓。
+        //
+        // 现场：连上 → kill -9 Server服务端 → 第一次重连 10 秒握手超时 → 循环死
+        // ⇒ 界面永远停在「重连中（第 N 次 · 已试 16 秒）」；即使 Server服务端重新起来，
+        //   也**再也没有人来试** ✗（但终端/屏幕两条通道有自己的重连，仍在 Ping，
+        //   于是出现"通道活着、界面说重连中"的假象）。
+        // ⇒ 在 `open()` 这一层就把超时翻译成普通异常（HandshakeTimeoutException），让 `supervise()` 的
+        //   `catch (e: Exception)` 接住并继续下一次 ✓。
+        val s = withHandshakeTimeout(HANDSHAKE_TIMEOUT_MS) {
+            http.webSocketSession("$scheme://$host:$port/ws")
+        }
         ws = s
         val outcome = CompletableDeferred<Unit>()
         authOutcome = outcome
@@ -714,6 +750,20 @@ class AirSession(
         startHeartbeat(gen, s)
     }
 
+    /**
+     * 回调 UI 时**不许让 UI 的异常打死重连循环** ✗✓（2026-10-23）。
+     *
+     * `notifyState` 最终会走平台回调（Android 上 `postToKuikly` 是直接跑）。
+     * 真机上见过 `Callback function must create on context thread` 这类校验失败；
+     * 如果它抛出来，`supervise()` 的 catch 只能接业务异常，循环会**静默退出** ——
+     * 表现就是界面永远停在「重连中（第 N 次）」，而终端/屏幕两条通道还在 Ping。
+     * ⇒ 通知失败只记日志，重连照常继续。
+     */
+    private fun notifyStateSafely(state: SessionState, detail: String) {
+        runCatching { notifyState(state, detail) }
+            .onFailure { println("[session] ⚠️ 通知 UI 失败（$state）：${it::class.simpleName}: ${it.message}") }
+    }
+
     private suspend fun supervise() {
         var attempt = 0
         while (!terminatedFlag.load()) {
@@ -730,7 +780,7 @@ class AirSession(
             // 不是"每次重试都重置"✗（那样"试了多久"永远是 0 ✓）。
             if (attempt == 1) retrySinceMs = nowMillis()
             if (attempt > maxReconnectAttempts) {
-                notifyState(SessionState.CLOSED, "重连失败（$attempt 次）：$reason")
+                notifyStateSafely(SessionState.CLOSED, "重连失败（$attempt 次）：$reason")
                 return
             }
             // ⚠️ **把断开原因带上** ✗✓（2026-09-30 加 ✓）—— 两重价值 ✓：
@@ -742,7 +792,8 @@ class AirSession(
             //   "第 N 次"只说明频率 ✓，"已经试了 X 分 Y 秒"才说明**这件事有多严重** ✓。
             // （参考实现里那个 30 秒的"判死"就是这个意思：**有终点，用户才知道该怎么办** ✓。）
             val triedText = retryElapsedText(nowMillis(), retrySinceMs)
-            notifyState(
+            println("[session] 重连尝试 #$attempt（已试 $triedText）：$reason")
+            notifyStateSafely(
                 SessionState.RECONNECTING,
                 "连接断开（$reason），重连中（第 $attempt 次 · 已试 $triedText）…",
             )
@@ -751,20 +802,22 @@ class AirSession(
 
             try {
                 open()
+                println("[session] 重连 open() 返回（attempt #$attempt）")
                 attempt = 0
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                println("[session] 重连失败 #$attempt：${e::class.simpleName}: ${e.message}")
                 if (terminatedFlag.load()) return
                 // 证书不对：**重试一万次也不会变对**，而且它意味着"对面可能不是同一台机器"。
                 // 一直显示"重连中"会让用户以为只是网络不好 —— 那是最糟的结果：
                 // 一个安全事件被当成网络抖动。
                 if (PinGuard.takeMismatch() != null) {
-                    notifyState(SessionState.CLOSED, CERT_CHANGED_MESSAGE)
+                    notifyStateSafely(SessionState.CLOSED, CERT_CHANGED_MESSAGE)
                     return
                 }
                 // 其余失败原来**被吞了**，界面只有"重连中（第 N 次）"，永远不知道原因
-                notifyState(
+                notifyStateSafely(
                     SessionState.RECONNECTING,
                     run {
                         // ⚠️ **三处写重试状态的地方都要带上"已试多久"** ✗✓（见 `retryElapsedText` ✓）——

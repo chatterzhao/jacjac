@@ -273,3 +273,54 @@
 - 模拟器注入广播 → 列表出现「valid Mac / 127.0.0.1:18443 · 加密」→「用这台」→ 表单填入 18443 + 完整指纹，按钮变成「还差：连接码还没填」。
 
 详见 [discovery.md](discovery.md)。
+
+### 7.8 断线重连：三个“看起来在重连、其实已经死了”的根
+
+这一节是 2026-10-23 实测（模拟器 + 真 daemon，kill -9 模拟崩溃）挖出来的。
+
+#### ① 配对成功后历史里没有令牌 → 行上永远写「连接码已失效」
+
+- 现场：连上、终端已通 → kill -9 daemon → 历史行立刻变成「连接码已失效，请修改后连接」。
+- 根：`Paired`（令牌落盘）**可能早于** `connected` 变真、`pendingSave` 才落库的那一刻；
+  而 `onTokenSaved` 里那次 `syncHistoryTokens()` 跑的时候，这条历史还不存在。
+  ⇒ 历史记录 `deviceToken` 为空。
+- 修：成功落库时 `loadDeviceToken(fresh.key)` 一并写进 `ConnEntry`（`MirrorSection.kt`）。
+- 验证：修前截图行写「连接码已失效」；修后同一操作行写「重连中（第 2 次 · 已试 2 秒）」。
+
+#### ② `Paired` 只清了“等同意”，没清 `lastAuthError` → 服务端死了还让人去点同意
+
+- 现场：daemon 已 kill，弹窗仍是「连接失败 / 没有点同意连接」。
+- 根：首次配对时客户端开了两条 WS，一条被 `E_NOT_TRUSTED` 拒、另一条被批准；
+  `Paired` 清了 `awaitingApprovalHint`，但 `lastAuthError` 留着。
+- 修：`Paired` 是“这台设备已被授权”的权威信号，同时 `lastAuthError = ""`（`DeviceSession.kt`）。
+- 验证：修后 kill daemon，弹窗是「正在连接」＋行「重连中」，不再指向“点同意”。
+
+#### ③ 握手超时被当成“协程取消” → 整个重连循环静默退出
+
+- 现场：kill daemon 后，行停在「重连中（第 N 次 · 已试 16 秒）」不动；
+  daemon 重新起来也不重连；但终端/屏幕通道还在 Ping（它们有自己的重连）。
+- 根：`open()` 的 `withTimeout(HANDSHAKE_TIMEOUT_MS)` 抛 `TimeoutCancellationException`，
+  它是 `CancellationException` 的子类；`supervise()` 有一条
+  `catch (e: CancellationException) { throw e }`（真取消要往上抛）
+  ⇒ **一次握手超时 = 循环退出**。
+- 修：`withHandshakeTimeout()` 把超时翻译成 `HandshakeTimeoutException`（普通 `Exception`），
+  让 `supervise()` 的 `catch (e: Exception)` 接住并继续下一轮。
+- 验证：`HandshakeTimeoutTest`（androidUnitTest）真起一个永不完成的 block，
+  断言抛 `HandshakeTimeoutException` 且消息带毫秒；Android 构建 + iOS
+  `compileKotlinIosSimulatorArm64` 都过。
+
+#### ④ 通知 UI 的异常也不能打死重连循环
+
+- `notifyState` 最终走平台回调；真机日志里出现过
+  `Callback function must create on context thread` / `observable must access on context thread`。
+  如果它抛出来，`supervise()` 只能接业务异常 ⇒ 循环同样会退出。
+- 修：`notifyStateSafely()` 包住重连路径上的状态通知，失败只记日志，重连继续。
+
+#### 还没收口的
+
+- **端到端“kill → 重启 → 自动重连成功”没有拿到一次干净的截图证据**：
+  本轮测试里 daemon 重启本身有 10–20 秒的启动/屏幕自检窗口，几次都撞在
+  “端口还没 LISTEN”上；修完 ③ 后循环已能继续尝试（行从第 4 次走到第 7 次），
+  但测试时序没等到一次成功重连。**下一轮必须补这一张图**，不能拿“代码看起来对”当结论。
+- 重连中如果已有一次失败诊断，弹窗会显示「连接失败 / 重试」而行仍写「重连中」——
+  两者语义打架；下一轮要把“自动重试中”和“已放弃”分开。
