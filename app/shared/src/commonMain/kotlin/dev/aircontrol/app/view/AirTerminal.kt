@@ -47,6 +47,20 @@ class AirTerminalView : DeclarativeBaseView<AirTerminalAttr, AirTerminalEvent>()
     }
 
     /**
+     * 收走终端的输入法焦点（不是"发一个键"）。
+     *
+     * 为什么需要：切到「屏幕」后点屏幕输入框，Android 的 IME 仍连着终端
+     * （终端 View 之前 `requestFocus()` 过）⇒ 打进去的字全进了终端，屏幕输入框的
+     * `textDidChange` 一次都没触发。切屏幕时先把终端焦点/输入法收走，
+     * 用户再点屏幕输入框才会真正聚焦到那个 Input。
+     */
+    fun hideKeyboard() {
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("hideKeyboard", "{}")
+        }
+    }
+
+    /**
      * 让远端进入「历史/翻页」模式 ✓（2026-09-26 加 ✓）。
      *
      * ⚠️ 为什么需要它 ✗✓：终端跑在 **tmux** 里时，**tmux Client客户端必然占用外层终端的备用屏** ✓，

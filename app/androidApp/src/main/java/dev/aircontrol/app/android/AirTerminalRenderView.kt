@@ -197,6 +197,13 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
                 imm?.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
                 null
             }
+            "hideKeyboard" -> {
+                clearFocus()
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
+                    as? android.view.inputmethod.InputMethodManager
+                imm?.hideSoftInputFromWindow(windowToken, 0)
+                null
+            }
             else -> super.call(method, params, callback)
         }
 
