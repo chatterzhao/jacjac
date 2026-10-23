@@ -9,7 +9,7 @@ buildscript {
     }
     dependencies {
         // Kuikly 插件不在 plugin portal，走 buildscript classpath
-        classpath("com.tencent.kuikly-open:core-gradle-plugin:2.28.0-2.1.21")
+        classpath("com.tencent.kuikly-open:core-gradle-plugin:2.29.2-2.1.21")
     }
 }
 
@@ -22,7 +22,7 @@ plugins {
 
 apply(plugin = "com.tencent.kuikly-open.kuikly")
 
-val kuiklyVersion = "2.28.0-2.1.21"
+val kuiklyVersion = "2.29.2-2.1.21"
 
 kotlin {
     androidTarget()

@@ -61,7 +61,7 @@ android {
 dependencies {
     implementation(project(":shared"))
     implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("com.tencent.kuikly-open:core-render-android:2.28.0-2.1.21")
+    implementation("com.tencent.kuikly-open:core-render-android:2.29.2-2.1.21")
     // 终端控件自持 WebSocket，连 daemon 的 /term
     // 同 shared：3.2.3 是 Kotlin 2.1.21 能读的最新 Ktor 线（3.3+ 要 Kotlin 2.2.21）
     implementation("io.ktor:ktor-client-core:3.2.3")

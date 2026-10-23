@@ -89,3 +89,16 @@ bash scripts/check-deps-security.sh
 2. **AGP + compileSdk 35/36**：为了 Android 15/16 的行为与 Play 要求，单独一轮升级并跑全量。
 3. **iOS Ktor 3.2.3 链接验证**：`:shared:compileKotlinIosSimulatorArm64` 已过 ✓；还差 `linkDebugFrameworkIosSimulatorArm64` + 模拟器安装。
 4. **DaemonE2ETest 那条偶发**：已有记录，继续观察；如果再稳定复现，就按 `known-test-reds.md` 的办法查「相互干扰」。
+
+## 9. Kuikly 2.28.0 → 2.29.2-2.1.21（2026-10-23）
+
+- 同步升 `app/shared/build.gradle.kts` 的 gradle plugin / `kuiklyVersion`，
+  以及 `app/androidApp/build.gradle.kts` 的 `core-render-android`。
+- 仍是 `-2.1.21` 后缀（绑定 Kotlin 2.1.21），没有被迫升 Kotlin。
+- 验证：
+  - `:androidApp:assembleDebug`、`:shared:testDebugUnitTest`、
+    `:shared:compileKotlinIosSimulatorArm64` 全过；
+  - 模拟器截图回归：首启三步骤、设置页、连接后终端、屏幕视图（自动上下布局 + 屏幕键条）
+    都正常；屏幕帧能收到（不是黑屏）。
+- 未做：iOS 模拟器运行（本机 CoreSimulator 1171.7.0 低于 Xcode 要求的 1174.9.2，
+  跑不起模拟器；属于机器环境，不是代码）。
