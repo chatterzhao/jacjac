@@ -31,14 +31,18 @@ internal fun ConsoleCtx.useScreenCursor(on: Boolean) {
     screenCursor = on
     saveFlag(FLAG_SCREEN_CURSOR, on)
     screenRef?.view?.setInputMode(on)
-    status = if (on) "光标模式：拖动 = 移动光标 · 点一下 = 在光标处点击 ✓" else "触摸模式：点哪点哪 ✓"
+    status = if (on) "光标模式：拖动 = 移动光标 · 点一下 = 在光标处点击" else "触摸模式：点哪点哪"
 }
 
-internal fun ConsoleCtx.startNewConnection() {
+internal fun ConsoleCtx.startNewConnection(mode: String? = null) {
     // 第一次配（没有任何历史）→ **默认走扫码**：
     // 它对新人最省事，也最不容易出错（不用抄地址、不用跟 3 分钟赛跑）。
     // 老用户则沿用上次用的方式——他已经有自己的习惯了。
-    if (connHistory.isEmpty()) connectMode = MODE_QR
+    //
+    // `mode` 只给"首启里点的是哪一个"用：首启已经写了「扫码连接 / 手动连接」两件事，
+    // 点手动却落在扫码页上，等于骗了用户一次（2026-10-23 实测）。
+    if (mode != null) connectMode = mode
+    else if (connHistory.isEmpty()) connectMode = MODE_QR
     editingEntryKey = ""
     // ⚠️ **必须把表单清空** —— 原来只清了 editingEntryKey，而 host/port/pin/**fp**
     // 都还留着上一条记录的值。

@@ -20,8 +20,8 @@ fun connectErrorText(code: String, rawMessage: String): String = when (code) {
     // ⭐ 用户点名要的那句：说清"在等谁 + 去哪儿点/按" ✓（两种环境各给一条动作 ✓）
     "E_NOT_TRUSTED" ->
         "正在等那台电脑确认 —— 有桌面就点它弹窗里的「同意」；" +
-            "无桌面（Linux 等）就在那台机的终端里按 y 回车 ✓"
-    "E_THROTTLED" -> "试得太频繁了，等一会儿再连 ✓"
-    "E_AUTH" -> rawMessage.ifBlank { "连接码不对或已失效 ✓" }
+            "无桌面（Linux 等）就在那台机的终端里按 y 回车"
+    "E_THROTTLED" -> "试得太频繁了，等一会儿再连"
+    "E_AUTH" -> rawMessage.ifBlank { "连接码不对或已失效" }
     else -> rawMessage.ifBlank { "连接失败（$code）" }
 }

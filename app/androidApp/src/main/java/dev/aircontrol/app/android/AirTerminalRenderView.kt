@@ -344,7 +344,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
         previouslyFocusedRect: android.graphics.Rect?,
     ) {
         super.onFocusChanged(focused, direction, previouslyFocusedRect)
-        if (focused) notifyStatus("键盘输入 → 终端 ✓")
+        if (focused) notifyStatus("键盘输入 → 终端")
     }
 
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {

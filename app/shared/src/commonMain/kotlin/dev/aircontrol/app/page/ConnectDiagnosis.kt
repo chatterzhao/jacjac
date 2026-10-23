@@ -136,7 +136,7 @@ internal fun diagnoseConnect(
             ConnectDiagnosis(
                 ConnectFault.PORT_OCCUPIED,
                 title = "那个端口上是别的东西",
-                meaning = "$where 这台机器在、网络也通 ✓，连也连上了 ✓ —— " +
+                meaning = "$where 这台机器在、网络也通，连也连上了 —— " +
                     "但对面不是 Server服务端（握不上手）。多半是端口填成了别的程序。",
                 steps = listOf(
                     "核对端口：Server服务端启动时会打印它实际用的端口。",
@@ -182,7 +182,7 @@ internal fun diagnoseConnect(
             ConnectDiagnosis(
                 ConnectFault.BAD_PIN,
                 title = "连接码不对",
-                meaning = "网络是通的、Server服务端也在 ✓ —— 它只是不认这个码（或者这个码已经用过了）。",
+                meaning = "网络是通的、Server服务端也在 —— 它只是不认这个码（或者这个码已经用过了）。",
                 steps = listOf(
                     "去 $where 上抄最新那串码。",
                     "临时码只能用一次、约 3 分钟就换；换完那串才是有效的。",
@@ -198,8 +198,8 @@ internal fun diagnoseConnect(
                 ConnectDiagnosis(
                     ConnectFault.SERVER_DOWN,
                     title = "Server服务端没在跑",
-                    meaning = "$where 这台机器在、网络也通 ✓，而这个地址端口你以前连成功过 ✓ " +
-                        "⇒ 端口没错 ⇒ 是那台电脑上的 Server服务端停了。",
+                    meaning = "$where 这台机器在、网络也通，而这个地址端口你以前连成功过" +
+                        " ⇒ 端口没错 ⇒ 是那台电脑上的 Server服务端停了。",
                     steps = listOf(
                         "去 $where 上把 Server服务端重新启动起来。",
                         "如果是开机自启的，检查它是不是崩过（看它的日志）。",
@@ -211,7 +211,7 @@ internal fun diagnoseConnect(
                 ConnectDiagnosis(
                     ConnectFault.SERVER_DOWN,
                     title = "端口上没人在听",
-                    meaning = "$where 这台机器在、网络也通 ✓ —— 但那个端口上没有程序。" +
+                    meaning = "$where 这台机器在、网络也通 —— 但那个端口上没有程序。" +
                         "两件事之一：Server服务端没在跑，或者端口填错了。",
                     steps = listOf(
                         "先看那台电脑上 Server服务端启动着吗、窗口还开着吗？",
@@ -267,7 +267,7 @@ internal fun diagnoseConnect(
                 steps = listOf(
                     "去 $where 上抄一串新的连接码（旧的已经不作数了）。",
                     "在手机这边按「修改」，把这串新码填进去。",
-                    "再按「连接并保存」—— 如果那边弹「同意连接」，点一下。",
+                    "再按「连接并保存」 —— 如果那边弹「同意连接」，点一下。",
                 ),
             )
 
@@ -319,9 +319,9 @@ internal fun diagnoseConnect(
                 ConnectDiagnosis(
                     ConnectFault.SERVER_DOWN,
                     title = "Server服务端没在跑",
-                    meaning = "$where 一直没有回音 ✓，而这个地址端口你以前连成功过 ✓ " +
-                        "⇒ 地址端口都是对的 ⇒ 是那台电脑上的 Server服务端停了。" +
-                        "（没在跑的时候，有的转发层不会明确拒你，就表现成「等不到回应」✓。）",
+                    meaning = "$where 一直没有回音，而这个地址端口你以前连成功过" +
+                        " ⇒ 地址端口都是对的 ⇒ 是那台电脑上的 Server服务端停了。" +
+                        "（没在跑的时候，有的转发层不会明确拒你，就表现成「等不到回应」。）",
                     steps = listOf(
                         "去 $where 那台电脑上，把 Server服务端重新启动起来。",
                         "它是开机自启的吗？是的话看它是不是崩过（翻它的日志）。",
@@ -333,10 +333,10 @@ internal fun diagnoseConnect(
                     ConnectFault.HOST_WRONG,
                     title = "连不上那台机器",
                     meaning = "$where 一直没有回音。" +
-                        "和「端口上没人在听」不一样 —— 那个是「机器回了、端口没人」✓，" +
-                        "这个是连机器都没够着 ✗。",
+                        "和「端口上没人在听」不一样 —— 那个是「机器回了、端口没人」，" +
+                        "这个是连机器都没够着。",
                     steps = listOf(
-                        "那台电脑上，Server服务端在跑吗？（这是最常见的一种 ✓）",
+                        "那台电脑上，Server服务端在跑吗？（这是最常见的一种）",
                         "手机和电脑在同一个 Wi-Fi 吗？（手机用流量就连不上局域网地址。）",
                         "地址「$host」对吗？在那台电脑上执行 ipconfig getifaddr en0（macOS）看它自己的地址。",
                         "端口「$port」对吗？那台电脑的防火墙有没有拦？",

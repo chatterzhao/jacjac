@@ -55,7 +55,7 @@ import javax.swing.WindowConstants
     internal fun AdminWindow.pullCodeState(port: Int?) {
         if (port == null) {
             SwingUtilities.invokeLater {
-                lastHint = "（服务没在跑 —— 起来后这里会显示 ✓）"
+                lastHint = "（服务没在跑 —— 起来后这里会显示）"
                 renderCard(null)
             }
             return
@@ -72,8 +72,8 @@ import javax.swing.WindowConstants
                             // 界面上出现过一句「读连接码失败：Read timed out」✓ ——
                             // 用户既不知道发生了什么、也不知道该做什么 ✓）。
                             // 按"发生了什么 → 会怎样 → 怎么办"写 ✓（不出现异常原文 ✓）。
-                            lastHint = "和服务的连接超时了 —— 窗口每 2 秒会自己重试 ✓；" +
-                                "要是它一直这样，用下面的「重启Server服务端」✓"
+                            lastHint = "和服务的连接超时了 —— 窗口每 2 秒会自己重试；" +
+                                "要是它一直这样，用下面的「重启Server服务端」"
                             renderCard(record?.port)
                         }
                 }
@@ -86,7 +86,7 @@ import javax.swing.WindowConstants
     internal fun AdminWindow.pushCode(action: String, mode: String?) {
         val rec = record ?: return
         if (!answers) {
-            lastHint = "服务还没应答 —— 等一下再试 ✓"
+            lastHint = "服务还没应答 —— 等一下再试"
             renderCard(rec.port)
             return
         }

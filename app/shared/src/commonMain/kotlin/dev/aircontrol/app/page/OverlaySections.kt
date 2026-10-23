@@ -303,7 +303,13 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
     // ⇒ 用户在电脑上看到框都弹出来了、手机上**整个弹窗都不画** ✗✓
     //（他的原话：「server 弹窗但是 client 没有对应」✓）。
     // ⇒ 改成问那份唯一的判据 ✓（`connectView` ✓）：**该显示哪一幕，由它说了算** ✓。
-    vif({ ctx.connectViewNow.kind != ConnectView.Kind.HIDDEN }) {
+    // ⚠️ **连上之后要把整块收掉** ✗✓（2026-10-23 实测 ✓，不是只换内层文案 ✓）：
+    //
+    // 只让 `connectView` 返回 READY（外层 vif 仍为真）时，原生视图层会留下
+    // **一块 300×48 的卡片底色**在终端中央（截图实测；灰底、无字、无按钮）✓。
+    // 那是内层内容被换掉、卡片背景没跟着走 ✓ —— 用户看到的就是"屏幕上有个空框" ✗。
+    // ⇒ 外层判据加上 `!ctx.connected`：连上即整块移除 ✓（进度已经在顶栏说完了 ✓）。
+    vif({ ctx.connectViewNow.kind != ConnectView.Kind.HIDDEN && !ctx.connected }) {
         View {
             attr {
                 absolutePosition(0f, 0f)

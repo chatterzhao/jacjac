@@ -35,7 +35,7 @@ import javax.swing.WindowConstants
         cardPanel.removeAll()
         val text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
         if (text == null) {
-            cardPanel.add(JLabel("（还没有连接卡 —— 服务启动后会写一份到 ${ConnectCardFile.FILE_NAME} ✓）"))
+            cardPanel.add(JLabel("（还没有连接卡 —— 服务启动后会写一份到 ${ConnectCardFile.FILE_NAME}）"))
             cardPanel.revalidate(); cardPanel.repaint(); return
         }
         val card = ConnectCardFile.parse(text)
@@ -170,7 +170,7 @@ import javax.swing.WindowConstants
                         // **贴在左边会让人以为"旁边还要放点什么"** ✗。
                         alignmentX = java.awt.Component.CENTER_ALIGNMENT
                         horizontalAlignment = javax.swing.SwingConstants.CENTER
-                        toolTipText = "手机扫码即连 ✓（扫不动就去「连接串」页复制 ✓）"
+                        toolTipText = "手机扫码即连（扫不动就去「连接串」页复制）"
                     },
                 )
                 qrPage.add(JPanel().apply { preferredSize = java.awt.Dimension(1, 10); isOpaque = false })
@@ -191,8 +191,8 @@ import javax.swing.WindowConstants
                 qrPage.add(
                     JLabel(
                         "<html><body style='width:300px;text-align:center'>" +
-                            "用手机上的 <b>AirControl Client客户端</b>，<br>" +
-                            "点 <b>「扫码连接」</b> 扫这张码 ✓" +
+                            "用手机上的 <b>Client客户端</b>，<br>" +
+                            "点 <b>「扫码连接」</b> 扫这张码" +
                             "</body></html>",
                     ).apply {
                         alignmentX = java.awt.Component.CENTER_ALIGNMENT
@@ -202,10 +202,10 @@ import javax.swing.WindowConstants
                     },
                 )
             } else {
-                qrPage.add(JLabel("（二维码画不出来 —— 去「连接串」页复制 ✓）").apply { foreground = Color.GRAY })
+                qrPage.add(JLabel("（二维码画不出来 —— 去「连接串」页复制）").apply { foreground = Color.GRAY })
             }
         } else {
-            qrPage.add(JLabel("（还没拿到连接串 —— Server服务端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
+            qrPage.add(JLabel("（还没拿到连接串 —— Server服务端写卡片时会给）").apply { foreground = Color.GRAY })
         }
 
         // 页三：连接串 ✓（给"扫不动 / 想贴进聊天工具"的人 ✓）
@@ -229,7 +229,7 @@ import javax.swing.WindowConstants
                 },
             )
         } else {
-            uriPage.add(JLabel("（还没拿到连接串 —— Server服务端写卡片时会给 ✓）").apply { foreground = Color.GRAY })
+            uriPage.add(JLabel("（还没拿到连接串 —— Server服务端写卡片时会给）").apply { foreground = Color.GRAY })
         }
 
         tabs.addTab("二维码", qrPage)

@@ -136,7 +136,7 @@ internal class SessionPanel(
             isOpaque = false
             add(
                 JButton("＋ 新建会话").apply {
-                    toolTipText = "开一个新的 tmux 会话（Server服务端只负责建，不占它的画面 ✓）"
+                    toolTipText = "开一个新的 tmux 会话（Server服务端只负责建，不占它的画面）"
                     addActionListener { createSession() }
                 },
             )
@@ -164,7 +164,7 @@ internal class SessionPanel(
     fun refresh(onlyOwnedBy: String? = null) {
         list.removeAll()
         if (!tmux.available) {
-            list.add(hint("（这台机器上没有 tmux —— 装一个才能管会话 ✓；终端本身仍可用 ✓）"))
+            list.add(hint("（这台机器上没有 tmux —— 装一个才能管会话；终端本身仍可用）"))
         } else {
             val live = runCatching { tmux.listSessions() }.getOrDefault(emptyList())
             val archive = runCatching { registry.all() }.getOrDefault(emptyList())
@@ -182,9 +182,9 @@ internal class SessionPanel(
                 list.add(
                     hint(
                         if (onlyOwnedBy != null) {
-                            "（这台设备名下还没有会话 —— 它在手机上点「新建会话」就会出现在这里 ✓）"
+                            "（这台设备名下还没有会话 —— 它在手机上点「新建会话」就会出现在这里）"
                         } else {
-                            "（还没有会话 —— 点下面「＋ 新建会话」开一个 ✓）"
+                            "（还没有会话 —— 点下面「＋ 新建会话」开一个）"
                         },
                     ),
                 )
@@ -220,7 +220,7 @@ internal class SessionPanel(
             isOpaque = false
             add(JLabel(if (info.running) "●" else "○").apply {
                 foreground = if (info.running) Color(0x2E, 0x7D, 0x32) else Color.GRAY
-                toolTipText = if (info.running) "会话还活着 ✓" else "会话已经不在了 —— 可以按档案重开 ✓"
+                toolTipText = if (info.running) "会话还活着" else "会话已经不在了 —— 可以按档案重开"
             })
             add(JLabel(info.name).apply { font = font.deriveFont(Font.BOLD) })
             add(JLabel(if (info.running) "${info.windows} 个窗口" else "已结束").apply {
@@ -242,16 +242,16 @@ internal class SessionPanel(
             isOpaque = false
             if (info.running) {
                 add(JButton("进去").apply {
-                    toolTipText = "在系统终端里 attach 到这个会话 ✓（Server服务端本身不画终端 ✓）"
+                    toolTipText = "在系统终端里 attach 到这个会话（Server服务端本身不画终端）"
                     addActionListener { enter(info.name) }
                 })
                 add(JButton("结束").apply {
-                    toolTipText = "结束这个会话 —— 会先问一句 ✓"
+                    toolTipText = "结束这个会话 —— 会先问一句"
                     addActionListener { killSession(info.name) }
                 })
             } else if (info.reopenable) {
                 add(JButton("重开").apply {
-                    toolTipText = "按档案把它重新开起来 ✓（回到原来的目录 ✓）"
+                    toolTipText = "按档案把它重新开起来（回到原来的目录）"
                     addActionListener { reopen(info) }
                 })
             }
@@ -271,7 +271,7 @@ internal class SessionPanel(
         val name = runCatching { tmux.createSession(name = null) }.getOrNull()
         if (name == null) {
             Dialogs.message(
-                component, "没能建出新会话 ✗\n\n（tmux 不可用，或者 `new-session` 失败了 ✓）",
+                component, "没能建出新会话\n\n（tmux 不可用，或者 `new-session` 失败了）",
                 "新建会话", JOptionPane.WARNING_MESSAGE,
             )
         } else {
@@ -284,7 +284,7 @@ internal class SessionPanel(
         val name = runCatching { tmux.createSession(info.name) }.getOrNull()
         if (name == null) {
             Dialogs.message(
-                component, "没能重开会话「${info.name}」✗", "重开会话", JOptionPane.WARNING_MESSAGE,
+                component, "没能重开会话「${info.name}」", "重开会话", JOptionPane.WARNING_MESSAGE,
             )
         }
         refresh(); onChanged()
@@ -300,7 +300,7 @@ internal class SessionPanel(
         val options = arrayOf("结束它", "取消")
         val choice = JOptionPane.showOptionDialog(
             component,
-            "结束会话「$name」？\n\n里面正在跑的活儿会一起停掉 ✓（这一步不能撤销 ✓）",
+            "结束会话「$name」？\n\n里面正在跑的活儿会一起停掉（这一步不能撤销）",
             "结束终端会话",
             JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1],
         )
@@ -317,7 +317,7 @@ internal class SessionPanel(
             println("[admin] 结束了终端会话「$name」✓")
         } else {
             Dialogs.message(
-                component, "没能结束「$name」✗（它可能本来就不在了 ✓）", "结束会话", JOptionPane.WARNING_MESSAGE,
+                component, "没能结束「$name」（它可能本来就不在了）", "结束会话", JOptionPane.WARNING_MESSAGE,
             )
         }
         refresh(); onChanged()
@@ -334,8 +334,8 @@ internal class SessionPanel(
         if (!os.contains("mac")) {
             Dialogs.message(
                 component,
-                "这个平台还没有「在系统终端里打开」的实现 ✗\n\n" +
-                    "你可以自己跑一句 ✓：\n    tmux attach -t $name",
+                "这个平台还没有「在系统终端里打开」的实现\n\n" +
+                    "你可以自己跑一句：\n tmux attach -t $name",
                 "进去", JOptionPane.INFORMATION_MESSAGE,
             )
             return
@@ -354,7 +354,7 @@ internal class SessionPanel(
         }.getOrDefault(false)
         if (!ok) {
             Dialogs.message(
-                component, "没能打开系统终端 ✗\n\n你可以自己跑一句 ✓：\n    tmux attach -t $name",
+                component, "没能打开系统终端\n\n你可以自己跑一句：\n tmux attach -t $name",
                 "进去", JOptionPane.WARNING_MESSAGE,
             )
         }

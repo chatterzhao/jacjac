@@ -206,7 +206,7 @@ internal fun ConsoleCtx.mirror() {
             device.awaitingApprovalHint
         // 有过"在等同意"、而**服务端已经不在了** ⇒ 说清是哪一种处境 ✓
         //（不是把话撤掉 ✗ —— 撤掉用户会以为"没事了" ✓）
-        device.awaitingApprovalHint.isNotEmpty() -> "服务端断线了"
+        device.awaitingApprovalHint.isNotEmpty() -> "Server服务端断线了"
         // ⭐ Server服务端明确说"码不对 / 不认这个设备"时**不许再说"重连中"** ✗ ——
         //   那会让用户以为"再等等就好了"，而实际是必须有新码才行（实测 2026-09-28：
         //   弹窗已经说"连接失败"，顶栏还在"重连中…"，两处自相矛盾）。

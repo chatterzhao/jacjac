@@ -97,11 +97,11 @@ class DevicePanel(private val home: Path) {
             //   （⚠️ 这一段随【事实】改 ✗ —— 见下面那条注释 ✓）
             //   （⚠️ 这一段随【事实】改 ✗ —— 见下面那条注释 ✓）
             head.text = "  " + DeviceList.summary(rows) +
-                "　（展开看终端；每行末尾是【这台设备建的】终端数 ✓，" +
-                "展开后【只列它自己的】✓）"
+                "　（展开看终端；每行末尾是【这台设备建的】终端数，" +
+                "展开后【只列它自己的】）"
             list.removeAll()
             if (rows.isEmpty()) {
-                list.add(JLabel("  还没有设备连过 ✓　用手机上的 Client客户端 扫码连一次就会出现在这里 ✓"))
+                list.add(JLabel(" 还没有设备连过　用手机上的 Client客户端 扫码连一次就会出现在这里"))
             } else {
                 val now = System.currentTimeMillis() / 1000
                 rows.forEach { list.add(deviceRow(it, now, ownedByDevice[it.deviceId] ?: 0)) }

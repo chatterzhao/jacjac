@@ -98,7 +98,7 @@ object TopBarNote {
         val note = if (isPlainConnected(screenNote)) "" else screenNote
         if (note.isNotBlank()) return note
         // ② 键盘归转录 —— 这句是"左边说不了"的 ✓（终端那条渲染器自己会说 ✓）
-        if (pane == "transcript") return "键盘输入 → 转录 ✓"
+        if (pane == "transcript") return "键盘输入 → 转录"
         // ③ 终端通道：只有**不是**纯"已连接 host:port"时才说 ✓（重复的收掉 ✓）
         return if (isPlainConnected(terminalStatus)) "" else terminalStatus
     }

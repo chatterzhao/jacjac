@@ -108,7 +108,7 @@ internal fun ViewContainer<*, *>.settingsMoreSection(ctx: ConsoleCtx) {
     if (drops.isEmpty()) {
         Text {
             attr {
-                text("还没有断开记录 ✓（一直连着的话这里就是空的）")
+                text("还没有断开记录（一直连着的话这里就是空的）")
                 fontSize(11f)
                 color(Ds.Color2.textFaint)
                 marginTop(4f)

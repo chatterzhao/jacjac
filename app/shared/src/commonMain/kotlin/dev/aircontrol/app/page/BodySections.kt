@@ -319,54 +319,122 @@ internal fun ViewContainer<*, *>.disconnectedPane(ctx: ConsoleCtx) {
     vif({ !ctx.connected }) {
         // ── 首次使用：给一条**能走的路**，不是一句干提示 ──
         //
-        // 没有历史 = 用户还没配过任何东西。这时候只写一句
-        // "没有连接 Server服务端"，他会**找不到设置在哪**——
-        // 对第一次打开这个应用的人来说，抽屉里那个齿轮根本不可见。
-        //
-        // 空状态的原则：**说明 + 一个直达下一步的入口**。
-        // 光说明不给出路，等于把用户扔在原地。
+        // 2026-10-23 独立评审实测：原来的空状态只有一句「去设置连接」，
+        // 用户不知道 Server服务端去哪装、装完长什么样，也不知道最省事的是扫码。
+        // 而「去设置连接」还要再点开折叠区才看得到扫码 —— 首启的门槛全堆在这里。
+        // ⇒ 空状态直接给三步 + 扫码主动作 + 手动入口 + 下载入口。
         vif({ ctx.connHistory.isEmpty() && ctx.devices.isEmpty() }) {
-            // ⚠️ 实测：这组内容原来只占屏幕顶部约 20%，下面 80% 是空的 ✗
-            // ⇒ 看起来像"页面塌了"，而不是"一张有意的欢迎屏" ✓。
-            // 修法：**竖着居中**（横向仍左对齐 —— 文案左对齐、按钮整行宽 ✓）。
-            // 不新增任何文案：目的只有一个 —— 让人连上自己的电脑 ✓。
-            View {
-                attr { flex(1f); justifyContent(FlexJustifyContent.CENTER) }
-            Text {
-                attr {
-                    text("还没有任何连接配置")
-                    fontSize(Ds.Type.body)
-                    color(Ds.Color2.textDim)
-                    marginTop(Ds.Space.xl)
-                }
-            }
-            Text {
-                attr {
-                    text("首次使用需要先连上你的Server服务端（那台跑着 AI 的电脑）。")
-                    fontSize(Ds.Type.caption)
-                    color(Ds.Color2.textFaint)
-                    marginTop(Ds.Space.xs)
-                }
-            }
-            View {
-                attr { marginTop(Ds.Space.md) }
-                // 一步到位：开设置 **并且展开「连接Server服务端」**。
-                // 只开设置不展开的话，用户还要自己找到那个折叠区再点开——
-                // 他此刻连"要有连接配置"这件事都还不知道。
-                actionButton("去设置连接 →", Ds.Color2.action) { ctx.startNewConnection() }
-            }
-            }  // ← 关掉上面那层"竖向居中"容器
+            firstRunPane(ctx)
         }
-        // 有记录但没连上时**不说"没有连接 Server服务端"**——
-        // 上面明明列着一条失败的记录，这句话跟它自相矛盾（实测截图发现）。
-        // 它只在"连记录都没有"以外的**真空状态**下出现。
-        velseif({ ctx.connHistory.isEmpty() && ctx.devices.isEmpty() }) {
+    }
+}
+
+
+/**
+ * 首启欢迎屏：**三步走完就能连上**，而不是把用户丢进设置页。
+ *
+ * 为什么单独成一个函数：这一屏的判据是「第一次打开的人知不知道下一步」，
+ * 和「未连接但有历史」是两种处境，混在一个函数里两边都不好改。
+ */
+internal fun ViewContainer<*, *>.firstRunPane(ctx: ConsoleCtx) {
+    View {
+        attr { flex(1f); justifyContent(FlexJustifyContent.CENTER) }
+
+        Text {
+            attr {
+                text("把电脑装进手机")
+                fontSize(Ds.Type.display)
+                color(Ds.Color2.text)
+            }
+        }
+        Text {
+            attr {
+                text("不是投屏。是一台能跑 AI、能开终端的电脑，装在你口袋里。")
+                fontSize(Ds.Type.body)
+                color(Ds.Color2.textDim)
+                marginTop(Ds.Space.xs)
+            }
+        }
+
+        onboardingStep("1", "在电脑上装好 Server服务端", "Windows、macOS、Linux 都有安装包。")
+        onboardingStep("2", "打开它，看屏幕上的二维码", "窗口里会显示二维码和连接码。")
+        onboardingStep("3", "用手机扫这张码", "扫到就会自动连上；以后打开直接进终端。")
+
+        View {
+            attr { marginTop(Ds.Space.lg) }
+            actionButton("扫码连接", Ds.Color2.action) { ctx.startScan() }
+        }
+        View {
+            attr { marginTop(Ds.Space.sm) }
+            actionButton("手动连接", Ds.Color2.neutralAction) { ctx.startNewConnection(MODE_IP) }
+        }
+
+        // 安装入口必须在首屏：没有它，「扫码连接」对一个还没装 Server服务端的人
+        // 就是一句没有出路的命令。放在最后，是因为它只对「还没装」的人是第一步。
+        View {
+            attr { marginTop(Ds.Space.xl); flexDirectionRow(); alignItemsCenter() }
             Text {
                 attr {
-                    text("没有连接 Server服务端")
-                    fontSize(Ds.Type.body)
+                    text("还没装 Server服务端？")
+                    fontSize(Ds.Type.caption)
                     color(Ds.Color2.textDim)
-                    marginTop(Ds.Space.lg)
+                }
+            }
+            Button {
+                attr {
+                    marginLeft(Ds.Space.xs)
+                    padding(4f)
+                    backgroundColor(Ds.Color2.transparent)
+                }
+                Text {
+                    attr {
+                        text("去下载")
+                        fontSize(Ds.Type.caption)
+                        color(Ds.Color2.link)
+                    }
+                }
+                event { click { openUrl(GITEE_PAGE) } }
+            }
+        }
+    }
+}
+
+/** 首启三步里的一个小步：左边序号，右边标题 + 一句说明。 */
+private fun ViewContainer<*, *>.onboardingStep(number: String, title: String, detail: String) {
+    View {
+        attr { flexDirectionRow(); marginTop(Ds.Space.md) }
+        View {
+            attr {
+                width(24f)
+                height(24f)
+                borderRadius(Ds.Radius.pill)
+                backgroundColor(Ds.Color2.tint(Ds.Color2.action, 0.18f))
+                alignItemsCenter()
+                justifyContent(FlexJustifyContent.CENTER)
+            }
+            Text {
+                attr {
+                    text(number)
+                    fontSize(Ds.Type.caption)
+                    color(Ds.Color2.link)
+                }
+            }
+        }
+        View {
+            attr { flex(1f); marginLeft(Ds.Space.sm) }
+            Text {
+                attr {
+                    text(title)
+                    fontSize(Ds.Type.body)
+                    color(Ds.Color2.text)
+                }
+            }
+            Text {
+                attr {
+                    text(detail)
+                    fontSize(Ds.Type.caption)
+                    color(Ds.Color2.textDim)
+                    marginTop(2f)
                 }
             }
         }

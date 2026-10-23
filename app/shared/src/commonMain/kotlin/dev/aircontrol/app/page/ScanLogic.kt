@@ -78,7 +78,7 @@ internal fun ConsoleCtx.pollScanResult(attempt: Int) {
         // Server服务端可能拒了 ✓；不说清的话，用户只看到"已扫到"然后就没了 ✓，还是"没反应" ✓。
         setTimeout(pagerId, 2500) {
             if (!alive) return@setTimeout
-            scanNote = if (connected) "已连接 ✓" else "扫到了，但还没连上 ✗ —— 看「连接历史」里的提示 ✓"
+            scanNote = if (connected) "已连接" else "扫到了，但还没连上 —— 看「连接历史」里的提示"
         }
         pair()
         settingsOpen = false
@@ -90,7 +90,7 @@ internal fun ConsoleCtx.startScan() {
     // 真机上万一还不行 ✓，用户**念这一行**就知道卡在哪一段 ✓，不用互相猜 ✓。
     // 四段：宿主注册了没 → 调起了没 → 结果到了没 → 连上了没 ✓。
     val registered = ScanBridge.hasLauncher()
-    scanNote = if (registered) "正在打开相机…（宿主已就绪 ✓）" else "调不起来：宿主没注册 ✗（退回上一页再进一次试试 ✓）"
+    scanNote = if (registered) "正在打开相机…（宿主已就绪）" else "调不起来：宿主没注册（退回上一页再进一次试试）"
     startQrScan()
     pollScanResult(attempt = 0)
     // 1.2 秒后回一句"相机到底开了没" ✓ —— 用户口语里的"没反应"多半就是这一段 ✓。
@@ -98,9 +98,9 @@ internal fun ConsoleCtx.startScan() {
         if (!alive) return@setTimeout
         if (ScanBridge.hasResult()) return@setTimeout
         if (!ScanBridge.wasLaunched()) {
-            scanNote = "相机没被调起 ✗（宿主收到了但没能拉起扫码界面 —— 多半是相机权限被拒了 ✓）"
+            scanNote = "相机没被调起（宿主收到了但没能拉起扫码界面 —— 多半是相机权限被拒了）"
         } else if (scanNote.startsWith("正在打开相机")) {
-            scanNote = "相机已打开 ✓ 对准二维码 —— 扫到会自动连上 ✓"
+            scanNote = "相机已打开，对准二维码 —— 扫到会自动连上"
         }
     // ⚠️ **这里原来那个 `}` 是 startScan 的收尾** ✓ —— 我替换 4 行时漏掉了它 ✗，
     // 结果多出一个大括号**提前关掉了 ConsoleCtx** ✓，下面所有成员都变成"找不到" ✗（编译器的症状很有迷惑性 ✓）。

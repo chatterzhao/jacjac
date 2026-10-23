@@ -664,7 +664,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         previouslyFocusedRect: android.graphics.Rect?,
     ) {
         super.onFocusChanged(focused, direction, previouslyFocusedRect)
-        if (focused) notifyStatus("键盘输入 → 屏幕区 ✓")
+        if (focused) notifyStatus("键盘输入 → 屏幕区")
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -828,7 +828,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         super.onWindowVisibilityChanged(visibility)
         if (visibility != VISIBLE) {
             if (socket == null && client == null) return
-            android.util.Log.d(TAG, "退到后台 → 停掉屏幕流（省 CPU/电 ✓）")
+            android.util.Log.d(TAG, "退到后台 → 停掉屏幕流（省 CPU/电）")
             val old = socket
             val oldClient = client
             socket = null

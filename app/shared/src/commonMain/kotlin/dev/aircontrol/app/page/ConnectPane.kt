@@ -47,7 +47,7 @@ import dev.aircontrol.app.view.StatusDot
  *
  * 实测（OPPO PKA110，抽屉里）看到的是 —— **原始的英文异常** ✗：
  * ```
- *   ● 127.0.0.1   Connection refused      ← 用户读不出"服务端没在跑"这层意思
+ *   ● 127.0.0.1   Connection refused      ← 用户读不出"Server服务端没在跑"这层意思
  * ```
  * 而 [friendlyConnectError] **早就把它翻成人话了** ✓ —— 只是**太长** ✗
  * （「那台机器应答了，但「这个端口上没有程序在听」。」20 多字 ✓）。
@@ -61,10 +61,10 @@ internal fun friendlyConnectErrorShort(raw: String): String = when {
     raw.contains("E_CERT_CHANGED") -> "证书变了"
     // ★ 用户点名的就是这一条 ✓：**服务端不可达** /
     //   "网络或服务进程没有运行" ✓ —— 而 `Connection refused` 的确切含义是
-    //   **机器在、网络通、那个端口上没人听** ✓ ⇒ 就该说"服务端没在跑" ✓
+    //   **机器在、网络通、那个端口上没人听** ✓ ⇒ 就该说"Server服务端没在跑" ✓
     //   （和长版那条"最可能：Server服务端没在那台机器上跑"同一个结论 ✓）。
     raw.contains("Connection refused", true) || raw.contains("ECONNREFUSED", true) ->
-        "服务端没在跑"
+        "服务没在跑"
     raw.contains("timeout", true) || raw.contains("timed out", true) -> "网络超时"
     raw.contains("No route to host", true) || raw.contains("Network is unreachable", true) ->
         "网络不可达"
