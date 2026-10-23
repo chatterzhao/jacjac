@@ -334,6 +334,8 @@ internal fun ViewContainer<*, *>.controlsSection(ctx: ConsoleCtx, portrait: Bool
                         ctx.stacked = true
                     }
                     // 键条归屏幕：否则终端那条和屏幕这条会同时出现（两排键抢地方）
+                    // ⚠️ 先把终端的 IME 焦点收走：否则点屏幕输入框时字仍打进终端
+                    ctx.terminalRef?.view?.hideKeyboard()
                     ctx.noteFocus("screen")
                 } else if (ctx.showTerminal) {
                     ctx.noteFocus("terminal")
