@@ -441,3 +441,21 @@ config_option_update session_info_update   usage_update
 
    （`cost.amount` 可能是真实的 `0.0`，与"拿不到"的 `null` 是两件事：
    显示 0 是照实报，显示"未知"是不编。`AcpUsage` 把两者分开。）
+
+## 10.3 真 CLI 复测：opencode 跑通完整一轮（2026-10-23）
+
+`AcpRealCliProbeTest` 在本机重跑（不是假 agent）：
+
+```
+[probe] 这台机器上支持 ACP 的：[gemini, qwen, opencode, cline]
+[probe] ❌ gemini：等了 70 秒没有任何结果（stderr 有登录提示）
+[probe] ❌ qwen：等了 70 秒没有任何结果（stderr: REFRESH_FAILED）
+[probe] ✅ opencode 握手成功（5 秒）：image=true audio=false
+[probe] ✅ 带图那轮有回音：22 条事件（最后是 AcpEvent）
+```
+
+结论：
+
+- **ACP 真 CLI 链路成立**：握手、session、prompt、图片、事件流都走通；
+- gemini/qwen 的失败原因通过 **stderr tail** 能看见，不再是“点了没反应”；
+- 仍未验：手机 UI 的「发送」按钮接这个真实 agent、会话恢复/切换的 UI。
