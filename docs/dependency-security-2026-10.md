@@ -55,6 +55,7 @@ Ktor 2.3.13 自己带的 Netty 仍是 4.1.111，传递依赖会把版本拉回�
 | 解析后的 Netty 版本 | ✅ 13 个 jar 全部 `4.1.139.Final`（`ls daemon/build/install/daemon/lib \| grep netty`） |
 | 解析后的 Ktor 2.x | ✅ 全部 `2.3.13` |
 | 真机链路（模拟器 → 升级后的 daemon） | ✅ 深链连接 → 电脑同意 → `/term attach` → 输入 `echo ok` 回显 `ok`；`/screen` 画面流正常 |
+| TLS（Netty SslHandler） | ✅ `--wss-port 18443` 起服务；`openssl s_client` 握手成功（TLSv1.3 / TLS_AES_128_GCM_SHA256），证书 SHA-256 指纹与 daemon 打印的 `fp=` 逐位一致 |
 | App 侧（Ktor 3.2.3） | ✅ `:androidApp:assembleDebug` + `:shared:testDebugUnitTest` 通过；真机连上升级后的 daemon，终端输入正常 |
 | `:daemon:test` 全量 | ✅ **767 条全过**（7m33s）。中间有一次单独跑 `DaemonE2ETest` 命中 `known-test-reds.md` 那条「60 秒没监听」偶发；随后全量重跑全绿，且手工起同一个 jar 8 秒内监听、真机也连上 ⇒ 不是升级引入的。 |
 | iOS | ✅ `:shared:compileKotlinIosSimulatorArm64` 通过（Ktor 3.2.3 + Kotlin 2.1.21）；未做 `linkDebugFrameworkIosSimulatorArm64` / 模拟器安装（留给下一轮） |
