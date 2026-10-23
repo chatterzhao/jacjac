@@ -22,6 +22,7 @@ import dev.aircontrol.app.update.compareVersions
 import dev.aircontrol.app.update.openUrl
 import dev.aircontrol.app.update.installApkFromUrl
 import dev.aircontrol.app.update.canInstallApk
+import dev.aircontrol.app.update.UpdateRetry
 import dev.aircontrol.app.update.openUnknownSourcesSettings
 import dev.aircontrol.app.update.ApkInstallResult
 import dev.aircontrol.app.store.nowMs
@@ -67,6 +68,23 @@ internal fun ConsoleCtx.checkUpdate() {
     }
 }
 
+/** 等用户从设置回来；最多等 2 分钟，避免一个永久定时器。 */
+private fun ConsoleCtx.watchInstallPermission() {
+    val deadline = nowMs() + 120_000
+    fun tick() {
+        setTimeout(pagerId, 500) {
+            if (!alive) return@setTimeout
+            if (UpdateRetry.consume()) {
+                lastDownloadAt = 0
+                downloadNewVersion()
+            } else if (nowMs() < deadline) {
+                tick()
+            }
+        }
+    }
+    tick()
+}
+
 internal fun ConsoleCtx.downloadNewVersion() {
     // 防连点：测速期间直接吞掉后续点击。
     // 再加上一个**冷却期**——测速完到浏览器真正接管之间有个空窗，
@@ -79,8 +97,9 @@ internal fun ConsoleCtx.downloadNewVersion() {
     // 首次更新：Android 8+ 默认不允许从本 App 装 APK。先带用户去开那个开关，
     // 而不是等系统弹「不允许安装未知应用」再让他在设置里自己找。
     if (updateUrl.contains(".apk", ignoreCase = true) && !canInstallApk()) {
-        updateInstallNote = "首次更新要先允许 AirControl 安装未知应用；已打开系统设置，开启后回来再点下载"
+        updateInstallNote = "首次更新要先允许 AirControl 安装未知应用；已打开系统设置，开启后自动继续"
         openUnknownSourcesSettings()
+        watchInstallPermission()
         return
     }
     if (candidates.isEmpty()) {

@@ -176,6 +176,7 @@ actual fun canInstallApk(): Boolean {
 
 actual fun openUnknownSourcesSettings() {
     val context = AirAndroidContext.require() ?: return
+    UpdateRetry.begin()
     runCatching {
         context.startActivity(
             Intent(

@@ -113,12 +113,14 @@ adb shell am start -n dev.aircontrol.app/.android.KuiklyRenderActivity \
 - `canInstallApk()`：Android 8+ 读 `PackageManager.canRequestPackageInstalls()`，低版本视为允许；
 - 未允许时点「下载新版本」：**不下载**，直接 `openUnknownSourcesSettings()` 打开
   本 App 的 `ACTION_MANAGE_UNKNOWN_APP_SOURCES` 页面；
-- 「更多」页显示引导文案；用户开启后返回再点下载即可；
-- 实测（API34）：把 appop 设为 `ignore` → 点下载 → 系统设置页「Install unknown apps / AirControl」
-  打开，返回后 App 显示引导文案；`appops set … allow` 后重试 → 系统安装器正常起来。
+- 「更多」页显示引导文案；页面同时开始**最多 2 分钟**的 500ms 轮询；
+- Activity `onResume` 发现权限已开 ⇒ `UpdateRetry.ready` ⇒ 页面下一次 tick **自动继续下载**，
+  用户不用回来再点一次；
+- 实测（API34）：把 appop 设为 `ignore` → 点下载 → 系统设置页打开；
+  `appops set … allow` 后按返回 → **没有再次点击**，系统安装器自动起来。
 
 ## 9. 下一步
 
 1. 真机走一遍真正的 0.2.7 → 0.2.8 版本跃迁；
 2. 发布包用 release key 签，并在 CI 里核对证书指纹；
-3. 把「未知应用」开关状态做成返回 App 后自动重试（现在要用户再点一次下载）。
+3. 轮询可以改成 `ActivityResult` / lifecycle 事件（现在是 500ms 轮询，最多 2 分钟）。
