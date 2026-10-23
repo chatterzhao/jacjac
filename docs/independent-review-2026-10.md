@@ -533,9 +533,12 @@
 [带外] UP/DOWN/LEFT/RIGHT → （都没到）  ❌
 ```
 
-⇒ 这不是“屏幕输入框没焦点”那么简单：**daemon 的宿主按键注入对 ENTER/SPACE/方向键
-本身就是坏的**（至少在这台 macOS + 当前测试顺序下）。它同时解释了 §7.12 里
-屏幕 `↵` 发了 `type=key` 却不执行——不是输入法，也不是 UI 没点中。
+⚠️ **更正（2026-10-23 同日）**：用一个**独立 Java/JNA 程序**（同一组
+`CGEventCreateKeyboardEvent`/`CGEventPost` 声明，不经过 Gradle test worker）
+向同一个记录器发 Return，记录器**收到了 `b'\r'`**。
+⇒ **JNA 绑定本身没坏**；上表那次失败是 **Gradle test worker 的焦点/TCC 上下文**，
+不能据此判 daemon 产品有 bug。屏幕 `↵` 仍未验成，原因回到“宿主焦点被
+Chrome/qemu 抢走”，**不是 JNA、也不是键码表**。下面这段保留为排查记录。
 
 **2026-10-23 再往下查一层**：给 `CGEventCreateKeyboardEvent` 加了“是否造不出来”的日志，
 测试里 `TAB/ENTER/SPACE/方向键` **都没有打印 null** ⇒ 事件对象造出来了，
