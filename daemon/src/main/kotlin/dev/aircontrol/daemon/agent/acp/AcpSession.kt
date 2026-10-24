@@ -162,7 +162,7 @@ class AcpSession private constructor(
          *   `session/new` 里报给它的 cwd —— 只报不设的话，agent 的文件与 git
          *   操作会落在 **daemon 自己的**目录上，那是"看得见但找不到文件"的经典坑。
          * @param env 额外环境变量（API key 之类）。
-         * @param onApproval 有审批要问人时调它。返回 true=允许、false=拒绝、
+         * @param onApproval 有审批要问人时调它。返回用户选中的原始 optionId、
          *   **null=没人决定**（没有手机在线或超时）→ 回 `cancelled` 交还 CLI 自己裁决。
          * @throws AcpAuthRequiredException agent 要求先登录。带上它自己报的登录方式，
          *   让界面能说人话（而不是把 `-32000` 甩给用户）。
@@ -171,7 +171,7 @@ class AcpSession private constructor(
             command: List<String>,
             cwd: String,
             scope: CoroutineScope,
-            onApproval: suspend (AcpApproval) -> Boolean?,
+            onApproval: suspend (AcpApproval) -> String?,
             onUpdate: suspend (AcpUpdate) -> Unit = {},
             env: Map<String, String> = emptyMap(),
             /**
@@ -341,14 +341,14 @@ class AcpSession private constructor(
         /** Server服务端发来的请求 —— 目前只处理审批这一类。 */
         private suspend fun handleServerRequest(
             request: ServerRequest,
-            onApproval: suspend (AcpApproval) -> Boolean?,
+            onApproval: suspend (AcpApproval) -> String?,
         ): JsonElement? {
             if (request.method != "session/request_permission") return null
             // 参数不是对象就退回 -32601（由 JsonRpcPeer 回），不能让它抛出去
             val params = runCatching { request.params.jsonObject }.getOrNull() ?: return null
             val approval = AcpApproval.parse(params)
-            val allowed = onApproval(approval)
-            return permissionOutcome(approval.options, allowed)
+            val selected = onApproval(approval)
+            return permissionOutcome(approval.options, selected)
         }
 
         /**
@@ -381,8 +381,9 @@ class AcpSession private constructor(
          * "用户没给决定"的合法值，交回 agent 自己的策略。
          * 我们**不替 CLI 裁决**（`scope-and-differentiation.md` §4.2）。
          */
-        internal fun permissionOutcome(options: List<AcpOption>, allow: Boolean?): JsonElement {
-            val optionId = allow?.let { pickOptionId(options, it) }
+        internal fun permissionOutcome(options: List<AcpOption>, selectedOptionId: String?): JsonElement {
+            // 只接受 agent **真实给过**的 id；旧客户端/空值一律 cancelled。
+            val optionId = selectedOptionId?.takeIf { id -> options.any { it.id == id } }
             val outcome = if (optionId == null) {
                 buildJsonObject { put("outcome", "cancelled") }
             } else {
@@ -393,6 +394,10 @@ class AcpSession private constructor(
             }
             return buildJsonObject { put("outcome", outcome) }
         }
+
+        /** 旧路径（只回 boolean）的兼容映射；新 ACP 路径不再用它。 */
+        internal fun permissionOutcome(options: List<AcpOption>, allow: Boolean?): JsonElement =
+            permissionOutcome(options, allow?.let { pickOptionId(options, it) })
 
         /** 文本块。 */
         internal fun textBlock(text: String): JsonObject = buildJsonObject {

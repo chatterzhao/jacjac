@@ -145,10 +145,26 @@ internal fun ConsoleCtx.refillAcpCommands() {
     acpCommandResults.addAll(hit)
 }
 
+/**
+ * ACP 的选项是 agent 给的，不能只回 boolean：
+ * 按 kind 找它自己的 optionId 原样回传；旧版没有 options 时回 null，
+ * daemon 会走兼容映射。
+ */
+internal fun pickApprovalOptionId(
+    options: List<dev.aircontrol.app.protocol.ApprovalOptionInfo>,
+    allow: Boolean,
+): String? {
+    val wanted = if (allow) listOf("allow_once", "allow_always") else listOf("reject_once", "reject_always")
+    return wanted.firstNotNullOfOrNull { kind -> options.firstOrNull { it.kind == kind }?.id }
+}
+
 internal fun ConsoleCtx.decideApproval(allow: Boolean) {
-    AirClient.decideApproval(allow)
+    val optionId = pickApprovalOptionId(AirClient.active?.pendingApproval?.options.orEmpty(), allow)
+    AirClient.decideApproval(allow, optionId)
     mirror()
 }
+
+
 
 internal fun ConsoleCtx.liveNoteOf(entry: ConnEntry): String =
     // 过一道 [friendlyLiveNote] —— 上游 `AirSession` 那句里带的是**原始异常** ✓

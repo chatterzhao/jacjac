@@ -80,7 +80,8 @@ class AcpSessionTest {
 
     private fun <T> withSession(
         env: Map<String, String> = emptyMap(),
-        onApproval: suspend (AcpApproval) -> Boolean? = { true },
+        onApproval: suspend (AcpApproval) -> String? =
+            { a -> a.options.firstOrNull { it.kind == "allow_once" }?.id ?: a.options.firstOrNull()?.id },
         updates: MutableList<AcpUpdate>? = null,
         block: suspend (AcpSession) -> T,
     ): T = runBlocking {
@@ -225,7 +226,7 @@ class AcpSessionTest {
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to permissionFile.absolutePath),
             onApproval = { a ->
                 seen.add(a)
-                true
+                a.options.firstOrNull { it.kind == "allow_once" }?.id ?: a.options.firstOrNull()?.id
             },
         ) { session ->
             assertEquals("end_turn", session.prompt("删掉它").stopReason)
@@ -267,7 +268,7 @@ class AcpSessionTest {
                 "FAKE_ACP_PERMISSION_FILE" to f.absolutePath,
                 "FAKE_ACP_OPTION_KINDS" to "allow_always,reject_always",
             ),
-            onApproval = { true },
+            onApproval = { a -> a.options.firstOrNull { it.kind == "allow_always" }?.id ?: a.options.firstOrNull()?.id },
         ) { session ->
             session.prompt("随便")
             f.takeIf { it.exists() }?.readText()
@@ -284,7 +285,7 @@ class AcpSessionTest {
     fun `拒绝走的是 reject 选项`() = tempFile { f ->
         val answer = withSession(
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath),
-            onApproval = { false },
+            onApproval = { a -> a.options.firstOrNull { it.kind == "reject_once" }?.id ?: a.options.lastOrNull()?.id },
         ) { session ->
             session.prompt("别删")
             f.takeIf { it.exists() }?.readText()
@@ -453,7 +454,7 @@ class AcpSessionTest {
                         command = fakeAcpCommand(),
                         cwd = cwd.absolutePath,
                         scope = scope,
-                        onApproval = { true },
+                        onApproval = { a -> a.options.firstOrNull { it.kind == "allow_once" }?.id ?: a.options.firstOrNull()?.id },
                         env = mapOf("FAKE_ACP_AUTH_REQUIRED" to "1"),
                     )
                 }.exceptionOrNull()
@@ -535,7 +536,7 @@ class AcpSessionTest {
                 command = listOf(opencode, "acp"),
                 cwd = cwd.absolutePath,
                 scope = scope,
-                onApproval = { true },
+                onApproval = { a -> a.options.firstOrNull { it.kind == "allow_once" }?.id ?: a.options.firstOrNull()?.id },
                 onUpdate = { seen.add(it) },
             )
             try {
@@ -600,11 +601,11 @@ class AcpSessionTest {
     /** 一个选项都没有时 → `cancelled`（不是编一个 id 出去）。 */
     @Test
     fun `没有选项时回 cancelled`() {
-        val denied = AcpSession.permissionOutcome(emptyList(), allow = true).toString()
+        val denied = AcpSession.permissionOutcome(emptyList(), selectedOptionId = "x").toString()
         assertTrue(denied.contains("cancelled"), "没有可选的就只能 cancelled：$denied")
         val nobody = AcpSession.permissionOutcome(
             listOf(AcpOption("o1", "允许", "allow_once")),
-            allow = null,
+            selectedOptionId = null,
         ).toString()
         assertTrue(nobody.contains("cancelled"), "没人决定就是 cancelled：$nobody")
     }

@@ -231,10 +231,10 @@ object AirClient {
     /** 模糊找文件（`@` 补全）。 */
     fun fileSearch(query: String) = active?.fileSearch(query)
 
-    fun decideApproval(allow: Boolean) {
+    fun decideApproval(allow: Boolean, optionId: String? = null) {
         val target = active ?: return
         val req = target.pendingApproval ?: return
-        target.session.decideApproval(req.id, allow)
+        target.session.decideApproval(req.id, allow, optionId)
         // ⚠️ **决定之后就收掉卡片。**
         //
         // 不收的话它会永远挂着：状态点一直说「待你处理」、卡片显示那条**已经不再待批**

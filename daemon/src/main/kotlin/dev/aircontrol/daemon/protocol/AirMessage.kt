@@ -250,6 +250,14 @@ data class AwaitingApproval(
  * [detail] 必须是完整的命令/改动文本，不截断——盲批等于安全漏洞。
  */
 @Serializable
+data class ApprovalOptionInfo(
+    val id: String,
+    val name: String,
+    /** ACP `PermissionOptionKind`：allow_once / allow_always / reject_once / reject_always / 私有 kind。 */
+    val kind: String = "",
+)
+
+@Serializable
 @SerialName("approval_request")
 data class ApprovalRequest(
     val id: String,
@@ -258,6 +266,8 @@ data class ApprovalRequest(
     val deadlineMs: Long,
     /** 对应 ACP 的 toolCallId；旧版/Claude hook 可为空。 */
     val toolCallId: String = "",
+    /** ACP 的真实选项；为空时界面回退到“拒绝/批准”两键。 */
+    val options: List<ApprovalOptionInfo> = emptyList(),
     /**
      * 这一批选项里**只有"以后都允许 / 以后都拒绝"**（没有"仅此一次"）。
      *
@@ -274,6 +284,8 @@ data class ApprovalRequest(
 data class ApprovalDecision(
     val id: String,
     val allow: Boolean,
+    /** ACP 的原始 optionId；为空时按 allow 走旧映射（Claude/旧客户端）。 */
+    val optionId: String? = null,
 ) : AirMessage
 
 

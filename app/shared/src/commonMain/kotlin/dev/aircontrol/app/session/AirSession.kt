@@ -641,9 +641,9 @@ class AirSession(
      * 对某个待决审批给出决定。
      * daemon 侧阻塞等这个回答；超时或断线时它会交还给 CLI 自己的确认流程。
      */
-    fun decideApproval(id: String, allow: Boolean) {
+    fun decideApproval(id: String, allow: Boolean, optionId: String? = null) {
         scope.launch {
-            runCatching { send(encodeMessage(ApprovalDecision(id, allow))) }
+            runCatching { send(encodeMessage(ApprovalDecision(id, allow, optionId))) }
                 .onFailure { notifyError("审批回传失败：${it.message}") }
         }
     }
