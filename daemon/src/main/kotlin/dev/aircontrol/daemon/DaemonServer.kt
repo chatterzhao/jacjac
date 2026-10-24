@@ -2999,8 +2999,14 @@ class DaemonServer(
                         sendJson(Error("E_NOT_OWNER", "只能撤销本机自己的授权。"))
                     } else {
                         val gone = devices.revoke(msg.deviceId)
+                        if (gone) {
+                            // 撤销 = 这台设备的授权没了；**同一个永久码也必须重新同意**。
+                            // 不清的话 permApprovedCode 还等于当前码 ⇒ 下一次连接直接放行，
+                            // “撤销后要重新确认”就是假话（真机实测：撤销后立刻又连上了）。
+                            permApprovedCode = ""
+                        }
                         println(
-                            if (gone) "[daemon] 设备已撤销授权（${msg.deviceId.take(8)}…），下次连接需要新的连接码"
+                            if (gone) "[daemon] 设备已撤销授权（${msg.deviceId.take(8)}…），下次连接需要重新同意（连接码可以不变）"
                             else "[daemon] 收到撤销请求，但该设备本来就没被授权",
                         )
                     }
