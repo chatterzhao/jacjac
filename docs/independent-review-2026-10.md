@@ -616,3 +616,21 @@ daemon App 的判据**（TCC/进程身份可能不同）；下一步要么用打
 判据（模拟器）：发送 `hello5` 后出现
 「还没有结构化会话 —— 先在智能体列表里打开一个标注了结构化的 CLI。」
 且下面不再有「正在等它开口」。
+
+#### 7.13.2 空 `AcpState` 把“没有会话”装成了“有会话”（已修）
+
+根因：daemon 对 `AcpSync` 的“这边没有会话”会回一个
+`AcpState(agent="", label="")`（这是 wire 层约定的空值），
+而 `DeviceSession` 直接 `acpState = st` ⇒ `canPrompt()` 变 true
+⇒ 转录显示“正在等它开口”，空态里的 **agent 入口被跳过**；
+点发送才收到 `E_NO_ACP`。
+
+修复：`onAcpState` 遇到 `agent.isBlank()` 时把 `acpState` 归零成 null，
+并清空 `acpEvents/acpPlan/acpNote`。
+
+判据（模拟器截图）：现在显示的是 **「还没有结构化会话」** 空态，
+不再是“正在等它开口”。
+
+⚠️ 仍有一个问题：这个空态下面**没有画出 agent 芯片**
+（`ctx.agents` 为空；daemon 的 Agents 快照可能在握手时丢了）。
+下一轮要补“刷新/重新拉 Agents”，否则用户仍然点不到 OpenCode。
