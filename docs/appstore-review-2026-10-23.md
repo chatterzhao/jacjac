@@ -93,6 +93,32 @@ ascq status --app 6818530505 --pretty
 就红；已接进 `check-all`（33 → 34 项）。自测：正常文案 0、塞一行
 `你自己搭的 VPN（比如 Tailscale）` 返回 1。
 
+## 4.3 0.2.8 的构建已经备好（2026-10-23 晚）
+
+| 平台 | 版本/构建 | 状态 |
+|---|---|---|
+| iOS | 0.2.8 / 6 | VALID / APP_STORE_ELIGIBLE |
+| macOS | 0.2.8 / 12 | VALID / APP_STORE_ELIGIBLE |
+
+- iOS 6 含对比度修复 + TalkBack 按钮标签；
+- macOS 12 含 MAS 体检（沙箱启动 / 真画面 / 输入注入）；
+- **没有**创建 0.2.8 版本：0.2.7 还在 `WAITING_FOR_REVIEW`，
+  Apple 不允许队列里同时有第二个版本。
+
+0.2.7 出结果后再做：
+
+```bash
+# 过审：建 0.2.8 版本 → 挂 iOS 6 / macOS 12 → 提交
+# 被拒：先按 Resolution Center 回复，同一 build 重提，不要为了“催”重建
+```
+
+复核构建：
+
+```bash
+ascq builds info --app 6818382473 --version 0.2.8 --latest --platform IOS --pretty
+ascq builds info --app 6818530505 --version 0.2.8 --latest --platform MAC_OS --pretty
+```
+
 ## 5. 相关文件
 
 - 运行手册：`~/.dsh/skills/aircontrol-appstore-release/SKILL.md`
