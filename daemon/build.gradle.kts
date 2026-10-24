@@ -72,7 +72,13 @@ application {
     //
     // 加上这个属性之后，它仍然能和窗口服务器打交道（截图正常），但**不会激活自己**：
     // 实测"启动Server服务端前后，最前的 App 仍是 文本编辑" ✓（不加就是 `MainKt` ✗）。
-    applicationDefaultJvmArgs = listOf("-Dapple.awt.UIElement=true")
+    //
+    // ⚠️ **不能放在 launcher 的默认 JVM 参数里** ✗✓（2026-10-23 实测）：
+    //   那样 `daemon admin` 也会继承它 ⇒ 窗口进程被标成 UIElement ⇒
+    //   主面板创建成功但**永远不显示**（AUV window.list 里只看得到浮窗）。
+    //   .app 启动器本来就不带它；服务路径在 `Main.kt` 里、AWT 加载前自己设。
+    //   ⇒ 这里保持空，把决定权交给启动路径。
+    applicationDefaultJvmArgs = emptyList()
 }
 
 /**

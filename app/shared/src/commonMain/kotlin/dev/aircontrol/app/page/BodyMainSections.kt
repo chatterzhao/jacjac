@@ -222,13 +222,25 @@ internal fun ViewContainer<*, *>.topBarSection(ctx: ConsoleCtx) {
             vif({ ctx.connected }) { StatusDot(ctx.activeDot(), 8f) }
             Text {
                 attr {
-                    text(if (ctx.connected) "已连接" else ctx.status)
+                    text(
+                        when {
+                            ctx.reconnecting -> "重连中"
+                            ctx.connected -> "已连接"
+                            else -> ctx.status
+                        },
+                    )
                     fontSize(14f)
-                    color(if (ctx.connected) Ds.Color2.success else Ds.Color2.textDim)
+                    color(
+                        when {
+                            ctx.reconnecting -> Ds.Color2.warning
+                            ctx.connected -> Ds.Color2.success
+                            else -> Ds.Color2.textDim
+                        },
+                    )
                     lines(1)
                 }
             }
-            vif({ ctx.connected && ctx.accessLabel().isNotEmpty() }) {
+            vif({ ctx.connected && !ctx.reconnecting && ctx.accessLabel().isNotEmpty() }) {
                 Text {
                     attr {
                         text("· ${ctx.accessLabel()}")
