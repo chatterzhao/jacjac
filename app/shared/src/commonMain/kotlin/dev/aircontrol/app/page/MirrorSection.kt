@@ -262,17 +262,20 @@ internal fun ConsoleCtx.mirror() {
     // 那样会在用户主动断开之后**立刻把闸门又打开** ✗✗（等于断开无效 ✓）。
     // ⇒ **只在 false→true 的那一次置位** ✓。
     val nowConnected = device.state == SessionState.READY
-    val authFailed = device.lastAuthError.isNotEmpty()
+    // 认证/证书/版本这类“重试也不会变对”的失败 ⇒ 必须收页面、说清原因；
+    // 网络断/服务端退出才是“保留原页面、等重连”。
+    val hardFailed = device.lastAuthError.isNotEmpty() ||
+        device.status.contains("证书") || device.status.contains("E_CERT")
     val key = "${device.device.host}:${device.device.port}"
     if (key != sessionKey) {
         sessionKey = key
         hadSession = false
     }
-    if (authFailed) hadSession = false
+    if (hardFailed) hadSession = false
     if (nowConnected) hadSession = true
     // 会话已经建立过 ⇒ 重连期间**保留原页面**；只有认证失败才收掉。
     // 初次连接（从没 READY 过）仍然走连接页，不显示空面板。
-    val keepPanes = hadSession && !authFailed
+    val keepPanes = hadSession && !hardFailed
     // ★ **"等同意"的提示由【权威事件】收口** ✓✓（2026-09-30 修 ✓）：
     //   ⚠️ **不能拿 `nowConnected` 当判据** ✗✓ —— 它（`READY`）在"还等着人点同意"时**就已经是 true** ✓
     //   （见上面状态行那段注释 ✓）⇒ 那样写会把提示**一上来就清掉** ✗。
