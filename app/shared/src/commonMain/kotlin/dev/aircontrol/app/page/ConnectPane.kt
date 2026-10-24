@@ -70,10 +70,12 @@ internal fun friendlyConnectErrorShort(raw: String): String = when {
         "网络不可达"
     raw.contains("UnknownHost", true) || raw.contains("Unable to resolve host", true) ->
         "地址解析不了"
-    raw.contains("prematurely closed", true) ||
-        raw.contains("Failed to parse HTTP response", true) ||
-        raw.contains("auth failed", true) || raw.contains("E_AUTH") ||
-            raw.contains("连接码不对") || raw.contains("连接码已失效") || raw.contains("码不对") ->
+    // ⚠️ **短版不能把“连接被掐断”直接判成码错** ✗✓（2026-10-23 真机）：
+    //   服务端进程没了 → 也是 prematurely closed；而抽屉那一行没有 knownGood，
+    //   会和弹窗诊断“Server服务端断线了”自相矛盾。只在有 E_AUTH/中文原话时判码错；
+    //   光“掐断”交给兜底“没连上”，具体原因看诊断弹窗。
+    raw.contains("auth failed", true) || raw.contains("E_AUTH") ||
+        raw.contains("连接码不对") || raw.contains("连接码已失效") || raw.contains("码不对") ->
             "连接码不对"
     // 这句要短 —— 第一版写的是「等Server服务端同意」（12 字），
     // 我自己的长度测试当场把它抓出来了。说「还没被同意」就够，而且不占地方。
@@ -167,9 +169,15 @@ internal fun friendlyConnectError(raw: String): String = when {
     // 所以这两个信号都指向"码的问题"。不给用户看原始异常字符串：
     // `Failed to parse HTTP response: the server prematurely closed the connection`
     // 这种话对用户没有任何信息量。
+    // ⚠️ **“连接被掐断”不能直接判成码错** ✗✓（2026-10-23 真机）：
+    //   Server 进程退出/重启、网络断，都可能是 prematurely closed；直接说“连接码不对”
+    //   会和诊断弹窗“Server服务端断线了”自相矛盾。这里给**两种可能**，具体看诊断。
     raw.contains("prematurely closed", ignoreCase = true) ||
-        raw.contains("Failed to parse HTTP response", ignoreCase = true) ||
-        raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ||
+        raw.contains("Failed to parse HTTP response", ignoreCase = true) ->
+        "连接被Server服务端中断了。\n\n" +
+            "可能是Server服务端退出了/重启了，也可能是连接码已经失效。\n" +
+            "先确认Server服务端还在跑；如果它刚重启，用窗口里最新的连接码再连一次。"
+    raw.contains("auth failed", ignoreCase = true) || raw.contains("E_AUTH") ||
         // ⚠️ **服务端自己的中文原话也认** ✗✓（2026-10-05 加 ✓）——
         //   理由见 `diagnoseConnect` 里同一处注释 ✓：真机上就是这一句漏了，
         //   于是弹窗正文说"检查网络" ✗，而真相在那行技术细节里 ✓。

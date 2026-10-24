@@ -144,6 +144,24 @@ class FriendlyConnectErrorShortTest {
         )
     }
 
+    @Test
+    fun `长版也不把连接被掐断说成连接码不对`() {
+        val out = friendlyConnectError(
+            "Failed to parse HTTP response: the server prematurely closed the connection",
+        )
+        assertFalse(out.contains("连接码不对"), "应与诊断“服务端断线”一致：$out")
+        assertTrue(out.contains("中断"), "要说出连接被中断：$out")
+    }
+
+    /** 服务端进程没了也会 prematurely closed；短版不能据此说成“连接码不对”。 */
+    @Test
+    fun `连接被掐断不再误报连接码不对`() {
+        val out = friendlyConnectErrorShort(
+            "Failed to parse HTTP response: the server prematurely closed the connection",
+        )
+        assertFalse(out.contains("连接码"), "抽屉那行应与诊断“服务端断线”一致：$out")
+    }
+
     /** 判据②：**表列不全也不许漏英文** ✓（本仓那条"界面要说人话" ✓）。 */
     @Test
     fun `一个字英文都不许漏出来`() {
