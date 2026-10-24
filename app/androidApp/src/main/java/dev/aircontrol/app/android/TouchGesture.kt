@@ -30,6 +30,8 @@ internal class TouchGesture(
     private val postDelayed: (Runnable, Long) -> Unit,
     private val holdIntercept: () -> Unit,
     private val cancelClearTap: () -> Unit,
+    /** 点在画面外的黑边：不发坐标，但要让用户看见“这一下没发出去”（不再静默）。 */
+    private val onOutsideTap: () -> Unit,
     private val superTouch: (MotionEvent) -> Boolean,
 ) {
 
@@ -180,6 +182,8 @@ internal class TouchGesture(
             // 点在黑边上（画面之外）：**不发**。夹住会让桌面"跟着动一下"，
             // 而用户点的明明是黑边 —— 没反应至少是诚实的。
             android.util.Log.d(TAG, "点在画面之外（黑边），没发：($x, $y)")
+            // 静默会让人以为“点不动”；明确说一句比什么都不说好。
+            onOutsideTap()
             return
         }
         val (nx, ny) = point
