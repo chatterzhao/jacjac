@@ -453,3 +453,36 @@ internal fun ViewContainer<*, *>.fieldMultiline(
         }
     }
 }
+
+/**
+ * **分段控件的一项**（连接方式：扫码 / IP / 连接串）—— 2026-10-24 加。
+ *
+ * 原来这三种是三个独立的大按钮，选中的那个还是**主操作蓝** ⇒
+ * 一屏里同时出现 3 个蓝块 + 下面「打开相机扫码」再一个蓝块，
+ * 主次全糊在一起。分段控件把“选择”降成**表面高亮 + 蓝字**，
+ * 把实心蓝留给真正的下一步动作。
+ */
+internal fun ViewContainer<*, *>.segmentedChip(
+    label: String,
+    active: () -> Boolean,
+    onClick: () -> Unit,
+) {
+    Button {
+        attr {
+            flex(1f)
+            height(38f)
+            borderRadius(Ds.Radius.control)
+            backgroundColor(if (active()) Ds.Color2.surfaceHi else Ds.Color2.transparent)
+            highlightBackgroundColor(dim(Ds.Color2.surfaceHi))
+            alignItemsCenter()
+            justifyContentCenter()
+            accessibility(label + (if (active()) "，已选中" else ""))
+            titleAttr {
+                text(label)
+                fontSize(Ds.Type.body)
+                color(if (active()) Ds.Color2.text else Ds.Color2.textDim)
+            }
+        }
+        event { click { onClick() } }
+    }
+}
