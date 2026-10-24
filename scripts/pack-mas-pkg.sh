@@ -83,6 +83,14 @@ mkdir -p "$APP_STAGE"
 #   `cp -R` 会【丢掉扩展属性与资源分叉** ✗**】，
 #   而签名过的 .app 靠的就是它们 ✓ ⇒ **拷完再签会红** ✗✓。
 ditto "$APP_IN" "$APP_STAGE" || { echo "  ✗ ditto 失败 ✗" >&2; exit 1; }
+# ⚠️ jpackage 会把 CFBundleVersion 设成 `2.8`（版本号的小数），而 App Store
+# 的构建号要求单调递增的整数（0.2.7 已经是 11）。允许调用方显式给构建号；
+# 不给就保持 jpackage 原值，不偷偷改。
+if [ -n "${AIRCONTROL_MAS_BUILD:-}" ]; then
+    plutil -replace CFBundleVersion -string "${AIRCONTROL_MAS_BUILD}" "$APP_STAGE/Contents/Info.plist" || {
+        echo "  ✗ 改 CFBundleVersion 失败 ✗" >&2; exit 1; }
+    echo "  ✓ CFBundleVersion = ${AIRCONTROL_MAS_BUILD}（App Store 构建号）"
+fi
 echo "  ✓ $(du -sh build/mas-stage | cut -f1)"
 echo
 
