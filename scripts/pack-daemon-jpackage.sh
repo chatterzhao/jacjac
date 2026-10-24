@@ -876,6 +876,15 @@ NOTARY_PROFILE="${AIRCONTROL_NOTARY_PROFILE:-}"
 if [ "$(uname -s)" = "Darwin" ] && [ -n "${FINAL_ARTIFACT:-}" ]; then
     case "$FINAL_ARTIFACT" in
         *.dmg|*.pkg)
+            # dmg 本身也要签：jpackage 只签 .app。即使这次不公证，公开下载的 dmg
+            # 也应该有 Developer ID 签名（未公证仍会被拦，但至少身份可识别）。
+            if [ "${FINAL_ARTIFACT##*.}" = "dmg" ] && [ "$MAC_SIGN_IS_DEV_ID" = 1 ]; then
+                if ! codesign --verify --strict "$FINAL_ARTIFACT" >/dev/null 2>&1; then
+                    echo "==> 给 dmg 补签名：$(basename "$FINAL_ARTIFACT")"
+                    codesign --force --sign "$MAC_SIGN_ID" --timestamp "$FINAL_ARTIFACT" || {
+                        echo "❌ dmg 签名失败" >&2; exit 1; }
+                fi
+            fi
             if [ -z "$NOTARY_PROFILE" ]; then
                 echo "⚠️  AIRCONTROL_NOTARY_PROFILE 没设 ⇒ **这一份没公证** ✗"
                 echo "    用户第一次打开会被 Gatekeeper 拦（只能右键 → 打开 ✓）。"
@@ -902,6 +911,16 @@ if [ "$(uname -s)" = "Darwin" ] && [ -n "${FINAL_ARTIFACT:-}" ]; then
                     exit 1
                 fi
 
+                # ⚠️ dmg 本身也要签名：jpackage 只签了 .app，没签外面的 dmg。
+                # 0.2.8 实测 `codesign -dv dmg` = "code object is not signed at all"，
+                # 若直接拿未签 dmg 去公证，Gatekeeper 仍会报 “no usable signature”。
+                if [ "${FINAL_ARTIFACT##*.}" = "dmg" ]; then
+                    if ! codesign --verify --strict "$FINAL_ARTIFACT" >/dev/null 2>&1; then
+                        echo "==> 给 dmg 补签名：$(basename "$FINAL_ARTIFACT")"
+                        codesign --force --sign "$MAC_SIGN_ID" --timestamp "$FINAL_ARTIFACT" || {
+                            echo "❌ dmg 签名失败 —— 公证必被拒" >&2; exit 1; }
+                    fi
+                fi
                 echo "==> 公证：$(basename "$FINAL_ARTIFACT")（要等苹果，几分钟到几十分钟 ✓）"
                 # ⚠️⚠️ **不能只看 `submit` 的退出码** ✗✓（**2026-10-02 实测栽了 ✓**）：
                 #   `notarytool submit --wait` 在结果是 `Invalid` 时**照样返回 0** ✗ ——
