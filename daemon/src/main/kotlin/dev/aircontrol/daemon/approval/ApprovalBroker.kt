@@ -38,12 +38,18 @@ class ApprovalBroker(private val timeoutMs: Long = DEFAULT_TIMEOUT_MS) {
     suspend fun awaitDecision(id: String, publish: suspend () -> Unit): Boolean? {
         val deferred = CompletableDeferred<Boolean?>()
         // putIfAbsent 一次判完"有没有别的在等"，避免 check-then-act 的竞态
-        if (pendingCount > 0) return null
+        if (pendingCount > 0) {
+            println("[approval] await $id：已有待批，直接交还 CLI")
+            return null
+        }
         val prev = pending.putIfAbsent(id, deferred)
         if (prev != null) return null
         return try {
+            println("[approval] await $id：推给手机，等 ${timeoutMs}ms")
             publish()
-            withTimeoutOrNull(timeoutMs) { deferred.await() }
+            val result = withTimeoutOrNull(timeoutMs) { deferred.await() }
+            println("[approval] await $id：结果=${result ?: "null（超时/取消）"}")
+            result
         } finally {
             pending.remove(id)
         }
@@ -54,7 +60,9 @@ class ApprovalBroker(private val timeoutMs: Long = DEFAULT_TIMEOUT_MS) {
      * @return 是否命中一个真的待决项（幂等：重复决定不会重复生效）
      */
     fun decide(id: String, allow: Boolean): Boolean {
-        val deferred = pending.remove(id) ?: return false
+        val deferred = pending.remove(id)
+        println("[approval] decide $id allow=$allow hit=${deferred != null}")
+        if (deferred == null) return false
         deferred.complete(allow)
         return true
     }
