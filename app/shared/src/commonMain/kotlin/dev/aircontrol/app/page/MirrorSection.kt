@@ -282,9 +282,15 @@ internal fun ConsoleCtx.mirror() {
     //   真正的"你被授权了"是Server服务端发来的 `Paired` ✓（它只会在批准之后发 ✓）
     //   ⇒ 那一路由 [DeviceSession] 的 `onPaired` 清 ✓；这里只管**报错**那条 ✓。
     if (device.lastAuthError.isNotEmpty()) device.awaitingApprovalHint = ""
+    val wasReconnecting = reconnecting
     if (nowConnected && !connected) autoReconnect = true
     connected = keepPanes
     reconnecting = keepPanes && !nowConnected
+    // 主连接从“重连中”回到 READY：屏幕通道不会自己回来（它只在凭据变化时重试），
+    // 在这里**只触发一次**，避免 ScreenConnection 自己退避和 attr 重绘打架。
+    if (nowConnected && wasReconnecting) {
+        runCatching { screenRef?.view?.reconnectNow() }
+    }
     // **第一次连上之后**才问通知权限 —— 见 `askNotificationPermissionIfNeeded` 的注释：
     // 一启动就问会被大多数人拒掉，而 Android 拒两次就不再问了，能力**永久丢失**。
     //
