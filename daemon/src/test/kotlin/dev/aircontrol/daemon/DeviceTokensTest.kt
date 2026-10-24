@@ -31,6 +31,19 @@ class DeviceTokensTest {
         assertTrue(d.verify("phone-1", token), "刚配对完应该能验证通过")
     }
 
+    /** 撤销后重新配对：旧令牌必须失效，新令牌必须可用（手工断开的语义）。 */
+    @Test
+    fun `revoke then pair issues a fresh valid token`() {
+        val d = fresh()
+        val old = d.pair("phone-1", "我的手机")
+        assertTrue(d.verify("phone-1", old))
+        assertTrue(d.revoke("phone-1"))
+        val fresh = d.pair("phone-1", "我的手机")
+        assertNotEquals(old, fresh)
+        assertFalse(d.verify("phone-1", old), "撤销后的旧令牌不能再通过")
+        assertTrue(d.verify("phone-1", fresh), "重新配对的新令牌必须有效")
+    }
+
     /** 同一台设备重复配对**不能**轮换令牌（否则两条 WS 会各存一枚）。 */
     @Test
     fun `pairIfNew does not rotate an existing device`() {
