@@ -75,6 +75,14 @@ while q:                      # ★ 递归：harfbuzz 自己还依赖 glib / gra
     if not os.path.exists(d): continue
     for s in hb(d):
         if s not in seen: seen[s] = None; q.append(s)
+# ⚠️ JDK 的 libbrotlidec 用 @rpath/libbrotlicommon.1.dylib，而不是绝对 Homebrew 路径；
+# 上面的闭包只扫 /opt/homebrew 绝对引用 ⇒ 会漏掉它 ⇒ libfontmanager 加载失败 ⇒
+# 沙箱里“启动成功但采不到画面”（2026-10-23 真机）。
+# 这里把这类 @rpath 的常见依赖显式补进来。
+for extra in ("/opt/homebrew/lib/libbrotlicommon.1.dylib",):
+    if os.path.exists(extra) and not (libdir / os.path.basename(extra)).exists():
+        seen[extra] = None
+        print(f"  + 补 @rpath 依赖：{os.path.basename(extra)}")
 for d in sorted(seen):
     if os.path.exists(d):
         dst = libdir / os.path.basename(d); shutil.copy2(d, dst); os.chmod(dst, 0o755)

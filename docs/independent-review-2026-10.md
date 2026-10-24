@@ -955,7 +955,24 @@ App Store 0.2.7 仍在审核队列，按 Apple 规则**建不了 0.2.8 版本**�
 | macOS 包 | `build/release/AirControl-Server-macOS-v0.2.8.pkg`，66M，3rd Party Mac Developer Installer 已签 |
 | 版本链 | `check-version-chain.sh` ✅ 源码/MAS/iOS 一致；App Store 仍 0.2.7（排队） |
 
-⚠️ `check-mas-package.sh` 这次**没过**：沙箱里启动 120 秒仍活着、输入注入可用，
-但**没采到画面**（`屏幕自检：采到的是真画面` 没出现）。
-这不是崩溃，更像是测试副本换了签名/路径后 **Screen Recording TCC 未授权**；
-在查清前**不提交 0.2.8**，也不把这条门禁放宽。
+⚠️ 第一次 `check-mas-package.sh` **没过**：沙箱里启动 120 秒仍活着、注入可用，
+但没采到画面。保留日志后看到真因：
+
+```
+java.lang.UnsatisfiedLinkError: libfontmanager.dylib
+  Library not loaded: @rpath/libbrotlicommon.1.dylib
+```
+
+JDK 的 `libbrotlidec` 用 `@rpath/libbrotlicommon.1.dylib`，而
+`bundle-jdk-deps.sh` 只扫 `/opt/homebrew` 绝对引用 ⇒ 漏了它 ⇒ AWT 字体/截图初始化失败。
+不是 TCC。
+
+修复：`bundle-jdk-deps.sh` 显式补 `libbrotlicommon.1.dylib`，再统一改写成
+`@loader_path`。重打 app-image + MAS pkg 后体检通过：
+
+```
+✅ 沙箱里启动后 120 秒仍活着
+✅ 屏幕采集拿到真画面
+✅ 输入注入可用
+✅ MAS 包体检通过
+```
