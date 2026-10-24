@@ -463,7 +463,8 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             //   以前直接存成非空 ⇒ `canPrompt()` 变 true ⇒ 转录显示“正在等它开口”，
             //   却没有任何 agent 入口；点发送才收到 E_NO_ACP。
             //   空 agent 必须归零成 null，界面才会回到“选一个结构化 CLI”的空态。
-            if (st.agent.isBlank()) {
+            val normalized = normalizeAcpState(st)
+            if (normalized == null) {
                 acpState = null
                 acpEvents = emptyList()
                 acpPlan = emptyList()
@@ -471,7 +472,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                 changed()
                 return@onPage1
             }
-            acpState = st
+            acpState = normalized
             acpNote = ""
             acpPlan = st.plan
             // 换了一个智能体（或会话重开）→ 旧转录必须清掉，
