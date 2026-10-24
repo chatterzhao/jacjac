@@ -1128,3 +1128,7 @@ surfaceHi #1F262E 4.71:1  ← 最差值，仍过 AA
 
 仍然是"最弱一档"，但可读。真机设置页截图已补，视觉上仍是弱化文字，
 没有变成正文色。`Widgets.kt` 里“4.10 达标”的旧注释一并改正。
+
+补记：对比度修复属于 Client；iOS 归档已重打为 **build 5** 并上传
+（uploadId `af8b9de5-9f4a-4909-af67-5f7de307cca7`），状态 **VALID /
+APP_STORE_ELIGIBLE**。macOS Server 构建 12 不涉及这套客户端色板，保持原构建。
