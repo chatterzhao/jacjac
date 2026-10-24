@@ -1080,3 +1080,28 @@ build    12 / APP_STORE_ELIGIBLE
 
 ⚠️ 0.2.7 仍在审核队列 ⇒ **建不了 0.2.8 版本**；这个 build 先作为
 TestFlight 构建等后续挂到 0.2.8 版本上，不代表已提交审核。
+
+### 7.32 iOS 0.2.8 签名 IPA 已导出并上传（2026-10-23）
+
+`pack-ios-archive.sh` 打的是未签名归档；用 `asc xcode export` 导出 IPA：
+
+```
+version 0.2.8 / build 4 / bundle com.aircontrol.client.ios.zhaoyu
+```
+
+上传：
+
+```
+uploadId 9d515d9d-ae40-4bca-9919-6991740d8fb6
+state    PROCESSING → COMPLETE
+build    VALID / APP_STORE_ELIGIBLE
+```
+
+至此两个平台都有可用的 0.2.8 构建：
+
+| 平台 | 版本/构建 | 状态 |
+|---|---|---|
+| iOS | 0.2.8 / 4 | VALID |
+| macOS | 0.2.8 / 12 | VALID |
+
+⚠️ 0.2.7 仍在审核队列，**0.2.8 版本还建不了**；这两个 build 先等审核结束后挂到 0.2.8。
