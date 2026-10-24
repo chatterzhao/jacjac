@@ -226,8 +226,14 @@ internal fun ViewContainer<*, *>.qrForm(ctx: ConsoleCtx) {
             }
         }
         View {
-            attr { marginTop(10f) }
-            actionButton("打开相机扫码", Ds.Color2.successFill) { ctx.startScan() }
+            attr { marginTop(10f); flexDirectionRow(); alignItemsCenter() }
+            actionButton("打开相机扫码", Ds.Color2.action) { ctx.startScan() }
+            // 相机被拒/坏了时，旁边**立刻**给一条不用相机的路，而不是只剩第三方
+            // 扫码壳的英文错误。这是首次连接最常见的卡点之一。
+            actionButton("改用 IP 连接", Ds.Color2.neutralAction) {
+                ctx.scanNote = ""
+                ctx.connectMode = MODE_IP
+            }
         }
         vif({ ctx.scanNote.isNotEmpty() }) {
             Text {
