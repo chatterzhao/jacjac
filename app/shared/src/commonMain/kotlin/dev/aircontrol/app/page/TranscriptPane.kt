@@ -292,7 +292,7 @@ internal fun ViewContainer<*, *>.transcriptStream(ctx: ConsoleCtx) {
                 // Kuikly 只把 attr{}/vif{} 里的读取算作依赖，用普通参数传进来
                 // 列表不会随新事件重组（`tabButton` 的文案踩过同一个坑）。
                 for (e in ctx.acpEvents) {
-                    transcriptRow(e)
+                    transcriptRow(e, ctx)
                 }
             }
         }
@@ -306,7 +306,7 @@ internal fun ViewContainer<*, *>.transcriptStream(ctx: ConsoleCtx) {
  * 混在一起用户分不清"哪句是它在想、哪句是它给我的结论"。
  * 官方 v1 的 11 个变体在 [acpEventStyle] 里统一处置。
  */
-internal fun ViewContainer<*, *>.transcriptRow(e: AcpEvent) {
+internal fun ViewContainer<*, *>.transcriptRow(e: AcpEvent, ctx: ConsoleCtx) {
     val style = acpEventStyle(e.kind)
     val isTool = e.kind == "tool_call" || e.kind == "tool_call_update"
     vif({ style.visible }) {
@@ -341,9 +341,17 @@ internal fun ViewContainer<*, *>.transcriptRow(e: AcpEvent) {
             vif({ !e.status.isNullOrEmpty() && (e.kind == "tool_call" || e.kind == "tool_call_update") }) {
                 Text {
                     attr {
-                        text(acpStatusLabel(e.status ?: ""))
+                        val p = ctx.pendingApproval
+                        // ACP 各 agent 对 toolCallId 的填法不完全一致（opencode 有时
+                        // 只给在 permission.toolCall 里，旧版甚至没有）。id 对不上时
+                        // 用“当前只有一条待批 + 同一工具文本”兜底，避免把“等批准”误报成“跑着呢”。
+                        val waiting = e.status == "in_progress" && p != null &&
+                            (p.toolCallId.isNotBlank() && p.toolCallId == e.toolCallId ||
+                                p.toolCallId.isBlank() ||
+                                (e.text?.contains(p.tool) == true))
+                        text(acpToolStatusLabel(e.status ?: "", waiting))
                         fontSize(10f)
-                        color(acpStatusColor(e.status ?: ""))
+                        color(if (waiting) Ds.Color2.warning else acpStatusColor(e.status ?: ""))
                     }
                 }
             }

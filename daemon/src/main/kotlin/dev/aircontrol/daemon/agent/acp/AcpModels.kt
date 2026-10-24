@@ -123,7 +123,13 @@ data class AcpTurnResult(
 data class AcpOption(val id: String, val name: String, val kind: String)
 
 /** 一次审批请求。 */
-data class AcpApproval(val tool: String, val detail: String, val options: List<AcpOption>) {
+data class AcpApproval(
+    val tool: String,
+    val detail: String,
+    val options: List<AcpOption>,
+    /** 对应 ACP `toolCall.toolCallId`；界面用它把“等待批准”标在正确那张工具卡上。 */
+    val toolCallId: String = "",
+) {
     companion object {
         fun parse(params: JsonObject): AcpApproval {
             val toolCall = params["toolCall"]?.jsonObject
@@ -142,7 +148,8 @@ data class AcpApproval(val tool: String, val detail: String, val options: List<A
                     kind = obj["kind"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 )
             }.orEmpty()
-            return AcpApproval(tool, detail, options)
+            val toolCallId = toolCall?.get("toolCallId")?.jsonPrimitive?.contentOrNull.orEmpty()
+            return AcpApproval(tool, detail, options, toolCallId)
         }
     }
 }

@@ -452,6 +452,14 @@ internal fun acpStatusLabel(status: String): String = when (status) {
     else -> status
 }
 
+/**
+ * 工具卡状态。**有审批在等时，提前到的 `in_progress` 要显示“等待批准”**——
+ * opencode 会在 `session/request_permission` 的同一批消息里就把工具置为
+ * `in_progress`（issue #14301），不校正的话界面会同时说“等你批”和“跑着呢”。
+ */
+internal fun acpToolStatusLabel(status: String, waitingForApproval: Boolean): String =
+    if (waitingForApproval && status == "in_progress") "等待批准" else acpStatusLabel(status)
+
 internal fun acpStatusColor(status: String): Color = when (status) {
     "completed" -> Ds.Color2.success
     "failed" -> Ds.Color2.destructive
