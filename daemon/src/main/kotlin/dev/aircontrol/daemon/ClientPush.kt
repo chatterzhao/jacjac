@@ -64,6 +64,7 @@ internal suspend fun DaemonServer.bridgeAcpApproval(approval: AcpApproval): Bool
                 tool = approval.tool,
                 detail = approval.detail,
                 deadlineMs = ApprovalBroker.DEFAULT_TIMEOUT_MS,
+                toolCallId = approval.toolCallId,
                 alwaysOnly = approval.options.isNotEmpty() && !hasOnce,
             ),
         )

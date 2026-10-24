@@ -180,6 +180,8 @@ data class ApprovalRequest(
     val tool: String,
     val detail: String,
     val deadlineMs: Long,
+    /** 对应 ACP 的 toolCallId；旧版/Claude hook 可为空。 */
+    val toolCallId: String = "",
     /**
      * 这一批选项里**只有"以后都允许 / 以后都拒绝"**（没有"仅此一次"）。
      *

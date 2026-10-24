@@ -715,3 +715,18 @@ ACP 一轮结束：end_turn
 ⇒ 这不是 AirControl 的按钮/映射 bug，是 **opencode ACP 对 `selected/once` 的处理**
 （或它对这个 permission 请求的实现）导致的；需要换 Cline/Codex 对照，或给 opencode 报 issue。
 **我们的 UI 侧结论：审批卡能正确把「批准」传成 allow=true。**
+
+#### 7.13.6 审批时工具卡不再误报“跑着呢”（2026-10-23 修）
+
+opencode 会在 `session/request_permission` 的同一批消息里提前发
+`tool_call_update: in_progress`；界面原来同时显示“待你处理”和“跑着呢”。
+
+修复：
+
+- `AcpApproval` 解析 `toolCall.toolCallId`，`ApprovalRequest` 带到手机；
+- 工具卡在 `pendingApproval` 非空且同一 `toolCallId`（或 id 缺失/文本匹配）时，
+  把 `in_progress` 显示成 **「等待批准」**（琥珀色），不再说“跑着呢”；
+- 纯函数 `acpToolStatusLabel(status, waiting)` + 单测钉住。
+
+真机截图：审批卡在上，工具卡显示「工具 / echo hi / **等待批准**」。
+⚠️ 点批准后 opencode 仍 `cancelled`，那是 #14301 的另一半，另案处理。
