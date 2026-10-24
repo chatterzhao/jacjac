@@ -242,6 +242,14 @@ internal fun ViewContainer<*, *>.approvalBar(ctx: ConsoleCtx) {
                     }
                 }
             }
+            Text {
+                attr {
+                    text("45 秒内有效；过期会交还 CLI 自己的确认流程")
+                    fontSize(11.5f)
+                    color(Ds.Color2.textDim)
+                    marginTop(6f)
+                }
+            }
             View {
                 attr { flexDirectionRow(); marginTop(8f) }
                 // 用 lambda 重载：标签要跟着 `pendingApproval` 变，
@@ -249,13 +257,13 @@ internal fun ViewContainer<*, *>.approvalBar(ctx: ConsoleCtx) {
                 //（Kuikly 只把 attr{}/vif{} 里的读取算作依赖）。
                 actionButton(
                     label = {
-                        if (ctx.pendingApproval?.alwaysOnly == true) "永久拒绝" else "拒绝"
+                        if (ctx.pendingApproval?.alwaysOnly == true) "永久拒绝" else "拒绝这次"
                     },
                     bg = { Ds.Color2.destructive },
                 ) { ctx.decideApproval(allow = false) }
                 actionButton(
                     label = {
-                        if (ctx.pendingApproval?.alwaysOnly == true) "永久允许" else "批准"
+                        if (ctx.pendingApproval?.alwaysOnly == true) "永久允许" else "批准这次"
                     },
                     bg = { Ds.Color2.successFill },
                 ) { ctx.decideApproval(allow = true) }
