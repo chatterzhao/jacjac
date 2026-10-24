@@ -185,6 +185,23 @@ class DeviceTokens(
         return token
     }
 
+    /**
+     * **只在设备还没配对时发令牌**（用于 `/ws` 的首次配对）。
+     *
+     * 为什么不能每次都 `pair()`：App 首次连接可能同时开两条 `/ws`
+     *（页面重建 / 重复 addDevice），两条都带连接码、都获批 ⇒ 两次 `pair()`
+     * 各发一枚新令牌，App 只保存其中一条，服务端保留最后一条 ⇒
+     * **重启后 App 的令牌和 devices.tsv 对不上，又弹一次审批**。
+     *
+     * 已有记录 ⇒ 返回 null（不轮换、不再发 Paired）；App 手里应当已有
+     * 第一枚令牌。真正要换令牌时走显式撤销/重新授权。
+     */
+    @Synchronized fun pairIfNew(deviceId: String, name: String, now: Long = System.currentTimeMillis()): String? {
+        if (deviceId.isBlank()) return null
+        if (devices.containsKey(deviceId)) return null
+        return pair(deviceId, name, now)
+    }
+
     /** 撤销一台设备（手工断开时调用）。返回是否确实撤销了。 */
     @Synchronized fun revoke(deviceId: String): Boolean {
         val removed = devices.remove(deviceId) != null

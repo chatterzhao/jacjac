@@ -8,6 +8,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -27,6 +29,16 @@ class DeviceTokensTest {
         val d = fresh()
         val token = d.pair("phone-1", "我的手机")
         assertTrue(d.verify("phone-1", token), "刚配对完应该能验证通过")
+    }
+
+    /** 同一台设备重复配对**不能**轮换令牌（否则两条 WS 会各存一枚）。 */
+    @Test
+    fun `pairIfNew does not rotate an existing device`() {
+        val d = fresh()
+        val first = d.pairIfNew("phone-1", "我的手机")
+        assertNotNull(first)
+        assertNull(d.pairIfNew("phone-1", "我的手机"))
+        assertTrue(d.verify("phone-1", first!!), "第一枚令牌必须仍然有效")
     }
 
     /** 令牌是**不可猜**的：拿别的值来必须失败。 */

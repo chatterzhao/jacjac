@@ -1181,9 +1181,15 @@ class DaemonServer(
                         // 批准了 → 发设备令牌，下次重连不用再走这一套。
                         // 同一台设备重复配对会换新令牌，旧的自然失效——
                         // 这正好也是"撤销并重新授权"的语义。
-                        val token = devices.pair(safeDeviceId, safeName)
-                        sendJson(Paired(deviceId = safeDeviceId, token = token))
-                        println("[daemon] 已授权设备「${safeName}」（${safeDeviceId.take(8)}…）")
+                        val token = devices.pairIfNew(safeDeviceId, safeName)
+                        if (token != null) {
+                            sendJson(Paired(deviceId = safeDeviceId, token = token))
+                            println("[daemon] 已授权设备「${safeName}」（${safeDeviceId.take(8)}…）")
+                        } else {
+                            // 已有令牌：不再轮换。重复发 Paired 会让两条 WS 各存一枚，
+                            // 重启后总有一枚对不上（现场就是“又要同意一次”）。
+                            println("[daemon] 设备已有令牌，不重复轮换：${safeDeviceId.take(8)}…")
+                        }
                     }
                 }
                 // 版本兼容：两边独立升级，现场必然出现错配。
