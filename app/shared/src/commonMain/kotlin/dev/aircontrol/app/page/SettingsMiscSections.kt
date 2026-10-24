@@ -72,7 +72,7 @@ internal fun ViewContainer<*, *>.settingsMoreSection(ctx: ConsoleCtx) {
                 },
                 bg = {
                     if (ctx.pickingSource || ctx.downloadingUpdate) Ds.Color2.surfaceHi
-                    else Ds.Color2.successFill
+                    else Ds.Color2.action
                 },
             ) { ctx.downloadNewVersion() }
         }
@@ -348,7 +348,7 @@ internal fun ViewContainer<*, *>.connSectionForm(ctx: ConsoleCtx) {
 
             View {
                 attr { marginTop(10f) }
-                actionButton("+ 新建连接", Ds.Color2.successFill) { ctx.startNewConnection() }
+                actionButton("+ 新建连接", Ds.Color2.action) { ctx.startNewConnection() }
             }
 
             // 连接码的安全提示放**这一区**：它是"怎么连"的一部分，
