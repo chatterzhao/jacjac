@@ -68,6 +68,7 @@ echo
 
 # ── ② 合 main ＋ 打 tag ──
 echo "── ② 合 main ＋ 打 tag ──"
+TAG_READY=0
 main_sha="$(git rev-parse --short main 2>/dev/null || echo '?')"
 # ⚠️ 先确认分支真的存在。原实现分支不存在时 rel_sha='?'、
 # `git log main..release/0.2` 也失败 ⇒ wc=0 ⇒ 误报“已经全在 main 里了”，
@@ -83,6 +84,7 @@ elif true; then
     printf "  release/0.2 %s\n" "$rel_sha"
     behind="$(git log --oneline main..release/0.2 | wc -l | tr -d ' ')"
     if [ "$behind" = "0" ]; then
+        TAG_READY=1
         echo "  ✅ release/0.2 已经全在 main 里了 ✓ —— 接下来只剩打 tag ✓"
         echo "     打之前先确认：git tag 里没有同名的 ✓"
         printf "     现有 v0.2.* tag：%s\n" "$(git tag -l 'v0.2.*' | tr '\n' ' ')"
@@ -126,7 +128,12 @@ for v in $CODE_VER; do
         echo "     ⇒ 打它会被 git 拒绝 ✗（CI 压根不触发）；打新号而代码不改 ✗ ⇒ 发出去自报 $v ✗"
         echo "     ⇒ 发版前先把两处版本号改成新的 ✓（改完这里就不再报 ✗）"
     else
-        echo "  ✅ v$v 还没被用过 ✓ —— 这个号可以发 ✓"
+        echo "  ✅ v$v 还没被用过 ✓ —— 版本号可用 ✓"
+        if [ "$TAG_READY" = "1" ]; then
+            echo "     ⇒ 发布分支已就绪，可以打 tag ✓"
+        else
+            echo "  ⏸ 但 release/0.2 还没就绪 ⇒ tag 现在不能打（见 §②）✗"
+        fi
     fi
 done
 echo
