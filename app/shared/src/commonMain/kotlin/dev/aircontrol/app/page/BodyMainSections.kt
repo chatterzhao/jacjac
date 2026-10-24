@@ -215,22 +215,42 @@ internal fun ViewContainer<*, *>.topBarSection(ctx: ConsoleCtx) {
             // 它们在 `flexDirectionRow` 里会被摆成**一横排** ✗（那种错法一眼能看出来 ✓）。
     View {
         attr { flexDirectionRow(); alignItemsCenter() }
-        Text {
-            attr {
-                text(if (ctx.connected) "已连接 · ${ctx.accessLabel()}" else ctx.status)
-                fontSize(13f)
-                // ⚠️ 未连接时**不能用链接色** ✗（实测：那行蓝字看着就是个超链接 ✓，
-                // 而它是**状态**，不是可点的东西 ✗）。状态就用状态的颜色：
-                // 连上=绿（有生机 ✓）、没连=中灰（安静地"没在跑" ✓）。
-                color(if (ctx.connected) Color(0xFF5DD37C) else Ds.Color2.textDim)
-                // ⚠️ **必须 flex(1f) ＋ lines(1)** ✓：不夹的话，长状态文字会把右边的
-                // 按钮**整排挤出屏幕** ✗ —— 这个文件为同一件事**踩过两次** ✓
-                //（URL 那行 ✓ ÷ 「断开」那行 ✓）。
-                flex(1f)
-                lines(1)
-                marginRight(8f)
+
+        // ── 左：状态点 + 状态 + 接入方式（一个整体，不再和右边的点重复）──
+        View {
+            attr { flex(1f); flexDirectionRow(); alignItemsCenter(); marginRight(8f) }
+            vif({ ctx.connected }) { StatusDot(ctx.activeDot(), 8f) }
+            Text {
+                attr {
+                    text(if (ctx.connected) "已连接" else ctx.status)
+                    fontSize(14f)
+                    color(if (ctx.connected) Ds.Color2.success else Ds.Color2.textDim)
+                    lines(1)
+                }
+            }
+            vif({ ctx.connected && ctx.accessLabel().isNotEmpty() }) {
+                Text {
+                    attr {
+                        text("· ${ctx.accessLabel()}")
+                        fontSize(12f)
+                        color(Ds.Color2.textDim)
+                        lines(1)
+                        marginLeft(4f)
+                    }
+                }
+            }
+            vif({ ctx.connected && ctx.activeDot() == DotState.WARNING }) {
+                Text {
+                    attr {
+                        text("待你处理")
+                        fontSize(11.5f)
+                        color(Ds.Color2.warning)
+                        marginLeft(6f)
+                    }
+                }
             }
         }
+
         // ⚠️⚠️ **只在【没有键行】的时候才留顶栏这个 ☰** ✓✓
         //（2026-09-27 按用户要求改 ✓：「在虚拟键盘上放一个"三"图标，
         //  左上角的"三"图标去掉，点击打开抽屉」✓）
@@ -289,29 +309,6 @@ internal fun ViewContainer<*, *>.topBarSection(ctx: ConsoleCtx) {
                 icon = { IconMore(Ds.Color2.text) },
             ) { ctx.controlsOpen = false }
         }
-        // 当前设备的状态点也放一个到顶栏：抽屉关着时也能一眼看到
-        // 「有没有人在等我」——这是参考实现里最有用的一处设计。
-        vif({ ctx.connected }) {
-            View {
-                attr { marginLeft(10f); flexDirectionRow(); alignItemsCenter() }
-                StatusDot(ctx.activeDot(), 11f)
-                // ⚠️ 光有颜色不够：设计规范自己写着"语义交给旁边的文字标签，
-                // 这样色盲用户也能靠文字读懂"，而这里一直只有一个孤零零的点。
-                //
-                // 只在"在等你"时补字——那才是用户需要停下手头事去处理的状态；
-                // 平时保持安静，不让一个常驻标签天天占着顶栏。
-                vif({ ctx.activeDot() == DotState.WARNING }) {
-                    Text {
-                        attr {
-                            text("待你处理")
-                            fontSize(11f)
-                            color(statusColor(ConnStatus.DISCONNECTED))
-                            marginLeft(4f)
-                        }
-                    }
-                }
-            }
-        }
         // ⭐ **设备状态【并进这一行**】✓（2026-09-28 再压一刀 ✓）：
         // 左边那句「已连接 · 通用终端」和它说的是**同一件事的两面** ✓
         //（**接入方式** ÷ **具体连到谁 ＋ 画面档位 ＋ 看门狗的话** ✓）——
@@ -331,8 +328,8 @@ internal fun ViewContainer<*, *>.topBarSection(ctx: ConsoleCtx) {
             Text {
                 attr {
                     text(TopBarNote.text(ctx.focusedPane, ctx.screenNote, ctx.terminalStatus))
-                    fontSize(12f)
-                    color(Ds.Color2.link)
+                    fontSize(11.5f)
+                    color(Ds.Color2.textDim)
                     // ⚠️ 在行里**必须夹** ✓（和左边那条同一个理由 ✓：
                     // 不夹的话长文字会把右边的按钮/圆点挤出去 ✗）。
                     flex(1f)

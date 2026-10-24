@@ -392,12 +392,14 @@ internal fun ViewContainer<*, *>.structuredChip(agent: AgentOption, ctx: Console
             marginBottom(Ds.Space.xs)
             padding(Ds.Space.sm)
             borderRadius(Ds.Radius.control)
-            backgroundColor(Ds.Color2.action)
-            highlightBackgroundColor(dim(Ds.Color2.action))
+            // 2026-10-23 设计：空态里 5 个 agent 是**选择项**，不是 5 个主操作。
+            // 全宽蓝按钮会把「发送」这个真正的主操作淹掉；改成中性列表项 + 一个强调星。
+            backgroundColor(Ds.Color2.surfaceHi)
+            highlightBackgroundColor(dim(Ds.Color2.surface))
             titleAttr {
-                text(if (ctx.openingAgent == name) "${agent.label} 打开中" else "✦ ${agent.label}")
-                fontSize(Ds.Type.caption)
-                color(Color.WHITE)
+                text(if (ctx.openingAgent == name) "${agent.label} 打开中" else "✦  ${agent.label}")
+                fontSize(Ds.Type.body)
+                color(Ds.Color2.text)
             }
         }
         event { click { if (ctx.canOpenAgent(agent.command)) ctx.openAgent(agent.command) } }
