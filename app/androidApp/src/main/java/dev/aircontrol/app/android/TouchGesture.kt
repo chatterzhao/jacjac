@@ -172,7 +172,7 @@ internal class TouchGesture(
         // 谁没跟上（比如面板被键盘压扁了、控件却还报旧尺寸 ✓）一眼就能看出来 ✓。
         android.util.Log.d(
             TAG,
-            "点击几何：控件=${geometry().viewW}x$geometry().viewH 帧=${bitmap.width}x${bitmap.height}" +
+            "点击几何：控件=${geometry().viewW}x${geometry().viewH} 帧=${bitmap.width}x${bitmap.height}" +
                 " 触点=(${x.toInt()}, ${y.toInt()})",
         )
         val point = ScreenTap.toFrameNormalized(geometry().viewW, geometry().viewH, bitmap.width, bitmap.height, x, y, geometry().fit, offX = geometry().offX, offY = geometry().offY)
@@ -186,7 +186,7 @@ internal class TouchGesture(
         markTap(x, y)
         android.util.Log.d(
             TAG,
-            "点击 → 归一化 ($nx, $ny)  [面板 ${geometry().viewW}x$geometry().viewH 图 ${bitmap.width}x${bitmap.height}]",
+            "点击 → 归一化 ($nx, $ny)  [面板 ${geometry().viewW}x${geometry().viewH} 图 ${bitmap.width}x${bitmap.height}]",
         )
         send(dev.aircontrol.app.screen.ScreenInputMessages.click(nx, ny))
     }
