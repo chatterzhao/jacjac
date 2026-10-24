@@ -251,7 +251,7 @@ internal fun ViewContainer<*, *>.bodyScreenSection(ctx: ConsoleCtx) {
         // 只在Server服务端说"能注入"时出现（和点击同一个能力位、同一个权限）。
         // ⚠️ 且**只在屏幕拿到焦点时**出现 ✓（2026-10-23）：终端拿到焦点时这排收起，
         //   否则两排键同时在场（同一件事两个去向，最容易被误按）✓。
-        vif({ ctx.screenCanClick && ctx.focusedPane != "terminal" }) {
+        vif({ ctx.screenCanClick && !ctx.reconnecting && ctx.focusedPane != "terminal" }) {
             View {
                 attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
                 // ⭐⭐ **与终端页同一套按键、同一套排法** ✓✓（2026-09-26 按用户要求统一 ✓）：
@@ -331,7 +331,7 @@ internal fun ViewContainer<*, *>.bodyScreenSection(ctx: ConsoleCtx) {
                 }
             }
         }
-        vif({ ctx.screenCanType }) {
+        vif({ ctx.screenCanType && !ctx.reconnecting }) {
             View {
                 attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
                 Input {

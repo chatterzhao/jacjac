@@ -194,6 +194,8 @@ internal fun ViewContainer<*, *>.screenView(
             // 同终端那处：必须走 ctx.tokenFor（订阅"令牌版本号" ✓）——
             // 否则令牌**后来才到**时这条通道不会改用令牌重连 ✗（屏幕一片空白 ✓）。
             token(ctx.tokenFor(ctx.activeHost, ctx.activePort))
+            // 断网重连时页面留着看，但触摸/打字/按键一律不进死 socket。
+            inputEnabled(ctx.connected && !ctx.reconnecting)
             // ⭐ **画面怎么放** ✓✓（治"点不动" ✓，见 `screenFill` 的注释 ✓）。
             //   ⚠️ 走**既有的属性链** ✓（和 maxWidth/maxFps 一样 ✓），不另开通道 ✗。
             // ⭐ **三档互斥** ✓（各自见 `screenFill` / `screenOriginal` 的注释 ✓）。

@@ -151,6 +151,12 @@ class AirScreenAttr : Attr() {
         return this
     }
 
+    /** 重连期间禁止触摸/打字/按键写进死 socket。 */
+    fun inputEnabled(value: Boolean): AirScreenAttr {
+        "inputEnabled" with value
+        return this
+    }
+
     fun token(value: String): AirScreenAttr {
         "token" with value
         return this
