@@ -738,8 +738,15 @@ if [ "$OS" = "windows" ]; then
     echo "   别的平台交给 CI 的 matrix ✓（.github/workflows/release.yml ✓）—— 它本来就是干这个的 ✓"
     echo "   Windows 本机：**只出 msi**（不再出 zip ✓）—— 见下面那步 ✓"
 else
-    bash "$PACK" linux-x64   "$VERSION" "$DIST" "$OUT_DIR"
-    bash "$PACK" windows-x64 "$VERSION" "$DIST" "$OUT_DIR"
+    if [ "$OS" = "macos" ]; then
+        # ⚠️ pack-daemon 现在会拒绝跨平台（各平台只在本机打自己那份 ✓）。
+        # 所以 macOS 本机发布只出 macOS 的 zip + 本机安装器；Linux/Windows 交给 CI matrix。
+        ac_skip "Linux / Windows 的 zip（本机是 macOS，pack-daemon 禁止跨平台打包）"
+        echo "   别的平台交给 CI 的 matrix（.github/workflows/release.yml）"
+    else
+        bash "$PACK" linux-x64   "$VERSION" "$DIST" "$OUT_DIR"
+        bash "$PACK" windows-x64 "$VERSION" "$DIST" "$OUT_DIR"
+    fi
 fi
 
 # ── 安装器（自带运行时）────────────────────────────────────────────────────
