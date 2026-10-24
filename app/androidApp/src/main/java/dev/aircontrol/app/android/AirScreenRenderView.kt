@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.view.MotionEvent
+import android.widget.Toast
 import android.view.View
 import com.tencent.kuikly.core.render.android.export.IKuiklyRenderViewExport
 import com.tencent.kuikly.core.render.android.export.KuiklyRenderCallback
@@ -77,6 +78,10 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             postDelayed = { r, ms -> postDelayed(r, ms) },
             holdIntercept = { parent?.requestDisallowInterceptTouchEvent(true) },
             cancelClearTap = { removeCallbacks(clearTap) },
+            onOutsideTap = {
+                // 用系统 Toast，别把顶栏的帧率/连状态挤掉；这条只活 2 秒。
+                Toast.makeText(context, "点在黑边，未发送", Toast.LENGTH_SHORT).show()
+            },
             superTouch = { e -> super.onTouchEvent(e) },
         )
     }
