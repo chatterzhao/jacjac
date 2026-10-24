@@ -212,6 +212,7 @@ internal fun ViewContainer<*, *>.modifierButton(
             justifyContentCenter()
             borderRadius(4f)
             backgroundColor(if (active()) activeColor else Ds.Color2.border)
+            accessibility("修饰键 " + label + (if (active()) "，已开启" else ""))
         }
         Text { attr { text(label); fontSize(KEY_FONT); color(if (active()) Color.WHITE else KEY_FG) } }
         event { click { onClick() } }
@@ -244,6 +245,7 @@ internal fun ViewContainer<*, *>.actionButton(
             borderRadius(6f)
             backgroundColor(bg())
             highlightBackgroundColor(dim(bg()))
+            accessibility(label())
             titleAttr {
                 text(label())
                 fontSize(14f)
@@ -273,6 +275,7 @@ internal fun ViewContainer<*, *>.iconActionButton(
             borderRadius(Ds.Radius.control)
             backgroundColor(bg)
             highlightBackgroundColor(dim(bg))
+            accessibility(label)
             flexDirectionRow()
             alignItemsCenter()
         }
@@ -292,6 +295,7 @@ internal fun ViewContainer<*, *>.iconActionButton(
 
 /** 只有图标的按钮（顶栏的「会话」用它）。 */
 internal fun ViewContainer<*, *>.iconOnlyButton(
+    label: String,
     bg: Color,
     icon: ViewContainer<*, *>.() -> Unit,
     onClick: () -> Unit,
@@ -302,6 +306,7 @@ internal fun ViewContainer<*, *>.iconOnlyButton(
             borderRadius(Ds.Radius.control)
             backgroundColor(bg)
             highlightBackgroundColor(dim(bg))
+            accessibility(label)
         }
         icon()
         event { click { onClick() } }
@@ -363,6 +368,7 @@ internal fun ViewContainer<*, *>.tabButton(
             // 抬到 44dp：够稳，又不会把设置页撑得太长 ✓。
             height(44f)
             borderRadius(Ds.Radius.control)
+            accessibility(label + (if (active()) "，已选中" else ""))
             // ⚠️ **选中样式只有一种**，不再按选项各配一个色。
             //
             // 原来每个选项带自己的强调色（终端=#2F6FEB、屏幕=绿、截图=棕），
