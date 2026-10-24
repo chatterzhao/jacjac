@@ -142,7 +142,7 @@ esac
 if [ "$WANT_OS" != "$HOST_OS" ]; then
     echo "❌ **平台和这台机器对不上** —— 要打 ${PLATFORM} ✓，可这台是 ${HOST_OS} ✗。" >&2
     echo "   本仓的规矩是 **各平台各打各的** ✓（AGENTS.md §3）⇒ 跨平台打包**不在这台做** ✓。" >&2
-    echo "   在这台上打本平台的包：**直接 `bash scripts/release.sh <版本>`** ✓（它会自己认系统 ✓）。" >&2
+    echo "   在这台上打本平台的包：**直接 bash scripts/release.sh <版本>** ✓（它会自己认系统 ✓）。" >&2
     exit 1
 fi
 # ③ Windows：**只出 msi** ✓ ⇒ 那个 zip 只是 jpackage 的输入 ⇒ 必须显式 `--vendor-only` ✓
