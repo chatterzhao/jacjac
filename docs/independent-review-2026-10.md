@@ -1062,3 +1062,20 @@ Lint 的 MissingApplicationIcon 应消失。
 
 真机补验：系统「App info」页已显示新图标（白色终端窗口 `>_`、蓝底），
 不再是默认安卓头像；截图见 2026-10-23 记录。
+
+### 7.31 macOS 0.2.8 构建已上传 TestFlight（2026-10-23）
+
+jpackage 把 `CFBundleVersion` 设成 `2.8`，而 App Store 构建号要求整数；
+`pack-mas-pkg.sh` 增加 `AIRCONTROL_MAS_BUILD`，这次用 **12**：
+
+- 重新出签名 pkg，`CFBundleShortVersionString=0.2.8`、`CFBundleVersion=12`；
+- MAS 体检通过（沙箱 120s、真画面、输入注入）；
+- `asc builds upload` 成功：
+
+```
+uploadId 9bf44c38-5781-46eb-b481-f23a8654f197
+state    PROCESSING
+```
+
+⚠️ 0.2.7 仍在审核队列 ⇒ **建不了 0.2.8 版本**；这个 build 先作为
+TestFlight 构建等后续挂到 0.2.8 版本上，不代表已提交审核。
