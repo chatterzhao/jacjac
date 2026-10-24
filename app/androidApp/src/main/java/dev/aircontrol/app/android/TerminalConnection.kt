@@ -155,7 +155,10 @@ internal class TerminalConnection(
                 }
                 onStatus("终端已断开")
             } catch (e: Exception) {
-                onStatus("终端连接失败：${e.message}")
+                // 顶栏只说人话；原始异常留在日志里（`Network is unreachable` 这类英文
+                // 直接印给用户，只会让人以为 App 坏了，而且会把顶栏挤成一长条）。
+                println("[term] 连接失败：${e::class.simpleName}: ${e.message}")
+                onStatus("终端断开，正在重连…")
             } finally {
                 // ⚠️ **必须把"我以为还连着"清掉。**
                 //

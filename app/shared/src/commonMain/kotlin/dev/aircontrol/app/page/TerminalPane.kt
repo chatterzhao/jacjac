@@ -78,6 +78,8 @@ internal fun ViewContainer<*, *>.terminalPane(
             // ⚠️ 用 ctx.tokenFor（它会订阅"令牌版本号" ✓）—— 直接 loadDeviceToken 的话，
             // 令牌**后来才存下来**时这个 attr 块不会再跑 ✗ → 终端永远拿那个被用掉的码去重试 ✗
             token(ctx.tokenFor(ctx.activeHost, ctx.activePort))
+            // 断网重连期间输入硬关掉：页面可以留着看，但别把字打进死 socket。
+            inputEnabled(ctx.connected && !ctx.reconnecting)
             overlayOpen(ctx.pendingConfirm != null)
             connected(ctx.connected)      // 连着时 Back 只退后台、不退出（见 AirTerminalAttr.connected ✓）
             autoReconnect(ctx.autoReconnect)   // 主动断开后不再自动重连（见该 prop 的注释 ✓）

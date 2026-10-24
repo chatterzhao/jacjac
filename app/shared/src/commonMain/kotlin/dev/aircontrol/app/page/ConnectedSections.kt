@@ -57,7 +57,7 @@ internal fun ViewContainer<*, *>.terminalSection(ctx: ConsoleCtx, pageW: Float, 
     //   而这里原来只排除转录 ⇒ **两排键同时出现**（截图实测：屏幕键条
     //   + 终端键条上下各一排，白占 ~100dp，还让人分不清ESC去了哪边）✗。
     //   ⇒ 屏幕拿到焦点时，终端这排收起；点回终端（终端会报"键盘输入 → 终端"）再生效 ✓。
-    vif({ ctx.connected && ctx.showsTerminal() && !ctx.showsTranscript() && ctx.focusedPane != "screen" }) {
+    vif({ ctx.connected && !ctx.reconnecting && ctx.showsTerminal() && !ctx.showsTranscript() && ctx.focusedPane != "screen" }) {
         // ── 虚拟键条：两行，照 Termux 的 extra-keys 排 ──
         //
         // 方向键的排法是**有讲究的**：↑ 和 ↓ **在同一列**，← → 在下一行

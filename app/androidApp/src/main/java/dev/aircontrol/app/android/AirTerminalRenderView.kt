@@ -139,6 +139,10 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
             android.util.Log.d("AirTerminalDiag", "收到 autoReconnect=${conn.autoReconnect}")
             true
         }
+        "inputEnabled" -> {
+            inputEnabled = propValue as? Boolean ?: true
+            true
+        }
         "connected" -> {
             // 和 overlayOpen 一样只是"中转站"：Activity 的 onBackPressed 读它 ✓。
             OverlayGate.connected = propValue as? Boolean ?: false
@@ -312,6 +316,7 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     /** 把按键/输入字节送回 daemon——**daemon 不理解语义，原样写进 PTY**。 */
     private fun sendBytes(bytes: ByteArray) {
+        if (!inputEnabled) return
         val ws = conn.socket ?: return
         conn.scope?.launch { runCatching { ws.send(Frame.Binary(true, bytes)) } }
     }
@@ -320,7 +325,9 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     /** 往上翻多少行（0 = 停在底部）。 */
     /** 页面允许时才自动重连 ✓（用户主动断开后置 false ✓，见 setProp 的 "autoReconnect" ✓）。 */
+    /** 重连期间为 false：页面保留，但按键/中文不写进死 socket。 */
     @Volatile
+    private var inputEnabled = true
 
     private var scrollOffset = 0
     private var scrolling = false
