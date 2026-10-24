@@ -631,6 +631,22 @@ daemon App 的判据**（TCC/进程身份可能不同）；下一步要么用打
 判据（模拟器截图）：现在显示的是 **「还没有结构化会话」** 空态，
 不再是“正在等它开口”。
 
-⚠️ 仍有一个问题：这个空态下面**没有画出 agent 芯片**
-（`ctx.agents` 为空；daemon 的 Agents 快照可能在握手时丢了）。
-下一轮要补“刷新/重新拉 Agents”，否则用户仍然点不到 OpenCode。
+**同日继续修完芯片**：
+
+- daemon 日志证明 `Agents 7 个`（5 个 acp），app 日志 `agents=7 acp=5` ⇒ 不是快照丢了；
+- 根因是空态里的 `for (agent in ctx.agents)` 是**构建期循环**，
+  Agents 在握手后才到 ⇒ 芯片永远不出现；
+- 改成 `vfor({ ctx.agents })`，但 **creator 内必须恰好一个孩子**，
+  不能在里面 `if (agent.acp)`（实测直接崩：`vfor creator闭包内必须需要且仅一个孩子节点`）；
+- 正确写法：外层包一个 `View`，不支持结构化的给 `height(0f)`，
+  里面再 `vif({ agent.acp }) { structuredChip(...) }`。
+
+**2026-10-23 真机闭环**（模拟器截图）：
+
+1. 空态显示 5 个芯片：Gemini CLI / Qwen Code / OpenCode / Cline / Codex；
+2. 点 **OpenCode** → daemon 起 `opencode acp`，握手成功，`ACP 会话就绪`；
+3. 输入 `hello` 点「发送」→ 转录 7 条，收到
+   “Hello! 👋 How can I help you today? …”，`ACP 一轮结束：end_turn`；
+4. 顶部显示上下文 7%（18371/262144）。
+
+⇒ **手机 UI → 真 opencode → 事件流 → 回合结束** 这条链通了。

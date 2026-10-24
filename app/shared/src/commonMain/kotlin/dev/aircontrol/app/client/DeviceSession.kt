@@ -438,6 +438,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         session.onAgents = onPage1 { snapshot ->
             agents = snapshot.available
             currentAgent = snapshot.current
+            println("[acp] agents=${snapshot.available.size} acp=${snapshot.available.count { it.acp }} current=${snapshot.current}")
             changed()
         }
         session.onAiProfiles = onPage1 { snapshot ->
