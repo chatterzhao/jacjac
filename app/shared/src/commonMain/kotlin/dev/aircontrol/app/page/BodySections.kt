@@ -183,6 +183,47 @@ internal fun ViewContainer<*, *>.screenCursorToggle(ctx: ConsoleCtx) {
  *
  * ⚠️ 函数体就是原来那段文本 ✓，**只做了整体缩进平移** ✗（没改逻辑 ✓）。
  */
+/**
+ * 网络断开但**页面还留着**时的横幅。
+ *
+ * 远程桌面/终端正开着，掉线不该把人踢回连接历史；先保住页面，
+ * 用一条不遮内容的横幅说明“在重连”，并把「立即重试」「断开」放在手边。
+ * 只有认证失败（码错/撤销）才会真的收掉页面（见 `MirrorSection` 的 keepPanes）。
+ */
+internal fun ViewContainer<*, *>.networkLostBar(ctx: ConsoleCtx) {
+    vif({ ctx.connected && ctx.reconnecting }) {
+        View {
+            attr {
+                backgroundColor(Ds.Color2.warningSurface)
+                borderRadius(8f)
+                padding(10f)
+                marginTop(8f)
+            }
+            Text {
+                attr {
+                    text("网络断了 · 原页面先留着")
+                    fontSize(12.5f)
+                    color(Ds.Color2.onWarning)
+                }
+            }
+            Text {
+                attr {
+                    text("正在自动重连；恢复后会自动继续。这段先别发输入，避免打到半路。")
+                    fontSize(11f)
+                    color(Ds.Color2.textDim)
+                    marginTop(3f)
+                }
+            }
+            View {
+                attr { flexDirectionRow(); alignItemsCenter(); marginTop(8f) }
+                actionButton("立即重试", Ds.Color2.action) { ctx.retryConnect() }
+                View { attr { width(8f) } }
+                actionButton("断开", Ds.Color2.neutralAction) { ctx.disconnect() }
+            }
+        }
+    }
+}
+
 internal fun ViewContainer<*, *>.connectedBar(ctx: ConsoleCtx) {
             // ── 主区域 ──
             // 三个面板都写在同一个容器里，各自用 `vif` 控制是否**进视图树**。

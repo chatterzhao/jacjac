@@ -343,6 +343,8 @@ internal class ConsolePage : Pager() {
 
                 compatNoteBar(ctx)
 
+                networkLostBar(ctx)
+
                 disconnectedWithHistory(ctx)
 
                 disconnectedPane(ctx)
@@ -911,6 +913,21 @@ internal class ConsoleCtx(
     /** 待连的证书指纹（连接串里的 fp）。空 = 明文。 */
     var fpText by observable("")
     var connected by observable(false)
+
+    /**
+     * 连接断了、但**页面还留着**（正在自动重连）。
+     *
+     * `connected` 原来的含义是"现在 READY"；但 READY 一掉，主区域会整块切回
+     * 连接历史 —— 远程桌面正看着，网一抖就被踢回首页，这是交互事故。
+     * 现在 [connected] 表示"**会话还该留着**"（READY 或 重连中），
+     * [reconnecting] 单独表示"还没回来"，用来盖一条不打断阅读的重连条。
+     * 只有**认证失败**（码错/被撤销）才真的把页面收掉。
+     */
+    var reconnecting by observable(false)
+
+    /** 这台设备这次会话是否已经真正 READY 过；初次连不上时不保留空面板。 */
+    internal var hadSession = false
+    internal var sessionKey = ""
 
     // ── 屏幕视图的「点哪点哪」 ──
     //

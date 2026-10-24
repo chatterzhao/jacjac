@@ -159,6 +159,9 @@ internal fun ConsoleCtx.mirror() {
     val device = AirClient.active
     if (device == null) {
         connected = false
+        reconnecting = false
+        hadSession = false
+        sessionKey = ""
         return
     }
     // 终端控件跟着当前设备走：换了设备就换一条终端连接
@@ -259,6 +262,17 @@ internal fun ConsoleCtx.mirror() {
     // 那样会在用户主动断开之后**立刻把闸门又打开** ✗✗（等于断开无效 ✓）。
     // ⇒ **只在 false→true 的那一次置位** ✓。
     val nowConnected = device.state == SessionState.READY
+    val authFailed = device.lastAuthError.isNotEmpty()
+    val key = "${device.device.host}:${device.device.port}"
+    if (key != sessionKey) {
+        sessionKey = key
+        hadSession = false
+    }
+    if (authFailed) hadSession = false
+    if (nowConnected) hadSession = true
+    // 会话已经建立过 ⇒ 重连期间**保留原页面**；只有认证失败才收掉。
+    // 初次连接（从没 READY 过）仍然走连接页，不显示空面板。
+    val keepPanes = hadSession && !authFailed
     // ★ **"等同意"的提示由【权威事件】收口** ✓✓（2026-09-30 修 ✓）：
     //   ⚠️ **不能拿 `nowConnected` 当判据** ✗✓ —— 它（`READY`）在"还等着人点同意"时**就已经是 true** ✓
     //   （见上面状态行那段注释 ✓）⇒ 那样写会把提示**一上来就清掉** ✗。
@@ -266,7 +280,8 @@ internal fun ConsoleCtx.mirror() {
     //   ⇒ 那一路由 [DeviceSession] 的 `onPaired` 清 ✓；这里只管**报错**那条 ✓。
     if (device.lastAuthError.isNotEmpty()) device.awaitingApprovalHint = ""
     if (nowConnected && !connected) autoReconnect = true
-    connected = nowConnected
+    connected = keepPanes
+    reconnecting = keepPanes && !nowConnected
     // **第一次连上之后**才问通知权限 —— 见 `askNotificationPermissionIfNeeded` 的注释：
     // 一启动就问会被大多数人拒掉，而 Android 拒两次就不再问了，能力**永久丢失**。
     //
@@ -276,7 +291,7 @@ internal fun ConsoleCtx.mirror() {
     // 现象就是"状态行写着「已连接」、终端面板一片空白"：
     // 一个看起来连上了、却什么都没显示的界面（实测踩到过 ✗）。
     // 所以：**侧路绝不允许打断主路**；失败了把"问过了"退回，下次还能再问。
-    if (connected && !notifyAskedOnce) {
+    if (nowConnected && !notifyAskedOnce) {
         notifyAskedOnce = true
         // ⚠️⚠️ **走页面的回调，不在这儿自己取模块** ✗✓（2026-10-01 改 ✓）。
         //
