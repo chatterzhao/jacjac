@@ -412,6 +412,10 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
 
     override fun call(method: String, params: String?, callback: KuiklyRenderCallback?): Any? =
         when (method) {
+            "reconnectNow" -> {
+                if (host.isNotBlank()) reconnect("$host:$port")
+                null
+            }
             // ⭐ 输入模式开关 ✓（触摸 / 光标 ✓，见 docs/input-ux.md ✓）
             "inputMode" -> {
                 cursorMode = runCatching {

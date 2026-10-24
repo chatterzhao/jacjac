@@ -28,6 +28,20 @@ class AirScreenView : DeclarativeBaseView<AirScreenAttr, AirScreenEvent>() {
      * 请Server服务端重发整屏。画面错乱、从后台回来、切换设备后调用——
      * 增量帧没法自己纠错，只能重新要一张完整的。
      */
+    /**
+     * **主连接恢复后，让屏幕通道也重连一次**。
+     *
+     * 屏幕通道断了不会自己回来（原来只在凭据变化时重试）⇒ daemon 重启后
+     * 主界面已“已连接”，画面却一直停在「画面还没来」。
+     * 由页面在 READY 的边沿调一次，避免 ScreenConnection 自己退避时
+     * 和 attr 重绘打架（实测会开出多条 /screen）。
+     */
+    fun reconnectNow() {
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("reconnectNow", "{}")
+        }
+    }
+
     fun requestKeyframe() {
         performTaskWhenRenderViewDidLoad {
             renderView?.callMethod("keyframe", "{}")

@@ -833,3 +833,22 @@ App 只存下其中一条，服务端保留最后一条 ⇒ 重启后必然有�
 随后顶栏恢复“已连接”、重连横幅消失。
 
 单测：`pairIfNew` 第二次返回 null，第一枚令牌仍然 `verify` 通过。
+
+### 7.19 屏幕通道在 daemon 重启后自己回来（2026-10-23）
+
+`/screen` 原来只在**凭据变化**时重试；主连接 READY 了，屏幕却停在
+「画面还没来 / 屏幕通道没通」，要手动点「重试接一次」。
+
+修复：`AirScreenView.reconnectNow()`（原生 `reconnectNow`），
+页面在 `nowConnected && wasReconnecting` 的边沿触发一次。
+不让 `ScreenConnection` 自己退避，避免和 attr 重绘同时开出多条 `/screen`。
+
+真机：屏幕视图连接后 kill daemon → 重启：
+
+```
+19:43:57 [daemon] /screen attach 1470x956 @8fps …
+19:43:57 [daemon] /screen 收到控制帧 type=state?  {"type":"state?"}
+19:44:00 [daemon] /screen … 20 帧 / 2.6 秒 …
+```
+
+只有一条 attach；截图上桌面画面自己回来，横幅消失，不需要手动重试。
