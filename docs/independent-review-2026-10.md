@@ -1023,3 +1023,24 @@ Android 已 gate，iOS 之前忽略这两个属性。
 - iOS 归档 0.2.8 重新编译通过（build 4）。
 
 这保证两端在断网保留页面时，都不会把触摸/按键写进死 socket。
+
+### 7.29 本地发布在 macOS 上不再被跨平台打包卡死（2026-10-23）
+
+`release.sh 0.2.8 --app … --dry-run` 原来在 macOS 上会继续调
+`pack-daemon.sh linux-x64`，而后者按设计禁止跨平台 ⇒ 本地发布必失败。
+
+修复：macOS 本机只打 **macOS zip/dmg + APK**，Linux/Windows 明确提示交给
+CI matrix，不再硬撞 `pack-daemon` 的跨平台闸。
+
+dry-run 实测产出：
+
+```
+AirControl-Client-Android-v0.2.8.apk
+AirControl-Server-macOS-Apple-Silicon-v0.2.8.dmg
+AirControl-Server-macOS-Apple-Silicon-v0.2.8.zip
+SHA-256SUMS
+```
+
+APK 7.0M / dmg 75M / zip 22M；APK 内含 0.2.8 / minSdk 24。
+⚠️ 产物来源是 `develop`，按仓库规矩**只能验、不能发**；正式发布要走
+`release/<x.y> → main → tag`。
