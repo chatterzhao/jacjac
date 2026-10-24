@@ -651,6 +651,10 @@ internal fun ConsoleCtx.mirror() {
                     it.state == SessionState.CONNECTING || it.state == SessionState.RECONNECTING
                 }
                 if (busy != null && busy.lastAuthError.isNotEmpty()) {
+                    // ⚠️ 弹窗标题、诊断、逐条查必须认**同一台**。
+                    // 原来标题用 `connectTarget`（用户刚填的表单），诊断用 `busy` 设备；
+                    // 两台不同时就会出现“标题 18132、步骤却让你去 18131 抄码”。
+                    connectTarget = "${busy.device.host}:${busy.device.port}"
                     // 这一台的诊断当场算（不能复用上面那份按聚焦设备算的）
                     connectDiagnosis = diagnoseConnect(
                         raw = busy.lastAuthError,
