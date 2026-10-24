@@ -135,59 +135,55 @@ internal fun ViewContainer<*, *>.notifyDeniedBar(ctx: ConsoleCtx) {
             // 这里哪个视图都看得见。
             // 只在实际连着的时候提：没连的时候提它没意义，只会变成噪音。
     vif({ ctx.connected && !ctx.notifyAllowed && !ctx.notifyHintDismissed }) {
+        // 2026-10-23 设计调整：从「三行橙底大卡」收成**一行提示条**。
+        // 它重要，但不该比终端/连接主操作还抢眼；主操作也从整行大按钮
+        // 收成紧凑按钮，仍保留 ≥40dp 的点击高度。
         View {
             attr {
-                flexDirectionColumn()
+                flexDirectionRow()
+                alignItemsCenter()
                 marginTop(6f)
                 padding(Ds.Space.sm)
-                backgroundColor(Ds.Color2.agentActive)
-                borderRadius(Ds.Radius.control)
+                backgroundColor(Ds.Color2.warningSurface)
+                borderRadius(Ds.Radius.card)
             }
             Text {
                 attr {
-                    text("通知被关了 —— 智能体卡住时叫不醒你")
-                    fontSize(11f)
-                    color(Ds.Color2.agentActiveText)
+                    text("通知被关了 · 智能体卡住时叫不醒你")
+                    fontSize(12.5f)
+                    color(Ds.Color2.onWarning)
+                    flex(1f)
                 }
             }
-            View {
-                attr { flexDirectionRow(); alignItemsCenter(); marginTop(Ds.Space.xs) }
-                // ⚠️ **大按钮，不是小按钮。**
-                //
-                // 上一版这里是两个等宽小按钮，我用自动化量着坐标都点不中
-                //（同一张卡片的「知道了」却点得动），真实用户的手指只会更难。
-                // 一个"你叫不醒自己"的修复入口，本来就该显眼好点。
-                // 所以：主操作撑满整行，「知道了」缩到右边。
-                Button {
-                    attr {
-                        flex(1f)
-                        padding(10f)
-                        borderRadius(6f)
-                        backgroundColor(Ds.Color2.warning)
-                        highlightBackgroundColor(dim(Ds.Color2.warning))
-                        titleAttr {
-                            text("去开启通知")
-                            fontSize(14f)
-                            color(Color.WHITE)
-                        }
+            Button {
+                attr {
+                    marginLeft(Ds.Space.sm)
+                    padding(left = 12f, right = 12f, top = 8f, bottom = 8f)
+                    borderRadius(Ds.Radius.pill)
+                    backgroundColor(Ds.Color2.warning)
+                    highlightBackgroundColor(dim(Ds.Color2.warning))
+                    titleAttr {
+                        text("去开启")
+                        fontSize(13f)
+                        color(Color(0xFF1A1200))
                     }
-                    event { click { openNotifySettings() } }
                 }
-                Button {
-                    attr {
-                        marginLeft(6f)
-                        padding(10f)
-                        borderRadius(6f)
-                        backgroundColor(Ds.Color2.neutralAction)
-                        highlightBackgroundColor(dim(Ds.Color2.neutralAction))
-                        titleAttr {
-                            text("知道了")
-                            fontSize(14f)
-                            color(Color.WHITE)
-                        }
+                event { click { openNotifySettings() } }
+            }
+            Button {
+                attr {
+                    marginLeft(Ds.Space.xs)
+                    padding(left = 10f, right = 10f, top = 8f, bottom = 8f)
+                    borderRadius(Ds.Radius.pill)
+                    backgroundColor(Ds.Color2.transparent)
+                    highlightBackgroundColor(dim(Ds.Color2.surfaceHi))
+                    titleAttr {
+                        text("知道了")
+                        fontSize(13f)
+                        color(Ds.Color2.onWarning)
                     }
-                    event { click { ctx.notifyHintDismissed = true } }
                 }
+                event { click { ctx.notifyHintDismissed = true } }
             }
         }
     }
