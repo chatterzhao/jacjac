@@ -141,7 +141,7 @@ internal fun ViewContainer<*, *>.keyButton(
  * ```
  *   N3（原来的 border）= #2A3138 ⇒ 1.44 : 1  ✗
  *   N4                 = #3A424B ⇒ 1.86 : 1  ✗
- *   ★ N5（= textFaint）= #6B7683 ⇒ 4.10 : 1  ★ 达标 ✓（而且它就是本项目自己的"弱化"色 ✓）
+ *   ★ N5（= textFaint）= #85909D ⇒ 4.71 : 1（surfaceHi 最差）  ★ 过 AA ✓（2026-10-23 从 4.10 提上来）
  * ```
  */
 internal fun inputStroke() = Border(1f, BorderStyle.SOLID, Ds.Color2.textFaint)
