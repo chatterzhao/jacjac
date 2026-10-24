@@ -1074,7 +1074,8 @@ jpackage 把 `CFBundleVersion` 设成 `2.8`，而 App Store 构建号要求整�
 
 ```
 uploadId 9bf44c38-5781-46eb-b481-f23a8654f197
-state    PROCESSING
+state    PROCESSING → VALID
+build    12 / APP_STORE_ELIGIBLE
 ```
 
 ⚠️ 0.2.7 仍在审核队列 ⇒ **建不了 0.2.8 版本**；这个 build 先作为
