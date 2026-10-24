@@ -237,6 +237,9 @@ internal fun ViewContainer<*, *>.topBarSection(ctx: ConsoleCtx) {
                             else -> Ds.Color2.textDim
                         },
                     )
+                    // 状态文字必须在自己的格子里收缩，否则像“已断开，并撤销了本机授权…”
+                    // 这种长句会从按钮底下穿过去（真机截图抓到）。
+                    flex(1f)
                     lines(1)
                 }
             }

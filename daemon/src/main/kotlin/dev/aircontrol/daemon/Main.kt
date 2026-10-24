@@ -696,7 +696,7 @@ fun main(args: Array<String>) {
             ServiceStatus.shouldRefuseStart(early, ServiceStatus.pidAlive(early), ServiceStatus.portAnswers(early.port))
         ) {
             System.err.println(secondInstanceMessage(early))
-            kotlin.system.exitProcess(3)
+            kotlin.system.exitProcess(secondInstanceExitCode(early))
         }
     }
 
@@ -871,7 +871,7 @@ fun main(args: Array<String>) {
     if (!ServiceStatus.writeIfFree(pidFile, selfRecord)) {
         val other = ServiceStatus.read(pidFile)
         System.err.println(secondInstanceMessage(other))
-        kotlin.system.exitProcess(3)
+        kotlin.system.exitProcess(secondInstanceExitCode(other))
     }
     Runtime.getRuntime().addShutdownHook(
         Thread { ServiceStatus.clearIfOurs(pidFile, selfRecord.pid) },

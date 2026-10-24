@@ -370,8 +370,35 @@ internal fun inputStateSnapshot(
     )
 }
 
-internal fun secondInstanceMessage(other: dev.aircontrol.daemon.desktop.ServiceStatus.PidRecord?): String =
-    "[daemon] 这个实例目录（${InstanceHome.path()}）里已经有一个Server服务端在跑了" +
-        (other?.let { "（pid=${it.pid}，端口 ${it.port}，版本 ${it.version.ifBlank { "未知" }}）" } ?: "") +
-        " —— 别起第二个 ✓：两个进程会抢同一个状态目录 ✓。" +
-        "想看状态用 `daemon status` ✓；确实要另起一个，给它换个 --home ✓。"
+/**
+ * 第二个实例的提示。**按版本分流**（2026-10-23）：
+ * - 同版本：不是错误，只是“已经在跑”，返回 0，指路 status/admin；
+ * - 异版本/未知：必须让人先停旧版再起，返回 3。
+ *
+ * 行业桌面应用基本都这样：同版本单实例附着；换版本先退旧的，
+ * 不静默杀（旧进程里可能正跑着 agent/终端会话）。
+ */
+internal fun secondInstanceMessage(
+    other: dev.aircontrol.daemon.desktop.ServiceStatus.PidRecord?,
+    currentVersion: String = dev.aircontrol.daemon.protocol.DAEMON_VERSION,
+): String {
+    val where = InstanceHome.path()
+    val running = other?.let { "（pid=${it.pid}，端口 ${it.port}，版本 ${it.version.ifBlank { "未知" }}）" } ?: ""
+    if (other != null && other.version.isNotBlank() && other.version == currentVersion) {
+        return "[daemon] 这个实例目录（$where）里已经跑着同版本 $currentVersion $running —— 不会再起第二个。" +
+            "看状态用 `daemon status`；要桌面窗口用 `daemon admin`。"
+    }
+    if (other != null && other.version.isNotBlank()) {
+        return "[daemon] 这个实例目录（$where）里跑的是旧版本 ${other.version} $running，" +
+            "当前是 $currentVersion —— 先 `daemon stop --home $where` 停掉旧的，再启动新版。" +
+            "（不要直接杀：里面可能还有正在跑的终端/agent 会话。）"
+    }
+    return "[daemon] 这个实例目录（$where）里已经有一个Server服务端在跑了$running" +
+        " —— 别起第二个：两个进程会抢同一个状态目录。" +
+        "想看状态用 `daemon status`；确实要另起一个，给它换个 --home。"
+}
+
+internal fun secondInstanceExitCode(
+    other: dev.aircontrol.daemon.desktop.ServiceStatus.PidRecord?,
+    currentVersion: String = dev.aircontrol.daemon.protocol.DAEMON_VERSION,
+): Int = if (other != null && other.version.isNotBlank() && other.version == currentVersion) 0 else 3
