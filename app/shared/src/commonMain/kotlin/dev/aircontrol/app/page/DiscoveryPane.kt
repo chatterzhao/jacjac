@@ -47,7 +47,13 @@ internal fun ViewContainer<*, *>.discoveryPane(ctx: ConsoleCtx) {
             vif({ ctx.discovered.isEmpty() }) {
                 Text {
                     attr {
-                        text(if (ctx.discoveryRunning) "正在搜索…（约 8 秒）" else "还没有搜索结果。")
+                        text(
+                            when {
+                                ctx.discoveryRunning -> "正在搜索…（约 8 秒）"
+                                ctx.discoveryNote.isNotEmpty() -> ctx.discoveryNote
+                                else -> "还没有搜索结果。"
+                            },
+                        )
                         fontSize(11f)
                         color(Ds.Color2.textDim)
                         marginTop(6f)
@@ -62,6 +68,10 @@ internal fun ViewContainer<*, *>.discoveryPane(ctx: ConsoleCtx) {
                     }
                     vif({ !ctx.discoveryRunning }) {
                         actionButton("搜索附近的电脑", Ds.Color2.action) { ctx.startDiscovery() }
+                        View { attr { width(8f) } }
+                        actionButton("改用 IP 连接", Ds.Color2.neutralAction) {
+                            ctx.connectMode = MODE_IP
+                        }
                     }
                 }
             }

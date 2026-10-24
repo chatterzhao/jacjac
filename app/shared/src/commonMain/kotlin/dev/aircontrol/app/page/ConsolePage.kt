@@ -1511,6 +1511,9 @@ internal class ConsoleCtx(
     /** 扫描线程是否在跑。界面据此决定显示"搜索"还是"正在搜索…"。 */
     var discoveryRunning by observable(false)
 
+    /** 「附近的电脑」搜索结束后的说明（没搜到时给可执行下一步，而不是只说“没有”）。 */
+    var discoveryNote by observable("")
+
     /** 扫描器本身不属于 UI 状态，不用 observable；换页/关设置时停掉。 */
     internal var discoveryScanner: DiscoveryScanner? = null
 
