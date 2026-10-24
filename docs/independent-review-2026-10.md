@@ -1164,3 +1164,19 @@ TalkBack 还不能逐段读说明文字。这是 P1，下一步要在框架层�
 （TalkBack 标签随 iOS 归档 build 6 一并上传：uploadId
 `da2b7447-dea4-463e-b5d5-208e6a1b3e4d`，状态 **VALID / APP_STORE_ELIGIBLE**；
 build 5 作废不再使用。）
+
+### 7.35 发布清单在“没有 release/0.2 分支”时误报绿（2026-10-23）
+
+`check-release-readiness.sh` 原来：
+
+```
+rel_sha=$(git rev-parse release/0.2 || echo '?')
+behind=$(git log main..release/0.2 | wc -l)
+[ "$behind" = 0 ] ⇒ ✅ release/0.2 已经全在 main 里了
+```
+
+分支不存在时 `git log` 也失败、`wc -l` 仍是 0 ⇒ **把“根本没有发布分支”
+说成“只差 tag”**。实测本机 `release/0.2` 确实不存在。
+
+修复：先 `git rev-parse --verify --quiet release/0.2`；不存在就明确
+`❌ 找不到 release/0.2 分支 —— 不能打 tag`，并给出建分支的命令，不再输出绿。

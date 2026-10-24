@@ -69,20 +69,30 @@ echo
 # ── ② 合 main ＋ 打 tag ──
 echo "── ② 合 main ＋ 打 tag ──"
 main_sha="$(git rev-parse --short main 2>/dev/null || echo '?')"
-rel_sha="$(git rev-parse --short release/0.2 2>/dev/null || echo '?')"
-printf "  main        %s\n" "$main_sha"
-printf "  release/0.2 %s\n" "$rel_sha"
-behind="$(git log --oneline main..release/0.2 2>/dev/null | wc -l | tr -d ' ')"
-if [ "$behind" = "0" ]; then
-    echo "  ✅ release/0.2 已经全在 main 里了 ✓ —— 接下来只剩打 tag ✓"
-    echo "     打之前先确认：git tag 里没有同名的 ✓"
+# ⚠️ 先确认分支真的存在。原实现分支不存在时 rel_sha='?'、
+# `git log main..release/0.2` 也失败 ⇒ wc=0 ⇒ 误报“已经全在 main 里了”，
+# 会把“根本没有发布分支”说成“只差 tag”。2026-10-23 实测撞到。
+if ! git rev-parse --verify --quiet release/0.2 >/dev/null; then
+    echo "  main        ${main_sha}"
+    echo "  ❌ 找不到 release/0.2 分支 —— **不能打 tag**"
+    echo "     先建/合发布分支：git switch -c release/0.2 main && git merge develop"
     printf "     现有 v0.2.* tag：%s\n" "$(git tag -l 'v0.2.*' | tr '\n' ' ')"
-else
+elif true; then
+    rel_sha="$(git rev-parse --short release/0.2)"
+    printf "  main        %s\n" "$main_sha"
+    printf "  release/0.2 %s\n" "$rel_sha"
+    behind="$(git log --oneline main..release/0.2 | wc -l | tr -d ' ')"
+    if [ "$behind" = "0" ]; then
+        echo "  ✅ release/0.2 已经全在 main 里了 ✓ —— 接下来只剩打 tag ✓"
+        echo "     打之前先确认：git tag 里没有同名的 ✓"
+        printf "     现有 v0.2.* tag：%s\n" "$(git tag -l 'v0.2.*' | tr '\n' ' ')"
+    else
         # ⚠️⚠️ **`${behind}` 必须带花括号** ✗✓ —— 后面紧跟的是全角 `】` ✓，
     # 而 bash 会把它**当成变量名的一部分** ✗ ⇒ `behind】: unbound variable` ✓
     #（**本仓第四次栽在这个坑上** ✓，守卫 `check-shell-cjk-vars.sh` 一次就点名到了这一行 ✓）。
     echo "  ⚠️ main 落后 release/0.2 【${behind}】笔 ✗ —— 要先合过去，再打 tag ✓"
-    echo "     合：git checkout main && git merge release/0.2"
+        echo "     合：git checkout main && git merge release/0.2"
+    fi
 fi
 echo "  ⚠️ tag 一推【CI 就真的发出去】✗（四平台：macos-latest / macos-15-intel / ubuntu-latest / windows-latest ✓）"
 echo "     ⇒ 所以那一下【该由人来按】✓，这份清单不会替你按 ✗"
