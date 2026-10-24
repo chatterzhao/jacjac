@@ -1044,3 +1044,19 @@ SHA-256SUMS
 APK 7.0M / dmg 75M / zip 22M；APK 内含 0.2.8 / minSdk 24。
 ⚠️ 产物来源是 `develop`，按仓库规矩**只能验、不能发**；正式发布要走
 `release/<x.y> → main → tag`。
+
+### 7.30 Android 补上正式应用图标（2026-10-23）
+
+Android Lint 报 `MissingApplicationIcon`：Manifest 里一直没有 `android:icon`，
+装到桌面是系统默认图标。
+
+补上：
+
+- `mipmap-*` 自适应前景 + 传统 48/72/96/144/192；
+- `mipmap-anydpi-v26/ic_launcher.xml`（背景 #0B0F14 + 前景）；
+- Manifest `android:icon` / `android:roundIcon`。
+
+`aapt dump badging` 已确认 APK 带
+`application-icon-…: res/mipmap-…/ic_launcher.png`；
+Lint 的 MissingApplicationIcon 应消失。桌面 Launcher 截图这轮没拍到（旧 Launcher
+不展开应用抽屉），下一轮补。
