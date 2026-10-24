@@ -650,3 +650,17 @@ daemon App 的判据**（TCC/进程身份可能不同）；下一步要么用打
 4. 顶部显示上下文 7%（18371/262144）。
 
 ⇒ **手机 UI → 真 opencode → 事件流 → 回合结束** 这条链通了。
+
+#### 7.13.3 杀 App 再回来：opencode 会话与转录恢复了（2026-10-23）
+
+真机（模拟器 + 打包 daemon）：
+
+1. 空态点 OpenCode，握手成功；
+2. 发 `hello`，收到回复，`end_turn`；
+3. **force-stop App**，再启动（`--es aircontrol.view transcript`）；
+4. daemon：`<- AcpSync（会话还在，回状态 + 转录 ✓）`；
+5. 界面恢复：**转录 9 条**、OpenCode 状态摘要、上下文 7%（18411/262144）、
+   输入框仍在；不用重新点 agent。
+
+⇒ ACP 的“App 断开/重连后会话还在”这条链通了（daemon 端的会话生命周期
+独立于手机连接，符合设计）。
