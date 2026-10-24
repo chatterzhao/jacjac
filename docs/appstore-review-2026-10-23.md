@@ -126,3 +126,23 @@ ascq builds info --app 6818530505 --version 0.2.8 --latest --platform MAC_OS --p
 - 版本链守卫：`scripts/check-version-chain.sh`
 - 发版脚本：`scripts/publish-appstore.sh`、`scripts/pack-mas-pkg.sh`
 
+
+## 6. 2026-10-24：撤回 0.2.7，改提 0.2.8
+
+两个 0.2.7 提交在 `WAITING_FOR_REVIEW` 超过 24h 后主动撤回（`submissions-cancel`），
+版本原地改名 `0.2.7 → 0.2.8`，挂新构建重新提交：
+
+| App | 版本/构建 | submission | 状态 |
+|---|---|---|---|
+| iOS Client | 0.2.8 / 7 | `0eaa66b9-1a9e-4d72-bec8-44dad8557ad3` | WAITING_FOR_REVIEW |
+| macOS Server | 0.2.8 / 13 | `0b031b72-9204-4a6d-aa77-294379b380e5` | WAITING_FOR_REVIEW |
+
+0.2.8 包含：
+
+- 连接方式分段控件（主蓝色只留给「打开相机扫码」）；
+- TalkBack 按钮标签；
+- 黑边点击 Toast；
+- 对比度 4.71:1；
+- 早期 0.2.8 功能（重连输入暂停、授权撤销等）。
+
+⚠️ 撤回会丢队列位置，0.2.8 从现在重新排队；审核期间不要再动版本/构建。
