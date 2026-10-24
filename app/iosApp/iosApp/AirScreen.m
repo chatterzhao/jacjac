@@ -41,6 +41,8 @@
     /// ⚠️ 与 `AirScreenRenderView.kt`（Android）同名同义 ✓ —— **两端的模式语义必须一致** ✓，
     /// 否则"同一个按钮、两边手感不同" ✗。
     BOOL _cursorMode;
+    /// 重连期间为 NO：页面仍可看，但触摸/按键不写进死 socket（与 Android 同义）。
+    BOOL _inputEnabled;
     /// **光标状态机**（共有层 ✓ —— 增益／夹紧／边界／变化检测都在它里面 ✓，有单测钉着 ✓）。
     ///
     /// ⚠️ **它才是"该共用"的那部分** ✗✓：iOS 这边**只干两件事** ✓ ——
@@ -77,6 +79,7 @@
 
 - (instancetype)init {
     if (self = [super init]) {
+        _inputEnabled = YES;
         self.backgroundColor = [UIColor colorWithWhite:0.10 alpha:1.0];
         _image = [[UIImageView alloc] init];
         _image.contentMode = UIViewContentModeScaleAspectFit;
@@ -236,6 +239,7 @@
 }
 
 - (void)p_sendControlJSON:(NSString *)json {
+    if (!_inputEnabled) return;
     // **发输入也在共有层** ✓（它知道连接状态 ✓、也知道怎么重试 ✓）。
     //
     // ⚠️ **这里加一行 NSLog** ✗✓（2026-09-30 加 ✓，纯诊断 ✓）：
@@ -396,6 +400,10 @@
     // **那条路根本不通** ✗：页面收不到 ✓，所以「画面还没来」永远不消失 ✓（实测两轮 ✓）。
     if ([propKey isEqualToString:@"status"]) {
         _statusCallback = [propValue isKindOfClass:[NSNull class]] ? nil : propValue;
+        return;
+    }
+    if ([propKey isEqualToString:@"inputEnabled"]) {
+        _inputEnabled = [propValue isKindOfClass:[NSNull class]] ? YES : [propValue boolValue];
         return;
     }
     if ([propKey isEqualToString:@"input"]) {

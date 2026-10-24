@@ -1010,3 +1010,16 @@ JDK 的 `libbrotlidec` 用 `@rpath/libbrotlicommon.1.dylib`，而
 + 「搜索附近的电脑」「改用 IP 连接」。
 
 ⚠️ 真实手机 + 同一 Wi-Fi 的发现仍未验证（模拟器环境不代表 LAN）。
+
+### 7.28 iOS 也接上“重连输入暂停”（2026-10-23）
+
+共享层已经把 `AirScreen.inputEnabled` / `AirTerminal.inputEnabled` 下发；
+Android 已 gate，iOS 之前忽略这两个属性。
+
+补上：
+
+- `AirScreen.m` / `AirTerminal.m` 接收 `inputEnabled`（默认 YES）；
+- `AirScreen -p_sendControlJSON:` 与 `AirTerminal -p_sendBytes:` 在 NO 时直接丢弃；
+- iOS 归档 0.2.8 重新编译通过（build 4）。
+
+这保证两端在断网保留页面时，都不会把触摸/按键写进死 socket。

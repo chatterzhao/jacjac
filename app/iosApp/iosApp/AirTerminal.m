@@ -15,6 +15,8 @@
     NSString *_host, *_deviceId, *_token, *_pin;
     NSInteger _port;
     BOOL _wantConnectedOnce;
+    /// 重连期间为 NO：键盘/按键不写进死 socket（与 Android 同义）。
+    BOOL _inputEnabled;
     /// ⚠️⚠️ **显示缓冲在共有层** ✓✓（2026-09-30 拽回来 ✓）——
     /// 转义剥离 ✓、行缓冲 ✓、**UTF-8 跨帧** ✓、回车覆写 ✓ 全在 `TerminalBuffer`（Kotlin ✓），
     /// 还有 **9 条单测**钉着那四个踩过的坑 ✓。
@@ -31,6 +33,7 @@
 
 - (instancetype)init {
     if (self = [super init]) {
+        _inputEnabled = YES;
         self.backgroundColor = [UIColor colorWithWhite:0.06 alpha:1.0];
         _text = [[UITextView alloc] init];
         _text.editable = NO;
@@ -117,6 +120,7 @@
 }
 
 - (void)p_sendBytes:(const uint8_t *)bytes length:(NSUInteger)len {
+    if (!_inputEnabled) return;
     if (bytes == NULL || len == 0) return;
     NSData *raw = [NSData dataWithBytes:bytes length:len];
     // 修饰键在**唯一出口**生效 ✓（`key` 与键盘打字共用 ✓ ⇒ 一处接上、两处都生效 ✓）
@@ -137,6 +141,10 @@
     // ⇒ **视图得自己接** ✓，而且值是 **`NSValue` 包着的 `CGRect`** ✓（要 `CGRectValue` ✓）。
     // 我原来只认 host/port/… 就把其它一律 `return` 掉了 ✗ ⇒ frame 永远是零 ✓✓
     //（现场证据：`NSLog` 打出 `self={{0, 0}, {0, 0}}` ✓）。
+    if ([propKey isEqualToString:@"inputEnabled"]) {
+        _inputEnabled = [propValue isKindOfClass:[NSNull class]] ? YES : [propValue boolValue];
+        return;
+    }
     if ([propKey isEqualToString:@"frame"]) {
         CGRect f = [propValue isKindOfClass:[NSValue class]] ? [propValue CGRectValue] : CGRectZero;
         dispatch_async(dispatch_get_main_queue(), ^{
