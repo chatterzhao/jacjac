@@ -943,3 +943,19 @@ App 只存下其中一条，服务端保留最后一条 ⇒ 重启后必然有�
 4. 同意 → 重新配对，`devices.tsv` 出现**新令牌**，终端恢复。
 
 顶栏同时验证短句「已断开，授权已撤销」，不再横穿 `☰/设置`。
+
+### 7.25 0.2.8 的 iOS/macOS 产物已打出来（2026-10-23）
+
+App Store 0.2.7 仍在审核队列，按 Apple 规则**建不了 0.2.8 版本**；
+先把构建准备好：
+
+| 产物 | 结果 |
+|---|---|
+| iOS 归档 | `build/release-ios/iosApp.xcarchive`，0.2.8 / build 4 |
+| macOS 包 | `build/release/AirControl-Server-macOS-v0.2.8.pkg`，66M，3rd Party Mac Developer Installer 已签 |
+| 版本链 | `check-version-chain.sh` ✅ 源码/MAS/iOS 一致；App Store 仍 0.2.7（排队） |
+
+⚠️ `check-mas-package.sh` 这次**没过**：沙箱里启动 120 秒仍活着、输入注入可用，
+但**没采到画面**（`屏幕自检：采到的是真画面` 没出现）。
+这不是崩溃，更像是测试副本换了签名/路径后 **Screen Recording TCC 未授权**；
+在查清前**不提交 0.2.8**，也不把这条门禁放宽。
