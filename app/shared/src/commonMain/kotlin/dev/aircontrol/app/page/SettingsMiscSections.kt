@@ -384,14 +384,23 @@ internal fun ViewContainer<*, *>.connSectionForm(ctx: ConsoleCtx) {
                 }
             }
             View {
-                attr { flexDirectionRow(); alignItemsCenter(); marginTop(6f) }
-                toggleChip("扫码连接", { ctx.connectMode == MODE_QR }, ACCENT_SCREEN) {
+                attr {
+                    flexDirectionRow()
+                    alignItemsCenter()
+                    marginTop(8f)
+                    height(44f)
+                    padding(3f)
+                    borderRadius(10f)
+                    backgroundColor(Ds.Color2.surface)
+                    border(inputStroke())
+                }
+                segmentedChip("扫码连接", { ctx.connectMode == MODE_QR }) {
                     ctx.connectMode = MODE_QR
                 }
-                toggleChip("IP 连接", { ctx.connectMode == MODE_IP }, ACCENT_TERMINAL) {
+                segmentedChip("IP 连接", { ctx.connectMode == MODE_IP }) {
                     ctx.connectMode = MODE_IP
                 }
-                toggleChip("连接串", { ctx.connectMode == MODE_PAIR }, ACCENT_SHOT) {
+                segmentedChip("连接串", { ctx.connectMode == MODE_PAIR }) {
                     ctx.connectMode = MODE_PAIR
                 }
             }
