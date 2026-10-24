@@ -2097,11 +2097,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             connStatusPanel(ctx)
             spacerRow(ctx)
 
-            connSectionForm(ctx)
-
-            qrForm(ctx)
-            ipForm(ctx)
-            pairForm(ctx)
+            connCard(ctx)
 
             newConnCancelRow(ctx)
 
