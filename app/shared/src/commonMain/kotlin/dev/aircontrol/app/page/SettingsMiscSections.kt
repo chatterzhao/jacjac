@@ -259,7 +259,12 @@ internal fun ViewContainer<*, *>.connStatusPanel(ctx: ConsoleCtx) {
         //   - 从首页点「新建/修改」进来 → 要干活 → **展开**
         //   - 从抽屉齿轮进来 → 多半看版本/关于 → **折叠**
     View {
-        attr { flexDirectionRow(); alignItemsCenter(); marginTop(18f) }
+        attr {
+            flexDirectionRow()
+            alignItemsCenter()
+            marginTop(18f)
+            accessibility("连接 Server服务端")
+        }
         View {
             attr { flex(1f) }
             Text {
@@ -422,6 +427,7 @@ internal fun ViewContainer<*, *>.settingsMoreEntry(ctx: ConsoleCtx) {
             flexDirectionRow()
             alignItemsCenter()
             marginTop(18f)
+            accessibility("更多设置")
         }
         event { click {
             ctx.settingsAboutOpen = false
@@ -452,6 +458,7 @@ internal fun ViewContainer<*, *>.settingsAboutEntry(ctx: ConsoleCtx) {
             flexDirectionRow()
             alignItemsCenter()
             marginTop(12f)
+            accessibility("关于 AirControl")
         }
         event { click {
             ctx.settingsMoreOpen = false
