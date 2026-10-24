@@ -411,6 +411,17 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                             marginTop(4f)
                         }
                     }
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.CONNECTING }) {
+                        Text {
+                            attr {
+                                text(ctx.connectViewNow.detail)
+                                fontSize(11f)
+                                color(Ds.Color2.textDim)
+                                marginTop(6f)
+                                width(220f)
+                            }
+                        }
+                    }
                     // 等同意时补一句"在哪儿点"＋"还会等多久" ✓ ——
                     // ⚠️ 秒数是**每次重画时现算**的 ✓（页面本来就在周期刷新 ✓），
                     //   不另起一个每秒的定时器 ✓（那会多一条常驻线程 ✓，而这里够用 ✓）。
@@ -453,16 +464,28 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                         }
                     }
 
-                    Button {
-                        attr {
-                            marginTop(16f)
-                            padding(8f)
-                            borderRadius(6f)
-                            backgroundColor(Ds.Color2.neutralAction)
-                            highlightBackgroundColor(dim(Ds.Color2.neutralAction))
-                            titleAttr { text("取消"); fontSize(12f); color(Color.WHITE) }
+                    // 正在自动重试时，给一个**立即再试**的出口；不然用户只能等或取消。
+                    vif({ ctx.connectViewNow.kind == ConnectView.Kind.CONNECTING }) {
+                        View {
+                            attr { flexDirectionRow(); alignItemsCenter(); marginTop(16f) }
+                            actionButton("立即重试", Ds.Color2.action) { ctx.retryConnect() }
+                            View { attr { width(8f) } }
+                            actionButton("取消", Ds.Color2.neutralAction) { ctx.dismissConnect() }
                         }
-                        event { click { ctx.dismissConnect() } }
+                    }
+                    // 其他状态（等同意/连上/断线）：只需要取消。
+                    vif({ ctx.connectViewNow.kind != ConnectView.Kind.CONNECTING }) {
+                        Button {
+                            attr {
+                                marginTop(16f)
+                                padding(8f)
+                                borderRadius(6f)
+                                backgroundColor(Ds.Color2.neutralAction)
+                                highlightBackgroundColor(dim(Ds.Color2.neutralAction))
+                                titleAttr { text("取消"); fontSize(12f); color(Color.WHITE) }
+                            }
+                            event { click { ctx.dismissConnect() } }
+                        }
                     }
                 }
                 // 同理：失败那一整块也不能按 connectPhase 判（2026-10-05 修）。
