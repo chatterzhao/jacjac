@@ -1058,5 +1058,7 @@ Android Lint 报 `MissingApplicationIcon`：Manifest 里一直没有 `android:ic
 
 `aapt dump badging` 已确认 APK 带
 `application-icon-…: res/mipmap-…/ic_launcher.png`；
-Lint 的 MissingApplicationIcon 应消失。桌面 Launcher 截图这轮没拍到（旧 Launcher
-不展开应用抽屉），下一轮补。
+Lint 的 MissingApplicationIcon 应消失。
+
+真机补验：系统「App info」页已显示新图标（白色终端窗口 `>_`、蓝底），
+不再是默认安卓头像；截图见 2026-10-23 记录。
