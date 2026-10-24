@@ -688,3 +688,19 @@ ACP 一轮结束：end_turn
 ⚠️ 这一轮**没验到审批卡**：opencode 默认自动批准了这些安全命令
 （没有 `session/request_permission`）。审批 UI 仍需用
 `permission: ask` 的配置或 codex/fake agent 验；不能因为“这轮没弹”就说审批坏了。
+
+#### 7.13.5 审批卡真机渲染通过；但「批准」后回合被 cancelled（待修）
+
+用 `OPENCODE_CONFIG_DIR` 指向一份 `permission: {"bash":"ask"}` 的临时配置，
+再在手机发 `run echo hi`：
+
+- 真机卡片出现：标题「智能体请求批准：echo hi」、命令 JSON、cwd、
+  「拒绝」「批准」两个按钮（截图）；
+- 点「批准」后 daemon 收到 `ApprovalDecision`，但 opencode 回合
+  以 **`cancelled`** 结束，tool 卡片显示「失败了」。
+
+⚠️ 这**不是**“审批卡没渲染”；渲染是好的。要查的是：
+① 点「批准」是否在 opencode 的 permission 超时窗口内；
+② `ApprovalBroker` 的 id 是否对应**当前**那条请求（上一轮超时后可能残留）；
+③ `pickOptionId` 选中的 option 是否被 opencode 接受。
+下一轮先用 2 秒内点击复测，再看 broker 日志，不要直接改映射。

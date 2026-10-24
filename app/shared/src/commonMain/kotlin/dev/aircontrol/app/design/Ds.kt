@@ -146,8 +146,17 @@ object Ds {
          */
         val successFill = Color(0xFF2E7D32)
 
-        /** 警告 / 待处理（断开、需要重连）。 */
+        /** 警告 / 待处理（断开、需要重连）。用作**前景/状态点**。 */
         val warning = Color(Raw.AMBER)
+
+        /**
+         * 警告条的**底色**。不要拿 [warning] 大面积铺底——
+         * #D29922 满屏会抢走主操作，而且白字压上去对比不够。
+         */
+        val warningSurface = Color(0xFF2A2110)
+
+        /** 警告条底上的文字。 */
+        val onWarning = Color(0xFFFFD479)
 
         /** 错误 / 失败。 */
         val error = Color(Raw.RED)
