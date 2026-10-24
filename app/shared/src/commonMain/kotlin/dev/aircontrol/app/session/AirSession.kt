@@ -259,13 +259,21 @@ class AirSession(
      * 尽力而为：连发都发不出去（已经断了）也没关系，本地清掉令牌就够了，
      * Server服务端那条记录留着也不会被谁用上（它绑的是这台设备的 deviceId）。
      */
-    fun revokeDeviceToken() {
+    fun revokeDeviceToken(onSent: (() -> Unit)? = null) {
         val id = deviceId
         val token = deviceToken
         deviceToken = ""
         if (id.isBlank()) return
         scope.launch {
             runCatching { send(encodeMessage(RevokeDevice(id))) }
+            // ⚠️ **不能发完立刻关 socket** ✗✓（2026-10-23 真机）：
+            // `disconnectAndRevoke` 原来同步 removeDevice → socket 在帧飞出去前就关了，
+            // 服务端 devices.tsv 里令牌还在，界面却说“已撤销”。
+            // 给帧 300ms，再由回调把设备摘掉。
+            if (onSent != null) {
+                kotlinx.coroutines.delay(300)
+                onSent()
+            }
         }
     }
 
