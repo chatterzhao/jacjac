@@ -875,3 +875,20 @@ App 只存下其中一条，服务端保留最后一条 ⇒ 重启后必然有�
 真机截图（kill daemon 后）：屏幕区保留，但底部的 ESC/TAB/方向键整排和
 「打进去」输入行**消失**，只剩横幅「输入已暂停，恢复后会自动继续」。
 这也验证了页面在 `reconnecting` 时确实收起了屏幕输入控件。
+
+### 7.21 手工断开要先把撤销帧送出去（2026-10-23）
+
+真机：控制面板 →「断开」→ 确认后，App 回到连接页并显示“已撤销授权”；
+但服务端 `devices.tsv` 里那台设备的令牌**还在**。
+
+根因：`disconnectAndRevoke` 注释写着“给撤销帧一点时间”，代码却是
+`revokeDeviceToken()` 之后**立刻** `removeDevice()` → socket 先关，帧没飞出去。
+
+修复：
+
+- `AirSession.revokeDeviceToken(onSent)` 发完帧后等 300ms 再回调；
+- `AirClient.disconnectAndRevoke` 在回调里 `postToKuikly { removeDevice(id) }`；
+- 本地令牌先清，界面仍即时回连接页。
+
+真机截图：控制面板「断开」确认框清楚写出“下次连接需要重新确认”。
+还要补一次“确认后服务端 devices.tsv 变空”的截图/日志。

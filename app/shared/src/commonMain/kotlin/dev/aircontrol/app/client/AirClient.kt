@@ -162,11 +162,13 @@ object AirClient {
      */
     fun disconnectAndRevoke(id: String) {
         val ds = _devices.firstOrNull { it.device.id == id } ?: return
-        ds.session.revokeDeviceToken()
         dev.aircontrol.app.store.saveDeviceToken(id, "")
-        // 给撤销帧一点时间出去，再摘连接。不这么做的话，
-        // 立刻 remove 会把 socket 关掉，请求还没飞出去就没了。
-        removeDevice(id)
+        // 先发撤销帧，**等它飞出去**再关 socket（回调里再摘设备）。
+        // 原来注释写了“给一点时间”，但代码是立刻 removeDevice ✗ ——
+        // 真机上服务端 devices.tsv 的令牌根本没被删。
+        ds.session.revokeDeviceToken {
+            dev.aircontrol.app.util.postToKuikly { removeDevice(id) }
+        }
     }
 
     fun removeDevice(id: String) {
