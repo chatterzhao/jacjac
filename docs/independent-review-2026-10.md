@@ -699,8 +699,19 @@ ACP 一轮结束：end_turn
 - 点「批准」后 daemon 收到 `ApprovalDecision`，但 opencode 回合
   以 **`cancelled`** 结束，tool 卡片显示「失败了」。
 
-⚠️ 这**不是**“审批卡没渲染”；渲染是好的。要查的是：
-① 点「批准」是否在 opencode 的 permission 超时窗口内；
-② `ApprovalBroker` 的 id 是否对应**当前**那条请求（上一轮超时后可能残留）；
-③ `pickOptionId` 选中的 option 是否被 opencode 接受。
-下一轮先用 2 秒内点击复测，再看 broker 日志，不要直接改映射。
+**2026-10-23 用日志查清（重要）**：
+
+- 之前几次“批准”其实**点在了左边「拒绝」按钮**上（x=268 是拒绝的中心；
+  批准的中心是 x≈392）⇒ `allow=false`；
+- 点对「批准」后日志：
+  ```
+  [approval] 选项=[allow_once/once, allow_always/always, reject_once/reject] allow=true
+  [approval] decide acp-… allow=true hit=true
+  [approval] await acp-…：结果=true
+  ```
+  ⇒ **按钮映射、approvalId、optionId（once）全对**；
+- 但 opencode 仍然 `ACP 一轮结束：cancelled`，tool 没有输出。
+
+⇒ 这不是 AirControl 的按钮/映射 bug，是 **opencode ACP 对 `selected/once` 的处理**
+（或它对这个 permission 请求的实现）导致的；需要换 Cline/Codex 对照，或给 opencode 报 issue。
+**我们的 UI 侧结论：审批卡能正确把「批准」传成 allow=true。**

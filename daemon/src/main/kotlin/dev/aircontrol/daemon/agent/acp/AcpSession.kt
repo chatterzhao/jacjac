@@ -360,6 +360,7 @@ class AcpSession private constructor(
          * 所以按 kind 挑**最接近**的那个，且**优先"仅此一次"**（更保守）。
          */
         internal fun pickOptionId(options: List<AcpOption>, allow: Boolean): String? {
+            println("[approval] 选项=${options.map { it.kind + "/" + it.id }} allow=$allow")
             val preferred = if (allow) {
                 listOf("allow_once", "allow_always")
             } else {
