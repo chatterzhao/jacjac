@@ -1132,3 +1132,35 @@ surfaceHi #1F262E 4.71:1  ← 最差值，仍过 AA
 补记：对比度修复属于 Client；iOS 归档已重打为 **build 5** 并上传
 （uploadId `af8b9de5-9f4a-4909-af67-5f7de307cca7`），状态 **VALID /
 APP_STORE_ELIGIBLE**。macOS Server 构建 12 不涉及这套客户端色板，保持原构建。
+
+### 7.34 TalkBack 从“整页只有一个空 View”到主按钮可读（2026-10-23）
+
+`uiautomator dump` 实测（修复前）：整个设置页只有一堆空 `FrameLayout`，
+`text=""`、`content-desc=""`、`clickable=false` ⇒ **TalkBack 读不到任何东西**。
+
+Kuikly 本身有 `accessibility(...)` 属性（Android 侧 setContentDescription +
+ImportantForAccessibility）；给公共按钮集中补上：
+
+- `actionButton` / `iconActionButton` / `iconOnlyButton` / `modifierButton` / `tabButton`；
+- icon-only 的菜单按钮补 `label = "打开会话抽屉"`；
+- tab 会读“已选中”，修饰键会读“已开启”。
+
+修复后同一页面实测：
+
+```
+扫码连接，已选中  click=true focusable=true
+IP 连接            click=true focusable=true
+连接串             click=true focusable=true
+搜索附近的电脑      click=true focusable=true
+改用 IP 连接        click=true focusable=true
+打开相机扫码        click=true focusable=true
+打开会话抽屉        click=true focusable=true
+设置               click=true focusable=true
+```
+
+⚠️ 仍只是**按钮级**修复：Kuikly 自绘的正文 Text 仍没有 native 节点，
+TalkBack 还不能逐段读说明文字。这是 P1，下一步要在框架层做虚拟节点。
+
+（TalkBack 标签随 iOS 归档 build 6 一并上传：uploadId
+`da2b7447-dea4-463e-b5d5-208e6a1b3e4d`，状态 **VALID / APP_STORE_ELIGIBLE**；
+build 5 作废不再使用。）

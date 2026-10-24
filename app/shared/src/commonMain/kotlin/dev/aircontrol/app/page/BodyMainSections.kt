@@ -278,6 +278,7 @@ internal fun ViewContainer<*, *>.topBarSection(ctx: ConsoleCtx) {
         //（设备列表、会话列表、配置都在里面 ✓）⇒ 会把人堵死 ✗。
         vif({ !ctx.keyRowVisible() }) {
             iconOnlyButton(
+                label = "打开会话抽屉",
                 bg = Ds.Color2.neutralAction,
                 icon = { IconMenu(Ds.Color2.text) },
             ) { ctx.drawerOpen = true }

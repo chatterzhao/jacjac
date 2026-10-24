@@ -148,6 +148,7 @@ internal fun ViewContainer<*, *>.actionButton(
             borderRadius(6f)
             backgroundColor(bg)
             highlightBackgroundColor(dim(bg))
+            accessibility(label)
             titleAttr {
                 text(label)
                 fontSize(14f)
