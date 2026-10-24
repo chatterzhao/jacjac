@@ -115,6 +115,8 @@ ACP 一轮结束：cancelled
 - App 按 kind 找到真实 id 回传（`pickApprovalOptionId`，单测钉住）；
 - Claude hook / Codex 仍走 `bridgeBooleanApproval`，保持 boolean 兼容。
 
-**仍差一步**：App 的审批卡还是“拒绝这次 / 批准这次”两颗按钮，
-没有把 agent 的完整选项名逐个画出来；点“批准”仍优先选 `allow_once`，
-用户无法在“一次/总是”之间选。这是下一步 UI 工作，不是协议问题了。
+**UI 也补上了（同日）**：审批卡按 `options[]` 逐个画全宽按钮，
+显示 agent 自己的名字（Allow once / Always allow / Reject）；
+点哪个就回哪个 `optionId`。真机日志确认：
+`decide ... option=always` → `Answer(allow=true, optionId=always)`。
+opencode 仍 `cancelled`，是 #14301 的另一半，不是 UI 映射问题。

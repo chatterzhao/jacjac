@@ -158,6 +158,12 @@ internal fun pickApprovalOptionId(
     return wanted.firstNotNullOfOrNull { kind -> options.firstOrNull { it.kind == kind }?.id }
 }
 
+internal fun ConsoleCtx.decideApprovalOption(option: dev.aircontrol.app.protocol.ApprovalOptionInfo) {
+    val allow = !option.kind.startsWith("reject")
+    AirClient.decideApproval(allow, option.id)
+    mirror()
+}
+
 internal fun ConsoleCtx.decideApproval(allow: Boolean) {
     val optionId = pickApprovalOptionId(AirClient.active?.pendingApproval?.options.orEmpty(), allow)
     AirClient.decideApproval(allow, optionId)

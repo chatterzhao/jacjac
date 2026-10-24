@@ -730,3 +730,31 @@ opencode 会在 `session/request_permission` 的同一批消息里提前发
 
 真机截图：审批卡在上，工具卡显示「工具 / echo hi / **等待批准**」。
 ⚠️ 点批准后 opencode 仍 `cancelled`，那是 #14301 的另一半，另案处理。
+
+#### 7.13.7 审批卡按 agent 的选项逐个画（2026-10-23 真机）
+
+opencode 给了三个选项：
+
+```
+allow_once/once  allow_always/always  reject_once/reject
+```
+
+审批卡现在直接画三个全宽按钮：
+
+```
+Allow once     （绿）
+Always allow   （绿）
+Reject         （红）
+```
+
+点 **Always allow** 后 daemon 日志：
+
+```
+[approval] decide acp-… allow=true option=always hit=true
+[approval] await acp-…：结果=Answer(allow=true, optionId=always)
+```
+
+⇒ App → 协议 → broker → ACP 都拿到了 agent 的**原始 optionId**。
+opencode 仍以 `cancelled` 收尾（#14301 的另一半，第三方问题）。
+
+工具卡同时显示「等待批准」，不再误报「跑着呢」。
