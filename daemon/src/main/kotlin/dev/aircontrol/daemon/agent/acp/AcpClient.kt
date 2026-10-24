@@ -103,15 +103,15 @@ class AcpBusyException(message: String) : Exception(message)
  *
  * ## 审批：直接复用**已有**那条通道的语义
  *
- * [onApproval] 返回 `true`/`false`/`null`，与 `ApprovalBroker.awaitDecision`
- * 一模一样 —— `null`（没人决定/超时/没手机在线）翻成 ACP 的 `cancelled`，
- * 交回 agent 自己的策略。**管道不替水源裁决。**
+ * [onApproval] 返回**用户选中的原始 optionId**（`null` = 没人决定/超时/
+ * 没手机在线）—— `null` 翻成 ACP 的 `cancelled`，交回 agent 自己的策略。
+ * **选项是 agent 给的，管道不替水源裁决。**
  */
 class AcpClient(
     val spec: AgentSpec,
     private val cwd: String,
     private val scope: CoroutineScope,
-    private val onApproval: suspend (AcpApproval) -> Boolean?,
+    private val onApproval: suspend (AcpApproval) -> String?,
     // 这两条都是 `suspend`：消费端要把事件**推给手机**（网络写），
     // 那本身就是挂起操作。写成同步的话调用方只能自己再 launch 一层，
     // 顺序就没保证了 —— 而"边来边按顺序渲染"正是这个视图的全部意义。

@@ -61,7 +61,8 @@ class AcpClientTest {
     private fun <T> withAgent(
         env: Map<String, String> = emptyMap(),
         events: MutableList<AcpTranscriptEntry>? = null,
-        onApproval: suspend (dev.aircontrol.daemon.agent.acp.AcpApproval) -> Boolean? = { true },
+        onApproval: suspend (dev.aircontrol.daemon.agent.acp.AcpApproval) -> String? =
+            { a -> a.options.firstOrNull { it.kind == "allow_once" }?.id ?: a.options.firstOrNull()?.id },
         // 接收者给 CoroutineScope：测试里要 launch 一个"跑到半路"的轮次，
         // 所以 lambda 内必须有作用域可用
         block: suspend CoroutineScope.(AcpClient) -> T,
@@ -203,7 +204,7 @@ class AcpClientTest {
      */
     @Test
     fun `上轮未完时再发一条会被明确拒绝而不是排队`() = tempFile().let { f ->
-        val gate = CompletableDeferred<Boolean?>()
+        val gate = CompletableDeferred<String?>()
         withAgent(
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath),
             onApproval = { gate.await() },
@@ -220,7 +221,7 @@ class AcpClientTest {
             )
 
             // 放开审批，第一轮照常跑完 —— 拒绝第二条不该影响第一条
-            gate.complete(true)
+            gate.complete("opt-0-allow_once")
             val r = first.await().getOrNull()
             assertEquals("end_turn", r?.stopReason, "第一条应当正常结束")
             awaitTrue("忙状态解除") { !agent.state().busy }
@@ -236,7 +237,7 @@ class AcpClientTest {
      */
     @Test
     fun `取消能把当前这轮停下并解除忙状态`() = tempFile().let { f ->
-        val gate = CompletableDeferred<Boolean?>()
+        val gate = CompletableDeferred<String?>()
         withAgent(
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath),
             onApproval = { gate.await() },
@@ -304,7 +305,7 @@ class AcpClientTest {
             spec = fakeSpec(),
             cwd = cwd.absolutePath,
             scope = scope,
-            onApproval = { true },
+            onApproval = { a -> a.options.firstOrNull { it.kind == "allow_once" }?.id ?: a.options.firstOrNull()?.id },
             bufferLimit = 10,
         )
         try {
@@ -330,7 +331,7 @@ class AcpClientTest {
         val count = AtomicInteger()
         withAgent(
             env = mapOf("FAKE_ACP_PERMISSION_FILE" to f.absolutePath),
-            onApproval = { count.incrementAndGet(); false },
+            onApproval = { a -> count.incrementAndGet(); a.options.firstOrNull { it.kind == "reject_once" }?.id ?: a.options.lastOrNull()?.id },
         ) { agent ->
             agent.send("别删")
             awaitTrue("Client客户端收到答复") { f.exists() }

@@ -104,3 +104,17 @@ ACP 一轮结束：cancelled
 - **协议形状没坏**；opencode 的 `cancelled` 是它自己的权限/工具时序问题
   （#14301），不是我们把 `selected/optionId` 写错了。
 - **下一步先做 P0 的 options 原样化 + pending 状态**，再谈 modes/config。
+
+## 6. 首轮落地（2026-10-23）
+
+- `ApprovalRequest` 现在带 `options[]`（id/name/kind）；
+  `ApprovalDecision` 带 `optionId`；
+- `ApprovalBroker` 的选择从 `Boolean?` 变成 `Answer(allow, optionId)`；
+- ACP 的 `onApproval` 返回**原始 optionId**，`permissionOutcome` 只接受
+  agent 真实给过的 id（不再在协议层按 kind 硬选）；
+- App 按 kind 找到真实 id 回传（`pickApprovalOptionId`，单测钉住）；
+- Claude hook / Codex 仍走 `bridgeBooleanApproval`，保持 boolean 兼容。
+
+**仍差一步**：App 的审批卡还是“拒绝这次 / 批准这次”两颗按钮，
+没有把 agent 的完整选项名逐个画出来；点“批准”仍优先选 `allow_once`，
+用户无法在“一次/总是”之间选。这是下一步 UI 工作，不是协议问题了。

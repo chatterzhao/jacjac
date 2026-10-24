@@ -2943,7 +2943,7 @@ class DaemonServer(
                 is Prompt -> tmux.sendLine(msg.text)
                 is ScreenshotReq -> handleScreenshot()
                 is ApprovalDecision -> {
-                    if (!broker.decide(msg.id, msg.allow)) {
+                    if (!broker.decide(msg.id, msg.allow, msg.optionId)) {
                         sendJson(Error("E_APPROVAL_STALE", "该审批已失效或已被处理"))
                     }
                 }
@@ -3381,7 +3381,7 @@ class DaemonServer(
                 ),
             )
         }
-        respondText(hookResponse(decision), ContentType.Application.Json)
+        respondText(hookResponse(decision?.allow), ContentType.Application.Json)
     }
 
     /** 从 Claude Code 的 hook 报文里取出「工具名 + 完整请求内容」（不截断）。 */

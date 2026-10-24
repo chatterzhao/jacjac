@@ -7,6 +7,7 @@ package dev.aircontrol.daemon
 
 import dev.aircontrol.daemon.approval.ApprovalBroker
 import dev.aircontrol.daemon.agent.acp.AcpApproval
+import dev.aircontrol.daemon.agent.acp.AcpSession
 import dev.aircontrol.daemon.protocol.AirMessage
 import dev.aircontrol.daemon.protocol.ApprovalRequest
 import dev.aircontrol.daemon.protocol.encodeMessage
@@ -44,7 +45,7 @@ internal suspend fun DaemonServer.pushToClient(message: AirMessage): Boolean {
 }
 
 
-internal suspend fun DaemonServer.bridgeAcpApproval(approval: AcpApproval): Boolean? {
+internal suspend fun DaemonServer.bridgeAcpApproval(approval: AcpApproval): String? {
     // 没手机在线就**立刻**说"没意见"，别让 agent 白等一个超时 ——
     // 与钩子桥同一条规则。空等 45 秒在界面上就是"卡住了"。
     if (clients.isEmpty()) {
@@ -57,7 +58,7 @@ internal suspend fun DaemonServer.bridgeAcpApproval(approval: AcpApproval): Bool
     val hasOnce = approval.options.any {
         it.kind == "allow_once" || it.kind == "reject_once"
     }
-    return broker.awaitDecision(id) {
+    val answer = broker.awaitDecision(id) {
         pushToClient(
             ApprovalRequest(
                 id = id,
@@ -65,10 +66,42 @@ internal suspend fun DaemonServer.bridgeAcpApproval(approval: AcpApproval): Bool
                 detail = approval.detail,
                 deadlineMs = ApprovalBroker.DEFAULT_TIMEOUT_MS,
                 toolCallId = approval.toolCallId,
+                options = approval.options.map {
+                    dev.aircontrol.daemon.protocol.ApprovalOptionInfo(it.id, it.name, it.kind)
+                },
                 alwaysOnly = approval.options.isNotEmpty() && !hasOnce,
             ),
         )
     }
+    // 旧客户端只回 allow：按 kind 兜底映射；新客户端回原始 optionId。
+    return answer?.let { a ->
+        a.optionId?.takeIf { id -> approval.options.any { it.id == id } }
+            ?: AcpSession.pickOptionId(approval.options, a.allow)
+    }
+}
+
+/** Claude hook / Codex 仍只需要 allow/reject 布尔。 */
+internal suspend fun DaemonServer.bridgeBooleanApproval(approval: AcpApproval): Boolean? {
+    if (clients.isEmpty()) return null
+    println("[daemon] 审批：${approval.tool}（布尔路径）")
+    val id = "bool-${System.nanoTime()}"
+    val answer = broker.awaitDecision(id) {
+        pushToClient(
+            ApprovalRequest(
+                id = id,
+                tool = approval.tool,
+                detail = approval.detail,
+                deadlineMs = ApprovalBroker.DEFAULT_TIMEOUT_MS,
+                toolCallId = approval.toolCallId,
+                options = approval.options.map {
+                    dev.aircontrol.daemon.protocol.ApprovalOptionInfo(it.id, it.name, it.kind)
+                },
+                alwaysOnly = approval.options.isNotEmpty() &&
+                    approval.options.none { it.kind == "allow_once" || it.kind == "reject_once" },
+            ),
+        )
+    }
+    return answer?.allow
 }
 
 

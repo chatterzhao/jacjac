@@ -15,8 +15,14 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class ApprovalBroker(private val timeoutMs: Long = DEFAULT_TIMEOUT_MS) {
 
+    /**
+     * 用户的选择。`optionId` 是 ACP agent 给的原始 id；
+     * 旧路径（Claude hook / 旧客户端）只填 `allow`。
+     */
+    data class Answer(val allow: Boolean, val optionId: String? = null)
+
     /** null 值表示「作废」，与超时同义：都交给 CLI 自己处理。 */
-    private val pending = ConcurrentHashMap<String, CompletableDeferred<Boolean?>>()
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<Answer?>>()
 
     /**
      * 登记一个待决审批并等待决定。
@@ -35,8 +41,8 @@ class ApprovalBroker(private val timeoutMs: Long = DEFAULT_TIMEOUT_MS) {
      * @param publish 把请求推给手机的动作；仅在登记之后调用。
      * @return `true` 批准 / `false` 拒绝 / `null` 超时、无Client客户端、连接断开或已有待批
      */
-    suspend fun awaitDecision(id: String, publish: suspend () -> Unit): Boolean? {
-        val deferred = CompletableDeferred<Boolean?>()
+    suspend fun awaitDecision(id: String, publish: suspend () -> Unit): Answer? {
+        val deferred = CompletableDeferred<Answer?>()
         // putIfAbsent 一次判完"有没有别的在等"，避免 check-then-act 的竞态
         if (pendingCount > 0) {
             println("[approval] await $id：已有待批，直接交还 CLI")
@@ -59,11 +65,11 @@ class ApprovalBroker(private val timeoutMs: Long = DEFAULT_TIMEOUT_MS) {
      * Client客户端给出决定。
      * @return 是否命中一个真的待决项（幂等：重复决定不会重复生效）
      */
-    fun decide(id: String, allow: Boolean): Boolean {
+    fun decide(id: String, allow: Boolean, optionId: String? = null): Boolean {
         val deferred = pending.remove(id)
-        println("[approval] decide $id allow=$allow hit=${deferred != null}")
+        println("[approval] decide $id allow=$allow option=$optionId hit=${deferred != null}")
         if (deferred == null) return false
-        deferred.complete(allow)
+        deferred.complete(Answer(allow, optionId))
         return true
     }
 

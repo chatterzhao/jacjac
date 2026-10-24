@@ -25,7 +25,7 @@ internal suspend fun DaemonServer.openCodexClient(spec: AgentSpec) {
         command = command,
         cwd = agentCwd(),
         scope = agentScope,
-        onApproval = { approval -> bridgeAcpApproval(approval) },
+        onApproval = { approval -> bridgeBooleanApproval(approval) },
         onEvent = { event -> pushCodexEvent(event) },
     )
     codex = session
