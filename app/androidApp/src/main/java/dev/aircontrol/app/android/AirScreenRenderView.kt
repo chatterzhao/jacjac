@@ -57,6 +57,10 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             onConnected = { startWatchdog() },
         )
     }
+    /** 重连期间为 false：页面保留，但触摸/打字/按键不写进死 socket。 */
+    @Volatile
+    private var inputEnabled: Boolean = true
+
     /** **触摸手势状态机** ✓✓（2026-10-05 从本文件搬进 `TouchGesture` ✓）。 */
     private val gestures by lazy {
         TouchGesture(
@@ -359,6 +363,10 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             maybeConnect()
             true
         }
+        "inputEnabled" -> {
+            inputEnabled = propValue as? Boolean ?: true
+            true
+        }
         "maxWidth" -> {
             maxWidth = (propValue as? Number)?.toInt() ?: 1280
             true
@@ -598,6 +606,9 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
      * 现在三种情况各留一条 warning ✓（`AirScreenTap` 这个 tag 一 grep 就知道卡在哪一步 ✓）。
      */
     private fun sendControl(text: String) {
+        if (!inputEnabled && (text.contains("\"type\":\"text\"") || text.contains("\"type\":\"key\""))) {
+            return
+        }
         val ws = socket
         if (ws == null) {
             android.util.Log.w(TAG, "控制帧没发出去：socket 为空（还没连上或已断开）")
@@ -672,6 +683,7 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!inputEnabled) return false
         // ★ 触摸状态机已搬进 `TouchGesture`（2026-10-05）—— 这里只转调。
         return gestures.handle(event)
     }

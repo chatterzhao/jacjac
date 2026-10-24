@@ -852,3 +852,16 @@ App 只存下其中一条，服务端保留最后一条 ⇒ 重启后必然有�
 ```
 
 只有一条 attach；截图上桌面画面自己回来，横幅消失，不需要手动重试。
+
+### 7.20 重连时屏幕输入也硬暂停（2026-10-23）
+
+终端已经 gate；屏幕还留着键条和「打进去」，断网时可能把触摸/按键写进死 socket。
+
+修复：
+
+- `AirScreenAttr.inputEnabled`，页面按 `connected && !reconnecting` 下发；
+- Android 原生 `onTouchEvent` 直接返回 false；
+- `sendControl` 拦截 `type:text` / `type:key`；
+- 页面在重连时收起屏幕键条与「打进去」输入行。
+
+这样断网时画面仍保留（黑屏/最后一帧），但不会产生“看起来点了、其实没发出去”的假操作。
