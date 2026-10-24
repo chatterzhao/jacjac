@@ -664,3 +664,27 @@ daemon App 的判据**（TCC/进程身份可能不同）；下一步要么用打
 
 ⇒ ACP 的“App 断开/重连后会话还在”这条链通了（daemon 端的会话生命周期
 独立于手机连接，符合设计）。
+
+#### 7.13.4 真 opencode 的 tool_call 也在手机上跑通了（2026-10-23）
+
+在转录里发：
+
+> run echo hi
+
+daemon/agent 日志：
+
+```
+ACP 事件 tool_call：shell
+ACP 事件 tool_call_update：echo hi
+ACP 事件 agent_message_chunk：Done — `echo hi` ran and printed: hi
+ACP 一轮结束：end_turn
+```
+
+再发 `create /tmp/ac-approval-test`，它用 `mkdir -p` 真的创建了
+`/tmp/ac-approval-test`（`ls` 验证存在），回复“Created …”。
+
+⇒ **手机输入 → opencode 工具调用 → 宿主执行 → 结果回传** 这条链通了。
+
+⚠️ 这一轮**没验到审批卡**：opencode 默认自动批准了这些安全命令
+（没有 `session/request_permission`）。审批 UI 仍需用
+`permission: ask` 的配置或 codex/fake agent 验；不能因为“这轮没弹”就说审批坏了。
