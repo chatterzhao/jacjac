@@ -250,23 +250,51 @@ internal fun ViewContainer<*, *>.approvalBar(ctx: ConsoleCtx) {
                     marginTop(6f)
                 }
             }
-            View {
-                attr { flexDirectionRow(); marginTop(8f) }
-                // 用 lambda 重载：标签要跟着 `pendingApproval` 变，
-                // 传常量字符串的话卡片换成下一条时文字会留在原地
-                //（Kuikly 只把 attr{}/vif{} 里的读取算作依赖）。
-                actionButton(
-                    label = {
-                        if (ctx.pendingApproval?.alwaysOnly == true) "永久拒绝" else "拒绝这次"
-                    },
-                    bg = { Ds.Color2.destructive },
-                ) { ctx.decideApproval(allow = false) }
-                actionButton(
-                    label = {
-                        if (ctx.pendingApproval?.alwaysOnly == true) "永久允许" else "批准这次"
-                    },
-                    bg = { Ds.Color2.successFill },
-                ) { ctx.decideApproval(allow = true) }
+            // 有 options 时按 agent 的真实选项逐个画；同一时刻只允许一个待批，
+            // 所以这里的 for 不会遇到“列表后来变了但没重组”的问题。
+            val options = ctx.pendingApproval?.options.orEmpty()
+            vif({ options.isNotEmpty() }) {
+                View {
+                    attr { flexDirectionColumn(); marginTop(8f) }
+                    for (o in options) {
+                        View {
+                            attr { marginTop(4f) }
+                            val reject = o.kind.startsWith("reject")
+                            actionButton(
+                                label = {
+                                    o.name.ifBlank {
+                                        when (o.kind) {
+                                            "allow_once" -> "允许一次"
+                                            "allow_always" -> "总是允许"
+                                            "reject_once" -> "拒绝这次"
+                                            "reject_always" -> "永久拒绝"
+                                            else -> o.kind
+                                        }
+                                    }
+                                },
+                                bg = { if (reject) Ds.Color2.destructive else Ds.Color2.successFill },
+                            ) { ctx.decideApprovalOption(o) }
+                        }
+                    }
+                }
+            }
+            // 旧版/布尔路径：没有 options 时保留两键。
+            vif({ options.isEmpty() }) {
+                View {
+                    attr { flexDirectionRow(); marginTop(8f) }
+                    actionButton(
+                        label = {
+                            if (ctx.pendingApproval?.alwaysOnly == true) "永久拒绝" else "拒绝这次"
+                        },
+                        bg = { Ds.Color2.destructive },
+                    ) { ctx.decideApproval(allow = false) }
+                    actionButton(
+                        label = {
+                            if (ctx.pendingApproval?.alwaysOnly == true) "永久允许" else "批准这次"
+                        },
+                        bg = { Ds.Color2.successFill },
+                    ) { ctx.decideApproval(allow = true) }
+                }
             }
         }
     }
