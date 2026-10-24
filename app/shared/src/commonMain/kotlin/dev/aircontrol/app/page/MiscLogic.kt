@@ -217,7 +217,7 @@ internal fun ConsoleCtx.awaitingApprovalNow(): Pair<String, Long>? =
     else connectApprovalHint to connectApprovalUntil
 
 internal fun ConsoleCtx.keyRowVisible(): Boolean =
-    (connected && showsTerminal() && !showsTranscript()) || screenCanClick
+    (connected && !reconnecting && showsTerminal() && !showsTranscript()) || screenCanClick
 
 internal fun ConsoleCtx.showsNone(): Boolean =
     !showsTerminal() && !showsScreen() && !showsShot() && !showsTranscript()

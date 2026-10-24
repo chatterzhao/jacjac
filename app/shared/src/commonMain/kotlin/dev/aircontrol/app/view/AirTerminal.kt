@@ -166,6 +166,12 @@ class AirTerminalAttr : Attr() {
         return this
     }
 
+    /** 重连期间禁止把按键/中文写进死 socket。 */
+    fun inputEnabled(value: Boolean): AirTerminalAttr {
+        "inputEnabled" with value
+        return this
+    }
+
     fun overlayOpen(value: Boolean): AirTerminalAttr {
         "overlayOpen" with value
         return this

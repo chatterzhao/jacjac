@@ -208,7 +208,7 @@ internal fun ViewContainer<*, *>.networkLostBar(ctx: ConsoleCtx) {
             }
             Text {
                 attr {
-                    text("正在自动重连；恢复后会自动继续。这段先别发输入，避免打到半路。")
+                    text("正在自动重连；输入已暂停，恢复后会自动继续。")
                     fontSize(11f)
                     color(Ds.Color2.textDim)
                     marginTop(3f)
