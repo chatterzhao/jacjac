@@ -21,6 +21,7 @@ package dev.aircontrol.app.page
 // ⚠️ 判据是【截图】✗ 不是「编译过」✓ —— 重构要能说出「界面一个字不变」✓。
 
 import com.tencent.kuikly.core.base.ViewContainer
+import com.tencent.kuikly.core.directives.vfor
 import com.tencent.kuikly.core.directives.vif
 import com.tencent.kuikly.core.views.Scroller
 import com.tencent.kuikly.core.views.Text
@@ -162,10 +163,20 @@ internal fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
             }
             View {
                 attr { flexDirectionColumn(); marginTop(Ds.Space.sm) }
-                for (agent in ctx.agents) {
-                    // 只列**已验证支持结构化**的 —— 列一个点了会回落到终端的，
-                    // 用户会以为这个视图坏了（而其实是"这个 CLI 不支持"）
-                    if (agent.acp) structuredChip(agent, ctx)
+                // ⚠️ **必须 `vfor`，不能 `for`** ✗✓（2026-10-23 真机）：
+                //   `agents` 是握手**之后**才到的 observableList；构建期 `for`
+                //   在空列表上算一次就完了 ⇒ 数据到了芯片也不出来。
+                // 只列**已验证支持结构化**的 —— 列一个点了会回落到终端的，
+                // 用户会以为这个视图坏了（而其实是"这个 CLI 不支持"）。
+                // ⚠️ 过滤必须放在 `vfor` 的 creator 外面：creator 内每个 item
+                // 必须且只能产出一个孩子节点，放 `if` 会直接崩（2026-10-23 实测）。
+                vfor({ ctx.agents }) { agent ->
+                    // creator 必须**恰好一个**孩子 ⇒ 外面包一层 View；
+                    // 不支持结构化的那种给 0 高，不占位置。
+                    View {
+                        attr { if (!agent.acp) height(0f) }
+                        vif({ agent.acp }) { structuredChip(agent, ctx) }
+                    }
                 }
                 // 一个都没有：说清"这台机器上还没有已验证的"，而不是留一片空
                 vif({ ctx.agents.none { it.acp } }) {

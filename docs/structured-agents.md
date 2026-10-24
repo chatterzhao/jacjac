@@ -458,4 +458,6 @@ config_option_update session_info_update   usage_update
 
 - **ACP 真 CLI 链路成立**：握手、session、prompt、图片、事件流都走通；
 - gemini/qwen 的失败原因通过 **stderr tail** 能看见，不再是“点了没反应”；
-- 仍未验：手机 UI 的「发送」按钮接这个真实 agent、会话恢复/切换的 UI。
+- **2026-10-23 手机 UI 已接通**：空态点 OpenCode → 握手 → 输入 `hello` →
+  收到 “Hello! 👋 …”，`end_turn`，转录 7 条、上下文 7%；
+- 仍未验：会话恢复/切换的 UI。

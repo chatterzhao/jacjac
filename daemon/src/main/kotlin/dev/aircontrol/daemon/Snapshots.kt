@@ -50,5 +50,6 @@ internal fun DaemonServer.agentSnapshot(): Agents {
             promptAudio = spec.promptAudio,
         )
     }
+    println("[daemon] Agents ${available.size} 个：${available.joinToString { it.command }}")
     return Agents(available = available, current = tmux.currentCommand().orEmpty())
 }
