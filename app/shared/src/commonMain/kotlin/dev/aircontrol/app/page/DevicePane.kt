@@ -257,8 +257,8 @@ internal fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCt
                     marginLeft(6f)
                     padding(8f)
                     borderRadius(6f)
-                    backgroundColor(Ds.Color2.successFill)
-                    highlightBackgroundColor(dim(Ds.Color2.successFill))
+                    backgroundColor(Ds.Color2.action)
+                    highlightBackgroundColor(dim(Ds.Color2.action))
                     titleAttr { text("控制"); fontSize(12f); color(Color.WHITE) }
                 }
                 event {

@@ -129,7 +129,7 @@ internal fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float
                     // 新建会话：名字交给 tmux 自己编号——让用户先想名字是多余的负担。
                     View {
                         attr { marginBottom(6f) }
-                        actionButton("+ 新建会话", Ds.Color2.successFill) { ctx.newSession() }
+                        actionButton("+ 新建会话", Ds.Color2.action) { ctx.newSession() }
                     }
                     if (ctx.sessions.isEmpty()) {
                         Text {

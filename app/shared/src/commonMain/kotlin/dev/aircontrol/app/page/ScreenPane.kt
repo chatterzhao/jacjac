@@ -119,7 +119,7 @@ internal fun ViewContainer<*, *>.screenPane(
         if (center.retry) {
             View {
                 attr { marginTop(Ds.Space.sm) }
-                actionButton("重试接一次", Ds.Color2.successFill) { ctx.retryScreen() }
+                actionButton("重试接一次", Ds.Color2.action) { ctx.retryScreen() }
             }
         }
     }

@@ -61,7 +61,7 @@ internal fun ViewContainer<*, *>.discoveryPane(ctx: ConsoleCtx) {
                         actionButton("停止", Ds.Color2.neutralAction) { ctx.stopDiscovery() }
                     }
                     vif({ !ctx.discoveryRunning }) {
-                        actionButton("搜索附近的电脑", Ds.Color2.successFill) { ctx.startDiscovery() }
+                        actionButton("搜索附近的电脑", Ds.Color2.action) { ctx.startDiscovery() }
                     }
                 }
             }

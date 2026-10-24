@@ -518,7 +518,7 @@ internal fun ViewContainer<*, *>.disconnectedWithHistory(ctx: ConsoleCtx) {
             }
             View {
                 attr { marginTop(8f) }
-                actionButton("+ 新建连接", Ds.Color2.successFill) { ctx.startNewConnection() }
+                actionButton("+ 新建连接", Ds.Color2.action) { ctx.startNewConnection() }
             }
         }
     }
