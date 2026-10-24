@@ -19,6 +19,7 @@ internal fun ConsoleCtx.startDiscovery() {
     }
     if (discoveryRunning) return
     discovered.clear()
+    discoveryNote = ""
     discoveryRunning = true
     discoveryScanner?.stop()
     discoveryScanner = DiscoveryScanner().also { scanner ->
@@ -31,7 +32,8 @@ internal fun ConsoleCtx.startDiscovery() {
         if (!discoveryRunning) return@setTimeout
         stopDiscovery()
         if (discovered.isEmpty()) {
-            status = "附近没找到。手机和电脑要在同一个 Wi-Fi，Server服务端要正在运行。"
+            discoveryNote = "没搜到。模拟器/NAT、不同网段或访客 Wi-Fi 都可能收不到广播；" +
+                "如果电脑和手机确认在同一个 Wi-Fi，改用「IP 连接」或扫码。"
         }
     }
 }
