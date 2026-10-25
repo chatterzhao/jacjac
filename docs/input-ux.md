@@ -648,7 +648,10 @@ Android 直接调 Kotlin ✓。
   `longPressReleaseIsRightClick` 正反两向 ✓、常量 = 500 ✓；
 * Android `assembleDebug` 通过 ✓；
 * iOS 模拟器（arm64）构建通过 ✓；
-* `bash scripts/check-all.sh` **34 项全部通过** ✓；
+* `bash scripts/check-all.sh` **34 项全部通过** ✓ —— 在 feat 分支上是全绿 ✓；
+  合并提交落地后「交付物不比源码旧」这一项**按设计先红** ✓（提交时间晚于 0.2.9 的产物 ✓），
+  用 `AIRCONTROL_SKIP_ARTIFACT_FRESH=1` 复跑仍是 **34 项** ✓。
+  ⚠️ **本轮不重打 0.2.9 产物** ✓：那会把未发布的改动塞进已发版号里 ✓（重打留给下一个版本 ✓）；
 * 能力链路 ✓：Server服务端推状态帧报 `click=true` ✓，Client客户端 logcat 收到
   `能力：click=true … 可以点击` ✓（这条只证明"能点" ✓，**不**证明右键已经注入过 ✗）。
 
