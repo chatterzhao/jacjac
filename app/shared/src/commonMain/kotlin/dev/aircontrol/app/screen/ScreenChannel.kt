@@ -63,11 +63,29 @@ class ScreenChannel(
     private companion object {
         /** 通道实例计数器 ✓（诊断用 ✓，见 [instance] 的注释 ✓）。 */
         var instances = 0
+
+        /**
+         * **补要能力状态的节奏**（毫秒，逐次累加 ✓）。
+         *
+         * 为什么要补要 ✗：Server服务端在 `/screen` attach 那一刻推一帧能力 ✓，
+         * 但那帧可能**早于读循环就绪**而丢掉 ✓（无 replay ✓）⇒ 界面以为"只能看" ✗
+         * ⇒ 原生视图第一道门就把触摸吞掉 ✓（表现：点了没反应、日志一个字都没有 ✗）。
+         * Android 那份连接早就有一条 300ms 的兜底 ✓（`ScreenConnection` ✓），
+         * **而 iOS 走的这条共有层通道一直没有** ✗✓（2026-10-25 补 ✓）。
+         *
+         * 三次够不够 ✗：300ms 覆盖正常的"读循环就绪" ✓；后两次只用于
+         * 极端网络或 Server服务端恰好卡在推帧上 ✓ —— **收到第一帧能力就停** ✓，
+         * 所以正常情况下只会多出两条几十字节的请求 ✓。
+         */
+        val CAPABILITY_ASKS_MS = longArrayOf(300L, 1_200L, 2_500L)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
     @Volatile private var ws: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession? = null
+
+    /** 这条连接**收到过能力帧没有** ✓（决定还要不要补要 ✓，见 [CAPABILITY_ASKS_MS] ✓）。 */
+    @Volatile private var capabilitySeen = false
 
     /** **连接身份 ＝ 地址 ＋ 凭据** ✓✓（只比地址是不够的 ✗ —— 见 [ScreenChannel] 的由来 ✓）。 */
     private val identity: String get() = "$host:$port|pin=$pin|token=$token"
@@ -175,6 +193,7 @@ class ScreenChannel(
         while (scope.isActive) {
             onStatus(ScreenChannelStatus.CONNECTING)
             val http = HttpClient { install(WebSockets) }
+            var asker: Job? = null
             try {
                 val url = buildString {
                     append("ws://").append(host).append(':').append(port)
@@ -188,7 +207,25 @@ class ScreenChannel(
                 val s = withTimeout(10_000) { http.webSocketSession(url) }
                 ws = s
                 attempt = 0
+                capabilitySeen = false
                 onStatus(ScreenChannelStatus.CONNECTED)
+                // ⭐ **补要能力状态**（2026-10-25 加 ✓）：attach 那一帧可能早于本循环就绪而丢 ✓，
+                //    丢了就整块屏幕"只能看"✗ ⇒ 按 [CAPABILITY_ASKS_MS] 补要，
+                //    **收到第一帧能力就停** ✓（写清理由见那个常量的注释 ✓）。
+                asker = scope.launch {
+                    for ((i, gap) in CAPABILITY_ASKS_MS.withIndex()) {
+                        delay(gap)
+                        if (capabilitySeen || ws !== s || !isActive) return@launch
+                        println("[acp] /screen 通道#$instance 补要能力状态（第 ${i + 1} 次）")
+                        runCatching { s.send(Frame.Text("""{"type":"state?"}""")) }
+                            .onFailure {
+                                println(
+                                    "[acp] /screen 通道#$instance 补要能力状态失败：" +
+                                        (it.message ?: it::class.simpleName),
+                                )
+                            }
+                    }
+                }
                 for (frame in s.incoming) {
                     when (frame) {
                         // ⚠️ **二进制帧是画面** ✓；解析失败就当这一帧坏了丢掉 ✓ ——
@@ -197,7 +234,14 @@ class ScreenChannel(
                         // ⚠️⚠️ **文本帧是"能力"** ✗✓ —— 这一条我踩过 ✓：
                         //    iOS 那边原来**只处理二进制** ✗ ⇒ 能力全丢 ✓ ⇒ 界面以为"这机器抓不了屏" ✓
                         //    ⇒ 正中那块"画面还没来"**被强制显示** ✓（跟收没收到画面毫无关系 ✓）。
-                        is Frame.Text -> onCapability(frame.readText())
+                        is Frame.Text -> {
+                            val json = frame.readText()
+                            if (!capabilitySeen) {
+                                capabilitySeen = true
+                                println("[acp] /screen 通道#$instance 收到能力：" + json.take(160))
+                            }
+                            onCapability(json)
+                        }
                         else -> Unit
                     }
                 }
@@ -206,8 +250,10 @@ class ScreenChannel(
             } catch (_: Throwable) {
                 // 断了就退到重连 ✓（真因由 onStatus 报出去 ✓，不在这里刷屏 ✗）
             } finally {
+                asker?.cancel()
                 runCatching { ws?.close() }
                 ws = null
+                capabilitySeen = false
                 runCatching { http.close() }
             }
             if (!scope.isActive) break
