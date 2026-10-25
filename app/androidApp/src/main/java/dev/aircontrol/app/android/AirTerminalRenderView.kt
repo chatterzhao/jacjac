@@ -271,43 +271,8 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
     }
 
     // ---- 连接与字节搬运 ----
-
-    /** 当前这条终端连接连的是谁；变了就得换一条。 */
-    /** 这次连接所属的 scope；配合 [scopeActive] 判断"我是否还是当前那次连接"。 */
-
-    /** 正在连的地址（连接异步，"连上之前"这段时间也得挡住重复发起）。 */
-
-    /**
-     * **连接身份 = 地址 + 凭据** ✓✓（2026-09-26 加）。
-     *
-     * 为什么不能只比 `host:port` ✗✓：`/term` 的凭据会**在会话中途变** ✓ ——
-     * 最典型的是**用永久码首连**：
-     *
-     * ```
-     * t0  用永久码连 /term → Server服务端**拒**（永久码在 /term 上不算数，必须凭设备令牌 ✓，这是对的设计 ✓）
-     * t1  /ws 那边Server服务端点头 → 发来 paired{token} → Kuikly 把 token 这个 prop 设下来 ✓
-     * t2  → 本该拿令牌重连 /term ✓，可"地址没变" → 被判成"同一条连接" → **直接早退** ✗
-     * ```
-     * 用户看到的就是**「已连接」+ 永远空白的终端** ✓（真机实测：Server服务端那边一条 `/term` 日志都没有 ✓）。
-     * 把凭据也算进身份 ✓，t1 那一步就自然触发重连 ✓。
-     */
-    /**
-     * 尝试连接。
-     *
-     * ⚠️ **每个属性 setter 都要调它**（host/port/pin/deviceId/token），
-     * 不能只在 `pin` 那一支调。
-     *
-     * 这里踩过坑：原来只有 `pin` 触发，于是当 Kuikly 把属性**按别的顺序**传下来
-     * （比如 pin 先到、host 还没到），这一次调用会因 host 为空**早退**，
-     * 而之后再也没人叫它 —— 表现成"已连接但终端一直空白"，
-     * 且Server服务端那边**一条 /term 日志都没有**（实测）。
-     *
-     * 每个分支都调一遍，顺序就无所谓了；[maybeConnect] 自己是幂等的。
-     */
-
-    /** 切设备 / 换凭据：断开旧终端，连新的。 */
-
-    /** 这次 launch 所属的 scope 还是当前那个吗（视图没被销毁/没换连接）。 */
+    // ★ 连接态（host/port/pin/socket/身份判断/重连）全在 `TerminalConnection` ✓ ——
+    //   这里只留"接一下"的那三件事（状态 / 数据 / 想重试）✓。
 
     private fun notifyStatus(text: String) {
         // Kuikly 的事件通道按 JSON 解析参数，必须传 Map/JSONObject 而非裸字符串
@@ -323,8 +288,6 @@ class AirTerminalRenderView(context: Context) : View(context), IKuiklyRenderView
 
     // ---- 触摸：单指点按取焦；两指上下滑 = 滚动 ----
 
-    /** 往上翻多少行（0 = 停在底部）。 */
-    /** 页面允许时才自动重连 ✓（用户主动断开后置 false ✓，见 setProp 的 "autoReconnect" ✓）。 */
     /** 重连期间为 false：页面保留，但按键/中文不写进死 socket。 */
     @Volatile
     private var inputEnabled = true
