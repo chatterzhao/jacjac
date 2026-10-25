@@ -298,6 +298,16 @@ internal class ConsolePage : Pager() {
                     // 高度一变，中间的 flex(1f) 内容区自动让位，输入区自然留在可见区域。
                     height((pagerData.pageViewHeight - ctx.keyboardHeight).coerceAtLeast(0f))
                     backgroundColor(Ds.Color2.surface)
+                    // 根节点给读屏一个**当前状态摘要**：Kuikly 的正文 Text 目前没有
+                    // native 节点，TalkBack 至少先知道整页处于“已连接/未连接/重连中”，
+                    // 再逐个读按钮；比只读到一串按钮有上下文。
+                    accessibility(
+                        "AirControl " + when {
+                            ctx.reconnecting -> "正在重连"
+                            ctx.connected -> "已连接"
+                            else -> "未连接"
+                        },
+                    )
                     // ⚠️⚠️ **安全区（2026-09-30 加 ✓，Kuikly 官方机制 ✓）** ✗✓
                     //
                     // 官方文档 `DevGuide/page-data.md:68`：`safeAreaInsets` ＝
@@ -2097,11 +2107,7 @@ private fun ViewContainer<*, *>.settingsOverlay(ctx: ConsoleCtx, pageWidth: Floa
             connStatusPanel(ctx)
             spacerRow(ctx)
 
-            connSectionForm(ctx)
-
-            qrForm(ctx)
-            ipForm(ctx)
-            pairForm(ctx)
+            connCard(ctx)
 
             newConnCancelRow(ctx)
 

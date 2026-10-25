@@ -39,7 +39,7 @@ data class AwaitingApproval(
 const val CLIENT_PROTOCOL_VERSION: Int = 2
 
 /** Client客户端应用版本。**发版时改这里**（CI 会核对它与 tag 一致）。 */
-const val CLIENT_VERSION: String = "0.2.8"
+const val CLIENT_VERSION: String = "0.2.9"
 
 /**
  * Client客户端→daemon 首条消息；pin 不符即断开。

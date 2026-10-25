@@ -139,7 +139,7 @@ internal fun ViewContainer<*, *>.bodyScreenSection(ctx: ConsoleCtx) {
                     if (ctx.screenCursor) {
                         ""
                     } else if (ctx.screenCanClick) {
-                        "点一下 = 点击 · 拖动 = 滚动 · 长按后拖 = 拖拽"
+                        "点一下 = 点击 · 长按松手 = 右键 · 拖动 = 滚动 · 长按后拖 = 拖拽"
                     } else {
                         // ⚠️ **只取Server服务端那句原因的【首行】** ✓✓（2026-09-26 改，与Server服务端对齐 ✓）：
                         // Server服务端给的理由是**"短首行 + 换行 + 细节"**的格式 ✓（首行能独立成句 ✓），

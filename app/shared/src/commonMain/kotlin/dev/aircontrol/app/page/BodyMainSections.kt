@@ -143,44 +143,56 @@ internal fun ViewContainer<*, *>.notifyDeniedBar(ctx: ConsoleCtx) {
                 flexDirectionRow()
                 alignItemsCenter()
                 marginTop(6f)
-                padding(Ds.Space.sm)
-                backgroundColor(Ds.Color2.warningSurface)
-                borderRadius(Ds.Radius.card)
+                height(42f)
+                padding(left = 10f, right = 4f)
+                backgroundColor(Ds.Color2.surface)
+                borderRadius(10f)
+                border(Border(1f, BorderStyle.SOLID, Ds.Color2.border))
+            }
+            // 左侧 3dp 琥珀竖条：保留“这是提醒”的语义，又不像整块橙底那样抢眼。
+            View {
+                attr {
+                    width(3f)
+                    height(22f)
+                    backgroundColor(Ds.Color2.warning)
+                    borderRadius(2f)
+                }
             }
             Text {
                 attr {
-                    text("通知被关了 · 智能体卡住时叫不醒你")
-                    fontSize(12.5f)
-                    color(Ds.Color2.onWarning)
+                    text("通知被关了，智能体卡住时叫不醒你")
+                    fontSize(12f)
+                    color(Ds.Color2.textDim)
                     flex(1f)
+                    marginLeft(9f)
                 }
             }
             Button {
                 attr {
-                    marginLeft(Ds.Space.sm)
-                    padding(left = 12f, right = 12f, top = 8f, bottom = 8f)
-                    borderRadius(Ds.Radius.pill)
-                    backgroundColor(Ds.Color2.warning)
-                    highlightBackgroundColor(dim(Ds.Color2.warning))
+                    padding(left = 10f, right = 10f, top = 8f, bottom = 8f)
+                    borderRadius(8f)
+                    backgroundColor(Ds.Color2.transparent)
+                    highlightBackgroundColor(dim(Ds.Color2.surfaceHi))
+                    accessibility("去开启通知权限")
                     titleAttr {
-                        text("去开启")
-                        fontSize(13f)
-                        color(Color(0xFF1A1200))
+                        text("开启")
+                        fontSize(12.5f)
+                        color(Ds.Color2.warning)
                     }
                 }
                 event { click { openNotifySettings() } }
             }
             Button {
                 attr {
-                    marginLeft(Ds.Space.xs)
                     padding(left = 10f, right = 10f, top = 8f, bottom = 8f)
-                    borderRadius(Ds.Radius.pill)
+                    borderRadius(8f)
                     backgroundColor(Ds.Color2.transparent)
                     highlightBackgroundColor(dim(Ds.Color2.surfaceHi))
+                    accessibility("关闭通知提示")
                     titleAttr {
-                        text("知道了")
-                        fontSize(13f)
-                        color(Ds.Color2.onWarning)
+                        text("×")
+                        fontSize(17f)
+                        color(Ds.Color2.textDim)
                     }
                 }
                 event { click { ctx.notifyHintDismissed = true } }

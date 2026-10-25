@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import org.json.JSONObject
+import dev.aircontrol.app.screen.ScreenClickRule
 import dev.aircontrol.app.screen.ScreenInputMessages
 import dev.aircontrol.app.view.ScreenFit
 import dev.aircontrol.app.view.ScreenTap
@@ -68,6 +69,19 @@ internal class TouchGesture(
 
     private var dragSegments = 0
 
+    /**
+     * 长按落点（**帧内归一化**）✓。
+     *
+     * 拖拽的 `down` 与右键的落点都用它 ✓ —— 两者都**必须从按下的地方开始** ✓，
+     * 而不是松手时手指在哪 ✗（手指抖一下不该让右键点偏 ✓）。
+     */
+    private var dragNx = 0.0
+
+    private var dragNy = 0.0
+
+    /** `ORIGINAL` 档这一轮长按**有没有平移过画面** ✓（平移不发 down/up ⇒ 松手时别补右键 ✓）。 */
+    private var panned = false
+
     /** 正在拖动滚动。这时**绝不能**把手指抬起当成"点一下"。 */
     private var scrolling = false
 
@@ -109,10 +123,19 @@ internal class TouchGesture(
 
     private var lastMoveY = 0f
 
-    /** 长按计时器：按下之后到点还没抬手、也没变成滚动 → 进入拖拽。 */
+    /** 长按计时器：按下之后到点还没抬手、也没变成滚动 → 进入拖拽（或光标模式下的右键待定）。 */
     private val startDrag = Runnable {
-        val bitmap = frame() ?: return@Runnable
         if (moved || scrolling) return@Runnable
+        // ⭐ **光标模式：长按只是为了右键** ✓✓（2026-10-25 加 ✓）——
+        //   这一模式没有"拖拽"（单指拖已经在移光标 ✓），所以这里只给一次触觉反馈 ✓。
+        //   ⚠️ **这里不发任何报文** ✗：右键要等**松手**才发 ✓ ——
+        //   长按到点就按下的话，用户只是按住看看，桌面上已经多了一次按键 ✗。
+        if (cursorMode) {
+            haptic()
+            android.util.Log.d(TAG, "光标模式长按生效 —— 松手是右键（在光标处）")
+            return@Runnable
+        }
+        val bitmap = frame() ?: return@Runnable
         val point = ScreenTap.toFrameNormalized(geometry().viewW, geometry().viewH, bitmap.width, bitmap.height, downX, downY, geometry().fit, offX = geometry().offX, offY = geometry().offY)
         if (point == null) {
             android.util.Log.d(TAG, "长按落在画面之外（黑边），不进拖拽")
@@ -120,13 +143,18 @@ internal class TouchGesture(
         }
         dragging = true
         dragSegments = 0
+        panned = false
+        dragNx = point.first
+        dragNy = point.second
         markTap(downX, downY)
         // 触觉反馈：手指底下那圈是"看得见"的反馈，震动是"摸得着"的那半 ——
         // 长按有没有生效，用户必须在**不抬手的**情况下就知道。
         haptic()
         val (nx, ny) = point
-        android.util.Log.d(TAG, "拖拽开始 ($nx, $ny)")
-        send(dev.aircontrol.app.screen.ScreenInputMessages.down(nx, ny))
+        // ⚠️⚠️ **这里原来立刻发 `down`** ✗✓（2026-10-25 改 ✓）：
+        //   长按之后**没动就松手 = 右键** ✓，先按下再松开会变成一次"看不见的左键" ✗。
+        //   ⇒ 现在**第一次真的拖动时才发 `down`** ✓（见 ACTION_MOVE 的 dragging 分支 ✓）。
+        android.util.Log.d(TAG, "长按生效 ($nx, $ny) —— 动起来才发 down；不动就松手 = 右键")
     }
 
     internal var cursorMode = false
@@ -224,6 +252,13 @@ internal class TouchGesture(
         dragSegments = 0
     }
 
+    /** 收掉长按这一轮的临时状态 ✓（右键、拖拽收尾、被取消 —— 三条路都要调 ✓）。 */
+    private fun resetDrag() {
+        dragging = false
+        dragSegments = 0
+        panned = false
+    }
+
     /** 手势结束：把最后那点零头也发出去（不然慢速小幅滚动会"丢最后一下"）。 */
     internal fun finishScroll(bitmap: Bitmap) {
         scrolling = false
@@ -313,6 +348,10 @@ internal class TouchGesture(
                 moved = false
                 scrolling = false
                 scrollAccum = 0f
+                // 长按这一轮的临时状态一律清掉（上一次可能停在右键待定/拖拽里 ✓）
+                dragging = false
+                dragSegments = 0
+                panned = false
                 // ⚠️ **别让父容器半路把手势抢走**：Kuikly 的页面容器自己会拦截滑动，
                 // 一旦它接管，后面的 MOVE 就不再送到这里 —— 表现是"滑了一大段只滚了一点点"
                 // （实测：400px 的滑动只送出 172px 的位移，剩下的被父容器吃掉了 ✗）。
@@ -324,6 +363,10 @@ internal class TouchGesture(
             }
             MotionEvent.ACTION_MOVE -> {
                 if (cursorMode) {
+                    // ⭐ **"手指动过没有"在这里记** ✓✓（2026-10-25 加 ✓）：
+                    //   以前光标模式松手**无条件**发左键 ✗ ⇒ "拖光标"结束时会在落点多点一下 ✓。
+                    //   判据用**手指离按下点的距离** ✓（不是光标走了多远 ✗）+ 自己的抖动阈值 ✓。
+                    if (!moved && hypot(event.x - downX, event.y - downY) > touchSlop * 2) moved = true
                     // 手指位移 → **归一化增量** ✓（除以控件尺寸 ✓）⇒ 交给**共有层**的状态机 ✓。
                     // ⚠️ 增益／单步夹紧／边界／"真的变了才发"**全在 `ScreenCursor` 里** ✓ ——
                     //   这一层只干两件平台的事：**读手指在哪** ✓、**把结果发出去** ✓。
@@ -346,12 +389,21 @@ internal class TouchGesture(
                 //   ⚠️ **只报增量、不自己攒** ✗✓（见 `notifyPan` 的注释 ✓）：
                 //   **边界在共有层**（`clampScreenOffset` ✓）⇒ 攒了也白攒 ✓（钳完就对不上了 ✗）。
                 if (dragging && geometry().fit == dev.aircontrol.app.view.ScreenFit.ORIGINAL) {
+                    panned = true
                     notifyPan(event.x - lastMoveX, event.y - lastMoveY)
                     lastMoveX = event.x
                     lastMoveY = event.y
                     return true
                 }
                 if (dragging) {
+                    // ⚠️⚠️ **第一次真的拖动时才发 `down`**（2026-10-25 改）——
+                    //   长按之后**没动就松手 = 右键**（见 `ScreenClickRule`）。
+                    //   所以"按住但只是抖了一下"不算拖拽 ✓：位移没过阈值就继续等 ✓。
+                    //   `down` 的落点是**按下处** ✓（`dragNx/dragNy` ✓），不是当前手指处 ✗ ——
+                    //   否则拖窗口会从"手指移开后的位置"开始 ✓。
+                    if (dragSegments == 0 && hypot(event.x - downX, event.y - downY) <= touchSlop * 2) {
+                        return true
+                    }
                     val now = System.currentTimeMillis()
                     // 限频 40ms：拖拽要的是"跟得上"，不是"每秒一百条"
                     if (now - lastDragAt >= 40) {
@@ -362,6 +414,10 @@ internal class TouchGesture(
                             offY = geometry().offY,
                         )
                         if (p != null) {
+                            if (dragSegments == 0) {
+                                android.util.Log.d(TAG, "拖拽真正开始 —— 补发 down ($dragNx, $dragNy)")
+                                send(dev.aircontrol.app.screen.ScreenInputMessages.down(dragNx, dragNy))
+                            }
                             lastDragAt = now
                             dragSegments += 1
                             send(dev.aircontrol.app.screen.ScreenInputMessages.move(p.first, p.second))
@@ -398,14 +454,39 @@ internal class TouchGesture(
                 cancelStartDrag()
                 if (cursorMode) {
                     // ⭐ **点一下 = 在【光标处】点击** ✓（不是手指处 ✗ —— 这就是触控板的手感 ✓）
-                    send(
-                        dev.aircontrol.app.screen.ScreenInputMessages.click(cursor.x, cursor.y),
-                    )
+                    // ⭐⭐ **长按松手 = 右键；拖动过 = 什么都不点** ✓✓（2026-10-25 改 ✓）
+                    //   ⚠️ 原来这里**无条件**发左键 ✗ ⇒ 每次"拖光标"松手都会在落点多点一下 ✓。
+                    val pressMs = event.eventTime - event.downTime
+                    val movedPx = hypot(event.x - downX, event.y - downY).toDouble()
+                    when (ScreenClickRule.release(pressMs, movedPx, touchSlop * 2.0)) {
+                        ScreenClickRule.Release.RIGHT -> {
+                            android.util.Log.d(TAG, "右键（光标模式，长按松手）→ 光标处 (${cursor.x}, ${cursor.y})")
+                            send(ScreenInputMessages.click(cursor.x, cursor.y, button = "right"))
+                        }
+                        ScreenClickRule.Release.LEFT -> {
+                            send(ScreenInputMessages.click(cursor.x, cursor.y))
+                        }
+                        ScreenClickRule.Release.NONE -> {
+                            android.util.Log.d(TAG, "光标模式：手指拖动过 ⇒ 松手不点")
+                        }
+                    }
                     releaseIntercept()
                     return true
                 }
                 if (dragging) {
-                    endDrag(event.x, event.y, bitmap)
+                    val dragged = dragSegments > 0 || panned
+                    if (ScreenClickRule.longPressReleaseIsRightClick(dragged)) {
+                        // 长按了、但没动 ⇒ **右键** ✓（落点是按下的地方 ✓，不是松手的地方 ✗）
+                        markTap(downX, downY)
+                        send(ScreenInputMessages.click(dragNx, dragNy, button = "right"))
+                        android.util.Log.d(TAG, "右键（长按松手，没拖）→ ($dragNx, $dragNy)")
+                    } else if (dragSegments > 0) {
+                        endDrag(event.x, event.y, bitmap)
+                    } else {
+                        // ORIGINAL 档的长按平移：没有按下过任何键 ⇒ 松手时也没有键要松 ✓
+                        android.util.Log.d(TAG, "长按平移画面结束（不需要 up）")
+                    }
+                    resetDrag()
                     releaseIntercept()
                 } else if (scrolling) {
                     // 抬手那一下也可能带一段位移（最后一个 MOVE 到 UP 之间），别丢
@@ -426,7 +507,11 @@ internal class TouchGesture(
                 // ⚠️ **被系统收走手势时也必须把 up 发出去** —— 否则对面那个鼠标键
                 // 一直按着，用户回到那台机器上会发现"鼠标粘住了" ✗（这种错最讨厌：
                 // 手机这边什么都没显示，问题全留在别人桌面上）。
-                if (dragging) endDrag(event.x, event.y, bitmap)
+                // ⚠️ 但**只有真的按下过才发 up** ✓（长按还没动就被收走 ⇒ 对面什么都没按过 ✗）。
+                if (dragging) {
+                    if (dragSegments > 0) endDrag(event.x, event.y, bitmap)
+                    resetDrag()
+                }
                 true
             }
             else -> superTouch(event)

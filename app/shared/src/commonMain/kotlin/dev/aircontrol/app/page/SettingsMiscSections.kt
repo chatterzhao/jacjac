@@ -259,7 +259,12 @@ internal fun ViewContainer<*, *>.connStatusPanel(ctx: ConsoleCtx) {
         //   - 从首页点「新建/修改」进来 → 要干活 → **展开**
         //   - 从抽屉齿轮进来 → 多半看版本/关于 → **折叠**
     View {
-        attr { flexDirectionRow(); alignItemsCenter(); marginTop(18f) }
+        attr {
+            flexDirectionRow()
+            alignItemsCenter()
+            marginTop(18f)
+            accessibility("连接 Server服务端")
+        }
         View {
             attr { flex(1f) }
             Text {
@@ -422,6 +427,7 @@ internal fun ViewContainer<*, *>.settingsMoreEntry(ctx: ConsoleCtx) {
             flexDirectionRow()
             alignItemsCenter()
             marginTop(18f)
+            accessibility("更多设置")
         }
         event { click {
             ctx.settingsAboutOpen = false
@@ -452,6 +458,7 @@ internal fun ViewContainer<*, *>.settingsAboutEntry(ctx: ConsoleCtx) {
             flexDirectionRow()
             alignItemsCenter()
             marginTop(12f)
+            accessibility("关于 AirControl")
         }
         event { click {
             ctx.settingsMoreOpen = false
@@ -483,6 +490,30 @@ internal fun ViewContainer<*, *>.settingsVersionFooter(ctx: ConsoleCtx) {
             fontSize(11f)
             color(Ds.Color2.textFaint)
             marginTop(24f)
+        }
+    }
+}
+
+/**
+ * 连接区完整卡片（2026-10-24，0.2.9）。
+ *
+ * 上一版只给 `connSectionForm` 套了卡片，结果「打开相机扫码」在另一个函数里，
+ * 落在卡片外 ⇒ 半张卡。这里把三种表单一起收进同一个容器，才是完整分组。
+ */
+internal fun ViewContainer<*, *>.connCard(ctx: ConsoleCtx) {
+    vif({ ctx.connSectionOpen }) {
+        View {
+            attr {
+                marginTop(8f)
+                padding(12f)
+                backgroundColor(Ds.Color2.surface)
+                borderRadius(12f)
+                border(inputStroke())
+            }
+            connSectionForm(ctx)
+            qrForm(ctx)
+            ipForm(ctx)
+            pairForm(ctx)
         }
     }
 }

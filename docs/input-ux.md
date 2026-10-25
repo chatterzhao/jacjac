@@ -543,11 +543,20 @@ RustDesk Client客户端有个特判 ✓：输入 `(` `[` `{` `"` `《` 这类**
 `AirScreen.kt:105 renderView?.callMethod("inputMode", """{"cursor":…}""")` ✓（共有层往原生递 ✓），
 然后看两边的接收端 ✓：
 
-| | Android `AirScreenRenderView.kt:336` | iOS `AirScreen.m:196` |
+| | Android `AirScreenRenderView.kt:336` | iOS `AirScreen.m`（**写这一节时的状态** ✓） |
 |---|---|---|
-| `inputMode` | ✅ `cursorMode = …` ✓ | ❌ **没有** ✗ |
-| `keyframe` | ✅ `sendKeyframe()` ✓ | ❌ **没有** ✗ |
-| `screen-permission` | ✅ 发控制帧去开设置页 ✓（注释：「采集缺权限时**用户唯一的出路**」✗）| ❌ **没有** ✗ |
+| `inputMode` | ✅ `cursorMode = …` ✓ | ❌ **当时没有** ✗ → **已补** ✓ |
+| `keyframe` | ✅ `sendKeyframe()` ✓ | ❌ **当时没有** ✗ → **已补** ✓ |
+| `screen-permission` | ✅ 发控制帧去开设置页 ✓（注释：「采集缺权限时**用户唯一的出路**」✗）| ❌ **当时没有** ✗ → **已补** ✓ |
+
+> ⚠️ **补记（2026-10-25 核对 ✓）**：这三条**当天就补上了** ✓ ——
+> 提交 `62aac17e`（2026-09-30 ✓）「接上三条断掉的路」 ✓。
+> 现在 `AirScreen.m` 里 `keyframe` / `inputMode` / `screen-permission` 三支都在 ✓
+>（`keyframe` → 发 `{"type":"keyframe"}` ✓；`inputMode` → `_cursorMode` ✓；
+> `screen-permission` → 发控制帧 ✓）。
+> 上面表格保留**当时的现状** ✓，不抹掉"为什么会漏"这条教训 ✓。
+> ⚠️ **验证程度仍要说清** ✓：这条只用**模拟器构建**验过 ✓，
+> **真机上"光标模式下拖动 = 远端光标动"还没验到** ✗（见 §二十一 第 6 条同样的环境卡点 ✓）。
 
 而 iOS 那个方法**长这样** ✗✓：
 ```objc
@@ -567,5 +576,176 @@ RustDesk Client客户端有个特判 ✓：输入 `(` `[` `{` `"` `《` 这类**
 **修法就是照 Android 那三条补上** ✓（`inputMode` → 一个 `_cursorMode` 布尔 ✓；
 `keyframe` → 走 `ScreenChannel` 发 `{"type":"keyframe"}` ✓；
 `screen-permission` → 发一条控制帧 ✓）。
-**⇒ 下一轮做，并在真机上验"光标模式下拖动 = 远端光标动"** ✓。
+**⇒ 2026-09-30 已照此补齐** ✓（`62aac17e` ✓），只剩**真机验收**待做 ✓
+（"光标模式下拖动 = 远端光标动" ✗ 未验到，卡点与 §二十一 第 6 条相同 ✓）。
+
+---
+
+## 二十一、屏幕右键：**长按松手 = 右键**（2026-10-25 实现 ✓，端到端**待复核** ✓）
+
+### 1. 真缺口：Server服务端**一直支持**右键，两个Client客户端**从没发过** ✗✓
+
+`ScreenControlHandler.kt` 里早就把 `"right"` 翻成 `HostInput.Button.RIGHT` ✓（`click` 与 `down`/`up` 两处都认 ✓），
+四个平台的 `HostInput` 也都注入了 ✓（`MacHostInput` / `WindowsHostInput` / `LinuxHostInput` ✓）。
+**只有Client客户端这一侧是空的** ✗ —— 两个Client客户端的手势里**只有左键** ✓，
+于是"从手机用 PC 桌面应用"绕不过去的那一下（**右键菜单** ✓）根本叫不出来 ✓。
+
+而更糟的是**原来长按并不等于右键** ✗✓：`AirScreen.m` 与 Android 的 `TouchGesture` 都在长按生效的**那一刻**
+就发 `down` ✓ —— 用户按住看看、松手，远端收到的是一次"按下又松开" = **一次左键** ✓
+（在桌面上表现为"莫名其妙点了一下" ✗）。
+
+### 2. 三条规矩（两端同一句 ✓，判定在共有层 ✓）
+
+1. **长按到点：一个字节都不发** ✓ —— 只记落点、给触觉反馈 ✓
+   （按住看看，不该在别人桌面上按一下 ✓）；
+2. **第一次真的拖过阈值，才补发 `down`** ✓ —— 落点是**按下的地方** ✓（不是手指现在在哪 ✗），
+   之后照旧限频 `move` ✓；"按住但只是抖了一下"继续等 ✓；
+3. **松手**：拖过 ⇒ 发 `up` 收尾 ✓（不发远端会"粘键"✗）；
+   **没拖过 ⇒ 右键** ✓ —— 光标模式落在**光标处** ✓（触控板惯例 ✓），
+   触摸模式落在**按下处** ✓。
+
+### 3. 顺手修掉的另一处 ✗✓：光标模式"拖完松手会多点一下"
+
+原来光标模式的 `ACTION_UP` **无条件**发左键 ✗ —— 单指拖是"移光标" ✓，
+松手时却会在光标落点**多出一次左键** ✓（用户以为只是挪了光标，桌面上却点了一下 ✓）。
+现在按同一个判定分三种结果 ✓：
+
+| 手指动没动 | 按了多久 | 结果 |
+|---|---|---|
+| 没动（≤ 抖动阈值） | ≥ 500ms | **右键**（光标处 ✓） |
+| 没动（≤ 抖动阈值） | < 500ms | **左键**（光标处 ✓） |
+| 动过 | —— | **什么都不发** ✓✓ |
+
+### 4. 判定放在共有层：`ScreenClickRule` ✓✓
+
+`app/shared/src/commonMain/kotlin/dev/aircontrol/app/screen/ScreenClickRule.kt` ✓：
+
+```kotlin
+const val LONG_PRESS_MS: Long = 500L          // Android 长按超时与 iOS 识别器默认值都是它 ✓
+enum class Release { NONE, LEFT, RIGHT }
+fun release(pressMs: Long, movedPx: Double, slopPx: Double): Release
+fun longPressReleaseIsRightClick(dragged: Boolean): Boolean
+```
+
+* **为什么是 500ms** ✓：Android `ViewConfiguration.getLongPressTimeout()` 与
+  iOS `UILongPressGestureRecognizer.minimumPressDuration` 的默认值都是 500ms ✓ ——
+  用户对"按住"的手感来自系统本身 ✓，我们跟着它 ✓；
+* **`movedPx` 是手指离按下点的距离** ✓，不是光标走了多远 ✗（要回答的是"手指动没动" ✓）；
+* 两端各写一遍的话，改一处忘一处 ⇒ "同一个手势、两端不同结果" ✗（本仓吃过太多次 ✓）。
+
+iOS 通过 `+shared` 拿到 `SharedScreenClickRule` ✓（枚举导出为 `SharedScreenClickRuleRelease` ✓），
+Android 直接调 Kotlin ✓。
+
+### 5. 改动清单
+
+| 落点 | 改了什么 |
+|---|---|
+| `commonMain/.../screen/ScreenClickRule.kt` | **新增** ✓（判定 ＋ 文档 ✓） |
+| `commonTest/.../screen/ScreenClickRuleTest.kt` | **新增 8 条用例** ✓ |
+| Android `TouchGesture.kt` | 长按推迟 `down` ✓；首段位移补发 `down` ✓；`ACTION_UP` 三分支 ✓；`ACTION_CANCEL` 只收尾真正按下过的 ✓ |
+| iOS `AirScreen.m` | `_dragStarted/_dragMoved/_dragStartView/_dragN` ＋ 10pt 抖动 ✓；`.began` 不发报文 ✓；`.changed` 首段补 `down` ✓；`.ended` 右键落点分流 ✓ |
+| `BodyScreenSection.kt` / `BodySections.kt` / `DeviceLogic.kt` | 提示文案改成"点一下 = 点击 · 长按松手 = 右键 · 拖动 = 滚动 · 长按后拖 = 拖拽" ✓ |
+
+**文案证据** ✓：`docs/evidence/2026-10-25-Android长按松手右键提示文案.png` ✓
+（Android 模拟器，屏幕页在实时画面下显示新提示 ✓）。
+
+### 6. 验证：**已经实测的** 与 **还没验到的** ✓✓
+
+**已实测** ✓：
+
+* `ScreenClickRuleTest` **8/8 通过** ✓ —— 快速点 = 左键 ✓、恰好 500ms = 右键 ✓、499ms = 左键 ✓、
+  动过 = 不发 ✓、恰好等于阈值仍算没动 ✓、NaN／Infinity／负阈值 = 不发 ✓、
+  `longPressReleaseIsRightClick` 正反两向 ✓、常量 = 500 ✓；
+* Android `assembleDebug` 通过 ✓；
+* iOS 模拟器（arm64）构建通过 ✓；
+* `bash scripts/check-all.sh` **34 项全部通过** ✓ —— 在 feat 分支上是全绿 ✓；
+  合并提交落地后「交付物不比源码旧」这一项**按设计先红** ✓（提交时间晚于 0.2.9 的产物 ✓），
+  用 `AIRCONTROL_SKIP_ARTIFACT_FRESH=1` 复跑仍是 **34 项** ✓。
+  ⚠️ **本轮不重打 0.2.9 产物** ✓：那会把未发布的改动塞进已发版号里 ✓（重打留给下一个版本 ✓）；
+* 能力链路 ✓：Server服务端推状态帧报 `click=true` ✓，Client客户端 logcat 收到
+  `能力：click=true … 可以点击` ✓（这条只证明"能点" ✓，**不**证明右键已经注入过 ✗）。
+
+**待复核** ✗✓（**本轮没验到端到端** ✓，原因如实记下）：
+
+* **长按松手 → 桌面弹出右键菜单**：没验到 ✗。这次**不是**卡在锁屏 ✓ —— 试之前确认过宿主机已解锁 ✓、
+  `/screen` 以 8fps 正常出帧 ✓（`20 帧 / 2.8 秒` ✓）、Client客户端画面上就是实时桌面 ✓。
+  卡在**注入**：本机可用的三种 adb 合成事件都没把 `ACTION_DOWN` 送进画面视图 ✗ ——
+  `AirScreenTouch` 日志里只有 `onTouchEvent 2`（MOVE）和 `1`（UP）✓，**`onTouchEvent 0` 一条也没有** ✓。
+  后果比"验不了"更糟 ✓：长按计时器**不武装** ✗，而单独的 UP 到达会被当成 `pressMs≈0` 的快速点 ✓
+  ⇒ `input motionevent DOWN/UP` 那次**真的发出了一个左键点击** ✓（daemon
+  `收到控制帧 type=click … "button":"left"` ✓；`input swipe` 因有位移则不发 ✓）。
+  raw `sendevent` 要 root ✓、且被本机工具策略挡掉 ✗。
+  ⇒ 这条**只能靠真手指、或能注入真实 DOWN 的仪器化测试** ✓；
+  **以后别再拿 adb 合成事件试长按/右键** ✓（白费时间 ✓，还可能误发点击 ✓）。
+* 跟进项① **已实测** ✓：2026-10-25 19:28:08 daemon 日志
+  `推状态帧：click=true text=true 固定码=true` 紧接 `收到控制帧 type=state?` ✓ ——
+  **这个顺序本身就是证据** ✓：`state?` 分支先推、再进通用处理打那行 ✓
+  ⇒ Android 的 300ms 兜底**确实在发** ✓、Server服务端**确实会重推** ✓。
+  此前"没看到"只是查在旧日志段上 ✓。
+* iOS 端端到端同理未验 ✓（本轮没有在跑的设备 ✓）。
+
+### 7. 下一步（按顺序 ✓）
+
+1. **长按/右键的三次真机验证** ✓（长按松手应出右键菜单 ✓、长按后拖应移动窗口 ✓、
+   光标模式拖完松手应**不**点 ✓）—— 前提是**真手指或仪器化测试** ✓，adb 合成事件已证不可用 ✗；
+2. iOS 真机把同样三次跑一遍 ✓。
+
+---
+
+## 二十二、屏幕能力帧：**两端都要主动要一次**（2026-10-25 补 ✓，真机待复核 ✓）
+
+### 1. 缺口
+
+Server服务端在 `/screen` **attach 的那一刻**推一帧能力 ✓（`{"type":"input",…}` ✓）。
+而这一帧可能**早于Client客户端的读循环就绪** ✓ ⇒ 丢掉 ✓（事件流无 replay ✓）⇒
+Client客户端以为"这机器点不了" ✗ ⇒ 原生视图第一道门就把触摸吞掉 ✓
+（表现：怎么点都没反应、日志一个字都没有 ✓ —— `docs/input-ux.md` §二十 记过同一条症状 ✓）。
+
+Android 那份连接**早就有一条兜底** ✓（`ScreenConnection`：连上 300ms 后补发 `{"type":"state?"}` ✓，
+Server服务端收到就再推一次 ✓）—— 而 **iOS 走的共有层 `ScreenChannel` 一直没有** ✗✓。
+
+### 2. 改法
+
+`ScreenChannel` 连上后按 **300ms / 1.2s / 2.5s** 补要，最多三次 ✓：
+
+* **收到第一帧能力就停** ✓（`capabilitySeen` ✓）—— 正常情况下只会多出两条几十字节的请求 ✓；
+* 连接换了或断了就停 ✓（`ws !== s` 判据 ＋ `finally` 里取消 ✓）；
+* 收到能力时打一行日志 ✓（`[acp] /screen 通道#N 收到能力：…` ✓）——
+  以后"界面说只能看"时，先看这一行在不在，就能分清**没收到**还是**收到了没生效** ✓。
+
+### 3. 验证边界
+
+**已实测** ✓（2026-10-25 补 ✓ —— 跑的就是 **`commonMain` 里这份 `ScreenChannel`** ✓）：
+
+* `ScreenChannelCapabilityRetryTest` **3/3 通过** ✓。它自己起一个**假的 `/screen` Server**
+  （Ktor server，与 Client客户端 同为 3.2.3 ✓），因为"attach 那一帧丢了"**在真服务端上没法按需复现** ✓：
+  · 假 Server **attach 时不发能力** ⇒ Client客户端 **300ms 补要第 1 次**，假 Server 这才发 ⇒
+    能力收到 ✓，而且**跨过 1.2s / 2.5s 两个窗口都没有第 2 次** ✓（拿到就停 ✓）；
+  · attach 就发能力 ⇒ **一次都不补要** ✓；
+  · 永远不回答 ⇒ 恰好在 300ms / 1.2s / 2.5s 各问一次（**共 3 次**）之后收手 ✓。
+  测试输出（"丢帧"那条是通道 #3 ✓）：
+  `补要能力状态（第 1 次）` → `收到能力：{"type":"input","click":{"available":true,…}}` ✓；
+* 构建 ✓：`:androidApp:assembleDebug` ✓、iOS 模拟器（arm64）✓；
+* `bash scripts/check-all.sh` **34 项全过** ✓（产物新鲜度按 §二十一 的同一理由跳过 ✓）。
+* **Android 侧同一协议已端到端观测** ✓（2026-10-25 19:28:08 ✓，真 daemon ＋ 模拟器 ✓）：
+  `ScreenConnection` 的 300ms 兜底发出 `{"type":"state?"}` ✓，daemon 随即重推能力 ✓
+  （日志顺序 `推状态帧：click=true …` → `收到控制帧 type=state?` ✓ —— `state?` 分支先推、
+  再进通用处理打这行 ✓）⇒ **"补要一次"这条路在真连接上是通的** ✓；
+  iOS 那次不可复核的只是**共有层 `ScreenChannel` 这一份**在 Darwin 引擎上的运行 ✓。
+
+**待复核** ✗（iOS 真正跑起来的那一条：Ktor **Darwin** 引擎 ＋ `SharedScreenChannel` 桥 ✓）：
+
+2026-10-25 在本机模拟器上试过 ✓，**三处同时卡住** ✓，如实记下：
+① 宿主**锁屏** ✓（`CGSSessionScreenIsLocked=true` ✓）—— 就算连上也没有帧 ✓；
+② `simctl openurl` 会弹系统「在 AirControl 中打开？」✓，过了这层页面里还有一层
+   「连接「host:port」？」✓，而本机 **Xcode 27 不再带 `Simulator.app`** ✓（改用 `DeviceHub.app` ✓）、
+   也没有 `idb`/`cliclick` 这类点击注入 ✓ ⇒ **两层的按钮都点不到** ✗；
+③ 更深一层：**锁屏时 `screencapture` 只剩黑屏** ✓ ⇒ 连"按钮在哪"都看不见 ✓。
+⇒ 等主机解锁后，在能点击的模拟器/真机上再跑一次 ✓ —— 判据就是上面那两行日志 ✓。
+
+### 4. 顺带记下的重复
+
+Android 的兜底目前在 `ScreenConnection` 里 ✓、iOS 在 `ScreenChannel` 里 ✓ ——
+**同一句话写了两处** ✗（本仓最忌讳的一种漂移 ✓）。以后 Android 也走共有层通道时，
+把这条兜底收进 `ScreenChannel`、删掉 Android 那份 ✓（本轮不动，避免两套连接同时改 ✓）。
 

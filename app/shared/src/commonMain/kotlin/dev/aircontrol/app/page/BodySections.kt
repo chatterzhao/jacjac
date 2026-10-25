@@ -168,7 +168,7 @@ internal fun ViewContainer<*, *>.screenCursorToggle(ctx: ConsoleCtx) {
     vif({ ctx.connected && ctx.showsScreen() && ctx.screenCursor && ctx.screenCanClick }) {
         Text {
             attr {
-                text("拖动 = 移动光标 · 点一下 = 在光标处点击")
+                text("拖动 = 移动光标 · 点一下 = 左键 · 长按松手 = 右键")
                 fontSize(11f)
                 color(Ds.Color2.textDim)
                 marginTop(6f)

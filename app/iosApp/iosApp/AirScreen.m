@@ -51,6 +51,19 @@
     SharedScreenCursor *_cursor;
     /// **手势只挂一遍** ✓（`p_setupGestures` 会从两条路被调 ✓，见它的注释 ✓）。
     BOOL _gesturesReady;
+
+    /// ⭐ **长按这一轮的状态** ✓✓（2026-10-25 加 ✓，为了右键 ✓）。
+    ///
+    /// 为什么需要 ✗：原来长按 `.began` **立刻发 `down`** ✗ ⇒ 长按后**没动就松手**
+    /// 在远端会变成一次"按下又松开"（= 左键 ✓），而用户想要的是**右键菜单** ✗。
+    /// 现在：`.began` 只记落点 ✓ ⇒ **第一次真的拖动才发 `down`** ✓；
+    /// **没拖过就松手 = 右键** ✓（判据在共有层 `ScreenClickRule` ✓）。
+    BOOL _dragStarted;
+    /// 这一轮长按**手指有没有真的动过**（光标模式下没有 `down`，用它区分"右键"与"移光标"✓）。
+    BOOL _dragMoved;
+    /// 长按落点：**视图坐标**（判"动没动"✓）＋ **帧内归一化**（右键与 `down` 的落点 ✓）。
+    CGPoint _dragStartView;
+    CGPoint _dragN;
     /// ⭐ **画面怎么放进控件** ✓✓（2026-09-30 加 ✓ —— 治"点不动" ✓，见 `ScreenFit`）。
     ///
     /// ⚠️ **默认 `FIT`** ✓（= 一直以来的行为 ✓）—— 页面没设过时保持它 ✓，
@@ -335,29 +348,90 @@
     [self p_sendControlJSON:[[SharedScreenInputMessages shared] scrollNx:n.x ny:n.y dy:dy]];
 }
 
-/// **长按后拖 = 拖拽** ✓ —— 用长按识别器（它按住之后会继续给 `.changed` ✓，正好当拖动 ✓）。
+/// 长按生效之后、还没开始拖时的**抖动阈值**（pt）✓。
+///
+/// ⚠️ 它和 Android 的 `touchSlop*2` **不是同一个数** ✓（单位是 pt vs px ✓）——
+/// 但两边做的是同一件事："手指抖一下不算拖动" ✓。10pt 就是系统长按识别器的默认容许位移 ✓。
+static const CGFloat kAirScreenDragSlop = 10.0;
+
+/// **长按 = 右键 / 长按后拖 = 拖拽** ✓✓（2026-10-25 重写 ✓）。
+///
+/// ## 为什么原来没有右键 ✗✓
+///
+/// 原来 `.began` **立刻发 `down`** ✗ ✓ ⇒ 长按后没动就松手，远端收到的是一次
+/// "按下又松开" = **左键** ✓ —— 而用户按住不放想要的恰恰是**右键菜单** ✗。
+/// 这在本仓是一条真缺口：Server服务端**早就支持** `button:"right"` ✓
+///（macOS/Windows 的 `HostInput` 都注入了 ✓），是两个Client客户端没发过 ✗。
+///
+/// ## 现在的三条规矩 ✓
+///
+/// 1. `.began` **只记落点** ✓ —— 一个字节都不发 ✗（按住看看不该在别人桌面上按一下 ✓）；
+/// 2. `.changed` 里**第一次真的拖过阈值**才补发 `down` ✓（落点＝按下的地方 ✓），之后照旧 `move` ✓；
+/// 3. `.ended`：拖过 ⇒ `up` ✓（不收尾远端会"粘键"✗）；**没拖过 ⇒ 右键** ✓。
+///    光标模式下没有 `down/up`（单指拖由 `p_onPan` 移光标 ✓）⇒ 判据换成"手指动没动" ✓，
+///    右键落在**光标处** ✓（触控板惯例 ✓，不是手指处 ✗）。
+///
+/// ⚠️ 判据本身在**共有层** `ScreenClickRule` ✓（与 Android 同一句 ✓）——
+/// 这一端只负责把 UIKit 的状态翻译成"拖过没有" ✓。
 - (void)p_onLongPressDrag:(UILongPressGestureRecognizer *)g {
-    CGPoint n = [self p_normalizedFromViewPoint:[g locationInView:self]];
-    if (n.x < 0) return;
-    // ⚠️⚠️ **拖拽是【三件套】** ✗✓（2026-09-30 修 ✓，而且这个 bug 是"共用"之后才暴露的 ✓）：
-    // Server服务端本来就支持 `down`/`move`/`up` ✓（`Main.kt` 里 `hostInput.mouseDown/mouseMove` ✓），
-    // **Android 也一直在发** ✓ —— 而 iOS 这里**原来只发 `move`** ✗✓
-    // ⇒ 远端只看到**光标在动、按键从没按下** ⇒ **根本没在拖** ✗✓（界面上却写着"长按后拖 = 拖拽" ✗）。
-    // 两边各写一份时，这种"一边有、一边漏"没人会发现 ✓；收进共有层就一眼现形 ✓✓。
+    CGPoint loc = [g locationInView:self];
     switch (g.state) {
-        case UIGestureRecognizerStateBegan:
-            [self p_note:@"长按 → 开始拖拽"];
-            [self p_sendControlJSON:[[SharedScreenInputMessages shared] downNx:n.x ny:n.y button:@"left"]];
+        case UIGestureRecognizerStateBegan: {
+            CGPoint n = [self p_normalizedFromViewPoint:loc];
+            if (n.x < 0) return;
+            _dragStartView = loc;
+            _dragN = n;
+            _dragStarted = NO;
+            _dragMoved = NO;
+            [self p_note:@"长按 → 松手是右键，拖动是拖拽"];
+            NSLog(@"[AirControl] AirScreen 长按生效 (%.3f,%.3f) —— 松手是右键，拖动才发 down", n.x, n.y);
             break;
-        case UIGestureRecognizerStateChanged:
+        }
+        case UIGestureRecognizerStateChanged: {
+            if (hypot(loc.x - _dragStartView.x, loc.y - _dragStartView.y) > kAirScreenDragSlop) {
+                _dragMoved = YES;
+            }
+            if (_cursorMode) return;      // 光标模式：长按只管右键（移光标归 p_onPan ✓）
+            if (!_dragMoved) return;      // 还在抖：不按下（否则右键会变成隐形左键 ✗）
+            if (!_dragStarted) {
+                _dragStarted = YES;
+                NSLog(@"[AirControl] AirScreen 拖拽真正开始 —— 补发 down (%.3f,%.3f)", _dragN.x, _dragN.y);
+                [self p_sendControlJSON:[[SharedScreenInputMessages shared] downNx:_dragN.x ny:_dragN.y button:@"left"]];
+            }
+            CGPoint n = [self p_normalizedFromViewPoint:loc];
+            if (n.x < 0) return;
             [self p_sendControlJSON:[[SharedScreenInputMessages shared] moveNx:n.x ny:n.y]];
             break;
-        case UIGestureRecognizerStateEnded:
-        case UIGestureRecognizerStateCancelled:
-        case UIGestureRecognizerStateFailed:
-            // ⚠️ **松手必须发 `up`** ✗✓ —— 不发的话远端会一直以为按键还按着 ✓（然后就"粘"住了 ✓）。
-            [self p_sendControlJSON:[[SharedScreenInputMessages shared] upNx:n.x ny:n.y button:@"left"]];
+        }
+        case UIGestureRecognizerStateEnded: {
+            if (_dragStarted) {
+                // ⚠️ **松手必须发 `up`** ✗✓ —— 不发的话远端会一直以为按键还按着 ✓（然后就"粘"住了 ✓）。
+                CGPoint n = [self p_normalizedFromViewPoint:loc];
+                if (n.x < 0) n = _dragN;
+                [self p_sendControlJSON:[[SharedScreenInputMessages shared] upNx:n.x ny:n.y button:@"left"]];
+                NSLog(@"[AirControl] AirScreen 拖拽结束 ✓");
+            } else if ([SharedScreenClickRule.shared longPressReleaseIsRightClickDragged:_dragMoved]) {
+                CGFloat nx = _cursorMode ? _cursor.x : _dragN.x;
+                CGFloat ny = _cursorMode ? _cursor.y : _dragN.y;
+                NSLog(@"[AirControl] AirScreen 右键（长按松手，没拖）→ (%.3f,%.3f) 光标模式=%@",
+                      nx, ny, _cursorMode ? @"是" : @"否");
+                [self p_sendControlJSON:[[SharedScreenInputMessages shared] clickNx:nx ny:ny button:@"right"]];
+                [self p_note:@"右键"];
+            }
+            _dragStarted = NO;
+            _dragMoved = NO;
             break;
+        }
+        case UIGestureRecognizerStateCancelled:
+        case UIGestureRecognizerStateFailed: {
+            // 被系统收走：**只收尾已经按下的拖拽** ✓（没按下过就什么都不欠对面 ✓）
+            if (_dragStarted) {
+                [self p_sendControlJSON:[[SharedScreenInputMessages shared] upNx:_dragN.x ny:_dragN.y button:@"left"]];
+            }
+            _dragStarted = NO;
+            _dragMoved = NO;
+            break;
+        }
         default:
             break;
     }
@@ -477,7 +551,7 @@
         }
         _cursorMode = on;
         [_cursor reset];
-        NSLog(@"[AirControl] AirScreen 输入模式 → %@", on ? @"光标（拖动 = 移光标 · 双指滚 · 点 = 在光标处点击）" : @"触摸（点哪点哪 · 拖 = 滚动）");
+        NSLog(@"[AirControl] AirScreen 输入模式 → %@", on ? @"光标（拖动 = 移光标 · 双指滚 · 点 = 左键 · 长按松手 = 右键）" : @"触摸（点哪点哪 · 长按松手 = 右键 · 拖 = 滚动）");
     } else if ([method isEqualToString:@"screen-permission"]) {
         // 请 Server服务端打开「屏幕录制」设置页 ✓ —— **采集缺权限时用户唯一的出路** ✓
         //（开关在那台电脑上 ✓；手机这边做什么都没用 ✓）
