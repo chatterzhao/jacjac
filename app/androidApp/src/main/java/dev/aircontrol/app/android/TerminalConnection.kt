@@ -46,10 +46,31 @@ internal class TerminalConnection(
     var client: HttpClient? = null
     var socket: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession? = null
     var connected = false
+
+    // ⚠️ **本字段与下面的 [gen] 都是【主线程写、IO 线程读】** ✗✓（2026-10-25 补 ✓）：
+    // 少了 `@Volatile`，IO 线程可能读到**旧值** ⇒ 被顶替的那条仍以为自己是当前 ✓
+    // ⇒ 又回到"旧连接清掉新连接的状态"那个 bug 上 ✓。
+    // 两个字段**都只有一个写者**（`connect()` ✓）⇒ `@Volatile` 就够，不必上 atomic ✓。
+    @Volatile
     var myScope: CoroutineScope? = null
     var connectedEndpoint = ""
     var connectingEndpoint: String? = null
     var autoReconnect = true
+
+    /**
+     * 每次 `connect()` 领一个号，**握手回来时核对**（与 `ScreenConnection` 同一套 ✓）。
+     *
+     * ⚠️ **为什么必须有它**（2026-10-25 实测 ✓）：
+     * Kuikly 的 `attr{}` 会随布局变化（弹出键盘 ✓、分屏 ✓）**重推一遍 prop** ✓，
+     * 于是 `pin` 先到、`token` 后到 ⇒ `connect()` 连开两次 ✓。
+     * 没有号的话，**第一次的握手回来照样会 attach** ✗ —— daemon 侧
+     * 「同一个设备重连」会**把刚 attach 的那条 PTY 关掉** ✗（`/term attach` 连打两条 ✓）。
+     * 有 tmux 时会话本身还在 ✓（只是客户端被重挂 ✓）；**没有 tmux 的 Windows 上**
+     * 裸 shell 和正在跑的命令会**一起没掉** ✗。
+     * 领号之后，过期的那条**连 socket 都不留** ✓。
+     */
+    @Volatile
+    private var gen = 0
 
     /** ★ 连接身份【提成了 common 的纯函数 ✗】（★ 见 `ConnectionKey.kt` ✓）—— 那样它可测 ✓。 */
     internal fun currentKey(endpoint: String): String = connectionKey(endpoint, pin, token)
@@ -121,10 +142,9 @@ internal class TerminalConnection(
         connect(endpoint, currentKey(endpoint))
     }
 
-    internal fun scopeActive(): Boolean = scope === myScope
-
     internal fun connect(endpoint: String, key: String) {
-        android.util.Log.d("AirTerminalDiag", "connect() 被直接调用：$endpoint")
+        val myGen = ++gen
+        android.util.Log.d("AirTerminalDiag", "connect() 被直接调用：$endpoint（gen=$myGen）")
         connectedEndpoint = key
         connectingEndpoint = key
         connected = true
@@ -132,16 +152,27 @@ internal class TerminalConnection(
         scope = s
         myScope = s
         s.launch {
+            var http: HttpClient? = null
             try {
-                val http = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
-                client = http
-                val ws = http.webSocketSession(
+                // 领号后先核对一次：已被更新的一次连接顶替时，连 HttpClient 都不必建 ✓
+                if (myGen != gen) return@launch
+                val h = HttpClient { install(WebSockets) { maxFrameSize = Long.MAX_VALUE } }
+                http = h
+                val ws = h.webSocketSession(
                     // 带上 deviceId + 令牌：连接码是一次性的，/ws 已经用掉了它，
                     // 这里再用同一个码会被拒（表现成"已连接但终端一片空白"）
                     "ws://$host:$port/term?pin=$pin&cols=${colsOf()}&rows=${rowsOf()}" +
                         "&deviceId=${java.net.URLEncoder.encode(deviceId, "UTF-8")}" +
                         "&token=${java.net.URLEncoder.encode(token, "UTF-8")}",
                 )
+                // ⚠️ **握手期间又连过一次 ⇒ 这条是废的** ✓（2026-10-25 ✓）：
+                // 不关的话它照样会 attach ✓ ⇒ daemon 会把活着的那条 PTY 关掉 ✗
+                //（tmux 下只是多挂/重挂一次客户端 ✓；无 tmux 时 shell 与命令一起没 ✗）。
+                if (myGen != gen) {
+                    runCatching { ws.close() }
+                    return@launch
+                }
+                client = h
                 socket = ws
                 onStatus("终端已连接 $host:$port")
                 for (frame in ws.incoming) {
@@ -153,13 +184,21 @@ internal class TerminalConnection(
                         }
                     }
                 }
-                onStatus("终端已断开")
+                // ⚠️ **只有"我还是当前这次连接"才有资格改顶栏** ✓（2026-10-25 ✓）：
+                // 旧连接被顶替后 loop 也会结束 ✓，它那句"终端已断开"会把**新连接**的
+                // "终端已连接"盖掉 ✗（实测：终端明明能敲命令，顶栏却写着已断开 ✓）。
+                if (myScope === s) onStatus("终端已断开")
             } catch (e: Exception) {
                 // 顶栏只说人话；原始异常留在日志里（`Network is unreachable` 这类英文
                 // 直接印给用户，只会让人以为 App 坏了，而且会把顶栏挤成一长条）。
-                println("[term] 连接失败：${e::class.simpleName}: ${e.message}")
-                onStatus("终端断开，正在重连…")
+                // 被顶替的连接连这句都不报 ✓：那是我们自己关的，不是给用户看的故障 ✓。
+                if (myScope === s) {
+                    println("[term] 连接失败：${e::class.simpleName}: ${e.message}")
+                    onStatus("终端断开，正在重连…")
+                }
             } finally {
+                // ⚠️ **单次连接的 HTTP 归它自己关**（原来只在 reconnect 时才关 ✗）
+                runCatching { http?.close() }
                 // ⚠️ **必须把"我以为还连着"清掉。**
                 //
                 // 这里是**Server服务端重启之后终端永远空白**的真因 ✓：
@@ -167,47 +206,26 @@ internal class TerminalConnection(
                 // → 之后每次 `maybeConnect()` 都命中"endpoint 没变 && 已连接"这条 → **直接早退**
                 // → **再也不会重新 attach**（Server服务端那边一条 `/term` 日志都没有）。
                 //
-                // 为什么难复现 ✓：重启 **App** 时视图是新的（`connected = false`）→ 一切正常 ✓；
-                // 只有**Server服务端先死、后活**这条序列才会踩到 —— 我头几轮重复了 10 次"重启 App"，
-                // 一次都没复现，就是没走这条序列 ✓。
-                // ⚠️⚠️ **条件原来写反了** ✗✓（2026-09-26 修 ✓）—— 这是"Server服务端重启后终端永远空白"的
-                // **另一半真因** ✓：`scopeActive()` 的语义是「**当前 scope 还是我这次 launch 用的那个**」
-                // （即"没被更新的连接顶替"✓）。原来写 `if (!scopeActive())` ✗ ⇒ **只在被顶替之后才清理** ✓，
-                // 而**正常的 socket 断开**（还是当前连接 ✓）**反而不清理** ✗✗ ⇒ `connected` 永远停在 true
-                // ⇒ `maybeConnect()` 一直早退 ⇒ **永不重连** ✓。
-                if (scopeActive() || scope == null) {      // 没被顶替就清理 ✓（视图已销毁也清一次，无害 ✓）
+                // ⚠️⚠️ **判据必须是【这次 launch 的】scope** ✓✓（2026-10-25 修 ✓）：
+                // 原来调 `scopeActive()` ✗ —— 它比的是**字段**（`scope === myScope`），
+                // 而两者在每次 `connect()` 时**一起被换掉** ⇒ 旧的 job 也永远判成"当前" ✗
+                // ⇒ 旧 job 收尾时把**新连接**刚登记的 socket/状态清空 ✗。
+                //
+                // 实测（2026-10-25 20:20:19 ✓）：弹键盘 → prop 重推 → pin/token 前后脚到 ⇒ 连开两条 ✓；
+                // 旧那条收尾后顶栏变「终端已断开」✓（而 /term 明明活着、`echo term-alive` 有输出 ✓）、
+                // 2 秒后又 attach 一条、**把刚 attach 的那条 PTY 关掉** ✓（daemon 连打两条
+                // 「关掉了上一条还挂着的 PTY」✓）。tmux 会话没死 ✓，但客户端被无谓地重挂了一遍 ✓。
+                if (myScope === s) {
                     connected = false
                     connectedEndpoint = ""
                     connectingEndpoint = null
                     socket = null
-                } else {
-                    // ⚠️⚠️ **连接期间凭据变了 → 立刻用新凭据重试** ✓✓（2026-09-26 加 ✓）。
-                    //
-                    // 这是"**永久码首连 → 终端永远空白**"的另一半真因 ✓：
-                    // 第一次用永久码连 `/term` 会被Server服务端拒 ✗（永久码在 /term 上不算数 ✓，
-                    // 必须凭设备令牌 ✓ —— 这是对的设计 ✓）；而**同一时刻** `/ws` 刚拿到
-                    // `paired{token}` ✓ → `token` 这个 prop 在"正在连"的时候就被设下来了 ✓
-                    // → 那一次 `maybeConnect()` 命中"正在连同一条" → **早退** ✗；
-                    // 等这次连接失败、状态被清干净之后，**再也没有人来叫我们** ✗ ——
-                    // props 都已经设过了，Kuikly 不会再推一遍 ✓。
-                    //
-                    // 症状（真机实测 ✓）：App 显示「已连接 · 通用终端」✓，终端一片空白 ✗，
-                    // 而Server服务端那边**一条 `/term` 日志都没有** ✓。
-                    // 补这一句之后：失败收尾时发现"想要的凭据 ≠ 刚试过的凭据" → 立刻重连 ✓。
-                    val wanted = currentKey(endpoint)
-                    connected = false
-                    connectedEndpoint = ""
-                    connectingEndpoint = null
-                    socket = null
-                    if (wanted != key) {
-                        android.util.Log.d("AirTerminalDiag", "这次用的凭据已过期（token 到了）→ 立刻重连")
-                        maybeConnect()
-                    }
+                    // ⚠️ **清理之后必须主动重试** ✓✓：光清理还不够 —— `maybeConnect()` 只在 Kuikly 重跑
+                    // `attr{}` 设 prop 时才被调用 ✓，而**Server服务端重启并不会触发它** ✗ ⇒ 不重试就还是连不上 ✓。
+                    // ★ 重试【怎么安排】是视图的事 ✗ —— 这里只说"我该重试了" ✓。
+                    onRetryNeeded()
                 }
-                                // ⚠️ **清理之后必须主动重试** ✓✓：光清理还不够 —— `maybeConnect()` 只在 Kuikly 重跑
-                // `attr{}` 设 prop 时才被调用 ✓，而**Server服务端重启并不会触发它** ✗ ⇒ 不重试就还是连不上 ✓。
-                // ★ 重试【怎么安排】是视图的事 ✗ —— 这里只说"我该重试了" ✓。
-                onRetryNeeded()
+                // 被顶替 / 视图已销毁 ⇒ 状态归新的那条管 ✓，这里什么都不碰 ✗
             }
         }
     }
