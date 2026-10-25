@@ -569,3 +569,105 @@ RustDesk Client客户端有个特判 ✓：输入 `(` `[` `{` `"` `《` 这类**
 `screen-permission` → 发一条控制帧 ✓）。
 **⇒ 下一轮做，并在真机上验"光标模式下拖动 = 远端光标动"** ✓。
 
+---
+
+## 二十一、屏幕右键：**长按松手 = 右键**（2026-10-25 实现 ✓，端到端**待复核** ✓）
+
+### 1. 真缺口：Server服务端**一直支持**右键，两个Client客户端**从没发过** ✗✓
+
+`ScreenControlHandler.kt` 里早就把 `"right"` 翻成 `HostInput.Button.RIGHT` ✓（`click` 与 `down`/`up` 两处都认 ✓），
+四个平台的 `HostInput` 也都注入了 ✓（`MacHostInput` / `WindowsHostInput` / `LinuxHostInput` ✓）。
+**只有Client客户端这一侧是空的** ✗ —— 两个Client客户端的手势里**只有左键** ✓，
+于是"从手机用 PC 桌面应用"绕不过去的那一下（**右键菜单** ✓）根本叫不出来 ✓。
+
+而更糟的是**原来长按并不等于右键** ✗✓：`AirScreen.m` 与 Android 的 `TouchGesture` 都在长按生效的**那一刻**
+就发 `down` ✓ —— 用户按住看看、松手，远端收到的是一次"按下又松开" = **一次左键** ✓
+（在桌面上表现为"莫名其妙点了一下" ✗）。
+
+### 2. 三条规矩（两端同一句 ✓，判定在共有层 ✓）
+
+1. **长按到点：一个字节都不发** ✓ —— 只记落点、给触觉反馈 ✓
+   （按住看看，不该在别人桌面上按一下 ✓）；
+2. **第一次真的拖过阈值，才补发 `down`** ✓ —— 落点是**按下的地方** ✓（不是手指现在在哪 ✗），
+   之后照旧限频 `move` ✓；"按住但只是抖了一下"继续等 ✓；
+3. **松手**：拖过 ⇒ 发 `up` 收尾 ✓（不发远端会"粘键"✗）；
+   **没拖过 ⇒ 右键** ✓ —— 光标模式落在**光标处** ✓（触控板惯例 ✓），
+   触摸模式落在**按下处** ✓。
+
+### 3. 顺手修掉的另一处 ✗✓：光标模式"拖完松手会多点一下"
+
+原来光标模式的 `ACTION_UP` **无条件**发左键 ✗ —— 单指拖是"移光标" ✓，
+松手时却会在光标落点**多出一次左键** ✓（用户以为只是挪了光标，桌面上却点了一下 ✓）。
+现在按同一个判定分三种结果 ✓：
+
+| 手指动没动 | 按了多久 | 结果 |
+|---|---|---|
+| 没动（≤ 抖动阈值） | ≥ 500ms | **右键**（光标处 ✓） |
+| 没动（≤ 抖动阈值） | < 500ms | **左键**（光标处 ✓） |
+| 动过 | —— | **什么都不发** ✓✓ |
+
+### 4. 判定放在共有层：`ScreenClickRule` ✓✓
+
+`app/shared/src/commonMain/kotlin/dev/aircontrol/app/screen/ScreenClickRule.kt` ✓：
+
+```kotlin
+const val LONG_PRESS_MS: Long = 500L          // Android 长按超时与 iOS 识别器默认值都是它 ✓
+enum class Release { NONE, LEFT, RIGHT }
+fun release(pressMs: Long, movedPx: Double, slopPx: Double): Release
+fun longPressReleaseIsRightClick(dragged: Boolean): Boolean
+```
+
+* **为什么是 500ms** ✓：Android `ViewConfiguration.getLongPressTimeout()` 与
+  iOS `UILongPressGestureRecognizer.minimumPressDuration` 的默认值都是 500ms ✓ ——
+  用户对"按住"的手感来自系统本身 ✓，我们跟着它 ✓；
+* **`movedPx` 是手指离按下点的距离** ✓，不是光标走了多远 ✗（要回答的是"手指动没动" ✓）；
+* 两端各写一遍的话，改一处忘一处 ⇒ "同一个手势、两端不同结果" ✗（本仓吃过太多次 ✓）。
+
+iOS 通过 `+shared` 拿到 `SharedScreenClickRule` ✓（枚举导出为 `SharedScreenClickRuleRelease` ✓），
+Android 直接调 Kotlin ✓。
+
+### 5. 改动清单
+
+| 落点 | 改了什么 |
+|---|---|
+| `commonMain/.../screen/ScreenClickRule.kt` | **新增** ✓（判定 ＋ 文档 ✓） |
+| `commonTest/.../screen/ScreenClickRuleTest.kt` | **新增 8 条用例** ✓ |
+| Android `TouchGesture.kt` | 长按推迟 `down` ✓；首段位移补发 `down` ✓；`ACTION_UP` 三分支 ✓；`ACTION_CANCEL` 只收尾真正按下过的 ✓ |
+| iOS `AirScreen.m` | `_dragStarted/_dragMoved/_dragStartView/_dragN` ＋ 10pt 抖动 ✓；`.began` 不发报文 ✓；`.changed` 首段补 `down` ✓；`.ended` 右键落点分流 ✓ |
+| `BodyScreenSection.kt` / `BodySections.kt` / `DeviceLogic.kt` | 提示文案改成"点一下 = 点击 · 长按松手 = 右键 · 拖动 = 滚动 · 长按后拖 = 拖拽" ✓ |
+
+**文案证据** ✓：`docs/evidence/2026-10-25-Android长按松手右键提示文案.png` ✓
+（Android 模拟器，屏幕页在实时画面下显示新提示 ✓）。
+
+### 6. 验证：**已经实测的** 与 **还没验到的** ✓✓
+
+**已实测** ✓：
+
+* `ScreenClickRuleTest` **8/8 通过** ✓ —— 快速点 = 左键 ✓、恰好 500ms = 右键 ✓、499ms = 左键 ✓、
+  动过 = 不发 ✓、恰好等于阈值仍算没动 ✓、NaN／Infinity／负阈值 = 不发 ✓、
+  `longPressReleaseIsRightClick` 正反两向 ✓、常量 = 500 ✓；
+* Android `assembleDebug` 通过 ✓；
+* iOS 模拟器（arm64）构建通过 ✓；
+* `bash scripts/check-all.sh` **34 项全部通过** ✓；
+* 能力链路 ✓：Server服务端推状态帧报 `click=true` ✓，Client客户端 logcat 收到
+  `能力：click=true … 可以点击` ✓（这条只证明"能点" ✓，**不**证明右键已经注入过 ✗）。
+
+**待复核** ✗✓（**本轮没验到端到端** ✓，原因如实记下）：
+
+* **长按松手 → 桌面弹出右键菜单**：没验到 ✗。卡点是一条链 ✓：临时 PIN 到期 ⇒
+  Server服务端重启 ✓ ⇒ 新进程 `ScreenCaptureKit` 取不到画面（主机锁屏 ✓）⇒
+  Client客户端显示"屏幕锁着，看不到画面" ✓ ⇒ 原生视图没有帧就不接手势 ✓ ⇒ 长按无从触发 ✓。
+* 顺带两条**跟进项** ✓：①重连后**没观察到** `state?` 能力帧恢复 ✓（`ScreenConnection` 里
+  连上 300ms 会主动要一次 ✓，这次日志里没看到 → 要查是不是请求发早了 ✓）；
+  ②`adb shell input swipe` 合成事件只出 `ACTION_MOVE/ACTION_UP`、**没有** `ACTION_DOWN` ✗
+  ⇒ 长按计时器根本没武装 ✓ —— **它不能当长按验证** ✓，以后别再拿它试 ✓。
+* iOS 端端到端同理未验 ✓（本轮没有在跑的设备 ✓）。
+
+### 7. 下一步（按顺序 ✓）
+
+1. 解锁主机、给 Server服务端重新授权屏幕录制 ✓ ⇒ 跑三次：
+   **长按松手**（应出右键菜单 ✓）、**长按后拖**（应移动窗口 ✓）、
+   **光标模式拖完松手**（应**不**点 ✓）；
+2. 查重连能力帧恢复（上面跟进项① ✓）；
+3. iOS 真机把同样三次跑一遍 ✓。
+

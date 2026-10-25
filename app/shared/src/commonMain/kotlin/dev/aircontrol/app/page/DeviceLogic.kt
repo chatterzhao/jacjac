@@ -31,7 +31,11 @@ internal fun ConsoleCtx.useScreenCursor(on: Boolean) {
     screenCursor = on
     saveFlag(FLAG_SCREEN_CURSOR, on)
     screenRef?.view?.setInputMode(on)
-    status = if (on) "光标模式：拖动 = 移动光标 · 点一下 = 在光标处点击" else "触摸模式：点哪点哪"
+    status = if (on) {
+        "光标模式：拖动 = 移动光标 · 点一下 = 左键 · 长按松手 = 右键"
+    } else {
+        "触摸模式：点哪点哪 · 长按松手 = 右键"
+    }
 }
 
 internal fun ConsoleCtx.startNewConnection(mode: String? = null) {
