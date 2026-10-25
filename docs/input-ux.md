@@ -543,11 +543,20 @@ RustDesk Client客户端有个特判 ✓：输入 `(` `[` `{` `"` `《` 这类**
 `AirScreen.kt:105 renderView?.callMethod("inputMode", """{"cursor":…}""")` ✓（共有层往原生递 ✓），
 然后看两边的接收端 ✓：
 
-| | Android `AirScreenRenderView.kt:336` | iOS `AirScreen.m:196` |
+| | Android `AirScreenRenderView.kt:336` | iOS `AirScreen.m`（**写这一节时的状态** ✓） |
 |---|---|---|
-| `inputMode` | ✅ `cursorMode = …` ✓ | ❌ **没有** ✗ |
-| `keyframe` | ✅ `sendKeyframe()` ✓ | ❌ **没有** ✗ |
-| `screen-permission` | ✅ 发控制帧去开设置页 ✓（注释：「采集缺权限时**用户唯一的出路**」✗）| ❌ **没有** ✗ |
+| `inputMode` | ✅ `cursorMode = …` ✓ | ❌ **当时没有** ✗ → **已补** ✓ |
+| `keyframe` | ✅ `sendKeyframe()` ✓ | ❌ **当时没有** ✗ → **已补** ✓ |
+| `screen-permission` | ✅ 发控制帧去开设置页 ✓（注释：「采集缺权限时**用户唯一的出路**」✗）| ❌ **当时没有** ✗ → **已补** ✓ |
+
+> ⚠️ **补记（2026-10-25 核对 ✓）**：这三条**当天就补上了** ✓ ——
+> 提交 `62aac17e`（2026-09-30 ✓）「接上三条断掉的路」 ✓。
+> 现在 `AirScreen.m` 里 `keyframe` / `inputMode` / `screen-permission` 三支都在 ✓
+>（`keyframe` → 发 `{"type":"keyframe"}` ✓；`inputMode` → `_cursorMode` ✓；
+> `screen-permission` → 发控制帧 ✓）。
+> 上面表格保留**当时的现状** ✓，不抹掉"为什么会漏"这条教训 ✓。
+> ⚠️ **验证程度仍要说清** ✓：这条只用**模拟器构建**验过 ✓，
+> **真机上"光标模式下拖动 = 远端光标动"还没验到** ✗（见 §二十一 第 6 条同样的环境卡点 ✓）。
 
 而 iOS 那个方法**长这样** ✗✓：
 ```objc
@@ -567,7 +576,8 @@ RustDesk Client客户端有个特判 ✓：输入 `(` `[` `{` `"` `《` 这类**
 **修法就是照 Android 那三条补上** ✓（`inputMode` → 一个 `_cursorMode` 布尔 ✓；
 `keyframe` → 走 `ScreenChannel` 发 `{"type":"keyframe"}` ✓；
 `screen-permission` → 发一条控制帧 ✓）。
-**⇒ 下一轮做，并在真机上验"光标模式下拖动 = 远端光标动"** ✓。
+**⇒ 2026-09-30 已照此补齐** ✓（`62aac17e` ✓），只剩**真机验收**待做 ✓
+（"光标模式下拖动 = 远端光标动" ✗ 未验到，卡点与 §二十一 第 6 条相同 ✓）。
 
 ---
 
