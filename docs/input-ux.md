@@ -709,10 +709,28 @@ Server服务端收到就再推一次 ✓）—— 而 **iOS 走的共有层 `Scr
 
 ### 3. 验证边界
 
-* 已实测 ✓：`./gradlew :shared:test` 通过 ✓、`:androidApp:assembleDebug` 通过 ✓、
-  iOS 模拟器（arm64）构建通过 ✓；
-* **待复核** ✗：真机上"attach 时丢掉能力帧 → 300ms 后补要 → 界面恢复可点"这条链路 ✓ ——
-  卡点与 §二十一 相同（主机锁屏、取不到画面 ✓），等解锁后连同右键一起跑 ✓。
+**已实测** ✓（2026-10-25 补 ✓ —— 跑的就是 **`commonMain` 里这份 `ScreenChannel`** ✓）：
+
+* `ScreenChannelCapabilityRetryTest` **3/3 通过** ✓。它自己起一个**假的 `/screen` Server**
+  （Ktor server，与 Client客户端 同为 3.2.3 ✓），因为"attach 那一帧丢了"**在真服务端上没法按需复现** ✓：
+  · 假 Server **attach 时不发能力** ⇒ Client客户端 **300ms 补要第 1 次**，假 Server 这才发 ⇒
+    能力收到 ✓，而且**跨过 1.2s / 2.5s 两个窗口都没有第 2 次** ✓（拿到就停 ✓）；
+  · attach 就发能力 ⇒ **一次都不补要** ✓；
+  · 永远不回答 ⇒ 恰好在 300ms / 1.2s / 2.5s 各问一次（**共 3 次**）之后收手 ✓。
+  测试输出（"丢帧"那条是通道 #3 ✓）：
+  `补要能力状态（第 1 次）` → `收到能力：{"type":"input","click":{"available":true,…}}` ✓；
+* 构建 ✓：`:androidApp:assembleDebug` ✓、iOS 模拟器（arm64）✓；
+* `bash scripts/check-all.sh` **34 项全过** ✓（产物新鲜度按 §二十一 的同一理由跳过 ✓）。
+
+**待复核** ✗（iOS 真正跑起来的那一条：Ktor **Darwin** 引擎 ＋ `SharedScreenChannel` 桥 ✓）：
+
+2026-10-25 在本机模拟器上试过 ✓，**三处同时卡住** ✓，如实记下：
+① 宿主**锁屏** ✓（`CGSSessionScreenIsLocked=true` ✓）—— 就算连上也没有帧 ✓；
+② `simctl openurl` 会弹系统「在 AirControl 中打开？」✓，过了这层页面里还有一层
+   「连接「host:port」？」✓，而本机 **Xcode 27 不再带 `Simulator.app`** ✓（改用 `DeviceHub.app` ✓）、
+   也没有 `idb`/`cliclick` 这类点击注入 ✓ ⇒ **两层的按钮都点不到** ✗；
+③ 更深一层：**锁屏时 `screencapture` 只剩黑屏** ✓ ⇒ 连"按钮在哪"都看不见 ✓。
+⇒ 等主机解锁后，在能点击的模拟器/真机上再跑一次 ✓ —— 判据就是上面那两行日志 ✓。
 
 ### 4. 顺带记下的重复
 

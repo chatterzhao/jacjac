@@ -84,6 +84,14 @@ kotlin {
         val androidUnitTest by getting {
             dependencies {
                 implementation(kotlin("test"))
+                // ⭐ **一个真的 WebSocket Server服务端** ✓✓（2026-10-25 加 ✓，只给测试 ✓）——
+                //   为了验 `/screen` 通道的「**补要能力状态**」✓（`ScreenChannelCapabilityRetryTest` ✓）。
+                //   为什么非得有个真 Server ✗：那条逻辑的输入是"**服务端 attach 那一帧丢了**"✓，
+                //   而这在真机上**没法按需复现** ✓（丢了才丢 ✓）⇒ 只能让测试自己造一个
+                //   "**先不发、等它来问再发**"的 Server ✓ —— 那正是丢帧的样子 ✓。
+                //   ⚠️ 版本与 client 对齐（3.2.3 ✓）：两代混用在 JVM 上会抢 ktor-io ✗。
+                implementation("io.ktor:ktor-server-cio:3.2.3")
+                implementation("io.ktor:ktor-server-websockets:3.2.3")
             }
         }
         val androidMain by getting {
