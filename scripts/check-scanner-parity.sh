@@ -109,9 +109,20 @@ echo "── ③ IP 规则：真 IP 两边都要拦"
 mkdir -p "$TMP/ip"
 # ⚠️ 文件名要**像真产物**：发布闸只扫 `*-<版本>.zip/apk/dmg/deb/msi` 那几类。
 # 我第一版写成 `leak.txt` → 根本不在它的扫描范围内 → 得到"发布闸放行"的**假结论**。
-# 用 `.dmg`（走它的原始字节 + IP 那条 fallback 分支）。
-printf '连接 116.169.71.200 试试\n' > "$TMP/ip/AirControl-test-${V}.dmg"
-if ./scripts/check-artifact-safe.sh "$TMP/ip/AirControl-test-${V}.dmg" >"$TMP/i1" 2>&1; then
+#
+# ⚠️⚠️ **载体不能再用 `.dmg`** ✗✓（2026-10-25 改 ✓，用户定的规矩逼出来的 ✓）：
+#   「**苹果系只走 App Store**，Release 里不许出现苹果系」⇒ `publish-public.sh`
+#   现在**按扩展名丢掉所有 `.dmg` / `.pkg`** ✓ ⇒ 产物目录被清空 ⇒ 发布闸
+#   **根本没扫到东西** ⇒ 本项会报"发布闸放行了一个真 IP" ✓（**假红** ✓）。
+#   ⇒ 换成一个**仍会发布**的类型：Linux 的 zip ✓。
+#   用 `ZIP_STORED`（不压缩）打 —— 让那条 IP 在**原始字节**里也看得见 ✓，
+#   这样"扫压缩包内部"和"扫原始字节"两条路都能被真正走到 ✓。
+python3 - "$TMP/ip/AirControl-Server-Linux-x64-${V}.zip" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_STORED) as z:
+    z.writestr("note.txt", "连接 116.169.71.200 试试\n")
+PY
+if ./scripts/check-artifact-safe.sh "$TMP/ip/AirControl-Server-Linux-x64-${V}.zip" >"$TMP/i1" 2>&1; then
     echo "   ❌ 构建期扫描器放行了一个真 IP" >&2; fail=1
 else
     echo "   ✓ 构建期扫描器拦住了"
