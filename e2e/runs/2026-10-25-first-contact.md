@@ -55,3 +55,38 @@
 - 键盘提示行出现/消失会让底部按键行整体移动约 33pt ⇒ 每次点之前重新截图量坐标。
 - 连接表单的四个输入框是原生 `AXTextField`（带 frame）；可以用 value/坐标精确点，
   但**键盘弹出后页面会自动滚动**，点第二个字段前必须重新定位。
+
+---
+
+## 追加：屏幕链路的两条硬证据（同一天 21:30 实测）
+
+### #6 画质三档**全都不生效**（原画实际跑 0.72）— Critical
+- 现象：顶栏写着「画面 8fps · **原画**」，服务端却在 attach 日志里收到 `q=0.6`：
+  ```
+  /screen attach 1470x956 @8fps … 画质=0.72（q=0.6）
+  /screen 1470x956 @8fps 画质0.72：20 帧 / 3.6 秒 …
+  ```
+- 根因（一行）：`app/shared/.../screen/ScreenChannel.kt:202`
+  ```kotlin
+  append("&q=").append(if (quality == "low") "0.5" else "0.6")
+  ```
+  而服务端 `ScreenQuality.of` 只认 `low` / `normal` / `high`，**数字串一律落到 NORMAL=0.72**
+  （`daemon/.../screen/FrameEncoder.kt:118`）。
+  ⇒ 原画 high → 0.6 → 0.72；省流 low → 0.5 → **也是 0.72**；三档在服务端完全一样。
+- 影响：这是"原画也不清晰"的**直接原因之一**（另一个是采集 1x，见 #7）。
+- 归属：**一行客户端 bug**，不是编码器架构；修在 E2E 批次里即可，不必等画质重构。
+
+### #7 macOS 采集按 **1x** 抓（1470×956），不是 Retina 的 2940×1912 — Major
+- 证据：服务端 attach 写的是 `1470x956`，`maxWidth=1920` 根本没被用满。
+- 根因：`daemon/native/macos/aircontrol_capture.m` 用 `gDisplay.width/height`
+  （`SCDisplay` 的单位是**点**），直接当像素设进 `SCStreamConfiguration`。
+  ⇒ 2940×1912 的屏只抓了 1470×956，等于**先砍一半**。
+- 修法（画质阶段做）：用 `CGDisplayPixelsWide/High(gDisplay.displayID)`（或乘
+  `NSScreen.backingScaleFactor`）取像素尺寸，再按 maxWidth 等比缩。
+- 影响：即使 q 修好，原画的天花板也只有 1x；结合客户端缩到 493 宽，字一定糊。
+
+### #8 视图 chip 是**多选**，同时开会互相挤
+- 实测：先点【截图】再点【屏幕】⇒ 两个视图同时存在，上下分栏；屏幕只剩顶部一条
+  （`/tmp/e2e-screen2.png`）。这符合代码注释（"看终端和看屏幕本来就可以同时进行"），
+  但**同时开三个视图时没有最大高度/折叠**，屏幕会被挤成一条横带。
+- 待定：是否要给"多视图同时开"一个上限或提示；先记进目录的 `screen` 区。
