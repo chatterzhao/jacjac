@@ -166,3 +166,53 @@ python3 scripts/e2e-affected.py --all
 | `files/upload` 传上去 | 「传上去」会拉起**系统相册/文件选择器**，无头环境点不了 | 真机选一张图 → 服务端日志出现上传落盘路径与字节数 |
 
 ⚠️ 这三条**没有**被跳过开关掩盖 —— 它们只是**在这个环境里没有可用的操作路径** ✓。
+
+---
+
+## 7. 逐条状态（2026-10-26 复核；证据在 `e2e/runs/2026-10-25-first-contact.md`）
+
+图例：**✓ 实测通过** ／ **◐ 部分**（验到一半，写清缺哪半）／ **✗ 本环境不可自动化**（写明怎么验）。
+
+| 用例 | 状态 | 证据 / 说明 |
+|---|---|---|
+| `connect/deep-link-permanent` | ✓ | 每轮都用；末次 41 轮（8099） |
+| `connect/manual-ip` | ✓ | 36–39 轮反复用（含形状校验） |
+| `connect/manual-string` | ✓ | 37 轮：修好"多行框不回写"+"全角标点"两个 bug 后验通 |
+| `connect/wrong-pin` | ✓ | 27 轮：失败弹窗 + 逐条查 + 恢复 |
+| `connect/unreachable` | ◐ | 26 轮验了"服务端不在"（重连计数/停止重试）；**没验**"地址写错到别的机器" |
+| `connect/approval-timeout` | ✓ | 29–36 轮：60 秒拒 ✓、只请求一次 ✓、无空框 ✓、能恢复 ✓ |
+| `connect/history-reconnect` | ✓ | 27 轮 |
+| `connect/history-delete` | ✓ | 41 轮：两行 → 删除 → 蓝条确认 → 行消失 |
+| `shell/status` | ✓ | 每轮 |
+| `shell/notification-banner` | ✓ | 早期轮次（横幅文案/消失） |
+| `shell/control-panel` | ✓ | 每轮 |
+| `term/basic-typing` | ✗ | 模拟器有硬件键盘时不弹软键盘；`screenTypeDraft` 依赖 textDidChange。真机验：敲字 → 服务端 `<- Key`/PTY 回显 |
+| `term/special-keys` | ✓ | 19 轮：补上 iOS 缺失的 `key` 分支后验通（含修饰键） |
+| `term/session-drawer` | ✓ | 20 轮 |
+| `term/new-session` | ✓ | 20 轮（session-1 出现） |
+| `term/session-switch` | ✓ | 20 轮（work-1 → aircontrol） |
+| `term/server-restart` | ✓ | 26 轮（停服→起回→自动连上） |
+| `term/kill-foreground` | ✗ | 要发 Ctrl-C，而 `C` 只能从软键盘来（同上）。真机验：跑 `sleep 100` → Ctrl-C → 提示符回来 |
+| `screen/open` | ✓ | 15 轮起（2940×1912） |
+| `screen/fit-modes` | ✓ | 13/16 轮（1:1 + 可拖动 + 落点数值） |
+| `screen/quality` | ✓ | 15 轮（原画 4096 / 省流 / 流畅，q 正确） |
+| `screen/touch-click` | ✓ | 8/16 轮（归一化坐标对得上） |
+| `screen/cursor-mode` | ✓ | 22 轮（点落光标处 0.5/0.5 → 拖后 0.89/0.77） |
+| `screen/keyboard` | ✗ | 同 `term/basic-typing`（点屏幕不发键入）。真机验：点远端输入框 → 打字 → 服务端 `打字 N 个字符` |
+| `screen/permission` | ✓ | 采集失败时给的是"去电脑上开屏幕录制" ✓ |
+| `shot/open` | ✓ | 21 轮（修了 `data:` 图片崩溃） |
+| `shot/fullscreen` | ✓ | 21 轮 |
+| `acp/empty` | ✓ | 23 轮 |
+| `acp/live-session` | ✓ | 23/24 轮（真回复 + 错误原样显示） |
+| `acp/approval` | ✗ | 卡在 **OpenCode 免费额度用尽**（agent 直接回 "Free usage limit reached"）⇒ 不会发起工具调用。有额度时按 23 轮记的 4 步验 |
+| `files/list` | ✓ | 早期轮次（列目录/截断提示） |
+| `files/download` | ✓ | 早期轮次（含断线续传提示） |
+| `settings/open` | ✓ | 每轮 |
+| `settings/more` | ✓ | 每轮（检查更新/下载页/连接诊断/安全） |
+| `settings/about` | ✓ | 早期轮次 |
+| `net/offline` | ✓ | 26 轮（原页面保留 + 重连中 + 自动恢复） |
+| `ui/background` | ✓ | 早期轮次 |
+| `ui/rotation` | ✗ | `axe` 无 rotate、无 Simulator.app。真机/带界面的模拟器：转屏 → 截图对比 + `AirScreenSize` 日志 |
+
+**合计**：38 条 —— **32 ✓ / 1 ◐ / 5 ✗（环境或第三方额度）**。
+✗ 的四条**不是"没跑"**：每条都写了"怎么做才算验过"，别用 skip 冒充通过 ✓。
