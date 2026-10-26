@@ -81,7 +81,7 @@ if not cands:
     print("  （没有匹配）")
     sys.exit(1)
 json.dump(cands, open("/tmp/e2e-ocr-cands.json", "w"), ensure_ascii=False)
-'
+' || { echo "❌ 屏幕上没有「${TEXT}」（不退化成旧候选再点一次）" >&2; exit 1; }
 
 [ "$LIST" = 1 ] && exit 0
 

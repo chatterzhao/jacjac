@@ -14,6 +14,7 @@ import com.tencent.kuikly.core.views.compose.Button
 import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.design.Ds
+import dev.aircontrol.app.protocol.CLIENT_VERSION
 import dev.aircontrol.app.view.SafeAreaPadding
 
 
@@ -165,6 +166,35 @@ internal fun ViewContainer<*, *>.aboutSubPage(ctx: ConsoleCtx, pageWidth: Float,
                 text("手机看画面、发指令；真正的活在Server服务端那台机器上跑。")
                 fontSize(11f)
                 color(Ds.Color2.textDim)
+                marginTop(3f)
+            }
+        }
+        // ⚠️ **关于页不能只有一句话** ✗✓（2026-10-26 加 ✓，E2E 截图抓到 ✓）：
+        //   实测打开「关于」只有上面两行介绍，**版本 / 许可 / 隐私 / 仓库地址一个都没有** ✓
+        //   （`/tmp/v-about.png`）—— 而版本号只藏在设置页最底部 ✓。
+        //   ⇒ 补三条**都经得起核对**的：版本（编译期常量 ✓）、仓库（真实地址 ✓）、
+        //     数据去向（产品事实：没有账号/没有云端 ✓）。
+        Text {
+            attr {
+                text("版本 " + CLIENT_VERSION)
+                fontSize(12f)
+                color(Ds.Color2.textDim)
+                marginTop(12f)
+            }
+        }
+        Text {
+            attr {
+                text("源码与发布：github.com/chatterzhao/aircontrol")
+                fontSize(11f)
+                color(Ds.Color2.textFaint)
+                marginTop(3f)
+            }
+        }
+        Text {
+            attr {
+                text("没有账号、没有云端；数据只在你和你的 Server服务端之间。")
+                fontSize(11f)
+                color(Ds.Color2.textFaint)
                 marginTop(3f)
             }
         }

@@ -151,7 +151,9 @@ internal fun ViewContainer<*, *>.fileReadActionRow(ctx: ConsoleCtx) {
                     marginLeft(6f)
                     backgroundColor(Ds.Color2.surface)
                     borderRadius(Ds.Radius.control)
-                    placeholder("那台机器上的路径，例：build.gradle.kts")
+                    // ⚠️ 空 = 工作目录 ✓（服务端 `resolveDir` 对空串就是 cwd ✓）——
+                    //   原来只写"例：build.gradle.kts" ⇒ 用户不知道不填也能列 ✓
+                    placeholder("留空 = 工作目录；例：build.gradle.kts")
                     placeholderColor(Ds.Color2.textFaint)
                     fontSize(Ds.Type.caption)
                     color(Ds.Color2.text)

@@ -25,7 +25,11 @@ internal fun ViewContainer<*, *>.newConnCancelRow(ctx: ConsoleCtx) {
         // 「取消」放在**三个模式的表单之后**。
         // 早先它跟标题写在一起，于是按钮出现在"新增连接"和表单**之间**——
         // 它要取消的东西在它下面，视觉上完全说不通（实测截图发现）。
-    vif({ ctx.newConnOpen }) {
+    // ⚠️⚠️ **必须同时看 `connSectionOpen`** ✗✓（2026-10-26 修 ✓，E2E 截图抓到 ✓）：
+    //   只判 `newConnOpen` 的话，用户把「连接 Server 服务端」卡片**收起**后，
+    //   表单藏起来了、这个「取消」还孤零零留在页面上 ✗（`/tmp/v-settings.png`）——
+    //   它要取消的东西都看不见了，点它只会改一个看不见的状态 ✓。
+    vif({ ctx.newConnOpen && ctx.connSectionOpen }) {
         View {
             // ⚠️ 实测：原来「取消」是**整行宽**，和主按钮一样大 ✗ ⇒ 主次不分 ✓
             // 降级：靠右 + 限宽（够点得到 ≈110dp，但不再跟主按钮抢注意力 ✓）。
