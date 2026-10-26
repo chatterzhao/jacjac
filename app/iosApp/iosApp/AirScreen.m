@@ -97,6 +97,9 @@
         _image = [[UIImageView alloc] init];
         _image.contentMode = UIViewContentModeScaleAspectFit;
         _image.backgroundColor = [UIColor blackColor];
+        // FILL / ORIGINAL 时画面会**超出控件** ⇒ 必须裁 ✓（否则盖到相邻窗格上 ✗）
+        _image.contentMode = UIViewContentModeScaleToFill;
+        self.clipsToBounds = YES;
         [self addSubview:_image];
         // 光标状态机（共有层 ✓，初始在屏幕正中 ✓）。
         // ⚠️ **显式传两个参数** ✓ —— Kotlin 的默认值**不会**给 ObjC 生成无参 init ✗
@@ -186,7 +189,49 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    _image.frame = self.bounds;
+    [self p_layoutImage];
+}
+
+/**
+ * **把画面按 `fit` 放到控件里** ✓✓（2026-10-26 加 ✓，由 E2E 抓到 ✓）。
+ *
+ * ## 修的是什么 ✗
+ *
+ * 「画面」三档（适应 / 铺满 / 原始尺寸）以前**只影响触摸换算**（`ScreenTap` ✓），
+ * **绘制一点没变** ✗ —— `_image.contentMode = ScaleAspectFit` 写死 ✓
+ * ⇒ 用户点「铺满」，**屏幕上什么都不会发生** ✓（E2E：`/tmp/v-quality.png` 前几轮）。
+ *
+ * ## 算式与 `ScreenTap.toFrameNormalized` **必须逐字对应** ✗✓
+ *
+ * 那边是：`scale = min/max/1` ⇒ `dw = frameW * scale`、`left = (viewW - dw)/2 - offX`
+ * （`ScreenTap.kt:183-200` ✓）。这里照抄同一套 ⇒ **画在哪儿，点就落在哪儿** ✓。
+ * ⚠️ 改任何一处都要同步改另一边 ✓，否则"看着在这、点着在那" ✗（本仓已经栽过一次 ✓）。
+ *
+ * ⚠️ FIT/FILL 以外（ORIGINAL）不缩放 ⇒ 画面通常比控件大 ✓ ⇒ 靠 `clipsToBounds` 裁 ✓。
+ */
+- (void)p_layoutImage {
+    if (_screenW <= 0 || _screenH <= 0) {
+        _image.frame = self.bounds;
+        return;
+    }
+    CGFloat vw = self.bounds.size.width;
+    CGFloat vh = self.bounds.size.height;
+    if (vw <= 0 || vh <= 0) return;
+    CGFloat sw = (CGFloat)_screenW;
+    CGFloat sh = (CGFloat)_screenH;
+    CGFloat scale;
+    if (_fit == [SharedScreenFit fill]) {
+        scale = MAX(vw / sw, vh / sh);
+    } else if (_fit == [SharedScreenFit original]) {
+        scale = 1.0;
+    } else {
+        scale = MIN(vw / sw, vh / sh);   // 默认 FIT（与老行为一致 ✓）
+    }
+    CGFloat dw = sw * scale;
+    CGFloat dh = sh * scale;
+    CGFloat left = (vw - dw) / 2.0 - _offX;
+    CGFloat top = (vh - dh) / 2.0 - _offY;
+    _image.frame = CGRectMake(left, top, dw, dh);
 }
 
 #pragma mark - 触摸 → 输入注入（2026-09-30 补 ✓）
@@ -513,10 +558,11 @@ static const CGFloat kAirScreenDragSlop = 10.0;
     //   "某一档静默失效"✗，没有报错 ✓）。
     else if ([propKey isEqualToString:@"fit"]) {
         _fit = [[SharedScreenFit companion] fromWireS:[propValue description]];
+        [self p_layoutImage];
     }
     // ⭐ **画面滚到哪儿了** ✓（只有 ORIGINAL 那一档会非 0 ✓）。
     //   ⚠️ 状态在 Kuikly 那侧 ✓，这里只是"收到就用" ✓（见 `AirScreenAttr.offX` 的注释 ✓）。
-    else if ([propKey isEqualToString:@"offX"]) _offX = [propValue floatValue];
+    else if ([propKey isEqualToString:@"offX"]) { _offX = [propValue floatValue]; [self p_layoutImage]; }
     // ⚠️ **画质三根杠杆** ✗✓（2026-10-01 补 ✓ —— 以前**一个都没接** ✓，
     //   建通道时写死 1280/5/normal ⇒ **三档在 iOS 上从来没生效过** ✓）。
     //   ⚠️ 取值**只许由共有层的 `ScreenQualityLevel.levers()` 产出** ✓，
@@ -524,7 +570,7 @@ static const CGFloat kAirScreenDragSlop = 10.0;
     else if ([propKey isEqualToString:@"maxWidth"]) _maxWidth = [propValue intValue];
     else if ([propKey isEqualToString:@"maxFps"])   _maxFps = [propValue intValue];
     else if ([propKey isEqualToString:@"quality"])  _quality = [propValue description];
-    else if ([propKey isEqualToString:@"offY"]) _offY = [propValue floatValue];
+    else if ([propKey isEqualToString:@"offY"]) { _offY = [propValue floatValue]; [self p_layoutImage]; }
     else return;
     [self p_maybeConnect];
 }
@@ -790,6 +836,7 @@ static const CGFloat kAirScreenDragSlop = 10.0;
         if (out) {
             self->_image.image = [UIImage imageWithCGImage:out];
             CGImageRelease(out);
+            [self p_layoutImage];
         }
         self->_frameCount++;
         // ⚠️⚠️ **必须把"第一帧到了"这件事报回 Kuikly** ✗✓（2026-09-30 补，这是屏幕一片黑的真因 ✓✓）

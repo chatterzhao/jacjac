@@ -322,3 +322,31 @@ App：已存到「…/Documents/AGENTS.md」（11613 字节）
 
 ⇒ **产品侧留了一条保护**：`发送` 在"草稿为空且没有图片"时**什么都不做、也不清空输入框**
 （原来会把用户正在拼的字一起抹掉 ✗，看起来像"发出去了但丢了" ✓）。
+
+---
+
+## 第九轮：画面三档终于**画出来了**（iOS）
+
+### 修的是什么
+「画面」三档以前**只影响触摸换算**（`ScreenTap`），绘制写死 `ScaleAspectFit`
+⇒ 点「铺满屏幕」屏幕上什么都不会发生 ✗（本目录第一轮就记了这条）。
+
+`AirScreen.m` 新增 `p_layoutImage`：按 `ScreenTap.toFrameNormalized` **同一套算式**布局
+（`scale = min/max/1`、`dw = sw*scale`、`left = (vw-dw)/2 - offX`），
+并在**新帧 / fit 变化 / offX/offY 变化 / layoutSubviews** 时重算；
+容器 `clipsToBounds = YES` 裁掉超出部分。
+
+### 实测
+- **FIT**：整张桌面都在（菜单栏 + Dock + 窗口）✓
+- **ORIGINAL**：明显放大（1pt/px；Retina 上等于 3×）—— 只看得见窗口一部分 ✓
+  （`/tmp/r9-panel.png` 对比 `/tmp/r9-original.png`）
+- **FILL**：算式与触摸一致；本机这块窗格的长宽比刚好和画面接近 ⇒ 肉眼看和 FIT 差不多 ✓
+  （要看清裁切得切到「上下」布局或换窗口比例）
+
+⚠️ 记一条语义待定：ORIGINAL 现在是 **1 画面像素 = 1 point**（Retina 上 3×），
+与 `ScreenTap` 的 `scale = 1` 一致 ✓；若真想要「1 像素 = 1 屏幕像素」，
+得给 `ScreenTap` 加一个 density 参数（两端一起改）—— 放到最后的画质/渲染阶段做 ✓。
+
+### 工具：OCR 会卡死
+`e2e-tap-text.sh` 的 Vision OCR 在复杂画面（整张桌面）上**两次卡住不返回** ✗。
+已加 **20 秒硬超时**（`perl alarm`）：超时就报"这次不点"，不再把整轮 E2E 挂死 ✓。

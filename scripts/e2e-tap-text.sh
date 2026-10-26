@@ -55,7 +55,14 @@ SHOT="$(mktemp -t e2e-ocr).png"   # macOS 的 mktemp 不接受后缀紧跟在 X 
 xcrun simctl io "$UDID" screenshot "$SHOT" >/dev/null 2>&1 || { echo "❌ 截图失败（模拟器没启动？）" >&2; exit 2; }
 
 # 候选：精确 > 包含 > 去空格包含（OCR 常在中文两边补空格）
-"$BIN" "$SHOT" | TEXT="$TEXT" python3 -c '
+# ⚠️ OCR（Vision）偶尔会**卡住不返回**（实测两次：截到复杂画面时 ✓）——
+#   加 20 秒硬超时，宁可报"这次没识别出来"，也别把整轮 E2E 挂死 ✗。
+OCR_OUT="$(mktemp -t e2e-ocr-out)"
+perl -e 'alarm 20; exec @ARGV' "$BIN" "$SHOT" > "$OCR_OUT" 2>/dev/null || {
+    echo "❌ OCR 超时/失败（20s）—— 这次不点，重试一次或换张截图" >&2
+    rm -f "$OCR_OUT"; exit 2
+}
+cat "$OCR_OUT" | TEXT="$TEXT" python3 -c '
 import os, sys, json
 want = os.environ["TEXT"].strip()
 rows = []
