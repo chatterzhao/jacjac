@@ -660,3 +660,35 @@ subscribe to OpenCode Go to keep going: https://opencode.ai/go
 
 （顺带又验了一遍 `acp/live-session`：发送 → 事件流里出现 agent 的回复/错误 ✓，
 错误也**原样显示**在转录里，没有被吞掉 ✓。）
+
+---
+
+## 第二十五轮：ACP 的报错串进了【设备卡】，把「控制 / +」挤出屏幕
+
+### 现场
+抽屉里的设备卡变成：
+```
+● 192.168.43.199   Internal error: Free usage limit reached. Free models work in OpenCode …
+```
+⇒ 几十字的长文本把这张卡撑满 ✗ ⇒ **右侧的「控制」和「+」被挤出屏幕、点不到** ✗
+（`+` 是"加一台设备"的唯一入口，被挤掉等于**连接类功能全被堵住** ✓）。
+
+### 根因
+`deviceRow` 在**已连接**时显示的是 `device.status` —— 而 `status` 是"**最后一条消息**"的槽位 ▼
+ACP 的错误一写进去，连接状态就被它顶掉了 ✗（连接状态本应是固定的一句话 ✓）。
+
+### 修法
+已连接时固定显示「**已连接**」✓；未连上仍走 `friendlyConnectErrorShort(status)` ✓。
+
+### 实测（截图）
+```
+● 192.168.43.199  已连接   [控制] [+]
+```
+「控制」「+」都回来了 ✓，卡片不再被长文本撑爆 ✓。
+
+### 尚未实测的清单项（下一轮）
+`connect/manual-string`、`connect/wrong-pin`、`connect/unreachable`、
+`connect/approval-timeout`、`connect/history-reconnect`、`connect/history-delete`、
+`term/kill-foreground`。
+（表单要打 IP/端口，而**中文输入法会把 `.` 变成 `。`** ✗ —— 得先解决输入法，或改用连接串/历史。
+这一轮先把卡片的坑填了 ✓。）

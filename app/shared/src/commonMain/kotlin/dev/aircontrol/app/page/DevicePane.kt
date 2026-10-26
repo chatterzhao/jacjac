@@ -227,8 +227,14 @@ internal fun ViewContainer<*, *>.deviceRow(device: DeviceSession, ctx: ConsoleCt
         //   而且它是唯一带地址/端口那句话 ✓ —— 翻了反而丢信息 ✗）。
         Text {
             attr {
+                // ⚠️⚠️ **已连接时不要再显示 `device.status`** ✗✓（2026-10-26 修 ✓，E2E 抓到 ✓）：
+                //   `status` 是"最后一条消息"的槽位 ✓ —— ACP 一条
+                //   `Internal error: Free usage limit reached …` 写进去以后 ✓，
+                //   抽屉里的设备卡就被这段**几十字的长文本**撑满 ✗ ⇒
+                //   **右侧的「控制」「+」被挤出屏幕、点不到** ✗（实测截图 ✓）。
+                //   连接状态就该是固定的一句话 ✓；具体原因在未连上时才需要 ✓。
                 text(
-                    if (device.state == SessionState.READY) device.status
+                    if (device.state == SessionState.READY) "已连接"
                     else friendlyConnectErrorShort(device.status),
                 )
                 fontSize(10f)
