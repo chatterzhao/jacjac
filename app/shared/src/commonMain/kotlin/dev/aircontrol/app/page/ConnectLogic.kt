@@ -55,6 +55,12 @@ internal fun ConsoleCtx.connect() {
             return
         }
     }
+    // ⚠️⚠️ **地址/端口的形状也要先校验** ✗✓（2026-10-26 加 ✓，E2E 实测 ✓）：
+    //   实测焦点跑偏时 `192.16848099246835` 被原样拿去连 ✗，用户只看到一句
+    //   "连不上。检查地址和端口对不对" —— 根本想不到是自己多打了一位 ✓。
+    //   照指纹那条的规矩：形状不对就当场说清、**连都不连** ✓。
+    connectHostShapeError(h)?.let { status = it; return }
+    connectPortShapeError(portText)?.let { status = it; return }
     // 指纹形状**先校验再连**：形状不对的话，连上去只会得到一个 TLS 错误，
     // 而那类错误看起来跟"网络不通"一模一样 —— 不如在这里就说清。
     val fp = fpText.trim().replace(" ", "").uppercase()
