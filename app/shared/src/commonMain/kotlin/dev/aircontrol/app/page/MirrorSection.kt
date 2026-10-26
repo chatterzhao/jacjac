@@ -204,6 +204,11 @@ internal fun ConsoleCtx.mirror() {
         // 根因：我把"服务端还在不在"那条判据**只加在了弹窗那一份** ✗ ——
         // 这一行读的还是原来的 `device.awaitingApprovalHint` ✗。
         // ⇒ **同一个坑第四遍** ✓（换判据时漏改引用点 ✓）：这次两处一起改 ✓。
+        // ⚠️⚠️ 这一轮审批**已经没戏了** ⇒ 顶栏要说"没人点"，别再说"断线了" ✗✓（2026-10-26 ✓）
+        //   实测：停掉重试之后 state 变 CLOSED、hint 还在 ⇒ 撞到下面那一支
+        //   ⇒ 顶栏写「Server服务端断线了」✗，而服务端明明还在、只是没人点同意 ✗。
+        approvalExpired(connectApprovalHint, connectApprovalFirstUntil, nowMillis()) ->
+            "连接没成：审批没人点（超时）。去电脑上看那个框，再按「重新连接」。"
         device.awaitingApprovalHint.isNotEmpty() &&
             (device.state == SessionState.CONNECTING || device.state == SessionState.READY) ->
             device.awaitingApprovalHint
