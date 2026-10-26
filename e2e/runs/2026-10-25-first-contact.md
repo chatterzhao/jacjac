@@ -449,3 +449,31 @@ CGDisplayBounds                                      → (0,0,1470,956)
 - 同一档下点按仍按 `off` 换算 ✓（算式与触摸共用 `offX/offY`）。
 
 ⚠️ **Android 还没跟上**（同一套语义 + 拖动）：下一轮补，判据一样"1 像素=1 屏幕像素、可拖"。
+
+---
+
+## 第十四轮：Android 对齐 —— 画面三档的绘制走**共有几何**
+
+### 事实澄清
+Android 的 **拖动本来就有**（`TouchGesture` 的 ORIGINAL 平移 + `onPan` 回调）✓，
+缺的只是**绘制**：`onDraw` 写死"等比铺满、留黑边" ⇒ 三档点了没反应 ✗（和 iOS 同一个病）。
+
+### 修法
+1. 新增共有纯函数 `view/ScreenLayout.kt`：
+   ```
+   scale = FIT ? min : FILL ? max : 1（ORIGINAL）
+   dw = fw*scale; left = (vw-dw)/2 - offX
+   ```
+   与 `ScreenTap.toFrameNormalized` **同一套算式** ✓；5 条单测（适应留白 / 铺满为负 /
+   原始 1:1 / 拖动偏移 / 非法尺寸）✓。
+2. Android `onDraw` 改调 `screenLayout(...)`，把 `screenFit` / `screenOffX` / `screenOffY`
+   真正用上 ✓；尺寸日志顺手加上 `fit=` 与 `off=`，以后排查"画多大"更直接 ✓。
+
+### 验证程度（**说清没验到的**）
+- 共有数学：**单测过** ✓；
+- Android 编译：`:androidApp:compileDebugKotlin` **过** ✓；
+- **Android 真机/模拟器上的视觉**：本机没有可用设备（`adb devices` 空）⇒ **没验** ✗ ——
+  只验到"编译 + 与 iOS 同一套数学"，必须在一台 Android 上再截一次图才算完 ✓。
+
+⚠️ iOS 那边仍是自己的 ObjC 实现（已截图验过）；两边算式一致，
+下一步可以让 iOS 也调共有 `screenLayout`，彻底消灭第二份实现。

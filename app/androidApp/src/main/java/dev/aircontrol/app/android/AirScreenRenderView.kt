@@ -758,15 +758,23 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
         super.onDraw(canvas)
         val bitmap = canvasBitmap ?: return
         if (bitmap.width <= 0 || bitmap.height <= 0) return
-        // 等比铺满，留黑边——不拉伸变形，看清楚比填满重要
-        //
-        val scale = minOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
-        val dw = bitmap.width * scale
-        val dh = bitmap.height * scale
-        val left = (width - dw) / 2f
-        val top = (height - dh) / 2f
+        // ⚠️⚠️ **画面三档必须真的画出来** ✗✓（2026-10-26 修 ✓）：
+        //   这里原来写死"等比铺满、留黑边" ✗ ⇒ 用户点「铺满屏幕 / 原始尺寸」，
+        //   屏幕上**一动不动** ✓（iOS 那边同一轮修好 ✓，见 e2e/runs 第十三轮）。
+        //   算式抽进了共有层 `screenLayout` ✓ —— 和 `ScreenTap`（点按换算）**同一套** ✓，
+        //   画在哪儿、点就落在哪儿 ✓。
+        val l = dev.aircontrol.app.view.screenLayout(
+            viewW = width.toFloat(),
+            viewH = height.toFloat(),
+            frameW = bitmap.width.toFloat(),
+            frameH = bitmap.height.toFloat(),
+            fit = screenFit,
+            offX = screenOffX,
+            offY = screenOffY,
+        )
+        if (l.width <= 0f || l.height <= 0f) return
         srcRect.set(0, 0, bitmap.width, bitmap.height)
-        dstRect.set(left, top, left + dw, top + dh)
+        dstRect.set(l.left, l.top, l.left + l.width, l.top + l.height)
         // ── 画面到底画了多大：只在尺寸/旋转变化时打一行 ──
         //
         // 为什么要有这行：想量"画面到底画了多大"时，**从截图里量不准** ——
@@ -787,8 +795,8 @@ class AirScreenRenderView(context: Context) : View(context), IKuiklyRenderViewEx
             android.util.Log.d(
                 "AirScreenSize",
                 "pane=${width}x${height} 图=${bitmap.width}x${bitmap.height} " +
-                    "画出=${dw.toInt()}x${dh.toInt()} " +
-                    "占面板面积=${"%.0f".format(dw * dh * 100f / (width * height))}%",
+                    "画出=${l.width.toInt()}x${l.height.toInt()} fit=$screenFit off=(${screenOffX},${screenOffY}) " +
+                    "占面板面积=${"%.0f".format(l.width * l.height * 100f / (width * height))}%",
             )
         }
         canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
