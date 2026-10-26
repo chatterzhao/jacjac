@@ -1175,3 +1175,36 @@ iOS 报的是 `NSURLErrorDomain Code=-1004 "Could not connect to the server."` �
 连接失败：那台机器应答了，但「这个端口上没有程序在听」。   ✓
 ```
 ⇒ `connect/unreachable` 从 ◐ 变 **✓**（状态表已更新：33 ✓ / 0 ◐ / 5 ✗）。
+
+---
+
+## 第五十一轮：安卓模拟器接上了 —— `term/basic-typing` 在安卓上通过 ✓
+
+### 环境（用户提示"电脑里应该有安卓"）
+- SDK：`/opt/homebrew/share/android-commandlinetools`（含 `emulator` / `platform-tools` ✓）；
+- AVD：`aircontrol`、`aircontrol36` ✓；
+- 起法：`emulator -avd aircontrol -no-window -no-audio -gpu swiftshader_indirect -no-snapshot`
+  → `emulator-5554`，1080×2400 ✓；
+- 装包：`app/androidApp/build/outputs/apk/debug/androidApp-debug.apk` ✓；
+- 截图：`adb exec-out screencap -p` ✓；坐标要按 **1080 宽**算（截图预览是 838 宽，比例 1.289 ✓）。
+
+### 连上了 ✓
+填 IP 表单（`adb shell input tap` + `input text`，点号没问题 ✓）→
+第一次 PIN 填错 ⇒ 弹出**说得很准**的「连接码不对 / 网络是通的、Server服务端也在 —— 它只是不认这个码」✓
+→ 换成 `connect.txt` 里当前的码 → **已连接** ✓（服务端日志有同意记录 ✓）。
+
+### `term/basic-typing` **通过** ✓（iOS 上做不了的那条）
+```
+zhaoyu@Mac AirControl % echo hello-from-android
+hello-from-android
+zhaoyu@Mac AirControl % 
+```
+软键盘输入 → PTY 回显 → 命令执行 → 输出回到手机 ✓（截图 `/tmp/and18.png` ✓）。
+
+### 顺带挖到两个真问题
+1. **CTRL 粘滞键对"软键盘打出来的字"无效** ✗：点亮 CTRL 再用软键盘敲 `c`，
+   终端收到的是**普通字母 c**（实测 `sleep 100` 那行后面多出一个 `c` ✓，进程照跑 ✓）。
+   ⇒ Ctrl+字母在**两端都打不出来**（iOS 没软键盘输入、安卓有但不带修饰键 ✓）。
+2. 试过加一个「C-C」键（按下即 `setModifier("ctrl")` → `sendKey("c")` → 复原）：
+   实测点了**没反应** ✗ —— 很可能是修饰键与按键两条消息的**到达顺序**问题 ✓（先发的键被当成普通 c ✗）。
+   ⇒ **未验证的行为改动已撤回** ✓（`git checkout` 两个文件 ✓），只留这条记录 ✓。

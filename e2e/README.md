@@ -186,13 +186,13 @@ python3 scripts/e2e-affected.py --all
 | `shell/status` | ✓ | 每轮 |
 | `shell/notification-banner` | ✓ | 早期轮次（横幅文案/消失） |
 | `shell/control-panel` | ✓ | 每轮 |
-| `term/basic-typing` | ✗ | 模拟器有硬件键盘时不弹软键盘；`screenTypeDraft` 依赖 textDidChange。真机验：敲字 → 服务端 `<- Key`/PTY 回显 |
+| `term/basic-typing` | ✓ | **安卓模拟器实测通过**（`adb shell input text` → PTY 回显 → 命令执行 ✓）；iOS 模拟器仍做不了（硬件键盘不弹软键盘 ✗） |
 | `term/special-keys` | ✓ | 19 轮：补上 iOS 缺失的 `key` 分支后验通（含修饰键） |
 | `term/session-drawer` | ✓ | 20 轮 |
 | `term/new-session` | ✓ | 20 轮（session-1 出现） |
 | `term/session-switch` | ✓ | 20 轮（work-1 → aircontrol） |
 | `term/server-restart` | ✓ | 26 轮（停服→起回→自动连上） |
-| `term/kill-foreground` | ✗ | 要发 Ctrl-C，而 `C` 只能从软键盘来（同上）。真机验：跑 `sleep 100` → Ctrl-C → 提示符回来 |
+| `term/kill-foreground` | ✗ | 要发 `\x03`。安卓实测：**CTRL 粘滞键对软键盘打出来的字无效**（点亮 CTRL 敲 `c` 得到普通 `c` ✗）；试过加一键 C-C 键，点了没反应（疑似修饰键/按键两条消息的顺序问题）⇒ 已撤回。真机验：跑 `sleep 100` → 按 Ctrl-C → 提示符回来 |
 | `screen/open` | ✓ | 15 轮起（2940×1912） |
 | `screen/fit-modes` | ✓ | 13/16 轮（1:1 + 可拖动 + 落点数值） |
 | `screen/quality` | ✓ | 15 轮（原画 4096 / 省流 / 流畅，q 正确） |
@@ -216,3 +216,23 @@ python3 scripts/e2e-affected.py --all
 
 **合计**：38 条 —— **33 ✓ / 0 ◐ / 5 ✗（环境或第三方额度）**。
 ✗ 的四条**不是"没跑"**：每条都写了"怎么做才算验过"，别用 skip 冒充通过 ✓。
+
+---
+
+## 8. 安卓模拟器怎么跑（2026-10-26 打通）
+
+```bash
+SDK=/opt/homebrew/share/android-commandlinetools
+export PATH="$SDK/platform-tools:$SDK/emulator:$PATH"
+$SDK/emulator/emulator -avd aircontrol -no-window -no-audio -gpu swiftshader_indirect -no-snapshot &
+adb wait-for-device; adb shell getprop sys.boot_completed     # 1 = 起来了
+(cd app && ANDROID_HOME=$SDK JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
+   ./gradlew :androidApp:assembleDebug)
+adb install -r app/androidApp/build/outputs/apk/debug/androidApp-debug.apk
+adb exec-out screencap -p > /tmp/and.png                     # 截图
+adb shell input tap X Y; adb shell input text "echo%shello"   # 空格要写 %s ✓
+```
+
+⚠️ **坐标按 1080 宽算**：截图预览宽度是 838 ⇒ `设备 = 预览 × 1.289` ✓（算错就点空 ✓）。
+⚠️ 软键盘起来后表单会**上移**，先把 IME 收掉（点表单标题/键盘的收起键）再点底部按钮 ✓；
+用 `input keyevent 4`（BACK）**会把应用关掉** ✗（不是收键盘 ✓）。
