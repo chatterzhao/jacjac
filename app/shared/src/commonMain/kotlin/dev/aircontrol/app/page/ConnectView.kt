@@ -45,11 +45,23 @@ private val TRANSIENT_CONNECT_FAULTS = setOf(
     ConnectFault.TOO_MANY_TRIES,
 )
 
+/** "没人点同意"的宽限（毫秒）：服务端到点会自己拒，这边再等这么一下。 */
+internal const val APPROVAL_GRACE_MS: Long = 2_000L
+
+/**
+ * **这一轮"等同意"是不是已经没戏了** ✓✓（2026-10-26 ✓）。
+ * ⚠️ 必须用**第一次**的截止时刻 —— 最新那条会被重试刷新（实测 55→47→31 一直重置 ✗）。
+ */
+internal fun approvalExpired(awaitingHint: String, firstUntilMs: Long, nowMs: Long): Boolean =
+    awaitingHint.isNotEmpty() && firstUntilMs > 0 && nowMs > firstUntilMs + APPROVAL_GRACE_MS
+
 internal fun connectView(
     phase: ConnectPhase,
     sessionState: SessionState?,
     awaitingHint: String,
     awaitingUntilMs: Long,
+    /** 这一轮**第一次**的截止时刻（判"没戏了"用；旧调用方不传 ⇒ 不判）。 */
+    awaitingFirstUntilMs: Long = 0L,
     /**
      * 服务端**断线了**吗 ✓✓（2026-10-05 加 ✓，**用户点名** ✓✓）。
      *
@@ -131,6 +143,16 @@ internal fun connectView(
             "电脑上那个 Server服务端应用还在跑吗？（窗口还开着吗？）",
             "它要是没在跑，重新启动它，然后按「重新连接」。",
         ),
+        secondsLeft = 0,
+    )
+
+    // 这一轮审批没戏了 ⇒ 收起（外层 vif 靠 `approvalOverlaySuppressed` 整块不画 ✓，
+    // 只换内容会留一个空框 ✗ —— 实测拍到了）。
+    approvalExpired(awaitingHint, awaitingFirstUntilMs, nowMs) -> ConnectView(
+        kind = ConnectView.Kind.HIDDEN,
+        title = "",
+        detail = "",
+        steps = emptyList(),
         secondsLeft = 0,
     )
 
@@ -287,6 +309,7 @@ internal fun ConsoleCtx.currentConnectView(
         sessionState = dev?.state,
         awaitingHint = awaiting?.first.orEmpty(),
         awaitingUntilMs = awaiting?.second ?: 0L,
+        awaitingFirstUntilMs = connectApprovalFirstUntil,
         serverDropped = serverDropped,
         sessionActive = sessionActive,
         diagnosis = connectDiagnosis,

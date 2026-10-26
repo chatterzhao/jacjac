@@ -614,6 +614,11 @@ internal fun ConsoleCtx.mirror() {
         val waiting = cand
         connectApprovalHint = waiting?.awaitingApprovalHint.orEmpty()
         connectApprovalUntil = waiting?.awaitingApprovalUntil ?: 0L
+        connectApprovalFirstUntil = waiting?.approvalFirstUntil ?: 0L
+        // 新的一轮审批（或没有审批了）⇒ 撤掉"收起"标志 ✓
+        if (connectApprovalHint.isEmpty() || connectApprovalFirstUntil == 0L) {
+            approvalOverlaySuppressed = false
+        }
         // 倒计时得有人**每秒踢一下**才会跳 —— 页面本来没有周期性 tick，
         // 只靠 changed() 的话秒数会在那儿冻着（用户实测报的"秒数不正常跳"）。
         // 自己续自己：在等的时候每秒叫一次 changed()，不等了就自然停。
@@ -674,6 +679,31 @@ internal fun ConsoleCtx.mirror() {
                     sessionActive = busy != null,
                 )
             }
+        }
+    }
+    // ⚠️⚠️ **这一轮审批没戏了 ⇒ 整块收起 + 只停一次重试** ✓✓（2026-10-26 ✓，E2E 实测 ✓）
+    //
+    // 实测：不停的话请求数一路 +2 以上（电脑前每 60 秒被弹一次框 ✗）；
+    // 停一次之后请求只 +1 ✓。而**只把内容换成失败页会留一个空框** ✗（原生视图层的底色还在 ✓）
+    // ⇒ 这里同时把 `approvalOverlaySuppressed` 立起来，让外层 `vif` **整块**不画 ✓。
+    run {
+        val firstUntil = connectApprovalFirstUntil
+        if (approvalExpired(connectApprovalHint, firstUntil, nowMillis())) {
+            if (approvalStopMark != firstUntil) {
+                approvalStopMark = firstUntil
+                approvalOverlaySuppressed = true
+                val target = AirClient.devices.firstOrNull {
+                    connectTarget.isNotBlank() && connectTarget == "${it.device.host}:${it.device.port}"
+                } ?: AirClient.devices.firstOrNull()
+                if (target != null) {
+                    println("[connect] 这一轮审批没戏了 ⇒ 收起浮层 + 停一次重试（${target.device.host}:${target.device.port}）")
+                    AirClient.stopRetrying(target.device.id)
+                    status = "连接没成：审批没人点（超时）。" +
+                        "去电脑上看那个「有设备想接进来」的框（还在就点同意），再按「重新连接」。"
+                }
+            }
+        } else if (approvalStopMark != 0L) {
+            approvalStopMark = 0L
         }
     }
     compatNote = compatOf(device.capabilities)

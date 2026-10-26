@@ -115,6 +115,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                 //   而**不能**拿Client客户端的 `READY` 当判据 ✗✓ —— 那是"发了 Hello 且宽限期内没收到 E_AUTH" ✓，
                 //   Server服务端对正确的码是**静默**的 ✗ ⇒ 它**在还等人点同意的时候就已经 READY 了** ✓。
                 awaitingApprovalHint = ""
+                approvalFirstUntil = 0L
                 // ⚠️⚠️ **认证错误也要在这里翻篇** ✗✓（2026-10-23 实测 ✓）
                 //
                 // 现场：连接码第一次配对时，Client客户端开了**两条** WS（重复 addDevice /
@@ -214,6 +215,8 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 屏幕流状态那行字（心跳带回来；空 = 没在看屏幕 ✓）。 */
     /** ⚠️ **"在等 Server服务端点同意"** ✓（空 = 没在等 ✓）；配对成功或失败都要清掉 ✓。 */
     var awaitingApprovalHint: String = ""
+    /** 这一轮"等同意"**第一次**的截止时刻（重试刷新不影响它；判"没戏了"用）。 */
+    var approvalFirstUntil: Long = 0L
     /** 等到的截止时刻（毫秒 ✓）—— 过了它就不再提示 ✓（Server服务端那边已经自动拒绝了 ✓）。 */
     var awaitingApprovalUntil: Long = 0L
 
@@ -413,6 +416,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         session.onAwaitingApproval = onPage1 { msg ->
             awaitingApprovalHint = msg.hint
             awaitingApprovalUntil = msg.deadlineMs
+            if (approvalFirstUntil == 0L) approvalFirstUntil = msg.deadlineMs
             // ⚠️⚠️ **必须 `changed()`** ✗✓（2026-10-05 真机走查抓出来的 ✓✓）
             //
             // 症状 ✓：手机点「连接并保存」之后，服务端那边**确实**在等同意 ✓

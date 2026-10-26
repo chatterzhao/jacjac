@@ -275,4 +275,24 @@ class ConnectViewTest {
         assertTrue(v.title.contains("连接码"), "码不对不能被'正在重连'盖住：${v.title}")
     }
 
+    @Test
+    fun `判到期用第一次的截止时刻，重试刷新不影响`() {
+        val first = 1_000_000L
+        assertFalse(approvalExpired("等", first, first + 1_000), "宽限内不算")
+        assertTrue(approvalExpired("等", first, first + APPROVAL_GRACE_MS + 1), "过了宽限就算")
+        val v = connectView(
+            phase = ConnectPhase.IDLE,
+            sessionState = SessionState.CONNECTING,
+            awaitingHint = "在等你点同意",
+            awaitingUntilMs = first + 60_000L,   // 最新那条还没到
+            awaitingFirstUntilMs = first,        // 这一轮早该结束了
+            serverDropped = false,
+            sessionActive = true,
+            diagnosis = diagnoseConnect("", "h", "18087"),
+            target = "h:18087",
+            nowMs = first + APPROVAL_GRACE_MS + 5_000,
+        )
+        assertEquals(ConnectView.Kind.HIDDEN, v.kind, "收起，交给外层整块不画")
+    }
+
 }
