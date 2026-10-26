@@ -1692,7 +1692,7 @@ internal class ConsoleCtx(
     var connectApprovalUntil by observable(0L)
     /** 这一轮"等同意"第一次的截止时刻（重试刷新不影响它）。 */
     var connectApprovalFirstUntil by observable(0L)
-    /** 审批没戏之后**整块**收起连接浮层（不是只换内容 —— 只换内容会留一个空框）。 */
+    /** 审批没戏之后整块收起连接浮层（不是只换内容 —— 只换内容会留一个空框）。 */
     var approvalOverlaySuppressed by observable(false)
     /** 停一次重试的去重记号（存第一次截止时刻；`0` = 没记过）。 */
     var approvalStopMark: Long = 0L

@@ -60,7 +60,7 @@ internal fun connectView(
     sessionState: SessionState?,
     awaitingHint: String,
     awaitingUntilMs: Long,
-    /** 这一轮**第一次**的截止时刻（判"没戏了"用；旧调用方不传 ⇒ 不判）。 */
+    /** 这一轮「第一次」的截止时刻（判"没戏了"用；旧调用方不传 ⇒ 不判）。 */
     awaitingFirstUntilMs: Long = 0L,
     /**
      * 服务端**断线了**吗 ✓✓（2026-10-05 加 ✓，**用户点名** ✓✓）。

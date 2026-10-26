@@ -215,7 +215,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     /** 屏幕流状态那行字（心跳带回来；空 = 没在看屏幕 ✓）。 */
     /** ⚠️ **"在等 Server服务端点同意"** ✓（空 = 没在等 ✓）；配对成功或失败都要清掉 ✓。 */
     var awaitingApprovalHint: String = ""
-    /** 这一轮"等同意"**第一次**的截止时刻（重试刷新不影响它；判"没戏了"用）。 */
+    /** 这一轮「等同意」第一次的截止时刻（重试刷新不影响它；判「没戏了」用）。 */
     var approvalFirstUntil: Long = 0L
     /** 等到的截止时刻（毫秒 ✓）—— 过了它就不再提示 ✓（Server服务端那边已经自动拒绝了 ✓）。 */
     var awaitingApprovalUntil: Long = 0L
