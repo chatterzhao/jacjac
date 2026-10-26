@@ -233,6 +233,11 @@ step "没有裸的对话框（全走 Dialogs 那道闸）" ./scripts/check-no-ra
 step "用户可见文案没有内部记号（✓/✗/**、裸术语）" ./scripts/check-ui-copy.sh
 # App Store Guideline 2.1：商店描述/App 内帮助不许出现 VPN / Tailscale / 100.x。
 step "App Store 文案不含 VPN 产品名（Guideline 2.1）" ./scripts/check-appstore-vpn-copy.sh
+# 苹果系只走 App Store（用户 2026-10-25 定）：公开仓 / install.sh / 文档里
+# **不许出现苹果包的下载指引** —— 发布脚本会把 macOS 产物丢掉，但"去哪儿下"是**另一条路**：
+# 实测当时 install.sh 与两份文档都还在教人去 Release 下 `aircontrol-daemon-macos-*`，
+# 而那些文件**永远不会存在** ⇒ 用户只会看到"两个源都下载失败"。
+step "公开仓没有苹果系下载指引（只指向 App Store）" ./scripts/check-public-apple-policy.sh
 #   而两次都有人把新 step **插进了那两行之间** ✗ ⇒
 #   `step` 拿到**空命令**（必红）✓，而 `./scripts/check-repo-hygiene.sh` 反倒成了
 #   **下一项的参数** ✗✓（实测就是这样 ✓）。
