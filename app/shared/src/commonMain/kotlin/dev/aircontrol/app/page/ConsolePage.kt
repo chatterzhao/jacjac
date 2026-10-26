@@ -695,6 +695,14 @@ internal class ConsoleCtx(
      */
     var notifyAllowed by observable(true)
 
+    /**
+     * 通知状态**问到了没有** ✓（2026-10-25 加 ✓ —— 见 `isNotifyStateKnown`）。
+     *
+     * ⚠️ 默认 `false`：在真的查过之前，**不允许界面说"通知被关了"** ✗。
+     * iOS 第一次查询只能答 false（异步），原来据此画横幅 ⇒ 每次启动都假报 5 秒 ✗。
+     */
+    var notifyKnown by observable(false)
+
     /** 用户按过「知道了」就不再念叨（本次运行内有效）。 */
     var notifyHintDismissed by observable(false)
 

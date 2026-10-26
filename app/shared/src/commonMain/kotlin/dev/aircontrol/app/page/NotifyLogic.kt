@@ -13,6 +13,7 @@ package dev.aircontrol.app.page
 
 import com.tencent.kuikly.core.timer.setTimeout
 import dev.aircontrol.app.notify.isNotifyAllowed
+import dev.aircontrol.app.notify.isNotifyStateKnown
 
 
 internal fun ConsoleCtx.toast(msg: String) {
@@ -51,6 +52,8 @@ internal fun ConsoleCtx.fadeNotice(
 internal fun ConsoleCtx.pollNotifyState() {
     setTimeout(pagerId, NOTIFY_POLL_MS) {
         if (!alive) return@setTimeout
+        val known = isNotifyStateKnown()
+        if (known != notifyKnown) notifyKnown = known
         val now = isNotifyAllowed()
         if (now != notifyAllowed) {
             notifyAllowed = now

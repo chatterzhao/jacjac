@@ -195,15 +195,13 @@ class ScreenChannel(
             val http = HttpClient { install(WebSockets) }
             var asker: Job? = null
             try {
-                val url = buildString {
-                    append("ws://").append(host).append(':').append(port)
-                    append("/screen?caps=jpeg&maxWidth=").append(maxWidth)
-                    append("&maxFps=").append(maxFps)
-                    append("&q=").append(if (quality == "low") "0.5" else "0.6")
-                    append("&pin=").append(pin)
-                    append("&deviceId=").append(deviceId)
-                    append("&token=").append(token)
-                }
+                // ⚠️ **URL 抽成纯函数** ✓✓（2026-10-25）：原来这段在循环里写死，
+                //   而 q 写死成 `0.5 / 0.6` ✗ ⇒ 服务端只认 low/normal/high ⇒ **三档全落到 0.72** ✓。
+                //   抽出来之后 [screenChannelUrl] 有单测钉住「q 是词、不是数字」 ✓。
+                val url = screenChannelUrl(
+                    host = host, port = port, maxWidth = maxWidth, maxFps = maxFps,
+                    quality = quality, pin = pin, deviceId = deviceId, token = token,
+                )
                 val s = withTimeout(10_000) { http.webSocketSession(url) }
                 ws = s
                 attempt = 0
@@ -287,4 +285,68 @@ class ScreenChannel(
             delay((300L * (1 shl (attempt - 1))).coerceAtMost(5_000L))
         }
     }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// URL 构造 —— **必须是纯函数** ✓✓（2026-10-25 抽出来 ＋ 补单测）
+// ═══════════════════════════════════════════════════════════════════════
+//
+// ## 为什么抽出来 ✗✓（这不是洁癖，是一条真 bug 逼出来的 ✓）
+//
+// 原来这段 URL 写在 [ScreenChannel.runLoop] 里，`q` 是这么拼的 ✗：
+//
+// ```kotlin
+// append("&q=").append(if (quality == "low") "0.5" else "0.6")
+// ```
+//
+// 而**服务端只认三个词**（`daemon/.../screen/FrameEncoder.kt` 的 `ScreenQuality.of`）：
+// `low` → 0.40 / `normal` → 0.72 / `high` → 0.92；**认不出的（包括数字）一律 normal** ✓。
+//
+// ⇒ 实测（2026-10-25，模拟器 + 服务端 0.2.10）：
+// ```
+// 界面写着「画面 8fps · 原画」          ← 用户看到的
+// /screen attach … 画质=0.72（q=0.6）   ← 服务端实际收到的
+// ```
+// ⇒ **原画跑 0.72；省流发 0.5，也落到 0.72** ⇒ 三档在服务端**完全一样** ✗✗。
+//
+// ## 判据
+//
+// · 词就原样发（`low` / `normal` / `high`）✓ —— 服务端认得；
+// · 历史调用方可能传数字（0.5 / 0.6）✓ —— 按它**本来的意图**折算成词 ✓，
+//   别把"0.6"静默成 normal（那正是这次的 bug 形态）✓；
+// · 认不出的值不报错、退回 normal ✓（与旧行为一致 ✓，一个拼错的参数不该让屏幕流直接失败 ✓）。
+
+/** 把画质值归一成服务端认的三个词之一 ✓（纯函数，单测钉住 ✓）。 */
+internal fun normalizeScreenQuality(raw: String): String {
+    val v = raw.trim().lowercase()
+    return when {
+        v == "low" -> "low"
+        v == "high" -> "high"
+        v == "normal" || v.isEmpty() -> "normal"
+        else -> {
+            // 旧写法发的是数字：0.5 = 省流、0.6 = 普通（见上面那段历史 ✓）。
+            val d = v.toDoubleOrNull()
+            if (d != null && d <= 0.55) "low" else "normal"
+        }
+    }
+}
+
+/** `/screen` 的连接 URL ✓（纯函数：给它参数，它给 URL ✓）。 */
+internal fun screenChannelUrl(
+    host: String,
+    port: Int,
+    maxWidth: Int,
+    maxFps: Int,
+    quality: String,
+    pin: String,
+    deviceId: String,
+    token: String,
+): String = buildString {
+    append("ws://").append(host).append(':').append(port)
+    append("/screen?caps=jpeg&maxWidth=").append(maxWidth)
+    append("&maxFps=").append(maxFps)
+    append("&q=").append(normalizeScreenQuality(quality))
+    append("&pin=").append(pin)
+    append("&deviceId=").append(deviceId)
+    append("&token=").append(token)
 }

@@ -134,7 +134,7 @@ internal fun ViewContainer<*, *>.notifyDeniedBar(ctx: ConsoleCtx) {
             // 结果只有切到转录视图才看得见 —— 一个"你叫不醒自己"的警告不该藏起来。
             // 这里哪个视图都看得见。
             // 只在实际连着的时候提：没连的时候提它没意义，只会变成噪音。
-    vif({ ctx.connected && !ctx.notifyAllowed && !ctx.notifyHintDismissed }) {
+    vif({ ctx.connected && ctx.notifyKnown && !ctx.notifyAllowed && !ctx.notifyHintDismissed }) {
         // 2026-10-23 设计调整：从「三行橙底大卡」收成**一行提示条**。
         // 它重要，但不该比终端/连接主操作还抢眼；主操作也从整行大按钮
         // 收成紧凑按钮，仍保留 ≥40dp 的点击高度。

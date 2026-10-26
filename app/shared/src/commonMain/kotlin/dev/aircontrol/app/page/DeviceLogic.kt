@@ -64,6 +64,11 @@ internal fun ConsoleCtx.startNewConnection(mode: String? = null) {
     newConnOpen = true
     connSectionOpen = true
     settingsOpen = true
+    // ⚠️ **打开表单后必须回到顶部** ✓✓（2026-10-25，E2E 抓到的真问题 ✓）：
+    //   原来只把表单展开就完事 ✗ —— 而设置页的 Scroller 会保留上一次的偏移
+    //   （被键盘滚过底 / 上次停在"关于"）⇒ 这次点【手动连接】直接落在**表单底部** ✗，
+    //   地址栏在视野外，用户第一眼看到的是「连接码 / 证书指纹 / 还差：地址还没填」。
+    scrollFormToTop()
 }
 
 internal fun ConsoleCtx.startEditConnection(entry: ConnEntry) {

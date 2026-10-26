@@ -19,6 +19,40 @@ internal fun ConsoleCtx.scheduleFormScroll() {
     setTimeout(pagerId, 700) { scrollFormToBottom() }
 }
 
+/**
+ * **把表单滚回顶部** ✓✓（2026-10-25 加 —— E2E 第一轮就抓到的真问题 ✓）。
+ *
+ * ## 症状
+ *
+ * 从首页点【+ 新建连接】/【手动连接】，表单打开时停在**底部** ✓：
+ * 第一眼看到的是「连接码 / 证书指纹 / 还差：地址还没填」，而**地址栏在视野外** ✗
+ * （证据：`/tmp/v-form.png`）。
+ *
+ * ## 真根因（**不是**"Scroller 记住了上次的偏移" ✗✓ —— 那是我的第一版猜测，错了 ✓）
+ *
+ * 仪表化之后（`println` + `simctl launch --console-pty`）看到：
+ * ```
+ * [ac-e2e] scrollFormToTop: 设 0（content=964.09 view=892.0）
+ * [ac-e2e] scrollFormToBottom 被调用   × 3
+ * ```
+ * `LabeledField` 里 `ref { setText(value) }` 每次组合都会跑 ✓ ⇒ 每个字段各触发一次
+ * `textDidChange` ✓ ⇒ 而它当时还调了 `onTap()` ✓ ⇒ **一次开表单 = 三次
+ * `scheduleFormScroll()`** ✓ ⇒ 700ms 后三次"滚到底"把刚设好的 0 又拽回去 ✗。
+ * 已在 `LabeledField.kt` 把 `textDidChange` 里的 `onTap()` 去掉 ✓（聚焦时的
+ * `inputFocus { onTap() }` 保留 —— 那才是"键盘挡住按钮"真正要解决的场景 ✓）。
+ *
+ * ## 这一版为什么只设一次
+ *
+ * 去掉那三条迟到的滚动之后，400ms 时 `formScrollerRef` 已经就位 ✓（实测日志 ✓），
+ * 设一次 0 就够 ✓。**不再堆重试** ✗ —— 重试只是掩盖根因，还会把用户自己滑的位置拽回去。
+ */
+internal fun ConsoleCtx.scrollFormToTop() {
+    // 400ms：等设置浮层与表单建出来 / 展开到最终高度 ✓（同一帧设会被随后的布局覆盖 ✗）
+    setTimeout(pagerId, 400) {
+        runCatching { formScrollerRef?.view?.setContentOffset(0f, 0f, false) }
+    }
+}
+
 internal fun ConsoleCtx.scrollFormToBottom() {
     setTimeout(pagerId, 0) {
         val scroller = formScrollerRef?.view ?: return@setTimeout

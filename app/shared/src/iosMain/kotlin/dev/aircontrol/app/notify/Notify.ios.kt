@@ -93,6 +93,9 @@ actual fun isNotifyAllowed(): Boolean {
     return everRefreshed && notifyAllowed
 }
 
+/** 见 common 里 [isNotifyStateKnown] 的注释：iOS 的查询是异步的，第一次问不算数 ✓。 */
+actual fun isNotifyStateKnown(): Boolean = everRefreshed
+
 actual fun openNotifySettings() {
     // ⚠️ iOS 上**没有**"本应用的通知设置"这种独立深链 ✗ —— 只能跳到本应用的设置页 ✓
     //（通知开关就在那一页里 ✓）。Android 那边能直接跳到通知渠道 ✓，这边到不了那么细 ✓。

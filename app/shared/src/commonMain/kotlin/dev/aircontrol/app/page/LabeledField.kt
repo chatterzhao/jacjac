@@ -89,7 +89,14 @@ internal fun ViewContainer<*, *>.labeledField(
                 // ⚠️ **这里绝不能再挂 `click`** ✗✓（2026-09-25 修 ✓）：
                 // `Input` 上的 click 会挡输入 ✓（它不是本轮的根因 ✗，但确实是个隐患 ✓）。
                 // 滚动改在**打字时**顺手做 ✓ —— 那时键盘已经起来了 ✓，逻辑上正是该滚的时刻 ✓✓。
-                textDidChange { onChange(it.text); onTap() }
+                // ⚠️⚠️ **这里不能再调 `onTap()`** ✗✓（2026-10-25 修 ✓，由模拟器 E2E 抓出 ✓）：
+                //   `ref { setText(value) }` 在每次组合时都会跑 ✓ ⇒ 每个字段都触发一次
+                //   `textDidChange` ✓ ⇒ **一打开表单就调用三次 `scheduleFormScroll()`** ✓
+                //   ⇒ 700ms 后表单自己滚到**底部** ✗（实测：点「+ 新建连接」后先被
+                //   `scrollFormToTop()` 设回 0，又被这三条迟到 700ms 的滚动拽到底 ✓✓）。
+                //   而"滚"真正要解决的是**键盘挡住按钮** ✓ —— 那件事已经由下面的
+                //   `inputFocus` 覆盖 ✓（聚焦时键盘刚起，正是该滚的时刻 ✓）。
+                textDidChange { onChange(it.text) }
                 // ★★ **焦点一到就滚** ✗✓（2026-10-04 加 ✓✓，用户原话：
                 //   「输入框光标选中还是不会自动上推」✓）
                 // 病根 ✓：滚动原来只挂在 `textDidChange` 上 ✗ ⇒ **打完字才滚** ✓，

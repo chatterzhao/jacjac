@@ -79,6 +79,9 @@ actual fun stopKeepAlive() {
  * `areNotificationsEnabled()`（用户可能在系统设置里关掉）。
  * **两个都查**：低版本没有那个权限，而高版本即使用户授了权也可能在设置里关掉。
  */
+/** Android 是同步查询：第一次问就是准的 ✓（见 common 里 [isNotifyStateKnown]）。 */
+actual fun isNotifyStateKnown(): Boolean = true
+
 actual fun isNotifyAllowed(): Boolean {
     val context = AirAndroidContext.require() ?: return true   // 拿不到上下文就别吓唬人
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

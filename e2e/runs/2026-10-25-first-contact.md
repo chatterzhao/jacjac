@@ -90,3 +90,49 @@
   （`/tmp/e2e-screen2.png`）。这符合代码注释（"看终端和看屏幕本来就可以同时进行"），
   但**同时开三个视图时没有最大高度/折叠**，屏幕会被挤成一条横带。
 - 待定：是否要给"多视图同时开"一个上限或提示；先记进目录的 `screen` 区。
+
+---
+
+## 第二轮：三条修复落地 + 离线自愈实测（2026-10-25 22:40–22:47）
+
+### 已修并**截图验证** ✅
+
+| # | 修复 | 判据（截图/日志） |
+|---|---|---|
+| 6 | `ScreenChannel` 的 q 改成发 `low/normal/high`（新增 `screenChannelUrl` 纯函数 + 6 条单测） | 服务端日志：`画质=0.92（q=high）`（原画档）——修复前是 `q=0.6 → 0.72` |
+| 1 | 「新建连接」落在表单底部 | `/tmp/v-form4.png`：地址/端口/PIN/指纹**全在视野内**，顶部就是地址栏 |
+| 3 | 通知横幅每次启动假报 5 秒 | 启动后 3s 截图（`/tmp/v-banner-3s.png`）**没有**「通知被关了」横幅 |
+
+### #1 的真根因（第一版猜错了，记录在此）
+
+不是"Scroller 记住了上次偏移"。仪表化（`println` + `simctl launch --console-pty`）抓到：
+
+```
+[ac-e2e] scrollFormToTop: 设 0（content=964.09 view=892.0）
+[ac-e2e] scrollFormToBottom 被调用 × 3
+```
+
+`LabeledField` 的 `ref { setText(value) }` 每次组合都跑 ⇒ 每个字段触发一次
+`textDidChange` ⇒ 而它当时还调 `onTap()` ⇒ **一次开表单 = 三次 `scheduleFormScroll()`**
+⇒ 700ms 后把刚设好的 0 又拽回底部。修法：`textDidChange` 里去掉 `onTap()`，
+保留 `inputFocus { onTap() }`（键盘挡住按钮才是它要解决的场景）。
+
+### 离线自愈（net/offline）实测 ✅
+
+把测试服务端停掉再拉起：
+- 停掉后：顶栏「重连中」+ 琥珀横幅「网络断了·原页面先留着 / 正在自动重连；输入已暂停，
+  恢复后会自动继续」+【立即重试】【断开】——**没有踢回首页** ✓（`/tmp/state.png`）
+- 服务端起来后：**自动**回到「已连接」，终端/屏幕恢复 ✓（`/tmp/after-reconnect.png`）
+
+### 新工具（本轮为了不再"量坐标"而建）
+
+- `scripts/mac/ocr.swift`：截图 → Vision OCR → 文字 + 像素框
+- `scripts/e2e-tap-text.sh`：截图 → OCR → **按文字**点（`--list` 只列候选）
+  实测：「控制」「断开」「新建连接」「地址」都能一次点中 ✓
+  ⚠️ 踩到两个坑：macOS `mktemp` 不接受 `XXXXXX.png` 这种后缀；脚本里要自己
+  `export DEVELOPER_DIR`（否则 `xcrun` 找不到 Xcode）。
+
+### 顺手确认的界面事实（写进 catalog）
+
+- 有连接历史时，首页没有「手动连接」，入口是 **【+ 新建连接】**（首次才有两个大按钮）。
+- 点【断开】会弹确认框，明确说「授权会被撤销，下次要重新确认」；取消/断开两个按钮。
