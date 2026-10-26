@@ -136,6 +136,13 @@ internal fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
         View {
             attr {
                 flex(1f)
+                // ⚠️⚠️ **给空态一个最小高度** ✗✓（2026-10-26 加 ✓，由 E2E 抓到 ✓）：
+                //   三视图同开（终端＋截图＋屏幕）时，这一格只剩约 130pt ✗ ⇒
+                //   **CLI 列表被裁掉、条目点不动** ⇒ 结构化会话根本起不来 ✓
+                //   （`acp/approval` 就是被这一步挡住的 ✓）。
+                //   `flex(1f)` 保留（独占视图时仍填满 ✓），只在空间不够时由它托底 ✓；
+                //   内容总高超出页面时，外层 Scroller 负责滚 ✓。
+                minHeight(280f)
                 flexDirectionColumn()
                 marginTop(Ds.Space.sm)
                 padding(Ds.Space.md)
@@ -198,7 +205,8 @@ internal fun ViewContainer<*, *>.transcriptPane(ctx: ConsoleCtx) {
     // ── 有会话 ────────────────────────────────────────────────────────────
     vif({ ctx.canPrompt() }) {
         View {
-            attr { flex(1f); flexDirectionColumn(); marginTop(Ds.Space.sm) }
+            // 同一条理由：有会话时这一格也可能被压到几十 pt ⇒ 给个下限 ✓
+            attr { flex(1f); minHeight(240f); flexDirectionColumn(); marginTop(Ds.Space.sm) }
 
             // ⚠️ **这段说明必须待在这个 `flex(1f)` 容器**里面**。**
             //

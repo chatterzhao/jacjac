@@ -634,3 +634,29 @@ Kuikly 的 iOS `KRImageView setImageWithUrl:` 在**没人注册 expand 回调**�
 2. 发一句会写盘/执行命令的提示（例如「在 /tmp 建一个 acp-approval.txt」）；
 3. 转录里应出现**审批卡**（工具名 + 详情 + 允许/拒绝）→ 点允许 ✓ 再看工具结果卡；
 4. 反例：点拒绝 ⇒ 工具不执行、会话继续 ✓。
+
+---
+
+## 第二十四轮：转录格不再被压扁；审批卡被**第三方额度**挡住
+
+### 修好并验证 ✅
+`TranscriptPane` 两个分支都加了最小高度（空态 280、有会话 240，`flex(1f)` 保留）：
+- 三视图同开时，转录的空态**完整显示**：Gemini CLI / Qwen Code / **OpenCode** / Cline / Codex
+  五行全都露出来、都能点 ✓（上一轮是"被裁掉、点不动" ✗）；
+- 点 OpenCode → 会话起来了：`转录 4 条`、`命令 3 个`、历史回复（Hello! 👋…）都在 ✓；
+- 输入框能聚焦、能打字（注意：**中文输入法会把英文变成候选词** ✗ ——
+  先打英文再按 Return(40) 提交，才不会选中候选；空格(44) 会选第一个候选 ✓）；
+- 点发送 → 输入框清空、转录里出现新事件 ✓。
+
+### 卡住的：`acp/approval` 触发不了（**不是我们的 bug**）
+发「run bash mkdir -p /tmp/acp-approval-test」后，agent 回的是：
+```
+Internal error: Free usage limit reached. Free models work in OpenCode …
+subscribe to OpenCode Go to keep going: https://opencode.ai/go
+```
+⇒ **免费额度用尽**，它根本不会发起工具调用 ⇒ 不会出现审批卡 ✗。
+这条要等有额度的账号（或换一个支持结构性审批的 CLI）才能验；
+验收步骤已写在上一条记录里 ✓。
+
+（顺带又验了一遍 `acp/live-session`：发送 → 事件流里出现 agent 的回复/错误 ✓，
+错误也**原样显示**在转录里，没有被吞掉 ✓。）
