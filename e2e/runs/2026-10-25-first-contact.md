@@ -520,3 +520,28 @@ CGDisplayModeGetPixelWidth/Height(CGDisplayCopyDisplayMode(id)) → 2940×1912 �
 ### 排查陷阱补一条（写进 `docs/` 时带上）
 「画面出不来 — Can't create cache file!」**先重启 App**（旧进程 SCK 状态会坏），
 再怀疑尺寸/权限 —— 本轮被它误导了一次（同一份库、换进程就好）✓。
+
+---
+
+## 第十九轮：找到"按键行没反应"的真凶 —— iOS **根本没实现 `key`**
+
+### 真凶（不是坐标，是缺一整条分支）
+共有层 `AirScreen.sendKey()` 发的是 `renderView.callMethod("key", payload)` ✓，
+而 iOS 的 `hrv_callWithMethod` 只认
+`keyframe / inputMode / screen-permission / input-permission` —— **没有 `"key"`** ✗✗。
+⇒ 屏幕上那排 **ESC / TAB / CTRL / 方向 / END / PGUP / 历史** 在 iOS 上**点了等于没点** ✓
+（上一轮"服务端没日志、远端没反应"就是这么来的 ✓）。
+Android 一直在实现它（`"key" -> …`）⇒ 又是"同一份共有层、两端不一致" ✓。
+
+### 修法
+`AirScreen.m` 补 `"key"` 分支：载荷两种形态都认（裸名字 `TAB` /
+`{"name":"TAB","mods":["shift"]}` ✓，与 Android 逐字一致），
+发出 `{"type":"key","name":…,"mods":[…]}`，并打一行诊断。
+
+### 验证（真注入 + 画面变化）
+```
+App 日志： AirScreen 按键 → Server服务端 TAB
+App 日志： AirScreen 按键 → Server服务端 TAB（修饰键 alt）   ← 点 ALT 再点 TAB
+截图：前后两张 hash 不同 ✓（TextEdit 里真的插入了制表符）
+```
+⇒ 普通键与**修饰键组合**两条路都通 ✓。

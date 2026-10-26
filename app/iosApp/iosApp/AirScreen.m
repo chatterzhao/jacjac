@@ -627,7 +627,49 @@ static const CGFloat kAirScreenDragSlop = 10.0;
 - (void)hrv_callWithMethod:(NSString *)method
                     params:(NSString *)params
                   callback:(KuiklyRenderCallback)callback {
-    if ([method isEqualToString:@"keyframe"]) {
+    if ([method isEqualToString:@"key"]) {
+        // ⚠️⚠️ **这个分支原来【根本不存在】** ✗✓（2026-10-26 补 ✓，由 E2E 抓到 ✓）：
+        //   共有层 `AirScreen.sendKey()` 发的是 `callMethod("key", payload)` ✓，
+        //   而 iOS 这边只认 keyframe/inputMode/screen-permission/input-permission ✗
+        //   ⇒ 屏幕上那排按键（ESC / TAB / CTRL / 方向 / END / PGUP / 历史）
+        //   **在 iOS 上点了等于没点** ✓（实测：服务端没有任何按键日志、远端也没反应 ✓）。
+        //   Android 一直在实现它（`"key" -> …`）⇒ **又是"同一份共有层、两端不一致"** ✓。
+        //
+        // 载荷两种形态（与 Android 逐字一致 ✓）：裸名字 `"TAB"`，或
+        // `{"name":"TAB","mods":["shift"]}` ✓；发给服务端的是
+        // `{"type":"key","name":"TAB","mods":[...]}` ✓。
+        NSString *raw = params ?: @"";
+        NSString *name = raw;
+        NSMutableArray<NSString *> *mods = [NSMutableArray array];
+        if ([raw hasPrefix:@"{"]) {
+            NSData *pd = [raw dataUsingEncoding:NSUTF8StringEncoding];
+            id obj = pd ? [NSJSONSerialization JSONObjectWithData:pd options:0 error:NULL] : nil;
+            if ([obj isKindOfClass:[NSDictionary class]]) {
+                NSDictionary *dict = (NSDictionary *)obj;
+                id n = dict[@"name"];
+                name = [n isKindOfClass:[NSString class]] ? (NSString *)n : @"";
+                id ms = dict[@"mods"];
+                if ([ms isKindOfClass:[NSArray class]]) {
+                    for (id m in (NSArray *)ms) {
+                        if ([m isKindOfClass:[NSString class]]) [mods addObject:(NSString *)m];
+                    }
+                }
+            } else {
+                name = @"";
+            }
+        }
+        if (name.length > 0) {
+            NSMutableDictionary *msg = [NSMutableDictionary dictionary];
+            msg[@"type"] = @"key";
+            msg[@"name"] = name;
+            if (mods.count > 0) msg[@"mods"] = mods;
+            NSData *jd = [NSJSONSerialization dataWithJSONObject:msg options:0 error:NULL];
+            NSString *json = jd ? [[NSString alloc] initWithData:jd encoding:NSUTF8StringEncoding] : nil;
+            NSLog(@"[AirControl] AirScreen 按键 → Server服务端 %@%@", name,
+                  mods.count ? [NSString stringWithFormat:@"（修饰键 %@）", [mods componentsJoinedByString:@","]] : @"");
+            if (json) [self p_sendControlJSON:json];
+        }
+    } else if ([method isEqualToString:@"keyframe"]) {
         // 请 Server服务端**立刻补一帧** ✓（画面卡住时用户唯一的自救动作 ✓，与 Android 同名同义 ✓）
         [self p_sendControlJSON:@"{\"type\":\"keyframe\"}"];
     } else if ([method isEqualToString:@"inputMode"]) {
