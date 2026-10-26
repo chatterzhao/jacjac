@@ -154,3 +154,15 @@ python3 scripts/e2e-affected.py --all
 2. **没有 `Simulator.app`**（Xcode 27 这份只装了 3.7G 命令行 + SDK）：无窗口，
    全靠 `simctl` + `axe` 无头驱动；截图、点击都正常。
 3. **旋转/多设备**：一次只跑一台模拟器；`axe` 的坐标是 point，换机型要重新量。
+
+---
+
+## 6. 已知**不可在本环境验证**的用例（2026-10-26 记）
+
+| 用例 | 为什么测不了 | 怎么算验过 |
+|---|---|---|
+| `ui/rotation` 旋转 | `axe` 没有 rotate 子命令；本机没装 Simulator.app（只有无头 simctl） | 在带 Simulator.app 的机器上 `Cmd+←/→`，或真机转屏后截图对比 |
+| `screen/keyboard` 打进去 | 模拟器连着**硬件键盘**时 iOS 不弹软键盘；App 的 `screenTypeDraft` 只在系统键盘的 `textDidChange` 里更新 ⇒ `axe type` 进不去（与第一轮终端键盘同一个 ENV 限制） | 真机（或关掉 ConnectHardwareKeyboard 的模拟器）上点远端输入框 → 手机键盘打字 → 服务端日志出现「打字 N 个字符」 |
+| `files/upload` 传上去 | 「传上去」会拉起**系统相册/文件选择器**，无头环境点不了 | 真机选一张图 → 服务端日志出现上传落盘路径与字节数 |
+
+⚠️ 这三条**没有**被跳过开关掩盖 —— 它们只是**在这个环境里没有可用的操作路径** ✓。
