@@ -565,3 +565,33 @@ work-1 是 `node` 会话、当时没有输出 ⇒ 切过去是**一片黑**，�
 ### 按键行坐标（终端布局）
 ☰ 在 (103,852)；带屏幕视图时整排键会左移（☰ 变到 ≈(58,817)），
 **每次点之前要按当次截图量**（这一轮为此白点了几次辅助键 ✓）。
+
+---
+
+## 第二十一轮：点「现在截屏」直接把 App 崩掉 —— Kuikly 的 Image 没人接管
+
+### 现场
+点「现在截屏」→ 服务端 `<- ScreenshotReq` ✓ → 截图一回到页面，**进程直接没了** ✓
+（模拟器回桌面；App 日志：`*** Terminating app due to uncaught exception
+'NSInternalInconsistencyException', reason: 'should expand hr_setImageWithUrl:forImageView:'`）。
+
+### 根因
+Kuikly 的 iOS `KRImageView setImageWithUrl:` 在**没人注册 expand 回调**时
+**直接 `NSAssert(0, …)`** ✓ ⇒ App 里**任何 `Image(src = …)` 都会崩** ✗。
+截图用的是 `data:image/png;base64,…` ✓，正好踩中。
+（参考实现里 `KuiklyRenderComponentExpandHandler` 就是干这个的，本仓一直没接 ✓。）
+
+### 修法
+`AirScreen.m` 里加 `AirDataImageLoader`（`+load` 时注册为 componentExpandHandler）：
+- `data:image/…` → base64/百分号解码成 `UIImage` 直接设上 ✓；
+- 其它 URL → `return NO`（不处理，但也不会再断言 ✓）。
+
+### 验证（本轮截图）
+```
+点头 → 服务端 <- ScreenshotReq → 截图出现在右窗格 ✓（App 仍 ALIVE ✓）
+点「截图全屏」→ 整屏显示 + 「关闭」按钮 ✓（ALIVE ✓）
+```
+⇒ `shot/open`、`shot/fullscreen` 两条**都通过** ✓。
+
+⚠️ 另一条经验：模拟器上「截图全屏」里还能看到 macOS 的「iosApp 意外退出」弹窗
+（上一轮崩的那次留下的）—— **验收看的是"有没有图、有没有崩"，不是弹窗里写了什么** ✓。

@@ -964,3 +964,50 @@ static const CGFloat kAirScreenDragSlop = 10.0;
 }
 
 @end
+
+#pragma mark - 截图：`data:` URI 图片加载（Kuikly expand 回调）
+
+/// ⚠️⚠️ **Kuikly 的 `Image` 在 iOS 上不会自己加载任何 URL** ✗✓（2026-10-26 由 E2E 抓到 ✓）：
+/// `KRImageView setImageWithUrl:` 在"没人注册 expand 回调"时**直接 `NSAssert(0, …)`** ✓
+/// ⇒ App 里**任何 `Image(src = …)` 都会把进程打死** ✗。
+/// 实测现场：点「现在截屏」→ 服务端 `<- ScreenshotReq` → 截图一回到页面就崩 ✓，
+/// 崩溃报告：`NSInternalInconsistencyException: should expand hr_setImageWithUrl:forImageView:` ✓。
+///
+/// 截图用的是 `data:image/png;base64,…` ✓ —— 这里把它解成 UIImage 直接设上去 ✓；
+/// **不是 `data:image/` 的一律 `return NO`** ✓（不处理，也不会再崩 ✓）。
+///
+/// 为什么放这个文件：`iosApp` 的 Xcode 工程不是"文件夹自动同步"型 ✗，
+/// 新建 .m 要手改 pbxproj（四处）✓ —— 为一个 60 行的加载器动工程文件不划算 ✓。
+@interface AirDataImageLoader : NSObject <KuiklyRenderComponentExpandProtocol>
+@end
+
+@implementation AirDataImageLoader
+
++ (void)load {
+    // `+load` 早于任何页面创建 ✓，注册一次就够（Kuikly 内部只存一个 handler ✓）
+    [KuiklyRenderBridge registerComponentExpandHandler:(id)[AirDataImageLoader new]];
+}
+
+- (BOOL)hr_setImageWithUrl:(NSString *)url forImageView:(UIImageView *)imageView {
+    if (![url isKindOfClass:[NSString class]] || ![url hasPrefix:@"data:image/"]) return NO;
+    NSRange comma = [url rangeOfString:@","];
+    if (comma.location == NSNotFound) return NO;
+    NSString *meta = [url substringToIndex:comma.location];
+    NSString *payload = [url substringFromIndex:comma.location + 1];
+    NSData *data = nil;
+    if ([meta containsString:@"base64"]) {
+        data = [[NSData alloc] initWithBase64EncodedString:payload
+                                                   options:NSDataBase64DecodingIgnoreUnknownCharacters];
+    } else if ([payload stringByRemovingPercentEncoding]) {
+        data = [[payload stringByRemovingPercentEncoding] dataUsingEncoding:NSUTF8StringEncoding];
+    }
+    UIImage *image = data.length ? [UIImage imageWithData:data] : nil;
+    if (image) {
+        imageView.image = image;
+        return YES;
+    }
+    NSLog(@"[AirControl] 截图 data: URI 解不开（%lu 字节）", (unsigned long)data.length);
+    return YES;   // 认领了这条 URL ✓（只是没图 ✓），别再让 Kuikly 断言
+}
+
+@end
