@@ -85,12 +85,14 @@ internal fun ConsoleCtx.askConfirm(
 }
 
 internal fun ConsoleCtx.confirmYes() {
+    println("[ui] 确认框：点了「${pendingConfirm?.confirmLabel ?: "?"}」")
     val c = pendingConfirm ?: return
     pendingConfirm = null
     c.onConfirm()
 }
 
 internal fun ConsoleCtx.confirmNo() {
+    println("[ui] 确认框：点了「取消」")
     pendingConfirm = null
 }
 
