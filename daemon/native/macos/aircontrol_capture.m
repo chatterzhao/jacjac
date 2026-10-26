@@ -33,8 +33,16 @@ int32_t ac_capture_init(int32_t maxWidth) {
         if (!found) { gDisplay = nil; return failure ? 2 : 1; }
         gDisplay = found;
 
-        // 尺寸在 init 时定一次：手机屏不需要全分辨率，按 maxWidth 等比缩小
-        size_t w = (size_t)gDisplay.width, h = (size_t)gDisplay.height;
+        // ⚠️⚠️ **SCDisplay 的 width/height 是【点】，不是像素** ✗✓（2026-10-26 修 ✓）：
+        //   实测：2940×1912 的 Retina 桌面被按 1470×956 抓下来 ✓ ⇒ **原画天生只有一半分辨率** ✗
+        //   （这正是"原画也不清晰"的一条根因 ✓，见 e2e/runs #7）。
+        //   ⇒ 用 CGDisplayPixelsWide/High 拿**真实像素** ✓；拿不到才退回点 ✓。
+        size_t w = (size_t)CGDisplayPixelsWide(gDisplay.displayID);
+        size_t h = (size_t)CGDisplayPixelsHigh(gDisplay.displayID);
+        if (w == 0 || h == 0) {
+            w = (size_t)gDisplay.width;
+            h = (size_t)gDisplay.height;
+        }
         if (maxWidth > 0 && (size_t)maxWidth < w) {
             h = (size_t)((double)h * (double)maxWidth / (double)w);
             w = (size_t)maxWidth;
