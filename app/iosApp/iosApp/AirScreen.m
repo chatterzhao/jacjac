@@ -217,8 +217,13 @@
     CGFloat vw = self.bounds.size.width;
     CGFloat vh = self.bounds.size.height;
     if (vw <= 0 || vh <= 0) return;
-    CGFloat sw = (CGFloat)_screenW;
-    CGFloat sh = (CGFloat)_screenH;
+    // ⚠️⚠️ **帧尺寸要先从像素换成 pt** ✗✓（2026-10-26 修 ✓，由 E2E 的"原始尺寸还是糊"逼出来 ✓）：
+    //   ORIGINAL 原来是 1 画面像素 = 1 **point** ✓ ⇒ 在 3x 屏上等于**放大 3 倍** ✗
+    //   （1470px 的画被画成 4410 设备像素 ⇒ 糊 + 只看得到 1/3 ✓）。
+    //   "原始尺寸"该是 **1 画面像素 = 1 屏幕像素** ✓ ⇒ 先除 scale 再算 ✓。
+    CGFloat pxToPt = 1.0 / MAX(UIScreen.mainScreen.scale, 1.0);
+    CGFloat sw = (CGFloat)_screenW * pxToPt;
+    CGFloat sh = (CGFloat)_screenH * pxToPt;
     CGFloat scale;
     if (_fit == [SharedScreenFit fill]) {
         scale = MAX(vw / sw, vh / sh);
@@ -280,11 +285,13 @@
     // 我记过那条教训，这次又栽在同一处 ✓ ⇒ **以后再改共有层的公开签名，先查头文件** ✓。
     //
     // 这一步先传 [fit]（**= 一直以来的行为** ✓）—— 等界面有了切换入口再让它可变 ✓。
+    // 与 p_layoutImage 同一套单位：view 是 pt、frame 也换成 pt ✓（见那边的注释）
+    CGFloat pxToPt = 1.0 / MAX(UIScreen.mainScreen.scale, 1.0);
     SharedKotlinPair *n = [SharedScreenTap.shared
         toFrameNormalizedViewW:(int32_t)self.bounds.size.width
                          viewH:(int32_t)self.bounds.size.height
-                        frameW:(int32_t)_screenW
-                        frameH:(int32_t)_screenH
+                        frameW:(int32_t)(_screenW * pxToPt)
+                        frameH:(int32_t)(_screenH * pxToPt)
                              x:(float)pt.x
                              y:(float)pt.y
                            fit:_fit ?: [SharedScreenFit fit]
@@ -359,6 +366,30 @@
 - (void)p_onPan:(UIPanGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateChanged) return;
     NSLog(@"[AirControl] AirScreen 手势：单指 pan ✓（光标模式=%@）", _cursorMode ? @"是" : @"否");
+    // ⭐⭐ **原始尺寸档：单指拖 = 拖动画布** ✓✓（2026-10-26 加 ✓，由 E2E 抓到 ✓）
+    //
+    // 为什么必须有它 ✗：ORIGINAL 是 1:1（画面通常比窗格**大**）✓ ⇒ 不让人拖，
+    // 用户**只能看见中间一小块、而且一点办法都没有** ✗（E2E 实测：切到原始尺寸后
+    // 画面被裁、手指拖下去却变成了"滚动远端"，本地画布纹丝不动 ✓）。
+    // ⇒ 这一档里"拖"的语义**归本地画布** ✓（滚动远端请切回适应/铺满 ✓）。
+    //
+    // 算式与 p_layoutImage 对齐：left = (vw-dw)/2 - offX ✓
+    // （offX 变大 = 画布往左跑 ✓）⇒ 手指往右拖，offX 要**减小** ✓；
+    // 边界：|offX| ≤ (dw-vw)/2 ✓（到边就停，不会拖出空白 ✓）。
+    if (_fit == [SharedScreenFit original] && !_cursorMode) {
+        CGPoint t = [g translationInView:self];
+        [g setTranslation:CGPointZero inView:self];
+        CGFloat vw = self.bounds.size.width, vh = self.bounds.size.height;
+        CGFloat pxToPt = 1.0 / MAX(UIScreen.mainScreen.scale, 1.0);
+        CGFloat dw = (CGFloat)_screenW * pxToPt, dh = (CGFloat)_screenH * pxToPt;   // ORIGINAL：scale = 1
+        CGFloat maxX = MAX(0.0, (dw - vw) / 2.0);
+        CGFloat maxY = MAX(0.0, (dh - vh) / 2.0);
+        _offX = MIN(maxX, MAX(-maxX, _offX - t.x));
+        _offY = MIN(maxY, MAX(-maxY, _offY - t.y));
+        [self p_layoutImage];
+        NSLog(@"[AirControl] AirScreen 拖动画布：off=(%.1f,%.1f) 上限=(%.1f,%.1f)", _offX, _offY, maxX, maxY);
+        return;
+    }
     if (_cursorMode) {
         // ⭐ **手指当触控板：拖动 = 移动远端光标** ✓✓
         // ⚠️ 这一层只做两件平台的事 ✓：**读手指位移** ✓、**把结果发出去** ✓。
@@ -386,9 +417,11 @@
     CGPoint t = [g translationInView:self];
     [g setTranslation:CGPointZero inView:self];
     // 把"视图里的像素位移"换算成"画面的比例位移" ✓（与归一化同一套几何 ✓）
-    CGFloat scale = MIN(self.bounds.size.width / MAX(_screenW, 1), self.bounds.size.height / MAX(_screenH, 1));
+    CGFloat pxToPt = 1.0 / MAX(UIScreen.mainScreen.scale, 1.0);
+    CGFloat fw = _screenW * pxToPt, fh = _screenH * pxToPt;
+    CGFloat scale = MIN(self.bounds.size.width / MAX(fw, 1), self.bounds.size.height / MAX(fh, 1));
     if (scale <= 0) return;
-    CGFloat dy = -t.y / (_screenH * scale);
+    CGFloat dy = -t.y / (fh * scale);
     if (fabs(dy) < 0.0005) return;          // 太小就别发 ✓（几十上百条会把日志冲垮 ✓，Server服务端也这么想 ✓）
     [self p_sendControlJSON:[[SharedScreenInputMessages shared] scrollNx:n.x ny:n.y dy:dy]];
 }
