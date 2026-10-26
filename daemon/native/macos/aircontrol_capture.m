@@ -37,12 +37,21 @@ int32_t ac_capture_init(int32_t maxWidth) {
         //   实测：2940×1912 的 Retina 桌面被按 1470×956 抓下来 ✓ ⇒ **原画天生只有一半分辨率** ✗
         //   （这正是"原画也不清晰"的一条根因 ✓，见 e2e/runs #7）。
         //   ⇒ 用 CGDisplayPixelsWide/High 拿**真实像素** ✓；拿不到才退回点 ✓。
-        size_t w = (size_t)CGDisplayPixelsWide(gDisplay.displayID);
-        size_t h = (size_t)CGDisplayPixelsHigh(gDisplay.displayID);
-        if (w == 0 || h == 0) {
-            w = (size_t)gDisplay.width;
-            h = (size_t)gDisplay.height;
+        // 尺寸在 init 时定一次：手机屏不需要全分辨率，按 maxWidth 等比缩小
+        // ⚠️ 这里**先用 SCDisplay 的点尺寸**（= 一直以来的行为 ✓，实测能采到画面 ✓）。
+        //   「取 Retina 真像素（2940）」的尝试失败过：SCScreenshotManager 报
+        //   "Can't create cache file!"（2026-10-26，见 e2e/runs）⇒ 先回退，
+        //   等找到正确的高分采集路径再上（`docs`/下一轮）。
+        // 先按显示模式的**真实像素**取（Retina 上 SCDisplay.width 是点 ⇒ 只有一半）；
+        // 拿不到模式像素再退回点尺寸 ✓。
+        size_t w = 0, h = 0;
+        CGDisplayModeRef dmode = CGDisplayCopyDisplayMode(gDisplay.displayID);
+        if (dmode) {
+            w = (size_t)CGDisplayModeGetPixelWidth(dmode);
+            h = (size_t)CGDisplayModeGetPixelHeight(dmode);
+            CGDisplayModeRelease(dmode);
         }
+        if (w == 0 || h == 0) { w = (size_t)gDisplay.width; h = (size_t)gDisplay.height; }
         if (maxWidth > 0 && (size_t)maxWidth < w) {
             h = (size_t)((double)h * (double)maxWidth / (double)w);
             w = (size_t)maxWidth;
