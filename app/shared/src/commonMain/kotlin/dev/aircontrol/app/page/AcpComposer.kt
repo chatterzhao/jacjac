@@ -226,7 +226,14 @@ internal fun ViewContainer<*, *>.acpComposer(ctx: ConsoleCtx, st: AcpState?) {
             actionButton("停下", Ds.Color2.warning) { AirClient.active?.acpCancel() }
         } else {
             actionButton("发送", Ds.Color2.action) {
+                // ⚠️⚠️ **没东西可发时【不要清空输入框】** ✗✓（2026-10-26 加 ✓，E2E 实测 ✓）：
+                //   中文输入法**还在上屏**（marked text）时，`acpDraft` 仍是空串 ✓
+                //   —— 实测：输入 `hello` 没按空格就点【发送】⇒ 框被清空、消息也没发 ✗
+                //   （用户会以为"发出去了但丢了"，其实是把他正在拼的字一起抹掉 ✓）。
+                //   ⇒ 这一下什么都不做，**保住草稿** ✓，等他上屏或点候选之后再发 ✓。
+                if (ctx.acpDraft.isBlank() && ctx.acpPendingImages.isEmpty()) return@actionButton
                 val text = ctx.acpDraft
+                // 临时探针（#17）：确认"点了发送时草稿到底有没有字"
                 val images = AcpImageRules.payload(ctx.acpPendingImages)
                 AirClient.active?.acpSend(text, images)
                 // 发出去的那一刻它就不再是草稿/待发了。

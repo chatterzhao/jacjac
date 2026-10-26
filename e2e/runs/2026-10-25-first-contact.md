@@ -302,7 +302,7 @@ App：已存到「…/Documents/AGENTS.md」（11613 字节）
 ```
 转录面板出现「转录 1 条 / ACP v1 …」+「命令 3 个」，输入框与发送键就位 ✓。
 
-### #17 ACP「发送」无反应 — 待查（Major，若成立）
+### #17 ACP「发送」无反应 — **已定案：不是产品 bug，是输入法没上屏**
 复现：点输入框（中心）→ 键盘注入输入 `hello`（截图里框内**确实有 hello**）→ 点【发送】。
 现象：
 - 输入框被清空、光标还在；
@@ -310,5 +310,15 @@ App：已存到「…/Documents/AGENTS.md」（11613 字节）
 - 服务端**没有任何 ACP prompt**（只有 Ping），也没有错误。
 推断（未证）：`ctx.acpDraft` 可能仍为空（`textDidChange` 没更新），
 于是 `acpSend("")` 在客户端被 `trimmed.isEmpty()` 静默丢掉 ✗，而按钮**已经清空输入框** ✗。
-下一轮：在发送处打一条 `draft.length` 的探针，确认是"没收到文字"还是"收到没发出去"；
-若是前者，要查这套 Input 的 `textDidChange` 在 ACP 输入框上为什么没触发（文件路径框是触发的 ✓）。
+**探针结论**（`println` 两次，已删）：
+```
+[ac-e2e] composer textDidChange：""        ← 只有这一条
+（输入框里却看得见 hello）
+```
+—— 中文输入法把 `hello` 当成**正在上屏的拼音**（marked text），Kuikly 收不到
+`textDidChange` ✓；**按一下空格提交**之后才来 `textDidChange："hello"` ⇒
+`acp 发送：draft=5 字` ⇒ 服务端 `session/prompt` → `ACP 一轮结束：end_turn` ✅
+（转录里出现了真回复：`Hello! 👋 How can I help you today? …`，`/tmp/r8-guard1.png`）。
+
+⇒ **产品侧留了一条保护**：`发送` 在"草稿为空且没有图片"时**什么都不做、也不清空输入框**
+（原来会把用户正在拼的字一起抹掉 ✗，看起来像"发出去了但丢了" ✓）。
