@@ -173,6 +173,8 @@ internal fun ConsoleCtx.doClearConnections() {
 }
 
 internal fun ConsoleCtx.dismissConnect() {
+    // 诊断：点「取消」到底有没有进到这里 ✓（"点不到" vs "点了没效果" 只能靠这行分）
+    println("[connect] 取消：dismissConnect()（view=${connectViewNow.kind}）")
     connectPhase = ConnectPhase.IDLE
     connectError = ""
     // ⚠️⚠️ **光清 `connectPhase` 没用** ✗✓（2026-10-05 修 ✓，**用户实测报的** ✓✓）
