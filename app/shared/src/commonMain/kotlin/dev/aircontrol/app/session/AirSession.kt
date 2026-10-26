@@ -328,6 +328,23 @@ class AirSession(
     /** **这一轮重试是从什么时候开始的** ✓（毫秒 ✓；连上后归零 ✓）。见 `supervise()` 里那处 ✓。 */
     private var retrySinceMs: Long = 0L
 
+    /**
+     * **这一轮断开有没有记过归因** ✓✓（2026-10-26 加 ✓，由 E2E #10 抓到 ✓）。
+     *
+     * 同一段断开可能有**两个**发现者（读循环收尾 / 看门狗 / 重连循环 ✓），
+     * 但用户只需要**一条**"为什么断" ✓；记多了诊断区会被同一件事刷屏 ✗。
+     * ⇒ 只记第一个（信息量最大：谁先发现的）✓，连上之后复位 ✓。
+     */
+    @Volatile
+    private var outageNoted = false
+
+    /** 这一轮断开只记一次（见 [outageNoted] ✓）。 */
+    private fun noteOutage(who: String, detail: String) {
+        if (outageNoted) return
+        outageNoted = true
+        noteDrop(who, detail)
+    }
+
     private fun noteDrop(who: String, detail: String) {
         val line = "$who｜$detail"
         if (dropCause == null) dropCause = line
@@ -503,10 +520,10 @@ class AirSession(
                     .onSuccess { lastSendAt = nowMillis() }
                     .onFailure {
                         // 连 Ping 都发不出去 → 这本身就是一条**独立**的判据 ✓（通常是 RST 已到 ✓）。
-                        noteDrop("看门狗", "Ping 发出即失败：${it.message ?: it::class.simpleName}（已静默 ${silenceMs / 1000} 秒）")
+                        noteOutage("看门狗", "Ping 发出即失败：${it.message ?: it::class.simpleName}（已静默 ${silenceMs / 1000} 秒）")
                     }
                 if (silenceMs > HEARTBEAT_TIMEOUT_MS) {
-                    noteDrop("看门狗", "静默 ${silenceMs / 1000} 秒 > ${HEARTBEAT_TIMEOUT_MS / 1000} 秒，主动关 socket")
+                    noteOutage("看门狗", "静默 ${silenceMs / 1000} 秒 > ${HEARTBEAT_TIMEOUT_MS / 1000} 秒，主动关 socket")
                     notifyState(
                         SessionState.RECONNECTING,
                         "链路没动静（${silenceMs / 1000} 秒）—— 当作断开，重连中…",
@@ -804,7 +821,14 @@ class AirSession(
             // 而当时界面上**只有一个"连接中"三个字** ✓，他连"这是刚试还是试了半小时"都看不出来 ✗✓。
             // ⚠️ 重置的时机是**连上之后**（见下面 `attempt = 0` 那处 ✓）——
             // 不是"每次重试都重置"✗（那样"试了多久"永远是 0 ✓）。
-            if (attempt == 1) retrySinceMs = nowMillis()
+            if (attempt == 1) {
+                retrySinceMs = nowMillis()
+                // ⚠️ **兜底记一条归因** ✗✓（2026-10-26 加 ✓，E2E #10）：
+                //   服务端进程被杀时，读循环常常被 `gen != generation` **静默顶掉** ✓
+                //   ⇒ 它收尾前就 return、根本走不到 noteOutage ✗ ⇒ 诊断区永远空 ✓。
+                //   重连的第一轮是"确实断了"的确定信号 ✓ ⇒ 这里补记（同一轮只会记一次 ✓）。
+                noteOutage("会话", "断开后开始重连：$reason")
+            }
             if (attempt > maxReconnectAttempts) {
                 notifyStateSafely(SessionState.CLOSED, "重连失败（$attempt 次）：$reason")
                 return
@@ -830,6 +854,7 @@ class AirSession(
                 open()
                 println("[session] 重连 open() 返回（attempt #$attempt）")
                 attempt = 0
+                outageNoted = false   // 这一轮结束了 ✓ 下一段断开可以再记 ✓
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -897,15 +922,25 @@ class AirSession(
             if (!terminatedFlag.load()) {
                 // 读循环自己走完了 → 说明 socket **自己报了断**（Server服务端关帧 / FIN / RST 到了 ✓）。
                 // 这条与"看门狗主动关"是**两种不同的断法** ✓，归因要分开记 ✓。
-                noteDrop("读循环", "incoming 正常收尾（Server服务端发了关帧，或 socket 自己 EOF）")
+                noteOutage("读循环", "incoming 正常收尾（Server服务端发了关帧，或 socket 自己 EOF）")
                 reason = "连接已被 daemon 关闭"
             }
         } catch (e: CancellationException) {
-            ended.complete("cancelled")
+            // ⚠️⚠️ **Ktor 用 CancellationException 表示"会话被关闭"** ✗✓（2026-10-26 修 ✓）：
+            //   原来一律当成"我们自己取消的" ⇒ `ended.complete("cancelled")` ✗
+            //   ⇒ 服务端进程被杀时，诊断里只留下一句没用的「cancelled」✓（E2E #10 实测 ✓）。
+            //   判据：**代号还是当前代号、也没有主动终止** ⇒ 是 socket 自己断了 ✓。
+            if (gen == generation && !terminatedFlag.load()) {
+                noteOutage("读循环", "socket 被关（CancellationException，多半是对端关闭）")
+                reason = "连接已被 daemon 关闭"
+                ended.complete(reason)
+            } else {
+                ended.complete("cancelled")
+            }
             throw e
         } catch (e: Exception) {
             reason = e.message ?: "读取中断"
-            noteDrop("读循环", "抛异常：${e::class.simpleName}: $reason")
+            noteOutage("读循环", "抛异常：${e::class.simpleName}: $reason")
         } finally {
             if (gen == generation) {
                 pendingScreenshot?.complete(null)
