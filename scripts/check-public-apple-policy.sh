@@ -145,6 +145,19 @@ else
     echo "  ❌ 找不到 $PUB/README.md" >&2; fail=1
 fi
 
+# ── ⑤ 发布脚本要按扩展名兜底（不能只认 `macOS` 这个词）──────
+#
+# 现场（2026-10-25）：`publish-public.sh` 那时只丢**文件名里带 `macOS`** 的产物 ✗ ——
+# 一个叫 `...-Apple-Silicon-v0.2.11.dmg` 的包会**直接漏进 Release** ✓。
+# 所以除了"扫公开仓"，还要钉住发布器的**最后一道网**确实有扩展名规则 ✓。
+echo "── ⑤ 发布脚本按扩展名兜底 ──"
+if grep -qE '\*\.dmg\|\*\.pkg\)' scripts/publish-public.sh 2>/dev/null; then
+    echo "  ✓ publish-public.sh 会丢掉 .dmg / .pkg（不管它叫什么名字）"
+else
+    echo "  ❌ publish-public.sh 没有按扩展名丢 .dmg / .pkg ✗ —— 名字一换就能漏进 Release" >&2
+    fail=1
+fi
+
 echo
 if [ "$fail" -ne 0 ]; then
     echo "❌ 苹果系只走 App Store —— 上面这些是**公开可下载**的苹果指引，删掉/改成 App Store ✗" >&2

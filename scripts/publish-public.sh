@@ -783,13 +783,18 @@ if [ "${AIRCONTROL_KEEP_MACOS_ZIP:-0}" != "1" ]; then
 fi
 
 # ⚠️⚠️ **macOS 的包一律不发** ✗✓（2026-10-02 用户拍板 ✓✓ —— 见上面那段说明 ✓）
-#   判据：文件名里带 `macOS` 的**全丢** ✓（dmg 与 zip 都算 ✓）。
+#   判据：文件名里带 `macOS`（**大小写都不算数** ✓）或扩展名是 `.dmg` / `.pkg` 的**全丢** ✓。
+#   ⚠️ 扩展名那一条是 2026-10-25 补的 ✗✓（用户：「不允许在 release 界面出现苹果系」✓）：
+#     原来只认 `macOS` 这个**词** ✓ ⇒ 一个叫 `...-Apple-Silicon-v0.2.11.dmg` 的包会**漏过去** ✗。
+#     按**扩展名**兜一道，就不依赖名字怎么起 ✓。
 #   ⇒ 想过临时恢复（比如给别人单独打个包）：`AIRCONTROL_KEEP_MACOS=1` ✓。
 if [ "${AIRCONTROL_KEEP_MACOS:-0}" != "1" ]; then
     _ac_kept2=()
     for _ac_a in ${ASSETS[@]+"${ASSETS[@]}"}; do
         case "${_ac_a##*/}" in
-            *macOS*) ;;                               # ← 丢掉 macOS 的（dmg ＋ zip）
+            # bash 3.2 没有 `${var,,}` ⇒ 用字符类做大小写无关 ✓（macOS / macos / MacOS 都丢 ✓）
+            *[Mm][Aa][Cc][Oo][Ss]*) ;;                # ← 丢掉 macOS 的（dmg ＋ zip）
+            *.dmg|*.pkg) ;;                            # ← 名字里没 macOS 的苹果安装包也丢
             *) _ac_kept2+=("$_ac_a") ;;
         esac
     done
