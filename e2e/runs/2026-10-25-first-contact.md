@@ -260,3 +260,21 @@
 `读循环｜socket 被关（CancellationException，多半是对端关闭）`；
 设置 → 更多 → 连接诊断 显示
 「最近 1 次断开的原因：· 读循环｜socket 被关（…）」（`/tmp/r7-diag.png`）✓
+
+### 第七轮追加：#15 中文键盘把 `.` 变成 `。`；#16 读失败没有提示
+
+**实测现场**（`/tmp/r7-read.png`）：
+```
+App 里敲的是      README.md
+输入框里是        README。md          ← 中文键盘把点折成了句号
+服务端日志        看文件失败：找不到：/…/README。md
+界面              什么都不显示 ✗（连点三次也没反应）
+```
+同一件事也解释了 #14 的疑点：敲 `.` 想列工作目录，实际发出去的是 `。` ⇒「没有这个目录」✓。
+
+- **#15 修法**：新增 `files/normalizeFilePathInput()`（只折**标点**：。，、；：（）【】／＼－～），
+  `fileRead` / `fileList` / `fileDownload` 发出前统一归一；6 条单测。
+  实测：输入 `AGENTS。md` → 服务端按 `AGENTS.md` 读成功，内容显示出来（`/tmp/r7-read5.png`）。
+- **#16 修法**：`E_FILE_READ` 原来**没人接** ⇒ 服务端回了「找不到」，界面静默 ✗。
+  现在写进 `fileReadError` ⇒ 文件浮层打开并显示原因 +「改一下」按钮
+  （`/tmp/r7-read4.png`：`找不到：/…/README.md`）。

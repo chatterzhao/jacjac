@@ -526,6 +526,14 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                 acpNote = message
                 changed()
             }
+            if (code == "E_FILE_READ") {
+                // ⚠️ **读失败必须让用户看见** ✗✓（2026-10-26 加 ✓）：
+                //   原来这个码**没人接** ⇒ 服务端明明回了「找不到：…」✗，
+                //   界面上却什么都不发生 ✓（E2E 实测：连点三次「读」都没反应 ✓）。
+                //   交给 fileReadError ⇒ mirror 会打开文件浮层并显示这句话 ✓。
+                fileReadError = message
+                changed()
+            }
             if (code == "E_FILE_LIST") {
                 fileEntries = emptyList()
                 fileListTruncated = false

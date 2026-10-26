@@ -16,8 +16,9 @@ import dev.aircontrol.app.session.SessionState
 
     internal fun DeviceSession.fileDownload(path: String) {
     if (path.isBlank()) return
+    val normalizedPath = dev.aircontrol.app.files.normalizeFilePathInput(path)
     val plan = dev.aircontrol.app.files.DownloadResume.plan(
-        path,
+        normalizedPath,
         dev.aircontrol.app.files.DownloadResume.State(dlPath, dlChunks, dlInterrupted),
     )
     dlResuming = plan.resuming
@@ -70,7 +71,7 @@ import dev.aircontrol.app.session.SessionState
         "正在下载…"
     }
     changed()
-    session.fileDownload(path, planFinal.fromChunk)
+    session.fileDownload(normalizedPath, planFinal.fromChunk)
 }
 
 
@@ -88,7 +89,9 @@ import dev.aircontrol.app.session.SessionState
     fileContent = null
     fileReadError = ""
     changed()
-    session.fileRead(path)
+    // ⚠️ 中文键盘会把 `.` 变成 `。`（实测：敲 README.md，服务端收到 README。md ✓）
+    //   ⇒ 发出之前折回半角（见 normalizeFilePathInput ✓）
+    session.fileRead(dev.aircontrol.app.files.normalizeFilePathInput(path))
 }
 
 
@@ -117,7 +120,7 @@ import dev.aircontrol.app.session.SessionState
     fileListPath = path
     fileListNote = "正在列…"
     changed()
-    session.fileList(path)
+    session.fileList(dev.aircontrol.app.files.normalizeFilePathInput(path))
 }
 
 
