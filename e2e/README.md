@@ -179,7 +179,7 @@ python3 scripts/e2e-affected.py --all
 | `connect/manual-ip` | ✓ | 36–39 轮反复用（含形状校验） |
 | `connect/manual-string` | ✓ | 37 轮：修好"多行框不回写"+"全角标点"两个 bug 后验通 |
 | `connect/wrong-pin` | ✓ | 27 轮：失败弹窗 + 逐条查 + 恢复 |
-| `connect/unreachable` | ◐ | 26 轮验了"服务端不在"（重连计数/停止重试）；**没验**"地址写错到别的机器" |
+| `connect/unreachable` | ✓ | 26 轮（停服→重连计数→停止重试→恢复）+ 44 轮：端口没人听时行里写「那台机器应答了，但「这个端口上没有程序在听」」（原来掉进兜底"查网络"✗，已修 iOS `-1004` 映射，配单测） |
 | `connect/approval-timeout` | ✓ | 29–36 轮：60 秒拒 ✓、只请求一次 ✓、无空框 ✓、能恢复 ✓ |
 | `connect/history-reconnect` | ✓ | 27 轮 |
 | `connect/history-delete` | ✓ | 41 轮：两行 → 删除 → 蓝条确认 → 行消失 |
@@ -214,5 +214,5 @@ python3 scripts/e2e-affected.py --all
 | `ui/background` | ✓ | 早期轮次 |
 | `ui/rotation` | ✗ | `axe` 无 rotate、无 Simulator.app。真机/带界面的模拟器：转屏 → 截图对比 + `AirScreenSize` 日志 |
 
-**合计**：38 条 —— **32 ✓ / 1 ◐ / 5 ✗（环境或第三方额度）**。
+**合计**：38 条 —— **33 ✓ / 0 ◐ / 5 ✗（环境或第三方额度）**。
 ✗ 的四条**不是"没跑"**：每条都写了"怎么做才算验过"，别用 skip 冒充通过 ✓。

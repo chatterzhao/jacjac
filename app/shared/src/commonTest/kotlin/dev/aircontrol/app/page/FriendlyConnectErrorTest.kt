@@ -298,4 +298,20 @@ class FriendlyLiveNoteTest {
             )
         }
     }
+
+    @Test
+    fun `iOS 的 -1004 也要翻成"端口上没人听"`() {
+        // 现场（2026-10-26 E2E）：停掉 Server服务端后，iOS 报的是
+        //   NSURLErrorDomain Code=-1004 "Could not connect to the server."
+        // 它和 Connection refused 是同一件事（机器在、网络通、端口没人听），
+        // 但原来一个都匹配不上 ⇒ 掉进兜底那句"检查地址和端口、是不是同一个网络"。
+        val raw = "连接失败：Exception in http request: Error Domain=NSURLErrorDomain Code=-1004 " +
+            "\"Could not connect to the server.\""
+        val out = friendlyConnectErrorShort(raw)
+        assertTrue(
+            out.contains("端口上没有程序在听"),
+            "要说清是端口没人听，而不是让人去查网络：$out",
+        )
+    }
+
 }

@@ -226,8 +226,16 @@ internal fun friendlyConnectError(raw: String): String = when {
     // 用户照着"检查网络"去查，永远查不出来 ✗（实测就是这个后果 ✓）。
     //
     // ⇒ 该说的是：**去那台机器上把 Server服务端启动起来** ✓，或者**端口填错了** ✓。
+    // ⚠️⚠️ **iOS 的 `-1004` 也是同一件事** ✗✓（2026-10-26 加 ✓，E2E 实测 ✓）：
+    //   停掉 Server服务端后，iOS 报的是
+    //   `NSURLErrorDomain Code=-1004 "Could not connect to the server."` ✓ ——
+    //   语义和 `Connection refused` **完全一样**（机器在、网络通、那个端口没人听 ✓），
+    //   而它上面那两条一个都不匹配 ✗ ⇒ 掉进兜底那句"检查地址和端口、是不是同一个网络" ✗
+    //   ⇒ 用户去查网络，永远查不出来 ✓（本仓 2026-10-01 就为同一件事改过一次 ✓）。
     raw.contains("Connection refused", ignoreCase = true) ||
-        raw.contains("ECONNREFUSED", ignoreCase = true) ->
+        raw.contains("ECONNREFUSED", ignoreCase = true) ||
+        raw.contains("Could not connect", ignoreCase = true) ||
+        raw.contains("-1004") ->
         // ⚠️ **用户看得见的字符串里【不许出现 markdown 星号】** ✗✓（2026-10-01 被总闸抓到 ✓）：
         // 界面会**原样显示那两个星号** ✗（Kuikly 的 `text` 不是富文本 ✓）。
         // 要强调就用「」✓ —— 这是本仓反复踩过的同一个坑 ✓。
