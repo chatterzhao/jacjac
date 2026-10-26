@@ -1,0 +1,156 @@
+# AI 视觉 E2E：目录、流程与变更回归
+
+> 2026-10-25 建。起因是用户的一句话：
+> 「**先用 computer use … 一定是视觉操作。去理解功能逻辑 … 实际操作使用一遍所有功能不能遗漏**」
+> 「**应该有个测试文档专门列出所有需要测试的 … 每次变更逻辑要同步更新，但只测试变化相关的**」
+
+这个目录就是那件事的落点：
+
+```
+e2e/
+  catalog.json     ← 功能清单（唯一事实来源）：每条用例有 id / 优先级 / 步骤 / 判据 / covers
+  README.md        ← 本文件：怎么跑、怎么加、怎么只回归变更相关
+  runs/            ← 每次跑的记录（截图路径 + 逐步结论 + 缺陷）
+```
+
+---
+
+## 1. 为什么不是 XCUITest，而是「视觉 + 坐标」
+
+这个 App 的界面是 **Kuikly 自绘**。实测 `axe describe-ui` 在已连接的终端页只返回
+一个 `AXGroup`（整屏一张画布），**控件一个都没有**：
+
+```
+AXApplication label='AirControl' frame=(0,0,440,956)
+AXGroup frame=(0,0,440,956) × 13
+AXGenericElement label='AirControl 已连接'
+```
+
+⇒ **无障碍树驱动不了它**，只能「截图 → 看图 → 算坐标 → 点」。这也是用户要的
+「一定是视觉操作」的物理原因。表单里的原生输入框（`AXTextField`）是例外，
+可以按 value 定位，用来填连接参数。
+
+### 工具选型（2026-10-25 用 GitHub API 查的 star 数）
+
+| 工具 | ★ | 类型 | 结论 |
+|---|---:|---|---|
+| appium/appium | 22,125 | 框架 | 太重，需要 driver，不解决「看图」 |
+| mobile-dev-inc/maestro | 16,214 | 框架（YAML） | 好工具，但 iOS 也要 driver；坐标/YAML 不是视觉判断 |
+| **mobile-next/mobile-mcp** | **9,985** | **MCP（最热门）** | 本会话**装不进**（MCP 服务器在会话启动时固定）；且 iOS 走 WebDriverAgent，而本 App 没有无障碍树可读 |
+| getsentry/MobileBuildMCP | 6,507 | MCP（构建向） | 不是交互测试 |
+| callstack/agent-device | 5,148 | CLI+MCP | 备选 |
+| **cameroncooke/AXe** | **2,298** | **CLI** | ✅ **本机已装 1.8.0、仓库里已有成功配方**：tap/swipe/type/key/button/screenshot/batch，足够做视觉 E2E |
+
+⇒ 结论：**用 AXe 执行、用 `simctl` 截图、由 agent 看图判断**。
+`mobile-mcp` 仍是「最常见的移动 MCP」，但它要 WDA 且依赖无障碍树；对这个全自绘 App
+收益不如 AXe。以后若要接 MCP，优先试它（换会话即可挂载）。
+
+### 判定规矩（每次交互都适用）
+
+1. **一步一截图**。布局会因键盘、提示行、抽屉而上下移动（实测过一次坐标偏了 33pt：
+   键盘提示出现/消失就够）。
+2. **坐标从当次截图量**：截图宽 1320px ↔ 屏宽 440pt ⇒ `point = px / 3`。
+3. **点完必须看结果**，不能只信命令返回码（`axe tap` 成功只代表事件发出去了）。
+4. 判断「对不对」用**界面上的字和状态**，不是日志（日志只用来交叉验证）。
+
+---
+
+## 2. 环境与启动（本机已验）
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+SIM=6257D501-3EE5-46DE-9058-0F4E6850992B     # iPhone 17 Pro / iOS 26.5
+xcrun simctl boot $SIM && xcrun simctl bootstatus $SIM -b
+
+# 构建 + 装（~2 分钟；Kotlin 框架由 Xcode 脚本阶段编）
+xcodebuild -project app/iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug \
+  -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath /tmp/ios-sim-build \
+  build CODE_SIGNING_ALLOWED=NO
+xcrun simctl install $SIM /tmp/ios-sim-build/Build/Products/Debug-iphonesimulator/iosApp.app
+xcrun simctl launch  $SIM com.aircontrol.client.ios.zhaoyu
+```
+
+服务端用**独立实例**，绝不碰用户自己的 `~/.aircontrol`：
+
+```bash
+# 一次性：给测试实例设永久码（必须在服务停着时做；--home 会被 InstanceHome 接住）
+AIRCONTROL_HOME=/tmp/ac-e2e /Applications/AirControl.app/Contents/MacOS/AirControl perm --set 246835
+
+# 起服务（8088；局域网 IP 用 ipconfig getifaddr en0）
+/Applications/AirControl.app/Contents/MacOS/AirControl service --home /tmp/ac-e2e --ws-port 8088
+
+# 连接（不用扫码）
+xcrun simctl openurl $SIM "aircontrol://connect?host=192.168.43.199&port=8088#pin=246835"
+
+# 首次设备需要在服务端批准（agent 用文件批准，不弹窗）
+echo y > /tmp/ac-e2e/approve
+```
+
+⚠️ **模拟器里 `127.0.0.1` 连不到宿主的服务端**（实测：报「连不上」）。用 `en0` 的
+局域网地址。⚠️ 临时码 3 分钟轮换、一次即废；自动化一律用**永久码**。
+
+---
+
+## 3. 只回归「变化相关」的用例
+
+`catalog.json` 的每条用例都有 `covers`（文件 glob）。改完代码：
+
+```bash
+# 看这次改动影响哪些用例（默认读 git diff：HEAD 与工作区 + 未跟踪文件）
+python3 scripts/e2e-affected.py
+
+# 指定基线（例如和 develop 比）
+python3 scripts/e2e-affected.py --base develop
+
+# 手动给文件
+python3 scripts/e2e-affected.py app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/ScreenPane.kt
+
+# 全量（这次这种「全盘梳理」才用）
+python3 scripts/e2e-affected.py --all
+```
+
+输出是按 area 分组的用例 id。**只跑它们**，跑完把结果写进 `runs/`。
+
+### 加新用例 / 改逻辑时
+
+1. 新功能 ⇒ 在对应 area 加 case（`id` 用 `区域/短横线短语`，全小写）。
+2. 逻辑变了 ⇒ **同一提交里**更新该 case 的 `steps/expect/covers`（这就是「同步更新」）。
+3. 删功能 ⇒ 删 case，别留「永远跳过」的。
+
+---
+
+## 4. 每次跑完记录什么（`runs/<日期>-<主题>.md`）
+
+```markdown
+# 2026-10-25 全量首跑
+- 环境：iPhone 17 Pro / iOS 26.5；daemon 0.2.10 @ /tmp/ac-e2e:8088
+- 范围：--all（38 条）
+
+| case | 结果 | 证据 | 备注 |
+|---|---|---|---|
+| connect/deep-link-permanent | PASS | /tmp/e2e/…png | 60s 内批准 |
+| connect/manual-ip | FAIL | …png | 点手动连接落在表单底部（见缺陷 #1） |
+
+## 缺陷
+### #1 点「手动连接」落在表单底部，地址栏在视野外
+- 严重度：Major（首用会懵）
+- 复现：未连接 → 点手动连接 → 截图
+- 期望：落在表单顶部（地址/端口），或整体滚到顶
+- 现状：停在 PIN/指纹那一段，按钮写着「还差：地址还没填」
+- 证据：/tmp/step-manual.png
+```
+
+**缺陷只写能复现的**；环境问题单独标 `ENV`，不混进产品缺陷。
+
+---
+
+## 5. 已知限制（2026-10-25）
+
+1. **硬件键盘注入进不了 `UIKeyInput`**：`axe key` / `axe type` 在原生输入框（连接表单）
+   可用，但终端的 `AirTerminal`（自己实现 `UIKeyInput`）收不到；`axe type` 也不进。
+   `⌨` 键只显示「键盘输入 → 终端」，系统键盘在无 `Simulator.app` 的环境里不弹。
+   ⇒ 终端「打字」类用例暂时只能验「按键行的组合键」或用剪贴板/其它入口，待找到
+   注入方式（可能是模拟器硬件键盘开关，需 `Simulator.app` 才能改）。
+2. **没有 `Simulator.app`**（Xcode 27 这份只装了 3.7G 命令行 + SDK）：无窗口，
+   全靠 `simctl` + `axe` 无头驱动；截图、点击都正常。
+3. **旋转/多设备**：一次只跑一台模拟器；`axe` 的坐标是 point，换机型要重新量。

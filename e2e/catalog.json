@@ -1,0 +1,699 @@
+{
+  "version": 1,
+  "updated": "2026-10-25",
+  "note": "AI 视觉 E2E 的功能清单。步骤是给『看截图做判断』的 agent 读的，不是给 click(x,y) 的播放器读的：每步都写清【看到什么才算对】。covers 是变更影响分析的依据（scripts/e2e-affected.sh），改到哪个文件就回归哪些用例。",
+  "environment": {
+    "simulator": "iPhone 17 Pro / iOS 26.5 (6257D501-3EE5-46DE-9058-0F4E6850992B)",
+    "simulator_boot": "xcrun simctl boot <udid>",
+    "app_build": "xcodebuild -project app/iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -destination 'platform=iOS Simulator,id=<udid>' -derivedDataPath /tmp/ios-sim-build build CODE_SIGNING_ALLOWED=NO",
+    "app_install": "xcrun simctl install <udid> /tmp/ios-sim-build/Build/Products/Debug-iphonesimulator/iosApp.app",
+    "daemon": "/Applications/AirControl.app/Contents/MacOS/AirControl service --home /tmp/ac-e2e --ws-port 8088",
+    "permanent_pin": "AIRCONTROL_HOME=/tmp/ac-e2e /Applications/AirControl.app/Contents/MacOS/AirControl perm --set 246835",
+    "connect_without_qr": "xcrun simctl openurl <udid> 'aircontrol://connect?host=192.168.43.199&port=8088#pin=246835'",
+    "approve": "echo y > /tmp/ac-e2e/approve",
+    "screenshot": "xcrun simctl io <udid> screenshot /tmp/e2e.png",
+    "tap": "axe tap -x <pt> -y <pt> --udid <udid>   # 坐标是 point；截图 px/3 = point",
+    "type": "axe type \"<text>\" --udid <udid>   # 只对原生输入框可靠；Kuikly 自绘/终端见 README 已知限制"
+  },
+  "areas": [
+    {
+      "id": "connect",
+      "title": "配对与连接（不含扫码）",
+      "covers": [
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/Connect*.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/PageModels.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/pair/*",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/pairing/*",
+        "app/iosApp/iosApp/iOSApp.swift"
+      ],
+      "cases": [
+        {
+          "id": "connect/deep-link-permanent",
+          "title": "连接串 deep link（永久码）能走完配对",
+          "priority": "P0",
+          "pre": [
+            "App 已装、未连接",
+            "服务端在 8088 且已设永久码"
+          ],
+          "steps": [
+            "simctl openurl 打开 aircontrol://connect?host=<IP>&port=8088#pin=246835",
+            "看截图：是否出现 App 自己的「连接「IP:port」？」确认框",
+            "点【连接】",
+            "看截图：应出现「请在电脑上点「同意连接」」且显示倒计时",
+            "服务端 echo y > /tmp/ac-e2e/approve",
+            "看截图：进入主界面，顶栏【已连接】、右侧显示【通用终端】"
+          ],
+          "expect": [
+            "不出现二维码/相机",
+            "配对后 /tmp/ac-e2e/clients.count == 1",
+            "服务端日志有 /term attach"
+          ],
+          "why": "这是自动化的主通道：不依赖扫码、不需要手填表单，能稳定复现『首次配对』"
+        },
+        {
+          "id": "connect/manual-ip",
+          "title": "手动连接 → IP 表单 → 连接并保存",
+          "priority": "P0",
+          "pre": [
+            "未连接"
+          ],
+          "steps": [
+            "点首页【手动连接】",
+            "看截图：应落在『新增连接』的 IP 表单（地址/端口/PIN/证书指纹）",
+            "在地址填 192.168.43.199、端口 8088、PIN 246835",
+            "点【连接并保存】",
+            "首次设备在服务端批准后应进入主界面"
+          ],
+          "expect": [
+            "表单字段可编辑、按钮由『还差：…』变蓝可点",
+            "填错地址时应给出明确失败原因而不是一直转圈"
+          ],
+          "why": "真实用户最常用的路径；也用来抓『点手动连接却滚到表单底部』这类首屏问题"
+        },
+        {
+          "id": "connect/manual-string",
+          "title": "手动连接 → 连接串 tab",
+          "priority": "P1",
+          "pre": [
+            "未连接"
+          ],
+          "steps": [
+            "【手动连接】→ 顶部切到【连接串】",
+            "粘贴或输入整条 aircontrol://…",
+            "点连接"
+          ],
+          "expect": [
+            "能解析 host/port/pin 并连接",
+            "解析失败时说明缺什么"
+          ]
+        },
+        {
+          "id": "connect/wrong-pin",
+          "title": "错连接码",
+          "priority": "P1",
+          "pre": [
+            "未连接",
+            "服务端在线"
+          ],
+          "steps": [
+            "用正确地址 + 错 PIN 连接",
+            "看截图与文案"
+          ],
+          "expect": [
+            "标题【连接码不对】",
+            "给出逐条排查",
+            "不把网络问题误报成码问题"
+          ]
+        },
+        {
+          "id": "connect/unreachable",
+          "title": "地址不通",
+          "priority": "P1",
+          "pre": [
+            "未连接"
+          ],
+          "steps": [
+            "地址填一个不存在的内网 IP（如 192.168.43.250）、端口 8088",
+            "连接"
+          ],
+          "expect": [
+            "文案是『连不上 / 检查地址和端口 / 同一网络』这一档",
+            "不误报成『连接码不对』"
+          ]
+        },
+        {
+          "id": "connect/approval-timeout",
+          "title": "不批准 → 倒计时自动拒绝",
+          "priority": "P2",
+          "pre": [
+            "新设备首次连接",
+            "服务端不写 approve"
+          ],
+          "steps": [
+            "发起连接并停在『请在电脑上点同意』",
+            "等到倒计时结束"
+          ],
+          "expect": [
+            "倒计时可见（约 60 秒）",
+            "到点后回到连接页并说明被拒绝"
+          ]
+        },
+        {
+          "id": "connect/history-reconnect",
+          "title": "连接历史里『重新连接』",
+          "priority": "P0",
+          "pre": [
+            "曾经连过",
+            "当前断开"
+          ],
+          "steps": [
+            "在连接历史点某条的【重新连接】"
+          ],
+          "expect": [
+            "已配对设备免批准直接回到终端",
+            "失败时保留历史并给出原因"
+          ]
+        },
+        {
+          "id": "connect/history-delete",
+          "title": "断开/删除历史",
+          "priority": "P2",
+          "steps": [
+            "历史条目点【断开】",
+            "再尝试删除该条"
+          ],
+          "expect": [
+            "断开后状态回到未连接",
+            "删除有确认或可撤销"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shell",
+      "title": "主界面与顶栏",
+      "covers": [
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/ConsolePage.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/BodySections.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/BodyMainSections.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/ConnectedSections.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/ControlsSection.kt"
+      ],
+      "cases": [
+        {
+          "id": "shell/status",
+          "title": "顶栏状态三件套",
+          "priority": "P0",
+          "pre": [
+            "已连接"
+          ],
+          "steps": [
+            "看顶栏",
+            "点【控制】"
+          ],
+          "expect": [
+            "左：已连接（绿点）",
+            "中：通用终端/会话名",
+            "右：控制按钮",
+            "控制面板能从右侧展开"
+          ]
+        },
+        {
+          "id": "shell/notification-banner",
+          "title": "通知被关的横幅",
+          "priority": "P1",
+          "pre": [
+            "系统通知权限未给/被关"
+          ],
+          "steps": [
+            "看顶栏下方横幅",
+            "点【开启】",
+            "点【×】"
+          ],
+          "expect": [
+            "说明『智能体卡住时叫不醒你』",
+            "开启后能跳到系统设置",
+            "× 能收起且不再挡内容"
+          ]
+        },
+        {
+          "id": "shell/control-panel",
+          "title": "控制面板：视图/布局/输入/画质/画面",
+          "priority": "P0",
+          "pre": [
+            "已连接"
+          ],
+          "steps": [
+            "点【控制】",
+            "逐个切换 视图（终端/屏幕/截图/转录）、布局（左右/上下）、输入（触摸/光标）、画质三档、画面三档"
+          ],
+          "expect": [
+            "每次切换后界面立即反映且不丢连接",
+            "选项有选中态",
+            "画质/画面切换会重连屏幕通道但不影响终端"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "terminal",
+      "title": "终端",
+      "covers": [
+        "app/iosApp/iosApp/AirTerminal.m",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/terminal/*",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/SessionPane.kt"
+      ],
+      "cases": [
+        {
+          "id": "term/basic-typing",
+          "title": "打字进 PTY 并回显",
+          "priority": "P0",
+          "pre": [
+            "已连接"
+          ],
+          "steps": [
+            "让终端获得输入焦点（键盘按钮/点终端）",
+            "输入 echo e2e-ok 并回车"
+          ],
+          "expect": [
+            "屏幕上出现命令与 e2e-ok 输出",
+            "服务端日志能看到对应字符/行"
+          ]
+        },
+        {
+          "id": "term/special-keys",
+          "title": "按键行：ESC/TAB/CTRL/ALT/方向/END/PGUP/历史/回车",
+          "priority": "P0",
+          "pre": [
+            "已连接"
+          ],
+          "steps": [
+            "逐个按按键行",
+            "观察终端反应与高亮态"
+          ],
+          "expect": [
+            "修饰键有粘滞高亮、发完自动释放",
+            "方向键在 shell 里走历史，在 vim/less 里按应用光标模式",
+            "历史键进入 tmux copy-mode 而不是乱码"
+          ]
+        },
+        {
+          "id": "term/session-drawer",
+          "title": "☰ 会话抽屉",
+          "priority": "P0",
+          "pre": [
+            "已连接"
+          ],
+          "steps": [
+            "点按键行 ☰",
+            "看设备卡与会话列表",
+            "点【关闭】"
+          ],
+          "expect": [
+            "显示当前设备（已连接/已连上）与会话（名称+当前命令）",
+            "关闭后回到终端且状态不变"
+          ]
+        },
+        {
+          "id": "term/new-session",
+          "title": "新建会话",
+          "priority": "P1",
+          "pre": [
+            "会话抽屉打开"
+          ],
+          "steps": [
+            "点【+ 新建会话】",
+            "按提示命名/确认"
+          ],
+          "expect": [
+            "新会话出现在列表并可切换",
+            "服务端 tmux 里真的多一个会话"
+          ]
+        },
+        {
+          "id": "term/session-switch",
+          "title": "切换会话",
+          "priority": "P1",
+          "steps": [
+            "在抽屉里点另一个会话"
+          ],
+          "expect": [
+            "终端内容换成该会话",
+            "顶栏会话名同步",
+            "不产生第二条重复 /term 流"
+          ]
+        },
+        {
+          "id": "term/server-restart",
+          "title": "服务端重启后自动回来",
+          "priority": "P0",
+          "pre": [
+            "已连接、终端有输出"
+          ],
+          "steps": [
+            "kill 服务端进程",
+            "等 10 秒重启同一 home/端口",
+            "看 App"
+          ],
+          "expect": [
+            "顶栏变『重连中』而不是踢回首页",
+            "恢复后回到终端且能继续输入",
+            "不重复弹同意"
+          ]
+        },
+        {
+          "id": "term/kill-foreground",
+          "title": "前台命令被 Ctrl-C 打断",
+          "priority": "P2",
+          "steps": [
+            "跑 sleep 30",
+            "按 CTRL 再按 c"
+          ],
+          "expect": [
+            "命令被中断、提示符回来",
+            "按键行高亮与释放正确"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "screen",
+      "title": "屏幕查看与控制",
+      "covers": [
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/ScreenPane.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/BodyScreenSection.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/view/ScreenQualityLevel.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/view/ScreenTap.kt",
+        "app/iosApp/iosApp/AirScreen.m",
+        "daemon/src/main/kotlin/dev/aircontrol/daemon/screen/*"
+      ],
+      "cases": [
+        {
+          "id": "screen/open",
+          "title": "打开屏幕视图",
+          "priority": "P0",
+          "pre": [
+            "已连接、服务端有屏幕录制权限"
+          ],
+          "steps": [
+            "控制 → 视图【屏幕】"
+          ],
+          "expect": [
+            "显示真实桌面而不是黑屏/灰屏",
+            "顶栏/画质/画面控件可用",
+            "无帧时给出原因与重试"
+          ]
+        },
+        {
+          "id": "screen/fit-modes",
+          "title": "画面三档：适应/铺满/原始尺寸",
+          "priority": "P1",
+          "steps": [
+            "依次点三档",
+            "每次截图对比画面占位与清晰度",
+            "在原始尺寸下拖动"
+          ],
+          "expect": [
+            "三档视觉应有区别（当前已知：绘制未按 fit 分支，见缺陷 #1）",
+            "原始尺寸可平移、点击坐标仍对"
+          ]
+        },
+        {
+          "id": "screen/quality",
+          "title": "画质三档：原画/省流/流畅",
+          "priority": "P1",
+          "steps": [
+            "依次切换",
+            "服务端日志确认 attach 的宽高/fps/quality"
+          ],
+          "expect": [
+            "原画 attach 1920 宽 + q=high",
+            "省流 400 + 1fps + low",
+            "流畅 280 + 10fps + low",
+            "切换后画面恢复"
+          ]
+        },
+        {
+          "id": "screen/touch-click",
+          "title": "触摸点击落到远端正确位置",
+          "priority": "P1",
+          "steps": [
+            "在屏幕区点一个已知位置（例如桌面左上角 Finder 图标）",
+            "服务端日志看归一化与屏幕点"
+          ],
+          "expect": [
+            "落点与手指位置一致",
+            "点在黑边时不发送并给出提示"
+          ]
+        },
+        {
+          "id": "screen/cursor-mode",
+          "title": "光标模式拖动/右键",
+          "priority": "P2",
+          "steps": [
+            "切到光标模式，拖动、长按松开"
+          ],
+          "expect": [
+            "拖动是移动远端光标，不是滚动",
+            "长按松手等效右键"
+          ]
+        },
+        {
+          "id": "screen/keyboard",
+          "title": "键盘输入发到远端",
+          "priority": "P2",
+          "steps": [
+            "在屏幕视图打开键盘输入",
+            "输入文本"
+          ],
+          "expect": [
+            "远端前台应用收到文本",
+            "不串到终端视图"
+          ]
+        },
+        {
+          "id": "screen/permission",
+          "title": "缺屏幕录制权限时的说明",
+          "priority": "P1",
+          "pre": [
+            "服务端未给屏幕录制权限（或另一个实例）"
+          ],
+          "steps": [
+            "打开屏幕视图"
+          ],
+          "expect": [
+            "居中说明缺哪一项、在哪开",
+            "给『重试接一次』",
+            "不冒充『已连接但空白』"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shot",
+      "title": "截图视图",
+      "covers": [
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/ScreenPane.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/ScreenSections.kt"
+      ],
+      "cases": [
+        {
+          "id": "shot/open",
+          "title": "截图视图显示当前桌面",
+          "priority": "P1",
+          "steps": [
+            "控制 → 视图【截图】"
+          ],
+          "expect": [
+            "显示一张当前桌面（不是黑图）",
+            "有『重新截屏/全屏』入口"
+          ]
+        },
+        {
+          "id": "shot/fullscreen",
+          "title": "截图全屏弹层",
+          "priority": "P2",
+          "steps": [
+            "点【截图全屏】",
+            "点关闭/黑底"
+          ],
+          "expect": [
+            "全屏显示、能退出",
+            "退出后回到原布局"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "acp",
+      "title": "转录 / 智能体会话",
+      "covers": [
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/AcpPane.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/AcpComposer.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/TranscriptPane.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/MirrorSection.kt"
+      ],
+      "cases": [
+        {
+          "id": "acp/empty",
+          "title": "没有结构化会话时的空态",
+          "priority": "P1",
+          "steps": [
+            "控制 → 视图【转录】"
+          ],
+          "expect": [
+            "空态说明『还没有结构化会话』+ 下一步",
+            "不是一片空白"
+          ]
+        },
+        {
+          "id": "acp/live-session",
+          "title": "真 CLI 会话的转录与发送",
+          "priority": "P2",
+          "pre": [
+            "服务端有支持 ACP 的 CLI（如 opencode）"
+          ],
+          "steps": [
+            "发起一轮对话",
+            "看工具卡/命令卡/结果"
+          ],
+          "expect": [
+            "事件按序出现、状态正确",
+            "发送后能看到流式输出"
+          ]
+        },
+        {
+          "id": "acp/approval",
+          "title": "审批卡：允许/拒绝",
+          "priority": "P2",
+          "steps": [
+            "触发一个需要审批的工具调用",
+            "点允许/拒绝"
+          ],
+          "expect": [
+            "选项原样呈现（不翻译/不改写）",
+            "结果回写到会话"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "title": "文件面板",
+      "covers": [
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/DevicePane.kt",
+        "daemon/src/main/kotlin/dev/aircontrol/daemon/file/*"
+      ],
+      "cases": [
+        {
+          "id": "files/list",
+          "title": "列目录",
+          "priority": "P2",
+          "steps": [
+            "打开文件面板",
+            "进一个目录"
+          ],
+          "expect": [
+            "显示文件/目录与大小",
+            "无权限时说明原因"
+          ]
+        },
+        {
+          "id": "files/download",
+          "title": "下载一个文件",
+          "priority": "P2",
+          "steps": [
+            "选一个文件下载",
+            "看『下载』目录"
+          ],
+          "expect": [
+            "大小/哈希对得上",
+            "有进度和完成提示"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "设置与更多",
+      "covers": [
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/Settings*.kt"
+      ],
+      "cases": [
+        {
+          "id": "settings/open",
+          "title": "设置页结构",
+          "priority": "P0",
+          "steps": [
+            "首页点【设置】"
+          ],
+          "expect": [
+            "连接 Server 服务端卡片可展开/收起",
+            "更多/关于可进",
+            "底部显示版本号"
+          ]
+        },
+        {
+          "id": "settings/more",
+          "title": "更多：检查更新/下载页/连接诊断/安全",
+          "priority": "P1",
+          "steps": [
+            "设置 → 更多",
+            "点检查更新",
+            "点复制 Gitee/GitHub"
+          ],
+          "expect": [
+            "检查更新有结果或明确失败",
+            "复制有反馈",
+            "诊断区在无断线时说明为空"
+          ]
+        },
+        {
+          "id": "settings/about",
+          "title": "关于页",
+          "priority": "P1",
+          "steps": [
+            "设置 → 关于"
+          ],
+          "expect": [
+            "版本、许可、隐私入口可读"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "resilience",
+      "title": "断网/前后台/旋转",
+      "covers": [
+        "app/iosApp/iosApp/AirScreen.m",
+        "app/iosApp/iosApp/AirTerminal.m",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/session/*",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/ConsolePage.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/BodySections.kt"
+      ],
+      "cases": [
+        {
+          "id": "net/offline",
+          "title": "断网保留页面并显示重连中",
+          "priority": "P1",
+          "steps": [
+            "连接后把服务端停掉",
+            "看顶栏与横幅",
+            "恢复服务端"
+          ],
+          "expect": [
+            "不踢回首页",
+            "顶栏『重连中』+『原页面先留着』",
+            "恢复后自动继续"
+          ]
+        },
+        {
+          "id": "ui/background",
+          "title": "退后台再回来",
+          "priority": "P1",
+          "steps": [
+            "Home 键",
+            "等 5 秒",
+            "切回 App"
+          ],
+          "expect": [
+            "流暂停（省电）",
+            "回来恢复画面/终端，不需要重新配对"
+          ]
+        },
+        {
+          "id": "ui/rotation",
+          "title": "横竖屏",
+          "priority": "P2",
+          "steps": [
+            "旋转到横屏再回来"
+          ],
+          "expect": [
+            "布局不塌（主区域有最小高度）",
+            "画面/按键不被裁掉"
+          ]
+        }
+      ]
+    }
+  ]
+}
