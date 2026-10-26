@@ -307,10 +307,13 @@ class FriendlyLiveNoteTest {
         // 但原来一个都匹配不上 ⇒ 掉进兜底那句"检查地址和端口、是不是同一个网络"。
         val raw = "连接失败：Exception in http request: Error Domain=NSURLErrorDomain Code=-1004 " +
             "\"Could not connect to the server.\""
-        val out = friendlyConnectErrorShort(raw)
+        // 短版（列表那一行）：说"服务没在跑" ✓
+        assertEquals("服务没在跑", friendlyConnectErrorShort(raw))
+        // 长版（弹窗）：说清"端口上没有程序在听" ✓
+        val long = friendlyConnectError(raw)
         assertTrue(
-            out.contains("端口上没有程序在听"),
-            "要说清是端口没人听，而不是让人去查网络：$out",
+            long.contains("端口上没有程序在听"),
+            "要说清是端口没人听，而不是让人去查网络：$long",
         )
     }
 

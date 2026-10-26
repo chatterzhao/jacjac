@@ -63,7 +63,9 @@ internal fun friendlyConnectErrorShort(raw: String): String = when {
     //   "网络或服务进程没有运行" ✓ —— 而 `Connection refused` 的确切含义是
     //   **机器在、网络通、那个端口上没人听** ✓ ⇒ 就该说"Server服务端没在跑" ✓
     //   （和长版那条"最可能：Server服务端没在那台机器上跑"同一个结论 ✓）。
-    raw.contains("Connection refused", true) || raw.contains("ECONNREFUSED", true) ->
+    // iOS 的 -1004 同义（机器在、网络通、端口没人听）—— 短版也要认，不然行里又变回"查网络"✗
+    raw.contains("Connection refused", true) || raw.contains("ECONNREFUSED", true) ||
+        raw.contains("Could not connect", true) || raw.contains("-1004") ->
         "服务没在跑"
     raw.contains("timeout", true) || raw.contains("timed out", true) -> "网络超时"
     raw.contains("No route to host", true) || raw.contains("Network is unreachable", true) ->
