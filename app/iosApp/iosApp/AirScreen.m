@@ -443,6 +443,24 @@ static const CGFloat kAirScreenDragSlop = 10.0;
     [_channel disconnect];
 }
 
+/**
+ * **视图离开窗口就断流** ✓✓（2026-10-25 加 ✓，由 E2E 抓到 ✓）。
+ *
+ * ⚠️ 为什么不能只靠 `dealloc` ✗：Kuikly 在换布局/换窗格时会把旧视图从树上摘掉 ✓，
+ * 但**它可能还被 retain 着**（桥/缓存）⇒ `dealloc` 迟迟不来 ⇒ 通道一直活着 ✓。
+ * 实测证据：切到省流后服务端仍在打 `1470x956 @8fps 画质0.92`，同一时刻挂着三条流 ✓。
+ * "离开窗口"是"它已经不在屏幕上"的**确定信号** ✓ ⇒ 在这里兜底断开 ✓。
+ */
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (self.window == nil && _channel != nil) {
+        NSLog(@"[AirControl] AirScreen 离开窗口 ⇒ 断开通道 ✓");
+        [_channel disconnect];
+        _channel = nil;
+        _connectionKey = nil;
+    }
+}
+
 #pragma mark - Kuikly 属性/方法
 
 - (void)hrv_setPropWithKey:(NSString *)propKey propValue:(id)propValue {
@@ -574,7 +592,14 @@ static const CGFloat kAirScreenDragSlop = 10.0;
 
     // **连接身份 ＝ 地址 ＋ 凭据** ✓ —— 这个判断也在共有层（`ScreenChannel.identity` ✓），
     // 这里只负责"要不要新建一个通道" ✓。
-    NSString *key = [NSString stringWithFormat:@"%@:%ld|pin=%@|token=%@", _host, (long)_port, _pin ?: @"", _token ?: @""];
+    // ⚠️⚠️ **键里必须含三根画质杠杆** ✗✓（2026-10-25 加 ✓，由 E2E 抓到 ✓）：
+    //   原来只比「地址 + 凭据」⇒ 切档时 key 不变 ⇒ 走"复用"分支 ⇒ 新杠杆不生效 ✗
+    //   （或者页面重建视图 ⇒ 新视图建新流、旧视图的流没人关 ⇒ 多条 /screen 并行 ✓）。
+    //   把 w/fps/q 并进 key ⇒ 同一视图上换档 ⇒ 走下面的"换通道"分支：
+    //   **先 disconnect 旧的，再建新的** ✓（服务端同一时刻只有一条 ✓）。
+    NSString *key = [NSString stringWithFormat:@"%@:%ld|pin=%@|token=%@|w=%d|fps=%d|q=%@",
+                                               _host, (long)_port, _pin ?: @"", _token ?: @"",
+                                               _maxWidth, _maxFps, _quality ?: @"normal"];
     if ([key isEqualToString:_connectionKey] && _channel != nil) {
         // ⭐ **复用** ✓（2026-09-30 加日志 ✓）—— 这条能回答"到底有没有开出第二条通道" ✗✓
         //   （真机上出现过 `/screen attach` 两条、收到能力两次 ✓，而"报文写进哪条"靠读代码推不出来 ✓）。

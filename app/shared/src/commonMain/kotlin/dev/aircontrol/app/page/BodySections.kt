@@ -256,17 +256,26 @@ internal fun ViewContainer<*, *>.connectedBar(ctx: ConsoleCtx) {
             //   屏幕 2 / 终端 0.35（约 85% : 15%）✓；终端仍留着，能看最后几行 ✓。
             //   两个分支都写出来（不是条件改 flex）—— Kuikly 的 attr 是"设置"语义，
             //   按条件不设值会把上一次的值留着（见上面 flexDirection 那条注释）✓。
-            vif({ ctx.showsTerminal() && !(ctx.showsScreen() && ctx.focusedPane == "screen") }) {
-                terminalPane(ctx, gapRight = !ctx.stacked)
+            // ⚠️⚠️ **每个窗格只能有一个 `vif` 分支** ✗✓（2026-10-25 修 ✓，由 E2E 抓到 ✓）：
+            //   原来"共享/聚焦"两种布局各写了一个 `vif` 分支 ✗ —— 聚焦状态一变，
+            //   Kuikly 会**卸载一棵、新建一棵** ✓ ⇒ `AirScreen` 原生视图被**重建** ✓
+            //   ⇒ 新视图建一条新 `/screen` 通道 ✓，而旧视图没被立刻 dealloc ✗
+            //   ⇒ **旧通道一直活着**（实测：切到省流后，服务端仍在打 1470x956 @8fps ✓，
+            //     同一时刻挂着原画/省流/流畅三条流 ✓）。
+            //   ⇒ flex 用**表达式**给（attr 是"设置"语义，每次都有值 ✓，不会留旧值 ✓）。
+            vif({ ctx.showsTerminal() }) {
+                terminalPane(
+                    ctx,
+                    gapRight = !ctx.stacked,
+                    flex = if (ctx.showsScreen() && ctx.focusedPane == "screen") 0.35f else 1f,
+                )
             }
-            vif({ ctx.showsTerminal() && ctx.showsScreen() && ctx.focusedPane == "screen" }) {
-                terminalPane(ctx, gapRight = !ctx.stacked, flex = 0.35f)
-            }
-            vif({ ctx.showsScreen() && !(ctx.showsTerminal() && ctx.focusedPane == "screen") }) {
-                screenPane(ctx, gapRight = !ctx.stacked)
-            }
-            vif({ ctx.showsScreen() && ctx.showsTerminal() && ctx.focusedPane == "screen" }) {
-                screenPane(ctx, gapRight = !ctx.stacked, flex = 2f)
+            vif({ ctx.showsScreen() }) {
+                screenPane(
+                    ctx,
+                    gapRight = !ctx.stacked,
+                    flex = if (ctx.showsTerminal() && ctx.focusedPane == "screen") 2f else 1f,
+                )
             }
             vif({ ctx.showsShot() }) { shotPane(ctx) }
             vif({ ctx.showsTranscript() }) { transcriptPane(ctx) }

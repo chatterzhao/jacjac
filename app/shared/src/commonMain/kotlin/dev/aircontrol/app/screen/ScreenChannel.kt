@@ -3,6 +3,7 @@ package dev.aircontrol.app.screen
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readBytes
@@ -127,9 +128,22 @@ class ScreenChannel(
     }
 
     fun disconnect() {
+        // ⚠️⚠️ **必须先关 socket、再 cancel** ✗✓（2026-10-26 修 ✓，由 #13 的 E2E 抓到 ✓）：
+        //   原来只 `job?.cancel()` + 把 ws 置空 ✗ ⇒ Ktor 的 WebSocket **没有立刻关** ✓
+        //   ⇒ 服务端那边仍认为连着、继续推流 ✓（实测：切档后旧流还在打 `1470x956 @8fps`，
+        //     新流 `280x182 @10fps` 同时存在 ✓ —— 三条流并行 ✓）。
+        //   显式 close 才会发关闭帧并让引擎关连接 ✓。
+        val s = ws
+        ws = null
+        if (s != null) {
+            scope.launch {
+                runCatching { s.close(CloseReason(CloseReason.Codes.NORMAL, "client-disconnect")) }
+                    // 连关闭帧都发不出去（半死 socket）⇒ 直接取消会话，让引擎强拆 ✓
+                    .onFailure { runCatching { s.cancel() } }
+            }
+        }
         job?.cancel()
         job = null
-        ws = null
         liveIdentity = null
         println("[acp] /screen 通道#$instance 已断开 ✓（同时活着的还有几条？见其它通道的日志 ✓）")
         onStatus(ScreenChannelStatus.DISCONNECTED)
