@@ -278,3 +278,37 @@ App 里敲的是      README.md
 - **#16 修法**：`E_FILE_READ` 原来**没人接** ⇒ 服务端回了「找不到」，界面静默 ✗。
   现在写进 `fileReadError` ⇒ 文件浮层打开并显示原因 +「改一下」按钮
   （`/tmp/r7-read4.png`：`找不到：/…/README.md`）。
+
+---
+
+## 第八轮：下载 ✅、ACP 建会话 ✅、ACP 发送 ✗（#17）
+
+### files/download ✅
+留空路径会列工作目录；填 `AGENTS。md`（中文键盘）→ 归一后下载成功：
+```
+04:08:25 [daemon] 下载：AGENTS.md（11.3 KB，1 块）
+App：已存到「…/Documents/AGENTS.md」（11613 字节）
+```
+⚠️ 小问题：这行"已存到"是**一整行超长路径**，会被键盘的候选条盖住、也超出右边界
+（`/tmp/r8-download.png`）——建议换成"已存到 Documents/AGENTS.md"这类短文案 + 可展开详情。
+
+### ACP 建会话 ✅（真 CLI）
+点面板里的「OpenCode」：
+```
+[agent] 起进程：/Users/zhaoyu/.opencode/bin/opencode acp（cwd=…）
+[acp] 进程起来了，接下来握手（initialize）
+[acp] 会话建好了：ACP v1；可登录：opencode-login；会话恢复 true …
+[daemon] ACP 会话就绪：id=ses_… cwd=…
+```
+转录面板出现「转录 1 条 / ACP v1 …」+「命令 3 个」，输入框与发送键就位 ✓。
+
+### #17 ACP「发送」无反应 — 待查（Major，若成立）
+复现：点输入框（中心）→ 键盘注入输入 `hello`（截图里框内**确实有 hello**）→ 点【发送】。
+现象：
+- 输入框被清空、光标还在；
+- 转录仍是「1 条」，没有用户那条；
+- 服务端**没有任何 ACP prompt**（只有 Ping），也没有错误。
+推断（未证）：`ctx.acpDraft` 可能仍为空（`textDidChange` 没更新），
+于是 `acpSend("")` 在客户端被 `trimmed.isEmpty()` 静默丢掉 ✗，而按钮**已经清空输入框** ✗。
+下一轮：在发送处打一条 `draft.length` 的探针，确认是"没收到文字"还是"收到没发出去"；
+若是前者，要查这套 Input 的 `textDidChange` 在 ACP 输入框上为什么没触发（文件路径框是触发的 ✓）。
