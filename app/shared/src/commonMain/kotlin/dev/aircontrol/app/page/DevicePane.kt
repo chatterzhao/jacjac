@@ -114,7 +114,12 @@ internal fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: 
                 attr {
                     text(
                         if (device.state == SessionState.READY) {
-                            "已连接：${device.device.host}:${device.device.port}:${device.device.pin}"
+                            // ⚠️⚠️ **不许把连接码明文显示出来** ✗✓（2026-10-26 修 ✓，E2E 截图抓到 ✓）：
+                            //   原来这里拼了 `:${device.device.pin}` ✓ ⇒ 设置页上**明文躺着 246835** ✗，
+                            //   而同一页下面写着「别把二维码或连接串发出去」✓ —— 自相矛盾 ✓。
+                            //   连接码是"进门的钥匙" ✓，屏上看一眼就能被旁边的人抄走 ✓。
+                            //   ⇒ 只显示 host:port ✓；码一律用掩码 ✓（要改码走「修改」✓）。
+                            "已连接：${device.device.host}:${device.device.port}（连接码已隐藏）"
                         } else {
                             // 未连上时，**地址单独一行，原因单独一行**——
                             // 原来把 `地址 · 原始状态` 挤在一起，那句原始状态可能是
