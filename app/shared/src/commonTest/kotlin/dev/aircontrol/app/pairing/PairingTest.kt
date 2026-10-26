@@ -123,4 +123,15 @@ class PairingTest {
             parseConnectUri(bad)
         }
     }
+
+    @Test
+    fun `中文输入法的全角标点也能认（粘进来的串不该白粘）`() {
+        // 真实粘出来的样子：全角标点 + 输入法塞的空格（`aircontrol: //connect? host=…`）
+        val p = parseConnectUri("aircontrol： //connect？ host＝192。168。43。199 ＆port＝8088＃pin＝246835")
+        assertNotNull(p, "全角标点折回半角后应当能解析")
+        assertEquals("192.168.43.199", p.host)
+        assertEquals(8088, p.port)
+        assertEquals("246835", p.pin)
+    }
+
 }

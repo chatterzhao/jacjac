@@ -70,7 +70,17 @@ internal fun ViewContainer<*, *>.pairForm(ctx: ConsoleCtx) {
                 marginTop(10f)
             }
         }
-            fieldMultiline("aircontrol://connect?…", ctx.pairingText, minLines = 2) { ctx.pairingText = it; ctx.pairingError = "" }
+            // ⚠️⚠️ **这里原来是 `fieldMultiline`（Kuikly 的 `TextArea`）** ✗✓（2026-10-26 改 ✓，E2E 实测 ✓）
+            //
+            // 实测：把整条 `aircontrol://connect?host=…&port=…#pin=…` 打进/粘进那个多行框 ✓，
+            // 界面上**字明明在** ✓ —— 而 `pairingText` 一直是空串 ✗
+            //（诊断日志：`pair() raw=[] 解析=false` ✓）⇒ 点「连接并保存」永远得到
+            // 「这串认不出来」✗（用户会以为是自己粘错了 ✓）。
+            // 根因：iOS 上 `TextArea` 的 `textDidChange` **不回写** ✓（同一族：AcpComposer 那边
+            //   也栽过"输入法 marked text 不触发" ✓）；而 **单行 `Input`** 是好的 ✓
+            //（地址/端口/PIN 三个框都能正常回写 ✓，同一个表单里就能对比出来 ✓）。
+            // ⇒ 换成单行 `Input` ✓：长串会横向滚动 ✓，够用 ✓。
+            field("aircontrol://connect?…", ctx.pairingText, flex = 1f) { ctx.pairingText = it; ctx.pairingError = "" }
             View {
                 attr { flexDirectionRow(); alignItemsCenter(); marginTop(10f) }
             actionButton(

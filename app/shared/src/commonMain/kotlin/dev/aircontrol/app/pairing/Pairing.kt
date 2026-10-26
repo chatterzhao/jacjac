@@ -28,8 +28,42 @@ data class PairingInfo(
  * 解析连接串。**宽容**：扫码/粘贴/手输来的东西什么样都有，
  * 认不出来就返回 null 让上层提示，绝不抛。
  */
+/**
+ * 把**全角标点**折回半角 ✓✓（2026-10-26 加 ✓，E2E 真机实测 ✓）。
+ *
+ * 用户拿中文键盘粘/打连接串时，`.` 会变成 `。`、`:` 变成 `：` ✓ ⇒
+ * 解析器认不出 ✓，界面只会说「这串认不出来」✗ —— 用户看着自己粘的**一模一样的串**发呆 ✓。
+ * （文件路径那边 2026-10-25 修过同一个病 ✓，表也照那份 ✓。）
+ */
+internal fun foldFullWidthPunct(raw: String): String {
+    val out = StringBuilder(raw.length)
+    for (ch in raw) {
+        // ⚠️ **空白一律丢掉** ✗✓（2026-10-26 实测 ✓）：中文输入法会在 `:` 和 `?` 后面
+        //   插空格 ✓（粘出来的串是「aircontrol: //connect? host=…」✗）⇒
+        //   只折全角还不够 ✓ —— 而 URL 里本来就不该有空白 ✓，直接去掉最省事 ✓。
+        if (ch.isWhitespace()) continue
+        out.append(
+            when (ch) {
+                '。' -> '.'
+                '：' -> ':'
+                '／' -> '/'
+                '＃' -> '#'
+                '？' -> '?'
+                '＝' -> '='
+                '＆' -> '&'
+                '，', '、' -> ','
+                '；' -> ';'
+                '－' -> '-'
+                '～' -> '~'
+                else -> ch
+            },
+        )
+    }
+    return out.toString().trim()
+}
+
 fun parseConnectUri(raw: String): PairingInfo? {
-    val text = raw.trim()
+    val text = foldFullWidthPunct(raw)
     if (!text.startsWith("aircontrol://", ignoreCase = true)) return null
 
     val body = text.substringAfter("://")

@@ -19,6 +19,7 @@ import dev.aircontrol.app.client.Device
 
 internal fun ConsoleCtx.pair() {
     val info = parseConnectUri(pairingText)
+    println("[connect] pair() raw=[$pairingText] 解析=${info != null}")
     if (info == null) {
         // 贴在输入框下面（一直留着 ✓），不走 status（那是几秒就没的浮层 ✗）
         // ⚠️ 界面上这些字**不解析 Markdown** ✗ —— 别在给用户看的句子里写 `**强调**` ✓

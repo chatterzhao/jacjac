@@ -992,3 +992,32 @@ approvalExpired(hint, firstUntil, now) -> "连接没成：审批没人点（超�
 服务端日志：仍在跑 ✓（不是"断线"）
 ```
 ⇒ `connect/approval-timeout` **完整通过** ✓（服务端拒 ✓、只请求一次 ✓、无空框 ✓、文案对 ✓、能恢复 ✓）。
+
+---
+
+## 第三十七轮：`manual-string` 挖出**两个真 bug** —— 多行框不回写 + 全角标点
+
+### 现场（先加诊断）
+```
+[connect] pair() raw=[] 解析=false        ← 框里明明有字，状态却是空的 ✗
+```
+
+### 两个 bug
+1. **`TextArea` 在 iOS 上不回写状态** ✗：`fieldMultiline` 用的是 Kuikly `TextArea`，
+   `textDidChange` 不触发 ⇒ `pairingText` 永远空 ⇒ 点「连接并保存」得到
+   「这串认不出来」✗（用户会以为粘错了）。而同表单的**单行 `Input`** 是好的 ✓
+   （地址/端口/PIN 都能回写 ✓）⇒ 把连接串换成单行 `Input` ✓（长串横向滚动 ✓）。
+2. **全角标点 + 输入法塞的空格** ✗：中文键盘会把 `.`→`。`、`:`→`：`、`?`→`？` ✓，
+   还会在 `:`、`?` 后插空格 ✓ ⇒ 解析器认不出 ✗。
+   ⇒ `parseConnectUri` 之前先 `foldFullWidthPunct()`（折全角 + **去掉所有空白**）✓，配 1 条单测 ✓。
+
+### 验证
+```
+[connect] pair() raw=[aircontrol：//connect？host=192。168。43。199&port=8088#pin=246835] 解析=true  ✓
+→ 回填地址/端口/PIN → 需同意 → echo y > approve → **已连接** ✓、令牌已保存 ✓
+```
+⇒ `connect/manual-string` **通过** ✓（含"中文输入法粘坏了也能认"这条鲁棒性 ✓）。
+
+### 顺带
+- 模拟器键盘改成了英文（`defaults write -g AppleKeyboards`）—— 对**单行框**有效 ✓，
+  但对 `TextArea` 依旧不回写 ✗（那条是代码问题，不是键盘问题 ✓）。
