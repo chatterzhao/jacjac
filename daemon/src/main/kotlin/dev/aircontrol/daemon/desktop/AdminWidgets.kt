@@ -270,9 +270,22 @@ internal fun checkPendingApproval(frame: JFrame, home: java.nio.file.Path) {
         Thread {
             val unset = javax.swing.JOptionPane.UNINITIALIZED_VALUE
             while (dialog.isDisplayable && pane.value == unset) {
+                // ⚠️⚠️ **服务停了 ⇒ 这一轮问的事已经不存在了，框必须自己收掉** ✗✓
+                //   （2026-10-26 加 ✓，**用户实测点名** ✓✓）
+                //
+                // 用户原话：**「提示配对同意时，如果用户在服务端界面点结束服务，弹窗好像不会关闭」** ✓
+                //
+                // 为什么原来不收 ✓：这里的判据只有两条 —— "有人从别的路答了"（写了 `approve` ✓）
+                // 或"标记没了"（`pending-approval` 被删 ✓）。**而停服务这两条都不成立** ✗：
+                //   · `approve` 不会出现 ✓；
+                //   · `pending-approval` 是 `PairingGate` 写的 ✓，服务进程停了**没人去删它** ✗
+                //     ⇒ 标记永远在 ✓ ⇒ 这个线程永远在等 ✓ ⇒ 框一直挂在屏幕上 ✓，
+                //     而它问的那台设备**早就连不上了** ✓。
+                // ⇒ 加第三条：**服务进程不在了 ⇒ 关框** ✓（顺带把标记删掉 ✓，别让它毒下一轮 ✓）。
                 val answeredElsewhere =
                     java.nio.file.Files.exists(homeDir.resolve("approve")) ||
-                        !java.nio.file.Files.exists(f)
+                        !java.nio.file.Files.exists(f) ||
+                        !serviceStillRunning(homeDir)
                 if (answeredElsewhere) {
                     javax.swing.SwingUtilities.invokeLater { dialog.dispose() }
                     break
@@ -362,3 +375,16 @@ internal fun AdminWindow.buildTabs(): javax.swing.JTabbedPane = javax.swing.JTab
         }
     }
 }
+
+/**
+ * **Server服务端进程还活着吗** ✓（给「同意」弹窗用的第三条判据 ✓）。
+ *
+ * 用 `service.pid` 这份自述 ✓：它带 `startedAtMs` ✓，
+ * 所以 [ServiceStatus.pidAlive] 能顺带挡住 **pid 复用** 那个坑 ✓（实测踩过 ✓）。
+ * 读不到（文件没了 / 没权限）⇒ 当作"不在" ✓ —— 这个框问的事只在服务活着时成立 ✓。
+ */
+private fun serviceStillRunning(home: java.nio.file.Path): Boolean = runCatching {
+    val rec = dev.aircontrol.daemon.desktop.ServiceStatus
+        .read(home.resolve(dev.aircontrol.daemon.desktop.ServiceStatus.FILE_NAME).toFile())
+    dev.aircontrol.daemon.desktop.ServiceStatus.pidAlive(rec)
+}.getOrDefault(false)

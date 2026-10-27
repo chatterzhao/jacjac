@@ -289,14 +289,36 @@ object StatusFloater {
             font = font.deriveFont(Font.BOLD, 11.5f)
             foreground = Color(0x333333)
         }
+        // ⚠️⚠️ **✕ 是"收起浮窗"，【绝不能】顺手停服务** ✗✗✓（2026-10-26 改 ✓，**用户实测点名** ✓✓）
+        //
+        // 用户原话：**「浮窗关闭按钮布局看着不那么明显或者漂亮」** ✓ ——
+        // 而实测更糟的地方在**语义**上 ✗✓：原来这个 ✕ 的 tooltip 是
+        // 「关掉这个浮窗 = 停掉 Server服务端进程」✓ —— **一个窗户的 ✕，按下去把你正在用的服务停掉** ✗。
+        // 窗口管理器的惯例是"✕ = 收起这块组件" ✓，而这里却是**破坏性动作** ✗；
+        // 它还只有 11pt、`#999999` ✓ ⇒ 又小又灰又危险 ✓。
+        //
+        // ⇒ 改三件事 ✓：
+        //   ① **✕ 只收起浮窗** ✓（服务照跑 ✓，面板照开 ✓）；
+        //   ② 从 11pt/灰 改成 **14pt / #666** ✓，留 6×6 的内边距 ⇒ 命中区 ~22×22pt ✓（原 ~14×18 ✓）；
+        //   ③ 悬停变深色 ✓（有反馈 ✓），tooltip 说清"服务继续运行" ✓。
+        // 「停服务」留在**面板上那个明确的按钮**里 ✓（那里有名字、有二次确认 ✓）。
         val close = JLabel("✕", SwingConstants.CENTER).apply {
-            font = font.deriveFont(Font.BOLD, 11f)
-            foreground = Color(0x999999)
+            font = font.deriveFont(Font.BOLD, 14f)
+            foreground = Color(0x666666)
             cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-            border = BorderFactory.createEmptyBorder(2, 6, 2, 6)
-            toolTipText = "关掉这个浮窗 = 停掉 Server服务端进程"
+            border = BorderFactory.createEmptyBorder(4, 8, 4, 6)
+            toolTipText = "收起浮窗（服务继续运行；要停服务去面板上点「停止服务」）"
             addMouseListener(object : MouseAdapter() {
-                override fun mouseClicked(e: MouseEvent) = askThenStopService(onStopService)
+                override fun mouseClicked(e: MouseEvent) {
+                    println("[floater] 用户收起浮窗（服务不动 ✓）")
+                    (javax.swing.SwingUtilities.getWindowAncestor(e.component) as? java.awt.Window)?.dispose()
+                }
+                override fun mouseEntered(e: MouseEvent) {
+                    foreground = Color(0x111111)
+                }
+                override fun mouseExited(e: MouseEvent) {
+                    foreground = Color(0x666666)
+                }
             })
         }
         // ── 第二行：已连数角标 ──────────────────────────────────────
@@ -422,11 +444,21 @@ object StatusFloater {
      * 光 `dispose()` 窗口，JVM **不会自己退出** ✗（本仓刚在别处踩过"窗口留着 ⇒ JVM 退不出去" ✓）。
      */
     fun run(home: Path) {
+        // ★ 点 Dock 图标 ⇒ 打开面板（2026-10-26 加 ✓，用户实测点名 ✓）
+        //   放在 start 之前 ✓：用户可能一看到图标就点 ✓。
+        installDockReopenFor(home)
+        // ⚠️ 面板是**另一个进程** ✓（起 JVM 要几秒 ✗）⇒ 点完必须先给一句反馈 ✓，
+        //    否则用户看到的是"点了没反应" ✗（实测就是这种感觉 ✓）。
+        var self: Floater? = null
         val f = start(
             home = home,
-            onOpenDesktop = { openDesktop(home) },
+            onOpenDesktop = {
+                self?.statusText?.text = "正在打开面板…"
+                openDesktop(home)
+            },
             onStopService = { stopServiceAndExit(home) },
         )
+        self = f
         val ticker = Thread {
             // ⚠️⚠️ **浮窗不再"服务一没就退出"** ✗✓（2026-10-05 改 ✓，**用户点名** ✓✓）
             //
