@@ -86,4 +86,33 @@ internal object Dialogs {
             parent, message, title, JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE,
         ) == JOptionPane.OK_OPTION
     }
+
+    /**
+     * **多选一** ✓（2026-10-26 加 ✓，给"关窗口 vs 停服务"用 ✓）。
+     *
+     * 为什么要走这里 ✗：全仓禁止裸 `JOptionPane.showOptionDialog` ✗✓
+     * （`scripts/check-no-raw-dialogs.sh` 会拦 ✓），而且测试模式必须**有一个确定答案** ✓
+     * （这里取 [defaultIndex] ✓ —— 调用方一律把**安全的那一项**放默认位 ✓：
+     * "只关窗口" ✓，绝不默认"停服务" ✗）。
+     *
+     * @return 选中项下标 ✓；取消/关掉对话框 ⇒ `null` ✓（调用方什么都不做 ✓）
+     */
+    fun choose(
+        parent: Component?,
+        message: String? = null,
+        title: String,
+        options: Array<String>,
+        defaultIndex: Int,
+    ): Int? {
+        if (testMode) {
+            println("[test] （测试模式：不弹「$title」多选框 ✓ ⇒ 取默认项 #$defaultIndex ✓）")
+            return defaultIndex
+        }
+        val i = JOptionPane.showOptionDialog(
+            parent, message ?: title, title,
+            JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
+            options, options.getOrElse(defaultIndex) { options.first() },
+        )
+        return if (i in options.indices) i else null
+    }
 }

@@ -108,6 +108,18 @@ import javax.swing.WindowConstants
         // 而这个函数是**定时器**在界面线程上叫的 ✓，卡在这儿整个窗口就不动了 ✗。
         pullCodeState(rec?.port)
             ?: "（还没有日志 —— 由Server服务端窗口起的服务会把输出写进 ${DesktopAdmin.SERVICE_LOG_NAME}）"
+        // ★ 「显示浮窗」开关回写状态 ✓（2026-10-26 加 ✓）——
+        // ⚠️ 必须过 [syncingFloaterToggle] 那道闸 ✗：`isSelected=` 会**触发监听器** ✓，
+        //   那个监听器会真去起/停浮窗进程 ✗ ⇒ 刷新一次就把用户的浮窗开关了 ✓（经典自激 ✓）。
+        runCatching {
+            val rec2 = ServiceStatus.read(DesktopAdmin.floaterPidFile(home))
+            val floaterAlive = rec2 != null && ServiceStatus.pidAlive(rec2)
+            if (floaterToggle.isSelected != floaterAlive) {
+                syncingFloaterToggle = true
+                floaterToggle.isSelected = floaterAlive
+                syncingFloaterToggle = false
+            }
+        }
         startBtn.isEnabled = state == ServiceStatus.Launch.START_SERVICE
         stopBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE
         restartBtn.isEnabled = state != ServiceStatus.Launch.START_SERVICE

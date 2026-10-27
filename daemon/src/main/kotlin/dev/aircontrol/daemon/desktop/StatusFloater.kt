@@ -310,8 +310,29 @@ object StatusFloater {
             toolTipText = "收起浮窗（服务继续运行；要停服务去面板上点「停止服务」）"
             addMouseListener(object : MouseAdapter() {
                 override fun mouseClicked(e: MouseEvent) {
-                    println("[floater] 用户收起浮窗（服务不动 ✓）")
-                    (javax.swing.SwingUtilities.getWindowAncestor(e.component) as? java.awt.Window)?.dispose()
+                    // ⚠️ **都要问一句：只关浮窗 / 连服务一起停** ✗✓（2026-10-26 用户口径 ✓）
+                    // 默认项一律是**安全的那一边**（只关浮窗 ✓）—— 回车不会把服务停掉 ✓。
+                    val opts = arrayOf("只关闭浮窗（服务继续运行）", "停止服务并关闭浮窗", "取消")
+                    val i = Dialogs.choose(
+                        null,
+                        "关闭这个浮窗时，Server服务端要一起停掉吗？\n\n" +
+                            "· 只关闭浮窗：服务照跑，手机上照常能连；以后可以从服务端面板上再打开浮窗 ✓\n" +
+                            "· 停止服务：手机上的连接会断开 ✓",
+                        "关闭浮窗",
+                        opts,
+                        defaultIndex = 0,
+                    )
+                    when (i) {
+                        0 -> {
+                            println("[floater] 只关浮窗（服务不动 ✓）")
+                            (javax.swing.SwingUtilities.getWindowAncestor(e.component) as? java.awt.Window)?.dispose()
+                        }
+                        1 -> {
+                            println("[floater] 用户选：停服务并关浮窗 ✓")
+                            onStopService()
+                        }
+                        else -> Unit // 取消 ⇒ 什么都不做 ✓
+                    }
                 }
                 override fun mouseEntered(e: MouseEvent) {
                     foreground = Color(0x111111)

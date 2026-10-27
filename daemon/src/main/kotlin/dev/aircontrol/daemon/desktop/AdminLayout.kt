@@ -383,6 +383,26 @@ internal fun AdminWindow.installTopRow() {
     stopBtn = JButton("停止服务")
     restartBtn = JButton("重启Server服务端")
     dirBtn = JButton("打开实例目录")
+    // ★ 「显示浮窗」开关 ✓✓（2026-10-26 加 ✓，**用户点名** ✓）：
+    // 用户原话：「**在服务端页面要有个显示浮窗的滑块按钮。当用户关闭后，可以在服务端打开。**
+    //           **否则默认启动服务就显示。**」✓
+    // ⇒ 它是个**复选框**（Swing 里最接近"滑块开关"的原生控件 ✓，跟着系统外观走 ✓），
+    //   勾上 = 起浮窗进程 ✓，取消 = 关掉浮窗进程 ✓（**不动服务** ✓）。
+    floaterToggle = JCheckBox("显示浮窗").apply {
+        toolTipText = "浮窗显示在屏幕角落，点它能打开这个面板；关掉浮窗不影响服务"
+        isOpaque = false
+        addItemListener {
+            if (syncingFloaterToggle) return@addItemListener
+            if (isSelected) {
+                println("[admin] 勾上「显示浮窗」⇒ 起一个浮窗 ✓")
+                DesktopAdmin.startFloater(home)
+            } else {
+                println("[admin] 取消「显示浮窗」⇒ 关掉浮窗 ✓（服务不动 ✓）")
+                DesktopAdmin.killPreviousFloater(home)
+            }
+        }
+    }
+    buttons.add(floaterToggle)
     buttons.add(startBtn)
     buttons.add(stopBtn)
     buttons.add(restartBtn)
@@ -397,25 +417,15 @@ internal fun AdminWindow.installTopRow() {
 
 /** 关窗收尾：JVM 关闭钩子 + 窗口监听器（问一句还是照记住的办）。 */
 internal fun AdminWindow.installCloseHandlers() {
-    // ⚠️⚠️ **关面板 = 只收窗口，服务照跑；不再问"要不要一起停服务"** ✗✓
+    // ⚠️ **关面板窗口：每次都问一句「只关窗口 / 停止服务」** ✗✓（2026-10-26 用户口径 ✓）
     //
-    // 用户口径（2026-10-26 原话）：
-    // > 「**关闭浮窗与关闭服务端界面不停止服务应该是一个逻辑**」✓
-    // > 「**关闭浮窗也提示停止服务还是只关闭浮窗。你觉得呢。**」
-    //
-    // 我的回答（也是这里做的）✓：**一个动作只做一件事** ✓。
-    //   · 关窗口 = 眼不见为净 ✓ —— 不弹问题 ✗、不动服务 ✗；
-    //   · 停服务 = 面板上那个**写着「停止服务」的按钮** ✓（有名字、有确认 ✓）。
-    // 为什么去掉"问一句" ✗：那个问题把"关个窗口"变成一次**不可逆的决定** ✓，
-    //   而它默认答案还是"停服务" ✗ —— 用户点 ✕ 的本意十次有九次只是"收起来" ✓（实测 ✓）。
-    //
-    // ⚠️ 只 `isVisible=false`、**不 dispose** ✓：dispose 之后 AWT 判定"没窗口了" ✓，
-    //   进程会退出 ✗ ⇒ Dock 上那个唯一图标也就没了 ✗ ⇒ 用户再也点不回来 ✓。
-    //   留着隐藏的窗口，Dock 图标点一下就 `isVisible=true` ✓（见下面的 reopen ✓）。
+    // 用户原话：「**都弹窗询问只关闭窗还是停止服务**」✓
+    // 所以恢复三选一 ✓（[askAndClose] ✓：一起退出服务 / 只关这个窗口 / 取消 ✓，
+    // 默认落在 **只关这个窗口** ✓ —— 回车不会误停服务 ✓）。
+    // ⚠️ "只关这个窗口" ⇒ 只 `isVisible=false` ✓（dispose 会让进程退出 ⇒ Dock 图标没了 ⇒ 再也点不回来 ✗）。
     frame.addWindowListener(object : java.awt.event.WindowAdapter() {
         override fun windowClosing(e: java.awt.event.WindowEvent) {
-            println("[admin] 关面板窗口（服务不动 ✓；Dock 图标点一下能再打开 ✓）")
-            frame.isVisible = false
+            askAndClose(frame, closeFile) { refresh() }
         }
     })
     // ★ Dock 图标点一下 ⇒ 把隐藏的面板再显示出来 ✓（不在 macOS 上 / 反射失败 ⇒ 只打一行日志 ✓）

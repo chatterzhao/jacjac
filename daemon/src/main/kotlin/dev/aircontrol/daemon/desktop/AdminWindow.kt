@@ -171,6 +171,12 @@ object AdminWindow {
      */
     internal var approvalDialogUp = false
 
+    /** 面板上的「显示浮窗」开关 ✓（2026-10-26 加 ✓，见 `AdminLayout` 里那段注释 ✓）。 */
+    internal lateinit var floaterToggle: javax.swing.JCheckBox
+
+    /** 刷新时回写开关状态用的闸 ✓（否则 `isSelected=` 会触发监听器 ⇒ 自己起/停浮窗 ✗）。 */
+    internal var syncingFloaterToggle: Boolean = false
+
     // ── 窗口的控件与状态（★ 从 build() 的局部提升上来的，2026-10-05）──────────────
     //
     // 为什么提升：build() 里那 7 个嵌套的局部函数靠闭包共享它们，
@@ -554,7 +560,9 @@ object AdminWindow {
             )
             if (!ok) return                             // 取消 ⇒ 什么都不做 ✓
             onDone()
-            frame.dispose()
+            // ⚠️ **只隐藏，不 dispose** ✗✓（2026-10-26）：dispose 之后进程会退出 ⇒
+            //   Dock 上那个唯一图标没了 ⇒ 用户再也点不回来 ✗。隐藏着，点 Dock 图标能再显示 ✓。
+            frame.isVisible = false
             return
         }
         // ── 服务在跑 ⇒ 才问那个三选一 ✓（"一起退出"这时才是一个**真的**选择 ✓）──
@@ -578,7 +586,8 @@ object AdminWindow {
             rec?.takeIf { ServiceStatus.pidAlive(it) }?.let { DesktopAdmin.stopService(it.pid) }
         }
         onDone()
-        frame.dispose()
+        // 同上：只隐藏 ✓（"只关这个窗口"不等于"退出这个 App" ✓）
+        frame.isVisible = false
     }
 
     /** 日志尾巴 ✓（读不动 / 没有就 null ✓ —— 窗口显示"还没有日志" ✓，不要假装有 ✗）。 */
