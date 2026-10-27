@@ -50,3 +50,20 @@ internal fun installDockReopenHandler(onReopen: () -> Unit): Boolean = runCatchi
 /** 方便调用点读：拿 home 装一次 ✓。 */
 internal fun installDockReopenFor(home: Path): Boolean =
     installDockReopenHandler { StatusFloater.openDesktop(home) }
+
+/**
+ * **把本进程的 App 拉到前台** ✓（2026-10-26 加 ✓，实测逼出来 ✓）。
+ *
+ * 现象：从浮窗打开面板后，面板**开在终端后面** ✗ —— 用户看不到任何反应 ✓，
+ * 以为"点了没用" ✓（实测正是如此 ✓：`window.list` 有那个窗口 ✓，截图那块却是终端 ✓）。
+ *
+ * `com.apple.eawt.Application.requestForeground(true)` 是 macOS 官方给这种场景的入口 ✓；
+ * 非 mac / 缺失 ⇒ 只打一行日志 ✓（`frame.toFront()` 那半边仍然有效 ✓）。
+ */
+internal fun activateApp() {
+    runCatching {
+        val appCls = Class.forName("com.apple.eawt.Application")
+        val app = appCls.getMethod("getApplication").invoke(null)
+        appCls.getMethod("requestForeground", Boolean::class.javaPrimitiveType).invoke(app, true)
+    }.onFailure { println("[admin] 拉到前台失败：${it.message}") }
+}

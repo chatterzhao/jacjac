@@ -485,6 +485,28 @@ fun main(args: Array<String>) {
     //
     // 平时它是双击 .app 进来的（见下面 shouldShow 那条分支 ✓）；留这条是为了：
     // ① 从终端也能开Server服务端窗口 ✓（真机验证就是这么做的 ✓）；② 两条路**同一份逻辑** ✓，不各写一遍 ✗。
+    // ⚠️⚠️ **"启动器"和"浮窗"都不该占 Dock 图标** ✗✓（2026-10-26 加 ✓，用户实测点名 ✓✓）
+    //
+    // 用户原话：「**浮窗应该单独一个进程吗？dock栏我看还是独立图标显示？**」✓
+    // 实测（`lsappinfo list`）：**三条 Foreground** ✗ ——
+    //   启动器 ✓、面板 ✓、浮窗 ✓ 各注册一个图标 ✓ ⇒ Dock 上两三个 AirControl ✓。
+    //
+    // ⚠️ 为什么命令行加 `-Dapple.awt.UIElement=true` **没用** ✗✓（这次实测 ✓）：
+    //   从 `.app` 起来时走的是 **jpackage 的启动器** ✓，
+    //   它在 `Contents/app/AirControl.cfg` 里读 `java-options` ✓ —— 而那份 cfg 里**根本没有** ✗
+    //   （实测 ✓：只有 `app.classpath` / `app.mainclass` ✓）⇒ 命令行的 `-D` 压根送不进去 ✓。
+    // ⇒ **必须在 AWT 初始化之前、用代码设** ✓（这正是本函数最前面 ✓）。
+    //
+    // 目标形态（下一轮把启动器改成一个 UI 进程时仍然成立 ✓）：
+    //   · **服务进程**：无窗口 ✓、无图标 ✓（它本来就带 UIElement ✓）；
+    //   · **UI 进程**（面板 + 浮窗）：**唯一**一个图标 ✓；
+    //   · 不再有第三个 ✓。
+    // ⚠️ **只有浮窗这么做** ✗✓ —— 启动器（无参）**就是面板自己** ✓（见下面 `AdminWindow.show` ✓），
+    //   给它设 UIElement 会把面板变成后台 App ✗（没图标、没菜单栏、激活不了 ✓）。
+    if (args.firstOrNull() == "floater") {
+        System.setProperty("apple.awt.UIElement", "true")
+    }
+
     if (args.firstOrNull() == "floater") {
         // ⚠️ **浮窗必须跑在【自己的进程】里** ✗✓（2026-10-03 加 ✓）：
         //   服务进程被**刻意**设成不持有窗口 ✓（`apple.awt.UIElement` ✓ —— 它一抢前台，

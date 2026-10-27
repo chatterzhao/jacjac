@@ -136,6 +136,14 @@ object AdminWindow {
         SwingUtilities.invokeLater {
             useSystemLookAndFeel()
             runCatching { build(home, port) }
+                .onSuccess {
+                    // ⚠️ **开完必须主动到前台** ✗✓（2026-10-26 实测：窗口开在终端后面 ⇒ 用户以为没打开 ✓）
+                    activateApp()
+                    runCatching {
+                        frame.toFront()
+                        frame.requestFocus()
+                    }
+                }
                 .onFailure { println("[admin] Server服务端窗口没起来：${it.message}") }
         }
     }
