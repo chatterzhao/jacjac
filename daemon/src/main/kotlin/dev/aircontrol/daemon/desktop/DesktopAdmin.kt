@@ -29,6 +29,17 @@ import java.nio.file.Path
  * 三选一 ✓：退出服务进程 / 只关这个窗口 / 取消 ✓；带"记住我的选择" ✓（存 [ServiceStatus.CLOSE_FILE_NAME] ✓）。
  * 记住之后**不再打扰** ✓ —— 但**每次都能改** ✓（对话框里那个勾随时能取消 ✓）。
  */
+/**
+ * .app 里的 .icns 路径（给 -Xdock:icon 用）；拿不到返回 null。
+ */
+internal fun dockIconPath(): String? = runCatching {
+    val launcher = System.getProperty("java.launcher.path") ?: return@runCatching null
+    val contents = java.io.File(launcher).parentFile?.parentFile ?: return@runCatching null
+    contents.resolve("Resources").listFiles { f -> f.name.endsWith(".icns") }
+        ?.minByOrNull { it.name.length }
+        ?.absolutePath
+}.getOrNull()
+
 object DesktopAdmin {
 
     /** 起服务进程时把它的输出写哪 —— Server服务端窗口的"日志尾巴"读的是它 ✓。 */
@@ -331,6 +342,9 @@ object DesktopAdmin {
             add("admin")
         } else {
             add(javaBin)
+            // 裸 java 起的面板进程在 Dock 上会叫 exec（jpackage 运行时的启动器名）⇒ 显式命名
+            add("-Xdock:name=AirControl")
+            dockIconPath()?.let { add("-Xdock:icon=" + it) }
             add("-cp"); add(classpath)
             add("dev.aircontrol.daemon.MainKt")
             add("admin")
@@ -385,6 +399,8 @@ object DesktopAdmin {
             add("floater")
         } else {
             add(javaBin)
+            // 浮窗只是服务的状态角标，不是独立 App ⇒ 不占 Dock 图标（每个 JVM 各自注册一个图标）
+            add("-Dapple.awt.UIElement=true")
             add("-cp"); add(classpath)
             add("dev.aircontrol.daemon.MainKt")
             add("floater")

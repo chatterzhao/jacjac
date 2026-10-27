@@ -483,15 +483,21 @@ object StatusFloater {
                         // 颜色跟着状态走 ✓：在跑＝绿 ✓、停了＝琥珀 ✓（两处一起改，别只改一处 ✗）
                         f.statusIcon.foreground = if (alive) RUNNING_COLOR else STOPPED_COLOR
                     }
-                    if (alive || desktop) {
-                        misses = 0                       // 服务或桌面还在 ⇒ 计数清零 ✓
-                    } else {
+                    // ⚠️⚠️ **浮窗的生命周期 = 服务** ✗✓（2026-10-26 改 ✓，用户口径 ✓✓）
+                    //
+                    // 用户原话：
+                    // > 「**浮窗服务进程控制的吧，停止服务，浮窗消失。启动服务浮窗显示。**」✓
+                    // 所以这里不再"服务没了还留着显示「服务已停止」" ✗ ——
+                    // 那条是 2026-10-05 按当时的口径改的 ✓，现在按新口径改回**跟服务走** ✓。
+                    if (!alive) {
                         misses++
                         if (shouldGiveUp(misses)) {
-                            println("[floater] 服务与桌面连续 ${misses} 次都不在 ⇒ 浮窗自己退出 ✓")
+                            println("[floater] 服务不在了 ⇒ 浮窗跟着消失 ✓（连续 ${misses} 次）")
                             SwingUtilities.invokeLater { f.window.dispose() }
                             return@Thread
                         }
+                    } else {
+                        misses = 0
                     }
                 }
                 Thread.sleep(TICK_MS)

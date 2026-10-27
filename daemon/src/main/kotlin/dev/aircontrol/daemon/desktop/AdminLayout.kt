@@ -397,30 +397,34 @@ internal fun AdminWindow.installTopRow() {
 
 /** 关窗收尾：JVM 关闭钩子 + 窗口监听器（问一句还是照记住的办）。 */
 internal fun AdminWindow.installCloseHandlers() {
-    Runtime.getRuntime().addShutdownHook(
-        Thread {
-            if (ServiceStatus.readRememberedClose(closeFile) != ServiceStatus.CloseAction.QUIT_SERVICE) {
-                return@Thread
-            }
-            val rec = ServiceStatus.read(home.resolve(ServiceStatus.FILE_NAME).toFile()) ?: return@Thread
-            if (ServiceStatus.pidAlive(rec)) {
-                println("[admin] 退出：按记住的选择一起停掉服务（pid=" + rec.pid + "）")
-                DesktopAdmin.stopService(rec.pid)
-            }
-        },
-    )
+    // ⚠️⚠️ **关面板 = 只收窗口，服务照跑；不再问"要不要一起停服务"** ✗✓
+    //
+    // 用户口径（2026-10-26 原话）：
+    // > 「**关闭浮窗与关闭服务端界面不停止服务应该是一个逻辑**」✓
+    // > 「**关闭浮窗也提示停止服务还是只关闭浮窗。你觉得呢。**」
+    //
+    // 我的回答（也是这里做的）✓：**一个动作只做一件事** ✓。
+    //   · 关窗口 = 眼不见为净 ✓ —— 不弹问题 ✗、不动服务 ✗；
+    //   · 停服务 = 面板上那个**写着「停止服务」的按钮** ✓（有名字、有确认 ✓）。
+    // 为什么去掉"问一句" ✗：那个问题把"关个窗口"变成一次**不可逆的决定** ✓，
+    //   而它默认答案还是"停服务" ✗ —— 用户点 ✕ 的本意十次有九次只是"收起来" ✓（实测 ✓）。
+    //
+    // ⚠️ 只 `isVisible=false`、**不 dispose** ✓：dispose 之后 AWT 判定"没窗口了" ✓，
+    //   进程会退出 ✗ ⇒ Dock 上那个唯一图标也就没了 ✗ ⇒ 用户再也点不回来 ✓。
+    //   留着隐藏的窗口，Dock 图标点一下就 `isVisible=true` ✓（见下面的 reopen ✓）。
     frame.addWindowListener(object : java.awt.event.WindowAdapter() {
         override fun windowClosing(e: java.awt.event.WindowEvent) {
-            when (val action = ServiceStatus.decideClose(ServiceStatus.readRememberedClose(closeFile))) {
-                ServiceStatus.CloseAction.QUIT_SERVICE -> {
-                    record?.takeIf { alive }?.let { DesktopAdmin.stopService(it.pid) }
-                    frame.dispose()
-                }
-                ServiceStatus.CloseAction.CLOSE_WINDOW_ONLY -> frame.dispose()
-                null -> askAndClose(frame, closeFile) { refresh() }
-            }
+            println("[admin] 关面板窗口（服务不动 ✓；Dock 图标点一下能再打开 ✓）")
+            frame.isVisible = false
         }
     })
+    // ★ Dock 图标点一下 ⇒ 把隐藏的面板再显示出来 ✓（不在 macOS 上 / 反射失败 ⇒ 只打一行日志 ✓）
+    installDockReopenHandler {
+        frame.isVisible = true
+        frame.toFront()
+        frame.requestFocus()
+        refresh()
+    }
 }
 
 /** 窗口骨架：接住两个参数、建 JFrame、建那个整页滚动面板 root。 */
