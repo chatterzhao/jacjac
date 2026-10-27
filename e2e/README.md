@@ -198,13 +198,13 @@ python3 scripts/e2e-affected.py --all
 | `screen/quality` | ✓ | 15 轮（原画 4096 / 省流 / 流畅，q 正确） |
 | `screen/touch-click` | ✓ | 8/16 轮（归一化坐标对得上） |
 | `screen/cursor-mode` | ✓ | 22 轮（点落光标处 0.5/0.5 → 拖后 0.89/0.77） |
-| `screen/keyboard` | ✗ | 同 `term/basic-typing`（点屏幕不发键入）。真机验：点远端输入框 → 打字 → 服务端 `打字 N 个字符` |
+| `screen/keyboard` | ✗ | iOS 上同 `term/basic-typing`（硬件键盘不弹软键盘）。**安卓已能键入** ⇒ 在安卓上补验：屏幕模式点远端输入框 → 打字 → 服务端 `打字 N 个字符` |
 | `screen/permission` | ✓ | 采集失败时给的是"去电脑上开屏幕录制" ✓ |
 | `shot/open` | ✓ | 21 轮（修了 `data:` 图片崩溃） |
 | `shot/fullscreen` | ✓ | 21 轮 |
 | `acp/empty` | ✓ | 23 轮 |
 | `acp/live-session` | ✓ | 23/24 轮（真回复 + 错误原样显示） |
-| `acp/approval` | ✗ | 卡在 **OpenCode 免费额度用尽**（agent 直接回 "Free usage limit reached"）⇒ 不会发起工具调用。有额度时按 23 轮记的 4 步验 |
+| `acp/approval` | ✗ | **还没验**（不是没额度 ✗ —— 2026-10-26 已把模型切到 `opencode/deepseek-v4.1-flash-free` 并 CLI 实测能回 ✓）。差一次"会触发工具调用"的请求：转录里挑 opencode → 让它改文件 → 看审批卡出现/同意/拒绝 |
 | `files/list` | ✓ | 早期轮次（列目录/截断提示） |
 | `files/download` | ✓ | 早期轮次（含断线续传提示） |
 | `settings/open` | ✓ | 每轮 |
