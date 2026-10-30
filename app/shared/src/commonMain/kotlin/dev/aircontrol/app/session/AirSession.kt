@@ -428,8 +428,13 @@ class AirSession(
                 } else {
                     "连接失败：${e.message ?: e::class.simpleName}"
                 }
-                // 证书不对：**重试一万次也不会变对** ✗ ⇒ 直接说清（和 `supervise()` 里同一个判断 ✓）
-                if (certChanged || attempt >= maxReconnectAttempts) {
+                // 证书不对 / **码不对 / 等人点同意**：**重试一万次也不会变对** ✗ ⇒ 直接说清 ✓
+                // （判据在 `shouldAutoRetry` ✓ 带单测；和 `supervise()` 里同一个 ✓）
+                // ⚠️ 2026-10-30 补：这条以前只认"证书变了"✗ ⇒ 服务端明说"连接码不对"时
+                //    这里**照样一路重试** ✓、界面被钉在"重试中"✗、也盖住了"去抄新码"那句 ✓。
+                val fault = dev.aircontrol.app.page.diagnoseConnect(detail).fault
+                val hopeless = certChanged || !dev.aircontrol.app.page.shouldAutoRetry(fault)
+                if (hopeless || attempt >= maxReconnectAttempts) {
                     notifyState(SessionState.CLOSED, detail)
                     return@launch
                 }
