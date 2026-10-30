@@ -84,6 +84,16 @@ class ProtocolRoundTripTest {
         Pong(ts = 1L, upBytes = 2, downBytes = 3, screenBytes = 4, screenFps = 3, screenQuality = "low", screenSendMs = 42),
         ListTerminals,
         Terminals(emptyList()),
+        // AHP 任务层（2026-10-29 加 ✓）—— 加新消息就要补样本，这条守卫会当场点名 ✓
+        HostRuntimes(
+            listOf(RuntimeDto("opencode", "OpenCode", "acp", "ok", null, "0.4.2")),
+        ),
+        HostTasks(
+            listOf(TaskDto("t1", "修键盘", "mac-air", "opencode", "v4-flash", "running", 1, false, listOf("term:w2"))),
+        ),
+        TaskNew("修键盘", "mac-air", "opencode", "v4-flash"),
+        TaskAttach("t1"),
+        TaskApprove("t1", "r1", true),
         ListAiProfiles,
         // ⚠️ **加了新消息就要在这里补一行** ✗✓（2026-09-27 ✓）——
         // 守卫【当场】报了"这些消息类型没有往返样本：[acp_sync]" ✓，
