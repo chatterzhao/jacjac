@@ -601,7 +601,6 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                             marginTop(16f)
                             height(44f)
                         }
-                        event { click { println("[hit] 按钮行") } }
                         // ⚠️⚠️ **这两个按钮曾经是"画出来但点不动"的死路** ✗✓（2026-10-30 修 ✓，实测 ✓）
                         //
                         // 原因就是本仓早就记过的那条（`Widgets.kt:52` ✓）：
