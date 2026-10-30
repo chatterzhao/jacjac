@@ -591,27 +591,15 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                     }
                     View {
                         attr { flexDirectionRow(); alignItemsCenter(); marginTop(16f) }
-                        Button {
-                            attr {
-                                padding(10f)
-                                borderRadius(6f)
-                                backgroundColor(Ds.Color2.action)
-                                highlightBackgroundColor(dim(Ds.Color2.action))
-                                titleAttr { text("重试"); fontSize(13f); color(Color.WHITE) }
-                            }
-                            event { click { ctx.retryConnect() } }
-                        }
-                        Button {
-                            attr {
-                                marginLeft(8f)
-                                padding(10f)
-                                borderRadius(6f)
-                                backgroundColor(Ds.Color2.neutralAction)
-                                highlightBackgroundColor(dim(Ds.Color2.neutralAction))
-                                titleAttr { text("取消"); fontSize(13f); color(Color.WHITE) }
-                            }
-                            event { click { ctx.dismissConnect() } }
-                        }
+                        // ⚠️⚠️ **这两个按钮曾经是"画出来但点不动"的死路** ✗✓（2026-10-30 修 ✓，实测 ✓）
+                        //
+                        // 原因就是本仓早就记过的那条（`Widgets.kt:52` ✓）：
+                        //   **`Button` + `titleAttr` 只负责【画】✓，不参与【命中测试】✗** ⇒
+                        //   用户看到「重试 / 取消」✓，点下去什么都不发生 ✓ ——
+                        //   而屏幕上写着"连接码不对…逐条查"✓，两个能救命的路都是死的 ✓。
+                        //   ⇒ 换成 [actionButton]（内容直接放进 Button ✓，那个是能点的 ✓）。
+                        actionButton({ "重试" }, { Ds.Color2.action }) { ctx.retryConnect() }
+                        actionButton({ "取消" }, { Ds.Color2.neutralAction }) { ctx.dismissConnect() }
                     }
                 }
             }
