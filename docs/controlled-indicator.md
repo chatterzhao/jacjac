@@ -182,3 +182,35 @@
 `sessionDevices` ／ `sessionCred` ／ `CredKind` ／ `closeSessionsByCred` ／ `closeSessionsOfDevice`（新增 ✓）／
 `DeviceTokens.revokeAll` ／ `service.pid` ／ `local-token` ／ 不抢焦点 ／ `setAutoRequestFocus` ／
 `apple.awt.UIElement` ／ security.md §5 ／ roadmap 0 命中。
+
+---
+
+## 2026-10-29 变更：关窗口 / 关浮窗的口径
+
+> 用户原话：「**都弹窗询问只关闭窗还是停止服务**」✓、「**服务端页面要有个显示浮窗的滑块按钮**」✓。
+
+| 动作 | 现在（2026-10-29 起） | 以前 |
+|---|---|---|
+| 浮窗 `✕` | 弹三选一：**只关闭浮窗（默认）** / 停止服务并关闭 / 取消 | 直接问"停服务？" ✗ |
+| 面板关闭 | 弹三选一：**只关这个窗口（默认）** / 一起退出服务进程 / 取消 | 同上，但没有"只关浮窗"那一侧 |
+| 「只关窗口」的效果 | **只隐藏窗口** ✓，服务与浮窗都照跑 ✓ | 之前会 dispose ⇒ 进程退出 ⇒ 再也回不来 ✗ |
+| 面板上的开关 | **`显示浮窗`** 复选框 ✓：勾上起浮窗、取消只关浮窗（不动服务）✓ | 没有这个开关 ✗ |
+| Dock 图标 | **只有一个** ✓（浮窗与服务进程都设 `UIElement`） | 三个进程各一个图标 ✗ |
+| 点 Dock 图标回面板 | ⚠️ **JDK 17 拿不到 reopen 事件** ✗（见下）⇒ 用**应用菜单「窗口 → 显示面板 ⌘0」** ✓ + **点浮窗** ✓ 两条入口 | 无入口 ✗ |
+
+### 为什么点 Dock 图标回不来（实测，别再试第四条路）
+
+```
+com.apple.eawt.ApplicationListener  → ClassNotFoundException（JDK 9 起删除）
+com.apple.eawt.Application          → 存在但未导出（module java.desktop does not export …）
+加 --add-exports 后                  → 可反射，但 JDK 17 的 Application 没有 reopen 注册入口
+```
+
+⇒ 纯 Java 无解 ✓；要真支持只能加**原生钩子**（`applicationShouldHandleReopen` 转发）。
+
+### 本轮实测（截图）
+
+1. `lsappinfo`：面板 `Foreground`、服务/浮窗 `UIElement` ⇒ **图标 1 个** ✓
+2. 关闭面板 → 三选一弹窗（默认「只关这个窗口」）✓，回车接受 ⇒ 面板隐藏 ✓、**服务与浮窗仍在** ✓
+3. 手写 `pending-approval` ⇒ 面板弹出「有设备想接进来」+ 倒计时 ✓（截图）
+4. `aircontrol stop` ⇒ **弹窗自动关闭** ✓（窗口列表里消失 ✓）—— 这就是用户报的那条
