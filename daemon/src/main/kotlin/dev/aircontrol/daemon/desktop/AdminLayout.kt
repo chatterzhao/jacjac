@@ -42,6 +42,17 @@ internal fun AdminWindow.installTop() {
     }
     top.add(stateRow)
     top.add(stateDetail)
+    // 「显示浮窗」单独一行 ✗✓（2026-10-29 改 ✓，**截图量出来的** ✓）：
+    // 第一版把它塞进右上角那排按钮里 ✓ ⇒ 状态行的可用宽度被吃掉 ✓
+    // ⇒ 截图上「服务运行中」被压成了「服务运…」✗。
+    // ⇒ 单独一行、左对齐（和 stateDetail / 权限区同一条左边线 ✓）。
+    top.add(
+        JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0)).apply {
+            isOpaque = false
+            alignmentX = java.awt.Component.LEFT_ALIGNMENT
+            add(floaterToggle)
+        },
+    )
     top.add(codePanel)
     // ⚠️ **权限区（`capsPanel`）也加进 `top`** ✓ —— 而它**定义在后面** ✗
     //（Swing 那几行是先建后拼 ✓），**所以那一句写在它定义之后** ✓（见下面 ✓）。
@@ -402,7 +413,6 @@ internal fun AdminWindow.installTopRow() {
             }
         }
     }
-    buttons.add(floaterToggle)
     buttons.add(startBtn)
     buttons.add(stopBtn)
     buttons.add(restartBtn)
