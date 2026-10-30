@@ -406,6 +406,8 @@ internal class ConsolePage : Pager() {
                 // 排在**所有浮层之后**（最上层）。早先连接弹窗被设置页盖住过一次，
                 // 那次的教训是：**弹窗必须最后画**。
                 pendingConfirmOverlay(ctx, pageW, pageH)
+                // 任务视图（2026-10-29 加✓）：整页浮层，最后画 ⇒ 在最上层 ✓
+                taskOverlay(ctx, pageW, pageH)
 
 
         }
@@ -985,6 +987,16 @@ internal class ConsoleCtx(
 
     /** 屏幕输入框里的草稿（**现在它就是远端的内容** —— 实时发出去 ✓，见 [pushScreenInput] ✓）。 */
     var screenTypeDraft by observable("")
+
+    // ── 任务视图（2026-10-29 加 ✓，见 TaskOverlay.kt / docs/three-views-and-task-model.md）──
+    /** 任务浮层开没开 ✓ */
+    var tasksOpen by observable(false)
+    /** 「选择运行时」那一层开没开 ✓ */
+    var runtimePickerOpen by observable(false)
+    /** AHP `host_tasks` 的结果 ✓（空 = 还没收到 ✓，界面显示空态而不是假数据 ✗） */
+    val uiTasks by observableList<UiTask>()
+    /** AHP `host_runtimes` 的结果 ✓ */
+    val uiRuntimes by observableList<UiRuntime>()
 
     /**
      * ⭐ **远端已经收到的那段文字** —— 差分的基准 ✓✓（2026-09-26 加）。

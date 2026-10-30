@@ -1,0 +1,179 @@
+package dev.aircontrol.app.page
+
+import com.tencent.kuikly.core.base.ViewContainer
+import com.tencent.kuikly.core.directives.velse
+import com.tencent.kuikly.core.directives.vfor
+import com.tencent.kuikly.core.directives.vif
+import com.tencent.kuikly.core.layout.FlexJustifyContent
+import com.tencent.kuikly.core.views.Scroller
+import com.tencent.kuikly.core.views.Text
+import com.tencent.kuikly.core.views.View
+import dev.aircontrol.app.design.Ds
+
+/**
+ * **任务视图**（2026-10-29 加 ✓，规范见 `docs/design/ui-ux-spec.md` §3.1/§3.3）。
+ *
+ * ## 为什么先做成"浮层"而不是第四个 pane ✗✓
+ *
+ * 现在是三视图（终端 / 屏幕 / 转录）✓，第四个 pane 要动 `body()` 的布局与所有尺寸分支 ✗ ——
+ * 而这一屏**还没有数据链路**（AHP 帧刚接上 ✓，客户端还没接线 ✗）。
+ * ⇒ 先做成**整页浮层** ✓：结构独立 ✓、能单独截屏评 ✓、接线时只换数据源 ✓。
+ *
+ * ## 这一屏只回答一件事 ✓
+ *
+ * 「**有哪些任务、我要不要动手**」✓ —— 所以每张卡只有：标题 / `runtime · model` / 状态 chip ✓，
+ * 没有按钮堆 ✗（点进去才动手 ✓）。
+ */
+internal fun ViewContainer<*, *>.taskOverlay(ctx: ConsoleCtx, pageW: Float, pageH: Float) {
+    vif({ ctx.tasksOpen }) {
+        View {
+            attr {
+                absolutePosition(0f, 0f)
+                size(pageW, pageH)
+                backgroundColor(Ds.Color2.bg)
+                flexDirectionColumn()
+            }
+            // ── 顶部：标题 + 关闭 ────────────────────────────────
+            View {
+                attr {
+                    flexDirectionRow()
+                    alignItemsCenter()
+                    justifyContent(FlexJustifyContent.SPACE_BETWEEN)
+                    padding(Ds.Space.lg)
+                }
+                View {
+                    attr { flexDirectionColumn() }
+                    Text {
+                        attr {
+                            text("任务")
+                            fontSize(22f)
+                            color(Ds.Color2.text)
+                        }
+                    }
+                    Text {
+                        attr {
+                            text(ctx.taskSubtitle())
+                            fontSize(Ds.Type.caption)
+                            color(Ds.Color2.textDim)
+                            marginTop(2f)
+                        }
+                    }
+                }
+                View {
+                    attr {
+                        padding(Ds.Space.sm)
+                        borderRadius(Ds.Radius.control)
+                        backgroundColor(Ds.Color2.surfaceHi)
+                    }
+                    Text {
+                        attr { text("关闭"); fontSize(Ds.Type.body); color(Ds.Color2.text) }
+                    }
+                    event { click { ctx.tasksOpen = false } }
+                }
+            }
+            // ── 列表 / 空态 ─────────────────────────────────────
+            vif({ ctx.uiTasks.isEmpty() }) {
+                View {
+                    attr {
+                        flex(1f)
+                        justifyContent(FlexJustifyContent.CENTER)
+                        alignItemsCenter()
+                    }
+                    Text {
+                        attr {
+                            text(TASK_EMPTY_HINT)
+                            fontSize(Ds.Type.body)
+                            color(Ds.Color2.textDim)
+                        }
+                    }
+                }
+            }
+            velse {
+                Scroller {
+                    attr { flex(1f) }
+                    View {
+                        attr { flexDirectionColumn(); padding(Ds.Space.lg) }
+                        vfor({ ctx.uiTasks }) { t ->
+                            View {
+                                attr {
+                                    flexDirectionColumn()
+                                    padding(Ds.Space.lg)
+                                    borderRadius(Ds.Radius.card)
+                                    backgroundColor(Ds.Color2.surface)
+                                    marginBottom(Ds.Space.md)
+                                }
+                                Text {
+                                    attr { text(t.title); fontSize(Ds.Type.title); color(Ds.Color2.text) }
+                                }
+                                Text {
+                                    attr {
+                                        text(t.meta)
+                                        fontSize(Ds.Type.caption)
+                                        color(Ds.Color2.textDim)
+                                        marginTop(2f)
+                                    }
+                                }
+                                Text {
+                                    attr {
+                                        text(t.stateLabel)
+                                        fontSize(Ds.Type.caption)
+                                        color(if (t.isLive) Ds.Color2.action else Ds.Color2.textDim)
+                                        marginTop(6f)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // ── 底部主行动 ─────────────────────────────────────
+            View {
+                attr {
+                    padding(Ds.Space.md, Ds.Space.lg, Ds.Space.xl, Ds.Space.lg)
+                }
+                View {
+                    attr {
+                        height(52f)
+                        borderRadius(Ds.Radius.card)
+                        backgroundColor(Ds.Color2.action)
+                        alignItemsCenter()
+                        justifyContentCenter()
+                    }
+                    Text {
+                        attr {
+                            text("+ 新建任务")
+                            fontSize(Ds.Type.title)
+                            color(com.tencent.kuikly.core.base.Color.WHITE)
+                        }
+                    }
+                    // ⚠️ 还没有运行时目录时**不要假装能建** ✗：先去"选择运行时"。
+                    event { click { ctx.openRuntimePicker() } }
+                }
+            }
+        }
+    }
+}
+
+/** 副标题：`2 个运行中 · 1 个等你批` ✓（ui-ux-spec §3.1 的第一行信息）。 */
+internal fun ConsoleCtx.taskSubtitle(): String {
+    val live = uiTasks.count { it.isLive }
+    val waiting = uiTasks.count { it.state == "waiting_approval" }
+    if (uiTasks.isEmpty()) return "还没有任务"
+    return if (waiting > 0) "$live 个运行中 · $waiting 个等你批" else "$live 个运行中"
+}
+
+/**
+ * 任务视图需要的**状态**（2026-10-29 加 ✓）—— 挂在 [ConsoleCtx] 上（同一套 observable 机制 ✓）。
+ *
+ * ⚠️ 数据源是 AHP 帧（`host_tasks` / `host_runtimes` ✓）；**接线在下一步** ✗ ——
+ * 这一轮只把界面与状态准备好 ✓，接线之前列表就是空态 ✓（不造假数据 ✗）。
+ */
+internal fun ConsoleCtx.openRuntimePicker() {
+    // ⚠️ 还没有运行时目录时**不要假装能建任务** ✗：
+    //   先把"没有可用运行时"这句给出来 ✓，等 AHP 接线后这里换成选择器 ✓。
+    if (uiRuntimes.none { it.isUsable }) {
+        status = RUNTIME_EMPTY_HINT
+        return
+    }
+    runtimePickerOpen = true
+}
