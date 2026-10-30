@@ -173,6 +173,7 @@ internal fun ConsoleCtx.doClearConnections() {
 }
 
 internal fun ConsoleCtx.dismissConnect() {
+    println("[ui] 连接失败浮层：点了「取消」")
     // 诊断：点「取消」到底有没有进到这里 ✓（"点不到" vs "点了没效果" 只能靠这行分）
     println("[connect] 取消：dismissConnect()（view=${connectViewNow.kind}）")
     connectPhase = ConnectPhase.IDLE
@@ -195,6 +196,7 @@ internal fun ConsoleCtx.dismissConnect() {
 }
 
 internal fun ConsoleCtx.retryConnect() {
+    println("[ui] 连接失败浮层：点了「重试」")
     connectPhase = ConnectPhase.IDLE
     connectDismissed = false          // 点了「重试」= 新一次 ⇒ 上次那个「取消」作废
     connect()

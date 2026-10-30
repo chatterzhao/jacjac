@@ -598,8 +598,36 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                         //   用户看到「重试 / 取消」✓，点下去什么都不发生 ✓ ——
                         //   而屏幕上写着"连接码不对…逐条查"✓，两个能救命的路都是死的 ✓。
                         //   ⇒ 换成 [actionButton]（内容直接放进 Button ✓，那个是能点的 ✓）。
-                        actionButton({ "重试" }, { Ds.Color2.action }) { ctx.retryConnect() }
-                        actionButton({ "取消" }, { Ds.Color2.neutralAction }) { ctx.dismissConnect() }
+                        // ⚠️⚠️ **这里必须用「普通 View + click」，不能用 Button** ✗✓（2026-10-30 实测 ✓）
+                        //
+                        // 现场：这个浮层里换成 `actionButton`（内部是 `Button`）之后，
+                        //   **点击仍然到不了处理器** ✗（加了 println 验的：一行日志都没有 ✓）。
+                        //   而同一屏的**抽屉**用 `View + event{click}` 是好的 ✓ ⇒ 差别就在控件本身 ✓。
+                        //   （本仓那条 `Button + titleAttr` 的老坑只是其中一半 ✓；这里是 `Button` 本体 ✓。）
+                        // ⇒ 学抽屉那套：**普通 View 撑出按钮样子 + event { click }** ✓。
+                        View {
+                            attr {
+                                padding(10f, 18f, 10f, 18f)
+                                borderRadius(6f)
+                                backgroundColor(Ds.Color2.action)
+                            }
+                            Text {
+                                attr { text("重试"); fontSize(13f); color(Color.WHITE) }
+                            }
+                            event { click { ctx.retryConnect() } }
+                        }
+                        View { attr { width(8f) } }
+                        View {
+                            attr {
+                                padding(10f, 18f, 10f, 18f)
+                                borderRadius(6f)
+                                backgroundColor(Ds.Color2.neutralAction)
+                            }
+                            Text {
+                                attr { text("取消"); fontSize(13f); color(Color.WHITE) }
+                            }
+                            event { click { ctx.dismissConnect() } }
+                        }
                     }
                 }
             }
