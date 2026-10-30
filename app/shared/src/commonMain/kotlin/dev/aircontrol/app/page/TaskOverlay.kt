@@ -9,6 +9,7 @@ import com.tencent.kuikly.core.views.Scroller
 import com.tencent.kuikly.core.views.Text
 import com.tencent.kuikly.core.views.View
 import dev.aircontrol.app.design.Ds
+import dev.aircontrol.app.view.SafeAreaPadding
 
 /**
  * **任务视图**（2026-10-29 加 ✓，规范见 `docs/design/ui-ux-spec.md` §3.1/§3.3）。
@@ -32,6 +33,12 @@ internal fun ViewContainer<*, *>.taskOverlay(ctx: ConsoleCtx, pageW: Float, page
                 size(pageW, pageH)
                 backgroundColor(Ds.Color2.bg)
                 flexDirectionColumn()
+                // ⚠️⚠️ **必须让开系统界面** ✗✓（2026-10-30 截图抓到的 ✓）：
+                //   第一版没加安全区 ⇒ 标题「任务」**压在状态栏时间上** ✓、
+                //   「关闭」压着电池图标 ✓（截图 `/tmp/t4.png` ✓）。抽屉那边早就这么做了 ✓。
+                val ins = pagerData.safeAreaInsets
+                val pad = SafeAreaPadding.around(0f, ins.top, ins.left, ins.bottom, ins.right)
+                padding(top = pad[0], left = pad[1], bottom = pad[2], right = pad[3])
             }
             // ── 顶部：标题 + 关闭 ────────────────────────────────
             View {

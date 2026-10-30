@@ -98,6 +98,27 @@ internal fun ViewContainer<*, *>.sessionDrawer(ctx: ConsoleCtx, pageWidth: Float
                     )
                 }
 
+                // ★ 任务视图入口 ✓（2026-10-29 加 ✓，见 TaskOverlay.kt / ui-ux-spec §3.1）
+                //   ⚠️ 放在**设备分组之前** ✓：它是"这一台电脑上在干什么"，比设备列表更靠前 ✓。
+                View {
+                    attr {
+                        height(40f)
+                        flexDirectionRow()
+                        alignItemsCenter()
+                        padding(left = 4f, right = 4f)
+                    }
+                    Text {
+                        attr { text("任务"); fontSize(Ds.Type.body); color(Ds.Color2.text); flex(1f) }
+                    }
+                    Text {
+                        attr {
+                            text(if (ctx.uiTasks.isEmpty()) "去开一个" else ctx.uiTasks.size.toString())
+                            fontSize(Ds.Type.caption)
+                            color(Ds.Color2.textDim)
+                        }
+                    }
+                    event { click { ctx.drawerOpen = false; ctx.tasksOpen = true } }
+                }
                 vif({ ctx.devices.isEmpty() }) {
                     Text {
                         attr {
