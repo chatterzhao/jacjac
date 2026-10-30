@@ -836,7 +836,7 @@ class AirSession(
                 notifyStateSafely(
                     SessionState.CLOSED,
                     "不再自动重试：" + when (fault) {
-                        dev.aircontrol.app.page.ConnectFault.BAD_PIN -> "这个连接码服务端不认，去电脑上抄一个新的"
+                        dev.aircontrol.app.page.ConnectFault.BAD_PIN -> "这个连接码 Server服务端不认，去电脑上抄一个新的"
                         dev.aircontrol.app.page.ConnectFault.NEEDS_APPROVAL -> "等电脑上点「同意连接」"
                         else -> reason
                     },
