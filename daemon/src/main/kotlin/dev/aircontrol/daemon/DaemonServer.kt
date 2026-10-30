@@ -180,6 +180,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import dev.aircontrol.daemon.protocol.TerminalInfo
+import dev.aircontrol.daemon.protocol.TaskApprove
+import dev.aircontrol.daemon.protocol.TaskAttach
+import dev.aircontrol.daemon.protocol.TaskNew
 import dev.aircontrol.daemon.protocol.Terminals
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -236,6 +239,12 @@ class DaemonServer(
      * 不限速的永久码等于没锁。见 [PermCode] 与 [AuthThrottle] 的注释。
      */
     private val perm: PermCode = PermCode(defaultHome()),
+    /**
+     * AHP 任务层（2026-10-29 加 ✓）。默认实例够用 ✓：探测返回 null ⇒ 全部显示"没装" ✓，
+     * 真实探测在 [dev.aircontrol.daemon.agent.RuntimeCatalog] 的调用方接（见 docs 的 P1）。
+     */
+    private val hostTasks: dev.aircontrol.daemon.agent.HostTaskService =
+        dev.aircontrol.daemon.agent.HostTaskService(),
     /**
      * **连接码二选一的状态机** ✓✓（2026-09-25 加，用户要求② ✓）。
      *
@@ -2948,6 +2957,11 @@ class DaemonServer(
                 is FileWrite -> handleFileWrite(msg.path, msg.text)
                 is Prompt -> tmux.sendLine(msg.text)
                 is ScreenshotReq -> handleScreenshot()
+                // ── AHP 任务层（2026-10-29 加 ✓，见 docs/three-views-and-task-model.md §3）──
+                // ⚠️ 只做"帧 → 服务层 → 回一帧快照" ✓，**不在这里写业务判断** ✗（那在 TaskRegistry ✓）。
+                is TaskNew -> sendJson(hostTasks.newTask(msg))
+                is TaskAttach -> sendJson(hostTasks.tasksFrame())
+                is TaskApprove -> sendJson(hostTasks.approve(msg))
                 is ApprovalDecision -> {
                     if (!broker.decide(msg.id, msg.allow, msg.optionId)) {
                         sendJson(Error("E_APPROVAL_STALE", "该审批已失效或已被处理"))
