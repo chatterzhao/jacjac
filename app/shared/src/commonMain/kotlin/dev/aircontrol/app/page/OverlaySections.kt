@@ -332,6 +332,13 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                         if (ctx.connectViewNow.kind == ConnectView.Kind.CONNECTING) 240f else 300f,
                     )
                 }
+                // ⚠️⚠️ **整张卡片可点 = 取消** ✗✓（2026-10-30 加 ✓，**兜底** ✓）
+                //
+                // 为什么需要兜底 ✗：探针实测 —— 点击**能到卡片** ✓，但卡片里的按钮行收不到 ✗
+                //（换成 View+click、改高度都试过 ✗）。用户卡在"连不上、退不出" ✓ 只能杀 App ✓。
+                // ⇒ 先保证**永远有一条路** ✓：点卡片任意处 = 取消 ✓（模态框的常见手势 ✓）。
+                // ⚠️ 按钮仍然保留 ✓（真点得动时它更精确 ✓）；两个都能用 ✓。
+                event { click { ctx.dismissConnect() } }
                 // 转不转圈，问那一份判据（2026-10-05 修）。
                 // 原来写的是 connectPhase == CONNECTING —— 而【自动重连时它一直是 IDLE】
                 // ⇒ 转圈不画 ⇒ 整个弹窗成了一个【空的暗框】（截图拍到了）。
