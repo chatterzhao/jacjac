@@ -820,6 +820,25 @@ class AirSession(
             val reason = ended.await()
             if (terminatedFlag.load()) return
 
+            // ⚠️⚠️ **"这个错重试也没用"就别重试** ✗✓（2026-10-30 加 ✓，实测现场 ✓）
+            //
+            // 现场：服务端明说「连接码不对或已失效」✓，而这里**照样一路重试** ✓ ——
+            //   界面被钉死在失败态 ✓，"去抄新码"那句反而被盖住 ✓（用户点三次都停不下来 ✗）。
+            // 判据在 [dev.aircontrol.app.page.shouldAutoRetry] ✓（带单测 ✓）：
+            //   码不对 / 等人点同意 ⇒ **停** ✓；网络抖 / 服务端刚起 ⇒ 继续重试 ✓。
+            val fault = dev.aircontrol.app.page.diagnoseConnect(reason).fault
+            if (!dev.aircontrol.app.page.shouldAutoRetry(fault)) {
+                notifyStateSafely(
+                    SessionState.CLOSED,
+                    "不再自动重试：" + when (fault) {
+                        dev.aircontrol.app.page.ConnectFault.BAD_PIN -> "这个连接码服务端不认，去电脑上抄一个新的"
+                        dev.aircontrol.app.page.ConnectFault.NEEDS_APPROVAL -> "等电脑上点「同意连接」"
+                        else -> reason
+                    },
+                )
+                return
+            }
+
             attempt++
             // ⭐ **第一次重试的时刻** ✓✓（2026-09-30 加 ✓）—— 用来算"**试了多久**" ✓。
             //
