@@ -257,6 +257,16 @@ internal fun ViewContainer<*, *>.runtimePickerOverlay(ctx: ConsoleCtx, pageW: Fl
                                         }
                                     }
                                 }
+                                // ⚠️ **可用的那个要能点** ✗✓（2026-10-30 加 ✓）：
+                                //   之前只有"看得见"，点下去什么都不会发生 ✗ ⇒ 永远建不出任务 ✗。
+                                //   这里一行只做一件事 ✓：**可用 ⇒ 用它建任务** ✓（不可用的点了没意义 ✗）。
+                                if (r.isUsable) {
+                                    event {
+                                        click {
+                                            ctx.startTaskWith(r.id, r.name)
+                                        }
+                                    }
+                                }
                                 vif({ r.reasonLabel != null }) {
                                     Text {
                                         attr {
@@ -300,6 +310,21 @@ internal fun ConsoleCtx.taskSubtitle(): String {
  */
 internal val ConsoleCtx.runtimesNow: List<UiRuntime>
     get() = dev.aircontrol.app.client.AirClient.active?.hostRuntimes ?: uiRuntimes
+
+/**
+ * **用某个运行时建一个任务** ✓（2026-10-30 加 ✓）。
+ *
+ * 现在只做到"把帧发出去 + 把面板切到任务列表" ✓；
+ * 真正的对话在 ACP 那一层 ✓（这条任务视图只负责"看得见、点得动" ✓）。
+ *
+ * ⚠️ 标题先按运行时的名字生成 ✓（"OpenCode 任务"✓）—— 等输入框做好再让用户起名 ✓。
+ */
+internal fun ConsoleCtx.startTaskWith(runtimeId: String, runtimeName: String) {
+    val title = runtimeName.trim().ifBlank { runtimeId }
+    runtimePickerOpen = false
+    dev.aircontrol.app.client.AirClient.active?.sendFrame(newTaskFrame(title, runtimeId))
+    taskHint = "已发出：新建任务「$title」"
+}
 
 internal fun ConsoleCtx.openRuntimePicker() {
     // ⚠️ 还没有运行时目录时**不要假装能建任务** ✗：

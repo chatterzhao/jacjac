@@ -454,6 +454,16 @@ class AirSession(
         }
     }
 
+    /**
+     * **发一帧任意消息** ✓（2026-10-30 加 ✓，给 AHP 任务层用 ✓）。
+     *
+     * ⚠️ 只给"小而确定"的帧用 ✓（`task_new` / `task_attach` / `task_approve` ✓）——
+     * 大帧（截图/文件分块）有各自的通道 ✓，别走这里 ✗。
+     */
+    fun sendFrame(msg: AirMessage) {
+        scope.launch { runCatching { send(dev.aircontrol.app.protocol.encodeMessage(msg)) } }
+    }
+
     fun sendPrompt(text: String) {
         scope.launch { runCatching { send(encodeMessage(Prompt(text))) }.onFailure { notifyError("发送失败：${it.message}") } }
     }

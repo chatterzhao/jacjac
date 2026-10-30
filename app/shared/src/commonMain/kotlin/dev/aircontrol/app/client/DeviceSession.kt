@@ -189,6 +189,11 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
     var capabilities: Capabilities? = null
         private set
 
+    /** 发一帧（AHP 任务层用）✓ —— 见 [dev.aircontrol.app.session.AirSession.sendFrame]。 */
+    fun sendFrame(msg: dev.aircontrol.app.protocol.AirMessage) {
+        session?.sendFrame(msg)
+    }
+
     // ── AHP 任务层（2026-10-30 加 ✓）──────────────────────────────────────
     /** 运行时目录（空 = 还没收到 ✓，界面显示"没探测到"而不是假列表 ✓）。 */
     val hostRuntimes = mutableListOf<UiRuntime>()
@@ -868,3 +873,5 @@ internal fun mergeAcpEvent(list: List<AcpEvent>, event: AcpEvent): List<AcpEvent
     }
     return (list + event).takeLast(ACP_EVENT_LIMIT)
 }
+
+/** 透传给会话 ✓（AHP 任务层用 ✓）。 */
