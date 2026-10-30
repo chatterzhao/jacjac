@@ -20,6 +20,11 @@ import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.AiProfileInfo
 import dev.aircontrol.app.protocol.AgentOption
 import dev.aircontrol.app.protocol.Capabilities
+import dev.aircontrol.app.page.UiRuntime
+import dev.aircontrol.app.page.UiTask
+import dev.aircontrol.app.page.sortForList
+import dev.aircontrol.app.page.toUiRuntimes
+import dev.aircontrol.app.page.toUiTasks
 import dev.aircontrol.app.protocol.Output
 import dev.aircontrol.app.protocol.SessionInfo
 import dev.aircontrol.app.session.AirSession
@@ -183,6 +188,12 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         internal set
     var capabilities: Capabilities? = null
         private set
+
+    // ── AHP 任务层（2026-10-30 加 ✓）──────────────────────────────────────
+    /** 运行时目录（空 = 还没收到 ✓，界面显示"没探测到"而不是假列表 ✓）。 */
+    val hostRuntimes = mutableListOf<UiRuntime>()
+    /** 任务列表（已在跑/等审批的置顶 ✓，见 sortForList ✓）。 */
+    val hostTasks = mutableListOf<UiTask>()
 
     /** Server服务端自报的主机名；多机器时用来区分是哪一台。 */
     var remoteName: String = ""
@@ -399,6 +410,19 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
                 }
                 else -> Unit
             }
+            changed()
+        }
+        // ── AHP 任务层（2026-10-30 加 ✓）：快照帧 ⇒ 页面状态 ──────────────
+        // ⚠️ 用 onPage1（回主线程）✓：这两条会直接改 observable 列表 ✓，
+        //    在 IO 线程改 Kuikly 状态是本仓明令禁止的 ✗（kuikly-thread-discipline.md ✓）。
+        session.onHostRuntimes = onPage1 { frame: dev.aircontrol.app.protocol.HostRuntimes ->
+            hostRuntimes.clear()
+            hostRuntimes.addAll(toUiRuntimes(frame))
+            changed()
+        }
+        session.onHostTasks = onPage1 { frame: dev.aircontrol.app.protocol.HostTasks ->
+            hostTasks.clear()
+            hostTasks.addAll(sortForList(toUiTasks(frame)))
             changed()
         }
         session.onCapabilities = onPage1 { caps: Capabilities ->

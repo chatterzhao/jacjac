@@ -82,6 +82,8 @@ import dev.aircontrol.app.protocol.*
  * 所以那 105 行原文可以**原样**留在那里。搬家就该是这样。
  */
 internal interface SessionHost {
+    var onHostRuntimes: ((dev.aircontrol.app.protocol.HostRuntimes) -> Unit)?
+    var onHostTasks: ((dev.aircontrol.app.protocol.HostTasks) -> Unit)?
     var onAcpEvent: ((AcpEvent) -> Unit)?
     var onAcpHistory: ((AcpHistory) -> Unit)?
     var onAcpState: ((AcpState) -> Unit)?
@@ -168,6 +170,9 @@ internal class SessionDispatcher(private val host: SessionHost) {
                 markAuthorized("已连上")
                 onCapabilities?.invoke(msg)
             }
+            // ── AHP 任务层（2026-10-30 加 ✓）──
+            is dev.aircontrol.app.protocol.HostRuntimes -> onHostRuntimes?.invoke(msg)
+            is dev.aircontrol.app.protocol.HostTasks -> onHostTasks?.invoke(msg)
             is ApprovalRequest -> onApprovalRequest?.invoke(msg)
             is AwaitingApproval -> {
                 // ⚠️⚠️ **这里【绝不能】置 READY** ✗✓ —— 它恰恰说明"还没被批准" ✓。

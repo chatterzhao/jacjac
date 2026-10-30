@@ -833,6 +833,13 @@ class DaemonServer(
             // 先告诉手机「本机智能体能提供什么」，UI 据此适配（ADR-8）
             runCatching { sendJson(integration.toCapabilities()) }
                 .onFailure { System.err.println("[daemon] 推 capabilities 失败：$it") }
+            // ── AHP 任务层（2026-10-30 加 ✓）：连上就把"有哪些运行时"推过去 ✓ ──
+            //   为什么要推 ✗：客户端**不自己探测** ✓（它不在那台电脑上 ✓）；
+            //   没有这一帧，任务视图永远是"没探测到" ✓。
+            runCatching { sendJson(hostTasks.runtimesFrame()) }
+                .onFailure { System.err.println("[daemon] 推运行时目录失败（不影响连接）：$it") }
+            runCatching { sendJson(hostTasks.tasksFrame()) }
+                .onFailure { System.err.println("[daemon] 推任务列表失败（不影响连接）：$it") }
             // 会话清单是快照帧（protocol.md §2）：整体覆盖，不靠回放
             runCatching { pushSessions() }
                 .onFailure { System.err.println("[daemon] 推会话清单失败（不影响连接）：$it") }

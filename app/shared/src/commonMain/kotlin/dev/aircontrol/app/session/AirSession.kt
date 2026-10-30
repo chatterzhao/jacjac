@@ -157,6 +157,12 @@ class AirSession(
     /** 本机可用的智能体清单（快照帧）。 */
     override var onAgents: ((Agents) -> Unit)? = null
 
+    // ── AHP 任务层（2026-10-30 加 ✓，见 docs/three-views-and-task-model.md §3）──
+    /** 运行时目录（快照帧）✓；失败项带原因 ✓。 */
+    override var onHostRuntimes: ((dev.aircontrol.app.protocol.HostRuntimes) -> Unit)? = null
+    /** 任务列表（快照帧）✓。 */
+    override var onHostTasks: ((dev.aircontrol.app.protocol.HostTasks) -> Unit)? = null
+
     // ── 结构化（ACP）会话：转录视图那一条 ──────────────────────────────────
 
     /**

@@ -287,8 +287,10 @@ internal fun ConsoleCtx.taskSubtitle(): String {
 internal fun ConsoleCtx.openRuntimePicker() {
     // ⚠️ 还没有运行时目录时**不要假装能建任务** ✗：
     //   先把"没有可用运行时"这句给出来 ✓，等 AHP 接线后这里换成选择器 ✓。
-    if (uiRuntimes.none { it.isUsable }) {
-        // 行内提示（不是 status ✗ —— 那条在浮层里看不见 ✓）
+    // ⚠️ **只有"一个都没探测到"才拦** ✗✓：
+    //   有列表但全不可用时，**要让人看见原因** ✓（"没装 / 起不来 / 超时"✓）——
+    //   拦在门外只会得到"点了没反应" ✗（这正是上一轮修的那个问题 ✓）。
+    if (uiRuntimes.isEmpty()) {
         taskHint = RUNTIME_EMPTY_HINT
         return
     }
