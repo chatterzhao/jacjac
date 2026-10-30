@@ -35,6 +35,32 @@ import javax.swing.WindowConstants
 //   两半分级：bounds 零容差（实测同码两次逐字节一致）；PNG 比差异率、门限 2%
 //   （实测基线噪声 0.871%，是字体抗锯齿抖动，不是布局变化）。
 
+/**
+ * **应用菜单**：给"面板被收起来以后怎么回来"一条**一定走得通**的路 ✓（2026-10-29 加 ✓）。
+ *
+ * 为什么需要它 ✗：JDK 17 拿不到 Dock 的 reopen 事件 ✓（见 [installCloseHandlers] 里那段实测 ✓），
+ * 于是"关掉面板"之后，纯 Java 这边**没有系统入口**把它叫回来 ✗。
+ * ⇒ 菜单里放一条「显示面板」（⌘0）✓ —— macOS 上每个 App 都有菜单栏 ✓，这是用户本来就会看的地方 ✓。
+ */
+internal fun AdminWindow.installMenuBar() {
+    frame.jMenuBar = javax.swing.JMenuBar().apply {
+        add(
+            javax.swing.JMenu("窗口").apply {
+                add(
+                    javax.swing.JMenuItem("显示面板").apply {
+                        accelerator = javax.swing.KeyStroke.getKeyStroke("meta 0")
+                        addActionListener {
+                            frame.isVisible = true
+                            frame.toFront()
+                            refresh()
+                        }
+                    },
+                )
+            },
+        )
+    }
+}
+
 /** 把顶部那一排装好：三个子面板左对齐、依次加进 top，再把 top 挂到 root 的北边。 */
 internal fun AdminWindow.installTop() {
     listOf(stateRow, stateDetail, codePanel).forEach {
@@ -438,6 +464,17 @@ internal fun AdminWindow.installCloseHandlers() {
             askAndClose(frame, closeFile) { refresh() }
         }
     })
+    // ⚠️⚠️ **Dock 点图标"重新打开"在 JDK 17 上做不到** ✗✓（2026-10-29 实测 ✓）
+    //
+    // 实测两条都失败 ✓：
+    //   · `com.apple.eawt.ApplicationListener` —— **类已经没了** ✗（ClassNotFoundException ✓）；
+    //   · `com.apple.eawt.Application` —— 存在但**未导出** ✗
+    //     （`… does not export com.apple.eawt to unnamed module`）；
+    //     就算加 `--add-exports` ✓，JDK 17 的 `Application` 也**没有 reopen 注册入口** ✗。
+    // ⇒ 纯 Java 拿不到那个事件 ✗。**不装死了**：给两条一定能用的入口 ✓
+    //   · 应用菜单「显示面板」✓（macOS 用户习惯从这里回来 ✓，见 [installMenuBar]）；
+    //   · 点浮窗 ✓（`StatusFloater.openDesktop` ✓，那条实测一直好用 ✓）。
+    // 下面这段仍然留着 ✓：万一将来 JDK 恢复了 API ✓，它自动生效 ✓（失败只打一行日志 ✓）。
     // ★ Dock 图标点一下 ⇒ 把隐藏的面板再显示出来 ✓（不在 macOS 上 / 反射失败 ⇒ 只打一行日志 ✓）
     installDockReopenHandler {
         frame.isVisible = true

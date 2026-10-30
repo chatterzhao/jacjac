@@ -302,6 +302,7 @@ object AdminWindow {
         // ⚠️ **`capsPanel` 不在这里** ✗ —— 它**定义在后面** ✓（Swing 是先建后拼 ✓）
         // ⇒ 它那一句对齐写在它被 `top.add` 的地方 ✓。
         installTop()
+        installMenuBar()
 
         // ⚠️ **卡片和日志不再对半分** ✓✓（2026-09-25 改，用户说"UI 太丑" ✓）：
         // 原来 `GridLayout(2,1)` 是**各占一半** ✗ → 卡片（就五六行 ✓）被拉得空荡荡 ✓、
