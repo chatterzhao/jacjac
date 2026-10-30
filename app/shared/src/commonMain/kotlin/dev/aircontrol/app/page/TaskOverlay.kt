@@ -186,15 +186,21 @@ internal fun ViewContainer<*, *>.taskOverlay(ctx: ConsoleCtx, pageW: Float, page
 internal fun ViewContainer<*, *>.runtimePickerOverlay(ctx: ConsoleCtx, pageW: Float, pageH: Float) {
     vif({ ctx.runtimePickerOpen }) {
         View {
+            // ⚠️⚠️ **别再用 `pageH - 420` 算位置** ✗✓（2026-10-30 改 ✓，实测 ✓）：
+            //   这一层是挂在**带安全区内边距的浮层**里的 ✓ ⇒ 绝对坐标从"内边距之后"算起 ✓，
+            //   `pageH - 420` 就落到**屏幕下方看不见**的地方 ✗（我这一轮就是这样：点了没反应 ✓）。
+            //   ⇒ 改成**布局**而不是坐标 ✓：整页铺满 + 内容**底部对齐**（`FLEX_END`）✓，
+            //   尺寸由常量 420 给 ✓ —— 跟安全区怎么变都成立 ✓。
             attr {
                 absolutePosition(0f, 0f)
                 size(pageW, pageH)
                 backgroundColor(Ds.Color2.tint(Ds.Color2.bg, 0.6f))
+                flexDirectionColumn()
+                justifyContent(FlexJustifyContent.FLEX_END)
             }
             event { click { ctx.runtimePickerOpen = false } }
             View {
                 attr {
-                    absolutePosition(0f, pageH - 420f)
                     size(pageW, 420f)
                     backgroundColor(Ds.Color2.surface)
                     borderRadius(Ds.Radius.card)
