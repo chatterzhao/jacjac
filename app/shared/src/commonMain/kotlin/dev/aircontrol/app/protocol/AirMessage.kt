@@ -434,3 +434,74 @@ data class TerminalInfo(
 @Serializable
 @SerialName("list_ai_profiles")
 object ListAiProfiles : AirMessage
+
+// ── AHP：任务视图（2026-10-29 加 ✓，设计见 docs/three-views-and-task-model.md §3）──────────
+//
+// ⚠️ 这一组是**任务层**（AHP ✓），不是 agent 那一层（ACP ✓）：
+//   · Host 才会聚合"有多台/多运行时"的信息 ✓；
+//   · 客户端**不认识**任何具体 CLI ✗，只认 runtimeId ✓。
+
+/** daemon→Client客户端：运行时目录 ✓（`health` 失败时 `reason` 必有 ✓）。 */
+@Serializable
+@SerialName("host_runtimes")
+data class HostRuntimes(
+    val items: List<RuntimeDto> = emptyList(),
+) : AirMessage
+
+@Serializable
+data class RuntimeDto(
+    val id: String,
+    val name: String,
+    /** `acp` / `pty`（老客户端不认识就按 pty 处理 ✓） */
+    val protocol: String = "pty",
+    /** `ok` / `failed` / `unknown` */
+    val health: String = "unknown",
+    val reason: String? = null,
+    val version: String? = null,
+)
+
+/** daemon→Client客户端：任务列表 ✓（多端同步的"快照"那一半 ✓）。 */
+@Serializable
+@SerialName("host_tasks")
+data class HostTasks(
+    val items: List<TaskDto> = emptyList(),
+) : AirMessage
+
+@Serializable
+data class TaskDto(
+    val id: String,
+    val title: String,
+    val host: String = "",
+    val runtimeId: String = "",
+    val model: String? = null,
+    /** `idle` / `running` / `waiting_approval` / `done` / `failed` / `cancelled` */
+    val state: String = "idle",
+    val attempts: Int = 0,
+    /** 能不能换运行时（UI 用 ✓，等于"这一轮结束了" ✓） */
+    val canSwitchRuntime: Boolean = true,
+    val evidence: List<String> = emptyList(),
+) : AirMessage
+
+/** Client客户端→daemon：建任务 ✓。 */
+@Serializable
+@SerialName("task_new")
+data class TaskNew(
+    val title: String,
+    val host: String = "",
+    val runtimeId: String,
+    val model: String? = null,
+) : AirMessage
+
+/** Client客户端→daemon：订阅/刷新某个任务 ✓（之后走 ACP 的流 ✓）。 */
+@Serializable
+@SerialName("task_attach")
+data class TaskAttach(val taskId: String) : AirMessage
+
+/** Client客户端→daemon：审批 ✓（**多端只生效一次** ✓，见 TaskRegistry.approve ✓）。 */
+@Serializable
+@SerialName("task_approve")
+data class TaskApprove(
+    val taskId: String,
+    val requestId: String,
+    val allow: Boolean,
+) : AirMessage
