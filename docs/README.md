@@ -25,6 +25,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [app-management.md](app-management.md) | **应用管理与三方件分发**：tmux/psmux/tailscale **不再打进包** ✗ ⇒ 传 release（官方原名 ＋ sha256 ✓）；**默认不装、不阻塞** ✓（⚠️ 现状是"启动时后台自动装" ✗）；应用管理页接 `roadmap.md` #1064 那七条 ✓ | 做打包/发布/Server服务端界面的人 |
 | [feature-requirements.md](feature-requirements.md) | 对标业界手机Client客户端的功能需求与差距清单（2026-09-09） | 所有人 |
 | [acp-alignment-2026-10.md](acp-alignment-2026-10.md) | **ACP 对照**：本地 freely/Zed 参考、v1 schema、opencode #14301、AirControl 的审批/模式/能力差距 | 做 ACP/Agent 集成的人 |
+| [design/ui-ux-spec.md](design/ui-ux-spec.md) | **UI/UX 规范（Client+Server）**：设计令牌（色/字/间距/圆角/触达）、Client 四屏（任务列表/详情/选 Runtime/远程）、Server 面板、三视图交互契约、状态与异常、可实现性约束、验收判据；Lunacy 设计稿与导出约定见 `design/lunacy/` | 做 UI/UX 与实现的人 |
 | [design-system-v2.md](design-system-v2.md) | **设计系统 v2**：Calm technical cockpit；现状审计、token、组件规则、分阶段落地；后端状态/错误/审批契约 | 做 UI/UX/前端/后端的人 |
 | [roadmap-review.md](roadmap-review.md) | 路线图评审：阶段排序的问题与修订后的阶段（2026-09-09） | 所有人 |
 | [setup-and-tools.md](setup-and-tools.md) | **安装与工具管理**：三种安装方式（skill / 脚本 / 安装包）+ 工具管理界面 | 用户、开发者 |
