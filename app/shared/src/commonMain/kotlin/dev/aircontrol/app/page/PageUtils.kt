@@ -54,11 +54,30 @@ internal fun compatOf(caps: Capabilities?): String {
     return when {
         CLIENT_PROTOCOL_VERSION < caps.minClient ->
             "Server服务端要求更新的 App（需要协议 ${caps.minClient}，本机 $CLIENT_PROTOCOL_VERSION）"
+        // ⚠️ **"Server服务端太旧"必须单独判** ✗✓（2026-10-29 加 ✓）：
+        //   以前只判"Server 更新"✗ ⇒ 反过来（Server 更旧、App 先升）**一声不吭** ✓，
+        //   用户会看到"连上了但有些功能就是不对" ✓ —— 因为旧Server服务端根本不懂新帧 ✓。
+        //   这条和 `MIN_SUPPORTED_CLIENT_PROTOCOL` 是**同一枚硬币的两面** ✓：
+        //   对方也有一条"最低客户端协议" ✓，我们这边要有对应的"最低Server协议" ✓。
+        // 0 = 老Server服务端根本不报协议 ⇒ 也算"太旧"（它不懂新帧）
+        caps.protocol < MIN_SERVER_PROTOCOL ->
+            "Server服务端太旧（协议 ${caps.protocol}，本机要求至少 $MIN_SERVER_PROTOCOL）—— " +
+                "请先升级电脑上的 Server服务端"
         caps.protocol > CLIENT_PROTOCOL_VERSION ->
             "Server服务端较新（协议 ${caps.protocol}），建议升级 App"
         else -> ""
     }
 }
+
+/**
+ * **本 App 愿意连的最低Server服务端协议** ✓ —— 和Server服务端那边的
+ * `MIN_SUPPORTED_CLIENT_PROTOCOL` 对称：**永远只落后一档** ✓。
+ *
+ * 为什么是 `CLIENT_PROTOCOL_VERSION - 1` ✗：
+ * 用户可能先升级手机 ✓ —— 如果写成 `= CLIENT_PROTOCOL_VERSION`（旧值），
+ * 那"先升手机"的人就会被**自己**的 App 挡住 ✓，而旧Server服务端其实还能干大部分活 ✓。
+ */
+internal const val MIN_SERVER_PROTOCOL: Int = CLIENT_PROTOCOL_VERSION - 1
 
 
 // ══════════════════════════════════════════════════════════

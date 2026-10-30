@@ -170,6 +170,11 @@ data class Capabilities(
      * 本 App 的 [CLIENT_PROTOCOL_VERSION] 低于它 → 必须提示升级 App。
      */
     val minClient: Int = 0,
+    /**
+     * Server服务端支持的能力位（2026-10-29 加 ✓）。老Server服务端不带 ⇒ 空 = 什么都不敢假设 ✓。
+     * 用 `hasCap("screen")` 判断，别比版本号 ✗。
+     */
+    val caps: List<String> = emptyList(),
 ) : AirMessage
 
 /** daemon→Client客户端：等待人工决定的批准请求，daemon 侧阻塞中。[detail] 不截断。 */

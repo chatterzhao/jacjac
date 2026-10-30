@@ -25,7 +25,19 @@ const val PROTOCOL_VERSION: Int = 2
  * 为什么要有这个：两边独立升级，现场必然出现版本错配。低于这条线就别硬撑——
  * 与其让用户对着一个行为诡异的 App 猜半天，不如连上就明说「你该升级 App 了」。
  */
-const val MIN_SUPPORTED_CLIENT_PROTOCOL: Int = 2
+// 兼容窗口：**永远只落后一档**（= PROTOCOL_VERSION - 1）。
+// 两端审核不同步（App Store 慢），新 Server服务端一定先于新 Client客户端出现；
+// 若写成 = PROTOCOL_VERSION（旧值），协议一升到 3 就把所有 0.2.9/0.2.10 用户当场全拒。
+// ⚠️ 不要手写数字：`ProtocolCompatTest` 钉着这条不变量。
+const val MIN_SUPPORTED_CLIENT_PROTOCOL: Int = PROTOCOL_VERSION - 1
+
+/**
+ * Server服务端当前支持的能力位 ✓（`Ready.caps` 就发这个 ✓）。
+ *
+ * ⚠️ **只增不减** ✗✓：删掉一个位等于悄悄收回能力 ✓，老 Client客户端会继续按旧行为发 ✓。
+ * ⚠️ 加位**必须先真的实现** ✗：声明了却做不到，客户端会走一条不存在的路 ✓。
+ */
+val SERVED_CAPS: List<String> = listOf("screen", "term", "files", "acp", "approval")
 
 /**
  * Server服务端应用版本。**发版时改这里。**
@@ -212,6 +224,13 @@ data class Capabilities(
     val version: String = DAEMON_VERSION,
     /** Server服务端讲的协议版本。 */
     val protocol: Int = PROTOCOL_VERSION,
+    /**
+     * 本Server服务端支持的能力位（**只增不减** ✓，2026-10-29 加 ✓）。
+     *
+     * 为什么用能力位而不是版本号比较：新功能不必等协议 +1；
+     * 老 Client客户端不认识某些位就**忽略** ✓，发送方**先看对方声明再发** ✓。
+     */
+    val caps: List<String> = SERVED_CAPS,
     /**
      * Server服务端要求Client客户端**至少**达到的协议版本。
      * Client客户端的协议版本低于它 → 明确提示升级 App，而不是带着错配硬跑。
