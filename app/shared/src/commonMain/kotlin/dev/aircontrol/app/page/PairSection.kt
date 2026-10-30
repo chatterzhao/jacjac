@@ -33,6 +33,15 @@ internal fun ConsoleCtx.pair() {
     host = info.host
     portText = info.port.toString()
     pinText = info.pin
+    // ⚠️⚠️ **用户刚给了一个连接码 ⇒ 把旧令牌丢掉** ✗✓（2026-10-30 修 ✓，B3 ✓）
+    //
+    // 现场（服务端日志 ✓）：删掉连接记录、拿新码重连，日志还是
+    //   `认证失败（码不对）… 带令牌=true` ✓ ——
+    // 因为 `AirSession.connect()` 会先按 `host:port` 从磁盘**捞出旧令牌** ✓，
+    // 令牌一旦存在就**优先走令牌认证** ✗ ⇒ 新码根本没被用上 ✓。
+    // 而界面把它归成"连接码不对"✗ ⇒ 用户按提示反复抄新码，**永远连不上** ✗✓。
+    // ⇒ 语义很简单：**人刚给了码，就用码** ✓（令牌是"不用输码"的便利 ✓，不是优先权 ✓）。
+    runCatching { dev.aircontrol.app.store.saveDeviceToken("${info.host}:${info.port}", "") }
     AirClient.addDevice(
         Device(id = info.deviceId, name = info.host, host = info.host, port = info.port, pin = info.pin, fp = info.fp),
     )
