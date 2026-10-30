@@ -993,6 +993,8 @@ internal class ConsoleCtx(
     var tasksOpen by observable(false)
     /** 「选择运行时」那一层开没开 ✓ */
     var runtimePickerOpen by observable(false)
+    /** 任务浮层里的**行内提示** ✓（不能用 `status`：那条会被浮层盖住 ✗） */
+    var taskHint by observable("")
     /** AHP `host_tasks` 的结果 ✓（空 = 还没收到 ✓，界面显示空态而不是假数据 ✗） */
     val uiTasks by observableList<UiTask>()
     /** AHP `host_runtimes` 的结果 ✓ */

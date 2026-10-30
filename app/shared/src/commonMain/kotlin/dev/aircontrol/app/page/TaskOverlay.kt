@@ -1,5 +1,7 @@
 package dev.aircontrol.app.page
 
+import com.tencent.kuikly.core.base.Border
+import com.tencent.kuikly.core.base.BorderStyle
 import com.tencent.kuikly.core.base.ViewContainer
 import com.tencent.kuikly.core.directives.velse
 import com.tencent.kuikly.core.directives.vfor
@@ -138,6 +140,19 @@ internal fun ViewContainer<*, *>.taskOverlay(ctx: ConsoleCtx, pageW: Float, page
                 attr {
                     padding(Ds.Space.md, Ds.Space.lg, Ds.Space.xl, Ds.Space.lg)
                 }
+                // ⚠️ **行内提示** ✗✓（2026-10-30 加 ✓，截图发现的 ✓）：
+                //   原来只写 `status` ✓ ⇒ 那条渲染在键行/横幅里 ✓，**被浮层盖住** ✗ ⇒
+                //   用户点「+ 新建任务」以为没反应 ✓。提示必须出现在**他正在看的这一层** ✓。
+                vif({ ctx.taskHint.isNotBlank() }) {
+                    Text {
+                        attr {
+                            text(ctx.taskHint)
+                            fontSize(Ds.Type.caption)
+                            color(Ds.Color2.textDim)
+                            marginBottom(Ds.Space.sm)
+                        }
+                    }
+                }
                 View {
                     attr {
                         height(52f)
@@ -155,6 +170,100 @@ internal fun ViewContainer<*, *>.taskOverlay(ctx: ConsoleCtx, pageW: Float, page
                     }
                     // ⚠️ 还没有运行时目录时**不要假装能建** ✗：先去"选择运行时"。
                     event { click { ctx.openRuntimePicker() } }
+                }
+            }
+        }
+        runtimePickerOverlay(ctx, pageW, pageH)
+    }
+}
+
+/**
+ * **选择运行时**（ui-ux-spec §3.3）—— 2026-10-30 加 ✓。
+ *
+ * 只列 AHP 已经报上来的（`uiRuntimes` ✓）；**一个都没有时不画假列表** ✗，
+ * 直接说"还没探测到" + 该干什么 ✓（和列表页的空态同一条规矩 ✓）。
+ */
+internal fun ViewContainer<*, *>.runtimePickerOverlay(ctx: ConsoleCtx, pageW: Float, pageH: Float) {
+    vif({ ctx.runtimePickerOpen }) {
+        View {
+            attr {
+                absolutePosition(0f, 0f)
+                size(pageW, pageH)
+                backgroundColor(Ds.Color2.tint(Ds.Color2.bg, 0.6f))
+            }
+            event { click { ctx.runtimePickerOpen = false } }
+            View {
+                attr {
+                    absolutePosition(0f, pageH - 420f)
+                    size(pageW, 420f)
+                    backgroundColor(Ds.Color2.surface)
+                    borderRadius(Ds.Radius.card)
+                    padding(Ds.Space.lg)
+                    flexDirectionColumn()
+                }
+                Text {
+                    attr { text("选择运行时"); fontSize(Ds.Type.title); color(Ds.Color2.text) }
+                }
+                Text {
+                    attr {
+                        text("换运行时会在这个任务里新开一轮，保留上一轮的上下文摘要。")
+                        fontSize(Ds.Type.caption)
+                        color(Ds.Color2.textDim)
+                        marginTop(4f)
+                    }
+                }
+                vif({ ctx.uiRuntimes.isEmpty() }) {
+                    Text {
+                        attr {
+                            text(RUNTIME_EMPTY_HINT)
+                            fontSize(Ds.Type.body)
+                            color(Ds.Color2.textDim)
+                            marginTop(Ds.Space.lg)
+                        }
+                    }
+                }
+                velse {
+                    Scroller {
+                        attr { flex(1f); marginTop(Ds.Space.md) }
+                        vfor({ ctx.uiRuntimes }) { r ->
+                            View {
+                                attr {
+                                    flexDirectionColumn()
+                                    padding(Ds.Space.md)
+                                    borderRadius(Ds.Radius.control)
+                                    backgroundColor(Ds.Color2.surfaceHi)
+                                    marginBottom(Ds.Space.sm)
+                                }
+                                View {
+                                    attr {
+                                        flexDirectionRow()
+                                        alignItemsCenter()
+                                        justifyContent(FlexJustifyContent.SPACE_BETWEEN)
+                                    }
+                                    Text {
+                                        attr { text(r.name); fontSize(Ds.Type.body); color(Ds.Color2.text) }
+                                    }
+                                    Text {
+                                        attr {
+                                            text(r.statusLabel)
+                                            fontSize(Ds.Type.caption)
+                                            color(if (r.isUsable) Ds.Color2.action else Ds.Color2.textDim)
+                                        }
+                                    }
+                                }
+                                vif({ r.reasonLabel != null }) {
+                                    Text {
+                                        attr {
+                                            text(r.reasonLabel.orEmpty())
+                                            fontSize(Ds.Type.caption)
+                                            color(Ds.Color2.textFaint)
+                                            marginTop(2f)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -179,8 +288,10 @@ internal fun ConsoleCtx.openRuntimePicker() {
     // ⚠️ 还没有运行时目录时**不要假装能建任务** ✗：
     //   先把"没有可用运行时"这句给出来 ✓，等 AHP 接线后这里换成选择器 ✓。
     if (uiRuntimes.none { it.isUsable }) {
-        status = RUNTIME_EMPTY_HINT
+        // 行内提示（不是 status ✗ —— 那条在浮层里看不见 ✓）
+        taskHint = RUNTIME_EMPTY_HINT
         return
     }
+    taskHint = ""
     runtimePickerOpen = true
 }
