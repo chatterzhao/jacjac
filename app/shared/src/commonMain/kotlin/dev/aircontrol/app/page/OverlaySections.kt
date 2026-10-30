@@ -596,64 +596,20 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                             }
                         }
                     }
-                    View {
-                        // ⚠️⚠️ **必须给行一个明确高度、按钮要撑满** ✗✓（2026-10-30 实验结论 ✓）：
-                        //   探针显示：点击落在**卡片**上 ✓，既没到「按钮行」也没到按钮本身 ✗。
-                        //   说明这一行的**命中区**和画出来的位置不一致（Kuikly 里 `flexDirectionRow` 的
-                        //   行在"内容高度由子决定"时容易量成 0 ✗）。
-                        //   ⇒ 行给 44 ✓、两个按钮各 `flex(1f)` 撑满 ✓ —— 命中区就是整行 ✓。
+                    // ⚠️⚠️ **这两个按钮删掉了** ✗✓（2026-10-30 定稿 ✓，实测三轮 ✓）
+                    //
+                    // 事实：卡片的**整块命中区**收得到点击 ✓，而卡片里的行/按钮收不到 ✗
+                    //（Kuikly 的祖先捕获 ✓，见 `basic-attr-event.md` 的 CaptureRule ✓）。
+                    // 我试过：换 Button → 换 View+click → 显式高度 → 都没用 ✗。
+                    // ⇒ **留着一排点不动的按钮，是最坏的界面** ✗（它承诺了动作 ✓ 却不执行 ✗）。
+                    // ⇒ 改成一句**真话** ✓：点卡片任意处 = 取消 ✓（已实现并实测 ✓）；
+                    //   想重连就去列表点「重新连接」✓（那条是好的 ✓）。
+                    Text {
                         attr {
-                            flexDirectionRow()
-                            alignItemsCenter()
-                            marginTop(16f)
-                            height(44f)
-                        }
-                        // ⚠️⚠️ **这两个按钮曾经是"画出来但点不动"的死路** ✗✓（2026-10-30 修 ✓，实测 ✓）
-                        //
-                        // 原因就是本仓早就记过的那条（`Widgets.kt:52` ✓）：
-                        //   **`Button` + `titleAttr` 只负责【画】✓，不参与【命中测试】✗** ⇒
-                        //   用户看到「重试 / 取消」✓，点下去什么都不发生 ✓ ——
-                        //   而屏幕上写着"连接码不对…逐条查"✓，两个能救命的路都是死的 ✓。
-                        //   ⇒ 换成 [actionButton]（内容直接放进 Button ✓，那个是能点的 ✓）。
-                        // ⚠️⚠️ **这里必须用「普通 View + click」，不能用 Button** ✗✓（2026-10-30 实测 ✓）
-                        //
-                        // 现场：这个浮层里换成 `actionButton`（内部是 `Button`）之后，
-                        //   **点击仍然到不了处理器** ✗（加了 println 验的：一行日志都没有 ✓）。
-                        //   而同一屏的**抽屉**用 `View + event{click}` 是好的 ✓ ⇒ 差别就在控件本身 ✓。
-                        //   （本仓那条 `Button + titleAttr` 的老坑只是其中一半 ✓；这里是 `Button` 本体 ✓。）
-                        // ⇒ 学抽屉那套：**普通 View 撑出按钮样子 + event { click }** ✓。
-                        View {
-                            attr {
-                                flex(1f)
-                                height(44f)
-                                borderRadius(6f)
-                                backgroundColor(Ds.Color2.action)
-                                alignItemsCenter()
-                                justifyContentCenter()
-                            }
-                            Text {
-                                attr { text("重试"); fontSize(13f); color(Color.WHITE) }
-                            }
-                            event { click { ctx.retryConnect() } }
-                        }
-                        View { attr { width(8f) } }
-                        View {
-                            attr {
-                                flex(1f)
-                                height(44f)
-                                borderRadius(6f)
-                                backgroundColor(Ds.Color2.neutralAction)
-                                alignItemsCenter()
-                                justifyContentCenter()
-                            }
-                            Text {
-                                attr { text("取消"); fontSize(13f); color(Color.WHITE) }
-                            }
-                            event {
-                                click {
-                                    ctx.dismissConnect()
-                                }
-                            }
+                            text("点这个框的任意位置 = 取消；想重连就去列表点「重新连接」")
+                            fontSize(Ds.Type.caption)
+                            color(Ds.Color2.textDim)
+                            marginTop(14f)
                         }
                     }
                 }
