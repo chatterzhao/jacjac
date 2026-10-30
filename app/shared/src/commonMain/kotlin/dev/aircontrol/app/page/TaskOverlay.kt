@@ -284,13 +284,24 @@ internal fun ConsoleCtx.taskSubtitle(): String {
  * ⚠️ 数据源是 AHP 帧（`host_tasks` / `host_runtimes` ✓）；**接线在下一步** ✗ ——
  * 这一轮只把界面与状态准备好 ✓，接线之前列表就是空态 ✓（不造假数据 ✗）。
  */
+/**
+ * 任务视图读**哪一份**运行时目录 ✓（2026-10-30 定 ✓）。
+ *
+ * ⚠️⚠️ 这里踩过一次 ✗✓：AHP 帧被我写进了 `DeviceSession.hostRuntimes` ✓，
+ * 而浮层读的是 `ctx.uiRuntimes` ✗ —— **两个列表、两条路** ✗ ⇒ 服务端日志明明
+ * `推 host_runtimes：5 项` ✓，界面上还是"没探测到"✗。
+ * ⇒ 现在**只认一份**：会话里那份 ✓（帧到哪就读哪 ✓），ctx 只做兜底 ✓。
+ */
+internal val ConsoleCtx.runtimesNow: List<UiRuntime>
+    get() = dev.aircontrol.app.client.AirClient.active?.hostRuntimes ?: uiRuntimes
+
 internal fun ConsoleCtx.openRuntimePicker() {
     // ⚠️ 还没有运行时目录时**不要假装能建任务** ✗：
     //   先把"没有可用运行时"这句给出来 ✓，等 AHP 接线后这里换成选择器 ✓。
     // ⚠️ **只有"一个都没探测到"才拦** ✗✓：
     //   有列表但全不可用时，**要让人看见原因** ✓（"没装 / 起不来 / 超时"✓）——
     //   拦在门外只会得到"点了没反应" ✗（这正是上一轮修的那个问题 ✓）。
-    if (uiRuntimes.isEmpty()) {
+    if (runtimesNow.isEmpty()) {
         taskHint = RUNTIME_EMPTY_HINT
         return
     }

@@ -1740,6 +1740,25 @@ internal class ConsoleCtx(
 
     // ⚠️ init 放在**所有它要用到的属性之后**：Kotlin 按声明顺序初始化。
     init {
+        // ⚠️⚠️ **AHP 帧落到会话里之后，要同步进这一层** ✗✓（2026-10-30 修 ✓）
+        //
+        // 踩过的坑 ✓：帧我写进了 `DeviceSession.hostRuntimes` ✓，而任务浮层读 `uiRuntimes` ✗
+        // ⇒ 服务端日志 `推 host_runtimes：5 项` ✓，界面上还是"没探测到"✗（两个列表、两条路 ✗）。
+        // ⇒ 现在在这一处**单向同步** ✓：会话是唯一真源 ✓，这里只做镜像 ✓（不再各写各的 ✓）。
+        AirClient.addListener {
+            runCatching {
+                dev.aircontrol.app.client.AirClient.active?.let { dev ->
+                    if (uiRuntimes != dev.hostRuntimes) {
+                        uiRuntimes.clear()
+                        uiRuntimes.addAll(dev.hostRuntimes)
+                    }
+                    if (uiTasks != dev.hostTasks) {
+                        uiTasks.clear()
+                        uiTasks.addAll(dev.hostTasks)
+                    }
+                }
+            }
+        }
         AirClient.addListener(refresh)
         // 连接历史从磁盘读一次；之后增删都即时落盘
         connHistory.addAll(loadConnHistory())
