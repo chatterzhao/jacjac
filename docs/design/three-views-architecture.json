@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "AirControl：只做通道 —— 三视图与任务模型",
+    "quality_profile": "showcase",
+    "locale": "zh-CN",
+    "viewBox": [
+      1160,
+      620
+    ]
+  },
+  "components": [
+    {
+      "id": "task",
+      "type": "frontend",
+      "label": "任务视图",
+      "sublabel": "任务 = 会话（AHP）",
+      "pos": [
+        40,
+        110
+      ],
+      "size": [
+        176,
+        80
+      ]
+    },
+    {
+      "id": "term",
+      "type": "frontend",
+      "label": "终端视图",
+      "sublabel": "PTY 会话",
+      "pos": [
+        40,
+        270
+      ],
+      "size": [
+        176,
+        80
+      ]
+    },
+    {
+      "id": "remote",
+      "type": "frontend",
+      "label": "远程视图",
+      "sublabel": "一块屏幕（画面/输入）",
+      "pos": [
+        40,
+        430
+      ],
+      "size": [
+        176,
+        80
+      ]
+    },
+    {
+      "id": "host",
+      "type": "backend",
+      "label": "Host（Server服务端）",
+      "sublabel": "AHP 服务 + 运行时适配器 + 审批",
+      "pos": [
+        340,
+        250
+      ],
+      "size": [
+        250,
+        140
+      ]
+    },
+    {
+      "id": "harness",
+      "type": "external",
+      "label": "agent harness",
+      "sublabel": "ACP · dsh / claude code / codex / opencode",
+      "pos": [
+        720,
+        100
+      ],
+      "size": [
+        260,
+        96
+      ]
+    },
+    {
+      "id": "pty",
+      "type": "backend",
+      "label": "PTY / tmux",
+      "sublabel": "透传，不解析语义",
+      "pos": [
+        720,
+        280
+      ],
+      "size": [
+        260,
+        80
+      ]
+    },
+    {
+      "id": "screen",
+      "type": "cloud",
+      "label": "屏幕采集与注入",
+      "sublabel": "编码 / 注入（观察·操作）",
+      "pos": [
+        720,
+        450
+      ],
+      "size": [
+        260,
+        80
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "task-host",
+      "from": "task",
+      "to": "host"
+    },
+    {
+      "id": "term-host",
+      "from": "term",
+      "to": "host"
+    },
+    {
+      "id": "remote-host",
+      "from": "remote",
+      "to": "host"
+    },
+    {
+      "id": "host-harness",
+      "from": "host",
+      "to": "harness"
+    },
+    {
+      "id": "host-pty",
+      "from": "host",
+      "to": "pty"
+    },
+    {
+      "id": "host-screen",
+      "from": "host",
+      "to": "screen"
+    }
+  ]
+}

@@ -3,6 +3,10 @@
 > 上游文档：[README.md](README.md)、[architecture.md](architecture.md)（ADR-3/5/7）
 > 状态标记：`[原稿]` = 讨论稿既有定义；`[补充]` = 参考实现（见 [references.md](references.md)）吸收后新增，需评审转正
 >
+> **新增（2026-10-29）**：任务/多端同步那一层见 [three-views-and-task-model.md](three-views-and-task-model.md) §3
+> —— AHP 帧（`host/hello`、`host/runtimes`、`host/tasks`、`task/*`）尚未并入本文的 IDL 表；
+> 在并入之前，**以那份设计稿为准**，本文只覆盖连接/帧/错误码。
+>
 > 本文档体例对标 `references/deepseek-harness-mobile/docs/app-host-protocol.md`：区分“协议有”与“Client客户端已实现”，并维护“明确不接”清单。
 
 ## 1. 消息信封（IDL）`[原稿]`

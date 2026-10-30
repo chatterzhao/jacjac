@@ -10,6 +10,7 @@ AirControl 是 AI 时代的移动总控台：**手机是屏幕，PC/云服务器
 | [handover-line-windows-merge.md](handover-line-windows-merge.md) | **交接**：`line/windows` 那 119 个提交是怎么合进来的（含四个「只有真跑才现形」的坑） |
 | [terminology.md](terminology.md) | **术语约定**：PC 侧一律叫 **Server服务端**、移动侧一律叫 **Client客户端**（不许再出现"Server服务端 / Client客户端 / Client客户端…"）；含自检脚本与两条批量替换的坑 | 所有人 |
 | [architecture.md](architecture.md) | 系统拓扑、端职责、跨 OS 适配矩阵、关键技术决策（ADR） | 开发者 |
+| [three-views-and-task-model.md](three-views-and-task-model.md) | **三视图与任务模型**（2026-10-29 设计稿）：我们**只做通道**；终端=PTY 会话、远程=**一块屏幕**（不是"桌面"）、任务=**以任务为会话**且 **runtime 可切换**（热切不做 ⇒ 换引擎=新 attempt）；AHP 管任务/多端同步、ACP 管一轮对话；含 runtime 目录、消息草稿、P0–P3 验收 | 做任务视图/协议的人 |
 | [protocol.md](protocol.md) | 通信协议 IDL、错误码字典、连接与重连状态机 | 开发者 |
 | [roadmap.md](roadmap.md) | 开发里程碑、各阶段红线、Non-Goals、验收口径 | 所有人 |
 | [references.md](references.md) | 外部参考项目（DSH Mobile 等）的精读结论与借鉴清单 | 开发者 |

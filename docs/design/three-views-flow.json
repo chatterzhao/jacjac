@@ -1,0 +1,145 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "三视图之间的操作流（任务 / 终端 / 远程）",
+    "quality_profile": "showcase",
+    "locale": "zh-CN"
+  },
+  "lanes": [
+    {
+      "id": "phone",
+      "label": "手机（Client客户端）"
+    },
+    {
+      "id": "host",
+      "label": "Host（Server服务端）"
+    },
+    {
+      "id": "runtime",
+      "label": "agent harness"
+    },
+    {
+      "id": "evidence",
+      "label": "屏幕 / 终端"
+    }
+  ],
+  "phases": [
+    {
+      "id": "start",
+      "label": "建任务",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "run",
+      "label": "跑一轮",
+      "fromCol": 2,
+      "toCol": 3
+    },
+    {
+      "id": "answer",
+      "label": "审批与证据",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "emphasis"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "open",
+      "lane": "phone",
+      "col": 0,
+      "type": "frontend",
+      "label": "打开任务视图",
+      "sublabel": "任务列表"
+    },
+    {
+      "id": "pick",
+      "lane": "phone",
+      "col": 1,
+      "type": "frontend",
+      "label": "选 runtime",
+      "sublabel": "看健康状态"
+    },
+    {
+      "id": "newtask",
+      "lane": "host",
+      "col": 2,
+      "type": "backend",
+      "label": "建任务",
+      "sublabel": "AHP"
+    },
+    {
+      "id": "spawn",
+      "lane": "runtime",
+      "col": 3,
+      "type": "external",
+      "label": "起会话",
+      "sublabel": "ACP"
+    },
+    {
+      "id": "prompt",
+      "lane": "phone",
+      "col": 2,
+      "type": "frontend",
+      "label": "发第一条"
+    },
+    {
+      "id": "tool",
+      "lane": "runtime",
+      "col": 4,
+      "type": "external",
+      "label": "工具调用"
+    },
+    {
+      "id": "ask",
+      "lane": "phone",
+      "col": 4,
+      "type": "security",
+      "label": "审批卡",
+      "sublabel": "多端单点",
+      "width": 110
+    },
+    {
+      "id": "watch",
+      "lane": "evidence",
+      "col": 5,
+      "type": "cloud",
+      "label": "看屏幕/终端",
+      "width": 116
+    }
+  ],
+  "edges": [
+    {
+      "from": "open",
+      "to": "pick"
+    },
+    {
+      "from": "pick",
+      "to": "newtask"
+    },
+    {
+      "from": "newtask",
+      "to": "spawn"
+    },
+    {
+      "from": "spawn",
+      "to": "prompt"
+    },
+    {
+      "from": "prompt",
+      "to": "tool"
+    },
+    {
+      "from": "tool",
+      "to": "ask",
+      "label": "请求批准"
+    },
+    {
+      "from": "tool",
+      "to": "watch",
+      "label": "证据链"
+    }
+  ]
+}
