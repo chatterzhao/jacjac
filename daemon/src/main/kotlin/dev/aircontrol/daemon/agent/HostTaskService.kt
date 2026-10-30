@@ -20,7 +20,8 @@ import dev.aircontrol.daemon.protocol.TaskNew
  */
 class HostTaskService(
     private val registry: TaskRegistry = TaskRegistry(),
-    private val probe: (String) -> RuntimeHealth? = { null },
+    // ⚠️ 默认就是**真的去探** ✓（2026-10-30 改 ✓）——以前是 `{ null }` ✗ ⇒ 界面永远"全不可用" ✗
+    private val probe: (String) -> RuntimeHealth? = RuntimeProbe::probe,
     private val now: () -> Long = { System.currentTimeMillis() },
 ) {
 
