@@ -590,7 +590,18 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                         }
                     }
                     View {
-                        attr { flexDirectionRow(); alignItemsCenter(); marginTop(16f) }
+                        // ⚠️⚠️ **必须给行一个明确高度、按钮要撑满** ✗✓（2026-10-30 实验结论 ✓）：
+                        //   探针显示：点击落在**卡片**上 ✓，既没到「按钮行」也没到按钮本身 ✗。
+                        //   说明这一行的**命中区**和画出来的位置不一致（Kuikly 里 `flexDirectionRow` 的
+                        //   行在"内容高度由子决定"时容易量成 0 ✗）。
+                        //   ⇒ 行给 44 ✓、两个按钮各 `flex(1f)` 撑满 ✓ —— 命中区就是整行 ✓。
+                        attr {
+                            flexDirectionRow()
+                            alignItemsCenter()
+                            marginTop(16f)
+                            height(44f)
+                        }
+                        event { click { println("[hit] 按钮行") } }
                         // ⚠️⚠️ **这两个按钮曾经是"画出来但点不动"的死路** ✗✓（2026-10-30 修 ✓，实测 ✓）
                         //
                         // 原因就是本仓早就记过的那条（`Widgets.kt:52` ✓）：
@@ -607,9 +618,12 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                         // ⇒ 学抽屉那套：**普通 View 撑出按钮样子 + event { click }** ✓。
                         View {
                             attr {
-                                padding(10f, 18f, 10f, 18f)
+                                flex(1f)
+                                height(44f)
                                 borderRadius(6f)
                                 backgroundColor(Ds.Color2.action)
+                                alignItemsCenter()
+                                justifyContentCenter()
                             }
                             Text {
                                 attr { text("重试"); fontSize(13f); color(Color.WHITE) }
@@ -619,14 +633,21 @@ internal fun ViewContainer<*, *>.connectProgressOverlay(ctx: ConsoleCtx, pageW: 
                         View { attr { width(8f) } }
                         View {
                             attr {
-                                padding(10f, 18f, 10f, 18f)
+                                flex(1f)
+                                height(44f)
                                 borderRadius(6f)
                                 backgroundColor(Ds.Color2.neutralAction)
+                                alignItemsCenter()
+                                justifyContentCenter()
                             }
                             Text {
                                 attr { text("取消"); fontSize(13f); color(Color.WHITE) }
                             }
-                            event { click { ctx.dismissConnect() } }
+                            event {
+                                click {
+                                    ctx.dismissConnect()
+                                }
+                            }
                         }
                     }
                 }
