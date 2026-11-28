@@ -903,8 +903,9 @@ self_check
 #（App 靠它判断"这个包我这台老设备装不装得上" ✓）。
 #
 # ⇒ **从包里读** ✓（那才是唯一的事实来源 ✓）—— 用 aapt2 ✓。
-# ⚠️ **读不到就返回空** ✗ —— **绝不猜一个数** ✓：猜错会让老设备下到装不上的包 ✓，
-#   而空值最多是"少一句提示" ✓，两害相权取其轻 ✓。
+# ⚠️ **读不到就返回空** ✗ —— **绝不猜一个数** ✓（猜错会让老设备下到装不上的包 ✓）。
+#   ⚠️ 而**空值也不许写进 latest.json** ✗✓（0.2.10 实测 ✓）：调用点碰到空值会**直接停下** ✓
+#   —— App 用 minOs 判断"这个包装不装得上"，空值等于少一道兼容提示 ✓。
 read_apk_min_sdk() {   # read_apk_min_sdk <apk 路径>
     local apk="$1" aapt2=""
     local sdk_home="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -939,8 +940,14 @@ write_latest_json() {
             AirControl-Client-Android*.apk)
                 android_file="$n"
                 # minSdk **从 APK 里读** ✓（文件名已经不带它了 ✗）。
-                # ⚠️ 读不到就**留空** ✗ —— 绝不猜一个数 ✗（猜错会让老设备下到装不上的包 ✓）。
+                # ⚠️ 读不到就**停下** ✗ —— 绝不猜一个数 ✗（猜错会让老设备下到装不上的包 ✓）。
                 android_min="$(read_apk_min_sdk "$f")"
+                # 空 minOs 会在 App 侧少一道"这个包装不装得上"的判断（0.2.10 实测 ✓）。
+                if [ -z "$android_min" ]; then
+                    echo "❌ 读不到 $n 的 minSdk（缺 aapt2？）—— 不写空 minOs；" \
+                         "请设 ANDROID_HOME，或把 build-tools 的 aapt2 放进 PATH" >&2
+                    exit 1
+                fi
                 # 更新包的 SHA-256：Client客户端下载后校验，防镜像/中间人换包。
                 android_sha="$(shasum -a 256 "$f" 2>/dev/null | awk '{print $1}')"
                 [ -n "$android_sha" ] || android_sha="$(sha256sum "$f" 2>/dev/null | awk '{print $1}')"

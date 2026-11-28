@@ -5,7 +5,7 @@
   "releases": {
     "page": "https://gitee.com/zhaoquan/aircontrol/releases",
     "pageGithub": "https://github.com/chatterzhao/aircontrol/releases",
-    "android": { "minOs": "", "file": "AirControl-Client-Android-v0.2.10.apk", "url": "https://gitee.com/zhaoquan/aircontrol/releases/download/v0.2.10/AirControl-Client-Android-v0.2.10.apk", "sha256": "4d2679a5e21eb0c88046c603c3f8cb28b81dfc1536b77a5073686204119fa2c4" },
+    "android": { "minOs": "24", "file": "AirControl-Client-Android-v0.2.10.apk", "url": "https://gitee.com/zhaoquan/aircontrol/releases/download/v0.2.10/AirControl-Client-Android-v0.2.10.apk", "sha256": "4d2679a5e21eb0c88046c603c3f8cb28b81dfc1536b77a5073686204119fa2c4" },
     "github": "https://github.com/chatterzhao/aircontrol/releases"
   }
 }

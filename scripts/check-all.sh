@@ -238,6 +238,9 @@ step "App Store 文案不含 VPN 产品名（Guideline 2.1）" ./scripts/check-a
 # 实测当时 install.sh 与两份文档都还在教人去 Release 下 `aircontrol-daemon-macos-*`，
 # 而那些文件**永远不会存在** ⇒ 用户只会看到"两个源都下载失败"。
 step "公开仓没有苹果系下载指引（只指向 App Store）" ./scripts/check-public-apple-policy.sh
+# App「检查更新」读的 latest.json：有包就必须写真实机型门槛。
+# 0.2.10 发布时缺 aapt2 ⇒ android.minOs 被抹成空（511ab478）；0.2.6 已修过一次（28a9705）。
+step "公开仓 latest.json 的机型门槛没有被抹空" ./scripts/check-public-manifest.sh
 #   而两次都有人把新 step **插进了那两行之间** ✗ ⇒
 #   `step` 拿到**空命令**（必红）✓，而 `./scripts/check-repo-hygiene.sh` 反倒成了
 #   **下一项的参数** ✗✓（实测就是这样 ✓）。
