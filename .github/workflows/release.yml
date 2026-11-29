@@ -4,7 +4,7 @@ name: Release
 #
 # ## 为什么构建放 CI
 #
-# 四个Server服务端平台的产物必须**在各自系统上**编（macOS 的原生采集 shim 只有 mac 编得出来），
+# Linux / Windows 的Server服务端产物在各自系统上编；Android APK 在 Ubuntu 上编。
 # 本地一台机器编不出来；而且 CI 构建可复现、有记录，不会出现「我本地那份和发布那份不一样」。
 #
 # ## 发布只有一份实现
@@ -15,7 +15,7 @@ name: Release
 #
 # ## 流程
 #
-#   push tag v*  →  四个Server服务端平台 + Android 并行构建
+#   push tag v*  →  Linux / Windows Server服务端 + Android 并行构建
 #                →  **全部成功**（needs）才进入 publish
 #                →  下载本轮产物 → publish-public.sh → GitHub + Gitee
 #
@@ -42,7 +42,7 @@ on:
       #   ⚠️ `scripts/release.sh` 派发 CI 时必须显式传 `run_builds=true` ✓
       #   （`workflow_dispatch` 的输入默认值不保证被 CLI 带上 ✓）。
       run_builds:
-        description: "真的在 GitHub 上构建四平台 + APK（public 仓免费；发版必须为 true）"
+        description: "真的在 GitHub 上构建 Linux/Windows + APK（public 仓免费；macOS 暂不打）"
         type: boolean
         default: true
 
