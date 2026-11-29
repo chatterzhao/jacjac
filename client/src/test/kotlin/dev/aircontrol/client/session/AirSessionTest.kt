@@ -22,12 +22,13 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -93,16 +94,16 @@ class AirSessionTest {
 
     @AfterTest
     fun tearDown() {
-        engine?.stop(100, 500)
+        engine?.stop(1_000, 5_000)
         engine = null
     }
 
     /** SharedFlow 无 replay：每例先起收集协程保底，避免 tryEmit 无订阅者丢帧。 */
     private fun CoroutineScope.collectMessages(session: AirSession): Job =
-        launch { session.messages.collect {} }
+        launch(start = CoroutineStart.UNDISPATCHED) { session.messages.collect {} }
 
     @Test
-    fun `correct pin reaches Ready`() = runTest {
+    fun `correct pin reaches Ready`() = runBlocking {
         val port = startStub("424242")
         val session = AirSession("127.0.0.1", port, "424242")
         val collector = collectMessages(session)
@@ -115,7 +116,7 @@ class AirSessionTest {
     }
 
     @Test
-    fun `wrong pin falls to Closed and throws`() = runTest {
+    fun `wrong pin falls to Closed and throws`() = runBlocking {
         val port = startStub("424242")
         val session = AirSession("127.0.0.1", port, "000000")
         val collector = collectMessages(session)
@@ -130,14 +131,17 @@ class AirSessionTest {
     }
 
     @Test
-    fun `prompt yields Output`() = runTest {
+    fun `prompt yields Output`() = runBlocking {
         val port = startStub("424242")
         val session = AirSession("127.0.0.1", port, "424242")
         val collector = collectMessages(session)
         withRealTimeout {
             session.connect()
+            val reply = async(start = CoroutineStart.UNDISPATCHED) {
+                session.messages.first { it is Output }
+            }
             session.sendPrompt("ls -la")
-            val got = withTimeout(5_000) { session.messages.first { it is Output } } as Output
+            val got = withTimeout(5_000) { reply.await() } as Output
             assertEquals("echo:ls -la", got.data)
             session.close()
         }
@@ -145,7 +149,7 @@ class AirSessionTest {
     }
 
     @Test
-    fun `screenshot_req yields base64 via requestScreenshot`() = runTest {
+    fun `screenshot_req yields base64 via requestScreenshot`() = runBlocking {
         val port = startStub("424242")
         val session = AirSession("127.0.0.1", port, "424242")
         val collector = collectMessages(session)
@@ -159,14 +163,17 @@ class AirSessionTest {
     }
 
     @Test
-    fun `ping yields Pong on shared flow`() = runTest {
+    fun `ping yields Pong on shared flow`() = runBlocking {
         val port = startStub("424242")
         val session = AirSession("127.0.0.1", port, "424242")
         val collector = collectMessages(session)
         withRealTimeout {
             session.connect()
+            val reply = async(start = CoroutineStart.UNDISPATCHED) {
+                session.messages.first { it is Pong }
+            }
             session.ping()
-            val got = withTimeout(5_000) { session.messages.first { it is Pong } } as Pong
+            val got = withTimeout(5_000) { reply.await() } as Pong
             assertTrue(got.ts > 0)
             session.close()
         }
@@ -174,7 +181,7 @@ class AirSessionTest {
     }
 
     @Test
-    fun `connection refused falls to Closed`() = runTest {
+    fun `connection refused falls to Closed`() = runBlocking {
         val port = startStub("424242")
         engine?.stop(0, 0) // 先拿随机端口再关掉，保证连接被拒
         val session = AirSession("127.0.0.1", port, "424242")
@@ -184,7 +191,7 @@ class AirSessionTest {
         assertTrue(session.state.value is SessionState.Closed)
     }
 
-    /** runTest 的虚拟时钟会吞掉 ktor CIO 的真实 I/O；网络交互包一层真实时间窗口。 */
+    /** 真实网络用例用 runBlocking，避免 runTest 把 Netty 的未捕获异常记到下一条。 */
     private suspend fun <T> withRealTimeout(block: suspend () -> T): T =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { block() }
 }

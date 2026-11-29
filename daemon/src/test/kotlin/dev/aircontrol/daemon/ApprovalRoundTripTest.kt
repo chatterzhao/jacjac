@@ -2,7 +2,6 @@ package dev.aircontrol.daemon
 import java.io.File
 
 import dev.aircontrol.app.protocol.ApprovalRequest
-import dev.aircontrol.app.protocol.Paired
 import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.approval.ApprovalBroker
@@ -12,6 +11,7 @@ import dev.aircontrol.daemon.terminal.TmuxSession
 import io.ktor.server.engine.ApplicationEngine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -127,7 +127,7 @@ class ApprovalRoundTripTest {
     }
 
     private fun CoroutineScope.collectMessages(session: AirSession): Job =
-        launch { session.messages.collect {} }
+        launch(start = CoroutineStart.UNDISPATCHED) { session.messages.collect {} }
 
 
     /**
@@ -180,14 +180,15 @@ class ApprovalRoundTripTest {
                 // 钩子抢先到达 ⇒ 看到 `clients.isEmpty()` ⇒ defer ⇒
                 // **测试再等 20 秒也等不到 `ApprovalRequest`** ✗✓（这就是那 3 条红的真相 ✓）。
                 //
-                // ⇒ 等到真连上（`Paired` ✓）再打钩子 ✓。
-                withTimeout(TIMEOUT_MS) { session.messages.first { it is Paired } }
+                // ⇒ 等 capabilities ✓（它在 clients.add 之后才发 ✓；Paired 在 authenticate 里就发了 ✗）。
+                withTimeout(TIMEOUT_MS) { session.capabilities.first { it != null } }
                 // hook 会阻塞，放到独立协程里
-                val hookResult = async { callHook(port, "rm -rf /tmp/aircontrol-approval-test") }
-
-                val request = withTimeout(TIMEOUT_MS) {
+                val requestWaiter = async(start = CoroutineStart.UNDISPATCHED) {
                     session.messages.first { it is ApprovalRequest } as ApprovalRequest
                 }
+                val hookResult = async { callHook(port, "rm -rf /tmp/aircontrol-approval-test") }
+
+                val request = withTimeout(TIMEOUT_MS) { requestWaiter.await() }
                 assertEquals("Bash", request.tool)
                 assertEquals(
                     "rm -rf /tmp/aircontrol-approval-test",
@@ -215,12 +216,13 @@ class ApprovalRoundTripTest {
             try {
                 session.connect()
                 // ⚠️ 同上：**等登记进 `clients`** ✗✓（否则钩子会被 defer，等不到审批 ✓）
-                withTimeout(TIMEOUT_MS) { session.messages.first { it is Paired } }
-                val hookResult = async { callHook(port, "sudo rm -rf /") }
-
-                val request = withTimeout(TIMEOUT_MS) {
+                withTimeout(TIMEOUT_MS) { session.capabilities.first { it != null } }
+                val requestWaiter = async(start = CoroutineStart.UNDISPATCHED) {
                     session.messages.first { it is ApprovalRequest } as ApprovalRequest
                 }
+                val hookResult = async { callHook(port, "sudo rm -rf /") }
+
+                val request = withTimeout(TIMEOUT_MS) { requestWaiter.await() }
                 session.decideApproval(request.id, allow = false)
 
                 val body = withTimeout(TIMEOUT_MS) { hookResult.await() }
@@ -251,10 +253,11 @@ class ApprovalRoundTripTest {
                 assertNotNull(initial)
                 assertEquals(AgentIntegration.PTY.id, initial.integration)
 
-                val hookResult = async { callHook(port, "echo upgrade-me") }
-                val request = withTimeout(TIMEOUT_MS) {
+                val requestWaiter = async(start = CoroutineStart.UNDISPATCHED) {
                     session.messages.first { it is ApprovalRequest } as ApprovalRequest
                 }
+                val hookResult = async { callHook(port, "echo upgrade-me") }
+                val request = withTimeout(TIMEOUT_MS) { requestWaiter.await() }
                 session.decideApproval(request.id, allow = true)
                 withTimeout(TIMEOUT_MS) { hookResult.await() }
 
@@ -295,15 +298,14 @@ class ApprovalRoundTripTest {
             try {
                 // ⚠️⚠️ **"让替身别抢答"这句【挪到后面去了** ✗✓**】**（2026-10-01 修 ✓）——
                 // 原来它就在这一行（`hold()` 放在 `connect()` 之前 ✗），**而那样这一条必挂** ✗：
-                // `hold()` 一停自动代答 ✓ ⇒ **下面那句等 `Paired` 就永远等不到** ✗✓
-                //（实测：`Timed out waiting for 20000 ms`，栈就指在那句 `Paired` 上 ✓；
-                //  合并前 develop 上没有这句 `hold()` ✓，所以它一直是绿的 ✓）。
+                // `hold()` 一停自动代答 ✓ ⇒ 连接阶段会永远等不到批准 ✓
+                // 所以必须等 capabilities（批准后的登记信号）之后才能 hold ✓。
                 session.connect()
                 // ⚠️⚠️ **同上：必须等Server服务端真的把这台"手机"登记进 `clients`** ✗✓（2026-09-30 修 ✓）
                 //   否则钩子**抢先**到达 ⇒ `handleHookRequest` 看到 `clients.isEmpty()`
                 //   ⇒ 直接 `HOOK_DEFER` 交还 CLI ⇒ **根本不推 `ApprovalRequest`** ⇒ 再等 20 秒也没用 ✓
                 //   （和另外两条是**同一个根因** ✓；那两条加了这个等待之后从 22 秒超时变成 2.2 秒通过 ✓）
-                withTimeout(TIMEOUT_MS) { session.messages.first { it is Paired } }
+                withTimeout(TIMEOUT_MS) { session.capabilities.first { it != null } }
                 // ⚠️⚠️ **2026-09-30 修：这一步不许用 `withTimeout` 硬等** ✗✓
                 //
                 // 原来写的是：
@@ -328,16 +330,19 @@ class ApprovalRoundTripTest {
                 //（2 核的 Windows 上每次必输 ✗，`Timed out waiting for 20000 ms` ✓）。
                 // **错的是"替身偷偷替人答了"** ✗，不是这条判据 ✓ ⇒ 让它停手、看完自己答 ✓。
                 //
-                // ⚠️ **而它必须放在【`Paired` 之后** ✓**】** ✗✓：`hold()` 一停自动代答 ✓，
-                // **上面那句等 `Paired` 就永远等不到** ✗（2026-10-01 实测踩到 ✓）——
+                // ⚠️ **而它必须放在【capabilities 之后** ✓**】** ✗✓：`hold()` 一停自动代答 ✓，
+                // **上面那句等 capabilities 就永远等不到** ✗——
                 // **"别抢答"和"等一条只有答了才来的消息"放一起，是自相矛盾的** ✗。
                 testGate.hold()
                 withTimeoutOrNull(PRE_APPROVAL_WAIT_MS) {
                     while (!testGate.gate.awaiting) delay(20)
                 }
                 if (testGate.gate.awaiting) testGate.gate.decide(true)
+                val requestWaiter = async(start = CoroutineStart.UNDISPATCHED) {
+                    session.messages.first { it is ApprovalRequest }
+                }
                 val hookResult = async { callHook(port, "echo disconnect-me") }
-                withTimeout(TIMEOUT_MS) { session.messages.first { it is ApprovalRequest } }
+                withTimeout(TIMEOUT_MS) { requestWaiter.await() }
 
                 // 手机走人，且**不给决定**
                 session.close()
