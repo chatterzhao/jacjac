@@ -58,7 +58,7 @@ if [ -n "$sdk" ] && [ -d "$sdk" ]; then
         existing="$(awk -F= '/^sdk\.dir=/{print $2; exit}' app/local.properties)"
     if [ -n "$existing" ] && [ -d "$existing" ] && [ "${GITHUB_ACTIONS:-}" != "true" ]; then
         # 本地已经有一份**能用**的配置 ⇒ 不覆盖 ✓（有人可能故意指向另一套 SDK ✓）
-        say "app/local.properties 已存在且可用：sdk.dir=$existing（保留）"
+        say "app/local.properties 已存在且可用：sdk.dir=${existing}（保留）"
     else
         sdk_path="$sdk"
         command -v cygpath >/dev/null 2>&1 && sdk_path="$(cygpath -m "$sdk")"
@@ -96,7 +96,7 @@ if [ "${RUNNER_OS:-}" = "Windows" ] && ! command -v python3 >/dev/null 2>&1; the
     chmod +x "$shim_dir/python3"
     export PATH="$shim_dir:$PATH"
     [ -n "${GITHUB_PATH:-}" ] && printf '%s\n' "$shim_dir" >> "$GITHUB_PATH"
-    say "python3 → python（$shim_dir）"
+    say "python3 → python（${shim_dir}）"
 fi
 
 # ── 汇总（日志里一眼能看见用的是哪套工具）────────────────────
