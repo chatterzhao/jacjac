@@ -57,7 +57,7 @@
 | 环节 | 状态 |
 |---|---|
 | 腿 A：Android 构建 | ✅ **已实测** ✓（CI 绿 ✓） |
-| 腿 A：Linux ／ Windows 构建 | ⚠️ **正在修** ✓（见下「CI 路径」一节 ✓） |
+| 腿 A：Linux ／ Windows 构建 | ⚠️ **待复核** ✓ —— matrix 已就绪；2026-11-28 源码仓转 public、计费拦已解除，等下一次真跑（另见 `.github/workflows/check.yml` 的三平台快闸 ✓） |
 | 腿 A：发布到两个仓 | ✅ **已实测** ✓（v0.2.3 ／ v0.2.4 真发过 ✓） |
 | 腿 B：iOS 归档 → ipa | ✅ **已实测** ✓（签名 `Apple Distribution` ✓、`get-task-allow=false` ✓） |
 | 腿 B：ipa 上传 App Store Connect | ⚠️ **待办** ✗（凭据有了 ✓，还没传 ✓） |
@@ -94,9 +94,10 @@
 
 | 你要做的事 | 执行什么 | 说明 |
 |---|---|---|
-| **正式发版（现在走这条）** | `scripts/release.sh <版本号> [--app <APK路径>]` | **本地打包 + 上传**。它内部调 `scripts/publish-public.sh`（发布到公开仓的唯一实现）。**理由见 §1：CI 在私有仓上要计费，我们不为它付费。** |
-| 发版（CI 路径，当前**不可用**） | `git tag v0.1.x && git push origin v0.1.x` | 触发 `.github/workflows/release.yml`（matrix 构建、有构建记录）。**现在起不来**：源码仓是**私有仓**，Actions 按分钟计费，报 `The job was not started because…your spending limit needs to be increased`。**不是配置写错了，是要钱。** |
-| 只发已有产物 | `scripts/publish-public.sh <版本号> --dir <产物目录>` | 不构建，只发布。上面两条路径**内部都调它**（本地那条现在就是正式路径） |
+| **正式发版（默认走这条）** | `scripts/release.sh <版本号> [--app <APK路径>]` | 默认**派发 CI**（`--via auto`）：四平台在各自系统上原生编 + Android APK，然后调 `scripts/publish-public.sh` 发两仓。CI 根本起不来（令牌/权限）时才降级本地，见 §1。 |
+| 发版（打 tag） | `git tag v0.1.x && git push origin v0.1.x` | 触发 `.github/workflows/release.yml`（matrix 构建、有构建记录）。⚠️ 前提是两个发布 secret 已配（见 §3）。 |
+| 只在一台机器上编 | `scripts/release.sh <版本号> --via local` | 强制本机构建：四平台 zip 都能出，但安装器只有本机平台那一个（见 §1）。 |
+| 只发已有产物 | `scripts/publish-public.sh <版本号> --dir <产物目录>` | 不构建，只发布。上面两条路径**内部都调它** |
 
 **「发布到公开仓」的实现只有一份**：`scripts/publish-public.sh`。
 本地 `scripts/release.sh` 和 CI 的 `.github/workflows/release.yml` 都调它，
@@ -108,10 +109,10 @@ CI 侧也在构建前校验源码版本（`.github/workflows/release.yml`）。
 
 ## 0. 一句话
 
-**私有仓构建 → 公开仓分发**。公开仓只放**用户文档 + 安装包**，不含一行代码。
+**源码仓构建 → 公开仓分发**。公开仓只放**用户文档 + 安装包**，不含一行代码。
 
 ```
-私有仓 chatterzhao/jacjac（代码）
+源码仓 chatterzhao/jacjac（代码，public）
    └─ 打 tag v0.1.0 ──▶ GitHub Actions 构建四平台 + Android APK
                           │
                           ▼  需要跨仓令牌（见 §3）
@@ -127,14 +128,14 @@ CI 侧也在构建前校验源码版本（`.github/workflows/release.yml`）。
 
 | Secret | 是什么 | 为什么不用默认的 `GITHUB_TOKEN` |
 |---|---|---|
-| `PUBLIC_REPO_TOKEN` | 能写**公开仓**的 GitHub PAT | 私有仓的 `GITHUB_TOKEN` **写不了别的仓**，跨仓发布必须用 PAT |
+| `PUBLIC_REPO_TOKEN` | 能写**公开仓**的 GitHub PAT | 本仓的 `GITHUB_TOKEN` **写不了别的仓**，跨仓发布必须用 PAT |
 | `GITEE_ACCESS_TOKEN` | 能写 Gitee 公开仓的令牌 | Gitee 不是 GitHub，没有共用凭据 |
 
 配置（路径相对项目根目录，在仓库根执行）：
 
 ```bash
-gh secret set PUBLIC_REPO_TOKEN --repo <私有仓>   # 粘贴 PAT
-gh secret set GITEE_ACCESS_TOKEN --repo <私有仓>  # 粘贴 Gitee 令牌
+gh secret set PUBLIC_REPO_TOKEN --repo <源码仓>   # 粘贴 PAT
+gh secret set GITEE_ACCESS_TOKEN --repo <源码仓>  # 粘贴 Gitee 令牌
 ```
 
 **配完先验证一次**：用 `workflow_dispatch` 手动跑、`publish` 勾上，
@@ -150,43 +151,42 @@ gh secret set GITEE_ACCESS_TOKEN --repo <私有仓>  # 粘贴 Gitee 令牌
 >    本地按 minos 出 `macos-min11-arm64-…`。于是**文档和线上产物对不上**。
 >    现已把命名与打包收敛到唯一一份实现 `scripts/pack-daemon.sh`，两边都调它。
 
-## 1. 为什么现在默认走**本地**（CI 要钱，我们不为它付费）
+## 1. 为什么默认交给 **CI**（源码仓已 public，Actions 免费）
 
-**结论先说**：正式发版走 `scripts/release.sh`（本机打包 → `scripts/publish-public.sh` 上传）。
-CI 那条路**保留代码、但当前不启用**。
+**结论先说**：`scripts/release.sh <版本号>` 默认派发 CI（`--via auto`）——
+GitHub Actions 在四个原生系统上 matrix 构建 + 调 `scripts/publish-public.sh` 发两仓。
+**CI 根本没能跑起来**（令牌权限 / 派发失败）才降级本机；**CI 真编失败不降级**
+（那会把真正的原因吞掉，还会发一个 CI 从没验证过的产物）。
 
-**为什么**：GitHub Actions 在**公开仓**免费且不限量，在**私有仓**按分钟计费。
-这个项目的源码仓 `chatterzhao/jacjac` 是**私有**的（"私有仓构建 → 公开仓分发"，
-见 §0），所以每次跑 workflow 都在花额度。实测 CI 起不来时 GitHub 的原话是：
+**为什么能这样了**（2026-11-28 起）：源码仓 `chatterzhao/jacjac` 已改为 **public** ✓，
+而 GitHub Actions 对公开仓**免费且不限量**。在此之前源码仓是私有的，每次 workflow
+都吃计费分钟数，实测起不来时 GitHub 的原话是：
 
     The job was not started because recent account payments have failed
     or your spending limit needs to be increased.
 
-**这是花不花钱的问题，不是配置写错了** —— 所以按"不为 CI 付费"处理：
-**不改源码仓为公开**（那是产品决定，不是为了省 CI 钱该动的），也**不买分钟数**。
+⇒ 那一阶段的正式发版是本机 `release.sh`。**现在条件变了，默认回到 CI** ✓。
+（历史保留：那不是配置写错，是花不花钱的问题 ✓。）
 
-**代价（写清楚，别装作没有）**：
-1. **本地出不了别的平台的安装器**。jpackage 不能交叉编 —— 它要拿**本机**的运行时镜像。
-   所以本地发版时安装器只有**本机平台那一个**（macOS 上是 `.dmg`），
+**CI 跑不起来时怎么判**（`ci_build_and_publish()` 里）：
+派发前先问 `gh api /repos/<src>` 与 `…/actions/workflows` —— 细粒度令牌要
+把源码仓加进仓库范围、并勾上 **Actions: Read and write** ✓；缺了就把原因直接说出来，
+然后降级本机（`--via ci` 则直接失败、不降级 ✓）。
+
+**本机那条仍然保留**（`--via local`），也仍有它自己的代价：
+1. **本机出不了别的平台的安装器**。jpackage 不能交叉编 —— 它要拿**本机**的运行时镜像。
+   所以本机发版时安装器只有**本机平台那一个**（macOS 上是 `.dmg`），
    Linux / Windows 用户拿到的是 **zip**（需要机器上已有 Java 17+）。
-   *（四平台的 zip 本地都能出 —— Server服务端是纯 JVM，只是 macOS 的采集 shim 要按架构交叉编。）*
+   *（四平台的 zip 本机都能出 —— Server服务端是纯 JVM，只是 macOS 的采集 shim 要按架构交叉编。）*
 2. **没有构建记录**。"我本地那份和发布那份一样吗"只能靠 `SHA-256SUMS` + 打包脚本自检来回答。
 
-原先那一节叫「为什么默认走 CI」，理由是"一台本机编不出所有平台、留不下构建记录"——
-**这两条代价现在是真的**，只是我们选择承担它，而不是付钱。
-
-
-
-本地也能发（`scripts/release.sh`，见开头那张表），但**正式发版应该走 CI**——
-一台本机编不出所有平台，也留不下构建记录：
-
-| | 本地 | GitHub Actions |
+| | 本机（`--via local`） | GitHub Actions（默认） |
 |---|---|---|
 | 四平台 | ⚠️ 能出（macOS 的另一个架构靠 clang **交叉编译**，见下） | ✅ matrix，各平台原生编 |
 | macOS 原生采集 shim | ✅ mac 上编；交叉编 x86_64 实测可行 | ✅ mac runner |
 | 可复现 | ❌ 「我本地那份和发布那份不一样」 | ✅ 有记录 |
 | 依赖本机环境 | 是 | 否 |
-| 花钱 | 不花 | 私有仓吃分钟数（macOS runner 按 **10×** 计费） |
+| 花钱 | 不花 | **public 仓免费** ✓ |
 
 > **本地为什么也能出四平台**：Server服务端是**纯 JVM**，同一份 jar 三平台通用
 > （Gradle 连 `bin/daemon` 和 `bin/daemon.bat` 都生成了）；唯一分架构的是 macOS
@@ -558,7 +558,7 @@ xattr -d com.apple.quarantine /Applications/AirControl.app
 
 ## 3. 发布令牌（必读）
 
-**私有仓的 `GITHUB_TOKEN` 写不了别的仓。** 这是 GitHub 的硬约束，不是配置问题。
+**本仓的 `GITHUB_TOKEN` 写不了别的仓。** 这是 GitHub 的硬约束，不是配置问题。
 
 所以自动发布需要一个**跨仓凭证**。两条路：
 
@@ -571,7 +571,7 @@ xattr -d com.apple.quarantine /Applications/AirControl.app
 
 ```bash
 # 1. 建一个只对 chatterzhao/aircontrol 有 contents:write 的 fine-grained PAT
-# 2. 存成私有仓的 secret
+# 2. 存成源码仓的 secret
 > 没配会怎样：CI 里有个**凭据预检**任务，缺任何一个都会在**几秒内**失败并把缺的名字打出来
 > （不会先白构建 7 分钟）。同一份凭据检查在 publish 任务里也有 —— 预检只是把它提前。
 > 本地仍可先用 `scripts/publish-public.sh <版本> --dir <产物目录>` 发布。

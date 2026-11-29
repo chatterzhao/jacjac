@@ -52,6 +52,13 @@ cd "$ROOT" || exit 0
 
 DEV="${PLATFORM_BRANCH:-}"
 
+# ⚠️ **CI 上「当前检出的那条分支」** ✗✓（2026-11-28 加 ✓）：
+#   `actions/checkout` 对 push 一般会建本地分支 ✓；PR 上是分离 HEAD ✓。
+#   ⇒ 先试 `symbolic-ref` ✓，拿不到再退回 `GITHUB_REF_NAME` ✓（PR 的形如 `123/merge`，
+#     它不会匹配 `line/*` ✓，于是按"集成分支"处理 ✓）。
+CURRENT_BRANCH="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
+[ -n "$CURRENT_BRANCH" ] || CURRENT_BRANCH="${GITHUB_REF_NAME:-}"
+
 # 取某个分支"最好的那一份" ref ✓。
 #
 # ⚠️⚠️ **集成分支（main / develop）要优先 `origin/`** ✗✓（2026-10-02 加 ✓，真机逮到 ✓）：
@@ -204,6 +211,13 @@ case "${OSTYPE:-}" in
 esac
 OTHER_PLAT=$([ "$PLAT" = windows ] && echo macos-linux || echo windows)
 MINE="$DEV"
+# 在 CI 里，**当前检出的就是平台线** ⇒ 硬判那条 ✓（平台线推上来时就该验它 ✓）。
+# 不在 CI / 本地时保持原行为（按本机 OSTYPE 挑那条线 ✓）。
+if [ -z "$MINE" ] && [ -n "$CURRENT_BRANCH" ]; then
+    case "$CURRENT_BRANCH" in
+        line/*) MINE="$CURRENT_BRANCH" ;;
+    esac
+fi
 if [ -z "$MINE" ]; then MINE="$(pick_line "$PLAT")"; fi
 case "$MINE" in
     *windows*)     OTHER="$(pick_line macos-linux)" ;;
@@ -222,10 +236,36 @@ esac
 #      · **看哪份文档**（`CONTRIBUTING.md §3.1` ✓ —— 那是这套规矩的唯一权威 ✓）
 DOC_HINT="     📖 规矩与做法：CONTRIBUTING.md §3.1（分支/提交/合并/push/打包）✓ 或 AGENTS.md §1（速查 ✓）"
 
+# ── CI 上的集成分支：**不替平台线背锅** ✗✓（2026-11-28 加 ✓）
+#
+# 本机跑时，「我这条线落后 develop」是要在推之前合掉的 ✓（pre-push 会拦 ✓）。
+# 而在 **develop 的 CI** 上，平台线落后 develop 是**正常的中间状态** ✓ ——
+# 只有平台线那台机器能合它 ✓（见 CONTRIBUTING §3.1 ④ ✓）。
+# 把这种状态判红 ⇒ **每次合完 develop，在两条线跟上之前 CI 都是红的** ✗
+# ⇒ 训练人忽略红灯 ✓ —— 那比没有 CI 更坏 ✗。
+#
+# ⇒ CI 上只硬判**当前检出的那条** ✓：
+#   · 推的是 `line/*` ⇒ 就是它 ✓（`MINE` 已在上面按 `CURRENT_BRANCH` 认出来 ✓）；
+#   · 推的是 `develop` / `main` / PR ⇒ 两条线都只提示 ✓。
+# ⚠️ 自测（`--repo=`）和本地跑**不受影响** ✗（`REPO_GIVEN=1` / 没有 `GITHUB_ACTIONS` ✓）。
+CI_INTEGRATION=0
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "$REPO_GIVEN" = 0 ] && [ -z "$DEV" ]; then
+    case "$CURRENT_BRANCH" in
+        line/*) ;;
+        *) CI_INTEGRATION=1 ;;
+    esac
+fi
+
 # 链条：main ⊆ develop ⊆ 本机那条线（硬 ✓）；另一条线只提示（soft ✓）—— 理由见文件头第二条 ✓。
-check_pair main develop hard "$BASE_MAIN"
-check_pair develop "$MINE" hard "$BASE_DEV"
-check_pair develop "$OTHER" soft "$BASE_DEV"
+if [ "$CI_INTEGRATION" = 1 ]; then
+    check_pair main develop hard "$BASE_MAIN"
+    check_pair develop "$(pick_line macos-linux)" soft "$BASE_DEV"
+    check_pair develop "$(pick_line windows)" soft "$BASE_DEV"
+else
+    check_pair main develop hard "$BASE_MAIN"
+    check_pair develop "$MINE" hard "$BASE_DEV"
+    check_pair develop "$OTHER" soft "$BASE_DEV"
+fi
 
 # 顺手把"本地 main / develop 有多旧"说出来 ✓ —— 它就是上面②那个坑的现场证据 ✓（但**不算失败** ✗）。
 for b in main develop; do

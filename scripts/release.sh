@@ -60,9 +60,9 @@
 # mac 编得出来），而且 CI 构建可复现、有记录，不会出现「我本地那份和发布那份
 # 不一样」。Windows 那台机器也不是总在线。
 #
-# 但私有仓的 CI 分钟数会用完，用完时**不能卡住整个发布**，所以要能自动转本地。
-# 降级的判据见下面 ci_build_and_publish() —— 关键是**只在「CI 根本没能跑起来」
-# 时降级，绝不在「CI 真的编失败了」时降级**（后者会把真正的原因咽掉，
+# 源码仓是 public ⇒ Actions 免费 ✓，所以**默认就交给 CI**（`--via auto` ✓）。
+# 真要降级也只在「CI 根本没能跑起来」时降 ✓ —— 判据见下面 ci_build_and_publish()：
+# **绝不在「CI 真的编失败了」时降级** ✗（后者会把真正的原因咽掉，
 # 还把一个 CI 从没验证过的产物发出去）。
 #
 # 环境变量：
@@ -204,14 +204,15 @@ WAIT_BG=0
 # `--with-installer` ⇒ **这一版必须有它**，打不出来当场失败、不许发 ✓。
 # 判据与取舍写在下面"安装器：到底会不会有"那一段的注释里 ✓。
 WITH_INSTALLER=0
-# ⚠️ **默认是本地**（2026-09-22 起）。
+# ⚠️ **默认是 auto**（2026-11-28 改回 ✓）。
 #
-# 原来默认 `auto` = 先去派发 CI、起不来再降级到本地 ✓。但现在 CI 这条路**已经放弃**
-# （源码仓是私有仓，Actions 按分钟计费 —— 见 docs/distribution.md §1），
-# 所以 `auto` 每次都要**先等 CI 那边判定"起没起来"**，白等几分钟才转本地 ✗。
+# 源码仓已改为 **public** ⇒ GitHub Actions 对公开仓**免费** ✓，
+# 「四个平台在各自系统上编」重新成为首选 ✓（本机只能出本机平台的那份 ✓）。
+# `auto` = 先派发 CI ✓；**只有 CI 根本没能跑起来**（令牌/权限/派发失败 ✓）
+# 才降级到本地 ✓。CI 真编失败**不降级** ✗（见 ci_build_and_publish ✓）。
 #
-# 默认改成本地之后：想用 CI 得显式 `--via ci`（workflow 代码保留着，条件变了还能用）。
-VIA="local"
+# 想强制本机：`--via local` ✓；--dry-run / --app 自动走本地 ✓（各有用处 ✓）。
+VIA="auto"
 
 shift || true
 while [ $# -gt 0 ]; do
@@ -512,14 +513,33 @@ ci_build_and_publish() {
     gh auth status >/dev/null 2>&1 || { CI_REASON="gh 没登录"; return 1; }
     [ -n "$SOURCE_REPO" ] || { CI_REASON="认不出源码仓（origin 不是 GitHub？）"; return 1; }
 
+    # ⚠️ **先确认令牌真能看见这个仓的 Actions** ✗✓（2026-11-28 加 ✓）。
+    #   不先问这一句，`gh workflow run` 只会回一句 HTTP 404 ✓ ——
+    #   看起来像"workflow 名字写错了"✗，其实是令牌的仓库范围/权限不够 ✓。
+    if ! gh api "/repos/${SOURCE_REPO}" >/dev/null 2>&1; then
+        CI_REASON="gh 令牌看不到 ${SOURCE_REPO}（细粒度令牌要把它加进仓库范围）"
+        return 1
+    fi
+    if ! gh api "/repos/${SOURCE_REPO}/actions/workflows" >/dev/null 2>&1; then
+        CI_REASON="gh 令牌没有 ${SOURCE_REPO} 的 Actions 权限（细粒度令牌要勾 Actions: Read and write）"
+        return 1
+    fi
+
     # `gh workflow run` 不回 run id，只能记下当前最新那次、再看新冒出来的是哪个
     local prev_id run_id=""
     prev_id="$(gh run list --repo "$SOURCE_REPO" --workflow Release --limit 1 \
         --json databaseId --jq '.[0].databaseId // 0' 2>/dev/null || echo 0)"
 
+    # ⚠️⚠️ **`run_builds=true` 不能少** ✗✓（2026-11-28 修 ✓✓）：
+    #   release.yml 里 `server` / `app-android` 的 `if` 是
+    #   `event == 'push' || inputs.run_builds` ✓ —— 而 `workflow_dispatch` 不算 push ✗。
+    #   原来这里只传 `publish=true` ⇒ 派发出去的那次运行**一个平台都不编** ✓，
+    #   `publish` 又 `needs` 那两个 job ⇒ 整条 CI 发布路**永远空跑** ✗✓。
+    #   计费修好之后才看得见 ✓（以前 0 步失败把这件事盖住了 ✓）。
     if ! gh workflow run Release --repo "$SOURCE_REPO" \
-            -f version="$VERSION" -f publish=true >/tmp/aircontrol-ci-dispatch.log 2>&1; then
-        CI_REASON="派发失败：$(head -1 /tmp/aircontrol-ci-dispatch.log 2>/dev/null)"
+            -f version="$VERSION" -f publish=true -f run_builds=true \
+            >/tmp/aircontrol-ci-dispatch.log 2>&1; then
+        CI_REASON="派发失败：$(awk 'NR==1' /tmp/aircontrol-ci-dispatch.log 2>/dev/null)"
         return 1
     fi
 
