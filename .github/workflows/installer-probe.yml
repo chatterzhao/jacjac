@@ -14,7 +14,7 @@ on:
     inputs:
       version:
         description: 用哪个版本号试
-        default: "0.1.52"
+        default: "0.2.10"
         required: false
 
 jobs:
@@ -27,22 +27,20 @@ jobs:
           #
           # ⚠️ **macOS 要跑两个 runner** ✓（用户提的：Intel 那份必须在 Intel 机器上原生打 ✓）：
           # jpackage **不能跨架构** ✗ —— 本机是 arm64，打不出 x64 的运行时 ✓。
-          # `macos-13` 是 GitHub 上还留着的 **Intel** runner ✓；`macos-latest` 现在是 arm64 ✓。
-          # 两边各打各的 ✓，各验各的封条 ✓，并且**各自在本机跑一次**（见下面的 smoke 步骤 ✓）——
-          # 那一步是本地做不到的：Intel 的包在这台 arm64 上根本跑不起来 ✓。
+          # `macos-13` 已下线；Intel 用 `macos-15-intel` ✓，`macos-latest` 是 arm64 ✓。
+          # 两边各打各的 ✓、各验各的封条 ✓，并且**各自在本机跑一次**（见下面的 smoke 步骤 ✓）。
           - os: macos-latest
             type: dmg
             slug: macos-arm64
-          # ⚠️ **暂时不打 Intel** ✗（用户定的 ✓：CI 没付款，打不了就先不打它 ✓）。
-          # 这条**留着不删** ✓ —— 哪天计费修好，把它取消注释就能在 Intel runner 上原生打 Intel dmg ✓
-          #（顺带跑"验封条 + 真跑一次"那步 ✓，那是本地做不到的 ✓）。
-          # - os: macos-13
-          #   type: dmg
-          #   slug: macos-x64
+          - os: macos-15-intel
+            type: dmg
+            slug: macos-x64
           - os: ubuntu-latest
             type: deb
+            slug: linux-x64
           - os: windows-latest
             type: msi
+            slug: windows-x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -70,7 +68,7 @@ jobs:
           chmod +x scripts/pack-daemon-jpackage.sh
           ./scripts/pack-daemon-jpackage.sh "${{ inputs.version }}" \
             --out build/installer-probe --type "${{ matrix.type }}" \
-            --slug "${{ matrix.slug || 'macos-arm64' }}"
+            --slug "${{ matrix.slug }}"
         env:
           JAVA_HOME: ${{ env.JAVA_HOME }}
 

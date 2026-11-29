@@ -94,7 +94,7 @@
 
 | 你要做的事 | 执行什么 | 说明 |
 |---|---|---|
-| **正式发版（默认走这条）** | `scripts/release.sh <版本号> [--app <APK路径>]` | 默认**派发 CI**（`--via auto`）：四平台在各自系统上原生编 + Android APK，然后调 `scripts/publish-public.sh` 发两仓。CI 根本起不来（令牌/权限）时才降级本地，见 §1。 |
+| **正式发版（默认走这条）** | `scripts/release.sh <版本号> [--app <APK路径>]` | 默认**派发 CI**（`--via auto`）：Linux / Windows 原生编 + Android APK，然后调 `scripts/publish-public.sh` 发两仓。macOS 按用户决定暂不进正式发布；CI 根本起不来时才降级本地，见 §1。 |
 | 发版（打 tag） | `git tag v0.1.x && git push origin v0.1.x` | 触发 `.github/workflows/release.yml`（matrix 构建、有构建记录）。⚠️ 前提是两个发布 secret 已配（见 §3）。 |
 | 只在一台机器上编 | `scripts/release.sh <版本号> --via local` | 强制本机构建：四平台 zip 都能出，但安装器只有本机平台那一个（见 §1）。 |
 | 只发已有产物 | `scripts/publish-public.sh <版本号> --dir <产物目录>` | 不构建，只发布。上面两条路径**内部都调它** |
@@ -113,12 +113,12 @@ CI 侧也在构建前校验源码版本（`.github/workflows/release.yml`）。
 
 ```
 源码仓 chatterzhao/jacjac（代码，public）
-   └─ 打 tag v0.1.0 ──▶ GitHub Actions 构建四平台 + Android APK
+   └─ 打 tag v0.1.0 ──▶ GitHub Actions 构建 Linux / Windows + Android APK
                           │
                           ▼  需要跨仓令牌（见 §3）
 公开仓 chatterzhao/aircontrol（只有文档 + Release）
    └─ README / CHANGELOG / docs/install-*.md
-   └─ Release: daemon ×4 + app ×1 + SHA-256SUMS
+   └─ Release: daemon Linux/Windows ×2 + app ×1 + SHA-256SUMS（macOS 暂不打）
 ```
 
 ### CI 首次使用前必须配两个 secret
@@ -154,7 +154,9 @@ gh secret set GITEE_ACCESS_TOKEN --repo <源码仓>  # 粘贴 Gitee 令牌
 ## 1. 为什么默认交给 **CI**（源码仓已 public，Actions 免费）
 
 **结论先说**：`scripts/release.sh <版本号>` 默认派发 CI（`--via auto`）——
-GitHub Actions 在四个原生系统上 matrix 构建 + 调 `scripts/publish-public.sh` 发两仓。
+GitHub Actions 在 Linux / Windows 上原生编 Server服务端 + Android APK，
+再调 `scripts/publish-public.sh` 发两仓。**macOS 按用户 2026-10-02 的决定暂不进正式发布** ✓，
+只用 `installer-probe.yml` 在 Apple Silicon / Intel runner 上验证安装包 ✓。
 **CI 根本没能跑起来**（令牌权限 / 派发失败）才降级本机；**CI 真编失败不降级**
 （那会把真正的原因吞掉，还会发一个 CI 从没验证过的产物）。
 
@@ -182,8 +184,8 @@ GitHub Actions 在四个原生系统上 matrix 构建 + 调 `scripts/publish-pub
 
 | | 本机（`--via local`） | GitHub Actions（默认） |
 |---|---|---|
-| 四平台 | ⚠️ 能出（macOS 的另一个架构靠 clang **交叉编译**，见下） | ✅ matrix，各平台原生编 |
-| macOS 原生采集 shim | ✅ mac 上编；交叉编 x86_64 实测可行 | ✅ mac runner |
+| 正式发布目标 | ⚠️ 四平台 zip 都能出（安装器只有本机平台那一个 ✓） | ✅ Linux / Windows + Android；macOS 暂不打 |
+| macOS 原生采集 shim | ✅ mac 上编；交叉编 x86_64 实测可行 | ⚠️ installer-probe 在 mac runner 上验，正式 release 暂不进 |
 | 可复现 | ❌ 「我本地那份和发布那份不一样」 | ✅ 有记录 |
 | 依赖本机环境 | 是 | 否 |
 | 花钱 | 不花 | **public 仓免费** ✓ |
@@ -194,8 +196,8 @@ GitHub Actions 在四个原生系统上 matrix 构建 + 调 `scripts/publish-pub
 > Apple Silicon 上用 `clang -arch x86_64` 交叉编实测产出的就是正确的 Mach-O x86_64，
 > `minos` 也照样是 11.0。所以 Intel 包本地出得来，不需要第二台机器。
 >
-> 这条路径不是"降级凑合"：它是 CI 分钟数用完时的**正式退路**，
-> 也是 CI 的 `macos-15-intel` 万一又变天时的兜底。
+> 这条路径不是"降级凑合"：它是 CI 派发不起来时的**正式退路**，
+> 也是 installer-probe 的 Intel runner 万一又变天时的兜底。
 
 **触发方式**：打 tag（`git tag v0.1.0 && git push origin v0.1.0`），
 或在 Actions 页面手动跑，或本地 `scripts/release.sh`（默认也会去派发 CI）。
@@ -279,15 +281,14 @@ GitHub Actions 在四个原生系统上 matrix 构建 + 调 `scripts/publish-pub
 > > 命名只有**两处实现** ✓：`scripts/pack-daemon.sh`（zip ✓）与
 > > `scripts/pack-daemon-jpackage.sh`（安装器 ✓），CI 和本地都调它们 ✓。
 
-> ⚠️ **macOS Intel 暂时不发** ✗（2026-09-24 定的）：`jpackage` 与运行时都**不能跨架构** ✓ ——
-> 本机是 Apple 芯片，打不出 Intel 的自带运行时 ✓；唯一的正道是让 **Intel 的 CI runner**
-> （`macos-13`）去原生打 ✓，而 CI 现在**卡在计费** ✗。所以先只发 Apple Silicon ✓。
+> ⚠️ **macOS Intel 暂不进正式发布** ✗（用户 2026-10-02 决定 ✓）。
+> public 后计费拦已解除 ✓，`installer-probe.yml` 已在 `macos-15-intel` 上启用验证 ✓；
+> 正式恢复要等用户明确决定 ✓，不自行取消 ✓。
 > **已有的 Intel 用户继续能用** ✓，只是暂时拿不到新版本 ✓。
-> **恢复办法** ✓：计费修好后，把 `scripts/release.sh` 里 `macos-x64` 那行、
-> 以及 `.github/workflows/installer-probe.yml` 里 `macos-13` 那条**取消注释**即可 ✓
->（两处都留着注释 + 原因 ✓，不是删掉 ✗）。
+> **恢复办法** ✓：用户决定后，把 `scripts/release.sh` 里 `macos-x64` 那行、
+> 以及 `.github/workflows/release.yml` 里 macOS matrix 两条恢复 ✓。
 >
-> 四个 zip 解压出来都是 `daemon/bin/` + `daemon/lib/`，跑 `bin/daemon`
+> 各平台 zip 解压出来都是 `daemon/bin/` + `daemon/lib/`，跑 `bin/daemon`
 > （Windows 是 `bin/daemon.bat`）。
 >
 > **macOS / Linux 的包里还捎带了一份官方 tmux 构建**（`daemon/vendor/`，

@@ -56,9 +56,10 @@
 #
 # ══ 为什么默认交给 CI ══════════════════════════════════════════════════════
 #
-# 四个Server服务端平台的产物本来就该在**各自系统上**编（macOS 的原生采集 shim 只有
-# mac 编得出来），而且 CI 构建可复现、有记录，不会出现「我本地那份和发布那份
-# 不一样」。Windows 那台机器也不是总在线。
+# 跨平台产物本来就该在**各自系统上**编（macOS 的原生采集 shim 只有 mac 编得出来），
+# 而且 CI 构建可复现、有记录，不会出现「我本地那份和发布那份不一样」。
+# ⚠️ 正式 release 当前只编 Linux / Windows + Android ✓；macOS 按用户 2026-10-02 的决定
+# 暂不进发布 matrix ✓，只在 installer-probe 里验证安装包 ✓。
 #
 # 源码仓是 public ⇒ Actions 免费 ✓，所以**默认就交给 CI**（`--via auto` ✓）。
 # 真要降级也只在「CI 根本没能跑起来」时降 ✓ —— 判据见下面 ci_build_and_publish()：
@@ -71,8 +72,8 @@
 #   AIRCONTROL_SOURCE_REPO   源码仓（默认从 origin 推出来），CI 派发用
 #
 # 设计约束（都是踩过坑才这么定的）：
-#   1. **源码仓私有、分发仓公开**。这个脚本是两者之间唯一的桥，
-#      所以它只往公开仓推「文档 + 构建产物」，**不推任何源码**。
+#   1. **源码仓公开、分发仓也公开**。这个脚本是两者之间唯一的桥，
+#      所以它只往分发仓推「文档 + 构建产物」，**不推任何源码**。
 #   2. **产物必须带 SHA-256**。用户是侧载安装，没有应用商店的签名背书，
 #      得让他们能验证自己下到的东西没被掉包。
 #   3. **remote 必须走 SSH 别名**（本机有多个 GitHub 账号，各用独立密钥）。
@@ -721,14 +722,9 @@ if [ "$OS" = "macos" ]; then
     rm -f "$OUT_DIR/.tmux-missing"
 
 bash "$PACK" macos-arm64 "$VERSION" "$DIST" "$OUT_DIR"
-    # ⚠️ **暂时不打 macOS Intel 的包** ✗（2026-09-24 用户定的 ✓："ci 不付款，那暂时打不了 intel 就不打它" ✓）。
-    # 为什么不打：jpackage / 运行时都不能跨架构 ✗ —— 本机是 arm64 ✓，打不出 x64 的自带运行时 ✓；
-    # 唯一的正道是让 **Intel 的 CI runner**（`macos-13` ✓）去原生打 ✓，而 CI 现在**卡在计费** ✗
-    #（GitHub 原话：recent account payments have failed or your spending limit needs to be increased ✓）。
-    # 所以：先只发 Apple Silicon ✓；`publish-public.sh` 那边的 `macosIntel` 字段是**条件生成**的 ✓
-    #（没有 Intel 产物就不写 ✓，还有防回归守卫 ✓），不用动 ✓。
-    # ⚠️ **已有的 Intel 用户可以继续用** ✓，只是暂时拿不到新版本 ✓ —— 这一点要写进 CHANGELOG ✓。
-    # 恢复办法 ✓：计费修好之后，把下面这行取消注释 ✓ + 把 CI 里 `macos-13` 那条也打开 ✓。
+    # ⚠️ **macOS Intel 仍不进正式发布** ✗（用户 2026-10-02 决定 ✓）。
+    # public 后计费拦已解除 ✓，installer-probe 也已在 `macos-15-intel` 上启用验证 ✓；
+    # 但正式恢复要等用户明确决定 ✓，不自行取消 ✓。
     # bash "$PACK" macos-x64   "$VERSION" "$DIST" "$OUT_DIR"
 fi
 
@@ -772,7 +768,7 @@ fi
 # ── 安装器（自带运行时）────────────────────────────────────────────────────
 #
 # ⚠️ **本地只出本机平台那一份**：jpackage **不能交叉编** —— 它要拿本机的运行时
-#    镜像去打包。四平台各出一份只有 CI 的 matrix 做得到。
+#    镜像去打包。正式 CI 当前出 Linux / Windows 两份；macOS 只在 installer-probe 验证。
 #    所以本地发布时安装器**只有本机那一个**，这是真实限制，不是漏了。
 #
 # 之前本地这条路**完全不产安装器**，而 CI 那条产 —— 于是"同一个脚本、两条路、

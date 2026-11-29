@@ -32,7 +32,7 @@
 
 | 角色 | 仓库 | 说明 |
 |---|---|---|
-| **源码仓**（私有） | `chatterzhao/jacjac`（origin）/ `zhaoquan/jacjac`（gitee） | 日常开发、`feat/*`、`develop`、`main` 都在这儿 ✓ |
+| **源码仓**（public） | `chatterzhao/jacjac`（origin）/ `zhaoquan/jacjac`（gitee） | 日常开发、`feat/*`、`develop`、`main` 都在这儿 ✓ |
 | ⭐ **公开分发仓** | **`chatterzhao/aircontrol`（GitHub）＋ `zhaoquan/aircontrol`（Gitee）** | **用户下载的地方** ✓ —— Release 附件 + `latest.json` + 用户文档 ✓ |
 
 ⚠️ **两者不是一个仓** ✗：`scripts/release.sh` 里那句 `PUBLIC_REPO="${AIRCONTROL_PUBLIC_REPO:-chatterzhao/aircontrol}"`
