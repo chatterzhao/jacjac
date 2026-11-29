@@ -57,7 +57,7 @@
 | 环节 | 状态 |
 |---|---|
 | 腿 A：Android 构建 | ✅ **已实测** ✓（CI 绿 ✓） |
-| 腿 A：Linux ／ Windows 构建 | ⚠️ **待复核** ✓ —— matrix 已就绪；2026-11-28 源码仓转 public、计费拦已解除，等下一次真跑（另见 `.github/workflows/check.yml` 的三平台快闸 ✓） |
+| 腿 A：Linux ／ Windows 构建 | ✅ **已实测** ✓（GitHub Actions run `46227771196`：ubuntu / windows / macos 三平台全绿；本地 Windows 满闸 35/35 ✓） |
 | 腿 A：发布到两个仓 | ✅ **已实测** ✓（v0.2.3 ／ v0.2.4 真发过 ✓） |
 | 腿 B：iOS 归档 → ipa | ✅ **已实测** ✓（签名 `Apple Distribution` ✓、`get-task-allow=false` ✓） |
 | 腿 B：ipa 上传 App Store Connect | ⚠️ **待办** ✗（凭据有了 ✓，还没传 ✓） |
@@ -174,6 +174,11 @@ GitHub Actions 在 Linux / Windows 上原生编 Server服务端 + Android APK，
 派发前先问 `gh api /repos/<src>` 与 `…/actions/workflows` —— 细粒度令牌要
 把源码仓加进仓库范围、并勾上 **Actions: Read and write** ✓；缺了就把原因直接说出来，
 然后降级本机（`--via ci` 则直接失败、不降级 ✓）。
+
+**当前手动 dispatch 边界（2026-11-29 实测）**：push 触发的守卫已通 ✓；
+本机 fine-grained PAT 对 `/dispatches` 返回 **HTTP 403**（缺 Actions 写权限）✗。
+所以 `installer-probe` 与 Release 的手动预演**待复核** —— 等有写权限的令牌后再跑 ✓，
+这不是 workflow 配置失败 ✓。
 
 **本机那条仍然保留**（`--via local`），也仍有它自己的代价：
 1. **本机出不了别的平台的安装器**。jpackage 不能交叉编 —— 它要拿**本机**的运行时镜像。
