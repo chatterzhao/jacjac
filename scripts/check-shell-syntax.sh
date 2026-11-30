@@ -16,26 +16,28 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
+FILES=(scripts/*.sh)
+count=${#FILES[@]}
 fail=0
-count=0
-for f in scripts/*.sh; do
-    count=$((count + 1))
+# Windows 上串行启动 84 个 bash 要几分钟；并行仍逐个独立解析，不合并文件语义。
+if ! printf '%s\0' "${FILES[@]}" | xargs -0 -n1 -P8 bash -c '
+    f="$1"
     if ! err="$(bash -n "$f" 2>&1)"; then
-        echo "❌ $f 语法不过："
-        printf '%s\n' "$err" | sed 's/^/     /'
-        fail=1
+        printf "❌ %s 语法不过：\n" "$f"
+        printf "%s\n" "$err" | sed "s/^/     /"
+        exit 1
     fi
-done
+' _; then
+    fail=1
+fi
 
 # 顺带把"合并冲突标记"也扫一遍 —— 它是**最容易被留下来的**那种脏东西 ✗
 #（实测：解冲突时留下过一次，而所有测试都照常通过 ✓）。
 markers=0
-for f in scripts/*.sh; do
-    if grep -qE '^(<<<<<<< |=======$|>>>>>>> )' "$f" 2>/dev/null; then
-        echo "❌ $f 里还有合并冲突标记（<<<<<<< / ======= / >>>>>>>）"
-        markers=1
-    fi
-done
+while IFS= read -r f; do
+    echo "❌ $f 里还有合并冲突标记（<<<<<<< / ======= / >>>>>>>）"
+    markers=1
+done < <(grep -lE '^(<<<<<<< |=======$|>>>>>>> )' "${FILES[@]}" 2>/dev/null)
 [ "$markers" = 0 ] || fail=1
 
 if [ "$fail" = 1 ]; then
