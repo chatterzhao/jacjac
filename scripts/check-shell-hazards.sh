@@ -50,20 +50,22 @@ while IFS= read -r f; do FILES+=("$f"); done < <(find scripts -maxdepth 1 -name 
 # ── ① 管道末尾挂 head（且脚本用了 pipefail）
 echo "── ① 管道末尾挂 \`head\` ＋ pipefail ✗ ────────────"
 HITS=0
-for f in "${FILES[@]}"; do
-    # 只有真的开了 pipefail 才会被 SIGPIPE 打死 ⇒ 先看这个前提 ✓
-    grep -qE "set -[a-z]*o? *pipefail|set -[a-z]*o pipefail|set -euo pipefail|set -o pipefail" "$f" 2>/dev/null || continue
-    # ⚠️ 判据：**同一行**里既有管道 `|` 又有 `head` ✓（跨行的管道没法可靠判 ✗，宁缺勿误报 ✓）
+# Windows 上逐文件启动 grep 要几十分钟；批量扫描保持同一判据。
+PIPEFAIL_FILES=()
+while IFS= read -r f; do PIPEFAIL_FILES+=("$f"); done < <(
+    grep -lE "set -[a-z]*o? *pipefail|set -[a-z]*o pipefail|set -euo pipefail|set -o pipefail" "${FILES[@]}" 2>/dev/null
+)
+if [ "${#PIPEFAIL_FILES[@]}" -gt 0 ]; then
     while IFS= read -r line; do
-        n="${line%%:*}"
-        # 跳过注释行 ✓（注释里举例说明"别这么写"是正常的 ✓）
-        case "$(printf '%s' "${line#*:}" | sed 's/^[[:space:]]*//')" in \#*) continue ;; esac
+        f="${line%%:*}"; rest="${line#*:}"; n="${rest%%:*}"; text="${rest#*:}"
+        text="${text#"${text%%[![:space:]]*}"}"
+        case "$text" in \#*) continue ;; esac
         echo "  ⚠️  ${f}:${n}" >&2
-        echo "     $(printf '%s' "${line#*:}" | sed 's/^[[:space:]]*//' | cut -c1-88)" >&2
+        echo "     ${text:0:88}" >&2
         echo "     ⇒ 想稳就换 awk 'NR<=N'（head 会关管道 ⇒ 上游 SIGPIPE ⇒ pipefail 判死 ⇒ set -e 退出）" >&2
         HITS=$((HITS + 1))
-    done < <(grep -nE "\|[[:space:]]*head([[:space:]]|$)" "$f" 2>/dev/null)
-done
+    done < <(grep -HnE "\|[[:space:]]*head([[:space:]]|$)" "${PIPEFAIL_FILES[@]}" 2>/dev/null)
+fi
 if [ "$HITS" = 0 ]; then echo "  ✅ 没有「管道末尾挂 head」的写法"
 else
     # ⚠️⚠️ **这条【只提醒，不判死】** ✗✓（2026-10-02 建成当天就更正过一次 ✓✓）
@@ -89,31 +91,29 @@ fi
 # ── ② 签名顺序：同一个脚本里 plutil -replace 落在 codesign 之后 ✗
 echo "── ② 签名顺序（改 plist 必须在签名【之前】）✗ ──"
 HITS=0
-for f in "${FILES[@]}"; do
-    # 只查**同时**出现这两件事的脚本 ✓（只签名不改 plist 的脚本不受这条约束 ✓）
-    PL=$(grep -nE "^[[:space:]]*plutil -replace" "$f" 2>/dev/null | head -1 | cut -d: -f1)
-    CS=$(grep -nE "^[[:space:]]*codesign .*--sign" "$f" 2>/dev/null | head -1 | cut -d: -f1)
-    [ -z "$PL" ] && continue; [ -z "$CS" ] && continue
-    if [ "$PL" -gt "$CS" ]; then
-        echo "  ❌ ${f}：plutil -replace 在第 ${PL} 行，而第一次 codesign 在第 ${CS} 行" >&2
-        echo "     ⇒ **改 plist 必须在签名之前** ✗ —— 签完再改 ⇒ 签名作废 ⇒" >&2
-        echo "       Apple 会报 "App sandbox not enabled"（而权利明明在 ⇒ 把你带偏 ✓）" >&2
-        HITS=$((HITS + 1)); FAIL=1
-    fi
-done
+while IFS=' ' read -r f pl cs; do
+    [ -z "$f" ] && continue
+    echo "  ❌ ${f}：plutil -replace 在第 ${pl} 行，而第一次 codesign 在第 ${cs} 行" >&2
+    echo "     ⇒ **改 plist 必须在签名之前** ✗ —— 签完再改 ⇒ 签名作废 ⇒" >&2
+    echo "       Apple 会报 "App sandbox not enabled"（而权利明明在 ⇒ 把你带偏 ✓）" >&2
+    HITS=$((HITS + 1)); FAIL=1
+done < <(awk '
+    /^[[:space:]]*plutil -replace/ && !(FILENAME in pl) { pl[FILENAME] = FNR }
+    /^[[:space:]]*codesign .*--sign/ && !(FILENAME in cs) { cs[FILENAME] = FNR }
+    END { for (f in pl) if ((f in cs) && pl[f] > cs[f]) print f, pl[f], cs[f] }
+' "${FILES[@]}")
 [ "$HITS" = 0 ] && echo "  ✅ 没有「签完再改 plist」的脚本"
 
 # ── ③ 通用：`rm -rf` 的参数里有变量且没引号（会误删）✗
 echo "── ③ \`rm -rf \$VAR\` 没加引号 ✗ ─────────────────"
 HITS=0
-for f in "${FILES[@]}"; do
-    while IFS= read -r line; do
-        n="${line%%:*}"
-        case "$(printf '%s' "${line#*:}" | sed 's/^[[:space:]]*//')" in \#*) continue ;; esac
-        echo "  ⚠️  ${f}:${n}  $(printf '%s' "${line#*:}" | sed 's/^[[:space:]]*//' | cut -c1-70)" >&2
-        HITS=$((HITS + 1))
-    done < <(grep -nE "rm -rf[[:space:]]+\\\$[A-Za-z_][A-Za-z0-9_]*([[:space:]]|$)" "$f" 2>/dev/null)
-done
+while IFS= read -r line; do
+    f="${line%%:*}"; rest="${line#*:}"; n="${rest%%:*}"; text="${rest#*:}"
+    text="${text#"${text%%[![:space:]]*}"}"
+    case "$text" in \#*) continue ;; esac
+    echo "  ⚠️  ${f}:${n}  ${text:0:70}" >&2
+    HITS=$((HITS + 1))
+done < <(grep -HnE "rm -rf[[:space:]]+\\\$[A-Za-z_][A-Za-z0-9_]*([[:space:]]|$)" "${FILES[@]}" 2>/dev/null)
 # ⚠️ 这条只**提醒不判死** ✗✓：`rm -rf $VAR` 在变量确定非空时是安全的 ✓，
 #   而本仓有多处这样写且带前置守卫 ✓ ⇒ 判死会误报一片 ✓（**宁缺勿滥** ✓）。
 [ "$HITS" = 0 ] && echo "  ✅ 没有裸写 \`rm -rf \$VAR\` 的地方"
@@ -121,16 +121,13 @@ done
 # ── ④ 通用：`cd` 之后再用相对路径（本仓记过两次）✗
 echo "── ④ \`(cd … && …)\` 里用相对路径的已知形态 ──────"
 HITS=0
-for f in "${FILES[@]}"; do
-    # 已知真踩过的两种：`cd "$T" && unzip … "$JAR"`（$JAR 是 find 出来的相对路径 ✓）
-    #                  `cd "$work" && zip … "$jar"`（同族 ✓）
-    while IFS= read -r line; do
-        n="${line%%:*}"
-        case "$(printf '%s' "${line#*:}" | sed 's/^[[:space:]]*//')" in \#*) continue ;; esac
-        HITS=$((HITS + 1))
-        [ "$HITS" -le 3 ] && echo "  ⚠️  ${f}:${n}  $(printf '%s' "${line#*:}" | sed 's/^[[:space:]]*//' | cut -c1-70)" >&2
-    done < <(grep -nE "\([[:space:]]*cd[[:space:]]" "$f" 2>/dev/null)
-done
+while IFS= read -r line; do
+    f="${line%%:*}"; rest="${line#*:}"; n="${rest%%:*}"; text="${rest#*:}"
+    text="${text#"${text%%[![:space:]]*}"}"
+    case "$text" in \#*) continue ;; esac
+    HITS=$((HITS + 1))
+    [ "$HITS" -le 3 ] && echo "  ⚠️  ${f}:${n}  ${text:0:70}" >&2
+done < <(grep -HnE "\([[:space:]]*cd[[:space:]]" "${FILES[@]}" 2>/dev/null)
 # ⚠️ 同样**只提醒** ✓ —— 这个形态**大多是对的** ✓（`cd` 之后用的常常是绝对路径 ✓），
 #   静态判不出变量里装的是相对还是绝对 ✗ ⇒ 报死会误伤一大片 ✓。
 if [ "$HITS" = 0 ]; then echo "  ✅ 没有 \`(cd … && …)\` 形态"
@@ -170,12 +167,16 @@ fi
 #   因为**真出事的是"跑到它的时候"** ✓（check-all.sh 是 `./scripts/…` 直接调的 ✓）。
 echo "── ⑤ 每个 scripts/*.sh 都可执行 ✗ ──────────────"
 NOEXEC=""
+TRACKED=()
 while IFS= read -r f; do
+    case "$f" in *.sh) TRACKED+=("$f") ;; esac
+done < <(git ls-files scripts/ 2>/dev/null)
+for f in "${TRACKED[@]}"; do
     [ -f "$f" ] || continue
     [ -x "$f" ] || NOEXEC="$NOEXEC$f\n"
-done < <(git ls-files scripts/ 2>/dev/null | grep '\.sh$')
+done
 if [ -z "$NOEXEC" ]; then
-    echo "  ✅ 全部可执行 ✓（$(git ls-files scripts/ | grep -c '\.sh$') 个）"
+    echo "  ✅ 全部可执行 ✓（${#TRACKED[@]} 个）"
 else
     echo "  ❌ 这些没有可执行位 ⇒ check-all.sh 跑到它们会 'Permission denied' ✗" >&2
     printf '%s' "$NOEXEC" | sed 's/^/     /' >&2
