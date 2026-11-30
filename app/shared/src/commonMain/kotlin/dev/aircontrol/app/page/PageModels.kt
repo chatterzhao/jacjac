@@ -357,6 +357,10 @@ internal const val DOWNLOAD_COOLDOWN_MS = 5_000L
 /** 连接看门狗：超过这么久还没连上就判超时（setTimeout 要 Int）。 */
 internal const val CONNECT_TIMEOUT_MS: Int = 12_000
 
+/** 服务端明确给了审批窗口时，按它的截止时间判断，不被 Client客户端重连状态误伤。 */
+internal fun approvalPending(hint: String, untilMs: Long, nowMs: Long): Boolean =
+    hint.isNotEmpty() && (untilMs <= 0L || untilMs > nowMs)
+
 /** 抽屉内边距。 */
 internal const val DRAWER_PAD = 12f
 

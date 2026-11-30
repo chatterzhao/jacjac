@@ -1,5 +1,6 @@
 package dev.aircontrol.daemon.agent
 
+import dev.aircontrol.daemon.CommandLookup
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -41,16 +42,14 @@ object RuntimeProbe {
 
     /** 在 PATH 里找一个可执行文件 ✓（找不到就是"没装" ✓）。 */
     fun onPath(cmd: String, pathVar: String = System.getenv("PATH") ?: ""): String? {
-        pathVar.split(File.pathSeparatorChar).forEach { dir ->
-            if (dir.isBlank()) return@forEach
-            val f = File(dir, cmd)
-            if (f.isFile && f.canExecute()) return f.absolutePath
-        }
-        return null
+        val resolved = CommandLookup.find(cmd, path = pathVar) ?: return null
+        val runnable = File(resolved).canExecute() ||
+            resolved.endsWith(".cmd", true) || resolved.endsWith(".bat", true) || resolved.endsWith(".ps1", true)
+        return resolved.takeIf { runnable }
     }
 
     private fun runVersion(path: String): RuntimeHealth = runCatching {
-        val p = ProcessBuilder(path, "--version")
+        val p = ProcessBuilder(CommandLookup.toSpawnCommand(path, listOf("--version")))
             .redirectErrorStream(true)
             .start()
         val done = p.waitFor(3, TimeUnit.SECONDS)

@@ -295,4 +295,13 @@ class ConnectViewTest {
         assertEquals(ConnectView.Kind.HIDDEN, v.kind, "收起，交给外层整块不画")
     }
 
+    @Test
+    fun `审批等待按服务端截止时间判断`() {
+        val now = 1_000_000L
+        assertTrue(approvalPending("等同意", now + 60_000L, now))
+        assertTrue(approvalPending("等同意", 0L, now), "没给截止时间时按有提示等待")
+        assertFalse(approvalPending("", now + 60_000L, now))
+        assertFalse(approvalPending("等同意", now, now), "到点就不再等")
+    }
+
 }

@@ -19,3 +19,11 @@ package dev.aircontrol.daemon
  */
 internal fun permNeedsApproval(isOneTime: Boolean, currentCode: String, approvedCode: String?): Boolean =
     isOneTime || approvedCode != currentCode
+
+/** 只有真批准才记住永久码；拒绝/超时必须保持原来的确认状态。 */
+internal fun nextPermApprovedCode(
+    isOneTime: Boolean,
+    currentCode: String,
+    approved: Boolean?,
+    approvedCode: String?,
+): String? = if (!isOneTime && approved == true) currentCode else approvedCode
