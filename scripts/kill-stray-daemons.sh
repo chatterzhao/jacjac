@@ -181,12 +181,22 @@ EOF2
         fi
     fi
 else
-    # ⚠️ macOS / Linux：**这条路一个字没改** ✓（只是多了一句"确认 ps 真的能跑" ✗✓）
+    # macOS / Linux：先用 ps；沙箱里 ps 会被禁（Operation not permitted）——
+    # 那就退回 pgrep -fl（本机能用 ✓）。**判据仍是下面那一份 awk**，一个字不改：
+    # 把 pgrep 的 "pid 命令行" 补成 ps 的四列形状（pid cpu etime command），
+    # cpu/etime 拿不到就用 "-" 占位（只是给人看的信息 ✓，判据只用 pid 与命令行 ✓）。
     if ! PS_ALL="$(ps -Ao pid=,%cpu=,etime=,command= 2>&1)"; then
-        echo "❌ 这一版 ps 不支持 \`-Ao pid=,%cpu=,etime=,command=\` —— 列不出进程 ✗" >&2
-        printf '%s\n' "$PS_ALL" | awk 'NR<=3' | sed 's/^/     /' >&2
-        echo "   ⇒ 这是'查不了'，不是'干净' ✗" >&2
-        exit 1
+        if command -v pgrep >/dev/null 2>&1 && PS_PGREP="$(pgrep -fl '.' 2>/dev/null)" && [ -n "$PS_PGREP" ]; then
+            PS_ALL="$(printf '%s\n' "$PS_PGREP" | awk '
+                { pid=$1; cmd=""; for(i=2;i<=NF;i++) cmd = (i==2 ? $i : cmd " " $i)
+                  printf "%s - - %s\n", pid, cmd }')"
+            echo "  ⚠️  ps 在此环境被禁 ⇒ 改用 pgrep -fl 枚举（CPU/运行时长用 - 占位，判据不变 ✓）" >&2
+        else
+            echo "❌ 这一版 ps 列不出进程、pgrep 也不可用 —— 列不出进程 ✗" >&2
+            printf '%s\n' "$PS_ALL" | awk 'NR<=3' | sed 's/^/     /' >&2
+            echo "   ⇒ 这是'查不了'，不是'干净' ✗" >&2
+            exit 1
+        fi
     fi
     ENUM_OK=1
     # ⚠️⚠️ **判据换掉了** ✗✓（2026-10-03 修 ✓✓）—— 原来筛的是命令行里的 `-Dapple.awt.UI` ✗
@@ -266,7 +276,8 @@ if [ -n "$CAND" ]; then
             else
                 kill "$pid" 2>/dev/null
                 sleep 1
-                if ps -p "$pid" >/dev/null 2>&1; then
+                # kill -0 只查"进程还在不在"，不需要 ps —— 沙箱里 ps 被禁也能复查 ✓
+                if kill -0 "$pid" 2>/dev/null; then
                     kill -9 "$pid" 2>/dev/null
                     echo "     → SIGKILL（SIGTERM 没走 ✓）"
                 else
