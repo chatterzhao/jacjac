@@ -96,6 +96,7 @@ class PtySessionTest {
      */
     @Test
     fun `vim enters and leaves the alternate screen`() {
+        TestTools.assumePosixShell("vim 的备用屏与行规程要在 POSIX Shell 里验")
         TestTools.assume("vim", "这条验的是 vim 的备用屏转义（ESC[?1049h/l）—— 机器上没装 vim 就无从验起")
         val h = start()
         // 回车在终端里是 \r（raw 模式下行规程不翻译 \n），按键一律发 \r
@@ -123,6 +124,7 @@ class PtySessionTest {
      */
     @Test
     fun `a terminal emulator turns the byte stream into vim's screen`() {
+        TestTools.assumePosixShell("vim 的字节流与备用屏要在 POSIX Shell 里验")
         TestTools.assume("vim", "这条把 vim 的字节流喂给 xterm 模拟器 —— 没装 vim 就没得喂")
         val tool = File("tools/xterm-render.mjs")
         if (!tool.exists() || !File("tools/node_modules/@xterm/headless").exists()) {

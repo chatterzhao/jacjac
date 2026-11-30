@@ -609,8 +609,7 @@ internal fun ConsoleCtx.mirror() {
         //   用户看到弹窗没了会以为"没事了" ✓，而真相是**服务端不在了** ✓✓。
         //   ⇒ 正解是**留着它、换内容** ✓（见 `ConnectView.Kind.SERVER_GONE` ✓）。
         val cand = AirClient.devices.firstOrNull {
-            it.awaitingApprovalHint.isNotEmpty() &&
-                (it.awaitingApprovalUntil <= 0 || it.awaitingApprovalUntil > now)
+            approvalPending(it.awaitingApprovalHint, it.awaitingApprovalUntil, now)
         }
         // 只有"还在连 / 已连上"才算**服务端还在** ✓；否则就是断了 ✓
         //（⚠️ 判据要按 CONNECTING/READY 反过来认：服务端被杀时进的是 RECONNECTING ✓）

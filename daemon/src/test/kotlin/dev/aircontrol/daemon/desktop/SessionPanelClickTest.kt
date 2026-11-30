@@ -1,5 +1,6 @@
 package dev.aircontrol.daemon.desktop
 
+import dev.aircontrol.daemon.TestTools
 import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.TmuxSession
 import java.awt.Container
@@ -307,6 +308,7 @@ class SessionPanelClickTest {
      */
     @Test
     fun `进去——命令里的路径和会话名都被单引号好好包着`() {
+        TestTools.assumePosixShell("这条验 POSIX 单引号转义")
         val panel = SessionPanel(
             home = java.nio.file.Files.createTempDirectory("ac-attach"),
             onChanged = {},

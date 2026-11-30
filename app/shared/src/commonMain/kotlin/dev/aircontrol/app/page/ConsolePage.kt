@@ -334,6 +334,7 @@ internal class ConsolePage : Pager() {
                 }
 
                 topBarSection(ctx)
+                statusNoticeBar(ctx)
                 // ── 刚刚发生的那件事 ──
                 //
                 // 主屏原来只在**未连接**时显示 `status`（`else ctx.status`）✗ ——

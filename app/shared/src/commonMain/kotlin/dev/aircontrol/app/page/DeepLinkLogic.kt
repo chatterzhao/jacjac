@@ -31,6 +31,8 @@ internal fun ConsoleCtx.handleDeepLink(uri: String) {
                 status = "这条链接里的地址不合法，没有连接。"
                 return
             }
+            // 新链接先翻篇：上一条畸形链的错误不能盖住这次有效连接。
+            status = ""
             // **连过的机器不再拦一次。**
             //
             // 这层确认的作用是"让人看见要连到哪台机器"，而"连接历史"里那条

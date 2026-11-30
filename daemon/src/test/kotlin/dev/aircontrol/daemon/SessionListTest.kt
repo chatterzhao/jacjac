@@ -122,6 +122,7 @@ class SessionListTest {
      */
     @Test
     fun `lists tmux sessions including ones it did not create`() = runBlocking {
+        TestTools.assumeRealTmux("这条验的是真 tmux 的会话枚举")
         withTimeout(60_000) {
             val port = startDaemon()
             val other = "$sessionName-other"

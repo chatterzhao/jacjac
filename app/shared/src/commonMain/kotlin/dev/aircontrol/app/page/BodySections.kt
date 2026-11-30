@@ -229,7 +229,8 @@ internal fun ViewContainer<*, *>.connectedBar(ctx: ConsoleCtx) {
             // 三个面板都写在同一个容器里，各自用 `vif` 控制是否**进视图树**。
             // 没选中的视图根本不会被创建——`AirScreen` 不进树就不会建 socket，
             // daemon 那边也就不采集。省电是这条链路的自然结果，不是额外做的功耗管理。
-    vif({ ctx.connected }) {
+            // 控制面板展开时先移除原生视图，避免它盖住 Kuikly 控件。
+    vif({ ctx.connected && !ctx.controlsOpen }) {
         View {
             attr {
                 flex(1f)
@@ -403,8 +404,8 @@ internal fun ViewContainer<*, *>.disconnectedPane(ctx: ConsoleCtx) {
  * 和「未连接但有历史」是两种处境，混在一个函数里两边都不好改。
  */
 internal fun ViewContainer<*, *>.firstRunPane(ctx: ConsoleCtx) {
-    View {
-        attr { flex(1f); justifyContent(FlexJustifyContent.CENTER) }
+    Scroller {
+        attr { height(0f); flex(1f); marginTop(Ds.Space.lg); paddingBottom(Ds.Space.lg) }
 
         Text {
             attr {
