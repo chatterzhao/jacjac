@@ -1,7 +1,9 @@
 package dev.aircontrol.daemon
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -37,5 +39,14 @@ class PermApprovalTest {
             permNeedsApproval(isOneTime = false, currentCode = "NEW999", approvedCode = "AB12CD"),
             "换了码（或重启后清空）⇒ 重新确认",
         )
+    }
+
+    @Test
+    fun `拒绝或超时不记住永久码，只有真批准才记`() {
+        assertNull(nextPermApprovedCode(false, "AB12CD", false, null))
+        assertNull(nextPermApprovedCode(false, "AB12CD", null, null))
+        assertEquals("OLD999", nextPermApprovedCode(false, "AB12CD", false, "OLD999"))
+        assertEquals("AB12CD", nextPermApprovedCode(false, "AB12CD", true, null))
+        assertNull(nextPermApprovedCode(true, "AB12CD", true, null), "一次性码不能留下免确认记忆")
     }
 }

@@ -202,6 +202,28 @@ internal fun ViewContainer<*, *>.notifyDeniedBar(ctx: ConsoleCtx) {
 }
 
 
+internal fun ViewContainer<*, *>.statusNoticeBar(ctx: ConsoleCtx) {
+    vif({ !ctx.connected && !ctx.reconnecting && ctx.status.isNotEmpty() }) {
+        View {
+            attr {
+                marginTop(Ds.Space.sm)
+                padding(Ds.Space.md)
+                borderRadius(Ds.Radius.control)
+                backgroundColor(Ds.Color2.surfaceHi)
+            }
+            Text {
+                attr {
+                    text(ctx.status)
+                    fontSize(Ds.Type.body)
+                    color(Ds.Color2.warning)
+                    lines(3)
+                }
+            }
+        }
+    }
+}
+
+
 /**
  * 从 `ConsolePage.kt` 的 `body()` 里【抽】出来的一节 ✓（2026-10-04 ✓）。
  *
@@ -238,7 +260,7 @@ internal fun ViewContainer<*, *>.topBarSection(ctx: ConsoleCtx) {
                         when {
                             ctx.reconnecting -> "重连中"
                             ctx.connected -> "已连接"
-                            else -> ctx.status
+                            else -> ""
                         },
                     )
                     fontSize(14f)

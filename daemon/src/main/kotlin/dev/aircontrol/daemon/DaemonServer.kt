@@ -1190,8 +1190,13 @@ class DaemonServer(
                         // ⚠️ 它必须在 `else { }` **块外** ✗✓ —— 块的值要留给 `gate.requestApproval` ✓
                         //（写成块内最后一句会让 `val approved = if (…) … else { … }` 报
                         //  "'if' must have both main and 'else' branches" ✓ 实测 ✓）。
-                                        // 永久码批准之后**记住这个码** ✓（同一个码第二次连接就不再问 ✓；换码/重启 ⇒ 清空 ⇒ 重新问 ✓）
-                        if (!pin.isOneTime) permApprovedCode = pin.code
+                        // 永久码**真批准之后**才记住 ✓；拒绝/超时不能把「问过」冒充「批过」。
+                        permApprovedCode = nextPermApprovedCode(
+                            isOneTime = pin.isOneTime,
+                            currentCode = pin.code,
+                            approved = approved,
+                            approvedCode = permApprovedCode,
+                        )
                         if (approved != true) {
                             val why = if (approved == false) "已被拒绝" else "没人确认（超时）"
                             println("[daemon] 拒绝设备「$who」的接入：$why")

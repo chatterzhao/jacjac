@@ -4,7 +4,7 @@ name: Release
 #
 # ## 为什么构建放 CI
 #
-# 四个Server服务端平台的产物必须**在各自系统上**编（macOS 的原生采集 shim 只有 mac 编得出来），
+# Linux / Windows 的Server服务端产物在各自系统上编；Android APK 在 Ubuntu 上编。
 # 本地一台机器编不出来；而且 CI 构建可复现、有记录，不会出现「我本地那份和发布那份不一样」。
 #
 # ## 发布只有一份实现
@@ -15,13 +15,13 @@ name: Release
 #
 # ## 流程
 #
-#   push tag v*  →  四个Server服务端平台 + Android 并行构建
+#   push tag v*  →  Linux / Windows Server服务端 + Android 并行构建
 #                →  **全部成功**（needs）才进入 publish
 #                →  下载本轮产物 → publish-public.sh → GitHub + Gitee
 #
 # 触发：push tag `v*`；也可在 Actions 页面手动跑（发布需勾选 publish）。
 #
-# ⚠️ 发布需要一个**跨仓令牌**（私有仓的 GITHUB_TOKEN 写不了别的仓），
+# ⚠️ 发布需要一个**跨仓令牌**（本仓的 GITHUB_TOKEN 写不了别的仓），
 #    外加一个 Gitee 令牌。配置见 docs/distribution.md「发布令牌」。
 
 on:
@@ -36,18 +36,15 @@ on:
         description: "是否发布到公开仓"
         type: boolean
         default: false
-      # ⚠️⚠️ **2026-10-02 加（用户要求 ✓）**：
-      #   用户原话：「**目前 github CI 应该是自动 skip，因为我们不付费，它不能构建**」✓
-      #   ⚠️ 而这个仓库是 **PRIVATE** ✓（实测 `gh repo view` ⇒ `isPrivate: true` ✓）——
-      #   **私有仓跑 Actions 吃的是付费分钟数** ✗ ⇒ 白跑就是白烧钱 ✓。
-      #   ⇒ **重活默认不跑** ✗：要跑得**显式把这个开关打开** ✓。
-      #   ⇒ 日常发版走**本机那条**：`scripts/release.sh <版本>` 或
-      #     `scripts/publish-public.sh <版本> --dir <产物目录>` ✓
-      #     （roadmap 里一直写着"本地 publish-public.sh 真发"✓ —— 那才是**验穿过**的路 ✓）。
+      # ⚠️⚠️ **2026-11-28：源码仓改为 public** ✓✓ —— GitHub Actions 对公开仓免费 ✓，
+      #   所以重活**默认就跑**（以前私有仓烧付费分钟数，默认 false ✓）。
+      #   保留开关只是给"只想跑发布闸、不想构建"的场合 ✓。
+      #   ⚠️ `scripts/release.sh` 派发 CI 时必须显式传 `run_builds=true` ✓
+      #   （`workflow_dispatch` 的输入默认值不保证被 CLI 带上 ✓）。
       run_builds:
-        description: "☠️ 真的在 GitHub 上构建（会烧付费分钟数；本机发版不用开）"
+        description: "真的在 GitHub 上构建 Linux/Windows + APK（public 仓免费；macOS 暂不打）"
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -90,7 +87,7 @@ jobs:
           [ -z "$GT" ] && missing="$missing GITEE_ACCESS_TOKEN"
           if [ -n "$missing" ]; then
             echo "::error::缺少发布凭据：$missing"
-            echo "::error::私有仓的 GITHUB_TOKEN 写不了别的仓 —— 发布必须用能写公开仓的令牌。"
+            echo "::error::本仓的 GITHUB_TOKEN 写不了别的仓 —— 发布必须用能写公开仓的令牌。"
             echo "::error::配置步骤见 docs/distribution.md「发布令牌」。"
             echo "::error::本地可先绕过：scripts/publish-public.sh <版本> --dir <产物目录>"
             echo "::error::（本轮没有构建任何产物，所以这次失败很快。）"
@@ -117,8 +114,8 @@ jobs:
 
   server:
     needs: [preflight, meta]
-    # ⚠️ 默认不跑 ✓（私有仓烧分钟数 ✓，用户 2026-10-02 要求 ✓）
-    if: ${{ github.event_name == 'push' || inputs.run_builds }}
+    # 2026-11-28 起因源码仓 public ⇒ 默认就跑 ✓（见文件头 run_builds 注释 ✓）。
+    if: ${{ github.event_name == 'push' || inputs.run_builds || inputs.publish }}
     name: Server服务端 ${{ matrix.slug }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -383,8 +380,8 @@ jobs:
 
   app-android:
     needs: [preflight, meta]
-    # ⚠️ 默认不跑 ✓（私有仓烧分钟数 ✓，用户 2026-10-02 要求 ✓）
-    if: ${{ github.event_name == 'push' || inputs.run_builds }}
+    # 2026-11-28 起因源码仓 public ⇒ 默认就跑 ✓（见文件头 run_builds 注释 ✓）。
+    if: ${{ github.event_name == 'push' || inputs.run_builds || inputs.publish }}
     name: Client客户端 Android
     runs-on: ubuntu-latest
     steps:
@@ -457,7 +454,7 @@ jobs:
     #
     # 这个 job 把 `publish-public.sh --dry-run` 跑在真产物上 ——
     # 它不推任何东西，只做那些检查（文档、UI 文案、敏感数据、校验和、IP 规则）。
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish && inputs.run_builds }}
     needs: [meta, server, app-android]
     name: 发布闸预演（不推送）
     runs-on: ubuntu-latest
@@ -535,7 +532,7 @@ jobs:
           [ -z "$GT" ] && missing="$missing GITEE_ACCESS_TOKEN"
           if [ -n "$missing" ]; then
             echo "::error::缺少发布凭据：$missing"
-            echo "::error::私有仓的 GITHUB_TOKEN 写不了别的仓——发布必须用能写公开仓的令牌。"
+            echo "::error::本仓的 GITHUB_TOKEN 写不了别的仓——发布必须用能写公开仓的令牌。"
             echo "::error::配置见 docs/distribution.md「发布令牌」。产物已作为 artifact 产出，可从本次运行页面手动下载。"
             exit 1
           fi

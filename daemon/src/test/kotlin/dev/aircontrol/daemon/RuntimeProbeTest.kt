@@ -2,6 +2,7 @@ package dev.aircontrol.daemon
 
 import dev.aircontrol.daemon.agent.RuntimeHealth
 import dev.aircontrol.daemon.agent.RuntimeProbe
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermission
@@ -12,13 +13,19 @@ import kotlin.test.assertNull
 /**
  * 运行时探测（2026-10-30 加 ✓）。
  *
- * ⚠️ 本仓踩过三次的坑：`Files.writeString` **不给可执行位** ✗ ⇒ 假可执行文件在 Unix 上
- * `isExecutable` 恒假 ✓（"Windows 上看不出来"✓）。所以这里**显式设权限** ✓。
+ * ⚠️ 本仓踩过三次的坑：`Files.writeString` **不给可执行位** ✗ ⇒ 假可执行文件在 Unix 上会红 ✓。
+ * Windows 要用 `.cmd` 夹具，并走 `CommandLookup.toSpawnCommand`；POSIX 才验 chmod 语义 ✓。
  */
 class RuntimeProbeTest {
 
-    private fun fakeBin(dir: File, name: String, body: String): File {
-        val f = File(dir, name)
+    private fun fakeBin(dir: File, name: String, exitCode: Int, output: String = ""): File {
+        val windows = TestTools.isWindows
+        val f = File(dir, if (windows) "$name.cmd" else name)
+        val body = if (windows) {
+            "@echo off\r\n" + (if (output.isEmpty()) "" else "echo $output\r\n") + "exit /b $exitCode\r\n"
+        } else {
+            "#!/bin/sh\n" + (if (output.isEmpty()) "" else "echo $output\n") + "exit $exitCode\n"
+        }
         f.writeText(body)
         runCatching {
             Files.setPosixFilePermissions(f.toPath(), setOf(
@@ -39,12 +46,13 @@ class RuntimeProbeTest {
     @Test
     fun `PATH 里能找到可执行的`() {
         val dir = Files.createTempDirectory("probe").toFile()
-        fakeBin(dir, "myagent", "#!/bin/sh\nexit 0\n")
-        assertEquals(File(dir, "myagent").absolutePath, RuntimeProbe.onPath("myagent", dir.absolutePath))
+        val exe = fakeBin(dir, "myagent", 0)
+        assertEquals(exe.absolutePath, RuntimeProbe.onPath("myagent", dir.absolutePath))
     }
 
     @Test
     fun `不可执行的文件不算装上`() {
+        assumeTrue(TestTools.canExecShebangScripts, "这条验 POSIX 可执行位；Windows 没有 chmod 语义")
         val dir = Files.createTempDirectory("probe").toFile()
         dir.resolve("noexec").writeText("#!/bin/sh\n")
         assertNull(RuntimeProbe.onPath("noexec", dir.absolutePath))
@@ -53,26 +61,22 @@ class RuntimeProbeTest {
     @Test
     fun `版本命令正常退出就是可用`() {
         val dir = Files.createTempDirectory("probe").toFile()
-        fakeBin(dir, "okagent", "#!/bin/sh\necho 1.2.3\nexit 0\n")
-        // 直接走 probe 的"跑 --version"那一段：借 PATH 注入不现实，所以用 onPath + 真实命令验
+        fakeBin(dir, "okagent", 0, "1.2.3")
         assertEquals(RuntimeHealth.OK, probeOf(dir, "okagent"))
     }
 
     @Test
     fun `版本命令失败就是起不来`() {
         val dir = Files.createTempDirectory("probe").toFile()
-        fakeBin(dir, "badagent", "#!/bin/sh\nexit 3\n")
+        fakeBin(dir, "badagent", 3)
         assertEquals(RuntimeHealth.FAILED, probeOf(dir, "badagent"))
     }
 
     /** 把 dir 临时放进 PATH 再 probe ✓（用完还原 ✓）。 */
     private fun probeOf(dir: File, name: String): RuntimeHealth? {
-        val old = System.getenv("PATH") ?: ""
-        // ProcessBuilder 不读改过的 System.getenv ✗ ⇒ 用 onPath 判存在 + 直接跑那条命令 ✓
-        return if (RuntimeProbe.onPath(name, dir.absolutePath) != null) {
-            val p = ProcessBuilder(File(dir, name).absolutePath, "--version").start()
-            p.waitFor()
-            if (p.exitValue() == 0) RuntimeHealth.OK else RuntimeHealth.FAILED
-        } else null
+        val path = RuntimeProbe.onPath(name, dir.absolutePath) ?: return null
+        val p = ProcessBuilder(CommandLookup.toSpawnCommand(path, listOf("--version"))).start()
+        p.waitFor()
+        return if (p.exitValue() == 0) RuntimeHealth.OK else RuntimeHealth.FAILED
     }
 }

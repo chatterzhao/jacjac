@@ -56,13 +56,13 @@ class ScreenChannelCapabilityRetryTest {
         val channel = newChannel(server) { caps += it }
         try {
             channel.connect()
-            withTimeout(4_000) {
+            withTimeout(10_000) {
                 while (caps.isEmpty()) delay(20)
             }
             assertTrue(server.asks >= 1, "attach 那一帧没发 ⇒ 必须补要，实际一次都没问")
             assertEquals(1, server.asks, "拿到能力之后不该再问（300ms 那次问完就该停）")
             // 跨过第二、三个补要窗口：停了才是"拿到就停"，不是"反正还会再问"
-            delay(1_600)
+            delay(3_000)
             assertEquals(1, server.asks, "收到能力后仍在补要 ⇒ 会把服务端日志刷爆")
         } finally {
             channel.disconnect()
@@ -78,11 +78,11 @@ class ScreenChannelCapabilityRetryTest {
         val channel = newChannel(server) { caps += it }
         try {
             channel.connect()
-            withTimeout(4_000) {
+            withTimeout(10_000) {
                 while (caps.isEmpty()) delay(20)
             }
-            // 300ms 那个补要点已经在窗口里了；到 1.6s 覆盖完第一、二次机会
-            delay(1_600)
+            // 跨过全部三个补要窗口：能力已收到就一次都不该补要
+            delay(3_000)
             assertEquals(0, server.asks, "能力已经收到还补要 ⇒ 每一轮 attach 都多一条无用报文")
         } finally {
             channel.disconnect()
@@ -98,8 +98,10 @@ class ScreenChannelCapabilityRetryTest {
         val channel = newChannel(server) { caps += it }
         try {
             channel.connect()
-            // 300 + 1200 + 2500 = 4000ms；留 600ms 余量
-            delay(4_600)
+            // 300 + 1200 + 2500 = 4000ms；慢机器上按条件等，不用固定墙钟卡死。
+            withTimeout(10_000) {
+                while (server.asks < 3) delay(20)
+            }
             assertEquals(3, server.asks, "补要次数应恰为三次（300ms / 1.2s / 2.5s）")
             delay(1_200)
             assertEquals(3, server.asks, "三次之后必须收手；无限补要就是拿日志换焦虑")

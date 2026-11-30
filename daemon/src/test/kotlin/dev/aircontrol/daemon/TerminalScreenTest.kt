@@ -28,6 +28,7 @@ class TerminalScreenTest {
      */
     @Test
     fun `pty bytes render into vim's screen through the emulator`() {
+        TestTools.assumePosixShell("vim 的备用屏字节要在 POSIX Shell 里验")
         TestTools.assume("vim", "这条把 vim 的字节流渲染成屏幕 —— 机器上没装 vim 就没有字节流可渲染")
         val screen = TerminalScreen(COLS, ROWS)
         val pty = PtySession(

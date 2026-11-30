@@ -96,7 +96,7 @@ elif true; then
         echo "     合：git checkout main && git merge release/0.2"
     fi
 fi
-echo "  ⚠️ tag 一推【CI 就真的发出去】✗（四平台：macos-latest / macos-15-intel / ubuntu-latest / windows-latest ✓）"
+echo "  ⚠️ tag 一推【CI 就真的发出去】✗（Linux / Windows + Android；macOS 暂不打 ✓）"
 echo "     ⇒ 所以那一下【该由人来按】✓，这份清单不会替你按 ✗"
 
 # ⚠️⚠️ **代码里的版本号 vs 已发布的 tag** ✗✓（2026-10-01 加 ✓）。

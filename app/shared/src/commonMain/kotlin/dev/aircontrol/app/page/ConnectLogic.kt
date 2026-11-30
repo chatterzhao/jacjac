@@ -11,12 +11,12 @@ package dev.aircontrol.app.page
 // ⚠️ 唯一的改动：它用到的 `ConsoleCtx` 私有成员放开了成 `internal` ✓（跨文件要可见 ✓）。
 // ⚠️ 判据是【逐像素】✗ 不是「编译过」✓。
 
-import dev.aircontrol.app.session.SessionState
 import com.tencent.kuikly.core.timer.setTimeout
 import dev.aircontrol.app.client.AirClient
 import dev.aircontrol.app.client.Device
 import dev.aircontrol.app.client.DeviceSession
 import dev.aircontrol.app.store.ConnEntry
+import dev.aircontrol.app.session.nowMillis
 
 
 internal fun ConsoleCtx.connect() {
@@ -128,8 +128,7 @@ internal fun ConsoleCtx.connect() {
             //   不加后半句的话：**服务端都没了，看门狗还会一轮一轮地"再等"** ✗
             //   ⇒ 那个"连接中"永远不结束 ✓（真机截图里正是"重连中（第 8 次 · 已试 1 分 21 秒）"✓）。
             val stillWaiting = AirClient.devices.any {
-                it.awaitingApprovalHint.isNotEmpty() &&
-                    (it.state == SessionState.CONNECTING || it.state == SessionState.READY)
+                approvalPending(it.awaitingApprovalHint, it.awaitingApprovalUntil, nowMillis())
             }
             if (connectPhase == ConnectPhase.CONNECTING && stillWaiting) {
                 armConnectWatchdog()          // 还在等人点 ⇒ 再等一轮 ✓（提示留在屏幕上 ✓）
@@ -221,10 +220,20 @@ internal fun ConsoleCtx.reconnectDevice(id: String) {
     connectError = ""
     connectPhase = ConnectPhase.CONNECTING
     status = "重新连接 $id …"
-    setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
-        if (connectPhase == ConnectPhase.CONNECTING) {
-            connectPhase = ConnectPhase.FAILED
-            connectError = "重新连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+    fun armReconnectWatchdog() {
+        setTimeout(pagerId, CONNECT_TIMEOUT_MS) {
+            val stillWaiting = AirClient.devices.any {
+                approvalPending(it.awaitingApprovalHint, it.awaitingApprovalUntil, nowMillis())
+            }
+            if (connectPhase == ConnectPhase.CONNECTING && stillWaiting) {
+                armReconnectWatchdog()
+                return@setTimeout
+            }
+            if (connectPhase == ConnectPhase.CONNECTING) {
+                connectPhase = ConnectPhase.FAILED
+                connectError = "重新连接超时（${CONNECT_TIMEOUT_MS / 1000} 秒）"
+            }
         }
     }
+    armReconnectWatchdog()
 }

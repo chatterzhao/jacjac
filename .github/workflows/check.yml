@@ -1,6 +1,6 @@
 name: 守卫
 
-# 每次推 main / 每个 PR 都跑。
+# 每次推 main / develop / 平台线，或每个 PR 都跑。
 #
 # ## 为什么要有这个
 #
@@ -13,35 +13,64 @@ name: 守卫
 # 全部来自 `scripts/check-all.sh`（快档）：静态守卫 + 协议/规则的定向测试。
 # 完整套件不在每次 push 跑（太慢），留给 release.yml 与本地 `--full`。
 #
-# 新增守卫**只改 check-all.sh 一处**，这个 workflow 不用动。
+# ## 为什么三个平台都跑 ✗✓（2026-11-28 改 ✓）
+#
+# 源码仓**已改为 public** ✓ ⇒ GitHub Actions 对公开仓免费 ✓。
+# 跨平台开发最怕「Windows 上好好的、macOS 上挂」✗ —— 三个平台并行跑，
+# 问题在 push 时就暴露 ✓，不必等发版才由那台机器发现 ✓。
+#
+# ⚠️ 三个跑的是**同一份** `check-all.sh` ✓（准备也同一份 `ci-prepare.sh` ✓）——
+#   不在 workflow 里各写一套各平台的检查 ✗：那样两条路迟早漂 ✓。
+#
+# ## 新增守卫
+#
+# **只改 check-all.sh 一处**，这个 workflow 不用动 ✓。
 on:
   push:
-    branches: [main]
+    branches: [main, develop, 'line/**']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# 同一分支连着推两次 ⇒ 前一次已经没意义了 ✓；取消它能省 runner 时间 ✓。
+concurrency:
+  group: guards-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  AIRCONTROL_CI: "1"
+
 jobs:
   guards:
-    name: 静态守卫 + 协议/规则测试
-    runs-on: ubuntu-latest
+    name: 快闸（${{ matrix.os }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 分支守卫要比较 main / develop / 平台线 ⇒ 不能是浅克隆（否则它静悄悄跳过 ✓）
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
-      # app 侧的单元测试要 Android SDK；GitHub 的 runner 自带，
-      # 缺的只是 `local.properties`（本机才有，CI 上没有）。
-      - name: 写 local.properties
-        run: echo "sdk.dir=$ANDROID_SDK_ROOT" > app/local.properties
+      - name: 准备 CI 环境（全部分支 / local.properties / python3）
+        shell: bash
+        run: bash scripts/ci-prepare.sh
 
       - name: 跑所有守卫
-        run: ./scripts/check-all.sh
+        shell: bash
+        run: bash scripts/check-all.sh
 
   # ── 关于完整测试套件：**故意不放进 CI** ────────────────────────────────────
   #

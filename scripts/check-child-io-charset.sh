@@ -13,16 +13,18 @@
 set -u
 cd "$(dirname "$0")/.."
 bad=0
-while IFS= read -r f; do
-    case "$f" in */build/*) continue ;; esac
-    # 只查"明显是子进程 IO"的行 ✓（进程对象的流 ✓）
-    hits=$(grep -nE 'process\.(input|output|error)Stream\.(bufferedReader|bufferedWriter)\(\)' "$f" || true)
-    if [ -n "$hits" ]; then
+last_file=""
+# 一次扫描全部 Kotlin 文件，避免 Windows 上数百次 grep 进程创建。
+while IFS= read -r line; do
+    f="${line%%:*}"; rest="${line#*:}"; n="${rest%%:*}"; text="${rest#*:}"
+    if [ "$f" != "$last_file" ]; then
         echo "  ❌ $f 里子进程的流没指定字符集（会跟 locale 走 → 中文乱码）："
-        echo "$hits" | sed 's/^/       /'
-        bad=1
+        last_file="$f"
     fi
-done < <(find daemon/src client/src app -name '*.kt' -not -path '*/build/*' 2>/dev/null)
+    echo "       $n:$text"
+    bad=1
+done < <(find daemon/src client/src app -type d -name build -prune -o -name '*.kt' -print0 2>/dev/null \
+    | xargs -0 grep -HnE 'process\.(input|output|error)Stream\.(bufferedReader|bufferedWriter)\(\)' 2>/dev/null)
 if [ "$bad" -ne 0 ]; then
     echo "  改成 bufferedReader(Charsets.UTF_8) / bufferedWriter(Charsets.UTF_8) ✓（见 AgentProcess.kt）。"
     exit 1

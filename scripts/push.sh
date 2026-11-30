@@ -68,6 +68,10 @@ if [ -z "$GITEE_REMOTE" ]; then
     GITEE_REMOTE="__none__"
 fi
 echo "  远端：origin ＋ $GITEE_REMOTE"
+# pre-push 钩子会跑一两分钟，Gitee 可能关掉空闲 SSH；keepalive 避免推完钩子才断链。
+if [ -z "${GIT_SSH_COMMAND:-}" ]; then
+    export GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20 -o ServerAliveCountMax=6"
+fi
 for r in origin "$GITEE_REMOTE"; do
     echo ""
     echo "==> 推 ${r}…"

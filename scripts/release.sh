@@ -56,13 +56,14 @@
 #
 # ══ 为什么默认交给 CI ══════════════════════════════════════════════════════
 #
-# 四个Server服务端平台的产物本来就该在**各自系统上**编（macOS 的原生采集 shim 只有
-# mac 编得出来），而且 CI 构建可复现、有记录，不会出现「我本地那份和发布那份
-# 不一样」。Windows 那台机器也不是总在线。
+# 跨平台产物本来就该在**各自系统上**编（macOS 的原生采集 shim 只有 mac 编得出来），
+# 而且 CI 构建可复现、有记录，不会出现「我本地那份和发布那份不一样」。
+# ⚠️ 正式 release 当前只编 Linux / Windows + Android ✓；macOS 按用户 2026-10-02 的决定
+# 暂不进发布 matrix ✓，只在 installer-probe 里验证安装包 ✓。
 #
-# 但私有仓的 CI 分钟数会用完，用完时**不能卡住整个发布**，所以要能自动转本地。
-# 降级的判据见下面 ci_build_and_publish() —— 关键是**只在「CI 根本没能跑起来」
-# 时降级，绝不在「CI 真的编失败了」时降级**（后者会把真正的原因咽掉，
+# 源码仓是 public ⇒ Actions 免费 ✓，所以**默认就交给 CI**（`--via auto` ✓）。
+# 真要降级也只在「CI 根本没能跑起来」时降 ✓ —— 判据见下面 ci_build_and_publish()：
+# **绝不在「CI 真的编失败了」时降级** ✗（后者会把真正的原因咽掉，
 # 还把一个 CI 从没验证过的产物发出去）。
 #
 # 环境变量：
@@ -71,8 +72,8 @@
 #   AIRCONTROL_SOURCE_REPO   源码仓（默认从 origin 推出来），CI 派发用
 #
 # 设计约束（都是踩过坑才这么定的）：
-#   1. **源码仓私有、分发仓公开**。这个脚本是两者之间唯一的桥，
-#      所以它只往公开仓推「文档 + 构建产物」，**不推任何源码**。
+#   1. **源码仓公开、分发仓也公开**。这个脚本是两者之间唯一的桥，
+#      所以它只往分发仓推「文档 + 构建产物」，**不推任何源码**。
 #   2. **产物必须带 SHA-256**。用户是侧载安装，没有应用商店的签名背书，
 #      得让他们能验证自己下到的东西没被掉包。
 #   3. **remote 必须走 SSH 别名**（本机有多个 GitHub 账号，各用独立密钥）。
@@ -204,14 +205,15 @@ WAIT_BG=0
 # `--with-installer` ⇒ **这一版必须有它**，打不出来当场失败、不许发 ✓。
 # 判据与取舍写在下面"安装器：到底会不会有"那一段的注释里 ✓。
 WITH_INSTALLER=0
-# ⚠️ **默认是本地**（2026-09-22 起）。
+# ⚠️ **默认是 auto**（2026-11-28 改回 ✓）。
 #
-# 原来默认 `auto` = 先去派发 CI、起不来再降级到本地 ✓。但现在 CI 这条路**已经放弃**
-# （源码仓是私有仓，Actions 按分钟计费 —— 见 docs/distribution.md §1），
-# 所以 `auto` 每次都要**先等 CI 那边判定"起没起来"**，白等几分钟才转本地 ✗。
+# 源码仓已改为 **public** ⇒ GitHub Actions 对公开仓**免费** ✓，
+# 「四个平台在各自系统上编」重新成为首选 ✓（本机只能出本机平台的那份 ✓）。
+# `auto` = 先派发 CI ✓；**只有 CI 根本没能跑起来**（令牌/权限/派发失败 ✓）
+# 才降级到本地 ✓。CI 真编失败**不降级** ✗（见 ci_build_and_publish ✓）。
 #
-# 默认改成本地之后：想用 CI 得显式 `--via ci`（workflow 代码保留着，条件变了还能用）。
-VIA="local"
+# 想强制本机：`--via local` ✓；--dry-run / --app 自动走本地 ✓（各有用处 ✓）。
+VIA="auto"
 
 shift || true
 while [ $# -gt 0 ]; do
@@ -512,14 +514,33 @@ ci_build_and_publish() {
     gh auth status >/dev/null 2>&1 || { CI_REASON="gh 没登录"; return 1; }
     [ -n "$SOURCE_REPO" ] || { CI_REASON="认不出源码仓（origin 不是 GitHub？）"; return 1; }
 
+    # ⚠️ **先确认令牌真能看见这个仓的 Actions** ✗✓（2026-11-28 加 ✓）。
+    #   不先问这一句，`gh workflow run` 只会回一句 HTTP 404 ✓ ——
+    #   看起来像"workflow 名字写错了"✗，其实是令牌的仓库范围/权限不够 ✓。
+    if ! gh api "/repos/${SOURCE_REPO}" >/dev/null 2>&1; then
+        CI_REASON="gh 令牌看不到 ${SOURCE_REPO}（细粒度令牌要把它加进仓库范围）"
+        return 1
+    fi
+    if ! gh api "/repos/${SOURCE_REPO}/actions/workflows" >/dev/null 2>&1; then
+        CI_REASON="gh 令牌没有 ${SOURCE_REPO} 的 Actions 权限（细粒度令牌要勾 Actions: Read and write）"
+        return 1
+    fi
+
     # `gh workflow run` 不回 run id，只能记下当前最新那次、再看新冒出来的是哪个
     local prev_id run_id=""
     prev_id="$(gh run list --repo "$SOURCE_REPO" --workflow Release --limit 1 \
         --json databaseId --jq '.[0].databaseId // 0' 2>/dev/null || echo 0)"
 
+    # ⚠️⚠️ **`run_builds=true` 不能少** ✗✓（2026-11-28 修 ✓✓）：
+    #   release.yml 里 `server` / `app-android` 的 `if` 是
+    #   `event == 'push' || inputs.run_builds` ✓ —— 而 `workflow_dispatch` 不算 push ✗。
+    #   原来这里只传 `publish=true` ⇒ 派发出去的那次运行**一个平台都不编** ✓，
+    #   `publish` 又 `needs` 那两个 job ⇒ 整条 CI 发布路**永远空跑** ✗✓。
+    #   计费修好之后才看得见 ✓（以前 0 步失败把这件事盖住了 ✓）。
     if ! gh workflow run Release --repo "$SOURCE_REPO" \
-            -f version="$VERSION" -f publish=true >/tmp/aircontrol-ci-dispatch.log 2>&1; then
-        CI_REASON="派发失败：$(head -1 /tmp/aircontrol-ci-dispatch.log 2>/dev/null)"
+            -f version="$VERSION" -f publish=true -f run_builds=true \
+            >/tmp/aircontrol-ci-dispatch.log 2>&1; then
+        CI_REASON="派发失败：$(awk 'NR==1' /tmp/aircontrol-ci-dispatch.log 2>/dev/null)"
         return 1
     fi
 
@@ -701,14 +722,9 @@ if [ "$OS" = "macos" ]; then
     rm -f "$OUT_DIR/.tmux-missing"
 
 bash "$PACK" macos-arm64 "$VERSION" "$DIST" "$OUT_DIR"
-    # ⚠️ **暂时不打 macOS Intel 的包** ✗（2026-09-24 用户定的 ✓："ci 不付款，那暂时打不了 intel 就不打它" ✓）。
-    # 为什么不打：jpackage / 运行时都不能跨架构 ✗ —— 本机是 arm64 ✓，打不出 x64 的自带运行时 ✓；
-    # 唯一的正道是让 **Intel 的 CI runner**（`macos-13` ✓）去原生打 ✓，而 CI 现在**卡在计费** ✗
-    #（GitHub 原话：recent account payments have failed or your spending limit needs to be increased ✓）。
-    # 所以：先只发 Apple Silicon ✓；`publish-public.sh` 那边的 `macosIntel` 字段是**条件生成**的 ✓
-    #（没有 Intel 产物就不写 ✓，还有防回归守卫 ✓），不用动 ✓。
-    # ⚠️ **已有的 Intel 用户可以继续用** ✓，只是暂时拿不到新版本 ✓ —— 这一点要写进 CHANGELOG ✓。
-    # 恢复办法 ✓：计费修好之后，把下面这行取消注释 ✓ + 把 CI 里 `macos-13` 那条也打开 ✓。
+    # ⚠️ **macOS Intel 仍不进正式发布** ✗（用户 2026-10-02 决定 ✓）。
+    # public 后计费拦已解除 ✓，installer-probe 也已在 `macos-15-intel` 上启用验证 ✓；
+    # 但正式恢复要等用户明确决定 ✓，不自行取消 ✓。
     # bash "$PACK" macos-x64   "$VERSION" "$DIST" "$OUT_DIR"
 fi
 
@@ -752,7 +768,7 @@ fi
 # ── 安装器（自带运行时）────────────────────────────────────────────────────
 #
 # ⚠️ **本地只出本机平台那一份**：jpackage **不能交叉编** —— 它要拿本机的运行时
-#    镜像去打包。四平台各出一份只有 CI 的 matrix 做得到。
+#    镜像去打包。正式 CI 当前出 Linux / Windows 两份；macOS 只在 installer-probe 验证。
 #    所以本地发布时安装器**只有本机那一个**，这是真实限制，不是漏了。
 #
 # 之前本地这条路**完全不产安装器**，而 CI 那条产 —— 于是"同一个脚本、两条路、

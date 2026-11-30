@@ -44,12 +44,28 @@ else
 fi
 
 # ── ② 种一个泄漏 ⇒ 必须说「发现 N 个」✓✓（★ 重点）─────────────────
-# ⚠️ 用 `exec -a` 造一个**命令行里含 `dev.aircontrol.daemon.MainKt`** 的进程 ✓ ——
-#   这就是工具该认出来的形状 ✓，而且**不用真的起一个 JVM**（几秒就够 ✓）。
+# Windows 看不到 MSYS 的 exec -a；真起 java 才能同时满足两平台的进程形状。
 LEAK_PID=""
-cleanup() { [ -n "$LEAK_PID" ] && kill -9 "$LEAK_PID" 2>/dev/null; }
+FIXTURE_DIR="$(mktemp -d)" || exit 2
+cleanup() {
+    if [ -n "$LEAK_PID" ]; then
+        kill -9 "$LEAK_PID" 2>/dev/null || true
+        wait "$LEAK_PID" 2>/dev/null || true
+    fi
+    rm -rf "$FIXTURE_DIR"
+}
 trap cleanup EXIT
-bash -c 'exec -a "java -cp x dev.aircontrol.daemon.MainKt service --home /tmp/guard-selftest" sleep 120' &
+cat > "$FIXTURE_DIR/FakeLeak.java" <<'JAVA'
+public class FakeLeak {
+    public static void main(String[] args) throws Exception {
+        Thread.sleep(120_000L);
+    }
+}
+JAVA
+JAVA_BIN="${JAVA_HOME:+${JAVA_HOME}/bin/}java"
+command -v "$JAVA_BIN" >/dev/null 2>&1 || JAVA_BIN=java
+"$JAVA_BIN" -Dapple.awt.UIElement=true "$FIXTURE_DIR/FakeLeak.java" \
+    dev.aircontrol.daemon.MainKt service --home /tmp/guard-selftest &
 LEAK_PID=$!
 sleep 2
 if ! kill -0 "$LEAK_PID" 2>/dev/null; then
