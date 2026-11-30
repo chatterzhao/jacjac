@@ -3,9 +3,9 @@
 > 上游文档：[README.md](README.md)、[architecture.md](architecture.md)（ADR-3/5/7）
 > 状态标记：`[原稿]` = 讨论稿既有定义；`[补充]` = 参考实现（见 [references.md](references.md)）吸收后新增，需评审转正
 >
-> **新增（2026-10-29）**：任务/多端同步那一层见 [three-views-and-task-model.md](three-views-and-task-model.md) §3
-> —— AHP 帧（`host/hello`、`host/runtimes`、`host/tasks`、`task/*`）尚未并入本文的 IDL 表；
-> 在并入之前，**以那份设计稿为准**，本文只覆盖连接/帧/错误码。
+> **任务层（AHP，2026-11-27 更新）**：`host_runtimes_refresh` / `host_runtimes` / `host_tasks` /
+> `task_new` / `task_prompt` / `task_cancel` / `task_attach` / `task_approve` 已并入 §1.2。
+> P1 已实现独立 ACP 会话、流式事件与任务审批；边界见 [three-views-and-task-model.md](three-views-and-task-model.md) §7.1。
 >
 > 本文档体例对标 `references/deepseek-harness-mobile/docs/app-host-protocol.md`：区分“协议有”与“Client客户端已实现”，并维护“明确不接”清单。
 
@@ -43,6 +43,31 @@ Phase 1 引入（见 [integration-strategy.md](integration-strategy.md) ADR-8）
 - **裁决权在 CLI**：daemon 只负责把请求递到人面前、把回答送回去。超时、无Client客户端、断线一律返回「没意见」，交还 CLI 自身策略；
 - **待决审批是快照帧**：重连后Client客户端必须立刻知道「有一个审批在等我」，这不能靠回放增量帧得到（见第 2 节）；
 - **接入层是智能体的属性**：切换智能体后能力会变，daemon 持续重估并**重推 `capabilities`**。
+
+### 1.2 任务层（AHP）`[已实现]`
+
+| 帧 | 方向 | 当前语义 |
+|---|---|---|
+| `host_runtimes_refresh` | Client客户端→daemon | 重新探测 PATH + `--version`；每个 CLI 最多 3 秒 |
+| `host_runtimes` | daemon→Client客户端 | 运行时目录快照；`health=failed/unknown` 必须带可读原因 |
+| `host_tasks` | daemon→Client客户端 | 任务列表快照；含 `state`、`attempts`、`canSwitchRuntime`、`pendingApprovalRequestId` |
+| `task_new` | Client客户端→daemon | 校验运行时已安装且有真实 ACP 适配器后创建 `idle` 任务；**不启动 ACP，不增加 attempt** |
+| `task_prompt` | Client客户端→daemon | 文本与图片不能同时为空；启动真实 attempt 与独立 ACP 会话；同一任务同时只允许一轮 |
+| `task_cancel` | Client客户端→daemon | 停止当前轮次并清理该任务待审批；取消先于 prompt 写线时不会漏发 |
+| `task_attach` | Client客户端→daemon | 返回任务快照；有会话时补发状态、历史与待审批 |
+| `task_approve` | Client客户端→daemon | 必须匹配当前 pending request ID；同一请求只生效一次；拒绝会结束 attempt 并主动取消 agent 轮次 |
+
+任务参数错误返回 `error(code="E_TASK_INVALID", message=可读原因, taskId=可选)`。未知 runtime、未安装、探测失败或没有 ACP 适配器的 runtime
+都不能创建任务；后者界面显示“仅终端”。`running` 只在真实 attempt 启动后出现。任务执行的 `acp_state` / `acp_event` / `acp_history` /
+`acp_turn_done` 与 `approval_request` 可带 `taskId`；为空时仍走原有转录视图。`task_approve` 显式传入的 `optionId`
+必须存在且与 `allow` 的允许/拒绝语义一致，否则返回 `E_TASK_APPROVAL_STALE`，不改变任务状态。
+
+| 错误码 | 语义 |
+|---|---|
+| `E_TASK_INVALID` | 任务不存在、参数无效、运行时不可用或没有 ACP 适配器 |
+| `E_TASK_BUSY` | 同一任务已有未结束的轮次；不排队、不覆盖 |
+| `E_TASK_FAILED` | ACP 启动、握手或执行失败 |
+| `E_TASK_APPROVAL_STALE` | 审批请求不存在、已处理、已超时，或选项与决定矛盾 |
 
 ## 2. 通道与快照/增量分流 `[补充]`
 

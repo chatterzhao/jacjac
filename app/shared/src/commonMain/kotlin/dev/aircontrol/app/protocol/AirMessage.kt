@@ -99,7 +99,7 @@ data class Screenshot(val dataBase64: String) : AirMessage
 /** daemon→Client客户端：协议级错误。 */
 @Serializable
 @SerialName("error")
-data class Error(val code: String, val message: String) : AirMessage
+data class Error(val code: String, val message: String, val taskId: String? = null) : AirMessage
 
 /** daemon→Client客户端：本机智能体的接入能力（认证通过后立即推送）。UI 据此适配（ADR-8）。 */
 @Serializable
@@ -205,6 +205,7 @@ data class ApprovalRequest(
      * ——盲批等于安全漏洞（见 `ApprovalRequest` 的 `detail` 注释）。
      */
     val alwaysOnly: Boolean = false,
+    val taskId: String? = null,
 ) : AirMessage
 
 /** Client客户端→daemon：对某个批准请求的决定。 */
@@ -443,6 +444,10 @@ object ListAiProfiles : AirMessage
 
 /** daemon→Client客户端：运行时目录 ✓（`health` 失败时 `reason` 必有 ✓）。 */
 @Serializable
+@SerialName("host_runtimes_refresh")
+object HostRuntimesRefresh : AirMessage
+
+@Serializable
 @SerialName("host_runtimes")
 data class HostRuntimes(
     val items: List<RuntimeDto> = emptyList(),
@@ -480,6 +485,7 @@ data class TaskDto(
     /** 能不能换运行时（UI 用 ✓，等于"这一轮结束了" ✓） */
     val canSwitchRuntime: Boolean = true,
     val evidence: List<String> = emptyList(),
+    val pendingApprovalRequestId: String? = null,
 ) : AirMessage
 
 /** Client客户端→daemon：建任务 ✓。 */
@@ -497,6 +503,20 @@ data class TaskNew(
 @SerialName("task_attach")
 data class TaskAttach(val taskId: String) : AirMessage
 
+/** Client客户端→daemon：给任务发一轮 prompt。 */
+@Serializable
+@SerialName("task_prompt")
+data class TaskPrompt(
+    val taskId: String,
+    val text: String,
+    val images: List<AcpImage> = emptyList(),
+) : AirMessage
+
+/** Client客户端→daemon：停止任务当前这一轮。 */
+@Serializable
+@SerialName("task_cancel")
+data class TaskCancel(val taskId: String) : AirMessage
+
 /** Client客户端→daemon：审批 ✓（**多端只生效一次** ✓，见 TaskRegistry.approve ✓）。 */
 @Serializable
 @SerialName("task_approve")
@@ -504,4 +524,5 @@ data class TaskApprove(
     val taskId: String,
     val requestId: String,
     val allow: Boolean,
+    val optionId: String? = null,
 ) : AirMessage

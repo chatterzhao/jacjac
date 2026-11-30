@@ -139,6 +139,7 @@ class AirSession(
      * 任何错误都会被塞进列表里 ✗（比如一次无关的截图失败 ✓）。
      */
     override var onProtocolError: ((String, String) -> Unit)? = null
+    override var onTaskError: ((String, String) -> Unit)? = null
 
     /** 本机智能体的接入能力；连上后由 daemon 推送，UI 据此决定显示哪些入口（ADR-8）。 */
     override var onCapabilities: ((Capabilities) -> Unit)? = null
@@ -460,8 +461,18 @@ class AirSession(
      * ⚠️ 只给"小而确定"的帧用 ✓（`task_new` / `task_attach` / `task_approve` ✓）——
      * 大帧（截图/文件分块）有各自的通道 ✓，别走这里 ✗。
      */
-    fun sendFrame(msg: AirMessage) {
-        scope.launch { runCatching { send(dev.aircontrol.app.protocol.encodeMessage(msg)) } }
+    fun sendFrame(msg: AirMessage, onFailure: ((Throwable) -> Unit)? = null) {
+        scope.launch {
+            runCatching { send(dev.aircontrol.app.protocol.encodeMessage(msg)) }
+                .onFailure { onFailure?.invoke(it) }
+        }
+    }
+
+    fun refreshRuntimes() {
+        scope.launch {
+            runCatching { send(encodeMessage(dev.aircontrol.app.protocol.HostRuntimesRefresh)) }
+                .onFailure { notifyError("重新检测失败：${it.message}") }
+        }
     }
 
     fun sendPrompt(text: String) {

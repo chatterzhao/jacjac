@@ -1,5 +1,7 @@
 package dev.aircontrol.daemon.agent
 
+import dev.aircontrol.daemon.integration.AgentCatalog
+
 /**
  * **运行时目录**（AHP `host/runtimes` 的数据源 ✓，2026-10-29 加 ✓）。
  *
@@ -7,7 +9,7 @@ package dev.aircontrol.daemon.agent
  *
  * ## 三条硬规矩
  *
- * 1. **只描述"能说 ACP 的命令"** ✓ —— 不做 IDE 插件/应用清单 ✗（我们只是通道 ✓）；
+ * 1. **只描述可接入通道的命令** ✓ —— ACP 与 PTY 都保留，不做 IDE 插件/应用清单 ✗；
  * 2. **健康必须能解释** ✓：`FAILED` 一定带 `reason`（截图里那句"运行环境检测失败"正是因为没原因 ✗）；
  * 3. **探测可注入** ✓：真实探测要起进程/查 PATH ✓，但**判定逻辑**必须能单测 ✓。
  */
@@ -51,11 +53,18 @@ object RuntimeCatalog {
         "qwen-code" to "Qwen Code",
     )
 
-    /** 协议归属：已知支持 ACP 的走 ACP ✓，其余降级 PTY ✓（`integration-strategy.md` 的能力阶梯）。 */
-    fun protocolOf(id: String): RuntimeProtocol = when (id) {
-        "opencode", "dsh", "claude-code", "codex" -> RuntimeProtocol.ACP
-        else -> RuntimeProtocol.PTY
+    fun commandOf(id: String): String = when (id) {
+        "opencode" -> "opencode"
+        "claude-code" -> "claude"
+        "codex" -> "codex"
+        "dsh" -> "dsh"
+        "qwen-code" -> "qwen"
+        else -> id
     }
+
+    /** 协议归属以真实适配器为准；没验证过 ACP 的运行时只能走 PTY。 */
+    fun protocolOf(id: String): RuntimeProtocol =
+        if (AgentCatalog.byCommand(commandOf(id))?.hasAcp == true) RuntimeProtocol.ACP else RuntimeProtocol.PTY
 
     /**
      * 按探测结果生成目录 ✓（纯函数 ✓，可单测 ✓）。

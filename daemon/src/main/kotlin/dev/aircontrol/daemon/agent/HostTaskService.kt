@@ -38,27 +38,52 @@ class HostTaskService(
         },
     )
 
+    @Synchronized
     fun tasksFrame(): HostTasks = HostTasks(registry.list().map(::toDto))
 
-    /** 建任务并**立刻开第一轮** ✓（用户的动作是"发第一条"，不是"建个空壳" ✓）。 */
+    @Synchronized
+    fun task(id: String): Task? = registry.get(id)
+
+    @Synchronized
+    fun startAttempt(taskId: String, runtimeId: String, model: String?): Boolean =
+        registry.startAttempt(taskId, runtimeId, model) != null
+
+    /** 建任务 ✓；首轮要等真正的 prompt 启动，不能提前伪装成 running。 */
+    @Synchronized
     fun newTask(msg: TaskNew): HostTasks {
-        val t = registry.create(msg.title, msg.host, msg.runtimeId, msg.model)
-        registry.startAttempt(t.id, msg.runtimeId, msg.model)
+        val runtime = RuntimeCatalog.build { if (it == msg.runtimeId) probe(it) else null }
+            .firstOrNull { it.id == msg.runtimeId }
+            ?: throw IllegalArgumentException("未知运行时：${msg.runtimeId}")
+        require(runtime.health == RuntimeHealth.OK) { runtime.reason ?: "运行时当前不可用" }
+        require(runtime.protocol == RuntimeProtocol.ACP) {
+            "${runtime.name} 尚未接入 ACP 任务执行，请在终端视图使用"
+        }
+        registry.create(msg.title.trim(), msg.host, msg.runtimeId, msg.model)
         return tasksFrame()
     }
 
     /** 审批 ✓：`requestId` 保证多端只生效一次 ✓（`TaskRegistry.approve` 的去重 ✓）。 */
+    @Synchronized
     fun approve(msg: TaskApprove): HostTasks {
-        registry.approve(msg.taskId, msg.requestId, msg.allow)
+        approveOnce(msg)
         return tasksFrame()
     }
 
+    @Synchronized
+    fun approveOnce(msg: TaskApprove): Boolean = registry.approve(msg.taskId, msg.requestId, msg.allow)
+
     /** 供上层（ACP 侧）通知状态变化 ✓；返回是否真的转了 ✓。 */
+    @Synchronized
     fun askApproval(taskId: String, requestId: String): Boolean =
         registry.askApproval(taskId, requestId) != null
 
+    @Synchronized
     fun finish(taskId: String, outcome: AttemptOutcome, summary: String = ""): Boolean =
         registry.finishAttempt(taskId, outcome, summary) != null
+
+    @Synchronized
+    fun timeoutApproval(taskId: String, requestId: String): Boolean =
+        registry.timeoutApproval(taskId, requestId) != null
 
     fun registryForTests(): TaskRegistry = registry
 
@@ -72,5 +97,6 @@ class HostTaskService(
         attempts = t.attempts.size,
         canSwitchRuntime = t.canSwitchRuntime,
         evidence = t.evidence,
+        pendingApprovalRequestId = t.pendingApprovalRequestId,
     )
 }

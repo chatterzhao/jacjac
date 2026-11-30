@@ -20,6 +20,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -227,6 +228,15 @@ class AcpClientTest {
             awaitTrue("忙状态解除") { !agent.state().busy }
         }
         Unit
+    }
+
+    @Test
+    fun `发送条件不满足时 prompt 不会写到 agent`() = tempFile().let { f ->
+        withAgent(env = mapOf("FAKE_ACP_PROMPT_FILE" to f.absolutePath)) { agent ->
+            val result = agent.send("这条不该发", canSend = { false })
+            assertEquals("cancelled", result.stopReason)
+            assertFalse(f.exists(), "prompt 被取消时不能偷偷写到 agent")
+        }
     }
 
     // ── ④ 取消：真的能停下当前这一轮 ────────────────────────────────────────

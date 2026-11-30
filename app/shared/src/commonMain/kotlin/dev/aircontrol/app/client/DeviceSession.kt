@@ -23,6 +23,7 @@ import dev.aircontrol.app.protocol.Capabilities
 import dev.aircontrol.app.page.UiRuntime
 import dev.aircontrol.app.page.UiTask
 import dev.aircontrol.app.page.sortForList
+import dev.aircontrol.app.page.taskAttachTargets
 import dev.aircontrol.app.page.toUiRuntimes
 import dev.aircontrol.app.page.toUiTasks
 import dev.aircontrol.app.protocol.Output
@@ -190,15 +191,40 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         private set
 
     /** 发一帧（AHP 任务层用）✓ —— 见 [dev.aircontrol.app.session.AirSession.sendFrame]。 */
-    fun sendFrame(msg: dev.aircontrol.app.protocol.AirMessage) {
-        session?.sendFrame(msg)
+    fun sendFrame(msg: dev.aircontrol.app.protocol.AirMessage, onFailure: ((String) -> Unit)? = null) {
+        val current = session
+        if (current == null) {
+            onFailure?.invoke("还没有连接")
+            return
+        }
+        current.sendFrame(msg) { e ->
+            postToKuikly { onFailure?.invoke(e.message ?: "发送失败") }
+        }
+    }
+
+    fun refreshRuntimes() {
+        session?.refreshRuntimes()
+    }
+
+    fun clearTaskError() {
+        taskError = ""
     }
 
     // ── AHP 任务层（2026-10-30 加 ✓）──────────────────────────────────────
     /** 运行时目录（空 = 还没收到 ✓，界面显示"没探测到"而不是假列表 ✓）。 */
     val hostRuntimes = mutableListOf<UiRuntime>()
+    var hostRuntimesVersion: Int = 0
+        private set
     /** 任务列表（已在跑/等审批的置顶 ✓，见 sortForList ✓）。 */
     val hostTasks = mutableListOf<UiTask>()
+    var taskError: String = ""
+        private set
+    val taskStates = mutableMapOf<String, dev.aircontrol.app.protocol.AcpState>()
+    val taskEvents = mutableMapOf<String, List<dev.aircontrol.app.protocol.AcpEvent>>()
+    val taskStops = mutableMapOf<String, String>()
+    val taskApprovals = mutableMapOf<String, dev.aircontrol.app.protocol.ApprovalRequest>()
+    val taskNotes = mutableMapOf<String, String>()
+    private var taskResyncNeeded = false
 
     /** Server服务端自报的主机名；多机器时用来区分是哪一台。 */
     var remoteName: String = ""
@@ -393,6 +419,7 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             when (next) {
                 SessionState.READY -> {
                     lastAuthError = ""      // 连上了就把上一次的认证失败翻篇
+                    taskResyncNeeded = true
                     startKeepAlive("已连接 ${device.host}:${device.port}")
                     // 连上就取一次档案列表——用户点「+」时就不用等。
                     // 只读操作，Server服务端只把结果推回来，不产生任何写。
@@ -423,11 +450,24 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         session.onHostRuntimes = onPage1 { frame: dev.aircontrol.app.protocol.HostRuntimes ->
             hostRuntimes.clear()
             hostRuntimes.addAll(toUiRuntimes(frame))
+            hostRuntimesVersion++
             changed()
         }
         session.onHostTasks = onPage1 { frame: dev.aircontrol.app.protocol.HostTasks ->
             hostTasks.clear()
             hostTasks.addAll(sortForList(toUiTasks(frame)))
+            val liveIds = frame.items.map { it.id }.toSet()
+            // 任务被移除后，按任务索引的临时状态也要跟着收缩，不然 transcript/审批/错误会无限堆积。
+            // taskApprovals 额外保留 waiting_approval：服务端可能先推审批帧、后推快照。
+            listOf(taskStates, taskEvents, taskStops, taskNotes).forEach { it.keys.retainAll(liveIds) }
+            taskApprovals.keys.filter { taskId ->
+                taskId !in liveIds || hostTasks.firstOrNull { it.id == taskId }?.state != "waiting_approval"
+            }.forEach { taskApprovals.remove(it) }
+            taskError = ""
+            if (taskResyncNeeded) {
+                taskResyncNeeded = false
+                taskAttachTargets(frame.items).forEach { session.sendFrame(it) }
+            }
             changed()
         }
         session.onCapabilities = onPage1 { caps: Capabilities ->
@@ -465,7 +505,8 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         session.onApprovalRequest = onPage1 { req ->
             // 摇醒人：手机在口袋里也该知道智能体卡住了。**任何一台设备都要能叫醒你。**
             postApprovalNotification(req.tool, req.detail)
-            pendingApproval = req
+            val taskId = req.taskId
+            if (taskId != null) taskApprovals[taskId] = req else pendingApproval = req
             changed()
         }
         session.onAgents = onPage1 { snapshot ->
@@ -492,6 +533,15 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             changed()
         }
         session.onAcpState = onPage1 { st ->
+            st.taskId?.let { taskId ->
+                taskStates[taskId] = st
+                if (st.busy) {
+                    taskStops.remove(taskId)
+                    taskNotes.remove(taskId)
+                }
+                changed()
+                return@onPage1
+            }
             // ⚠️ **空的 AcpState 是 daemon 在说“这边没有会话”** ✗✓（2026-10-23 真机）；
             //   以前直接存成非空 ⇒ `canPrompt()` 变 true ⇒ 转录显示“正在等它开口”，
             //   却没有任何 agent 入口；点发送才收到 E_NO_ACP。
@@ -518,12 +568,22 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             changed()
         }
         session.onAcpHistory = onPage1 { history ->
-            // 快照**整体覆盖**：重连/打开时把上面那块区域补回来
-            acpEvents = history.events.takeLast(ACP_EVENT_LIMIT)
+            val taskId = history.taskId
+            if (taskId != null) {
+                taskEvents[taskId] = history.events.takeLast(ACP_EVENT_LIMIT)
+            } else {
+                // 快照**整体覆盖**：重连/打开时把上面那块区域补回来
+                acpEvents = history.events.takeLast(ACP_EVENT_LIMIT)
+            }
             changed()
         }
         session.onAcpEvent = onPage1 { event ->
-            acpEvents = mergeAcpEvent(acpEvents, event)
+            val taskId = event.taskId
+            if (taskId != null) {
+                taskEvents[taskId] = mergeAcpEvent(taskEvents[taskId].orEmpty(), event)
+            } else {
+                acpEvents = mergeAcpEvent(acpEvents, event)
+            }
             changed()
         }
         session.onFileWriteResult = onPage1 { res ->
@@ -533,7 +593,15 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
         }
         session.onFileChunk = onPage1 { chunk -> onDownloadChunk(chunk) }
         // 列目录失败要**明确显示** ✓（不能悄悄留个空列表 ✗ —— 那看起来像"目录是空的" ✗）
+        session.onTaskError = onPage2 { taskId, message ->
+            taskNotes[taskId] = message
+            changed()
+        }
         session.onProtocolError = onPage2 { code, message ->
+            if (code == "E_TASK_INVALID") {
+                taskError = message
+                changed()
+            }
             // ⚠️⚠️ **码要跟着一起存下来** ✗✓（2026-10-05 真机走查抓出来的 ✓✓）
             //
             // 症状 ✓（截图 ✓）：连一个**码已经用过**的服务端，弹窗写着
@@ -587,7 +655,8 @@ val session = AirSession(clientName = deviceDisplayName(), fp = device.fp).apply
             changed()
         }
         session.onAcpTurnDone = onPage1 { done ->
-            acpLastStop = done.stopReason
+            val taskId = done.taskId
+            if (taskId != null) taskStops[taskId] = done.stopReason else acpLastStop = done.stopReason
             changed()
         }
         session.onOutput = onPage1 { pane: String ->

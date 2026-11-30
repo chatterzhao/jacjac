@@ -148,6 +148,7 @@ data class AcpState(
      * 界面才能给出一条可走的路（而不是让用户对着一个失败的会话发呆）。
      */
     val authMethods: List<AcpAuthMethodInfo> = emptyList(),
+    val taskId: String? = null,
 ) : AirMessage
 
 /**
@@ -170,6 +171,7 @@ data class AcpEvent(
     /** 官方 `ToolCallStatus`：pending / in_progress / completed / failed。 */
     val status: String? = null,
     val atMs: Long,
+    val taskId: String? = null,
 ) : AirMessage
 
 /**
@@ -183,6 +185,7 @@ data class AcpEvent(
 data class AcpHistory(
     val agent: String,
     val events: List<AcpEvent>,
+    val taskId: String? = null,
 ) : AirMessage
 
 /** 计划里的一步。`status`：pending / in_progress / completed。 */
@@ -225,6 +228,7 @@ data class AcpAuthMethodInfo(
 @SerialName("acp_turn_done")
 data class AcpTurnDone(
     val stopReason: String,
+    val taskId: String? = null,
 ) : AirMessage
 
 // ── 上传（手机 → 这台机器）──────────────────────────────────────────────────

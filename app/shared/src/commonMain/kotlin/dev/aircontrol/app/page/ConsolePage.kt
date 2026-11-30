@@ -995,6 +995,18 @@ internal class ConsoleCtx(
     var runtimePickerOpen by observable(false)
     /** 任务浮层里的**行内提示** ✓（不能用 `status`：那条会被浮层盖住 ✗） */
     var taskHint by observable("")
+    var runtimeRefreshing by observable(false)
+    var seenRuntimesVersion by observable(0)
+    internal var runtimeRefreshSeq = 0
+    internal var taskCreateSeq = 0
+    var selectedTaskId by observable<String?>(null)
+    var taskDraft by observable("")
+    var taskInputRef: ViewRef<InputView>? = null
+    var taskEvents by observableList<dev.aircontrol.app.protocol.AcpEvent>()
+    var taskState by observable<dev.aircontrol.app.protocol.AcpState?>(null)
+    var taskApproval by observable<dev.aircontrol.app.protocol.ApprovalRequest?>(null)
+    var taskNote by observable("")
+    var taskStop by observable("")
     /** AHP `host_tasks` 的结果 ✓（空 = 还没收到 ✓，界面显示空态而不是假数据 ✗） */
     val uiTasks by observableList<UiTask>()
     /** AHP `host_runtimes` 的结果 ✓ */
@@ -1752,9 +1764,30 @@ internal class ConsoleCtx(
                         uiRuntimes.clear()
                         uiRuntimes.addAll(dev.hostRuntimes)
                     }
+                    if (seenRuntimesVersion != dev.hostRuntimesVersion) {
+                        seenRuntimesVersion = dev.hostRuntimesVersion
+                        if (runtimeRefreshing) {
+                            runtimeRefreshing = false
+                            val usable = dev.hostRuntimes.count { it.isUsable }
+                            taskHint = "检测完成：$usable 个运行时可用"
+                        }
+                    }
+                    if (dev.taskError.isNotBlank()) taskHint = dev.taskError
+                    selectedTaskId?.let { taskId ->
+                        val events = dev.taskEvents[taskId].orEmpty()
+                        if (taskEvents != events) {
+                            taskEvents.clear()
+                            taskEvents.addAll(events)
+                        }
+                        taskState = dev.taskStates[taskId]
+                        taskApproval = dev.taskApprovals[taskId]
+                        taskNote = dev.taskNotes[taskId].orEmpty()
+                        taskStop = dev.taskStops[taskId].orEmpty()
+                    }
                     if (uiTasks != dev.hostTasks) {
                         uiTasks.clear()
                         uiTasks.addAll(dev.hostTasks)
+                        if (taskHint.startsWith("正在新建任务")) taskHint = "任务已创建"
                     }
                 }
             }

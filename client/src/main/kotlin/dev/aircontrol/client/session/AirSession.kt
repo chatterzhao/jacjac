@@ -180,6 +180,11 @@ class AirSession(
         send(encodeMessage(Prompt(text)))
     }
 
+    suspend fun sendFrame(message: AirMessage) {
+        ensureReady()
+        send(encodeMessage(message))
+    }
+
     /** 返回 base64 截图；null 表示失败（Error 帧 / 超时 / 断线作废）。 */
     /**
      * 在屏幕视图里**点一下** ✓（坐标是相对画面的归一化 0..1 ✓）。

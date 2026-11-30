@@ -4,7 +4,8 @@
 > [structured-agents.md](structured-agents.md)、[acp-alignment-2026-10.md](acp-alignment-2026-10.md)、
 > [remote-desktop-design.md](remote-desktop-design.md)
 >
-> 状态：**设计稿（2026-10-29）**。P0 未开工；本文只定模型与边界，不承诺实现顺序之外的日期。
+> 状态：**P0 与 P1（opencode ACP）已实现（2026-11-27 核对）**；P2 证据链与 P3 多端审批策略尚未实现。
+> 本文同时记录当前线协议与能力边界，避免把设计稿误读成已交付功能。
 
 ## 0. 一句话
 
@@ -103,13 +104,15 @@ Client客户端 ──AHP──► Host（Server服务端） ──ACP──► 
 | runtime id | 启动方式 | 协议 | 备注 |
 |---|---|---|---|
 | `opencode` | `opencode acp` | ACP | 已实测（`acp-session.json`）✓ |
-| `claude-code` | `claude --acp`（或 MCP 桥） | ACP | 需探测 |
-| `codex` | 待定 | ACP/PTY | 无 ACP 时**降级到终端视图** ✓ |
-| `dsh` | `dsh --acp` | ACP/AHP | 首选（本机已装）✓ |
+| `qwen-code` | `qwen --experimental-acp` | ACP | 适配器已握手；任务完整链路未纳入 P1 验收 |
+| `claude-code` | hooks / 终端 | PTY | 没有已验证原生 ACP；任务入口拒绝创建 |
+| `codex` | `codex app-server` / 终端 | PTY | app-server 不是 ACP；任务入口拒绝创建 |
+| `dsh` | 终端 | PTY | 尚未验证 ACP 适配器；任务入口拒绝创建 |
 
 **降级规则**（和 `integration-strategy.md` 的能力阶梯一致 ✓）：
-ACP 不可用 ⇒ 该任务标记 `protocol: pty` ⇒ 前端把"发送"变成"往终端会话里打" ✓，
-**不是**报错 ✗。
+没有 ACP 适配器的运行时在目录中如实标记 `protocol: pty`，界面显示「仅终端」；
+任务入口拒绝 `task_new` 并返回 `E_TASK_INVALID`，引导用户从终端视图使用该 CLI。
+当前不会把结构化任务偷偷降级成 PTY 字节流 ✓。
 
 ## 4. 运行时目录（Runtime Catalog）
 
@@ -139,10 +142,20 @@ ACP 不可用 ⇒ 该任务标记 `protocol: pty` ⇒ 前端把"发送"变成"�
 
 | 阶段 | 做什么 | 验收判据（可截图/可测） |
 |---|---|---|
-| **P0** | `host/runtimes` + `host/tasks` 骨架；任务视图空态 + Runtime 选择器（含失败原因） | 手机能列出 ≥3 个 runtime 及其 health；点选后能建任务 |
-| **P1** | `RuntimeAdapter` 表 + ACP 会话绑定任务；opencode 跑通 | 任务里发一句 → 收到流式回复 → 工具调用卡片可批 |
+| **P0 已实现** | `host_runtimes_refresh` / `host_runtimes` / `host_tasks`；任务视图空态 + Runtime 选择器（含失败原因）+ `task_new` | 手机能列出 ≥3 个 runtime 及其 health；点选后创建 `idle` 任务；不可用 runtime 返回 `E_TASK_INVALID` |
+| **P1 已实现（opencode）** | 每任务独立 ACP 会话 + `task_prompt` / `task_cancel`；事件带 `taskId` | 任务里发一句 → 收到流式回复 → 工具调用卡片可批；双任务审批互不阻塞 |
 | **P2** | 证据链：任务 ↔ 终端/屏幕 跳转 | 卡片点「看终端」定位到命令；「看屏幕」高亮点击点 |
 | **P3** | AHP 多客户端同步 + 审批策略化 | 手机与桌面面板同看一任务，审批只生效一次；策略可改且有审计 |
+
+### 7.1 当前实现边界（2026-11-27）
+
+- `task_new` 只创建 `idle` 任务元数据，**不会启动 agent，也不会伪装成 `running`**。
+- `task_prompt` 启动真实 attempt 与独立 ACP 会话；`acp_state/event/history/turn_done` 通过可选 `taskId` 路由到任务详情。
+- `task_cancel` 停止当前轮次并清理待审批；取消与 prompt 写线共用门闩，取消先到不会漏发。`task_approve` 必须匹配当前 pending request ID，拒绝/超时会主动取消 agent 轮次，双任务审批互不阻塞。
+- `task_attach` 返回任务快照；有会话时补发状态、历史与仍待处理的审批。
+- P1 的完整任务链路只对 opencode 做端到端验收；qwen-code 复用已验证 ACP 适配器，但未纳入该验收。Claude Code、Codex、DSH 没有 ACP 任务适配器，目录如实显示 `pty`，服务端拒绝 `task_new`，界面显示“仅终端”。
+- 运行时可随时 `host_runtimes_refresh`，但刷新帧处理是同步探测，单个 CLI 最多等待 3 秒。
+- 架构图见 [design/three-views-architecture.html](design/three-views-architecture.html)；终端/屏幕与任务 ACP 链路分别标注。
 
 ## 8. 风险与坑
 

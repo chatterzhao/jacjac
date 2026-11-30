@@ -60,6 +60,38 @@ class TaskRegistryTest {
     }
 
     @Test
+    fun `审批必须匹配当前真实请求 ID`() {
+        val r = reg()
+        val t = r.create("改配置", "mac-air", "opencode")
+        r.startAttempt(t.id, "opencode", null)
+        r.askApproval(t.id, "req-real")
+        assertFalse(r.approve(t.id, "req-forged", true))
+        assertEquals(TaskState.WAITING_APPROVAL, r.get(t.id)?.state)
+        assertNull(r.askApproval(t.id, "req-second"), "同一时刻只允许一个待批请求")
+        assertEquals("req-real", r.get(t.id)?.pendingApprovalRequestId)
+    }
+
+    @Test
+    fun `审批超时与用户批准互斥 先完成者生效`() {
+        val approvedFirst = reg()
+        val a = approvedFirst.create("先批准", "mac-air", "opencode")
+        approvedFirst.startAttempt(a.id, "opencode", null)
+        approvedFirst.askApproval(a.id, "req-a")
+        assertTrue(approvedFirst.approve(a.id, "req-a", true))
+        assertNull(approvedFirst.timeoutApproval(a.id, "req-a"))
+        assertEquals(TaskState.RUNNING, approvedFirst.get(a.id)?.state)
+
+        val timedOutFirst = reg()
+        val b = timedOutFirst.create("先超时", "mac-air", "opencode")
+        timedOutFirst.startAttempt(b.id, "opencode", null)
+        timedOutFirst.askApproval(b.id, "req-b")
+        assertNotNull(timedOutFirst.timeoutApproval(b.id, "req-b"))
+        assertFalse(timedOutFirst.approve(b.id, "req-b", true))
+        assertEquals(TaskState.CANCELLED, timedOutFirst.get(b.id)?.state)
+        assertEquals("审批超时", timedOutFirst.get(b.id)?.currentAttempt?.summary)
+    }
+
+    @Test
     fun `没在等审批时 审批无效`() {
         val r = reg()
         val t = r.create("空转", "mac-air", "opencode")
@@ -75,6 +107,9 @@ class TaskRegistryTest {
         r.askApproval(t.id, "req-9")
         assertTrue(r.approve(t.id, "req-9", false))
         assertEquals(TaskState.CANCELLED, r.get(t.id)?.state)
+        assertEquals(1_000L, r.get(t.id)?.currentAttempt?.endedAtMs, "拒绝时必须结束当前 attempt")
+        assertEquals("用户拒绝审批", r.get(t.id)?.currentAttempt?.summary)
+        assertEquals(null, r.get(t.id)?.pendingApprovalRequestId)
         assertTrue(r.canSwitchRuntime(t.id), "被拒之后应该能换运行时重来")
     }
 

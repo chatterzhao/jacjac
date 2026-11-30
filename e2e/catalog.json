@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-10-25",
+  "updated": "2026-11-27",
   "note": "AI 视觉 E2E 的功能清单。步骤是给『看截图做判断』的 agent 读的，不是给 click(x,y) 的播放器读的：每步都写清【看到什么才算对】。covers 是变更影响分析的依据（scripts/e2e-affected.sh），改到哪个文件就回归哪些用例。",
   "environment": {
     "simulator": "iPhone 17 Pro / iOS 26.5 (6257D501-3EE5-46DE-9058-0F4E6850992B)",
@@ -501,6 +501,139 @@
           "expect": [
             "全屏显示、能退出",
             "退出后回到原布局"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "install",
+      "title": "安装与完整性",
+      "covers": [
+        "dist/public-repo/install.sh",
+        "scripts/test-install-integrity.sh"
+      ],
+      "cases": [
+        {
+          "id": "install/checksum-fail-closed",
+          "title": "下载校验失败时不覆盖已有安装",
+          "priority": "P0",
+          "steps": [
+            "运行 scripts/test-install-integrity.sh",
+            "分别造校验文件缺失、条目缺失、格式错误、哈希不匹配与重复条目"
+          ],
+          "expect": [
+            "五种失败都非零退出",
+            "旧 bin/lib 原样保留，不出现新产物",
+            "完整校验才安装成功"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "task",
+      "title": "任务视图与运行时",
+      "covers": [
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/TaskOverlay.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/RuntimePicker.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/TaskDetail.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/TaskActions.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/page/HostTaskLogic.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/client/DeviceSession.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/session/AirSession.kt",
+        "app/shared/src/commonMain/kotlin/dev/aircontrol/app/protocol/AirMessage.kt",
+        "daemon/src/main/kotlin/dev/aircontrol/daemon/agent/HostTaskService.kt",
+        "daemon/src/main/kotlin/dev/aircontrol/daemon/agent/TaskRegistry.kt",
+        "daemon/src/main/kotlin/dev/aircontrol/daemon/agent/TaskExecutionService.kt",
+        "daemon/src/main/kotlin/dev/aircontrol/daemon/agent/RuntimeCatalog.kt",
+        "daemon/src/main/kotlin/dev/aircontrol/daemon/agent/RuntimeProbe.kt",
+        "daemon/src/main/kotlin/dev/aircontrol/daemon/DaemonServer.kt"
+      ],
+      "cases": [
+        {
+          "id": "task/open-list",
+          "title": "会话抽屉进入任务视图",
+          "priority": "P0",
+          "steps": [
+            "连接后打开会话抽屉",
+            "点顶部【任务】",
+            "看标题、空态/任务卡与【+ 新建任务】"
+          ],
+          "expect": [
+            "标题与关闭按钮避开系统安全区",
+            "没有任务时显示诚实空态，不显示假运行中任务",
+            "任务卡显示标题、运行时和状态"
+          ]
+        },
+        {
+          "id": "task/runtime-refresh",
+          "title": "运行时选择器与重新检测",
+          "priority": "P0",
+          "steps": [
+            "点【+ 新建任务】",
+            "看运行时列表与失败原因",
+            "点【重新检测】",
+            "等检测完成"
+          ],
+          "expect": [
+            "列表为空时也能打开选择器并看到【重新检测】",
+            "不可用运行时显示具体原因，仅已安装且有 ACP 适配器的运行时可点击",
+            "点击后先显示【检测中…】，完成后显示可用数量",
+            "20 秒无回包时解除检测中并提示超时"
+          ]
+        },
+        {
+          "id": "task/execute-acp",
+          "title": "任务详情发送 prompt、流式回复与审批",
+          "priority": "P1",
+          "pre": [
+            "服务端有已验证 ACP 的 opencode 或 qwen-code",
+            "任务处于待开始或已完成"
+          ],
+          "steps": [
+            "点任务卡进入详情",
+            "输入一句话并点发送",
+            "看状态变为运行中与流式消息",
+            "出现审批卡后选择允许",
+            "看本轮结束与任务完成"
+          ],
+          "expect": [
+            "任务详情显示 runtime 状态与消息流",
+            "运行中显示停止，发送后禁止重复发送",
+            "审批卡展示完整工具内容与真实选项；只有永久选项时提示长期生效",
+            "完成后可继续发下一轮"
+          ]
+        },
+        {
+          "id": "task/cancel",
+          "title": "停止当前任务并清理审批",
+          "priority": "P1",
+          "pre": [
+            "任务已进入运行中或等待审批"
+          ],
+          "steps": [
+            "点任务详情底部【停止】",
+            "看状态变为已取消",
+            "返回列表再重新进入任务详情"
+          ],
+          "expect": [
+            "当前轮次结束并显示 cancelled",
+            "旧审批卡不再出现",
+            "任务可以重新发送下一轮"
+          ]
+        },
+        {
+          "id": "task/create-idle",
+          "title": "选择可用运行时创建任务",
+          "priority": "P0",
+          "steps": [
+            "在运行时选择器点一个可用运行时",
+            "回到任务列表",
+            "看新任务卡"
+          ],
+          "expect": [
+            "新任务标题使用运行时显示名",
+            "状态为【待开始】，不是【运行中】",
+            "10 秒无快照时显示创建超时，不永久卡在正在创建"
           ]
         }
       ]

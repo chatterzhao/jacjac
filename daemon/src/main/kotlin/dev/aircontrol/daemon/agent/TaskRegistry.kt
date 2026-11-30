@@ -23,6 +23,7 @@ data class Task(
     val evidence: List<String> = emptyList(),
     val createdAtMs: Long = 0,
     val updatedAtMs: Long = 0,
+    val pendingApprovalRequestId: String? = null,
 ) {
     val currentAttempt: TaskAttempt? get() = attempts.lastOrNull()
     /** 还能不能换运行时 ✓（= 这一轮已经结束 / 还没开始 ✓）。 */
@@ -90,7 +91,7 @@ class TaskRegistry(private val clock: () -> Long = { System.currentTimeMillis() 
 
     fun startAttempt(id: String, runtimeId: String, model: String?): Task? {
         val t = tasks[id] ?: return null
-        if (!t.canSwitchRuntime) return null
+        if (!t.canSwitchRuntime || runtimeId.isBlank()) return null
         val now = clock()
         val attempt = TaskAttempt("a" + (t.attempts.size + 1), runtimeId, model, now)
         val updated = t.copy(
@@ -99,6 +100,7 @@ class TaskRegistry(private val clock: () -> Long = { System.currentTimeMillis() 
             state = TaskState.RUNNING,
             attempts = t.attempts + attempt,
             updatedAtMs = now,
+            pendingApprovalRequestId = null,
         )
         tasks[id] = updated
         return updated
@@ -107,8 +109,12 @@ class TaskRegistry(private val clock: () -> Long = { System.currentTimeMillis() 
     /** agent 发起了需要人批的动作 ⇒ 任务进入 `WAITING_APPROVAL` ✓。 */
     fun askApproval(id: String, requestId: String): Task? {
         val t = tasks[id] ?: return null
-        if (t.state != TaskState.RUNNING) return null
-        val updated = t.copy(state = TaskState.WAITING_APPROVAL, updatedAtMs = clock())
+        if (t.state != TaskState.RUNNING || requestId.isBlank() || t.pendingApprovalRequestId != null) return null
+        val updated = t.copy(
+            state = TaskState.WAITING_APPROVAL,
+            updatedAtMs = clock(),
+            pendingApprovalRequestId = requestId,
+        )
         tasks[id] = updated
         return updated
     }
@@ -120,14 +126,29 @@ class TaskRegistry(private val clock: () -> Long = { System.currentTimeMillis() 
      */
     fun approve(id: String, requestId: String, allow: Boolean): Boolean {
         val t = tasks[id] ?: return false
-        if (t.state != TaskState.WAITING_APPROVAL) return false
+        if (t.state != TaskState.WAITING_APPROVAL || t.pendingApprovalRequestId != requestId) return false
         val key = id + "/" + requestId
         if (!approvedRequests.add(key)) return false
-        tasks[id] = t.copy(
-            state = if (allow) TaskState.RUNNING else TaskState.CANCELLED,
-            updatedAtMs = clock(),
-        )
+        val now = clock()
+        tasks[id] = if (allow) {
+            t.copy(state = TaskState.RUNNING, updatedAtMs = now, pendingApprovalRequestId = null)
+        } else {
+            val attempt = t.currentAttempt?.copy(endedAtMs = now, summary = "用户拒绝审批")
+            t.copy(
+                state = TaskState.CANCELLED,
+                attempts = if (attempt == null) t.attempts else t.attempts.dropLast(1) + attempt,
+                updatedAtMs = now,
+                pendingApprovalRequestId = null,
+            )
+        }
         return true
+    }
+
+    /** 审批超时收尾；只有当前 pending 请求仍匹配时才能取消这一轮。 */
+    fun timeoutApproval(id: String, requestId: String): Task? {
+        val t = tasks[id] ?: return null
+        if (t.state != TaskState.WAITING_APPROVAL || t.pendingApprovalRequestId != requestId) return null
+        return finishAttempt(id, AttemptOutcome.CANCELLED, "审批超时")
     }
 
     fun finishAttempt(id: String, outcome: AttemptOutcome, summary: String = ""): Task? {
@@ -145,6 +166,7 @@ class TaskRegistry(private val clock: () -> Long = { System.currentTimeMillis() 
             state = newState,
             attempts = t.attempts.dropLast(1) + done,
             updatedAtMs = now,
+            pendingApprovalRequestId = null,
         )
         tasks[id] = updated
         return updated

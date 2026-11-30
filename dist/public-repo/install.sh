@@ -377,22 +377,61 @@ done
 step "校验完整性"
 
 # 校验和是**必须的**：用户照着一条命令拉二进制然后执行，不校验的话
-# 中间任何一环被换掉都毫无知觉。
-if download "$base" "SHA-256SUMS" "$TMP/SHA-256SUMS"; then
-    if ( cd "$TMP" && grep -q "$ARTIFACT" SHA-256SUMS 2>/dev/null ); then
-        if ( cd "$TMP" && { command -v sha256sum >/dev/null 2>&1 && sha256sum -c SHA-256SUMS --ignore-missing 2>/dev/null \
-             || shasum -a 256 -c SHA-256SUMS --ignore-missing 2>/dev/null; } ); then
-            say "SHA-256 匹配 ✓"
-        else
-            die "校验失败：下载到的文件和官方校验和不一致。
-    这可能是网络中间环节被篡改，也可能是下载不完整。已中止，未安装。"
-        fi
-    else
-        say "⚠️  校验和文件里没有这个产物，跳过校验"
-    fi
+# 中间任何一环被换掉都毫无知觉。取不到、格式不对、没有本产物都中止。
+download "$base" "SHA-256SUMS" "$TMP/SHA-256SUMS" || \
+    die "取不到 SHA-256SUMS，无法验证下载文件。已中止，未安装。"
+
+# 解析规则：只认「64 位十六进制 + 文件名」两列；同产物重复列出时，
+# 哈希一致视为一条（不算错），哈希冲突才拒绝。任一行的格式非法都中止，
+# 避免用一份残缺的校验和文件给出虚假的安全感。
+SUMS_CHECK="$(awk -v artifact="$ARTIFACT" '
+    function normalize(name) {
+        sub(/\r$/, "", name)
+        sub(/^\*/, "", name)
+        sub(/^\.\//, "", name)
+        sub(/^.*\//, "", name)
+        return name
+    }
+    {
+        line = $0
+        sub(/\r$/, "", line)
+        if (line ~ /^[[:space:]]*#/ || line !~ /[^[:space:]]/) next
+        if (NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-fA-F]+$/) { badline = 1; next }
+        if (normalize($2) != artifact) next
+        value = tolower($1)
+        if (found) {
+            if (value != expected) conflict = 1
+            next
+        }
+        expected = value; found = 1
+    }
+    END {
+        if (conflict)    print "CONFLICT"
+        else if (badline) print "BADLINE"
+        else if (!found)  print "MISSING"
+        else              print "OK|" expected
+    }
+' "$TMP/SHA-256SUMS")"
+SUMS_STATUS="${SUMS_CHECK%%|*}"
+case "$SUMS_STATUS" in
+    OK)   EXPECTED_SHA="${SUMS_CHECK#*|}" ;;
+    MISSING)  die "SHA-256SUMS 里没有本产物（${ARTIFACT}）的校验值。已中止，未安装。" ;;
+    CONFLICT) die "SHA-256SUMS 里本产物（${ARTIFACT}）有多个不同的校验值，无法判定哪个可信。已中止，未安装。" ;;
+    BADLINE)  die "SHA-256SUMS 存在格式错误的行，无法可信校验。已中止，未安装。" ;;
+    *)        die "解析 SHA-256SUMS 失败（未知状态：${SUMS_STATUS}）。已中止，未安装。" ;;
+esac
+
+if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL_SHA="$(sha256sum "$TMP/$ARTIFACT" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+    ACTUAL_SHA="$(shasum -a 256 "$TMP/$ARTIFACT" | awk '{print $1}')"
 else
-    say "⚠️  取不到 SHA-256SUMS，跳过校验"
+    die "本机没有 sha256sum 或 shasum，无法验证下载文件。已中止，未安装。"
 fi
+[ "$ACTUAL_SHA" = "$EXPECTED_SHA" ] || \
+    die "校验失败：下载到的文件和官方校验和不一致。
+    这可能是网络中间环节被篡改，也可能是下载不完整。已中止，未安装。"
+say "SHA-256 匹配 ✓"
 
 # ── 5. 安装 ───────────────────────────────────────────────────────────────────
 

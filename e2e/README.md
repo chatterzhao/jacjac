@@ -214,8 +214,15 @@ python3 scripts/e2e-affected.py --all
 | `ui/background` | ✓ | 早期轮次 |
 | `ui/rotation` | ✗ | `axe` 无 rotate、无 Simulator.app。真机/带界面的模拟器：转屏 → 截图对比 + `AirScreenSize` 日志 |
 
-**合计**：38 条 —— **33 ✓ / 0 ◐ / 5 ✗（环境或第三方额度）**。
+**2026-10-26 首跑合计**：38 条 —— **33 ✓ / 0 ◐ / 5 ✗（环境或第三方额度）**。
 ✗ 的四条**不是"没跑"**：每条都写了"怎么做才算验过"，别用 skip 冒充通过 ✓。
+
+**2026-11-27 新增**：`install/checksum-fail-closed`、`task/open-list`、`task/runtime-refresh`、`task/create-idle`、`task/execute-acp`、`task/cancel`。
+安装完整性由离线回归覆盖；任务协议链路由 `AcpWiringE2ETest` 真 WS 回归覆盖，包括流式事件、审批、重连快照、双任务并行、重复 prompt 不排队、拒绝/超时/取消竞态与空白输入拒绝。
+Android 模拟器实测运行时选择器显示 Claude Code / Codex / DSH「仅终端」、Qwen Code「可用」；选择 Qwen Code 后显示
+「待开始 / 任务已创建」。任务详情已走通「发送 prompt → 流式消息与工具卡 → 等审批 → 允许 → 已完成」，并验证
+「发送后停止 → 已取消」。该视觉流程使用隔离服务与假 ACP agent，不消耗真实模型额度；服务端日志对应
+`HostRuntimesRefresh`、`TaskNew`、`TaskPrompt`、`TaskApprove` 与 `TaskCancel`。
 
 ---
 

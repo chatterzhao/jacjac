@@ -66,6 +66,24 @@ class HostTaskLogicTest {
     }
 
     @Test
+    fun `待审批请求 ID 透传到界面`() {
+        val frame = HostTasks(listOf(dto("t1", "waiting_approval").copy(pendingApprovalRequestId = "req-7")))
+        assertEquals("req-7", toUiTasks(frame).single().pendingApprovalRequestId)
+    }
+
+    @Test
+    fun `重连只补发有过 attempt 的任务`() {
+        val targets = taskAttachTargets(
+            listOf(
+                dto("t1", "idle").copy(attempts = 0),
+                dto("t2", "done").copy(attempts = 1),
+                dto("t3", "waiting_approval").copy(attempts = 2),
+            ),
+        )
+        assertEquals(listOf("t2", "t3"), targets.map { it.taskId })
+    }
+
+    @Test
     fun `新建任务会 trim 标题`() {
         val frame: TaskNew = newTaskFrame("  修键盘  ", "opencode", "v4-flash")
         assertEquals("修键盘", frame.title)
@@ -79,6 +97,7 @@ class HostTaskLogicTest {
                 listOf(
                     dev.aircontrol.app.protocol.RuntimeDto("a", "A", "acp", "ok", null, null),
                     dev.aircontrol.app.protocol.RuntimeDto("b", "B", "pty", "failed", "没装：装好后重新检测", null),
+                    dev.aircontrol.app.protocol.RuntimeDto("c", "C", "pty", "ok", null, null),
                 ),
             ),
         )
@@ -86,5 +105,8 @@ class HostTaskLogicTest {
         assertEquals("没装：装好后重新检测", list[1].reasonLabel)
         assertEquals("不可用", list[1].statusLabel)
         assertFalse(list[1].isUsable)
+        assertEquals("仅终端", list[2].statusLabel)
+        assertEquals("可在终端视图使用，暂不支持任务执行", list[2].reasonLabel)
+        assertFalse(list[2].isUsable)
     }
 }

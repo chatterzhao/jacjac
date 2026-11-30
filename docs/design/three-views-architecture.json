@@ -2,12 +2,46 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "AirControl：只做通道 —— 三视图与任务模型",
+    "title": "AirControl：三视图与当前任务链路",
     "quality_profile": "showcase",
     "locale": "zh-CN",
     "viewBox": [
-      1160,
-      620
+      1380,
+      760
+    ],
+    "views": [
+      {
+        "id": "task-path",
+        "label": "任务元数据",
+        "focus": [
+          "task",
+          "hostTasks",
+          "registry",
+          "probe"
+        ],
+        "note": "当前已实现：刷新运行时、列出任务、创建 idle 任务、任务详情与审批状态元数据。"
+      },
+      {
+        "id": "acp-execution",
+        "label": "ACP 任务执行",
+        "focus": [
+          "task",
+          "hostTasks",
+          "harness"
+        ],
+        "note": "P1 已实现：每任务独立 ACP 会话、首轮 prompt、流式事件与工具审批；当前承诺 opencode。"
+      },
+      {
+        "id": "live-channels",
+        "label": "已实现的实时通道",
+        "focus": [
+          "term",
+          "remote",
+          "pty",
+          "screen"
+        ],
+        "note": "终端 PTY 与屏幕采集/注入是两条独立且已实现的实时链路。"
+      }
     ]
   },
   "components": [
@@ -15,71 +49,100 @@
       "id": "task",
       "type": "frontend",
       "label": "任务视图",
-      "sublabel": "任务 = 会话（AHP）",
+      "sublabel": "AHP 快照 · 运行时选择 · 任务详情",
       "pos": [
         40,
         110
       ],
       "size": [
-        176,
-        80
+        220,
+        88
       ]
     },
     {
       "id": "term",
       "type": "frontend",
       "label": "终端视图",
-      "sublabel": "PTY 会话",
+      "sublabel": "PTY 字节流 · 键位",
       "pos": [
         40,
-        270
+        320
       ],
       "size": [
-        176,
-        80
+        220,
+        88
       ]
     },
     {
       "id": "remote",
       "type": "frontend",
       "label": "远程视图",
-      "sublabel": "一块屏幕（画面/输入）",
+      "sublabel": "一块屏幕 · 观察/操作",
       "pos": [
         40,
-        430
+        530
       ],
       "size": [
-        176,
-        80
+        220,
+        88
       ]
     },
     {
-      "id": "host",
+      "id": "hostTasks",
       "type": "backend",
-      "label": "Host（Server服务端）",
-      "sublabel": "AHP 服务 + 运行时适配器 + 审批",
+      "label": "HostTaskService",
+      "sublabel": "AHP 帧翻译 · 任务执行 · 快照",
       "pos": [
-        340,
+        390,
         250
       ],
       "size": [
-        250,
-        140
+        280,
+        150
+      ]
+    },
+    {
+      "id": "registry",
+      "type": "backend",
+      "label": "TaskRegistry",
+      "sublabel": "内存任务/attempt/审批状态",
+      "pos": [
+        790,
+        90
+      ],
+      "size": [
+        240,
+        96
+      ]
+    },
+    {
+      "id": "probe",
+      "type": "backend",
+      "label": "RuntimeProbe",
+      "sublabel": "PATH + --version · 3 秒超时",
+      "pos": [
+        790,
+        280
+      ],
+      "size": [
+        240,
+        96
       ]
     },
     {
       "id": "harness",
       "type": "external",
-      "label": "agent harness",
-      "sublabel": "ACP · dsh / claude code / codex / opencode",
+      "label": "ACP agent harness",
+      "sublabel": "P1：首轮 prompt / 流式事件 / 工具审批",
       "pos": [
-        720,
-        100
+        1100,
+        90
       ],
       "size": [
-        260,
-        96
-      ]
+        250,
+        116
+      ],
+      "tag": "P1 已接入"
     },
     {
       "id": "pty",
@@ -87,59 +150,115 @@
       "label": "PTY / tmux",
       "sublabel": "透传，不解析语义",
       "pos": [
-        720,
-        280
+        1100,
+        320
       ],
       "size": [
-        260,
-        80
+        250,
+        88
       ]
     },
     {
       "id": "screen",
       "type": "cloud",
       "label": "屏幕采集与注入",
-      "sublabel": "编码 / 注入（观察·操作）",
+      "sublabel": "编码 / 注入 · 观察/操作",
       "pos": [
-        720,
-        450
+        1100,
+        550
       ],
       "size": [
-        260,
-        80
+        250,
+        88
       ]
     }
   ],
   "connections": [
     {
-      "id": "task-host",
+      "id": "task-ahp",
       "from": "task",
-      "to": "host"
+      "to": "hostTasks",
+      "label": "AHP：刷新/列表/新建/附加/审批",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
     },
     {
-      "id": "term-host",
+      "id": "host-registry",
+      "from": "hostTasks",
+      "to": "registry",
+      "label": "读写任务状态",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "host-probe",
+      "from": "hostTasks",
+      "to": "probe",
+      "label": "探测运行时",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [730, 300]
+    },
+    {
+      "id": "task-acp-execution",
+      "from": "hostTasks",
+      "to": "harness",
+      "label": "P1：独立 ACP 会话 / prompt / 事件 / 审批",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelAt": [1000, 232]
+    },
+    {
+      "id": "term-pty",
       "from": "term",
-      "to": "host"
+      "to": "pty",
+      "label": "PTY 字节流 / 键位",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "bottom",
+      "via": [[150, 460], [1225, 460]],
+      "labelAt": [680, 460]
     },
     {
-      "id": "remote-host",
+      "id": "remote-screen",
       "from": "remote",
-      "to": "host"
+      "to": "screen",
+      "label": "画面帧 / 归一化输入",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "当前已实现",
+      "items": [
+        "AHP 运行时目录与任务快照",
+        "新建任务先创建 idle，prompt 后才进入 running",
+        "每任务独立 ACP 会话、流式事件与审批",
+        "双任务并行，审批互不阻塞"
+      ]
     },
     {
-      "id": "host-harness",
-      "from": "host",
-      "to": "harness"
+      "dot": "amber",
+      "title": "下一阶段",
+      "items": [
+        "P2 证据链：任务与终端/屏幕互相定位",
+        "P3 多端审批策略与审计",
+        "Server服务端重启后的任务会话恢复"
+      ]
     },
     {
-      "id": "host-pty",
-      "from": "host",
-      "to": "pty"
-    },
-    {
-      "id": "host-screen",
-      "from": "host",
-      "to": "screen"
+      "dot": "emerald",
+      "title": "实时通道",
+      "items": [
+        "终端视图走 PTY / tmux",
+        "远程视图走屏幕采集与输入注入",
+        "三条链路互不拥有会话"
+      ]
     }
   ]
 }

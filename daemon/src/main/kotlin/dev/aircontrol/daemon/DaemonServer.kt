@@ -30,6 +30,8 @@ import dev.aircontrol.daemon.agent.codex.CodexSession
 import dev.aircontrol.daemon.agent.claude.ClaudeOneShotSession
 import dev.aircontrol.daemon.agent.acp.AcpBusyException
 import dev.aircontrol.daemon.agent.acp.AcpTranscriptEntry
+import dev.aircontrol.daemon.agent.RuntimeCatalog
+import dev.aircontrol.daemon.agent.TaskExecutionService
 import dev.aircontrol.daemon.integration.IntegrationSelector
 import dev.aircontrol.daemon.pairing.PairingQr
 import dev.aircontrol.daemon.setup.StopCli
@@ -90,6 +92,7 @@ import dev.aircontrol.daemon.protocol.FileWriteResult
 import dev.aircontrol.daemon.protocol.FileSearchResult
 import dev.aircontrol.daemon.protocol.ForgetSession
 import dev.aircontrol.daemon.protocol.Hello
+import dev.aircontrol.daemon.protocol.HostRuntimesRefresh
 import dev.aircontrol.daemon.protocol.ListAiProfiles
 import dev.aircontrol.daemon.protocol.ListTerminals
 import dev.aircontrol.daemon.protocol.Paired
@@ -165,6 +168,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -182,7 +186,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import dev.aircontrol.daemon.protocol.TerminalInfo
 import dev.aircontrol.daemon.protocol.TaskApprove
 import dev.aircontrol.daemon.protocol.TaskAttach
+import dev.aircontrol.daemon.protocol.TaskCancel
 import dev.aircontrol.daemon.protocol.TaskNew
+import dev.aircontrol.daemon.protocol.TaskPrompt
 import dev.aircontrol.daemon.protocol.Terminals
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -322,6 +328,9 @@ class DaemonServer(
      * 可注入是为了 **E2E 测试能指向假 agent** —— 测试不该依赖本机装了什么 AI CLI。
      */
     internal val agentProvider: AgentProvider = AgentProvider(),
+    private val taskSpecForRuntime: (String) -> AgentSpec? = {
+        agentProvider.byCommand(RuntimeCatalog.commandOf(it))
+    },
 ) {
     /**
      * 钩子桥的共享密钥（本机独有，0600 存在 `~/.aircontrol/hook-token`）。
@@ -559,6 +568,17 @@ class DaemonServer(
         dev.aircontrol.daemon.agent.acp.AcpSessionStore(dev.aircontrol.daemon.InstanceHome.path())
     }
 
+    internal val taskExecutions by lazy {
+        TaskExecutionService(
+            hostTasks = hostTasks,
+            specForRuntime = taskSpecForRuntime,
+            cwd = { agentCwd() },
+            scope = agentScope,
+            emit = { pushToClient(it) },
+            hasClients = { clients.isNotEmpty() },
+        )
+    }
+
     /** [wait] = true 阻塞到进程退出（main 用）；测试传 false 并自行 stop。 */
     fun start(wait: Boolean = true): ApplicationEngine {
         // 预生成钩子密钥：让 `~/.aircontrol/hook-token` 在**任何请求之前**就存在。
@@ -649,6 +669,7 @@ class DaemonServer(
                 //（实测：真的漏了，表现是毫不相干的一条用例报 UncaughtExceptionsBeforeTest）。
                 environment.monitor.subscribe(ApplicationStopped) {
                     runCatching { acp?.close() }
+                    runCatching { taskExecutions.close() }
                     // codex 那条**同样要收**：它是一个真实子进程，
                     // 不收就是"Server服务端退了、codex 还在跑" ✗（而且测试里会漏到下一个用例头上）
                     runCatching { codex?.close() }
@@ -2966,9 +2987,38 @@ class DaemonServer(
                 is ScreenshotReq -> handleScreenshot()
                 // ── AHP 任务层（2026-10-29 加 ✓，见 docs/three-views-and-task-model.md §3）──
                 // ⚠️ 只做"帧 → 服务层 → 回一帧快照" ✓，**不在这里写业务判断** ✗（那在 TaskRegistry ✓）。
-                is TaskNew -> sendJson(hostTasks.newTask(msg))
-                is TaskAttach -> sendJson(hostTasks.tasksFrame())
-                is TaskApprove -> sendJson(hostTasks.approve(msg))
+                is HostRuntimesRefresh -> sendJson(hostTasks.runtimesFrame())
+                is TaskNew -> {
+                    val snapshot = try {
+                        hostTasks.newTask(msg)
+                    } catch (e: IllegalArgumentException) {
+                        sendJson(Error("E_TASK_INVALID", e.message ?: "任务参数无效"))
+                        null
+                    }
+                    if (snapshot != null) sendJson(snapshot)
+                }
+                is TaskAttach -> {
+                    sendJson(hostTasks.tasksFrame())
+                    taskExecutions.attach(msg.taskId)
+                }
+                is TaskPrompt -> agentScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    runCatching {
+                        taskExecutions.prompt(msg.taskId, msg.text, msg.images)
+                    }.onFailure { e ->
+                        val code = when (e) {
+                            is AcpBusyException -> "E_TASK_BUSY"
+                            is IllegalArgumentException -> "E_TASK_INVALID"
+                            else -> "E_TASK_FAILED"
+                        }
+                        pushToClient(Error(code, e.message ?: "任务执行失败", msg.taskId))
+                    }
+                }
+                is TaskCancel -> taskExecutions.cancel(msg.taskId)
+                is TaskApprove -> {
+                    if (!taskExecutions.approve(msg.taskId, msg.requestId, msg.allow, msg.optionId)) {
+                        sendJson(Error("E_TASK_APPROVAL_STALE", "该审批已失效或已被处理", msg.taskId))
+                    }
+                }
                 is ApprovalDecision -> {
                     if (!broker.decide(msg.id, msg.allow, msg.optionId)) {
                         sendJson(Error("E_APPROVAL_STALE", "该审批已失效或已被处理"))

@@ -38,10 +38,10 @@ def decl_name(line, with_recv=False):
         return None
     kind, rest = m.group(1), m.group(2)
     if kind == "fun":
-        mm = re.match(r'^(?:([\w<>.,?\[\] ]+)\.)?(\w+)\s*[(<]', rest)
+        mm = re.match(r'^(?:([\w<>.,?*\[\] ]+)\.)?(\w+)\s*[(<]', rest)
         if not mm: return None
         return (mm.group(1) + "." + mm.group(2)) if (with_recv and mm.group(1)) else mm.group(2)
-    mm = re.match(r'^(?:([\w<>.,?\[\] ]+)\.)?(\w+)', rest)
+    mm = re.match(r'^(?:([\w<>.,?*\[\] ]+)\.)?(\w+)', rest)
     if not mm: return None
     return (mm.group(1) + "." + mm.group(2)) if (with_recv and mm.group(1)) else mm.group(2)
 

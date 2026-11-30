@@ -44,9 +44,11 @@ class ProtocolRoundTripTest {
         Screenshot(dataBase64 = "AAAA"),
         ScreenshotReq,
         Error(code = "E_X", message = "boom"),
+        Error(code = "E_TASK_FAILED", message = "任务失败", taskId = "t1"),
         Capabilities(integration = "acp", verified = true, approvals = "structured", cost = "reported"),
         // alwaysOnly 是安全相关的字段：它要是丢了，界面就不会提示"这是永久授权"
         ApprovalRequest(id = "a1", tool = "Bash", detail = "rm -rf /", deadlineMs = 1000L, alwaysOnly = true),
+        ApprovalRequest(id = "a2", tool = "Bash", detail = "rm -rf /tmp/x", deadlineMs = 1000L, taskId = "t1"),
         ApprovalDecision(id = "a1", allow = false),
         Sessions(emptyList()),
         SwitchSession(index = 0, name = "s"),
@@ -85,15 +87,18 @@ class ProtocolRoundTripTest {
         ListTerminals,
         Terminals(emptyList()),
         // AHP 任务层（2026-10-29 加 ✓）—— 加新消息就要补样本，这条守卫会当场点名 ✓
+        HostRuntimesRefresh,
         HostRuntimes(
             listOf(RuntimeDto("opencode", "OpenCode", "acp", "ok", null, "0.4.2")),
         ),
         HostTasks(
-            listOf(TaskDto("t1", "修键盘", "mac-air", "opencode", "v4-flash", "running", 1, false, listOf("term:w2"))),
+            listOf(TaskDto("t1", "修键盘", "mac-air", "opencode", "v4-flash", "waiting_approval", 1, false, listOf("term:w2"), "r7")),
         ),
         TaskNew("修键盘", "mac-air", "opencode", "v4-flash"),
         TaskAttach("t1"),
-        TaskApprove("t1", "r1", true),
+        TaskPrompt("t1", "修键盘"),
+        TaskCancel("t1"),
+        TaskApprove("t1", "r1", true, "allow_once"),
         ListAiProfiles,
         // ⚠️ **加了新消息就要在这里补一行** ✗✓（2026-09-27 ✓）——
         // 守卫【当场】报了"这些消息类型没有往返样本：[acp_sync]" ✓，
@@ -119,11 +124,12 @@ class ProtocolRoundTripTest {
             commands = listOf(AcpCommandInfo("review", "审查改动")),
             busy = true,
             authMethods = listOf(AcpAuthMethodInfo("m1", "登录", terminal = true)),
+            taskId = "t1",
         ),
         // 工具卡片：toolCallId + status 是"就地更新同一张卡片"的依据，丢了就会刷出两张
-        AcpEvent(kind = "tool_call", text = "rm -rf /tmp/x", toolCallId = "tc-1", status = "in_progress", atMs = 7L),
-        AcpHistory(agent = "opencode", events = listOf(AcpEvent("agent_message_chunk", "hi", null, null, 1L))),
-        AcpTurnDone(stopReason = "end_turn"),
+        AcpEvent(kind = "tool_call", text = "rm -rf /tmp/x", toolCallId = "tc-1", status = "in_progress", atMs = 7L, taskId = "t1"),
+        AcpHistory(agent = "opencode", events = listOf(AcpEvent("agent_message_chunk", "hi", null, null, 1L, "t1")), taskId = "t1"),
+        AcpTurnDone(stopReason = "end_turn", taskId = "t1"),
     )
 
     private fun roundTripToClient(msg: AirMessage): Any? =

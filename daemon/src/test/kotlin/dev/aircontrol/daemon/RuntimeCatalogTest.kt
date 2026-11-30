@@ -49,12 +49,13 @@ class RuntimeCatalogTest {
     }
 
     @Test
-    fun `没有 ACP 的实现要降级到 PTY 而不是消失`() {
-        val list = RuntimeCatalog.build { RuntimeHealth.OK }
-        val qwen = list.first { it.id == "qwen-code" }
-        assertEquals(RuntimeProtocol.PTY, qwen.protocol)
-        val opencode = list.first { it.id == "opencode" }
-        assertEquals(RuntimeProtocol.ACP, opencode.protocol)
+    fun `任务协议跟真实 ACP 适配器一致 不凭名字猜测`() {
+        val list = RuntimeCatalog.build { RuntimeHealth.OK }.associateBy { it.id }
+        assertEquals(RuntimeProtocol.ACP, list.getValue("opencode").protocol)
+        assertEquals(RuntimeProtocol.ACP, list.getValue("qwen-code").protocol)
+        assertEquals(RuntimeProtocol.PTY, list.getValue("claude-code").protocol)
+        assertEquals(RuntimeProtocol.PTY, list.getValue("codex").protocol)
+        assertEquals(RuntimeProtocol.PTY, list.getValue("dsh").protocol)
     }
 
     @Test

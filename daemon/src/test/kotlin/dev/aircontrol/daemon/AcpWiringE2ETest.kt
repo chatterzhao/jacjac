@@ -7,6 +7,14 @@ import dev.aircontrol.app.protocol.AcpEvent
 import dev.aircontrol.app.protocol.AcpHistory
 import dev.aircontrol.app.protocol.AcpState
 import dev.aircontrol.app.protocol.AcpTurnDone
+import dev.aircontrol.app.protocol.HostRuntimes
+import dev.aircontrol.app.protocol.HostRuntimesRefresh
+import dev.aircontrol.app.protocol.HostTasks
+import dev.aircontrol.app.protocol.TaskApprove
+import dev.aircontrol.app.protocol.TaskAttach
+import dev.aircontrol.app.protocol.TaskCancel
+import dev.aircontrol.app.protocol.TaskNew
+import dev.aircontrol.app.protocol.TaskPrompt
 import dev.aircontrol.app.protocol.AirMessage
 import dev.aircontrol.app.protocol.ApprovalRequest
 import dev.aircontrol.app.protocol.Agents
@@ -14,6 +22,8 @@ import dev.aircontrol.app.protocol.Error
 import dev.aircontrol.client.session.AirSession
 import dev.aircontrol.daemon.integration.AgentProvider
 import dev.aircontrol.daemon.integration.AgentSpec
+import dev.aircontrol.daemon.agent.HostTaskService
+import dev.aircontrol.daemon.agent.RuntimeHealth
 import dev.aircontrol.daemon.terminal.SessionRegistry
 import dev.aircontrol.daemon.terminal.TmuxSession
 import io.ktor.server.engine.ApplicationEngine
@@ -81,7 +91,10 @@ class AcpWiringE2ETest {
         },
     )
 
-    private fun startDaemon(spec: AgentSpec = fakeAgentSpec()): Int {
+    private fun startDaemon(
+        spec: AgentSpec = fakeAgentSpec(),
+        taskSpec: (String) -> AgentSpec? = { if (it == "opencode") spec else null },
+    ): Int {
         // 顺手清扫上一次跑测试留下的残留（不引入新的 before 注解 —— 这个仓库的测试
         // 只用 @AfterTest；而 startDaemon 是每个用例都必经的地方）
         sweepStaleAcpSessions()
@@ -114,6 +127,8 @@ class AcpWiringE2ETest {
             // 别落到用户真实档案里
             devices = DeviceTokens(File(sandbox, "devices.tsv")),
             perm = PermCode(sandbox.toPath()),
+            hostTasks = HostTaskService(probe = { if (it == "opencode") RuntimeHealth.OK else null }),
+            taskSpecForRuntime = taskSpec,
         ).start(wait = false)
         engine = e
         return kotlinx.coroutines.runBlocking { e.resolvedConnectors().first().port }
@@ -235,7 +250,7 @@ class AcpWiringE2ETest {
      */
     private fun runWithSession(
         spec: AgentSpec = fakeAgentSpec(),
-        block: suspend CoroutineScope.(AirSession, List<AirMessage>) -> Unit,
+        block: suspend CoroutineScope.(AirSession, CopyOnWriteArrayList<AirMessage>) -> Unit,
     ) = runBlocking {
         val port = startDaemon(spec)
         val session = AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
@@ -281,6 +296,296 @@ class AcpWiringE2ETest {
         throw AssertionError(
             "等不到：$what（等了 ${timeoutMs}ms）。已经收到的：${seen.map { it::class.simpleName }}",
         )
+    }
+
+    @Test
+    fun `AHP 快照 刷新 与新建任务走真实 WS`() = runWithSession { session, seen ->
+        val runtimes = awaitIn(seen, "HostRuntimes") { it as? HostRuntimes }
+        assertEquals("ok", runtimes.items.first { it.id == "opencode" }.health)
+        awaitIn(seen, "HostTasks") { it as? HostTasks }
+
+        seen.clear()
+        session.sendFrame(HostRuntimesRefresh)
+        val refreshed = awaitIn(seen, "刷新后的 HostRuntimes") { it as? HostRuntimes }
+        assertEquals(5, refreshed.items.size)
+
+        session.sendFrame(TaskNew("修键盘", "mac-air", "opencode", null))
+        val tasks = awaitIn(seen, "新建后的 HostTasks") { frame ->
+            (frame as? HostTasks)?.takeIf { it.items.isNotEmpty() }
+        }
+        val task = tasks.items.single()
+        assertEquals("idle", task.state)
+        assertEquals(0, task.attempts)
+
+        session.sendFrame(TaskNew("坏任务", "mac-air", "qwen-code", null))
+        val error = awaitIn(seen, "不可用运行时错误") { it as? Error }
+        assertEquals("E_TASK_INVALID", error.code)
+        assertTrue(error.message.contains("没装"))
+    }
+
+    @Test
+    fun `空白 prompt 明确报错且不会创建 attempt`() {
+        val port = startDaemon()
+        runBlocking {
+            val direct = dev.aircontrol.client.session.AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
+            val directSeen = CopyOnWriteArrayList<AirMessage>()
+            val collector = launch { direct.messages.collect { directSeen.add(it) } }
+            try {
+                delay(100)
+                direct.connect()
+                direct.sendFrame(TaskNew("空消息", "mac-air", "opencode", null))
+                val task = awaitIn(directSeen, "任务创建") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.isNotEmpty() }
+                }.items.single()
+                directSeen.clear()
+                direct.sendFrame(TaskPrompt(task.id, "   "))
+                val error = awaitIn(directSeen, "空白 prompt 被拒绝") {
+                    (it as? Error)?.takeIf { e -> e.code == "E_TASK_INVALID" }
+                }
+                assertEquals(task.id, error.taskId)
+                assertTrue(error.message.contains("不能为空"))
+
+                direct.sendFrame(TaskAttach(task.id))
+                val snapshot = awaitIn(directSeen, "空白 prompt 后的任务快照") { it as? HostTasks }
+                val unchanged = snapshot.items.single { it.id == task.id }
+                assertEquals("idle", unchanged.state)
+                assertEquals(0, unchanged.attempts)
+            } finally {
+                collector.cancelAndJoin()
+                runCatching { direct.close() }
+                delay(300)
+            }
+        }
+    }
+
+    @Test
+    fun `任务 prompt 绑定独立 ACP 会话 流式事件 审批与重连快照都可达`() {
+        val promptFile = File(sandbox, "task-prompt.txt")
+        val permissionFile = File(sandbox, "task-permission.txt")
+        val spec = fakeAgentSpec(promptFile = promptFile).copy(
+            env = fakeAgentSpec(promptFile = promptFile).env + ("FAKE_ACP_PERMISSION_FILE" to permissionFile.absolutePath),
+        )
+        val port = startDaemon(spec)
+        runBlocking {
+            val direct = dev.aircontrol.client.session.AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
+            val directSeen = CopyOnWriteArrayList<AirMessage>()
+            val collector = launch { direct.messages.collect { directSeen.add(it) } }
+            try {
+                delay(100)
+                direct.connect()
+                direct.sendFrame(TaskNew("修键盘", "mac-air", "opencode", null))
+                val task = awaitIn(directSeen, "任务创建") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.isNotEmpty() }
+                }.items.single()
+
+                directSeen.clear()
+                direct.sendFrame(TaskPrompt(task.id, "修键盘"))
+                awaitIn(directSeen, "任务进入运行中") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.any { it.id == task.id && it.state == "running" } }
+                }
+                val approval = awaitIn(directSeen, "任务审批卡") { it as? ApprovalRequest }
+                assertEquals(task.id, approval.taskId)
+                assertTrue(approval.detail.contains("rm -rf /tmp/whatever"))
+                val allow = approval.options.first { it.kind == "allow_once" }
+                val reject = approval.options.first { it.kind == "reject_once" }
+                direct.sendFrame(TaskApprove(task.id, approval.id, true, reject.id))
+                val stale = awaitIn(directSeen, "矛盾审批选项被拒绝") {
+                    (it as? Error)?.takeIf { e -> e.code == "E_TASK_APPROVAL_STALE" }
+                }
+                assertEquals(task.id, stale.taskId)
+                awaitIn(directSeen, "矛盾选项没有改变任务状态") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.any { t -> t.id == task.id && t.state == "waiting_approval" } }
+                }
+                direct.sendFrame(TaskApprove(task.id, approval.id, true, allow.id))
+
+                val done = awaitIn(directSeen, "任务轮次结束") { it as? AcpTurnDone }
+                assertEquals(task.id, done.taskId)
+                assertEquals("end_turn", done.stopReason)
+                val finished = awaitIn(directSeen, "任务完成快照") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.any { it.id == task.id && it.state == "done" } }
+                }.items.single { it.id == task.id }
+                assertEquals(1, finished.attempts)
+
+                val events = directSeen.filterIsInstance<AcpEvent>().filter { it.taskId == task.id }
+                assertTrue(events.any { it.kind == "agent_message_chunk" })
+                assertTrue(events.any { it.kind == "tool_call" && it.toolCallId == "tc-1" })
+                assertTrue(events.none { it.kind == "unknown" })
+                assertEquals("text:3", promptFile.readText().trim())
+                assertTrue(permissionFile.readText().contains("selected"))
+
+                directSeen.clear()
+                direct.sendFrame(TaskAttach(task.id))
+                val history = awaitIn(directSeen, "任务历史快照") { it as? AcpHistory }
+                assertEquals(task.id, history.taskId)
+                assertTrue(history.events.isNotEmpty())
+                assertTrue(history.events.all { it.taskId == task.id })
+            } finally {
+                collector.cancelAndJoin()
+                runCatching { direct.close() }
+                delay(300)
+            }
+        }
+    }
+
+    @Test
+    fun `两个任务各有独立 ACP 会话与互不阻塞的审批`() {
+        val port = startDaemon()
+        runBlocking {
+            val direct = dev.aircontrol.client.session.AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
+            val directSeen = CopyOnWriteArrayList<AirMessage>()
+            val collector = launch { direct.messages.collect { directSeen.add(it) } }
+            try {
+                delay(100)
+                direct.connect()
+                direct.sendFrame(TaskNew("任务 A", "mac-air", "opencode", null))
+                direct.sendFrame(TaskNew("任务 B", "mac-air", "opencode", null))
+                val tasks = awaitIn(directSeen, "两个任务") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.size == 2 }
+                }.items
+                directSeen.clear()
+                tasks.forEach { direct.sendFrame(TaskPrompt(it.id, "并行测试")) }
+                val approvals = awaitIn(directSeen, "两张任务审批卡") { frame ->
+                    frame as? ApprovalRequest
+                }
+                val second = awaitIn(directSeen, "第二张任务审批卡") {
+                    (it as? ApprovalRequest)?.takeIf { req -> req.id != approvals.id }
+                }
+                val byTask = listOf(approvals, second).associateBy { it.taskId }
+                assertEquals(tasks.map { it.id }.toSet(), byTask.keys)
+                val firstTask = tasks.first { it.id == approvals.taskId }
+                val firstAllow = approvals.options.first { it.kind == "allow_once" }
+                direct.sendFrame(TaskApprove(firstTask.id, approvals.id, true, firstAllow.id))
+                awaitIn(directSeen, "A 完成而 B 仍等审批") { frame ->
+                    (frame as? HostTasks)?.takeIf { snapshot ->
+                        snapshot.items.first { it.id == firstTask.id }.state == "done" &&
+                            snapshot.items.first { it.id != firstTask.id }.state == "waiting_approval"
+                    }
+                }
+                val secondTask = tasks.first { it.id == second.taskId }
+                val secondAllow = second.options.first { it.kind == "allow_once" }
+                direct.sendFrame(TaskApprove(secondTask.id, second.id, true, secondAllow.id))
+                awaitIn(directSeen, "两个任务都完成") { frame ->
+                    (frame as? HostTasks)?.takeIf { snapshot -> snapshot.items.all { it.state == "done" } }
+                }
+            } finally {
+                collector.cancelAndJoin()
+                runCatching { direct.close() }
+                delay(300)
+            }
+        }
+    }
+
+    @Test
+    fun `重复 prompt 明确忙 不排队执行第二轮`() {
+        val port = startDaemon()
+        runBlocking {
+            val direct = dev.aircontrol.client.session.AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
+            val directSeen = CopyOnWriteArrayList<AirMessage>()
+            val collector = launch { direct.messages.collect { directSeen.add(it) } }
+            try {
+                delay(100)
+                direct.connect()
+                direct.sendFrame(TaskNew("忙任务", "mac-air", "opencode", null))
+                val task = awaitIn(directSeen, "任务创建") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.isNotEmpty() }
+                }.items.single()
+                directSeen.clear()
+                direct.sendFrame(TaskPrompt(task.id, "第一条"))
+                val approval = awaitIn(directSeen, "第一轮待审批") { it as? ApprovalRequest }
+                direct.sendFrame(TaskPrompt(task.id, "第二条"))
+                val busy = awaitIn(directSeen, "重复 prompt 被拒绝") {
+                    (it as? Error)?.takeIf { it.code == "E_TASK_BUSY" }
+                }
+                assertEquals(task.id, busy.taskId)
+                val allow = approval.options.first { it.kind == "allow_once" }
+                direct.sendFrame(TaskApprove(task.id, approval.id, true, allow.id))
+                val finished = awaitIn(directSeen, "第一轮完成") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.any { it.id == task.id && it.state == "done" } }
+                }.items.single { it.id == task.id }
+                assertEquals(1, finished.attempts, "第二条不许偷偷排队成第二个 attempt")
+            } finally {
+                collector.cancelAndJoin()
+                runCatching { direct.close() }
+                delay(300)
+            }
+        }
+    }
+
+    @Test
+    fun `拒绝审批会取消 agent 轮次并结束 attempt`() {
+        val permissionFile = File(sandbox, "rejected-permission.txt")
+        val spec = fakeAgentSpec().copy(
+            env = fakeAgentSpec().env + ("FAKE_ACP_PERMISSION_FILE" to permissionFile.absolutePath),
+        )
+        val port = startDaemon(spec)
+        runBlocking {
+            val direct = dev.aircontrol.client.session.AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
+            val directSeen = CopyOnWriteArrayList<AirMessage>()
+            val collector = launch { direct.messages.collect { directSeen.add(it) } }
+            try {
+                delay(100)
+                direct.connect()
+                direct.sendFrame(TaskNew("拒绝任务", "mac-air", "opencode", null))
+                val task = awaitIn(directSeen, "任务创建") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.isNotEmpty() }
+                }.items.single()
+                directSeen.clear()
+                direct.sendFrame(TaskPrompt(task.id, "危险操作"))
+                val approval = awaitIn(directSeen, "待拒绝审批") { it as? ApprovalRequest }
+                val reject = approval.options.first { it.kind == "reject_once" }
+                direct.sendFrame(TaskApprove(task.id, approval.id, false, reject.id))
+                val done = awaitIn(directSeen, "拒绝后轮次取消") { it as? AcpTurnDone }
+                assertEquals("cancelled", done.stopReason)
+                assertEquals(task.id, done.taskId)
+                awaitIn(directSeen, "拒绝后任务取消") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.any { it.id == task.id && it.state == "cancelled" } }
+                }
+                assertTrue(permissionFile.readText().contains(reject.id))
+            } finally {
+                collector.cancelAndJoin()
+                runCatching { direct.close() }
+                delay(300)
+            }
+        }
+    }
+
+    @Test
+    fun `任务取消会结束当前轮 重连不再补回旧审批`() {
+        val port = startDaemon()
+        runBlocking {
+            val direct = dev.aircontrol.client.session.AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
+            val directSeen = CopyOnWriteArrayList<AirMessage>()
+            val collector = launch { direct.messages.collect { directSeen.add(it) } }
+            try {
+                delay(100)
+                direct.connect()
+                direct.sendFrame(TaskNew("取消任务", "mac-air", "opencode", null))
+                val task = awaitIn(directSeen, "任务创建") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.isNotEmpty() }
+                }.items.single()
+                directSeen.clear()
+                direct.sendFrame(TaskPrompt(task.id, "等审批"))
+                val approval = awaitIn(directSeen, "待审批") { it as? ApprovalRequest }
+                assertEquals(task.id, approval.taskId)
+
+                direct.sendFrame(TaskCancel(task.id))
+                awaitIn(directSeen, "任务已取消") { frame ->
+                    (frame as? HostTasks)?.takeIf { it.items.any { it.id == task.id && it.state == "cancelled" } }
+                }
+                val done = awaitIn(directSeen, "取消轮次结束") { it as? AcpTurnDone }
+                assertEquals("cancelled", done.stopReason)
+                assertEquals(task.id, done.taskId)
+
+                directSeen.clear()
+                direct.sendFrame(TaskAttach(task.id))
+                awaitIn(directSeen, "取消后的历史快照") { it as? AcpHistory }
+                assertFalse(directSeen.any { it is ApprovalRequest && it.taskId == task.id })
+            } finally {
+                collector.cancelAndJoin()
+                runCatching { direct.close() }
+                delay(300)
+            }
+        }
     }
 
     // ── ① 列表里能看到"这个智能体支持结构化" ──────────────────────────────────

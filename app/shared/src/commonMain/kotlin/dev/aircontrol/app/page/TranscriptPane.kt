@@ -349,7 +349,7 @@ internal fun ViewContainer<*, *>.transcriptRow(e: AcpEvent, ctx: ConsoleCtx) {
             vif({ !e.status.isNullOrEmpty() && (e.kind == "tool_call" || e.kind == "tool_call_update") }) {
                 Text {
                     attr {
-                        val p = ctx.pendingApproval
+                        val p = if (e.taskId != null) ctx.taskApproval else ctx.pendingApproval
                         // ACP 各 agent 对 toolCallId 的填法不完全一致（opencode 有时
                         // 只给在 permission.toolCall 里，旧版甚至没有）。id 对不上时
                         // 用“当前只有一条待批 + 同一工具文本”兜底，避免把“等批准”误报成“跑着呢”。

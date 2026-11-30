@@ -1,6 +1,5 @@
 package dev.aircontrol.daemon
 
-import dev.aircontrol.daemon.agent.AttemptOutcome
 import dev.aircontrol.daemon.agent.RuntimeCatalog
 import dev.aircontrol.daemon.agent.RuntimeHealth
 import dev.aircontrol.daemon.agent.TaskRegistry
@@ -41,7 +40,8 @@ class HostFramesTest {
         val qwen = back.items.first { it.id == "qwen-code" }
         assertEquals("failed", qwen.health)
         assertTrue(qwen.reason!!.contains("没装"), "失败原因必须过线：${qwen.reason}")
-        assertEquals("pty", qwen.protocol, "没有 ACP 的要如实说 pty")
+        assertEquals("acp", qwen.protocol, "qwen 使用已验证 ACP 适配器")
+        assertEquals("pty", back.items.first { it.id == "claude-code" }.protocol)
     }
 
     @Test
@@ -57,6 +57,7 @@ class HostFramesTest {
             state = running.state.name.lowercase(),
             attempts = running.attempts.size,
             canSwitchRuntime = running.canSwitchRuntime,
+            pendingApprovalRequestId = running.pendingApprovalRequestId,
         )
         val back = json.decodeFromString(
             HostTasks.serializer(),
@@ -66,6 +67,7 @@ class HostFramesTest {
         assertEquals("running", one.state)
         assertEquals(false, one.canSwitchRuntime, "跑着呢 ⇒ 界面上的换引擎要灰掉")
         assertEquals(1, one.attempts)
+        assertEquals(null, one.pendingApprovalRequestId)
     }
 
     @Test
@@ -82,8 +84,9 @@ class HostFramesTest {
         val t = reg.create("危险", "mac-air", "opencode")
         reg.startAttempt(t.id, "opencode", null)
         reg.askApproval(t.id, "r1")
-        reg.approve(t.id, "r1", false)
-        reg.finishAttempt(t.id, AttemptOutcome.CANCELLED, "人拒绝了")
-        assertEquals("cancelled", reg.get(t.id)!!.state.name.lowercase())
+        assertTrue(reg.approve(t.id, "r1", false))
+        val task = reg.get(t.id)!!
+        assertEquals("cancelled", task.state.name.lowercase())
+        assertEquals(1_000L, task.currentAttempt?.endedAtMs)
     }
 }

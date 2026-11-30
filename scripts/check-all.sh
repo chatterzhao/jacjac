@@ -111,6 +111,9 @@ step "发布核对分得开三种结局（齐了 / 不够 / 没核成）" ./scri
 step "Gitee 附件名判据（+ 与空格 / 空清单 / 整行精确）" \
     ./scripts/check-gitee-asset-skip.sh
 
+step "安装校验失败即中止（缺校验 / 缺条目 / 格式错 / 内容错）" \
+    ./scripts/test-install-integrity.sh
+
 # 「哪个版本更新」这个判断在**两处各有一份实现**（跨 Gradle 工程、共享不了代码）——
 # Server服务端 `/update` 一份、App 自查一份，而**两份回答会同时摆到用户面前** ⇒ 漂移了就会
 # "随Server服务端在不在而变" ✗。2026-09-29 那个真 bug（预发布顶替正式版）正好长在这个函数里 ✓，

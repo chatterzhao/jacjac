@@ -3,6 +3,7 @@ package dev.aircontrol.daemon.agent.acp
 import dev.aircontrol.daemon.agent.AgentProcess
 import dev.aircontrol.daemon.agent.JsonRpcException
 import dev.aircontrol.daemon.agent.JsonRpcPeer
+import dev.aircontrol.daemon.agent.JsonRpcSendCancelledException
 import dev.aircontrol.daemon.agent.ServerRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -88,6 +89,10 @@ class AcpSession private constructor(
     var commands: List<AcpCommand> = emptyList()
         private set
 
+    private val turnGate = Any()
+    private var turnActive = false
+    private var cancelRequested = false
+
     /**
      * 跑一轮对话。
      *
@@ -98,8 +103,14 @@ class AcpSession private constructor(
         text: String,
         images: List<AcpPromptImage> = emptyList(),
         timeoutMs: Long = 10 * 60_000,
+        canSend: () -> Boolean = { true },
     ): AcpTurnResult {
-        val result = peer.request(
+        val result = try {
+            synchronized(turnGate) {
+                turnActive = true
+                cancelRequested = false
+            }
+            peer.request(
             "session/prompt",
             buildJsonObject {
                 put("sessionId", sessionId)
@@ -115,8 +126,18 @@ class AcpSession private constructor(
                     },
                 )
             },
-            timeoutMs = timeoutMs,
-        ).jsonObject
+                timeoutMs = timeoutMs,
+                sendGate = turnGate,
+                canSend = { !cancelRequested && canSend() },
+            ).jsonObject
+        } catch (e: JsonRpcSendCancelledException) {
+            return AcpTurnResult("cancelled")
+        } finally {
+            synchronized(turnGate) {
+                turnActive = false
+                cancelRequested = false
+            }
+        }
         return AcpTurnResult(
             stopReason = result["stopReason"]?.jsonPrimitive?.contentOrNull ?: "unknown",
             // 机会性：只有部分 agent（实测 opencode）会带上
@@ -142,9 +163,13 @@ class AcpSession private constructor(
         )
     }
 
-    /** 请求 agent 停下这一轮（`session/cancel` 是通知，不用等响应）。 */
+    /** 请求 agent 停下这一轮；取消与 prompt 写线共用门闩，避免取消先到后 prompt 又漏出去。 */
     fun cancelTurn() {
-        runCatching { peer.notify("session/cancel", buildJsonObject { put("sessionId", sessionId) }) }
+        synchronized(turnGate) {
+            if (!turnActive) return
+            cancelRequested = true
+            runCatching { peer.notify("session/cancel", buildJsonObject { put("sessionId", sessionId) }) }
+        }
     }
 
     override fun close() = peer.close()
@@ -360,7 +385,6 @@ class AcpSession private constructor(
          * 所以按 kind 挑**最接近**的那个，且**优先"仅此一次"**（更保守）。
          */
         internal fun pickOptionId(options: List<AcpOption>, allow: Boolean): String? {
-            println("[approval] 选项=${options.map { it.kind + "/" + it.id }} allow=$allow")
             val preferred = if (allow) {
                 listOf("allow_once", "allow_always")
             } else {

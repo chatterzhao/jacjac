@@ -257,7 +257,11 @@ class AcpClient(
     /**
      * 发一轮。[AcpBusyException] = 上一轮还在跑（**不排队**，见类注释）。
      */
-    suspend fun send(text: String, images: List<AcpPromptImage> = emptyList()): AcpTurnResult {
+    suspend fun send(
+        text: String,
+        images: List<AcpPromptImage> = emptyList(),
+        canSend: () -> Boolean = { true },
+    ): AcpTurnResult {
         val s = session ?: throw IllegalStateException(
             if (authRequired.isNotEmpty()) "还没登录，先把登录走完" else "会话还没打开",
         )
@@ -267,7 +271,7 @@ class AcpClient(
         try {
             busy = true
             emitState()
-            return s.prompt(text, images)
+            return s.prompt(text, images, canSend = canSend)
         } finally {
             busy = false
             turnLock.unlock()

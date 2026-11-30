@@ -29,6 +29,9 @@ data class ServerNotification(val method: String, val params: JsonElement)
 class JsonRpcException(val code: Int, override val message: String, val data: JsonElement?) :
     RuntimeException("$message (code=$code)")
 
+/** 请求在写线之前被取消；调用方不应把它当成 agent 执行失败。 */
+internal class JsonRpcSendCancelledException : Exception("请求发送前已取消")
+
 /**
  * **通用 JSON-RPC 管路** —— 也不认识任何具体协议。
  *
@@ -59,6 +62,12 @@ class JsonRpcPeer(
 
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
     private val nextId = AtomicLong(1)
+    /**
+     * 写线串行锁：**只**用来保护 transport.writer 不被并发写（BufferedWriter 非线程安全）。
+     * 与调用方的 turnGate 分开——turnGate 只管"这一轮能不能发"，绝不能跨 I/O 持有，
+     * 否则管道满时 cancelTurn 拿不到 turnGate，"停止"就卡死。
+     */
+    private val writeGate = Any()
 
     private val _notifications = MutableSharedFlow<ServerNotification>(extraBufferCapacity = 512)
 
@@ -159,24 +168,44 @@ class JsonRpcPeer(
      * 超时**必须有**：Client客户端卡住（或根本不认这个方法）时不能让调用方无限等 ——
      * Server服务端里那种"看起来在跑其实早挂了"的状态最难查。
      */
-    suspend fun request(method: String, params: JsonElement, timeoutMs: Long = 30_000): JsonElement {
+    suspend fun request(
+        method: String,
+        params: JsonElement,
+        timeoutMs: Long = 30_000,
+        sendGate: Any? = null,
+        canSend: () -> Boolean = { true },
+    ): JsonElement {
         val id = JsonPrimitive(nextId.getAndIncrement())
         val deferred = CompletableDeferred<JsonElement>()
-        pending[idKey(id)] = deferred
+        // 门闩内只做「校验 + 登记 pending」，**不 Holding 锁做 I/O**：
+        // transport.send 可能阻塞（管道满），而 cancelTurn 与它共用 turnGate——
+        // 把 send 放进锁里，用户点"停止"会一直拿不到锁，直到外层超时。
+        val accepted = synchronized(sendGate ?: this) {
+            if (!canSend()) return@synchronized false
+            pending[idKey(id)] = deferred
+            true
+        }
+        if (!accepted) throw JsonRpcSendCancelledException()
 
         // ⚠️ **收发各留一行** ✓✓（2026-09-27 加 ✓）：真机上出现过"进程活着、请求发出去了、
         // Client客户端就是不回" ✗ —— 没有这两行时，根本分不清是**没写出去** ✓、
         // **读循环没在跑** ✓、还是**Client客户端真没回** ✓（那就要靠它自己的 stderr 了 ✓）。
         println("[agent] -> $method (id=$id)")
-
-        transport.send(
-            buildJsonObject {
-                put("jsonrpc", "2.0")
-                put("id", id)
-                put("method", method)
-                put("params", params)
-            },
-        )
+        runCatching {
+            synchronized(writeGate) {
+                transport.send(
+                    buildJsonObject {
+                        put("jsonrpc", "2.0")
+                        put("id", id)
+                        put("method", method)
+                        put("params", params)
+                    },
+                )
+            }
+        }.onFailure {
+            pending.remove(idKey(id))
+            throw it
+        }
 
         return try {
             val reply = withTimeout(timeoutMs) { deferred.await() }
@@ -191,13 +220,15 @@ class JsonRpcPeer(
 
     /** 发一条通知（不需要响应）。 */
     fun notify(method: String, params: JsonElement) {
-        transport.send(
-            buildJsonObject {
-                put("jsonrpc", "2.0")
-                put("method", method)
-                put("params", params)
-            },
-        )
+        synchronized(writeGate) {
+            transport.send(
+                buildJsonObject {
+                    put("jsonrpc", "2.0")
+                    put("method", method)
+                    put("params", params)
+                },
+            )
+        }
     }
 
     override fun close() {
