@@ -394,6 +394,16 @@ git tag v0.2.x && git push origin v0.2.x
 
 发布走 CI 不需要这一步 ✓；**只有"在本机打一份要公证的 dmg"才需要** ✓。
 前提：Developer ID 证书已在钥匙串 ✓（否则公证必被拒 ✗），并已拿到 App 专用密码 ✓。
+
+**先查再建，别重问密码** ✓：profile 一旦建好就长期有效，`bootstrap` 脚本每次先用
+`history --keychain-profile` 探它；能拉到历史就**直接复用** ✓，只有报
+`No Keychain password item found` 才走创建 ✓。所以"又提示输 App 专用密码"通常说明
+profile 没建成功或名字换了，不是每次都要输 ✓。
+
+**App 专用密码是什么 / 哪来**（用户最容易卡住的点）：它是苹果为"登录 apple.com 的应用"
+单独生成的 16 位密码（`xxxx-xxxx-xxxx-xxxx`）✓，**不是** Apple ID 登录密码 ✗，
+也**不能自己编** ✗。生成：`https://account.apple.com` → 登录 →「登录与安全」→
+「App 专用密码」→ `+`，标签随便填 ✓。前提账号已开两步验证，否则看不到入口 ✓。
 密码**不要写进命令行** ✗（`ps` 里能看到 ✓），用 `read -s` 从标准输入读 ✓：
 
 ```bash

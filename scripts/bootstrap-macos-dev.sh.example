@@ -50,17 +50,56 @@ import_p12() {
     [ -n "$(dev_id)" ]
 }
 
+# App 专用密码是苹果为每个应用单独生成的一次性凭据，**不是** Apple ID 登录密码，
+# 也不是自己随便设的字符串。只在钥匙串 profile 不存在时才问；问之前先把来源讲清楚。
+prompt_app_password() {
+    log '── App 专用密码是什么 ──────────────────────────────'
+    log '它是苹果为「登录.apple.com 的应用」单独生成的 16 位密码（xxxx-xxxx-xxxx-xxxx），'
+    log '不是你的 Apple ID 登录密码，也不能自己编 —— 必须在苹果网站生成一次。'
+    log '生成步骤：'
+    log '  1. 浏览器打开 https://account.apple.com → 登录你的 Apple ID'
+    log '  2. 「登录与安全」→「App 专用密码」→ 点 + （或"生成密码"）'
+    log '  3. 标签随便填（如 AirControl 公证），得到 16 位带横杠的密码'
+    log '  4. 复制它，粘贴到下面（输入时不显示，属正常）'
+    log '前提：账号已开两步验证；没开的话上面第 2 步看不到入口。'
+    log '──────────────────────────────────────────────────'
+    read -rsp 'App 专用密码（粘贴，输入不回显）: ' NOTARY_PW; echo
+}
+
 create_profile() {
     [ -x "${NT}" ] || die "找不到 notarytool：${NT}（装 Xcode 后再跑）"
     case "${APPLE_ID}" in __*|"") read -rp 'Apple ID: ' APPLE_ID ;; esac
     case "${TEAM_ID}" in __*|"") read -rp 'Team ID: ' TEAM_ID ;; esac
     [ -n "${APPLE_ID}" ] && [ -n "${TEAM_ID}" ] || die 'Apple ID / Team ID 不能为空'
-    read -rsp 'App 专用密码（xxxx-xxxx-xxxx-xxxx）: ' NOTARY_PW; echo
+    prompt_app_password
     "${NT}" store-credentials "${NOTARY_PROFILE}" \
         --apple-id "${APPLE_ID}" --team-id "${TEAM_ID}" --password "${NOTARY_PW}" \
         --keychain "${KEYCHAIN}"
     unset NOTARY_PW
     verify_profile
+}
+
+# 已有可用 profile 就直接复用，别每次重建、重问密码。
+# 只有 profile 不存在时才 create_profile；协议 403 等真错误交给 verify_profile 报。
+ensure_profile() {
+    local out rc=0
+    out="$("${NT}" history --keychain-profile "${NOTARY_PROFILE}" 2>&1)" || rc=$?
+    case "${out}" in
+        *"No Keychain password item found"*)
+            create_profile
+            return
+            ;;
+    esac
+    if printf '%s' "${out}" | grep -qiE 'agreement.*(missing|expired)|403.*agreement'; then
+        printf '%s\n' "${out}" | head -3
+        die 'Apple 开发者协议未签或已过期。去 https://developer.apple.com/account 接受后重跑。'
+    fi
+    if [ "${rc}" -ne 0 ]; then
+        printf '%s\n' "${out}" | head -3
+        die "验 profile 失败（退出码 ${rc}）。"
+    fi
+    log "== 复用已有公证 profile ${NOTARY_PROFILE}（不重问密码）=="
+    printf '%s\n' "${out}" | awk 'NR<=6'
 }
 
 # 验 profile 必须看【真正的退出码 + 报文中是否有协议关键字】。
@@ -152,7 +191,7 @@ case "${mode}" in
             ID="$(dev_id)"
         fi
         log "签名身份：${ID}"
-        create_profile
+        ensure_profile
         repack notary
         verify notary
         install_prompt
