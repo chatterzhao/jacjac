@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+#
+# macOS 开发环境「一次引导」模板（**入仓的是这份**，生成脚本不进 git）
+#
+# 用法（AI/用户按本机填掉下面的 `__XXX__` 占位符后）：
+#   cp scripts/bootstrap-macos-dev.sh.example scripts/bootstrap-macos-dev.sh
+#   填好占位符 → chmod +x → bash scripts/bootstrap-macos-dev.sh
+# 之后**一条命令**自动分支：有开发者账号 → 签名 + 公证 + 装订；没有 → 本地可打开的包。
+#
+# 安全硬规矩：App 专用密码、p12 口令**只能 read -s 从终端读**，绝不写进本文件、
+# 绝不进 git、绝不出现在命令行参数里（ps 能看到）。
+# 非秘密的 Apple ID / Team ID / 版本号才允许填在这里。
+#
+set -euo pipefail
+
+# ── 由 AI/用户按本机填值（非秘密）────────────────────────────────────────────
+APPLE_ID="__APPLE_ID__"            # 例：name@example.com；不知道就留 __APPLE_ID__，运行时问
+TEAM_ID="__TEAM_ID__"              # 例：N2566Z4264；证书名括号里那串
+NOTARY_PROFILE="__NOTARY_PROFILE__" # 例：AirControlNotary；钥匙串 profile 名，可自定义
+P12_PATH="__P12_PATH__"            # 可选：Developer ID 的 .p12 路径；没有就留 __P12_PATH__
+VERSION="__VERSION__"              # 例：0.2.10；要打的产品版本
+# ────────────────────────────────────────────────────────────────────────────
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "${REPO_ROOT}" || exit 2
+
+NT="/Applications/Xcode.app/Contents/Developer/usr/bin/notarytool"
+STAPLER="/Applications/Xcode.app/Contents/Developer/usr/bin/stapler"
+KEYCHAIN="${HOME}/Library/Keychains/login.keychain-db"
+
+log()  { printf '%s\n' "$*"; }
+die()  { printf '❌ %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "缺少命令：$1"; }
+
+dev_id() {
+    security find-identity -v -p codesigning 2>/dev/null \
+        | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' \
+        | awk 'NR==1' || true
+}
+
+import_p12() {
+    case "${P12_PATH}" in __*|"") return 1 ;; esac
+    [ -f "${P12_PATH}" ] || return 1
+    read -rsp 'p12 口令: ' P12_PW; echo
+    local rc=0
+    security import "${P12_PATH}" -k "${KEYCHAIN}" -P "${P12_PW}" \
+        -T /usr/bin/codesign >/dev/null 2>&1 || rc=$?
+    unset P12_PW
+    [ "${rc}" -eq 0 ] || return 1
+    [ -n "$(dev_id)" ]
+}
+
+create_profile() {
+    [ -x "${NT}" ] || die "找不到 notarytool：${NT}（装 Xcode 后再跑）"
+    case "${APPLE_ID}" in __*|"") read -rp 'Apple ID: ' APPLE_ID ;; esac
+    case "${TEAM_ID}" in __*|"") read -rp 'Team ID: ' TEAM_ID ;; esac
+    [ -n "${APPLE_ID}" ] && [ -n "${TEAM_ID}" ] || die 'Apple ID / Team ID 不能为空'
+    read -rsp 'App 专用密码（xxxx-xxxx-xxxx-xxxx）: ' NOTARY_PW; echo
+    "${NT}" store-credentials "${NOTARY_PROFILE}" \
+        --apple-id "${APPLE_ID}" --team-id "${TEAM_ID}" --password "${NOTARY_PW}" \
+        --keychain "${KEYCHAIN}"
+    unset NOTARY_PW
+    log '== 验 profile：能拉到历史才算通 =='
+    "${NT}" history --keychain-profile "${NOTARY_PROFILE}" | awk 'NR<=10'
+}
+
+repack() {
+    export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
+    log '== 构建 daemon（installDist，打包脚本的前置）=='
+    ./gradlew :daemon:installDist --console=plain
+    if [ "$1" = notary ]; then
+        export AIRCONTROL_NOTARY_PROFILE="${NOTARY_PROFILE}"
+    else
+        unset AIRCONTROL_NOTARY_PROFILE
+    fi
+    bash scripts/pack-daemon-jpackage.sh "${VERSION}" --type dmg
+    bash scripts/pack-daemon-jpackage.sh "${VERSION}" --type dmg --out build/release
+    bash scripts/check-artifacts-fresh.sh
+}
+
+verify() {
+    for d in build/release-jpackage/*.dmg build/release/*.dmg; do
+        [ -f "${d}" ] || die "产物不存在：${d}"
+        codesign --verify --strict "${d}"
+        if [ "$1" = notary ]; then
+            [ -x "${STAPLER}" ] || die "找不到 stapler：${STAPLER}"
+            "${STAPLER}" validate "${d}"
+        fi
+        log "OK  ${d}"
+    done
+}
+
+install_prompt() {
+    read -rp '安装到 /Applications 吗 [y/N]: ' ans
+    case "${ans}" in
+        y|Y|yes|YES)
+            DMG="build/release/AirControl-Server-macOS-Apple-Silicon-v${VERSION}.dmg"
+            [ -f "${DMG}" ] || die "找不到 dmg：${DMG}"
+            MNT="$(hdiutil attach -nobrowse -noautoopen "${DMG}" \
+                | awk -F'\t' '/Volumes/{print $NF; exit}')"
+            [ -n "${MNT}" ] || die '挂载 dmg 失败'
+            cp -R "${MNT}/AirControl.app" /Applications/
+            hdiutil detach "${MNT}" >/dev/null
+            log "已安装。菜单里的 AirControl 就是这一份。"
+            log "本地未公证包被拦时：右键 → 打开；或 xattr -dr com.apple.quarantine /Applications/AirControl.app"
+            ;;
+    esac
+}
+
+[ "$(uname -s)" = "Darwin" ] || die '这个脚本只管 macOS；其它平台用各自的打包脚本。'
+need security
+need codesign
+case "${VERSION}" in __*|"") die 'VERSION 还没填：先按 example 生成并填好本机值。' ;; esac
+
+mode="${1:-}"
+if [ -z "${mode}" ]; then
+    log '1) 有苹果开发者账号：签名 + 公证 + 装订（双击即开）'
+    log '2) 没有账号 / 不办账号：本地包，右键打开即可'
+    read -rp '选择 [1/2，默认 1]: ' mode
+    [ -z "${mode}" ] && mode=1
+fi
+
+case "${mode}" in
+    1|with-account|account)
+        ID="$(dev_id)"
+        if [ -z "${ID}" ]; then
+            log '没找到 Developer ID Application 证书。'
+            if ! import_p12; then
+                log '去 https://developer.apple.com/account/resources/certificates/list'
+                log '下载 Developer ID Application 证书（.p12），导入登录钥匙串后回来。'
+                read -rp '导入完按回车继续（Ctrl-C 退出）: '
+                ID="$(dev_id)"
+                [ -n "${ID}" ] || die '还是没有 Developer ID Application 证书。'
+            fi
+            ID="$(dev_id)"
+        fi
+        log "签名身份：${ID}"
+        create_profile
+        repack notary
+        verify notary
+        install_prompt
+        ;;
+    2|no-account|local)
+        log '没有开发者账号 ⇒ 不可能公证（这是 Apple 的规定，不是脚本缺东西）。'
+        log '本地验证用自签名/ad-hoc 包：右键打开即可，不影响开发与功能验证。'
+        log '将来要公开分发：https://developer.apple.com/programs/'
+        repack local
+        verify local
+        install_prompt
+        ;;
+    *)
+        die "不认识的模式：${mode}（可用 1 / 2 / with-account / no-account）"
+        ;;
+esac
+
+log '完成。'

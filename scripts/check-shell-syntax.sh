@@ -16,7 +16,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
-FILES=(scripts/*.sh)
+# ⚠️ `.sh.example` 也是会被人复制去执行的模板 ⇒ 同样过 bash -n ✓
+FILES=(scripts/*.sh scripts/*.sh.example)
 count=${#FILES[@]}
 fail=0
 # Windows 上串行启动 84 个 bash 要几分钟；并行仍逐个独立解析，不合并文件语义。

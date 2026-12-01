@@ -45,7 +45,8 @@ cd "$ROOT" || exit 2
 
 FAIL=0
 FILES=()
-while IFS= read -r f; do FILES+=("$f"); done < <(find scripts -maxdepth 1 -name "*.sh" 2>/dev/null | sort)
+# `.sh.example` 是会被复制去执行的模板 ⇒ 和真脚本同一套危险写法检查 ✓
+while IFS= read -r f; do FILES+=("$f"); done < <(find scripts -maxdepth 1 \( -name "*.sh" -o -name "*.sh.example" \) 2>/dev/null | sort)
 
 # ── ① 管道末尾挂 head（且脚本用了 pipefail）
 echo "── ① 管道末尾挂 \`head\` ＋ pipefail ✗ ────────────"

@@ -818,6 +818,7 @@ mkdir -p /tmp/fake/src && echo 'fun main(){}' > /tmp/fake/src/Leak.kt
 | [device-debugging.md](device-debugging.md) | 真机无数据线连接（Tailscale / 无线 adb） |
 | [security.md](security.md) | ADR-9：配对/授权/加密——**版本兼容与它无关，别混** |
 | [deployment.md](deployment.md) | 本地编译、容器化、模拟器 |
+| [macos-dev-bootstrap.md](macos-dev-bootstrap.md) | **一条命令引导 macOS 签名/公证**：有账号与没账号两条路、模板入仓/生成脚本忽略的模式 |
 | [references.md](references.md) | 参考项目精读（含三个平台成本的校准） |
 
 ---

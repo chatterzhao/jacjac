@@ -89,3 +89,10 @@ vendor/psmux/*/*.tar.gz
 #   `.gitignore` 一宽，**真该提交的新文件会被静默吞掉** ✗✓（比多几条 `??` 糟得多 ✓）。
 *.wxs
 *.log
+
+# ⚠️ 本机 macOS 开发引导脚本：**模板入仓，填充后的脚本不进 git** ✓✓
+# `scripts/bootstrap-macos-dev.sh.example` 是模板（跟踪 ✓）；
+# AI/用户按本机值填好占位符后生成 `scripts/bootstrap-macos-dev.sh`（忽略 ✗）。
+# 理由：里面可能有 Apple ID / Team ID / 路径等机器相关信息；更关键的是
+# 「每个人各自生成一份」才不会把某台机器的凭据/路径混进仓库 ✓。
+scripts/bootstrap-macos-dev.sh

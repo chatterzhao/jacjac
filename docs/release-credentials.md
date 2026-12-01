@@ -388,6 +388,10 @@ git tag v0.2.x && git push origin v0.2.x
 
 ## 9. 本机公证 profile（本地产物用，怎么建）
 
+> **一条命令的引导入口**：[macos-dev-bootstrap.md](macos-dev-bootstrap.md) ＋
+> `scripts/bootstrap-macos-dev.sh.example`。它会自动判断有没有开发者账号/证书，
+> 把本节的手工步骤串成一条命令；**本节保留逐条原理**，改脚本前先读这里。
+
 发布走 CI 不需要这一步 ✓；**只有"在本机打一份要公证的 dmg"才需要** ✓。
 前提：Developer ID 证书已在钥匙串 ✓（否则公证必被拒 ✗），并已拿到 App 专用密码 ✓。
 密码**不要写进命令行** ✗（`ps` 里能看到 ✓），用 `read -s` 从标准输入读 ✓：

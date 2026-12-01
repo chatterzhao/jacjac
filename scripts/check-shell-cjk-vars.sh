@@ -24,7 +24,8 @@ import pathlib, re, sys
 # 只看 scripts/ 下的 shell 脚本；跳过本文件自己（下面那行注释里就有反例）
 pat = re.compile(r'\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7F])')
 bad = []
-for f in sorted(pathlib.Path('scripts').glob('*.sh')):
+files = sorted(pathlib.Path('scripts').glob('*.sh')) + sorted(pathlib.Path('scripts').glob('*.sh.example'))
+for f in files:
     if f.name == 'check-shell-cjk-vars.sh':
         continue
     for i, line in enumerate(f.read_text(errors='replace').splitlines(), 1):
