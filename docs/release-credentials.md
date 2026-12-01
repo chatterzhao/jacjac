@@ -5,6 +5,11 @@
 >
 > 写作时间：2026-10-01／02（用户苹果开发者账号审核通过那天 ✓）。
 > 当时完成到：**证书已建 ✓ ／ 5 个 secret 已配 ✓ ／ iOS 的 ipa 已打通 ✓ ／ 差最后一个专用密码 ✗**。
+>
+> **2026-11-30 现状更新** ✓：`MACOS_NOTARY_PASSWORD` 已于 10-02 补齐 ⇒ **六个 secret 全齐** ✓；
+> `security find-identity -v -p codesigning` 能看到 `Developer ID Application: quan zhao (N2566Z4264)` ✓；
+> `release.yml` 的签名＋公证链路已接好 ✓。**本机仍没有 notary profile** ✓
+> ——GitHub secret 只写不可读 ✗，钥匙串里也没有现成 profile ✗ ⇒ 本地打包默认不公证 ✓（见 §9）。
 
 ---
 
@@ -44,7 +49,7 @@ iOS   那条路：Apple Distribution 证书 → xcodebuild archive → exportArc
 | `MACOS_CERTIFICATE_PWD` | 导 p12 时设的那个口令 | 任意字符串 | 你（导出时设） | 当时用了**临时口令** ⚠️（**值不在本文档里** ✗，见 §5 待办） |
 | `MACOS_KEYCHAIN_PWD` | CI 上建**临时钥匙串**用的口令 | 随便一串随机 | 生成者无所谓 | 脚本里现生成的 28 位随机 |
 | `MACOS_NOTARY_APPLE_ID` | 你的 Apple ID | 邮箱 | 固定 | 就是账号那个邮箱（**不在本文档里** ✗） |
-| `MACOS_NOTARY_PASSWORD` | **App 专用密码**（不是账号密码 ✗） | `xxxx-xxxx-xxxx-xxxx`（16 位带横杠） | **只能你去苹果生成** | ⚠️ **当时还没配 —— 见 §6** |
+| `MACOS_NOTARY_PASSWORD` | **App 专用密码**（不是账号密码 ✗） | `xxxx-xxxx-xxxx-xxxx`（16 位带横杠） | **只能你去苹果生成** | ✅ **10-02 已补配**（只确认存在 ✗，值不可读 ✓；见 §6） |
 | `MACOS_NOTARY_TEAM_ID` | Team ID | 10 位大写字母数字 | 固定 | **`N2566Z4264`**（★ 这个不是秘密 ✓，见下方说明 ✓） |
 
 ⚠️ **这六个是「要么齐、要么照旧」** ✓：CI 那一步是**纯增量** ✓ ——
@@ -324,17 +329,23 @@ git tag v0.2.x && git push origin v0.2.x
 
 ---
 
-## 6. 卡在哪（当时的真实状态）
+## 6. 卡在哪（现状，2026-11-30）
 
-**一件事，两条路都等它** ✓：
+**发布链路已经不卡了** ✓：`MACOS_NOTARY_PASSWORD` 已补齐 ✓，六个 secret 全在 ✓，
+`release.yml` 打 tag 时会自己建临时钥匙串、存 `AirControlCI` profile、签名＋公证＋staple ✓。
 
-```
-App 专用密码（MACOS_NOTARY_PASSWORD）
-  · macOS 的【公证】要它 ✓
-  · iOS 的【上传】也要它 ✓
-  ⇒ 去 https://account.apple.com → 登录 →「登录与安全」→「App 专用密码」→ +
-  ⇒ 拿到 xxxx-xxxx-xxxx-xxxx（16 位 ✓），配进 secret（命令见 §4 ⑤）
-```
+**本地打包仍然只验不公证** ✓，原因不是账号、也不是证书，而是**本机钥匙串里没有 notary profile** ✗：
+
+| 东西 | 在哪 | 本机能不能直接读到 |
+|---|---|---|
+| Developer ID 证书 | 登录钥匙串 ✓（`find-identity` 可见） | 能 ✓ |
+| Apple ID / 专用密码 / Team ID | **GitHub Actions secret** ✓（只写不可读 ✗） | 不能 ✗ |
+| notary profile | 还没在本机建 ✗ | 不能 ✗ |
+
+⇒ 要给**本地产物**公证，只能由持有专用密码的人在本机建一次 profile（§9）；
+机器里"有开发者账号"只解决了证书那一半 ✗，专用密码是另一半 ✓。
+⚠️ 生成 App 专用密码属于**账号安全设置的变更**，不应由 AI 代操作 ✓ —— 需要本人去
+`https://account.apple.com` →「登录与安全」→「App 专用密码」→ `+` 生成一次 ✓。
 
 ---
 
@@ -364,13 +375,46 @@ App 专用密码（MACOS_NOTARY_PASSWORD）
 | 付费团队在 Xcode 里可见 | **已实测** ✓ | 团队详情显示 `quan zhao ／ Developer Team`（不是 Personal Team） |
 | Developer ID 证书可用 | **已实测** ✓ | `find-identity -v -p codesigning` 列出它 |
 | p12 能导进别的钥匙串 | **已实测** ✓ | 临时钥匙串 `4 identities imported` ＋ 列出有效身份 |
-| 5 个 secret 已配 | **已实测** ✓ | `gh secret list` 列出 5 行 |
+| 6 个 secret 已配（2026-11-30 复核） | **已实测** ✓ | `gh secret list` 列出 `MACOS_NOTARY_PASSWORD` 等 6 行；⚠️ 值不可读 ✗，只确认"存在" |
 | iOS 归档能出 | **已实测** ✓ | `build/release-ios/iosApp.xcarchive`，来源 `main @ f018e141` |
 | iOS ipa 能出且签名对 | **已实测** ✓ | ipa 里 `Authority=Apple Distribution: quan zhao (N2566Z4264)`、`get-task-allow=false` |
 | macOS CI 的【签名】那段 | **已实测** ✓ | 本机照 CI 原样走：建钥匙串 ✓ 导入 p12 ✓ partition-list ✓ 挑身份 ✓ **真签出一个 `Authority=Developer ID Application: quan zhao (N2566Z4264)`** ✓ |
-| macOS CI 的【公证】那段 | **当前不可用** ✗ | 差 `MACOS_NOTARY_PASSWORD`（签名那段已证通 ✓，公证只差这个凭据 ✓） |
-| iOS 上传 App Store | **没验过** ✗ | 差专用密码 ＋（可能）app 记录 |
+| macOS CI 的【公证】那段 | **凭据齐、未在本轮真跑** ✓/⚠️ | 六个 secret 全在 ✓、`release.yml` 已接 `store-credentials`＋`stapler` ✓；本轮没打 tag，所以没实测 `Accepted` ✗ |
+| 本机 notary profile | **未建** ✗ | 钥匙串里查不到 `notary` 项；GitHub secret 只写不可读 ⇒ 本地打包默认不公证 ✓ |
+| iOS 上传 App Store | **没验过** ✗ | 专用密码已配 ✓，但本轮没上传；app 记录已在 ✓ |
 | App Store Connect app 记录 | **已实测** ✓ | 页面列出 `AirControl ／ iOS 1.0 准备提交`，套装 ID 是 `com.aircontrol.client.ios.zhaoyu` ✓ |
+
+---
+
+## 9. 本机公证 profile（本地产物用，怎么建）
+
+发布走 CI 不需要这一步 ✓；**只有"在本机打一份要公证的 dmg"才需要** ✓。
+前提：Developer ID 证书已在钥匙串 ✓（否则公证必被拒 ✗），并已拿到 App 专用密码 ✓。
+密码**不要写进命令行** ✗（`ps` 里能看到 ✓），用 `read -s` 从标准输入读 ✓：
+
+```bash
+# ① Apple ID 与专用密码只在内存里，不落盘、不回显
+read -rp 'Apple ID: ' NOTARY_ID
+read -rsp 'App 专用密码（xxxx-xxxx-xxxx-xxxx）: ' NOTARY_PW; echo
+
+# ② 存成钥匙串 profile（Team ID 不是秘密，可明文）
+xcrun notarytool store-credentials AirControlNotary \
+  --apple-id "$NOTARY_ID" --team-id N2566Z4264 --password "$NOTARY_PW"
+unset NOTARY_ID NOTARY_PW
+
+# ③ 验 profile 真能用：能拉到历史记录才算通（别只看 store 命令的退出码）
+xcrun notarytool history --keychain-profile AirControlNotary | head -10
+
+# ④ 本地打包带上它；脚本会 submit --wait、读 status、staple 并 validate
+AIRCONTROL_NOTARY_PROFILE=AirControlNotary \
+  bash scripts/pack-daemon-jpackage.sh 0.2.10 --type dmg
+```
+
+⚠️ 三道判据（脚本注释里也写了 ✓）：`submit` 输出里必须是 **`status: Accepted`** ✓
+（`notarytool` 在 `Invalid` 时照样返回 0 ✗，只看退出码会假绿 ✗）；`stapler validate` 通过 ✓；
+在一台没装过的机器上双击能开 ✓。
+⚠️ 若 `xcrun notarytool` 找不到：本机 `xcode-select -p` 指着 CommandLineTools ✗，
+用 `/Applications/Xcode.app/Contents/Developer/usr/bin/notarytool` 绝对路径即可 ✓。
 
 ---
 

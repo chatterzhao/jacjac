@@ -865,11 +865,15 @@ fi
 #   但**必须把"这一份没公证"说清楚** ✗✓（**不许静默** ✗：一份没公证的 dmg 发出去，
 #   用户看到的是"已损坏" ✓，而发版的人以为一切正常 ✗ —— 这正是本仓最忌讳的那类 ✓）。
 #
-# ⚠️ **待实测** ✗（如实记 ✓）：这一段**还没在真凭据下跑过一次** ✓ ——
-#   本机现在**没有 Developer ID 证书、也没有 notarytool 凭据** ✓
-#   （钥匙串里只有一张 Personal Team 的 `Apple Development`，而且**没有配对私钥** ✗，
-#   `security find-identity -v` 报 **0 个有效身份** ✓）。
-#   拿到凭据后必须实测三件 ✓：① `submit` 返回 **Accepted** ✓；
+# ⚠️ **本地公证尚未实测** ✗（如实记 ✓）：2026-11-30 复核 ——
+#   本机**已有** `Developer ID Application: quan zhao (N2566Z4264)` 证书 ✓
+#   （`security find-identity -v -p codesigning` 可见 ✓），
+#   CI 的六个 secret 也齐了 ✓；但**本机钥匙串里没有 notary profile** ✗
+#   （GitHub secret 只写不可读 ✗，不能拿来在本机建 profile ✗）
+#   ⇒ 本地打包默认跳过公证 ✓。要在本机验，按 `docs/release-credentials.md` §9
+#   由持有人用 App 专用密码建一次 profile ✓。
+#   真跑起来后必须实测三件 ✓：① `submit` 输出里 **`status: Accepted`** ✓
+#   （`notarytool` 在 Invalid 时照样返回 0 ✗，只看退出码会假绿 ✗）；
 #   ② `stapler staple` ＋ `stapler validate` 成功 ✓；
 #   ③ **在一台没装过它的机器上双击能开** ✓✓（这才是公证真正要买到的东西 ✓）。
 NOTARY_PROFILE="${AIRCONTROL_NOTARY_PROFILE:-}"

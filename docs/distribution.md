@@ -559,8 +559,11 @@ xattr -d com.apple.quarantine /Applications/AirControl.app
   验不过就让打包失败 ✓（一个"已损坏"的包不该被发出去 ✓）。**0.1.68 之后的版本**带上这个修复 ✓。
 - **0.1.68 临时自救**：办法一/办法二**照样有效** ✓（隔离属性去掉之后就能开 ✓）。
 
-> 想彻底不再出现这一拦，需要 **Apple 开发者账号做签名 + 公证**（每年 99 美元）✗ ——
-> 目前没有，所以走上面这两条 ✓。这条不是技术问题，是账号问题 ✓。
+> 想彻底不再出现这一拦，需要 **Apple 开发者账号做签名 + 公证** ✓ ——
+> **本仓已配好**（付费团队 `N2566Z4264`、Developer ID 证书、六个 GitHub secret 都在 ✓）。
+> 发布链路：`release.yml` 在打 tag 时用 secret 建临时钥匙串、存公证 profile、签名＋公证＋staple ✓；
+> **本地打包默认不公证**（本机没有 notary profile），所以本地产物仍会拦第一次打开 ✓ ——
+> 要给本地包公证，按 [`release-credentials.md` §9](release-credentials.md) 在本机建一次 profile ✓。
 
 ## 3. 发布令牌（必读）
 
