@@ -20,7 +20,6 @@ package dev.aircontrol.app.page
 //
 // ⚠️ 判据是【截图】✗ 不是「编译过」✓ —— 重构要能说出「界面一个字不变」✓。
 
-import com.tencent.kuikly.core.base.Color
 import com.tencent.kuikly.core.base.ViewContainer
 import com.tencent.kuikly.core.directives.vif
 import com.tencent.kuikly.core.views.Scroller
@@ -194,7 +193,9 @@ internal fun ViewContainer<*, *>.approvalBar(ctx: ConsoleCtx) {
                             if (forever) "（永久授权）" else "",
                     )
                     fontSize(13f)
-                    color(Color(0xFFFFC107))
+                    // 审批是「需要注意」而不是「出错了」——用 onWarning（琥珀浅色），
+                    // 和警告条同一族；原来手挑的 #FFC107 是第三种黄，和谁都不一致。
+                    color(Ds.Color2.onWarning)
                 }
             }
             Scroller {

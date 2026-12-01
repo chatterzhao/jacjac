@@ -37,7 +37,10 @@ internal fun ViewContainer<*, *>.labeledField(
     onTap: () -> Unit = {},
     onChange: (String) -> Unit,
 ) {
-    Text { attr { text(title); fontSize(13f); color(Color(0xFFCFD8DC)); marginTop(12f) } }
+    // 字段标题用次要文字 token：原来 #CFD8DC 是手挑的一个"不算亮也不算暗"的灰，
+    // 和 hint 行的 textFaint、输入内容的 text 都不成体系。改成 textDim 后，
+    // 标题 / 说明 / 内容正好是 textDim / textFaint / text 三级，层级清楚。
+    Text { attr { text(title); fontSize(Ds.Type.body); color(Ds.Color2.textDim); marginTop(12f) } }
     Text {
         attr {
             text(hint)

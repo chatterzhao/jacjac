@@ -130,7 +130,7 @@ internal fun ViewContainer<*, *>.connectedDeviceRow(device: DeviceSession, ctx: 
                     )
                     fontSize(12f)
                     color(
-                        if (device.state == SessionState.READY) Color(0xFFB7E1C0) else Ds.Color2.textDim,
+                        if (device.state == SessionState.READY) Ds.Color2.success else Ds.Color2.textDim,
                     )
                 }
             }

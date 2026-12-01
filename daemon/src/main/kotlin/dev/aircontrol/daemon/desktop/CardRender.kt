@@ -48,7 +48,13 @@ import javax.swing.WindowConstants
         }
         val text = ConnectCardFile.read(home.resolve(ConnectCardFile.FILE_NAME).toFile())
         if (text == null) {
-            cardPanel.add(JLabel("（还没有连接卡 —— 服务启动后会写一份到 ${ConnectCardFile.FILE_NAME}）"))
+            // 内部文件名不是给用户的操作指引 —— 他看到也不知道去哪找，
+            // 只要知道"刚启动，稍等一下就会出来"就够了。
+            cardPanel.add(JLabel("（连接码准备中 —— 刚启动稍等一下，这里会自动出现）").apply {
+                font = font.deriveFont(12f)
+                foreground = Color.GRAY
+                alignmentX = java.awt.Component.LEFT_ALIGNMENT
+            })
             cardPanel.revalidate(); cardPanel.repaint(); return
         }
         val card = ConnectCardFile.parse(text)
@@ -218,7 +224,7 @@ import javax.swing.WindowConstants
                 qrPage.add(JLabel("（二维码画不出来 —— 去「连接串」页复制）").apply { foreground = Color.GRAY })
             }
         } else {
-            qrPage.add(JLabel("（还没拿到连接串 —— Server服务端写卡片时会给）").apply { foreground = Color.GRAY })
+            qrPage.add(JLabel("（连接串准备中 —— 服务起来后这里会自动出现）").apply { foreground = Color.GRAY })
         }
 
         // 页三：连接串 ✓（给"扫不动 / 想贴进聊天工具"的人 ✓）

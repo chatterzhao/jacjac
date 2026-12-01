@@ -62,8 +62,10 @@ internal fun ViewContainer<*, *>.aliasPanel(device: DeviceSession, ctx: ConsoleC
         vif({ ctx.aiProfiles.isEmpty() }) {
             Text {
                 attr {
-                    text("这台设备上还没有配好的档案。\n在 Server服务端用 `daemon setup` 添加。")
-                    fontSize(10.5f)
+                    // 用户手机上执行不了命令行，别把内部命令当操作指引给他。
+                    // 说清"去哪做、做完后这里会出现"就够了。
+                    text("这台电脑上还没配 AI 档案。\n在电脑端配好后，这里会自动出现。")
+                    fontSize(Ds.Type.caption)
                     color(Ds.Color2.textFaint)
                     // 间距由外层容器的 padding 出（Text 的 attr 没有 padding）
                 }

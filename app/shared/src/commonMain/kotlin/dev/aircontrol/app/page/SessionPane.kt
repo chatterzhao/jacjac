@@ -359,7 +359,9 @@ internal fun ViewContainer<*, *>.sessionRow(session: SessionInfo, ctx: ConsoleCt
                 attr {
                     text("重新打开")
                     fontSize(11f)
-                    color(Color(0xFF7FB3FF))
+                    // 链接色走 token：原来这里手挑了一个更浅的蓝，和别处的「重新打开」
+                    // 不是一个颜色 —— 同一个东西两种蓝，看着就是拼出来的。
+                    color(Ds.Color2.link)
                     marginLeft(8f)
                 }
             }

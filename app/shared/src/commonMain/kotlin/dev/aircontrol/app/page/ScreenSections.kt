@@ -13,7 +13,6 @@ import dev.aircontrol.app.notify.NotifyModule
 import dev.aircontrol.app.notify.notificationModule
 import com.tencent.kuikly.core.base.Border
 import com.tencent.kuikly.core.base.BorderStyle
-import com.tencent.kuikly.core.base.Color
 import com.tencent.kuikly.core.base.ViewBuilder
 import com.tencent.kuikly.core.base.ViewContainer
 import com.tencent.kuikly.core.base.ViewRef
@@ -155,7 +154,7 @@ internal fun ViewContainer<*, *>.shotFullscreenSection(ctx: ConsoleCtx) {
                     borderRadius(6f)
                     backgroundColor(Ds.Color2.neutralActionPressed)
                 }
-                Text { attr { text("关闭"); fontSize(13f); color(Color(0xFFFFFFFF)) } }
+                Text { attr { text("关闭"); fontSize(13f); color(Ds.Color2.text) } }
                 event { click { ctx.shotFullscreen = false } }
             }
         }

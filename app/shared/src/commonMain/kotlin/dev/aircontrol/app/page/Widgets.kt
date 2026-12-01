@@ -85,6 +85,9 @@ internal fun ViewContainer<*, *>.keyButton(
             padding(6f)
             borderRadius(4f)
             backgroundColor(Ds.Color2.border)
+            // ★ 按下反馈：键条是终端里最高频的交互，没有这个用户会以为"没点中"。
+            //   和其余 30 个按钮同一套做法（dim 压暗底色，不用维护 pressed 状态）。
+            highlightBackgroundColor(dim(Ds.Color2.border))
         }
         Text { attr { text(label); fontSize(KEY_FONT); color(KEY_FG) } }
         event {
@@ -212,6 +215,9 @@ internal fun ViewContainer<*, *>.modifierButton(
             justifyContentCenter()
             borderRadius(4f)
             backgroundColor(if (active()) activeColor else Ds.Color2.border)
+            // ★ 按下瞬间要有反馈：active 表示"键是否生效"，是**状态**；
+            //   按下高亮是**瞬时动作**。两者不是一回事，缺了后者点上去没手感。
+            highlightBackgroundColor(dim(if (active()) activeColor else Ds.Color2.border))
             accessibility("修饰键 " + label + (if (active()) "，已开启" else ""))
         }
         Text { attr { text(label); fontSize(KEY_FONT); color(if (active()) Color.WHITE else KEY_FG) } }
