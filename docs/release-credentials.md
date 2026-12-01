@@ -414,6 +414,13 @@ AIRCONTROL_NOTARY_PROFILE=AirControlNotary \
   bash scripts/pack-daemon-jpackage.sh 0.2.10 --type dmg
 ```
 
+⚠️ profile 验通要看**真实退出码 + 报文关键字**，不能 `history | awk` ✓ —— 管道会把
+`history` 的退出码换成 `awk` 的 0 ✗，协议 403 会被当成功（**实测过的假绿** ✗）。
+`history` 在协议未签/过期时退出码 1，报文含 `403 ... agreement ... expired` ✓；
+`bootstrap` 脚本的 `verify_profile` 已按这条拦下 ✓。报这个错说明**凭据是对的**
+（对照：profile 不存在时报 `No Keychain password item found`，不是 403 ✓），
+只需账号持有人去 `https://developer.apple.com/account` 接受最新协议后重跑 ✓。
+
 ⚠️ 三道判据（脚本注释里也写了 ✓）：`submit` 输出里必须是 **`status: Accepted`** ✓
 （`notarytool` 在 `Invalid` 时照样返回 0 ✗，只看退出码会假绿 ✗）；`stapler validate` 通过 ✓；
 在一台没装过的机器上双击能开 ✓。
