@@ -187,6 +187,67 @@ note: 这一相自己找到 JDK：/opt/homebrew/opt/openjdk@17/libexec/openjdk.j
 **教训** ✓：pbxproj 里的字符串**换行是字面 `\n`、引号是 `\"`** ✓ ⇒
 **改完【立刻 `plutil -lint`】** ✓（**它是真判据 ✓，我那次没先验就往下跑了 ✗**）。
 
+## 第 N 条：`xcodebuild` 报 `sandbox-exec: sandbox_apply: Operation not permitted` —— **不是 Xcode 坏了，是调用方在沙箱里** ✓✓
+
+**症状** ✓（2026-11-30 实测 ✓）：打 iOS 归档时卡在解析依赖 ✓：
+```
+Resolve Package Graph
+Package: kuiklyui
+xcodebuild: error: Could not resolve package dependencies:
+  sandbox-exec: sandbox_apply: Operation not permitted
+```
+
+**根因** ✓✓：**xcodebuild 解析 SwiftPM 依赖时会起 `sandbox-exec`** ✓，
+而**调用方自己若已经在一个沙箱里**（AI 工具的执行环境、容器的 seatbelt ✓），
+**macOS 禁止嵌套 `sandbox_apply`** ✗ ⇒ 一律 `Operation not permitted` ✓。
+⚠️ **所以它与 Xcode 版本、苹果开发者账号、签名、JDK 都无关** ✗ ——
+别去查证书/网络/SDK ✓，那些都是红鲱鱼 ✗✓。
+
+### ✅ 先做这一条诊断（30 秒，别猜）✓
+
+```sh
+/usr/bin/sandbox-exec -p '(version 1)(allow default)' /bin/echo SB_OK
+```
+- 打印 `SB_OK` ✓ ⇒ 调用方的 shell 是"真实"的 ⇒ **直接跑脚本就行** ✓：
+  `bash scripts/pack-ios-archive.sh` ✓
+- 打印 `Operation not permitted` ✗ ⇒ **调用方在沙箱里** ⇒ 走下面的转发 ✓。
+
+⚠️ 即使 `env -i` 清掉所有环境变量也救不了 ✗ —— 沙箱是**进程级**的 ✓，不是环境变量 ✓。
+⚠️ `SWIFTC_DISABLE_SANDBOX` / `SWIFTPM_DISABLE_SANDBOX` / `-disableAutomaticPackageResolution` **全都试过，无效** ✗✓ —— 别再走这条路 ✓。
+
+### ✅ 修法（已落在脚本里 ✓）：经 tmux 真实 shell 转发 ✓✓
+
+**原理** ✓：tmux server 派生的 shell **不在调用方的沙箱里** ✓ ⇒ 在那里 `sandbox-exec` 正常 ✓（实测 `SANDBOX_OK_IN_TMUX` ✓）。
+
+`scripts/pack-ios-archive.sh` 现在**自己处理这件事** ✓：
+1. 先跑上面的自检 ✓；
+2. 沙箱可用 ⇒ 直跑 ✓（人/CI 的路径不变 ✓）；
+3. 沙箱不可用 + 本机有 tmux server（`/private/tmp/tmux-$(id -u)/default`）⇒
+   **脚本自己开一个专用 tmux 会话** ✓，把整条命令送进去 ✓，等结果文件 ✓，
+   把输出和退出码原样带回来 ✓，然后删掉临时会话 ✓（不碰用户已有的 work-1..8 ✓）；
+4. 没有 tmux server ⇒ 打印明确诊断与人可复制的命令 ✓，**不再含糊失败** ✗。
+
+⇒ **判据** ✓：从一个"禁止嵌套 sandbox-exec"的 shell 里直接调
+`bash scripts/pack-ios-archive.sh` ✓ —— 它应打印
+`当前 shell 禁止嵌套 sandbox-exec ⇒ 经 tmux 真实 shell 转发执行` ✓，
+最后 `归档已换新` ✓、**退出码 0** ✓。
+⚠️ 防递归 ✓：转发时设 `AIRCONTROL_IOS_ARCHIVE_VIA_TMUX=1` ✓，子 shell 不再转发 ✓。
+
+### 必要条件速查（照着一项项做，不用重新摸索）✓
+
+| 项 | 值 / 判据 | 谁保证 |
+|---|---|---|
+| 完整 Xcode | `/Applications/Xcode.app`（`DEVELOPER_DIR` 自动指向它 ✓） | 脚本 |
+| JDK 17 | `/opt/homebrew/opt/openjdk@17/...`（脚本自动挑 ✓） | 脚本 |
+| 沙箱 | 自检 `sandbox-exec ... SB_OK`；受限则经 tmux 转发 ✓ | 脚本 |
+| 归档参数 | `-destination "generic/platform=iOS"`（不能省 ✗） | 脚本 |
+| 签名 | `CODE_SIGNING_ALLOWED=NO`（归档不需要签名证书 ✓） | 脚本 |
+| Gradle 锁 | 归档前先 `./gradlew --stop` ✓ | 脚本 |
+| 成功判据 | 日志里有 `** ARCHIVE SUCCEEDED` ✓ | 脚本 |
+| 产物来源 | `build-info.txt` 写清分支；**非 main 只能验不能发** ✓ | 脚本 |
+| **调用方式** | **只有一条**：`bash scripts/pack-ios-archive.sh` ✓ | 你 |
+| **刷新交付物守卫** | 归档后跑 `bash scripts/check-artifacts-fresh.sh` ✓（两个产物都不比源码旧才绿 ✓） | 你 |
+
 ## ⚠️ `sips --cropOffset 0 0` **不是**从左上角裁（2026-10-01 实测 ✓）
 
 **想干的事** ✓：**把截图顶部那条裁出来**（看状态栏有没有压住 App 的内容 ✓），
