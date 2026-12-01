@@ -154,7 +154,12 @@ Client客户端 ──AHP──► Host（Server服务端） ──ACP──► 
 - `task_cancel` 停止当前轮次并清理待审批；取消与 prompt 写线共用门闩，取消先到不会漏发。`task_approve` 必须匹配当前 pending request ID，拒绝/超时会主动取消 agent 轮次，双任务审批互不阻塞。
 - `task_attach` 返回任务快照；有会话时补发状态、历史与仍待处理的审批。
 - P1 的完整任务链路只对 opencode 做端到端验收；qwen-code 复用已验证 ACP 适配器，但未纳入该验收。Claude Code、Codex、DSH 没有 ACP 任务适配器，目录如实显示 `pty`，服务端拒绝 `task_new`，界面显示“仅终端”。
-- 运行时可随时 `host_runtimes_refresh`，但刷新帧处理是同步探测，单个 CLI 最多等待 3 秒。
+- 运行时可随时 `host_runtimes_refresh`：探测**真起进程**（PATH + `--version`，单个 CLI 上限 3 秒）。
+  刷新与 `task_new` 的探测**都已移出收帧循环**（同一时刻只跑一轮，共用一道串行闸）——
+  探测期间同一条连接的心跳、按键、审批、屏幕输入照常处理（判据：`AcpWiringE2ETest` 的
+  「探测运行时期间同一条连接的心跳照常回」，旧实现实测被卡 2051ms）。
+  ⚠️ **已知的剩余成本**：连接建立时那次首推仍在握手路径上，最坏 5×3 秒一次性等待；
+  它不是"随时可能发生"的那类卡顿，但**会推迟首帧**，动它要连能力位一起重排（见 `DaemonServer` 里那段注释）。
 - 架构图见 [design/three-views-architecture.html](design/three-views-architecture.html)；终端/屏幕与任务 ACP 链路分别标注。
 
 ## 8. 风险与坑

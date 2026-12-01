@@ -172,6 +172,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
@@ -531,6 +533,15 @@ class DaemonServer(
                 println("[daemon] 结构化会话出错：${e::class.simpleName}: ${e.message}")
             },
     )
+
+    /**
+     * 运行时刷新的**串行闸** ✓（2026-12-01 加 ✓）。
+     *
+     * 刷新是"起 5 个进程问版本" ✓ —— 并发跑两轮就是 10 个进程、结果还会互相覆盖 ✓。
+     * 这条锁只保证**同一时刻只有一轮探测** ✓；它不是为了让收帧循环等它 ✗
+     *（那正是这次要修掉的东西 ✓，见 [incomingLoop] 的 `HostRuntimesRefresh` 分支 ✓）。
+     */
+    private val refreshLock = Mutex()
 
     /**
      * 当前的结构化（ACP）会话。同一时刻只留一个 ——
@@ -2992,10 +3003,20 @@ class DaemonServer(
                 is ScreenshotReq -> handleScreenshot()
                 // ── AHP 任务层（2026-10-29 加 ✓，见 docs/three-views-and-task-model.md §3）──
                 // ⚠️ 只做"帧 → 服务层 → 回一帧快照" ✓，**不在这里写业务判断** ✗（那在 TaskRegistry ✓）。
-                is HostRuntimesRefresh -> sendJson(hostTasks.runtimesFrame())
-                is TaskNew -> {
+                // ⚠️ 刷新**必须离开这条收帧循环**（2026-12-01 修 ✓）：
+                // `runtimesFrame()` 会真的给 5 个运行时各起一次 `--version`（每个上限 3 秒 ✓），
+                // 同步做就是**最长 15 秒**不收任何帧 —— 同一连接上的心跳、按键、审批、屏幕输入
+                // 全部排队，界面上就是"点了没反应"（用户点过名的那类故障 ✓）。
+                // 断开 IO：探测是 `waitFor` 阻塞 ✓，别占 CPU 池；
+                // 串行化：连点两次别同时起 10 个进程 ✓（后到的这次探测结果本来也会覆盖前一次）。
+                is HostRuntimesRefresh -> agentScope.launch(Dispatchers.IO) {
+                    refreshLock.withLock { sendJson(hostTasks.runtimesFrame()) }
+                }
+                is TaskNew -> agentScope.launch(Dispatchers.IO) {
+                    // 同一条理由：`newTask` 要先探这个运行时（起 `--version`，上限 3 秒 ✓）。
+                    // 它和刷新共用同一道闸 —— 任何时刻**只有一轮探测**在跑 ✓。
                     val snapshot = try {
-                        hostTasks.newTask(msg)
+                        refreshLock.withLock { hostTasks.newTask(msg) }
                     } catch (e: IllegalArgumentException) {
                         sendJson(Error("E_TASK_INVALID", e.message ?: "任务参数无效"))
                         null

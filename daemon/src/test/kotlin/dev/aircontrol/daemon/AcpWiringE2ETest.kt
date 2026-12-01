@@ -9,6 +9,7 @@ import dev.aircontrol.app.protocol.AcpState
 import dev.aircontrol.app.protocol.AcpTurnDone
 import dev.aircontrol.app.protocol.HostRuntimes
 import dev.aircontrol.app.protocol.HostRuntimesRefresh
+import dev.aircontrol.app.protocol.Pong
 import dev.aircontrol.app.protocol.HostTasks
 import dev.aircontrol.app.protocol.TaskApprove
 import dev.aircontrol.app.protocol.TaskAttach
@@ -94,6 +95,7 @@ class AcpWiringE2ETest {
     private fun startDaemon(
         spec: AgentSpec = fakeAgentSpec(),
         taskSpec: (String) -> AgentSpec? = { if (it == "opencode") spec else null },
+        probe: (String) -> RuntimeHealth? = { if (it == "opencode") RuntimeHealth.OK else null },
     ): Int {
         // 顺手清扫上一次跑测试留下的残留（不引入新的 before 注解 —— 这个仓库的测试
         // 只用 @AfterTest；而 startDaemon 是每个用例都必经的地方）
@@ -127,7 +129,7 @@ class AcpWiringE2ETest {
             // 别落到用户真实档案里
             devices = DeviceTokens(File(sandbox, "devices.tsv")),
             perm = PermCode(sandbox.toPath()),
-            hostTasks = HostTaskService(probe = { if (it == "opencode") RuntimeHealth.OK else null }),
+            hostTasks = HostTaskService(probe = probe),
             taskSpecForRuntime = taskSpec,
         ).start(wait = false)
         engine = e
@@ -242,6 +244,16 @@ class AcpWiringE2ETest {
         const val STOP_GRACE_MS = 1_000L
         const val STOP_TIMEOUT_MS = 5_000L
 
+        /** 假探测：**每个**运行时卡这么久，5 个合计 [PROBE_TOTAL_MS]（真探测上限是 3 秒/个）。 */
+        const val PROBE_EACH_MS = 400L
+        const val PROBE_TOTAL_MS = PROBE_EACH_MS * 5
+
+        /**
+         * 心跳预算 ✓：收帧循环没被探测占住时，Pong 是毫秒级；
+         * 被占住时至少要等满 [PROBE_TOTAL_MS]（2 秒）。
+         * 取 1 秒 —— 比正常值宽两个数量级，又明确短于"被卡住"的下限 ✓。
+         */
+        const val PONG_BUDGET_MS = 1_000L
     }
 
     /**
@@ -250,9 +262,10 @@ class AcpWiringE2ETest {
      */
     private fun runWithSession(
         spec: AgentSpec = fakeAgentSpec(),
+        probe: (String) -> RuntimeHealth? = { if (it == "opencode") RuntimeHealth.OK else null },
         block: suspend CoroutineScope.(AirSession, CopyOnWriteArrayList<AirMessage>) -> Unit,
     ) = runBlocking {
-        val port = startDaemon(spec)
+        val port = startDaemon(spec, probe = probe)
         val session = AirSession("127.0.0.1", port, PIN, deviceId = DEVICE_ID)
         val seen = CopyOnWriteArrayList<AirMessage>()
         // ⚠️ 必须切到**真实**调度器。`runTest` 用的是虚拟时钟，
@@ -321,6 +334,59 @@ class AcpWiringE2ETest {
         val error = awaitIn(seen, "不可用运行时错误") { it as? Error }
         assertEquals("E_TASK_INVALID", error.code)
         assertTrue(error.message.contains("没装"))
+    }
+
+    /**
+     * **探测运行时期间，同一条连接上的其它帧必须照常走** ✓（2026-12-01 加 ✓）。
+     *
+     * ## 它钉的是哪个缺陷
+     *
+     * `HostRuntimesRefresh` / `TaskNew` 都要真的起进程问版本（每个上限 3 秒 ✓）。
+     * 曾经这两条**直接在收帧循环里同步做** ✗ ⇒ 5 个运行时 = 最长 15 秒不收帧 ✗，
+     * 同一连接上的心跳、按键、审批、屏幕输入全排队 ⇒ 手机上就是"点了没反应" ✓。
+     *
+     * ## 判据为什么是"心跳延迟"
+     *
+     * 心跳和刷新走**同一条连接的收帧循环** ✓ —— 循环被占住，Pong 只能排队 ✓。
+     * 所以"Pong 多快回来"就是"循环有没有被占住"的直接读数 ✓，不需要看日志猜 ✓。
+     *
+     * ⚠️ **反方向也验了** ：回包之后立刻断言"目录帧还没到" ✓ ——
+     * 否则一条**同步**实现也会通过（它先等 2 秒，再依次回两个帧，测试若只看
+     * "最后都收到了"就永远是绿的 ✗）。
+     */
+    @Test
+    fun `探测运行时期间同一条连接的心跳照常回`() = runWithSession(probe = slowProbe()) { session, seen ->
+        awaitIn(seen, "首帧 HostRuntimes") { it as? HostRuntimes }
+
+        // ── 刷新 ──
+        seen.clear()
+        session.sendFrame(HostRuntimesRefresh)
+        val refreshMs = pongLatency(session, seen)
+        assertTrue(refreshMs < PONG_BUDGET_MS, "刷新期间心跳用了 ${refreshMs}ms（预算 ${PONG_BUDGET_MS}ms）")
+        assertTrue(seen.none { it is HostRuntimes }, "心跳都回了，目录帧却也到了 —— 说明探测其实已经做完，判据不成立")
+        awaitIn(seen, "刷新完成后的 HostRuntimes", timeoutMs = PROBE_TOTAL_MS * 3) { it as? HostRuntimes }
+
+        // ── 新建任务（它也要探一次）──
+        seen.clear()
+        session.sendFrame(TaskNew("慢探测", "mac-air", "opencode", null))
+        val newTaskMs = pongLatency(session, seen)
+        assertTrue(newTaskMs < PONG_BUDGET_MS, "新建任务期间心跳用了 ${newTaskMs}ms（预算 ${PONG_BUDGET_MS}ms）")
+        assertTrue(seen.none { it is HostTasks }, "心跳都回了，任务快照却也到了 —— 判据不成立")
+        awaitIn(seen, "新建后的 HostTasks", timeoutMs = PROBE_TOTAL_MS * 3) { it as? HostTasks }
+    }
+
+    /** 发一次心跳，返回**从发到收到 Pong** 的毫秒数 ✓。 */
+    private suspend fun pongLatency(session: AirSession, seen: List<AirMessage>): Long {
+        val t0 = System.currentTimeMillis()
+        session.ping()
+        awaitIn(seen, "心跳回包", timeoutMs = 5_000) { it as? Pong }
+        return System.currentTimeMillis() - t0
+    }
+
+    /** 每个运行时都卡 [PROBE_EACH_MS] ✓（形状与真探测一致：opencode 可用，其余没装）。 */
+    private fun slowProbe(): (String) -> RuntimeHealth? = {
+        Thread.sleep(PROBE_EACH_MS)
+        if (it == "opencode") RuntimeHealth.OK else null
     }
 
     @Test
