@@ -38,6 +38,7 @@ import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -387,6 +388,68 @@ class AcpWiringE2ETest {
     private fun slowProbe(): (String) -> RuntimeHealth? = {
         Thread.sleep(PROBE_EACH_MS)
         if (it == "opencode") RuntimeHealth.OK else null
+    }
+
+    /**
+     * 记探测的并发峰值与总次数 ✓ —— 用来验串行闸本身 ✓。
+     * 光测"心跳不卡"挡不住有人日后把闸删掉 ✓：删掉后心跳照样快，
+     * 只是连点两次会同时起 10 个进程 ✗。
+     */
+    private class ProbeLoad {
+        val active = AtomicInteger(0)
+        val peak = AtomicInteger(0)
+        val total = AtomicInteger(0)
+
+        fun reset() {
+            active.set(0)
+            peak.set(0)
+            total.set(0)
+        }
+
+        fun enter() {
+            val now = active.incrementAndGet()
+            peak.updateAndGet { maxOf(it, now) }
+            total.incrementAndGet()
+        }
+
+        fun leave() {
+            active.decrementAndGet()
+        }
+    }
+
+    private fun countedProbe(load: ProbeLoad): (String) -> RuntimeHealth? = {
+        load.enter()
+        try {
+            Thread.sleep(PROBE_EACH_MS)
+            if (it == "opencode") RuntimeHealth.OK else null
+        } finally {
+            load.leave()
+        }
+    }
+
+    @Test
+    fun `连点两次刷新只跑一轮探测`() {
+        val load = ProbeLoad()
+        runWithSession(probe = countedProbe(load)) { session, seen ->
+            // 握手期那一次探测不计入：这里只量用户连点出来的两轮。
+            awaitIn(seen, "首帧 HostRuntimes") { it as? HostRuntimes }
+            load.reset()
+            seen.clear()
+
+            session.sendFrame(HostRuntimesRefresh)
+            session.sendFrame(HostRuntimesRefresh)
+
+            val deadline = System.currentTimeMillis() + PROBE_TOTAL_MS * 4
+            while (seen.count { it is HostRuntimes } < 2 && System.currentTimeMillis() < deadline) {
+                delay(50)
+            }
+            assertEquals(
+                2, seen.count { it is HostRuntimes },
+                "两次刷新应各回一份目录帧，实际收到：${seen.map { it::class.simpleName }}",
+            )
+            assertEquals(1, load.peak.get(), "两轮探测重叠了（峰值 ${load.peak.get()}）：串行闸没生效")
+            assertEquals(10, load.total.get(), "5 个运行时探两轮应是 10 次；实际 ${load.total.get()} 次")
+        }
     }
 
     @Test
